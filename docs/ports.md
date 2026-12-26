@@ -810,7 +810,8 @@ of an extra account is given its home under `<data>/vendor-homes/claude/<id>` as
 machine's own login none. Fugue reads, copies and writes no credential: the sign-in is the CLI's own, kept in that home, and
 only `auth status` is asked about it. The home links `settings.json`, `settings.local.json`, `plugins`, `skills`, `commands`
 and `CLAUDE.md` of `~/.claude`, as on the Go host, so an `env` or `apiKeyHelper` in those settings applies to every account.
-How the CLI keeps the sign-in of an extra home on macOS is not verified.
+`HOME` is passed on, so the profiles in `~/.config/anthropic` are shared by all accounts. On macOS the CLI's documentation
+says that its Keychain entry is keyed to `CLAUDE_CONFIG_DIR`, and that it falls back to `.credentials.json` in that folder.
 A start runs no `--version` or `auth status` of its own; the Go host runs both when the configured binary is not an absolute
 path.
 
@@ -824,9 +825,13 @@ path.
   in says so itself. A 401 marks the account as needing a login, and a turn that runs to its end clears that.
 - Own sign-in, as assumed of the real CLI and not verified against it: `auth status` answers `authMethod: "claude.ai"`, with
   `apiProvider` `firstParty` or none, no `apiKeySource`, and `storedClaudeAiLogin` not `false`. So an `apiKeyHelper`, or a key
-  or token in `env`, of the shared settings does not pass for the account's sign-in; neither does a CLI that does not say how
-  it is signed in, nor a sign-in with an API key, a long-lived token or another provider. What the CLI answers when both a
-  claude.ai sign-in and a key are there, and which of the two it then runs on, is not verified.
+  or token in `env`, of the settings does not pass for the account's sign-in; neither does a CLI that does not say how it is
+  signed in, nor a sign-in with an API key, a long-lived token or another provider. The CLI's documentation says that with
+  `-p` a key that is present wins over the sign-in; what `auth status` prints then is not verified.
+- `auth status` of an extra account is asked in the directory of the session, so that a key or a helper in the settings of
+  the project shows too. Behind it, a session of an extra account whose `system/init` names an `apiKeySource` other than
+  `none` is ended, with a notice and the turn failed. This cannot be before the first message: the CLI sends `system/init`
+  only with a turn, after it was given the message, so the request of that turn may already have been made.
 - A home must be a directory of the data directory's owner, with no link on the way, and is closed to mode 0700. Its
   `.credentials.json` must not be a link or have a second name.
 - Extra accounts that differ only in letter case would share one home on a file system that ignores case, so neither is used,
