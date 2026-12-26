@@ -1242,6 +1242,8 @@ per data directory in both orders, and the way from Go data through `fugue-hostd
   `fugue-hostd` serves leaves earlier, with 1, because it takes the socket before the lock. Started at the same
   moment, `fugue-hostd` may hold the lock while the Go host holds the socket, so it tries the socket again for
   about a second and serves.
+- `host.json` is removed as the drain starts, before the socket, as by the Go host: a client that finds neither
+  takes the host as stopped on purpose. The data directory lock is held until the process is gone.
 - The log goes to stderr, as the Go host's does; the line format differs. A line, or the rest of one, that stderr does
   not take at once is dropped, so that neither a request nor an exit waits for a reader.
 - Before the first write to a database another host wrote last, `fugue-storage` copies it and the accepted
@@ -1265,8 +1267,9 @@ per data directory in both orders, and the way from Go data through `fugue-hostd
   snapshots from before its own start.
 - The idle stop of `fugue-hostd` waits, after the grace and for at most five minutes more, for the end snapshot
   of a turn that is over and for a clean-up of the snapshots that is under way: a stop would cut either. A
-  client that joins meanwhile keeps the host. A signal or `Shutdown` does not wait, and a turn that is still
-  running when the host stops gets no end snapshot, as before (ADR 0014).
+  client that joins meanwhile keeps the host; a connection a session attached (the bridge) is no client. A signal
+  or `Shutdown` does not wait, and a turn that is still running when the host stops gets no end snapshot, as
+  before (ADR 0014).
 - A forced exit (a second stop signal, or a stop past its deadline) closes nothing, so `fugue-hostd` first asks
   the git commands of its snapshots, which have process groups of their own, to end. It sends `SIGTERM`, on which
   git removes its lock files. After `SIGKILL` or a crash they run to their end.

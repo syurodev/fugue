@@ -70,11 +70,11 @@ func holdRequest(t *testing.T, socket string) (net.Conn, *bufio.Reader) {
 	t.Cleanup(func() { contractCloseQuietly(conn) })
 	const head = "POST /fugue.host.v1.HostService/Hello HTTP/1.1\r\nHost: fugue\r\n" +
 		"Content-Type: application/json\r\nContent-Length: %d\r\nExpect: 100-continue\r\n\r\n"
-	if _, err := fmt.Fprintf(conn, head, heldBody); err != nil {
+	if _, err = fmt.Fprintf(conn, head, heldBody); err != nil {
 		t.Fatalf("write the head: %v", err)
 	}
 	if deadline, ok := ctx.Deadline(); ok {
-		if err := conn.SetReadDeadline(deadline); err != nil {
+		if err = conn.SetReadDeadline(deadline); err != nil {
 			t.Fatalf("deadline: %v", err)
 		}
 	}

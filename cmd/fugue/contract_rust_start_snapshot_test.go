@@ -57,13 +57,19 @@ func TestRustHostWayBackSnapshots(t *testing.T) {
 }
 
 // contractLateEdit has the scripted vendor edit only after lateEditAfter.
-const contractLateEdit = "contract late edit"
+const contractLateEdit = contractEdit + " late"
+
+// stateClosed is the state of a session that was closed.
+const stateClosed = "closed"
 
 // lateEditAfter is under the grace of an app-started host, and over it with the
 // five seconds holdEndDiff adds.
 const lateEditAfter = 7 * time.Second
 
-func waitBeforeEditing() {
+func waitBeforeEditing(line string) {
+	if !strings.Contains(line, contractLateEdit) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	err := clock.Sleep(ctx, testutil.OSClock(), lateEditAfter)
 	cancel()
@@ -257,7 +263,7 @@ func (s turnSession) close(command string) {
 	if _, err := s.client.CloseSession(s.t.Context(), connect.NewRequest(req)); err != nil {
 		s.t.Fatalf("close on the %s host: %v", s.kind, err)
 	}
-	s.await("the session to be closed", func(v *vendorsv1.VendorSession) bool { return v.GetState() == "closed" })
+	s.await("the session to be closed", func(v *vendorsv1.VendorSession) bool { return v.GetState() == stateClosed })
 }
 
 func shadowRepositories(t *testing.T, dataDir string) []string {

@@ -61,10 +61,8 @@ func contractVendorLine(line string, holding *bool) bool {
 		probeSessionTools()
 		emitFailureUXText("probed")
 		emitFailureUXLine(`{"type":"result","subtype":"success","is_error":false,"result":"probed` + ended)
-	case strings.Contains(line, contractLateEdit):
-		waitBeforeEditing()
-		fallthrough
 	case strings.Contains(line, contractEdit):
+		waitBeforeEditing(line)
 		editContractRepo()
 		emitFailureUXText("edited")
 		emitFailureUXLine(`{"type":"result","subtype":"success","is_error":false,"result":"edited` + ended)

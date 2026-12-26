@@ -16,6 +16,8 @@ use crate::events::EventHub;
 use crate::host_topic;
 use crate::services::sessiontools::SessionBinding;
 
+mod ending;
+
 /// Current Host API version served by `fugue-hostd`.
 pub const API_VERSION_V1: &str = "v1";
 
@@ -109,30 +111,6 @@ impl HostState {
             forced_exit: Mutex::default(),
             drain_start: Mutex::default(),
         })
-    }
-
-    /// What must still happen when the process ends without closing its services: it runs on the
-    /// stop thread, so it may neither wait nor need the runtime. In the order registered.
-    pub(crate) fn on_forced_exit(&self, last: impl Fn() + Send + Sync + 'static) {
-        self.forced_exit.lock().unwrap_or_else(PoisonError::into_inner).push(Box::new(last));
-    }
-
-    /// Called before every exit that skips the close of the services.
-    pub(crate) fn before_forced_exit(&self) {
-        for last in self.forced_exit.lock().unwrap_or_else(PoisonError::into_inner).iter() {
-            last();
-        }
-    }
-
-    /// What happens first when the drain starts, before the server hears of it and drops its
-    /// socket. Run at once when the drain is under way already.
-    pub(crate) fn on_drain(&self, first: impl FnOnce() + Send + 'static) {
-        let mut registered = self.drain_start.lock().unwrap_or_else(PoisonError::into_inner);
-        if self.is_draining() {
-            first();
-        } else {
-            *registered = Some(Box::new(first));
-        }
     }
 
     /// A state with a hub of its own and no topic.
@@ -348,9 +326,7 @@ impl HostState {
         // Only the first caller ends the streams: a second one could do it before the first has
         // published, and the news would be lost.
         if !self.draining.swap(true, Ordering::AcqRel) {
-            if let Some(first) = self.drain_start.lock().unwrap_or_else(PoisonError::into_inner).take() {
-                first();
-            }
+            self.start_drain();
             host_topic::publish_draining(&self.hub, reason);
             self.hub.end_streams();
             let _ = self.stream_end_tx.send(true);

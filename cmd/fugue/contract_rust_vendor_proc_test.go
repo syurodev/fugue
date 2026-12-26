@@ -300,7 +300,7 @@ func requireStoredAsHostStop(t *testing.T, dataDir string) {
 	if err != nil || len(sessions) != 1 {
 		t.Fatalf("SessionList: %d sessions, %v", len(sessions), err)
 	}
-	if got := sessions[0]; got.State != "closed" || got.CloseReason != "host_stop" {
+	if got := sessions[0]; got.State != stateClosed || got.CloseReason != "host_stop" {
 		t.Errorf("the session is stored %s %s", got.State, got.CloseReason)
 	}
 }
