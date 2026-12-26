@@ -178,11 +178,12 @@ Differences from the Go host:
   events of its own workspace only. At most 16 have one at a time; the others are only looked at every two seconds.
 - The file system work of a call runs on a blocking thread, never on the storage thread: one call at a time loads or
   changes a workspace, and four file calls of it run beside each other. When the files do not answer in 30 seconds (two
-  minutes for a delete) the caller gets `deadline_exceeded`; the thread cannot be stopped, finishes when the file system
-  answers, and publishes what it changed. A list waits 5 seconds and then gives that workspace as it was last read, or
-  leaves it out if this host never read it; `SetOpenFiles` keeps those of its files that are watched already and
-  leaves the others out. There are 32 such threads: that many
-  stuck at once would hold up every workspace. The Go host waits with no bound.
+  minutes for a delete) the caller gets `deadline_exceeded`. A file call waits twice, up to 30 seconds to load its
+  workspace and then up to 30 for the files, so it can take a minute before it is refused. The thread cannot be
+  stopped, finishes when the file system answers, and publishes what it changed. A list waits 5 seconds and then gives
+  that workspace as it was last read, or leaves it out if this host never read it; `SetOpenFiles` keeps those of its
+  files that are watched already and leaves the others out. There are 32 such threads: that many stuck at once would
+  hold up every workspace. The Go host waits with no bound.
 - The lists of Quick open have no watcher of their own: they follow the watched directories and the saves of this host,
   and can otherwise be up to 30 seconds old. A search nobody waits for any more stops.
 - What is Fugue's own in the runtime directory (`<runtime>/fugue`, the whole `fugue-<uid>` directory when
@@ -193,8 +194,13 @@ Differences from the Go host:
   the stored hash follows the file again. The Go host keeps the stale hash and refuses every change.
 - A change whose record cannot be saved puts the accepted copy back. A process that dies between the two writes still
   leaves them apart, as the Go host does.
-- A retried `PatchWorkspaceConfig` answers what the first attempt answered. The Go host reads the file again, and can
-  put the bytes of a later change beside the older hash.
+- A retried `PatchWorkspaceConfig` answers what the first attempt did, and runs nothing again, while the host keeps
+  that result: it keeps the last 128, in memory. A first attempt whose caller got `deadline_exceeded` goes on, and a
+  retry gets the change it stored. An attempt that stored nothing keeps no result, and its retry runs again. So does a
+  retry after the result was dropped or after a restart, which can then be refused for its old hash. The Go host reads
+  the file again, and can put the bytes of a later change beside the older hash.
+- A change that is stored is announced even when the call then fails, at `WORKSPACE.md` or at reading the workspace
+  back, and a retried patch answers with it. The Go host announces nothing then.
 - `DeleteWorkspace` announces `deleted` when the record is gone, before the directories are removed.
 - A file call takes the roots as they are when it starts; a root that is removed while it runs does not stop it, as in Go.
 

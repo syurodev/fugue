@@ -190,6 +190,14 @@ func TestRustContractNormalisesWhatAWorkspaceMakes(t *testing.T) {
 	}
 	one, two, old := made(since.Add(time.Second), "1"), made(since.Add(time.Second), "2"), made(since.Add(-time.Second), "3")
 	millis, earlier := since.Add(time.Second).UnixMilli(), since.Add(-time.Second).UnixMilli()
+	// Well formed but for one part: each stays, so that a host that writes it shows.
+	for _, bad := range []string{
+		one[:24] + "zzzzzzzzzzzz", one[:19] + "c" + one[20:], strings.ToUpper(one[:24]) + "A" + one[25:], one[:8] + "_" + one[9:],
+	} {
+		if got, made := values.madeID(bad); made {
+			t.Fatalf("%q is numbered as %v", bad, got)
+		}
+	}
 	given := fmt.Sprintf(`[{"id":%[1]q,"workspaceId":%[2]q,"workspace_id":%[1]q,"createdAt":"2026-01-01T00:00:01Z",`+
 		`"updated_at":%[3]d,"recorded_at":%[3]d,"mtimeNs":"%[3]d000000",`+
 		`"WorkspacesDir":"/s/f/workspaces","ScratchDir":"/s/f/workspaces/%[1]s/scratch"},`+

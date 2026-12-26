@@ -87,3 +87,25 @@ fn a_directory_of_fugues_made_after_a_file_was_opened_is_not_looked_into() {
     let looked = open.due(|_| true).into_iter().map(crate::files::Look::run).collect();
     assert!(open.apply(looked).is_empty());
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn no_ignore_file_of_fugues_own_directory_is_opened() {
+    use rustix::fs::inotify;
+
+    let fx = Fixture::new();
+    let private = fx.tmp.file("run/fugue/.gitignore", "*\n");
+    let other = fx.tmp.file("run/other/.gitignore", "skip\n");
+    let ws = fx.service.create(&fx.db, "w", &[spec("all", &fx.tmp.0, "ro")]).unwrap();
+    // The kernel queues an event as each is opened.
+    let opens = |path: &std::path::Path| {
+        let queue = inotify::init(inotify::CreateFlags::NONBLOCK | inotify::CreateFlags::CLOEXEC).unwrap();
+        inotify::add_watch(&queue, path, inotify::WatchFlags::OPEN).unwrap();
+        queue
+    };
+    let (private, other) = (opens(&private), opens(&other));
+    FileIndex::new().find(&fx.service, &ws, "", 0).unwrap();
+    let mut buffer = [0_u8; 256];
+    assert!(rustix::io::read(&other, &mut buffer).is_ok());
+    assert!(rustix::io::read(&private, &mut buffer).is_err());
+}

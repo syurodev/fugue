@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -234,14 +235,16 @@ func (v *volatile) workspaceField(name string, value any, text string) (any, boo
 	return nil, false
 }
 
-// madeID numbers a UUIDv7 made while the case ran. One a case chose itself, or
-// a seeded one, has an older time and stays.
+// uuidV7 is the whole of an id as both hosts write one.
+var uuidV7 = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+// madeID numbers a UUIDv7 made while the case ran. One a case chose itself, a
+// seeded one, which has an older time, and one that is not well formed stay.
 func (v *volatile) madeID(text string) (any, bool) {
-	hexTime := strings.ReplaceAll(text, "-", "")
-	if len(text) != 36 || len(hexTime) != 32 || hexTime[12] != '7' {
+	if !uuidV7.MatchString(text) {
 		return nil, false
 	}
-	millis, err := strconv.ParseInt(hexTime[:12], 16, 64)
+	millis, err := strconv.ParseInt(text[:8]+text[9:13], 16, 64)
 	if err != nil || !v.during(time.UnixMilli(millis)) {
 		return nil, false
 	}

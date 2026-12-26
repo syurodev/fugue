@@ -194,12 +194,14 @@ impl Looker {
     fn look(&mut self, host: &WorkspaceHost, held: Held, due: Due) {
         self.looking += 1;
         let (seen, probe, signal) = (Arc::clone(&self.seen), Arc::clone(&host.probe), Arc::clone(&host.watch.signal));
-        let places = self.places.clone();
+        let (places, model) = (self.places.clone(), Arc::clone(&host.model));
         tokio::task::spawn_blocking(move || {
             let Due { id, looks, directories, dead, watches } = due;
             probe(&id);
             let directories: Directories = directories.into_iter().map(|directory| (directory.clone(), identity(&directory))).collect();
-            let wanted = directories.iter().filter_map(|(directory, found)| Some((directory.clone(), (*found)?))).collect();
+            let found = directories.iter().filter_map(|(directory, found)| Some((directory.clone(), (*found)?)));
+            // A file that is not there names the directory it would be in, wherever that leads.
+            let wanted = found.filter(|(directory, _)| model.may_watch(directory)).collect();
             // Watched before the files are read, so that a later change is heard.
             let added = lock(&watches).follow(&wanted, &dead, &signal, &places, &|| probe(&id));
             // Its last holder drops the watcher, which is this thread if the task let go of it.

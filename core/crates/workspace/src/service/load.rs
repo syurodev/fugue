@@ -236,6 +236,23 @@ impl Workspaces {
     }
 
     fn build(&self, db: &impl Records, record: Record, hash: String, config: EffectiveConfig, active: Active) -> Result<Workspace> {
+        let (id, known) = (record.id.clone(), record.missing_roots.clone());
+        let workspace = self.describe(record, hash, config, active);
+        if workspace.missing_roots != known {
+            let missing = workspace.missing_roots.clone();
+            db.run(move |db| store::set_missing(db, &id, &missing))?;
+        }
+        Ok(workspace)
+    }
+
+    /// Tells `db` of the change it has just stored, from what is in hand: nothing here can fail.
+    pub(super) fn tell_stored(&self, db: &impl Records, record: &Record, global: Option<&Layer>, layer: Layer) {
+        let config = self.effective(&record.id, global, &layer, None);
+        let made = Active { layer, pending: false, diffs: Vec::new(), error: None };
+        db.stored(&self.describe(record.clone(), record.config_hash.clone(), config, made));
+    }
+
+    fn describe(&self, record: Record, hash: String, config: EffectiveConfig, active: Active) -> Workspace {
         let mut roots = config.roots.clone();
         let mut valid: Vec<Root> = Vec::with_capacity(roots.len());
         let mut invalid = std::collections::BTreeMap::new();
@@ -248,12 +265,7 @@ impl Workspaces {
                 Err(err) => drop(invalid.insert(root.name.clone(), err)),
             }
         }
-        let missing = missing_names(&valid);
-        if missing != record.missing_roots {
-            let (id, missing) = (record.id.clone(), missing.clone());
-            db.run(move |db| store::set_missing(db, &id, &missing))?;
-        }
-        Ok(Workspace {
+        Workspace {
             name: config.name.clone(),
             dir: self.paths.workspace_dir(&record.id),
             id: record.id,
@@ -263,12 +275,12 @@ impl Workspaces {
             policy_revision: record.policy_revision,
             config_hash: hash,
             accepted_config_hash: record.accepted_hash,
-            missing_roots: missing,
+            missing_roots: missing_names(&valid),
             invalid_roots: invalid,
             pending_confirmation: active.pending,
             policy_diff: active.diffs,
             config_error: active.error,
             created_at: record.created_at,
-        })
+        }
     }
 }

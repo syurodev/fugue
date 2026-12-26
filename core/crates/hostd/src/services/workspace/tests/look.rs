@@ -255,3 +255,20 @@ async fn a_look_that_hangs_holds_up_no_save_no_set_and_no_other_workspace() {
     drop(stuck);
     heard(&fx, &mut looker, &mut events, "a", "saved").await;
 }
+
+#[tokio::test]
+async fn no_directory_is_watched_for_a_missing_file_where_nothing_is_read() {
+    let (fx, caller, workspace, _) = stopped("kept-watch").await;
+    let repo = fx.repo();
+    // None of the directories is there yet.
+    let request = files(&workspace, "w1", &["a", "kept/later", "gone/sub/later", "new/later"]);
+    assert_eq!(Arc::clone(&fx.host).set_open_files(caller, request).await.unwrap().watched, 4);
+    // One that the host keeps unread, and one behind a link that leaves the root.
+    fs::create_dir(repo.join("kept")).unwrap();
+    fs::create_dir_all(fx.dir.join("outside/sub")).unwrap();
+    symlink(fx.dir.join("outside"), repo.join("gone")).unwrap();
+    fs::create_dir(repo.join("new")).unwrap();
+    let mut looker = Looker::default();
+    look(&fx, &mut looker, false).await;
+    assert_eq!(looker.watched(), HashSet::from([repo.clone(), repo.join("new")]));
+}

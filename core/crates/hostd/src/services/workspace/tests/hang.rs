@@ -296,3 +296,84 @@ async fn a_new_workspace_is_announced_before_anything_done_to_it() {
         assert_eq!((heard, &summary["id"]), (kind, &serde_json::json!(id)));
     }
 }
+
+#[tokio::test]
+async fn a_change_that_is_stored_is_announced_though_its_call_fails() {
+    let fx = Fixture::new("stored");
+    let caller = fx.connect(1);
+    let workspace = fx.with_repo(caller).await;
+    let dir = fx.config_path(&workspace.id).parent().unwrap().to_owned();
+    let mut events = fx.subscribe(WORKSPACES).await;
+    let patch: pb::ConfigPatch = serde_json::from_value(serde_json::json!({
+        "dottedKey": "policy.approval_mode", "op": "CONFIG_PATCH_OP_SET", "value": "ask"
+    }))
+    .unwrap();
+    let request = pb::PatchWorkspaceConfigRequest {
+        command_id: "c1".to_owned(),
+        workspace_id: workspace.id.clone(),
+        expected_hash: workspace.config_hash.clone(),
+        patches: vec![patch],
+        ..Default::default()
+    };
+
+    // WORKSPACE.md, written last, cannot be.
+    fx.hang.seal(dir.clone());
+    assert!(Arc::clone(&fx.host).patch(caller, request.clone()).await.is_err());
+    let (kind, summary) = next(&mut events).await;
+    assert_eq!(kind, "config_changed");
+    // The retry answers with the change, where its old hash would be refused.
+    let patched = Arc::clone(&fx.host).patch(caller, request).await.unwrap().workspace.as_option().unwrap().clone();
+    assert_eq!(serde_json::json!(patched.config_revision), summary["config_revision"]);
+    assert_ne!(patched.config_hash, workspace.config_hash);
+
+    // A change that is not a command, which the other changes of roots and confirmations share.
+    fx.hang.seal(dir);
+    let request = pb::RemoveRootRequest {
+        id: workspace.id.clone(),
+        name: "repo".to_owned(),
+        expected_hash: patched.config_hash.clone(),
+        ..Default::default()
+    };
+    assert!(Arc::clone(&fx.host).remove_root(caller, request).await.is_err());
+    assert_eq!(next(&mut events).await.0, "root_removed");
+    assert!(fx.host.watch.seen(&workspace.id).unwrap().roots.is_empty());
+}
+
+#[tokio::test]
+async fn a_creation_and_a_rejection_that_cannot_be_read_back_are_announced() {
+    let fx = Fixture::new("read-back");
+    let caller = fx.connect(1);
+    let mut events = fx.subscribe(WORKSPACES).await;
+    // The second touch is the load after the record is saved.
+    let mut stuck = fx.hang.arm(ANY, 1);
+    let request = pb::CreateWorkspaceRequest { name: "w".to_owned(), ..Default::default() };
+    let create = tokio::spawn(Arc::clone(&fx.host).create(caller, request));
+    stuck.reached().await;
+    let id = fx.host.ids().await.unwrap().remove(0);
+    let file = fx.config_path(&id);
+    let text = fs::read(&file).unwrap();
+    fs::remove_file(&file).unwrap();
+    drop(stuck);
+    assert!(create.await.unwrap().is_err());
+    let (kind, summary) = next(&mut events).await;
+    assert_eq!((kind, &summary["id"], &summary["name"]), ("created", &serde_json::json!(id), &serde_json::json!("w")));
+
+    fs::write(&file, [text.as_slice(), b"[policy]\napproval_mode = \"ask\"\n"].concat()).unwrap();
+    let pending = fx.get(caller, &id).await.unwrap();
+    assert!(pending.pending_policy_confirmation);
+    let request = pb::RejectWorkspaceConfigRequest { id: id.clone(), expected_hash: pending.config_hash, ..Default::default() };
+    let mut stuck = fx.hang.arm(&id, 1);
+    let reject = tokio::spawn(Arc::clone(&fx.host).reject(caller, request));
+    stuck.reached().await;
+    fs::remove_file(&file).unwrap();
+    drop(stuck);
+    assert!(reject.await.unwrap().is_err());
+    // After what the read of the pending file announced, if anything.
+    loop {
+        let (kind, summary) = next(&mut events).await;
+        if kind == "rejected" {
+            assert_eq!(summary["pending_policy_confirmation"], false);
+            break;
+        }
+    }
+}

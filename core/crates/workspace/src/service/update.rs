@@ -62,12 +62,13 @@ impl Workspaces {
 
     /// Puts the accepted copy back. The policy does not change.
     pub fn reject_config(&self, db: &impl Records, id: &str, expected_hash: &str) -> Result<Workspace> {
-        let Inputs { mut record, disk, accepted_bytes, .. } = self.inputs(db, id)?;
+        let Inputs { mut record, disk, accepted, accepted_bytes, global } = self.inputs(db, id)?;
         check_expected(&disk, &record.config_hash, expected_hash)?;
         self.replace(&self.paths.workspace_dir(id), "fugue.toml", &accepted_bytes)?;
         let was = record.clone();
         record.config_hash = record.accepted_hash.clone();
         save(db, &was, &record)?;
+        self.tell_stored(db, &record, global.as_ref(), accepted);
         self.get(db, id)
     }
 
@@ -108,6 +109,7 @@ impl Workspaces {
         record.accepted_hash = hash;
         record.policy_revision += i64::from(widened);
         self.save_accepted(db, &was, &record, &accepted_bytes)?;
+        self.tell_stored(db, &record, global.as_ref(), layer);
         // Before anything else can fail: the new policy is stored, so old grants must end.
         if widened {
             (self.policy_changed)(&record.id);

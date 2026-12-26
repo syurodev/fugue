@@ -2,6 +2,7 @@
 
 use fugue_storage::rusqlite::{params, Connection, OptionalExtension, Row};
 
+use super::Workspace;
 use crate::{Error, Kind, Result};
 
 /// The stored metadata of a workspace; the files are the truth for its configuration.
@@ -21,6 +22,10 @@ pub struct Record {
 /// user of the database.
 pub trait Records {
     fn run<T: Send + 'static>(&self, step: impl FnOnce(&Connection) -> Result<T> + Send + 'static) -> Result<T>;
+
+    /// Told of a change as soon as it is stored. The call that made it can still fail at what it
+    /// does after that, and the change stands: who announces changes announces this one then too.
+    fn stored(&self, _workspace: &Workspace) {}
 }
 
 impl Records for Connection {

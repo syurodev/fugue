@@ -3,7 +3,7 @@
 //! directory changes; without that a list is rebuilt after 30 s.
 
 use std::collections::HashMap;
-use std::os::fd::{AsFd, BorrowedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
@@ -235,8 +235,7 @@ struct Walker<'a> {
 impl Walker<'_> {
     /// Depth first in name order. A symlink is neither followed nor listed.
     fn dir(&mut self, dir: BorrowedFd<'_>, relative: &str, stack: &Stack, depth: usize) {
-        let unreadable = || fsys::identity_of(dir).is_ok_and(|id| self.unreadable.contains(&id));
-        if depth > MAX_DEPTH || self.stop.load(Ordering::Relaxed) || unreadable() {
+        if depth > MAX_DEPTH || self.stop.load(Ordering::Relaxed) {
             return;
         }
         let mut names = Vec::new();
@@ -265,7 +264,9 @@ impl Walker<'_> {
             };
             match fsys::kind_of(&stat) {
                 FileType::Directory if self.seen < self.max_entries && !stack.ignored(&child, true) => {
-                    if let Ok(next) = fsys::open_dir_at(dir, name.as_ref()) {
+                    // Refused before anything of it is read, its `.gitignore` included.
+                    let readable = |next: &OwnedFd| fsys::identity_of(next.as_fd()).map_or(true, |id| !self.unreadable.contains(&id));
+                    if let Some(next) = fsys::open_dir_at(dir, name.as_ref()).ok().filter(readable) {
                         let stack = stack.with_dir(next.as_fd(), &child);
                         self.dir(next.as_fd(), &child, &stack, depth + 1);
                     }

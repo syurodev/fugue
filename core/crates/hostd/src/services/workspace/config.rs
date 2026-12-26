@@ -160,7 +160,16 @@ impl WorkspaceHost {
                     Begun::Done((changed, answered)) => return answered.map_or_else(|| host.answer(db, caller, &changed), Ok),
                     Begun::Run(running) => running,
                 };
-                let changed = host.model.patch_config(db, id, &req.expected_hash, &patches(asked)).map_err(refused)?;
+                let changed = match host.model.patch_config(db, id, &req.expected_hash, &patches(asked)) {
+                    Ok(changed) => changed,
+                    Err(error) => {
+                        // A change that stands is done: a retry answers with it.
+                        if let Some(stored) = host.stored_anyway(db, "config_changed") {
+                            running.done((stored, None));
+                        }
+                        return Err(refused(error));
+                    }
+                };
                 host.changed("config_changed", &changed);
                 let answered = host.answer(db, caller, &changed);
                 running.done((changed, answered.as_ref().ok().cloned()));

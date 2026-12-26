@@ -73,6 +73,15 @@ impl Workspaces {
         self.unreadable_paths().filter_map(|dir| fsys::path_identity(dir)).collect()
     }
 
+    /// Whether the host may watch `directory` for the open files in it: it is where its path says,
+    /// with no link on the way, and in none of the directories that are never read. It reads the
+    /// file system.
+    pub fn may_watch(&self, directory: &Path) -> bool {
+        let unreadable = self.unreadable_dirs();
+        std::fs::canonicalize(directory).is_ok_and(|real| real == directory)
+            && directory.ancestors().all(|dir| fsys::path_identity(dir).is_some_and(|id| !unreadable.contains(&id)))
+    }
+
     /// Nothing of those is ever read through a root that holds it.
     pub(super) fn readable(&self, place: &Place) -> Result<()> {
         if !place.identified() || place.passes_through(&self.unreadable_dirs()) {

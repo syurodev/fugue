@@ -64,7 +64,7 @@ impl Fixture {
         let policy = Arc::new(Mutex::new(Vec::new()));
         let told = Arc::clone(&policy);
         let hang = Arc::new(Hang::default());
-        let touched = Arc::clone(&hang);
+        let (touched, sealed) = (Arc::clone(&hang), Arc::clone(&hang));
         let setup = Setup {
             fugue_home: None,
             user_home: dir.join("home"),
@@ -75,7 +75,10 @@ impl Fixture {
             ids,
             wait,
             probe: Arc::new(move |id| touched.touched(id)),
-            policy_changed: Arc::new(move |id| lock(&told).push(id.to_owned())),
+            policy_changed: Arc::new(move |id| {
+                sealed.policy_changed();
+                lock(&told).push(id.to_owned());
+            }),
         };
         let host = WorkspaceHost::open(setup, Arc::clone(&store), Arc::clone(&hub), Arc::clone(&state), |_, _| {}).unwrap();
         Self { dir, state, hub, store, host, policy, hang }

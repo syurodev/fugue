@@ -140,7 +140,7 @@ impl Workspaces {
         let roots = self.validate_all(specs)?;
         let content = initial_toml(name, &roots)?;
         // Refuses, among others, a name that holds a secret, before anything is made.
-        config::decode(Tier::Workspace, &content, &self.home)?;
+        let layer = config::decode(Tier::Workspace, &content, &self.home)?;
 
         (self.probe)(&id);
         permissions::create_dirs(&self.paths.workspaces_dir)?;
@@ -161,7 +161,10 @@ impl Workspaces {
             missing_roots: missing_names(&roots),
             created_at: rfc3339_utc(self.clock.now()),
         };
-        db.run(move |db| store::insert(db, &record))?;
+        let row = record.clone();
+        db.run(move |db| store::insert(db, &row))?;
+        // The global file says nothing of what is announced.
+        self.tell_stored(db, &record, None, layer);
         self.get(db, &id)
     }
 

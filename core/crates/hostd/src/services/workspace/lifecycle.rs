@@ -48,6 +48,11 @@ impl WorkspaceHost {
         self.publish(event, workspace);
     }
 
+    /// Announces what a call that failed had stored all the same, and gives it: the change stands.
+    pub(super) fn stored_anyway(&self, db: &Table, event: &'static str) -> Option<Workspace> {
+        db.take_stored().inspect(|stored| self.changed(event, stored))
+    }
+
     /// Runs a change of the workspace `id`, announces it and answers with it.
     async fn change(
         self: &Arc<Self>,
@@ -57,7 +62,10 @@ impl WorkspaceHost {
         work: impl FnOnce(&Self, &Table, &str) -> Result<Workspace, Error> + Send + 'static,
     ) -> RpcResult<pb::Workspace> {
         self.on_workspace(id, move |host, db, id| {
-            let changed = work(host, db, id).map_err(refused)?;
+            let changed = work(host, db, id).map_err(|error| {
+                host.stored_anyway(db, event);
+                refused(error)
+            })?;
             host.changed(event, &changed);
             host.answer(db, caller, &changed)
         })
@@ -74,7 +82,10 @@ impl WorkspaceHost {
                 // Others can see the workspace once it is recorded: what they do to it waits until
                 // it is announced.
                 let _new = host.work.claim(id.as_str()).ok_or_else(|| said(Code::Internal, "workspace operation failed"))?;
-                let created = host.model.create_as(&db, id, &req.name, &[]).map_err(refused)?;
+                let created = host.model.create_as(&db, id, &req.name, &[]).map_err(|error| {
+                    host.stored_anyway(&db, "created");
+                    refused(error)
+                })?;
                 let answer = host.answer(&db, caller, &created);
                 host.changed("created", &created);
                 answer

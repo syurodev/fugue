@@ -15,7 +15,7 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_rpc::{RpcError, RpcResult};
 use fugue_storage::rusqlite::Connection;
 use fugue_storage::Store;
-use fugue_workspace::Records;
+use fugue_workspace::{Records, Workspace};
 use tokio::runtime::Handle;
 use tokio::sync::Semaphore;
 
@@ -170,16 +170,27 @@ pub(super) struct Table {
     runtime: Handle,
     /// [`STORE_WAIT`]; shorter in a test.
     wait: Duration,
+    /// The change the call stored, for [`Table::take_stored`].
+    stored: Mutex<Option<Workspace>>,
 }
 
 impl Table {
     /// Called in the async runtime.
     pub(super) fn new(store: &Arc<Store>) -> Self {
-        Self { store: Arc::clone(store), runtime: Handle::current(), wait: STORE_WAIT }
+        Self { store: Arc::clone(store), runtime: Handle::current(), wait: STORE_WAIT, stored: Mutex::new(None) }
+    }
+
+    /// The workspace as a change of this call stored it.
+    pub(super) fn take_stored(&self) -> Option<Workspace> {
+        lock(&self.stored).take()
     }
 }
 
 impl Records for Table {
+    fn stored(&self, workspace: &Workspace) {
+        *lock(&self.stored) = Some(workspace.clone());
+    }
+
     fn run<T: Send + 'static>(
         &self,
         step: impl FnOnce(&Connection) -> fugue_workspace::Result<T> + Send + 'static,
