@@ -36,7 +36,7 @@ calls! {
 }
 
 impl Client {
-    pub(super) async fn create_workspace(&self, name: &str) -> workspacepb::Workspace {
+    pub(in crate::services) async fn create_workspace(&self, name: &str) -> workspacepb::Workspace {
         let request = workspacepb::CreateWorkspaceRequest { name: name.to_owned(), ..Default::default() };
         let procedure = "/fugue.workspace.v1.WorkspaceService/CreateWorkspace";
         let response: workspacepb::CreateWorkspaceResponse = self.0.unary(procedure, request, Some(DEADLINE)).await.unwrap();

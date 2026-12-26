@@ -47,8 +47,8 @@ impl RootChecker for Roots {
     }
 }
 
-/// Registers the `workitems` topic. Called once, at start.
-fn open(core: &Core) -> Result<Arc<WorkItemHost>, Error> {
+/// The work items over the services of `core`, with no topic registered.
+fn unregistered(core: &Core) -> WorkItemHost {
     let clock = Arc::new(SystemClock);
     let items = WorkItems::new(Parts {
         store: Arc::clone(&core.store),
@@ -58,14 +58,20 @@ fn open(core: &Core) -> Result<Arc<WorkItemHost>, Error> {
         roots: Arc::new(Roots(Arc::clone(&core.workspaces))),
         events: Arc::new(topic::Published::new(Arc::clone(&core.hub), Arc::clone(&core.logger))),
     });
-    topic::register(&core.hub, items.clone())?;
-    Ok(Arc::new(WorkItemHost {
+    WorkItemHost {
         items,
         workspaces: Arc::clone(&core.workspaces),
         transcripts: Arc::clone(&core.transcripts),
         vault: core.vault.clone(),
         creates: create::Creates::default(),
-    }))
+    }
+}
+
+/// Registers the `workitems` topic. Called once, at start.
+fn open(core: &Core) -> Result<Arc<WorkItemHost>, Error> {
+    let host = unregistered(core);
+    topic::register(&core.hub, host.items.clone())?;
+    Ok(Arc::new(host))
 }
 
 /// Opens the work items and adds their topic and their calls.

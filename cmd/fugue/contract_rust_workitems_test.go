@@ -16,6 +16,7 @@ import (
 	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/transcript"
 	"github.com/syurodev/fugue/internal/vendorstore"
+	"github.com/syurodev/fugue/internal/workitems"
 	"github.com/syurodev/fugue/internal/workspace"
 	hostv1 "github.com/syurodev/fugue/pkg/pb/fugue/host/v1"
 	vaultv1 "github.com/syurodev/fugue/pkg/pb/fugue/vault/v1"
@@ -59,6 +60,7 @@ func workitemCases() []contractCase {
 		{name: "work items live and change", seed: seedWorkItems, run: runWorkItemLife, gaps: []contractGap{refresh}},
 		{name: "work items are linked and rooted", hostConfig: jiraConfig, seed: seedWorkItems, run: runWorkItemLinks},
 		{name: "a work item shows the plans of its sessions", seed: seedWorkItemPlans, run: runWorkItemPlans},
+		{name: "work items show the snapshot the go host stored", hostConfig: jiraConfig, seed: seedWorkItemSnapshot, run: runWorkItemSnapshot},
 	}
 }
 
@@ -296,21 +298,25 @@ func (w *workItemHost) changes(events *contractStream, id string) {
 	answered(h, contractCall(h, "steps", w.client.UpdateSteps, steps))
 	h.record("steps event", events.next())
 	contractCall(h, "stale steps", w.client.UpdateSteps, steps)
-	contractCall(h, "an unknown step", w.client.UpdateSteps, &workitemsv1.UpdateStepsRequest{
+	// A step under an id the item has not is a new one.
+	answered(h, contractCall(h, "an unknown step", w.client.UpdateSteps, &workitemsv1.UpdateStepsRequest{
 		ItemId: id, ExpectedRevision: 3, Steps: []*workitemsv1.WorkItemStepInput{{StepId: noSuchItem, Content: "x"}},
-	})
+	}))
+	h.record("unknown step event", events.next())
 	note := &workitemsv1.UpdateNoteRequest{ItemId: id, Markdown: "# Note\n<&>"}
 	answered(h, contractCall(h, "note", w.client.UpdateNote, note))
 	h.record("note event", events.next())
 	contractCall(h, "stale note", w.client.UpdateNote, note)
 	w.get("the item", id)
-	archive := &workitemsv1.ArchiveWorkItemRequest{ItemId: id, ExpectedRevision: 3}
-	contractCall(h, "archive", w.client.ArchiveWorkItem, archive)
+	archive := &workitemsv1.ArchiveWorkItemRequest{ItemId: id, ExpectedRevision: 4}
+	answered(h, contractCall(h, "archive", w.client.ArchiveWorkItem, archive))
 	h.record("archive event", events.next())
 	contractCall(h, "stale archive", w.client.ArchiveWorkItem, archive)
 	w.list("list after archive", &workitemsv1.ListWorkItemsRequest{})
 	w.list("list with archived", &workitemsv1.ListWorkItemsRequest{IncludeArchived: true})
-	contractCall(h, "restore", w.client.RestoreWorkItem, &workitemsv1.RestoreWorkItemRequest{ItemId: id, ExpectedRevision: 4})
+	w.watch("topic with an archived item")
+	restore := &workitemsv1.RestoreWorkItemRequest{ItemId: id, ExpectedRevision: 5}
+	answered(h, contractCall(h, "restore", w.client.RestoreWorkItem, restore))
 	h.record("restore event", events.next())
 }
 
@@ -441,5 +447,52 @@ func runWorkItemPlans(h *contractHost) {
 	link("link the planner again", planSession)
 	w.get("item with the plan again", id)
 	contractCall(h, "lock", w.vault().Lock, &vaultv1.LockRequest{})
+	w.get("locked item", id)
+}
+
+// seedWorkItemSnapshot adds a Jira item with a snapshot of a tracker, as the Go
+// host stores it from a tool's output.
+func seedWorkItemSnapshot(t *testing.T, dataDir string) {
+	t.Helper()
+	seedWorkItems(t, dataDir)
+	db := openGoStore(t, dataDir)
+	defer closeGoStore(t, db)
+	store, err := workitems.NewStore(db.DB(), unlockedGo(t, db), secretsClock(), ids.NewSequence("jira-"), nil, nil)
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	item, _, err := store.GetOrCreateJiraItem(t.Context(), contractWorkspace, "acme.atlassian.net", "ACME-7")
+	if err != nil {
+		t.Fatalf("GetOrCreateJiraItem: %v", err)
+	}
+	snapshot := &workitems.Snapshot{
+		Source: workitems.SourceTranscript, StatusName: "In Review <x>", StatusCategory: workitems.StatusInProgress,
+		FetchedAt: secretsClock().Now(), Title: "Snapshot title", Assignee: "someone",
+		Fields: map[string]string{"priority": "High", "sprint": "12"},
+	}
+	if err := store.UpsertSnapshot(t.Context(), item.ItemID, snapshot); err != nil {
+		t.Fatalf("UpsertSnapshot: %v", err)
+	}
+}
+
+// runWorkItemSnapshot reads the stored snapshot with the vault locked, unlocked
+// and locked again.
+func runWorkItemSnapshot(h *contractHost) {
+	w := h.workItems()
+	show := func(step string) {
+		w.list(step+" list", &workitemsv1.ListWorkItemsRequest{})
+		w.watch(step + " topic")
+	}
+	show("locked first")
+	h.unlock(w.conn)
+	listed, err := w.client.ListWorkItems(h.context(), connect.NewRequest(&workitemsv1.ListWorkItemsRequest{}))
+	if err != nil || len(listed.Msg.GetItems()) != 1 || listed.Msg.GetItems()[0].GetSnapshot().GetTitle() == "" {
+		h.t.Fatalf("no snapshot: %v", err)
+	}
+	id := listed.Msg.GetItems()[0].GetItemId()
+	show("unlocked")
+	w.get("unlocked item", id)
+	contractCall(h, "lock", w.vault().Lock, &vaultv1.LockRequest{})
+	show("locked again")
 	w.get("locked item", id)
 }

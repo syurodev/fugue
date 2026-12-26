@@ -137,7 +137,12 @@ pub(super) async fn create(host: Arc<WorkItemHost>, req: pb::CreateLocalWorkItem
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use futures::FutureExt;
+
     use super::*;
+    use crate::services::served::{Host, Setup};
 
     fn print(text: &str) -> Fingerprint {
         fingerprint(&[text.as_bytes()])
@@ -186,5 +191,30 @@ mod tests {
         assert!(remembered(&creates, "1") && remembered(&creates, &REMEMBERED.to_string()));
         first(&creates, "0");
         drop(running);
+    }
+
+    #[tokio::test]
+    async fn a_creation_runs_to_its_end_when_its_caller_goes_away() {
+        let host = Host::start(Setup { keyring: true, ..Setup::default() }).await;
+        let app = host.app().await;
+        host.unlock(&app).await;
+        let request = pb::CreateLocalWorkItemRequest {
+            command_id: "c1".to_owned(),
+            workspace_id: app.create_workspace("Work").await.id,
+            title: "Left".to_owned(),
+            ..Default::default()
+        };
+        let work = Arc::new(super::super::unregistered(&host.core));
+        let mut live = host.core.hub.subscribe("workitems", None).await.unwrap();
+        live.take_snapshot();
+        // One poll, and the caller is gone.
+        assert!(create(Arc::clone(&work), request.clone()).now_or_never().is_none());
+        // Only bounds a hang: the event is what is waited for.
+        let made = tokio::time::timeout(Duration::from_secs(30), live.next()).await.expect("the creation ran on").unwrap();
+        assert_eq!(made.kind, "work_item_created");
+        let again = create(Arc::clone(&work), request).await.unwrap();
+        let listed = work.items.list_work_items_page(Default::default()).await.unwrap().items;
+        assert_eq!((listed.len(), listed[0].item_id.as_str()), (1, again.item.item_id.as_str()));
+        host.stop().await;
     }
 }

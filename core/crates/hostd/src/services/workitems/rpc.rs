@@ -11,7 +11,8 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::host::v1::ErrorDetail;
 use fugue_proto::generated::fugue::workitems::v1 as pb;
 use fugue_rpc::{CallContext, RpcError, RpcMessage, RpcResult, RpcRouter};
-use fugue_workitems::{DismissInput, Failure, LinkState, LinkTargetKind, ListFilter, WorkItem};
+use fugue_vault::Vault;
+use fugue_workitems::{DismissInput, Failure, LinkState, LinkTargetKind, ListFilter, WorkItem, WorkItems};
 
 use super::wire;
 use super::{create, link, roots, WorkItemHost};
@@ -83,14 +84,8 @@ async fn list(host: Arc<WorkItemHost>, req: pb::ListWorkItemsRequest) -> RpcResu
 }
 
 async fn get(host: Arc<WorkItemHost>, req: pb::GetWorkItemRequest) -> RpcResult<pb::GetWorkItemResponse> {
-    let read = || async { host.items.get_work_item(&req.item_id).await.map_err(|err| refused("get work item", err)) };
-    let epoch = host.vault.snapshot();
-    let mut item = read().await?;
-    let mut plans = session_plans(&host, &item).await;
-    // A lock while the plans were read: nothing that was opened before it leaves.
-    if host.vault.snapshot() != epoch {
-        (item, plans) = (read().await?, Vec::new());
-    }
+    let plans = |sessions| session_plans(&host, sessions);
+    let (item, plans) = read_with_plans(&host.items, &host.vault, &req.item_id, plans).await?;
     let mut message = wire::item(&item);
     message.session_plans = plans;
     let mut response = pb::GetWorkItemResponse::default();
@@ -98,17 +93,42 @@ async fn get(host: Arc<WorkItemHost>, req: pb::GetWorkItemRequest) -> RpcResult<
     Ok(response)
 }
 
-/// The latest plan of each session that is linked to the item. One that cannot be read is left
-/// out.
-async fn session_plans(host: &WorkItemHost, item: &WorkItem) -> Vec<pb::SessionPlan> {
-    let mut plans = Vec::new();
+/// Reads an item, then what `plans` makes of the sessions linked to it. A vault that locked in
+/// between has the item read again and the plans dropped: nothing opened before the lock leaves.
+async fn read_with_plans<F>(
+    items: &WorkItems,
+    vault: &Vault,
+    id: &str,
+    plans: impl FnOnce(Vec<String>) -> F,
+) -> RpcResult<(WorkItem, Vec<pb::SessionPlan>)>
+where
+    F: Future<Output = Vec<pb::SessionPlan>>,
+{
+    let read = || async { items.get_work_item(id).await.map_err(|err| refused("get work item", err)) };
+    let epoch = vault.snapshot();
+    let item = read().await?;
+    let made = plans(linked_sessions(&item)).await;
+    if vault.snapshot() != epoch {
+        return Ok((read().await?, Vec::new()));
+    }
+    Ok((item, made))
+}
+
+/// The sessions whose plans an answer shows: the linked ones, none of a locked item.
+fn linked_sessions(item: &WorkItem) -> Vec<String> {
     if item.vault_locked {
-        return plans;
+        return Vec::new();
     }
     let linked = item.links.iter().filter(|link| link.target_kind == LinkTargetKind::Session && link.state == LinkState::Linked);
-    for link in linked {
-        if let Ok(Some(plan)) = host.transcripts.latest_plan(&link.target_ref).await {
-            plans.push(wire::plan(&link.target_ref, plan));
+    linked.map(|link| link.target_ref.clone()).collect()
+}
+
+/// The latest plan of each session. One that cannot be read is left out.
+async fn session_plans(host: &WorkItemHost, sessions: Vec<String>) -> Vec<pb::SessionPlan> {
+    let mut plans = Vec::new();
+    for session in sessions {
+        if let Ok(Some(plan)) = host.transcripts.latest_plan(&session).await {
+            plans.push(wire::plan(&session, plan));
         }
     }
     plans
@@ -156,4 +176,33 @@ async fn archive(host: Arc<WorkItemHost>, req: pb::ArchiveWorkItemRequest) -> Rp
 
 async fn restore(host: Arc<WorkItemHost>, req: pb::RestoreWorkItemRequest) -> RpcResult<pb::RestoreWorkItemResponse> {
     changed!(pb::RestoreWorkItemResponse, host.items.restore_work_item(&req.item_id, req.expected_revision), "restore work item")
+}
+
+#[cfg(test)]
+mod tests {
+    use fugue_workitems::CreateLocalInput;
+
+    use super::*;
+    use crate::services::served::{Host, Setup};
+
+    #[tokio::test]
+    async fn a_lock_while_the_plans_are_read_drops_them_and_the_sealed_fields() {
+        let host = Host::start(Setup { keyring: true, ..Setup::default() }).await;
+        host.unlock(&host.app().await).await;
+        let items = super::super::unregistered(&host.core).items;
+        let input = CreateLocalInput { workspace_id: "w".to_owned(), title: "Sealed".to_owned(), ..CreateLocalInput::default() };
+        let id = items.create_local_item(input).await.unwrap().item_id;
+        let vault = &host.core.vault;
+        let plan = || vec![pb::SessionPlan::default()];
+        let (item, plans) = read_with_plans(&items, vault, &id, |_| async { plan() }).await.unwrap();
+        assert_eq!((item.vault_locked, item.title.as_str(), plans.len()), (false, "Sealed", 1));
+
+        let locking = |_| async {
+            vault.lock();
+            plan()
+        };
+        let (item, plans) = read_with_plans(&items, vault, &id, locking).await.unwrap();
+        assert_eq!((item.vault_locked, item.title.as_str(), plans.len()), (true, "", 0));
+        host.stop().await;
+    }
 }

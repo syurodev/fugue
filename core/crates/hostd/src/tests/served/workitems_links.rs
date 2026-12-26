@@ -132,9 +132,19 @@ async fn a_missing_root_is_added_to_the_workspace_and_only_after_every_check() {
     app.set_roots(roots(id, 2, &[("api", "", "")])).await.unwrap();
     assert_eq!(workspace_of(&app, &workspace).await.roots.len(), 1);
 
+    let long = "n".repeat(513);
+    let refused = said(app.set_roots(roots(id, 3, &[(&long, &project, "")])).await);
+    assert_eq!(refused, ("invalid_argument", "set work item roots".to_owned()));
+    assert_eq!(workspace_of(&app, &workspace).await.roots.len(), 1, "a name the store refuses adds nothing");
+
     let denied = said(app.set_roots(roots(id, 3, &[("gone", "/nonexistent/fugue-628", "")])).await);
     assert_eq!(denied.1, "add root gone");
     assert_eq!(read(&app, id).await.revision, 3);
+
+    let docs = host.path("home/docs");
+    fs::DirBuilder::new().mode(0o700).create(&docs).unwrap();
+    app.set_roots(roots(id, 3, &[("docs", docs.to_str().unwrap(), "")])).await.unwrap();
+    assert_eq!(workspace_of(&app, &workspace).await.roots[1].access, "rw", "a root with no access given");
     host.stop().await;
 }
 
