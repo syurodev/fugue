@@ -20,6 +20,9 @@ use crate::write::anchor_names;
 /// The longest heading, or workspace name, of a file that is shown back.
 const MAX_SHOWN_BYTES: usize = 1024;
 
+/// Said after the reason of the block where a damaged file stops.
+const DAMAGED: &str = "; nothing after it was read, and nothing of this file can be applied";
+
 /// What the classification of one entry depends on: the workspace and the entries before it.
 struct Target {
     workspace_id: String,
@@ -37,7 +40,7 @@ struct Target {
 
 impl Memory {
     /// The entries of `content` compared with the workspace.
-    pub async fn preview(&self, workspace_id: &str, content: Vec<u8>) -> Result<Preview, Failure> {
+    pub(crate) async fn preview(&self, workspace_id: &str, content: Vec<u8>) -> Result<Preview, Failure> {
         require(&[workspace_id], "workspace_id is required")?;
         // An unknown workspace is said before the file is read.
         drop(self.parts.workspaces.open(workspace_id).await?);
@@ -64,7 +67,7 @@ impl Memory {
             let revisions: BTreeMap<String, u64> = target.by_id.values().map(|row| (row.id.clone(), row.revision)).collect();
             let mut valid: Vec<String> = target.valid_labels.values().cloned().collect();
             valid.sort();
-            let Decoded { workspace, exported_at, blocks } = decoded;
+            let Decoded { workspace, exported_at, blocks, damaged } = decoded;
             // Many items may meet one entry of the workspace, each with its own copy of it.
             let (mut items, mut held) = (Vec::with_capacity(blocks.len()), 0);
             for (at, block) in blocks.into_iter().enumerate() {
@@ -75,6 +78,15 @@ impl Memory {
                 }
                 items.push(item);
             }
+            if damaged {
+                // Nothing of it is offered.
+                for item in &mut items {
+                    item.default_choice = ImportChoice::Skip;
+                }
+                if let Some(last) = items.last_mut() {
+                    last.reject_reason.push_str(DAMAGED);
+                }
+            }
             // Only the entries an item shows have their files read.
             for item in &mut items {
                 if let Some(local) = &mut item.local {
@@ -83,7 +95,7 @@ impl Memory {
                     }
                 }
             }
-            Ok(Preview { workspace_name: memory.shown(&workspace), exported_at, items, revisions, valid })
+            Ok(Preview { workspace_name: memory.shown(&workspace), exported_at, items, revisions, valid, damaged })
         })
         .await?
     }

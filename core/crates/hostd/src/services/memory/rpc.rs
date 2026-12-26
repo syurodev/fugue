@@ -10,7 +10,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use fugue_memory::{
-    AddInput, AnchorInput, ApplyInput, Author, Failure, InvalidateInput, ListFilter, Provenance, RestoreInput, SearchInput, Time,
+    AddInput, AnchorInput, ApplyInput, Author, Failure, InvalidateInput, ListFilter, Preview, Provenance, RestoreInput, SearchInput,
     UpdateInput, Validity, VerifyInput, EXPORT_MAX_BYTES,
 };
 use fugue_platform::errcode::{Code, Error};
@@ -207,19 +207,22 @@ async fn preview(host: Arc<MemoryHost>, caller: ClientKind, req: pb::PreviewImpo
     if req.content.len() > EXPORT_MAX_BYTES {
         return Err(rpc_error(&Error::new(Code::MemoryImportInvalid, "memory import file exceeds 32 MiB limit")));
     }
-    let preview = Arc::new(host.memory.preview(&req.workspace_id, req.content).await.map_err(refused)?);
-    // The items of the answer are copies of the entries, which may be large.
-    let shown = Arc::clone(&preview);
-    let items = tokio::task::spawn_blocking(move || shown.items.iter().map(wire::item).collect())
-        .await
-        .map_err(|_| rpc_error(&Error::new(Code::Internal, "memory import preview task")))?;
     let id = host.ids.new_id().map_err(|err| rpc_error(&Error::wrap(Code::Internal, "generate memory import preview ID", err)))?;
-    let mut response =
-        pb::PreviewImportResponse { preview_id: id.clone(), workspace_name: preview.workspace_name.clone(), items, ..Default::default() };
-    let exported = response.exported_at.get_or_insert_default();
-    (exported.seconds, exported.nanos) = wire::stamp(preview.exported_at);
-    host.previews.keep(id, req.workspace_id, preview, Time::from_system(host.clock.now())).map_err(refused)?;
-    Ok(response)
+    let preview_id = id.clone();
+    // The items of the answer are copies of the entries, which may be large: they are made where
+    // the preview is built.
+    let answer = move |preview: &Preview| {
+        let mut response = pb::PreviewImportResponse {
+            preview_id,
+            workspace_name: preview.workspace_name.clone(),
+            items: preview.items.iter().map(wire::item).collect(),
+            ..Default::default()
+        };
+        let exported = response.exported_at.get_or_insert_default();
+        (exported.seconds, exported.nanos) = wire::stamp(preview.exported_at);
+        response
+    };
+    host.previews.preview(&host.memory, id, req.workspace_id, req.content, answer).await.map_err(refused)
 }
 
 async fn apply(host: Arc<MemoryHost>, caller: ClientKind, req: pb::ApplyImportRequest) -> RpcResult<pb::ApplyImportResponse> {

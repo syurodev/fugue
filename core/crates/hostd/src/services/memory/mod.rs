@@ -33,7 +33,6 @@ pub(crate) struct MemoryHost {
     memory: Memory,
     previews: Previews,
     ids: Arc<dyn IdGenerator>,
-    clock: Arc<dyn Clock>,
 }
 
 /// The unverified entries of each workspace, for the snapshot of the topic.
@@ -129,5 +128,5 @@ pub(crate) async fn open(
     hub.register_ephemeral(MEMORY_TOPIC, RING, move || {
         Ok(fugue_memory::snapshot_payload(&counts.lock().unwrap_or_else(PoisonError::into_inner)))
     })?;
-    Ok(Arc::new(MemoryHost { memory, previews: Previews::default(), ids, clock }))
+    Ok(Arc::new(MemoryHost { memory, previews: Previews::new(clock), ids }))
 }

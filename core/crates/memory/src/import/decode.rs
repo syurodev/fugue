@@ -1,6 +1,10 @@
 //! Reads a `fugue-memory/1` file. A broken frontmatter or text between entries refuses the file; a
 //! broken entry is kept with its reason, so the others can still be imported. The file is
 //! untrusted: every scan is linear and what it can make the host hold is bounded.
+//!
+//! A body is skipped by its length, which the last line of its metadata fence says, whether or not
+//! the metadata is taken: no text inside a body is ever read as an entry. Where a block cannot be
+//! skipped like that, the file is damaged and nothing after it is read.
 
 use crate::entry::{Anchor, Author, Entry, Freshness, Kind, Provenance, Validity};
 use crate::error::{import_invalid, Failure};
@@ -14,6 +18,8 @@ const MAX_METADATA_BYTES: usize = 1024 * 1024;
 const MAX_ID_BYTES: usize = 256;
 const MAX_HASH_BYTES: usize = 128;
 const FENCE_END: &str = "\n```\n";
+const LENGTH_KEY: &str = "body_bytes";
+const BROKEN: &str = "entry yaml metadata is invalid or contains unknown fields";
 
 /// One entry block.
 pub(crate) struct Block {
@@ -28,6 +34,8 @@ pub(crate) struct Decoded {
     pub(crate) workspace: String,
     pub(crate) exported_at: Time,
     pub(crate) blocks: Vec<Block>,
+    /// The last block could not be skipped, so what follows it was not read.
+    pub(crate) damaged: bool,
 }
 
 pub(crate) fn file(content: &[u8]) -> Result<Decoded, Failure> {
@@ -36,17 +44,20 @@ pub(crate) fn file(content: &[u8]) -> Result<Decoded, Failure> {
     }
     let text = std::str::from_utf8(content).map_err(|_| import_invalid("memory import file is not valid UTF-8"))?;
     let (workspace, exported_at, mut at) = frontmatter(text)?;
-    let mut blocks = Vec::new();
-    let mut fences = Fences::default();
+    let (mut blocks, mut damaged) = (Vec::new(), false);
     while let Some(start) = next_block(text, at)? {
         if blocks.len() == MAX_ENTRIES {
             return Err(import_invalid("memory import file has too many entries"));
         }
-        let (block, after) = block(text, start, &mut fences);
+        let (block, after) = block(text, start);
         blocks.push(block);
+        let Some(after) = after else {
+            damaged = true;
+            break;
+        };
         at = after;
     }
-    Ok(Decoded { workspace, exported_at, blocks })
+    Ok(Decoded { workspace, exported_at, blocks, damaged })
 }
 
 fn frontmatter(text: &str) -> Result<(String, Time, usize), Failure> {
@@ -110,39 +121,6 @@ fn next_block(text: &str, mut at: usize) -> Result<Option<usize>, Failure> {
     Ok(None)
 }
 
-/// Where the block after a broken one starts.
-fn recover(text: &str, mut at: usize) -> usize {
-    while at < text.len() {
-        let (content, next) = line(text, at);
-        match content.trim() {
-            CLOSE_MARKER => return next,
-            OPEN_MARKER => return at,
-            _ => at = next,
-        }
-    }
-    text.len()
-}
-
-/// Finds the end of a metadata fence. It remembers the last search, so that a file full of
-/// fences that never end is read once, not once per block.
-#[derive(Default)]
-struct Fences {
-    found: Option<(usize, Option<usize>)>,
-}
-
-impl Fences {
-    fn after(&mut self, text: &str, from: usize) -> Option<usize> {
-        if let Some((searched, found)) = self.found {
-            if searched <= from && found.is_none_or(|at| at >= from) {
-                return found;
-            }
-        }
-        let found = text[from..].find(FENCE_END).map(|at| from + at);
-        self.found = Some((from, found));
-        found
-    }
-}
-
 /// The heading of a block and where its metadata starts, if both are there.
 fn heading(text: &str, mut at: usize) -> (&str, Option<usize>) {
     let mut label = None;
@@ -165,30 +143,60 @@ fn heading(text: &str, mut at: usize) -> (&str, Option<usize>) {
     (label.unwrap_or_default(), None)
 }
 
-/// One block that starts at `start`, and where to go on.
-fn block(text: &str, start: usize, fences: &mut Fences) -> (Block, usize) {
+/// The length of the body after a metadata fence: its last line, `body_bytes: N` in plain digits,
+/// as both hosts write it, and the only line with that key. It does not depend on the YAML being
+/// taken, so a refused entry is still skipped whole.
+fn body_length(fence: &str) -> Option<usize> {
+    let (before, last) = fence.rsplit_once('\n').unwrap_or(("", fence));
+    let digits = last.strip_prefix(LENGTH_KEY)?.strip_prefix(": ")?;
+    let plain = !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit());
+    let once = !before.split('\n').any(|line| line.starts_with(LENGTH_KEY));
+    (plain && once).then(|| digits.parse().ok()).flatten()
+}
+
+/// Why a block whose metadata is taken cannot be skipped.
+fn not_skipped(meta: &Meta, fence: &str, remaining: usize) -> &'static str {
+    if !usize::try_from(meta.body_bytes).is_ok_and(|length| length <= remaining) {
+        "entry body_bytes exceeds remaining file length"
+    } else if body_length(fence).is_none() {
+        "entry body_bytes must be the last line of the yaml metadata, written once in plain digits"
+    } else {
+        "missing closing <!-- /fugue:entry --> marker at body_bytes boundary"
+    }
+}
+
+/// One block that starts at `start`, and where to go on; nowhere when its end cannot be told.
+fn block(text: &str, start: usize) -> (Block, Option<usize>) {
     let (label, metadata) = heading(text, start);
     let label = label.to_owned();
-    let rejected = |reason: &str, after: usize| (Block { label: label.clone(), entry: Err(reason.to_owned()) }, after);
+    let lost = |reason: &str| (Block { label: label.clone(), entry: Err(reason.to_owned()) }, None);
     let Some(metadata) = metadata else {
-        return rejected("entry block is missing heading or yaml metadata fence", recover(text, start));
+        return lost("entry block is missing heading or yaml metadata fence");
     };
-    let Some(end) = fences.after(text, metadata) else {
-        return rejected("entry block yaml fence is unterminated", recover(text, metadata));
+    // A fence that closes at once has no metadata, and a later one would be a body's.
+    let closing = Some(&text[metadata..]).filter(|rest| !rest.starts_with(&FENCE_END[1..])).and_then(|rest| rest.find(FENCE_END));
+    let Some(end) = closing.map(|at| metadata + at) else {
+        return lost("entry block yaml fence is unterminated");
     };
-    let body_at = end + FENCE_END.len();
-    let meta = match Meta::read(&text[metadata..end]) {
-        Ok(meta) => meta,
-        Err(reason) => return rejected(reason, recover(text, body_at)),
+    let (fence, body_at) = (&text[metadata..end], end + FENCE_END.len());
+    let meta = Meta::read(fence);
+    let framed = body_length(fence)
+        .filter(|&length| length <= text.len() - body_at)
+        .map(|length| body_at + length)
+        .and_then(|body_end| closed(text, body_end).map(|after| (body_end, after)));
+    let Some((body_end, after)) = framed else {
+        return lost(match &meta {
+            Ok(meta) => not_skipped(meta, fence, text.len() - body_at),
+            Err(reason) => reason,
+        });
     };
-    let Some(body_end) = usize::try_from(meta.body_bytes).ok().filter(|&length| length <= text.len() - body_at).map(|n| body_at + n) else {
-        return rejected("entry body_bytes exceeds remaining file length", recover(text, body_at));
-    };
-    let Some(after) = closed(text, body_end) else {
-        return rejected("missing closing <!-- /fugue:entry --> marker at body_bytes boundary", recover(text, body_at));
-    };
-    let entry = meta.entry(&text[body_at..body_end]).map(Box::new).map_err(str::to_owned);
-    (Block { label, entry }, after)
+    let body = &text[body_at..body_end];
+    let entry = meta.and_then(|meta| match usize::try_from(meta.body_bytes) == Ok(body.len()) {
+        true => meta.entry(body),
+        // The YAML says another length than the line the body was skipped by.
+        false => Err(BROKEN),
+    });
+    (Block { label, entry: entry.map(Box::new).map_err(str::to_owned) }, Some(after))
 }
 
 /// Past the closing marker that must follow a body. A length that cuts a character is not
@@ -281,7 +289,6 @@ struct Meta {
 
 impl Meta {
     fn read(text: &str) -> Result<Self, &'static str> {
-        const BROKEN: &str = "entry yaml metadata is invalid or contains unknown fields";
         if text.trim().is_empty() {
             return Err("entry yaml metadata block is empty");
         }

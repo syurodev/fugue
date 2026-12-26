@@ -8,7 +8,7 @@ use fugue_platform::errcode::Code;
 
 use super::rules::token;
 use super::{note, Harness};
-use crate::{ApplyInput, Choice, ImportClass, ListFilter, Preview, Previews, Time, PREVIEW_CAP, PREVIEW_TTL};
+use crate::{ApplyInput, Choice, ImportClass, ListFilter, Preview, Previews, PREVIEW_CAP, PREVIEW_TTL};
 
 fn input(workspace: &str, choices: Vec<Choice>) -> ApplyInput {
     ApplyInput { workspace_id: workspace.to_owned(), principal: "app".to_owned(), import_file: "notes.md".to_owned(), choices }
@@ -34,17 +34,16 @@ async fn preview(h: &Harness, workspace: &str, file: Vec<u8>) -> Preview {
     h.memory.preview(workspace, file).await.unwrap_or_else(|err| panic!("preview: {err}"))
 }
 
-fn kept(h: &Harness, previews: &Previews, id: &str, workspace: &str, preview: Preview) {
-    let now = Time::from_system(h.clock_now());
-    previews.keep(id.to_owned(), workspace.to_owned(), Arc::new(preview), now).unwrap_or_else(|err| panic!("keep: {err}"));
+fn kept(previews: &Previews, id: &str, workspace: &str, preview: Preview) {
+    previews.keep(id.to_owned(), workspace.to_owned(), Arc::new(preview)).unwrap_or_else(|err| panic!("keep: {err}"));
 }
 
 #[tokio::test]
 async fn a_workspace_that_changed_after_the_preview_gets_nothing() {
     let h = Harness::new();
-    let previews = Previews::default();
+    let previews = Previews::new(h.clock.clone());
     let shown = preview(&h, "ws-1", file().await).await;
-    kept(&h, &previews, "p1", "ws-1", shown);
+    kept(&previews, "p1", "ws-1", shown);
     h.memory.add(note("ws-1", "meanwhile")).await.unwrap_or_else(|err| panic!("add: {err}"));
     let applied = previews.apply(&h.memory, "p1", input("ws-1", Vec::new())).await;
     assert_eq!(applied.err().map(|f| f.code()), Some(Code::MemoryImportStale));
@@ -77,9 +76,9 @@ async fn a_write_that_fails_half_way_leaves_nothing() {
 #[tokio::test]
 async fn a_dropped_call_applies_everything_and_uses_the_preview_up() {
     let h = Harness::new();
-    let previews = Previews::default();
+    let previews = Previews::new(h.clock.clone());
     let shown = preview(&h, "ws-1", file().await).await;
-    kept(&h, &previews, "p1", "ws-1", shown);
+    kept(&previews, "p1", "ws-1", shown);
     {
         let mut call = Box::pin(previews.apply(&h.memory, "p1", input("ws-1", Vec::new())));
         let started = call.as_mut().poll(&mut Context::from_waker(Waker::noop()));
@@ -101,15 +100,15 @@ async fn a_dropped_call_applies_everything_and_uses_the_preview_up() {
 #[tokio::test]
 async fn a_preview_is_for_its_workspace_for_half_an_hour_and_among_eight() {
     let h = Harness::new();
-    let previews = Previews::default();
+    let previews = Previews::new(h.clock.clone());
     let shown = preview(&h, "ws-1", file().await).await;
     let stale = |applied: Result<_, crate::Failure>| applied.map(|_: crate::ApplyResult| ()).err().map(|f| f.code());
-    kept(&h, &previews, "p1", "ws-1", shown.clone());
+    kept(&previews, "p1", "ws-1", shown.clone());
     assert_eq!(stale(previews.apply(&h.memory, "p1", input("ws-2", Vec::new())).await), Some(Code::MemoryImportStale));
     h.clock.advance(PREVIEW_TTL);
     assert_eq!(stale(previews.apply(&h.memory, "p1", input("ws-1", Vec::new())).await), Some(Code::MemoryImportStale));
     for n in 0..=PREVIEW_CAP {
-        kept(&h, &previews, &format!("q{n}"), "ws-1", shown.clone());
+        kept(&previews, &format!("q{n}"), "ws-1", shown.clone());
     }
     assert_eq!(stale(previews.apply(&h.memory, "q0", input("ws-1", Vec::new())).await), Some(Code::MemoryImportStale));
     assert_eq!(stale(previews.apply(&h.memory, "q1", input("ws-1", Vec::new())).await), None);
@@ -159,7 +158,8 @@ async fn an_oversized_file_and_one_of_endless_entries_are_refused() {
     let h = Harness::new();
     let head = "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05Z\"\n---\n";
     let huge = vec![b'a'; crate::EXPORT_MAX_BYTES + 1];
-    let many = format!("{head}{}", "<!-- fugue:entry -->\n## l\n```yaml\n".repeat(20_001)).into_bytes();
+    let block = "<!-- fugue:entry -->\n## l\n```yaml\nbody_bytes: 0\n```\n\n<!-- /fugue:entry -->\n";
+    let many = format!("{head}{}", block.repeat(20_001)).into_bytes();
     for content in [huge, many] {
         let refused = h.memory.preview("ws-1", content).await;
         assert_eq!(refused.err().map(|f| f.code()), Some(Code::MemoryImportInvalid));

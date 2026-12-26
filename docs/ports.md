@@ -828,6 +828,11 @@ behaviour that is wrong and is not copied:
 - A search costs a pass over the workspace for every word of the query, repeated ones too, on the one
   database connection, with no time limit.
 - A preview keeps the content of rejected entries, and what the kept previews hold has no bound in bytes.
+  Any number of previews is built at once, and an expired one is held until the next preview or apply.
+- After an entry it refuses, the importer looks for the next marker inside the refused body
+  (`recoverAfterFailedBlock`). An agent can store an entry that the export writes with metadata the importer
+  refuses (33 anchors, say) and whose body quotes a whole block: the preview offers the quoted block as a new
+  entry, preselected, with `author: user` and `verified: true`.
 - The name of the workspace is written into an export without a scan.
 - A NUL in a query that reaches the trigram index is an FTS5 error.
 - An entry id of another workspace passes an import preview and fails the apply as a taken label, because

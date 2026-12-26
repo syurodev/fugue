@@ -1,12 +1,14 @@
 //! What one query and one import file can make the host do and keep is bounded.
 
+use std::future::Future;
 use std::sync::Arc;
+use std::task::{Context, Waker};
 use std::time::Duration;
 
 use fugue_platform::errcode::Code;
 
 use super::{note, Harness};
-use crate::{ImportClass, Limits, Memory, Preview, Previews, Scanner, SearchInput, Time, PREVIEW_CAP};
+use crate::{ImportClass, Limits, Memory, Preview, Previews, Scanner, SearchInput, PREVIEW_CAP, PREVIEW_TTL};
 
 /// The results, and whether they come from the fallback, which is what a query gets when some term
 /// it was matched by is in no entry.
@@ -137,17 +139,16 @@ async fn the_previews_kept_are_bounded_by_their_bytes() {
     let shown = Arc::new(preview(&h.memory, file_with(4, &keywords)).await);
     let one = shown.bytes();
     assert!(one > 4 * 20 * 30, "{one} bytes");
-    let previews = Previews::holding(2 * one);
-    let now = Time::from_system(h.clock_now());
+    let previews = Previews::holding(h.clock.clone(), 2 * one);
     for n in 0..PREVIEW_CAP {
-        let kept = previews.keep(format!("p{n}"), "ws-1".to_owned(), shown.clone(), now);
+        let kept = previews.keep(format!("p{n}"), "ws-1".to_owned(), shown.clone());
         kept.unwrap_or_else(|err| panic!("keep: {err}"));
         assert!(previews.bytes() <= 2 * one);
     }
     assert_eq!(previews.bytes(), 2 * one);
     // One that never fits is refused and costs the others nothing.
-    let small = Previews::holding(one - 1);
-    let refused = small.keep("big".to_owned(), "ws-1".to_owned(), shown, now);
+    let small = Previews::holding(h.clock.clone(), one - 1);
+    let refused = small.keep("big".to_owned(), "ws-1".to_owned(), shown);
     assert_eq!(refused.err().map(|f| f.code()), Some(Code::MemoryImportInvalid));
     assert_eq!(small.bytes(), 0);
 }
@@ -170,4 +171,52 @@ async fn a_preview_that_grows_too_large_is_refused() {
     assert_eq!(preview(&small, file.into_bytes()).await.items.len(), 20);
     let refused = small.preview("ws-1", same.into_bytes()).await;
     assert_eq!(refused.err().map(|f| f.code()), Some(Code::MemoryImportInvalid));
+}
+
+/// The timer is there while a preview waits, and only then. The clock of the host and the
+/// runtime's are moved together.
+#[tokio::test(start_paused = true)]
+async fn an_expired_preview_is_freed_without_a_call() {
+    let h = Harness::new();
+    let shown = Arc::new(preview(&h.memory, file_with(1, "")).await);
+    let one = shown.bytes();
+    let previews = Previews::new(h.clock.clone());
+    let pass = |time: Duration| {
+        h.clock.advance(time);
+        // The sleep lets the timer that came due run.
+        tokio::time::sleep(time + Duration::from_millis(1))
+    };
+    let keep = |id: &str| previews.keep(id.to_owned(), "ws-1".to_owned(), shown.clone()).unwrap_or_else(|err| panic!("keep: {err}"));
+    assert!(!previews.waits_for_an_expiry());
+    keep("first");
+    let later = Duration::from_secs(600);
+    pass(later).await;
+    keep("second");
+    assert_eq!(previews.bytes(), 2 * one);
+    pass(PREVIEW_TTL - later).await;
+    assert_eq!((previews.bytes(), previews.waits_for_an_expiry()), (one, true));
+    pass(later).await;
+    assert_eq!((previews.bytes(), previews.waits_for_an_expiry()), (0, false));
+}
+
+/// While one preview is built another is refused, also when the caller of the first is gone.
+#[tokio::test]
+async fn one_preview_is_built_at_a_time() {
+    let h = Harness::new();
+    let previews = Previews::new(h.clock.clone());
+    let build = |id: &str| {
+        let answer = |shown: &Preview| shown.items.len();
+        previews.preview(&h.memory, id.to_owned(), "ws-1".to_owned(), file_with(1, ""), answer)
+    };
+    let mut context = Context::from_waker(Waker::noop());
+    let mut first = Box::pin(build("first"));
+    assert!(first.as_mut().poll(&mut context).is_pending());
+    assert_eq!(build("second").await.err().map(|f| f.code()), Some(Code::MemoryRateLimited));
+    drop(first);
+    assert_eq!(build("third").await.err().map(|f| f.code()), Some(Code::MemoryRateLimited));
+    // Its task goes on, ends, and frees the place.
+    while previews.bytes() == 0 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(build("fourth").await.ok(), Some(1));
 }

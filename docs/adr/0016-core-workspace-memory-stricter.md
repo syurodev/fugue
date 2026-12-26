@@ -42,9 +42,25 @@ file. Both hosts use the same tables and the same `fugue-memory/1` exchange file
 - A preview holds at most 128 MiB, and so do the kept previews together: the oldest ones that are not being
   applied make room. A preview over it is `memory.import_invalid`; when every kept one is being applied the
   next is `unavailable`.
+- A host builds one preview at a time; another is `memory.rate_limited` meanwhile, because the bound on the
+  kept previews does not cover what a build holds. A build goes on when its caller has gone. One that waits
+  on a workspace file that never answers holds the place until the host restarts.
+- An expired preview is freed when it expires, by a timer that exists only while one waits. Go frees it at
+  the next preview or apply.
 
 ### Import
 
+- A body is skipped by its length also when its metadata is refused: the length is the last line of the
+  fence, `body_bytes: N` in plain digits, written once, and the closing marker stands right after the body.
+  Go looks for the next marker from the start of the body, so a block quoted there is offered as an entry of
+  the file, with the author and the `verified` flag the quote gives it.
+- A block that cannot be skipped like that damages the file: no heading or fence, a fence that closes at
+  once or never, a length that is missing, repeated, not last or wrong, or no closing marker. Nothing after
+  it is read. The preview shows the entries up to it, says why, preselects none, and every apply of it is
+  `memory.import_invalid`. Go reads on and applies what it takes.
+- This holds for a file as a host writes it, with metadata a reader refuses or with any one of its lines
+  outside the bodies damaged. A file changed in more places, so that text of a body stands where metadata
+  and framing stood, cannot be told from a file that says so.
 - An entry whose id another workspace uses is rejected in the preview. Go offers it, and the apply fails as a
   taken label.
 - A rejected entry is named by its id, label and reason, and its content is neither kept nor sent back. Go

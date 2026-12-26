@@ -18,6 +18,7 @@ use crate::{
 };
 
 mod formats;
+mod framing;
 mod guards;
 mod import;
 mod limits;
@@ -152,10 +153,6 @@ impl Harness {
     pub(crate) fn file(&self, root: &str, path: &str, content: &str) {
         let mut files = self.files.lock().unwrap_or_else(PoisonError::into_inner);
         files.insert((root.to_owned(), path.to_owned()), content.to_owned());
-    }
-
-    pub(crate) fn clock_now(&self) -> std::time::SystemTime {
-        fugue_platform::clock::Clock::now(&*self.clock)
     }
 
     /// The first column of every row.

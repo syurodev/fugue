@@ -11,7 +11,7 @@ use super::rules::token;
 use super::{anchor, note, Harness};
 use crate::{
     AddInput, ApplyInput, Choice, ImportChoice, ImportClass, Limits, ListFilter, Memory, Preview, Previews, RestoreInput, Scanner,
-    SearchInput, SecretScanner, Time, UpdateInput, PREVIEW_CAP,
+    SearchInput, SecretScanner, UpdateInput, PREVIEW_CAP,
 };
 
 /// A scanner that finds nothing, to plant what the real one would refuse.
@@ -201,9 +201,8 @@ async fn a_preview_being_applied_is_left_to_its_call() {
     let source = Harness::new();
     add(&source.memory, note("ws-1", "from a file")).await;
     let shown = Arc::new(preview(&h, exported(&source).await).await);
-    let previews = Previews::default();
-    let now = Time::from_system(h.clock_now());
-    let keep = |id: String| previews.keep(id, "ws-1".to_owned(), shown.clone(), now).unwrap_or_else(|err| panic!("keep: {err}"));
+    let previews = Previews::new(h.clock.clone());
+    let keep = |id: String| previews.keep(id, "ws-1".to_owned(), shown.clone()).unwrap_or_else(|err| panic!("keep: {err}"));
     keep("first".to_owned());
 
     let unknown = Choice { item_id: "item-9".to_owned(), choice: None, new_label: String::new() };

@@ -105,6 +105,8 @@ pub struct Preview {
     pub(crate) revisions: BTreeMap<String, u64>,
     /// Which of them were valid, sorted.
     pub(crate) valid: Vec<String>,
+    /// The file could not be read to its end: nothing of it may be applied.
+    pub(crate) damaged: bool,
 }
 
 /// The person's answer for one item.

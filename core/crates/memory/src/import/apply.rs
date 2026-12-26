@@ -10,7 +10,7 @@ use fugue_storage::rusqlite::Connection;
 use super::{ApplyInput, ApplyResult, Choice, ImportChoice, ImportClass, Preview, PreviewItem};
 use crate::checks::{check, Candidate, LABEL_CHARS};
 use crate::entry::{Anchor, Entry, Operation, Provenance, Validity};
-use crate::error::{coded, contains_secret, invalid, too_large, Failure};
+use crate::error::{coded, contains_secret, import_invalid, invalid, too_large, Failure};
 use crate::freshness::Files;
 use crate::sql::{self, EntryRow};
 use crate::store::{blocking, require, Memory};
@@ -31,6 +31,9 @@ impl Memory {
     /// Applies `preview`. Everything is written or nothing is.
     pub(crate) async fn apply(&self, preview: Arc<Preview>, input: ApplyInput) -> Result<ApplyResult, Failure> {
         require(&[&input.workspace_id], "workspace_id is required")?;
+        if preview.damaged {
+            return Err(import_invalid("the import file is damaged, so nothing of it can be applied"));
+        }
         let provenance = self.provenance(&input)?;
         // The plan copies the entries of the preview, which may be large.
         let (shown, choices) = (Arc::clone(&preview), input.choices);
