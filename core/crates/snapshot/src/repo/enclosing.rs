@@ -4,6 +4,7 @@
 
 use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{openat, FileType, Mode, OFlags, CWD};
@@ -64,6 +65,16 @@ fn line(path: &Path) -> Option<PathBuf> {
     (!raw.is_empty()).then(|| PathBuf::from(std::ffi::OsStr::from_bytes(raw)))
 }
 
+/// The common directory of the linked working tree whose git directory is `target` and whose
+/// `.git` file is `dot`: `None` when the two do not name each other.
+pub(crate) fn linked_worktree(target: &Path, dot: &Path) -> Option<PathBuf> {
+    let target = std::fs::canonicalize(target).ok()?;
+    let common = std::fs::canonicalize(target.join(line(&target.join("commondir"))?)).ok()?;
+    let back = std::fs::canonicalize(line(&target.join("gitdir"))?).ok()?;
+    let own = target.parent() == Some(&common.join("worktrees")) && back == std::fs::canonicalize(dot).ok()?;
+    own.then_some(common)
+}
+
 /// The git directory and the common directory a `.git` file of `base` leads to.
 fn linked(base: &Path, dot: &Path, protected: &Protected) -> Option<(PathBuf, PathBuf)> {
     let raw = small(dot, false, MAX_POINTER).ok()??;
@@ -71,23 +82,28 @@ fn linked(base: &Path, dot: &Path, protected: &Protected) -> Option<(PathBuf, Pa
     if protected.covers(&target) {
         return None;
     }
-    if let Some(common) = line(&target.join("commondir")) {
-        let common = std::fs::canonicalize(target.join(common)).ok()?;
-        let back = std::fs::canonicalize(line(&target.join("gitdir"))?).ok()?;
-        let own = target.parent() == Some(&common.join("worktrees")) && back == std::fs::canonicalize(dot).ok()?;
-        return (own && !protected.covers(&common)).then_some((target, common));
+    if target.join("commondir").is_file() {
+        let common = linked_worktree(&target, dot)?;
+        return (!protected.covers(&common)).then_some((target, common));
     }
     let submodule = base.ancestors().skip(1).any(|above| target.starts_with(above.join(".git/modules")));
     submodule.then(|| (target.clone(), target))
 }
 
-/// The nearest directory at or above `work_tree` that git would take as its repository.
+/// Whether git would take the directory `dot` as a repository.
+fn holds_repository(dot: &Path) -> bool {
+    dot.join("HEAD").is_file() && dot.join("objects").is_dir() && dot.join("refs").is_dir()
+}
+
+/// The nearest directory at or above `work_tree` that git would take as its repository. One of
+/// another owner is passed over, as git does not use it either.
 pub(crate) fn enclosing(work_tree: &Path, protected: &Protected) -> Enclosing {
+    let owner = std::fs::metadata(work_tree).map(|meta| meta.uid()).ok();
     for base in work_tree.ancestors() {
         let dot = base.join(".git");
         let Ok(meta) = std::fs::symlink_metadata(&dot) else { continue };
         // Git passes over a directory that holds no repository.
-        if meta.is_dir() && !dot.join("HEAD").is_file() {
+        if Some(meta.uid()) != owner || (meta.is_dir() && !holds_repository(&dot)) {
             continue;
         }
         let dirs = if protected.covers(&dot) {

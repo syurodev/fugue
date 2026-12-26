@@ -1,6 +1,7 @@
 //! Clean-up: refs no snapshot holds are dropped and what they kept is pruned; a shadow repository
-//! whose project is gone, that nobody used for the retention, or that stays over its disk ceiling
-//! when packed is removed. Nothing runs on its own: the host calls it.
+//! whose project is gone or that nobody used for the retention is removed. One that stays over its
+//! disk ceiling when packed is kept and reported: what it holds is the project, so a new one would
+//! be as large. Nothing runs on its own: the host calls it.
 
 use std::collections::HashSet;
 use std::ffi::OsStr;
@@ -24,6 +25,8 @@ pub struct MaintenanceReport {
     pub expired: usize,
     pub removed: Vec<String>,
     pub packed: Vec<String>,
+    /// Those that are over [`crate::Limits::max_project_bytes`] when packed.
+    pub oversized: Vec<String>,
 }
 
 fn is_key(name: &str) -> bool {
@@ -49,12 +52,6 @@ fn size(dir: &Path) -> u64 {
         .sum()
 }
 
-/// The checkpoint directories under the ref prefix.
-fn checkpoints(git_dir: &Path) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(git_dir.join(REF_PREFIX)) else { return Vec::new() };
-    entries.filter_map(std::result::Result::ok).filter_map(|entry| entry.file_name().into_string().ok()).collect()
-}
-
 fn modified(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|meta| meta.modified()).ok()
 }
@@ -66,7 +63,6 @@ fn last_used(git_dir: &Path) -> Option<SystemTime> {
 
 /// What the disk says of one shadow repository.
 struct Facts {
-    checkpoints: Vec<String>,
     last_used: Option<SystemTime>,
     size: u64,
     /// Something was written since it was last packed.
@@ -77,7 +73,6 @@ fn facts(git_dir: &Path) -> Facts {
     let packed = modified(&git_dir.join(PACKED_STAMP));
     let newer = |name: &str| modified(&git_dir.join(name)) > packed;
     Facts {
-        checkpoints: checkpoints(git_dir),
         last_used: last_used(git_dir),
         size: size(git_dir),
         changed: packed.is_none() || newer("index") || newer(REF_PREFIX) || git_dir.join(IMPORT_REF).exists(),
@@ -113,6 +108,7 @@ impl Turns {
         }
         report.removed.sort();
         report.packed.sort();
+        report.oversized.sort();
         Ok(report)
     }
 
@@ -122,27 +118,25 @@ impl Turns {
         let lease = repo.lock().await?;
         let live = self.live_ids();
         let found = looked_at(git_dir).await?;
-        let held = found.checkpoints.iter().any(|id| live.contains(id));
+        let checkpoints = repo.checkpoints();
+        let held = checkpoints.iter().any(|id| live.contains(id));
         let limits = self.store.limits();
         let idle = found.last_used.and_then(|used| self.clock.now().duration_since(used).ok()).is_some_and(|age| age > limits.retention);
         let gone = work_tree.is_none_or(|tree| !tree.is_dir());
-        let mut remove = !held && (gone || idle);
-        if !remove {
-            let over = found.size > limits.max_project_bytes;
-            let stale = found.changed || over || found.checkpoints.iter().any(|id| !live.contains(id));
-            if stale {
-                sweep(&repo, context, &lease, &live).await?;
-                // Packing may be all it needed; starting over costs a whole cold snapshot.
-                remove = !held && over && looked_at(git_dir).await?.size > limits.max_project_bytes;
-                if !remove {
-                    report.packed.push(key.clone());
-                }
-            }
-        }
-        if remove {
+        if !held && (gone || idle) {
             let gone = Arc::clone(&repo);
             blocking(move || gone.discard()).await??;
             report.removed.push(key);
+            return Ok(());
+        }
+        let mut size = found.size;
+        if found.changed || checkpoints.iter().any(|id| !live.contains(id)) || repo.prune_is_due(&live) {
+            sweep(&repo, context, &lease, &live).await?;
+            report.packed.push(key.clone());
+            size = looked_at(git_dir).await?.size;
+        }
+        if size > limits.max_project_bytes {
+            report.oversized.push(key);
         }
         Ok(())
     }
@@ -150,7 +144,7 @@ impl Turns {
 
 /// Drops the refs nothing holds, then packs what is left and prunes the rest.
 async fn sweep(repo: &Repo, context: &Context, lease: &Lease, live: &HashSet<String>) -> Result<()> {
-    for id in checkpoints(&repo.git_dir) {
+    for id in repo.checkpoints() {
         if !live.contains(&id) {
             let dir = repo.git_dir.join(REF_PREFIX).join(&id);
             std::fs::remove_dir_all(dir).map_err(|err| error::io("drop a ref", &err))?;
@@ -158,6 +152,8 @@ async fn sweep(repo: &Repo, context: &Context, lease: &Lease, live: &HashSet<Str
     }
     remove_if_there(&repo.git_dir.join(IMPORT_REF))?;
     repo.forget_tree();
-    repo.collect_garbage(context, lease).await?;
+    if repo.collect_garbage(context, lease).await? {
+        repo.pruned(live)?;
+    }
     replace(&repo.git_dir.join(PACKED_STAMP), b"")
 }

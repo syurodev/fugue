@@ -4,9 +4,9 @@
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::io::{self, Read};
-use std::os::fd::{AsFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use rustix::fs::{self, AtFlags, FileType, Mode, OFlags, CWD};
@@ -52,6 +52,22 @@ impl Tree {
     pub(crate) fn open(path: &Path) -> io::Result<Self> {
         let root = fs::openat(CWD, path, dir_flags(), Mode::empty())?;
         Ok(Self { root, dirs: Mutex::default() })
+    }
+
+    /// A path of the open directory itself, which a process this one starts can enter: only where
+    /// the system has one.
+    pub(crate) fn held_path(&self) -> Option<PathBuf> {
+        cfg!(target_os = "linux").then(|| PathBuf::from(format!("/proc/self/fd/{}", self.root.as_raw_fd())))
+    }
+
+    /// Whether `path`, canonical, names the directory that is open.
+    pub(crate) fn is_at(&self, path: &Path) -> bool {
+        if let Some(held) = self.held_path() {
+            return std::fs::read_link(held).is_ok_and(|real| real == path);
+        }
+        let real = std::fs::canonicalize(path).is_ok_and(|real| real == path);
+        let ids = fs::fstat(&self.root).ok().zip(fs::stat(path).ok());
+        real && ids.is_some_and(|(open, named)| (open.st_dev, open.st_ino) == (named.st_dev, named.st_ino))
     }
 
     /// Whether every directory on the way to `dir` is a directory and not a link.

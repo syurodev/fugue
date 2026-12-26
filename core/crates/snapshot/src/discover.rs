@@ -25,7 +25,7 @@ pub struct NestedBounds {
 
 impl Default for NestedBounds {
     fn default() -> Self {
-        Self { depth: 3, repositories: 32 }
+        Self { depth: 3, repositories: 64 }
     }
 }
 

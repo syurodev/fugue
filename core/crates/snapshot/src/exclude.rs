@@ -1,6 +1,7 @@
 //! What no snapshot takes: the deny list of the Go host, the configured extras and the protected
 //! directories.
 
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
@@ -55,6 +56,71 @@ pub(crate) fn is_denied(rel: &[u8]) -> bool {
     FILES.iter().any(|file| file.as_bytes() == last)
 }
 
+/// The most denied directory names taken back from the deny list in one command, and the most
+/// their paths take on its command line.
+const MAX_OPEN: usize = 512;
+const MAX_OPEN_BYTES: usize = 64 << 10;
+
+/// The directories under a denied name that hold files the user tracks, and whether all of them fit.
+pub(crate) fn open_dirs(tracked: &HashSet<Vec<u8>>) -> (HashSet<Vec<u8>>, bool) {
+    let mut open: HashSet<Vec<u8>> = HashSet::new();
+    for path in tracked {
+        let (mut start, mut denied) = (0, false);
+        for (at, _) in path.iter().enumerate().filter(|(_, b)| **b == b'/') {
+            denied = denied || denied_name(&path[start..at]);
+            if denied && !open.contains(&path[..at]) {
+                open.insert(path[..at].to_vec());
+            }
+            start = at + 1;
+        }
+    }
+    let mut named: Vec<&Vec<u8>> = open.iter().filter(|dir| denied_name(last(dir))).collect();
+    // The shallow ones stay; what is below one that does not is closed with it.
+    named.sort_unstable_by_key(|dir| (dir.iter().filter(|b| **b == b'/').count(), dir.as_slice()));
+    let mut bytes = 0;
+    let fits = |dir: &&&Vec<u8>| {
+        bytes += dir.len();
+        bytes <= MAX_OPEN_BYTES
+    };
+    let kept = named.iter().take(MAX_OPEN).take_while(fits).count();
+    let closed: HashSet<Vec<u8>> = named.into_iter().skip(kept).cloned().collect();
+    if closed.is_empty() {
+        return (open, true);
+    }
+    open.retain(|dir| {
+        let above = dir.iter().enumerate().filter(|(_, b)| **b == b'/').map(|(at, _)| &dir[..at]);
+        !above.chain(std::iter::once(dir.as_slice())).any(|dir| closed.contains(dir))
+    });
+    (open, false)
+}
+
+fn denied_name(name: &[u8]) -> bool {
+    DIRS.iter().any(|dir| dir.as_bytes() == name)
+}
+
+fn last(path: &[u8]) -> &[u8] {
+    path.rsplit(|b| *b == b'/').next().unwrap_or(path)
+}
+
+/// [`is_denied`], except that a directory in `open` is looked into: below it only what is denied
+/// again is.
+pub(crate) fn denied_unless_open(rel: &[u8], open: &HashSet<Vec<u8>>) -> bool {
+    if !is_denied(rel) {
+        return false;
+    }
+    let rel = rel.strip_suffix(b"/").unwrap_or(rel);
+    let mut end = rel.len();
+    loop {
+        if open.contains(&rel[..end]) {
+            return rel.get(end + 1..).is_some_and(is_denied);
+        }
+        match rel[..end].iter().rposition(|b| *b == b'/') {
+            Some(at) => end = at,
+            None => return true,
+        }
+    }
+}
+
 /// The directories no snapshot reads, whatever a work tree holds: the data directory above all.
 #[derive(Default)]
 pub(crate) struct Protected(Vec<PathBuf>);
@@ -106,9 +172,15 @@ fn anchored(path: &[u8]) -> OsString {
 }
 
 /// The patterns handed to git's `-x`, in the order of the Go host, then the protected directories.
-pub(crate) fn patterns(extra: &[String], protected: &[Vec<u8>]) -> Vec<OsString> {
+/// The `open` directories are taken back from the deny list before the configured extras.
+pub(crate) fn patterns(extra: &[String], protected: &[Vec<u8>], open: &HashSet<Vec<u8>>) -> Vec<OsString> {
     let dirs = DIRS.iter().map(|dir| OsString::from(format!("{dir}/")));
     let files = FILES.iter().map(OsString::from);
+    let back = open.iter().filter(|dir| denied_name(last(dir))).map(|dir| {
+        let mut pattern = OsString::from("!");
+        pattern.push(anchored(dir));
+        pattern
+    });
     let extra = extra.iter().map(|raw| raw.trim()).filter(|raw| !raw.is_empty()).map(OsString::from);
-    dirs.chain(files).chain(extra).chain(protected.iter().map(|path| anchored(path))).collect()
+    dirs.chain(files).chain(back).chain(extra).chain(protected.iter().map(|path| anchored(path))).collect()
 }

@@ -58,8 +58,20 @@ fn sweep(dir: &Path) {
     }
 }
 
+/// Removes the reports `fast-import` writes when it stops, which hold the commands it was given.
+fn crash_reports(git_dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(git_dir) else { return };
+    for entry in entries.filter_map(std::result::Result::ok) {
+        if entry.file_name().as_bytes().starts_with(b"fast_import_crash_") {
+            // One that stays is tried again after the next kill.
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// Removes the packs and objects a git that was killed did not finish.
 pub(crate) fn remove_temporaries(git_dir: &Path) {
+    crash_reports(git_dir);
     let objects = git_dir.join("objects");
     let Ok(entries) = std::fs::read_dir(&objects) else { return };
     sweep(&objects);

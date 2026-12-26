@@ -10,6 +10,7 @@ fugue-secrets.workspace = true
 fugue-transcript.workspace = true
 fugue-workspace.workspace = true
 futures.workspace = true
+regex = { workspace = true, features = ["unicode-gencat"] }
 rustix = { workspace = true, features = ["fs", "process"] }
 sha2.workspace = true
 tokio = { workspace = true, features = ["process", "io-util", "time", "sync", "rt", "macros"] }

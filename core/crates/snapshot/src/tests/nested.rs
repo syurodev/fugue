@@ -104,8 +104,7 @@ async fn the_listed_files_and_the_baselines_are_shared_over_the_directories() {
 fn slow_git(fx: &Fixture) -> PathBuf {
     let real = std::env::split_paths(&std::env::var_os("PATH").unwrap()).map(|dir| dir.join("git")).find(|git| git.is_file());
     let program = fx.temp.0.join("git");
-    let body =
-        format!("case \"$*\" in\n*--work-tree=*/slow\\ *ls-files*) exec sleep 600;;\nesac\nexec '{}' \"$@\"", real.unwrap().display());
+    let body = format!("case \"$(pwd -P) $*\" in\n*/slow\\ *ls-files*) exec sleep 600;;\nesac\nexec '{}' \"$@\"", real.unwrap().display());
     script(&program, &body);
     program
 }

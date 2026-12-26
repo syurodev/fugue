@@ -5,7 +5,7 @@ use std::path::Path;
 
 use fugue_transcript::TURN_DIFF_PARTIAL;
 
-use super::{git, held, turns, write, Engine, Fixture};
+use super::{git, held, shadow, turns, write, Engine, Fixture};
 use crate::limits::Limits;
 use crate::store::Store;
 use crate::turns::Root;
@@ -84,19 +84,17 @@ async fn a_file_ignored_after_it_was_recorded_is_dropped_from_the_shadow() {
         }
         write(&fx.tree, ".env", SECRET);
         write(&fx.tree, "a", "a\n");
-        let engine = fx.engine().await;
         // Both ways into the object store: the first snapshot of many files is a pack.
         for n in 0..300 {
             write(&fx.tree, &format!("many/{n}"), format!("{n}\n"));
         }
-        let first = engine.snap().await;
-        assert!(held(&engine.repo.git_dir, SECRET));
-        engine.repo.drop_checkpoint("cp0").unwrap();
+        let (turns, _) = fx.turns().await;
+        turns.warm(&fx.roots()).await.unwrap();
+        let shadow = shadow(&fx.data, &fx.tree);
+        assert!(held(&shadow, SECRET));
         write(&fx.tree, ".gitignore", ".env\n");
-        let second = engine.snap().await;
-        assert!(!engine.paths(&second.tree).contains(&".env".to_owned()));
-        assert!(!held(&engine.repo.git_dir, SECRET), "the old blob is still there, repository: {repository}");
-        assert_ne!(first.tree, second.tree);
+        turns.begin("s", &fx.roots()).await.unwrap();
+        assert!(!held(&shadow, SECRET), "the old blob is still there, repository: {repository}");
     }
 }
 
@@ -131,13 +129,13 @@ async fn a_git_file_that_points_elsewhere_is_not_followed() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn only_a_plain_global_excludes_setting_is_read() {
+async fn an_excludes_file_named_by_an_included_configuration_is_read() {
     let fx = Fixture::new();
     write(&fx.home, ".gitconfig", "[core]\n\texcludesfile = ~/mine\n[include]\n\tpath = more\n");
     write(&fx.home, "more", "[core]\n\texcludesfile = ~/theirs\n");
-    write(&fx.home, "mine", "private\n");
-    write(&fx.home, "theirs", "a\n");
-    write(&fx.tree, "private", SECRET);
+    write(&fx.home, "mine", "a\n");
+    write(&fx.home, "theirs", "*.pem\n");
+    write(&fx.tree, "private.pem", SECRET);
     write(&fx.tree, "a", "a\n");
     assert_eq!(recorded(&fx, &fx.tree).await, ["a"]);
 }

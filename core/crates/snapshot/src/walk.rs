@@ -12,15 +12,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use rustix::fs::{openat, statat, AtFlags, Dir, FileType, Mode};
 
 use crate::error::{self, Result};
+use crate::repo::linked_worktree;
 use crate::safefs::{dir_flags, Tree};
 
-/// The most bytes read of a `.git` file.
+/// The most bytes of a `.git` file, and of the `HEAD` and `commondir` of the directory it names.
 const MAX_POINTER: u64 = 4096;
+/// The most bytes of an ignore or attributes file: git holds the whole file in memory.
+const MAX_RULES: u64 = 1 << 20;
 
 /// A directory below the root with a `.git` of its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Repository {
     pub(crate) path: Vec<u8>,
+    /// A linked working tree whose git directory points back to it.
+    pub(crate) linked: bool,
 }
 
 /// What a walk found, the shallow directories first.
@@ -37,12 +42,12 @@ pub(crate) struct Bounds {
     pub(crate) entries: usize,
     pub(crate) depth: usize,
     pub(crate) repositories: usize,
-    /// Fail on a special file where git reads its rules.
+    /// Fail on a special or a very large file where git reads its rules.
     pub(crate) refuse_special: bool,
 }
 
 fn refused() -> error::Error {
-    error::too_large("a special file stands where git reads its rules")
+    error::too_large("a special or very large file stands where git reads its rules")
 }
 
 fn joined(dir: &[u8], name: &[u8]) -> Vec<u8> {
@@ -55,11 +60,22 @@ fn joined(dir: &[u8], name: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Refuses `path` when it is there and is neither a file nor a directory.
-fn plain(path: &Path) -> Result<()> {
+/// Refuses `path` when it is there and is neither a directory nor a file of at most `max` bytes.
+fn plain(path: &Path, max: u64) -> Result<()> {
     match std::fs::metadata(path) {
-        Ok(meta) if !meta.is_file() && !meta.is_dir() => Err(refused()),
+        Ok(meta) if !meta.is_dir() && (!meta.is_file() || meta.len() > max) => Err(refused()),
         _ => Ok(()),
+    }
+}
+
+/// The same for a rules file open as `name`, a link followed as git follows it.
+fn rules(at: BorrowedFd<'_>, name: &CStr, flags: AtFlags) -> Result<()> {
+    let Ok(stat) = statat(at, name, flags) else { return Ok(()) };
+    let small = u64::try_from(stat.st_size).unwrap_or(u64::MAX) <= MAX_RULES;
+    match FileType::from_raw_mode(stat.st_mode) {
+        FileType::Directory => Ok(()),
+        FileType::RegularFile if small => Ok(()),
+        _ => Err(refused()),
     }
 }
 
@@ -71,9 +87,16 @@ pub(crate) fn pointer(holder: &Path, raw: &[u8]) -> Option<PathBuf> {
     (!target.is_empty()).then(|| holder.join(OsStr::from_bytes(target)))
 }
 
-/// Checks the `.git` entry of `dir`. `None` when it names no repository, and else whether it is a
-/// linked working tree.
-fn git_entry(tree: &Tree, root: &Path, dir: &[u8], kind: FileType) -> Result<Option<bool>> {
+/// What a `.git` entry names: whether its git directory is that of a linked working tree, and
+/// whether that directory points back here.
+#[derive(Default, Clone, Copy)]
+struct Named {
+    worktree: bool,
+    linked: bool,
+}
+
+/// Checks the `.git` entry of `dir`. `None` when it names no repository.
+fn git_entry(tree: &Tree, root: &Path, dir: &[u8], kind: FileType) -> Result<Option<Named>> {
     let holder = root.join(OsStr::from_bytes(dir));
     let dot = joined(dir, b".git");
     let target = match kind {
@@ -89,10 +112,15 @@ fn git_entry(tree: &Tree, root: &Path, dir: &[u8], kind: FileType) -> Result<Opt
         }
         _ => return Err(refused()),
     };
-    plain(&target)?;
-    plain(&target.join("HEAD"))?;
-    plain(&target.join("commondir"))?;
-    Ok(target.join("HEAD").is_file().then(|| target.join("commondir").is_file()))
+    plain(&target, u64::MAX)?;
+    plain(&target.join("HEAD"), MAX_POINTER)?;
+    plain(&target.join("commondir"), MAX_POINTER)?;
+    if !target.join("HEAD").is_file() {
+        return Ok(None);
+    }
+    let worktree = target.join("commondir").is_file();
+    let linked = worktree && kind == FileType::RegularFile && linked_worktree(&target, &root.join(OsStr::from_bytes(&dot))).is_some();
+    Ok(Some(Named { worktree, linked }))
 }
 
 fn level(path: &[u8]) -> usize {
@@ -127,24 +155,19 @@ impl Walker<'_> {
             // A search follows no link, also not to what would make a directory a repository.
             b".git" if !dir.is_empty() && (self.bounds.refuse_special || kind != FileType::Symlink) => {
                 let entry = git_entry(self.tree, self.root, dir, kind);
-                let Some(worktree) = (if self.bounds.refuse_special { entry? } else { entry.unwrap_or_default() }) else {
+                let Some(named) = (if self.bounds.refuse_special { entry? } else { entry.unwrap_or_default() }) else {
                     return Ok(false);
                 };
                 // A search does not take linked working trees, so they do not count.
-                if self.bounds.refuse_special || !worktree {
-                    self.found.repositories.push(Repository { path: dir.to_vec() });
+                if self.bounds.refuse_special || !named.worktree {
+                    self.found.repositories.push(Repository { path: dir.to_vec(), linked: named.linked });
                 }
                 return Ok(false);
             }
             b".gitignore" | b".gitattributes" if self.bounds.refuse_special => match kind {
-                FileType::RegularFile | FileType::Directory => {}
-                FileType::Symlink => {
-                    let target = statat(at, name, AtFlags::empty());
-                    let odd = |raw: u32| !matches!(FileType::from_raw_mode(raw), FileType::RegularFile | FileType::Directory);
-                    if target.is_ok_and(|stat| odd(stat.st_mode)) {
-                        return Err(refused());
-                    }
-                }
+                FileType::Directory => {}
+                FileType::RegularFile => rules(at, name, AtFlags::SYMLINK_NOFOLLOW)?,
+                FileType::Symlink => rules(at, name, AtFlags::empty())?,
                 _ => return Err(refused()),
             },
             _ => {}

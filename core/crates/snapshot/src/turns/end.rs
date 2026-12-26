@@ -3,6 +3,8 @@
 
 use std::collections::HashSet;
 use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use fugue_transcript::{NoticeContent, NoticeMetadata, TurnDiffContent, TurnDiffMetadata};
@@ -12,13 +14,15 @@ use tokio::time::{timeout_at, Instant};
 use super::baselines::{records, FILES_PER_TURN};
 use super::item::{shared_fairly, shares, turn_diff_item, unavailable};
 use super::scan::Collector;
-use super::{candidates, Overlaps, Pin, Root, Started, Turns, BASELINE_FILE_CAP};
+use super::{candidates, How, Overlaps, Pin, Root, Started, Turns, BASELINE_FILE_CAP};
 use crate::added::AddedScan;
 use crate::diff::{Change, ChangeKind};
 use crate::error::{self, Result};
+use crate::exclude::denied_unless_open;
 use crate::limits::{Skip, SkipReason};
 use crate::repo::{Captured, Context, Repo, Slot};
 use crate::text::go_lossy;
+use tokio::sync::Semaphore;
 
 /// What the end of a turn records.
 pub struct TurnEnd {
@@ -38,6 +42,8 @@ struct Ended {
     after: String,
     changes: Vec<Change>,
     skipped: usize,
+    /// How often a rule had come to cover a recorded file when the end was taken.
+    drops: u64,
 }
 
 fn prefixed(label: &str, path: &[u8]) -> Vec<u8> {
@@ -55,31 +61,38 @@ fn unrecorded<'a>(skips: &'a [Skip], reasons: &'a [SkipReason]) -> impl Iterator
     skips.iter().filter(move |skip| reasons.contains(&skip.reason)).map(|skip| skip.path.as_slice())
 }
 
-fn within(path: &[u8], dir: &[u8]) -> bool {
-    path.strip_prefix(dir).is_some_and(|rest| rest.is_empty() || rest.starts_with(b"/"))
-}
-
 fn is_ignore_file(path: &[u8]) -> bool {
     path.split(|b| *b == b'/').next_back() == Some(b".gitignore")
 }
 
-/// The changes the turn made, and how much was left out. A file one snapshot could not hold was
-/// not deleted or created by the turn: its one-sided change is dropped and counted. When what is
+/// The directory that holds `path`, empty for one at the top.
+fn parent(path: &[u8]) -> &[u8] {
+    &path[..path.iter().rposition(|b| *b == b'/').unwrap_or_default()]
+}
+
+/// The changes the turn made, and how much was left out. A file one snapshot could not hold, or did
+/// not look for, was not deleted or created by the turn: its one-sided change is dropped and
+/// counted. When what is
 /// recorded changed for another reason than the files (a rule, a repository that came or went)
 /// the result is counted short.
 fn honest(changes: Vec<Change>, start: &Captured, end: &Captured) -> (Vec<Change>, usize) {
     let missed = [SkipReason::TooLarge, SkipReason::Unreadable, SkipReason::Refused, SkipReason::NestedRepo];
-    let before: Vec<&[u8]> = unrecorded(&start.skipped, &missed).chain(start.nested.iter().map(Vec::as_slice)).collect();
+    let before: HashSet<&[u8]> = unrecorded(&start.skipped, &missed).chain(start.nested.iter().map(Vec::as_slice)).collect();
+    // The path itself or a directory above it: as long as the path, not as the list.
+    let was_missed =
+        |path: &[u8]| before.contains(path) || path.iter().enumerate().any(|(at, b)| *b == b'/' && before.contains(&path[..at]));
     let hidden = [SkipReason::TooLarge, SkipReason::Ignored, SkipReason::Excluded];
     let after: HashSet<&[u8]> = unrecorded(&end.skipped, &hidden).collect();
     let rules_changed = start.rules != end.rules || changes.iter().any(|change| is_ignore_file(&change.path));
-    let appeared = end.nested.iter().filter(|dir| !start.nested.contains(dir)).count();
+    let known: HashSet<&Vec<u8>> = start.nested.iter().chain(&end.linked).collect();
+    let appeared = end.nested.iter().filter(|dir| !known.contains(dir)).count();
     let mut skipped = end.skipped.len() + appeared + usize::from(start.incomplete || end.incomplete) + usize::from(rules_changed);
     let kept = changes
         .into_iter()
         .filter(|change| match change.kind {
             ChangeKind::Deleted => !after.contains(change.path.as_slice()),
-            ChangeKind::Added if before.iter().any(|path| within(&change.path, path)) => {
+            // Also one under a denied name that the start did not look into.
+            ChangeKind::Added if was_missed(&change.path) || denied_unless_open(parent(&change.path), &start.open) => {
                 skipped += 1;
                 false
             }
@@ -90,13 +103,14 @@ fn honest(changes: Vec<Change>, start: &Captured, end: &Captured) -> (Vec<Change
 }
 
 impl Turns {
-    async fn end_root(&self, context: &Context, id: &str, started: &Started, deadline: Instant) -> Result<Ended> {
+    async fn end_root(&self, context: &Context, id: &str, started: &Started, deadline: Instant, own: &Semaphore) -> Result<Ended> {
         let repo = Arc::clone(&started.repo);
-        let end = self.capture_one(context, &repo, id, Slot::After, &started.below, Some(deadline)).await?;
+        let end = self.capture_one(context, &repo, id, Slot::After, &started.below, How::Turn(deadline), own).await?;
         let lease = repo.lock().await?;
         let changes = repo.diff(context, &lease, &started.start.tree, &end.tree).await?;
         let (changes, skipped) = honest(changes, &started.start, &end);
-        Ok(Ended { label: started.label.clone(), repo, before: started.start.tree.clone(), after: end.tree, changes, skipped })
+        let (label, before) = (started.label.clone(), started.start.tree.clone());
+        Ok(Ended { label, repo, before, after: end.tree, changes, skipped, drops: end.drops })
     }
 }
 
@@ -121,24 +135,35 @@ impl Turns {
             let under_way = self.under_way(id);
             pins.remove(id).map(|pin| (pin, under_way))
         });
-        let mut out = match &taken {
-            Some((pin, _)) => self.changes(session, turn, pin).await,
-            None => failed(),
+        let deadline = Instant::now() + self.store.limits().turn_cap;
+        let context = match &taken {
+            Some(_) => timeout_at(deadline, self.context()).await.ok().and_then(Result::ok),
+            None => None,
+        };
+        let mut out = match (&taken, &context) {
+            (Some((pin, _)), Some(context)) => self.changes(context, session, turn, pin, deadline).await,
+            _ => failed(),
         };
         // Read after the end snapshot: a turn that started meanwhile met this one.
         out.metadata.overlapped = closing.0.end(session, turn);
+        let holders = taken.as_ref().map(|(pin, _)| pin.holders.clone()).unwrap_or_default();
+        // Released first: what this turn's start held may now be pruned.
+        drop(taken);
+        if let Some(context) = &context {
+            self.prune(context, &holders, deadline).await;
+        }
         out
     }
 
     /// The changes, the scan and the baselines, all within one time cap.
-    async fn changes(&self, session: &str, turn: &str, pin: &Pin) -> TurnEnd {
-        let deadline = Instant::now() + self.store.limits().turn_cap;
-        let Ok(Ok(context)) = timeout_at(deadline, self.store.context()).await else { return failed() };
+    async fn changes(&self, context: &Context, session: &str, turn: &str, pin: &Pin, deadline: Instant) -> TurnEnd {
         let id = pin.id.as_str();
-        let context = &context;
+        let own = self.own_places();
+        let own = &own;
         // Made before they are joined: a closure inside would not be `Send` for every lifetime.
-        let jobs: Vec<_> = pin.roots.iter().map(|started| timeout_at(deadline, self.end_root(context, id, started, deadline))).collect();
-        let mut missing = pin.missing;
+        let jobs: Vec<_> =
+            pin.roots.iter().map(|started| timeout_at(deadline, self.end_root(context, id, started, deadline, own))).collect();
+        let mut missing = pin.missing.len();
         let mut roots = Vec::with_capacity(pin.roots.len());
         for root in join_all(jobs).await {
             match root {
@@ -184,7 +209,8 @@ impl Turns {
             Ok::<(), error::Error>(())
         };
         let finished = matches!(timeout_at(deadline, work).await, Ok(Ok(())));
-        let covered = finished && !scan.truncated;
+        // What git takes for binary, as a text with a NUL byte, is not read.
+        let covered = finished && !scan.truncated && scan.binary == 0;
         (collector.notice(scan, !finished), covered)
     }
 
@@ -209,7 +235,12 @@ impl Turns {
             Ok::<_, error::Error>(interleaved(entries))
         };
         if let Ok(Ok(entries)) = timeout_at(deadline, work).await {
-            self.baselines.put(session, entries);
+            // A rule may have come to cover a file since the end of this turn was taken.
+            let fresh = |path: &Path| {
+                let holds = roots.iter().filter(|root| path.starts_with(&root.repo.work_tree));
+                holds.into_iter().all(|root| root.repo.drops.load(Ordering::Acquire) == root.drops)
+            };
+            self.baselines.put(session, entries, fresh);
         }
     }
 }

@@ -586,8 +586,9 @@ limits, the deny list and the git commands that make and compare trees are the G
 
 Stricter than the Go host, or different:
 
-- No command reads the system or global git configuration. Of the user's configuration only the names
-  of the global ignore and attributes files are asked for. The shadow configuration is written whole and
+- No command on a shadow repository reads the system or global git configuration. Of the user's
+  configuration only the names of the global ignore and attributes files are asked for, included files
+  followed. The shadow configuration is written whole and
   its repository is made without a template.
 - A git command that is dropped or over its time is killed with its process group.
 - A tracked directory replaced by a link, a tracked file replaced by a FIFO and an unreadable file each
@@ -604,9 +605,9 @@ Stricter than the Go host, or different:
 - A turn takes a list of directories, worked on several at a time under one cap. Paths carry the
   directory's label when it has one. A directory that cannot be recorded makes the item partial.
 - Maintenance keeps no records: it keeps the refs of the snapshots the process holds, drops the others,
-  repacks and prunes what changed, and removes a shadow repository whose project is gone, that was idle
-  for the retention or that is over its size ceiling also once packed. The Go host never calls its
-  `Maintain`.
+  repacks and prunes what changed, and removes a shadow repository whose project is gone or that was
+  idle for the retention. One over its size ceiling once packed is kept and reported. The Go host never
+  calls its `Maintain`.
 - What is ignored or hidden, what `partial` means and how damage is mended differ as
   [ADR 0014](adr/0014-core-turn-snapshots-stricter.md) says.
 
@@ -621,6 +622,7 @@ directory, with the data directory protected; pass canonical paths, the session'
 repositories inside it; call `warm` when a session starts, `begin` before a turn's input is delivered,
 `discard` when the delivery fails, `track` once the turn exists, `end` when it ends (recording the
 `turn_diff` item, then the notice, and that the scan was incomplete when `scan_incomplete` says so),
+logging what `left_out` names after `begin` and the `oversized` shadows of a clean-up,
 `baseline` for `ReadTurnBaseline` with a canonical path inside the session's directory, `release_session`
 when a session ends, and `maintain` at start and now and then.
 

@@ -19,7 +19,7 @@ const MAX_ANSWER: u64 = 64 * 1024;
 
 async fn configured(program: &Path, env: &HostEnv) -> error::Result<Vec<u8>> {
     let mut command = Command::new(program);
-    command.args(["config", "--no-includes", "-z", "--type=path", "--get-regexp", "^core\\.(excludesfile|attributesfile)$"]);
+    command.args(["config", "--includes", "-z", "--type=path", "--get-regexp", "^core\\.(excludesfile|attributesfile)$"]);
     command.current_dir("/").env_clear().env("PATH", &env.path).env("GIT_CONFIG_NOSYSTEM", "1").env("LC_ALL", "C");
     if let Some(home) = &env.home {
         command.env("HOME", home);
@@ -49,9 +49,9 @@ fn harmless(path: PathBuf) -> PathBuf {
     }
 }
 
-/// The global ignore and attributes files, as the user's own configuration files name them: an
-/// included file is not read. A configuration that cannot be read in time counts as one that sets
-/// neither.
+/// The global ignore and attributes files, as the user's own configuration names them, included
+/// files too; a condition on a repository holds for none here. A configuration that cannot be read
+/// in time counts as one that sets neither.
 pub(crate) async fn user_files(program: &Path, env: &HostEnv, limit: Duration) -> (PathBuf, PathBuf) {
     let fallback = env.xdg_config_home.clone().or_else(|| env.home.as_ref().map(|home| home.join(".config")));
     let default = |name: &str| fallback.as_ref().map_or_else(|| PathBuf::from("/dev/null"), |dir| dir.join("git").join(name));

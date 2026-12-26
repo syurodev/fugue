@@ -39,6 +39,15 @@ impl HostEnv {
 /// Held by whoever works on one shadow repository.
 pub(crate) type Lease = Arc<tokio::sync::OwnedMutexGuard<()>>;
 
+/// A work tree as the directory that is open, so that a path swapped for a link while git runs
+/// leads nowhere else.
+#[derive(Clone)]
+pub(crate) struct Held {
+    pub(crate) work_tree: PathBuf,
+    /// A path of the open directory itself.
+    pub(crate) at: PathBuf,
+}
+
 /// The git program and what every command of one call is given.
 #[derive(Clone)]
 pub(crate) struct Git {
@@ -50,6 +59,8 @@ pub(crate) struct Git {
     pub(crate) excludes: PathBuf,
     pub(crate) attributes: PathBuf,
     pub(crate) timeout: Duration,
+    /// Commands on this work tree start inside it, and are not told its path.
+    pub(crate) held: Option<Held>,
 }
 
 /// The repository one command works on.
@@ -86,6 +97,18 @@ impl Running {
 
     pub(crate) fn stdout(&mut self) -> Result<ChildStdout> {
         self.child.as_mut().and_then(|child| child.stdout.take()).ok_or_else(|| error::internal("git has no stdout"))
+    }
+
+    fn stderr(&mut self) -> Result<tokio::process::ChildStderr> {
+        self.child.as_mut().and_then(|child| child.stderr.take()).ok_or_else(|| error::internal("git has no stderr"))
+    }
+
+    /// Waits for the end of the command: its exit code, `None` when a signal ended it.
+    async fn exit_code(mut self) -> Result<Option<i32>> {
+        let Some(child) = self.child.as_mut() else { return Err(error::internal("git already ended")) };
+        let status = child.wait().await.map_err(|err| error::io("wait for git", &err))?;
+        self.child = None;
+        Ok(status.code())
     }
 
     /// Waits for the end of the command; a failure names the verb and the exit code only.
@@ -131,7 +154,10 @@ impl Git {
     pub(crate) fn command(&self, target: Target<'_>, config: &[&str], verb: &str, args: &[&OsStr]) -> Command {
         let mut command = Command::new(&self.program);
         command.arg(joined("--git-dir", target.git_dir.as_os_str()));
-        if let Some(tree) = target.work_tree {
+        // Without `--work-tree` git takes the directory it starts in, and does not look its path up
+        // again.
+        let held = self.held.as_ref().filter(|held| target.work_tree == Some(held.work_tree.as_path()));
+        if let Some(tree) = target.work_tree.filter(|_| held.is_none()) {
             command.arg(joined("--work-tree", tree.as_os_str()));
         }
         for setting in ["core.quotePath=false", "core.hooksPath=/dev/null", "core.fsmonitor=false"] {
@@ -143,9 +169,10 @@ impl Git {
             command.arg("-c").arg(setting);
         }
         command.arg(verb).args(args);
-        command.current_dir(target.work_tree.unwrap_or(target.git_dir));
+        command.current_dir(held.map_or_else(|| target.work_tree.unwrap_or(target.git_dir), |held| held.at.as_path()));
         command.env_clear();
         command.env("PATH", &self.path).env("HOME", &self.no_home).env("XDG_CONFIG_HOME", &self.no_home);
+        // `HOME` points at a directory that does not exist; this one holds also if it is made.
         command.env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_ATTR_NOSYSTEM", "1");
         command.env("GIT_TERMINAL_PROMPT", "0").env("GIT_OPTIONAL_LOCKS", "0").env("LC_ALL", "C");
         command.env("GIT_INDEX_FILE", target.git_dir.join("index"));
@@ -207,20 +234,30 @@ impl Git {
     ) -> Result<(Vec<u8>, Vec<u8>)> {
         let command = self.command(target, &[], verb, args);
         let mut running = Self::launch(command, verb, Stdio::null(), Stdio::piped(), target.lease)?;
-        let mut stderr =
-            running.child.as_mut().and_then(|child| child.stderr.take()).ok_or_else(|| error::internal("git has no stderr"))?;
-        let warnings = async {
-            let mut kept = Vec::new();
-            // What is over the bound is read and dropped, so that git does not wait for a reader.
-            let read = (&mut stderr).take(MAX_WARNINGS).read_to_end(&mut kept).await;
-            let rest = tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await;
-            read.and(rest).map(|_| kept).map_err(|err| error::io("read from git", &err))
-        };
+        let stderr = running.stderr()?;
         let both = async {
-            let (out, warnings) = tokio::join!(collect(running, None, max, 0), warnings);
+            let (out, warnings) = tokio::join!(collect(running, None, max, 0), kept_warnings(stderr));
             Ok((out?, warnings?))
         };
         within(self.timeout, "git", both).await
+    }
+
+    /// Runs a verb that only checks, reading all it says and keeping none: whether it found a
+    /// fault, which its own exit or an `error:` line tells. One that was killed found nothing.
+    pub(crate) async fn finds_fault(&self, target: Target<'_>, verb: &'static str, args: &[&str]) -> Result<bool> {
+        let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
+        let command = self.command(target, &[], verb, &args);
+        let mut running = Self::launch(command, verb, Stdio::null(), Stdio::piped(), target.lease)?;
+        let (mut stdout, stderr) = (running.stdout()?, running.stderr()?);
+        let checked = async {
+            let mut nothing = tokio::io::sink();
+            let (drained, warnings) = tokio::join!(tokio::io::copy(&mut stdout, &mut nothing), kept_warnings(stderr));
+            drained.map_err(|err| error::io("read from git", &err))?;
+            let named = warnings?.split(|b| *b == b'\n').any(|line| line.starts_with(b"error:"));
+            let code = running.exit_code().await?;
+            Ok(code.is_some_and(|code| code != 0) || (code.is_some() && named))
+        };
+        within(self.timeout, "git", checked).await
     }
 
     /// Runs a verb that removes objects, holding `lock` as its standard input: the lock lasts as
@@ -253,6 +290,15 @@ pub(crate) async fn within<T>(limit: Duration, what: &'static str, work: impl st
 
 /// The most bytes of warnings looked at.
 const MAX_WARNINGS: u64 = 1 << 20;
+
+/// The start of what git says on its standard error. The rest is read and dropped, so that git does
+/// not wait for a reader.
+async fn kept_warnings(mut stderr: tokio::process::ChildStderr) -> Result<Vec<u8>> {
+    let mut kept = Vec::new();
+    let read = (&mut stderr).take(MAX_WARNINGS).read_to_end(&mut kept).await;
+    let rest = tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await;
+    read.and(rest).map(|_| kept).map_err(|err| error::io("read from git", &err))
+}
 
 async fn collect(mut running: Running, input: Option<&[u8]>, max: usize, also: i32) -> Result<Vec<u8>> {
     let stdin = match input {

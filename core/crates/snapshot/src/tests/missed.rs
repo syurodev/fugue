@@ -40,9 +40,9 @@ async fn what_the_users_git_tracks_is_recorded_whatever_hides_it() {
         write(&fx.tree, "build/scratch", "2\n");
     })
     .await;
-    let want = [("build/tracked", "modify"), ("forced.gen", "modify")];
+    // An untracked file beside the tracked one of a denied directory is recorded too.
+    let want = [("build/scratch", "modify"), ("build/tracked", "modify"), ("forced.gen", "modify")];
     assert_eq!(files(&end), want.map(|(a, b)| (a.to_owned(), b.to_owned())));
-    // An untracked file of a denied directory stays out, and is not counted.
     assert_eq!((end.metadata.status.as_str(), skipped(&end)), (TURN_DIFF_COMPLETE, 0));
 }
 

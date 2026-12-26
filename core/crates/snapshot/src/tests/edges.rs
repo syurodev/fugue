@@ -167,7 +167,7 @@ fn stuck_git(temp: &Temp) -> StuckGit {
     mkfifo(&never);
     let real = std::env::split_paths(&std::env::var_os("PATH").unwrap()).map(|dir| dir.join("git")).find(|git| git.is_file());
     let body = format!(
-        "case \"$*\" in\n*--work-tree=*slow*ls-files*) ;;\n*) exec '{}' \"$@\" ;;\nesac\nexec 3>'{}'\ncat '{}' &\necho $$ $! > '{}'\necho started >&3\nwait",
+        "case \"$(pwd -P) $*\" in\n*/slow\\ *ls-files*) ;;\n*) exec '{}' \"$@\" ;;\nesac\nexec 3>'{}'\ncat '{}' &\necho $$ $! > '{}'\necho started >&3\nwait",
         real.unwrap().display(),
         alive.display(),
         never.display(),

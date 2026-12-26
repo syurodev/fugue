@@ -105,11 +105,12 @@ pub(crate) struct Baselines(Mutex<HashMap<String, Session>>);
 
 impl Baselines {
     /// Records what one turn started with; a file changed again replaces its older entry, and the
-    /// oldest go when the session is over its bounds.
-    pub(crate) fn put(&self, session: &str, entries: Vec<(PathBuf, Entry)>) {
+    /// oldest go when the session is over its bounds. An entry that `still` says no to is left out:
+    /// it is asked under the lock, so that nothing comes back after [`Baselines::forget`].
+    pub(crate) fn put(&self, session: &str, entries: Vec<(PathBuf, Entry)>, still: impl Fn(&Path) -> bool) {
         let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let held = all.entry(session.to_owned()).or_default();
-        for (path, entry) in entries {
+        for (path, entry) in entries.into_iter().filter(|(path, _)| still(path)) {
             if let Some(old) = held.files.remove(&path) {
                 held.bytes -= old.text.len();
                 held.order.retain(|key| key != &path);
@@ -137,6 +138,19 @@ impl Baselines {
             view.content = entry.text.to_string();
         }
         view
+    }
+
+    /// Drops what every session holds of the files at `paths`.
+    pub(crate) fn forget(&self, paths: &[PathBuf]) {
+        let gone: std::collections::HashSet<&Path> = paths.iter().map(PathBuf::as_path).collect();
+        for held in self.0.lock().unwrap_or_else(PoisonError::into_inner).values_mut() {
+            held.files.retain(|path, entry| {
+                let keep = !gone.contains(path.as_path());
+                held.bytes -= if keep { 0 } else { entry.text.len() };
+                keep
+            });
+            held.order.retain(|path| !gone.contains(path.as_path()));
+        }
     }
 
     pub(crate) fn drop_session(&self, session: &str) {

@@ -2,9 +2,11 @@
 //! paths, line numbers and masked values are kept.
 
 use std::collections::HashSet;
+use std::sync::LazyLock;
 
 use fugue_secrets::{Detector, Kind};
 use fugue_transcript::{NoticeContent, NoticeMetadata, NOTICE_POSSIBLE_SECRET};
+use regex::Regex;
 use zeroize::Zeroizing;
 
 use crate::added::{AddedLine, AddedScan};
@@ -32,19 +34,15 @@ pub(crate) struct Collector {
     files: HashSet<String>,
 }
 
-/// A name with its control and direction characters escaped, so that it stays one line and reads
-/// as it is.
+/// Control and format characters and the line and paragraph separators: they are not seen, or
+/// change how what follows reads.
+static HIDDEN: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]").ok());
+
+/// A name with the characters of [`HIDDEN`] escaped, so that it stays one line and reads as it is.
 fn shown(path: &str) -> String {
-    let hidden = |c: char| c.is_control() || matches!(c, '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
-    let mut out = String::with_capacity(path.len());
-    for c in path.chars() {
-        if hidden(c) {
-            out.extend(c.escape_default());
-        } else {
-            out.push(c);
-        }
-    }
-    out
+    let escaped = |found: &regex::Captures<'_>| found[0].chars().flat_map(char::escape_default).collect::<String>();
+    // Without the pattern, which its tests rule out, everything outside plain text is escaped.
+    HIDDEN.as_ref().map_or_else(|| path.escape_default().to_string(), |hidden| hidden.replace_all(path, escaped).into_owned())
 }
 
 /// At most the first four and last two characters of a value of twelve or more, and nothing of a
@@ -110,7 +108,8 @@ impl Collector {
             code: NOTICE_POSSIBLE_SECRET.to_owned(),
             findings: number(self.total),
             files: number(files),
-            scan_incomplete: incomplete,
+            // What was not read was not covered either.
+            scan_incomplete: incomplete || scan.binary > 0,
         };
         Some((metadata, NoticeContent { text, ..NoticeContent::default() }))
     }

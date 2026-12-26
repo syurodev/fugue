@@ -13,6 +13,9 @@ pub struct Limits {
     pub max_file_bytes: u64,
     /// The most files of one directory; a larger one is refused.
     pub max_files: usize,
+    /// The most untracked files taken from denied directories that hold tracked ones; with more,
+    /// they are all left out and the turn says partial.
+    pub max_denied_files: usize,
     /// The bound of one git command.
     pub git_timeout: Duration,
     /// The bound of one step around a turn: the start snapshot, the end, the scan, the baselines.
@@ -37,6 +40,7 @@ impl Default for Limits {
         Self {
             max_file_bytes: 10 * MIB,
             max_files: 200_000,
+            max_denied_files: 1_000,
             git_timeout: Duration::from_secs(30),
             turn_cap: Duration::from_secs(10),
             max_turns_per_session: 200,

@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
+use crate::error::{Error, Result};
+
 const FIRST: Duration = Duration::from_secs(60);
 const LONGEST: Duration = Duration::from_secs(15 * 60);
 
@@ -17,8 +19,20 @@ impl Backoff {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(crate) fn holds(&self, dir: &Path, now: SystemTime) -> bool {
-        self.all().get(dir).is_some_and(|(until, _)| now < *until)
+    /// The reason `dir` is left alone at `now`, as an error for the host to log.
+    pub(crate) fn check(&self, dir: &Path, now: SystemTime) -> Result<()> {
+        let held = self.all().get(dir).copied();
+        let Some((left, strikes)) = held.and_then(|(until, strikes)| Some((until.duration_since(now).ok()?, strikes))) else {
+            return Ok(());
+        };
+        if left.is_zero() {
+            return Ok(());
+        }
+        let why = format!(
+            "snapshot: the directory is left out: it used up the time cap {strikes} time(s) in a row, next try in {} s",
+            left.as_secs().max(1)
+        );
+        Err(Error::new(fugue_platform::errcode::Code::Unavailable, why))
     }
 
     pub(crate) fn strike(&self, dir: &Path, now: SystemTime) {

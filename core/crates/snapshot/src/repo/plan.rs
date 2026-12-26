@@ -10,11 +10,12 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::error::{self, Result};
-use crate::exclude::{is_denied, Protected};
+use crate::exclude::{denied_unless_open, Protected};
 use crate::limits::{Limits, Skip, SkipReason};
 use crate::safefs::{Entry, Tree};
 
 /// A file that is not in the index yet.
+#[derive(Clone)]
 pub(crate) struct Candidate {
     pub(crate) path: Vec<u8>,
     /// The git mode the file gets.
@@ -28,6 +29,8 @@ pub(crate) struct Plan {
     pub(crate) refresh: Vec<Vec<u8>>,
     pub(crate) add: Vec<Candidate>,
     pub(crate) skipped: Vec<Skip>,
+    /// The entries of the index that leave it because a rule came to cover them.
+    pub(crate) dropped: Vec<Vec<u8>>,
     /// The entries of the index before this run, and those that stay.
     pub(crate) tracked: usize,
     pub(crate) kept: usize,
@@ -72,11 +75,7 @@ pub(crate) fn is_below(path: &[u8], dirs: &[Vec<u8>]) -> bool {
 
 /// `.git` as the file systems of other systems spell it, which git refuses in a tree.
 fn is_dot_git(name: &[u8]) -> bool {
-    let bare: Vec<u8> = String::from_utf8_lossy(name)
-        .chars()
-        .filter(|c| !matches!(*c, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{206a}'..='\u{206f}' | '\u{feff}'))
-        .collect::<String>()
-        .into_bytes();
+    let bare = visible(name);
     [&b".git"[..], b"git~1"].iter().any(|base| {
         let Some(rest) = bare.get(..base.len()).filter(|head| head.eq_ignore_ascii_case(base)).map(|_| &bare[base.len()..]) else {
             return false;
@@ -85,7 +84,19 @@ fn is_dot_git(name: &[u8]) -> bool {
     })
 }
 
+/// A name without the characters some file systems pass over.
+fn visible(name: &[u8]) -> Vec<u8> {
+    String::from_utf8_lossy(name)
+        .chars()
+        .filter(|c| !matches!(*c, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{206a}'..='\u{206f}' | '\u{feff}'))
+        .collect::<String>()
+        .into_bytes()
+}
+
+/// `.gitmodules` in any spelling, also with a stream name after a `:`.
 fn is_dot_gitmodules(name: &[u8]) -> bool {
+    let bare = visible(name);
+    let name = bare.split(|b| *b == b':').next().unwrap_or_default();
     let end = name.iter().rposition(|b| !matches!(b, b'.' | b' ')).map_or(0, |at| at + 1);
     let name = name[..end].to_ascii_lowercase();
     name == b".gitmodules" || name.starts_with(b"gitmod~") || name.starts_with(b"gi7eba~")
@@ -94,7 +105,8 @@ fn is_dot_gitmodules(name: &[u8]) -> bool {
 /// Whether git would refuse to put the name in a tree.
 pub(crate) fn refused(path: &[u8], symlink: bool) -> bool {
     let bad = |part: &[u8]| part.is_empty() || part == b"." || part == b".." || part.split(|b| *b == b'\\').any(is_dot_git);
-    path.split(|b| *b == b'/').any(bad) || (symlink && path.split(|b| *b == b'/').next_back().is_some_and(is_dot_gitmodules))
+    let modules = |last: &[u8]| last.split(|b| *b == b'\\').any(is_dot_gitmodules);
+    path.split(|b| *b == b'/').any(bad) || (symlink && path.split(|b| *b == b'/').next_back().is_some_and(modules))
 }
 
 pub(crate) struct Scanner<'a> {
@@ -108,6 +120,8 @@ pub(crate) struct Scanner<'a> {
     pub(crate) ignored: &'a HashSet<Vec<u8>>,
     /// The directories that are recorded on their own.
     pub(crate) below: &'a [Vec<u8>],
+    /// The directories under a denied name that are looked into.
+    pub(crate) open: &'a HashSet<Vec<u8>>,
     pub(crate) cancel: &'a AtomicBool,
 }
 
@@ -126,6 +140,7 @@ impl Scanner<'_> {
                 if self.denied(path) { Some(SkipReason::Excluded) } else { self.ignored.contains(path).then_some(SkipReason::Ignored) };
             if let Some(reason) = dropped {
                 removed.insert(path);
+                plan.dropped.push(path.to_vec());
                 // A file that is gone as well was deleted, whatever hides its name now.
                 if self.tree.lookup(path) != Entry::Missing {
                     plan.skipped.push(Skip { path: path.to_vec(), reason, bytes: 0 });
@@ -138,7 +153,9 @@ impl Scanner<'_> {
             }
         }
         plan.kept = listing.cached.len() - removed.len();
-        let unlisted = self.unlisted(listing);
+        // One that is not on the disk, as with a sparse checkout, is not a file to record.
+        let mut unlisted = self.unlisted(listing);
+        unlisted.retain(|path| !matches!(self.tree.lookup(path), Entry::Missing | Entry::Dir));
         if plan.kept + listing.others.len() + unlisted.len() > self.limits.max_files {
             return Err(error::too_large("the project exceeds the file ceiling"));
         }
@@ -150,8 +167,7 @@ impl Scanner<'_> {
         }
         for path in unlisted {
             self.live()?;
-            // One that is gone from the disk is not a file to record.
-            if !is_below(path, self.below) && !matches!(self.tree.lookup(path), Entry::Missing | Entry::Dir) {
+            if !is_below(path, self.below) {
                 self.candidate(path, false, &mut plan);
             }
         }
@@ -180,7 +196,8 @@ impl Scanner<'_> {
     }
 
     fn denied(&self, path: &[u8]) -> bool {
-        (is_denied(path) && !self.tracked.contains(path)) || self.protected.covers(&self.work_tree.join(OsStr::from_bytes(path)))
+        (denied_unless_open(path, self.open) && !self.tracked.contains(path))
+            || self.protected.covers(&self.work_tree.join(OsStr::from_bytes(path)))
     }
 
     /// A file of the index git sees as changed or gone.

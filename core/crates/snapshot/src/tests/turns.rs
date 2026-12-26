@@ -304,11 +304,13 @@ async fn maintenance_removes_shadows_that_are_not_wanted() {
     let report = turns.maintain().await.unwrap();
     assert_eq!((report.removed.len(), report.packed.len()), (1, 1));
     turns.discard(&id);
-    assert_eq!(turns.maintain().await.unwrap().removed.len(), 1);
-    assert_eq!(std::fs::read_dir(fx.data.join("snapshots")).unwrap().count(), 0);
+    let report = turns.maintain().await.unwrap();
+    assert_eq!((report.removed.len(), report.oversized.len()), (0, 1));
+    assert_eq!(std::fs::read_dir(fx.data.join("snapshots")).unwrap().count(), 1);
 
     // A removed shadow is made again, also one maintenance found without its project's name.
     let shadow = fx.data.join("snapshots").join(crate::repo::project_key(&big).unwrap().0);
+    std::fs::remove_dir_all(&shadow).unwrap();
     std::fs::create_dir_all(&shadow).unwrap();
     turns.maintain().await.unwrap();
     assert!(turns.begin("s", &[Root::single(&big)]).await.is_ok());

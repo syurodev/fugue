@@ -16,10 +16,14 @@ use sha2::{Digest, Sha256};
 use super::enclosing::{enclosing, small, Enclosing};
 use super::Context;
 use crate::error::{self, Result};
+use crate::exclude::open_dirs;
 use crate::git::{Lease, Target};
 
-/// The bounds of one rules file and of the user's index.
+/// The bounds of one rules file from above the work tree: over the first one the snapshot says it
+/// is incomplete, over the second it is refused, as git holds the whole file in memory.
 const MAX_RULES: u64 = 1 << 20;
+const MAX_ABOVE: u64 = 16 << 20;
+/// The bound of the user's index.
 const MAX_INDEX: u64 = 256 << 20;
 /// The mode of a submodule in an index.
 const GITLINK: &[u8] = b"160000 ";
@@ -30,13 +34,24 @@ pub(crate) type Tracked = Arc<HashSet<Vec<u8>>>;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct IndexKey([u64; 7]);
 
+/// What the user's index says of the work tree.
+#[derive(Clone, Default)]
+pub(crate) struct Listed {
+    pub(crate) tracked: Tracked,
+    /// The directories under a denied name that hold tracked files.
+    pub(crate) open: Arc<HashSet<Vec<u8>>>,
+    /// Not all of those could be opened.
+    closed: bool,
+}
+
 /// The last listing of the user's index, kept until that file changes.
-pub(crate) type IndexCache = Mutex<Option<(IndexKey, PathBuf, Tracked)>>;
+pub(crate) type IndexCache = Mutex<Option<(IndexKey, PathBuf, Listed)>>;
 
 pub(crate) struct Outer {
     pub(crate) enclosing: Enclosing,
-    pub(crate) tracked: Tracked,
-    /// The user's index is there and could not be read, or the whole tree is ignored.
+    pub(crate) listed: Listed,
+    /// The user's index is there and could not be read, the whole tree is ignored, or a rules file
+    /// from above could not be read as git reads it.
     pub(crate) incomplete: bool,
     /// Changes whenever a rule from outside the tree does.
     pub(crate) hash: [u8; 32],
@@ -54,9 +69,24 @@ fn private_file(path: &Path, data: &[u8]) -> Result<()> {
     written.map_err(|err| error::io("write a rules file", &err))
 }
 
-fn rules_file(path: &Path, follow: bool) -> Result<Vec<u8>> {
-    // Git would read it too, and a FIFO or an endless file would hold it.
-    small(path, follow, MAX_RULES).map(Option::unwrap_or_default).map_err(|_| error::too_large("a file of ignore rules cannot be read"))
+/// The bytes of a rules file from outside the tree, and whether it is an odd one: over the bound,
+/// or a directory or a file nobody can read, which gives git no rules. A FIFO, a device or an
+/// endless file would hold git, so it is refused.
+fn rules_file(path: &Path, follow: bool) -> Result<(Vec<u8>, bool)> {
+    match small(path, follow, MAX_ABOVE) {
+        Ok(data) => {
+            let data = data.unwrap_or_default();
+            let odd = data.len() as u64 > MAX_RULES;
+            Ok((data, odd))
+        }
+        Err(err) => {
+            let meta = if follow { std::fs::metadata(path) } else { std::fs::symlink_metadata(path) };
+            if err.kind() == std::io::ErrorKind::PermissionDenied || meta.is_ok_and(|meta| meta.is_dir()) {
+                return Ok((Vec::new(), true));
+            }
+            Err(error::too_large("a file of ignore rules cannot be read"))
+        }
+    }
 }
 
 fn absorb(hash: &mut Sha256, data: &[u8]) {
@@ -64,15 +94,16 @@ fn absorb(hash: &mut Sha256, data: &[u8]) {
     hash.update(data);
 }
 
-/// Writes the git directory the rules are asked through, and sums the rules from outside the tree.
-fn set_up(rules: &Path, found: &Enclosing, extra: &[String], global: &Path) -> Result<[u8; 32]> {
+/// Writes the git directory the rules are asked through, sums the rules from outside the tree and
+/// says whether one of those files is odd.
+fn set_up(rules: &Path, found: &Enclosing, extra: &[String], global: &Path) -> Result<([u8; 32], bool)> {
     for dir in ["objects", "refs", "info"] {
         private_dir(&rules.join(dir))?;
     }
     private_file(&rules.join("HEAD"), b"ref: refs/heads/main\n")?;
-    let mut exclude = match &found.common {
+    let (mut exclude, mut odd) = match &found.common {
         Some(common) => rules_file(&common.join("info/exclude"), true)?,
-        None => Vec::new(),
+        None => (Vec::new(), false),
     };
     for pattern in extra.iter().map(|raw| raw.trim()).filter(|raw| !raw.is_empty()) {
         exclude.push(b'\n');
@@ -83,13 +114,17 @@ fn set_up(rules: &Path, found: &Enclosing, extra: &[String], global: &Path) -> R
     absorb(&mut hash, found.base.as_os_str().as_bytes());
     absorb(&mut hash, &exclude);
     // The configured global file; a missing one and /dev/null are no rules.
-    absorb(&mut hash, &if global == Path::new("/dev/null") { Vec::new() } else { rules_file(global, true)? });
+    let mut sum = |(data, strange): (Vec<u8>, bool)| {
+        odd |= strange;
+        absorb(&mut hash, &data);
+    };
+    sum(if global == Path::new("/dev/null") { (Vec::new(), false) } else { rules_file(global, true)? });
     let mut above = found.base.clone();
     for part in found.prefix.split(|b| *b == b'/').filter(|part| !part.is_empty()) {
-        absorb(&mut hash, &rules_file(&above.join(".gitignore"), false)?);
+        sum(rules_file(&above.join(".gitignore"), false)?);
         above.push(OsStr::from_bytes(part));
     }
-    Ok(hash.finalize().into())
+    Ok((hash.finalize().into(), odd))
 }
 
 fn index_key(path: &Path) -> std::io::Result<Option<IndexKey>> {
@@ -158,7 +193,9 @@ impl Outer {
         let prefix_ignored = !outer.check(context, lease, &[b"".as_slice()]).await?.is_empty();
         if prefix_ignored {
             let base = &outer.enclosing.base;
-            if Some(base) == context.home.as_ref() || base.parent().is_none() {
+            let home = Some(base) == context.home.as_ref() || base.parent().is_none();
+            // With nothing tracked in it, the directory is not part of that repository.
+            if home || (outer.listed.tracked.is_empty() && !outer.incomplete) {
                 return Self::of(context, lease, shadow, Enclosing::none(work_tree), cache).await;
             }
             outer.incomplete = true;
@@ -169,10 +206,13 @@ impl Outer {
     async fn of(context: &Context, lease: &Lease, shadow: &Path, found: Enclosing, cache: &IndexCache) -> Result<Self> {
         let rules = shadow.join("rules");
         let (dir, extra, global) = (rules.clone(), context.limits.extra_excludes.clone(), context.git.excludes.clone());
-        let (found, hash) = blocking(move || set_up(&dir, &found, &extra, &global).map(|hash| (found, hash))).await?;
-        let mut outer = Self { incomplete: found.unknown, enclosing: found, tracked: Arc::default(), hash, rules };
-        match outer.listed(context, lease, cache).await {
-            Ok(tracked) => outer.tracked = tracked,
+        let (found, (hash, odd)) = blocking(move || set_up(&dir, &found, &extra, &global).map(|sum| (found, sum))).await?;
+        let mut outer = Self { incomplete: found.unknown || odd, enclosing: found, listed: Listed::default(), hash, rules };
+        match outer.list(context, lease, cache).await {
+            Ok(listed) => {
+                outer.incomplete |= listed.closed;
+                outer.listed = listed;
+            }
             Err(err) if err.code() == fugue_platform::errcode::Code::DeadlineExceeded => return Err(err),
             Err(_) => outer.incomplete = true,
         }
@@ -180,14 +220,14 @@ impl Outer {
     }
 
     /// The files the user's index tracks below the work tree.
-    async fn listed(&self, context: &Context, lease: &Lease, cache: &IndexCache) -> Result<Tracked> {
-        let Some(git_dir) = self.enclosing.git_dir.clone() else { return Ok(Arc::default()) };
+    async fn list(&self, context: &Context, lease: &Lease, cache: &IndexCache) -> Result<Listed> {
+        let Some(git_dir) = self.enclosing.git_dir.clone() else { return Ok(Listed::default()) };
         let index = git_dir.join("index");
         let failed = |err: std::io::Error| error::io("look at the index", &err);
-        let Some(key) = index_key(&index).map_err(failed)? else { return Ok(Arc::default()) };
+        let Some(key) = index_key(&index).map_err(failed)? else { return Ok(Listed::default()) };
         let held = cache.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        if let Some((_, _, tracked)) = held.filter(|(was, at, _)| *was == key && at == &index) {
-            return Ok(tracked);
+        if let Some((_, _, listed)) = held.filter(|(was, at, _)| *was == key && at == &index) {
+            return Ok(listed);
         }
         let rules = self.rules.clone();
         blocking(move || copy_index(&git_dir, &rules)).await?;
@@ -200,9 +240,15 @@ impl Outer {
         }
         let args: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
         let raw = context.git.output(self.target(lease), "ls-files", &args, None, usize::try_from(MAX_INDEX).unwrap_or(usize::MAX)).await?;
-        let tracked: Tracked = Arc::new(entries(&raw, prefix));
-        *cache.lock().unwrap_or_else(PoisonError::into_inner) = Some((key, index, Arc::clone(&tracked)));
-        Ok(tracked)
+        let prefix = prefix.clone();
+        let listed = blocking(move || {
+            let tracked = entries(&raw, &prefix);
+            let (open, whole) = open_dirs(&tracked);
+            Ok(Listed { tracked: Arc::new(tracked), open: Arc::new(open), closed: !whole })
+        })
+        .await?;
+        *cache.lock().unwrap_or_else(PoisonError::into_inner) = Some((key, index, listed.clone()));
+        Ok(listed)
     }
 
     fn target<'a>(&'a self, lease: &'a Lease) -> Target<'a> {

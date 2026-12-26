@@ -6,6 +6,7 @@ mod enclosing;
 mod import;
 mod outer;
 mod plan;
+mod prune;
 mod shadow;
 mod write;
 
@@ -13,13 +14,14 @@ use std::io::Write as _;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use sha2::{Digest, Sha256};
 
 pub use capture::Captured;
 pub(crate) use capture::{Cancel, Context};
+pub(crate) use enclosing::linked_worktree;
 #[cfg(test)]
 pub(crate) use plan::{listing, refused, Candidate, Scanner};
 #[cfg(test)]
@@ -74,6 +76,8 @@ pub(crate) struct Repo {
     pub(crate) last_tree: Mutex<Option<String>>,
     /// The turn snapshots that have a ref here.
     pub(crate) holds: AtomicUsize,
+    /// How often a rule came to cover a recorded file.
+    pub(crate) drops: AtomicU64,
     /// A git command on this repository failed in a way damage would explain.
     pub(crate) suspect: AtomicBool,
     /// A command may have been killed and left temporary files.
@@ -90,6 +94,7 @@ impl Repo {
             ready: AtomicBool::new(false),
             last_tree: Mutex::new(None),
             holds: AtomicUsize::new(0),
+            drops: AtomicU64::new(0),
             suspect: AtomicBool::new(false),
             dirty: AtomicBool::new(true),
             index_cache: Mutex::default(),

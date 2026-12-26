@@ -134,6 +134,7 @@ async fn git_is_given_no_variable_of_the_host() {
         excludes: "/dev/null".into(),
         attributes: "/dev/null".into(),
         timeout: Duration::from_secs(10),
+        held: None,
     };
     // Cargo sets its variables for the test process.
     assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
@@ -194,6 +195,7 @@ async fn a_stopped_scan_stops() {
         tracked: &none,
         ignored: &none,
         below: &[],
+        open: &none,
         cancel: &cancel,
     };
     assert_eq!(scanner.plan(&crate::repo::listing(raw)).err().map(|err| err.code()), Some(Code::Unavailable));
@@ -273,12 +275,16 @@ fn maintenance_reads_the_disk_off_the_async_workers() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_shadow_that_stays_over_its_ceiling_is_removed() {
+async fn a_shadow_that_stays_over_its_ceiling_is_kept_and_reported() {
     let fx = Fixture::new();
     write(&fx.tree, "a", "1\n");
     let limits = Limits { max_project_bytes: 1, ..Limits::default() };
     let engine = Engine::new(Store::new(fx.config(limits.clone()).await), &fx.tree).await;
     engine.snap().await;
     let (turns, _) = fx.turns_with(fx.config(limits).await).await;
-    assert_eq!(turns.maintain().await.unwrap().removed.len(), 1);
+    // A new one would be as large: nothing is rebuilt and nothing packed again.
+    for packed in [1, 0] {
+        let report = turns.maintain().await.unwrap();
+        assert_eq!((report.removed.len(), report.packed.len(), report.oversized.len()), (0, packed, 1));
+    }
 }

@@ -13,8 +13,8 @@ use crate::added::{AddedLine, AddedScan};
 use crate::blobs::Blob;
 use crate::diff::{Change, ChangeKind};
 use crate::text::go_lossy;
-use crate::turns::internals::{candidates, mask_value, records, Baselines, Collector};
-use crate::turns::{turn_diff_item, Overlaps};
+use crate::turns::internals::{candidates, mask_value, records, Collector};
+use crate::turns::{turn_diff_item, Baselines, Overlaps};
 
 fn bytes<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<u8>, D::Error> {
     let text = Option::<String>::deserialize(from)?.unwrap_or_default();
@@ -255,7 +255,7 @@ fn baselines_are_the_go_hosts() {
                 })
                 .collect();
             let entries = records(&step.turn, &kept, &blobs);
-            held.put("s", entries.into_iter().map(|(path, entry)| (Path::new("/w").join(go_lossy(&path)), entry)).collect());
+            held.put("s", entries.into_iter().map(|(path, entry)| (Path::new("/w").join(go_lossy(&path)), entry)).collect(), |_| true);
         }
         for want in &scenario.views {
             let got = held.view("s", &Path::new("/w").join(&want.path));

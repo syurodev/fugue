@@ -73,9 +73,11 @@ impl Store {
             excludes,
             attributes,
             timeout: self.limits.git_timeout,
+            held: None,
         };
         let home = self.env.home.as_ref().and_then(|home| std::fs::canonicalize(home).ok());
-        Ok(Context { git, limits: Arc::clone(&self.limits), protected: Arc::clone(&self.protected), home })
+        let baselines = Arc::default();
+        Ok(Context { git, limits: Arc::clone(&self.limits), protected: Arc::clone(&self.protected), home, baselines })
     }
 
     /// The repository of one work tree. A tree inside a protected directory is refused, and so is a

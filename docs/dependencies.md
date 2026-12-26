@@ -167,7 +167,8 @@ Not taken for `crates/shellrules` and `crates/workspace` (FUG-624):
 `crates/snapshot` (FUG-622) declares no crate of its own: it uses the workspace's `tokio` (`process`
 for the git it runs), `rustix` (`fs`: no-follow opens and the walk of the work tree, the lock of a clean-up; `process`: process
 groups),
-`sha2` (the directory key), `futures` and `zeroize`, and in tests `serde`, `serde_json` and `base64`.
+`sha2` (the directory key), `futures`, `zeroize` and `regex` (`unicode-gencat`: the characters a notice
+escapes in a file name), and in tests `serde`, `serde_json` and `base64`.
 Pending `gate-change-approved` for these uses. Snapshots, diffs and added lines come from the installed
 `git`, as in the Go host. Not taken:
 

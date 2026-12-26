@@ -828,6 +828,7 @@ dependencies = [
  "fugue-transcript",
  "fugue-workspace",
  "futures",
+ "regex",
  "rustix",
  "serde",
  "serde_json",

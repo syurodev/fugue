@@ -12,6 +12,10 @@ mod nested;
 #[cfg(target_os = "linux")]
 mod parity;
 mod parity_turns;
+mod review_engine;
+mod review_rules;
+mod review_small;
+mod stubs;
 mod turns;
 
 use std::ffi::OsStr;

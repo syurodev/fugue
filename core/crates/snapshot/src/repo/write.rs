@@ -4,14 +4,14 @@
 use std::collections::HashSet;
 use std::sync::{Arc, PoisonError};
 
-use super::capture::{Cancel, Context};
+use super::capture::{mendable, Cancel, Context};
 use super::import::{fast_import, Import};
 use super::plan::{Candidate, Plan};
 use super::{remove_if_there, Repo, Slot, IMPORT_REF};
 use crate::error::{self, Result};
 use crate::git::{within, Lease};
 use crate::limits::{Skip, SkipReason};
-use crate::safefs::Tree;
+use crate::safefs::{Entry, Tree};
 
 /// From this many new files on, a cold or a large capture streams them into one pack.
 const IMPORT_COLD: usize = 256;
@@ -63,7 +63,28 @@ pub(crate) async fn readable(tree: &Arc<Tree>, add: Vec<Candidate>, max: u64) ->
     job.await.map_err(|_| error::internal("the scan of the project stopped"))
 }
 
+/// The tracked files to read again that are still within `max` bytes, and those that grew over it
+/// since the plan was made.
+async fn not_grown(tree: &Arc<Tree>, refresh: Vec<Vec<u8>>, max: u64) -> Result<(Vec<Vec<u8>>, Vec<Skip>)> {
+    if refresh.is_empty() {
+        return Ok((refresh, Vec::new()));
+    }
+    let tree = Arc::clone(tree);
+    let job = tokio::task::spawn_blocking(move || {
+        let (mut kept, mut grown) = (Vec::with_capacity(refresh.len()), Vec::new());
+        for path in refresh {
+            match tree.lookup(&path) {
+                Entry::Regular { size, .. } if size > max => grown.push(Skip { path, reason: SkipReason::TooLarge, bytes: size }),
+                _ => kept.push(path),
+            }
+        }
+        (kept, grown)
+    });
+    job.await.map_err(|_| error::internal("the scan of the project stopped"))
+}
+
 /// What one write needs.
+#[derive(Clone, Copy)]
 pub(super) struct Write<'a> {
     pub(super) context: &'a Context,
     pub(super) lease: &'a Lease,
@@ -97,13 +118,24 @@ impl Repo {
         }
     }
 
+    /// Drops from the index what the plan removes, and reads again what is tracked and changed.
+    /// Returns what is to read and what grew too large, which leaves the index as well.
+    async fn changed(&self, write: Write<'_>, plan: &mut Plan) -> Result<(Vec<Vec<u8>>, Vec<Skip>)> {
+        let Write { context, lease, tree, .. } = write;
+        self.index(context, lease, &["--force-remove"], nul_joined(plan.remove.iter().map(Vec::as_slice))).await?;
+        let (refresh, grown) = not_grown(tree, std::mem::take(&mut plan.refresh), context.limits.max_file_bytes).await?;
+        self.index(context, lease, &["--force-remove"], nul_joined(grown.iter().map(|skip| skip.path.as_slice()))).await?;
+        Ok((refresh, grown))
+    }
+
     /// The few changes of an ordinary turn, through `update-index`.
-    async fn update(&self, write: Write<'_>, plan: Plan) -> Result<(String, Vec<Skip>)> {
+    async fn update(&self, write: Write<'_>, mut plan: Plan) -> Result<(String, Vec<Skip>)> {
+        let (refresh, mut skipped) = self.changed(write, &mut plan).await?;
         let Write { context, lease, tree, id, slot } = write;
         // `update-index` stops at a file it cannot open, so those are left out here.
-        let (readable, mut skipped) = readable(tree, plan.add, context.limits.max_file_bytes).await?;
-        self.index(context, lease, &["--force-remove"], nul_joined(plan.remove.iter().map(Vec::as_slice))).await?;
-        let changed = plan.refresh.iter().map(Vec::as_slice).chain(readable.iter().map(|new| new.path.as_slice()));
+        let (readable, lost) = readable(tree, plan.add, context.limits.max_file_bytes).await?;
+        skipped.extend(lost);
+        let changed = refresh.iter().map(Vec::as_slice).chain(readable.iter().map(|new| new.path.as_slice()));
         self.index(context, lease, &["--add", "--remove"], nul_joined(changed)).await?;
         if !readable.is_empty() {
             skipped.extend(self.left_out(context, lease, readable).await?);
@@ -127,14 +159,27 @@ impl Repo {
     }
 
     /// Many new files at once: `fast-import` writes them into one pack.
-    async fn import(&self, write: Write<'_>, plan: Plan, cancel: &Cancel) -> Result<(String, Vec<Skip>)> {
+    async fn import(&self, write: Write<'_>, mut plan: Plan, cancel: &Cancel) -> Result<(String, Vec<Skip>)> {
+        let (refresh, mut skipped) = self.changed(write, &mut plan).await?;
         let Write { context, lease, tree, id, slot } = write;
-        self.index(context, lease, &["--force-remove"], nul_joined(plan.remove.iter().map(Vec::as_slice))).await?;
-        self.index(context, lease, &["--add", "--remove"], nul_joined(plan.refresh.iter().map(Vec::as_slice))).await?;
+        self.index(context, lease, &["--add", "--remove"], nul_joined(refresh.iter().map(Vec::as_slice))).await?;
         let base = if plan.kept > 0 { Some(self.write_tree(context, lease).await?) } else { None };
         self.forget_tree();
         let import = Import { repo: self, context, lease, tree, cancel: &cancel.0 };
-        let skipped = within(context.git.timeout, "git fast-import", fast_import(import, base.as_deref(), plan.add)).await?;
+        let add = plan.add.clone();
+        match within(context.git.timeout, "git fast-import", fast_import(import, base.as_deref(), add)).await {
+            Ok(lost) => skipped.extend(lost),
+            // One name it refuses stops the whole stream. `update-index` passes over such a name.
+            Err(err) if mendable(&err) => {
+                remove_if_there(&self.git_dir.join(IMPORT_REF))?;
+                super::shadow::remove_temporaries(&self.git_dir);
+                let rest = Plan { add: plan.add, ..Plan::default() };
+                let (written, lost) = self.update(write, rest).await?;
+                skipped.extend(lost);
+                return Ok((written, skipped));
+            }
+            Err(err) => return Err(err),
+        }
         let spec = format!("{IMPORT_REF}^{{tree}}");
         let written = oid(&context.git.run(self.target(lease), "rev-parse", &["--verify", &spec], None, 1024).await?)?;
         self.write_ref(id, slot, &written)?;
