@@ -6,13 +6,14 @@ use fugue_storage::rusqlite::{params, OptionalExtension, Transaction};
 
 use crate::error::{invalid, not_found, Failure};
 use crate::journal::{self, change_kind, Change};
+use crate::links::find;
 use crate::read::word;
 use crate::records::Snapshot;
 use crate::seal::Access;
 use crate::snapshot::within_bounds;
 use crate::store::{commit, WorkItems};
 use crate::time::millis;
-use crate::types::{Kind, SnapshotSource};
+use crate::types::{Kind, LinkState, LinkTargetKind, SnapshotSource};
 
 fn jira_workspace(tx: &Transaction<'_>, item_id: &str) -> Result<String, Failure> {
     let row = tx
@@ -57,16 +58,47 @@ fn write_row(tx: &Transaction<'_>, item_id: &str, snapshot: &Snapshot, sealed: &
 impl WorkItems {
     /// Seals and stores a snapshot, and moves the item to its status group.
     pub async fn upsert_snapshot(&self, item_id: &str, snapshot: Snapshot) -> Result<(), Failure> {
+        self.store_snapshot(item_id, snapshot, None).await
+    }
+
+    /// [`WorkItems::upsert_snapshot`] of what a session read: nothing is written unless `session`
+    /// is linked to the item as the write is made, and the vault has not been locked since the
+    /// caller found it `under`.
+    pub async fn upsert_snapshot_from(
+        &self,
+        item_id: &str,
+        snapshot: Snapshot,
+        session: &str,
+        under: fugue_vault::Snapshot,
+    ) -> Result<(), Failure> {
+        self.store_snapshot(item_id, snapshot, Some((session.to_owned(), under))).await
+    }
+
+    async fn store_snapshot(
+        &self,
+        item_id: &str,
+        snapshot: Snapshot,
+        from: Option<(String, fugue_vault::Snapshot)>,
+    ) -> Result<(), Failure> {
         if !within_bounds(&snapshot) {
             return Err(invalid("invalid snapshot"));
         }
         let item_id = item_id.to_owned();
         self.db(move |parts, conn| {
-            let access = Access::new(parts);
+            let (session, access) = match from {
+                Some((session, under)) => (Some(session), Access::under(parts, under)),
+                None => (None, Access::new(parts)),
+            };
             access.require_unlocked()?;
             let sealed = access.seal_snapshot(&item_id, &snapshot)?;
             let tx = conn.transaction().map_err(|err| db_error("begin upsert snapshot", err))?;
             let workspace_id = jira_workspace(&tx, &item_id)?;
+            if let Some(session) = session {
+                let link = find(&tx, &item_id, LinkTargetKind::Session, &session)?;
+                if !link.is_some_and(|link| link.state == LinkState::Linked) {
+                    return Ok(());
+                }
+            }
             let mut change: Option<Change> = None;
             if write_row(&tx, &item_id, &snapshot, &sealed)? {
                 let now = parts.clock.now();

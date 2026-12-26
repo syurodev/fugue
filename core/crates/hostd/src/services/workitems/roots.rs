@@ -79,8 +79,11 @@ pub(super) async fn set(host: Arc<WorkItemHost>, req: pb::SetWorkItemRootsReques
         let added = host.workspaces.add_item_root(&item.workspace_id, hash, root).await;
         hash = added.map_err(|err| rpc_error(&Error::wrap(err.code(), action, err)))?.config_hash;
     }
+    let under = host.vault.snapshot();
     let updated = host.items.set_roots(&req.item_id, req.expected_revision, names).await;
+    let updated = updated.map_err(|err| refused("set work item roots", err))?;
     let mut response = pb::SetWorkItemRootsResponse::default();
-    *response.item.get_or_insert_default() = wire::item(&updated.map_err(|err| refused("set work item roots", err))?);
+    let mask = host.mask().await;
+    *response.item.get_or_insert_default() = host.masked(&under, &*mask, |mask| wire::item(&updated, mask));
     Ok(response)
 }

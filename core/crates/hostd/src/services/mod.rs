@@ -1,5 +1,6 @@
 //! One module per service. Each has `routes(router, core)`, which adds its RPCs to the router.
 
+use std::ffi::OsString;
 use std::sync::Arc;
 
 use fugue_rpc::RpcRouter;
@@ -33,8 +34,13 @@ pub(crate) mod workspace;
 mod served;
 
 /// Every RPC of the host. A service is routed here and nowhere else: the test of the session
-/// principal calls every method of this router.
-pub(crate) fn router(core: &Arc<Core>, app_state: &Arc<appstate::AppState>) -> Result<RpcRouter, String> {
+/// principal calls every method of this router. The work item service is given back for the host
+/// to stop; `env` is the environment the host started with, for its `gh`.
+pub(crate) fn router(
+    core: &Arc<Core>,
+    app_state: &Arc<appstate::AppState>,
+    env: &[(OsString, OsString)],
+) -> Result<(RpcRouter, Arc<workitems::WorkItemHost>), String> {
     let router = RpcRouter::new().with_default_message_limit(crate::REQUEST_MAX_BYTES);
     let router = host::routes(router, core);
     let router = vault::routes(router, core);
@@ -46,8 +52,9 @@ pub(crate) fn router(core: &Arc<Core>, app_state: &Arc<appstate::AppState>) -> R
     let router = vendor::routes(router, core, &core.vendors).map_err(|e| format!("route the vendor sessions: {e}"))?;
     let router = interaction::routes(router, core).map_err(|e| format!("route the approvals: {e}"))?;
     let router = memory::routes(router, core).map_err(|e| format!("route the workspace memory: {e}"))?;
-    let router = workitems::mount(router, core)?;
-    sessiontools::routes(router, core).map_err(|e| format!("route the session tools: {e}"))
+    let (router, work_items) = workitems::mount(router, core, env)?;
+    let router = sessiontools::routes(router, core).map_err(|e| format!("route the session tools: {e}"))?;
+    Ok((router, work_items))
 }
 
 /// What the services share. It lives as long as the host.

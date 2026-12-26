@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -19,10 +20,22 @@ const keyItemID = "itemId"
 // each only when it is what it should be.
 func (v *volatile) workItemValue(name string, value any, text string) (any, bool) {
 	switch name {
+	case "fetched_at":
+		// The Go host stores no time of a snapshot it read from a session: its
+		// observer sees the item before the store stamps it. Which host wrote
+		// which is checked on the answers (contract_rust_workitems_pr_test.go).
+		number, ok := value.(json.Number)
+		if !ok {
+			return nil, false
+		}
+		if number.String() == strconv.FormatInt(time.Time{}.UnixMilli(), 10) {
+			return "<fetched>", true
+		}
+		return v.within("<fetched>", number.String(), time.UnixMilli)
 	case keyItemID, "item_id", "linkId", "link_id", "stepId", "step_id":
 		return v.madeID(text)
 	case "createdAt", "created_at", "updatedAt", "updated_at", "archivedAt", "archived_at",
-		"firstAt", "first_at", "lastAt", "last_at", "at":
+		"firstAt", "first_at", "lastAt", "last_at", "fetchedAt", "at":
 		if number, ok := value.(json.Number); ok {
 			return v.within("<millis>", number.String(), time.UnixMilli)
 		}
