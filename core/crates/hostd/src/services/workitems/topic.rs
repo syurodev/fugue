@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use fugue_platform::errcode::{Code, Error};
+use fugue_vault::{State, Vault};
 use fugue_workitems::{change_kind, Change, ChangesError, EventSink, TopicSnapshot, WorkItemSummary, WorkItems};
 use futures::future::BoxFuture;
 use jiff::Timestamp;
@@ -103,9 +104,21 @@ fn item<'a>(item: &'a WorkItemSummary, locked: bool, mask: &dyn Masker) -> Resul
     })
 }
 
-fn snapshot_json(read: &TopicSnapshot, mask: &dyn Masker) -> Result<Vec<u8>, Error> {
-    let items = read.items.iter().map(|each| item(each, read.vault_locked, mask)).collect::<Result<_, _>>()?;
-    marshal(&Snapshot { vault_locked: read.vault_locked, items })
+fn snapshot_json(read: &TopicSnapshot, locked: bool, mask: &dyn Masker) -> Result<Vec<u8>, Error> {
+    let items = read.items.iter().map(|each| item(each, locked, mask)).collect::<Result<_, _>>()?;
+    marshal(&Snapshot { vault_locked: locked, items })
+}
+
+/// The snapshot of `read`, as of a locked vault unless it stayed unlocked while the titles were
+/// masked: a lock takes the protected values out of the mask.
+pub(super) fn under_the_vault(read: &TopicSnapshot, vault: &Vault, mask: &dyn Masker) -> Result<Vec<u8>, Error> {
+    let under = vault.snapshot();
+    let json = snapshot_json(read, read.vault_locked, mask)?;
+    // Looked at after masking.
+    if under.state != State::Unlocked || vault.snapshot() != under {
+        return snapshot_json(read, true, mask);
+    }
+    Ok(json)
 }
 
 /// Publishes each committed change.
@@ -132,7 +145,7 @@ impl EventSink for Published {
     }
 }
 
-struct Topic(WorkItems, Arc<dyn Masker>);
+pub(super) struct Topic(pub(super) WorkItems, pub(super) Arc<dyn Masker>, pub(super) Vault);
 
 impl DurableTopic for Topic {
     fn snapshot(&self) -> BoxFuture<'_, Result<(Vec<u8>, u64), Error>> {
@@ -140,7 +153,7 @@ impl DurableTopic for Topic {
             // While the values cannot be read the mask withholds every fetched title.
             let _ = self.1.ready().await;
             let read = self.0.topic_snapshot().await.map_err(|failure| failure.error)?;
-            Ok((snapshot_json(&read, &*self.1)?, read.sequence))
+            Ok((under_the_vault(&read, &self.2, &*self.1)?, read.sequence))
         })
     }
 
@@ -163,6 +176,6 @@ impl DurableTopic for Topic {
     }
 }
 
-pub(super) fn register(hub: &EventHub, items: WorkItems, mask: Arc<dyn Masker>) -> Result<(), Error> {
-    hub.register_durable(TOPIC, Arc::new(Topic(items, mask)))
+pub(super) fn register(hub: &EventHub, items: WorkItems, mask: Arc<dyn Masker>, vault: Vault) -> Result<(), Error> {
+    hub.register_durable(TOPIC, Arc::new(Topic(items, mask, vault)))
 }

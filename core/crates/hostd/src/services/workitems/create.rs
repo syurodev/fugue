@@ -105,7 +105,8 @@ async fn make(host: &WorkItemHost, input: CreateLocalInput) -> RpcResult<WorkIte
 
 async fn answer(host: &WorkItemHost, item: &WorkItem) -> pb::CreateLocalWorkItemResponse {
     let mut response = pb::CreateLocalWorkItemResponse::default();
-    *response.item.get_or_insert_default() = wire::item(item, &*host.mask().await);
+    let mask = host.mask().await;
+    *response.item.get_or_insert_default() = host.masked(&*mask, |mask| wire::item(item, mask));
     response
 }
 

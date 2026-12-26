@@ -66,6 +66,11 @@ pub(super) struct PullRequest {
 }
 
 impl PullRequest {
+    /// What a link to it points at.
+    pub(super) fn reference(&self) -> String {
+        format!("{}#{}", self.repo, self.number)
+    }
+
     /// Whether a client is shown the same: everything it is sent, not the head branch.
     pub(super) fn same_view(&self, other: &Self) -> bool {
         self.repo == other.repo

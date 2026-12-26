@@ -195,6 +195,30 @@ pub(super) fn summary(item: &store::WorkItemSummary, mask: &dyn Masker) -> pb::W
     head!(pb::WorkItemSummary, item, mask)
 }
 
+/// A message with text a tracker or GitHub wrote, which leaves the host only masked.
+pub(super) trait Fetched {
+    fn drop_fetched(&mut self);
+}
+
+macro_rules! fetched {
+    ($message:ty) => {
+        impl Fetched for $message {
+            fn drop_fetched(&mut self) {
+                if let Some(kept) = self.snapshot.as_option_mut() {
+                    kept.title.clear();
+                    kept.status_name.clear();
+                    kept.assignee.clear();
+                    kept.fields.clear();
+                }
+                self.pull_requests.iter_mut().for_each(|pr| pr.title.clear());
+            }
+        }
+    };
+}
+
+fetched!(pb::WorkItem);
+fetched!(pb::WorkItemSummary);
+
 pub(super) fn reader(reader: Reader) -> pb::WorkItemPRReaderState {
     use pb::WorkItemPRReaderState as Out;
     match reader {

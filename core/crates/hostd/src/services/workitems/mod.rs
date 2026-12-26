@@ -61,8 +61,8 @@ impl RootChecker for Roots {
 }
 
 /// The work items over the services of `core`, with nothing registered. `env` is the host's
-/// environment, `clock` says how old a pull request is and `gh_wait` how long `gh` may take.
-fn assemble(core: &Core, env: &[(OsString, OsString)], clock: Arc<dyn Clock>, gh_wait: Duration) -> WorkItemHost {
+/// environment, `clock` says how old a pull request is and `limits` how long `gh` may take.
+fn assemble(core: &Core, env: &[(OsString, OsString)], clock: Arc<dyn Clock>, limits: gh::Limits) -> WorkItemHost {
     let stored_at = Arc::new(SystemClock);
     let items = WorkItems::new(Parts {
         store: Arc::clone(&core.store),
@@ -79,14 +79,14 @@ fn assemble(core: &Core, env: &[(OsString, OsString)], clock: Arc<dyn Clock>, gh
         vault: core.vault.clone(),
         logger: Arc::clone(&core.logger),
     });
-    let gh = gh::Gh::new(env, core.accounts.processes().clone(), gh_wait);
+    let gh = gh::Gh::new(env, core.accounts.processes().clone(), limits);
     WorkItemHost {
         items,
         workspaces: Arc::clone(&core.workspaces),
         transcripts: Arc::clone(&core.transcripts),
         vault: core.vault.clone(),
         creates: create::Creates::default(),
-        prs: refresh::Refresher::start(Arc::clone(&linker), gh, clock),
+        prs: refresh::Refresher::start(Arc::clone(&linker), gh, clock, limits.refresh),
         observer: Arc::new(observer::Observer::start(linker)),
     }
 }
@@ -94,13 +94,13 @@ fn assemble(core: &Core, env: &[(OsString, OsString)], clock: Arc<dyn Clock>, gh
 /// What the tests of the calls use: no `gh`, and nothing registered.
 #[cfg(test)]
 fn unregistered(core: &Core) -> WorkItemHost {
-    assemble(core, &[], Arc::new(SystemClock), gh::TIMEOUT)
+    assemble(core, &[], Arc::new(SystemClock), gh::Limits::waiting(gh::WAIT))
 }
 
 /// Registers the `workitems` topic and the observer of the transcript. Called once, at start.
 fn open(core: &Core, env: &[(OsString, OsString)]) -> Result<Arc<WorkItemHost>, Error> {
-    let host = assemble(core, env, Arc::new(SystemClock), gh::TIMEOUT);
-    topic::register(&core.hub, host.items.clone(), core.transcripts.mask())?;
+    let host = assemble(core, env, Arc::new(SystemClock), gh::Limits::waiting(gh::WAIT));
+    topic::register(&core.hub, host.items.clone(), core.transcripts.mask(), core.vault.clone())?;
     let observer: Arc<dyn Committed> = host.observer.clone();
     core.transcripts.on_commit(Arc::downgrade(&observer));
     Ok(Arc::new(host))
@@ -115,7 +115,7 @@ pub(crate) fn mount(router: RpcRouter, core: &Arc<Core>, env: &[(OsString, OsStr
 }
 
 impl WorkItemHost {
-    /// Stops the running `gh` and finishes what the observer has waiting. Call once the sessions
+    /// Ends the refresh and its `gh` and finishes what the observer has waiting. Call once the sessions
     /// have ended, before the transcripts and the store close.
     pub(crate) async fn close(&self, deadline: Duration) {
         self.prs.close(deadline).await;
@@ -128,6 +128,19 @@ impl WorkItemHost {
         let mask = self.transcripts.mask();
         let _ = mask.ready().await;
         mask
+    }
+
+    /// What `make` turns into a message under `mask`, without its fetched text unless the vault
+    /// stayed unlocked while it did: a lock takes the protected values out of the mask, so a text
+    /// may have passed it as it is.
+    fn masked<T: wire::Fetched>(&self, mask: &dyn Masker, make: impl FnOnce(&dyn Masker) -> T) -> T {
+        let under = self.vault.snapshot();
+        let mut made = make(mask);
+        // Looked at after masking.
+        if under.state != fugue_vault::State::Unlocked || self.vault.snapshot() != under {
+            made.drop_fetched();
+        }
+        made
     }
 
     /// The pull requests of an item as a client is shown them: with no title while it is locked.

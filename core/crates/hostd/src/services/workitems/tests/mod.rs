@@ -1,8 +1,12 @@
 //! Pull requests and the observer over a served host: a fake `gh`, a made-up repository and
 //! sessions the test writes. No network, no login and no real `gh`.
 
+mod again;
+mod lock;
 mod observer;
 mod refresh;
+mod rules;
+mod runner;
 
 use std::ffi::OsString;
 use std::fs;
@@ -12,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
-use fugue_platform::clock::FakeClock;
+use fugue_platform::clock::{Clock, FakeClock};
 use fugue_workitems::{CreateLocalInput, LinkInput, LinkSource, LinkState, LinkTargetKind, WorkItem};
 use fugue_workspace::Root;
 
@@ -82,13 +86,18 @@ impl Rig {
     /// says how old things are.
     pub(super) fn service(&self, gh_wait: Duration, more: &[(&str, &str)]) -> (WorkItemHost, Arc<FakeClock>) {
         let clock = Arc::new(FakeClock::new(UNIX_EPOCH + Duration::from_secs(1_793_613_600)));
+        (self.service_with(gh::Limits::waiting(gh_wait), more, clock.clone()), clock)
+    }
+
+    /// The same, with each limit of `gh` and the clock named.
+    pub(super) fn service_with(&self, limits: gh::Limits, more: &[(&str, &str)], clock: Arc<dyn Clock>) -> WorkItemHost {
         let mut env: Vec<(OsString, OsString)> =
             [("PATH", "bin"), ("HOME", "home")].map(|(name, at)| (name.into(), self.host.path(at).into_os_string())).into();
         for (name, value) in more {
             env.retain(|(known, _)| known != name);
             env.push((name.into(), value.into()));
         }
-        (assemble(&self.host.core, &env, clock.clone(), gh_wait), clock)
+        assemble(&self.host.core, &env, clock, limits)
     }
 
     /// What the fake `gh` answers from.
@@ -145,4 +154,11 @@ pub(super) async fn told(work: &WorkItemHost, item: &str) -> usize {
     changes.iter().filter(|change| change.item_id == item && change.kind == "work_item_pr_updated").count()
 }
 
-pub(super) const WAIT: Duration = gh::TIMEOUT;
+pub(super) const WAIT: Duration = gh::WAIT;
+
+/// A request as `gh` lists it.
+pub(super) fn listed(number: u32, head: &str, title: &str) -> String {
+    format!(
+        r#"{{"number":{number},"title":"{title}","url":"https://github.com/acme/app/pull/{number}","state":"OPEN","headRefName":"{head}"}}"#
+    )
+}

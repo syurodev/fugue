@@ -2,7 +2,7 @@
 //! pull request links. Items go through the transcript service, as a session's events do.
 
 use std::fs;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use fugue_transcript::{
     AssistantMessageContent, AssistantMessageMetadata, CommandContent, CommandMetadata, Content, Item, Kind, Metadata, ToolCallContent,
@@ -14,11 +14,11 @@ use fugue_workitems::{LinkSource, LinkState, LinkTargetKind, WorkItem};
 use super::{refresh, write, Rig, WAIT};
 use crate::services::served::until;
 
-const TOOL: &str = "mcp__claude_ai_atlassian__getJiraIssue";
-const ISSUE: &str = r#"{"key":"ENG-40","names":{"customfield_1":"Sprint"},"fields":{"summary":"Read me \u202e","status":{"name":"In Progress","statusCategory":{"key":"indeterminate"}},"assignee":{"displayName":"Sam"},"customfield_1":"Sprint 4"}}"#;
+pub(super) const TOOL: &str = "mcp__claude_ai_atlassian__getJiraIssue";
+pub(super) const ISSUE: &str = r#"{"key":"ENG-40","names":{"customfield_1":"Sprint"},"fields":{"summary":"Read me \u202e","status":{"name":"In Progress","statusCategory":{"key":"indeterminate"}},"assignee":{"displayName":"Sam"},"customfield_1":"Sprint 4"}}"#;
 
 impl Rig {
-    async fn session(&self, id: &str) {
+    pub(super) async fn session(&self, id: &str) {
         let records = self.host.core.transcripts.records();
         let stored = Session {
             id: id.to_owned(),
@@ -37,20 +37,20 @@ impl Rig {
     }
 
     /// Commits one item of the session and waits until the observer worked what it took.
-    async fn commit(&self, item: Item) {
+    pub(super) async fn commit(&self, item: Item) {
         let transcripts = &self.host.core.transcripts;
         let at = transcripts.records().snapshot(&item.session_id).await.unwrap().last_sequence;
         transcripts.record_item(&item.session_id, at, &item, &[]).await.unwrap();
         self.settled().await;
     }
 
-    async fn settled(&self) {
+    pub(super) async fn settled(&self) {
         let observer = &self.host.work_items.observer;
         until("the observer", || observer.idle()).await;
     }
 
     /// The Jira or local item of `key`, if there is one.
-    async fn keyed(&self, key: &str) -> Option<WorkItem> {
+    pub(super) async fn keyed(&self, key: &str) -> Option<WorkItem> {
         let items = &self.host.work_items.items;
         let mut found = items.find_jira_by_key(key).await.unwrap();
         found.extend(items.find_local_by_key(&self.workspace, key).await.unwrap());
@@ -60,7 +60,7 @@ impl Rig {
         }
     }
 
-    async fn links_of(&self, session: &str) -> usize {
+    pub(super) async fn links_of(&self, session: &str) -> usize {
         let items = &self.host.work_items.items;
         items.linked_items(LinkTargetKind::Session, session, 1000).await.unwrap().len()
     }
@@ -80,19 +80,19 @@ fn item(session: &str, id: &str, kind: Kind, metadata: Metadata, content: Conten
     }
 }
 
-fn prompt(session: &str, id: &str, text: &str) -> Item {
+pub(super) fn prompt(session: &str, id: &str, text: &str) -> Item {
     let metadata = Metadata::UserMessage(UserMessageMetadata { origin: "user".to_owned() });
     let content = Content::UserMessage(UserMessageContent { text: text.to_owned(), attachments: Vec::new() });
     item(session, id, Kind::UserMessage, metadata, content)
 }
 
-fn said(session: &str, id: &str, text: &str) -> Item {
+pub(super) fn said(session: &str, id: &str, text: &str) -> Item {
     let metadata = Metadata::AssistantMessage(AssistantMessageMetadata::default());
     let content = Content::AssistantMessage(AssistantMessageContent { text: text.to_owned() });
     item(session, id, Kind::AssistantMessage, metadata, content)
 }
 
-fn tool(session: &str, id: &str, (name, status): (&str, &str), input: &str, output: &str) -> Item {
+pub(super) fn tool(session: &str, id: &str, (name, status): (&str, &str), input: &str, output: &str) -> Item {
     let metadata = Metadata::ToolCall(ToolCallMetadata { tool_name: name.to_owned(), status: status.to_owned(), ..Default::default() });
     let content = Content::ToolCall(ToolCallContent { title: name.to_owned(), input: input.to_owned(), output: output.to_owned() });
     item(session, id, Kind::ToolCall, metadata, content)
@@ -233,7 +233,7 @@ async fn a_close_finishes_what_waits_and_takes_no_more() {
 #[tokio::test]
 async fn a_pull_request_links_the_keys_of_its_branch_and_title_within_bounds() {
     let rig = Rig::new().await;
-    let (work, _) = rig.service(WAIT, &[]);
+    let (work, clock) = rig.service(WAIT, &[]);
     let id = rig.item(&work, "Rework").await.item_id;
     let many: Vec<String> = (101..=112).map(|n| format!("ENG-{n}")).collect();
     let numbered = |number: u32, head: &str, title: &str| {
@@ -257,6 +257,14 @@ async fn a_pull_request_links_the_keys_of_its_branch_and_title_within_bounds() {
         made += usize::from(rig.keyed(&format!("ENG-{n}")).await.is_some());
     }
     assert_eq!(made, 32);
+    // What a refresh did not get to is linked by a later one: 8 and 48 in all.
+    clock.advance(Duration::from_secs(61));
+    refresh(&work, &[&id]).await;
+    let mut made = 0;
+    for n in (101..=112).chain((20..26).flat_map(|pr| (0..8).map(move |n| pr * 10 + n))) {
+        made += usize::from(rig.keyed(&format!("ENG-{n}")).await.is_some());
+    }
+    assert_eq!(made, 56);
     assert!(fs::read_to_string(rig.host.core.logger.path()).unwrap().find("Read me").is_none());
     work.close(WAIT).await;
     rig.stop().await;

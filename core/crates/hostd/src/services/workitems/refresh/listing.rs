@@ -1,12 +1,12 @@
 //! The `gh` queries of one refresh: each repository once, the linked branches the list did not
-//! have, and the links the new and renamed requests make.
+//! have, and the links the requests make.
 //!
 //! Callers: `refresh`.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use super::{fresh, held, Facts, Listed, Shared, Spent, Wanted, BRANCH_QUERIES, BRANCH_TTL, CREATED_PER_BATCH, TTL};
+use super::{fresh, held, Facts, Listed, Shared, Spent, Wanted, BRANCH_QUERIES, BRANCH_TTL, CREATED_PER_BATCH, FAILED_TTL, TTL};
 use crate::services::workitems::gh::Failed;
 use crate::services::workitems::pr::PullRequest;
 
@@ -22,6 +22,12 @@ impl Shared {
                 }
             }
         }
+        // The one tried longest ago first: a refresh out of time does not leave the same ones.
+        let mut roots: Vec<_> = roots.into_iter().collect();
+        {
+            let cache = held(&self.cache);
+            roots.sort_by_key(|(path, _)| cache.roots.get(*path).and_then(|listing| listing.at.max(listing.failed_at)));
+        }
         let mut listed = HashMap::new();
         for (path, using) in roots {
             listed.insert(path.to_owned(), self.list_one(path, &using, spent).await);
@@ -31,14 +37,23 @@ impl Shared {
 
     async fn list_one(&self, path: &str, using: &[&Arc<Facts>], spent: &mut Spent) -> Listed {
         let now = self.clock.now();
-        if let Some(listing) = held(&self.cache).roots.get(path).filter(|listing| fresh(listing.at, now, TTL)) {
-            return if listing.elsewhere { Listed::Elsewhere } else { Listed::Prs(Arc::clone(&listing.prs)) };
+        if let Some(listing) = held(&self.cache).roots.get(path) {
+            if fresh(listing.at, now, TTL) {
+                return if listing.elsewhere { Listed::Elsewhere } else { Listed::Prs(Arc::clone(&listing.prs)) };
+            }
+            if fresh(listing.failed_at, now, FAILED_TTL) {
+                return Listed::Failed;
+            }
+        }
+        if spent.out_of_time() {
+            return Listed::Failed;
         }
         let (prs, elsewhere) = match self.gh.of_repository(path.as_ref()).await {
             Ok(prs) => (Arc::new(prs), false),
             Err(Failed::NotGitHub) => (Arc::default(), true),
             Err(failed) => {
                 self.warn(failed);
+                held(&self.cache).roots.entry(path.to_owned()).or_default().failed_at = Some(self.clock.now());
                 return Listed::Failed;
             }
         };
@@ -46,6 +61,7 @@ impl Shared {
             let mut cache = held(&self.cache);
             let listing = cache.roots.entry(path.to_owned()).or_default();
             (listing.at, listing.prs, listing.elsewhere) = (Some(self.clock.now()), Arc::clone(&prs), elsewhere);
+            listing.failed_at = None;
         }
         self.observe(path, &prs, using, true, spent).await;
         if elsewhere {
@@ -55,29 +71,31 @@ impl Shared {
         }
     }
 
-    /// Links the items the new and renamed requests name. `whole` says `prs` is all the root
-    /// lists. Nothing is remembered while the vault is locked, so that it is done later.
+    /// Links the items the requests name, those a workspace has not linked whole. `whole` says
+    /// `prs` is all the root lists. Nothing is remembered while the vault is locked, and no
+    /// request with a key that is not linked yet, so that it is done later.
     async fn observe(&self, path: &str, prs: &[PullRequest], using: &[&Arc<Facts>], whole: bool, spent: &mut Spent) {
         if !self.linker.unlocked() {
             return;
         }
-        let changed: Vec<&PullRequest> = {
+        let before = {
             let mut cache = held(&self.cache);
             let listing = cache.roots.entry(path.to_owned()).or_default();
-            let before = if whole { std::mem::take(&mut listing.seen) } else { listing.seen.clone() };
-            prs.iter()
-                .filter(|pr| {
-                    let at = (pr.repo.clone(), pr.number);
-                    let signed = (pr.head.clone(), pr.title.clone());
-                    let new = before.get(&at) != Some(&signed);
-                    listing.seen.insert(at, signed);
-                    new
-                })
-                .collect()
+            if whole {
+                std::mem::take(&mut listing.seen)
+            } else {
+                listing.seen.clone()
+            }
         };
         for facts in using {
-            for pr in &changed {
-                self.linker.pull_request(facts, pr, (&mut spent.created, CREATED_PER_BATCH)).await;
+            for pr in prs {
+                let at = (facts.workspace_id.clone(), pr.repo.clone(), pr.number);
+                let signed = (pr.head.clone(), pr.title.clone());
+                let done =
+                    before.get(&at) == Some(&signed) || self.linker.pull_request(facts, pr, (&mut spent.created, CREATED_PER_BATCH)).await;
+                if done {
+                    held(&self.cache).roots.entry(path.to_owned()).or_default().seen.insert(at, signed);
+                }
             }
         }
     }
@@ -90,7 +108,7 @@ impl Shared {
                 return Some(Arc::clone(prs));
             }
         }
-        if spent.branches >= BRANCH_QUERIES {
+        if spent.branches >= BRANCH_QUERIES || spent.out_of_time() {
             return None;
         }
         spent.branches += 1;

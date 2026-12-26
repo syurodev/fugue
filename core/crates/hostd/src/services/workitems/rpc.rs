@@ -86,9 +86,11 @@ pub(super) async fn list(host: Arc<WorkItemHost>, req: pb::ListWorkItemsRequest)
         .items
         .iter()
         .map(|item| {
-            let mut out = wire::summary(item, &*mask);
-            out.pull_requests = host.pull_requests(&item.item_id, item.vault_locked, &*mask);
-            out
+            host.masked(&*mask, |mask| {
+                let mut out = wire::summary(item, mask);
+                out.pull_requests = host.pull_requests(&item.item_id, item.vault_locked, mask);
+                out
+            })
         })
         .collect();
     let reader = host.prs.reader();
@@ -116,9 +118,12 @@ pub(super) async fn get(host: Arc<WorkItemHost>, req: pb::GetWorkItemRequest) ->
     let plans = |sessions| session_plans(&host, sessions);
     let (item, plans) = read_with_plans(&host, &req.item_id, plans).await?;
     let mask = host.mask().await;
-    let mut message = wire::item(&item, &*mask);
+    let mut message = host.masked(&*mask, |mask| {
+        let mut out = wire::item(&item, mask);
+        out.pull_requests = host.pull_requests(&item.item_id, item.vault_locked, mask);
+        out
+    });
     message.session_plans = plans;
-    message.pull_requests = host.pull_requests(&item.item_id, item.vault_locked, &*mask);
     let reader = host.prs.reader();
     let mut response = pb::GetWorkItemResponse {
         pr_reader_state: wire::reader(reader).into(),
@@ -170,10 +175,13 @@ async fn session_plans(host: &WorkItemHost, sessions: Vec<String>) -> Vec<pb::Se
     plans
 }
 
-async fn dismiss(host: Arc<WorkItemHost>, req: pb::DismissLinkRequest) -> RpcResult<pb::DismissLinkResponse> {
+pub(super) async fn dismiss(host: Arc<WorkItemHost>, req: pb::DismissLinkRequest) -> RpcResult<pb::DismissLinkResponse> {
     let target_kind = wire::target_kind(req.target_kind.as_known())?;
     let input = DismissInput { item_id: req.item_id, target_kind, target_ref: req.target_ref };
     let link = host.items.dismiss_link(input).await.map_err(|err| refused("dismiss link", err))?;
+    if link.target_kind == LinkTargetKind::Pr {
+        host.prs.forget(&link.item_id, &link.target_ref);
+    }
     let mut response = pb::DismissLinkResponse::default();
     *response.link.get_or_insert_default() = wire::link(&link);
     Ok(response)
@@ -184,7 +192,8 @@ macro_rules! changed {
     ($host:expr, $response:ty, $result:expr, $action:literal) => {{
         let item = $result.await.map_err(|err| refused($action, err))?;
         let mut response = <$response>::default();
-        *response.item.get_or_insert_default() = wire::item(&item, &*$host.mask().await);
+        let mask = $host.mask().await;
+        *response.item.get_or_insert_default() = $host.masked(&*mask, |mask| wire::item(&item, mask));
         Ok(response)
     }};
 }

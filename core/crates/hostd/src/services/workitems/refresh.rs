@@ -3,10 +3,12 @@
 //! time, on one task.
 //!
 //! - An item read less than [`TTL`] ago, or waiting to be read, is skipped.
-//! - A repository listed less than [`TTL`] ago is not listed again, the sign-in is asked for
-//!   once every [`AUTH_TTL`], and a linked branch once every [`BRANCH_TTL`].
+//! - A repository listed less than [`TTL`] ago is not listed again, one that failed not for
+//!   [`FAILED_TTL`], the sign-in is asked for once every [`AUTH_TTL`], and a linked branch once
+//!   every [`BRANCH_TTL`].
+//! - One refresh starts no more `gh` once it has run for its budget.
 //! - The journal hears of an item only when what a client is shown of it changed.
-//! - [`Refresher::close`] drops what waits and stops the running `gh`.
+//! - [`Refresher::close`] drops what waits and gives the running `gh` its deadline.
 //!
 //! Callers: `rpc` and `mod`.
 
@@ -20,19 +22,22 @@ use fugue_workitems::WorkItem;
 use fugue_workspace::Root;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+mod item;
 mod listing;
 
 use super::gh::{Failed, Gh};
-use super::link_rules::{branch_of, Facts, Linker};
-use super::matching::{branch_matches, linked_branches, matches, merge, other_requests, sorted, ByNumber};
-use super::pr::{valid_branch, PullRequest, Reader};
+use super::link_rules::{Facts, Linker};
+use super::pr::{PullRequest, Reader};
 use crate::config::LogLevel;
 
 pub(super) const TTL: Duration = Duration::from_secs(60);
 pub(super) const AUTH_TTL: Duration = Duration::from_secs(5 * 60);
 pub(super) const BRANCH_TTL: Duration = Duration::from_secs(10 * 60);
+/// How long a repository that could not be listed is left alone.
+pub(super) const FAILED_TTL: Duration = Duration::from_secs(30);
 /// `workItemPRRefreshMaxItems`.
 pub(super) const MAX_REQUESTED: usize = 200;
 const QUEUED_BATCHES: usize = 64;
@@ -56,8 +61,9 @@ struct Listing {
     at: Option<SystemTime>,
     prs: Arc<Vec<PullRequest>>,
     elsewhere: bool,
-    /// The head and title of each request the items were linked by.
-    seen: BTreeMap<(String, i32), (String, String)>,
+    failed_at: Option<SystemTime>,
+    /// The head and title of each request all of whose keys a workspace has linked.
+    seen: BTreeMap<(String, String, i32), (String, String)>,
 }
 
 /// What one `gh pr list --head` gave, and when.
@@ -88,10 +94,17 @@ struct Wanted {
 }
 
 /// What one refresh may still do.
-#[derive(Default)]
 struct Spent {
     branches: usize,
     created: usize,
+    /// No `gh` is started after it.
+    until: Instant,
+}
+
+impl Spent {
+    fn out_of_time(&self) -> bool {
+        Instant::now() >= self.until
+    }
 }
 
 /// What `RefreshWorkItems` answers.
@@ -104,6 +117,7 @@ pub(super) struct Scheduled {
 struct Shared {
     linker: Arc<Linker>,
     gh: Gh,
+    budget: Duration,
     clock: Arc<dyn Clock>,
     cache: Mutex<Cache>,
 }
@@ -142,9 +156,10 @@ fn requested(ids: Vec<String>) -> Result<Vec<String>, &'static str> {
 }
 
 impl Refresher {
-    /// Starts the task that reads. `clock` says how old what is held is.
-    pub(super) fn start(linker: Arc<Linker>, gh: Gh, clock: Arc<dyn Clock>) -> Self {
-        let shared = Arc::new(Shared { linker, gh, clock, cache: Mutex::default() });
+    /// Starts the task that reads. `clock` says how old what is held is, `budget` how long one
+    /// refresh goes on starting `gh`.
+    pub(super) fn start(linker: Arc<Linker>, gh: Gh, clock: Arc<dyn Clock>, budget: Duration) -> Self {
+        let shared = Arc::new(Shared { linker, gh, budget, clock, cache: Mutex::default() });
         let (queue, mut batches) = mpsc::channel::<Vec<String>>(QUEUED_BATCHES);
         let stop = CancellationToken::new();
         let (reading, stopped) = (Arc::clone(&shared), stop.clone());
@@ -158,7 +173,7 @@ impl Refresher {
                     });
                 }
             };
-            // Dropping the work stops the running `gh`.
+            // The running `gh` goes on: the close waits for it.
             tokio::select! {
                 () = stopped.cancelled() => {}
                 () = work => {}
@@ -180,6 +195,14 @@ impl Refresher {
             return Vec::new();
         }
         held(&self.shared.cache).items.get(item_id).map(|kept| kept.prs.clone()).unwrap_or_default()
+    }
+
+    /// Takes a request the user dismissed from an item out of what is held of it.
+    pub(super) fn forget(&self, item_id: &str, reference: &str) {
+        if let Some(kept) = held(&self.shared.cache).items.get_mut(item_id) {
+            kept.prs.retain(|pr| pr.reference() != reference);
+            kept.by_root.values_mut().for_each(|prs| prs.retain(|pr| pr.reference() != reference));
+        }
     }
 
     pub(super) fn schedule(&self, ids: Vec<String>) -> Result<Scheduled, &'static str> {
@@ -205,7 +228,7 @@ impl Refresher {
         Ok(out)
     }
 
-    /// Takes no more and stops the running `gh`.
+    /// Takes no more, and stops a running `gh` that does not end within `deadline`.
     pub(super) async fn close(&self, deadline: Duration) {
         drop(held(&self.queue).take());
         self.stop.cancel();
@@ -215,6 +238,7 @@ impl Refresher {
                 self.shared.linker.logger.log(LogLevel::Warn, "work items: the refresh did not end in time");
             }
         }
+        self.shared.gh.close(deadline).await;
     }
 
     /// Whether nothing waits or is being read.
@@ -231,6 +255,7 @@ fn fresh(at: Option<SystemTime>, now: SystemTime, ttl: Duration) -> bool {
 
 impl Shared {
     async fn batch(&self, ids: &[String]) {
+        let until = Instant::now() + self.budget;
         let wanted = self.load(ids).await;
         let now = self.clock.now();
         held(&self.cache).branches.retain(|_, (at, _)| fresh(Some(*at), now, BRANCH_TTL));
@@ -252,7 +277,7 @@ impl Shared {
             // What was read stays, and is not asked for again at once.
             Err(failed) => return self.postpone(&wanted, failed),
         }
-        let mut spent = Spent::default();
+        let mut spent = Spent { branches: 0, created: 0, until };
         let listed = self.list(&wanted, &mut spent).await;
         let mut branches = HashMap::new();
         for each in &wanted {
@@ -264,11 +289,13 @@ impl Shared {
     async fn load(&self, ids: &[String]) -> Vec<Wanted> {
         let mut workspaces: HashMap<String, Option<Arc<Facts>>> = HashMap::new();
         let mut wanted = Vec::new();
+        // Told of in one line: the ids are a client's to choose.
+        let mut unread = (0_usize, Code::NotFound);
         for id in ids {
             let item = match self.linker.items.get_work_item(id).await {
                 Ok(item) => item,
                 Err(err) => {
-                    self.linker.warn("read an item to refresh", err.code());
+                    unread = (unread.0 + 1, err.code());
                     continue;
                 }
             };
@@ -283,6 +310,9 @@ impl Shared {
                 false => item.roots.iter().filter_map(named).collect(),
             };
             wanted.push(Wanted { facts: Arc::clone(facts), item, roots });
+        }
+        if unread.0 > 0 {
+            self.linker.warn(&format!("{} items to refresh were not read", unread.0), unread.1);
         }
         wanted
     }
@@ -313,69 +343,5 @@ impl Shared {
     fn warn(&self, failed: Failed) {
         let code = if failed == Failed::TimedOut { Code::DeadlineExceeded } else { Code::Unavailable };
         self.linker.warn(&format!("gh {}", failed.word()), code);
-    }
-
-    async fn one(
-        &self,
-        wanted: &Wanted,
-        listed: &HashMap<String, Listed>,
-        current: &mut HashMap<String, Option<String>>,
-        spent: &mut Spent,
-    ) {
-        let (item, facts) = (&wanted.item, &wanted.facts);
-        let before = held(&self.cache).items.get(&item.item_id).map(|kept| kept.by_root.clone()).unwrap_or_default();
-        let (mut all, mut by_root) = (ByNumber::new(), HashMap::new());
-        for root in &wanted.roots {
-            let prs = match listed.get(&root.path) {
-                Some(Listed::Prs(prs)) => prs,
-                Some(Listed::Elsewhere) => continue,
-                _ => {
-                    if let Some(prs) = before.get(&root.path) {
-                        merge(&mut all, prs);
-                        by_root.insert(root.path.clone(), prs.clone());
-                    }
-                    continue;
-                }
-            };
-            if !current.contains_key(&root.path) {
-                current.insert(root.path.clone(), branch_of(&root.path).await);
-            }
-            let checked_out = current.get(&root.path).and_then(Option::as_deref).filter(|branch| branch_matches(branch, item.key()));
-            let linked = linked_branches(item, &root.name);
-            let mut mine = ByNumber::new();
-            merge(&mut mine, prs.iter().filter(|pr| matches(pr, item.key(), facts, &linked, checked_out)));
-            for branch in &linked {
-                if !valid_branch(branch) || prs.iter().any(|pr| pr.head == *branch) {
-                    continue;
-                }
-                match self.branch(&root.path, branch, facts, spent).await {
-                    Some(found) => merge(&mut mine, found.iter()),
-                    None => merge(&mut mine, before.get(&root.path).into_iter().flatten().filter(|pr| pr.head == *branch)),
-                }
-            }
-            let mine = sorted(mine);
-            merge(&mut all, &mine);
-            by_root.insert(root.path.clone(), mine);
-        }
-        self.keep(&item.item_id, Reader::Ok, sorted(all), by_root).await;
-    }
-
-    /// Holds what was read of an item and tells the journal if a client is shown something else.
-    async fn keep(&self, item_id: &str, reader: Reader, prs: Vec<PullRequest>, by_root: HashMap<String, Vec<PullRequest>>) {
-        let changed = {
-            let mut cache = held(&self.cache);
-            let changed = match cache.items.get(item_id) {
-                Some(kept) => kept.reader != reader || other_requests(&kept.prs, &prs),
-                None => reader != Reader::Ok || !prs.is_empty(),
-            };
-            let kept = Kept { at: Some(self.clock.now()), reader, prs, by_root };
-            cache.items.insert(item_id.to_owned(), kept);
-            changed
-        };
-        if changed {
-            if let Err(err) = self.linker.items.record_pr_updated(item_id).await {
-                self.linker.warn("tell of new pull requests", err.code());
-            }
-        }
     }
 }

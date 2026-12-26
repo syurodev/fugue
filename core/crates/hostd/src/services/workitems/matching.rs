@@ -3,7 +3,7 @@
 //! Callers: `refresh`.
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use fugue_workitems::{detect_keys, project_from_key, KnownProjects, LinkState, LinkTargetKind, WorkItem};
 
@@ -69,6 +69,17 @@ pub(super) fn sorted(prs: ByNumber) -> Vec<PullRequest> {
     out.sort_by_key(|pr| Reverse(pr.updated_at));
     out.truncate(MAX_ITEM_PRS);
     out
+}
+
+/// Takes out the requests the user dismissed from `item`.
+pub(super) fn drop_dismissed(prs: &mut ByNumber, item: &WorkItem) {
+    let dismissed: HashSet<&str> = item
+        .links
+        .iter()
+        .filter(|link| link.target_kind == LinkTargetKind::Pr && link.state == LinkState::Dismissed)
+        .map(|link| link.target_ref.as_str())
+        .collect();
+    prs.retain(|_, pr| !dismissed.contains(pr.reference().as_str()));
 }
 
 /// Whether a client is shown other requests than before.

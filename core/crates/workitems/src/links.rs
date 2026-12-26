@@ -133,6 +133,17 @@ impl WorkItems {
         .await
     }
 
+    /// The state of the link of one item to one target, if there is one.
+    pub async fn link_state(&self, item_id: &str, kind: LinkTargetKind, target_ref: &str) -> Result<Option<LinkState>, Failure> {
+        let (item_id, target_ref) = (item_id.to_owned(), target_ref.to_owned());
+        self.db(move |_, conn| {
+            let sql = "SELECT state FROM work_item_links WHERE item_id = ?1 AND target_kind = ?2 AND target_ref = ?3";
+            let state: Option<String> = conn.query_row(sql, params![item_id, kind.as_str(), target_ref], |row| row.get(0)).optional()?;
+            Ok(state.map(|state| LinkState::parse(&state).unwrap_or(LinkState::Dismissed)))
+        })
+        .await
+    }
+
     /// Dismisses a link, or records the dismissal of one that was not there.
     pub async fn dismiss_link(&self, input: DismissInput) -> Result<Link, Failure> {
         if !named(&input.item_id, &input.target_ref) {

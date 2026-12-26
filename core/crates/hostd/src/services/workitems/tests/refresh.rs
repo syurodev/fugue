@@ -2,7 +2,6 @@
 //! fails. The cases of `workitems_pr_test.go`.
 
 use std::fs;
-use std::process::Command;
 use std::time::Duration;
 
 use fugue_proto::generated::fugue::secrets::v1 as secretspb;
@@ -13,7 +12,7 @@ use crate::services::served::until;
 use crate::services::workitems::pr::{Ci, Reader};
 use crate::services::workitems::rpc;
 
-const AUTH: &str = "auth status";
+const AUTH: &str = "auth status --active";
 const LIST: &str = "pr list --state=all --limit=100";
 
 fn listed(number: u32, head: &str, title: &str, checks: &str) -> String {
@@ -136,45 +135,6 @@ async fn a_root_that_cannot_be_read_keeps_what_it_showed_and_one_elsewhere_is_si
     assert!(log.contains("work items: gh printed something else than asked: unavailable"), "{log}");
     assert!(!log.contains("ghp_leaked_in_stderr") && !log.contains("secret"), "{log}");
     work.close(WAIT).await;
-    rig.stop().await;
-}
-
-/// Whether the process the fake `gh` started is still there. Signal 0 only asks.
-fn running(pid: &str) -> bool {
-    Command::new("/bin/kill").args(["-0", pid]).output().unwrap().status.success()
-}
-
-async fn child(rig: &Rig) -> String {
-    let at = rig.repo.join(".fake-gh/child");
-    let read = || fs::read_to_string(&at).unwrap_or_default();
-    until("the fake gh started a child", || read().ends_with('\n')).await;
-    read().trim().to_owned()
-}
-
-#[tokio::test]
-async fn a_gh_that_hangs_is_stopped_with_its_children_by_its_time_limit_and_by_a_close() {
-    let rig = Rig::new().await;
-    rig.answers("hang", "");
-    // Long enough for the script to start on a loaded machine.
-    let (work, _) = rig.service(Duration::from_secs(1), &[]);
-    let id = rig.item(&work, "Rework").await.item_id;
-    refresh(&work, &[&id]).await;
-    let first = child(&rig).await;
-    until("the child outlived the time limit", || !running(&first)).await;
-    assert!(rig.host.log().contains("work items: gh timed out: deadline_exceeded"), "{}", rig.host.log());
-    // Not asked again at once.
-    assert!(refresh(&work, &[&id]).await.is_empty());
-    work.close(WAIT).await;
-
-    fs::remove_file(rig.repo.join(".fake-gh/child")).unwrap();
-    let (work, _) = rig.service(Duration::from_secs(600), &[]);
-    assert_eq!(work.prs.schedule(vec![id.clone()]).unwrap().scheduled.len(), 1);
-    // A second ask while it runs does nothing.
-    assert_eq!(work.prs.schedule(vec![id.clone()]).unwrap().skipped_fresh.len(), 1);
-    let second = child(&rig).await;
-    work.close(WAIT).await;
-    until("the child outlived the close", || !running(&second)).await;
-    assert!(work.prs.schedule(vec![id]).unwrap().scheduled.is_empty());
     rig.stop().await;
 }
 

@@ -1202,11 +1202,11 @@ No source needs a Jira credential: a snapshot comes only from a session's tool r
 login of `gh` itself. Nothing in either host produces the `oauth` source.
 
 `gh` is the one on the host's `PATH` when it starts, as an absolute path. It gets `GHEnvAllowlist` of the host's
-environment, `PATH` without its relative entries, and settings that turn off prompts, pager, colour and update
-checks. It runs one at a time, in the root's directory, for at most 10 s and 1 MiB of output, in a process group
-that is killed with it. Nothing it prints is logged or answered. As in Go, nothing runs on a timer: an item is read
-at most once a minute, the sign-in asked once in five and a linked branch once in ten, and the journal hears only of
-a change.
+environment, `PATH` without its relative entries, `HOME`, `GH_CONFIG_DIR` and `XDG_CONFIG_HOME` only when they are
+absolute, and settings that turn off prompts, pager, colour, update checks and telemetry, with `LC_ALL=C`. It runs
+one at a time, in the root's directory, with at most 1 MiB of output, in a process group that is killed with it.
+Nothing it prints is logged or answered. As in Go, nothing runs on a timer: an item is read at most once a minute,
+the sign-in asked once in five and a linked branch once in ten, and the journal hears only of a change.
 
 **What a session can cause** through the observer. All it says is untrusted: a tool result can be made up, by an
 MCP server a repository brings under a configured tool name among others.
@@ -1218,32 +1218,53 @@ MCP server a repository brings under a configured tool name among others.
 - From a configured tracker tool that `succeeded`: the key its input names is linked (`mcp_read`), made if need be,
   and the snapshot of that key (title, status, its group, assignee, fields) is replaced, which every workspace that
   shows the item reads.
-- At most 64 items are linked to one session, counting every link it has, dismissed and manual ones too. A Jira
-  item is made only together with such a link, so a session makes at most 64.
-- It cannot write the snapshot of an item it is not linked to, undo a dismissal, make an item from a mention or act
-  while the vault is locked.
+- At most 64 items are linked to one session, and apart from them 16 are suggested, counting every link it has,
+  dismissed and manual ones too. A Jira item is made only together with a link, so a session makes at most 64.
+- It cannot write the snapshot of an item it is not linked to, undo a dismissal, make an item from a mention, link
+  an item of a site its workspace does not configure by naming a key, or act while the vault is locked.
 
 A pull request title or branch is written by whoever opens the request. It links the request to at most 8 items,
-and one refresh makes at most 32 Jira items.
+and one refresh makes at most 32 Jira items; later refreshes link what is left. Every item whose key, linked branch
+or checked out branch a request names shows it, however many there are, unless the user dismissed that request from
+the item.
 
-Differences from the Go host, each because the text is untrusted or a resource has no bound:
+Differences from the Go host, each because the text is untrusted, a resource has no bound or Go is wrong:
 
-- The caps above; Go has none. 16 keys of one text are acted on and 256 KiB of it searched.
+- The caps above; Go has none. 16 distinct keys of one text are acted on and 256 KiB of it searched.
+- A key names no Jira item of a site the workspace does not configure; Go takes the only item with the key, on any
+  site, so a read on one client's site can write another's item. A browse address keeps its site up to the snapshot.
+- The key a tracker tool's input names must be of a known project, as a key in a text is.
 - A tracker tool is read only when its call `succeeded`; Go also links the input of a running, failed or denied
   call and reads the output of any.
 - A snapshot's fetch time is that of the tool result. Go stores the zero time: its observer sees the item before
   the store stamps it.
 - A snapshot needs the key named by the tool's input; Go takes whatever key the output has when the input names
   none. It is written only to an item the session is linked to.
+- A link that is there is written again only to confirm a suggestion, so its last time is not moved by a later
+  mention. No client reads that time for more than showing it.
 - The observer's queue holds 256 items and 8 MiB; an item with no text that could hold a key is not queued, except a
   prompt. At the end of the host what waits is worked for at most the close deadline.
 - A root that is missing or refused by the workspace is not read by either part.
 - A request whose address is not `https://<host>/<owner>/<repo>/pull/<its number>` is left out; Go keeps it with no
   repository. Title, state, review decision and head branch are bounded and checked.
+- A request the user dismissed from an item is not shown by it; Go shows it again.
+- A request with a key that could not be linked (no such item yet, the refresh's budget, an error, a locked vault) is
+  looked at again when its repository is next listed; Go remembers it as linked.
+- A caller waits 10 s for `gh`, but the `gh` goes on for up to 60 s and nothing starts beside it: `gh` may be
+  refreshing its login, which an interruption can lose. A closing host gives it the close deadline before it is
+  killed. Go kills it at 10 s.
+- An answer over 1 MiB is asked again for 30 and then 10 requests of a repository (10 and then 3 of a branch); Go
+  fails.
+- One refresh starts no `gh` after 60 s, and takes the repositories tried longest ago first. A repository that could
+  not be listed is left alone for 30 s. Ids that name no item are told of in one log line.
+- The sign-in is judged by the active accounts of `GH_HOST`, or of any host when it is not set, as
+  `gh auth status --active --json=hosts` tells them, so one bad account does not read as signed out; an account `gh`
+  could not check concludes nothing. A `gh` without that output is judged by how `gh auth status` ends, as in Go.
 - Titles of requests, and the title, status name, assignee and fields of a snapshot, are masked for protected values
-  and stripped of control and direction characters in every answer and in the topic. A request whose repository or
-  address holds a protected value is not shown while the vault is unlocked (a locked host has no values to look
-  for, and shows the address with no title, as Go does). The stored rows are as Go's.
+  and stripped of control and direction characters in every answer and in the topic, and left out of an answer under
+  which the vault locked. A request whose repository or address holds a protected value is not shown while the vault
+  is unlocked (a locked host has no values to look for, and shows the address with no title, as Go does). The stored
+  rows are as Go's.
 - An `item_id` of `RefreshWorkItems` over 256 bytes is refused.
 - One refresh runs at most 32 `--head` queries; a query that was skipped or failed keeps what the item showed for
   that branch, where Go drops it. An item holds at most 100 requests.
