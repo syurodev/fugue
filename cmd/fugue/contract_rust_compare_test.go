@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 
 	"github.com/google/go-cmp/cmp"
@@ -22,6 +23,33 @@ type contractGap struct {
 
 const absent = "absent"
 
+// scoreULPs is how many representable numbers apart two search scores may be.
+// On arm64 Go computes a product and a sum in one step, which rounds once, and
+// Rust does not.
+const scoreULPs = 4
+
+// scoresClose compares the values of a field named score, and nothing else,
+// with that allowance.
+func scoresClose() cmp.Option { return cmp.FilterPath(isScore, cmp.Comparer(closeScores)) }
+
+func isScore(path cmp.Path) bool {
+	if len(path) < 2 {
+		return false
+	}
+	field, ok := path.Index(-2).(cmp.MapIndex)
+	return ok && field.Key().String() == "score"
+}
+
+func closeScores(a, b json.Number) bool {
+	x, errX := a.Float64()
+	y, errY := b.Float64()
+	if errX != nil || errY != nil || math.Signbit(x) != math.Signbit(y) {
+		return a == b
+	}
+	low, high := math.Float64bits(x), math.Float64bits(y)
+	return max(low, high)-min(low, high) <= scoreULPs
+}
+
 // contractDiff compares what the two hosts showed, step by step and in order.
 // It returns what is wrong; nothing means the hosts agree but for the gaps.
 func contractDiff(goSeen, rustSeen []observation, gaps []contractGap) []string {
@@ -34,7 +62,7 @@ func contractDiff(goSeen, rustSeen []observation, gaps []contractGap) []string {
 		problems = append(problems, takeGap(goSeen, probeGoHost, gap, gap.goWant)...)
 		problems = append(problems, takeGap(rustSeen, probeRustHost, gap, gap.rustWant)...)
 	}
-	if diff := cmp.Diff(goSeen, rustSeen); diff != "" {
+	if diff := cmp.Diff(goSeen, rustSeen, scoresClose()); diff != "" {
 		problems = append(problems, "the hosts differ (-go +rust):\n"+diff)
 	}
 	return problems

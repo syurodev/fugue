@@ -26,22 +26,25 @@ pub struct QuickEntry {
     pub state: Option<RowState>,
     /// The host's second line ("ready · 2h"); empty for a workspace.
     pub status_line: String,
-    /// Sessions the workspace holds, for a workspace entry; 0 for a session.
+    /// Sessions the workspace holds, the folded ones included, for a workspace entry; 0 for a session.
     pub sessions: usize,
 }
 
 impl TreeState {
-    /// The workspaces first (with how many sessions each lists), then every session in the sidebar's order. A
+    /// The workspaces first (with how many sessions each holds), then every session in the sidebar's order. A
     /// workspace the host gave no id is left out: it cannot be revealed.
     pub fn quick_entries(&self) -> Vec<QuickEntry> {
         let mut workspaces = Vec::new();
         let mut sessions = Vec::new();
         for ws in self.workspaces() {
-            let before = sessions.len();
+            let mut held = 0;
             if let Some(tree) = &ws.tree {
+                let before = sessions.len();
                 for node in &tree.open {
                     push_node(&mut sessions, &ws.name, node);
                 }
+                // The host counts every closed session; it lists them only once their fold was opened.
+                held = sessions.len() - before + (tree.closed_count as usize).max(tree.closed.len());
                 for row in &tree.closed {
                     sessions.push(session_entry(&ws.name, row));
                 }
@@ -53,7 +56,7 @@ impl TreeState {
                     workspace: String::new(),
                     state: None,
                     status_line: String::new(),
-                    sessions: sessions.len() - before,
+                    sessions: held,
                 });
             }
         }

@@ -2,7 +2,8 @@
 //! tiers with the accepted copy, the workspaces table, the confined file reads and writes and the
 //! shell rules of a workspace. The Rust port of `internal/workspace`, stricter than it
 //! (docs/adr/0012-core-workspace-and-shell-rules-stricter.md). The query file creator and the API
-//! collection files belong to modules that are not ported.
+//! collection files belong to modules that are not ported. It also reads which branch and linked
+//! worktree a directory is on (`checkout.rs`), for sessions and work items.
 //! Owner: workspace (FUG-624).
 //! Callers: the workspace service of the host (FUG-625). It authorizes nothing by itself: who may
 //! ask is for the service.
@@ -16,6 +17,7 @@
 //! root directory, and everything done to the file is done through that descriptor. No error,
 //! `Debug` output or log carries a path or any content.
 
+mod checkout;
 pub mod config;
 mod error;
 pub mod files;
@@ -27,6 +29,7 @@ mod service;
 mod shell;
 mod workspacemd;
 
+pub use checkout::{read_git_branch, read_git_checkout, Checkout};
 pub use error::{Error, Kind, Result};
 pub use paths::Paths;
 pub use root::{validate_root_access, validate_root_name, Access, Root, RootSpec};

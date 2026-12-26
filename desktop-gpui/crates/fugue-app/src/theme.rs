@@ -139,7 +139,24 @@ pub(crate) fn follow<T: 'static>(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use gpui_component::input::CursorBlink;
+
     use super::*;
+
+    /// A caret that blinks for ever draws the window for ever (FUG-662).
+    #[gpui::test]
+    fn an_applied_theme_leaves_a_caret_that_stops_blinking(cx: &mut gpui::TestAppContext) {
+        let stops = CursorBlink::blinking(Duration::from_millis(500)).with_idle_timeout(Duration::from_secs(10));
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            for mode in [Kit::Light, Kit::Dark] {
+                ui_kit::apply(mode, cx);
+                assert_eq!(gpui_base::Theme::global(cx).cursor_blink, stops);
+            }
+        });
+    }
 
     #[test]
     fn stored_dark_is_applied_and_an_os_change_does_not_undo_it() {

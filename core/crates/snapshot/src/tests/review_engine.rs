@@ -6,7 +6,9 @@ use std::sync::Arc;
 use fugue_platform::errcode::Code;
 use fugue_transcript::{TURN_DIFF_COMPLETE, TURN_DIFF_PARTIAL};
 
-use super::stubs::{config, files, real, Signal};
+#[cfg(target_os = "linux")]
+use super::stubs::real;
+use super::stubs::{config, files, Signal};
 use super::{held, shadow, turns, write, Fixture};
 use crate::limits::Limits;
 use crate::turns::Root;

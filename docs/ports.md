@@ -668,10 +668,29 @@ answers `unimplemented`. The directory of a session, and the roots a draft offer
 | | |
 | --- | --- |
 | Original | `internal/app/vendor_{service,sessions,runtime,session_actor,session_lifecycle,session_controls,session_observations,session_input,controls,mode,effort,models,queue_service}.go`, `vendor_pacer.go`, `session_topic.go`, `composer_{service,effort,seen}.go` and `session_tree{,_build,_rows}.go`, with `internal/hostapi/{composer_handler,vendor_tree_handler}.go` |
-| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls, and `contract_rust_composer_test.go` for the composer calls and the session tree. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. The rest is in `core/crates/hostd/src/tests/vendor` |
+| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls, and `contract_rust_composer_test.go` for the composer calls and the session tree, `contract_rust_checkout_test.go` for the branch and worktree of a session. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. The rest is in `core/crates/hostd/src/tests/vendor` |
 
-Not served yet: `ListVendorModels`, `ListCommands` (the GPUI desktop calls neither), the idle detach, branch and worktree,
-accounts other than the machine's own login.
+Not served yet: `ListVendorModels`, `ListCommands` (the GPUI desktop calls neither), accounts other than the machine's own
+login. The Go host detaches idle team sessions only (`teams.idle_detach_seconds`, roles `team_manager` and `member`); a lone
+session stays ready. The Rust host detaches none: that belongs to the port of Teams.
+
+A session records the branch and the linked worktree of its directory once, as it starts, and a resume keeps them, as in Go
+(`core/crates/workspace/src/checkout.rs`). Differences:
+
+- The `.git` files are read; git is not run. So they are recorded on a machine without git, and for a repository that git
+  would refuse for its owner (`safe.directory`).
+- A repository with no commit yet records its branch. Go records nothing, as `git rev-parse` fails there.
+- A repository that keeps its refs in tables (reftable) records no branch, as its `HEAD` file says
+  `refs/heads/.invalid`; a linked worktree of one records its path and an empty branch. Go records the branch.
+- A directory that is no work tree can record a branch where Go records nothing: the top folder of a layout of a bare
+  repository and its worktrees, a bare repository inside another repository, and a directory inside `.git`.
+- A branch name over 255 bytes, one that starts with a dot, or one that holds a control, format or line separator character
+  (a joiner apart) is not recorded, and neither is such a worktree path. Go records what git prints.
+- A repository that cannot be read gives nothing, never the branch of a repository around it. The start waits at most two
+  seconds, and never fails for it.
+- On the way out the branch and the worktree path are masked like other text, and both are empty while the vault is locked.
+  Go answers them as stored.
+
 `ProbeVendors` probes Claude only. `ListSessions` has no team fields. Approvals and questions are served since FUG-623 part 2,
 described further down.
 
@@ -1160,9 +1179,11 @@ that goes away, or a lock under way:
   matches another case, and refuses half a surrogate pair, which Go replaces.
 - Of two Jira fields with one display name the one with the larger id is read; Go picks either.
 - One text gives at most 1024 detected keys.
-- `read_git_branch` opens `HEAD` and a `.git` file only as small regular files, without following a link
-  and without blocking. A repository that is there but cannot be read, a `.git` link that leads nowhere
-  among them, gives no branch; Go goes on to the repository around it and reports that one's branch.
+- `read_git_branch`, which is in `fugue-workspace` (`checkout.rs`) since FUG-621, opens `HEAD` and a `.git`
+  file only as small regular files, without following a link and without blocking. A repository that is there
+  but cannot be read, a `.git` link that leads nowhere among them, gives no branch; Go goes on to the
+  repository around it and reports that one's branch. A name over 255 bytes, one that starts with a dot and
+  one with a control, format or line separator character (a joiner apart) are dropped too; Go gives them.
 - A browse address whose host is not UTF-8 after decoding is refused.
 - A step id named twice, or one of another item, is `invalid_argument`; Go fails with `internal`.
 - An empty note clears the note: the column is stored empty, which both hosts read as an empty note. Go
@@ -1235,14 +1256,21 @@ Linux too, as Go does. A limit that cannot be raised is logged and not fatal.
     fails with 127. git exits with 127 for
     nothing of its own, so the snapshot takes the code alone; a check of a shadow repository then found nothing
     and the repository is kept.
-  - `exec` of the standard library is `execvp`, which gives a file the kernel refuses to `/bin/sh`. On Linux the
-    launcher therefore refuses first a file that is neither a `#!` script, its interpreters followed, nor an ELF
-    of this machine with its program headers, and a name without a slash. So a format that only `binfmt_misc`
-    knows does not run as a child, an ELF of another architecture that it would emulate among them. The process
-    host asks the same of a vendor's program before any spawn, since in a systemd scope `systemd-run` starts it
-    and would answer in its place: such a start fails there, a login's call included.
-  - On macOS `exec(3)` documents the same fallback to `/bin/sh`, and nothing is refused first: an empty file or
-    a script without `#!` is run by the shell there, where the Go host fails to start it. Not tried on a Mac.
+  - `exec` of the standard library is `execvp`, which gives a file the kernel refuses to `/bin/sh`; on macOS
+    `posix_spawnp`, a direct spawn, does the same. The launcher therefore refuses such a file first, and a name
+    without a slash (`nofile::check_image`). The process host asks the same of a vendor's program before any
+    spawn, and the snapshot of git: in a systemd scope `systemd-run` starts the program and would answer in its
+    place, and a direct spawn on macOS would run the file. Such a start fails there, a login's call included.
+    The file is read, then started: one that is replaced in between gets the system's treatment.
+    - Linux: a `#!` script, its interpreters followed, or an ELF of this machine with its program headers. So a
+      format that only `binfmt_misc` knows does not run as a child, an ELF of another architecture that it would
+      emulate among them.
+    - macOS (FUG-663, the answers of XNU tried on an Apple Silicon Mac): a Mach-O executable of 32 or 64 bit in
+      either byte order; a universal binary (32 bit table, big-endian, at most 25 parts) whose parts for arm64
+      and x86_64 are executables; or a `#!` script whose line ends, with a newline or a `#`, within 512 bytes
+      and whose interpreter is such a binary. A script as interpreter, a line without an end, a library, an
+      object file and the 64 bit universal table are refused, as the kernel refuses them. Stricter than the
+      kernel only for a universal binary with a broken part that it would not pick.
   - Linux runs `/proc/self/exe`. macOS has no name for the running image, so it runs the file the host was started from:
     after an update that is the new one, and once the file is gone children start directly, under the raised limit.
 - `crates/workspace` opens the directories above a root only to pass through them: `O_PATH` on Linux, `O_SEARCH` on macOS,

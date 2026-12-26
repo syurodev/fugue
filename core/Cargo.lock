@@ -1002,7 +1002,6 @@ dependencies = [
  "fugue-urlpolicy",
  "fugue-vault",
  "regex",
- "rustix",
  "serde",
  "serde_json",
  "tokio",

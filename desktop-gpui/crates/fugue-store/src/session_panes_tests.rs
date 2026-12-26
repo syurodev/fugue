@@ -225,6 +225,7 @@ mod compaction;
 mod held;
 mod retiring;
 mod reuse;
+mod unlock;
 mod windows;
 
 #[gpui::test]
