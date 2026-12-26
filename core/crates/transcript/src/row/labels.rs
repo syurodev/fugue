@@ -19,6 +19,8 @@ pub(crate) const VERB_THOUGHT: &str = "thought";
 
 pub(crate) const TEXT_RUNNING: &str = "Running";
 pub(crate) const TEXT_IN_BACKGROUND: &str = "In background";
+/// The verb of a call that was cut off: it may not have run, or not to its end.
+pub(crate) const LABEL_INTERRUPTED: &str = "Interrupted";
 pub(crate) const LABEL_LOADING_DETAIL: &str = "Loading\u{2026}";
 pub(crate) const LABEL_LOAD_FAILED: &str = "Could not load it.";
 pub(crate) const LABEL_THINKING: &str = "Thinking\u{2026}";

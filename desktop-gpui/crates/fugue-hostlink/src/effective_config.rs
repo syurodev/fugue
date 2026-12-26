@@ -27,13 +27,26 @@ pub enum Tier {
 }
 
 impl Tier {
-    fn of(number: Option<i64>) -> Self {
+    fn of(number: i64) -> Self {
         match number {
-            Some(1) => Self::Default,
-            Some(2) => Self::Global,
-            Some(3) => Self::Workspace,
-            Some(4) => Self::Session,
+            1 => Self::Default,
+            2 => Self::Global,
+            3 => Self::Workspace,
+            4 => Self::Session,
             _ => Self::Unknown,
+        }
+    }
+
+    /// The tier of `path`, or of the nearest key above it that has one. A value the provenance does not name was set by
+    /// no file and no session.
+    fn at(path: &str, provenance: &HashMap<String, i64>) -> Self {
+        let mut key = path;
+        loop {
+            if let Some(number) = provenance.get(key) {
+                return Self::of(*number);
+            }
+            let Some((above, _)) = key.rsplit_once('.') else { return Self::Default };
+            key = above;
         }
     }
 
@@ -72,29 +85,66 @@ impl EffectiveConfig {
     pub fn from_pb(values: Option<Struct>, provenance: &HashMap<String, i64>) -> Self {
         let mut out = Self::default();
         if let Some(values) = values {
-            flatten("", &values.fields, 0, provenance, &mut out);
+            flatten(("", ""), &values.fields, 0, provenance, &mut out);
         }
         out.rows.sort_by(|a, b| a.key.cmp(&b.key));
         out
     }
 }
 
-fn flatten(prefix: &str, fields: &BTreeMap<String, PbValue>, depth: usize, provenance: &HashMap<String, i64>, out: &mut EffectiveConfig) {
+/// The values name each setting by the field of the host's struct (`Host.MaxSessions`), the provenance by the key a file
+/// writes it under (`host.max_sessions`): `prefix` carries both.
+fn flatten(
+    prefix: (&str, &str),
+    fields: &BTreeMap<String, PbValue>,
+    depth: usize,
+    provenance: &HashMap<String, i64>,
+    out: &mut EffectiveConfig,
+) {
     for (name, value) in fields {
         if out.rows.len() >= MAX_ROWS {
             out.truncated = true;
             return;
         }
-        let key = if prefix.is_empty() { name.clone() } else { format!("{prefix}.{name}") };
+        let key = dotted(prefix.0, name);
+        // The names under `profiles` are the user's own, not fields of the host.
+        let path = if prefix.1 == "profiles" { dotted(prefix.1, name) } else { dotted(prefix.1, &snake(name)) };
         match &value.kind {
-            Some(Kind::StructValue(inner)) if depth < MAX_DEPTH => flatten(&key, &inner.fields, depth + 1, provenance, out),
+            Some(Kind::StructValue(inner)) if depth < MAX_DEPTH => flatten((&key, &path), &inner.fields, depth + 1, provenance, out),
+            // What the host's merge leaves over: always null, and no setting of its own.
+            None | Some(Kind::NullValue(_)) if matches!(path.as_str(), "env.keep_add" | "env.override_allow_add") => {}
             _ => {
-                let tier = Tier::of(provenance.get(&key).copied());
+                let tier = Tier::at(&path, provenance);
                 let text = serde_json::to_string(&to_json(value, 0, &mut out.truncated)).unwrap_or_default();
                 out.rows.push(EffectiveRow { key: clip(key, MAX_KEY_BYTES), value: clip(text, MAX_VALUE_BYTES), tier });
             }
         }
     }
+}
+
+fn dotted(prefix: &str, name: &str) -> String {
+    if prefix.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{prefix}.{name}")
+    }
+}
+
+/// `MaxSessions` as `max_sessions`, `MineJQL` as `mine_jql`, `MCPTools` as `mcp_tools`.
+fn snake(name: &str) -> String {
+    let mut out = String::with_capacity(name.len() + 4);
+    let mut before: Option<char> = None;
+    let mut rest = name.chars().peekable();
+    while let Some(c) = rest.next() {
+        let starts_word =
+            c.is_ascii_uppercase() && before.is_some_and(|b| !b.is_ascii_uppercase() || rest.peek().is_some_and(char::is_ascii_lowercase));
+        if starts_word {
+            out.push('_');
+        }
+        out.push(c.to_ascii_lowercase());
+        before = Some(c);
+    }
+    out
 }
 
 fn to_json(value: &PbValue, depth: usize, truncated: &mut bool) -> Value {

@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::extras::{nested_label, open_nested};
-use super::item::{format_duration, RowItem, STATUS_FAILED};
+use super::item::{format_duration, RowItem, STATUS_FAILED, STATUS_UNKNOWN};
 use super::labels::*;
 use super::project::{parent_of, subagent_parents, Group, GroupEntry};
 use super::spec::RowSpec;
@@ -83,7 +83,9 @@ fn append_run(
         children.contains_key(item.id.as_str()) || spec_of(specs, &item.id).is_some_and(|spec| !spec.resumed_run_id.is_empty())
     });
     let foldable = !matches!(verb, VERB_THOUGHT | VERB_APPROVAL | VERB_QUESTION);
-    if foldable && run.len() >= SUMMARY_MIN_RUN && !nested {
+    // A fold would say that all of them were done.
+    let cut = run.iter().any(|(item, _)| item.meta.status == STATUS_UNKNOWN);
+    if foldable && run.len() >= SUMMARY_MIN_RUN && !nested && !cut {
         out.push(GroupEntry {
             key: format!("sum:{}", start.id),
             summary: true,

@@ -80,6 +80,10 @@ pub(crate) fn is_running_step(item: &RowItem) -> bool {
 pub fn inspect_row(item: &RowItem) -> RowSpec {
     let mut spec = inspect_verb(item);
     spec.running = item.is_running();
+    if item.meta.status == STATUS_UNKNOWN && !spec.running {
+        // Nothing waits for an answer to it either.
+        (spec.label, spec.warning, spec.action) = (LABEL_INTERRUPTED.to_string(), false, "");
+    }
     spec.object = first(&[&spec.path, &spec.query, &spec.command, &spec.url, &spec.dir, &spec.tool, &item.view.title]);
     (spec.result, spec.result_danger) = result_text(item);
     if let Some((line, danger)) = subagent_status_line(item) {

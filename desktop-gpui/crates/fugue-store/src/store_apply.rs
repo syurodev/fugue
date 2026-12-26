@@ -154,10 +154,17 @@ impl SessionStore {
                 self.vault.update(cx, |v, cx| v.apply(update, cx));
                 match self.vault.read(cx).state().phase {
                     crate::VaultPhase::Locked => {
+                        self.tree_behind_lock = true;
                         self.panes.set_vault_locked(true, cx);
                         self.approvals.update(cx, |a, cx| a.vault_locked(cx));
                     }
-                    crate::VaultPhase::Unlocked => self.panes.set_vault_locked(false, cx),
+                    crate::VaultPhase::Unlocked => {
+                        self.panes.set_vault_locked(false, cx);
+                        if std::mem::take(&mut self.tree_behind_lock) {
+                            let reads = self.tree.signal(Signal::Trees);
+                            self.reads(reads, cx);
+                        }
+                    }
                     // Not read yet, unreadable or not set up: nothing says that anything opened.
                     _ => {}
                 }
