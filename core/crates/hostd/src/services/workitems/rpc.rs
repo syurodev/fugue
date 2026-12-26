@@ -1,5 +1,5 @@
 //! The calls of `fugue.workitems.v1.WorkItemService`: the port of `workitems_handler.go` and of
-//! `workitems_service.go`. `RefreshWorkItems` is not registered: the host reads no pull request.
+//! `workitems_service.go`.
 //!
 //! Who may call: every call needs the lease of a client of this machine, read before the request
 //! is looked at. A vendor's processes get none, so an agent cannot reach these calls.
@@ -66,10 +66,11 @@ pub(super) fn routes(router: RpcRouter, core: &Arc<Core>, host: &Arc<WorkItemHos
     let router = unary(router, core, host, "UpdateNote", update_note)?;
     let router = unary(router, core, host, "SetLocalStatus", set_status)?;
     let router = unary(router, core, host, "ArchiveWorkItem", archive)?;
+    let router = unary(router, core, host, "RefreshWorkItems", refresh)?;
     unary(router, core, host, "RestoreWorkItem", restore)
 }
 
-async fn list(host: Arc<WorkItemHost>, req: pb::ListWorkItemsRequest) -> RpcResult<pb::ListWorkItemsResponse> {
+pub(super) async fn list(host: Arc<WorkItemHost>, req: pb::ListWorkItemsRequest) -> RpcResult<pb::ListWorkItemsResponse> {
     let filter = ListFilter {
         status_category: wire::status(req.status_category.as_known())?,
         view: wire::view(req.view.as_known())?,
@@ -80,16 +81,50 @@ async fn list(host: Arc<WorkItemHost>, req: pb::ListWorkItemsRequest) -> RpcResu
         limit: usize::try_from(req.limit).unwrap_or_default(),
     };
     let page = host.items.list_work_items_page(filter).await.map_err(|err| refused("list work items", err))?;
-    let items = page.items.iter().map(wire::summary).collect();
-    Ok(pb::ListWorkItemsResponse { items, next_cursor: page.next_cursor, ..Default::default() })
+    let mask = host.mask().await;
+    let items = page
+        .items
+        .iter()
+        .map(|item| {
+            let mut out = wire::summary(item, &*mask);
+            out.pull_requests = host.pull_requests(&item.item_id, item.vault_locked, &*mask);
+            out
+        })
+        .collect();
+    let reader = host.prs.reader();
+    Ok(pb::ListWorkItemsResponse {
+        items,
+        next_cursor: page.next_cursor,
+        pr_reader_state: wire::reader(reader).into(),
+        pr_reader_hint: reader.hint().to_owned(),
+        ..Default::default()
+    })
 }
 
-async fn get(host: Arc<WorkItemHost>, req: pb::GetWorkItemRequest) -> RpcResult<pb::GetWorkItemResponse> {
+pub(super) async fn refresh(host: Arc<WorkItemHost>, req: pb::RefreshWorkItemsRequest) -> RpcResult<pb::RefreshWorkItemsResponse> {
+    let out = host.prs.schedule(req.item_ids).map_err(wire::invalid)?;
+    Ok(pb::RefreshWorkItemsResponse {
+        scheduled: out.scheduled,
+        skipped_fresh: out.skipped_fresh,
+        pr_reader_state: wire::reader(out.reader).into(),
+        pr_reader_hint: out.reader.hint().to_owned(),
+        ..Default::default()
+    })
+}
+
+pub(super) async fn get(host: Arc<WorkItemHost>, req: pb::GetWorkItemRequest) -> RpcResult<pb::GetWorkItemResponse> {
     let plans = |sessions| session_plans(&host, sessions);
     let (item, plans) = read_with_plans(&host, &req.item_id, plans).await?;
-    let mut message = wire::item(&item);
+    let mask = host.mask().await;
+    let mut message = wire::item(&item, &*mask);
     message.session_plans = plans;
-    let mut response = pb::GetWorkItemResponse::default();
+    message.pull_requests = host.pull_requests(&item.item_id, item.vault_locked, &*mask);
+    let reader = host.prs.reader();
+    let mut response = pb::GetWorkItemResponse {
+        pr_reader_state: wire::reader(reader).into(),
+        pr_reader_hint: reader.hint().to_owned(),
+        ..Default::default()
+    };
     *response.item.get_or_insert_default() = message;
     Ok(response)
 }
@@ -146,17 +181,17 @@ async fn dismiss(host: Arc<WorkItemHost>, req: pb::DismissLinkRequest) -> RpcRes
 
 /// A response that carries the item a change left.
 macro_rules! changed {
-    ($response:ty, $result:expr, $action:literal) => {{
+    ($host:expr, $response:ty, $result:expr, $action:literal) => {{
         let item = $result.await.map_err(|err| refused($action, err))?;
         let mut response = <$response>::default();
-        *response.item.get_or_insert_default() = wire::item(&item);
+        *response.item.get_or_insert_default() = wire::item(&item, &*$host.mask().await);
         Ok(response)
     }};
 }
 
 async fn update_steps(host: Arc<WorkItemHost>, req: pb::UpdateStepsRequest) -> RpcResult<pb::UpdateStepsResponse> {
     let steps = req.steps.into_iter().map(wire::step_input).collect();
-    changed!(pb::UpdateStepsResponse, host.items.update_steps(&req.item_id, req.expected_revision, steps), "update steps")
+    changed!(host, pb::UpdateStepsResponse, host.items.update_steps(&req.item_id, req.expected_revision, steps), "update steps")
 }
 
 async fn update_note(host: Arc<WorkItemHost>, req: pb::UpdateNoteRequest) -> RpcResult<pb::UpdateNoteResponse> {
@@ -168,15 +203,15 @@ async fn update_note(host: Arc<WorkItemHost>, req: pb::UpdateNoteRequest) -> Rpc
 
 async fn set_status(host: Arc<WorkItemHost>, req: pb::SetLocalStatusRequest) -> RpcResult<pb::SetLocalStatusResponse> {
     let status = wire::required_status(req.status_category.as_known())?;
-    changed!(pb::SetLocalStatusResponse, host.items.set_local_status(&req.item_id, req.expected_revision, status), "set local status")
+    changed!(host, pb::SetLocalStatusResponse, host.items.set_local_status(&req.item_id, req.expected_revision, status), "set local status")
 }
 
 async fn archive(host: Arc<WorkItemHost>, req: pb::ArchiveWorkItemRequest) -> RpcResult<pb::ArchiveWorkItemResponse> {
-    changed!(pb::ArchiveWorkItemResponse, host.items.archive_work_item(&req.item_id, req.expected_revision), "archive work item")
+    changed!(host, pb::ArchiveWorkItemResponse, host.items.archive_work_item(&req.item_id, req.expected_revision), "archive work item")
 }
 
 async fn restore(host: Arc<WorkItemHost>, req: pb::RestoreWorkItemRequest) -> RpcResult<pb::RestoreWorkItemResponse> {
-    changed!(pb::RestoreWorkItemResponse, host.items.restore_work_item(&req.item_id, req.expected_revision), "restore work item")
+    changed!(host, pb::RestoreWorkItemResponse, host.items.restore_work_item(&req.item_id, req.expected_revision), "restore work item")
 }
 
 #[cfg(test)]

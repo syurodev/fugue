@@ -1,9 +1,10 @@
 //! The durable `workitems` topic: the items changed last with the journal position of that read,
-//! and catch-up from the journal. An event names what changed, never a title or a text. The port
-//! of `workitems_topic.go`.
+//! and catch-up from the journal. An event names what changed, never a title or a text; a title a
+//! tracker gave goes into the snapshot through `shown`. The port of `workitems_topic.go`.
 //!
 //! Callers: the work item service.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -13,10 +14,12 @@ use futures::future::BoxFuture;
 use jiff::Timestamp;
 use serde::Serialize;
 
+use super::shown::shown;
 use crate::config::LogLevel;
 use crate::events::{DurableTopic, Event, EventHub};
 use crate::log::HostLogger;
 use crate::services::gojson;
+use crate::services::transcript::Masker;
 
 pub(super) const TOPIC: &str = "workitems";
 
@@ -57,7 +60,7 @@ struct Item<'a> {
     archived: bool,
     updated_at: String,
     #[serde(skip_serializing_if = "str::is_empty")]
-    title: &'a str,
+    title: Cow<'a, str>,
 }
 
 #[derive(Serialize)]
@@ -82,9 +85,12 @@ fn event(change: &Change) -> Result<Option<Event>, Error> {
     Ok(Some(Event::new(kind, payload).at(change.sequence)))
 }
 
-fn item(item: &WorkItemSummary, locked: bool) -> Result<Item<'_>, Error> {
+fn item<'a>(item: &'a WorkItemSummary, locked: bool, mask: &dyn Masker) -> Result<Item<'a>, Error> {
     let fetched = item.snapshot.as_ref().map_or("", |snapshot| snapshot.title.as_str());
-    let title = if item.title.is_empty() { fetched } else { &item.title };
+    let title = match item.title.is_empty() {
+        true => Cow::Owned(shown(fetched, mask, false)),
+        false => Cow::Borrowed(item.title.as_str()),
+    };
     Ok(Item {
         item_id: &item.item_id,
         kind: item.kind.as_str(),
@@ -93,12 +99,12 @@ fn item(item: &WorkItemSummary, locked: bool) -> Result<Item<'_>, Error> {
         status_category: item.status_category.as_str(),
         archived: item.archived_at.is_some(),
         updated_at: stamp(item.updated_at)?,
-        title: if locked { "" } else { title },
+        title: if locked { Cow::Borrowed("") } else { title },
     })
 }
 
-fn snapshot_json(read: &TopicSnapshot) -> Result<Vec<u8>, Error> {
-    let items = read.items.iter().map(|each| item(each, read.vault_locked)).collect::<Result<_, _>>()?;
+fn snapshot_json(read: &TopicSnapshot, mask: &dyn Masker) -> Result<Vec<u8>, Error> {
+    let items = read.items.iter().map(|each| item(each, read.vault_locked, mask)).collect::<Result<_, _>>()?;
     marshal(&Snapshot { vault_locked: read.vault_locked, items })
 }
 
@@ -126,13 +132,15 @@ impl EventSink for Published {
     }
 }
 
-struct Topic(WorkItems);
+struct Topic(WorkItems, Arc<dyn Masker>);
 
 impl DurableTopic for Topic {
     fn snapshot(&self) -> BoxFuture<'_, Result<(Vec<u8>, u64), Error>> {
         Box::pin(async move {
+            // While the values cannot be read the mask withholds every fetched title.
+            let _ = self.1.ready().await;
             let read = self.0.topic_snapshot().await.map_err(|failure| failure.error)?;
-            Ok((snapshot_json(&read)?, read.sequence))
+            Ok((snapshot_json(&read, &*self.1)?, read.sequence))
         })
     }
 
@@ -155,6 +163,6 @@ impl DurableTopic for Topic {
     }
 }
 
-pub(super) fn register(hub: &EventHub, items: WorkItems) -> Result<(), Error> {
-    hub.register_durable(TOPIC, Arc::new(Topic(items)))
+pub(super) fn register(hub: &EventHub, items: WorkItems, mask: Arc<dyn Masker>) -> Result<(), Error> {
+    hub.register_durable(TOPIC, Arc::new(Topic(items, mask)))
 }

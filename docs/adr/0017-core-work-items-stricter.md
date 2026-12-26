@@ -23,3 +23,6 @@ list, with each reason, is in the FUG-628 section of [ports.md](../ports.md).
   parsed, not to stored rows.
 - A client of the Rust host can get a refusal where the Go host accepted: a text past a bound, a step id
   used twice, or a write overtaken by a vault lock.
+- The host follows the same rule for what it links by itself and reads of pull requests (part 3): a session can
+  make and link only a bounded number of items, and a link the Go host would make from a failed tool call is not
+  made.

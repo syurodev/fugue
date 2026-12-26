@@ -5,8 +5,8 @@ pub(crate) fn is_valid(pattern: &str) -> bool {
     parse(pattern).is_some()
 }
 
-/// `None` for a malformed pattern.
-pub(crate) fn matches(pattern: &str, name: &str) -> Option<bool> {
+/// Go's `path.Match`; `None` for a malformed pattern.
+pub fn matches(pattern: &str, name: &str) -> Option<bool> {
     let tokens = parse(pattern)?;
     let name: Vec<char> = name.chars().collect();
     // The positions of `name` reachable after each token: linear in both, whatever the stars.

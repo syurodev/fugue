@@ -28,6 +28,7 @@ use crate::events::EventHub;
 use crate::hooks::HostHooks;
 use crate::log::HostLogger;
 use crate::services::transcript::{Masker, Ports, Protected, Transcripts};
+use crate::services::workitems::WorkItemHost;
 use crate::services::workspace::{self, WorkspaceHost};
 use crate::services::{accounts, appstate, interaction, memory, secrets, vault, vendor, Core};
 use crate::state::HostState;
@@ -58,6 +59,8 @@ pub(super) struct Setup {
     pub(super) no_cli: bool,
     /// A vault over this instead of the SQL keyring.
     pub(super) vault: Option<Vault>,
+    /// Put `testdata/fake-gh.sh` on the `PATH`.
+    pub(super) gh: bool,
 }
 
 pub(super) struct Host {
@@ -68,6 +71,7 @@ pub(super) struct Host {
     procedures: Vec<String>,
     shutdown: ShutdownHandle,
     server: Option<tokio::task::JoinHandle<()>>,
+    pub(super) work_items: Arc<WorkItemHost>,
 }
 
 /// One connection to the host.
@@ -116,6 +120,9 @@ impl Host {
         fs::write(dir.join("home/.fake-claude-home"), "").unwrap();
         if !setup.no_cli {
             symlink(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/fake-claude.sh"), dir.join("bin/claude")).unwrap();
+        }
+        if setup.gh {
+            symlink(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/fake-gh.sh"), dir.join("bin/gh")).unwrap();
         }
         let store = Arc::new(Store::open(&dir.join("data"), &SystemClock, &Sequence::new("host")).unwrap());
         if setup.keyring {
@@ -192,7 +199,7 @@ impl Host {
             accounts: accounts.registry(),
             snapshots: Arc::new(vendor::NoSnapshots),
             listing_dir: dir.join("data").join("vendor-listing"),
-            env,
+            env: env.clone(),
             approvals: &approvals,
             socket: &dir.join("data/host.sock"),
         })
@@ -214,14 +221,14 @@ impl Host {
             approvals,
             memory,
         });
-        let router = crate::services::router(&core, &app_state).unwrap();
+        let (router, work_items) = crate::services::router(&core, &app_state, &env).unwrap();
         let procedures = router.procedures().map(str::to_owned).collect();
         let socket = dir.join("data/host.sock");
         let config = UnixServerBuilder::new().socket_path(&socket).drain_timeout(Duration::from_millis(100)).build().unwrap();
         let bound = BoundUnixServer::bind(config).unwrap();
         let hooks = Arc::new(HostHooks::new(state, logger));
         let server = tokio::spawn(async move { bound.serve(router, shutdown_seen, hooks).await.unwrap() });
-        Self { dir, core, socket, procedures, shutdown, server: Some(server) }
+        Self { dir, core, socket, procedures, shutdown, server: Some(server), work_items }
     }
 
     pub(super) fn path(&self, relative: &str) -> PathBuf {
@@ -264,6 +271,7 @@ impl Host {
     }
 
     pub(super) async fn stop(mut self) {
+        self.work_items.close(DEADLINE).await;
         if self.server.is_some() {
             self.drain().await;
             self.core.accounts.close(DEADLINE).await.unwrap();

@@ -3,7 +3,7 @@
 use std::time::SystemTime;
 
 use fugue_storage::db_error;
-use fugue_storage::rusqlite::{params, OptionalExtension, Transaction};
+use fugue_storage::rusqlite::{self, params, OptionalExtension, Transaction};
 
 use crate::error::{invalid, Failure};
 use crate::input::{DismissInput, LinkInput};
@@ -109,6 +109,26 @@ impl WorkItems {
             };
             finish(parts, tx, change)?;
             Ok(link)
+        })
+        .await
+    }
+
+    /// The items linked to one target, whatever the state of each link: at most `limit`, the
+    /// oldest first. For a caller that bounds how many links one source may make.
+    pub async fn linked_items(&self, kind: LinkTargetKind, target_ref: &str, limit: usize) -> Result<Vec<(String, LinkState)>, Failure> {
+        let target_ref = target_ref.to_owned();
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        self.db(move |_, conn| {
+            let mut statement = conn.prepare(
+                "SELECT item_id, state FROM work_item_links WHERE target_kind = ?1 AND target_ref = ?2
+                 ORDER BY first_at ASC, link_id ASC LIMIT ?3",
+            )?;
+            let rows = statement.query_map(params![kind.as_str(), target_ref, limit], |row| {
+                let state: String = row.get(1)?;
+                // A word this build does not know is a link all the same.
+                Ok((row.get(0)?, LinkState::parse(&state).unwrap_or(LinkState::Dismissed)))
+            })?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
         })
         .await
     }

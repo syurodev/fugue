@@ -42,7 +42,7 @@ async fn every_client_rpc_refuses_an_attached_session() {
     let host = Host::start(Setup { keyring: true, ..Setup::default() }).await;
     let procedures: Vec<&String> = host.procedures.iter().filter(|procedure| !procedure.starts_with(SESSION_TOOLS)).collect();
     let work_items = procedures.iter().filter(|procedure| procedure.starts_with("fugue.workitems.v1.WorkItemService/"));
-    assert_eq!(work_items.count(), 11, "{procedures:#?}");
+    assert_eq!(work_items.count(), 12, "{procedures:#?}");
     let (mut conn, mut streams, mut served) = (0, 0, Vec::new());
     let mut call = |procedure: String, content_type: &'static str, body: &'static [u8]| {
         conn += 1;

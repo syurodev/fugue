@@ -80,7 +80,8 @@ pub(super) async fn set(host: Arc<WorkItemHost>, req: pb::SetWorkItemRootsReques
         hash = added.map_err(|err| rpc_error(&Error::wrap(err.code(), action, err)))?.config_hash;
     }
     let updated = host.items.set_roots(&req.item_id, req.expected_revision, names).await;
+    let updated = updated.map_err(|err| refused("set work item roots", err))?;
     let mut response = pb::SetWorkItemRootsResponse::default();
-    *response.item.get_or_insert_default() = wire::item(&updated.map_err(|err| refused("set work item roots", err))?);
+    *response.item.get_or_insert_default() = wire::item(&updated, &*host.mask().await);
     Ok(response)
 }

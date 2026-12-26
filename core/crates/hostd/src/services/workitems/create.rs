@@ -103,9 +103,9 @@ async fn make(host: &WorkItemHost, input: CreateLocalInput) -> RpcResult<WorkIte
     host.items.create_local_item(input).await.map_err(|err| refused("create local work item", err))
 }
 
-fn answer(item: &WorkItem) -> pb::CreateLocalWorkItemResponse {
+async fn answer(host: &WorkItemHost, item: &WorkItem) -> pb::CreateLocalWorkItemResponse {
     let mut response = pb::CreateLocalWorkItemResponse::default();
-    *response.item.get_or_insert_default() = wire::item(item);
+    *response.item.get_or_insert_default() = wire::item(item, &*host.mask().await);
     response
 }
 
@@ -122,17 +122,19 @@ pub(super) async fn create(host: Arc<WorkItemHost>, req: pb::CreateLocalWorkItem
         Begun::Again(outcome) => {
             let item_id = awaited(outcome).await?;
             let item = host.items.get_work_item(&item_id).await;
-            return Ok(answer(&item.map_err(|err| refused("replay create local work item", err))?));
+            return Ok(answer(&host, &item.map_err(|err| refused("replay create local work item", err))?).await);
         }
     };
     let input =
         CreateLocalInput { workspace_id: req.workspace_id, title: req.title, status_category: status, ..CreateLocalInput::default() };
+    let shown_by = Arc::clone(&host);
     let made = tokio::spawn(async move {
         let made = make(&host, input).await;
         host.creates.end(id, &tell, made.as_ref().map(|item| item.item_id.clone()).map_err(Clone::clone));
         made
     });
-    Ok(answer(&made.await.map_err(|_| lost())??))
+    let item = made.await.map_err(|_| lost())??;
+    Ok(answer(&shown_by, &item).await)
 }
 
 #[cfg(test)]

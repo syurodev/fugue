@@ -1090,13 +1090,13 @@ Go behaviour that is wrong and is not copied: the empty note, the two step id ca
 map order, the unbounded input above, a `HEAD` that is a pipe (the call never returns) and the outer
 repository's branch.
 
-Not ported: the pull request types, their reader and the `gh` runner (a later part), so a list item carries no
-pull requests; `ValidateLocalKey` and `ValidateItemKey`, which only team code calls; `SetBoardKeyPrefix`,
+Not in this crate: the pull request types, their reader and the `gh` runner, which the host has (part 3). Not
+ported: `ValidateLocalKey` and `ValidateItemKey`, which only team code calls; `SetBoardKeyPrefix`,
 which nothing calls; the unpaged `ListWorkItems`.
 
 ### The host of the work items (part 2)
 
-`fugue.workitems.v1.WorkItemService` without `RefreshWorkItems`, and the durable `workitems` topic.
+`fugue.workitems.v1.WorkItemService` and the durable `workitems` topic.
 
 | | |
 | --- | --- |
@@ -1110,13 +1110,7 @@ Served: `ListWorkItems`, `GetWorkItem`, `CreateLocalWorkItem`, `LinkWorkItem` (b
 `DismissLink`, `SetWorkItemRoots`, `UpdateSteps`, `UpdateNote`, `SetLocalStatus`, `ArchiveWorkItem`, `RestoreWorkItem`.
 `GetWorkItem` shows the latest plan of each linked session from the stored transcript.
 
-Not served, because what fills it is not ported:
-
-- `RefreshWorkItems` is `unimplemented`, and no answer holds a pull request: `pr_reader_state` is unspecified and
-  `pr_reader_hint` empty, where the Go host says what it knows of `gh`. No `work_item_pr_updated` event is made.
-- No session observer: a link or a Jira item comes only from `LinkWorkItem`, and no snapshot is read from a tracker's tool
-  output. What the Go host stored is shown. `read_git_branch` has no caller.
-- Team links and proposals, and the calls of the task services.
+Not served: team links and proposals, and the calls of the task services. What fills an item from outside is part 3.
 
 Differences from the Go host:
 
@@ -1132,6 +1126,67 @@ Differences from the Go host:
 
 Go behaviour that is wrong and is kept: `LinkWorkItem` makes the Jira item before it checks the link's target, so a refused
 target leaves the item; `SetWorkItemRoots` leaves the roots it added to the workspace when a later step fails.
+
+### Pull requests and the session observer (part 3)
+
+`RefreshWorkItems`, the pull requests of `ListWorkItems` and `GetWorkItem`, and what the host links by itself.
+
+| | |
+| --- | --- |
+| Original | `internal/workitems/{pr_types,pr_reader,gh_runner}.go`, `internal/app/workitems_{pr,pr_match,observer}.go` |
+| Where | `core/crates/hostd/src/services/workitems`: `gh`, `pr`, `refresh`, `matching`, `observer`, `link_rules`, `shown`. The transcript service tells `observer` of each committed item |
+| Vector tests | `cmd/fugue/contract_rust_workitems_pr_test.go` runs both hosts over one fake `gh` and one scripted session. The rest is in `core/crates/hostd/src/services/workitems/{tests,pr}` |
+
+No source needs a Jira credential: a snapshot comes only from a session's tool result, and pull requests use the
+login of `gh` itself. Nothing in either host produces the `oauth` source.
+
+`gh` is the one on the host's `PATH` when it starts, as an absolute path. It gets `GHEnvAllowlist` of the host's
+environment, `PATH` without its relative entries, and settings that turn off prompts, pager, colour and update
+checks. It runs one at a time, in the root's directory, for at most 10 s and 1 MiB of output, in a process group
+that is killed with it. Nothing it prints is logged or answered. As in Go, nothing runs on a timer: an item is read
+at most once a minute, the sign-in asked once in five and a linked branch once in ten, and the journal hears only of
+a change.
+
+**What a session can cause** through the observer. All it says is untrusted: a tool result can be made up, by an
+MCP server a repository brings under a configured tool name among others.
+
+- From its prompts and the branch of its root at a prompt: links from itself to items (`linked`), links of items to
+  that branch, and Jira items of known projects on the one configured site, or of browse addresses on configured
+  sites.
+- From what the agent writes, its commands and other tools' output: `suggested` links to items that exist. No item.
+- From a configured tracker tool that `succeeded`: the key its input names is linked (`mcp_read`), made if need be,
+  and the snapshot of that key (title, status, its group, assignee, fields) is replaced, which every workspace that
+  shows the item reads.
+- At most 64 items are linked to one session, counting every link it has, dismissed and manual ones too. A Jira
+  item is made only together with such a link, so a session makes at most 64.
+- It cannot write the snapshot of an item it is not linked to, undo a dismissal, make an item from a mention or act
+  while the vault is locked.
+
+A pull request title or branch is written by whoever opens the request. It links the request to at most 8 items,
+and one refresh makes at most 32 Jira items.
+
+Differences from the Go host, each because the text is untrusted or a resource has no bound:
+
+- The caps above; Go has none. 16 keys of one text are acted on and 256 KiB of it searched.
+- A tracker tool is read only when its call `succeeded`; Go also links the input of a running, failed or denied
+  call and reads the output of any.
+- A snapshot's fetch time is that of the tool result. Go stores the zero time: its observer sees the item before
+  the store stamps it.
+- A snapshot needs the key named by the tool's input; Go takes whatever key the output has when the input names
+  none. It is written only to an item the session is linked to.
+- The observer's queue holds 256 items and 8 MiB; an item with no text that could hold a key is not queued, except a
+  prompt. At the end of the host what waits is worked for at most the close deadline.
+- A root that is missing or refused by the workspace is not read by either part.
+- A request whose address is not `https://<host>/<owner>/<repo>/pull/<its number>` is left out; Go keeps it with no
+  repository. Title, state, review decision and head branch are bounded and checked.
+- Titles of requests, and the title, status name, assignee and fields of a snapshot, are masked for protected values
+  and stripped of control and direction characters in every answer and in the topic. A request whose repository or
+  address holds a protected value is not shown while the vault is unlocked (a locked host has no values to look
+  for, and shows the address with no title, as Go does). The stored rows are as Go's.
+- An `item_id` of `RefreshWorkItems` over 256 bytes is refused.
+- One refresh runs at most 32 `--head` queries; a query that was skipped or failed keeps what the item showed for
+  that branch, where Go drops it. An item holds at most 100 requests.
+- A `gh` ended by a signal is a failure; Go reads it from `gh auth status` as signed in.
 
 ## The Rust core on macOS: open files and what else differs (FUG-659)
 
