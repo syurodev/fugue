@@ -303,8 +303,8 @@ The app starts and watches its own host, as the Electron app does (`desktop/src/
   the shell had written when it exited, so a background child left by an rc file cannot stall it.
 - The host is started as a plain child, not a group leader, and `fugue serve --app-idle-grace` calls `setsid` itself
   (EPERM ignored), so it has no controlling terminal.
-- A lost connection is dialled again on its own, after 1 s, 2 s, 5 s and then every 10 s until one connects, so a
-  dead host reads as "not running" (FUG-662). A host that died (it leaves `host.json` behind) is then started again,
+- A lost connection is dialled again on its own, after 1 s and then every 2 s until one connects, so a dead host
+  reads as "not running" (FUG-662). A host that died (it leaves `host.json` behind) is then started again,
   at most four times, after 1 s, 2 s, 5 s and 10 s; a connection that held for a minute, and Retry, give the four
   back. A host stopped on purpose takes `host.json` with it and is left stopped, as are a version mismatch and a
   failed start; a start failure is forgotten once a host answers. The vault of a restarted host is locked; an

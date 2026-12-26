@@ -1,5 +1,5 @@
 //! The link thread's loop: connect, serve the UI's commands while the subscription manager follows the
-//! topics, and report a lost connection. After a connection is lost it is dialled again on its own, with growing
+//! topics, and report a lost connection. After a connection is lost it is dialled again on its own, at short
 //! waits, until one connects (FUG-662): a host that is gone then reads as not running, which the app may start
 //! again, and a host that lives is simply connected to. While no host runs it looks again every few seconds. A host
 //! that is not trusted or speaks another version, and a first connection that fails, wait for the user's Retry, as

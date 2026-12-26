@@ -33,9 +33,13 @@ impl RowsState {
 
     /// Items the rows no longer name are forgotten, so a long session does not keep what scrolled out of use.
     pub(super) fn prune(&mut self) {
-        if self.items.len() < 4 * self.rows.len() + 256 {
-            return;
+        if self.items.len() >= 4 * self.rows.len() + 256 {
+            self.forget_unnamed();
         }
+    }
+
+    /// Forgets every item, and what is kept for it, that no row names.
+    pub(super) fn forget_unnamed(&mut self) {
         let named: HashSet<&str> = self.rows.iter().flat_map(names).collect();
         self.items.retain(|id, _| named.contains(id.as_str()));
         self.tried.retain(|id, _| named.contains(id.as_str()));

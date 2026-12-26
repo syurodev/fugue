@@ -337,8 +337,9 @@ impl RowsState {
         }
         // The host cut the read of the held rows short: the rows older than it gave go from the front, so the view
         // stays on the row it shows. With no held row where it starts, the list starts again.
+        let cut = !first && matches!(kind, Kind::Held(from) if start > from);
         let mut whole = first;
-        if !first && matches!(kind, Kind::Held(from) if start > from) {
+        if cut {
             match self.drop_before(window.rows.first()) {
                 Some(gone) => (change.dropped, self.has_more, self.next_before) = (gone, has_more, next_before),
                 None => whole = true,
@@ -373,7 +374,12 @@ impl RowsState {
                 self.next_before = next_before;
             }
         }
-        self.prune();
+        // After a cut nothing above the gap may stay: its turn would be read again and put there.
+        if cut {
+            self.forget_unnamed();
+        } else {
+            self.prune();
+        }
         change
     }
 }

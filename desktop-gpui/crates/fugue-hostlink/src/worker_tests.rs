@@ -42,13 +42,13 @@ async fn dialled(dials: Vec<Dial>) -> Vec<u64> {
 async fn a_lost_connection_is_dialled_again_until_one_connects_however_the_dials_fail() {
     let fail = || Dial::Fails(LinkError::Unavailable);
     let at = dialled(vec![Dial::Lost(0), fail(), fail(), fail()]).await;
-    assert_eq!(at, [0, 1, 3, 8, 18]);
+    assert_eq!(at, [0, 1, 3, 5, 7]);
 }
 
 #[tokio::test(start_paused = true)]
 async fn losses_close_together_never_use_the_dials_up() {
     let at = dialled((0..6).map(|_| Dial::Lost(0)).collect()).await;
-    assert_eq!(at, [0, 1, 3, 8, 18, 28, 38], "a real death after these is still dialled");
+    assert_eq!(at, [0, 1, 3, 5, 7, 9, 11], "a real death after these is still dialled, and soon");
 }
 
 #[tokio::test(start_paused = true)]

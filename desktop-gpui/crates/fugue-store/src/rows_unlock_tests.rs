@@ -95,15 +95,32 @@ fn a_read_on_its_way_since_the_lock_is_dropped_and_asked_again() {
 
 #[test]
 fn a_reread_the_host_cut_short_drops_the_older_rows_from_the_front_and_keeps_the_rest_in_place() {
-    let mut s = read_locked();
+    // The row that will be dropped shows the state of a run, so a resync reads its turn again while it is known.
+    let mut held = window(&HELD, true);
+    held.items[0].spec = Some(TranscriptRowSpec { resumed_run_id: "run".into(), ..Default::default() });
+    let mut s = RowsState::default();
+    let (tag, _) = asked(&s.select(Some("s".into())).reads)[0];
+    s.on_window("s", tag, Ok(held));
     let (tag, _) = asked(&s.vault(false).reads)[0];
-    let mut cut = window(&HELD[1..], false);
-    (cut.has_more, cut.next_before_sequence) = (true, 5);
-    let step = s.on_window("s", tag, Ok(cut));
+
+    let cut = || {
+        let mut cut = window(&HELD[1..], false);
+        (cut.has_more, cut.next_before_sequence) = (true, 5);
+        cut
+    };
+    let step = s.on_window("s", tag, Ok(cut()));
     assert!(!step.change.reset, "the view stays on the row it shows");
     assert_eq!(step.change.dropped, 1);
     assert_eq!((s.rows().len(), s.has_more(), s.next_before_sequence()), (2, true, 5));
     assert_eq!(s.text("m2").map(|t| &*t.body), Some("words of m2"));
+    assert!(s.item("m1").is_none() && s.text("m1").is_none(), "nothing is kept of a dropped row");
+
+    let (tag, _) = asked(&s.on_live("s", Live::Resync).reads)[0];
+    assert!(asked(&s.on_window("s", tag, Ok(cut())).reads).is_empty(), "no turn above the gap is read");
+    let [(tag, _)] = asked(&s.viewport(0, 1))[..] else { panic!("one older page") };
+    s.on_window("s", tag, Ok(window(&[("m1", 3), ("mx", 4)], false)));
+    let keys: Vec<&str> = s.rows().iter().map(|row| row.key.as_str()).collect();
+    assert_eq!(keys, ["m1", "mx", "m2", "m3"]);
 }
 
 #[test]
@@ -113,6 +130,7 @@ fn a_cut_reread_that_starts_at_no_held_row_starts_the_list_again_so_no_locked_ro
     let step = s.on_window("s", tag, Ok(window(&[("m7", 20)], false)));
     assert!(step.change.reset);
     assert_eq!((s.rows().len(), step.change.dropped), (1, 0));
+    assert!(HELD.iter().all(|(id, _)| s.item(id).is_none()), "nothing is kept of the rows that went");
 }
 
 #[test]
