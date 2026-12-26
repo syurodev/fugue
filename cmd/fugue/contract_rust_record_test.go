@@ -136,6 +136,9 @@ func (v *volatile) field(name string, value any) (any, bool) {
 // stored is the volatile values of what a host keeps: accounts, secrets and
 // sessions.
 func (v *volatile) stored(name string, value any, text string) (any, bool) {
+	if out, ok := v.memoryValue(name, value, text); ok {
+		return out, true
+	}
 	if out, ok := v.account(name, text); ok {
 		return out, true
 	}
