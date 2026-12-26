@@ -175,6 +175,11 @@ impl Transcript {
         }
     }
 
+    /// Whether a turn runs, as far as the host has words for it.
+    pub fn turn_runs(&self) -> bool {
+        self.turn.is_some()
+    }
+
     /// The host's line about subagents running between turns changed. Only a change redraws.
     pub fn set_background_line(&mut self, line: Option<String>, cx: &mut Context<Self>) {
         if self.background != line {

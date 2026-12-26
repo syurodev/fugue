@@ -59,8 +59,8 @@ pub use composer::{
 };
 pub use context_menu::{is_menu_key, ContextMenu};
 pub use controls::{
-    button, checkbox, icon_button, labeled_icon_button, over_rows, search_input, select, swap_icon_button, switch, text_input, textarea,
-    ButtonKind, ControlSize, CONTROL_H, CONTROL_H_COMPACT,
+    button, checkbox, icon_button, jump_to_latest, labeled_icon_button, over_rows, search_input, select, swap_icon_button, switch,
+    text_input, textarea, ButtonKind, ControlSize, CONTROL_H, CONTROL_H_COMPACT,
 };
 pub use dialog::{open_dialog, DialogSpec};
 pub use dialogs::{pick_new_path, pick_paths, Dialog, PickKind, PickOptions};

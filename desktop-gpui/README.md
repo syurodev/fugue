@@ -1569,6 +1569,8 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
     subagent and a subagent's work group are open, and folds four neighbours of one kind into one closed line. A press inside a
     row, or a selection, keeps open what is open there until the reader closes it, and a fold that takes in a line the reader
     opened shows its lines. What nobody uses still follows the host.
+  - Running below (FUG-646): "Jump to latest" has a static dot while a turn runs and the reader is not at the end, and its
+    tooltip says so; the button in the subagents slot has the same for an active run. The dot asks for no frames.
   - Row entry: a row that arrives live fades in over 160 ms (a constant-length animation: the wait, then the rise), 60 ms after the one before it, at most six waiting, timed on a monotonic clock (the rest of a
     burst shows at once). Rows present at open and rows an older page brings in front never move. Under reduced motion no row
     fades (see Motion).

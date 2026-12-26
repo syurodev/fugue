@@ -17,7 +17,8 @@ use gpui_component::{ActiveTheme as _, Icon, Sizable as _, Size};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::px;
-use crate::state_change::SwapIcon;
+use crate::rows::running_dot;
+use crate::state_change::{presence, SwapIcon};
 use crate::theme::{Tokens, RADIUS_CONTROL};
 use crate::widgets::{lucide, ICON_MD, ICON_SM};
 use gpui::Entity;
@@ -117,6 +118,18 @@ pub fn labeled_icon_button(
 /// this the row under the pointer takes the same press.
 pub fn over_rows(button: Button) -> Button {
     button.block_mouse_except_scroll()
+}
+
+/// The Kit's round "Jump to latest" button over a transcript: with a dot, and words for it, while work goes on below
+/// what the reader sees. The dot fades in and out once and is still in between, so it asks for no frames.
+pub fn jump_to_latest(running: bool, cx: &App) -> impl FnOnce(Button) -> Button + 'static {
+    let mark = running_dot(cx).debug_selector(|| "running-below".into());
+    move |button| {
+        // A child makes the Kit lay the button out as one with a label: the size of the icon button is set again.
+        let button = over_rows(button).size_8().p_0();
+        let button = if running { button.tooltip("Jump to latest (still running)") } else { button };
+        button.child(div().absolute().top(px(3.0)).right(px(3.0)).child(presence("jump-running", running, mark)))
+    }
 }
 
 /// A square icon-only button of the control height. The icon has no colour of its own, so it follows the button:

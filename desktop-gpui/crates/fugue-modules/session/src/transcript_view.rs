@@ -114,7 +114,7 @@ impl Render for TranscriptView {
         let model = self.transcript.read(cx);
         let (message, locked, scroll_state) = (model.message(), model.locked(), model.scroller().clone());
         let session = model.open_session().map(str::to_owned);
-        let live_turn = model.live_placement().line;
+        let (live_turn, turn_runs) = (model.live_placement().line, model.turn_runs());
         let retry = model.rows().is_some_and(|s| s.phase() == TranscriptPhase::Failed && s.rows().is_empty());
         let loading = model.rows().is_some_and(|s| s.phase() == TranscriptPhase::Loading && s.rows().is_empty());
         // Where the reader is comes from the scroller, not from the rows it paints: a row painted near the top says
@@ -201,7 +201,7 @@ impl Render for TranscriptView {
         .with_list_style(gpui::StyleRefinement::default().pb(px(reserve)).px(px(GUTTER)))
         .with_row_style(gpui::StyleRefinement::default().pb(px(0.0)))
         .with_bottom_fade(canvas_bg)
-        .with_jump_button_renderer(ui_kit::over_rows);
+        .with_jump_button_renderer(ui_kit::jump_to_latest(turn_runs, cx));
         let body = match message {
             // Keyed by session, so each one waits its own short while before the placeholder shows.
             Some(_) if loading => {

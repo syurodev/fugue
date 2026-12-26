@@ -93,3 +93,20 @@ fn a_press_on_the_button_does_not_reach_the_row_under_it(cx: &mut TestAppContext
     }
     assert!(over_the_thought > 0, "the button never was over the thought");
 }
+
+#[gpui::test]
+fn the_button_has_a_dot_only_while_a_turn_runs_below_the_view(cx: &mut TestAppContext) {
+    let (transcript, cx) = open(cx);
+    let dot = |cx: &mut VisualTestContext| cx.debug_bounds("running-below").is_some();
+    place(&transcript, 300, cx);
+    assert!(transcript.read_with(cx, |t, _| t.turn_runs()));
+    assert!(dot(cx), "a turn runs below the view");
+    transcript.update(cx, |t, cx| t.set_live_turn(None, cx));
+    draw(cx);
+    assert!(!dot(cx), "the turn is over");
+    transcript.update(cx, |t, cx| t.set_live_turn(Some(Default::default()), cx));
+    let scroller = transcript.read_with(cx, |t, _| t.scroller().clone());
+    scroller.update(cx, |s, cx| s.scroll_to_end(cx));
+    draw(cx);
+    assert!(!dot(cx), "the reader is at the end");
+}
