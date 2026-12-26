@@ -124,16 +124,19 @@ async fn a_clean_up_that_outlived_its_host_is_waited_out() {
     engine.snap().await;
 }
 
-/// A git that records, while it removes objects, whether the lock is held.
+/// A git that records, while it removes objects, whether it holds the lock itself.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_process_that_removes_objects_holds_the_lock() {
     let fx = Fixture::new();
     write(&fx.tree, "a", "1\n");
     let real = std::env::split_paths(&std::env::var_os("PATH").unwrap()).map(|dir| dir.join("git")).find(|git| git.is_file());
     let (program, seen) = (fx.temp.0.join("git"), fx.temp.0.join("seen"));
-    // `-n` fails at once when the lock is held by another open file.
+    // Its standard input is the lock file of the repository it was given, and the open file that
+    // is locked: only through that one is a second lock granted while the host holds the first.
+    let held = "use Fcntl qw(:flock); my @in = stat(STDIN); my @lock = stat($ARGV[0]); \
+                exit(@lock && $in[0] == $lock[0] && $in[1] == $lock[1] && flock(STDIN, LOCK_EX | LOCK_NB) ? 0 : 1)";
     let body = format!(
-        "case \"$*\" in\n*\\ prune\\ *) readlink /proc/$$/fd/0 >'{seen}';;\nesac\nexec '{}' \"$@\"",
+        "case \"$*\" in\n*\\ prune\\ *) if perl -e '{held}' \"${{1#--git-dir=}}/fugue-lock\"; then echo held; else echo free; fi >>'{seen}';;\nesac\nexec '{}' \"$@\"",
         real.unwrap().display(),
         seen = seen.display(),
     );
@@ -144,7 +147,7 @@ async fn a_process_that_removes_objects_holds_the_lock() {
     turns.warm(&fx.roots()).await.unwrap();
     turns.maintain().await.unwrap();
     let held = std::fs::read_to_string(seen).unwrap();
-    assert!(held.trim().ends_with("fugue-lock"), "{held}");
+    assert!(!held.is_empty() && held.lines().all(|line| line == "held"), "{held}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -178,7 +181,7 @@ async fn a_file_git_did_not_take_is_counted() {
     let program = fx.temp.0.join("git");
     // As a git that passes over a name with a warning and succeeds.
     let body = format!(
-        "case \"$*\" in\n*update-index*--index-info*) sed -z '/\\tvictim$/d' | '{git}' \"$@\";;\n*) exec '{git}' \"$@\";;\nesac",
+        "case \"$*\" in\n*update-index*--index-info*) tr '\\000' '\\n' | grep -v \"$(printf '\\t')victim$\" | tr '\\n' '\\000' | '{git}' \"$@\";;\n*) exec '{git}' \"$@\";;\nesac",
         git = real.unwrap().display(),
     );
     script(&program, &body);

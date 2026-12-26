@@ -15,7 +15,8 @@ env > env.txt
 
 say() { printf '%s\n' "$1"; }
 respond() { say '{"type":"control_response","response":{"subtype":"'"$1"'","request_id":"'"$id"'"'"$2"'}}'; }
-ok() { respond success ',"response":'"${1:-{\}}"; }
+# No `${1:-{\}}`: the sh of macOS keeps the backslash.
+ok() { if [ $# -gt 0 ]; then respond success ',"response":'"$1"; else respond success ',"response":{}'; fi; }
 result() { say '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s"}'; }
 
 if [ "$scenario" = silent ]; then

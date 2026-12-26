@@ -203,6 +203,7 @@ async fn stop_reaches_a_setsid_grandchild() {
     let mut stdout = proc.take_stdout().unwrap();
     let grandchild = Owned::new(pid_line(&mut stdout, "GRANDCHILD ").await);
     assert_eq!(line(&mut stdout).await, "READY");
+    own_group(grandchild.pid).await;
     drain(stdout);
     // The stop reads the table while the leader still holds the grandchild.
     let outcome = stop(&proc).await;

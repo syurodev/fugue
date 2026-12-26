@@ -21,6 +21,8 @@ tokio = { workspace = true, features = ["io-util"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
+# Socket buffer sizes.
+rustix = { workspace = true, features = ["net"] }
 
 [lints]
 workspace = true

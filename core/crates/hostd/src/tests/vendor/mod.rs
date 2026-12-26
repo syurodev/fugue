@@ -95,6 +95,15 @@ impl Data {
     }
 }
 
+/// Ends what keeps the files of a test's host open once the host is gone.
+struct Forgotten(Arc<EventHub>);
+
+impl Drop for Forgotten {
+    fn drop(&mut self) {
+        self.0.forget_topics();
+    }
+}
+
 /// One host over `data`; a second one over the same data is a restart.
 struct Host {
     data: Data,
@@ -107,6 +116,7 @@ struct Host {
     service: Arc<VendorSessions>,
     /// Set for a host that serves approvals; the others refuse every request.
     approvals: Option<Arc<Approvals>>,
+    _forgotten: Forgotten,
 }
 
 impl Host {
@@ -166,7 +176,8 @@ impl Host {
             crash_point: None,
         };
         let service = VendorSessions::open(ports).await.unwrap();
-        Self { data, vendor, snapshots, accounts, processes, transcripts, hub, service, approvals }
+        let _forgotten = Forgotten(Arc::clone(&hub));
+        Self { data, vendor, snapshots, accounts, processes, transcripts, hub, service, approvals, _forgotten }
     }
 
     /// The host goes without a word, as after a crash, and another one starts over its data.

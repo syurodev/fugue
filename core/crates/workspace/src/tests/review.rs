@@ -140,6 +140,9 @@ fn a_name_in_the_file_is_bounded_and_has_no_backquote() {
 
 #[test]
 fn a_tree_that_cannot_be_removed_keeps_the_record() {
+    // The walk holds a directory open for every level, past the 256 of macOS. A host raises the
+    // limit as it starts; without that, this fails on the limit and not on the depth.
+    fugue_platform::nofile::raise().unwrap();
     let fx = Fixture::new();
     let (_, ws) = fx.workspace();
     let mut deep = fx.service.paths().scratch_dir(&ws.id);

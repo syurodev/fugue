@@ -9,6 +9,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
+use fugue_platform::nofile;
 use tokio::process::Command;
 
 use crate::cgroup::unit_name;
@@ -113,7 +114,7 @@ fn cgroup_v2_mounted(root: &Path) -> bool {
 
 /// Runs `systemd-run` on a small command. `None` is no answer; `Some(None)` a failure.
 async fn run_probe(systemd_run: &Path, env: &Env, rest: &[&str], limit: Duration) -> Option<Option<Vec<u8>>> {
-    let mut command = Command::new(systemd_run);
+    let mut command = Command::from(nofile::command(systemd_run.as_os_str(), None));
     command.args(["--user", "--scope", "--quiet", "--collect"]).args(rest).env_clear().envs(env.iter());
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
     let output = tokio::time::timeout(limit, command.output()).await.ok()?;

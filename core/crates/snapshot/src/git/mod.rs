@@ -12,6 +12,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
+use fugue_platform::nofile;
 use rustix::process::{kill_process_group, Pid, Signal};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
@@ -152,7 +153,7 @@ impl Drop for Running {
 impl Git {
     /// The command line and environment of one git verb.
     pub(crate) fn command(&self, target: Target<'_>, config: &[&str], verb: &str, args: &[&OsStr]) -> Command {
-        let mut command = Command::new(&self.program);
+        let mut command = Command::from(nofile::command(self.program.as_os_str(), None));
         command.arg(joined("--git-dir", target.git_dir.as_os_str()));
         // Without `--work-tree` git takes the directory it starts in. It still turns it into a path
         // it may follow later, so nothing git reads from the work tree is ever stored.

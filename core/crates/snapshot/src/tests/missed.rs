@@ -70,6 +70,10 @@ async fn names_git_refuses_are_counted() {
     for many in [0, 300] {
         let fx = Fixture::new();
         write(&fx.tree, "a", "1\n");
+        // Where the file system folds case (macOS), `.GIT` is the work tree's own `.git`: no
+        // snapshot holds it and git lists nothing in it, so there is one name less to count.
+        write(&fx.temp.0, "Case", "");
+        let refused = if fx.temp.0.join("case").exists() { 2 } else { 3 };
         let end = turn(&fx, Limits::default(), || {
             write(&fx.tree, "git~1/x", "x\n");
             write(&fx.tree, ".GIT/x", "x\n");
@@ -81,7 +85,7 @@ async fn names_git_refuses_are_counted() {
         })
         .await;
         assert_eq!(end.metadata.status, TURN_DIFF_PARTIAL, "{many}");
-        assert_eq!((end.metadata.files_added, skipped(&end)), (1 + many, 3), "{many}");
+        assert_eq!((end.metadata.files_added, skipped(&end)), (1 + many, refused), "{many}");
     }
 }
 

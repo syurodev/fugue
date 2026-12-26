@@ -960,3 +960,22 @@ spawn and keep only its hash, revoke it when the session ends; set `session_toke
 never as a client; serve `Attach`, `ListTools`, `CallTool` and `GetInstructions`; decide what `ToolName::plan`
 asks before a write, through the approvals (`services/interaction`); and pass `AgentSession` from the session record, never
 from a request.
+
+## The Rust core on macOS: open files and what else differs (FUG-659)
+
+The Go runtime raises the soft limit of open files to the hard one when a program starts, and starts every child with the
+limit the program itself was started with. macOS gives 256, so `fugue-hostd` does both (`fugue_platform::nofile`), on
+Linux too, as Go does. A limit that cannot be raised is logged and not fatal.
+
+- On macOS the soft limit goes to at most 10240 (`OPEN_MAX`). Go reads `kern.maxfilesperproc`, which takes `unsafe`.
+- A child's limit can only be set between `fork` and `exec`, which takes `unsafe` as well. A host that raised its limit
+  therefore starts every child (vendors, their checks, git) through itself: `fugue-hostd __fugue-child <limit> <program>
+  <name> <args>` lowers the limit and becomes the program, with the same process id. Every child is made by
+  `nofile::command`; a new place that starts one must use it.
+  - A program that cannot be executed no longer fails the spawn: the child says so on stderr and exits with 127.
+  - Linux runs `/proc/self/exe`. macOS has no name for the running image, so it runs the file the host was started from:
+    after an update that is the new one, and once the file is gone children start directly, under the raised limit.
+- `crates/workspace` opens the directories above a root only to pass through them: `O_PATH` on Linux, `O_SEARCH` on macOS,
+  so a root below a directory that can be searched and not listed works on both.
+- A file system that folds case (macOS by default) makes `.GIT` the same directory as `.git`: git lists nothing in it, so
+  a snapshot's count of names git refuses is one lower there. The test asks the file system and expects that count.
