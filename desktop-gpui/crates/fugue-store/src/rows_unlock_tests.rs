@@ -94,12 +94,51 @@ fn a_read_on_its_way_since_the_lock_is_dropped_and_asked_again() {
 }
 
 #[test]
-fn a_reread_the_host_cut_short_starts_the_list_again_so_no_locked_row_stays() {
+fn a_reread_the_host_cut_short_drops_the_older_rows_from_the_front_and_keeps_the_rest_in_place() {
     let mut s = read_locked();
     let (tag, _) = asked(&s.vault(false).reads)[0];
     let mut cut = window(&HELD[1..], false);
     (cut.has_more, cut.next_before_sequence) = (true, 5);
     let step = s.on_window("s", tag, Ok(cut));
-    assert!(step.change.reset);
+    assert!(!step.change.reset, "the view stays on the row it shows");
+    assert_eq!(step.change.dropped, 1);
     assert_eq!((s.rows().len(), s.has_more(), s.next_before_sequence()), (2, true, 5));
+    assert_eq!(s.text("m2").map(|t| &*t.body), Some("words of m2"));
+}
+
+#[test]
+fn a_cut_reread_that_starts_at_no_held_row_starts_the_list_again_so_no_locked_row_stays() {
+    let mut s = read_locked();
+    let (tag, _) = asked(&s.vault(false).reads)[0];
+    let step = s.on_window("s", tag, Ok(window(&[("m7", 20)], false)));
+    assert!(step.change.reset);
+    assert_eq!((s.rows().len(), step.change.dropped), (1, 0));
+}
+
+#[test]
+fn a_reread_that_fails_is_asked_again_at_the_next_event_or_move_of_the_view_and_not_before() {
+    let mut s = read_locked();
+    let (tag, request) = asked(&s.vault(false).reads)[0];
+    let step = s.on_window("s", tag, Err(RpcFailure { code: "unavailable".into() }));
+    assert!(asked(&step.reads).is_empty(), "never straight after the answer");
+    let [(tag, again)] = asked(&s.viewport(1, 0))[..] else { panic!("one rows read") };
+    assert_eq!(again, request);
+
+    // An answer older than what is applied counts as failed too.
+    let mut old = window(&HELD, false);
+    old.sequence = 1;
+    assert!(asked(&s.on_window("s", tag, Ok(old)).reads).is_empty());
+    let [(tag, again)] = asked(&s.on_live("s", Live::State).reads)[..] else { panic!("one rows read") };
+    assert_eq!(again, request);
+    s.on_window("s", tag, Ok(window(&HELD, false)));
+    assert_eq!(s.text("m1").map(|t| &*t.body), Some("words of m1"));
+}
+
+#[test]
+fn a_lock_forgets_a_failed_reread() {
+    let mut s = read_locked();
+    let (tag, _) = asked(&s.vault(false).reads)[0];
+    s.on_window("s", tag, Err(RpcFailure { code: "unavailable".into() }));
+    s.vault(true);
+    assert!(asked(&s.viewport(1, 0)).is_empty());
 }

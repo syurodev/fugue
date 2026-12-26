@@ -1,7 +1,7 @@
 //! How often the app may try something again on its own after it lost the host (FUG-662): connecting to it, or
 //! starting it. A host that dies each time it comes up must not be started for ever, so the tries are few, each
-//! waits longer than the one before, and only a connection that held for a while gives them back. Pure: the
-//! caller passes the clock in.
+//! waits longer than the one before, and only a connection that held for a while gives them back. Dialling starts
+//! nothing, so it only takes the waits (`next_wait`). Pure: the caller passes the clock in.
 
 use std::time::{Duration, Instant};
 
@@ -31,6 +31,12 @@ impl Recovery {
         let delay = DELAYS.get(self.tried).copied()?;
         self.tried += 1;
         Some(delay)
+    }
+
+    /// As `next_try`, for what costs nothing but a dial: it never gives up, and once the tries are spent it waits the
+    /// longest of the waits each time. Starting a host process stays bounded by `next_try`.
+    pub fn next_wait(&mut self, now: Instant) -> Duration {
+        self.next_try(now).unwrap_or(DELAYS[DELAYS.len() - 1])
     }
 
     /// The user asked: every try is there again.
@@ -75,6 +81,13 @@ mod tests {
         recovery.up(start + HEALTHY_AFTER);
         assert_eq!(recovery.next_try(start + HEALTHY_AFTER), Some(DELAYS[0]));
         assert_eq!(recovery.next_try(start + HEALTHY_AFTER * 3), Some(DELAYS[1]), "one connection counts once");
+    }
+
+    #[test]
+    fn a_dial_is_never_given_up_and_waits_the_longest_once_the_tries_are_spent() {
+        let (mut recovery, now) = (Recovery::default(), Instant::now());
+        let waits: Vec<u64> = (0..7).map(|_| recovery.next_wait(now).as_secs()).collect();
+        assert_eq!(waits, [1, 2, 5, 10, 10, 10, 10]);
     }
 
     #[test]

@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use fugue_hostlink::pb::transcript::transcript_row_spec::Detail;
+use fugue_hostlink::pb::transcript::TranscriptRowRecord;
 use fugue_hostlink::Live;
 
 use crate::rows_apply::names;
@@ -61,7 +62,7 @@ impl RowsState {
         let rereading = matches!(self.inflight, Some((_, Kind::Held(_))));
         if locked {
             // What was asked before this lock would answer for another one.
-            self.reread = None;
+            (self.reread, self.reread_failed) = (None, None);
             if rereading {
                 self.inflight = None;
             }
@@ -74,11 +75,27 @@ impl RowsState {
         self.set_locked(false);
         // A read still on its way was asked while locked: its answer is no longer wanted.
         self.inflight = None;
+        self.reread_failed = None;
         // The host grows the window back to the start of the turn that holds this sequence.
         self.reread = self.items.values().map(|item| item.sequence).filter(|sequence| *sequence > 0).min();
         self.want_tail |= self.reread.is_none() && self.session.is_some();
         step.reads = self.pump();
         step
+    }
+
+    /// A failed read of the held rows is to be asked again: something happened.
+    pub(super) fn arm_reread(&mut self) {
+        if let Some(from) = self.reread_failed.take() {
+            self.reread.get_or_insert(from);
+        }
+    }
+
+    /// Drops the held rows in front of the row `first`; `None` when no held row has its key.
+    pub(super) fn drop_before(&mut self, first: Option<&TranscriptRowRecord>) -> Option<usize> {
+        let gone = self.rows.iter().position(|row| Some(&row.key) == first.map(|first| &first.key))?;
+        self.rows.drain(..gone);
+        self.top = self.top.map(|top| top.saturating_sub(gone));
+        Some(gone)
     }
 
     /// A change from `transcript:<id>` or `transcript-delta:<id>`.
@@ -88,6 +105,7 @@ impl RowsState {
             return step;
         }
         self.cooling.clear();
+        self.arm_reread();
         match live {
             Live::Snapshot { entries, content_locked } => {
                 self.set_locked(content_locked);

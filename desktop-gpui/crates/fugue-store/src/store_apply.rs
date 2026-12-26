@@ -152,10 +152,14 @@ impl SessionStore {
             Update::Accounts(update) => self.accounts.update(cx, |a, cx| a.apply(update, cx)),
             Update::Vault(update) => {
                 self.vault.update(cx, |v, cx| v.apply(update, cx));
-                let locked = self.vault.read(cx).state().phase == crate::VaultPhase::Locked;
-                self.panes.set_vault_locked(locked, cx);
-                if locked {
-                    self.approvals.update(cx, |a, cx| a.vault_locked(cx));
+                match self.vault.read(cx).state().phase {
+                    crate::VaultPhase::Locked => {
+                        self.panes.set_vault_locked(true, cx);
+                        self.approvals.update(cx, |a, cx| a.vault_locked(cx));
+                    }
+                    crate::VaultPhase::Unlocked => self.panes.set_vault_locked(false, cx),
+                    // Not read yet, unreadable or not set up: nothing says that anything opened.
+                    _ => {}
                 }
                 // The vault opening is what lets the first session open.
                 self.select_first_if_none(cx);

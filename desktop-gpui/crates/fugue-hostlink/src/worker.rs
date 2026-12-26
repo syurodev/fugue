@@ -1,9 +1,10 @@
 //! The link thread's loop: connect, serve the UI's commands while the subscription manager follows the
-//! topics, and report a lost connection. A lost connection is tried once more on its own (FUG-662): a host that
-//! is gone then reads as not running, which the app may start again, and a host that lives is simply connected
-//! to. While no host runs it looks again every few seconds; every other failure waits for the user's Retry, as
-//! the Electron app does. The router's cursors outlive a connection, so a topic that was followed resumes on
-//! the next one.
+//! topics, and report a lost connection. After a connection is lost it is dialled again on its own, with growing
+//! waits, until one connects (FUG-662): a host that is gone then reads as not running, which the app may start
+//! again, and a host that lives is simply connected to. While no host runs it looks again every few seconds. A host
+//! that is not trusted or speaks another version, and a first connection that fails, wait for the user's Retry, as
+//! in the Electron app. The router's cursors outlive a connection, so a topic that was followed resumes on the next
+//! one.
 
 use std::future::pending;
 use std::time::{Duration, Instant};
@@ -25,8 +26,6 @@ use super::{Command, Update};
 
 /// While no host runs, look again this often, so starting the host brings the app up without a click.
 const POLL_NOT_RUNNING: Duration = Duration::from_secs(3);
-/// The wait before a lost connection is tried again, so a host that accepts and drops is not hammered.
-const RECONNECT_AFTER: Duration = Duration::from_millis(500);
 
 /// The bounded queue to the UI thread. It never blocks the link: a live item that does not fit is dropped
 /// and its topic is read again (the host answers with a snapshot, which coalesces whatever was lost, and
@@ -90,36 +89,50 @@ enum Internal {
     Lost,
 }
 
-pub async fn run(mut commands: UnboundedReceiver<Command>, updates: Updates) {
+pub async fn run(commands: UnboundedReceiver<Command>, updates: Updates) {
+    let router = Router::default();
+    let shared = router.clone();
+    let host = async |commands: &mut UnboundedReceiver<Command>, updates: &Updates, followed: &mut Vec<String>| {
+        let (client, handshake) = HostClient::connect().await?;
+        emit(updates, LinkState::Connected { host_version: handshake.host_version });
+        let came_up = now();
+        Ok((came_up, serve(&client, &shared, commands, updates, followed).await))
+    };
+    drive(host, router, commands, updates).await;
+}
+
+/// The runtime's clock, which a test can move.
+fn now() -> Instant {
+    tokio::time::Instant::now().into_std()
+}
+
+/// One connection after another: `host` connects and serves until the connection ends, and says when it came up.
+async fn drive<H>(mut host: H, router: Router, mut commands: UnboundedReceiver<Command>, updates: Updates)
+where
+    H: AsyncFnMut(&mut UnboundedReceiver<Command>, &Updates, &mut Vec<String>) -> Result<(Instant, Exit), LinkError>,
+{
     // The sessions the UI asked to follow, kept across connections and applied on connect.
     let mut followed: Vec<String> = Vec::new();
-    let router = Router::default();
-    // Bounds the reconnects of a host that drops every connection made to it.
+    // Paces the dials after a lost connection.
     let mut recovery = Recovery::default();
+    // A connection was lost and none was made since: every failure to dial is tried again.
+    let mut recovering = false;
     loop {
         emit(&updates, LinkState::Connecting);
-        let mut lost = false;
-        let state = match HostClient::connect().await {
-            Ok((client, handshake)) => {
-                emit(&updates, LinkState::Connected { host_version: handshake.host_version });
-                recovery.up(Instant::now());
-                match serve(&client, &router, &mut commands, &updates, &mut followed).await {
-                    Exit::Quit => return,
-                    Exit::Lost => {
-                        lost = true;
-                        LinkState::Disconnected
-                    }
-                }
+        let state = match host(&mut commands, &updates, &mut followed).await {
+            Ok((_, Exit::Quit)) => return,
+            Ok((came_up, Exit::Lost)) => {
+                recovery.up(came_up);
+                recovering = true;
+                LinkState::Disconnected
             }
             Err(err) => state_of(&err),
         };
-        let again = if state == LinkState::NotRunning {
-            Some(POLL_NOT_RUNNING)
-        } else {
-            // Only the loss of a connection is tried again, and only so often.
-            lost.then(|| recovery.next_try(Instant::now())).flatten().map(|_| RECONNECT_AFTER)
+        let again = match state {
+            LinkState::NotRunning => Some(POLL_NOT_RUNNING),
+            LinkState::Disconnected if recovering => Some(recovery.next_wait(now())),
+            _ => None,
         };
-        let spent = lost && again.is_none();
         emit(&updates, state);
         let wait = async {
             match again {
@@ -134,9 +147,7 @@ pub async fn run(mut commands: UnboundedReceiver<Command>, updates: Updates) {
                 command = commands.recv() => match command {
                     None => return,
                     Some(Command::Retry) => {
-                        if spent {
-                            recovery.reset();
-                        }
+                        recovery.reset();
                         break;
                     }
                     Some(Command::Follow(ids)) => follow::keep(&router, &mut followed, &updates, ids),
@@ -213,6 +224,10 @@ async fn serve(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "worker_tests.rs"]
+mod reconnect_tests;
 
 #[cfg(test)]
 mod tests {

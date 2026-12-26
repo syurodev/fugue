@@ -303,11 +303,14 @@ The app starts and watches its own host, as the Electron app does (`desktop/src/
   the shell had written when it exited, so a background child left by an rc file cannot stall it.
 - The host is started as a plain child, not a group leader, and `fugue serve --app-idle-grace` calls `setsid` itself
   (EPERM ignored), so it has no controlling terminal.
-- A lost connection is tried once more on its own, so a dead host reads as "not running" (FUG-662). A host that
-  died (it leaves `host.json` behind) is then started again, at most four times, after 1 s, 2 s, 5 s and 10 s; a
-  connection that held for a minute gives the four back. A host stopped on purpose takes `host.json` with it and
-  is left stopped, as are a version mismatch and a failed start. The vault of a restarted host is locked; an
-  unlock reads the open sessions again. Retry on "not running" starts the host at once.
+- A lost connection is dialled again on its own, after 1 s, 2 s, 5 s and then every 10 s until one connects, so a
+  dead host reads as "not running" (FUG-662). A host that died (it leaves `host.json` behind) is then started again,
+  at most four times, after 1 s, 2 s, 5 s and 10 s; a connection that held for a minute, and Retry, give the four
+  back. A host stopped on purpose takes `host.json` with it and is left stopped, as are a version mismatch and a
+  failed start; a start failure is forgotten once a host answers. The vault of a restarted host is locked; an
+  unlock reads the open sessions again. The host gives at most its newest rows: a session holding more keeps the
+  view on the row it shows, and the older rows are paged in again on the way up (a reader above them lands on the
+  oldest row given). Retry on "not running" starts the host at once.
 - The repository's `bin/fugue` is known only to builds with the `dev-host` feature (on by default in `fugue-app`; package with
   `--no-default-features`). Only its directory is resolved, so a symlinked `bin/fugue` is refused.
 - Always set `SYNX_FUGUE_DATA_DIR` to a scratch directory when trying this; the default is your real data directory.
@@ -1129,7 +1132,8 @@ The app finds a running host, checks that it is trusted, says `Hello` (`CLIENT_K
   ticks ignored) and on `transcript:<session>` and `transcript-delta:<session>` (FUG-409).
 - States, in the main slot with a Retry where one helps: host not running (also looks again every 3 s),
   untrusted host (names the failed rule, "Nothing was sent to it"), version mismatch (names the host's
-  versions), disconnected (connection lost and not back after one try; never shown as a normal end). A locked vault shows a banner over
+  versions), disconnected (connection lost and not yet back, or a first connection that failed; never shown as a
+  normal end). A locked vault shows a banner over
   the transcript, "Unlock the vault to read this session.", and a message the vault holds back reads "Locked"; there is
   no unlock UI.
 - Composer: stays, Send is disabled with the tooltip "Sending comes in a later step", Enter does nothing. No

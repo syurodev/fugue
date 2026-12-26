@@ -91,6 +91,8 @@ enum Kind {
 pub struct Change {
     pub reset: bool,
     pub prepended: usize,
+    /// Rows gone from the front, before any of the rest.
+    pub dropped: usize,
     pub splice: Option<Splice>,
     pub touched: Vec<String>,
     /// A compaction finished since the session was first read: the context usage is stale (FUG-581).
@@ -128,6 +130,8 @@ pub struct RowsState {
     want_older: bool,
     /// The held rows are to be read again, from this sequence.
     reread: Option<u64>,
+    /// Such a read that failed: asked again when an event comes or the view moves, never straight after the answer.
+    reread_failed: Option<u64>,
     /// Message reads in flight, with the revision asked for, and the revision each item was last read at.
     fetching: HashMap<String, u64>,
     /// The messages the user asked to read whole, and those whose read in flight is such a read.
@@ -241,6 +245,7 @@ impl RowsState {
     pub fn viewport(&mut self, top: usize, near_top: usize) -> Vec<Read> {
         self.top = Some(top);
         self.cooling.clear();
+        self.arm_reread();
         if top < near_top {
             return self.request_older();
         }
@@ -297,15 +302,17 @@ impl RowsState {
             return step;
         };
         self.inflight = None;
+        let held_from = if let Kind::Held(from) = kind { Some(from) } else { None };
         match result {
             // A failed older page keeps `has_more`: the next move of the view asks again.
             Err(_) => {
+                self.reread_failed = held_from.or(self.reread_failed);
                 if self.phase() == Phase::Loading {
                     self.phase = Some(Phase::Failed);
                 }
             }
             // A response older than one already applied would put back what a newer one removed.
-            Ok(window) if window.sequence < self.applied => {}
+            Ok(window) if window.sequence < self.applied => self.reread_failed = held_from.or(self.reread_failed),
             Ok(window) => step.change = self.apply(kind, *window),
         }
         step.reads = self.pump();
@@ -328,8 +335,15 @@ impl RowsState {
         } else {
             change.compacted = compacted;
         }
-        // A read of the held rows that the host cut short cannot be laid over them: start the list again from it.
-        let whole = first || matches!(kind, Kind::Held(from) if start > from);
+        // The host cut the read of the held rows short: the rows older than it gave go from the front, so the view
+        // stays on the row it shows. With no held row where it starts, the list starts again.
+        let mut whole = first;
+        if !first && matches!(kind, Kind::Held(from) if start > from) {
+            match self.drop_before(window.rows.first()) {
+                Some(gone) => (change.dropped, self.has_more, self.next_before) = (gone, has_more, next_before),
+                None => whole = true,
+            }
+        }
         match kind {
             Kind::Tail | Kind::Held(_) => {
                 if whole {
