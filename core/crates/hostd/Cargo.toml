@@ -27,6 +27,7 @@ fugue-urlpolicy.workspace = true
 fugue-vault.workspace = true
 fugue-vendor-contract.workspace = true
 fugue-vendorstore.workspace = true
+fugue-workitems.workspace = true
 fugue-workspace.workspace = true
 notify.workspace = true
 sha2.workspace = true

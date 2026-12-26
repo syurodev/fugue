@@ -12,6 +12,7 @@ use fugue_secretstore::{Owner, SecretStore};
 use fugue_storage::db_error;
 
 use super::{Client, Host, Setup};
+use crate::events::Cursor;
 
 /// What must be found nowhere but in the store, sealed.
 const CANARY: &str = "canary-value-7f3a9c";
@@ -215,5 +216,27 @@ async fn a_vault_that_locks_during_a_put_or_a_listing_gives_nothing_away() {
     let names: Vec<String> = listed.await.unwrap().into_iter().map(|s| s.name).collect();
     assert_eq!(names, ["kept"]);
     assert_eq!(list(&app).await.len(), 1);
+    host.stop().await;
+}
+
+#[tokio::test]
+async fn a_client_from_before_the_first_secret_change_is_sent_the_snapshot_once_it_is_gone() {
+    let (host, app) = started(true).await;
+    app.put_secret(request("c1", "one", b"first-value-628")).await.unwrap();
+    app.put_secret(request("c2", "two", b"second-value-628")).await.unwrap();
+    let incarnation = host.core.hub.incarnation().to_owned();
+    let from = |sequence| Some(Cursor { topic: "secrets", incarnation: &incarnation, sequence });
+    let mut whole = host.core.hub.subscribe("secrets", from(0)).await.unwrap();
+    assert!(whole.take_snapshot().is_none());
+    assert_eq!(whole.next().await.unwrap().seq, 1);
+
+    let prune = "DELETE FROM secret_events WHERE seq = 1";
+    host.core.store.call(move |conn| conn.execute(prune, []).map_err(|err| db_error("prune", err))).await.unwrap();
+    let mut late = host.core.hub.subscribe("secrets", from(0)).await.unwrap();
+    assert_eq!(late.take_snapshot().map(|(_, seq)| seq), Some(2));
+    // Who saw the first change misses nothing.
+    let mut after = host.core.hub.subscribe("secrets", from(1)).await.unwrap();
+    assert!(after.take_snapshot().is_none());
+    assert_eq!(after.next().await.unwrap().seq, 2);
     host.stop().await;
 }

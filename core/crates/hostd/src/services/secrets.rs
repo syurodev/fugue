@@ -54,6 +54,11 @@ impl DurableTopic for Topic {
                 Err(ChangesError::TooOld) => return Ok(None),
                 Err(ChangesError::Failed(error)) => return Err(error),
             };
+            // A cursor of 0 passes the journal's check of what it still holds: without its first
+            // change the snapshot is sent.
+            if seq == 0 && changes.first().is_some_and(|change| change.sequence != 1) {
+                return Ok(None);
+            }
             let events = changes.into_iter().map(|change| {
                 let payload = event_payload(&change.secret_id, &change.scope, &change.name)?;
                 Ok(Event::new(kind_of(&change.kind)?, payload).at(change.sequence))

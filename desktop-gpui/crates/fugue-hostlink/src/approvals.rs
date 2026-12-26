@@ -261,6 +261,27 @@ pub struct AnswerSpec {
     pub option_id: Option<String>,
 }
 
+/// The option by which Claude is refused, and what it is told then. Claude Code makes an error result of the text, and an
+/// empty one is refused by its API for the rest of the conversation. No other vendor names an option so.
+const CLAUDE_DENY: &str = "deny";
+const DENIED: &str = "The user declined this request.";
+
+impl AnswerSpec {
+    /// The wire request: the action's outcome and option id unchanged, and no text but the one Claude needs.
+    fn into_request(self) -> pb::AnswerRequest {
+        let text = (self.option_id.as_deref() == Some(CLAUDE_DENY)).then(|| DENIED.to_owned());
+        pb::AnswerRequest {
+            command_id: self.command_id,
+            incarnation: self.incarnation,
+            request_id: self.request_id,
+            outcome: self.outcome,
+            option_id: self.option_id,
+            text,
+            answers: Vec::new(),
+        }
+    }
+}
+
 // A command, a summary, a prompt or a full input is the user's or a model's text: it must not reach a log, even by a stray
 // `{:?}`. These print sizes and ids only. The generated messages that hold them have the same (see `build.rs`).
 macro_rules! redacted {
@@ -338,18 +359,9 @@ impl HostClient {
         Ok(self.unary(&LIST_PENDING_RPC, &pb::ListPendingRequest {}).await?.into())
     }
 
-    /// One click's answer: the outcome and option id are the action's, unchanged, and no text is sent.
+    /// One click's answer.
     pub async fn answer(&self, spec: AnswerSpec) -> Result<(), LinkError> {
-        let request = pb::AnswerRequest {
-            command_id: spec.command_id,
-            incarnation: spec.incarnation,
-            request_id: spec.request_id,
-            outcome: spec.outcome,
-            option_id: spec.option_id,
-            text: None,
-            answers: Vec::new(),
-        };
-        self.unary(&ANSWER_RPC, &request).await.map(|_| ())
+        self.unary(&ANSWER_RPC, &spec.into_request()).await.map(|_| ())
     }
 }
 

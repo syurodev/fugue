@@ -21,6 +21,7 @@ pub(super) const TOPIC: &str = "vendor-sessions";
 const CREATED: &str = "vendor_session.created";
 const STATE_CHANGED: &str = "vendor_session.state_changed";
 const ACTIVITY: &str = "vendor_session.activity";
+const RESUME_CHANGED: &str = "vendor_session.resume_changed";
 const CHANGE_PAGE: usize = 1000;
 
 /// One journaled change: identity and state only.
@@ -34,6 +35,15 @@ struct Change<'a> {
     #[serde(skip_serializing_if = "str::is_empty")]
     permission_mode: &'a str,
     effort: &'a str,
+}
+
+/// What the host alone knows of whether a session can be resumed.
+#[derive(Serialize)]
+pub(super) struct ResumePayload<'a> {
+    pub(super) session_id: &'a str,
+    pub(super) resumable: bool,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub(super) resume_block: &'a str,
 }
 
 /// The live activity of one session.
@@ -156,6 +166,13 @@ impl SessionsTopic {
         if !empty {
             event = event.latest_for_key(payload.session_id);
         }
+        self.hub.publish_live(TOPIC, event);
+    }
+
+    /// Live state too. It has no key: one that does not fit a queue makes the subscriber read
+    /// the list again.
+    pub(super) fn publish_resume(&self, payload: &ResumePayload<'_>) {
+        let event = Event::new(RESUME_CHANGED, go_json(payload)).at(self.cursor.load(Ordering::Acquire));
         self.hub.publish_live(TOPIC, event);
     }
 }
