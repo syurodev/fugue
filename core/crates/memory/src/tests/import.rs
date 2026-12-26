@@ -8,7 +8,7 @@ use fugue_platform::errcode::Code;
 
 use super::rules::token;
 use super::{note, Harness};
-use crate::{ApplyInput, Choice, ImportChoice, ImportClass, ListFilter, Preview, Previews, Time, PREVIEW_CAP, PREVIEW_TTL};
+use crate::{ApplyInput, Choice, ImportClass, ListFilter, Preview, Previews, Time, PREVIEW_CAP, PREVIEW_TTL};
 
 fn input(workspace: &str, choices: Vec<Choice>) -> ApplyInput {
     ApplyInput { workspace_id: workspace.to_owned(), principal: "app".to_owned(), import_file: "notes.md".to_owned(), choices }
@@ -53,16 +53,24 @@ async fn a_workspace_that_changed_after_the_preview_gets_nothing() {
     assert_eq!(again.err().map(|f| f.to_string()), Some("memory.import_stale: import preview not found or expired".to_owned()));
 }
 
+/// The database refuses the second entry of the file, inside the transaction that already holds
+/// the first.
 #[tokio::test]
-async fn a_choice_that_fails_half_way_writes_nothing() {
+async fn a_write_that_fails_half_way_leaves_nothing() {
     let h = Harness::new();
-    h.memory.add(note("ws-1", "taken")).await.unwrap_or_else(|err| panic!("add: {err}"));
     let shown = preview(&h, "ws-1", file().await).await;
-    let second = shown.items[1].item_id.clone();
-    let rename = Choice { item_id: second, choice: Some(ImportChoice::Rename), new_label: "taken".to_owned() };
-    assert!(h.memory.apply(&shown, input("ws-1", vec![rename])).await.is_err());
-    assert_eq!(labels(&h, "ws-1").await, ["taken"]);
-    assert_eq!(h.column("SELECT entry_id FROM workspace_memory_history").await.len(), 1);
+    h.store
+        .call(|conn| {
+            let trigger = "CREATE TRIGGER refuse BEFORE INSERT ON workspace_memory_entries WHEN NEW.label = 'second' \
+                           BEGIN SELECT RAISE(ABORT, 'refused'); END";
+            conn.execute_batch(trigger).map_err(|err| fugue_storage::db_error("plant", err))
+        })
+        .await
+        .unwrap_or_else(|err| panic!("plant: {err}"));
+    assert!(h.memory.apply(&shown, input("ws-1", Vec::new())).await.is_err());
+    assert!(labels(&h, "ws-1").await.is_empty());
+    assert!(h.column("SELECT entry_id FROM workspace_memory_history").await.is_empty());
+    assert!(h.events.0.lock().is_ok_and(|events| events.is_empty()));
 }
 
 #[tokio::test]
