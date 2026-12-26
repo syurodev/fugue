@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fugue_workspace::{Result, Workspace};
+use fugue_workspace::{Checkout, Result, Workspace};
 use futures::future::BoxFuture;
 
 /// Why the workspace service gave no answer.
@@ -26,6 +26,9 @@ pub(crate) trait SessionWorkspaces: Send + Sync {
     /// The directory a session starts in and the name of its root; an empty `root` names the only
     /// one.
     fn directory(self: Arc<Self>, id: String, root: String) -> BoxFuture<'static, std::result::Result<(PathBuf, String), Unread>>;
+    /// The branch and linked worktree of `dir`, a directory of the workspace `id`; both empty
+    /// also when git's files do not answer soon.
+    fn checkout(self: Arc<Self>, id: String, dir: PathBuf) -> BoxFuture<'static, Checkout>;
     /// The workspace as it is now.
     fn workspace(self: Arc<Self>, id: String) -> BoxFuture<'static, std::result::Result<Workspace, Unread>>;
     /// The configured limits per account and for the machine; zero or less where none is set.

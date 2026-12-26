@@ -74,7 +74,11 @@ impl VendorSessions {
     pub(super) async fn start(self: &Arc<Self>, workspace: &str, root: &str, profile: Profile) -> Result<View, Failed> {
         let (cwd, root) = self.directory(workspace, root).await?;
         let id = self.ids.new_id().map_err(|_| Failed::new(Code::Internal, "allocate a vendor session identity"))?;
+        // Read once, as the session starts: a list reads no file.
+        let checkout = Arc::clone(&self.workspaces).checkout(workspace.to_owned(), cwd.clone()).await;
         let info = Record {
+            branch: checkout.branch,
+            worktree_path: checkout.worktree,
             id: id.clone(),
             vendor: CLAUDE.to_owned(),
             account_id: DEFAULT_ACCOUNT.to_owned(),

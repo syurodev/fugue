@@ -444,11 +444,28 @@ func (v *volatile) text(name, text string) any {
 			return opened
 		}
 	}
+	// A worktree path, and a key of the session tree, hold the host's own scratch directory.
+	text = v.underScratch(text)
 	// A workspace case names its ids by their fields: see madeID.
 	if v.workspaces {
 		return text
 	}
 	return v.ids(text)
+}
+
+// underScratch replaces the directory of the host, resolved as git answers it or as it is.
+func (v *volatile) underScratch(text string) string {
+	if v.socket == "" {
+		return text
+	}
+	dirs := []string{filepath.Dir(filepath.Dir(v.socket))}
+	if resolved, err := filepath.EvalSymlinks(dirs[0]); err == nil && resolved != dirs[0] {
+		dirs = []string{resolved, dirs[0]}
+	}
+	for _, dir := range dirs {
+		text = strings.ReplaceAll(text, dir+"/", "<scratch>/")
+	}
+	return text
 }
 
 func (v *volatile) opened(text string) any {

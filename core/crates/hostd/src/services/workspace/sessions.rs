@@ -2,15 +2,19 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use fugue_rpc::RpcResult;
-use fugue_workspace::{Error, Records, Result, Workspace, Workspaces};
+use fugue_workspace::{read_git_checkout, Checkout, Error, Records, Result, Workspace, Workspaces};
 use futures::future::BoxFuture;
 use futures::FutureExt;
 
-use super::work::Table;
+use super::work::{Lane, Table};
 use super::WorkspaceHost;
 use crate::services::vendor::{SessionWorkspaces, Unread};
+
+/// How long a start waits for the branch and worktree of its directory.
+const CHECKOUT_WAIT: Duration = Duration::from_secs(2);
 
 /// The directory a session of the workspace starts in and the name of its root.
 pub(crate) fn session_directory(model: &Workspaces, db: &impl Records, id: &str, root: &str) -> Result<(PathBuf, String)> {
@@ -42,6 +46,16 @@ impl SessionWorkspaces for WorkspaceHost {
         async move {
             let read = move |host: &Self, db: &Table, id: &str| session_directory(&host.model, db, id, &root);
             answered(self.try_on_workspace(id, self.wait, read).await)
+        }
+        .boxed()
+    }
+
+    fn checkout(self: Arc<Self>, id: String, dir: PathBuf) -> BoxFuture<'static, Checkout> {
+        async move {
+            let wait = self.wait.min(CHECKOUT_WAIT);
+            // Read beside the files of the workspace: a repository that hangs holds up no change.
+            let read = self.work.try_run(&id, Lane::Files, wait, move || read_git_checkout(&dir));
+            read.await.ok().flatten().unwrap_or_default()
         }
         .boxed()
     }

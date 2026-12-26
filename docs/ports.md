@@ -666,10 +666,24 @@ answers `unimplemented`. The directory of a session, and the roots a draft offer
 | | |
 | --- | --- |
 | Original | `internal/app/vendor_{service,sessions,runtime,session_actor,session_lifecycle,session_controls,session_observations,session_input,controls,mode,effort,models,queue_service}.go`, `vendor_pacer.go`, `session_topic.go`, `composer_{service,effort,seen}.go` and `session_tree{,_build,_rows}.go`, with `internal/hostapi/{composer_handler,vendor_tree_handler}.go` |
-| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls, and `contract_rust_composer_test.go` for the composer calls and the session tree. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. The rest is in `core/crates/hostd/src/tests/vendor` |
+| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls, and `contract_rust_composer_test.go` for the composer calls and the session tree, `contract_rust_checkout_test.go` for the branch and worktree of a session. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. The rest is in `core/crates/hostd/src/tests/vendor` |
 
-Not served yet: `ListVendorModels`, `ListCommands` (the GPUI desktop calls neither), the idle detach, branch and worktree,
-accounts other than the machine's own login.
+Not served yet: `ListVendorModels`, `ListCommands` (the GPUI desktop calls neither), accounts other than the machine's own
+login. The Go host detaches idle team sessions only (`teams.idle_detach_seconds`, roles `team_manager` and `member`); a lone
+session stays ready. The Rust host detaches none: that belongs to the port of Teams.
+
+A session records the branch and the linked worktree of its directory once, as it starts, and a resume keeps them, as in Go
+(`core/crates/workspace/src/checkout.rs`). Differences:
+
+- The `.git` files are read; git is not run. So they are recorded on a machine without git, and for a repository that git
+  would refuse for its owner (`safe.directory`).
+- A repository with no commit yet records its branch. Go records nothing, as `git rev-parse` fails there.
+- A branch name over 255 bytes, one that starts with a dot, or one that holds a control, format or line separator character
+  (a joiner apart) is not recorded, and neither is such a worktree path. Go records what git prints.
+- A repository that cannot be read gives nothing, never the branch of a repository around it. The start waits at most two
+  seconds, and never fails for it.
+- On the way out the branch and the worktree path are masked like other text, and both are empty while the vault is locked.
+  Go answers them as stored.
 `ProbeVendors` probes Claude only. `ListSessions` has no team fields. Approvals and questions are served since FUG-623 part 2,
 described further down.
 
@@ -1017,9 +1031,10 @@ that goes away, or a lock under way:
   matches another case, and refuses half a surrogate pair, which Go replaces.
 - Of two Jira fields with one display name the one with the larger id is read; Go picks either.
 - One text gives at most 1024 detected keys.
-- `read_git_branch` opens `HEAD` and a `.git` file only as small regular files, without following a link
-  and without blocking. A repository that is there but cannot be read, a `.git` link that leads nowhere
-  among them, gives no branch; Go goes on to the repository around it and reports that one's branch.
+- `read_git_branch`, which is in `fugue-workspace` (`checkout.rs`) since FUG-621, opens `HEAD` and a `.git`
+  file only as small regular files, without following a link and without blocking. A repository that is there
+  but cannot be read, a `.git` link that leads nowhere among them, gives no branch; Go goes on to the
+  repository around it and reports that one's branch.
 - A browse address whose host is not UTF-8 after decoding is refused.
 - A step id named twice, or one of another item, is `invalid_argument`; Go fails with `internal`.
 - An empty note clears the note: the column is stored empty, which both hosts read as an empty note. Go

@@ -9,7 +9,7 @@ use fugue_platform::clock::{Clock, SystemClock};
 use fugue_platform::ids::{OsRandom, UuidV7};
 use fugue_storage::rusqlite::Connection;
 use fugue_storage::Store;
-use fugue_workspace::{Error, Paths, Result, Workspace, Workspaces};
+use fugue_workspace::{read_git_checkout, Checkout, Error, Paths, Result, Workspace, Workspaces};
 use futures::future::BoxFuture;
 use futures::FutureExt;
 
@@ -47,6 +47,11 @@ impl SessionWorkspaces for Spaces {
             return async { Err(Unread::Late) }.boxed();
         }
         self.read(move |model, conn| session_directory(model, conn, &id, &root)).boxed()
+    }
+
+    fn checkout(self: Arc<Self>, _id: String, dir: PathBuf) -> BoxFuture<'static, Checkout> {
+        let checkout = read_git_checkout(&dir);
+        async move { checkout }.boxed()
     }
 
     fn workspace(self: Arc<Self>, id: String) -> BoxFuture<'static, std::result::Result<Workspace, Unread>> {
