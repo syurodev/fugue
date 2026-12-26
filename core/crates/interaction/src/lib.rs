@@ -46,6 +46,8 @@ pub const MAX_REQUEST_BYTES: usize = 512 * 1024;
 /// The most bytes of the content of all requests that wait. It keeps a list of them, with their
 /// cards, inside the response budget.
 pub const MAX_PENDING_BYTES: usize = 3 * 1024 * 1024;
+/// And of one session's, so that it cannot keep the others from asking.
+pub const MAX_PENDING_BYTES_PER_SESSION: usize = MAX_PENDING_BYTES / 2;
 /// The most bytes of content kept in all; past it the oldest resolved request goes first.
 pub const MAX_KEPT_BYTES: usize = 16 * 1024 * 1024;
 /// The most bytes of the summary of a request.

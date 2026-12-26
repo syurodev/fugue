@@ -18,8 +18,9 @@ read differently from what runs. The Go host is frozen.
   request with another id. A vendor's answer is taken by that id, not by the operation id.
 - A vendor request id used again with other content ends the earlier request, answered or not, and is refused. Go keeps
   the earlier card open, and its answer reaches the reused id.
-- A stopped turn drops the answers not yet delivered, and every stopped turn is remembered (up to 1024), not only the
-  last of a session. A withdrawn request, a vault lock and the host stopping drop undelivered answers too.
+- A stopped turn drops the answers to vendor requests not yet delivered, and every stopped turn is remembered (up to
+  1024), not only the last of a session. A withdrawn request, a vault lock and the host stopping drop undelivered
+  answers too.
 - An answer not delivered before the deadline of its request is dropped.
 - An answer without the host's incarnation is refused, also when it is empty.
 - A workspace configuration change stops a request that still waits from recording a session grant, and ends the
@@ -33,7 +34,10 @@ read differently from what runs. The Go host is frozen.
 - A selection carries no questions, and its body has the limit of a question's.
 - One session may hold 32 open vendor requests; Go bounds them only per host. Resolved requests are bounded to 256.
 - One request holds at most 512 KiB of content, the requests that wait 3 MiB together, and all that is kept 16 MiB; past
-  the last the oldest resolved request goes first.
+  the last, what nothing can use any more goes first and an answer not yet fetched last, the oldest first. The requests
+  that wait in one session hold at most 1.5 MiB, so that it cannot keep the others from asking.
+- A result ages out after 30 minutes on either the wall clock or the time since boot. A receipt nobody claimed before
+  its deadline ends as "expired", with an event, and its answers are dropped.
 - An option whose label is blank, or reads as another's (invisible characters, composed form and blanks aside), is
   refused. An option chosen twice in one answer is refused.
 
@@ -43,6 +47,7 @@ read differently from what runs. The Go host is frozen.
   and tabs counted apart, and counts as a hidden character. So does layout that keeps content off the first screen: many near-empty or comment lines, one
   line again and again, wide gaps that add up to 80 columns. A long input of varied lines is not padding: it is shown in
   its place, said to be cut where it is, and has to be read through.
+- Two buttons or options that would read the same, cut or not and runs of blanks aside, are numbered.
 - A title, a button label or an explanation that is cut ends in an ellipsis. A known option whose vendor words differ
   from ours, or that shares its kind with another, shows both: `Allow once (Yes, and run the hooks)`. An unknown option
   that takes one of our labels shows its id too.
@@ -58,6 +63,11 @@ read differently from what runs. The Go host is frozen.
   subcommand, a pipe into a shell, `xargs` of a command that changes things) or changes which program runs (`PATH`,
   `LD_*`, `GIT_*`). It is left as the Go host has it when the unreadable part is data: a variable as an argument, a
   leading comment, a continued line, a here-document into a program that is no shell, a loop over readable commands.
+  `$(cat <<'EOF' … EOF)` is data too, in exactly that form: `cat` without arguments, a quoted delimiter and nothing
+  after the here-document.
+- The label knows a fixed set of programs that run others or their own code (shells, interpreters, wrappers, `watch`,
+  `find`, `xargs`, `awk`, `git` hooks of a command, containers, package runners). A command can still hide from it;
+  further programs are not findings against the pull request that brought this label.
 - Plain redirections are read and not raised; one that writes outside is high.
 - The Unicode tables are those of the crates (16 and 17); a code point a table does not know is escaped.
 

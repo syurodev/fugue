@@ -1,7 +1,7 @@
 //! The answer buttons: which there are, their order, their labels and how loud each one is. The
 //! port of `approval_card_actions.go`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::escape::escape_marked;
 use crate::model::{ApprovalCard, CardAction};
@@ -108,7 +108,28 @@ fn says_more(option: &ViewOption, kind: &str) -> bool {
 /// Whether an option of no known kind calls itself what a known one is called.
 fn takes_our_label(theirs: &str) -> bool {
     let ours = ["allow_once", "allow_turn", "allow_session", "allow_always", "deny", "deny_always", "cancel"];
-    ours.iter().any(|kind| label(kind).eq_ignore_ascii_case(theirs))
+    let read = spaced(theirs);
+    ours.iter().any(|kind| label(kind).eq_ignore_ascii_case(&read))
+}
+
+/// A label as it is read: runs of blanks show as one.
+fn spaced(label: &str) -> String {
+    label.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Numbers a label that reads as an earlier one, or as one of `taken`: labels that differ only
+/// after the cut, or only in their blanks, must not leave the click to a guess.
+pub(crate) fn tell_apart<'a>(labels: impl Iterator<Item = &'a mut String>, taken: &[&str]) {
+    let mut seen: HashSet<String> = taken.iter().map(|label| spaced(label)).collect();
+    for label in labels {
+        let mut number = 1;
+        let mut shown = label.clone();
+        while !seen.insert(spaced(&shown)) {
+            number += 1;
+            shown = format!("{label} ({number})");
+        }
+        *label = shown;
+    }
 }
 
 fn rank(id: &str) -> u8 {
@@ -163,5 +184,6 @@ fn finish(mut actions: Vec<CardAction>, careful: bool, wide_careful: bool) -> Ve
             a.id = format!("{}_{count}", a.id);
         }
     }
+    tell_apart(actions.iter_mut().map(|a| &mut a.label), &[]);
     actions
 }

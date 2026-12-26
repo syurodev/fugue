@@ -37,8 +37,8 @@ pub(crate) fn line(command: &str, depth: usize) -> Level {
                 continue;
             }
             Some("esac") => cases = cases.saturating_sub(1),
-            // A pattern is one word; `(git push)` in an arm is not.
-            _ if cases > 0 && simple.closes && simple.words.len() == 1 => continue,
+            // A pattern is one written word; `(git push)` or `($CMD)` in an arm is not.
+            _ if cases > 0 && simple.closes && matches!(simple.words.as_slice(), [word] if !word.dynamic) => continue,
             _ => {}
         }
         level = level.max(command_of(simple, depth));
@@ -48,35 +48,6 @@ pub(crate) fn line(command: &str, depth: usize) -> Level {
 
 /// Words that introduce a command without being one.
 const KEYWORDS: [&str; 13] = ["if", "then", "else", "elif", "fi", "do", "done", "while", "until", "!", "{", "}", "coproc"];
-
-/// Variables that change which program runs, or what a program runs.
-fn chooses_programs(name: &str) -> bool {
-    ["LD_", "DYLD_", "GIT_"].iter().any(|prefix| name.starts_with(prefix))
-        || matches!(
-            name,
-            "PATH"
-                | "IFS"
-                | "BASH_ENV"
-                | "ENV"
-                | "SHELL"
-                | "SHELLOPTS"
-                | "BASHOPTS"
-                | "PS4"
-                | "PROMPT_COMMAND"
-                | "ZDOTDIR"
-                | "NODE_OPTIONS"
-                | "PYTHONPATH"
-                | "PYTHONSTARTUP"
-                | "PYTHONHOME"
-                | "PERL5OPT"
-                | "PERL5LIB"
-                | "RUBYOPT"
-                | "GOFLAGS"
-                | "EDITOR"
-                | "VISUAL"
-                | "PAGER"
-        )
-}
 
 /// The name a word assigns, when it is an assignment.
 fn assigned(word: &str) -> Option<&str> {
@@ -89,7 +60,7 @@ fn assigned(word: &str) -> Option<&str> {
 
 fn assignment_level(word: &Word) -> Level {
     match assigned(&word.text) {
-        Some(name) if chooses_programs(name) => Level::Medium,
+        Some(name) if verbs::chooses_programs(name) => Level::Medium,
         _ => Level::Unknown,
     }
 }

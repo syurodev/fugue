@@ -3,6 +3,7 @@
 use std::iter::Peekable;
 use std::str::Chars;
 
+use crate::heredoc::{expands, skip_quoted_cat};
 use crate::words::{substitutions_of, Command, Line, Word};
 
 /// What a redirection operator wants of the word after it.
@@ -32,6 +33,8 @@ pub(crate) struct Splitter<'a> {
     waiting: Vec<HereDocument>,
     /// The word holds a `{`: kept here so that each comma need not look back for one.
     brace: bool,
+    /// How much may still be read ahead for `$(cat <<'EOF'`.
+    ahead: usize,
     /// How far inside other texts this one is.
     depth: usize,
 }
@@ -48,6 +51,7 @@ impl<'a> Splitter<'a> {
             target: None,
             waiting: Vec::new(),
             brace: false,
+            ahead: 2 * source.len() + 64,
             depth,
         }
     }
@@ -67,7 +71,8 @@ impl<'a> Splitter<'a> {
         match self.target.take() {
             None => self.command.words.push(word),
             Some(Target::Write) => self.command.writes.push(word),
-            Some(Target::Read) => self.command.fed.push(Word::default()),
+            // The file is not read; a name the shell computes chooses what is.
+            Some(Target::Read) => self.command.fed.push(Word { dynamic: word.dynamic, ..Word::default() }),
             Some(Target::HereString) => self.command.fed.push(word),
             Some(Target::HereDocument { indented }) => {
                 self.waiting.push(HereDocument { delimiter: word.text, indented, expands: !quoted, command: self.line.commands.len() })
@@ -116,7 +121,8 @@ impl<'a> Splitter<'a> {
                 substitutions_of(&body, &mut self.line, self.depth);
             }
             if let Some(command) = self.line.commands.get_mut(document.command) {
-                command.fed.push(Word { text: body, ..Word::default() });
+                let dynamic = document.expands && expands(&body);
+                command.fed.push(Word { text: body, dynamic, glob: false });
             }
         }
     }
@@ -171,12 +177,15 @@ impl<'a> Splitter<'a> {
         match self.rest.peek().copied() {
             Some('(') => {
                 self.rest.next();
-                let inner = self.parenthesised();
-                // `$(( ))` is arithmetic: only what it substitutes runs.
-                if inner.starts_with('(') && inner.ends_with(')') {
-                    substitutions_of(&inner, &mut self.line, self.depth);
-                } else {
-                    self.line.substitutions.push(inner);
+                // `$(cat <<'EOF' …)` hands over a text and runs nothing that is in it.
+                if !skip_quoted_cat(&mut self.rest, &mut self.ahead) {
+                    let inner = self.parenthesised();
+                    // `$(( ))` is arithmetic: only what it substitutes runs.
+                    if inner.starts_with('(') && inner.ends_with(')') {
+                        substitutions_of(&inner, &mut self.line, self.depth);
+                    } else {
+                        self.line.substitutions.push(inner);
+                    }
                 }
             }
             Some('{') => {
@@ -186,14 +195,7 @@ impl<'a> Splitter<'a> {
             }
             Some('\'') if !quoted => {
                 self.rest.next();
-                let inner = self.until('\'');
-                self.quoted = true;
-                // `$'\x72m'` spells what it likes.
-                if inner.contains('\\') {
-                    self.word.dynamic = true;
-                }
-                self.open = true;
-                self.word.text.push_str(&inner);
+                self.ansi_quoted();
                 return;
             }
             Some(c) if c.is_ascii_alphanumeric() || "_@*#?$!-".contains(c) => {}
@@ -204,6 +206,26 @@ impl<'a> Splitter<'a> {
         }
         self.word.dynamic = true;
         self.push('$');
+    }
+
+    /// The rest of `$'…'`. `$'\x72m'` spells what it likes: a word with an escape is unknown.
+    fn ansi_quoted(&mut self) {
+        self.quoted = true;
+        self.open = true;
+        while let Some(c) = self.rest.next() {
+            match c {
+                '\'' => return,
+                '\\' => {
+                    self.word.dynamic = true;
+                    self.push(c);
+                    if let Some(next) = self.rest.next() {
+                        self.push(next);
+                    }
+                }
+                c => self.push(c),
+            }
+        }
+        self.line.broken = true;
     }
 
     pub(crate) fn backquoted(&mut self) {

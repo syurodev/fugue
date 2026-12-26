@@ -608,4 +608,6 @@ The host that wires these (part 2 of FUG-623) keeps to the following:
   `Vault::register_lock_guard`. `next_expiry` and `expire_due` are driven by the host. `shutdown` comes before the
   sessions stop.
 - A grant scope key names one tool: two tools never share one.
+- A stop calls `invalidate_operation` for the turn's native checks: `cancel_vendor_turn` ends vendor requests only.
+- A question whose options read the same is refused, so the vendor needs an answer to it like any refusal.
 

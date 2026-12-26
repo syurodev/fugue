@@ -159,3 +159,27 @@ fn a_selection_has_a_bounded_body_and_no_questions() {
     select.body = "which".to_string();
     Host::new().open(select);
 }
+
+#[test]
+fn one_session_holds_no_more_than_its_share() {
+    // Each is just under 500 KiB, so the fourth passes the 1.5 MiB of a session.
+    let host = Host::new();
+    for n in 0..3 {
+        host.open(large("s", &format!("r{n}"), 4, 6200));
+    }
+    assert_eq!(code(host.owner.ensure(large("s", "r3", 4, 6200))), Code::FailedPrecondition);
+    host.open(large("other", "r", 4, 6200));
+}
+
+#[test]
+fn what_nothing_can_use_goes_before_a_waiting_answer() {
+    let host = Host::new();
+    let first = host.open(relayed("first", "t1", "r", "ls"));
+    host.owner.answer(decision(&first.request_id, Outcome::Answered, "allow")).unwrap();
+    for n in 0..40 {
+        host.clock.advance(std::time::Duration::from_millis(1));
+        let ticket = host.open(large(&format!("s{n}"), "r", 4, 6200));
+        host.owner.answer(decision(&ticket.request_id, Outcome::Denied, "")).unwrap();
+    }
+    assert!(host.owner.take_relayed(&first.request_id).is_ok());
+}

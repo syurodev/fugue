@@ -12,7 +12,10 @@ use fugue_platform::ids::IdGenerator;
 use crate::policy::TagPolicy;
 use crate::state::{Entry, Now, Out, State};
 use crate::types::{Outcome, Resolution, Spec, Ticket};
-use crate::{spec, MAX_PENDING_BYTES, MAX_PENDING_NATIVE_PER_SESSION, MAX_PENDING_PER_HOST, MAX_PENDING_RELAYED_PER_SESSION};
+use crate::{
+    spec, vendor_operation_key, MAX_PENDING_BYTES, MAX_PENDING_BYTES_PER_SESSION, MAX_PENDING_NATIVE_PER_SESSION, MAX_PENDING_PER_HOST,
+    MAX_PENDING_RELAYED_PER_SESSION,
+};
 
 /// What the owner tells its sink. The ticket carries no secret value.
 #[derive(Debug)]
@@ -97,7 +100,10 @@ impl Owner {
     /// So it does when the new content is itself refused.
     pub fn ensure(&self, spec: Spec) -> Result<(Ticket, bool), Error> {
         if let Err(err) = spec::validate(&spec, self.config.tags.as_deref()) {
-            if spec.relayed {
+            // Only a request that names its own operation can replace what holds it.
+            let b = &spec.binding;
+            let own = vendor_operation_key(&b.session_id, &b.turn_id, &b.vendor_request_id).is_ok_and(|key| key == spec.operation_id);
+            if spec.relayed && own {
                 self.change(|state, now| replace(state, now, &spec));
             }
             return Err(err);
@@ -134,7 +140,7 @@ impl Owner {
         let deadline = spec.expires_at.map(|at| now.uptime + at.duration_since(now.wall).unwrap_or_default());
         let ticket = self.ticket(spec, now.wall)?;
         let id = ticket.request_id.clone();
-        let mut entry = Entry { ticket, grant, deadline, bytes };
+        let mut entry = Entry { ticket, grant, deadline, bytes, ended: None };
         let immediate = if state.draining {
             Some(Outcome::Cancelled)
         } else if !self.vault_unlocked() {
@@ -151,6 +157,7 @@ impl Owner {
                 resolution.receipt_id = self.new_id()?;
             }
             entry.ticket.resolution = Some(resolution);
+            entry.ended = Some(now.uptime);
             state.outbox.push_back(Out::Resolved(id.clone(), outcome));
         } else {
             state.outbox.push_back(Out::Requested(Box::new(entry.ticket.clone())));
@@ -191,13 +198,13 @@ impl Owner {
         pending
     }
 
-    /// How long until the nearest deadline of a waiting request, for the one timer that expires
-    /// them.
+    /// How long until the nearest deadline of a waiting request or an unclaimed receipt, for the
+    /// one timer that expires them.
     pub fn next_expiry(&self) -> Option<Duration> {
-        self.change(|state, now| state.pending().filter_map(|entry| entry.remaining(now)).min())
+        self.change(|state, now| state.by_request.values().filter(|e| e.usable()).filter_map(|e| e.remaining(now)).min())
     }
 
-    /// Ends the requests past their deadline.
+    /// Ends the requests and receipts past their deadline.
     pub fn expire_due(&self) {
         self.change(State::expire_overdue);
     }
@@ -250,9 +257,11 @@ fn check_limits(state: &State, spec: &Spec, bytes: usize) -> Result<(), Error> {
     } else {
         (MAX_PENDING_NATIVE_PER_SESSION, "session already has a pending native interaction request")
     };
-    let of_session = state
-        .pending()
-        .filter(|e| e.ticket.request.relayed == spec.relayed && e.ticket.request.binding.session_id == spec.binding.session_id);
+    let own = |e: &&Entry| e.ticket.request.binding.session_id == spec.binding.session_id;
+    if state.pending().filter(own).map(|e| e.bytes).sum::<usize>() + bytes > MAX_PENDING_BYTES_PER_SESSION {
+        return refused("session has too many pending interaction requests");
+    }
+    let of_session = state.pending().filter(own).filter(|e| e.ticket.request.relayed == spec.relayed);
     if of_session.count() >= limit {
         return refused(message);
     }

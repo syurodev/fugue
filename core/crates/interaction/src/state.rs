@@ -24,6 +24,8 @@ pub(crate) struct Entry {
     pub(crate) deadline: Option<Duration>,
     /// The content of the request.
     pub(crate) bytes: usize,
+    /// When it ended, on the clock that never goes back.
+    pub(crate) ended: Option<Duration>,
 }
 
 impl Entry {
@@ -44,6 +46,11 @@ impl Entry {
         self.ticket.resolution.as_ref().is_some_and(|resolution| {
             !resolution.receipt_id.is_empty() || (self.ticket.request.relayed && resolution.outcome == Outcome::Answered)
         })
+    }
+
+    /// Still waits, or holds a receipt that can be claimed: something its deadline can end.
+    pub(crate) fn usable(&self) -> bool {
+        self.ticket.resolution.as_ref().is_none_or(|resolution| !resolution.receipt_id.is_empty())
     }
 
     /// Everything of this entry that holds content.
@@ -76,25 +83,41 @@ impl State {
     }
 
     /// Ends a request that still waits. Does nothing to one that has ended.
-    pub(crate) fn resolve(&mut self, request_id: &str, resolution: Resolution) {
+    pub(crate) fn resolve(&mut self, request_id: &str, resolution: Resolution, now: Now) {
         let Some(entry) = self.by_request.get_mut(request_id) else { return };
         if entry.ticket.resolution.is_some() {
             return;
         }
         self.outbox.push_back(Out::Resolved(request_id.to_string(), resolution.outcome));
         entry.ticket.resolution = Some(resolution);
+        entry.ended = Some(now.uptime);
     }
 
     pub(crate) fn expire(&mut self, request_id: &str, now: Now) {
         if self.by_request.get(request_id).is_some_and(|entry| entry.overdue(now)) {
-            self.resolve(request_id, Resolution::new(Outcome::Expired, now.wall));
+            self.resolve(request_id, Resolution::new(Outcome::Expired, now.wall), now);
         }
     }
 
+    /// A receipt past its deadline: the answers it carried are dropped with it, and that is said.
+    pub(crate) fn lapse(&mut self, request_id: &str, now: Now) {
+        let Some(entry) = self.by_request.get_mut(request_id) else { return };
+        let receipt = entry.ticket.resolution.as_ref().is_some_and(|resolution| !resolution.receipt_id.is_empty());
+        if !receipt || !entry.overdue(now) {
+            return;
+        }
+        entry.ticket.resolution = Some(Resolution::new(Outcome::Expired, now.wall));
+        entry.ended = Some(now.uptime);
+        self.outbox.push_back(Out::Resolved(request_id.to_string(), Outcome::Expired));
+    }
+
+    /// Ends what is past its deadline: waiting requests and unclaimed receipts.
     pub(crate) fn expire_overdue(&mut self, now: Now) {
-        let due: Vec<String> = self.pending().filter(|entry| entry.overdue(now)).map(|entry| entry.ticket.request_id.clone()).collect();
+        let due = self.by_request.values().filter(|entry| entry.usable() && entry.overdue(now));
+        let due: Vec<String> = due.map(|entry| entry.ticket.request_id.clone()).collect();
         for id in due {
-            self.resolve(&id, Resolution::new(Outcome::Expired, now.wall));
+            self.expire(&id, now);
+            self.lapse(&id, now);
         }
     }
 
@@ -107,9 +130,10 @@ impl State {
         let Some(entry) = self.by_request.get_mut(request_id) else { return };
         if entry.undelivered() {
             entry.ticket.resolution = Some(cancelled);
+            entry.ended = Some(now.uptime);
             self.outbox.push_back(Out::Resolved(request_id.to_string(), Outcome::Cancelled));
         } else {
-            self.resolve(request_id, cancelled);
+            self.resolve(request_id, cancelled, now);
         }
     }
 
@@ -123,24 +147,31 @@ impl State {
         Some(entry)
     }
 
-    /// Forgets old results, then the oldest ones while too many or too much is kept.
+    /// Forgets old results, then more while too many or too much is kept: what nothing can use
+    /// first, an answer or receipt not yet fetched last, the oldest first within each.
     pub(crate) fn prune(&mut self, now: Now) {
-        let mut resolved: Vec<(SystemTime, String, usize)> = self
+        let mut resolved: Vec<(bool, SystemTime, String, usize)> = self
             .by_request
             .iter()
-            .filter_map(|(id, entry)| entry.ticket.resolution.as_ref().map(|r| (r.at, id.clone(), entry.held())))
+            .filter_map(|(id, entry)| entry.ticket.resolution.as_ref().map(|r| (entry.undelivered(), r.at, id.clone(), entry.held())))
             .collect();
         resolved.sort_unstable();
         let mut bytes: usize = self.by_request.values().map(Entry::held).sum();
         let mut left = resolved.len();
-        for (at, id, held) in resolved {
-            let old = now.wall.duration_since(at).is_ok_and(|age| age >= RESOLVED_RETENTION);
+        for (undelivered, at, id, held) in resolved {
+            // Either clock: a wall clock set back keeps nothing longer.
+            let old = now.wall.duration_since(at).is_ok_and(|age| age >= RESOLVED_RETENTION)
+                || self
+                    .by_request
+                    .get(&id)
+                    .and_then(|entry| entry.ended)
+                    .is_some_and(|ended| now.uptime.saturating_sub(ended) >= RESOLVED_RETENTION);
             if !old && left <= MAX_RESOLVED && bytes <= MAX_KEPT_BYTES {
                 continue;
             }
             left -= 1;
             bytes -= held;
-            if self.by_request.get(&id).is_some_and(Entry::undelivered) {
+            if undelivered {
                 self.outbox.push_back(Out::Resolved(id.clone(), Outcome::Cancelled));
             }
             self.forget(&id);

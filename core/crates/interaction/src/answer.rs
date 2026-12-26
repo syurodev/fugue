@@ -49,7 +49,7 @@ impl Owner {
         // The key is the one of the policy the user was asked under: after a change of that
         // policy nothing looks it up.
         let grant = entry.grant.clone().filter(|_| resolution.outcome == Outcome::AllowedSession);
-        state.resolve(&id, resolution);
+        state.resolve(&id, resolution, now);
         let ticket = state.by_request.get(&id).ok_or_else(not_found)?.ticket.clone().without_secrets();
         if let Some(grant) = grant {
             state.grant(grant);

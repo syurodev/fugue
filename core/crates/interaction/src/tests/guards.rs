@@ -314,3 +314,65 @@ fn an_answer_without_an_incarnation_is_refused_by_a_host_without_one() {
     answer.incarnation.clear();
     assert_eq!(code(owner.answer(answer)), Code::InteractionStaleIncarnation);
 }
+
+#[test]
+fn a_result_ages_out_when_only_the_time_since_boot_moves() {
+    let host = Host::new();
+    let ticket = host.open(relayed("s1", "t1", "r1", "ls"));
+    host.answer(&ticket.request_id, Outcome::Answered, "allow").unwrap();
+    host.uptime.fetch_add(crate::RESOLVED_RETENTION.as_secs() - 1, Ordering::SeqCst);
+    assert!(host.owner.lookup(&ticket.request_id).is_some());
+    host.uptime.fetch_add(1, Ordering::SeqCst);
+    assert!(host.owner.lookup(&ticket.request_id).is_none());
+}
+
+/// A native question with a secret answer, a minute to use it.
+fn answered_secret(host: &Host) -> (Spec, String, String) {
+    let mut spec = native("s1", "a1");
+    spec.kind = Kind::Question;
+    spec.offers.clear();
+    spec.expires_at = Some(host.clock_in(60));
+    spec.questions = vec![Question { id: "key".to_string(), question: "Key?".to_string(), secret: true, ..Question::default() }];
+    let ticket = host.open(spec.clone());
+    let mut answer = decision(&ticket.request_id, Outcome::Answered, "");
+    answer.answers =
+        vec![Answer { question_id: "key".to_string(), secret_value: Some(Secret::new(b"hunter2".to_vec())), ..Answer::default() }];
+    let receipt = host.owner.answer(answer).unwrap().resolution.unwrap().receipt_id;
+    host.events();
+    (spec, ticket.request_id, receipt)
+}
+
+#[test]
+fn an_unclaimed_receipt_expires_with_an_event_and_without_its_secret() {
+    let host = Host::new();
+    let (spec, request, receipt) = answered_secret(&host);
+    assert_eq!(host.owner.next_expiry(), Some(Duration::from_secs(60)));
+    host.clock.advance(Duration::from_secs(60));
+    host.owner.expire_due();
+    assert_eq!(host.events(), [format!("resolved {request} expired")]);
+    let left = host.owner.lookup(&request).unwrap().resolution.unwrap();
+    assert!(left.answers.is_empty() && left.receipt_id.is_empty() && left.outcome == Outcome::Expired);
+    assert_eq!(code(host.owner.claim_receipt(&receipt, Kind::Question, &spec.binding)), Code::NotFound);
+    assert_eq!(host.owner.next_expiry(), None);
+}
+
+#[test]
+fn a_refused_late_claim_ends_the_receipt_too() {
+    let host = Host::new();
+    let (spec, request, receipt) = answered_secret(&host);
+    host.clock.advance(Duration::from_secs(60));
+    assert_eq!(code(host.owner.claim_receipt(&receipt, Kind::Question, &spec.binding)), Code::DeadlineExceeded);
+    assert_eq!(host.events(), [format!("resolved {request} expired")]);
+    assert!(host.owner.lookup(&request).unwrap().resolution.unwrap().answers.is_empty());
+}
+
+#[test]
+fn a_refused_request_that_names_another_operation_replaces_nothing() {
+    let host = Host::new();
+    let ticket = host.open(relayed("s1", "t1", "r1", "ls"));
+    host.answer(&ticket.request_id, Outcome::Answered, "allow").unwrap();
+    let mut forged = relayed("s1", "t1", "r2", &"x".repeat(crate::MAX_RELAYED_DETAIL_BYTES + 1));
+    forged.operation_id = relayed("s1", "t1", "r1", "ls").operation_id;
+    host.owner.ensure(forged).unwrap_err();
+    assert!(host.owner.take_relayed(&ticket.request_id).is_ok());
+}

@@ -40,6 +40,8 @@ impl Owner {
             .ok_or_else(|| Error::new(Code::NotFound, "interaction receipt not found"))?;
         let request = &entry.ticket.request;
         if entry.overdue(now) {
+            let request_id = entry.ticket.request_id.clone();
+            state.lapse(&request_id, now);
             return Err(Error::new(Code::DeadlineExceeded, "interaction receipt has expired"));
         }
         if request.kind != kind {

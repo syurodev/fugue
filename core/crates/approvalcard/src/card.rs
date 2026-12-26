@@ -139,11 +139,14 @@ pub(crate) fn wire_size(view: &View, card: &ApprovalCard) -> usize {
 /// The cards of one list. Past the budget a request still lists, its full input dropped and said
 /// so, which keeps the response under the client's message cap.
 pub fn build_cards(views: &[View]) -> Vec<ApprovalCard> {
+    within_budget(views.iter().map(|view| (view, build_card(view))))
+}
+
+/// Drops the full input of the cards that would take the list past its budget.
+pub(crate) fn within_budget<'a>(built: impl Iterator<Item = (&'a View, ApprovalCard)>) -> Vec<ApprovalCard> {
     let mut used = 0;
-    views
-        .iter()
-        .map(|view| {
-            let mut card = build_card(view);
+    built
+        .map(|(view, mut card)| {
             let mut size = wire_size(view, &card);
             if used + size > RESPONSE_BUDGET_BYTES && !card.preview.full_input.is_empty() {
                 size -= card.preview.full_input.len();

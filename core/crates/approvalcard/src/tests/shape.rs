@@ -187,9 +187,8 @@ fn everything_that_can_wait_fits_one_response() {
     let asked = View { kind: "question".to_string(), questions: vec![question; each / (20 * text.len())], ..View::default() };
     let input = confirm(serde_json::json!({ "command": "\u{1}".repeat(each / 6) }).to_string());
     for view in [asked, input] {
-        let views = vec![view; requests];
-        let cards = crate::build_cards(&views);
-        let sent: usize = views.iter().zip(&cards).map(|(view, card)| crate::card::wire_size(view, card)).sum();
+        // The requests are alike, so one card is built and counted for all of them.
+        let sent = requests * crate::card::wire_size(&view, &build_card(&view));
         assert!(sent > fugue_interaction::MAX_PENDING_BYTES && sent <= crate::RESPONSE_BUDGET_BYTES, "{sent}");
     }
 }
@@ -242,4 +241,35 @@ fn a_shell_at_the_end_of_a_word_of_pipes_is_found() {
     for command in ["a|sh|y", "a|fish", "a||sh", "a|/", "a| "] {
         assert_eq!(level(command), crate::risk::Level::Unknown, "{command}");
     }
+}
+
+#[test]
+fn labels_that_would_read_the_same_are_numbered() {
+    let labels = |view: &View| -> Vec<String> { build_card(view).actions.into_iter().map(|action| action.label).collect() };
+    // Alike up to the cut.
+    let long = "L".repeat(600);
+    let mut view = confirm("{}".to_string());
+    view.options = vec![option("x", &format!("{long}1")), option("y", &format!("{long}2"))];
+    let shown = labels(&view);
+    assert_eq!(shown[1], format!("{} (2)", shown[0]));
+    // Alike but for a second blank, beside a button of ours.
+    view.options = vec![option("allow", "Allow"), ViewOption { description: "allow_once".to_string(), ..option("b", "x") }];
+    view.options.push(option("odd", "Allow once  (x)"));
+    let shown = labels(&view);
+    assert_eq!(shown[1..3], ["Allow once (x)".to_string(), "Allow once  (x) (2)".to_string()]);
+    view.options = vec![option("allow", "Allow"), option("odd", "Allow  once")];
+    assert_eq!(labels(&view)[1], "Allow  once (odd)");
+
+    let mut view = confirm("{}".to_string());
+    view.kind = "select".to_string();
+    view.options = vec![option("a", &format!("{long}1")), option("b", &format!("{long}2")), option("c", "Deny")];
+    let shown = labels(&view);
+    assert_eq!(shown[1], format!("{} (2)", shown[0]));
+    assert_eq!(shown[2..], ["Deny (2)".to_string(), "Deny".to_string()]);
+
+    view.kind = "question".to_string();
+    let options = vec![option("a", "Yes  please"), option("b", "Yes please")];
+    view.questions = vec![crate::ViewQuestion { question_id: "q".to_string(), options, ..crate::ViewQuestion::default() }];
+    let form: Vec<String> = build_card(&view).questions[0].options.iter().map(|o| o.label.clone()).collect();
+    assert_eq!(form, ["Yes  please", "Yes please (2)"]);
 }

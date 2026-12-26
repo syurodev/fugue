@@ -3,6 +3,7 @@
 
 use fugue_interaction::{MAX_ANSWER_BYTES, MAX_PROMPT_BYTES, MAX_SECRET_ANSWER_BYTES};
 
+use crate::actions::tell_apart;
 use crate::escape::{escape, escape_marked};
 use crate::model::{ApprovalCard, CardAction, QuestionForm, QuestionFormOption, SecretForm};
 use crate::view::{View, ViewQuestion};
@@ -50,6 +51,7 @@ fn select_actions(view: &View, card: &mut ApprovalCard) -> Vec<CardAction> {
             explanation: card.show(escape_marked(&option.description, EXPLAIN_MAX_BYTES, true)),
         })
         .collect();
+    tell_apart(actions.iter_mut().map(|a| &mut a.label), &["Deny"]);
     actions.push(CardAction {
         id: "deny".to_string(),
         label: "Deny".to_string(),
@@ -85,6 +87,7 @@ fn question_form(question: &ViewQuestion, workspace_id: &str, card: &mut Approva
             description: card.show(description),
         });
     }
+    tell_apart(form.options.iter_mut().map(|o| &mut o.label), &[]);
     if question.secret {
         form.max_text_bytes = MAX_SECRET_ANSWER_BYTES;
         form.too_long_message = format!("Secret exceeds the {} KiB limit.", MAX_SECRET_ANSWER_BYTES / 1024);

@@ -147,6 +147,8 @@ fn the_lenient_reading_keeps_every_high_rule() {
 #[test]
 fn hostile_commands_are_read_to_the_end() {
     for unit in [
+        "$(cat <<'E'\n)",
+        "$(cat <<'E'\n",
         "x|",
         "|x/",
         ",",
@@ -179,4 +181,88 @@ fn hostile_commands_are_read_to_the_end() {
     assert!(shell_level(&nested, "") >= Medium);
     let braces = format!("echo {}x{}", "${a:-".repeat(20_000), "}".repeat(20_000));
     assert!(shell_level(&braces, "") <= High);
+}
+
+/// Commands that can run one the label cannot see.
+const HIDDEN: &[(&str, Level)] = &[
+    ("$'\\x72m' -rf x", Medium),
+    ("watch -n 1 sudo id $X", High),
+    ("watch $CMD", Medium),
+    ("git rebase --exec 'git push' $X", High),
+    ("git rebase -x\"$CHECK\" main", Medium),
+    ("git bisect run $CMD", Medium),
+    ("git submodule foreach \"$CMD\"", Medium),
+    ("git submodule foreach --recursive 'git push' $X", High),
+    ("bash < \"$F\"", Medium),
+    ("python3 < \"$F\"", Medium),
+    ("python3 <<EOF\nprint($X)\nEOF", Medium),
+    ("bash <<EOF\necho $X\nEOF", Medium),
+    ("awk \"$PROG\" f", Medium),
+    ("docker exec web sh -c \"$X\"", Medium),
+    ("kubectl exec -n ns pod -- sh -c \"$X\"", Medium),
+    ("docker exec -u root $C $CMD", Medium),
+    ("export NODE_OPTIONS=$X", Medium),
+    ("env BASH_ENV=$X make", Medium),
+    ("export PATH+=$X", Medium),
+    ("NODE_OPTIONS+=$X node a.js", Medium),
+    ("case $X in a) ($CMD) ;; esac", Medium),
+    ("ls | xargs -I{} {}", Medium),
+    ("ls | xargs -I % sh -c '%'", Medium),
+    ("npx $TOOL", Medium),
+    ("uv run $CMD", Medium),
+    ("npm run \"$SCRIPT\"", Medium),
+    // The same programs with written commands, or data in the variable.
+    ("watch -n 1 git status $X", Unknown),
+    ("git rebase --exec 'make test' $X", Unknown),
+    ("git submodule foreach 'echo $name'", Unknown),
+    ("python3 <<'EOF'\nprint(\"$X\")\nEOF", Unknown),
+    ("python3 gen.py <<EOF\nname: $X\nEOF", Unknown),
+    ("psql < \"$F\"", Unknown),
+    ("awk -v n=\"$N\" '{print n}' \"$F\"", Unknown),
+    ("docker exec \"$C\" ls", Unknown),
+    ("kubectl exec $POD -- cat /etc/hostname", Unknown),
+    ("export FOO=$X", Unknown),
+    ("ls | xargs -I{} echo {}", Unknown),
+    ("npx -y prettier --check \"$F\"", Unknown),
+    ("uv run pytest $ARGS", Unknown),
+    ("npm run build -- $ARGS", Unknown),
+];
+
+#[test]
+fn a_program_that_runs_a_hidden_command_is_not_quiet() {
+    check(HIDDEN);
+}
+
+/// A long text handed over by `cat` of a quoted here-document is data; anything near it is not.
+const HANDED_OVER: &[(&str, Level)] = &[
+    ("git commit -m \"$(cat <<'EOF'\nfix: don't drop (the) \"last\" line\n\nEOF\n)\"", Unknown),
+    ("git commit -m \"$(cat <<\"END\"\nrun `id` and $(id) by hand\nEND\n)\"", Unknown),
+    ("gh pr create --body \"$( cat <<-\\EOF\n\tbody\n\tEOF\n )\" --title t", Unknown),
+    ("git commit -m \"$(cat <<EOF\nv$(id)\nEOF\n)\"", Medium),
+    ("git commit -m \"$(cat <<EOF\ntext\nEOF\n)\"", Medium),
+    ("git commit -m \"$(cat notes <<'EOF'\ntext\nEOF\n)\"", Medium),
+    ("git commit -m \"$(cat - <<'EOF'\ntext\nEOF\n)\"", Medium),
+    ("git commit -m \"$(cat <<'EOF' | tr a b\ntext\nEOF\n)\"", Medium),
+    ("git commit -m \"$(cat <<'EOF'; id\ntext\nEOF\n)\"", Medium),
+    ("git commit -m \"$(cat <<'EOF'\ntext\nEOF\nid\n)\"", Medium),
+    ("git commit -m \"$(bash <<'EOF'\nls\nEOF\n)\"", Medium),
+    ("git commit -m \"$(cat <<'EOF'\ntext\n)\"", Medium),
+    ("$(cat <<'EOF'\nid\nEOF\n)", Medium),
+    ("eval \"$(cat <<'EOF'\nid\nEOF\n)\"", Medium),
+    ("bash -c \"$(cat <<'EOF'\nid\nEOF\n)\"", Medium),
+    ("bash < <(cat <<'EOF'\nid\nEOF\n)", Medium),
+];
+
+#[test]
+fn only_that_form_of_cat_is_data() {
+    check(HANDED_OVER);
+}
+
+fn check(table: &[(&str, Level)]) {
+    let wrong: Vec<String> = table
+        .iter()
+        .filter(|(command, expected)| shell_level(command, "") != *expected)
+        .map(|(command, expected)| format!("{command:?}: {:?}, expected {expected:?}", shell_level(command, "")))
+        .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

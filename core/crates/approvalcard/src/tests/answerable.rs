@@ -105,7 +105,10 @@ fn every_button_answers_its_request() {
 fn a_list_past_its_budget_drops_full_inputs_and_says_so() {
     let detail = serde_json::json!({ "command": "a".repeat(250 << 10), "note": "\u{200b}" }).to_string();
     let view = View { kind: "confirm".to_string(), tool: "Bash".to_string(), detail, ..View::default() };
-    let cards = build_cards(&vec![view; 64]);
+    // The requests are alike, so one card is built and listed 64 times.
+    let card = build_card(&view);
+    assert!(build_cards(std::slice::from_ref(&view)) == [card.clone()]);
+    let cards = crate::card::within_budget(std::iter::repeat_n((&view, card), 64));
     let kept = cards.iter().filter(|card| !card.preview.full_input.is_empty()).count();
     assert!(kept > 0 && kept < 64, "{kept}");
     assert!(cards.iter().all(|card| !card.preview.full_input.is_empty() != card.preview.full_input_omitted));
