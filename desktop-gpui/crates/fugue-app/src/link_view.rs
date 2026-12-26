@@ -96,7 +96,7 @@ fn starting_line(rust_host: bool) -> &'static str {
 /// Retry starts the chosen host; the command is for someone who wants to run it in a terminal.
 fn not_running_lines(rust_host: bool) -> Vec<String> {
     let command = if rust_host { "fugue-hostd serve" } else { "fugue serve" };
-    vec!["Retry starts it. It also looks again every few seconds.".into(), format!("By hand: `{command}`.")]
+    vec!["Retry starts it. Fugue also looks again every few seconds.".into(), format!("By hand: `{command}`.")]
 }
 
 fn capitalize(text: &str) -> String {

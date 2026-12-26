@@ -1344,7 +1344,7 @@ per data directory in both orders, and the way from Go data through `fugue-hostd
 
 What the desktop finds missing on `fugue-hostd` once it has started it:
 
-- Claude sessions of the default account only: another account answers `vendor.unsupported` with "accounts other
-  than the default are not served yet", and so does a session of any other vendor.
+- New sessions run on the machine's own login of Claude, as on the Go host; a stored session of an extra account goes
+  on on that account (Accounts, above). A session of any other vendor answers `vendor.unsupported`.
 - `QueuePrompt` answers `vendor.unsupported`; the client only asks for it for a vendor that cannot steer.
 - The agent's memory tools are not served (FUG-627).
