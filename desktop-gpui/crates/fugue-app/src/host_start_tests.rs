@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::sync::mpsc::{channel, Sender};
 
-use fugue_native::Started;
+use fugue_native::{Refusal, Started};
 use gpui::{AppContext as _, TestAppContext};
 
 use super::*;
@@ -99,6 +99,42 @@ fn a_host_that_died_is_started_again_and_one_that_was_stopped_is_left(cx: &mut T
         scene.link(connected(), cx);
     }
     assert_eq!(scene.dies(cx), 1);
+}
+
+/// The Rust host copies the database before its first start on it, for minutes, and writes no `host.json` of its
+/// own until it serves: one that an earlier host left behind must not read as this one having died.
+#[gpui::test]
+fn no_restart_while_a_start_is_under_way(cx: &mut TestAppContext) {
+    let scene = Scene::new(cx);
+    scene.world.died.set(true);
+    scene.starter.update(cx, |starter, cx| starter.begin_start(cx));
+    scene.link(LinkState::NotRunning, cx);
+    scene.wait(600, cx);
+    assert_eq!(scene.world.starts.get(), 1);
+}
+
+#[gpui::test]
+fn a_host_that_refused_the_data_directory_is_not_started_again(cx: &mut TestAppContext) {
+    for refusal in [Refusal::DataDirInUse, Refusal::StoreUnsupported] {
+        // The first start, and a restart after a death.
+        for died_first in [false, true] {
+            let scene = if died_first { Scene::ready(cx) } else { Scene::new(cx) };
+            scene.world.died.set(true);
+            if died_first {
+                scene.link(LinkState::NotRunning, cx);
+                scene.wait(10, cx);
+            } else {
+                scene.starter.update(cx, |starter, cx| starter.begin_start(cx));
+            }
+            let started = scene.world.starts.get();
+            scene.answer(Err(StartError::Refused(refusal)), cx);
+            scene.link(LinkState::Connecting, cx);
+            scene.link(LinkState::NotRunning, cx);
+            scene.wait(60, cx);
+            assert_eq!(scene.world.starts.get(), started, "{refusal:?}, after a death: {died_first}");
+            assert_eq!(scene.state(cx), StartState::Failed(StartError::Refused(refusal)));
+        }
+    }
 }
 
 #[gpui::test]
