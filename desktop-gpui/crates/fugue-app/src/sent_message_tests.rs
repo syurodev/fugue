@@ -1,0 +1,122 @@
+//! A message that was just sent stays near the top while its reply grows under it (FUG-656): the scripted turn (FUG-643)
+//! in a real layout.
+
+use std::time::Duration;
+
+use fugue_module_session::TranscriptView;
+use fugue_store::{DemoReader, SessionStore, Transcript};
+use gpui::prelude::*;
+use gpui::{Entity, ListOffset, TestAppContext, VisualTestContext};
+use gpui_component::Root;
+use ui_kit::screen_px;
+
+const TICK: Duration = Duration::from_millis(20);
+/// Longer than the script, so a step that never comes fails instead of hanging.
+const MAX_TICKS: usize = 2_000;
+/// Where the message lands: 64 dp of the item before it stay in sight. The list starts at the top of the window here.
+const PLACE: Option<f32> = Some(64.0);
+
+fn open(cx: &mut TestAppContext) -> (Entity<Transcript>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        cx.set_reduce_motion(true);
+        ui_kit::apply(gpui_component::ThemeMode::Dark, cx);
+        fugue_module_session::install_composer(cx);
+    });
+    let mut shown = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let store = cx.new(|cx| SessionStore::demo(Vec::new(), "", cx));
+        let transcript = cx.new(|cx| Transcript::demo_turn("sent-message", DemoReader::Sent, cx));
+        let approvals = store.read(cx).approvals().clone();
+        shown = Some(transcript.clone());
+        Root::new(cx.new(|cx| TranscriptView::new(transcript, approvals, cx)), window, cx)
+    });
+    resize(900.0, 700.0, cx);
+    (shown.unwrap(), cx)
+}
+
+fn resize(width: f32, height: f32, cx: &mut VisualTestContext) {
+    cx.simulate_resize(gpui::size(screen_px(width), screen_px(height)));
+    cx.run_until_parked();
+}
+
+/// Plays on until `step` and says where the message was at every tick, from the first one it was drawn at.
+fn play_to(step: &str, transcript: &Entity<Transcript>, cx: &mut VisualTestContext) -> Vec<Option<f32>> {
+    let mut places = Vec::new();
+    for _ in 0..MAX_TICKS {
+        if transcript.read_with(cx, |t, _| t.demo_step()) == Some(step) {
+            return places.into_iter().skip_while(Option::is_none).collect();
+        }
+        cx.executor().advance_clock(TICK);
+        cx.run_until_parked();
+        places.push(message(cx));
+    }
+    panic!("the script never came to {step}");
+}
+
+/// How far the message is under the top of the view.
+fn message(cx: &mut VisualTestContext) -> Option<f32> {
+    cx.debug_bounds("transcript-row:sent").map(|bounds| f32::from(bounds.top()).round())
+}
+
+fn button(cx: &mut VisualTestContext) -> bool {
+    cx.debug_bounds("running-below").is_some()
+}
+
+fn top(transcript: &Entity<Transcript>, cx: &mut VisualTestContext) -> ListOffset {
+    transcript.read_with(cx, |t, cx| t.scroller().read(cx).logical_scroll_top())
+}
+
+#[gpui::test]
+fn the_message_stays_where_it_landed_for_the_whole_turn(cx: &mut TestAppContext) {
+    let (transcript, cx) = open(cx);
+    let places = play_to("older page", &transcript, cx);
+    assert!(places.len() > 500, "{}", places.len());
+    let moved: Vec<_> = places.iter().enumerate().filter(|(_, place)| **place != PLACE).collect();
+    assert!(moved.is_empty(), "{moved:?}");
+}
+
+#[gpui::test]
+fn the_button_shows_once_the_reply_is_longer_than_the_view_and_follows_it(cx: &mut TestAppContext) {
+    let (transcript, cx) = open(cx);
+    play_to("one line arrives", &transcript, cx);
+    assert!(!button(cx), "all of the reply is in view");
+    play_to("fast detail opened", &transcript, cx);
+    play_to("reply streams", &transcript, cx);
+    assert!(button(cx), "the reply goes on below the view");
+    let scroller = transcript.read_with(cx, |t, _| t.scroller().clone());
+    scroller.update(cx, |s, cx| s.scroll_to_end(cx));
+    play_to("turn ends", &transcript, cx);
+    assert!(scroller.read_with(cx, |s, _| s.is_following_tail()));
+}
+
+#[gpui::test]
+fn the_message_keeps_its_place_when_the_window_changes(cx: &mut TestAppContext) {
+    let (transcript, cx) = open(cx);
+    play_to("one line arrives", &transcript, cx);
+    for (width, height) in [(900.0, 500.0), (900.0, 800.0), (420.0, 800.0), (900.0, 700.0)] {
+        resize(width, height, cx);
+        assert_eq!(message(cx), PLACE, "{width} by {height}");
+    }
+    let places = play_to("turn ends", &transcript, cx);
+    assert!(places.iter().all(|place| *place == PLACE), "{places:?}");
+}
+
+#[gpui::test]
+fn a_reader_who_scrolls_up_after_sending_is_not_moved(cx: &mut TestAppContext) {
+    // Just above the message, with the empty room still in view, and far above it.
+    for (rows_up, into) in [(1, 10.0), (6, 5.0)] {
+        let (transcript, cx) = open(cx);
+        play_to("one line arrives", &transcript, cx);
+        let sent = transcript.read_with(cx, |t, _| t.rows().unwrap().rows().iter().position(|row| row.key == "sent").unwrap());
+        let scroller = transcript.read_with(cx, |t, _| t.scroller().clone());
+        let place = ListOffset { item_ix: sent - rows_up, offset_in_item: screen_px(into) };
+        scroller.update(cx, |s, cx| assert!(s.scroll_to_offset(place, cx)));
+        cx.run_until_parked();
+        for step in ["ten lines arrive", "fast detail opened", "slow detail opened"] {
+            play_to(step, &transcript, cx);
+            let now = top(&transcript, cx);
+            assert_eq!((now.item_ix, now.offset_in_item), (place.item_ix, place.offset_in_item), "{rows_up} up, {step}");
+        }
+    }
+}
