@@ -12,7 +12,8 @@ use futures::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 
 use crate::attachment::Attachment;
-use crate::controls::{EffortSwitch, ModeCapability};
+use crate::controls::{EffortSwitch, ModeCapability, Model};
+use crate::live_controls::Controls;
 use crate::observation::{Observation, SlashCommand};
 
 /// What a probe can say about the vendor login without reading vendor credential files.
@@ -208,6 +209,15 @@ pub trait Adapter: Send + Sync {
     /// and returns once each stop has ended. The graceful part is cut at `kill_after`: what is
     /// left is killed. Nothing starts afterwards.
     fn shutdown(&self, kill_after: Duration) -> BoxFuture<'_, ()>;
+    /// What a session of this adapter offers. Nothing unless the adapter says so.
+    fn capability(&self) -> Capability {
+        Capability::default()
+    }
+    /// The models the vendor lists for `home`; an adapter whose capability has no model list
+    /// refuses.
+    fn list_models<'a>(&'a self, _home: &'a AccountHome) -> BoxFuture<'a, Result<Vec<Model>, Error>> {
+        Box::pin(async { Err(Error::new(Code::VendorUnsupported, "the vendor does not list its models")) })
+    }
 }
 
 /// One running vendor session.
@@ -233,12 +243,17 @@ pub trait Session: Send + Sync {
     fn send(&self, input: Input) -> BoxFuture<'_, Result<TurnRef, Error>>;
     /// Stops the turn.
     fn interrupt<'a>(&'a self, turn: &'a TurnRef) -> BoxFuture<'a, Result<(), Error>>;
-    /// Sends a message while the turn runs.
+    /// Sends a message while the turn runs. [`turn_not_running`] and [`session_closed`] mean
+    /// that nothing was written to the vendor.
     fn steer<'a>(&'a self, turn: &'a TurnRef, input: Input) -> BoxFuture<'a, Result<(), Error>>;
     /// Answers a relayed request.
     fn resolve<'a>(&'a self, request_id: &'a str, decision: Decision) -> BoxFuture<'a, Result<(), Error>>;
     /// Stops the process tree and returns its proof.
     fn close(&self, reason: CloseReason) -> BoxFuture<'_, Result<StopProof, Error>>;
+    /// The live controls, when the session has any.
+    fn controls(&self) -> Option<&dyn Controls> {
+        None
+    }
     /// Which processes are this session's.
     fn peer_owner(&self) -> Arc<dyn PeerOwner>;
     /// The observations, once: the host reads them until they end, or the session stops reading

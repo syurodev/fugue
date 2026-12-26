@@ -14,6 +14,8 @@ mod quota;
 mod tests;
 mod view;
 
+pub(crate) use check::Checked;
+
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::sync::Arc;
@@ -135,6 +137,15 @@ impl VendorAccounts {
         self.registry.snapshot().iter().map(view::wire).collect()
     }
 
+    /// The check of one vendor this host has an adapter for: the kept one while it counts,
+    /// unless `refresh` asks to run the CLI again.
+    pub(crate) async fn probe(&self, vendor: &str, refresh: bool) -> Checked {
+        match self.checks.kept(vendor).filter(|_| !refresh) {
+            Some(checked) => checked,
+            None => self.checks.shared(vendor).await,
+        }
+    }
+
     async fn check(&self, vendors: &[String]) -> Result<pb::CheckAccountsResponse, Error> {
         let mut names: Vec<String> = vendors.to_vec();
         if names.is_empty() {
@@ -143,13 +154,13 @@ impl VendorAccounts {
         if names.iter().any(|name| self.registry.account(name, "").is_none()) {
             return Err(Error::new(Code::InvalidArgument, "unknown vendor for an account check"));
         }
-        let outcomes = futures::future::join_all(names.iter().map(|name| self.checks.shared(name))).await;
+        let checked = futures::future::join_all(names.iter().map(|name| self.checks.shared(name))).await;
         let checks = names
             .iter()
-            .zip(outcomes)
-            .map(|(name, outcome)| pb::AccountCheck {
+            .zip(checked)
+            .map(|(name, checked)| pb::AccountCheck {
                 vendor: vendor_of(name).into(),
-                outcome: outcome.as_str().to_owned(),
+                outcome: checked.outcome.as_str().to_owned(),
                 ..Default::default()
             })
             .collect();

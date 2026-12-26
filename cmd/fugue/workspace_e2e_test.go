@@ -48,10 +48,7 @@ func playFakeVendor(args []string) bool {
 		return true
 	case "-p":
 		linger := contractVendorStart()
-		if _, err := os.Stdout.WriteString(fakeE2EInitLine); err != nil {
-			os.Exit(1)
-		}
-		playFakeVendorTurns(args)
+		playFakeVendorTurns(args, startContractInit(context.Background()))
 		linger()
 		return true
 	case "auth":
@@ -63,13 +60,15 @@ func playFakeVendor(args []string) bool {
 
 // playFakeVendorTurns answers each prompt line: a proposal marker proposes a
 // team; the first prompt inside a task worktree writes a change and reports.
-func playFakeVendorTurns(args []string) {
+func playFakeVendorTurns(args []string, held *contractInit) {
 	scanner := bufio.NewScanner(os.Stdin)
 	reported := false
 	fake := &failureUXFake{args: args}
-	holding := false
+	holding, effort := false, "medium"
 	for scanner.Scan() {
 		switch {
+		case held.answers(scanner.Text()):
+		case contractControlLine(args, scanner.Text(), &holding, &effort):
 		case contractVendorLine(scanner.Text(), &holding):
 		case isControlRequestLine(scanner.Text()):
 			// The host opens every Claude session with an initialize control

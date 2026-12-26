@@ -6,7 +6,7 @@ use std::time::Duration;
 use fugue_platform::errcode::{Code, Error};
 use fugue_process::StopProof;
 use fugue_vendor_contract::{
-    busy, require_native, turn_not_running, validate_input, CloseReason, Decision, Events, ExitStatus, Input, PeerOwner, Session,
+    busy, require_native, turn_not_running, validate_input, CloseReason, Controls, Decision, Events, ExitStatus, Input, PeerOwner, Session,
     SlashCommand, TurnRef,
 };
 use futures::future::BoxFuture;
@@ -218,6 +218,10 @@ impl Session for ClaudeSession {
 
     fn close(&self, _reason: CloseReason) -> BoxFuture<'_, Result<StopProof, Error>> {
         Box::pin(async move { self.stop().await.ok_or_else(|| Error::new(Code::Internal, "claude session stop failed")) })
+    }
+
+    fn controls(&self) -> Option<&dyn Controls> {
+        Some(self)
     }
 
     fn peer_owner(&self) -> Arc<dyn PeerOwner> {

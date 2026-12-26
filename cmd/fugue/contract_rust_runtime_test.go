@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -65,6 +66,8 @@ func vendorCases() []contractCase {
 		{name: "vendor refusals", seed: seedVendor, run: runVendorRefusals},
 		{name: "a vendor process is no client", seed: seedFlag(flagKnock), run: runVendorKnock, stored: goView},
 		{name: "a vendor session", seed: seedVendor, run: runVendorSession, stored: goView},
+		{name: "vendor control refusals", seed: seedVendor, run: runVendorControlRefusals},
+		{name: "vendor controls", seed: seedFlag(flagControls), run: runVendorControls, stored: goView},
 	}
 }
 
@@ -99,12 +102,21 @@ func seedVendor(t *testing.T, dataDir string) {
 	// auth is not an argument of the fake: it would run the tests.
 	script := "#!/bin/sh\nif [ \"$1\" = auth ]; then exit 1; fi\nexec " + strconv.Quote(exe) + " \"$@\"\n"
 	testutil.WriteExecutable(t, filepath.Join(home, "b", "claude"), []byte(script))
+	if err := syscall.Mkfifo(filepath.Join(home, initReleasePipe), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
-func (h *contractHost) vendorClient() (*contractConn, vendorsv1connect.VendorServiceClient) {
+type vendorServiceClient = vendorsv1connect.VendorServiceClient
+
+func vendorsOf(conn *contractConn) vendorServiceClient {
+	return vendorsv1connect.NewVendorServiceClient(conn.hc, probeBaseURL)
+}
+
+func (h *contractHost) vendorClient() (*contractConn, vendorServiceClient) {
 	h.t.Helper()
 	conn := h.join(hostv1.ClientKind_CLIENT_KIND_APP)
-	return conn, vendorsv1connect.NewVendorServiceClient(conn.hc, probeBaseURL)
+	return conn, vendorsOf(conn)
 }
 
 func startOf(command string, vendor vendorsv1.Vendor, workspaceID string) *vendorsv1.StartSessionRequest {
@@ -157,6 +169,7 @@ func runVendorSession(h *contractHost) {
 		h.t.Fatalf("the %s host started nothing: %v", h.kind, h.seen[len(h.seen)-1].Value)
 	}
 	contractCall(h, "start again", client.StartSession, startOf("start-1", vendorsv1.Vendor_VENDOR_CLAUDE, contractWorkspace))
+	h.releaseInit(client)
 	send := func(step, command, text string) {
 		contractCall(h, step, client.Send, &vendorsv1.SendRequest{CommandId: command, SessionId: id, Text: text})
 	}

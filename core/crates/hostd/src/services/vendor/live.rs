@@ -11,6 +11,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use super::deliver::Claim;
 use super::failure::{turn_not_active, Failed};
+use super::line::Lines;
 use super::ports::RequestRelay;
 
 /// Commands queued for a session's actor; a caller beyond them waits.
@@ -34,6 +35,37 @@ pub(super) enum Command {
         claim: Claim,
         reply: Reply,
     },
+    Steer {
+        input: Input,
+        claim: Claim,
+        /// The turn the user saw when asking.
+        seen: Seen,
+        reply: Reply,
+    },
+    /// Answers once everything queued before is done: whether the session takes controls.
+    Admit(Reply),
+    /// Records a change the vendor has confirmed.
+    Record {
+        change: Change,
+        reply: Reply,
+    },
+}
+
+/// A confirmed change of a running session.
+pub(super) enum Change {
+    /// The mode the session reports.
+    Mode,
+    Model(String),
+    Effort(String),
+}
+
+/// The turn a caller saw running.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Seen {
+    Turn(String),
+    /// A message is on its way to the vendor and its turn has no name yet.
+    Starting,
+    Nothing,
 }
 
 /// The results of stops the actor did not wait for.
@@ -52,6 +84,9 @@ pub(super) struct Gate {
     pub(super) stop_requested: bool,
     /// The turn the user asked to stop: its end is recorded as interrupted.
     pub(super) interrupted: Option<String>,
+    /// The turn of each cancel of queued messages that has not failed: that turn is being
+    /// stopped, and takes no more. Its end is recorded as the vendor reports it.
+    pub(super) withdrawn: Vec<String>,
 }
 
 pub(super) struct Live {
@@ -61,6 +96,8 @@ pub(super) struct Live {
     signals: mpsc::Sender<Signal>,
     gate: Mutex<Gate>,
     close: Mutex<Option<CloseReason>>,
+    /// The lines in which the changes of this run are sent.
+    pub(super) lines: Lines,
     /// True once the actor ended.
     done: watch::Sender<bool>,
 }
@@ -76,6 +113,7 @@ impl Live {
             signals,
             gate: Mutex::default(),
             close: Mutex::default(),
+            lines: Lines::default(),
             done: watch::Sender::new(false),
         };
         (Arc::new(live), inbox, stops)
@@ -92,13 +130,55 @@ impl Live {
         answer.await.ok()
     }
 
+    /// What a caller of this moment sees running.
+    pub(super) fn seen_turn(&self) -> Seen {
+        let gate = self.gate();
+        if let Some(turn) = &gate.turn {
+            return Seen::Turn(turn.clone());
+        }
+        match gate.sending.then(|| self.session.running_turn()) {
+            Some(Some(turn)) => Seen::Turn(turn.id),
+            Some(None) => Seen::Starting,
+            None => Seen::Nothing,
+        }
+    }
+
+    /// The turn that runs, also one the vendor is only now taking a message for.
+    fn running_in(&self, gate: &Gate) -> Option<String> {
+        gate.turn.clone().or_else(|| gate.sending.then(|| self.session.running_turn()).flatten().map(|turn| turn.id))
+    }
+
+    /// Marks the running turn as one whose queued messages are being cancelled. `None` when the
+    /// message being sent is not at the vendor yet: it is then kept back.
+    pub(super) fn withdraw(&self) -> Result<Option<String>, Failed> {
+        let mut gate = self.gate();
+        match self.running_in(&gate) {
+            Some(turn) => {
+                gate.withdrawn.retain(|marked| *marked == turn);
+                gate.withdrawn.push(turn.clone());
+                Ok(Some(turn))
+            }
+            None if gate.sending => {
+                gate.stop_requested = true;
+                Ok(None)
+            }
+            None => Err(turn_not_active()),
+        }
+    }
+
+    /// The cancel never reached the vendor: its mark goes, and those of other cancels stay.
+    pub(super) fn not_withdrawn(&self, turn: &str) {
+        let mut gate = self.gate();
+        if let Some(at) = gate.withdrawn.iter().position(|marked| marked == turn) {
+            gate.withdrawn.remove(at);
+        }
+    }
+
     /// Stops the turn the user sees, at once and beside the actor.
     pub(super) fn interrupt(&self, relay: &dyn RequestRelay) -> Result<(), Failed> {
         let turn = {
             let mut gate = self.gate();
-            let known = gate.turn.clone();
-            let running = known.or_else(|| gate.sending.then(|| self.session.running_turn()).flatten().map(|turn| turn.id));
-            match running {
+            match self.running_in(&gate) {
                 Some(turn) => {
                     gate.interrupted = Some(turn.clone());
                     turn
