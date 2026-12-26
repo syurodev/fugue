@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -35,7 +36,8 @@ import (
 // The session principal of fugue-hostd (FUG-657) with the real
 // fugue-mcp-bridge: the scripted vendor attaches from inside its own session,
 // through the bridge and by itself. Only the Rust host is asked: the Go host
-// serves memory tools here and checks no peer on Attach.
+// checks no peer on Attach. What the tools answer is compared on both hosts in
+// contract_rust_memorytools_test.go.
 
 const (
 	contractSessionTools = "contract session tools"
@@ -69,12 +71,13 @@ func runSessionPrincipal(h *contractHost) {
 	want := []string{
 		"argv holds the token: false",
 		"bridge instructions: true",
-		"bridge tools: 0",
-		"bridge call: true the tool is not available to this session",
+		"bridge tools: 4",
+		"bridge call: false Workspace memory is empty.",
+		"bridge write: false true",
 		"attach: ok",
-		"list: ok 0",
+		"list: ok 4",
 		"instructions: true",
-		"call: not_found",
+		"call: ok true",
 		"vault: permission_denied: the session principal may not call this rpc",
 		"pending: permission_denied: the session principal may not call this rpc",
 		"hello on the session connection: permission_denied",
@@ -172,54 +175,93 @@ type bridgeReply struct {
 	} `json:"result"`
 }
 
-// isPreamble reports whether instructions are the fixed preamble of the hosts.
-func isPreamble(instructions string) bool {
-	return strings.HasPrefix(instructions, "Unverified (verified=false)") &&
-		strings.HasSuffix(instructions, "invalidate workspace memory.")
+// isInstructions reports whether instructions start with the fixed preamble of
+// the hosts and go on with the overview of a workspace.
+func isInstructions(instructions string) bool {
+	_, overview, found := strings.Cut(instructions, "invalidate workspace memory.\n\n")
+	return strings.HasPrefix(instructions, "Unverified (verified=false)") && found && overview != ""
 }
 
-// askThroughBridge runs the bridge as the vendor does: a child of its own
-// process, which inherits the token.
+// bridgeProcess is the bridge the vendor started, spoken to over its pipes.
+type bridgeProcess struct {
+	cmd   *exec.Cmd
+	in    io.WriteCloser
+	lines *bufio.Scanner
+}
+
+// startVendorBridge runs the bridge as the vendor does, a child of its own process
+// which inherits the token, and initializes it.
+func startVendorBridge(ctx context.Context, command string, args []string) (*bridgeProcess, bridgeReply, bool) {
+	cmd := exec.CommandContext(ctx, command)
+	cmd.Args = append(cmd.Args, args...)
+	in, inErr := cmd.StdinPipe()
+	out, outErr := cmd.StdoutPipe()
+	if inErr != nil || outErr != nil || cmd.Start() != nil {
+		return nil, bridgeReply{}, false
+	}
+	b := &bridgeProcess{cmd: cmd, in: in, lines: bufio.NewScanner(out)}
+	first := b.ask(1, `"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"fake-claude","version":"1.0"}}`)
+	return b, first, b.tell(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+}
+
+func (b *bridgeProcess) tell(message string) bool {
+	_, err := b.in.Write([]byte(message + "\n"))
+	return err == nil
+}
+
+func (b *bridgeProcess) request(id int, body string) bool {
+	return b.tell(`{"jsonrpc":"2.0","id":` + strconv.Itoa(id) + `,` + body + `}`)
+}
+
+// ask sends a request and returns its reply; the zero reply when there is none.
+func (b *bridgeProcess) ask(id int, body string) (reply bridgeReply) {
+	if !b.request(id, body) {
+		return reply
+	}
+	for b.lines.Scan() {
+		var got bridgeReply
+		if json.Unmarshal(b.lines.Bytes(), &got) == nil && got.ID == id {
+			return got
+		}
+	}
+	return reply
+}
+
+func (b *bridgeProcess) stop() bool {
+	return b.in.Close() == nil && b.cmd.Wait() == nil
+}
+
+func toolCallOf(name, arguments string) string {
+	return `"method":"tools/call","params":{"name":"` + name + `","arguments":` + arguments + `}`
+}
+
+func (r *bridgeReply) text() string {
+	if len(r.Result.Content) == 0 {
+		return ""
+	}
+	return r.Result.Content[0].Text
+}
+
+// askThroughBridge lists, reads and writes through the bridge.
 func askThroughBridge(command string, args []string) []string {
 	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	defer cancel()
-	bridge := exec.CommandContext(ctx, command)
-	bridge.Args = append(bridge.Args, args...)
-	in, inErr := bridge.StdinPipe()
-	out, outErr := bridge.StdoutPipe()
-	if inErr != nil || outErr != nil || bridge.Start() != nil {
+	bridge, first, ok := startVendorBridge(ctx, command, args)
+	if !ok {
 		return []string{"the bridge did not start"}
 	}
-	lines := bufio.NewScanner(out)
-	ask := func(request string) (reply bridgeReply) {
-		if _, err := in.Write([]byte(request + "\n")); err != nil {
-			return reply
-		}
-		for lines.Scan() {
-			var got bridgeReply
-			if json.Unmarshal(lines.Bytes(), &got) == nil && got.ID != 0 {
-				return got
-			}
-		}
-		return reply
-	}
-	first := ask(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"fake-claude","version":"1.0"}}}`)
-	if _, err := in.Write([]byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n")); err != nil {
-		return []string{"the bridge closed its input"}
-	}
-	listed := ask(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
-	called := ask(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"fugue_memory_get","arguments":{}}}`)
-	text := ""
-	if len(called.Result.Content) > 0 {
-		text = called.Result.Content[0].Text
-	}
-	if in.Close() != nil || bridge.Wait() != nil {
+	listed := bridge.ask(2, `"method":"tools/list"`)
+	read := bridge.ask(3, toolCallOf(memoryOverviewTool, "{}"))
+	written := bridge.ask(4, toolCallOf(memoryWriteTool, `{"op":"add","kind":"note","label":"through the bridge","summary":"s"}`))
+	if !bridge.stop() {
 		return []string{"the bridge did not end cleanly"}
 	}
 	return []string{
-		"bridge instructions: " + strconv.FormatBool(isPreamble(first.Result.Instructions)),
+		"bridge instructions: " + strconv.FormatBool(strings.HasPrefix(first.Result.Instructions, "Unverified (verified=false)")),
 		"bridge tools: " + strconv.Itoa(len(listed.Result.Tools)),
-		"bridge call: " + strconv.FormatBool(called.Result.IsError) + " " + text,
+		"bridge call: " + strconv.FormatBool(read.Result.IsError) + " " + read.text(),
+		"bridge write: " + strconv.FormatBool(written.Result.IsError) + " " +
+			strconv.FormatBool(strings.HasSuffix(written.text(), "revision=1 verified=false author=agent")),
 	}
 }
 
@@ -256,7 +298,7 @@ func askAsSession(socket, token string) []string {
 		count = len(listed.Msg.GetTools())
 	}
 	told, toldErr := tools.GetInstructions(ctx, connect.NewRequest(&sessiontoolsv1.GetInstructionsRequest{}))
-	_, callErr := tools.CallTool(ctx, connect.NewRequest(&sessiontoolsv1.CallToolRequest{Name: "fugue_memory_get"}))
+	read, callErr := tools.CallTool(ctx, connect.NewRequest(&sessiontoolsv1.CallToolRequest{Name: memoryOverviewTool}))
 	vaults := vaultv1connect.NewVaultServiceClient(hc, probeBaseURL)
 	_, vaultErr := vaults.GetStatus(ctx, connect.NewRequest(&vaultv1.GetStatusRequest{}))
 	asks := interactionv1connect.NewInteractionServiceClient(hc, probeBaseURL)
@@ -266,8 +308,8 @@ func askAsSession(socket, token string) []string {
 	return []string{
 		"attach: " + answeredWith(attachErr),
 		"list: " + answeredWith(listErr) + " " + strconv.Itoa(count),
-		"instructions: " + strconv.FormatBool(toldErr == nil && isPreamble(told.Msg.GetInstructions())),
-		"call: " + answeredWith(callErr),
+		"instructions: " + strconv.FormatBool(toldErr == nil && isInstructions(told.Msg.GetInstructions())),
+		"call: " + answeredWith(callErr) + " " + strconv.FormatBool(callErr == nil && strings.Contains(read.Msg.GetText(), "through the bridge")),
 		"vault: " + refusedWith(vaultErr),
 		"pending: " + refusedWith(pendingErr),
 		"hello on the session connection: " + answeredWith(helloErr),

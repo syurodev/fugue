@@ -38,8 +38,14 @@ impl Bridge {
     }
 
     /// Gives the start of `spec` a token of its own and this bridge. No tool is pre-approved.
-    pub(crate) fn equip(&self, tokens: &Arc<SessionTokens>, role: &str, spec: &mut StartSpec) -> Result<TokenGrant, Error> {
-        let (token, grant) = tokens.mint(&spec.session_id, role)?;
+    pub(crate) fn equip(
+        &self,
+        tokens: &Arc<SessionTokens>,
+        role: &str,
+        workspace_id: &str,
+        spec: &mut StartSpec,
+    ) -> Result<TokenGrant, Error> {
+        let (token, grant) = tokens.mint(&spec.session_id, role, workspace_id)?;
         spec.session_token = token;
         spec.bridge_binary.clone_from(&self.binary);
         spec.bridge_socket.clone_from(&self.socket);

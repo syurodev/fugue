@@ -190,9 +190,11 @@ impl VendorSessions {
         // Works from here on, as the bridge attaches while the vendor still starts. Every way
         // out of here before the session is installed drops the grant and so discards it.
         let grant = match &self.bridge {
-            Some(bridge) => {
-                Some(bridge.equip(&self.tokens, &info.role, &mut spec).map_err(|err| Failed::new(err.code(), "mint the session token"))?)
-            }
+            Some(bridge) => Some(
+                bridge
+                    .equip(&self.tokens, &info.role, &info.workspace_id, &mut spec)
+                    .map_err(|err| Failed::new(err.code(), "mint the session token"))?,
+            ),
             None => None,
         };
         // After the mint: a close up to here is seen now, and a later one revokes the token and

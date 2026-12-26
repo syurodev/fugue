@@ -238,6 +238,14 @@ fn a_request_past_the_limits_or_malformed_is_refused() {
     spec.detail.clear();
     spec.questions = vec![Question { id: "q".to_string(), question: "?".to_string(), ..Question::default() }; crate::MAX_QUESTIONS + 1];
     assert_eq!(code(host.owner.ensure(spec)), Code::InvalidArgument);
+    // A check of Fugue's own shows a detail on a confirm card alone, and a bounded one.
+    let mut spec = native("s1", "a1");
+    spec.detail = "x".repeat(crate::MAX_RELAYED_DETAIL_BYTES + 1);
+    assert_eq!(code(host.owner.ensure(spec)), Code::InteractionTextTooLarge);
+    let mut spec = native("s1", "a1");
+    (spec.kind, spec.detail, spec.offers) = (Kind::Question, "shown".to_string(), Vec::new());
+    spec.questions = vec![Question { id: "q".to_string(), question: "?".to_string(), ..Question::default() }];
+    assert_eq!(code(host.owner.ensure(spec)), Code::InvalidArgument);
     assert!(host.events().is_empty());
 }
 

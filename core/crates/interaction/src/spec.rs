@@ -35,8 +35,9 @@ pub(crate) fn validate(spec: &Spec, tags: Option<&dyn TagPolicy>) -> Result<(), 
     bounded(&spec.grant_scope_label, MAX_GRANT_LABEL_BYTES, "grant scope label")?;
     identifiers(spec)?;
     bounded_total(spec)?;
-    if !spec.detail.is_empty() && (!spec.relayed || spec.kind != Kind::Confirm) {
-        return Err(invalid("interaction detail is allowed only on relayed confirm requests"));
+    // A native confirm shows in it what it is about to write; the Go host allows it to a relayed one only.
+    if !spec.detail.is_empty() && spec.kind != Kind::Confirm {
+        return Err(invalid("interaction detail is allowed only on confirm requests"));
     }
     if spec.relayed {
         return relayed(spec);
@@ -156,6 +157,7 @@ fn confirm(spec: &Spec, tags: Option<&dyn TagPolicy>) -> Result<(), Error> {
     if !spec.options.is_empty() {
         return Err(invalid("confirm interaction must not carry selection options"));
     }
+    bounded(&spec.detail, MAX_RELAYED_DETAIL_BYTES, "detail")?;
     if spec.offers.is_empty() {
         return Err(invalid("confirm interaction requires at least one offered outcome"));
     }

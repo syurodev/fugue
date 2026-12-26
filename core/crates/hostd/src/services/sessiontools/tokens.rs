@@ -23,6 +23,15 @@ pub(crate) struct SessionBinding {
     run: u64,
     pub(crate) session_id: String,
     pub(crate) role: String,
+    /// The workspace the start was for; what stands in until the session is recorded.
+    pub(crate) workspace_id: String,
+}
+
+impl SessionBinding {
+    /// `key` as a grant of this run alone: a later run of the session never matches it.
+    pub(crate) fn scoped(&self, key: &str) -> String {
+        format!("{key}/run-{}", self.run)
+    }
 }
 
 struct Entry {
@@ -89,7 +98,7 @@ impl SessionTokens {
     }
 
     /// The token of a new run of `session_id`. After [`Self::revoke_all`] it never works.
-    pub(crate) fn mint(self: &Arc<Self>, session_id: &str, role: &str) -> Result<(Secret<String>, TokenGrant), Error> {
+    pub(crate) fn mint(self: &Arc<Self>, session_id: &str, role: &str, workspace_id: &str) -> Result<(Secret<String>, TokenGrant), Error> {
         let mut raw = vec![0u8; TOKEN_BYTES];
         let filled = self.random.fill(&mut raw);
         // Moved, not copied: wiped on drop, also when the source failed half way.
@@ -107,7 +116,8 @@ impl SessionTokens {
         state.runs += 1;
         let run = state.runs;
         if !state.stopped {
-            let binding = SessionBinding { run, session_id: session_id.to_owned(), role: role.to_owned() };
+            let (session_id, role, workspace_id) = (session_id.to_owned(), role.to_owned(), workspace_id.to_owned());
+            let binding = SessionBinding { run, session_id, role, workspace_id };
             state.entries.push(Entry { binding, hash, ends: watch::Sender::new(()) });
         }
         Ok((token, TokenGrant { tokens: Arc::clone(self), run }))
