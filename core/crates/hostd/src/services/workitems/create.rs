@@ -210,6 +210,7 @@ mod tests {
         live.take_snapshot();
         // One poll, and the caller is gone.
         assert!(create(Arc::clone(&work), request.clone()).now_or_never().is_none());
+        assert_eq!(host.core.work_items.len(), 1, "the host waits for it before it closes the store");
         // Only bounds a hang: the event is what is waited for.
         let Ok(Some(made)) = tokio::time::timeout(Duration::from_secs(30), live.next()).await else {
             panic!("the creation did not run on");
