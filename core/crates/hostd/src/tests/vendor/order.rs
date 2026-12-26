@@ -156,3 +156,27 @@ async fn a_session_that_is_not_ready_takes_no_control() {
     assert_eq!(refused.code, Code::VendorSessionState);
     host.stop().await;
 }
+
+// One thread: the steps below rely on it.
+#[tokio::test]
+async fn a_change_asked_of_a_run_that_has_ended_is_not_sent_to_the_next_one() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    host.report_handle(&session).await;
+    host.vendor.control_gate.hold();
+    let change = |command: &'static str, mode: &'static str| {
+        let (service, id) = (Arc::clone(&host.service), session.clone());
+        tokio::spawn(async move { service.set_mode_command(command, &id, mode).await })
+    };
+    let first = change("mode-1", "auto");
+    host.vendor.control_gate.entered.notified().await;
+    let second = change("mode-2", "plan");
+    settle(&host, &session).await;
+    host.service.close_command("close-1", &session).await.unwrap();
+    host.service.resume_command("resume-1", &session, host.target()).await.unwrap();
+    host.vendor.control_gate.release();
+    assert!(first.await.unwrap().is_err());
+    assert_eq!(second.await.unwrap().unwrap_err().code, Code::VendorSessionNotFound);
+    assert_eq!(host.vendor.controls(), ["mode auto"]);
+    host.stop().await;
+}
