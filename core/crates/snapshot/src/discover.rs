@@ -10,6 +10,7 @@ use tokio::time::timeout;
 
 use crate::error::{self, Result};
 use crate::exclude::is_denied;
+use crate::looks::Look;
 use crate::repo::{project_key, Cancel};
 use crate::safefs::Tree;
 use crate::turns::Turns;
@@ -43,25 +44,28 @@ impl Turns {
     /// denied and the protected directories are not entered, and linked working trees and bare
     /// repositories are left out.
     pub async fn nested_repositories(&self, root: &Path, bounds: NestedBounds) -> Result<NestedRepositories> {
-        let (_, real) = project_key(root)?;
-        if real != root || self.store.protected().covers(&real) {
-            return Err(error::invalid("the project cannot be searched"));
-        }
         let limits = self.store.limits();
         let entries = limits.max_files.saturating_mul(2);
         let bounds = Bounds { entries, depth: bounds.depth, repositories: bounds.repositories, refuse_special: false };
-        let cap = limits.turn_cap;
         // Dropped with the call, so that the walk ends too.
         let cancel = Cancel::new();
-        let (stop, protected) = (Arc::clone(&cancel.0), Arc::clone(self.store.protected()));
-        let job = tokio::task::spawn_blocking(move || {
-            let tree = Tree::open(&real).map_err(|err| error::io("open the project", &err))?;
-            let prune = |dir: &[u8]| is_denied(dir) || protected.covers(&real.join(OsStr::from_bytes(dir)));
-            let found = walk(&tree, &real, &prune, bounds, &stop)?;
-            let paths = found.repositories.iter().map(|repository| real.join(OsStr::from_bytes(&repository.path))).collect();
-            Ok(NestedRepositories { paths, truncated: found.truncated })
-        });
-        let searched = timeout(cap, job).await.map_err(|_| error::timed_out("the search for repositories"))?;
-        searched.map_err(|_| error::internal("the search for repositories stopped"))?
+        let stop = Arc::clone(&cancel.0);
+        let search = async {
+            let protected = self.store.protected(&[root]).await?;
+            let named = root.to_path_buf();
+            let walked = self.store.looks().run(Look::Search, root, move || {
+                let (_, real) = project_key(&named)?;
+                if real != named || protected.covers(&real) || protected.blind(&real) {
+                    return Err(error::invalid("the project cannot be searched"));
+                }
+                let tree = Tree::open(&real).map_err(|err| error::io("open the project", &err))?;
+                let prune = |dir: &[u8]| is_denied(dir) || protected.hides(&real, &real.join(OsStr::from_bytes(dir)));
+                let found = walk(&tree, &real, &prune, bounds, &stop)?;
+                let paths = found.repositories.iter().map(|repository| real.join(OsStr::from_bytes(&repository.path))).collect();
+                Ok(NestedRepositories { paths, truncated: found.truncated })
+            });
+            walked.await?
+        };
+        timeout(limits.turn_cap, search).await.map_err(|_| error::timed_out("the search for repositories"))?
     }
 }

@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use fugue_platform::clock::Clock;
 use fugue_platform::errcode::{Code, Error};
@@ -161,9 +161,9 @@ impl Turns {
         Pin { id, session: session.to_owned(), created: self.clock.now(), roots: Vec::new(), missing: Vec::new(), holders: Vec::new() }
     }
 
-    /// What the commands of one call are given.
-    async fn context(&self) -> Result<Context> {
-        let mut context = self.store.context().await?;
+    /// What the commands of one call on `roots` are given.
+    async fn context(&self, roots: &[&Path]) -> Result<Context> {
+        let mut context = self.store.context(roots).await?;
         context.baselines = Arc::clone(&self.baselines);
         context.check_within = Some(self.store.limits().turn_cap / 4);
         Ok(context)
@@ -171,12 +171,13 @@ impl Turns {
 
     /// Primes the shadow indexes of `roots`, so the first turn's start is incremental.
     pub async fn warm(&self, roots: &[Root]) -> Result<()> {
-        let mut context = self.context().await?;
+        // Far longer than a turn's cap, as priming is what takes a large directory long.
+        let deadline = Instant::now() + self.store.limits().turn_cap.saturating_mul(WARM_CAPS);
+        let paths: Vec<&Path> = roots.iter().map(|root| root.path.as_path()).collect();
+        let mut context = timeout_at(deadline, self.context(&paths)).await.map_err(|_| error::timed_out("the priming"))??;
         context.check_within = None;
         let (id, _pending) = self.new_id()?;
         let mut pin = self.pin(id, "");
-        // Far longer than a turn's cap, as priming is what takes a large directory long.
-        let deadline = Instant::now() + self.store.limits().turn_cap.saturating_mul(WARM_CAPS);
         let failure = self.capture_all(&context, roots, &mut pin, How::Warm(deadline)).await;
         let holders = pin.holders.clone();
         drop(pin);
@@ -188,11 +189,18 @@ impl Turns {
     /// recorded in time is left out and the turn's item says partial; with none recorded this
     /// fails, and the turn goes on without a diff.
     pub async fn begin(&self, session: &str, roots: &[Root]) -> Result<String> {
+        self.begin_within(session, roots, self.store.limits().turn_cap).await
+    }
+
+    /// [`Turns::begin`] for a caller that spent part of the turn cap before, as on the search for
+    /// the repositories: `left` is what remains of it.
+    pub async fn begin_within(&self, session: &str, roots: &[Root], left: Duration) -> Result<String> {
         if session.is_empty() || roots.is_empty() {
             return Err(error::invalid("a turn snapshot needs a session and a directory"));
         }
-        let deadline = Instant::now() + self.store.limits().turn_cap;
-        let context = timeout_at(deadline, self.context()).await.map_err(|_| error::timed_out("the turn snapshot"))??;
+        let deadline = Instant::now() + left.min(self.store.limits().turn_cap);
+        let paths: Vec<&Path> = roots.iter().map(|root| root.path.as_path()).collect();
+        let context = timeout_at(deadline, self.context(&paths)).await.map_err(|_| error::timed_out("the turn snapshot"))??;
         let (id, _pending) = self.new_id()?;
         let mut pin = self.pin(id.clone(), session);
         let failure = self.capture_all(&context, roots, &mut pin, How::Turn(deadline)).await;
@@ -216,7 +224,7 @@ impl Turns {
         drop(pin);
     }
 
-    /// Marks a turn as open on its directories, for the overlap of sessions.
+    /// Marks a turn as open on its directories, canonical paths, for the overlap of sessions.
     pub fn track<P: AsRef<Path>>(&self, session: &str, turn: &str, dirs: &[P]) {
         self.overlaps.begin(dirs, session, turn);
     }

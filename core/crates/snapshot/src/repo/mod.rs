@@ -16,8 +16,10 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use sha2::{Digest, Sha256};
+use tokio::sync::watch;
 
 pub use capture::Captured;
 pub(crate) use capture::{Cancel, Context};
@@ -67,10 +69,21 @@ pub fn project_key(work_tree: &Path) -> Result<(String, PathBuf)> {
     Ok((sum.iter().take(12).map(|byte| format!("{byte:02x}")).collect(), real))
 }
 
+/// The priming of a directory has its repository.
+pub(crate) struct Priming<'a>(&'a watch::Sender<bool>);
+
+impl Drop for Priming<'_> {
+    fn drop(&mut self) {
+        self.0.send_replace(false);
+    }
+}
+
 pub(crate) struct Repo {
     pub(crate) work_tree: PathBuf,
     pub(crate) git_dir: PathBuf,
     gate: Arc<tokio::sync::Mutex<()>>,
+    /// True while the priming of the directory has the repository.
+    priming: Arc<watch::Sender<bool>>,
     ready: AtomicBool,
     /// The tree of the index as it is now, when it was written since the last change.
     pub(crate) last_tree: Mutex<Option<String>>,
@@ -93,6 +106,7 @@ impl Repo {
             work_tree,
             git_dir,
             gate: Arc::default(),
+            priming: Arc::new(watch::Sender::new(false)),
             ready: AtomicBool::new(false),
             last_tree: Mutex::new(None),
             holds: AtomicUsize::new(0),
@@ -106,7 +120,26 @@ impl Repo {
 
     /// The same shadow repository, with the same turn-taking, for a work tree.
     pub(crate) fn of(&self, work_tree: PathBuf) -> Self {
-        Self { gate: Arc::clone(&self.gate), ..Self::new(work_tree, self.git_dir.clone()) }
+        Self { gate: Arc::clone(&self.gate), priming: Arc::clone(&self.priming), ..Self::new(work_tree, self.git_dir.clone()) }
+    }
+
+    /// Says that the priming has the repository, until the guard goes.
+    pub(crate) fn priming(&self) -> Priming<'_> {
+        self.priming.send_replace(true);
+        Priming(&self.priming)
+    }
+
+    /// Ends once one priming has had the repository for `limit`, counted from now or from when it
+    /// got it. One that ends sooner is not waited out.
+    pub(crate) async fn primed_for(&self, limit: Duration) {
+        let mut priming = self.priming.subscribe();
+        loop {
+            // The sender lives as long as `self`.
+            let _ = priming.wait_for(|priming| *priming).await;
+            if tokio::time::timeout(limit, priming.wait_for(|priming| !*priming)).await.is_err() {
+                return;
+            }
+        }
     }
 
     /// Waits for the repository and clears what a killed git left: one git at a time works on it,
@@ -150,6 +183,18 @@ impl Repo {
             Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(error::io("remove the shadow repository", &err)),
             _ => Ok(()),
         }
+    }
+
+    /// [`Repo::discard`] off the async threads: a shadow repository may be large. The lease goes
+    /// with it, so nothing works on the repository before the removal ended, also when the caller
+    /// is gone.
+    pub(crate) async fn discard_off(self: &Arc<Self>, lease: &Lease) -> Result<()> {
+        let (repo, lease) = (Arc::clone(self), Arc::clone(lease));
+        let removal = tokio::task::spawn_blocking(move || {
+            let _lease = lease;
+            repo.discard()
+        });
+        removal.await.map_err(|_| error::internal("removing the shadow repository stopped"))?
     }
 
     #[cfg(test)]

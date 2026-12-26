@@ -15,11 +15,9 @@ struct Turn {
 #[derive(Default)]
 pub struct Overlaps(Mutex<HashMap<PathBuf, HashMap<Turn, bool>>>);
 
-/// The key of a directory: its real path, else the path cleaned of `.` and `..`.
+/// The key of a directory: its path cleaned of `.` and `..`. The file system is not asked: the
+/// callers name real paths, and a hung mount must not hold the one who marks a turn.
 fn key(dir: &Path) -> PathBuf {
-    if let Ok(real) = std::fs::canonicalize(dir) {
-        return real;
-    }
     let mut out = PathBuf::new();
     for part in dir.components() {
         match part {

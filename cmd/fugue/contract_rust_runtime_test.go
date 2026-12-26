@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -60,6 +61,10 @@ func contractVendorLine(line string, holding *bool) bool {
 		probeSessionTools()
 		emitFailureUXText("probed")
 		emitFailureUXLine(`{"type":"result","subtype":"success","is_error":false,"result":"probed` + ended)
+	case strings.Contains(line, contractEdit):
+		editContractRepo()
+		emitFailureUXText("edited")
+		emitFailureUXLine(`{"type":"result","subtype":"success","is_error":false,"result":"edited` + ended)
 	case strings.Contains(line, contractHold):
 		*holding = true
 	default:
@@ -75,6 +80,7 @@ func vendorCases() []contractCase {
 		{name: "a vendor session", seed: seedVendor, run: runVendorSession, stored: goView},
 		{name: "vendor control refusals", seed: seedVendor, run: runVendorControlRefusals},
 		{name: "vendor controls", seed: seedFlag(flagControls), run: runVendorControls, stored: goView},
+		{name: "a turn that changes files", seed: seedTurnRepo, run: runTurnChanges, stored: goView},
 	}
 }
 
@@ -109,6 +115,14 @@ func seedVendor(t *testing.T, dataDir string) {
 	// auth is not an argument of the fake: it would run the tests.
 	script := "#!/bin/sh\nif [ \"$1\" = auth ]; then exit 1; fi\nexec " + strconv.Quote(exe) + " \"$@\"\n"
 	testutil.WriteExecutable(t, filepath.Join(home, "b", "claude"), []byte(script))
+	// The Go host finds git on its PATH only, so the turns of both hosts get it there.
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(git, filepath.Join(home, "b", "git")); err != nil {
+		t.Fatal(err)
+	}
 	if err := syscall.Mkfifo(filepath.Join(home, initReleasePipe), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -119,6 +119,7 @@ impl Actor {
         "fugue".clone_into(&mut started.turn_origin);
         next.kind.as_str().clone_into(&mut started.state);
         if self.append(started).await.is_err() {
+            self.host.snapshots.discard(&self.info.id, baseline).await;
             self.live.gate().turn = None;
             self.live.request_close(CloseReason::ActorFailure);
             return Ok(Err(unrecorded()));
@@ -149,13 +150,20 @@ impl Actor {
         }
     }
 
-    /// Takes the start snapshot within its cap and logs how long it took.
+    /// Takes the start snapshot within its cap and logs how long it took. A stop or a close ends
+    /// the wait: the message is then not sent, so nothing needs its start.
     pub(super) async fn baseline(&self) -> Option<String> {
         let started = Instant::now();
-        let taken = tokio::time::timeout(SNAPSHOT_CAP, self.host.snapshots.begin(&self.info.id, &self.cwd)).await;
-        let line = format!("vendor turn start snapshot elapsed_ms={} timed_out={}", started.elapsed().as_millis(), taken.is_err());
+        let begin = tokio::time::timeout(SNAPSHOT_CAP, self.host.snapshots.begin(&self.info.id, &self.cwd));
+        let taken = tokio::select! {
+            biased;
+            () = self.live.send_given_up() => None,
+            taken = begin => Some(taken),
+        };
+        let timed_out = matches!(taken, Some(Err(_)));
+        let line = format!("vendor turn start snapshot elapsed_ms={} timed_out={timed_out}", started.elapsed().as_millis());
         self.log(LogLevel::Info, &line);
-        taken.ok().flatten()
+        taken.and_then(Result::ok).flatten()
     }
 
     /// The last checks, then the vendor. A stop or a lock seen here keeps the message back.

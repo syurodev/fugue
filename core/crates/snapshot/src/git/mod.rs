@@ -327,4 +327,4 @@ async fn collect(mut running: Running, input: Option<&[u8]>, max: usize, also: i
     Ok(out)
 }
 
-pub(crate) use user::user_files;
+pub(crate) use user::{harmless, user_files};

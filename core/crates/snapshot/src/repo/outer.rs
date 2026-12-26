@@ -18,6 +18,7 @@ use super::Context;
 use crate::error::{self, Result};
 use crate::exclude::open_dirs;
 use crate::git::{Lease, Target};
+use crate::looks::Look;
 
 /// The bounds of one rules file from above the work tree: over the first one the snapshot says it
 /// is incomplete, over the second it is refused, as git holds the whole file in memory.
@@ -188,8 +189,8 @@ impl Outer {
     /// ignores the whole tree (a repository of dot files) is not taken as its repository.
     pub(crate) async fn read(context: &Context, lease: &Lease, shadow: &Path, work_tree: &Path, cache: &IndexCache) -> Result<Self> {
         let (tree, protected) = (work_tree.to_path_buf(), Arc::clone(&context.protected));
-        let found = blocking(move || Ok(enclosing(&tree, &protected))).await?;
-        let mut outer = Self::of(context, lease, shadow, found, cache).await?;
+        let found = context.looks.run(Look::Read, work_tree, move || enclosing(&tree, &protected)).await?;
+        let mut outer = Self::of(context, lease, shadow, work_tree, found, cache).await?;
         if outer.enclosing.prefix.is_empty() {
             return Ok(outer);
         }
@@ -198,7 +199,7 @@ impl Outer {
             let base = &outer.enclosing.base;
             let home = Some(base) == context.home.as_ref() || base.parent().is_none();
             if home {
-                return Self::of(context, lease, shadow, Enclosing::none(work_tree), cache).await;
+                return Self::of(context, lease, shadow, work_tree, Enclosing::none(work_tree), cache).await;
             }
             // With nothing tracked in it, the directory is not part of that repository, but the
             // rules there still name what is secret: they are asked as if it were the top.
@@ -213,12 +214,13 @@ impl Outer {
         Ok(outer)
     }
 
-    async fn of(context: &Context, lease: &Lease, shadow: &Path, found: Enclosing, cache: &IndexCache) -> Result<Self> {
+    async fn of(context: &Context, lease: &Lease, shadow: &Path, work_tree: &Path, found: Enclosing, cache: &IndexCache) -> Result<Self> {
         let rules = shadow.join("rules");
         let (dir, extra, global) = (rules.clone(), context.limits.extra_excludes.clone(), context.git.excludes.clone());
-        let (found, (hash, odd)) = blocking(move || set_up(&dir, &found, &extra, &global).map(|sum| (found, sum))).await?;
+        let set = move || set_up(&dir, &found, &extra, &global).map(|sum| (found, sum));
+        let (found, (hash, odd)) = context.looks.run(Look::Read, work_tree, set).await??;
         let mut outer = Self { incomplete: found.unknown || odd, enclosing: found, listed: Listed::default(), hash, rules };
-        match outer.list(context, lease, cache).await {
+        match outer.list(context, lease, work_tree, cache).await {
             Ok(listed) => {
                 outer.incomplete |= listed.closed;
                 outer.listed = listed;
@@ -230,17 +232,20 @@ impl Outer {
     }
 
     /// The files the user's index tracks below the work tree.
-    async fn list(&self, context: &Context, lease: &Lease, cache: &IndexCache) -> Result<Listed> {
+    async fn list(&self, context: &Context, lease: &Lease, work_tree: &Path, cache: &IndexCache) -> Result<Listed> {
         let Some(git_dir) = self.enclosing.git_dir.clone() else { return Ok(Listed::default()) };
         let index = git_dir.join("index");
         let failed = |err: std::io::Error| error::io("look at the index", &err);
-        let Some(key) = index_key(&index).map_err(failed)? else { return Ok(Listed::default()) };
+        let looked = index.clone();
+        let Some(key) = context.looks.run(Look::Read, work_tree, move || index_key(&looked)).await?.map_err(failed)? else {
+            return Ok(Listed::default());
+        };
         let held = cache.lock().unwrap_or_else(PoisonError::into_inner).clone();
         if let Some((_, _, listed)) = held.filter(|(was, at, _)| *was == key && at == &index) {
             return Ok(listed);
         }
         let rules = self.rules.clone();
-        blocking(move || copy_index(&git_dir, &rules)).await?;
+        context.looks.run(Look::Read, work_tree, move || copy_index(&git_dir, &rules)).await??;
         let prefix = &self.enclosing.prefix;
         let mut args: Vec<OsString> = ["-z", "--stage"].iter().map(Into::into).collect();
         if !prefix.is_empty() {

@@ -1,5 +1,5 @@
 //! The runtime as the host builds it: the Claude adapter over the host's environment, the
-//! workspace service for the working directory, the approvals, and the seam of FUG-622 closed.
+//! workspace service for the working directory, and the approvals.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ use fugue_transcript::Redactor;
 use fugue_vault::Vault;
 use fugue_vendor_contract::Accounts;
 
-use super::{NoSnapshots, Ports, SessionWorkspaces, VendorSessions};
+use super::{Ports, SessionWorkspaces, TurnSnapshots, VendorSessions};
 use crate::config::LogLevel;
 use crate::events::EventHub;
 use crate::log::HostLogger;
@@ -40,6 +40,8 @@ pub(crate) struct Host<'a> {
     /// Where the host's processes run, which a forced exit kills.
     pub(crate) processes: ProcessHost,
     pub(crate) accounts: &'a Arc<Accounts>,
+    /// The turn snapshots, `services::snapshots` in the running host.
+    pub(crate) snapshots: Arc<dyn TurnSnapshots>,
     /// Where a model listing runs: a directory with no project in it.
     pub(crate) listing_dir: PathBuf,
     /// Where what a vendor asks goes.
@@ -71,7 +73,21 @@ fn adapter(
 
 /// Recovers what the previous host left and returns the runtime.
 pub(crate) async fn open(host: Host<'_>) -> Result<Arc<VendorSessions>, String> {
-    let Host { workspaces, crash_point, vault, transcripts, hub, logger, processes, accounts, approvals, listing_dir, socket, env } = host;
+    let Host {
+        workspaces,
+        crash_point,
+        vault,
+        transcripts,
+        hub,
+        logger,
+        processes,
+        accounts,
+        snapshots,
+        approvals,
+        listing_dir,
+        socket,
+        env,
+    } = host;
     let bridge = Bridge::of_this_host(socket);
     if bridge.is_none() {
         logger.log(LogLevel::Warn, "fugue-mcp-bridge is not beside this host: vendor sessions start without Fugue tools");
@@ -87,7 +103,7 @@ pub(crate) async fn open(host: Host<'_>) -> Result<Arc<VendorSessions>, String> 
         adapter: Arc::new(adapter(processes.clone(), env, transcripts, Arc::clone(&ids), listing_dir)),
         processes,
         ids,
-        snapshots: Arc::new(NoSnapshots),
+        snapshots,
         relay: approvals.relay(),
         accounts: Arc::clone(accounts),
         bridge,

@@ -209,6 +209,7 @@ impl Actor {
     /// The close that was asked for.
     async fn closed(&mut self, reason: CloseReason, proof: Result<StopProof, Error>) -> Result<(), Fault> {
         self.note_stop(&proof);
+        self.end_together();
         // Closed before its resume began: the store says closed already, and nothing ran.
         if self.state.kind == SessionState::Closed {
             self.finished = true;
@@ -246,6 +247,7 @@ impl Actor {
         // Stopped first: only a stopped process has an exit code and a complete stderr tail.
         let proof = self.live.session.close(reason).await;
         self.note_stop(&proof);
+        self.end_together();
         let proved = tree_gone(&proof);
         let next = if self.state.kind == SessionState::Detached { None } else { Some(self.next_state(FactKind::ProcessExited, None)?) };
         let exit_code = self.exit_notice().await;
@@ -349,6 +351,7 @@ impl Actor {
         self.live.revoke_token();
         let proof = self.live.session.close(CloseReason::HostStop).await;
         self.note_stop(&proof);
+        self.end_together();
         // A write may have committed and still failed here, after it: the journal is asked, or
         // nothing below would be accepted.
         match self.host.transcripts.records().snapshot(&self.info.id).await {

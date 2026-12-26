@@ -72,6 +72,32 @@ async fn a_delivery_past_its_limit_revokes_before_it_stops_the_vendor() {
     host.stop().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_is_snapshotted_at_its_end_with_the_token_dead_and_the_vendor_stopped() {
+    for exits in [false, true] {
+        let host = Host::start().await;
+        let (session, token) = started(&host, "start-1", PID).await;
+        host.send("send-1", &session, "x").await.unwrap();
+        host.snapshots.end_gate.hold();
+        let close = if exits {
+            host.vendor.crash();
+            None
+        } else {
+            let (service, id) = (Arc::clone(&host.service), session.clone());
+            Some(tokio::spawn(async move { service.close_command("close-1", &id).await }))
+        };
+        host.snapshots.end_gate.entered.notified().await;
+        assert_eq!(host.service.tokens().verify(&token), None, "exits={exits}");
+        assert_eq!(host.vendor.closes.load(Ordering::SeqCst), 1, "snapshotted while the vendor runs: exits={exits}");
+        host.snapshots.end_gate.release();
+        if let Some(close) = close {
+            assert!(close.await.unwrap().unwrap());
+        }
+        host.until(&session, of("VendorSessionClosed")).await;
+        host.stop().await;
+    }
+}
+
 /// Two running sessions, of the peers `PID` and `OTHER_PID`, with the output of the first held.
 async fn two(host: &Host) -> ([String; 2], [Secret<String>; 2], tokio::sync::mpsc::UnboundedSender<fugue_vendor_contract::Observation>) {
     let (first, first_token) = started(host, "start-1", PID).await;
@@ -156,6 +182,7 @@ async fn a_close_while_a_resume_starts_is_honoured() {
     for (detached, no_bridge) in [(false, false), (true, false), (false, true)] {
         let case = format!("detached={detached} no_bridge={no_bridge}");
         let (host, session, _dead) = stopped_session(Parts { no_bridge, ..Parts::default() }, detached).await;
+        let pinned = host.snapshots.calls();
         host.vendor.start_gate.hold();
         let resuming = resume(&host, "resume-1", &session);
         host.vendor.start_gate.entered.notified().await;
@@ -171,6 +198,7 @@ async fn a_close_while_a_resume_starts_is_honoured() {
         assert_eq!(host.vendor.closes.load(Ordering::SeqCst), closes + 1, "the new process was not stopped");
         assert_eq!(host.state(&session).await, "closed", "{case}");
         assert!(host.service.registry().resuming.is_empty(), "{case}");
+        assert_eq!(host.snapshots.calls(), pinned, "a refused resume holds a snapshot: {case}");
         // Nothing of the refused start is left in the way of the next one.
         assert!(resume(&host, "resume-2", &session).await.unwrap().is_ok(), "{case} log={}", host.log());
         host.stop().await;
@@ -183,7 +211,7 @@ async fn a_close_before_the_resume_minted_its_token_is_honoured() {
     for (detached, by_send) in [(false, false), (true, false), (false, true)] {
         let case = format!("detached={detached} by_send={by_send}");
         let (host, session, _dead) = stopped_session(Parts::default(), detached).await;
-        let spawned = host.vendor.specs.lock().unwrap().len();
+        let (spawned, pinned) = (host.vendor.specs.lock().unwrap().len(), host.snapshots.calls());
         let held = host.service.reserving.lock().await;
         let asked = if by_send {
             let (service, id) = (Arc::clone(&host.service), session.clone());
@@ -204,6 +232,7 @@ async fn a_close_before_the_resume_minted_its_token_is_honoured() {
         assert!(host.service.live(&session).is_none(), "{case}");
         assert_eq!(host.state(&session).await, "closed", "{case}");
         assert!(host.service.registry().resuming.is_empty(), "{case}");
+        assert_eq!(host.snapshots.calls(), pinned, "a refused resume holds a snapshot: {case}");
         assert!(resume(&host, "resume-2", &session).await.unwrap().is_ok(), "{case} log={}", host.log());
         host.stop().await;
     }

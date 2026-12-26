@@ -296,10 +296,11 @@ async fn maintenance_removes_shadows_that_are_not_wanted() {
     write(&gone, "x", "1\n");
     write(&big, "x", "1\n".repeat(5000));
     let limits = Limits { max_project_bytes: 1, ..Limits::default() };
-    let (turns, _) = fx.turns_with(fx.config(limits).await).await;
+    let (turns, clock) = fx.turns_with(fx.config(limits).await).await;
     let id = turns.begin("s", &[Root::single(&big)]).await.unwrap();
     turns.warm(&[Root::single(&gone)]).await.unwrap();
     std::fs::remove_dir_all(&gone).unwrap();
+    clock.advance(Duration::from_secs(8 * 24 * 60 * 60));
     // A held snapshot keeps its shadow even over the ceiling.
     let report = turns.maintain().await.unwrap();
     assert_eq!((report.removed.len(), report.packed.len()), (1, 1));

@@ -298,6 +298,7 @@ impl VendorSessions {
         }
         // A new process: what was in doubt about the previous one no longer matters.
         self.forget_doubt(&info.id);
+        self.snapshots.attach(&info.id, &cwd);
         let mut actor = Actor::new(Arc::clone(self), Arc::clone(&live), info, cwd);
         if let Launch::Resume { stored_turns, .. } = why {
             // A turn the store holds must not be started again, so it counts as closed.

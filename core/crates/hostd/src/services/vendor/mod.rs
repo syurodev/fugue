@@ -5,8 +5,8 @@
 //!
 //! Served: the probe, start, send, steer, interrupt, close, resume, list, the session tree, the
 //! `vendor-sessions` topic, the live controls, the composer's reads, and a vendor's permission
-//! requests and questions, taken to the user through `services::interaction`. Turn snapshots are
-//! not (FUG-622).
+//! requests and questions, taken to the user through `services::interaction`. The changes of a turn
+//! are taken by `services::snapshots`.
 
 mod activity;
 mod actor;
@@ -71,9 +71,9 @@ use fugue_vendorstore::Session as Record;
 
 pub(crate) use boot::{open, Host, STOP_LIMIT};
 pub(crate) use dirs::{SessionWorkspaces, Unread};
+pub(crate) use ports::{AnswerGate, Asking, Decided, RequestRelay, TurnSnapshots};
 #[cfg(test)]
-pub(crate) use ports::RefuseAll;
-pub(crate) use ports::{AnswerGate, Asking, Decided, NoSnapshots, RequestRelay, TurnSnapshots};
+pub(crate) use ports::{NoSnapshots, RefuseAll};
 pub(crate) use rpc::routes;
 pub(crate) use tree::PendingRequests;
 pub(crate) use view::go_json;
