@@ -41,8 +41,11 @@ async fn a_host_that_stops_closes_its_live_sessions() {
     host.service.close(Duration::from_secs(10)).await;
     let row = host.transcripts.records().snapshot(&session).await.unwrap();
     assert_eq!((row.state.as_str(), row.close_reason.as_str(), row.stop_proof.as_str()), ("closed", "host_stop", "proved"));
+    // Cut off, not stopped by the user: the banner of the session says that it may not have
+    // finished.
     let ended = host.journal(&session).await.into_iter().find(of("VendorTurnEnded")).unwrap();
-    assert_eq!(ended.metadata.outcome, "interrupted");
+    assert_eq!(ended.metadata.outcome, "unknown");
+    assert_eq!(host.transcripts.records().last_turn_outcome(&session).await.unwrap(), "unknown");
     // Nothing starts afterwards.
     assert!(host.service.start_command("start-2", "claude", host.target()).await.is_err());
     host.stop().await;

@@ -116,6 +116,9 @@ Changed:
   named in a turn's footer (FUG-660, ADR 0018).
 - The footer of a turn the vendor started by itself names no duration: the turn is known from its first output on, so
   the time would be far short. The Go host names it (FUG-660, ADR 0018).
+- A call marked unknown reads "No result for", never as done: it may have run. It offers nothing to answer, and a fold
+  that holds it says how many have no result. The note the Claude adapter records when the CLI answers a late steer in a
+  turn of its own draws nothing. The Go host labels the call as if it was done and shows the note (FUG-666).
 - The delta publisher paces on `tokio::time` and runs as a task of the platform supervisor.
 - The time zone of row labels is an injected `Zone`; without one, the labels are in UTC, as in Go.
 - What the shared readers already know of other vendors and features stays, so they plug in later: the
@@ -724,6 +727,8 @@ Differences from the Go host:
   Go host steers into whatever runs when its turn comes, stopped or not.
 - A steered message the vendor took is stored as a row of that turn, as a sent one is; the Go host stores none. A message
   cancelled from the vendor's queue afterwards keeps its row (FUG-660, ADR 0018).
+- A turn that the stop of the host cuts off ends `unknown`, also when the stop of the vendor's process was proved, so the
+  banner says that it may not have finished. The close of the Go host records `interrupted` for a proved stop (FUG-666).
 - A tool call still pending or running when its process is gone (close, exit, failure, stop of the host, at the start of
   the host after a crash, and at the resume for what an earlier run left) is marked unknown, as runs of subagents and their
   calls are. The start of the host settles only sessions whose old process tree it confirmed gone, never one in doubt. A

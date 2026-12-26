@@ -291,10 +291,15 @@ pub fn is_empty_reasoning(item: &RowItem) -> bool {
         && item.meta.duration_millis <= 0
 }
 
-/// An item that draws nothing: token usage, quota windows and the diff of a turn that changed no
-/// file. Like an empty thought it must not close a group.
+/// The vendor answered a steered message in a turn of its own. The answer stands under the message,
+/// so there is nothing to tell the user.
+const CODE_LATE_STEER: &str = "late_steer";
+
+/// An item that draws nothing: token usage, quota windows, the diff of a turn that changed no
+/// file and the note of a late steer. Like an empty thought it must not close a group.
 pub(crate) fn is_invisible(item: &RowItem) -> bool {
     match item.kind {
+        Kind::Notice => item.meta.code == CODE_LATE_STEER,
         Kind::Usage | Kind::Quota => true,
         Kind::TurnDiff => turn_diff_changed_files(&item.meta) == 0,
         _ => false,

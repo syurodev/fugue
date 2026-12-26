@@ -1,7 +1,10 @@
 //! The panes of the shown sessions: the set the link is told, the cap, routing by session id, what happens to an
 //! update for a session nobody shows, the fan-out to every pane and the hand-off from a draft. Run on the GPUI test context.
 
-use fugue_hostlink::{Command, ComposerCommand, ComposerUpdate, Handle, LinkState, Live, TreeUpdate, Update, MAX_FOLLOWED};
+use fugue_hostlink::{
+    Command, ComposerCommand, ComposerUpdate, Handle, LinkState, Live, TreeCommand, TreeUpdate, Update, VaultStatus, VaultUpdate,
+    Workspace, MAX_FOLLOWED,
+};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -235,4 +238,34 @@ fn a_draft_cannot_open_without_a_known_workspace_and_changes_nothing(cx: &mut Te
     let opened = cx.update(|cx| window.update(cx, |w, cx| (w.can_open_draft(cx), w.open_draft(cx))));
     assert_eq!(opened, (false, false));
     assert_eq!(cx.update(|cx| window.read(cx).draft().map(str::to_owned)), None);
+}
+
+#[gpui::test]
+fn unlocking_the_vault_reads_the_tree_again(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
+    let trees_read = |l: &mut Linked, cx: &mut TestAppContext| {
+        cx.executor().advance_clock(crate::session_tree_model::SETTLE * 4);
+        cx.run_until_parked();
+        let sent = std::iter::from_fn(|| l.sent.try_recv().ok());
+        sent.filter(|command| matches!(command, Command::SessionTree(TreeCommand::Tree(_)))).count()
+    };
+    let signal = TreeUpdate::Signal { workspaces: true, interaction: false };
+    apply(&l, Update::Tree(signal), cx);
+    let workspace = Workspace { id: "w".into(), name: "alpha".into() };
+    apply(&l, Update::Tree(TreeUpdate::Workspaces { seq: 1, result: Ok(vec![workspace]) }), cx);
+    apply(&l, Update::Tree(TreeUpdate::Tree { seq: 2, workspace_id: "w".into(), result: Ok(Box::default()) }), cx);
+    assert_eq!(trees_read(&mut l, cx), 1);
+    let vault = |seq: u64, state: &str| {
+        let status = VaultStatus { state: state.into(), ..Default::default() };
+        Update::Vault(VaultUpdate::Status { seq, result: Ok(status) })
+    };
+    // A vault that was never seen locked hid nothing.
+    apply(&l, vault(1, "unlocked"), cx);
+    assert_eq!(trees_read(&mut l, cx), 0);
+    apply(&l, vault(2, "locked"), cx);
+    assert_eq!(trees_read(&mut l, cx), 0);
+    apply(&l, vault(3, "unlocked"), cx);
+    assert_eq!(trees_read(&mut l, cx), 1);
+    apply(&l, vault(4, "unlocked"), cx);
+    assert_eq!(trees_read(&mut l, cx), 0, "once for each lock");
 }

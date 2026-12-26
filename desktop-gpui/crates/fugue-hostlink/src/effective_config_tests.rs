@@ -97,6 +97,52 @@ fn debug_shows_keys_and_tiers_and_no_value() {
 
 #[test]
 fn tiers_have_names() {
-    assert_eq!([1, 2, 3, 4, 0, 5].map(|n| Tier::of(Some(n)).label()), ["Default", "Global", "Workspace", "Session", "Unknown", "Unknown"]);
-    assert_eq!(Tier::of(None), Tier::Unknown);
+    assert_eq!([1, 2, 3, 4, 0, 5].map(|n| Tier::of(n).label()), ["Default", "Global", "Workspace", "Session", "Unknown", "Unknown"]);
+}
+
+/// Every value `GetEffectiveConfig` sends, with the key the provenance names it by. The host's own test keeps the list
+/// exact, so a new setting is added here and has to match.
+const KEYS: &str = include_str!("../testdata/effective_config_keys.tsv");
+
+/// `value` under the dotted `key`, as the host's tree holds it.
+fn nested(key: &str, value: PbValue) -> Struct {
+    match key.split_once('.') {
+        Some((head, tail)) => root(vec![(head, PbValue { kind: Some(Kind::StructValue(nested(tail, value))) })]),
+        None => root(vec![(key, value)]),
+    }
+}
+
+#[test]
+fn every_setting_of_the_host_finds_the_tier_the_provenance_names() {
+    let mut settings = 0;
+    for line in KEYS.lines() {
+        let Some((key, named)) = line.split_once('\t') else { panic!("not two columns: {line}") };
+        if named == "-" {
+            let merged_away = EffectiveConfig::from_pb(Some(nested(key, PbValue { kind: None })), &HashMap::new());
+            assert_eq!(merged_away.rows, [], "{key}");
+            let left = PbValue { kind: Some(Kind::NullValue(0)) };
+            assert_eq!(EffectiveConfig::from_pb(Some(nested(key, left)), &HashMap::new()).rows, [], "{key}");
+            continue;
+        }
+        let config = EffectiveConfig::from_pb(Some(nested(key, number(1.0))), &HashMap::from([(named.to_owned(), 3)]));
+        let rows: Vec<_> = config.rows.iter().map(|row| (row.key.as_str(), row.tier)).collect();
+        assert_eq!(rows, [(key, Tier::Workspace)], "{key} is not matched to {named}");
+        settings += 1;
+    }
+    assert!(settings > 40, "the list was cut: {settings}");
+}
+
+#[test]
+fn a_setting_the_host_names_no_source_for_borrows_none_from_above() {
+    let provenance = HashMap::from([("host.extra_accounts".to_owned(), 2), ("profiles.night-run".to_owned(), 3)]);
+    let values = root(vec![
+        ("Host", object(vec![("ExtraAccounts", object(vec![("claude", string("a"))])), ("VendorTrace", string("off"))])),
+        ("Profiles", object(vec![("night-run", object(vec![("Effort", string(""))]))])),
+    ]);
+    let config = EffectiveConfig::from_pb(Some(values), &provenance);
+    let rows: Vec<_> = config.rows.iter().map(|row| (row.key.as_str(), row.tier)).collect();
+    assert_eq!(
+        rows,
+        [("Host.ExtraAccounts.claude", Tier::Global), ("Host.VendorTrace", Tier::Unknown), ("Profiles.night-run.Effort", Tier::Unknown)]
+    );
 }
