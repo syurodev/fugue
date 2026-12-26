@@ -838,9 +838,8 @@ behaviour that is wrong and is not copied:
 - An entry id of another workspace passes an import preview and fails the apply as a taken label, because
   the id is the key of the whole table.
 - A file with many metadata fences that never end is read in quadratic time.
-
-As in the Go host, the export of some texts is not read back as written (a body that starts with a line
-feed, for one).
+- A keyword, or a text of an anchor, that holds a line break and starts with a space or a line feed is
+  exported as a block the importer refuses, or reads as another text (`"  a\n# x"` comes back as `"a"`).
 
 **The agent's memory tools are not served yet.** `fugue_memory::AgentTools` holds the four tools, their
 declarations, what they answer and the memory a session starts with, and is tested against the Go host's

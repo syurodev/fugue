@@ -2,12 +2,17 @@
 //! operation reads each file once, however many entries are anchored to it.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
 
 use crate::entry::{Anchor, AnchorStatus, Entry, Freshness};
+use crate::error::{coded, Failure};
 use crate::ports::WorkspaceFiles;
 use crate::sql::EntryRow;
+use crate::store::blocking;
 use crate::time::Time;
 
 /// The workspace of one operation and what it already hashed there.
@@ -19,6 +24,28 @@ pub(crate) struct Files {
 impl Files {
     pub(crate) fn new(workspace: Result<Box<dyn WorkspaceFiles>, Error>) -> Self {
         Self { workspace: workspace.map_err(|err| err.code()), seen: HashMap::new() }
+    }
+
+    /// Reads the files `names`, root and path, on a blocking thread that holds nothing else of the
+    /// operation, and waits for all of them no longer than `limit`: a file system that stops
+    /// answering keeps that thread, with the names and the workspace, and no more.
+    pub(crate) async fn read_within(mut self, names: Vec<(String, String)>, limit: Duration) -> Result<Self, Failure> {
+        let given_up = Arc::new(AtomicBool::new(false));
+        let stop = Arc::clone(&given_up);
+        let reading = blocking(move || {
+            for (root_name, rel_path) in names {
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                // Kept, a failure too, so nothing of these names is read again.
+                let _ = self.hash(&root_name, &rel_path);
+            }
+            self
+        });
+        tokio::time::timeout(limit, reading).await.map_err(|_| {
+            given_up.store(true, Ordering::Relaxed);
+            coded(Code::DeadlineExceeded, "the files of the workspace did not answer in time")
+        })?
     }
 
     /// The hash of a file now. It blocks.

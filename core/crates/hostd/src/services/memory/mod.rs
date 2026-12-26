@@ -35,6 +35,15 @@ pub(crate) struct MemoryHost {
     ids: Arc<dyn IdGenerator>,
 }
 
+#[cfg(test)]
+impl MemoryHost {
+    /// What the calls of this service are made with, for a test over a workspace service of its
+    /// own.
+    pub(crate) fn parts(&self) -> (&Memory, &Previews) {
+        (&self.memory, &self.previews)
+    }
+}
+
 /// The unverified entries of each workspace, for the snapshot of the topic.
 type Counts = Arc<Mutex<BTreeMap<String, u64>>>;
 
@@ -113,6 +122,8 @@ pub(crate) async fn open(
     let ids: Arc<dyn IdGenerator> = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
     let counts = Counts::default();
     let events = Published { counts: Arc::clone(&counts), hub: Arc::clone(hub), logger: Arc::clone(logger) };
+    // The files of an import are waited for as long as the load of their workspace.
+    let limits = Limits { file_time: workspaces.load_wait(), ..Limits::default() };
     let memory = Memory::new(Parts {
         store: Arc::clone(store),
         clock: Arc::clone(&clock),
@@ -120,7 +131,7 @@ pub(crate) async fn open(
         scanner: Arc::new(Scanner),
         workspaces: Arc::new(HostWorkspaces(workspaces)),
         events: Arc::new(events),
-        limits: Limits::default(),
+        limits,
     });
     // Before the service is routed, so no write can be missed between the read and the events.
     let stored = memory.unverified_counts().await.map_err(|failure| failure.error)?;

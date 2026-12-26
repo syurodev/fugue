@@ -11,7 +11,7 @@ use super::{ImportChoice, ImportClass, Preview, PreviewItem};
 use crate::checks::{check, Candidate};
 use crate::entry::{Entry, Validity};
 use crate::error::{import_invalid, limit_reached, Failure};
-use crate::freshness;
+use crate::freshness::{self, Files};
 use crate::read::{rows, ListFilter};
 use crate::sql::EntryRow;
 use crate::store::{blocking, require, Memory};
@@ -60,9 +60,9 @@ impl Memory {
                 Ok((rows(conn, &filter)?, foreign))
             })
             .await?;
-        let mut files = self.open(workspace_id).await;
+        let files = Files::new(Ok(self.parts.workspaces.open(workspace_id).await?));
         let (memory, workspace_id) = (self.clone(), workspace_id.to_owned());
-        blocking(move || {
+        let (mut preview, local) = blocking(move || {
             let mut target = Target::new(workspace_id, existing, foreign, most_valid);
             let revisions: BTreeMap<String, u64> = target.by_id.values().map(|row| (row.id.clone(), row.revision)).collect();
             let mut valid: Vec<String> = target.valid_labels.values().cloned().collect();
@@ -88,16 +88,25 @@ impl Memory {
                 }
             }
             // Only the entries an item shows have their files read.
-            for item in &mut items {
-                if let Some(local) = &mut item.local {
-                    if let Some(row) = target.by_id.get(&local.id) {
-                        *local = files.entry(row.clone());
-                    }
+            let shown = items.iter().filter_map(|item| item.local.as_ref());
+            let local: Vec<EntryRow> = shown.filter_map(|local| target.by_id.get(&local.id).cloned()).collect();
+            let preview = Preview { workspace_name: memory.shown(&workspace), exported_at, items, revisions, valid, damaged };
+            Ok::<_, Failure>((preview, local))
+        })
+        .await??;
+        let anchors = local.iter().flat_map(|row| &row.anchors);
+        let names = anchors.map(|anchor| (anchor.root_name.clone(), anchor.rel_path.clone())).collect();
+        let mut files = files.read_within(names, self.parts.limits.file_time).await?;
+        blocking(move || {
+            let mut local = local.into_iter();
+            for shown in preview.items.iter_mut().filter_map(|item| item.local.as_mut()) {
+                if let Some(row) = local.next() {
+                    *shown = files.entry(row);
                 }
             }
-            Ok(Preview { workspace_name: memory.shown(&workspace), exported_at, items, revisions, valid, damaged })
+            preview
         })
-        .await?
+        .await
     }
 
     fn classify(&self, at: usize, block: Block, target: &mut Target) -> PreviewItem {

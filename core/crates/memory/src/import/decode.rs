@@ -299,6 +299,7 @@ impl Meta {
             Ok(Node::Mapping(fields)) => fields,
             Err(Refused::LineSeparator) => return Err("entry yaml metadata holds a raw U+0085, U+2028 or U+2029 line separator"),
             Err(Refused::TooMany(over)) => return Err(over),
+            Err(Refused::Indented) => return Err("entry has a multi-line keyword or anchor that starts with a space or a line feed"),
             _ => return Err(BROKEN),
         };
         let mut meta = Self::default();

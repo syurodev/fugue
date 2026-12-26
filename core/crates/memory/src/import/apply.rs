@@ -43,7 +43,9 @@ impl Memory {
         })
         .await??;
         let workspace_id = input.workspace_id;
-        let mut files = self.open(&workspace_id).await;
+        // Without the workspace no file of it can be read: nothing is written, and the preview
+        // stays for another try.
+        let mut files = Files::new(Ok(self.parts.workspaces.open(&workspace_id).await?));
         let (mut plans, files) = blocking(move || {
             for plan in &mut plans {
                 plan.anchors = hash_again(&mut files, &plan.entry.anchors);

@@ -43,8 +43,13 @@ file. Both hosts use the same tables and the same `fugue-memory/1` exchange file
   applied make room. A preview over it is `memory.import_invalid`; when every kept one is being applied the
   next is `unavailable`.
 - A host builds one preview at a time; another is `memory.rate_limited` meanwhile, because the bound on the
-  kept previews does not cover what a build holds. A build goes on when its caller has gone. One that waits
-  on a workspace file that never answers holds the place until the host restarts.
+  kept previews does not cover what a build holds. A build goes on when its caller has gone.
+- A preview waits five seconds, together, for the anchored files of the entries the workspace already has;
+  then it is `deadline_exceeded` and the place is free. The thread that is stuck keeps the names and one of
+  the few file calls of the workspace until the file system answers. Go waits, and so does an apply of
+  either host: one whose files never answer keeps its preview claimed.
+- An apply whose workspace cannot be opened writes nothing, answers why and leaves the preview for another
+  try. An anchor has an empty hash only when its own file cannot be read.
 - An expired preview is freed when it expires, by a timer that exists only while one waits. Go frees it at
   the next preview or apply.
 
@@ -66,10 +71,15 @@ file. Both hosts use the same tables and the same `fugue-memory/1` exchange file
 - A rejected entry is named by its id, label and reason, and its content is neither kept nor sent back. Go
   sends it, unless it holds a secret.
 - The YAML of a file is a plain subset of what Go reads: no alias, anchor, tag or second document, no deeper
-  nesting than the format has, numbers in plain digits, `true` and `false` only, and no raw U+0085, U+2028 or
-  U+2029 (YAML 1.1 breaks a line there and YAML 1.2 does not). Every file either host exports is in it,
-  except a Go export of an entry with U+2028 or U+2029 in its metadata, which the preview rejects, naming the
-  line separator.
+  nesting than the format has, numbers in plain digits, `true` and `false` only, no carriage return alone,
+  and no raw U+0085, U+2028 or U+2029 (YAML 1.1 breaks a line there and YAML 1.2 does not). What either host
+  exports is in it, with two exceptions, each an entry the preview rejects:
+  - a Go export with U+2028 or U+2029 in the metadata of an entry, named as the line separator;
+  - an export of either host with a keyword, or the root, path or hash of an anchor, that holds a line break
+    and starts with a space or a line feed. `go.yaml.in/yaml/v3`, and so the encoder here, which writes its
+    bytes, indents such an item of a list less than its header states, so a reader refuses it or takes
+    another text. This reader refuses every block below the top level of an entry that states an indentation.
+    Such an entry stays in the workspace and is exported, but cannot be imported.
 - An export writes a text with U+2028 or U+2029 double quoted and escaped. Go writes them raw. Both hosts
   read the Rust form.
 
@@ -82,4 +92,4 @@ file. Both hosts use the same tables and the same `fugue-memory/1` exchange file
 
 - A write or an import the Go host accepts can be refused here, when a field is over its bound or a successor
   or anchor looks like a secret. An entry the Go host stored over a bound is still read, listed and exported.
-- A file written by hand, or an export of Go with a line separator in the metadata of an entry, can be refused.
+- A file written by hand, or an export with one of the two texts under Import, can be refused.

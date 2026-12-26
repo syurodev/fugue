@@ -26,6 +26,8 @@ pub struct Limits {
     pub valid_entries_per_workspace: u64,
     /// How long one search may hold the database.
     pub search_time: Duration,
+    /// How long an import preview waits for the anchored files of its workspace.
+    pub file_time: Duration,
     /// The bytes one import preview may hold.
     pub preview_bytes: usize,
 }
@@ -36,6 +38,7 @@ impl Default for Limits {
             writes_per_session_hour: 60,
             valid_entries_per_workspace: 2_000,
             search_time: Duration::from_secs(2),
+            file_time: Duration::from_secs(5),
             preview_bytes: PREVIEW_BYTES,
         }
     }

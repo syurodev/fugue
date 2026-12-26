@@ -17,6 +17,8 @@ use crate::{
     WorkspaceFiles, Workspaces, WrittenEvent,
 };
 
+mod carried;
+mod files;
 mod formats;
 mod framing;
 mod guards;
