@@ -1,0 +1,1447 @@
+{
+ "views": {
+  "confirm_blank_command": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"   \",\"file_path\":\"a.txt\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_braille_blank": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"echo \u2800x\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_broken_json": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"ls\"",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_dotfile": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"file_path\":\"/home/u/project/.env\",\"content\":\"A=1\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_duplicate_keys": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"ls\",\"command\":\"rm -rf ~\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_emoji": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"echo \u2764\ufe0f\u200d\ud83d\udd25 \ud83d\ude00\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_empty": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_hidden_json_escape": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"echo \\u001b[31mred\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_hidden_other_field": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"ls\",\"note\":\"a\\u200bb\",\"n\":1.50e2,\"b\":true,\"z\":null,\"arr\":[1,{}],\"e\":{}}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_hidden_zero_width": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"echo a\u200bb\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_homoglyph": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"p\u0430ypal --help\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_html": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"echo \\u003ca\\u003e \\u0026\\u0026 echo b \\u003e /dev/null\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_lone_selector": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"echo a\ufe0f\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_lone_surrogate": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"echo \\ud800 x\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_long_command": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_long_text": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_network": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"curl https://example.com\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_not_an_object": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "[\"rm\",\"-rf\"]",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_not_json": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "rm -rf /",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_number_command": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":5}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_object_escaped": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"query\":\"a\\u202eb\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_object_without_keys": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"query\":\"x\",\"limit\":10}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_overlay": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"rm\u0336 x\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_plain_path": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"file_path\":\"src/main.rs\",\"old_string\":\"a\",\"new_string\":\"b\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_quiet": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"ls -l\",\"description\":\"List files\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_quotes": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"echo \\\"a\\\\b\\\" 'c'\\n\\tnext\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_rm_rf": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"rm -rf /tmp/build\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_rtl_command": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"echo \u05d0\u05d1\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_rtl_other_field": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"ls\",\"note\":\"\\u0627\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_system_path": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"file_path\":\"/etc/hosts\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "confirm_tag_characters": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"echo \udb40\udc41\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "allow",
+     "label": "Allow"
+    },
+    {
+     "id": "allow_session",
+     "label": "Allow for session",
+     "description": "Allow Bash for this session"
+    },
+    {
+     "id": "deny",
+     "label": "Deny"
+    }
+   ]
+  },
+  "native_allow_only": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "fugue_secret_run",
+   "kind": "confirm",
+   "risk": "write",
+   "env_tag": "",
+   "summary": "Run with a secret",
+   "offered_outcomes": [
+    "allowed_once",
+    "denied"
+   ],
+   "grant_scope_label": "secret a"
+  },
+  "native_body_only": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "fugue_secret_run",
+   "kind": "confirm",
+   "risk": "write",
+   "env_tag": "",
+   "summary": "Run with a secret",
+   "body": "plan\u200b text",
+   "offered_outcomes": [
+    "allowed_once",
+    "allowed_session",
+    "denied"
+   ],
+   "grant_scope_label": "secret a"
+  },
+  "native_destructive": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "fugue_secret_run",
+   "kind": "confirm",
+   "risk": "destructive",
+   "env_tag": "",
+   "summary": "Run with a secret",
+   "offered_outcomes": [
+    "allowed_once",
+    "allowed_session",
+    "denied"
+   ],
+   "grant_scope_label": "secret a"
+  },
+  "native_dev": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "fugue_secret_run",
+   "kind": "confirm",
+   "risk": "write",
+   "env_tag": "dev",
+   "summary": "Run with a secret",
+   "offered_outcomes": [
+    "allowed_once",
+    "allowed_session",
+    "denied"
+   ],
+   "grant_scope_label": "secret a"
+  },
+  "native_no_tool": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "",
+   "kind": "confirm",
+   "risk": "write",
+   "env_tag": "",
+   "summary": "Run with a secret",
+   "offered_outcomes": [
+    "allowed_once",
+    "allowed_session",
+    "denied"
+   ],
+   "grant_scope_label": "secret a"
+  },
+  "native_prod": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "fugue_secret_run",
+   "kind": "confirm",
+   "risk": "write",
+   "env_tag": "Prod",
+   "summary": "Run with a secret",
+   "offered_outcomes": [
+    "allowed_once",
+    "allowed_session",
+    "denied"
+   ],
+   "grant_scope_label": "secret a"
+  },
+  "native_read": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "fugue_secret_run",
+   "kind": "confirm",
+   "risk": "read",
+   "env_tag": "",
+   "summary": "Run with a secret",
+   "offered_outcomes": [
+    "allowed_once",
+    "allowed_session",
+    "denied"
+   ],
+   "grant_scope_label": "secret a"
+  },
+  "native_staging": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "fugue_secret_run",
+   "kind": "confirm",
+   "risk": "read",
+   "env_tag": "staging",
+   "summary": "Run with a secret",
+   "offered_outcomes": [
+    "allowed_once",
+    "allowed_session",
+    "denied"
+   ],
+   "grant_scope_label": "secret a"
+  },
+  "native_unknown": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "fugue_secret_run",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "",
+   "offered_outcomes": [
+    "allowed_once",
+    "allowed_session",
+    "denied"
+   ],
+   "grant_scope_label": "secret a"
+  },
+  "native_worker": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "fugue_secret_run",
+   "kind": "confirm",
+   "risk": "write",
+   "env_tag": "",
+   "summary": "Run with a secret",
+   "worker_id": "0198c1a2-7b3c-7def-8123-456789abcdef",
+   "offered_outcomes": [
+    "allowed_once",
+    "allowed_session",
+    "denied"
+   ],
+   "grant_scope_label": "secret a"
+  },
+  "native_write": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "fugue_secret_run",
+   "kind": "confirm",
+   "risk": "write",
+   "env_tag": "",
+   "summary": "Run with a secret",
+   "offered_outcomes": [
+    "allowed_once",
+    "allowed_session",
+    "denied"
+   ],
+   "grant_scope_label": "secret a"
+  },
+  "question_native": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "fugue_ask",
+   "kind": "question",
+   "risk": "write",
+   "env_tag": "qa",
+   "summary": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+   "body": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "offered_outcomes": [
+    "answered",
+    "cancelled"
+   ],
+   "questions": [
+    {
+     "question_id": "q4",
+     "prompt": "Free",
+     "allow_text": true
+    }
+   ]
+  },
+  "question_relayed": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "",
+   "kind": "question",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Claude asks",
+   "workspace_id": "w1",
+   "body": "body",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "a",
+     "label": "A",
+     "description": "first"
+    },
+    {
+     "id": "b",
+     "label": "llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll",
+     "description": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    }
+   ],
+   "questions": [
+    {
+     "question_id": "q1",
+     "prompt": "Which \u200b one?",
+     "header": "Pick",
+     "options": [
+      {
+       "id": "a",
+       "label": "A",
+       "description": "first"
+      },
+      {
+       "id": "b",
+       "label": "llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll",
+       "description": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+     ],
+     "allow_text": true
+    },
+    {
+     "question_id": "q2",
+     "prompt": "Any?",
+     "options": [
+      {
+       "id": "x",
+       "label": "X"
+      }
+     ],
+     "multi_select": true,
+     "allow_text": true
+    },
+    {
+     "question_id": "q3",
+     "prompt": "Token?",
+     "allow_text": true,
+     "secret": true
+    },
+    {
+     "question_id": "q4",
+     "prompt": "Free",
+     "allow_text": true
+    },
+    {
+     "question_id": "q5",
+     "prompt": "Nothing"
+    },
+    {
+     "question_id": "q6",
+     "prompt": "One",
+     "options": [
+      {
+       "id": "o",
+       "label": "O"
+      }
+     ]
+    },
+    {
+     "question_id": "q7",
+     "prompt": "Many",
+     "options": [
+      {
+       "id": "o",
+       "label": "O"
+      }
+     ],
+     "multi_select": true
+    }
+   ]
+  },
+  "question_team": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "fugue_team_propose",
+   "kind": "question",
+   "risk": "",
+   "env_tag": "",
+   "summary": "proposal",
+   "offered_outcomes": [
+    "answered",
+    "cancelled"
+   ]
+  },
+  "relayed_acp": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "edit",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "edit",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "r",
+     "label": "No",
+     "description": "reject_once"
+    },
+    {
+     "id": "a",
+     "label": "Yes",
+     "description": "allow_once"
+    },
+    {
+     "id": "aa",
+     "label": "Always",
+     "description": "allow_always"
+    },
+    {
+     "id": "b",
+     "label": "Yes",
+     "description": "allow_once"
+    }
+   ]
+  },
+  "relayed_other_ids": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "Bash",
+   "kind": "confirm",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Bash",
+   "detail": "{\"command\":\"make\"}",
+   "offered_outcomes": [
+    "answered",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "acceptForSession",
+     "label": "s",
+     "description": "for this session"
+    },
+    {
+     "id": "cancel",
+     "label": "c"
+    },
+    {
+     "id": "turn",
+     "label": "t",
+     "description": "this turn"
+    },
+    {
+     "id": "weird",
+     "label": "Do\u200bit",
+     "description": "something else"
+    },
+    {
+     "id": "odd",
+     "label": ""
+    },
+    {
+     "id": "accept",
+     "label": "a"
+    }
+   ]
+  },
+  "select": {
+   "request_id": "",
+   "incarnation": "",
+   "session_id": "",
+   "tool": "pick",
+   "kind": "select",
+   "risk": "",
+   "env_tag": "",
+   "summary": "Choose",
+   "offered_outcomes": [
+    "allowed_once",
+    "denied"
+   ],
+   "options": [
+    {
+     "id": "one",
+     "label": "\u05d0",
+     "description": "d\u200b"
+    },
+    {
+     "id": "two",
+     "label": "Two"
+    }
+   ]
+  }
+ },
+ "commands": [
+  "",
+  "ls -l",
+  "go test ./...",
+  "rm -rf build",
+  "rm -fr build",
+  "rm -r -f build",
+  "rm -r build",
+  "rm -- -rf",
+  "rm --recursive --force x",
+  "mkfs.ext4 /dev/sdb1",
+  "shred x",
+  "dd if=/dev/zero of=x",
+  "dd of=x",
+  "chmod -R 777 .",
+  "chmod 777 x",
+  "chmod 644 x",
+  "chown -R u x",
+  "chown u x",
+  "git reset --hard",
+  "git reset",
+  "git push -f",
+  "git push --force-with-lease",
+  "git push",
+  "git clean -fd",
+  "git clean -n",
+  "git",
+  "sudo ls",
+  "doas ls",
+  "env A=1 curl x",
+  "A=1 ls",
+  "nohup wget x",
+  "command ssh h",
+  "exec nc h 1",
+  "rsync a b",
+  ":(){ :|:& };:",
+  "echo x > /dev/sda",
+  "cat >/dev/nvme0",
+  "cat x | sh",
+  "cat x || sh",
+  "cat x | /bin/bash -s",
+  "curl x|python3",
+  "echo 'a; rm -rf b'",
+  "echo \"a\\\"; rm -rf b\"",
+  "echo a; rm -rf b",
+  "echo a && rm -rf b",
+  "echo a & rm -rf b",
+  "echo a\nrm -rf b",
+  "echo a > .env",
+  "echo a >> ../x",
+  "echo a >/etc/hosts",
+  "echo a 2> .log",
+  "echo a 1>> /var/x",
+  "touch .env",
+  "cp a ~/b",
+  "mv a /usr/local/bin/x",
+  "tee .git/hooks/pre-commit",
+  "sed -i s/a/b/ .profile",
+  "sed s/a/b/ .profile",
+  "sed --in-place x .env",
+  "mkdir .ssh",
+  "ln -s a /opt/x",
+  "truncate -s0 /proc/x",
+  "install a /sbin/x",
+  "\"rm\" -rf x",
+  "/bin/rm -rf x",
+  "RM -RF x",
+  "echo | ",
+  "| sh",
+  "ls /etc",
+  "cat ~/.ssh/id_rsa"
+ ],
+ "paths": [
+  "",
+  " ",
+  "a",
+  ".env",
+  "dir/.hidden",
+  ".",
+  "..",
+  "../a",
+  "a/..",
+  "a/../b",
+  "~",
+  "~/x",
+  "~x",
+  "a/.git/hooks/x",
+  ".ssh",
+  ".ssh/config",
+  "x/.ssh/y",
+  "a\\..\\b",
+  "/etc",
+  "/etcetera",
+  "/usr/x",
+  "/home/u/x",
+  "\"/etc/passwd\"",
+  "'.env'",
+  "/.hidden/",
+  "dir/"
+ ]
+}

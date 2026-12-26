@@ -59,8 +59,8 @@ pub use composer::{
 };
 pub use context_menu::{is_menu_key, ContextMenu};
 pub use controls::{
-    button, checkbox, icon_button, labeled_icon_button, search_input, select, swap_icon_button, switch, text_input, textarea, ButtonKind,
-    ControlSize, CONTROL_H, CONTROL_H_COMPACT,
+    button, checkbox, icon_button, jump_to_latest, labeled_icon_button, over_rows, search_input, select, swap_icon_button, switch,
+    text_input, textarea, ButtonKind, ControlSize, CONTROL_H, CONTROL_H_COMPACT,
 };
 pub use dialog::{open_dialog, DialogSpec};
 pub use dialogs::{pick_new_path, pick_paths, Dialog, PickKind, PickOptions};
@@ -80,7 +80,7 @@ pub use panel::{
     PANEL_PAD, PANEL_ROW2_H, PANEL_ROW_H, PANEL_TAB_H,
 };
 pub use path_field::{PathField, PathFieldEvent};
-pub use plain_text::{copy_exactly, plain_text, PlainText};
+pub use plain_text::{copy_exactly, plain_text, while_selecting, PlainText};
 pub use reveal::{content_alpha, fade_in_place, fold, fold_room, shape_at, surface_alpha, Held, Retained, Tween};
 pub use rows::{
     hover_caption, icon_slot, panel_pressable, pressable, running_dot, status_dot, tabular_figures, ACTION_REST_OPACITY, COLUMN,

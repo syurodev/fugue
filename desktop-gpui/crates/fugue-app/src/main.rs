@@ -9,6 +9,8 @@
 #[cfg(test)]
 mod approval_motion_tests;
 mod composer_storage;
+#[cfg(test)]
+mod demo_turn_tests;
 mod frame;
 mod frame_gate;
 mod grid_drag;
@@ -17,9 +19,15 @@ mod grid_keys;
 mod grid_motion;
 mod grid_ops;
 mod grid_view;
+#[cfg(test)]
+mod hold_view_tests;
 mod host_screens;
 mod host_start;
+#[cfg(test)]
+mod jump_button_tests;
 mod kept;
+#[cfg(test)]
+mod landing_tests;
 mod layout_restore;
 mod link_view;
 mod load;

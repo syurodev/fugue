@@ -1,0 +1,16 @@
+[package]
+name = "fugue-uiactions"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+fugue-platform.workspace = true
+unicode-general-category.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -5,7 +5,10 @@ use fugue_store::{ApprovalsStore, Transcript, TranscriptPhase};
 use gpui::SharedString;
 use std::cell::Cell;
 use std::rc::Rc;
-use ui_kit::{button, copy_exactly, lucide, waiting, ButtonKind, ControlSize, Tokens, GUTTER, ICON_SM, RADIUS_MD, TEXT_BODY};
+use std::sync::Arc;
+use ui_kit::{
+    button, copy_exactly, lucide, waiting, while_selecting, ButtonKind, ControlSize, Tokens, GUTTER, ICON_SM, RADIUS_MD, TEXT_BODY,
+};
 
 use gpui::prelude::*;
 use gpui::{div, Context, Div, Entity, IntoElement, Render, Window};
@@ -107,10 +110,11 @@ fn failed(transcript: Entity<Transcript>, text: &'static str, cx: &gpui::App) ->
 impl Render for TranscriptView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let canvas_bg = Tokens::of(cx).canvas_bg;
+        self.transcript.update(cx, |t, cx| t.keep_view(cx));
         let model = self.transcript.read(cx);
         let (message, locked, scroll_state) = (model.message(), model.locked(), model.scroller().clone());
         let session = model.open_session().map(str::to_owned);
-        let live_turn = model.live_placement().line;
+        let (live_turn, turn_runs) = (model.live_placement().line, model.turn_runs());
         let retry = model.rows().is_some_and(|s| s.phase() == TranscriptPhase::Failed && s.rows().is_empty());
         let loading = model.rows().is_some_and(|s| s.phase() == TranscriptPhase::Loading && s.rows().is_empty());
         // Where the reader is comes from the scroller, not from the rows it paints: a row painted near the top says
@@ -123,6 +127,10 @@ impl Render for TranscriptView {
                 transcript.update(cx, |t, _| t.viewport(key.0));
             });
         }
+        let held = self.transcript.downgrade();
+        let hold: trow::HoldFn = Arc::new(move |cx| {
+            held.update(cx, |t, cx| t.hold_view(cx)).ok();
+        });
         let view = cx.entity().downgrade();
         // Until the first layout has been measured, the window less the chrome around the transcript stands in for it.
         let measured = self.pane_h.get();
@@ -148,6 +156,7 @@ impl Render for TranscriptView {
         let open_run: trow::OpenRunFn = Rc::new(move |id, cx| {
             run_view.update(cx, |_, cx| cx.emit(TranscriptEvent::OpenSubagents(Some(id)))).ok();
         });
+        let row_hold = hold.clone();
         let scroller = MessageScroller::new("transcript", scroll_state, move |ix, _, cx| {
             // A live session draws the host's rows; the synthetic demo draws its flat items.
             let live = this
@@ -164,6 +173,7 @@ impl Render for TranscriptView {
                                     open_inbox: Rc::clone(&open_inbox),
                                     open_run: Some(Rc::clone(&open_run)),
                                     toggle_override: None,
+                                    hold: row_hold.clone(),
                                 },
                                 cx,
                             )
@@ -190,7 +200,8 @@ impl Render for TranscriptView {
         })
         .with_list_style(gpui::StyleRefinement::default().pb(px(reserve)).px(px(GUTTER)))
         .with_row_style(gpui::StyleRefinement::default().pb(px(0.0)))
-        .with_bottom_fade(canvas_bg);
+        .with_bottom_fade(canvas_bg)
+        .with_jump_button_renderer(ui_kit::jump_to_latest(turn_runs, cx));
         let body = match message {
             // Keyed by session, so each one waits its own short while before the placeholder shows.
             Some(_) if loading => {
@@ -220,7 +231,7 @@ impl Render for TranscriptView {
             .flex()
             .flex_col()
             .when(locked, |el| el.child(locked_banner(cx)))
-            .child(gpui::div().flex_1().min_h_0().child(body))
+            .child(while_selecting(gpui::div().flex_1().min_h_0(), move |cx| hold(cx)).child(body))
             .children(live_line)
             .children(background)
             .children(tail)

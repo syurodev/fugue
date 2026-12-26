@@ -1,0 +1,151 @@
+//! The reader's place at the end of a transcript (FUG-644): what a press opens, a selection or a link holds the view,
+//! and the end takes it back.
+
+use fugue_module_session::TranscriptView;
+use fugue_store::{SessionStore, Transcript};
+use gpui::prelude::*;
+use gpui::{Entity, ListOffset, Modifiers, MouseButton, TestAppContext, VisualTestContext};
+use gpui_component::Root;
+use ui_kit::screen_px;
+
+use crate::sample_data;
+
+const SESSION: &str = sample_data::ACTIVE_SESSION_ID;
+/// The finished thought of the demo: closed until it is pressed, and tall once open.
+const THOUGHT: (&str, usize) = ("thought:t1", 1);
+const LAST_REPLY: &str = "a2";
+
+fn draw(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+}
+
+/// The demo's host rows in a view of `height`, at the end.
+fn open(cx: &mut TestAppContext, height: f32) -> (Entity<Transcript>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        ui_kit::apply(gpui_component::ThemeMode::Dark, cx);
+        fugue_module_session::install_composer(cx);
+    });
+    let mut shown = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let store = cx.new(|cx| SessionStore::demo(Vec::new(), "", cx));
+        let transcript = cx.new(|cx| Transcript::demo_host_rows(SESSION, cx));
+        let approvals = store.read(cx).approvals().clone();
+        shown = Some(transcript.clone());
+        Root::new(cx.new(|cx| TranscriptView::new(transcript, approvals, cx)), window, cx)
+    });
+    cx.simulate_resize(gpui::size(screen_px(900.0), screen_px(height)));
+    draw(cx);
+    let transcript = shown.unwrap();
+    to_end(&transcript, cx);
+    assert!(following(&transcript, cx));
+    (transcript, cx)
+}
+
+fn to_end(transcript: &Entity<Transcript>, cx: &mut VisualTestContext) {
+    let scroller = transcript.read_with(cx, |t, _| t.scroller().clone());
+    scroller.update(cx, |s, cx| s.scroll_to_end(cx));
+    draw(cx);
+}
+
+fn following(transcript: &Entity<Transcript>, cx: &mut VisualTestContext) -> bool {
+    transcript.read_with(cx, |t, cx| t.scroller().read(cx).is_following_tail())
+}
+
+fn top(transcript: &Entity<Transcript>, cx: &mut VisualTestContext) -> (usize, gpui::Pixels) {
+    let ListOffset { item_ix, offset_in_item } = transcript.read_with(cx, |t, cx| t.scroller().read(cx).logical_scroll_top());
+    (item_ix, offset_in_item)
+}
+
+/// The last reply is written further: `lines` lines of it are there now.
+fn write(transcript: &Entity<Transcript>, lines: usize, cx: &mut VisualTestContext) {
+    let text = "A line of the reply.\n\n".repeat(lines);
+    transcript.update(cx, |t, cx| t.demo_write(LAST_REPLY, text, cx));
+    draw(cx);
+}
+
+fn press_thought(transcript: &Entity<Transcript>, cx: &mut VisualTestContext) {
+    transcript.update(cx, |t, cx| t.toggle_open(THOUGHT.0, false, THOUGHT.1, cx));
+    draw(cx);
+}
+
+#[gpui::test]
+fn a_row_opened_at_the_end_keeps_its_line_while_a_reply_is_written(cx: &mut TestAppContext) {
+    // Tall enough that the thought is in view, short enough that the list scrolls.
+    let (transcript, cx) = open(cx, 740.0);
+    let place = top(&transcript, cx);
+    assert!(place.0 <= THOUGHT.1 && place != (0, screen_px(0.0)), "the thought is not in a view at the end: {place:?}");
+    press_thought(&transcript, cx);
+    assert_eq!(top(&transcript, cx), place, "opening moved the pressed line");
+    assert!(!following(&transcript, cx));
+    write(&transcript, 8, cx);
+    assert_eq!(top(&transcript, cx), place, "the reply moved the pressed line");
+    to_end(&transcript, cx);
+    write(&transcript, 16, cx);
+    assert!(following(&transcript, cx), "the end did not take the follow back");
+    assert_ne!(top(&transcript, cx), place);
+}
+
+#[gpui::test]
+fn closing_what_was_opened_leaves_the_line_and_follows_again(cx: &mut TestAppContext) {
+    let (transcript, cx) = open(cx, 740.0);
+    let place = top(&transcript, cx);
+    press_thought(&transcript, cx);
+    press_thought(&transcript, cx);
+    assert_eq!(top(&transcript, cx), place);
+    assert!(following(&transcript, cx), "the view is at its end with nothing open");
+    write(&transcript, 8, cx);
+    assert!(following(&transcript, cx));
+    assert_ne!(top(&transcript, cx), place);
+}
+
+#[gpui::test]
+fn a_held_view_stays_when_text_arrives_later_and_scrolling_gives_the_follow_back(cx: &mut TestAppContext) {
+    let (transcript, cx) = open(cx, 420.0);
+    let place = top(&transcript, cx);
+    // A link, a selection or "Show more": nothing changes its height yet, and the list still says it is at its end.
+    transcript.update(cx, |t, cx| t.hold_view(cx));
+    draw(cx);
+    draw(cx);
+    write(&transcript, 8, cx);
+    assert_eq!(top(&transcript, cx), place);
+    assert!(!following(&transcript, cx));
+    // Held again, then the reader scrolls away and comes back to the end with nothing new in between.
+    to_end(&transcript, cx);
+    transcript.update(cx, |t, cx| t.hold_view(cx));
+    let scroller = transcript.read_with(cx, |t, _| t.scroller().clone());
+    scroller.update(cx, |s, cx| assert!(s.scroll_to_item(1, cx)));
+    draw(cx);
+    to_end(&transcript, cx);
+    write(&transcript, 16, cx);
+    assert!(following(&transcript, cx), "a hold the reader left came back");
+}
+
+#[gpui::test]
+fn selecting_text_holds_the_view(cx: &mut TestAppContext) {
+    let (transcript, cx) = open(cx, 420.0);
+    write(&transcript, 12, cx);
+    assert!(following(&transcript, cx));
+    let place = top(&transcript, cx);
+    let (from, to) = (gpui::point(screen_px(120.0), screen_px(150.0)), gpui::point(screen_px(260.0), screen_px(240.0)));
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(gpui::point(screen_px(180.0), screen_px(200.0)), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    draw(cx);
+    write(&transcript, 24, cx);
+    assert_eq!(top(&transcript, cx), place, "the text moved under the selection");
+    assert!(!following(&transcript, cx));
+}
+
+#[gpui::test]
+fn a_press_that_selects_nothing_does_not_hold(cx: &mut TestAppContext) {
+    let (transcript, cx) = open(cx, 420.0);
+    write(&transcript, 12, cx);
+    cx.simulate_click(gpui::point(screen_px(180.0), screen_px(200.0)), Modifiers::none());
+    draw(cx);
+    write(&transcript, 24, cx);
+    assert!(following(&transcript, cx));
+}
