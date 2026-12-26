@@ -34,6 +34,37 @@ pub(super) enum Command {
         claim: Claim,
         reply: Reply,
     },
+    Steer {
+        input: Input,
+        claim: Claim,
+        /// The turn the user saw when asking.
+        seen: Seen,
+        reply: Reply,
+    },
+    /// Answers once everything queued before is done: whether the session takes controls.
+    Admit(Reply),
+    /// Records a change the vendor has confirmed.
+    Record {
+        change: Change,
+        reply: Reply,
+    },
+}
+
+/// A confirmed change of a running session.
+pub(super) enum Change {
+    /// The mode the session reports.
+    Mode,
+    Model(String),
+    Effort(String),
+}
+
+/// The turn a caller saw running.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Seen {
+    Turn(String),
+    /// A message is on its way to the vendor and its turn has no name yet.
+    Starting,
+    Nothing,
 }
 
 /// The results of stops the actor did not wait for.
@@ -61,6 +92,9 @@ pub(super) struct Live {
     signals: mpsc::Sender<Signal>,
     gate: Mutex<Gate>,
     close: Mutex<Option<CloseReason>>,
+    /// Held over a change of mode, model or effort, from the request to its record, so that
+    /// the record follows the order the vendor got them in.
+    pub(super) changes: tokio::sync::Mutex<()>,
     /// True once the actor ended.
     done: watch::Sender<bool>,
 }
@@ -76,6 +110,7 @@ impl Live {
             signals,
             gate: Mutex::default(),
             close: Mutex::default(),
+            changes: tokio::sync::Mutex::default(),
             done: watch::Sender::new(false),
         };
         (Arc::new(live), inbox, stops)
@@ -90,6 +125,19 @@ impl Live {
         let (reply, answer) = oneshot::channel();
         self.commands.send(command(reply)).await.ok()?;
         answer.await.ok()
+    }
+
+    /// What a caller of this moment sees running.
+    pub(super) fn seen_turn(&self) -> Seen {
+        let gate = self.gate();
+        if let Some(turn) = &gate.turn {
+            return Seen::Turn(turn.clone());
+        }
+        match gate.sending.then(|| self.session.running_turn()) {
+            Some(Some(turn)) => Seen::Turn(turn.id),
+            Some(None) => Seen::Starting,
+            None => Seen::Nothing,
+        }
     }
 
     /// Stops the turn the user sees, at once and beside the actor.

@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use fugue_platform::errcode::Code;
 use fugue_vendor_contract::{
-    check_attachments, inline_text, native_attachments, validate_input, Attachment, CloseReason, Input, InputOrigin,
+    check_attachments, inline_text, native_attachments, validate_input, Attachment, CloseReason, Input, InputOrigin, InterruptReceipt,
+    McpAuth,
 };
 use fugue_vendorstore::Session as Record;
 use tokio::time::Instant;
@@ -25,11 +26,11 @@ use crate::config::LogLevel;
 const CLOSE_LIMIT: Duration = Duration::from_secs(30);
 const INTERRUPT_LIMIT: Duration = Duration::from_secs(12);
 /// What Send does before the actor takes the message: a resume and the wait for the actor.
-const INPUT_LIMIT: Duration = SPAWN_LIMIT.saturating_add(ANSWER_LIMIT);
+pub(super) const INPUT_LIMIT: Duration = SPAWN_LIMIT.saturating_add(ANSWER_LIMIT);
 const HOST_COMMANDS: [&str; 3] = ["/fugue:team", "/fugue:solo", "/fugue:account"];
-const RESUMABLE_BY_SEND: &str = "the vendor session is stopped; resume it to continue";
+pub(super) const RESUMABLE_BY_SEND: &str = "the vendor session is stopped; resume it to continue";
 
-fn still_running() -> Failed {
+pub(super) fn still_running() -> Failed {
     Failed::new(Code::DeadlineExceeded, "the vendor operation is still running; retry with the same command_id")
 }
 
@@ -52,11 +53,65 @@ pub(super) struct Message {
     pub(super) attachments: Vec<Attachment>,
 }
 
+/// What a finished command answers its retries with.
+#[derive(Clone)]
+pub(super) enum Done {
+    Nothing,
+    View(Box<View>),
+    Flag(bool),
+    Receipt(InterruptReceipt),
+    Auth(McpAuth),
+    /// The count of dropped prompts and the line for the user.
+    Cancelled(i32, &'static str),
+}
+
 /// What a start or resume request names.
 pub(super) struct Target {
     pub(super) workspace_id: String,
     pub(super) root_name: String,
     pub(super) profile: Profile,
+}
+
+impl Done {
+    pub(super) fn view(view: View) -> Self {
+        Self::View(Box::new(view))
+    }
+
+    /// The view a command ended with; `None` means it still runs.
+    pub(super) fn into_view(done: Option<Self>) -> Result<View, Failed> {
+        match done {
+            Some(Self::View(view)) => Ok(*view),
+            _ => Err(still_running()),
+        }
+    }
+}
+
+/// A message checked and made ready, with the durable name and the meaning of its command.
+pub(super) struct Prepared {
+    pub(super) session_id: String,
+    pub(super) input: Input,
+    pub(super) claim: Claim,
+    pub(super) canonical: Vec<String>,
+}
+
+/// The rules of every message, by `send` and by `steer`.
+pub(super) fn prepare(operation: &str, command_id: &str, message: Message) -> Result<Prepared, Failed> {
+    let Message { session_id, text, attachments } = message;
+    refuse_host_command(&text)?;
+    check_attachments(&attachments).map_err(|err| Failed::keep(&err))?;
+    let input = Input {
+        text: format!("{text}{}", inline_text(&attachments)),
+        origin: InputOrigin::User,
+        attachments: native_attachments(&attachments),
+    };
+    let mut canonical = vec![operation.to_owned(), session_id.clone(), text];
+    for file in attachments {
+        let data = hex(&sha256(&file.data));
+        canonical.extend([file.name, file.media_type, data]);
+    }
+    let meaning: Vec<&str> = canonical.iter().map(String::as_str).collect();
+    let claim = Claim::new(command_id, digest(&meaning));
+    Ok(Prepared { session_id, input, claim, canonical })
 }
 
 impl VendorSessions {
@@ -83,9 +138,9 @@ impl VendorSessions {
         ];
         let service = Arc::clone(self);
         let (workspace, root, chosen) = (workspace_id.clone(), root_name.clone(), profile.clone());
-        let work = async move { service.start(&workspace, &root, chosen).await.map(Some) };
+        let work = async move { service.start(&workspace, &root, chosen).await.map(Done::view) };
         let done = self.commands.run(command_id, &canonical, SPAWN_LIMIT, work).await?;
-        done.flatten().ok_or_else(still_running)
+        Done::into_view(done)
     }
 
     pub(super) async fn resume_command(self: &Arc<Self>, command_id: &str, session: &str, target: Target) -> Result<View, Failed> {
@@ -100,29 +155,17 @@ impl VendorSessions {
         let work = async move {
             let info = service.bound(&id, &workspace, &root).await?;
             service.resume(info, mode, true).await?;
-            service.view(&id).await.map(Some)
+            service.view(&id).await.map(Done::view)
         };
         let done = self.commands.run(command_id, &canonical, SPAWN_LIMIT, work).await?;
-        done.flatten().ok_or_else(still_running)
+        Done::into_view(done)
     }
 
     pub(super) async fn send_command(self: &Arc<Self>, command_id: &str, message: Message) -> Result<(), Failed> {
-        let Message { session_id, text, attachments } = message;
-        refuse_host_command(&text)?;
-        check_attachments(&attachments).map_err(|err| Failed::keep(&err))?;
-        let input = Input {
-            text: format!("{text}{}", inline_text(&attachments)),
-            origin: InputOrigin::User,
-            attachments: native_attachments(&attachments),
-        };
-        let files: Vec<String> = attachments.iter().map(|file| hex(&sha256(&file.data))).collect();
-        let mut canonical = vec!["send", &session_id, &text];
-        for (file, data) in attachments.iter().zip(&files) {
-            canonical.extend([file.name.as_str(), file.media_type.as_str(), data.as_str()]);
-        }
-        let claim = Claim::new(command_id, digest(&canonical));
-        let (service, id) = (Arc::clone(self), session_id.clone());
-        let work = async move { service.deliver(&id, input, claim).await.map(|()| None) };
+        let Prepared { session_id, input, claim, canonical } = prepare("send", command_id, message)?;
+        let canonical: Vec<&str> = canonical.iter().map(String::as_str).collect();
+        let (service, id) = (Arc::clone(self), session_id);
+        let work = async move { service.deliver(&id, input, claim).await.map(|()| Done::Nothing) };
         let done = self.commands.run(command_id, &canonical, INPUT_LIMIT, work).await?;
         done.map(drop).ok_or_else(still_running)
     }
@@ -189,7 +232,7 @@ impl VendorSessions {
         let (service, id) = (Arc::clone(self), session.to_owned());
         let work = async move {
             let live = service.live(&id).ok_or_else(failure::not_live)?;
-            live.interrupt(service.relay.as_ref()).map(|()| None)
+            live.interrupt(service.relay.as_ref()).map(|()| Done::Nothing)
         };
         let done = self.commands.run(command_id, &["interrupt", session], INTERRUPT_LIMIT, work).await?;
         Ok(done.is_some())
@@ -197,7 +240,7 @@ impl VendorSessions {
 
     pub(super) async fn close_command(self: &Arc<Self>, command_id: &str, session: &str) -> Result<bool, Failed> {
         let (service, id) = (Arc::clone(self), session.to_owned());
-        let work = async move { service.close_session(&id).await.map(|()| None) };
+        let work = async move { service.close_session(&id).await.map(|()| Done::Nothing) };
         let done = self.commands.run(command_id, &["close", session], CLOSE_LIMIT, work).await?;
         Ok(done.is_some())
     }

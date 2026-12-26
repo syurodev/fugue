@@ -1,14 +1,17 @@
 //! The vendor runtime over a real store, vault and transcript service, with the fake vendor of
 //! `fake.rs`.
 
+mod controls;
 mod delivery;
 mod end;
 mod fake;
+mod fake_controls;
 mod faults;
 mod once;
 mod peers;
 mod resume;
 mod served;
+mod steer;
 mod stop;
 mod turns;
 
