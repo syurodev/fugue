@@ -6,7 +6,7 @@ use std::time::Duration;
 use fugue_platform::errcode::Code;
 use fugue_vendor_contract::{Adapter, CloseReason, Decision, Session};
 
-use super::session::{admitted, config, input, open, spec, until, Dir};
+use super::session::{admitted, config, input, open, spec, until, written, Dir};
 use crate::ClaudeAdapter;
 
 #[tokio::test(start_paused = true)]
@@ -29,6 +29,8 @@ async fn the_host_knows_the_vendor_processes_before_the_handshake_ends() {
     assert!(!owner.tree_empty().unwrap());
     assert_eq!(starting.await.unwrap().unwrap_err().code(), Code::DeadlineExceeded);
     assert!(owner.tree_empty().unwrap());
+    // Nothing of it ran, so there is nothing to interrupt.
+    assert_eq!(written(&dir, "req-stop-interrupt"), 0);
 }
 
 #[tokio::test]
@@ -59,9 +61,14 @@ async fn a_session_dropped_off_the_runtime_is_stopped() {
     let (session, mut events) = open(&dir, "turn").await;
     let owner = session.peer_owner();
     std::thread::spawn(move || drop(session)).join().unwrap();
-    let ended = async { while events.recv().await.is_some() {} };
-    assert!(tokio::time::timeout(Duration::from_secs(20), ended).await.is_ok(), "the CLI was left running");
-    assert!(owner.tree_empty().unwrap());
+    // The events end with the CLI's output, which may be before its process is gone.
+    let stopped = async {
+        while events.recv().await.is_some() {}
+        while !owner.tree_empty().unwrap() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    assert!(tokio::time::timeout(Duration::from_secs(20), stopped).await.is_ok(), "the CLI was left running");
 }
 
 #[test]

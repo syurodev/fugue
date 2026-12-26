@@ -115,4 +115,13 @@ impl Workspaces {
         let root = self.usable_root(workspace, root_name)?;
         Ok(Path::new(&root.path).join(target.place.relative()))
     }
+
+    /// As [`Workspaces::resolve_path`], also for a file that is not there: where it would be, with
+    /// the links of what is left on the way followed, and confined to the root in the same way.
+    /// Nothing may be read from the answer: it is a name to look something up by.
+    pub fn resolve_path_or_gone(&self, workspace: &Workspace, root_name: &str, path: &str) -> Result<PathBuf> {
+        let target = self.target(workspace, root_name, path)?;
+        let root = self.usable_root(workspace, root_name)?;
+        Ok(Path::new(&root.path).join(target.place.relative()))
+    }
 }

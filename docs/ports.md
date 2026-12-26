@@ -111,6 +111,11 @@ reading is the part of Go's `net/url` the policy uses, ported with it.
 Changed:
 
 - Differences in behaviour are in ADR 0010.
+- A fold of rows that read, edit, create or delete files counts distinct files, and says "1 file" for one; the Go host
+  counts rows, so an edit, which is a call and its change, counts twice. A model in angle brackets (`<synthetic>`) is not
+  named in a turn's footer (FUG-660, ADR 0018).
+- The footer of a turn the vendor started by itself names no duration: the turn is known from its first output on, so
+  the time would be far short. The Go host names it (FUG-660, ADR 0018).
 - The delta publisher paces on `tokio::time` and runs as a task of the platform supervisor.
 - The time zone of row labels is an injected `Zone`; without one, the labels are in UTC, as in Go.
 - What the shared readers already know of other vendors and features stays, so they plug in later: the
@@ -506,7 +511,7 @@ Not carried over: the listing runner of the other vendors, the protocol frame lo
 | | |
 | --- | --- |
 | Original | `internal/vendoradapter/claude/*.go`: the normalizer, the written frames, the control answers and the title rules |
-| Wire and storage format | The stream-json lines read from and written to the Claude Code CLI; written lines are byte for byte those of Go |
+| Wire and storage format | The stream-json lines read from and written to the Claude Code CLI; written lines are byte for byte those of Go (the interrupt of a stop aside, below) |
 | Vector tests | The recorded sessions and goldens in `testdata/`; `rust_parity_test.go` writes `testdata/rust/vectors.json` from `scenarios.json` and `testdata/system/`; `src/tests/{golden,parity}.rs` read them |
 
 The process half (launch, settings, MCP wiring, permission round trips, resume) is FUG-618. Its seam is the `vendor` traits and
@@ -560,6 +565,14 @@ Changed (the CLI's output is untrusted; each of these is stricter than Go or fix
 - A stored plan keeps its revision (Go records the update and keeps the old row).
 - The announced command list is not edited afterwards; Go's `system/init` observation shares it and a later frame changes it.
 - `Normalizer::control_answer` forgets the request. Refusing a second answer is the session's job (FUG-618).
+- From the trial with the real CLI (FUG-660, ADR 0018): the `permissionMode` of a `system/status` is reported as that of
+  `system/init` is; a blank status that names a mode is no request and changes no activity (one with a `compact_result` is
+  still the end of a compaction); `[Request interrupted by user for tool use]` is the CLI's own echo too; and the answer to
+  `initialize` gives the command list until the first `system/init`, with a synced skill under its qualified alias and the
+  built-in terminal commands left out.
+- A denial whose note is empty or shows nothing sends "The user declined this request." The Go host sends the empty
+  message, after which the API refuses every turn of the conversation (FUG-660, ADR 0018). The vector test rewrites that
+  one line of the Go vectors and counts it.
 
 ## `internal/secrets` and `internal/secretstore` to `core/` (FUG-640)
 
@@ -592,6 +605,13 @@ Changed:
   answer for any id it has not answered yet.
 - A rejected initialize request fails without the CLI's error text, which Go puts in the error.
 - The write of an interrupt is inside its 10 second budget.
+- A stop writes the protocol interrupt, with `cancel_queued`, waits up to 1.5 seconds for its answer and only then closes
+  stdin, after which the stop order runs; the CLI does not heed the end of its input while a tool runs. The 1.5 seconds come
+  out of the 10 of the order's interrupt step. A session still in its handshake has only its stdin closed. The Go host closes
+  stdin first, so its interrupt is never written (FUG-660, ADR 0018).
+- The mode a session reports follows the CLI's output in its order: an answer the user gave or a switch's caller does not
+  write over a later report, also when the switch's answer names no mode. The host stores the mode of a session before
+  it records the session's end, so that a report still on its way is not lost (FUG-660).
 - A spawn that fails to start is retried once after 200 ms.
 - A caller that stops waiting does not cut a line, a stop or a start short: they run on their own tasks.
 - The session logs nothing, and the protocol trace (`FrameTap`) is not wired.
@@ -702,6 +722,17 @@ Differences from the Go host:
 
 - A steer goes only into the turn that was running when the call arrived, and none after the user asked to stop that turn. The
   Go host steers into whatever runs when its turn comes, stopped or not.
+- A steered message the vendor took is stored as a row of that turn, as a sent one is; the Go host stores none. A message
+  cancelled from the vendor's queue afterwards keeps its row (FUG-660, ADR 0018).
+- A tool call still pending or running when its process is gone (close, exit, failure, stop of the host, at the start of
+  the host after a crash, and at the resume for what an earlier run left) is marked unknown, as runs of subagents and their
+  calls are. The start of the host settles only sessions whose old process tree it confirmed gone, never one in doubt. A
+  resume refused after its vendor started (a close asked meanwhile, or the host stopping) has no actor and settles nothing
+  itself: a call the store still shows as running there is settled by the next resume. The Go host leaves the calls
+  running (FUG-660, ADR 0018).
+- As in the Go host, a session stays `ready` while a turn the vendor started by itself runs.
+- As in the Go host, the row of a user message does not name its attachments: the stored item has the field, nothing fills
+  it, and neither the row view nor the desktop has a place for it (FUG-660, left).
 - A steer is claimed like a send, so its command id is delivered at most once also after a restart. The claim is released when
   the vendor adapter says nothing was written.
 - A permission mode, model or effort change is sent beside the session actor, after the vault was asked, and recorded only once
@@ -773,8 +804,8 @@ Differences from the Go host:
 - Once the vendor took a message, a failure to record it answers `vendor.delivery_unknown`, as does a command whose session
   ended in the middle of its delivery. The Go host answers with the error it got.
 
-At a stop of the host the vendors are stopped as the drain starts, also one still in its handshake: stdin is closed and the stop
-order runs, and what is left after 5 seconds is killed. A second stop signal or the stop deadline kills every process tree the
+At a stop of the host the vendors are stopped as the drain starts, also one still in its handshake: the stop order runs, which
+interrupts a vendor past its handshake and closes its stdin, and what is left after 5 seconds is killed. A second stop signal or the stop deadline kills every process tree the
 host spawned and can still tell, probes included, and ends the host at once, recording nothing: the next start's recovery does that. A host that
 is itself killed (`SIGKILL`, a crash) runs neither; the next start reaps the processes of the stored sessions, and a vendor that
 was still starting has no record to reap it by.
@@ -867,6 +898,8 @@ Differences from the Go host:
 - A vendor request id open in two turns ends the first and refuses the second.
 - `CancelSessionQueued` ends the open requests of the turn at once, as a stop does; the vendor is told the request failed.
   The Go host leaves them answerable until the turn ends. After a cancel the vendor refused, the turn can ask again.
+- A log line about an approval names its method, and the tool only when it is one of the CLI's own, from a list, or the
+  request is a question; the Go host's Claude relay writes no such line (FUG-660, ADR 0018).
 - As in the Go host, a mode, model or effort change and a steer leave an open request as it is: an allow still allows the
   one call that was shown, and `allow_session` grants what the card named when the request was asked.
 - A Claude request has no deadline, so nothing of a vendor's expires; the timer serves the requests that have one.
@@ -915,6 +948,13 @@ Stricter than the Go host, or different:
 - git is found in the standard directories when `PATH` has none. The Go host looks there too, but its probe
   keeps the failed `PATH` lookup, so it takes no snapshot then. The contract cases put git on `PATH`.
 
+As in the Go host, a file that git ignores is in no snapshot, so a turn's diff does not name it.
+
+A file that is gone is not refused by `ReadTurnBaseline` as the Go host refuses it (`workspace.file_not_found`): it
+answers with what is kept, `none` when nothing is, or an error of containment as any path. A turn whose snapshots saw
+the file deleted drops the copy an earlier turn kept of it; a file removed between turns, or in a turn without
+snapshots, still answers with that copy (FUG-660, ADR 0018).
+
 As in the Go host, a snapshot does not see into a directory that is a git repository of its own. The
 host records such a repository by passing it as one more directory, which `nested_repositories` finds.
 
@@ -938,7 +978,7 @@ with its item, its notice and the baselines before, after and when the session i
 | The turn exists | `track` |
 | The turn ends | `end`, then the `turn_diff` item and the `possible_secret` notice, before the end is appended. While the host stops none is taken and the item says `unavailable`; the turns that end with their session share one cap |
 | The session ends | The priming is stopped, without waiting for it as the Go host does, and `release_session` drops what it held, baselines included |
-| `ReadTurnBaseline` | App only; the path is confined to the root like a read, then looked up in memory by session |
+| `ReadTurnBaseline` | App only; the path is confined to the root like a read, also for a file that is gone, then looked up in memory by session |
 | Clean-up | `maintain` a minute after start and every 24 h; counts and the keys of oversized shadows are logged |
 | Host stop | The sessions end their turns, then the priming and the clean-up are stopped |
 

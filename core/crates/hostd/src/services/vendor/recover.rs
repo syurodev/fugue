@@ -65,7 +65,8 @@ impl VendorSessions {
     }
 
     /// The start of the host: the previous one's unfinished sessions become detached and their
-    /// processes are ended. A tree that cannot be confirmed gone holds its session back.
+    /// processes are ended. A tree that cannot be confirmed gone holds its session back; of the
+    /// others, what was still running is marked unknown.
     pub(super) async fn recover(&self) -> Result<(), Error> {
         let records = self.transcripts.records();
         for identity in records.recover().await? {
@@ -75,15 +76,19 @@ impl VendorSessions {
                 start_token: &identity.start_token,
                 scope_unit: &identity.scope_unit,
             };
-            match self.reap_recorded(recorded).await {
-                Some(doubt) => self.hold(&identity.session_id, doubt),
-                None if identity.closed_unproved => {
-                    if let Err(err) = records.prove_closed_stop(&identity.session_id).await {
-                        let line = format!("reconciling closed unproved vendor session failed session_id={}", identity.session_id);
-                        self.log(LogLevel::Warn, &format!("{line} error_code={}", err.code()));
-                    }
+            if let Some(doubt) = self.reap_recorded(recorded).await {
+                self.hold(&identity.session_id, doubt);
+                continue;
+            }
+            // A closed row takes no further write: what ran was settled as it was closed.
+            if identity.closed_unproved {
+                if let Err(err) = records.prove_closed_stop(&identity.session_id).await {
+                    let line = format!("reconciling closed unproved vendor session failed session_id={}", identity.session_id);
+                    self.log(LogLevel::Warn, &format!("{line} error_code={}", err.code()));
                 }
-                None => {}
+            } else if let Err(failed) = self.settle_recovered(&identity.session_id).await {
+                let line = format!("settling a recovered vendor session failed session_id={}", identity.session_id);
+                self.log(LogLevel::Warn, &format!("{line} error_code={}", failed.code));
             }
         }
         Ok(())

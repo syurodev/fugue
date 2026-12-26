@@ -4341,6 +4341,52 @@
    "wrote": null
   },
   {
+   "name": "real/cli",
+   "lines": [
+    "{\"type\":\"system\",\"subtype\":\"status\",\"uuid\":\"p1\",\"session_id\":\"s\",\"status\":null,\"permissionMode\":\"default\"}",
+    "{\"type\":\"user\",\"uuid\":\"p2\",\"session_id\":\"s\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[Request interrupted by user for tool use]\"}]}}"
+   ],
+   "answers": [],
+   "steps": [
+    {
+     "line": 1,
+     "op": "activity",
+     "activity": {
+      "Name": "requesting",
+      "ThinkingTokens": 0
+     }
+    },
+    {
+     "line": 2,
+     "op": "activity",
+     "activity": {
+      "Name": "",
+      "ThinkingTokens": 0
+     }
+    },
+    {
+     "line": 2,
+     "op": "record",
+     "item": {
+      "content": {
+       "text": "user"
+      },
+      "id": "notice-p2",
+      "kind": "notice",
+      "metadata": {
+       "code": "unsupported_event",
+       "level": "info"
+      },
+      "raw": "p2",
+      "revision": 0,
+      "turn": "turn-1"
+     }
+    }
+   ],
+   "requests": null,
+   "wrote": null
+  },
+  {
    "name": "system/auth_status_authenticating.json",
    "lines": [
     "{\"type\":\"auth_status\",\"isAuthenticating\":true,\"output\":[\"Open https://example.com/oauth?code=abc-secret to sign in\"],\"uuid\":\"auth-1\",\"session_id\":\"s\"}"
