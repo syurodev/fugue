@@ -1438,6 +1438,8 @@ per data directory in both orders, and the way from Go data through `fugue-hostd
 - A forced exit (a second stop signal, or a stop past its deadline) closes nothing, so `fugue-hostd` first asks
   the git commands of its snapshots, which have process groups of their own, to end. It sends `SIGTERM`, on which
   git removes its lock files. After `SIGKILL` or a crash they run to their end.
+- After `kill -9` of the host the next one reaps what the stored sessions left (the vendor session part, above).
+  On Linux, for a session that ran in a user scope, this was tried live: the session heals and takes a send.
 - The desktop starts `fugue-hostd` only with `SYNX_FUGUE_HOST_IMPL=rust`
   ([desktop-gpui/README.md](../desktop-gpui/README.md)). It is off by default.
 
