@@ -1,0 +1,1857 @@
+{
+ "prefixes": [
+  {
+   "in": "fugue harness",
+   "out": "FH",
+   "ok": true
+  },
+  {
+   "in": "Đội Quản Trị Hệ Thống",
+   "out": "DQTHT",
+   "ok": true
+  },
+  {
+   "in": "my-app_2024 x",
+   "out": "MA2X",
+   "ok": true
+  },
+  {
+   "in": "123 456",
+   "out": "WRK",
+   "ok": true
+  },
+  {
+   "in": "7up team",
+   "out": "UT",
+   "ok": true
+  },
+  {
+   "in": "a 1 b 2 c 3 d 4",
+   "out": "A1B2C3",
+   "ok": true
+  },
+  {
+   "in": "日本語 プロジェクト",
+   "out": "WRK",
+   "ok": true
+  },
+  {
+   "in": "日本 abc",
+   "out": "A",
+   "ok": true
+  },
+  {
+   "in": "ümlaut über",
+   "out": "MB",
+   "ok": true
+  },
+  {
+   "in": "  ",
+   "out": "WRK",
+   "ok": true
+  },
+  {
+   "in": "",
+   "out": "WRK",
+   "ok": true
+  },
+  {
+   "in": "Ⅻ roman",
+   "out": "R",
+   "ok": true
+  },
+  {
+   "in": "x².y",
+   "out": "XY",
+   "ok": true
+  },
+  {
+   "in": "İstanbul ıi",
+   "out": "SI",
+   "ok": true
+  },
+  {
+   "in": "áb cd",
+   "out": "ABC",
+   "ok": true
+  },
+  {
+   "in": "one two three four five six seven",
+   "out": "OTTFFS",
+   "ok": true
+  },
+  {
+   "in": "éclair ýèu ơ ư",
+   "out": "EYOU",
+   "ok": true
+  }
+ ],
+ "hosts": [
+  {
+   "in": "acme.atlassian.net",
+   "out": "",
+   "ok": true
+  },
+  {
+   "in": "localhost",
+   "out": "",
+   "ok": true
+  },
+  {
+   "in": "a_b",
+   "out": "",
+   "ok": true
+  },
+  {
+   "in": "a..b",
+   "out": "",
+   "ok": true
+  },
+  {
+   "in": "-",
+   "out": "",
+   "ok": true
+  },
+  {
+   "in": "127.0.0.1",
+   "out": "",
+   "ok": true
+  },
+  {
+   "in": "Ünicode.example",
+   "out": "",
+   "ok": true
+  },
+  {
+   "in": "a b",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "a\tb",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": ".x",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "x.",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "x:80",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "user@x",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "[::1]",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "[x]",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "%41",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "x/y",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "x?y",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "x#y",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "x\\y",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "x%",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "a<b>",
+   "out": "",
+   "ok": true
+  },
+  {
+   "in": "a\"b",
+   "out": "",
+   "ok": true
+  },
+  {
+   "in": "a{b}",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "a|b",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "a^b",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "a`b",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "",
+   "out": "",
+   "ok": false
+  }
+ ],
+ "jira_keys": [
+  {
+   "in": "AB-1",
+   "out": "",
+   "ok": true
+  },
+  {
+   "in": "A1_-9",
+   "out": "",
+   "ok": true
+  },
+  {
+   "in": "AB-1234567",
+   "out": "",
+   "ok": true
+  },
+  {
+   "in": "AB-12345678",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "ABCDEFGHIJ-1",
+   "out": "",
+   "ok": true
+  },
+  {
+   "in": "ABCDEFGHIJK-1",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "A-1",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "1A-1",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "AB-01",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "AB-",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "-1",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "AB1",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "AB-1\n",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "AB-1-2",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "ÀB-1",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "AB-١",
+   "out": "",
+   "ok": false
+  }
+ ],
+ "key_prefixes": [
+  {
+   "in": "A",
+   "out": "",
+   "ok": true
+  },
+  {
+   "in": "WRK",
+   "out": "",
+   "ok": true
+  },
+  {
+   "in": "A1B2C3",
+   "out": "",
+   "ok": true
+  },
+  {
+   "in": "A1B2C3D",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "1A",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "a",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "A_B",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "A-B",
+   "out": "",
+   "ok": false
+  },
+  {
+   "in": "Đ",
+   "out": "",
+   "ok": false
+  }
+ ],
+ "browse": [
+  {
+   "in": "https://acme.atlassian.net/browse/AB-1",
+   "site": "acme.atlassian.net",
+   "key": "AB-1",
+   "ok": true
+  },
+  {
+   "in": "  https://ACME.Atlassian.NET/browse/AB-1 \n",
+   "site": "acme.atlassian.net",
+   "key": "AB-1",
+   "ok": true
+  },
+  {
+   "in": "HTTPS://acme.atlassian.net/browse/AB-1",
+   "site": "acme.atlassian.net",
+   "key": "AB-1",
+   "ok": true
+  },
+  {
+   "in": "http://acme.atlassian.net/browse/AB-1",
+   "site": "",
+   "key": "",
+   "ok": false
+  },
+  {
+   "in": "https://acme.atlassian.net/browse/AB-1/",
+   "site": "acme.atlassian.net",
+   "key": "AB-1",
+   "ok": true
+  },
+  {
+   "in": "https://acme.atlassian.net//browse/AB-1",
+   "site": "acme.atlassian.net",
+   "key": "AB-1",
+   "ok": true
+  },
+  {
+   "in": "https://acme.atlassian.net/browse//AB-1",
+   "site": "",
+   "key": "",
+   "ok": false
+  },
+  {
+   "in": "https://acme.atlassian.net:443/browse/AB-1",
+   "site": "",
+   "key": "",
+   "ok": false
+  },
+  {
+   "in": "https://acme.atlassian.net:/browse/AB-1",
+   "site": "acme.atlassian.net",
+   "key": "AB-1",
+   "ok": true
+  },
+  {
+   "in": "https://acme.atlassian.net/browse/AB-1?focused=1#comment",
+   "site": "acme.atlassian.net",
+   "key": "AB-1",
+   "ok": true
+  },
+  {
+   "in": "https://acme.atlassian.net/browse/AB-1#%zz",
+   "site": "",
+   "key": "",
+   "ok": false
+  },
+  {
+   "in": "https://acme.atlassian.net/browse/AB-1?%zz",
+   "site": "acme.atlassian.net",
+   "key": "AB-1",
+   "ok": true
+  },
+  {
+   "in": "https://user:pw@acme.atlassian.net/browse/AB-1",
+   "site": "acme.atlassian.net",
+   "key": "AB-1",
+   "ok": true
+  },
+  {
+   "in": "https://a b@acme.atlassian.net/browse/AB-1",
+   "site": "",
+   "key": "",
+   "ok": false
+  },
+  {
+   "in": "https://acme.atlassian.net/browse/ab-1",
+   "site": "",
+   "key": "",
+   "ok": false
+  },
+  {
+   "in": "https://acme.atlassian.net/browse/AB-0",
+   "site": "",
+   "key": "",
+   "ok": false
+  },
+  {
+   "in": "https://acme.atlassian.net/browse/AB-1%2Fz",
+   "site": "",
+   "key": "",
+   "ok": false
+  },
+  {
+   "in": "https://acme.atlassian.net/browse/%41B-1",
+   "site": "acme.atlassian.net",
+   "key": "AB-1",
+   "ok": true
+  },
+  {
+   "in": "https://acme.atlassian.net/browse%2FAB-1",
+   "site": "acme.atlassian.net",
+   "key": "AB-1",
+   "ok": true
+  },
+  {
+   "in": "https://acme.atlassian.net/jira/browse/AB-1",
+   "site": "",
+   "key": "",
+   "ok": false
+  },
+  {
+   "in": "https:acme.atlassian.net/browse/AB-1",
+   "site": "",
+   "key": "",
+   "ok": false
+  },
+  {
+   "in": "https://[::1]/browse/AB-1",
+   "site": "",
+   "key": "",
+   "ok": false
+  },
+  {
+   "in": "https://x%41.example/browse/AB-1",
+   "site": "",
+   "key": "",
+   "ok": false
+  },
+  {
+   "in": "https://x.example./browse/AB-1",
+   "site": "",
+   "key": "",
+   "ok": false
+  },
+  {
+   "in": "https://.x.example/browse/AB-1",
+   "site": "",
+   "key": "",
+   "ok": false
+  },
+  {
+   "in": "https://x\\y.example/browse/AB-1",
+   "site": "",
+   "key": "",
+   "ok": false
+  },
+  {
+   "in": "https://İx.example/browse/AB-1",
+   "site": "ix.example",
+   "key": "AB-1",
+   "ok": true
+  },
+  {
+   "in": "https://ÉX.example/browse/AB-1",
+   "site": "éx.example",
+   "key": "AB-1",
+   "ok": true
+  },
+  {
+   "in": "https://127.1/browse/AB-1",
+   "site": "127.1",
+   "key": "AB-1",
+   "ok": true
+  },
+  {
+   "in": "https://acme.atlassian.net/browse/AB-1\u0000",
+   "site": "",
+   "key": "",
+   "ok": false
+  },
+  {
+   "in": "",
+   "site": "",
+   "key": "",
+   "ok": false
+  },
+  {
+   "in": "https://",
+   "site": "",
+   "key": "",
+   "ok": false
+  },
+  {
+   "in": "https:///browse/AB-1",
+   "site": "",
+   "key": "",
+   "ok": false
+  }
+ ],
+ "detect": [
+  {
+   "text": "",
+   "known": [
+    "AB"
+   ],
+   "sites": [],
+   "matches": null
+  },
+  {
+   "text": "AB-1, AB-2 and CD-3; xAB-4 AB-5x _AB-6 AB-7_ AB-0 ab-8 A-9 ABCDEFGHIJK-1 AB-12345678 AB-1234567",
+   "known": [
+    "AB"
+   ],
+   "sites": [],
+   "matches": [
+    {
+     "key": "AB-1",
+     "project": "AB",
+     "site": "",
+     "kind": "key"
+    },
+    {
+     "key": "AB-2",
+     "project": "AB",
+     "site": "",
+     "kind": "key"
+    },
+    {
+     "key": "AB-1234567",
+     "project": "AB",
+     "site": "",
+     "kind": "key"
+    }
+   ]
+  },
+  {
+   "text": "see https://acme.atlassian.net/browse/ZZ-1 then ZZ-2 and QQ-3",
+   "known": [],
+   "sites": [
+    "acme.atlassian.net",
+    "Other.Example"
+   ],
+   "matches": [
+    {
+     "key": "ZZ-1",
+     "project": "ZZ",
+     "site": "acme.atlassian.net",
+     "kind": "url"
+    },
+    {
+     "key": "ZZ-2",
+     "project": "ZZ",
+     "site": "",
+     "kind": "key"
+    }
+   ]
+  },
+  {
+   "text": "early YY-9 https://acme.atlassian.net/browse/YY-1",
+   "known": [],
+   "sites": [
+    "acme.atlassian.net",
+    "Other.Example"
+   ],
+   "matches": [
+    {
+     "key": "YY-1",
+     "project": "YY",
+     "site": "acme.atlassian.net",
+     "kind": "url"
+    },
+    {
+     "key": "YY-9",
+     "project": "YY",
+     "site": "",
+     "kind": "key"
+    }
+   ]
+  },
+  {
+   "text": "https://other.example/browse/OO-1 https://OTHER.example/browse/OO-2x https://no.example/browse/NO-1 NO-2",
+   "known": [
+    "NO"
+   ],
+   "sites": [
+    "acme.atlassian.net",
+    "Other.Example"
+   ],
+   "matches": [
+    {
+     "key": "OO-1",
+     "project": "OO",
+     "site": "other.example",
+     "kind": "url"
+    },
+    {
+     "key": "NO-1",
+     "project": "NO",
+     "site": "",
+     "kind": "key"
+    },
+    {
+     "key": "NO-2",
+     "project": "NO",
+     "site": "",
+     "kind": "key"
+    }
+   ]
+  },
+  {
+   "text": "xhttps://acme.atlassian.net/browse/AB-1 https://acme.atlassian.net/browse/AB-2_",
+   "known": [
+    "AB"
+   ],
+   "sites": [
+    "acme.atlassian.net",
+    "Other.Example"
+   ],
+   "matches": [
+    {
+     "key": "AB-1",
+     "project": "AB",
+     "site": "",
+     "kind": "key"
+    }
+   ]
+  },
+  {
+   "text": "https://acme.atlassian.net/browse/AB-1/AB-2?x=AB-3",
+   "known": [
+    "AB"
+   ],
+   "sites": [
+    "acme.atlassian.net",
+    "Other.Example"
+   ],
+   "matches": [
+    {
+     "key": "AB-1",
+     "project": "AB",
+     "site": "acme.atlassian.net",
+     "kind": "url"
+    },
+    {
+     "key": "AB-2",
+     "project": "AB",
+     "site": "",
+     "kind": "key"
+    },
+    {
+     "key": "AB-3",
+     "project": "AB",
+     "site": "",
+     "kind": "key"
+    }
+   ]
+  },
+  {
+   "text": "Đ AB-1é éAB-2 AB_C-3 A1-4",
+   "known": [
+    "AB",
+    "AB_C",
+    "A1"
+   ],
+   "sites": [],
+   "matches": [
+    {
+     "key": "AB-1",
+     "project": "AB",
+     "site": "",
+     "kind": "key"
+    },
+    {
+     "key": "AB-2",
+     "project": "AB",
+     "site": "",
+     "kind": "key"
+    },
+    {
+     "key": "AB_C-3",
+     "project": "AB_C",
+     "site": "",
+     "kind": "key"
+    },
+    {
+     "key": "A1-4",
+     "project": "A1",
+     "site": "",
+     "kind": "key"
+    }
+   ]
+  }
+ ],
+ "snapshots": [
+  {
+   "output": "{\"key\":\"AB-1\",\"fields\":{\"summary\":\"  Fix the login  \",\"status\":{\"name\":\" In Review \",\"statusCategory\":{\"key\":\" Indeterminate \"}},\"assignee\":{\"displayName\":\" Kim \"}}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-1",
+   "snapshot": {
+    "status_name": "In Review",
+    "status_category": "in_progress",
+    "title": "Fix the login",
+    "assignee": "Kim",
+    "fields": null
+   }
+  },
+  {
+   "output": " \n{\"key\":\"AB-1\",\"fields\":{\"summary\":\"  Fix the login  \",\"status\":{\"name\":\" In Review \",\"statusCategory\":{\"key\":\" Indeterminate \"}},\"assignee\":{\"displayName\":\" Kim \"}}}\t",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-1",
+   "snapshot": {
+    "status_name": "In Review",
+    "status_category": "in_progress",
+    "title": "Fix the login",
+    "assignee": "Kim",
+    "fields": null
+   }
+  },
+  {
+   "output": "{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"key\\\":\\\"AB-1\\\",\\\"fields\\\":{\\\"summary\\\":\\\"  Fix the login  \\\",\\\"status\\\":{\\\"name\\\":\\\" In Review \\\",\\\"statusCategory\\\":{\\\"key\\\":\\\" Indeterminate \\\"}},\\\"assignee\\\":{\\\"displayName\\\":\\\" Kim \\\"}}}\"}]}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-1",
+   "snapshot": {
+    "status_name": "In Review",
+    "status_category": "in_progress",
+    "title": "Fix the login",
+    "assignee": "Kim",
+    "fields": null
+   }
+  },
+  {
+   "output": "[{\"type\":\"image\",\"text\":\"{\\\"key\\\":\\\"AB-1\\\",\\\"fields\\\":{\\\"summary\\\":\\\"  Fix the login  \\\",\\\"status\\\":{\\\"name\\\":\\\" In Review \\\",\\\"statusCategory\\\":{\\\"key\\\":\\\" Indeterminate \\\"}},\\\"assignee\\\":{\\\"displayName\\\":\\\" Kim \\\"}}}\"},{\"type\":\"text\",\"text\":\"Here it is\"},{\"type\":\"text\",\"text\":\"  {\\\"key\\\":\\\"AB-1\\\",\\\"fields\\\":{\\\"summary\\\":\\\"  Fix the login  \\\",\\\"status\\\":{\\\"name\\\":\\\" In Review \\\",\\\"statusCategory\\\":{\\\"key\\\":\\\" Indeterminate \\\"}},\\\"assignee\\\":{\\\"displayName\\\":\\\" Kim \\\"}}}\"}]",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-1",
+   "snapshot": {
+    "status_name": "In Review",
+    "status_category": "in_progress",
+    "title": "Fix the login",
+    "assignee": "Kim",
+    "fields": null
+   }
+  },
+  {
+   "output": "[{\"type\":\"text\",\"text\":\"no object\"}]",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"content\":[{\"type\":\"text\",\"text\":\"plain\"}]}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"content\":[],\"key\":\"AB-1\"}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"content\":\"a string\",\"key\":\"AB-3\",\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"done\"}}}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-3",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "done",
+    "title": "s",
+    "assignee": "",
+    "fields": null
+   }
+  },
+  {
+   "output": "{\"content\":null,\"key\":\"AB-3\",\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"done\"}}}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-3",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "done",
+    "title": "s",
+    "assignee": "",
+    "fields": null
+   }
+  },
+  {
+   "output": "{\"content\":[null],\"key\":\"AB-3\",\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"done\"}}}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"content\":[{\"type\":7}],\"key\":\"AB-4\",\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}}}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-4",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": null
+   }
+  },
+  {
+   "output": "[null,{\"type\":\"text\",\"text\":\"x\\\"y\\\\z\\n\\r\\t\\b\\f\\u0000\\u001f \\u003ca\\u0026b\\u003e \\u2028\\u2029 Tiếng Việt 🎈\"}]",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "[{\"type\":\"text\"},7]",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "[",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"key\":\"AB-1\"",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "   ",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "\"AB-1\"",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "null",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"key\":\"ab-1\",\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}}}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"key\":\" AB-5 \",\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"assignee\":{\"displayName\":7}}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-5",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": null
+   }
+  },
+  {
+   "output": "{\"key\":null,\"fields\":{\"summary\":\"s\"}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"key\":\"AB-6\",\"fields\":{}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"key\":\"AB-6\",\"fields\":null}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"key\":\"AB-6\",\"fields\":[]}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"key\":\"AB-6\",\"fields\":{\"summary\":\"  \",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}}}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"key\":\"AB-6\",\"fields\":{\"summary\":7,\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}}}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"key\":\"AB-6\",\"fields\":{\"summary\":\"s\"}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"key\":\"AB-6\",\"fields\":{\"summary\":\"s\",\"status\":null}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"key\":\"AB-6\",\"fields\":{\"summary\":\"s\",\"status\":\"Done\"}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"key\":\"AB-6\",\"fields\":{\"summary\":\"s\",\"status\":{\"statusCategory\":{\"key\":\"new\"}}}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"key\":\"AB-6\",\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\"}}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"key\":\"AB-6\",\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":null}}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"key\":\"AB-6\",\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"other\"}}}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"key\":\"AB-6\",\"fields\":{\"summary\":\"s\",\"status\":{\"name\":7,\"statusCategory\":{\"key\":\"new\"}}}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"key\":\"AB-7\",\"names\":{\"x\":7},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}}}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"key\":\"AB-7\",\"names\":[],\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}}}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"key\":\"AB-7\",\"names\":null,\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"assignee\":null}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-7",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": null
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-7\",\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"big\":1e400}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": false,
+   "key": "",
+   "snapshot": null
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":\"  v  \",\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "v"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":\"\",\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":0,\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "0"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":-0,\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "-0"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":-0.0,\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "-0"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":7,\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "7"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":100000,\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "100000"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":999999,\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "999999"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":1000000,\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "1e+06"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":1234567.5,\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "1.2345675e+06"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":0.0001,\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "0.0001"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":0.00001,\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "1e-05"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":0.1,\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "0.1"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":1e21,\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "1e+21"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":-2.5e-7,\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "-2.5e-07"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":9007199254740993,\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "9.007199254740992e+15"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":18446744073709551616,\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "1.8446744073709552e+19"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":1.7976931348623157e308,\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "1.7976931348623157e+308"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":true,\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "true"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":false,\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "false"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":null,\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":[1],\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":{\"displayName\":\" D \"},\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "D"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":{\"displayName\":\"\",\"name\":\"N\"},\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "N"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":{\"name\":7,\"value\":\"V\"},\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3",
+     "Sprint": "V"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":{\"other\":\"x\"},\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3"
+    }
+   }
+  },
+  {
+   "output": "{\"key\":\"AB-2\",\"names\":{\"customfield_1\":\" Sprint \",\"customfield_2\":\"Points\"},\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"n\",\"statusCategory\":{\"key\":\"new\"}},\"customfield_1\":{},\"customfield_2\":3}}",
+   "configured": [
+    "Points",
+    "Sprint",
+    "Absent",
+    " Sprint "
+   ],
+   "ok": true,
+   "key": "AB-2",
+   "snapshot": {
+    "status_name": "n",
+    "status_category": "todo",
+    "title": "s",
+    "assignee": "",
+    "fields": {
+     "Points": "3"
+    }
+   }
+  }
+ ]
+}

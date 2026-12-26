@@ -985,3 +985,56 @@ spawn and keep only its hash, revoke it when the session ends; set `session_toke
 never as a client; serve `Attach`, `ListTools`, `CallTool` and `GetInstructions`; decide what `ToolName::plan`
 asks before a write, through the approvals (`services/interaction`); and pass `AgentSession` from the session record, never
 from a request.
+
+## `internal/workitems` to `core/crates/workitems` (FUG-628, part 1)
+
+The originals are the store and the rules of `internal/workitems`: types, keys and key detection, branch
+names, errors, sealing, the change journal, the store and the reading of a tracker's tool output.
+`fugue-workitems` uses the Go host's tables with no schema change and seals under the same record types,
+record ids and key id `v1`: each host reads what the other wrote. The calls authorize nothing, as in Go.
+
+The vectors are written by the `internal/workitems/rust_*parity_test.go` files from two inputs kept by
+hand: `testdata/inputs.json` (names, hosts, addresses, texts and tool outputs, answered in
+`testdata/go_text.json`) and `testdata/script.json` (a run of calls, answered in `testdata/go_store.json`
+with every answer, the rows with their plaintext, and the reads unlocked and locked). The Rust tests make
+the same calls and read Go's rows. The rows the Rust store writes are `testdata/rust_store.json`, which
+`TestGoReadsTheDatabaseTheRustStoreWrote` reads with the Go store. The answers are rewritten with
+`-update-workitems-parity` and `UPDATE_RUST_VECTORS=1`.
+
+Stricter than the Go host, or different (ADR 0017). Each follows from the text being untrusted, a caller
+that goes away, or a lock under way:
+
+- A write of sealed content, and an answer that carries it, happen only while the vault has not been locked
+  since the call began. Go can commit after a lock that fell between sealing and the commit.
+- The roots are checked with no transaction open, and the revision is checked again in the writing one. Go
+  holds its mutex over the check; here the check must not hold the database thread.
+- Identifiers and texts that Go takes at any length are bounded: a workspace, item or step id to 256 bytes,
+  a link target to 8 KiB, 256 roots of 512 bytes, a Jira site to 253 bytes and a list cursor to 768.
+- A snapshot holds a title of 4 KiB, a status name of 256 bytes, an assignee of 1 KiB and 32 extra fields
+  of 4 KiB with names of 256 bytes. `upsert_snapshot` refuses one past a bound. The parser refuses an
+  issue whose title or status name is past it and leaves out an assignee or field that is.
+- The parser reads at most 1 MiB and 128 levels of nesting. It matches field names exactly, where Go also
+  matches another case, and refuses half a surrogate pair, which Go replaces.
+- Of two Jira fields with one display name the one with the larger id is read; Go picks either.
+- One text gives at most 1024 detected keys.
+- `read_git_branch` opens `HEAD` and a `.git` file only as small regular files, without following a link
+  and without blocking. A repository that is there but cannot be read, a `.git` link that leads nowhere
+  among them, gives no branch; Go goes on to the repository around it and reports that one's branch.
+- A browse address whose host is not UTF-8 after decoding is refused.
+- A step id named twice, or one of another item, is `invalid_argument`; Go fails with `internal`.
+- An empty note clears the note: the column is stored empty, which both hosts read as an empty note. Go
+  refuses the write, because the vault seals no empty record.
+- A stored enum word this build does not know fails the read; Go passes it on.
+
+Go behaviour that is wrong and is not copied: the empty note, the two step id cases, the field chosen by
+map order, the unbounded input above, a `HEAD` that is a pipe (the call never returns) and the outer
+repository's branch.
+
+Not ported: the pull request types, their reader and the `gh` runner (part 2), so a list item carries no
+pull requests; `ValidateLocalKey` and `ValidateItemKey`, which only team code calls; `SetBoardKeyPrefix`,
+which nothing calls; the unpaged `ListWorkItems`.
+
+**Not hosted yet.** No service, topic or observer uses the crate. The host has to: authorize every call;
+implement `RootChecker` over the workspace service with a bound on its wait, and `EventSink` for the
+`workitems` topic; keep the `command_id` record of a local creation; and call `read_git_branch` on a
+blocking thread.

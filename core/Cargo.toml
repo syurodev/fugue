@@ -30,6 +30,7 @@ members = [
     "crates/uiactions",
     "crates/snapshot",
     "crates/memory",
+    "crates/workitems",
 ]
 
 [workspace.package]
