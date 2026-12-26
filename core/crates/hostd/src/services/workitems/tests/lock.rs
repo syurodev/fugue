@@ -135,11 +135,20 @@ async fn a_lock_while_a_later_item_of_a_page_is_masked_seals_the_earlier_ones() 
     rig.stop().await;
 }
 
+/// What happens to the vault under a call.
+#[derive(Clone, Copy, PartialEq)]
+enum Then {
+    Locked,
+    /// Locked and unlocked again: open, but not the vault the call started under.
+    UnlockedAgain,
+}
+
 /// Makes the call that `make` gives again and again, each time locking the vault one wait later,
 /// until it ends before the lock: `sealed` looks at what a call answered after it. `make` is
 /// given the revision of the item `id` at that moment.
-async fn lock_at_each_wait<F: Future>(rig: &Rig, id: &str, make: impl Fn(u64) -> F, sealed: impl Fn(F::Output)) {
-    for waits in 1..40 {
+async fn lock_at_each_wait<F: Future>(rig: &Rig, id: &str, then: Then, make: impl Fn(u64) -> F, sealed: impl Fn(F::Output)) {
+    let mut waits = 1;
+    for _ in 0..80 {
         let revision = rig.host.work_items.items.get_work_item(id).await.unwrap().revision;
         let mut call = Box::pin(make(revision));
         let mut ended = false;
@@ -152,14 +161,21 @@ async fn lock_at_each_wait<F: Future>(rig: &Rig, id: &str, make: impl Fn(u64) ->
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         if ended {
-            assert!(waits > 1, "the call never waited");
-            return;
+            // On a loaded machine an answer may be there at the first look: tried again.
+            if waits > 1 {
+                return;
+            }
+            continue;
         }
         rig.host.core.vault.lock();
+        if then == Then::UnlockedAgain {
+            rig.host.unlock(&rig.app).await;
+        }
         sealed(call.await);
         rig.host.unlock(&rig.app).await;
+        waits += 1;
     }
-    panic!("the call did not end");
+    panic!("the call did not end, or never waited");
 }
 
 fn closed(item: &pb::WorkItem) {
@@ -185,31 +201,35 @@ async fn an_answer_made_after_a_lock_holds_nothing_sealed() {
     items.update_note(&id, 0, "a note".to_owned()).await.unwrap();
     // The masker reads the protected values anew after each unlock, which is a wait of its own.
     let get = |_| rpc::get(work.clone(), pb::GetWorkItemRequest { item_id: id.clone(), ..Default::default() });
-    lock_at_each_wait(&rig, &id, get, |got| closed(&got.unwrap().item)).await;
-    let list = |_| rpc::list(work.clone(), pb::ListWorkItemsRequest::default());
-    lock_at_each_wait(&rig, &id, list, |got| {
-        let got = got.unwrap();
-        assert!(got.items.iter().all(|item| item.vault_locked && item.title.is_empty()), "{got:?}");
-    })
-    .await;
-    let replay = |_| create::create(work.clone(), create.clone());
-    lock_at_each_wait(&rig, &id, replay, |got| closed(&got.unwrap().item)).await;
+    // A read is made again when the vault changes under it, so only the lock is looked at here.
+    lock_at_each_wait(&rig, &id, Then::Locked, get, |got| closed(&got.unwrap().item)).await;
+    // A change of roots reads its answer after other waits, so only the lock is looked at there.
     let roots = |expected_revision| {
         let request = pb::SetWorkItemRootsRequest { item_id: id.clone(), expected_revision, ..Default::default() };
         roots::set(work.clone(), request)
     };
     // A write refused by the lock is as good: it answers nothing.
-    lock_at_each_wait(&rig, &id, roots, |got| got.iter().for_each(|got| closed(&got.item))).await;
-    let status = |expected_revision| {
-        let request = pb::SetLocalStatusRequest {
-            item_id: id.clone(),
-            expected_revision,
-            status_category: pb::WorkItemStatusCategory::WORK_ITEM_STATUS_CATEGORY_DONE.into(),
-            ..Default::default()
+    lock_at_each_wait(&rig, &id, Then::Locked, roots, |got| got.iter().for_each(|got| closed(&got.item))).await;
+    for then in [Then::Locked, Then::UnlockedAgain] {
+        let list = |_| rpc::list(work.clone(), pb::ListWorkItemsRequest::default());
+        lock_at_each_wait(&rig, &id, then, list, |got| {
+            let got = got.unwrap();
+            assert!(got.items.iter().all(|item| item.vault_locked && item.title.is_empty()), "{got:?}");
+        })
+        .await;
+        let replay = |_| create::create(work.clone(), create.clone());
+        lock_at_each_wait(&rig, &id, then, replay, |got| closed(&got.unwrap().item)).await;
+        let status = |expected_revision| {
+            let request = pb::SetLocalStatusRequest {
+                item_id: id.clone(),
+                expected_revision,
+                status_category: pb::WorkItemStatusCategory::WORK_ITEM_STATUS_CATEGORY_DONE.into(),
+                ..Default::default()
+            };
+            rpc::set_status(work.clone(), request)
         };
-        rpc::set_status(work.clone(), request)
-    };
-    lock_at_each_wait(&rig, &id, status, |got| got.iter().for_each(|got| closed(&got.item))).await;
+        lock_at_each_wait(&rig, &id, then, status, |got| got.iter().for_each(|got| closed(&got.item))).await;
+    }
     rig.stop().await;
 }
 
