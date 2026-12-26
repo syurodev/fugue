@@ -18,13 +18,20 @@ respond() { say '{"type":"control_response","response":{"subtype":"'"$1"'","requ
 # No `${1:-{\}}`: the sh of macOS keeps the backslash.
 ok() { if [ $# -gt 0 ]; then respond success ',"response":'"$1"; else respond success ',"response":{}'; fi; }
 result() { say '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s"}'; }
+# The API's refusal of an empty error result.
+refused() {
+  why='API Error: 400 messages.3.content.0.tool_result: content cannot be empty if `is_error` is true'
+  say '{"type":"assistant","uuid":"a-400","message":{"id":"m-400","role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"'"$why"'"}]}}'
+  say '{"type":"result","subtype":"success","is_error":true,"result":"'"$why"'","api_error_status":400,"terminal_reason":"api_error","session_id":"s"}'
+}
 
 if [ "$scenario" = silent ]; then
-  while read -r line; do :; done
+  while read -r line; do printf '%s\n' "$line" >> stdin.jsonl; done
   exit 0
 fi
 
 effort=medium
+running=
 while IFS= read -r line; do
   printf '%s\n' "$line" >> stdin.jsonl
   # Only control lines are cut apart: a long user line would take for ever.
@@ -41,10 +48,15 @@ while IFS= read -r line; do
       ok '{"commands":[],"models":[{"value":"default","displayName":"Default"}]}'
     fi ;;
   *'"type":"user"'*)
+    # As the real CLI: an empty refusal stays in the conversation, which fails from then on.
+    if [ -f poisoned ]; then
+      refused
+      continue
+    fi
     case "$scenario" in
     ask | ask-mute)
       say '{"type":"control_request","request_id":"cli-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"toolu_1","input":{"command":"rm -rf build"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"rm:*"}],"behavior":"allow","destination":"projectSettings"}]}}' ;;
-    ask-edits)
+    ask-edits | ask-edits-left)
       say '{"type":"control_request","request_id":"cli-1","request":{"subtype":"can_use_tool","tool_name":"Edit","input":{},"permission_suggestions":[{"type":"setMode","mode":"acceptEdits","destination":"session"}]}}' ;;
     elicit) say '{"type":"control_request","request_id":"cli-9","request":{"subtype":"elicitation","mcp_server_name":"m","message":"sign in"}}' ;;
     again)
@@ -53,7 +65,16 @@ while IFS= read -r line; do
     withdraw)
       say '{"type":"control_request","request_id":"cli-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}'
       say '{"type":"control_cancel_request","request_id":"cli-1"}' ;;
-    hang | twice) ;;
+    hang | twice | answers-late) ;;
+    # A command that runs until it is interrupted. As the real CLI, this does not heed the end of
+    # its input meanwhile.
+    tool)
+      running=1
+      say '{"type":"assistant","uuid":"a1","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"sleep 300"}}]}}' ;;
+    # The plan is approved: the CLI leaves plan mode and says so with a status that is none.
+    exitplan)
+      say '{"type":"system","subtype":"status","status":null,"permissionMode":"default","uuid":"s-1"}'
+      result ;;
     restart)
       for text in 'first ' 'second-TEXT'; do
         say '{"type":"stream_event","api_message_id":"m1","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}'
@@ -72,19 +93,57 @@ while IFS= read -r line; do
       result ;;
     esac ;;
   *'"type":"control_response"'*)
-    if [ "$scenario" = ask ] || [ "$scenario" = ask-edits ]; then
+    case "$scenario" in ask | ask-edits | ask-edits-left)
+      # The mode is left again as soon as the grant is read.
+      if [ "$scenario" = ask-edits-left ]; then
+        say '{"type":"system","subtype":"status","status":null,"permissionMode":"plan","uuid":"s-left"}'
+      fi
       respond success ''
-      result
-    fi ;;
+      case "$line" in
+      *'"behavior":"deny","message":""'*) : > poisoned; refused ;;
+      *) result ;;
+      esac ;;
+    esac ;;
   *'"subtype":"interrupt"'*)
     case "$scenario" in
     hang) ;;
-    twice) ok; result ;;
-    *) result ;;
+    # Answers late, and notes whether its input ended before the answer.
+    answers-late)
+      exec 3<&0
+      { cat <&3 > /dev/null; : > input-ended; } &
+      sleep 0.5
+      if [ -f input-ended ]; then : > ended-early; fi
+      ok '{"still_queued":[]}'
+      wait
+      exit 0 ;;
+    tool)
+      running=
+      ok '{"still_queued":[]}'
+      say '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","is_error":true,"content":"stopped"}]}}'
+      say '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}'
+      result ;;
+    *) ok; result ;;
     esac ;;
   *'"subtype":"set_permission_mode"'*)
+    # An answer that names no mode; the second scenario leaves the mode before it answers.
+    case "$scenario" in bare-mode | bare-mode-left)
+      if [ "$scenario" = bare-mode-left ]; then
+        say '{"type":"system","subtype":"status","status":null,"permissionMode":"default","uuid":"s-left"}'
+      fi
+      ok
+      continue ;;
+    esac
     mode=${line#*\"mode\":\"}
-    ok '{"mode":"'"${mode%%\"*}"'"}' ;;
+    mode=${mode%%\"*}
+    status='{"type":"system","subtype":"status","status":null,"permissionMode":"'"$mode"'","uuid":"s-mode"}'
+    if [ "$scenario" = late-mode ]; then
+      # The CLI leaves the mode again at once: both lines in one write.
+      printf '%s\n%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"'"$id"'","response":{"mode":"'"$mode"'"}}}' \
+        '{"type":"system","subtype":"status","status":null,"permissionMode":"default","uuid":"s-late"}'
+    else
+      ok '{"mode":"'"$mode"'"}'
+      say "$status"
+    fi ;;
   *'"subtype":"set_model"'*)
     if [ "$scenario" = controls ]; then ok; else respond error ',"error":"vendor-secret-text"'; fi ;;
   *'"subtype":"apply_flag_settings"'*)
@@ -100,3 +159,4 @@ while IFS= read -r line; do
   *'"subtype":"generate_session_title"'*) ok '{"title":"A fake title"}' ;;
   esac
 done
+if [ -n "$running" ]; then exec sleep 30; fi

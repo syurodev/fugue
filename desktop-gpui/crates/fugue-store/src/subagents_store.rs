@@ -128,10 +128,11 @@ impl SubagentsStore {
     }
 
     pub fn set_vault_locked(&mut self, locked: bool, cx: &mut Context<Self>) {
-        self.state.set_vault_locked(locked);
+        let reads = self.state.set_vault_locked(locked);
         if locked {
             self.scroller.update(cx, |s, cx| s.reset(0, cx));
         }
+        self.send(reads);
         cx.notify();
     }
 

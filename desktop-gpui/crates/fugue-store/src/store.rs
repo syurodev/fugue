@@ -316,6 +316,10 @@ impl SessionStore {
     }
 
     pub fn retry(&mut self, cx: &mut Context<Self>) {
+        // A link that is up ignores a retry: saying "connecting" here would leave the screen there for good.
+        if matches!(self.link, LinkState::Connected { .. }) {
+            return;
+        }
         if let Some(host) = &self.host {
             host.send(Command::Retry);
             self.link = LinkState::Connecting;

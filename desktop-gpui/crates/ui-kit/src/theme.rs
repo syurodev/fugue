@@ -4,8 +4,11 @@
 //! (island surface, soft tones, the two-tier app background) live in [`Tokens`], a global the
 //! frame modules read through [`Tokens::of`].
 
+use std::time::Duration;
+
 use crate::px;
 use gpui::{rgb, App, Global, Hsla};
+use gpui_component::input::CursorBlink;
 use gpui_component::scroll::ScrollbarMode;
 use gpui_component::{Theme, ThemeMode};
 
@@ -226,6 +229,10 @@ impl Tokens {
     }
 }
 
+/// Every blink of the caret draws the window again, and the Kit's default never stops. The caret therefore stops
+/// blinking, and stays visible, once it has been left alone this long: an idle window draws nothing (FUG-662).
+const CARET_BLINK: CursorBlink = CursorBlink::blinking(Duration::from_millis(500)).with_idle_timeout(Duration::from_secs(10));
+
 /// Switches the Kit theme to `mode` and overlays the Fugue tokens on it.
 pub fn apply(mode: ThemeMode, cx: &mut App) {
     Theme::change(mode, None, cx);
@@ -240,6 +247,7 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
         theme.mono_font_size = px(TEXT_BODY);
         // A box cut at its height must show it: the bar stays visible at rest (see `scroll_y`).
         theme.scrollbar_mode = ScrollbarMode::Always;
+        theme.cursor_blink = CARET_BLINK;
         theme.radius = px(RADIUS_CONTROL);
         theme.radius_lg = px(RADIUS_CARD);
 

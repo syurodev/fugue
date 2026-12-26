@@ -70,3 +70,29 @@ async fn a_checkout_is_read_within_its_wait_or_not_at_all() {
     let late = tokio::time::timeout(Duration::from_secs(5), checkout()).await.unwrap();
     assert!(late.branch.is_empty());
 }
+
+/// The baseline of a turn is looked up by name, also for a file that is gone. A path a read
+/// refuses is refused here too, and not answered as a file with nothing kept.
+#[tokio::test]
+async fn a_turn_baseline_of_a_refused_path_is_refused_and_not_none() {
+    let fx = Fixture::new("baseline-refused");
+    let caller = fx.connect(1);
+    let one = fx.with_repo(caller).await;
+    // A Fugue directory inside the root, and a link that leaves it.
+    fs::create_dir(fx.repo().join("kept")).unwrap();
+    symlink(&fx.dir, fx.repo().join("out")).unwrap();
+    let ask = |path: &str| {
+        let request = pb::ReadTurnBaselineRequest {
+            session_id: "s".to_owned(),
+            workspace_id: one.id.clone(),
+            root_name: "repo".to_owned(),
+            path: path.to_owned(),
+            ..Default::default()
+        };
+        Arc::clone(&fx.host).turn_baseline(caller, request)
+    };
+    for path in ["../x", "out/x", "kept/x"] {
+        assert!(ask(path).await.is_err(), "{path}");
+    }
+    assert_eq!(ask("x").await.unwrap().status, "none");
+}

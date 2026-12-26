@@ -7,10 +7,12 @@ use std::time::Duration;
 use fugue_platform::errcode::{Code, Error};
 use fugue_process::{LineReader, OutputPipe, ReadError};
 use fugue_vendor_contract::{session_closed, Observation};
+use serde::Deserialize;
 use tokio::sync::oneshot;
 
 use super::events::Cursor;
 use super::shared::{lock, Answer, Phase, Shared};
+use super::start::STOP_INTERRUPT_ID;
 use crate::TITLE_ID_PREFIX;
 
 /// How long a title generation may take.
@@ -39,6 +41,8 @@ pub(super) async fn run(shared: Arc<Shared>, mut lines: LineReader<OutputPipe>, 
             Err(end) => break end,
         };
         if shared.closing.is_cancelled() {
+            // Of a closing session only the answer to its stop's interrupt is looked for.
+            note_stop_answer(&shared, &line);
             continue;
         }
         // A line that is no frame is dropped; the stream goes on.
@@ -88,10 +92,41 @@ pub(super) async fn run(shared: Arc<Shared>, mut lines: LineReader<OutputPipe>, 
     if too_large {
         // Cut short, as every stop of this session, when a shutdown runs out of patience.
         let stopping = shared.hurry.clone();
-        let drain = async { while !matches!(lines.read_line().await, Err(ReadError::End | ReadError::Failed(_))) {} };
+        // The stop's interrupt is answered in what follows the frame: the reader finds the next line.
+        let drain = async {
+            loop {
+                match lines.read_line().await {
+                    Ok(line) => note_stop_answer(&shared, &line),
+                    Err(ReadError::End | ReadError::Failed(_)) => break,
+                    Err(_) => {}
+                }
+            }
+        };
         tokio::join!(shared.process.stop(&stopping), drain);
     }
     drop(done);
+}
+
+fn note_stop_answer(shared: &Shared, line: &[u8]) {
+    if answers_stop(line) {
+        shared.stop_ask.answered.cancel();
+    }
+}
+
+/// Only the envelope counts: the id in any other text of the CLI, a tool's output for one, is no
+/// answer.
+fn answers_stop(line: &[u8]) -> bool {
+    #[derive(Deserialize)]
+    struct Line {
+        #[serde(rename = "type")]
+        kind: String,
+        response: Response,
+    }
+    #[derive(Deserialize)]
+    struct Response {
+        request_id: String,
+    }
+    serde_json::from_slice::<Line>(line).is_ok_and(|line| line.kind == "control_response" && line.response.request_id == STOP_INTERRUPT_ID)
 }
 
 /// Answers a request nobody will be asked about. Its own task writes, so that a CLI that reads
@@ -120,8 +155,10 @@ fn route(shared: &Arc<Shared>, observation: &Observation, handshake: &mut Handsh
     // Taken as soon as it is routed, with or without a waiter.
     let payload = observation.control_response.as_ref().and_then(|r| lock(&shared.normalizer).take_control_answer(&r.request_id));
     let mut state = shared.state();
+    // In the order of the CLI's output, so that the newest report stands.
     if !observation.permission_mode.is_empty() {
         state.mode.clone_from(&observation.permission_mode);
+        state.mode_reports += 1;
     }
     if observation.init.is_some() {
         if state.phase == Phase::Starting {
@@ -192,4 +229,24 @@ async fn ask_title(shared: &Arc<Shared>, description: &str) -> Result<Option<Str
     let answer = shared.request(TITLE_ID_PREFIX, &request, TITLE_TIMEOUT, "session title request").await?;
     let payload = answer.payload.ok_or_else(session_closed)?;
     crate::title_answer(payload.reveal(), shared.redactor.as_ref())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::answers_stop;
+
+    #[test]
+    fn only_the_answer_to_the_stop_interrupt_counts() {
+        let answer = br#"{"type":"control_response","response":{"subtype":"success","request_id":"req-stop-interrupt"}}"#;
+        assert!(answers_stop(answer));
+        for line in [
+            r#"{"type":"user","message":{"role":"user","content":"req-stop-interrupt"}}"#,
+            r#"{"type":"control_response","response":{"subtype":"error","request_id":"req-1","error":"req-stop-interrupt"}}"#,
+            r#"{"type":"control_response","response":{"subtype":"success","request_id":"req-stop-interrupt-2"}}"#,
+            r#"{"type":"system","response":{"request_id":"req-stop-interrupt"}}"#,
+            r#"a tool printed req-stop-interrupt"#,
+        ] {
+            assert!(!answers_stop(line.as_bytes()), "{line}");
+        }
+    }
 }

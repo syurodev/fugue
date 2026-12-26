@@ -299,7 +299,9 @@ impl SubagentsState {
         (change, next)
     }
 
-    pub fn set_vault_locked(&mut self, locked: bool) {
+    /// An unlock reads again what a lock wiped, or what was asked for while it held (FUG-662).
+    pub fn set_vault_locked(&mut self, locked: bool) -> Vec<SubagentsRead> {
+        let unlocked = self.vault_locked && !locked;
         self.vault_locked = locked;
         if locked {
             for run in &mut self.list.runs {
@@ -309,6 +311,11 @@ impl SubagentsState {
             self.stop_inflight = false;
         } else {
             self.detail_rows.set_locked(false);
+        }
+        if unlocked {
+            self.on_transcript_event()
+        } else {
+            Vec::new()
         }
     }
 

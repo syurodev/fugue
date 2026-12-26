@@ -3,15 +3,29 @@
 
 use fugue_platform::redact::Secret;
 use fugue_transcript::{Content, Metadata, NoticeMetadata, Redactor};
-use fugue_vendor_contract::{sanitize_description_masked, sanitize_label, ControlResponse, Observation};
+use fugue_vendor_contract::{sanitize_description_masked, sanitize_label, ControlResponse, Observation, SlashCommand};
 
 use super::{notice_text, records, system::normalize_mode, Frame, Normalizer, INFO, WARNING};
 use crate::limits::{safe_id, MAX_COMMANDS, MAX_CONTROL_ANSWER, MAX_ID_BYTES};
 use crate::redact::{cut, mask};
 use crate::wire::{self, Obj, Read};
+use crate::INITIALIZE_ID_PREFIX;
 
-/// The name and menu text of each entry of a command list, bounded.
-fn entries(redactor: &dyn Redactor, entries: Vec<Obj<'_>>) -> Read<Vec<(String, String)>> {
+/// The built-in commands of the CLI that only its terminal runs. A `system/init` names them, the
+/// `initialize` answer does not, so this stands in until the first one (CLI 2.1).
+const TERMINAL_BUILTINS: [&str; 4] = ["color", "doctor", "focus", "reload-plugins"];
+
+/// One entry of a command list, bounded.
+struct Entry {
+    /// As the entry names itself.
+    name: String,
+    /// As `system/init` lists it: a synced skill goes by its qualified alias there.
+    listed: String,
+    description: String,
+    builtin: bool,
+}
+
+fn entries(redactor: &dyn Redactor, entries: Vec<Obj<'_>>) -> Read<Vec<Entry>> {
     entries
         .into_iter()
         .take(MAX_COMMANDS)
@@ -23,12 +37,16 @@ fn entries(redactor: &dyn Redactor, entries: Vec<Obj<'_>>) -> Read<Vec<(String, 
                 text = long;
             }
             let name = name.strip_prefix('/').unwrap_or(&name);
+            let qualified = entry.strings("aliases").ok().flatten().and_then(|aliases| {
+                aliases.into_iter().find(|alias| alias.strip_suffix(name).is_some_and(|namespace| namespace.ends_with(':')))
+            });
+            let listed = cut(redactor, qualified.as_deref().unwrap_or(name), MAX_ID_BYTES);
             let name = cut(redactor, name, MAX_ID_BYTES);
             let description = sanitize_description_masked(&text, |mut line| {
                 mask(redactor, &mut line);
                 line
             });
-            Ok((name, description))
+            Ok(Entry { name, listed, description, builtin: entry.bool("builtin").unwrap_or(false) })
         })
         .collect()
 }
@@ -75,18 +93,44 @@ impl Normalizer {
             }
         }
         let payload = raw.and_then(|raw| Obj::parse(raw.get()).ok());
+        let initialize = answer.subtype == "success" && answer.request_id.starts_with(INITIALIZE_ID_PREFIX);
         let mut mode = String::new();
+        let mut listed = None;
         if let Some(payload) = &payload {
             if let Ok(read) = answer_mode(payload) {
                 mode = read;
                 if let Some(commands) = payload.get("commands") {
                     self.remember_descriptions(commands);
+                    if initialize {
+                        listed = self.first_commands(commands);
+                    }
                 }
             }
         }
         let mode = cut(self.redactor.as_ref(), &mode, MAX_ID_BYTES);
         let permission_mode = if answer.subtype == "success" { normalize_mode(mode) } else { String::new() };
-        Observation { control_response: Some(answer), permission_mode, ..Observation::default() }
+        Observation { control_response: Some(answer), permission_mode, commands: listed, ..Observation::default() }
+    }
+
+    /// The command list of the `initialize` answer, for the time before the first `system/init`:
+    /// the CLI sends that only with the first turn. A list already known is left as it is.
+    fn first_commands(&mut self, raw: &serde_json::value::RawValue) -> Option<Vec<SlashCommand>> {
+        if self.init.is_some() {
+            return None;
+        }
+        let list = wire::objects(raw).and_then(|list| entries(self.redactor.as_ref(), list)).ok()?;
+        let terminal: Vec<String> = list
+            .iter()
+            .filter(|entry| entry.builtin && TERMINAL_BUILTINS.contains(&entry.name.as_str()))
+            .map(|entry| entry.listed.clone())
+            .collect();
+        let names: Vec<String> = list.into_iter().map(|entry| entry.listed).filter(|name| !name.is_empty()).collect();
+        if names.is_empty() {
+            return None;
+        }
+        let commands = self.describe_commands(names, &terminal);
+        self.init.get_or_insert_default().slash_commands.clone_from(&commands);
+        Some(commands)
     }
 
     /// The raw payload of the answer to `request_id`, taken once: the input of this crate's
@@ -98,7 +142,14 @@ impl Normalizer {
     /// Descriptions of the initialize answer, applied to a list already recorded.
     fn remember_descriptions(&mut self, raw: &serde_json::value::RawValue) {
         let Ok(list) = wire::objects(raw).and_then(|list| entries(self.redactor.as_ref(), list)) else { return };
-        self.command_descriptions = list.into_iter().filter(|(n, d)| !n.is_empty() && !d.is_empty()).collect();
+        self.command_descriptions.clear();
+        for entry in list {
+            for name in [entry.name, entry.listed] {
+                if !name.is_empty() && !entry.description.is_empty() {
+                    self.command_descriptions.insert(name, entry.description.clone());
+                }
+            }
+        }
         let Some(init) = &mut self.init else { return };
         for command in init.slash_commands.iter_mut().filter(|c| c.description.is_empty()) {
             command.description = self.command_descriptions.get(&command.name).cloned().unwrap_or_default();
@@ -111,14 +162,15 @@ impl Normalizer {
             return Ok(names);
         }
         let list = entries(self.redactor.as_ref(), wire::objects(raw)?)?;
-        let names: Vec<String> = list.iter().map(|(name, _)| name.clone()).filter(|n| !n.is_empty()).collect();
+        let names: Vec<String> = list.iter().map(|entry| entry.listed.clone()).filter(|n| !n.is_empty()).collect();
         // Objects without one name are no command list: they must not empty the menu.
         if names.is_empty() {
             return Err(wire::Bad);
         }
-        for (name, description) in list {
-            if !name.is_empty() && !description.is_empty() && self.command_descriptions.len() < 4 * MAX_COMMANDS {
-                self.command_descriptions.insert(name, description);
+        for entry in list {
+            let described = !entry.listed.is_empty() && !entry.description.is_empty();
+            if described && self.command_descriptions.len() < 4 * MAX_COMMANDS {
+                self.command_descriptions.insert(entry.listed, entry.description);
             }
         }
         Ok(names)

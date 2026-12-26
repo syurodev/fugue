@@ -13,6 +13,7 @@ use crate::kill::Tree;
 use crate::process::Containment;
 
 /// A vendor that ignores every polite signal and has a child outside its group.
+#[cfg(target_os = "linux")]
 const STUBBORN: &str = "trap '' HUP INT TERM; setsid sleep 1000 & echo \"GRANDCHILD $!\"; echo READY; while :; do sleep 1; done";
 
 #[cfg(target_os = "linux")]

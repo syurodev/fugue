@@ -261,6 +261,18 @@ impl Transcript {
         self.toggled(ix, opened, cx);
     }
 
+    /// The vault locked or unlocked: a lock drops the cached images, an unlock reads again what was held back.
+    pub(crate) fn set_vault_locked(&mut self, locked: bool, cx: &mut Context<Self>) {
+        if locked {
+            self.clear_images(cx);
+        }
+        let Some(live) = self.live.as_mut() else { return };
+        let step = live.rows.vault(locked);
+        if !step.reads.is_empty() {
+            self.finish(step, cx);
+        }
+    }
+
     pub(crate) fn finish(&mut self, step: Step, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_ref() else { return };
         live.send(step.reads);
@@ -280,6 +292,9 @@ impl Transcript {
                 scroller.reset(len, cx);
                 return;
             }
+            if change.dropped > 0 {
+                scroller.splice(0..change.dropped, 0, cx);
+            }
             if change.prepended > 0 {
                 scroller.prepend(change.prepended, cx);
             }
@@ -294,12 +309,13 @@ impl Transcript {
                 }
             }
         });
+        self.anchor.dropped(change.dropped);
         if held {
             let top = self.hold.moved(&self.scroller, cx);
             self.anchor.parked(top);
-            self.message_place_moved(change.prepended, Some(top));
+            self.message_place_moved(change.dropped, change.prepended, Some(top));
         } else {
-            self.message_place_moved(change.prepended, None);
+            self.message_place_moved(change.dropped, change.prepended, None);
         }
         if let Some(s) = &change.splice {
             self.forget_heights(s.at..s.at + s.inserted, cx);
@@ -347,28 +363,5 @@ impl Transcript {
 }
 
 #[cfg(test)]
-mod tests {
-    use gpui::{AppContext as _, TestAppContext};
-
-    use super::*;
-    use crate::hold::scroll_to;
-    use crate::row_motion::Top;
-    use crate::rows_model::Splice;
-
-    #[gpui::test]
-    fn a_reader_inside_a_row_stays_there_when_it_changes(cx: &mut TestAppContext) {
-        let transcript = cx.new(|cx| Transcript::demo_host_rows("s", cx));
-        transcript.update(cx, |t, cx| {
-            let len = t.rows().unwrap().rows().len();
-            let reading = Top { item_ix: 1, offset: 40.0 };
-            let mut changed = |kept| {
-                scroll_to(reading, &t.scroller, cx);
-                let splice = Some(Splice { at: 1, removed: 1, inserted: 1, kept });
-                t.follow(Change { splice, ..Change::default() }, len, true, cx);
-                view_of(t.scroller.read(cx)).top
-            };
-            assert_eq!(changed(1), reading);
-            assert_eq!(changed(0), Top { item_ix: 1, offset: 0.0 }, "another row stands there now");
-        });
-    }
-}
+#[path = "live_tests.rs"]
+mod tests;

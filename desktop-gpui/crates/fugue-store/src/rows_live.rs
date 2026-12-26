@@ -3,10 +3,11 @@
 use std::collections::HashSet;
 
 use fugue_hostlink::pb::transcript::transcript_row_spec::Detail;
+use fugue_hostlink::pb::transcript::TranscriptRowRecord;
 use fugue_hostlink::Live;
 
 use crate::rows_apply::names;
-use crate::rows_model::{Phase, RowsState, Step};
+use crate::rows_model::{Kind, Phase, RowsState, Step};
 
 impl RowsState {
     /// Whether any of these `(id, sequence, revision)` is newer than what the windows read hold.
@@ -32,9 +33,13 @@ impl RowsState {
 
     /// Items the rows no longer name are forgotten, so a long session does not keep what scrolled out of use.
     pub(super) fn prune(&mut self) {
-        if self.items.len() < 4 * self.rows.len() + 256 {
-            return;
+        if self.items.len() >= 4 * self.rows.len() + 256 {
+            self.forget_unnamed();
         }
+    }
+
+    /// Forgets every item, and what is kept for it, that no row names.
+    pub(super) fn forget_unnamed(&mut self) {
         let named: HashSet<&str> = self.rows.iter().flat_map(names).collect();
         self.items.retain(|id, _| named.contains(id.as_str()));
         self.tried.retain(|id, _| named.contains(id.as_str()));
@@ -53,6 +58,50 @@ impl RowsState {
         self.want_turns.extend(turns.map(|held| held.sequence));
     }
 
+    /// The vault locked or unlocked while this session is shown (FUG-662). What was read while it was locked holds
+    /// no text and nothing asks for it again by itself, so an unlock reads the held rows once more. The store tells
+    /// the state on every vault update, so a read on its way is not asked twice.
+    pub fn vault(&mut self, locked: bool) -> Step {
+        let mut step = Step::default();
+        let rereading = matches!(self.inflight, Some((_, Kind::Held(_))));
+        if locked {
+            // What was asked before this lock would answer for another one.
+            (self.reread, self.reread_failed) = (None, None);
+            if rereading {
+                self.inflight = None;
+            }
+            return step;
+        }
+        let held_back = self.locked() || self.items.values().any(|item| item.message.as_ref().is_some_and(|m| m.locked));
+        if !held_back || rereading || self.reread.is_some() {
+            return step;
+        }
+        self.set_locked(false);
+        // A read still on its way was asked while locked: its answer is no longer wanted.
+        self.inflight = None;
+        self.reread_failed = None;
+        // The host grows the window back to the start of the turn that holds this sequence.
+        self.reread = self.items.values().map(|item| item.sequence).filter(|sequence| *sequence > 0).min();
+        self.want_tail |= self.reread.is_none() && self.session.is_some();
+        step.reads = self.pump();
+        step
+    }
+
+    /// A failed read of the held rows is to be asked again: something happened.
+    pub(super) fn arm_reread(&mut self) {
+        if let Some(from) = self.reread_failed.take() {
+            self.reread.get_or_insert(from);
+        }
+    }
+
+    /// Drops the held rows in front of the row `first`; `None` when no held row has its key.
+    pub(super) fn drop_before(&mut self, first: Option<&TranscriptRowRecord>) -> Option<usize> {
+        let gone = self.rows.iter().position(|row| Some(&row.key) == first.map(|first| &first.key))?;
+        self.rows.drain(..gone);
+        self.top = self.top.map(|top| top.saturating_sub(gone));
+        Some(gone)
+    }
+
     /// A change from `transcript:<id>` or `transcript-delta:<id>`.
     pub fn on_live(&mut self, session: &str, live: Live) -> Step {
         let mut step = Step::default();
@@ -60,6 +109,7 @@ impl RowsState {
             return step;
         }
         self.cooling.clear();
+        self.arm_reread();
         match live {
             Live::Snapshot { entries, content_locked } => {
                 self.set_locked(content_locked);
