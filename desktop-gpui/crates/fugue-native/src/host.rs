@@ -96,7 +96,8 @@ impl Real {
             .stderr(Stdio::from(stderr))
             // Not a group leader, so the host can start its own session with `serve --app-idle-grace` and leave the terminal.
             .spawn()
-            .map_err(|e| StartError::Spawn(e.kind().to_string()))?;
+            // The OS's own words: the kind of a file that is no program is only "uncategorized".
+            .map_err(|e| StartError::Spawn(format!("{}: {e}", host.display())))?;
         Ok(Running(Some(process), None))
     }
 }

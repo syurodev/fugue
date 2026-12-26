@@ -727,7 +727,7 @@ Differences from the Go host:
 - A session title is masked again on the way out, so that a value protected after it was stored does not appear. The Go host
   answers it as stored.
 - The composer and the tree know the sessions this host runs: a Claude session of the machine's own login, no team and no
-  queued prompt. `GetDraftComposer` shows Codex and Antigravity as not installed, whatever is on the machine, and offers no
+  queued prompt. `GetDraftComposer` shows Codex and Antigravity as not served by this host yet, and offers no
   permission mode for them, and `CheckAttachments` answers `vendor.unsupported` for them.
 - A command's name and description and a model's name are masked on the way out, wherever a model is named: the model menu,
   the recent models, a session in a list, the topic and the tree, and the note of an effort reset. While the vault is locked or

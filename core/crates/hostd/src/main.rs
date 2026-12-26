@@ -44,7 +44,7 @@ use services::appstate::{self, AppState};
 use services::snapshots;
 use services::workspace::{self, WorkspaceHost};
 use services::{accounts, host, interaction, memory, secrets, transcript, vault as vault_service, vendor, Core};
-use state::HostState;
+use state::{HostState, HOST_VERSION};
 use stop::{abandon, close_store, watch_stop, STOP_DEADLINE};
 
 /// The host serves a handful of local clients; more threads would only raise what a flood of
@@ -328,7 +328,7 @@ fn main() -> ExitCode {
         return ExitCode::from(cli::EXIT_USAGE);
     };
     if command == Command::Version {
-        let _ = writeln!(std::io::stdout(), "fugue-hostd {}", env!("CARGO_PKG_VERSION"));
+        let _ = writeln!(std::io::stdout(), "fugue-hostd {HOST_VERSION}");
         return ExitCode::SUCCESS;
     }
     // A host the app started outlives it: a session of its own, so a signal to the app's process

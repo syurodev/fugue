@@ -314,14 +314,17 @@ The app starts and watches its own host, as the Electron app does (`desktop/src/
 and any other value starts nothing. It is a developer's switch, off by default.
 
 ```sh
-(cd core && cargo build --release --locked -p fugue-hostd) && install -D -m 755 core/target/release/fugue-hostd bin/fugue-hostd
-SYNX_FUGUE_HOST_IMPL=rust task run
+task run:rust   # builds fugue-hostd and fugue-mcp-bridge into bin/ and the app, and starts it on the Rust host
+task run        # back to the Go host (with SYNX_FUGUE_HOST_IMPL unset)
 ```
 
 - The switch only says what to start. A host that already runs is used, whatever its kind, and is never stopped: quit
   Fugue and wait ten seconds first. The line `fugue-hostd started` in `logs/host-<n>.log` says the Rust one serves.
   The Rust host first finishes the changes of a turn that just ended and a clean-up of the turn snapshots, which can
   take it a few minutes more: before switching back, wait for `fugue-hostd stopped` in that log.
+- A host that still runs is used without saying so. Settings > Host & Background shows which one serves:
+  `Host version rust-0.0.0` for the Rust host, `Host version dev` for a Go host built by `task run`. If it is the
+  wrong one, stop it with `pkill -f "bin/fugue(-hostd)? serve"` and start Fugue again.
 - The Rust host serves less than the Go host; [docs/ports.md](../docs/ports.md) lists what is missing (FUG-629).
 - Before its first write to data the Go host wrote, it copies `fugue.db` and the accepted workspace configurations to
   `backups/pre-rust-<n>-<id>` in the data directory (private modes; the first copy and the two newest are kept), and

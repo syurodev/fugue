@@ -1,5 +1,7 @@
 //! Why a host start did not happen, as the UI needs it: each variant is a screen or a line, never a string to parse.
 
+use std::path::PathBuf;
+
 use thiserror::Error;
 
 /// How a host that was started ended before it served.
@@ -15,8 +17,11 @@ pub enum Refusal {
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum StartError {
-    /// The host binary is missing, a link, owned by someone else or writable by others.
-    #[error("unsafe or missing host executable: {0}")]
+    /// There is no host program where the app looks for it.
+    #[error("no host program at {0}")]
+    MissingExecutable(PathBuf),
+    /// The host binary is a link, owned by someone else or writable by others.
+    #[error("unsafe host executable: {0}")]
     UnsafeExecutable(String),
     /// A trust check on the data directory, its logs or the socket failed. Nothing was run.
     #[error("untrusted: {0}")]

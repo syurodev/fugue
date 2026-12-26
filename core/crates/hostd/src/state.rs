@@ -65,6 +65,10 @@ pub struct HostState {
     forced_exit: Mutex<Vec<Box<dyn Fn() + Send + Sync>>>,
 }
 
+/// What this host says it is (Hello, the status, `host.json`, `--version`). It names the Rust host,
+/// so that Settings tells it from a Go one; no client compares it.
+pub(crate) const HOST_VERSION: &str = concat!("rust-", env!("CARGO_PKG_VERSION"));
+
 impl HostState {
     /// Initializes host state for a new daemon incarnation.
     pub(crate) fn new(shutdown: ShutdownHandle, hub: Arc<EventHub>) -> Arc<Self> {
@@ -74,7 +78,7 @@ impl HostState {
 
         Arc::new(Self {
             incarnation_id: hub.incarnation().to_string(),
-            host_version: env!("CARGO_PKG_VERSION").to_string(),
+            host_version: HOST_VERSION.to_string(),
             supported_api_versions: vec![API_VERSION_V1.to_string()],
             started_at_secs: i64::try_from(dur.as_secs()).unwrap_or(i64::MAX),
             started_at_nanos: i32::try_from(dur.subsec_nanos()).unwrap_or(0),

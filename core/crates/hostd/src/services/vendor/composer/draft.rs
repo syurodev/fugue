@@ -123,16 +123,12 @@ impl VendorSessions {
     }
 
     /// One group of the model menu, with its listing as the menu may show it, and the listing as
-    /// the vendor gave it, to decide with. Only Claude has an adapter here; the others read as not
-    /// installed, as a vendor without one does in the Go host.
+    /// the vendor gave it, to decide with. Only Claude has an adapter here; the others say that
+    /// this host does not serve them.
     async fn menu_input(&self, checks: &dyn VendorChecks, vendor: &str, by: Instant) -> (MenuVendorInput, Option<Arc<Listing>>) {
-        let mut input = MenuVendorInput {
-            vendor: vendor.to_owned(),
-            probe_known: true,
-            outcome: CheckOutcome::NotInstalled.as_str().to_owned(),
-            ..MenuVendorInput::default()
-        };
+        let mut input = MenuVendorInput { vendor: vendor.to_owned(), probe_known: true, ..MenuVendorInput::default() };
         if vendor != CLAUDE {
+            input.outcome = composer::OUTCOME_NOT_SERVED.to_owned();
             return (input, None);
         }
         let Ok(checked) = timeout_at(by, checks.checked(CLAUDE)).await else {

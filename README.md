@@ -29,7 +29,8 @@ The host (`fugue serve`) uses your real data directory and your real vendor logi
 `SYNX_FUGUE_DATA_DIR` points at a scratch directory.
 
 If a host from an older build is still running, the app connects to it; it exits about a minute
-after the last window closes, or stop it with `pkill -f "bin/fugue serve"`.
+after the last window closes, or stop it with `pkill -f "bin/fugue(-hostd)? serve"` (the pattern fits the Go host and the
+Rust one; Settings > Host & Background shows the version of the one that serves).
 
 ## License
 

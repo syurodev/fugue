@@ -89,8 +89,8 @@ func runComposerRefusals(h *contractHost) {
 }
 
 // claudeGroupOnly drops the groups of the vendors fugue-hostd has no adapter
-// for. It reads them as not installed, as a Go host without their adapters does;
-// the Go host here has them, and says what its own check of a missing CLI found.
+// for. It says it does not serve them; the Go host here has their adapters, and
+// says what its own check of a missing CLI found.
 func claudeGroupOnly(draft *vendorsv1.GetDraftComposerResponse) {
 	draft.Groups = slices.DeleteFunc(draft.Groups, func(group *vendorsv1.ModelMenuGroup) bool {
 		return group.GetVendor() != vendorsv1.Vendor_VENDOR_CLAUDE

@@ -64,7 +64,7 @@ fn a_private_binary_in_a_private_tree_passes() {
 fn a_missing_binary_fails() {
     let mut env = Fake::new();
     env.files.remove(Path::new("/home/me/app/fugue"));
-    assert!(matches!(check(&env), Err(StartError::UnsafeExecutable(_))));
+    assert_eq!(check(&env), Err(StartError::MissingExecutable(PathBuf::from("/home/me/app/fugue"))));
 }
 
 #[test]

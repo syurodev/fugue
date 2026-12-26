@@ -184,6 +184,10 @@ pub(crate) fn validate_with(host: &Path, env: &dyn TrustEnv) -> Result<(), Start
     if !host.is_absolute() {
         return Err(unsafe_exe("the host path is not absolute".into()));
     }
+    // Asked first: a program that was never built is not one that is unsafe to run.
+    if env.lstat(host).is_err_and(|e| e.kind() == io::ErrorKind::NotFound) {
+        return Err(StartError::MissingExecutable(host.to_path_buf()));
+    }
     let trusted = env.trusted_group();
     validate_ancestors(host.parent().unwrap_or(host), env, trusted)?;
     validate_entries(host, env, trusted)
