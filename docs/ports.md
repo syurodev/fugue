@@ -680,12 +680,17 @@ A session records the branch and the linked worktree of its directory once, as i
 - The `.git` files are read; git is not run. So they are recorded on a machine without git, and for a repository that git
   would refuse for its owner (`safe.directory`).
 - A repository with no commit yet records its branch. Go records nothing, as `git rev-parse` fails there.
+- A repository that keeps its refs in tables (reftable) records no branch, as its `HEAD` file says
+  `refs/heads/.invalid`; a linked worktree of one records its path and an empty branch. Go records the branch.
+- A directory that is no work tree can record a branch where Go records nothing: the top folder of a layout of a bare
+  repository and its worktrees, a bare repository inside another repository, and a directory inside `.git`.
 - A branch name over 255 bytes, one that starts with a dot, or one that holds a control, format or line separator character
   (a joiner apart) is not recorded, and neither is such a worktree path. Go records what git prints.
 - A repository that cannot be read gives nothing, never the branch of a repository around it. The start waits at most two
   seconds, and never fails for it.
 - On the way out the branch and the worktree path are masked like other text, and both are empty while the vault is locked.
   Go answers them as stored.
+
 `ProbeVendors` probes Claude only. `ListSessions` has no team fields. Approvals and questions are served since FUG-623 part 2,
 described further down.
 
@@ -1094,7 +1099,8 @@ that goes away, or a lock under way:
 - `read_git_branch`, which is in `fugue-workspace` (`checkout.rs`) since FUG-621, opens `HEAD` and a `.git`
   file only as small regular files, without following a link and without blocking. A repository that is there
   but cannot be read, a `.git` link that leads nowhere among them, gives no branch; Go goes on to the
-  repository around it and reports that one's branch.
+  repository around it and reports that one's branch. A name over 255 bytes, one that starts with a dot and
+  one with a control, format or line separator character (a joiner apart) are dropped too; Go gives them.
 - A browse address whose host is not UTF-8 after decoding is refused.
 - A step id named twice, or one of another item, is `invalid_argument`; Go fails with `internal`.
 - An empty note clears the note: the column is stored empty, which both hosts read as an empty note. Go

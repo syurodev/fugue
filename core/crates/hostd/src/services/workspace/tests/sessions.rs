@@ -56,12 +56,16 @@ async fn files_that_do_not_answer_are_a_late_read_and_not_a_failed_one() {
 
 #[tokio::test]
 async fn a_checkout_is_read_within_its_wait_or_not_at_all() {
-    let fx = Fixture::waiting("checkout", Duration::from_millis(500));
+    // The host's own callers wait far longer than a start does for these two values.
+    let fx = Fixture::waiting("checkout", Duration::from_secs(60));
     fs::create_dir(fx.repo().join(".git")).unwrap();
     fs::write(fx.repo().join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
     let checkout = || Arc::clone(&fx.host).checkout("one".to_owned(), fx.repo());
     assert_eq!(checkout().await.branch, "main");
     // Every file call of the workspace is taken: the start goes on without it.
-    let _held: Vec<_> = (0..4).map(|_| fx.host.work.try_hold("one", Lane::Files)).collect();
-    assert!(checkout().await.branch.is_empty());
+    let held: Vec<_> = (0..4).map(|_| fx.host.work.try_hold("one", Lane::Files)).collect();
+    assert!(held.iter().all(Option::is_some));
+    tokio::time::pause();
+    let late = tokio::time::timeout(Duration::from_secs(5), checkout()).await;
+    assert!(late.expect("a start waits seconds at most").branch.is_empty());
 }

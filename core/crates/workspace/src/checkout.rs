@@ -133,7 +133,8 @@ pub fn read_git_checkout(dir: &Path) -> Checkout {
 }
 
 /// The branch of the repository holding `dir`; `None` for a detached `HEAD`, for no repository
-/// and for one that cannot be read.
+/// and for one that cannot be read. A name that is over 255 bytes, starts with a dot or holds a
+/// character that does not show is `None` too.
 pub fn read_git_branch(dir: &str) -> Option<String> {
     let dir = dir.trim();
     if dir.is_empty() {

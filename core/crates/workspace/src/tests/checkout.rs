@@ -90,6 +90,22 @@ fn a_hostile_repository_gives_no_branch_and_does_not_block() {
         symlink(target, inner.join(".git")).unwrap();
         assert_eq!(branch(&inner), None);
     }
+    // Nor is one that cannot be looked at, such as a link to itself.
+    fs::remove_file(inner.join(".git")).unwrap();
+    symlink(".git", inner.join(".git")).unwrap();
+    assert_eq!(checkout(&inner), nothing());
+    // A file over the bound is not read, also when what it starts with would do.
+    fs::remove_file(inner.join(".git")).unwrap();
+    fs::create_dir(inner.join(".git")).unwrap();
+    fs::write(&head, format!("ref: refs/heads/x{}", " ".repeat(4096))).unwrap();
+    assert_eq!(checkout(&inner), nothing());
+    // A HEAD that names no branch and no commit gives no worktree either.
+    let linked = dir.dir("linked");
+    fs::create_dir_all(outer.join(".git/worktrees/w")).unwrap();
+    fs::write(outer.join(".git/worktrees/w/HEAD"), "garbage\n").unwrap();
+    fs::write(outer.join(".git/worktrees/w/commondir"), "../..\n").unwrap();
+    fs::write(linked.join(".git"), format!("gitdir: {}\n", outer.join(".git/worktrees/w").display())).unwrap();
+    assert_eq!(checkout(&linked), nothing());
     assert_eq!(branch(&outer).as_deref(), Some("outer"));
 }
 
