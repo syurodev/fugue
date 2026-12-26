@@ -704,6 +704,7 @@ dependencies = [
  "futures",
  "jiff 1.1.1",
  "notify",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

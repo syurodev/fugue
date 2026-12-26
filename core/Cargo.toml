@@ -129,8 +129,9 @@ chacha20poly1305 = { version = "=0.10.1", default-features = false, features = [
 poly1305 = { version = "=0.8.0", features = ["zeroize"] }
 
 # Storage crate (`crates/storage`): SQLite built from source (with FTS5) and the SQL migrations
-# the Go host embeds. 0.41 is the first line without RUSTSEC-2026-0459.
-rusqlite = { version = "=0.41.1", default-features = false, features = ["bundled", "cache", "hooks"] }
+# the Go host embeds. 0.41 is the first line without RUSTSEC-2026-0459. `backup`: the copy taken
+# before the first write (FUG-629).
+rusqlite = { version = "=0.41.1", default-features = false, features = ["backup", "bundled", "cache", "hooks"] }
 include_dir = { version = "=0.7.4", default-features = false }
 
 # Remote image proxy (`crates/remoteimage`): a blocking client with a replaceable resolver, TLS by

@@ -135,7 +135,10 @@ fn handle_hello(state: &HostState, logger: &HostLogger, ctx: CallContext, req: H
         state.fail_hello(conn_id);
         return Err(unsupported_version_error(state));
     };
-    state.lease_hello(conn_id, kind)?;
+    if let Err(err) = state.lease_hello(conn_id, kind) {
+        state.fail_hello(conn_id);
+        return Err(err);
+    }
     logger.log(LogLevel::Info, "client hello accepted");
     Ok(HelloResponse { api_version, host_version: state.host_version.clone(), ..Default::default() })
 }

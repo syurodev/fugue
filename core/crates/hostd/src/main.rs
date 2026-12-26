@@ -2,12 +2,14 @@
 //! Owner: Fugue core maintainers (FUG-567, FUG-568).
 //! Callers: End-user CLI / desktop launcher (binary entrypoint only; no crate may depend on `fugue-hostd`).
 
+mod cli;
 mod config;
 mod discovery;
 mod errors;
 mod events;
 mod hooks;
 mod host_topic;
+mod idle;
 mod log;
 mod services;
 mod state;
@@ -15,7 +17,7 @@ mod stop;
 
 use std::future::Future;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -30,7 +32,8 @@ use fugue_storage::Store;
 use fugue_vault::{SqlKeyringStore, Vault};
 use fugue_vendorstore::VendorStore;
 
-use config::{parse_abs_path, Config, LogLevel};
+use cli::Command;
+use config::{default_data_dir, parse_abs_path, Config, LogLevel};
 use discovery::{remove_host_file, write_host_file, HostFile};
 use events::EventHub;
 use hooks::HostHooks;
@@ -68,23 +71,6 @@ fn report(message: impl std::fmt::Display) {
 
 fn build_runtime() -> std::io::Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_multi_thread().worker_threads(WORKER_THREADS).enable_all().build()
-}
-
-fn default_data_dir() -> Result<PathBuf, String> {
-    if let Some(xdg) = parse_abs_path("XDG_CONFIG_HOME", std::env::var("XDG_CONFIG_HOME").ok()).map_err(|e| e.to_string())? {
-        return Ok(xdg.join("Fugue"));
-    }
-    if let Some(home) = parse_abs_path("HOME", std::env::var("HOME").ok()).map_err(|e| e.to_string())? {
-        #[cfg(target_os = "macos")]
-        {
-            return Ok(home.join("Library/Application Support/Fugue"));
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            return Ok(home.join(".config/Fugue"));
-        }
-    }
-    Err("cannot determine data directory; set SYNX_FUGUE_DATA_DIR".to_string())
 }
 
 async fn open_transcripts(
@@ -179,7 +165,7 @@ fn open_workspaces(
         .map_err(|e| format!("open the workspaces: {e}"))
 }
 
-async fn run_daemon(cfg: Config) -> Result<u8, String> {
+async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
     let data_dir = match cfg.data_dir.clone() {
         Some(dir) => dir,
         None => default_data_dir()?,
@@ -188,10 +174,16 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     verify_private_dir(&data_dir, euid, true).map_err(|e| format!("verify data directory: {e}"))?;
     // Locks the data directory until the process is gone or the store is closed.
     let ids = UuidV7::new(Arc::new(SystemClock), Arc::new(OsRandom));
-    let store = Arc::new(Store::open(&data_dir, &SystemClock, &ids).map_err(|e| e.to_string())?);
+    let store = match Store::open(&data_dir, &SystemClock, &ids) {
+        Ok(store) => Arc::new(store),
+        Err(err) => {
+            report(&err);
+            return Ok(cli::startup_exit_code(&err));
+        }
+    };
     let vault = Vault::new(SqlKeyringStore::new(Arc::clone(&store)), &ids, Arc::new(OsRandom), Arc::new(SystemClock))
         .map_err(|e| format!("open the vault: {e}"))?;
-    let logger = Arc::new(HostLogger::open(&data_dir, euid, cfg.log_level).map_err(|e| format!("open host log: {e}"))?);
+    let logger = Arc::new(HostLogger::stderr(cfg.log_level));
     let socket_path = cfg.resolve_socket_path(&data_dir).map_err(|e| e.to_string())?;
     let server_cfg = UnixServerBuilder::new().socket_path(&socket_path).build().map_err(|e| format!("socket config: {e}"))?;
     let bound = BoundUnixServer::bind(server_cfg).map_err(|e| format!("bind socket: {e}"))?;
@@ -245,6 +237,14 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     let stop_code = watch_stop(Arc::clone(&state), Arc::clone(&logger), STOP_DEADLINE).map_err(|e| format!("watch stop signals: {e}"))?;
     write_host_file(&data_dir, &hf).map_err(|e| format!("write host.json: {e}"))?;
     logger.log(LogLevel::Info, "fugue-hostd started");
+    if app_idle_grace {
+        let (state, logger) = (Arc::clone(&state), Arc::clone(&logger));
+        tokio::spawn(async move {
+            if idle::stop_when_unused(state, idle::APP_IDLE_GRACE).await {
+                logger.log(LogLevel::Info, "no client left; the host drains");
+            }
+        });
+    }
 
     let core = Arc::new(Core {
         state: Arc::clone(&state),
@@ -313,25 +313,21 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
 
 fn main() -> ExitCode {
     fugue_platform::panics::install();
-    if std::env::args().nth(1).as_deref() == Some("--version") {
+    let Some(command) = cli::parse(std::env::args_os().skip(1)) else {
+        report(format_args!("unknown arguments\n{}", cli::USAGE));
+        return ExitCode::from(cli::EXIT_USAGE);
+    };
+    if command == Command::Version {
         let _ = writeln!(std::io::stdout(), "fugue-hostd {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
-    let config = match Config::from_env(|key| std::env::var(key).ok()) {
-        Ok(cfg) => cfg,
-        Err(err) => {
-            report(err);
-            return ExitCode::FAILURE;
-        }
-    };
-    let runtime = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => {
-            report(format_args!("failed to start runtime: {err}"));
-            return ExitCode::FAILURE;
-        }
-    };
-    match run_to_exit(runtime, run_daemon(config)) {
+    // A host the app started outlives it: a session of its own, so a signal to the app's process
+    // group does not reach it. The desktop leaves this to the host; a process that already leads
+    // its group cannot, and serves as it is.
+    if command == (Command::Serve { app_idle_grace: true }) {
+        let _ = rustix::process::setsid();
+    }
+    match run(command) {
         Ok(code) => ExitCode::from(code),
         Err(err) => {
             report(err);
@@ -340,59 +336,21 @@ fn main() -> ExitCode {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_runtime_has_a_fixed_number_of_workers() {
-        assert_eq!(build_runtime().unwrap().metrics().num_workers(), WORKER_THREADS);
-    }
-
-    #[test]
-    fn a_host_that_cannot_open_the_transcripts_is_never_announced() {
-        use std::os::unix::fs::DirBuilderExt;
-        let dir = std::env::temp_dir().join(format!("fugue-hostd-unannounced-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
-        let runtime = build_runtime().unwrap();
-        runtime.block_on(async {
-            let ids = UuidV7::new(Arc::new(SystemClock), Arc::new(OsRandom));
-            let store = Store::open(&dir, &SystemClock, &ids).unwrap();
-            store
-                .call(|conn| {
-                    conn.execute("ALTER TABLE vendor_sessions RENAME TO vendor_sessions_gone", [])
-                        .map_err(|err| fugue_storage::db_error("break the sessions table", err))
-                })
-                .await
-                .unwrap();
-            store.close(CLOSE_DEADLINE).await.unwrap();
-        });
-        let data_dir = dir.to_str().unwrap().to_owned();
-        let cfg = Config::from_env(|key| (key == config::ENV_DATA_DIR).then(|| data_dir.clone())).unwrap();
-
-        let refused = runtime.block_on(run_daemon(cfg)).unwrap_err();
-
-        assert!(refused.contains("open the transcripts"), "{refused}");
-        assert!(!dir.join("host.json").exists());
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn the_exit_does_not_wait_for_a_blocking_task() {
-        let (release, blocked) = std::sync::mpsc::channel::<()>();
-        let (ended, end) = std::sync::mpsc::channel();
-        run_to_exit(build_runtime().unwrap(), async move {
-            let (entered, running) = tokio::sync::oneshot::channel();
-            tokio::task::spawn_blocking(move || {
-                let _ = entered.send(());
-                // Held until the test releases it; the bound only ends a run that waits for it.
-                let released = blocked.recv_timeout(Duration::from_secs(30)).is_ok();
-                let _ = ended.send(released);
-            });
-            running.await.unwrap();
-        });
-        release.send(()).unwrap();
-        assert!(end.recv().unwrap(), "the exit waited for the blocking task");
+fn run(command: Command) -> Result<u8, String> {
+    let config = Config::from_env(|key| std::env::var(key).ok()).map_err(|e| e.to_string())?;
+    match command {
+        Command::Serve { app_idle_grace } => {
+            let runtime = build_runtime().map_err(|e| format!("failed to start runtime: {e}"))?;
+            run_to_exit(runtime, run_daemon(config, app_idle_grace))
+        }
+        Command::RestoreBackup { name } => {
+            let data_dir = config.data_dir.map_or_else(default_data_dir, Ok)?;
+            Ok(cli::restore(&data_dir, name.as_deref()))
+        }
+        Command::Version => Ok(0),
     }
 }
+
+#[cfg(test)]
+#[path = "tests/main.rs"]
+mod tests;

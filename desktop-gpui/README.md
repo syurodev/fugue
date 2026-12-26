@@ -308,6 +308,30 @@ The app starts and watches its own host, as the Electron app does (`desktop/src/
   `--no-default-features`). Only its directory is resolved, so a symlinked `bin/fugue` is refused.
 - Always set `SYNX_FUGUE_DATA_DIR` to a scratch directory when trying this; the default is your real data directory.
 
+### Trying the Rust host (FUG-629)
+
+`SYNX_FUGUE_HOST_IMPL=rust` starts `fugue-hostd` where the app would start `fugue`; unset, empty or `go` keeps `fugue`,
+and any other value starts nothing. It is a developer's switch, off by default.
+
+```sh
+(cd core && cargo build --release --locked -p fugue-hostd) && install -D -m 755 core/target/release/fugue-hostd bin/fugue-hostd
+SYNX_FUGUE_HOST_IMPL=rust task run
+```
+
+- The switch only says what to start. A host that already runs is used, whatever its kind, and is never stopped: quit
+  Fugue and wait ten seconds first. The line `fugue-hostd started` in `logs/host-<n>.log` says the Rust one serves.
+- The Rust host serves less than the Go host; [docs/ports.md](../docs/ports.md) lists what is missing (FUG-629).
+- Before its first write to data the Go host wrote, it copies `fugue.db` and the accepted workspace configurations to
+  `backups/pre-rust-<n>-<id>` in the data directory (private modes; the first copy and the two newest are kept), and
+  does not start when the copy fails. With a large database the app can say the host did not start in time while the
+  copy is made: wait and use Retry.
+- The way back needs nothing: the Go host opens what the Rust host wrote. To drop what the Rust host wrote as well, with
+  no host running: `bin/fugue-hostd restore-backup` lists the copies and `bin/fugue-hostd restore-backup <name>` puts one
+  back, keeping what it replaces under `backups/replaced-<n>-by-restore`. Both act on `SYNX_FUGUE_DATA_DIR`, or the
+  default data directory.
+- A copy holds the database as it was: what was sealed stays sealed, and a secret deleted later, or an old master
+  password, still opens it. Delete `backups/` when the copies are no longer wanted.
+
 ## Direct crates
 
 | Crate | Version | License |

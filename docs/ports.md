@@ -916,3 +916,30 @@ spawn and keep only its hash, revoke it when the session ends; set `session_toke
 never as a client; serve `Attach`, `ListTools`, `CallTool` and `GetInstructions`; decide what `ToolName::plan`
 asks before a write, which needs approvals served; and pass `AgentSession` from the session record, never
 from a request.
+
+## Starting, stopping and backing out of the host: `cmd/fugue` to `core/crates/hostd` (FUG-629)
+
+The originals are `cmd/fugue` (`main.go`, `serve.go`, `detach_unix.go`), the leases and the idle grace of
+`internal/app/host.go`, and the lock of `internal/storage`. The shared behaviour is compared on both hosts by
+`cmd/fugue/contract_rust_start_test.go`: refused command lines, the idle stop, the session of its own, one host
+per data directory in both orders, and the way from Go data through `fugue-hostd` and back.
+
+- `serve` and `serve --app-idle-grace` are the command lines of the Go host; anything else exits 2 with the
+  usage. `restore-backup [<name>]` and `--version` are `fugue-hostd`'s own.
+- A held data directory exits 8 and a newer schema 9, the codes the desktop reads. A Go host started while
+  `fugue-hostd` serves leaves earlier, with 1, because it takes the socket before the lock.
+- The log goes to stderr, as the Go host's does; the line format differs. A line stderr does not take at once
+  is dropped, so that neither a request nor an exit waits for a reader.
+- Before the first write to a database another host wrote last, `fugue-storage` copies it and the accepted
+  workspace configurations to `<data>/backups`, checks the copy and refuses to start without it. The Go host
+  has nothing like it. Both hosts apply the same migrations, so the Go host also opens what `fugue-hostd`
+  wrote without a restore. A schema change of one of them ends that.
+- The desktop starts `fugue-hostd` only with `SYNX_FUGUE_HOST_IMPL=rust`
+  ([desktop-gpui/README.md](../desktop-gpui/README.md)). It is off by default.
+
+What the desktop finds missing on `fugue-hostd` once it has started it:
+
+- Claude sessions of the default account only: another account answers `vendor.unsupported` with "accounts other
+  than the default are not served yet", and so does a session of any other vendor.
+- `QueuePrompt` answers `vendor.unsupported`; the client only asks for it for a vendor that cannot steer.
+- The agent's memory tools are not served (FUG-627).

@@ -175,10 +175,20 @@ fn a_user_name_is_found_by_uid() {
 #[test]
 fn the_host_binary_is_next_to_the_app_or_in_the_repo_for_a_cargo_run() {
     let dev = Path::new("/repo/bin/fugue");
-    let cargo = HostLocation { exe_dir: Path::new("/repo/target/release"), dev_binary: Some(dev) };
+    let cargo = HostLocation { exe_dir: Path::new("/repo/target/release"), name: "fugue", dev_binary: Some(dev) };
     assert_eq!(resolve_host_binary(&cargo), dev);
-    let packaged = HostLocation { exe_dir: Path::new("/opt/Fugue"), dev_binary: Some(dev) };
-    assert_eq!(resolve_host_binary(&packaged), Path::new("/opt/Fugue/fugue"));
-    let none = HostLocation { exe_dir: Path::new("/repo/target/release"), dev_binary: None };
+    let packaged = HostLocation { exe_dir: Path::new("/opt/Fugue"), name: "fugue-hostd", dev_binary: Some(dev) };
+    assert_eq!(resolve_host_binary(&packaged), Path::new("/opt/Fugue/fugue-hostd"));
+    let none = HostLocation { exe_dir: Path::new("/repo/target/release"), name: "fugue", dev_binary: None };
     assert_eq!(resolve_host_binary(&none), Path::new("/repo/target/release/fugue"));
+}
+
+#[test]
+fn the_host_choice_is_go_unless_rust_is_named_and_a_typo_starts_nothing() {
+    let name = |value: Option<&str>| host_name(value.map(std::ffi::OsStr::new));
+    assert_eq!([name(None), name(Some("")), name(Some("go"))], [Ok("fugue"), Ok("fugue"), Ok("fugue")]);
+    assert_eq!(name(Some("rust")), Ok("fugue-hostd"));
+    for typo in ["Rust", "rust ", "fugue-hostd"] {
+        assert!(matches!(name(Some(typo)), Err(StartError::Spawn(why)) if why.contains(HOST_IMPL_ENV)), "{typo}");
+    }
 }

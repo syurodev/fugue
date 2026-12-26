@@ -12,7 +12,7 @@ use crate::{db, DirLock, DB_FILE_NAME};
 fn the_database_and_its_journal_are_private_and_there_is_no_wal() {
     let dir = TempDir::new();
     let lock = DirLock::acquire(dir.path()).unwrap();
-    let mut conn = db::open(lock.dir()).unwrap();
+    let mut conn = db::open(lock.dir(), |_| Ok(())).unwrap();
     run(&mut conn, &clock(), &built_in().unwrap()).unwrap();
     assert_eq!(mode(&dir.join(DB_FILE_NAME)), 0o600);
 
@@ -31,7 +31,7 @@ fn a_database_left_readable_by_others_is_restricted() {
     fs::write(dir.join(DB_FILE_NAME), b"").unwrap();
     fs::set_permissions(dir.join(DB_FILE_NAME), fs::Permissions::from_mode(0o644)).unwrap();
     let lock = DirLock::acquire(dir.path()).unwrap();
-    db::open(lock.dir()).unwrap();
+    db::open(lock.dir(), |_| Ok(())).unwrap();
     assert_eq!(mode(&dir.join(DB_FILE_NAME)), 0o600);
 }
 
@@ -46,7 +46,7 @@ fn a_symlinked_database_or_journal_is_refused_and_its_target_left_alone() {
         symlink(&target, dir.join(name)).unwrap();
 
         let lock = DirLock::acquire(dir.path()).unwrap();
-        assert_eq!(db::open(lock.dir()).err().unwrap().code(), Code::FailedPrecondition, "{name}");
+        assert_eq!(db::open(lock.dir(), |_| Ok(())).err().unwrap().code(), Code::FailedPrecondition, "{name}");
         assert_eq!(fs::read(&target).unwrap(), b"keep", "{name}");
         assert_eq!(mode(&target), 0o644, "{name}");
     }
@@ -57,7 +57,7 @@ fn a_file_that_is_not_a_database_is_refused_without_its_content_in_the_error() {
     let dir = TempDir::new();
     fs::write(dir.join(DB_FILE_NAME), "row-content-sentinel".repeat(100)).unwrap();
     let lock = DirLock::acquire(dir.path()).unwrap();
-    let err = db::open(lock.dir()).err().unwrap();
+    let err = db::open(lock.dir(), |_| Ok(())).err().unwrap();
     assert_eq!(err.code(), Code::Internal);
     assert!(!err.to_string().contains("sentinel"), "{err}");
 }
@@ -72,7 +72,7 @@ fn any_other_durability_setting_fails_closed() {
         ("PRAGMA foreign_keys=OFF", "PRAGMA foreign_keys=ON"),
         ("PRAGMA busy_timeout=1", "PRAGMA busy_timeout=5000"),
     ] {
-        let conn = db::open(lock.dir()).unwrap();
+        let conn = db::open(lock.dir(), |_| Ok(())).unwrap();
         conn.execute_batch(pragma).unwrap();
         assert_eq!(db::verify(&conn).unwrap_err().code(), Code::FailedPrecondition, "{pragma}");
         conn.execute_batch(back).unwrap();
@@ -99,7 +99,7 @@ fn a_directory_in_the_place_of_a_file_is_refused() {
         let dir = TempDir::new();
         let lock = DirLock::acquire(dir.path()).unwrap();
         fs::create_dir(dir.join(name)).unwrap();
-        assert_eq!(db::open(lock.dir()).err().unwrap().code(), Code::FailedPrecondition, "{name}");
+        assert_eq!(db::open(lock.dir(), |_| Ok(())).err().unwrap().code(), Code::FailedPrecondition, "{name}");
     }
 }
 
@@ -111,8 +111,8 @@ fn a_directory_swapped_after_the_lock_is_refused() {
     fs::rename(&dir, &moved).unwrap();
     // What SQLite reaches by path is now another database than the one checked.
     let other = DirLock::acquire(&dir).unwrap();
-    db::open(other.dir()).unwrap();
+    db::open(other.dir(), |_| Ok(())).unwrap();
 
-    let err = db::open(lock.dir()).err().unwrap();
+    let err = db::open(lock.dir(), |_| Ok(())).err().unwrap();
     assert!(err.code() == Code::FailedPrecondition && err.to_string().contains("replaced"), "{err}");
 }

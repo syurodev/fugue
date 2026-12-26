@@ -17,7 +17,7 @@ use tokio::sync::{mpsc, oneshot, watch, OwnedSemaphorePermit, Semaphore};
 
 use crate::host::{self, HostIncarnation};
 use crate::lock::DirLock;
-use crate::{db, migrate};
+use crate::{backup, db, migrate};
 
 /// Calls that may be queued or running; further callers wait for a place.
 const QUEUE: usize = 64;
@@ -40,12 +40,15 @@ pub struct Store {
 
 impl Store {
     /// Locks `data_dir`, opens `fugue.db`, applies the pending migrations and records a new host
-    /// incarnation. It blocks, so it belongs to the start of the host.
+    /// incarnation. When a host that was not a Rust one wrote the database last, it is copied to
+    /// `backups` first, and the open fails if that cannot be done. It blocks, so it belongs to
+    /// the start of the host.
     pub fn open(data_dir: &Path, clock: &dyn Clock, ids: &dyn IdGenerator) -> Result<Self, Error> {
         let lock = DirLock::acquire(data_dir)?;
-        let mut conn = db::open(lock.dir())?;
+        let incarnation_id = ids.new_id().map_err(|err| Error::wrap(Code::Internal, "generate host incarnation id", err))?;
+        let mut conn = db::open(lock.dir(), |conn| backup::before_first_write(lock.dir(), conn, &incarnation_id))?;
         migrate::run(&mut conn, clock, &migrate::built_in()?)?;
-        let incarnation = host::acquire(&mut conn, clock, ids)?;
+        let incarnation = host::acquire(&mut conn, clock, incarnation_id)?;
         let data_dir = lock.data_dir().to_path_buf();
         let (jobs, queue) = mpsc::unbounded_channel();
         let (finished, done) = watch::channel(());

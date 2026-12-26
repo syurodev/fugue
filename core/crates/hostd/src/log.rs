@@ -1,185 +1,101 @@
-//! Rotating private log files `<data_dir>/logs/host-<n>.log` (keeping 5 files, matching Go `pkg/client/hostlog_unix.go`).
+//! The host's log: one line a message on stderr, where the Go host writes its own. Whoever starts
+//! the host decides where that goes; the desktop gives it `<data_dir>/logs/host-<n>.log`.
 
-use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::OpenOptionsExt;
-use std::path::Path;
+use std::os::fd::AsFd;
 #[cfg(test)]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
 
 use fugue_platform::clock::rfc3339_utc;
-use fugue_rpc::verify_private_dir;
+use rustix::event::{poll, PollFd, PollFlags, Timespec};
 
 use crate::config::LogLevel;
 
-/// Maximum number of rotated `host-<n>.log` files retained on disk.
-pub const MAX_HOST_LOGS: usize = 5;
-const LOGS_DIR_NAME: &str = "logs";
-const LOG_FILE_MODE: u32 = 0o600;
-const MAX_ALLOC_ATTEMPTS: usize = 1024;
+/// The longest line, newline included: what a pipe takes in one write without splitting it.
+const LINE_MAX: usize = 4096;
 
-/// Structured logger writing fixed-format non-secret lines to `<data_dir>/logs/host-<n>.log`.
+enum Sink {
+    Stderr,
+    /// Tests read what was logged from a file of their own.
+    #[cfg(test)]
+    File(PathBuf, std::fs::File),
+}
+
+/// Structured logger writing fixed-format non-secret lines.
 pub struct HostLogger {
     min_level: LogLevel,
-    #[cfg(test)]
-    path: PathBuf,
-    file: Mutex<File>,
+    sink: Mutex<Sink>,
 }
 
 impl HostLogger {
-    /// Opens the next sequential `host-<n>.log` (mode `0600`) inside `<data_dir>/logs` (mode `0700`) and prunes old files.
-    pub fn open(data_dir: &Path, expected_uid: u32, min_level: LogLevel) -> io::Result<Self> {
-        let logs_dir = data_dir.join(LOGS_DIR_NAME);
-        verify_private_dir(&logs_dir, expected_uid, true)
-            .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, format!("verify logs directory: {e}")))?;
-        let dir_lock = File::open(&logs_dir)?;
-        dir_lock.lock()?;
-
-        let existing = list_host_logs(&logs_dir)?;
-        let mut next_num = existing.first().map_or(0, |(n, _)| *n);
-        for _ in 0..MAX_ALLOC_ATTEMPTS {
-            next_num = next_num.saturating_add(1);
-            let name = format!("host-{next_num}.log");
-            let path = logs_dir.join(&name);
-            match OpenOptions::new().write(true).create_new(true).mode(LOG_FILE_MODE).open(&path) {
-                Ok(file) => {
-                    prune_host_logs(&logs_dir)?;
-                    let _ = dir_lock.unlock();
-                    return Ok(Self {
-                        min_level,
-                        #[cfg(test)]
-                        path,
-                        file: Mutex::new(file),
-                    });
-                }
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(e) => {
-                    let _ = dir_lock.unlock();
-                    return Err(e);
-                }
-            }
-        }
-        let _ = dir_lock.unlock();
-        Err(io::Error::new(io::ErrorKind::AlreadyExists, "host log sequence exhausted"))
+    pub fn stderr(min_level: LogLevel) -> Self {
+        Self { min_level, sink: Mutex::new(Sink::Stderr) }
     }
 
-    /// Returns the path of the active log file.
+    /// A logger into a new file under `<dir>/logs`.
     #[cfg(test)]
-    pub fn path(&self) -> &Path {
-        &self.path
+    pub fn open(dir: &Path, _uid: u32, min_level: LogLevel) -> io::Result<Self> {
+        static FILES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let logs = dir.join("logs");
+        std::fs::create_dir_all(&logs)?;
+        let next = FILES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = logs.join(format!("host-{next}.log"));
+        let file = std::fs::File::create(&path)?;
+        Ok(Self { min_level, sink: Mutex::new(Sink::File(path, file)) })
     }
 
-    /// Writes a single sanitized log line if `level >= min_level`. Never pass secrets or raw user payloads.
+    /// Returns the path of the log file.
+    #[cfg(test)]
+    pub fn path(&self) -> PathBuf {
+        match &*self.sink.lock().unwrap() {
+            Sink::File(path, _) => path.clone(),
+            Sink::Stderr => PathBuf::new(),
+        }
+    }
+
+    /// Writes a single sanitized log line if `level >= min_level`. A line that stderr does not
+    /// take at once is dropped. Never pass secrets or raw user payloads.
     pub fn log(&self, level: LogLevel, message: &str) {
         if level < self.min_level {
             return;
         }
-        let ts = rfc3339_utc(SystemTime::now());
-        let safe_msg = sanitize_log_line(message);
-        if let Ok(mut file) = self.file.lock() {
-            let _ = writeln!(file, "{ts} level={} msg={safe_msg}", level.as_str());
-        }
-    }
-}
-
-fn sanitize_log_line(message: &str) -> String {
-    message.chars().map(|c| if c == '\r' || c == '\n' { ' ' } else { c }).collect()
-}
-
-fn parse_host_log_number(name: &str) -> Option<u64> {
-    let digits = name.strip_prefix("host-")?.strip_suffix(".log")?;
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    digits.parse::<u64>().ok()
-}
-
-fn list_host_logs(logs_dir: &Path) -> io::Result<Vec<(u64, String)>> {
-    let mut entries = Vec::new();
-    for entry in fs::read_dir(logs_dir)? {
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let Some(num) = parse_host_log_number(&name) else {
-            continue;
-        };
-        if let Ok(meta) = fs::symlink_metadata(entry.path()) {
-            if meta.file_type().is_file() {
-                entries.push((num, name));
+        let line = line(level, message);
+        let Ok(sink) = self.sink.lock() else { return };
+        match &*sink {
+            Sink::Stderr => write_without_waiting(io::stderr(), &line),
+            #[cfg(test)]
+            Sink::File(_, file) => {
+                let _ = (&*file).write_all(line.as_bytes());
             }
         }
     }
-    entries.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
-    Ok(entries)
 }
 
-fn prune_host_logs(logs_dir: &Path) -> io::Result<()> {
-    let entries = list_host_logs(logs_dir)?;
-    if entries.len() <= MAX_HOST_LOGS {
-        return Ok(());
+fn line(level: LogLevel, message: &str) -> String {
+    let ts = rfc3339_utc(SystemTime::now());
+    let message: String = message.chars().map(|c| if c == '\r' || c == '\n' { ' ' } else { c }).collect();
+    let mut line = format!("{ts} level={} msg={message}", level.as_str());
+    let mut end = line.len().min(LINE_MAX - 1);
+    while !line.is_char_boundary(end) {
+        end -= 1;
     }
-    for (_, name) in &entries[MAX_HOST_LOGS..] {
-        let _ = fs::remove_file(logs_dir.join(name));
+    line.truncate(end);
+    line.push('\n');
+    line
+}
+
+/// A request and an exit never wait for whoever reads stderr: a supervisor that stopped reading
+/// would hold up both, and with the exit the data directory lock.
+fn write_without_waiting(mut out: impl Write + AsFd, line: &str) {
+    const NOW: Timespec = Timespec { tv_sec: 0, tv_nsec: 0 };
+    let ready = poll(&mut [PollFd::new(&out, PollFlags::OUT)], Some(&NOW));
+    if ready.is_ok_and(|ready| ready > 0) {
+        let _ = out.write_all(line.as_bytes());
     }
-    Ok(())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::fs::DirBuilder;
-    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    static LOG_TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-    fn temp_dir() -> PathBuf {
-        let seq = LOG_TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("fugue-hostd-log-{}-{seq}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    #[test]
-    fn rotates_and_keeps_only_five_host_logs_and_sanitizes_newlines() {
-        let dir = temp_dir();
-        let uid = fugue_rpc::current_euid().unwrap();
-
-        let mut last_path = PathBuf::new();
-        for i in 1..=7 {
-            let logger = HostLogger::open(&dir, uid, LogLevel::Info).unwrap();
-            let meta = fs::metadata(logger.path()).unwrap();
-            assert_eq!(meta.mode() & 0o7777, LOG_FILE_MODE);
-            logger.log(LogLevel::Debug, "filtered");
-            logger.log(LogLevel::Info, &format!("boot {i}\nforged\rline"));
-            last_path = logger.path().to_path_buf();
-        }
-
-        let remaining = list_host_logs(&dir.join(LOGS_DIR_NAME)).unwrap();
-        assert_eq!(remaining.len(), MAX_HOST_LOGS);
-        assert_eq!(remaining[0].0, 7);
-        assert_eq!(remaining[4].0, 3);
-
-        let contents = fs::read_to_string(&last_path).unwrap();
-        assert!(contents.contains("boot 7 forged line"));
-        assert_eq!(contents.lines().count(), 1);
-        assert!(!contents.contains("filtered"));
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn rejects_broad_logs_directory() {
-        let dir = temp_dir();
-        let uid = fugue_rpc::current_euid().unwrap();
-        let logs_dir = dir.join(LOGS_DIR_NAME);
-        DirBuilder::new().mode(0o755).create(&logs_dir).unwrap();
-        fs::set_permissions(&logs_dir, fs::Permissions::from_mode(0o755)).unwrap();
-
-        let err = HostLogger::open(&dir, uid, LogLevel::Info).err().unwrap();
-        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-}
+#[path = "tests/log.rs"]
+mod tests;

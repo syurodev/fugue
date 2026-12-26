@@ -142,6 +142,24 @@ fn fnv1a_hex12(bytes: &[u8]) -> String {
     format!("{hash:016x}")[..12].to_string()
 }
 
+/// Where the data is when nothing says otherwise: the directory the Go host uses.
+pub(crate) fn default_data_dir() -> Result<PathBuf, String> {
+    if let Some(xdg) = parse_abs_path("XDG_CONFIG_HOME", std::env::var("XDG_CONFIG_HOME").ok()).map_err(|e| e.to_string())? {
+        return Ok(xdg.join("Fugue"));
+    }
+    if let Some(home) = parse_abs_path("HOME", std::env::var("HOME").ok()).map_err(|e| e.to_string())? {
+        #[cfg(target_os = "macos")]
+        {
+            return Ok(home.join("Library/Application Support/Fugue"));
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            return Ok(home.join(".config/Fugue"));
+        }
+    }
+    Err("cannot determine data directory; set SYNX_FUGUE_DATA_DIR".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

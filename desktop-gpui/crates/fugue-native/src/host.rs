@@ -1,4 +1,4 @@
-//! The real machine behind `ensure_host`: the executable next to the app (or the repository's `bin/fugue` for a cargo
+//! The real machine behind `ensure_host`: the executable next to the app (or in the repository's `bin` for a cargo
 //! run), the private log, the allowlisted environment with the login-shell PATH, a `std::process::Command` with no
 //! shell, and a thread that reaps the host if it ends. `start_in_background` runs the whole start on its own thread
 //! so the UI never waits on it.
@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use fugue_hostlink::Prober;
 
 use super::error::StartError;
-use super::executable::{resolve_host_binary, validate_executable, HostLocation};
+use super::executable::{host_name, resolve_host_binary, validate_executable, HostLocation, HOST_IMPL_ENV};
 use super::host_env::host_environment;
 use super::host_log::open_host_log;
 use super::lifecycle::{ensure_host, Child, Deps, Started};
@@ -26,18 +26,18 @@ pub fn default_data_dir() -> Result<PathBuf, StartError> {
 /// What a start came to.
 pub type Outcome = Result<Started, StartError>;
 
-/// `<repository>/bin/fugue`, found from this crate's place in the tree (`desktop-gpui/crates/fugue-native`). Only a
+/// `<repository>/bin/<name>`, found from this crate's place in the tree (`desktop-gpui/crates/fugue-native`). Only a
 /// build with the `dev-host` feature knows it (`fugue-app` enables it by default; packaging builds with
 /// `--no-default-features`), so a packaged build never carries a path into a repository.
 /// Only the directory is resolved; the binary itself stays as named, so a link in its place is refused by the checks.
 #[cfg(feature = "dev-host")]
-fn dev_binary() -> Option<PathBuf> {
+fn dev_binary(name: &str) -> Option<PathBuf> {
     let dir = std::fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../bin")).ok()?;
-    Some(dir.join("fugue"))
+    Some(dir.join(name))
 }
 
 #[cfg(not(feature = "dev-host"))]
-fn dev_binary() -> Option<PathBuf> {
+fn dev_binary(_name: &str) -> Option<PathBuf> {
     None
 }
 
@@ -74,8 +74,9 @@ impl Real {
     fn spawn(&self) -> Result<Running, StartError> {
         let exe = std::env::current_exe().map_err(|e| StartError::Spawn(e.kind().to_string()))?;
         let exe_dir = exe.parent().unwrap_or(Path::new("/"));
-        let dev = dev_binary();
-        let host = resolve_host_binary(&HostLocation { exe_dir, dev_binary: dev.as_deref() });
+        let name = host_name(std::env::var_os(HOST_IMPL_ENV).as_deref())?;
+        let dev = dev_binary(name);
+        let host = resolve_host_binary(&HostLocation { exe_dir, name, dev_binary: dev.as_deref() });
         validate_executable(&host)?;
         let log = open_host_log(&self.data_dir, uid())?;
         let stderr = log.try_clone().map_err(|e| StartError::Spawn(e.kind().to_string()))?;
@@ -88,7 +89,7 @@ impl Real {
             .stdin(Stdio::null())
             .stdout(Stdio::from(log))
             .stderr(Stdio::from(stderr))
-            // Not a group leader, so `fugue serve --app-idle-grace` can start its own session and leave the terminal.
+            // Not a group leader, so the host can start its own session with `serve --app-idle-grace` and leave the terminal.
             .spawn()
             .map_err(|e| StartError::Spawn(e.kind().to_string()))?;
         Ok(Running(Some(process), None))

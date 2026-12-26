@@ -13,10 +13,11 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// `PRAGMA synchronous` of `FULL`.
 const SYNCHRONOUS_FULL: i64 = 2;
 
-/// Opens the database of `dir`, which the caller has locked.
-// The one place the database is opened (`clippy.toml`).
+/// Opens the database of `dir`, which the caller has locked. `before_write` sees it before
+/// anything of it is changed: the settings and the migrations come after.
+// The one place the database of the data directory is opened (`clippy.toml`).
 #[allow(clippy::disallowed_methods)]
-pub(crate) fn open(dir: &DataDir) -> Result<Connection, Error> {
+pub(crate) fn open(dir: &DataDir, before_write: impl FnOnce(&Connection) -> Result<(), Error>) -> Result<Connection, Error> {
     // The descriptor is closed here, before SQLite takes its own locks on the file.
     let (_, checked) = dir.open_private_file(DB_FILE_NAME)?;
     // A leftover journal is replayed into the database, so it gets the same checks.
@@ -33,6 +34,7 @@ pub(crate) fn open(dir: &DataDir) -> Result<Connection, Error> {
     if dir.identity_by_path(DB_FILE_NAME)? != identity(&checked) {
         return Err(Error::new(Code::FailedPrecondition, "the database file was replaced while it was opened"));
     }
+    before_write(&conn)?;
     configure(&conn)?;
     verify(&conn)?;
     Ok(conn)

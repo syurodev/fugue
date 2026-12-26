@@ -26,14 +26,16 @@ import (
 func processCases() []contractCase {
 	// The Go host removes host.json before it drains, fugue-hostd after.
 	cut := func() []contractGap {
-		return hostdLogs(stepExitFiles, contractGap{step: stepExitFiles, field: "host.json", goWant: absent, rustWant: privateFile})
+		return hostdBackups(stepExitFiles, contractGap{step: stepExitFiles, field: "host.json", goWant: absent, rustWant: privateFile})
 	}
 	return []contractCase{
-		{name: "one terminate signal", run: runSignal(syscall.SIGTERM), gaps: hostdLogs(stepExitFiles)},
-		{name: "one interrupt", run: runSignal(syscall.SIGINT), gaps: hostdLogs(stepExitFiles)},
+		{name: "one terminate signal", run: runSignal(syscall.SIGTERM), gaps: hostdBackups(stepExitFiles)},
+		{name: "one interrupt", run: runSignal(syscall.SIGINT), gaps: hostdBackups(stepExitFiles)},
 		{name: "a second terminate signal ends the drain", run: runSecondSignal(syscall.SIGTERM), gaps: cut()},
 		{name: "a second interrupt ends the drain", run: runSecondSignal(syscall.SIGINT), gaps: cut()},
-		{name: "a second host on a held data directory", run: runSecondHost, gaps: hostdLogs("files after the second host")},
+		// The Go host finds the socket taken before it asks for the lock.
+		{name: "a second host on a held data directory", run: runSecondHost, gaps: hostdBackups("files after the second host",
+			contractGap{step: "second host", field: fieldCode, goWant: "1", rustWant: "8"})},
 	}
 }
 
@@ -160,11 +162,10 @@ func assertBroadDataDir(t *testing.T) {
 }
 
 // assertHeldLock starts each host on a data directory whose lock is held with
-// no socket to find: the Go host exits with its in-use code, fugue-hostd with
-// the general failure.
+// no socket to find: both exit with the in-use code.
 func assertHeldLock(t *testing.T) {
 	t.Helper()
-	for kind, want := range map[string]int{probeGoHost: client.ExitDataDirInUse, probeRustHost: exitFailure} {
+	for _, kind := range []string{probeGoHost, probeRustHost} {
 		t.Run(kind, func(t *testing.T) {
 			s := newScratch(t, kind, "")
 			lock, err := storage.AcquireLock(s.dataDir)
@@ -176,23 +177,23 @@ func assertHeldLock(t *testing.T) {
 					t.Errorf("release the data directory: %v", err)
 				}
 			})
-			if code := exitCodeOf(t, spawnHost(t, kind, s)); code != want {
-				t.Errorf("exit code %d on a held data directory, want %d", code, want)
+			if code := exitCodeOf(t, spawnHost(t, kind, s)); code != client.ExitDataDirInUse {
+				t.Errorf("exit code %d on a held data directory, want %d", code, client.ExitDataDirInUse)
 			}
 		})
 	}
 }
 
-// assertNewerSchema pins that both hosts refuse a database from a newer Fugue:
-// the Go host with its own code, fugue-hostd with the general failure.
+// assertNewerSchema pins that both hosts refuse a database from a newer Fugue
+// with the same code.
 func assertNewerSchema(t *testing.T) {
 	t.Helper()
-	for kind, want := range map[string]int{probeGoHost: client.ExitStoreUnsupported, probeRustHost: exitFailure} {
+	for _, kind := range []string{probeGoHost, probeRustHost} {
 		t.Run(kind, func(t *testing.T) {
 			s := newScratch(t, kind, "")
 			seedNewerSchema(t, t.Context(), s.dataDir)
-			if code := exitCodeOf(t, spawnHost(t, kind, s)); code != want {
-				t.Errorf("exit code %d on a newer schema, want %d", code, want)
+			if code := exitCodeOf(t, spawnHost(t, kind, s)); code != client.ExitStoreUnsupported {
+				t.Errorf("exit code %d on a newer schema, want %d", code, client.ExitStoreUnsupported)
 			}
 		})
 	}
@@ -257,7 +258,7 @@ func assertRustExitsWithClosedStderr(t *testing.T) {
 	}
 	contractCloseQuietly(read)
 	defer contractCloseQuietly(write)
-	cmd := procCommand(t, coreBinary(t, "fugue-hostd"))
+	cmd := procCommand(t, coreBinary(t, "fugue-hostd"), testServe)
 	cmd.Env = []string{config.EnvDataDir + "=not-absolute"}
 	cmd.Stderr = write
 	if code := exitCodeOf(t, startProc(t, cmd)); code != exitFailure {
