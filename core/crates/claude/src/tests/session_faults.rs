@@ -105,6 +105,8 @@ async fn a_frame_over_the_limit_ends_the_session() {
     assert_eq!(session.send(input("again")).await.unwrap_err().code(), Code::FrameTooLarge);
     let proof = session.close(CloseReason::ActorFailure).await.unwrap();
     assert_ne!(proof.reason.as_str(), "pipe_held_open");
+    // The stop's interrupt is answered after the frame, and its answer is found there.
+    assert!(session.stop_answered());
 }
 
 #[tokio::test]

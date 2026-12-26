@@ -137,7 +137,7 @@ async fn resolve(shared: Arc<Shared>, request_id: String, decision: Decision, ad
     // Held from the last look at the answer to its write: nothing can come between.
     let one = shared.writer().await?;
     let decision = if admit() { decision } else { Decision { failed: true, ..Decision::default() } };
-    let (line, echo, edits) = {
+    let (line, echo, edits, reports) = {
         let mut state = shared.state();
         if state.phase == Phase::Closed {
             return Err(state.closed_error());
@@ -169,14 +169,16 @@ async fn resolve(shared: Arc<Shared>, request_id: String, decision: Decision, ad
         if let Some(echo) = &echo {
             state.echoes.insert(request_id.clone(), echo.clone());
         }
-        (line, echo, edits)
+        (line, echo, edits, state.mode_reports)
     };
     if let Err(error) = shared.process.write_line(&line).await.map_err(|error| shared.write_error(error)) {
         shared.state().echoes.remove(&request_id);
         return Err(error);
     }
+    #[cfg(test)]
+    drop(shared.answer_written.lock().await);
     if edits {
-        ACCEPT_EDITS.clone_into(&mut shared.state().mode);
+        shared.state().infer_mode(ACCEPT_EDITS, reports);
     }
     drop(one);
     if let Some(echo) = echo {

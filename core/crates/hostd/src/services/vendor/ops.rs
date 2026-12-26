@@ -15,9 +15,9 @@ use tokio::time::Instant;
 use super::closing::Resuming;
 use super::command::{digest, hex, sha256, ANSWER_LIMIT};
 use super::deliver::Claim;
-use super::failure::{self, public, safe, state_refused, Failed};
-use super::finish::lost_run;
+use super::failure::{self, public, safe, Failed};
 use super::live::Command;
+use super::lost::lost_runs;
 use super::recover::Recorded;
 use super::start::{stopped, Profile, CLAUDE, SPAWN_LIMIT};
 use super::view::View;
@@ -266,7 +266,11 @@ impl VendorSessions {
         if let Some(live) = self.live(session) {
             live.request_close(CloseReason::UserRequest);
             live.wait().await;
-            return Ok(());
+            // A failure recorded before the close was asked for may have left it detached.
+            return match self.transcripts.records().snapshot(session).await {
+                Ok(info) if info.state == "detached" => self.close_stopped(info).await,
+                _ => Ok(()),
+            };
         }
         // As the Go host: of an unreadable session only the code is told.
         let info = self.transcripts.records().snapshot(session).await.map_err(|err| public(&safe(&err)))?;
@@ -292,21 +296,12 @@ impl VendorSessions {
             self.hold(&info.id, doubt);
         }
         let records = self.transcripts.records();
-        let mut events: Vec<_> = records.unsettled_items(&info.id).await.map_err(|err| public(&err))?.into_iter().map(lost_run).collect();
+        let mut events = lost_runs(records, &info.id).await.map_err(|err| public(&err))?;
         let mut closed = fugue_vendorstore::Event::new("VendorSessionClosed");
         "closed".clone_into(&mut closed.state);
         CloseReason::UserRequest.as_str().clone_into(&mut closed.close_reason);
         if doubt.is_none() { "proved" } else { "unknown" }.clone_into(&mut closed.stop_proof);
         events.push(closed);
-        let mut sequence = info.last_sequence;
-        for event in events {
-            let notify = !event.state.is_empty();
-            sequence = records.append(&info.id, sequence, event).await.map_err(|err| public(&err))?;
-            if notify {
-                self.publish_changes().await;
-            }
-            self.transcripts.publish_committed(&info.id, sequence).await.map_err(|_| state_refused())?;
-        }
-        Ok(())
+        self.append_stopped(&info, events).await
     }
 }

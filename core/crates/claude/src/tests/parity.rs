@@ -111,6 +111,32 @@ fn go_defects_of_the_person(name: &str, go: (&mut Value, &mut Value), own: (&mut
     }
 }
 
+/// What the real CLI showed and the Go host does not follow (ADR 0018): it takes a status that only
+/// names the mode for a request, and shows the echo of an interrupt during a tool call as a frame it
+/// does not know. Here both are silent, and the mode is reported.
+fn go_defects_of_the_real_cli(name: &str, go_steps: &mut Value) {
+    if name != "real/cli" {
+        return;
+    }
+    let shown: Vec<(u64, &str)> =
+        go_steps.as_array().into_iter().flatten().map(|s| (s["line"].as_u64().unwrap(), s["op"].as_str().unwrap())).collect();
+    assert_eq!(shown, [(1, "activity"), (2, "activity"), (2, "record")], "{name}: the steps of the Go host");
+    *go_steps = Value::Null;
+}
+
+/// A denial without a note has an empty message in the Go host, which the API then refuses for the
+/// rest of the conversation (ADR 0018): the expected line says the sentence sent here. Returns how
+/// many lines had one.
+fn denials_without_a_note(wrote: &mut Value) -> usize {
+    let mut rewritten = 0;
+    for line in wrote.as_array_mut().into_iter().flatten() {
+        let Some(text) = line.as_str().filter(|text| text.contains(r#""behavior":"deny","message":"""#)) else { continue };
+        *line = json!(text.replace(r#""message":"""#, r#""message":"The user declined this request.""#));
+        rewritten += 1;
+    }
+    rewritten
+}
+
 /// Where this adapter is stricter than the Go host (ADR 0015): the Go output of one scenario is
 /// rewritten, and every rewrite has to find what it replaces.
 fn go_defects(name: &str, requests: &mut Value) {
@@ -148,6 +174,7 @@ fn scenarios_normalize_and_answer_as_go_does() {
     let scenarios = vectors["scenarios"].as_array().unwrap();
     assert!(scenarios.len() > 30);
     let mut failed = Vec::new();
+    let mut declined = 0;
     for scenario in scenarios {
         let name = scenario["name"].as_str().unwrap();
         let mut n = normalizer();
@@ -177,11 +204,14 @@ fn scenarios_normalize_and_answer_as_go_does() {
         let mut expected = scenario["requests"].clone();
         let mut expected_steps = scenario["steps"].clone();
         go_defects(name, &mut expected);
+        go_defects_of_the_real_cli(name, &mut expected_steps);
+        let mut expected_wrote = scenario["wrote"].clone();
+        declined += denials_without_a_note(&mut expected_wrote);
         go_defects_of_the_person(name, (&mut expected_steps, &mut expected), (&mut got, &mut requests));
         let mut pairs = [
             ("steps", expected_steps, Value::Array(got)),
             ("requests", expected, Value::Array(requests)),
-            ("wrote", scenario["wrote"].clone(), Value::Array(wrote)),
+            ("wrote", expected_wrote, Value::Array(wrote)),
         ];
         for (what, want, got) in &mut pairs {
             for value in [&mut *want, &mut *got] {
@@ -208,6 +238,7 @@ fn scenarios_normalize_and_answer_as_go_does() {
         }
     }
     assert!(failed.is_empty(), "{} differences\n{}", failed.len(), failed.join("\n"));
+    assert_eq!(declined, 1, "the vectors' denials without a note");
 }
 
 #[test]

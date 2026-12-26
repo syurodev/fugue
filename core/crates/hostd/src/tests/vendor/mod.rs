@@ -23,6 +23,7 @@ mod listings;
 mod once;
 mod order;
 mod peers;
+mod real_cli;
 mod resume;
 mod served;
 mod session_close;

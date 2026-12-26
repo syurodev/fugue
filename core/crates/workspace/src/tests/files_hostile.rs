@@ -48,6 +48,40 @@ fn nothing_leaves_the_root() {
     }
 }
 
+/// A file that is gone is looked up by the name it would have, under the same confinement.
+#[test]
+fn a_file_that_is_gone_is_named_inside_its_root_only() {
+    let fx = Fixture::new();
+    let (repo, ws) = fx.workspace();
+    fx.tmp.file("outside/secret", "secret");
+    fx.tmp.file("repo/dir/file", "inside");
+    symlink(fx.tmp.path("outside"), repo.join("abs")).unwrap();
+    symlink("../outside/none", repo.join("dangling-out")).unwrap();
+    symlink("none/../../outside/secret", repo.join("through-none")).unwrap();
+    symlink("/", repo.join("slash")).unwrap();
+    symlink("dir", repo.join("dirlink")).unwrap();
+    symlink("dir/none", repo.join("dangling-in")).unwrap();
+    for path in ["../outside/none", "/etc/none", "abs/none", "abs/deep/none", "dangling-out", "slash/none", "", "a\0b"] {
+        let err = fx.service.resolve_path_or_gone(&ws, "", path).err().unwrap();
+        assert_eq!(err.kind, Kind::PathOutsideRoot, "{path:?}");
+    }
+    // Past a part that is not there nothing can be followed.
+    for path in ["through-none", "dir/file/none"] {
+        assert!(fx.service.resolve_path_or_gone(&ws, "", path).is_err(), "{path:?}");
+    }
+    let real = std::fs::canonicalize(&repo).unwrap();
+    for (path, named) in [
+        ("none", "none"),
+        ("gone/with/its/folder", "gone/with/its/folder"),
+        ("dirlink/none", "dir/none"),
+        ("dangling-in", "dir/none"),
+        ("dir/file", "dir/file"),
+    ] {
+        assert_eq!(fx.service.resolve_path_or_gone(&ws, "", path).unwrap(), real.join(named), "{path:?}");
+    }
+    assert_eq!(fx.service.resolve_path(&ws, "", "none").err().unwrap().kind, Kind::FileNotFound);
+}
+
 #[test]
 fn a_loop_a_fifo_a_socket_and_a_directory_are_not_files() {
     let fx = Fixture::new();
