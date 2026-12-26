@@ -190,17 +190,18 @@ async fn losses_close_together_are_made_up_once() {
     let mut looker = Looker::default();
     look(&fx, &mut looker, false).await;
 
+    // From here the clock moves only when the test moves it.
+    tokio::time::pause();
     fx.host.watch.signal.lose();
     looker.step(&fx.host, false);
-    // However long this test is held up, no interval has passed since that rescan.
-    looker.rescanned = Some(Instant::now() + Duration::from_secs(3600));
+    tokio::time::advance(RESCAN_APART - Duration::from_millis(1)).await;
     fx.host.watch.signal.lose();
     looker.step(&fx.host, false);
     // The second waits.
     assert!(fx.host.watch.signal.take().lost);
 
     // Once an interval has passed it is made up.
-    looker.rescanned = Instant::now().checked_sub(RESCAN_APART);
+    tokio::time::advance(Duration::from_millis(1)).await;
     fx.host.watch.signal.lose();
     looker.step(&fx.host, false);
     assert!(!fx.host.watch.signal.take().lost);

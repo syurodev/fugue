@@ -700,6 +700,10 @@ host spawned and can still tell, probes included, and ends the host at once, rec
 is itself killed (`SIGKILL`, a crash) runs neither; the next start reaps the processes of the stored sessions, and a vendor that
 was still starting has no record to reap it by.
 
+A stop that finds a change of a workspace still running after 5 seconds closes the transcripts and the vault, leaves the
+store open and ends the process with the data directory locked, so the next host starts only when that change can write
+no more. A file save that still runs is not waited for.
+
 A limit of both hosts: without a systemd scope a tree is known from the process table, as the leader's group and the
 descendants a read saw while their parent lived. A child that leaves the group and whose parent ends before a read, as in
 `( setsid sh -c '...' & )`, is not known: `Hello` accepts it, no stop or forced exit kills it, and a stop may report the tree

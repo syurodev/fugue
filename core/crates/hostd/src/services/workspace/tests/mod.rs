@@ -21,6 +21,7 @@ use crate::state::ClientKind;
 mod gate;
 mod hang;
 mod retry;
+mod shutdown;
 
 use self::gate::Hang;
 

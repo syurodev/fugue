@@ -1,7 +1,8 @@
 //! The task that looks at the open files. With no file open it holds no watcher and no timer and
 //! only waits to be woken. With files open it is woken by the watchers, and looks at every file
 //! now and then whatever they say, so a watcher that fails or loses notifications costs a late
-//! answer, not a wrong one.
+//! answer. Not so for a write that keeps size and time: its notification, or a reported loss,
+//! alone shows that one.
 //!
 //! The files of one workspace are looked at by one thread at a time, away from the task and from
 //! the sets. That thread also watches their directories, with a watcher of the workspace's own,

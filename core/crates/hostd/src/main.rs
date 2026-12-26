@@ -39,7 +39,7 @@ use services::appstate::{self, AppState};
 use services::workspace::{self, WorkspaceHost};
 use services::{accounts, host, secrets, transcript, vault as vault_service, vendor, Core};
 use state::HostState;
-use stop::{abandon, watch_stop, STOP_DEADLINE};
+use stop::{abandon, close_store, watch_stop, STOP_DEADLINE};
 
 /// The host serves a handful of local clients; more threads would only raise what a flood of
 /// requests can make it hold at once.
@@ -252,9 +252,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     if let Err(err) = core.secrets.close(CLOSE_DEADLINE).await {
         logger.log(LogLevel::Warn, &format!("close the secrets: {err}"));
     }
-    if let Err(err) = core.workspaces.close(CLOSE_DEADLINE).await {
-        logger.log(LogLevel::Warn, &format!("close the workspaces: {err}"));
-    }
+    let workspaces = core.workspaces.close(CLOSE_DEADLINE).await;
     // The vendor store first: it seals through the vault. Then the vault, which reads through the store.
     if let Err(err) = core.transcripts.close(CLOSE_DEADLINE).await {
         logger.log(LogLevel::Warn, &format!("close the transcripts: {err}"));
@@ -262,9 +260,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     if let Err(err) = core.vault.shutdown(CLOSE_DEADLINE).await {
         logger.log(LogLevel::Warn, &format!("close the vault: {err}"));
     }
-    if let Err(err) = core.store.close(CLOSE_DEADLINE).await {
-        abandon(&state, &logger, &format!("close the store: {err}"));
-    }
+    close_store(&core.store, workspaces, CLOSE_DEADLINE, |why| abandon(&state, &logger, why)).await;
     logger.log(LogLevel::Info, "fugue-hostd stopped");
     Ok(stop_code.load(Ordering::Acquire))
 }
