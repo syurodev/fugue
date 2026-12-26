@@ -123,7 +123,7 @@ async fn callers_at_once_share_one_probe() {
     let rig = rig(Answer::Held(Arc::clone(&release)));
     let (first, second) = (rig.checks.shared("claude"), rig.checks.shared("claude"));
     release.notify_one();
-    assert_eq!((first.await, second.await), (CheckOutcome::Ok, CheckOutcome::Ok));
+    assert_eq!((first.await.outcome, second.await.outcome), (CheckOutcome::Ok, CheckOutcome::Ok));
     assert_eq!(rig.fake.probes.load(Ordering::SeqCst), 1);
     // One that has ended is not joined.
     release.notify_one();
@@ -135,7 +135,7 @@ async fn callers_at_once_share_one_probe() {
 async fn a_stalled_cli_is_a_timed_out_check() {
     let rig = rig(Answer::Never);
     let began = tokio::time::Instant::now();
-    assert_eq!(rig.checks.shared("claude").await, CheckOutcome::TimedOut);
+    assert_eq!(rig.checks.shared("claude").await.outcome, CheckOutcome::TimedOut);
     assert_eq!(began.elapsed().as_secs(), 10);
     assert_eq!(recorded(&rig.registry), CheckOutcome::TimedOut);
     assert_eq!(rig.fake.killed.load(Ordering::SeqCst), 1, "the probe was dropped, not ended");
@@ -157,7 +157,7 @@ async fn closing_ends_a_check_under_way() {
     // Let the probe start: one never started has nothing to end.
     tokio::task::yield_now().await;
     rig.stop.cancel();
-    assert_eq!(check.await, CheckOutcome::Failed);
+    assert_eq!(check.await.outcome, CheckOutcome::Failed);
     assert_eq!(recorded(&rig.registry), CheckOutcome::None);
     assert_eq!(rig.fake.killed.load(Ordering::SeqCst), 1, "the probe was dropped, not ended");
 }
@@ -171,8 +171,27 @@ async fn a_check_begun_before_a_newer_one_does_not_overwrite_its_login() {
     // What a login does once its CLI ended.
     assert_eq!(rig.checks.probe("claude", &rig.stop).await, (CheckOutcome::Ok, LoginState::LoggedIn));
     release.notify_one();
-    assert_eq!(shared.await, CheckOutcome::Ok);
+    assert_eq!(shared.await.outcome, CheckOutcome::Ok);
     assert_eq!(rig.registry.account("claude", "").unwrap().login, LoginState::LoggedIn);
+    // Nor what later probes are answered with.
+    assert_eq!(rig.checks.kept("claude").unwrap().probe.unwrap().login, LoginState::LoggedIn);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_check_answers_later_probes_for_a_while() {
+    for (answer, lasts) in [(Answer::Held(Arc::new(Notify::new())), 60), (Answer::Fails(Code::Internal), 15)] {
+        if let Answer::Held(release) = &answer {
+            release.notify_one();
+        }
+        let rig = rig(answer);
+        assert!(rig.checks.kept("claude").is_none());
+        rig.checks.probe("claude", &rig.stop).await;
+        tokio::time::advance(Duration::from_secs(lasts) - Duration::from_millis(1)).await;
+        let kept = rig.checks.kept("claude").unwrap();
+        assert_eq!(kept.probe.is_some(), kept.outcome == CheckOutcome::Ok);
+        tokio::time::advance(Duration::from_millis(1)).await;
+        assert!(rig.checks.kept("claude").is_none(), "kept longer than {lasts}s");
+    }
 }
 
 async fn next(events: &mut Subscription) -> String {

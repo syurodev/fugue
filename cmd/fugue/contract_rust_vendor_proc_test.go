@@ -183,6 +183,7 @@ func runVendorKnock(h *contractHost) {
 	h.unlock(conn)
 	started := contractCall(h, "start", vendors.StartSession, startOf("start-1", vendorsv1.Vendor_VENDOR_CLAUDE, contractWorkspace))
 	id := started.GetSession().GetSessionId()
+	h.releaseInit(vendors)
 	refused := func(step, answer string) {
 		h.record(step, answer)
 		if answer != connect.CodePermissionDenied.String() {

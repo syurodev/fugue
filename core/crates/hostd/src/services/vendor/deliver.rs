@@ -4,10 +4,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use fugue_platform::errcode::Code;
+use fugue_platform::errcode::{Code, Error};
 use fugue_transcript::{Content, Kind, Metadata, UserMessageContent, UserMessageMetadata};
-use fugue_vendor_contract::{session_closed, CloseReason, FactKind, Input, InputOrigin, SessionState, TurnRef};
+use fugue_vendor_contract::{session_closed, CloseReason, FactKind, Input, InputOrigin, Session, SessionState, TurnRef};
 use fugue_vendorstore::{refusal_of, Event, Refusal, Release, VendorStore};
+use futures::future::BoxFuture;
 use tokio::time::Instant;
 
 use super::actor::{Actor, Fault};
@@ -25,7 +26,7 @@ pub(super) const SNAPSHOT_CAP: Duration = Duration::from_secs(10);
 /// The durable name and meaning of one command: digests only.
 #[derive(Clone)]
 pub(super) struct Claim {
-    key: String,
+    pub(super) key: String,
     digest: [u8; 32],
 }
 
@@ -51,7 +52,7 @@ impl Claim {
     }
 
     /// Claims the command for the session. The store refuses a locked vault in the same step.
-    async fn take(&self, records: &VendorStore, session: &str) -> Result<Release, Failed> {
+    pub(super) async fn take(&self, records: &VendorStore, session: &str) -> Result<Release, Failed> {
         match records.claim_command(session, &self.key, self.digest.to_vec()).await {
             Ok(release) => Ok(release),
             Err(err) if refusal_of(&err) == Some(Refusal::CommandClaimed) => {
@@ -64,7 +65,7 @@ impl Claim {
     }
 }
 
-fn stopped() -> Failed {
+pub(super) fn stopped() -> Failed {
     Failed::new(Code::Canceled, "the message was stopped before it reached the vendor")
 }
 
@@ -139,6 +140,14 @@ impl Actor {
         Ok(Ok(()))
     }
 
+    /// Gives back the claim of a command whose message never reached the vendor.
+    pub(super) async fn release(&self, release: Release) {
+        if self.host.transcripts.records().release_command(release).await.is_err() {
+            // A retry is then answered "unknown", which sends nothing.
+            self.log(LogLevel::Warn, "a held back vendor command was not released");
+        }
+    }
+
     /// Takes the start snapshot within its cap and logs how long it took.
     pub(super) async fn baseline(&self) -> Option<String> {
         let started = Instant::now();
@@ -166,26 +175,11 @@ impl Actor {
             Ok(()) => self.live.gate().stop_requested.then(stopped),
         };
         if let Some(held) = held {
-            if self.host.transcripts.records().release_command(release).await.is_err() {
-                // A retry is then answered "unknown", which sends nothing.
-                self.log(LogLevel::Warn, "a held back vendor command was not released");
-            }
+            self.release(release).await;
             return Ok(Err(held));
         }
         let session = Arc::clone(&self.live.session);
-        let sending = session.send(input);
-        tokio::pin!(sending);
-        let sent = match tokio::time::timeout(DELIVERY_LIMIT, &mut sending).await {
-            Ok(sent) => sent,
-            Err(_) => {
-                // Closing is what ends a call the vendor never answers.
-                let (_, late) = tokio::join!(session.close(CloseReason::ActorFailure), tokio::time::timeout(CLOSE_GRACE, &mut sending));
-                match late {
-                    Ok(Ok(turn)) => Ok(turn),
-                    _ => return Err(Fault::silent()),
-                }
-            }
-        };
+        let sent = within_limit(session.as_ref(), session.send(input)).await?;
         Ok(sent.map_err(|err| {
             self.log(LogLevel::Warn, &format!("vendor turn send failed error_code={}", err.code()));
             // A closed session took nothing.
@@ -195,5 +189,19 @@ impl Actor {
                 public(&safe(&err))
             }
         }))
+    }
+}
+
+/// Runs one delivery under the limit. Past it the session is closed, which is what ends a call
+/// the vendor never answers.
+pub(super) async fn within_limit<T>(session: &dyn Session, delivery: BoxFuture<'_, Result<T, Error>>) -> Result<Result<T, Error>, Fault> {
+    let mut delivery = delivery;
+    if let Ok(sent) = tokio::time::timeout(DELIVERY_LIMIT, &mut delivery).await {
+        return Ok(sent);
+    }
+    let (_, late) = tokio::join!(session.close(CloseReason::ActorFailure), tokio::time::timeout(CLOSE_GRACE, &mut delivery));
+    match late {
+        Ok(Ok(sent)) => Ok(Ok(sent)),
+        _ => Err(Fault::silent()),
     }
 }

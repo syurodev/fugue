@@ -16,7 +16,7 @@ use futures::FutureExt;
 use tokio::sync::mpsc;
 
 use super::failure::{public, vault_locked, Failed};
-use super::live::{Command, Live, Signal};
+use super::live::{Command, Live, Reply, Signal};
 use super::recover::Recorded;
 use super::VendorSessions;
 use crate::config::LogLevel;
@@ -223,18 +223,18 @@ impl Actor {
             Command::Resume { leftover, reply } => (reply, self.resume(leftover).await),
             Command::Ready(reply) => (reply, self.ready().await),
             Command::Send { input, claim, reply } => {
-                let answer = match self.send(input, claim).await {
-                    Ok(answer) => answer,
-                    // The session is recorded as stopped before the caller hears of it.
-                    Err(fault) => {
-                        let answer = Err(fault.answer());
-                        self.fail(fault).await;
-                        answer
-                    }
-                };
-                let _ = reply.send(answer);
+                let delivered = self.send(input, claim).await;
+                return self.answer(reply, delivered).await;
+            }
+            Command::Steer { input, claim, seen, reply } => {
+                let delivered = self.steer(input, claim, seen).await;
+                return self.answer(reply, delivered).await;
+            }
+            Command::Admit(reply) => {
+                let _ = reply.send(self.admit());
                 return;
             }
+            Command::Record { change, reply } => (reply, self.apply(change).await),
         };
         match handled {
             Ok(()) => {
@@ -246,6 +246,20 @@ impl Actor {
                 let _ = reply.send(Err(answer));
             }
         }
+    }
+
+    /// Answers a delivery. A fault is recorded first: the session is stored as stopped before
+    /// the caller hears of it.
+    async fn answer(&mut self, reply: Reply, delivered: Result<Result<(), Failed>, Fault>) {
+        let answer = match delivered {
+            Ok(answer) => answer,
+            Err(fault) => {
+                let answer = Err(fault.answer());
+                self.fail(fault).await;
+                answer
+            }
+        };
+        let _ = reply.send(answer);
     }
 
     pub(super) fn log(&self, level: LogLevel, message: &str) {
