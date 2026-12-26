@@ -79,7 +79,7 @@ impl Scene {
     }
 
     fn state(&self, cx: &mut TestAppContext) -> StartState {
-        self.starter.update(cx, |starter, _| starter.state().clone())
+        self.starter.update(cx, |starter, _| starter.state())
     }
 }
 
@@ -135,6 +135,18 @@ fn a_host_that_refused_the_data_directory_is_not_started_again(cx: &mut TestAppC
             assert_eq!(scene.state(cx), StartState::Failed(StartError::Refused(refusal)));
         }
     }
+}
+
+#[gpui::test]
+fn a_restart_that_waits_is_shown_as_a_start(cx: &mut TestAppContext) {
+    let scene = Scene::ready(cx);
+    scene.world.died.set(true);
+    scene.link(LinkState::NotRunning, cx);
+    assert_eq!(scene.state(cx), StartState::Starting);
+    // Stopped on purpose while the restart waited: no start follows, and none is shown.
+    scene.world.died.set(false);
+    scene.wait(10, cx);
+    assert_eq!(scene.state(cx), StartState::Ready);
 }
 
 #[gpui::test]

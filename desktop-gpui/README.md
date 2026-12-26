@@ -306,7 +306,8 @@ The app starts and watches its own host, as the Electron app does (`desktop/src/
 - A lost connection is dialled again on its own, after 1 s and then every 2 s until one connects, so a dead host
   reads as "not running" (FUG-662). A host that died (it leaves `host.json` behind) is then started again,
   at most four times, after 1 s, 2 s, 5 s and 10 s; a connection that held for a minute, and Retry, give the four
-  back. A host stopped on purpose takes `host.json` with it and is left stopped, as are a version mismatch and a
+  back. While such a restart waits, the screen says the host is starting. A host stopped on purpose takes
+  `host.json` with it and is left stopped, as are a version mismatch and a
   failed start; a start failure is forgotten once a host answers. The vault of a restarted host is locked; an
   unlock reads the open sessions again. The host gives at most its newest rows: a session holding more keeps the
   view on the row it shows, and the older rows are paged in again on the way up (a reader above them lands on the

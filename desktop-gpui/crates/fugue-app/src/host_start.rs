@@ -67,8 +67,13 @@ impl HostStart {
         Self { store, state: StartState::Idle, start_task: None, restart_task: None, recovery, computer, _link: link }
     }
 
-    pub fn state(&self) -> &StartState {
-        &self.state
+    /// The start as the screens show it: a restart that waits out its backoff is already a start under way.
+    pub fn state(&self) -> StartState {
+        if self.restart_task.is_some() {
+            StartState::Starting
+        } else {
+            self.state.clone()
+        }
     }
 
     /// Starts the host if none runs. The answer arrives on the UI thread.
@@ -127,6 +132,8 @@ impl HostStart {
                     cx.background_executor().timer(delay).await;
                     this.update(cx, |this, cx| {
                         this.restart_task = None;
+                        // The screen showed a start: it has to change also when none follows.
+                        cx.notify();
                         // Asked again: during the wait it may have come back, or been stopped on purpose.
                         if matches!(this.store.read(cx).link(), LinkState::NotRunning) && (this.computer.host_died)() {
                             this.begin_start(cx);
@@ -134,6 +141,7 @@ impl HostStart {
                     })
                     .ok();
                 }));
+                cx.notify();
             }
             _ => {}
         }
