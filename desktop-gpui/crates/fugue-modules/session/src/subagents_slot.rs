@@ -298,21 +298,21 @@ impl SubagentsSlotView {
         })
         .with_list_style(gpui::StyleRefinement::default().pb(px(16.0)).px(px(GUTTER)))
         .with_row_style(gpui::StyleRefinement::default().pb(px(0.0)))
-        .with_bottom_fade(t.canvas_bg);
+        .with_bottom_fade(t.canvas_bg)
+        .with_jump_button_renderer(ui_kit::over_rows);
 
         let jump = (row_count > 0 && !following_tail && !wording.jump_to_latest_label.is_empty()).then(|| {
             let jump_store = self.store.clone();
-            div().absolute().bottom_3().right_4().child(
-                labeled_icon_button(
-                    "subagent-jump-latest",
-                    wording.jump_to_latest_label.clone(),
-                    ButtonKind::Secondary,
-                    Lucide::ArrowDown,
-                    ControlSize::Compact,
-                    cx,
-                )
-                .on_click(move |_, _, cx| jump_store.update(cx, |s, cx| s.jump_to_latest(cx))),
-            )
+            let button = labeled_icon_button(
+                "subagent-jump-latest",
+                wording.jump_to_latest_label.clone(),
+                ButtonKind::Secondary,
+                Lucide::ArrowDown,
+                ControlSize::Compact,
+                cx,
+            );
+            let button = button.on_click(move |_, _, cx| jump_store.update(cx, |s, cx| s.jump_to_latest(cx)));
+            div().absolute().bottom_3().right_4().child(ui_kit::over_rows(button))
         });
 
         v_flex()

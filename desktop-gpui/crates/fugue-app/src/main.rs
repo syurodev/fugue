@@ -19,6 +19,8 @@ mod grid_ops;
 mod grid_view;
 mod host_screens;
 mod host_start;
+#[cfg(test)]
+mod jump_button_tests;
 mod kept;
 mod layout_restore;
 mod link_view;
