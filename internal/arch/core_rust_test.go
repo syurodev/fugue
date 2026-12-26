@@ -23,7 +23,7 @@ import (
 // process (fugue-process), imagehdr (fugue-imagehdr), remoteimage (fugue-remoteimage),
 // login (fugue-login), interaction (fugue-interaction), approvalcard (fugue-approvalcard),
 // uiactions (fugue-uiactions).
-// snapshot (fugue-snapshot), memory (fugue-memory).
+// snapshot (fugue-snapshot), memory (fugue-memory), workitems (fugue-workitems).
 
 const (
 	coreRoot       = "core"
@@ -54,6 +54,7 @@ const (
 	coreUIActions  = "uiactions"
 	coreSnapshot   = "snapshot"
 	coreMemory     = "memory"
+	coreWorkItems  = "workitems"
 	coreFileLimit  = 400
 )
 
@@ -85,6 +86,7 @@ func coreCrateTable() map[string][]string {
 		coreUIActions:  {corePlatform},
 		coreSnapshot:   {corePlatform, coreTranscript, coreSecrets, coreWorkspace},
 		coreMemory:     {corePlatform, coreStorage, coreSecrets, coreAsk},
+		coreWorkItems:  {corePlatform, coreStorage, coreVault, coreURLPolicy},
 	}
 }
 
