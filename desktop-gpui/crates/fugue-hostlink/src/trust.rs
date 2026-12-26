@@ -47,6 +47,13 @@ fn platform_supported() -> Result<(), LinkError> {
     }
 }
 
+/// Whether `<data_dir>/host.json` is still there. A host takes it away before it stops on purpose (a shutdown,
+/// a signal, its idle grace), so a file left behind by a host that no longer answers says it died (FUG-662).
+/// Nothing is read or trusted: a connection still goes through `read_trusted_host_file`.
+pub fn host_file_left(data_dir: &Path) -> bool {
+    data_dir.join(HOST_FILE_NAME).symlink_metadata().is_ok()
+}
+
 /// Opens `<data_dir>/host.json` the way `openTrustedDiscoveryFile` does: the directory is opened without
 /// following a final symlink and judged by the opened object, then the file is opened relative to that
 /// directory, again without following a symlink, so what is checked is what is read.
@@ -155,6 +162,14 @@ mod tests {
             Err(LinkError::Untrusted(reason)) => Some(reason),
             _ => None,
         }
+    }
+
+    #[test]
+    fn a_host_file_left_behind_is_told_from_one_that_was_taken_away() {
+        let dir = private_dir();
+        assert!(!host_file_left(dir.path()), "never written, or removed by a clean stop");
+        write_host_file(dir.path(), b"{}", 0o600);
+        assert!(host_file_left(dir.path()), "a killed host leaves it");
     }
 
     #[test]
