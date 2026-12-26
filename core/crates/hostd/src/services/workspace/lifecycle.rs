@@ -48,6 +48,13 @@ impl WorkspaceHost {
         self.publish(event, workspace);
     }
 
+    /// What a retry answers with, made of what a change stored; `None` when that is too large to
+    /// carry, which the retry is then told.
+    pub(super) fn retried(stored: Option<(Workspace, Vec<u8>)>) -> Option<pb::Workspace> {
+        let carried = stored.filter(|(_, raw)| raw.len() <= CONFIG_MAX_BYTES);
+        carried.map(|(workspace, raw)| view::workspace(&workspace, raw))
+    }
+
     /// Announces what a call that failed had stored all the same, and gives it: the change stands.
     pub(super) fn stored_anyway(&self, db: &Table, event: &'static str) -> Option<(Workspace, Vec<u8>)> {
         db.take_stored().inspect(|(stored, _)| self.changed(event, stored))

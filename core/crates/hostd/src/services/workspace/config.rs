@@ -12,7 +12,7 @@ use serde_json::Value;
 use super::errors::{refused, said};
 use super::lifecycle::{too_large, CONFIG_MAX_BYTES};
 use super::work::{Begun, Lane};
-use super::{effective, view, Caller, WorkspaceHost};
+use super::{effective, Caller, WorkspaceHost};
 use crate::services::dedup::{fingerprint, Fingerprint};
 
 const PATCHES_MAX: usize = 64;
@@ -157,16 +157,15 @@ impl WorkspaceHost {
             .on_workspace(req.workspace_id, move |host, db, id| {
                 let running = match host.patches.begin(&req.command_id, request).map_err(|error| crate::errors::rpc_error(&error))? {
                     // As the first attempt answered: what is there now belongs to later changes.
-                    Begun::Done((changed, answered)) => return answered.map_or_else(|| host.answer(db, caller, &changed), Ok),
+                    Begun::Done(answered) => return answered.ok_or_else(too_large),
                     Begun::Run(running) => running,
                 };
                 let changed = match host.model.patch_config(db, id, &req.expected_hash, &patches(asked)) {
                     Ok(changed) => changed,
                     Err(error) => {
                         // A change that stands is done: a retry answers with it.
-                        if let Some((stored, raw)) = host.stored_anyway(db, "config_changed") {
-                            let answer = (raw.len() <= CONFIG_MAX_BYTES).then(|| view::workspace(&stored, raw));
-                            running.done((stored, answer));
+                        if let Some(stored) = host.stored_anyway(db, "config_changed") {
+                            running.done(Self::retried(Some(stored)));
                         }
                         return Err(refused(error));
                     }
@@ -174,8 +173,7 @@ impl WorkspaceHost {
                 host.changed("config_changed", &changed);
                 let answered = host.answer(db, caller, &changed);
                 // A retry of an attempt that could not read it back answers with what was stored.
-                let kept = db.take_stored().map(|(stored, raw)| view::workspace(&stored, raw));
-                running.done((changed, answered.as_ref().ok().cloned().or(kept)));
+                running.done(answered.as_ref().ok().cloned().or_else(|| Self::retried(db.take_stored())));
                 answered
             })
             .await??;

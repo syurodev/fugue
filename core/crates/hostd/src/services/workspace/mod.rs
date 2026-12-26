@@ -88,7 +88,7 @@ pub(crate) struct WorkspaceHost {
     state: Arc<HostState>,
     model: Arc<Workspaces>,
     shown: Mutex<HashMap<u64, BTreeMap<String, Shown>>>,
-    patches: Commands<(Workspace, Option<pb::Workspace>)>,
+    patches: Commands<Option<pb::Workspace>>,
     writes: Commands<FileStamp>,
     work: Work,
     wait: Duration,
