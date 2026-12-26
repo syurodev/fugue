@@ -21,7 +21,6 @@ use fugue_vault::{KeyringStore, Vault};
 
 use crate::{Change, CreateLocalInput, EventSink, Parts, RootCheck, RootChecker, WorkItem, WorkItems};
 
-mod branch;
 mod parity;
 mod rows;
 mod rules;

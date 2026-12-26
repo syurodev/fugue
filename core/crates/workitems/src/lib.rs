@@ -12,7 +12,6 @@
 //! session, a repository or a tracker is untrusted. No error and no `Debug` of this crate prints a
 //! title, a step, a note or a snapshot.
 
-mod branch;
 mod create;
 mod detect;
 mod edit;
@@ -34,7 +33,6 @@ mod time;
 mod types;
 mod upsert;
 
-pub use branch::read_git_branch;
 pub use detect::{detect_keys, parse_browse_url, project_from_key, KeyMatch, KnownProjects, MatchKind, MAX_DETECTED_KEYS};
 pub use error::Failure;
 pub use input::{CreateLocalInput, DismissInput, LinkInput, ListFilter, ListPage, ListView, StepInput};

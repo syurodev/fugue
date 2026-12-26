@@ -262,6 +262,8 @@ impl VendorSessions {
             view.title = self.released(title.reveal()).await;
         }
         view.model = self.released(&view.model).await;
+        view.branch = self.released(&view.branch).await;
+        view.worktree_path = self.released(&view.worktree_path).await;
         let block = if info.resume_handle.is_empty() {
             "no_handle"
         } else if info.vendor != start::CLAUDE {
