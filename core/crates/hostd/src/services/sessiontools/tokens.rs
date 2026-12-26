@@ -56,11 +56,6 @@ impl TokenGrant {
     pub(crate) fn revoke(&self) {
         self.tokens.state().entries.retain(|entry| entry.binding.run != self.run);
     }
-
-    /// Whether the token of the run no longer works.
-    pub(crate) fn revoked(&self) -> bool {
-        !self.tokens.state().entries.iter().any(|entry| entry.binding.run == self.run)
-    }
 }
 
 impl Drop for TokenGrant {

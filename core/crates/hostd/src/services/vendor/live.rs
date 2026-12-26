@@ -259,11 +259,6 @@ impl Live {
         }
     }
 
-    /// Whether this run had a token and it no longer works.
-    pub(super) fn token_revoked(&self) -> bool {
-        self.grant.as_ref().is_some_and(TokenGrant::revoked)
-    }
-
     pub(super) fn close_requested(&self) -> Option<CloseReason> {
         *self.close.lock().unwrap_or_else(PoisonError::into_inner)
     }

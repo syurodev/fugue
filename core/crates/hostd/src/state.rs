@@ -196,6 +196,11 @@ impl HostState {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn ends_held(&self) -> usize {
+        self.ends().len()
+    }
+
     fn ends(&self) -> MutexGuard<'_, HashMap<ConnectionId, oneshot::Sender<watch::Receiver<()>>>> {
         self.ends.lock().unwrap_or_else(PoisonError::into_inner)
     }

@@ -158,9 +158,11 @@ impl VendorSessions {
         let canonical = ["resume", session, &workspace_id, &root_name, &profile.model, &profile.effort, &profile.permission_mode];
         let service = Arc::clone(self);
         let (id, workspace, root, mode) = (session.to_owned(), workspace_id.clone(), root_name.clone(), profile.permission_mode.clone());
+        // Before the record is read, and before the command runs: a close from here on is seen.
+        let resuming = self.resuming(session);
         let work = async move {
             let info = service.bound(&id, &workspace, &root).await?;
-            service.resume(info, mode, true).await?;
+            service.resume(info, mode, true, resuming).await?;
             service.view(&id).await.map(Done::view)
         };
         let done = self.commands.run(command_id, &canonical, SPAWN_LIMIT, work).await?;
@@ -221,6 +223,7 @@ impl VendorSessions {
         if self.live(session).is_some() {
             return Ok(());
         }
+        let resuming = self.resuming(session);
         // A session that cannot be read is left to the delivery, which refuses it.
         let Ok(info) = self.transcripts.records().snapshot(session).await else { return Ok(()) };
         if !stopped(&info.state) {
@@ -230,7 +233,7 @@ impl VendorSessions {
         if info.role == "team_manager" || info.role == "member" {
             return Err(Failed::new(Code::VendorSessionState, RESUMABLE_BY_SEND));
         }
-        self.resume(info, String::new(), false).await
+        self.resume(info, String::new(), false, resuming).await
     }
 
     /// Stops the running turn at once; `false` when the stop is still on its way.
@@ -252,7 +255,8 @@ impl VendorSessions {
     }
 
     async fn close_session(&self, session: &str) -> Result<(), Failed> {
-        // Also the token of a run still starting, which has no actor to ask.
+        // A resume under way has no actor to ask: it is told here, and its token ends at once.
+        self.note_close(session);
         self.tokens.revoke_session(session);
         if let Some(live) = self.live(session) {
             live.request_close(CloseReason::UserRequest);

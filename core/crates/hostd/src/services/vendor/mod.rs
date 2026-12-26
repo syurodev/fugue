@@ -12,6 +12,7 @@ mod activity;
 mod actor;
 mod boot;
 mod change;
+mod closing;
 mod command;
 mod composer;
 mod controls;
@@ -121,6 +122,10 @@ struct Registry {
     live: HashMap<String, Arc<Live>>,
     /// Starts and resumes that hold a slot of the session cap, with their account.
     reserved: HashMap<String, slots::Account>,
+    /// The resumes under way, which a close has to be told of: see `closing.rs`.
+    resuming: HashMap<String, closing::Asked>,
+    /// What is in doubt about the process of a refused resume: see `recover.rs`.
+    refused: HashMap<String, Doubt>,
 }
 
 pub(crate) struct VendorSessions {

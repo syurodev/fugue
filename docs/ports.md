@@ -970,7 +970,7 @@ gap, so against this host that command fails there and runs nothing.
 | | |
 | --- | --- |
 | Original | `internal/app/session_tokens.go`, the attach, list, instructions and call gates of `session_tools.go`, the token part of `vendor_service.go` and `vendor_sessions_start.go`, the session phase of `internal/hostapi/server.go` and `session_handler.go` |
-| Where | `core/crates/hostd/src/services/sessiontools`, the session phase in `state.rs`, the peer check in `services/vendor/owners.rs`, the end of a connection in `core/crates/rpc` |
+| Where | `core/crates/hostd/src/services/sessiontools`, the session phase in `state.rs`, the peer check in `services/vendor/owners.rs`, a close during a resume in `services/vendor/closing.rs`, the end of a connection in `core/crates/rpc` |
 | Stored format | None: only the SHA-256 of a live token is held, in memory |
 | Tests | The unit tests of `services/sessiontools` and `services/vendor/owners.rs`, `tests/vendor/session_tools.rs`, `tests/vendor/session_end.rs`, `tests/served/session_tools.rs` and `tests/served/principal.rs` (every routed RPC refuses a session). `cmd/fugue/contract_rust_sessiontools_test.go` runs the real `fugue-mcp-bridge` and the scripted vendor against `fugue-hostd` alone |
 
@@ -984,8 +984,9 @@ Differences from the Go host:
   in the Go host: the token works from its mint, and a start that succeeds passes it on to the running session.
 - A token ends before the host begins to stop its vendor (a close, a delivery past its limit, a failed actor, a
   vendor that exited by itself), when its start fails, and when the host stops, after which none works.
-- A close asked while a resume is still starting is honoured: the process is stopped, the session stays closed and
-  the resume is refused. This is told by the token, so a host without the bridge does not see such a close.
+- A close that comes while a resume is under way, from the request for it (by itself or for a message) until its
+  session runs, is honoured, with and without the bridge: a vendor not started yet is not started, a started one is
+  stopped, the session stays closed and the resume is refused.
 - The connections a token attached are closed when it ends; an answer being written has one second. One run holds at
   most 8 of them, and a further `Attach` is refused. The Go host does neither.
 - A locked vault refuses all four calls. The Go host does not ask the vault here. The token is kept: an unlock makes
@@ -1005,6 +1006,11 @@ Limits:
 - The cap is for each run. Many running sessions together are bounded only by the host's cap on connections.
 - While a vendor's own start fails, the adapter stops it before the host hears of the failure: the token works until
   then.
+- A resume refused that way whose vendor cannot be confirmed stopped is remembered in memory alone: the close left the
+  row with a proved stop, which never turns `unknown` again. While the host runs, no further resume starts (with only
+  the leader confirmed gone, the user's Resume goes on, with the warning). **A restart of the host forgets it**: the
+  session resumes, and that process is no longer refused as a client. So the refusal asks the user to make sure the
+  process has ended before the restart.
 
 ## `internal/workitems` to `core/crates/workitems` (FUG-628, part 1)
 

@@ -2,10 +2,11 @@
 //! or when a stop could not be proved. Only a confirmed tree is a proof; a confirmed leader lets
 //! the user, and nobody else, resume with a warning.
 
-use fugue_platform::errcode::Error;
+use fugue_platform::errcode::{Code, Error};
 use fugue_process::{reap, Identity, ReapOptions};
 use fugue_vendorstore::Session as Record;
 
+use super::failure::{self, Failed};
 use super::VendorSessions;
 use crate::config::LogLevel;
 
@@ -90,11 +91,44 @@ impl VendorSessions {
         self.doubts().insert(session.to_owned(), doubt);
     }
 
+    /// Ends the process of a resume that was refused and whose stop was not proved, and keeps
+    /// what stays in doubt. The row cannot say it: the close left it with a proved stop, which
+    /// never turns unknown again. So this is memory only, and a restart of the host forgets it.
+    pub(super) async fn hold_refused(&self, info: &Record) {
+        let recorded = Recorded {
+            session_id: &info.id,
+            pid: info.process_pid,
+            start_token: &info.process_start_token,
+            scope_unit: &info.process_scope_unit,
+        };
+        if let Some(doubt) = self.reap_recorded(recorded).await {
+            self.registry().refused.insert(info.id.clone(), doubt);
+        }
+    }
+
+    /// The refusal of a resume while the previous process is in doubt. A restart of the host
+    /// looks at a recorded process again, but would merely forget the one of a refused resume:
+    /// there the user is asked to end it first.
+    pub(super) fn unproved(&self, session: &str) -> Failed {
+        let message = match self.registry().refused.contains_key(session) {
+            true => failure::RESUME_REFUSED_UNPROVED,
+            false => failure::RESUME_UNPROVED,
+        };
+        Failed::user(Code::VendorSessionState, message)
+    }
+
     pub(super) fn forget_doubt(&self, session: &str) {
+        self.registry().refused.remove(session);
         self.doubts().remove(session);
     }
 
     pub(super) fn stop_state(&self, info: &Record) -> StopState {
+        // Of a refused resume, which the row says nothing about.
+        match self.registry().refused.get(&info.id) {
+            Some(Doubt::LeaderGone) => return StopState::Leftover,
+            Some(Doubt::Unconfirmed) => return StopState::Unproved,
+            None => {}
+        }
         let unproved = info.stop_proof == "unknown";
         if !unproved && info.state != "detached" {
             return StopState::Clear;

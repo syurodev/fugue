@@ -44,7 +44,8 @@ impl ConnectionHooks for Hooks {
     }
 }
 
-/// Method `p.S/M` echoes; `p.S/Pending` never answers; `p.S/Block` blocks its thread.
+/// Method `p.S/M` echoes; `p.S/Pending` never answers; `p.S/Short` answers after a moment;
+/// `p.S/Block` blocks its thread.
 struct Server {
     dir: std::path::PathBuf,
     hooks: Arc<Hooks>,
@@ -52,6 +53,8 @@ struct Server {
     serving: tokio::task::JoinHandle<RpcResult<()>>,
     /// 1 while `Block` runs, 2 once it has returned.
     block: Arc<AtomicU64>,
+    /// The `Pending` and `Short` handlers entered so far.
+    waiting: Arc<AtomicU64>,
     /// Lets `Block` return.
     unblock: std::sync::mpsc::Sender<()>,
 }
@@ -75,12 +78,25 @@ impl Server {
         adjust(&mut bound);
         let block = Arc::new(AtomicU64::new(0));
         let entered = Arc::clone(&block);
+        let waiting = Arc::new(AtomicU64::new(0));
+        let (pending, short) = (Arc::clone(&waiting), Arc::clone(&waiting));
         let (unblock, released) = std::sync::mpsc::channel::<()>();
         let released = Arc::new(Mutex::new(released));
         let router =
             RpcRouter::new()
                 .route_unary("p.S", "M", |_, r: StringValue| async move { Ok(r) })
-                .route_unary("p.S", "Pending", |_, _: StringValue| std::future::pending::<RpcResult<StringValue>>())
+                .route_unary("p.S", "Pending", move |_, _: StringValue| {
+                    pending.fetch_add(1, Ordering::SeqCst);
+                    std::future::pending::<RpcResult<StringValue>>()
+                })
+                .route_unary("p.S", "Short", move |_, r: StringValue| {
+                    short.fetch_add(1, Ordering::SeqCst);
+                    async move {
+                        // Well within the grace an ended connection has.
+                        tokio::time::sleep(Duration::from_millis(300)).await;
+                        Ok(r)
+                    }
+                })
                 .route_unary("p.S", "Slow", |_, r: StringValue| async move {
                     // Longer than the grace a drained connection is given.
                     tokio::time::sleep(Duration::from_millis(2500)).await;
@@ -115,7 +131,7 @@ impl Server {
         let hooks = Arc::new(Hooks { leased, ..Hooks::default() });
         let (shutdown, rx) = ShutdownHandle::new();
         let serving = tokio::spawn(bound.serve(router, rx, hooks.clone()));
-        Self { dir, hooks, shutdown, serving, block, unblock }
+        Self { dir, hooks, shutdown, serving, block, waiting, unblock }
     }
 
     async fn dial(&self) -> UnixStream {
@@ -266,6 +282,24 @@ async fn a_connection_its_owner_ends_is_closed_once_its_answer_is_out() {
     let mut answer = Vec::new();
     let read = tokio::time::timeout(Duration::from_secs(5), busy.read_to_end(&mut answer)).await;
     assert!(read.is_ok() && answer.starts_with(b"HTTP/1.1 200"), "the answer under way was cut");
+    server.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_ended_connection_gets_an_answer_still_awaited_and_is_not_held_by_one_that_never_comes() {
+    let server = Server::start("ended-await", true, |b| b);
+    let request =
+        |method: &str| format!("POST /p.S/{method} HTTP/1.1\r\nHost: f\r\nContent-Type: application/proto\r\nContent-Length: 0\r\n\r\n");
+    let mut short = server.dial().await;
+    short.write_all(request("Short").as_bytes()).await.unwrap();
+    let mut stuck = server.dial().await;
+    stuck.write_all(request("Pending").as_bytes()).await.unwrap();
+    until("the handlers did not run", || server.waiting.load(Ordering::SeqCst) == 2).await;
+    server.hooks.ends.send_replace(true);
+    let mut answer = Vec::new();
+    let read = tokio::time::timeout(Duration::from_secs(5), short.read_to_end(&mut answer)).await;
+    assert!(read.is_ok() && answer.starts_with(b"HTTP/1.1 200"), "the answer still awaited was cut");
+    assert!(closed_within(&mut stuck, Duration::from_secs(5)).await, "a call that never ends held the connection");
     server.stop().await.unwrap();
 }
 

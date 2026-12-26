@@ -205,7 +205,7 @@ async fn a_session_that_is_not_ready_takes_no_control() {
     let spawning: Spawning = Box::new(|| Box::new(|_| {}));
     let process = host.service.adapter.start(&StartSpec::default(), spawning).await.unwrap();
     let events = process.take_events().unwrap();
-    let why = Launch::Resume { leftover: false, stored_turns: Default::default() };
+    let why = Launch::Resume { resuming: host.service.resuming(&session), leftover: false, stored_turns: Default::default() };
     let cwd = host.data.dir.join("repo");
     let live = host.service.install(info, cwd, Arc::from(process), events, &why, None).await.unwrap();
     let refused = live.call(Command::Admit).await.unwrap().unwrap_err();

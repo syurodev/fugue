@@ -43,6 +43,7 @@ impl Spaces {
 
 impl SessionWorkspaces for Spaces {
     fn directory(self: Arc<Self>, id: String, root: String) -> BoxFuture<'static, std::result::Result<(PathBuf, String), Unread>> {
+        self.vendor.directories.fetch_add(1, Ordering::SeqCst);
         if self.vendor.directory_late.swap(false, Ordering::SeqCst) {
             return async { Err(Unread::Late) }.boxed();
         }

@@ -6,6 +6,7 @@ use std::task::Poll;
 
 use fugue_platform::errcode::Code;
 use fugue_platform::redact::Secret;
+use fugue_process::{Reason, StopProof, StopStatus};
 use fugue_proto::generated::fugue::sessiontools::v1 as pb;
 use fugue_rpc::{ConnectionId, ErrorCode};
 
@@ -115,46 +116,138 @@ async fn the_end_of_a_run_ends_its_attached_connections_and_no_other() {
     host.stop().await;
 }
 
+fn target() -> ops::Target {
+    ops::Target { workspace_id: String::new(), root_name: String::new(), profile: start::Profile::default() }
+}
+
+fn resume(host: &Host, command: &'static str, session: &str) -> tokio::task::JoinHandle<Result<view::View, failure::Failed>> {
+    let (service, id) = (Arc::clone(&host.service), session.to_owned());
+    tokio::spawn(async move { service.resume_command(command, &id, target()).await })
+}
+
+/// A session with a handle to resume, closed; or, after a crash of the host, `detached`. The
+/// old vendor of a crash is returned and held: its output ending would let the dead host's actor
+/// go on writing.
+async fn stopped_session(parts: Parts, detached: bool) -> (Host, String, Option<Arc<Vendor>>) {
+    let host = Host::with(parts).await;
+    let (session, _) = started(&host, "start-1", PID).await;
+    host.report_handle(&session).await;
+    if detached {
+        let (next, old) = host.crashed().await;
+        assert_eq!(next.state(&session).await, "detached");
+        return (next, session, Some(old));
+    }
+    host.service.close_command("close-1", &session).await.unwrap();
+    (host, session, None)
+}
+
+async fn waits_for(what: &str, ready: impl Fn() -> bool) {
+    let polled = async {
+        while !ready() {
+            tokio::task::yield_now().await;
+        }
+    };
+    assert!(tokio::time::timeout(Duration::from_secs(10), polled).await.is_ok(), "{what}");
+}
+
 /// The session is closed or detached and a resume of it is under way: there is no actor to ask.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_close_while_a_resume_starts_is_honoured() {
-    for detached in [false, true] {
-        let mut host = Host::start().await;
-        let (session, _) = started(&host, "start-1", PID).await;
-        host.report_handle(&session).await;
-        // Held: the old vendor's output ending would let the dead host's actor go on writing.
-        let mut dead = None;
-        if detached {
-            let (next, old) = host.crashed().await;
-            (host, dead) = (next, Some(old));
-            assert_eq!(host.state(&session).await, "detached");
-        } else {
-            host.service.close_command("close-1", &session).await.unwrap();
-        }
-        let resume = |command: &'static str| {
-            let (service, id) = (Arc::clone(&host.service), session.clone());
-            let target = ops::Target { workspace_id: String::new(), root_name: String::new(), profile: start::Profile::default() };
-            tokio::spawn(async move { service.resume_command(command, &id, target).await })
-        };
+    for (detached, no_bridge) in [(false, false), (true, false), (false, true)] {
+        let case = format!("detached={detached} no_bridge={no_bridge}");
+        let (host, session, _dead) = stopped_session(Parts { no_bridge, ..Parts::default() }, detached).await;
         host.vendor.start_gate.hold();
-        let resuming = resume("resume-1");
+        let resuming = resume(&host, "resume-1", &session);
         host.vendor.start_gate.entered.notified().await;
         let token = spec(&host).session_token;
-        assert!(host.service.tokens().verify(&token).is_some());
+        assert_eq!(host.service.tokens().verify(&token).is_some(), !no_bridge, "{case}");
         host.service.close_command("close-2", &session).await.unwrap();
-        assert_eq!(host.service.tokens().verify(&token), None);
+        assert_eq!(host.service.tokens().verify(&token), None, "{case}");
         let closes = host.vendor.closes.load(Ordering::SeqCst);
         host.vendor.start_gate.release();
-        let Err(refused) = resuming.await.unwrap() else { panic!("the resume went through a close: detached={detached}") };
-        assert_eq!((refused.code, refused.message()), (Code::VendorSessionState, failure::CLOSED_WHILE_STARTING), "detached={detached}");
-        assert!(host.service.live(&session).is_none(), "detached={detached}");
+        let Err(refused) = resuming.await.unwrap() else { panic!("the resume went through a close: {case}") };
+        assert_eq!((refused.code, refused.message()), (Code::VendorSessionState, failure::CLOSED_WHILE_STARTING), "{case}");
+        assert!(host.service.live(&session).is_none(), "{case}");
         assert_eq!(host.vendor.closes.load(Ordering::SeqCst), closes + 1, "the new process was not stopped");
-        assert_eq!(host.state(&session).await, "closed", "detached={detached}");
+        assert_eq!(host.state(&session).await, "closed", "{case}");
+        assert!(host.service.registry().resuming.is_empty(), "{case}");
         // Nothing of the refused start is left in the way of the next one.
-        assert!(resume("resume-2").await.unwrap().is_ok(), "detached={detached} log={}", host.log());
-        drop(dead);
+        assert!(resume(&host, "resume-2", &session).await.unwrap().is_ok(), "{case} log={}", host.log());
         host.stop().await;
     }
+}
+
+/// The resume is asked, by itself or for a message, and has not minted its token yet.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_close_before_the_resume_minted_its_token_is_honoured() {
+    for (detached, by_send) in [(false, false), (true, false), (false, true)] {
+        let case = format!("detached={detached} by_send={by_send}");
+        let (host, session, _dead) = stopped_session(Parts::default(), detached).await;
+        let spawned = host.vendor.specs.lock().unwrap().len();
+        let held = host.service.reserving.lock().await;
+        let asked = if by_send {
+            let (service, id) = (Arc::clone(&host.service), session.clone());
+            tokio::spawn(async move {
+                let message = ops::Message { session_id: id, text: "x".to_owned(), attachments: Vec::new() };
+                service.send_command("send-1", message).await
+            })
+        } else {
+            let resuming = resume(&host, "resume-1", &session);
+            tokio::spawn(async move { resuming.await.unwrap().map(drop) })
+        };
+        waits_for("no resume was noted", || host.service.registry().resuming.contains_key(&session)).await;
+        host.service.close_command("close-2", &session).await.unwrap();
+        drop(held);
+        let refused = asked.await.unwrap().unwrap_err();
+        assert_eq!((refused.code, refused.message()), (Code::VendorSessionState, failure::CLOSED_WHILE_STARTING), "{case}");
+        assert_eq!(host.vendor.specs.lock().unwrap().len(), spawned, "a vendor was started: {case}");
+        assert!(host.service.live(&session).is_none(), "{case}");
+        assert_eq!(host.state(&session).await, "closed", "{case}");
+        assert!(host.service.registry().resuming.is_empty(), "{case}");
+        assert!(resume(&host, "resume-2", &session).await.unwrap().is_ok(), "{case} log={}", host.log());
+        host.stop().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_resume_whose_stop_is_not_proved_holds_the_session_back() {
+    let (host, session, _) = stopped_session(Parts::default(), false).await;
+    *host.vendor.pid.lock().unwrap() = fake::UNREAPABLE;
+    host.vendor.start_gate.hold();
+    let first = resume(&host, "resume-1", &session);
+    host.vendor.start_gate.entered.notified().await;
+    host.service.close_command("close-2", &session).await.unwrap();
+    // A second one, past its first look at the old process when the first ends.
+    let held = host.service.reserving.lock().await;
+    let read = host.vendor.directories.load(Ordering::SeqCst);
+    let second = resume(&host, "resume-2", &session);
+    waits_for("the second resume read no directory", || host.vendor.directories.load(Ordering::SeqCst) > read).await;
+    let unproved = StopProof { status: StopStatus::Unknown, reason: Reason::GroupNotEmpty };
+    *host.vendor.close_proof.lock().unwrap() = Some(unproved);
+    let spawned = host.vendor.specs.lock().unwrap().len();
+    host.vendor.start_gate.release();
+    assert!(first.await.unwrap().is_err());
+    drop(held);
+    let held_back = (Code::VendorSessionState, failure::RESUME_REFUSED_UNPROVED);
+    for asked in [second, resume(&host, "resume-3", &session)] {
+        let Err(refused) = asked.await.unwrap() else { panic!("a second vendor was started on the conversation") };
+        assert_eq!((refused.code, refused.message()), held_back);
+    }
+    let refused = host.send("send-1", &session, "hello").await.unwrap_err();
+    assert_eq!((refused.code, refused.message()), held_back);
+    assert_eq!(host.vendor.specs.lock().unwrap().len(), spawned);
+    let listed = host.service.list().await.unwrap().0;
+    assert!(listed.iter().any(|view| view.session_id == session && !view.resumable && view.resume_block == "stop_unproved"));
+
+    // With only its leader confirmed gone, the user alone goes on, and the install ends the doubt.
+    host.service.registry().refused.insert(session.clone(), recover::Doubt::LeaderGone);
+    let refused = host.send("send-2", &session, "hello").await.unwrap_err();
+    assert_eq!((refused.code, refused.message()), held_back);
+    *host.vendor.pid.lock().unwrap() = PID;
+    *host.vendor.close_proof.lock().unwrap() = None;
+    resume(&host, "resume-4", &session).await.unwrap().unwrap();
+    assert!(host.service.registry().refused.is_empty());
+    host.stop().await;
 }
 
 #[tokio::test]

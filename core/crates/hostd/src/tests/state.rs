@@ -76,6 +76,20 @@ fn the_session_principal_is_kept_apart_from_every_other() {
 }
 
 #[test]
+fn a_released_connection_leaves_nothing_behind_for_its_end() {
+    let state = HostState::for_test(ShutdownHandle::new().0);
+    for conn in [1, 2].map(ConnectionId) {
+        drop(state.session_ended(conn));
+        state.open_conn(conn);
+    }
+    assert_eq!(state.ends_held(), 2);
+    state.release_conn(ConnectionId(1));
+    assert_eq!(state.ends_held(), 1);
+    state.release_conn(ConnectionId(2));
+    assert_eq!(state.ends_held(), 0);
+}
+
+#[test]
 fn negotiates_v1_or_returns_none() {
     let (handle, _rx) = ShutdownHandle::new();
     let state = HostState::for_test(handle);

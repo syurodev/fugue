@@ -14,7 +14,9 @@ use tokio::sync::{watch, Semaphore};
 
 /// How long a check waits for a spawn that has not registered its processes yet.
 const SPAWN_WAIT: Duration = Duration::from_secs(5);
-/// Peer checks that read process trees at once: each holds a blocking thread while it does.
+/// Peer checks of one kind that read process trees at once: each holds a blocking thread while it
+/// does. The checks of attaches and of clients wait apart, so that a session cannot hold up the
+/// app by attaching over and over.
 const SCANS: usize = 2;
 
 #[derive(Default)]
@@ -33,6 +35,7 @@ pub(super) struct Owners {
     /// The spawns between their start and their registration.
     spawning: watch::Sender<usize>,
     scans: Arc<Semaphore>,
+    attaches: Arc<Semaphore>,
 }
 
 /// One spawn whose processes are not registered yet. Registering or dropping it ends that.
@@ -44,7 +47,8 @@ pub(super) struct Spawning {
 
 impl Owners {
     pub(super) fn new() -> Arc<Self> {
-        Arc::new(Self { state: Mutex::default(), spawning: watch::Sender::new(0), scans: Arc::new(Semaphore::new(SCANS)) })
+        let turns = || Arc::new(Semaphore::new(SCANS));
+        Arc::new(Self { state: Mutex::default(), spawning: watch::Sender::new(0), scans: turns(), attaches: turns() })
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -104,8 +108,15 @@ impl Owners {
 
     /// Runs a read of process trees off the runtime's workers, at most [`SCANS`] at once.
     pub(super) async fn scan<T: Send + 'static>(&self, read: impl FnOnce() -> Result<T, Error> + Send + 'static) -> Result<T, Error> {
+        Self::off_the_runtime(&self.scans, read).await
+    }
+
+    async fn off_the_runtime<T: Send + 'static>(
+        turns: &Arc<Semaphore>,
+        read: impl FnOnce() -> Result<T, Error> + Send + 'static,
+    ) -> Result<T, Error> {
         let failed = || Error::new(Code::Internal, "the process trees were not read");
-        let turn = Arc::clone(&self.scans).acquire_owned().await.map_err(|_| failed())?;
+        let turn = Arc::clone(turns).acquire_owned().await.map_err(|_| failed())?;
         // The turn goes with the read, which goes on when its caller is dropped.
         let read = tokio::task::spawn_blocking(move || {
             let _turn = turn;
@@ -168,7 +179,7 @@ impl Owners {
         if trees.is_empty() {
             return Ok(false);
         }
-        self.scan(move || any_owns(&trees, pid)).await
+        Self::off_the_runtime(&self.attaches, move || any_owns(&trees, pid)).await
     }
 
     /// Waits until every spawn under way has registered its processes.
@@ -217,7 +228,7 @@ impl Drop for Spawning {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use super::*;
 
@@ -294,7 +305,8 @@ mod tests {
 
         fn owns_pid(&self, _pid: i32) -> Result<bool, Error> {
             assert_ne!(std::thread::current().id(), self.runtime, "read on a worker of the runtime");
-            assert!(self.owners.scans.available_permits() < SCANS, "read without a turn");
+            let free = self.owners.scans.available_permits() + self.owners.attaches.available_permits();
+            assert!(free < 2 * SCANS, "read without a turn");
             Ok(true)
         }
 
@@ -310,7 +322,60 @@ mod tests {
         owners.spawning("a").register(Arc::clone(&placed));
         assert!(owners.session_owns("a", 10, || None).await.unwrap());
         assert!(owners.owns(10, Vec::new).await.unwrap());
-        assert_eq!(owners.scans.available_permits(), SCANS);
+        assert_eq!((owners.scans.available_permits(), owners.attaches.available_permits()), (SCANS, SCANS));
+    }
+
+    const ATTACHING: i32 = 99;
+
+    /// A tree whose read for [`ATTACHING`] lasts until the test lets go.
+    struct Held {
+        reading: AtomicUsize,
+        held: Mutex<std::sync::mpsc::Receiver<()>>,
+    }
+
+    impl PeerOwner for Held {
+        fn identity(&self) -> Identity {
+            Identity::default()
+        }
+
+        fn owns_pid(&self, pid: i32) -> Result<bool, Error> {
+            if pid == ATTACHING {
+                self.reading.fetch_add(1, Ordering::SeqCst);
+                // Fails once the sender is dropped.
+                let _ = self.held.lock().unwrap().recv();
+            }
+            Ok(false)
+        }
+
+        fn tree_empty(&self) -> Result<bool, Error> {
+            Ok(false)
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_attaches_of_a_session_do_not_hold_up_a_client_check() {
+        let owners = Owners::new();
+        let (release, held) = std::sync::mpsc::channel();
+        let tree = Arc::new(Held { reading: AtomicUsize::new(0), held: Mutex::new(held) });
+        owners.spawning("a").register(Arc::clone(&tree) as _);
+        let attaches: Vec<_> = (0..=SCANS)
+            .map(|_| {
+                let owners = Arc::clone(&owners);
+                tokio::spawn(async move { owners.session_owns("a", ATTACHING, || None).await })
+            })
+            .collect();
+        let busy = async {
+            while tree.reading.load(Ordering::SeqCst) < SCANS {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), busy).await.unwrap();
+        let checked = tokio::time::timeout(Duration::from_secs(5), owners.owns(10, Vec::new)).await;
+        drop(release);
+        assert!(matches!(checked, Ok(Ok(false))), "a client check waited for the attaches");
+        for attach in attaches {
+            assert!(!attach.await.unwrap().unwrap());
+        }
     }
 
     #[test]

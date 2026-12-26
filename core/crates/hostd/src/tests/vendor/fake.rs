@@ -31,6 +31,8 @@ pub(super) struct Vendor {
     /// The same answers, whole.
     pub(super) answers: Mutex<Vec<Decision>>,
     pub(super) interrupts: AtomicUsize,
+    /// The reads of a session's directory so far.
+    pub(super) directories: AtomicUsize,
     pub(super) interrupted: Notify,
     pub(super) resolved: Notify,
     /// Holds a start in its probe, before anything is spawned.
@@ -137,6 +139,10 @@ impl Vendor {
     }
 }
 
+/// A process id no process has, under which the peer owner records a process that cannot be
+/// confirmed gone.
+pub(super) const UNREAPABLE: i32 = 2_147_483_600;
+
 pub(super) struct FakeAdapter(pub(super) Arc<Vendor>);
 
 struct Owner {
@@ -148,6 +154,11 @@ struct Owner {
 impl PeerOwner for Owner {
     fn identity(&self) -> Identity {
         // No process: nothing may ever be reaped or signalled for it.
+        if self.pid == UNREAPABLE {
+            // A scope that cannot be a unit of ours: a reap reads nothing and stays in doubt.
+            let start_token = "00000000-0000-0000-0000-000000000000:1".to_owned();
+            return Identity { pid: UNREAPABLE, start_token, scope_unit: "not a unit".to_owned() };
+        }
         Identity { pid: 0, start_token: String::new(), scope_unit: String::new() }
     }
 
