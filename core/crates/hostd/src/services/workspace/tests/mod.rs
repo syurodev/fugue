@@ -22,6 +22,7 @@ mod gate;
 mod hang;
 mod memory;
 mod retry;
+mod sessions;
 mod shutdown;
 
 use self::gate::Hang;

@@ -17,34 +17,50 @@ use std::time::Duration;
 use fugue_platform::errcode::Code;
 use fugue_proto::generated::fugue::vendors::v1 as pb;
 use fugue_vendor_contract::{composer, Capability, CheckOutcome, ModeInfo};
+use futures::future::BoxFuture;
+use futures::FutureExt;
 
 use super::failure::Failed;
 use super::start::CLAUDE;
 use super::VendorSessions;
-use crate::services::accounts::VendorAccounts;
+use crate::services::accounts::{Checked, VendorAccounts};
 
 pub(super) use rpc::routes;
 pub(super) use seen::Seen;
 
 /// The whole of one composer read, as the Go host's unary limit.
 const UNARY_LIMIT: Duration = Duration::from_secs(5);
-/// How long after a draft began it still waits for a listing that is not kept yet, the check of
-/// the vendor included; past it the group says it is loading and the client asks again.
-const LISTING_WAIT: Duration = Duration::from_secs(4);
+/// How long after a composer read began it still waits for the vendor: its check and, for a
+/// draft, its model listing share it. Past it a draft says the group is loading and the client
+/// asks again, and the other reads answer as after a failed check. Both go on for a later read.
+const VENDOR_WAIT: Duration = Duration::from_secs(4);
+
+/// The check of a vendor as the composer reads it: the accounts of the host.
+pub(super) trait VendorChecks: Send + Sync {
+    /// The kept check, else the one under way or a new one.
+    fn checked<'a>(&'a self, vendor: &'a str) -> BoxFuture<'a, Checked>;
+}
+
+impl VendorChecks for VendorAccounts {
+    fn checked<'a>(&'a self, vendor: &'a str) -> BoxFuture<'a, Checked> {
+        self.probe(vendor, false).boxed()
+    }
+}
 
 impl VendorSessions {
-    /// The capability the last check of the vendor learned; `None` when it did not succeed.
-    async fn checked_capability(&self, accounts: &VendorAccounts, vendor: &str) -> Option<Capability> {
+    /// The capability the last check of the vendor learned; `None` when it did not succeed, also
+    /// one that did not end in [`VENDOR_WAIT`].
+    async fn checked_capability(&self, checks: &dyn VendorChecks, vendor: &str) -> Option<Capability> {
         if vendor != CLAUDE {
             return None;
         }
-        let checked = accounts.probe(CLAUDE, false).await;
+        let checked = tokio::time::timeout(VENDOR_WAIT, checks.checked(CLAUDE)).await.ok()?;
         checked.probe.filter(|_| checked.outcome == CheckOutcome::Ok).map(|probe| probe.capability)
     }
 
-    pub(super) async fn attachments(
+    pub(in crate::services::vendor) async fn attachments(
         self: &Arc<Self>,
-        accounts: &VendorAccounts,
+        checks: &dyn VendorChecks,
         vendor: &str,
         files: Vec<composer::AttachmentCandidate>,
     ) -> Result<pb::CheckAttachmentsResponse, Failed> {
@@ -53,7 +69,7 @@ impl VendorSessions {
         }
         // A vendor whose check did not succeed has no known capability: the answer says so
         // instead of claiming it takes no image or PDF.
-        let verdicts = match self.checked_capability(accounts, vendor).await {
+        let verdicts = match self.checked_capability(checks, vendor).await {
             Some(capability) => composer::check_candidates(&files, &capability),
             None => composer::unavailable_verdicts(&files),
         };

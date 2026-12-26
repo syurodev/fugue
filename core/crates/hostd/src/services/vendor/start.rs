@@ -13,7 +13,7 @@ use fugue_vendor_contract::{CloseReason, Events, Session, Spawned, Spawning, Sta
 use fugue_vendorstore::Session as Record;
 
 use super::actor::Actor;
-use super::failure::{self, public, safe, state_refused, vault_locked, workspace as workspace_failure, Failed};
+use super::failure::{self, public, safe, state_refused, unread, vault_locked, Failed};
 use super::live::{Command, Live};
 use super::recover::StopState;
 use super::view::View;
@@ -68,7 +68,7 @@ impl VendorSessions {
             return Err(vault_locked());
         }
         let selected = Arc::clone(&self.workspaces).directory(workspace.to_owned(), root.to_owned()).await;
-        selected.map_err(|err| workspace_failure(&err))
+        selected.map_err(|err| unread(&err))
     }
 
     pub(super) async fn start(self: &Arc<Self>, workspace: &str, root: &str, profile: Profile) -> Result<View, Failed> {

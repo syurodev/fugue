@@ -102,7 +102,7 @@ async fn draft(
         let fields = [&choice.model, &choice.effort, &choice.permission_mode, &choice.workspace_id, &choice.root_name];
         within(MAX_STRING_BYTES, &fields.map(String::as_str))?;
     }
-    service.draft_composer(&accounts, request).await
+    service.draft_composer(accounts.as_ref(), request).await
 }
 
 pub(in super::super) fn routes(router: RpcRouter, core: &Arc<Core>, service: &Arc<VendorSessions>) -> RpcResult<RpcRouter> {
@@ -142,7 +142,7 @@ pub(in super::super) fn routes(router: RpcRouter, core: &Arc<Core>, service: &Ar
             if req.session_id.is_empty() {
                 return Err(Failed::new(Code::InvalidArgument, "the composer state needs a session"));
             }
-            s.composer_state(&accounts, &req.session_id, req.vendor_exit_code).await
+            s.composer_state(accounts.as_ref(), &req.session_id, req.vendor_exit_code).await
         }
     );
     let router = read!(
@@ -156,8 +156,20 @@ pub(in super::super) fn routes(router: RpcRouter, core: &Arc<Core>, service: &Ar
         async move {
             let vendor = vendor_name(req.vendor.as_known());
             let files = candidates(req.files)?;
-            s.attachments(&accounts, vendor, files).await
+            s.attachments(accounts.as_ref(), vendor, files).await
         }
     );
     Ok(router)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_composer_read_ends_at_the_unary_limit_of_the_go_host() {
+        let began = tokio::time::Instant::now();
+        let ended = limited(std::future::pending::<Result<(), Failed>>()).await;
+        assert_eq!((ended.unwrap_err().code, began.elapsed().as_secs()), (Code::DeadlineExceeded, 5));
+    }
 }

@@ -3,12 +3,14 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use fugue_rpc::RpcResult;
 use fugue_workspace::{Error, Records, Result, Workspace, Workspaces};
 use futures::future::BoxFuture;
 use futures::FutureExt;
 
+use super::work::Table;
 use super::WorkspaceHost;
-use crate::services::vendor::SessionWorkspaces;
+use crate::services::vendor::{SessionWorkspaces, Unread};
 
 /// The directory a session of the workspace starts in and the name of its root.
 pub(crate) fn session_directory(model: &Workspaces, db: &impl Records, id: &str, root: &str) -> Result<(PathBuf, String)> {
@@ -26,19 +28,28 @@ pub(crate) fn session_limits(model: &Workspaces) -> Result<(i64, i64)> {
     model.global_config().map(|config| (config.host.per_account_sessions, config.host.max_sessions))
 }
 
+/// What one read of a workspace came to; `None` is a caller that stopped waiting.
+fn answered<T>(read: RpcResult<Option<Result<T>>>) -> std::result::Result<T, Unread> {
+    match read {
+        Ok(Some(done)) => Ok(done?),
+        Ok(None) => Err(Unread::Late),
+        Err(_) => Err(Error::unreached().into()),
+    }
+}
+
 impl SessionWorkspaces for WorkspaceHost {
-    fn directory(self: Arc<Self>, id: String, root: String) -> BoxFuture<'static, Result<(PathBuf, String)>> {
+    fn directory(self: Arc<Self>, id: String, root: String) -> BoxFuture<'static, std::result::Result<(PathBuf, String), Unread>> {
         async move {
-            let read = self.on_workspace(id, move |host, db, id| session_directory(&host.model, db, id, &root)).await;
-            read.unwrap_or_else(|_| Err(Error::unreached()))
+            let read = move |host: &Self, db: &Table, id: &str| session_directory(&host.model, db, id, &root);
+            answered(self.try_on_workspace(id, self.wait, read).await)
         }
         .boxed()
     }
 
-    fn workspace(self: Arc<Self>, id: String) -> BoxFuture<'static, Result<Workspace>> {
+    fn workspace(self: Arc<Self>, id: String) -> BoxFuture<'static, std::result::Result<Workspace, Unread>> {
         async move {
-            let read = self.on_workspace(id, |host, db, id| host.model.get(db, id).inspect(|found| host.watch.note(found))).await;
-            read.unwrap_or_else(|_| Err(Error::unreached()))
+            let read = |host: &Self, db: &Table, id: &str| host.model.get(db, id).inspect(|found| host.watch.note(found));
+            answered(self.try_on_workspace(id, self.wait, read).await)
         }
         .boxed()
     }

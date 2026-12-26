@@ -48,6 +48,7 @@ pub(crate) use reader::Reader;
 pub(crate) use routes::routes;
 #[cfg(test)]
 pub(crate) use sessions::{session_directory, session_limits};
+pub(crate) use work::SILENT;
 
 const WORKSPACES: &str = "workspaces";
 const WORKSPACE_FILES: &str = "workspace_files";

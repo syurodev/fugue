@@ -19,38 +19,8 @@ use futures::FutureExt;
 use tokio::sync::{mpsc, Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
 
+pub(super) use super::gate::Gate;
 use crate::services::vendor::TurnSnapshots;
-
-/// A step a test can hold: `entered` says the fake reached it, `release` lets it go on.
-#[derive(Default)]
-pub(super) struct Gate {
-    held: AtomicBool,
-    pub(super) entered: Notify,
-    release: Notify,
-}
-
-impl Gate {
-    pub(super) fn hold(&self) {
-        self.held.store(true, Ordering::SeqCst);
-    }
-
-    /// Later arrivals pass; whoever is held stays so until `release`.
-    pub(super) fn let_others_by(&self) {
-        self.held.store(false, Ordering::SeqCst);
-    }
-
-    pub(super) fn release(&self) {
-        self.held.store(false, Ordering::SeqCst);
-        self.release.notify_one();
-    }
-
-    async fn pass(&self) {
-        if self.held.load(Ordering::SeqCst) {
-            self.entered.notify_one();
-            self.release.notified().await;
-        }
-    }
-}
 
 /// What the fake vendor was asked and how it behaves; one per adapter.
 #[derive(Default)]
@@ -105,6 +75,8 @@ pub(super) struct Vendor {
     pub(super) no_images: AtomicBool,
     /// A model listing fails, with a text that names a model.
     pub(super) listing_fails: AtomicBool,
+    /// Holds a model listing before it is answered.
+    pub(super) listing_gate: Gate,
     /// The control requests that reached the vendor.
     pub(super) controls: Mutex<Vec<String>>,
     /// Holds a control request before the vendor answers it.
@@ -193,6 +165,7 @@ impl Adapter for FakeAdapter {
         self.0.listed.fetch_add(1, Ordering::SeqCst);
         let failed = self.0.listing_fails.load(Ordering::SeqCst);
         async move {
+            self.0.listing_gate.pass().await;
             if failed {
                 return Err(Error::new(Code::Internal, "the model secret-model-name is broken"));
             }

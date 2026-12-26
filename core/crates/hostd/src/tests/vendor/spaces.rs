@@ -12,14 +12,14 @@ use fugue_workspace::{Error, Paths, Result, Workspace, Workspaces};
 use futures::future::BoxFuture;
 use futures::FutureExt;
 
-use crate::services::vendor::SessionWorkspaces;
+use crate::services::vendor::{SessionWorkspaces, Unread};
 use crate::services::workspace::{session_directory, session_limits};
 
 pub(super) fn model(dir: &Path) -> Workspaces {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
     let paths = Paths::resolve(None, &dir.join("home"), &dir.join("data"), &dir.join("run")).unwrap();
-    Workspaces::new(paths, &dir.join("home"), clock, ids, Arc::new(|_: &str| {})).without_recording()
+    Workspaces::new(paths, &dir.join("home"), clock, ids, Arc::new(|_: &str| {}))
 }
 
 pub(super) struct Spaces {
@@ -31,18 +31,19 @@ impl Spaces {
     async fn read<T: Send + 'static>(
         self: Arc<Self>,
         read: impl FnOnce(&Workspaces, &Connection) -> Result<T> + Send + 'static,
-    ) -> Result<T> {
+    ) -> std::result::Result<T, Unread> {
         let model = Arc::clone(&self.model);
-        self.store.call(move |conn| Ok(read(&model, conn))).await.unwrap_or_else(|_| Err(Error::unreached()))
+        let read = self.store.call(move |conn| Ok(read(&model, conn))).await.unwrap_or_else(|_| Err(Error::unreached()));
+        Ok(read?)
     }
 }
 
 impl SessionWorkspaces for Spaces {
-    fn directory(self: Arc<Self>, id: String, root: String) -> BoxFuture<'static, Result<(PathBuf, String)>> {
+    fn directory(self: Arc<Self>, id: String, root: String) -> BoxFuture<'static, std::result::Result<(PathBuf, String), Unread>> {
         self.read(move |model, conn| session_directory(model, conn, &id, &root)).boxed()
     }
 
-    fn workspace(self: Arc<Self>, id: String) -> BoxFuture<'static, Result<Workspace>> {
+    fn workspace(self: Arc<Self>, id: String) -> BoxFuture<'static, std::result::Result<Workspace, Unread>> {
         self.read(move |model, conn| model.get(conn, &id)).boxed()
     }
 

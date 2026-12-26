@@ -8,12 +8,26 @@ use std::sync::Arc;
 use fugue_workspace::{Result, Workspace};
 use futures::future::BoxFuture;
 
+/// Why the workspace service gave no answer.
+#[derive(Debug)]
+pub(crate) enum Unread {
+    /// The files of the workspace did not answer in its time; the read may still be running.
+    Late,
+    Refused(fugue_workspace::Error),
+}
+
+impl From<fugue_workspace::Error> for Unread {
+    fn from(err: fugue_workspace::Error) -> Self {
+        Self::Refused(err)
+    }
+}
+
 pub(crate) trait SessionWorkspaces: Send + Sync {
     /// The directory a session starts in and the name of its root; an empty `root` names the only
     /// one.
-    fn directory(self: Arc<Self>, id: String, root: String) -> BoxFuture<'static, Result<(PathBuf, String)>>;
+    fn directory(self: Arc<Self>, id: String, root: String) -> BoxFuture<'static, std::result::Result<(PathBuf, String), Unread>>;
     /// The workspace as it is now.
-    fn workspace(self: Arc<Self>, id: String) -> BoxFuture<'static, Result<Workspace>>;
+    fn workspace(self: Arc<Self>, id: String) -> BoxFuture<'static, std::result::Result<Workspace, Unread>>;
     /// The configured limits per account and for the machine; zero or less where none is set.
     fn session_limits(self: Arc<Self>) -> BoxFuture<'static, Result<(i64, i64)>>;
 }

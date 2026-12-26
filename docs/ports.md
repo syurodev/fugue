@@ -708,10 +708,12 @@ Differences from the Go host:
 - The composer and the tree know the sessions this host runs: a Claude session of the machine's own login, no team and no
   queued prompt. `GetDraftComposer` shows Codex and Antigravity as not installed, whatever is on the machine, and offers no
   permission mode for them, and `CheckAttachments` answers `vendor.unsupported` for them.
-- `GetCommandMenu` answers no command while the vault is locked or the protected values cannot be read, and masks a command's
-  name and description on the way out: the lists are held in memory only, as the vendor reported them.
-- A draft waits for a model listing until 4 seconds after it began, the check of the vendor included; past that the group says
-  it is loading.
+- A command's name and description and a model's name are masked on the way out, wherever a model is named: the model menu,
+  the recent models, a session in a list, the topic and the tree, and the note of an effort reset. While the vault is locked or
+  the protected values cannot be read, no command is listed and no model is named. The Go host answers them as it holds them.
+- A command whose name holds a control or format character is not listed.
+- A composer read waits for the vendor until 4 seconds after it began, for its check and, in a draft, its model listing. Past
+  that the draft says the group is loading, and the other reads answer as after a failed check; both go on for a later read.
 - The tree counts no pending request and says `interaction_sequence` 0 until the approvals are served (FUG-623, part 2), which
   hand it to the seam `PendingRequests` in `services/vendor/tree`.
 - Once the vendor took a message, a failure to record it answers `vendor.delivery_unknown`, as does a command whose session
@@ -741,6 +743,7 @@ one, find the host (`host.json` and the socket, both written as the Go host writ
 
 | Step | Calls and topics | `fugue-hostd` |
 | --- | --- | --- |
+| Start the host | runs `fugue serve --app-idle-grace`, the binary beside its own (`bin/fugue` in a cargo run) | missing: `fugue-hostd` has another name, ignores its arguments, does not stop by itself once the app is gone and does not detach |
 | Connect | `HostService.Hello`, `HostStatus`, `Subscribe` | served |
 | Vault | `VaultService.GetStatus`, `Setup`, `Unlock`, `UnlockWithRecovery`, `Lock`; topic `vault`; `SecretService.ListSecrets`, `PutSecret`, `DeleteSecret` | served |
 | Window | `AppStateService.ListWindows`, `PutWindow`, `GetPreferences`, `PutPreferences` | served |

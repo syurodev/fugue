@@ -204,10 +204,7 @@ impl Workspaces {
             true => Ok(()),
             false => {
                 record.config_hash = hash.to_owned();
-                match self.records {
-                    true => save(db, &was, record),
-                    false => Ok(()),
-                }
+                save(db, &was, record)
             }
         };
         let mut layer = match config::decode(Tier::Workspace, disk, &self.home) {
@@ -233,10 +230,8 @@ impl Workspaces {
         record.config_revision += 1;
         record.config_hash = hash.to_owned();
         record.accepted_hash = hash.to_owned();
-        if self.records {
-            self.write_accepted(&record.id, disk)?;
-            self.save_accepted(db, &was, record, accepted_bytes)?;
-        }
+        self.write_accepted(&record.id, disk)?;
+        self.save_accepted(db, &was, record, accepted_bytes)?;
         Ok(Active { layer, pending: false, diffs: Vec::new(), error: None })
     }
 

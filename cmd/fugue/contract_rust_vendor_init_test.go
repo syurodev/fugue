@@ -39,6 +39,7 @@ func startContractInit(ctx context.Context, args []string) *contractInit {
 	// A model listing is no session: it has no init line to hold, and a pipe it
 	// read would pass for the session's.
 	if slices.Contains(args, listingArg) {
+		reportListingDir()
 		i.printed.Store(true)
 		return i
 	}
@@ -90,6 +91,56 @@ func (i *contractInit) answers(line string) bool {
 	emitFailureUXLine(`{"type":"control_response","response":{"subtype":"success","request_id":` +
 		quoted(request.ID) + `,"response":` + body + `}}`)
 	return true
+}
+
+// listingDirFile is where a model listing leaves, in the vendor's home, the
+// directory it runs in and the mode of that directory.
+const listingDirFile = "listing-dir"
+
+func reportListingDir() {
+	dir, err := os.Getwd()
+	if err != nil {
+		return
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	// Renamed into place, so that a case never reads half of it. A report that
+	// is not written fails the case, which waits for it.
+	file := filepath.Join(home, listingDirFile)
+	if err := os.WriteFile(file+".new", []byte(dir+"\n"+info.Mode().Perm().String()), 0o600); err != nil {
+		return
+	}
+	if err := os.Rename(file+".new", file); err != nil {
+		return
+	}
+}
+
+// expectPrivateListingDir requires that the host listed the models in its own
+// directory of the data directory, which only the user can enter.
+func (h *contractHost) expectPrivateListingDir() {
+	h.t.Helper()
+	// The home the host was given, beside its data directory.
+	file := filepath.Join(filepath.Dir(h.dataDir), "h", listingDirFile)
+	var reported []byte
+	testutil.Poll(h.t, "a model listing to report its directory", func() bool {
+		h.bounded()
+		var err error
+		reported, err = os.ReadFile(filepath.Clean(file))
+		return err == nil
+	})
+	data, err := filepath.EvalSymlinks(h.dataDir)
+	if err != nil {
+		h.t.Fatalf("resolve the data directory: %v", err)
+	}
+	if want := filepath.Join(data, "vendor-listing") + "\n-rwx------"; string(reported) != want {
+		h.t.Fatalf("the %s host listed the models in %q, want %q", h.kind, reported, want)
+	}
 }
 
 // releaseInit has the vendor of the session just started print its init line,

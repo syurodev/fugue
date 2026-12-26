@@ -6,6 +6,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/syurodev/fugue/internal/testutil"
 	hostv1 "github.com/syurodev/fugue/pkg/pb/fugue/host/v1"
 	vendorsv1 "github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1"
 	"github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1/vendorsv1connect"
@@ -104,16 +105,23 @@ func (h *contractHost) composerReads(conn *contractConn, step, id string) {
 	h.served(contractCall(h, step+" tree", vendorsOf(conn).ListSessionTree, treeOf(contractWorkspace)) == nil)
 }
 
-// composerDraft records a draft the host must answer.
+// composerDraft records a draft the host must answer, once its models are
+// listed. How soon that is depends on the load of the machine; a client asks
+// again while a group loads, as here.
 func (h *contractHost) composerDraft(conn *contractConn, step string, request *vendorsv1.GetDraftComposerRequest) {
 	h.t.Helper()
-	res, err := composerOf(conn).GetDraftComposer(h.context(), connect.NewRequest(request))
-	h.bounded()
-	if err != nil {
-		h.t.Fatalf("the %s host refused %q: %v", h.kind, step, err)
-	}
-	claudeGroupOnly(res.Msg)
-	h.record(step, answer(h.t, res.Msg))
+	var draft *vendorsv1.GetDraftComposerResponse
+	testutil.Poll(h.t, "the models to be listed", func() bool {
+		h.bounded()
+		res, err := composerOf(conn).GetDraftComposer(h.context(), connect.NewRequest(request))
+		if err != nil {
+			h.t.Fatalf("the %s host refused %q: %v", h.kind, step, err)
+		}
+		draft = res.Msg
+		claudeGroupOnly(draft)
+		return !slices.ContainsFunc(draft.GetGroups(), (*vendorsv1.ModelMenuGroup).GetLoading)
+	})
+	h.record(step, answer(h.t, draft))
 }
 
 func (h *contractHost) composerMenu(conn *contractConn, step string, request *vendorsv1.GetCommandMenuRequest) {
@@ -125,6 +133,7 @@ func (h *contractHost) composerMenu(conn *contractConn, step string, request *ve
 func (h *contractHost) composerBefore(conn *contractConn, client vendorServiceClient) {
 	h.t.Helper()
 	h.composerDraft(conn, "first draft", &vendorsv1.GetDraftComposerRequest{WorkspaceId: contractWorkspace})
+	h.expectPrivateListingDir()
 	h.composerDraft(conn, "draft of no workspace named", &vendorsv1.GetDraftComposerRequest{})
 	h.composerDraft(conn, "draft of a choice", &vendorsv1.GetDraftComposerRequest{WorkspaceId: contractWorkspace, Choice: &vendorsv1.DraftChoice{
 		Model: composerModel, Effort: composerEffort, PermissionMode: composerMode, RootName: rootRepo,

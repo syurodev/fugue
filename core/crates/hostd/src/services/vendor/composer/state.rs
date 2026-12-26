@@ -11,8 +11,7 @@ use super::super::failure::Failed;
 use super::super::start::CLAUDE;
 use super::super::view::View;
 use super::super::VendorSessions;
-use super::{effort_option, permission_chip, permission_modes, vendor_wire};
-use crate::services::accounts::VendorAccounts;
+use super::{effort_option, permission_chip, permission_modes, vendor_wire, VendorChecks};
 
 /// The most characters of the live line's word for the activity.
 const MAX_ACTIVITY_LABEL: usize = 80;
@@ -99,17 +98,17 @@ impl VendorSessions {
             ..Default::default()
         }
         .into();
-        out.effort_reset_note = self.activity.effort_note(&view.session_id);
+        out.effort_reset_note = self.released(&self.activity.effort_note(&view.session_id)).await;
     }
 
-    pub(super) async fn composer_state(
+    pub(in crate::services::vendor) async fn composer_state(
         self: &Arc<Self>,
-        accounts: &VendorAccounts,
+        checks: &dyn VendorChecks,
         session: &str,
         exit_code: Option<i32>,
     ) -> Result<pb::GetComposerStateResponse, Failed> {
         // The probe first, so that nothing it waits for ages the session read after it.
-        let checked = self.checked_capability(accounts, CLAUDE).await;
+        let checked = self.checked_capability(checks, CLAUDE).await;
         let view = self.view(session).await?;
         let served = view.vendor == CLAUDE;
         let capability = checked.filter(|_| served).unwrap_or_default();

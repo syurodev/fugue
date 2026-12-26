@@ -39,7 +39,7 @@ impl PendingRequests for NoRequests {
 }
 
 impl VendorSessions {
-    async fn session_tree(
+    pub(in crate::services::vendor) async fn session_tree(
         &self,
         requests: &dyn PendingRequests,
         request: pb::ListSessionTreeRequest,

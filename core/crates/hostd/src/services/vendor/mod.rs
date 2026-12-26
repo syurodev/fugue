@@ -52,7 +52,7 @@ use fugue_vendor_contract::{Accounts, Adapter, CloseReason, PeerOwner};
 use fugue_vendorstore::Session as Record;
 
 pub(crate) use boot::{open, Host, STOP_LIMIT};
-pub(crate) use dirs::SessionWorkspaces;
+pub(crate) use dirs::{SessionWorkspaces, Unread};
 pub(crate) use ports::{NoSnapshots, RefuseAll, RequestRelay, TurnSnapshots};
 pub(crate) use rpc::routes;
 
@@ -218,6 +218,21 @@ impl VendorSessions {
         self.vault.snapshot().state == VaultState::Unlocked
     }
 
+    /// Text the vendor or a client wrote, as it may leave the host: masked, and empty while the
+    /// vault is locked, which leaves no values to mask with, or while they cannot be read.
+    async fn released(&self, text: &str) -> String {
+        if text.is_empty() || !self.unlocked() || self.transcripts.mask().ready().await.is_err() {
+            return String::new();
+        }
+        let masked = self.transcripts.redact(text);
+        // Locked while it was masked: the values may have gone under it.
+        if self.unlocked() {
+            masked
+        } else {
+            String::new()
+        }
+    }
+
     async fn publish_changes(&self) {
         if let Some(topic) = self.topic.get() {
             topic.notify().await;
@@ -234,6 +249,7 @@ impl VendorSessions {
                 view.title = self.transcripts.redact(title.reveal());
             }
         }
+        view.model = self.released(&view.model).await;
         let block = if info.resume_handle.is_empty() {
             "no_handle"
         } else if info.vendor != start::CLAUDE {

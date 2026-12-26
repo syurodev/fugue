@@ -2,17 +2,16 @@
 
 use std::sync::Arc;
 
-use tokio::time::Instant;
+use tokio::time::{timeout_at, Instant};
 
 use fugue_proto::generated::fugue::vendors::v1 as pb;
 use fugue_vendor_contract::composer::{self, DraftChoice, DraftSession, Listing, MenuGroup, MenuRow, MenuVendorInput};
-use fugue_vendor_contract::CheckOutcome;
+use fugue_vendor_contract::{CheckOutcome, Model};
 
 use super::super::failure::{self, public, Failed};
 use super::super::start::CLAUDE;
 use super::super::VendorSessions;
-use super::{effort_option, permission_chip, permission_modes, vendor_name, vendor_wire, LISTING_WAIT};
-use crate::services::accounts::VendorAccounts;
+use super::{effort_option, permission_chip, permission_modes, vendor_name, vendor_wire, VendorChecks, VENDOR_WAIT};
 
 /// The workspace of a draft: its name and the roots that are on disk. Nothing is blocked while no
 /// workspace is named.
@@ -86,28 +85,44 @@ impl VendorSessions {
             return Ok(Roots::default());
         }
         let read = Arc::clone(&self.workspaces).workspace(workspace.to_owned()).await;
-        let found = read.map_err(|err| failure::workspace(&err))?;
+        let found = read.map_err(|err| failure::unread(&err))?;
         let usable = found.roots.iter().filter(|root| !found.missing_roots.contains(&root.name)).map(|root| root.name.clone()).collect();
         Ok(Roots { known: true, name: found.name, usable })
+    }
+
+    /// The listed models as they may leave the host: a value protected after the listing is
+    /// masked, and a model whose id cannot be masked is left out.
+    async fn releasable(&self, models: Vec<Model>) -> Vec<Model> {
+        let mut released = Vec::with_capacity(models.len());
+        for model in models {
+            let id = self.released(&model.id).await;
+            if !id.is_empty() {
+                released.push(Model { id, label: self.released(&model.label).await, ..model });
+            }
+        }
+        released
     }
 
     /// The stored sessions, as far as the defaults and the recent models need them.
     async fn drafted(&self) -> Result<Vec<DraftSession>, Failed> {
         let (records, _) = self.transcripts.records().session_list().await.map_err(|err| public(&err))?;
-        let drafted = records.into_iter().map(|record| DraftSession {
-            vendor: record.vendor,
-            workspace_id: record.workspace_id,
-            root_name: record.workspace_root,
-            model: record.model,
-            effort: record.effort,
-            updated_at: record.updated_at,
-        });
-        Ok(drafted.collect())
+        let mut drafted = Vec::with_capacity(records.len());
+        for record in records {
+            drafted.push(DraftSession {
+                model: self.released(&record.model).await,
+                vendor: record.vendor,
+                workspace_id: record.workspace_id,
+                root_name: record.workspace_root,
+                effort: record.effort,
+                updated_at: record.updated_at,
+            });
+        }
+        Ok(drafted)
     }
 
     /// One group of the model menu. Only Claude has an adapter here; the others read as not
     /// installed, as a vendor without one does in the Go host.
-    async fn menu_input(&self, accounts: &VendorAccounts, vendor: &str, listed_by: Instant) -> MenuVendorInput {
+    async fn menu_input(&self, checks: &dyn VendorChecks, vendor: &str, by: Instant) -> MenuVendorInput {
         let mut input = MenuVendorInput {
             vendor: vendor.to_owned(),
             probe_known: true,
@@ -117,7 +132,11 @@ impl VendorSessions {
         if vendor != CLAUDE {
             return input;
         }
-        let checked = accounts.probe(CLAUDE, false).await;
+        let Ok(checked) = timeout_at(by, checks.checked(CLAUDE)).await else {
+            // Nothing is known yet: the group loads, and the check goes on for the next read.
+            (input.outcome, input.loading) = (String::new(), true);
+            return input;
+        };
         input.outcome = checked.outcome.as_str().to_owned();
         if let Some(probe) = checked.probe.filter(|_| checked.outcome == CheckOutcome::Ok) {
             input.login = probe.login.as_str().to_owned();
@@ -129,19 +148,21 @@ impl VendorSessions {
         if checked.outcome == CheckOutcome::NotInstalled {
             return input;
         }
-        let wait = listed_by.saturating_duration_since(Instant::now());
+        let wait = by.saturating_duration_since(Instant::now());
         let listed = self.listings.within(&self.adapter, &self.logger, wait).await;
         let running = || Listing { refreshing: true, ..Listing::default() };
-        input.listing = Some(listed.map_or_else(running, |listing| (*listing).clone()));
+        let mut listing = listed.map_or_else(running, |listing| (*listing).clone());
+        listing.models = self.releasable(listing.models).await;
+        input.listing = Some(listing);
         input
     }
 
-    pub(super) async fn draft_composer(
+    pub(in crate::services::vendor) async fn draft_composer(
         &self,
-        accounts: &VendorAccounts,
+        checks: &dyn VendorChecks,
         request: pb::GetDraftComposerRequest,
     ) -> Result<pb::GetDraftComposerResponse, Failed> {
-        let listed_by = Instant::now() + LISTING_WAIT;
+        let by = Instant::now() + VENDOR_WAIT;
         let roots = self.roots(&request.workspace_id).await?;
         let sessions = self.drafted().await?;
         let defaults = composer::default_draft_choice(&request.workspace_id, &roots.usable, &sessions);
@@ -149,7 +170,7 @@ impl VendorSessions {
             Some(choice) => choice_of(choice, &request.workspace_id),
             None => defaults.clone(),
         };
-        let inputs = futures::future::join_all(composer::MENU_VENDORS.map(|vendor| self.menu_input(accounts, vendor, listed_by))).await;
+        let inputs = futures::future::join_all(composer::MENU_VENDORS.map(|vendor| self.menu_input(checks, vendor, by))).await;
         let hint = composer::draft_send_guard(roots.known, &roots.usable, &choice.root_name);
         let folder = roots.known && roots.usable.contains(&choice.root_name);
         let mut out = pb::GetDraftComposerResponse {

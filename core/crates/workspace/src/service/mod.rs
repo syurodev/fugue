@@ -75,8 +75,6 @@ pub struct Workspaces {
     pub(crate) ids: Arc<dyn IdGenerator>,
     pub(crate) policy_changed: PolicyChanged,
     pub(crate) probe: Probe,
-    /// Whether a load records what it finds in `fugue.toml`.
-    pub(crate) records: bool,
     pub(crate) locks: PathLocks,
 }
 
@@ -96,19 +94,8 @@ impl Workspaces {
             ids,
             policy_changed,
             probe: Arc::new(|_| {}),
-            records: true,
             locks: PathLocks::default(),
         }
-    }
-
-    /// [`Workspaces::new`] whose loads record nothing of a configuration: no hash, no revision, no
-    /// accepted copy. For a second model of the same workspaces, which reads while the first
-    /// changes them: what it recorded would stop a change between its two writes, and leave the
-    /// record naming a copy that is gone.
-    #[must_use]
-    pub fn without_recording(mut self) -> Self {
-        self.records = false;
-        self
     }
 
     /// [`Workspaces::new`] that tells `probe` before the files of a workspace are touched.
