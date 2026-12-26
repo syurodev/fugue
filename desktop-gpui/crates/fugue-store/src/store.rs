@@ -73,6 +73,8 @@ pub struct SessionStore {
     pub(crate) approvals: Entity<ApprovalsStore>,
     /// The vault: its gate stands in front of every module while the vault is not unlocked.
     pub(crate) vault: Entity<VaultStore>,
+    /// The vault was seen locked: what was read behind it has no title and no branch.
+    pub(crate) tree_behind_lock: bool,
     /// The settings screen's stores: the desktop preferences and a workspace's configuration (FUG-427). The
     /// preferences are read when the link connects (the theme applies at launch); the configuration, when a view asks.
     pub(crate) preferences: Entity<PreferencesStore>,
@@ -103,6 +105,7 @@ impl SessionStore {
             link: LinkState::Connecting,
             accounts: cx.new(|_| AccountsStore::new(None)),
             vault: cx.new(|_| VaultStore::new(None)),
+            tree_behind_lock: false,
             preferences: cx.new(|_| PreferencesStore::new(None)),
             workspace_config: cx.new(|_| WorkspaceConfigStore::new(None)),
             _bridge: None,
@@ -148,6 +151,7 @@ impl SessionStore {
             host: Some(host),
             accounts,
             vault,
+            tree_behind_lock: false,
             preferences,
             workspace_config,
         }

@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use fugue_hostlink::{RpcFailure, SessionTree, TreeRequest, Workspace};
+use fugue_hostlink::{NodeKind, RpcFailure, SessionTree, TreeRequest, Workspace};
 
 use crate::session_tree_rows::Row;
 
@@ -307,10 +307,13 @@ impl TreeState {
                 Ok(tree) => {
                     ws.stale = false;
                     let live = live_keys(workspace_id, &tree);
+                    // Behind the lock no branch can be read, and that read may arrive before the lock is told of.
+                    let branches = tree.open.iter().any(|node| node.kind == NodeKind::Branch);
                     ws.tree = Some(tree);
                     let prefix = format!("{workspace_id}/");
+                    let kept_unread = |k: &str| !branches && k.strip_prefix(&prefix).is_some_and(|node| node.starts_with("b:"));
                     // A fold of a node the host no longer lists is forgotten, so the set cannot grow without bound.
-                    self.collapsed.retain(|k| !k.starts_with(&prefix) || live.contains(k));
+                    self.collapsed.retain(|k| !k.starts_with(&prefix) || live.contains(k) || kept_unread(k));
                 }
                 Err(_) => ws.stale = true,
             }
