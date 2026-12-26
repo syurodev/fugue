@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -64,15 +63,11 @@ func seedTracker(t *testing.T, dataDir string) {
 	t.Helper()
 	seedVendor(t, dataDir)
 	home := filepath.Dir(dataDir)
-	git := filepath.Join(home, "repo", ".git")
-	for _, dir := range []string{"objects", "refs"} {
-		if err := os.MkdirAll(filepath.Join(git, dir), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(git, "HEAD"), []byte("ref: refs/heads/"+trackerBranch+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	// A commit, so that both hosts record the branch of the session: git names
+	// none for a repository without one.
+	repo := filepath.Join(home, "repo")
+	initGitRepo(t, repo)
+	runGit(t, repo, "checkout", "-b", trackerBranch)
 	list := `[{"number":7,"url":"https://github.com/acme/app/pull/7","title":"Ship ACME-21 <now>","state":"OPEN",` +
 		`"isDraft":false,"headRefName":"` + trackerBranch + `","reviewDecision":"APPROVED",` +
 		`"statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}],` +
@@ -162,7 +157,17 @@ func runTracker(h *contractHost) {
 			break
 		}
 	}
-	contractCall(h, "refresh again", client.RefreshWorkItems, asked)
+	// The items that exist are fresh or still waiting, whichever the host is at.
+	contractCall(h, "refresh again", client.RefreshWorkItems,
+		&workitemsv1.RefreshWorkItemsRequest{ItemIds: []string{ids[2], ids[0]}})
+	// An id that names nothing is held only while its batch is read, which no
+	// answer or event says the end of: it is asked until it is taken again.
+	testutil.Poll(h.t, "the unknown id to be taken again", func() bool {
+		h.bounded()
+		res, err := client.RefreshWorkItems(h.context(),
+			connect.NewRequest(&workitemsv1.RefreshWorkItemsRequest{ItemIds: []string{noSuchItem}}))
+		return err == nil && slices.Equal(res.Msg.GetScheduled(), []string{noSuchItem})
+	})
 	contractCall(h, "refresh of nothing", client.RefreshWorkItems, &workitemsv1.RefreshWorkItemsRequest{})
 	contractCall(h, "refresh of an empty id", client.RefreshWorkItems, &workitemsv1.RefreshWorkItemsRequest{ItemIds: []string{""}})
 	contractCall(h, "refresh of too many", client.RefreshWorkItems,
