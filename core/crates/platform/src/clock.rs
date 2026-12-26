@@ -50,10 +50,15 @@ impl Clock for FakeClock {
 /// zeros and is left out when it is zero. A time before 1970 is written as 1970.
 pub fn rfc3339_utc(time: SystemTime) -> String {
     let since = time.duration_since(UNIX_EPOCH).unwrap_or_default();
-    let secs = since.as_secs();
-    let (year, month, day) = civil_from_days((secs / 86_400) as i64);
-    let of_day = secs % 86_400;
-    let mut fraction = format!(".{:09}", since.subsec_nanos());
+    rfc3339(i64::try_from(since.as_secs()).unwrap_or(i64::MAX), since.subsec_nanos())
+}
+
+/// The instant `nanos` nanoseconds after `secs` seconds since 1970, which may be negative, in the
+/// same form.
+pub fn rfc3339(secs: i64, nanos: u32) -> String {
+    let (year, month, day) = civil_from_days(secs.div_euclid(86_400));
+    let of_day = secs.rem_euclid(86_400);
+    let mut fraction = format!(".{nanos:09}");
     fraction.truncate(fraction.trim_end_matches('0').trim_end_matches('.').len());
     format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}{fraction}Z", of_day / 3_600, of_day % 3_600 / 60, of_day % 60)
 }

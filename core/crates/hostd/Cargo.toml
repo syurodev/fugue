@@ -13,6 +13,7 @@ fugue-approvalcard.workspace = true
 fugue-claude.workspace = true
 fugue-interaction.workspace = true
 fugue-login.workspace = true
+fugue-memory.workspace = true
 fugue-platform.workspace = true
 fugue-process.workspace = true
 fugue-proto.workspace = true
