@@ -1,8 +1,6 @@
 //! The bounds and the guards that no other test would miss.
 
 use futures::FutureExt as _;
-use std::ffi::CStr;
-use std::os::fd::AsFd;
 use std::os::unix::fs::{symlink, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -191,9 +189,14 @@ async fn a_stopped_scan_stops() {
 }
 
 /// Where the file system folds case, `.git` opens a `.GIT` too. A hard link gives one file both
-/// names here, so the question has that answer without such a file system.
+/// names here, so the question has that answer without such a file system. One that folds case
+/// refuses the link, so not on macOS.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_dot_git_is_told_by_the_file_system() {
+    use std::ffi::CStr;
+    use std::os::fd::AsFd;
+
     let temp = Temp::new();
     for dir in ["folding", "other", "both"] {
         write(&temp.0.join(dir), ".GIT", "");
