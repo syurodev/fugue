@@ -39,6 +39,25 @@ fn filter(op: &Value) -> ListFilter {
     }
 }
 
+/// The operation with its long input written out.
+fn expand(op: &Value) -> Value {
+    let mut out = op.clone();
+    let Some(times) = op["repeat"].as_u64().and_then(|times| usize::try_from(times).ok()) else { return out };
+    for field in ["title", "markdown"] {
+        if let Some(short) = op[field].as_str() {
+            out[field] = Value::String(short.repeat(times));
+        }
+    }
+    if let Some(step) = op["steps"].as_array().and_then(|steps| steps.first()) {
+        let content = text(step, "content");
+        out["steps"] = match content {
+            "many" => Value::Array(vec![step.clone(); times]),
+            content => json!([{ "content": content.repeat(times) }]),
+        };
+    }
+    out
+}
+
 /// `None` for a word no value of this crate stands for: a caller of this crate cannot say it.
 async fn call(fixture: &Fixture, op: &Value) -> Option<Result<Value, Failure>> {
     let items = &fixture.items;
@@ -154,8 +173,9 @@ async fn read(fixture: &Fixture, op: &Value) -> Result<Value, Failure> {
         "board" => items.get_board(workspace).await.map(|b| views::board(&b)),
         "find_local" => items.find_local_by_key(workspace, key).await.map(|r| views::refs(&r)),
         "find_jira" => items.find_jira_by_key(key).await.map(|r| views::refs(&r)),
-        "known" => items.known_projects(&["CFG".to_owned()]).await.map(|known| {
-            ["CFG", "AB", "OPS", "NOPE"].iter().map(|project| ((*project).to_owned(), Value::Bool(known.has(project)))).collect()
+        "known" => items.known_projects(&[key.to_owned()]).await.map(|known| {
+            let asked = op["roots"].as_array().unwrap().iter().map(|project| project.as_str().unwrap());
+            asked.map(|project| (project.to_owned(), Value::Bool(known.has(project)))).collect()
         }),
         other => panic!("unknown operation {other}"),
     }
@@ -165,7 +185,7 @@ async fn read(fixture: &Fixture, op: &Value) -> Result<Value, Failure> {
 async fn run(fixture: &Fixture, ops: &Value) {
     for (at, op) in ops.as_array().unwrap().iter().enumerate() {
         let expected = (text(op, "error"), &op["result"]);
-        let Some(answer) = call(fixture, op).await else {
+        let Some(answer) = call(fixture, &expand(op)).await else {
             assert!(expected.0.starts_with("invalid_argument: "), "call {at} {op}");
             continue;
         };

@@ -568,7 +568,7 @@
    "known": [
     "AB"
    ],
-   "sites": null,
+   "sites": [],
    "matches": null
   },
   {
@@ -576,7 +576,7 @@
    "known": [
     "AB"
    ],
-   "sites": null,
+   "sites": [],
    "matches": [
     {
      "key": "AB-1",
@@ -600,7 +600,7 @@
   },
   {
    "text": "see https://acme.atlassian.net/browse/ZZ-1 then ZZ-2 and QQ-3",
-   "known": null,
+   "known": [],
    "sites": [
     "acme.atlassian.net",
     "Other.Example"
@@ -622,7 +622,7 @@
   },
   {
    "text": "early YY-9 https://acme.atlassian.net/browse/YY-1",
-   "known": null,
+   "known": [],
    "sites": [
     "acme.atlassian.net",
     "Other.Example"
@@ -727,7 +727,7 @@
     "AB_C",
     "A1"
    ],
-   "sites": null,
+   "sites": [],
    "matches": [
     {
      "key": "AB-1",

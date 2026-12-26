@@ -968,12 +968,12 @@ names, errors, sealing, the change journal, the store and the reading of a track
 `fugue-workitems` uses the Go host's tables with no schema change and seals under the same record types,
 record ids and key id `v1`: each host reads what the other wrote. The calls authorize nothing, as in Go.
 
-The vectors are written by `internal/workitems/rust_parity_test.go` (`testdata/go_text.json`: prefixes,
-bare hosts, browse addresses, key forms, detection and snapshot parsing) and
-`rust_store_parity_test.go` with `rust_script_parity_test.go` (`testdata/go_store.json`: a run of calls
-with every answer, its rows with their plaintext, and the reads unlocked and locked). The Rust tests make
-the same calls and read Go's rows; the rows the Rust store writes are `testdata/rust_store.json`, which
-`TestGoReadsTheDatabaseTheRustStoreWrote` reads with the Go store. The files are rewritten with
+The vectors are written by the `internal/workitems/rust_*parity_test.go` files from two inputs kept by
+hand: `testdata/inputs.json` (names, hosts, addresses, texts and tool outputs, answered in
+`testdata/go_text.json`) and `testdata/script.json` (a run of calls, answered in `testdata/go_store.json`
+with every answer, the rows with their plaintext, and the reads unlocked and locked). The Rust tests make
+the same calls and read Go's rows. The rows the Rust store writes are `testdata/rust_store.json`, which
+`TestGoReadsTheDatabaseTheRustStoreWrote` reads with the Go store. The answers are rewritten with
 `-update-workitems-parity` and `UPDATE_RUST_VECTORS=1`.
 
 Stricter than the Go host, or different (ADR 0017). Each follows from the text being untrusted, a caller
