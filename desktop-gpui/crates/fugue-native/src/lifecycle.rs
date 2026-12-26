@@ -32,9 +32,7 @@ pub trait Deps {
     /// Vets the binary, opens the log, resolves PATH and starts `fugue serve --app-idle-grace`.
     fn launch(&mut self) -> Result<Box<dyn Child>, StartError>;
     /// How long the started host may take to answer while it runs.
-    fn deadline(&self) -> Duration {
-        STARTUP_DEADLINE
-    }
+    fn deadline(&self) -> Duration;
     fn elapsed(&mut self) -> Duration;
     fn sleep(&mut self, d: Duration);
 }

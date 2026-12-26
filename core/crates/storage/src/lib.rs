@@ -17,7 +17,7 @@ mod lock;
 mod migrate;
 mod store;
 
-pub use backup::{list_backups, restore_backup, Backup, BACKUPS_DIR};
+pub use backup::{list_backups, restore_backup, restore_unfinished, Backup, BACKUPS_DIR};
 pub use error::db_error;
 pub use host::HostIncarnation;
 pub use lock::{DataDirLocked, DirLock, LOCK_FILE_NAME};

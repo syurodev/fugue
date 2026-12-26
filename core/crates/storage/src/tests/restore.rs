@@ -8,7 +8,7 @@ use rusqlite::Connection;
 
 use super::backup::{copies, copy_of, damage, go_start, private_file, rows, rust_start};
 use super::{clock, mode, TempDir};
-use crate::backup::{restore_stopping, Step};
+use crate::backup::{restore_on, restore_stopping, Step};
 use crate::{list_backups, restore_backup, Store, BACKUPS_DIR, DB_FILE_NAME};
 
 const COPY: &str = "pre-rust-000001-go-1";
@@ -125,7 +125,8 @@ async fn a_restore_run_again_after_a_stopped_one_keeps_the_database_once() {
 }
 
 /// A log or journal SQLite cannot read stays with the database it was beside, also when the
-/// restore that had already taken it from the database's side was stopped.
+/// restore that had already taken it from the database's side was stopped: the next one gives it
+/// back before it starts.
 #[tokio::test]
 async fn a_log_that_only_the_kept_name_still_has_is_not_removed() {
     let (not_one, only_its_start) = ("no longer a database", "SQLite format 3\0 and then nothing a database has");
@@ -234,4 +235,110 @@ async fn a_database_that_cannot_be_read_is_still_kept_whole() {
     let kept_at = dir.join(BACKUPS_DIR).join(replaced);
     assert_eq!(fs::read_to_string(kept_at.join(DB_FILE_NAME)).unwrap(), "no longer a database");
     assert!(!dir.join(&format!("{DB_FILE_NAME}-wal")).exists());
+}
+
+/// Stopped just before the rename, the database gets back what was beside it and loses its second
+/// name, also when that was a journal SQLite has nothing to do with.
+#[tokio::test]
+async fn a_restore_stopped_before_the_rename_leaves_one_name_of_the_database() {
+    let (dir, ids) = written_by_both().await;
+    let journal = dir.join(&format!("{DB_FILE_NAME}-journal"));
+    private_file(&journal, "");
+    restore_stopping(dir.path(), COPY, &|step| step == Step::Cleared).unwrap_err();
+    assert!(!journal.exists());
+
+    rust_start(dir.path(), &ids, "SELECT 1").await;
+
+    assert_eq!(fs::metadata(dir.join(DB_FILE_NAME)).unwrap().nlink(), 1);
+    assert!(kept(dir.path()).is_empty());
+}
+
+/// A host that ran between the stopped restore and its end may have accepted a configuration.
+#[tokio::test]
+async fn finishing_a_restore_leaves_what_a_host_accepted_since() {
+    let (dir, ids) = written_by_both().await;
+    let accepted = dir.join("workspaces/w1/accepted.toml");
+    restore_stopping(dir.path(), COPY, &|step| step == Step::Renamed).unwrap_err();
+    go_start(dir.path(), "go-2", "SELECT 1");
+    private_file(&accepted, "accepted since");
+
+    rust_start(dir.path(), &ids, "SELECT 1").await;
+
+    assert_eq!(fs::read_to_string(&accepted).unwrap(), "accepted since");
+    assert_eq!(kept(dir.path()).len(), 1);
+}
+
+/// A restore that fails, here on a configuration too large to keep, is cleaned up before it
+/// returns.
+#[tokio::test]
+async fn a_failed_restore_leaves_nothing_half_done() {
+    let (dir, _) = written_by_both().await;
+    private_file(&dir.join("workspaces/w1/accepted.toml"), &"x".repeat((4 << 20) + 1));
+
+    let refused = restore_backup(dir.path(), COPY).unwrap_err();
+
+    assert!(refused.to_string().contains("too large"), "{refused}");
+    assert!(!dir.join(&format!("{DB_FILE_NAME}.restoring")).exists());
+    assert!(!dir.join(BACKUPS_DIR).join(".replacing").exists());
+    assert_eq!(fs::metadata(dir.join(DB_FILE_NAME)).unwrap().nlink(), 1);
+    assert_eq!(rows(&dir.join(DB_FILE_NAME)), ["from go", "from rust"]);
+}
+
+#[tokio::test]
+async fn a_restore_needs_room_for_the_copy_it_puts_back() {
+    let (dir, _) = written_by_both().await;
+
+    let refused = restore_on(dir.path(), COPY, &|_| Ok(1 << 20)).unwrap_err();
+
+    assert!(refused.to_string().contains("not enough free disk space"), "{refused}");
+    assert!(kept(dir.path()).is_empty());
+    assert_eq!(rows(&dir.join(DB_FILE_NAME)), ["from go", "from rust"]);
+}
+
+/// A journal a dead host left can only be played back by whoever has the database to itself.
+/// Replacing the database while another program reads it would part the two for good.
+#[tokio::test]
+#[allow(clippy::disallowed_methods)]
+async fn a_restore_is_refused_while_another_program_reads_the_database() {
+    let (dir, _) = written_by_both().await;
+    let (written, journal) = (TempDir::new(), format!("{DB_FILE_NAME}-journal"));
+    fs::copy(dir.join(DB_FILE_NAME), written.join(DB_FILE_NAME)).unwrap();
+    // As a host that died in a write leaves it: pages of the write are in the database, and what
+    // they replaced is in the journal.
+    let writer = Connection::open(written.join(DB_FILE_NAME)).unwrap();
+    writer.execute_batch("PRAGMA cache_size=1; BEGIN; INSERT INTO vault_meta VALUES ('half', zeroblob(1000000))").unwrap();
+    fs::write(dir.join(DB_FILE_NAME), fs::read(written.join(DB_FILE_NAME)).unwrap()).unwrap();
+    let reader = Connection::open(dir.join(DB_FILE_NAME)).unwrap();
+    reader.execute_batch("BEGIN; SELECT count(*) FROM sqlite_schema").unwrap();
+    private_file(&dir.join(&journal), "");
+    fs::write(dir.join(&journal), fs::read(written.join(&journal)).unwrap()).unwrap();
+
+    let refused = restore_backup(dir.path(), COPY).unwrap_err();
+
+    assert!(refused.to_string().contains("another program has the database open"), "{refused}");
+    assert!(dir.join(&journal).exists());
+    assert!(!dir.join(&format!("{DB_FILE_NAME}.restoring")).exists());
+    assert!(kept(dir.path()).is_empty());
+
+    drop(reader);
+    let replaced = restore_backup(dir.path(), COPY).unwrap().unwrap();
+    assert_eq!(rows(&copy_of(dir.path(), &replaced)), ["from go", "from rust"]);
+    restore_backup(dir.path(), &replaced).unwrap();
+}
+
+/// A program in the middle of a write holds no lock a reader minds, and its journal is not one a
+/// restore may take away.
+#[tokio::test]
+#[allow(clippy::disallowed_methods)]
+async fn a_restore_is_refused_while_another_program_writes_the_database() {
+    let (dir, _) = written_by_both().await;
+    let writer = Connection::open(dir.join(DB_FILE_NAME)).unwrap();
+    writer.execute_batch("BEGIN; INSERT INTO vault_meta VALUES ('theirs', x'00')").unwrap();
+
+    let refused = restore_backup(dir.path(), COPY).unwrap_err();
+
+    assert!(refused.to_string().contains("another program has the database open"), "{refused}");
+    assert!(dir.join(&format!("{DB_FILE_NAME}-journal")).exists());
+    writer.execute_batch("COMMIT").unwrap();
+    assert_eq!(rows(&dir.join(DB_FILE_NAME)), ["from go", "from rust", "theirs"]);
 }

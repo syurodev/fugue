@@ -25,9 +25,9 @@ use crate::error::db_error;
 use crate::DB_FILE_NAME;
 
 pub(crate) use restore::recover;
-pub use restore::{list_backups, restore_backup, Backup};
+pub use restore::{list_backups, restore_backup, restore_unfinished, Backup};
 #[cfg(test)]
-pub(crate) use restore::{restore_stopping, Step};
+pub(crate) use restore::{restore_on, restore_stopping, Step};
 
 /// The directory of the copies, inside the data directory.
 pub const BACKUPS_DIR: &str = "backups";
@@ -47,12 +47,14 @@ const SIDECARS: [&str; 3] = ["-journal", "-wal", "-shm"];
 /// Kept free beside the copy, for what SQLite writes while it copies.
 const SPARE: u64 = 16 << 20;
 
+/// The bytes free on the disk of a directory.
+pub(crate) type FreeSpace<'a> = &'a dyn Fn(&Path) -> Result<u64, Error>;
+
 /// What the copy needs from the host that takes it.
 pub(crate) struct Surroundings<'a> {
     /// Says one line to whoever waits for the host: a copy can take minutes.
     pub say: &'a dyn Fn(&str),
-    /// The bytes free on the disk of a directory.
-    pub free: &'a dyn Fn(&Path) -> Result<u64, Error>,
+    pub free: FreeSpace<'a>,
 }
 
 impl<'a> Surroundings<'a> {
@@ -160,12 +162,18 @@ fn room_for_copy(dir: &Path, around: &Surroundings<'_>) -> Result<u64, Error> {
     for side in SIDECARS {
         size = size.saturating_add(files::size(&dir.join(format!("{DB_FILE_NAME}{side}")))?);
     }
-    let (needed, free) = (size.saturating_add(SPARE), (around.free)(dir)?);
+    room_for(dir, size, around.free)?;
+    Ok(size)
+}
+
+/// Fails unless the disk of `dir` has room for a copy of `bytes`.
+fn room_for(dir: &Path, bytes: u64, free: FreeSpace<'_>) -> Result<(), Error> {
+    let (needed, free) = (bytes.saturating_add(SPARE), free(dir)?);
     if free < needed {
         let message = format!("not enough free disk space: the copy needs {} MB and {} MB are free", megabytes(needed), free >> 20);
         return Err(Error::new(Code::FailedPrecondition, message));
     }
-    Ok(size)
+    Ok(())
 }
 
 fn fill(dir: &DataDir, db: &Connection, partial: &Path) -> Result<(), Error> {
@@ -184,6 +192,12 @@ pub(crate) fn verify_copy(source: &Connection, copy: &Path) -> Result<(), Error>
         return Err(Error::new(Code::Internal, "the copy does not hold what the database holds"));
     }
     Ok(())
+}
+
+/// Whether no host has opened `database` since it was copied from `copy`.
+fn same_host(database: &Path, copy: &Path) -> bool {
+    let read = |path: &Path| open_copy(path).and_then(|db| content(&db));
+    matches!((read(database), read(copy)), (Ok(one), Ok(other)) if one == other)
 }
 
 /// What the copy must agree on with its source: the tables, the migrations and the last host.

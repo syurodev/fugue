@@ -6,7 +6,7 @@ use std::io::Write;
 
 use fugue_platform::clock::rfc3339_utc;
 use fugue_platform::errcode::{Code, Error};
-use fugue_storage::{list_backups, restore_backup, Backup, DataDirLocked, SchemaUnsupported, BACKUPS_DIR};
+use fugue_storage::{list_backups, restore_backup, restore_unfinished, Backup, DataDirLocked, SchemaUnsupported, BACKUPS_DIR};
 
 pub(crate) const USAGE: &str = "usage:
   fugue-hostd serve [--app-idle-grace]
@@ -51,7 +51,7 @@ pub(crate) fn startup_exit_code(err: &Error) -> u8 {
 /// Lists the backups of `data_dir`, or puts one back. Returns the exit code.
 pub(crate) fn restore(data_dir: &std::path::Path, name: Option<&str>) -> u8 {
     let done = match name {
-        None => list_backups(data_dir).map(|found| found.iter().map(listed).collect::<Vec<_>>().join("\n")),
+        None => listing(data_dir),
         Some(name) => restore_backup(data_dir, name).map(|replaced| restored(data_dir, name, replaced.as_deref())),
     };
     match done {
@@ -70,6 +70,17 @@ pub(crate) fn restore(data_dir: &std::path::Path, name: Option<&str>) -> u8 {
             }
         }
     }
+}
+
+/// The copies, one a line, and a word about a restore that did not end.
+fn listing(data_dir: &std::path::Path) -> Result<String, Error> {
+    let mut lines: Vec<String> = list_backups(data_dir)?.iter().map(listed).collect();
+    if restore_unfinished(data_dir) {
+        let word = "a restore has not ended, and what it was replacing is not listed yet: \
+                    the next restore-backup <name> or start of fugue-hostd finishes or undoes it";
+        lines.push(word.to_owned());
+    }
+    Ok(lines.join("\n"))
 }
 
 /// One line of the list: the name, when the copy was made and the size of its database.

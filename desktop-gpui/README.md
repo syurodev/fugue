@@ -334,7 +334,8 @@ SYNX_FUGUE_HOST_IMPL=rust task run
 - A restore brings back the database and the accepted configurations only. A `fugue.toml` the Rust host rewrote stays as
   it is, and a workspace directory removed by deleting the workspace does not come back.
 - A restore that was killed leaves the old database or the copy in place, never none. The next start of the Rust host or
-  the next `restore-backup <name>` undoes or finishes it.
+  the next `restore-backup <name>` undoes or finishes it, and the list says until then that a restore has not ended.
+- A restore is refused while another program is reading or writing the database.
 - A copy holds everything the database held then. What was sealed stays sealed, but a secret deleted since and a session
   purged since are still in it, and with an old copy an old master password still opens the data key.
 - Nothing removes a `replaced-*` directory, and nothing removes copies by age. To free the space, delete the directories

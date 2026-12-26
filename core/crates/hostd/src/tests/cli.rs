@@ -38,3 +38,17 @@ fn the_list_and_the_restore_say_what_to_type_next() {
     assert!(said.contains("in /d/backups/replaced-000001-by-restore"), "{said}");
     assert!(said.ends_with("fugue-hostd restore-backup replaced-000001-by-restore"), "{said}");
 }
+
+#[test]
+fn the_list_says_that_a_restore_has_not_ended() {
+    let dir = std::env::temp_dir().join(format!("fgc-list-{}", std::process::id()));
+    let replacing = dir.join(BACKUPS_DIR).join(".replacing");
+    std::fs::create_dir_all(&replacing).unwrap();
+    assert_eq!(listing(&dir).unwrap(), "");
+
+    std::fs::write(replacing.join("fugue.db"), "kept").unwrap();
+
+    let said = listing(&dir).unwrap();
+    assert!(said.starts_with("a restore has not ended"), "{said}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
