@@ -334,3 +334,16 @@ async fn probe_and_listing_run_the_cli_and_stop_it() {
     assert_eq!(models.len(), 1);
     assert!(dir.read("listing/argv.txt").contains("--strict-mcp-config"));
 }
+
+/// The status command runs in the directory given, so that what a project's settings give the CLI
+/// is seen.
+#[tokio::test]
+async fn a_status_is_asked_in_the_directory_of_a_session() {
+    let dir = Dir::new();
+    std::fs::write(dir.0.join("key-here"), "").unwrap();
+    let adapter = ClaudeAdapter::new(config(&dir));
+    let home = AccountHome { config_dir: "/nonexistent/turn".to_owned() };
+    let cancel = tokio_util::sync::CancellationToken::new();
+    assert!(adapter.probe(&home, &cancel).await.unwrap().own_sign_in);
+    assert!(!adapter.probe_in(&home, &dir.0, &cancel).await.unwrap().own_sign_in);
+}

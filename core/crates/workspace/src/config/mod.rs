@@ -55,7 +55,7 @@ pub fn validate_config(tier: Tier, raw: &[u8]) -> Result<()> {
     if tier == Tier::Default {
         return Err(Error::new(Kind::ConfigInvalid, "the default tier is embedded"));
     }
-    decode(tier, raw, "").map(drop)
+    validate::accounts_apart(&decode(tier, raw, "")?)
 }
 
 /// The bytes of a configuration file in `dir`, `None` when there is none. A symlink or anything

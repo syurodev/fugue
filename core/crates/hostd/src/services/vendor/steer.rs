@@ -44,6 +44,7 @@ impl VendorSessions {
         if claim.delivered(records, session).await? {
             return Ok(());
         }
+        self.account_still_served(session).await?;
         self.check_input(&input)?;
         let sent = match self.live(session) {
             Some(live) => {

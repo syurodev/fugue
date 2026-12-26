@@ -36,6 +36,8 @@ pub struct SlashCommand {
 #[derive(Clone, PartialEq, Eq, Default)]
 #[allow(missing_docs)]
 pub struct Init {
+    /// The session says it runs on a key of the environment, the settings or a helper.
+    pub on_key: bool,
     pub version: String,
     pub session_id: String,
     pub model: String,

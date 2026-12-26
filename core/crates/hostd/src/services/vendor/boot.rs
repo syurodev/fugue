@@ -14,7 +14,7 @@ use fugue_transcript::Redactor;
 use fugue_vault::Vault;
 use fugue_vendor_contract::Accounts;
 
-use super::{Ports, SessionWorkspaces, TurnSnapshots, VendorSessions};
+use super::{Homes, Ports, SessionWorkspaces, TurnSnapshots, VendorSessions};
 use crate::config::LogLevel;
 use crate::events::EventHub;
 use crate::log::HostLogger;
@@ -37,6 +37,8 @@ pub(crate) struct Host<'a> {
     pub(crate) transcripts: &'a Arc<Transcripts>,
     pub(crate) hub: &'a Arc<EventHub>,
     pub(crate) logger: &'a Arc<HostLogger>,
+    /// The data directory, which holds the homes of the extra accounts.
+    pub(crate) data_dir: PathBuf,
     /// Where the host's processes run, which a forced exit kills.
     pub(crate) processes: ProcessHost,
     pub(crate) accounts: &'a Arc<Accounts>,
@@ -87,6 +89,7 @@ pub(crate) async fn open(host: Host<'_>) -> Result<Arc<VendorSessions>, String> 
         listing_dir,
         socket,
         env,
+        data_dir,
     } = host;
     let bridge = Bridge::of_this_host(socket);
     if bridge.is_none() {
@@ -94,6 +97,8 @@ pub(crate) async fn open(host: Host<'_>) -> Result<Arc<VendorSessions>, String> 
     }
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let ids: Arc<dyn IdGenerator> = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
+    let user_home = var(&env, "HOME").map(PathBuf::from).filter(|home| home.is_absolute());
+    let homes = Homes::new(Arc::clone(workspaces) as _, data_dir, user_home);
     let ports = Ports {
         vault: vault.clone(),
         transcripts: Arc::clone(transcripts),
@@ -106,6 +111,7 @@ pub(crate) async fn open(host: Host<'_>) -> Result<Arc<VendorSessions>, String> 
         snapshots,
         relay: approvals.relay(),
         accounts: Arc::clone(accounts),
+        homes,
         bridge,
         crash_point,
     };

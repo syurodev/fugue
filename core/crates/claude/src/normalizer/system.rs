@@ -122,6 +122,8 @@ impl Normalizer {
             body.str("cwd")?;
             body.strings("tools")?;
             let init = Init {
+                // Anything but a plain "none" or nothing: also what cannot be read.
+                on_key: body.str("apiKeySource").map_or(true, |source| !source.is_empty() && source != "none"),
                 version: body.str("claude_code_version")?,
                 session_id: body.str("session_id")?,
                 model: body.str("model")?,
