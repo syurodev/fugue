@@ -51,7 +51,9 @@ use fugue_vendorstore::Session as Record;
 use fugue_workspace::Workspaces;
 
 pub(crate) use boot::{open, Host, STOP_LIMIT};
-pub(crate) use ports::{NoSnapshots, RefuseAll, RequestRelay, TurnSnapshots};
+#[cfg(test)]
+pub(crate) use ports::NoSnapshots;
+pub(crate) use ports::{RefuseAll, RequestRelay, TurnSnapshots};
 pub(crate) use rpc::routes;
 
 use activity::Activities;

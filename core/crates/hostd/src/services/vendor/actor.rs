@@ -206,6 +206,8 @@ impl Actor {
         }
         // Refused as a client until its tree is verified empty.
         self.host.owners.retain(owner);
+        // Before the session can be started again.
+        self.host.snapshots.release(&self.info.id);
         self.host.release(&self.live);
         self.host.activity.forget(&self.info.id);
         self.live.finished();

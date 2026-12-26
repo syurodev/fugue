@@ -43,6 +43,7 @@ fugue-rpc = { path = "crates/rpc" }
 fugue-proto = { path = "crates/proto" }
 fugue-platform = { path = "crates/platform" }
 fugue-crypto = { path = "crates/crypto" }
+fugue-snapshot = { path = "crates/snapshot" }
 fugue-storage = { path = "crates/storage" }
 fugue-vault = { path = "crates/vault" }
 fugue-urlpolicy = { path = "crates/urlpolicy" }

@@ -94,6 +94,18 @@ hostile input, and it can hold secrets that the user's git ignores. The Go host 
   be as large. The Go host removes it.
 - The shadow repository is readable by its owner only.
 
+### In the host
+
+- The user's own credentials under the home directory are never read, also when a session's directory
+  holds them: the SSH, GnuPG, AWS, gcloud and GitHub CLI files the list in `docs/ports.md` names,
+  `.netrc`, `.git-credentials` and the login files of the vendor CLIs. The Go host records what its
+  ignore rules leave.
+- The clean-up runs. The Go host never calls it, so its shadow repositories only grow.
+- One step around a turn has 8 s, under the session runtime's 10 s, so that a slow directory is left
+  out and the others are recorded.
+- A secret scan that was incomplete and found nothing is logged, not shown: a warning on every turn that
+  adds a binary file would teach the user to ignore the notice.
+
 ## Consequences
 
 - Trees differ from the Go host's where a cached file becomes ignored, or the user tracks a hidden

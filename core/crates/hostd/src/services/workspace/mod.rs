@@ -23,8 +23,8 @@ mod watch;
 mod work;
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use fugue_platform::clock::Clock;
@@ -33,6 +33,7 @@ use fugue_platform::ids::IdGenerator;
 use fugue_platform::supervise::Supervisor;
 use fugue_proto::generated::fugue::workspace::v1 as pb;
 use fugue_rpc::{CallContext, ConnectionId, RpcResult};
+use fugue_snapshot::BaselineView;
 use fugue_storage::Store;
 use fugue_workspace::config::PolicyDiff;
 use fugue_workspace::files::FileStamp;
@@ -78,6 +79,9 @@ pub(crate) struct Setup {
     pub(crate) policy_changed: Arc<dyn Fn(&str) + Send + Sync>,
 }
 
+/// What a file (canonical path) held when the turn of a session that last changed it started.
+pub(crate) type TurnBaselines = Arc<dyn Fn(&str, &Path) -> BaselineView + Send + Sync>;
+
 /// The changes a connection was sent, with the hash of the configuration they are of.
 struct Shown {
     hash: String,
@@ -95,6 +99,7 @@ pub(crate) struct WorkspaceHost {
     work: Work,
     wait: Duration,
     probe: Probe,
+    baselines: OnceLock<TurnBaselines>,
     watch: watch::Watch,
     supervisor: Supervisor,
 }
@@ -132,6 +137,7 @@ impl WorkspaceHost {
             work: Work::new(),
             wait: setup.wait,
             probe: setup.probe,
+            baselines: OnceLock::new(),
             watch: watch::Watch::new(),
             supervisor: Supervisor::new(&CancellationToken::new(), tasks, report),
         });
@@ -139,6 +145,13 @@ impl WorkspaceHost {
         let watched = Arc::downgrade(&host);
         host.supervisor.spawn("workspace.watch", move |stop| look::run(watched, stop))?;
         Ok(host)
+    }
+
+    /// Has `ReadTurnBaseline` answer from the turn snapshots. Without this every file answers
+    /// `none`.
+    pub(crate) fn serve_baselines(&self, baselines: TurnBaselines) {
+        // Set once, before the routes are made.
+        let _ = self.baselines.set(baselines);
     }
 
     fn register_topics(self: &Arc<Self>) -> Result<(), Error> {

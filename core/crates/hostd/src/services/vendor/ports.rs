@@ -1,28 +1,39 @@
-//! The seams of the session runtime that later tickets fill: the turn snapshots (FUG-622) and the
-//! way a vendor's permission requests and questions reach the user (FUG-623).
+//! The seams of the session runtime: the turn snapshots (`services::snapshots`) and the way a
+//! vendor's permission requests and questions reach the user (FUG-623).
 
 use std::path::Path;
 use std::sync::Arc;
 
-use fugue_transcript::{Content, TurnDiffMetadata, TURN_DIFF_UNAVAILABLE};
+use fugue_snapshot::TurnEnd;
+#[cfg(test)]
+use fugue_transcript::{TurnDiffMetadata, TURN_DIFF_UNAVAILABLE};
 use fugue_vendor_contract::{Decision, ServerRequest, Session};
 use futures::future::BoxFuture;
+#[cfg(test)]
 use futures::FutureExt;
 
 /// The difference a turn made in its working directory, and the baseline it is taken against.
 pub(crate) trait TurnSnapshots: Send + Sync {
+    /// A session runs in `cwd` from now: what can be prepared for its turns is.
+    fn attach(&self, _session: &str, _cwd: &Path) {}
     /// The baseline of a turn that is about to start; `None` when none could be taken. The turn
     /// never fails for it.
     fn begin<'a>(&'a self, session: &'a str, cwd: &'a Path) -> BoxFuture<'a, Option<String>>;
     /// Releases the baseline of a turn that never started.
     fn discard<'a>(&'a self, session: &'a str, baseline: Option<String>) -> BoxFuture<'a, ()>;
-    /// The `turn_diff` item of a turn that ends, from the baseline `begin` gave; it releases it.
-    fn end<'a>(&'a self, session: &'a str, turn: &'a str, baseline: Option<String>) -> BoxFuture<'a, (TurnDiffMetadata, Option<Content>)>;
+    /// The turn that `begin` preceded exists now, for the overlap of sessions.
+    fn track(&self, _session: &str, _turn: &str, _cwd: &Path) {}
+    /// What to record of a turn that ends, from the baseline `begin` gave; it releases it.
+    fn end<'a>(&'a self, session: &'a str, turn: &'a str, baseline: Option<String>) -> BoxFuture<'a, TurnEnd>;
+    /// The session ended: nothing of it is held any more.
+    fn release(&self, _session: &str) {}
 }
 
-/// No snapshot engine: every turn records that its changes could not be read.
+/// For the tests of the runtime itself: every turn records that its changes could not be read.
+#[cfg(test)]
 pub(crate) struct NoSnapshots;
 
+#[cfg(test)]
 impl TurnSnapshots for NoSnapshots {
     fn begin<'a>(&'a self, _session: &'a str, _cwd: &'a Path) -> BoxFuture<'a, Option<String>> {
         async { None }.boxed()
@@ -32,12 +43,7 @@ impl TurnSnapshots for NoSnapshots {
         async {}.boxed()
     }
 
-    fn end<'a>(
-        &'a self,
-        _session: &'a str,
-        _turn: &'a str,
-        _baseline: Option<String>,
-    ) -> BoxFuture<'a, (TurnDiffMetadata, Option<Content>)> {
+    fn end<'a>(&'a self, _session: &'a str, _turn: &'a str, _baseline: Option<String>) -> BoxFuture<'a, TurnEnd> {
         async {
             let metadata = TurnDiffMetadata {
                 status: TURN_DIFF_UNAVAILABLE.to_owned(),
@@ -49,7 +55,7 @@ impl TurnSnapshots for NoSnapshots {
                 lines_removed: 0,
                 overlapped: false,
             };
-            (metadata, None)
+            TurnEnd { metadata, content: None, notice: None, scan_incomplete: false }
         }
         .boxed()
     }

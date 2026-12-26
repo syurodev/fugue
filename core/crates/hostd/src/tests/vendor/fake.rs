@@ -9,7 +9,7 @@ use std::time::Duration;
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
 use fugue_process::{Identity, Reason, StopProof, StopStatus};
-use fugue_transcript::{Content, TurnDiffMetadata};
+use fugue_snapshot::TurnEnd;
 use fugue_vendor_contract::{
     turn_not_running, AccountHome, Adapter, Capability, CloseReason, Controls, Decision, Events, ExitStatus, Input, Model, Observation,
     PeerOwner, Probe, Session, Spawning, StartSpec, TurnRef,
@@ -389,7 +389,7 @@ impl TurnSnapshots for HeldSnapshots {
         async {}.boxed()
     }
 
-    fn end<'a>(&'a self, session: &'a str, turn: &'a str, baseline: Option<String>) -> BoxFuture<'a, (TurnDiffMetadata, Option<Content>)> {
+    fn end<'a>(&'a self, session: &'a str, turn: &'a str, baseline: Option<String>) -> BoxFuture<'a, TurnEnd> {
         async move { crate::services::vendor::NoSnapshots.end(session, turn, baseline).await }.boxed()
     }
 }

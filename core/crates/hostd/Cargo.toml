@@ -18,6 +18,7 @@ fugue-proto.workspace = true
 fugue-remoteimage.workspace = true
 fugue-rpc.workspace = true
 fugue-secretstore.workspace = true
+fugue-snapshot.workspace = true
 fugue-storage.workspace = true
 fugue-transcript.workspace = true
 fugue-urlpolicy.workspace = true

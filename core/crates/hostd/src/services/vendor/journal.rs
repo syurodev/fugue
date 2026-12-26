@@ -41,16 +41,24 @@ impl Actor {
         Ok(())
     }
 
+    /// The turn's changes, then the notice of its secret scan, both before its end is appended.
     async fn record_turn_diff(&mut self, turn: &str) {
         let Some(baseline) = self.baselines.remove(turn) else { return };
-        let (metadata, content) = self.host.snapshots.end(&self.info.id, turn, baseline).await;
-        let item = self.item(turn, Kind::TurnDiff, Metadata::TurnDiff(metadata), content);
-        let recorded = match item {
-            Some(item) => self.record(item).await,
-            None => return self.log(LogLevel::Warn, "the turn diff item could not get an identity"),
+        let ended = self.host.snapshots.end(&self.info.id, turn, baseline).await;
+        let content = ended.content.map(Content::TurnDiff);
+        self.record_of_turn(turn, Kind::TurnDiff, Metadata::TurnDiff(ended.metadata), content).await;
+        if let Some((metadata, content)) = ended.notice {
+            self.record_of_turn(turn, Kind::Notice, Metadata::Notice(metadata), Some(Content::Notice(content))).await;
+        }
+    }
+
+    /// Stores an item the turn's end does not wait on: a failure is logged.
+    async fn record_of_turn(&mut self, turn: &str, kind: Kind, metadata: Metadata, content: Option<Content>) {
+        let Some(item) = self.item(turn, kind, metadata, content) else {
+            return self.log(LogLevel::Warn, &format!("the {} item could not get an identity", kind.as_str()));
         };
-        if recorded.is_err() {
-            self.log(LogLevel::Warn, "the turn diff item was not recorded");
+        if self.record(item).await.is_err() {
+            self.log(LogLevel::Warn, &format!("the {} item was not recorded", kind.as_str()));
         }
     }
 
@@ -80,6 +88,7 @@ impl Actor {
     pub(super) fn track(&mut self, turn: &str, baseline: Option<String>) {
         self.turns.insert(turn.to_owned());
         self.baselines.insert(turn.to_owned(), baseline);
+        self.host.snapshots.track(&self.info.id, turn, &self.cwd);
     }
 }
 

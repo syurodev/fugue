@@ -1,5 +1,5 @@
 //! The runtime as the host builds it: the Claude adapter over the host's environment, the
-//! workspaces for the working directory, and the seams of FUG-622 and FUG-623 closed.
+//! workspaces for the working directory, and the seam of FUG-623 closed.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -16,7 +16,7 @@ use fugue_vault::Vault;
 use fugue_vendor_contract::Accounts;
 use fugue_workspace::{Paths, Workspaces};
 
-use super::{NoSnapshots, Ports, RefuseAll, VendorSessions};
+use super::{Ports, RefuseAll, TurnSnapshots, VendorSessions};
 use crate::events::EventHub;
 use crate::log::HostLogger;
 use crate::services::transcript::Transcripts;
@@ -41,6 +41,8 @@ pub(crate) struct Host<'a> {
     /// Where the host's processes run, which a forced exit kills.
     pub(crate) processes: ProcessHost,
     pub(crate) accounts: &'a Arc<Accounts>,
+    /// The turn snapshots, `services::snapshots` in the running host.
+    pub(crate) snapshots: Arc<dyn TurnSnapshots>,
     /// The environment of the host: the vendor's, and where the user's directories are.
     pub(crate) env: Vec<(OsString, OsString)>,
 }
@@ -77,7 +79,7 @@ fn adapter(processes: ProcessHost, env: Vec<(OsString, OsString)>, transcripts: 
 
 /// Recovers what the previous host left and returns the runtime.
 pub(crate) async fn open(host: Host<'_>) -> Result<Arc<VendorSessions>, String> {
-    let Host { data_dir, crash_point, store, vault, transcripts, hub, logger, processes, accounts, env } = host;
+    let Host { data_dir, crash_point, store, vault, transcripts, hub, logger, processes, accounts, snapshots, env } = host;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let ids: Arc<dyn IdGenerator> = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
     let workspaces = workspaces(data_dir, &env, clock, Arc::clone(&ids))?;
@@ -91,7 +93,7 @@ pub(crate) async fn open(host: Host<'_>) -> Result<Arc<VendorSessions>, String> 
         adapter: Arc::new(adapter(processes.clone(), env, transcripts, Arc::clone(&ids))),
         processes,
         ids,
-        snapshots: Arc::new(NoSnapshots),
+        snapshots,
         relay: Arc::new(RefuseAll),
         accounts: Arc::clone(accounts),
         crash_point,

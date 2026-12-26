@@ -152,7 +152,7 @@ locations, Windows.
 `cmd/fugue/contract_rust_workspace*_test.go` and `contract_rust_appstate_test.go`.
 
 Not served: `CreateWorkspaceFile` answers `unimplemented` (it makes the query files of the database module).
-`ReadTurnBaseline` always answers `none`: this host takes no turn snapshots. Nothing is told that a policy changed
+`ReadTurnBaseline` answers from the turn snapshots (FUG-622, below). Nothing is told that a policy changed
 (`Setup::policy_changed`): the session runtime holds nothing yet that a wider policy must end, as it refuses every
 vendor request and so gives no grant. Whoever adds grants sets that hook.
 
@@ -657,8 +657,7 @@ answers `unimplemented`.
 | Original | `internal/app/vendor_{service,sessions,runtime,session_actor,session_lifecycle,session_controls,session_observations,session_input,controls,mode,effort,models,queue_service}.go`, `vendor_pacer.go` and `session_topic.go` |
 | Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. The rest is in `core/crates/hostd/src/tests/vendor` |
 
-Not served yet: the composer, vendor commands, `ListSessionTree`, `ListVendorModels`, `ListCommands`, the idle detach, turn
-snapshots (`NoSnapshots` records that there is none), branch and worktree, accounts other than the machine's own login, approvals
+Not served yet: the composer, vendor commands, `ListSessionTree`, `ListVendorModels`, `ListCommands`, the idle detach, branch and worktree, accounts other than the machine's own login, approvals
 and questions (`RefuseAll` answers every request as failed). `ProbeVendors` probes Claude only. `ListSessions` has no team fields.
 
 The prompt queue is not ported: it holds prompts only for a vendor that cannot steer, and every served vendor steers. So
@@ -802,6 +801,8 @@ Stricter than the Go host, or different:
   calls its `Maintain`.
 - What is ignored or hidden, what `partial` means and how damage is mended differ as
   [ADR 0014](adr/0014-core-turn-snapshots-stricter.md) says.
+- git is found in the standard directories when `PATH` has none. The Go host looks there too, but its probe
+  keeps the failed `PATH` lookup, so it takes no snapshot then. The contract cases put git on `PATH`.
 
 As in the Go host, a snapshot does not see into a directory that is a git repository of its own. The
 host records such a repository by passing it as one more directory, which `nested_repositories` finds.
@@ -809,14 +810,37 @@ host records such a repository by passing it as one more directory, which `neste
 Not ported: restore, the tool and safety snapshots, the snapshot record store, the activity log and the
 porcelain reader, which only the native harness uses.
 
-Not hosted yet. The host has to: locate git and build one `Turns` over a `snapshots` directory of the data
-directory, with the data directory protected; pass canonical paths, the session's directory and the
-repositories inside it; call `warm` when a session starts, `begin` before a turn's input is delivered,
-`discard` when the delivery fails, `track` once the turn exists, `end` when it ends (recording the
-`turn_diff` item, then the notice, and that the scan was incomplete when `scan_incomplete` says so),
-logging what `left_out` names after `begin` and the `oversized` shadows of a clean-up,
-`baseline` for `ReadTurnBaseline` with a canonical path inside the session's directory, `release_session`
-when a session ends, and `maintain` at start and now and then.
+Hosted in `fugue-hostd` (`services/snapshots`, behind the session runtime's `TurnSnapshots` port). What the host
+has to do, and does:
+
+The contract case is `cmd/fugue/contract_rust_snapshot_test.go`: one turn that changes files on both hosts,
+with its item, its notice and the baselines before, after and when the session is closed.
+
+| Need | Where |
+| --- | --- |
+| git, one engine over `<data>/snapshots` | Located once at start. Without a usable git the host runs and every turn says `unavailable` |
+| What is never read | The data directory, the socket and runtime directories, and the user's own credentials under the home directory (`.ssh`, `.gnupg`, `.aws`, `.config/gcloud`, `.config/gh/hosts.yml`, `.netrc`, `.git-credentials`, `.claude/.credentials.json`, `.codex/auth.json`) |
+| Directories of a turn | The session's root as the workspace service validated it, and the repositories inside it from `nested_repositories` (2 s; late means the root alone, and the item says `partial`) |
+| A session attaches (start, resume) | `warm` in the background; a turn that starts meanwhile waits for it under its own cap |
+| Before a turn's input, and a vendor's own turn | `begin`, within the runtime's 10 s; the engine's cap is 8 s, so a slow directory is left out and the rest is recorded |
+| A delivery that fails | `discard` |
+| The turn exists | `track` |
+| The turn ends | `end`, then the `turn_diff` item and the `possible_secret` notice, before the end is appended |
+| The session ends | The priming is stopped and `release_session` drops what it held, baselines included |
+| `ReadTurnBaseline` | App only; the path is confined to the root like a read, then looked up in memory by session |
+| Clean-up | `maintain` a minute after start and every 24 h; counts and the keys of oversized shadows are logged |
+| Host stop | The sessions end their turns, then the priming and the clean-up are stopped |
+
+`ReadTurnBaseline` is the only Host API call of the Go host for snapshots, and the only one the desktop app
+allows. The changes of a turn reach clients as the `turn_diff` item of the transcript. Neither host has a call
+that reverts a turn, and there is no snapshot topic or event, so none is served here.
+
+When no baseline could be taken the turn starts all the same, its `turn_diff` item says `unavailable`, and its
+files answer `none`. A scan that did not cover everything and found nothing is written to the host log with the
+session and turn: no item has a field for it, in either host.
+
+A host that dies between a snapshot and its item records nothing for that turn, as in the Go host. The refs it
+left are dropped by the next clean-up.
 
 
 ## `internal/workspacememory` and the memory part of `internal/app` to `core/crates/memory` (FUG-627)

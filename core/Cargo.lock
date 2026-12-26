@@ -691,6 +691,7 @@ dependencies = [
  "fugue-remoteimage",
  "fugue-rpc",
  "fugue-secretstore",
+ "fugue-snapshot",
  "fugue-storage",
  "fugue-transcript",
  "fugue-urlpolicy",

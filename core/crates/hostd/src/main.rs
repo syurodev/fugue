@@ -26,6 +26,7 @@ use fugue_platform::errcode::Error;
 use fugue_platform::ids::{OsRandom, UuidV7};
 use fugue_rpc::{current_euid, verify_private_dir, BoundUnixServer, RpcRouter, ShutdownHandle, UnixServerBuilder};
 use fugue_secretstore::SecretStore;
+use fugue_snapshot::HostEnv;
 use fugue_storage::Store;
 use fugue_vault::{SqlKeyringStore, Vault};
 use fugue_vendorstore::VendorStore;
@@ -36,6 +37,7 @@ use events::EventHub;
 use hooks::HostHooks;
 use log::HostLogger;
 use services::appstate::{self, AppState};
+use services::snapshots::{self, Snapshots};
 use services::workspace::{self, WorkspaceHost};
 use services::{accounts, host, memory, secrets, transcript, vault as vault_service, vendor, Core};
 use state::HostState;
@@ -102,6 +104,31 @@ async fn open_transcripts(
     transcript::Transcripts::open(ports).await.map_err(|e| format!("open the transcripts: {e}"))
 }
 
+fn runtime_dir(cfg: &Config) -> Result<PathBuf, String> {
+    cfg.runtime_dir
+        .clone()
+        .or_else(|| current_euid().ok().map(|uid| std::env::temp_dir().join(format!("fugue-{uid}"))))
+        .ok_or_else(|| "cannot determine the runtime directory".to_string())
+}
+
+/// The turn snapshots, which keep the host's own directories out of every turn.
+async fn open_snapshots(cfg: &Config, data_dir: &Path, socket_path: &Path, logger: &Arc<HostLogger>) -> Result<Arc<Snapshots>, String> {
+    let runtime_dir = runtime_dir(cfg)?;
+    let mut private_dirs = cfg.private_dirs(socket_path, &runtime_dir);
+    private_dirs.push(runtime_dir.join("fugue"));
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
+    let setup = snapshots::Setup {
+        data_dir: data_dir.to_owned(),
+        private_dirs,
+        env: HostEnv::from_process(),
+        clock,
+        ids,
+        logger: Arc::clone(logger),
+    };
+    Snapshots::open(setup).await.map_err(|e| format!("open the turn snapshots: {e}"))
+}
+
 /// The workspace service. It fails on a directory or a global configuration that cannot be used,
 /// as the Go host does.
 fn open_workspaces(
@@ -116,11 +143,7 @@ fn open_workspaces(
     let user_home = parse_abs_path("HOME", std::env::var("HOME").ok())
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "cannot determine the home directory; set HOME".to_string())?;
-    let runtime_dir = cfg
-        .runtime_dir
-        .clone()
-        .or_else(|| current_euid().ok().map(|uid| std::env::temp_dir().join(format!("fugue-{uid}"))))
-        .ok_or_else(|| "cannot determine the runtime directory".to_string())?;
+    let runtime_dir = runtime_dir(cfg)?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
     let setup = workspace::Setup {
@@ -176,7 +199,10 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         env: env.clone(),
     };
     let accounts = accounts::open(ports).map_err(|e| format!("open the vendor accounts: {e}"))?;
+    let snapshots = open_snapshots(&cfg, &data_dir, &socket_path, &logger).await?;
     let workspaces = open_workspaces(&cfg, &data_dir, &socket_path, &store, &hub, &state, &logger)?;
+    let held = Arc::clone(&snapshots);
+    workspaces.serve_baselines(Arc::new(move |session, path| held.baseline(session, path)));
     let app_state = AppState::open(Arc::clone(&store), Arc::clone(&hub), Arc::new(SystemClock))
         .map_err(|e| format!("register the app state topic: {e}"))?;
     let vendors = vendor::open(vendor::Host {
@@ -189,6 +215,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         logger: &logger,
         processes: accounts.processes().clone(),
         accounts: accounts.registry(),
+        snapshots: Arc::clone(&snapshots) as _,
         env,
     })
     .await?;
@@ -248,6 +275,10 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         // A handler may still be writing: exit with the directory lock held, so the next host
         // cannot take it before this process and its threads are gone.
         abandon(&state, &logger, &format!("serve failed: {err}"));
+    }
+    // After the sessions: the end of their turns used it.
+    if let Err(err) = snapshots.close(CLOSE_DEADLINE).await {
+        logger.log(LogLevel::Warn, &format!("close the turn snapshots: {err}"));
     }
     // The logins and checks first: they have processes to stop. Then what writes through the store.
     if let Err(err) = core.accounts.close(CLOSE_DEADLINE).await {
