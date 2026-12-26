@@ -13,11 +13,16 @@ use rustix::event::{poll, PollFd, PollFlags, Timespec};
 
 use crate::config::LogLevel;
 
-/// The longest line, newline included: what a pipe takes in one write without splitting it.
+/// The longest line, newline included.
 const LINE_MAX: usize = 4096;
 
+/// The platform's `PIPE_BUF`, the most one write gives stderr: a pipe `poll` calls writable may
+/// have no more room than this, and a longer write would wait for the reader.
+const PIPE_BUF: usize = if cfg!(target_os = "macos") { 512 } else { 4096 };
+
 enum Sink {
-    Stderr,
+    /// `cut`: the last line that got out lost its end.
+    Stderr { cut: bool },
     /// Tests read what was logged from a file of their own.
     #[cfg(test)]
     File(PathBuf, std::fs::File),
@@ -31,7 +36,7 @@ pub struct HostLogger {
 
 impl HostLogger {
     pub fn stderr(min_level: LogLevel) -> Self {
-        Self { min_level, sink: Mutex::new(Sink::Stderr) }
+        Self { min_level, sink: Mutex::new(Sink::Stderr { cut: false }) }
     }
 
     /// A logger into a new file under `<dir>/logs`.
@@ -51,20 +56,20 @@ impl HostLogger {
     pub fn path(&self) -> PathBuf {
         match &*self.sink.lock().unwrap() {
             Sink::File(path, _) => path.clone(),
-            Sink::Stderr => PathBuf::new(),
+            Sink::Stderr { .. } => PathBuf::new(),
         }
     }
 
-    /// Writes a single sanitized log line if `level >= min_level`. A line that stderr does not
-    /// take at once is dropped. Never pass secrets or raw user payloads.
+    /// Writes a single sanitized log line if `level >= min_level`. A line, or the rest of one, that
+    /// stderr does not take at once is dropped. Never pass secrets or raw user payloads.
     pub fn log(&self, level: LogLevel, message: &str) {
         if level < self.min_level {
             return;
         }
         let line = line(level, message);
-        let Ok(sink) = self.sink.lock() else { return };
-        match &*sink {
-            Sink::Stderr => write_without_waiting(io::stderr(), &line),
+        let Ok(mut sink) = self.sink.lock() else { return };
+        match &mut *sink {
+            Sink::Stderr { cut } => write_line(io::stderr(), line, PIPE_BUF, cut),
             #[cfg(test)]
             Sink::File(_, file) => {
                 let _ = (&*file).write_all(line.as_bytes());
@@ -86,14 +91,31 @@ fn line(level: LogLevel, message: &str) -> String {
     line
 }
 
-/// A request and an exit never wait for whoever reads stderr: a supervisor that stopped reading
-/// would hold up both, and with the exit the data directory lock.
-fn write_without_waiting(mut out: impl Write + AsFd, line: &str) {
-    const NOW: Timespec = Timespec { tv_sec: 0, tv_nsec: 0 };
-    let ready = poll(&mut [PollFd::new(&out, PollFlags::OUT)], Some(&NOW));
-    if ready.is_ok_and(|ready| ready > 0) {
-        let _ = out.write_all(line.as_bytes());
+/// Writes `line` as far as `out` takes it. After a line that was cut, it starts on a line of its own.
+fn write_line(out: impl Write + AsFd, mut line: String, piece: usize, cut: &mut bool) {
+    if *cut {
+        line.insert(0, '\n');
     }
+    let written = write_without_waiting(out, line.as_bytes(), piece);
+    if written > 0 {
+        *cut = written < line.len();
+    }
+}
+
+/// A request and an exit never wait for whoever reads stderr: a supervisor that stopped reading
+/// would hold up both, and with the exit the data directory lock. So `text` goes out in pieces of
+/// at most `piece`, each only when `out` is writable, and the rest is dropped. Says how much went.
+fn write_without_waiting(mut out: impl Write + AsFd, text: &[u8], piece: usize) -> usize {
+    const NOW: Timespec = Timespec { tv_sec: 0, tv_nsec: 0 };
+    let mut written = 0;
+    for part in text.chunks(piece) {
+        let ready = poll(&mut [PollFd::new(&out, PollFlags::OUT)], Some(&NOW));
+        if !ready.is_ok_and(|ready| ready > 0) || out.write_all(part).is_err() {
+            break;
+        }
+        written += part.len();
+    }
+    written
 }
 
 #[cfg(test)]

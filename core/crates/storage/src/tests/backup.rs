@@ -201,10 +201,13 @@ async fn a_copy_that_holds_another_state_is_refused() {
     let ids = Sequence::new("rust");
     rust_start(dir.path(), &ids, "SELECT 1").await;
     rust_start(other.path(), &ids, "SELECT 1").await;
-    let source = Connection::open(dir.join(DB_FILE_NAME)).unwrap();
+    // The copy is opened without following links, and macOS keeps its temporary directory behind one.
+    let real = |dir: &TempDir| dir.path().canonicalize().unwrap().join(DB_FILE_NAME);
+    let (own, others) = (real(&dir), real(&other));
+    let source = Connection::open(&own).unwrap();
 
-    verify_copy(&source, &dir.join(DB_FILE_NAME)).unwrap();
-    let refused = verify_copy(&source, &other.join(DB_FILE_NAME)).unwrap_err();
+    verify_copy(&source, &own).unwrap();
+    let refused = verify_copy(&source, &others).unwrap_err();
 
     assert!(refused.to_string().contains("does not hold"), "{refused}");
 }

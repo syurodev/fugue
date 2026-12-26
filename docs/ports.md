@@ -1088,8 +1088,8 @@ per data directory in both orders, and the way from Go data through `fugue-hostd
   `fugue-hostd` serves leaves earlier, with 1, because it takes the socket before the lock. Started at the same
   moment, `fugue-hostd` may hold the lock while the Go host holds the socket, so it tries the socket again for
   about a second and serves.
-- The log goes to stderr, as the Go host's does; the line format differs. A line stderr does not take at once
-  is dropped, so that neither a request nor an exit waits for a reader.
+- The log goes to stderr, as the Go host's does; the line format differs. A line, or the rest of one, that stderr does
+  not take at once is dropped, so that neither a request nor an exit waits for a reader.
 - Before the first write to a database another host wrote last, `fugue-storage` copies it and the accepted
   workspace configurations to `<data>/backups`, checks the copy and refuses to start without it. The Go host
   has nothing like it. It says so on stderr before and after, needs room for the copy, and the desktop waits up
