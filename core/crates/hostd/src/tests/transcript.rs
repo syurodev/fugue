@@ -14,7 +14,7 @@ use fugue_proto::generated::fugue::transcript::v1 as pb;
 use fugue_rpc::{decode_message, encode_message, RpcMessage};
 use fugue_secretstore::{Scope, SecretStore};
 use fugue_storage::{db_error, Store};
-use fugue_transcript::{Kind, Redactor, ViewKind};
+use fugue_transcript::{Kind, Redactor, RowItem, ViewKind};
 use fugue_vault::{SqlKeyringStore, Vault};
 use fugue_vendorstore::{Config, Event as StoreEvent, Item, ItemMetadata, Session, VendorStore};
 

@@ -7,7 +7,7 @@ use fugue_platform::errcode::Error;
 use fugue_proto::generated::fugue::transcript::v1::{
     TranscriptRowItem, TranscriptRowRecord, TranscriptRowsRequest, TranscriptRowsResponse,
 };
-use fugue_transcript::{parse_row_time, project, Kind, ProjectOptions, Projection, RowItem};
+use fugue_transcript::{parse_row_time, project, turn_that_runs, Kind, ProjectOptions, Projection, RowItem};
 use fugue_urlpolicy::Kind as ImageKind;
 use fugue_vendorstore::{refusal_of, Refusal, Session, StoredItem};
 
@@ -88,7 +88,7 @@ impl Transcripts {
     }
 
     /// The streaming items that are not stored yet, oldest first.
-    async fn live_items(&self, session: &str, window: &[RowItem]) -> Result<Vec<RowItem>, Error> {
+    pub(super) async fn live_items(&self, session: &str, window: &[RowItem]) -> Result<Vec<RowItem>, Error> {
         let Some(live) = self.live_of(session) else { return Ok(Vec::new()) };
         let held: HashSet<&str> = window.iter().map(|item| item.id.as_str()).collect();
         let mut views: Vec<_> = live
@@ -97,10 +97,8 @@ impl Transcripts {
             .filter(|(id, v)| !held.contains(id.as_str()) && v.kind != Kind::Unknown)
             .collect();
         views.sort_by_key(|(_, live)| live.arrival);
-        // What streams is of the turn that started last, which need not be that of the last item: a
-        // subagent's late decision stands in an older one.
-        let mut seen = HashSet::new();
-        let turn = window.iter().fold("live", |newest, item| if seen.insert(&item.turn_id) { &item.turn_id } else { newest });
+        // What streams is of the turn that runs, which need not be that of the last item.
+        let turn = turn_that_runs(window).unwrap_or("live");
         let arrived = |at| parse_row_time(&fugue_platform::clock::rfc3339_utc(at));
         let mut out = Vec::new();
         for (id, live) in views {
