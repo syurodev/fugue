@@ -29,7 +29,7 @@ impl Normalizer {
     }
 
     /// The top-level subagent item that owns `id`.
-    fn owning_subagent(&self, id: &str) -> Option<String> {
+    pub(super) fn owning_subagent(&self, id: &str) -> Option<String> {
         let mut current = id.to_owned();
         for _ in 0..MAX_NEST_DEPTH {
             if current.is_empty() {

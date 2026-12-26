@@ -6,6 +6,7 @@ use fugue_transcript::Redactor;
 
 use crate::Normalizer;
 
+mod agents;
 mod controls;
 mod golden;
 mod grant;

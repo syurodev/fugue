@@ -125,16 +125,20 @@ fn rows_case(input: &Value) -> Value {
     json!({"projection": project(&items, &options), "subagents": view, "transcripts": transcripts})
 }
 
-/// The Go host names the placeholder `<synthetic>` in a footer; this one takes the turn's model
-/// (ADR 0018). One case of the vectors has it.
-fn no_placeholder_model(case: &Value) -> Value {
-    let want = as_go(case).to_string().replace("<synthetic> · 1m 0s", "claude-haiku-5 · 1m 0s");
+/// Where the footer of this host differs from Go's: it names the turn's model in place of
+/// `<synthetic>` (ADR 0018), and counts the lead alone, not the calls of a subagent (docs/ports.md).
+/// One case of the vectors has each.
+fn footers_of_this_host(case: &Value) -> Value {
+    let want = as_go(case)
+        .to_string()
+        .replace("<synthetic> · 1m 0s", "claude-haiku-5 · 1m 0s")
+        .replace("claude-opus-5-6-20261001 · 3s", "claude-opus-5-6-20261001 · 1s");
     serde_json::from_str(&want).unwrap()
 }
 
 #[test]
 fn rows_and_subagents_match_the_go_host() {
-    check(include_str!("../../testdata/rows.json"), no_placeholder_model, rows_case);
+    check(include_str!("../../testdata/rows.json"), footers_of_this_host, rows_case);
 }
 
 fn unhex(text: &str) -> Vec<u8> {

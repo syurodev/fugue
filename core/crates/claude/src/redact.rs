@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 
 use fugue_transcript::{Item, Metadata, Redactor};
-use fugue_vendor_contract::{Observation, SlashCommand};
+use fugue_vendor_contract::{Asker, Observation, SlashCommand};
 
 use crate::limits::prefix;
 
@@ -67,6 +67,9 @@ pub(crate) fn observation(redactor: &dyn Redactor, o: &mut Observation) {
     }
     if let Some(request) = &mut o.server_request {
         text(&mut request.summary);
+        if let Asker::Subagent(asker) = &mut request.asker {
+            text(&mut asker.description);
+        }
         for question in &mut request.questions {
             text(&mut question.header);
             text(&mut question.question);

@@ -72,6 +72,8 @@ struct Request<'a> {
     tool_use_id: String,
     suggestions: Option<&'a RawValue>,
     interactive: bool,
+    /// The subagent run that asks; empty for the lead.
+    agent_id: String,
 }
 
 fn read<'a>(redactor: &dyn Redactor, body: &Obj<'a>) -> Read<Request<'a>> {
@@ -84,6 +86,7 @@ fn read<'a>(redactor: &dyn Redactor, body: &Obj<'a>) -> Read<Request<'a>> {
         tool_use_id: request.str("tool_use_id")?,
         suggestions: request.get("permission_suggestions"),
         interactive: request.bool("requires_user_interaction")?,
+        agent_id: request.str("agent_id")?,
     })
 }
 
@@ -233,6 +236,7 @@ impl Normalizer {
             turn_id: self.current_turn(),
             item_id: request.tool_use_id,
             worker_id: String::new(),
+            asker: self.asker(&request.agent_id),
             method: method.to_owned(),
             kind,
             summary: summary.to_owned(),
