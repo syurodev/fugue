@@ -61,7 +61,11 @@ pub fn read_git_branch(dir: &str) -> Option<String> {
         let head = match std::fs::metadata(&dot_git) {
             Ok(found) if found.is_dir() => dot_git.join("HEAD"),
             Ok(_) => linked_head(repository, &dot_git)?,
-            Err(err) if matches!(err.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => continue,
+            // A link that leads nowhere is a repository that cannot be read, not the lack of one.
+            Err(err) if matches!(err.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => match std::fs::symlink_metadata(&dot_git) {
+                Ok(_) => return None,
+                Err(_) => continue,
+            },
             // A repository that cannot be looked at: the one around it is not the answer.
             Err(_) => return None,
         };

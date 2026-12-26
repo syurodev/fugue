@@ -103,12 +103,44 @@ async fn a_lock_between_sealing_and_committing_writes_nothing() {
     fixture.clock.lock_vault_on_next_read();
     refused(items.upsert_snapshot(&jira, snapshot("s")).await, Code::FailedPrecondition);
     fixture.unlock().await;
+    fixture.clock.lock_vault_on_next_read();
+    refused(items.get_or_create_jira_item("ws-1", "a.example", "AB-2").await, Code::FailedPrecondition);
+    fixture.unlock().await;
     assert_eq!(fixture.rows().await, before);
     assert_eq!(fixture.events.0.lock().unwrap().len(), events);
 
     // A change of an item answers with its content, which a lock under way withholds too.
     fixture.clock.lock_vault_on_next_read();
     refused(items.set_local_status("id-1", 3, StatusCategory::Done).await, Code::FailedPrecondition);
+    fixture.unlock().await;
+    assert_eq!(fixture.rows().await, before);
+}
+
+#[tokio::test]
+async fn a_lock_under_way_withholds_the_answer() {
+    let (fixture, _) = worked_on().await;
+    let items = &fixture.items;
+    fixture.lock_vault_before_the_next_answer();
+    refused(items.get_work_item("id-1").await, Code::FailedPrecondition);
+    fixture.unlock().await;
+    fixture.lock_vault_before_the_next_answer();
+    refused(items.list_work_items_page(ListFilter::default()).await, Code::FailedPrecondition);
+    fixture.unlock().await;
+    fixture.lock_vault_before_the_next_answer();
+    refused(items.topic_snapshot().await, Code::FailedPrecondition);
+    fixture.unlock().await;
+    // The Jira item that is already there.
+    fixture.lock_vault_before_the_next_answer();
+    refused(items.get_or_create_jira_item("ws-1", "a.example", "AB-1").await, Code::FailedPrecondition);
+}
+
+#[tokio::test]
+async fn emptying_the_note_or_the_steps_is_refused_while_locked() {
+    let (fixture, _) = worked_on().await;
+    let before = fixture.rows().await;
+    fixture.vault.lock();
+    refused(fixture.items.update_note("id-1", 1, String::new()).await, Code::FailedPrecondition);
+    refused(fixture.items.update_steps("id-1", 3, Vec::new()).await, Code::FailedPrecondition);
     fixture.unlock().await;
     assert_eq!(fixture.rows().await, before);
 }

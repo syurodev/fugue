@@ -993,8 +993,8 @@ that goes away, or a lock under way:
 - Of two Jira fields with one display name the one with the larger id is read; Go picks either.
 - One text gives at most 1024 detected keys.
 - `read_git_branch` opens `HEAD` and a `.git` file only as small regular files, without following a link
-  and without blocking. A repository that is there but cannot be read gives no branch; Go goes on to the
-  repository around it and reports that one's branch.
+  and without blocking. A repository that is there but cannot be read, a `.git` link that leads nowhere
+  among them, gives no branch; Go goes on to the repository around it and reports that one's branch.
 - A browse address whose host is not UTF-8 after decoding is refused.
 - A step id named twice, or one of another item, is `invalid_argument`; Go fails with `internal`.
 - An empty note clears the note: the column is stored empty, which both hosts read as an empty note. Go

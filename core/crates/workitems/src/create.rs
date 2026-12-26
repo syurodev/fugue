@@ -69,7 +69,7 @@ impl WorkItems {
         }
         let status = input.status_category.unwrap_or(StatusCategory::Todo);
         self.db(move |parts, conn| {
-            let access = Access::new(&parts.vault);
+            let access = Access::new(parts);
             access.require_unlocked()?;
             let item_id = parts.new_id("generate work item id")?;
             let sealed = access.seal(seal::item(&item_id), &title)?;
@@ -120,7 +120,7 @@ impl WorkItems {
         validate_jira_key(key)?;
         let (workspace_id, key) = (workspace_id.to_owned(), key.to_owned());
         self.db(move |parts, conn| {
-            let access = Access::new(&parts.vault);
+            let access = Access::new(parts);
             let tx = conn.transaction().map_err(|err| db_error("begin get or create jira item", err))?;
             let existing: Option<String> = tx
                 .query_row(

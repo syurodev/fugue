@@ -83,7 +83,7 @@ impl WorkItems {
             limit => limit.min(DEFAULT_LIST_LIMIT),
         };
         self.db(move |parts, conn| {
-            let access = Access::new(&parts.vault);
+            let access = Access::new(parts);
             let tx = conn.transaction().map_err(|err| db_error("begin list work items", err))?;
             let sql = format!(
                 "SELECT {ITEM_COLUMNS} FROM work_items

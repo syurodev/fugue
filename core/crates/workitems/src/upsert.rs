@@ -62,7 +62,7 @@ impl WorkItems {
         }
         let item_id = item_id.to_owned();
         self.db(move |parts, conn| {
-            let access = Access::new(&parts.vault);
+            let access = Access::new(parts);
             access.require_unlocked()?;
             let sealed = access.seal_snapshot(&item_id, &snapshot)?;
             let tx = conn.transaction().map_err(|err| db_error("begin upsert snapshot", err))?;

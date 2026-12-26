@@ -159,6 +159,7 @@ impl Fixture {
             ids: Arc::new(Sequence::new("id")),
             roots: roots.clone(),
             events: events.clone(),
+            before_held: Default::default(),
         });
         Self { dir, store, vault, clock, roots, events, items }
     }
@@ -181,6 +182,12 @@ impl Fixture {
     /// Makes a keyring of its own, with a key nothing else was sealed under.
     pub(crate) async fn set_up_another_key(&self) {
         self.vault.setup(Secret::new(b"another password".to_vec())).await.unwrap();
+    }
+
+    /// Locks the vault once the next call has read its content, before it answers or commits.
+    pub(crate) fn lock_vault_before_the_next_answer(&self) {
+        let vault = self.vault.clone();
+        *self.items.parts.before_held.lock().unwrap() = Some(Box::new(move || vault.lock()));
     }
 
     pub(crate) async fn local(&self, title: &str) -> WorkItem {

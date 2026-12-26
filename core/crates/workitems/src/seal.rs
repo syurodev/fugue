@@ -10,6 +10,7 @@ use zeroize::Zeroizing;
 use crate::error::{internal, locked, Failure};
 use crate::gojson;
 use crate::records::Snapshot;
+use crate::store::Parts;
 
 const KEY_ID: &str = "v1";
 
@@ -51,12 +52,19 @@ pub(crate) struct Payload {
 /// The vault as one operation found it when it started on the database thread.
 pub(crate) struct Access<'a> {
     vault: &'a Vault,
+    #[cfg(test)]
+    parts: &'a Parts,
     epoch: fugue_vault::Snapshot,
 }
 
 impl<'a> Access<'a> {
-    pub(crate) fn new(vault: &'a Vault) -> Self {
-        Self { vault, epoch: vault.snapshot() }
+    pub(crate) fn new(parts: &'a Parts) -> Self {
+        Self {
+            vault: &parts.vault,
+            #[cfg(test)]
+            parts,
+            epoch: parts.vault.snapshot(),
+        }
     }
 
     pub(crate) fn unlocked(&self) -> bool {
@@ -73,6 +81,10 @@ impl<'a> Access<'a> {
     /// Runs `action`, a commit or the hand-over of an answer. An operation that started unlocked
     /// may have sealed or opened content: it runs only while the vault has not been locked since.
     pub(crate) fn held<T>(&self, action: impl FnOnce() -> Result<T, Error>) -> Result<T, Failure> {
+        #[cfg(test)]
+        if let Some(hook) = self.parts.before_held.lock().unwrap().take() {
+            hook();
+        }
         let done = match self.unlocked() {
             true => self.vault.with_unlocked(&self.epoch, action),
             false => action(),

@@ -65,7 +65,7 @@ impl WorkItems {
     pub async fn set_local_status(&self, item_id: &str, expected_revision: u64, status: StatusCategory) -> Result<WorkItem, Failure> {
         let item_id = item_id.to_owned();
         self.db(move |parts, conn| {
-            let access = Access::new(&parts.vault);
+            let access = Access::new(parts);
             let tx = conn.transaction().map_err(|err| db_error("begin set local status", err))?;
             let row = tx.query_row("SELECT kind, revision FROM work_items WHERE item_id = ?1", [&item_id], |row| {
                 Ok((word(row, 0, Kind::parse)?, unsigned(row, 1)?))
@@ -100,7 +100,7 @@ impl WorkItems {
     async fn set_archived(&self, item_id: &str, expected_revision: u64, archive: bool) -> Result<WorkItem, Failure> {
         let item_id = item_id.to_owned();
         self.db(move |parts, conn| {
-            let access = Access::new(&parts.vault);
+            let access = Access::new(parts);
             let tx = conn.transaction().map_err(|err| db_error("begin archive state", err))?;
             check_revision(&tx, &item_id, expected_revision)?;
             let now = millis(parts.clock.now());
@@ -137,7 +137,7 @@ impl WorkItems {
         }
         let item_id = item_id.to_owned();
         self.db(move |parts, conn| {
-            let access = Access::new(&parts.vault);
+            let access = Access::new(parts);
             let tx = conn.transaction().map_err(|err| db_error("begin set roots", err))?;
             check_revision(&tx, &item_id, expected_revision)?;
             tx.execute("DELETE FROM work_item_roots WHERE item_id = ?1", [&item_id])?;

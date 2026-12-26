@@ -101,7 +101,7 @@ impl WorkItems {
     /// The items changed last and the journal position, from one read.
     pub async fn topic_snapshot(&self) -> Result<TopicSnapshot, Failure> {
         self.db(|parts, conn| {
-            let access = Access::new(&parts.vault);
+            let access = Access::new(parts);
             let tx = conn.transaction().map_err(|err| db_error("begin work items snapshot", err))?;
             let last: Option<i64> = tx.query_row("SELECT MAX(seq) FROM work_item_events", [], |row| row.get(0))?;
             let rows = {

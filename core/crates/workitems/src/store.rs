@@ -27,6 +27,10 @@ pub struct Parts {
     pub roots: Arc<dyn RootChecker>,
     /// Takes the news of writes.
     pub events: Arc<dyn EventSink>,
+    /// Run once before the next answer or commit is checked against the vault, so that a test
+    /// can lock it under way.
+    #[cfg(test)]
+    pub(crate) before_held: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 /// The work items. A clone is the same store.

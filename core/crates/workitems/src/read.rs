@@ -194,7 +194,7 @@ impl WorkItems {
     pub async fn get_work_item(&self, item_id: &str) -> Result<WorkItem, Failure> {
         let item_id = item_id.to_owned();
         self.db(move |parts, conn| {
-            let access = Access::new(&parts.vault);
+            let access = Access::new(parts);
             let tx = conn.transaction().map_err(|err| db_error("begin get work item", err))?;
             let item = load_item(&tx, &access, &item_id)?;
             access.held(|| Ok(item))

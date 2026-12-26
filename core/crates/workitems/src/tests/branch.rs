@@ -66,6 +66,12 @@ fn a_hostile_repository_gives_no_branch_and_does_not_block() {
     assert_eq!(branch(&inner), None);
     fs::write(inner.join(".git"), "gitdir:   ").unwrap();
     assert_eq!(branch(&inner), None);
+    // A link to nothing, and one through a file, are not the lack of a repository either.
+    for target in [root.join("gone"), outer.join(".git/HEAD/below")] {
+        fs::remove_file(inner.join(".git")).unwrap();
+        symlink(target, inner.join(".git")).unwrap();
+        assert_eq!(branch(&inner), None);
+    }
     assert_eq!(branch(&outer).as_deref(), Some("outer"));
     fs::remove_dir_all(root).unwrap();
 }
