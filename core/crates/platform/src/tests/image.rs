@@ -92,6 +92,7 @@ fn macos_takes_a_mach_o_of_either_order_and_size_and_a_universal_one() {
         dir.file("big-64", &macho(0xfeed_facf, true, 32, 2)),
         dir.file("big-32", &macho(0xfeed_face, true, 28, 2)),
         dir.file("universal", &universal(RUNS[0], &thin(2))),
+        dir.file("universal-of-x86-64-alone", &universal(0x0100_0007, &thin(2))),
     ] {
         taken(Kernel::Xnu, &path);
     }
