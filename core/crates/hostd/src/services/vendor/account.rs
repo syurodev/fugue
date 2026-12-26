@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use fugue_platform::errcode::Code;
-use fugue_vendor_contract::{default_primary_home, prepare_extra_home, AccountHome, LoginState, DEFAULT_ACCOUNT_ID};
+use fugue_vendor_contract::{default_primary_home, prepare_extra_home, AccountHome, CheckOutcome, LoginState, DEFAULT_ACCOUNT_ID};
 use fugue_vendorstore::Session as Record;
 use futures::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
@@ -271,7 +271,14 @@ impl VendorSessions {
             cancel.cancel();
             let _ = probe.await;
         }
-        let Ok(Ok(probe)) = probed else { return SignIn::Unknown };
+        let probe = match probed {
+            Ok(Ok(probe)) => probe,
+            failed => {
+                let outcome = if failed.is_err() { CheckOutcome::TimedOut } else { CheckOutcome::Failed };
+                self.accounts.observe_check_failed(CLAUDE, account, began, outcome);
+                return SignIn::Unknown;
+            }
+        };
         let (seen, sign_in) = match probe.login {
             LoginState::LoggedIn if probe.own_sign_in => (LoginState::LoggedIn, SignIn::Own),
             // The account has no sign-in of its own, whatever the CLI would run on.
@@ -298,7 +305,8 @@ impl VendorSessions {
             return Ok(home);
         }
         match self.sign_in(&account, &home, dir).await {
-            SignIn::Own => Ok(home),
+            // The CLI took its time: the account may have left, and its home may have changed.
+            SignIn::Own => Ok(self.account_home(&account).await.map_err(Unusable::starting)?.1),
             SignIn::Borrowed => Err(held(failure::ACCOUNT_BORROWED)),
             SignIn::Out => Err(held(failure::ACCOUNT_SIGNED_OUT)),
             SignIn::Unknown => Err(held(failure::ACCOUNT_UNCHECKED)),

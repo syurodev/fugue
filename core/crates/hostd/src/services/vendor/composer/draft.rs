@@ -101,6 +101,10 @@ impl VendorSessions {
                 released.push(Model { id, label: self.released(&model.label).await, ..model });
             }
         }
+        // As `shown` does for commands.
+        if !self.unlocked() {
+            released.clear();
+        }
         released
     }
 

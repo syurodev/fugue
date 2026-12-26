@@ -154,7 +154,7 @@ impl Listings {
             let mut accounts = lock(&self.accounts);
             let state = accounts.entry(account.clone()).or_default();
             if let Some((at, listing)) = &state.listing {
-                if at.elapsed() < TTL && !refresh {
+                if at.elapsed() < TTL && !refresh && state.flight.is_none() {
                     return Some(Arc::clone(listing));
                 }
             }

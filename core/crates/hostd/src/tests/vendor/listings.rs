@@ -275,3 +275,49 @@ async fn composer_reads_leave_one_look_for_an_account_that_hangs() {
     drop(held);
     host.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_during_a_forced_refresh_says_another_listing_is_on_its_way() {
+    let host = configured().await;
+    assert!(!ids(&host, "", false).await.2);
+    host.vendor.listing_gate.hold();
+    assert!(ids(&host, "", true).await.2);
+    host.vendor.listing_gate.entered.notified().await;
+    assert_eq!(ids(&host, "", false).await, (vec!["first".to_owned()], String::new(), true));
+    host.vendor.listing_gate.release();
+    host.stop().await;
+}
+
+/// The vault is locked after each number of steps of the call in turn, so that one lock falls
+/// into the masking of the list: nothing is named after it, whenever it came.
+// One thread: the steps of the call are counted, and it yields within a long list.
+#[tokio::test]
+async fn a_vault_locked_while_commands_are_masked_names_none() {
+    let host = configured().await;
+    let session = host.session().await;
+    let command = |n: usize| SlashCommand { name: format!("command-{n}"), description: "does".to_owned() };
+    *host.vendor.commands.lock().unwrap() = (0..300).map(command).collect();
+    let named = |listed: &fugue_proto::generated::fugue::vendors::v1::ListCommandsResponse| listed.groups[0].vendor_commands.len();
+    assert_eq!(named(&host.service.list_commands(&session).await.unwrap()), 300);
+    let mut locked = 0;
+    for steps in 1.. {
+        let mut listing = Box::pin(host.service.list_commands(&session));
+        let mut answered = false;
+        for _ in 0..steps {
+            if futures::poll!(&mut listing).is_ready() {
+                answered = true;
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        if answered {
+            break;
+        }
+        host.data.vault.lock();
+        assert_eq!(named(&listing.await.unwrap()), 0, "locked after {steps} steps");
+        host.data.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
+        locked += 1;
+    }
+    assert!(locked > 1, "the call never yielded: the lock fell into nothing");
+    host.stop().await;
+}

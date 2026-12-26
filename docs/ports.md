@@ -832,8 +832,11 @@ path.
   the project shows too. Behind it, a session of an extra account whose `system/init` names an `apiKeySource` other than
   `none` is ended, with a notice and the turn failed. This cannot be before the first message: the CLI sends `system/init`
   only with a turn, after it was given the message, so the request of that turn may already have been made.
-- A home must be a directory of the data directory's owner, with no link on the way, and is closed to mode 0700. Its
+- A home must be a directory of the data directory's owner, with no link on the way, and is closed to mode 0700. It is made,
+  checked and closed through directory handles that follow no link; one its owner cannot read is refused. Its
   `.credentials.json` must not be a link or have a second name.
+- Once the CLI has answered, the configuration and the home are looked at again before the vendor is started. A status
+  command that errs or runs out of time is recorded on the account as a failed check, and the last known sign-in is kept.
 - Extra accounts that differ only in letter case would share one home on a file system that ignores case, so neither is used,
   on every platform. `validate_config` refuses a global file that names such ids. The load of a stored file does not, so
   that the host starts, and each use of them is refused with a message. The Go host accepts them.

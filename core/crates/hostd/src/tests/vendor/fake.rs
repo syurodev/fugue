@@ -125,6 +125,8 @@ pub(super) struct Vendor {
     pub(super) settings_reads: AtomicUsize,
     /// Holds a read of the account settings.
     pub(super) settings_gate: Gate,
+    /// The status command of a sign-in errs.
+    pub(super) probe_fails: AtomicBool,
     /// The next model listing panics.
     pub(super) listing_panics: AtomicBool,
 }
@@ -233,6 +235,9 @@ impl Adapter for FakeAdapter {
                     self.0.probe_canceled.store(true, Ordering::SeqCst);
                     return Err(Error::new(Code::Canceled, "the probe was canceled"));
                 }
+            }
+            if self.0.probe_fails.load(Ordering::SeqCst) {
+                return Err(Error::new(Code::Internal, "the status command failed"));
             }
             let login = *self.0.login.lock().unwrap();
             let own_sign_in = login == LoginState::LoggedIn && !self.0.borrowed.load(Ordering::SeqCst);

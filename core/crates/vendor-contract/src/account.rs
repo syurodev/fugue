@@ -276,8 +276,8 @@ impl Accounts {
     }
 
     /// A check could not finish; the last known state stays.
-    pub fn observe_check_failed(&self, vendor: &str, began: Began, outcome: CheckOutcome) {
-        self.observe_since(vendor, "", began, |r, _| {
+    pub fn observe_check_failed(&self, vendor: &str, id: &str, began: Began, outcome: CheckOutcome) {
+        self.observe_since(vendor, id, began, |r, _| {
             r.check_failed = true;
             r.check_outcome = outcome;
         });

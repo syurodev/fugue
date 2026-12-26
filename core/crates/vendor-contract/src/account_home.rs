@@ -2,11 +2,12 @@
 //! plugins and skills linked in. Credentials are never linked or read.
 
 use std::fs;
-use std::io::ErrorKind;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 
 use fugue_platform::errcode::{Code, Error};
+use rustix::fs::{fchmod, fstat, mkdirat, openat, statat, symlinkat, AtFlags, FileType, Mode, OFlags, CWD};
+use rustix::io::Errno;
 
 use crate::port::AccountHome;
 
@@ -63,49 +64,63 @@ fn internal(message: &'static str, cause: std::io::Error) -> Error {
     Error::wrap(Code::Internal, message, cause)
 }
 
+/// Opens `name` of `parent` as a directory, by a flag set of its own.
+const DIRECTORY: OFlags = OFlags::RDONLY.union(OFlags::DIRECTORY).union(OFlags::CLOEXEC);
+
 /// Creates `base/parts...` at mode 0700, refusing a symlink or a file on the way, and a
 /// directory of another owner than `base`. A directory that stands open to others is closed.
-fn safe_subdir(base: &Path, parts: &[&str]) -> Result<PathBuf, Error> {
-    let owner = fs::metadata(base).map_err(|e| internal("inspect the data directory", e))?.uid();
+/// Each level is opened from the handle of the one above, so that nothing put in the place of a
+/// level meanwhile is followed or changed.
+fn safe_subdir(base: &Path, parts: &[&str]) -> Result<(PathBuf, OwnedFd), Error> {
+    let mut held = openat(CWD, base, DIRECTORY, Mode::empty()).map_err(|e| internal("inspect the data directory", e.into()))?;
+    let owner = fstat(&held).map_err(|e| internal("inspect the data directory", e.into()))?.st_uid;
     let mut current = base.to_owned();
     for part in parts {
         current.push(part);
-        match fs::symlink_metadata(&current) {
-            Ok(info) if info.file_type().is_symlink() => {
-                return Err(Error::new(Code::PermissionDenied, "vendor home path component must not be a symlink"));
-            }
-            Ok(info) if !info.is_dir() => {
-                return Err(Error::new(Code::FailedPrecondition, "vendor home path component is not a directory"));
-            }
-            Ok(info) => keep_private(&current, &info, owner)?,
-            Err(error) if error.kind() == ErrorKind::NotFound => {
-                fs::DirBuilder::new().mode(0o700).create(&current).map_err(|e| internal("create vendor home directory", e))?;
-            }
-            Err(error) => return Err(internal("inspect vendor home directory", error)),
-        }
+        held = private_dir(&held, part, owner)?;
     }
-    Ok(current)
+    Ok((current, held))
 }
 
-pub(crate) fn keep_private(dir: &Path, info: &fs::Metadata, owner: u32) -> Result<(), Error> {
-    if info.uid() != owner {
+/// The directory `name` of `parent`, made when missing, of `owner` and at mode 0700. It is
+/// looked at and closed through the one handle that is returned.
+pub(crate) fn private_dir(parent: &OwnedFd, name: &str, owner: u32) -> Result<OwnedFd, Error> {
+    match mkdirat(parent, name, Mode::RWXU) {
+        Ok(()) | Err(Errno::EXIST) => {}
+        Err(error) => return Err(internal("create vendor home directory", error.into())),
+    }
+    let dir = openat(parent, name, DIRECTORY | OFlags::NOFOLLOW, Mode::empty()).map_err(|error| not_opened(parent, name, error))?;
+    let stat = fstat(&dir).map_err(|e| internal("inspect vendor home directory", e.into()))?;
+    if stat.st_uid != owner {
         return Err(Error::new(Code::PermissionDenied, "vendor home directory belongs to another user"));
     }
-    if info.mode() & 0o7777 != 0o700 {
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| internal("close the vendor home directory", e))?;
+    if stat.st_mode & 0o7777 != 0o700 {
+        fchmod(&dir, Mode::RWXU).map_err(|e| internal("close the vendor home directory", e.into()))?;
     }
-    Ok(())
+    Ok(dir)
+}
+
+/// Why `name` of `parent` could not be opened as a directory.
+fn not_opened(parent: &OwnedFd, name: &str, error: Errno) -> Error {
+    match statat(parent, name, AtFlags::SYMLINK_NOFOLLOW).map(|stat| FileType::from_raw_mode(stat.st_mode)) {
+        Ok(FileType::Symlink) => Error::new(Code::PermissionDenied, "vendor home path component must not be a symlink"),
+        Ok(FileType::Directory) | Err(_) => internal("open vendor home directory", error.into()),
+        Ok(_) => Error::new(Code::FailedPrecondition, "vendor home path component is not a directory"),
+    }
 }
 
 /// The sign-in of a home is its own: a file that is a link, or has a second name, is another's.
-fn own_credentials(home: &Path) -> Result<(), Error> {
-    match fs::symlink_metadata(home.join(".credentials.json")) {
-        Ok(info) if info.file_type().is_symlink() || (info.is_file() && info.nlink() > 1) => {
-            Err(Error::new(Code::PermissionDenied, "the credential file of a vendor home must not be a link"))
+fn own_credentials(home: &OwnedFd) -> Result<(), Error> {
+    match statat(home, ".credentials.json", AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(stat) => {
+            let kind = FileType::from_raw_mode(stat.st_mode);
+            if kind == FileType::Symlink || (kind == FileType::RegularFile && stat.st_nlink > 1) {
+                return Err(Error::new(Code::PermissionDenied, "the credential file of a vendor home must not be a link"));
+            }
+            Ok(())
         }
-        Ok(_) => Ok(()),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(internal("inspect the vendor credential file", error)),
+        Err(Errno::NOENT) => Ok(()),
+        Err(error) => Err(internal("inspect the vendor credential file", error.into())),
     }
 }
 
@@ -121,12 +136,12 @@ pub fn prepare_extra_home(data_dir: &Path, vendor: &str, account: &str, primary:
         return Err(Error::new(Code::FailedPrecondition, "vendor supports a single account only"));
     }
     validate_account_id(account)?;
-    let extra = safe_subdir(data_dir, &["vendor-homes", vendor, account])?;
-    own_credentials(&extra)?;
+    let (extra, held) = safe_subdir(data_dir, &["vendor-homes", vendor, account])?;
+    own_credentials(&held)?;
     if let Some(primary) = primary {
         if fs::symlink_metadata(primary).is_ok_and(|i| i.is_dir()) {
             for item in shared_items(vendor) {
-                link(&primary.join(item), &extra.join(item))?;
+                link(&primary.join(item), &held, item)?;
             }
         }
     }
@@ -134,14 +149,14 @@ pub fn prepare_extra_home(data_dir: &Path, vendor: &str, account: &str, primary:
     Ok(AccountHome { config_dir })
 }
 
-/// Links a primary item that exists and is no symlink itself, unless the target is taken.
-fn link(source: &Path, target: &Path) -> Result<(), Error> {
-    let real = fs::symlink_metadata(source).is_ok_and(|i| !i.file_type().is_symlink());
-    if !real || fs::symlink_metadata(target).is_ok() {
+/// Links a primary item that exists and is no symlink itself, unless the name is taken in
+/// `home`.
+fn link(source: &Path, home: &OwnedFd, name: &str) -> Result<(), Error> {
+    if !fs::symlink_metadata(source).is_ok_and(|i| !i.file_type().is_symlink()) {
         return Ok(());
     }
-    match std::os::unix::fs::symlink(source, target) {
-        Err(error) if error.kind() != ErrorKind::AlreadyExists => Err(internal("symlink shared vendor settings", error)),
-        _ => Ok(()),
+    match symlinkat(source, home, name) {
+        Ok(()) | Err(Errno::EXIST) => Ok(()),
+        Err(error) => Err(internal("symlink shared vendor settings", error.into())),
     }
 }

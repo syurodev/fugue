@@ -17,6 +17,8 @@ impl Actor {
     /// account. The CLI says so only with a turn, so the message of that turn has gone out.
     pub(super) async fn refuse_key(&mut self) -> Result<(), Fault> {
         self.log(LogLevel::Warn, "a vendor session of an extra account runs on a key and is ended");
+        // Before anything that may wait, as the end of the turn does for its snapshot.
+        self.live.revoke_token();
         self.host.accounts.observe_failure(&self.info.vendor, &self.info.account_id, FailureClass::Auth);
         let metadata =
             NoticeMetadata { level: "error".to_owned(), code: KEY_NOTICE.to_owned(), findings: 0, files: 0, scan_incomplete: false };
@@ -33,8 +35,6 @@ impl Actor {
             let end = TurnEnd { turn_id: turn, outcome: "failed".to_owned(), failure: FailureClass::Auth, ..TurnEnd::default() };
             self.persist_turn_end(end).await?;
         }
-        // The token first: the stop takes time.
-        self.live.revoke_token();
         let proof = self.live.session.close(CloseReason::ActorFailure).await;
         self.closed(CloseReason::ActorFailure, proof).await
     }

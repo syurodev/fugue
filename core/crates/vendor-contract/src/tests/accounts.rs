@@ -109,16 +109,30 @@ fn a_binary_in_the_current_directory_is_refused() {
     assert_eq!(resolve_binary("claude", Path::new("no-such-cli"), path).unwrap_err().code(), Code::NotFound);
 }
 
-/// Another user cannot be made here, so the owner to expect is what is made up.
+/// Another user cannot be made here, so the owner to expect is what is made up. A link in the
+/// place of the directory is neither followed nor changed.
 #[test]
-fn a_vendor_home_of_another_user_is_refused() {
-    use std::os::unix::fs::MetadataExt;
-    let dir = std::env::temp_dir().join(format!("fugue-vendor-owner-{}", std::process::id()));
-    std::fs::create_dir(&dir).unwrap();
-    let info = std::fs::symlink_metadata(&dir).unwrap();
-    let refused = crate::account_home::keep_private(&dir, &info, info.uid().wrapping_add(1)).unwrap_err();
-    assert_eq!(refused.code(), Code::PermissionDenied);
-    crate::account_home::keep_private(&dir, &info, info.uid()).unwrap();
-    assert_eq!(std::fs::metadata(&dir).unwrap().mode() & 0o777, 0o700);
-    std::fs::remove_dir(&dir).unwrap();
+fn a_vendor_home_of_another_user_or_behind_a_link_is_refused() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    use crate::account_home::private_dir;
+
+    let temp = Temp::new("owner");
+    let owner = std::fs::metadata(&temp.0).unwrap().uid();
+    let parent = std::os::fd::OwnedFd::from(std::fs::File::open(&temp.0).unwrap());
+    let other = temp.0.join("other");
+    std::fs::create_dir(&other).unwrap();
+    std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mode = || std::fs::metadata(&other).unwrap().mode() & 0o777;
+    let refused = private_dir(&parent, "other", owner.wrapping_add(1)).unwrap_err();
+    assert_eq!((refused.code(), mode()), (Code::PermissionDenied, 0o755));
+    std::os::unix::fs::symlink(&other, temp.0.join("link")).unwrap();
+    let refused = private_dir(&parent, "link", owner).unwrap_err();
+    assert_eq!((refused.code(), mode()), (Code::PermissionDenied, 0o755));
+    std::fs::write(temp.0.join("file"), "").unwrap();
+    assert_eq!(private_dir(&parent, "file", owner).unwrap_err().code(), Code::FailedPrecondition);
+    private_dir(&parent, "other", owner).unwrap();
+    assert_eq!(mode(), 0o700);
+    private_dir(&parent, "made", owner).unwrap();
+    assert_eq!(std::fs::metadata(temp.0.join("made")).unwrap().mode() & 0o777, 0o700);
 }

@@ -56,6 +56,10 @@ impl VendorSessions {
                 shown.push(SlashCommand { name, description: self.released(&command.description).await });
             }
         }
+        // The vault may have locked while the list was masked: nothing of it leaves then.
+        if !self.unlocked() {
+            shown.clear();
+        }
         shown
     }
 

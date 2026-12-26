@@ -5,7 +5,7 @@
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 
 use fugue_platform::errcode::Code;
-use fugue_vendor_contract::{AccountState, FailureClass, Init, LoginState, Observation, TurnEnd};
+use fugue_vendor_contract::{AccountState, CheckOutcome, FailureClass, Init, LoginState, Observation, TurnEnd};
 use fugue_vendorstore::Session;
 
 use super::*;
@@ -43,7 +43,7 @@ pub(super) async fn configured(sessions: &[(&str, &str)]) -> Host {
     Host::over(data, vendor).await
 }
 
-fn no_target() -> ops::Target {
+pub(super) fn no_target() -> ops::Target {
     ops::Target { workspace_id: String::new(), root_name: String::new(), profile: start::Profile::default() }
 }
 
@@ -283,6 +283,8 @@ async fn a_status_command_that_hangs_is_given_up_after_ten_seconds() {
     tokio::time::resume();
     assert_eq!(resuming.await.unwrap().unwrap_err().message(), failure::ACCOUNT_UNCHECKED);
     assert!(started_homes(&host).is_empty());
+    let account = host.accounts.account("claude", EXTRA).unwrap();
+    assert_eq!((account.check_failed, account.check_outcome), (true, CheckOutcome::TimedOut));
     host.stop().await;
 }
 
