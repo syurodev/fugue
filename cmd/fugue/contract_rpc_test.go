@@ -199,11 +199,12 @@ func assertProbeBounds(t *testing.T, bin string) {
 			contractCloseQuietly(c)
 		}
 	}()
+	// Each is accepted before the next is dialled: macOS queues 128 and refuses
+	// a dial past that, where Linux makes it wait.
 	for range 255 {
-		held = append(held, h2Preface(t, probe.sock))
-	}
-	for _, c := range held {
-		h2ServerSettings(t, c)
+		conn := h2Preface(t, probe.sock)
+		held = append(held, conn)
+		h2ServerSettings(t, conn)
 	}
 	if err := h2Refused(t, probe.sock); err != nil {
 		t.Errorf("connection past the cap was not refused: %v", err)

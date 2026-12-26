@@ -111,6 +111,27 @@ func TestRustContractComparisonCatchesEachDifference(t *testing.T) {
 	}
 }
 
+func TestRustContractScoresMayDifferByRoundingOnly(t *testing.T) {
+	t.Parallel()
+	const score, rounded, other = "0.9583734690775856", "0.9583734690775858", "0.9583734690776856"
+	seen := func(field, value string) []observation {
+		result := map[string]any{field: json.Number(value)}
+		return []observation{{Step: "search", Value: map[string]any{"results": []any{result}}}}
+	}
+	if problems := contractDiff(seen("score", score), seen("score", rounded), nil); len(problems) != 0 {
+		t.Errorf("scores two representable numbers apart: %v", problems)
+	}
+	for name, differ := range map[string][2][]observation{
+		"another score":             {seen("score", score), seen("score", other)},
+		"another field, as close":   {seen("revision", score), seen("revision", rounded)},
+		"a score of the other sign": {seen("score", score), seen("score", "-"+score)},
+	} {
+		if problems := contractDiff(differ[0], differ[1], nil); len(problems) == 0 {
+			t.Errorf("%s: the comparison passed", name)
+		}
+	}
+}
+
 func TestRustContractGapsAreExact(t *testing.T) {
 	t.Parallel()
 	const goPinned, rustPinned = `"a"`, `"b"`
