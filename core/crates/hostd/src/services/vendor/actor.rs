@@ -186,9 +186,9 @@ impl Actor {
     /// Leaves the registry. What a stop could not prove is checked and remembered first, so that
     /// whoever waited for this session finds it.
     async fn retire(self) {
-        // Before the reap, which takes time: nothing of this session waits for an answer.
-        self.host.relay.end_session(&self.info.id);
+        // The token first, then what waits for an answer, both before the reap, which takes time.
         self.live.revoke_token();
+        self.host.relay.end_session(&self.info.id);
         let owner = self.live.session.peer_owner();
         if !self.stop_proved {
             let identity = owner.identity();

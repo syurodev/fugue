@@ -27,7 +27,7 @@ fn status(proved: bool) -> &'static str {
 }
 
 /// Whether the stop proves that the whole tree is gone.
-fn tree_gone(proof: &Result<StopProof, Error>) -> bool {
+pub(super) fn tree_gone(proof: &Result<StopProof, Error>) -> bool {
     proof.as_ref().is_ok_and(|proof| proof.status == StopStatus::Proved || proof.tree_confirmed_gone())
 }
 
@@ -241,6 +241,8 @@ impl Actor {
     /// The vendor's output ended and nobody asked for it.
     pub(super) async fn exited(&mut self) -> Result<(), Fault> {
         let reason = CloseReason::VendorExit;
+        // The stop takes time: the token goes before it.
+        self.live.revoke_token();
         // Stopped first: only a stopped process has an exit code and a complete stderr tail.
         let proof = self.live.session.close(reason).await;
         self.note_stop(&proof);
@@ -344,6 +346,7 @@ impl Actor {
         let what = if fault.silent { "after the vendor did not answer a delivery" } else { "after a persistence failure" };
         let line = format!("vendor session actor stopped {what} operation={} kind={} error_code={}", fault.op, fault.kind, fault.code);
         self.log(LogLevel::Error, &line);
+        self.live.revoke_token();
         let proof = self.live.session.close(CloseReason::HostStop).await;
         self.note_stop(&proof);
         // A write may have committed and still failed here, after it: the journal is asked, or

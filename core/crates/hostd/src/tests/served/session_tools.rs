@@ -52,6 +52,9 @@ async fn a_request_may_be_larger_than_the_host_default_and_no_larger_than_512_ki
         assert_eq!(refused.code, code, "{bytes} bytes");
     }
     let client = host.connect().await;
+    let refused = client.attach(attaching(&"a".repeat(100 << 10))).await.unwrap_err();
+    assert_eq!(refused.code, "resource_exhausted", "the large limit is CallTool's alone");
+    let client = host.connect().await;
     let slot = client.heavy_slot(pb::AcquireHeavySlotRequest::default()).await;
     assert_eq!(slot.unwrap_err().code, "unimplemented");
     host.stop().await;

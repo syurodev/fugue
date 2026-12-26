@@ -10,6 +10,7 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_platform::ids::Random;
 use fugue_platform::redact::Secret;
 use sha2::{Digest, Sha256};
+use tokio::sync::watch;
 
 const TOKEN_BYTES: usize = 32;
 const HEX: &[u8; 16] = b"0123456789abcdef";
@@ -27,6 +28,8 @@ pub(crate) struct SessionBinding {
 struct Entry {
     binding: SessionBinding,
     hash: Hash,
+    /// Never sent on: it goes with the entry, which is how [`SessionTokens::revocation`] tells.
+    ends: watch::Sender<()>,
 }
 
 #[derive(Default)]
@@ -52,6 +55,11 @@ pub(crate) struct TokenGrant {
 impl TokenGrant {
     pub(crate) fn revoke(&self) {
         self.tokens.state().entries.retain(|entry| entry.binding.run != self.run);
+    }
+
+    /// Whether the token of the run no longer works.
+    pub(crate) fn revoked(&self) -> bool {
+        !self.tokens.state().entries.iter().any(|entry| entry.binding.run == self.run)
     }
 }
 
@@ -100,7 +108,7 @@ impl SessionTokens {
         let run = state.runs;
         if !state.stopped {
             let binding = SessionBinding { run, session_id: session_id.to_owned(), role: role.to_owned() };
-            state.entries.push(Entry { binding, hash });
+            state.entries.push(Entry { binding, hash, ends: watch::Sender::new(()) });
         }
         Ok((token, TokenGrant { tokens: Arc::clone(self), run }))
     }
@@ -116,6 +124,11 @@ impl SessionTokens {
             }
         }
         found.cloned()
+    }
+
+    /// Closes once the token of the binding stops working; `None` when it does not work already.
+    pub(crate) fn revocation(&self, binding: &SessionBinding) -> Option<watch::Receiver<()>> {
+        self.state().entries.iter().find(|entry| entry.binding == *binding).map(|entry| entry.ends.subscribe())
     }
 
     /// Whether the token the binding came from still works.

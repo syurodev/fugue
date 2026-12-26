@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_transcript::{Content, Kind, Metadata, UserMessageContent, UserMessageMetadata};
-use fugue_vendor_contract::{session_closed, CloseReason, FactKind, Input, InputOrigin, Session, SessionState, TurnRef};
+use fugue_vendor_contract::{session_closed, CloseReason, FactKind, Input, InputOrigin, SessionState, TurnRef};
 use fugue_vendorstore::{refusal_of, Event, Refusal, Release, VendorStore};
 use futures::future::BoxFuture;
 use tokio::time::Instant;
@@ -14,6 +14,7 @@ use tokio::time::Instant;
 use super::actor::{Actor, Fault};
 use super::command::{hex, sha256};
 use super::failure::{claimed_unknown, command_conflict, public, safe, state_refused, unrecorded, Failed};
+use super::live::Live;
 use crate::config::LogLevel;
 
 /// How long the vendor may take over one delivery. Nothing else ends a call it never answers.
@@ -179,7 +180,7 @@ impl Actor {
             return Ok(Err(held));
         }
         let session = Arc::clone(&self.live.session);
-        let sent = within_limit(session.as_ref(), session.send(input)).await?;
+        let sent = within_limit(&self.live, session.send(input)).await?;
         Ok(sent.map_err(|err| {
             self.log(LogLevel::Warn, &format!("vendor turn send failed error_code={}", err.code()));
             // A closed session took nothing.
@@ -192,14 +193,15 @@ impl Actor {
     }
 }
 
-/// Runs one delivery under the limit. Past it the session is closed, which is what ends a call
-/// the vendor never answers.
-pub(super) async fn within_limit<T>(session: &dyn Session, delivery: BoxFuture<'_, Result<T, Error>>) -> Result<Result<T, Error>, Fault> {
+/// Runs one delivery under the limit. Past it the run loses its token and the session is closed,
+/// which is what ends a call the vendor never answers.
+pub(super) async fn within_limit<T>(live: &Live, delivery: BoxFuture<'_, Result<T, Error>>) -> Result<Result<T, Error>, Fault> {
     let mut delivery = delivery;
     if let Ok(sent) = tokio::time::timeout(DELIVERY_LIMIT, &mut delivery).await {
         return Ok(sent);
     }
-    let (_, late) = tokio::join!(session.close(CloseReason::ActorFailure), tokio::time::timeout(CLOSE_GRACE, &mut delivery));
+    live.revoke_token();
+    let (_, late) = tokio::join!(live.session.close(CloseReason::ActorFailure), tokio::time::timeout(CLOSE_GRACE, &mut delivery));
     match late {
         Ok(Ok(sent)) => Ok(Ok(sent)),
         _ => Err(Fault::silent()),

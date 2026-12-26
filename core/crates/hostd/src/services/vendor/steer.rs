@@ -120,7 +120,7 @@ impl Actor {
         }
         let session = Arc::clone(&self.live.session);
         let id = TurnRef { id: turn };
-        match within_limit(session.as_ref(), session.steer(&id, input)).await? {
+        match within_limit(&self.live, session.steer(&id, input)).await? {
             Ok(()) => {}
             Err(err) => {
                 self.log(LogLevel::Warn, &format!("vendor steer failed error_code={}", err.code()));

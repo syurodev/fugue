@@ -43,21 +43,22 @@ fn the_session_principal_is_kept_apart_from_every_other() {
     let tokens = SessionTokens::new(Arc::new(OsRandom));
     let (token, _grant) = tokens.mint("s-1", "assistant").unwrap();
     let binding = tokens.verify(&token).unwrap();
+    let revoked = tokens.revocation(&binding).unwrap();
     let [session, client, greeting, silent] = [1, 2, 3, 4].map(ConnectionId);
     [session, client, greeting, silent].into_iter().for_each(|id| state.open_conn(id));
     state.begin_hello(client).unwrap();
     state.lease_hello(client, ClientKind::App).unwrap();
     state.begin_hello(greeting).unwrap();
 
-    state.attach_session(session, binding.clone()).unwrap();
+    state.attach_session(session, binding.clone(), revoked.clone()).unwrap();
     assert_eq!(state.session_binding(session).unwrap().session_id, "s-1");
     for refused in [
         state.require_leased(session).map(drop),
         state.begin_hello(session),
         state.lease_hello(session, ClientKind::App),
-        state.attach_session(session, binding.clone()),
-        state.attach_session(client, binding.clone()),
-        state.attach_session(greeting, binding),
+        state.attach_session(session, binding.clone(), revoked.clone()),
+        state.attach_session(client, binding.clone(), revoked.clone()),
+        state.attach_session(greeting, binding, revoked),
     ] {
         assert_eq!(refused.unwrap_err().code(), ErrorCode::PermissionDenied);
     }

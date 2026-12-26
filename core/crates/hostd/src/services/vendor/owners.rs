@@ -10,10 +10,12 @@ use std::time::Duration;
 use fugue_platform::errcode::{Code, Error};
 use fugue_process::{in_recorded_group, Identity};
 use fugue_vendor_contract::PeerOwner;
-use tokio::sync::watch;
+use tokio::sync::{watch, Semaphore};
 
 /// How long a check waits for a spawn that has not registered its processes yet.
 const SPAWN_WAIT: Duration = Duration::from_secs(5);
+/// Peer checks that read process trees at once: each holds a blocking thread while it does.
+const SCANS: usize = 2;
 
 #[derive(Default)]
 struct State {
@@ -30,6 +32,7 @@ pub(super) struct Owners {
     state: Mutex<State>,
     /// The spawns between their start and their registration.
     spawning: watch::Sender<usize>,
+    scans: Arc<Semaphore>,
 }
 
 /// One spawn whose processes are not registered yet. Registering or dropping it ends that.
@@ -41,7 +44,7 @@ pub(super) struct Spawning {
 
 impl Owners {
     pub(super) fn new() -> Arc<Self> {
-        Arc::new(Self { state: Mutex::default(), spawning: watch::Sender::new(0) })
+        Arc::new(Self { state: Mutex::default(), spawning: watch::Sender::new(0), scans: Arc::new(Semaphore::new(SCANS)) })
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -99,23 +102,38 @@ impl Owners {
         self.state().retained.retain(|owner| !empty.iter().any(|gone| Arc::ptr_eq(gone, owner)));
     }
 
+    /// Runs a read of process trees off the runtime's workers, at most [`SCANS`] at once.
+    pub(super) async fn scan<T: Send + 'static>(&self, read: impl FnOnce() -> Result<T, Error> + Send + 'static) -> Result<T, Error> {
+        let failed = || Error::new(Code::Internal, "the process trees were not read");
+        let turn = Arc::clone(&self.scans).acquire_owned().await.map_err(|_| failed())?;
+        // The turn goes with the read, which goes on when its caller is dropped.
+        let read = tokio::task::spawn_blocking(move || {
+            let _turn = turn;
+            read()
+        });
+        read.await.map_err(|_| failed())?
+    }
+
     /// Whether `pid` belongs to a vendor tree, among the registered owners and `live`. A tree
     /// that cannot be read, and a spawn that does not register in time, are errors: the caller
     /// refuses.
-    pub(super) async fn owns(&self, pid: i32, live: impl Fn() -> Vec<Arc<dyn PeerOwner>>) -> Result<bool, Error> {
+    pub(super) async fn owns(self: &Arc<Self>, pid: i32, live: impl Fn() -> Vec<Arc<dyn PeerOwner>>) -> Result<bool, Error> {
         self.registered().await?;
         // The live ones are read after the pending ones: an owner moves from pending to live.
-        let pending: Vec<Arc<dyn PeerOwner>> = self.state().pending.values().map(|(_, owner)| Arc::clone(owner)).collect();
-        for owner in pending.iter().chain(live().iter()) {
-            if owner.owns_pid(pid)? {
-                return Ok(true);
-            }
+        let mut running: Vec<Arc<dyn PeerOwner>> = self.state().pending.values().map(|(_, owner)| Arc::clone(owner)).collect();
+        running.extend(live());
+        let owners = Arc::clone(self);
+        self.scan(move || owners.in_trees(pid, &running)).await
+    }
+
+    /// The blocking part of [`Self::owns`]: `running`, then the retained and orphaned trees.
+    fn in_trees(&self, pid: i32, running: &[Arc<dyn PeerOwner>]) -> Result<bool, Error> {
+        if any_owns(running, pid)? {
+            return Ok(true);
         }
         let retained = self.state().retained.clone();
-        for owner in &retained {
-            if owner.owns_pid(pid)? {
-                return Ok(true);
-            }
+        if any_owns(&retained, pid)? {
+            return Ok(true);
         }
         let mut empty = Vec::new();
         for owner in retained {
@@ -129,16 +147,28 @@ impl Owners {
 
     /// Whether `pid` belongs to the tree of `session`: the one spawned for it and not installed
     /// yet, or `live`. A retained and an orphaned tree are no session's. Errors as [`Self::owns`].
-    pub(super) async fn session_owns(&self, session: &str, pid: i32, live: impl Fn() -> Option<Arc<dyn PeerOwner>>) -> Result<bool, Error> {
-        self.registered().await?;
-        let pending: Vec<Arc<dyn PeerOwner>> =
-            self.state().pending.values().filter(|(id, _)| id == session).map(|(_, owner)| Arc::clone(owner)).collect();
-        for owner in pending.into_iter().chain(live()) {
-            if owner.owns_pid(pid)? {
-                return Ok(true);
-            }
+    pub(super) async fn session_owns(
+        self: &Arc<Self>,
+        session: &str,
+        pid: i32,
+        live: impl Fn() -> Option<Arc<dyn PeerOwner>>,
+    ) -> Result<bool, Error> {
+        // The trees there are first: another session's spawn must not hold up a match.
+        if self.of_session(session, pid, &live).await? {
+            return Ok(true);
         }
-        Ok(false)
+        self.registered().await?;
+        self.of_session(session, pid, &live).await
+    }
+
+    async fn of_session(&self, session: &str, pid: i32, live: &impl Fn() -> Option<Arc<dyn PeerOwner>>) -> Result<bool, Error> {
+        let mut trees: Vec<Arc<dyn PeerOwner>> =
+            self.state().pending.values().filter(|(id, _)| id == session).map(|(_, owner)| Arc::clone(owner)).collect();
+        trees.extend(live());
+        if trees.is_empty() {
+            return Ok(false);
+        }
+        self.scan(move || any_owns(&trees, pid)).await
     }
 
     /// Waits until every spawn under way has registered its processes.
@@ -150,6 +180,15 @@ impl Owners {
             _ => Err(Error::new(Code::DeadlineExceeded, "timed out waiting for in-flight vendor spawn registration")),
         }
     }
+}
+
+fn any_owns(trees: &[Arc<dyn PeerOwner>], pid: i32) -> Result<bool, Error> {
+    for owner in trees {
+        if owner.owns_pid(pid)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 impl Spawning {
@@ -240,6 +279,38 @@ mod tests {
         assert!(owners.owns(30, Vec::new).await.unwrap(), "a retained tree is no client");
         assert!(!owners.session_owns("a", 30, || None).await.unwrap(), "and no session's");
         assert!(owners.session_owns("c", 10, || Some(Arc::new(One(None)))).await.is_err(), "an unreadable tree");
+    }
+
+    /// Refuses to be read on the thread of the runtime, or outside the bound of the scans.
+    struct Placed {
+        owners: Arc<Owners>,
+        runtime: std::thread::ThreadId,
+    }
+
+    impl PeerOwner for Placed {
+        fn identity(&self) -> Identity {
+            Identity::default()
+        }
+
+        fn owns_pid(&self, _pid: i32) -> Result<bool, Error> {
+            assert_ne!(std::thread::current().id(), self.runtime, "read on a worker of the runtime");
+            assert!(self.owners.scans.available_permits() < SCANS, "read without a turn");
+            Ok(true)
+        }
+
+        fn tree_empty(&self) -> Result<bool, Error> {
+            Ok(false)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_tree_is_read_off_the_runtime_and_within_the_bound() {
+        let owners = Owners::new();
+        let placed: Arc<dyn PeerOwner> = Arc::new(Placed { owners: Arc::clone(&owners), runtime: std::thread::current().id() });
+        owners.spawning("a").register(Arc::clone(&placed));
+        assert!(owners.session_owns("a", 10, || None).await.unwrap());
+        assert!(owners.owns(10, Vec::new).await.unwrap());
+        assert_eq!(owners.scans.available_permits(), SCANS);
     }
 
     #[test]

@@ -20,8 +20,8 @@ use crate::services::Core;
 use crate::state::HostState;
 
 const SERVICE: &str = "fugue.sessiontools.v1.SessionToolService";
-/// `SessionToolMaxBytes`.
-const REQUEST_MAX_BYTES: usize = 512 << 10;
+/// `SessionToolMaxBytes`: of `CallTool` alone, the one call that carries arguments.
+const CALL_MAX_BYTES: usize = 512 << 10;
 
 fn denied(code: Code, message: &'static str) -> RpcError {
     rpc_error(&Error::new(code, message))
@@ -71,6 +71,7 @@ impl SessionTools {
         // Wrapped first, so that it is wiped whatever refuses the call.
         let token = Secret::new(std::mem::take(&mut req.session_token));
         let conn = connection(ctx)?;
+        self.state.require_open(conn)?;
         let binding = self.vendors.tokens().verify(&token).ok_or_else(not_valid)?;
         let pid = ctx.peer_cred().and_then(|peer| peer.pid).filter(|pid| *pid > 0).ok_or_else(not_valid)?;
         match self.vendors.session_owns_peer(&binding.session_id, pid).await {
@@ -80,11 +81,9 @@ impl SessionTools {
         // Asked after the check, which may have waited for a spawn: meanwhile the vault may have
         // locked and the session ended.
         self.unlocked()?;
-        if !self.vendors.tokens().live(&binding) {
-            return Err(not_valid());
-        }
+        let revoked = self.vendors.tokens().revocation(&binding).ok_or_else(not_valid)?;
         let answer = pb::AttachResponse { session_id: binding.session_id.clone(), role: binding.role.clone(), ..Default::default() };
-        self.state.attach_session(conn, binding)?;
+        self.state.attach_session(conn, binding, revoked)?;
         Ok(answer)
     }
 
@@ -108,7 +107,7 @@ impl SessionTools {
 pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter> {
     let tools = Arc::new(SessionTools::new(Arc::clone(&core.state), core.vault.clone(), Arc::clone(&core.vendors)));
     let (attach, list, call) = (Arc::clone(&tools), Arc::clone(&tools), Arc::clone(&tools));
-    let mut router = router
+    let router = router
         .route_unary(SERVICE, "Attach", move |ctx, req: pb::AttachRequest| {
             let tools = Arc::clone(&attach);
             async move { tools.attach(ctx, req).await }
@@ -125,8 +124,5 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter
             let tools = Arc::clone(&tools);
             async move { tools.instructions(ctx) }
         });
-    for method in ["Attach", "ListTools", "CallTool", "GetInstructions"] {
-        router = router.with_message_limit(SERVICE, method, REQUEST_MAX_BYTES)?;
-    }
-    Ok(router)
+    router.with_message_limit(SERVICE, "CallTool", CALL_MAX_BYTES)
 }

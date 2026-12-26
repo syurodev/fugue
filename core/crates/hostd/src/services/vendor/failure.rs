@@ -93,7 +93,10 @@ pub(super) const RESUME_UNPROVED: &str =
     "The previous process may still be running on this conversation. Restart the Fugue host, then resume.";
 pub(super) const RESUME_NO_CWD: &str = "The working directory of this session no longer exists. Restore it or start a new session.";
 
-const USER_MESSAGES: [&str; 6] = [NOTHING_SENT, RESUME_NOT_STOPPED, RESUME_NO_HANDLE, RESUME_NO_VENDOR, RESUME_UNPROVED, RESUME_NO_CWD];
+pub(super) const CLOSED_WHILE_STARTING: &str = "The session was closed while it was starting.";
+
+const USER_MESSAGES: [&str; 7] =
+    [NOTHING_SENT, RESUME_NOT_STOPPED, RESUME_NO_HANDLE, RESUME_NO_VENDOR, RESUME_UNPROVED, RESUME_NO_CWD, CLOSED_WHILE_STARTING];
 
 pub(super) fn not_live() -> Failed {
     Failed::new(Code::VendorSessionNotFound, "the vendor session is not live")

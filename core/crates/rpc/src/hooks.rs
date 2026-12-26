@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use futures::future::BoxFuture;
 use tokio::time::Instant;
 
 use crate::peer::ConnectionId;
@@ -29,6 +30,13 @@ pub trait ConnectionHooks: Send + Sync + 'static {
     /// expires is closed, whatever it has sent; the default keeps none.
     fn is_leased(&self, _id: ConnectionId) -> bool {
         false
+    }
+
+    /// Resolves once the owner no longer wants the connection served, lease or not: it is told to
+    /// go away, and dropped a moment later whatever it still has. Asked once, after
+    /// [`Self::accepted`] and before anything is served; the default never resolves.
+    fn ended(&self, _id: ConnectionId) -> BoxFuture<'static, ()> {
+        Box::pin(std::future::pending())
     }
 
     /// The connection is gone, however it ended. Its request handlers may still be running.

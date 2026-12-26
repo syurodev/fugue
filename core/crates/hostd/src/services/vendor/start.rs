@@ -14,6 +14,7 @@ use fugue_vendorstore::Session as Record;
 
 use super::actor::Actor;
 use super::failure::{self, public, safe, state_refused, unread, vault_locked, Failed};
+use super::finish::tree_gone;
 use super::live::{Command, Live};
 use super::recover::StopState;
 use super::view::View;
@@ -209,6 +210,7 @@ impl VendorSessions {
             }
         };
         let Some(events) = session.take_events() else {
+            drop(grant);
             let _ = session.close(CloseReason::HostStop).await;
             settle(false);
             return Err(state_refused());
@@ -251,17 +253,27 @@ impl VendorSessions {
         grant: Option<TokenGrant>,
     ) -> Result<Arc<Live>, Failed> {
         let (live, commands, signals) = Live::new(&info.id, Arc::clone(&session), grant);
-        let installed = {
+        let refused = {
             let mut registry = self.registry();
-            let free = !registry.closed && !registry.live.contains_key(&info.id);
-            if free {
+            if registry.closed || registry.live.contains_key(&info.id) {
+                Some((CloseReason::HostStop, Failed::new(Code::Unavailable, "the vendor session cannot be attached now")))
+            } else if live.token_revoked() {
+                // A close asked while the vendor started: it found no run to stop. Asked under
+                // this lock, so that a later close finds the run.
+                Some((CloseReason::UserRequest, Failed::user(Code::VendorSessionState, failure::CLOSED_WHILE_STARTING)))
+            } else {
                 registry.live.insert(info.id.clone(), Arc::clone(&live));
+                None
             }
-            free
         };
-        if !installed {
-            let _ = session.close(CloseReason::HostStop).await;
-            return Err(Failed::new(Code::Unavailable, "the vendor session cannot be attached now"));
+        if let Some((reason, refused)) = refused {
+            // No actor: the one who closed has recorded it, and an actor would write over that
+            // with what was read before the start.
+            live.revoke_token();
+            if !tree_gone(&session.close(reason).await) {
+                self.log(LogLevel::Warn, &format!("vendor process stop is not proved session_id={}", info.id));
+            }
+            return Err(refused);
         }
         // A new process: what was in doubt about the previous one no longer matters.
         self.forget_doubt(&info.id);

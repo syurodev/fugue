@@ -191,14 +191,15 @@ impl VendorSessions {
     /// Stops every session, also one still starting, and waits up to `limit` for the processes
     /// to end and the sessions to be recorded. Nothing starts afterwards. Calls may overlap.
     pub(crate) async fn close(&self, limit: Duration) {
-        // Before the sessions stop: no request outlives them and nothing new is asked.
-        self.relay.shutdown();
-        self.tokens.revoke_all();
+        // Closed before the tokens go: an install tells a stopping host from a close of the user.
         let sessions: Vec<Arc<Live>> = {
             let mut registry = self.registry();
             registry.closed = true;
             registry.live.values().cloned().collect()
         };
+        // Before the sessions stop: no token and no request outlives them, nothing new is asked.
+        self.tokens.revoke_all();
+        self.relay.shutdown();
         for live in &sessions {
             live.request_close(CloseReason::HostStop);
         }
@@ -220,7 +221,11 @@ impl VendorSessions {
     /// the host: a login, a check and the version probe before a start.
     pub(crate) async fn owns_peer(&self, pid: i32) -> Result<bool, Error> {
         let live = || -> Vec<Arc<dyn PeerOwner>> { self.registry().live.values().map(|live| live.session.peer_owner()).collect() };
-        Ok(self.owners.owns(pid, live).await? || self.processes.owns_pid(pid)?)
+        if self.owners.owns(pid, live).await? {
+            return Ok(true);
+        }
+        let processes = self.processes.clone();
+        self.owners.scan(move || processes.owns_pid(pid)).await
     }
 
     /// The tokens of the running sessions, which the session tool service takes back.

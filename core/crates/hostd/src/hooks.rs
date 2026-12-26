@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use fugue_rpc::{ConnectionHooks, ConnectionId, Refusal};
+use futures::future::BoxFuture;
 
 use crate::config::LogLevel;
 use crate::log::HostLogger;
@@ -38,6 +39,11 @@ impl ConnectionHooks for HostHooks {
     /// A session's connection is kept as well: its bridge waits for the vendor's calls.
     fn is_leased(&self, id: ConnectionId) -> bool {
         self.state.is_kept(id)
+    }
+
+    /// A session's connection does not outlive its token.
+    fn ended(&self, id: ConnectionId) -> BoxFuture<'static, ()> {
+        self.state.session_ended(id)
     }
 
     fn closed(&self, id: ConnectionId) {
@@ -79,7 +85,9 @@ mod tests {
         let id = ConnectionId(1);
 
         hooks.accepted(id);
-        state.attach_session(id, tokens.verify(&token).unwrap()).unwrap();
+        let binding = tokens.verify(&token).unwrap();
+        let revoked = tokens.revocation(&binding).unwrap();
+        state.attach_session(id, binding, revoked).unwrap();
         assert!(hooks.is_leased(id), "the bridge would be closed after the handshake timeout");
         assert_eq!(state.client_counts().total, 0);
         hooks.closed(id);

@@ -13,28 +13,28 @@ use super::*;
 use crate::services::sessiontools::SessionTools;
 use crate::state::HostState;
 
-const PID: i32 = 4242;
-const OTHER_PID: i32 = 4343;
+pub(super) const PID: i32 = 4242;
+pub(super) const OTHER_PID: i32 = 4343;
 
 /// The service over a host, with connections of its own.
-struct Served {
-    state: Arc<HostState>,
-    tools: SessionTools,
+pub(super) struct Served {
+    pub(super) state: Arc<HostState>,
+    pub(super) tools: SessionTools,
 }
 
 impl Served {
-    fn over(host: &Host) -> Self {
+    pub(super) fn over(host: &Host) -> Self {
         let state = HostState::for_test(ShutdownHandle::new().0);
         let tools = SessionTools::new(Arc::clone(&state), host.data.vault.clone(), Arc::clone(&host.service));
         Self { state, tools }
     }
 
-    fn connection(&self, conn: u64, pid: Option<i32>) -> CallContext {
+    pub(super) fn connection(&self, conn: u64, pid: Option<i32>) -> CallContext {
         CallContext::new(Some(ConnectionId(conn)), Some(PeerCred::new(501, 20, pid)))
     }
 
     /// Attaches on a new connection `conn`.
-    async fn attach(&self, conn: u64, token: &Secret<String>, pid: Option<i32>) -> RpcResult<pb::AttachResponse> {
+    pub(super) async fn attach(&self, conn: u64, token: &Secret<String>, pid: Option<i32>) -> RpcResult<pb::AttachResponse> {
         self.state.open_conn(ConnectionId(conn));
         let request = pb::AttachRequest { session_token: token.reveal().clone(), ..Default::default() };
         self.tools.attach(self.connection(conn, pid), request).await
@@ -51,17 +51,17 @@ impl Served {
     }
 }
 
-fn spec(host: &Host) -> StartSpec {
+pub(super) fn spec(host: &Host) -> StartSpec {
     host.vendor.specs.lock().unwrap().last().unwrap().clone()
 }
 
-async fn started(host: &Host, command: &str, pid: i32) -> (String, Secret<String>) {
+pub(super) async fn started(host: &Host, command: &str, pid: i32) -> (String, Secret<String>) {
     *host.vendor.pid.lock().unwrap() = pid;
     let view = host.service.start_command(command, "claude", host.target()).await.unwrap();
     (view.session_id, spec(host).session_token)
 }
 
-fn starting(host: &Host) -> tokio::task::JoinHandle<Result<view::View, failure::Failed>> {
+pub(super) fn starting(host: &Host) -> tokio::task::JoinHandle<Result<view::View, failure::Failed>> {
     let (service, target) = (Arc::clone(&host.service), host.target());
     tokio::spawn(async move { service.start_command("start-1", "claude", target).await })
 }
@@ -237,7 +237,8 @@ async fn a_closed_session_has_no_token_and_its_tree_is_no_sessions_any_more() {
     host.stop().await;
 }
 
-/// The close of a host stop or of a failed actor: the token goes before the process does.
+/// A requested close, as of a host stop or a turn that was not recorded: the token goes before the
+/// process does.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_request_to_close_ends_the_token_at_once() {
     let host = Host::start().await;
@@ -252,9 +253,9 @@ async fn the_request_to_close_ends_the_token_at_once() {
     host.stop().await;
 }
 
-/// The run is held here, so that only its retirement can end the token, not its being dropped.
+/// The run is held here, so that its being dropped cannot be what ends the token.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_vendor_that_ends_by_itself_loses_its_token_when_the_run_is_retired() {
+async fn a_vendor_that_ends_by_itself_leaves_no_token() {
     let host = Host::start().await;
     let (session, token) = started(&host, "start-1", PID).await;
     let live = host.service.live(&session).unwrap();
@@ -282,28 +283,6 @@ async fn a_start_that_times_out_discards_its_token() {
     assert_eq!(host.service.tokens().verify(&token), None);
     drop(frozen);
     tokio::time::resume();
-    host.stop().await;
-}
-
-/// The session is closed already and a resume of it is under way: there is no actor to ask.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_close_while_a_resume_starts_leaves_its_token_dead() {
-    let host = Host::start().await;
-    let (session, _) = started(&host, "start-1", PID).await;
-    host.report_handle(&session).await;
-    host.service.close_command("close-1", &session).await.unwrap();
-    host.vendor.start_gate.hold();
-    let (service, id) = (Arc::clone(&host.service), session.clone());
-    let target = ops::Target { workspace_id: String::new(), root_name: String::new(), profile: start::Profile::default() };
-    let resume = tokio::spawn(async move { service.resume_command("resume-1", &id, target).await });
-    host.vendor.start_gate.entered.notified().await;
-    let token = spec(&host).session_token;
-    assert!(host.service.tokens().verify(&token).is_some());
-    host.service.close_command("close-2", &session).await.unwrap();
-    assert_eq!(host.service.tokens().verify(&token), None);
-    host.vendor.start_gate.release();
-    let _ = resume.await.unwrap();
-    assert_eq!(host.service.tokens().verify(&token), None);
     host.stop().await;
 }
 

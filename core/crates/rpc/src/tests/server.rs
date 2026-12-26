@@ -19,11 +19,20 @@ struct Hooks {
     leased: bool,
     closed: AtomicUsize,
     refused: Mutex<Vec<(Refusal, u64)>>,
+    /// True once the owner ends its connections.
+    ends: watch::Sender<bool>,
 }
 
 impl ConnectionHooks for Hooks {
     fn is_leased(&self, _: ConnectionId) -> bool {
         self.leased
+    }
+
+    fn ended(&self, _: ConnectionId) -> futures::future::BoxFuture<'static, ()> {
+        let mut ends = self.ends.subscribe();
+        Box::pin(async move {
+            let _ = ends.wait_for(|ends| *ends).await;
+        })
     }
 
     fn closed(&self, _: ConnectionId) {
@@ -239,6 +248,24 @@ async fn closes_a_silent_and_a_half_preface_connection_at_the_handshake_timeout(
         client.write_all(sent).await.unwrap();
         assert!(closed_within(&mut client, Duration::from_secs(5)).await, "kept after {} bytes", sent.len());
     }
+    server.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connection_its_owner_ends_is_closed_once_its_answer_is_out() {
+    let server = Server::start("ended", true, |b| b);
+    let mut idle = server.dial().await;
+    assert!(call_http1(&mut idle).await);
+    let mut busy = server.dial().await;
+    let head = b"POST /p.S/Block HTTP/1.1\r\nHost: f\r\nContent-Type: application/proto\r\nContent-Length: 0\r\n\r\n";
+    busy.write_all(head).await.unwrap();
+    until("the handler did not run", || server.block.load(Ordering::SeqCst) == 1).await;
+    server.hooks.ends.send_replace(true);
+    assert!(closed_within(&mut idle, Duration::from_secs(5)).await, "an idle leased connection stayed");
+    server.unblock.send(()).unwrap();
+    let mut answer = Vec::new();
+    let read = tokio::time::timeout(Duration::from_secs(5), busy.read_to_end(&mut answer)).await;
+    assert!(read.is_ok() && answer.starts_with(b"HTTP/1.1 200"), "the answer under way was cut");
     server.stop().await.unwrap();
 }
 
