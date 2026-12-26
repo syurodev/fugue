@@ -58,6 +58,12 @@ async fn spawn(host: &ProcessHost, options: Options) -> Result<Process, Error> {
 }
 
 impl ClaudeSession {
+    /// The lock that every write to the CLI takes, for the test that holds it.
+    #[cfg(test)]
+    pub(crate) fn write_lock(&self) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(&self.shared.write)
+    }
+
     /// Spawns the CLI and waits for its handshake: the initialize answer or `system/init`,
     /// whichever comes first. On any failure the tree is stopped.
     pub(super) async fn start(adapter: ClaudeAdapter, spec: StartSpec, spawning: Option<Spawning>) -> Result<Self, Error> {

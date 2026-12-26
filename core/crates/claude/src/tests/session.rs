@@ -4,7 +4,7 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
 use fugue_platform::errcode::Code;
@@ -187,6 +187,37 @@ async fn an_answer_held_back_at_the_write_reaches_the_cli_as_a_failure() {
     session.mcp_status().await.unwrap();
     assert_eq!((written(&dir, r#""subtype":"error""#), written(&dir, r#""behavior":"allow""#)), (1, 0));
     assert_eq!(session.permission_mode(), "");
+    session.close(CloseReason::UserRequest).await.unwrap();
+}
+
+/// The check is the last thing before the write: asked while the answer still waits for the lock,
+/// it would let through what changed during the wait.
+// One thread: the steps below rely on it.
+#[tokio::test]
+async fn an_answer_is_admitted_only_once_it_holds_the_write_lock() {
+    let dir = Dir::new();
+    let (session, mut events) = open(&dir, "ask").await;
+    session.send(input("clean up")).await.unwrap();
+    until(&mut events, |o| o.server_request.is_some()).await;
+    let held = session.write_lock().lock_owned().await;
+    let asked = Arc::new(AtomicBool::new(false));
+    let (seen, write) = (Arc::clone(&asked), session.write_lock());
+    let admit: Admit = Box::new(move || {
+        seen.store(true, Ordering::SeqCst);
+        write.try_lock().is_err()
+    });
+    let mut resolving = session.resolve("cli-1", Decision { allow: true, ..Decision::default() }, admit);
+    assert!(futures::poll!(resolving.as_mut()).is_pending());
+    // The task of the answer gets as far as it can: to the lock.
+    for _ in 0..64 {
+        tokio::task::yield_now().await;
+    }
+    assert!(!asked.load(Ordering::SeqCst), "asked before the lock was held");
+    drop(held);
+    resolving.await.unwrap();
+    assert!(asked.load(Ordering::SeqCst));
+    session.mcp_status().await.unwrap();
+    assert_eq!(written(&dir, r#""behavior":"allow""#), 1);
     session.close(CloseReason::UserRequest).await.unwrap();
 }
 

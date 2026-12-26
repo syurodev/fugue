@@ -5,6 +5,7 @@
 use std::sync::atomic::Ordering;
 
 use fugue_platform::errcode::Code;
+use fugue_vendor_contract::{session_closed, turn_not_running};
 
 use super::approvals::{permission, reply};
 use super::*;
@@ -73,7 +74,7 @@ async fn one_vendor_id_open_in_two_turns_allows_neither() {
 async fn an_answer_that_cannot_be_written_to_a_running_session_closes_it() {
     let (host, session) = Host::working().await;
     let ticket = host.ask(permission("ask-1", "turn-1")).await;
-    host.vendor.resolve_fails.store(true, Ordering::SeqCst);
+    *host.vendor.resolve_fails.lock().unwrap() = Some(turn_not_running);
     host.approvals().answer(reply(&ticket, "answer-1", "answered", "allow")).await.unwrap();
     for _ in 0..1000 {
         if host.vendor.closes.load(Ordering::SeqCst) == 1 {
@@ -84,5 +85,21 @@ async fn an_answer_that_cannot_be_written_to_a_running_session_closes_it() {
     }
     assert_eq!(host.vendor.closes.load(Ordering::SeqCst), 1, "log={}", host.log());
     assert!(host.log().contains("was not written"));
+    host.stop().await;
+}
+
+/// The session ended while the answer was on its way: what closes it is what ended it, not a
+/// failure of this host. One thread: once the fake was asked, the relay has acted on its error
+/// before this runs again.
+#[tokio::test]
+async fn an_answer_that_finds_its_session_ended_leaves_the_close_to_the_session() {
+    let (host, session) = Host::working().await;
+    let ticket = host.ask(permission("ask-1", "turn-1")).await;
+    let live = host.service.live(&session).unwrap();
+    *host.vendor.resolve_fails.lock().unwrap() = Some(session_closed);
+    host.approvals().answer(reply(&ticket, "answer-1", "answered", "allow")).await.unwrap();
+    let asked = tokio::time::timeout(Duration::from_secs(30), host.vendor.resolved.notified()).await;
+    assert!(asked.is_ok(), "the answer was never written; log={}", host.log());
+    assert_eq!(live.close_requested(), None, "log={}", host.log());
     host.stop().await;
 }

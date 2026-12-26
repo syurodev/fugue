@@ -117,8 +117,8 @@ pub(super) struct Vendor {
     pub(super) control_fails: AtomicBool,
     /// The vendor says no turn runs when asked to cancel the queued messages.
     pub(super) cancel_refused: AtomicBool,
-    /// The answers of the user cannot be written, and the session runs on.
-    pub(super) resolve_fails: AtomicBool,
+    /// The error that the user's answers fail to be written with.
+    pub(super) resolve_fails: Mutex<Option<fn() -> Error>>,
     /// Holds an answer before it is asked whether it may be written.
     pub(super) answer_gate: Gate,
     /// How often the models were listed.

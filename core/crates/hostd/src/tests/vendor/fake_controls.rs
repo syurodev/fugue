@@ -18,8 +18,10 @@ impl FakeSession {
         async move {
             self.vendor.answer_gate.pass().await;
             let decision = if admit() { decision } else { Decision { failed: true, ..Decision::default() } };
-            if !decision.failed && self.vendor.resolve_fails.load(Ordering::SeqCst) {
-                return Err(turn_not_running());
+            let fails = *self.vendor.resolve_fails.lock().unwrap();
+            if let Some(fails) = fails.filter(|_| !decision.failed) {
+                self.vendor.resolved.notify_one();
+                return Err(fails());
             }
             self.vendor.decisions.lock().unwrap().push((request_id.to_owned(), decision.allow, decision.failed));
             self.vendor.answers.lock().unwrap().push(decision);
