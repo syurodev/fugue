@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"slices"
-	"strings"
 
 	vendorsv1 "github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1"
 )
@@ -13,23 +12,11 @@ import (
 
 const (
 	flagControls = "contract-controls-flag"
+	// mcpServer is the MCP server the controls name.
+	mcpServer = "docs"
 	// listingArg is in the argv of a model listing only.
 	listingArg = "--strict-mcp-config"
 )
-
-// contractControls is what each control request of the cases is answered with.
-var contractControls = map[string]string{
-	"set_model":              `{}`,
-	"apply_flag_settings":    `{}`,
-	"get_context_usage":      `{"model":"opus","totalTokens":10,"rawMaxTokens":100}`,
-	"mcp_status":             `{"mcpServers":[{"name":"fugue","status":"connected"}]}`,
-	"mcp_reconnect":          `{}`,
-	"mcp_toggle":             `{}`,
-	"mcp_authenticate":       `{"authUrl":"https://login.example/oauth","callbackExpected":true}`,
-	"mcp_oauth_callback_url": `{}`,
-	"stop_task":              `{}`,
-	"background_tasks":       `{"background":true}`,
-}
 
 type contractControlRequest struct {
 	ID      string `json:"request_id"`
@@ -53,19 +40,7 @@ func contractControlLine(args []string, line string, holding *bool, effort *stri
 	if json.Unmarshal([]byte(line), &request) != nil {
 		return false
 	}
-	subtype := request.Request.Subtype
-	body, ok := contractControls[subtype]
-	switch {
-	case listing && subtype == "initialize":
-		body, ok = `{"models":[{"value":"default","displayName":"Default","supportsEffort":true,`+
-			`"supportedEffortLevels":["low","medium","high","xhigh","max"]}]}`, true
-	case subtype == "set_permission_mode":
-		body, ok = `{"mode":`+strings.TrimSpace(quoted(request.Request.Mode))+`}`, true
-	case subtype == "get_settings":
-		body, ok = `{"applied":{"effort":`+quoted(*effort)+`}}`, true
-	case subtype == "interrupt" && request.Request.CancelQueued:
-		body, ok = `{"cancelled":["queued-1"],"still_queued":[]}`, true
-	}
+	body, ok := contractControlBody(&request, listing, *effort)
 	if !ok {
 		return false
 	}
@@ -74,12 +49,38 @@ func contractControlLine(args []string, line string, holding *bool, effort *stri
 	}
 	emitFailureUXLine(`{"type":"control_response","response":{"subtype":"success","request_id":` +
 		quoted(request.ID) + `,"response":` + body + `}}`)
-	if subtype == "interrupt" && *holding {
+	if request.Request.Subtype == "interrupt" && *holding {
 		*holding = false
 		emitFailureUXLine(`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"stopped",` +
 			`"stop_reason":"end_turn","num_turns":1,"session_id":"3f2504e0-4f89-41d3-9a0c-0305e82c3301"}`)
 	}
 	return true
+}
+
+// contractControlBody is what a control request of the cases is answered with.
+func contractControlBody(request *contractControlRequest, listing bool, effort string) (string, bool) {
+	switch request.Request.Subtype {
+	case "initialize":
+		return `{"models":[{"value":"default","displayName":"Default","supportsEffort":true,` +
+			`"supportedEffortLevels":["low","medium","high","xhigh","max"]}]}`, listing
+	case "set_permission_mode":
+		return `{"mode":` + quoted(request.Request.Mode) + `}`, true
+	case "get_settings":
+		return `{"applied":{"effort":` + quoted(effort) + `}}`, true
+	case "interrupt":
+		return `{"cancelled":["queued-1"],"still_queued":[]}`, request.Request.CancelQueued
+	case "get_context_usage":
+		return `{"model":"opus","totalTokens":10,"rawMaxTokens":100}`, true
+	case "mcp_status":
+		return `{"mcpServers":[{"name":"docs","status":"connected"}]}`, true
+	case "mcp_authenticate":
+		return `{"authUrl":"https://login.example/oauth","callbackExpected":true}`, true
+	case "background_tasks":
+		return `{"background":true}`, true
+	case "set_model", "apply_flag_settings", "mcp_reconnect", "mcp_toggle", "mcp_oauth_callback_url", "stop_task":
+		return `{}`, true
+	}
+	return "", false
 }
 
 // served stops the case when the last call was refused: two hosts that refuse a
@@ -130,7 +131,7 @@ func runVendorControlRefusals(h *contractHost) {
 		CommandId: "m2", SessionId: unknownSession, Model: "default",
 	})
 	contractCall(h, "effort of nobody", client.SetSessionEffort, &vendorsv1.SetSessionEffortRequest{
-		CommandId: "m3", SessionId: unknownSession, Effort: "high",
+		CommandId: "m3", SessionId: unknownSession, Effort: "low",
 	})
 	contractCall(h, "usage of nobody", client.GetContextUsage, &vendorsv1.GetContextUsageRequest{SessionId: unknownSession})
 	contractCall(h, "mcp of nobody", client.GetSessionMcpStatus, &vendorsv1.GetSessionMcpStatusRequest{SessionId: unknownSession})
@@ -178,7 +179,7 @@ func runVendorControls(h *contractHost) {
 	contractCall(h, "cancel one prompt", client.CancelQueuedPrompts, &vendorsv1.CancelQueuedPromptsRequest{
 		CommandId: "drop-2", SessionId: id, PromptId: "prompt-1",
 	})
-	h.served(contractCall(h, "send and hold", client.Send, &vendorsv1.SendRequest{CommandId: "send-1", SessionId: id, Text: contractHold}) == nil)
+	h.served(contractCall(h, "send and hold", client.Send, &vendorsv1.SendRequest{CommandId: "held-1", SessionId: id, Text: contractHold}) == nil)
 	h.served(steer("steer", "steer-1", "contract more") == nil)
 	steer("the same steer", "steer-1", "contract more")
 	steer("the same command for another message", "steer-1", "contract other")
@@ -187,7 +188,7 @@ func runVendorControls(h *contractHost) {
 	h.awaitState(client, "ready")
 	contractCall(h, "list", client.ListSessions, &vendorsv1.ListSessionsRequest{})
 	h.readSession(conn, "controlled", id)
-	h.served(contractCall(h, "close", client.CloseSession, &vendorsv1.CloseSessionRequest{CommandId: "close-1", SessionId: id}) == nil)
+	h.served(contractCall(h, "close", client.CloseSession, &vendorsv1.CloseSessionRequest{CommandId: "controls-close", SessionId: id}) == nil)
 	h.awaitState(client, "closed")
 	steer("steer when closed", "steer-2", "too late")
 	mode("mode when closed", "mode-2", "auto")
@@ -198,19 +199,19 @@ func (h *contractHost) runVendorMcp(client vendorServiceClient, id string) {
 	h.t.Helper()
 	h.served(contractCall(h, "mcp status", client.GetSessionMcpStatus, &vendorsv1.GetSessionMcpStatusRequest{SessionId: id}) == nil)
 	h.served(contractCall(h, "mcp reconnect", client.ReconnectSessionMcp, &vendorsv1.ReconnectSessionMcpRequest{
-		CommandId: "mcp-1", SessionId: id, Name: "fugue",
+		CommandId: "mcp-1", SessionId: id, Name: mcpServer,
 	}) == nil)
 	contractCall(h, "mcp reconnect of no name", client.ReconnectSessionMcp, &vendorsv1.ReconnectSessionMcpRequest{
 		CommandId: "mcp-0", SessionId: id,
 	})
 	h.served(contractCall(h, "mcp toggle", client.ToggleSessionMcp, &vendorsv1.ToggleSessionMcpRequest{
-		CommandId: "mcp-2", SessionId: id, Name: "fugue",
+		CommandId: "mcp-2", SessionId: id, Name: mcpServer,
 	}) == nil)
 	h.served(contractCall(h, "mcp authenticate", client.AuthenticateSessionMcp, &vendorsv1.AuthenticateSessionMcpRequest{
-		CommandId: "mcp-3", SessionId: id, Name: "fugue",
+		CommandId: "mcp-3", SessionId: id, Name: mcpServer,
 	}) == nil)
 	h.served(contractCall(h, "mcp callback", client.SubmitSessionMcpOAuthCallback, &vendorsv1.SubmitSessionMcpOAuthCallbackRequest{
-		CommandId: "mcp-4", SessionId: id, Name: "fugue", CallbackUrl: "http://localhost/callback?code=contract-code",
+		CommandId: "mcp-4", SessionId: id, Name: mcpServer, CallbackUrl: "http://localhost/callback?code=contract-code",
 	}) == nil)
 	h.served(contractCall(h, "stop task", client.StopSessionTask, &vendorsv1.StopSessionTaskRequest{
 		CommandId: "task-1", SessionId: id, TaskId: "bg-1",
