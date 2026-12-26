@@ -16,6 +16,7 @@ use tokio_util::sync::CancellationToken;
 use super::events::Cursor;
 use super::shared::{detached, lock, Phase, Shared};
 use super::start::{begin_stop, ClaudeSession};
+use crate::normalizer::grant::ACCEPT_EDITS;
 use crate::{capability, control_request, user_message, ControlRequest, INTERRUPT_ID_PREFIX};
 
 /// How long a turn has to end after an interrupt before the session is stopped.
@@ -130,7 +131,7 @@ async fn interrupt(shared: Arc<Shared>, turn: TurnRef) -> Result<(), Error> {
 
 /// Writes the user's decision on a pending request, at most once.
 async fn resolve(shared: Arc<Shared>, request_id: String, decision: Decision) -> Result<(), Error> {
-    let (line, echo) = {
+    let (line, echo, edits) = {
         let mut state = shared.state();
         if state.phase == Phase::Closed {
             return Err(state.closed_error());
@@ -142,17 +143,24 @@ async fn resolve(shared: Arc<Shared>, request_id: String, decision: Decision) ->
             return Err(Error::new(Code::FailedPrecondition, "claude control request is not pending"));
         }
         state.answered.insert(&request_id);
-        let line = lock(&shared.normalizer).control_answer(&request_id, &decision)?;
+        let mut normalizer = lock(&shared.normalizer);
+        // The CLI changes its mode on this answer and says so only later, if at all.
+        let allows = decision.allow && decision.allow_session && !decision.failed && !decision.cancelled;
+        let edits = allows && normalizer.grants_edits(&request_id);
+        let line = normalizer.control_answer(&request_id, &decision)?;
         // The CLI echoes an accepted answer and not an error answer.
         let echo = (!decision.failed && !decision.cancelled).then(CancellationToken::new);
         if let Some(echo) = &echo {
             state.echoes.insert(request_id.clone(), echo.clone());
         }
-        (line, echo)
+        (line, echo, edits)
     };
     if let Err(error) = shared.write_line(line).await {
         shared.state().echoes.remove(&request_id);
         return Err(error);
+    }
+    if edits {
+        ACCEPT_EDITS.clone_into(&mut shared.state().mode);
     }
     if let Some(echo) = echo {
         tokio::spawn(watch_echo(shared, request_id, echo));

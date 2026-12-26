@@ -545,7 +545,12 @@ Changed (the CLI's output is untrusted; each of these is stricter than Go or fix
   with it is the host port's requirement (hold it in memory only, never store or log it).
 - A request that reuses an id forgets what the earlier request left (suggestions, questions). Go keeps them, so an answer
   could carry another request's `updatedPermissions`.
-- `permission_suggestions: null` offers no session grant; Go offers one whose answer then grants nothing.
+- `permission_suggestions` are read into a closed set: `addRules` that allow, `addDirectories`, `setMode` to
+  `acceptEdits`; the destination is always the session, and what is sent is built from what was read. The option's text
+  names every effect. No session grant is offered when anything else is in them (`null` and `[]` included), a rule covers
+  a whole tool that runs or changes something, a path or directory is `/`, the home directory, above it or above the
+  working directory, a directory is not an existing canonical one, or the words do not fit 256 bytes. Go sends the
+  vendor's list back with the destination forced and shows one fixed sentence.
 - A link of a notice is kept only as a plain `https` address with an ASCII host and no user info.
 - A stored plan keeps its revision (Go records the update and keeps the old row).
 - The announced command list is not edited afterwards; Go's `system/init` observation shares it and a later frame changes it.
@@ -781,10 +786,11 @@ Differences from the Go host:
 - `CancelSessionQueued` ends the open requests of the turn at once, as a stop does; the vendor is told the request failed.
   The Go host leaves them answerable until the turn ends. After a cancel the vendor refused, the turn can ask again.
 - As in the Go host, a mode, model or effort change and a steer leave an open request as it is: an allow still allows the
-  one call that was shown, and `allow_session` carries the rules Claude suggested when it asked.
+  one call that was shown, and `allow_session` grants what the card named when the request was asked.
 - A Claude request has no deadline, so nothing of a vendor's expires; the timer serves the requests that have one.
-- `allow_session` applies the permission rules Claude itself suggests, for the session, as the Go host does; the card says
-  so.
+- `allow_session` grants only what the Claude adapter could read whole and name on the card (ADR 0015, "A grant for the
+  session"); the journal records those words. An answer that may set the permission mode waits its turn behind the mode
+  changes, and the mode the vendor then has is recorded.
 
 ## `internal/snapshot` and the turn diff of `internal/app` to `core/crates/snapshot` (FUG-622)
 

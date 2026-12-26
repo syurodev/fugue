@@ -7,6 +7,7 @@ use fugue_vendor_contract::Decision;
 use serde::Serialize;
 use serde_json::value::RawValue;
 
+use super::grant::{Grant, Update};
 use super::inbound::Ask;
 
 #[derive(Serialize)]
@@ -55,10 +56,10 @@ struct AskInput<'a> {
 }
 
 #[derive(Serialize)]
-struct Scoped {
+struct Scoped<'a> {
     behavior: &'static str,
     #[serde(rename = "updatedPermissions")]
-    updated_permissions: Vec<BTreeMap<String, Box<RawValue>>>,
+    updated_permissions: &'a [Update],
 }
 
 fn internal() -> Error {
@@ -68,25 +69,6 @@ fn internal() -> Error {
 fn raw(value: &impl Serialize) -> Result<Box<RawValue>, Error> {
     let bytes = crate::outbound::encode(value)?;
     String::from_utf8(bytes).ok().and_then(|text| RawValue::from_string(text).ok()).ok_or_else(internal)
-}
-
-/// The vendor's suggestions with every update scoped to this session, so nothing lands in a
-/// settings file; `None` without readable ones.
-fn scoped(suggestions: &str) -> Result<Option<Box<RawValue>>, Error> {
-    let Ok(updates) = serde_json::from_str::<Vec<Option<BTreeMap<String, Box<RawValue>>>>>(suggestions) else { return Ok(None) };
-    if updates.is_empty() {
-        return Ok(None);
-    }
-    let destination = raw(&"session")?;
-    let updated_permissions = updates
-        .into_iter()
-        .flatten()
-        .map(|mut update| {
-            update.insert("destination".to_owned(), destination.clone());
-            update
-        })
-        .collect();
-    raw(&Scoped { behavior: "allow", updated_permissions }).map(Some)
 }
 
 fn ask_payload(ask: &Ask, answers: &BTreeMap<String, Vec<String>>) -> Result<Box<RawValue>, Error> {
@@ -100,7 +82,7 @@ fn ask_payload(ask: &Ask, answers: &BTreeMap<String, Vec<String>>) -> Result<Box
     raw(&AskAllow { behavior: "allow", updated_input: AskInput { questions, answers: by_text } })
 }
 
-pub(super) fn answer(id: &str, decision: &Decision, suggestions: Option<&str>, ask: Option<&Ask>) -> Result<Vec<u8>, Error> {
+pub(super) fn answer(id: &str, decision: &Decision, grant: Option<&Grant>, ask: Option<&Ask>) -> Result<Vec<u8>, Error> {
     let failed = |error| Ok::<_, Error>(("error", error, None));
     let success = |payload| Ok::<_, Error>(("success", "", Some(payload)));
     let allow = || raw(&Behavior { behavior: "allow", answers: None, message: None });
@@ -116,8 +98,8 @@ pub(super) fn answer(id: &str, decision: &Decision, suggestions: Option<&str>, a
     } else if !decision.answers.is_empty() {
         success(raw(&Behavior { behavior: "allow", answers: Some(&decision.answers), message: None })?)?
     } else if decision.allow_session {
-        success(match suggestions.map(scoped).transpose()?.flatten() {
-            Some(payload) => payload,
+        success(match grant {
+            Some(grant) => raw(&Scoped { behavior: "allow", updated_permissions: &grant.updates })?,
             None => allow()?,
         })?
     } else {

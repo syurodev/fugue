@@ -70,6 +70,37 @@ fn prune(value: &mut Value) {
     }
 }
 
+/// Where this adapter is stricter than the Go host (ADR 0015): the Go output of one scenario is
+/// rewritten, and every rewrite has to find what it replaces.
+fn go_defects(name: &str, requests: &mut Value) {
+    let hint = "Allow for this session, per the vendor's own suggestion";
+    // How many session grants of the Go host name what they grant, and how many it offers for
+    // suggestions that grant nothing.
+    let (grants, empty) = match name {
+        "permission" => (2, 1),
+        "cancel" => (1, 0),
+        _ => (0, 0),
+    };
+    let (mut named, mut dropped) = (0, 0);
+    for request in requests.as_array_mut().into_iter().flatten() {
+        let nothing = request["RequestID"] == "c3";
+        if let Some(options) = request.get_mut("OptionDetails").and_then(Value::as_array_mut) {
+            for option in options.iter_mut() {
+                if option["kind"] == hint && !nothing {
+                    option["kind"] = json!("This session: Bash(ls:*)");
+                    named += 1;
+                }
+            }
+            if nothing {
+                options.retain(|option| option["id"] != "allow_session");
+                request["Options"] = json!(["allow", "deny"]);
+                dropped += 1;
+            }
+        }
+    }
+    assert_eq!((named, dropped), (grants, empty), "{name}: the session grants of the Go host");
+}
+
 #[test]
 fn scenarios_normalize_and_answer_as_go_does() {
     let vectors = vectors();
@@ -102,9 +133,11 @@ fn scenarios_normalize_and_answer_as_go_does() {
                 json!(String::from_utf8(n.control_answer(&a.request_id, &decision).unwrap()).unwrap())
             })
             .collect();
+        let mut expected = scenario["requests"].clone();
+        go_defects(name, &mut expected);
         let mut pairs = [
             ("steps", scenario["steps"].clone(), Value::Array(got)),
-            ("requests", scenario["requests"].clone(), Value::Array(requests)),
+            ("requests", expected, Value::Array(requests)),
             ("wrote", scenario["wrote"].clone(), Value::Array(wrote)),
         ];
         for (what, want, got) in &mut pairs {

@@ -8,6 +8,7 @@ use crate::Normalizer;
 
 mod controls;
 mod golden;
+mod grant;
 mod launch;
 mod parity;
 mod review;

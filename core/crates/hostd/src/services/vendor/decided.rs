@@ -8,10 +8,12 @@ use fugue_vendor_contract::ServerRequest;
 use fugue_vendorstore::{Event, Item, ItemMetadata};
 use futures::future::BoxFuture;
 use futures::FutureExt;
+use tokio::sync::OwnedMutexGuard;
 
 use super::actor::Actor;
 use super::failure::Failed;
-use super::live::{Command, Live};
+use super::line::Line;
+use super::live::{Change, Command, Live};
 use super::ports::{AnswerGate, Asking, Decided};
 use crate::config::LogLevel;
 
@@ -31,6 +33,15 @@ impl AnswerGate for Live {
 
     fn record(&self, turn_id: String, decided: Decided) -> BoxFuture<'_, bool> {
         async move { matches!(self.call(|reply| Command::Decided { turn: turn_id, decided, reply }).await, Some(Ok(()))) }.boxed()
+    }
+
+    fn mode_line(&self) -> BoxFuture<'_, OwnedMutexGuard<()>> {
+        self.lines.of(Line::Mode).lock_owned().boxed()
+    }
+
+    fn record_mode(&self) -> BoxFuture<'_, ()> {
+        // A failed record faults the session, which says so itself.
+        async move { drop(self.call(|reply| Command::Record { change: Change::Mode, reply }).await) }.boxed()
     }
 }
 

@@ -3,6 +3,7 @@
 //! answers keyed by question text.
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 use fugue_platform::errcode::Error;
 use fugue_transcript::Redactor;
@@ -12,6 +13,7 @@ use fugue_vendor_contract::{
 use serde_json::value::RawValue;
 
 use super::answer::answer;
+use super::grant::{Grant, Places};
 use super::{Frame, Normalizer};
 use crate::limits::{prefix, safe_id, MAX_ID_BYTES, MAX_INBOUND};
 use crate::redact::{cut, mask};
@@ -22,7 +24,6 @@ use crate::wire::{self, Obj, Read};
 const MAX_DETAIL_BYTES: usize = 32 << 10;
 const MAX_QUESTIONS: usize = 4;
 const MAX_OPTIONS: usize = 20;
-const SESSION_HINT: &str = "Allow for this session, per the vendor's own suggestion";
 
 /// What the answer of one AskUserQuestion needs.
 pub(super) struct Ask {
@@ -34,19 +35,20 @@ pub(super) struct Ask {
 }
 
 pub(super) struct Inbound {
-    suggestions: Recent<String>,
+    grants: Recent<Grant>,
     asks: Recent<Ask>,
+    places: Places,
 }
 
 impl Default for Inbound {
     fn default() -> Self {
-        Self { suggestions: Recent::new(MAX_INBOUND), asks: Recent::new(MAX_INBOUND) }
+        Self { grants: Recent::new(MAX_INBOUND), asks: Recent::new(MAX_INBOUND), places: Places::default() }
     }
 }
 
 impl Inbound {
     pub(super) fn forget(&mut self, id: &str) {
-        self.suggestions.take(id);
+        self.grants.take(id);
         self.asks.take(id);
     }
 }
@@ -233,13 +235,16 @@ impl Normalizer {
                 self.inbound.asks.insert(&request.id, ask);
             }
         }
-        // Without readable suggestions there is no session grant to offer.
-        let suggestions = detail(request.suggestions).filter(|s| s != "{}");
+        // A grant is offered only when all of it can be read and named on the card.
+        let grant = (!request.interactive)
+            .then(|| detail(request.suggestions))
+            .flatten()
+            .and_then(|suggested| Grant::read(&suggested, &self.inbound.places, self.redactor.as_ref()));
         let option = |id: &str, name: &str, kind: &str| RequestOption { id: id.to_owned(), name: name.to_owned(), kind: kind.to_owned() };
         let mut options = vec![option("allow", "Allow", ""), option("deny", "Deny", "")];
-        if let Some(suggestions) = suggestions {
-            options.insert(1, option("allow_session", "Allow for session", SESSION_HINT));
-            self.inbound.suggestions.insert(&request.id, suggestions);
+        if let Some(grant) = grant {
+            options.insert(1, option("allow_session", "Allow for session", &grant.words));
+            self.inbound.grants.insert(&request.id, grant);
         }
         let allow_free_text = !card_questions.is_empty();
         let mut card = self.card(request, "can_use_tool", kind, &summary, subject);
@@ -253,20 +258,31 @@ impl Normalizer {
     /// The `control_response` line of the user's decision. What was remembered of the request is
     /// consumed, so the caller must refuse a second answer itself.
     pub fn control_answer(&mut self, request_id: &str, decision: &Decision) -> Result<Vec<u8>, Error> {
-        let suggestions = self.inbound.suggestions.take(request_id);
+        let grant = self.inbound.grants.take(request_id);
         let ask = self.inbound.asks.take(request_id);
-        answer(request_id, decision, suggestions.as_deref(), ask.as_ref())
+        answer(request_id, decision, grant.as_ref(), ask.as_ref())
+    }
+
+    /// Where the session works: what a grant may not reach past.
+    pub(crate) fn set_places(&mut self, workspace: &Path, home: Option<&Path>) {
+        self.inbound.places = Places::new(workspace, home);
+    }
+
+    /// Whether allowing this request for the session changes the permission mode to
+    /// `acceptEdits`. Asked before [`Normalizer::control_answer`].
+    pub(crate) fn grants_edits(&mut self, request_id: &str) -> bool {
+        self.inbound.grants.get_mut(request_id).is_some_and(|grant| grant.accepts_edits)
     }
 
     /// Releases the unanswered requests and the nested ownership links when the session closes.
     pub fn close(&mut self) {
-        self.inbound.suggestions.clear();
+        self.inbound.grants.clear();
         self.inbound.asks.clear();
         self.subagents.forget_links();
     }
 
     /// The unanswered permission requests remembered, and questions.
     pub fn pending_requests(&self) -> (usize, usize) {
-        (self.inbound.suggestions.len(), self.inbound.asks.len())
+        (self.inbound.grants.len(), self.inbound.asks.len())
     }
 }

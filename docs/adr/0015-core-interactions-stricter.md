@@ -41,6 +41,27 @@ read differently from what runs. The Go host is frozen.
 - An option whose label is blank, or reads as another's (invisible characters, composed form and blanks aside), is
   refused. An option chosen twice in one answer is refused.
 
+### A grant for the session
+
+"Allow for session" hands the vendor permission updates that then run with no card, so it grants what the card says
+and nothing else:
+
+- The vendor's suggestions are read into a closed type: rules that allow, added directories and the mode `acceptEdits`.
+  The destination is the session. What is sent is built from what was read; nothing is passed through.
+- Every effect is in the option's text, so it is part of what identifies the request and of the recorded decision.
+- Anything unknown, a removed or denying rule, another mode, a whole-tool rule for a tool that runs or changes
+  something, a path or directory of `/`, the home directory or above the working directory, or words that do not fit
+  untruncated: no session grant. Allowing once stays.
+- The mode the grant set is recorded like any mode change.
+
+### Defects of the Go host
+
+Found by the review of the port; it keeps them, being frozen.
+
+- It sends Claude's `permission_suggestions` back with only the destination forced, behind one fixed sentence: a
+  suggestion can turn the permission checks off, open any directory, allow all of `Bash` or remove a deny rule, and the
+  card shows none of it.
+
 ### Cards
 
 - A run of 8 or more line breaks, or of 80 or more blanks on a line, is written as `\u{A*500}` or `\u{20*400}`, spaces

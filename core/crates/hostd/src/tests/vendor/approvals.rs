@@ -10,6 +10,7 @@ use fugue_vendor_contract::{
 
 use futures::future::BoxFuture;
 use futures::FutureExt;
+use tokio::sync::OwnedMutexGuard;
 
 use super::*;
 use crate::services::interaction::{Given, Ports as ApprovalPorts, Reply};
@@ -321,6 +322,14 @@ impl AnswerGate for EndsOnRecord {
             true
         }
         .boxed()
+    }
+
+    fn mode_line(&self) -> BoxFuture<'_, OwnedMutexGuard<()>> {
+        Arc::new(tokio::sync::Mutex::new(())).lock_owned().boxed()
+    }
+
+    fn record_mode(&self) -> BoxFuture<'_, ()> {
+        async {}.boxed()
     }
 }
 

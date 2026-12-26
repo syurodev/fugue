@@ -130,8 +130,12 @@ fn state_stays_bounded_under_a_flood() {
         feed(
             &mut n,
             &json!({"type":"control_request","request_id":format!("r{i}"),"request":{"subtype":"can_use_tool",
-            "tool_name":"AskUserQuestion","requires_user_interaction":true,"permission_suggestions":[{}],
-            "input":{"questions":[{"question":"q"}]}}}),
+            "tool_name":"AskUserQuestion","requires_user_interaction":true,"input":{"questions":[{"question":"q"}]}}}),
+        );
+        feed(
+            &mut n,
+            &json!({"type":"control_request","request_id":format!("g{i}"),"request":{"subtype":"can_use_tool","tool_name":"Read",
+            "input":{},"permission_suggestions":[{"type":"addRules","behavior":"allow","rules":[{"toolName":"Read"}]}]}}),
         );
     }
     let [items, runs, links, events, counters] = n.tracked_counts();

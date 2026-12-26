@@ -9,6 +9,7 @@ use fugue_transcript::{Content, TurnDiffMetadata, TURN_DIFF_UNAVAILABLE};
 use fugue_vendor_contract::{ServerRequest, Session};
 use futures::future::BoxFuture;
 use futures::FutureExt;
+use tokio::sync::OwnedMutexGuard;
 
 /// The difference a turn made in its working directory, and the baseline it is taken against.
 pub(crate) trait TurnSnapshots: Send + Sync {
@@ -75,6 +76,11 @@ pub(crate) trait AnswerGate: Send + Sync {
     fn open(&self, turn_id: &str) -> bool;
     /// Writes the user's decision to the session's journal; false when it was not written.
     fn record(&self, turn_id: String, decided: Decided) -> BoxFuture<'_, bool>;
+    /// Holds the session's line of permission mode changes. An answer that may change the mode is
+    /// written and recorded while it is held, so no other change comes between.
+    fn mode_line(&self) -> BoxFuture<'_, OwnedMutexGuard<()>>;
+    /// Records the mode the vendor has now.
+    fn record_mode(&self) -> BoxFuture<'_, ()>;
 }
 
 /// The journal's record of one decision. `payload` is content: the store seals it.

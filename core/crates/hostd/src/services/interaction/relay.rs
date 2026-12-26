@@ -54,6 +54,9 @@ struct Body<'a> {
     decision: &'a str,
     #[serde(skip_serializing_if = "str::is_empty")]
     note: &'a str,
+    /// What a grant for the session covers, as the card said it.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    grant: &'a str,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     answers: BTreeMap<&'a str, &'a Vec<String>>,
 }
@@ -237,12 +240,20 @@ impl Approvals {
         }
         self.waiters.end(&asked.request_id);
         let decision = self.decide(&asked).await;
+        // A grant for the session may change the permission mode.
+        let line = match &decision {
+            Some(decision) if decision.allow_session => Some(asked.gate.mode_line().await),
+            _ => None,
+        };
         // Again, with nothing awaited before the write: a stop, a lock or the end of the turn that
         // came meanwhile holds the answer back. The session forgets a stop when its turn ends,
         // which the owner does not.
         let open = || self.unlocked() && asked.gate.open(&asked.turn_id) && !self.owner.turn_cancelled(&asked.session_id, &asked.turn_id);
         let decision = decision.filter(|_| open()).unwrap_or_else(failed);
-        let _ = asked.session.resolve(&asked.vendor_id, decision).await;
+        let written = asked.session.resolve(&asked.vendor_id, decision).await.is_ok();
+        if written && line.is_some() {
+            asked.gate.record_mode().await;
+        }
     }
 
     /// The user's decision, taken once and recorded; `None` when there is none to deliver.
@@ -260,12 +271,14 @@ impl Approvals {
                 asked.session_id, asked.vendor_id, asked.method
             ),
         );
+        let grant = ticket.request.options.iter().find(|option| option.id == ALLOW_SESSION).filter(|_| decision.allow_session);
         let body = Body {
             operation_id: &asked.operation_id,
             method: &asked.method,
             request_id: &asked.vendor_id,
             decision: &label,
             note: &note,
+            grant: grant.map_or("", |option| option.description.as_str()),
             answers: decision.answers.iter().filter(|(id, _)| !asked.secret.contains(id)).map(|(id, v)| (id.as_str(), v)).collect(),
         };
         let payload = Secret::new(go_json(&body));

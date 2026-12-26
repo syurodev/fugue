@@ -1,5 +1,6 @@
 //! Spawning a session process, the handshake and the stop.
 
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -94,6 +95,8 @@ impl ClaudeSession {
 
         let mut normalizer = Normalizer::new(&spec.session_id, Arc::clone(&config.redactor));
         normalizer.seed_subagents(&spec.subagents);
+        let home = config.host_env.iter().find(|(name, _)| name == "HOME").map(|(_, value)| Path::new(value));
+        normalizer.set_places(&spec.cwd, home);
         let (send, receive) = mpsc::channel(EVENT_BUFFER);
         let state = State { effort: spec.effort.clone(), ..State::default() };
         let shared = Arc::new(Shared::new(

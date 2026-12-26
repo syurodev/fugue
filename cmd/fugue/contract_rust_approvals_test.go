@@ -116,6 +116,45 @@ func approvalCases() []contractCase {
 	}
 }
 
+// The card of fugue-hostd names what a grant for the session gives, where the
+// Go host shows one fixed sentence (ADR 0015).
+var contractGrants = map[string]string{
+	probeGoHost:   "Allow for this session, per the vendor's own suggestion",
+	probeRustHost: "This session: Bash(rm:*)",
+}
+
+// spellGrant writes the grant of each host one way in what the case showed, so
+// that the rest of each card is still compared.
+func (h *contractHost) spellGrant() {
+	h.t.Helper()
+	found := 0
+	var walk func(any) any
+	walk = func(v any) any {
+		switch value := v.(type) {
+		case map[string]any:
+			for name, inner := range value {
+				value[name] = walk(inner)
+			}
+		case []any:
+			for i, inner := range value {
+				value[i] = walk(inner)
+			}
+		case string:
+			if value == contractGrants[h.kind] {
+				found++
+				return "<the session grant>"
+			}
+		}
+		return v
+	}
+	for i := range h.seen {
+		h.seen[i].Value = walk(h.seen[i].Value)
+	}
+	if found == 0 {
+		h.t.Fatalf("the %s host never showed the session grant %q", h.kind, contractGrants[h.kind])
+	}
+}
+
 // approvalRig is one app window with a session that can ask.
 type approvalRig struct {
 	h        *contractHost
@@ -244,6 +283,7 @@ func runApprovals(h *contractHost) {
 
 	contractCall(h, "nothing left", r.client.ListPending, &interactionv1.ListPendingRequest{})
 	h.readSession(r.conn, "after", r.session)
+	h.spellGrant()
 }
 
 func runUnanswered(h *contractHost) {
@@ -265,6 +305,7 @@ func runUnanswered(h *contractHost) {
 	contractCall(h, "unlock again", vaults.Unlock, unlockWith(cheapvault.MasterPassword))
 	h.awaitState(r.vendors, "ready")
 	r.late("lock", host, asked.GetRequestId())
+	h.spellGrant()
 }
 
 // late answers a request that has ended.
@@ -295,6 +336,8 @@ func approvalsView(t *testing.T, dataDir string) any {
 		}
 		return []byte(strings.Join(parts, ":"))
 	})
+	// Only fugue-hostd records what a grant for the session covers (ADR 0015).
+	spelled = bytes.ReplaceAll(spelled, []byte(`,\"grant\":\"`+contractGrants[probeRustHost]+`\"`), nil)
 	view, err := decodeJSON(spelled)
 	if err != nil {
 		t.Fatal(err)

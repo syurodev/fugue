@@ -1,5 +1,6 @@
 //! The session controls while a request of the vendor waits: a cancel of the queued messages
-//! ends it as a stop does; a mode change and a steer leave it to the user.
+//! ends it as a stop does; a mode change and a steer leave it to the user. A grant for the session is in line with the mode
+//! changes.
 
 use fugue_platform::errcode::Code;
 
@@ -67,5 +68,58 @@ async fn a_mode_change_and_a_steer_leave_an_open_request_to_the_user() {
     // The answer is still about the call that was shown.
     host.approvals().answer(reply(&ticket, "answer-1", "answered", "allow")).await.unwrap();
     assert_eq!(host.answered(1).await, [("ask-1".to_owned(), true, false)]);
+    host.stop().await;
+}
+
+/// The mode the journal records for the session.
+async fn recorded_mode(host: &Host, session: &str) -> String {
+    host.transcripts.records().snapshot(session).await.unwrap().permission_mode
+}
+
+/// Lets what waits for the actor or the store get as far as it can.
+async fn settle(host: &Host, session: &str) {
+    for _ in 0..4 {
+        host.state(session).await;
+        run_others().await;
+    }
+}
+
+// One thread: the steps below rely on it.
+#[tokio::test]
+async fn a_grant_for_the_session_waits_for_the_mode_change_before_it() {
+    let (host, session) = Host::working().await;
+    let ticket = host.ask(permission("ask-1", "turn-1")).await;
+    host.vendor.control_gate.hold();
+    let (service, id) = (Arc::clone(&host.service), session.clone());
+    let switch = tokio::spawn(async move { service.set_mode_command("plan", &id, "plan").await });
+    host.vendor.control_gate.entered.notified().await;
+    host.approvals().answer(reply(&ticket, "answer-1", "answered", "allow_session")).await.unwrap();
+    settle(&host, &session).await;
+    assert!(host.vendor.decisions.lock().unwrap().is_empty(), "the grant overtook the mode change");
+    host.vendor.control_gate.release();
+    switch.await.unwrap().unwrap();
+    assert_eq!(host.answered(1).await, [("ask-1".to_owned(), true, false)]);
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_mode_a_session_grant_set_is_recorded_and_the_journal_says_what_was_granted() {
+    let (host, session) = Host::working().await;
+    let ticket = host.ask(permission("ask-1", "turn-1")).await;
+    // What the CLI has once it was told of the grant.
+    "acceptEdits".clone_into(&mut host.vendor.mode.lock().unwrap());
+    assert_eq!(recorded_mode(&host, &session).await, "");
+    host.approvals().answer(reply(&ticket, "answer-1", "answered", "allow_session")).await.unwrap();
+    host.answered(1).await;
+    for _ in 0..1000 {
+        if recorded_mode(&host, &session).await == "acceptEdits" {
+            break;
+        }
+        settle(&host, &session).await;
+    }
+    assert_eq!(recorded_mode(&host, &session).await, "acceptEdits");
+    let recorded = host.decisions_recorded(&session).await;
+    // The fake vendor words its options with their ids.
+    assert!(host.sealed(&session, &recorded[0]).await.contains(r#""grant":"allow_session""#));
     host.stop().await;
 }
