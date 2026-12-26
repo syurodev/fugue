@@ -306,6 +306,8 @@ impl SubagentsSlotView {
         .with_list_style(gpui::StyleRefinement::default().pb(px(16.0)).px(px(GUTTER)))
         .with_row_style(gpui::StyleRefinement::default().pb(px(0.0)))
         .with_bottom_fade(t.canvas_bg)
+        // The host words the button of this slot, so it is drawn below; the Kit's own stands in when there are no words.
+        .jump_button(wording.jump_to_latest_label.is_empty())
         .with_jump_button_renderer(ui_kit::over_rows);
 
         let jump = (row_count > 0 && scrolled_up && !wording.jump_to_latest_label.is_empty()).then(|| {
@@ -319,6 +321,12 @@ impl SubagentsSlotView {
                 cx,
             );
             let button = button.on_click(move |_, _, cx| jump_store.update(cx, |s, cx| s.jump_to_latest(cx)));
+            // The dot says that the run goes on below, and the tooltip says it in the host's words.
+            let button = if run.is_active() {
+                button.child(running_dot(cx).debug_selector(|| "running-below".into())).tooltip(run.phase_label.clone())
+            } else {
+                button
+            };
             div().absolute().bottom_3().right_4().child(ui_kit::over_rows(button))
         });
 

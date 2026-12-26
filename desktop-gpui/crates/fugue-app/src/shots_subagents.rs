@@ -14,6 +14,7 @@ use ui_kit::Tokens;
 pub(crate) fn run(cx: &mut VisualTestAppContext, dir: &Path, suffix: &str) {
     capture_header_and_list(cx, &dir.join(format!("subagents-header-and-list-{suffix}.png")));
     capture_detail(cx, &dir.join(format!("subagents-detail-{suffix}.png")));
+    capture_jump(cx, &dir.join(format!("subagents-jump-{suffix}.png")));
     capture_fold(cx, &dir.join(format!("subagents-main-fold-{suffix}.png")));
     capture_empty_locked(cx, &dir.join(format!("subagents-empty-locked-{suffix}.png")));
 }
@@ -65,6 +66,23 @@ fn capture_detail(cx: &mut VisualTestAppContext, path: &Path) {
         cx.new(|cx| Root::new(view, window, cx))
     });
     save(cx, opened, path, "subagents-detail");
+}
+
+/// A reader at the start of a running subagent's rows, with "Jump to latest" over them.
+fn capture_jump(cx: &mut VisualTestAppContext, path: &Path) {
+    let opened = cx.open_offscreen_window(size(px(760.0), px(260.0)), |window, cx| {
+        let (store, tr) = subagents_store_scene(SubagentsScene::Detail, cx);
+        let scroller = store.read(cx).scroller().clone();
+        scroller.update(cx, |s, cx| s.scroll_to_item(0, cx));
+        let view = cx.new(|cx| SubagentsSlotView::new(store, tr, |_, _| {}, cx));
+        cx.new(|cx| Root::new(view, window, cx))
+    });
+    // How far the rows reach is known after the first draw, and the button shows in the next.
+    if let Ok(handle) = &opened {
+        cx.run_until_parked();
+        let _ = cx.update_window((*handle).into(), |_, window, _| window.refresh());
+    }
+    save(cx, opened, path, "subagents-jump");
 }
 
 fn capture_fold(cx: &mut VisualTestAppContext, path: &Path) {
