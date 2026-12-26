@@ -59,7 +59,7 @@ impl Adapter for Fake {
                 }
                 Answer::Fails(code) => return Err(Error::new(*code, "the CLI refused")),
             }
-            Ok(Probe { path: "claude".into(), version: "1".to_owned(), login, capability: Default::default() })
+            Ok(Probe { path: "claude".into(), version: "1".to_owned(), login, own_sign_in: true, capability: Default::default() })
         })
     }
 

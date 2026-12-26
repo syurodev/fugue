@@ -1,6 +1,7 @@
 //! A vendor that does what a test tells it: the adapter, its session and its observations. No
 //! process is started and no model is asked.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -110,6 +111,14 @@ pub(super) struct Vendor {
     pub(super) listed_homes: Mutex<Vec<String>>,
     /// The login of the machine's own account is under way.
     pub(super) login_under_way: AtomicBool,
+    /// A key or a helper signs the vendor in, or it does not say what does.
+    pub(super) borrowed: AtomicBool,
+    /// A probe of a login was told to stop.
+    pub(super) probe_canceled: AtomicBool,
+    /// The listing of one home, where it is not `models`.
+    pub(super) models_of: Mutex<HashMap<String, Vec<Model>>>,
+    /// The next model listing panics.
+    pub(super) listing_panics: AtomicBool,
 }
 
 impl Vendor {
@@ -197,20 +206,29 @@ impl Adapter for FakeAdapter {
         let failed = self.0.listing_fails.load(Ordering::SeqCst);
         async move {
             self.0.listing_gate.pass().await;
+            assert!(!self.0.listing_panics.swap(false, Ordering::SeqCst), "a listing that panics");
             if failed {
                 return Err(Error::new(Code::Internal, "the model secret-model-name is broken"));
             }
-            Ok(self.0.models.lock().unwrap().clone())
+            let own = self.0.models_of.lock().unwrap().get(&home.config_dir).cloned();
+            Ok(own.unwrap_or_else(|| self.0.models.lock().unwrap().clone()))
         }
         .boxed()
     }
 
-    fn probe<'a>(&'a self, home: &'a AccountHome, _cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Probe, Error>> {
+    fn probe<'a>(&'a self, home: &'a AccountHome, cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Probe, Error>> {
         self.0.probed.lock().unwrap().push(home.config_dir.clone());
-        async {
-            self.0.login_gate.pass().await;
+        async move {
+            tokio::select! {
+                () = self.0.login_gate.pass() => {}
+                () = cancel.cancelled() => {
+                    self.0.probe_canceled.store(true, Ordering::SeqCst);
+                    return Err(Error::new(Code::Canceled, "the probe was canceled"));
+                }
+            }
             let login = *self.0.login.lock().unwrap();
-            Ok(Probe { capability: fugue_claude::capability(), login, ..Probe::default() })
+            let own_sign_in = login == LoginState::LoggedIn && !self.0.borrowed.load(Ordering::SeqCst);
+            Ok(Probe { capability: fugue_claude::capability(), login, own_sign_in, ..Probe::default() })
         }
         .boxed()
     }

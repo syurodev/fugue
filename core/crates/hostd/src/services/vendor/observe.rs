@@ -20,13 +20,20 @@ const VENDOR_TURN: &str = "vendor-";
 
 impl Actor {
     /// Tells the session's account what was seen of its quota and its sign-in, before anything is
-    /// stored, so that a storage failure loses neither.
-    fn observe_account(&self, observation: &Observation) {
+    /// stored, so that a storage failure loses neither. A turn that ran to its end without a
+    /// refused sign-in says that the account is signed in.
+    fn observe_account(&mut self, observation: &Observation) {
         let (accounts, vendor, account) = (&self.host.accounts, &self.info.vendor, &self.info.account_id);
         if let Some(limit) = &observation.quota {
             accounts.observe_quota(vendor, account, limit);
         }
-        accounts.observe_failure(vendor, account, observation.account_failure());
+        let failure = observation.account_failure();
+        accounts.observe_failure(vendor, account, failure);
+        self.sign_in_refused |= failure == FailureClass::Auth;
+        let Some(end) = &observation.turn_end else { return };
+        if !std::mem::take(&mut self.sign_in_refused) && end.outcome == "completed" {
+            accounts.observe_turn_worked(vendor, account);
+        }
     }
 
     pub(super) async fn observe(&mut self, observation: Observation) -> Result<(), Fault> {

@@ -107,12 +107,18 @@ pub(super) const ACCOUNT_NOT_CONFIGURED: &str = "The account of this session is 
 pub(super) const ACCOUNT_REMOVED: &str = "The account of this session is no longer configured on this host, so nothing was sent. \
      Configure it again, or close the session.";
 pub(super) const ACCOUNT_HOME: &str = "The folder of this session's account cannot be used, so nothing was started. See the host log.";
+pub(super) const ACCOUNT_CASE: &str =
+    "Extra accounts that differ only in letter case share one folder, so neither is used and nothing was \
+     started. Rename one in the host configuration, then restart the host.";
+pub(super) const ACCOUNT_BORROWED: &str =
+    "The vendor does not say that this account is signed in with its own sign-in, so nothing was started. \
+     Sign the account in, and keep API keys and key helpers out of the shared vendor settings.";
 pub(super) const ACCOUNT_SIGNED_OUT: &str =
     "The account of this session is signed out, so nothing was started. Sign it in, then try again.";
 pub(super) const ACCOUNT_UNCHECKED: &str = "The sign-in of this session's account could not be checked, so nothing was started. Try again.";
 pub(super) const LOGIN_UNDER_WAY: &str = "A sign-in is under way, so nothing was started. Finish or cancel it, then try again.";
 
-const USER_MESSAGES: [&str; 14] = [
+const USER_MESSAGES: [&str; 16] = [
     NOTHING_SENT,
     RESUME_NOT_STOPPED,
     RESUME_NO_HANDLE,
@@ -124,6 +130,8 @@ const USER_MESSAGES: [&str; 14] = [
     ACCOUNT_NOT_CONFIGURED,
     ACCOUNT_REMOVED,
     ACCOUNT_HOME,
+    ACCOUNT_CASE,
+    ACCOUNT_BORROWED,
     ACCOUNT_SIGNED_OUT,
     ACCOUNT_UNCHECKED,
     LOGIN_UNDER_WAY,

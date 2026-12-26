@@ -108,3 +108,17 @@ fn a_binary_in_the_current_directory_is_refused() {
     assert_eq!(resolve_binary("claude", Path::new("./sh"), path).unwrap_err().code(), Code::InvalidArgument);
     assert_eq!(resolve_binary("claude", Path::new("no-such-cli"), path).unwrap_err().code(), Code::NotFound);
 }
+
+/// Another user cannot be made here, so the owner to expect is what is made up.
+#[test]
+fn a_vendor_home_of_another_user_is_refused() {
+    use std::os::unix::fs::MetadataExt;
+    let dir = std::env::temp_dir().join(format!("fugue-vendor-owner-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let info = std::fs::symlink_metadata(&dir).unwrap();
+    let refused = crate::account_home::keep_private(&dir, &info, info.uid().wrapping_add(1)).unwrap_err();
+    assert_eq!(refused.code(), Code::PermissionDenied);
+    crate::account_home::keep_private(&dir, &info, info.uid()).unwrap();
+    assert_eq!(std::fs::metadata(&dir).unwrap().mode() & 0o777, 0o700);
+    std::fs::remove_dir(&dir).unwrap();
+}

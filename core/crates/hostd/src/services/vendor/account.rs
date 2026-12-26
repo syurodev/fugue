@@ -5,12 +5,13 @@
 //! No credential is read, copied or written here. The sign-in is the vendor CLI's own, kept by it
 //! in the account's home, and only its status command is asked about it.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use fugue_platform::errcode::Code;
-use fugue_vendor_contract::{default_primary_home, prepare_extra_home, Account, AccountHome, AccountState, LoginState, DEFAULT_ACCOUNT_ID};
+use fugue_vendor_contract::{default_primary_home, prepare_extra_home, AccountHome, LoginState, DEFAULT_ACCOUNT_ID};
 use fugue_vendorstore::Session as Record;
 use futures::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
@@ -22,7 +23,7 @@ use crate::config::LogLevel;
 
 /// A status command that stalls tells nothing.
 const CHECK_LIMIT: Duration = Duration::from_secs(10);
-/// How long the making of an account's home may take.
+/// How long the making of one home may take, and of all of them at the start of the host.
 const HOME_LIMIT: Duration = Duration::from_secs(10);
 /// The most extra accounts taken from the configuration.
 const MAX_EXTRA: usize = 64;
@@ -40,6 +41,17 @@ impl Configured {
     /// The extra accounts that count: none without both opt-ins.
     fn extra(&self) -> impl Iterator<Item = &str> {
         self.claude.iter().take(if self.enabled { MAX_EXTRA } else { 0 }).map(String::as_str)
+    }
+
+    fn names(&self, account: &str) -> bool {
+        self.extra().any(|extra| extra == account)
+    }
+
+    /// Whether another account, configured or already set up, differs from `account` in letter
+    /// case only: a file system that ignores case gives both one home, and so one sign-in.
+    fn shares_a_home(&self, account: &str, set_up: &[String]) -> bool {
+        let others = self.extra().chain(set_up.iter().map(String::as_str));
+        others.into_iter().any(|other| other != account && other.eq_ignore_ascii_case(account))
     }
 }
 
@@ -63,11 +75,27 @@ pub(crate) struct Homes {
     user_home: Option<PathBuf>,
     /// One home is made at a time.
     making: Arc<Mutex<()>>,
+    /// The accounts already reported as unusable, so that each is told of once.
+    broken: Arc<Mutex<HashSet<String>>>,
 }
 
 impl Homes {
     pub(crate) fn new(settings: Arc<dyn AccountSettings>, logins: Arc<dyn Logins>, data_dir: PathBuf, user_home: Option<PathBuf>) -> Self {
-        Self { settings, logins, data_dir, user_home, making: Arc::default() }
+        Self { settings, logins, data_dir, user_home, making: Arc::default(), broken: Arc::default() }
+    }
+
+    /// Keeps every home from being made until the returned sender is dropped.
+    #[cfg(test)]
+    pub(super) fn hold(&self) -> std::sync::mpsc::Sender<()> {
+        let (making, (release, released), (took, held)) =
+            (Arc::clone(&self.making), std::sync::mpsc::channel::<()>(), std::sync::mpsc::channel());
+        std::thread::spawn(move || {
+            let _one = making.lock().unwrap_or_else(PoisonError::into_inner);
+            let _ = took.send(());
+            let _ = released.recv();
+        });
+        let _ = held.recv();
+        release
     }
 
     /// Makes `<data>/vendor-homes/claude/<account>`, or says that what stands there is no home: a
@@ -91,10 +119,21 @@ impl Homes {
 pub(super) enum Unusable {
     /// Not in the configuration, or not one of this vendor.
     Unknown,
+    /// Its home would be another account's too.
+    Shared,
     /// Its home cannot be made, or is not what a home has to be.
     Home,
     /// The host configuration could not be read.
     Unread(Unread),
+}
+
+/// What the CLI of an extra account says of its sign-in.
+enum SignIn {
+    Own,
+    /// A key or a helper signs it in, or the CLI does not say what does.
+    Borrowed,
+    Out,
+    Unknown,
 }
 
 /// A refusal before anything started: the same command may be tried again.
@@ -107,6 +146,7 @@ impl Unusable {
     fn starting(self) -> Failed {
         match self {
             Self::Unknown => held(failure::ACCOUNT_NOT_CONFIGURED),
+            Self::Shared => held(failure::ACCOUNT_CASE),
             Self::Home => held(failure::ACCOUNT_HOME),
             Self::Unread(err) => unread(&err).untouched(),
         }
@@ -116,6 +156,7 @@ impl Unusable {
     pub(super) fn named(self) -> Failed {
         match self {
             Self::Unknown => Failed::new(Code::NotFound, "the vendor account is not registered"),
+            Self::Shared => Failed::new(Code::FailedPrecondition, "extra accounts that differ only in letter case cannot be used"),
             Self::Home => Failed::new(Code::FailedPrecondition, "the vendor account cannot be used"),
             Self::Unread(err) => unread(&err),
         }
@@ -132,51 +173,99 @@ pub(super) fn named(account: &str) -> &str {
 }
 
 impl VendorSessions {
-    /// Brings the registry in line with the configuration, so that an account taken out of it is
-    /// gone for this call and one added to it is there.
-    pub(super) async fn sync_accounts(&self) -> Result<Configured, Unread> {
+    /// A file system that hangs at the homes, for a test.
+    #[cfg(test)]
+    pub(in crate::services) fn hold_homes(&self) -> std::sync::mpsc::Sender<()> {
+        self.homes.hold()
+    }
+
+    /// The settings as they are now. The registry is told whether extra accounts count.
+    async fn configured_accounts(&self) -> Result<Configured, Unread> {
         let configured = Arc::clone(&self.homes.settings).configured().await?;
         self.accounts.set_multi_account_enabled(configured.enabled);
-        for account in configured.extra() {
-            if self.accounts.home(CLAUDE, account).is_some() {
-                continue;
-            }
-            let added = match self.homes.make(account.to_owned()).await {
-                Ok(home) => self.accounts.register(CLAUDE, account, home).map_err(|err| err.code()),
-                Err(code) => Err(code),
-            };
-            // Registered by another call meanwhile is no failure.
-            if let Err(code) = added.or_else(|code| if code == Code::AlreadyExists { Ok(()) } else { Err(code) }) {
-                self.log(LogLevel::Warn, &format!("an extra vendor account could not be set up code={code}"));
-            }
-        }
         Ok(configured)
     }
 
-    /// The account and the home of its CLI, as it is configured and on disk now.
-    pub(super) async fn account_home(&self, account: &str) -> Result<(String, AccountHome), Unusable> {
-        let account = named(account);
-        if account == DEFAULT_ACCOUNT_ID {
-            return Ok((account.to_owned(), AccountHome::default()));
+    /// The extra accounts the registry holds.
+    fn set_up(&self) -> Vec<String> {
+        let held = self.accounts.vendor_accounts(CLAUDE).into_iter().map(|account| account.id);
+        held.filter(|id| id != DEFAULT_ACCOUNT_ID).collect()
+    }
+
+    /// Says once that a configured account cannot be used, naming its entry.
+    fn broken(&self, account: &str, why: &str) {
+        if self.homes.broken.lock().unwrap_or_else(PoisonError::into_inner).insert(account.to_owned()) {
+            let entry = "entry=host.extra_accounts.claude";
+            self.log(LogLevel::Warn, &format!("an extra vendor account cannot be used {entry} account_id={account} reason={why}"));
         }
-        let configured = self.sync_accounts().await.map_err(Unusable::Unread)?;
-        if !configured.extra().any(|extra| extra == account) {
-            return Err(Unusable::Unknown);
+    }
+
+    /// Makes the home of a configured account and registers it, unless that is done.
+    async fn add_account(&self, configured: &Configured, account: &str) -> Result<AccountHome, Unusable> {
+        if configured.shares_a_home(account, &self.set_up()) {
+            self.broken(account, "letter_case");
+            return Err(Unusable::Shared);
         }
-        let home = self.accounts.home(CLAUDE, account).ok_or(Unusable::Unknown)?;
-        // Looked at again: what stood there when it was registered may stand there no longer.
-        match self.homes.make(account.to_owned()).await {
-            Ok(made) if made == home && !home.config_dir.is_empty() => Ok((account.to_owned(), home)),
-            Ok(_) => Err(Unusable::Home),
+        if let Some(home) = self.accounts.home(CLAUDE, account) {
+            return Ok(home);
+        }
+        let added = match self.homes.make(account.to_owned()).await {
+            Ok(home) => self.accounts.register(CLAUDE, account, home).map_err(|err| err.code()),
+            Err(code) => Err(code),
+        };
+        match added {
+            // Registered by another call meanwhile is no failure.
+            Ok(()) | Err(Code::AlreadyExists) => self.accounts.home(CLAUDE, account).ok_or(Unusable::Unknown),
             Err(code) => {
-                self.log(LogLevel::Warn, &format!("the home of a vendor account cannot be used code={code}"));
+                self.broken(account, code.as_str());
                 Err(Unusable::Home)
             }
         }
     }
 
-    /// What the CLI's status command says of the account in `home`, recorded on that account.
-    async fn sign_in(&self, account: &str, home: &AccountHome) -> LoginState {
+    /// Sets up every configured account, so that each is listed from the start of the host. One
+    /// limit holds for all of them: what is left is set up by its first use.
+    pub(super) async fn sync_accounts(&self) -> Result<(), Unread> {
+        let configured = self.configured_accounts().await?;
+        let all = async {
+            for account in configured.extra() {
+                // Reported where it failed; a use says so again to its caller.
+                let _ = self.add_account(&configured, account).await;
+            }
+        };
+        if tokio::time::timeout(HOME_LIMIT, all).await.is_err() {
+            self.log(LogLevel::Warn, "the extra vendor accounts were not all set up in time");
+        }
+        Ok(())
+    }
+
+    /// The account and the home of its CLI, as it is configured and on disk now. Only that
+    /// account's files are touched.
+    pub(super) async fn account_home(&self, account: &str) -> Result<(String, AccountHome), Unusable> {
+        let account = named(account);
+        if account == DEFAULT_ACCOUNT_ID {
+            return Ok((account.to_owned(), AccountHome::default()));
+        }
+        let configured = self.configured_accounts().await.map_err(Unusable::Unread)?;
+        if !configured.names(account) {
+            return Err(Unusable::Unknown);
+        }
+        let home = self.add_account(&configured, account).await?;
+        // Looked at again: what stood there when it was registered may stand there no longer.
+        match self.homes.make(account.to_owned()).await {
+            Ok(made) if made == home && !home.config_dir.is_empty() => {
+                self.homes.broken.lock().unwrap_or_else(PoisonError::into_inner).remove(account);
+                Ok((account.to_owned(), home))
+            }
+            made => {
+                self.broken(account, made.err().map_or("another_home", Code::as_str));
+                Err(Unusable::Home)
+            }
+        }
+    }
+
+    /// What the CLI's status command says of the extra account in `home`, recorded on it.
+    async fn sign_in(&self, account: &str, home: &AccountHome) -> SignIn {
         let began = self.accounts.begin_check();
         let cancel = CancellationToken::new();
         let mut probe = self.adapter.probe(home, &cancel);
@@ -186,36 +275,40 @@ impl VendorSessions {
             cancel.cancel();
             let _ = probe.await;
         }
-        let Ok(Ok(probe)) = probed else { return LoginState::Unknown };
-        self.accounts.observe_login(CLAUDE, account, began, probe.login);
-        probe.login
+        let Ok(Ok(probe)) = probed else { return SignIn::Unknown };
+        let (seen, sign_in) = match probe.login {
+            LoginState::LoggedIn if probe.own_sign_in => (LoginState::LoggedIn, SignIn::Own),
+            // The account has no sign-in of its own, whatever the CLI would run on.
+            LoginState::LoggedIn => (LoginState::LoggedOut, SignIn::Borrowed),
+            LoginState::LoggedOut => (LoginState::LoggedOut, SignIn::Out),
+            LoginState::Unknown => (LoginState::Unknown, SignIn::Unknown),
+        };
+        self.accounts.observe_login(CLAUDE, account, began, seen);
+        sign_in
     }
 
     /// The home the vendor of `info` starts in, or why none starts.
     ///
-    /// An extra account must be signed in: its CLI is asked each time, as nothing else of this
-    /// host checks or signs in such an account. The machine's own login is asked only once it was
-    /// seen signed out, so that a sign-in made outside the host counts at once.
+    /// The machine's own login is never refused: its CLI reports a sign-in that is missing, as on
+    /// the Go host, and a status that cannot be read must not stop every session. An extra account
+    /// must be signed in with its own sign-in, and its CLI is asked at each start, as nothing else
+    /// of this host checks or signs in such an account.
     pub(super) async fn account_for_launch(&self, info: &Record) -> Result<AccountHome, Failed> {
         if info.vendor != CLAUDE {
             return Err(Unusable::Unknown.starting());
         }
         let (account, home) = self.account_home(&info.account_id).await.map_err(Unusable::starting)?;
-        let own = account == DEFAULT_ACCOUNT_ID;
-        if own {
-            if self.homes.logins.under_way(CLAUDE) {
-                return Err(held(failure::LOGIN_UNDER_WAY));
-            }
-            let signed_out = |known: Account| known.state == AccountState::NeedsLogin;
-            if !self.accounts.account(CLAUDE, &account).is_some_and(signed_out) {
-                return Ok(home);
-            }
+        if account == DEFAULT_ACCOUNT_ID {
+            return Ok(home);
+        }
+        if self.homes.logins.under_way(CLAUDE) {
+            return Err(held(failure::LOGIN_UNDER_WAY));
         }
         match self.sign_in(&account, &home).await {
-            LoginState::LoggedIn => Ok(home),
-            LoginState::LoggedOut => Err(held(failure::ACCOUNT_SIGNED_OUT)),
-            LoginState::Unknown if own => Err(held(failure::ACCOUNT_SIGNED_OUT)),
-            LoginState::Unknown => Err(held(failure::ACCOUNT_UNCHECKED)),
+            SignIn::Own => Ok(home),
+            SignIn::Borrowed => Err(held(failure::ACCOUNT_BORROWED)),
+            SignIn::Out => Err(held(failure::ACCOUNT_SIGNED_OUT)),
+            SignIn::Unknown => Err(held(failure::ACCOUNT_UNCHECKED)),
         }
     }
 
@@ -230,8 +323,11 @@ impl VendorSessions {
         if account == DEFAULT_ACCOUNT_ID {
             return Ok(());
         }
-        let configured = self.sync_accounts().await.map_err(|err| unread(&err).untouched())?;
-        let served = configured.extra().any(|extra| extra == account);
-        served.then_some(()).ok_or_else(|| held(failure::ACCOUNT_REMOVED))
+        let configured = self.configured_accounts().await.map_err(|err| unread(&err).untouched())?;
+        if !configured.names(account) {
+            return Err(held(failure::ACCOUNT_REMOVED));
+        }
+        let shared = configured.shares_a_home(account, &self.set_up());
+        (!shared).then_some(()).ok_or_else(|| held(failure::ACCOUNT_CASE))
     }
 }

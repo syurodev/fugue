@@ -4,6 +4,7 @@ use fugue_platform::errcode::Code;
 use fugue_vendor_contract::{Init, LoginState, Model, Observation, SlashCommand};
 use fugue_vendorstore::Session;
 
+use super::composer::Check;
 use super::*;
 
 const EXTRA: &str = "work";
@@ -27,6 +28,7 @@ async fn ids(host: &Host, account: &str, refresh: bool) -> (Vec<String>, String,
 #[tokio::test(flavor = "multi_thread")]
 async fn each_account_has_its_own_listing_from_its_own_home() {
     let host = configured().await;
+    *host.vendor.login.lock().unwrap() = LoginState::LoggedIn;
     assert_eq!(ids(&host, "", false).await.0, ["first"]);
     *host.vendor.models.lock().unwrap() = vec![model("second")];
     // Kept for the default account, under both its names; not served to the other one.
@@ -87,7 +89,7 @@ async fn a_listing_says_why_it_has_no_models_and_names_no_secret() {
     assert!(listed.contains(&"kept".to_owned()) && !listed.iter().any(|id| id.contains(SECRET)), "{listed:?}");
     *host.vendor.login.lock().unwrap() = LoginState::LoggedOut;
     assert_eq!(ids(&host, EXTRA, false).await.1, "logged_out");
-    *host.vendor.login.lock().unwrap() = LoginState::Unknown;
+    *host.vendor.login.lock().unwrap() = LoginState::LoggedIn;
     host.vendor.listing_fails.store(true, Ordering::SeqCst);
     let refreshed = async {
         while ids(&host, EXTRA, true).await.1 != "failed" {
@@ -146,6 +148,90 @@ async fn commands_are_listed_for_a_live_session_only() {
 /// A draft starts on the machine's own login, so it is not shown what another account is offered.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_draft_is_not_shown_the_commands_of_another_account() {
+    let host = seeded_work().await;
+    resume_work(&host).await;
+    let listed = vec![SlashCommand { name: "work-only".to_owned(), description: String::new() }];
+    host.vendor.commands.lock().unwrap().clone_from(&listed);
+    let last = host.journal("s-work").await.last().map_or(0, |event| event.sequence);
+    host.vendor.emit(Observation { init: Some(Init { slash_commands: listed, ..Init::default() }), ..Observation::default() });
+    host.until("s-work", |event| event.sequence > last && event.kind == "VendorSessionStateChanged").await;
+    let draft = fugue_proto::generated::fugue::vendors::v1::GetCommandMenuRequest {
+        workspace_id: host.data.workspace.clone(),
+        root_name: "repo".to_owned(),
+        ..Default::default()
+    };
+    let menu = host.service.command_menu(draft).await.unwrap();
+    assert!(!menu.groups.iter().flat_map(|group| &group.rows).any(|row| row.name.contains("work-only")));
+    host.stop().await;
+}
+
+/// What a session is shown and allowed comes from the listing of its own account.
+#[tokio::test(flavor = "multi_thread")]
+async fn composer_state_and_the_controls_read_the_listing_of_the_sessions_account() {
+    let host = seeded_work().await;
+    let home = host.data.dir.join("data/vendor-homes/claude/work").to_string_lossy().into_owned();
+    let offering = |id: &str, is_default: bool, efforts: &[&str]| Model {
+        efforts: efforts.iter().map(|effort| (*effort).to_owned()).collect(),
+        efforts_known: true,
+        is_default,
+        ..model(id)
+    };
+    *host.vendor.models.lock().unwrap() = vec![offering("big", true, &["low"]), offering("small", false, &["low"])];
+    let work = vec![offering("big", true, &["high"]), offering("small", false, &["max"])];
+    host.vendor.models_of.lock().unwrap().insert(home, work);
+    resume_work(&host).await;
+    // The effort change.
+    let refused = host.service.set_effort_command("e1", "s-work", "low").await.unwrap_err();
+    assert_eq!(refused.code, Code::VendorInvalidEffort);
+    assert_eq!(host.service.set_effort_command("e2", "s-work", "high").await.unwrap().effort, "high");
+    // Composer state.
+    let state = host.service.composer_state(&Check::default(), "s-work", None).await.unwrap();
+    let offered: Vec<&str> = state.effort_options.iter().map(|option| option.id.as_str()).collect();
+    assert_eq!(offered, ["", "high"]);
+    // The model change: this account's small model does not offer the level.
+    assert_eq!(host.service.set_model_command("m1", "s-work", "small").await.unwrap().effort, "");
+    host.stop().await;
+}
+
+/// A home that cannot be looked at holds no composer read.
+#[tokio::test(flavor = "multi_thread")]
+async fn composer_state_waits_for_no_file_of_an_account() {
+    let host = seeded_work().await;
+    resume_work(&host).await;
+    let held = host.service.hold_homes();
+    for _ in 0..3 {
+        let check = Check::default();
+        let read = tokio::time::timeout(Duration::from_secs(5), host.service.composer_state(&check, "s-work", None));
+        assert!(read.await.is_ok_and(|state| state.is_ok()), "the read waited for the home");
+    }
+    drop(held);
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_listing_that_panicked_runs_again() {
+    let host = configured().await;
+    host.vendor.listing_panics.store(true, Ordering::SeqCst);
+    assert_eq!(host.service.vendor_models("", false).await.unwrap_err().code, Code::Canceled);
+    assert_eq!(ids(&host, "", false).await.0, ["first"]);
+    host.stop().await;
+}
+
+/// An extra account whose CLI would list on a key has no sign-in of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_borrowed_sign_in_lists_no_model_for_an_extra_account() {
+    let host = configured().await;
+    *host.vendor.login.lock().unwrap() = LoginState::LoggedIn;
+    host.vendor.borrowed.store(true, Ordering::SeqCst);
+    assert_eq!(ids(&host, EXTRA, false).await, (Vec::new(), "logged_out".to_owned(), false));
+    assert!(host.vendor.listed_homes.lock().unwrap().is_empty());
+    // The machine's own login is whatever signs the CLI in.
+    assert_eq!(ids(&host, "", false).await.0, ["first"]);
+    host.stop().await;
+}
+
+/// A host with a stopped session `s-work` of the extra account.
+async fn seeded_work() -> Host {
     let data = Data::new().await;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let records = VendorStore::new(Arc::clone(&data.store), data.vault.clone(), clock, Arc::new(OsRandom), Config::default()).unwrap();
@@ -164,20 +250,11 @@ async fn a_draft_is_not_shown_the_commands_of_another_account() {
     let vendor = Arc::new(Vendor::default());
     *vendor.configured.lock().unwrap() = (true, vec![EXTRA.to_owned()]);
     *vendor.login.lock().unwrap() = LoginState::LoggedIn;
-    let host = Host::over(data, vendor).await;
+    *vendor.models.lock().unwrap() = vec![model("first")];
+    Host::over(data, vendor).await
+}
+
+async fn resume_work(host: &Host) {
     let target = ops::Target { workspace_id: String::new(), root_name: String::new(), profile: start::Profile::default() };
-    host.service.resume_command("resume-1", "s-work", target).await.unwrap();
-    let listed = vec![SlashCommand { name: "work-only".to_owned(), description: String::new() }];
-    host.vendor.commands.lock().unwrap().clone_from(&listed);
-    let last = host.journal("s-work").await.last().map_or(0, |event| event.sequence);
-    host.vendor.emit(Observation { init: Some(Init { slash_commands: listed, ..Init::default() }), ..Observation::default() });
-    host.until("s-work", |event| event.sequence > last && event.kind == "VendorSessionStateChanged").await;
-    let draft = fugue_proto::generated::fugue::vendors::v1::GetCommandMenuRequest {
-        workspace_id: host.data.workspace.clone(),
-        root_name: "repo".to_owned(),
-        ..Default::default()
-    };
-    let menu = host.service.command_menu(draft).await.unwrap();
-    assert!(!menu.groups.iter().flat_map(|group| &group.rows).any(|row| row.name.contains("work-only")));
-    host.stop().await;
+    host.service.resume_command("resume-work", "s-work", target).await.unwrap();
 }

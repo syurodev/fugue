@@ -29,6 +29,31 @@ fn login_counts_only_a_document_that_says_so() {
     assert_eq!(classify("Logged in", 0), LoginState::Unknown);
 }
 
+/// An extra account counts as signed in only with its own claude.ai sign-in: a key or a helper,
+/// which the shared settings can carry, also answers `loggedIn: true`.
+#[test]
+fn only_a_claude_ai_sign_in_is_the_accounts_own() {
+    let own = |stdout: &str, exit_code| own_sign_in(&CommandResult { stdout: stdout.into(), exit_code, ran: true });
+    assert!(own(&read("fixtures/claude-2.1.325-auth-status-logged-in.json"), 0));
+    assert!(own(r#"{"loggedIn":true,"authMethod":"claude.ai"}"#, 0));
+    assert!(!own(&read("fixtures/claude-2.1.325-auth-status-logged-out.json"), 1));
+    for borrowed in [
+        r#"{"loggedIn":true}"#,
+        r#"{"loggedIn":true,"authMethod":""}"#,
+        r#"{"loggedIn":true,"authMethod":"api_key"}"#,
+        r#"{"loggedIn":true,"authMethod":"api_key_helper"}"#,
+        r#"{"loggedIn":true,"authMethod":"oauth_token"}"#,
+        r#"{"loggedIn":true,"authMethod":1}"#,
+        r#"{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"bedrock"}"#,
+        r#"{"loggedIn":true,"authMethod":"claude.ai","apiKeySource":"ANTHROPIC_API_KEY"}"#,
+        r#"{"loggedIn":true,"authMethod":"claude.ai","storedClaudeAiLogin":false}"#,
+        r#"{"loggedIn":false,"authMethod":"claude.ai"}"#,
+        "not json",
+    ] {
+        assert!(!own(borrowed, 0), "{borrowed}");
+    }
+}
+
 #[test]
 fn control_answers_decode_or_refuse() {
     let usage =

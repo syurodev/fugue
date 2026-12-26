@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::io::ErrorKind;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use fugue_platform::errcode::{Code, Error};
@@ -63,8 +63,10 @@ fn internal(message: &'static str, cause: std::io::Error) -> Error {
     Error::wrap(Code::Internal, message, cause)
 }
 
-/// Creates `base/parts...` at mode 0700, refusing a symlink or a file on the way.
+/// Creates `base/parts...` at mode 0700, refusing a symlink or a file on the way, and a
+/// directory of another owner than `base`. A directory that stands open to others is closed.
 fn safe_subdir(base: &Path, parts: &[&str]) -> Result<PathBuf, Error> {
+    let owner = fs::metadata(base).map_err(|e| internal("inspect the data directory", e))?.uid();
     let mut current = base.to_owned();
     for part in parts {
         current.push(part);
@@ -75,7 +77,7 @@ fn safe_subdir(base: &Path, parts: &[&str]) -> Result<PathBuf, Error> {
             Ok(info) if !info.is_dir() => {
                 return Err(Error::new(Code::FailedPrecondition, "vendor home path component is not a directory"));
             }
-            Ok(_) => {}
+            Ok(info) => keep_private(&current, &info, owner)?,
             Err(error) if error.kind() == ErrorKind::NotFound => {
                 fs::DirBuilder::new().mode(0o700).create(&current).map_err(|e| internal("create vendor home directory", e))?;
             }
@@ -83,6 +85,28 @@ fn safe_subdir(base: &Path, parts: &[&str]) -> Result<PathBuf, Error> {
         }
     }
     Ok(current)
+}
+
+pub(crate) fn keep_private(dir: &Path, info: &fs::Metadata, owner: u32) -> Result<(), Error> {
+    if info.uid() != owner {
+        return Err(Error::new(Code::PermissionDenied, "vendor home directory belongs to another user"));
+    }
+    if info.mode() & 0o7777 != 0o700 {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| internal("close the vendor home directory", e))?;
+    }
+    Ok(())
+}
+
+/// The sign-in of a home is its own: a file that is a link, or has a second name, is another's.
+fn own_credentials(home: &Path) -> Result<(), Error> {
+    match fs::symlink_metadata(home.join(".credentials.json")) {
+        Ok(info) if info.file_type().is_symlink() || (info.is_file() && info.nlink() > 1) => {
+            Err(Error::new(Code::PermissionDenied, "the credential file of a vendor home must not be a link"))
+        }
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(internal("inspect the vendor credential file", error)),
+    }
 }
 
 /// Prepares `<data_dir>/vendor-homes/<vendor>/<account>` and links the primary home's shared items.
@@ -98,6 +122,7 @@ pub fn prepare_extra_home(data_dir: &Path, vendor: &str, account: &str, primary:
     }
     validate_account_id(account)?;
     let extra = safe_subdir(data_dir, &["vendor-homes", vendor, account])?;
+    own_credentials(&extra)?;
     if let Some(primary) = primary {
         if fs::symlink_metadata(primary).is_ok_and(|i| i.is_dir()) {
             for item in shared_items(vendor) {

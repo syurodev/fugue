@@ -2,19 +2,19 @@
 //! and what refuses a start, a resume and a message. The sessions are seeded as an earlier host
 //! left them, with a made-up account and a vendor that is not there.
 
-use std::os::unix::fs::{symlink, DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 
 use fugue_platform::errcode::Code;
-use fugue_vendor_contract::LoginState;
+use fugue_vendor_contract::{AccountState, FailureClass, LoginState, Observation, TurnEnd};
 use fugue_vendorstore::Session;
 
 use super::*;
 use crate::services::workspace::account_settings;
 
-const EXTRA: &str = "work";
+pub(super) const EXTRA: &str = "work";
 
 /// A stopped session of `account` that a resume takes back.
-async fn seeded(data: &Data, id: &str, account: &str) {
+pub(super) async fn seeded(data: &Data, id: &str, account: &str) {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let records = VendorStore::new(Arc::clone(&data.store), data.vault.clone(), clock, Arc::new(OsRandom), Config::default()).unwrap();
     let session = Session {
@@ -32,7 +32,7 @@ async fn seeded(data: &Data, id: &str, account: &str) {
 }
 
 /// A host whose configuration names `work`, with a signed-in vendor and one session of it.
-async fn configured(sessions: &[(&str, &str)]) -> Host {
+pub(super) async fn configured(sessions: &[(&str, &str)]) -> Host {
     let data = Data::new().await;
     for (id, account) in sessions {
         seeded(&data, id, account).await;
@@ -47,7 +47,7 @@ fn no_target() -> ops::Target {
     ops::Target { workspace_id: String::new(), root_name: String::new(), profile: start::Profile::default() }
 }
 
-async fn resume(host: &Host, command: &str, session: &str) -> Result<view::View, failure::Failed> {
+pub(super) async fn resume(host: &Host, command: &str, session: &str) -> Result<view::View, failure::Failed> {
     host.service.resume_command(command, session, no_target()).await
 }
 
@@ -55,11 +55,11 @@ fn steering() -> ops::Message {
     ops::Message { session_id: "s-work".to_owned(), text: "steer".to_owned(), attachments: Vec::new() }
 }
 
-fn home_of(host: &Host, account: &str) -> String {
+pub(super) fn home_of(host: &Host, account: &str) -> String {
     host.data.dir.join("data/vendor-homes/claude").join(account).to_string_lossy().into_owned()
 }
 
-fn started_homes(host: &Host) -> Vec<String> {
+pub(super) fn started_homes(host: &Host) -> Vec<String> {
     host.vendor.specs.lock().unwrap().iter().map(|spec| spec.home.config_dir.clone()).collect()
 }
 
@@ -75,7 +75,7 @@ async fn each_session_gets_the_home_of_its_own_account() {
     // Nothing of one account reaches the other: the machine's own login has no home set at all.
     assert_eq!(started_homes(&host), vec![home_of(&host, EXTRA), String::new(), String::new()]);
     assert_eq!(host.transcripts.records().snapshot(&started).await.unwrap().account_id, "default");
-    // Only the extra account was asked about: the own one was never seen signed out.
+    // Only the extra account was asked about, and once: the own one is started without a question.
     assert_eq!(*host.vendor.probed.lock().unwrap(), vec![home_of(&host, EXTRA)]);
     let mode = fs::metadata(home_of(&host, EXTRA)).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o700);
@@ -121,59 +121,111 @@ async fn a_session_of_another_vendor_is_no_session_of_a_claude_account() {
     host.stop().await;
 }
 
+fn own_state(host: &Host) -> AccountState {
+    host.accounts.account("claude", "default").unwrap().state
+}
+
+/// Whatever the host has seen of the machine's own login and whatever its status command would
+/// say, the CLI is started and left to report it, and nothing is asked before it.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_home_that_is_a_link_is_refused() {
+async fn the_machines_own_login_is_never_refused() {
+    type Seen = fn(&Accounts);
+    let seen: [(&str, Seen); 3] = [
+        ("never checked", |_| {}),
+        ("logged out", |accounts| {
+            let began = accounts.begin_check();
+            accounts.observe_login("claude", "default", began, LoginState::LoggedOut);
+        }),
+        ("needs login", |accounts| accounts.observe_failure("claude", "default", FailureClass::Auth)),
+    ];
+    for (name, see) in seen {
+        for status in [LoginState::Unknown, LoginState::LoggedOut] {
+            let host = configured(&[("s-own", "default")]).await;
+            see(&host.accounts);
+            *host.vendor.login.lock().unwrap() = status;
+            // A login under way does not hold it either, and a status command that hangs is not run.
+            host.vendor.login_under_way.store(true, Ordering::SeqCst);
+            host.vendor.login_gate.hold();
+            let started = tokio::time::timeout(Duration::from_secs(30), async {
+                resume(&host, "resume-1", "s-own").await.unwrap();
+                host.send("send-1", "s-own", "hello").await.unwrap();
+            });
+            assert!(started.await.is_ok(), "{name}, {status:?}");
+            assert_eq!((started_homes(&host), host.vendor.sent()), (vec![String::new()], vec!["hello".to_owned()]), "{name}");
+            assert!(host.vendor.probed.lock().unwrap().is_empty(), "{name}, {status:?}");
+            host.vendor.login_gate.release();
+            host.stop().await;
+        }
+    }
+}
+
+/// A turn that ran to its end says the account is signed in; one that failed does not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_works_clears_needs_login() {
+    let host = configured(&[]).await;
+    let session = host.session().await;
+    let ended = |turn: &str, outcome: &str| {
+        let end = TurnEnd { turn_id: turn.to_owned(), outcome: outcome.to_owned(), ..TurnEnd::default() };
+        Observation { turn_end: Some(end), ..Observation::default() }
+    };
+    host.send("send-1", &session, "one").await.unwrap();
+    host.vendor.emit(Observation { auth_failed: true, ..Observation::default() });
+    host.vendor.emit(ended("turn-1", "failed"));
+    let first = host.until(&session, |event| event.kind == "VendorTurnEnded").await.sequence;
+    assert_eq!(own_state(&host), AccountState::NeedsLogin);
+    host.send("send-2", &session, "two").await.unwrap();
+    host.vendor.emit(ended("turn-2", "completed"));
+    host.until(&session, move |event| event.sequence > first && event.kind == "VendorTurnEnded").await;
+    assert_ne!(own_state(&host), AccountState::NeedsLogin);
+    assert_eq!(host.accounts.account("claude", "default").unwrap().login, LoginState::LoggedIn);
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_extra_account_starts_nothing_while_a_sign_in_is_under_way() {
     let host = configured(&[("s-work", EXTRA)]).await;
-    // As the host left it at its start; a link now stands where the home was.
-    let home = home_of(&host, EXTRA);
-    let elsewhere = host.data.dir.join("elsewhere");
-    fs::create_dir(&elsewhere).unwrap();
-    fs::remove_dir_all(&home).unwrap();
-    symlink(&elsewhere, &home).unwrap();
-    let refused = resume(&host, "resume-1", "s-work").await.unwrap_err();
-    assert_eq!(refused.message(), failure::ACCOUNT_HOME);
-    assert!(started_homes(&host).is_empty() && host.vendor.probed.lock().unwrap().is_empty());
-    host.stop().await;
-}
-
-/// The settings of the machine's own vendor home are linked, its credentials never.
-#[tokio::test(flavor = "multi_thread")]
-async fn an_extra_home_links_the_settings_and_no_credential() {
-    let data = Data::new().await;
-    let own = data.dir.join("home/.claude");
-    fs::create_dir(&own).unwrap();
-    for file in ["settings.json", ".credentials.json"] {
-        fs::write(own.join(file), "{}").unwrap();
-    }
-    let vendor = Arc::new(Vendor::default());
-    *vendor.configured.lock().unwrap() = (true, vec![EXTRA.to_owned()]);
-    let host = Host::over(data, vendor).await;
-    let home = PathBuf::from(home_of(&host, EXTRA));
-    assert!(fs::symlink_metadata(home.join("settings.json")).unwrap().is_symlink());
-    assert!(fs::symlink_metadata(home.join(".credentials.json")).is_err());
-    host.stop().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_machines_own_login_is_refused_while_signing_in_or_signed_out() {
-    let host = configured(&[("s-own", "default")]).await;
     host.vendor.login_under_way.store(true, Ordering::SeqCst);
-    let refused = resume(&host, "resume-1", "s-own").await.unwrap_err();
+    let refused = resume(&host, "resume-1", "s-work").await.unwrap_err();
     assert_eq!(refused.message(), failure::LOGIN_UNDER_WAY);
+    assert!(started_homes(&host).is_empty() && host.vendor.probed.lock().unwrap().is_empty());
     host.vendor.login_under_way.store(false, Ordering::SeqCst);
+    resume(&host, "resume-1", "s-work").await.unwrap();
+    host.stop().await;
+}
 
-    let began = host.accounts.begin_check();
-    host.accounts.observe_login("claude", "default", began, LoginState::LoggedOut);
-    *host.vendor.login.lock().unwrap() = LoginState::LoggedOut;
-    for _ in 0..2 {
-        let refused = resume(&host, "resume-1", "s-own").await.unwrap_err();
-        assert_eq!((refused.code, refused.message()), (Code::VendorSessionState, failure::ACCOUNT_SIGNED_OUT));
-    }
+/// A key or a helper in the shared settings signs the CLI in without the account's own sign-in,
+/// and it would run on another account's key.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_extra_account_without_its_own_sign_in_starts_nothing() {
+    let host = configured(&[("s-work", EXTRA)]).await;
+    host.vendor.borrowed.store(true, Ordering::SeqCst);
+    let refused = resume(&host, "resume-1", "s-work").await.unwrap_err();
+    assert_eq!((refused.code, refused.message()), (Code::VendorSessionState, failure::ACCOUNT_BORROWED));
     assert!(started_homes(&host).is_empty());
-    // Signed in outside the host: the next use sees it.
-    *host.vendor.login.lock().unwrap() = LoginState::LoggedIn;
-    resume(&host, "resume-1", "s-own").await.unwrap();
-    assert_eq!(started_homes(&host), vec![String::new()]);
+    assert_eq!(host.accounts.account("claude", EXTRA).unwrap().state, AccountState::NeedsLogin);
+    host.vendor.borrowed.store(false, Ordering::SeqCst);
+    resume(&host, "resume-1", "s-work").await.unwrap();
+    host.stop().await;
+}
+
+// One thread: the paused clock needs it.
+#[tokio::test]
+async fn a_status_command_that_hangs_is_given_up_after_ten_seconds() {
+    let host = configured(&[("s-work", EXTRA)]).await;
+    host.vendor.login_gate.hold();
+    let service = Arc::clone(&host.service);
+    let resuming = tokio::spawn(async move { service.resume_command("resume-1", "s-work", no_target()).await });
+    host.vendor.login_gate.entered.notified().await;
+    let time = freeze_time();
+    tokio::time::advance(Duration::from_millis(9_900)).await;
+    run_others().await;
+    assert!(!resuming.is_finished() && !host.vendor.probe_canceled.load(Ordering::SeqCst));
+    tokio::time::advance(Duration::from_millis(200)).await;
+    drop(time);
+    tokio::time::resume();
+    assert_eq!(resuming.await.unwrap().unwrap_err().message(), failure::ACCOUNT_UNCHECKED);
+    // Told to stop, so that its process is not left behind.
+    assert!(host.vendor.probe_canceled.load(Ordering::SeqCst) && started_homes(&host).is_empty());
     host.stop().await;
 }
 

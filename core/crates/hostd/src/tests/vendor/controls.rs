@@ -132,7 +132,7 @@ async fn a_failed_listing_is_logged_without_a_name() {
     let session = host.session().await;
     host.service.set_effort_command("e1", &session, "high").await.unwrap();
     let log = host.log();
-    assert!(log.contains("vendor model listing ended account_id=default reason=failed models=0 elapsed_ms="), "{log}");
+    assert!(log.contains("vendor model listing ended reason=failed models=0 elapsed_ms="), "{log}");
     assert!(!log.contains("secret-model-name"));
     host.stop().await;
 }

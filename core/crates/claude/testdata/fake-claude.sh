@@ -7,7 +7,7 @@ case "$1" in
   # A test that gives a real configuration directory learns that the probe ran.
   if [ -d "$CLAUDE_CONFIG_DIR" ]; then : > "$CLAUDE_CONFIG_DIR/probed"; fi
   echo '2.1.331 (Claude Code)'; exit 0 ;;
-auth) echo '{"loggedIn":true}'; exit 0 ;;
+auth) echo '{"loggedIn":true,"authMethod":"claude.ai"}'; exit 0 ;;
 esac
 scenario=${CLAUDE_CONFIG_DIR##*/}
 printf '%s\n' "$@" > argv.txt

@@ -70,6 +70,9 @@ pub struct Probe {
     pub path: std::path::PathBuf,
     pub version: String,
     pub login: LoginState,
+    /// The vendor says the sign-in is the account's own, not a key or a helper that the
+    /// settings or the environment give it. `false` also when it does not say.
+    pub own_sign_in: bool,
     pub capability: Capability,
 }
 

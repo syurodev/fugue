@@ -27,7 +27,7 @@ const MARGIN: Duration = Duration::from_millis(5);
 
 /// A check of the vendor that ends at once, or never.
 #[derive(Default)]
-struct Check {
+pub(super) struct Check {
     hangs: bool,
     asked: Notify,
 }

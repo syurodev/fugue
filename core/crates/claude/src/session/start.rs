@@ -73,7 +73,7 @@ impl ClaudeSession {
         let config = &adapter.config;
         // Held until the session is listed: a shutdown waits for it and then stops it.
         let admitted = adapter.running.admit().await?;
-        let binary = adapter.start_binary(&spec.home).await?;
+        let binary = adapter.resolve()?;
         let argv = session_argv(&binary, &spec)?;
         let env: Env = session_env(&config.host_env, &spec);
         let init_id = format!(

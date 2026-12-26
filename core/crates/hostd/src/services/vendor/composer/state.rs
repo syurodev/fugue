@@ -1,7 +1,6 @@
 //! `GetComposerState`: what the composer of one session may do now.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use fugue_proto::generated::fugue::vendors::v1 as pb;
 use fugue_vendor_contract::composer::{self, ComposerFacts, ContextRefreshEvent, EnterAction, StoppedSession};
@@ -75,12 +74,13 @@ fn context_refresh() -> pb::ContextRefreshPolicy {
 
 impl VendorSessions {
     /// The effort menu and chip of a session whose vendor and model have effort. The listing is
-    /// the one kept: this read never waits for the vendor, and starts one for the next read.
-    async fn session_effort(&self, out: &mut pb::GetComposerStateResponse, view: &View, capability: &Capability) {
+    /// the one kept: this read never waits for the vendor or for files, and starts one for the
+    /// next read.
+    async fn session_effort(self: &Arc<Self>, out: &mut pb::GetComposerStateResponse, view: &View, capability: &Capability) {
         if !capability.effort {
             return;
         }
-        let listing = self.listing_for(&view.account_id, Duration::ZERO).await;
+        let listing = self.listing_shown(&view.account_id).await;
         let base = composer::capability_efforts(true, &capability.effort_levels);
         let offered = composer::efforts_for_model(&base, listing.as_deref(), &view.model_id);
         let menu = composer::effort_menu(&offered, true);

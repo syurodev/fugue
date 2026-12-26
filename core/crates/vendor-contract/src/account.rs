@@ -243,6 +243,21 @@ impl Accounts {
         });
     }
 
+    /// A turn of the account ran to its end, so it is signed in, whatever said otherwise before.
+    pub fn observe_turn_worked(&self, vendor: &str, id: &str) {
+        let began = self.begin_check();
+        self.observe_if(
+            vendor,
+            id,
+            |r| r.needs_login && began.0 > r.newest,
+            |r, _| {
+                r.newest = began.0;
+                r.needs_login = false;
+                r.login = LoginState::LoggedIn;
+            },
+        );
+    }
+
     /// Records that configured extra accounts were ignored.
     pub fn note_extra_accounts_ignored(&self, vendor: &str) {
         self.observe(vendor, "", |r, _| r.extra_ignored = EXTRA_ACCOUNTS_UNSUPPORTED);
