@@ -12,6 +12,8 @@ use fugue_platform::redact::Secret;
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 
+use super::run::RunLimits;
+
 const TOKEN_BYTES: usize = 32;
 const HEX: &[u8; 16] = b"0123456789abcdef";
 
@@ -37,6 +39,7 @@ impl SessionBinding {
 struct Entry {
     binding: SessionBinding,
     hash: Hash,
+    limits: Arc<RunLimits>,
     /// Never sent on: it goes with the entry, which is how [`SessionTokens::revocation`] tells.
     ends: watch::Sender<()>,
 }
@@ -64,6 +67,13 @@ pub(crate) struct TokenGrant {
 impl TokenGrant {
     pub(crate) fn revoke(&self) {
         self.tokens.state().entries.retain(|entry| entry.binding.run != self.run);
+    }
+
+    /// The user sent this run a message.
+    pub(crate) fn user_spoke(&self) {
+        if let Some(entry) = self.tokens.state().entries.iter().find(|entry| entry.binding.run == self.run) {
+            entry.limits.user_spoke();
+        }
     }
 
     /// Whether the binding came from the token of this grant.
@@ -118,7 +128,7 @@ impl SessionTokens {
         if !state.stopped {
             let (session_id, role, workspace_id) = (session_id.to_owned(), role.to_owned(), workspace_id.to_owned());
             let binding = SessionBinding { run, session_id, role, workspace_id };
-            state.entries.push(Entry { binding, hash, ends: watch::Sender::new(()) });
+            state.entries.push(Entry { binding, hash, limits: Arc::default(), ends: watch::Sender::new(()) });
         }
         Ok((token, TokenGrant { tokens: Arc::clone(self), run }))
     }
@@ -139,6 +149,11 @@ impl SessionTokens {
     /// Closes once the token of the binding stops working; `None` when it does not work already.
     pub(crate) fn revocation(&self, binding: &SessionBinding) -> Option<watch::Receiver<()>> {
         self.state().entries.iter().find(|entry| entry.binding == *binding).map(|entry| entry.ends.subscribe())
+    }
+
+    /// What the run of the binding has going and what is closed to it.
+    pub(crate) fn limits(&self, binding: &SessionBinding) -> Option<Arc<RunLimits>> {
+        self.state().entries.iter().find(|entry| entry.binding == *binding).map(|entry| Arc::clone(&entry.limits))
     }
 
     /// Whether the token the binding came from still works.

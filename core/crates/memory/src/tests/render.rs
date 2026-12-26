@@ -152,7 +152,10 @@ fn the_tools_are_declared_as_the_go_host_declares_them() {
     for (want, name) in list(&go, "tools").zip(ToolName::ALL) {
         let tool = name.tool();
         assert_eq!(tool.name, text(want, "name"));
-        assert_eq!(tool.description, text(want, "description"));
+        // fugue-hostd says what an update does (FUG-657); the Go host does not.
+        let replaces = " An update replaces the whole entry: a body, keywords or anchors you leave out are removed.";
+        assert_eq!(tool.description.replacen(replaces, "", 1), text(want, "description"));
+        assert_eq!(tool.description.contains(replaces), name == ToolName::Write);
         assert_eq!(tool.input_schema, text(want, "schema"));
         let risk = match tool.descriptor.risk {
             RiskLevel::Read => "read",

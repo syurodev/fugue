@@ -13,7 +13,7 @@ use futures::future::{BoxFuture, FutureExt};
 use serde_json::json;
 
 use super::approvals::open_at;
-use super::session_memory::{add, text_of, update, Call, Rig, DENIED, WRITE};
+use super::session_memory::{add, text_of, update, Call, Rig, DENIED, WITHDRAWN, WRITE};
 use super::session_tools::{started, Served, OTHER_PID, PID};
 use super::*;
 use crate::services::sessiontools::{Ports, SessionTools, CARD_LIFETIME};
@@ -103,7 +103,7 @@ async fn each_end_of_the_wait_closes_the_card_and_writes_nothing() {
         match end {
             End::Revoked | End::Closed => assert_eq!(answer.unwrap_err().message(), "the session token is no longer valid", "{end:?}"),
             End::Locked => assert_eq!(answer.unwrap_err().code(), ErrorCode::FailedPrecondition),
-            End::ShutDown => assert_eq!(text_of(&answer.unwrap()), (DENIED, true)),
+            End::ShutDown => assert_eq!(text_of(&answer.unwrap()), (WITHDRAWN, true)),
         }
         if let End::Locked = end {
             rig.host.data.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
@@ -161,8 +161,8 @@ async fn a_change_of_the_workspace_voids_an_allow_not_yet_used_and_the_grant() {
     let mut call = rig.write(&arguments);
     let ticket = rig.card(&mut call).await;
     rig.answer(&ticket, "allowed_session").await.unwrap();
-    rig.served.approvals.owner().invalidate_workspace_grants(&rig.host.data.workspace);
-    assert_eq!(text_of(&rig.uncarded(call).await.unwrap()), (DENIED, true));
+    rig.served.approvals.invalidate_workspace(&rig.host.data.workspace);
+    assert_eq!(text_of(&rig.uncarded(call).await.unwrap()), (WITHDRAWN, true));
     // No grant of it is left either.
     assert_eq!(text_of(&rig.asked(&add("next"), "denied").await), (DENIED, true));
     assert!(rig.labels().await.is_empty());
@@ -205,12 +205,14 @@ async fn a_card_expires_and_a_later_answer_writes_nothing() {
     assert_eq!(text_of(&call.await.unwrap()), ("the approval expired before the user answered", true));
     rig.ended(&ticket).await;
 
-    // Allowed in time and used too late: the approval is worth nothing by then.
+    // Allowed in time and used too late: the approval can no longer be claimed.
     let mut call = rig.write(&arguments);
     let ticket = rig.card(&mut call).await;
+    clock.advance(CARD_LIFETIME - Duration::from_secs(1));
     rig.answer(&ticket, "allowed_once").await.unwrap();
-    clock.advance(CARD_LIFETIME);
-    assert_eq!(text_of(&call.await.unwrap()), (DENIED, true));
+    clock.advance(Duration::from_secs(2));
+    let refused = call.await.unwrap_err();
+    assert_eq!((refused.code(), refused.message()), (ErrorCode::FailedPrecondition, "the approval could not be used for this call"));
     assert!(rig.labels().await.is_empty());
     rig.stop().await;
 }
@@ -258,7 +260,9 @@ async fn a_result_that_cannot_be_masked_is_refused() {
         transcripts: Transcripts::open(ports).await.unwrap(),
         approvals: Arc::clone(&rig.served.approvals),
         memory: rig.memory.clone(),
+        logger: Arc::clone(&rig.host.logger),
     });
+    let tools = Arc::new(tools);
     let request = pb::CallToolRequest { name: "fugue_memory_overview".to_owned(), ..Default::default() };
     let refused = tools.call_tool(rig.served.connection(1, Some(PID)), request).await.unwrap_err();
     assert_eq!((refused.code(), refused.message()), (ErrorCode::Unavailable, "the result could not be released"));

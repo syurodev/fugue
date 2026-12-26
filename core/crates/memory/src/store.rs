@@ -12,8 +12,10 @@ use fugue_storage::Store;
 
 use crate::error::{invalid, Failure};
 use crate::freshness::Files;
+use crate::guarded::CommitGate;
 use crate::ports::{EventSink, SecretScanner, Workspaces};
 use crate::previews::PREVIEW_BYTES;
+use crate::refusals::Refusals;
 use crate::text;
 use crate::time::Time;
 
@@ -66,12 +68,16 @@ pub struct Parts {
 #[derive(Clone)]
 pub struct Memory {
     pub(crate) parts: Arc<Parts>,
+    /// Shared by every clone.
+    pub(crate) refused: Arc<Refusals>,
+    /// Commits the writes; `None` commits each as it is.
+    pub(crate) commit: Option<CommitGate>,
 }
 
 impl Memory {
     /// Memory over `parts`.
     pub fn new(parts: Parts) -> Self {
-        Self { parts: Arc::new(parts) }
+        Self { parts: Arc::new(parts), refused: Arc::default(), commit: None }
     }
 
     pub(crate) fn now(&self) -> Time {

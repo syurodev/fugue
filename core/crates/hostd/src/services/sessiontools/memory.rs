@@ -1,15 +1,20 @@
 //! The four memory tools of a session and what it is told at its start. Who the session is comes
 //! from its token and its stored record, never from an argument.
 
-use fugue_memory::{AgentSession, ToolName};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+use fugue_memory::{AgentSession, AgentTools, ToolName};
 use fugue_platform::errcode::{self, Code};
+use fugue_platform::ids::OsRandom;
 use fugue_proto::generated::fugue::sessiontools::v1 as pb;
-use fugue_rpc::{CallContext, RpcResult};
+use fugue_rpc::{CallContext, RpcError, RpcResult};
 use fugue_vendorstore::Session as Record;
 use serde_json::Value;
 
-use super::confirm::{Arguments, Asked};
+use super::confirm::{Approval, Arguments, Asked, Judged};
 use super::rpc::{denied, ended, refused, SessionTools};
+use super::run::held;
 use super::tokens::SessionBinding;
 
 /// The most the arguments of a call may be, before they are read. A write of this size is shown in
@@ -31,6 +36,18 @@ pub(super) fn answer(text: String, is_error: bool) -> pb::CallToolResponse {
         false => text,
     };
     pb::CallToolResponse { text, is_error, ..Default::default() }
+}
+
+/// Tells the commit of a write that its caller no longer waits.
+#[derive(Default)]
+struct Caller {
+    gone: Arc<AtomicBool>,
+}
+
+impl Drop for Caller {
+    fn drop(&mut self) {
+        self.gone.store(true, Ordering::SeqCst);
+    }
 }
 
 fn arguments_of(sent: Vec<u8>) -> RpcResult<Arguments> {
@@ -63,47 +80,104 @@ impl SessionTools {
         Ok(pb::ListToolsResponse { tools: tools.collect(), ..Default::default() })
     }
 
-    pub(crate) async fn call_tool(&self, ctx: CallContext, req: pb::CallToolRequest) -> RpcResult<pb::CallToolResponse> {
+    pub(crate) async fn call_tool(self: &Arc<Self>, ctx: CallContext, req: pb::CallToolRequest) -> RpcResult<pb::CallToolResponse> {
         let binding = self.tool_caller(ctx)?;
         let tool = ToolName::parse(&req.name).ok_or_else(not_available)?;
         let arguments = arguments_of(req.arguments)?;
         let plan = tool.plan(&arguments.text).map_err(|_| denied(Code::InvalidArgument, NOT_VALID))?;
-        // Read once: the policy, the card and the call see one session.
-        let record = self.record(&binding).await?.ok_or_else(ended)?;
-        let asked = Asked { binding: &binding, record: &record, tool, plan, arguments: &arguments };
-        let instead = self.gate(asked).await?;
-        // Asked again right before the tool runs, after the wait for a card too: the gate
-        // answers for one moment alone.
+        let limits = self.vendors.tokens().limits(&binding).ok_or_else(ended)?;
+        let mut slot = limits.slot().await?;
+        // It may have waited for its turn.
         self.tool_caller(ctx)?;
-        if let Some(instead) = instead {
-            return Ok(instead);
-        }
-        let session = AgentSession { id: record.id, role: record.role, workspace_id: record.workspace_id };
-        let (text, is_error) = match self.tools.run(&session, tool, &arguments.text).await {
-            Ok(text) => (text, false),
-            Err(failure) => (errcode::expose(&failure.error).1, true),
+        let (tools, shared) = (Arc::clone(self), Arc::clone(&limits));
+        let judged = held(&slot, async move {
+            // Read once: the policy, the card and the call see one session.
+            let record = tools.record(&binding).await?.ok_or_else(ended)?;
+            let asked = Asked { binding, record, tool, plan, arguments, limits: shared };
+            let judged = tools.judge(&asked).await?;
+            Ok::<_, RpcError>((Arc::new(asked), judged))
+        });
+        let (asked, judged) = judged.await??;
+        let (record, approval) = match judged {
+            Judged::Instead(instead) => {
+                self.tool_caller(ctx)?;
+                return Ok(instead);
+            }
+            Judged::Run(approval) => (asked.record.clone(), approval),
+            Judged::Ask(spec) => {
+                // A call that waits for its card holds no place.
+                drop(slot);
+                if let Some(instead) = self.wait(&asked, *spec).await? {
+                    self.tool_caller(ctx)?;
+                    return Ok(instead);
+                }
+                slot = limits.slot().await?;
+                let (tools, carded) = (Arc::clone(self), Arc::clone(&asked));
+                match held(&slot, async move { tools.after_card(&carded).await }).await?? {
+                    Ok(record) => (record, Approval::Card),
+                    Err(instead) => return Ok(instead),
+                }
+            }
         };
-        Ok(answer(self.released(&text).await?, is_error))
+        // Asked again right before the tool runs: what came before answers for one moment alone.
+        self.tool_caller(ctx)?;
+        let caller = Caller::default();
+        let run = Arc::clone(self).run_tool(asked, record, approval, Arc::clone(&caller.gone));
+        let done = held(&slot, run).await??;
+        if done.is_error {
+            // A call the commit refused because the session ended says so.
+            self.tool_caller(ctx)?;
+        }
+        Ok(done)
+    }
+
+    /// Runs the tool. A write is answered in words of the host alone once it is committed, so that
+    /// nothing can turn a write that landed into a failure.
+    async fn run_tool(
+        self: Arc<Self>,
+        asked: Arc<Asked>,
+        record: Record,
+        approval: Approval,
+        gone: Arc<AtomicBool>,
+    ) -> RpcResult<pb::CallToolResponse> {
+        let session = asked.session(&record);
+        let write = asked.plan.is_some();
+        let tools = match write {
+            true => AgentTools::new(self.memory.committing_with(self.commit_gate(&asked, approval, gone)), Arc::new(OsRandom)),
+            false => self.tools.clone(),
+        };
+        Ok(match tools.run(&session, asked.tool, &asked.arguments.text).await {
+            Ok(text) if write => answer(text, false),
+            Ok(text) => answer(self.released(&text).await?, false),
+            Err(failure) => answer(self.released(&errcode::expose(&failure.error).1).await?, true),
+        })
     }
 
     /// The preamble and the overview of the session's workspace, as the Go host writes them.
-    pub(crate) async fn instructions(&self, ctx: CallContext) -> RpcResult<pb::GetInstructionsResponse> {
+    pub(crate) async fn instructions(self: &Arc<Self>, ctx: CallContext) -> RpcResult<pb::GetInstructionsResponse> {
         let binding = self.attached(ctx)?;
-        // The bridge asks while the vendor still starts, before the session is recorded: then the
-        // workspace its token was minted for stands in.
-        let workspace_id = match self.record(&binding).await? {
-            Some(record) => record.workspace_id,
-            None => binding.workspace_id,
-        };
-        let session = AgentSession { id: binding.session_id, role: binding.role, workspace_id };
-        let text = self.tools.instructions(&session).await.map_err(|failure| refused(&failure.error))?;
-        let instructions = self.released(&text).await?;
+        let limits = self.vendors.tokens().limits(&binding).ok_or_else(ended)?;
+        let slot = limits.slot().await?;
+        self.attached(ctx)?;
+        let tools = Arc::clone(self);
+        let told = held(&slot, async move {
+            // The bridge asks while the vendor still starts, before the session is recorded: then
+            // the workspace its token was minted for stands in.
+            let workspace_id = match tools.record(&binding).await? {
+                Some(record) => record.workspace_id,
+                None => binding.workspace_id,
+            };
+            let session = AgentSession { id: binding.session_id, role: binding.role, workspace_id };
+            let text = tools.tools.instructions(&session).await.map_err(|failure| refused(&failure.error))?;
+            tools.released(&text).await
+        });
+        let instructions = told.await??;
         self.attached(ctx)?;
         Ok(pb::GetInstructionsResponse { instructions, ..Default::default() })
     }
 
     /// The stored record of the session; `None` when there is none yet.
-    async fn record(&self, binding: &SessionBinding) -> RpcResult<Option<Record>> {
+    pub(super) async fn record(&self, binding: &SessionBinding) -> RpcResult<Option<Record>> {
         match self.transcripts.records().snapshot(&binding.session_id).await {
             Ok(record) => Ok(Some(record)),
             Err(err) if err.code() == Code::NotFound => Ok(None),

@@ -97,6 +97,8 @@ pub(crate) struct Approvals {
     redactor: Arc<Protected>,
     clock: Arc<dyn Clock>,
     waiters: Arc<Waiters>,
+    /// The cards of Fugue's own tools.
+    native: native::NativeCards,
     answered: replay::Replay,
     /// Ends the expiry timer.
     stop: CancellationToken,
@@ -172,7 +174,20 @@ impl Approvals {
         let mut salt = [0; 32];
         OsRandom.fill(&mut salt).map_err(|_| Error::new(Code::Internal, "generate the digest salt of answers"))?;
         let answered = replay::Replay::new(salt);
-        let service = Arc::new(Self { owner, hub, logger, vault, secrets, values, redactor, clock, waiters, answered, stop });
+        let service = Arc::new(Self {
+            owner,
+            hub,
+            logger,
+            vault,
+            secrets,
+            values,
+            redactor,
+            clock,
+            waiters,
+            native: Default::default(),
+            answered,
+            stop,
+        });
         let guarded: Weak<Self> = Arc::downgrade(&service);
         service.vault.register_lock_guard(move |snapshot| {
             if let Some(service) = guarded.upgrade().filter(|_| snapshot.state != VaultState::Unlocked) {
@@ -199,9 +214,11 @@ impl Approvals {
         Arc::new(relay::Relay(Arc::clone(self)))
     }
 
-    /// The configuration of a workspace changed: no grant given under it lasts.
+    /// The configuration of a workspace changed: no grant given under it lasts, and no card of
+    /// Fugue's own tools either.
     pub(crate) fn invalidate_workspace(&self, workspace_id: &str) {
         self.owner.invalidate_workspace_grants(workspace_id);
+        self.native.end(&self.owner, workspace_id);
     }
 
     #[cfg(test)]

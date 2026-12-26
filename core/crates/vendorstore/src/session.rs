@@ -189,6 +189,12 @@ fn recover(conn: &mut Connection, context: &Context) -> Result<Vec<ProcessIdenti
     Ok(identities)
 }
 
+/// The approval mode of a session, read on the database thread: for a write another owner commits
+/// in the same transaction, so that no change of the policy falls between.
+pub fn approval_mode(conn: &Connection, session: &str) -> Result<String, Error> {
+    read(conn, session).map(|session| session.approval_mode)
+}
+
 impl VendorStore {
     /// Creates the session and its first event together.
     pub async fn create_session(&self, mut session: Session) -> Result<(), Error> {

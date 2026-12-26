@@ -40,6 +40,10 @@ const (
 	memoryOverviewTool  = "fugue_memory_overview"
 	memorySearchTool    = "fugue_memory_search"
 	memoryGetTool       = "fugue_memory_get"
+	// What fugue-hostd alone says of an update, which replaces in both hosts.
+	memoryUpdateReplaces = " An update replaces the whole entry: a body, keywords or anchors you leave out are removed."
+	goGrantLabel         = "Write workspace memory entries in this session"
+	rustGrantLabel       = "Add, change and invalidate workspace memory entries in this session, verified ones included"
 )
 
 type toolCall struct {
@@ -162,7 +166,8 @@ func askMemory(script string) []string {
 			if !strings.HasPrefix(tool.GetName(), "fugue_memory_") {
 				continue
 			}
-			said = append(said, "tool "+tool.GetName()+"\n"+tool.GetDescription()+"\n"+string(tool.GetInputSchema()))
+			description := strings.Replace(tool.GetDescription(), memoryUpdateReplaces, "", 1)
+			said = append(said, "tool "+tool.GetName()+"\n"+description+"\n"+string(tool.GetInputSchema()))
 		}
 		told, err := tools.GetInstructions(ctx, connect.NewRequest(&sessiontoolsv1.GetInstructionsRequest{}))
 		said = append(said, "instructions "+refusedWith(err)+"\n"+told.Msg.GetInstructions())
@@ -264,6 +269,7 @@ func (r *memoryRig) answer(step, outcome string) {
 	if (h.kind == probeRustHost) != strings.Contains(shown, `"op":`) || (h.kind == probeGoHost && shown != "") {
 		h.t.Errorf("%s: the card of the %s host shows %q", step, h.kind, shown)
 	}
+	r.checkButtons(step, asked)
 	status, err := r.conn.host.HostStatus(h.context(), connect.NewRequest(&hostv1.HostStatusRequest{}))
 	if err != nil {
 		h.t.Fatalf("status: %v", err)
@@ -271,6 +277,27 @@ func (r *memoryRig) answer(step, outcome string) {
 	contractCall(h, step+" answer", r.client.Answer,
 		answerTo("memory-"+step, status.Msg.GetIncarnationId(), asked.GetRequestId(), outcome, ""))
 	h.record(step+" resolved", r.topic.next())
+}
+
+// checkButtons: fugue-hostd says what the grant of a memory write reaches and
+// keeps "Allow once" the loud button; the Go host does neither.
+func (r *memoryRig) checkButtons(step string, asked *interactionv1.PendingRequest) {
+	h := r.h
+	h.t.Helper()
+	label, once, session := goGrantLabel, "secondary", "primary"
+	if h.kind == probeRustHost {
+		label, once, session = rustGrantLabel, "primary", "bordered"
+	}
+	said := map[string]string{}
+	for _, action := range asked.GetCard().GetActions() {
+		said[action.GetId()] = action.GetEmphasis()
+		if action.GetId() == "allow_session" && action.GetExplanation() != label {
+			h.t.Errorf("%s: the %s host explains the grant as %q", step, h.kind, action.GetExplanation())
+		}
+	}
+	if asked.GetGrantScopeLabel() != label || said["allow_once"] != once || said["allow_session"] != session {
+		h.t.Errorf("%s: the %s host offers %q with %v", step, h.kind, asked.GetGrantScopeLabel(), said)
+	}
 }
 
 // said records what the vendor was answered for the last prompt and waits for
@@ -333,8 +360,8 @@ func runMemoryTools(h *contractHost) {
 	h.dropShownWrites()
 }
 
-// dropShownWrites takes what only fugue-hostd puts on a card out of what is
-// compared; answer has checked that it is there.
+// dropShownWrites takes what differs on fugue-hostd's cards out of what is
+// compared; answer has checked each.
 func (h *contractHost) dropShownWrites() {
 	var walk func(any)
 	walk = func(v any) {
@@ -342,6 +369,15 @@ func (h *contractHost) dropShownWrites() {
 		case map[string]any:
 			delete(value, "detail")
 			delete(value, "preview")
+			if id := value["id"]; id == "allow_once" || id == "allow_session" {
+				delete(value, "emphasis")
+				delete(value, "explanation")
+			}
+			for key, inner := range value {
+				if inner == goGrantLabel || inner == rustGrantLabel {
+					delete(value, key)
+				}
+			}
 			for _, inner := range value {
 				walk(inner)
 			}

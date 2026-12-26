@@ -1045,25 +1045,36 @@ Limits:
 `ListTools` answers `fugue_memory_get`, `fugue_memory_overview`, `fugue_memory_search` and `fugue_memory_write`,
 whatever the approval mode; `CallTool` runs them over `fugue_memory::AgentTools`; `GetInstructions` answers the
 preamble and the overview of the session's workspace within 10 KiB, unverified text inside its nonce envelope.
-The workspace, the role and the approval mode come from the session's stored record, read once at the start of a
-call, never from an argument. A call goes behind `SessionTools::tool_caller`, asked again right before the tool
-runs. No failure is answered without words. The bridge asks for the instructions while the vendor still starts, before the
-record exists: then the workspace the token was minted for stands in, as in the Go host.
+The workspace, the role and the approval mode come from the session's stored record, never from an argument. A call
+goes behind `SessionTools::tool_caller`, asked again right before the tool runs. No failure is answered without
+words. The bridge asks for the instructions while the vendor still starts, before the record exists: then the
+workspace the token was minted for stands in, as in the Go host. The Rust `fugue-mcp-bridge` marks the three reads
+`readOnlyHint` and the write `destructiveHint`, by name: the protocol of the host carries no annotations.
 
 A write is decided by `fugue_interaction::decide`: `plan` refuses it, `ask` (and a mode that is empty or unknown)
-asks, `auto` and `full` run it. Asking opens one native confirm card, which only a client can answer. The approval
-is a one-use receipt bound to the digest of the arguments; after it is claimed, the token, the run and the vault
-are asked again, and the store writes only over the revision the card showed.
+asks, `auto` and `full` run it.
+
+**Today no real session of `fugue-hostd` opens the card.** Nothing in production sets the `approval_mode` of a
+session, so each has the default `auto` (in the Go host too, team tasks apart, which are not ported). For `ask` or
+`plan` to reach a session, the workspace's `policy.approval_mode` would have to be applied to the session at its
+start; neither host does that. It is left as it is, to be decided.
+
+Asking opens one native confirm card, which only a client can answer. The approval is a one-use receipt bound to
+the digest of the arguments. After the card the record, the mode and the protected values are looked at again. On
+the database thread, in the transaction of the write and right before its commit, the token, the run, the vault and
+the mode are asked once more (`Memory::committing_with`), and the store writes only over the revision the card
+showed. A committed write is answered with success in words of the host alone, whatever happens after it.
 
 | | |
 | --- | --- |
 | Original | `internal/app/{session_tools,memory_tools,memory_envelope}.go` |
-| Where | `core/crates/hostd/src/services/sessiontools/{memory,confirm}.rs`, `services/interaction/native.rs` |
-| Tests | `tests/vendor/session_memory.rs`, `tests/vendor/session_confirm.rs`, `cmd/fugue/contract_rust_memorytools_test.go` (both hosts), `contract_rust_sessiontools_test.go` and `contract_rust_sessioncard_test.go` (the real bridge) |
+| Where | `core/crates/hostd/src/services/sessiontools/{memory,confirm,shown,run}.rs`, `services/interaction/native.rs`, `core/crates/memory/src/{guarded,refusals}.rs` |
+| Tests | `tests/vendor/session_{memory,confirm,checks,limits}.rs`, `cmd/fugue/contract_rust_memorytools_test.go` (both hosts), `contract_rust_sessiontools_test.go` and `contract_rust_sessioncard_test.go` (the real bridge) |
 
-**What a grant for the session covers**: every memory write (add, update and invalidate, any content) of this run
-of the session in its workspace, until the run ends, the vault locks, the host stops or the configuration of the
-workspace changes. A resumed session asks again. It covers no read (none asks) and no other tool.
+**What a grant for the session covers**: every memory write (add, update and invalidate, any content, of verified
+entries too) of this run of the session in its workspace, until the run ends, the vault locks, the host stops or the
+configuration of the workspace changes. A resumed session asks again. It covers no read (none asks) and no other
+tool. The card says so; "Allow once" is its primary button.
 
 **How a wait ends**, always with the card closed and nothing written:
 
@@ -1072,27 +1083,43 @@ workspace changes. A resumed session asks again. It covers no read (none asks) a
 | The request is dropped, or its connection closes | nothing |
 | The token ends (session closed, vendor exited, run stopped, host stopping) | `permission_denied` |
 | The vault locks | `failed_precondition` |
-| The user denies; or, before the answer is used, the host stops or the workspace's configuration changes | the result `the user did not allow this call` |
+| The user denies | the result `the user did not allow this call`, with the user's words if they gave any (masked, at most 1 KiB) |
+| The host stops its approvals, or the workspace's configuration changes | the result `the approval was withdrawn before the user answered` |
 | 30 minutes pass | the result `the approval expired before the user answered` |
 
 A session has at most one card of Fugue's open (the host: 64 requests); a second write that asks is refused with
-`failed_precondition`, as in the Go host. A write whose approval was claimed runs to its end also when the caller
-has gone meanwhile.
+`failed_precondition`, as in the Go host.
+
+**Limits of a run**: two calls (the instructions count as one) work at once and 16 more wait; the next is refused
+with `unavailable`. A place is held until the database job ends, also when its caller has gone; a call that waits
+for its card holds none. After three denials in a row no memory write is asked about or run until the user's next
+message.
+
+**The protected values.** A write holding a value the vault protects is refused, in every mode, before any card and
+again after it. The store's own checks (arguments, label, limits, entry and revision) come first. Each such refusal
+counts as a write against the hourly limit of the session, three close the memory writes of the run, and the closing
+is logged without values. The check is the masking of every text of the arguments, and of each once more without its
+invisible characters. **It does not catch** a value split over several fields or writes, written in another case,
+encoded (base64, hex and the like), or changed in any other way.
 
 Differences from the Go host:
 
-- The card shows the whole write as JSON in its `detail`, and for an update or invalidation the kind, label and
-  summary of the entry it changes (`current`). The Go host's card shows none of it: only "Write workspace memory
-  entry". `fugue-interaction` therefore accepts a `detail` on a native confirm, which the Go owner refuses. Arguments
-  the store ignores for the operation are left out of it.
-- An update or invalidation that would ask is refused before any card when the entry is not there or has another
-  revision; the Go host asks first and fails afterwards.
-- A card expires after 30 minutes; the Go host's waits for ever.
+- The card shows the whole write as JSON in its `detail`; for an update also what it removes and what the entry
+  becomes (unverified, valid), and for an update or invalidation the entry it changes (`current`: kind, label,
+  summary, body, keywords, anchors, verified, validity, masked). The Go host's card shows none of it: only "Write
+  workspace memory entry". `fugue-interaction` therefore accepts a `detail` on a native confirm, which the Go owner
+  refuses. Arguments the store ignores for the operation are left out of it.
+- The description of `fugue_memory_write` also says that an update replaces the whole entry (it does in both hosts).
+- The label of the session grant is "Add, change and invalidate workspace memory entries in this session, verified
+  ones included"; Go's is "Write workspace memory entries in this session".
+- A write the store would refuse is refused before any card; the Go host asks first and fails afterwards.
+- A card expires after 30 minutes and ends when the workspace's configuration changes; the Go host's waits for ever
+  and stays.
 - A grant belongs to one run of a session; the Go host's to the session.
 - The arguments of a call are at most 32 KiB (so that a card always shows all of them), and have to be a JSON
   object. The Go host takes any message up to 512 KiB.
-- A write holding a value the vault protects is refused, in every mode, before any card. Every result and the
-  instructions are masked like other text that leaves the host, and so is the entry a card shows.
+- The refusal of protected values, and every limit of a run above. Every result and the instructions are masked like
+  other text that leaves the host.
 - A locked vault refuses the calls, also after a wait (part 1).
 
 Left of the Go host's session tools: `AcquireHeavySlot` and 26 tools, namely `fugue_ui_list_screens`,

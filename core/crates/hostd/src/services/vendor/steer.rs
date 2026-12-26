@@ -118,6 +118,8 @@ impl Actor {
             self.release(release).await;
             return Ok(Err(held));
         }
+        // A message into a running turn is one of the user's too.
+        self.live.user_spoke();
         let session = Arc::clone(&self.live.session);
         let id = TurnRef { id: turn };
         match within_limit(&self.live, session.steer(&id, input)).await? {

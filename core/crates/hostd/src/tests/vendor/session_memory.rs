@@ -7,60 +7,22 @@ use std::time::Duration;
 
 use fugue_approvalcard::{build_card, View};
 use fugue_interaction::Ticket;
-use fugue_memory::{
-    AddInput, Author, Entry, EventSink, Kind, Limits, ListFilter, Memory, Opening, Parts, Provenance, Scanner, UpdateInput, WorkspaceFiles,
-    Workspaces, WrittenEvent,
-};
+use fugue_memory::{AddInput, Author, Entry, Kind, ListFilter, Memory, Provenance, UpdateInput};
 use fugue_platform::errcode::Code;
 use fugue_proto::generated::fugue::sessiontools::v1 as pb;
 use fugue_rpc::{ErrorCode, RpcResult};
 use serde_json::{json, Value};
 
 use super::approvals::reply;
+use super::session_fakes::memory_of;
 use super::session_tools::{started, Served, PID};
 use super::*;
 
 pub(super) const WRITE: &str = "fugue_memory_write";
 pub(super) const DENIED: &str = "the user did not allow this call";
+pub(super) const WITHDRAWN: &str = "the approval was withdrawn before the user answered";
 /// What an entry says, which no log may hold.
 pub(super) const MARKER: &str = "zebra-crossing-rule";
-
-struct NoFiles;
-
-impl Workspaces for NoFiles {
-    fn open<'a>(&'a self, _: &'a str) -> Opening<'a> {
-        Box::pin(async { Ok(Box::new(NoFiles) as Box<dyn WorkspaceFiles>) })
-    }
-}
-
-impl WorkspaceFiles for NoFiles {
-    fn name(&self) -> &str {
-        "w"
-    }
-
-    fn hash(&self, _: &str, _: &str) -> Result<String, fugue_platform::errcode::Error> {
-        Ok("0".repeat(64))
-    }
-}
-
-struct Quiet;
-impl EventSink for Quiet {
-    fn written(&self, _: &WrittenEvent) {}
-}
-
-pub(super) fn memory_of(data: &Data) -> Memory {
-    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    let ids: Arc<dyn IdGenerator> = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
-    Memory::new(Parts {
-        store: Arc::clone(&data.store),
-        clock,
-        ids,
-        scanner: Arc::new(Scanner),
-        workspaces: Arc::new(NoFiles),
-        events: Arc::new(Quiet),
-        limits: Limits::default(),
-    })
-}
 
 pub(super) type Call<'a> = Pin<Box<dyn Future<Output = RpcResult<pb::CallToolResponse>> + Send + 'a>>;
 
@@ -150,7 +112,9 @@ impl Rig {
     pub(super) async fn card_for(&self, call: &mut Call<'_>, session: &str) -> Ticket {
         let mut topic = self.host.hub.subscribe("interaction", None).await.unwrap();
         loop {
-            assert!(futures::poll!(call.as_mut()).is_pending(), "answered without a card; log={}", self.host.log());
+            if let Poll::Ready(answer) = futures::poll!(call.as_mut()) {
+                panic!("answered without a card: {answer:?}; log={}", self.host.log());
+            }
             if let Some(ticket) = self.cards().into_iter().find(|ticket| ticket.request.binding.session_id == session) {
                 return ticket;
             }
@@ -179,9 +143,12 @@ impl Rig {
         call.await.unwrap()
     }
 
+    pub(super) fn filter(&self) -> ListFilter {
+        ListFilter { workspace_id: self.host.data.workspace.clone(), ..ListFilter::default() }
+    }
+
     pub(super) async fn entries(&self) -> Vec<Entry> {
-        let filter = ListFilter { workspace_id: self.host.data.workspace.clone(), ..ListFilter::default() };
-        self.memory.list(filter).await.unwrap()
+        self.memory.list(self.filter()).await.unwrap()
     }
 
     pub(super) async fn labels(&self) -> Vec<String> {
@@ -293,15 +260,28 @@ async fn the_card_of_a_write_shows_what_is_written_and_what_it_changes() {
     let ticket = rig.card(&mut call).await;
     let request = &ticket.request;
     assert_eq!((request.summary.as_str(), request.risk.as_str()), ("Write workspace memory entry", "write"));
-    assert_eq!(request.grant_scope_label, "Write workspace memory entries in this session");
+    let label = "Add, change and invalidate workspace memory entries in this session, verified ones included";
+    assert_eq!(request.grant_scope_label, label);
     assert_eq!(ticket.offered().iter().map(|o| o.as_str()).collect::<Vec<_>>(), ["allowed_once", "allowed_session", "denied"]);
     assert_eq!(request.binding.tool_name, WRITE);
     let shown: Value = serde_json::from_str(&request.detail).unwrap();
-    let current = json!({"kind": "note", "label": "kept", "summary": "the old summary"});
+    let current = json!({"kind": "note", "label": "kept", "summary": "the old summary", "body": MARKER, "keywords": [], "anchors": [],
+        "verified": true, "validity": "valid"});
+    // What the update leaves out goes, and the card says so.
     let mut whole = change.as_object().unwrap().clone();
-    whole.insert("current".to_owned(), current);
+    for (name, value) in [("current", current), ("becomes", json!({"verified": false, "validity": "valid"})), ("removed", json!(["body"]))]
+    {
+        whole.insert(name.to_owned(), value);
+    }
+    for name in ["keywords", "anchors"] {
+        whole.insert(name.to_owned(), json!([]));
+    }
+    whole.insert("body".to_owned(), json!(""));
     assert_eq!(shown, Value::Object(whole));
     let card = build_card(&View::of(&ticket));
+    // The grant reaches verified entries too: allowing once stays the loud button.
+    let buttons: Vec<_> = card.actions.iter().map(|a| (a.id.as_str(), a.emphasis)).collect();
+    assert_eq!(buttons, [("allow_once", "primary"), ("allow_session", "bordered"), ("deny", "danger")]);
     assert!(card.preview.text.contains("the new summary") && card.preview.text.contains("the old summary"), "{}", card.preview.text);
     rig.answer(&ticket, "allowed_once").await.unwrap();
     assert!(!call.await.unwrap().is_error);
@@ -324,14 +304,21 @@ async fn the_card_of_a_write_shows_what_is_written_and_what_it_changes() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_largest_write_is_shown_in_full() {
     let rig = Rig::asking().await;
-    let head = r#"{"op":"add","body":""#;
-    let body = "\u{7f}".repeat((32 << 10) - head.len() - 2);
-    let arguments = format!("{head}{body}\"}}");
-    let mut call = rig.call(1, WRITE, arguments);
+    // The store takes 8 KiB of body and 4 KiB of a path: the rest of the 32 KiB is in paths.
+    let mut write = add("large");
+    write["kind"] = json!("fact");
+    write["body"] = json!("\u{7f}".repeat(8 << 10));
+    let mut paths = 0;
+    while write.to_string().len() + (4 << 10) + 64 <= 32 << 10 {
+        paths += 1;
+        let anchor = json!({"root_name": "repo", "rel_path": "\u{7f}".repeat(4 << 10)});
+        write["anchors"] = json!(vec![anchor; paths]);
+    }
+    let mut call = rig.write(&write);
     let ticket = rig.card(&mut call).await;
     let preview = build_card(&View::of(&ticket)).preview;
     assert!(preview.has_hidden_characters && !preview.full_input_truncated && !preview.full_input_omitted);
-    assert_eq!(preview.full_input.matches(r"\u{7F}").count(), body.len());
+    assert_eq!(preview.full_input.matches(r"\u{7F}").count(), (8 << 10) + paths * (4 << 10));
     drop(call);
     rig.ended(&ticket).await;
     rig.stop().await;
@@ -343,12 +330,11 @@ async fn a_protected_value_is_neither_written_nor_shown() {
     let escaped = SECRET.replace('-', "\\u002d");
     let plain = json!({"op": "add", "kind": "note", "label": "a", "summary": "s", "keywords": [SECRET]}).to_string();
     let hidden = format!(r#"{{"op":"add","kind":"note","label":"a","summary":"{escaped}"}}"#);
-    for mode in ["ask", "full"] {
+    // Two only: a third would close the writes of the run.
+    for (mode, arguments) in [("ask", plain), ("full", hidden)] {
         rig.mode(mode).await;
-        for arguments in [plain.clone(), hidden.clone()] {
-            let refused = rig.uncarded(rig.call(1, WRITE, arguments)).await.unwrap();
-            assert_eq!(text_of(&refused), ("the memory entry holds a protected value", true), "{mode}");
-        }
+        let refused = rig.uncarded(rig.call(1, WRITE, arguments)).await.unwrap();
+        assert_eq!(text_of(&refused), ("the memory entry holds a protected value", true), "{mode}");
     }
     assert!(rig.cards().is_empty() && rig.labels().await.is_empty());
 

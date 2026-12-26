@@ -18,12 +18,12 @@ use crate::store::{blocking, require, Memory};
 use crate::text;
 
 /// What the database checks of one write look at.
-struct Gate {
-    workspace_id: String,
-    entry_id: String,
-    session_id: String,
+pub(crate) struct Gate {
+    pub(crate) workspace_id: String,
+    pub(crate) entry_id: String,
+    pub(crate) session_id: String,
     /// The label of a write that checks content.
-    label: Option<String>,
+    pub(crate) label: Option<String>,
 }
 
 impl Memory {
@@ -223,7 +223,7 @@ impl Memory {
                 memory.database_checks(&tx, &gate)?;
                 let row = mutate(memory, &tx)?;
                 sql::record(&tx, op, &row, &gate.session_id)?;
-                tx.commit()?;
+                memory.commit(tx)?;
                 memory.announce(conn, op, &row);
                 Ok(row)
             })
@@ -245,7 +245,7 @@ impl Memory {
     }
 
     /// The label is free, the session has writes left, the workspace has room.
-    fn database_checks(&self, conn: &Connection, gate: &Gate) -> Result<(), Failure> {
+    pub(crate) fn database_checks(&self, conn: &Connection, gate: &Gate) -> Result<(), Failure> {
         if let Some(label) = &gate.label {
             ensure_label_free(conn, &gate.workspace_id, label, &gate.entry_id)?;
         }
@@ -256,7 +256,8 @@ impl Memory {
                 params![gate.session_id, hour_ago],
                 |row| row.get(0),
             )?;
-            if writes.unsigned_abs() >= self.parts.limits.writes_per_session_hour {
+            let refused = self.refused.since(&gate.session_id, hour_ago);
+            if writes.unsigned_abs().saturating_add(refused) >= self.parts.limits.writes_per_session_hour {
                 return Err(rate_limited());
             }
         }
@@ -305,7 +306,7 @@ impl Memory {
 }
 
 impl Gate {
-    fn content(input: &AddInput, entry_id: &str) -> Self {
+    pub(crate) fn content(input: &AddInput, entry_id: &str) -> Self {
         Self {
             workspace_id: input.workspace_id.clone(),
             entry_id: entry_id.to_owned(),
@@ -315,7 +316,7 @@ impl Gate {
     }
 }
 
-fn content_candidate(input: &AddInput) -> Candidate<'_> {
+pub(crate) fn content_candidate(input: &AddInput) -> Candidate<'_> {
     Candidate {
         kind: input.kind,
         label: &input.label,
@@ -332,7 +333,7 @@ pub(crate) fn anchor_names(anchors: &[Anchor]) -> Vec<(&str, &str)> {
     anchors.iter().map(|a| (a.root_name.as_str(), a.rel_path.as_str())).collect()
 }
 
-fn require_revision(expected: u64) -> Result<(), Failure> {
+pub(crate) fn require_revision(expected: u64) -> Result<(), Failure> {
     if expected == 0 {
         return Err(invalid("expected_revision must be >= 1"));
     }
@@ -340,7 +341,7 @@ fn require_revision(expected: u64) -> Result<(), Failure> {
 }
 
 /// The entry, at the revision the writer read.
-fn load_at(conn: &Connection, workspace_id: &str, id: &str, expected: u64) -> Result<EntryRow, Failure> {
+pub(crate) fn load_at(conn: &Connection, workspace_id: &str, id: &str, expected: u64) -> Result<EntryRow, Failure> {
     let current = sql::load(conn, workspace_id, id)?;
     if current.revision != expected {
         return Err(conflict(current.revision));

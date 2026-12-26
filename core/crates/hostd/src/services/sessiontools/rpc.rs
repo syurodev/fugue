@@ -4,6 +4,7 @@
 //! very session its token names; every other call an attached connection, while its token works.
 //! All of them need an unlocked vault. A token or a peer is refused in one set of words, which do
 //! not tell why. The tools are the four of workspace memory; `AcquireHeavySlot` is not served.
+//! Calls that reach the database are limited per run (`run`).
 
 use std::sync::Arc;
 
@@ -18,6 +19,7 @@ use fugue_vault::{State as VaultState, Vault};
 
 use super::tokens::SessionBinding;
 use crate::errors::rpc_error;
+use crate::log::HostLogger;
 use crate::services::interaction::Approvals;
 use crate::services::transcript::Transcripts;
 use crate::services::vendor::VendorSessions;
@@ -56,6 +58,7 @@ pub(crate) struct Ports {
     pub(crate) transcripts: Arc<Transcripts>,
     pub(crate) approvals: Arc<Approvals>,
     pub(crate) memory: Memory,
+    pub(crate) logger: Arc<HostLogger>,
 }
 
 pub(crate) struct SessionTools {
@@ -65,6 +68,7 @@ pub(crate) struct SessionTools {
     pub(super) transcripts: Arc<Transcripts>,
     pub(super) approvals: Arc<Approvals>,
     pub(super) memory: Memory,
+    pub(super) logger: Arc<HostLogger>,
     pub(super) tools: AgentTools,
     /// Names the invocations.
     pub(super) ids: UuidV7,
@@ -72,10 +76,10 @@ pub(crate) struct SessionTools {
 
 impl SessionTools {
     pub(crate) fn new(ports: Ports) -> Self {
-        let Ports { state, vault, vendors, transcripts, approvals, memory } = ports;
+        let Ports { state, vault, vendors, transcripts, approvals, memory, logger } = ports;
         let tools = AgentTools::new(memory.clone(), Arc::new(OsRandom));
         let ids = UuidV7::new(Arc::new(SystemClock), Arc::new(OsRandom));
-        Self { state, vault, vendors, transcripts, approvals, memory, tools, ids }
+        Self { state, vault, vendors, transcripts, approvals, memory, logger, tools, ids }
     }
 
     pub(super) fn unlocked(&self) -> RpcResult<()> {
@@ -135,6 +139,7 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter
         transcripts: Arc::clone(&core.transcripts),
         approvals: Arc::clone(&core.approvals),
         memory: core.memory.store().clone(),
+        logger: Arc::clone(&core.logger),
     }));
     let (attach, list, call) = (Arc::clone(&tools), Arc::clone(&tools), Arc::clone(&tools));
     let router = router

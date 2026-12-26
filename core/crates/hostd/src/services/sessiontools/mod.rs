@@ -9,6 +9,8 @@ mod bridge;
 mod confirm;
 mod memory;
 mod rpc;
+mod run;
+mod shown;
 mod tokens;
 
 pub(crate) use bridge::Bridge;
@@ -17,4 +19,6 @@ pub(crate) use confirm::CARD_LIFETIME;
 pub(crate) use rpc::routes;
 #[cfg(test)]
 pub(crate) use rpc::{Ports, SessionTools};
+#[cfg(test)]
+pub(crate) use run::{RunLimits, RUNNING, WAITING};
 pub(crate) use tokens::{SessionBinding, SessionTokens, TokenGrant};

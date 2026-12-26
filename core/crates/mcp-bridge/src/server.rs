@@ -7,7 +7,7 @@ use std::sync::Arc;
 use fugue_rpc::CallError;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, InitializeRequestParams, InitializeResult,
-    JsonObject, ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerConfig, Tool,
+    JsonObject, ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
@@ -75,6 +75,17 @@ fn refusal(message: impl Into<String>) -> CallToolResponse {
 }
 
 /// MCP needs an object schema; anything else the host holds becomes an open object.
+/// The MCP hints of the host's memory tools, by name: the protocol of the host carries none.
+fn annotated(tool: Tool) -> Tool {
+    let reads = ToolAnnotations::new().read_only(true);
+    match tool.name.as_ref() {
+        "fugue_memory_overview" | "fugue_memory_search" | "fugue_memory_get" => tool.annotate(reads),
+        // An update replaces an entry and an invalidation retires one.
+        "fugue_memory_write" => tool.annotate(ToolAnnotations::new().read_only(false).destructive(true)),
+        _ => tool,
+    }
+}
+
 fn schema_of(raw: &[u8]) -> Arc<JsonObject> {
     Arc::new(serde_json::from_slice::<JsonObject>(raw).unwrap_or_else(|_| {
         let mut object = JsonObject::new();
@@ -134,7 +145,7 @@ impl ServerHandler for Bridge {
             .into_iter()
             .map(|tool| {
                 let description = (!tool.description.is_empty()).then_some(Cow::Owned(tool.description));
-                Tool::new_with_raw(tool.name, description, schema_of(&tool.input_schema))
+                annotated(Tool::new_with_raw(tool.name, description, schema_of(&tool.input_schema)))
             })
             .collect();
         Ok(ListToolsResult::with_all_items(tools))
@@ -170,6 +181,19 @@ impl ServerHandler for Bridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_memory_tools_carry_their_hints_and_no_other_tool_does() {
+        let hints = |name: &'static str| {
+            let annotations = annotated(Tool::new_with_raw(name, None, schema_of(b"{}"))).annotations;
+            annotations.map(|a| (a.read_only_hint, a.destructive_hint))
+        };
+        for name in ["fugue_memory_overview", "fugue_memory_search", "fugue_memory_get"] {
+            assert_eq!(hints(name), Some((Some(true), None)), "{name}");
+        }
+        assert_eq!(hints("fugue_memory_write"), Some((Some(false), Some(true))));
+        assert_eq!(hints("fugue_other"), None);
+    }
 
     #[test]
     fn a_schema_that_is_not_an_object_falls_back() {

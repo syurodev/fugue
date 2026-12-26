@@ -19,7 +19,7 @@ pub(super) const OTHER_PID: i32 = 4343;
 /// The service over a host, with connections of its own.
 pub(super) struct Served {
     pub(super) state: Arc<HostState>,
-    pub(super) tools: SessionTools,
+    pub(super) tools: Arc<SessionTools>,
     pub(super) approvals: Arc<Approvals>,
 }
 
@@ -37,15 +37,21 @@ impl Served {
 
     /// Over approvals of the test's own.
     pub(super) fn with(host: &Host, state: Arc<HostState>, approvals: Arc<Approvals>) -> Self {
+        Self::remembering(host, state, approvals, session_fakes::memory_of(&host.data))
+    }
+
+    /// And over a memory of the test's own.
+    pub(super) fn remembering(host: &Host, state: Arc<HostState>, approvals: Arc<Approvals>, memory: fugue_memory::Memory) -> Self {
         let ports = sessiontools::Ports {
             state: Arc::clone(&state),
             vault: host.data.vault.clone(),
             vendors: Arc::clone(&host.service),
             transcripts: Arc::clone(&host.transcripts),
             approvals: Arc::clone(&approvals),
-            memory: session_memory::memory_of(&host.data),
+            memory,
+            logger: Arc::clone(&host.logger),
         };
-        Self { state, tools: SessionTools::new(ports), approvals }
+        Self { state, tools: Arc::new(SessionTools::new(ports)), approvals }
     }
 
     pub(super) fn connection(&self, conn: u64, pid: Option<i32>) -> CallContext {
