@@ -132,6 +132,7 @@ async fn a_dead_leader_with_a_live_setsid_child_is_not_proved_stopped() {
     let leader = Owned::new(proc.pid());
     let mut stdout = proc.take_stdout().unwrap();
     let child = Owned::new(pid_line(&mut stdout, "CHILD ").await);
+    own_group(child.pid).await;
     let recorded = proc.identity().clone();
     leader.kill();
     proc.wait().await.unwrap();

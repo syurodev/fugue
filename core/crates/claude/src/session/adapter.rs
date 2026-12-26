@@ -182,7 +182,7 @@ impl ClaudeAdapter {
         process.close_stdin().await;
         process.stop(self.config.processes.closing()).await;
         guard.1 = None;
-        listed
+        process.start_failure().map_or(listed, Err)
     }
 }
 

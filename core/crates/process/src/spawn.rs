@@ -1,12 +1,12 @@
 //! Starting a process and containing it.
 
-use std::os::unix::process::CommandExt;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use fugue_platform::errcode::Error;
+use fugue_platform::nofile;
 use tokio::io::AsyncReadExt;
 use tokio::process::{Child, Command};
 use tokio::time::Instant;
@@ -64,10 +64,7 @@ async fn poll_for<T>(timeout: Duration, mut check: impl FnMut() -> Option<T>) ->
 }
 
 fn command(launch: &Launch, options: &Options) -> Command {
-    let mut command = Command::new(&launch.program);
-    if let Some(name) = launch.argv.first() {
-        command.as_std_mut().arg0(name);
-    }
+    let mut command = Command::from(nofile::command(launch.program.as_os_str(), launch.argv.first().map(AsRef::as_ref)));
     command.args(launch.argv.iter().skip(1));
     // Nothing is inherited from the host's environment.
     command.env_clear().envs(launch.env.iter());

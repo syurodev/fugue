@@ -24,3 +24,8 @@ tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
 
 [lints]
 workspace = true
+
+# The launcher of a child is the program that started it, so this test has its own `main`.
+[[test]]
+name = "launcher"
+harness = false

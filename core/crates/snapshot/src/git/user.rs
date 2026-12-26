@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
+use fugue_platform::nofile;
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
@@ -18,7 +19,7 @@ use crate::error;
 const MAX_ANSWER: u64 = 64 * 1024;
 
 async fn configured(program: &Path, env: &HostEnv) -> error::Result<Vec<u8>> {
-    let mut command = Command::new(program);
+    let mut command = Command::from(nofile::command(program.as_os_str(), None));
     command.args(["config", "--includes", "-z", "--type=path", "--get-regexp", "^core\\.(excludesfile|attributesfile)$"]);
     command.current_dir("/").env_clear().env("PATH", &env.path).env("GIT_CONFIG_NOSYSTEM", "1").env("LC_ALL", "C");
     if let Some(home) = &env.home {
