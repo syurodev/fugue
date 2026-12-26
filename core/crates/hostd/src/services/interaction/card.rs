@@ -165,8 +165,46 @@ fn request(view: View, built: ApprovalCard) -> pb::PendingRequest {
     out
 }
 
+/// A card that cannot show all of the input says so, with the input's size.
+fn say_size(view: &View, mut card: ApprovalCard) -> ApprovalCard {
+    if card.preview.full_input_truncated || card.preview.full_input_omitted {
+        let note = format!("The input is {} bytes; this card cannot show all of it.", view.detail.len());
+        if !card.summary.is_empty() {
+            card.summary.push(' ');
+        }
+        card.summary.push_str(&note);
+    }
+    card
+}
+
 pub(super) fn pending_requests(tickets: &[Ticket]) -> Vec<pb::PendingRequest> {
     let views: Vec<View> = tickets.iter().map(View::of).collect();
     let cards = build_cards(&views);
-    views.into_iter().zip(cards).map(|(view, card)| request(view, card)).collect()
+    views
+        .into_iter()
+        .zip(cards)
+        .map(|(view, card)| {
+            let card = say_size(&view, card);
+            request(view, card)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view(bytes: usize) -> View {
+        View { kind: "confirm".to_owned(), detail: "x".repeat(bytes), ..View::default() }
+    }
+
+    #[test]
+    fn a_card_that_cannot_show_all_of_the_input_says_its_size() {
+        let whole = say_size(&view(10), ApprovalCard::default());
+        assert_eq!(whole.summary, "");
+        let mut cut = ApprovalCard { summary: "Write a file".to_owned(), ..ApprovalCard::default() };
+        cut.preview.full_input_omitted = true;
+        let cut = say_size(&view(300_000), cut);
+        assert_eq!(cut.summary, "Write a file The input is 300000 bytes; this card cannot show all of it.");
+    }
 }

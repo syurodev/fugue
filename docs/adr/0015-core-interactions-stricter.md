@@ -41,6 +41,11 @@ read differently from what runs. The Go host is frozen.
 - An option whose label is blank, or reads as another's (invisible characters, composed form and blanks aside), is
   refused. An option chosen twice in one answer is refused.
 
+- Every request of the vendor that has a usable id is answered. One that nobody can be asked about (a dialog, a
+  subtype without a card such as an elicitation, an input over 256 KiB, a malformed body) is refused at arrival.
+- A tool that needs the person is a question only when its questions can be shown. Without them it is allowed or denied
+  like any other tool, with its whole input and no session grant, and the host refuses a question without questions.
+
 ### A grant for the session
 
 "Allow for session" hands the vendor permission updates that then run with no card, so it grants what the card says
@@ -61,9 +66,14 @@ Found by the review of the port; it keeps them, being frozen.
 - It sends Claude's `permission_suggestions` back with only the destination forced, behind one fixed sentence: a
   suggestion can turn the permission checks off, open any directory, allow all of `Bash` or remove a deny rule, and the
   card shows none of it.
+- A tool that needs the person and has no readable questions (`ExitPlanMode`, a tool of an MCP server, a malformed
+  `AskUserQuestion`) becomes a question made of the tool's name, without the input, and every answer to it allows the
+  call, "no" included.
+- A request it cannot relay (over 32 KiB, an unknown subtype) gets a notice and no answer: the CLI waits for ever.
 
 ### Cards
 
+- The card of `ExitPlanMode` shows the plan itself. A card that cannot show the whole input says so, with its size.
 - A run of 8 or more line breaks, or of 80 or more blanks on a line, is written as `\u{A*500}` or `\u{20*400}`, spaces
   and tabs counted apart, and counts as a hidden character. So does layout that keeps content off the first screen: many near-empty or comment lines, one
   line again and again, wide gaps that add up to 80 columns. A long input of varied lines is not padding: it is shown in

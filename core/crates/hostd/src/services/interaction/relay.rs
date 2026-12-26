@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use fugue_interaction::{vendor_operation_key, Binding, Choice, Kind, Outcome, Question, Spec, Ticket};
 use fugue_platform::redact::Secret;
-use fugue_vendor_contract::{Decision, QuestionOption, ServerRequest, ServerRequestKind, Session};
+use fugue_vendor_contract::{Decision, QuestionItem, QuestionOption, ServerRequest, ServerRequestKind, Session};
 use serde::Serialize;
 use tokio::sync::oneshot;
 
@@ -90,37 +90,25 @@ fn choices(request: &ServerRequest) -> Vec<Choice> {
     request.options.iter().map(|option| Choice { id: option.clone(), label: option.clone(), description: String::new() }).collect()
 }
 
-fn questions(request: &ServerRequest) -> Vec<Question> {
-    if !request.questions.is_empty() {
-        return request
-            .questions
-            .iter()
-            .map(|question| Question {
-                id: question.id.clone(),
-                question: question.question.clone(),
-                header: question.header.clone(),
-                options: question.options.iter().map(choice).collect(),
-                multi_select: question.multi_select,
-                secret: question.secret,
-            })
-            .collect();
+fn question(question: &QuestionItem) -> Question {
+    Question {
+        id: question.id.clone(),
+        question: question.question.clone(),
+        header: question.header.clone(),
+        options: question.options.iter().map(choice).collect(),
+        multi_select: question.multi_select,
+        secret: question.secret,
     }
-    let id = if request.item_id.is_empty() { &request.request_id } else { &request.item_id };
-    let text = if request.summary.is_empty() { "Question" } else { &request.summary };
-    vec![Question {
-        id: id.clone(),
-        question: text.to_owned(),
-        header: String::new(),
-        options: request.question_options.iter().map(choice).collect(),
-        multi_select: false,
-        secret: false,
-    }]
 }
 
 fn spec(asking: &Asking) -> Option<Spec> {
     let request = &asking.request;
     let operation_id = vendor_operation_key(&asking.session_id, &asking.turn_id, &request.request_id).ok()?;
     let confirm = request.kind == ServerRequestKind::Confirm;
+    // A question nobody was given the text of cannot be answered: any answer would allow.
+    if !confirm && request.questions.is_empty() {
+        return None;
+    }
     let mut binding = Binding {
         session_id: asking.session_id.clone(),
         workspace_id: asking.workspace_id.clone(),
@@ -144,7 +132,7 @@ fn spec(asking: &Asking) -> Option<Spec> {
         relayed: true,
         offers: Vec::new(),
         options: if confirm { choices(request) } else { Vec::new() },
-        questions: if confirm { Vec::new() } else { questions(request) },
+        questions: if confirm { Vec::new() } else { request.questions.iter().map(question).collect() },
         body: String::new(),
         expires_at: None,
         binding,

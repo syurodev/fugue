@@ -24,6 +24,13 @@ pub(crate) struct DisplayInput {
 /// The command, or else the file path, of an input that is one JSON object. A field named twice
 /// counts once and its last value is the one that counts, as for the vendor that runs it.
 pub(crate) fn display_input(input: &str) -> DisplayInput {
+    shown_input(input, &["command", "file_path"])
+}
+
+/// The tool whose card shows the plan it asks to carry out (ADR 0015).
+const PLAN_TOOL: &str = "ExitPlanMode";
+
+fn shown_input(input: &str, names: &[&'static str]) -> DisplayInput {
     let Some(tokens) = tokens(input) else { return DisplayInput::default() };
     if !matches!(tokens.first(), Some(Token::Open('{'))) {
         return DisplayInput::default();
@@ -54,15 +61,15 @@ pub(crate) fn display_input(input: &str) -> DisplayInput {
             }
         }
     }
-    let found = ["command", "file_path"].into_iter().find_map(|name| {
+    let found = names.iter().copied().find_map(|name| {
         let text = fields.get(name).copied().flatten()?;
         (!text.trim().is_empty()).then(|| (name, text.to_string()))
     });
     DisplayInput { object: true, fields: fields.len(), found }
 }
 
-pub(crate) fn card_preview(detail: &str, body: &str) -> CardPreview {
-    let input = display_input(detail);
+pub(crate) fn card_preview(tool: &str, detail: &str, body: &str) -> CardPreview {
+    let input = if tool == PLAN_TOOL { shown_input(detail, &["plan"]) } else { display_input(detail) };
     let mut preview = CardPreview { language: "text", ..CardPreview::default() };
     if let Some((key, value)) = &input.found {
         // The whole input, the value with it, is read below for what the card flags.

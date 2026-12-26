@@ -16,6 +16,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use super::events::Queued;
+use crate::limits::MAX_INBOUND;
 use crate::{control_request, ControlRequest, Normalizer, Titler};
 
 /// Unanswered requests of the CLI; the normalizer remembers no more.
@@ -132,6 +133,8 @@ pub(super) struct Shared {
     pub(super) normalizer: Mutex<Normalizer>,
     /// One writer at a time, so that a turn's state and its line go together.
     pub(super) write: Arc<tokio::sync::Mutex<()>>,
+    /// The refusals that wait to be written.
+    pub(super) refusals: Arc<tokio::sync::Semaphore>,
     /// One effort change at a time: it reads, writes and reads back.
     pub(super) effort: tokio::sync::Mutex<()>,
     state: Mutex<State>,
@@ -169,6 +172,7 @@ impl Shared {
             redactor,
             normalizer: Mutex::new(normalizer),
             write,
+            refusals: Arc::new(tokio::sync::Semaphore::new(MAX_INBOUND)),
             effort: tokio::sync::Mutex::new(()),
             state: Mutex::new(state),
             titler: Mutex::new(titler),

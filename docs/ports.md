@@ -545,6 +545,11 @@ Changed (the CLI's output is untrusted; each of these is stricter than Go or fix
   with it is the host port's requirement (hold it in memory only, never store or log it).
 - A request that reuses an id forgets what the earlier request left (suggestions, questions). Go keeps them, so an answer
   could carry another request's `updatedPermissions`.
+- Every `control_request` with a usable id that becomes no card is answered with an error at once: a dialog, an unknown
+  subtype (`elicitation`, `hook_callback`), a tool input over 256 KiB, a malformed body. Go relays a dialog as a question
+  and leaves the others unanswered, and its limit is 32 KiB.
+- `requires_user_interaction` makes a question only of an `AskUserQuestion` whose questions read; anything else is a
+  confirmation with Allow and Deny (ADR 0015).
 - `permission_suggestions` are read into a closed set: `addRules` that allow, `addDirectories`, `setMode` to
   `acceptEdits`; the destination is always the session, and what is sent is built from what was read. The option's text
   names every effect. No session grant is offered when anything else is in them (`null` and `[]` included), a rule covers

@@ -42,11 +42,14 @@ pub(super) async fn run(shared: Arc<Shared>, mut lines: LineReader<OutputPipe>, 
             continue;
         }
         // A line that is no frame is dropped; the stream goes on.
-        let (observation, started) = {
+        let (observation, started, refusal) = {
             let mut normalizer = lock(&shared.normalizer);
             let Ok(observation) = normalizer.normalize(&line) else { continue };
-            (observation, normalizer.take_started_stream())
+            (observation, normalizer.take_started_stream(), normalizer.take_refusal())
         };
+        if let Some((id, line)) = refusal {
+            refuse(&shared, &id, line);
+        }
         if let Some(item_id) = started {
             cursor.forget(&item_id);
         }
@@ -89,6 +92,23 @@ pub(super) async fn run(shared: Arc<Shared>, mut lines: LineReader<OutputPipe>, 
         tokio::join!(shared.process.stop(&stopping), drain);
     }
     drop(done);
+}
+
+/// Answers a request nobody will be asked about. Its own task writes, so that a CLI that reads
+/// nothing cannot stop the reading; past the limit it is flooding and gets no answer.
+fn refuse(shared: &Arc<Shared>, id: &str, line: Vec<u8>) {
+    {
+        let mut state = shared.state();
+        state.pending.remove(id);
+        state.answered.insert(id);
+    }
+    let Ok(place) = Arc::clone(&shared.refusals).try_acquire_owned() else { return };
+    let shared = Arc::clone(shared);
+    tokio::spawn(async move {
+        // Only a session that is gone fails here, and then nothing waits.
+        let _ = shared.write_line(line).await;
+        drop(place);
+    });
 }
 
 /// Feeds the session state from one observation, before the host is told of it.

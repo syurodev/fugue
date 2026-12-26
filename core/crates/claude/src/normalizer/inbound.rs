@@ -1,6 +1,6 @@
-//! Requests the CLI makes of the host: can_use_tool and request_user_dialog, relayed to the user,
-//! and the answer written back. AskUserQuestion is answered with its original questions and the
-//! answers keyed by question text.
+//! Requests the CLI makes of the host. can_use_tool is relayed to the user and the answer written
+//! back; AskUserQuestion is answered with its original questions and the answers keyed by question
+//! text. Every other request that has a usable id is refused, so that the CLI never waits.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -20,8 +20,9 @@ use crate::redact::{cut, mask};
 use crate::tracked::Recent;
 use crate::wire::{self, Obj, Read};
 
-/// The most of a request subject that is relayed; a larger one is refused, never cut.
-const MAX_DETAIL_BYTES: usize = 32 << 10;
+/// The most of a tool input that is relayed, what the host's interaction owner takes; a larger
+/// one is refused, never cut.
+const MAX_DETAIL_BYTES: usize = 256 << 10;
 const MAX_QUESTIONS: usize = 4;
 const MAX_OPTIONS: usize = 20;
 
@@ -38,11 +39,13 @@ pub(super) struct Inbound {
     grants: Recent<Grant>,
     asks: Recent<Ask>,
     places: Places,
+    /// The id of the request the last line asked and nobody will be asked about.
+    refused: Option<String>,
 }
 
 impl Default for Inbound {
     fn default() -> Self {
-        Self { grants: Recent::new(MAX_INBOUND), asks: Recent::new(MAX_INBOUND), places: Places::default() }
+        Self { grants: Recent::new(MAX_INBOUND), asks: Recent::new(MAX_INBOUND), places: Places::default(), refused: None }
     }
 }
 
@@ -61,7 +64,6 @@ struct Request<'a> {
     tool_use_id: String,
     suggestions: Option<&'a RawValue>,
     interactive: bool,
-    dialog: Option<&'a RawValue>,
 }
 
 fn read<'a>(redactor: &dyn Redactor, body: &Obj<'a>) -> Read<Request<'a>> {
@@ -74,7 +76,6 @@ fn read<'a>(redactor: &dyn Redactor, body: &Obj<'a>) -> Read<Request<'a>> {
         tool_use_id: request.str("tool_use_id")?,
         suggestions: request.get("permission_suggestions"),
         interactive: request.bool("requires_user_interaction")?,
-        dialog: request.raw("dialog"),
     })
 }
 
@@ -176,24 +177,38 @@ impl Normalizer {
     pub(super) fn inbound_control(&mut self, frame: &Frame<'_>) -> Observation {
         let request = match read(self.redactor.as_ref(), &frame.body) {
             Ok(r) if !r.id.is_empty() && safe_id(&r.id) && safe_id(&r.tool_use_id) => r,
-            _ => return self.unsupported(&frame.env, "control_request"),
+            _ => {
+                if let Ok(id) = frame.body.str("request_id") {
+                    self.refuse(&id);
+                }
+                return self.unsupported(&frame.env, "control_request");
+            }
         };
         // A reused id must not answer with what an earlier request left behind.
         self.inbound.forget(&request.id);
-        match request.subtype.as_str() {
-            "can_use_tool" => self.permission_request(frame, request),
-            "request_user_dialog" => {
-                let Some(subject) = detail(request.dialog) else {
-                    return self.unsupported(&frame.env, "control_request/request_user_dialog");
-                };
-                let card = self.card(request, "request_user_dialog", ServerRequestKind::Question, "Claude asks for input", subject);
-                Observation { server_request: Some(card), ..Observation::default() }
-            }
-            other => {
-                let label = format!("control_request/{other}");
-                self.unsupported(&frame.env, &label)
-            }
+        if request.subtype == "can_use_tool" {
+            return self.permission_request(frame, request);
         }
+        // No other request has a form the person could answer: dialogs among them.
+        self.refuse(&request.id);
+        let label = format!("control_request/{}", request.subtype);
+        self.unsupported(&frame.env, &label)
+    }
+
+    /// Marks the request to be refused. Without an id nothing can be answered.
+    fn refuse(&mut self, id: &str) {
+        if !id.is_empty() && safe_id(id) {
+            self.inbound.forget(id);
+            self.inbound.refused = Some(id.to_owned());
+        }
+    }
+
+    /// The id of a request the last line made that nobody will be asked about, and the line that
+    /// tells the CLI so.
+    pub(crate) fn take_refusal(&mut self) -> Option<(String, Vec<u8>)> {
+        let id = self.inbound.refused.take()?;
+        let line = self.control_answer(&id, &Decision { failed: true, ..Decision::default() }).ok()?;
+        Some((id, line))
     }
 
     fn card(&self, request: Request<'_>, method: &str, kind: ServerRequestKind, summary: &str, detail: String) -> ServerRequest {
@@ -216,6 +231,7 @@ impl Normalizer {
 
     fn permission_request(&mut self, frame: &Frame<'_>, request: Request<'_>) -> Observation {
         let Some(subject) = detail(request.input) else {
+            self.refuse(&request.id);
             return self.unsupported(&frame.env, "control_request/can_use_tool");
         };
         let mut summary = request.tool_name.clone();
@@ -224,13 +240,13 @@ impl Normalizer {
         }
         let mut kind = ServerRequestKind::Confirm;
         let mut card_questions = Vec::new();
-        // A tool whose card is the person's answer is a question, never auto-answered.
-        if request.interactive {
-            kind = ServerRequestKind::Question;
-            let ask = (request.tool_name == "AskUserQuestion").then(|| request.input.and_then(|raw| self.ask_card(raw))).flatten();
-            if let Some((items, ask)) = ask {
+        // A tool that needs the person is a question only when its questions can be shown. Without
+        // them its card is allowed or denied like any other: no typed text allows it.
+        if request.interactive && request.tool_name == "AskUserQuestion" {
+            if let Some((items, ask)) = request.input.and_then(|raw| self.ask_card(raw)) {
                 let texts: Vec<&str> = items.iter().map(|q| q.question.as_str()).collect();
                 summary = bound(&texts.join("; "), 2 << 10);
+                kind = ServerRequestKind::Question;
                 card_questions = items;
                 self.inbound.asks.insert(&request.id, ask);
             }

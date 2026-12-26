@@ -70,6 +70,47 @@ fn prune(value: &mut Value) {
     }
 }
 
+/// A tool that needs the person and has no questions to show is a confirmation, where the Go host
+/// makes a question of the tool's name; and a dialog is refused, with a notice.
+fn go_defects_of_the_person(name: &str, go: (&mut Value, &mut Value), own: (&mut Vec<Value>, &mut Vec<Value>)) {
+    let (go_steps, go_requests) = go;
+    let (steps, requests) = own;
+    if name == "ask" {
+        let mut confirmed = 0;
+        for request in go_requests.as_array_mut().into_iter().flatten() {
+            if ["q2", "q3", "q4", "q6"].map(Value::from).contains(&request["RequestID"]) {
+                assert_eq!(request["Kind"], "question");
+                request["Kind"] = json!("confirm");
+                confirmed += 1;
+            }
+        }
+        assert_eq!(confirmed, 4, "{name}: the questions of the Go host without any");
+    }
+    if name == "dialog" {
+        let notice = |step: &Value, kind: &str| {
+            let item = step.get("item").or_else(|| step.get("after"));
+            let text = item.and_then(|item| item["content"]["text"].as_str());
+            text.is_some_and(|text| text.starts_with(&format!("control_request/{kind}")))
+        };
+        // The Go host relays both dialogs; here they are notices.
+        assert_eq!(go_requests.as_array().map(Vec::len), Some(2), "{name}");
+        // Here a tool input of 40 KiB is asked about; the Go host gives only a notice.
+        assert_eq!(requests.iter().map(|r| r["RequestID"].clone()).collect::<Vec<_>>(), ["d4"], "{name}");
+        *go_requests = Value::Null;
+        requests.clear();
+        let before = steps.len();
+        steps.retain(|step| !notice(step, "request_user_dialog"));
+        assert_eq!(before - steps.len(), 3, "{name}: our notices of the dialogs");
+        let mut dropped = 0;
+        if let Some(list) = go_steps.as_array_mut() {
+            let before = list.len();
+            list.retain(|step| !notice(step, "request_user_dialog") && !notice(step, "can_use_tool"));
+            dropped = before - list.len();
+        }
+        assert_eq!(dropped, 2, "{name}: the notices of the Go host");
+    }
+}
+
 /// Where this adapter is stricter than the Go host (ADR 0015): the Go output of one scenario is
 /// rewritten, and every rewrite has to find what it replaces.
 fn go_defects(name: &str, requests: &mut Value) {
@@ -134,9 +175,11 @@ fn scenarios_normalize_and_answer_as_go_does() {
             })
             .collect();
         let mut expected = scenario["requests"].clone();
+        let mut expected_steps = scenario["steps"].clone();
         go_defects(name, &mut expected);
+        go_defects_of_the_person(name, (&mut expected_steps, &mut expected), (&mut got, &mut requests));
         let mut pairs = [
-            ("steps", scenario["steps"].clone(), Value::Array(got)),
+            ("steps", expected_steps, Value::Array(got)),
             ("requests", expected, Value::Array(requests)),
             ("wrote", scenario["wrote"].clone(), Value::Array(wrote)),
         ];

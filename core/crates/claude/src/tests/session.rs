@@ -157,6 +157,21 @@ async fn a_permission_request_waits_for_the_answer_and_takes_one() {
 }
 
 #[tokio::test]
+async fn a_request_nobody_can_be_asked_about_is_refused_at_once() {
+    let dir = Dir::new();
+    let (session, mut events) = open(&dir, "elicit").await;
+    session.send(input("sign in")).await.unwrap();
+    until(&mut events, |o| o.records.iter().any(|r| r.id.starts_with("notice-"))).await;
+    // A round trip after it: the refusal is written by then.
+    while written(&dir, r#""request_id":"cli-9""#) == 0 {
+        session.mcp_status().await.unwrap();
+    }
+    assert_eq!(written(&dir, r#""subtype":"error""#), 1);
+    assert_eq!(session.resolve("cli-9", Decision::default()).await.unwrap_err().code(), Code::FailedPrecondition);
+    session.close(CloseReason::UserRequest).await.unwrap();
+}
+
+#[tokio::test]
 async fn an_answer_the_cli_never_echoes_is_reported() {
     let dir = Dir::new();
     let (session, mut events) = open(&dir, "ask-mute").await;

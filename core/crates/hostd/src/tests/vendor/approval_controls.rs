@@ -4,8 +4,11 @@
 
 use fugue_platform::errcode::Code;
 
-use super::approvals::{permission, reply};
+use fugue_vendor_contract::ServerRequestKind;
+
+use super::approvals::{permission, reply, request};
 use super::*;
+use crate::services::interaction::Reply;
 use crate::services::vendor::AnswerGate;
 
 #[tokio::test(flavor = "multi_thread")]
@@ -121,5 +124,22 @@ async fn the_mode_a_session_grant_set_is_recorded_and_the_journal_says_what_was_
     let recorded = host.decisions_recorded(&session).await;
     // The fake vendor words its options with their ids.
     assert!(host.sealed(&session, &recorded[0]).await.contains(r#""grant":"allow_session""#));
+    host.stop().await;
+}
+
+/// The vendor's adapter gives a tool that needs the person, and has no questions to show, as a
+/// confirmation: no typed text allows it, and a question with nothing to show is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_typed_no_never_allows_and_a_question_with_nothing_to_show_is_refused() {
+    let (host, _session) = Host::working().await;
+    host.emit_request(request("ask-1", "turn-1", ServerRequestKind::Question, "ExitPlanMode"));
+    assert_eq!(host.answered(1).await, [Host::refused("ask-1")]);
+    assert!(host.approvals().pending().is_empty());
+    let ticket = host.ask(permission("ask-2", "turn-1")).await;
+    let no = Reply { text: "No, do not do this".to_owned(), ..reply(&ticket, "answer-1", "answered", "") };
+    assert!(host.approvals().answer(no).await.is_err());
+    let denied = Reply { text: "No, do not do this".to_owned(), ..reply(&ticket, "answer-2", "denied", "") };
+    host.approvals().answer(denied).await.unwrap();
+    assert_eq!(host.answered(2).await[1], ("ask-2".to_owned(), false, false));
     host.stop().await;
 }
