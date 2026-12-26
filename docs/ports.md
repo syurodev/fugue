@@ -1241,7 +1241,7 @@ Differences from the Go host, each because the text is untrusted, a resource has
 - A snapshot needs the key named by the tool's input; Go takes whatever key the output has when the input names
   none. It is written only to an item the session is linked to.
 - A link that is there is written again only to confirm a suggestion, so its last time is not moved by a later
-  mention. No client reads that time for more than showing it.
+  mention. The frozen Electron app sorts by that time; nothing in `desktop-gpui` does.
 - The observer's queue holds 256 items and 8 MiB; an item with no text that could hold a key is not queued, except a
   prompt. At the end of the host what waits is worked for at most the close deadline.
 - A root that is missing or refused by the workspace is not read by either part.
@@ -1249,17 +1249,21 @@ Differences from the Go host, each because the text is untrusted, a resource has
   repository. Title, state, review decision and head branch are bounded and checked.
 - A request the user dismissed from an item is not shown by it; Go shows it again.
 - A request with a key that could not be linked (no such item yet, the refresh's budget, an error, a locked vault) is
-  looked at again when its repository is next listed; Go remembers it as linked.
+  looked at again when its repository is next listed; Go remembers it as linked. One with a key that names nothing,
+  in a workspace with no one site to make it on, is looked at again after 10 minutes.
 - A caller waits 10 s for `gh`, but the `gh` goes on for up to 60 s and nothing starts beside it: `gh` may be
   refreshing its login, which an interruption can lose. A closing host gives it the close deadline before it is
   killed. Go kills it at 10 s.
 - An answer over 1 MiB is asked again for 30 and then 10 requests of a repository (10 and then 3 of a branch); Go
-  fails.
-- One refresh starts no `gh` after 60 s, and takes the repositories tried longest ago first. A repository that could
-  not be listed is left alone for 30 s. Ids that name no item are told of in one log line.
+  fails. A repository keeps to the limit that fitted, and the next larger one is tried after 10 more listings.
+- One refresh starts no `gh` after 60 s, a retry for fewer requests included, and takes the repositories tried
+  longest ago first. A repository that could not be listed is left alone for 30 s. Ids that name no item are told of
+  in one log line.
 - The sign-in is judged by the active accounts of `GH_HOST`, or of any host when it is not set, as
-  `gh auth status --active --json=hosts` tells them, so one bad account does not read as signed out; an account `gh`
-  could not check concludes nothing. A `gh` without that output is judged by how `gh auth status` ends, as in Go.
+  `gh auth status --active --json=hosts` tells them, so one bad account does not read as signed out. Signed out only
+  when GitHub refused every credential asked about (HTTP 401, or a refresh token it rejected) or there is none; an
+  account `gh` could not check, offline or past its time, concludes nothing and what was read stays. A `gh` without
+  that output is judged by how `gh auth status` ends, as in Go.
 - Titles of requests, and the title, status name, assignee and fields of a snapshot, are masked for protected values
   and stripped of control and direction characters in every answer and in the topic, and left out of an answer under
   which the vault locked. A request whose repository or address holds a protected value is not shown while the vault

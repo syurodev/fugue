@@ -3,7 +3,8 @@
 
 use std::fs;
 use std::process::Command;
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use super::{link_branch, listed, refresh, Rig, WAIT};
 use crate::services::served::until;
@@ -14,8 +15,8 @@ fn limits(wait: Duration, hard: Duration) -> Limits {
     Limits { wait, hard, refresh: Duration::from_secs(600) }
 }
 
-fn clock() -> std::sync::Arc<fugue_platform::clock::FakeClock> {
-    std::sync::Arc::new(fugue_platform::clock::FakeClock::new(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_793_613_600)))
+fn clock() -> Arc<fugue_platform::clock::FakeClock> {
+    Arc::new(fugue_platform::clock::FakeClock::new(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_793_613_600)))
 }
 
 impl Rig {
@@ -29,6 +30,12 @@ impl Rig {
         let read = || fs::read_to_string(&at).unwrap_or_default();
         until("the fake gh started a child", || read().ends_with('\n')).await;
         read().trim().to_owned()
+    }
+
+    /// The runner on its own.
+    fn gh(&self, limits: Limits) -> Gh {
+        let env = [("PATH".into(), self.host.path("bin").into_os_string())];
+        Gh::new(&env, self.host.core.accounts.processes().clone(), limits)
     }
 
     /// The list calls, without what comes before the limit or the branch.
@@ -52,7 +59,7 @@ async fn a_gh_past_the_wait_runs_on_to_its_end_and_no_other_starts_beside_it() {
     let first = rig.item(&work, "One").await.item_id;
     let second = rig.item(&work, "Two").await.item_id;
     refresh(&work, &[&first]).await;
-    assert!(rig.host.log().contains("work items: gh timed out: deadline_exceeded"), "{}", rig.host.log());
+    assert!(rig.host.log().contains("work items: gh sign-in check timed out: deadline_exceeded"), "{}", rig.host.log());
     // The one still running holds the turn: nothing is started beside it.
     refresh(&work, &[&second]).await;
     assert_eq!((rig.calls().len(), rig.finished()), (1, false));
@@ -103,28 +110,37 @@ async fn a_gh_past_its_hard_limit_is_stopped_with_its_children() {
     rig.stop().await;
 }
 
+const GOOD: &str = r#"{"state":"success","active":true}"#;
+/// What gh says of a token GitHub refused, and of a machine with no network.
+const REFUSED: &str = r#"{"state":"error","active":true,"error":"HTTP 401: Bad credentials (https://api.github.com/)"}"#;
+const OFFLINE: &str = r#"{"state":"error","active":true,"error":"Get \"https://api.github.com/\": dial tcp: connection refused"}"#;
+
 #[tokio::test]
 async fn gh_is_judged_by_the_accounts_it_would_use_as_far_as_it_tells() {
-    let good = r#"{"state":"success","active":true}"#;
-    let bad = r#"{"state":"error","active":true}"#;
-    let one_bad = format!(r#"{{"hosts":{{"github.com":[{bad}],"ghe.corp":[{good}]}}}}"#);
-    let all_bad = format!(r#"{{"hosts":{{"github.com":[{bad}],"ghe.corp":[{bad}]}}}}"#);
-    let unsure = r#"{"hosts":{"github.com":[{"state":"timeout","active":true}]}}"#.to_owned();
+    let hosts = |github: &str, corp: &str| format!(r#"{{"hosts":{{"github.com":[{github}],"ghe.corp":[{corp}]}}}}"#);
+    let only = |state: &str| format!(r#"{{"hosts":{{"github.com":[{state}]}}}}"#);
+    let auth = |text: String| vec![("auth.json", text)];
     let old = ("old-gh", String::new());
+    let logged_out = ("logged-out", String::new());
+    // The files, `GH_HOST`, what is concluded and whether the requests are then listed.
     let mut cases = vec![
-        (vec![("auth.json", one_bad.clone())], None, Reader::Ok),
-        (vec![("auth.json", all_bad)], None, Reader::GhLoggedOut),
-        (vec![("auth.json", r#"{"hosts":{}}"#.to_owned())], None, Reader::GhLoggedOut),
-        (vec![("auth.json", one_bad.clone())], Some("GitHub.com"), Reader::GhLoggedOut),
-        (vec![("auth.json", one_bad)], Some("ghe.corp"), Reader::Ok),
+        (auth(hosts(REFUSED, GOOD)), None, Reader::Ok, true),
+        (auth(hosts(REFUSED, REFUSED)), None, Reader::GhLoggedOut, false),
+        (auth(r#"{"hosts":{}}"#.to_owned()), None, Reader::GhLoggedOut, false),
+        (auth(hosts(REFUSED, GOOD)), Some("GitHub.com"), Reader::GhLoggedOut, false),
+        (auth(hosts(REFUSED, GOOD)), Some("ghe.corp"), Reader::Ok, true),
+        (auth(only(r#"{"state":"refresh_expired","active":true}"#)), None, Reader::GhLoggedOut, false),
         // It cannot tell: nothing is concluded.
-        (vec![("auth.json", unsure)], None, Reader::Ok),
-        (vec![old.clone()], None, Reader::Ok),
-        (vec![old, ("logged-out", String::new())], None, Reader::GhLoggedOut),
+        (auth(only(r#"{"state":"timeout","active":true}"#)), None, Reader::Ok, false),
+        (auth(only(OFFLINE)), None, Reader::Ok, false),
+        (auth(hosts(REFUSED, OFFLINE)), None, Reader::Ok, false),
+        (auth(only(r#"{"state":"error","error":"HTTP 502 (https://api.github.com/)"}"#)), None, Reader::Ok, false),
+        (vec![old.clone()], None, Reader::Ok, true),
+        (vec![old, logged_out.clone()], None, Reader::GhLoggedOut, false),
         // Something else than asked: by how the plain call ends.
-        (vec![("auth.json", "{\"hosts\":[1]}".to_owned()), ("logged-out", String::new())], None, Reader::GhLoggedOut),
+        (vec![("auth.json", "{\"hosts\":[1]}".to_owned()), logged_out], None, Reader::GhLoggedOut, false),
     ];
-    for (at, (files, host, expected)) in cases.drain(..).enumerate() {
+    for (at, (files, host, expected, listed)) in cases.drain(..).enumerate() {
         let rig = Rig::new().await;
         for (name, text) in files {
             rig.answers(name, &text);
@@ -133,11 +149,97 @@ async fn gh_is_judged_by_the_accounts_it_would_use_as_far_as_it_tells() {
         let (work, _) = rig.service(WAIT, &more);
         let id = rig.item(&work, "Rework").await.item_id;
         refresh(&work, &[&id]).await;
-        assert_eq!(work.prs.reader(), expected, "case {at}");
-        assert_eq!(rig.lists().is_empty(), expected != Reader::Ok || at == 5, "case {at}: {:?}", rig.calls());
+        assert_eq!((work.prs.reader(), !rig.lists().is_empty()), (expected, listed), "case {at}: {:?}", rig.calls());
         work.close(WAIT).await;
         rig.stop().await;
     }
+}
+
+#[tokio::test]
+async fn an_account_that_cannot_be_checked_leaves_what_was_read() {
+    let rig = Rig::new().await;
+    rig.answers("list.json", &format!("[{}]", listed(1, "feat/PAY-1-x", "start")));
+    let (work, clock) = rig.service(WAIT, &[]);
+    let id = rig.item(&work, "Rework").await.item_id;
+    refresh(&work, &[&id]).await;
+    rig.answers("auth.json", &format!(r#"{{"hosts":{{"github.com":[{OFFLINE}]}}}}"#));
+    clock.advance(Duration::from_secs(5 * 60));
+    refresh(&work, &[&id]).await;
+    assert_eq!((work.prs.reader(), work.prs.of(&id).len()), (Reader::Ok, 1));
+    let log = rig.host.log();
+    assert!(log.contains("work items: gh sign-in check failed: unavailable") && !log.contains("dial tcp"), "{log}");
+    assert!(!log.contains("api.github.com"), "{log}");
+    work.close(WAIT).await;
+    rig.stop().await;
+}
+
+/// Once while nothing stops the `gh` yet, and once while its hard limit is stopping it gently.
+#[tokio::test]
+async fn a_gh_that_ignores_a_gentle_stop_is_killed_by_the_close() {
+    for (hard, stopping) in [(600, false), (3, true)] {
+        let rig = Rig::new().await;
+        rig.answers("hang", "");
+        rig.answers("deaf", "");
+        let gh = Arc::new(rig.gh(limits(Duration::from_secs(1), Duration::from_secs(hard))));
+        let (asking, root) = (Arc::clone(&gh), rig.repo.clone());
+        let asked = tokio::spawn(async move { asking.signed_in(&root).await });
+        let child = rig.child().await;
+        if stopping {
+            until("the gentle stop did not begin", || rig.repo.join(".fake-gh/asked").exists()).await;
+        }
+        let began = Instant::now();
+        gh.close(Duration::from_millis(300)).await;
+        // Asked before anything else can run: the close itself waited for the end.
+        assert!(gh.idle(), "the close returned with the gh alive");
+        // The gentle steps alone take ten seconds.
+        assert!(began.elapsed() < Duration::from_secs(5), "{:?}", began.elapsed());
+        assert!(!running(&child), "the child of gh outlived the close");
+        assert!(asked.await.unwrap().is_err());
+        rig.stop().await;
+    }
+}
+
+#[tokio::test]
+async fn a_repository_keeps_to_the_limit_that_fitted_and_tries_a_larger_one_now_and_then() {
+    let long = format!("[{}]", "\n".repeat(1100 * 1024));
+    let rig = Rig::new().await;
+    rig.answers("list.json", &long);
+    rig.answers("list-30.json", "[]");
+    let gh = rig.gh(Limits::waiting(WAIT));
+    let later = tokio::time::Instant::now() + Duration::from_secs(600);
+    let asked = || async {
+        let before = rig.lists().len();
+        assert!(gh.of_repository(&rig.repo, later).await.is_ok());
+        rig.lists().split_off(before)
+    };
+    assert_eq!(asked().await, ["--limit=100", "--limit=30"]);
+    for turn in 0..10 {
+        assert_eq!(asked().await, ["--limit=30"], "turn {turn}");
+    }
+    assert_eq!(asked().await, ["--limit=100", "--limit=30"]);
+    assert_eq!(asked().await, ["--limit=30"]);
+    // Once the larger one fits again it stays.
+    rig.answers("list.json", "[]");
+    for _ in 0..9 {
+        asked().await;
+    }
+    assert_eq!(asked().await, ["--limit=100"]);
+    assert_eq!(asked().await, ["--limit=100"]);
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn nothing_is_asked_again_after_the_time_of_the_refresh() {
+    let long = format!("[{}]", "\n".repeat(1100 * 1024));
+    let rig = Rig::new().await;
+    rig.answers("list.json", &long);
+    rig.answers("head-feat_other.json", &long);
+    let gh = rig.gh(Limits::waiting(WAIT));
+    let past = tokio::time::Instant::now();
+    assert_eq!(gh.of_repository(&rig.repo, past).await.err(), Some(Failed::TooLarge));
+    assert_eq!(gh.of_branch(&rig.repo, "feat/other", past).await.err(), Some(Failed::TooLarge));
+    assert_eq!(rig.lists(), ["--limit=100", "--head=feat/other"]);
+    rig.stop().await;
 }
 
 #[tokio::test]
@@ -215,13 +317,13 @@ async fn a_line_over_the_cap_is_given_up_without_waiting_for_its_end() {
 #[tokio::test]
 async fn no_unsafe_branch_name_reaches_gh() {
     let rig = Rig::new().await;
-    let env = [("PATH".into(), rig.host.path("bin").into_os_string())];
-    let gh = Gh::new(&env, rig.host.core.accounts.processes().clone(), Limits::waiting(WAIT));
+    let gh = rig.gh(Limits::waiting(WAIT));
+    let until = tokio::time::Instant::now() + Duration::from_secs(600);
     for name in ["-evil", "--repo=x/y", "a..b", ""] {
-        assert_eq!(gh.of_branch(&rig.repo, name).await.err(), Some(Failed::Unavailable), "{name:?}");
+        assert_eq!(gh.of_branch(&rig.repo, name, until).await.err(), Some(Failed::Unavailable), "{name:?}");
     }
     assert!(rig.calls().is_empty());
-    assert!(gh.of_branch(&rig.repo, "feat/fine").await.is_ok_and(|prs| prs.is_empty()));
+    assert!(gh.of_branch(&rig.repo, "feat/fine", until).await.is_ok_and(|prs| prs.is_empty()));
     assert_eq!(rig.lists(), ["--head=feat/fine"]);
     rig.stop().await;
 }

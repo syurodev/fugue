@@ -60,9 +60,20 @@ impl Shared {
     }
 
     /// Holds what was read of an item and tells the journal if a client is shown something else.
-    pub(super) async fn keep(&self, item_id: &str, reader: Reader, prs: Vec<PullRequest>, by_root: HashMap<String, Vec<PullRequest>>) {
+    pub(super) async fn keep(
+        &self,
+        item_id: &str,
+        reader: Reader,
+        mut prs: Vec<PullRequest>,
+        mut by_root: HashMap<String, Vec<PullRequest>>,
+    ) {
         let changed = {
             let mut cache = held(&self.cache);
+            // Under the lock that a dismissal takes: what was dismissed meanwhile stays out.
+            if let Some(gone) = cache.dismissed.get(item_id) {
+                prs.retain(|pr| !gone.contains(&pr.reference()));
+                by_root.values_mut().for_each(|prs| prs.retain(|pr| !gone.contains(&pr.reference())));
+            }
             let changed = match cache.items.get(item_id) {
                 Some(kept) => kept.reader != reader || other_requests(&kept.prs, &prs),
                 None => reader != Reader::Ok || !prs.is_empty(),

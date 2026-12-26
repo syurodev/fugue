@@ -12,7 +12,7 @@
 //! - A snapshot, only from a configured tool that succeeded, only of the key its input named, and
 //!   only of an item the session is linked to.
 //! - A link that is there is written again only to confirm a suggestion, so its last time is
-//!   when it was made or confirmed; nothing reads it for more.
+//!   when it was made or confirmed. Only the frozen Electron app orders by it.
 //!
 //! Callers: `observer` and `refresh`.
 
@@ -98,9 +98,14 @@ struct Target {
     branch: Option<String>,
 }
 
-/// A link that could not be made now and may be later: an item that is not there, a spent budget
-/// or a failure.
-pub(super) struct Later;
+/// Why a link was not made, when it may be made on another day.
+#[derive(Clone, Copy)]
+pub(super) enum Unlinked {
+    /// An item that is not there yet, a spent budget or a failure.
+    Later,
+    /// A key that names nothing, in a workspace with no one site to make its item on.
+    Nowhere,
+}
 
 /// Each key once, so that a text which repeats one takes one place. An address says more than a
 /// bare key and takes its place.
@@ -206,17 +211,24 @@ impl Linker {
         Some((item.item_id, made))
     }
 
-    async fn state_of(&self, item_id: &str, kind: LinkTargetKind, reference: &str) -> Result<Option<LinkState>, Later> {
+    async fn state_of(&self, item_id: &str, kind: LinkTargetKind, reference: &str) -> Result<Option<LinkState>, Unlinked> {
         let state = self.items.link_state(item_id, kind, reference).await;
         state.map_err(|err| {
             self.warn("read a link", err.code());
-            Later
+            Unlinked::Later
         })
     }
 
     /// Makes the link, or confirms a suggestion. A link that is there is left alone otherwise:
     /// a write for each mention would hold the store that the sessions' events go through.
-    async fn put(&self, item_id: &str, kind: LinkTargetKind, reference: &str, source: LinkSource, state: LinkState) -> Result<(), Later> {
+    async fn put(
+        &self,
+        item_id: &str,
+        kind: LinkTargetKind,
+        reference: &str,
+        source: LinkSource,
+        state: LinkState,
+    ) -> Result<(), Unlinked> {
         let there = self.state_of(item_id, kind, reference).await?;
         if there.is_some_and(|there| !(there == LinkState::Suggested && state == LinkState::Linked)) {
             return Ok(());
@@ -224,7 +236,7 @@ impl Linker {
         let input = LinkInput { item_id: item_id.to_owned(), target_kind: kind, target_ref: reference.to_owned(), source, state };
         self.items.link_item(input).await.map(drop).map_err(|err| {
             self.warn("link an item", err.code());
-            Later
+            Unlinked::Later
         })
     }
 
@@ -238,21 +250,22 @@ impl Linker {
         target: &Target,
         (source, state, create): (LinkSource, LinkState, bool),
         (made, most): (&mut usize, usize),
-    ) -> Result<(), Later> {
+    ) -> Result<(), Unlinked> {
         let rows = self.items.linked_items(target.kind, &target.reference, LINK_ROWS).await;
         let rows = rows.map_err(|err| {
             self.warn("read the links", err.code());
-            Later
+            Unlinked::Later
         })?;
         let suggested = rows.iter().filter(|(_, state)| *state == LinkState::Suggested).count();
         let full = rows.len() - suggested >= target.cap;
         let item_id = match self.resolve(facts, found, false).await {
             Some((item_id, _)) => item_id,
-            None if !create => return Err(Later),
+            None if !create => return Err(Unlinked::Later),
             None if full => return Ok(()),
-            None if *made >= most => return Err(Later),
+            None if found.kind == MatchKind::Key && facts.sites.len() != 1 => return Err(Unlinked::Nowhere),
+            None if *made >= most => return Err(Unlinked::Later),
             None => {
-                let (item_id, new) = self.resolve(facts, found, true).await.ok_or(Later)?;
+                let (item_id, new) = self.resolve(facts, found, true).await.ok_or(Unlinked::Later)?;
                 *made += usize::from(new);
                 item_id
             }
@@ -348,17 +361,22 @@ impl Linker {
     }
 
     /// The keys of the branch and title of one request link it. `made` counts the items made by
-    /// one refresh, of which there are at most `most`. Whether nothing is left to link later.
-    pub(super) async fn pull_request(&self, facts: &Facts, pr: &PullRequest, (made, most): (&mut usize, usize)) -> bool {
+    /// one refresh, of which there are at most `most`. An error says that a key is left, the
+    /// sooner of the two when there are both.
+    pub(super) async fn pull_request(&self, facts: &Facts, pr: &PullRequest, (made, most): (&mut usize, usize)) -> Result<(), Unlinked> {
         let mut found = facts.keys(&pr.head, &[]);
         found.extend(facts.keys(&pr.title, &facts.sites));
         let target = Target { kind: LinkTargetKind::Pr, reference: pr.reference(), cap: PR_LINKS, branch: None };
-        let mut done = true;
+        let mut left = Ok(());
         for found in distinct(found).iter().take(KEYS_PER_TEXT) {
             let how = (LinkSource::Pr, LinkState::Linked, true);
-            done &= self.link(facts, found, &target, how, (&mut *made, most)).await.is_ok();
+            if let Err(why) = self.link(facts, found, &target, how, (&mut *made, most)).await {
+                if !matches!(left, Err(Unlinked::Later)) {
+                    left = Err(why);
+                }
+            }
         }
-        done
+        left
     }
 }
 

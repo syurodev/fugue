@@ -38,6 +38,8 @@ pub(super) const AUTH_TTL: Duration = Duration::from_secs(5 * 60);
 pub(super) const BRANCH_TTL: Duration = Duration::from_secs(10 * 60);
 /// How long a repository that could not be listed is left alone.
 pub(super) const FAILED_TTL: Duration = Duration::from_secs(30);
+/// How long a request with a key that nothing can be made for is taken as seen.
+pub(super) const NOWHERE_TTL: Duration = Duration::from_secs(10 * 60);
 /// `workItemPRRefreshMaxItems`.
 pub(super) const MAX_REQUESTED: usize = 200;
 const QUEUED_BATCHES: usize = 64;
@@ -56,14 +58,23 @@ struct Kept {
     by_root: HashMap<String, Vec<PullRequest>>,
 }
 
+/// A request that needs no more work now.
+#[derive(Clone)]
+struct Seen {
+    head: String,
+    title: String,
+    /// When a key of it had nowhere to go; `None` once all are linked.
+    nowhere: Option<SystemTime>,
+}
+
 #[derive(Default)]
 struct Listing {
     at: Option<SystemTime>,
     prs: Arc<Vec<PullRequest>>,
     elsewhere: bool,
     failed_at: Option<SystemTime>,
-    /// The head and title of each request all of whose keys a workspace has linked.
-    seen: BTreeMap<(String, String, i32), (String, String)>,
+    /// By workspace, repository and number.
+    seen: BTreeMap<(String, String, i32), Seen>,
 }
 
 /// What one `gh pr list --head` gave, and when.
@@ -77,6 +88,8 @@ struct Cache {
     items: HashMap<String, Kept>,
     roots: HashMap<String, Listing>,
     branches: HashMap<(String, String), BranchRead>,
+    /// By item: the requests dismissed while it waits or is read.
+    dismissed: HashMap<String, HashSet<String>>,
 }
 
 /// What one root gave.
@@ -170,6 +183,7 @@ impl Refresher {
                     let mut cache = held(&reading.cache);
                     batch.iter().for_each(|id| {
                         cache.busy.remove(id);
+                        cache.dismissed.remove(id);
                     });
                 }
             };
@@ -199,7 +213,12 @@ impl Refresher {
 
     /// Takes a request the user dismissed from an item out of what is held of it.
     pub(super) fn forget(&self, item_id: &str, reference: &str) {
-        if let Some(kept) = held(&self.shared.cache).items.get_mut(item_id) {
+        let mut cache = held(&self.shared.cache);
+        // The refresh of it may have read its links before this.
+        if cache.busy.contains(item_id) {
+            cache.dismissed.entry(item_id.to_owned()).or_default().insert(reference.to_owned());
+        }
+        if let Some(kept) = cache.items.get_mut(item_id) {
             kept.prs.retain(|pr| pr.reference() != reference);
             kept.by_root.values_mut().for_each(|prs| prs.retain(|pr| pr.reference() != reference));
         }
@@ -331,8 +350,9 @@ impl Shared {
         Ok(reader)
     }
 
+    /// What is held stays, when `gh` could not say whether it is signed in.
     fn postpone(&self, wanted: &[Wanted], failed: Failed) {
-        self.warn(failed);
+        self.warn("gh sign-in check", failed);
         let now = self.clock.now();
         let mut cache = held(&self.cache);
         for each in wanted {
@@ -340,8 +360,8 @@ impl Shared {
         }
     }
 
-    fn warn(&self, failed: Failed) {
+    fn warn(&self, what: &str, failed: Failed) {
         let code = if failed == Failed::TimedOut { Code::DeadlineExceeded } else { Code::Unavailable };
-        self.linker.warn(&format!("gh {}", failed.word()), code);
+        self.linker.warn(&format!("{what} {}", failed.word()), code);
     }
 }

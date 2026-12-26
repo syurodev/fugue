@@ -10,9 +10,11 @@ fi
 echo "$*" >>"$d/calls"
 /usr/bin/env >"$d/env"
 if [ -f "$d/hang" ]; then
+  # Deaf: it notes an interrupt and goes on, and it and its child ignore TERM.
+  if [ -f "$d/deaf" ]; then trap 'echo asked >"$d/asked"' INT; trap '' TERM; fi
   /bin/sleep 600 &
   echo $! >"$d/child"
-  wait
+  while ! wait; do :; done
   exit 0
 fi
 # Once: the next call takes the seconds named, and says when it has ended by itself.

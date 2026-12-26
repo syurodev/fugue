@@ -18,14 +18,19 @@ use std::ffi::OsString;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
-use fugue_process::{filter_env, Env, LineReader, Options, OutputPipe, Process, ProcessHost, ReadError};
+use fugue_process::{filter_env, Env, Options, ProcessHost};
 use fugue_vendor_contract::resolve_binary;
 use serde::Deserialize;
-use tokio::sync::{oneshot, Mutex, OwnedMutexGuard};
+use tokio::sync::{oneshot, Mutex};
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
+
+mod run;
+
+use run::{Ran, Run};
 
 use super::pr::{parse_list, valid_branch, PullRequest};
 
@@ -40,6 +45,9 @@ const OUTPUT_LIMIT: usize = 1024 * 1024;
 /// How many requests of a repository are asked for, fewer each time the answer is over the cap:
 /// some forty checks on each of a hundred requests pass it.
 const LIMITS: [u32; 3] = [100, 30, 10];
+/// How many listings of a repository keep to a smaller limit before the next larger one is
+/// tried again.
+const WIDER_AFTER: u32 = 10;
 /// The same for one branch, after `gh`'s own limit of 30.
 const BRANCH_LIMITS: [u32; 2] = [10, 3];
 const FIELDS: &str = "--json=number,title,url,state,isDraft,headRefName,reviewDecision,statusCheckRollup,updatedAt";
@@ -122,13 +130,6 @@ impl Failed {
     }
 }
 
-/// What a run printed and how it ended.
-struct Ran {
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
-    code: i32,
-}
-
 /// `PATH` without its relative entries: `gh` looks for git there, from inside a repository.
 fn absolute_path(path: &std::ffi::OsStr) -> OsString {
     let kept: Vec<&[u8]> = path.as_bytes().split(|b| *b == b':').filter(|entry| entry.first() == Some(&b'/')).collect();
@@ -143,21 +144,32 @@ struct Auth {
 #[derive(Deserialize)]
 struct Account {
     state: String,
+    /// Read for the status it names, and never printed.
+    #[serde(default)]
+    error: String,
+}
+
+impl Account {
+    /// GitHub refused the credential, which is not the same as not having been asked.
+    fn refused(&self) -> bool {
+        self.state == "refresh_expired" || self.state == "error" && self.error.contains("HTTP 401")
+    }
 }
 
 /// Whether the active account of `host`, or of any host when none is named, is signed in, as
-/// `gh auth status --active --json=hosts` says: one bad account of another does not count. `None`
-/// for an output that is not that; an error when `gh` could not tell.
+/// `gh auth status --active --json=hosts` says: one bad account of another does not count. Signed
+/// out only when every credential asked about was refused, or there is none; an account `gh`
+/// could not check, offline for one, is an error. `None` for an output that is not that.
 fn judge(stdout: &[u8], host: Option<&str>) -> Option<Result<bool, Failed>> {
     let auth: Auth = serde_json::from_slice(stdout).ok()?;
     let used = auth.hosts.iter().filter(|(name, _)| host.is_none_or(|host| name.eq_ignore_ascii_case(host)));
-    let states: Vec<&str> = used.flat_map(|(_, accounts)| accounts).map(|account| account.state.as_str()).collect();
-    if states.contains(&"success") {
+    let accounts: Vec<&Account> = used.flat_map(|(_, accounts)| accounts).collect();
+    if accounts.iter().any(|account| account.state == "success") {
         Some(Ok(true))
-    } else if states.contains(&"timeout") {
-        Some(Err(Failed::TimedOut))
-    } else {
+    } else if accounts.iter().all(|account| account.refused()) {
         Some(Ok(false))
+    } else {
+        Some(Err(Failed::Unavailable))
     }
 }
 
@@ -172,8 +184,10 @@ pub(super) struct Gh {
     turn: Arc<Mutex<()>>,
     /// Nothing more starts.
     closed: CancellationToken,
-    /// What still runs is stopped.
+    /// What still runs is killed; also cancelled when the process host closes.
     cut: CancellationToken,
+    /// By root: where in [`LIMITS`] its list last fitted, and how many listings more keep to it.
+    narrowed: std::sync::Mutex<HashMap<PathBuf, (usize, u32)>>,
     runs: AtomicU64,
 }
 
@@ -193,21 +207,28 @@ impl Gh {
         let binary = resolve_binary("gh", Path::new("gh"), &value("PATH").unwrap_or_default()).ok();
         let host = value("GH_HOST").and_then(|host| host.into_string().ok()).filter(|host| !host.is_empty());
         let env = filter_env(base, &ALLOWED, [], QUIET);
-        let (turn, closed, cut) = (Arc::default(), CancellationToken::new(), CancellationToken::new());
-        Self { binary, env, host, processes, limits, turn, closed, cut, runs: AtomicU64::new(0) }
+        let (turn, closed, cut) = (Arc::default(), CancellationToken::new(), processes.closing().child_token());
+        let (narrowed, runs) = (Default::default(), AtomicU64::new(0));
+        Self { binary, env, host, processes, limits, turn, closed, cut, narrowed, runs }
     }
 
     pub(super) fn found(&self) -> bool {
         self.binary.is_some()
     }
 
-    /// Takes no more, lets a running `gh` end within `deadline` and stops it then.
+    /// Whether no `gh` runs.
+    #[cfg(test)]
+    pub(super) fn idle(&self) -> bool {
+        self.turn.try_lock().is_ok()
+    }
+
+    /// Takes no more, lets a running `gh` end within `deadline` and kills it then.
     pub(super) async fn close(&self, deadline: Duration) {
         self.closed.cancel();
         if tokio::time::timeout(deadline, self.turn.lock()).await.is_err() {
             self.cut.cancel();
-            // A kill, which the process host bounds.
-            let _ = tokio::time::timeout(deadline, self.turn.lock()).await;
+            // The process host bounds a kill, and the close does not return with the `gh` alive.
+            drop(self.turn.lock().await);
         }
     }
 
@@ -225,27 +246,59 @@ impl Gh {
         Ok(self.run(root, &status).await?.code == 0)
     }
 
-    /// The latest pull requests of the repository at `root`.
-    pub(super) async fn of_repository(&self, root: &Path) -> Result<Vec<PullRequest>, Failed> {
+    /// The latest pull requests of the repository at `root`. A list over the cap is asked again
+    /// for fewer, but not after `until`.
+    pub(super) async fn of_repository(&self, root: &Path, until: Instant) -> Result<Vec<PullRequest>, Failed> {
+        let kept = self.narrowed().get(root).copied();
+        let first = match kept {
+            Some((at, 0)) => at.saturating_sub(1),
+            Some((at, _)) => at,
+            None => 0,
+        };
         let mut listed = Err(Failed::TooLarge);
-        for limit in LIMITS {
-            listed = self.list(root, &[format!("--limit={limit}").into()]).await;
-            if listed.as_ref().err() != Some(&Failed::TooLarge) {
+        for (at, limit) in LIMITS.iter().enumerate().skip(first) {
+            if at > first && Instant::now() >= until {
                 break;
             }
+            listed = self.list(root, &[format!("--limit={limit}").into()]).await;
+            if listed.as_ref().err() == Some(&Failed::TooLarge) {
+                continue;
+            }
+            if listed.is_ok() {
+                self.remember_limit(root, at, kept);
+            }
+            break;
         }
         listed
     }
 
-    /// The pull requests of `branch`. A name `gh` could read as anything else is refused.
-    pub(super) async fn of_branch(&self, root: &Path, branch: &str) -> Result<Vec<PullRequest>, Failed> {
+    fn narrowed(&self) -> std::sync::MutexGuard<'_, HashMap<PathBuf, (usize, u32)>> {
+        self.narrowed.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn remember_limit(&self, root: &Path, at: usize, kept: Option<(usize, u32)>) {
+        let mut narrowed = self.narrowed();
+        if at == 0 {
+            narrowed.remove(root);
+            return;
+        }
+        let left = match kept {
+            Some((was, left)) if was == at && left > 0 => left - 1,
+            _ => WIDER_AFTER,
+        };
+        narrowed.insert(root.to_owned(), (at, left));
+    }
+
+    /// The pull requests of `branch`, asked again as [`Gh::of_repository`] does. A name `gh`
+    /// could read as anything else is refused.
+    pub(super) async fn of_branch(&self, root: &Path, branch: &str, until: Instant) -> Result<Vec<PullRequest>, Failed> {
         if !valid_branch(branch) {
             return Err(Failed::Unavailable);
         }
         let head = OsString::from(format!("--head={branch}"));
         let mut listed = self.list(root, std::slice::from_ref(&head)).await;
         for limit in BRANCH_LIMITS {
-            if listed.as_ref().err() != Some(&Failed::TooLarge) {
+            if listed.as_ref().err() != Some(&Failed::TooLarge) || Instant::now() >= until {
                 break;
             }
             listed = self.list(root, &[head.clone(), format!("--limit={limit}").into()]).await;
@@ -296,83 +349,5 @@ impl Gh {
             answered.await.unwrap_or(Err(Failed::Unavailable))
         };
         tokio::time::timeout(self.limits.wait, answered).await.unwrap_or(Err(Failed::TimedOut))
-    }
-}
-
-/// What the task of one `gh` owns, so that it needs no caller.
-struct Run {
-    processes: ProcessHost,
-    options: Options,
-    hard: Duration,
-    cut: CancellationToken,
-}
-
-impl Run {
-    async fn finish(self, turn: OwnedMutexGuard<()>, answer: oneshot::Sender<Result<Ran, Failed>>) {
-        let ran = self.ran().await;
-        // The next may start before this one's caller reads its answer.
-        drop(turn);
-        // A caller that stopped waiting takes no answer.
-        let _ = answer.send(ran);
-    }
-
-    async fn ran(self) -> Result<Ran, Failed> {
-        let process = Arc::new(self.processes.spawn(self.options).await.map_err(|_| Failed::Unavailable)?);
-        let guard = Stopped(self.processes.clone(), Some(Arc::clone(&process)));
-        process.close_stdin().await;
-        let read = async {
-            let stdout = collect(process.take_stdout().ok_or(Failed::Unavailable)?).await?;
-            Ok((stdout, process.wait().await.ok_or(Failed::Unavailable)?))
-        };
-        let ended = tokio::select! {
-            ended = tokio::time::timeout(self.hard, read) => ended.unwrap_or(Err(Failed::TimedOut)),
-            () = self.cut.cancelled() => Err(Failed::Unavailable),
-        };
-        // A cut stops with no more grace.
-        guard.stop(&self.cut).await;
-        if process.start_failure().is_some() {
-            return Err(Failed::Unavailable);
-        }
-        let (stdout, exit) = ended?;
-        // Ended by a signal: what it says it exited with means nothing.
-        let code = exit.code.ok_or(Failed::Unavailable)?;
-        Ok(Ran { stdout, stderr: process.stderr_ring().tail(), code })
-    }
-}
-
-/// Stops the process group, also when the call that started it is dropped.
-struct Stopped(ProcessHost, Option<Arc<Process>>);
-
-impl Stopped {
-    async fn stop(mut self, cut: &CancellationToken) {
-        if let Some(process) = &self.1 {
-            let kill_at_once = if cut.is_cancelled() { cut } else { self.0.closing() };
-            process.stop(kill_at_once).await;
-            self.1 = None;
-        }
-    }
-}
-
-impl Drop for Stopped {
-    fn drop(&mut self) {
-        if let Some(process) = self.1.take() {
-            self.0.stop_detached(process);
-        }
-    }
-}
-
-/// The whole of stdout, within the cap.
-async fn collect(mut lines: LineReader<OutputPipe>) -> Result<Vec<u8>, Failed> {
-    let mut out = Vec::new();
-    loop {
-        match lines.read_line().await {
-            Ok(line) if out.len() + line.len() < OUTPUT_LIMIT => {
-                out.extend_from_slice(&line);
-                out.push(b'\n');
-            }
-            Ok(_) | Err(ReadError::TooLarge) => return Err(Failed::TooLarge),
-            Err(ReadError::End) => return Ok(out),
-            Err(_) => return Err(Failed::Unavailable),
-        }
     }
 }
