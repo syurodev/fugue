@@ -12,6 +12,8 @@ import (
 	"github.com/syurodev/fugue/internal/app"
 	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/vendorstore"
+	accountsv1 "github.com/syurodev/fugue/pkg/pb/fugue/accounts/v1"
+	"github.com/syurodev/fugue/pkg/pb/fugue/accounts/v1/accountsv1connect"
 	vendorsv1 "github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1"
 )
 
@@ -108,6 +110,11 @@ func runExtraAccount(h *contractHost) {
 	h.commands(client, "commands of a stopped session", extraSession)
 	h.commands(client, "commands of nobody", unknownSession)
 
+	// A login of the machine's own account holds no extra account back, as
+	// their homes are apart: the session is resumed and sent to while it runs.
+	logins := accountsv1connect.NewAccountServiceClient(conn.hc, probeBaseURL)
+	h.served(contractCall(h, "start a login", logins.StartLogin, &accountsv1.StartLoginRequest{Vendor: claude}) == nil)
+
 	h.served(contractCall(h, "resume", client.ResumeSession, &vendorsv1.ResumeSessionRequest{
 		CommandId: "work-resume", SessionId: extraSession, WorkspaceId: contractWorkspace,
 	}) == nil)
@@ -125,6 +132,8 @@ func runExtraAccount(h *contractHost) {
 	contractCall(h, "list when resumed by a send", client.ListSessions, &vendorsv1.ListSessionsRequest{})
 	contractCall(h, "close again", client.CloseSession, &vendorsv1.CloseSessionRequest{CommandId: "work-close-again", SessionId: extraSession})
 	h.awaitState(client, "closed")
+	// It was under way all the while: a login that had ended could not be canceled.
+	h.served(contractCall(h, "cancel the login", logins.CancelLogin, &accountsv1.CancelLoginRequest{Vendor: claude}) == nil)
 
 	// Each run of the session was given the account's own home.
 	raw, err := os.ReadFile(filepath.Join(filepath.Dir(h.dataDir), answerHomes))

@@ -188,7 +188,7 @@ impl Host {
         let bridge = Bridge { binary: "/fugue/fugue-mcp-bridge".to_owned(), socket: "/fugue/host.sock".to_owned() };
         let spaces =
             Arc::new(Spaces { vendor: Arc::clone(&vendor), model: Arc::new(spaces::model(&data.dir)), store: Arc::clone(&data.store) });
-        let homes = Homes::new(Arc::clone(&spaces) as _, Arc::clone(&spaces) as _, data.dir.join("data"), Some(data.dir.join("home")));
+        let homes = Homes::new(Arc::clone(&spaces) as _, data.dir.join("data"), Some(data.dir.join("home")));
         let ports = Ports {
             vault: data.vault.clone(),
             transcripts: Arc::clone(&transcripts),

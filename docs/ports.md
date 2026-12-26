@@ -816,10 +816,10 @@ path.
 
 - The account is checked in the service at every start, resume and resume by a message, under the session's slot and right
   before the vendor is started, and the vault is asked again after it. An extra account must be opted into and named in the
-  host configuration, its home must pass the checks below, no login of the vendor may be under way, and `auth status` must
-  answer that it is signed in with its own sign-in. Each refusal is `vendor.session_state` with a user message, starts
-  nothing and claims no command. The Go host checks no sign-in, and runs a session of an account it has not registered on the
-  machine's own login.
+  host configuration, its home must pass the checks below, and `auth status` must answer that it is signed in with its own
+  sign-in. A login of the machine's own account under way holds no account back, as the homes are apart. Each refusal is
+  `vendor.session_state` with a user message, starts nothing and claims no command. The Go host checks no sign-in, and runs
+  a session of an account it has not registered on the machine's own login.
 - The machine's own login is never refused and nothing is asked before it starts, as on the Go host: a CLI that is not signed
   in says so itself. A 401 marks the account as needing a login, and a turn that runs to its end clears that.
 - Own sign-in, as assumed of the real CLI and not verified against it: `auth status` answers `authMethod: "claude.ai"`, with

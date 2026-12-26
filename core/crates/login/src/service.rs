@@ -271,11 +271,6 @@ impl LoginService {
         work.await.map_err(|e| Error::wrap(Code::Internal, "write login code to process", e))?
     }
 
-    /// Whether a login of the vendor is under way, from its request until it has ended.
-    pub fn under_way(&self, vendor_name: &str) -> bool {
-        self.shared.running().contains_key(vendor_name)
-    }
-
     /// The running logins, for the topic's snapshot.
     pub fn snapshot(&self) -> Result<Vec<u8>, Error> {
         #[derive(serde::Serialize)]

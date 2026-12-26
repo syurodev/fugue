@@ -109,8 +109,6 @@ pub(super) struct Vendor {
     pub(super) login_gate: Gate,
     /// The home of each model listing.
     pub(super) listed_homes: Mutex<Vec<String>>,
-    /// The login of the machine's own account is under way.
-    pub(super) login_under_way: AtomicBool,
     /// A key or a helper signs the vendor in, or it does not say what does.
     pub(super) borrowed: AtomicBool,
     /// A probe of a login was told to stop.

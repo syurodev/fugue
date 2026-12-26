@@ -228,7 +228,6 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         logger: &logger,
         processes: accounts.processes().clone(),
         accounts: accounts.registry(),
-        logins: Arc::clone(&accounts) as _,
         data_dir: data_dir.clone(),
         snapshots: Arc::clone(&snapshots) as _,
         listing_dir: data_dir.join("vendor-listing"),

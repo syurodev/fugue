@@ -116,9 +116,8 @@ pub(super) const ACCOUNT_BORROWED: &str =
 pub(super) const ACCOUNT_SIGNED_OUT: &str =
     "The account of this session is signed out, so nothing was started. Sign it in, then try again.";
 pub(super) const ACCOUNT_UNCHECKED: &str = "The sign-in of this session's account could not be checked, so nothing was started. Try again.";
-pub(super) const LOGIN_UNDER_WAY: &str = "A sign-in is under way, so nothing was started. Finish or cancel it, then try again.";
 
-const USER_MESSAGES: [&str; 16] = [
+const USER_MESSAGES: [&str; 15] = [
     NOTHING_SENT,
     RESUME_NOT_STOPPED,
     RESUME_NO_HANDLE,
@@ -134,7 +133,6 @@ const USER_MESSAGES: [&str; 16] = [
     ACCOUNT_BORROWED,
     ACCOUNT_SIGNED_OUT,
     ACCOUNT_UNCHECKED,
-    LOGIN_UNDER_WAY,
 ];
 
 pub(super) fn not_live() -> Failed {

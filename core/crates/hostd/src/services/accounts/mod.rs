@@ -37,7 +37,6 @@ use fugue_vendor_contract::{AccountVendor, Accounts, Adapter};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use super::vendor::Logins;
 use super::Core;
 use crate::config::LogLevel;
 use crate::errors::rpc_error;
@@ -167,12 +166,6 @@ impl VendorAccounts {
             })
             .collect();
         Ok(pb::CheckAccountsResponse { checks, accounts: self.list(), ..Default::default() })
-    }
-}
-
-impl Logins for VendorAccounts {
-    fn under_way(&self, vendor: &str) -> bool {
-        self.logins.under_way(vendor)
     }
 }
 

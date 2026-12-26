@@ -72,7 +72,7 @@ use fugue_vault::{State as VaultState, Vault};
 use fugue_vendor_contract::{Accounts, Adapter, CloseReason, PeerOwner};
 use fugue_vendorstore::Session as Record;
 
-pub(crate) use account::{AccountSettings, Configured, Homes, Logins};
+pub(crate) use account::{AccountSettings, Configured, Homes};
 pub(crate) use boot::{open, Host, STOP_LIMIT};
 pub(crate) use dirs::{SessionWorkspaces, Unread};
 pub(crate) use ports::{AnswerGate, Asking, Decided, RequestRelay, TurnSnapshots};

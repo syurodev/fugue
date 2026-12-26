@@ -60,16 +60,10 @@ pub(crate) trait AccountSettings: Send + Sync {
     fn configured(self: Arc<Self>) -> BoxFuture<'static, Result<Configured, Unread>>;
 }
 
-pub(crate) trait Logins: Send + Sync {
-    /// Whether the vendor's own login of the machine's account is under way.
-    fn under_way(&self, vendor: &str) -> bool;
-}
-
 /// What the accounts of the host are made from.
 #[derive(Clone)]
 pub(crate) struct Homes {
     settings: Arc<dyn AccountSettings>,
-    logins: Arc<dyn Logins>,
     data_dir: PathBuf,
     /// Where the vendors' own homes are, whose settings an extra account links.
     user_home: Option<PathBuf>,
@@ -80,8 +74,8 @@ pub(crate) struct Homes {
 }
 
 impl Homes {
-    pub(crate) fn new(settings: Arc<dyn AccountSettings>, logins: Arc<dyn Logins>, data_dir: PathBuf, user_home: Option<PathBuf>) -> Self {
-        Self { settings, logins, data_dir, user_home, making: Arc::default(), broken: Arc::default() }
+    pub(crate) fn new(settings: Arc<dyn AccountSettings>, data_dir: PathBuf, user_home: Option<PathBuf>) -> Self {
+        Self { settings, data_dir, user_home, making: Arc::default(), broken: Arc::default() }
     }
 
     /// Keeps every home from being made until the returned sender is dropped.
@@ -300,9 +294,6 @@ impl VendorSessions {
         let (account, home) = self.account_home(&info.account_id).await.map_err(Unusable::starting)?;
         if account == DEFAULT_ACCOUNT_ID {
             return Ok(home);
-        }
-        if self.homes.logins.under_way(CLAUDE) {
-            return Err(held(failure::LOGIN_UNDER_WAY));
         }
         match self.sign_in(&account, &home).await {
             SignIn::Own => Ok(home),

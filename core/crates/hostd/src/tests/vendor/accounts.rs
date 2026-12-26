@@ -143,8 +143,7 @@ async fn the_machines_own_login_is_never_refused() {
             let host = configured(&[("s-own", "default")]).await;
             see(&host.accounts);
             *host.vendor.login.lock().unwrap() = status;
-            // A login under way does not hold it either, and a status command that hangs is not run.
-            host.vendor.login_under_way.store(true, Ordering::SeqCst);
+            // A status command that hangs is not run.
             host.vendor.login_gate.hold();
             let started = tokio::time::timeout(Duration::from_secs(30), async {
                 resume(&host, "resume-1", "s-own").await.unwrap();
@@ -178,18 +177,6 @@ async fn a_turn_that_works_clears_needs_login() {
     host.until(&session, move |event| event.sequence > first && event.kind == "VendorTurnEnded").await;
     assert_ne!(own_state(&host), AccountState::NeedsLogin);
     assert_eq!(host.accounts.account("claude", "default").unwrap().login, LoginState::LoggedIn);
-    host.stop().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn an_extra_account_starts_nothing_while_a_sign_in_is_under_way() {
-    let host = configured(&[("s-work", EXTRA)]).await;
-    host.vendor.login_under_way.store(true, Ordering::SeqCst);
-    let refused = resume(&host, "resume-1", "s-work").await.unwrap_err();
-    assert_eq!(refused.message(), failure::LOGIN_UNDER_WAY);
-    assert!(started_homes(&host).is_empty() && host.vendor.probed.lock().unwrap().is_empty());
-    host.vendor.login_under_way.store(false, Ordering::SeqCst);
-    resume(&host, "resume-1", "s-work").await.unwrap();
     host.stop().await;
 }
 
@@ -270,17 +257,6 @@ async fn a_running_session_of_a_removed_account_takes_no_message() {
     host.vendor.configured.lock().unwrap().1.clear();
     assert!(host.service.interrupt_command("stop-1", "s-work").await.unwrap());
     assert!(host.service.close_command("close-1", "s-work").await.unwrap());
-    host.stop().await;
-}
-
-/// A login that ends while sessions run leaves them as they are, as on the Go host.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_running_session_goes_on_when_its_account_signs_in_again() {
-    let host = configured(&[]).await;
-    let session = host.session().await;
-    host.vendor.login_under_way.store(true, Ordering::SeqCst);
-    host.send("send-1", &session, "hello").await.unwrap();
-    assert_eq!(host.vendor.sent(), ["hello"]);
     host.stop().await;
 }
 
