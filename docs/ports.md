@@ -752,6 +752,10 @@ behaviour that is wrong and is not copied:
 - The successor of an invalidated entry, the root and path of an anchor, and an id are not scanned for
   secrets, though they are stored, shown and exported.
 - A reason, a successor, an anchor list, an anchor path and a search query have no limit.
+- A search costs a pass over the workspace for every word of the query, repeated ones too, on the one
+  database connection, with no time limit.
+- A preview keeps the content of rejected entries, and what the kept previews hold has no bound in bytes.
+- The name of the workspace is written into an export without a scan.
 - A NUL in a query that reaches the trigram index is an FTS5 error.
 - An entry id of another workspace passes an import preview and fails the apply as a taken label, because
   the id is the key of the whole table.

@@ -1,6 +1,8 @@
 //! The script the Go store ran, run here: the same refusals, the same stored bytes and index
 //! rows, the same search results in the same order, the same overview, export and import.
 
+use std::sync::Arc;
+
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -244,7 +246,7 @@ async fn import(h: &Harness, script: &Script) {
     h.clock.advance(Duration::from_secs(60));
     let input =
         ApplyInput { workspace_id: "ws-1".to_owned(), principal: "app".to_owned(), import_file: " notes <1>.md ".to_owned(), choices };
-    let applied = h.memory.apply(&preview, input).await.unwrap_or_else(|err| panic!("apply: {err}"));
+    let applied = h.memory.apply(Arc::new(preview), input).await.unwrap_or_else(|err| panic!("apply: {err}"));
     assert_eq!((applied.added, applied.updated, applied.skipped), (script.added, script.updated, script.skipped));
 }
 

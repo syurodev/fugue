@@ -6,19 +6,18 @@ use crate::entry::{Anchor, Author, Entry, Freshness, Kind, Provenance, Validity}
 use crate::error::{import_invalid, Failure};
 use crate::export::{CLOSE_MARKER, EXPORT_MAX_BYTES, FORMAT, OPEN_MARKER};
 use crate::time::Time;
-use crate::yaml::read::{document, Node};
+use crate::yaml::read::{document, Node, Refused};
 
 const MAX_ENTRIES: usize = 20_000;
 const MAX_FRONTMATTER_BYTES: usize = 64 * 1024;
 const MAX_METADATA_BYTES: usize = 1024 * 1024;
 const MAX_ID_BYTES: usize = 256;
 const MAX_HASH_BYTES: usize = 128;
-const MAX_HEADING_BYTES: usize = 1024;
 const FENCE_END: &str = "\n```\n";
 
 /// One entry block.
 pub(crate) struct Block {
-    /// The heading, shortened.
+    /// The heading, whole: it is shortened only after it was scanned.
     pub(crate) label: String,
     /// The entry, for no workspace yet, or why it is rejected.
     pub(crate) entry: Result<Box<Entry>, String>,
@@ -62,8 +61,15 @@ fn frontmatter(text: &str) -> Result<(String, Time, usize), Failure> {
         return Err(import_invalid("empty YAML frontmatter"));
     }
     let broken = || import_invalid("invalid YAML frontmatter");
-    let Some(Node::Mapping(fields)) = (head.len() <= MAX_FRONTMATTER_BYTES).then(|| document(head)).flatten() else {
+    if head.len() > MAX_FRONTMATTER_BYTES {
         return Err(broken());
+    }
+    let fields = match document(head) {
+        Ok(Node::Mapping(fields)) => fields,
+        Err(Refused::LineSeparator) => {
+            return Err(import_invalid("YAML frontmatter holds a raw U+0085, U+2028 or U+2029 line separator"));
+        }
+        _ => return Err(broken()),
     };
     let (mut format, mut workspace, mut exported_at) = (String::new(), String::new(), String::new());
     for (key, value) in fields {
@@ -162,11 +168,7 @@ fn heading(text: &str, mut at: usize) -> (&str, Option<usize>) {
 /// One block that starts at `start`, and where to go on.
 fn block(text: &str, start: usize, fences: &mut Fences) -> (Block, usize) {
     let (label, metadata) = heading(text, start);
-    let mut cut = label.len().min(MAX_HEADING_BYTES);
-    while !label.is_char_boundary(cut) {
-        cut -= 1;
-    }
-    let label = label[..cut].to_owned();
+    let label = label.to_owned();
     let rejected = |reason: &str, after: usize| (Block { label: label.clone(), entry: Err(reason.to_owned()) }, after);
     let Some(metadata) = metadata else {
         return rejected("entry block is missing heading or yaml metadata fence", recover(text, start));
@@ -283,8 +285,14 @@ impl Meta {
         if text.trim().is_empty() {
             return Err("entry yaml metadata block is empty");
         }
-        let Some(Node::Mapping(fields)) = (text.len() <= MAX_METADATA_BYTES).then(|| document(text)).flatten() else {
+        if text.len() > MAX_METADATA_BYTES {
             return Err(BROKEN);
+        }
+        let fields = match document(text) {
+            Ok(Node::Mapping(fields)) => fields,
+            Err(Refused::LineSeparator) => return Err("entry yaml metadata holds a raw U+0085, U+2028 or U+2029 line separator"),
+            Err(Refused::TooMany(over)) => return Err(over),
+            _ => return Err(BROKEN),
         };
         let mut meta = Self::default();
         let (mut verified, mut body_bytes) = (None, None);

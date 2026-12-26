@@ -147,7 +147,15 @@ fn check_decoded(name: &str, file: &str, case: &Value) {
         assert_eq!([&got.id, &got.label, &got.summary, &got.body], wanted_text.each_ref(), "{name:?}");
         let keywords: Vec<&str> = entry["Keywords"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         assert_eq!(got.keywords, keywords, "{name:?}");
-        assert_eq!(got.anchors.len(), entry["Anchors"].as_array().map_or(0, Vec::len), "{name:?}");
+        let anchor = |a: &Value| ["root_name", "rel_path", "content_hash"].map(|field| a[field].as_str().unwrap_or_default().to_owned());
+        let anchors: Vec<[String; 3]> = entry["Anchors"].as_array().into_iter().flatten().map(anchor).collect();
+        let got_anchors: Vec<[String; 3]> =
+            got.anchors.iter().map(|a| [a.root_name.clone(), a.rel_path.clone(), a.content_hash.clone()]).collect();
+        assert_eq!(got_anchors, anchors, "{name:?}");
+        let words = [got.kind.as_str(), got.author.as_str(), got.validity.as_str(), &got.invalid_reason, &got.superseded_by];
+        let wanted_words = [text("Kind"), text("Author"), text("Validity"), text("InvalidReason"), text("SupersededBy")];
+        assert_eq!(words, wanted_words.each_ref().map(String::as_str), "{name:?}");
+        assert_eq!(Some(got.verified), entry["Verified"].as_bool(), "{name:?}");
         assert_eq!(Some(got.updated_at.millis()), want["updated_ms"].as_i64(), "{name:?}");
         assert_eq!(Some(got.revision), entry["Revision"].as_u64(), "{name:?}");
     }

@@ -1,12 +1,13 @@
-//! The previews that wait for their apply: at most eight, for thirty minutes, each applied by one
-//! call at a time. An apply names its preview, so what is written is what was shown.
+//! The previews that wait for their apply: at most eight and at most 128 MiB together, for thirty
+//! minutes, each applied by one call at a time. An apply names its preview, so what is written is
+//! what was shown.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use fugue_platform::errcode::Code;
 
-use crate::error::{coded, Failure};
+use crate::error::{coded, import_invalid, Failure};
 use crate::import::{ApplyInput, ApplyResult, Preview};
 use crate::store::{require, Memory};
 use crate::time::Time;
@@ -15,19 +16,29 @@ use crate::time::Time;
 pub const PREVIEW_CAP: usize = 8;
 /// How long one is kept.
 pub const PREVIEW_TTL: Duration = Duration::from_secs(30 * 60);
+/// What the kept previews may hold together, and so one of them.
+pub const PREVIEW_BYTES: usize = 128 * 1024 * 1024;
 
 struct Kept {
     id: String,
     workspace_id: String,
     made: Time,
     applying: bool,
+    bytes: usize,
     preview: Arc<Preview>,
 }
 
 /// The previews of one host, the oldest first.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Previews {
     kept: Arc<Mutex<Vec<Kept>>>,
+    most_bytes: usize,
+}
+
+impl Default for Previews {
+    fn default() -> Self {
+        Self::holding(PREVIEW_BYTES)
+    }
 }
 
 /// A preview that is being applied. Dropped, it waits for another try unless it was used up.
@@ -53,6 +64,11 @@ fn stale() -> Failure {
 }
 
 impl Previews {
+    /// Previews that hold at most `most_bytes` together.
+    pub fn holding(most_bytes: usize) -> Self {
+        Self { kept: Arc::default(), most_bytes }
+    }
+
     fn lock(&self) -> MutexGuard<'_, Vec<Kept>> {
         self.kept.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -62,15 +78,27 @@ impl Previews {
         kept.retain(|kept| kept.applying || now < Time { secs: kept.made.secs + ttl, ..kept.made });
     }
 
-    /// Keeps `preview` under `id`; the oldest idle one goes when eight are kept.
-    pub fn keep(&self, id: String, workspace_id: String, preview: Arc<Preview>, now: Time) {
+    /// What the kept previews hold, as [`Preview::bytes`] counts it.
+    pub fn bytes(&self) -> usize {
+        self.lock().iter().map(|kept| kept.bytes).sum()
+    }
+
+    /// Keeps `preview` under `id`. The oldest idle ones go while eight are kept or there is no
+    /// room for its bytes; one that is being applied stays.
+    pub fn keep(&self, id: String, workspace_id: String, preview: Arc<Preview>, now: Time) -> Result<(), Failure> {
+        let bytes = preview.bytes();
+        if bytes > self.most_bytes {
+            return Err(import_invalid("memory import preview is too large"));
+        }
         let mut kept = self.lock();
         Self::expire(&mut kept, now);
-        while kept.len() >= PREVIEW_CAP {
-            let Some(idle) = kept.iter().position(|kept| !kept.applying) else { break };
+        while kept.len() >= PREVIEW_CAP || kept.iter().map(|kept| kept.bytes).sum::<usize>() > self.most_bytes - bytes {
+            let idle = kept.iter().position(|kept| !kept.applying);
+            let idle = idle.ok_or_else(|| coded(Code::Unavailable, "too many memory imports are being applied"))?;
             kept.remove(idle);
         }
-        kept.push(Kept { id, workspace_id, made: now, applying: false, preview });
+        kept.push(Kept { id, workspace_id, made: now, applying: false, bytes, preview });
+        Ok(())
     }
 
     fn claim(&self, id: &str, workspace_id: &str, now: Time) -> Result<(Claim, Arc<Preview>), Failure> {
@@ -91,7 +119,7 @@ impl Previews {
         let (mut claim, preview) = self.claim(id, &input.workspace_id, memory.now())?;
         let memory = memory.clone();
         let task = tokio::spawn(async move {
-            let applied = memory.apply(&preview, input).await;
+            let applied = memory.apply(preview, input).await;
             claim.used = match &applied {
                 Ok(_) => true,
                 Err(failure) => failure.code() == Code::MemoryImportStale,

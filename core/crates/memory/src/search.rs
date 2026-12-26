@@ -1,6 +1,6 @@
 //! Keyword search over one workspace: a word index and a trigram index, weighted and boosted as
 //! the Go host ranks them, with an approximate trigram fallback. The query is untrusted: it never
-//! reaches the index as syntax, and its size is bounded.
+//! reaches the index as syntax, and its size, its terms and the time it takes are bounded.
 
 use std::collections::HashMap;
 
@@ -10,18 +10,20 @@ use crate::entry::{Author, Freshness, Kind, Validity};
 use crate::error::{invalid, Failure};
 use crate::sql::{EntryRow, COLUMNS};
 use crate::store::{blocking, require, Memory};
+use crate::text;
 
+/// How long the database thread may spend on one search.
+mod limit;
 /// What the query turns into, and the snippets.
 mod matching;
 
-use matching::{approximate_query, matches_old, snippet, trigram_query, word_query, word_tokens};
+use matching::{approximate_query, matches_old, snippet, terms, trigram_query, word_query};
 
 const DEFAULT_LIMIT: usize = 10;
 const MAX_LIMIT: usize = 30;
 const APPROXIMATE_LIMIT: usize = 5;
-/// The longest query, and the most words of one. The Go host has no limit (docs/adr/0016).
+/// The longest query. The Go host has no limit (docs/adr/0016).
 const MAX_QUERY_BYTES: usize = 4 * 1024;
-const MAX_QUERY_TOKENS: usize = 128;
 
 /// A search of one workspace.
 #[derive(Debug, Clone, Default)]
@@ -101,14 +103,10 @@ impl Memory {
     /// The entries of the workspace that match the query.
     pub async fn search(&self, input: SearchInput) -> Result<SearchResults, Failure> {
         require(&[&input.workspace_id], "workspace_id is required")?;
-        if input.query.len() > MAX_QUERY_BYTES || input.query.split_whitespace().count() > MAX_QUERY_TOKENS {
+        if input.query.len() > MAX_QUERY_BYTES {
             return Err(invalid("memory search query is too long"));
         }
-        let words = word_tokens(&input.query);
-        if words.len() > MAX_QUERY_TOKENS {
-            return Err(invalid("memory search query is too long"));
-        }
-        let (word_match, trigram_match) = (word_query(&words), trigram_query(&input.query));
+        let (word_match, trigram_match) = (word_query(&terms(&input.query)), trigram_query(&input.query));
         if word_match.is_empty() && trigram_match.is_empty() {
             return Ok(SearchResults::default());
         }
@@ -119,7 +117,8 @@ impl Memory {
         };
         let (found, approximate, mut files) = self
             .db(move |memory, conn| {
-                let (found, approximate) = candidates(conn, &input, &word_match, &trigram_match)?;
+                let most = memory.parts.limits.search_time;
+                let (found, approximate) = limit::within(conn, most, |conn| candidates(conn, &input, &word_match, &trigram_match))?;
                 Ok((found, approximate, memory.open(conn, &input.workspace_id)))
             })
             .await?;
@@ -247,11 +246,10 @@ fn search_index(conn: &Connection, index: Index, input: &SearchInput, matching: 
 
 /// The entries that are no longer valid are not in the index: they are matched in place.
 fn search_old(conn: &Connection, input: &SearchInput, found: &mut Candidates) -> Result<(), Failure> {
-    let words = word_tokens(&input.query);
+    let words: Vec<String> = terms(&input.query).into_iter().map(text::lower).collect();
     if words.is_empty() {
         return Ok(());
     }
-    let tokens = matching::counted(&words);
     let mut sql = format!("SELECT {COLUMNS} FROM workspace_memory_entries e WHERE e.workspace_id = ? AND e.validity != 'valid'");
     let mut values = vec![Value::Text(input.workspace_id.clone())];
     if let Some(kind) = input.kind {
@@ -262,7 +260,7 @@ fn search_old(conn: &Connection, input: &SearchInput, found: &mut Candidates) ->
     let rows = statement.query_map(params_from_iter(values), EntryRow::read)?;
     for row in rows {
         let row = row?;
-        let old = matches_old(&row, &tokens);
+        let old = matches_old(&row, &words);
         if old > 0.0 {
             found.entry(row.id.clone()).or_insert_with(|| Found { row, word: 0.0, trigram: 0.0, old });
         }

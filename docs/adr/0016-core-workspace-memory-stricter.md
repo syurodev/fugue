@@ -17,25 +17,43 @@ file. Both hosts use the same tables and the same `fugue-memory/1` exchange file
 - The successor, the root name and the path of an anchor are refused like the other fields, on a write and in
   an imported entry. An import file name that holds a secret is refused.
 - An export also refuses a stored secret in an id, a successor or an anchor, as an older host could have
-  stored it. The refusal does not repeat an id that holds one.
+  stored it, and one in the name of the workspace, which the file carries. The refusal does not repeat an id
+  that holds one. It names at most 20 entries, each id and label cut at 128 characters, and counts the rest.
+- A preview shows no workspace name and no heading that holds a secret. Both are scanned whole, then cut.
+- A restore passes the checks of a new write as they are today: a revision that is over a bound below, or has
+  a secret in an anchor name, is not brought back.
 
 ### Bounds
 
 - An invalidation reason is at most 4 KiB, a successor 1 KiB, an entry 32 anchors, a root name 256 bytes and
   an anchor path 4 KiB (`memory.too_large`).
-- A search query is at most 4 KiB and 128 tokens.
-- An import file holds at most 20 000 entries. An imported id is at most 256 bytes, a content hash 128, the
-  metadata of an entry 1 MiB and the frontmatter 64 KiB. A heading is shown up to 1024 bytes.
+- A search query is at most 4 KiB. It is matched by its first 16 words and its first 16 blank-separated
+  terms that differ in more than case. The others are dropped, not refused: such a query can find more than
+  in Go, and a word asked for twice scores once. A NUL is dropped from a term (FTS5 reads it as the end of
+  the string).
+- A search holds the database for at most 2 s. SQLite is then asked to stop, and the call is
+  `deadline_exceeded`.
+- An import file holds at most 20 000 entries. An imported id is at most 256 bytes and holds no whitespace
+  and no control character. A content hash is at most 128 bytes, the metadata of an entry 1 MiB, the
+  frontmatter 64 KiB and the name of the imported file 1 KiB. A heading or a workspace name is shown up to
+  1024 bytes.
+- The 21st keyword and the 33rd anchor are refused while the file is read, so such an entry has no id in the
+  preview. On a write the two counts are checked before anything is scanned for secrets.
+- A preview holds at most 128 MiB, and so do the kept previews together: the oldest ones that are not being
+  applied make room. A preview over it is `memory.import_invalid`; when every kept one is being applied the
+  next is `unavailable`.
 
 ### Import
 
 - An entry whose id another workspace uses is rejected in the preview. Go offers it, and the apply fails as a
   taken label.
+- A rejected entry is named by its id, label and reason, and its content is neither kept nor sent back. Go
+  sends it, unless it holds a secret.
 - The YAML of a file is a plain subset of what Go reads: no alias, anchor, tag or second document, no deeper
   nesting than the format has, numbers in plain digits, `true` and `false` only, and no raw U+0085, U+2028 or
   U+2029 (YAML 1.1 breaks a line there and YAML 1.2 does not). Every file either host exports is in it,
-  except a Go export of an entry with U+2028 or U+2029 in its metadata, which the preview rejects as invalid
-  metadata.
+  except a Go export of an entry with U+2028 or U+2029 in its metadata, which the preview rejects, naming the
+  line separator.
 - An export writes a text with U+2028 or U+2029 double quoted and escaped. Go writes them raw. Both hosts
   read the Rust form.
 

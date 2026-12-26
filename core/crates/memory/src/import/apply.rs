@@ -2,6 +2,7 @@
 //! validity come from the reviewed file; anchors are hashed again in the target workspace.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use fugue_platform::errcode::Code;
 use fugue_storage::rusqlite::Connection;
@@ -28,10 +29,16 @@ struct Plan {
 
 impl Memory {
     /// Applies `preview`. Everything is written or nothing is.
-    pub async fn apply(&self, preview: &Preview, input: ApplyInput) -> Result<ApplyResult, Failure> {
+    pub(crate) async fn apply(&self, preview: Arc<Preview>, input: ApplyInput) -> Result<ApplyResult, Failure> {
         require(&[&input.workspace_id], "workspace_id is required")?;
-        let (mut plans, skipped) = plan(preview, &input.choices)?;
         let provenance = self.provenance(&input)?;
+        // The plan copies the entries of the preview, which may be large.
+        let (shown, choices) = (Arc::clone(&preview), input.choices);
+        let (mut plans, skipped, revisions, valid) = blocking(move || {
+            let (plans, skipped) = plan(&shown, &choices)?;
+            Ok::<_, Failure>((plans, skipped, shown.revisions.clone(), shown.valid.clone()))
+        })
+        .await??;
         let workspace_id = input.workspace_id;
         let id = workspace_id.clone();
         let mut files = self.db(move |memory, conn| Ok(memory.open(conn, &id))).await?;
@@ -42,7 +49,6 @@ impl Memory {
             (plans, files)
         })
         .await?;
-        let (revisions, valid) = (preview.revisions.clone(), preview.valid.clone());
         let (rows, added, updated) = self
             .db(move |memory, conn| {
                 let tx = conn.transaction()?;

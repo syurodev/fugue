@@ -112,10 +112,8 @@ async fn unbounded_text_is_refused() {
         input.anchors = anchors;
         refused(h.memory.add(input).await, Code::MemoryTooLarge);
     }
-    for query in ["a".repeat(4_097), "abc ".repeat(129), "a-".repeat(129)] {
-        let input = SearchInput { workspace_id: "ws-1".to_owned(), query, ..SearchInput::default() };
-        refused(h.memory.search(input).await, Code::InvalidArgument);
-    }
+    let input = SearchInput { workspace_id: "ws-1".to_owned(), query: "a".repeat(4_097), ..SearchInput::default() };
+    refused(h.memory.search(input).await, Code::InvalidArgument);
 }
 
 /// Every pair of the characters FTS5, SQL and C strings give a meaning.
@@ -199,7 +197,8 @@ async fn an_agent_writes_unverified_and_needs_a_session_in_a_workspace() {
 
 #[tokio::test]
 async fn a_session_is_rate_limited_and_a_workspace_is_bounded() {
-    let h = Harness::with(Limits { writes_per_session_hour: 2, valid_entries_per_workspace: 3 }, Arc::new(Scanner));
+    let limits = Limits { writes_per_session_hour: 2, valid_entries_per_workspace: 3, ..Limits::default() };
+    let h = Harness::with(limits, Arc::new(Scanner));
     let tools = tools(&h);
     let add = |label: &str| format!("{{\"op\":\"add\",\"kind\":\"note\",\"label\":\"{label}\",\"summary\":\"A note.\"}}");
     let writer = session("s-1", "ws-1");

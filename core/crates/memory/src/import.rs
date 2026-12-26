@@ -12,6 +12,8 @@ mod apply;
 pub(crate) mod decode;
 /// Compares the file with the workspace.
 mod preview;
+/// Counts what a preview holds.
+mod size;
 
 /// What an entry of the file is, compared with the workspace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

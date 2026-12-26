@@ -43,7 +43,7 @@ pub use language::check_language;
 pub use news::{event_payload, snapshot_payload, MEMORY_EVENT, MEMORY_TOPIC};
 pub use overview::{Overview, OverviewBlock, OverviewLine, OVERVIEW_BUDGET_BYTES};
 pub use ports::{EventSink, Scanner, SecretScanner, WorkspaceFiles, Workspaces};
-pub use previews::{Previews, PREVIEW_CAP, PREVIEW_TTL};
+pub use previews::{Previews, PREVIEW_BYTES, PREVIEW_CAP, PREVIEW_TTL};
 pub use read::ListFilter;
 pub use search::{SearchInput, SearchResult, SearchResults};
 pub use store::{Limits, Memory, Parts};

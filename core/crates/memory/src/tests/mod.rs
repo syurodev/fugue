@@ -19,7 +19,9 @@ use crate::{
 };
 
 mod formats;
+mod guards;
 mod import;
+mod limits;
 mod render;
 mod replay;
 mod rules;
@@ -92,6 +94,7 @@ pub(crate) struct Harness {
     pub(crate) clock: Arc<FakeClock>,
     pub(crate) store: Arc<Store>,
     pub(crate) events: Arc<Events>,
+    ids: Arc<Sequence>,
     _scratch: Scratch,
 }
 
@@ -114,16 +117,31 @@ impl Harness {
         let store = Arc::new(Store::open(&scratch.0, &*clock, &store_ids).unwrap_or_else(|err| panic!("open store: {err}")));
         let files = FileMap::default();
         let events = Arc::new(Events::default());
+        let ids = Arc::new(Sequence::new("mem"));
         let memory = Memory::new(Parts {
             store: store.clone(),
             clock: clock.clone(),
-            ids: Arc::new(Sequence::new("mem")),
+            ids: ids.clone(),
             scanner,
             workspaces: Arc::new(FakeWorkspaces(files.clone())),
             events: events.clone(),
             limits,
         });
-        Self { memory, files, clock, store, events, _scratch: scratch }
+        Self { memory, files, clock, store, events, ids, _scratch: scratch }
+    }
+
+    /// A second memory over the same database, files, clock and ids, with its own limits and
+    /// scanner.
+    pub(crate) fn sibling(&self, limits: Limits, scanner: Arc<dyn SecretScanner>) -> Memory {
+        Memory::new(Parts {
+            store: self.store.clone(),
+            clock: self.clock.clone(),
+            ids: self.ids.clone(),
+            scanner,
+            workspaces: Arc::new(FakeWorkspaces(self.files.clone())),
+            events: self.events.clone(),
+            limits,
+        })
     }
 
     pub(crate) fn file(&self, root: &str, path: &str, content: &str) {

@@ -1,5 +1,6 @@
-//! What a memory operation refuses with. Every message is a fixed sentence or names an entry and a
-//! secret kind; none carries the text of an entry.
+//! What a memory operation refuses with. Every message is a fixed sentence or names a secret kind.
+//! The refusal of an export also names entries, by id and by a label that holds no secret, at most
+//! twenty and each cut short. No message carries anything else of an entry.
 
 use std::error::Error as StdError;
 use std::fmt;

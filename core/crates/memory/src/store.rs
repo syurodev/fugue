@@ -2,6 +2,7 @@
 //! database thread and the blocking threads.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use fugue_platform::clock::Clock;
 use fugue_platform::errcode::{Code, Error};
@@ -12,6 +13,7 @@ use fugue_storage::Store;
 use crate::error::{invalid, Failure};
 use crate::freshness::Files;
 use crate::ports::{EventSink, SecretScanner, Workspaces};
+use crate::previews::PREVIEW_BYTES;
 use crate::text;
 use crate::time::Time;
 
@@ -22,11 +24,20 @@ pub struct Limits {
     pub writes_per_session_hour: u64,
     /// Valid entries of one workspace.
     pub valid_entries_per_workspace: u64,
+    /// How long one search may hold the database.
+    pub search_time: Duration,
+    /// The bytes one import preview may hold.
+    pub preview_bytes: usize,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { writes_per_session_hour: 60, valid_entries_per_workspace: 2_000 }
+        Self {
+            writes_per_session_hour: 60,
+            valid_entries_per_workspace: 2_000,
+            search_time: Duration::from_secs(2),
+            preview_bytes: PREVIEW_BYTES,
+        }
     }
 }
 

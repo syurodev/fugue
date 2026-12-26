@@ -9,7 +9,7 @@ use unicode_general_category::{get_general_category, GeneralCategory as Category
 /// Where Go's Unicode 17 tables differ from the ones of this build.
 mod newer;
 
-fn category(c: char) -> Category {
+pub(crate) fn category(c: char) -> Category {
     newer::category(c).unwrap_or_else(|| get_general_category(c))
 }
 

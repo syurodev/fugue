@@ -7,11 +7,20 @@ use crate::sql::EntryRow;
 use crate::text;
 
 const SNIPPET_CHARS: usize = 160;
+/// The most distinct words, and blank-separated terms, a query is matched by.
+const MAX_TERMS: usize = 16;
 const MAX_GRAMS: usize = 24;
 
-/// The runs of letters and digits.
-pub(super) fn word_tokens(query: &str) -> Vec<&str> {
-    text::fields_by(query, |c| !text::is_letter(c) && !text::is_digit(c)).collect()
+/// The first 16 terms that differ in more than case. The rest are not looked for: each one costs
+/// a pass over every entry (docs/adr/0016).
+fn distinct<T: AsRef<str>>(terms: impl Iterator<Item = T>) -> Vec<T> {
+    let mut seen = HashSet::new();
+    terms.filter(|term| seen.insert(text::lower(term.as_ref()))).take(MAX_TERMS).collect()
+}
+
+/// The words of the query: its runs of letters and digits, distinct and at most 16.
+pub(super) fn terms(query: &str) -> Vec<&str> {
+    distinct(text::fields_by(query, |c| !text::is_letter(c) && !text::is_digit(c)))
 }
 
 /// Every word as a prefix phrase. A word holds letters and digits only, so it cannot end the
@@ -20,14 +29,14 @@ pub(super) fn word_query(words: &[&str]) -> String {
     words.iter().map(|word| format!("\"{word}\"*")).collect::<Vec<_>>().join(" ")
 }
 
-/// The blank-separated words of at least three characters without the characters FTS5 reads. A
-/// NUL ends a C string inside SQLite and is dropped too (docs/adr/0016).
+/// The blank-separated words of at least three characters without the characters FTS5 reads,
+/// distinct and at most 16. A NUL ends a C string inside SQLite and is dropped too (docs/adr/0016).
 fn trigram_tokens(query: &str) -> Vec<String> {
-    query
+    let fields = query
         .split_whitespace()
         .map(|field| field.chars().filter(|c| !matches!(c, '"' | '(' | ')' | '*' | '^' | ':' | '\0')).collect::<String>())
-        .filter(|token| token.chars().count() >= 3)
-        .collect()
+        .filter(|token| token.chars().count() >= 3);
+    distinct(fields)
 }
 
 pub(super) fn trigram_query(query: &str) -> String {
@@ -53,27 +62,13 @@ pub(super) fn approximate_query(query: &str) -> String {
     grams.join(" OR ")
 }
 
-/// The distinct lowercase words and how often each was asked for, so that a repeated word costs
-/// one look.
-pub(super) fn counted(words: &[&str]) -> Vec<(String, u32)> {
-    let mut counted: Vec<(String, u32)> = Vec::new();
-    for word in words {
-        let low = text::lower(word);
-        match counted.iter_mut().find(|(known, _)| *known == low) {
-            Some((_, times)) => *times += 1,
-            None => counted.push((low, 1)),
-        }
-    }
-    counted
-}
-
 /// The rank of an entry outside the index: every word must be in it, and a word in the label or a
 /// keyword counts more than one in the summary or the body.
-pub(super) fn matches_old(row: &EntryRow, words: &[(String, u32)]) -> f64 {
+pub(super) fn matches_old(row: &EntryRow, words: &[String]) -> f64 {
     let (label, keywords) = (text::lower(&row.label), text::lower(&row.keywords.join(" ")));
     let (summary, body) = (text::lower(&row.summary), text::lower(&row.body));
     let mut hits = 0.0;
-    for (word, times) in words {
+    for word in words {
         let weight = if label.contains(word.as_str()) || keywords.contains(word.as_str()) {
             10.0
         } else if summary.contains(word.as_str()) {
@@ -83,7 +78,7 @@ pub(super) fn matches_old(row: &EntryRow, words: &[(String, u32)]) -> f64 {
         } else {
             return 0.0;
         };
-        hits += weight * f64::from(*times);
+        hits += weight;
     }
     hits / (hits + 10.0)
 }
@@ -93,7 +88,7 @@ pub(super) fn snippet(row: &EntryRow, query: &str) -> String {
     let trimmed = query.trim();
     let mut needles: Vec<String> = (!trimmed.is_empty()).then(|| trimmed.to_owned()).into_iter().collect();
     needles.extend(trigram_tokens(query));
-    needles.extend(word_tokens(query).into_iter().map(str::to_owned));
+    needles.extend(terms(query).into_iter().map(str::to_owned));
     let keywords = row.keywords.join(", ");
     let fields: Vec<(&str, String)> = [row.summary.as_str(), row.body.as_str(), row.label.as_str(), keywords.as_str()]
         .into_iter()

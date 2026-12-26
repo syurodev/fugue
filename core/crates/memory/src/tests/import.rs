@@ -35,7 +35,8 @@ async fn preview(h: &Harness, workspace: &str, file: Vec<u8>) -> Preview {
 }
 
 fn kept(h: &Harness, previews: &Previews, id: &str, workspace: &str, preview: Preview) {
-    previews.keep(id.to_owned(), workspace.to_owned(), Arc::new(preview), Time::from_system(h.clock_now()));
+    let now = Time::from_system(h.clock_now());
+    previews.keep(id.to_owned(), workspace.to_owned(), Arc::new(preview), now).unwrap_or_else(|err| panic!("keep: {err}"));
 }
 
 #[tokio::test]
@@ -67,7 +68,7 @@ async fn a_write_that_fails_half_way_leaves_nothing() {
         })
         .await
         .unwrap_or_else(|err| panic!("plant: {err}"));
-    assert!(h.memory.apply(&shown, input("ws-1", Vec::new())).await.is_err());
+    assert!(h.memory.apply(Arc::new(shown), input("ws-1", Vec::new())).await.is_err());
     assert!(labels(&h, "ws-1").await.is_empty());
     assert!(h.column("SELECT entry_id FROM workspace_memory_history").await.is_empty());
     assert!(h.events.0.lock().is_ok_and(|events| events.is_empty()));
@@ -138,7 +139,7 @@ async fn an_entry_of_the_file_with_a_secret_is_not_shown_back() {
     let item = &shown.items[0];
     assert_eq!(item.class, ImportClass::Rejected);
     assert!(item.imported.is_none() && !item.reject_reason.contains(&secret));
-    let applied = h.memory.apply(&shown, input("ws-1", Vec::new())).await.unwrap_or_else(|err| panic!("apply: {err}"));
+    let applied = h.memory.apply(Arc::new(shown), input("ws-1", Vec::new())).await.unwrap_or_else(|err| panic!("apply: {err}"));
     assert_eq!((applied.added, applied.skipped), (1, 1));
 }
 
@@ -148,7 +149,7 @@ async fn a_file_name_with_a_secret_is_refused() {
     let shown = preview(&h, "ws-1", file().await).await;
     let mut named = input("ws-1", Vec::new());
     named.import_file = format!("{}.md", token());
-    let applied = h.memory.apply(&shown, named).await;
+    let applied = h.memory.apply(Arc::new(shown), named).await;
     assert_eq!(applied.err().map(|f| f.code()), Some(Code::MemoryContainsSecret));
     assert!(labels(&h, "ws-1").await.is_empty());
 }

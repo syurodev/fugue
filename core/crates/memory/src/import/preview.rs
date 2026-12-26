@@ -10,12 +10,15 @@ use super::decode::{self, Block, Decoded};
 use super::{ImportChoice, ImportClass, Preview, PreviewItem};
 use crate::checks::{check, Candidate};
 use crate::entry::{Entry, Validity};
-use crate::error::{limit_reached, Failure};
+use crate::error::{import_invalid, limit_reached, Failure};
 use crate::freshness;
 use crate::read::{rows, ListFilter};
 use crate::sql::EntryRow;
 use crate::store::{blocking, require, Memory};
 use crate::write::anchor_names;
+
+/// The longest heading, or workspace name, of a file that is shown back.
+const MAX_SHOWN_BYTES: usize = 1024;
 
 /// What the classification of one entry depends on: the workspace and the entries before it.
 struct Target {
@@ -42,7 +45,7 @@ impl Memory {
         let decoded = blocking(move || decode::file(&content)).await??;
         let ids: Vec<String> = decoded.blocks.iter().filter_map(|b| b.entry.as_ref().ok()).map(|e| e.id.clone()).collect();
         let filter = ListFilter { workspace_id: workspace_id.to_owned(), ..ListFilter::default() };
-        let most_valid = self.parts.limits.valid_entries_per_workspace;
+        let (most_valid, most_bytes) = (self.parts.limits.valid_entries_per_workspace, self.parts.limits.preview_bytes);
         let (existing, foreign, mut files) = self
             .db(move |memory, conn| {
                 let mut foreign = HashSet::new();
@@ -62,8 +65,16 @@ impl Memory {
             let mut valid: Vec<String> = target.valid_labels.values().cloned().collect();
             valid.sort();
             let Decoded { workspace, exported_at, blocks } = decoded;
-            let mut items: Vec<PreviewItem> =
-                blocks.into_iter().enumerate().map(|(at, block)| memory.classify(at, block, &mut target)).collect();
+            // Many items may meet one entry of the workspace, each with its own copy of it.
+            let (mut items, mut held) = (Vec::with_capacity(blocks.len()), 0);
+            for (at, block) in blocks.into_iter().enumerate() {
+                let item = memory.classify(at, block, &mut target);
+                held += item.bytes();
+                if held > most_bytes {
+                    return Err(import_invalid("memory import preview is too large"));
+                }
+                items.push(item);
+            }
             // Only the entries an item shows have their files read.
             for item in &mut items {
                 if let Some(local) = &mut item.local {
@@ -72,9 +83,9 @@ impl Memory {
                     }
                 }
             }
-            Preview { workspace_name: workspace, exported_at, items, revisions, valid }
+            Ok(Preview { workspace_name: memory.shown(&workspace), exported_at, items, revisions, valid })
         })
-        .await
+        .await?
     }
 
     fn classify(&self, at: usize, block: Block, target: &mut Target) -> PreviewItem {
@@ -91,7 +102,7 @@ impl Memory {
         let mut entry = match block.entry {
             Ok(entry) => *entry,
             Err(reason) => {
-                item.label = self.safe(&block.label);
+                item.label = self.shown(&block.label);
                 item.reject_reason = reason;
                 return item;
             }
@@ -101,12 +112,11 @@ impl Memory {
         item.entry_id = self.safe(&entry.id);
         if let Err(failure) = &checked {
             if failure.code() == Code::MemoryContainsSecret {
-                item.label = self.safe(&entry.label);
+                item.label = self.shown(&entry.label);
                 item.reject_reason = failure.to_string();
                 return item;
             }
         }
-        item.label = entry.label.clone();
         let refused = match checked {
             Err(failure) => Some(failure.to_string()),
             Ok(()) if !target.seen.insert(entry.id.clone()) => Some("duplicate entry id in import file".to_owned()),
@@ -125,7 +135,13 @@ impl Memory {
                 None => target.new_entry(&mut item, &entry),
             },
         }
-        item.imported = Some(entry);
+        // A rejected entry is named and no more: nothing of it is kept.
+        if item.class == ImportClass::Rejected {
+            item.label = self.shown(&entry.label);
+        } else {
+            item.label = entry.label.clone();
+            item.imported = Some(entry);
+        }
         item
     }
 
@@ -135,6 +151,19 @@ impl Memory {
         } else {
             String::new()
         }
+    }
+
+    /// Text of the file that no check has bounded, as it is shown back: nothing when it holds a
+    /// secret, else its start. It is scanned whole, so that no cut leaves part of a secret.
+    fn shown(&self, text: &str) -> String {
+        let mut text = self.safe(text);
+        let mut cut = text.len().min(MAX_SHOWN_BYTES);
+        while !text.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        text.truncate(cut);
+        text.shrink_to_fit();
+        text
     }
 
     /// The checks of a write, and the id, which the file chooses.

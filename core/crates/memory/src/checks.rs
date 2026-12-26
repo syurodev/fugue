@@ -10,7 +10,9 @@ const MAX_LABEL_CHARS: usize = 128;
 const MAX_SUMMARY_CHARS: usize = 200;
 const MAX_BODY_BYTES: usize = 8 * 1024;
 const MAX_PINNED_BODY_BYTES: usize = 2 * 1024;
-const MAX_KEYWORDS: usize = 20;
+pub(crate) const MAX_KEYWORDS: usize = 20;
+pub(crate) const KEYWORDS_OVER: &str = "memory keywords exceed 20 entries";
+pub(crate) const ANCHORS_OVER: &str = "memory anchors exceed 32 entries";
 const MAX_KEYWORD_CHARS: usize = 40;
 /// The longest label.
 pub(crate) const LABEL_CHARS: usize = MAX_LABEL_CHARS;
@@ -37,14 +39,26 @@ pub(crate) struct Candidate<'a> {
     pub(crate) content: bool,
 }
 
-/// The order is the Go host's: secrets first, so that nothing else is said about a text that
-/// holds one; then sizes; then the language.
+/// How many keywords and anchors there are comes first, so that no more of them than an entry may
+/// have are scanned. Then the order is the Go host's: secrets, so that nothing else is said about
+/// a text that holds one; then sizes; then the language.
 pub(crate) fn check(scanner: &dyn SecretScanner, candidate: &Candidate<'_>) -> Result<(), Failure> {
+    counts(candidate)?;
     secrets(scanner, candidate)?;
     bounds(candidate)?;
     if candidate.content {
         sizes(candidate)?;
         check_language(&format!("{}\n{}", candidate.summary, candidate.body))?;
+    }
+    Ok(())
+}
+
+fn counts(c: &Candidate<'_>) -> Result<(), Failure> {
+    if c.keywords.len() > MAX_KEYWORDS {
+        return Err(too_large(KEYWORDS_OVER));
+    }
+    if c.anchors.len() > MAX_ANCHORS {
+        return Err(too_large(ANCHORS_OVER));
     }
     Ok(())
 }
@@ -73,9 +87,6 @@ fn bounds(c: &Candidate<'_>) -> Result<(), Failure> {
     if c.superseded_by.len() > MAX_SUCCESSOR_BYTES {
         return Err(too_large("memory superseded_by exceeds size limit"));
     }
-    if c.anchors.len() > MAX_ANCHORS {
-        return Err(too_large("memory anchors exceed 32 entries"));
-    }
     if c.anchors.iter().any(|(root, path)| root.len() > MAX_ROOT_NAME_BYTES || path.len() > MAX_REL_PATH_BYTES) {
         return Err(too_large("memory anchor exceeds size limit"));
     }
@@ -89,9 +100,6 @@ fn sizes(c: &Candidate<'_>) -> Result<(), Failure> {
     let most = if kind == Kind::Pinned { MAX_PINNED_BODY_BYTES } else { MAX_BODY_BYTES };
     if c.body.len() > most {
         return Err(too_large("memory body exceeds size limit"));
-    }
-    if c.keywords.len() > MAX_KEYWORDS {
-        return Err(too_large("memory keywords exceed 20 entries"));
     }
     for keyword in c.keywords {
         if text::blank(keyword) {

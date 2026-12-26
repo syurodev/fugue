@@ -15,6 +15,10 @@ use crate::yaml::emit::{mapping, Value};
 /// The largest file an export writes and an import reads.
 pub const EXPORT_MAX_BYTES: usize = 32 * 1024 * 1024;
 
+/// How many entries a refused export names, and how much of each name.
+const NAMED_ENTRIES: usize = 20;
+const NAMED_CHARS: usize = 128;
+
 pub(crate) const FORMAT: &str = "fugue-memory/1";
 pub(crate) const OPEN_MARKER: &str = "<!-- fugue:entry -->";
 pub(crate) const CLOSE_MARKER: &str = "<!-- /fugue:entry -->";
@@ -33,6 +37,11 @@ impl Memory {
         let (scanner, now) = (self.parts.scanner.clone(), self.now());
         blocking(move || {
             entries.sort_by(|a, b| a.id.cmp(&b.id));
+            // The name is written into the file too; the Go host does not look at it.
+            if let Some(kind) = scanner.kinds(&name).first() {
+                let message = format!("cannot export workspace memory: the workspace name contains a detected secret ({kind})");
+                return Err(Error::new(Code::MemoryContainsSecret, message).into());
+            }
             refuse_secrets(&*scanner, &entries)?;
             encode(&name, now, &entries)
         })
@@ -40,10 +49,11 @@ impl Memory {
     }
 }
 
-/// Names every entry with a secret by id and kinds, and by label when the label is clean. The Go
-/// host does not look at the id, the successor and the anchors (docs/adr/0016).
+/// Names the entries with a secret by id and kinds, and by label when the label is clean: the
+/// first 20, each name cut at 128 characters, and how many more there are. The Go host does not
+/// look at the id, the successor and the anchors, and does not bound the message (docs/adr/0016).
 fn refuse_secrets(scanner: &dyn SecretScanner, entries: &[EntryRow]) -> Result<(), Failure> {
-    let mut hits = Vec::new();
+    let (mut hits, mut more) = (Vec::new(), 0_usize);
     for entry in entries {
         let in_label = scanner.kinds(&entry.label);
         let anchors = entry.anchors.iter().flat_map(|a| [&a.root_name, &a.rel_path, &a.content_hash]);
@@ -60,14 +70,24 @@ fn refuse_secrets(scanner: &dyn SecretScanner, entries: &[EntryRow]) -> Result<(
         if kinds.is_empty() {
             continue;
         }
-        let id = if scanner.kinds(&entry.id).is_empty() { entry.id.as_str() } else { "(id withheld)" };
+        if hits.len() == NAMED_ENTRIES {
+            more += 1;
+            continue;
+        }
+        // Scanned whole above, so a cut name holds no part of a secret.
+        let cut = |name: &str| name.chars().take(NAMED_CHARS).collect::<String>();
+        let id = if scanner.kinds(&entry.id).is_empty() { cut(&entry.id) } else { "(id withheld)".to_owned() };
         let kinds = kinds.into_iter().collect::<Vec<_>>().join(", ");
-        hits.push(if clean_label { format!("{id} ({}: {kinds})", entry.label) } else { format!("{id} ({kinds})") });
+        hits.push(if clean_label { format!("{id} ({}: {kinds})", cut(&entry.label)) } else { format!("{id} ({kinds})") });
     }
     if hits.is_empty() {
         return Ok(());
     }
-    let message = format!("cannot export workspace memory containing detected secrets in entries: {}", hits.join("; "));
+    let mut names = hits.join("; ");
+    if more > 0 {
+        names.push_str(&format!("; and {more} more"));
+    }
+    let message = format!("cannot export workspace memory containing detected secrets in entries: {names}");
     Err(Error::new(Code::MemoryContainsSecret, message).into())
 }
 
