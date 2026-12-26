@@ -138,3 +138,18 @@ async fn a_session_that_is_not_read_still_closes() {
     session.close(CloseReason::UserRequest).await.unwrap();
     drop(events);
 }
+
+/// The stop that follows an unreadable stream is cut short by a shutdown, as any other stop.
+#[tokio::test]
+async fn a_shutdown_hurries_the_stop_of_a_flooded_stream() {
+    let dir = Dir::new();
+    let adapter = ClaudeAdapter::new(config(&dir));
+    let session = adapter.open(&spec(&dir, "flood-stay")).await.unwrap();
+    let mut events = session.events().unwrap();
+    session.send(input("work")).await.unwrap();
+    // The stream ends before the stop of its process.
+    while events.recv().await.is_some() {}
+    // The polite stages of a stop take far longer than this.
+    let shut = tokio::time::timeout(Duration::from_secs(8), Adapter::shutdown(&adapter, Duration::from_millis(100)));
+    shut.await.unwrap();
+}

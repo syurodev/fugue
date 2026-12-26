@@ -52,6 +52,8 @@ while IFS= read -r line; do
       done
       result ;;
     flood) head -c 9000000 /dev/zero | tr '\0' a; echo ;;
+    # Floods and then ignores being asked to end.
+    flood-stay) trap '' INT TERM; head -c 9000000 /dev/zero | tr '\0' a; echo; exec sleep 60 ;;
     *)
       say '{"type":"stream_event","api_message_id":"m1","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}'
       say '{"type":"stream_event","api_message_id":"m1","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hel"}}}'

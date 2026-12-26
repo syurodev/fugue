@@ -101,6 +101,7 @@ impl View {
             model: self.model.clone(),
             effort: self.effort.clone(),
             root_name: self.root_name.clone(),
+            title: self.title.clone(),
             permission_mode: self.permission_mode.clone(),
             close_reason: self.close_reason.clone(),
             resumable: self.resumable,

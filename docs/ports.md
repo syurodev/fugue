@@ -619,6 +619,9 @@ Differences from the Go host:
   proof there, which a host without scopes never has.
 - A vault lock leaves a detached session as it is. The Go host ends it, and with it the vendor that did not stop.
 - A vault locked while a session starts leaves the session waiting for the vault. The Go host ends it.
+- A close and an exit end the turns the vendor opened on its own. The Go host leaves them open until its next start.
+- A session title is masked again on the way out, so that a value protected after it was stored does not appear. The Go host
+  answers it as stored.
 - Once the vendor took a message, a failure to record it answers `vendor.delivery_unknown`, as does a command whose session
   ended in the middle of its delivery. The Go host answers with the error it got.
 

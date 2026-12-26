@@ -85,9 +85,8 @@ pub(crate) fn seal(
     seal_payload(random, binding(session, id, kind, KEY_ID), key.reveal(), data).map_err(unavailable)
 }
 
-/// Stores bytes [`seal`] made, which needs no unlocked vault.
-pub(crate) fn store_sealed(conn: &Connection, session: &str, id: &str, kind: &str, size: usize, envelope: &[u8]) -> Result<(), Error> {
-    reserve(conn, session, size as i64)?;
+/// Stores what [`seal`] returned, its bytes already counted by [`reserve`].
+pub(crate) fn store_reserved(conn: &Connection, session: &str, id: &str, kind: &str, size: usize, envelope: &[u8]) -> Result<(), Error> {
     statement::execute(conn, INSERT_PAYLOAD, params![id, session, kind, size as i64, envelope]).map_err(sql("store the payload"))?;
     Ok(())
 }
@@ -107,7 +106,7 @@ fn binding<'a>(session: &'a str, payload_id: &'a str, kind: &'a str, key_id: &'a
 }
 
 /// Counts the bytes against the session's total.
-fn reserve(conn: &Connection, session: &str, size: i64) -> Result<(), Error> {
+pub(crate) fn reserve(conn: &Connection, session: &str, size: i64) -> Result<(), Error> {
     // Subtraction keeps the guarded addition within the signed integer range.
     let room = MAX_SESSION_PAYLOAD_TOTAL_BYTES as i64 - size;
     let changed = statement::execute(conn, RESERVE, params![size, session, room]).map_err(sql("reserve the payload"))?;

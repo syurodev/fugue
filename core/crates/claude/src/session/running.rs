@@ -45,6 +45,8 @@ impl Running {
     }
 
     pub(super) async fn shutdown(&self, kill_after: Duration) {
+        // Measured from here: the wait for the starts under way counts against it.
+        let deadline = tokio::time::Instant::now() + kill_after;
         self.closing.cancel();
         *self.closed.write().await = true;
         let sessions: Vec<Arc<Shared>> = lock(&self.sessions).iter().filter_map(Weak::upgrade).collect();
@@ -54,7 +56,7 @@ impl Running {
                 session.stopped.cancelled().await;
             }
         };
-        if tokio::time::timeout(kill_after, stopped()).await.is_err() {
+        if tokio::time::timeout_at(deadline, stopped()).await.is_err() {
             for session in &sessions {
                 session.hurry.cancel();
             }

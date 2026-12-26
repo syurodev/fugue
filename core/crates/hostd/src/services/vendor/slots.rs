@@ -80,6 +80,9 @@ impl VendorSessions {
         if taken(&info.id) {
             return Err(state_refused());
         }
+        // Taken before the store is read: a start that ends meanwhile gives its place back after
+        // its row is written, which this read may miss. None is added while `reserving` is held.
+        let reserved = self.registry().reserved.clone();
         let (per_account, machine) = self.limits().await?;
         let sessions = self.transcripts.records().list_sessions().await.map_err(|err| public(&err))?;
         let account = Account::of(info);
@@ -91,7 +94,7 @@ impl VendorSessions {
             total += 1;
             same += i64::from(Account::of(session) == account);
         }
-        for (id, held) in &registry.reserved {
+        for (id, held) in &reserved {
             if !counted.contains(id.as_str()) {
                 total += 1;
                 same += i64::from(*held == account);

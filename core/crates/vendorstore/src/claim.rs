@@ -139,6 +139,8 @@ fn claim(conn: &Connection, context: &Context, session: &str, key: &str, digest:
     let name = name(key, attempt);
     record(conn, context, session, &format!("{CLAIM}{name}"), digest)?;
     let id = format!("{RELEASED}{name}");
+    // Counted now, so that a session that filled up meanwhile can still release the claim.
+    payload::reserve(conn, session, RELEASE_DATA.len() as i64)?;
     let envelope = payload::seal(conn, context, session, &id, KIND, RELEASE_DATA, &context.now())?;
     Ok(Release { session: session.to_owned(), id, envelope })
 }
@@ -168,7 +170,7 @@ impl VendorStore {
             }
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(&failed)?;
             append::reject_purged(&tx, &release.session)?;
-            payload::store_sealed(&tx, &release.session, &release.id, KIND, RELEASE_DATA.len(), &release.envelope)?;
+            payload::store_reserved(&tx, &release.session, &release.id, KIND, RELEASE_DATA.len(), &release.envelope)?;
             tx.commit().map_err(&failed)
         })
         .await

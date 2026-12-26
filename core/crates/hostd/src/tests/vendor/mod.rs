@@ -8,6 +8,7 @@ mod faults;
 mod once;
 mod peers;
 mod resume;
+mod served;
 mod stop;
 mod turns;
 
@@ -164,12 +165,13 @@ impl Host {
     async fn report_handle(&self, session: &str) {
         let init = fugue_vendor_contract::Init { session_id: HANDLE.to_owned(), ..Default::default() };
         self.vendor.emit(fugue_vendor_contract::Observation { init: Some(init), ..Default::default() });
-        loop {
-            if self.transcripts.records().snapshot(session).await.unwrap().resume_handle == HANDLE {
-                return;
+        let stored = async {
+            while self.transcripts.records().snapshot(session).await.unwrap().resume_handle != HANDLE {
+                tokio::task::yield_now().await;
             }
-            tokio::task::yield_now().await;
-        }
+        };
+        // Reached only when the actor is gone: the failure says why, where a loop would hang.
+        assert!(tokio::time::timeout(Duration::from_secs(30), stored).await.is_ok(), "no handle stored; log={}", self.log());
     }
 
     fn target(&self) -> ops::Target {

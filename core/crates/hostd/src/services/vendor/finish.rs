@@ -194,6 +194,18 @@ impl Actor {
         self.log(LogLevel::Info, &line);
     }
 
+    /// Ends the turns still open, which are the vendor's own: a closed session runs nothing.
+    async fn end_open_turns(&mut self, outcome: &str) -> Result<(), Fault> {
+        for turn in self.turns.clone() {
+            let mut ended = Event::new(TURN_ENDED);
+            ended.turn_id = turn.clone();
+            outcome.clone_into(&mut ended.outcome);
+            self.append(ended).await?;
+            self.close_turn(&turn);
+        }
+        Ok(())
+    }
+
     /// The close that was asked for.
     async fn closed(&mut self, reason: CloseReason, proof: Result<StopProof, Error>) -> Result<(), Fault> {
         self.note_stop(&proof);
@@ -208,6 +220,7 @@ impl Actor {
             self.live.gate().turn = None;
             self.end_interrupted(&turn, outcome, fact).await?;
         }
+        self.end_open_turns(if proved { "interrupted" } else { "unknown" }).await?;
         self.settle().await?;
         let next = self.next_state(FactKind::Close, None)?;
         // As the Go host journals a close: the end of the process, then of the session.
@@ -243,6 +256,7 @@ impl Actor {
             self.append(ended).await?;
             self.close_turn(&turn);
         }
+        self.end_open_turns("unknown").await?;
         self.settle().await?;
         let mut exited = Event::new(PROCESS_EXITED);
         status(proved).clone_into(&mut exited.stop_proof);

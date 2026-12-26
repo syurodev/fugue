@@ -158,10 +158,11 @@ impl Actor {
             Ok(release) => release,
             Err(refused) => return Ok(Err(refused)),
         };
-        // Asked again: the vault may have locked, or the user stopped, while the claim was
-        // written. Nothing has reached the vendor, so the command is released.
+        // Asked again: the vault may have locked, or the user stopped or closed the session,
+        // while the claim was written. Nothing has reached the vendor, so the command is released.
         let held = match self.require_vault() {
             Err(locked) => Some(locked),
+            Ok(()) if self.live.close_requested().is_some() => Some(public(&session_closed())),
             Ok(()) => self.live.gate().stop_requested.then(stopped),
         };
         if let Some(held) = held {

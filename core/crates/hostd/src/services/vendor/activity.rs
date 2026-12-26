@@ -26,6 +26,10 @@ struct Entry {
 pub(super) struct Activities {
     topic: OnceLock<Arc<SessionsTopic>>,
     entries: Mutex<HashMap<String, Entry>>,
+    /// Held from the choice of what to publish until it is published, so that an older activity
+    /// cannot arrive after a newer one. Taken before `entries`, never by [`Activities::get`],
+    /// which the publisher may call.
+    publishing: Mutex<()>,
 }
 
 impl Activities {
@@ -43,6 +47,7 @@ impl Activities {
 
     /// Records the new activity and publishes it, now or after the throttle gap.
     pub(super) fn set(self: &Arc<Self>, session: &str, activity: Activity) {
+        let _order = self.publishing.lock().unwrap_or_else(PoisonError::into_inner);
         {
             let mut entries = self.entries();
             if activity == Activity::default() && !entries.contains_key(session) {
@@ -81,6 +86,7 @@ impl Activities {
     }
 
     fn send_later(&self, session: &str) {
+        let _order = self.publishing.lock().unwrap_or_else(PoisonError::into_inner);
         let latest = {
             let mut entries = self.entries();
             let Some(entry) = entries.get_mut(session) else { return };

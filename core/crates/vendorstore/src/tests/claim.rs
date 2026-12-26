@@ -73,3 +73,22 @@ async fn a_released_claim_can_be_made_again_also_released_while_locked() {
     fixture.vendor.claim_command("s", KEY, DIGEST.to_vec()).await.unwrap();
     fixture.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_claim_pays_for_its_release_so_that_a_full_session_can_still_release_it() {
+    let dir = TempDir::new();
+    let fixture = fixture(&dir).await;
+    fixture.session("s").await;
+    // Room for the digest and not for the release: nothing is claimed.
+    assert_eq!(DIGEST.len(), 27);
+    assert!(fixture.execute("UPDATE vendor_sessions SET payload_bytes=(1<<30)-27").await);
+    let refused = fixture.vendor.claim_command("s", KEY, DIGEST.to_vec()).await.unwrap_err();
+    assert_eq!(refusal_of(&refused), Some(Refusal::PayloadLimit));
+    assert!(fixture.vendor.command_claim(KEY).await.unwrap().is_none());
+    assert!(fixture.execute("UPDATE vendor_sessions SET payload_bytes=(1<<30)-1000").await);
+    let release = fixture.vendor.claim_command("s", KEY, DIGEST.to_vec()).await.unwrap();
+    assert!(fixture.execute("UPDATE vendor_sessions SET payload_bytes=1<<30").await);
+    fixture.vendor.release_command(release).await.unwrap();
+    assert!(fixture.vendor.command_claim(KEY).await.unwrap().unwrap().released);
+    fixture.shutdown().await;
+}

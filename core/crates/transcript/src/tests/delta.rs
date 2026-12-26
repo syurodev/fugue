@@ -243,4 +243,10 @@ async fn a_grown_text_is_published_whole_and_a_new_stream_replaces_it() {
     grow("ab\u{e9}");
     sink.wait(3).await;
     assert_eq!(sink.read(|events| events[2].0.view.text.clone()), "ab\u{e9}");
+    // Another beginning under the same end is another stream.
+    let end = "x".repeat(200);
+    grow(&format!("a{end}"));
+    grow(&format!("b{end}"));
+    sink.wait(4).await;
+    assert_eq!(sink.read(|events| events[3].0.view.text.clone()), format!("b{end}"));
 }

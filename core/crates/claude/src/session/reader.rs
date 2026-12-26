@@ -8,7 +8,6 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_process::{LineReader, OutputPipe, ReadError};
 use fugue_vendor_contract::{session_closed, Observation};
 use tokio::sync::oneshot;
-use tokio_util::sync::CancellationToken;
 
 use super::events::Cursor;
 use super::shared::{lock, Answer, Phase, Shared};
@@ -84,7 +83,8 @@ pub(super) async fn run(shared: Arc<Shared>, mut lines: LineReader<OutputPipe>, 
     // The rest of an unreadable stream means nothing: the stop order ends it, while it is read to
     // the end so that the pipe is not reported as held.
     if too_large {
-        let stopping = CancellationToken::new();
+        // Cut short, as every stop of this session, when a shutdown runs out of patience.
+        let stopping = shared.hurry.clone();
         let drain = async { while !matches!(lines.read_line().await, Err(ReadError::End | ReadError::Failed(_))) {} };
         tokio::join!(shared.process.stop(&stopping), drain);
     }

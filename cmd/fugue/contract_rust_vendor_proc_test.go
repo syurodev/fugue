@@ -40,6 +40,7 @@ const (
 	answerStart       = "contract-knock-start"
 	answerTurn        = "contract-knock-turn"
 	vendorPIDFile     = "contract-vendor-pid"
+	vendorChildFile   = "contract-vendor-child-pid"
 )
 
 // besideWorkspace is a file of the scratch home, seen from the vendor.
@@ -70,6 +71,7 @@ func contractVendorStart() (linger func()) {
 		defer cancel()
 		<-ctx.Done()
 	}
+	startStubbornChild()
 	publish(vendorPIDFile, strconv.Itoa(os.Getpid()))
 	if flagged(flagStubbornStart) {
 		// The init line never comes, so the start never answers.
@@ -77,6 +79,17 @@ func contractVendorStart() (linger func()) {
 		os.Exit(1)
 	}
 	return linger
+}
+
+// startStubbornChild leaves a child in the vendor's tree that outlives a vendor
+// which alone is killed. It inherits the ignored signals.
+func startStubbornChild() {
+	// Longer than the hang budget, so that no test sees it gone for having ended.
+	child := exec.CommandContext(context.Background(), "/bin/sleep", "600")
+	if err := child.Start(); err != nil {
+		os.Exit(1)
+	}
+	publish(vendorChildFile, strconv.Itoa(child.Process.Pid))
 }
 
 // publish writes a line into a file beside the workspace; a reader that finds
@@ -209,14 +222,18 @@ func vendorHost(t *testing.T, flag string) (*proc, scratch, vendorsv1connect.Ven
 // ignores SIGINT and SIGTERM, is gone when the host is.
 func stopAndRequireGone(t *testing.T, p *proc, s scratch, signals int) {
 	t.Helper()
-	pid := runningVendor(t, s)
+	pid := publishedPID(t, s, vendorPIDFile)
+	child := publishedPID(t, s, vendorChildFile)
+	defer testutil.Poll(t, "the vendor's child to be gone", func() bool { return errors.Is(syscall.Kill(child, 0), syscall.ESRCH) })
 	t.Cleanup(func() {
 		// A failed run must not leave this stubborn vendor of its own behind.
 		if !t.Failed() {
 			return
 		}
-		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
-			t.Logf("kill the vendor left behind: %v", err)
+		for _, left := range []int{pid, child} {
+			if err := syscall.Kill(left, syscall.SIGKILL); err != nil {
+				t.Logf("kill what the vendor left behind: %v", err)
+			}
 		}
 	})
 	terminate(t, p)
@@ -260,12 +277,12 @@ func hostLogged(dataDir, text string) bool {
 	return false
 }
 
-// runningVendor is the process id of the vendor that published it.
-func runningVendor(t *testing.T, s scratch) int {
+// publishedPID is the process id the vendor published in the file name.
+func publishedPID(t *testing.T, s scratch, name string) int {
 	t.Helper()
 	var pid int
 	testutil.Poll(t, "the vendor to run", func() bool {
-		raw, err := os.ReadFile(filepath.Join(filepath.Dir(s.dataDir), vendorPIDFile))
+		raw, err := os.ReadFile(filepath.Clean(filepath.Join(filepath.Dir(s.dataDir), name)))
 		if err != nil {
 			return false
 		}
@@ -274,7 +291,7 @@ func runningVendor(t *testing.T, s scratch) int {
 		return whole && err == nil
 	})
 	if err := syscall.Kill(pid, 0); err != nil {
-		t.Fatalf("the vendor does not run: %v", err)
+		t.Fatalf("the process of %s does not run: %v", name, err)
 	}
 	return pid
 }

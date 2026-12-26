@@ -216,8 +216,13 @@ impl VendorSessions {
     /// A stored session with what the host knows about it now.
     async fn listed(&self, info: &Record) -> View {
         let mut view = View::of(info);
-        let title = self.transcripts.records().session_title(info).await;
-        view.title = title.map(|title| title.reveal().clone()).unwrap_or_default();
+        // Masked like every text that leaves the host: a value may be protected after the title
+        // was stored. Without the protected values there is no title.
+        if let Some(title) = self.transcripts.records().session_title(info).await {
+            if self.transcripts.mask().ready().await.is_ok() {
+                view.title = self.transcripts.redact(title.reveal());
+            }
+        }
         let block = if info.resume_handle.is_empty() {
             "no_handle"
         } else if info.vendor != start::CLAUDE {

@@ -267,3 +267,23 @@ async fn a_close_before_a_resume_began_ends_the_new_process_quietly() {
     assert!(logged.contains("vendor session started"), "the log was not read");
     host.stop().await;
 }
+
+/// A turn the vendor opened on its own does not stay open in a closed session.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_of_the_vendors_own_ends_with_its_session() {
+    for crashed in [false, true] {
+        let host = Host::start().await;
+        let session = host.session().await;
+        host.vendor.emit(records(said(&session, VENDOR, "in the background")));
+        host.until(&session, of("VendorTurnStarted")).await;
+        if crashed {
+            host.vendor.crash();
+        } else {
+            host.service.close_command("close-1", &session).await.unwrap();
+        }
+        host.until(&session, of("VendorSessionClosed")).await;
+        let ended = host.until(&session, vendor_end).await;
+        assert_eq!(ended.metadata.outcome, if crashed { "unknown" } else { "interrupted" });
+        host.stop().await;
+    }
+}
