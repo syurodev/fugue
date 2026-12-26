@@ -97,20 +97,20 @@ fn ran(id: &str, status: &str) -> RowItem {
 }
 
 #[test]
-fn a_call_that_was_cut_off_never_reads_as_done() {
+fn a_call_without_a_result_never_reads_as_done() {
     let done = ["a", "b", "c", "d"].map(|id| ran(id, "succeeded"));
-    let folded = project(&done, &ProjectOptions::default());
-    let entries = |projection: &Projection| {
+    let folds = |projection: &Projection| {
         let groups = projection.rows.iter().filter_map(|row| row.group.as_ref());
-        groups.flat_map(|group| &group.entries).map(|entry| entry.summary).collect::<Vec<_>>()
+        groups.flat_map(|group| &group.entries).map(|entry| (entry.summary, entry.label.clone())).collect::<Vec<_>>()
     };
-    assert_eq!(entries(&folded), [true], "four neighbours fold");
+    let whole = folds(&project(&done, &ProjectOptions::default()));
+    let [(true, label)] = whole.as_slice() else { panic!("four neighbours fold: {whole:?}") };
     let mut cut = done;
     "unknown".clone_into(&mut cut[2].meta.status);
     let shown = project(&cut, &ProjectOptions::default());
-    assert_eq!(entries(&shown), [false; 4], "a fold would say that all four ran");
+    assert_eq!(folds(&shown), [(true, format!("{label}, 1 with no result"))]);
     let labels = ["a", "c"].map(|id| shown.specs.get(id).map(|spec| spec.label.as_str()));
-    assert_eq!(labels, [Some("Ran"), Some("Interrupted")]);
+    assert_eq!(labels, [Some("Ran"), Some("No result for")]);
 }
 
 #[test]

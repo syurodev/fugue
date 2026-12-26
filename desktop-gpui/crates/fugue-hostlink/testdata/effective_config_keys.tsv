@@ -14,9 +14,9 @@ Redact.AllowKeys	redact.allow_keys
 Redact.AllowPaths	redact.allow_paths
 Files.Exclude	files.exclude
 Roles	roles
-Profiles.Night_Run.Vendor	profiles.Night_Run.vendor
-Profiles.Night_Run.Model	profiles.Night_Run.model
-Profiles.Night_Run.Effort	profiles.Night_Run.effort
+Profiles.night-run.Vendor	profiles.night-run.vendor
+Profiles.night-run.Model	profiles.night-run.model
+Profiles.night-run.Effort	profiles.night-run.effort
 Session.ScratchDir	session.scratch_dir
 Session.Model	session.model
 Session.Effort	session.effort

@@ -133,16 +133,16 @@ fn every_setting_of_the_host_finds_the_tier_the_provenance_names() {
 }
 
 #[test]
-fn a_setting_no_tier_named_is_the_default_and_a_map_takes_the_tier_of_its_setting() {
-    let provenance = HashMap::from([("host.extra_accounts".to_owned(), 2), ("profiles.Night_Run".to_owned(), 3)]);
+fn a_setting_the_host_names_no_source_for_borrows_none_from_above() {
+    let provenance = HashMap::from([("host.extra_accounts".to_owned(), 2), ("profiles.night-run".to_owned(), 3)]);
     let values = root(vec![
         ("Host", object(vec![("ExtraAccounts", object(vec![("claude", string("a"))])), ("VendorTrace", string("off"))])),
-        ("Profiles", object(vec![("Night_Run", object(vec![("Effort", string(""))]))])),
+        ("Profiles", object(vec![("night-run", object(vec![("Effort", string(""))]))])),
     ]);
     let config = EffectiveConfig::from_pb(Some(values), &provenance);
     let rows: Vec<_> = config.rows.iter().map(|row| (row.key.as_str(), row.tier)).collect();
     assert_eq!(
         rows,
-        [("Host.ExtraAccounts.claude", Tier::Global), ("Host.VendorTrace", Tier::Default), ("Profiles.Night_Run.Effort", Tier::Workspace),]
+        [("Host.ExtraAccounts.claude", Tier::Global), ("Host.VendorTrace", Tier::Unknown), ("Profiles.night-run.Effort", Tier::Unknown)]
     );
 }

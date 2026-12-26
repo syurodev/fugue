@@ -37,17 +37,11 @@ impl Tier {
         }
     }
 
-    /// The tier of `path`, or of the nearest key above it that has one. A value the provenance does not name was set by
-    /// no file and no session.
+    /// The tier the host names for `path`. The host names one source for all of `host.extra_accounts`, which stands for
+    /// each vendor in it; no other key stands for another. A value the host names no source for reads "Unknown".
     fn at(path: &str, provenance: &HashMap<String, i64>) -> Self {
-        let mut key = path;
-        loop {
-            if let Some(number) = provenance.get(key) {
-                return Self::of(*number);
-            }
-            let Some((above, _)) = key.rsplit_once('.') else { return Self::Default };
-            key = above;
-        }
+        let whole = || path.starts_with("host.extra_accounts.").then(|| provenance.get("host.extra_accounts")).flatten();
+        provenance.get(path).or_else(whole).map_or(Self::Unknown, |&number| Self::of(number))
     }
 
     pub fn label(self) -> &'static str {

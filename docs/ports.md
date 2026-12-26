@@ -116,9 +116,9 @@ Changed:
   named in a turn's footer (FUG-660, ADR 0018).
 - The footer of a turn the vendor started by itself names no duration: the turn is known from its first output on, so
   the time would be far short. The Go host names it (FUG-660, ADR 0018).
-- A call marked unknown reads "Interrupted", never as done, offers nothing to answer and is not folded with its
-  neighbours. The note the Claude adapter records when the CLI answers a late steer in a turn of its own draws nothing.
-  The Go host labels the call as if it was done and shows the note (FUG-666).
+- A call marked unknown reads "No result for", never as done: it may have run. It offers nothing to answer, and a fold
+  that holds it says how many have no result. The note the Claude adapter records when the CLI answers a late steer in a
+  turn of its own draws nothing. The Go host labels the call as if it was done and shows the note (FUG-666).
 - The delta publisher paces on `tokio::time` and runs as a task of the platform supervisor.
 - The time zone of row labels is an injected `Zone`; without one, the labels are in UTC, as in Go.
 - What the shared readers already know of other vendors and features stays, so they plug in later: the

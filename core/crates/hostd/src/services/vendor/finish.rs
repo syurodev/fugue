@@ -201,7 +201,7 @@ impl Actor {
         }
         let proved = tree_gone(&proof);
         // A turn the stop of the host cuts off may not have finished, which the banner of the
-        // session then says, as the Go host's does. A close the user asked for tells them nothing.
+        // session then says. A close the user asked for tells them nothing.
         let (outcome, fact) = match proved && reason != CloseReason::HostStop {
             true => ("interrupted", FactKind::TurnInterrupted),
             false => ("unknown", FactKind::TurnUnknown),
