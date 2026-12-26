@@ -88,6 +88,60 @@ fn a_turn_whose_end_was_lost_names_no_duration() {
     assert!(lost.contains("model-1") && !lost.contains("60m") && !lost.contains("Worked for"), "{lost}");
 }
 
+fn answer(id: &str, task: &str, millis: u64) -> RowItem {
+    let at = Some(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(millis));
+    let mut said = item(id, Kind::AssistantMessage);
+    said.meta.model = if task.is_empty() { "lead-model" } else { "agent-model" }.into();
+    said.meta.task_id = task.into();
+    said.view.text = "STARTED".into();
+    (said.created_at, said.updated_at) = (at, at);
+    said
+}
+
+fn footers(items: &[RowItem]) -> Vec<(String, String)> {
+    let rows = project(items, &ProjectOptions::default()).rows;
+    rows.into_iter().filter(|row| !row.footer.is_empty()).map(|row| (row.item_id, row.footer)).collect()
+}
+
+/// A background subagent reports after the lead's answer, in the same turn, and the host may add a
+/// notice much later (FUG-665).
+#[test]
+fn the_footer_is_of_the_lead_alone() {
+    let mut asked = item("q-1", Kind::UserMessage);
+    asked.view.text = "Start a subagent".into();
+    asked.created_at = Some(std::time::SystemTime::UNIX_EPOCH);
+    let lead = [asked, answer("m-1", "", 4_000)];
+    let expected = vec![("m-1".to_owned(), "lead-model \u{b7} 4s".to_owned())];
+    assert_eq!(footers(&lead), expected);
+
+    let said = answer("m-2", "task-1", 20_000);
+    let mut call = item("toolu_1", Kind::ToolCall);
+    call.meta.task_id = "task-1".into();
+    call.meta.status = "running".into();
+    call.streaming = true;
+    assert_eq!(footers(&[lead.to_vec(), vec![call, said]].concat()), expected);
+
+    // What the subagent was allowed to do then is decided in the same turn.
+    let mut decided = item("d-1", Kind::Approval);
+    decided.meta.decision = "allow".into();
+    (decided.created_at, decided.updated_at) = (answer("m-3", "", 30_000).created_at, answer("m-3", "", 30_000).updated_at);
+    assert_eq!(footers(&[lead.to_vec(), vec![decided.clone()]].concat()), expected);
+    // While a later turn runs, that decision is the last item: the later turn has no footer yet.
+    let mut next = answer("m-4", "", 25_000);
+    next.turn_id = "turn-2".into();
+    let items = [lead.to_vec(), vec![next, decided]].concat();
+    let rows = project(&items, &ProjectOptions { running: true, ..ProjectOptions::default() }).rows;
+    let shown: Vec<_> = rows.into_iter().filter(|row| !row.footer.is_empty()).map(|row| (row.item_id, row.footer)).collect();
+    assert_eq!(shown, expected);
+
+    for code in ["resume_leftover", "vendor_exit"] {
+        let mut late = item("n-1", Kind::Notice);
+        late.meta.code = code.into();
+        (late.created_at, late.updated_at) = (answer("m-3", "", 44_000).created_at, answer("m-3", "", 44_000).updated_at);
+        assert_eq!(footers(&[lead.to_vec(), vec![late]].concat()), expected, "{code}");
+    }
+}
+
 #[test]
 fn a_subagent_shows_what_it_was_told_to_do() {
     let prompt = |prompt: &str| {

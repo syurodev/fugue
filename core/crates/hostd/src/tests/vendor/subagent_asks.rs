@@ -10,20 +10,21 @@ use super::*;
 use crate::services::interaction::{Given, Reply};
 use crate::services::vendor::AnswerGate;
 
-const AGENT: &str = "a126765d55d112c2d";
-const SCOPE: &str = "subagent:a126765d55d112c2d";
+pub(super) const AGENT: &str = "a126765d55d112c2d";
+/// The first scope a session opens for the subagent.
+const SCOPE: &str = "subagent:a126765d55d112c2d:1";
 const NAME: &str = "slow job";
 const COMMAND: &str = "rm -r ./scratch-of-the-test";
 
 /// The request `id` of the subagent that `turn-1` started. It names no turn.
-fn asked(id: &str) -> ServerRequest {
+pub(super) fn asked(id: &str) -> ServerRequest {
     let asker = SubagentAsker { agent_id: AGENT.to_owned(), turn_id: "turn-1".to_owned(), description: NAME.to_owned() };
     ServerRequest { asker: Asker::Subagent(asker), ..permission(id, "") }
 }
 
 impl Host {
     /// The lead's turn is over and its subagent works on.
-    async fn between_turns() -> (Self, String) {
+    pub(super) async fn between_turns() -> (Self, String) {
         let (host, session) = Self::working().await;
         host.vendor.emit(completed("turn-1"));
         host.until(&session, of("VendorTurnEnded")).await;
@@ -39,11 +40,11 @@ impl Host {
         (row.pending_count, row.status_line.clone())
     }
 
-    fn end_agent(&self) {
+    pub(super) fn end_agent(&self) {
         self.vendor.emit(Observation { ended_agents: vec![AGENT.to_owned()], ..Default::default() });
     }
 
-    async fn allow(&self, ticket: &Ticket, command: &str) {
+    pub(super) async fn allow(&self, ticket: &Ticket, command: &str) {
         self.approvals().answer(reply(ticket, command, "answered", "allow")).await.unwrap();
     }
 
@@ -103,8 +104,8 @@ async fn a_question_of_a_subagent_is_answered_between_turns() {
     host.stop().await;
 }
 
-/// The lead without a turn, and a subagent nobody knows, are refused; each refusal says why in
-/// one line of the log, with nothing of the request.
+/// The lead without a turn, and with it a run nobody announced, and a run that ended are refused;
+/// each refusal says why in one line of the log, with nothing of the request.
 #[tokio::test(flavor = "multi_thread")]
 async fn only_a_known_subagent_may_ask_without_a_turn() {
     let (host, _) = Host::between_turns().await;
@@ -113,16 +114,21 @@ async fn only_a_known_subagent_may_ask_without_a_turn() {
     // The turn a lead's request names is not believed either.
     host.emit_request(permission("ask-stale", "turn-1"));
     assert_eq!(host.answered(2).await[1], Host::refused("ask-stale"));
-    host.emit_request(ServerRequest { asker: Asker::UnknownSubagent, ..permission("ask-unknown", "turn-1") });
+    // A run the vendor never announced opens no turn of the vendor's either.
+    let unannounced = permission("ask-unknown", "vendor-0197a3b0-0000-7000-8000-000000000001");
+    host.emit_request(ServerRequest { asker: Asker::UnknownSubagent, ..unannounced });
     assert_eq!(host.answered(3).await[2], Host::refused("ask-unknown"));
+    host.emit_request(ServerRequest { asker: Asker::EndedSubagent, ..permission("ask-ended", "turn-1") });
+    assert_eq!(host.answered(4).await[3], Host::refused("ask-ended"));
     host.emit_request(ServerRequest { kind: ServerRequestKind::Question, ..asked("ask-blind") });
-    assert_eq!(host.answered(4).await[3], Host::refused("ask-blind"));
+    assert_eq!(host.answered(5).await[4], Host::refused("ask-blind"));
     assert!(host.approvals().pending().is_empty());
     let log = host.log();
     for (id, why) in [
         ("ask-lead", "no turn is running"),
         ("ask-stale", "no turn is running"),
-        ("ask-unknown", "its subagent is unknown or has ended"),
+        ("ask-unknown", "no turn is running"),
+        ("ask-ended", "its subagent has ended"),
         ("ask-blind", "it cannot be shown"),
     ] {
         let lines: Vec<_> = log.lines().filter(|line| line.contains(&format!("request_id={id} "))).collect();
@@ -130,6 +136,7 @@ async fn only_a_known_subagent_may_ask_without_a_turn() {
         assert!(lines[0].contains(&format!("a vendor request was refused, {why} ")), "{lines:?}");
     }
     assert!(!log.contains(COMMAND) && !log.contains(NAME), "the log holds what was asked");
+    assert!(!log.contains("turn_id=vendor-"), "{log}");
     host.stop().await;
 }
 
@@ -142,8 +149,8 @@ async fn the_end_of_a_subagent_ends_its_card() {
     assert!(host.approvals().pending().is_empty());
     let late = host.approvals().answer(reply(&ticket, "answer-1", "answered", "allow")).await.unwrap_err();
     assert_eq!(late.code(), fugue_platform::errcode::Code::InteractionNotFound);
-    // A run that is resumed asks again under the same name.
-    host.ask(asked("ask-2")).await;
+    // A run that is resumed asks under a new scope: what ended stays ended.
+    assert_eq!(host.ask(asked("ask-2")).await.request.binding.turn_id, format!("subagent:{AGENT}:2"));
     assert!(host.decisions_recorded(&session).await.is_empty());
     host.stop().await;
 }

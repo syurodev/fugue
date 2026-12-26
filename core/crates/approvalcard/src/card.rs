@@ -77,10 +77,11 @@ pub fn build_card(view: &View) -> ApprovalCard {
         risk: card_risk(&view.risk, &view.env_tag),
         ..ApprovalCard::default()
     };
-    // A subagent is told apart by what it was started to do; the text is escaped like a title.
+    // A subagent is told apart by what it was started to do, which a model wrote: it stands in quotes,
+    // none of its own, and is escaped like a title.
     let name = card.show(escape_marked(view.worker_name.trim(), NAME_MAX_BYTES, true));
     if !name.is_empty() {
-        card.worker_label = format!("Subagent: {name}");
+        card.worker_label = format!("Subagent: \"{}\"", name.replace('"', "'"));
     }
     // The label of the risk shows the tag: what it escapes is flagged on the card.
     let _ = card.show(escape_marked(view.env_tag.trim(), SHORT_MAX_BYTES, true));

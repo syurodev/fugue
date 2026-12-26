@@ -163,8 +163,8 @@ impl Approvals {
 
     /// The request to open, or why the user is not asked.
     fn admit(&self, asking: &Asking) -> Result<Spec, &'static str> {
-        if asking.request.asker == Asker::UnknownSubagent {
-            return Err("its subagent is unknown or has ended");
+        if asking.request.asker == Asker::EndedSubagent {
+            return Err("its subagent has ended");
         }
         if asking.turn_id.is_empty() {
             return Err("no turn is running");

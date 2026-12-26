@@ -280,7 +280,9 @@ fn labels_that_would_read_the_same_are_numbered() {
 fn a_card_of_a_subagent_names_it() {
     let named = |name: &str| build_card(&View { worker_name: name.to_string(), ..confirm("{}".to_string()) });
     assert_eq!(named("").worker_label, "");
-    assert_eq!(named("slow job").worker_label, "Subagent: slow job");
+    assert_eq!(named("slow job").worker_label, r#"Subagent: "slow job""#);
+    // The description cannot close the quotes and go on in the host's voice.
+    assert_eq!(named(r#"job" (checked)"#).worker_label, r#"Subagent: "job' (checked)""#);
     assert!(named(&"long ".repeat(100)).worker_label.len() < 80);
     let hidden = named("list\u{202e}files");
     assert!(hidden.has_hidden_characters && !hidden.worker_label.contains('\u{202e}'), "{}", hidden.worker_label);

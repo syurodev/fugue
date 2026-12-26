@@ -35,6 +35,8 @@ pub(super) struct Subagents {
     pub(super) agents: HashMap<String, Agent>,
     /// The agents that ended since the host was last told.
     pub(super) ended: Vec<String>,
+    /// The agents known to have ended: they ask nothing until they are announced again.
+    pub(super) gone: Recent<()>,
     /// Nested subagent tool_use id to the subagent that owns it.
     pub(super) parents: HashMap<String, String>,
     pub(super) alias: HashMap<String, String>,
@@ -50,6 +52,7 @@ impl Default for Subagents {
             runs: HashMap::new(),
             agents: HashMap::new(),
             ended: Vec::new(),
+            gone: Recent::new(MAX_TRACKED_ITEMS),
             parents: HashMap::new(),
             alias: HashMap::new(),
             events: HashMap::new(),
@@ -116,6 +119,10 @@ impl Subagents {
     }
 
     pub(super) fn unbind(&mut self, agent_id: &str) {
+        if agent_id.is_empty() || !safe_id(agent_id) {
+            return;
+        }
+        self.gone.insert(agent_id, ());
         if self.agents.remove(agent_id).is_some() {
             self.ended.push(agent_id.to_owned());
         }
@@ -125,10 +132,11 @@ impl Subagents {
     pub(super) fn remove(&mut self, id: &str) -> Option<Run> {
         let run = self.runs.remove(id)?;
         self.owned -= run.children.len();
-        let ended = &mut self.ended;
+        let (ended, gone) = (&mut self.ended, &mut self.gone);
         self.agents.retain(|agent_id, agent| {
             let stays = agent.owner != id;
             if !stays {
+                gone.insert(agent_id, ());
                 ended.push(agent_id.clone());
             }
             stays

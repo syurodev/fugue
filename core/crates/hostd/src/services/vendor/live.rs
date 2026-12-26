@@ -2,7 +2,6 @@
 //! the turn being sent or running, and the stop. A Stop or a Close never queues behind a send, a
 //! snapshot or the work at the end of a turn (FUG-613).
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -11,6 +10,7 @@ use fugue_process::StopProof;
 use fugue_vendor_contract::{session_closed, turn_not_running, CloseReason, Input, Session, TurnRef};
 use tokio::sync::{mpsc, oneshot, watch, Notify};
 
+use super::decided::Scopes;
 use super::deliver::Claim;
 use super::failure::{turn_not_active, Failed};
 use super::line::Lines;
@@ -100,9 +100,8 @@ pub(super) struct Gate {
     /// The turn of each cancel of queued messages that has not failed: that turn is being
     /// stopped, and takes no more. Its end is recorded as the vendor reports it.
     pub(super) withdrawn: Vec<String>,
-    /// The subagents that have asked and still run: the scope of each one's requests, and the
-    /// turn that started it.
-    pub(super) asking: HashMap<String, String>,
+    /// The subagents that have asked and still run.
+    pub(super) asks: Scopes,
 }
 
 pub(super) struct Live {
@@ -181,26 +180,28 @@ impl Live {
     /// asked as a stop does. `None` when the message being sent is not at the vendor yet: it is
     /// then kept back.
     pub(super) fn withdraw(&self, relay: &dyn RequestRelay) -> Result<Option<String>, Failed> {
-        let turn = {
+        // What the subagents asked ends with the mark, under one lock.
+        let (turn, asks) = {
             let mut gate = self.gate();
             match self.running_in(&gate) {
                 Some(turn) => {
                     gate.withdrawn.retain(|marked| *marked == turn);
                     gate.withdrawn.push(turn.clone());
-                    turn
+                    (turn, gate.asks.take())
                 }
                 None if gate.sending => {
                     gate.stop_requested = true;
                     self.cut.notify_waiters();
+                    let asks = gate.asks.take();
                     drop(gate);
-                    self.drop_subagent_asks(relay);
+                    self.end_scopes(asks, relay);
                     return Ok(None);
                 }
                 None => return Err(turn_not_active()),
             }
         };
         relay.withdraw_turn(&self.session_id, &turn);
-        self.drop_subagent_asks(relay);
+        self.end_scopes(asks, relay);
         Ok(Some(turn))
     }
 
@@ -214,26 +215,27 @@ impl Live {
 
     /// Stops the turn the user sees, at once and beside the actor.
     pub(super) fn interrupt(&self, relay: &dyn RequestRelay) -> Result<(), Failed> {
-        let turn = {
+        let (turn, asks) = {
             let mut gate = self.gate();
             match self.running_in(&gate) {
                 Some(turn) => {
                     gate.interrupted = Some(turn.clone());
-                    turn
+                    (turn, gate.asks.take())
                 }
                 // Not at the vendor yet: the actor does not hand it over, or stops it once it has.
                 None if gate.sending => {
                     gate.stop_requested = true;
                     self.cut.notify_waiters();
+                    let asks = gate.asks.take();
                     drop(gate);
-                    self.drop_subagent_asks(relay);
+                    self.end_scopes(asks, relay);
                     return Ok(());
                 }
                 None => return Err(turn_not_active()),
             }
         };
         relay.cancel_turn(&self.session_id, &turn);
-        self.drop_subagent_asks(relay);
+        self.end_scopes(asks, relay);
         self.stop_turn(turn);
         Ok(())
     }

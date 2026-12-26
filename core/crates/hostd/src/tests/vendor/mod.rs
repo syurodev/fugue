@@ -31,6 +31,7 @@ mod spaces;
 mod steer;
 mod stop;
 mod subagent_asks;
+mod subagent_stops;
 mod turns;
 
 use std::fs;

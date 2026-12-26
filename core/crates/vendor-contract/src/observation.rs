@@ -213,8 +213,11 @@ pub enum Asker {
     Lead,
     /// A subagent the session knows and that still runs.
     Subagent(SubagentAsker),
-    /// A subagent nobody knows, or one that ended: the user is not asked.
+    /// A run the vendor never announced, as a forked skill is: it asks as the lead does, in the
+    /// lead's turn and only while that runs.
     UnknownSubagent,
+    /// A subagent that ended: the user is not asked.
+    EndedSubagent,
 }
 
 /// A vendor request relayed to the user and answered by the session.

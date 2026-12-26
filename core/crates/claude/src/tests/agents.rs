@@ -1,11 +1,14 @@
 //! Who asks: a request that names a subagent belongs to that run, for as long as it runs
 //! (FUG-665).
 
+use std::sync::Arc;
+
 use fugue_transcript::Content;
 use fugue_vendor_contract::{Asker, CloseReason, Decision, Observation, Session};
 use serde_json::{json, Value};
 
 use super::normalizer;
+use super::security::{Mask, SECRET};
 use super::session::{admitted, input, open, until, written, Dir};
 use crate::Normalizer;
 
@@ -78,9 +81,13 @@ fn a_background_subagent_is_known_after_the_leads_turn_and_until_it_ends() {
     let mut n = launched();
     assert_eq!(known(asker(&mut n, "r1", "agent-1")), run("agent-1"));
     assert!(asker(&mut n, "r2", "") == Asker::Lead);
+    // A run nobody announced, as a forked skill is, and one that ended.
     assert!(asker(&mut n, "r3", "agent-2") == Asker::UnknownSubagent);
     assert_eq!(notified(&mut n, "toolu_a", "agent-1").ended_agents, ["agent-1"]);
-    assert!(asker(&mut n, "r4", "agent-1") == Asker::UnknownSubagent);
+    assert!(asker(&mut n, "r4", "agent-1") == Asker::EndedSubagent);
+    // The end of a run the host was never told of is an end too.
+    assert!(notified(&mut n, "toolu_x", "agent-2").ended_agents.is_empty());
+    assert!(asker(&mut n, "r5", "agent-2") == Asker::EndedSubagent);
 }
 
 #[test]
@@ -91,7 +98,7 @@ fn a_run_in_the_turn_ends_with_its_result_and_every_run_with_the_stream() {
     started(&mut n, "toolu_f", "agent-f", false);
     assert_eq!(known(asker(&mut n, "r1", "agent-f")), run("agent-f"));
     assert_eq!(result_of(&mut n, "toolu_f", "agent-f", false).ended_agents, ["agent-f"]);
-    assert!(asker(&mut n, "r2", "agent-f") == Asker::UnknownSubagent);
+    assert!(asker(&mut n, "r2", "agent-f") == Asker::EndedSubagent);
 
     let mut n = launched();
     assert_eq!(n.finish().ended_agents, ["agent-1"]);
@@ -106,7 +113,7 @@ fn a_nested_run_asks_under_its_own_name_while_its_owner_runs() {
     started(&mut n, "toolu_n", "agent-n", true);
     assert_eq!(known(asker(&mut n, "r1", "agent-n")), run("agent-n"));
     assert_eq!(notified(&mut n, "toolu_n", "agent-n").ended_agents, ["agent-n"]);
-    assert!(asker(&mut n, "r2", "agent-n") == Asker::UnknownSubagent);
+    assert!(asker(&mut n, "r2", "agent-n") == Asker::EndedSubagent);
     assert_eq!(known(asker(&mut n, "r3", "agent-1")), run("agent-1"));
     // One that is still running goes with its owner.
     started(&mut n, "toolu_n", "agent-n", true);
@@ -119,6 +126,7 @@ fn a_nested_run_asks_under_its_own_name_while_its_owner_runs() {
 fn a_resumed_run_may_ask_again() {
     let mut n = launched();
     notified(&mut n, "toolu_a", "agent-1");
+    assert!(asker(&mut n, "r0", "agent-1") == Asker::EndedSubagent);
     n.begin_turn("turn-2");
     let content = json!([{"type":"tool_use","id":"toolu_s","name":"SendMessage","input":{"to":"agent-1"}}]);
     feed(&mut n, &json!({"type":"assistant","message":{"id":"msg-s","content":content}}));
@@ -134,6 +142,51 @@ fn the_subagent_item_keeps_what_it_was_told_to_do() {
     let records = call(&mut n, "toolu_a").records;
     let Some(Content::Subagent(content)) = &records[0].content else { panic!("no subagent item") };
     assert_eq!((content.description.as_str(), content.prompt.as_str()), ("slow job", "wait, then list the files"));
+}
+
+/// The `Agent` call `toolu_a` told `prompt`, and its run announced as `described`.
+fn told(n: &mut Normalizer, prompt: &str, described: &str) -> Observation {
+    let input = json!({"description":format!("slow {SECRET} {}", "d".repeat(400)),"prompt":prompt});
+    let content = json!([{"type":"tool_use","id":"toolu_a","name":"Agent","input":input}]);
+    let called = feed(n, &json!({"type":"assistant","message":{"id":"msg-a","content":content}}));
+    feed(
+        n,
+        &json!({"type":"system","subtype":"task_started","tool_use_id":"toolu_a","task_id":"agent-1",
+        "description":described,"is_backgrounded":true}),
+    );
+    called
+}
+
+#[test]
+fn what_is_kept_of_a_subagent_is_cut_and_its_name_masked() {
+    let named = |described: &str| {
+        let mut n = Normalizer::new("session-1", Arc::new(Mask));
+        n.begin_turn("turn-1");
+        let records = told(&mut n, &"p".repeat(10_000), described).records;
+        let Some(Content::Subagent(content)) = &records[0].content else { panic!("no subagent item") };
+        // As much as the row of the prompt shows.
+        assert_eq!(content.prompt.len(), 4096);
+        let (_, _, name) = known(asker(&mut n, "r1", "agent-1"));
+        assert!(name.len() <= 160 && !name.contains(SECRET) && name.contains("***"), "{name}");
+        name
+    };
+    // Short enough to be taken as it is, and longer than is kept.
+    named(&format!("job {SECRET}"));
+    assert_eq!(named(&format!("job {SECRET} {}", "x".repeat(400))).len(), 160);
+    // Announced without a name: the call's description stands in for it.
+    assert!(named("").starts_with("slow ***"));
+}
+
+#[test]
+fn the_runs_that_may_ask_are_bounded() {
+    let mut n = launched();
+    // `agent-1` is one of them.
+    for at in 1..4096 {
+        started(&mut n, "toolu_a", &format!("run-{at}"), true);
+    }
+    assert_eq!(known(asker(&mut n, "r1", "run-4095")), run("run-4095"));
+    started(&mut n, "toolu_a", "one-too-many", true);
+    assert!(asker(&mut n, "r2", "one-too-many") == Asker::UnknownSubagent);
 }
 
 #[tokio::test]

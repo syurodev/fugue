@@ -188,16 +188,17 @@ impl Normalizer {
         })
     }
 
-    /// Who a request that names the run `agent_id` comes from. A run nobody knows, or one that
-    /// ended, asks nothing.
+    /// Who a request that names the run `agent_id` comes from. A run that ended asks nothing.
     pub(super) fn asker(&self, agent_id: &str) -> Asker {
         if agent_id.is_empty() {
             return Asker::Lead;
         }
-        let Some(agent) = self.subagents.agents.get(agent_id) else { return Asker::UnknownSubagent };
+        let Some(agent) = self.subagents.agents.get(agent_id) else {
+            return if self.subagents.gone.has(agent_id) { Asker::EndedSubagent } else { Asker::UnknownSubagent };
+        };
         let live = self.subagents.runs.get(&agent.owner).is_some_and(|run| !run.done);
         let Some(item) = self.items.get(&agent.owner).filter(|item| live && !item.turn_id.is_empty()) else {
-            return Asker::UnknownSubagent;
+            return Asker::EndedSubagent;
         };
         let description = match &item.content {
             Some(Content::Subagent(content)) if agent.description.is_empty() => {
@@ -220,6 +221,7 @@ impl Normalizer {
         let (id, resumed) = self.subagent_for(subtype, &task);
         let found = self.find(&id).filter(|m| resumed || !ended(&m.status));
         if subtype == "task_started" {
+            self.subagents.gone.take(&task.agent_id);
             // A nested run is no item of its own: the run that owns it answers for it.
             let owner = found.as_ref().map(|_| id.clone()).or_else(|| self.owning_subagent(&task.tool_use_id));
             if let Some(owner) = owner {

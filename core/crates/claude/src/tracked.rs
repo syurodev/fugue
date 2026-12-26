@@ -47,6 +47,10 @@ impl<V> Recent<V> {
         self.map.get_mut(key).map(|(value, _)| value)
     }
 
+    pub(crate) fn has(&self, key: &str) -> bool {
+        self.map.contains_key(key)
+    }
+
     pub(crate) fn take(&mut self, key: &str) -> Option<V> {
         let (value, size) = self.map.remove(key)?;
         self.bytes -= size;

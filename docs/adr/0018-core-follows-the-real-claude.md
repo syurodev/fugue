@@ -55,16 +55,19 @@ trial unless it says otherwise.
   in the background by default, and names the one that asks (`agent_id`). Its request is bound to that run
   and not to a turn: it opens a card with or without a turn, outlives the end of the turn it was shown in,
   and is not disturbed by a later turn. It ends with the user's answer, the CLI's own cancel, the run's end,
-  a Stop, the end of the session or a lock of the vault. Only a run the host was told of and that still runs
-  may ask; an unknown one is refused, and so is the lead without a turn. The decision is recorded in the
-  turn that started the subagent. The Go host, in both its Claude and its Codex relay, refuses every request
+  a Stop, the end of the session or a lock of the vault. After a Stop or the end of its run it asks under a
+  new name, so what was asked before stays ended, also an answer that was on its way. A run that ended is
+  refused, and so is the lead without a turn. A run the CLI never announced, as a forked skill is, asks as
+  the lead does: in the lead's running turn, with which the request ends, and is refused without one. The
+  decision is recorded in the turn that started the subagent. The Go host, in both its Claude and its Codex relay, refuses every request
   while no turn is active. The turn that started the run is not used as the binding, because an ended turn
   is remembered as cancelled and everything it asks is refused; keeping it open for this would let a late
   request of a stopped turn through.
-- **A card of a subagent names it** by what it was started to do, cut to a line, in the place of the label
-  of a worker.
+- **A card of a subagent names it** by what it was started to do, cut to a line and in quotes, in the place
+  of the label of a worker. A model wrote those words.
 - **The "Prompt" row of a subagent shows its prompt.** The item keeps it in its protected content
-  (`Prompt`, at most 32 KiB); an item without one, from the Go host or from before, shows its description.
+  (`Prompt`, cut to 4 KiB, which is as much as the row shows: the item is sealed and stored again at each
+  progress of the run); an item without one, from the Go host or from before, shows its description.
 - **A turn whose last item was settled as unknown names no duration.** That item was written by the host
   that settled it, so the time the first host was down would count as work.
 - **A log line of an approval names the tool only when it is one of the CLI's own**, from a list, or is a

@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::extras::{nested_label, open_nested};
-use super::item::{format_duration, RowItem, STATUS_FAILED};
+use super::item::{format_duration, RowItem, STATUS_FAILED, STATUS_UNKNOWN};
 use super::labels::*;
 use super::project::{parent_of, subagent_parents, Group, GroupEntry};
 use super::spec::RowSpec;
@@ -127,14 +127,11 @@ fn fold_count(verb: &str, run: &[(&RowItem, &'static str)], specs: &HashMap<Stri
     named.len() + calls.iter().filter(|call| !paths.contains_key(*call)).count()
 }
 
-/// What a host settles a run with when its process is gone.
-const LOST: &str = "unknown";
-
 /// The first item's start to the last item's end when the host gave times, else the sum of the tool
 /// durations. Zero when the end is not known: a run that was lost is settled by a later host, at
 /// its own time.
 pub(crate) fn worked_millis(items: &[&RowItem]) -> i64 {
-    if items.last().is_some_and(|item| item.meta.status == LOST) {
+    if items.last().is_some_and(|item| item.meta.status == STATUS_UNKNOWN) {
         return 0;
     }
     let start = items.first().and_then(|item| item.created_at);

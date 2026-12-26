@@ -22,7 +22,9 @@ pub(crate) fn turn_footers(items: &[RowItem], running: bool, skip: &HashSet<&str
             members.push(item);
         }
     }
-    let newest = items.last().map(|item| item.turn_id.as_str());
+    // The turn that started last is the one that runs: a late decision of a subagent stands in an
+    // older one.
+    let newest = order.last().copied();
     order
         .into_iter()
         .filter(|turn| !(running && Some(*turn) == newest || skip.contains(turn)))
@@ -32,24 +34,40 @@ pub(crate) fn turn_footers(items: &[RowItem], running: bool, skip: &HashSet<&str
 
 /// The turn origin the host records for a turn the vendor opened.
 const VENDOR_ORIGIN: &str = "vendor";
+/// The notices the host adds to a turn when it learns of an end, which can be hours later.
+const LATE_NOTICES: [&str; 2] = ["resume_leftover", "vendor_exit"];
+
+/// Whether the footer counts `item`: the lead's own, not the host's late notice. A subagent's
+/// messages and calls carry its task and are stored in the turn that started it, also when they
+/// arrive after the lead's answer.
+fn counts_in_footer(item: &RowItem) -> bool {
+    let subagents = item.kind != Kind::Subagent && !item.meta.task_id.is_empty();
+    let late = item.kind == Kind::Notice && LATE_NOTICES.contains(&item.meta.code.as_str());
+    !subagents && !late
+}
 
 fn footer_of(turn: &[&RowItem]) -> Option<(String, String)> {
+    let turn: Vec<&RowItem> = turn.iter().copied().filter(|item| counts_in_footer(item)).collect();
     if turn.iter().any(|item| item.streaming) {
         return None;
     }
-    let last = turn.iter().rev().find(|item| item.kind == Kind::AssistantMessage)?;
+    let said = turn.iter().rposition(|item| item.kind == Kind::AssistantMessage)?;
+    let last = *turn.get(said)?;
+    // A decision recorded after the lead's last word answers a run that went on without the lead.
+    let after = |(at, item): (usize, &&RowItem)| at < said || item.kind != Kind::Approval;
+    let turn: Vec<&RowItem> = turn.iter().enumerate().filter(|&item| after(item)).map(|(_, item)| *item).collect();
     let tokens = turn
         .iter()
         .filter(|item| item.kind == Kind::Usage)
         .fold(0i64, |sum, item| sum.saturating_add(item.meta.input_tokens.saturating_add(item.meta.output_tokens)));
     // A name in angle brackets is no model: the CLI puts `<synthetic>` on an answer of its own,
     // that of `/context` for one.
-    let mut models = std::iter::once(last).chain(turn).map(|item| item.meta.model.as_str());
+    let mut models = std::iter::once(last).chain(turn.iter().copied()).map(|item| item.meta.model.as_str());
     let model = models.find(|model| !model.is_empty() && !model.starts_with('<')).unwrap_or("");
     // A turn the vendor started by itself is known from its first output on, not from its start: a
     // time counted from there would be far short, so none is named.
     let unknown_start = turn.iter().any(|item| item.turn_origin == VENDOR_ORIGIN);
-    let millis = if unknown_start { 0 } else { worked_millis(turn) };
+    let millis = if unknown_start { 0 } else { worked_millis(&turn) };
     let label = turn_meta_label(model, millis, tokens);
     (!label.is_empty()).then(|| (last.id.clone(), label))
 }
