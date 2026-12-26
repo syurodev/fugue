@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
+use fugue_platform::nofile;
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
@@ -78,7 +79,7 @@ fn same(a: &Path, b: &Path) -> bool {
 }
 
 async fn banner(program: &Path, env: &HostEnv) -> error::Result<String> {
-    let mut command = Command::new(program);
+    let mut command = Command::from(nofile::command(program.as_os_str(), None));
     command.arg("--version").env_clear().env("PATH", &env.path).stdin(Stdio::null()).stdout(Stdio::piped());
     let mut running = Git::start_quiet(command)?;
     let mut out = Vec::new();

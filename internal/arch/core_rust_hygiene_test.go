@@ -207,6 +207,14 @@ func coreRustHygieneRules() []gpuiRule {
 			"core/crates/crypto/src/lib.rs:4: impl Random other than OsRandom's in core/crates/platform/src/ids.rs",
 			"core/crates/platform/src/ids.rs:3: impl Random other than OsRandom's in core/crates/platform/src/ids.rs",
 		}},
+		{"children", coreRustSpawnViolations, "core-rust-spawn-bad", []string{
+			"core/crates/process/src/spawn.rs:2: a child is made by nofile::command, not Command::new outside core/crates/platform/src/nofile.rs",
+			"core/crates/process/src/spawn.rs:3: a child is made by nofile::command, not Command::new outside core/crates/platform/src/nofile.rs",
+			"core/crates/process/src/spawn.rs:4: a child is made by nofile::command, not Command::new outside core/crates/platform/src/nofile.rs",
+			"core/crates/process/src/spawn.rs:5: a child is made by nofile::command, not Command::new outside core/crates/platform/src/nofile.rs",
+			"core/crates/process/src/spawn.rs:9: a child is made by nofile::command, not Command::new outside core/crates/platform/src/nofile.rs",
+			"core/crates/process/src/spawn.rs:10: a child is made by nofile::command, not Command::new outside core/crates/platform/src/nofile.rs",
+		}},
 		{"naming", coreRustNamingViolations, "core-rust-naming-bad", []string{
 			"core/crates/Bad_Dir/Cargo.toml: crate directory \"Bad_Dir\" must be lowercase kebab-case",
 			"core/crates/rpc/Cargo.toml: package name is \"wrong-pkg\", want \"fugue-rpc\"",

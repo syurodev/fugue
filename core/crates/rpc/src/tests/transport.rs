@@ -32,9 +32,20 @@ fn data_bytes(mut frames: &[u8]) -> (usize, usize, bool) {
     (total, reset, ended)
 }
 
+/// What a Unix socket takes unread on Linux. macOS takes 8 KiB, which holds back the calls before
+/// the server has read them all, so there both ends are given as much as Linux gives.
+#[cfg(target_os = "macos")]
+fn hold_as_linux_does(socket: impl std::os::fd::AsFd) {
+    rustix::net::sockopt::set_socket_send_buffer_size(socket, 212_992).unwrap();
+}
+
+#[cfg(not(target_os = "macos"))]
+fn hold_as_linux_does(_: impl std::os::fd::AsFd) {}
+
 /// Makes `calls` calls on a connection of its own and reads nothing.
 async fn call_and_ignore(server: &Server, calls: u32) -> UnixStream {
     let mut client = server.dial().await;
+    hold_as_linux_does(&client);
     // The largest stream and connection windows: only the socket holds the answers back.
     let mut out = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
     out.extend([0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 4, 0x7f, 0xff, 0xff, 0xff]);
@@ -61,7 +72,9 @@ async fn call_and_ignore(server: &Server, calls: u32) -> UnixStream {
 /// fit that buffer, so the connections ask for different amounts, one buffer apart.
 #[tokio::test]
 async fn finished_responses_reach_a_peer_with_a_full_socket_at_shutdown() {
-    let server = Server::start("backlog", true, |b| b.drain_timeout(Duration::from_secs(20)));
+    // An accepted socket takes the buffer sizes of the listener where they matter.
+    let server =
+        Server::start_as("backlog", true, |b| b.drain_timeout(Duration::from_secs(20)), |bound| hold_as_linux_does(&bound.listener));
     let mut clients = Vec::new();
     for calls in (800..=2400).step_by(80) {
         clients.push((calls, call_and_ignore(&server, calls).await));

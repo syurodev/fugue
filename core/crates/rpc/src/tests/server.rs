@@ -201,6 +201,14 @@ async fn a_connection_that_is_ending_does_not_fill_the_cap() {
 
 #[tokio::test]
 async fn refuses_and_reports_a_connection_past_the_cap() {
+    // Both ends of every connection are in this process. A host raises its limit when it starts;
+    // macOS gives 256 open files otherwise.
+    let limit = rustix::process::getrlimit(rustix::process::Resource::Nofile);
+    let wanted = 4 * MAX_CONNECTIONS as u64;
+    if limit.current.is_some_and(|current| current < wanted) {
+        let raised = rustix::process::Rlimit { current: Some(wanted), ..limit };
+        rustix::process::setrlimit(rustix::process::Resource::Nofile, raised).unwrap();
+    }
     let server = Server::start("cap", true, |b| b);
     let mut held = Vec::new();
     for _ in 0..MAX_CONNECTIONS {
