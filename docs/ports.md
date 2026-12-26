@@ -732,10 +732,15 @@ Differences from the Go host:
 - A command's name and description and a model's name are masked on the way out, wherever a model is named: the model menu,
   the recent models, a session in a list, the topic and the tree, and the note of an effort reset. While the vault is locked or
   the protected values cannot be read, no command is listed and no model is named. The Go host answers them as it holds them.
+  One model goes out as it came in: the `choice` of a `GetDraftComposer` request is sent back with it, so that the desktop
+  does not start the session with another model after the vault is unlocked. The effort levels offered are those of the model
+  as recorded, also when it may not be named.
 - A command whose name holds a control or format character is not listed.
 - A command list the vendor changes (`system/commands_changed`) is remembered for drafts and told of as it arrives. The Go
   host's live menu has it at once, but its draft menu and its event wait for the next `system/init`.
 - A first report of no commands is remembered, and replaces the list an earlier session left. The Go host does not remember it.
+- Sessions of one vendor, workspace and root share the list a draft shows, and the latest report stands there, also one that
+  says what its session said before. The Go host leaves the other session's list there.
 - The note of an effort reset is sent also when the new model has no effort, with no menu and no chip. The Go host leaves the
   note out with the menu.
 - Choosing the default effort again drops that note and appends a state event, so that every reader drops it. The Go host
@@ -780,7 +785,7 @@ one, find the host (`host.json` and the socket, both written as the Go host writ
 | Session list | `VendorService.ListSessionTree`; topics `vendor-sessions`, `interaction` | served |
 | Composer | `ComposerService.GetDraftComposer`, `GetComposerState`, `GetCommandMenu`, `CheckAttachments` | served |
 | Session | `VendorService.StartSession`, `ResumeSession`, `Send`, `Steer`, `QueuePrompt`, `CancelQueuedPrompts`, `Interrupt`, `CloseSession`, `SetSessionMode`, `SetSessionModel`, `SetSessionEffort`, `CancelSessionQueued`, `StopSessionTask`, `BackgroundSessionTask`, `GetContextUsage`, the five MCP methods | served (`QueuePrompt` answers `vendor.unsupported`; a vendor that steers never asks for it) |
-| Approve | `InteractionService.ListPending`, `Answer`; topic `interaction` | FUG-623 part 2; until it is merged both calls are `unimplemented`: the inbox says "Could not load the approvals" and the host refuses what a vendor asks |
+| Approve | `InteractionService.ListPending`, `Answer`; topic `interaction` | served |
 | Transcript | `TranscriptService.TranscriptRows`, `TranscriptItem`, `TranscriptItemDetail`, `TranscriptSubagents`, `TranscriptSubagentRows`, `ReadRemoteImage`; topics `transcript:<id>`, `transcript-delta:<id>` | served |
 
 Before FUG-621 part 3 five of these answered `unimplemented`, and the desktop took it so: `ListSessionTree` left each
@@ -953,5 +958,5 @@ words; nothing calls it. The host has no session tool service: it mints no sessi
 spawn and keep only its hash, revoke it when the session ends; set `session_token`, `bridge_binary`,
 `bridge_socket` and `bridge_pre_approved` of the start; accept the bridge's connection as that session,
 never as a client; serve `Attach`, `ListTools`, `CallTool` and `GetInstructions`; decide what `ToolName::plan`
-asks before a write, which needs approvals served; and pass `AgentSession` from the session record, never
+asks before a write, through the approvals (`services/interaction`); and pass `AgentSession` from the session record, never
 from a request.

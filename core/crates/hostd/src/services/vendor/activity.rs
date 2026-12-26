@@ -26,8 +26,9 @@ struct Entry {
 pub(super) struct Activities {
     topic: OnceLock<Arc<SessionsTopic>>,
     entries: Mutex<HashMap<String, Entry>>,
-    /// The line the composer shows after a model change put the effort back to the default.
-    notes: Mutex<HashMap<String, String>>,
+    /// The line the composer shows after a model change put the effort back to the default, with
+    /// the level it speaks of.
+    notes: Mutex<HashMap<String, (String, String)>>,
     /// Held from the choice of what to publish until it is published, so that an older activity
     /// cannot arrive after a newer one. Taken before `entries`, never by [`Activities::get`],
     /// which the publisher may call.
@@ -47,19 +48,24 @@ impl Activities {
         self.entries().get(session).map(|entry| entry.current.clone()).unwrap_or_default()
     }
 
-    pub(super) fn effort_note(&self, session: &str) -> String {
-        self.notes().get(session).cloned().unwrap_or_default()
+    /// The session's line, for a reader that saw the effort `level`: empty when the line speaks of
+    /// another one, which the reader is about to be told of.
+    pub(super) fn effort_note(&self, session: &str, level: &str) -> String {
+        self.notes().get(session).filter(|(of, _)| of == level).map(|(_, note)| note.clone()).unwrap_or_default()
     }
 
-    /// An empty note drops the session's.
-    pub(super) fn set_effort_note(&self, session: &str, note: String) {
-        match note.is_empty() {
-            true => self.notes().remove(session),
-            false => self.notes().insert(session.to_owned(), note),
+    /// Keeps `note` as the line about `level`; an empty one drops the session's. True when the
+    /// line changed.
+    pub(super) fn set_effort_note(&self, session: &str, level: &str, note: String) -> bool {
+        let mut notes = self.notes();
+        let old = match note.is_empty() {
+            true => notes.remove(session),
+            false => notes.insert(session.to_owned(), (level.to_owned(), note.clone())),
         };
+        old.map(|(_, line)| line).unwrap_or_default() != note
     }
 
-    fn notes(&self) -> MutexGuard<'_, HashMap<String, String>> {
+    fn notes(&self) -> MutexGuard<'_, HashMap<String, (String, String)>> {
         self.notes.lock().unwrap_or_else(PoisonError::into_inner)
     }
 

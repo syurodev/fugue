@@ -2,6 +2,7 @@
 //! thread, without the workspace service of the host.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use fugue_platform::clock::{Clock, SystemClock};
@@ -12,6 +13,7 @@ use fugue_workspace::{Error, Paths, Result, Workspace, Workspaces};
 use futures::future::BoxFuture;
 use futures::FutureExt;
 
+use super::fake::Vendor;
 use crate::services::vendor::{SessionWorkspaces, Unread};
 use crate::services::workspace::{session_directory, session_limits};
 
@@ -23,6 +25,7 @@ pub(super) fn model(dir: &Path) -> Workspaces {
 }
 
 pub(super) struct Spaces {
+    pub(super) vendor: Arc<Vendor>,
     pub(super) model: Arc<Workspaces>,
     pub(super) store: Arc<Store>,
 }
@@ -40,6 +43,9 @@ impl Spaces {
 
 impl SessionWorkspaces for Spaces {
     fn directory(self: Arc<Self>, id: String, root: String) -> BoxFuture<'static, std::result::Result<(PathBuf, String), Unread>> {
+        if self.vendor.directory_late.swap(false, Ordering::SeqCst) {
+            return async { Err(Unread::Late) }.boxed();
+        }
         self.read(move |model, conn| session_directory(model, conn, &id, &root)).boxed()
     }
 

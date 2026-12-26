@@ -6,6 +6,7 @@ mod approval_delivery;
 mod approval_ends;
 mod approval_secrets;
 mod approvals;
+mod command_lists;
 mod composer;
 mod controls;
 mod delivery;
@@ -152,7 +153,11 @@ impl Host {
             hub: Arc::clone(&hub),
             logger: Arc::clone(&logger),
             adapter: Arc::new(FakeAdapter(Arc::clone(&vendor))),
-            workspaces: Arc::new(Spaces { model: Arc::new(spaces::model(&data.dir)), store: Arc::clone(&data.store) }),
+            workspaces: Arc::new(Spaces {
+                vendor: Arc::clone(&vendor),
+                model: Arc::new(spaces::model(&data.dir)),
+                store: Arc::clone(&data.store),
+            }),
             ids,
             snapshots: Arc::clone(&snapshots) as Arc<dyn TurnSnapshots>,
             relay: approvals.as_ref().map_or_else(|| Arc::new(RefuseAll) as Arc<dyn RequestRelay>, Approvals::relay),

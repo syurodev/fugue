@@ -28,9 +28,8 @@ impl Actor {
                 self.info.model = model;
             }
             Change::Effort { level, note } => {
-                let renoted = self.host.activity.effort_note(&self.info.id) != note;
                 // Before the event that tells of it, so that a client woken by the event reads it.
-                self.host.activity.set_effort_note(&self.info.id, note);
+                let renoted = self.host.activity.set_effort_note(&self.info.id, &level, note);
                 let moved = level != self.info.effort;
                 // A note that changed is news too, also where the level stands.
                 if !moved && !renoted {

@@ -187,7 +187,7 @@ impl VendorSessions {
         let switched = self.sending(&admitted)?.set_model(&model).await;
         switched.map_err(|err| self.control_failed("set_model", session, &err))?;
         // Before the event of the change, which is what makes a client read the note again.
-        self.activity.set_effort_note(session, String::new());
+        self.activity.set_effort_note(session, "", String::new());
         self.record(&admitted.live, Change::Model(model.clone())).await?;
         // Part of the switch that was made: no limit keeps it back.
         self.reset_effort_for(&admitted.live, session, &model).await;
@@ -216,7 +216,7 @@ impl VendorSessions {
             Err(refused) => Err(refused),
         };
         if let Err(refused) = recorded {
-            self.activity.set_effort_note(session, String::new());
+            self.activity.set_effort_note(session, "", String::new());
             let line = format!("resetting the effort after a model change failed code={} session_id={session}", refused.code);
             self.log(LogLevel::Warn, &line);
         }

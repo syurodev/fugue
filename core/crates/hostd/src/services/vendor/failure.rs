@@ -160,7 +160,8 @@ pub(super) fn public(err: &Error) -> Failed {
 /// that did not answer in time.
 pub(super) fn unread(err: &Unread) -> Failed {
     match err {
-        Unread::Late => Failed::new(Code::DeadlineExceeded, SILENT),
+        // Nothing was started, so the same command id may try again.
+        Unread::Late => Failed { unsent: true, ..Failed::new(Code::DeadlineExceeded, SILENT) },
         Unread::Refused(err) => workspace(err),
     }
 }

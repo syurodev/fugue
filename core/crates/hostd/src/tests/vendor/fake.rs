@@ -97,6 +97,8 @@ pub(super) struct Vendor {
     pub(super) listed: AtomicUsize,
     pub(super) models: Mutex<Vec<Model>>,
     pub(super) commands: Mutex<Vec<SlashCommand>>,
+    /// The next read of a session's directory gets no answer in time.
+    pub(super) directory_late: AtomicBool,
 }
 
 impl Vendor {

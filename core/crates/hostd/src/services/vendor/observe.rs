@@ -78,15 +78,15 @@ impl Actor {
     /// empty list: a first report of no commands is remembered too.
     async fn sync_slash_commands(&mut self, reported: Option<&Vec<SlashCommand>>) -> Result<(), Fault> {
         let Some(reported) = reported else { return Ok(()) };
-        if self.slash_commands.as_ref() == Some(reported) {
-            return Ok(());
-        }
+        let repeated = self.slash_commands.as_ref() == Some(reported);
         let first = self.slash_commands.replace(reported.clone()).is_none();
         // Before the event that tells of it, so that a client woken by the event reads this list.
+        // Also a repeated one: another session of the same root may have put its own in the place.
         let info = &self.info;
         let replaced = self.host.seen.put(&info.vendor, &info.workspace_id, &info.workspace_root, self.live.session.slash_commands());
-        // A first report of no commands that takes no list's place is news to nobody.
-        if first && reported.is_empty() && !replaced {
+        // What the session said before, or a first report of no commands, that takes no other
+        // list's place is news to nobody.
+        if !replaced && (repeated || (first && reported.is_empty())) {
             return Ok(());
         }
         self.append(Self::state_event(self.state)).await
