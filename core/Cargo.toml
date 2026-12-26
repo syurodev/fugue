@@ -28,6 +28,7 @@ members = [
     "crates/interaction",
     "crates/approvalcard",
     "crates/uiactions",
+    "crates/snapshot",
 ]
 
 [workspace.package]
@@ -49,6 +50,7 @@ fugue-process = { path = "crates/process" }
 fugue-vendor-contract = { path = "crates/vendor-contract" }
 fugue-secrets = { path = "crates/secrets" }
 fugue-shellrules = { path = "crates/shellrules" }
+fugue-workspace = { path = "crates/workspace" }
 fugue-secretstore = { path = "crates/secretstore" }
 fugue-login = { path = "crates/login" }
 fugue-claude = { path = "crates/claude" }

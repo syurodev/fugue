@@ -3,6 +3,7 @@
 
 use gpui::prelude::*;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{div, AnyElement, App, SharedString, WeakEntity};
@@ -22,6 +23,9 @@ pub type OpenRunFn = Rc<dyn Fn(String, &mut App)>;
 /// Optional override for toggling open/closed state (used by the Subagents slot detail view).
 pub type ToggleFn = Rc<dyn Fn(String, bool, usize, &mut App)>;
 
+/// Keeps the view where it is while the reader uses what they pressed (FUG-644).
+pub type HoldFn = Arc<dyn Fn(&mut App) + Send + Sync>;
+
 /// What a row's renderer needs: the state that holds the host's rows, items and texts, the model to ask for a toggle,
 /// and the row's place in the list (the scroller measures it again when it opens).
 pub struct Ctx<'a> {
@@ -36,6 +40,8 @@ pub struct Ctx<'a> {
     pub open_run: Option<OpenRunFn>,
     /// Optional toggle handler override for subagent detail transcripts (FUG-555).
     pub toggle_override: Option<ToggleFn>,
+    /// Holds the list this row is in; a link press calls it.
+    pub hold: HoldFn,
 }
 
 impl Ctx<'_> {
@@ -68,7 +74,7 @@ impl Ctx<'_> {
     pub fn show_more(&self, item_id: &str) -> impl Fn(&mut App) + 'static {
         let (this, id) = (self.this.clone(), item_id.to_owned());
         move |cx: &mut App| {
-            this.update(cx, |t, _| t.show_more(&id)).ok();
+            this.update(cx, |t, cx| t.show_more(&id, cx)).ok();
         }
     }
 
@@ -84,7 +90,7 @@ impl Ctx<'_> {
     pub fn request_full(&self, item_id: &str) -> impl Fn(&mut App) + 'static {
         let (this, id) = (self.this.clone(), item_id.to_owned());
         move |cx: &mut App| {
-            this.update(cx, |t, _| t.request_detail(&id, true)).ok();
+            this.update(cx, |t, cx| t.request_full_detail(&id, cx)).ok();
         }
     }
 
@@ -106,6 +112,15 @@ impl Ctx<'_> {
         let (this, id, ix) = (self.this.clone(), item_id.to_owned(), self.ix);
         move |cx: &mut App| {
             this.update(cx, |t, cx| t.toggle_detail_mcp_details(&id, ix, cx)).ok();
+        }
+    }
+
+    /// A closure that opens a vendor's link and holds the view.
+    pub fn open_public(&self, link: String) -> impl Fn(&mut App) + 'static {
+        let hold = Arc::clone(&self.hold);
+        move |cx: &mut App| {
+            hold(cx);
+            crate::links::open_public(&link, cx);
         }
     }
 
@@ -145,7 +160,14 @@ pub fn render(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> AnyElement {
         _ => (trow_quiet::other(row, ctx, cx), GAP_QUIET),
     };
     let Some(body) = body else { return div().into_any_element() };
-    let drawn = div().w_full().pt(px(top)).flex().justify_center().child(div().w_full().max_w(px(COLUMN)).child(body));
+    let key = row.key.clone();
+    let drawn = div()
+        .debug_selector(move || format!("transcript-row:{key}"))
+        .w_full()
+        .pt(px(top))
+        .flex()
+        .justify_center()
+        .child(div().w_full().max_w(px(COLUMN)).child(body));
     // A row that arrived live a moment ago fades in; with reduced motion, or once the fade is over, it is drawn as is.
     match ctx.model.row_fade(&row.key, cx.reduce_motion()) {
         // The same length on every frame: the animation keeps its start, so the wait and the rise are measured from it.

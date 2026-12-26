@@ -131,7 +131,7 @@ pub fn line_with_children(
     }
     let t = Tokens::of(cx);
     if !nested_label.is_empty() {
-        let key = format!("nested:{item_id}");
+        let key = fugue_store::nested_key(item_id);
         let open = ctx.state.is_open(&key, nested_open_by_default);
         let press = ctx.state.pressed(&key);
         let trigger = h_flex()

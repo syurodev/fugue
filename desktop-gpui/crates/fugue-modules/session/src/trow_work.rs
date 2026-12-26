@@ -37,11 +37,18 @@ fn trigger(
 }
 
 fn fold(group_key: &str, entry: &TranscriptGroupEntry, ctx: &Ctx, cx: &App) -> AnyElement {
-    let key = format!("{group_key}/{}", entry.key);
-    let open = ctx.state.is_open(&key, false);
+    let key = fugue_store::fold_key(group_key, entry);
+    let default = ctx.state.fold_default(entry);
+    let open = ctx.state.is_open(&key, default);
     let press = ctx.state.pressed(&key);
-    let head =
-        trigger(SharedString::from(format!("fold:{key}")), (open, press), false, entry.label.clone().into(), ctx.toggler(&key, false), cx);
+    let head = trigger(
+        SharedString::from(format!("fold:{key}")),
+        (open, press),
+        false,
+        entry.label.clone().into(),
+        ctx.toggler(&key, default),
+        cx,
+    );
     let t = Tokens::of(cx);
     let members = open.then(|| {
         v_flex().ml_3().pl_2().border_l_1().border_color(t.border_subtle).children(entry.item_ids.iter().filter_map(|id| line(id, ctx, cx)))

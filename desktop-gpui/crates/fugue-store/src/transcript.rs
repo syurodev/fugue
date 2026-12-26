@@ -10,6 +10,7 @@ use gpui_component::message_scroller::MessageScrollerState;
 
 use crate::env::{env_flag, full_load, LOAD_DIFF_LINES, LOAD_DIFF_SESSION, LOAD_QUIET_HISTORY, LOAD_STREAMING_SESSION};
 use crate::generator::Generator;
+use crate::hold::Hold;
 use crate::items::Item;
 use crate::live::LiveState;
 use crate::live_turn::{place, LiveTurn, Placement};
@@ -37,10 +38,14 @@ pub struct Transcript {
     /// Where the view lands when a session opens or a message is sent, and which rows fade in (FUG-559).
     pub(crate) anchor: Anchor,
     pub(crate) enter: RowEnter,
+    /// The place a press at the end of the list keeps (FUG-644).
+    pub(crate) hold: Hold,
     /// What the host says about the running turn, for the live line.
     pub(crate) turn: Option<LiveTurn>,
     /// What the host says about subagents still running between turns (FUG-592).
     pub(crate) background: Option<String>,
+    /// The step the scripted turn played last (FUG-643); `None` outside that demo.
+    pub(crate) demo_step: Option<&'static str>,
 }
 
 impl Transcript {
@@ -59,6 +64,9 @@ impl Transcript {
     /// The synthetic transcript of one demo session: the same generator, seeded by the session's id, so two sessions
     /// shown side by side read differently. Demo only.
     pub fn demo_for(session_id: &str, cx: &mut Context<Self>) -> Self {
+        if let Some(reader) = crate::env::demo_reader() {
+            return Self::demo_turn(session_id, reader, cx);
+        }
         if env_flag("FUGUE_DEMO_ROWS", false) {
             return Self::demo_host_rows(session_id, cx);
         }
@@ -94,8 +102,10 @@ impl Transcript {
             actions: ActionState::default(),
             anchor: Anchor::default(),
             enter: RowEnter::default(),
+            hold: Hold::default(),
             turn: None,
             background: None,
+            demo_step: None,
         }
     }
 
@@ -115,13 +125,12 @@ impl Transcript {
     }
 
     pub fn toggle(&mut self, id: u64, cx: &mut Context<Self>) {
-        if !self.expanded.remove(&id) {
+        let opened = !self.expanded.remove(&id);
+        if opened {
             self.expanded.insert(id);
         }
         if let Some(ix) = self.items.iter().rposition(|item| item.id == id) {
-            self.scroller.update(cx, |scroller, cx| {
-                scroller.remeasure_items(ix..ix + 1, cx);
-            });
+            self.toggled(ix, opened, cx);
         }
         cx.notify();
     }

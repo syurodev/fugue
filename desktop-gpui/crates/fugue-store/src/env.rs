@@ -24,6 +24,16 @@ fn parse_switch(raw: &str) -> Option<bool> {
     }
 }
 
+/// `FUGUE_DEMO_TURN=tail|sent|up`: play the scripted turn (FUG-643) for a reader who is there. Any other value warns.
+pub fn demo_reader() -> Option<crate::demo_turn_script::DemoReader> {
+    let raw = std::env::var("FUGUE_DEMO_TURN").ok()?;
+    let parsed = crate::demo_turn_script::DemoReader::parse(&raw);
+    if parsed.is_none() {
+        eprintln!("FUGUE_DEMO_TURN={raw:?} is not tail, sent or up; ignored");
+    }
+    parsed
+}
+
 /// Whether `FUGUE_PERF` asks for timing output.
 pub fn perf_enabled() -> bool {
     env_flag("FUGUE_PERF", false)

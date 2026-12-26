@@ -13,6 +13,16 @@ pub struct Splice {
     pub at: usize,
     pub removed: usize,
     pub inserted: usize,
+    /// How many of these, from the start, are the row that was there with other contents (same key).
+    pub kept: usize,
+}
+
+impl Splice {
+    /// The rows that changed in place, and what is left to take out and put in after them.
+    pub fn parts(&self) -> (std::ops::Range<usize>, std::ops::Range<usize>, usize) {
+        let from = self.at + self.kept;
+        (self.at..from, from..self.at + self.removed, self.inserted - self.kept)
+    }
 }
 
 /// Every item id a row draws, with repeats.
@@ -37,7 +47,9 @@ pub fn diff(old: &[Row], new: &[Row]) -> Option<Splice> {
     let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
     let suffix = old[prefix..].iter().rev().zip(new[prefix..].iter().rev()).take_while(|(a, b)| a == b).count();
     let (removed, inserted) = (old.len() - prefix - suffix, new.len() - prefix - suffix);
-    (removed + inserted > 0).then_some(Splice { at: prefix, removed, inserted })
+    let (gone, came) = (&old[prefix..prefix + removed], &new[prefix..prefix + inserted]);
+    let kept = gone.iter().zip(came).take_while(|(a, b)| a.key == b.key).count();
+    (removed + inserted > 0).then_some(Splice { at: prefix, removed, inserted, kept })
 }
 
 /// The tail replace: every held row that names an item at or after `start`, or one with sequence 0, goes, and the
