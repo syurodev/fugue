@@ -75,6 +75,19 @@ pub(crate) const UNSETTLED: &str = concat!(
     " IS NOT NULL AND i.kind='tool_call' AND json_extract(i.metadata,'$.status') IN ('pending','running')"
 );
 
+/// The tool calls of the session itself stored as not ended; those under a task id are in
+/// [`UNSETTLED`]. No index holds the status, so this walks the session's tool calls in their own
+/// index: it is for the end of a process and a resume, not for a read of the rows.
+pub(crate) const UNSETTLED_CALLS: &str = concat!(
+    "SELECT ",
+    item_columns!(),
+    " FROM vendor_transcript_items i INDEXED BY idx_vendor_items_tool_calls",
+    turn_join!(),
+    "WHERE i.session_id=?1 AND i.kind='tool_call' AND ",
+    task!(),
+    " IS NULL AND json_extract(i.metadata,'$.status') IN ('pending','running') ORDER BY i.sequence"
+);
+
 /// Orders items by sequence and drops repeats of one.
 fn sorted_unique(mut found: Vec<StoredItem>) -> Vec<StoredItem> {
     found.sort_by_key(|item| item.sequence);
@@ -186,5 +199,12 @@ impl VendorStore {
     pub async fn unsettled_items(&self, session_id: &str) -> Result<Vec<StoredItem>, Error> {
         let session = session_id.to_owned();
         self.run(move |conn, _| items(conn, UNSETTLED, [session])).await
+    }
+
+    /// The session's own tool calls stored as not ended, oldest first. Uncapped, as
+    /// [`VendorStore::unsettled_items`].
+    pub async fn unsettled_calls(&self, session_id: &str) -> Result<Vec<StoredItem>, Error> {
+        let session = session_id.to_owned();
+        self.run(move |conn, _| items(conn, UNSETTLED_CALLS, [session])).await
     }
 }

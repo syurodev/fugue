@@ -98,9 +98,17 @@ impl ClaudeSession {
         }
         validate_mode(mode)?;
         let request = ControlRequest::SetPermissionMode { mode };
+        let reports = self.shared.state().mode_reports;
         let answer = self.shared.request(MODE_ID_PREFIX, &request, CONTROL_TIMEOUT, "permission mode change").await?;
-        let applied = if answer.mode.is_empty() { mode.to_owned() } else { answer.mode };
-        self.shared.state().mode.clone_from(&applied);
+        // A mode the answer names is in place already, put there by the reader in the order of
+        // the CLI's output: writing it again here could go over a later report.
+        let applied = if answer.mode.is_empty() {
+            let mut state = self.shared.state();
+            state.infer_mode(mode, reports);
+            state.mode.clone()
+        } else {
+            answer.mode
+        };
         Ok(ModeResult { mode: applied })
     }
 
