@@ -20,6 +20,7 @@ use crate::error::{self, Result};
 use crate::exclude::{denied_unless_open, is_denied, patterns, Protected};
 use crate::git::{Git, Held, Lease};
 use crate::limits::{Limits, Skip, SkipReason};
+use crate::looks::{Look, Looks};
 use crate::safefs::{Entry, Tree};
 use crate::turns::Baselines;
 use crate::walk::{walk, Bounds, Found};
@@ -48,6 +49,7 @@ pub(crate) struct Context {
     pub(crate) git: Git,
     pub(crate) limits: Arc<Limits>,
     pub(crate) protected: Arc<Protected>,
+    pub(crate) looks: Arc<Looks>,
     /// The user's home directory, canonical.
     pub(crate) home: Option<PathBuf>,
     /// Where a file that a rule comes to cover is forgotten too.
@@ -91,7 +93,7 @@ struct Asked<'a> {
 
 /// What is known before the plan is made.
 struct Known {
-    raw: Vec<u8>,
+    raw: Arc<Vec<u8>>,
     listed: Listed,
     ignored: HashSet<Vec<u8>>,
     below: Arc<[Vec<u8>]>,
@@ -124,11 +126,20 @@ impl Repo {
         slot: Slot,
         below: &[Vec<u8>],
     ) -> Result<Captured> {
-        // Checked where it is used: the directory may have become a link since it was named.
-        let tree = Arc::new(Tree::open(&self.work_tree).map_err(|err| error::io("open the project", &err))?);
-        if !tree.is_at(&self.work_tree) {
-            return Err(moved());
+        if context.protected.blind(&self.work_tree) {
+            return Err(error::unavailable("the links of the home directory cannot be read"));
         }
+        // Checked where it is used: the directory may have become a link since it was named.
+        let root = self.work_tree.clone();
+        let tree = context.looks.run(Look::Read, &self.work_tree, move || {
+            let tree = Tree::open(&root).map_err(|err| error::io("open the project", &err))?;
+            if tree.is_at(&root) {
+                Ok(Arc::new(tree))
+            } else {
+                Err(moved())
+            }
+        });
+        let tree = tree.await??;
         // And git starts in the directory that was checked, whatever its path leads to by then.
         let mut context = context.clone();
         context.git.held = tree.held_path().map(|at| Held { work_tree: self.work_tree.clone(), at });
@@ -139,7 +150,7 @@ impl Repo {
         let left = context.check_within.is_none() && self.unchecked.load(Ordering::Acquire);
         if (self.suspect.load(Ordering::Acquire) || left) && replaceable() {
             if self.found_damaged(&context, lease).await {
-                self.discard()?;
+                self.discard_off(lease).await?;
             }
             self.suspect.store(false, Ordering::Release);
         }
@@ -153,7 +164,7 @@ impl Repo {
             }
             self.forget_tree();
             if last && replaceable() && self.found_damaged(&context, lease).await {
-                self.discard()?;
+                self.discard_off(lease).await?;
             }
             result = self.attempt(&context, lease, &asked).await;
         }
@@ -177,18 +188,27 @@ impl Repo {
         // A directory the rules ignore by itself holds nothing untracked that would be recorded,
         // so it is not listed: that would cost as much as it is large.
         // git refuses to be asked about a path beyond a link.
-        let dirs: Vec<&[u8]> = listed.open.iter().map(Vec::as_slice).filter(|dir| tree.lookup(dir) == Entry::Dir).collect();
+        let (probe, open) = (Arc::clone(tree), Arc::clone(&listed.open));
+        let are_dirs = move || open.iter().filter(|dir| probe.lookup(dir) == Entry::Dir).cloned().collect::<Vec<_>>();
+        let dirs = context.looks.run(Look::Read, &self.work_tree, are_dirs).await?;
+        let dirs: Vec<&[u8]> = dirs.iter().map(Vec::as_slice).collect();
         let shut = outer.check(context, lease, &dirs).await?;
         if !shut.is_empty() {
             listed.open = Arc::new(listed.open.difference(&shut).cloned().collect());
         }
         let (raw, warnings) = self.list(context, lease, below, &listed.open).await?;
+        let raw = Arc::new(raw);
+        let (probe, names) = (Arc::clone(tree), Arc::clone(&raw));
+        let reach = move || listing(&names).paths().map(|path| probe.reachable(path)).collect::<Vec<bool>>();
+        let reachable = context.looks.run(Look::Read, &self.work_tree, reach).await?;
         let (ignored, untracked) = {
             let names = listing(&raw);
             let asked: Vec<&[u8]> = names
                 .paths()
+                .zip(reachable)
+                .filter_map(|(path, reachable)| reachable.then_some(path))
                 .filter(|path| !listed.tracked.contains(*path) && !denied_unless_open(path, &listed.open))
-                .filter(|path| !is_below(path, below) && tree.reachable(path))
+                .filter(|path| !is_below(path, below))
                 .collect();
             let ignored = outer.check(context, lease, &asked).await?;
             let untracked = asked.iter().filter(|path| is_denied(path) && !ignored.contains(**path)).count();
@@ -275,19 +295,18 @@ impl Repo {
         let (protected, below, open) = (Arc::clone(&context.protected), Arc::clone(below), Arc::clone(open));
         let entries = context.limits.max_files.saturating_mul(2);
         let bounds = Bounds { entries, depth: MAX_DEPTH, repositories: MAX_REPOSITORIES, refuse_special: true };
-        let job = tokio::task::spawn_blocking(move || {
+        let job = context.looks.run(Look::Read, &self.work_tree, move || {
             let prune = |dir: &[u8]| {
-                denied_unless_open(dir, &open) || is_below(dir, &below) || protected.covers(&root.join(OsStr::from_bytes(dir)))
+                denied_unless_open(dir, &open) || is_below(dir, &below) || protected.hides(&root, &root.join(OsStr::from_bytes(dir)))
             };
             walk(&tree, &root, &prune, bounds, &cancel)
         });
-        job.await.map_err(|_| error::internal("the scan of the project stopped"))?
+        job.await?
     }
 
     async fn list(&self, context: &Context, lease: &Lease, below: &[Vec<u8>], open: &HashSet<Vec<u8>>) -> Result<(Vec<u8>, Vec<u8>)> {
-        let mut left_out = context.protected.below(&self.work_tree);
-        left_out.extend_from_slice(below);
-        let patterns = patterns(&context.limits.extra_excludes, &left_out, open);
+        let mut patterns = patterns(&context.limits.extra_excludes, below, open);
+        patterns.extend(context.protected.patterns(&self.work_tree));
         let flags = ["-z", "-t", "--cached", "--others", "--modified", "--deleted", "--exclude-standard"];
         let mut args: Vec<&OsStr> = flags.iter().map(OsStr::new).collect();
         for pattern in &patterns {
@@ -298,8 +317,9 @@ impl Repo {
     }
 
     async fn plan(&self, context: &Context, tree: &Arc<Tree>, known: Known, cancel: &Cancel) -> Result<Plan> {
+        let looks = Arc::clone(&context.looks);
         let (tree, cancel, context, work_tree) = (Arc::clone(tree), Arc::clone(&cancel.0), context.clone(), self.work_tree.clone());
-        let job = tokio::task::spawn_blocking(move || {
+        let job = looks.run(Look::Read, &self.work_tree, move || {
             let scanner = Scanner {
                 tree: &tree,
                 work_tree: &work_tree,
@@ -313,7 +333,7 @@ impl Repo {
             };
             scanner.plan(&listing(&known.raw))
         });
-        job.await.map_err(|_| error::internal("the scan of the project stopped"))?
+        job.await?
     }
 }
 

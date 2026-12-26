@@ -57,6 +57,9 @@ hostile input, and it can hold secrets that the user's git ignores. The Go host 
   nothing. A file git takes for binary is not read, so it makes the scan incomplete. No attribute of
   the tree can hide a file's lines from the scan.
 - The whole end of a turn has one time cap.
+- The list of changed files is bounded by 2,000 entries and by 512 KiB once encoded; the rest is
+  counted as skipped. The Go host bounds it by count alone, and a list of long paths is then over the
+  payload limit of an item.
 - A notice escapes every control and format character of a file name and the line and paragraph
   separators.
 
@@ -75,8 +78,19 @@ hostile input, and it can hold secrets that the user's git ignores. The Go host 
 - A FIFO or a device where git reads its rules is refused before git runs, and so is a rules file in
   the tree over 1 MiB or a `HEAD` or `commondir` over 4 KiB, since git holds such a file in memory.
   A rules file above the directory is refused over 16 MiB.
-- A directory that used a whole cap is left out of turns for a while, longer each time, and the
-  reason is given to the host. Waiting for the repository or for a place does not count.
+- A directory that used a whole cap, in a turn or while it was primed, is left out of turns for a
+  while, longer each time, and the reason is given to the host. Waiting for the repository or for a
+  place does not count.
+- A turn's start waits a quarter of its cap for a directory that is being primed, then leaves it out.
+  It gives the same part of its time to naming a directory, so one that does not answer leaves the
+  others theirs.
+- What reads a work tree runs off the async threads: at most one call per directory of each kind
+  (naming it, searching it, reading it, following the dot links of a home) and 32 in all, so a mount that does not answer does not use
+  up the threads that others need. A call that has been out for a whole cap makes the next of its
+  kind fail without a wait.
+- The shadow repository of a project that is gone is removed only after seven days without use. A
+  directory that cannot be asked about is not gone. The Go host removes it at once, when its clean-up
+  is called.
 - One call does not take every place (with three or more), and priming never does (with two or
   more), so that a turn does not wait behind a cold directory.
 - A shadow repository that fails is checked by itself (`git fsck --connectivity-only` and a read of
@@ -93,6 +107,43 @@ hostile input, and it can hold secrets that the user's git ignores. The Go host 
 - A shadow repository still over its disk ceiling when packed is kept and reported: a new one would
   be as large. The Go host removes it.
 - The shadow repository is readable by its owner only.
+
+### In the host
+
+The Go host records whatever its ignore rules leave, credentials included.
+
+- Where the user's directory holds them, the known places of credentials are not read:
+  `services/snapshots/credentials.rs` lists them. They are keys and keyrings, cloud, package and
+  container registry logins, password stores, the files and transcripts of the vendor CLIs, browser
+  profiles and shell histories, and on macOS the keychains and browser profiles under `Library`.
+- For a session in the home directory, or above it, the snapshot of that directory records no dot
+  entry at the top of the home, and nothing below it that a link among them leads to. A repository
+  inside is a directory of its own, recorded by its own rules, also a file such a link names (a
+  `~/.tool-token` that leads into a repository of dot files). A project under a dot entry that is a
+  session's directory itself, such as `~/.config/nvim`, is recorded, without the listed places.
+- `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CLOUDSDK_CONFIG`, `GH_CONFIG_DIR` and `GNUPGHOME` are not read
+  as a whole, so a session inside one gets no diff; where one of them resolves to the home directory
+  or holds it, only its known credential files are left out. That is decided when the host starts. Of
+  the directory `XDG_CONFIG_HOME` names, the credential places are left out.
+- A relative value of those variables is taken against each directory of a turn, as a program started
+  there takes it, and one of dots alone (`.`) leaves out the known files only. A program that a
+  session starts in another directory reads a place that is not left out.
+- Links among the protected places are resolved at every call, those of the home's dot entries only
+  for a call on the home or above it. A link that does not answer stops the snapshots that need it: a
+  listed place every snapshot, since what it covers is then unknown, a dot link of the home those of
+  the home. A home that is there and cannot be listed is not recorded, since where its dot links lead
+  is then unknown.
+- This is a list: a credential kept anywhere else in a session's directory, in a file its ignore rules
+  do not cover, is recorded. The secret scan warns of those it recognises in added lines.
+- The clean-up runs. The Go host never calls it, so its shadow repositories only grow.
+- One start of a turn has 8 s for the search for repositories and the snapshot together, under the
+  session runtime's 10 s, so that a slow directory is left out and the others are recorded.
+- A stop or a close ends the wait for a start.
+- A turn that ends because the host stops gets no end snapshot and says `unavailable`, so it has no
+  secret notice either. The turns that end with their session share one cap.
+- The priming of a session that ends is stopped and not waited for. The Go host waits.
+- A secret scan that was incomplete and found nothing is logged, not shown: a warning on every turn that
+  adds a binary file would teach the user to ignore the notice.
 
 ## Consequences
 

@@ -2,12 +2,13 @@
 //! the turn being sent or running, and the stop. A Stop or a Close never queues behind a send, a
 //! snapshot or the work at the end of a turn (FUG-613).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use fugue_platform::errcode::Error;
 use fugue_process::StopProof;
 use fugue_vendor_contract::{session_closed, turn_not_running, CloseReason, Input, Session, TurnRef};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch, Notify};
 
 use super::deliver::Claim;
 use super::failure::{turn_not_active, Failed};
@@ -106,6 +107,10 @@ pub(super) struct Live {
     signals: mpsc::Sender<Signal>,
     gate: Mutex<Gate>,
     close: Mutex<Option<CloseReason>>,
+    /// The host is stopping, also when the session was already closing for another reason.
+    host_stop: AtomicBool,
+    /// Told at every stop of a message and every close.
+    cut: Notify,
     /// The lines in which the changes of this run are sent.
     pub(super) lines: Lines,
     /// True once the actor ended.
@@ -123,6 +128,8 @@ impl Live {
             signals,
             gate: Mutex::default(),
             close: Mutex::default(),
+            host_stop: AtomicBool::new(false),
+            cut: Notify::new(),
             lines: Lines::default(),
             done: watch::Sender::new(false),
         };
@@ -172,6 +179,7 @@ impl Live {
                 }
                 None if gate.sending => {
                     gate.stop_requested = true;
+                    self.cut.notify_waiters();
                     return Ok(None);
                 }
                 None => return Err(turn_not_active()),
@@ -201,6 +209,7 @@ impl Live {
                 // Not at the vendor yet: the actor does not hand it over, or stops it once it has.
                 None if gate.sending => {
                     gate.stop_requested = true;
+                    self.cut.notify_waiters();
                     return Ok(());
                 }
                 None => return Err(turn_not_active()),
@@ -229,6 +238,10 @@ impl Live {
     /// Stops the process for `reason`, once; the actor records what the stop proved. It goes to
     /// the process directly, so that a send that hangs ends with it.
     pub(super) fn request_close(&self, reason: CloseReason) {
+        if reason == CloseReason::HostStop {
+            self.host_stop.store(true, Ordering::Release);
+            self.cut.notify_waiters();
+        }
         {
             let mut close = self.close.lock().unwrap_or_else(PoisonError::into_inner);
             if close.is_some() {
@@ -236,6 +249,7 @@ impl Live {
             }
             *close = Some(reason);
         }
+        self.cut.notify_waiters();
         let (session, signals) = (Arc::clone(&self.session), self.signals.clone());
         tokio::spawn(async move {
             let proof = session.close(reason).await;
@@ -245,6 +259,30 @@ impl Live {
 
     pub(super) fn close_requested(&self) -> Option<CloseReason> {
         *self.close.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Ends once `holds` is true, which is asked again at every stop and close.
+    async fn until(&self, holds: impl Fn(&Self) -> bool) {
+        loop {
+            let told = self.cut.notified();
+            tokio::pin!(told);
+            // Listening before it asks, so that nothing is told between the two.
+            told.as_mut().enable();
+            if holds(self) {
+                return;
+            }
+            told.await;
+        }
+    }
+
+    /// Ends once the message being prepared will not be sent: a stop or a close.
+    pub(super) async fn send_given_up(&self) {
+        self.until(|live| live.gate().stop_requested || live.close_requested().is_some()).await;
+    }
+
+    /// Ends once the host is stopping.
+    pub(super) async fn host_stops(&self) {
+        self.until(|live| live.host_stop.load(Ordering::Acquire)).await;
     }
 
     pub(super) fn finished(&self) {

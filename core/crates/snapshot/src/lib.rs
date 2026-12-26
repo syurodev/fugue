@@ -22,6 +22,7 @@ mod error;
 mod exclude;
 mod git;
 mod limits;
+mod looks;
 mod maintain;
 mod repo;
 mod safefs;
