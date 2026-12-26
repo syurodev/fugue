@@ -6,13 +6,16 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{div, AnyElement, App, SharedString, WeakEntity};
+use gpui::{canvas, div, point, AnyElement, App, Bounds, Pixels, SharedString, WeakEntity, Window};
 use ui_kit::px;
 
 use fugue_store::{RowsState, Transcript, TranscriptRowRecord};
 use ui_kit::{fade_in, COLUMN, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT};
 
 use crate::{trow_message, trow_quiet, trow_work};
+
+/// How much of the item before a sent message stays in sight (design 5.4).
+const CONTEXT_ABOVE: f32 = 64.0;
 
 /// Callback that opens the Inbox slot focused on a request/item id.
 pub type OpenInboxFn = Rc<dyn Fn(String, &mut App)>;
@@ -151,6 +154,18 @@ impl Ctx<'_> {
     }
 }
 
+/// Asks the list for some of the item before this row, in the frame that puts the row at the top of the view.
+fn room_above(transcript: WeakEntity<Transcript>) -> impl IntoElement {
+    let ask = move |bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
+        let top = point(bounds.left(), bounds.top() - px(CONTEXT_ABOVE));
+        window.request_autoscroll(Bounds::from_corners(top, bounds.origin));
+        cx.defer(move |cx| {
+            transcript.update(cx, |t, cx| t.landed(cx)).ok();
+        });
+    };
+    canvas(ask, |_, _, _, _| {}).absolute().top_0().left_0()
+}
+
 pub fn render(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> AnyElement {
     let (body, top) = match row.r#type.as_str() {
         "user" => (trow_message::user(row, ctx, cx), GAP_MESSAGE),
@@ -161,13 +176,16 @@ pub fn render(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> AnyElement {
     };
     let Some(body) = body else { return div().into_any_element() };
     let key = row.key.clone();
+    // A run's rows are drawn with the session's model, which knows nothing of that list.
+    let landing = ctx.toggle_override.is_none() && ctx.model.is_landing(&row.key);
     let drawn = div()
         .debug_selector(move || format!("transcript-row:{key}"))
         .w_full()
         .pt(px(top))
         .flex()
         .justify_center()
-        .child(div().w_full().max_w(px(COLUMN)).child(body));
+        .child(div().w_full().max_w(px(COLUMN)).child(body))
+        .when(landing, |row| row.relative().child(room_above(ctx.this.clone())));
     // A row that arrived live a moment ago fades in; with reduced motion, or once the fade is over, it is drawn as is.
     match ctx.model.row_fade(&row.key, cx.reduce_motion()) {
         // The same length on every frame: the animation keeps its start, so the wait and the rise are measured from it.

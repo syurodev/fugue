@@ -40,6 +40,8 @@ pub struct Transcript {
     pub(crate) enter: RowEnter,
     /// The place a press at the end of the list keeps (FUG-644).
     pub(crate) hold: Hold,
+    /// The key of the row the view was sent to and that has not been drawn there yet (FUG-645).
+    pub(crate) landing: Option<String>,
     /// What the host says about the running turn, for the live line.
     pub(crate) turn: Option<LiveTurn>,
     /// What the host says about subagents still running between turns (FUG-592).
@@ -103,6 +105,7 @@ impl Transcript {
             anchor: Anchor::default(),
             enter: RowEnter::default(),
             hold: Hold::default(),
+            landing: None,
             turn: None,
             background: None,
             demo_step: None,
