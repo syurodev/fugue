@@ -20,7 +20,8 @@ vars:
   HEAVY_WRAP: '{{if env "CI"}}{{else if eq OS "darwin"}}taskpolicy -c utility{{else if eq OS "linux"}}nice -n 10{{end}}'
   # Machine-wide heavy lock for the heavy tasks, local machines only: the gate
   # queues behind fuguegate exclusive, so heavy work from several worktrees
-  # runs one task at a time instead of swapping the machine. Empty under CI
+  # runs one task at a time (two on Linux from 24 GB of memory) instead of
+  # swapping the machine. Empty under CI
   # and on platforms without flock. It sits at exactly one level — on the
   # heavy tasks' own commands, never on `check`, whose composed tasks would
   # nest the same flock and deadlock. quality/ pins that too.

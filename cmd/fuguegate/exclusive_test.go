@@ -27,6 +27,9 @@ const (
 	// lockdirFlag is exclusive's lock directory override, spelled out in the
 	// tests so every one of them is isolated from the machine's real lock.
 	lockdirFlag = "-lockdir"
+	// slotsFlag fixes the number of slots, which otherwise depends on the
+	// machine the tests run on.
+	slotsFlag = "-slots"
 	// waitAnnouncement is the line a waiting exclusive prints exactly once.
 	waitAnnouncement = "waiting"
 )
@@ -48,12 +51,21 @@ func reexec(t *testing.T, mode string, args ...string) *exec.Cmd {
 // returns it with a line reader over the pipe; the test end closes the pipe.
 func exclusiveCmd(t *testing.T, dir string, command ...string) (*exec.Cmd, *bufio.Reader) {
 	t.Helper()
+	return exclusiveOf(t, "1", nil, dir, command...)
+}
+
+// exclusiveOf is exclusiveCmd with the given number of slots and standard input.
+func exclusiveOf(t *testing.T, slots string, stdin *os.File, dir string, command ...string) (*exec.Cmd, *bufio.Reader) {
+	t.Helper()
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	proc := reexec(t, exclusiveCommand, append([]string{lockdirFlag, dir}, command...)...)
+	proc := reexec(t, exclusiveCommand, append([]string{slotsFlag, slots, lockdirFlag, dir}, command...)...)
 	proc.Stdout = w
+	if stdin != nil {
+		proc.Stdin = stdin
+	}
 	if err := proc.Start(); err != nil {
 		closeWithError(t, r, w)
 		t.Fatal(err)
@@ -232,14 +244,14 @@ func TestExclusiveCarriesTheExitStatus(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "ran")
 
-	out, err := execute(t, exclusiveCommand, lockdirFlag, dir, "--", "sh", "-c", "touch "+marker+"; exit 3")
+	out, err := execute(t, exclusiveCommand, slotsFlag, "1", lockdirFlag, dir, "--", "sh", "-c", "touch "+marker+"; exit 3")
 	if !isExitCode(err, 3) {
 		t.Fatalf("err = %v (out %q), want exit code 3", err, out)
 	}
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatalf("the command did not run: %v", err)
 	}
-	if _, err := execute(t, exclusiveCommand, lockdirFlag, dir, "--", "sh", "-c", "kill -TERM $$"); !isExitCode(err, exitSignaled+int(syscall.SIGTERM)) {
+	if _, err := execute(t, exclusiveCommand, slotsFlag, "1", lockdirFlag, dir, "--", "sh", "-c", "kill -TERM $$"); !isExitCode(err, exitSignaled+int(syscall.SIGTERM)) {
 		t.Fatalf("err = %v, want exit code %d", err, exitSignaled+int(syscall.SIGTERM))
 	}
 }
@@ -328,7 +340,7 @@ func TestExclusiveStopsWaitingWhenKilled(t *testing.T) {
 		t.Fatalf("holder did not exit cleanly: %v", err)
 	}
 
-	out, err := execute(t, exclusiveCommand, lockdirFlag, dir, "--", "true")
+	out, err := execute(t, exclusiveCommand, slotsFlag, "1", lockdirFlag, dir, "--", "true")
 	if err != nil {
 		t.Fatalf("a fresh exclusive did not complete: %v (out %q)", err, out)
 	}
@@ -368,6 +380,8 @@ func TestExclusiveUsage(t *testing.T) {
 		{exclusiveCommand, "--"},
 		{exclusiveCommand, lockdirFlag},
 		{exclusiveCommand, "-nope", "--", "true"},
+		{exclusiveCommand, slotsFlag, "3", "--", "sh"},
+		{exclusiveCommand, slotsFlag, "-1", "--", "sh"},
 	} {
 		if _, err := execute(t, args...); !errors.Is(err, ErrUsage) {
 			t.Fatalf("args %v: err = %v, want ErrUsage", args, err)
@@ -387,7 +401,7 @@ func TestExclusiveRefusesTaskCommands(t *testing.T) {
 		{"./task", "vet"},
 		{"go", "tool", "task", "vet"},
 	} {
-		argv := append([]string{exclusiveCommand, lockdirFlag, dir, "--"}, args...)
+		argv := append([]string{exclusiveCommand, slotsFlag, "1", lockdirFlag, dir, "--"}, args...)
 		if _, err := execute(t, argv...); !errors.Is(err, ErrUsage) {
 			t.Fatalf("command %v: err = %v, want ErrUsage", args, err)
 		}
@@ -397,7 +411,7 @@ func TestExclusiveRefusesTaskCommands(t *testing.T) {
 	}
 	// Executed end to end with a command that finishes at once: a plain go
 	// invocation runs instead of being refused.
-	if _, err := execute(t, exclusiveCommand, lockdirFlag, dir, "--", "go", "version"); err != nil {
+	if _, err := execute(t, exclusiveCommand, slotsFlag, "1", lockdirFlag, dir, "--", "go", "version"); err != nil {
 		t.Fatalf("a plain go command did not run: %v", err)
 	}
 }
