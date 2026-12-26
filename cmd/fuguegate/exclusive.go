@@ -38,8 +38,7 @@ const (
 	signalWaitDelay = 10 * time.Second
 	// lockRetryInterval is how often the waiting exclusive retries the lock.
 	lockRetryInterval = 250 * time.Millisecond
-	// heavyLockName is the lock file's name inside its directory; a constant,
-	// because it is opened through an os.Root.
+	// heavyLockName is the first slot's lock file inside the lock directory.
 	heavyLockName = "heavy.lock"
 )
 
@@ -61,14 +60,20 @@ func (e *ExitError) Unwrap() error {
 	return e.Err
 }
 
-// runExclusive runs a command while holding the machine-wide heavy gate lock,
-// waiting for the current holder to die first. Heavy work started in several
-// worktrees stays inside the machine's memory this way instead of swapping.
+// runExclusive runs a command while holding a slot of the machine-wide heavy
+// gate lock, waiting for a holder to die first when none is free. Heavy work
+// started in several worktrees stays inside the machine's memory this way
+// instead of swapping.
 func runExclusive(ctx context.Context, args []string, stdout io.Writer, clk clock.Clock) (err error) {
 	fs := newFlags(exclusiveCommand)
 	override := fs.String("lockdir", "", "override the directory holding the heavy gate lock")
+	slots := fs.Int("slots", 0, "how many heavy commands run at a time; 0 decides by the machine's memory")
 	if perr := fs.Parse(args); perr != nil {
 		return fmt.Errorf("%w: %w", ErrUsage, perr)
+	}
+	count, err := slotCount(*slots)
+	if err != nil {
+		return err
 	}
 	command := fs.Args()
 	if len(command) == 0 {
@@ -84,7 +89,7 @@ func runExclusive(ctx context.Context, args []string, stdout io.Writer, clk cloc
 			return derr
 		}
 	}
-	lock, path, err := openHeavyLock(dir)
+	lock, path, err := openHeavyLock(dir, count)
 	if err != nil {
 		return err
 	}
@@ -98,19 +103,25 @@ func runExclusive(ctx context.Context, args []string, stdout io.Writer, clk cloc
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(sigs)
 
-	busy, terr := tryLock(lock.file)
-	if terr != nil {
-		return fmt.Errorf("%w: %s: %w", ErrHeavyLock, path, terr)
-	}
-	if busy {
-		if serr := say(stdout, "waiting for the heavy gate lock at %s", path); serr != nil {
-			return serr
-		}
-		if werr := waitForFree(ctx, clk, func() (bool, error) { return tryLock(lock.file) }); werr != nil {
-			return werr
-		}
+	if err := takeSlot(ctx, lock, path, stdout, clk); err != nil {
+		return err
 	}
 	return runExclusiveCommand(ctx, sigs, command)
+}
+
+// takeSlot returns once lock holds a slot, saying once that it waits for one.
+func takeSlot(ctx context.Context, lock *heavyLock, path string, stdout io.Writer, clk clock.Clock) error {
+	busy, err := lock.try()
+	if err != nil {
+		return fmt.Errorf("%w: %s: %w", ErrHeavyLock, path, err)
+	}
+	if !busy {
+		return nil
+	}
+	if err := say(stdout, "waiting for the heavy gate lock at %s", path); err != nil {
+		return err
+	}
+	return waitForFree(ctx, clk, lock.try)
 }
 
 // heavyLockDir is the directory holding the machine-wide heavy gate lock file.
@@ -136,40 +147,6 @@ func taskPrefix(command []string) (string, bool) {
 	default:
 		return "", false
 	}
-}
-
-// heavyLock bundles the open root and the lock file inside it, so both close
-// together when the lock is released.
-type heavyLock struct {
-	root *os.Root
-	file *os.File
-}
-
-// release closes the lock file and its root, dropping the flock.
-func (l *heavyLock) release() error {
-	return errors.Join(l.file.Close(), l.root.Close())
-}
-
-// openHeavyLock opens, creating them if needed, the directory and the heavy
-// gate lock file inside it. The file is never unlinked, so concurrent
-// creators race onto the same inode instead of onto two.
-func openHeavyLock(dir string) (*heavyLock, string, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, "", fmt.Errorf("%w: create %s: %w", ErrHeavyLock, dir, err)
-	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return nil, "", fmt.Errorf("%w: open %s: %w", ErrHeavyLock, dir, err)
-	}
-	file, err := root.OpenFile(heavyLockName, os.O_RDWR|os.O_CREATE, 0o600)
-	if err != nil {
-		closeErrs := []error{fmt.Errorf("%w: open %s: %w", ErrHeavyLock, dir, err)}
-		if cerr := root.Close(); cerr != nil {
-			closeErrs = append(closeErrs, fmt.Errorf("%w: close %s: %w", ErrHeavyLock, dir, cerr))
-		}
-		return nil, "", errors.Join(closeErrs...)
-	}
-	return &heavyLock{root: root, file: file}, filepath.Join(dir, heavyLockName), nil
 }
 
 // waitForFree retries try after every lockRetryInterval on clk until the lock
