@@ -250,6 +250,8 @@ opaque!(ServerRequest, ControlResponse, Activity, SubagentObservation);
 #[allow(missing_docs)]
 pub struct Observation {
     pub init: Option<Init>,
+    /// The command list that took the place of the one `init` reported.
+    pub commands: Option<Vec<SlashCommand>>,
     pub records: Vec<Item>,
     pub updates: Vec<Update>,
     pub partial: Option<Partial>,

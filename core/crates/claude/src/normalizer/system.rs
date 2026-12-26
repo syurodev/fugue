@@ -1,7 +1,7 @@
 //! system/init, status, permission_denied and the dispatch of the other system subtypes.
 
 use fugue_transcript::{Kind, Metadata, NoticeContent};
-use fugue_vendor_contract::{Init, Observation, SlashCommand};
+use fugue_vendor_contract::{is_format, Init, Observation, SlashCommand};
 
 use super::{records, updates, Frame, Normalizer, INFO};
 use crate::limits::{MAX_COMMANDS, MAX_ID_BYTES};
@@ -127,12 +127,15 @@ impl Normalizer {
         Observation { init: Some(init), permission_mode, ..Observation::default() }
     }
 
-    /// The vendor's list without the terminal-only commands, in its order, with descriptions.
+    /// The vendor's list without the terminal-only commands and the names that do not read as
+    /// written, in its order, with descriptions.
     pub(super) fn describe_commands(&self, commands: Vec<String>, terminal: &[String]) -> Vec<SlashCommand> {
         commands
             .into_iter()
             .take(MAX_COMMANDS)
             .filter(|name| !terminal.contains(name))
+            // A name is typed back to the vendor as it is, so it cannot be cleaned.
+            .filter(|name| !name.chars().any(|c| c.is_control() || is_format(c)))
             .map(|mut name| {
                 name = cut(self.redactor.as_ref(), &name, MAX_ID_BYTES);
                 let description = self.command_descriptions.get(&name).cloned().unwrap_or_default();

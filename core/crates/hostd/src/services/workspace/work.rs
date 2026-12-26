@@ -68,9 +68,11 @@ fn lost() -> RpcError {
     said(Code::Internal, "workspace operation failed")
 }
 
+pub(crate) const SILENT: &str = "the files of the workspace did not answer in time";
+
 /// What a caller that stopped waiting is told. The work may still be done.
 pub(super) fn too_long() -> RpcError {
-    said(Code::DeadlineExceeded, "the files of the workspace did not answer in time")
+    said(Code::DeadlineExceeded, SILENT)
 }
 
 impl Work {

@@ -35,6 +35,7 @@ pub(super) fn cleartext(o: &Observation) -> String {
         out.extend([&init.version, &init.session_id, &init.model, &init.permission_mode].map(Clone::clone));
         out.extend(init.slash_commands.iter().map(|c| format!("{} {}", c.name, c.description)));
     }
+    out.extend(o.commands.iter().flatten().map(|c| format!("{} {}", c.name, c.description)));
     if let Some(quota) = &o.quota {
         out.extend(quota.windows.iter().map(|w| format!("{} {}", w.name, w.status)));
     }

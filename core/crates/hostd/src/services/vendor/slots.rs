@@ -4,7 +4,6 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use fugue_platform::errcode::Code;
 use fugue_vendorstore::Session as Record;
 
 use super::failure::{public, state_refused, Capacity, Failed};
@@ -58,16 +57,10 @@ fn machine_default() -> i64 {
 impl VendorSessions {
     /// The per account and machine wide limits of the host configuration.
     async fn limits(&self) -> Result<(i64, i64), Failed> {
-        let workspaces = Arc::clone(&self.workspaces);
-        let read = tokio::task::spawn_blocking(move || {
-            let host = workspaces.global_config().map(|config| (config.host.per_account_sessions, config.host.max_sessions));
-            host.map(|(account, machine)| {
-                let account = if account > 0 { account } else { PER_ACCOUNT };
-                (account, if machine > 0 { machine } else { machine_default() })
-            })
-        });
-        let limits = read.await.map_err(|_| Failed::new(Code::Internal, "read the host configuration"))?;
-        limits.map_err(|err| Failed::new(err.kind.code(), err.message()))
+        let configured = Arc::clone(&self.workspaces).session_limits().await;
+        let (account, machine) = configured.map_err(|err| Failed::new(err.kind.code(), err.message()))?;
+        let account = if account > 0 { account } else { PER_ACCOUNT };
+        Ok((account, if machine > 0 { machine } else { machine_default() }))
     }
 
     /// Takes a place for a start or a resume of `info`, before anything is spawned.

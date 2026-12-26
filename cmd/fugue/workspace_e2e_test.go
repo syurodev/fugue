@@ -48,7 +48,7 @@ func playFakeVendor(args []string) bool {
 		return true
 	case "-p":
 		linger := contractVendorStart()
-		playFakeVendorTurns(args, startContractInit(context.Background()))
+		playFakeVendorTurns(args, startContractInit(context.Background(), args))
 		linger()
 		return true
 	case "auth":

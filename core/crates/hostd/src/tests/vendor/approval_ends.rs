@@ -5,6 +5,7 @@ use std::time::SystemTime;
 
 use fugue_interaction::{Binding, Kind, Outcome, Spec};
 use fugue_platform::errcode::Code;
+use fugue_proto::generated::fugue::vendors::v1 as pb;
 use futures::future::BoxFuture;
 use futures::FutureExt;
 use tokio::sync::OwnedMutexGuard;
@@ -183,5 +184,38 @@ async fn a_lock_forgets_which_answers_were_taken() {
     host.data.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
     // Judged again, not answered from the memory: the request is gone.
     assert!(host.approvals().answer(reply(&ticket, "answer-1", "answered", "allow")).await.is_err());
+    host.stop().await;
+}
+
+/// The pending count and second line of the session's row, and the sequence they are of.
+async fn counted(host: &Host, session: &str) -> (u32, String, u64) {
+    let request = pb::ListSessionTreeRequest { workspace_id: host.data.workspace.clone(), ..Default::default() };
+    let tree = host.service.session_tree(host.approvals().as_ref(), request).await.unwrap();
+    let mut rows = tree.open.iter().filter_map(|node| node.session.as_option());
+    let row = rows.find(|row| row.session_id == session).unwrap();
+    (row.pending_count, row.status_line.clone(), tree.interaction_sequence)
+}
+
+/// The tree counts a waiting request on its session, until it is answered or the vault locks. Each
+/// change is an event of the `interaction` topic, on which its readers ask again.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_tree_counts_a_request_while_it_waits() {
+    let (host, session) = Host::working().await;
+    let mut topic = host.hub.subscribe(TOPIC, None).await.unwrap();
+    assert!(matches!(counted(&host, &session).await, (0, _, 0)));
+
+    let ticket = host.ask(permission("ask-1", "turn-1")).await;
+    assert_eq!(told(&mut topic).await, "requested");
+    assert_eq!(counted(&host, &session).await, (1, "needs you \u{b7} 1 request".to_owned(), 1));
+
+    host.approvals().answer(reply(&ticket, "answer-1", "answered", "allow")).await.unwrap();
+    assert_eq!(told(&mut topic).await, "resolved");
+    assert!(matches!(counted(&host, &session).await, (0, _, 2)));
+
+    host.ask(permission("ask-2", "turn-1")).await;
+    assert_eq!(told(&mut topic).await, "requested");
+    host.data.vault.lock();
+    assert_eq!(told(&mut topic).await, "resolved");
+    assert!(matches!(counted(&host, &session).await, (0, _, 4)));
     host.stop().await;
 }
