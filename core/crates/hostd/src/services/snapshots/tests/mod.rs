@@ -13,7 +13,7 @@ use fugue_platform::clock::SystemClock;
 use fugue_platform::ids::Sequence;
 use fugue_snapshot::{BaselineStatus, HostEnv};
 
-use super::{Setup, Snapshots, TURN_CAP};
+use super::{one_clean_up, Setup, Snapshots, TURN_CAP};
 use crate::config::LogLevel;
 use crate::log::HostLogger;
 use crate::services::vendor::TurnSnapshots;
@@ -192,4 +192,40 @@ async fn a_directory_that_cannot_be_recorded_does_not_stop_the_turn() {
     let ended = host.snapshots.end(SESSION, "t-1", baseline).await;
     assert_eq!(ended.metadata.status, "unavailable");
     assert!(ended.content.is_none() && ended.notice.is_none());
+}
+
+/// The count the idle stop of the host waits for.
+#[tokio::test]
+async fn the_end_of_a_turn_and_a_clean_up_are_counted_while_they_run() {
+    let host = Host::start().await;
+    let repo = host.dir.join("repo");
+    write(&repo.join("a.txt"), "one\n");
+    let at_work = host.snapshots.at_work();
+    let baseline = host.snapshots.begin(SESSION, &repo).await;
+    host.snapshots.track(SESSION, "t-1", &repo);
+    write(&repo.join("a.txt"), "two\n");
+
+    let mut end = host.snapshots.end(SESSION, "t-1", baseline);
+    assert!(futures::poll!(&mut end).is_pending());
+    assert_eq!(*at_work.borrow(), 1);
+    end.await;
+    assert_eq!(*at_work.borrow(), 0);
+
+    // One that the stop of its session gives up is counted no longer.
+    let baseline = host.snapshots.begin(SESSION, &repo).await;
+    host.snapshots.track(SESSION, "t-2", &repo);
+    write(&repo.join("a.txt"), "three\n");
+    let mut given_up = host.snapshots.end(SESSION, "t-2", baseline);
+    assert!(futures::poll!(&mut given_up).is_pending());
+    assert_eq!(*at_work.borrow(), 1);
+    drop(given_up);
+    assert_eq!(*at_work.borrow(), 0);
+
+    let snapshots = &host.snapshots;
+    let mut clean_up = std::pin::pin!(one_clean_up(&snapshots.turns, &snapshots.logger, &snapshots.at_work));
+    assert!(futures::poll!(&mut clean_up).is_pending());
+    assert_eq!(*at_work.borrow(), 1);
+    clean_up.await;
+    assert_eq!(*at_work.borrow(), 0);
+    host.snapshots.close(TURN_CAP).await;
 }

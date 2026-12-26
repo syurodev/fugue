@@ -11,7 +11,7 @@ use futures::future::BoxFuture;
 use futures::FutureExt;
 use tokio::time::Instant;
 
-use super::Snapshots;
+use super::{AtWork, Snapshots};
 use crate::config::LogLevel;
 use crate::services::vendor::TurnSnapshots;
 
@@ -95,6 +95,7 @@ impl TurnSnapshots for Snapshots {
 
     fn end<'a>(&'a self, session: &'a str, turn: &'a str, baseline: Option<String>) -> BoxFuture<'a, TurnEnd> {
         async move {
+            let _at_work = AtWork::begin(&self.at_work);
             let ended = self.turns.end(session, turn, baseline.as_deref()).await;
             // Without a baseline the start already said why.
             if baseline.is_some() {

@@ -241,9 +241,9 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
     write_host_file(&data_dir, &hf).map_err(|e| format!("write host.json: {e}"))?;
     logger.log(LogLevel::Info, "fugue-hostd started");
     if app_idle_grace {
-        let (state, logger) = (Arc::clone(&state), Arc::clone(&logger));
+        let (state, logger, at_work) = (Arc::clone(&state), Arc::clone(&logger), snapshots.at_work());
         tokio::spawn(async move {
-            if idle::stop_when_unused(state, idle::APP_IDLE_GRACE).await {
+            if idle::stop_when_unused(state, idle::APP_IDLE_GRACE, at_work).await {
                 logger.log(LogLevel::Info, "no client left; the host drains");
             }
         });

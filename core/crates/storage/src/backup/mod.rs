@@ -10,7 +10,8 @@
 //! Not copied: the vendor homes (their logins rotate, and a second copy of a token is a second
 //! place to lose it), the turn snapshots, the logs, and what lives in the user's Fugue home. A
 //! Rust host does rewrite `fugue.toml` there, and deleting a workspace removes its directory: a
-//! restore brings neither back.
+//! restore brings neither back. It also writes and cleans the turn snapshots: nothing the database
+//! holds points into them, so a copy and a restore leave them where they are.
 
 mod files;
 mod restore;

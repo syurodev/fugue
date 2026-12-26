@@ -1099,6 +1099,18 @@ per data directory in both orders, and the way from Go data through `fugue-hostd
   Only `fugue-hostd` undoes or finishes such a restore. A restore is refused while another program reads or
   writes the database. Both hosts apply the same migrations, so the Go host also opens what `fugue-hostd`
   wrote without a restore. A schema change of one of them ends that.
+- Both hosts take turn snapshots in the same shadow repositories under `<data>/snapshots`
+  (`cmd/fugue/contract_rust_start_snapshot_test.go`: a turn on the Go host, on `fugue-hostd`, on the Go host
+  again, and after a restore). The copy before the first write and `restore-backup` leave them alone: nothing the
+  database holds points into them. After a switch back the Go host finds them as `fugue-hostd` left them and
+  works in them as they are, except that the clean-up of `fugue-hostd` (the Go host has none) may have run:
+  it drops the refs of turns other than its own process's, packs, and removes a repository unused for 30 days or
+  whose project is gone, which the Go host makes anew on the next turn there. Neither host reads a turn's
+  snapshots from before its own start.
+- The idle stop of `fugue-hostd` waits, after the grace and for at most five minutes more, for the end snapshot
+  of a turn that is over and for a clean-up of the snapshots that is under way: a stop would cut either. A
+  client that joins meanwhile keeps the host. A signal or `Shutdown` does not wait, and a turn that is still
+  running when the host stops gets no end snapshot, as before (ADR 0014).
 - The desktop starts `fugue-hostd` only with `SYNX_FUGUE_HOST_IMPL=rust`
   ([desktop-gpui/README.md](../desktop-gpui/README.md)). It is off by default.
 

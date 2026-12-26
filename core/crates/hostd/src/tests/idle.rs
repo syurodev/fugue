@@ -8,8 +8,16 @@ const SHORT: Duration = Duration::from_millis(1);
 
 fn watched() -> Arc<HostState> {
     let state = HostState::for_test(ShutdownHandle::new().0);
-    tokio::spawn(stop_when_unused(Arc::clone(&state), APP_IDLE_GRACE));
+    tokio::spawn(stop_when_unused(Arc::clone(&state), APP_IDLE_GRACE, watch::channel(0).1));
     state
+}
+
+/// A host whose stop would cut one piece of work until the sender says otherwise.
+fn at_work() -> (Arc<HostState>, watch::Sender<usize>) {
+    let state = HostState::for_test(ShutdownHandle::new().0);
+    let (count, counted) = watch::channel(1);
+    tokio::spawn(stop_when_unused(Arc::clone(&state), APP_IDLE_GRACE, counted));
+    (state, count)
 }
 
 fn lease(state: &HostState, id: u64, kind: ClientKind) {
@@ -79,4 +87,33 @@ async fn a_lease_taken_as_the_grace_ends_keeps_the_host() {
     assert!(!state.stop_if_unused());
 
     assert!(!state.is_draining());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_stop_waits_for_the_work_it_would_cut() {
+    let (state, count) = at_work();
+    sleep(APP_IDLE_GRACE * 3).await;
+    assert!(!state.is_draining());
+    // A client that joins meanwhile keeps the host, also once the work is done.
+    lease(&state, 1, ClientKind::App);
+    count.send_replace(0);
+    sleep(APP_IDLE_GRACE * 3).await;
+    assert!(!state.is_draining());
+
+    count.send_replace(1);
+    state.release_conn(ConnectionId(1));
+    sleep(APP_IDLE_GRACE * 3).await;
+    assert!(!state.is_draining());
+    count.send_replace(0);
+    sleep(SHORT).await;
+    assert!(state.is_draining());
+}
+
+#[tokio::test(start_paused = true)]
+async fn work_that_never_ends_does_not_keep_the_host_for_ever() {
+    let (state, _count) = at_work();
+    sleep(APP_IDLE_GRACE + AT_WORK_LIMIT - SHORT).await;
+    assert!(!state.is_draining());
+    sleep(SHORT * 2).await;
+    assert!(state.is_draining());
 }

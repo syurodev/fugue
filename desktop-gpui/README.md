@@ -320,6 +320,8 @@ SYNX_FUGUE_HOST_IMPL=rust task run
 
 - The switch only says what to start. A host that already runs is used, whatever its kind, and is never stopped: quit
   Fugue and wait ten seconds first. The line `fugue-hostd started` in `logs/host-<n>.log` says the Rust one serves.
+  The Rust host first finishes the changes of a turn that just ended and a clean-up of the turn snapshots, which can
+  take it a few minutes more: before switching back, wait for `fugue-hostd stopped` in that log.
 - The Rust host serves less than the Go host; [docs/ports.md](../docs/ports.md) lists what is missing (FUG-629).
 - Before its first write to data the Go host wrote, it copies `fugue.db` and the accepted workspace configurations to
   `backups/pre-rust-<n>-<id>` in the data directory (private modes; the first copy and the two newest are kept), and
@@ -333,6 +335,8 @@ SYNX_FUGUE_HOST_IMPL=rust task run
   that name puts it back.
 - A restore brings back the database and the accepted configurations only. A `fugue.toml` the Rust host rewrote stays as
   it is, and a workspace directory removed by deleting the workspace does not come back.
+- The turn snapshots in `snapshots/` are shared by both hosts and are neither copied nor restored. The Rust host also
+  cleans them up, which the Go host never does: it removes those of a project that is gone or unused for 30 days.
 - A restore that was killed leaves the old database or the copy in place, never none. The next start of the Rust host or
   the next `restore-backup <name>` undoes or finishes it, and the list says until then that a restore has not ended.
 - A restore is refused while another program is reading or writing the database.
