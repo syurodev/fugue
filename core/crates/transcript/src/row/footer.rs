@@ -38,16 +38,18 @@ const VENDOR_ORIGIN: &str = "vendor";
 const LATE_NOTICES: [&str; 2] = ["resume_leftover", "vendor_exit"];
 
 /// Whether the footer counts `item`: the lead's own, not the host's late notice. A subagent's
-/// messages and calls carry its task and are stored in the turn that started it, also when they
+/// messages and calls name its item and are stored in the turn that started it, also when they
 /// arrive after the lead's answer.
-fn counts_in_footer(item: &RowItem) -> bool {
-    let subagents = item.kind != Kind::Subagent && !item.meta.task_id.is_empty();
+fn counts_in_footer(item: &RowItem, subagents: &HashSet<&str>) -> bool {
+    let child = matches!(item.kind, Kind::AssistantMessage | Kind::Reasoning | Kind::ToolCall | Kind::FileChange);
+    let subagents_own = child && subagents.contains(item.meta.task_id.as_str());
     let late = item.kind == Kind::Notice && LATE_NOTICES.contains(&item.meta.code.as_str());
-    !subagents && !late
+    !subagents_own && !late
 }
 
 fn footer_of(turn: &[&RowItem]) -> Option<(String, String)> {
-    let turn: Vec<&RowItem> = turn.iter().copied().filter(|item| counts_in_footer(item)).collect();
+    let subagents: HashSet<&str> = turn.iter().filter(|item| item.kind == Kind::Subagent).map(|item| item.id.as_str()).collect();
+    let turn: Vec<&RowItem> = turn.iter().copied().filter(|item| counts_in_footer(item, &subagents)).collect();
     if turn.iter().any(|item| item.streaming) {
         return None;
     }

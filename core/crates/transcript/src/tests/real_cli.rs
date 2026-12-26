@@ -114,12 +114,15 @@ fn the_footer_is_of_the_lead_alone() {
     let expected = vec![("m-1".to_owned(), "lead-model \u{b7} 4s".to_owned())];
     assert_eq!(footers(&lead), expected);
 
-    let said = answer("m-2", "task-1", 20_000);
+    let mut run = item("toolu_a", Kind::Subagent);
+    run.meta.task_id = "task-1".into();
+    let said = answer("m-2", "toolu_a", 20_000);
     let mut call = item("toolu_1", Kind::ToolCall);
-    call.meta.task_id = "task-1".into();
+    call.meta.task_id = "toolu_a".into();
     call.meta.status = "running".into();
     call.streaming = true;
-    assert_eq!(footers(&[lead.to_vec(), vec![call, said]].concat()), expected);
+    let [asked, answered] = lead.clone();
+    assert_eq!(footers(&[asked, run, answered, call, said]), expected);
 
     // What the subagent was allowed to do then is decided in the same turn.
     let mut decided = item("d-1", Kind::Approval);
