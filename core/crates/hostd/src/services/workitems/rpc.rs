@@ -11,11 +11,12 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::host::v1::ErrorDetail;
 use fugue_proto::generated::fugue::workitems::v1 as pb;
 use fugue_rpc::{CallContext, RpcError, RpcMessage, RpcResult, RpcRouter};
-use fugue_workitems::{DismissInput, Failure, LinkState, LinkTargetKind, ListFilter, WorkItem};
+use fugue_workitems::{DismissInput, Failure, LinkState, LinkTargetKind, ListFilter, WorkItem, WorkItemSummary};
 
 use super::wire;
 use super::{create, link, roots, WorkItemHost};
 use crate::errors::{refusal, rpc_error};
+use crate::services::transcript::Masker;
 use crate::services::Core;
 
 const SERVICE: &str = "fugue.workitems.v1.WorkItemService";
@@ -80,19 +81,10 @@ pub(super) async fn list(host: Arc<WorkItemHost>, req: pb::ListWorkItemsRequest)
         // None and a negative one ask for the usual page.
         limit: usize::try_from(req.limit).unwrap_or_default(),
     };
+    let under = host.vault.snapshot();
     let page = host.items.list_work_items_page(filter).await.map_err(|err| refused("list work items", err))?;
     let mask = host.mask().await;
-    let items = page
-        .items
-        .iter()
-        .map(|item| {
-            host.masked(&*mask, |mask| {
-                let mut out = wire::summary(item, mask);
-                out.pull_requests = host.pull_requests(&item.item_id, item.vault_locked, mask);
-                out
-            })
-        })
-        .collect();
+    let items = summaries(&host, &under, &*mask, &page.items);
     let reader = host.prs.reader();
     Ok(pb::ListWorkItemsResponse {
         items,
@@ -100,6 +92,24 @@ pub(super) async fn list(host: Arc<WorkItemHost>, req: pb::ListWorkItemsRequest)
         pr_reader_state: wire::reader(reader).into(),
         pr_reader_hint: reader.hint().to_owned(),
         ..Default::default()
+    })
+}
+
+/// The items of a page, with one look at the vault for all of them: a lock while a later one is
+/// masked seals the earlier ones too.
+pub(super) fn summaries(
+    host: &WorkItemHost,
+    under: &fugue_vault::Snapshot,
+    mask: &dyn Masker,
+    items: &[WorkItemSummary],
+) -> Vec<pb::WorkItemSummary> {
+    host.masked(under, mask, |mask| {
+        let shown = items.iter().map(|item| {
+            let mut out = wire::summary(item, mask);
+            out.pull_requests = host.pull_requests(&item.item_id, mask);
+            out
+        });
+        shown.collect::<Vec<_>>()
     })
 }
 
@@ -115,15 +125,16 @@ pub(super) async fn refresh(host: Arc<WorkItemHost>, req: pb::RefreshWorkItemsRe
 }
 
 pub(super) async fn get(host: Arc<WorkItemHost>, req: pb::GetWorkItemRequest) -> RpcResult<pb::GetWorkItemResponse> {
+    let under = host.vault.snapshot();
     let plans = |sessions| session_plans(&host, sessions);
     let (item, plans) = read_with_plans(&host, &req.item_id, plans).await?;
     let mask = host.mask().await;
-    let mut message = host.masked(&*mask, |mask| {
+    let message = host.masked(&under, &*mask, |mask| {
         let mut out = wire::item(&item, mask);
-        out.pull_requests = host.pull_requests(&item.item_id, item.vault_locked, mask);
+        out.pull_requests = host.pull_requests(&item.item_id, mask);
+        out.session_plans = plans;
         out
     });
-    message.session_plans = plans;
     let reader = host.prs.reader();
     let mut response = pb::GetWorkItemResponse {
         pr_reader_state: wire::reader(reader).into(),
@@ -190,10 +201,11 @@ pub(super) async fn dismiss(host: Arc<WorkItemHost>, req: pb::DismissLinkRequest
 /// A response that carries the item a change left.
 macro_rules! changed {
     ($host:expr, $response:ty, $result:expr, $action:literal) => {{
+        let under = $host.vault.snapshot();
         let item = $result.await.map_err(|err| refused($action, err))?;
         let mut response = <$response>::default();
         let mask = $host.mask().await;
-        *response.item.get_or_insert_default() = $host.masked(&*mask, |mask| wire::item(&item, mask));
+        *response.item.get_or_insert_default() = $host.masked(&under, &*mask, |mask| wire::item(&item, mask));
         Ok(response)
     }};
 }
@@ -204,13 +216,16 @@ async fn update_steps(host: Arc<WorkItemHost>, req: pb::UpdateStepsRequest) -> R
 }
 
 async fn update_note(host: Arc<WorkItemHost>, req: pb::UpdateNoteRequest) -> RpcResult<pb::UpdateNoteResponse> {
+    let under = host.vault.snapshot();
     let note = host.items.update_note(&req.item_id, req.expected_revision, req.markdown).await;
+    let note = note.map_err(|err| refused("update note", err))?;
+    let mask = host.mask().await;
     let mut response = pb::UpdateNoteResponse::default();
-    *response.note.get_or_insert_default() = wire::note(&note.map_err(|err| refused("update note", err))?);
+    *response.note.get_or_insert_default() = host.masked(&under, &*mask, |_| wire::note(&note));
     Ok(response)
 }
 
-async fn set_status(host: Arc<WorkItemHost>, req: pb::SetLocalStatusRequest) -> RpcResult<pb::SetLocalStatusResponse> {
+pub(super) async fn set_status(host: Arc<WorkItemHost>, req: pb::SetLocalStatusRequest) -> RpcResult<pb::SetLocalStatusResponse> {
     let status = wire::required_status(req.status_category.as_known())?;
     changed!(host, pb::SetLocalStatusResponse, host.items.set_local_status(&req.item_id, req.expected_revision, status), "set local status")
 }

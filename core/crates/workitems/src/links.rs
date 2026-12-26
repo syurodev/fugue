@@ -14,16 +14,16 @@ use crate::store::{commit, Parts, WorkItems};
 use crate::time::millis;
 use crate::types::{LinkSource, LinkState, LinkTargetKind, MAX_ID_BYTES, MAX_TARGET_REF_BYTES};
 
-fn named(item_id: &str, target_ref: &str) -> bool {
+pub(crate) fn named(item_id: &str, target_ref: &str) -> bool {
     !item_id.trim().is_empty() && !target_ref.trim().is_empty() && item_id.len() <= MAX_ID_BYTES && target_ref.len() <= MAX_TARGET_REF_BYTES
 }
 
-fn find(tx: &Transaction<'_>, item_id: &str, kind: LinkTargetKind, target_ref: &str) -> Result<Option<Link>, Failure> {
+pub(crate) fn find(tx: &Transaction<'_>, item_id: &str, kind: LinkTargetKind, target_ref: &str) -> Result<Option<Link>, Failure> {
     let sql = format!("SELECT {LINK_COLUMNS} FROM work_item_links WHERE item_id = ?1 AND target_kind = ?2 AND target_ref = ?3");
     Ok(tx.query_row(&sql, params![item_id, kind.as_str(), target_ref], link_row).optional()?)
 }
 
-fn insert(tx: &Transaction<'_>, link: &Link) -> Result<(), Failure> {
+pub(crate) fn insert(tx: &Transaction<'_>, link: &Link) -> Result<(), Failure> {
     tx.execute(
         "INSERT INTO work_item_links (link_id, item_id, target_kind, target_ref, source, state, first_at, last_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -41,7 +41,7 @@ fn insert(tx: &Transaction<'_>, link: &Link) -> Result<(), Failure> {
     Ok(())
 }
 
-fn update(tx: &Transaction<'_>, link: &Link) -> Result<(), Failure> {
+pub(crate) fn update(tx: &Transaction<'_>, link: &Link) -> Result<(), Failure> {
     tx.execute(
         "UPDATE work_item_links SET source = ?1, state = ?2, last_at = ?3 WHERE link_id = ?4",
         params![link.source.as_str(), link.state.as_str(), millis(link.last_at), link.link_id],
@@ -58,7 +58,13 @@ fn finish(parts: &Parts, tx: Transaction<'_>, change: Option<Change>) -> Result<
     Ok(())
 }
 
-fn new_link(parts: &Parts, input: &DismissInput, source: LinkSource, state: LinkState, now: SystemTime) -> Result<Link, Failure> {
+pub(crate) fn new_link(
+    parts: &Parts,
+    input: &DismissInput,
+    source: LinkSource,
+    state: LinkState,
+    now: SystemTime,
+) -> Result<Link, Failure> {
     Ok(Link {
         link_id: parts.new_id("generate link id")?,
         item_id: input.item_id.clone(),

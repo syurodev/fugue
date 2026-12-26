@@ -16,13 +16,13 @@ use crate::services::workitems::rpc;
 use crate::services::workitems::WorkItemHost;
 
 impl Rig {
-    fn list_calls(&self) -> usize {
+    pub(super) fn list_calls(&self) -> usize {
         self.calls().iter().filter(|call| call.starts_with("pr list")).count()
     }
 }
 
 /// How many items the request `number` of the made-up repository is linked to.
-async fn linked_to(work: &WorkItemHost, number: u32) -> usize {
+pub(super) async fn linked_to(work: &WorkItemHost, number: u32) -> usize {
     let reference = format!("acme/app#{number}");
     work.items.linked_items(LinkTargetKind::Pr, &reference, 100).await.unwrap().len()
 }

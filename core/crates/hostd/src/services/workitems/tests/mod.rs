@@ -2,6 +2,7 @@
 //! sessions the test writes. No network, no login and no real `gh`.
 
 mod again;
+mod later;
 mod lock;
 mod observer;
 mod refresh;

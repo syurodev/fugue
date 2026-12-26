@@ -74,16 +74,29 @@ impl Shared {
                 prs.retain(|pr| !gone.contains(&pr.reference()));
                 by_root.values_mut().for_each(|prs| prs.retain(|pr| !gone.contains(&pr.reference())));
             }
-            let changed = match cache.items.get(item_id) {
-                Some(kept) => kept.reader != reader || other_requests(&kept.prs, &prs),
-                None => reader != Reader::Ok || !prs.is_empty(),
-            };
+            let changed = cache.untold.contains(item_id)
+                || match cache.items.get(item_id) {
+                    Some(kept) => kept.reader != reader || other_requests(&kept.prs, &prs),
+                    None => reader != Reader::Ok || !prs.is_empty(),
+                };
             let kept = Kept { at: Some(self.clock.now()), reader, prs, by_root };
             cache.items.insert(item_id.to_owned(), kept);
             changed
         };
         if changed {
-            if let Err(err) = self.linker.items.record_pr_updated(item_id).await {
+            self.tell(item_id).await;
+        }
+    }
+
+    /// Tells the journal that what is shown of an item changed; one it could not be told of is
+    /// told of again when the item is next read.
+    pub(super) async fn tell(&self, item_id: &str) {
+        match self.linker.items.record_pr_updated(item_id).await {
+            Ok(()) => {
+                held(&self.cache).untold.remove(item_id);
+            }
+            Err(err) => {
+                held(&self.cache).untold.insert(item_id.to_owned());
                 self.linker.warn("tell of new pull requests", err.code());
             }
         }

@@ -130,27 +130,23 @@ impl WorkItemHost {
         mask
     }
 
-    /// What `make` turns into a message under `mask`, without its fetched text unless the vault
-    /// stayed unlocked while it did: a lock takes the protected values out of the mask, so a text
-    /// may have passed it as it is.
-    fn masked<T: wire::Fetched>(&self, mask: &dyn Masker, make: impl FnOnce(&dyn Masker) -> T) -> T {
-        let under = self.vault.snapshot();
+    /// What `make` turns into a message under `mask`, as of a locked vault unless it stayed
+    /// unlocked from `under` to the end of the making. `under` is the vault as it was before what
+    /// the message is made of was read: a lock since then leaves the content in memory, and takes
+    /// the protected values out of the mask.
+    fn masked<T: wire::Sealed>(&self, under: &fugue_vault::Snapshot, mask: &dyn Masker, make: impl FnOnce(&dyn Masker) -> T) -> T {
         let mut made = make(mask);
         // Looked at after masking.
-        if under.state != fugue_vault::State::Unlocked || self.vault.snapshot() != under {
-            made.drop_fetched();
+        if under.state != fugue_vault::State::Unlocked || self.vault.snapshot() != *under {
+            made.seal_off();
         }
         made
     }
 
-    /// The pull requests of an item as a client is shown them: with no title while it is locked.
-    fn pull_requests(&self, item_id: &str, locked: bool, mask: &dyn Masker) -> Vec<pb::WorkItemPullRequest> {
-        let mut prs: Vec<_> = self.prs.of(item_id).iter().filter_map(|pr| wire::pull_request(pr, mask)).collect();
-        // Looked at after masking: a lock takes the protected values out of the mask.
-        if locked || self.vault.snapshot().state != fugue_vault::State::Unlocked {
-            prs.iter_mut().for_each(|pr| pr.title.clear());
-        }
-        prs
+    /// The pull requests of an item as a client is shown them; [`WorkItemHost::masked`] takes
+    /// their titles out of an answer of a locked vault.
+    fn pull_requests(&self, item_id: &str, mask: &dyn Masker) -> Vec<pb::WorkItemPullRequest> {
+        self.prs.of(item_id).iter().filter_map(|pr| wire::pull_request(pr, mask)).collect()
     }
 }
 

@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::workitems::v1 as pb;
 use fugue_rpc::{RpcError, RpcResult};
+use fugue_vault::Snapshot;
 use fugue_workitems::{CreateLocalInput, StatusCategory, WorkItem};
 use tokio::sync::watch;
 
@@ -103,10 +104,10 @@ async fn make(host: &WorkItemHost, input: CreateLocalInput) -> RpcResult<WorkIte
     host.items.create_local_item(input).await.map_err(|err| refused("create local work item", err))
 }
 
-async fn answer(host: &WorkItemHost, item: &WorkItem) -> pb::CreateLocalWorkItemResponse {
+async fn answer(host: &WorkItemHost, under: &Snapshot, item: &WorkItem) -> pb::CreateLocalWorkItemResponse {
     let mut response = pb::CreateLocalWorkItemResponse::default();
     let mask = host.mask().await;
-    *response.item.get_or_insert_default() = host.masked(&*mask, |mask| wire::item(item, mask));
+    *response.item.get_or_insert_default() = host.masked(under, &*mask, |mask| wire::item(item, mask));
     response
 }
 
@@ -118,12 +119,13 @@ pub(super) async fn create(host: Arc<WorkItemHost>, req: pb::CreateLocalWorkItem
     let word = status.map_or("", StatusCategory::as_str);
     let request = fingerprint(&[req.workspace_id.as_bytes(), req.title.as_bytes(), word.as_bytes()]);
     let id = fingerprint(&[req.command_id.as_bytes()]);
+    let under = host.vault.snapshot();
     let tell = match host.creates.begin(id, request)? {
         Begun::First(tell) => tell,
         Begun::Again(outcome) => {
             let item_id = awaited(outcome).await?;
             let item = host.items.get_work_item(&item_id).await;
-            return Ok(answer(&host, &item.map_err(|err| refused("replay create local work item", err))?).await);
+            return Ok(answer(&host, &under, &item.map_err(|err| refused("replay create local work item", err))?).await);
         }
     };
     let input =
@@ -135,7 +137,7 @@ pub(super) async fn create(host: Arc<WorkItemHost>, req: pb::CreateLocalWorkItem
         made
     });
     let item = made.await.map_err(|_| lost())??;
-    Ok(answer(&shown_by, &item).await)
+    Ok(answer(&shown_by, &under, &item).await)
 }
 
 #[cfg(test)]

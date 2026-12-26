@@ -1,17 +1,19 @@
 //! New items: a local one with the next key of its workspace, and the Jira one of a site and key.
 
+use std::time::SystemTime;
+
 use fugue_storage::db_error;
 use fugue_storage::rusqlite::{params, OptionalExtension, Transaction};
 
 use crate::detect::is_bare_host;
 use crate::error::{conflict, internal, invalid, Failure};
 use crate::input::CreateLocalInput;
-use crate::journal::{self, change_kind};
+use crate::journal::{self, change_kind, Change};
 use crate::keys::{default_key_prefix, validate_jira_key, validate_key_prefix};
 use crate::read::{load_item, unsigned};
 use crate::records::WorkItem;
 use crate::seal::{self, Access};
-use crate::store::{commit, WorkItems};
+use crate::store::{commit, Parts, WorkItems};
 use crate::time::millis;
 use crate::types::{Kind, StatusCategory, MAX_ID_BYTES, MAX_SITE_BYTES, MAX_TITLE_CHARS};
 
@@ -112,42 +114,59 @@ impl WorkItems {
     /// The item of a Jira issue, made with its metadata only when there is none. The second value
     /// says whether it was made. It works while the vault is locked.
     pub async fn get_or_create_jira_item(&self, workspace_id: &str, site: &str, key: &str) -> Result<(WorkItem, bool), Failure> {
-        check_workspace_id(workspace_id)?;
-        let site = site.trim().chars().map(crate::detect::lower).collect::<String>();
-        if site.len() > MAX_SITE_BYTES || !is_bare_host(&site) {
-            return Err(invalid("site must be a bare host"));
-        }
-        validate_jira_key(key)?;
-        let (workspace_id, key) = (workspace_id.to_owned(), key.to_owned());
+        let issue = Issue::checked(workspace_id, site, key)?;
         self.db(move |parts, conn| {
             let access = Access::new(parts);
             let tx = conn.transaction().map_err(|err| db_error("begin get or create jira item", err))?;
-            let existing: Option<String> = tx
-                .query_row(
-                    "SELECT item_id FROM work_items WHERE kind = 'jira' AND external_site = ?1 AND external_key = ?2",
-                    params![site, key],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            if let Some(item_id) = existing {
+            if let Some(item_id) = issue.find(&tx)? {
                 let item = load_item(&tx, &access, &item_id)?;
                 access.held(|| commit(tx))?;
                 return Ok((item, false));
             }
-            let item_id = parts.new_id("generate jira work item id")?;
-            let now = parts.clock.now();
-            tx.execute(
-                "INSERT INTO work_items (item_id, kind, external_key, external_site, board_key, workspace_id,
-                     status_category, archived_at, revision, created_at, updated_at, sealed)
-                 VALUES (?1, 'jira', ?2, ?3, '', ?4, 'todo', NULL, 1, ?5, ?5, x'')",
-                params![item_id, key, site, workspace_id, millis(now)],
-            )?;
-            let change = journal::append(&tx, &item_id, &workspace_id, change_kind::CREATED, now)?;
+            let (item_id, change) = issue.insert(parts, &tx, parts.clock.now())?;
             let item = load_item(&tx, &access, &item_id)?;
             access.held(|| commit(tx))?;
             parts.events.changed(&change);
             Ok((item, true))
         })
         .await
+    }
+}
+
+/// A Jira issue a workspace may get an item of.
+pub(crate) struct Issue {
+    workspace_id: String,
+    site: String,
+    key: String,
+}
+
+impl Issue {
+    pub(crate) fn checked(workspace_id: &str, site: &str, key: &str) -> Result<Self, Failure> {
+        check_workspace_id(workspace_id)?;
+        let site = site.trim().chars().map(crate::detect::lower).collect::<String>();
+        if site.len() > MAX_SITE_BYTES || !is_bare_host(&site) {
+            return Err(invalid("site must be a bare host"));
+        }
+        validate_jira_key(key)?;
+        Ok(Self { workspace_id: workspace_id.to_owned(), site, key: key.to_owned() })
+    }
+
+    /// The item of the issue, if there is one.
+    pub(crate) fn find(&self, tx: &Transaction<'_>) -> Result<Option<String>, Failure> {
+        let sql = "SELECT item_id FROM work_items WHERE kind = 'jira' AND external_site = ?1 AND external_key = ?2";
+        Ok(tx.query_row(sql, params![self.site, self.key], |row| row.get(0)).optional()?)
+    }
+
+    /// The new item, and the news of it for after the commit.
+    pub(crate) fn insert(&self, parts: &Parts, tx: &Transaction<'_>, now: SystemTime) -> Result<(String, Change), Failure> {
+        let item_id = parts.new_id("generate jira work item id")?;
+        tx.execute(
+            "INSERT INTO work_items (item_id, kind, external_key, external_site, board_key, workspace_id,
+                 status_category, archived_at, revision, created_at, updated_at, sealed)
+             VALUES (?1, 'jira', ?2, ?3, '', ?4, 'todo', NULL, 1, ?5, ?5, x'')",
+            params![item_id, self.key, self.site, self.workspace_id, millis(now)],
+        )?;
+        let change = journal::append(tx, &item_id, &self.workspace_id, change_kind::CREATED, now)?;
+        Ok((item_id, change))
     }
 }

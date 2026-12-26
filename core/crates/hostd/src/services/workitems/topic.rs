@@ -109,13 +109,13 @@ fn snapshot_json(read: &TopicSnapshot, locked: bool, mask: &dyn Masker) -> Resul
     marshal(&Snapshot { vault_locked: locked, items })
 }
 
-/// The snapshot of `read`, as of a locked vault unless it stayed unlocked while the titles were
-/// masked: a lock takes the protected values out of the mask.
-pub(super) fn under_the_vault(read: &TopicSnapshot, vault: &Vault, mask: &dyn Masker) -> Result<Vec<u8>, Error> {
-    let under = vault.snapshot();
+/// The snapshot of `read`, as of a locked vault unless it stayed unlocked from `under`, taken
+/// before the read, until the titles were masked: a lock takes the protected values out of the
+/// mask.
+fn under_the_vault(read: &TopicSnapshot, under: &fugue_vault::Snapshot, vault: &Vault, mask: &dyn Masker) -> Result<Vec<u8>, Error> {
     let json = snapshot_json(read, read.vault_locked, mask)?;
     // Looked at after masking.
-    if under.state != State::Unlocked || vault.snapshot() != under {
+    if under.state != State::Unlocked || vault.snapshot() != *under {
         return snapshot_json(read, true, mask);
     }
     Ok(json)
@@ -152,8 +152,9 @@ impl DurableTopic for Topic {
         Box::pin(async move {
             // While the values cannot be read the mask withholds every fetched title.
             let _ = self.1.ready().await;
+            let under = self.2.snapshot();
             let read = self.0.topic_snapshot().await.map_err(|failure| failure.error)?;
-            Ok((under_the_vault(&read, &self.2, &*self.1)?, read.sequence))
+            Ok((under_the_vault(&read, &under, &self.2, &*self.1)?, read.sequence))
         })
     }
 

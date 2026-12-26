@@ -13,6 +13,8 @@
 //!   only of an item the session is linked to.
 //! - A link that is there is written again only to confirm a suggestion, so its last time is
 //!   when it was made or confirmed. Only the frozen Electron app orders by it.
+//! - An item and its links are written together, and only while the vault has not been locked
+//!   since the reading of the text began.
 //!
 //! Callers: `observer` and `refresh`.
 
@@ -20,10 +22,10 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use fugue_platform::errcode::Code;
-use fugue_vault::{State, Vault};
+use fugue_vault::{Snapshot, State, Vault};
 use fugue_workitems::{
-    default_key_prefix, detect_keys, parse_browse_url, parse_transcript_snapshot, project_from_key, validate_jira_key, KeyMatch,
-    KnownProjects, LinkInput, LinkSource, LinkState, LinkTargetKind, MatchKind, WorkItems,
+    default_key_prefix, detect_keys, parse_browse_url, parse_transcript_snapshot, project_from_key, validate_jira_key, AutoItem, AutoLink,
+    KeyMatch, KnownProjects, LinkSource, LinkState, LinkTargetKind, MatchKind, WorkItems,
 };
 use fugue_workspace::config::{path_matches, McpTool};
 use fugue_workspace::{read_git_branch, Root};
@@ -87,6 +89,13 @@ impl Facts {
         let mut known = self.known.clone();
         detect_keys(&text[..end], &mut known, sites)
     }
+
+    /// The keys a request names in its branch and title, each once.
+    pub(super) fn request_keys(&self, pr: &PullRequest) -> Vec<KeyMatch> {
+        let mut found = self.keys(&pr.head, &[]);
+        found.extend(self.keys(&pr.title, &self.sites));
+        distinct(found)
+    }
 }
 
 /// What a link points at and how many items the host may link to it.
@@ -96,6 +105,8 @@ struct Target {
     cap: usize,
     /// The reference of a branch that is linked with the target, before it, as Go does.
     branch: Option<String>,
+    /// The vault as it was when the reading of the text began.
+    under: Snapshot,
 }
 
 /// Why a link was not made, when it may be made on another day.
@@ -181,61 +192,40 @@ impl Linker {
         })
     }
 
-    /// The item a key or address names, made when `create` allows it; the second value says
-    /// whether it was made.
-    async fn resolve(&self, facts: &Facts, found: &KeyMatch, create: bool) -> Option<(String, bool)> {
+    /// The item a key or address names, if it is there.
+    async fn resolve(&self, facts: &Facts, found: &KeyMatch) -> Option<String> {
         if found.kind == MatchKind::Url {
-            if !create {
-                let jira = self.items.find_jira_by_key(&found.key).await.ok()?;
-                let there = jira.into_iter().find(|item| item.external_site.eq_ignore_ascii_case(&found.site))?;
-                return Some((there.item_id, false));
-            }
-            let (item, made) = self.items.get_or_create_jira_item(&facts.workspace_id, &found.site, &found.key).await.ok()?;
-            return Some((item.item_id, made));
+            let jira = self.items.find_jira_by_key(&found.key).await.ok()?;
+            return jira.into_iter().find(|item| item.external_site.eq_ignore_ascii_case(&found.site)).map(|item| item.item_id);
         }
         let mut local = self.items.find_local_by_key(&facts.workspace_id, &found.key).await.ok()?;
         if local.len() == 1 {
-            return local.pop().map(|item| (item.item_id, false));
+            return local.pop().map(|item| item.item_id);
         }
         let mut jira = self.items.find_jira_by_key(&found.key).await.ok()?;
         // Another client may use the same key on a site of theirs.
         jira.retain(|item| facts.sites.iter().any(|site| site.trim().eq_ignore_ascii_case(&item.external_site)));
-        if jira.len() == 1 {
-            return jira.pop().map(|item| (item.item_id, false));
-        }
-        let [site] = facts.sites.as_slice() else { return None };
-        if !jira.is_empty() || !create {
+        if jira.len() != 1 {
             return None;
         }
-        let (item, made) = self.items.get_or_create_jira_item(&facts.workspace_id, site, &found.key).await.ok()?;
-        Some((item.item_id, made))
+        jira.pop().map(|item| item.item_id)
+    }
+
+    /// The Jira item to make for a key that names none: on the site of its address, or on the one
+    /// configured site.
+    fn to_make(facts: &Facts, found: &KeyMatch) -> Option<AutoItem> {
+        let site = match (found.kind, facts.sites.as_slice()) {
+            (MatchKind::Url, _) => found.site.clone(),
+            (MatchKind::Key, [site]) => site.clone(),
+            _ => return None,
+        };
+        Some(AutoItem::Jira { workspace_id: facts.workspace_id.clone(), site, key: found.key.clone() })
     }
 
     async fn state_of(&self, item_id: &str, kind: LinkTargetKind, reference: &str) -> Result<Option<LinkState>, Unlinked> {
         let state = self.items.link_state(item_id, kind, reference).await;
         state.map_err(|err| {
             self.warn("read a link", err.code());
-            Unlinked::Later
-        })
-    }
-
-    /// Makes the link, or confirms a suggestion. A link that is there is left alone otherwise:
-    /// a write for each mention would hold the store that the sessions' events go through.
-    async fn put(
-        &self,
-        item_id: &str,
-        kind: LinkTargetKind,
-        reference: &str,
-        source: LinkSource,
-        state: LinkState,
-    ) -> Result<(), Unlinked> {
-        let there = self.state_of(item_id, kind, reference).await?;
-        if there.is_some_and(|there| !(there == LinkState::Suggested && state == LinkState::Linked)) {
-            return Ok(());
-        }
-        let input = LinkInput { item_id: item_id.to_owned(), target_kind: kind, target_ref: reference.to_owned(), source, state };
-        self.items.link_item(input).await.map(drop).map_err(|err| {
-            self.warn("link an item", err.code());
             Unlinked::Later
         })
     }
@@ -258,36 +248,43 @@ impl Linker {
         })?;
         let suggested = rows.iter().filter(|(_, state)| *state == LinkState::Suggested).count();
         let full = rows.len() - suggested >= target.cap;
-        let item_id = match self.resolve(facts, found, false).await {
-            Some((item_id, _)) => item_id,
+        let item = match self.resolve(facts, found).await {
+            Some(item_id) => {
+                let allowed = match self.state_of(&item_id, target.kind, &target.reference).await? {
+                    Some(LinkState::Linked | LinkState::Dismissed) => true,
+                    Some(LinkState::Suggested) => state == LinkState::Suggested || !full,
+                    None if state == LinkState::Suggested => suggested < SESSION_SUGGESTIONS,
+                    None => !full,
+                };
+                if !allowed {
+                    return Ok(());
+                }
+                AutoItem::There(item_id)
+            }
             None if !create => return Err(Unlinked::Later),
             None if full => return Ok(()),
-            None if found.kind == MatchKind::Key && facts.sites.len() != 1 => return Err(Unlinked::Nowhere),
-            None if *made >= most => return Err(Unlinked::Later),
-            None => {
-                let (item_id, new) = self.resolve(facts, found, true).await.ok_or(Unlinked::Later)?;
-                *made += usize::from(new);
-                item_id
-            }
+            None => match Self::to_make(facts, found) {
+                // No one site to make it on: looked at again only now and then.
+                None => return Err(Unlinked::Nowhere),
+                Some(_) if *made >= most => return Err(Unlinked::Later),
+                Some(item) => item,
+            },
         };
-        let allowed = match self.state_of(&item_id, target.kind, &target.reference).await? {
-            Some(LinkState::Linked | LinkState::Dismissed) => true,
-            Some(LinkState::Suggested) => state == LinkState::Suggested || !full,
-            None if state == LinkState::Suggested => suggested < SESSION_SUGGESTIONS,
-            None => !full,
-        };
-        if !allowed {
-            return Ok(());
-        }
-        if let Some(branch) = &target.branch {
-            self.put(&item_id, LinkTargetKind::Branch, branch, source, state).await?;
-        }
-        self.put(&item_id, target.kind, &target.reference, source, state).await
+        let branch = target.branch.iter().map(|branch| (LinkTargetKind::Branch, branch.clone()));
+        let targets = branch.chain([(target.kind, target.reference.clone())]).collect();
+        let link = AutoLink { item, targets, source, state };
+        let new = self.items.link_automatically(link, target.under.clone()).await.map_err(|err| {
+            self.warn("link an item", err.code());
+            Unlinked::Later
+        })?;
+        *made += usize::from(new);
+        Ok(())
     }
 
     /// What one item of the session says. Nothing is done while the vault is locked.
     pub(super) async fn session(&self, session_id: &str, said: Said) {
-        if !self.unlocked() {
+        let under = self.vault.snapshot();
+        if under.state != State::Unlocked {
             return;
         }
         let session = match self.transcripts.records().snapshot(session_id).await {
@@ -295,7 +292,7 @@ impl Linker {
             Err(_) => return self.warn("read the session", Code::Internal),
         };
         let Some(facts) = self.facts(&session.workspace_id).await else { return };
-        let target = Target { kind: LinkTargetKind::Session, reference: session_id.to_owned(), cap: SESSION_LINKS, branch: None };
+        let target = Target { kind: LinkTargetKind::Session, reference: session_id.to_owned(), cap: SESSION_LINKS, branch: None, under };
         match said {
             Said::Prompt(text) => {
                 for found in distinct(facts.keys(&text, &facts.sites)).iter().take(KEYS_PER_TEXT) {
@@ -329,7 +326,8 @@ impl Linker {
     async fn branch(&self, facts: &Facts, root_name: &str, target: &Target) {
         let Some(root) = facts.roots.iter().find(|root| !root_name.is_empty() && root.name == root_name) else { return };
         let Some(branch) = branch_of(&root.path).await else { return };
-        let with_branch = Target { reference: target.reference.clone(), branch: Some(format!("{}:{branch}", root.name)), ..*target };
+        let branched = Some(format!("{}:{branch}", root.name));
+        let with_branch = Target { reference: target.reference.clone(), branch: branched, under: target.under.clone(), ..*target };
         for found in distinct(facts.keys(&branch, &[])).iter().take(KEYS_PER_TEXT) {
             let how = (LinkSource::Branch, LinkState::Linked, true);
             let _ = self.link(facts, found, &with_branch, how, (&mut 0, SESSION_LINKS)).await;
@@ -350,12 +348,9 @@ impl Linker {
             return self.logger.log(LogLevel::Debug, "work items: a tool result held no snapshot of the key asked for");
         };
         // The item the call named, on the site of its address.
-        let Some((item_id, _)) = self.resolve(facts, &found, false).await else { return };
-        // Only an item this session is linked to: a link the user dismissed stops its writes.
-        if !matches!(self.state_of(&item_id, target.kind, &target.reference).await, Ok(Some(LinkState::Linked))) {
-            return;
-        }
-        if let Err(err) = self.items.upsert_snapshot(&item_id, snapshot).await {
+        let Some(item_id) = self.resolve(facts, &found).await else { return };
+        // Written only while this session is linked to it: a link the user dismissed stops it.
+        if let Err(err) = self.items.upsert_snapshot_from(&item_id, snapshot, &target.reference, target.under.clone()).await {
             self.warn("keep a snapshot", err.code());
         }
     }
@@ -363,12 +358,16 @@ impl Linker {
     /// The keys of the branch and title of one request link it. `made` counts the items made by
     /// one refresh, of which there are at most `most`. An error says that a key is left, the
     /// sooner of the two when there are both.
-    pub(super) async fn pull_request(&self, facts: &Facts, pr: &PullRequest, (made, most): (&mut usize, usize)) -> Result<(), Unlinked> {
-        let mut found = facts.keys(&pr.head, &[]);
-        found.extend(facts.keys(&pr.title, &facts.sites));
-        let target = Target { kind: LinkTargetKind::Pr, reference: pr.reference(), cap: PR_LINKS, branch: None };
+    pub(super) async fn pull_request(
+        &self,
+        facts: &Facts,
+        pr: &PullRequest,
+        (made, most): (&mut usize, usize),
+        under: &Snapshot,
+    ) -> Result<(), Unlinked> {
+        let target = Target { kind: LinkTargetKind::Pr, reference: pr.reference(), cap: PR_LINKS, branch: None, under: under.clone() };
         let mut left = Ok(());
-        for found in distinct(found).iter().take(KEYS_PER_TEXT) {
+        for found in facts.request_keys(pr).iter().take(KEYS_PER_TEXT) {
             let how = (LinkSource::Pr, LinkState::Linked, true);
             if let Err(why) = self.link(facts, found, &target, how, (&mut *made, most)).await {
                 if !matches!(left, Err(Unlinked::Later)) {

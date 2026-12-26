@@ -195,29 +195,45 @@ pub(super) fn summary(item: &store::WorkItemSummary, mask: &dyn Masker) -> pb::W
     head!(pb::WorkItemSummary, item, mask)
 }
 
-/// A message with text a tracker or GitHub wrote, which leaves the host only masked.
-pub(super) trait Fetched {
-    fn drop_fetched(&mut self);
+/// A message with content the vault seals or the mask covers.
+pub(super) trait Sealed {
+    /// Leaves it as a read of a locked vault would: no title, step, note, snapshot or plan,
+    /// and no title of a pull request.
+    fn seal_off(&mut self);
 }
 
-macro_rules! fetched {
-    ($message:ty) => {
-        impl Fetched for $message {
-            fn drop_fetched(&mut self) {
-                if let Some(kept) = self.snapshot.as_option_mut() {
-                    kept.title.clear();
-                    kept.status_name.clear();
-                    kept.assignee.clear();
-                    kept.fields.clear();
-                }
-                self.pull_requests.iter_mut().for_each(|pr| pr.title.clear());
-            }
-        }
-    };
+impl Sealed for pb::WorkItem {
+    fn seal_off(&mut self) {
+        self.vault_locked = true;
+        self.title.clear();
+        self.snapshot = Default::default();
+        self.steps.clear();
+        self.note = Default::default();
+        self.session_plans.clear();
+        self.pull_requests.iter_mut().for_each(|pr| pr.title.clear());
+    }
 }
 
-fetched!(pb::WorkItem);
-fetched!(pb::WorkItemSummary);
+impl Sealed for pb::WorkItemSummary {
+    fn seal_off(&mut self) {
+        self.vault_locked = true;
+        self.title.clear();
+        self.snapshot = Default::default();
+        self.pull_requests.iter_mut().for_each(|pr| pr.title.clear());
+    }
+}
+
+impl Sealed for pb::WorkItemNote {
+    fn seal_off(&mut self) {
+        self.markdown.clear();
+    }
+}
+
+impl<T: Sealed> Sealed for Vec<T> {
+    fn seal_off(&mut self) {
+        self.iter_mut().for_each(Sealed::seal_off);
+    }
+}
 
 pub(super) fn reader(reader: Reader) -> pb::WorkItemPRReaderState {
     use pb::WorkItemPRReaderState as Out;

@@ -1206,7 +1206,9 @@ environment, `PATH` without its relative entries, `HOME`, `GH_CONFIG_DIR` and `X
 absolute, and settings that turn off prompts, pager, colour, update checks and telemetry, with `LC_ALL=C`. It runs
 one at a time, in the root's directory, with at most 1 MiB of output, in a process group that is killed with it.
 Nothing it prints is logged or answered. As in Go, nothing runs on a timer: an item is read at most once a minute,
-the sign-in asked once in five and a linked branch once in ten, and the journal hears only of a change.
+the sign-in asked once in five and a linked branch once in ten, and the journal hears only of a change. Signing out
+of `gh`, or in again, is a change of every item that shows a request. News the journal could not take is told at the
+item's next refresh.
 
 **What a session can cause** through the observer. All it says is untrusted: a tool result can be made up, by an
 MCP server a repository brings under a configured tool name among others.
@@ -1222,6 +1224,10 @@ MCP server a repository brings under a configured tool name among others.
   dismissed and manual ones too. A Jira item is made only together with a link, so a session makes at most 64.
 - It cannot write the snapshot of an item it is not linked to, undo a dismissal, make an item from a mention, link
   an item of a site its workspace does not configure by naming a key, or act while the vault is locked.
+
+An item the host makes by itself is written in one transaction with its links, which is committed only if the vault
+has not been locked since the reading of the text began. A snapshot is written only by a transaction that finds the
+session still linked, under the same condition on the vault.
 
 A pull request title or branch is written by whoever opens the request. It links the request to at most 8 items,
 and one refresh makes at most 32 Jira items; later refreshes link what is left. Every item whose key, linked branch
@@ -1249,26 +1255,30 @@ Differences from the Go host, each because the text is untrusted, a resource has
   repository. Title, state, review decision and head branch are bounded and checked.
 - A request the user dismissed from an item is not shown by it; Go shows it again.
 - A request with a key that could not be linked (no such item yet, the refresh's budget, an error, a locked vault) is
-  looked at again when its repository is next listed; Go remembers it as linked. One with a key that names nothing,
-  in a workspace with no one site to make it on, is looked at again after 10 minutes.
+  looked at again by the next refresh that reads its repository, also from a list or branch that is still held; Go
+  remembers it as linked. One with a key that names nothing, in a workspace with no one site to make it on, is looked
+  at again after 10 minutes. A request that needed nothing more is looked at again when the keys it names or the
+  configured sites change.
 - A caller waits 10 s for `gh`, but the `gh` goes on for up to 60 s and nothing starts beside it: `gh` may be
   refreshing its login, which an interruption can lose. A closing host gives it the close deadline before it is
   killed. Go kills it at 10 s.
 - An answer over 1 MiB is asked again for 30 and then 10 requests of a repository (10 and then 3 of a branch); Go
   fails. A repository keeps to the limit that fitted, and the next larger one is tried after 10 more listings.
-- One refresh starts no `gh` after 60 s, a retry for fewer requests included, and takes the repositories tried
-  longest ago first. A repository that could not be listed is left alone for 30 s. Ids that name no item are told of
-  in one log line.
+- One refresh starts no `gh` after 60 s, a retry for fewer requests and a call that waited for its turn included, and
+  takes the repositories tried longest ago first. A repository that could not be listed is left alone for 30 s. Ids
+  that name no item are told of in one log line.
 - The sign-in is judged by the active accounts of `GH_HOST`, or of any host when it is not set, as
   `gh auth status --active --json=hosts` tells them, so one bad account does not read as signed out. Signed out only
   when GitHub refused every credential asked about (HTTP 401, or a refresh token it rejected) or there is none; an
   account `gh` could not check, offline or past its time, concludes nothing and what was read stays. A `gh` without
   that output is judged by how `gh auth status` ends, as in Go.
 - Titles of requests, and the title, status name, assignee and fields of a snapshot, are masked for protected values
-  and stripped of control and direction characters in every answer and in the topic, and left out of an answer under
-  which the vault locked. A request whose repository or address holds a protected value is not shown while the vault
-  is unlocked (a locked host has no values to look for, and shows the address with no title, as Go does). The stored
-  rows are as Go's.
+  and stripped of control and direction characters in every answer and in the topic. A request whose repository or
+  address holds a protected value is not shown while the vault is unlocked (a locked host has no values to look for,
+  and shows the address with no title, as Go does). The stored rows are as Go's.
+- An answer made of content read before the vault was locked says `vault_locked` and holds no title, snapshot, step,
+  note, plan or title of a request, also when the vault was unlocked again meanwhile. One look at the vault covers all
+  items of a page.
 - An `item_id` of `RefreshWorkItems` over 256 bytes is refused.
 - One refresh runs at most 32 `--head` queries; a query that was skipped or failed keeps what the item showed for
   that branch, where Go drops it. An item holds at most 100 requests.

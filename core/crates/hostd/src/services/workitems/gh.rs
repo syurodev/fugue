@@ -113,6 +113,8 @@ pub(super) enum Failed {
     Malformed,
     /// It printed more than is read.
     TooLarge,
+    /// Its turn came after the time of the refresh, so it was not started.
+    Late,
     /// It could not be started, was killed or ended with a failure.
     Unavailable,
 }
@@ -125,6 +127,7 @@ impl Failed {
             Self::NotGitHub => "not a GitHub repository",
             Self::Malformed => "printed something else than asked",
             Self::TooLarge => "printed more than is read",
+            Self::Late => "was not started in time",
             Self::Unavailable => "failed",
         }
     }
@@ -237,13 +240,13 @@ impl Gh {
     pub(super) async fn signed_in(&self, root: &Path) -> Result<bool, Failed> {
         let status = ["auth".into(), "status".into()];
         let detailed = [status.as_slice(), &["--active".into(), "--json=hosts".into()]].concat();
-        let ran = self.run(root, &detailed).await?;
+        let ran = self.run(root, &detailed, None).await?;
         if ran.code == 0 {
             if let Some(said) = judge(&ran.stdout, self.host.as_deref()) {
                 return said;
             }
         }
-        Ok(self.run(root, &status).await?.code == 0)
+        Ok(self.run(root, &status, None).await?.code == 0)
     }
 
     /// The latest pull requests of the repository at `root`. A list over the cap is asked again
@@ -260,7 +263,7 @@ impl Gh {
             if at > first && Instant::now() >= until {
                 break;
             }
-            listed = self.list(root, &[format!("--limit={limit}").into()]).await;
+            listed = self.list(root, &[format!("--limit={limit}").into()], until).await;
             if listed.as_ref().err() == Some(&Failed::TooLarge) {
                 continue;
             }
@@ -296,21 +299,21 @@ impl Gh {
             return Err(Failed::Unavailable);
         }
         let head = OsString::from(format!("--head={branch}"));
-        let mut listed = self.list(root, std::slice::from_ref(&head)).await;
+        let mut listed = self.list(root, std::slice::from_ref(&head), until).await;
         for limit in BRANCH_LIMITS {
             if listed.as_ref().err() != Some(&Failed::TooLarge) || Instant::now() >= until {
                 break;
             }
-            listed = self.list(root, &[head.clone(), format!("--limit={limit}").into()]).await;
+            listed = self.list(root, &[head.clone(), format!("--limit={limit}").into()], until).await;
         }
         listed
     }
 
-    async fn list(&self, root: &Path, filter: &[OsString]) -> Result<Vec<PullRequest>, Failed> {
+    async fn list(&self, root: &Path, filter: &[OsString], until: Instant) -> Result<Vec<PullRequest>, Failed> {
         let mut args: Vec<OsString> = vec!["pr".into(), "list".into(), "--state=all".into()];
         args.extend_from_slice(filter);
         args.push(FIELDS.into());
-        let ran = self.run(root, &args).await?;
+        let ran = self.run(root, &args, Some(until)).await?;
         if ran.code != 0 {
             let said = String::from_utf8_lossy(&ran.stderr).to_lowercase();
             let elsewhere = [
@@ -324,9 +327,9 @@ impl Gh {
         parse_list(&ran.stdout).ok_or(Failed::Malformed)
     }
 
-    /// One `gh`, after the one before it. The wait for both together is bounded; a `gh` that
-    /// was started goes on without the caller.
-    async fn run(&self, root: &Path, args: &[OsString]) -> Result<Ran, Failed> {
+    /// One `gh`, after the one before it, and none whose turn comes after `until`. The wait for
+    /// both together is bounded; a `gh` that was started goes on without the caller.
+    async fn run(&self, root: &Path, args: &[OsString], until: Option<Instant>) -> Result<Ran, Failed> {
         let binary = self.binary.clone().filter(|_| root.is_absolute()).ok_or(Failed::Unavailable)?;
         let mut argv = vec![binary.into_os_string()];
         argv.extend_from_slice(args);
@@ -342,6 +345,9 @@ impl Gh {
             let turn = Arc::clone(&self.turn).lock_owned().await;
             if self.closed.is_cancelled() {
                 return Err(Failed::Unavailable);
+            }
+            if until.is_some_and(|until| Instant::now() >= until) {
+                return Err(Failed::Late);
             }
             let (answer, answered) = oneshot::channel();
             let run = Run { processes: self.processes.clone(), options, hard: self.limits.hard, cut: self.cut.clone() };

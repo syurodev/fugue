@@ -6,7 +6,7 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::{link_branch, listed, refresh, Rig, WAIT};
+use super::{listed, refresh, Rig, WAIT};
 use crate::services::served::until;
 use crate::services::workitems::gh::{Failed, Gh, Limits};
 use crate::services::workitems::pr::Reader;
@@ -235,82 +235,29 @@ async fn nothing_is_asked_again_after_the_time_of_the_refresh() {
     rig.answers("list.json", &long);
     rig.answers("head-feat_other.json", &long);
     let gh = rig.gh(Limits::waiting(WAIT));
-    let past = tokio::time::Instant::now();
-    assert_eq!(gh.of_repository(&rig.repo, past).await.err(), Some(Failed::TooLarge));
-    assert_eq!(gh.of_branch(&rig.repo, "feat/other", past).await.err(), Some(Failed::TooLarge));
+    // Each first answer takes longer than the refresh has left.
+    let soon = || tokio::time::Instant::now() + Duration::from_secs(1);
+    rig.answers("slow-list", "2");
+    assert_eq!(gh.of_repository(&rig.repo, soon()).await.err(), Some(Failed::TooLarge));
+    rig.answers("slow-list", "2");
+    assert_eq!(gh.of_branch(&rig.repo, "feat/other", soon()).await.err(), Some(Failed::TooLarge));
     assert_eq!(rig.lists(), ["--limit=100", "--head=feat/other"]);
     rig.stop().await;
 }
 
 #[tokio::test]
-async fn gh_looks_nowhere_relative_and_speaks_plainly() {
+async fn a_gh_whose_turn_comes_after_the_time_of_the_refresh_is_not_started() {
     let rig = Rig::new().await;
-    let bin = rig.host.path("bin");
-    let path = format!("./planted:{}:also/planted", bin.display());
-    let more = [("PATH", path.as_str()), ("HOME", "planted-home"), ("GH_CONFIG_DIR", "cfg"), ("XDG_CONFIG_HOME", "xdg")];
-    let (work, _) = rig.service(WAIT, &more);
-    let id = rig.item(&work, "Rework").await.item_id;
-    refresh(&work, &[&id]).await;
-    let env = fs::read_to_string(rig.repo.join(".fake-gh/env")).unwrap();
-    let value = |name: &str| env.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix('='));
-    assert_eq!(value("PATH"), bin.to_str());
-    assert_eq!((value("HOME"), value("GH_CONFIG_DIR"), value("XDG_CONFIG_HOME")), (None, None, None), "{env}");
-    assert_eq!((value("LC_ALL"), value("GH_TELEMETRY")), (Some("C"), Some("false")));
-    work.close(WAIT).await;
-
-    let (work, _) = rig.service(WAIT, &[("GH_CONFIG_DIR", "/made/up")]);
-    let id = rig.item(&work, "Again").await.item_id;
-    refresh(&work, &[&id]).await;
-    let env = fs::read_to_string(rig.repo.join(".fake-gh/env")).unwrap();
-    assert!(env.contains("GH_CONFIG_DIR=/made/up\n"), "{env}");
-    work.close(WAIT).await;
-    rig.stop().await;
-}
-
-#[tokio::test]
-async fn a_gh_ended_by_a_signal_gave_nothing() {
-    let rig = Rig::new().await;
-    rig.answers("list.json", &format!("[{}]", listed(1, "feat/PAY-1-x", "start")));
-    rig.answers("killed", "");
-    let (work, _) = rig.service(WAIT, &[]);
-    let id = rig.item(&work, "Rework").await.item_id;
-    refresh(&work, &[&id]).await;
-    assert!(work.prs.of(&id).is_empty());
-    assert!(rig.host.log().contains("work items: gh failed: unavailable"), "{}", rig.host.log());
-    work.close(WAIT).await;
-    rig.stop().await;
-}
-
-#[tokio::test]
-async fn an_answer_over_the_cap_is_asked_again_for_fewer_requests() {
-    // Many short lines: only the cap on the whole output stops them.
-    let long = format!("[{}]", "\n".repeat(1100 * 1024));
-    let rig = Rig::new().await;
-    rig.answers("list.json", &long);
-    rig.answers("list-30.json", &format!("[{}]", listed(1, "feat/PAY-1-x", "start")));
-    rig.answers("head-feat_other.json", &long);
-    rig.answers("head-feat_other-10.json", &format!("[{}]", listed(7, "feat/other", "by branch")));
-    let (work, _) = rig.service(WAIT, &[]);
-    let id = rig.item(&work, "Rework").await.item_id;
-    link_branch(&work, &id, "app:feat/other").await;
-    refresh(&work, &[&id]).await;
-    assert_eq!(rig.lists(), ["--limit=100", "--limit=30", "--head=feat/other", "--head=feat/other --limit=10"]);
-    assert_eq!(work.prs.of(&id).len(), 2);
-    work.close(WAIT).await;
-    rig.stop().await;
-}
-
-#[tokio::test]
-async fn a_line_over_the_cap_is_given_up_without_waiting_for_its_end() {
-    let rig = Rig::new().await;
-    rig.answers("endless", "");
-    let (work, _) = rig.service(WAIT, &[]);
-    let id = rig.item(&work, "Rework").await.item_id;
-    refresh(&work, &[&id]).await;
-    assert_eq!(rig.lists(), ["--limit=100", "--limit=30", "--limit=10"]);
-    let log = rig.host.log();
-    assert!(log.contains("work items: gh printed more than is read: unavailable") && !log.contains("timed out"), "{log}");
-    work.close(WAIT).await;
+    rig.answers("slow-list", "3");
+    let gh = Arc::new(rig.gh(Limits::waiting(WAIT)));
+    let (running, root) = (Arc::clone(&gh), rig.repo.clone());
+    let later = tokio::time::Instant::now() + Duration::from_secs(600);
+    let first = tokio::spawn(async move { running.of_repository(&root, later).await });
+    until("gh was asked", || !rig.lists().is_empty()).await;
+    let soon = tokio::time::Instant::now() + Duration::from_secs(1);
+    assert_eq!(gh.of_repository(&rig.repo, soon).await.err(), Some(Failed::Late));
+    assert!(first.await.unwrap().is_ok());
+    assert_eq!(rig.lists(), ["--limit=100"]);
     rig.stop().await;
 }
 

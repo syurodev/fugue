@@ -18,7 +18,7 @@ use std::time::{Duration, SystemTime};
 
 use fugue_platform::clock::Clock;
 use fugue_platform::errcode::Code;
-use fugue_workitems::WorkItem;
+use fugue_workitems::{KeyMatch, WorkItem};
 use fugue_workspace::Root;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -61,8 +61,9 @@ struct Kept {
 /// A request that needs no more work now.
 #[derive(Clone)]
 struct Seen {
-    head: String,
-    title: String,
+    /// The keys it named and the sites they were read for: other ones are work again.
+    keys: Vec<KeyMatch>,
+    sites: Vec<String>,
     /// When a key of it had nowhere to go; `None` once all are linked.
     nowhere: Option<SystemTime>,
 }
@@ -90,6 +91,11 @@ struct Cache {
     branches: HashMap<(String, String), BranchRead>,
     /// By item: the requests dismissed while it waits or is read.
     dismissed: HashMap<String, HashSet<String>>,
+    /// Items whose change the journal has not been told of: one it could not take, or one a change
+    /// of who is signed in hides or shows.
+    untold: HashSet<String>,
+    /// The ones of the last change of who is signed in, told of once the batch has read its own.
+    flipped: Vec<String>,
 }
 
 /// What one root gave.
@@ -274,6 +280,18 @@ fn fresh(at: Option<SystemTime>, now: SystemTime, ttl: Duration) -> bool {
 
 impl Shared {
     async fn batch(&self, ids: &[String]) {
+        self.read(ids).await;
+        // Those the batch did not read, so was not told of with them.
+        let left: Vec<String> = {
+            let cache = &mut *held(&self.cache);
+            std::mem::take(&mut cache.flipped).into_iter().filter(|item_id| cache.untold.contains(item_id)).collect()
+        };
+        for item_id in left {
+            self.tell(&item_id).await;
+        }
+    }
+
+    async fn read(&self, ids: &[String]) {
         let until = Instant::now() + self.budget;
         let wanted = self.load(ids).await;
         let now = self.clock.now();
@@ -345,7 +363,13 @@ impl Shared {
         }
         let signed_in = self.gh.signed_in(cwd.as_ref()).await?;
         let reader = if signed_in { Reader::Ok } else { Reader::GhLoggedOut };
-        let mut cache = held(&self.cache);
+        let cache = &mut *held(&self.cache);
+        // Signing out hides the requests of every item, and signing in shows them again.
+        if (cache.reader == Reader::Ok) != (reader == Reader::Ok) {
+            let holding = cache.items.iter().filter(|(_, kept)| !kept.prs.is_empty());
+            cache.flipped = holding.map(|(item_id, _)| item_id.clone()).collect();
+            cache.untold.extend(cache.flipped.iter().cloned());
+        }
         (cache.reader, cache.signed_in_at) = (reader, Some(self.clock.now()));
         Ok(reader)
     }
