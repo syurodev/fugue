@@ -3,11 +3,12 @@
 //! stop never waits behind it. What the vendor writes is untrusted data: it reaches clients only
 //! through the transcript service and never a log.
 //!
-//! Served: the probe, start, send, steer, interrupt, close, resume, list, the session tree, the
+//! Served: the probe, the model and command lists, start, send, steer, interrupt, close, resume, list, the session tree, the
 //! `vendor-sessions` topic, the live controls, the composer's reads, and a vendor's permission
 //! requests and questions, taken to the user through `services::interaction`. The changes of a turn
 //! are taken by `services::snapshots`.
 
+mod account;
 mod activity;
 mod actor;
 mod boot;
@@ -32,6 +33,7 @@ mod ports;
 mod recover;
 mod rpc;
 mod rpc_controls;
+mod rpc_listing;
 mod slots;
 mod start;
 mod steer;
@@ -69,6 +71,7 @@ use fugue_vault::{State as VaultState, Vault};
 use fugue_vendor_contract::{Accounts, Adapter, CloseReason, PeerOwner};
 use fugue_vendorstore::Session as Record;
 
+pub(crate) use account::{AccountSettings, Configured, Homes, Logins};
 pub(crate) use boot::{open, Host, STOP_LIMIT};
 pub(crate) use dirs::{SessionWorkspaces, Unread};
 pub(crate) use ports::{AnswerGate, Asking, Decided, RequestRelay, TurnSnapshots};
@@ -108,6 +111,8 @@ pub(super) struct Ports {
     pub(crate) relay: Arc<dyn RequestRelay>,
     /// Told what a session learns about its account.
     pub(crate) accounts: Arc<Accounts>,
+    /// What the accounts are made from.
+    pub(crate) homes: Homes,
     /// Every vendor process of the host, the logins' and checks' included.
     pub(crate) processes: ProcessHost,
     /// How a session reaches Fugue's tools; without it, it is given no token.
@@ -138,6 +143,7 @@ pub(crate) struct VendorSessions {
     snapshots: Arc<dyn TurnSnapshots>,
     relay: Arc<dyn RequestRelay>,
     accounts: Arc<Accounts>,
+    homes: Homes,
     processes: ProcessHost,
     bridge: Option<Bridge>,
     tokens: Arc<SessionTokens>,
@@ -159,8 +165,22 @@ impl VendorSessions {
     /// Detaches what the previous host left, ends its processes and registers the topic. It runs
     /// before the host serves anyone.
     pub(super) async fn open(ports: Ports) -> Result<Arc<Self>, Error> {
-        let Ports { vault, transcripts, hub, logger, adapter, workspaces, ids, snapshots, relay, accounts, processes, bridge, crash_point } =
-            ports;
+        let Ports {
+            vault,
+            transcripts,
+            hub,
+            logger,
+            adapter,
+            workspaces,
+            ids,
+            snapshots,
+            relay,
+            accounts,
+            homes,
+            processes,
+            bridge,
+            crash_point,
+        } = ports;
         let service = Arc::new(Self {
             vault,
             transcripts,
@@ -171,6 +191,7 @@ impl VendorSessions {
             snapshots,
             relay,
             accounts,
+            homes,
             processes,
             bridge,
             tokens: SessionTokens::new(Arc::new(OsRandom)),
@@ -186,6 +207,10 @@ impl VendorSessions {
             topic: OnceLock::new(),
         });
         service.recover().await?;
+        // So that the extra accounts are listed from the start. A use of one reads them again.
+        if service.sync_accounts().await.is_err() {
+            service.log(LogLevel::Warn, "the configured vendor accounts could not be read");
+        }
         let transcripts = Arc::clone(&service.transcripts);
         let topic = SessionsTopic::register(hub, transcripts, logger, Arc::downgrade(&service)).await?;
         service.activity.bind(Arc::clone(&topic));

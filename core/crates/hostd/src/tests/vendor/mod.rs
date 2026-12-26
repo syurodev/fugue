@@ -1,6 +1,7 @@
 //! The vendor runtime over a real store, vault and transcript service, with the fake vendor of
 //! `fake.rs`.
 
+mod accounts;
 mod approval_controls;
 mod approval_delivery;
 mod approval_ends;
@@ -16,6 +17,7 @@ mod fake_controls;
 mod faults;
 mod gate;
 mod held;
+mod listings;
 mod once;
 mod order;
 mod peers;
@@ -181,17 +183,17 @@ impl Host {
         let approvals = parts.asking.then(|| approvals::open(&data, &hub, &logger, mask));
         let relay = parts.relay.unwrap_or_else(|| approvals.as_ref().map_or_else(|| Arc::new(RefuseAll) as _, Approvals::relay));
         let bridge = Bridge { binary: "/fugue/fugue-mcp-bridge".to_owned(), socket: "/fugue/host.sock".to_owned() };
+        let spaces =
+            Arc::new(Spaces { vendor: Arc::clone(&vendor), model: Arc::new(spaces::model(&data.dir)), store: Arc::clone(&data.store) });
+        let homes = Homes::new(Arc::clone(&spaces) as _, Arc::clone(&spaces) as _, data.dir.join("data"), Some(data.dir.join("home")));
         let ports = Ports {
             vault: data.vault.clone(),
             transcripts: Arc::clone(&transcripts),
             hub: Arc::clone(&hub),
             logger: Arc::clone(&logger),
             adapter: Arc::new(FakeAdapter(Arc::clone(&vendor))),
-            workspaces: Arc::new(Spaces {
-                vendor: Arc::clone(&vendor),
-                model: Arc::new(spaces::model(&data.dir)),
-                store: Arc::clone(&data.store),
-            }),
+            workspaces: spaces,
+            homes,
             ids,
             snapshots: Arc::clone(&snapshots) as Arc<dyn TurnSnapshots>,
             relay,

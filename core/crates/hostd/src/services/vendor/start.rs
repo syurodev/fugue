@@ -139,9 +139,6 @@ impl VendorSessions {
             StopState::Leftover if explicit => true,
             _ => return Err(self.unproved(&info.id)),
         };
-        if info.account_id != DEFAULT_ACCOUNT && !info.account_id.is_empty() {
-            return Err(Failed::new(Code::VendorUnsupported, "accounts other than the default are not served yet"));
-        }
         let (cwd, _) = self.directory(&info.workspace_id, &info.workspace_root).await.map_err(|err| {
             if err.code == Code::WorkspaceRootMissing {
                 Failed::user(Code::VendorSessionState, failure::RESUME_NO_CWD)
@@ -186,6 +183,12 @@ impl VendorSessions {
                 StopState::Leftover if *leftover => {}
                 _ => return Err(self.unproved(&info.id)),
             }
+        }
+        // Under the slot and right before the vendor is given it: the account may have changed
+        // since the request. The vault may have locked while the account was checked.
+        spec.home = self.account_for_launch(&info).await?;
+        if self.vault.snapshot().state != fugue_vault::State::Unlocked {
+            return Err(vault_locked());
         }
         // Works from here on, as the bridge attaches while the vendor still starts. Every way
         // out of here before the session is installed drops the grant and so discards it.

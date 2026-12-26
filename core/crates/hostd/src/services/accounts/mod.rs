@@ -2,8 +2,9 @@
 //! `internal/app/{accounts_service,login_service,login_code,vendor_check}.go` for the vendors this
 //! host has an adapter for, today Claude.
 //!
-//! One account a vendor, the one its CLI is signed in to (ADR 0013). No call takes or returns a
-//! vendor credential. A request is never formatted: `SubmitLoginCodeRequest.code` has no
+//! Checks and logins are of the one account a vendor's CLI is signed in to (ADR 0013); the extra
+//! accounts of the host configuration are registered by the vendor runtime. No call takes or
+//! returns a vendor credential. A request is never formatted: `SubmitLoginCodeRequest.code` has no
 //! `debug_redact` in the contract.
 
 mod check;
@@ -36,6 +37,7 @@ use fugue_vendor_contract::{AccountVendor, Accounts, Adapter};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use super::vendor::Logins;
 use super::Core;
 use crate::config::LogLevel;
 use crate::errors::rpc_error;
@@ -165,6 +167,12 @@ impl VendorAccounts {
             })
             .collect();
         Ok(pb::CheckAccountsResponse { checks, accounts: self.list(), ..Default::default() })
+    }
+}
+
+impl Logins for VendorAccounts {
+    fn under_way(&self, vendor: &str) -> bool {
+        self.logins.under_way(vendor)
     }
 }
 

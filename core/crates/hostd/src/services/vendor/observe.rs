@@ -6,9 +6,11 @@ use fugue_platform::redact::Secret;
 use fugue_transcript::{Item, ViewKind};
 use fugue_vendor_contract::{
     sanitize_title, Activity, FactKind, FailureClass, Init, Observation, SessionState, SlashCommand, SubagentObservation, TurnEnd, Update,
+    DEFAULT_ACCOUNT_ID,
 };
 use fugue_vendorstore::Event;
 
+use super::account::named;
 use super::actor::{Actor, Fault, STATE_CHANGED, TURN_ENDED};
 use super::journal::strip;
 use crate::config::LogLevel;
@@ -83,7 +85,11 @@ impl Actor {
         // Before the event that tells of it, so that a client woken by the event reads this list.
         // Also a repeated one: another session of the same root may have put its own in the place.
         let info = &self.info;
-        let replaced = self.host.seen.put(&info.vendor, &info.workspace_id, &info.workspace_root, self.live.session.slash_commands());
+        // Only of the machine's own login, which a draft starts on: what another account is
+        // offered is not shown for it.
+        let own = named(&info.account_id) == DEFAULT_ACCOUNT_ID;
+        let replaced =
+            own && self.host.seen.put(&info.vendor, &info.workspace_id, &info.workspace_root, self.live.session.slash_commands());
         // What the session said before, or a first report of no commands, that takes no other
         // list's place is news to nobody.
         if !replaced && (repeated || (first && reported.is_empty())) {

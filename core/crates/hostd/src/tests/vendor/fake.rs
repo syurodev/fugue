@@ -9,8 +9,8 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
 use fugue_process::{Identity, Reason, StopProof, StopStatus};
 use fugue_vendor_contract::{
-    turn_not_running, AccountHome, Adapter, Admit, Capability, CloseReason, Controls, Decision, Events, ExitStatus, Input, Model,
-    Observation, PeerOwner, Probe, Session, SlashCommand, Spawning, StartSpec, TurnRef,
+    turn_not_running, AccountHome, Adapter, Admit, Capability, CloseReason, Controls, Decision, Events, ExitStatus, Input, LoginState,
+    Model, Observation, PeerOwner, Probe, Session, SlashCommand, Spawning, StartSpec, TurnRef,
 };
 use futures::future::BoxFuture;
 use futures::FutureExt;
@@ -98,6 +98,18 @@ pub(super) struct Vendor {
     pub(super) commands: Mutex<Vec<SlashCommand>>,
     /// The next read of a session's directory gets no answer in time.
     pub(super) directory_late: AtomicBool,
+    /// The extra accounts the host configuration names, and whether they were opted into.
+    pub(super) configured: Mutex<(bool, Vec<String>)>,
+    /// What the status command says; unknown unless a test says otherwise.
+    pub(super) login: Mutex<LoginState>,
+    /// The home of each probe; empty for the machine's own login.
+    pub(super) probed: Mutex<Vec<String>>,
+    /// Holds a probe of a login before it is answered.
+    pub(super) login_gate: Gate,
+    /// The home of each model listing.
+    pub(super) listed_homes: Mutex<Vec<String>>,
+    /// The login of the machine's own account is under way.
+    pub(super) login_under_way: AtomicBool,
 }
 
 impl Vendor {
@@ -179,8 +191,9 @@ impl Adapter for FakeAdapter {
         offered
     }
 
-    fn list_models<'a>(&'a self, _home: &'a AccountHome) -> BoxFuture<'a, Result<Vec<Model>, Error>> {
+    fn list_models<'a>(&'a self, home: &'a AccountHome) -> BoxFuture<'a, Result<Vec<Model>, Error>> {
         self.0.listed.fetch_add(1, Ordering::SeqCst);
+        self.0.listed_homes.lock().unwrap().push(home.config_dir.clone());
         let failed = self.0.listing_fails.load(Ordering::SeqCst);
         async move {
             self.0.listing_gate.pass().await;
@@ -192,8 +205,14 @@ impl Adapter for FakeAdapter {
         .boxed()
     }
 
-    fn probe<'a>(&'a self, _home: &'a AccountHome, _cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Probe, Error>> {
-        async { Ok(Probe { capability: fugue_claude::capability(), ..Probe::default() }) }.boxed()
+    fn probe<'a>(&'a self, home: &'a AccountHome, _cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Probe, Error>> {
+        self.0.probed.lock().unwrap().push(home.config_dir.clone());
+        async {
+            self.0.login_gate.pass().await;
+            let login = *self.0.login.lock().unwrap();
+            Ok(Probe { capability: fugue_claude::capability(), login, ..Probe::default() })
+        }
+        .boxed()
     }
 
     fn start<'a>(&'a self, spec: &'a StartSpec, spawning: Spawning) -> BoxFuture<'a, Result<Box<dyn Session>, Error>> {

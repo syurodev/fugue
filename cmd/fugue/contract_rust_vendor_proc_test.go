@@ -59,6 +59,9 @@ func contractVendorStart() (linger func()) {
 	if flagged(flagLimit) {
 		publishLimit()
 	}
+	if flagged(flagHomes) {
+		noteVendorHome()
+	}
 	if flagged(flagKnock) {
 		knockFromAChild(answerStart)
 	}

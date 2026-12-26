@@ -114,12 +114,11 @@ async fn a_listing_that_hangs_leaves_a_loading_group_and_an_old_one_says_it_is_r
 
     // The listing ends and is kept; past its time it answers while the next one runs.
     host.vendor.listing_gate.release();
-    let (listings, adapter, logger) = (&host.service.listings, &host.service.adapter, &host.service.logger);
-    let fresh = listings.within(adapter, logger, WAIT).await.unwrap();
+    let fresh = host.service.listing_for("default", WAIT).await.unwrap();
     assert!(!fresh.refreshing);
     host.vendor.listing_gate.hold();
     tokio::time::advance(Duration::from_secs(601)).await;
-    let old = listings.within(adapter, logger, Duration::ZERO).await.unwrap();
+    let old = host.service.listing_for("default", Duration::ZERO).await.unwrap();
     assert!(old.refreshing);
 
     host.vendor.listing_gate.release();

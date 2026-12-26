@@ -194,6 +194,7 @@ impl VendorSessions {
         }
         let started = Instant::now();
         self.resume_for_send(session, resuming).await?;
+        self.account_still_served(session).await?;
         let resumed = started.elapsed();
         self.check_input(&input)?;
         let sent = match self.live(session) {

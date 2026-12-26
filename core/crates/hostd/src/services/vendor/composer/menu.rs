@@ -48,7 +48,7 @@ fn wire(menu: CommandMenu) -> pb::GetCommandMenuResponse {
 impl VendorSessions {
     /// The list as it may leave the host: a value protected after the vendor reported it is
     /// masked, and a command whose name cannot be masked is left out.
-    async fn shown(&self, commands: Vec<SlashCommand>) -> Vec<SlashCommand> {
+    pub(in crate::services::vendor) async fn shown(&self, commands: Vec<SlashCommand>) -> Vec<SlashCommand> {
         let mut shown = Vec::with_capacity(commands.len());
         for command in commands {
             let name = self.released(&command.name).await;

@@ -80,7 +80,7 @@ impl VendorSessions {
         if !capability.effort {
             return;
         }
-        let listing = self.listings.within(&self.adapter, &self.logger, Duration::ZERO).await;
+        let listing = self.listing_for(&view.account_id, Duration::ZERO).await;
         let base = composer::capability_efforts(true, &capability.effort_levels);
         let offered = composer::efforts_for_model(&base, listing.as_deref(), &view.model_id);
         let menu = composer::effort_menu(&offered, true);
