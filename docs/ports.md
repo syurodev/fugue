@@ -574,3 +574,55 @@ Changed: ADR 0013.
 Not carried over, with the vendors and features that need them: the Codex and agy accounts and their logins, the quota
 command of a vendor that has one (agy), extra accounts, `account_picker.go` (which account a team task runs on) and
 resuming team tasks when a quota reopens.
+
+## `internal/snapshot` and the turn diff of `internal/app` to `core/crates/snapshot` (FUG-622)
+
+The originals are `internal/snapshot` and, in `internal/app`, `vendor_turn_diff.go`, `vendor_turn_scan.go`,
+`vendor_turn_overlap.go` and `turn_baseline.go`. The vectors are written by
+`internal/snapshot/rust_parity_linux_test.go` (`testdata/parity.json`: trees, skips, changes and added
+lines of the same steps on a work tree) and `internal/app/rust_turn_parity_test.go` (`testdata/turns.json`:
+the `turn_diff` item, masking, the secret notice, baselines, overlap). The shadow repository layout, the
+limits, the deny list and the git commands that make and compare trees are the Go host's.
+
+Stricter than the Go host, or different:
+
+- No command on a shadow repository reads the system or global git configuration. Of the user's
+  configuration only the names of the global ignore and attributes files are asked for, included files
+  followed. The shadow configuration is written whole and
+  its repository is made without a template.
+- A git command that is dropped or over its time is killed with its process group.
+- A tracked directory replaced by a link, a tracked file replaced by a FIFO and an unreadable file each
+  make every Go snapshot of that directory fail. Here the link is recorded and what was below it leaves
+  the tree, the FIFO's file leaves the tree, and the unreadable file keeps its last content and is named
+  as skipped.
+- A tracked file that is now reached through a link leaves the tree, also when its content is the same.
+- The lock a killed `git fast-import` leaves on `refs/fugue/import-tmp` is cleared; the Go host keeps it,
+  and every later large snapshot fails.
+- Protected directories (the host's data directory and the shadow repositories) are never read, also
+  when a project holds them, and a project inside one is refused.
+- A file that crosses the size cap, or cannot be read, between the two snapshots of a turn is not
+  reported as added or deleted; the item is partial.
+- A turn takes a list of directories, worked on several at a time under one cap. Paths carry the
+  directory's label when it has one. A directory that cannot be recorded makes the item partial.
+- Maintenance keeps no records: it keeps the refs of the snapshots the process holds, drops the others,
+  repacks and prunes what changed, and removes a shadow repository whose project is gone or that was
+  idle for the retention. One over its size ceiling once packed is kept and reported. The Go host never
+  calls its `Maintain`.
+- What is ignored or hidden, what `partial` means and how damage is mended differ as
+  [ADR 0014](adr/0014-core-turn-snapshots-stricter.md) says.
+
+As in the Go host, a snapshot does not see into a directory that is a git repository of its own. The
+host records such a repository by passing it as one more directory, which `nested_repositories` finds.
+
+Not ported: restore, the tool and safety snapshots, the snapshot record store, the activity log and the
+porcelain reader, which only the native harness uses.
+
+Not hosted yet. The host has to: locate git and build one `Turns` over a `snapshots` directory of the data
+directory, with the data directory protected; pass canonical paths, the session's directory and the
+repositories inside it; call `warm` when a session starts, `begin` before a turn's input is delivered,
+`discard` when the delivery fails, `track` once the turn exists, `end` when it ends (recording the
+`turn_diff` item, then the notice, and that the scan was incomplete when `scan_incomplete` says so),
+logging what `left_out` names after `begin` and the `oversized` shadows of a clean-up,
+`baseline` for `ReadTurnBaseline` with a canonical path inside the session's directory, `release_session`
+when a session ends, and `maintain` at start and now and then.
+

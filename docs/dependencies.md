@@ -164,6 +164,22 @@ Not taken for `crates/shellrules` and `crates/workspace` (FUG-624):
 | `rcgen` | `=0.14.10` | MIT OR Apache-2.0 | Dev only: the certificate of the loopback TLS server in the tests of `crates/remoteimage`, so no private key is committed. Not the weeks-old 0.14.11 and 0.14.12 | pending `gate-change-approved` | FUG-620 |
 | `jiff` | `=1.1.1` | Unlicense OR MIT | The host time zone behind the clock labels of `crates/hostd` transcript rows (`std`, `tz-system`, `tzdb-zoneinfo` only: no bundled zone data). Already in the lock file through `rmcp`. Released 2026-12-09, no RustSec advisory. Compared: `chrono` (would be a second date library), reading `/etc/localtime` by hand | pending `gate-change-approved` | FUG-620 |
 
+`crates/snapshot` (FUG-622) declares no crate of its own: it uses the workspace's `tokio` (`process`
+for the git it runs), `rustix` (`fs`: no-follow opens and the walk of the work tree, the lock of a clean-up; `process`: process
+groups),
+`sha2` (the directory key), `futures`, `zeroize` and `regex` (`unicode-gencat`: the characters a notice
+escapes in a file name), and in tests `serde`, `serde_json` and `base64`.
+Pending `gate-change-approved` for these uses. Snapshots, diffs and added lines come from the installed
+`git`, as in the Go host. Not taken:
+
+- `gix` and `git2`: the trees, the diff and the line counts must be those of the Go host, on a shadow
+  repository either host reads; `git2` also brings the libgit2 C library under GPL-2.0 with a linking
+  exception, outside the allowed licences.
+- `similar` and `imara-diff`: they diff two texts, and git already diffs the two trees, without reading
+  an unchanged file.
+- `ignore` for the walk: `git ls-files` compares each file with the index, so an unchanged file is not
+  read.
+
 Not taken for `crates/urlpolicy` and `crates/transcript` (FUG-619), which declare no crate of their own
 beyond `regex`, the workspace's `tokio`, `tokio-util` and, in tests, `serde` and `serde_json`:
 

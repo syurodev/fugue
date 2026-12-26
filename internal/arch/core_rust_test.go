@@ -22,6 +22,7 @@ import (
 // secrets (fugue-secrets), secretstore (fugue-secretstore).
 // process (fugue-process), imagehdr (fugue-imagehdr), remoteimage (fugue-remoteimage),
 // login (fugue-login).
+// snapshot (fugue-snapshot).
 
 const (
 	coreRoot       = "core"
@@ -47,6 +48,7 @@ const (
 	coreImageHdr   = "imagehdr"
 	coreImageProxy = "remoteimage"
 	coreLogin      = "login"
+	coreSnapshot   = "snapshot"
 	coreFileLimit  = 400
 )
 
@@ -73,6 +75,7 @@ func coreCrateTable() map[string][]string {
 		coreMCPBridge:  {coreRPC, coreProto, corePlatform},
 		coreImageHdr:   {},
 		coreImageProxy: {corePlatform, coreURLPolicy, coreImageHdr},
+		coreSnapshot:   {corePlatform, coreTranscript, coreSecrets, coreWorkspace},
 	}
 }
 
