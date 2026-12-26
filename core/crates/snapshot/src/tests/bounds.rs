@@ -249,7 +249,7 @@ fn maintenance_reads_the_disk_off_the_async_workers() {
         let (turns, _) = fx.turns().await;
         turns.warm(&[Root::single(&fx.tree)]).await.unwrap();
         turns.maintain().await.unwrap();
-        let context = turns.store.context().await.unwrap();
+        let context = turns.store.context(&[]).await.unwrap();
         let dir = shadow(&fx.data, &fx.tree);
         let key = dir.file_name().unwrap().to_str().unwrap().to_owned();
         let (release, held) = std::sync::mpsc::channel::<()>();

@@ -129,13 +129,17 @@ impl Repo {
         Priming(&self.priming)
     }
 
-    /// Ends once the priming has had the repository for `limit`, counted from now or from when it
-    /// got it.
+    /// Ends once one priming has had the repository for `limit`, counted from now or from when it
+    /// got it. One that ends sooner is not waited out.
     pub(crate) async fn primed_for(&self, limit: Duration) {
         let mut priming = self.priming.subscribe();
-        // The sender lives as long as `self`.
-        let _ = priming.wait_for(|priming| *priming).await;
-        tokio::time::sleep(limit).await;
+        loop {
+            // The sender lives as long as `self`.
+            let _ = priming.wait_for(|priming| *priming).await;
+            if tokio::time::timeout(limit, priming.wait_for(|priming| !*priming)).await.is_err() {
+                return;
+            }
+        }
     }
 
     /// Waits for the repository and clears what a killed git left: one git at a time works on it,

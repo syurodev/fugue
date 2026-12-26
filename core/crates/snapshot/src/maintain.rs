@@ -107,7 +107,7 @@ impl Turns {
     /// One clean-up of every shadow repository.
     pub async fn maintain(&self) -> Result<MaintenanceReport> {
         let mut report = MaintenanceReport { expired: self.expire(), ..MaintenanceReport::default() };
-        let looked = timeout(self.store.limits().turn_cap, self.store.context()).await;
+        let looked = timeout(self.store.limits().turn_cap, self.store.context(&[])).await;
         let context = looked.map_err(|_| error::timed_out("the clean-up"))??;
         let entries = match std::fs::read_dir(self.store.dir()) {
             Ok(entries) => entries,

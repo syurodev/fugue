@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::error::{self, Result};
-use crate::exclude::Protected;
-use crate::git::{user_files, Availability, Git, HostEnv};
+use crate::exclude::{dot_links, Protected};
+use crate::git::{harmless, user_files, Availability, Git, HostEnv};
 use crate::limits::Limits;
 use crate::looks::{Look, Looks};
 #[cfg(test)]
@@ -61,23 +61,38 @@ impl Store {
         &self.looks
     }
 
-    /// The protected places as they are now: one that became a link is covered where it leads.
-    pub(crate) async fn protected(&self) -> Result<Arc<Protected>> {
+    /// The protected places as they are now, for snapshots of `roots`: one that became a link is
+    /// covered where it leads. The links of the home's dot entries are followed only when one of
+    /// `roots` is that home or holds it.
+    pub(crate) async fn protected(&self, roots: &[&Path]) -> Result<Arc<Protected>> {
         let (places, home) = (Arc::clone(&self.protected), self.env.home.clone());
-        self.looks.run(Look::Name, &self.dir, move || Arc::new(Protected::new(&places, home.as_deref()))).await
+        let named = self.looks.run(Look::Name, &self.dir, move || Protected::new(&places, home.as_deref()));
+        let mut protected = named.await?;
+        if let Some(home) = self.env.home.as_ref().filter(|_| protected.reaches_home(roots)) {
+            let at = home.clone();
+            protected.link(self.looks.run(Look::Links, home, move || dot_links(&at)).await?);
+        }
+        Ok(Arc::new(protected))
     }
 
     pub(crate) fn dir(&self) -> &Path {
         &self.dir
     }
 
-    /// What the commands of one call are given. The user's ignore file is looked up each time, as
-    /// the user may change it.
-    pub(crate) async fn context(&self) -> Result<Context> {
+    /// What the commands of one call on `roots` are given. The user's ignore file is looked up each
+    /// time, as the user may change it.
+    pub(crate) async fn context(&self, roots: &[&Path]) -> Result<Context> {
         let Some(program) = self.git.path.clone().filter(|_| self.git.reason.is_empty()) else {
             return Err(error::unavailable("git is unavailable"));
         };
         let (excludes, attributes) = user_files(&program, &self.env, self.limits.git_timeout).await;
+        // Off the async threads: a home or a rules file on a mount that does not answer would hold
+        // one.
+        let home = self.env.home.clone();
+        let looked = self.looks.run(Look::Name, &self.dir, move || {
+            (home.and_then(|home| std::fs::canonicalize(home).ok()), harmless(excludes), harmless(attributes))
+        });
+        let (home, excludes, attributes) = looked.await?;
         let git = Git {
             program,
             path: self.env.path.clone(),
@@ -87,9 +102,8 @@ impl Store {
             timeout: self.limits.git_timeout,
             held: None,
         };
-        let home = self.env.home.as_ref().and_then(|home| std::fs::canonicalize(home).ok());
         let baselines = Arc::default();
-        let (limits, protected) = (Arc::clone(&self.limits), self.protected().await?);
+        let (limits, protected) = (Arc::clone(&self.limits), self.protected(roots).await?);
         let looks = Arc::clone(&self.looks);
         Ok(Context { git, limits, protected, looks, home, baselines, check_within: None })
     }

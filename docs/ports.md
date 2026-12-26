@@ -908,7 +908,7 @@ with its item, its notice and the baselines before, after and when the session i
 | Need | Where |
 | --- | --- |
 | git, one engine over `<data>/snapshots` | Located once at start. Without a usable git the host runs and every turn says `unavailable` |
-| What is never read | The data directory, the socket and runtime directories, the places of credentials that `services/snapshots/credentials.rs` lists or a variable such as `GNUPGHOME` names, and for a session in the home directory or above it every dot entry at the top of the home |
+| What is never read | The data directory, the socket and runtime directories, the places of credentials that `services/snapshots/credentials.rs` lists or a variable such as `GNUPGHOME` names, and in the snapshot of the home directory, or of one above it, every dot entry at the top of the home; a repository inside is a directory of its own, recorded by its own rules |
 | Directories of a turn | The session's root as the workspace service validated it, and the repositories inside it from `nested_repositories` (2 s of the turn's 8 s; late means the root alone, and the item says `partial`) |
 | A session attaches (start, resume) | `warm` in the background; a turn that starts meanwhile waits 2 s for a directory that is being primed, then leaves it out |
 | Before a turn's input, and a vendor's own turn | `begin`, within the runtime's 10 s; the search and the engine share 8 s, so a slow directory is left out and the rest is recorded. A stop or a close ends the wait |

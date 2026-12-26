@@ -44,8 +44,6 @@ impl Turns {
     /// denied and the protected directories are not entered, and linked working trees and bare
     /// repositories are left out.
     pub async fn nested_repositories(&self, root: &Path, bounds: NestedBounds) -> Result<NestedRepositories> {
-        // A directory that used up a cap a moment ago is not walked again.
-        self.backoff().check(root, self.clock.now())?;
         let limits = self.store.limits();
         let entries = limits.max_files.saturating_mul(2);
         let bounds = Bounds { entries, depth: bounds.depth, repositories: bounds.repositories, refuse_special: false };
@@ -53,7 +51,7 @@ impl Turns {
         let cancel = Cancel::new();
         let stop = Arc::clone(&cancel.0);
         let search = async {
-            let protected = self.store.protected().await?;
+            let protected = self.store.protected(&[root]).await?;
             let named = root.to_path_buf();
             let walked = self.store.looks().run(Look::Search, root, move || {
                 let (_, real) = project_key(&named)?;

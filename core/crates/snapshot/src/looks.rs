@@ -26,6 +26,9 @@ pub(crate) enum Look {
     Search,
     /// The reads of a snapshot, which the repository lock orders already.
     Read,
+    /// Where the links of a home's dot entries lead: one that does not answer holds up the
+    /// snapshots of that home alone.
+    Links,
 }
 
 /// One directory: its turn, and since when the one who has it has had it.

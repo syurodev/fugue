@@ -153,7 +153,7 @@ pub(crate) struct Engine {
 
 impl Engine {
     pub(crate) async fn new(store: Store, tree: &Path) -> Self {
-        let context = store.context().await.unwrap();
+        let context = store.context(&[]).await.unwrap();
         let repo = store.repo(tree).unwrap();
         Self { context, repo, taken: AtomicU64::new(0) }
     }

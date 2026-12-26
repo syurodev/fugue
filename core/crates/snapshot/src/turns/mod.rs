@@ -161,9 +161,9 @@ impl Turns {
         Pin { id, session: session.to_owned(), created: self.clock.now(), roots: Vec::new(), missing: Vec::new(), holders: Vec::new() }
     }
 
-    /// What the commands of one call are given.
-    async fn context(&self) -> Result<Context> {
-        let mut context = self.store.context().await?;
+    /// What the commands of one call on `roots` are given.
+    async fn context(&self, roots: &[&Path]) -> Result<Context> {
+        let mut context = self.store.context(roots).await?;
         context.baselines = Arc::clone(&self.baselines);
         context.check_within = Some(self.store.limits().turn_cap / 4);
         Ok(context)
@@ -173,7 +173,8 @@ impl Turns {
     pub async fn warm(&self, roots: &[Root]) -> Result<()> {
         // Far longer than a turn's cap, as priming is what takes a large directory long.
         let deadline = Instant::now() + self.store.limits().turn_cap.saturating_mul(WARM_CAPS);
-        let mut context = timeout_at(deadline, self.context()).await.map_err(|_| error::timed_out("the priming"))??;
+        let paths: Vec<&Path> = roots.iter().map(|root| root.path.as_path()).collect();
+        let mut context = timeout_at(deadline, self.context(&paths)).await.map_err(|_| error::timed_out("the priming"))??;
         context.check_within = None;
         let (id, _pending) = self.new_id()?;
         let mut pin = self.pin(id, "");
@@ -198,7 +199,8 @@ impl Turns {
             return Err(error::invalid("a turn snapshot needs a session and a directory"));
         }
         let deadline = Instant::now() + left.min(self.store.limits().turn_cap);
-        let context = timeout_at(deadline, self.context()).await.map_err(|_| error::timed_out("the turn snapshot"))??;
+        let paths: Vec<&Path> = roots.iter().map(|root| root.path.as_path()).collect();
+        let context = timeout_at(deadline, self.context(&paths)).await.map_err(|_| error::timed_out("the turn snapshot"))??;
         let (id, _pending) = self.new_id()?;
         let mut pin = self.pin(id.clone(), session);
         let failure = self.capture_all(&context, roots, &mut pin, How::Turn(deadline)).await;
@@ -214,10 +216,6 @@ impl Turns {
         };
         drop(evicted);
         Ok(id)
-    }
-
-    pub(crate) fn backoff(&self) -> &Backoff {
-        &self.backoff
     }
 
     /// Releases the snapshot of a turn that never started.

@@ -137,7 +137,18 @@ impl Protected {
     /// It reads the file system.
     pub(crate) fn new(dirs: &[PathBuf], home: Option<&Path>) -> Self {
         let homes = home.map(|home| both(&[home.to_path_buf()])).unwrap_or_default();
-        Self { places: both(dirs), homes, linked: home.map(dot_links).unwrap_or_default() }
+        Self { places: both(dirs), homes, linked: Vec::new() }
+    }
+
+    /// Whether a snapshot of one of `roots` would hide anything of a home, so that the links of
+    /// its dot entries have to be followed.
+    pub(crate) fn reaches_home(&self, roots: &[&Path]) -> bool {
+        roots.iter().any(|root| self.homes_in(root).next().is_some())
+    }
+
+    /// Takes where the links of the home's dot entries lead, as [`dot_links`] read it.
+    pub(crate) fn link(&mut self, linked: Vec<PathBuf>) {
+        self.linked = linked;
     }
 
     /// Whether `path`, absolute, is one of the places or inside one.
@@ -193,8 +204,8 @@ fn both(dirs: &[PathBuf]) -> Vec<PathBuf> {
     all
 }
 
-/// The targets of the dot entries of `home` that are links.
-fn dot_links(home: &Path) -> Vec<PathBuf> {
+/// The targets of the dot entries of `home` that are links. It reads the file system.
+pub(crate) fn dot_links(home: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(home) else { return Vec::new() };
     let links = entries
         .filter_map(std::result::Result::ok)

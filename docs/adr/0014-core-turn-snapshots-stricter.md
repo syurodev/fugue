@@ -83,7 +83,7 @@ hostile input, and it can hold secrets that the user's git ignores. The Go host 
   place does not count.
 - A turn's start waits a quarter of its cap for a directory that is being primed, then leaves it out.
 - What reads a work tree runs off the async threads: at most one call per directory of each kind
-  (naming it, searching it, reading it) and 32 in all, so a mount that does not answer does not use
+  (naming it, searching it, reading it, following the dot links of a home) and 32 in all, so a mount that does not answer does not use
   up the threads that others need. A call that has been out for a whole cap makes the next of its
   kind fail without a wait.
 - The shadow repository of a project that is gone is removed only after seven days without use. A
@@ -114,14 +114,19 @@ The Go host records whatever its ignore rules leave, credentials included.
   `services/snapshots/credentials.rs` lists them. They are keys and keyrings, cloud, package and
   container registry logins, password stores, the files and transcripts of the vendor CLIs, browser
   profiles and shell histories, and on macOS the keychains and browser profiles under `Library`.
-- For a session in the home directory, or above it, no dot entry at the top of the home is recorded,
-  and nothing a link among them leads to. A project under such an entry that is a session's directory
-  itself, such as `~/.config/nvim`, is recorded, without the listed places.
+- For a session in the home directory, or above it, the snapshot of that directory records no dot
+  entry at the top of the home, and nothing below it that a link among them leads to. A repository
+  inside is a directory of its own, recorded by its own rules, also a file such a link names (a
+  `~/.tool-token` that leads into a repository of dot files). A project under a dot entry that is a
+  session's directory itself, such as `~/.config/nvim`, is recorded, without the listed places.
 - `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CLOUDSDK_CONFIG`, `GH_CONFIG_DIR` and `GNUPGHOME` are not read
   as a whole, so a session inside one gets no diff; where one of them is the home directory or holds
   it, only its known credential files are left out. Of the directory `XDG_CONFIG_HOME` names, the
   credential places are left out.
-- Links among the protected places are resolved at every call.
+- Links among the protected places are resolved at every call, those of the home's dot entries only
+  for a call on the home or above it. A link that does not answer stops the snapshots that need it: a
+  listed place every snapshot, since what it covers is then unknown, a dot link of the home those of
+  the home.
 - This is a list: a credential kept anywhere else in a session's directory, in a file its ignore rules
   do not cover, is recorded. The secret scan warns of those it recognises in added lines.
 - The clean-up runs. The Go host never calls it, so its shadow repositories only grow.

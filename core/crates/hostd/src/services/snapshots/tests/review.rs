@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::future::Future;
 use std::io::BufRead as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -9,6 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use fugue_platform::clock::FakeClock;
 use fugue_snapshot::BaselineStatus;
+use futures::FutureExt as _;
 
 use super::super::{credentials, host, FIRST_CLEAN_UP};
 use super::{git, write, Host, SESSION, TURN_CAP};
@@ -211,10 +213,93 @@ fn a_variable_moves_the_places_that_are_protected() {
     assert!(places.contains(&PathBuf::from("/h/me/.credentials.json")) && !places.contains(&PathBuf::from("/h/me")));
 }
 
-#[test]
-fn the_runtime_and_socket_directories_are_the_hosts_own() {
+#[tokio::test]
+async fn the_running_host_keeps_out_its_own_directories_and_hears_its_environment() {
+    let host = Host::start().await;
     let env = HashMap::from([(ENV_DATA_DIR, "/d"), (ENV_RUNTIME_DIR, "/run/u")]);
     let cfg = Config::from_env(|key| env.get(key).map(|value| (*value).to_owned())).unwrap();
-    let dirs = host::private_dirs(&cfg, Path::new("/s/fugue.sock"), Path::new("/run/u"));
-    assert!(dirs.contains(&PathBuf::from("/run/u/fugue")) && dirs.contains(&PathBuf::from("/s")), "{dirs:?}");
+    let built = host::setup(&cfg, Path::new("/d"), Path::new("/s/fugue.sock"), &host.snapshots.logger).unwrap();
+    let own = ["/run/u/fugue", "/s"].iter().all(|dir| built.private_dirs.contains(&PathBuf::from(dir)));
+    // The environment is not printed: it can hold secrets.
+    assert!(own && built.vars == std::env::vars_os().collect::<Vec<_>>(), "{:?}", built.private_dirs);
+}
+
+#[test]
+fn histories_and_the_secrets_of_tools_are_on_the_list() {
+    let places = credentials::places(Some(Path::new("/h")), &[]);
+    let names = [
+        ".codex/sessions",
+        ".codex/history.jsonl",
+        ".claude/history.jsonl",
+        ".config/rclone",
+        ".config/containers/auth.json",
+        ".config/sops/age",
+        ".terraform.d/credentials.tfrc.json",
+        ".m2/settings.xml",
+        ".gradle/gradle.properties",
+    ];
+    for name in names {
+        assert!(places.contains(&Path::new("/h").join(name)), "{name}");
+    }
+    // A variable that names the home keeps the same files of it out.
+    let vars = [("CLAUDE_CONFIG_DIR", "/m"), ("CODEX_HOME", "/m")].map(|(name, value)| (name.into(), value.into()));
+    let places = credentials::places(Some(Path::new("/m")), &vars);
+    for name in ["history.jsonl", "sessions"] {
+        assert!(places.contains(&Path::new("/m").join(name)), "{name}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_directory_that_is_left_alone_does_not_lose_the_repositories_inside_it() {
+    let (host, _lines) = hanging("repo", Duration::from_secs(2)).await;
+    let repo = host.dir.join("repo");
+    write(&repo.join("a.txt"), "one\n");
+    write(&repo.join("inner/b.txt"), "one\n");
+    git(&repo.join("inner"), &["init", "-q"]);
+    // The first turn waits out the cap; the next ones leave the slow directory out at once.
+    for turn in ["t-0", "t-1", "t-2"] {
+        let ended = host.turn(turn, &repo, || write(&repo.join("inner/b.txt"), &format!("{turn}\n"))).await;
+        let seen = (ended.metadata.status.as_str(), Host::listed(&ended));
+        assert_eq!(seen, ("partial", vec!["inner/b.txt".to_owned()]), "{turn}");
+    }
+}
+
+/// `what`, or a failure after a long real time: under a paused clock no timer of the runtime ends
+/// a wait that should have ended.
+async fn in_time<T>(what: impl Future<Output = T>) -> T {
+    let (done, waiting) = std::sync::mpsc::channel::<()>();
+    let late = tokio::task::spawn_blocking(move || waiting.recv_timeout(Duration::from_secs(20)));
+    tokio::select! {
+        biased;
+        out = what => {
+            drop(done);
+            out
+        }
+        _ = late => panic!("the wait did not end"),
+    }
+}
+
+// One thread: the paused clock needs it.
+#[tokio::test]
+async fn the_search_and_the_snapshot_of_a_start_share_one_deadline() {
+    let (host, lines) = hanging("repo", TURN_CAP).await;
+    let repo = host.dir.join("repo");
+    write(&repo.join("a.txt"), "one\n");
+    // While a blocking task is at work only the test moves the clock.
+    tokio::time::pause();
+    let (hold, held) = std::sync::mpsc::channel::<()>();
+    tokio::task::spawn_blocking(move || held.recv());
+    let mut begin = host.snapshots.begin(SESSION, &repo);
+    assert!((&mut begin).now_or_never().is_none());
+    // A quarter of the cap goes before the snapshot begins.
+    tokio::time::advance(TURN_CAP / 4).await;
+    tokio::select! {
+        biased;
+        _ = &mut begin => panic!("the start did not wait for git"),
+        () = entered(lines) => {}
+    }
+    tokio::time::advance(TURN_CAP / 4 * 3 + Duration::from_millis(2)).await;
+    assert!(in_time(begin).await.is_none());
+    drop(hold);
+    tokio::time::resume();
 }

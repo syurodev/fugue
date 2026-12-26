@@ -8,6 +8,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use fugue_transcript::{TURN_DIFF_COMPLETE, TURN_DIFF_PARTIAL};
+use futures::FutureExt as _;
+use tokio::time::timeout;
 
 use super::stubs::{config, files, Signal};
 use super::{chmod, git, held, shadow, turns, write, Fixture};
@@ -15,6 +17,7 @@ use crate::diff::{Change, ChangeKind};
 use crate::discover::NestedBounds;
 use crate::limits::Limits;
 use crate::looks::Look;
+use crate::repo::Repo;
 use crate::turns::{turn_diff_item, Root, TurnEnd, Turns};
 
 async fn turn(turns: &Turns, root: &Path, work: impl FnOnce()) -> TurnEnd {
@@ -202,6 +205,54 @@ async fn a_start_waits_for_a_priming_that_is_soon_done() {
     let (primed, id) = tokio::join!(priming, turns.begin("s", &roots));
     primed.unwrap();
     assert!(turns.left_out(&id.unwrap()).is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dot_link_that_does_not_answer_holds_up_the_home_only() {
+    let fx = Fixture::new();
+    write(&fx.tree, "a", "1\n");
+    write(&fx.home, "a", "1\n");
+    let (turns, _) = turns(fx.config(caps(Duration::from_secs(1))).await);
+    // As a dot link of the home that leads to a mount which hangs.
+    let out = turns.store.looks().hold(Look::Links, &fx.home).await.unwrap();
+    turns.begin("s", &fx.roots()).await.unwrap();
+    assert!(turns.begin("s", &[Root::single(&fx.home)]).await.is_err());
+    drop(out);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_priming_that_ended_is_not_waited_out() {
+    let repo = Repo::new("/no/tree".into(), "/no/shadow".into());
+    let mut waited = std::pin::pin!(repo.primed_for(Duration::from_secs(2)));
+    let priming = repo.priming();
+    assert!((&mut waited).now_or_never().is_none());
+    drop(priming);
+    assert!(timeout(Duration::from_secs(60), &mut waited).await.is_err());
+    // A later priming is waited for anew.
+    let _again = repo.priming();
+    timeout(Duration::from_secs(60), waited).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_readers_of_an_import_keep_the_turn_of_their_directory() {
+    let fx = Fixture::new();
+    // Each file fills a batch, more than the importer takes while git reads nothing.
+    for n in 0..8 {
+        std::fs::File::create(fx.tree.join(format!("big-{n}"))).unwrap().set_len(4 << 20).unwrap();
+    }
+    // It reads one byte, which the readers sent, so they are all started by then.
+    let arm = "*fast-import*) head -c 1 >/dev/null; echo >>\"$T/entered\"; exec sleep 30 ;;";
+    let (turns, _) = turns(config(&fx, Limits::default(), arm).await);
+    let entered = Signal::new(&fx.temp.0.join("entered"));
+    let roots = fx.roots();
+    let begin = turns.begin("s", &roots);
+    tokio::pin!(begin);
+    tokio::select! {
+        _ = &mut begin => panic!("the import ended"),
+        () = entered.wait(1) => {}
+    }
+    let second = timeout(Duration::from_millis(100), turns.store.looks().hold(Look::Read, &fx.tree)).await;
+    assert!(second.is_err(), "a second read of the directory may start beside the readers");
 }
 
 #[tokio::test]

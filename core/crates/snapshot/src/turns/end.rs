@@ -145,7 +145,10 @@ impl Turns {
         });
         let deadline = Instant::now() + self.store.limits().turn_cap;
         let context = match &taken {
-            Some(_) => timeout_at(deadline, self.context()).await.ok().and_then(Result::ok),
+            Some((pin, _)) => {
+                let paths: Vec<&Path> = pin.roots.iter().map(|started| started.repo.work_tree.as_path()).collect();
+                timeout_at(deadline, self.context(&paths)).await.ok().and_then(Result::ok)
+            }
             None => None,
         };
         let mut out = match (&taken, &context) {
