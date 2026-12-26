@@ -44,9 +44,12 @@ trial unless it says otherwise.
 - **A turn the CLI started by itself names no duration in its footer.** It is known from its first output
   on (47 ms were named for a turn of 1.4 s), and the earlier `requesting` status is no sure sign of a new
   turn, as a turn that runs sends it too.
-- **The start-of-turn copy of a file is looked up by name**, so a file that is gone answers `none` and not
-  `workspace.file_not_found`; the path is confined to the root as before. Neither host keeps a copy of a
-  file a turn deleted, and here such a turn also drops what an earlier turn kept of it.
+- **The start-of-turn copy of a file is looked up by name**, so a file that is gone is not refused with
+  `workspace.file_not_found`; the path is confined to the root as before. The answer is what is kept, and
+  `none` when nothing is. Neither host keeps a copy for a deletion, and here a turn whose snapshots saw the
+  file deleted also drops what an earlier turn kept of it. A file removed between turns, or in a turn
+  without snapshots, still answers with the copy of the last turn that changed it, which is what the call
+  is defined to give.
 - **A log line of an approval names the tool only when it is one of the CLI's own**, from a list, or is a
   question. Other names, those of MCP tools for one, are chosen outside Fugue and may hold anything. The Go
   host's Claude relay writes no such line, and its Codex relay names the method.

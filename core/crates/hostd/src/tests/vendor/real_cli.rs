@@ -145,6 +145,13 @@ async fn a_log_line_names_the_tool_and_never_one_that_could_carry_text() {
     }
     // A question is the CLI's own tool, whatever its summary says.
     host.ask(question("ask-4", false)).await;
+    // A card can be up before its line is written. The last line written means all of them are.
+    let written = async {
+        while !(host.log().contains("approval answered") && host.log().contains("tool_name=AskUserQuestion")) {
+            tokio::task::yield_now().await;
+        }
+    };
+    assert!(tokio::time::timeout(Duration::from_secs(30), written).await.is_ok(), "{}", host.log());
     let log = host.log();
     assert!(log.contains("approval relayed") && log.contains("method=can_use_tool tool_name=Bash"), "{log}");
     assert!(log.contains("approval answered"), "{log}");

@@ -265,7 +265,11 @@ impl VendorSessions {
         if let Some(live) = self.live(session) {
             live.request_close(CloseReason::UserRequest);
             live.wait().await;
-            return Ok(());
+            // A failure recorded before the close was asked for may have left it detached.
+            return match self.transcripts.records().snapshot(session).await {
+                Ok(info) if info.state == "detached" => self.close_stopped(info).await,
+                _ => Ok(()),
+            };
         }
         // As the Go host: of an unreadable session only the code is told.
         let info = self.transcripts.records().snapshot(session).await.map_err(|err| public(&safe(&err)))?;

@@ -147,3 +147,41 @@ async fn a_message_the_vendor_took_and_the_host_cannot_record_answers_unknown() 
         host.stop().await;
     }
 }
+
+/// A close the user asked for is answered as done, so it is stored as theirs also when one of its
+/// writes fails: a session left detached would offer a resume of what they closed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_requested_close_with_a_failed_write_is_still_their_close() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    host.report_handle(&session).await;
+    let trigger = "CREATE TEMP TRIGGER no_mode BEFORE UPDATE OF permission_mode ON vendor_sessions
+                   WHEN NEW.permission_mode='plan' BEGIN SELECT RAISE(ABORT, 'arranged'); END";
+    run_sql(&host, trigger.to_owned()).await;
+    *host.vendor.mode.lock().unwrap() = "plan".to_owned();
+    assert!(host.service.close_command("close-1", &session).await.unwrap());
+    assert!(host.log().contains("vendor session actor stopped"), "the write did not fail: {}", host.log());
+    let row = host.transcripts.records().snapshot(&session).await.unwrap();
+    assert_eq!((row.state.as_str(), row.close_reason.as_str()), ("closed", "user_request"));
+    assert!(!host.journal(&session).await.iter().any(|event| event.metadata.state == "detached"));
+    host.stop().await;
+}
+
+/// A mode the vendor changed and the actor has not stored yet is stored also when the session ends
+/// through a failed write: a resume sets the stored one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mode_the_vendor_changed_is_stored_when_a_failed_write_ends_the_session() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    host.send("send-1", &session, "hello").await.unwrap();
+    let trigger = "CREATE TEMP TRIGGER unreadable AFTER INSERT ON vendor_transcript_items WHEN NEW.item_id='said-1'
+                   BEGIN UPDATE vendor_transcript_items SET metadata='\"x\"' WHERE item_id=NEW.item_id; END";
+    run_sql(&host, trigger.to_owned()).await;
+    // Changed with no frame that says so: only the end of the session reads it.
+    *host.vendor.mode.lock().unwrap() = "plan".to_owned();
+    host.vendor.emit(said(&session));
+    ends_recorded(&host, &session).await;
+    let stored = host.transcripts.records().snapshot(&session).await.unwrap().permission_mode;
+    assert_eq!(stored, "plan");
+    host.stop().await;
+}
