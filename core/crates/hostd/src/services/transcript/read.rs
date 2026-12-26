@@ -20,6 +20,7 @@ use fugue_vendorstore::{refusal_of, Refusal, StoredItem};
 use super::cache::{Verdict, ViewKey};
 use super::content::{self, View};
 use super::encode::encode;
+use super::rows::show_cut_off;
 use super::{item_error, locked_meanwhile, session_error, wire, wire_detail, wire_rows, Transcripts};
 use crate::errors::rpc_error;
 use crate::services::Core;
@@ -180,7 +181,8 @@ impl Transcripts {
         // The row's view is built from the unmasked content; the detail text is the same
         // redaction without the shortening.
         let view = content::item_view(content.clone(), Kind::parse(&stored.kind), self.mask.as_ref());
-        let item = wire_rows::row_item(&stored, Some(view), false)?;
+        let mut item = wire_rows::row_item(&stored, Some(view), false)?;
+        show_cut_off(&row.state, std::slice::from_mut(&mut item));
         let mut masked = content;
         content::redact(&mut masked, self.mask.as_ref());
         let (text, input) = content::detail_fields(masked);

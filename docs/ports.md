@@ -111,6 +111,9 @@ reading is the part of Go's `net/url` the policy uses, ported with it.
 Changed:
 
 - Differences in behaviour are in ADR 0010.
+- A turn's footer is of the lead alone: it stands under the lead's last message, and a subagent's messages and calls,
+  the decisions recorded after the lead's last message and the notices of a resume or of a vendor's exit count in none of
+  its parts. The Go host takes the turn's last message and all of its items (FUG-665).
 - A fold of rows that read, edit, create or delete files counts distinct files, and says "1 file" for one; the Go host
   counts rows, so an edit, which is a call and its change, counts twice. A model in angle brackets (`<synthetic>`) is not
   named in a turn's footer (FUG-660, ADR 0018).
@@ -727,6 +730,10 @@ Differences from the Go host:
   Go host steers into whatever runs when its turn comes, stopped or not.
 - A steered message the vendor took is stored as a row of that turn, as a sent one is; the Go host stores none. A message
   cancelled from the vendor's queue afterwards keeps its row (FUG-660, ADR 0018).
+- A request of a subagent the session knows and that still runs is asked of the user with or without a turn, and is bound
+  to that run, not to a turn. One of a run that ended is refused, and one of a run the CLI never announced is asked
+  in the lead's running turn only (FUG-665, ADR 0018). The Go host refuses every request of a vendor while no turn is active.
+- Every request the relay refuses writes one log line that says why, with nothing of the request.
 - A turn that the stop of the host cuts off ends `unknown`, also when the stop of the vendor's process was proved, so the
   banner says that it may not have finished. The close of the Go host records `interrupted` for a proved stop (FUG-666).
 - A tool call still pending or running when its process is gone (close, exit, failure, stop of the host, at the start of
@@ -735,6 +742,8 @@ Differences from the Go host:
   resume refused after its vendor started (a close asked meanwhile, or the host stopping) has no actor and settles nothing
   itself: a call the store still shows as running there is settled by the next resume. The Go host leaves the calls
   running (FUG-660, ADR 0018).
+- A detached or closed session has no process, so its rows and subagents show as unknown what the store still keeps
+  running for a process whose stop is not proved. The store is not written. The Go host shows it running (FUG-665).
 - As in the Go host, a session stays `ready` while a turn the vendor started by itself runs.
 - As in the Go host, the row of a user message does not name its attachments: the stored item has the field, nothing fills
   it, and neither the row view nor the desktop has a place for it (FUG-660, left).

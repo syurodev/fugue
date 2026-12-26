@@ -135,3 +135,80 @@ async fn a_queued_item_event_loses_a_view_masked_before_a_value_changed() {
     assert!(!event.view.is_set());
     host.stop().await;
 }
+
+/// What a subagent was told to do stands in the item's sealed content: it survives the store, and
+/// every read masks it.
+#[tokio::test]
+async fn a_subagents_prompt_is_stored_sealed_and_read_masked() {
+    const PROMPT: &str = "type hunter2, then wait";
+    let host = Host::start().await;
+    let at = host.turn().await;
+    let item = |id: &str, prompt: String| fugue_transcript::Item {
+        id: id.to_owned(),
+        session_id: "s".to_owned(),
+        turn_id: "t".to_owned(),
+        kind: Kind::Subagent,
+        content: Some(fugue_transcript::Content::Subagent(fugue_transcript::SubagentContent {
+            name: "Agent".to_owned(),
+            description: "slow job".to_owned(),
+            prompt,
+            ..Default::default()
+        })),
+        metadata: Some(fugue_transcript::Metadata::Subagent(fugue_transcript::SubagentMetadata {
+            status: "running".to_owned(),
+            task_id: id.to_owned(),
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
+    host.service.record_item("s", at, &item("run", PROMPT.to_owned()), b"{}").await.unwrap();
+    for file in fs::read_dir(&host.dir).unwrap() {
+        let path = file.unwrap().path();
+        if path.is_file() {
+            let bytes = fs::read(&path).unwrap();
+            assert!(!bytes.windows(9).any(|window| window == b"then wait"), "{} holds the prompt", path.display());
+        }
+    }
+    let stored = host.service.store.stored_item("s", "run").await.unwrap();
+    let plain = host.service.store.open_payload("s", &stored.payload_id).await.unwrap();
+    assert!(String::from_utf8_lossy(plain.reveal()).contains(PROMPT), "the prompt is not kept as written");
+
+    let runs = host.service.subagents("s", 0).await.unwrap();
+    let whole = host.service.item("s", "run").await.unwrap();
+    let inside = pb::TranscriptSubagentRowsRequest { session_id: "s".to_owned(), subagent_item_id: "run".to_owned(), ..Default::default() };
+    let inside = host.service.subagent_rows(&inside).await.unwrap();
+    assert!(holds(&runs, "type [redacted], then wait") && !holds(&runs, "hunter2"));
+    assert!(holds(&whole, "type [redacted], then wait") && !holds(&whole, "hunter2"));
+    assert!(holds(&inside, "type [redacted], then wait") && !holds(&inside, "hunter2"));
+
+    // Too long for one payload: it is cut like any other long field.
+    let at = host.service.store.snapshot("s").await.unwrap().last_sequence;
+    let long = "p".repeat(fugue_vault::sealing::MAX_PAYLOAD_PLAINTEXT_BYTES + 1);
+    host.service.record_item("s", at, &item("long", long), b"{}").await.unwrap();
+    assert!(host.service.store.stored_item("s", "long").await.unwrap().metadata.content_truncated);
+    host.stop().await;
+}
+
+/// A decision a subagent's request got late stands in an older turn: what streams is still of the
+/// turn that started last, and the older one keeps its footer (FUG-665).
+#[tokio::test]
+async fn what_streams_is_not_of_the_turn_a_late_decision_stands_in() {
+    let host = Host::start().await;
+    let mut at = host.turn().await;
+    let started = StoreEvent { turn_id: "u".to_owned(), ..StoreEvent::new("VendorTurnStarted") };
+    let said = ItemMetadata { model: "model-1".to_owned(), ..ItemMetadata::default() };
+    let items = [("said", "t", "assistant_message", said), ("asked", "u", "user_message", ItemMetadata::default())];
+    let late = ("decided", "t", "approval", ItemMetadata { decision: "allow".to_owned(), ..ItemMetadata::default() });
+    for (id, turn, kind, metadata) in items.into_iter().chain([late]) {
+        if id == "asked" {
+            at = host.service.store.append("s", at, started.clone()).await.unwrap();
+        }
+        let item = Item { id: id.to_owned(), turn_id: turn.to_owned(), kind: kind.to_owned(), metadata, ..Item::default() };
+        let event = StoreEvent { item: Some(item), ..StoreEvent::new("TranscriptItemRecorded") };
+        at = host.service.store.append("s", at, event).await.unwrap();
+    }
+    host.service.stream_item("s", "draft", 0, ViewKind::Text, Kind::AssistantMessage, "a draft");
+    let rows = host.service.rows(&rows_request()).await.unwrap();
+    assert!(holds(&rows, "a draft") && holds(&rows, "model-1"), "the older turn lost its footer");
+    host.stop().await;
+}

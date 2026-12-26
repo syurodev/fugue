@@ -173,6 +173,47 @@ async fn a_secret_written_with_an_escape_never_leaves_the_host() {
     host.stop().await;
 }
 
+/// The host ended while a command and a background subagent ran and could not prove that they are
+/// gone, so the store keeps them running. A session without a process shows neither so (FUG-665).
+#[tokio::test]
+async fn a_session_without_a_process_shows_nothing_as_running() {
+    let host = Host::start().await;
+    let mut at = host.turn().await;
+    for (id, kind, task) in [("call", Kind::ToolCall, ""), ("run", Kind::Subagent, "task")] {
+        let metadata = ItemMetadata {
+            tool: "Bash".to_owned(),
+            status: "running".to_owned(),
+            task_id: task.to_owned(),
+            background: kind == Kind::Subagent,
+            ..Default::default()
+        };
+        let item = Item { id: id.to_owned(), turn_id: "t".to_owned(), kind: kind.as_str().to_owned(), metadata, ..Item::default() };
+        at =
+            host.service.store.append("s", at, StoreEvent { item: Some(item), ..StoreEvent::new("TranscriptItemRecorded") }).await.unwrap();
+    }
+    let read = async |fallback| {
+        let rows = host.service.rows(&rows_request()).await.unwrap();
+        let running = rows.items.iter().filter(|item| item.spec.as_option().is_some_and(|spec| spec.running)).count();
+        let groups = rows.rows.iter().filter(|row| row.group.as_option().is_some_and(|group| group.running)).count();
+        let runs = host.service.subagents("s", fallback).await.unwrap();
+        (running, groups, runs.active_count)
+    };
+    assert_eq!(read(0).await, (2, 1, 1));
+    for (event, state, proof) in [("VendorSessionStateChanged", "detached", ""), ("VendorSessionClosed", "closed", "unknown")] {
+        let change = StoreEvent { state: state.to_owned(), stop_proof: proof.to_owned(), ..StoreEvent::new(event) };
+        at = host.service.store.append("s", at, change).await.unwrap();
+        assert_eq!(read(1).await, (0, 0, 0), "{state}");
+        let inside =
+            pb::TranscriptSubagentRowsRequest { session_id: "s".to_owned(), subagent_item_id: "run".to_owned(), ..Default::default() };
+        let inside = host.service.subagent_rows(&inside).await.unwrap();
+        assert!(!inside.rows.iter().any(|row| row.active), "{state}");
+    }
+    // The store is not written: only the proof of the stop settles the runs.
+    let stored = host.service.store.stored_item("s", "call").await.unwrap();
+    assert_eq!(stored.metadata.status, "running");
+    host.stop().await;
+}
+
 #[tokio::test]
 async fn a_locked_vault_gives_metadata_only() {
     let host = Host::start().await;

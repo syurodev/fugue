@@ -71,6 +71,13 @@ while IFS= read -r line; do
       say '{"type":"control_request","request_id":"cli-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}'
       say '{"type":"control_cancel_request","request_id":"cli-1"}' ;;
     hang | twice | answers-late) ;;
+    # A subagent in the background that asks once the lead's turn is over.
+    subagent)
+      say '{"type":"assistant","uuid":"a1","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_a","name":"Agent","input":{"description":"slow job","prompt":"wait, then list","subagent_type":"general-purpose"}}]}}'
+      say '{"type":"system","subtype":"task_started","task_id":"agent-1","tool_use_id":"toolu_a","description":"slow job","is_backgrounded":true}'
+      say '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_a","content":"launched"}]},"tool_use_result":{"isAsync":true,"status":"async_launched","agentId":"agent-1"}}'
+      result
+      say '{"type":"control_request","request_id":"cli-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"toolu_1","agent_id":"agent-1","input":{"command":"ls"}}}' ;;
     # A command that runs until it is interrupted. As the real CLI, this does not heed the end of
     # its input meanwhile.
     tool)
@@ -98,6 +105,10 @@ while IFS= read -r line; do
       result ;;
     esac ;;
   *'"type":"control_response"'*)
+    if [ "$scenario" = subagent ]; then
+      respond success ''
+      say '{"type":"system","subtype":"task_notification","task_id":"agent-1","tool_use_id":"toolu_a","status":"completed","summary":"listed"}'
+    fi
     case "$scenario" in ask | ask-edits | ask-edits-left)
       # The mode is left again as soon as the grant is read.
       if [ "$scenario" = ask-edits-left ]; then

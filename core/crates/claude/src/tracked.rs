@@ -47,6 +47,10 @@ impl<V> Recent<V> {
         self.map.get_mut(key).map(|(value, _)| value)
     }
 
+    pub(crate) fn has(&self, key: &str) -> bool {
+        self.map.contains_key(key)
+    }
+
     pub(crate) fn take(&mut self, key: &str) -> Option<V> {
         let (value, size) = self.map.remove(key)?;
         self.bytes -= size;
@@ -77,7 +81,7 @@ impl<V> Recent<V> {
 fn size(item: &Item) -> usize {
     match &item.content {
         Some(Content::ToolCall(c)) => c.title.len() + c.input.len() + c.output.len(),
-        Some(Content::Subagent(c)) => c.name.len() + c.description.len() + c.result.len(),
+        Some(Content::Subagent(c)) => c.name.len() + c.description.len() + c.result.len() + c.prompt.len(),
         Some(Content::Plan(c)) => c.steps.iter().map(String::len).sum(),
         _ => 0,
     }
