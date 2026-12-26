@@ -114,6 +114,14 @@ impl Work {
         Some(Held(Box::new((gate, turn, thread, change))))
     }
 
+    /// The change lane of a workspace nobody was told of yet, for the thread that makes it, which
+    /// counts as one that changes already. `None` if the ID is not new after all.
+    pub(super) fn claim(&self, id: &str) -> Option<Held> {
+        let gate = self.gate(id);
+        let turn = Arc::clone(&gate.lanes[Lane::Change as usize]).try_acquire_owned().ok()?;
+        Some(Held(Box::new((gate, turn))))
+    }
+
     /// [`Work::hold`] that does not wait, for the lanes that write nothing.
     pub(super) fn try_hold(&self, id: &str, lane: Lane) -> Option<Held> {
         let gate = self.gate(id);
@@ -160,12 +168,14 @@ impl Work {
 pub(super) struct Table {
     store: Arc<Store>,
     runtime: Handle,
+    /// [`STORE_WAIT`]; shorter in a test.
+    wait: Duration,
 }
 
 impl Table {
     /// Called in the async runtime.
     pub(super) fn new(store: &Arc<Store>) -> Self {
-        Self { store: Arc::clone(store), runtime: Handle::current() }
+        Self { store: Arc::clone(store), runtime: Handle::current(), wait: STORE_WAIT }
     }
 }
 
@@ -184,7 +194,7 @@ impl Records for Table {
                 }
                 Ok(step(db))
             }));
-            match tokio::time::timeout(STORE_WAIT, &mut call).await {
+            match tokio::time::timeout(self.wait, &mut call).await {
                 Ok(done) => Some(done),
                 Err(_) if !claimed.swap(true, Ordering::AcqRel) => None,
                 Err(_) => Some(call.await),
@@ -247,8 +257,47 @@ impl<V> Drop for Running<'_, V> {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::DirBuilderExt;
+
+    use fugue_platform::clock::SystemClock;
+    use fugue_platform::ids::{OsRandom, UuidV7};
+
     use super::*;
     use crate::services::dedup::fingerprint;
+
+    #[tokio::test]
+    async fn a_step_whose_caller_gave_up_never_runs() {
+        let dir = std::env::temp_dir().join(format!("fugue-hostd-ws-step-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        let ids = UuidV7::new(Arc::new(SystemClock), Arc::new(OsRandom));
+        let store = Arc::new(Store::open(&dir, &SystemClock, &ids).unwrap());
+        // The storage thread is busy until released.
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let mut holder = Box::pin(store.call(move |_| {
+            let _released = released.recv();
+            Ok(())
+        }));
+        assert!(futures::poll!(&mut holder).is_pending());
+
+        // No time at all: the step has not started when the caller looks.
+        let table = Table { wait: Duration::ZERO, ..Table::new(&store) };
+        let ran = Arc::new(AtomicBool::new(false));
+        let told = Arc::clone(&ran);
+        let step = move |_: &Connection| {
+            told.store(true, Ordering::Release);
+            Ok(())
+        };
+        assert!(tokio::task::spawn_blocking(move || table.run(step)).await.unwrap().is_err());
+
+        drop(release);
+        holder.await.unwrap();
+        // The thread is past the step that was given up.
+        store.call(|_| Ok(())).await.unwrap();
+        assert!(!ran.load(Ordering::Acquire));
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_command_runs_once_and_its_id_serves_one_request() {

@@ -65,12 +65,16 @@ impl WorkspaceHost {
     }
 
     pub(super) async fn create(self: Arc<Self>, caller: Caller, req: pb::CreateWorkspaceRequest) -> RpcResult<pb::CreateWorkspaceResponse> {
-        // The new workspace has no lock yet, and no other call knows it.
+        // Creates run one at a time, so that a file system that hangs holds one thread of them.
         let (host, db) = (Arc::clone(&self), Table::new(&self.store));
         let workspace = self
             .work
             .run("", Lane::Change, self.wait, move || {
-                let created = host.model.create(&db, &req.name, &[]).map_err(refused)?;
+                let id = host.model.new_workspace_id().map_err(refused)?;
+                // Others can see the workspace once it is recorded: what they do to it waits until
+                // it is announced.
+                let _new = host.work.claim(id.as_str()).ok_or_else(|| said(Code::Internal, "workspace operation failed"))?;
+                let created = host.model.create_as(&db, id, &req.name, &[]).map_err(refused)?;
                 let answer = host.answer(&db, caller, &created);
                 host.changed("created", &created);
                 answer

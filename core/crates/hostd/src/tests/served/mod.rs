@@ -157,6 +157,7 @@ impl Host {
             user_home: dir.join("home"),
             data_dir: dir.join("data"),
             runtime_dir: dir.join("run"),
+            private_dirs: Vec::new(),
             clock: Arc::clone(&clock),
             ids: Arc::new(Sequence::new("workspace")),
             wait: workspace::WAIT,

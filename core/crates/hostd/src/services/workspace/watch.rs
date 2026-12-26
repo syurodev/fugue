@@ -31,9 +31,6 @@ pub(super) struct Watch {
     /// The workspaces as they were last read, so that a root that was removed stops being
     /// watched. A deleted one is not here.
     granted: Mutex<HashMap<String, Arc<Workspace>>>,
-    /// The connections that closed, and the files this host saved, both waiting to be taken in.
-    closed: Mutex<Vec<String>>,
-    saved: Mutex<Vec<OpenFileRef>>,
     pub(super) signal: Arc<Signal>,
 }
 
@@ -44,8 +41,6 @@ impl Watch {
             index: FileIndex::new(),
             searched: Mutex::new(None),
             granted: Mutex::new(HashMap::new()),
-            closed: Mutex::new(Vec::new()),
-            saved: Mutex::new(Vec::new()),
             signal: Arc::new(Signal::default()),
         }
     }
@@ -67,28 +62,25 @@ impl Watch {
         lock(&self.granted).get(id).cloned()
     }
 
-    /// Does not block.
+    /// Drops what the connection had open. Does not wait for any file.
     pub(super) fn disconnected(&self, conn: ConnectionId) {
-        lock(&self.closed).push(conn.0.to_string());
+        lock(&self.open).drop_owner(&conn.0.to_string());
         self.signal.wake.notify_one();
     }
 
-    /// Drops what closed connections had open and what no root grants any more, and takes in the
-    /// saves.
+    /// Drops what no root grants any more.
     pub(super) fn settle(&self, open: &mut OpenFiles) {
-        std::mem::take(&mut *lock(&self.closed)).iter().for_each(|owner| open.drop_owner(owner));
         for id in open.workspaces() {
             match self.seen(&id) {
                 Some(workspace) => open.retain_roots(&workspace),
                 None => open.drop_workspace(&id),
             }
         }
-        std::mem::take(&mut *lock(&self.saved)).iter().for_each(|file| open.saved(file));
     }
 
     /// This host saved `file`. Does not wait for any look.
     pub(super) fn saved(&self, file: OpenFileRef) {
-        lock(&self.saved).push(file);
+        lock(&self.open).saved(&file);
         self.index.clear();
         self.signal.wake.notify_one();
     }
@@ -129,8 +121,8 @@ pub(super) fn clean(path: &str) -> String {
 }
 
 impl WorkspaceHost {
-    /// Replaces the set of files one window of this connection has open. The files of a workspace
-    /// that does not answer are not watched.
+    /// Replaces the set of files one window of this connection has open. Of a workspace that does
+    /// not answer, the files that are watched already stay so, and the others are left out.
     pub(super) async fn set_open_files(
         self: Arc<Self>,
         caller: Caller,
@@ -162,9 +154,10 @@ impl WorkspaceHost {
                 None => drop(silent.insert(id.clone())),
             }
         }
-        files.retain(|file| !silent.contains(&file.workspace_id));
+        let mut unread: Vec<OpenFileRef>;
+        (unread, files) = files.into_iter().partition(|file| silent.contains(&file.workspace_id));
         // Each workspace's files are read in its own lane: one that does not answer takes no place
-        // of another, and only its files are left out.
+        // of another, and only its files stay unread.
         let known = Arc::new(lock(&self.watch.open).known());
         let reads = workspaces.into_iter().map(|workspace| {
             let named: Vec<OpenFileRef> = files.iter().filter(|file| file.workspace_id == workspace.id).cloned().collect();
@@ -176,15 +169,18 @@ impl WorkspaceHost {
                     (host.probe)(&workspace.id);
                     OpenFiles::plan(&host.model, std::slice::from_ref(&workspace), &named, &known)
                 };
-                work.try_run(&id, Lane::Files, wait, read).await
+                let read = work.try_run(&id, Lane::Files, wait, read).await;
+                (id, read)
             }
         });
         let mut plan = Plan::default();
-        for read in futures::future::join_all(reads).await {
-            if let Some(read) = read? {
-                plan.add(read.map_err(refused)?);
+        for (id, read) in futures::future::join_all(reads).await {
+            match read? {
+                Some(read) => plan.add(read.map_err(refused)?),
+                None => unread.extend(files.iter().filter(|file| file.workspace_id == id).cloned()),
             }
         }
+        unread.into_iter().for_each(|file| plan.keep(file));
         // All is read before anything is taken in: a caller that goes away leaves no half of it.
         let owner = caller.conn.0.to_string();
         let mut open = lock(&self.watch.open);

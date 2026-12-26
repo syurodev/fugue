@@ -3,6 +3,7 @@
 use std::fs;
 
 use super::super::work::Lane;
+use super::gate::ANY;
 use super::*;
 
 const SILENT: &str = "the files of the workspace did not answer in time";
@@ -228,4 +229,70 @@ async fn files_of_a_workspace_that_hangs_are_left_out_of_a_set_and_no_other_is()
     };
     tokio::time::timeout(Duration::from_secs(2), all_free).await.unwrap();
     assert_eq!(set.await.unwrap().unwrap().watched, 1);
+}
+
+#[tokio::test]
+async fn a_set_sent_again_keeps_what_was_watched_of_a_workspace_that_hangs() {
+    let fx = Fixture::waiting("kept", Duration::from_secs(3));
+    let caller = fx.connect(1);
+    let (one, two) = fx.two(caller).await;
+    // No look runs, so that only the calls below touch the files.
+    fx.host.stop_looking().await;
+    fs::write(fx.dir.join("other/g"), "3").unwrap();
+    let send = |request| Arc::clone(&fx.host).set_open_files(caller, request);
+    assert_eq!(send(open(&[&one, &two])).await.unwrap().watched, 2);
+    let mut new = open(&[&two]).files.remove(0);
+    new.path = "g".to_owned();
+
+    // Its configuration does not answer, and then its files.
+    for pass in [0, 1] {
+        let mut request = open(&[&one, &two]);
+        request.files.push(new.clone());
+        let mut stuck = fx.hang.arm(&two.id, pass);
+        let sent = tokio::spawn(send(request));
+        stuck.reached().await;
+        // The file that is new is left out, and the one that was watched stays.
+        assert_eq!(sent.await.unwrap().unwrap().watched, 2, "{pass}");
+        drop(stuck);
+        fx.host.work.run(&two.id, Lane::Change, BOUND, || ()).await.unwrap();
+    }
+
+    // One that the window closed goes, whether its workspace answers or not.
+    let mut request = open(&[&one]);
+    request.files.push(new);
+    let mut stuck = fx.hang.arm(&two.id, 0);
+    let sent = tokio::spawn(send(request));
+    stuck.reached().await;
+    assert_eq!(sent.await.unwrap().unwrap().watched, 1);
+}
+
+#[tokio::test]
+async fn a_new_workspace_is_announced_before_anything_done_to_it() {
+    let fx = Fixture::new("create-delete");
+    let caller = fx.connect(1);
+    let mut events = fx.subscribe(WORKSPACES).await;
+    // The second touch is the load of the workspace once it is recorded.
+    let mut stuck = fx.hang.arm(ANY, 1);
+    let request = pb::CreateWorkspaceRequest { name: "w".to_owned(), ..Default::default() };
+    let create = tokio::spawn(Arc::clone(&fx.host).create(caller, request));
+    stuck.reached().await;
+
+    let id = fx.host.ids().await.unwrap().remove(0);
+    let request = pb::DeleteWorkspaceRequest {
+        id: id.clone(),
+        expected_hash: hash(&fs::read(fx.config_path(&id)).unwrap()),
+        confirm_name: "w".to_owned(),
+        ..Default::default()
+    };
+    let mut delete = tokio::spawn(Arc::clone(&fx.host).delete(caller, request));
+    // It waits: there is nothing yet that it could be announced after.
+    assert!(tokio::time::timeout(Duration::from_millis(500), &mut delete).await.is_err());
+
+    drop(stuck);
+    create.await.unwrap().unwrap();
+    delete.await.unwrap().unwrap();
+    for kind in ["created", "deleted"] {
+        let (heard, summary) = next(&mut events).await;
+        assert_eq!((heard, &summary["id"]), (kind, &serde_json::json!(id)));
+    }
 }

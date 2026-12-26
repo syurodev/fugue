@@ -8,6 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::format::FileStamp;
 use super::look::{Found, Fresh, Look, Looked, Place, Plan, Watched};
@@ -94,6 +95,7 @@ impl OpenFiles {
             return Err(too_many());
         }
         let mut plan = Plan { ordered: Vec::new(), fresh: HashMap::new() };
+        let unreadable: Arc<[PathBuf]> = service.unreadable_paths().cloned().collect();
         for file in files {
             let Some(workspace) = workspaces.iter().find(|w| w.id == file.workspace_id) else {
                 return Err(Error::new(Kind::NotFound, "workspace not found"));
@@ -113,7 +115,7 @@ impl OpenFiles {
                 }
                 Err(err) => return Err(err),
             }
-            let place = Place { root: PathBuf::from(&root.path), names, unreadable: service.unreadable_dirs() };
+            let place = Place { root: PathBuf::from(&root.path), names, unreadable: Arc::clone(&unreadable) };
             let seen = (!known.contains(file)).then(|| {
                 let resolved = place.resolve();
                 let found = place.found(resolved.as_ref().map(|(place, _)| place), true);
@@ -128,7 +130,8 @@ impl OpenFiles {
 
     /// Takes a read set in and returns how many of its files are watched.
     pub fn apply_set(&mut self, owner: &str, window: &str, plan: Plan) -> Result<usize> {
-        let Plan { ordered, fresh } = plan;
+        let Plan { mut ordered, fresh } = plan;
+        ordered.retain(|file| fresh.contains_key(file) || self.watched.contains_key(file));
         let key = (owner.to_owned(), window.to_owned());
         let count = ordered.len();
         let union: BTreeSet<&OpenFileRef> = self.sets.iter().filter(|(k, _)| **k != key).flat_map(|(_, set)| set).chain(&ordered).collect();

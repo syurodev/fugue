@@ -174,15 +174,21 @@ Differences from the Go host:
 - The open files are also looked at every two seconds while one is open, so a lost notification costs a late event.
   That look compares size and time, as in Go: a write that keeps both is seen through its notification only.
   Notifications that are reported lost make every file be read again, at most once a second.
+- Each workspace has a watcher of its own, used by the thread that looks at it, so a directory that hangs stops the
+  events of its own workspace only. At most 16 have one at a time; the others are only looked at every two seconds.
 - The file system work of a call runs on a blocking thread, never on the storage thread: one call at a time loads or
   changes a workspace, and four file calls of it run beside each other. When the files do not answer in 30 seconds (two
   minutes for a delete) the caller gets `deadline_exceeded`; the thread cannot be stopped, finishes when the file system
   answers, and publishes what it changed. A list waits 5 seconds and then gives that workspace as it was last read, or
-  leaves it out if this host never read it; `SetOpenFiles` leaves its files out. There are 32 such threads: that many
+  leaves it out if this host never read it; `SetOpenFiles` keeps those of its files that are watched already and
+  leaves the others out. There are 32 such threads: that many
   stuck at once would hold up every workspace. The Go host waits with no bound.
 - The lists of Quick open have no watcher of their own: they follow the watched directories and the saves of this host,
   and can otherwise be up to 30 seconds old. A search nobody waits for any more stops.
-- Files of the runtime directory are not read through a root above it.
+- What is Fugue's own in the runtime directory (`<runtime>/fugue`, the whole `fugue-<uid>` directory when
+  `XDG_RUNTIME_DIR` is not set, and the directory of the host's socket) is not read, listed, searched or watched
+  through any root. The rest of the runtime directory is as in Go: nothing writes it and no local file is shown from
+  it.
 - An edit of `fugue.toml` taken back by hand, or a rejection whose record was not saved, leaves later changes possible:
   the stored hash follows the file again. The Go host keeps the stale hash and refuses every change.
 - A change whose record cannot be saved puts the accepted copy back. A process that dies between the two writes still

@@ -2,6 +2,9 @@
 //! crate. Only what concerns an open file is kept, so what is kept is bounded by the open files
 //! and a storm of changes elsewhere costs a lookup each.
 //!
+//! Each workspace has a watcher of its own: a watcher adds its watches on one thread, so one that
+//! hangs on a directory hears nothing more.
+//!
 //! Callers: `watch` and `look`.
 
 use std::collections::{HashMap, HashSet};
@@ -11,7 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use notify::event::{AccessKind, AccessMode, ModifyKind};
 use notify::{Config, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 
 use super::lock;
 
@@ -103,23 +106,46 @@ pub(super) fn identity(path: &Path) -> Option<(u64, u64)> {
     Some((found.dev(), found.ino()))
 }
 
-/// The watcher and the directories it watches, by device and inode.
+/// The most watchers at once, each an inotify instance and a thread: a user has few instances,
+/// and other programs need theirs. The workspaces beyond are only polled.
+const MAX_WATCHERS: usize = 16;
+
+/// The watchers there may still be.
+#[derive(Clone)]
+pub(super) struct Places(Arc<Semaphore>);
+
+impl Places {
+    fn of(count: usize) -> Self {
+        Self(Arc::new(Semaphore::new(count)))
+    }
+}
+
+impl Default for Places {
+    fn default() -> Self {
+        Self::of(MAX_WATCHERS)
+    }
+}
+
+/// The watcher of one workspace and the directories it watches, by device and inode. Watching is
+/// a system call on a path: only the thread that looks at the workspace calls [`Watches::follow`].
 #[derive(Default)]
 pub(super) struct Watches {
-    watcher: Option<RecommendedWatcher>,
+    watcher: Option<(RecommendedWatcher, OwnedSemaphorePermit)>,
     directories: HashMap<PathBuf, (u64, u64)>,
 }
 
 impl Watches {
     /// Watches exactly `wanted`, and again a directory that was replaced: one with another
     /// identity, or one of `dead`, since a new directory can get the identity of the removed one.
-    /// Returns whether a watch was added. A directory that cannot be watched is left to the
-    /// safety poll.
+    /// Returns the directories a watch was added to. One that cannot be watched is left to the
+    /// safety poll. `before` is called ahead of each watch that is added.
     pub(super) fn follow(
         &mut self,
         wanted: &HashMap<PathBuf, (u64, u64)>,
         dead: &HashSet<PathBuf>,
         signal: &Arc<Signal>,
+        places: &Places,
+        before: &dyn Fn(),
     ) -> HashSet<PathBuf> {
         if wanted.is_empty() {
             *self = Self::default();
@@ -128,10 +154,11 @@ impl Watches {
         if self.watcher.is_none() {
             let heard = Arc::clone(signal);
             let config = Config::default().with_follow_symlinks(false);
-            self.watcher = RecommendedWatcher::new(move |event| heard.record(event), config).ok();
+            let place = Arc::clone(&places.0).try_acquire_owned().ok();
+            self.watcher = place.and_then(|place| Some((RecommendedWatcher::new(move |event| heard.record(event), config).ok()?, place)));
             self.directories.clear();
         }
-        let Some(watcher) = &mut self.watcher else {
+        let Some((watcher, _)) = &mut self.watcher else {
             return HashSet::new();
         };
         self.directories.retain(|path, seen| {
@@ -144,7 +171,11 @@ impl Watches {
         });
         let mut added = HashSet::new();
         for (path, found) in wanted {
-            if !self.directories.contains_key(path) && watcher.watch(path, RecursiveMode::NonRecursive).is_ok() {
+            if self.directories.contains_key(path) {
+                continue;
+            }
+            before();
+            if watcher.watch(path, RecursiveMode::NonRecursive).is_ok() {
                 self.directories.insert(path.clone(), *found);
                 added.insert(path.clone());
             }
@@ -157,10 +188,15 @@ impl Watches {
         self.directories.keys().cloned().collect()
     }
 
+    #[cfg(test)]
+    pub(super) fn has_watcher(&self) -> bool {
+        self.watcher.is_some()
+    }
+
     /// Stops hearing while every directory still counts as watched, as a watcher that failed.
     #[cfg(test)]
     pub(super) fn deafen(&mut self) {
-        if let Some(watcher) = &mut self.watcher {
+        if let Some((watcher, _)) = &mut self.watcher {
             self.directories.keys().for_each(|path| assert!(watcher.unwatch(path).is_ok()));
         }
     }

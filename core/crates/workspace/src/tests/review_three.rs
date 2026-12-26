@@ -4,33 +4,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use fugue_storage::rusqlite::Connection;
 
-use super::{spec, Fixture};
+use super::Fixture;
 use crate::config::{validate_config, Tier};
 use crate::files::{FileIndex, OpenFileRef, OpenFiles};
 use crate::{Error, Kind, Records, Result};
-
-#[test]
-fn the_runtime_directory_is_not_read_through_a_root_above_it() {
-    let fx = Fixture::new();
-    fx.tmp.file("run/secret-socket-token", "hunter2");
-    fx.tmp.file("plain", "x");
-    // A root that holds the runtime directory.
-    let ws = fx.service.create(&fx.db, "w", &[spec("all", &fx.tmp.0, "ro")]).unwrap();
-
-    let denied = |kind: Option<Kind>| assert_eq!(kind, Some(Kind::PathDenied));
-    denied(fx.service.read_file(&ws, "", "run/secret-socket-token", 0, 0).err().map(|e| e.kind));
-    denied(fx.service.list_dir(&ws, "", "run").err().map(|e| e.kind));
-    denied(fx.service.hash_file(&ws, "", "run/secret-socket-token").err().map(|e| e.kind));
-    denied(fx.service.read_local_file(&ws, "", "run/secret-socket-token", 0, 0).err().map(|e| e.kind));
-    denied(fx.service.write_file(&ws, "", "run/secret-socket-token", "0", "y").err().map(|e| e.kind));
-    let found = FileIndex::new().find(&fx.service, &ws, "secret-socket", 0).unwrap();
-    assert!(found.matches.is_empty());
-    // Nothing of it is watched either.
-    let file = OpenFileRef { workspace_id: ws.id.clone(), root_name: "all".to_owned(), path: "run/secret-socket-token".to_owned() };
-    let mut open = OpenFiles::new();
-    let refused = open.set(&fx.service, std::slice::from_ref(&ws), "c", "w", std::slice::from_ref(&file)).err();
-    denied(refused.map(|e| e.kind));
-}
 
 #[test]
 fn deleting_a_workspace_that_is_not_there_says_not_found() {
@@ -141,15 +118,6 @@ fn an_error_does_not_print_the_key_it_is_about() {
     let typed = b"\"password = sample-value-123\" = 1\n";
     let error = validate_config(Tier::Workspace, typed).err().unwrap();
     assert!(!format!("{error:?} {error}").contains("sample-value-123"));
-}
-
-#[test]
-fn a_root_below_the_runtime_directory_is_not_searched() {
-    let fx = Fixture::new();
-    fx.tmp.file("run/sub/secret-socket-token", "x");
-    let ws = fx.service.create(&fx.db, "w", &[spec("sub", &fx.tmp.0.join("run/sub"), "ro")]).unwrap();
-    let found = FileIndex::new().find(&fx.service, &ws, "", 0).unwrap();
-    assert!(found.matches.is_empty());
 }
 
 #[test]

@@ -29,7 +29,7 @@ mod workspacemd;
 pub use error::{Error, Kind, Result};
 pub use paths::Paths;
 pub use root::{validate_root_access, validate_root_name, Access, Root, RootSpec};
-pub use service::{Probe, Record, Records, Removal, Workspace, Workspaces};
+pub use service::{NewId, Probe, Record, Records, Removal, Workspace, Workspaces};
 pub use shell::{evaluate_shell, is_shell_allowed, resolve_env_tag, ShellEval};
 pub use workspacemd::workspace_md;
 

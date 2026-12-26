@@ -56,17 +56,36 @@ fn a_directory_that_was_removed_is_watched_again_though_it_looks_the_same() {
     signal.listen_for(HashSet::new(), HashSet::from([dir.clone()]));
     let wanted = HashMap::from([(dir.clone(), identity(&dir).unwrap())]);
     let mut watches = Watches::default();
-    assert!(!watches.follow(&wanted, &HashSet::new(), &signal).is_empty());
-    assert!(watches.follow(&wanted, &HashSet::new(), &signal).is_empty());
+    let places = Places::default();
+    let mut follow = |wanted: &_, dead: &_| watches.follow(wanted, dead, &signal, &places, &|| {});
+    assert!(!follow(&wanted, &HashSet::new()).is_empty());
+    assert!(follow(&wanted, &HashSet::new()).is_empty());
 
     signal.record(event(EventKind::Remove(RemoveKind::Folder), dir.to_str().unwrap()));
     let dead = signal.take().replaced;
     // The same identity, as a directory made again may have.
-    assert!(!watches.follow(&wanted, &dead, &signal).is_empty());
-    assert_eq!(watches.watched(), HashSet::from([dir.clone()]));
+    assert!(!follow(&wanted, &dead).is_empty());
 
     // Another identity is another directory, whatever was reported.
     let other = HashMap::from([(dir.clone(), (0, 0))]);
-    assert!(!watches.follow(&other, &HashSet::new(), &signal).is_empty());
+    assert!(!follow(&other, &HashSet::new()).is_empty());
+    assert_eq!(watches.watched(), HashSet::from([dir.clone()]));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_watchers_are_bounded_and_one_given_up_makes_room() {
+    let dir = std::env::temp_dir().join(format!("fugue-hostd-notice-places-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir(&dir).unwrap();
+    let signal = Arc::new(Signal::default());
+    let wanted = HashMap::from([(dir.clone(), identity(&dir).unwrap())]);
+    let places = Places::of(1);
+    let follow = |watches: &mut Watches, wanted: &_| watches.follow(wanted, &HashSet::new(), &signal, &places, &|| {});
+    let (mut first, mut second) = (Watches::default(), Watches::default());
+    assert_eq!(follow(&mut first, &wanted).len(), 1);
+    assert!(follow(&mut second, &wanted).is_empty() && !second.has_watcher());
+    follow(&mut first, &HashMap::new());
+    assert_eq!(follow(&mut second, &wanted).len(), 1);
     let _ = fs::remove_dir_all(&dir);
 }

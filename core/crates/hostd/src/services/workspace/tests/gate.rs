@@ -7,6 +7,9 @@ use tokio::sync::oneshot;
 use super::super::lock;
 use super::BOUND;
 
+/// Stands for a workspace whose ID is not known yet.
+pub(crate) const ANY: &str = "*";
+
 /// A file system that does not answer: the next thread that touches the files of a workspace
 /// stops until its [`Stuck`] is dropped.
 #[derive(Default)]
@@ -43,7 +46,7 @@ impl Hang {
     pub(crate) fn touched(&self, id: &str) {
         let arm = {
             let mut arms = lock(&self.0);
-            match arms.iter().position(|arm| arm.id == id) {
+            match arms.iter().position(|arm| arm.id == id || arm.id == ANY) {
                 Some(at) if arms[at].pass == 0 => Some(arms.remove(at)),
                 Some(at) => {
                     arms[at].pass -= 1;

@@ -62,6 +62,8 @@ pub(crate) struct Setup {
     pub(crate) user_home: PathBuf,
     pub(crate) data_dir: PathBuf,
     pub(crate) runtime_dir: PathBuf,
+    /// Never read through a root: see [`fugue_workspace::Paths::keep_unread`].
+    pub(crate) private_dirs: Vec<PathBuf>,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) ids: Arc<dyn IdGenerator>,
     /// How long a call waits for the files of its workspace: [`WAIT`].
@@ -109,8 +111,11 @@ impl WorkspaceHost {
         state: Arc<HostState>,
         report: impl Fn(&'static str, &Error) + Send + Sync + 'static,
     ) -> Result<Arc<Self>, Error> {
-        let paths =
+        let mut paths =
             Paths::resolve(setup.fugue_home.as_deref(), &setup.user_home, &setup.data_dir, &setup.runtime_dir).map_err(Error::from)?;
+        for dir in &setup.private_dirs {
+            paths.keep_unread(dir).map_err(Error::from)?;
+        }
         let model = Workspaces::new(paths, &setup.user_home, setup.clock, setup.ids, setup.policy_changed);
         let model = Arc::new(model.probed_by(Arc::clone(&setup.probe)));
         let tasks = std::num::NonZeroUsize::MIN;

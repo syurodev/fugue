@@ -74,6 +74,9 @@ pub struct FileIndex {
     /// Lower only in tests.
     max_files: Option<usize>,
     max_entries: Option<usize>,
+    /// Run with the root between a walk and the keeping of its list.
+    #[cfg(test)]
+    walked: Option<fn(&FileIndex, &str)>,
 }
 
 impl FileIndex {
@@ -89,6 +92,11 @@ impl FileIndex {
     #[cfg(test)]
     pub(crate) fn with_max_entries(max: usize) -> Self {
         Self { max_entries: Some(max), ..Self::default() }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_walked(walked: fn(&Self, &str)) -> Self {
+        Self { walked: Some(walked), ..Self::default() }
     }
 
     /// Drops the lists of the roots that hold `dir`.
@@ -174,6 +182,10 @@ impl FileIndex {
             self.dropped.load(Ordering::Relaxed)
         };
         let list = Arc::new(self.build(service, root, exclude, stop)?);
+        #[cfg(test)]
+        if let Some(walked) = self.walked {
+            walked(self, root);
+        }
         let mut entries = self.entries();
         // A directory may have changed while it was walked.
         if self.dropped.load(Ordering::Relaxed) == dropped {

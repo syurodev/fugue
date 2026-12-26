@@ -129,7 +129,7 @@ async fn a_closed_connection_and_a_removed_root_stop_being_watched() {
 
     open(first).await.unwrap();
     fx.close(first);
-    look(&fx, &mut looker, true).await;
+    // At once: nothing waits for a look, so nothing piles up while none runs.
     assert!(!watching(&fx));
     // A set that lands after its connection closed is not kept.
     let _ = open(first).await;
@@ -221,6 +221,22 @@ async fn of_two_saves_over_one_version_one_wins_and_a_retry_writes_nothing() {
     let again = write(command, content).await.unwrap();
     assert_eq!(again.version, won.version);
     assert_eq!(fs::read_to_string(&file).unwrap(), "later");
+}
+
+#[tokio::test]
+async fn a_save_marks_its_file_at_once() {
+    let fx = Fixture::new("save-mark");
+    let caller = fx.connect(1);
+    let workspace = fx.with_repo(caller).await;
+    fs::write(fx.repo().join("a"), "0").unwrap();
+    fx.host.stop_looking().await;
+    Arc::clone(&fx.host).set_open_files(caller, files(&workspace, "w1", &["a"])).await.unwrap();
+    let mut looker = Looker::default();
+    look(&fx, &mut looker, false).await;
+    assert!(lock(&fx.host.watch.open).due(|_| true).is_empty());
+    Arc::clone(&fx.host).write_file(caller, save(&workspace, "c1", &hash(b"0"), "1")).await.unwrap();
+    // No step has run: nothing is queued for one.
+    assert_eq!(lock(&fx.host.watch.open).due(|_| true).len(), 1);
 }
 
 #[tokio::test]
@@ -321,4 +337,21 @@ async fn the_host_stops_with_files_watched() {
     fx.host.close(BOUND).await.unwrap();
     assert_eq!(fx.host.supervisor.running(), 0);
     fx.store.close(BOUND).await.unwrap();
+}
+
+#[tokio::test]
+async fn what_the_host_keeps_unread_is_not_read_through_a_root_that_holds_it() {
+    let fx = Fixture::new("kept-dir");
+    let caller = fx.connect(1);
+    let workspace = fx.with_repo(caller).await;
+    fs::create_dir(fx.repo().join("kept")).unwrap();
+    fs::write(fx.repo().join("kept/token"), "hunter2").unwrap();
+    let request = pb::ReadWorkspaceFileRequest {
+        workspace_id: workspace.id.clone(),
+        root_name: "repo".to_owned(),
+        path: "kept/token".to_owned(),
+        ..Default::default()
+    };
+    let refused = Arc::clone(&fx.host).read_file(caller, request).await.unwrap_err();
+    assert_eq!(refused.message(), "workspace path is not allowed");
 }

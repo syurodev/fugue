@@ -56,6 +56,15 @@ pub type PolicyChanged = Arc<dyn Fn(&str) + Send + Sync>;
 /// stand for a file system that does not answer.
 pub type Probe = Arc<dyn Fn(&str) + Send + Sync>;
 
+/// The ID of a workspace that is about to be made, which only this crate can make.
+pub struct NewId(String);
+
+impl NewId {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 /// The workspaces of one host.
 pub struct Workspaces {
     pub(crate) paths: Paths,
@@ -111,13 +120,23 @@ impl Workspaces {
         fsys::replace(std::os::fd::AsFd::as_fd(&dir), name.as_ref(), content, 0o600, &self.new_id()?).map_err(|_| failed())
     }
 
+    /// For [`Workspaces::create_as`]: a host can take what it holds for a workspace before the
+    /// workspace can be seen.
+    pub fn new_workspace_id(&self) -> Result<NewId> {
+        self.new_id().map(NewId)
+    }
+
     /// Creates the directory of a new workspace, its `fugue.toml`, the accepted copy and the
     /// record.
     pub fn create(&self, db: &impl Records, name: &str, specs: &[RootSpec]) -> Result<Workspace> {
+        self.create_as(db, self.new_workspace_id()?, name, specs)
+    }
+
+    /// [`Workspaces::create`] under an ID made beforehand.
+    pub fn create_as(&self, db: &impl Records, NewId(id): NewId, name: &str, specs: &[RootSpec]) -> Result<Workspace> {
         if name.is_empty() || !config::is_printable_name(name) {
             return Err(Error::new(Kind::RootInvalid, "a workspace name must have 1 to 200 printable characters and no '`'"));
         }
-        let id = self.new_id()?;
         let roots = self.validate_all(specs)?;
         let content = initial_toml(name, &roots)?;
         // Refuses, among others, a name that holds a secret, before anything is made.

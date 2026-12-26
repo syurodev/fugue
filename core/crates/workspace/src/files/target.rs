@@ -51,6 +51,7 @@ impl Workspaces {
         // The workspaces may be moved out of the Fugue home.
         [&self.paths.runtime_dir, &self.paths.data_dir, &self.paths.fugue_home, &self.paths.workspaces_dir]
             .into_iter()
+            .chain(&self.paths.private_dirs)
             .filter_map(|dir| fsys::path_identity(dir))
             .collect()
     }
@@ -62,12 +63,17 @@ impl Workspaces {
         dirs
     }
 
-    /// The data and runtime directories.
-    pub(super) fn unreadable_dirs(&self) -> Vec<Identity> {
-        [&self.paths.data_dir, &self.paths.runtime_dir].into_iter().filter_map(|dir| fsys::path_identity(dir)).collect()
+    /// The data directory and what else is Fugue's own, not the whole runtime directory: it holds
+    /// other programs' files too, such as mounted shares.
+    pub(super) fn unreadable_paths(&self) -> impl Iterator<Item = &PathBuf> {
+        std::iter::once(&self.paths.data_dir).chain(&self.paths.private_dirs)
     }
 
-    /// Nothing of the data or runtime directory is ever read through a root that holds it.
+    pub(super) fn unreadable_dirs(&self) -> Vec<Identity> {
+        self.unreadable_paths().filter_map(|dir| fsys::path_identity(dir)).collect()
+    }
+
+    /// Nothing of those is ever read through a root that holds it.
     pub(super) fn readable(&self, place: &Place) -> Result<()> {
         if !place.identified() || place.passes_through(&self.unreadable_dirs()) {
             return Err(Error::new(Kind::PathDenied, "the path is inside a Fugue directory"));

@@ -107,6 +107,7 @@ async fn open_transcripts(
 fn open_workspaces(
     cfg: &Config,
     data_dir: &Path,
+    socket_path: &Path,
     store: &Arc<Store>,
     hub: &Arc<EventHub>,
     state: &Arc<HostState>,
@@ -126,6 +127,7 @@ fn open_workspaces(
         fugue_home: std::env::var("SYNX_FUGUE_HOME").ok(),
         user_home,
         data_dir: data_dir.to_owned(),
+        private_dirs: cfg.private_dirs(socket_path, &runtime_dir),
         runtime_dir,
         clock,
         ids,
@@ -174,7 +176,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         env,
     };
     let accounts = accounts::open(ports).map_err(|e| format!("open the vendor accounts: {e}"))?;
-    let workspaces = open_workspaces(&cfg, &data_dir, &store, &hub, &state, &logger)?;
+    let workspaces = open_workspaces(&cfg, &data_dir, &socket_path, &store, &hub, &state, &logger)?;
     let app_state = AppState::open(Arc::clone(&store), Arc::clone(&hub), Arc::new(SystemClock))
         .map_err(|e| format!("register the app state topic: {e}"))?;
     let hf = HostFile {

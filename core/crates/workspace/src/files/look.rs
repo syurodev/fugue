@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use super::format::FileStamp;
 use super::read::FILE_READ_MAX_BYTES;
@@ -18,8 +19,8 @@ pub(super) type State = Option<(u64, i64)>;
 pub(super) struct Place {
     pub root: PathBuf,
     pub names: Vec<std::ffi::OsString>,
-    /// The data and runtime directories, which no look goes through.
-    pub unreadable: Vec<Identity>,
+    /// The directories no look goes through, identified at each look: one may be made later.
+    pub unreadable: Arc<[PathBuf]>,
 }
 
 /// What a look found.
@@ -39,7 +40,8 @@ impl Place {
     /// The file as the links inside its root resolve it, never outside the root.
     pub fn resolve(&self) -> Option<(fsys::Place, PathBuf)> {
         let place = fsys::walk(&self.root, self.names.clone()).ok()?;
-        if !place.identified() || place.passes_through(&self.unreadable) {
+        let unreadable: Vec<Identity> = self.unreadable.iter().filter_map(|dir| fsys::path_identity(dir)).collect();
+        if !place.identified() || place.passes_through(&unreadable) {
             return None;
         }
         let resolved = self.root.join(place.relative());
@@ -130,6 +132,14 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// A file of the set that was not read, its workspace not answering: it stays in the set if it
+    /// is watched already, and is left out otherwise.
+    pub fn keep(&mut self, file: OpenFileRef) {
+        if !self.ordered.contains(&file) {
+            self.ordered.push(file);
+        }
+    }
+
     /// Adds what was read for other files of the same set, those of another workspace.
     pub fn add(&mut self, other: Self) {
         self.ordered.extend(other.ordered);

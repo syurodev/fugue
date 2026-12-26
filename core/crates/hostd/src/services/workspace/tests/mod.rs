@@ -70,6 +70,7 @@ impl Fixture {
             user_home: dir.join("home"),
             data_dir: dir.join("data"),
             runtime_dir: dir.join("run"),
+            private_dirs: vec![dir.join("repo/kept")],
             clock,
             ids,
             wait,
