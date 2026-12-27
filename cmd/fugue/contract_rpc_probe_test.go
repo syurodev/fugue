@@ -65,6 +65,8 @@ type rustProbe struct {
 	pid   int
 	lines chan string
 	done  chan error
+	// The probe ends when this closes, as it does when the test binary ends without its cleanups.
+	stdin io.Closer
 }
 
 func startRustProbe(t *testing.T, bin string) *rustProbe {
@@ -73,10 +75,14 @@ func startRustProbe(t *testing.T, bin string) *rustProbe {
 	cmd := procCommand(t, bin)
 	cmd.Env = append(os.Environ(), "FUGUE_PROBE_SOCKET="+sock)
 	cmd.Stderr = os.Stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatalf("stdin pipe: %v", err)
+	}
 	out, started := pipeStdout(t, cmd)
 	process := startProc(t, cmd)
 	started()
-	p := &rustProbe{sock: sock, pid: cmd.Process.Pid, lines: make(chan string, 4), done: make(chan error, 1)}
+	p := &rustProbe{sock: sock, pid: cmd.Process.Pid, lines: make(chan string, 4), done: make(chan error, 1), stdin: stdin}
 	supervise.Go(t.Context(), "test.rpc-probe-wait", func(context.Context) error {
 		scanner := bufio.NewScanner(out)
 		for scanner.Scan() {
