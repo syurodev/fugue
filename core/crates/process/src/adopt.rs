@@ -22,7 +22,9 @@ pub use other::{adopt_orphans, kill_adopted, reap_adopted};
 pub(crate) use other::{descends, kill_marked, mark};
 
 #[cfg(all(test, target_os = "linux"))]
-use linux::{climb, listed_children, may_kill, spared};
+use crate::environ::spared;
+#[cfg(all(test, target_os = "linux"))]
+use linux::{climb, listed_children, may_kill, Kill};
 
 #[cfg(not(target_os = "linux"))]
 mod other {
@@ -47,32 +49,32 @@ mod other {
         None
     }
 
-    pub(crate) fn kill_marked(_mark: &str) -> bool {
+    #[allow(clippy::unused_async)]
+    pub(crate) async fn kill_marked(_mark: &str) -> bool {
         true
     }
 }
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use std::fs::{self, File};
-    use std::io::{self, Read};
+    use std::fs;
+    use std::io;
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use fugue_platform::children::{self, ended, stat, Own, Stat, OWN_MARK};
+    use fugue_platform::children::{self, ended, stat, Own, Stat};
     use rustix::process::{getpid, set_child_subreaper, waitid, Pid, WaitId, WaitIdOptions};
     use tokio::signal::unix::{signal, SignalKind};
     use tokio::sync::Notify;
 
+    use crate::environ::{marked, spared};
     use crate::signal::{signal_verified, Sig};
     use crate::table::Claim;
 
     static ADOPTING: AtomicBool = AtomicBool::new(false);
 
-    /// How much of an environment is searched for a mark. One behind it is not found.
-    const MAX_ENVIRON: u64 = 4 << 20;
     /// Steps up a parent chain, and new starts of a chain that changed under the walk.
     const DEPTH: usize = 4096;
     const TRIES: usize = 16;
@@ -83,6 +85,8 @@ mod linux {
     /// Nothing to kill for this long, over more than one read, ends the kill: a process that
     /// hands itself on can be missed by a read.
     const SETTLE: Duration = Duration::from_millis(20);
+    /// Between two reads of a stop.
+    const PAUSE: Duration = Duration::from_millis(1);
 
     fn me() -> i32 {
         getpid().as_raw_nonzero().get()
@@ -205,86 +209,98 @@ mod linux {
         beside && now.is_ok_and(|now| now.start == start)
     }
 
-    /// Whether the environment at `file` says that one of this host's own commands left the
-    /// process, and no vendor's run did: with both marks the vendor's wins.
-    pub(crate) fn spared(file: &Path, host: &str) -> bool {
-        let (own, tree) = (format!("{OWN_MARK}={host}"), format!("{}={host}", super::MARK));
-        let (mut owned, mut vendors) = (false, false);
-        each_entry(file, |held| {
-            owned |= held == own.as_bytes();
-            vendors |= held.starts_with(tree.as_bytes());
-        });
-        owned && !vendors
+    /// One kill of the children of this process that `picks` names, and then of what they leave
+    /// to it, a read at a time. A listed child is never one of them, and nothing that is not a
+    /// child is signalled.
+    pub(crate) struct Kill {
+        pub(crate) deadline: Instant,
+        /// The last read that found something going on, and the reads since.
+        pub(crate) since: Instant,
+        pub(crate) quiet: u32,
+        /// The last read that found one to kill.
+        pub(crate) seen: Option<Instant>,
     }
 
-    /// Kills the children of this process that `picks` names, and then what they leave to it,
-    /// until none is seen for [`SETTLE`]. A listed child is never one of them, and nothing that
-    /// is not a child is signalled. `false`: some were still there after [`KILL_WAIT`], or spawns
-    /// under way kept it from looking.
-    fn kill_children(picks: impl Fn(i32) -> bool) -> bool {
-        let deadline = Instant::now() + KILL_WAIT;
-        let (mut since, mut quiet) = (Instant::now(), 0);
-        while Instant::now() < deadline {
-            let active = children::between_spawns(SPAWN_WAIT, |own| {
-                // The kernel's own list is short: a read of it is over before one generation of
-                // what hands itself on.
-                let listed = listed_children(Path::new("/proc")).unwrap_or_else(|| pids().collect());
-                let mut active = false;
-                for pid in listed {
-                    // One that is gone or ended by now may have handed itself on.
-                    let Ok(now) = stat(pid) else {
-                        active = true;
-                        continue;
-                    };
-                    if now.ppid != me() || own.holds(pid, now.start) {
-                        continue;
-                    }
-                    if now.zombie {
-                        active = true;
-                    } else if beside_host(pid) && picks(pid) {
-                        let _ = signal_verified(pid, Sig::KILL, || may_kill(stat(pid), now.start, beside_host(pid)));
-                        active = true;
-                    } else if ended(Path::new("/proc"), pid) {
-                        active = true;
-                    }
+    impl Kill {
+        fn new() -> Self {
+            let now = Instant::now();
+            Self { deadline: now + KILL_WAIT, since: now, quiet: 0, seen: None }
+        }
+
+        /// One read. `Some` ends the kill: `false` if some are still there at [`KILL_WAIT`].
+        pub(crate) fn round(&mut self, own: &Own, picks: &impl Fn(&Path) -> bool) -> Option<bool> {
+            // The kernel's own list is short: a read of it is over before one generation of what
+            // hands itself on.
+            let listed = listed_children(Path::new("/proc")).unwrap_or_else(|| pids().collect());
+            let (mut active, mut found) = (false, false);
+            for pid in listed {
+                // One that is gone or ended by now may have handed itself on.
+                let Ok(now) = stat(pid) else {
+                    active = true;
+                    continue;
+                };
+                if now.ppid != me() || own.holds(pid, now.start) {
+                    continue;
                 }
-                active
-            });
-            let Some(active) = active else { return false };
-            if active {
-                (since, quiet) = (Instant::now(), 0);
-            } else {
-                quiet += 1;
-                if quiet > 1 && since.elapsed() >= SETTLE {
-                    return true;
+                if now.zombie {
+                    active = true;
+                } else if beside_host(pid) && picks(Path::new(&format!("/proc/{pid}"))) {
+                    let _ = signal_verified(pid, Sig::KILL, || may_kill(stat(pid), now.start, beside_host(pid)));
+                    (active, found) = (true, true);
+                } else if ended(Path::new("/proc"), pid) {
+                    active = true;
                 }
             }
-            std::thread::yield_now();
+            if found {
+                self.seen = Some(Instant::now());
+            }
+            if active {
+                (self.since, self.quiet) = (Instant::now(), 0);
+            } else {
+                self.quiet += 1;
+                if self.quiet > 1 && self.since.elapsed() >= SETTLE {
+                    return Some(true);
+                }
+            }
+            // What only came and went may be any child's: an unrelated one that ends keeps the
+            // reads from being quiet, and says nothing about these.
+            (Instant::now() >= self.deadline).then(|| self.seen.is_none_or(|at| at.elapsed() >= SETTLE))
         }
-        false
     }
 
     /// Kills what was left to the host, for a host that is about to exit. What the host's own
-    /// commands left is spared. `false`: it could not finish.
+    /// commands left is spared. `false`: it could not finish. No runtime is needed.
     pub fn kill_adopted() -> bool {
         if !ADOPTING.load(Ordering::Acquire) {
             return true;
         }
         let host = this_host();
-        kill_children(|pid| !spared(Path::new(&format!("/proc/{pid}/environ")), &host))
+        let picks = |of: &Path| !spared(of, &host);
+        let mut kill = Kill::new();
+        loop {
+            match children::between_spawns(SPAWN_WAIT, |own| kill.round(own, &picks)) {
+                None => return false,
+                Some(Some(done)) => return done,
+                Some(None) => std::thread::yield_now(),
+            }
+        }
     }
 
     /// Kills the orphans that carry the mark of one tree. Asked at its stop beside the reads of
-    /// the table, which never find a process that hands itself on fast enough.
-    pub(crate) fn kill_marked(mark: &str) -> bool {
+    /// the table, which never find a process that hands itself on fast enough. No spawn is waited
+    /// for: no child being started can carry the mark of a tree that is being stopped.
+    pub(crate) async fn kill_marked(mark: &str) -> bool {
         let entry = format!("{}={mark}", super::MARK);
-        kill_children(|pid| marked(Path::new(&format!("/proc/{pid}/environ")), &entry))
-    }
-
-    fn marked(file: &Path, entry: &str) -> bool {
-        let mut found = false;
-        each_entry(file, |held| found |= held == entry.as_bytes());
-        found
+        let picks = |of: &Path| marked(of, &entry);
+        let mut kill = Kill::new();
+        loop {
+            // Nothing listed: nothing is adopted.
+            match children::listed_now(|own| kill.round(own, &picks)) {
+                None => return true,
+                Some(Some(done)) => return done,
+                Some(None) => tokio::time::sleep(PAUSE).await,
+            }
+        }
     }
 
     /// What every mark of this host starts with: which process the host is.
@@ -299,17 +315,6 @@ mod linux {
         ADOPTING.load(Ordering::Acquire).then(|| format!("{}{}", this_host(), NEXT.fetch_add(1, Ordering::Relaxed)))
     }
 
-    /// Gives every `NAME=value` of the environment at `file` to `take`.
-    fn each_entry(file: &Path, take: impl FnMut(&[u8])) {
-        let mut environ = Vec::new();
-        let read = File::open(file).and_then(|file| file.take(MAX_ENVIRON).read_to_end(&mut environ));
-        if read.is_ok() {
-            environ.split(|byte| *byte == 0).for_each(take);
-        }
-        // It may hold a token: no copy is kept past the search.
-        environ.fill(0);
-    }
-
     /// Whether `pid`, whose parent is `ppid`, was handed to this host from the spawn marked
     /// `mark`: it inherited the mark, and it is still where the host is. `proc` is the root of the
     /// process table.
@@ -319,7 +324,7 @@ mod linux {
         }
         let of = proc.join(pid.to_string());
         let entry = format!("{}={mark}", super::MARK);
-        match same_unit(&of.join("cgroup"), &proc.join("self/cgroup")) && marked(&of.join("environ"), &entry) {
+        match same_unit(&of.join("cgroup"), &proc.join("self/cgroup")) && marked(&of, &entry) {
             true => Claim::Mine,
             // Asked after the reads: one that ended meanwhile may have handed itself on.
             false if ended(proc, pid) => Claim::Gone,

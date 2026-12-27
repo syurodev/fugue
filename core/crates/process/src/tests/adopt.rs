@@ -4,10 +4,11 @@
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
-use fugue_platform::children::Stat;
+use fugue_platform::children::{Own, Stat};
 
-use super::{climb, inherited, listed_children, may_kill, moved, spared};
+use super::{climb, inherited, listed_children, may_kill, moved, spared, Kill};
 use crate::sweep::Sweeper;
 use crate::table::{Claim, Entry, Table, TokenError};
 use crate::tests::support::{write, TempDir};
@@ -89,14 +90,25 @@ fn a_kill_is_sent_only_to_the_same_process_that_is_still_beside_the_host() {
     assert!(!may_kill(Err(io::ErrorKind::NotFound.into()), 5, true));
 }
 
+/// Something else coming and going keeps the reads from being quiet: at the cap only what was
+/// there to kill counts. Nothing is picked here, so nothing is signalled.
+#[test]
+fn a_kill_at_its_cap_fails_only_for_what_it_saw() {
+    let verdict = |seen| {
+        let now = Instant::now();
+        Kill { deadline: now, since: now, quiet: 0, seen }.round(&Own::default(), &|_| false)
+    };
+    assert_eq!(verdict(None), Some(true));
+    assert_eq!(verdict(Some(Instant::now())), Some(false));
+}
+
 /// An exit spares what one of this host's own commands left. A vendor's mark wins over that one.
 #[test]
 fn only_the_mark_of_the_hosts_own_commands_alone_spares() {
     let dir = TempDir::new();
-    let environ = dir.0.join("environ");
     let spares = |held: &str| {
-        write(&environ, held);
-        spared(&environ, "1.2.")
+        write(&dir.0.join("environ"), held);
+        spared(&dir.0, "1.2.")
     };
     assert!(spares("PATH=/bin\0FUGUE_OWN_ID=1.2.\0"));
     assert!(!spares("FUGUE_OWN_ID=1.2.\0FUGUE_SPAWN_ID=1.2.4\0"), "both");
@@ -105,6 +117,11 @@ fn only_the_mark_of_the_hosts_own_commands_alone_spares() {
     assert!(!spares("FUGUE_OWN_ID=9.2.\0"), "of another host");
     assert!(spares("FUGUE_OWN_ID=1.2.\0FUGUE_SPAWN_ID=9.2.4\0"), "the vendor's mark of another host says nothing");
     assert!(!spared(&dir.0.join("nothing"), "1.2."), "nothing to read");
+    // A main thread that ended has no environment left: the other threads are asked.
+    write(&dir.0.join("environ"), "");
+    write(&dir.0.join("task/1/environ"), "");
+    write(&dir.0.join("task/2/environ"), "FUGUE_OWN_ID=1.2.\0");
+    assert!(spared(&dir.0, "1.2."), "read from a thread");
 }
 
 #[test]

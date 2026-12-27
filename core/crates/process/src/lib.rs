@@ -13,6 +13,8 @@ mod adopt;
 mod cgroup;
 mod cgroup_walk;
 mod env;
+#[cfg(target_os = "linux")]
+mod environ;
 mod error;
 mod host;
 mod kill;

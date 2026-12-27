@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use fugue_platform::children::{self, stat};
-use fugue_process::{Env, LineReader, Options, OutputPipe, Process, ProcessHost, StopTimeouts};
+use fugue_process::{Env, LineReader, Options, OutputPipe, Process, ProcessHost, Reason, StopTimeouts};
 use rustix::process::{getpgid, kill_process, Pid, Signal};
 use tokio::sync::{Mutex, MutexGuard};
 use tokio_util::sync::CancellationToken;
@@ -251,6 +251,51 @@ async fn one_that_hands_itself_on_ends_with_a_forced_exit() {
     let (process, _lines) = handing_on(&host, &name).await;
     assert!(fugue_process::kill_adopted());
     assert!(!still_seen(&name));
+    process.stop(&CancellationToken::new()).await;
+}
+
+/// Its main thread ends and another runs on: it reads as a zombie with an empty environment.
+const MAIN_ENDS: &str = "python3 -c 'import ctypes,threading,time; threading.Thread(target=time.sleep, args=(600,)).start(); ctypes.CDLL(None).pthread_exit(None)'";
+
+/// Whether `pid` has one thread that ended, the main one, and one that runs.
+fn half_ended(pid: i32) -> bool {
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap_or_default();
+    status.contains("State:\tZ") && status.contains("Threads:\t2")
+}
+
+/// One that `claims_orphans` of a vendor or of the host's own command left, once its main thread
+/// has ended.
+async fn half_dead(host: &ProcessHost, claims_orphans: bool) -> (Process, LineReader<OutputPipe>, Orphan) {
+    let detached = detaching_of(host, MAIN_ENDS, claims_orphans).await;
+    until("its main thread to end", || half_ended(detached.2.pid)).await;
+    detached
+}
+
+#[tokio::test]
+async fn one_whose_main_thread_ended_dies_with_its_session() {
+    let (_turn, host) = adopting().await;
+    let (process, _lines, orphan) = half_dead(&host, true).await;
+    process.stop(&CancellationToken::new()).await;
+    until("the orphan to end with its session", || !running(orphan.pid)).await;
+}
+
+#[tokio::test]
+async fn one_whose_main_thread_ended_does_not_fail_the_stop_of_another_session() {
+    let (_turn, host) = adopting().await;
+    let (first, _lines, orphan) = half_dead(&host, true).await;
+    let other = host.spawn(vendor("read end")).await.unwrap();
+    let outcome = other.stop(&CancellationToken::new()).await;
+    assert_ne!(outcome.proof.reason, Reason::GroupNotEmpty);
+    assert!(half_ended(orphan.pid), "not the other session's");
+    first.stop(&CancellationToken::new()).await;
+}
+
+#[tokio::test]
+async fn one_of_the_hosts_own_whose_main_thread_ended_outlives_an_exit() {
+    let (_turn, host) = adopting().await;
+    let (process, _lines, orphan) = half_dead(&host, false).await;
+    assert!(host.kill_now());
+    assert!(half_ended(orphan.pid));
     process.stop(&CancellationToken::new()).await;
 }
 

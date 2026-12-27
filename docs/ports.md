@@ -943,8 +943,9 @@ known (FUG-655):
   A process that hands itself on while its mark is read is looked for again; a tree where it never holds still is not
   reported gone. One that does so over and over is not where a read of the whole table finds it: after its other steps a
   stop also kills the host's own children with the tree's mark, again and again until none is seen for 20 ms, for at most
-  half a second, and reports survivors if some are still there. A scope that was asked for and not confirmed in time is
-  asked again at the stop and killed with it.
+  half a second, and reports survivors if one with that mark was still seen in the last 20 ms. A scope that was asked for
+  and not confirmed in time is looked for at every read of the table while the leader runs, and killed at the stop; one
+  that the leader ended before being seen in is not found, and what only it holds is neither killed nor reported.
 - The host's own commands (a login, a status or version check, a model listing, `gh`, `git`) carry another mark,
   `FUGUE_OWN_ID`, and no tree's. What they detach is not stopped with the command.
 - A host that exits, cleanly or forced, kills every process it adopted that is still in its cgroup, and what that leaves

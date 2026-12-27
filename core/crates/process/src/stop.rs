@@ -40,8 +40,8 @@ impl Process {
         // still tells it: it holds what the table cannot show.
         let mut late = None;
         if let Containment::Tracked(tracker) = &self.containment {
-            late = tracker.asked_scope();
             let _ = tracker.snapshot();
+            late = tracker.asked_scope();
         }
         let mut outcome = StopOutcome { proof: StopProof::unknown(Reason::GroupEmpty), interrupt_error: None, kill_error: None };
         let mut reason = self.escalate(cancel, &mut outcome).await;
@@ -68,8 +68,8 @@ impl Process {
     /// The orphans of this tree that no read of the table held still long enough to signal.
     async fn kill_handed_on(&self) -> bool {
         let Containment::Tracked(tracker) = &self.containment else { return true };
-        let Some(mark) = tracker.mark.get().cloned() else { return true };
-        tokio::task::spawn_blocking(move || crate::adopt::kill_marked(&mark)).await.unwrap_or(false)
+        let Some(mark) = tracker.mark.get() else { return true };
+        crate::adopt::kill_marked(mark).await
     }
 
     fn proof(&self, reason: Reason) -> StopProof {

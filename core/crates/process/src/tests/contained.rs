@@ -77,6 +77,10 @@ async fn a_scope_that_is_confirmed_late_is_killed_at_the_stop() {
     let kill = roots.scope_dir(unit).join("cgroup.kill");
     write(&kill, "0");
     roots.place(proc.pid(), unit);
+    let Containment::Tracked(tracker) = &proc.containment else { panic!("not tracked") };
+    tracker.snapshot().unwrap();
+    // The leader's pid no longer tells the scope, as once a vendor ended by itself.
+    roots.place(proc.pid(), "session.slice/other.scope");
     stop(&proc).await;
     assert_eq!(fs::read_to_string(kill).unwrap(), "1");
 }

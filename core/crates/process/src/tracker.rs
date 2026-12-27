@@ -41,6 +41,8 @@ pub(crate) struct Tracker {
     pub(crate) mark: OnceLock<String>,
     /// The scope asked for and not confirmed in time: it may hold what the table cannot show.
     pub(crate) asked: OnceLock<(Paths, String)>,
+    /// That scope, once a later look found the leader in it.
+    late: OnceLock<Scope>,
 }
 
 /// Reads of the table for one look at the marks, while what is marked hands itself on.
@@ -74,13 +76,19 @@ impl Tracker {
             leader_held: AtomicBool::new(true),
             mark: OnceLock::new(),
             asked: OnceLock::new(),
+            late: OnceLock::new(),
         })
     }
 
-    /// The scope that was asked for, if the leader is in it by now.
-    pub(crate) fn asked_scope(&self) -> Option<Scope> {
-        let (paths, unit) = self.asked.get()?;
-        verify(paths.cgroup_root(), paths.proc_root(), self.leader, unit)
+    /// The scope that was asked for, once the leader was seen in it. Looked for at every read of
+    /// the table, as the leader's pid tells it only while the leader runs.
+    pub(crate) fn asked_scope(&self) -> Option<&Scope> {
+        if self.late.get().is_none() {
+            let (paths, unit) = self.asked.get()?;
+            let found = verify(paths.cgroup_root(), paths.proc_root(), self.leader, unit)?;
+            let _ = self.late.set(found);
+        }
+        self.late.get()
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -151,6 +159,7 @@ impl Tracker {
         let reused = |pid: i32, token: &str| matches!(table.start_token(pid), Ok(now) if now != token);
         merge_descendants(tracked, claimed, self.leader, by_group, by_pid, reused);
         self.drop_moved(state);
+        let _ = self.asked_scope();
     }
 
     /// Takes what carries the mark. A child of the host that ends while it is asked may have

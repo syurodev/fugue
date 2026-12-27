@@ -1,10 +1,11 @@
 use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use rustix::io::Errno;
 
-use super::{ended, parse, Listing, Own, Stat};
+use super::{between_spawns, ended, list, listed_now, lock, parse, Listing, Own, Stat};
 
 fn line(state: &str, threads: u32) -> String {
     format!("41 (a) b) (c) {state} 7 41 41 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 {threads} 0 1234 0 0")
@@ -63,18 +64,30 @@ fn the_list_is_judged_only_with_no_spawn_under_way() {
     assert!(listing.complete().is_some() && told.load(Ordering::Relaxed) == 1);
 }
 
+/// The stop of a tree looks at what is listed also while a spawn hangs.
+#[test]
+fn a_look_at_what_is_listed_waits_for_no_spawn() {
+    list(String::new(), || {}, |_| {});
+    lock().as_mut().unwrap().enter();
+    let seen = (listed_now(|_| ()), between_spawns(Duration::ZERO, |_| ()));
+    lock().as_mut().unwrap().leave();
+    assert_eq!(seen, (Some(()), None));
+}
+
 #[test]
 fn a_process_that_is_ending_is_told_from_one_that_runs() {
     let dir = std::env::temp_dir().join(format!("fugue-ended-{}", std::process::id()));
-    let write = |pid: i32, state: &str, memory: u64| {
+    let write = |pid: i32, state: &str, threads: u64, memory: u64| {
         std::fs::create_dir_all(dir.join(pid.to_string())).unwrap();
-        let line = format!("{pid} (a) {state} 7 41 41 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 1234 {memory} 0\n");
+        let line = format!("{pid} (a) {state} 7 41 41 0 -1 0 0 0 0 0 0 0 0 0 20 0 {threads} 0 1234 {memory} 0\n");
         std::fs::write(dir.join(format!("{pid}/stat")), line).unwrap();
     };
-    write(1, "S", 4096);
-    write(2, "R", 0);
-    write(3, "Z", 0);
-    let found = [ended(&dir, 1), ended(&dir, 2), ended(&dir, 3), ended(&dir, 4)];
+    write(1, "S", 1, 4096);
+    write(2, "R", 1, 0);
+    write(3, "Z", 1, 0);
+    // The main thread alone ended: it reads as a zombie with no memory, and the process runs on.
+    write(5, "Z", 2, 0);
+    let found = [1, 2, 3, 4, 5].map(|pid| ended(&dir, pid));
     std::fs::remove_dir_all(&dir).unwrap();
-    assert_eq!(found, [false, true, true, true], "running, leaving, ended, gone");
+    assert_eq!(found, [false, true, true, true, false], "running, leaving, ended, gone, one thread of two ended");
 }

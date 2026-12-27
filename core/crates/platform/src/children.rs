@@ -55,11 +55,14 @@ fn not_there(err: &io::Error) -> bool {
 }
 
 /// Whether `pid` has ended or is ending, so that what was read of it may be empty for that
-/// reason: it is gone, a zombie, or has given its memory up. `proc` is the root of the table.
+/// reason: it is gone, or it has one thread left and is a zombie or has given its memory up. A
+/// main thread that ended while others run reads as both. `proc` is the root of the table.
 pub fn ended(proc: &Path, pid: i32) -> bool {
     match std::fs::read(proc.join(format!("{pid}/stat"))) {
-        Ok(line) => fields(&String::from_utf8_lossy(&line))
-            .is_some_and(|fields| matches!(fields.first(), Some(&("Z" | "X" | "x"))) || fields.get(20) == Some(&"0")),
+        Ok(line) => fields(&String::from_utf8_lossy(&line)).is_some_and(|fields| {
+            let over = matches!(fields.first(), Some(&("Z" | "X" | "x"))) || fields.get(20) == Some(&"0");
+            over && fields.get(17).and_then(|threads| threads.parse::<u64>().ok()).is_some_and(|threads| threads <= 1)
+        }),
         Err(err) => not_there(&err),
     }
 }
@@ -173,6 +176,12 @@ pub fn list(mark: String, idle: impl Fn() + Send + 'static, existing: impl FnOnc
     let mut listing = lock();
     let listing = listing.get_or_insert_with(|| Listing { own: Own::default(), under_way: 0, mark, idle: Box::new(idle) });
     existing(&mut listing.own);
+}
+
+/// Runs `look` with what is listed now. A spawn under way is not waited for, so its child may be
+/// missing: for a look that cannot mean such a child anyway. `None` when nothing is listed.
+pub fn listed_now<T>(look: impl FnOnce(&Own) -> T) -> Option<T> {
+    lock().as_ref().map(|listing| look(&listing.own))
 }
 
 /// Runs `look` while every child is listed and none is started. `None` when nothing is listed, or
