@@ -162,6 +162,7 @@ fn an_environment_not_read_whole_is_not_judged() {
     assert_eq!(spared(&dir.0, "1.2."), Says::NotYet, "not loaded yet");
     assert_eq!(told("", Some(40)), (Says::NotYet, Says::NotYet), "one was started between the open and the read");
     assert_eq!(told("PATH=/bin\0", Some(40)), (Says::NotYet, Says::NotYet), "cut short");
+    assert_eq!(told("PATH=/bin\0", Some(4)), (Says::NotYet, Says::NotYet), "of the one before, longer than the new one");
     assert_eq!(told("", Some(0)), (Says::No, Says::No), "a program that was given no environment");
     assert_eq!(told("FUGUE_SPAWN_ID=1.2.4\0", Some(40)), (Says::No, Says::Yes), "a mark that was seen tells");
 }
@@ -178,6 +179,7 @@ fn an_entry_that_a_read_cut_off_is_not_taken() {
     };
     // Of `FUGUE_SPAWN_ID=1.2.12`, another session's.
     assert_eq!(told("FUGUE_SPAWN_ID=1.2.1", 22), Says::NotYet);
+    assert_eq!(told("FUGUE_SPAWN_ID=1.2.1", 4), Says::NotYet, "and a shorter one was loaded since");
     assert_eq!(told("FUGUE_SPAWN_ID=1.2.1\0PATH=", 40), Says::Yes, "one that ended counts");
     assert_eq!(told("FUGUE_SPAWN_ID=1.2.1", 20), Says::Yes, "all was read: it needs no NUL");
 }

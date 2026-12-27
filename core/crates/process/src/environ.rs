@@ -88,16 +88,17 @@ fn entries(of: &Path, take: &mut impl FnMut(&[u8])) -> Got {
     // The length is asked after the read: a process that started another program meanwhile has
     // none yet, or the new one's.
     let length = length(of);
-    let read_at_least = |most: u64| matches!((&read, length), (Ok(read), Some(length)) if *read as u64 >= length.min(most));
+    // Not "at least": what was read of a longer one, cut off by the start of a program that has
+    // a shorter one, is no whole environment.
+    let read_all_of = |most: u64| matches!((&read, length), (Ok(read), Some(length)) if *read as u64 == length.min(most));
     let got = match &read {
-        _ if read_at_least(MAX_ENVIRON) => Got::Whole,
+        _ if read_all_of(MAX_ENVIRON) => Got::Whole,
         Err(err) if refused(err) => Got::Refused,
         Ok(_) | Err(_) => Got::Part,
     };
     // Short of all of it, what stands behind the last NUL may be the start of an entry, which can
     // read as another mark.
-    let ended =
-        if read_at_least(u64::MAX) { environ.len() } else { environ.iter().rposition(|byte| *byte == 0).map_or(0, |last| last + 1) };
+    let ended = if read_all_of(u64::MAX) { environ.len() } else { environ.iter().rposition(|byte| *byte == 0).map_or(0, |last| last + 1) };
     environ[..ended].split(|byte| *byte == 0).for_each(take);
     // It may hold a token: no copy is kept past the search.
     environ.fill(0);

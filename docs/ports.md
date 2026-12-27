@@ -975,8 +975,9 @@ known (FUG-655):
   browser a login opened that was not running, a credential cache daemon, `git gc --auto`. A process with both marks is
   killed. One that lost both (`env -i`, a program that clears its environment) is killed too. So is one whose environment
   the system refuses to the host, a process that made itself undumpable as `ssh-agent` does: a vendor's program can do
-  the same, and would else outlive the host. It signals nothing that is not its child, and starts no new read of them
-  after half a second (the time inside one read is not counted); a kill that could not finish is logged.
+  the same, and would else outlive the host. It signals nothing that is not its child, and its last read of them
+  is the first one half a second after it began (the time inside one read is not counted); a kill that could not finish
+  is logged.
 - A process that is starting a program has no environment for a moment, which is not an environment without a mark
   (FUG-680). A mark is only taken as missing from an environment read whole, against the length the process table gives,
   of a program that is loaded: for a moment the environment being loaded is as long as one that holds nothing. Only the
