@@ -63,12 +63,19 @@ const contractLateEdit = contractEdit + " late"
 const stateClosed = "closed"
 
 // lateEditAfter is under the grace of an app-started host, and over it with the
-// five seconds holdEndDiff adds.
-const lateEditAfter = 7 * time.Second
+// five seconds holdEndDiff adds. The host caps the end of a turn at eight.
+const lateEditAfter = 6 * time.Second
+
+// editWaiting is the file beside the repository with which the scripted vendor
+// says that it has the late prompt and counts towards its edit.
+const editWaiting = "edit-waiting"
 
 func waitBeforeEditing(line string) {
 	if !strings.Contains(line, contractLateEdit) {
 		return
+	}
+	if err := os.WriteFile(filepath.Join("..", editWaiting), nil, 0o600); err != nil {
+		os.Exit(exitFailure)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
 	err := clock.Sleep(ctx, testutil.OSClock(), lateEditAfter)
@@ -94,6 +101,12 @@ func TestRustHostAppIdleFinishesTheTurnsChanges(t *testing.T) {
 	session := startTurnSession(t, probeRustHost, hc, "late")
 	session.releaseInit(home)
 	session.send("late", contractLateEdit)
+	// The grace starts as the client leaves: not before the vendor counts, or a
+	// vendor that is slow to get the prompt would edit after the host is gone.
+	testutil.Poll(t, "the vendor to have the prompt", func() bool {
+		_, err := os.Stat(filepath.Join(home, editWaiting))
+		return err == nil
+	})
 	clk := testutil.OSClock()
 	left := clk.Now()
 	hc.CloseIdleConnections()

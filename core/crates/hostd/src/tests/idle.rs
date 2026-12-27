@@ -84,7 +84,7 @@ async fn a_lease_taken_as_the_grace_ends_keeps_the_host() {
     let state = HostState::for_test(ShutdownHandle::new().0);
     lease(&state, 1, ClientKind::App);
 
-    assert!(!state.stop_if_unused());
+    assert!(!state.stop_if_unused(&state.leases()));
 
     assert!(!state.is_draining());
 }
@@ -116,4 +116,22 @@ async fn work_that_never_ends_does_not_keep_the_host_for_ever() {
     assert!(!state.is_draining());
     sleep(SHORT * 2).await;
     assert!(state.is_draining());
+}
+
+/// The grace can run out before the waiter is told of a client that came and went: both are
+/// ready when it next runs, and whichever it looks at first, a whole grace starts again.
+#[tokio::test(start_paused = true)]
+async fn a_client_that_came_and_went_as_the_grace_ran_out_starts_a_new_one() {
+    // Which of the two is looked at first is chosen at random.
+    for run in 0..32 {
+        let state = HostState::for_test(ShutdownHandle::new().0);
+        let mut stop = std::pin::pin!(stop_when_unused(Arc::clone(&state), APP_IDLE_GRACE, watch::channel(0).1));
+        assert!(futures::poll!(stop.as_mut()).is_pending());
+        tokio::time::advance(APP_IDLE_GRACE + SHORT).await;
+        lease(&state, 1, ClientKind::Cli);
+        state.release_conn(ConnectionId(1));
+
+        assert!(futures::poll!(stop.as_mut()).is_pending(), "run {run}");
+        assert!(!state.is_draining(), "run {run}");
+    }
 }

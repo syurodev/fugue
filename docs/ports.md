@@ -1412,7 +1412,11 @@ per data directory in both orders, and the way from Go data through `fugue-hostd
 - A held data directory exits 8 and a newer schema 9, the codes the desktop reads. A Go host started while
   `fugue-hostd` serves leaves earlier, with 1, because it takes the socket before the lock. Started at the same
   moment, `fugue-hostd` may hold the lock while the Go host holds the socket, so it tries the socket again for
-  about a second and serves.
+  about a second and serves. The Go host removes the socket path once more after it closed the socket, so
+  `fugue-hostd` takes the socket as won only once the process that held it is gone.
+- The default data directory is the Go host's and the desktop's, Go's `os.UserConfigDir` with `Fugue` below:
+  on macOS under `HOME` whatever `XDG_CONFIG_HOME` says. `SYNX_FUGUE_DATA_DIR` set and empty is refused, as by
+  both.
 - `host.json` is removed as the drain starts, before the socket, as by the Go host: a client that finds neither
   takes the host as stopped on purpose. The data directory lock is held until the process is gone.
 - The log goes to stderr, as the Go host's does; the line format differs. A line, or the rest of one, that stderr does
@@ -1443,7 +1447,8 @@ per data directory in both orders, and the way from Go data through `fugue-hostd
   before (ADR 0014).
 - A forced exit (a second stop signal, or a stop past its deadline) closes nothing, so `fugue-hostd` first asks
   the git commands of its snapshots, which have process groups of their own, to end. It sends `SIGTERM`, on which
-  git removes its lock files. After `SIGKILL` or a crash they run to their end.
+  git removes its lock files, and after one second kills what is still there: a git that ran on would remove, by
+  name, the lock file the next host's git had taken. After `SIGKILL` or a crash of the host they run to their end.
 - After `kill -9` of the host the next one reaps what the stored sessions left (the vendor session part, above).
   On Linux, for a session that ran in a user scope, this was tried live: the session heals and takes a send.
 - The desktop starts `fugue-hostd` only with `SYNX_FUGUE_HOST_IMPL=rust`

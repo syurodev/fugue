@@ -32,7 +32,8 @@ pub(crate) async fn stop_when_unused(state: Arc<HostState>, grace: Duration, mut
             changed = leases.changed() => if changed.is_err() { return false },
             () = unused_for(grace, &mut at_work) => {
                 let first = !state.is_draining();
-                if state.stop_if_unused() {
+                // A client may have come and gone since the grace began, with this not told yet.
+                if state.stop_if_unused(&leases) {
                     return first;
                 }
             }

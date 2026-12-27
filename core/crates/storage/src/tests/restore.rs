@@ -9,7 +9,7 @@ use rusqlite::Connection;
 use super::backup::{copies, copy_of, damage, go_start, private_file, rows, rust_start};
 use super::{clock, mode, TempDir};
 use crate::backup::{restore_on, restore_stopping, Step};
-use crate::{list_backups, restore_backup, Store, BACKUPS_DIR, DB_FILE_NAME};
+use crate::{list_backups, restore_backup, restore_unfinished, Store, BACKUPS_DIR, DB_FILE_NAME};
 
 pub(super) const COPY: &str = "pre-rust-000001-go-1";
 
@@ -165,6 +165,24 @@ async fn the_kept_database_holds_what_its_write_ahead_log_held() {
     assert!(!dir.join(BACKUPS_DIR).join(&replaced).join(&names[1]).exists());
     assert_eq!(rows(&copy_of(dir.path(), &replaced)), ["from go", "from rust", "late"]);
     assert_eq!(rows(&dir.join(DB_FILE_NAME)), ["from go"]);
+}
+
+/// With no database to replace, the record alone says that a restore was stopped: the next start
+/// finishes one whose copy took the name, and drops one whose copy did not.
+#[tokio::test]
+async fn a_stopped_restore_without_a_database_is_finished_or_dropped() {
+    for (stop, accepted) in [(Step::Cleared, "after"), (Step::Renamed, "before")] {
+        let (dir, ids) = written_by_both().await;
+        fs::remove_file(dir.join(DB_FILE_NAME)).unwrap();
+        restore_stopping(dir.path(), COPY, &|step| step == stop).unwrap_err();
+        assert!(restore_unfinished(dir.path()), "{stop:?}");
+
+        rust_start(dir.path(), &ids, "SELECT 1").await;
+
+        assert_eq!(fs::read_to_string(dir.join("workspaces/w1/accepted.toml")).unwrap(), accepted, "{stop:?}");
+        assert!(!restore_unfinished(dir.path()), "{stop:?}");
+        assert!(kept(dir.path()).is_empty(), "{stop:?}");
+    }
 }
 
 #[tokio::test]

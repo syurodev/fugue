@@ -86,7 +86,7 @@ fn the_session_principal_is_kept_apart_from_every_other() {
     assert!(state.is_kept(session) && state.is_kept(client) && !state.is_kept(greeting) && !state.is_kept(silent));
     assert_eq!(state.client_counts().total, 1, "a session is no client");
     state.release_conn(client);
-    assert!(state.stop_if_unused(), "a session alone keeps no host");
+    assert!(state.stop_if_unused(&state.leases()), "a session alone keeps no host");
 
     state.release_conn(session);
     assert!(!state.is_kept(session));
@@ -151,4 +151,22 @@ async fn a_slot_freed_by_shutdown_is_not_granted_to_a_waiter() {
             assert!(!waiter.await.unwrap(), "round {round}: the slot was granted after shutdown started");
         }
     }
+}
+
+/// A release that comes the moment a hello gives up its lock. The count was published under that
+/// lock, so a watcher sees that a client came and went.
+#[test]
+fn a_release_right_after_a_hello_still_shows_as_a_change() {
+    let state = HostState::for_test(ShutdownHandle::new().0);
+    let leases = state.leases();
+    let conn = ConnectionId(1);
+    state.open_conn(conn);
+    state.begin_hello(conn).unwrap();
+    let next = Arc::clone(&state);
+    changed::AFTER.set(Some(Box::new(move || next.release_conn(conn))));
+
+    state.lease_hello(conn, ClientKind::Cli).unwrap();
+
+    assert_eq!(state.client_counts().total, 0, "the release did not run");
+    assert!(leases.has_changed().unwrap(), "a client came and went unseen");
 }

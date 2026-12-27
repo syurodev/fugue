@@ -20,10 +20,11 @@ fn failed(what: &str, path: &Path, err: io::Error) -> Error {
 }
 
 /// Creates `dir` with mode `0700` when missing; then it must be a directory, not a link to one,
-/// of this user with that mode.
+/// of this user with that mode. The name of one it created is flushed: a flush of the directory
+/// itself keeps what is in it, not its own name.
 pub(super) fn private_dir(dir: &Path) -> Result<(), Error> {
     match DirBuilder::new().mode(0o700).create(dir) {
-        Ok(()) => {}
+        Ok(()) => dir.parent().map_or(Ok(()), sync)?,
         Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
         Err(err) => return Err(failed("create", dir, err)),
     }
@@ -199,4 +200,30 @@ pub(super) fn check_accepted_targets(from: &Path, to: &Path) -> Result<(), Error
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+    use crate::tests::TempDir;
+
+    /// The parent may not be opened to flush it, so a call that must flush the new name says so.
+    /// One that made nothing has nothing to flush.
+    #[test]
+    fn the_name_of_a_directory_it_made_is_flushed() {
+        let dir = TempDir::new();
+        let parent = dir.join("parent");
+        private_dir(&parent).unwrap();
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o300)).unwrap();
+        let child = parent.join("child");
+
+        let made = private_dir(&child);
+        let found = private_dir(&child);
+
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(made.unwrap_err().to_string().contains("flush "));
+        found.unwrap();
+    }
 }

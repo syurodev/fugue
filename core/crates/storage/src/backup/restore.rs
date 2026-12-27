@@ -128,7 +128,7 @@ fn put_back(dir: &Path, name: &str, free: FreeSpace<'_>, stopped: &dyn Fn(Step) 
     let staged = dir.join(STAGED);
     copy_database(&open_copy(&database)?, &staged)?;
     step(Step::Staged)?;
-    let kept = keep_replaced(dir, name)?;
+    let keeping = keep_replaced(dir, name)?;
     step(Step::Kept)?;
     // What is left belongs to the database being replaced, and is kept with it: SQLite would
     // play it into the restored one.
@@ -142,12 +142,13 @@ fn put_back(dir: &Path, name: &str, free: FreeSpace<'_>, stopped: &dyn Fn(Step) 
     step(Step::Renamed)?;
     put_accepted(&copy, name, dir)?;
     step(Step::Accepted)?;
-    kept.map(|keeping| name_kept(&dir.join(BACKUPS_DIR), &keeping)).transpose()
+    end_record(&dir.join(BACKUPS_DIR), &keeping)
 }
 
 /// Whether a restore has not ended: what it was replacing is not listed yet.
 pub fn restore_unfinished(data_dir: &Path) -> bool {
-    data_dir.join(BACKUPS_DIR).join(REPLACING).join(DB_FILE_NAME).exists()
+    let keeping = data_dir.join(BACKUPS_DIR).join(REPLACING);
+    keeping.join(DB_FILE_NAME).exists() || keeping.join(FROM).exists()
 }
 
 /// Removes what a copy or a restore that was stopped left half done, and finishes a restore that
@@ -165,12 +166,8 @@ pub(crate) fn recover(dir: &Path) -> Result<(), Error> {
     files::remove_tree(&backups.join(PARTIAL))?;
     let keeping = backups.join(REPLACING);
     let held = keeping.join(DB_FILE_NAME);
-    if !held.exists() {
-        // Stopped before it held anything.
-        return files::remove_tree(&keeping);
-    }
     let current = dir.join(DB_FILE_NAME);
-    if files::same_file(&held, &current)? {
+    if held.exists() && files::same_file(&held, &current)? {
         // The copy never took the name: this is a second name of the database in use. It gets
         // back what was taken from beside it, and the second name goes.
         for side in SIDECARS {
@@ -182,6 +179,7 @@ pub(crate) fn recover(dir: &Path) -> Result<(), Error> {
         files::sync(dir)?;
         return files::remove_tree(&keeping);
     }
+    // The copy has the name, or there was no database to hold and only the record is here.
     if let Some(from) = files::read_regular(&keeping.join(FROM))? {
         if let Some(known) = list_backups(dir)?.into_iter().find(|known| known.name.as_bytes() == from) {
             let copy = backups.join(&known.name);
@@ -191,7 +189,7 @@ pub(crate) fn recover(dir: &Path) -> Result<(), Error> {
             }
         }
     }
-    name_kept(&backups, &keeping).map(drop)
+    end_record(&backups, &keeping).map(drop)
 }
 
 /// Puts the accepted configurations of the copy `name` back, once its database has the name.
@@ -256,24 +254,33 @@ fn settle(database: &Path) -> Result<(), Error> {
     }
 }
 
-/// Gives the database about to be replaced a second name under `backups/.replacing`, with what
-/// is beside it and the accepted copies. `None` when there is no database.
-fn keep_replaced(dir: &Path, from: &str) -> Result<Option<PathBuf>, Error> {
+/// Records under `backups/.replacing` that the copy `from` is about to take the database's name. A
+/// database there is gets a second name beside the record first, with what is beside it and the
+/// accepted copies.
+fn keep_replaced(dir: &Path, from: &str) -> Result<PathBuf, Error> {
     let database = dir.join(DB_FILE_NAME);
-    if !database.exists() {
-        return Ok(None);
-    }
     let keeping = dir.join(BACKUPS_DIR).join(REPLACING);
     files::private_dir(&keeping)?;
-    files::link(&database, &keeping.join(DB_FILE_NAME))?;
-    for side in SIDECARS {
-        let file = format!("{DB_FILE_NAME}{side}");
-        files::link(&dir.join(&file), &keeping.join(&file))?;
+    if database.exists() {
+        files::link(&database, &keeping.join(DB_FILE_NAME))?;
+        for side in SIDECARS {
+            let file = format!("{DB_FILE_NAME}{side}");
+            files::link(&dir.join(&file), &keeping.join(&file))?;
+        }
+        files::copy_accepted(dir, &keeping)?;
     }
-    files::copy_accepted(dir, &keeping)?;
     files::replace(&keeping.join(FROM), from.as_bytes())?;
     files::sync(&keeping)?;
-    Ok(Some(keeping))
+    Ok(keeping)
+}
+
+/// Ends the record of a restore: what it replaced gets its name, and a record of a restore that
+/// had nothing to replace goes.
+fn end_record(backups: &Path, keeping: &Path) -> Result<Option<String>, Error> {
+    if !keeping.join(DB_FILE_NAME).exists() {
+        return files::remove_tree(keeping).map(|()| None);
+    }
+    name_kept(backups, keeping).map(Some)
 }
 
 /// Names what was replaced `replaced-<number>-by-restore`.

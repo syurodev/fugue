@@ -104,7 +104,13 @@ impl Config {
     where
         F: Fn(&str) -> Option<String>,
     {
-        let data_dir = parse_abs_path(ENV_DATA_DIR, get(ENV_DATA_DIR))?;
+        // Set and empty is an error, as for the Go host and the desktop: it must not mean the
+        // default directory.
+        let data_dir = get(ENV_DATA_DIR);
+        if data_dir.as_deref() == Some("") {
+            return Err(ConfigError::new(format!("{ENV_DATA_DIR} must be an absolute path")));
+        }
+        let data_dir = parse_abs_path(ENV_DATA_DIR, data_dir)?;
         let log_level = match get(ENV_LOG_LEVEL).filter(|v| !v.is_empty()) {
             Some(raw) => LogLevel::parse(&raw)?,
             None => LogLevel::Info,
@@ -150,22 +156,25 @@ fn fnv1a_hex12(bytes: &[u8]) -> String {
     format!("{hash:016x}")[..12].to_string()
 }
 
-/// Where the data is when nothing says otherwise: the directory the Go host uses.
+/// Where the data is when nothing says otherwise: the directory the Go host and the desktop use.
 pub(crate) fn default_data_dir() -> Result<PathBuf, String> {
-    if let Some(xdg) = parse_abs_path("XDG_CONFIG_HOME", std::env::var("XDG_CONFIG_HOME").ok()).map_err(|e| e.to_string())? {
-        return Ok(xdg.join("Fugue"));
-    }
-    if let Some(home) = parse_abs_path("HOME", std::env::var("HOME").ok()).map_err(|e| e.to_string())? {
-        #[cfg(target_os = "macos")]
-        {
-            return Ok(home.join("Library/Application Support/Fugue"));
+    data_dir_under(|key| std::env::var(key).ok(), cfg!(target_os = "macos"))
+}
+
+/// Go's `os.UserConfigDir` with `Fugue` below it. On macOS that is under `HOME` whatever
+/// `XDG_CONFIG_HOME` says.
+fn data_dir_under(get: impl Fn(&str) -> Option<String>, macos: bool) -> Result<PathBuf, String> {
+    let dir = |key| parse_abs_path(key, get(key)).map_err(|e| e.to_string());
+    if !macos {
+        if let Some(config) = dir("XDG_CONFIG_HOME")? {
+            return Ok(config.join("Fugue"));
         }
-        #[cfg(not(target_os = "macos"))]
-        {
-            return Ok(home.join(".config/Fugue"));
-        }
     }
-    Err("cannot determine data directory; set SYNX_FUGUE_DATA_DIR".to_string())
+    let below = if macos { "Library/Application Support/Fugue" } else { ".config/Fugue" };
+    match dir("HOME")? {
+        Some(home) => Ok(home.join(below)),
+        None => Err("cannot determine data directory; set SYNX_FUGUE_DATA_DIR".to_string()),
+    }
 }
 
 #[cfg(test)]
@@ -200,6 +209,25 @@ mod tests {
         assert_eq!(cfg.log_level, LogLevel::Debug);
         assert_eq!(cfg.runtime_dir, Some(PathBuf::from("/run/user/1000")));
         assert_eq!(cfg.crash_point.as_deref(), Some("vendor_turn_active"));
+    }
+
+    #[test]
+    fn the_default_data_directory_is_the_one_of_the_go_host() {
+        let env = HashMap::from([("HOME", "/home/u"), ("XDG_CONFIG_HOME", "/x")]);
+        let at = |env: &HashMap<&str, &str>, macos| data_dir_under(lookup(env), macos);
+        assert_eq!(at(&env, false).unwrap(), Path::new("/x/Fugue"));
+        assert_eq!(at(&env, true).unwrap(), Path::new("/home/u/Library/Application Support/Fugue"));
+        let relative = HashMap::from([("HOME", "/home/u"), ("XDG_CONFIG_HOME", "x")]);
+        assert!(at(&relative, false).is_err());
+        assert!(at(&relative, true).is_ok(), "macOS does not read it");
+        let empty = HashMap::from([("HOME", "/home/u"), ("XDG_CONFIG_HOME", "")]);
+        assert_eq!(at(&empty, false).unwrap(), Path::new("/home/u/.config/Fugue"));
+        assert!(at(&HashMap::new(), true).is_err());
+    }
+
+    #[test]
+    fn an_empty_data_directory_variable_is_refused() {
+        assert!(Config::from_env(lookup(&HashMap::from([(ENV_DATA_DIR, "")]))).is_err());
     }
 
     #[test]
