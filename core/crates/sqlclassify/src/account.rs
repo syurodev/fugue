@@ -1,298 +1,279 @@
-//! Purpose: decides whether a statement that names a password is understood well enough to be
-//! kept with its literals hidden. What is not is withheld whole.
+//! Purpose: what a statement that speaks of a password may keep: none of its literals, and nothing
+//! at all where the password may stand in another form than a literal.
 //! Owner: Database module (FUG-672).
 //! Callers: the redaction of this crate.
 //!
-//! A password word takes its value in a few forms: a literal, `=` or `:=` and a literal, a call,
-//! `IDENTIFIED ... BY` a literal. Go hides the literals of those forms and keeps everything else
-//! as typed; here any other form withholds the statement.
-
-use std::sync::LazyLock;
-
-use regex::Regex;
+//! No attempt is made to find which literal is the password. A statement speaks of one when a
+//! password word stands anywhere in it, and then every literal goes. It is withheld whole when a
+//! word stands inside a literal, or where a password word or `IDENTIFIED` takes a value and what
+//! follows is not plainly something else: a literal, a placeholder, a qualified name, a call or a
+//! keyword of the list.
 
 use crate::lex::{Token, TokenKind};
 use crate::name::{literal_content, quoted_name, skip_uescape, upper};
-use crate::redact::{walked_one, Spans};
 
-/// White space is ASCII's, as in the Go host: the host's build of the regex crate has no `\s`, and a
-/// pattern that does not compile withholds every literal.
-pub(crate) const BODY_PATTERN: &str = concat!(
-    r#"(?i)(password|passwd|pwd)[\t\n\x0c\r ]*[=:('"`]|(password|passwd|pwd)[\t\n\x0c\r ]+[^\t\n\x0c\r ]"#,
-    r"|identified[\t\n\x0c\r ]+(by|with|via)",
-);
-/// A literal that is itself a statement or a connection string giving a password.
-static BODY: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(BODY_PATTERN).ok());
+/// The words a password goes by. A statement also speaks of one with `IDENTIFIED`.
+const NAMES: [&str; 4] = ["PASSWORD", "PASSWD", "PWD", "PASSFILE"];
 
-/// The words that may follow a password word in a statement about an account, where a bare word
-/// could be the password itself.
-const ACCOUNT_WORDS: &[&str] = &["NULL", "EXPIRE", "HISTORY", "REUSE", "REQUIRE", "VALIDATE", "VERIFY", "LOCK", "UNLOCK", "DEFAULT"];
-/// The words that compare a column with what follows.
-const COMPARISONS: &[&str] = &["LIKE", "ILIKE", "RLIKE", "REGEXP", "IN", "BETWEEN", "SIMILAR", "GLOB"];
+/// What may stand between a password word and its value.
+const CONNECTORS: &[&str] = &["TO", "IS", "NOT", "LIKE", "ILIKE", "RLIKE", "REGEXP", "IN", "BETWEEN", "GLOB", "SIMILAR", "DISTINCT"];
 
-/// The words that take a value further instead of ending it.
-const EXTENDING: &[&str] = &["COLLATE", "AT", "OPERATOR", "ESCAPE", "DIV", "MOD"];
+/// What may stand between `IDENTIFIED` and the value, besides those.
+const IDENTIFYING: &[&str] = &["BY", "AS", "USING", "WITH"];
 
-/// Where the qualified names begin and the parentheses close, read once for a statement.
-struct Layout {
-    begins: Vec<usize>,
-    closes: Vec<usize>,
-    /// The first string of the statement.
-    first_string: usize,
-}
+/// The keywords that may stand where a value would without being one.
+const KEYWORDS: &[&str] = &[
+    "ACCOUNT",
+    "AND",
+    "AS",
+    "ASC",
+    "BINARY",
+    "BLOB",
+    "BY",
+    "BYTEA",
+    "CASCADE",
+    "CASE",
+    "CHAR",
+    "CHARACTER",
+    "COLLATE",
+    "CROSS",
+    "DAY",
+    "DEFAULT",
+    "DESC",
+    "ELSE",
+    "END",
+    "EXCEPT",
+    "EXPIRE",
+    "FALSE",
+    "FIRST",
+    "FROM",
+    "FULL",
+    "GROUP",
+    "HAVING",
+    "HISTORY",
+    "IDENTIFIED",
+    "INNER",
+    "INTERSECT",
+    "INTERVAL",
+    "INTO",
+    "JOIN",
+    "LAST",
+    "LEFT",
+    "LIMIT",
+    "LOCK",
+    "NEVER",
+    "NULL",
+    "NULLS",
+    "OFFSET",
+    "ON",
+    "OR",
+    "ORDER",
+    "PASSWORD",
+    "RANDOM",
+    "REPLACE",
+    "REQUIRE",
+    "RESTRICT",
+    "RETURNING",
+    "REUSE",
+    "RIGHT",
+    "SELECT",
+    "SET",
+    "TEXT",
+    "THEN",
+    "TRUE",
+    "UNION",
+    "UNKNOWN",
+    "UNLOCK",
+    "USING",
+    "VALID",
+    "VALIDATE",
+    "VALUES",
+    "VARBINARY",
+    "VARCHAR",
+    "VERIFY",
+    "WHEN",
+    "WHERE",
+    "WINDOW",
+    "WITH",
+];
 
-/// The words that compare or name what stands before them.
-const BEFORE_A_NAME: &[&str] = &["AS", "LIKE", "ILIKE", "RLIKE", "REGEXP", "IN", "BETWEEN", "TO", "GLOB"];
-
-/// Whether a name is one a password goes by.
-pub(crate) fn names_password(name: &str) -> bool {
-    name.contains("PASSWORD") || name.contains("PASSWD") || name == "PWD" || name == "PASSFILE"
-}
-
-/// Whether the text of a comment or an unproven statement speaks of a password.
+/// Whether a password word stands anywhere in the text, in a name, a literal or a comment.
 pub(crate) fn mentions_password(text: &[u8]) -> bool {
-    let words = upper(text);
-    ["PASSWORD", "PASSWD", "PWD", "IDENTIFIED"].iter().any(|w| words.contains(w))
+    speaks(&upper(text))
 }
 
-impl Spans<'_> {
+fn speaks(upper: &str) -> bool {
+    upper.contains("IDENTIFIED") || NAMES.iter().any(|w| upper.contains(w))
+}
+
+/// The tokens of one statement. Every question is answered in one pass over them.
+pub(crate) struct Statement<'a> {
+    pub src: &'a [u8],
+    pub toks: &'a [Token],
+}
+
+impl Statement<'_> {
+    /// The upper-case name at `i`: a bare word, or a quoted one with its escapes read.
     fn name(&self, i: usize) -> Option<String> {
         let t = self.toks.get(i)?;
         match t.kind {
-            TokenKind::Word => Some(String::from_utf8_lossy(&t.text(self.src).to_ascii_uppercase()).into_owned()),
-            TokenKind::Other => quoted_name(self.src, self.toks, i),
-            // MySQL with `ANSI_QUOTES` reads a double-quoted word as a name.
-            TokenKind::Str => {
-                let word = t.text(self.src).strip_prefix(b"\"")?.strip_suffix(b"\"")?;
-                word.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_').then(|| upper(word))
-            }
+            TokenKind::Word => Some(upper(t.text(self.src))),
+            // MySQL takes `"..."` for a string, or with `ANSI_QUOTES` for a name.
+            TokenKind::Other | TokenKind::Str => quoted_name(self.src, self.toks, i),
             _ => None,
         }
     }
 
-    fn is_name(&self, i: usize, words: &[&str]) -> bool {
+    /// Whether some name, as the server would read it, holds a password word.
+    pub(crate) fn names_a_password(&self) -> bool {
+        (0..self.toks.len()).any(|i| self.name(i).is_some_and(|n| speaks(&n)))
+    }
+
+    /// Whether masking the literals may not be enough.
+    pub(crate) fn may_show_a_value(&self) -> bool {
+        let plain = self.values(&[]);
+        let identifying = self.values(IDENTIFYING);
+        let mut identified = false;
+        // Many words of a run may lead to one value: it is judged once, so the pass stays linear.
+        let mut judged = None;
+        (0..self.toks.len()).any(|i| {
+            if self.in_a_literal(i) {
+                return true;
+            }
+            let Some(name) = self.name(i) else { return false };
+            if identified && ["BY", "AS", "USING", "REPLACE"].contains(&name.as_str()) && judged != identifying.get(i + 1) {
+                judged = identifying.get(i + 1);
+                if self.shown(&identifying, i + 1) {
+                    return true;
+                }
+            }
+            if name == "IDENTIFIED" {
+                identified = true;
+                // The name of the plugin is no value.
+                let after = if self.word_in(i + 1, &["WITH", "VIA"]) { i + 3 } else { i + 1 };
+                return self.shown(&identifying, after);
+            }
+            if !NAMES.iter().any(|w| name.contains(w)) {
+                return false;
+            }
+            let mut after = skip_uescape(self.src, self.toks, i + 1);
+            if self.word_in(after, &["FOR"]) && !self.word_in(after + 1, &["UPDATE", "SHARE", "NO", "KEY"]) {
+                // `PASSWORD FOR user = value`.
+                let Some(equals) = (after + 1..after + 12).find(|&j| self.punct(j, b'=')) else { return true };
+                after = equals;
+            } else if self.word_in(after, &["FOR"]) {
+                return false;
+            }
+            self.shown(&plain, after)
+        })
+    }
+
+    /// For each index, the first token from there on that is not one that leads to a value.
+    fn values(&self, more: &[&str]) -> Vec<usize> {
+        let leads = |i: usize| {
+            let punct = self
+                .toks
+                .get(i)
+                .is_some_and(|t| matches!(t.text(self.src), [b'=' | b':' | b'!' | b'<' | b'>' | b'+' | b'-' | b'~' | b'|']));
+            punct || self.toks.get(i).is_some_and(|t| t.kind == TokenKind::Open) || self.word_in(i, CONNECTORS) || self.word_in(i, more)
+        };
+        let mut values = vec![self.toks.len(); self.toks.len()];
+        let mut next = self.toks.len();
+        for (i, value) in values.iter_mut().enumerate().rev() {
+            if !leads(i) {
+                next = i;
+            }
+            *value = next;
+        }
+        values
+    }
+
+    /// Whether what stands as a value from `from` on may be the password itself.
+    fn shown(&self, values: &[usize], from: usize) -> bool {
+        let Some(&j) = values.get(from) else { return false };
+        let Some(t) = self.toks.get(j) else { return false };
+        if self.string_after_prefix(j).is_some() || t.kind == TokenKind::Close {
+            return false;
+        }
+        // A qualified name or a call.
+        let goes_on = self.punct(j + 1, b'.') || self.toks.get(j + 1).is_some_and(|n| n.kind == TokenKind::Open);
+        match (t.kind, t.text(self.src)) {
+            (TokenKind::Word, _) => !goes_on && !self.word_in(j, KEYWORDS),
+            (_, b"," | b"." | b";" | b"?" | [b'@', ..] | [b'$', b'0'..=b'9', ..]) => false,
+            (_, [b'"' | b'`', _, ..]) => !goes_on,
+            _ => true,
+        }
+    }
+
+    /// Whether the token at `i` is a literal that speaks of a password, or one something is glued
+    /// to: neither can be masked with certainty.
+    fn in_a_literal(&self, i: usize) -> bool {
+        let Some(t) = self.toks.get(i).filter(|t| t.kind == TokenKind::Str) else { return false };
+        let glued = self
+            .toks
+            .get(i + 1)
+            .is_some_and(|n| n.from == t.to && (n.kind == TokenKind::Word || n.text(self.src).first().is_some_and(u8::is_ascii_digit)));
+        glued || mentions_password(literal_content(self.src, t))
+    }
+
+    /// The literals: what each holds, and the bytes it takes with its prefix.
+    pub(crate) fn literals(&self) -> impl Iterator<Item = (&[u8], usize, usize)> {
+        let toks = self.toks.iter().enumerate().filter(|&(i, _)| self.is_literal(i));
+        toks.map(|(i, t)| (literal_content(self.src, t), self.literal_start(i), t.to))
+    }
+
+    fn word_in(&self, i: usize, words: &[&str]) -> bool {
         self.toks.get(i).is_some_and(|t| t.word_in(self.src, words))
     }
 
-    /// Whether the statement names a password anywhere.
-    pub(crate) fn speaks_of_passwords(&self) -> bool {
-        (0..self.toks.len()).any(|i| self.name(i).is_some_and(|n| names_password(&n) || n == "IDENTIFIED"))
+    fn punct(&self, i: usize, p: u8) -> bool {
+        self.toks.get(i).is_some_and(|t| t.is_punct(self.src, p))
     }
 
-    /// Whether something about a password here is not understood. Call it after [`Spans::mark`]:
-    /// it hides the values it recognises on the way.
-    pub(crate) fn must_withhold(&mut self) -> bool {
-        let account = (0..self.toks.len()).any(|i| self.is_name(i, &["USER", "ROLE"])) || self.is_name(0, &["SET"]);
-        let layout = self.layout();
-        let mut in_a_list = false;
-        for i in 0..self.toks.len() {
-            let Some(name) = self.name(i) else { continue };
-            if name == "IDENTIFIED" {
-                if !self.identification_understood(i) {
-                    return true;
-                }
-                continue;
-            }
-            // The name of an authentication plugin is no password word.
-            if !names_password(&name) || i.checked_sub(1).is_some_and(|p| self.is_name(p, &["WITH", "VIA", "OR"])) {
-                continue;
-            }
-            // Where the name begins, its qualifiers included.
-            let first = layout.begins.get(i).copied().unwrap_or(i);
-            if self.stands_after_a_value(first, i, &layout) || !self.value_understood(i, account, &layout) {
-                return true;
-            }
-            in_a_list |= self.listed(first, i);
-        }
-        // A list of columns gives their values further on; a body says what it says.
-        self.open_literals().any(|(t, content)| (in_a_list && t.kind == TokenKind::Str) || body_names_password(content))
+    /// Whether `b` exists and starts where `a` ends.
+    fn glued(&self, a: usize, b: usize) -> bool {
+        matches!((self.toks.get(a), self.toks.get(b)), (Some(a), Some(b)) if a.to == b.from)
     }
 
-    fn layout(&self) -> Layout {
-        let first_string = self.toks.iter().position(|t| t.kind == TokenKind::Str).unwrap_or(self.toks.len());
-        let closes = vec![self.toks.len(); self.toks.len()];
-        let mut layout = Layout { begins: Vec::with_capacity(self.toks.len()), closes, first_string };
-        let mut open = Vec::new();
-        for (i, t) in self.toks.iter().enumerate() {
-            walked_one();
-            let qualified = i.checked_sub(2).filter(|_| self.punct(i - 1, b'.'));
-            let begin = qualified.and_then(|q| layout.begins.get(q).copied()).unwrap_or(i);
-            layout.begins.push(begin);
-            match t.kind {
-                TokenKind::Open => open.push(i),
-                TokenKind::Close => {
-                    if let Some(close) = open.pop().and_then(|o| layout.closes.get_mut(o)) {
-                        *close = i;
-                    }
-                }
-                _ => {}
-            }
-        }
-        layout
+    fn is_string(&self, i: usize) -> bool {
+        self.toks.get(i).is_some_and(|t| t.kind == TokenKind::Str)
     }
 
-    /// Whether the name from `first` to `last` is one of several inside parentheses.
-    fn listed(&self, first: usize, last: usize) -> bool {
-        let is = |k: usize, kind: TokenKind| self.toks.get(k).is_some_and(|t| t.kind == kind);
-        let opened = first.checked_sub(1).is_some_and(|p| self.punct(p, b',') || is(p, TokenKind::Open));
-        let closed = self.punct(last + 1, b',') || is(last + 1, TokenKind::Close);
-        opened && closed && self.toks.get(last).is_some_and(|t| t.depth > 0)
+    /// A string, or a `0x...` literal, which MySQL reads as one.
+    fn is_literal(&self, i: usize) -> bool {
+        let hex = |t: &Token| matches!(t.text(self.src), [b'0', b'x' | b'X', digits @ ..] if !digits.is_empty() && digits.iter().all(u8::is_ascii_hexdigit));
+        self.is_string(i) || self.toks.get(i).is_some_and(|t| t.kind == TokenKind::Other && hex(t))
     }
 
-    /// Whether a literal before the name may be its value: an operator, a comparing word or `AS`
-    /// stands between them (`md5('x') = password`, `'x' AS password`), or the name follows the
-    /// literal as its alias.
-    fn stands_after_a_value(&self, first: usize, last: usize, layout: &Layout) -> bool {
-        let Some(k) = first.checked_sub(1).filter(|&k| layout.first_string <= k) else { return false };
-        let Some(before) = self.toks.get(k) else { return false };
-        match before.kind {
-            TokenKind::Other => !matches!(before.text(self.src), b"," | b"."),
-            TokenKind::Word => {
-                let distinct = self.is_name(k, &["FROM"]) && k.checked_sub(1).is_some_and(|d| self.is_name(d, &["DISTINCT"]));
-                distinct || self.is_name(k, BEFORE_A_NAME)
-            }
-            TokenKind::Str => self.punct(last + 1, b',') || self.toks.get(last + 1).is_none() || self.is_name(last + 1, &["FROM"]),
-            TokenKind::Open | TokenKind::Close => false,
-        }
+    fn is_prefix(&self, i: usize) -> bool {
+        self.toks.get(i).is_some_and(|t| {
+            t.word_in(self.src, &["E", "N", "B", "X"]) || (t.kind == TokenKind::Word && t.text(self.src).first() == Some(&b'_'))
+        })
     }
 
-    /// The literals that stay readable.
-    fn open_literals(&self) -> impl Iterator<Item = (&Token, &[u8])> {
-        let open = self.toks.iter().zip(&self.hide).filter(|(t, &hide)| !hide && t.kind == TokenKind::Str);
-        open.map(|(t, _)| (t, literal_content(self.src, t)))
+    /// The literal that starts at `j` or follows a prefix glued to it.
+    fn string_after_prefix(&self, j: usize) -> Option<usize> {
+        if self.is_literal(j) {
+            return Some(j);
+        }
+        if self.is_prefix(j) && self.glued(j, j + 1) && self.is_string(j + 1) {
+            return Some(j + 1);
+        }
+        let unicode = self.word_in(j, &["U"]) && self.glued(j, j + 1) && self.punct(j + 1, b'&') && self.glued(j + 1, j + 2);
+        (unicode && self.is_string(j + 2)).then_some(j + 2)
     }
 
-    /// What stands where the value of the password word at `i` would.
-    fn value_understood(&mut self, i: usize, account: bool, layout: &Layout) -> bool {
-        let mut j = skip_uescape(self.src, self.toks, i + 1);
-        if self.word(j, "FOR") {
-            while j < self.toks.len() && j <= i + 12 && !self.punct(j, b'=') {
-                walked_one();
-                j += 1;
-            }
-            if !self.punct(j, b'=') {
-                return false;
-            }
+    /// Where the span of the literal at `i` begins: a prefix glued to the quote belongs to it.
+    fn literal_start(&self, i: usize) -> usize {
+        let from = |i: usize| self.toks.get(i).map_or(0, |t| t.from);
+        let start = from(i);
+        let Some(prev) = i.checked_sub(1).filter(|&p| self.glued(p, i)) else { return start };
+        if self.is_prefix(prev) {
+            return from(prev);
         }
-        let Some(t) = self.toks.get(j) else { return true };
-        match t.kind {
-            TokenKind::Close => true,
-            // A call, or a list: nothing may take what it gives further.
-            TokenKind::Open => self.value_ends(layout.closes.get(j).copied().unwrap_or(j)),
-            TokenKind::Str => self.literals_end_cleanly(j),
-            TokenKind::Word if self.string_after_prefix(j).is_some() => self.literals_end_cleanly(j),
-            TokenKind::Word if self.is_name(j, COMPARISONS) => false,
-            // `IS [NOT] DISTINCT FROM 'x'` compares too.
-            TokenKind::Word if self.is_name(j, &["IS"]) => !self.is_name(j + 1, &["DISTINCT"]) && !self.is_name(j + 2, &["DISTINCT"]),
-            TokenKind::Word if self.is_name(j, &["NOT"]) => !self.is_name(j + 1, COMPARISONS),
-            TokenKind::Word => !account || self.is_name(j, ACCOUNT_WORDS),
-            TokenKind::Other => match t.text(self.src) {
-                b"," | b"." => true,
-                b"=" | b":" | b"!" | b"<" | b">" => self.assigned_understood(j, layout),
-                [b'0'..=b'9', ..] => self.value_ends(j),
-                _ => false,
-            },
+        match prev.checked_sub(1) {
+            Some(u) if self.punct(prev, b'&') && self.word_in(u, &["U"]) && self.glued(u, prev) => from(u),
+            _ => start,
         }
     }
-
-    /// The value after the operator that starts at `j`: it is understood to its end, or not.
-    fn assigned_understood(&mut self, mut j: usize, layout: &Layout) -> bool {
-        while b"=:!<>".iter().any(|&p| self.punct(j, p)) {
-            walked_one();
-            j += 1;
-        }
-        if self.string_after_prefix(j).is_some() {
-            self.strings(j);
-            return self.literals_end_cleanly(j);
-        }
-        let Some(t) = self.toks.get(j) else { return true };
-        let last = match t.kind {
-            TokenKind::Word => {
-                let mut k = j;
-                while self.punct(k + 1, b'.') && self.toks.get(k + 2).is_some() {
-                    walked_one();
-                    k += 2;
-                }
-                if self.toks.get(k + 1).is_some_and(|n| n.kind == TokenKind::Open) {
-                    // `PASSWORD('x')` only: any other call may hold the password.
-                    if k != j || !self.name(j).is_some_and(|n| names_password(&n)) {
-                        return false;
-                    }
-                    layout.closes.get(k + 1).copied().unwrap_or(k)
-                } else if k > j || self.is_name(j, &["NULL", "DEFAULT"]) {
-                    // A qualified column, or no value at all.
-                    k
-                } else {
-                    return false;
-                }
-            }
-            // A placeholder, a variable or a number.
-            TokenKind::Other if matches!(t.text(self.src), [b'?' | b'$' | b'@' | b'0'..=b'9', ..]) => {
-                let part = |n: &Token| n.kind == TokenKind::Word || matches!(n.text(self.src), [b'@' | b'$' | b'0'..=b'9', ..]);
-                let mut k = j;
-                while self.glued(k, k + 1) && self.toks.get(k + 1).is_some_and(part) {
-                    walked_one();
-                    k += 1;
-                }
-                k
-            }
-            TokenKind::Other | TokenKind::Open | TokenKind::Close | TokenKind::Str => return false,
-        };
-        self.value_ends(last)
-    }
-
-    /// Whether the value that ends with the token at `k` is the whole of it: what follows closes,
-    /// separates or starts something else.
-    fn value_ends(&self, k: usize) -> bool {
-        let Some(after) = self.toks.get(k + 1) else { return true };
-        match after.kind {
-            TokenKind::Close => true,
-            TokenKind::Word => !self.glued(k, k + 1) && !self.is_name(k + 1, EXTENDING),
-            TokenKind::Other => after.text(self.src) == b",",
-            TokenKind::Open | TokenKind::Str => false,
-        }
-    }
-
-    /// Whether the literal at `j`, with those that join it, is the whole value.
-    fn literals_end_cleanly(&self, j: usize) -> bool {
-        let Some(mut k) = self.string_after_prefix(j) else { return false };
-        loop {
-            walked_one();
-            let mut next = k + 1;
-            if self.punct(next, b'|') && self.punct(next + 1, b'|') {
-                next += 2;
-            }
-            match self.string_after_prefix(next) {
-                Some(more) => k = more,
-                None => break,
-            }
-        }
-        self.value_ends(k)
-    }
-
-    /// `IDENTIFIED BY 'x'`, `IDENTIFIED WITH plugin BY 'x'`, `IDENTIFIED VIA plugin USING ...`.
-    fn identification_understood(&mut self, i: usize) -> bool {
-        // A walk from an earlier one went over what follows this one, up to the same comma.
-        if !self.is_name(i + 1, &["BY", "WITH", "VIA"]) || i < self.checked_end {
-            return true;
-        }
-        let mut j = i + 1;
-        while j < self.toks.len() && !self.punct(j, b',') {
-            walked_one();
-            if self.is_name(j, &["BY", "AS", "USING"]) {
-                let value = j + 1;
-                let next = self.is_name(value, &["PASSWORD", "RANDOM"]);
-                if !next && !(self.string_after_prefix(value).is_some() && self.literals_end_cleanly(value)) {
-                    return false;
-                }
-            }
-            j += 1;
-        }
-        self.checked_end = j;
-        true
-    }
-}
-
-fn body_names_password(content: &[u8]) -> bool {
-    BODY.as_ref().is_none_or(|re| re.is_match(&String::from_utf8_lossy(content)))
 }

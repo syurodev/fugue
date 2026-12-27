@@ -1687,18 +1687,14 @@ Stricter than the Go host, or different:
   it mentions `PASSWORD` or `IDENTIFIED`, and any executable comment with a quote. Go keeps such a statement,
   and its literals, as typed. When some statement is unproven and any way of reading the text finds a password
   or a literal to hide, the whole text is withheld.
-- The redaction withholds a statement that names a password in a form it does not understand: a value that is
-  an expression, a bare word or a quoted name (`PASSWORD "x"`, `IDENTIFIED BY x`), a comparison other than
-  with a literal or a placeholder, the value written before the name, a column list with literals, and a
-  literal that is itself a statement or a connection string giving a password (`DO $$ ... $$`,
-  `PREPARE ... FROM '...'`). `passwd` and `pwd` count as `password` does. Go keeps the values of these.
+- A statement in which a password word stands anywhere (a name, a literal, a dollar body or a comment) loses
+  every literal in the history, which Go hides only where it recognises the value. It is withheld whole when a
+  word stands inside a literal, or where a bare word, a quoted name or a number may be the password itself.
 - Every comment is replaced in the history: what one says cannot be judged. Go keeps them.
 - No more than 1000 statements of a text are read one by one, the most a run takes: what follows is one
   statement of which nothing is proven, the denylist answers `UNSCANNED` for the text and the history
   withholds it.
 - The input is a `&str`; invalid UTF-8 cannot be given.
-- The redaction remembers what it has walked, so a statement that repeats a keyword costs linear time; Go
-  walks the same literals again for each.
 - The denylist reads a text in every way the server could be set to read its quotes, and a name one of them
   sees is enough. Go takes the default only: under `ANSI_QUOTES` it takes `"load_file"(...)` and
   `"mysql"."user"` for strings.
