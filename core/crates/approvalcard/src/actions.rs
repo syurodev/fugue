@@ -44,7 +44,9 @@ pub(crate) fn confirm_actions(view: &View, careful: bool, unknown_risk: bool, ca
     let relayed = !view.options.is_empty() && offered("answered");
     // A vendor's request carries no risk of its own, and an unknown one is no calm one: a grant
     // wider than once is then never the loud default.
-    let wide_careful = careful || relayed || unknown_risk;
+    // A grant of memory writes reaches verified entries too: allowing once stays the loud one.
+    let memory_write = view.tool == "fugue_memory_write";
+    let wide_careful = careful || relayed || unknown_risk || memory_write;
     let mut actions = Vec::new();
     if relayed {
         for option in &view.options {

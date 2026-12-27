@@ -96,7 +96,7 @@ impl Workspaces {
         layer.roots = Some(roots.clone());
         let old = self.effective(&record.id, global.as_ref(), &accepted, None);
         let new = self.effective(&record.id, global.as_ref(), &layer, None);
-        let widened = !config::diff_policy(&old, &new).is_empty();
+        let changed = !config::diff_policy(&old, &new).is_empty();
         let dir = self.paths.workspace_dir(&record.id);
         if write {
             self.replace(&dir, "fugue.toml", content)?;
@@ -107,10 +107,10 @@ impl Workspaces {
         record.config_revision += 1;
         record.config_hash = hash.clone();
         record.accepted_hash = hash;
-        record.policy_revision += i64::from(widened);
+        record.policy_revision += i64::from(changed);
         self.save_accepted(db, &was, &record, &accepted_bytes)?;
         // Before anything else is read or can fail: the new policy is stored, so old grants must end.
-        if widened {
+        if changed {
             (self.policy_changed)(&record.id);
         }
         self.tell_stored(db, &record, global.as_ref(), layer, content);

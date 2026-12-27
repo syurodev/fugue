@@ -78,12 +78,13 @@ fn rank_caps_the_rows_but_reports_how_many_matched() {
 
 #[test]
 fn thousands_of_items_with_a_long_repetitive_query_stay_bounded() {
-    let items: Vec<String> = (0..4000).map(|i| format!("{}{i}", "a".repeat(150))).collect();
-    let query = "a".repeat(60);
-    let started = std::time::Instant::now();
+    let items: Vec<String> = (0..4000).map(|i| format!("{}{i}", "a".repeat(1_000))).collect();
+    let query = "a".repeat(600);
+    CELLS.set(0);
     let (hits, total) = rank(&query, items.len(), |i| (items[i].as_str(), ""));
     assert_eq!((hits.len(), total), (MAX_ROWS, 4000));
-    assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());
+    // Of each text and of the query only the first part takes part, however long they are.
+    assert_eq!(CELLS.get(), items.len() * MAX_TEXT * MAX_QUERY);
 }
 
 /// "Việt Nam" precomposed (NFC) and as base letters plus combining marks (NFD).

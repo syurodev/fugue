@@ -81,7 +81,7 @@ mod tests {
         let logger = Arc::new(HostLogger::open(&dir, current_euid().unwrap(), LogLevel::Info).unwrap());
         let hooks = HostHooks::new(Arc::clone(&state), logger);
         let tokens = SessionTokens::new(Arc::new(OsRandom));
-        let (token, _grant) = tokens.mint("s", "assistant").unwrap();
+        let (token, _grant) = tokens.mint("s", "assistant", "w").unwrap();
         let id = ConnectionId(1);
 
         hooks.accepted(id);

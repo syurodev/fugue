@@ -64,6 +64,13 @@ fn encoded(missing: &[String]) -> Result<String> {
     serde_json::to_string(missing).map_err(|_| failed())
 }
 
+/// The revision of the policy of the workspace `id`, which a change of one of its policy keys
+/// raises; `None` when there is no such workspace.
+pub fn policy_revision(db: &Connection, id: &str) -> Result<Option<i64>> {
+    let read = db.query_row("SELECT policy_revision FROM workspaces WHERE workspace_id = ?1", [id], |row| row.get(0));
+    read.optional().map_err(|_| failed())
+}
+
 pub(super) fn get(db: &Connection, id: &str) -> Result<Record> {
     db.query_row(&format!("{SELECT} WHERE workspace_id = ?1"), [id], record).optional().map_err(|_| failed())?.ok_or_else(gone)
 }

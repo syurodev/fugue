@@ -46,7 +46,7 @@ mod waiting;
 
 /// `text` as `mask` leaves it, or nothing when the vault was not unlocked all along: under a lock
 /// the mask has no values, also under one that ended before the text was out.
-async fn released_through(vault: &Vault, mask: &dyn Masker, text: &str) -> String {
+pub(crate) async fn released_through(vault: &Vault, mask: &dyn Masker, text: &str) -> String {
     let before = vault.snapshot();
     if text.is_empty() || before.state != VaultState::Unlocked || mask.ready().await.is_err() {
         return String::new();

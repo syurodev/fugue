@@ -116,3 +116,13 @@ fn a_directory_swapped_after_the_lock_is_refused() {
     let err = db::open(lock.dir(), |_| Ok(())).err().unwrap();
     assert!(err.code() == Code::FailedPrecondition && err.to_string().contains("replaced"), "{err}");
 }
+
+/// A scratch database reaches no file: nothing can be attached to it.
+#[test]
+fn a_scratch_database_attaches_nothing() {
+    let dir = TempDir::new();
+    let conn = crate::scratch().unwrap();
+    let file = dir.join("other.db");
+    let attached = conn.execute("ATTACH DATABASE ?1 AS other", [file.to_str().unwrap()]);
+    assert!(attached.is_err() && !file.exists(), "{attached:?}");
+}

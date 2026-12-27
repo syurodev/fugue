@@ -286,6 +286,13 @@ impl Live {
         }
     }
 
+    /// The user sends this run a message, which starts the count of denied writes anew.
+    pub(super) fn user_spoke(&self) {
+        if let Some(grant) = &self.grant {
+            grant.user_spoke();
+        }
+    }
+
     /// Whether the binding came from the token of this very run.
     pub(super) fn minted(&self, binding: &SessionBinding) -> bool {
         self.grant.as_ref().is_some_and(|grant| grant.covers(binding))
