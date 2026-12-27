@@ -15,9 +15,14 @@ use crate::lex::{Token, TokenKind};
 use crate::name::{literal_content, quoted_name, skip_uescape, upper};
 use crate::redact::{walked_one, Spans};
 
+/// White space is ASCII's, as in the Go host: the host's build of the regex crate has no `\s`, and a
+/// pattern that does not compile withholds every literal.
+pub(crate) const BODY_PATTERN: &str = concat!(
+    r#"(?i)(password|passwd|pwd)[\t\n\x0c\r ]*[=:('"`]|(password|passwd|pwd)[\t\n\x0c\r ]+[^\t\n\x0c\r ]"#,
+    r"|identified[\t\n\x0c\r ]+(by|with|via)",
+);
 /// A literal that is itself a statement or a connection string giving a password.
-static BODY: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r#"(?i)(password|passwd|pwd)\s*[=:('"`]|(password|passwd|pwd)\s+[^\s]|identified\s+(by|with|via)"#).ok());
+static BODY: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(BODY_PATTERN).ok());
 
 /// The words that may follow a password word in a statement about an account, where a bare word
 /// could be the password itself.
@@ -32,7 +37,12 @@ const EXTENDING: &[&str] = &["COLLATE", "AT", "OPERATOR", "ESCAPE", "DIV", "MOD"
 struct Layout {
     begins: Vec<usize>,
     closes: Vec<usize>,
+    /// The first string of the statement.
+    first_string: usize,
 }
+
+/// The words that compare or name what stands before them.
+const BEFORE_A_NAME: &[&str] = &["AS", "LIKE", "ILIKE", "RLIKE", "REGEXP", "IN", "BETWEEN", "TO", "GLOB"];
 
 /// Whether a name is one a password goes by.
 pub(crate) fn names_password(name: &str) -> bool {
@@ -89,7 +99,7 @@ impl Spans<'_> {
             }
             // Where the name begins, its qualifiers included.
             let first = layout.begins.get(i).copied().unwrap_or(i);
-            if self.compared_backwards(first) || !self.value_understood(i, account, &layout) {
+            if self.stands_after_a_value(first, i, &layout) || !self.value_understood(i, account, &layout) {
                 return true;
             }
             in_a_list |= self.listed(first, i);
@@ -99,7 +109,9 @@ impl Spans<'_> {
     }
 
     fn layout(&self) -> Layout {
-        let mut layout = Layout { begins: Vec::with_capacity(self.toks.len()), closes: vec![self.toks.len(); self.toks.len()] };
+        let first_string = self.toks.iter().position(|t| t.kind == TokenKind::Str).unwrap_or(self.toks.len());
+        let closes = vec![self.toks.len(); self.toks.len()];
+        let mut layout = Layout { begins: Vec::with_capacity(self.toks.len()), closes, first_string };
         let mut open = Vec::new();
         for (i, t) in self.toks.iter().enumerate() {
             walked_one();
@@ -127,10 +139,21 @@ impl Spans<'_> {
         opened && closed && self.toks.get(last).is_some_and(|t| t.depth > 0)
     }
 
-    /// `'x' = password`: the value stands before the name.
-    fn compared_backwards(&self, first: usize) -> bool {
-        let value = |k: usize| self.toks.get(k).is_some_and(|t| t.kind == TokenKind::Str);
-        first.checked_sub(2).is_some_and(|k| value(k) && self.punct(k + 1, b'='))
+    /// Whether a literal before the name may be its value: an operator, a comparing word or `AS`
+    /// stands between them (`md5('x') = password`, `'x' AS password`), or the name follows the
+    /// literal as its alias.
+    fn stands_after_a_value(&self, first: usize, last: usize, layout: &Layout) -> bool {
+        let Some(k) = first.checked_sub(1).filter(|&k| layout.first_string <= k) else { return false };
+        let Some(before) = self.toks.get(k) else { return false };
+        match before.kind {
+            TokenKind::Other => !matches!(before.text(self.src), b"," | b"."),
+            TokenKind::Word => {
+                let distinct = self.is_name(k, &["FROM"]) && k.checked_sub(1).is_some_and(|d| self.is_name(d, &["DISTINCT"]));
+                distinct || self.is_name(k, BEFORE_A_NAME)
+            }
+            TokenKind::Str => self.punct(last + 1, b',') || self.toks.get(last + 1).is_none() || self.is_name(last + 1, &["FROM"]),
+            TokenKind::Open | TokenKind::Close => false,
+        }
     }
 
     /// The literals that stay readable.
@@ -159,6 +182,8 @@ impl Spans<'_> {
             TokenKind::Str => self.literals_end_cleanly(j),
             TokenKind::Word if self.string_after_prefix(j).is_some() => self.literals_end_cleanly(j),
             TokenKind::Word if self.is_name(j, COMPARISONS) => false,
+            // `IS [NOT] DISTINCT FROM 'x'` compares too.
+            TokenKind::Word if self.is_name(j, &["IS"]) => !self.is_name(j + 1, &["DISTINCT"]) && !self.is_name(j + 2, &["DISTINCT"]),
             TokenKind::Word if self.is_name(j, &["NOT"]) => !self.is_name(j + 1, COMPARISONS),
             TokenKind::Word => !account || self.is_name(j, ACCOUNT_WORDS),
             TokenKind::Other => match t.text(self.src) {

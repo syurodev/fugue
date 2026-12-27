@@ -1714,8 +1714,8 @@ Stricter than the Go host, or different:
 - `EXPLAIN` of anything with `INTO`, a locking clause or a changing word is a write, in parentheses too.
   Go reads `EXPLAIN ANALYZE (SELECT ... FOR UPDATE)` and `EXPLAIN FORMAT=JSON INTO @v DELETE ...` as reads.
 - MySQL: a `[` outside quotes proves nothing, since `sql_mode=MSSQL` quotes names with it.
-- MySQL: a name with up to two characters that are not ASCII and could stand for those of a denied one is
-  denied, since a server may match function names by collation (`ſleep`).
+- MySQL: a name whose characters that are not ASCII could stand for those of a denied one, with one ASCII
+  letter of it at its place, is denied, since a server may match function names by collation (`ſléép`).
 - PostgreSQL: `information_schema.user_mapping_options` is denied as `pg_user_mappings` is, and `SHOW U&"..."`
   of a secret setting as `SHOW` of it.
 

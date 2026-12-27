@@ -32,9 +32,10 @@ const STATEMENT: &str = "-- statement withheld: it may hold a password";
 const COMMENT: &str = "/* «redacted» */";
 
 /// White space is ASCII's, as in the Go host; the case folding of `(?i)` is Unicode's.
-static PASSWORD_ASSIGN: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?i)(password|passwd|pwd)[\t\n\x0c\r ]*=[\t\n\x0c\r ]*[^\t\n\x0c\r ]").ok());
-static URL_CREDENTIALS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"://[^/\t\n\x0c\r :@]*:[^@\t\n\x0c\r ]+@").ok());
+pub(crate) const PASSWORD_PATTERN: &str = r"(?i)(password|passwd|pwd)[\t\n\x0c\r ]*=[\t\n\x0c\r ]*[^\t\n\x0c\r ]";
+pub(crate) const URL_PATTERN: &str = r"://[^/\t\n\x0c\r :@]*:[^@\t\n\x0c\r ]+@";
+static PASSWORD_ASSIGN: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(PASSWORD_PATTERN).ok());
+static URL_CREDENTIALS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(URL_PATTERN).ok());
 
 /// `sql` with its secrets hidden: borrowed when nothing was, owned when something was.
 pub fn redact<'a>(sql: &'a str, dialect: Dialect, is_secret: &dyn Fn(&str) -> bool) -> Cow<'a, str> {

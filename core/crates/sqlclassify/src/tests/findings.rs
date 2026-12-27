@@ -65,12 +65,22 @@ fn an_explain_that_writes_is_not_a_read() {
         assert_ne!(classify(sql, d), Kind::Read, "{d:?} {sql:?}");
     }
     assert_eq!(classify("EXPLAIN ANALYZE (SELECT * FROM t FOR UPDATE)", Dialect::MySql), Kind::Write);
+    for sql in ["DESC ANALYZE (SELECT 1 FOR UPDATE)", "DESCRIBE FORMAT=JSON INTO @v SELECT 1"] {
+        assert_eq!(classify(sql, Dialect::MySql), Kind::Unknown, "{sql:?}");
+    }
     assert_eq!(classify("EXPLAIN SELECT REPLACE(a, 'x', 'y') FROM t", Dialect::MySql), Kind::Read);
 }
 
 #[test]
 fn names_a_server_may_take_for_denied_ones_are_denied() {
-    for sql in ["SELECT ſleep(5)", "SELECT load_fíle('x')", "SELECT load_fi\u{301}le('x')"] {
+    for sql in [
+        "SELECT ſleep(5)",
+        "SELECT load_fíle('x')",
+        "SELECT load_fi\u{301}le('x')",
+        "SELECT ſléép(5)",
+        "SELECT lóád_fíle('x')",
+        "SELECT geť_lóčk('a',1)",
+    ] {
         assert!(is_denied(sql, Dialect::MySql), "{sql:?}");
     }
     assert!(!is_denied("SELECT café FROM thé", Dialect::MySql));
@@ -105,6 +115,15 @@ fn no_way_of_writing_a_password_keeps_it() {
         "SET password = MD5('hunter2')",
         "SET password = BINARY 'hunter2'",
         "SET password = 'a' + 'hunter2'",
+        "SELECT * FROM users WHERE md5('hunter2') = password",
+        "SELECT * FROM users u WHERE crypt('hunter2', salt) = u.password",
+        "SELECT * FROM users WHERE 'hunter2' <> password",
+        "SELECT * FROM users WHERE 'hunter2' LIKE password",
+        "SELECT 'hunter2' AS password",
+        "SELECT 'hunter2' password FROM t",
+        "SELECT * FROM users WHERE password IS DISTINCT FROM 'hunter2'",
+        "SELECT * FROM users WHERE password IS NOT DISTINCT FROM 'hunter2'",
+        "SELECT * FROM users WHERE md5('hunter2') IS DISTINCT FROM password",
         "UPDATE users SET password = source.prefix || 'hunter2' FROM source",
         "UPDATE users SET password = password('a') || 'hunter2'",
         "UPDATE users SET password = ? || 'hunter2'",
@@ -157,6 +176,8 @@ fn ordinary_statements_about_passwords_stay_readable() {
             "CREATE USER u IDENTIFIED WITH mysql_native_password BY '«redacted»'",
         ),
         ("SELECT 1 -- daily", "SELECT 1 /* «redacted» */"),
+        ("SELECT hash AS password FROM t", "SELECT hash AS password FROM t"),
+        ("SELECT id FROM t WHERE name = 'a' AND password IS NULL", "SELECT id FROM t WHERE name = 'a' AND password IS NULL"),
         ("UPDATE u SET password = s.hash, x = 'a' FROM s", "UPDATE u SET password = s.hash, x = 'a' FROM s"),
         ("UPDATE u SET password = @p WHERE id = 1", "UPDATE u SET password = @p WHERE id = 1"),
         ("SELECT * FROM u WHERE password = ? AND id = 'a'", "SELECT * FROM u WHERE password = ? AND id = 'a'"),

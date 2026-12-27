@@ -139,8 +139,9 @@ impl Rules<'_> {
     fn describe_kind(self, toks: &[Token]) -> Kind {
         let planned =
             toks.get(1).is_some_and(|t| t.word_in(self.src, EXPLAINABLE) || t.word_in(self.src, &["ANALYZE", "ANALYSE", "FORMAT"]));
-        match self.explain_kind(toks) {
-            Kind::Read if planned => Kind::Unknown,
+        match self.explained_kind(toks) {
+            // What would make an EXPLAIN a write leaves this one unproven, never to be approved.
+            Kind::Read if planned || self.explain_kind(toks) != Kind::Read => Kind::Unknown,
             kind => kind,
         }
     }

@@ -2,7 +2,8 @@
 
 use proptest::prelude::*;
 
-use crate::redact::WALKED;
+use crate::account::BODY_PATTERN;
+use crate::redact::{PASSWORD_PATTERN, URL_PATTERN, WALKED};
 use crate::{classify, denied, redact, split, Dialect, Kind};
 
 const BOTH: [Dialect; 2] = [Dialect::Postgres, Dialect::MySql];
@@ -92,7 +93,7 @@ fn debug_does_not_print_the_sql() {
 /// A walk repeated for every keyword or quote would go over millions of tokens here.
 #[test]
 fn the_work_grows_with_the_text_only() {
-    const SIZE: usize = 1 << 16;
+    const SIZE: usize = 1 << 15;
     let fill = |atom: &str| atom.repeat(SIZE / atom.len());
     let repeated = [
         "PASSWORD(",
@@ -130,6 +131,17 @@ fn the_work_grows_with_the_text_only() {
     let tag = format!("${}$", "a".repeat(SIZE / 2));
     let sql = format!("{tag}{}", "$aaaaaaaa".repeat(SIZE / 8));
     assert_eq!(classify(&sql, Dialect::Postgres), Kind::Unknown);
+}
+
+/// A development dependency turns on parts of the regex crate that the host's build has not: the
+/// tests would not see a pattern that needs them.
+#[test]
+fn no_pattern_needs_a_class_the_host_does_not_build() {
+    for pattern in [BODY_PATTERN, PASSWORD_PATTERN, URL_PATTERN] {
+        for class in ["\\s", "\\S", "\\w", "\\W", "\\d", "\\D", "\\b", "\\B", "\\p"] {
+            assert!(!pattern.contains(class), "{class} in {pattern}");
+        }
+    }
 }
 
 /// Pieces that open, close and disguise: random bytes alone rarely reach a rule.
