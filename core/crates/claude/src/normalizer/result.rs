@@ -21,8 +21,9 @@ struct ResultFrame {
 }
 
 fn read_result(body: &Obj<'_>) -> Read<ResultFrame> {
-    let empty = body.str("result")?.is_empty() && body.int("num_turns")? == 0;
-    let empty = empty && body.str("subtype")? == "success" && !body.bool("is_error")?;
+    // Both are read whatever the other holds: a frame is checked field by field, as Go decodes it.
+    let (said, turns) = (body.str("result")?, body.int("num_turns")?);
+    let empty = said.is_empty() && turns == 0 && body.str("subtype")? == "success" && !body.bool("is_error")?;
     let usage = body.obj("usage")?;
     let cache = usage.int("cache_creation_input_tokens")?.saturating_add(usage.int("cache_read_input_tokens")?);
     Ok(ResultFrame {
