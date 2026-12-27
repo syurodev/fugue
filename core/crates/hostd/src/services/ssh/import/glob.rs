@@ -7,6 +7,9 @@ use super::confined::Root;
 pub(super) const MAX_OPS: usize = 16 * 1024;
 /// The most entries of one directory that are looked at.
 const MAX_ENTRIES: usize = 16 * 1024;
+/// The most paths one level of a pattern matches: links inside `~/.ssh` can multiply them. It is
+/// the budget, since each path of a level costs the next one an operation.
+const MAX_FOUND: usize = MAX_OPS;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Failed {
@@ -14,6 +17,8 @@ pub(super) enum Failed {
     Pattern,
     /// The budget is spent.
     Budget,
+    /// A level of the pattern matches too much.
+    Matches,
 }
 
 /// Go's `utf8.DecodeRune`: an invalid byte is U+FFFD of width 1.
@@ -209,6 +214,9 @@ impl Glob<'_> {
         // More than is looked at counts as a spent budget, so that it is said.
         for name in names.ok_or(Failed::Budget)? {
             if matches(pattern, &name)? {
+                if found.len() == MAX_FOUND {
+                    return Err(Failed::Matches);
+                }
                 found.push(if dir == b"." { name } else { [dir, b"/", &name].concat() });
             }
         }
@@ -230,9 +238,30 @@ mod tests {
         }
         let root = Root::open(&dir).unwrap();
         let mut ops = 0;
-        let found = Glob { root: &root, ops: &mut ops }.expand(b"*/*/*/*/*/*/*/*");
+        let found = Glob { root: &root, ops: &mut ops }.expand(b"*/*/*/*/*/*/*/none");
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!((found.map(|f| f.len()), ops), (Err(Failed::Budget), MAX_OPS + 1));
+    }
+
+    #[test]
+    fn a_glob_holds_a_bounded_number_of_matches() {
+        let dir = std::env::temp_dir().join(format!("fugue-ssh-found-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Each of them leads back, so two levels match their square.
+        let links = 128;
+        assert_eq!(links * links, MAX_FOUND);
+        for n in 0..links {
+            std::os::unix::fs::symlink(".", dir.join(format!("l{n}"))).unwrap();
+        }
+        let root = Root::open(&dir).unwrap();
+        let expand = |pattern: &[u8]| Glob { root: &root, ops: &mut 0 }.expand(pattern).map(|found| found.len());
+        let within = expand(b"*/*");
+        std::os::unix::fs::symlink(".", dir.join("one-more")).unwrap();
+        // The last level of a pattern, and a level before it that would match nothing in the end.
+        let beyond = (expand(b"*/*"), expand(b"*/*/none"));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((within, beyond), (Ok(MAX_FOUND), (Err(Failed::Matches), Err(Failed::Matches))));
     }
 
     /// The answers of Go's `path.Match` for the same pairs.

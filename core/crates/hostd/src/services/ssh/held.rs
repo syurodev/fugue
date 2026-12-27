@@ -50,6 +50,10 @@ impl Held {
         self.maps().until_restart.remove(id);
     }
 
+    pub(crate) fn drop_provided(&self, id: &str) {
+        self.maps().provided.remove(id);
+    }
+
     /// Drops what is held for a configuration that is gone.
     pub(crate) fn drop_all(&self, id: &str) {
         let mut maps = self.maps();

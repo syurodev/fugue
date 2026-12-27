@@ -77,7 +77,10 @@ fn six_keywords_are_read_and_nothing_is_run() {
     assert_eq!(found.candidates[0], prod);
     assert_eq!(aliases(&found), ["prod", "other", "plain"]);
     assert_eq!((found.candidates[2].host.as_str(), found.candidates[2].proxy_jump.as_str()), ("plain", ""));
-    assert!(found.issues.is_empty(), "{:?}", found.issues);
+    // What is left out is said, by line.
+    let left_out =
+        [(0, 2, "proxy_command_skipped"), (0, 10, "proxy_jump_hops_skipped"), (0, 11, "proxy_command_skipped"), (0, 15, "match_skipped")];
+    assert_eq!(issues(&found), left_out);
     assert!(!marker.exists(), "a command of the file ran");
 }
 
@@ -206,6 +209,15 @@ fn includes_are_bounded() {
     }
     home.write(".ssh/config", "Include d/*\nInclude d/1\n");
     assert_eq!(issues(&home.import()), [(0, 1, "include_match_limit"), (0, 2, "include_match_limit")]);
+
+    // Links that multiply the matches are stopped while the pattern expands.
+    let home = Home::new();
+    for n in 0..129 {
+        home.link(&format!(".ssh/l{n}"), ".");
+    }
+    home.write(".ssh/d", "");
+    home.write(".ssh/config", "Include */*\nInclude d\n");
+    assert_eq!(issues(&home.import()), [(0, 1, "include_match_limit"), (0, 2, "include_match_limit")]);
 }
 
 #[test]
@@ -215,12 +227,13 @@ fn a_link_that_loops_does_not_walk_for_ever() {
         home.link(&format!(".ssh/{name}"), ".");
     }
     home.link(".ssh/me", "me");
-    home.write(".ssh/config", "Include */*/*/*/*/*/*/*\nInclude */*/*/*/*/*/*/*\nInclude me\n");
+    // Nothing matches the last part, so only the budget ends these.
+    home.write(".ssh/config", format!("{}Include me\n", "Include */*/*/*/*/*/*/none\n".repeat(4)));
     let found = home.import();
     assert!(found.candidates.is_empty());
     let reasons: Vec<_> = found.issues.iter().map(|i| i.reason).collect();
     assert!(reasons.contains(&"include_match_limit"), "{reasons:?}");
-    assert_eq!(found.issues.last(), Some(&Issue { file: 0, line: 3, reason: "include_match_limit" }));
+    assert_eq!(found.issues.last(), Some(&Issue { file: 0, line: 5, reason: "include_match_limit" }));
 }
 
 #[test]

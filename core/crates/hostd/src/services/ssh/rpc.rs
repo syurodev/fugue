@@ -73,22 +73,16 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, ssh: &Arc<SshConfigs>)
         let config = req.config.into_option().ok_or_else(|| rpc_error(&Error::new(Code::InvalidArgument, "config is required")))?;
         let draft = draft(config).map_err(|e| rpc_error(&e))?;
         let saved = ssh.save(draft, secret, req.clear_secret).await.map_err(refused("save ssh configuration"))?;
-        ssh.publish("config_saved", &saved.id, &saved.scope.workspace_id);
         let mut response = pb::SaveResponse::default();
         *response.config.get_or_insert_default() = wire(saved);
         Ok(response)
     });
     method!(router, core, ssh, "Delete", |ssh, req: pb::DeleteRequest| {
-        let out = ssh.delete(req.id.clone(), req.workspace_id.clone(), req.confirm).await;
-        let out = out.map_err(refused("delete ssh configuration"))?;
-        if out.deleted {
-            ssh.publish("config_deleted", &req.id, &req.workspace_id);
-        }
-        Ok(deleted(out))
+        let out = ssh.delete(req.id, req.workspace_id, req.confirm).await;
+        out.map(deleted).map_err(refused("delete ssh configuration"))
     });
     method!(router, core, ssh, "Duplicate", |ssh, req: pb::DuplicateRequest| {
         let copy = ssh.duplicate(req.id, req.workspace_id, req.name).await.map_err(refused("duplicate ssh configuration"))?;
-        ssh.publish("config_duplicated", &copy.id, &copy.scope.workspace_id);
         let mut response = pb::DuplicateResponse::default();
         *response.config.get_or_insert_default() = wire(copy);
         Ok(response)

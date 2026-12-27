@@ -142,6 +142,7 @@ func runSSHImport(h *contractHost) {
 			h.record(step, refusal(h.t, err))
 			return
 		}
+		res.Msg.Issues = slices.DeleteFunc(res.Msg.GetIssues(), sshSaidByRustOnly)
 		h.record(step, answer(h.t, res.Msg))
 	}
 	importCandidates("no ssh directory")
@@ -165,6 +166,12 @@ func runSSHImport(h *contractHost) {
 		h.t.Fatalf("write the config: %v", err)
 	}
 	importCandidates("a long line")
+}
+
+// sshSaidByRustOnly is an issue with a reason only the Rust host gives
+// (docs/ports.md); its own tests check them.
+func sshSaidByRustOnly(issue *sshv1.SshImportIssue) bool {
+	return slices.Contains([]string{"match_skipped", "proxy_command_skipped", "proxy_jump_hops_skipped"}, issue.GetReason())
 }
 
 // sshHome is the HOME the host of h started with.

@@ -98,6 +98,7 @@ impl SshConfigs {
         super::finish(async move {
             let _one = this.writes.lock().await;
             let now = this.clock.now().duration_since(UNIX_EPOCH).unwrap_or_default();
+            let announced = workspace_id.clone();
             let asked = Removal { id, workspace_id, confirm, now };
             let vault = this.vault.clone();
             let (out, id, secret_ref) = this
@@ -112,6 +113,7 @@ impl SshConfigs {
                 if !secret_ref.is_empty() {
                     this.delete_secret(&secret_ref).await;
                 }
+                this.publish("config_deleted", &id, &announced);
             }
             Ok(out)
         })
@@ -130,7 +132,8 @@ impl SshConfigs {
             let _one = this.writes.lock().await;
             let now = this.clock.now().duration_since(UNIX_EPOCH).unwrap_or_default();
             let (vault, ids) = (this.vault.clone(), Arc::clone(&this.ids));
-            this.store
+            let copy = this
+                .store
                 .call(move |conn| {
                     let tx = conn.transaction().map_err(|e| db_error("begin duplicate ssh configuration", e))?;
                     let (mut config, _) = store::load_visible(&tx, &id, &workspace_id)?.open(&vault)?;
@@ -145,7 +148,9 @@ impl SshConfigs {
                     vault.with_unlocked(&epoch, || tx.commit().map_err(|e| db_error("commit duplicate ssh configuration", e)))?;
                     Ok(config)
                 })
-                .await
+                .await?;
+            this.publish("config_duplicated", &copy.id, &copy.scope.workspace_id);
+            Ok(copy)
         })
         .await
     }

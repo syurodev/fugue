@@ -217,6 +217,8 @@ impl SshConfigs {
             return Err(invalid("secret must be between 1 and 4096 bytes"));
         }
         let epoch = self.unlocked()?;
+        // Held, so that a change of the configuration cannot fall between its check and the insert.
+        let _one = self.writes.lock().await;
         let (config, _) = self.load(id, workspace_id).await?;
         if config.save_mode != SaveMode::Never || config.auth == Auth::Agent {
             return Err(invalid("only a configuration with save_mode NEVER takes a provided secret"));

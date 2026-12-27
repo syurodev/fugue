@@ -30,7 +30,19 @@ struct Plan {
     secret_ref: String,
 }
 
-fn plan(config: &Config, secret: Secret<Vec<u8>>, clear: bool, previous: String) -> Result<Plan, Error> {
+/// Whether the secret of `old` must not serve `new`: it would answer another method, or go to a
+/// server the owner did not give it for. The Go host keeps it. A passphrase opens a file and goes to
+/// no server, so a new address keeps it.
+fn outdated(old: &Body, new: &Config) -> bool {
+    old.auth != new.auth
+        || match new.auth {
+            Auth::Password => (&old.host, old.port, &old.user, &old.proxy_jump_id) != (&new.host, new.port, &new.user, &new.proxy_jump_id),
+            Auth::KeyFile => old.key_path != new.key_path,
+            Auth::Agent => false,
+        }
+}
+
+fn plan(config: &Config, secret: Secret<Vec<u8>>, clear: bool, previous: Option<&Body>) -> Result<Plan, Error> {
     let given = !secret.reveal().is_empty();
     if secret.reveal().len() > MAX_SECRET_BYTES {
         return Err(invalid("secret must be at most 4096 bytes"));
@@ -42,16 +54,36 @@ fn plan(config: &Config, secret: Secret<Vec<u8>>, clear: bool, previous: String)
         return Err(invalid("ssh-agent authentication takes no secret"));
     }
     let mut plan = Plan { put: None, keep: None, forget: false, delete_ref: String::new(), secret_ref: String::new() };
+    let stored = previous.map(|body| body.secret_ref.clone()).unwrap_or_default();
+    let stale = !given && previous.is_some_and(|old| outdated(old, config));
     if clear || config.auth == Auth::Agent || config.save_mode == SaveMode::Never {
-        (plan.delete_ref, plan.forget) = (previous, true);
+        (plan.delete_ref, plan.forget) = (stored, true);
     } else if config.save_mode == SaveMode::UntilRestart {
-        plan.delete_ref = previous;
+        (plan.delete_ref, plan.forget) = (stored, stale);
         plan.keep = given.then_some(secret);
     } else {
-        (plan.secret_ref, plan.forget) = (previous, true);
-        plan.put = given.then_some(secret);
+        plan.forget = true;
+        if given {
+            (plan.put, plan.delete_ref) = (Some(secret), stored);
+        } else if stale {
+            plan.delete_ref = stored;
+        } else {
+            plan.secret_ref = stored;
+        }
     }
     Ok(plan)
+}
+
+/// Each save that brings a secret writes a record of its own, never the one the row names, so that a
+/// save that fails leaves the row and its secret as they were. The first is named as the Go host
+/// names it, a later one after the record it replaces.
+fn record_name(config_id: &str, previous_ref: &str) -> String {
+    let after: String = previous_ref.chars().rev().filter(char::is_ascii_alphanumeric).take(12).collect();
+    if after.is_empty() {
+        format!("ssh.{config_id}")
+    } else {
+        format!("ssh.{config_id}.{after}")
+    }
 }
 
 impl SshConfigs {
@@ -72,26 +104,28 @@ impl SshConfigs {
         let is_new = config.id.is_empty();
         let (mut config, previous) = self.prepare(config).await?;
         let previous_ref = previous.as_ref().map(|body| body.secret_ref.clone()).unwrap_or_default();
-        let mut plan = plan(&config, secret, clear, previous_ref.clone())?;
+        let mut plan = plan(&config, secret, clear, previous.as_ref())?;
         // Only what the host trusted for this address stays.
         let same_address = |body: &&Body| body.host == config.host && body.port == config.port;
         config.trusted_host_keys = previous.as_ref().filter(same_address).map(|body| body.trusted_host_keys.clone()).unwrap_or_default();
 
         let mut written = false;
         if let Some(value) = plan.put.take() {
-            plan.secret_ref = self.put_secret(&config, value).await?;
+            plan.secret_ref = self.put_secret(&config, value, &previous_ref).await?;
             written = true;
         }
         let mut body = Body::of(&config);
         body.secret_ref.clone_from(&plan.secret_ref);
         if let Err(error) = self.commit(is_new, config.clone(), body.clone(), epoch.clone()).await {
-            // A record written in place of the referenced one stays.
+            // The record of this save only: the row still names the one before.
             if written && plan.secret_ref != previous_ref {
                 self.delete_secret(&plan.secret_ref).await;
             }
             return Err(error);
         }
 
+        // What was provided was for the configuration as it was.
+        self.held.drop_provided(&config.id);
         if plan.forget {
             self.held.forget(&config.id);
         }
@@ -105,10 +139,12 @@ impl SshConfigs {
                 self.held.forget(&config.id);
             }
         }
-        if !plan.delete_ref.is_empty() {
+        if !plan.delete_ref.is_empty() && plan.delete_ref != plan.secret_ref {
             self.delete_secret(&plan.delete_ref).await;
         }
         config = self.with_secret(config, &body);
+        // Here, and not by the caller, who may have gone.
+        self.publish("config_saved", &config.id, &config.scope.workspace_id);
         Ok(config)
     }
 
@@ -158,13 +194,13 @@ impl SshConfigs {
             .await
     }
 
-    /// Writes the record named after the configuration, and gives its id.
-    async fn put_secret(&self, config: &Config, value: Secret<Vec<u8>>) -> Result<String, Error> {
+    /// Writes a record for this save, and gives its id.
+    async fn put_secret(&self, config: &Config, value: Secret<Vec<u8>>, previous_ref: &str) -> Result<String, Error> {
         let scope = match config.scope.kind {
             ScopeKind::Global => SecretScope::global(),
             ScopeKind::Workspace => SecretScope::workspace(&config.scope.workspace_id),
         };
-        let name = format!("ssh.{}", config.id);
+        let name = record_name(&config.id, previous_ref);
         let meta = self.secrets.put_owned(Owner::Ssh, scope, &name, RECORD_NOTE, value).await;
         // Only the code: the cause is another part's text and does not travel next to a secret.
         let meta = meta.map_err(|e| Error::new(e.code(), "store ssh secret failed"))?;

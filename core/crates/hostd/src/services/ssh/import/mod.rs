@@ -203,10 +203,17 @@ impl Importer {
                     self.finish(block.take());
                     if keyword == "host" {
                         block = Block::start(line, &rest);
+                    } else {
+                        self.report(line, "match_skipped");
                     }
                 }
+                // Said so that the owner knows the candidate may not connect as `ssh` would.
+                "proxycommand" if !rest.eq_ignore_ascii_case("none") => self.report(line, "proxy_command_skipped"),
                 "include" => self.include(line, depth, parse::tokens(&rest)),
                 _ => {
+                    if block.is_some() && keyword == "proxyjump" && rest.contains(',') {
+                        self.report(line, "proxy_jump_hops_skipped");
+                    }
                     if let Some(block) = &mut block {
                         block.set(&keyword, &rest);
                     }
@@ -268,6 +275,10 @@ impl Importer {
         let found = match glob.expand(pattern.as_bytes()) {
             Ok(found) => found,
             Err(Failed::Budget) => return self.report(line, "include_match_limit"),
+            Err(Failed::Matches) => {
+                self.matches = MAX_MATCHES;
+                return self.report(line, "include_match_limit");
+            }
             Err(Failed::Pattern) => return self.report(line, "unreadable"),
         };
         if found.is_empty() && self.links_out(pattern) {

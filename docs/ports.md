@@ -1689,3 +1689,19 @@ Differences:
   ASCII only, and a `HOME` that is not UTF-8 is "the home directory is unknown".
 - `ImportCandidates` answers at most 4,096 hosts (the rest are left out, said once as `too_many_hosts`) and 4,096
   issues. The limits of the files do not bound either, and the Go host has no other bound.
+- One level of an `Include` pattern matches at most 16,384 paths, as many as the directory budget; more is
+  `include_match_limit` while the pattern expands. The Go host collects them all first.
+- The importer says what it leaves out: `match_skipped` for a `Match` line, `proxy_command_skipped` for a
+  `ProxyCommand` other than `none`, and `proxy_jump_hops_skipped` where only the first hop of a `ProxyJump` is
+  taken. The Go host says nothing.
+- A saved secret does not follow a change. Without a new secret in the same `Save`, the stored and the held one are
+  dropped when the authentication method changes; for a password also when the host, port, user or jump changes;
+  for a key file also when its path changes (a passphrase goes to no server, so a new address keeps it). The
+  answer says `has_secret=false`. The Go host keeps them.
+- Every `Save` drops a provided secret of the configuration.
+- A `Save` that brings a secret writes a record of its own and drops the one before after the commit, so that a
+  failed save leaves the old pair. The first record is `ssh.<id>`, a later one `ssh.<id>.<12 characters>`. Two
+  records can stay unused, sealed and owned by the SSH service: the one a lock keeps from being deleted (the
+  replaced one when it falls after the commit, the new one when it falls before and refuses the commit, which the
+  next save with a secret writes over), and a later one when the Go host saves again, which writes `ssh.<id>`.
+- The `ssh` event of a change is published by the change, so it is not lost when the caller goes away.

@@ -135,12 +135,12 @@ func changeSSH(t *testing.T, host sshHost, seeded *sshSeeded) *sshv1.DeleteRespo
 		sameMessage(t, "get "+want.GetName(), want, got)
 	}
 
-	// An edit keeps the stored secret and when the configuration was made.
+	// An edit that leaves what the secret is for keeps the stored secret and when the configuration was made.
 	edit, ok := proto.Clone(seeded.bastion).(*sshv1.SshConfig)
 	if !ok {
 		t.Fatal("clone")
 	}
-	edit.User = "edited"
+	edit.Name = "bastion <&> edited"
 	edited := sshSave(t, host, &sshv1.SaveRequest{Config: edit})
 	if !edited.GetHasSecret() || !proto.Equal(edited.GetCreatedAt(), seeded.bastion.GetCreatedAt()) {
 		t.Fatalf("the Rust edit answered %v", edited)
@@ -154,7 +154,7 @@ func changeSSH(t *testing.T, host sshHost, seeded *sshSeeded) *sshv1.DeleteRespo
 	sshSave(t, host, req)
 
 	copied := sshCall(t, host.client.Duplicate, &sshv1.DuplicateRequest{Id: seeded.bastion.GetId()}).GetConfig()
-	if copied.GetName() != "bastion <&> (copy)" || copied.GetHasSecret() {
+	if copied.GetName() != "bastion <&> edited (copy)" || copied.GetHasSecret() {
 		t.Fatalf("the Rust copy is %v", copied)
 	}
 	sshWant(t, host, "config_duplicated", copied.GetId(), "")
