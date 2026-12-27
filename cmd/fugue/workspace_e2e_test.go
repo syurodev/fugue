@@ -52,6 +52,9 @@ func playFakeVendor(args []string) bool {
 	case contractOrphanArg:
 		contractOrphan(args[len(args)-1])
 		return true
+	case contractDetachOwnArg:
+		contractDetachOwn(args[len(args)-1])
+		return true
 	case "-p":
 		linger := contractVendorStart()
 		playFakeVendorTurns(args, startContractInit(context.Background(), args))

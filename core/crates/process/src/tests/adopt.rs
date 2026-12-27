@@ -3,12 +3,13 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use fugue_platform::children::{Own, Stat};
 
-use super::{climb, inherited, listed_children, may_kill, moved, spared, Kill};
+use super::{climb, inherited, listed_children, marked, may_kill, moved, spared, Kill, Says};
 use crate::sweep::Sweeper;
 use crate::table::{Claim, Entry, Table, TokenError};
 use crate::tests::support::{write, TempDir};
@@ -23,6 +24,19 @@ fn process(ppid: i32, start: u64) -> Stat {
 fn climbed(pid: i32, table: &[(i32, Stat)]) -> io::Result<bool> {
     let table: HashMap<i32, Stat> = table.iter().copied().collect();
     climb(pid, HOST, |pid| table.get(&pid).copied().ok_or_else(|| io::ErrorKind::NotFound.into()))
+}
+
+/// A `stat` line of a process whose environment is `length` bytes long, `None` for one that has
+/// none yet.
+fn stat_line(length: Option<usize>) -> String {
+    let (start, end) = length.map_or((0, 0), |length| (4096, 4096 + length));
+    format!("7 (v) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 5 4096 0{} {start} {end} 0\n", " 0".repeat(25))
+}
+
+/// The files that say what the environment of the process at `of` is.
+fn environment(of: &Path, held: &str) {
+    write(&of.join("environ"), held);
+    write(&of.join("stat"), &stat_line(Some(held.len())));
 }
 
 #[test]
@@ -61,13 +75,9 @@ fn a_hidden_parent_is_another_users_and_a_younger_one_never_settles() {
 fn a_mark_counts_for_an_adopted_process_beside_the_host() {
     let dir = TempDir::new();
     let me = i32::try_from(std::process::id()).unwrap();
-    let stat = |pid: i32| {
-        write(&dir.0.join(format!("{pid}/stat")), &format!("{pid} (v) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 5 4096 0\n"));
-    };
     write(&dir.0.join("self/cgroup"), "0::/app.scope\n");
-    stat(7);
     write(&dir.0.join("7/cgroup"), "0::/app.scope\n");
-    write(&dir.0.join("7/environ"), "PATH=/bin\0FUGUE_SPAWN_ID=1.2.12\0TERM=dumb\0");
+    environment(&dir.0.join("7"), "PATH=/bin\0FUGUE_SPAWN_ID=1.2.12\0TERM=dumb\0");
     assert_eq!(inherited(&dir.0, 7, me, "1.2.12"), Claim::Mine);
     assert_eq!(inherited(&dir.0, 7, me, "1.2.1"), Claim::Other, "the mark of another spawn");
     assert_eq!(inherited(&dir.0, 7, me + 1, "1.2.12"), Claim::Other, "not handed to the host");
@@ -77,8 +87,7 @@ fn a_mark_counts_for_an_adopted_process_beside_the_host() {
     assert_eq!(inherited(&dir.0, 7, me, "1.2.12"), Claim::Other, "moved to a unit of its own");
     assert!(moved(&dir.0, 7));
     assert!(!moved(&dir.0, 8), "nothing to read says nothing");
-    stat(8);
-    write(&dir.0.join("8/environ"), "FUGUE_SPAWN_ID=1.2.12\0");
+    environment(&dir.0.join("8"), "FUGUE_SPAWN_ID=1.2.12\0");
     assert_eq!(inherited(&dir.0, 8, me, "1.2.12"), Claim::Other, "no unit to compare");
 }
 
@@ -95,8 +104,9 @@ fn a_kill_is_sent_only_to_the_same_process_that_is_still_beside_the_host() {
 #[test]
 fn a_kill_at_its_cap_fails_only_for_what_it_saw() {
     let verdict = |seen| {
-        let now = Instant::now();
-        Kill { deadline: now, since: now, quiet: 0, seen }.round(&Own::default(), &|_| false)
+        let mut kill = Kill::new(true);
+        (kill.deadline, kill.seen) = (Instant::now(), seen);
+        kill.round(&Own::default(), &|_| Says::No)
     };
     assert_eq!(verdict(None), Some(true));
     assert_eq!(verdict(Some(Instant::now())), Some(false));
@@ -107,21 +117,38 @@ fn a_kill_at_its_cap_fails_only_for_what_it_saw() {
 fn only_the_mark_of_the_hosts_own_commands_alone_spares() {
     let dir = TempDir::new();
     let spares = |held: &str| {
-        write(&dir.0.join("environ"), held);
+        environment(&dir.0, held);
         spared(&dir.0, "1.2.")
     };
-    assert!(spares("PATH=/bin\0FUGUE_OWN_ID=1.2.\0"));
-    assert!(!spares("FUGUE_OWN_ID=1.2.\0FUGUE_SPAWN_ID=1.2.4\0"), "both");
-    assert!(!spares("FUGUE_SPAWN_ID=1.2.4\0"), "a vendor's");
-    assert!(!spares("PATH=/bin\0"), "neither");
-    assert!(!spares("FUGUE_OWN_ID=9.2.\0"), "of another host");
-    assert!(spares("FUGUE_OWN_ID=1.2.\0FUGUE_SPAWN_ID=9.2.4\0"), "the vendor's mark of another host says nothing");
-    assert!(!spared(&dir.0.join("nothing"), "1.2."), "nothing to read");
+    assert_eq!(spares("PATH=/bin\0FUGUE_OWN_ID=1.2.\0"), Says::Yes);
+    assert_eq!(spares("FUGUE_OWN_ID=1.2.\0FUGUE_SPAWN_ID=1.2.4\0"), Says::No, "both");
+    assert_eq!(spares("FUGUE_SPAWN_ID=1.2.4\0"), Says::No, "a vendor's");
+    assert_eq!(spares("PATH=/bin\0"), Says::No, "neither");
+    assert_eq!(spares("FUGUE_OWN_ID=9.2.\0"), Says::No, "of another host");
+    assert_eq!(spares("FUGUE_OWN_ID=1.2.\0FUGUE_SPAWN_ID=9.2.4\0"), Says::Yes, "a vendor's mark of another host says nothing");
+    assert_eq!(spared(&dir.0.join("nothing"), "1.2."), Says::No, "nothing to read");
     // A main thread that ended has no environment left: the other threads are asked.
     write(&dir.0.join("environ"), "");
-    write(&dir.0.join("task/1/environ"), "");
-    write(&dir.0.join("task/2/environ"), "FUGUE_OWN_ID=1.2.\0");
-    assert!(spared(&dir.0, "1.2."), "read from a thread");
+    write(&dir.0.join("stat"), &stat_line(None));
+    environment(&dir.0.join("task/2"), "FUGUE_OWN_ID=1.2.\0");
+    assert_eq!(spared(&dir.0, "1.2."), Says::Yes, "read from a thread");
+}
+
+/// Between two programs a process has no environment yet, or one that a read did not get all of
+/// (FUG-680): that is not an environment without a mark.
+#[test]
+fn an_environment_not_read_whole_is_not_judged() {
+    let dir = TempDir::new();
+    let told = |held: &str, length: Option<usize>| {
+        write(&dir.0.join("environ"), held);
+        write(&dir.0.join("stat"), &stat_line(length));
+        (spared(&dir.0, "1.2."), marked(&dir.0, "FUGUE_SPAWN_ID=1.2.4"))
+    };
+    assert_eq!(told("", None), (Says::NotYet, Says::NotYet), "starting a program");
+    assert_eq!(told("", Some(40)), (Says::NotYet, Says::NotYet), "one was started between the open and the read");
+    assert_eq!(told("PATH=/bin\0", Some(40)), (Says::NotYet, Says::NotYet), "cut short");
+    assert_eq!(told("", Some(0)), (Says::No, Says::No), "a program that was given no environment");
+    assert_eq!(told("FUGUE_SPAWN_ID=1.2.4\0", Some(40)), (Says::No, Says::Yes), "a mark that was seen tells");
 }
 
 #[test]

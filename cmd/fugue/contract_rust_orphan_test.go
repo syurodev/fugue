@@ -20,6 +20,9 @@ import (
 const (
 	contractDetaches  = "contract detach"
 	contractOrphanArg = "contract-orphan"
+	// contractDetachOwnArg runs the test binary as a gh that leaves a program
+	// running, and names the file for its number.
+	contractDetachOwnArg = "contract-detach-own"
 	// flagBare has the orphan run without the environment of its vendor.
 	flagBare      = "contract-bare-flag"
 	orphanPIDFile = "contract-orphan-pid"

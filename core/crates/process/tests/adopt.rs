@@ -348,3 +348,28 @@ async fn an_own_child_keeps_its_status() {
         process.stop(&CancellationToken::new()).await;
     }
 }
+
+/// Starts one program after another, and so is again and again between two of them, where it
+/// reads as having no environment (FUG-680).
+const STARTING: &str = r#"/bin/sh -c 'exec /bin/sh -c "$0" "$0"' 'exec /bin/sh -c "$0" "$0"'"#;
+
+#[tokio::test]
+async fn one_of_the_hosts_own_that_keeps_starting_programs_outlives_an_exit() {
+    let (_turn, host) = adopting().await;
+    let (process, _lines, orphan) = detaching_of(&host, STARTING, false).await;
+    // Each kill goes on reading it for 20 ms at least: many reads find it between two programs.
+    for _ in 0..20 {
+        assert!(fugue_process::kill_adopted());
+        assert!(running(orphan.pid), "killed for an environment that was not there to be read");
+    }
+    process.stop(&CancellationToken::new()).await;
+}
+
+#[tokio::test]
+async fn a_vendors_that_keeps_starting_programs_ends_with_an_exit() {
+    let (_turn, host) = adopting().await;
+    let (process, _lines, orphan) = detaching(&host, STARTING).await;
+    assert!(fugue_process::kill_adopted());
+    until("the orphan to die", || !running(orphan.pid)).await;
+    process.stop(&CancellationToken::new()).await;
+}

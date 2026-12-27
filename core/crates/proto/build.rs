@@ -47,6 +47,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .includes(&[proto_root])
         .descriptor_set(&fds_path)
         .include_file("_connectrpc.rs")
+        // It would have cargo watch the descriptor set written above, which is always newer than
+        // this run, and so build this crate and its users again every time (FUG-680). The
+        // directives above name what is read.
+        .emit_rerun_directives(false)
         .compile()?;
 
     Ok(())

@@ -967,13 +967,20 @@ known (FUG-655):
   and not confirmed in time is looked for at every read of the table while the leader runs, and killed at the stop; one
   that the leader ended before being seen in is not found, and what only it holds is neither killed nor reported.
 - The host's own commands (a login, a status or version check, a model listing, `gh`, `git`) carry another mark,
-  `FUGUE_OWN_ID`, and no tree's. What they detach is not stopped with the command.
+  `FUGUE_OWN_ID`, and no tree's. What they detach is not stopped with the command, unless a read saw it while it was
+  still in the command's process group or below a process of the command: then it ends with the command, as under the Go
+  host.
 - A host that exits, cleanly or forced, kills every process it adopted that is still in its cgroup, and what that leaves
   to it, before it gives up the data directory. It spares what carries the mark of its own commands and no tree's: a
-  browser a login opened that was not running, a credential cache daemon, `git gc --auto`, an ssh agent. A process with
-  both marks is killed. One that lost both (`env -i`, a program that clears its environment, one whose environment cannot
-  be read) is killed too. It signals nothing that is not its child, and goes on for at most half a second; a kill that
-  could not finish is logged.
+  browser a login opened that was not running, a credential cache daemon, `git gc --auto`. A process with both marks is
+  killed. One that lost both (`env -i`, a program that clears its environment) is killed too. So is one whose environment
+  the system refuses to the host, a process that made itself undumpable as `ssh-agent` does: a vendor's program can do
+  the same, and would else outlive the host. It signals nothing that is not its child, and goes on for at most half a
+  second; a kill that could not finish is logged.
+- A process that is starting a program has no environment for a moment, which is not an environment without a mark
+  (FUG-680). A mark is only taken as missing from an environment read whole, against the length the process table gives.
+  Until then the process is asked again, the last answer about it stands, and one that never answered by the end of the
+  kill at a host exit is killed. A stop of a session kills by a mark only what has been seen to carry it.
 - At a normal close of a session, a program the vendor left running (`nohup`, a development server) is now stopped also
   when it was detached twice, as a scope stops it. One that was moved to a cgroup of its own, as a desktop does with what
   it launches, is left running, as it would leave a scope; it is still refused at `Hello`. One that cleared its
