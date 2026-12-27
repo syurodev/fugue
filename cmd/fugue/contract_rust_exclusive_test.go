@@ -162,6 +162,21 @@ func (h *contractHost) endCommand(name string) bool {
 	return err == nil && pipe.Close() == nil
 }
 
+// holdCommand keeps the pipe of name open, so that the command waits at it until
+// the test ends, however it ends.
+func (h *contractHost) holdCommand(name string) {
+	h.t.Helper()
+	pipe, err := os.OpenFile(h.besideHost(exclusiveGo+name), os.O_RDWR, 0)
+	if err != nil {
+		h.t.Fatalf("hold the pipe of the command: %v", err)
+	}
+	h.t.Cleanup(func() {
+		if err := pipe.Close(); err != nil {
+			h.t.Errorf("let the command go: %v", err)
+		}
+	})
+}
+
 func runSessionExclusive(h *contractHost) {
 	conn, vendors := h.vendorClient()
 	h.unlock(conn)
@@ -194,7 +209,9 @@ func runSessionExclusive(h *contractHost) {
 	h.record("what the session's command came to", h.vendorAnswer(exclusiveAnswer+exclusiveEnds))
 	h.awaitState(vendors, "ready")
 
-	// Closed while its command holds the slot.
+	// Closed while its command holds the slot. A host that stops the vendor's tree
+	// alone leaves the command to run: it is in a process group of its own.
+	h.holdCommand(exclusiveClosed)
 	send(exclusiveClosed)
 	h.appears(exclusiveRan + exclusiveClosed)
 	h.awaitState(vendors, "ready")
@@ -203,7 +220,4 @@ func runSessionExclusive(h *contractHost) {
 	contractCall(h, "close", vendors.CloseSession, &vendorsv1.CloseSessionRequest{CommandId: "exclusive-close", SessionId: id})
 	h.record("the user after the close", over.next())
 	over.cancel()
-	// A host that stops the vendor's tree alone leaves the command to run: it
-	// is in a process group of its own.
-	h.endCommand(exclusiveClosed)
 }

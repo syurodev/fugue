@@ -1665,4 +1665,3 @@ What the desktop finds missing on `fugue-hostd` once it has started it:
 - New sessions run on the machine's own login of Claude, as on the Go host; a stored session of an extra account goes
   on on that account (Accounts, above). A session of any other vendor answers `vendor.unsupported`.
 - `QueuePrompt` answers `vendor.unsupported`; the client only asks for it for a vendor that cannot steer.
-- `fugue exclusive` inside a session fails and runs nothing: `AcquireHeavySlot` is not served.
