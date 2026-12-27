@@ -153,6 +153,9 @@ Rows for every direct crate declared in `core/Cargo.toml`. Every version is pinn
 | `unicode-bidi` | `=0.3.18` | MIT OR Apache-2.0 | The bidirectional class of a character (Unicode 16): right-to-left letters are escaped on a card (`crates/approvalcard`). No RustSec advisory (checked 2026-12-26). Compared: `icu_properties` (large), hand-written ranges (they go stale) | pending `gate-change-approved` | FUG-623 |
 | `unicode-script` | `=0.5.8` | MIT OR Apache-2.0 | The script of a letter (Unicode 17), for the mixed-script warning of a card (`crates/approvalcard`). Not the weeks-old 0.5.9. No RustSec advisory (checked 2026-12-26). Compared: `unicode-security` (its confusable rules differ from the Go host's), `icu_properties` | pending `gate-change-approved` | FUG-623 |
 | `unicode-normalization` | `=0.1.26` | (MIT OR Apache-2.0) AND Unicode-3.0 | NFC of a value an agent prefills (`crates/uiactions`), as `golang.org/x/text` does for the Go host, and of an option label before two are compared (`crates/interaction`); already locked by `rmcp`. Unicode-3.0 is the licence of the Unicode data tables. No RustSec advisory (checked 2026-12-26). Compared: `icu_normalizer` (large) | owner, 2026-12-26, the Unicode-3.0 licence included | FUG-623 |
+| `russh` | `=0.66.2` | Apache-2.0 | The SSH client of `crates/hostd` (FUG-671), and in its tests the server they connect to. Features `aws-lc-rs` (already locked), `cipher-aes-ctr`, `cipher-aes-gcm`, `kex-dh`, `kex-ecdh`, `kex-mlkem`, `key-ecdsa`, `key-rsa`, `key-encryption`, `hash-sha1` only; 99 new lock entries, among them a second line of the RustCrypto base crates. Its keys are `ssh-key`, held at 0.7.0 by the lock. Not 0.67.x, weeks younger. Compared: `ssh2` (binds libssh2, C) and `openssh` (runs the `ssh` program, which reads the user's configuration and executes what it says) | owner, 12:55 on 2026-12-27 | FUG-671 |
+| `sha1` | `=0.11.0` | MIT OR Apache-2.0 | The digest of the hashed host names (`\|1\|`) of `known_hosts` in `crates/hostd`; already locked by `russh` | owner, 12:55 on 2026-12-27 | FUG-671 |
+| `hmac` | `=0.13.0` | MIT OR Apache-2.0 | HMAC of the same names; already locked by `russh` | owner, 12:55 on 2026-12-27 | FUG-671 |
 
 Not taken for `crates/shellrules` and `crates/workspace` (FUG-624):
 
@@ -193,6 +196,10 @@ Pending `gate-change-approved` for these uses. Snapshots, diffs and added lines 
 - `serde_yaml` (archived) and its forks: they build a document through aliases before a limit can be
   put on it, and none writes the bytes the Go host writes.
 - `saphyr-parser`: the same parser under a younger API (0.x, fewer users).
+
+The SSH configurations of `crates/hostd` (FUG-671) also use the workspace's `base64` (keys and hashed names
+in `known_hosts`), `zeroize` (key files, passphrases, passwords) and `rustix` `fs` (the opens that follow no
+link out of `~/.ssh` and never block). Pending `gate-change-approved` for these uses.
 
 `crates/workitems` (FUG-628) declares no crate of its own: it uses the workspace's `base64` (the list
 cursor), `regex` (keys in text), `serde`, `serde_json`, `unicode-general-category` (the initials of a

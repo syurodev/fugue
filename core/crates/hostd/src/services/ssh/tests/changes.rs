@@ -139,12 +139,14 @@ async fn a_change_is_announced_though_its_caller_left() {
     let hold = fx.ssh.writes.lock().await;
     assert!(fx.ssh.save(draft("other"), Secret::new(Vec::new()), false).now_or_never().is_none());
     assert!(fx.ssh.duplicate(saved.id.clone(), String::new(), String::new()).now_or_never().is_none());
+    let fingerprint = format!("SHA256:{}", "a".repeat(43));
+    assert!(fx.ssh.trust_host_key(saved.id.clone(), String::new(), fingerprint).now_or_never().is_none());
     assert!(fx.ssh.delete(saved.id.clone(), String::new(), true).now_or_never().is_none());
     drop(hold);
     let mut kinds = Vec::new();
-    for _ in 0..3 {
+    for _ in 0..4 {
         kinds.push(tokio::time::timeout(Duration::from_secs(20), events.next()).await.unwrap().unwrap().kind);
     }
     kinds.sort_unstable();
-    assert_eq!(kinds, ["config_deleted", "config_duplicated", "config_saved"]);
+    assert_eq!(kinds, ["config_deleted", "config_duplicated", "config_saved", "host_key_trusted"]);
 }

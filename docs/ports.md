@@ -1666,14 +1666,17 @@ What the desktop finds missing on `fugue-hostd` once it has started it:
   on on that account (Accounts, above). A session of any other vendor answers `vendor.unsupported`.
 - `QueuePrompt` answers `vendor.unsupported`; the client only asks for it for a vendor that cannot steer.
 
-## `internal/sshconn` and the SSH part of `internal/app` to `core/crates/hostd` (FUG-671, part 1)
+## `internal/sshconn` and the SSH part of `internal/app` to `core/crates/hostd` (FUG-671)
 
 The configurations: `List`, `Get`, `Save`, `Delete`, `Duplicate`, `ImportCandidates`, `ProvideSecret` and the
 `ssh` topic, over the same rows, sealed records and secrets (`cmd/fugue/contract_rust_ssh*_test.go`). It lives in
 `hostd/src/services/ssh`, not in a crate of its own; Database uses it through the host.
 
-Not served: `Test` and `TrustHostKey` answer `unimplemented` until part 2 brings the client. So a configuration
-made on `fugue-hostd` has no trusted host key until it was tested on the Go host; one made there keeps its keys.
+`Test`, `TrustHostKey` and the forwards of Database are part 2: the client is `russh` 0.66.2 in `ssh/client`
+(connect, host key, authentication, jump, keepalive; `session` and `direct-tcpip` channels only), the forwards in
+`ssh/tunnel`. Host key algorithms are offered in the order of the Go host, so that a server with several keys shows
+both hosts the same one and a key trusted by one host holds on the other. Only `TrustHostKey` passes an unknown or
+changed host key, for that one key.
 
 Differences:
 
@@ -1711,3 +1714,23 @@ Differences:
   A later save of the same configuration with a secret writes over a record that a failed commit left; a new
   configuration gets a new id, so its record stays.
 - The `ssh` event of a change is published by the change, so it is not lost when the caller goes away.
+
+What the library does not do as `golang.org/x/crypto/ssh` does (approved with it):
+
+- Of the old encrypted PEM key formats it opens only RSA with AES-128-CBC. The others are refused as
+  `ssh.key_file_invalid` with a message that names `ssh-keygen -p`; a `Test` result carries only the code.
+- No DSA host or user keys.
+- The host key is checked at the first key exchange of a connection, not at a later one.
+- A forwarded connection whose local reader takes nothing holds up every other connection of the same client once
+  the 32 messages of its channel are full. After 20 seconds that connection alone is closed. The Go host lets only
+  the unread one wait.
+- A channel that the server opens toward the client is accepted by the library unless refused: each kind is
+  refused here (a session, a forwarded port or socket, the agent, X11), as the Go client does.
+- TODO(FUG-671): move to 0.67.x once it has been out some weeks.
+
+Other differences of the client and the forwards:
+
+- A forwarded channel that the server never answers counts against the 256 connections of its configuration
+  until the client ends. The Go host stops counting it after the 15 seconds of the open.
+- At most 4 addresses of a host name are tried, within the one 15 second deadline, and at most 64 identities of
+  an ssh-agent.

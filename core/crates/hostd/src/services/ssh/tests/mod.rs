@@ -2,9 +2,12 @@
 //! test moves. No server, key or SSH file of this machine is used.
 
 mod changes;
+mod connect;
 mod import;
 mod operations;
 mod secrets;
+mod server;
+mod tunnel;
 
 use std::borrow::Cow;
 use std::fs;
@@ -69,6 +72,10 @@ impl Drop for Fixture {
 
 impl Fixture {
     async fn new() -> Self {
+        Self::with_agent(PathBuf::new()).await
+    }
+
+    async fn with_agent(agent_socket: PathBuf) -> Self {
         static DIRS: AtomicU64 = AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!("fugue-ssh-{}-{}", std::process::id(), DIRS.fetch_add(1, Ordering::Relaxed)));
         let _ = fs::remove_dir_all(&dir);
@@ -98,6 +105,7 @@ impl Fixture {
             ids: Arc::new(Sequence::new("ssh")),
             home: dir.join("home"),
             user: "me".to_owned(),
+            agent_socket,
         })
         .unwrap();
         Self { dir, store, vault, mask, ssh }

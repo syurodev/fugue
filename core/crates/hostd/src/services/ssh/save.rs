@@ -104,6 +104,7 @@ impl SshConfigs {
         let is_new = config.id.is_empty();
         let (mut config, previous) = self.prepare(config).await?;
         let previous_ref = previous.as_ref().map(|body| body.secret_ref.clone()).unwrap_or_default();
+        let secret_changed = !secret.is_empty() || clear;
         let mut plan = plan(&config, secret, clear, previous.as_ref())?;
         // Only what the host trusted for this address stays.
         let same_address = |body: &&Body| body.host == config.host && body.port == config.port;
@@ -141,6 +142,10 @@ impl SshConfigs {
         }
         if !plan.delete_ref.is_empty() && plan.delete_ref != plan.secret_ref {
             self.delete_secret(&plan.delete_ref).await;
+        }
+        // An open client was made from the old values.
+        if previous.is_some_and(|previous| secret_changed || connection_changed(&previous, &body)) {
+            self.tunnels.stop_using(&config.id);
         }
         config = self.with_secret(config, &body);
         // Here, and not by the caller, who may have gone.
@@ -222,6 +227,12 @@ impl SshConfigs {
             self.warn("read the protected values", &error);
         }
     }
+}
+
+/// A change to what a client is made from; a new name is not one.
+fn connection_changed(old: &Body, new: &Body) -> bool {
+    (&old.host, old.port, &old.user, old.auth) != (&new.host, new.port, &new.user, new.auth)
+        || (&old.key_path, old.save_mode, &old.proxy_jump_id) != (&new.key_path, new.save_mode, &new.proxy_jump_id)
 }
 
 pub(super) fn name_taken() -> Error {

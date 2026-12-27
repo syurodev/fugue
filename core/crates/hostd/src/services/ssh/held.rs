@@ -15,7 +15,6 @@ use tokio::task::AbortHandle;
 pub(crate) const PROVIDED_TTL: Duration = Duration::from_secs(120);
 
 struct Provided {
-    #[allow(dead_code)] // FUG-671 part 2: a connection attempt takes it.
     value: Secret<Vec<u8>>,
     generation: u64,
     expiry: AbortHandle,
@@ -63,6 +62,16 @@ impl Held {
 
     pub(crate) fn keeps(&self, id: &str) -> bool {
         self.maps().until_restart.contains_key(id)
+    }
+
+    /// The passphrase or password of an `UNTIL_RESTART` configuration.
+    pub(crate) fn kept_secret(&self, id: &str) -> Option<Secret<Vec<u8>>> {
+        self.maps().until_restart.get(id).cloned()
+    }
+
+    /// Takes the secret provided for `id`: one attempt gets it.
+    pub(crate) fn take(&self, id: &str) -> Option<Secret<Vec<u8>>> {
+        self.maps().provided.remove(id).map(|mut provided| std::mem::take(&mut provided.value))
     }
 
     /// Holds `value` for `id` until [`PROVIDED_TTL`] has passed, in place of an earlier one.

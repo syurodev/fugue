@@ -158,6 +158,24 @@ notify = "=8.2.0"
 toml_edit = { version = "=0.22.27", default-features = false, features = ["parse"] }
 sha2 = { version = "=0.10.9", default-features = false }
 
+# SSH client of `crates/hostd` (FUG-671). No default features: no compression, and no DSA, 3DES
+# or CBC ciphers. `ssh-key` is held at 0.7.0 by the lock. sha1 and hmac, on the lines russh locks,
+# hash the host names of `known_hosts`. TODO(FUG-671): move to russh 0.67 once it has been out some weeks.
+russh = { version = "=0.66.2", default-features = false, features = [
+    "aws-lc-rs",
+    "cipher-aes-ctr",
+    "cipher-aes-gcm",
+    "kex-dh",
+    "kex-ecdh",
+    "kex-mlkem",
+    "key-ecdsa",
+    "key-rsa",
+    "key-encryption",
+    "hash-sha1",
+] }
+sha1 = "=0.11.0"
+hmac = "=0.13.0"
+
 # Memory crate (`crates/memory`): the YAML events of an import file. Its own encoder writes what
 # Go's `go.yaml.in/yaml/v3` writes (docs/dependencies.md).
 yaml-rust2 = { version = "=0.13.2", default-features = false }

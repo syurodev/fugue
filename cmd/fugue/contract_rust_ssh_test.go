@@ -19,8 +19,7 @@ import (
 	"github.com/syurodev/fugue/pkg/pb/fugue/ssh/v1/sshv1connect"
 )
 
-// SshConfigService without Test and TrustHostKey (FUG-671): who is refused and
-// with what, what the importer reads from a home of the test, and the rows of
+// SshConfigService (FUG-671): who is refused and with what, what the importer reads from a home of the test, and the rows of
 // one data directory written and read by both hosts.
 
 func sshCases() []contractCase {
@@ -93,6 +92,12 @@ func sshRefusals(h *contractHost, client sshv1connect.SshConfigServiceClient, wh
 	contractCall(h, when+"duplicate to a bad name", client.Duplicate, &sshv1.DuplicateRequest{Id: sshNoID, Name: " x"})
 	contractCall(h, when+"provide", client.ProvideSecret, &sshv1.ProvideSecretRequest{Id: sshNoID, Secret: []byte("s")})
 	contractCall(h, when+"provide nothing", client.ProvideSecret, &sshv1.ProvideSecretRequest{Id: sshNoID})
+	contractCall(h, when+"trust no fingerprint", client.TrustHostKey, &sshv1.TrustHostKeyRequest{Id: sshNoID})
+	trust := &sshv1.TrustHostKeyRequest{Id: sshNoID, Fingerprint: "SHA256:" + strings.Repeat("a", 43)}
+	contractCall(h, when+"trust", client.TrustHostKey, trust)
+	tested := contractOpen(h, client.Test, &sshv1.TestRequest{Id: sshNoID})
+	h.record(when+"test", tested.next())
+	tested.cancel()
 }
 
 func runSSHRefusals(h *contractHost) {
@@ -103,6 +108,10 @@ func runSSHRefusals(h *contractHost) {
 		contractCall(h, kind.String()+" list", other.List, &sshv1.ListRequest{})
 		contractCall(h, kind.String()+" save", other.Save, sshDraft(nil))
 		contractCall(h, kind.String()+" import", other.ImportCandidates, &sshv1.ImportCandidatesRequest{})
+		contractCall(h, kind.String()+" trust", other.TrustHostKey, &sshv1.TrustHostKeyRequest{Id: sshNoID})
+		tested := contractOpen(h, other.Test, &sshv1.TestRequest{Id: sshNoID})
+		h.record(kind.String()+" test", tested.next())
+		tested.cancel()
 	}
 	conn, vaultClient := h.vaultClient()
 	client := sshv1connect.NewSshConfigServiceClient(conn.hc, probeBaseURL)

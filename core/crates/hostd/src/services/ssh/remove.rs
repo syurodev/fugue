@@ -125,6 +125,8 @@ impl SshConfigs {
             let (removed, id) = this.store.call(move |conn| Ok((remove(conn, &vault, &epoch, &asked)?, asked.id))).await?;
             let Removed { out, secret_ref, outdated } = removed;
             if out.deleted {
+                // Its own client and those that went through it must not outlive it.
+                this.tunnels.stop_using(&id);
                 this.held.drop_all(&id);
                 if !secret_ref.is_empty() {
                     this.delete_secret(&secret_ref).await;

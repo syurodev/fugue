@@ -26,6 +26,7 @@ ssh_calls! {
     ssh_delete(pb::DeleteRequest) -> pb::DeleteResponse = "Delete";
     ssh_duplicate(pb::DuplicateRequest) -> pb::DuplicateResponse = "Duplicate";
     ssh_provide(pb::ProvideSecretRequest) -> pb::ProvideSecretResponse = "ProvideSecret";
+    ssh_trust(pb::TrustHostKeyRequest) -> pb::TrustHostKeyResponse = "TrustHostKey";
 }
 
 fn config(name: &str, save_mode: pb::SshSaveMode) -> pb::SshConfig {
@@ -63,6 +64,10 @@ async fn the_app_manages_configurations_and_no_secret_leaves_the_host() {
     app.ssh_provide(provided).await.unwrap();
     let listed = app.ssh_list(pb::ListRequest::default()).await.unwrap();
     assert_eq!(listed.configs.len(), 2);
+    let fingerprint = format!("SHA256:{}", "a".repeat(43));
+    let trust = pb::TrustHostKeyRequest { id: never.id.clone(), fingerprint: fingerprint.clone(), ..Default::default() };
+    let trusted = app.ssh_trust(trust).await.unwrap().config.into_option().unwrap();
+    assert_eq!(trusted.trusted_host_keys, [fingerprint]);
     let read = app.ssh_get(pb::GetRequest { id: saved.id.clone(), ..Default::default() }).await.unwrap();
     let copy = pb::DuplicateRequest { id: saved.id.clone(), ..Default::default() };
     let copy = app.ssh_duplicate(copy).await.unwrap();
@@ -82,7 +87,7 @@ async fn the_app_manages_configurations_and_no_secret_leaves_the_host() {
         kinds.push(event.kind);
         seen.push_str(&String::from_utf8_lossy(&event.payload));
     }
-    assert_eq!(kinds, ["config_saved", "config_saved", "config_duplicated", "config_deleted"]);
+    assert_eq!(kinds, ["config_saved", "config_saved", "host_key_trusted", "config_duplicated", "config_deleted"]);
     seen.push_str(&host.log());
     assert!(!seen.contains(SECRET), "the secret left the host");
     host.stop().await;
@@ -99,6 +104,7 @@ async fn only_the_app_client_manages_configurations() {
         assert_eq!(refused.code, "permission_denied");
         assert_eq!(refused.host_message.as_deref(), Some("only the app client may manage SSH configurations"));
         assert_eq!(other.ssh_list(pb::ListRequest::default()).await.unwrap_err().code, "permission_denied");
+        assert_eq!(other.ssh_trust(pb::TrustHostKeyRequest::default()).await.unwrap_err().code, "permission_denied");
     }
     let stranger = host.connect().await;
     assert!(stranger.ssh_list(pb::ListRequest::default()).await.is_err(), "a connection that said no hello");
