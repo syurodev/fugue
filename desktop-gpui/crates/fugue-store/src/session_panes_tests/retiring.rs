@@ -1,5 +1,4 @@
-//! A pane dropped while a write is in flight: its answer, its failure and the text typed for it, the bounds on what is
-//! kept, and the app being told that a draft opened its session. Run on the GPUI test context.
+//! A pane dropped while a write is in flight, the bounds on what is kept, and a draft that opened its session.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -117,7 +116,7 @@ fn text_handed_to_a_composer_that_shows_the_session_reaches_its_input_as_an_even
     let pane = cx.update(|cx| l.store.read(cx).pane("n").cloned().unwrap_or_else(|| panic!("a pane")));
     let seen = events.clone();
     cx.update(|cx| cx.subscribe(&pane.composer, move |_, event: &ComposerEvent, _| seen.borrow_mut().push(event.clone())).detach());
-    let handoff = Handoff { session_id: "n".into(), text: "again".into(), error: None, retry: None, files: Default::default() };
+    let handoff = Handoff { session_id: "n".into(), text: "again".into(), error: None, said: None, retry: None, files: Default::default() };
     cx.update(|cx| l.store.update(cx, |s, cx| s.panes.hand_off(handoff, cx)));
     assert_eq!(events.borrow().as_slice(), [ComposerEvent::Restore { key: "n".into(), text: "again".into() }]);
 }
@@ -244,6 +243,7 @@ fn the_hand_off_bound_lets_go_of_entries_without_text_before_one_with_text_and_a
         session_id: id.into(),
         text: text.into(),
         error: Some((id.into(), "unavailable".into())),
+        said: None,
         files: Default::default(),
         retry: retry.then(|| crate::composer_effect::Retry {
             files: Vec::new(),

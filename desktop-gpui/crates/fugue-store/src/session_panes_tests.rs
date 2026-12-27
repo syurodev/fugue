@@ -193,6 +193,7 @@ fn what_a_draft_hands_on_waits_for_the_pane_of_the_new_session(cx: &mut TestAppC
         session_id: "n".into(),
         text: "first prompt".into(),
         error: Some(("n".into(), "unavailable".into())),
+        said: None,
         retry: None,
         files: Default::default(),
     };

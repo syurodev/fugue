@@ -98,6 +98,9 @@ pub(super) const RESUME_NO_HANDLE: &str =
 pub(super) const RESUME_NO_VENDOR: &str = "This vendor cannot resume a session. Start a new session.";
 pub(super) const RESUME_UNPROVED: &str =
     "The previous process may still be running on this conversation. Restart the Fugue host, then resume.";
+/// A message does not resume while something of the old process may still run; the user's Resume does.
+pub(super) const RESUME_REQUIRED: &str =
+    "The previous process has ended, but something it started may still be running. Press Resume to continue this session.";
 pub(super) const RESUME_REFUSED_UNPROVED: &str = "The process of a resume that was closed may still be running on this conversation. \
      Make sure it has ended, then restart the Fugue host and resume.";
 pub(super) const RESUME_NO_CWD: &str = "The working directory of this session no longer exists. Restore it or start a new session.";
@@ -119,13 +122,14 @@ pub(super) const ACCOUNT_SIGNED_OUT: &str =
     "The account of this session is signed out, so nothing was started. Sign it in, then try again.";
 pub(super) const ACCOUNT_UNCHECKED: &str = "The sign-in of this session's account could not be checked, so nothing was started. Try again.";
 
-const USER_MESSAGES: [&str; 16] = [
+const USER_MESSAGES: [&str; 17] = [
     NOTHING_SENT,
     TOO_MANY_WAITING,
     RESUME_NOT_STOPPED,
     RESUME_NO_HANDLE,
     RESUME_NO_VENDOR,
     RESUME_UNPROVED,
+    RESUME_REQUIRED,
     RESUME_REFUSED_UNPROVED,
     RESUME_NO_CWD,
     CLOSED_WHILE_STARTING,

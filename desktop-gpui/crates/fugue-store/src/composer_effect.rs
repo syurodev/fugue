@@ -103,6 +103,8 @@ pub struct Handoff {
     pub session_id: String,
     pub(crate) text: String,
     pub(crate) error: Option<(String, String)>,
+    /// The host's sentence for `error`, if it sent one.
+    pub(crate) said: Option<(String, String)>,
     pub(crate) retry: Option<Retry>,
     pub(crate) files: Tray,
 }

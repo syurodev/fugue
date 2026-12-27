@@ -134,10 +134,11 @@ impl VendorSessions {
     /// The refusal of a resume while the previous process is in doubt. A restart of the host
     /// looks at a recorded process again, but would merely forget the one of a refused resume:
     /// there the user is asked to end it first.
-    pub(super) fn unproved(&self, session: &str) -> Failed {
-        let message = match self.registry().refused.contains_key(session) {
-            true => failure::RESUME_REFUSED_UNPROVED,
-            false => failure::RESUME_UNPROVED,
+    pub(super) fn unproved(&self, state: StopState, session: &str) -> Failed {
+        let message = match state {
+            StopState::Leftover => failure::RESUME_REQUIRED,
+            _ if self.registry().refused.contains_key(session) => failure::RESUME_REFUSED_UNPROVED,
+            _ => failure::RESUME_UNPROVED,
         };
         Failed::user(Code::VendorSessionState, message)
     }

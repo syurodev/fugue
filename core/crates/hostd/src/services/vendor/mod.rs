@@ -327,6 +327,7 @@ impl VendorSessions {
         view.resumable = block.is_empty();
         if start::stopped(&info.state) {
             view.resume_block = block;
+            view.resume_only = view.resumable && self.stop_state(info) == StopState::Leftover;
         }
         let activity = self.activity.get(&info.id);
         view.activity = activity.name;

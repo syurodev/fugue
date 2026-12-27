@@ -280,7 +280,7 @@ async fn a_refused_resume_whose_stop_is_not_proved_holds_the_session_back() {
     // With only its leader confirmed gone, the user alone goes on, and the install ends the doubt.
     host.service.registry().refused.insert(session.clone(), recover::Doubt::LeaderGone);
     let refused = host.send("send-2", &session, "hello").await.unwrap_err();
-    assert_eq!((refused.code, refused.message()), held_back);
+    assert_eq!((refused.code, refused.message()), (Code::VendorSessionState, failure::RESUME_REQUIRED));
     *host.vendor.pid.lock().unwrap() = PID;
     *host.vendor.close_proof.lock().unwrap() = None;
     resume(&host, "resume-4", &session).await.unwrap().unwrap();
