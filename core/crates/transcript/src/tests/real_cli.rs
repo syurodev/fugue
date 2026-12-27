@@ -170,3 +170,34 @@ fn a_subagent_shows_what_it_was_told_to_do() {
     // An item stored before the prompt was kept.
     assert_eq!(prompt(""), "slow job");
 }
+
+/// A steered message the vendor has not taken stands where it was put or moved to, at a time that
+/// says nothing of how long the turn worked (FUG-666).
+#[test]
+fn a_message_the_vendor_has_not_taken_does_not_time_the_turn() {
+    let at = |millis| Some(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(millis));
+    let mut asked = item("q-1", Kind::UserMessage);
+    asked.view.text = "Count".into();
+    asked.created_at = at(0);
+    let lead = [asked, answer("m-1", "", 4_000)];
+    let expected = vec![("m-1".to_owned(), "lead-model \u{b7} 4s".to_owned())];
+    let steered = |status: &str, made, updated| {
+        let mut more = item("q-2", Kind::UserMessage);
+        more.view.text = "and more".into();
+        more.meta.status = status.into();
+        (more.created_at, more.updated_at) = (at(made), at(updated));
+        more
+    };
+    // Waiting, sent while the answer was written and after it; then moved to the end much later.
+    for more in [
+        steered("awaiting_vendor", 2_000, 2_000),
+        steered("awaiting_vendor", 30_000, 30_000),
+        steered("not_delivered", 2_000, 7_200_000),
+        steered("delivery_unknown", 2_000, 7_200_000),
+    ] {
+        let status = more.meta.status.clone();
+        let [asked, answered] = lead.clone();
+        assert_eq!(footers(&[asked.clone(), answered.clone(), more.clone()]), expected, "{status}, last");
+        assert_eq!(footers(&[asked, more, answered]), expected, "{status}, before the answer");
+    }
+}

@@ -2,6 +2,7 @@
 //! after a stop or a lock, and never sent again when the vendor may have it. No prompt is queued.
 
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_vendor_contract::{session_closed, turn_not_running, Attachment, CloseReason};
@@ -271,3 +272,6 @@ async fn a_cancel_that_may_have_reached_the_vendor_keeps_steers_out_of_its_turn(
     assert!(host.vendor.steered().is_empty());
     host.stop().await;
 }
+
+#[path = "steer_placed.rs"]
+mod placed;

@@ -78,6 +78,13 @@ impl VendorSessions {
             };
             if let Some(doubt) = self.reap_recorded(recorded).await {
                 self.hold(&identity.session_id, doubt);
+                // A closed row takes no further write.
+                if !identity.closed_unproved {
+                    if let Err(failed) = self.settle_waiting(&identity.session_id).await {
+                        let line = format!("settling a held vendor session failed session_id={}", identity.session_id);
+                        self.log(LogLevel::Warn, &format!("{line} error_code={}", failed.code));
+                    }
+                }
                 continue;
             }
             // A closed row takes no further write: what ran was settled as it was closed.

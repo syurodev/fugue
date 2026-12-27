@@ -10,14 +10,29 @@ use crate::redact::cut;
 impl Normalizer {
     pub(super) fn command_lifecycle(&mut self, frame: &Frame<'_>) -> Observation {
         let Ok(state) = frame.body.str("state") else { return self.unsupported(&frame.env, "command_lifecycle") };
+        // Which message it speaks of; only a steered one is followed.
+        let command = frame.body.str("command_uuid").unwrap_or_default();
         match state.as_str() {
             "queued" => self.activity.name = "queued".to_owned(),
-            "started" => self.end_activity("queued"),
-            "completed" | "cancelled" | "discarded" => self.reset_activity(),
+            "started" => {
+                self.end_activity("queued");
+                return self.steer_started(&command);
+            }
+            // A steered message that is done was taken, also when nothing said so before.
+            "completed" => {
+                self.reset_activity();
+                return self.steer_completed(&command);
+            }
+            "cancelled" | "discarded" => {
+                self.reset_activity();
+                return self.steer_dropped(&command);
+            }
             "refused" => {
                 self.reset_activity();
                 // The vendor's own wording is never copied.
-                return self.system_notice(&frame.env, WARNING, "status", "Claude did not accept this message");
+                let mut observation = self.system_notice(&frame.env, WARNING, "status", "Claude did not accept this message");
+                observation.steer = self.steer_dropped(&command).steer;
+                return observation;
             }
             other => {
                 let label = format!("command_lifecycle/{other}");

@@ -135,14 +135,16 @@ impl ComposerStore {
         uuid::Uuid::new_v4().to_string()
     }
 
-    /// Enter or the Send button. True when a request left; the text stays until the host accepts it.
-    pub fn submit(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+    /// Enter or the Send button. `None` when no request left, else whether the one that did goes into the running
+    /// turn; the text stays until the host accepts it.
+    pub fn submit(&mut self, text: &str, cx: &mut Context<Self>) -> Option<bool> {
         let Some(command) = self.state.submit(text, &Self::fresh()) else {
             cx.notify();
-            return false;
+            return None;
         };
+        let steers = matches!(command, ComposerCommand::Steer { .. });
         self.send(command, cx);
-        true
+        Some(steers)
     }
 
     /// Sends a command and keeps what a repeat of it needs.

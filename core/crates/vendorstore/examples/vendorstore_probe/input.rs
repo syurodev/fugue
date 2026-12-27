@@ -144,6 +144,7 @@ fn event(input: EventInput) -> Result<Event, Error> {
         failure_code: input.failure_code,
         stop_proof: input.stop_proof,
         item,
+        moves: false,
         payload: secret(input.payload)?,
     })
 }

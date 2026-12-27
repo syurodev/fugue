@@ -89,6 +89,8 @@ fn leak(message: &str) -> &'static str {
     USER_MESSAGES.iter().copied().find(|fixed| *fixed == message).unwrap_or(FAILED)
 }
 
+pub(super) const TOO_MANY_WAITING: &str =
+    "Claude has not taken the earlier messages yet, so this one was not sent. Wait until it takes one.";
 pub(super) const NOTHING_SENT: &str = "The session was busy, so nothing was sent to the vendor. Try again.";
 pub(super) const RESUME_NOT_STOPPED: &str = "The session is still active; only a stopped session can be resumed.";
 pub(super) const RESUME_NO_HANDLE: &str =
@@ -120,8 +122,9 @@ pub(super) const ACCOUNT_SIGNED_OUT: &str =
     "The account of this session is signed out, so nothing was started. Sign it in, then try again.";
 pub(super) const ACCOUNT_UNCHECKED: &str = "The sign-in of this session's account could not be checked, so nothing was started. Try again.";
 
-const USER_MESSAGES: [&str; 16] = [
+const USER_MESSAGES: [&str; 17] = [
     NOTHING_SENT,
+    TOO_MANY_WAITING,
     RESUME_NOT_STOPPED,
     RESUME_NO_HANDLE,
     RESUME_NO_VENDOR,

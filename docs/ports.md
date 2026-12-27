@@ -728,8 +728,10 @@ Differences from the Go host:
 
 - A steer goes only into the turn that was running when the call arrived, and none after the user asked to stop that turn. The
   Go host steers into whatever runs when its turn comes, stopped or not.
-- A steered message the vendor took is stored as a row of that turn, as a sent one is; the Go host stores none. A message
-  cancelled from the vendor's queue afterwards keeps its row (FUG-660, ADR 0018).
+- A steered message is stored as a row, as a sent one is; the Go host stores none. It stands where the CLI says it took it,
+  is `awaiting_vendor` and drawn last until then, is `not_delivered` when the CLI cancels or refuses it, and
+  `delivery_unknown` when its process ended, or cannot be confirmed gone, before the CLI said what became of it
+  (FUG-660, FUG-666, ADR 0018).
 - A request of a subagent the session knows and that still runs is asked of the user with or without a turn, and is bound
   to that run, not to a turn. One of a run that ended is refused, and one of a run the CLI never announced is asked
   in the lead's running turn only (FUG-665, ADR 0018). The Go host refuses every request of a vendor while no turn is active.

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
-use fugue_transcript::{Content, Kind, Metadata, UserMessageContent, UserMessageMetadata};
+use fugue_transcript::{Content, Item, Kind, Metadata, UserMessageContent, UserMessageMetadata};
 use fugue_vendor_contract::{session_closed, CloseReason, FactKind, Input, InputOrigin, SessionState, TurnRef};
 use fugue_vendorstore::{refusal_of, Event, Refusal, Release, VendorStore};
 use futures::future::BoxFuture;
@@ -151,11 +151,16 @@ impl Actor {
     /// Stores the message the vendor took as a row of `turn`; `false` when the item could get no
     /// identity.
     pub(super) async fn record_message(&mut self, turn: &str, origin: &str, text: String) -> Result<bool, Fault> {
-        let metadata = Metadata::UserMessage(UserMessageMetadata { origin: origin.to_owned() });
-        let content = Content::UserMessage(UserMessageContent { text, attachments: Vec::new() });
-        let Some(item) = self.item(turn, Kind::UserMessage, metadata, Some(content)) else { return Ok(false) };
+        let Some(item) = self.user_message(turn, origin, text, "") else { return Ok(false) };
         self.record(item).await.map_err(Fault::handed)?;
         Ok(true)
+    }
+
+    /// A message of the person, of the lead or of Fugue as an item of `turn`.
+    pub(super) fn user_message(&self, turn: &str, origin: &str, text: String, status: &str) -> Option<Item> {
+        let metadata = Metadata::UserMessage(UserMessageMetadata { origin: origin.to_owned(), status: status.to_owned() });
+        let content = Content::UserMessage(UserMessageContent { text, attachments: Vec::new() });
+        self.item(turn, Kind::UserMessage, metadata, Some(content))
     }
 
     /// Gives back the claim of a command whose message never reached the vendor.

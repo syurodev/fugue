@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (decided under the owner's authority, 2026-12-26)
 - **Date:** 2026-12-26
-- **Roadmap item:** FUG-660, under FUG-565
+- **Roadmap item:** FUG-660 and FUG-666, under FUG-565
 
 ## Context
 
@@ -13,8 +13,10 @@ too. The Go host is frozen.
 
 ## Decision
 
-The stored form changes in one place, a field that may be absent (the prompt of a subagent). The Rust host
-differs from the Go host as follows; each was seen in the
+The stored form of the Go host changes in two places: a field that may be absent (the prompt of a subagent), and the
+status of a steered message, in the metadata field that other kinds use. Such a message takes a new sequence and turn
+when it is placed; the schema keeps a stored row where it is, so the move takes the row out and puts it back in the same
+transaction. The Rust host differs from the Go host as follows; each was seen in the
 trial unless it says otherwise.
 
 - **The mode of a status frame is read.** `system/status` names `permissionMode`, also after the CLI left
@@ -26,8 +28,17 @@ trial unless it says otherwise.
 - **A tool call that ran when its process ended is marked unknown**, at a close, an exit, a failure, a
   resume and at the start of the host, as subagent runs and their calls already were. At its start the
   host does this only for a session whose old process tree is confirmed gone, never for one in doubt.
-- **A steered message is a row of the transcript**, stored when the vendor took it, under the turn it was
-  steered into.
+- **A steered message is a row of the transcript, where the CLI took it** (FUG-666, measured with CLI 2.1.358).
+  The CLI names that moment with the uuid it was sent under: `command_lifecycle` `started`, or the replay of the
+  message, whichever comes first. It is after the text that streamed when the message was sent, after the result of a
+  tool that ran then, and, for an answer without a tool, after the turn, in a turn of its own. Until then the message
+  is stored with the status `awaiting_vendor` and drawn after everything else (it is written to the CLI first
+  and stored right after). Then the same item takes the place and the turn the CLI named, in one journal append;
+  the end of the message's command says the same where nothing said it before. One the CLI cancels or refuses
+  goes to the end as `not_delivered`. One it had not taken when its process ended (close, exit, stop or death of
+  the host), or whose process the next host cannot confirm gone, goes to the end as `delivery_unknown`: it says
+  that Claude may not have got it, as a closing session drops what the CLI still writes. No footer counts the
+  time of a message that is not taken. At most 256 messages of a session wait; a further one is refused.
 - **`[Request interrupted by user for tool use]` is silent**, as the other echo of an interrupt. A replayed
   message in the same words is the user's own and is not dropped.
 - **The command menu has the CLI's commands before the first turn**, from the answer to `initialize`,
@@ -78,7 +89,11 @@ trial unless it says otherwise.
 
 - Each host reads what the other wrote. A transcript of the Rust host has a row for a steered message, and
   its calls can be in the state unknown, which the Go host already shows for runs.
-- A steered message the user later cancels from the CLI's queue keeps its row.
+- The Go host reads a message the Rust host left as `awaiting_vendor`, `not_delivered` or `delivery_unknown` as an
+  ordinary message of the person:
+  it does not read the status.
+- A block of text is one row. What the CLI writes into the block that streamed when the message was sent stands above
+  the message, as the CLI has it.
 - A conversation that an empty denial already broke stays broken: the user has to start a new one.
 - A session stays `ready` while a turn the CLI started by itself runs, as in the Go host.
 - A session is `ready` while only a subagent waits for the user. The session list says that it needs the

@@ -66,6 +66,9 @@ pub struct Event {
     pub failure_code: String,
     pub stop_proof: String,
     pub item: Option<Item>,
+    /// On an item update: the item takes the place of this event in the session, under `item.turn_id`. Only for a
+    /// message that waited for the vendor.
+    pub moves: bool,
     pub payload: Option<Secret<Vec<u8>>>,
 }
 

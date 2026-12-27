@@ -88,6 +88,16 @@ pub(crate) const UNSETTLED_CALLS: &str = concat!(
     " IS NULL AND json_extract(i.metadata,'$.status') IN ('pending','running') ORDER BY i.sequence"
 );
 
+/// The messages steered into a turn that the vendor has not taken. It walks the session's items: it is for the end of
+/// a process and a resume, not for a read of the rows.
+pub(crate) const WAITING_MESSAGES: &str = concat!(
+    "SELECT ",
+    item_columns!(),
+    " FROM vendor_transcript_items i",
+    turn_join!(),
+    "WHERE i.session_id=?1 AND i.kind='user_message' AND json_extract(i.metadata,'$.status')='awaiting_vendor' ORDER BY i.sequence"
+);
+
 /// Orders items by sequence and drops repeats of one.
 fn sorted_unique(mut found: Vec<StoredItem>) -> Vec<StoredItem> {
     found.sort_by_key(|item| item.sequence);
@@ -206,5 +216,12 @@ impl VendorStore {
     pub async fn unsettled_calls(&self, session_id: &str) -> Result<Vec<StoredItem>, Error> {
         let session = session_id.to_owned();
         self.run(move |conn, _| items(conn, UNSETTLED_CALLS, [session])).await
+    }
+
+    /// The session's messages that still wait for the vendor, oldest first. Uncapped, as
+    /// [`VendorStore::unsettled_items`].
+    pub async fn waiting_messages(&self, session_id: &str) -> Result<Vec<StoredItem>, Error> {
+        let session = session_id.to_owned();
+        self.run(move |conn, _| items(conn, WAITING_MESSAGES, [session])).await
     }
 }

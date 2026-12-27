@@ -85,8 +85,7 @@ pub(super) struct Actor {
     pub(super) cwd: PathBuf,
     /// The turns the store holds open.
     pub(super) turns: BTreeSet<String>,
-    /// Vendor-origin turns that ended: a late item is stored under the closed row, which the
-    /// store would refuse to open again.
+    /// Vendor-origin turns that ended: a late item is stored under the closed row, which the store would refuse to open again.
     pub(super) closed_turns: HashSet<String>,
     /// The turn baseline of each open turn.
     pub(super) baselines: HashMap<String, Option<String>>,
@@ -94,6 +93,7 @@ pub(super) struct Actor {
     pub(super) ends_by: Option<Instant>,
     /// The list the vendor reported last; `None` until it reported one.
     pub(super) slash_commands: Option<Vec<SlashCommand>>,
+    pub(super) waiting: super::waiting::Waiting,
     /// The title last written and one that waits for an unlocked vault; memory only.
     pub(super) title: String,
     pub(super) pending_title: String,
@@ -127,6 +127,7 @@ impl Actor {
             baselines: HashMap::new(),
             ends_by: None,
             slash_commands: None,
+            waiting: Default::default(),
             title: String::new(),
             pending_title: String::new(),
             vault_interrupt: None,
@@ -152,8 +153,7 @@ impl Actor {
         self.retire().await;
     }
 
-    /// Runs until the session ended. Dropping `events` would stop the session, so it is held for
-    /// as long.
+    /// Runs until the session ended. Dropping `events` would stop the session, so it is held for as long.
     async fn run(&mut self, mut commands: mpsc::Receiver<Command>, mut signals: mpsc::Receiver<Signal>, mut events: Box<dyn Events>) {
         let mut vault = self.host.vault.observe();
         let (mut ended, mut observed) = (false, true);
@@ -326,8 +326,7 @@ impl Actor {
         Ok(())
     }
 
-    /// Ends the start. The vault may have locked during it, before anything watched it, or after
-    /// the watch already moved the session to waiting.
+    /// Ends the start. The vault may have locked during it, before anything watched it, or after the watch set it waiting.
     async fn ready(&mut self) -> Result<(), Fault> {
         if self.state.kind == SessionState::Starting {
             self.transition(FactKind::Ready, None).await?;

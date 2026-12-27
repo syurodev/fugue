@@ -81,7 +81,7 @@ pub(crate) fn tray_rows(st: &ComposerState, typed: Option<&str>) -> Vec<(TrayKey
     }
     if st.queued() {
         let held =
-            TrayRow { action: Some(Action::CancelQueued), ..row(Lucide::Clock, "Queued. Waiting for the turn to start.", Tone::Muted) };
+            TrayRow { action: Some(Action::CancelQueued), ..row(Lucide::Clock, "Waiting for Claude to take your message", Tone::Muted) };
         out.push((TrayKey::Queued, held));
     }
     if let Some(line) = st.failure_line(typed) {
