@@ -100,7 +100,8 @@ fn read_page(
                AND (?2 IS NULL OR (started_at, history_id) < (?2, ?3)) ORDER BY started_at DESC, history_id DESC LIMIT ?4";
     let (before_ms, before_id) = before.unzip();
     let mut statement = conn.prepare(sql).map_err(failed)?;
-    let mut rows = statement.query(params![connection_id, before_ms, before_id, i64::try_from(HISTORY_PAGE).unwrap_or(i64::MAX)]).map_err(failed)?;
+    let mut rows =
+        statement.query(params![connection_id, before_ms, before_id, i64::try_from(HISTORY_PAGE).unwrap_or(i64::MAX)]).map_err(failed)?;
     let mut page = Page { found: Vec::new(), damaged: false, next: None };
     let mut read = 0;
     while page.found.len() < wanted {

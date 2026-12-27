@@ -69,7 +69,7 @@ async fn a_password_does_not_follow_a_connection_elsewhere() {
     // A stricter check and another label are the same place.
     let c = f.save(draft("same"), CANARY).await.unwrap();
     let mut same = draft_of(&c);
-    (same.ssl_mode, same.settings.color) = (SslChoice::Mode(SslMode::VerifyFull), "red".to_owned());
+    (same.ssl_mode, same.settings.color) = (SslChoice::Mode(SslMode::VerifyFull), "#ff0000".to_owned());
     assert!(f.db.save(SaveInput { draft: same, ..SaveInput::default() }).await.unwrap().has_password);
 }
 
@@ -208,7 +208,9 @@ async fn changes_wait_for_each_other_and_run_to_their_end() {
     tokio::pin!(close);
     assert!(waits(&f, close.as_mut()).await);
     drop(held);
-    close.await;
+    // The first in line for the lock has to go on, or the ones behind it wait for good.
+    let (provided, ()) = tokio::join!(provide, close);
+    provided.unwrap();
     assert_eq!(f.number("SELECT COUNT(*) FROM database_connections").await, 2);
 }
 
