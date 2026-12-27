@@ -27,11 +27,22 @@ fn climbed(pid: i32, table: &[(i32, Stat)]) -> io::Result<bool> {
     climb(pid, HOST, |pid| table.get(&pid).copied().ok_or_else(|| io::ErrorKind::NotFound.into()))
 }
 
-/// A `stat` line of a process whose environment is `length` bytes long, `None` for one that has
-/// none yet.
+/// A `stat` line with the fields a kill reads: the end of the code, and the start and end of the
+/// environment.
+fn stat_fields(code_end: u64, start: usize, end: usize) -> String {
+    let mut fields = vec!["0".to_owned(); 50];
+    // The state, the parent, the threads, the start time and the size of the memory.
+    for (number, value) in [(3, "S"), (4, "1"), (20, "1"), (22, "5"), (23, "4096")] {
+        fields[number - 3] = value.to_owned();
+    }
+    (fields[27 - 3], fields[50 - 3], fields[51 - 3]) = (code_end.to_string(), start.to_string(), end.to_string());
+    format!("7 (v) {}\n", fields.join(" "))
+}
+
+/// That of a loaded program whose environment is `length` bytes long, `None` of one that has no
+/// memory of it yet.
 fn stat_line(length: Option<usize>) -> String {
-    let (start, end) = length.map_or((0, 0), |length| (4096, 4096 + length));
-    format!("7 (v) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 5 4096 0{} {start} {end} 0\n", " 0".repeat(25))
+    length.map_or_else(|| stat_fields(0, 0, 0), |length| stat_fields(8192, 4096, 4096 + length))
 }
 
 /// The files that say what the environment of the process at `of` is.
@@ -146,6 +157,9 @@ fn an_environment_not_read_whole_is_not_judged() {
         (spared(&dir.0, "1.2."), crate::environ::marked(&dir.0, "FUGUE_SPAWN_ID=1.2.4"))
     };
     assert_eq!(told("", None), (Says::NotYet, Says::NotYet), "starting a program");
+    // Copying the environment in: start and end are the same, as of one that holds nothing.
+    write(&dir.0.join("stat"), &stat_fields(0, 4096, 4096));
+    assert_eq!(spared(&dir.0, "1.2."), Says::NotYet, "not loaded yet");
     assert_eq!(told("", Some(40)), (Says::NotYet, Says::NotYet), "one was started between the open and the read");
     assert_eq!(told("PATH=/bin\0", Some(40)), (Says::NotYet, Says::NotYet), "cut short");
     assert_eq!(told("", Some(0)), (Says::No, Says::No), "a program that was given no environment");

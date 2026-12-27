@@ -350,13 +350,23 @@ async fn an_own_child_keeps_its_status() {
 }
 
 /// Starts one program after another, and so is again and again between two of them, where it
-/// reads as having no environment (FUG-680).
-const STARTING: &str = r#"/bin/sh -c 'exec /bin/sh -c "$0" "$0"' 'exec /bin/sh -c "$0" "$0"'"#;
+/// reads as having no environment (FUG-680). Its environment is large, which makes the copying of
+/// it in, where start and end of it are still the same, a long part of that.
+const STARTING: &str =
+    r#"/bin/sh -c 'i=0; while [ $i -lt 2000 ]; do export V$i=x; i=$((i+1)); done; exec /bin/sh -c "$0" "$0"' 'exec /bin/sh -c "$0" "$0"'"#;
+
+/// Waits until the program of `STARTING` has its large environment, and so calls `exec` over and
+/// over.
+async fn starting(pid: i32) {
+    let environ = format!("/proc/{pid}/environ");
+    until("the programs to start", || std::fs::read(&environ).is_ok_and(|held| String::from_utf8_lossy(&held).contains("V1999="))).await;
+}
 
 #[tokio::test]
 async fn one_of_the_hosts_own_that_keeps_starting_programs_outlives_an_exit() {
     let (_turn, host) = adopting().await;
     let (process, _lines, orphan) = detaching_of(&host, STARTING, false).await;
+    starting(orphan.pid).await;
     // Each kill goes on reading it for 20 ms at least: many reads find it between two programs.
     for _ in 0..20 {
         assert!(fugue_process::kill_adopted());
@@ -369,6 +379,7 @@ async fn one_of_the_hosts_own_that_keeps_starting_programs_outlives_an_exit() {
 async fn a_vendors_that_keeps_starting_programs_ends_with_an_exit() {
     let (_turn, host) = adopting().await;
     let (process, _lines, orphan) = detaching(&host, STARTING).await;
+    starting(orphan.pid).await;
     assert!(fugue_process::kill_adopted());
     until("the orphan to die", || !running(orphan.pid)).await;
     process.stop(&CancellationToken::new()).await;

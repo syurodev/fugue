@@ -2,7 +2,7 @@
 //!
 //! A process that is starting a program has its new memory before its environment is in it, and
 //! reads as empty: that says nothing of a mark (FUG-680). So a mark is only said to be missing
-//! from an environment that was read whole.
+//! from an environment that was read whole, of a program that is loaded.
 
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -103,14 +103,16 @@ fn refused(err: &io::Error) -> bool {
         || err.raw_os_error() == Some(Errno::SRCH.raw_os_error())
 }
 
-/// How long the environment is, by the `stat` line. `None` while the process has none.
+/// How long the environment of a loaded program is, by the `stat` line. `None` while one is
+/// being loaded. The start and end of the environment do not tell: for a moment they are the
+/// same, as of one that holds nothing. Where the code starts and ends is written after them.
 fn length(of: &Path) -> Option<u64> {
     let line = fs::read(of.join("stat")).ok()?;
     let line = String::from_utf8_lossy(&line);
     // The command name, in parentheses, may hold anything. What is behind it starts with the third
-    // field, and the start and end of the environment are the 50th and the 51st.
-    let mut fields = line.get(line.rfind(')')? + 1..)?.split_ascii_whitespace().skip(47);
-    let start: u64 = fields.next()?.parse().ok()?;
-    let end: u64 = fields.next()?.parse().ok()?;
-    end.checked_sub(start).filter(|_| end != 0)
+    // field: the end of the code is the 27th, the start and end of the environment the 50th and
+    // 51st.
+    let fields: Vec<&str> = line.get(line.rfind(')')? + 1..)?.split_ascii_whitespace().collect();
+    let field = |number: usize| fields.get(number - 3)?.parse::<u64>().ok();
+    field(51)?.checked_sub(field(50)?).filter(|_| field(27) != Some(0))
 }

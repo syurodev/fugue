@@ -978,7 +978,8 @@ known (FUG-655):
   the same, and would else outlive the host. It signals nothing that is not its child, and goes on for at most half a
   second; a kill that could not finish is logged.
 - A process that is starting a program has no environment for a moment, which is not an environment without a mark
-  (FUG-680). A mark is only taken as missing from an environment read whole, against the length the process table gives.
+  (FUG-680). A mark is only taken as missing from an environment read whole, against the length the process table gives,
+  of a program that is loaded: for a moment the environment being loaded is as long as one that holds nothing.
   Until then the process is asked again, the last answer about it stands, and one that never answered by the end of the
   kill at a host exit is killed. A stop of a session kills by a mark only what has been seen to carry it.
 - At a normal close of a session, a program the vendor left running (`nohup`, a development server) is now stopped also
