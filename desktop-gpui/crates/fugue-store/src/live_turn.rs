@@ -37,7 +37,9 @@ impl LiveTurn {
         if !is_working(&info.state) {
             return None;
         }
-        let turn = Self { label: capped(&info.activity_label), tokens: info.thinking_tokens_label.clone() };
+        // A message the vendor has not taken is said by the composer's banner and the message's chip: not here too.
+        let label = if info.activity == "queued" { String::new() } else { capped(&info.activity_label) };
+        let turn = Self { label, tokens: info.thinking_tokens_label.clone() };
         (!turn.label.is_empty() || !turn.tokens.is_empty()).then_some(turn)
     }
 }
@@ -105,6 +107,15 @@ mod tests {
     fn a_running_turn_carries_the_hosts_words() {
         assert_eq!(LiveTurn::of(&info("running", "Requesting…", "")), Some(turn("Requesting…", "")));
         assert_eq!(LiveTurn::of(&info("awaiting_approval", "", "9 thinking tokens")), Some(turn("", "9 thinking tokens")));
+    }
+
+    #[test]
+    fn a_queued_message_has_no_line_of_its_own() {
+        let mut queued = info("running", "Queued…", "");
+        queued.activity = "queued".into();
+        assert_eq!(LiveTurn::of(&queued), None);
+        queued.thinking_tokens_label = "9 thinking tokens".into();
+        assert_eq!(LiveTurn::of(&queued), Some(turn("", "9 thinking tokens")));
     }
 
     #[test]

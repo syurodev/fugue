@@ -166,7 +166,23 @@ func isSkippedWalkDir(root, path, name string) bool {
 	if path == root {
 		return false
 	}
-	return name == "testdata" || name == "vendor" || strings.HasPrefix(name, ".") || name == "node_modules"
+	if name == "vendor" {
+		return !isRustTree(root, path)
+	}
+	return name == "testdata" || strings.HasPrefix(name, ".") || name == "node_modules"
+}
+
+// isRustTree reports a path inside one of the Rust workspaces, where `vendor` is what this
+// product calls a coding CLI: those directories are ours to check. The Go tree keeps the skip,
+// because internal/vendor/account.go has 586 lines and the Go core is frozen; it goes away
+// with that core.
+func isRustTree(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return false
+	}
+	top, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
+	return top == "core" || top == "desktop-gpui"
 }
 
 func walkFiles(root string, suffixes ...string) ([]string, error) {

@@ -271,6 +271,16 @@ pub struct SubagentObservation {
     pub events: u64,
 }
 
+/// What became of a message sent into a running turn, as the vendor says it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SteerReport {
+    /// What [`crate::Session::steer`] named the message.
+    pub token: String,
+    /// The turn the vendor took it in; `None` when it never will.
+    pub taken: Option<String>,
+}
+
+opaque!(SteerReport);
 opaque!(Update, SlashCommand, Init, Partial, TurnEnd, Window, RateLimit, QuestionOption, QuestionItem, RequestOption);
 opaque!(ServerRequest, ControlResponse, Activity, SubagentObservation, SubagentAsker, Asker);
 
@@ -288,6 +298,8 @@ pub struct Observation {
     pub quota: Option<RateLimit>,
     pub server_request: Option<ServerRequest>,
     pub control_response: Option<ControlResponse>,
+    /// The vendor took or dropped a steered message.
+    pub steer: Option<SteerReport>,
     /// A server request the vendor withdrew itself.
     pub cancelled_request_id: String,
     /// Subagents whose run ended, by the vendor's id: what they asked is void.

@@ -24,6 +24,12 @@ const SECONDARY_PENALTY: i32 = 40;
 /// Below this a cell holds no alignment (scores never get near it).
 const NONE: i32 = i32::MIN / 4;
 
+#[cfg(test)]
+thread_local! {
+    /// The cells the alignments of this thread filled: the work, which a test counts.
+    static CELLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// One alignment of the query over a text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Match {
@@ -124,6 +130,8 @@ pub(crate) fn fuzzy(query: &str, text: &str) -> Option<Match> {
 
 fn align(q: &[char], base: &[char], folded: &[char]) -> Option<Match> {
     let (n, m) = (folded.len(), q.len());
+    #[cfg(test)]
+    CELLS.set(CELLS.get() + n * m);
     let mut score = vec![NONE; n * m];
     let mut from = vec![usize::MAX; n * m];
     for i in 0..m {

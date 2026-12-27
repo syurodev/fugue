@@ -22,7 +22,7 @@ pub(super) fn send_in(l: &mut Linked, id: &str, text: &str, cx: &mut TestAppCont
         let pane = l.store.read(cx).pane(id).cloned().unwrap_or_else(|| panic!("a pane"));
         pane.composer.update(cx, |c, cx| c.submit(text, cx))
     });
-    assert!(sent);
+    assert!(sent.is_some());
     let mut command_id = String::new();
     while let Ok(command) = l.sent.try_recv() {
         if let Command::Composer(ComposerCommand::Send { command_id: sent, .. }) = command {
@@ -279,7 +279,7 @@ fn a_late_send_of_a_pane_that_was_dropped_is_still_repeated(cx: &mut TestAppCont
     shown_composers(&l, &["a", "b"], cx);
     apply(&l, Update::Composer(ComposerUpdate::State { seq: 1, session_id: "a".into(), result: Ok(Box::new(host_in("ready", ""))) }), cx);
     let pane = cx.update(|cx| l.store.read(cx).pane("a").cloned().unwrap_or_else(|| panic!("a pane")));
-    assert!(cx.update(|cx| pane.composer.update(cx, |c, cx| c.submit("hello", cx))));
+    assert!(cx.update(|cx| pane.composer.update(cx, |c, cx| c.submit("hello", cx))).is_some());
     assert_eq!(sends(&mut l), 1);
     show(&l, &["b"], cx);
     apply(&l, written("a", Err(failure("deadline_exceeded"))), cx);
@@ -329,7 +329,7 @@ fn a_draft_closed_before_its_start_answered_still_repeats_it(cx: &mut TestAppCon
                 ComposerUpdate::Draft { seq: 1, workspace_id: "w1".into(), session_id: None, result: Ok(Box::new(ready)), requester: 0 },
                 cx,
             );
-            assert!(c.submit("first", cx));
+            assert!(c.submit("first", cx).is_some());
         });
         window.update(cx, |w, cx| w.close_draft(cx));
     });

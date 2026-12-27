@@ -267,8 +267,12 @@ impl Composer {
             return;
         }
         // Not cleared here: the input is emptied by `ComposerEvent::Clear` once the host accepts.
+        // What left says whether it steers: the repeat of a lost call may be another write than the button shows.
         let sent = self.store.update(cx, |store, cx| store.submit(&text, cx));
-        if let Some(transcript) = echo.filter(|_| sent) {
+        if let (Some(transcript), Some(steers)) = (self.transcript.as_ref(), sent) {
+            transcript.update(cx, |transcript, _| transcript.expect_steered(steers));
+        }
+        if let Some(transcript) = echo.filter(|_| sent.is_some()) {
             transcript.update(cx, |transcript, cx| transcript.send(said, cx));
         }
     }

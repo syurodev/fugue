@@ -47,14 +47,17 @@ const VENDOR_ORIGIN: &str = "vendor";
 /// The notices the host adds to a turn when it learns of an end, which can be hours later.
 const LATE_NOTICES: [&str; 2] = ["resume_leftover", "vendor_exit"];
 
-/// Whether the footer counts `item`: the lead's own, not the host's late notice. A subagent's
+/// Whether the footer counts `item`: the lead's own, not the host's late notice, and not a steered
+/// message the vendor has not taken: that one stands where it was put or moved to, at a time that
+/// says nothing of the turn. A subagent's
 /// messages and calls name its item and are stored in the turn that started it, also when they
 /// arrive after the lead's answer.
 fn counts_in_footer(item: &RowItem, subagents: &HashSet<&str>) -> bool {
     let child = matches!(item.kind, Kind::AssistantMessage | Kind::Reasoning | Kind::ToolCall | Kind::FileChange);
     let subagents_own = child && subagents.contains(item.meta.task_id.as_str());
     let late = item.kind == Kind::Notice && LATE_NOTICES.contains(&item.meta.code.as_str());
-    !subagents_own && !late
+    let not_taken = item.kind == Kind::UserMessage && !item.meta.status.is_empty();
+    !subagents_own && !late && !not_taken
 }
 
 fn footer_of(turn: &[&RowItem]) -> Option<(String, String)> {

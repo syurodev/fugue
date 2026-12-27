@@ -42,6 +42,7 @@ mod steer;
 mod topic;
 mod tree;
 mod view;
+mod waiting;
 
 /// `text` as `mask` leaves it, or nothing when the vault was not unlocked all along: under a lock
 /// the mask has no values, also under one that ended before the text was out.
