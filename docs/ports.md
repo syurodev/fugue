@@ -1665,3 +1665,49 @@ What the desktop finds missing on `fugue-hostd` once it has started it:
 - New sessions run on the machine's own login of Claude, as on the Go host; a stored session of an extra account goes
   on on that account (Accounts, above). A session of any other vendor answers `vendor.unsupported`.
 - `QueuePrompt` answers `vendor.unsupported`; the client only asks for it for a vendor that cannot steer.
+
+## `internal/sshconn` and the SSH part of `internal/app` to `core/crates/hostd` (FUG-671, part 1)
+
+The configurations: `List`, `Get`, `Save`, `Delete`, `Duplicate`, `ImportCandidates`, `ProvideSecret` and the
+`ssh` topic, over the same rows, sealed records and secrets (`cmd/fugue/contract_rust_ssh*_test.go`). It lives in
+`hostd/src/services/ssh`, not in a crate of its own; Database uses it through the host.
+
+Not served: `Test` and `TrustHostKey` answer `unimplemented` until part 2 brings the client. So a configuration
+made on `fugue-hostd` has no trusted host key until it was tested on the Go host; one made there keeps its keys.
+
+Differences:
+
+- A change commits only under the unlock it started in: a lock during `Save`, `Delete` or `Duplicate` refuses it
+  with "vault is locked". The Go host commits what it had sealed before the lock.
+- A change runs to its end when its caller goes away, so that it cannot stop between the secret store and the row,
+  or before the redactor has learnt a new secret. The Go host cancels it with the request.
+- `Delete` reads the database connections that use a configuration in its own transaction, from their unsealed
+  columns. The Go host asks its Database service first. It also drops a provided secret, which the Go host keeps
+  for the rest of its two minutes.
+- The importer reads inside `~/.ssh` as Go's `os.Root` does. An included directory with more than 16,384 entries
+  counts as a spent glob budget (`include_match_limit`); the Go host reads all of them. A keyword is lowercased as
+  ASCII only, and a `HOME` that is not UTF-8 is "the home directory is unknown".
+- `ImportCandidates` answers at most 4,096 hosts (the rest are left out, said once as `too_many_hosts`) and 4,096
+  issues. The limits of the files do not bound either, and the Go host has no other bound.
+- One level of an `Include` pattern matches at most 16,384 paths, as many as the directory budget; more is
+  `include_match_limit` while the pattern expands. The Go host collects them all first.
+- The importer says what it leaves out: `match_skipped` for a `Match` line, `proxy_command_skipped` for a
+  `ProxyCommand` other than `none`, and `proxy_jump_hops_skipped` where only the first hop of a `ProxyJump` is
+  taken. The Go host says nothing.
+- A saved secret does not follow a change. Without a new secret in the same `Save`, the stored and the held one are
+  dropped when the authentication method changes; for a password also when the host, port, user or jump changes;
+  for a key file also when its path changes (a passphrase goes to no server, so a new address keeps it). The
+  answer says `has_secret=false`. The Go host keeps them.
+- A `Delete` that clears the jump of a password configuration drops its stored and held secret in the same change,
+  and publishes `config_saved` for it after `config_deleted`.
+- All `Include` patterns of one import look at no more than 262,144 directory entries; past that each is
+  `include_match_limit`.
+- Every `Save` drops a provided secret of the configuration.
+- A `Save` that brings a secret writes a record of its own and drops the one before after the commit, so that a
+  failed save leaves the old pair. The first record is `ssh.<id>`, a later one `ssh.<id>.<12 characters>`.
+- A record can stay unused, sealed and owned by the SSH service: when the host stops between its write and the
+  commit, or between the commit and the deletion of the one it replaces; when a deletion fails, as it does after a
+  lock (which also refuses a commit that was on its way); and when the Go host saves again, which writes `ssh.<id>`.
+  A later save of the same configuration with a secret writes over a record that a failed commit left; a new
+  configuration gets a new id, so its record stays.
+- The `ssh` event of a change is published by the change, so it is not lost when the caller goes away.
