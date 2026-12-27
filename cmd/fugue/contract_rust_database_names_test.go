@@ -19,6 +19,9 @@ import (
 	"github.com/syurodev/fugue/pkg/pb/fugue/vault/v1/vaultv1connect"
 )
 
+// What follows the connection's id in the names of its password record.
+const firstName, secondName = ".password", ".password.2"
+
 // fugue-hostd writes a replaced password under a second record name and the Go
 // host writes over the first one (docs/ports.md). Each follows the record the
 // other left.
@@ -34,10 +37,10 @@ func TestRustContractDatabasePasswordNamesFollowAcrossHosts(t *testing.T) {
 		id = saved.GetId()
 		savePassword(t, client, saved, "second-password")
 	})
-	requirePasswordRecords(t, s.dataDir, map[string]string{".password.2": "second-password"})
+	requirePasswordRecords(t, s.dataDir, map[string]string{secondName: "second-password"})
 
 	goSavesPassword(t, s.dataDir, id, "go-password")
-	requirePasswordRecords(t, s.dataDir, map[string]string{".password": "go-password", ".password.2": "second-password"})
+	requirePasswordRecords(t, s.dataDir, map[string]string{firstName: "go-password", secondName: "second-password"})
 
 	// It has to read that the record names the Go host's name again: it then
 	// writes the second one, over what was left, and drops the Go host's.
@@ -48,7 +51,7 @@ func TestRustContractDatabasePasswordNamesFollowAcrossHosts(t *testing.T) {
 		}
 		savePassword(t, client, got.Msg.GetConnection(), "third-password")
 	})
-	requirePasswordRecords(t, s.dataDir, map[string]string{".password.2": "third-password"})
+	requirePasswordRecords(t, s.dataDir, map[string]string{secondName: "third-password"})
 }
 
 // onRustDatabase runs use against a fugue-hostd on s with an unlocked vault,
@@ -118,7 +121,7 @@ func requirePasswordRecords(t *testing.T, dataDir string, want map[string]string
 	}
 	for _, row := range records {
 		name := textColumn(t, row, columnName)
-		at := strings.Index(name, ".password")
+		at := strings.Index(name, firstName)
 		if at < 0 {
 			t.Fatalf("a secret record named %q", name)
 		}
