@@ -1,5 +1,7 @@
 //! The branch and linked worktree a session records, and how they leave the host.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::fs;
 
 use fugue_proto::generated::fugue::vendors::v1 as pb;

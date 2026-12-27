@@ -1,6 +1,8 @@
 //! Files that cannot or must not be read, locks a killed git left, the caps with a real stop of the
 //! child processes, and finding a git.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::process::Command;

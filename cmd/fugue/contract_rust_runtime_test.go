@@ -31,8 +31,9 @@ const (
 	contractReply     = "contract reply"
 	contractHold      = "contract hold"
 	contractWorkspace = "contract-ws-1"
-	// The command id of the one interrupt a case sends.
-	contractStop = "stop-1"
+	// The command ids of the one interrupt and the one close a case sends.
+	contractStop         = "stop-1"
+	contractCloseCommand = "close-1"
 )
 
 // contractVendorLine plays the lines of the contract cases. holding is set while
@@ -53,11 +54,7 @@ func contractVendorLine(line string, holding *bool) bool {
 		words, _, _ := strings.Cut(rest, `"`)
 		emitFailureUXText("the reply" + words)
 		emitFailureUXLine(`{"type":"result","subtype":"success","is_error":false,"result":"the reply` + ended)
-	case strings.Contains(line, contractKnocks):
-		knockFromAChild(answerTurn)
-		emitFailureUXText("knocked")
-		emitFailureUXLine(`{"type":"result","subtype":"success","is_error":false,"result":"knocked` + ended)
-	case playSessionToolsLine(line, ended):
+	case playProcessLine(line, ended), playSessionToolsLine(line, ended):
 	case strings.Contains(line, contractEdit):
 		waitBeforeEditing(line)
 		editContractRepo()
@@ -68,6 +65,25 @@ func contractVendorLine(line string, holding *bool) bool {
 	default:
 		return playContractTracker(line)
 	}
+	return true
+}
+
+// playProcessLine plays a line that has the vendor start a process, and reports
+// whether it was one; ended closes its result.
+func playProcessLine(line, ended string) bool {
+	var reply string
+	switch {
+	case strings.Contains(line, contractDetaches):
+		detachFromVendor()
+		reply = "detached"
+	case strings.Contains(line, contractKnocks):
+		knockFromAChild(answerTurn)
+		reply = "knocked"
+	default:
+		return false
+	}
+	emitFailureUXText(reply)
+	emitFailureUXLine(`{"type":"result","subtype":"success","is_error":false,"result":"` + reply + ended)
 	return true
 }
 
@@ -229,7 +245,7 @@ func runVendorSession(h *contractHost) {
 	h.awaitState(client, "ready")
 	contractCall(h, "list while live", client.ListSessions, &vendorsv1.ListSessionsRequest{})
 	h.readSession(conn, "live", id)
-	contractCall(h, "close", client.CloseSession, &vendorsv1.CloseSessionRequest{CommandId: "close-1", SessionId: id})
+	contractCall(h, "close", client.CloseSession, &vendorsv1.CloseSessionRequest{CommandId: contractCloseCommand, SessionId: id})
 	h.awaitState(client, "closed")
 	contractCall(h, "list when closed", client.ListSessions, &vendorsv1.ListSessionsRequest{})
 	send("send again when closed", "send-1", contractReply)

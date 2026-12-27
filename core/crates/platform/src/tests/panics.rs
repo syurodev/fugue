@@ -1,6 +1,8 @@
 //! The panic hook. What reaches stderr is only visible from outside the process, so the test runs
 //! itself again.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::num::NonZeroUsize;
 use std::time::Duration;
 

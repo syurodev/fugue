@@ -4,6 +4,14 @@ allow-unwrap-in-tests = true
 # The default hook prints the panic value, which may hold a secret; a hook set or taken elsewhere
 # would undo the one that does not (FUG-600).
 disallowed-methods = [
+    # A host that adopts orphans reaps every zombie child it did not list itself, and would take the
+    # exit status of a child spawned past the list (FUG-655).
+    { path = "tokio::process::Command::spawn", reason = "use fugue_platform::children::spawn" },
+    { path = "tokio::process::Command::output", reason = "use fugue_platform::children::spawn" },
+    { path = "tokio::process::Command::status", reason = "use fugue_platform::children::spawn" },
+    { path = "std::process::Command::spawn", reason = "use fugue_platform::children::spawn" },
+    { path = "std::process::Command::output", reason = "use fugue_platform::children::spawn" },
+    { path = "std::process::Command::status", reason = "use fugue_platform::children::spawn" },
     { path = "std::panic::set_hook", reason = "call fugue_platform::panics::install" },
     { path = "std::panic::take_hook", reason = "only fugue_platform::panics::install sets the hook" },
     # A connection opened elsewhere skips the trust checks, the pragmas and the data directory

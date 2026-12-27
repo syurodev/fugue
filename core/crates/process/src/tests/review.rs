@@ -1,5 +1,7 @@
 //! What a security review found: each of these fails without its fix.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::ffi::OsString;
 use std::fs;
 use std::sync::Arc;

@@ -828,7 +828,8 @@ Differences from the Go host:
 - A vault lock leaves a detached session as it is. The Go host ends it, and with it the vendor that did not stop.
 - A vault locked while a session starts leaves the session waiting for the vault. The Go host ends it.
 - Without a systemd scope, a process left in the group of a vendor that a restarted host could not confirm gone is refused
-  at `Hello` while that group has members (FUG-655). A process that left the group is still not known.
+  at `Hello` while that group has members. A process that left the group is not known to the restarted host (FUG-655,
+  below).
 - A close and an exit end the turns the vendor opened on its own. The Go host leaves them open until its next start.
 - A session title is masked again on the way out, so that a value protected after it was stored does not appear. The Go host
   answers it as stored.
@@ -913,7 +914,7 @@ The lists:
 
 At a stop of the host the vendors are stopped as the drain starts, also one still in its handshake: the stop order runs, which
 interrupts a vendor past its handshake and closes its stdin, and what is left after 5 seconds is killed. A second stop signal or the stop deadline kills every process tree the
-host spawned and can still tell, probes included, and ends the host at once, recording nothing: the next start's recovery does that. A host that
+host spawned and can still tell, probes and adopted orphans (FUG-655) included, and ends the host at once, recording nothing: the next start's recovery does that. A host that
 is itself killed (`SIGKILL`, a crash) runs neither; the next start reaps the processes of the stored sessions, and a vendor that
 was still starting has no record to reap it by.
 
@@ -921,11 +922,44 @@ A stop that finds a change of a workspace still running after 5 seconds closes t
 store open and ends the process with the data directory locked, so the next host starts only when that change can write
 no more. A file save that still runs is not waited for.
 
-A limit of both hosts: without a systemd scope a tree is known from the process table, as the leader's group and the
-descendants a read saw while their parent lived. A child that leaves the group and whose parent ends before a read, as in
-`( setsid sh -c '...' & )`, is not known: `Hello` accepts it, no stop or forced exit kills it, and a stop may report the tree
-gone while it runs. A child accepted at `Hello` is a client like any other: it can also set the permission mode of a session,
-its own vendor's included, to `auto`.
+Without a systemd scope a tree is known from the process table, as the leader's group and the descendants a read saw
+while their parent lived. A child that leaves the group and whose parent ends before a read, as in
+`( setsid sh -c '...' & )`, is linked to the vendor by nothing in that table. The Go host does not know it: `Hello` accepts
+it, no stop or forced exit kills it, and a stop may report the tree gone while it runs. `fugue-hostd` on Linux keeps it
+known (FUG-655):
+
+- The host is a child subreaper (`PR_SET_CHILD_SUBREAPER`), so an orphan is handed to it and stays its descendant while it
+  runs. `Hello` refuses every descendant of the host, whatever its environment, its group or its session: the host starts
+  no client of its own. The desktop app that starts the host, and the user's terminals, are not descendants. A program
+  that a vendor or a login starts is one, a terminal or the app too, as it is a member of the scope where one is made.
+- The host reaps what it adopted when the system says that a child ended, so no timer is added. It never takes the status
+  of a child of its own: every spawn goes through `fugue_platform::children` (clippy refuses any other), which lists the
+  child before the reaper can look, by pid and start time.
+- A spawn without a scope carries `FUGUE_SPAWN_ID` in its environment. An adopted process with the mark of a tree, still in
+  the host's cgroup, is that tree's: a stop signals it and waits for it, and a forced exit kills it. The mark is not
+  membership: it lets nothing into `Attach`, as another session could copy it.
+- An adopted process that lost the mark (`env -i`, a program that clears its environment, one whose environment cannot be
+  read) belongs to no session: no stop of a session reaches it or counts it, and it is refused at `Hello` all the same.
+- A host that exits, cleanly or forced, kills every process it adopted that is still in its cgroup, and what that leaves
+  to it. It signals nothing that is not its descendant. This also ends what the host's own commands detached there
+  (`git gc --auto`, a credential cache daemon, a browser a command opened that was not running and got no cgroup of its
+  own), which outlived the host before.
+- At a normal close of a session, a program the vendor left running (`nohup`, a development server) is now stopped also
+  when it was detached twice, as a scope stops it. One that was moved to a cgroup of its own, as a desktop does with what
+  it launches, is left running, as it would leave a scope; it is still refused at `Hello`.
+- With a scope nothing changes in what is stopped: the cgroup decides. The host also reaps the orphans of a scoped vendor,
+  and refuses them as descendants.
+
+Limits:
+
+- A host that ends by `SIGKILL` or a crash hands its orphans to the next subreaper above it, or to init. The next host
+  cannot tell them from a client, except those in the group of a recorded vendor. That is the Go host's limit too.
+- What a vendor has another service start (`systemd-run --user`, D-Bus activation, `at`, cron) does not descend from the
+  host, with a scope or without one.
+- macOS has no such setting, and `kqueue` cannot follow the forks of a tree there. On macOS the limit of the Go host
+  stands: the double-forked child is accepted at `Hello`, survives a stop and a forced exit.
+- A child accepted at `Hello` is a client like any other: it can also set the permission mode of a session, its own
+  vendor's included, to `auto`.
 
 ### What the GPUI desktop calls, from start to a working session (work list of FUG-629)
 
@@ -1195,7 +1229,8 @@ Limits:
   into the transcript. It then opens nothing to a process outside the session's tree, and nothing once the session ended.
 - The host wipes its own copy of a token, not the bytes of the request that carried it, nor the environment of the
   vendor process. The copy of that environment the host made for the spawn is dropped once the process runs, not wiped.
-- A bridge that left its session's tree, as described for `( setsid ... & )` above, is refused.
+- A bridge that left its session's tree, as described for `( setsid ... & )` above, is refused. The mark of FUG-655 does
+  not make it a member.
 - The cap is for each run. Many running sessions together are bounded only by the host's cap on connections.
 - While a vendor's own start fails, the adapter stops it before the host hears of the failure: the token works until
   then, for the listing and the preamble alone.

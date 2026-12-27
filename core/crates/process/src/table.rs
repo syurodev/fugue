@@ -41,6 +41,11 @@ pub(crate) trait Table: Send + Sync {
     /// Every live process.
     fn scan(&self) -> io::Result<Vec<Entry>>;
     fn start_token(&self, pid: i32) -> Result<String, TokenError>;
+    /// Whether `entry` is a process the host adopted that came from the spawn marked `mark`
+    /// (FUG-655).
+    fn inherited(&self, _entry: &Entry, _mark: &str) -> bool {
+        false
+    }
     /// The periodic read of this table.
     fn sweeper(self: Arc<Self>) -> Box<dyn Sweeper>;
 }

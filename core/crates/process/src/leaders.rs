@@ -123,8 +123,12 @@ impl ProcessHost {
     }
 
     /// Whether `pid` belongs to a tree this host spawned and has not seen gone, a short command's
-    /// included. As for one process, a tree that cannot be read is an error.
+    /// included. As for one process, a tree that cannot be read is an error. A host that adopts
+    /// orphans ([`crate::adopt_orphans`]) also counts every descendant of its own.
     pub fn owns_pid(&self, pid: i32) -> Result<bool, Error> {
+        if crate::adopt::descends(pid).map_err(|err| Kind::IdentityMismatch.because(format_args!("read the parents: {}", err.kind())))? {
+            return Ok(true);
+        }
         self.prune();
         // Read with the table let go: the answer comes from the system.
         let trees = self.table().trees.clone();
@@ -138,9 +142,9 @@ impl ProcessHost {
 
     /// For a host about to exit without stopping anything: cancels [`ProcessHost::closing`], so
     /// that nothing more starts, and kills every tree not known to be gone: its scope, or the
-    /// leader's group and the children tracked outside it. No runtime is needed. The one wait is
-    /// for a fork under way, at most a second: a fork held longer kills its own child when it
-    /// returns, if the process is still there.
+    /// leader's group and the children tracked outside it, and every orphan the host adopted. No
+    /// runtime is needed. It waits for a fork under way, at most a second: a fork held longer kills
+    /// its own child when it returns, if the process is still there.
     pub fn kill_now(&self) {
         self.0.closing.cancel();
         let waited = self.0.leaders.forked.wait_timeout_while(self.table(), FORK_WAIT, |table| table.forking);
@@ -152,5 +156,6 @@ impl ProcessHost {
             trees.iter().for_each(|tree| tree.kill_leader());
         }
         trees.iter().for_each(|tree| tree.kill_rest());
+        crate::adopt::kill_adopted();
     }
 }

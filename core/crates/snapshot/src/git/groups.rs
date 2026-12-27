@@ -7,6 +7,7 @@ use std::io;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use fugue_platform::children;
 use rustix::process::{kill_process_group, test_kill_process_group, waitid, Pid, Signal, WaitId, WaitIdOptions};
 use tokio::process::{Child, Command};
 
@@ -57,7 +58,7 @@ impl Groups {
         if state.ended {
             return Err(io::Error::other("the host is ending"));
         }
-        let child = command.spawn()?;
+        let child = children::spawn(command)?;
         let id = child.id().and_then(|id| i32::try_from(id).ok());
         state.running.extend(id);
         Ok((child, Member { groups: self.clone(), id }))

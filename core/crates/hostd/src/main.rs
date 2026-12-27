@@ -321,6 +321,9 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
         logger.log(LogLevel::Warn, &format!("close the vault: {err}"));
     }
     close_store(&core.store, workspaces, CLOSE_DEADLINE, |why| abandon(&state, &logger, why)).await;
+    // Every tree was stopped above. What was detached from one and could not be told apart is
+    // still a child of this host, and would be nobody's once it is gone.
+    fugue_process::kill_adopted();
     logger.log(LogLevel::Info, "fugue-hostd stopped");
     Ok(stop_code.load(Ordering::Acquire))
 }
@@ -359,6 +362,11 @@ fn run(command: Command) -> Result<u8, String> {
     let config = Config::from_env(|key| std::env::var_os(key)).map_err(|e| e.to_string())?;
     match command {
         Command::Serve { app_idle_grace } => {
+            // Before anything is spawned: what a vendor detaches stays known to the host
+            // (FUG-655). Here and not further in: the tests run the daemon in their own process.
+            if let Err(err) = fugue_process::adopt_orphans() {
+                report(format_args!("the orphans of vendor processes are not adopted: {err}"));
+            }
             let runtime = build_runtime().map_err(|e| format!("failed to start runtime: {e}"))?;
             run_to_exit(runtime, run_daemon(config, app_idle_grace))
         }

@@ -1,5 +1,7 @@
 //! The open file limit. Raising it changes the whole process, so that test runs itself again.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::ffi::OsStr;
 
 use rustix::process::{getrlimit, setrlimit, Resource, Rlimit};

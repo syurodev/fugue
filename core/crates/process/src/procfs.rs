@@ -135,6 +135,11 @@ impl Table for Procfs {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    fn inherited(&self, entry: &Entry, mark: &str) -> bool {
+        crate::adopt::inherited(&self.root, entry.pid, entry.ppid, mark)
+    }
+
     fn sweeper(self: Arc<Self>) -> Box<dyn Sweeper> {
         Box::new(ListingSweeper::new(self))
     }

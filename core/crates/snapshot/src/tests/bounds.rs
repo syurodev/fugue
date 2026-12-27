@@ -1,5 +1,7 @@
 //! The bounds and the guards that no other test would miss.
 
+#![allow(clippy::disallowed_methods)]
+
 use futures::FutureExt as _;
 use std::os::unix::fs::{symlink, MetadataExt};
 use std::path::{Path, PathBuf};

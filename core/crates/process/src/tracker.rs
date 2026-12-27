@@ -1,9 +1,9 @@
 //! The descendants of one uncontained leader, recorded while their parent chain can still be
 //! read, and kept after they re-parent or leave the group.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use rustix::io::Errno;
 use rustix::process::{getpgid, Pid};
@@ -15,6 +15,10 @@ use crate::table::{index, recorded, still_runs, Entry, SweepResult, Table, Token
 struct State {
     /// pid to the start token it had when first seen.
     tracked: HashMap<i32, String>,
+    /// Those of `tracked` that are known by their mark alone (FUG-655): the tree is stopped with
+    /// them, and they are not taken for it where membership lets a caller in, since a mark can be
+    /// copied.
+    claimed: HashSet<i32>,
     sequence: u64,
     merged: u64,
     /// Reads of the table that started and are not applied yet.
@@ -29,6 +33,8 @@ pub(crate) struct Tracker {
     pub(crate) leader_exited: AtomicBool,
     /// The leader is this host's child and not reaped, so its group number is this tree's.
     pub(crate) leader_held: AtomicBool,
+    /// What the spawn's environment carries, when the host adopts orphans.
+    pub(crate) mark: OnceLock<String>,
 }
 
 /// One read of the table, ordered against the others. While one is open the tree does not end:
@@ -57,6 +63,7 @@ impl Tracker {
             stop_only,
             leader_exited: AtomicBool::new(false),
             leader_held: AtomicBool::new(true),
+            mark: OnceLock::new(),
         })
     }
 
@@ -76,7 +83,9 @@ impl Tracker {
     /// listed the table earlier than the one that added a record, so a record is dropped only if
     /// its process is also gone when asked now.
     fn prune(&self, state: &mut State, present: impl Fn(i32, &str) -> bool) {
-        state.tracked.retain(|&pid, token| pid == self.leader || present(pid, token) || still_runs(&*self.table, pid, token));
+        let State { tracked, claimed, .. } = state;
+        tracked.retain(|&pid, token| pid == self.leader || present(pid, token) || still_runs(&*self.table, pid, token));
+        claimed.retain(|pid| tracked.contains_key(pid));
     }
 
     fn merge_whole(&self, state: &mut State, ticket: u64, by_pid: &HashMap<i32, Entry>) {
@@ -84,7 +93,7 @@ impl Tracker {
             state.merged = ticket;
             self.prune(state, |pid, token| by_pid.get(&pid).is_some_and(|entry| entry.token == token));
         }
-        self.adopt(&mut state.tracked, by_pid);
+        self.adopt(state, by_pid);
     }
 
     /// Records what a periodic read found. A partial one holds only the processes read this
@@ -101,7 +110,7 @@ impl Tracker {
                     self.prune(&mut state, |pid, _| listed.contains(&pid));
                 }
                 let by_pid = index(self.with_leader(entries));
-                self.adopt(&mut state.tracked, &by_pid);
+                self.adopt(&mut state, &by_pid);
             }
         }
     }
@@ -109,7 +118,17 @@ impl Tracker {
     /// Adds what descends from the tracked processes. Members of the leader's group are taken
     /// too, while the group is surely the leader's: the leader is held unreaped, or a tracked process
     /// is in the group now. Otherwise the number may name a foreign group.
-    fn adopt(&self, tracked: &mut HashMap<i32, String>, by_pid: &HashMap<i32, Entry>) {
+    fn adopt(&self, state: &mut State, by_pid: &HashMap<i32, Entry>) {
+        let State { tracked, claimed, .. } = state;
+        // First the orphans the host was handed: their own descendants follow below.
+        if let Some(mark) = self.mark.get() {
+            for entry in by_pid.values() {
+                if !tracked.contains_key(&entry.pid) && self.table.inherited(entry, mark) {
+                    tracked.insert(entry.pid, entry.token.clone());
+                    claimed.insert(entry.pid);
+                }
+            }
+        }
         let candidates = || by_pid.values().any(|entry| entry.pgid == self.leader && !tracked.contains_key(&entry.pid));
         let by_group = self.leader_held.load(Ordering::Acquire)
             || (candidates()
@@ -120,7 +139,7 @@ impl Tracker {
         // A parent whose pid now holds another process takes nothing with it; a dead one still does.
         let table = &*self.table;
         let reused = |pid: i32, token: &str| matches!(table.start_token(pid), Ok(now) if now != token);
-        merge_descendants(tracked, self.leader, by_group, by_pid, reused);
+        merge_descendants(tracked, claimed, self.leader, by_group, by_pid, reused);
     }
 
     /// Whether the table lists a process of the leader's group other than the leader. A table
@@ -228,7 +247,7 @@ impl Tracker {
     pub(crate) fn owns(self: &Arc<Self>, pid: i32) -> std::io::Result<Option<bool>> {
         let by_pid = self.snapshot()?;
         let state = self.lock();
-        Ok(by_pid.get(&pid).map(|entry| state.tracked.get(&pid) == Some(&entry.token)))
+        Ok(by_pid.get(&pid).map(|entry| state.tracked.get(&pid) == Some(&entry.token) && !state.claimed.contains(&pid)))
     }
 
     #[cfg(test)]
@@ -244,6 +263,7 @@ impl Tracker {
 
 fn merge_descendants(
     tracked: &mut HashMap<i32, String>,
+    claimed: &mut HashSet<i32>,
     leader: i32,
     by_group: bool,
     by_pid: &HashMap<i32, Entry>,
@@ -264,8 +284,12 @@ fn merge_descendants(
             if tracked.contains_key(&entry.pid) || (leader_reused && (entry.pgid == leader || entry.ppid == leader)) {
                 continue;
             }
-            if (by_group && entry.pgid == leader && leader > 1) || tracked.get(&entry.ppid).is_some_and(|token| !reused(entry.ppid, token))
-            {
+            let in_group = by_group && entry.pgid == leader && leader > 1;
+            let child = tracked.get(&entry.ppid).is_some_and(|token| !reused(entry.ppid, token));
+            if in_group || child {
+                if !in_group && claimed.contains(&entry.ppid) {
+                    claimed.insert(entry.pid);
+                }
                 tracked.insert(entry.pid, entry.token.clone());
                 added = true;
             }

@@ -1,6 +1,8 @@
 //! A program that cannot run is a failed start before anything is spawned, so also where a scope
 //! tool would start it and answer in its place.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::ffi::OsString;
 use std::path::Path;
 use std::process::Command;

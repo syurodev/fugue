@@ -1,6 +1,8 @@
 //! A shadow repository that was damaged, left with a dead git's files, or handed something that
 //! would hold git: a later turn works again, and nothing outside it is touched.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::Ordering;
