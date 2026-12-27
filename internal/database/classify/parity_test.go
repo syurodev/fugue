@@ -76,7 +76,7 @@ func testStrings(t *testing.T) []string {
 	}
 	var out []string
 	for _, file := range append(files, "../agent_policy_test.go", "../agent_hardening_test.go") {
-		if file == "parity_test.go" || file == "rust_fuzz_test.go" {
+		if file == "parity_test.go" || strings.HasPrefix(file, "rust_") {
 			continue
 		}
 		parsed, err := goparser.ParseFile(gotoken.NewFileSet(), file, nil, 0)

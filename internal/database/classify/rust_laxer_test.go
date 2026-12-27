@@ -77,9 +77,9 @@ func TestRustLaxerSeesWhatAnotherCutLoses(t *testing.T) {
 	}
 	want := portReading{Statements: []portStatement{write}}
 	for name, got := range map[string][]portStatement{
-		"lost":            {half(30, 40, Write, true, true)},
-		"read":            {half(0, 9, Read, true, true), half(10, 20, Read, false, false)},
-		"no change":       {half(0, 9, Read, false, true), half(10, 20, Write, false, false)},
+		"lost":             {half(30, 40, Write, true, true)},
+		"read":             {half(0, 9, Read, true, true), half(10, 20, Read, false, false)},
+		"no change":        {half(0, 9, Read, false, true), half(10, 20, Write, false, false)},
 		"no missing WHERE": {half(0, 9, Read, false, false), half(10, 20, Write, true, false)},
 	} {
 		if laxer("", want, portReading{Statements: got}) == "" {

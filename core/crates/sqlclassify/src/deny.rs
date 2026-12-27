@@ -199,13 +199,14 @@ fn mysql_name(name: &str) -> bool {
 }
 
 /// MariaDB and MySQL 5.7 may match a function's name by their collation, which takes `ſ` for `s`
-/// and `í` for `i`: up to two characters that are not ASCII stand for any letter.
+/// and `í` for `i`: a character that is not ASCII stands for any letter, as long as one ASCII
+/// letter of the name is that of the denied one.
 fn folds_to_denied(name: &str) -> bool {
     let chars: Vec<char> = name.chars().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).collect();
     let like = |denied: &str, whole: bool| {
         let fits = if whole { chars.len() == denied.len() } else { chars.len() >= denied.len() };
         let pairs = || chars.iter().zip(denied.chars());
-        fits && pairs().all(|(&c, d)| c == d || !c.is_ascii()) && pairs().filter(|(c, _)| !c.is_ascii()).count() <= 2
+        fits && pairs().all(|(&c, d)| c == d || !c.is_ascii()) && pairs().any(|(&c, d)| c == d && c.is_ascii_alphabetic())
     };
     MY_DENIED.iter().any(|d| like(d, true)) || MY_DENIED_PREFIXES.iter().any(|p| like(p, false))
 }
