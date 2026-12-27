@@ -3,18 +3,26 @@
 //! Who may call: `Attach` a connection that has not said hello, from a process of the tree of the
 //! very session its token names; every other call an attached connection, while its token works.
 //! All of them need an unlocked vault. A token or a peer is refused in one set of words, which do
-//! not tell why. `AcquireHeavySlot` is not served.
+//! not tell why. The tools are the four of workspace memory; `AcquireHeavySlot` is not served.
+//! Calls that reach the database are limited per run (`run`).
 
 use std::sync::Arc;
 
+use fugue_memory::{AgentTools, Memory};
+use fugue_platform::clock::SystemClock;
 use fugue_platform::errcode::{Code, Error};
+use fugue_platform::ids::{OsRandom, UuidV7};
 use fugue_platform::redact::Secret;
 use fugue_proto::generated::fugue::sessiontools::v1 as pb;
 use fugue_rpc::{CallContext, ConnectionId, RpcError, RpcResult, RpcRouter};
+use fugue_storage::Store;
 use fugue_vault::{State as VaultState, Vault};
 
 use super::tokens::SessionBinding;
 use crate::errors::rpc_error;
+use crate::log::HostLogger;
+use crate::services::interaction::Approvals;
+use crate::services::transcript::Transcripts;
 use crate::services::vendor::VendorSessions;
 use crate::services::Core;
 use crate::state::HostState;
@@ -23,15 +31,19 @@ const SERVICE: &str = "fugue.sessiontools.v1.SessionToolService";
 /// `SessionToolMaxBytes`: of `CallTool` alone, the one call that carries arguments.
 const CALL_MAX_BYTES: usize = 512 << 10;
 
-fn denied(code: Code, message: &'static str) -> RpcError {
-    rpc_error(&Error::new(code, message))
+pub(super) fn refused(error: &Error) -> RpcError {
+    rpc_error(error)
+}
+
+pub(super) fn denied(code: Code, message: &'static str) -> RpcError {
+    refused(&Error::new(code, message))
 }
 
 fn not_valid() -> RpcError {
     denied(Code::PermissionDenied, "the session token is not valid")
 }
 
-fn ended() -> RpcError {
+pub(super) fn ended() -> RpcError {
     denied(Code::PermissionDenied, "the session token is no longer valid")
 }
 
@@ -39,18 +51,72 @@ fn connection(ctx: CallContext) -> RpcResult<ConnectionId> {
     ctx.conn_id().ok_or_else(|| denied(Code::Internal, "the connection state is missing"))
 }
 
+/// What the service is built from.
+pub(crate) struct Ports {
+    pub(crate) state: Arc<HostState>,
+    pub(crate) vault: Vault,
+    pub(crate) vendors: Arc<VendorSessions>,
+    pub(crate) transcripts: Arc<Transcripts>,
+    pub(crate) approvals: Arc<Approvals>,
+    pub(crate) memory: Memory,
+    /// The host's database, where the revision of a workspace's policy is.
+    pub(crate) store: Arc<Store>,
+    pub(crate) logger: Arc<HostLogger>,
+}
+
 pub(crate) struct SessionTools {
-    state: Arc<HostState>,
-    vault: Vault,
-    vendors: Arc<VendorSessions>,
+    pub(super) state: Arc<HostState>,
+    pub(super) vault: Vault,
+    pub(super) vendors: Arc<VendorSessions>,
+    pub(super) transcripts: Arc<Transcripts>,
+    pub(super) approvals: Arc<Approvals>,
+    pub(super) memory: Memory,
+    pub(super) store: Arc<Store>,
+    pub(super) logger: Arc<HostLogger>,
+    pub(super) tools: AgentTools,
+    /// The memory the reads go through.
+    pub(super) reading: Memory,
+    /// Names the invocations.
+    pub(super) ids: UuidV7,
+    /// The masked indexes of the reads.
+    #[cfg(test)]
+    pub(crate) kept: fugue_memory::MaskedIndexes,
 }
 
 impl SessionTools {
-    pub(crate) fn new(state: Arc<HostState>, vault: Vault, vendors: Arc<VendorSessions>) -> Self {
-        Self { state, vault, vendors }
+    pub(crate) fn new(ports: Ports) -> Self {
+        let Ports { state, vault, vendors, transcripts, approvals, memory, store, logger } = ports;
+        // What a model reads is masked field by field; a write reads through `memory`.
+        let mask = transcripts.mask();
+        let read = memory.masking_with(Arc::new(move |text: &str| mask.redact(text).into_owned()));
+        let indexes = read.masked_indexes();
+        #[cfg(test)]
+        let kept = indexes.clone();
+        vault.register_lock_guard(move |snapshot| {
+            if snapshot.state != VaultState::Unlocked {
+                indexes.forget();
+            }
+        });
+        let tools = AgentTools::new(read.clone(), Arc::new(OsRandom));
+        let ids = UuidV7::new(Arc::new(SystemClock), Arc::new(OsRandom));
+        Self {
+            state,
+            vault,
+            vendors,
+            transcripts,
+            approvals,
+            memory,
+            store,
+            logger,
+            tools,
+            reading: read,
+            ids,
+            #[cfg(test)]
+            kept,
+        }
     }
 
-    fn unlocked(&self) -> RpcResult<()> {
+    pub(super) fn unlocked(&self) -> RpcResult<()> {
         match self.vault.snapshot().state {
             VaultState::Unlocked => Ok(()),
             _ => Err(denied(Code::VendorVaultLocked, "the vault is locked")),
@@ -58,7 +124,7 @@ impl SessionTools {
     }
 
     /// The binding of an attached connection, while its token works.
-    fn attached(&self, ctx: CallContext) -> RpcResult<SessionBinding> {
+    pub(super) fn attached(&self, ctx: CallContext) -> RpcResult<SessionBinding> {
         let binding = self.state.session_binding(connection(ctx)?)?;
         self.unlocked()?;
         match self.vendors.tokens().live(&binding) {
@@ -97,26 +163,19 @@ impl SessionTools {
         self.state.attach_session(conn, binding, revoked)?;
         Ok(answer)
     }
-
-    /// No tool is served yet.
-    pub(crate) fn list_tools(&self, ctx: CallContext) -> RpcResult<pb::ListToolsResponse> {
-        self.attached(ctx)?;
-        Ok(pb::ListToolsResponse::default())
-    }
-
-    pub(crate) fn call_tool(&self, ctx: CallContext) -> RpcResult<pb::CallToolResponse> {
-        self.tool_caller(ctx)?;
-        Err(denied(Code::NotFound, "the tool is not available to this session"))
-    }
-
-    pub(crate) fn instructions(&self, ctx: CallContext) -> RpcResult<pb::GetInstructionsResponse> {
-        self.attached(ctx)?;
-        Ok(pb::GetInstructionsResponse { instructions: fugue_memory::instructions_preamble(), ..Default::default() })
-    }
 }
 
 pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter> {
-    let tools = Arc::new(SessionTools::new(Arc::clone(&core.state), core.vault.clone(), Arc::clone(&core.vendors)));
+    let tools = Arc::new(SessionTools::new(Ports {
+        state: Arc::clone(&core.state),
+        vault: core.vault.clone(),
+        vendors: Arc::clone(&core.vendors),
+        transcripts: Arc::clone(&core.transcripts),
+        approvals: Arc::clone(&core.approvals),
+        memory: core.memory.store().clone(),
+        store: Arc::clone(&core.store),
+        logger: Arc::clone(&core.logger),
+    }));
     let (attach, list, call) = (Arc::clone(&tools), Arc::clone(&tools), Arc::clone(&tools));
     let router = router
         .route_unary(SERVICE, "Attach", move |ctx, req: pb::AttachRequest| {
@@ -127,13 +186,13 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter
             let tools = Arc::clone(&list);
             async move { tools.list_tools(ctx) }
         })
-        .route_unary(SERVICE, "CallTool", move |ctx, _: pb::CallToolRequest| {
+        .route_unary(SERVICE, "CallTool", move |ctx, req: pb::CallToolRequest| {
             let tools = Arc::clone(&call);
-            async move { tools.call_tool(ctx) }
+            async move { tools.call_tool(ctx, req).await }
         })
         .route_unary(SERVICE, "GetInstructions", move |ctx, _: pb::GetInstructionsRequest| {
             let tools = Arc::clone(&tools);
-            async move { tools.instructions(ctx) }
+            async move { tools.instructions(ctx).await }
         });
     router.with_message_limit(SERVICE, "CallTool", CALL_MAX_BYTES)
 }

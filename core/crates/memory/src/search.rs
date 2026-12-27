@@ -12,12 +12,20 @@ use crate::sql::{EntryRow, COLUMNS};
 use crate::store::{blocking, require, Memory};
 use crate::text;
 
+/// The index a session searches.
+mod corpus;
+
 /// How long the database thread may spend on one search.
 mod limit;
 /// What the query turns into, and the snippets.
 mod matching;
+/// A session's search.
+mod session;
+/// The kept indexes.
+mod shelf;
 
 use matching::{approximate_query, matches_old, snippet, terms, trigram_query, word_query};
+pub use shelf::MaskedIndexes;
 
 const DEFAULT_LIMIT: usize = 10;
 const MAX_LIMIT: usize = 30;
@@ -44,6 +52,13 @@ pub struct SearchInput {
     pub author: Option<Author>,
     /// Only this validity.
     pub validity: Option<Validity>,
+}
+
+impl SearchInput {
+    /// Whether entries that are no longer valid may be among the results.
+    fn wants_old(&self) -> bool {
+        self.include_invalid || self.validity.is_some_and(|validity| validity != Validity::Valid)
+    }
 }
 
 /// One match.
@@ -82,8 +97,12 @@ pub struct SearchResults {
     pub results: Vec<SearchResult>,
     /// Nothing matched the words themselves.
     pub approximate: bool,
+    /// A session's search looked at this many entries no longer valid, the last written ones, and
+    /// there are more.
+    pub old_cut: Option<usize>,
 }
 
+#[derive(Clone)]
 struct Found {
     row: EntryRow,
     word: f64,
@@ -116,12 +135,21 @@ impl Memory {
             limit => limit.min(MAX_LIMIT),
         };
         let workspace_id = input.workspace_id.clone();
-        let (found, approximate) = self
-            .db(move |memory, conn| {
-                let most = memory.parts.limits.search_time;
-                limit::within(conn, most, |conn| candidates(conn, &input, &word_match, &trigram_match))
-            })
-            .await?;
+        let (found, approximate, old_cut) = match self.mask {
+            Some(_) => {
+                let found = self.masked_candidates(input, word_match, trigram_match).await?;
+                (found.candidates, found.approximate, found.old_cut)
+            }
+            None => {
+                let (found, approximate) = self
+                    .db(move |memory, conn| {
+                        let most = memory.parts.limits.search_time;
+                        limit::within(conn, most, |conn| candidates(conn, &input, &word_match, &trigram_match, None))
+                    })
+                    .await?;
+                (found, approximate, None)
+            }
+        };
         let anchored = found.values().any(|found| !found.row.anchors.is_empty());
         let mut files = self.open_if(anchored, &workspace_id).await;
         let limit = if approximate { limit.min(APPROXIMATE_LIMIT) } else { limit };
@@ -160,23 +188,30 @@ impl Memory {
                     score,
                 })
                 .collect();
-            SearchResults { results, approximate }
+            SearchResults { results, approximate, old_cut }
         })
         .await
     }
 }
 
-/// The matching rows, and whether they come from the fallback.
-fn candidates(conn: &Connection, input: &SearchInput, word_match: &str, trigram_match: &str) -> Result<(Candidates, bool), Failure> {
-    let mut found = Candidates::new();
+/// The matching rows, and whether they come from the fallback. `old` holds the matches among the
+/// entries no longer valid; `None` looks for them in `conn`.
+fn candidates(
+    conn: &Connection,
+    input: &SearchInput,
+    word_match: &str,
+    trigram_match: &str,
+    old: Option<Candidates>,
+) -> Result<(Candidates, bool), Failure> {
+    let mut found = match old {
+        Some(matched) => matched,
+        None => stored_old(conn, input)?,
+    };
     if !word_match.is_empty() {
         search_index(conn, Index::Words, input, word_match, &mut found)?;
     }
     if !trigram_match.is_empty() {
         search_index(conn, Index::Trigram, input, trigram_match, &mut found)?;
-    }
-    if input.include_invalid || input.validity.is_some_and(|validity| validity != Validity::Valid) {
-        search_old(conn, input, &mut found)?;
     }
     filter(&mut found, input);
     if !found.is_empty() {
@@ -247,10 +282,18 @@ fn search_index(conn: &Connection, index: Index, input: &SearchInput, matching: 
 }
 
 /// The entries that are no longer valid are not in the index: they are matched in place.
-fn search_old(conn: &Connection, input: &SearchInput, found: &mut Candidates) -> Result<(), Failure> {
+fn match_old(row: EntryRow, words: &[String], found: &mut Candidates) {
+    let old = matches_old(&row, words);
+    if old > 0.0 {
+        found.entry(row.id.clone()).or_insert_with(|| Found { row, word: 0.0, trigram: 0.0, old });
+    }
+}
+
+fn stored_old(conn: &Connection, input: &SearchInput) -> Result<Candidates, Failure> {
+    let mut found = Candidates::new();
     let words: Vec<String> = terms(&input.query).into_iter().map(text::lower).collect();
-    if words.is_empty() {
-        return Ok(());
+    if words.is_empty() || !input.wants_old() {
+        return Ok(found);
     }
     let mut sql = format!("SELECT {COLUMNS} FROM workspace_memory_entries e WHERE e.workspace_id = ? AND e.validity != 'valid'");
     let mut values = vec![Value::Text(input.workspace_id.clone())];
@@ -261,11 +304,7 @@ fn search_old(conn: &Connection, input: &SearchInput, found: &mut Candidates) ->
     let mut statement = conn.prepare(&sql)?;
     let rows = statement.query_map(params_from_iter(values), EntryRow::read)?;
     for row in rows {
-        let row = row?;
-        let old = matches_old(&row, &words);
-        if old > 0.0 {
-            found.entry(row.id.clone()).or_insert_with(|| Found { row, word: 0.0, trigram: 0.0, old });
-        }
+        match_old(row?, &words, &mut found);
     }
-    Ok(())
+    Ok(found)
 }

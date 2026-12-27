@@ -37,13 +37,20 @@ impl Memory {
     /// The valid entry with this label.
     pub async fn get_by_label(&self, workspace_id: &str, label: &str) -> Result<Entry, Failure> {
         require(&[workspace_id, label], "workspace_id and label are required")?;
+        // Otherwise that an entry is found would tell that the value was guessed. It is looked for
+        // all the same, so that the time does not tell it either.
+        let hidden = self.hides(label);
         let (workspace_id, label) = (workspace_id.to_owned(), label.to_owned());
+        let memory = self.clone();
         self.one(move |conn| {
             let sql = format!(
                 "SELECT {COLUMNS} FROM workspace_memory_entries e \
                  WHERE e.workspace_id = ?1 AND e.label = ?2 AND e.validity = 'valid'"
             );
-            conn.query_row(&sql, [&workspace_id, &label], EntryRow::read).optional()?.ok_or_else(not_found)
+            let found = conn.query_row(&sql, [&workspace_id, &label], EntryRow::read).optional()?;
+            // Asked again: what is protected may have changed while the database was.
+            let hidden = hidden | memory.hides(&label);
+            found.filter(|_| !hidden).ok_or_else(not_found)
         })
         .await
     }
@@ -51,7 +58,13 @@ impl Memory {
     async fn one(&self, read: impl FnOnce(&Connection) -> Result<EntryRow, Failure> + Send + 'static) -> Result<Entry, Failure> {
         let row = self.db(move |_, conn| read(conn)).await?;
         let mut files = self.open_if(!row.anchors.is_empty(), &row.workspace_id).await;
-        blocking(move || files.entry(row)).await
+        let memory = self.clone();
+        blocking(move || {
+            let mut entry = files.entry(row);
+            memory.mask_entry(&mut entry);
+            entry
+        })
+        .await
     }
 
     /// The entries `filter` selects, the last written first.
@@ -119,8 +132,22 @@ pub(crate) fn rows(conn: &Connection, filter: &ListFilter) -> Result<Vec<EntryRo
         sql.push_str(" AND e.verified = ?");
         values.push(Value::Integer(i64::from(verified)));
     }
-    sql.push_str(" ORDER BY e.updated_at DESC, e.id ASC");
     let mut statement = conn.prepare(&sql)?;
+    let found = statement.query_map(params_from_iter(values), EntryRow::read)?;
+    let mut found: Vec<EntryRow> = found.collect::<Result<_, _>>()?;
+    // Sorted here: SQLite writes a large sort, the stored text in it, to a temporary file.
+    found.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| a.id.cmp(&b.id)));
+    Ok(found)
+}
+
+/// The entries of `ids` that are no longer valid.
+pub(crate) fn old_by_id(conn: &Connection, workspace_id: &str, ids: &[String]) -> Result<Vec<EntryRow>, Failure> {
+    let asked = vec!["?"; ids.len()].join(", ");
+    let sql = format!(
+        "SELECT {COLUMNS} FROM workspace_memory_entries e WHERE e.workspace_id = ? AND e.validity != 'valid' AND e.id IN ({asked})"
+    );
+    let mut statement = conn.prepare(&sql)?;
+    let values = std::iter::once(workspace_id).chain(ids.iter().map(String::as_str));
     let found = statement.query_map(params_from_iter(values), EntryRow::read)?;
     Ok(found.collect::<Result<_, _>>()?)
 }

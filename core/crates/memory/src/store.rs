@@ -12,8 +12,12 @@ use fugue_storage::Store;
 
 use crate::error::{invalid, Failure};
 use crate::freshness::Files;
+use crate::guarded::CommitGate;
+use crate::masked::Mask;
 use crate::ports::{EventSink, SecretScanner, Workspaces};
 use crate::previews::PREVIEW_BYTES;
+use crate::refusals::Refusals;
+use crate::search::MaskedIndexes;
 use crate::text;
 use crate::time::Time;
 
@@ -26,6 +30,8 @@ pub struct Limits {
     pub valid_entries_per_workspace: u64,
     /// How long one search may hold the database.
     pub search_time: Duration,
+    /// How many entries no longer valid a masked search looks at, the last written first.
+    pub old_entries_searched: usize,
     /// How long an import preview waits for the anchored files of its workspace.
     pub file_time: Duration,
     /// The bytes one import preview may hold.
@@ -38,6 +44,7 @@ impl Default for Limits {
             writes_per_session_hour: 60,
             valid_entries_per_workspace: 2_000,
             search_time: Duration::from_secs(2),
+            old_entries_searched: 1_000,
             file_time: Duration::from_secs(5),
             preview_bytes: PREVIEW_BYTES,
         }
@@ -66,12 +73,29 @@ pub struct Parts {
 #[derive(Clone)]
 pub struct Memory {
     pub(crate) parts: Arc<Parts>,
+    /// Shared by every clone.
+    pub(crate) refused: Arc<Refusals>,
+    /// Commits the writes; `None` commits each as it is.
+    pub(crate) commit: Option<CommitGate>,
+    /// Masks what is read for a model; `None` reads the entries as they are.
+    pub(crate) mask: Option<Mask>,
+    /// The indexes of masked searches, shared by every clone.
+    pub(crate) indexes: MaskedIndexes,
+    /// Set for one read: how often `indexes` had been dropped when it was let in.
+    pub(crate) admitted: Option<u64>,
 }
 
 impl Memory {
     /// Memory over `parts`.
     pub fn new(parts: Parts) -> Self {
-        Self { parts: Arc::new(parts) }
+        Self {
+            parts: Arc::new(parts),
+            refused: Arc::default(),
+            commit: None,
+            mask: None,
+            indexes: MaskedIndexes::default(),
+            admitted: None,
+        }
     }
 
     pub(crate) fn now(&self) -> Time {

@@ -172,7 +172,8 @@ impl ToolName {
                 ("Fetch a full workspace memory entry by id or label, including anchors and anchor freshness.", GET_SCHEMA, RiskLevel::Read)
             }
             Self::Write => (
-                "Add, update, or invalidate an entry in this session's workspace memory. Writes from agents are marked verified=false.",
+                "Add, update, or invalidate an entry in this session's workspace memory. Writes from agents are marked verified=false. \
+                 An update replaces the whole entry: a body, keywords or anchors you leave out are removed.",
                 WRITE_SCHEMA,
                 RiskLevel::Write,
             ),
@@ -195,7 +196,7 @@ impl ToolName {
                 Some(ToolPlan {
                     call: Call { grant_scope_key: self.as_str().to_owned(), ..Call::default() },
                     summary: "Write workspace memory entry",
-                    grant_scope_label: "Write workspace memory entries in this session",
+                    grant_scope_label: "Add, change and invalidate workspace memory entries in this session, verified ones included",
                 })
             }),
         }
@@ -268,47 +269,68 @@ impl AgentTools {
     }
 
     async fn write(&self, session: &AgentSession, args: WriteArgs) -> Result<String, Failure> {
-        let workspace_id = workspace(session)?.to_owned();
-        let provenance = Provenance {
-            principal: SESSION_PRINCIPAL.to_owned(),
-            session_id: session.id.clone(),
-            role: session.role.clone(),
-            ..Provenance::default()
-        };
-        // A session without an identifier would not be rate limited.
-        if text::blank(&session.id) {
-            return Err(coded(Code::FailedPrecondition, "session is not known"));
-        }
-        let content = AddInput {
-            workspace_id: workspace_id.clone(),
-            kind: Kind::parse(&args.kind),
-            label: args.label,
-            summary: args.summary,
-            body: args.body,
-            keywords: args.keywords,
-            anchors: args.anchors,
-            author: Author::Agent,
-            provenance: provenance.clone(),
-        };
-        let entry = match args.op {
-            WriteOp::Add => self.memory.add(content).await?,
-            WriteOp::Update => self.memory.update(UpdateInput { id: args.id, expected_revision: args.revision, content }).await?,
-            WriteOp::Invalidate => {
-                self.memory
-                    .invalidate(InvalidateInput {
-                        workspace_id,
-                        id: args.id,
-                        expected_revision: args.revision,
-                        reason: args.reason,
-                        superseded_by: args.superseded_by,
-                        author: Author::Agent,
-                        provenance,
-                    })
-                    .await?
-            }
+        let entry = match planned(session, args)? {
+            Planned::Add(input) => self.memory.add(input).await?,
+            Planned::Update(input) => self.memory.update(input).await?,
+            Planned::Invalidate(input) => self.memory.invalidate(input).await?,
         };
         Ok(render::written(&entry))
     }
+
+    /// What the write of these arguments would be refused with, without writing: a host asks
+    /// before it asks anybody to allow the write.
+    pub async fn preflight(&self, session: &AgentSession, arguments: &str) -> Result<(), Failure> {
+        match planned(session, WriteArgs::read(arguments)?)? {
+            Planned::Add(input) => self.memory.preflight_add(&input).await,
+            Planned::Update(input) => self.memory.preflight_update(&input).await,
+            Planned::Invalidate(input) => self.memory.preflight_invalidate(&input).await,
+        }
+    }
+}
+
+/// The write a call asks of the store.
+enum Planned {
+    Add(AddInput),
+    Update(UpdateInput),
+    Invalidate(InvalidateInput),
+}
+
+fn planned(session: &AgentSession, args: WriteArgs) -> Result<Planned, Failure> {
+    let workspace_id = workspace(session)?.to_owned();
+    let provenance = Provenance {
+        principal: SESSION_PRINCIPAL.to_owned(),
+        session_id: session.id.clone(),
+        role: session.role.clone(),
+        ..Provenance::default()
+    };
+    // A session without an identifier would not be rate limited.
+    if text::blank(&session.id) {
+        return Err(coded(Code::FailedPrecondition, "session is not known"));
+    }
+    let content = AddInput {
+        workspace_id: workspace_id.clone(),
+        kind: Kind::parse(&args.kind),
+        label: args.label,
+        summary: args.summary,
+        body: args.body,
+        keywords: args.keywords,
+        anchors: args.anchors,
+        author: Author::Agent,
+        provenance: provenance.clone(),
+    };
+    Ok(match args.op {
+        WriteOp::Add => Planned::Add(content),
+        WriteOp::Update => Planned::Update(UpdateInput { id: args.id, expected_revision: args.revision, content }),
+        WriteOp::Invalidate => Planned::Invalidate(InvalidateInput {
+            workspace_id,
+            id: args.id,
+            expected_revision: args.revision,
+            reason: args.reason,
+            superseded_by: args.superseded_by,
+            author: Author::Agent,
+            provenance,
+        }),
+    })
 }
 
 fn workspace(session: &AgentSession) -> Result<&str, Failure> {

@@ -1,7 +1,7 @@
 //! `fugue.memory.v1.MemoryService` and the ephemeral `memory` topic over `fugue-memory`, which
 //! holds the rules and the stored form. Who may call what is decided in `rpc`; no request field
-//! names who is calling. The agent's memory tools are in `fugue-memory` too and are not served:
-//! the host has no session tool service yet.
+//! names who is calling. The agent's memory tools are in `fugue-memory` too and are served by
+//! `services::sessiontools`, over the same store and events.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -33,6 +33,13 @@ pub(crate) struct MemoryHost {
     memory: Memory,
     previews: Previews,
     ids: Arc<dyn IdGenerator>,
+}
+
+impl MemoryHost {
+    /// The store the tools of a session read and write.
+    pub(crate) fn store(&self) -> &Memory {
+        &self.memory
+    }
 }
 
 #[cfg(test)]

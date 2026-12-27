@@ -254,3 +254,20 @@ async fn an_entry_of_another_workspace_is_not_there() {
     refused(h.memory.verify(verify).await, Code::NotFound);
     assert_eq!(everything(&h, "ws-1").await[0].validity, Validity::Valid);
 }
+
+/// A listing is the last written first, whatever the validity, and what was written at one moment
+/// in the order of the ids.
+#[tokio::test]
+async fn a_listing_is_the_last_written_first() {
+    let h = Harness::new();
+    let mut ids = Vec::new();
+    for label in ["one", "two", "three"] {
+        ids.push(h.memory.add(note("ws-1", label)).await.unwrap().id);
+    }
+    h.clock.advance(std::time::Duration::from_secs(1));
+    h.memory.invalidate(invalidate("ws-1", &ids[1], "old", "")).await.unwrap();
+    h.clock.advance(std::time::Duration::from_secs(1));
+    h.memory.add(note("ws-1", "four")).await.unwrap();
+    let labels: Vec<String> = everything(&h, "ws-1").await.into_iter().map(|entry| entry.label).collect();
+    assert_eq!(labels, ["four", "two", "one", "three"]);
+}

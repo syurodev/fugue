@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use fugue_platform::errcode::Code;
-use fugue_vendor_contract::{session_closed, turn_not_running, Input, SessionState, TurnRef};
+use fugue_vendor_contract::{session_closed, turn_not_running, Input, InputOrigin, SessionState, TurnRef};
 
 use super::actor::{Actor, Fault};
 use super::command::ANSWER_LIMIT;
@@ -121,6 +121,10 @@ impl Actor {
         if let Some(held) = self.held_back(&turn) {
             self.release(release).await;
             return Ok(Err(held));
+        }
+        // A message into a running turn is one of the user's too.
+        if input.origin == InputOrigin::User {
+            self.live.user_spoke();
         }
         let session = Arc::clone(&self.live.session);
         let id = TurnRef { id: turn };

@@ -143,9 +143,15 @@ fn assemble(blocks: &[String], lines: &[String], base_omitted: usize, budget: us
     out.trim_matches('\n').to_owned()
 }
 
+/// What a session is told when not all entries no longer valid were looked at.
+fn cut(most: usize) -> String {
+    format!("Only the {most} last written entries that are no longer valid were searched.")
+}
+
 pub(crate) fn search(found: &SearchResults, random: &dyn Random) -> Result<String, Failure> {
     if found.results.is_empty() {
-        return Ok("No matching workspace memory entries found.".to_owned());
+        let nothing = "No matching workspace memory entries found.";
+        return Ok(found.old_cut.map_or_else(|| nothing.to_owned(), |most| format!("{nothing}\n{}", cut(most))));
     }
     let mut out = String::new();
     if found.approximate {
@@ -165,6 +171,9 @@ pub(crate) fn search(found: &SearchResults, random: &dyn Random) -> Result<Strin
             meta(r.author, r.verified, r.freshness, r.revision),
             r.approximate
         );
+    }
+    if let Some(most) = found.old_cut {
+        out.push_str(&cut(most));
     }
     Ok(out.trim_end_matches('\n').to_owned())
 }

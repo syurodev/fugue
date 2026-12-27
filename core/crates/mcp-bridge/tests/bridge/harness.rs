@@ -62,7 +62,8 @@ fn router(stub: &Arc<Stub>) -> RpcRouter {
         .route_unary(SERVICE, "ListTools", |_, _: ListToolsRequest| async move {
             let mut described = tool("with_schema", r#"{"type":"object","required":["a"],"properties":{"z":{},"a":{}}}"#);
             described.description = "d".to_owned();
-            Ok(ListToolsResponse { tools: vec![described, tool("without_schema", ""), tool("list_schema", "[1]")], ..Default::default() })
+            let tools = vec![described, tool("without_schema", ""), tool("list_schema", "[1]"), tool("fugue_memory_search", "")];
+            Ok(ListToolsResponse { tools, ..Default::default() })
         })
         .route_unary(SERVICE, "GetInstructions", move |_, _: GetInstructionsRequest| {
             let stub = Arc::clone(&overview);
