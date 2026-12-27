@@ -43,12 +43,11 @@ func lost(w portStatement, over []portStatement) string {
 	return ""
 }
 
-// hidden are the placeholders of both redactions.
-var hidden = strings.NewReplacer(redactedStatement, "\x00", "/* «redacted» */", "\x00", redactedLiteral, "\x00")
-
 // keepsNoMore says everything the port's history keeps, piece by piece and in
 // order, the one of this package keeps too.
 func keepsNoMore(port, own string) bool {
+	// The placeholders of both redactions.
+	hidden := strings.NewReplacer(redactedStatement, "\x00", "/* «redacted» */", "\x00", redactedLiteral, "\x00")
 	rest := hidden.Replace(own)
 	for _, piece := range strings.Split(hidden.Replace(port), "\x00") {
 		at := strings.Index(rest, piece)
@@ -71,6 +70,7 @@ func kept(sql string, r portReading) string {
 // The comparison of the fuzz sees a loss also where the two cut a text into a
 // different number of statements.
 func TestRustLaxerSeesWhatAnotherCutLoses(t *testing.T) {
+	t.Parallel()
 	write := portStatement{Start: 0, End: 20, Kind: Write, Mutates: true, NoWhere: true}
 	half := func(from, to int, k Kind, mutates, noWhere bool) portStatement {
 		return portStatement{Start: from, End: to, Kind: k, Mutates: mutates, NoWhere: noWhere}
