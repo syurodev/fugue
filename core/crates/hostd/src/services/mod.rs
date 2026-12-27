@@ -24,6 +24,7 @@ pub(crate) mod memory;
 pub(crate) mod secrets;
 pub(crate) mod sessiontools;
 pub(crate) mod snapshots;
+pub(crate) mod ssh;
 pub(crate) mod transcript;
 pub(crate) mod vault;
 pub(crate) mod vendor;
@@ -56,6 +57,7 @@ pub(crate) fn router(
     let router = memory::routes(router, core).map_err(|e| format!("route the workspace memory: {e}"))?;
     let (router, work_items) = workitems::mount(router, core, env)?;
     let router = sessiontools::routes(router, core, &heavy).map_err(|e| format!("route the session tools: {e}"))?;
+    let router = ssh::routes(router, core, &core.ssh);
     Ok((router, work_items))
 }
 
@@ -74,6 +76,7 @@ pub(crate) struct Core {
     pub(crate) vendors: Arc<vendor::VendorSessions>,
     pub(crate) approvals: Arc<interaction::Approvals>,
     pub(crate) memory: Arc<memory::MemoryHost>,
+    pub(crate) ssh: Arc<ssh::SshConfigs>,
     /// The work item creates under way: each goes on without its caller.
     pub(crate) work_items: TaskTracker,
 }

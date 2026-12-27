@@ -102,7 +102,7 @@ impl Watch {
 }
 
 /// Go's `filepath.Clean` of a path inside a root, the form an event names a file by.
-pub(super) fn clean(path: &str) -> String {
+pub(crate) fn clean(path: &str) -> String {
     let rooted = path.starts_with('/');
     let mut parts: Vec<&str> = Vec::new();
     for part in path.split('/') {
