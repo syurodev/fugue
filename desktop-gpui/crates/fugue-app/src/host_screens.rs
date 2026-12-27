@@ -23,7 +23,8 @@ pub fn words(err: &StartError) -> Words {
             title: "The Fugue data directory is in use",
             lines: vec![
                 "Another Fugue host or app holds this data directory, and it is not answering.".into(),
-                "Close it, then try again. Nothing was changed.".into(),
+                // It may be a host still copying the database before its first start: closing it helps nobody.
+                "If it may still be starting, wait, then Retry. Else close it, then Retry. Nothing was changed.".into(),
             ],
             icon: Icon::Lock,
         },
@@ -45,12 +46,20 @@ pub fn words(err: &StartError) -> Words {
         },
         StartError::Timeout => Words {
             title: "The Fugue host did not start in time",
-            lines: vec![
-                "It was started but did not answer within 10 seconds.".into(),
-                "Its log is in the logs folder of the data directory.".into(),
-            ],
+            lines: vec!["It was started but did not answer in time.".into(), "Its log is in the logs folder of the data directory.".into()],
             icon: Icon::Alert,
         },
+        StartError::MissingExecutable(path) => {
+            let task = if path.file_name().is_some_and(|name| name == "fugue-hostd") { "task run:rust" } else { "task run" };
+            Words {
+                title: "The Fugue host program is missing",
+                lines: vec![
+                    format!("There is no {}.", path.display()),
+                    format!("In a copy of the repository, this builds it and starts Fugue: {task}"),
+                ],
+                icon: Icon::Alert,
+            }
+        }
         StartError::UnsafeExecutable(why) => Words {
             title: "The Fugue host program is not safe to run",
             lines: vec![format!("{}.", capitalize(why)), "Nothing was started.".into()],
@@ -92,6 +101,7 @@ mod tests {
         let all = [
             StartError::Refused(Refusal::Exited(3)),
             StartError::Timeout,
+            StartError::MissingExecutable("/repo/bin/fugue-hostd".into()),
             StartError::UnsafeExecutable("writable by others".into()),
             StartError::Untrusted("x".into()),
             StartError::Spawn("permission denied".into()),
@@ -101,5 +111,19 @@ mod tests {
             assert!(!w.title.is_empty() && !w.lines.is_empty(), "{err:?}");
         }
         assert!(words(&StartError::Refused(Refusal::Exited(3))).lines[0].contains('3'));
+    }
+
+    #[test]
+    fn a_missing_host_names_the_command_that_builds_it() {
+        for (path, command) in [("/repo/bin/fugue", "task run"), ("/repo/bin/fugue-hostd", "task run:rust")] {
+            let lines = words(&StartError::MissingExecutable(path.into())).lines;
+            assert!(lines[0].contains(path) && lines[1].ends_with(command), "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn a_held_directory_does_not_only_say_to_close_the_other() {
+        let lines = words(&StartError::Refused(Refusal::DataDirInUse)).lines.join(" ");
+        assert!(lines.contains("wait, then Retry"), "{lines}");
     }
 }

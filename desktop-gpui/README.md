@@ -306,7 +306,8 @@ The app starts and watches its own host, as the Electron app does (`desktop/src/
 - A lost connection is dialled again on its own, after 1 s and then every 2 s until one connects, so a dead host
   reads as "not running" (FUG-662). A host that died (it leaves `host.json` behind) is then started again,
   at most four times, after 1 s, 2 s, 5 s and 10 s; a connection that held for a minute, and Retry, give the four
-  back. A host stopped on purpose takes `host.json` with it and is left stopped, as are a version mismatch and a
+  back. While such a restart waits, the screen says the host is starting. A host stopped on purpose takes
+  `host.json` with it and is left stopped, as are a version mismatch and a
   failed start; a start failure is forgotten once a host answers. The vault of a restarted host is locked; an
   unlock reads the open sessions again. The host gives at most its newest rows: a session holding more keeps the
   view on the row it shows, and the older rows are paged in again on the way up (a reader above them lands on the
@@ -314,6 +315,52 @@ The app starts and watches its own host, as the Electron app does (`desktop/src/
 - The repository's `bin/fugue` is known only to builds with the `dev-host` feature (on by default in `fugue-app`; package with
   `--no-default-features`). Only its directory is resolved, so a symlinked `bin/fugue` is refused.
 - Always set `SYNX_FUGUE_DATA_DIR` to a scratch directory when trying this; the default is your real data directory.
+
+### Trying the Rust host (FUG-629)
+
+`SYNX_FUGUE_HOST_IMPL=rust` starts `fugue-hostd` where the app would start `fugue`; unset, empty or `go` keeps `fugue`,
+and any other value starts nothing. It is a developer's switch, off by default.
+
+```sh
+task run:rust   # builds fugue-hostd and fugue-mcp-bridge into bin/ and the app, and starts it on the Rust host
+task run        # back to the Go host (with SYNX_FUGUE_HOST_IMPL unset)
+```
+
+- The switch only says what to start. A host that already runs is used, whatever its kind, and is never stopped: quit
+  Fugue and wait ten seconds first. The line `fugue-hostd started` in `logs/host-<n>.log` says the Rust one serves.
+  The Rust host first finishes the changes of a turn that just ended and a clean-up of the turn snapshots, which can
+  take it a few minutes more: before switching back, wait for `fugue-hostd stopped` in that log.
+- A host that still runs is used without saying so. Settings > Host & Background shows which one serves:
+  `Host version rust-0.0.0` for the Rust host, `Host version dev` for a Go host built by `task run`. If it is the
+  wrong one, stop it with `pkill -f "bin/fugue(-hostd)? serve"` and start Fugue again.
+- The Rust host serves less than the Go host; [docs/ports.md](../docs/ports.md) lists what is missing (FUG-629).
+- Before its first write to data the Go host wrote, it copies `fugue.db` and the accepted workspace configurations to
+  `backups/pre-rust-<n>-<id>` in the data directory (private modes; the first copy and the two newest are kept), and
+  does not start when the copy fails or the disk has no room for it. A large database takes minutes on a busy disk: the
+  app waits up to ten minutes for a Rust host that is still running, and `logs/host-<n>.log` says when the copy starts
+  and ends.
+- The way back needs nothing: the Go host opens what the Rust host wrote. To drop what the Rust host wrote as well, with
+  no host running: `bin/fugue-hostd restore-backup` lists the copies with their date and size, and
+  `bin/fugue-hostd restore-backup <name>` puts one back. Both act on `SYNX_FUGUE_DATA_DIR`, or the default data
+  directory. What it replaces stays in `backups/replaced-<n>-by-restore`; the command says so, and the same command with
+  that name puts it back.
+- A restore brings back the database and the accepted configurations only. A `fugue.toml` the Rust host rewrote stays as
+  it is, and a workspace directory removed by deleting the workspace does not come back.
+- The turn snapshots in `snapshots/` are shared by both hosts and are neither copied nor restored. The Rust host also
+  cleans them up, which the Go host never does: it removes those of a project that is gone or unused for 30 days.
+- A restore that was killed leaves the old database or the copy in place, never none. The next start of the Rust host or
+  the next `restore-backup <name>` undoes or finishes it, and the list says until then that a restore has not ended.
+  Run `restore-backup <name>` again before going back to the Go host: killed right after the database took its name,
+  the accepted workspace configurations are still the newer ones until then.
+- A Rust host that is killed with `SIGKILL`, or crashes, can leave git commands of the turn snapshots running: let them
+  end (`pgrep -f 'git.*/snapshots/'` lists them) before starting the Go host.
+- A restore is refused while another program is reading or writing the database.
+- A copy holds everything the database held then. What was sealed stays sealed, but a secret deleted since and a session
+  purged since are still in it, and with an old copy an old master password still opens the data key.
+- Nothing removes a `replaced-*` directory, and nothing removes copies by age. To free the space, delete the directories
+  under `backups/` that are no longer wanted. After the trial, with no host running, delete them all:
+  - Linux: `rm -rf -- "${SYNX_FUGUE_DATA_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/Fugue}/backups"`
+  - macOS: `rm -rf -- "${SYNX_FUGUE_DATA_DIR:-$HOME/Library/Application Support/Fugue}/backups"`
 
 ## Direct crates
 

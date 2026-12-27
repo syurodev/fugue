@@ -78,9 +78,10 @@ impl Composer {
         if let Some(view) = &self.panels.agent_view {
             return view.clone();
         }
-        let agent = self.agent(cx);
+        let mut agent = self.agent(cx);
         let tab = self.agent_tab(&agent);
         let group = agent.groups.iter().find(|g| Some(g.vendor) == tab).or_else(|| agent.groups.first());
+        let nothing = group.is_some_and(agent_rows::offers_nothing);
         let query = self.panels.search.read(cx).value().to_string();
         let listing = Listing { group, query: &query, more_open: self.panels.more_open, editing_custom: self.panels.editing_custom };
         let mut list = items(&listing);
@@ -90,6 +91,10 @@ impl Composer {
                     *enabled = false;
                 }
             }
+        }
+        // The effort belongs to the model in use: a tab that offers no model does not show it.
+        if nothing {
+            agent.effort = None;
         }
         let view = Rc::new(AgentView { agent, list });
         self.panels.agent_view = Some(view.clone());

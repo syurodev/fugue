@@ -48,12 +48,17 @@ pub struct MenuVendorInput {
 }
 
 const NOT_INSTALLED: &str = "Not installed";
+/// The outcome of a vendor this host has no adapter for: it never looked for its CLI.
+pub const OUTCOME_NOT_SERVED: &str = "not_served";
+const NOT_SERVED: &str = "Not served by this host yet";
 const SIGNED_OUT: &str = "Signed out";
 const COULD_NOT_CHECK: &str = "Could not check";
 
 fn probe_reason(input: &MenuVendorInput) -> &'static str {
     if !input.probe_known {
         ""
+    } else if input.outcome == OUTCOME_NOT_SERVED {
+        NOT_SERVED
     } else if input.outcome == "not_installed" {
         NOT_INSTALLED
     } else if input.outcome == "failed" || input.outcome == "timed_out" {

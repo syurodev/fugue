@@ -59,6 +59,7 @@ func contractVendorLine(line string, holding *bool) bool {
 		emitFailureUXLine(`{"type":"result","subtype":"success","is_error":false,"result":"knocked` + ended)
 	case playSessionToolsLine(line, ended):
 	case strings.Contains(line, contractEdit):
+		waitBeforeEditing(line)
 		editContractRepo()
 		emitFailureUXText("edited")
 		emitFailureUXLine(`{"type":"result","subtype":"success","is_error":false,"result":"edited` + ended)

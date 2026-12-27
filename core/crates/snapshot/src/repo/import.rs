@@ -15,7 +15,7 @@ use tokio::sync::mpsc;
 use super::capture::Context;
 use super::{remove_if_there, Repo};
 use crate::error::{self, Result};
-use crate::git::{Git, Lease};
+use crate::git::Lease;
 use crate::limits::{Skip, SkipReason};
 use crate::looks::Look;
 use crate::safefs::{Entry, Tree};
@@ -144,7 +144,7 @@ pub(super) async fn store(import: Import<'_>, paths: Vec<Vec<u8>>) -> Result<Sto
     let args = ["--quiet".as_ref(), "--done".as_ref(), export.as_os_str()];
     let target = import.repo.target(import.lease);
     let command = import.context.git.command(target, &["pack.compression=0"], "fast-import", &args);
-    let mut git = Git::start(command, "fast-import", true, Some(import.lease))?;
+    let mut git = import.context.git.start(command, "fast-import", true, Some(import.lease))?;
     let mut stdin = git.stdin()?;
     let written = |err: std::io::Error| error::io("write to git fast-import", &err);
 

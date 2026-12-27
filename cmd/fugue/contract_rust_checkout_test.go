@@ -55,7 +55,7 @@ func (h *contractHost) checkoutClose(conn *contractConn, step, id string) {
 		h.bounded()
 		res, err := client.ListSessions(h.context(), connect.NewRequest(&vendorsv1.ListSessionsRequest{}))
 		return err == nil && slices.ContainsFunc(res.Msg.GetSessions(), func(s *vendorsv1.VendorSession) bool {
-			return s.GetSessionId() == id && s.GetState() == "closed"
+			return s.GetSessionId() == id && s.GetState() == stateClosed
 		})
 	})
 }

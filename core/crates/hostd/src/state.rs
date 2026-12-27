@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fugue_platform::clock::rfc3339_utc;
@@ -15,6 +15,11 @@ use crate::errors::rpc_error;
 use crate::events::EventHub;
 use crate::host_topic;
 use crate::services::sessiontools::SessionBinding;
+
+mod changed;
+mod ending;
+
+use changed::Changed;
 
 /// Current Host API version served by `fugue-hostd`.
 pub const API_VERSION_V1: &str = "v1";
@@ -71,9 +76,16 @@ pub struct HostState {
     stream_end_tx: watch::Sender<bool>,
     stream_end_rx: watch::Receiver<bool>,
     draining: AtomicBool,
+    /// How many connections hold a lease.
+    leases: watch::Sender<u32>,
     hub: Arc<EventHub>,
-    forced_exit: OnceLock<Box<dyn Fn() + Send + Sync>>,
+    forced_exit: Mutex<Vec<Box<dyn Fn() + Send + Sync>>>,
+    drain_start: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
+
+/// What this host says it is (Hello, the status, `host.json`, `--version`). It names the Rust host,
+/// so that Settings tells it from a Go one; no client compares it.
+pub(crate) const HOST_VERSION: &str = concat!("rust-", env!("CARGO_PKG_VERSION"));
 
 impl HostState {
     /// Initializes host state for a new daemon incarnation.
@@ -84,7 +96,7 @@ impl HostState {
 
         Arc::new(Self {
             incarnation_id: hub.incarnation().to_string(),
-            host_version: env!("CARGO_PKG_VERSION").to_string(),
+            host_version: HOST_VERSION.to_string(),
             supported_api_versions: vec![API_VERSION_V1.to_string()],
             started_at_secs: i64::try_from(dur.as_secs()).unwrap_or(i64::MAX),
             started_at_nanos: i32::try_from(dur.subsec_nanos()).unwrap_or(0),
@@ -97,23 +109,11 @@ impl HostState {
             stream_end_tx,
             stream_end_rx,
             draining: AtomicBool::new(false),
+            leases: watch::Sender::new(0),
             hub,
-            forced_exit: OnceLock::new(),
+            forced_exit: Mutex::default(),
+            drain_start: Mutex::default(),
         })
-    }
-
-    /// What must still happen when the process ends without closing its services: it runs on the
-    /// stop thread, so it may neither wait nor need the runtime.
-    pub(crate) fn on_forced_exit(&self, last: impl Fn() + Send + Sync + 'static) {
-        // One service starts processes; a second registration would be a bug with no effect.
-        let _ = self.forced_exit.set(Box::new(last));
-    }
-
-    /// Called before every exit that skips the close of the services.
-    pub(crate) fn before_forced_exit(&self) {
-        if let Some(last) = self.forced_exit.get() {
-            last();
-        }
     }
 
     /// A state with a hub of its own and no topic.
@@ -147,20 +147,22 @@ impl HostState {
             ConnPhase::Session(_) => Err(refused(Code::PermissionDenied, SESSION_REFUSED)),
             _ => Err(refused(Code::FailedPrecondition, "this connection already negotiated a hello")),
         })
+        .map(drop)
     }
 
-    fn advance(&self, conn_id: ConnectionId, to: ConnPhase, check: impl FnOnce(&ConnPhase) -> RpcResult<()>) -> RpcResult<()> {
+    /// Returns the lock it made the change under, for what must happen before another change.
+    fn advance(&self, conn_id: ConnectionId, to: ConnPhase, check: impl FnOnce(&ConnPhase) -> RpcResult<()>) -> RpcResult<Changed<'_>> {
         let mut conns = self.conns.lock().map_err(|_| refused(Code::Internal, "connection state lock poisoned"))?;
         let phase = conns.get_mut(&conn_id).ok_or_else(|| refused(Code::Unavailable, "the connection is closed"))?;
         check(phase)?;
         *phase = to;
-        Ok(())
+        Ok(Changed::new(conns))
     }
 
     /// Refuses a connection that cannot attach, and changes nothing: asked before the peer is
     /// looked for, which costs a scan of the process table.
     pub(crate) fn require_open(&self, conn_id: ConnectionId) -> RpcResult<()> {
-        self.advance(conn_id, ConnPhase::Open, only_open)
+        self.advance(conn_id, ConnPhase::Open, only_open).map(drop)
     }
 
     /// Makes a connection that has said nothing else the session principal of `binding`. It is
@@ -228,13 +230,16 @@ impl HostState {
         }
     }
 
-    /// Completes hello negotiation and records the client lease.
+    /// Completes hello negotiation and records the client lease. A host that drains takes no new
+    /// one: its client would be told it is served by a process about to exit.
     pub fn lease_hello(&self, conn_id: ConnectionId, kind: ClientKind) -> RpcResult<()> {
-        self.advance(conn_id, ConnPhase::Leased(kind), |phase| match phase {
+        let conns = self.advance(conn_id, ConnPhase::Leased(kind), |phase| match phase {
             ConnPhase::Session(_) => Err(refused(Code::PermissionDenied, SESSION_REFUSED)),
+            _ if self.is_draining() => Err(refused(Code::Unavailable, "the host is shutting down")),
             _ => Ok(()),
         })?;
-        self.publish_clients();
+        self.publish_clients(&conns);
+        drop(conns);
         if matches!(kind, ClientKind::App | ClientKind::AppBackground) {
             if let Ok(mut last) = self.last_app_activity.lock() {
                 *last = Some(SystemTime::now());
@@ -262,18 +267,18 @@ impl HostState {
     /// Releases a connection's lease when the underlying socket closes.
     pub fn release_conn(&self, conn_id: ConnectionId) {
         self.ends().remove(&conn_id);
-        let (released, released_app) = match self.conns.lock() {
+        let released_app = match self.conns.lock() {
             Ok(mut conns) => {
                 let phase = conns.remove(&conn_id);
                 let was_app = matches!(phase, Some(ConnPhase::Leased(ClientKind::App | ClientKind::AppBackground)));
                 let remaining_app = conns.values().any(|p| matches!(p, ConnPhase::Leased(ClientKind::App | ClientKind::AppBackground)));
-                (matches!(phase, Some(ConnPhase::Leased(_))), was_app && !remaining_app)
+                if matches!(phase, Some(ConnPhase::Leased(_))) {
+                    self.publish_clients(&conns);
+                }
+                was_app && !remaining_app
             }
-            Err(_) => (false, false),
+            Err(_) => false,
         };
-        if released {
-            self.publish_clients();
-        }
         if released_app {
             if let Ok(mut last) = self.last_app_activity.lock() {
                 *last = Some(SystemTime::now());
@@ -286,12 +291,29 @@ impl HostState {
         self.draining.load(Ordering::Acquire)
     }
 
-    /// Publishes the lease counts. They are read and sent under one lock, so that an older count
-    /// never follows a newer one.
-    fn publish_clients(&self) {
-        if let Ok(conns) = self.conns.lock() {
-            host_topic::publish_clients(&self.hub, count(&conns), self.is_draining());
+    /// Publishes the lease counts, under the lock of the change that made them: an older count
+    /// never follows a newer one, and no change is published as if it had not been.
+    fn publish_clients(&self, conns: &HashMap<ConnectionId, ConnPhase>) {
+        let counts = count(conns);
+        self.leases.send_if_modified(|held| std::mem::replace(held, counts.total) != counts.total);
+        host_topic::publish_clients(&self.hub, counts, self.is_draining());
+    }
+
+    /// The number of leases held, as it changes.
+    pub(crate) fn leases(&self) -> watch::Receiver<u32> {
+        self.leases.subscribe()
+    }
+
+    /// Starts the drain if no connection holds a lease, and none took or gave up one since `seen`
+    /// was last read; true once a drain is under way. The lock is held over both, so that a lease
+    /// is either seen here or refused by the drain.
+    pub(crate) fn stop_if_unused(&self, seen: &watch::Receiver<u32>) -> bool {
+        let Ok(conns) = self.conns.lock() else { return false };
+        // The sender lives as long as `self`.
+        if count(&conns).total == 0 && !seen.has_changed().unwrap_or(false) {
+            self.trigger_shutdown(false, "idle_grace");
         }
+        self.is_draining()
     }
 
     /// Counts currently leased connections grouped by client kind.
@@ -310,6 +332,7 @@ impl HostState {
         // Only the first caller ends the streams: a second one could do it before the first has
         // published, and the news would be lost.
         if !self.draining.swap(true, Ordering::AcqRel) {
+            self.start_drain();
             host_topic::publish_draining(&self.hub, reason);
             self.hub.end_streams();
             let _ = self.stream_end_tx.send(true);

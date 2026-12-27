@@ -38,7 +38,7 @@ fn a_host_started_with_256_open_files_raises_its_limit() {
     fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
     // The shell lowers the limit and becomes the host, with no launcher in between.
     let mut host = Command::new("/bin/sh")
-        .args(["-c", "ulimit -Sn 256 && exec \"$0\"", HOSTD])
+        .args(["-c", "ulimit -Sn 256 && exec \"$0\" serve", HOSTD])
         .env_clear()
         .env("HOME", &dir)
         .env("SYNX_FUGUE_DATA_DIR", dir.join("data"))
@@ -47,10 +47,7 @@ fn a_host_started_with_256_open_files_raises_its_limit() {
         .stderr(File::create(dir.join("stderr")).unwrap())
         .spawn()
         .unwrap();
-    let said = || {
-        let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap_or_default();
-        read("data/logs/host-1.log") + &read("stderr")
-    };
+    let said = || fs::read_to_string(dir.join("stderr")).unwrap_or_default();
     // The log is the one sign of it from outside: a guard against a hang, not a speed limit.
     let deadline = Instant::now() + Duration::from_secs(120);
     while !said().contains("open file limit raised from 256 to ") && host.try_wait().unwrap().is_none() && Instant::now() < deadline {

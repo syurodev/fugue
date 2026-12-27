@@ -1,5 +1,6 @@
 //! Startup configuration parsed from the process environment (matching Go `internal/config`).
 
+use std::ffi::OsString;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
@@ -72,9 +73,13 @@ pub struct Config {
     pub crash_point: Option<String>,
 }
 
-pub(crate) fn parse_abs_path(var_name: &str, raw: Option<String>) -> Result<Option<PathBuf>, ConfigError> {
+pub(crate) fn parse_abs_path(var_name: &str, raw: Option<OsString>) -> Result<Option<PathBuf>, ConfigError> {
     let Some(value) = raw.filter(|v| !v.is_empty()) else {
         return Ok(None);
+    };
+    // Not taken as unset, which would mean another directory than the one named.
+    let Ok(value) = value.into_string() else {
+        return Err(ConfigError(format!("{var_name} must be valid UTF-8")));
     };
     if value.as_bytes().contains(&0) {
         return Err(ConfigError(format!("{var_name} must not contain NUL bytes")));
@@ -102,15 +107,21 @@ impl Config {
     /// Parses configuration using the provided environment lookup closure.
     pub fn from_env<F>(get: F) -> Result<Self, ConfigError>
     where
-        F: Fn(&str) -> Option<String>,
+        F: Fn(&str) -> Option<OsString>,
     {
-        let data_dir = parse_abs_path(ENV_DATA_DIR, get(ENV_DATA_DIR))?;
+        // Set and empty is an error, as for the Go host and the desktop: it must not mean the
+        // default directory.
+        let data_dir = get(ENV_DATA_DIR);
+        if data_dir.as_ref().is_some_and(|dir| dir.is_empty()) {
+            return Err(ConfigError::new(format!("{ENV_DATA_DIR} must be an absolute path")));
+        }
+        let data_dir = parse_abs_path(ENV_DATA_DIR, data_dir)?;
         let log_level = match get(ENV_LOG_LEVEL).filter(|v| !v.is_empty()) {
-            Some(raw) => LogLevel::parse(&raw)?,
+            Some(raw) => LogLevel::parse(&raw.to_string_lossy())?,
             None => LogLevel::Info,
         };
         let runtime_dir = parse_abs_path(ENV_RUNTIME_DIR, get(ENV_RUNTIME_DIR))?;
-        let crash_point = get(ENV_CRASH_POINT).filter(|v| !v.is_empty());
+        let crash_point = get(ENV_CRASH_POINT).and_then(|v| v.into_string().ok()).filter(|v| !v.is_empty());
 
         Ok(Self { data_dir, log_level, runtime_dir, crash_point })
     }
@@ -150,13 +161,35 @@ fn fnv1a_hex12(bytes: &[u8]) -> String {
     format!("{hash:016x}")[..12].to_string()
 }
 
+/// Where the data is when nothing says otherwise: the directory the Go host and the desktop use.
+pub(crate) fn default_data_dir() -> Result<PathBuf, String> {
+    data_dir_under(|key| std::env::var_os(key), cfg!(target_os = "macos"))
+}
+
+/// Go's `os.UserConfigDir` with `Fugue` below it. On macOS that is under `HOME` whatever
+/// `XDG_CONFIG_HOME` says.
+fn data_dir_under(get: impl Fn(&str) -> Option<OsString>, macos: bool) -> Result<PathBuf, String> {
+    let dir = |key| parse_abs_path(key, get(key)).map_err(|e| e.to_string());
+    if !macos {
+        if let Some(config) = dir("XDG_CONFIG_HOME")? {
+            return Ok(config.join("Fugue"));
+        }
+    }
+    let below = if macos { "Library/Application Support/Fugue" } else { ".config/Fugue" };
+    match dir("HOME")? {
+        Some(home) => Ok(home.join(below)),
+        None => Err("cannot determine data directory; set SYNX_FUGUE_DATA_DIR".to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashMap;
+    use std::os::unix::ffi::OsStringExt;
 
-    fn lookup<'a>(map: &'a HashMap<&'a str, &'a str>) -> impl Fn(&str) -> Option<String> + 'a {
-        move |key| map.get(key).map(|v| (*v).to_string())
+    fn lookup<'a>(map: &'a HashMap<&'a str, &'a str>) -> impl Fn(&str) -> Option<OsString> + 'a {
+        move |key| map.get(key).map(OsString::from)
     }
 
     #[test]
@@ -182,6 +215,42 @@ mod tests {
         assert_eq!(cfg.log_level, LogLevel::Debug);
         assert_eq!(cfg.runtime_dir, Some(PathBuf::from("/run/user/1000")));
         assert_eq!(cfg.crash_point.as_deref(), Some("vendor_turn_active"));
+    }
+
+    #[test]
+    fn the_default_data_directory_is_the_one_of_the_go_host() {
+        let env = HashMap::from([("HOME", "/home/u"), ("XDG_CONFIG_HOME", "/x")]);
+        let at = |env: &HashMap<&str, &str>, macos| data_dir_under(lookup(env), macos);
+        assert_eq!(at(&env, false).unwrap(), Path::new("/x/Fugue"));
+        assert_eq!(at(&env, true).unwrap(), Path::new("/home/u/Library/Application Support/Fugue"));
+        let relative = HashMap::from([("HOME", "/home/u"), ("XDG_CONFIG_HOME", "x")]);
+        assert!(at(&relative, false).is_err());
+        assert!(at(&relative, true).is_ok(), "macOS does not read it");
+        let empty = HashMap::from([("HOME", "/home/u"), ("XDG_CONFIG_HOME", "")]);
+        assert_eq!(at(&empty, false).unwrap(), Path::new("/home/u/.config/Fugue"));
+        assert!(at(&HashMap::new(), true).is_err());
+    }
+
+    #[test]
+    fn an_empty_data_directory_variable_is_refused() {
+        assert!(Config::from_env(lookup(&HashMap::from([(ENV_DATA_DIR, "")]))).is_err());
+    }
+
+    #[test]
+    fn a_directory_variable_that_is_not_utf8_is_refused_and_not_passed_over() {
+        let bad = || OsString::from_vec(b"/d/\xff".to_vec());
+        let only = |name: &'static str| {
+            move |key: &str| match key {
+                _ if key == name => Some(bad()),
+                "HOME" => Some(OsString::from("/home/u")),
+                _ => None,
+            }
+        };
+        assert!(Config::from_env(only(ENV_DATA_DIR)).is_err());
+        for name in ["HOME", "XDG_CONFIG_HOME"] {
+            assert!(data_dir_under(only(name), false).is_err(), "{name}");
+        }
+        assert!(data_dir_under(only("HOME"), true).is_err());
     }
 
     #[test]

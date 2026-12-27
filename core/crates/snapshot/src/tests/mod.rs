@@ -4,6 +4,7 @@
 mod bounds;
 mod damage;
 mod edges;
+mod ending;
 mod hostile;
 mod ignored;
 mod looks;

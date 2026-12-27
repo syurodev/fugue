@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::error::{self, Result};
 use crate::exclude::{dot_links, placed, Protected};
-use crate::git::{harmless, user_files, Availability, Git, HostEnv};
+use crate::git::{harmless, user_files, Availability, Git, Groups, HostEnv};
 use crate::limits::Limits;
 use crate::looks::{Look, Looks};
 #[cfg(test)]
@@ -37,6 +37,8 @@ pub struct Store {
     protected: Arc<[PathBuf]>,
     looks: Arc<Looks>,
     repos: Mutex<HashMap<String, Arc<Repo>>>,
+    /// The git commands under way.
+    pub(crate) groups: Groups,
 }
 
 impl Store {
@@ -51,6 +53,7 @@ impl Store {
             env: config.env,
             limits: Arc::new(config.limits),
             repos: Mutex::default(),
+            groups: Groups::default(),
         }
     }
 
@@ -103,6 +106,7 @@ impl Store {
             attributes,
             timeout: self.limits.git_timeout,
             held: None,
+            groups: self.groups.clone(),
         };
         let baselines = Arc::default();
         let (limits, protected) = (Arc::clone(&self.limits), self.protected(roots).await?);

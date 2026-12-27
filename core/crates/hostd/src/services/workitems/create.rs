@@ -131,7 +131,8 @@ pub(super) async fn create(host: Arc<WorkItemHost>, req: pb::CreateLocalWorkItem
     let input =
         CreateLocalInput { workspace_id: req.workspace_id, title: req.title, status_category: status, ..CreateLocalInput::default() };
     let shown_by = Arc::clone(&host);
-    let made = tokio::spawn(async move {
+    let tasks = host.tasks.clone();
+    let made = tasks.spawn(async move {
         let made = make(&host, input).await;
         host.creates.end(id, &tell, made.as_ref().map(|item| item.item_id.clone()).map_err(Clone::clone));
         made
@@ -214,6 +215,7 @@ mod tests {
         live.take_snapshot();
         // One poll, and the caller is gone.
         assert!(create(Arc::clone(&work), request.clone()).now_or_never().is_none());
+        assert_eq!(host.core.work_items.len(), 1, "the host waits for it before it closes the store");
         // Only bounds a hang: the event is what is waited for.
         let Ok(Some(made)) = tokio::time::timeout(Duration::from_secs(30), live.next()).await else {
             panic!("the creation did not run on");
