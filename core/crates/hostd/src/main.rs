@@ -13,6 +13,7 @@ mod host_topic;
 mod idle;
 mod log;
 mod open_files;
+mod orphans;
 mod services;
 mod state;
 mod stop;
@@ -184,6 +185,8 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
             return Ok(cli::startup_exit_code(&err));
         }
     };
+    // Declared after the store: however the daemon ends, this runs while the data directory is held.
+    let left = orphans::at_end(Arc::clone(&logger), fugue_process::kill_adopted);
     let vault = Vault::new(SqlKeyringStore::new(Arc::clone(&store)), &ids, Arc::new(OsRandom), Arc::new(SystemClock))
         .map_err(|e| format!("open the vault: {e}"))?;
     let socket_path = cfg.resolve_socket_path(&data_dir).map_err(|e| e.to_string())?;
@@ -322,6 +325,9 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
     if let Err(err) = core.vault.shutdown(CLOSE_DEADLINE).await {
         logger.log(LogLevel::Warn, &format!("close the vault: {err}"));
     }
+    // Every tree was stopped above. What was detached from one and could not be told apart goes
+    // before the data directory is given up.
+    drop(left);
     close_store(&core.store, workspaces, CLOSE_DEADLINE, |why| abandon(&state, &logger, why)).await;
     logger.log(LogLevel::Info, "fugue-hostd stopped");
     Ok(stop_code.load(Ordering::Acquire))
@@ -360,10 +366,12 @@ fn main() -> ExitCode {
 fn run(command: Command) -> Result<u8, String> {
     let config = Config::from_env(|key| std::env::var_os(key)).map_err(|e| e.to_string())?;
     match command {
-        Command::Serve { app_idle_grace } => {
+        // Adopted before anything is spawned (FUG-655). Here and not further in: the tests run the
+        // daemon in their own process.
+        Command::Serve { app_idle_grace } => orphans::only_adopting(fugue_process::adopt_orphans, || {
             let runtime = build_runtime().map_err(|e| format!("failed to start runtime: {e}"))?;
             run_to_exit(runtime, run_daemon(config, app_idle_grace))
-        }
+        }),
         Command::RestoreBackup { name } => {
             let data_dir = config.data_dir.map_or_else(default_data_dir, Ok)?;
             Ok(cli::restore(&data_dir, name.as_deref()))

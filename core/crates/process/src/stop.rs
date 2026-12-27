@@ -36,11 +36,21 @@ impl Process {
     /// `Unknown` with the reason; proof is never taken from a signal or the leader's exit.
     pub async fn stop(&self, cancel: &CancellationToken) -> StopOutcome {
         let _one = self.stopping.lock().await;
+        // A scope asked for and not confirmed in time is asked again while the leader's pid
+        // still tells it: it holds what the table cannot show.
+        let mut late = None;
         if let Containment::Tracked(tracker) = &self.containment {
             let _ = tracker.snapshot();
+            late = tracker.asked_scope();
         }
         let mut outcome = StopOutcome { proof: StopProof::unknown(Reason::GroupEmpty), interrupt_error: None, kill_error: None };
         let mut reason = self.escalate(cancel, &mut outcome).await;
+        if let Some(scope) = late {
+            let _ = scope.kill(0);
+        }
+        if !self.kill_handed_on().await && reason != Reason::KillFailed {
+            reason = Reason::GroupNotEmpty;
+        }
         if (self.settle_pipes().await || self.pipe_held.load(Ordering::Acquire))
             && !matches!(reason, Reason::KillFailed | Reason::GroupNotEmpty)
         {
@@ -53,6 +63,13 @@ impl Process {
         }
         outcome.proof = self.proof(reason);
         outcome
+    }
+
+    /// The orphans of this tree that no read of the table held still long enough to signal.
+    async fn kill_handed_on(&self) -> bool {
+        let Containment::Tracked(tracker) = &self.containment else { return true };
+        let Some(mark) = tracker.mark.get() else { return true };
+        crate::adopt::kill_marked(mark).await
     }
 
     fn proof(&self, reason: Reason) -> StopProof {

@@ -92,8 +92,12 @@ pub(crate) fn open(ports: Ports) -> Result<Arc<VendorAccounts>, Error> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let ids: Arc<dyn IdGenerator> = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
     let processes = process_host(&env, &logger);
-    let running = processes.clone();
-    state.on_forced_exit(move || running.kill_now());
+    let (running, warned) = (processes.clone(), Arc::clone(&logger));
+    state.on_forced_exit(move || {
+        if !running.kill_now() {
+            warned.log(LogLevel::Warn, "not all of what vendors left running was killed");
+        }
+    });
     let mut config = ClaudeConfig::new(processes.clone(), redactor, Arc::clone(&ids));
     config.xdg_runtime_dir = variable(&env, "XDG_RUNTIME_DIR").to_string_lossy().into_owned();
     config.host_env = env;

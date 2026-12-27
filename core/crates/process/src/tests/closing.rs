@@ -1,5 +1,7 @@
 //! What a host does to the processes nobody is left to stop.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::io;
 use std::os::unix::process::ExitStatusExt;
 use std::sync::mpsc::{channel, Receiver, Sender};

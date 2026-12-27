@@ -11,6 +11,8 @@ use rustix::io::Errno;
 
 use crate::procstat::{linux_token, parse_stat, Stat};
 use crate::sweep::{read_settled, Listed, ListingSweeper, Read, Sweeper};
+#[cfg(target_os = "linux")]
+use crate::table::Claim;
 use crate::table::{Entry, Table, TokenError};
 
 /// Holds a whole stat line: 52 numeric fields and a command name of at most 64 bytes.
@@ -133,6 +135,16 @@ impl Table for Procfs {
             }
             Err(_) => Err(TokenError::Unreadable),
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn inherited(&self, entry: &Entry, mark: &str) -> Claim {
+        crate::adopt::inherited(&self.root, entry.pid, entry.ppid, mark)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn moved(&self, pid: i32) -> bool {
+        crate::adopt::moved(&self.root, pid)
     }
 
     fn sweeper(self: Arc<Self>) -> Box<dyn Sweeper> {

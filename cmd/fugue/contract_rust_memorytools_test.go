@@ -185,7 +185,9 @@ func askMemory(script string) []string {
 }
 
 func memoryToolCases() []contractCase {
-	return []contractCase{{name: "the memory tools of a session", seed: seedMemoryTools, run: runMemoryTools, stored: goView}}
+	return []contractCase{{
+		name: "the memory tools of a session", build: buildSessionBridge, seed: seedMemoryTools, run: runMemoryTools, stored: goView,
+	}}
 }
 
 // seedMemoryTools is seedVendor with three entries in its workspace.

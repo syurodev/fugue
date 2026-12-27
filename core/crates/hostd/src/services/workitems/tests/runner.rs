@@ -1,6 +1,8 @@
 //! The runner of `gh`: how long it may run, one at a time, what it is given and what of its
 //! output is read. A fake `gh` only.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::fs;
 use std::process::Command;
 use std::sync::Arc;

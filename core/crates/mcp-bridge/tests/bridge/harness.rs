@@ -1,5 +1,7 @@
 //! A stub `SessionToolService` on a real private Unix socket, and the bridge binary driven over its stdio.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;

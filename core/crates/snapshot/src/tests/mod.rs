@@ -1,6 +1,8 @@
 //! Shared test support: temporary directories, an engine whose environment points into them, and
 //! helpers to shape a work tree. No test reads the user's home or git configuration.
 
+#![allow(clippy::disallowed_methods)]
+
 mod bounds;
 mod damage;
 mod edges;

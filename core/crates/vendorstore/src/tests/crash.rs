@@ -1,5 +1,7 @@
 //! A process killed between enqueue and commit: this test binary runs itself as the victim.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};

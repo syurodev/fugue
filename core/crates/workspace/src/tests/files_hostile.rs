@@ -1,5 +1,7 @@
 //! Files that are not what a path suggests.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::os::unix::fs::symlink;
 use std::os::unix::net::UnixListener;
 
