@@ -58,6 +58,8 @@ struct Held {
     kept: HashMap<Key, Value>,
     provided: HashMap<Key, (Value, SystemTime)>,
     pending: HashMap<String, Pending>,
+    /// Nothing new is held: the service closed.
+    closed: bool,
 }
 
 #[derive(Default)]
@@ -77,12 +79,21 @@ impl Memory {
 
     /// Drops every secret.
     pub(crate) fn clear(&self) {
-        let held = std::mem::take(&mut *self.held());
-        drop(held);
+        let mut held = self.held();
+        let closed = held.closed;
+        *held = Held { closed, ..Held::default() };
+    }
+
+    /// Drops every secret and takes no other.
+    pub(crate) fn close(&self) {
+        *self.held() = Held { closed: true, ..Held::default() };
     }
 
     pub(crate) fn keep(&self, id: &str, slot: Slot, value: Value) {
-        self.held().kept.insert((id.to_owned(), slot), value);
+        let mut held = self.held();
+        if !held.closed {
+            held.kept.insert((id.to_owned(), slot), value);
+        }
     }
 
     pub(crate) fn has(&self, id: &str, slot: Slot) -> bool {
@@ -151,7 +162,9 @@ impl Memory {
                 held.provided.remove(&oldest);
             }
         }
-        held.provided.insert(key, (value, now));
+        if !held.closed {
+            held.provided.insert(key, (value, now));
+        }
     }
 
     /// Takes the provided secret, unless it waited too long.
@@ -171,7 +184,9 @@ impl Memory {
                 held.pending.remove(&oldest);
             }
         }
-        held.pending.insert(handle, pending);
+        if !held.closed {
+            held.pending.insert(handle, pending);
+        }
     }
 
     /// A copy of the password behind `handle`, or `None` when it is unknown or expired. It is

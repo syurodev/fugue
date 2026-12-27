@@ -60,8 +60,10 @@ fn reads_every_url_as_go_does() {
         if !same {
             differ.push(format!("{:?}: read differently", v.url));
         } else if mode != v.mode {
-            // Only towards a mode that checks more: Go folds letters the port does not.
-            if (mode.as_str(), v.mode.as_str()) == ("require", "disable") || (mode.is_empty() && v.mode == "disable") {
+            // Only towards a mode that checks more: Go folds letters the port does not, and takes an
+            // empty first value for none said.
+            let unsaid = v.mode.is_empty() && mode != "disable";
+            if unsaid || (mode.as_str(), v.mode.as_str()) == ("require", "disable") || (mode.is_empty() && v.mode == "disable") {
                 stricter += 1;
             } else {
                 differ.push(format!("{:?}: mode {mode:?}, Go {:?}", v.url, v.mode));

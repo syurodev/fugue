@@ -15,8 +15,8 @@ fn url() -> String {
 
 /// What a connection would be given.
 async fn password_of(f: &Fixture, id: &str) -> Option<Vec<u8>> {
-    let (c, body) = f.db.load(id, "").await.unwrap();
-    f.db.secret(&c, &body, Slot::Password).await.unwrap().map(|value| value.to_vec())
+    let (c, _) = f.db.load(id, "").await.unwrap();
+    f.db.secret(&c, Slot::Password).await.unwrap().map(|value| value.to_vec())
 }
 
 async fn stored(f: &Fixture) -> i64 {

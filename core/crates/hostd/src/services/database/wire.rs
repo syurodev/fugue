@@ -115,7 +115,8 @@ pub(super) fn connection(c: &Connection) -> pb::DbConnection {
 pub(super) fn listed(entry: &Listed) -> pb::DbConnection {
     match entry {
         Listed::Open(c) => connection(c),
-        Listed::Damaged(s) => summary(s),
+        // Nothing of a damaged record says that it is not production.
+        Listed::Damaged(s) => pb::DbConnection { prod_like: true, ..summary(s) },
     }
 }
 
@@ -219,4 +220,17 @@ pub(super) fn entry(e: HistoryEntry) -> pb::DbHistoryEntry {
     };
     stamp!(out.started_at, at);
     out
+}
+
+#[cfg(test)]
+mod damaged {
+    use fugue_database::{Listed, Scope, ScopeKind, Summary};
+
+    #[test]
+    fn a_damaged_record_counts_as_production() {
+        let scope = Scope { kind: ScopeKind::Global, workspace_id: String::new() };
+        let entry = Listed::Damaged(Summary { id: "id".to_owned(), name: "shop".to_owned(), scope });
+        let out = super::listed(&entry);
+        assert!(out.prod_like && out.name == "shop" && out.host.is_empty());
+    }
 }

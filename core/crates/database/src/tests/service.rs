@@ -234,14 +234,32 @@ fn a_url_is_refused_rather_than_read_weaker_than_it_says() {
         "postgres://app@db.example/shop?sslmode=%zz",
         "mysql://app@db.example/shop?useSSL=yes",
         "mysql://app@db.example/shop?ssl=1",
+        "postgres://u:2024/xy@db.example",
+        "postgres://app@db.example/shop?SSLMODE=verfy-full",
+        "postgres://app@db.example/shop?sslmode=require&sslMode=VERIFY_IDENTITY",
+        "mysql://app@db.example/shop?useSSL=TRUE&ssl=false",
+        "mysql://app@db.example/shop?tls=skip-verify",
+        "mysql://app@db.example/shop?sslmode=disable&requireSSL=true",
+        "mysql://app@db.example/shop?ssl=false&verifyServerCertificate=true",
+        "mysql://app@db.example/shop?verifyServerCertificate=maybe",
+        "postgres://app@db.example/shop?other=me@x",
     ] {
         assert!(crate::url::parse(url).is_err(), "{url}");
     }
-    for url in [
-        "postgres://app:p%40ss@db.example/shop?sslmode=prefer",
-        "mysql://app@db.example/shop?useSSL=TRUE&ssl=false",
-        "postgres://app@db.example/shop?other=%zz",
-    ] {
+    for url in ["postgres://app:p%40ss@db.example/shop?sslmode=prefer", "postgres://app@db.example/shop?other=%zz"] {
         assert!(crate::url::parse(url).is_ok(), "{url}");
     }
+    for (query, mode) in [
+        ("SSLMODE=verify-full", SslMode::VerifyFull),
+        ("tls=true", SslMode::Require),
+        ("requireSSL=true", SslMode::Require),
+        ("useSSL=true&verifyServerCertificate=true", SslMode::VerifyCa),
+        ("sslmode=require&verifyServerCertificate=true", SslMode::VerifyCa),
+        ("useSSL=true&verifyServerCertificate=false", SslMode::Require),
+    ] {
+        let url = format!("mysql://app@db.example/shop?{query}");
+        assert_eq!(crate::url::parse(&url).unwrap().ssl_mode, Some(mode), "{query}");
+    }
+    let found = crate::url::parse("jdbc:postgresql://x:5432/db?user=me@x&password=p@w").unwrap();
+    assert_eq!((found.user.as_str(), found.password.as_slice()), ("me@x", b"p@w".as_slice()));
 }

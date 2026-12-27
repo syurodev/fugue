@@ -19,6 +19,7 @@ use crate::memory::{Memory, Pending, Slot};
 use crate::model::{Auth, Connection, Draft, Listed, Listing, SaveMode, Scope, Secrets, Settings, SslChoice, MAX_SECRET_BYTES};
 use crate::purge::Purger;
 use crate::records::{self, Body, Row, COLUMNS};
+use crate::save::same_endpoint;
 use crate::url;
 use crate::validate::invalid;
 
@@ -96,12 +97,20 @@ impl Database {
         Arc::new(Self { parts, memory, writes, tasks, purger, guard })
     }
 
-    /// Waits for the writes under way and drops the secrets held in memory.
+    /// Waits for the writes under way and drops the secrets held in memory. No write and no new
+    /// secret is taken after.
     pub async fn close(&self) {
         self.tasks.close();
         self.tasks.wait().await;
+        self.memory.close();
         self.purger.stop();
-        self.memory.clear();
+    }
+
+    pub(crate) fn require_open(&self) -> Result<(), Error> {
+        if self.tasks.is_closed() {
+            return Err(Error::new(Code::Unavailable, "the database service is closed"));
+        }
+        Ok(())
     }
 
     pub(crate) fn require_unlocked(&self) -> Result<fugue_vault::Snapshot, Error> {
@@ -219,6 +228,7 @@ impl Database {
         if found.password.len() > MAX_SECRET_BYTES {
             return Err(Error::new(Code::DatabaseInvalidURL, "the connection URL is not valid"));
         }
+        self.require_open()?;
         let epoch = self.require_unlocked()?;
         let handle = self.new_id("generate pending id")?;
         let pending = Pending {
@@ -247,6 +257,7 @@ impl Database {
         if lengths == [0, 0] || lengths.iter().any(|length| *length > MAX_SECRET_BYTES) {
             return Err(invalid("a secret must be between 1 and 4096 bytes"));
         }
+        self.require_open()?;
         let epoch = self.require_unlocked()?;
         // Not beside a save, which may be moving the connection elsewhere.
         let _one = self.writes.lock().await;
@@ -266,12 +277,19 @@ impl Database {
         Ok(())
     }
 
-    /// One secret of a stored connection, from where its save mode keeps it. A provided one is
-    /// given once.
+    /// One secret of the stored connection `c`, from where its save mode keeps it. A provided one
+    /// is given once. It is refused when the record no longer names the endpoint `c` names.
     // The drivers connect with it (FUG-672, part 2).
     #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) async fn secret(&self, c: &Connection, body: &Body, slot: Slot) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
-        let value = match c.save_mode {
+    pub(crate) async fn secret(&self, c: &Connection, slot: Slot) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
+        // No save may move the connection between the look at its record and the secret.
+        let _one = self.writes.lock().await;
+        let (stored, body) = self.load(&c.id, &c.scope.workspace_id).await?;
+        // The caller dials what its record names: a secret stored for elsewhere is not for it.
+        if !same_endpoint(&stored, c) || !same_endpoint(c, &stored) {
+            return Err(Error::new(Code::FailedPrecondition, "the database connection changed"));
+        }
+        let value = match stored.save_mode {
             SaveMode::Forever => {
                 let reference = match slot {
                     Slot::Password => &body.password_ref,

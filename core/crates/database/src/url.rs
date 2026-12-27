@@ -55,8 +55,23 @@ impl Query {
         names.iter().map(|name| self.get(name)).find(|value| !value.is_empty()).unwrap_or(&[])
     }
 
-    fn flag(&self, names: &[&str], word: &str) -> bool {
-        names.iter().any(|name| self.get(name).eq_ignore_ascii_case(word.as_bytes()))
+    /// Every value said under one of `names`, in any ASCII case of them.
+    fn all<'a>(&'a self, names: &'a [&str]) -> impl Iterator<Item = &'a [u8]> {
+        let named = |found: &[u8]| names.iter().any(|name| found.eq_ignore_ascii_case(name.as_bytes()));
+        self.0.iter().filter(move |(found, value)| named(found) && !value.is_empty()).map(|(_, value)| value.as_slice())
+    }
+
+    /// Whether some value of `names` is `true` and whether some is `false`; no other is known.
+    fn said(&self, names: &[&str]) -> Result<[bool; 2], Error> {
+        let mut said = [false, false];
+        for value in self.all(names) {
+            let off = value.eq_ignore_ascii_case(b"false");
+            if !off && !value.eq_ignore_ascii_case(b"true") {
+                return Err(bad());
+            }
+            said = [said[0] || !off, said[1] || off];
+        }
+        Ok(said)
     }
 }
 
@@ -72,21 +87,44 @@ fn ssl_mode_of(value: &str) -> Result<SslMode, Error> {
     }
 }
 
+/// The mode the TLS parameters ask for together. Where they disagree the URL is refused, so that
+/// nothing is read as weaker than it says.
+fn tls_mode(query: &Query) -> Result<Option<SslMode>, Error> {
+    let mut mode = None;
+    for value in query.all(&["sslmode", "ssl-mode"]) {
+        let one = ssl_mode_of(&String::from_utf8_lossy(value))?;
+        if mode.replace(one).is_some_and(|other| other != one) {
+            return Err(bad());
+        }
+    }
+    let [on, off] = query.said(&["useSSL", "ssl", "tls", "requireSSL"])?;
+    let [verify, _] = query.said(&["verifyServerCertificate"])?;
+    match mode {
+        Some(SslMode::Disable) if on || verify => Err(bad()),
+        Some(mode) if verify => Ok(Some(mode.max(SslMode::VerifyCa))),
+        Some(mode) => Ok(Some(mode)),
+        None if off && (on || verify) => Err(bad()),
+        None if verify => Ok(Some(SslMode::VerifyCa)),
+        None if on => Ok(Some(SslMode::Require)),
+        None => Ok(off.then_some(SslMode::Disable)),
+    }
+}
+
 /// Refuses what would be read as less than it says: an `@` behind the authority, which an
-/// unencoded password leaves there, and a TLS parameter that is dropped or has no known value.
-fn check_reading(rest: &str, query: &str, read: &Query) -> Result<(), Error> {
-    let after = rest.split_once("://").and_then(|(_, tail)| tail.find(['/', '?', '#']).and_then(|at| tail.get(at..)));
-    if after.is_some_and(|after| after.contains('@')) {
+/// unencoded password leaves there, and a TLS parameter that does not decode. The `user` and
+/// `password` parameters may hold an `@`.
+fn check_reading(rest: &str, query: &str) -> Result<(), Error> {
+    let after = rest.split_once("://").and_then(|(_, tail)| tail.find(['/', '?', '#']).and_then(|at| tail.get(at..))).unwrap_or("");
+    let (path, params) = after.split_once('?').unwrap_or((after, ""));
+    let (params, fragment) = params.split_once('#').unwrap_or((params, ""));
+    let named = |pair: &str| matches!(pair.split_once('='), Some(("user" | "password", _)));
+    if path.contains('@') || fragment.contains('@') || params.split('&').any(|pair| pair.contains('@') && !named(pair)) {
         return Err(bad());
     }
     let decodes = |word: &str| fugue_urlpolicy::path_unescape(&Zeroizing::new(word.replace('+', " "))).map(Zeroizing::new).is_some();
     let dropped = |pair: &str| pair.contains(';') || pair.split('=').any(|word| !decodes(word));
-    if query.split('&').any(|pair| dropped(pair) && lower(pair).contains("ssl")) {
-        return Err(bad());
-    }
-    let flag = |name: &str| read.get(name);
-    let known = |value: &[u8]| value.is_empty() || value.eq_ignore_ascii_case(b"true") || value.eq_ignore_ascii_case(b"false");
-    if !known(flag("useSSL")) || !known(flag("ssl")) {
+    let about_tls = |pair: &str| ["ssl", "tls", "verifyserver"].iter().any(|word| lower(pair).contains(word));
+    if query.split('&').any(|pair| dropped(pair) && about_tls(pair)) {
         return Err(bad());
     }
     Ok(())
@@ -128,23 +166,14 @@ pub(crate) fn parse(raw: &str) -> Result<Url, Error> {
     }
     let raw_query = query;
     let query = Query::read(raw_query);
-    check_reading(rest, raw_query, &query)?;
+    check_reading(rest, raw_query)?;
     if user.is_empty() {
         user = text(query.get("user").to_vec())?;
     }
     if password.is_empty() {
         password = Zeroizing::new(query.get("password").to_vec());
     }
-    let mode = query.first(&["sslmode", "ssl-mode", "sslMode"]);
-    let ssl_mode = if !mode.is_empty() {
-        Some(ssl_mode_of(&String::from_utf8_lossy(mode))?)
-    } else if query.flag(&["useSSL", "ssl"], "false") {
-        Some(SslMode::Disable)
-    } else if query.flag(&["useSSL", "ssl"], "true") {
-        Some(SslMode::Require)
-    } else {
-        None
-    };
+    let ssl_mode = tls_mode(&query)?;
     Ok(Url {
         engine,
         host,

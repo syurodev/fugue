@@ -7,12 +7,12 @@ use fugue_platform::errcode::Code;
 use fugue_secretstore::Owner;
 
 use super::{code, draft, draft_of, secret, Fixture, Spring, CANARY};
-use crate::memory::{Slot, PENDING_TTL, PROVIDED_TTL};
-use crate::{Connection, Draft, Listed, Listing, SaveInput, SaveMode, Secrets, SslChoice, SslMode};
+use crate::memory::{Pending, Slot, PENDING_TTL, PROVIDED_TTL};
+use crate::{Connection, Draft, Listed, Listing, SaveInput, SaveMode, Secrets, SslChoice, SslMode, MAX_SECRET_BYTES};
 
 async fn password_of(f: &Fixture, id: &str) -> Option<Vec<u8>> {
-    let (c, body) = f.db.load(id, "").await.unwrap();
-    f.db.secret(&c, &body, Slot::Password).await.unwrap().map(|value| value.to_vec())
+    let (c, _) = f.db.load(id, "").await.unwrap();
+    f.db.secret(&c, Slot::Password).await.unwrap().map(|value| value.to_vec())
 }
 
 async fn stored(f: &Fixture) -> i64 {
@@ -64,6 +64,16 @@ async fn a_password_does_not_follow_a_connection_elsewhere() {
             assert!(!after.has_password, "change {i}");
             assert_eq!(password_of(&f, &c.id).await, None, "change {i}");
         }
+    }
+    // The client certificate and its key name the endpoint too.
+    let files: &[fn(&mut Draft)] =
+        &[|d| d.settings.ssl_cert_path = "/other-c.pem".to_owned(), |d| d.settings.ssl_key_path = "/other-k.pem".to_owned()];
+    for (i, change) in files.iter().enumerate() {
+        let c = with_key(&f, &format!("key{i}")).await;
+        let mut moved = draft_of(&c);
+        change(&mut moved);
+        let after = f.db.save(SaveInput { draft: moved, ..SaveInput::default() }).await.unwrap();
+        assert!(!after.has_password && !after.has_key_password, "file {i}");
     }
     assert_eq!(stored(&f).await, 0);
     // A stricter check and another label are the same place.
@@ -225,4 +235,121 @@ async fn a_secret_that_waited_too_long_is_dropped_without_a_call() {
         tokio::time::sleep(age + Duration::from_secs(1)).await;
         assert_eq!(f.db.memory.waiting(), left);
     }
+}
+
+#[tokio::test]
+async fn a_record_loaded_before_a_move_gets_no_password_of_the_new_endpoint() {
+    let f = Fixture::new().await;
+    // The old secret cannot be deleted, so the store rewrites its row under the same id.
+    f.run("CREATE TRIGGER keep_secrets BEFORE DELETE ON secret_records BEGIN SELECT RAISE(ABORT, 'no'); END".to_owned()).await;
+    for (name, mode) in [("forever", SaveMode::Forever), ("restart", SaveMode::UntilRestart), ("never", SaveMode::Never)] {
+        let never = mode == SaveMode::Never;
+        let first = Draft { save_mode: Some(mode), ..draft(name) };
+        let c = f.save(first, if never { "" } else { CANARY }).await.unwrap();
+        let loaded = f.db.load(&c.id, "").await.unwrap().0;
+        let mut moved = draft_of(&c);
+        moved.settings.host = "b.example".to_owned();
+        f.save(moved, if never { "" } else { "second" }).await.unwrap();
+        if never {
+            f.db.provide_secret(&c.id, "", Secrets { password: secret("second"), ..Secrets::default() }).await.unwrap();
+        }
+        assert_eq!(code(f.db.secret(&loaded, Slot::Password).await), Code::FailedPrecondition, "{name}");
+        assert_eq!(password_of(&f, &c.id).await, Some(b"second".to_vec()), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn a_refused_update_leaves_the_record_and_its_password_as_they_were() {
+    let f = Fixture::new().await;
+    let c = f.save(draft("shop"), CANARY).await.unwrap();
+    let asked = f.save(Draft { save_mode: Some(SaveMode::Never), ..draft("asked") }, "").await.unwrap();
+    f.db.provide_secret(&asked.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }).await.unwrap();
+    let long = "p".repeat(MAX_SECRET_BYTES + 1);
+    let refused = [
+        (Secrets { password: secret(&long), ..Secrets::default() }, false),
+        (Secrets { password: secret("x"), ..Secrets::default() }, true),
+        (Secrets { key_password: secret("x"), ..Secrets::default() }, false),
+    ];
+    for (secrets, clear_password) in refused {
+        let mut moved = draft_of(&c);
+        moved.settings.host = "other.example".to_owned();
+        let result = f.db.save(SaveInput { draft: moved, secrets, clear_password, ..SaveInput::default() }).await;
+        assert_eq!(code(result), Code::DatabaseInvalidConnection);
+        assert_eq!(f.db.get(&c.id, "").await.unwrap().settings.host, "db.example");
+        assert_eq!(password_of(&f, &c.id).await, Some(CANARY.into()));
+    }
+    let mut moved = draft_of(&asked);
+    moved.settings.host = "other.example".to_owned();
+    let secrets = Secrets { password: secret(&long), ..Secrets::default() };
+    assert!(f.db.save(SaveInput { draft: moved, secrets, ..SaveInput::default() }).await.is_err());
+    assert_eq!(f.db.memory.waiting(), 1);
+}
+
+#[tokio::test]
+async fn sweep_delete_duplicate_and_the_read_of_a_secret_wait_their_turn() {
+    let f = Fixture::new().await;
+    let c = f.save(draft("shop"), CANARY).await.unwrap();
+    let other = f.save(draft("other"), CANARY).await.unwrap();
+    let held = f.db.writes.lock().await;
+    let sweep = f.db.sweep_secrets();
+    tokio::pin!(sweep);
+    assert!(waits(&f, sweep.as_mut()).await);
+    let duplicate = f.db.duplicate(c.id.clone(), String::new(), String::new());
+    tokio::pin!(duplicate);
+    assert!(waits(&f, duplicate.as_mut()).await);
+    let delete = f.db.delete(other.id.clone(), String::new());
+    tokio::pin!(delete);
+    assert!(waits(&f, delete.as_mut()).await);
+    let read = f.db.secret(&c, Slot::Password);
+    tokio::pin!(read);
+    assert!(waits(&f, read.as_mut()).await);
+    drop(held);
+    let (swept, copied, deleted, value) = tokio::join!(sweep, duplicate, delete, read);
+    swept.unwrap();
+    copied.unwrap();
+    deleted.unwrap();
+    assert!(value.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn a_closed_service_takes_no_write_and_no_new_secret() {
+    let f = Fixture::new().await;
+    let kept = f.save(Draft { save_mode: Some(SaveMode::UntilRestart), ..draft("kept") }, CANARY).await.unwrap();
+    let asked = f.save(Draft { save_mode: Some(SaveMode::Never), ..draft("asked") }, "").await.unwrap();
+    f.db.close().await;
+    assert!(!f.db.memory.has(&kept.id, Slot::Password));
+    let provided = f.db.provide_secret(&asked.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }).await;
+    assert_eq!(code(provided), Code::Unavailable);
+    assert_eq!(code(f.db.parse_url(&format!("postgres://app:{CANARY}@db.example/shop"))), Code::Unavailable);
+    let again = Draft { save_mode: Some(SaveMode::UntilRestart), ..draft("late") };
+    assert_eq!(code(f.save(again, CANARY).await), Code::Unavailable);
+    // Nor is what a call that was under way hands over held.
+    f.db.memory.keep(&kept.id, Slot::Password, secret(CANARY));
+    f.db.memory.provide(&asked.id, Slot::Password, secret(CANARY), f.clock_now());
+    let pending = Pending { password: secret(CANARY), host: "db.example".to_owned(), port: 5432, ssl_mode: None, at: f.clock_now() };
+    f.db.memory.keep_pending("late".to_owned(), pending);
+    assert!(!f.db.memory.has(&kept.id, Slot::Password));
+    assert_eq!(f.db.memory.waiting(), 0);
+}
+
+#[tokio::test]
+async fn a_history_failure_is_reported_when_the_caller_is_gone() {
+    let f = Fixture::new().await;
+    f.run("CREATE TRIGGER no_history BEFORE INSERT ON database_history BEGIN SELECT RAISE(ABORT, 'no'); END".to_owned()).await;
+    let c = f.save(draft("shop"), "").await.unwrap();
+    {
+        let run =
+            crate::Run { sql: "SELECT 1", started_at: f.clock_now(), duration: Duration::ZERO, rows: 0, error_code: "", by_agent: false };
+        let record = f.db.record(&c, run);
+        tokio::pin!(record);
+        // One poll starts the write; then the caller leaves.
+        tokio::select! {
+            biased;
+            () = record.as_mut() => panic!("the entry is written elsewhere"),
+            () = std::future::ready(()) => {}
+        }
+    }
+    f.db.close().await;
+    let warnings = f.host.warnings.lock().unwrap();
+    assert_eq!(warnings.iter().map(|(what, _)| *what).collect::<Vec<_>>(), ["record database history"]);
 }

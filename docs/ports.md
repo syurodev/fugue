@@ -1760,6 +1760,18 @@ Stricter than the Go host, or different:
 - A provided or parsed password is dropped when its time is up, not at the next call.
 - A URL with an `@` behind its authority, or with a TLS parameter that does not decode or has an unknown
   value, is refused. Go reads such a URL with a weaker mode or another host than it says.
+- A secret is given only for the endpoint the caller's record names: the record is read again under the
+  lock of the writes, and one that moved refuses.
+- An update checks the whole request before it changes anything. After a real failure past the drop of the
+  old secrets (disk, vault lock) the record has already moved, without a password.
+- A closed service takes no write and no new secret.
+- A URL whose TLS parameters disagree is refused; their names count in any ASCII case, `tls`, `requireSSL`
+  and `verifyServerCertificate` with them. An `@` behind the authority is refused outside the `user` and
+  `password` parameters.
+- A damaged record is listed with `prod_like` true. The contract has no field that marks it as damaged.
+- The expiry timer counts monotonic time, which stands still while the machine sleeps, so a secret nobody
+  asks for may be held longer by as much. Every access compares the wall clock: none is given out late.
+
 
 ## `internal/sshconn` and the SSH part of `internal/app` to `core/crates/hostd` (FUG-671, part 1)
 

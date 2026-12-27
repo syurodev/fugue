@@ -113,6 +113,7 @@ fn prepare_new(conn: &Sqlite, ids: &dyn IdGenerator, clock: &dyn Clock, c: &mut 
 impl Database {
     /// Runs a write to its end, also when the caller stops waiting.
     pub(crate) async fn write<T: Send + 'static>(&self, work: impl Future<Output = Result<T, Error>> + Send + 'static) -> Result<T, Error> {
+        self.require_open()?;
         self.tasks.spawn(work).await.map_err(|_| Error::new(Code::Internal, "a database connection write stopped"))?
     }
 
@@ -172,17 +173,21 @@ impl Database {
         self.check_ssh(&c).await?;
         let is_new = c.id.is_empty();
         let (c, previous) = self.prepare(c).await?;
-        if !is_new {
-            // What was handed over for one attempt was handed over for the record as it was.
-            self.memory.drop_provided(&c.id);
-        }
         let no_auth = c.auth == Auth::None;
-        let [previous_password, previous_key] =
-            if previous.moved { self.detach(&c, previous.references).await? } else { previous.references };
+        // Every check of the request comes before anything changes. A connection that moves keeps
+        // none of its secrets.
+        let [previous_password, previous_key] = if previous.moved { Default::default() } else { previous.references.clone() };
         let mut plans = [
             plan(Slot::Password, c.save_mode, password, clear[0], no_auth, previous_password)?,
             plan(Slot::KeyPassword, c.save_mode, key_password, clear[1], no_auth || c.settings.ssl_key_path.is_empty(), previous_key)?,
         ];
+        if !is_new {
+            // What was handed over for one attempt was handed over for the record as it was.
+            self.memory.drop_provided(&c.id);
+        }
+        if previous.moved {
+            self.detach(&c, previous.references).await?;
+        }
         if let Err(error) = self.put_secrets(&c, &mut plans).await {
             self.discard(&plans).await;
             return Err(error);
@@ -216,17 +221,17 @@ impl Database {
     /// Parts a connection from the secrets of the endpoint it is leaving, before anything of the
     /// new one is stored: the record first, so that a failure leaves no password rather than one
     /// beside the wrong endpoint.
-    async fn detach(&self, c: &Connection, references: [String; 2]) -> Result<[String; 2], Error> {
+    async fn detach(&self, c: &Connection, references: [String; 2]) -> Result<(), Error> {
         self.memory.forget_connection(&c.id);
         if references.iter().all(String::is_empty) {
-            return Ok(references);
+            return Ok(());
         }
         let (vault, row, body) = (self.parts.vault.clone(), c.clone(), Body::of(c, String::new(), String::new()));
         self.db(move |conn| records::update(conn, &vault, &row, &body)).await?;
         for reference in &references {
             self.delete_secret(reference).await;
         }
-        Ok(Default::default())
+        Ok(())
     }
 
     /// Every check of a save that reads the database: the id and times, the name, and what the
