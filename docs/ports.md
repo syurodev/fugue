@@ -747,8 +747,8 @@ Differences from the Go host:
   nothing is sent, the answer is `vendor.session_state` with the user message "The session was busy, so nothing was sent to
   the vendor. Try again.", and the same `command_id` may be sent again. `StopSessionTask` and `BackgroundSessionTask` do not
   wait in a line.
-  For FUG-629: the GPUI client shows its own words for a failed control, "It may still apply" for `deadline_exceeded`
-  (`desktop-gpui/crates/fugue-store/src/composer_words.rs`); for this answer it has to show the host's user message.
+  The GPUI client shows that user message, as it does for every `vendor.session_state` refusal of a write that has one
+  (FUG-666); a `deadline_exceeded` keeps its own words, "It may still apply".
 - `CancelSessionQueued` does not wait for the actor, as an interrupt does not. During a send it stops the turn the vendor is
   taking the message for, or keeps back a message the vendor does not have yet. No steer goes into the turn it stops,
   also after a cancel that failed once the interrupt may have been written.
@@ -767,6 +767,9 @@ Differences from the Go host:
   reaches the vendor as soon as the turn has a name.
 - A session whose old process leader is confirmed gone, but not its tree, can be resumed by the user alone, and the transcript
   gets a warning that a background command may still be working. An automatic resume and an unconfirmed leader are refused.
+  After a killed host this is every session whose vendor has no scope (macOS, or no systemd), which the Go host resumes on
+  the next message (FUG-589). So the composer of such a session offers no Send (`send_resumes` false), and it, the banner
+  and the refusal say to press Resume (FUG-666). A leader not confirmed gone keeps the sentence about restarting the host.
 - The live text of a delta is let go before the next frame is read, and the coalescer copies only what was appended.
 - The notice of a vendor that ended with an error is recorded also when no turn was running.
 - A close records `VendorProcessExited` and then `VendorSessionClosed`, and ends an open turn as interrupted when the tree is

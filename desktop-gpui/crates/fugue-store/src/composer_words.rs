@@ -48,9 +48,14 @@ pub fn failure_text(code: &str) -> &'static str {
 impl ComposerState {
     /// The sentence of the failure shown. `typed` is what the input holds, when a view has reported it: after an edit,
     /// sending would not check on the earlier message but send another one.
-    pub fn failure_line(&self, typed: Option<&str>) -> Option<&'static str> {
+    pub fn failure_line(&self, typed: Option<&str>) -> Option<&str> {
         let code = self.error()?;
         let key = self.key()?;
+        // The host's own sentence says what does help, which the code alone cannot.
+        let said = self.said.as_ref().filter(|(k, _)| code == "vendor.session_state" && *k == key);
+        if let Some((_, line)) = said {
+            return Some(line);
+        }
         let earlier = self.retry.as_ref().is_some_and(|r| r.key == key);
         let changed = typed.is_some_and(|typed| {
             let text = self.composed(&key, typed.trim_end(), &self.held_ids(&key));

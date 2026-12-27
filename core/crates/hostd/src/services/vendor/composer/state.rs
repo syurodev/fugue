@@ -117,8 +117,12 @@ impl VendorSessions {
         let adapter = if served { self.adapter.capability() } else { Capability::default() };
         let stopped = composer::is_stopped_state(&view.state);
         // No session of a team is run here, so no session is locked for being a member.
-        let resumes = stopped && composer::send_resumes(view.resumable, &view.session_id, "", "");
-        let locked = if stopped && !resumes { composer::locked_text(view.resume_block) } else { "" };
+        let resumes = stopped && !view.resume_only && composer::send_resumes(view.resumable, &view.session_id, "", "");
+        let locked = match stopped && !resumes {
+            true if view.resume_only => composer::RESUME_ONLY_LOCKED,
+            true => composer::locked_text(view.resume_block),
+            false => "",
+        };
         let mode = &capability.mode;
         let chip = composer::permission_chip(&mode.info, mode.switch, &view.permission_mode, "", true);
         let enter = composer::decide_enter(&ComposerFacts {
@@ -185,8 +189,9 @@ impl VendorSessions {
             out.banner = pb::StoppedBanner {
                 title: notice.title.to_owned(),
                 reason: notice.reason,
-                next: notice.next.to_owned(),
-                needs_banner: notice.needs_banner,
+                next: if view.resume_only { composer::RESUME_ONLY_NEXT } else { notice.next }.to_owned(),
+                // A quiet stop says that sending resumes it, which is not so here.
+                needs_banner: notice.needs_banner || view.resume_only,
                 locked_text: locked.to_owned(),
                 quiet_hint: composer::QUIET_STOP_HINT.to_owned(),
                 resuming_hint: composer::RESUMING_HINT.to_owned(),

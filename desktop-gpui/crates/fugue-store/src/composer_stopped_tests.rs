@@ -1,7 +1,7 @@
 //! The stopped-session banner's rules (FUG-558): when it shows, what it offers, the pending and failed states of Resume
 //! and Close, and that a second click while one runs sends nothing.
 
-use fugue_hostlink::{Choice, ComposerCommand, SessionComposer, StoppedNotice, VendorKind};
+use fugue_hostlink::{Choice, ComposerCommand, Enter, SessionComposer, StoppedNotice, VendorKind};
 
 use crate::composer_model::{ComposerState, Op, Target};
 use crate::composer_tests::{failure, host, info, open_with};
@@ -117,6 +117,24 @@ fn the_hosts_sentence_for_a_refused_resume_is_shown_and_a_missing_one_leaves_the
     c.resume("c3");
     c.on_written(Op::Resume, "s1", Err(failure("unavailable")));
     assert_eq!(c.banner_error(), Some(("unavailable", None)));
+}
+
+#[test]
+fn a_refused_send_says_the_hosts_reason_and_the_draft_outlives_the_resume() {
+    // The host's answer is older than the state: it still offers Send, and refuses it.
+    let mut session = info("detached", "");
+    session.resumable = true;
+    let mut c = open_with(SessionComposer { stopped: true, enter: Enter::Send, notice: Some(notice(true)), session, ..host() });
+    assert!(c.submit("keep this", "c1").is_some());
+    c.on_line("s1", "Press Resume to continue this session.".into());
+    c.on_written(Op::Send, "s1", Err(failure("vendor.session_state")));
+    assert_eq!(c.failure_line(None), Some("Press Resume to continue this session."));
+    assert!(c.submit("keep this", "c2").is_some());
+    c.on_written(Op::Send, "s1", Err(failure("vendor.session_state")));
+    assert!(c.failure_line(None).is_some_and(|line| line.contains("cannot take that now")), "a sentence is for one failure only");
+    assert!(c.resume("c3").is_some());
+    let resumed = c.on_written(Op::Resume, "s1", Ok(()));
+    assert!(resumed.clear.is_none(), "nothing empties the input");
 }
 
 #[test]

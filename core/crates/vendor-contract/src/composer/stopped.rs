@@ -8,6 +8,12 @@ pub const QUIET_STOP_HINT: &str = "Paused \u{b7} sending resumes this session";
 /// The hint while resuming.
 pub const RESUMING_HINT: &str = "Resuming this session\u{2026}";
 
+/// The line above a composer whose session only Resume continues: something of the old process may still run.
+pub const RESUME_ONLY_LOCKED: &str = "Press Resume to continue this session.";
+/// What the banner of such a session says to do.
+pub const RESUME_ONLY_NEXT: &str = "The previous process has ended, but something it started may still be running. \
+     Press Resume to continue the same conversation. No earlier turn runs again.";
+
 /// The host's record of a stopped session.
 #[derive(Debug, Clone, Default)]
 #[allow(missing_docs)]
