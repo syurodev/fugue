@@ -207,6 +207,8 @@ impl Panes {
         | RowsUpdate::LocalImage { session_id, .. }
         | RowsUpdate::RemoteImage { session_id, .. }) = &update;
         if let Some(pane) = self.get(session_id) {
+            // A subagent's rows ask for their own details; those answers are not the transcript's.
+            let Some(update) = pane.subagents.update(cx, |s, cx| s.claim_rows(update, cx)) else { return };
             if pane.transcript.update(cx, |t, cx| t.apply_rows(update, cx)) {
                 pane.composer.update(cx, |c, cx| c.refresh_context_usage(cx));
             }
@@ -266,6 +268,7 @@ impl Panes {
                 let background = info.as_ref().and_then(background_line);
                 pane.transcript.update(cx, |t, cx| {
                     if let Some(info) = info {
+                        pane.subagents.update(cx, |s, _| s.set_image_scope(info.workspace_id.clone(), info.root_name.clone()));
                         t.set_image_scope(info.workspace_id, info.root_name);
                         let tc = crate::task_controls::TaskControls {
                             enabled: info.background_task_control,

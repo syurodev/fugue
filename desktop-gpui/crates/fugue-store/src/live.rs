@@ -40,17 +40,19 @@ impl LiveState {
     fn send(&self, reads: Vec<Read>) {
         let Some(session_id) = self.rows.session().map(str::to_owned) else { return };
         for read in reads {
-            let command = match read {
-                Read::Rows { tag, request } => RowsCommand::Read { session_id: session_id.clone(), tag, request },
-                Read::Item { item_id } => RowsCommand::Item { session_id: session_id.clone(), item_id },
-                Read::Detail { item_id, full } => RowsCommand::Detail { session_id: session_id.clone(), item_id, full },
-                Read::LocalImage { workspace_id, root_name, path } => {
-                    RowsCommand::LocalImage { session_id: session_id.clone(), workspace_id, root_name, path }
-                }
-                Read::RemoteImage { src } => RowsCommand::RemoteImage { session_id: session_id.clone(), src },
-            };
-            self.handle.send(Command::Rows(command));
+            self.handle.send(Command::Rows(command(session_id.clone(), read)));
         }
+    }
+}
+
+/// The link's command for one read of a session's rows.
+pub(crate) fn command(session_id: String, read: Read) -> RowsCommand {
+    match read {
+        Read::Rows { tag, request } => RowsCommand::Read { session_id, tag, request },
+        Read::Item { item_id } => RowsCommand::Item { session_id, item_id },
+        Read::Detail { item_id, full } => RowsCommand::Detail { session_id, item_id, full },
+        Read::LocalImage { workspace_id, root_name, path } => RowsCommand::LocalImage { session_id, workspace_id, root_name, path },
+        Read::RemoteImage { src } => RowsCommand::RemoteImage { session_id, src },
     }
 }
 

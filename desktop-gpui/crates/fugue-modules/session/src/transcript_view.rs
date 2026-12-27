@@ -174,7 +174,7 @@ impl Render for TranscriptView {
                                     model: t,
                                     open_inbox: Rc::clone(&open_inbox),
                                     open_run: Some(Rc::clone(&open_run)),
-                                    toggle_override: None,
+                                    run: None,
                                     hold: row_hold.clone(),
                                 },
                                 cx,
