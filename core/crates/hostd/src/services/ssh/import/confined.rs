@@ -9,6 +9,7 @@ use std::io;
 use std::os::fd::OwnedFd;
 use std::path::Path;
 
+use fugue_workspace::PASS_FLAGS;
 use rustix::fs::{fstat, open, openat, readlinkat, statat, AtFlags, Dir, FileType, Mode, OFlags};
 use rustix::io::Errno;
 
@@ -94,8 +95,7 @@ impl Root {
                 }
                 return Ok(Found { dir: dir.try_clone()?, name: part, kind });
             }
-            let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-            let next = openat(dir, part.as_slice(), flags, Mode::empty())?;
+            let next = openat(dir, part.as_slice(), PASS_FLAGS, Mode::empty())?;
             if walked.len() == MAX_DEPTH {
                 return Err(Errno::NAMETOOLONG.into());
             }
