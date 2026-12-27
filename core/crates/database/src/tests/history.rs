@@ -115,6 +115,7 @@ async fn a_connection_keeps_its_newest_entries_only() {
     }
 }
 
+// Two pages and one more: 401 entries written one at a time, some 3 s on the build server.
 #[tokio::test]
 async fn a_search_reads_past_its_first_page_and_past_a_damaged_entry() {
     let f = Fixture::new().await;
