@@ -91,7 +91,9 @@ pub(super) fn encode(content: &Content) -> String {
         Content::FileChange(v) => o.text("Path", &v.path).text("OldPath", &v.old_path).text("Diff", &v.diff),
         Content::Approval(v) => o.text("Request", &v.request),
         Content::Plan(v) => o.texts("Steps", &v.steps),
-        Content::Subagent(v) => o.text("Name", &v.name).text("Description", &v.description).text("Result", &v.result),
+        Content::Subagent(v) => {
+            o.text("Name", &v.name).text("Description", &v.description).text("Result", &v.result).optional("Prompt", &v.prompt)
+        }
         Content::Command(v) => o.text("Name", &v.name).texts("Args", &v.args),
         Content::TeamProposal(v) => o.text("Plan", &v.plan),
         Content::TaskLink(v) => o.text("Summary", &v.summary),

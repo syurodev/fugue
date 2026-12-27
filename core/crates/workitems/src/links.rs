@@ -3,7 +3,7 @@
 use std::time::SystemTime;
 
 use fugue_storage::db_error;
-use fugue_storage::rusqlite::{params, OptionalExtension, Transaction};
+use fugue_storage::rusqlite::{self, params, OptionalExtension, Transaction};
 
 use crate::error::{invalid, Failure};
 use crate::input::{DismissInput, LinkInput};
@@ -14,16 +14,16 @@ use crate::store::{commit, Parts, WorkItems};
 use crate::time::millis;
 use crate::types::{LinkSource, LinkState, LinkTargetKind, MAX_ID_BYTES, MAX_TARGET_REF_BYTES};
 
-fn named(item_id: &str, target_ref: &str) -> bool {
+pub(crate) fn named(item_id: &str, target_ref: &str) -> bool {
     !item_id.trim().is_empty() && !target_ref.trim().is_empty() && item_id.len() <= MAX_ID_BYTES && target_ref.len() <= MAX_TARGET_REF_BYTES
 }
 
-fn find(tx: &Transaction<'_>, item_id: &str, kind: LinkTargetKind, target_ref: &str) -> Result<Option<Link>, Failure> {
+pub(crate) fn find(tx: &Transaction<'_>, item_id: &str, kind: LinkTargetKind, target_ref: &str) -> Result<Option<Link>, Failure> {
     let sql = format!("SELECT {LINK_COLUMNS} FROM work_item_links WHERE item_id = ?1 AND target_kind = ?2 AND target_ref = ?3");
     Ok(tx.query_row(&sql, params![item_id, kind.as_str(), target_ref], link_row).optional()?)
 }
 
-fn insert(tx: &Transaction<'_>, link: &Link) -> Result<(), Failure> {
+pub(crate) fn insert(tx: &Transaction<'_>, link: &Link) -> Result<(), Failure> {
     tx.execute(
         "INSERT INTO work_item_links (link_id, item_id, target_kind, target_ref, source, state, first_at, last_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -41,7 +41,7 @@ fn insert(tx: &Transaction<'_>, link: &Link) -> Result<(), Failure> {
     Ok(())
 }
 
-fn update(tx: &Transaction<'_>, link: &Link) -> Result<(), Failure> {
+pub(crate) fn update(tx: &Transaction<'_>, link: &Link) -> Result<(), Failure> {
     tx.execute(
         "UPDATE work_item_links SET source = ?1, state = ?2, last_at = ?3 WHERE link_id = ?4",
         params![link.source.as_str(), link.state.as_str(), millis(link.last_at), link.link_id],
@@ -58,7 +58,13 @@ fn finish(parts: &Parts, tx: Transaction<'_>, change: Option<Change>) -> Result<
     Ok(())
 }
 
-fn new_link(parts: &Parts, input: &DismissInput, source: LinkSource, state: LinkState, now: SystemTime) -> Result<Link, Failure> {
+pub(crate) fn new_link(
+    parts: &Parts,
+    input: &DismissInput,
+    source: LinkSource,
+    state: LinkState,
+    now: SystemTime,
+) -> Result<Link, Failure> {
     Ok(Link {
         link_id: parts.new_id("generate link id")?,
         item_id: input.item_id.clone(),
@@ -109,6 +115,37 @@ impl WorkItems {
             };
             finish(parts, tx, change)?;
             Ok(link)
+        })
+        .await
+    }
+
+    /// The items linked to one target, whatever the state of each link: at most `limit`, the
+    /// oldest first. For a caller that bounds how many links one source may make.
+    pub async fn linked_items(&self, kind: LinkTargetKind, target_ref: &str, limit: usize) -> Result<Vec<(String, LinkState)>, Failure> {
+        let target_ref = target_ref.to_owned();
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        self.db(move |_, conn| {
+            let mut statement = conn.prepare(
+                "SELECT item_id, state FROM work_item_links WHERE target_kind = ?1 AND target_ref = ?2
+                 ORDER BY first_at ASC, link_id ASC LIMIT ?3",
+            )?;
+            let rows = statement.query_map(params![kind.as_str(), target_ref, limit], |row| {
+                let state: String = row.get(1)?;
+                // A word this build does not know is a link all the same.
+                Ok((row.get(0)?, LinkState::parse(&state).unwrap_or(LinkState::Dismissed)))
+            })?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })
+        .await
+    }
+
+    /// The state of the link of one item to one target, if there is one.
+    pub async fn link_state(&self, item_id: &str, kind: LinkTargetKind, target_ref: &str) -> Result<Option<LinkState>, Failure> {
+        let (item_id, target_ref) = (item_id.to_owned(), target_ref.to_owned());
+        self.db(move |_, conn| {
+            let sql = "SELECT state FROM work_item_links WHERE item_id = ?1 AND target_kind = ?2 AND target_ref = ?3";
+            let state: Option<String> = conn.query_row(sql, params![item_id, kind.as_str(), target_ref], |row| row.get(0)).optional()?;
+            Ok(state.map(|state| LinkState::parse(&state).unwrap_or(LinkState::Dismissed)))
         })
         .await
     }

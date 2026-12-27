@@ -33,6 +33,8 @@ pub(super) struct View {
     pub(super) files: Vec<FileSummary>,
     pub(super) title: String,
     pub(super) input: String,
+    /// What a subagent was told to do; its description is the `input`.
+    pub(super) prompt: String,
     pub(super) steps: Vec<String>,
     pub(super) hook: Option<Hook>,
     pub(super) exit_code: Option<i64>,
@@ -133,9 +135,12 @@ pub(super) fn decode(kind: Kind, data: &[u8]) -> Result<Option<Content>, Error> 
         }
         Kind::Approval => Content::Approval(ApprovalContent { request: f.text("Request")? }),
         Kind::Plan => Content::Plan(PlanContent { steps: f.texts("Steps")? }),
-        Kind::Subagent => {
-            Content::Subagent(SubagentContent { name: f.text("Name")?, description: f.text("Description")?, result: f.text("Result")? })
-        }
+        Kind::Subagent => Content::Subagent(SubagentContent {
+            name: f.text("Name")?,
+            description: f.text("Description")?,
+            result: f.text("Result")?,
+            prompt: f.text("Prompt")?,
+        }),
         Kind::Command => Content::Command(CommandContent { name: f.text("Name")?, args: f.texts("Args")? }),
         Kind::TeamProposal => Content::TeamProposal(TeamProposalContent { plan: f.text("Plan")? }),
         Kind::TaskLink => Content::TaskLink(TaskLinkContent { summary: f.text("Summary")? }),
@@ -176,7 +181,7 @@ pub(super) fn large_fields(content: &mut Content) -> Vec<&mut String> {
         Content::ToolCall(v) => vec![&mut v.title, &mut v.input, &mut v.output],
         Content::FileChange(v) => vec![&mut v.path, &mut v.old_path, &mut v.diff],
         Content::Approval(v) => vec![&mut v.request],
-        Content::Subagent(v) => vec![&mut v.name, &mut v.description, &mut v.result],
+        Content::Subagent(v) => vec![&mut v.name, &mut v.description, &mut v.result, &mut v.prompt],
         Content::TeamProposal(v) => vec![&mut v.plan],
         Content::TaskLink(v) => vec![&mut v.summary],
         Content::Notice(v) => vec![&mut v.text, &mut v.hook, &mut v.event, &mut v.outcome],
@@ -257,9 +262,12 @@ pub(super) fn item_view(mut content: Content, kind: Kind, redactor: &dyn Redacto
             };
             View { files: v.files.into_iter().map(file).collect(), ..View::default() }
         }
-        Content::Subagent(v) => {
-            View { title: summary(&v.name, redactor), input: summary(&v.description, redactor), ..shown(ViewKind::Text, &v.result) }
-        }
+        Content::Subagent(v) => View {
+            title: summary(&v.name, redactor),
+            input: summary(&v.description, redactor),
+            prompt: summary(&v.prompt, redactor),
+            ..shown(ViewKind::Text, &v.result)
+        },
         Content::Command(v) => {
             let args = v.args.join(" ");
             let joined = format!("{} {args}", v.name);

@@ -211,6 +211,8 @@ async fn the_tree_counts_a_request_while_it_waits() {
     host.approvals().answer(reply(&ticket, "answer-1", "answered", "allow")).await.unwrap();
     assert_eq!(told(&mut topic).await, "resolved");
     assert!(matches!(counted(&host, &session).await, (0, _, 2)));
+    // Until the vendor has it, a lock would still take the answer back and say so.
+    host.answered(1).await;
 
     host.ask(permission("ask-2", "turn-1")).await;
     assert_eq!(told(&mut topic).await, "requested");

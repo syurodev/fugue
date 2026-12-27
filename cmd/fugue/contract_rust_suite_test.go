@@ -68,6 +68,7 @@ func contractCases() []contractCase {
 	cases = append(cases, memoryCases()...)
 	cases = append(cases, memoryToolCases()...)
 	cases = append(cases, workitemCases()...)
+	cases = append(cases, workitemSessionCases()...)
 	return append(cases, processCases()...)
 }
 

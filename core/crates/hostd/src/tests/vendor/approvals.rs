@@ -5,7 +5,7 @@ use fugue_interaction::Ticket;
 use fugue_platform::errcode::Code;
 use fugue_secretstore::SecretService;
 use fugue_vendor_contract::{
-    Decision, Observation, QuestionItem, QuestionOption, RequestDetail, RequestOption, ServerRequest, ServerRequestKind,
+    Asker, Decision, Observation, QuestionItem, QuestionOption, RequestDetail, RequestOption, ServerRequest, ServerRequestKind,
 };
 
 use futures::future::BoxFuture;
@@ -53,6 +53,7 @@ pub(super) fn request(id: &str, turn: &str, kind: ServerRequestKind, summary: &s
         turn_id: turn.to_owned(),
         item_id: "toolu_1".to_owned(),
         worker_id: String::new(),
+        asker: Asker::Lead,
         method: "can_use_tool".to_owned(),
         kind,
         summary: summary.to_owned(),
