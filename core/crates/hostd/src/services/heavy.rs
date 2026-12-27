@@ -5,7 +5,7 @@
 //! As the Go host: there are `host.heavy_commands` slots, else one per four processors, and a slot
 //! is held for `host.heavy_slot_max_hold_seconds` at most. Both are read anew for every grant.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
@@ -20,6 +20,7 @@ use crate::errors::rpc_error;
 use crate::log::HostLogger;
 use crate::state::HostState;
 
+const HELD_TOO_LONG: &str = "heavy command slot hold limit exceeded";
 /// A grant is one flag.
 pub(crate) const SEND_MAX_BYTES: usize = 1024;
 
@@ -134,11 +135,15 @@ impl Granted {
     /// The answer of `AcquireHeavySlot`: `grant`, then nothing until the slot is taken away: the
     /// host stops, `lost` resolves or the slot was held for its limit. Dropping the stream gives it
     /// back too. A task of its own does all of this, so that a peer which reads nothing holds a
-    /// slot no longer than another.
+    /// slot no longer than another. A slot taken away before the grant is read is not granted: the
+    /// stream refuses with why it was taken.
     pub(crate) fn stream<T: Send + 'static>(self, grant: T, lost: Lost) -> BoxEventStream<T> {
         let Self { slot, most } = self;
         let (kept, gone) = oneshot::channel::<()>();
         let (released, ended) = oneshot::channel::<()>();
+        // Why the slot was taken away, set before it is free for another.
+        let taken = Arc::new(OnceLock::new());
+        let why = Arc::clone(&taken);
         let mut stops = slot.0.state.stream_end_rx();
         let logger = Arc::clone(&slot.0.logger);
         tokio::spawn(async move {
@@ -151,23 +156,35 @@ impl Granted {
             let stopped = async move {
                 let _ = stops.wait_for(|stop| *stop).await;
             };
-            tokio::select! {
-                () = stopped => {}
-                _ = lost => {}
-                () = too_long => logger.log(LogLevel::Warn, "heavy command slot hold limit exceeded"),
-                _ = gone => {}
+            let refused = tokio::select! {
+                () = stopped => Some(stopping()),
+                refused = lost => Some(refused),
+                () = too_long => {
+                    logger.log(LogLevel::Warn, HELD_TOO_LONG);
+                    Some(rpc_error(&Error::new(Code::Unavailable, HELD_TOO_LONG)))
+                }
+                _ = gone => None,
+            };
+            if let Some(refused) = refused {
+                let _ = why.set(refused);
             }
             drop(slot);
             let _ = released.send(());
         });
-        Box::pin(stream::unfold((Some(grant), Some((ended, kept))), |(grant, holding)| async move {
-            if let Some(grant) = grant {
-                return Some((Ok(grant), (None, holding)));
+        Box::pin(stream::unfold((Some(grant), Some((ended, kept))), move |(grant, holding)| {
+            let taken = Arc::clone(&taken);
+            async move {
+                if let Some(grant) = grant {
+                    return Some(match taken.get() {
+                        Some(refused) => (Err(RpcError::clone(refused)), (None, None)),
+                        None => (Ok(grant), (None, holding)),
+                    });
+                }
+                let (ended, kept) = holding?;
+                let _ = ended.await;
+                drop(kept);
+                None
             }
-            let (ended, kept) = holding?;
-            let _ = ended.await;
-            drop(kept);
-            None
         }))
     }
 }

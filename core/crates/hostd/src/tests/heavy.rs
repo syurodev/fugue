@@ -152,10 +152,49 @@ async fn a_slot_is_given_back_at_its_limit_though_nobody_reads_the_stream() {
     assert_eq!(under.slots.held(), 1);
     tokio::time::sleep(Duration::from_secs(2)).await;
     until_held(&under.slots, 0).await;
-    assert!(soon(stream.next()).await.unwrap().is_ok());
-    assert!(soon(stream.next()).await.is_none(), "the client is not told that its slot is gone");
+    // The slot is another's to take: a grant read only now would be false.
+    let refused = soon(stream.next()).await.unwrap().err().unwrap();
+    assert_eq!(refused.code(), ErrorCode::Unavailable);
+    assert!(soon(stream.next()).await.is_none());
     let log = std::fs::read_to_string(under.logger.path()).unwrap();
     assert!(log.contains("heavy command slot hold limit exceeded"), "{log}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_client_that_has_its_grant_is_told_that_the_limit_took_its_slot() {
+    let under = under(1, 60);
+    let mut stream = take(&under.slots).await.stream((), never_lost());
+    assert!(soon(stream.next()).await.unwrap().is_ok());
+    tokio::time::sleep(Duration::from_secs(61)).await;
+    assert!(soon(stream.next()).await.is_none());
+    assert_eq!(under.slots.held(), 0);
+}
+
+#[tokio::test]
+async fn a_slot_lost_before_its_grant_is_read_is_not_granted() {
+    let under = under(1, 0);
+    let (lose, lost) = oneshot::channel::<()>();
+    let lost: Lost = async move {
+        let _ = lost.await;
+        rpc_error(&Error::new(Code::PermissionDenied, "gone"))
+    }
+    .boxed();
+    let mut unread = take(&under.slots).await.stream((), lost);
+    lose.send(()).unwrap();
+    until_held(&under.slots, 0).await;
+    let _next = take(&under.slots).await;
+    assert_eq!(soon(unread.next()).await.unwrap().err().unwrap().code(), ErrorCode::PermissionDenied);
+    assert!(soon(unread.next()).await.is_none());
+}
+
+#[tokio::test]
+async fn a_slot_the_end_of_the_host_took_before_its_grant_is_read_is_not_granted() {
+    let under = under(1, 0);
+    let mut unread = take(&under.slots).await.stream((), never_lost());
+    under.slots.state.trigger_shutdown(false, "shutdown");
+    until_held(&under.slots, 0).await;
+    assert_eq!(soon(unread.next()).await.unwrap().err().unwrap().code(), ErrorCode::Unavailable);
+    assert!(soon(unread.next()).await.is_none());
 }
 
 #[tokio::test(start_paused = true)]
