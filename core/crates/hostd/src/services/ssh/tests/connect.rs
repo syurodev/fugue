@@ -198,6 +198,7 @@ async fn a_key_file_is_read_at_each_attempt() {
     fs::remove_file(fx.dir.join("home/.ssh/id")).unwrap();
     assert_eq!(fx.test(&config).await.failure(), (Step::Auth, Hop::Target, Code::SSHKeyFileNotFound));
     // A FIFO with no writer must not hold the host.
+    #[allow(clippy::disallowed_methods)]
     let made = std::process::Command::new("mkfifo").arg(fx.dir.join("home/.ssh/id")).status().unwrap();
     assert!(made.success());
     assert_eq!(fx.test(&config).await.failure(), (Step::Auth, Hop::Target, Code::SSHKeyFileInvalid));
