@@ -196,8 +196,8 @@ func assertNewerSchema(t *testing.T) {
 }
 
 // assertDefaultDataDir starts each host with no data directory named: both
-// create <user config dir>/Fugue, private. On macOS the Go host takes the
-// directory under HOME and fugue-hostd still honours XDG_CONFIG_HOME.
+// create <user config dir>/Fugue, private. On macOS that is the directory under
+// HOME, whatever XDG_CONFIG_HOME says.
 func assertDefaultDataDir(t *testing.T) {
 	t.Helper()
 	for _, kind := range []string{probeGoHost, probeRustHost} {
@@ -210,7 +210,7 @@ func assertDefaultDataDir(t *testing.T) {
 				return strings.HasPrefix(entry, config.EnvDataDir+"=")
 			})
 			dataDir := filepath.Join(configHome, "Fugue")
-			if runtime.GOOS == "darwin" && kind == probeGoHost {
+			if runtime.GOOS == "darwin" {
 				dataDir = filepath.Join(home, "Library", "Application Support", "Fugue")
 				// A real home has it; the host creates its own directory only.
 				if err := os.MkdirAll(filepath.Dir(dataDir), 0o700); err != nil {
