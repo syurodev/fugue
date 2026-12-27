@@ -32,7 +32,10 @@ impl ComposerState {
             // What changed is read at once; the topic's signal would come anyway, a moment later.
             Ok(()) if self.target == Target::Session(session_id.to_owned()) => effect.commands = self.signal(),
             Ok(()) => {}
-            Err(failure) => self.error = Some((session_id.to_owned(), without_message(&failure.code).to_owned())),
+            Err(failure) => {
+                self.said = None;
+                self.error = Some((session_id.to_owned(), without_message(&failure.code).to_owned()));
+            }
         }
         effect
     }

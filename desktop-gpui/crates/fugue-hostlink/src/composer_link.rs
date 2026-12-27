@@ -251,7 +251,7 @@ fn reply(updates: &Updates, update: ComposerUpdate) {
     updates.send(Update::Composer(update));
 }
 
-/// The host's own sentence for a refused resume or close, sent just before the write's answer so the store has it when the
+/// The host's own sentence for a refused write (resume, close, send, steer, queued prompt, or a change of mode, model or effort), sent just before the write's answer so the store has it when the
 /// failure is applied. Nothing is sent when the host gave none (the client then words the code).
 pub(crate) fn refusal_line<T>(updates: &Updates, session_id: &str, result: &Result<T, LinkError>) {
     if let Err(LinkError::Refused(host)) = result {
@@ -297,16 +297,19 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
                 reply(&updates, ComposerUpdate::Started { workspace_id, result, requester });
             }
             ComposerCommand::Send { command_id, session_id, text, files } => {
-                let result = client.send(&command_id, &session_id, text, files).await.map_err(failed);
-                reply(&updates, ComposerUpdate::Written { op: Write::Send, session_id, result });
+                let result = client.send(&command_id, &session_id, text, files).await;
+                refusal_line(&updates, &session_id, &result);
+                reply(&updates, ComposerUpdate::Written { op: Write::Send, session_id, result: result.map_err(failed) });
             }
             ComposerCommand::Steer { command_id, session_id, text, files } => {
-                let result = client.steer(&command_id, &session_id, text, files).await.map_err(failed);
-                reply(&updates, ComposerUpdate::Written { op: Write::Steer, session_id, result });
+                let result = client.steer(&command_id, &session_id, text, files).await;
+                refusal_line(&updates, &session_id, &result);
+                reply(&updates, ComposerUpdate::Written { op: Write::Steer, session_id, result: result.map_err(failed) });
             }
             ComposerCommand::QueuePrompt { command_id, session_id, text, files } => {
-                let result = client.queue_prompt(&command_id, &session_id, text, files).await.map_err(failed);
-                reply(&updates, ComposerUpdate::Written { op: Write::QueuePrompt, session_id, result });
+                let result = client.queue_prompt(&command_id, &session_id, text, files).await;
+                refusal_line(&updates, &session_id, &result);
+                reply(&updates, ComposerUpdate::Written { op: Write::QueuePrompt, session_id, result: result.map_err(failed) });
             }
             ComposerCommand::CancelPrompts { command_id, session_id, prompt_id } => {
                 let result = client.cancel_queued_prompts(&command_id, &session_id, &prompt_id).await.map_err(failed);
@@ -346,20 +349,27 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
                 reply(&updates, ComposerUpdate::Written { op: Write::Close, session_id, result: result.map_err(failed) });
             }
             ComposerCommand::SetMode { command_id, session_id, mode } => {
-                let result = client.set_mode(&command_id, &session_id, &mode).await.map_err(failed);
-                reply(&updates, ComposerUpdate::Written { op: Write::SetMode, session_id, result });
+                let result = client.set_mode(&command_id, &session_id, &mode).await;
+                refusal_line(&updates, &session_id, &result);
+                reply(&updates, ComposerUpdate::Written { op: Write::SetMode, session_id, result: result.map_err(failed) });
             }
             ComposerCommand::SetModel { command_id, session_id, model } => {
-                let result = client.set_model(&command_id, &session_id, &model).await.map_err(failed);
-                reply(&updates, ComposerUpdate::Written { op: Write::SetModel, session_id, result });
+                let result = client.set_model(&command_id, &session_id, &model).await;
+                refusal_line(&updates, &session_id, &result);
+                reply(&updates, ComposerUpdate::Written { op: Write::SetModel, session_id, result: result.map_err(failed) });
             }
             ComposerCommand::SetEffort { command_id, session_id, effort } => {
-                let result = client.set_effort(&command_id, &session_id, &effort).await.map_err(failed);
-                reply(&updates, ComposerUpdate::Written { op: Write::SetEffort, session_id, result });
+                let result = client.set_effort(&command_id, &session_id, &effort).await;
+                refusal_line(&updates, &session_id, &result);
+                reply(&updates, ComposerUpdate::Written { op: Write::SetEffort, session_id, result: result.map_err(failed) });
             }
         }
     });
 }
+
+#[cfg(test)]
+#[path = "composer_link_refusal_tests.rs"]
+mod refusal_tests;
 
 #[cfg(test)]
 #[path = "composer_link_tests.rs"]
