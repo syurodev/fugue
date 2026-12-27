@@ -265,8 +265,8 @@ fn a_variable_moves_the_places_that_are_protected() {
 async fn the_running_host_keeps_out_its_own_directories_and_hears_its_environment() {
     let host = Host::start().await;
     let env = HashMap::from([(ENV_DATA_DIR, "/d"), (ENV_RUNTIME_DIR, "/run/u")]);
-    let cfg = Config::from_env(|key| env.get(key).map(|value| (*value).to_owned())).unwrap();
-    let built = host::setup(&cfg, Path::new("/d"), Path::new("/s/fugue.sock"), &host.snapshots.logger).unwrap();
+    let cfg = Config::from_env(|key| env.get(key).map(Into::into)).unwrap();
+    let built = host::setup(&cfg, Path::new("/d"), Path::new("/s/fugue.sock"), &host.snapshots.logger, &host.state).unwrap();
     let own = ["/run/u/fugue", "/s"].iter().all(|dir| built.private_dirs.contains(&PathBuf::from(dir)));
     // The environment is not printed: it can hold secrets.
     assert!(own && built.vars == std::env::vars_os().collect::<Vec<_>>(), "{:?}", built.private_dirs);

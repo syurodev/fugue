@@ -34,6 +34,7 @@ use fugue_proto::generated::fugue::workitems::v1 as pb;
 use fugue_rpc::RpcRouter;
 use fugue_vault::Vault;
 use fugue_workitems::{Parts, RootCheck, RootChecker, WorkItems};
+use tokio_util::task::TaskTracker;
 
 use crate::services::transcript::{Committed, Masker, Transcripts};
 use crate::services::workspace::WorkspaceHost;
@@ -47,6 +48,8 @@ pub(crate) struct WorkItemHost {
     /// Says whether it locked while an answer was made.
     vault: Vault,
     creates: create::Creates,
+    /// The host waits for these before it closes the store.
+    tasks: TaskTracker,
     prs: refresh::Refresher,
     observer: Arc<observer::Observer>,
 }
@@ -86,6 +89,7 @@ fn assemble(core: &Core, env: &[(OsString, OsString)], clock: Arc<dyn Clock>, li
         transcripts: Arc::clone(&core.transcripts),
         vault: core.vault.clone(),
         creates: create::Creates::default(),
+        tasks: core.work_items.clone(),
         prs: refresh::Refresher::start(Arc::clone(&linker), gh, clock, limits.refresh),
         observer: Arc::new(observer::Observer::start(linker)),
     }

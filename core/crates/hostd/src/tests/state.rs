@@ -37,6 +37,23 @@ fn hello_lease_lifecycle_and_counts() {
 }
 
 #[test]
+fn what_is_first_in_a_drain_runs_before_the_server_hears_of_it_and_once() {
+    let (handle, stopping) = ShutdownHandle::new();
+    let state = HostState::for_test(handle);
+    let (ran, runs) = std::sync::mpsc::channel();
+    let early = ran.clone();
+    state.on_drain(move || early.send(stopping.borrow().is_none()).unwrap());
+
+    state.trigger_shutdown(false, "test");
+    state.trigger_shutdown(true, "test");
+    assert_eq!(runs.try_iter().collect::<Vec<_>>(), [true]);
+
+    // Registered too late: at once.
+    state.on_drain(move || ran.send(false).unwrap());
+    assert_eq!(runs.try_iter().collect::<Vec<_>>(), [false]);
+}
+
+#[test]
 fn the_session_principal_is_kept_apart_from_every_other() {
     let (handle, _rx) = ShutdownHandle::new();
     let state = HostState::for_test(handle);
@@ -68,11 +85,12 @@ fn the_session_principal_is_kept_apart_from_every_other() {
     }
     assert!(state.is_kept(session) && state.is_kept(client) && !state.is_kept(greeting) && !state.is_kept(silent));
     assert_eq!(state.client_counts().total, 1, "a session is no client");
+    state.release_conn(client);
+    assert!(state.stop_if_unused(&state.leases()), "a session alone keeps no host");
 
     state.release_conn(session);
     assert!(!state.is_kept(session));
     assert!(state.session_binding(session).is_err());
-    assert_eq!(state.client_counts().total, 1);
 }
 
 #[test]
@@ -109,4 +127,22 @@ fn a_hello_outliving_its_connection_leaves_no_lease() {
     assert_eq!(state.begin_hello(id).unwrap_err().code(), ErrorCode::Unavailable);
     assert!(state.require_leased(id).is_err());
     assert_eq!(state.client_counts().total, 0);
+}
+
+/// A release that comes the moment a hello gives up its lock. The count was published under that
+/// lock, so a watcher sees that a client came and went.
+#[test]
+fn a_release_right_after_a_hello_still_shows_as_a_change() {
+    let state = HostState::for_test(ShutdownHandle::new().0);
+    let leases = state.leases();
+    let conn = ConnectionId(1);
+    state.open_conn(conn);
+    state.begin_hello(conn).unwrap();
+    let next = Arc::clone(&state);
+    changed::AFTER.set(Some(Box::new(move || next.release_conn(conn))));
+
+    state.lease_hello(conn, ClientKind::Cli).unwrap();
+
+    assert_eq!(state.client_counts().total, 0, "the release did not run");
+    assert!(leases.has_changed().unwrap(), "a client came and went unseen");
 }

@@ -90,6 +90,12 @@ pub(crate) fn items(listing: &Listing) -> Vec<Item> {
     out
 }
 
+/// True for a tab with nothing to pick (its vendor is not served, not installed or signed out): there is no effort to
+/// set on it either. A group whose listing only failed still has rows.
+pub(crate) fn offers_nothing(group: &ModelGroup) -> bool {
+    !group.reason.is_empty() && group.rows.is_empty() && group.more.is_empty()
+}
+
 /// The next pickable row from `from` going `step` (1 or -1); `from` is `None` before the first arrow.
 pub(crate) fn step(items: &[Item], from: Option<usize>, step: isize) -> Option<usize> {
     let pickable: Vec<usize> = (0..items.len()).filter(|ix| items[*ix].pickable()).collect();
@@ -156,6 +162,17 @@ mod tests {
         let g = group("");
         assert_eq!(listing(&g, " OL ", None), ["old", "custom"]);
         assert_eq!(listing(&g, "zzz", None), ["none", "custom"]);
+    }
+
+    #[test]
+    fn only_a_tab_with_a_reason_and_no_row_offers_nothing() {
+        let mut g = group("Not served by this host yet");
+        assert!(!offers_nothing(&g), "a failed listing keeps its rows");
+        g.rows.clear();
+        g.more.clear();
+        assert!(offers_nothing(&g));
+        g.reason.clear();
+        assert!(!offers_nothing(&g), "a listing that runs has no row yet");
     }
 
     #[test]

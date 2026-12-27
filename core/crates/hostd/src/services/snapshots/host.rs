@@ -11,6 +11,7 @@ use super::{Setup, Snapshots, TURN_CAP};
 use crate::config::Config;
 use crate::log::HostLogger;
 use crate::services::workspace::WorkspaceHost;
+use crate::state::HostState;
 
 impl Snapshots {
     /// Has the workspaces answer a turn's baseline from here.
@@ -28,7 +29,13 @@ fn private_dirs(cfg: &Config, socket_path: &Path, runtime_dir: &Path) -> Vec<Pat
 }
 
 /// What the running host builds its turn snapshots from.
-pub(super) fn setup(cfg: &Config, data_dir: &Path, socket_path: &Path, logger: &Arc<HostLogger>) -> Result<Setup, String> {
+pub(super) fn setup(
+    cfg: &Config,
+    data_dir: &Path,
+    socket_path: &Path,
+    logger: &Arc<HostLogger>,
+    state: &Arc<HostState>,
+) -> Result<Setup, String> {
     let runtime_dir = cfg.runtime_dir_or_temp()?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
@@ -41,6 +48,7 @@ pub(super) fn setup(cfg: &Config, data_dir: &Path, socket_path: &Path, logger: &
         clock,
         ids,
         logger: Arc::clone(logger),
+        state: Arc::clone(state),
     })
 }
 
@@ -50,7 +58,8 @@ pub(crate) async fn for_host(
     data_dir: &Path,
     socket_path: &Path,
     logger: &Arc<HostLogger>,
+    state: &Arc<HostState>,
 ) -> Result<Arc<Snapshots>, String> {
-    let setup = setup(cfg, data_dir, socket_path, logger)?;
+    let setup = setup(cfg, data_dir, socket_path, logger, state)?;
     Snapshots::open(setup).await.map_err(|e| format!("open the turn snapshots: {e}"))
 }

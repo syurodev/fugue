@@ -221,6 +221,7 @@ impl Host {
             vendors,
             approvals,
             memory,
+            work_items: tokio_util::task::TaskTracker::new(),
         });
         let (router, work_items) = crate::services::router(&core, &app_state, &env).unwrap();
         let procedures = router.procedures().map(str::to_owned).collect();

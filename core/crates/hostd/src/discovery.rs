@@ -60,12 +60,19 @@ fn create_temp_file(data_dir: &Path, pid: u32) -> io::Result<(PathBuf, fs::File)
     Err(io::Error::new(io::ErrorKind::AlreadyExists, "failed to create unique host.json temp file"))
 }
 
-/// Removes `<data_dir>/host.json`; an absent file is not an error.
-pub fn remove_host_file(data_dir: &Path) -> io::Result<()> {
-    match fs::remove_file(host_file_path(data_dir)) {
-        Ok(()) => Ok(()),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(err) => Err(err),
+/// Removes `<data_dir>/host.json` if it announces the process `pid`: another host's stays. An
+/// absent file is not an error.
+pub fn remove_host_file_of(data_dir: &Path, pid: u32) -> io::Result<()> {
+    let path = host_file_path(data_dir);
+    let absent_is_done = |err: io::Error| if err.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(err) };
+    let payload = match fs::read(&path) {
+        Ok(payload) => payload,
+        Err(err) => return absent_is_done(err),
+    };
+    if serde_json::from_slice::<HostFile>(&payload).is_ok_and(|announced| announced.pid == pid) {
+        fs::remove_file(&path).or_else(absent_is_done)
+    } else {
+        Ok(())
     }
 }
 
@@ -95,9 +102,15 @@ mod tests {
         let decoded: HostFile = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(decoded, hf);
 
-        remove_host_file(&dir).unwrap();
-        remove_host_file(&dir).unwrap();
+        // Another host's file stays, and so does one that reads as nobody's.
+        remove_host_file_of(&dir, 4243).unwrap();
+        assert!(path.exists());
+        remove_host_file_of(&dir, 4242).unwrap();
         assert!(!path.exists());
+        remove_host_file_of(&dir, 4242).unwrap();
+        fs::write(&path, "half a fi").unwrap();
+        remove_host_file_of(&dir, 4242).unwrap();
+        assert!(path.exists());
         let _ = fs::remove_dir_all(&dir);
     }
 }

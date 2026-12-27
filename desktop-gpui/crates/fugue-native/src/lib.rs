@@ -24,7 +24,7 @@ pub use background::{background_marker_enabled, set_background_enabled, Backgrou
 pub use background_lock::{is_background_enabled, try_acquire_lock, BackgroundLock, LockError};
 pub use error::{Refusal, StartError};
 pub use executable::{resolve_host_binary, validate_executable, HostLocation};
-pub use host::{default_data_dir, start_in_background, Outcome};
+pub use host::{default_data_dir, rust_host_chosen, start_in_background, Outcome};
 pub use host_env::host_environment;
 pub use lifecycle::{ensure_host, Deps, Started, STARTUP_DEADLINE};
 pub use login_path::resolve_host_path;

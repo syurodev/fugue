@@ -88,6 +88,8 @@ async fn a_check_that_hangs_holds_no_composer_read_past_the_wait() {
     let draft = after_the_wait(host.service.draft_composer(&check, draft_of(&host)), &check.asked).await.unwrap();
     let claude = &draft.groups[0];
     assert!(claude.loading && claude.reason.is_empty(), "{claude:?}");
+    let unserved = draft.groups[1..].iter().map(|group| (group.reason.as_str(), group.rows.len())).collect::<Vec<_>>();
+    assert_eq!(unserved, [("Not served by this host yet", 0); 2], "{draft:?}");
 
     // The others answer as after a failed check.
     let state = after_the_wait(host.service.composer_state(&check, &session, None), &check.asked).await.unwrap();

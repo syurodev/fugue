@@ -41,7 +41,7 @@ fn screen(state: &LinkState, start: &StartState) -> Option<Screen> {
             return Some(Screen {
                 icon: Lucide::Loader,
                 title: "Starting the Fugue host",
-                lines: vec!["This takes a few seconds.".into()],
+                lines: vec![starting_line(fugue_native::rust_host_chosen()).into()],
                 retry: false,
             })
         }
@@ -54,7 +54,7 @@ fn screen(state: &LinkState, start: &StartState) -> Option<Screen> {
         LinkState::NotRunning => Screen {
             icon: Lucide::PlugZap,
             title: "The Fugue host is not running",
-            lines: vec!["Start it with `fugue serve`. It looks again every few seconds.".into()],
+            lines: not_running_lines(fugue_native::rust_host_chosen()),
             retry: true,
         },
         LinkState::Untrusted(why) => Screen {
@@ -85,6 +85,20 @@ fn screen(state: &LinkState, start: &StartState) -> Option<Screen> {
     })
 }
 
+fn starting_line(rust_host: bool) -> &'static str {
+    if rust_host {
+        "This takes a few seconds, or some minutes when the database is copied first."
+    } else {
+        "This takes a few seconds."
+    }
+}
+
+/// Retry starts the chosen host; the command is for someone who wants to run it in a terminal.
+fn not_running_lines(rust_host: bool) -> Vec<String> {
+    let command = if rust_host { "fugue-hostd serve" } else { "fugue serve" };
+    vec!["Retry starts it. Fugue also looks again every few seconds.".into(), format!("By hand: `{command}`.")]
+}
+
 fn capitalize(text: &str) -> String {
     let mut chars = text.chars();
     chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
@@ -93,7 +107,7 @@ fn capitalize(text: &str) -> String {
 impl AppFrame {
     /// The host's start as the app's one starter reports it; `Idle` in the demo, which starts nothing.
     fn start_state(&self, cx: &App) -> StartState {
-        self.starter.as_ref().map_or(StartState::Idle, |starter| starter.read(cx).state().clone())
+        self.starter.as_ref().map_or(StartState::Idle, |starter| starter.read(cx).state())
     }
 
     /// Retry: the starter starts the host again after a failed start, else connects again.

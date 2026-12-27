@@ -146,6 +146,8 @@ enum End {
     /// The token alone ends, as when the vendor exits.
     Revoked,
     Host,
+    /// No client is left, which a session is not: the host stops all the same.
+    Idle,
 }
 
 impl Rig {
@@ -154,13 +156,14 @@ impl Rig {
             End::Closed => assert!(self.host.service.close_command("close-1", &self.session).await.unwrap()),
             End::Revoked => self.host.service.tokens().revoke_session(&self.session),
             End::Host => self.served.state.trigger_shutdown(false, "shutdown"),
+            End::Idle => assert!(self.served.state.stop_if_unused(&self.served.state.leases()), "the session kept the host"),
         }
     }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_waiting_session_that_ends_is_refused_and_takes_nothing() {
-    for end in [End::Closed, End::Revoked, End::Host] {
+    for end in [End::Closed, End::Revoked, End::Host, End::Idle] {
         let rig = rig(1).await;
         // Not one of the host's streams: its end must not be what frees the slot.
         let _local = soon(rig.slots.acquire(&mut never_lost())).await.unwrap();
@@ -168,7 +171,7 @@ async fn a_waiting_session_that_ends_is_refused_and_takes_nothing() {
         assert!(poll!(&mut asked).is_pending(), "{end:?}");
         rig.end(end).await;
         let refused = refused(soon(asked).await);
-        let code = if matches!(end, End::Host) { ErrorCode::Unavailable } else { ErrorCode::PermissionDenied };
+        let code = if matches!(end, End::Host | End::Idle) { ErrorCode::Unavailable } else { ErrorCode::PermissionDenied };
         assert_eq!(refused.code(), code, "{end:?}");
         assert_eq!(rig.slots.held(), 1, "{end:?}");
         rig.host.stop().await;
@@ -177,7 +180,7 @@ async fn a_waiting_session_that_ends_is_refused_and_takes_nothing() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_holding_session_that_ends_gives_its_slot_back() {
-    for end in [End::Closed, End::Revoked, End::Host] {
+    for end in [End::Closed, End::Revoked, End::Host, End::Idle] {
         let rig = rig(1).await;
         let mut stream = rig.asked().await.unwrap();
         granted(&mut stream).await;

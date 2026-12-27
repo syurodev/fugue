@@ -376,6 +376,15 @@ tasks:
     cmds:
       - task: run
 
+  run:rust:
+    desc: As run, on the Rust host (FUG-629) - build fugue-hostd and fugue-mcp-bridge into bin/ and start the client, which starts fugue-hostd
+    cmds:
+      # A relative CARGO_TARGET_DIR is relative to core/ here, as for its cargo build.
+      - cd core && cargo build --release --locked -p fugue-hostd -p fugue-mcp-bridge
+      - cd core && mkdir -p ../bin && install -m 755 "${CARGO_TARGET_DIR:-target}/release/fugue-hostd" "${CARGO_TARGET_DIR:-target}/release/fugue-mcp-bridge" ../bin/
+      - task: gpui:build
+      - cd desktop-gpui && export SYNX_FUGUE_HOST_IMPL=rust && exec "${CARGO_TARGET_DIR:-target}/release/fugue-desktop-gpui" {{.CLI_ARGS}}
+
   desktop:test:
     desc: FROZEN (FUG-407, no CI runs it). Unit tests of the desktop app (Vitest, under Node, no window)
     dir: desktop

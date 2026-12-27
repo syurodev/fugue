@@ -142,6 +142,12 @@ impl Turns {
         }
     }
 
+    /// Asks the git commands under way to end and lets none start after, for a host that ends
+    /// without a close. It neither waits nor needs the runtime.
+    pub fn end_commands(&self) {
+        self.store.groups.end();
+    }
+
     fn pins(&self) -> std::sync::MutexGuard<'_, HashMap<String, Pin>> {
         self.pins.lock().unwrap_or_else(PoisonError::into_inner)
     }

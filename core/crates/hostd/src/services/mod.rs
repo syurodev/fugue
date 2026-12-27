@@ -7,6 +7,7 @@ use fugue_rpc::RpcRouter;
 use fugue_secretstore::SecretService;
 use fugue_storage::Store;
 use fugue_vault::Vault;
+use tokio_util::task::TaskTracker;
 
 use crate::events::EventHub;
 use crate::log::HostLogger;
@@ -73,4 +74,6 @@ pub(crate) struct Core {
     pub(crate) vendors: Arc<vendor::VendorSessions>,
     pub(crate) approvals: Arc<interaction::Approvals>,
     pub(crate) memory: Arc<memory::MemoryHost>,
+    /// The work item creates under way: each goes on without its caller.
+    pub(crate) work_items: TaskTracker,
 }
