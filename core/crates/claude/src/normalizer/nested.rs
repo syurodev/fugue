@@ -23,6 +23,11 @@ impl Normalizer {
         match frame.env.kind.as_str() {
             "assistant" => self.nested_assistant(frame, &parent, &mut observation),
             "user" => self.nested_user(frame, &parent, &mut observation),
+            // Held for a session that ends mid-block; a subagent's text is not shown while it streams.
+            "stream_event" => {
+                let turn = self.items.get(&parent).map(|item| item.turn_id.clone()).unwrap_or_default();
+                self.streamed(frame, &turn, &parent);
+            }
             _ => {}
         }
         observation

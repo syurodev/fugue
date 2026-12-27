@@ -130,8 +130,8 @@ fn item_event(kind: &str, item: &Item) -> Result<(), Error> {
 fn fields_of(kind: &str) -> Option<&'static [&'static str]> {
     Some(match kind {
         "user_message" => &["status"],
-        "assistant_message" => &["model", "task_id"],
-        "reasoning" => &["reasoning_state", "task_id"],
+        "assistant_message" => &["model", "status", "task_id"],
+        "reasoning" => &["reasoning_state", "status", "task_id"],
         "tool_call" => &["tool", "status", "exit_code", "duration_millis", "worker_id", "task_id", "resumes"],
         "file_change" => &["change_kind", "lines_added", "lines_removed", "task_id"],
         "approval" => &["request_kind", "decision", "decider", "receipt"],
@@ -169,6 +169,8 @@ fn item_metadata(item: &Item) -> Result<(), Error> {
     require(item.kind != "turn_diff" || known(&TURN_DIFF_STATUSES), "invalid turn diff status")?;
     require(item.kind != "tool_call" || known(&TOOL_STATUSES), "invalid tool status")?;
     require(item.kind != "user_message" || known(&MESSAGE_STATUSES), "invalid message status")?;
+    // The Go store sets no status on these and reads none.
+    require(!matches!(item.kind.as_str(), "assistant_message" | "reasoning") || known(&["cut_off"]), "invalid answer status")?;
     require(metadata.original_content_bytes >= 0 && metadata.original_raw_bytes >= 0, "original bytes cannot be negative")?;
     require(
         metadata.content_truncated == (metadata.original_content_bytes > 0),

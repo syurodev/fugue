@@ -70,9 +70,10 @@ records! {
     UserMessageMetadata { origin: String, status: String }
     UserMessageContent { text: String, attachments: Vec<String> }
     /// `task_id` links a subagent's child item to its subagent item, here and below.
-    AssistantMessageMetadata { model_id: String, task_id: String }
+    /// `cut_off`: the answer ended before it was finished, here and on a thought.
+    AssistantMessageMetadata { model_id: String, task_id: String, cut_off: bool }
     AssistantMessageContent { text: String }
-    ReasoningMetadata { status: String, task_id: String }
+    ReasoningMetadata { status: String, task_id: String, cut_off: bool }
     ReasoningContent { text: String }
     /// `duration` is in nanoseconds; `resumes` is the ended subagent item this call brought back.
     ToolCallMetadata {
@@ -201,8 +202,8 @@ macro_rules! plain_debug {
 
 plain_debug!(
     UserMessageMetadata { origin, status }
-    AssistantMessageMetadata { model_id, task_id }
-    ReasoningMetadata { status, task_id }
+    AssistantMessageMetadata { model_id, task_id, cut_off }
+    ReasoningMetadata { status, task_id, cut_off }
     ToolCallMetadata { tool_name, status, exit_code, duration, worker_id, task_id, resumes }
     FileChangeMetadata { change, added, removed, task_id }
     ApprovalMetadata { request_type, decision, decider }
@@ -253,6 +254,8 @@ pub struct Item {
     pub content: Option<Content>,
 }
 
+/// The stored status of an answer or a thought that was cut off.
+pub const MESSAGE_CUT_OFF: &str = "cut_off";
 /// A message steered into a turn that the vendor has not taken yet.
 pub const MESSAGE_WAITING: &str = "awaiting_vendor";
 /// A steered message the vendor cancelled or refused: it never takes it.

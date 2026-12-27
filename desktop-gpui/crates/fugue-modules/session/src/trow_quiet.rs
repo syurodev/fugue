@@ -191,6 +191,7 @@ pub fn reasoning(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
     };
     let mut q = Quiet::new(Lucide::Brain, label);
     q.running = spec.running;
+    q.chips = crate::trow_plan::chips(&spec.chips, &row.item_id, cx);
     if q.title.is_empty() {
         return None;
     }

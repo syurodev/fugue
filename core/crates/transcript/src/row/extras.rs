@@ -3,7 +3,7 @@
 use super::item::*;
 use super::labels::*;
 use super::project::ProjectOptions;
-use crate::item::{Kind, MESSAGE_DELIVERY_UNKNOWN, MESSAGE_NOT_DELIVERED, MESSAGE_WAITING};
+use crate::item::{Kind, MESSAGE_CUT_OFF, MESSAGE_DELIVERY_UNKNOWN, MESSAGE_NOT_DELIVERED, MESSAGE_WAITING};
 use crate::text::{opaque_debug, prefix};
 
 /// The most bytes of one plan step.
@@ -216,6 +216,9 @@ pub(crate) fn row_chips(item: &RowItem, options: &ProjectOptions) -> Vec<RowChip
         (Kind::UserMessage, MESSAGE_NOT_DELIVERED) => Some(("not_delivered", "Not delivered", "Claude did not get this message.")),
         (Kind::UserMessage, MESSAGE_DELIVERY_UNKNOWN) => {
             Some(("not_delivered", "Maybe not delivered", "Claude may not have got this message."))
+        }
+        (Kind::AssistantMessage | Kind::Reasoning, MESSAGE_CUT_OFF) => {
+            Some(("cut_off", "Cut off", "The session ended before this was finished."))
         }
         _ => None,
     };

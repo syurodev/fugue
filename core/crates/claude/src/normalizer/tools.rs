@@ -115,15 +115,17 @@ impl Normalizer {
         let task_id = task_id.to_owned();
         let (metadata, content) = match kind {
             Kind2::Text => (
-                Metadata::AssistantMessage(AssistantMessageMetadata { model_id: message.model.clone(), task_id }),
+                Metadata::AssistantMessage(AssistantMessageMetadata { model_id: message.model.clone(), task_id, cut_off: false }),
                 Content::AssistantMessage(AssistantMessageContent { text: block.text.clone() }),
             ),
             Kind2::Thinking => (
-                Metadata::Reasoning(ReasoningMetadata { status: "plain".to_owned(), task_id }),
+                Metadata::Reasoning(ReasoningMetadata { status: "plain".to_owned(), task_id, cut_off: false }),
                 Content::Reasoning(ReasoningContent { text: block.thinking.clone() }),
             ),
         };
-        self.item(text_item_id(&message.id, kind, ordinal), self.current_turn(), message.id.clone(), metadata, content)
+        let id = text_item_id(&message.id, kind, ordinal);
+        self.streams.delivered(&id);
+        self.item(id, self.current_turn(), message.id.clone(), metadata, content)
     }
 
     /// Without a usable tool_use id no update could ever match, so the event becomes a notice.
