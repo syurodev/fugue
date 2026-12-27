@@ -56,5 +56,5 @@ Chưa gán mã Pantone.
 
 - Chưa tra trùng nhãn hiệu. Cần làm trước khi công bố.
 - "by SynX" chưa có trong file logo.
-- Icon chưa gắn vào bản build của app.
+- App đã đặt icon cho cửa sổ (X11) và app id `fugue-desktop`. Chưa có gói cài đặt (file `.desktop` trên Linux, `.icns` trên macOS), nên dock trên Wayland và macOS chưa hiện icon.
 - Chưa có chuyển động.

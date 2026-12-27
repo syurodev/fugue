@@ -24,6 +24,17 @@ FUG-380 (transcript and composer):
 
 The Electron goldens it reproduces are `desktop/e2e/shots/app-frame-dark.png` and `app-frame-light.png`.
 
+## Logo (FUG-681)
+
+`brand/` at the repository root is the only source; the client embeds its files by path, so a change there is not a
+change the `gpui` job's path filter sees.
+
+- Every window is opened with `window_identity::open` (`fugue-app`): app id `fugue-desktop`, which is the name a Linux
+  `.desktop` file must have, and the icon `brand/web/icon-192.png`. GPUI gives the image to X11 only; a Wayland shell
+  takes it from that `.desktop` file, which nothing here installs yet (a package installs `brand/app-icon/linux/`).
+- The mark (`ui_kit::brand_mark`) is on the vault's create and unlock cards and on the Starting and Connecting screens.
+  Error screens keep their status icons.
+
 ## Slot grid (FUG-429)
 
 The frame's slots are a grid of up to 3 columns with up to 2 rows each. The state is `fugue_store::GridModel` (pure,

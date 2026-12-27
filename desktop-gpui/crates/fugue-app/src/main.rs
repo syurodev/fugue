@@ -70,6 +70,7 @@ mod theme;
 mod title_bar;
 #[cfg(test)]
 mod window_border_tests;
+mod window_identity;
 mod zoom;
 
 use std::cell::RefCell;
