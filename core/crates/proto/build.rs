@@ -6,6 +6,8 @@ use std::path::PathBuf;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=build.rs");
+    // The generator reads it. It says so itself only with its directives on, see below.
+    println!("cargo:rerun-if-env-changed=BUFFA_ELEMENT_MEMORY_LIMIT");
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
     let proto_root = manifest_dir.join("../../../proto");
     let proto_files = [
@@ -47,6 +49,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .includes(&[proto_root])
         .descriptor_set(&fds_path)
         .include_file("_connectrpc.rs")
+        // It would have cargo watch the descriptor set written above, which is always newer than
+        // this run, and so build this crate and its users again every time (FUG-680). The
+        // directives above name what is read.
+        .emit_rerun_directives(false)
         .compile()?;
 
     Ok(())

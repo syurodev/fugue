@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -153,8 +156,41 @@ func TestRustContractDetachedProcessDoesNotOutliveTheHost(t *testing.T) {
 	})
 }
 
-// What one of the host's own commands detaches, a gh here, is not a vendor's: it
-// outlives the command and the host.
+// contractDetachOwn is the gh of the test below. It leaves a program running that
+// no read of the process table can find under the gh: it moves to the group of
+// its parent, the host's, and starts the program as a child of that parent. So
+// neither a group nor a parent links the two at any moment. Behind a double fork
+// there is a moment in which a read finds them linked, and the stop of the command
+// then ends the program (FUG-680).
+func contractDetachOwn(published string) {
+	if err := detachOwn(published); err != nil {
+		os.Exit(1)
+	}
+}
+
+func detachOwn(published string) error {
+	group, err := syscall.Getpgid(os.Getppid())
+	if err != nil {
+		return fmt.Errorf("read the group of the parent: %w", err)
+	}
+	if err := syscall.Setpgid(0, group); err != nil {
+		return fmt.Errorf("join the group of the parent: %w", err)
+	}
+	program := exec.CommandContext(context.Background(), "/bin/sleep", "120")
+	program.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_PARENT, Setsid: true}
+	if err := program.Start(); err != nil {
+		return fmt.Errorf("start the program: %w", err)
+	}
+	number := strconv.Itoa(program.Process.Pid) + "\n"
+	if err := os.WriteFile(filepath.Clean(published), []byte(number), 0o600); err != nil { // #nosec G703 -- the test below names the file
+		return fmt.Errorf("publish the program: %w", err)
+	}
+	return nil
+}
+
+// What one of the host's own commands detaches, a gh here, is not a vendor's: the
+// host's end leaves it running. What the end of the command itself leaves is in
+// the process crate's tests.
 func TestRustContractDetachedProcessOfGhOutlivesTheHost(t *testing.T) {
 	t.Parallel()
 	coreBinary(t, "fugue-hostd")
@@ -162,17 +198,21 @@ func TestRustContractDetachedProcessOfGhOutlivesTheHost(t *testing.T) {
 	seedTracker(t, s.dataDir)
 	home := filepath.Dir(s.dataDir)
 	const published = "gh-orphan"
-	script := "#!/bin/sh\n(/usr/bin/setsid /bin/sleep 120 </dev/null >/dev/null 2>&1 & echo $! >'" +
-		filepath.Join(home, published) + "')\n"
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("find the test binary: %v", err)
+	}
+	// The host runs gh several times: one program is enough. The race detector
+	// would hold each exit for a second.
+	number := filepath.Join(home, published)
+	script := "#!/bin/sh\n[ -e '" + number + "' ] || GORACE=atexit_sleep_ms=0 exec '" +
+		exe + "' " + contractDetachOwnArg + " '" + number + "'\n"
 	testutil.WriteExecutable(t, filepath.Join(home, "b", "gh"), []byte(script))
 
 	p := spawnHost(t, probeRustHost, s)
 	refreshOneItem(t, p, s)
 	pid := publishedPID(t, s, published)
 	endWithTheTest(t, pid)
-	if !runs(pid) {
-		t.Fatal("the end of the command reached what it detached")
-	}
 	terminateCleanly(t, p)
 	if !runs(pid) {
 		t.Error("the host's end reached what its own command detached")

@@ -15,6 +15,9 @@ use rustix::process::{getpgid, kill_process, Pid, Signal};
 use tokio::sync::{Mutex, MutexGuard};
 use tokio_util::sync::CancellationToken;
 
+#[path = "adopt/reading.rs"]
+mod reading;
+
 /// A forced exit kills everything this process adopted, so the tests take turns.
 async fn adopting() -> (MutexGuard<'static, ()>, ProcessHost) {
     static TURN: Mutex<()> = Mutex::const_new(());
@@ -108,24 +111,48 @@ async fn a_double_forked_child_is_refused_and_dies_with_its_session() {
     let (process, _lines, orphan) = detaching(&host, "sleep 600").await;
     assert!(host.owns_pid(orphan.pid).unwrap(), "no client");
     assert!(!process.owns_pid(orphan.pid).unwrap(), "and not let in as a member of its session");
-    program_started(orphan.pid, "sleep").await;
-    let environ = std::fs::read(format!("/proc/{}/environ", orphan.pid)).unwrap();
-    assert!(!String::from_utf8_lossy(&environ).contains("FUGUE_OWN_ID"), "a vendor's run carries no mark of the host's own");
+    let environ = program_started(orphan.pid, "sleep").await;
+    assert!(environ.contains("FUGUE_SPAWN_ID=") && !environ.contains("FUGUE_OWN_ID"), "a vendor's run carries its mark only");
     process.stop(&CancellationToken::new()).await;
     until("the orphan to end with its session", || !running(orphan.pid)).await;
 }
 
-/// Until it has started its program, `pid` is still the shell that forked it.
-async fn program_started(pid: i32, name: &str) {
+/// Until it has started its program, `pid` is still the shell that forked it, and a program has
+/// its name before it has its environment. Gives that environment.
+async fn program_started(pid: i32, name: &str) -> String {
     let (comm, name) = (format!("/proc/{pid}/comm"), format!("{name}\n"));
-    until("the program to be started", || std::fs::read_to_string(&comm).is_ok_and(|held| held == name)).await;
+    let mut environ = Vec::new();
+    until("the program to be started", || {
+        if std::fs::read_to_string(&comm).is_ok_and(|held| held == name) {
+            environ = std::fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
+        }
+        !environ.is_empty()
+    })
+    .await;
+    String::from_utf8_lossy(&environ).into_owned()
 }
 
-/// Its environment, once it holds nothing: until `env` has started the program it still carries
-/// the vendor's.
+/// Its environment, once `env` has started the `sleep` and it holds nothing. Until then it still
+/// carries the vendor's, and a read while a program starts is empty too.
 async fn cleared(pid: i32) {
-    let environ = format!("/proc/{pid}/environ");
-    until("the environment to be cleared", || std::fs::read(&environ).is_ok_and(|held| held.is_empty())).await;
+    let (comm, environ) = (format!("/proc/{pid}/comm"), format!("/proc/{pid}/environ"));
+    until("the environment to be cleared", || {
+        std::fs::read_to_string(&comm).is_ok_and(|held| held == "sleep\n") && std::fs::read(&environ).is_ok_and(|held| held.is_empty())
+    })
+    .await;
+}
+
+/// The first child of `parent`, once it has one.
+async fn child_of(parent: i32) -> Orphan {
+    let mut found = None;
+    until("its child", || {
+        let pids = std::fs::read_dir("/proc").unwrap().filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok());
+        found = pids.into_iter().find(|pid| stat(*pid).is_ok_and(|now| now.ppid == parent));
+        found.is_some()
+    })
+    .await;
+    let pid = found.unwrap();
+    Orphan { pid, start: stat(pid).unwrap().start }
 }
 
 #[tokio::test]
@@ -147,9 +174,7 @@ async fn one_that_cleared_its_environment_is_refused_and_dies_on_a_forced_exit()
 async fn what_a_hosts_own_command_leaves_is_refused_and_left_running() {
     let (_turn, host) = adopting().await;
     let (process, _lines, orphan) = detaching_of(&host, "sleep 600", false).await;
-    program_started(orphan.pid, "sleep").await;
-    let environ = std::fs::read(format!("/proc/{}/environ", orphan.pid)).unwrap();
-    let environ = String::from_utf8_lossy(&environ);
+    let environ = program_started(orphan.pid, "sleep").await;
     assert!(environ.contains("FUGUE_OWN_ID=") && !environ.contains("FUGUE_SPAWN_ID"));
     process.stop(&CancellationToken::new()).await;
     assert!(running(orphan.pid));
@@ -196,15 +221,7 @@ async fn a_forged_mark_of_the_hosts_own_outlives_an_exit() {
 async fn an_exit_kills_also_what_a_killed_process_leaves_behind() {
     let (_turn, host) = adopting().await;
     let (process, _lines, orphan) = detaching(&host, "/bin/sh -c 'env -i /bin/sleep 600 & wait'").await;
-    let mut found = None;
-    until("its child", || {
-        let pids = std::fs::read_dir("/proc").unwrap().filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok());
-        found = pids.into_iter().find(|pid| stat(*pid).is_ok_and(|now| now.ppid == orphan.pid));
-        found.is_some()
-    })
-    .await;
-    let child = found.unwrap();
-    let child = Orphan { pid: child, start: stat(child).unwrap().start };
+    let child = child_of(orphan.pid).await;
     cleared(child.pid).await;
     assert!(fugue_process::kill_adopted());
     until("both to die", || !running(orphan.pid) && !running(child.pid)).await;
