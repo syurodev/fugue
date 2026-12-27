@@ -3,14 +3,14 @@
 //! would be copied in full for every further delta.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, Weak};
 
 use fugue_transcript::Kind;
 use fugue_vendor_contract::{Events, Observation, Partial};
 use futures::future::BoxFuture;
 use tokio::sync::mpsc;
 
-use super::shared::Shared;
+use super::shared::{lock, Shared};
 use super::start::begin_stop;
 
 /// Live texts put together at once; the normalizer streams no more blocks than this.
@@ -69,6 +69,8 @@ impl Cursor {
 pub struct ClaudeEvents {
     receiver: mpsc::Receiver<Queued>,
     live: HashMap<String, Arc<String>>,
+    /// What the end of the stream settled.
+    last: Arc<Mutex<Option<Observation>>>,
     session: Weak<Shared>,
 }
 
@@ -81,13 +83,13 @@ impl Drop for ClaudeEvents {
 }
 
 impl ClaudeEvents {
-    pub(super) fn new(receiver: mpsc::Receiver<Queued>, session: Weak<Shared>) -> Self {
-        Self { receiver, live: HashMap::new(), session }
+    pub(super) fn new(receiver: mpsc::Receiver<Queued>, session: &Arc<Shared>) -> Self {
+        Self { receiver, live: HashMap::new(), last: Arc::clone(&session.last), session: Arc::downgrade(session) }
     }
 
     /// The next observation. Drop its `partial` before the next call, or the live text is copied.
     pub async fn recv(&mut self) -> Option<Observation> {
-        let Queued { mut observation, delta } = self.receiver.recv().await?;
+        let Some(Queued { mut observation, delta }) = self.receiver.recv().await else { return lock(&self.last).take() };
         if let Some(delta) = delta {
             if !self.live.contains_key(&delta.item_id) && self.live.len() >= MAX_LIVE {
                 self.live.clear();
@@ -111,5 +113,9 @@ impl ClaudeEvents {
 impl Events for ClaudeEvents {
     fn next(&mut self) -> BoxFuture<'_, Option<Observation>> {
         Box::pin(self.recv())
+    }
+
+    fn forget_text(&mut self) {
+        self.live.clear();
     }
 }

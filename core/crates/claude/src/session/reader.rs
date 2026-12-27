@@ -41,8 +41,10 @@ pub(super) async fn run(shared: Arc<Shared>, mut lines: LineReader<OutputPipe>, 
             Err(end) => break end,
         };
         if shared.closing.is_cancelled() {
-            // Of a closing session only the answer to its stop's interrupt is looked for.
+            // Of a closing session only the answer to its stop's interrupt is looked for, and what completes a block
+            // that is open.
             note_stop_answer(&shared, &line);
+            lock(&shared.normalizer).normalize_closing(&line);
             continue;
         }
         // A line that is no frame is dropped; the stream goes on.
@@ -83,8 +85,9 @@ pub(super) async fn run(shared: Arc<Shared>, mut lines: LineReader<OutputPipe>, 
         normalizer.close();
         normalizer.finish()
     };
-    if let Some(queued) = cursor.queue(observation) {
-        shared.publish(queued).await;
+    // Beside the queue, which a closing session does not wait for: the cut-off answer must not be lost with it.
+    if observation != Observation::default() {
+        *lock(&shared.last) = Some(observation);
     }
     lock(&shared.events).take();
     // The rest of an unreadable stream means nothing: the stop order ends it, while it is read to

@@ -256,6 +256,10 @@ impl Session for ClaudeSession {
         Arc::clone(&self.shared) as Arc<dyn PeerOwner>
     }
 
+    fn hold_text(&self, hold: bool) {
+        lock(&self.shared.normalizer).hold_text(hold);
+    }
+
     fn take_events(&self) -> Option<Box<dyn Events>> {
         self.events().map(|events| Box::new(events) as Box<dyn Events>)
     }

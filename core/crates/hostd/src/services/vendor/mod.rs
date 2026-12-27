@@ -20,6 +20,7 @@ mod controls;
 mod decided;
 mod deliver;
 mod dirs;
+mod drain;
 mod failure;
 mod finish;
 mod journal;

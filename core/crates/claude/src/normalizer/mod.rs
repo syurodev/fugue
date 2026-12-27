@@ -5,6 +5,7 @@
 mod activity;
 mod answer;
 mod control;
+mod cut_off;
 pub(crate) mod grant;
 mod hooks;
 mod inbound;
@@ -19,6 +20,7 @@ mod system;
 mod tools;
 mod user;
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -214,25 +216,35 @@ impl Normalizer {
     /// Maps one stream-json line. A line that is no JSON object, is over the frame limit or nests
     /// too deep is a protocol violation; anything else maps to an observation.
     pub fn normalize(&mut self, line: &[u8]) -> Result<Observation, Error> {
-        self.line += 1;
-        let refused = || Error::new(Code::InvalidArgument, format!("claude stream line {} is not JSON", self.line));
-        if line.len() > MAX_FRAME_SIZE {
-            return Err(refused());
-        }
-        let text = String::from_utf8_lossy(line);
-        if !crate::wire::depth_ok(&text) {
-            return Err(refused());
-        }
-        let frame = Obj::parse(&text).and_then(|body| Ok(Frame { env: Envelope::read(&body)?, body })).map_err(|_| refused())?;
+        let text = self.text_of(line)?;
+        let frame = Obj::parse(&text).and_then(|body| Ok(Frame { env: Envelope::read(&body)?, body })).map_err(|_| self.refused())?;
         let mut observation = if frame.env.parent_tool_use_id.is_empty() { self.top(&frame) } else { self.nested(&frame) };
         observation.ended_agents = std::mem::take(&mut self.subagents.ended);
         crate::redact::observation(self.redactor.as_ref(), &mut observation);
         Ok(observation)
     }
 
+    fn refused(&self) -> Error {
+        Error::new(Code::InvalidArgument, format!("claude stream line {} is not JSON", self.line))
+    }
+
+    /// The text of the next line, bounded in size and nesting.
+    fn text_of<'a>(&mut self, line: &'a [u8]) -> Result<Cow<'a, str>, Error> {
+        self.line += 1;
+        if line.len() > MAX_FRAME_SIZE {
+            return Err(self.refused());
+        }
+        let text = String::from_utf8_lossy(line);
+        if !crate::wire::depth_ok(&text) {
+            return Err(self.refused());
+        }
+        Ok(text)
+    }
+
     /// Called once when the stream ends: what was still open is settled.
     pub fn finish(&mut self) -> Observation {
         let mut observation = Observation { records: self.abandoned_hooks(), ..Observation::default() };
+        observation.records.extend(self.cut_off_records());
         self.pending_hooks.clear();
         observation.updates = self.abandoned_compaction();
         observation.updates.extend(self.abandoned_subagents());

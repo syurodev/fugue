@@ -10,7 +10,7 @@ use fugue_platform::ids::IdGenerator;
 use fugue_platform::redact::Secret;
 use fugue_process::{Process, StopProof};
 use fugue_transcript::Redactor;
-use fugue_vendor_contract::{session_closed, ControlResponse};
+use fugue_vendor_contract::{session_closed, ControlResponse, Observation};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
@@ -162,6 +162,8 @@ pub(super) struct Shared {
     pub(super) titler: Mutex<Titler>,
     /// `None` once the stream ended, which ends the events.
     pub(super) events: Mutex<Option<mpsc::Sender<Queued>>>,
+    /// What the end of the stream settled, told after the queued observations.
+    pub(super) last: Arc<Mutex<Option<Observation>>>,
     /// Cancelled when the session is closing: every wait ends.
     pub(super) closing: CancellationToken,
     pub(super) reader_done: CancellationToken,
@@ -202,6 +204,7 @@ impl Shared {
             state: Mutex::new(state),
             titler: Mutex::new(titler),
             events: Mutex::new(Some(events)),
+            last: Arc::default(),
             closing: CancellationToken::new(),
             reader_done: CancellationToken::new(),
             stopped: CancellationToken::new(),

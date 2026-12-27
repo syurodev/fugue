@@ -732,6 +732,15 @@ Differences from the Go host:
   is `awaiting_vendor` and drawn last until then, is `not_delivered` when the CLI cancels or refuses it, and
   `delivery_unknown` when its process ended, or cannot be confirmed gone, before the CLI said what became of it
   (FUG-660, FUG-666, ADR 0018).
+- An answer or thought that still streams when its session ends (a close, an exit of the CLI, output that cannot be read,
+  a stop of the host) is stored as a message of its own with the status `cut_off`, drawn with "Cut off"; the Go host drops
+  that text and reads the stored one as an ordinary message. A closing session reads of the CLI only what completes a
+  block already open, so the `aborted` frame the CLI answers the close with is stored once. The text held of an unfinished
+  answer is dropped when the vault locks. Lost still: the open block of a host that dies without stopping (a crash, a
+  kill, a power loss) and of a session whose actor fails (a journal that cannot be written, a vendor that does not answer
+  a delivery). Nothing is written while a block streams: the journal keeps the sealed content of every revision, so a
+  flush every 5 s of a 30 KB answer that takes 100 s would keep about 300 KB for good and cost 20 synchronous commits
+  (FUG-667).
 - A request of a subagent the session knows and that still runs is asked of the user with or without a turn, and is bound
   to that run, not to a turn. One of a run that ended is refused, and one of a run the CLI never announced is asked
   in the lead's running turn only (FUG-665, ADR 0018). The Go host refuses every request of a vendor while no turn is active.

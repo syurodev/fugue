@@ -8,6 +8,7 @@ use crate::Normalizer;
 
 mod agents;
 mod controls;
+mod cut_off;
 mod golden;
 mod grant;
 mod inbound;
@@ -17,6 +18,7 @@ mod real_cli;
 mod review;
 mod security;
 mod session;
+mod session_cut;
 mod session_faults;
 mod session_review;
 
