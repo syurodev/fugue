@@ -44,6 +44,8 @@ impl AppFrame {
         let mut applied = false;
         let mut declined = false;
         if let Some(restored) = restored {
+            // The width is the window's own, so it holds even when the slots are refused below.
+            self.sidebar_chosen = restored.sidebar_width.or(self.sidebar_chosen);
             // The store decides first whether the whole app can follow these sessions: a layout it refuses (the cap is for every
             // window together) is not applied, the window keeps its default grid and says so, and the stored record is left alone.
             let mut shown = restored.grid.shown_sessions();

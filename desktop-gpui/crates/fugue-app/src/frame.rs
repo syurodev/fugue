@@ -24,7 +24,7 @@ use crate::grid_keys::{
     CancelSlotDrag, FocusSlot1, FocusSlot2, FocusSlot3, FocusSlot4, FocusSlot5, FocusSlot6, ToggleAgentPanel, ToggleMaximize, KEY_CONTEXT,
 };
 use crate::grid_motion::SlotMotion;
-use crate::grid_view::GridBounds;
+use crate::grid_view::{GridBounds, GAP};
 use crate::host_start::HostStart;
 use crate::module_switch::Switch;
 use crate::modules::{has_view, Section};
@@ -66,6 +66,8 @@ pub struct AppFrame {
     /// The app's one host starter; `None` in the demo.
     pub(crate) starter: Option<Entity<HostStart>>,
     pub sidebar_open: bool,
+    /// The sidebar width the user chose, in design pixels; `None` is the default.
+    pub(crate) sidebar_chosen: Option<f32>,
     /// What the sidebar shows (`sidebar.rs`).
     pub(crate) section: Section,
     /// The slot grid: which slot shows which module, the active and the maximized slot, the sizes.
@@ -192,6 +194,7 @@ impl AppFrame {
             window_state,
             starter,
             sidebar_open: true,
+            sidebar_chosen: None,
             section: Section::default(),
             grid: GridModel::new(),
             grid_accepted: GridModel::new(),
@@ -360,9 +363,9 @@ impl Render for AppFrame {
             .items_stretch()
             .flex_1()
             .min_h_0()
-            .gap_1()
-            .px_1()
-            .pb_1()
+            .gap(px(GAP))
+            .px(px(GAP))
+            .pb(px(GAP))
             .child(self.render_rail(window, cx))
             .child(self.render_area(window, cx));
 

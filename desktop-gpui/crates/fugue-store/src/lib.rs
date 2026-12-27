@@ -193,7 +193,7 @@ pub use grid_types::{
 pub use image_cache::{raster_format, ImageCache, ImageKey, ImageState, MAX_IMAGE_CACHE_BYTES, MAX_IMAGE_ENTRIES};
 pub use items::{Diff, DiffLine, DiffOp, Item, Kind, Tool, ToolIcon};
 pub use layout::{LayoutEvent, LayoutStore, MAIN_WINDOW_ID, WINDOW_IDS};
-pub use layout_doc::{is_session_id, Restored as RestoredLayout, MAX_SESSION_ID_BYTES};
+pub use layout_doc::{is_session_id, Restored as RestoredLayout, MAX_SESSION_ID_BYTES, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN};
 pub use live::NEAR_TOP_ROWS;
 pub use live_turn::{background_line, place as place_live_turn, LiveTurn, Placement as LivePlacement};
 pub use login_urls::{extract_login_urls, safe_https_target, LoginUrl, BLOCKED_HTTPS_URL_ERROR};

@@ -25,6 +25,10 @@ use crate::grid_types::{SlotKind, MAX_COLUMNS, MAX_ROWS};
 use crate::layout_payload;
 use crate::GridModel;
 
+/// The narrowest and widest sidebar a user can choose, in design pixels, as the Electron client had them.
+pub const SIDEBAR_WIDTH_MIN: f32 = 200.0;
+pub const SIDEBAR_WIDTH_MAX: f32 = 480.0;
+
 /// The schema this client reads and writes.
 pub const SCHEMA_VERSION: u64 = 1;
 /// A session id is opaque to the app: the host makes UUIDs, and nothing longer or outside this charset is saved or restored.
@@ -43,6 +47,7 @@ const KEY_SESSION: &str = "session_id";
 const KEY_ACTIVE: &str = "active";
 const KEY_MAXIMIZED: &str = "maximized";
 const KEY_PANE: &str = "settings_pane";
+const KEY_SIDEBAR: &str = "sidebar_width";
 
 /// A grid and the Settings pane read from a document.
 #[derive(Debug)]
@@ -50,6 +55,8 @@ pub struct Restored {
     pub grid: GridModel,
     /// The key of the last Settings pane, when the document names a well-formed one; the settings module knows which keys are panes.
     pub settings_pane: Option<String>,
+    /// The width the user gave the sidebar, inside the limits; `None` leaves the default.
+    pub sidebar_width: Option<f32>,
 }
 
 /// What a stored document says to this client.
@@ -122,22 +129,27 @@ fn weight(w: f32) -> f64 {
 /// The document of `grid` (the tests' entry point; the store encodes the snapshot it holds), with the Settings pane when one was chosen.
 #[cfg(test)]
 pub fn encode(grid: &GridModel, settings_pane: Option<&str>) -> Option<Vec<u8>> {
-    encode_snapshot(&grid.snapshot(), settings_pane)
+    encode_snapshot(&grid.snapshot(), settings_pane, None)
 }
 
 /// `encode` for a grid already taken as data. A write replaces the whole stored document, so a key only another client wrote
-/// (the Electron client's `sidebar`, `sidebar_width` and a Session slot's `workspace_id`) is not kept; Electron is frozen.
+/// (the Electron client's `sidebar` and a Session slot's `workspace_id`) is not kept; Electron is frozen.
 /// File tabs are left out, the least wanted first, until the document fits the write limit; None only when the grid alone
 /// would not fit, which its few short slots cannot reach.
-pub(crate) fn encode_snapshot(snapshot: &GridSnapshot, settings_pane: Option<&str>) -> Option<Vec<u8>> {
+pub(crate) fn encode_snapshot(snapshot: &GridSnapshot, settings_pane: Option<&str>, sidebar_width: Option<f32>) -> Option<Vec<u8>> {
     let order = layout_payload::tab_priority(snapshot);
     layout_payload::largest_fit(order.len(), MAX_LAYOUT_WRITE_BYTES, |kept| {
-        document(snapshot, settings_pane, &order[..kept].iter().copied().collect())
+        document(snapshot, settings_pane, sidebar_width, &order[..kept].iter().copied().collect())
     })
 }
 
 /// The document with the tabs named in `kept` as (slot in reading order, tab).
-fn document(snapshot: &GridSnapshot, settings_pane: Option<&str>, kept: &HashSet<(usize, usize)>) -> Option<Vec<u8>> {
+fn document(
+    snapshot: &GridSnapshot,
+    settings_pane: Option<&str>,
+    sidebar_width: Option<f32>,
+    kept: &HashSet<(usize, usize)>,
+) -> Option<Vec<u8>> {
     let mut flat = 0;
     let columns: Vec<Value> = snapshot
         .columns
@@ -179,6 +191,10 @@ fn document(snapshot: &GridSnapshot, settings_pane: Option<&str>, kept: &HashSet
     doc.insert(KEY_MAXIMIZED.into(), snapshot.maximized.map_or(Value::Null, |i| json!(i)));
     if let Some(pane) = settings_pane.filter(|p| pane_key(p)) {
         doc.insert(KEY_PANE.into(), json!(pane));
+    }
+    if let Some(width) = sidebar_width {
+        // Whole pixels, as the Electron client wrote it.
+        doc.insert(KEY_SIDEBAR.into(), json!(width.clamp(SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX).round() as u32));
     }
     serde_json::to_vec(&Value::Object(doc)).ok()
 }
@@ -225,7 +241,8 @@ pub fn decode(bytes: &[u8]) -> Decoded {
     }
     let grid = read_snapshot(&doc).and_then(GridModel::restore);
     let settings_pane = doc.get(KEY_PANE).and_then(Value::as_str).filter(|p| pane_key(p)).map(str::to_owned);
-    grid.map_or(Decoded::Default, |grid| Decoded::Restored(Box::new(Restored { grid, settings_pane })))
+    let sidebar_width = doc.get(KEY_SIDEBAR).and_then(Value::as_f64).map(|w| (w as f32).clamp(SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX));
+    grid.map_or(Decoded::Default, |grid| Decoded::Restored(Box::new(Restored { grid, settings_pane, sidebar_width })))
 }
 
 #[cfg(test)]
