@@ -169,12 +169,8 @@ impl Asked {
         kill.round(&Own::default(), &|of| if of == mine { says } else { Says::No })
     }
 
-    /// Whether it was killed, waiting for one that was.
-    fn killed(&mut self, expected: bool) -> bool {
-        match expected {
-            true => self.0.wait().unwrap().signal() == Some(9),
-            false => self.0.try_wait().unwrap().is_some(),
-        }
+    fn assert_dies_by_kill(&mut self) {
+        assert_eq!(self.0.wait().unwrap().signal(), Some(9));
     }
 }
 
@@ -190,23 +186,22 @@ fn one_that_cannot_be_asked_yet_keeps_the_kill_going_and_dies_only_at_the_end_of
     let mut exit = Asked::new();
     let mut kill = Kill::new(true);
     for _ in 0..3 {
-        assert_eq!(exit.round(&mut kill, Says::NotYet, false), None, "the kill is over while one is unasked");
+        let over = exit.round(&mut kill, Says::NotYet, false);
+        assert_eq!((over, kill.quiet, kill.seen), (None, 0, None), "going on, not quiet, nothing killed");
     }
-    assert!(!exit.killed(false));
     assert_eq!(exit.round(&mut kill, Says::NotYet, true), Some(false));
-    assert!(exit.killed(true));
-    let mut stop = Asked::new();
-    assert_eq!(stop.round(&mut Kill::new(false), Says::NotYet, true), Some(true));
-    assert!(!stop.killed(false), "a stop kills only what was seen to be its tree's");
+    exit.assert_dies_by_kill();
+    // Some(true): the read found none to kill.
+    let stop = Asked::new();
+    assert_eq!(stop.round(&mut Kill::new(false), Says::NotYet, true), Some(true), "a stop kills only what was seen");
 }
 
 #[test]
 fn an_answer_stands_while_the_process_cannot_be_asked_again() {
-    let mut spared = Asked::new();
+    let spared = Asked::new();
     let mut kill = Kill::new(true);
     spared.round(&mut kill, Says::No, false);
-    spared.round(&mut kill, Says::NotYet, true);
-    assert!(!spared.killed(false));
+    assert_eq!(spared.round(&mut kill, Says::NotYet, true), Some(true), "killed although it had answered");
 }
 
 #[test]
