@@ -13,12 +13,13 @@
 use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{div, img, AnyElement, App, ElementId, ImageSource, ObjectFit, SharedString, WeakEntity};
+use gpui::{div, img, AnyElement, App, ElementId, ImageSource, ObjectFit, SharedString};
 use gpui_component::h_flex;
 use gpui_component::tooltip::Tooltip;
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_store::{ImageState, Transcript, TranscriptImageAnnotation, TranscriptRowSpec};
+use crate::trow::RowList;
+use fugue_store::{ImageState, TranscriptImageAnnotation, TranscriptRowSpec};
 use ui_kit::px;
 use ui_kit::{lucide, pressable, Tokens, COLUMN, CONTROL_H, ICON_SM, LINE_CAPTION, RADIUS_MD, TEXT_CAPTION, TEXT_SM};
 
@@ -104,7 +105,7 @@ pub fn find_annotation<'a>(spec: &'a TranscriptRowSpec, src: &str) -> Option<&'a
 #[derive(Clone)]
 pub struct ImageContext {
     pub item_id: SharedString,
-    pub transcript: WeakEntity<Transcript>,
+    pub list: RowList,
     pub local: Vec<(String, ImageState)>,
     pub remote: Vec<(String, ImageState)>,
 }
@@ -185,10 +186,8 @@ fn click_to_load(id: ElementId, note: &TranscriptImageAnnotation, ctx: &ImageCon
     let t = Tokens::of(cx);
     let label = SharedString::from(note.load_label.clone());
     let tip = SharedString::from(note.load_tooltip.clone());
-    let (transcript, item_id, src) = (ctx.transcript.clone(), ctx.item_id.to_string(), note.src.clone());
-    let on_press = move |cx: &mut App| {
-        transcript.update(cx, |tr, cx| tr.request_remote_image(&item_id, &src, cx)).ok();
-    };
+    let (list, item_id, src) = (ctx.list.clone(), ctx.item_id.to_string(), note.src.clone());
+    let on_press = move |cx: &mut App| list.request_remote_image(&item_id, &src, cx);
     let inner = div()
         .id(id)
         .min_h(px(CONTROL_H))

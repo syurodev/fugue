@@ -23,7 +23,8 @@ import (
 // process (fugue-process), imagehdr (fugue-imagehdr), remoteimage (fugue-remoteimage),
 // login (fugue-login), interaction (fugue-interaction), approvalcard (fugue-approvalcard),
 // uiactions (fugue-uiactions).
-// snapshot (fugue-snapshot), memory (fugue-memory), workitems (fugue-workitems).
+// snapshot (fugue-snapshot), memory (fugue-memory), workitems (fugue-workitems),
+// sqlclassify (fugue-sqlclassify).
 
 const (
 	coreRoot       = "core"
@@ -55,6 +56,7 @@ const (
 	coreSnapshot   = "snapshot"
 	coreMemory     = "memory"
 	coreWorkItems  = "workitems"
+	coreSQL        = "sqlclassify"
 	coreFileLimit  = 400
 )
 
@@ -87,6 +89,7 @@ func coreCrateTable() map[string][]string {
 		coreSnapshot:   {corePlatform, coreTranscript, coreSecrets, coreWorkspace},
 		coreMemory:     {corePlatform, coreStorage, coreSecrets, coreAsk},
 		coreWorkItems:  {corePlatform, coreStorage, coreVault, coreURLPolicy},
+		coreSQL:        {},
 	}
 }
 

@@ -18,7 +18,7 @@ use ui_kit::{
 };
 
 use crate::subagents_now_bar::now_bar;
-use crate::trow::{Ctx, HoldFn, OpenInboxFn, ToggleFn};
+use crate::trow::{Ctx, HoldFn, OpenInboxFn};
 use crate::trow_subagent;
 use ui_kit::px;
 
@@ -277,10 +277,6 @@ impl SubagentsSlotView {
         });
         let row_hold = hold.clone();
         let scroller = MessageScroller::new("subagent-transcript", scroll_state, move |ix, _, cx| {
-            let toggle_weak = sub_weak.clone();
-            let toggle_override: ToggleFn = Rc::new(move |key, default, row_ix, cx| {
-                toggle_weak.update(cx, |s, cx| s.toggle_open(&key, default, row_ix, cx)).ok();
-            });
             let Ok(tr) = tr_weak.upgrade().ok_or(()) else { return div().into_any_element() };
             sub_weak
                 .read_with(cx, |sub, cx| {
@@ -294,7 +290,7 @@ impl SubagentsSlotView {
                         model,
                         open_inbox: Rc::clone(&open_inbox),
                         open_run: None,
-                        toggle_override: Some(toggle_override),
+                        run: Some(&sub_weak),
                         hold: row_hold.clone(),
                     };
                     Some(trow_subagent::render(row, &row_wording, &ctx, cx))

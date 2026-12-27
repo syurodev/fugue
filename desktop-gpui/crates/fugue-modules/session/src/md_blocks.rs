@@ -124,16 +124,8 @@ impl RenderOnce for MdBlocks {
         if let (Some(spec), Some(img_ctx)) = (self.spec.as_deref(), self.images.as_ref()) {
             let paths = trow_images::idle_local_paths(spec, &img_ctx.local);
             if !paths.is_empty() {
-                let (transcript, item_id) = (img_ctx.transcript.clone(), img_ctx.item_id.to_string());
-                window.defer(cx, move |_, cx| {
-                    transcript
-                        .update(cx, |tr, _| {
-                            for path in paths {
-                                tr.request_local_image(&item_id, &path);
-                            }
-                        })
-                        .ok();
-                });
+                let (list, item_id) = (img_ctx.list.clone(), img_ctx.item_id.to_string());
+                window.defer(cx, move |_, cx| list.request_local_images(&item_id, paths, cx));
             }
         }
         let state = window.use_keyed_state((self.id.clone(), "split"), cx, |_, _| Split::default());
@@ -155,7 +147,8 @@ impl RenderOnce for MdBlocks {
                         .w_full()
                         .min_w_0()
                         .child(scroll)
-                        .child(div().absolute().top_2().right_2().child(header))
+                        // Held by both sides of the card, so the header is never wider than it.
+                        .child(div().absolute().top_2().left_2().right_2().flex().justify_end().child(header))
                         .into_any_element()
                 }
                 View::Prose(text) => links::markdown(id, text, self.spec.clone(), self.copy.clone(), ix).into_any_element(),

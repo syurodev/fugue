@@ -9,7 +9,7 @@ use std::time::Duration;
 use gpui::{canvas, div, point, AnyElement, App, Bounds, Pixels, SharedString, WeakEntity, Window};
 use ui_kit::px;
 
-use fugue_store::{RowsState, Transcript, TranscriptRowRecord};
+use fugue_store::{RowsState, SubagentsStore, Transcript, TranscriptRowRecord};
 use ui_kit::{fade_in, COLUMN, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT};
 
 use crate::{trow_message, trow_quiet, trow_work};
@@ -23,11 +23,31 @@ pub type OpenInboxFn = Rc<dyn Fn(String, &mut App)>;
 /// Callback that opens the subagent list on one run (FUG-592).
 pub type OpenRunFn = Rc<dyn Fn(String, &mut App)>;
 
-/// Optional override for toggling open/closed state (used by the Subagents slot detail view).
-pub type ToggleFn = Rc<dyn Fn(String, bool, usize, &mut App)>;
-
 /// Keeps the view where it is while the reader uses what they pressed (FUG-644).
 pub type HoldFn = Arc<dyn Fn(&mut App) + Send + Sync>;
+
+/// The list a row is in, for what draws below the row and outlives its `Ctx`.
+#[derive(Clone)]
+pub struct RowList {
+    pub transcript: WeakEntity<Transcript>,
+    pub run: Option<WeakEntity<SubagentsStore>>,
+}
+
+impl RowList {
+    pub fn request_local_images(&self, item_id: &str, paths: Vec<String>, cx: &mut App) {
+        match &self.run {
+            Some(run) => drop(run.update(cx, |s, _| paths.iter().for_each(|path| s.request_local_image(item_id, path)))),
+            None => drop(self.transcript.update(cx, |t, _| paths.iter().for_each(|path| t.request_local_image(item_id, path)))),
+        }
+    }
+
+    pub fn request_remote_image(&self, item_id: &str, src: &str, cx: &mut App) {
+        match &self.run {
+            Some(run) => drop(run.update(cx, |s, cx| s.request_remote_image(item_id, src, cx))),
+            None => drop(self.transcript.update(cx, |t, cx| t.request_remote_image(item_id, src, cx))),
+        }
+    }
+}
 
 /// What a row's renderer needs: the state that holds the host's rows, items and texts, the model to ask for a toggle,
 /// and the row's place in the list (the scroller measures it again when it opens).
@@ -41,31 +61,38 @@ pub struct Ctx<'a> {
     pub open_inbox: OpenInboxFn,
     /// Opens the run a SendMessage row resumed; `None` inside a run's own transcript.
     pub open_run: Option<OpenRunFn>,
-    /// Optional toggle handler override for subagent detail transcripts (FUG-555).
-    pub toggle_override: Option<ToggleFn>,
+    /// The subagents list, when the row is in a run's transcript and not the session's (FUG-654).
+    pub run: Option<&'a WeakEntity<SubagentsStore>>,
     /// Holds the list this row is in; a link press calls it.
     pub hold: HoldFn,
 }
 
 impl Ctx<'_> {
+    /// The list this row is in.
+    pub fn list(&self) -> RowList {
+        RowList { transcript: self.this.clone(), run: self.run.cloned() }
+    }
+
     /// A closure that opens or closes the group or fold with this key; `default` is the host's `open_by_default`.
     pub fn toggler(&self, key: &str, default: bool) -> impl Fn(&mut App) + 'static {
-        let (this, key, ix) = (self.this.clone(), key.to_owned(), self.ix);
-        let override_fn = self.toggle_override.clone();
-        move |cx: &mut App| {
-            if let Some(cb) = &override_fn {
-                cb(key.clone(), default, ix, cx);
-            } else {
-                this.update(cx, |t, cx| t.toggle_open(&key, default, ix, cx)).ok();
-            }
+        let (list, key, ix) = (self.list(), key.to_owned(), self.ix);
+        move |cx: &mut App| match &list.run {
+            Some(run) => drop(run.update(cx, |s, cx| s.toggle_open(&key, default, ix, cx))),
+            None => drop(list.transcript.update(cx, |t, cx| t.toggle_open(&key, default, ix, cx))),
         }
     }
 
     /// A closure that copies the message's markdown as the store holds it at the click, and starts "Copied".
     pub fn copy(&self, item_id: &str) -> impl Fn(&mut App) + 'static {
-        let (this, id) = (self.this.clone(), item_id.to_owned());
-        move |cx: &mut App| {
-            this.update(cx, |t, cx| t.copy_message(&id, cx)).ok();
+        let (list, id) = (self.list(), item_id.to_owned());
+        move |cx: &mut App| match &list.run {
+            Some(run) => {
+                let text = run.read_with(cx, |s, _| s.state().detail_rows().copy_source(&id)).ok().flatten();
+                if let Some(text) = text {
+                    list.transcript.update(cx, |t, cx| t.copy_text(&id, text, cx)).ok();
+                }
+            }
+            None => drop(list.transcript.update(cx, |t, cx| t.copy_message(&id, cx))),
         }
     }
 
@@ -75,9 +102,10 @@ impl Ctx<'_> {
 
     /// A closure that asks for the whole text of the message of `item_id` (its "Show more").
     pub fn show_more(&self, item_id: &str) -> impl Fn(&mut App) + 'static {
-        let (this, id) = (self.this.clone(), item_id.to_owned());
-        move |cx: &mut App| {
-            this.update(cx, |t, cx| t.show_more(&id, cx)).ok();
+        let (list, id) = (self.list(), item_id.to_owned());
+        move |cx: &mut App| match &list.run {
+            Some(run) => drop(run.update(cx, |s, cx| s.show_more(&id, cx))),
+            None => drop(list.transcript.update(cx, |t, cx| t.show_more(&id, cx))),
         }
     }
 
@@ -91,30 +119,34 @@ impl Ctx<'_> {
 
     /// A closure that asks for `TranscriptItemDetail` with `full = true`.
     pub fn request_full(&self, item_id: &str) -> impl Fn(&mut App) + 'static {
-        let (this, id) = (self.this.clone(), item_id.to_owned());
-        move |cx: &mut App| {
-            this.update(cx, |t, cx| t.request_full_detail(&id, cx)).ok();
+        let (list, id) = (self.list(), item_id.to_owned());
+        move |cx: &mut App| match &list.run {
+            Some(run) => drop(run.update(cx, |s, cx| s.request_full_detail(&id, cx))),
+            None => drop(list.transcript.update(cx, |t, cx| t.request_full_detail(&id, cx))),
         }
     }
 
     pub fn toggle_detail_wrap(&self, item_id: &str) -> impl Fn(&mut App) + 'static {
-        let (this, id, ix) = (self.this.clone(), item_id.to_owned(), self.ix);
-        move |cx: &mut App| {
-            this.update(cx, |t, cx| t.toggle_detail_wrap(&id, ix, cx)).ok();
+        let (list, id, ix) = (self.list(), item_id.to_owned(), self.ix);
+        move |cx: &mut App| match &list.run {
+            Some(run) => drop(run.update(cx, |s, cx| s.toggle_detail_wrap(&id, ix, cx))),
+            None => drop(list.transcript.update(cx, |t, cx| t.toggle_detail_wrap(&id, ix, cx))),
         }
     }
 
     pub fn toggle_detail_table_raw(&self, item_id: &str) -> impl Fn(&mut App) + 'static {
-        let (this, id, ix) = (self.this.clone(), item_id.to_owned(), self.ix);
-        move |cx: &mut App| {
-            this.update(cx, |t, cx| t.toggle_detail_table_raw(&id, ix, cx)).ok();
+        let (list, id, ix) = (self.list(), item_id.to_owned(), self.ix);
+        move |cx: &mut App| match &list.run {
+            Some(run) => drop(run.update(cx, |s, cx| s.toggle_detail_table_raw(&id, ix, cx))),
+            None => drop(list.transcript.update(cx, |t, cx| t.toggle_detail_table_raw(&id, ix, cx))),
         }
     }
 
     pub fn toggle_detail_mcp_details(&self, item_id: &str) -> impl Fn(&mut App) + 'static {
-        let (this, id, ix) = (self.this.clone(), item_id.to_owned(), self.ix);
-        move |cx: &mut App| {
-            this.update(cx, |t, cx| t.toggle_detail_mcp_details(&id, ix, cx)).ok();
+        let (list, id, ix) = (self.list(), item_id.to_owned(), self.ix);
+        move |cx: &mut App| match &list.run {
+            Some(run) => drop(run.update(cx, |s, cx| s.toggle_detail_mcp_details(&id, ix, cx))),
+            None => drop(list.transcript.update(cx, |t, cx| t.toggle_detail_mcp_details(&id, ix, cx))),
         }
     }
 
@@ -177,7 +209,7 @@ pub fn render(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> AnyElement {
     let Some(body) = body else { return div().into_any_element() };
     let key = row.key.clone();
     // A run's rows are drawn with the session's model, which knows nothing of that list.
-    let landing = ctx.toggle_override.is_none() && ctx.model.is_landing(&row.key);
+    let landing = ctx.run.is_none() && ctx.model.is_landing(&row.key);
     let drawn = div()
         .debug_selector(move || format!("transcript-row:{key}"))
         .w_full()
