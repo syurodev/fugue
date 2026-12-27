@@ -18,14 +18,13 @@ use std::rc::Rc;
 use fugue_module_session::READING_COLUMN;
 use fugue_store::{SlotId, SlotKind};
 use gpui::prelude::*;
-use gpui::{div, AnyElement, Context, Task, Window};
+use gpui::{div, AnyElement, Context, Pixels, Task, Window};
 use ui_kit::{island, px, screen_px, Travel, GUTTER};
 
 use crate::frame::AppFrame;
 use crate::grid_geometry::{body_left, current, on_device, Change, Moving, Rect, Shown, Side, Stand};
 use crate::grid_view::GAP;
 use crate::kept::{Content, Kept};
-use crate::sidebar::sidebar_width;
 use crate::slot::{self, SlotHeader, HEADER_H};
 
 pub(crate) type SlotMotion = Moving<Clock, Kept>;
@@ -156,7 +155,7 @@ impl AppFrame {
     pub(crate) fn stand(&self, window: &Window) -> Stand {
         let size = self.area_bounds.get().size;
         let (width, height, gap) = (f32::from(size.width), f32::from(size.height), f32::from(px(GAP)));
-        let left = if self.sidebar_open { sidebar_room(window) } else { 0.0 };
+        let left = if self.sidebar_open { sidebar_room(self.sidebar_width(window), window) } else { 0.0 };
         Stand::of(self.grid.columns(), self.grid.maximized(), width - left, height, gap, window.scale_factor()).beside(left)
     }
 
@@ -222,7 +221,9 @@ impl AppFrame {
 
     /// The sidebar at its own width, its right edge a gap before the grid's left one. On its way out it takes no input.
     fn moving_sidebar(&mut self, side: Side, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let width = on_device(f32::from(sidebar_width(window)), window.scale_factor());
+        let width = self.sidebar_width(window);
+        let room = sidebar_room(width, window);
+        let width = on_device(f32::from(width), window.scale_factor());
         let sidebar = self.render_sidebar(window, cx).into_any_element();
         div()
             .absolute()
@@ -230,7 +231,7 @@ impl AppFrame {
             .flex_col()
             .top_0()
             .bottom_0()
-            .left(screen_px(side.left - sidebar_room(window)))
+            .left(screen_px(side.left - room))
             .w(screen_px(width))
             .opacity(side.alpha)
             .child(sidebar)
@@ -262,11 +263,10 @@ impl AppFrame {
     }
 }
 
-/// The room the open sidebar takes from the grid: its width and the row's `gap_1` after it (a quarter of a rem, which
-/// is not the grid's `GAP`), where the flex layout at rest puts the grid's left edge.
-fn sidebar_room(window: &Window) -> f32 {
-    let gap = f32::from(window.rem_size()) / 4.0;
-    on_device(f32::from(sidebar_width(window)) + gap, window.scale_factor())
+/// The room the open sidebar takes from the grid: its width and the gap after it, where the flex layout at rest puts
+/// the grid's left edge.
+fn sidebar_room(width: Pixels, window: &Window) -> f32 {
+    on_device(f32::from(width) + f32::from(px(GAP)), window.scale_factor())
 }
 
 /// `element` at its rectangle of this frame. The lead takes the pointer from what it passes over, and a veiled slot

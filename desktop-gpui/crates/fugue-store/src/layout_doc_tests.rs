@@ -172,6 +172,22 @@ fn a_pane_key_that_is_not_a_plain_word_is_ignored() {
 }
 
 #[test]
+fn the_sidebar_width_round_trips_and_is_kept_in_range() {
+    let bytes = encode_snapshot(&GridModel::new().snapshot(), None, Some(320.0)).unwrap();
+    assert_eq!(restored(&bytes).sidebar_width, Some(320.0));
+    let read = |width: serde_json::Value| {
+        let doc = json!({"schema_version": 1, "columns": [{"slots": [{"kind": "empty"}]}], "sidebar_width": width});
+        restored(doc.to_string().as_bytes()).sidebar_width
+    };
+    assert_eq!(read(json!(50)), Some(SIDEBAR_WIDTH_MIN));
+    assert_eq!(read(json!(5000)), Some(SIDEBAR_WIDTH_MAX));
+    for bad in [json!("wide"), json!(null), json!([300])] {
+        assert_eq!(read(bad.clone()), None, "{bad:?}");
+    }
+    assert_eq!(restored(&encode(&GridModel::new(), None).unwrap()).sidebar_width, None);
+}
+
+#[test]
 fn an_electron_document_with_extra_keys_is_read() {
     let doc = br#"{"schema_version":1,"columns":[{"weight":1,"slots":[{"kind":"session","session_id":"abc","workspace_id":"w"}]},
         {"weight":1,"slots":[{"kind":"settings"}]}],"active":0,"maximized":null,"sidebar":{"fold_open":["x"]},"sidebar_width":300}"#;

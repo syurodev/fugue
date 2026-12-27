@@ -221,17 +221,22 @@ impl Normalizer {
     }
 
     /// The notice for an answer the CLI did not echo in time.
-    pub fn unacknowledged_answer(&self, request_id: &str) -> Observation {
+    pub fn unacknowledged_answer(&mut self, request_id: &str) -> Observation {
         let label = sanitize_label(request_id);
         let metadata = NoticeMetadata { level: WARNING.to_owned(), code: "answer_unacknowledged".to_owned(), ..NoticeMetadata::default() };
         let content: Content =
             notice_text("Claude has not acknowledged your answer to its request. If the session does not continue, stop it.");
-        records(vec![self.item(
+        let turn = self.current_turn();
+        let item = self.item(
             format!("notice-unacknowledged-{label}"),
-            self.current_turn(),
+            turn.clone(),
             format!("control-{label}"),
             Metadata::Notice(metadata),
             content,
-        )])
+        );
+        let mut observation = records(vec![item]);
+        self.settle(&mut observation, &turn);
+        crate::redact::observation(self.redactor.as_ref(), &mut observation);
+        observation
     }
 }

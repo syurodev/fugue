@@ -10,7 +10,7 @@ pub(crate) const MAX_TRACKED_ITEMS: usize = 4096;
 pub(crate) const MAX_TRACKED_BYTES: usize = 64 << 20;
 /// Content blocks mapped from one message.
 pub(crate) const MAX_BLOCKS: usize = 1024;
-/// Hook runs open or held for the first turn.
+/// Hook runs open at once.
 pub(crate) const MAX_HOOKS: usize = 256;
 /// Sends and steers awaiting their replay.
 pub(crate) const MAX_PENDING_INPUTS: usize = 256;
@@ -38,8 +38,10 @@ pub(crate) const MAX_INBOUND: usize = 64;
 pub(crate) const MAX_CONTROL_ANSWERS: usize = 64;
 /// Hook output kept per hook.
 pub(crate) const MAX_HOOK_OUTPUT: usize = 64 << 10;
-/// Finished hooks held for the first turn, together.
-pub(crate) const MAX_PENDING_HOOK_BYTES: usize = 4 << 20;
+/// Notices, finished hooks and quota figures held while no turn is open.
+pub(crate) const MAX_HELD: usize = 256;
+/// Their text together.
+pub(crate) const MAX_HELD_BYTES: usize = 4 << 20;
 /// A subagent's description.
 pub(crate) const MAX_SUBAGENT_DESCRIPTION: usize = 4 << 10;
 /// What a subagent was told to do, as its item keeps it. It is as much as a row shows: the item is
