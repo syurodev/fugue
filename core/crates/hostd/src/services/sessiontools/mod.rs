@@ -7,6 +7,7 @@
 
 mod bridge;
 mod confirm;
+mod heavy;
 mod memory;
 mod rpc;
 mod run;
@@ -20,5 +21,5 @@ pub(crate) use rpc::routes;
 #[cfg(test)]
 pub(crate) use rpc::{Ports, SessionTools};
 #[cfg(test)]
-pub(crate) use run::{RunLimits, RUNNING, WAITING};
+pub(crate) use run::{RunLimits, HEAVY, RUNNING, WAITING};
 pub(crate) use tokens::{SessionBinding, SessionTokens, TokenGrant};

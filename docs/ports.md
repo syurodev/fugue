@@ -1130,9 +1130,8 @@ behaviour that is wrong and is not copied:
 
 `fugue.sessiontools.v1.SessionToolService` `Attach`, `ListTools`, `CallTool` and `GetInstructions`; the session
 token of a start and of a resume; and the `session_token`, `bridge_binary` and `bridge_socket` of the start.
-The tools served are those of part 2, below, and none is pre-approved.
-`AcquireHeavySlot` answers `unimplemented`. No bridge calls it, but `fugue exclusive` inside a session does: a known
-gap, so against this host that command fails there and runs nothing.
+The tools served are those of part 2, below, and none is pre-approved. `AcquireHeavySlot` came with FUG-669, described
+after part 2.
 
 | | |
 | --- | --- |
@@ -1314,12 +1313,39 @@ Differences from the Go host:
 - The refusal of protected values, and every limit of a run above.
 - A locked vault refuses the calls, also after a wait (part 1).
 
-Left of the Go host's session tools: `AcquireHeavySlot` and 26 tools, namely `fugue_ui_list_screens`,
+Left of the Go host's session tools: 26 tools, namely `fugue_ui_list_screens`,
 `fugue_ui_open`, `fugue_ui_prefill`, `fugue_db_connections`, `fugue_db_schema`, `fugue_db_query`,
 `fugue_db_explain`, `fugue_db_execute`, `fugue_team_propose`, `fugue_team_amend`, `fugue_team_note`,
 `fugue_team_brief`, `fugue_team_read`, `fugue_task_start`, `fugue_task_send`, `fugue_task_cancel`,
 `fugue_task_status`, `fugue_task_result`, `fugue_task_done`, `fugue_task_ask`, `fugue_task_answer`,
 `fugue_task_retry`, `fugue_task_followup`, `fugue_task_accept`, `fugue_task_reject` and `fugue_task_recover`.
+
+## The heavy-command slots of `internal/app` to `core/crates/hostd` (FUG-669)
+
+`AcquireHeavySlot` of `fugue.host.v1.HostService` and of `fugue.sessiontools.v1.SessionToolService`, which
+`fugue exclusive` calls from a terminal and from inside a session. Both wait for the same slots.
+
+| | |
+| --- | --- |
+| Original | `heavySemaphore` in `internal/app/scheduler.go`, `internal/hostapi/heavy.go` and the two handlers that call it |
+| Where | `core/crates/hostd/src/services/heavy.rs`, the session's call in `services/sessiontools/heavy.rs` |
+| Stored format | None |
+| Tests | `tests/heavy.rs`, `tests/vendor/session_heavy.rs`; the contract cases of the heavy slots and `fugue exclusive in a session` (`cmd/fugue/contract_rust_exclusive_test.go`), on both hosts |
+
+As in the Go host: `host.heavy_commands` slots, else one per four processors, and a slot is taken back after
+`host.heavy_slot_max_hold_seconds` (an hour; 0 for no limit), both read at every grant. A slot goes back when its
+stream ends: the client leaves, the host stops, and for a session also when its token is revoked, which a close of the
+session does first. A session waits and holds without any of the places its tool calls run in.
+
+Differences from the Go host:
+
+- Waiters are served in the order they came; the Go host wakes all and any of them takes the slot.
+- A run of a session may have 8 heavy commands waiting or holding at once; the Go host has no bound, so a session could
+  queue up before the user without end.
+- A session's wait asks for the vault again when its turn comes: one locked meanwhile gets no slot, as for every call
+  of a session. The Go host asks at the start of the call only.
+- A slot is given back at its limit whether or not the client reads its stream.
+- Neither host counts a waiting or holding call as a client. `fugue-hostd` has no exit of its own once idle yet.
 
 ## `internal/workitems` to `core/crates/workitems` (FUG-628, part 1)
 

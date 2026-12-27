@@ -75,6 +75,8 @@ func contractVendorLine(line string, holding *bool) bool {
 func playSessionToolsLine(line, ended string) bool {
 	var reply string
 	switch {
+	case strings.Contains(line, contractExclusive):
+		reply = playExclusive(line)
 	case strings.Contains(line, contractMemoryTools):
 		playMemoryTools(line)
 		reply = memoryReply(line)

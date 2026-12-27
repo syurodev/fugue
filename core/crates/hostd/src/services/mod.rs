@@ -16,6 +16,7 @@ pub(crate) mod accounts;
 pub(crate) mod appstate;
 mod dedup;
 mod gojson;
+pub(crate) mod heavy;
 pub(crate) mod host;
 pub(crate) mod interaction;
 pub(crate) mod memory;
@@ -41,7 +42,8 @@ pub(crate) fn router(
     env: &[(OsString, OsString)],
 ) -> Result<(RpcRouter, Arc<workitems::WorkItemHost>), String> {
     let router = RpcRouter::new().with_default_message_limit(crate::REQUEST_MAX_BYTES);
-    let router = host::routes(router, core);
+    let heavy = heavy::HeavySlots::of(core);
+    let router = host::routes(router, core, &heavy);
     let router = vault::routes(router, core);
     let router = transcript::routes(router, core, &core.transcripts);
     let router = secrets::routes(router, core).map_err(|e| format!("route the secrets: {e}"))?;
@@ -52,7 +54,7 @@ pub(crate) fn router(
     let router = interaction::routes(router, core).map_err(|e| format!("route the approvals: {e}"))?;
     let router = memory::routes(router, core).map_err(|e| format!("route the workspace memory: {e}"))?;
     let (router, work_items) = workitems::mount(router, core, env)?;
-    let router = sessiontools::routes(router, core).map_err(|e| format!("route the session tools: {e}"))?;
+    let router = sessiontools::routes(router, core, &heavy).map_err(|e| format!("route the session tools: {e}"))?;
     Ok((router, work_items))
 }
 

@@ -17,8 +17,8 @@ import (
 
 // Shutdown over the API, heavy slots, and what a host keeps on disk.
 
-// oneHeavySlot gives the Go host the one slot fugue-hostd has: left alone it
-// takes a quarter of the machine's cores.
+// oneHeavySlot gives both hosts one slot: left alone each takes a slot per four
+// processors of the machine.
 const oneHeavySlot = "[host]\nheavy_commands = 1\n"
 
 func statusRequest() *connect.Request[hostv1.HostStatusRequest] {
@@ -180,18 +180,14 @@ func runDeepDataDir(h *contractHost) {
 func heavySlotCases() []contractCase {
 	return []contractCase{
 		{name: "a heavy slot is held by one at a time", hostConfig: oneHeavySlot, run: runHeavyContention(1)},
-		{name: "heavy slots follow the host config", hostConfig: "[host]\nheavy_commands = 2\n", run: runHeavyContention(2), gaps: []contractGap{
-			// fugue-hostd has one slot whatever config.toml says.
-			{step: "second while the first holds", goWant: `{"message":{"acquired":true}}`, rustWant: `"waiting"`},
-			{step: "second after the release", goWant: `"not asked"`, rustWant: `{"message":{"acquired":true}}`},
-		}},
+		{name: "heavy slots follow the host config", hostConfig: "[host]\nheavy_commands = 2\n", run: runHeavyContention(2)},
 	}
 }
 
-// runHeavyContention asks for two slots at once; goSlots is how many the Go
-// host has under the case's config.
-func runHeavyContention(goSlots int) func(*contractHost) {
-	return func(h *contractHost) { contendHeavy(h, goSlots > 1 && h.kind == probeGoHost) }
+// runHeavyContention asks for two slots at once; slots is how many the hosts
+// have under the case's config.
+func runHeavyContention(slots int) func(*contractHost) {
+	return func(h *contractHost) { contendHeavy(h, slots > 1) }
 }
 
 // contendHeavy awaits the second grant when it is due, and otherwise watches

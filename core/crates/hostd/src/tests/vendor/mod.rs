@@ -34,6 +34,7 @@ mod session_close;
 mod session_confirm;
 mod session_end;
 mod session_fakes;
+mod session_heavy;
 mod session_limits;
 mod session_memory;
 mod session_reads;

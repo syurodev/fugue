@@ -1,4 +1,4 @@
-//! Shared in-memory state for `fugue-hostd`: leases, incarnation, heavy slot and shutdown coordination.
+//! Shared in-memory state for `fugue-hostd`: leases, incarnation and shutdown coordination.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,7 +9,7 @@ use fugue_platform::clock::rfc3339_utc;
 use fugue_platform::errcode::{Code, Error};
 use fugue_rpc::{ConnectionId, RpcResult, ShutdownHandle};
 use futures::future::BoxFuture;
-use tokio::sync::{oneshot, watch, OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{oneshot, watch};
 
 use crate::errors::rpc_error;
 use crate::events::EventHub;
@@ -66,7 +66,6 @@ pub struct HostState {
     /// Where an attach hands a connection the revocation of its token.
     ends: Mutex<HashMap<ConnectionId, oneshot::Sender<watch::Receiver<()>>>>,
     last_app_activity: Mutex<Option<SystemTime>>,
-    heavy_slot: Arc<Semaphore>,
     shutdown: ShutdownHandle,
     stream_end_tx: watch::Sender<bool>,
     stream_end_rx: watch::Receiver<bool>,
@@ -92,7 +91,6 @@ impl HostState {
             conns: Mutex::new(HashMap::new()),
             ends: Mutex::default(),
             last_app_activity: Mutex::new(None),
-            heavy_slot: Arc::new(Semaphore::new(1)),
             shutdown,
             stream_end_tx,
             stream_end_rx,
@@ -315,21 +313,6 @@ impl HostState {
             let _ = self.stream_end_tx.send(true);
         }
         self.shutdown.trigger(force);
-    }
-
-    /// Acquires the single heavy-command slot, returning `None` if shutdown started while waiting.
-    pub async fn acquire_heavy_slot(&self) -> Option<OwnedSemaphorePermit> {
-        let mut end_rx = self.stream_end_rx();
-        if *end_rx.borrow() {
-            return None;
-        }
-        let permit = tokio::select! {
-            _ = end_rx.changed() => return None,
-            permit = Arc::clone(&self.heavy_slot).acquire_owned() => permit.ok(),
-        };
-        // Shutdown ends the held stream, which frees the slot: the waiter can take it before it
-        // is woken for the shutdown, so look again now that it has the slot.
-        permit.filter(|_| !*self.stream_end_rx.borrow())
     }
 }
 
