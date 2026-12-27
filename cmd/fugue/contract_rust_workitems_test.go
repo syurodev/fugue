@@ -1,14 +1,12 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/proto"
 
 	"github.com/syurodev/fugue/internal/app"
 	"github.com/syurodev/fugue/internal/platform/ids"
@@ -26,8 +24,8 @@ import (
 )
 
 // fugue.workitems.v1 and the workitems topic: the calls on stored items, who is
-// refused what, and what a locked vault shows (FUG-628). No pull request is
-// read by fugue-hostd and RefreshWorkItems is not served: both are pinned.
+// refused what, and what a locked vault shows (FUG-628). Neither host has a gh
+// here; contract_rust_workitems_pr_test.go has one.
 
 const (
 	workitemsTopic = "workitems"
@@ -40,7 +38,6 @@ const (
 	planSession = "planner"
 	planItem    = "plan-item"
 	planSecret  = "quartz-meadow-nine"
-	ghHint      = "Install GitHub CLI (gh) and run 'gh auth login' to see pull requests and CI status."
 )
 
 const (
@@ -51,13 +48,9 @@ const (
 )
 
 func workitemCases() []contractCase {
-	refresh := contractGap{
-		step: "refresh", goWant: `{"message":{"prReaderState":"WORK_ITEM_PR_READER_STATE_GH_MISSING","prReaderHint":"` + ghHint + `"}}`,
-		rustWant: `{"code":"unimplemented","details":[],"message":"method not found: fugue.workitems.v1.WorkItemService/RefreshWorkItems"}`,
-	}
 	return []contractCase{
 		{name: "work items are refused", seed: seedWorkItems, run: runWorkItemRefusals},
-		{name: "work items live and change", seed: seedWorkItems, run: runWorkItemLife, gaps: []contractGap{refresh}},
+		{name: "work items live and change", seed: seedWorkItems, run: runWorkItemLife},
 		{name: "work items are linked and rooted", hostConfig: jiraConfig, seed: seedWorkItems, run: runWorkItemLinks},
 		{name: "a work item shows the plans of its sessions", seed: seedWorkItemPlans, run: runWorkItemPlans},
 		{name: "work items show the snapshot the go host stored", hostConfig: jiraConfig, seed: seedWorkItemSnapshot, run: runWorkItemSnapshot},
@@ -142,56 +135,14 @@ func (w *workItemHost) watch(step string) *contractStream {
 	return events
 }
 
-// readerAnswer is an answer that says whether pull requests can be read.
-type readerAnswer interface {
-	proto.Message
-	GetPrReaderState() workitemsv1.WorkItemPRReaderState
-	GetPrReaderHint() string
-}
-
-// withoutReader records an answer without its two fields about pull requests,
-// once they were what each host is known to say: the Go host has no gh here,
-// and fugue-hostd reads no pull request.
-func withoutReader[Req, Res any](
-	w *workItemHost, step string,
-	call func(context.Context, *connect.Request[Req]) (*connect.Response[Res], error), msg *Req,
-	clear func(*Res),
-) *Res {
-	h := w.h
-	h.t.Helper()
-	res, err := call(h.context(), connect.NewRequest(msg))
-	h.bounded()
-	if err != nil {
-		h.record(step, refusal(h.t, err))
-		return nil
-	}
-	said, ok := any(res.Msg).(readerAnswer)
-	if !ok {
-		h.t.Fatalf("%s: %T says nothing of pull requests", step, res.Msg)
-	}
-	state, hint := workitemsv1.WorkItemPRReaderState_WORK_ITEM_PR_READER_STATE_UNSPECIFIED, ""
-	if h.kind == probeGoHost {
-		state, hint = workitemsv1.WorkItemPRReaderState_WORK_ITEM_PR_READER_STATE_GH_MISSING, ghHint
-	}
-	if said.GetPrReaderState() != state || said.GetPrReaderHint() != hint {
-		h.t.Errorf("%s: the %s host says %v %q of pull requests", step, h.kind, said.GetPrReaderState(), said.GetPrReaderHint())
-	}
-	clear(res.Msg)
-	h.record(step, answer(h.t, said))
-	return res.Msg
-}
-
 func (w *workItemHost) list(step string, req *workitemsv1.ListWorkItemsRequest) {
 	w.h.t.Helper()
-	withoutReader(w, step, w.client.ListWorkItems, req, func(res *workitemsv1.ListWorkItemsResponse) {
-		res.PrReaderState, res.PrReaderHint = 0, ""
-	})
+	contractCall(w.h, step, w.client.ListWorkItems, req)
 }
 
 func (w *workItemHost) get(step, id string) *workitemsv1.GetWorkItemResponse {
 	w.h.t.Helper()
-	return withoutReader(w, step, w.client.GetWorkItem, &workitemsv1.GetWorkItemRequest{ItemId: id},
-		func(res *workitemsv1.GetWorkItemResponse) { res.PrReaderState, res.PrReaderHint = 0, "" })
+	return contractCall(w.h, step, w.client.GetWorkItem, &workitemsv1.GetWorkItemRequest{ItemId: id})
 }
 
 // create makes the item of the command "c1".

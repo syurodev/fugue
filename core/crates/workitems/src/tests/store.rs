@@ -44,7 +44,7 @@ fn input(title: &str) -> CreateLocalInput {
 }
 
 #[track_caller]
-fn refused<T: std::fmt::Debug>(result: Result<T, Failure>, code: Code) -> String {
+pub(super) fn refused<T: std::fmt::Debug>(result: Result<T, Failure>, code: Code) -> String {
     let failure = result.unwrap_err();
     assert_eq!(failure.code(), code, "{failure}");
     failure.to_string()

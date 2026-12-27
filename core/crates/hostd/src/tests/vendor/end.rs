@@ -97,6 +97,7 @@ async fn a_request_of_the_vendor_is_refused_and_the_session_goes_on() {
         turn_id: "turn-1".to_owned(),
         item_id: String::new(),
         worker_id: String::new(),
+        asker: fugue_vendor_contract::Asker::Lead,
         method: "can_use_tool".to_owned(),
         kind: ServerRequestKind::Confirm,
         summary: String::new(),

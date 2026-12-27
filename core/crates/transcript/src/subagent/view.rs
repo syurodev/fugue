@@ -269,7 +269,8 @@ impl SubagentsView<'_> {
             id: item.id.clone(),
             task_id: item.meta.task_id.clone(),
             title,
-            prompt: item.view.input.clone(),
+            // An item stored before the prompt was kept shows its description, as Go does.
+            prompt: if item.view.prompt.is_empty() { item.view.input.clone() } else { item.view.prompt.clone() },
             output: item.view.text.clone(),
             phase,
             status_line,

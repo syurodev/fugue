@@ -65,3 +65,108 @@ fn a_turn_the_vendor_started_names_no_duration() {
     let vendor = footer("vendor");
     assert!(vendor.contains("model-1") && !vendor.contains("47"), "{vendor}");
 }
+
+/// A call the next host settled after a crash says nothing about how long the turn worked
+/// (FUG-665).
+#[test]
+fn a_turn_whose_end_was_lost_names_no_duration() {
+    let start = std::time::SystemTime::UNIX_EPOCH;
+    let after = |millis| Some(start + std::time::Duration::from_millis(millis));
+    let footer = |status: &str| {
+        let mut said = item("m-1", Kind::AssistantMessage);
+        said.meta.model = "model-1".into();
+        said.view.text = "Running it.".into();
+        (said.created_at, said.updated_at) = (Some(start), after(47));
+        let mut call = item("toolu_1", Kind::ToolCall);
+        call.meta.tool = "Bash".into();
+        call.meta.status = status.into();
+        (call.created_at, call.updated_at) = (after(47), after(3_600_000));
+        printed(&[said, call])
+    };
+    assert!(footer("succeeded").contains("60m"), "{}", footer("succeeded"));
+    let lost = footer("unknown");
+    assert!(lost.contains("model-1") && !lost.contains("60m") && !lost.contains("Worked for"), "{lost}");
+}
+
+fn answer(id: &str, task: &str, millis: u64) -> RowItem {
+    let at = Some(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(millis));
+    let mut said = item(id, Kind::AssistantMessage);
+    said.meta.model = if task.is_empty() { "lead-model" } else { "agent-model" }.into();
+    said.meta.task_id = task.into();
+    said.view.text = "STARTED".into();
+    (said.created_at, said.updated_at) = (at, at);
+    said
+}
+
+fn footers(items: &[RowItem]) -> Vec<(String, String)> {
+    let rows = project(items, &ProjectOptions::default()).rows;
+    rows.into_iter().filter(|row| !row.footer.is_empty()).map(|row| (row.item_id, row.footer)).collect()
+}
+
+/// A background subagent reports after the lead's answer, in the same turn, and the host may add a
+/// notice much later (FUG-665).
+#[test]
+fn the_footer_is_of_the_lead_alone() {
+    let mut asked = item("q-1", Kind::UserMessage);
+    asked.view.text = "Start a subagent".into();
+    asked.created_at = Some(std::time::SystemTime::UNIX_EPOCH);
+    let lead = [asked, answer("m-1", "", 4_000)];
+    let expected = vec![("m-1".to_owned(), "lead-model \u{b7} 4s".to_owned())];
+    assert_eq!(footers(&lead), expected);
+
+    let mut run = item("toolu_a", Kind::Subagent);
+    run.meta.task_id = "task-1".into();
+    let said = answer("m-2", "toolu_a", 20_000);
+    let mut call = item("toolu_1", Kind::ToolCall);
+    call.meta.task_id = "toolu_a".into();
+    call.meta.status = "running".into();
+    call.streaming = true;
+    let [asked, answered] = lead.clone();
+    assert_eq!(footers(&[asked, run, answered, call, said]), expected);
+
+    // What the subagent was allowed to do then is decided in the same turn.
+    let mut decided = item("d-1", Kind::Approval);
+    decided.meta.decision = "allow".into();
+    (decided.created_at, decided.updated_at) = (answer("m-3", "", 30_000).created_at, answer("m-3", "", 30_000).updated_at);
+    assert_eq!(footers(&[lead.to_vec(), vec![decided.clone()]].concat()), expected);
+    // While a later turn runs, that decision is the last item: the later turn has no footer yet.
+    let mut next = answer("m-4", "", 25_000);
+    next.turn_id = "turn-2".into();
+    let items = [lead.to_vec(), vec![next, decided]].concat();
+    let rows = project(&items, &ProjectOptions { running: true, ..ProjectOptions::default() }).rows;
+    let shown: Vec<_> = rows.into_iter().filter(|row| !row.footer.is_empty()).map(|row| (row.item_id, row.footer)).collect();
+    assert_eq!(shown, expected);
+
+    // A window that holds nothing else of the decision's turn: the running turn is still the newest.
+    let mut before = answer("m-8", "", 20_000);
+    before.turn_id = "turn-8".into();
+    let mut running = answer("m-9", "", 25_000);
+    running.turn_id = "turn-9".into();
+    let mut decided = item("d-1", Kind::Approval);
+    decided.meta.decision = "allow".into();
+    let rows = project(&[before, running, decided], &ProjectOptions { running: true, ..ProjectOptions::default() }).rows;
+    let shown: Vec<_> = rows.into_iter().filter(|row| !row.footer.is_empty()).map(|row| row.item_id).collect();
+    assert_eq!(shown, ["m-8"]);
+
+    for code in ["resume_leftover", "vendor_exit"] {
+        let mut late = item("n-1", Kind::Notice);
+        late.meta.code = code.into();
+        (late.created_at, late.updated_at) = (answer("m-3", "", 44_000).created_at, answer("m-3", "", 44_000).updated_at);
+        assert_eq!(footers(&[lead.to_vec(), vec![late]].concat()), expected, "{code}");
+    }
+}
+
+#[test]
+fn a_subagent_shows_what_it_was_told_to_do() {
+    let prompt = |prompt: &str| {
+        let mut run = item("toolu_a", Kind::Subagent);
+        run.view.input = "slow job".into();
+        run.view.prompt = prompt.into();
+        let items = [run];
+        let view = crate::subagent::extract_subagents(&items, 0);
+        view.runs.first().map(|run| run.prompt.clone()).unwrap()
+    };
+    assert_eq!(prompt("wait, then list the files"), "wait, then list the files");
+    // An item stored before the prompt was kept.
+    assert_eq!(prompt(""), "slow job");
+}

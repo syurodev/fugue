@@ -5,13 +5,14 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use fugue_interaction::{vendor_operation_key, Binding, Choice, Kind, Outcome, Question, Spec, Ticket};
+use fugue_interaction::{Outcome, Spec, Ticket};
 use fugue_platform::redact::Secret;
-use fugue_vendor_contract::{session_closed, Admit, Decision, QuestionItem, QuestionOption, ServerRequest, ServerRequestKind, Session};
+use fugue_vendor_contract::{session_closed, Admit, Asker, Decision, ServerRequest, ServerRequestKind, Session};
 use serde::Serialize;
 use tokio::sync::oneshot;
 
 use super::super::vendor::{go_json, AnswerGate, Asking, Decided, RequestRelay};
+use super::asked_spec::spec;
 use super::Approvals;
 use crate::config::LogLevel;
 
@@ -21,7 +22,7 @@ const CLI_TOOLS: &str = "Agent AskUserQuestion Bash BashOutput CronCreate CronDe
     MultiEdit NotebookEdit NotebookRead PushNotification Read ReadMcpResourceDirTool ReadMcpResourceTool RemoteTrigger \
     ScheduleWakeup SendMessage Skill SlashCommand Task TaskCreate TaskGet TaskList TaskOutput TaskStop TaskUpdate \
     TodoRead TodoWrite ToolSearch WebFetch WebSearch Write";
-const CAN_USE_TOOL: &str = "can_use_tool";
+pub(super) const CAN_USE_TOOL: &str = "can_use_tool";
 /// The option ids the Claude adapter puts on a permission request. Only these two allow.
 const ALLOW: &str = "allow";
 const ALLOW_SESSION: &str = "allow_session";
@@ -104,71 +105,6 @@ fn asked_words(method: &str, tool: Option<&str>) -> String {
     }
 }
 
-fn choice(option: &QuestionOption) -> Choice {
-    let id = if option.key.is_empty() { &option.label } else { &option.key };
-    Choice { id: id.clone(), label: option.label.clone(), description: option.description.clone() }
-}
-
-fn choices(request: &ServerRequest) -> Vec<Choice> {
-    if !request.option_details.is_empty() {
-        return request
-            .option_details
-            .iter()
-            .map(|option| Choice { id: option.id.clone(), label: option.name.clone(), description: option.kind.clone() })
-            .collect();
-    }
-    request.options.iter().map(|option| Choice { id: option.clone(), label: option.clone(), description: String::new() }).collect()
-}
-
-fn question(question: &QuestionItem) -> Question {
-    Question {
-        id: question.id.clone(),
-        question: question.question.clone(),
-        header: question.header.clone(),
-        options: question.options.iter().map(choice).collect(),
-        multi_select: question.multi_select,
-        secret: question.secret,
-    }
-}
-
-fn spec(asking: &Asking) -> Option<Spec> {
-    let request = &asking.request;
-    let operation_id = vendor_operation_key(&asking.session_id, &asking.turn_id, &request.request_id).ok()?;
-    let confirm = request.kind == ServerRequestKind::Confirm;
-    // A question nobody was given the text of cannot be answered: any answer would allow.
-    if !confirm && request.questions.is_empty() {
-        return None;
-    }
-    let mut binding = Binding {
-        session_id: asking.session_id.clone(),
-        workspace_id: asking.workspace_id.clone(),
-        turn_id: asking.turn_id.clone(),
-        vendor_request_id: request.request_id.clone(),
-        worker_id: request.worker_id.clone(),
-        ..Binding::default()
-    };
-    // Claude's summary is the tool's own name: the card titles itself with it.
-    if confirm && request.method == CAN_USE_TOOL {
-        binding.tool_name.clone_from(&request.summary);
-    }
-    let summary = if request.summary.is_empty() { request.method.clone() } else { request.summary.clone() };
-    Some(Spec {
-        operation_id,
-        kind: if confirm { Kind::Confirm } else { Kind::Question },
-        summary,
-        detail: if confirm { request.detail.reveal().to_owned() } else { String::new() },
-        risk: String::new(),
-        grant_scope_label: String::new(),
-        relayed: true,
-        offers: Vec::new(),
-        options: if confirm { choices(request) } else { Vec::new() },
-        questions: if confirm { Vec::new() } else { request.questions.iter().map(question).collect() },
-        body: String::new(),
-        expires_at: None,
-        binding,
-    })
-}
-
 /// Each question's selected options, then what was typed: the secret value, else the text.
 fn answers(ticket: &Ticket) -> Option<BTreeMap<String, Vec<String>>> {
     let mut out = BTreeMap::new();
@@ -225,12 +161,36 @@ impl Approvals {
         })
     }
 
+    /// The request to open, or why the user is not asked.
+    fn admit(&self, asking: &Asking) -> Result<Spec, &'static str> {
+        if asking.request.asker == Asker::EndedSubagent {
+            return Err("its subagent has ended");
+        }
+        if asking.turn_id.is_empty() {
+            return Err("no turn is running");
+        }
+        if !self.unlocked() {
+            return Err("the vault is locked");
+        }
+        if !asking.gate.open(&asking.turn_id) {
+            return Err("its work is stopping");
+        }
+        spec(asking).ok_or("it cannot be shown")
+    }
+
     /// Opens the request and waits for it beside the session. It returns at once.
     fn ask(self: &Arc<Self>, asking: Asking) {
-        let admitted = !asking.turn_id.is_empty() && self.unlocked() && asking.gate.open(&asking.turn_id);
-        let spec = admitted.then(|| spec(&asking)).flatten();
+        let admitted = self.admit(&asking);
         let Asking { session_id, turn_id, request, session, gate, .. } = asking;
-        let Some(spec) = spec else { return refuse(session, request.request_id) };
+        let spec = match admitted {
+            Ok(spec) => spec,
+            Err(why) => {
+                let what = format!("a vendor request was refused, {why}");
+                let tool = logged_tool(&request);
+                self.line(&what, &session_id, &request.request_id, &request.method, tool.as_deref());
+                return refuse(session, request.request_id);
+            }
+        };
         // One vendor id open in two turns would let the card of one answer the other. Both end:
         // whoever waits for the open one tells the vendor.
         if self.open_elsewhere(&session_id, &turn_id, &request.request_id) {

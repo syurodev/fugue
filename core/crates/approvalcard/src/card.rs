@@ -7,7 +7,7 @@ use crate::escape::{escape, escape_marked, mark_again, Escaped};
 use crate::model::{ApprovalCard, CardRisk};
 use crate::risk::{relayed_level, Level};
 use crate::view::{View, ViewOption};
-use crate::{actions, form, preview, spoof, RESPONSE_BUDGET_BYTES, SHORT_MAX_BYTES, TEXT_MAX_BYTES};
+use crate::{actions, form, preview, spoof, NAME_MAX_BYTES, RESPONSE_BUDGET_BYTES, SHORT_MAX_BYTES, TEXT_MAX_BYTES};
 
 /// The tool of a team proposal, which the inbox does not answer.
 const TEAM_PROPOSE_TOOL: &str = "fugue_team_propose";
@@ -77,6 +77,12 @@ pub fn build_card(view: &View) -> ApprovalCard {
         risk: card_risk(&view.risk, &view.env_tag),
         ..ApprovalCard::default()
     };
+    // A subagent is told apart by what it was started to do, which a model wrote: it stands in quotes,
+    // none of its own, and is escaped like a title.
+    let name = card.show(escape_marked(view.worker_name.trim(), NAME_MAX_BYTES, true));
+    if !name.is_empty() {
+        card.worker_label = format!("Subagent: \"{}\"", name.replace('"', "'"));
+    }
     // The label of the risk shows the tag: what it escapes is flagged on the card.
     let _ = card.show(escape_marked(view.env_tag.trim(), SHORT_MAX_BYTES, true));
     card.title = card.show(escape_marked(view.tool.trim(), SHORT_MAX_BYTES, true));
