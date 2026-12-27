@@ -107,10 +107,18 @@ fn the_work_grows_with_the_text_only() {
         "'a' ",
         "UPDATE ",
         "DELETE x) ",
+        "password.",
+        "\"password.\"",
+        "IDENTIFIED WITH x ",
+        "IDENTIFIED BY 'a' || ",
+        "password = a.",
+        "password ====",
+        "PASSWORD(PASSWORD ",
     ];
     // One call over a long run of adjacent strings: each of its tokens leads to the rest of the run.
     let call = format!("PASSWORD({}", fill("'a' "));
-    for sql in repeated.into_iter().map(fill).chain([call]) {
+    let qualified = format!("SELECT {}", fill("password."));
+    for sql in repeated.into_iter().map(fill).chain([call, qualified]) {
         for d in BOTH {
             let _ = split(&sql, d);
             let _ = denied(&sql, d);

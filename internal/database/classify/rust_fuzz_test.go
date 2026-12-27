@@ -12,7 +12,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -22,7 +21,7 @@ import (
 // The oracle is the built example core/crates/sqlclassify/examples/oracle.rs. The
 // build tag keeps this test out of the gates, which need no cargo for it:
 //
-//	go test -tags rustoracle -run '^$' -fuzz FuzzRustParity -oracle PATH ./internal/database/classify
+//	go test -tags rustoracle -run '^$' -fuzz FuzzRustParity ./internal/database/classify -oracle PATH
 var _ = flag.String("oracle", "", "the built Rust classifier oracle")
 
 type rustOracle struct {
@@ -63,60 +62,6 @@ func (o *rustOracle) read(sql string, d Dialect) (portReading, error) {
 		return r, fmt.Errorf("decode the answer: %w", err)
 	}
 	return r, nil
-}
-
-// laxer says what the port lets through that this package holds back. The port
-// may be stricter: it takes every way the server could read a text.
-func laxer(sql string, want, got portReading) string {
-	if want.Denied != "" && got.Denied == "" {
-		return "a denied name passes"
-	}
-	if len(want.Statements) == len(got.Statements) {
-		for i, w := range want.Statements {
-			if weaker(w, got.Statements[i]) {
-				return "a statement is read more freely"
-			}
-		}
-	} else if slices.ContainsFunc(want.Statements, notRead) && slices.ContainsFunc(got.Statements, isRead) {
-		return "other statements, one of them a read"
-	}
-	if !keepsNoMore(kept(sql, got), kept(sql, want)) {
-		return "more is kept in the history"
-	}
-	return ""
-}
-
-// hidden are the placeholders of both redactions.
-var hidden = strings.NewReplacer(redactedStatement, "\x00", "/* «redacted» */", "\x00", redactedLiteral, "\x00")
-
-// keepsNoMore says everything the port's history keeps, piece by piece and in
-// order, the one of this package keeps too.
-func keepsNoMore(port, own string) bool {
-	rest := hidden.Replace(own)
-	for _, piece := range strings.Split(hidden.Replace(port), "\x00") {
-		at := strings.Index(rest, piece)
-		if at < 0 {
-			return false
-		}
-		rest = rest[at+len(piece):]
-	}
-	return true
-}
-
-func isRead(s portStatement) bool  { return s.Kind == Read }
-func notRead(s portStatement) bool { return s.Kind != Read }
-
-func weaker(want, got portStatement) bool {
-	return (notRead(want) && isRead(got)) || (want.Mutates && !got.Mutates) || (want.Alters && !got.Alters) ||
-		(want.NoWhere && !got.NoWhere && got.Kind != Unknown)
-}
-
-// kept is what the history would store.
-func kept(sql string, r portReading) string {
-	if r.Redacted != nil {
-		return *r.Redacted
-	}
-	return sql
 }
 
 func FuzzRustParity(f *testing.F) {

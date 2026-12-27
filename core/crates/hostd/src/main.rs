@@ -44,7 +44,7 @@ use log::HostLogger;
 use services::appstate::AppState;
 use services::snapshots;
 use services::workspace::{self, WorkspaceHost};
-use services::{accounts, database, interaction, memory, secrets, transcript, vault as vault_service, vendor, Core};
+use services::{accounts, database, interaction, memory, secrets, ssh, transcript, vault as vault_service, vendor, Core};
 use state::{HostState, HOST_VERSION};
 use stop::{abandon, close_store, watch_stop, STOP_DEADLINE};
 
@@ -233,6 +233,7 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
     .await?;
     let memory =
         memory::open(&store, Arc::clone(&workspaces), &hub, &logger).await.map_err(|e| format!("open the workspace memory: {e}"))?;
+    let ssh = ssh::open(ssh::Ports::host(&store, &vault, &hub, &logger, transcripts.mask(), &env)).map_err(|e| format!("open ssh: {e}"))?;
     let hf = HostFile {
         pid: std::process::id(),
         started_at: state.started_at_rfc3339.clone(),
@@ -276,6 +277,7 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
         approvals,
         memory,
         database,
+        ssh,
         work_items: TaskTracker::new(),
     });
     let (router, work_items) = services::router(&core, &app_state, &env)?;

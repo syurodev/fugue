@@ -104,13 +104,17 @@ const STRICTER: &[&str] = &[
 
 /// Whether the port lets through anything Go holds back.
 fn laxer(sql: &str, port: &Reading, go: &Reading) -> bool {
-    let weaker =
-        |g: &Stmt, p: &Stmt| (g.k != "read" && p.k == "read") || (g.m && !p.m) || (g.l && !p.l) || (g.w && !p.w && p.k != "unknown");
-    let statements = if go.s.len() == port.s.len() {
-        go.s.iter().zip(&port.s).any(|(g, p)| weaker(g, p))
-    } else {
-        go.s.iter().any(|s| s.k != "read") && port.s.iter().any(|s| s.k == "read")
+    // Every statement of Go's keeps its flags in the port's statements that hold some of it,
+    // however the port cut the text.
+    let lost = |g: &Stmt| {
+        let over: Vec<&Stmt> = port.s.iter().filter(|p| p.a < g.b && g.a < p.b).collect();
+        over.is_empty()
+            || (g.k != "read" && over.iter().all(|p| p.k == "read"))
+            || (g.m && !over.iter().any(|p| p.m))
+            || (g.l && !over.iter().any(|p| p.l))
+            || (g.w && !over.iter().any(|p| p.w || p.k == "unknown"))
     };
+    let statements = go.s.iter().any(lost);
     statements || (!go.d.is_empty() && port.d.is_empty()) || !keeps_no_more(sql, port, go)
 }
 

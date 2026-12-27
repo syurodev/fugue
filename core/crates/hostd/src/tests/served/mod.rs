@@ -30,7 +30,7 @@ use crate::log::HostLogger;
 use crate::services::transcript::{Masker, Ports, Protected, Transcripts};
 use crate::services::workitems::WorkItemHost;
 use crate::services::workspace::{self, WorkspaceHost};
-use crate::services::{accounts, appstate, interaction, memory, secrets, vault, vendor, Core};
+use crate::services::{accounts, appstate, interaction, memory, secrets, ssh, vault, vendor, Core};
 use crate::state::HostState;
 
 mod accounts_rpc;
@@ -40,6 +40,7 @@ mod principal;
 mod secrets_rpc;
 mod session_tools;
 mod shutdown;
+mod ssh_rpc;
 mod vault_rpc;
 mod workitems_links;
 mod workitems_rpc;
@@ -210,6 +211,8 @@ impl Host {
         let memory = memory::open(&store, Arc::clone(&workspaces), &hub, &logger).await.unwrap();
         let database = crate::services::database::open(&store, &vault_of_host, &logger, transcripts.mask());
         let app_state = appstate::AppState::open(Arc::clone(&store), Arc::clone(&hub), Arc::clone(&clock)).unwrap();
+        let ssh = ssh::Ports::host(&store, &vault_of_host, &hub, &logger, transcripts.mask(), &env);
+        let ssh = ssh::open(ssh::Ports { clock: Arc::clone(&clock), ids: Arc::new(Sequence::new("ssh")), ..ssh }).unwrap();
         let core = Arc::new(Core {
             state: Arc::clone(&state),
             logger: Arc::clone(&logger),
@@ -224,6 +227,7 @@ impl Host {
             approvals,
             memory,
             database,
+            ssh,
             work_items: tokio_util::task::TaskTracker::new(),
         });
         let (router, work_items) = crate::services::router(&core, &app_state, &env).unwrap();

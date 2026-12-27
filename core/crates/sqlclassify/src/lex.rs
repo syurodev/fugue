@@ -66,6 +66,8 @@ pub(crate) struct RawStmt {
     pub exec: bool,
     /// A quote or comment is not closed, or the server may read something else.
     pub bad: bool,
+    /// What follows the last statement a run takes: none of it was read.
+    pub unscanned: bool,
 }
 
 pub(crate) struct Scanner<'a> {
@@ -135,6 +137,7 @@ impl Scanner<'_> {
         if self.src.get(self.pos..).is_some_and(|rest| rest.iter().any(|&c| !is_space(c))) {
             self.add(TokenKind::Other);
             self.cur.bad = true;
+            self.cur.unscanned = true;
         }
         self.pos = self.src.len();
     }

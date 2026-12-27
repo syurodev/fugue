@@ -42,6 +42,12 @@ pub fn redact<'a>(sql: &'a str, dialect: Dialect, is_secret: &dyn Fn(&str) -> bo
     let mut hidden: Vec<(usize, usize, &str)> = Vec::new();
     let (mut unproven, mut about_passwords) = (false, false);
     for raw in scan(src, dialect) {
+        if raw.unscanned {
+            // What was not read may hold anything.
+            unproven = true;
+            hidden.push((raw.start, raw.end, STATEMENT));
+            continue;
+        }
         let text = src.get(raw.start..raw.end).unwrap_or_default();
         let mut spans = Spans::new(src, &raw.toks);
         let speaks = spans.speaks_of_passwords();
@@ -112,7 +118,7 @@ thread_local! {
     pub(crate) static WALKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-fn walked_one() {
+pub(crate) fn walked_one() {
     #[cfg(test)]
     WALKED.with(|walked| walked.set(walked.get() + 1));
 }
@@ -126,11 +132,14 @@ pub(crate) struct Spans<'a> {
     walked: Vec<bool>,
     call_end: usize,
     identified_end: usize,
+    /// As `identified_end`, for the check of what is understood.
+    pub checked_end: usize,
 }
 
 impl<'a> Spans<'a> {
     pub(crate) fn new(src: &'a [u8], toks: &'a [Token]) -> Self {
-        Self { src, toks, hide: vec![false; toks.len()], walked: vec![false; toks.len()], call_end: 0, identified_end: 0 }
+        let (hide, walked) = (vec![false; toks.len()], vec![false; toks.len()]);
+        Self { src, toks, hide, walked, call_end: 0, identified_end: 0, checked_end: 0 }
     }
 
     /// Marks the literals to hide.
