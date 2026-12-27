@@ -11,6 +11,7 @@ use tokio::net::UnixListener;
 
 use super::super::check::{Progress, Tested};
 use super::super::client::{Hop, Status, Step, StepEvent, WARNING_KEY_FILE_MODE, WARNING_SHA1_HOST_KEY};
+use super::super::refusing::refusing;
 use super::server::{ed25519, Fake, Options, PASSWORD as REMOTE_PASSWORD, USER};
 use super::*;
 
@@ -291,9 +292,8 @@ async fn each_step_says_how_it_failed() {
     };
     let unresolved = fx.save_with(Draft { host: "no-such-host.invalid".to_owned(), ..draft("dns") }, "p").await.unwrap();
     assert_eq!(fx.test(&unresolved).await.failure(), (Step::Dns, Hop::Target, Code::SSHConnectFailed));
-    // A port that was free a moment ago.
-    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let unreachable = fx.save_with(to("tcp", closed), "p").await.unwrap();
+    let closed = refusing().await;
+    let unreachable = fx.save_with(to("tcp", closed.address.port()), "p").await.unwrap();
     assert_eq!(fx.test(&unreachable).await.failure(), (Step::Tcp, Hop::Target, Code::SSHConnectFailed));
     let server = Fake::start(Options::default()).await;
     server.seen.no_sessions.store(true, Ordering::SeqCst);

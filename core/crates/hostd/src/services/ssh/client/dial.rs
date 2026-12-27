@@ -76,16 +76,16 @@ pub(super) async fn through(jump: &Client, host: &str, port: u16, report: &Repor
 mod tests {
     use tokio::net::TcpListener;
 
+    use super::super::super::refusing::refusing;
     use super::{first_of, MAX_ADDRESSES};
 
     #[tokio::test]
     async fn only_the_first_addresses_of_a_name_are_tried() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let listening = listener.local_addr().unwrap();
-        // A port that was just given back: nothing listens on it.
-        let closed = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap();
+        let closed = refusing().await;
         let after = |n: usize| {
-            let mut addresses = vec![closed; n];
+            let mut addresses = vec![closed.address; n];
             addresses.push(listening);
             addresses
         };
