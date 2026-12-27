@@ -83,7 +83,7 @@ pub(crate) fn items(conn: &Connection, statement: &str, values: impl Params) -> 
     .collect()
 }
 
-fn item(conn: &Connection, session: &str, id: &str) -> Result<StoredItem, Error> {
+pub(crate) fn item(conn: &Connection, session: &str, id: &str) -> Result<StoredItem, Error> {
     let statement =
         concat!("SELECT ", item_columns!(), " FROM vendor_transcript_items i", turn_join!(), "WHERE i.session_id=? AND i.item_id=?");
     items(conn, statement, [session, id])?.pop().ok_or_else(|| Refusal::ItemNotFound.error())

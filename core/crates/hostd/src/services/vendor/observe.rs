@@ -5,8 +5,8 @@ use fugue_platform::errcode::Code;
 use fugue_platform::redact::Secret;
 use fugue_transcript::{Item, ViewKind};
 use fugue_vendor_contract::{
-    sanitize_title, Activity, Asker, FactKind, FailureClass, Init, Observation, SessionState, SlashCommand, SubagentObservation, TurnEnd,
-    Update, DEFAULT_ACCOUNT_ID,
+    sanitize_title, Activity, Asker, FactKind, FailureClass, Init, Observation, Partial, SessionState, SlashCommand, SubagentObservation,
+    TurnEnd, Update, DEFAULT_ACCOUNT_ID,
 };
 use fugue_vendorstore::Event;
 
@@ -22,7 +22,7 @@ impl Actor {
     /// Tells the session's account what was seen of its quota and its sign-in, before anything is
     /// stored, so that a storage failure loses neither. A turn that ran to its end without a
     /// refused sign-in says that the account is signed in.
-    fn observe_account(&mut self, observation: &Observation) {
+    pub(super) fn observe_account(&mut self, observation: &Observation) {
         let (accounts, vendor, account) = (&self.host.accounts, &self.info.vendor, &self.info.account_id);
         if let Some(limit) = &observation.quota {
             accounts.observe_quota(vendor, account, limit);
@@ -34,6 +34,10 @@ impl Actor {
         if !std::mem::take(&mut self.sign_in_refused) && end.outcome == "completed" {
             accounts.observe_turn_worked(vendor, account);
         }
+    }
+
+    pub(super) fn stream(&self, partial: &Partial) {
+        self.host.transcripts.stream_item(&self.info.id, &partial.item_id, 0, ViewKind::Text, partial.kind, &partial.text);
     }
 
     pub(super) async fn observe(&mut self, observation: Observation) -> Result<(), Fault> {
@@ -61,7 +65,7 @@ impl Actor {
         // the adapter copy the whole live text on every delta.
         // The transcript service keeps nothing of it while the vault is locked.
         if let Some(partial) = observation.partial {
-            self.host.transcripts.stream_item(&self.info.id, &partial.item_id, 0, ViewKind::Text, partial.kind, &partial.text);
+            self.stream(&partial);
         }
         if let Some(request) = observation.server_request {
             // A subagent's request opens no turn of the lead.
@@ -79,7 +83,7 @@ impl Actor {
         Ok(())
     }
 
-    fn observe_activity(&mut self, activity: Option<Activity>, subagent: Option<SubagentObservation>) {
+    pub(super) fn observe_activity(&mut self, activity: Option<Activity>, subagent: Option<SubagentObservation>) {
         if activity.is_none() && subagent.is_none() {
             return;
         }
@@ -164,7 +168,7 @@ impl Actor {
     }
 
     /// The turn an item without one belongs to: Fugue's, or the only open one.
-    fn active_turn(&self) -> Option<String> {
+    pub(super) fn active_turn(&self) -> Option<String> {
         self.fugue_turn().or_else(|| if self.turns.len() == 1 { self.turns.first().cloned() } else { None })
     }
 
@@ -190,26 +194,36 @@ impl Actor {
     }
 
     async fn persist_updates(&mut self, updates: Vec<Update>) -> Result<(), Fault> {
-        for Update { before, mut after } in updates {
-            if !self.unlocked() {
-                strip(&mut after);
-            }
-            let updated = self.host.transcripts.update_item(&self.info.id, self.sequence, &before, &after, &[]).await;
-            match updated {
-                Ok(()) => self.sequence += 1,
-                // The vendor sent a result for output the host did not record.
-                Err(err) if matches!(err.code(), Code::NotFound | Code::InvalidArgument) => {
-                    let line = format!("vendor item update skipped: the item was never stored kind={}", after.kind.as_str());
-                    self.log(LogLevel::Warn, &format!("{line} error_code={}", err.code()));
-                }
-                Err(err) => return Err(Fault::write("update_item", after.kind.as_str(), &err)),
-            }
+        for Update { before, after } in updates {
+            self.persist_update(before, after).await?;
         }
         Ok(())
     }
 
+    pub(super) async fn persist_update(&mut self, before: Item, mut after: Item) -> Result<(), Fault> {
+        if !self.unlocked() {
+            strip(&mut after);
+        }
+        let updated = self.host.transcripts.update_item(&self.info.id, self.sequence, &before, &after, &[]).await;
+        match updated {
+            Ok(()) => self.sequence += 1,
+            // The vendor sent a result for output the host did not record.
+            Err(err) if matches!(err.code(), Code::NotFound | Code::InvalidArgument) => {
+                let line = format!("vendor item update skipped: the item was never stored kind={}", after.kind.as_str());
+                self.log(LogLevel::Warn, &format!("{line} error_code={}", err.code()));
+            }
+            Err(err) => return Err(Fault::write("update_item", after.kind.as_str(), &err)),
+        }
+        Ok(())
+    }
+
+    /// Whether an item of `turn` needs the turn opened first.
+    pub(super) fn opens_turn(&self, turn: &str) -> bool {
+        turn.starts_with(VENDOR_TURN) && !self.turns.contains(turn) && !self.closed_turns.contains(turn)
+    }
+
     pub(super) async fn ensure_vendor_turn(&mut self, turn: &str) -> Result<(), Fault> {
-        if !turn.starts_with(VENDOR_TURN) || self.turns.contains(turn) || self.closed_turns.contains(turn) {
+        if !self.opens_turn(turn) {
             return Ok(());
         }
         let mut event = Event::new("VendorTurnStarted");

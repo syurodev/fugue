@@ -23,6 +23,7 @@ mod dirs;
 mod drain;
 mod failure;
 mod finish;
+mod group;
 mod journal;
 mod keyed;
 mod line;

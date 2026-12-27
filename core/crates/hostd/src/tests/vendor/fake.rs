@@ -25,6 +25,7 @@ pub(super) use super::gate::Gate;
 /// What the fake vendor was asked and how it behaves; one per adapter.
 #[derive(Default)]
 pub(super) struct Vendor {
+    pub(super) script: Mutex<super::fake_events::Script>,
     pub(super) sent: Mutex<Vec<String>>,
     pub(super) specs: Mutex<Vec<StartSpec>>,
     pub(super) decisions: Mutex<Vec<(String, bool, bool)>>,

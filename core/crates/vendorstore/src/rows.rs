@@ -75,27 +75,29 @@ pub(crate) const UNSETTLED: &str = concat!(
     " IS NOT NULL AND i.kind='tool_call' AND json_extract(i.metadata,'$.status') IN ('pending','running')"
 );
 
-/// The tool calls of the session itself stored as not ended; those under a task id are in
-/// [`UNSETTLED`]. No index holds the status, so this walks the session's tool calls in their own
-/// index: it is for the end of a process and a resume, not for a read of the rows.
+/// The tool calls of the session itself stored as not ended, after a sequence; those under a task
+/// id are in [`UNSETTLED`]. No index holds the status, so this walks the tool calls after the
+/// sequence in their own index: it is for the end of a process and a resume, not for a read of the
+/// rows.
 pub(crate) const UNSETTLED_CALLS: &str = concat!(
     "SELECT ",
     item_columns!(),
     " FROM vendor_transcript_items i INDEXED BY idx_vendor_items_tool_calls",
     turn_join!(),
-    "WHERE i.session_id=?1 AND i.kind='tool_call' AND ",
+    "WHERE i.session_id=?1 AND i.sequence>?2 AND i.kind='tool_call' AND ",
     task!(),
     " IS NULL AND json_extract(i.metadata,'$.status') IN ('pending','running') ORDER BY i.sequence"
 );
 
-/// The messages steered into a turn that the vendor has not taken. It walks the session's items: it is for the end of
-/// a process and a resume, not for a read of the rows.
+/// The messages steered into a turn after a sequence that the vendor has not taken. It walks the
+/// items after the sequence: it is for the end of a process and a resume, not for a read of the rows.
 pub(crate) const WAITING_MESSAGES: &str = concat!(
     "SELECT ",
     item_columns!(),
-    " FROM vendor_transcript_items i",
+    " FROM vendor_transcript_items i INDEXED BY vendor_transcript_session_sequence",
     turn_join!(),
-    "WHERE i.session_id=?1 AND i.kind='user_message' AND json_extract(i.metadata,'$.status')='awaiting_vendor' ORDER BY i.sequence"
+    "WHERE i.session_id=?1 AND i.sequence>?2 AND i.kind='user_message' AND json_extract(i.metadata,'$.status')='awaiting_vendor'",
+    " ORDER BY i.sequence"
 );
 
 /// Orders items by sequence and drops repeats of one.
@@ -211,17 +213,17 @@ impl VendorStore {
         self.run(move |conn, _| items(conn, UNSETTLED, [session])).await
     }
 
-    /// The session's own tool calls stored as not ended, oldest first. Uncapped, as
-    /// [`VendorStore::unsettled_items`].
-    pub async fn unsettled_calls(&self, session_id: &str) -> Result<Vec<StoredItem>, Error> {
+    /// The session's own tool calls stored as not ended that were recorded after sequence `after`
+    /// (zero: all of them), oldest first. Uncapped, as [`VendorStore::unsettled_items`].
+    pub async fn unsettled_calls(&self, session_id: &str, after: i64) -> Result<Vec<StoredItem>, Error> {
         let session = session_id.to_owned();
-        self.run(move |conn, _| items(conn, UNSETTLED_CALLS, [session])).await
+        self.run(move |conn, _| items(conn, UNSETTLED_CALLS, params![session, after])).await
     }
 
-    /// The session's messages that still wait for the vendor, oldest first. Uncapped, as
-    /// [`VendorStore::unsettled_items`].
-    pub async fn waiting_messages(&self, session_id: &str) -> Result<Vec<StoredItem>, Error> {
+    /// The session's messages recorded after sequence `after` (zero: all of them) that still wait
+    /// for the vendor, oldest first. Uncapped, as [`VendorStore::unsettled_items`].
+    pub async fn waiting_messages(&self, session_id: &str, after: i64) -> Result<Vec<StoredItem>, Error> {
         let session = session_id.to_owned();
-        self.run(move |conn, _| items(conn, WAITING_MESSAGES, [session])).await
+        self.run(move |conn, _| items(conn, WAITING_MESSAGES, params![session, after])).await
     }
 }

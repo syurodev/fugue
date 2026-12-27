@@ -179,6 +179,20 @@ async fn what_waits_is_bounded_in_bytes_and_the_room_comes_back() {
 }
 
 #[tokio::test]
+async fn a_burst_of_small_items_is_taken_whole() {
+    let rig = Rig::new().await;
+    rig.session("s-1").await;
+    let observer = rig.host.work_items.observer.clone();
+    let before = observer.taken();
+    // Nothing is awaited between them, so the worker takes none meanwhile.
+    for n in 0..1000 {
+        observer.committed("s-1", &prompt("s-1", &format!("u{n}"), "go on"));
+    }
+    assert_eq!(observer.taken() - before, 1000);
+    rig.stop().await;
+}
+
+#[tokio::test]
 async fn a_tool_input_over_its_cap_names_nothing() {
     let rig = Rig::new().await;
     rig.session("s-1").await;
