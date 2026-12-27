@@ -13,7 +13,7 @@ use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{button, labeled_icon_button, text_input, ButtonKind, ControlSize};
 
 use crate::fields::{clear, error_line, is_blank, labelled, muted_line, secret_of};
-use crate::gate::{heading, VaultGateView};
+use crate::gate::{brand_heading, heading, VaultGateView};
 
 impl VaultGateView {
     pub(crate) fn submit_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -68,7 +68,7 @@ impl VaultGateView {
         v_flex()
             .w_full()
             .gap_3()
-            .child(heading(Lucide::KeyRound, "Create your vault", "Choose a master passphrase to protect sessions and secrets.", cx))
+            .child(brand_heading("Create your vault", "Choose a master passphrase to protect sessions and secrets.", cx))
             .child(labelled("Master passphrase", text_input(&self.passphrase, ControlSize::Default).disabled(busy), cx))
             .child(labelled("Confirm passphrase", text_input(&self.confirm, ControlSize::Default).disabled(busy), cx))
             .child(muted_line("At least 8 characters.", cx))
@@ -116,7 +116,7 @@ impl VaultGateView {
         v_flex()
             .w_full()
             .gap_3()
-            .child(heading(Lucide::Lock, title, line, cx))
+            .child(brand_heading(title, line, cx))
             .child(labelled(field, text_input(&self.secret, ControlSize::Default).disabled(busy), cx))
             .children(note)
             .child(unlock)

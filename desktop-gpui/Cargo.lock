@@ -1802,6 +1802,7 @@ dependencies = [
  "gpui-component",
  "gpui-kit-assets",
  "gpui_platform",
+ "image",
  "ui-kit",
 ]
 

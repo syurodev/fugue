@@ -30,6 +30,8 @@ gpui-component.workspace = true
 gpui-base.workspace = true
 gpui-kit-assets.workspace = true
 gpui_platform.workspace = true
+# Decodes the embedded window icon (FUG-681).
+image.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ashpd.workspace = true

@@ -6,7 +6,7 @@ use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context, FontWeight, IntoElement};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{button, ButtonKind, ControlSize};
+use ui_kit::{brand_mark, button, ButtonKind, ControlSize};
 
 use fugue_store::LinkState;
 use ui_kit::{lucide, Tokens, ICON_SM, TEXT_SM};
@@ -18,6 +18,8 @@ use ui_kit::{centered_scroll, px};
 
 struct Screen {
     icon: Lucide,
+    /// A launch still under way: the screen shows the Fugue mark, and `icon` only stands in the one-line form.
+    launch: bool,
     title: &'static str,
     lines: Vec<String>,
     retry: bool,
@@ -30,7 +32,7 @@ fn failed_start(err: &fugue_native::StartError) -> Screen {
         Icon::Database => Lucide::Database,
         Icon::Alert => Lucide::TriangleAlert,
     };
-    Screen { icon, title: words.title, lines: words.lines, retry: true }
+    Screen { icon, launch: false, title: words.title, lines: words.lines, retry: true }
 }
 
 fn screen(state: &LinkState, start: &StartState) -> Option<Screen> {
@@ -40,6 +42,7 @@ fn screen(state: &LinkState, start: &StartState) -> Option<Screen> {
         (LinkState::NotRunning | LinkState::Connecting, StartState::Starting) => {
             return Some(Screen {
                 icon: Lucide::Loader,
+                launch: true,
                 title: "Starting the Fugue host",
                 lines: vec![starting_line(fugue_native::rust_host_chosen()).into()],
                 retry: false,
@@ -50,21 +53,26 @@ fn screen(state: &LinkState, start: &StartState) -> Option<Screen> {
     }
     Some(match state {
         LinkState::Connected { .. } => return None,
-        LinkState::Connecting => Screen { icon: Lucide::Loader, title: "Connecting to the Fugue host", lines: vec![], retry: false },
+        LinkState::Connecting => {
+            Screen { icon: Lucide::Loader, launch: true, title: "Connecting to the Fugue host", lines: vec![], retry: false }
+        }
         LinkState::NotRunning => Screen {
             icon: Lucide::PlugZap,
+            launch: false,
             title: "The Fugue host is not running",
             lines: not_running_lines(fugue_native::rust_host_chosen()),
             retry: true,
         },
         LinkState::Untrusted(why) => Screen {
             icon: Lucide::ShieldAlert,
+            launch: false,
             title: "This host is not trusted",
             lines: vec![format!("{}.", capitalize(why)), "Nothing was sent to it.".into()],
             retry: true,
         },
         LinkState::VersionMismatch { host_versions } => Screen {
             icon: Lucide::GitCompareArrows,
+            launch: false,
             title: "Version mismatch",
             lines: vec![
                 "This app speaks Host API v1.".into(),
@@ -78,6 +86,7 @@ fn screen(state: &LinkState, start: &StartState) -> Option<Screen> {
         },
         LinkState::Disconnected => Screen {
             icon: Lucide::Unplug,
+            launch: false,
             title: "Disconnected from the host",
             lines: vec!["The connection was lost. The host may have stopped or restarted.".into()],
             retry: true,
@@ -128,7 +137,11 @@ impl AppFrame {
             .gap_2()
             .items_center()
             .text_center()
-            .child(lucide(screen.icon, 28.0, cx))
+            .child(if screen.launch {
+                div().mb_2().child(brand_mark(cx)).into_any_element()
+            } else {
+                lucide(screen.icon, 28.0, cx).into_any_element()
+            })
             .child(div().text_size(px(15.0)).font_weight(FontWeight::MEDIUM).text_color(fg).child(screen.title))
             .children(screen.lines.into_iter().map(|line| div().text_size(px(13.0)).line_height(px(19.0)).text_color(muted).child(line)))
             .when(screen.retry, |el| {

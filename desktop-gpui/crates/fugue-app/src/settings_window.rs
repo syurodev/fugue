@@ -23,6 +23,8 @@ use gpui_component::{Root, TitleBar};
 use ui_kit::px;
 use ui_kit::Tokens;
 
+use crate::window_identity;
+
 actions!(fugue, [OpenSettings]);
 
 const WIDTH: f32 = 680.0;
@@ -154,7 +156,7 @@ fn open_window(store: Entity<SessionStore>, cx: &mut App) {
         ..base
     };
     with_host(cx, |host| host.opening = true);
-    let opened = cx.open_window(options, move |window, cx| {
+    let opened = window_identity::open(cx, options, move |window, cx| {
         with_host(cx, |host| {
             host.window = Some(window.window_handle());
             host.opening = false;
