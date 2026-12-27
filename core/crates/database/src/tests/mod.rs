@@ -23,6 +23,7 @@ use crate::{
 mod guards;
 mod history;
 mod parity;
+mod review;
 mod secrets;
 mod service;
 
@@ -48,6 +49,10 @@ pub(crate) struct Recorder {
     /// Locks this vault at the next change of the stored secrets.
     pub(crate) lock_at_change: Mutex<Option<Vault>>,
     pub(crate) changes: AtomicUsize,
+    /// What was given to the mask as held in memory only.
+    pub(crate) held: Mutex<Vec<Vec<u8>>>,
+    /// Locks this vault at the next warning.
+    pub(crate) lock_at_warning: Mutex<Option<Vault>>,
     pub(crate) warnings: Mutex<Vec<(&'static str, Code)>>,
 }
 
@@ -60,8 +65,16 @@ impl Host for Recorder {
         Box::pin(async {})
     }
 
+    fn secrets_held(&self, values: Vec<Secret<Vec<u8>>>) -> Answer<'_, ()> {
+        self.held.lock().unwrap().extend(values.iter().map(|value| value.reveal().clone()));
+        Box::pin(async {})
+    }
+
     fn warn(&self, what: &'static str, code: Code) {
         self.warnings.lock().unwrap().push((what, code));
+        if let Some(vault) = self.lock_at_warning.lock().unwrap().take() {
+            vault.lock();
+        }
     }
 }
 
@@ -78,6 +91,8 @@ pub(crate) struct Trap {
     ids: Sequence,
     vault: Vault,
     armed: Mutex<Option<Spring>>,
+    /// Runs once, after the lock a spring took.
+    pub(crate) after_lock: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Trap {
@@ -88,6 +103,9 @@ impl Trap {
     fn spring(&self, spring: Spring) {
         if self.armed.lock().unwrap().take_if(|armed| *armed == spring).is_some() {
             self.vault.lock();
+            if let Some(then) = self.after_lock.lock().unwrap().take() {
+                then();
+            }
         }
     }
 }
@@ -153,7 +171,13 @@ impl Fixture {
         let vault = Vault::new(MemoryKeyring, &Sequence::new("vault"), Arc::new(OsRandom), clock.clone()).unwrap();
         let secrets = SecretStore::new(Arc::clone(&store), vault.clone(), clock.clone(), Arc::new(Sequence::new("secret")));
         let host = Arc::new(Recorder::default());
-        let trap = Arc::new(Trap { clock: clock.clone(), ids: Sequence::new("id"), vault: vault.clone(), armed: Mutex::default() });
+        let trap = Arc::new(Trap {
+            clock: clock.clone(),
+            ids: Sequence::new("id"),
+            vault: vault.clone(),
+            armed: Mutex::default(),
+            after_lock: Mutex::default(),
+        });
         let db = Database::new(Parts {
             store: Arc::clone(&store),
             vault: vault.clone(),

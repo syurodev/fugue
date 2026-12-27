@@ -1,0 +1,130 @@
+//! The guards the review of the connections asked for: without its guard, each test fails.
+
+use std::future::Future;
+use std::pin::pin;
+use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
+use std::time::Duration;
+
+use fugue_platform::errcode::Code;
+
+use super::guards::{password_of, stored, waits, with_key};
+use super::history::ran;
+use super::{code, draft, draft_of, secret, Fixture, Spring, CANARY};
+use crate::memory::Slot;
+use crate::{Connection, Draft, SaveInput, SaveMode, Secrets};
+
+async fn key_of(f: &Fixture, id: &str) -> Option<Vec<u8>> {
+    let (c, _) = f.db.load(id, "").await.unwrap();
+    f.db.secret(&c, Slot::KeyPassword).await.unwrap().map(|value| value.to_vec())
+}
+
+async fn replace(f: &Fixture, c: &Connection, password: &str, key: &str) -> Result<Connection, fugue_platform::errcode::Error> {
+    let secrets = Secrets { password: secret(password), key_password: secret(key) };
+    f.db.save(SaveInput { draft: draft_of(c), secrets, ..SaveInput::default() }).await
+}
+
+#[tokio::test]
+async fn a_replacement_that_fails_leaves_the_old_secrets() {
+    let f = Fixture::new().await;
+    let c = with_key(&f, "shop").await;
+    // The lock comes after the first write: before the second secret, then before the record.
+    for (password, key) in [("second-password", "second-key"), ("second-password", "")] {
+        *f.host.lock_at_change.lock().unwrap() = Some(f.vault.clone());
+        assert!(replace(&f, &c, password, key).await.is_err());
+        f.unlock().await;
+        assert_eq!(password_of(&f, &c.id).await.unwrap(), CANARY.as_bytes(), "{key}");
+        assert_eq!(key_of(&f, &c.id).await.unwrap(), b"key-pw");
+        f.db.sweep_secrets().await.unwrap();
+        assert_eq!(stored(&f).await, 2);
+    }
+    // One that succeeds leaves no earlier value behind, however often.
+    for password in ["third-password", "fourth-password", "fifth-password"] {
+        replace(&f, &c, password, "").await.unwrap();
+        assert_eq!(password_of(&f, &c.id).await.unwrap(), password.as_bytes());
+        assert_eq!(key_of(&f, &c.id).await.unwrap(), b"key-pw");
+        assert_eq!(stored(&f).await, 2);
+    }
+    // A new connection that locks half way leaves a sealed record for the sweep of the unlock.
+    *f.host.lock_at_change.lock().unwrap() = Some(f.vault.clone());
+    let mut d = draft("half");
+    (d.settings.ssl_cert_path, d.settings.ssl_key_path) = ("/c.pem".to_owned(), "/k.pem".to_owned());
+    let secrets = Secrets { password: secret(CANARY), key_password: secret("key-pw") };
+    assert!(f.db.save(SaveInput { draft: d, secrets, ..SaveInput::default() }).await.is_err());
+    f.unlock().await;
+    f.db.sweep_secrets().await.unwrap();
+    assert_eq!(stored(&f).await, 2);
+}
+
+#[tokio::test]
+async fn one_save_gets_the_password_of_a_parsed_url() {
+    let f = Fixture::new().await;
+    let handle = f.db.parse_url(&format!("postgres://app:{CANARY}@db.example/shop")).unwrap().pending_id;
+    let with = |name: &str| f.db.save(SaveInput { draft: draft(name), pending_id: handle.clone(), ..SaveInput::default() });
+    // Both have looked at the handle before either may write.
+    let held = f.db.writes.lock().await;
+    let (mut first, mut second) = (pin!(with("one")), pin!(with("two")));
+    assert!(waits(&f, first.as_mut()).await && waits(&f, second.as_mut()).await);
+    drop(held);
+    let (first, second) = tokio::join!(first, second);
+    assert_ne!(first.unwrap().has_password, second.unwrap().has_password);
+}
+
+#[tokio::test]
+async fn a_close_waits_for_a_write_that_was_admitted() {
+    let f = Fixture::new().await;
+    let db = Arc::clone(&f.db);
+    // A close that runs between the admission of the write and its start.
+    *f.db.admitted.lock().unwrap() = Some(Box::new(move || {
+        let mut context = Context::from_waker(Waker::noop());
+        assert_eq!(pin!(db.close()).poll(&mut context), Poll::Pending);
+    }));
+    let c = f.save(draft("shop"), "").await.unwrap();
+    f.db.close().await;
+    f.db.record(&c, ran("SELECT 1", &f)).await;
+    assert_eq!(f.number("SELECT COUNT(*) FROM database_history").await, 0);
+    assert_eq!(*f.host.warnings.lock().unwrap(), [("record database history", Code::Unavailable)]);
+}
+
+#[tokio::test]
+async fn a_lock_during_the_reading_of_history_refuses_it() {
+    let f = Fixture::new().await;
+    let c = f.save(draft("shop"), "").await.unwrap();
+    for sql in ["SELECT 1", "SELECT 2"] {
+        f.db.record(&c, ran(sql, &f)).await;
+        f.clock.advance(Duration::from_millis(1));
+    }
+    // A damaged entry is told to the host after the last page, and the vault locks there.
+    let oldest = "(SELECT MIN(history_id) FROM database_history)";
+    f.run(format!("UPDATE database_history SET sealed_body = x'00' WHERE history_id = {oldest}")).await;
+    *f.host.lock_at_warning.lock().unwrap() = Some(f.vault.clone());
+    assert_eq!(code(f.db.list_history(&c.id, "", "", 0).await), Code::FailedPrecondition);
+}
+
+#[tokio::test]
+async fn a_provide_from_before_a_lock_touches_nothing_newer() {
+    let f = Fixture::new().await;
+    let asks = Draft { save_mode: Some(SaveMode::Never), ..draft("asks") };
+    let c = f.save(asks, "").await.unwrap();
+    // The lock comes between the check and the keeping, and something newer is held by then.
+    let memory = Arc::clone(&f.db.memory);
+    *f.trap.after_lock.lock().unwrap() = Some(Box::new(move || memory.keep("other", Slot::Password, secret("newer"))));
+    f.trap.arm(Spring::Clock);
+    let secrets = Secrets { password: secret(CANARY), ..Secrets::default() };
+    assert_eq!(code(f.db.provide_secret(&c.id, "", secrets).await), Code::FailedPrecondition);
+    assert!(f.db.memory.has("other", Slot::Password));
+    assert_eq!(f.db.memory.waiting(), 0);
+}
+
+#[tokio::test]
+async fn what_is_held_in_memory_only_is_given_to_the_mask() {
+    let f = Fixture::new().await;
+    f.save(draft("stored"), CANARY).await.unwrap();
+    let until = Draft { save_mode: Some(SaveMode::UntilRestart), ..draft("until") };
+    f.save(until, "until-restart-password").await.unwrap();
+    let asks = Draft { save_mode: Some(SaveMode::Never), ..draft("asks") };
+    let c = f.save(asks, "").await.unwrap();
+    let secrets = Secrets { password: secret("provided-password"), ..Secrets::default() };
+    f.db.provide_secret(&c.id, "", secrets).await.unwrap();
+    assert_eq!(*f.host.held.lock().unwrap(), [b"until-restart-password".to_vec(), b"provided-password".to_vec()]);
+}

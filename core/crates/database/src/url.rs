@@ -99,15 +99,32 @@ fn tls_mode(query: &Query) -> Result<Option<SslMode>, Error> {
     }
     let [on, off] = query.said(&["useSSL", "ssl", "tls", "requireSSL"])?;
     let [verify, _] = query.said(&["verifyServerCertificate"])?;
+    // Two answers, whatever a mode beside them says.
+    if off && (on || verify) {
+        return Err(bad());
+    }
     match mode {
         Some(SslMode::Disable) if on || verify => Err(bad()),
         Some(mode) if verify => Ok(Some(mode.max(SslMode::VerifyCa))),
         Some(mode) => Ok(Some(mode)),
-        None if off && (on || verify) => Err(bad()),
         None if verify => Ok(Some(SslMode::VerifyCa)),
         None if on => Ok(Some(SslMode::Require)),
         None => Ok(off.then_some(SslMode::Disable)),
     }
+}
+
+/// `pair` in lower case, with every escape that can be read decoded, so that none hides a name. It
+/// may hold the password.
+fn readable(pair: &str) -> Zeroizing<Vec<u8>> {
+    let mut out = Zeroizing::new(Vec::with_capacity(pair.len()));
+    let mut rest = pair.as_bytes();
+    while let Some((&byte, tail)) = rest.split_first() {
+        let digits = tail.get(..2).filter(|_| byte == b'%').filter(|two| two.iter().all(u8::is_ascii_hexdigit));
+        let escaped = digits.and_then(|two| std::str::from_utf8(two).ok()).and_then(|two| u8::from_str_radix(two, 16).ok());
+        out.push(escaped.unwrap_or(byte).to_ascii_lowercase());
+        rest = if escaped.is_some() { tail.get(2..).unwrap_or_default() } else { tail };
+    }
+    out
 }
 
 /// Refuses what would be read as less than it says: an `@` behind the authority, which an
@@ -123,7 +140,10 @@ fn check_reading(rest: &str, query: &str) -> Result<(), Error> {
     }
     let decodes = |word: &str| fugue_urlpolicy::path_unescape(&Zeroizing::new(word.replace('+', " "))).map(Zeroizing::new).is_some();
     let dropped = |pair: &str| pair.contains(';') || pair.split('=').any(|word| !decodes(word));
-    let about_tls = |pair: &str| ["ssl", "tls", "verifyserver"].iter().any(|word| lower(pair).contains(word));
+    let about_tls = |pair: &str| {
+        let read = readable(pair);
+        ["ssl", "tls", "verifyserver"].iter().any(|word| read.windows(word.len()).any(|found| found == word.as_bytes()))
+    };
     if query.split('&').any(|pair| dropped(pair) && about_tls(pair)) {
         return Err(bad());
     }

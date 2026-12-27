@@ -1,5 +1,7 @@
 //! The vectors the Go tests of `internal/database` write: URLs and draft connections.
 
+use std::collections::BTreeSet;
+
 use base64::prelude::{Engine as _, BASE64_STANDARD};
 use serde::Deserialize;
 
@@ -29,23 +31,25 @@ fn mode_text(mode: Option<SslMode>) -> String {
     mode.map(|mode| serde_json::to_value(mode).unwrap().as_str().unwrap().to_owned()).unwrap_or_default()
 }
 
-/// What the port refuses and Go reads: an `@` behind the authority, or something said about TLS.
-fn may_refuse(url: &str) -> bool {
-    let tail = url.split_once("://").map_or("", |(_, tail)| tail);
-    let behind = tail.find(['/', '?', '#']).and_then(|at| tail.get(at..)).unwrap_or("");
-    behind.contains('@') || behind.to_ascii_lowercase().contains("ssl")
-}
+/// Go reads an empty first `sslmode` as none said; the port takes the one that is said.
+const SAID_LATER: &[&str] = &[
+    "postgres://app@db.example/shop?sslmode=&user=require&sslmode=require",
+    "postgres://app@db.example/shop?sslmode=&sslmode=require&sslmode=require",
+    "jdbc:postgresql://app@db.example/shop?sslmode=&sslmode=require&sslmode=require",
+];
 
 #[test]
 fn reads_every_url_as_go_does() {
     let vectors: Vec<Url> = serde_json::from_str(include_str!("../../testdata/url.json")).unwrap();
-    let (mut read, mut differ, mut stricter, mut refused) = (0, Vec::new(), 0, 0);
+    // Each URL Go reads and the port refuses, by name: an `@` behind the authority, or TLS
+    // parameters that disagree, do not decode or have an unknown value.
+    let listed: Vec<String> = serde_json::from_str(include_str!("../../testdata/url_refused.json")).unwrap();
+    let listed: BTreeSet<&str> = listed.iter().map(String::as_str).collect();
+    let (mut read, mut differ, mut refused) = (0, Vec::new(), BTreeSet::new());
     for v in &vectors {
         let Ok(found) = url::parse(&v.url) else {
-            if !v.refused && may_refuse(&v.url) {
-                refused += 1;
-            } else if !v.refused {
-                differ.push(format!("{:?}: refused", v.url));
+            if !v.refused {
+                refused.insert(v.url.as_str());
             }
             continue;
         };
@@ -59,19 +63,16 @@ fn reads_every_url_as_go_does() {
         let mode = mode_text(found.ssl_mode);
         if !same {
             differ.push(format!("{:?}: read differently", v.url));
-        } else if mode != v.mode {
-            // Only towards a mode that checks more: Go folds letters the port does not, and takes an
-            // empty first value for none said.
-            let unsaid = v.mode.is_empty() && mode != "disable";
-            if unsaid || (mode.as_str(), v.mode.as_str()) == ("require", "disable") || (mode.is_empty() && v.mode == "disable") {
-                stricter += 1;
-            } else {
-                differ.push(format!("{:?}: mode {mode:?}, Go {:?}", v.url, v.mode));
-            }
+        } else if mode != v.mode && !(SAID_LATER.contains(&v.url.as_str()) && (mode.as_str(), v.mode.as_str()) == ("require", "")) {
+            differ.push(format!("{:?}: mode {mode:?}, Go {:?}", v.url, v.mode));
         }
     }
     assert!(differ.is_empty(), "{} differ, first: {:#?}", differ.len(), differ.iter().take(8).collect::<Vec<_>>());
-    assert!(read > 400 && stricter < vectors.len() / 20 && refused < vectors.len() / 5, "{read} {stricter} {refused} of {}", vectors.len());
+    let unlisted: Vec<_> = refused.difference(&listed).take(8).collect();
+    assert!(unlisted.is_empty(), "refused but not listed: {unlisted:#?}");
+    let now_read: Vec<_> = listed.difference(&refused).take(8).collect();
+    assert!(now_read.is_empty(), "listed as refused but not: {now_read:#?}");
+    assert!(read > 400, "{read} of {}", vectors.len());
 }
 
 #[derive(Deserialize, Default)]

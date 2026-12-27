@@ -1791,7 +1791,7 @@ connection URLs and the query history; `fugue-environments` is the environment t
 revisions. `fugue-hostd` serves `ListConnections`, `GetConnection`, `SaveConnection`, `DeleteConnection`,
 `DuplicateConnection`, `ParseConnectionURL`, `ProvidePassword`, `ListHistory` and `ClearHistory` to the app
 client, and applies the history retention at its start, at each unlock and once a day. Rows, record types,
-sealed bodies and secret names are the Go host's: `TestRustRowVectorsAreReadHere` and the Rust test read the
+sealed bodies and the names of new secrets are the Go host's: `TestRustRowVectorsAreReadHere` and the Rust test read the
 same rows that Go sealed. `TestRustURLVectorsAreCurrent` and `TestRustRuleVectorsAreCurrent` write what Go
 makes of each URL and draft (`-update-database-parity` rewrites them), and the contract cases run the same
 calls on both hosts.
@@ -1821,7 +1821,16 @@ Stricter than the Go host, or different:
   keeps them, so that the next connection sends them to the new endpoint.
 - Such a save takes the password off the record and deletes it before it stores the new one, and a save that
   fails leaves no secret behind: no failure leaves a password beside another endpoint.
+- A new value for a stored secret is written under the other of two names (`database.<id>.password` and
+  `database.<id>.password.2`, the same for `keypass`), the record takes it at its commit and the one before is
+  deleted after. So a save that fails leaves the old value; the Go host writes over it first. When the Go host
+  saves a connection whose record names the second one, it writes the first and leaves the second unused until
+  the sweep. A scope that holds 512 secrets of connections refuses a new value until one is cleared.
 - Every save drops what was provided for the next attempt. A provided password waits for a save under way.
+- Of two saves with the same pending id, one gets the password.
+- A password held in memory only (`UNTIL_RESTART` or provided) is given to the mask of transcripts and other
+  shown text, which keeps it until the vault locks. The Go host masks only the stored ones.
+- A list of the history that the vault locked during is refused.
 - At each unlock the secrets of this module that no connection names are removed.
 - A record that does not open is listed by its name, id and scope and can be deleted; a history entry that
   does not open is left out of the list. Go fails the list for either.
@@ -1835,7 +1844,8 @@ Stricter than the Go host, or different:
   old secrets (disk, vault lock) the record has already moved, without a password.
 - A closed service takes no write and no new secret.
 - A URL whose TLS parameters disagree is refused; their names count in any ASCII case, `tls`, `requireSSL`
-  and `verifyServerCertificate` with them. An `@` behind the authority is refused outside the `user` and
+  and `verifyServerCertificate` with them. A flag that says no beside one that says yes is refused whatever the
+  `sslmode` says, and so is a pair left out for a `;` or a bad escape that names TLS in percent escapes. An `@` behind the authority is refused outside the `user` and
   `password` parameters.
 - A damaged record is listed with `prod_like` true. The contract has no field that marks it as damaged.
 - The expiry timer counts monotonic time, which stands still while the machine sleeps, so a secret nobody

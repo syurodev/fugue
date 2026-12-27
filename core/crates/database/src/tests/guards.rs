@@ -10,16 +10,16 @@ use super::{code, draft, draft_of, secret, Fixture, Spring, CANARY};
 use crate::memory::{Pending, Slot, PENDING_TTL, PROVIDED_TTL};
 use crate::{Connection, Draft, Listed, Listing, SaveInput, SaveMode, Secrets, SslChoice, SslMode, MAX_SECRET_BYTES};
 
-async fn password_of(f: &Fixture, id: &str) -> Option<Vec<u8>> {
+pub(super) async fn password_of(f: &Fixture, id: &str) -> Option<Vec<u8>> {
     let (c, _) = f.db.load(id, "").await.unwrap();
     f.db.secret(&c, Slot::Password).await.unwrap().map(|value| value.to_vec())
 }
 
-async fn stored(f: &Fixture) -> i64 {
+pub(super) async fn stored(f: &Fixture) -> i64 {
     f.number("SELECT COUNT(*) FROM secret_records").await
 }
 
-async fn with_key(f: &Fixture, name: &str) -> Connection {
+pub(super) async fn with_key(f: &Fixture, name: &str) -> Connection {
     let mut d = draft(name);
     (d.settings.ssl_cert_path, d.settings.ssl_key_path) = ("/c.pem".to_owned(), "/k.pem".to_owned());
     let secrets = Secrets { password: secret(CANARY), key_password: secret("key-pw") };
@@ -34,7 +34,7 @@ async fn settle(f: &Fixture) {
 }
 
 /// Whether `work` is still not done after everything else had its turns.
-async fn waits<T>(f: &Fixture, work: std::pin::Pin<&mut impl Future<Output = T>>) -> bool {
+pub(super) async fn waits<T>(f: &Fixture, work: std::pin::Pin<&mut impl Future<Output = T>>) -> bool {
     tokio::select! {
         biased;
         _ = work => false,

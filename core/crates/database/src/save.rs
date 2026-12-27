@@ -113,7 +113,9 @@ fn prepare_new(conn: &Sqlite, ids: &dyn IdGenerator, clock: &dyn Clock, c: &mut 
 impl Database {
     /// Runs a write to its end, also when the caller stops waiting.
     pub(crate) async fn write<T: Send + 'static>(&self, work: impl Future<Output = Result<T, Error>> + Send + 'static) -> Result<T, Error> {
-        self.require_open()?;
+        let _admitted = self.admit()?;
+        #[cfg(test)]
+        self.run_admitted();
         self.tasks.spawn(work).await.map_err(|_| Error::new(Code::Internal, "a database connection write stopped"))?
     }
 
@@ -128,19 +130,13 @@ impl Database {
         let SaveInput { draft, mut secrets, clear_password, clear_key_password, pending_id } = input;
         let c = normalize(&draft)?;
         let epoch = self.require_unlocked()?;
-        let mut pending = false;
         if secrets.password.is_empty() && !clear_password && !pending_id.is_empty() {
-            if let Some(password) = self.memory.peek_pending(&pending_id, &c, self.parts.clock.now())? {
+            // One save gets the password of a parsed URL, whatever comes of it.
+            if let Some(password) = self.memory.take_pending(&pending_id, &c, self.parts.clock.now())? {
                 secrets.password = password;
-                pending = true;
             }
         }
-        let saved = self.save_checked(c, secrets.password, secrets.key_password, [clear_password, clear_key_password], epoch).await;
-        // One save gets the password of a parsed URL, whatever came of it.
-        if pending {
-            self.memory.drop_pending(&pending_id);
-        }
-        saved
+        self.save_checked(c, secrets.password, secrets.key_password, [clear_password, clear_key_password], epoch).await
     }
 
     /// A connection may name a configuration its scope sees, and a global one only a global one.
@@ -262,9 +258,14 @@ impl Database {
     }
 
     async fn put_secrets(&self, c: &Connection, plans: &mut [Plan; 2]) -> Result<(), Error> {
+        // Nothing the record names is written over: it must still be there when the save fails.
+        let replaces = plans.iter().any(|p| !p.put.is_empty() && !p.previous.is_empty());
+        let stored = if replaces { self.parts.secrets.list_owned(Owner::Database).await? } else { Vec::new() };
         for p in plans.iter_mut().filter(|p| !p.put.is_empty()) {
             let scope = SecretScope { kind: c.scope.kind.as_str().to_owned(), id: c.scope.workspace_id.clone() };
-            let name = p.slot.secret_name(&c.id);
+            let [first, second] = p.slot.secret_names(&c.id);
+            let named = stored.iter().any(|secret| secret.secret_id == p.previous && secret.name == first);
+            let name = if named { second } else { first };
             let put = self.parts.secrets.put_owned(Owner::Database, scope, &name, SECRET_NOTE, p.put.clone()).await;
             // Only the code: the cause is another module's text and must not travel next to a
             // secret.
@@ -275,23 +276,31 @@ impl Database {
     }
 
     async fn apply(&self, id: &str, plans: [Plan; 2], epoch: &Snapshot) {
+        let held: Vec<Value> = plans.iter().filter(|p| !p.keep.is_empty()).map(|p| p.keep.clone()).collect();
+        if !held.is_empty() {
+            self.parts.host.secrets_held(held).await;
+        }
         for p in plans {
             if p.forget {
                 self.memory.forget(id, p.slot);
             }
+            // The one the record named before this save wrote another.
+            if !p.put.is_empty() && p.reference != p.previous {
+                self.delete_secret(&p.previous).await;
+            }
             if !p.keep.is_empty() {
-                self.memory.keep(id, p.slot, p.keep);
-                // A lock since the start of the save must not leave the secret behind.
-                if self.parts.vault.snapshot() != *epoch {
-                    self.memory.forget(id, p.slot);
-                }
+                // After a lock nothing is kept; the record is written, so the save still answers.
+                let _ = self.parts.vault.with_unlocked(epoch, || {
+                    self.memory.keep(id, p.slot, p.keep);
+                    Ok(())
+                });
             }
             self.delete_secret(&p.delete).await;
         }
     }
 
-    /// Removes the secrets written for a save that did not commit. One the record already named
-    /// was rewritten in place and stays.
+    /// Removes the secrets written for a save that did not commit; what the record names was not
+    /// written over. A locked vault deletes nothing: the sweep of the next unlock does.
     async fn discard(&self, plans: &[Plan; 2]) {
         for p in plans.iter().filter(|p| !p.put.is_empty() && p.reference != p.previous) {
             self.delete_secret(&p.reference).await;

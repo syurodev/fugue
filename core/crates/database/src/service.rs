@@ -12,6 +12,7 @@ use fugue_secretstore::{Owner, SecretStore};
 use fugue_storage::rusqlite::Connection as Sqlite;
 use fugue_storage::{db_error, Store};
 use fugue_vault::{LockGuardId, State, Vault};
+use tokio_util::task::task_tracker::TaskTrackerToken;
 use tokio_util::task::TaskTracker;
 use zeroize::Zeroizing;
 
@@ -36,6 +37,8 @@ pub trait SshConfigs: Send + Sync {
 pub trait Host: Send + Sync {
     /// The stored secrets changed: whatever masks them reads them again.
     fn secrets_changed(&self) -> Answer<'_, ()>;
+    /// Secrets that are about to be held in memory only: whatever masks text learns them.
+    fn secrets_held(&self, values: Vec<Secret<Vec<u8>>>) -> Answer<'_, ()>;
     /// A failure that does not fail the call. It is given no value of a connection.
     fn warn(&self, what: &'static str, code: Code);
 }
@@ -81,6 +84,9 @@ pub struct Database {
     pub(crate) tasks: TaskTracker,
     purger: Purger,
     guard: LockGuardId,
+    /// Runs once, between the admission of a write and its start.
+    #[cfg(test)]
+    pub(crate) admitted: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Database {
@@ -94,7 +100,16 @@ impl Database {
             }
         });
         let (writes, tasks, purger) = (tokio::sync::Mutex::default(), TaskTracker::new(), Purger::default());
-        Arc::new(Self { parts, memory, writes, tasks, purger, guard })
+        Arc::new(Self {
+            parts,
+            memory,
+            writes,
+            tasks,
+            purger,
+            guard,
+            #[cfg(test)]
+            admitted: std::sync::Mutex::default(),
+        })
     }
 
     /// Waits for the writes under way and drops the secrets held in memory. No write and no new
@@ -111,6 +126,22 @@ impl Database {
             return Err(Error::new(Code::Unavailable, "the database service is closed"));
         }
         Ok(())
+    }
+
+    /// Admits one write: it is counted before the look at `closed`, so that a [`Database::close`]
+    /// that runs now either refuses it or waits for it.
+    pub(crate) fn admit(&self) -> Result<TaskTrackerToken, Error> {
+        let admitted = self.tasks.token();
+        self.require_open()?;
+        Ok(admitted)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn run_admitted(&self) {
+        let hook = self.admitted.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+        if let Some(hook) = hook {
+            hook();
+        }
     }
 
     pub(crate) fn require_unlocked(&self) -> Result<fugue_vault::Snapshot, Error> {
@@ -238,13 +269,13 @@ impl Database {
             ssl_mode: found.ssl_mode,
             at: self.parts.clock.now(),
         };
-        self.memory.keep_pending(handle.clone(), pending);
+        // Under the epoch of the check: a lock since then keeps nothing.
+        let kept = self.parts.vault.with_unlocked(&epoch, || {
+            self.memory.keep_pending(handle.clone(), pending);
+            Ok(())
+        });
+        kept.map_err(|_| locked())?;
         self.purger.arm(&self.memory, &self.parts.clock);
-        // A lock since the check must not leave the password behind.
-        if self.parts.vault.snapshot() != epoch {
-            self.memory.drop_pending(&handle);
-            return Err(locked());
-        }
         out.password_present = true;
         out.pending_id = handle;
         Ok(out)
@@ -265,15 +296,18 @@ impl Database {
         if c.save_mode != SaveMode::Never || c.auth == Auth::None {
             return Err(invalid("only a connection with save_mode NEVER takes a provided secret"));
         }
+        let held = [&password, &key_password].into_iter().filter(|secret| !secret.is_empty()).cloned().collect();
+        self.parts.host.secrets_held(held).await;
         let now = self.parts.clock.now();
-        self.memory.provide(id, Slot::Password, password, now);
-        self.memory.provide(id, Slot::KeyPassword, key_password, now);
+        // Under the epoch of the check: a lock since then keeps nothing, and what a later unlock
+        // holds is not touched.
+        let kept = self.parts.vault.with_unlocked(&epoch, || {
+            self.memory.provide(id, Slot::Password, password, now);
+            self.memory.provide(id, Slot::KeyPassword, key_password, now);
+            Ok(())
+        });
+        kept.map_err(|_| locked())?;
         self.purger.arm(&self.memory, &self.parts.clock);
-        // A lock since the check must not leave the secret behind.
-        if self.parts.vault.snapshot() != epoch {
-            self.memory.clear();
-            return Err(locked());
-        }
         Ok(())
     }
 

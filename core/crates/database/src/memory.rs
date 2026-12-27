@@ -30,13 +30,17 @@ pub(crate) enum Slot {
 }
 
 impl Slot {
-    /// The name of the slot's record in the secret store.
-    pub(crate) fn secret_name(self, connection_id: &str) -> String {
+    /// The two names of the slot's record in the secret store; the first is the Go host's. A
+    /// replacement is written under the one the connection does not name, so that a save that
+    /// fails leaves the old value as it was.
+    pub(crate) fn secret_names(self, connection_id: &str) -> [String; 2] {
         let kind = match self {
             Self::Password => "password",
             Self::KeyPassword => "keypass",
         };
-        format!("database.{connection_id}.{kind}")
+        let first = format!("database.{connection_id}.{kind}");
+        let second = format!("{first}.2");
+        [first, second]
     }
 }
 
@@ -189,12 +193,12 @@ impl Memory {
         }
     }
 
-    /// A copy of the password behind `handle`, or `None` when it is unknown or expired. It is
-    /// refused to another host or port than the URL named, to a weaker SSL mode than it asked
-    /// for, and to a tunnel it did not name.
-    pub(crate) fn peek_pending(&self, handle: &str, c: &Connection, now: SystemTime) -> Result<Option<Value>, Error> {
+    /// Takes the password behind `handle`, or `None` when it is unknown or expired: one save gets
+    /// it. It is refused, and stays, for another host or port than the URL named, for a weaker
+    /// SSL mode than it asked for, and for a tunnel it did not name.
+    pub(crate) fn take_pending(&self, handle: &str, c: &Connection, now: SystemTime) -> Result<Option<Value>, Error> {
         self.purge(now);
-        let held = self.held();
+        let mut held = self.held();
         let Some(pending) = held.pending.get(handle) else { return Ok(None) };
         let weaker = pending.ssl_mode.is_some_and(|asked| c.ssl_mode < asked);
         if pending.host != c.settings.host || pending.port != c.port || !c.settings.ssh_config_id.is_empty() || weaker {
@@ -202,10 +206,6 @@ impl Memory {
                 "the password of the parsed URL belongs to another endpoint, a weaker SSL mode or a tunnel it did not name",
             ));
         }
-        Ok(Some(pending.password.clone()))
-    }
-
-    pub(crate) fn drop_pending(&self, handle: &str) {
-        self.held().pending.remove(handle);
+        Ok(held.pending.remove(handle).map(|pending| pending.password))
     }
 }

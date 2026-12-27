@@ -28,6 +28,10 @@ pub(crate) trait Masker: Redactor + Send + Sync {
         async { Ok(()) }.boxed()
     }
 
+    /// Masks a value held in memory only from this call on, until the vault locks. It takes a
+    /// while: call it on a blocking thread.
+    fn mask_once(&self, _value: Secret<Vec<u8>>) {}
+
     /// The second mask over a string that the projection built from masked text, which may have
     /// decoded an escape (ADR 0010).
     fn again<'a>(&self, text: &'a str) -> Cow<'a, str> {
@@ -147,6 +151,10 @@ impl Redactor for Protected {
 }
 
 impl Masker for Protected {
+    fn mask_once(&self, value: Secret<Vec<u8>>) {
+        self.add_once(value);
+    }
+
     fn generation(&self) -> u64 {
         self.values.generation().wrapping_add(self.reads.load(Ordering::Acquire))
     }

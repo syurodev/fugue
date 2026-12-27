@@ -12,6 +12,7 @@ use fugue_database::{Answer, Database, Host, Parts, HISTORY_PRUNE_EVERY};
 use fugue_platform::clock::{Clock, SystemClock};
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::ids::{OsRandom, UuidV7};
+use fugue_platform::redact::Secret;
 use fugue_proto::generated::fugue::database::v1 as pb;
 use fugue_rpc::{CallContext, RpcError, RpcMessage, RpcResult, RpcRouter};
 use fugue_secretstore::SecretStore;
@@ -45,6 +46,17 @@ impl Host for Side {
             // The change is committed, so it is answered; the mask withholds all until it reads.
             if let Err(error) = self.mask.reread().await {
                 self.logger.log(LogLevel::Warn, &format!("read the protected values: {}", error.code()));
+            }
+        })
+    }
+
+    fn secrets_held(&self, values: Vec<Secret<Vec<u8>>>) -> Answer<'_, ()> {
+        let mask = Arc::clone(&self.mask);
+        Box::pin(async move {
+            // Building the detector takes a while: not on the runtime's thread.
+            let added = tokio::task::spawn_blocking(move || values.into_iter().for_each(|value| mask.mask_once(value))).await;
+            if added.is_err() {
+                self.logger.log(LogLevel::Warn, "mask a database secret held in memory");
             }
         })
     }
@@ -157,4 +169,45 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter
         .add("ListHistory", std::convert::identity::<pb::ListHistoryRequest>, c::list_history)?
         .add("ClearHistory", std::convert::identity::<pb::ClearHistoryRequest>, c::clear_history)?;
     Ok(routes.router)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::DirBuilderExt;
+    use std::sync::Weak;
+
+    use fugue_platform::ids::Sequence;
+    use fugue_vault::KeyringStore;
+
+    use super::*;
+    use crate::services::transcript::Protected;
+
+    struct NoKeyring;
+
+    impl KeyringStore for NoKeyring {
+        fn load(&self) -> Result<Option<Vec<u8>>, Error> {
+            Ok(None)
+        }
+
+        fn create(&self, _: &[u8], _: &Weak<()>) -> Result<(), Error> {
+            Err(Error::new(Code::Internal, "the test has no keyring"))
+        }
+    }
+
+    #[tokio::test]
+    async fn what_the_database_holds_in_memory_only_is_masked() {
+        let dir = std::env::temp_dir().join(format!("fugue-database-mask-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        let store = Arc::new(Store::open(&dir, &SystemClock, &Sequence::new("host")).unwrap());
+        let vault = Vault::new(NoKeyring, &Sequence::new("vault"), Arc::new(OsRandom), Arc::new(SystemClock)).unwrap();
+        let secrets = SecretStore::new(store, vault, Arc::new(SystemClock), Arc::new(Sequence::new("secret")));
+        let mask = Arc::new(Protected::new(secrets));
+        let logger = Arc::new(HostLogger::open(&dir, fugue_rpc::current_euid().unwrap(), LogLevel::Error).unwrap());
+        let side = Side { mask: mask.clone(), logger };
+        side.secrets_held(vec![Secret::new(b"zq7-held-value-4471".to_vec())]).await;
+        let shown = fugue_transcript::Redactor::redact(mask.as_ref(), "it is zq7-held-value-4471 here").into_owned();
+        assert!(!shown.contains("zq7-held-value-4471"), "{shown}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

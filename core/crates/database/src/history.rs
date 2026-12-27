@@ -14,7 +14,7 @@ use zeroize::Zeroizing;
 
 use crate::model::{Connection, Engine};
 use crate::records::{self, KEY_ID};
-use crate::service::Database;
+use crate::service::{locked, Database};
 use crate::time::{from_millis, millis};
 use crate::validate::lower;
 
@@ -193,6 +193,10 @@ impl Database {
         let this = Arc::clone(self);
         let (engine, sql) = (c.engine, Zeroizing::new(run.sql.to_owned()));
         let (connection_id, started) = (c.id.clone(), run.started_at);
+        let _admitted = match self.admit() {
+            Ok(admitted) => admitted,
+            Err(error) => return self.parts.host.warn("record database history", error.code()),
+        };
         // The warning is the task's: a caller that stopped waiting does not lose it.
         let written = self.tasks.spawn(async move {
             // A long statement takes a while to read: not on the threads that serve calls.
@@ -238,7 +242,7 @@ impl Database {
         search: &str,
         limit: usize,
     ) -> Result<Vec<HistoryEntry>, Error> {
-        self.require_unlocked()?;
+        let epoch = self.require_unlocked()?;
         let limit = if limit == 0 || limit > MAX_HISTORY_LIST { MAX_HISTORY_LIST } else { limit };
         let now = self.parts.clock.now();
         let (id, workspace_id, needle) = (connection_id.to_owned(), workspace_id.to_owned(), lower(search));
@@ -262,7 +266,8 @@ impl Database {
         if damaged {
             self.parts.host.warn("open database history", Code::Internal);
         }
-        Ok(found)
+        // A lock during the reads refuses what they opened.
+        self.parts.vault.with_unlocked(&epoch, || Ok(found)).map_err(|_| locked())
     }
 
     /// Deletes the history of a connection and says how many entries it was.

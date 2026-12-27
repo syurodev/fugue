@@ -41,6 +41,7 @@ func runDatabaseKept(h *contractHost) {
 	again.Id, again.Database = kept.GetId(), "reports"
 	again.Ssl = full.GetSsl()
 	save("change it, keeping the passwords", &databasev1.SaveConnectionRequest{Connection: again})
+	save("replace a password", &databasev1.SaveConnectionRequest{Connection: again, Password: []byte(databasePassword)})
 	asked := databaseDraft("asked")
 	asked.SaveMode = databasev1.DbSaveMode_DB_SAVE_MODE_NEVER
 	save("save one that asks", &databasev1.SaveConnectionRequest{Connection: asked, Password: []byte(databasePassword)})
@@ -94,7 +95,9 @@ func goDatabaseView(t *testing.T, dataDir string) any {
 		if string(value) == databasePassword {
 			verdict = " is what was given"
 		}
-		passwords = append(passwords, named.Replace(name)+verdict)
+		// A replaced password is under a second name on the Rust host
+		// (docs/ports.md); the Go module reads it by its id.
+		passwords = append(passwords, strings.TrimSuffix(named.Replace(name), ".2")+verdict)
 	}
 	slices.Sort(passwords)
 	// The changed one, the one that asks, the one from the URL and the copy;

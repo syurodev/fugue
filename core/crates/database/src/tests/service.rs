@@ -243,6 +243,11 @@ fn a_url_is_refused_rather_than_read_weaker_than_it_says() {
         "mysql://app@db.example/shop?ssl=false&verifyServerCertificate=true",
         "mysql://app@db.example/shop?verifyServerCertificate=maybe",
         "postgres://app@db.example/shop?other=me@x",
+        "mysql://app@db.example/shop?sslmode=require&useSSL=true&ssl=false",
+        "mysql://app@db.example/shop?sslmode=require&ssl=false&verifyServerCertificate=true",
+        "postgres://app@db.example/shop?%73slmode=verify-full;x=1",
+        "postgres://app@db.example/shop?ss%6Cmode=verify-full;x=1",
+        "mysql://app@db.example/shop?%55se%53SL=%zz",
     ] {
         assert!(crate::url::parse(url).is_err(), "{url}");
     }

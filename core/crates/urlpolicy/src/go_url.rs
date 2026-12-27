@@ -51,7 +51,7 @@ pub(crate) fn parse(raw: &str) -> Option<Parsed> {
         parsed.path = b"*".to_vec();
     }
     // A fragment is kept by nobody here, but a bad escape in it fails the parse.
-    unescape(fragment.as_bytes(), Part::Other)?;
+    whole_escapes(fragment.as_bytes())?;
     Some(parsed)
 }
 
@@ -102,9 +102,8 @@ fn parse_authority(authority: &str, parsed: &mut Parsed) -> Option<()> {
         if !user.bytes().all(allowed) {
             return None;
         }
-        let (name, password) = user.split_once(':').unwrap_or((user, ""));
-        unescape(name.as_bytes(), Part::Other)?;
-        unescape(password.as_bytes(), Part::Other)?;
+        // Not decoded: nothing here reads it, and it may hold a password.
+        whole_escapes(user.as_bytes())?;
         parsed.user = true;
     }
     Some(())
@@ -205,8 +204,25 @@ fn hex(c: u8) -> Option<u8> {
     char::from(c).to_digit(16).and_then(|d| u8::try_from(d).ok())
 }
 
+/// Whether every `%` starts an escape, which is all [`Part::Other`] refuses. It copies nothing.
+fn whole_escapes(text: &[u8]) -> Option<()> {
+    let mut i = 0;
+    while let Some(&c) = text.get(i) {
+        if c == b'%' {
+            hex(*text.get(i + 1)?)?;
+            hex(*text.get(i + 2)?)?;
+        }
+        i += 1;
+    }
+    Some(())
+}
+
 /// Percent decoding with the refusals of the part being read. `+` stays a `+`.
 fn unescape(text: &[u8], part: Part) -> Option<Vec<u8>> {
+    // Refused before a byte is copied, so that no half-decoded password is left behind.
+    if part == Part::Other {
+        whole_escapes(text)?;
+    }
     let mut out = Vec::with_capacity(text.len());
     let mut i = 0;
     while let Some(&c) = text.get(i) {
