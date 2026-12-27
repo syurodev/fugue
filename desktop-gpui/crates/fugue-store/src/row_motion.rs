@@ -50,8 +50,8 @@ pub struct Anchor {
     seen: HashSet<String>,
     /// Where the app itself left the view after it moved it to an anchor.
     parked: Option<Top>,
-    /// The message just sent goes into the turn that runs.
-    steered: bool,
+    /// The messages sent into the running turn that have no row yet.
+    steers: usize,
 }
 
 impl Anchor {
@@ -65,9 +65,10 @@ impl Anchor {
         self.parked = Some(top);
     }
 
-    /// What the composer is about to send goes into the running turn, or does not.
+    /// What the composer sends goes into the running turn, or does not. A message that does not can only go when no
+    /// turn runs, so by then the earlier ones have their rows or never will.
     pub fn expect_steered(&mut self, steered: bool) {
-        self.steered = steered;
+        self.steers = if steered { self.steers + 1 } else { 0 };
     }
 
     /// `gone` rows went from the front: the parked place names its row by the new index.
@@ -92,13 +93,17 @@ impl Anchor {
         }
         let last = last_user_row(rows);
         let fresh = last.filter(|&ix| !self.seen.contains(&rows[ix].item_id));
+        // The new ones at the end: an older page in front brings none.
+        let newer = rows.iter().rev().filter(|r| r.r#type == USER).take_while(|r| !self.seen.contains(&r.item_id)).count();
         self.seen.extend(rows.iter().filter(|r| r.r#type == USER).map(|r| r.item_id.clone()));
         if !self.opened {
             self.opened = true;
             return last.map_or(Target::End, Target::Row);
         }
         let Some(ix) = fresh else { return Target::Stay };
-        let steered = std::mem::take(&mut self.steered);
+        // Each of them has its own row, which may come in an answer of its own.
+        let steered = self.steers > 0;
+        self.steers = self.steers.saturating_sub(newer);
         if self.scrolled_up(view) {
             Target::Stay
         } else if steered {
@@ -210,14 +215,18 @@ impl RowEnter {
 }
 
 #[cfg(test)]
+#[path = "row_motion_steer_tests.rs"]
+mod steer_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
-    const AT_TAIL: View = View { top: Top { item_ix: 0, offset: 0.0 }, following_tail: true };
+    pub(super) const AT_TAIL: View = View { top: Top { item_ix: 0, offset: 0.0 }, following_tail: true };
     /// Not following the tail and standing somewhere nobody parked.
-    const UP: View = View { top: Top { item_ix: 1, offset: 0.0 }, following_tail: false };
+    pub(super) const UP: View = View { top: Top { item_ix: 1, offset: 0.0 }, following_tail: false };
 
-    fn row(kind: &str, item: &str) -> TranscriptRowRecord {
+    pub(super) fn row(kind: &str, item: &str) -> TranscriptRowRecord {
         TranscriptRowRecord { key: format!("k:{item}"), r#type: kind.into(), item_id: item.into(), ..Default::default() }
     }
 
@@ -256,36 +265,6 @@ mod tests {
         assert_eq!(anchor.on_rows(&rows, true, AT_TAIL), Target::Sent(2));
         rows.push(row("assistant", "a2"));
         assert_eq!(anchor.on_rows(&rows, true, AT_TAIL), Target::Stay);
-    }
-
-    #[test]
-    fn a_message_steered_into_the_running_turn_is_followed_at_the_end() {
-        let mut anchor = Anchor::default();
-        let mut rows = vec![row("user", "u1"), row("assistant", "a1")];
-        anchor.on_rows(&rows, true, AT_TAIL);
-        anchor.expect_steered(true);
-        // The answer goes on growing before the message is a row.
-        rows.push(row("assistant", "a2"));
-        assert_eq!(anchor.on_rows(&rows, true, AT_TAIL), Target::Stay);
-        rows.push(row("user", "u2"));
-        assert_eq!(anchor.on_rows(&rows, true, AT_TAIL), Target::End);
-        // The next one starts a turn and lands near the top again.
-        rows.push(row("user", "u3"));
-        assert_eq!(anchor.on_rows(&rows, true, AT_TAIL), Target::Sent(4));
-        anchor.expect_steered(true);
-        anchor.expect_steered(false);
-        rows.push(row("user", "u4"));
-        assert_eq!(anchor.on_rows(&rows, true, AT_TAIL), Target::Sent(5));
-    }
-
-    #[test]
-    fn a_reader_who_scrolled_up_is_not_moved_by_a_steered_message() {
-        let mut anchor = Anchor::default();
-        let mut rows = vec![row("user", "u1"), row("assistant", "a1")];
-        anchor.on_rows(&rows, true, UP);
-        anchor.expect_steered(true);
-        rows.push(row("user", "u2"));
-        assert_eq!(anchor.on_rows(&rows, true, UP), Target::Stay);
     }
 
     #[test]

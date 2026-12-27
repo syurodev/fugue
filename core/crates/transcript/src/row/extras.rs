@@ -3,7 +3,7 @@
 use super::item::*;
 use super::labels::*;
 use super::project::ProjectOptions;
-use crate::item::{Kind, MESSAGE_NOT_DELIVERED, MESSAGE_WAITING};
+use crate::item::{Kind, MESSAGE_DELIVERY_UNKNOWN, MESSAGE_NOT_DELIVERED, MESSAGE_WAITING};
 use crate::text::{opaque_debug, prefix};
 
 /// The most bytes of one plan step.
@@ -214,6 +214,9 @@ pub(crate) fn row_chips(item: &RowItem, options: &ProjectOptions) -> Vec<RowChip
     let delivery = match (item.kind, item.meta.status.as_str()) {
         (Kind::UserMessage, MESSAGE_WAITING) => Some(("waiting", "Waiting", "Claude has not taken this message yet.")),
         (Kind::UserMessage, MESSAGE_NOT_DELIVERED) => Some(("not_delivered", "Not delivered", "Claude did not get this message.")),
+        (Kind::UserMessage, MESSAGE_DELIVERY_UNKNOWN) => {
+            Some(("not_delivered", "Maybe not delivered", "Claude may not have got this message."))
+        }
         _ => None,
     };
     if let Some((kind, label, tooltip)) = delivery {

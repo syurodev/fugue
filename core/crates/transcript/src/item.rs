@@ -65,7 +65,8 @@ macro_rules! records {
 pub(crate) use records;
 
 records! {
-    /// Who wrote a user message; `status` is empty, [`MESSAGE_WAITING`] or [`MESSAGE_NOT_DELIVERED`].
+    /// Who wrote a user message; `status` is empty, [`MESSAGE_WAITING`], [`MESSAGE_NOT_DELIVERED`] or
+    /// [`MESSAGE_DELIVERY_UNKNOWN`].
     UserMessageMetadata { origin: String, status: String }
     UserMessageContent { text: String, attachments: Vec<String> }
     /// `task_id` links a subagent's child item to its subagent item, here and below.
@@ -254,8 +255,10 @@ pub struct Item {
 
 /// A message steered into a turn that the vendor has not taken yet.
 pub const MESSAGE_WAITING: &str = "awaiting_vendor";
-/// A steered message the vendor never took.
+/// A steered message the vendor cancelled or refused: it never takes it.
 pub const MESSAGE_NOT_DELIVERED: &str = "not_delivered";
+/// A steered message whose process ended, or cannot be ended, before it said what became of it.
+pub const MESSAGE_DELIVERY_UNKNOWN: &str = "delivery_unknown";
 
 fn one_of(value: &str, choices: &[&str]) -> bool {
     choices.contains(&value)
@@ -264,7 +267,8 @@ fn one_of(value: &str, choices: &[&str]) -> bool {
 fn valid_metadata(metadata: &Metadata) -> bool {
     match metadata {
         Metadata::UserMessage(v) => {
-            one_of(&v.origin, &["user", "lead", "fugue"]) && one_of(&v.status, &["", MESSAGE_WAITING, MESSAGE_NOT_DELIVERED])
+            let statuses = ["", MESSAGE_WAITING, MESSAGE_NOT_DELIVERED, MESSAGE_DELIVERY_UNKNOWN];
+            one_of(&v.origin, &["user", "lead", "fugue"]) && one_of(&v.status, &statuses)
         }
         Metadata::AssistantMessage(_) | Metadata::Plan(_) | Metadata::Usage(_) | Metadata::Quota(_) => true,
         Metadata::Reasoning(v) => one_of(&v.status, &["plain", "summary", "redacted"]),

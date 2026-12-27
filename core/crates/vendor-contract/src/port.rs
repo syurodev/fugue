@@ -230,6 +230,10 @@ pub trait Adapter: Send + Sync {
     }
 }
 
+/// The most steered messages of one session that may wait for the vendor at once. An adapter
+/// follows that many, and the host refuses a further one: none is given up to make room.
+pub const MAX_WAITING_STEERS: usize = 256;
+
 /// One running vendor session.
 pub trait Session: Send + Sync {
     /// The turn the vendor is running, also while its `send` has not returned yet, so that a stop

@@ -191,8 +191,8 @@ impl Normalizer {
         Observation { steer: Some(report), ..Observation::default() }
     }
 
-    /// The replay of a steered message: the vendor took it.
-    fn steer_taken(&mut self, env: &Envelope, uuid: &str) -> Observation {
+    /// The replay of a steered message, or the end of its command: the vendor took it.
+    pub(super) fn steer_taken(&mut self, env: &Envelope, uuid: &str) -> Observation {
         let Some(target) = self.steer_turns.take(uuid) else { return Observation::default() };
         let finished = self.turn_finished.contains(&target);
         if !self.steer_turns.values().any(|t| *t == target) {

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_transcript::{AssistantMessageContent, AssistantMessageMetadata, Content, Item, Kind, Metadata};
-use fugue_vendor_contract::{session_closed, turn_not_running, Attachment, CloseReason, Observation, SteerReport};
+use fugue_vendor_contract::{session_closed, turn_not_running, Attachment, CloseReason, Observation, SteerReport, MAX_WAITING_STEERS};
 
 use super::live::{Command, Seen};
 use super::once::hold_store;
@@ -358,7 +358,7 @@ async fn a_steer_taken_after_its_turn_stands_in_the_turn_that_answers_it() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_steer_the_vendor_drops_or_never_takes_is_kept_as_not_delivered_at_the_end() {
+async fn a_steer_the_vendor_drops_is_not_delivered_and_one_it_never_takes_may_not_be() {
     let (host, session) = running().await;
     steer(&host, "steer-1", &session, "dropped").await.unwrap();
     steer(&host, "steer-2", &session, "closed on").await.unwrap();
@@ -367,13 +367,13 @@ async fn a_steer_the_vendor_drops_or_never_takes_is_kept_as_not_delivered_at_the
     let waits = "closed on turn-1 awaiting_vendor";
     settled(&host, &session, &["hello turn-1", waits, "text turn-1", "dropped turn-1 not_delivered"]).await;
     host.service.close_command("close-1", &session).await.unwrap();
-    let after = ["hello turn-1", "text turn-1", "dropped turn-1 not_delivered", "closed on turn-1 not_delivered"];
+    let after = ["hello turn-1", "text turn-1", "dropped turn-1 not_delivered", "closed on turn-1 delivery_unknown"];
     assert_eq!(placed(&host, &session).await, after);
     host.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_steer_that_waited_when_the_host_died_is_not_delivered_after_the_resume() {
+async fn a_steer_that_waited_when_the_host_died_may_not_be_delivered_after_the_resume() {
     let (host, session) = running().await;
     host.report_handle(&session).await;
     steer(&host, "steer-1", &session, "more").await.unwrap();
@@ -382,6 +382,44 @@ async fn a_steer_that_waited_when_the_host_died_is_not_delivered_after_the_resum
     // The fake records no process, so the start of the next host settles nothing and the resume does.
     let (host, _dead) = host.crashed().await;
     host.service.resume_command("resume-1", &session, host.target()).await.unwrap();
-    settled(&host, &session, &["hello turn-1", "text turn-1", "more turn-1 not_delivered"]).await;
+    settled(&host, &session, &["hello turn-1", "text turn-1", "more turn-1 delivery_unknown"]).await;
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_steer_of_a_session_held_back_may_not_be_delivered_and_no_longer_waits() {
+    let host = Host::start().await;
+    // A process no reap can read: the next host holds the session back.
+    *host.vendor.pid.lock().unwrap() = fake::UNREAPABLE;
+    let session = host.session().await;
+    host.send("send-1", &session, "hello").await.unwrap();
+    steer(&host, "steer-1", &session, "more").await.unwrap();
+    host.vendor.emit(wrote(&session, "turn-1", "text"));
+    settled(&host, &session, &["hello turn-1", "more turn-1 awaiting_vendor", "text turn-1"]).await;
+    let (host, _dead) = host.crashed().await;
+    assert_eq!(placed(&host, &session).await, ["hello turn-1", "text turn-1", "more turn-1 delivery_unknown"]);
+    assert!(host.service.resume_command("resume-1", &session, host.target()).await.is_err(), "it is held back");
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_steer_past_the_most_that_may_wait_is_refused_and_none_is_given_up() {
+    let (host, session) = running().await;
+    for n in 0..MAX_WAITING_STEERS {
+        steer(&host, &format!("steer-{n}"), &session, "more").await.unwrap();
+    }
+    let refused = steer(&host, "one-too-many", &session, "more").await.unwrap_err();
+    assert_eq!((refused.code, refused.message()), (Code::VendorSessionState, failure::TOO_MANY_WAITING));
+    assert_eq!(host.vendor.steered().len(), MAX_WAITING_STEERS);
+    // The vendor takes the oldest, which is still followed, and there is room again.
+    host.vendor.emit(became("steer-1", Some("turn-1")));
+    host.vendor.emit(wrote(&session, "turn-1", "text"));
+    loop {
+        match steer(&host, "one-more", &session, "more").await {
+            Ok(()) => break,
+            Err(refused) => assert_eq!(refused.message(), failure::TOO_MANY_WAITING),
+        }
+        tokio::task::yield_now().await;
+    }
     host.stop().await;
 }

@@ -260,7 +260,6 @@ impl Composer {
         let held = !store.state().attached().is_empty() || !store.state().pastes().is_empty();
         let route = route(demo_send, !said.is_empty(), held);
         let echo = self.transcript.clone().filter(|_| route != Route::Store);
-        let steered = store.state().action() == Some(ComposerAction::Steer);
         if let (Route::Echo, Some(transcript)) = (&route, &echo) {
             transcript.update(cx, |transcript, cx| transcript.send(said, cx));
             self.input.update(cx, |input, cx| input.set_value("", window, cx));
@@ -268,11 +267,12 @@ impl Composer {
             return;
         }
         // Not cleared here: the input is emptied by `ComposerEvent::Clear` once the host accepts.
+        // What left says whether it steers: the repeat of a lost call may be another write than the button shows.
         let sent = self.store.update(cx, |store, cx| store.submit(&text, cx));
-        if let Some(transcript) = self.transcript.as_ref().filter(|_| sent) {
-            transcript.update(cx, |transcript, _| transcript.expect_steered(steered));
+        if let (Some(transcript), Some(steers)) = (self.transcript.as_ref(), sent) {
+            transcript.update(cx, |transcript, _| transcript.expect_steered(steers));
         }
-        if let Some(transcript) = echo.filter(|_| sent) {
+        if let Some(transcript) = echo.filter(|_| sent.is_some()) {
             transcript.update(cx, |transcript, cx| transcript.send(said, cx));
         }
     }

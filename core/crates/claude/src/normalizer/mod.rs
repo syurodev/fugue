@@ -123,7 +123,7 @@ impl Normalizer {
             vendor_turn: String::new(),
             sent: false,
             send_turns: Recent::new(MAX_PENDING_INPUTS),
-            steer_turns: Recent::new(MAX_PENDING_INPUTS),
+            steer_turns: Recent::new(fugue_vendor_contract::MAX_WAITING_STEERS),
             turn_finished: HashSet::new(),
             items: Items::default(),
             counters: Recent::new(MAX_MESSAGE_COUNTERS),

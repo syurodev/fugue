@@ -307,3 +307,17 @@ fn a_replayed_message_in_the_words_of_an_echo_is_not_dropped() {
     let seen = feed(&mut n, &replay);
     assert_eq!(seen.records.len(), 1, "{seen:?}");
 }
+
+/// The end of a steered message's command says it was taken, when no start and no replay did.
+#[test]
+fn a_completed_steer_was_taken() {
+    let mut n = normalizer();
+    n.begin_turn("turn-1");
+    let steer = "11111111-1111-4111-8111-111111111111";
+    n.register_steer("turn-1", steer);
+    let done = json!({"type":"system","subtype":"command_lifecycle","command_uuid":steer,"state":"completed","session_id":"s"});
+    let taken = feed(&mut n, &done).steer.expect("a report");
+    assert_eq!((taken.token.as_str(), taken.taken.as_deref()), (steer, Some("turn-1")));
+    // Said once.
+    assert!(feed(&mut n, &done).steer.is_none());
+}

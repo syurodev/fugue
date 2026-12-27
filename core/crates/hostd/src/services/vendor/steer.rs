@@ -109,6 +109,9 @@ impl Actor {
         if let Some(held) = self.held_back(&turn) {
             return Ok(Err(held));
         }
+        if self.waits_for_too_many() {
+            return Ok(Err(Failed::user(Code::VendorSessionState, failure::TOO_MANY_WAITING)));
+        }
         let records = self.host.transcripts.records();
         let release = match claim.take(records, &self.info.id).await {
             Ok(release) => release,

@@ -27,8 +27,8 @@ const WAITING_REASONS: [&str; 3] = ["vault_locked", "quota", "capacity"];
 const OUTCOMES: [&str; 4] = ["completed", "interrupted", "failed", "unknown"];
 const APPROVAL_MODES: [&str; 4] = ["plan", "ask", "auto", "full"];
 const TOOL_STATUSES: [&str; 6] = ["pending", "running", "succeeded", "failed", "denied", "unknown"];
-/// Of a message steered into a turn: not yet taken by the vendor, or never to be.
-const MESSAGE_STATUSES: [&str; 2] = ["awaiting_vendor", "not_delivered"];
+/// Of a message steered into a turn: not yet taken by the vendor, never to be, or not known.
+const MESSAGE_STATUSES: [&str; 3] = ["awaiting_vendor", "not_delivered", "delivery_unknown"];
 const TURN_DIFF_STATUSES: [&str; 4] = ["complete", "partial", "unavailable", "expired"];
 const MAX_TITLE_CHARS: usize = 256;
 const MAX_PERMISSION_MODE_BYTES: usize = 64;
