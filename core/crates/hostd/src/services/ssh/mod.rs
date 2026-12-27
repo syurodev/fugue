@@ -34,6 +34,7 @@ use fugue_platform::redact::Secret;
 use fugue_secretstore::SecretStore;
 use fugue_storage::Store;
 use fugue_vault::{LockGuardId, Snapshot, State, Vault};
+use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
 use self::held::Held;
@@ -117,6 +118,8 @@ pub(crate) struct SshConfigs {
     locked: Arc<Mutex<CancellationToken>>,
     /// One change at a time: the checks of a change hold while it is made.
     writes: tokio::sync::Mutex<()>,
+    /// One permit for each test that runs.
+    tests: Arc<Semaphore>,
     guard: LockGuardId,
 }
 
@@ -162,6 +165,7 @@ pub(crate) fn open(ports: Ports) -> Result<Arc<SshConfigs>, Error> {
         tunnels,
         locked,
         writes,
+        tests: Arc::new(Semaphore::new(check::MAX_TESTS)),
         guard,
     }))
 }

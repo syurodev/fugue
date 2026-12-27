@@ -7,7 +7,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-use super::super::tunnel::Forward;
+use super::super::tunnel::{Forward, MAX_CHANNELS};
 use super::connect::to;
 use super::server::{echo, ed25519, flood, Fake, Options, PASSWORD as REMOTE_PASSWORD};
 use super::*;
@@ -95,6 +95,32 @@ async fn a_forward_is_refused_like_a_connection() {
     assert_eq!(refusal(fx.ssh.forward(&private.id, "other", "127.0.0.1", 80).await).0, Code::SSHNotFound);
     fx.vault.lock();
     assert_eq!(refusal(fx.ssh.forward(&config.id, "", "127.0.0.1", 80).await).0, Code::FailedPrecondition);
+}
+
+#[tokio::test]
+async fn a_configuration_copies_a_bounded_number_of_connections() {
+    let (fx, server, target) = (Fixture::new().await, Fake::start(Options::default()).await, echo().await);
+    let config = trusted(&fx, &server, to("db", server.port)).await;
+    let (first, second) = (forward(&fx, &config, target).await, forward(&fx, &config, target).await);
+    let mut streams = Vec::new();
+    // The bound is for the configuration, across its forwards.
+    for n in 0..MAX_CHANNELS {
+        streams.push(open(if n % 2 == 0 { first.address } else { second.address }).await);
+    }
+    ended(TcpStream::connect(first.address).await.unwrap()).await;
+    // A place that is given back is taken again.
+    drop(streams.pop());
+    let again = async {
+        loop {
+            let mut stream = TcpStream::connect(second.address).await.unwrap();
+            let mut answer = [0; 4];
+            if stream.write_all(b"ping").await.is_ok() && stream.read_exact(&mut answer).await.is_ok() {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(PATIENCE, again).await.unwrap();
 }
 
 #[tokio::test]

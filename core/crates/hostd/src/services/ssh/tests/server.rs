@@ -32,6 +32,8 @@ pub(super) struct Seen {
     pub(super) sessions: Mutex<Vec<server::Handle>>,
     /// Refuse every `session` channel.
     pub(super) no_sessions: AtomicBool,
+    /// The public keys a user tried to authenticate with.
+    pub(super) keys_tried: AtomicU64,
 }
 
 struct Connection {
@@ -47,6 +49,7 @@ impl server::Handler for Connection {
     }
 
     async fn auth_publickey(&mut self, user: &str, key: VerifiedPublicKey<'_>) -> Result<Auth, Self::Error> {
+        self.seen.keys_tried.fetch_add(1, Ordering::SeqCst);
         let known = self.authorized.as_ref().is_some_and(|k| k.key_data() == key.public_key.key_data());
         Ok(if user == USER && known { Auth::Accept } else { Auth::reject() })
     }
@@ -140,6 +143,8 @@ impl Fake {
             auth_rejection_time: std::time::Duration::ZERO,
             auth_rejection_time_initial: Some(std::time::Duration::ZERO),
             inactivity_timeout: None,
+            // No bound of its own, so that the client's shows.
+            max_auth_attempts: 0,
             ..server::Config::default()
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

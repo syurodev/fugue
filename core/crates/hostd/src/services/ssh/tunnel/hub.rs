@@ -24,7 +24,7 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(600);
 /// The most forwards open at once for one configuration.
 const MAX_FORWARDS: usize = 64;
 /// The most connections copying at once for one configuration.
-const MAX_CHANNELS: usize = 256;
+pub(in crate::services::ssh) const MAX_CHANNELS: usize = if cfg!(test) { 16 } else { 256 };
 
 /// Makes a new client for the configuration.
 pub(in crate::services::ssh) type Connect = Box<dyn Fn() -> BoxFuture<'static, Result<Client, Error>> + Send + Sync>;

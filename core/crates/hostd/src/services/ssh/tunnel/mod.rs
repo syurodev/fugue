@@ -14,6 +14,8 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::{CancellationToken, DropGuard};
 
 pub(in crate::services::ssh) use hub::Connect;
+#[cfg(test)]
+pub(in crate::services::ssh) use hub::MAX_CHANNELS;
 
 use crate::log::HostLogger;
 

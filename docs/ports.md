@@ -1734,3 +1734,5 @@ Other differences of the client and the forwards:
   until the client ends. The Go host stops counting it after the 15 seconds of the open.
 - At most 4 addresses of a host name are tried, within the one 15 second deadline, and at most 64 identities of
   an ssh-agent.
+- At most 4 `Test` calls run at once in the host; another is refused with `resource_exhausted`
+  (`ssh.forward_limit`, the limit code of the module). The Go host has no bound.

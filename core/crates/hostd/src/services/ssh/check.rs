@@ -3,7 +3,7 @@
 use std::sync::{Arc, PoisonError};
 use std::time::UNIX_EPOCH;
 
-use fugue_platform::errcode::Error;
+use fugue_platform::errcode::{Code, Error};
 use fugue_storage::db_error;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -16,6 +16,8 @@ use super::SshConfigs;
 
 /// The most fingerprints a configuration trusts.
 const MAX_TRUSTED: usize = 64;
+/// The most tests that run at once. Each holds a connection; the app needs one.
+pub(super) const MAX_TESTS: usize = 4;
 /// Room for every event of one test: two hops and a retry make fewer.
 const EVENTS: usize = 64;
 
@@ -54,6 +56,9 @@ impl SshConfigs {
         let locked = self.until_lock();
         self.unlocked()?;
         self.load(id.clone(), workspace_id).await?;
+        let Ok(slot) = Arc::clone(&self.tests).try_acquire_owned() else {
+            return Err(Error::new(Code::SSHForwardLimit, "too many ssh tests are running"));
+        };
         let (events, received) = mpsc::channel(EVENTS);
         let sink = events.clone();
         let sink = move |event| {
@@ -63,6 +68,7 @@ impl SshConfigs {
         let report = Arc::new(Report::new(Some(Box::new(sink)), Arc::clone(&self.logger)));
         let this = Arc::clone(self);
         tokio::spawn(async move {
+            let _slot = slot;
             let kept = Kept::default();
             let attempt = async {
                 let client = this.attempt(id, &kept, |_| {}, &report).await?;
