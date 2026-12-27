@@ -2,6 +2,7 @@
 //! an answer frees its own card alone.
 
 use std::borrow::Cow;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use fugue_platform::clock::FakeClock;
@@ -12,6 +13,7 @@ use fugue_transcript::Redactor;
 use fugue_vault::Vault;
 use futures::future::{BoxFuture, FutureExt};
 use serde_json::json;
+use tokio::sync::Notify;
 
 use super::approvals::open_at;
 use super::session_memory::{add, text_of, update, Call, Rig, DENIED, WITHDRAWN, WRITE};
@@ -264,8 +266,13 @@ async fn a_result_that_cannot_be_masked_is_refused() {
     rig.stop().await;
 }
 
-/// The vault locks while a read waits for the protected values.
-struct LocksWhenAsked(Vault);
+/// Once armed, the vault locks while the protected values are waited for.
+struct LocksWhenAsked {
+    vault: Vault,
+    armed: AtomicBool,
+    /// Told of each wait that found it unarmed.
+    asked: Notify,
+}
 
 impl Redactor for LocksWhenAsked {
     fn redact<'a>(&self, text: &'a str) -> Cow<'a, str> {
@@ -279,7 +286,10 @@ impl Masker for LocksWhenAsked {
     }
 
     fn ready(&self) -> BoxFuture<'_, Result<(), Error>> {
-        self.0.lock();
+        match self.armed.swap(false, Ordering::SeqCst) {
+            true => self.vault.lock(),
+            false => self.asked.notify_one(),
+        }
         async { Ok(()) }.boxed()
     }
 }
@@ -288,11 +298,17 @@ impl Masker for LocksWhenAsked {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_search_that_a_lock_overtakes_keeps_no_index() {
     let rig = Rig::open().await;
-    let tools = tools_over(&rig, Arc::new(LocksWhenAsked(rig.host.data.vault.clone()))).await;
+    let vault = rig.host.data.vault.clone();
+    let mask = Arc::new(LocksWhenAsked { vault, armed: AtomicBool::new(false), asked: Notify::new() });
+    let tools = tools_over(&rig, Arc::clone(&mask) as _).await;
+    // The transcripts wait for the values once as they open; the next wait is the search's.
+    mask.asked.notified().await;
+    mask.armed.store(true, Ordering::SeqCst);
     let request =
         pb::CallToolRequest { name: "fugue_memory_search".to_owned(), arguments: br#"{"query":"gateway"}"#.to_vec(), ..Default::default() };
     let refused = tools.call_tool(rig.served.connection(1, Some(PID)), request).await.unwrap_err();
     assert_eq!(refused.code(), ErrorCode::FailedPrecondition);
+    assert!(!mask.armed.load(Ordering::SeqCst), "nothing waited for the values");
     assert_eq!(tools.kept.count(), 0);
     rig.host.data.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
     rig.stop().await;
