@@ -36,6 +36,10 @@ impl Actor {
     /// Stores a new item. While the vault is locked its content is dropped, not kept.
     pub(super) async fn record(&mut self, mut item: Item) -> Result<(), Fault> {
         if !self.unlocked() {
+            // A mark with no text says nothing.
+            if cut_off(&item) {
+                return Ok(());
+            }
             strip(&mut item);
         }
         let recorded = self.host.transcripts.record_item(&self.info.id, self.sequence, &item, &[]).await;
@@ -110,6 +114,15 @@ impl Actor {
         self.turns.insert(turn.to_owned());
         self.baselines.insert(turn.to_owned(), baseline);
         self.host.snapshots.track(&self.info.id, turn, &self.cwd);
+    }
+}
+
+/// An answer or thought that was not finished.
+pub(super) fn cut_off(item: &Item) -> bool {
+    match &item.metadata {
+        Some(Metadata::AssistantMessage(meta)) => meta.cut_off,
+        Some(Metadata::Reasoning(meta)) => meta.cut_off,
+        _ => false,
     }
 }
 

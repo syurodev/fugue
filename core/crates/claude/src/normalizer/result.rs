@@ -81,7 +81,7 @@ fn read_limit(redactor: &dyn Redactor, body: &Obj<'_>) -> Read<Vec<Window>> {
 
 impl Normalizer {
     pub(super) fn result(&mut self, frame: &Frame<'_>) -> Observation {
-        self.streams.clear();
+        self.streams.end_turn();
         self.subagents.clear_events();
         let turn = self.current_turn();
         let parsed = match read_result(&frame.body) {

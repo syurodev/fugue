@@ -124,8 +124,8 @@ func servedTranscripts(t *testing.T, p *proc, s scratch) transcriptv1connect.Tra
 	return transcriptv1connect.NewTranscriptServiceClient(hc, probeBaseURL)
 }
 
-// messageEntries are the person's messages in session id, oldest first.
-func messageEntries(
+// pageEntries is the newest page of session id, newest first.
+func pageEntries(
 	t *testing.T, transcripts transcriptv1connect.TranscriptServiceClient, id string,
 ) []*transcriptv1.TranscriptEntry {
 	t.Helper()
@@ -133,15 +133,38 @@ func messageEntries(
 	if err != nil {
 		t.Fatalf("page: %v", err)
 	}
-	var said []*transcriptv1.TranscriptEntry
-	for _, entry := range page.Msg.GetEntries() {
-		if entry.GetKind() == transcriptv1.TranscriptKind_TRANSCRIPT_KIND_USER_MESSAGE {
-			said = append(said, entry)
+	return page.Msg.GetEntries()
+}
+
+// entriesOf are the entries of kind in session id, oldest first.
+func entriesOf(
+	t *testing.T, transcripts transcriptv1connect.TranscriptServiceClient, id string, kind transcriptv1.TranscriptKind,
+) []*transcriptv1.TranscriptEntry {
+	t.Helper()
+	var found []*transcriptv1.TranscriptEntry
+	for _, entry := range pageEntries(t, transcripts, id) {
+		if entry.GetKind() == kind {
+			found = append(found, entry)
 		}
 	}
-	// The page is newest first.
-	slices.Reverse(said)
-	return said
+	slices.Reverse(found)
+	return found
+}
+
+// messageEntries are the person's messages in session id, oldest first.
+func messageEntries(
+	t *testing.T, transcripts transcriptv1connect.TranscriptServiceClient, id string,
+) []*transcriptv1.TranscriptEntry {
+	t.Helper()
+	return entriesOf(t, transcripts, id, transcriptv1.TranscriptKind_TRANSCRIPT_KIND_USER_MESSAGE)
+}
+
+// answerEntries are the vendor's answers in session id, oldest first.
+func answerEntries(
+	t *testing.T, transcripts transcriptv1connect.TranscriptServiceClient, id string,
+) []*transcriptv1.TranscriptEntry {
+	t.Helper()
+	return entriesOf(t, transcripts, id, transcriptv1.TranscriptKind_TRANSCRIPT_KIND_ASSISTANT_MESSAGE)
 }
 
 // messageStates is the delivery state of each of the person's messages, by its text.

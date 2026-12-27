@@ -249,6 +249,8 @@ pub trait Session: Send + Sync {
     fn slash_commands(&self) -> Vec<SlashCommand> {
         Vec::new()
     }
+    /// The vault locked (`false`) or opened: while locked no text of an unfinished answer is held.
+    fn hold_text(&self, _hold: bool) {}
     /// How the process ended, once it was closed.
     fn exit_status(&self) -> ExitStatus {
         ExitStatus::default()
@@ -282,6 +284,8 @@ pub trait Events: Send {
     /// The next one; `None` once the vendor's output ended. It is cancel safe: a future dropped
     /// before it is ready loses no observation.
     fn next(&mut self) -> BoxFuture<'_, Option<Observation>>;
+    /// Drops the text held of unfinished answers: the vault locked.
+    fn forget_text(&mut self) {}
 }
 
 /// Declares the fixed refusals.
