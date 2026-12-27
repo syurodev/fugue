@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -59,12 +58,11 @@ func noteVendorHome() {
 
 func seedExtraAccount(t *testing.T, dataDir string) {
 	t.Helper()
+	// The vendor holds its init line until the first prompt: a host records the
+	// commands of a line read beside the resume as "starting" or "ready", by
+	// timing.
 	seedVendor(t, dataDir)
 	root := filepath.Dir(dataDir)
-	// One session, which needs no held init line.
-	if err := os.Remove(filepath.Join(root, initReleasePipe)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		t.Fatal(err)
-	}
 	// Both hosts ask the CLI of an account whether it is signed in.
 	exe, err := os.Executable()
 	if err != nil {
