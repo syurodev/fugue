@@ -1,0 +1,20 @@
+{
+ "connection": {
+  "id": "conn--1",
+  "scope_kind": "global",
+  "scope_id": "",
+  "name": "from go",
+  "ssh_config_id": "ssh-global",
+  "key_id": "v1",
+  "sealed_body": "eyJ2ZXJzaW9uIjoyLCJhbGdvcml0aG0iOiJ4Y2hhY2hhMjAtcG9seTEzMDUiLCJrZXlfaWQiOiJ2MSIsIm5vbmNlIjoiWTFvc0NNWmpzYitndkFuK3dwSncvMWlqSTVLa3FncVciLCJjaXBoZXJ0ZXh0IjoiS0VJQm1abmVMck1vYkUzUEZWdmk0cks4TXlHUVFMUHNqaW1JZ0owU0ZLdHl0R25zaFg3cEZlbkFkOC9DdlkxMURpTVNWakg4STZBazlNaVhkSGxGelZiR3VCOSt2czRPRXhKMmc0cGFVRFhpcjRuQmFxbW83M2JtL2YxZTk1bVBhdFo5NklPVTl0clFCU3M1alF1MkRlbmNlMzUvN0J3VlF3TmZMcUNWbWdKdzBvY1dYN3hQclNOZ29iZFdrY1IwTnhBSlM3R3BzT2dUV3Fvb25PM3F2dHZILzRiL2FUWEFrZ2pURTRXNXYwZmM1OTNhdmxjUys4M1ZyT29TOWZZeVlUQ29xUkE4anhCSjVrUkgzbGtWTFNvNU5vQzdxcDd1WlYxVldxY0w5K2VTNmJrN1V6NHc5dUNwdTJpL1pkekJUUm43eW1OSFdCa3B2WnpxanJRM1lRPT0ifQ==",
+  "created_at": 1797152400000,
+  "updated_at": 1797152400000
+ },
+ "history": {
+  "id": "conn--2",
+  "connection_id": "conn--1",
+  "started_at": 1797152400000,
+  "key_id": "v1",
+  "sealed_body": "eyJ2ZXJzaW9uIjoyLCJhbGdvcml0aG0iOiJ4Y2hhY2hhMjAtcG9seTEzMDUiLCJrZXlfaWQiOiJ2MSIsIm5vbmNlIjoiRWF4bWNjWUhtQ3g2c2F1bEl4V3M2SlR5cUlGK1J1OEQiLCJjaXBoZXJ0ZXh0IjoiZGdqZ1hoS3ZNMlVlcmhkZDgvdFRkc0NXL3ExeTNUbFpVYTlScUdrcnM2QldjMVZHSWFEOHZxZ0Zvc0lteWlDeVZpRmpPR1R2S0U2OUdISDlTcnNCRzgrRzY2NWNWVkhkQUxVd2tEZHZMcmpJRlByVkVsSDQydz09In0="
+ }
+}

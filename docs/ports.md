@@ -1686,3 +1686,34 @@ Stricter than the Go host, or different:
 - The input is a `&str`; invalid UTF-8 cannot be given.
 - The redaction remembers what it has walked, so a statement that repeats a keyword costs linear time; Go
   walks the same literals again for each.
+
+## `internal/database` to `core/crates/database` and `internal/environments` to `core/crates/environments` (FUG-672, part 1)
+
+`fugue-database` is the connection records and their rules, the passwords by save mode, the reading of
+connection URLs and the query history; `fugue-environments` is the environment tags and their policy
+revisions. `fugue-hostd` serves `ListConnections`, `GetConnection`, `SaveConnection`, `DeleteConnection`,
+`DuplicateConnection`, `ParseConnectionURL`, `ProvidePassword`, `ListHistory` and `ClearHistory` to the app
+client, and applies the history retention at its start, at each unlock and once a day. Rows, record types,
+sealed bodies and secret names are the Go host's: `TestRustRowVectorsAreReadHere` and the Rust test read the
+same rows that Go sealed. `TestRustURLVectorsAreCurrent` and `TestRustRuleVectorsAreCurrent` write what Go
+makes of each URL and draft (`-update-database-parity` rewrites them), and the contract cases run the same
+calls on both hosts.
+
+Not there yet:
+
+- The other methods of the service answer `unimplemented` (test, databases, schema, sessions, queries,
+  export, agent tools).
+- SSH configurations: the Rust host serves none, so a connection that names one cannot be saved
+  (`database.invalid_connection`). One the Go host saved is listed and read.
+- `Database::record` writes a history entry; nothing calls it until queries run here.
+- `Database::config_users` is what deleting an SSH configuration has to ask; the SSH port must call it.
+
+Stricter than the Go host, or different:
+
+- `useSSL` and `ssl` of a URL are compared by ASCII letters only. Go also folds the long s and the Kelvin
+  sign, and turns SSL off for such a spelling.
+- A URL with a part that does not decode to UTF-8 is refused.
+- Times are kept and answered in whole milliseconds, also by the save that made them.
+- A password held in memory counts as expired when the clock went back.
+- A write that has started finishes when its caller goes away, so that a stored password and its record do
+  not part.

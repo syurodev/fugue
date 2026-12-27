@@ -24,7 +24,7 @@ import (
 // login (fugue-login), interaction (fugue-interaction), approvalcard (fugue-approvalcard),
 // uiactions (fugue-uiactions).
 // snapshot (fugue-snapshot), memory (fugue-memory), workitems (fugue-workitems),
-// sqlclassify (fugue-sqlclassify).
+// sqlclassify (fugue-sqlclassify), environments (fugue-environments), database (fugue-database).
 
 const (
 	coreRoot       = "core"
@@ -57,6 +57,8 @@ const (
 	coreMemory     = "memory"
 	coreWorkItems  = "workitems"
 	coreSQL        = "sqlclassify"
+	coreEnvs       = "environments"
+	coreDatabase   = "database"
 	coreFileLimit  = 400
 )
 
@@ -78,7 +80,7 @@ func coreCrateTable() map[string][]string {
 		coreSecStore:   {corePlatform, coreSecrets, coreStorage, coreVault},
 		coreShellRules: {},
 		coreWorkspace:  {corePlatform, coreStorage, coreShellRules, coreSecrets},
-		coreHostd:      {coreRPC, coreProto, corePlatform, coreStorage, coreVault, coreVendor, coreTranscript, coreURLPolicy, coreImageProxy, coreSecStore, coreLogin, coreClaude, coreProcess, coreVendorPort, coreWorkspace, coreMemory, coreAsk, coreCard, coreSnapshot, coreWorkItems},
+		coreHostd:      {coreRPC, coreProto, corePlatform, coreStorage, coreVault, coreVendor, coreTranscript, coreURLPolicy, coreImageProxy, coreSecStore, coreLogin, coreClaude, coreProcess, coreVendorPort, coreWorkspace, coreMemory, coreAsk, coreCard, coreSnapshot, coreWorkItems, coreDatabase},
 		coreLogin:      {corePlatform},
 		coreMCPBridge:  {coreRPC, coreProto, corePlatform},
 		coreImageHdr:   {},
@@ -90,6 +92,8 @@ func coreCrateTable() map[string][]string {
 		coreMemory:     {corePlatform, coreStorage, coreSecrets, coreAsk},
 		coreWorkItems:  {corePlatform, coreStorage, coreVault, coreURLPolicy},
 		coreSQL:        {},
+		coreEnvs:       {corePlatform},
+		coreDatabase:   {corePlatform, coreStorage, coreVault, coreSecrets, coreSecStore, coreURLPolicy, coreSQL, coreEnvs},
 	}
 }
 

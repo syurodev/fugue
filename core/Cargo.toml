@@ -32,6 +32,8 @@ members = [
     "crates/memory",
     "crates/workitems",
     "crates/sqlclassify",
+    "crates/environments",
+    "crates/database",
 ]
 
 [workspace.package]
@@ -63,6 +65,9 @@ fugue-claude = { path = "crates/claude" }
 fugue-remoteimage = { path = "crates/remoteimage" }
 fugue-vendorstore = { path = "crates/vendorstore" }
 fugue-memory = { path = "crates/memory" }
+fugue-sqlclassify = { path = "crates/sqlclassify" }
+fugue-environments = { path = "crates/environments" }
+fugue-database = { path = "crates/database" }
 
 # The character classes an approval card decides by and a prefilled value is cleaned by
 # (crates/approvalcard, crates/uiactions; general-category and normalization are also in the

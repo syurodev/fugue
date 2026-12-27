@@ -234,8 +234,20 @@ fn unescape(text: &[u8], part: Part) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// The user information and the query of `raw` as written: what the authority holds before its
+/// last `@`, and what follows the first `?`. Both borrow `raw`, so the caller decides where a
+/// password is copied. It refuses nothing: call it for text [`parse`] accepts.
+pub(crate) fn user_and_query(raw: &str) -> (Option<&str>, &str) {
+    let main = raw.split_once('#').map_or(raw, |(main, _)| main);
+    let Some((scheme, rest)) = split_scheme(main) else { return (None, "") };
+    let (rest, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let has_authority = (!scheme.is_empty() || !rest.starts_with("///")) && rest.starts_with("//");
+    let authority = rest.get(2..).filter(|_| has_authority).and_then(|after| after.split('/').next());
+    (authority.and_then(|authority| authority.rsplit_once('@')).map(|(user, _)| user), query)
+}
+
 /// The decoding of one path segment, as Go's `url.PathUnescape`; `None` for a bad escape.
-pub(crate) fn path_unescape(segment: &str) -> Option<Vec<u8>> {
+pub fn path_unescape(segment: &str) -> Option<Vec<u8>> {
     unescape(segment.as_bytes(), Part::Other)
 }
 

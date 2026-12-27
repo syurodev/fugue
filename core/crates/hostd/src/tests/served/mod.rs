@@ -35,6 +35,7 @@ use crate::state::HostState;
 
 mod accounts_rpc;
 mod approvals_rpc;
+mod database_rpc;
 mod principal;
 mod secrets_rpc;
 mod session_tools;
@@ -207,6 +208,7 @@ impl Host {
         .await
         .unwrap();
         let memory = memory::open(&store, Arc::clone(&workspaces), &hub, &logger).await.unwrap();
+        let database = crate::services::database::open(&store, &vault_of_host, &logger, transcripts.mask());
         let app_state = appstate::AppState::open(Arc::clone(&store), Arc::clone(&hub), Arc::clone(&clock)).unwrap();
         let core = Arc::new(Core {
             state: Arc::clone(&state),
@@ -221,9 +223,12 @@ impl Host {
             vendors,
             approvals,
             memory,
+            database,
             work_items: tokio_util::task::TaskTracker::new(),
         });
         let (router, work_items) = crate::services::router(&core, &app_state, &env).unwrap();
+        // As the daemon does.
+        crate::services::database::keep_retention(&core.database, &core.vault, &core.logger, core.state.stream_end_rx());
         let procedures = router.procedures().map(str::to_owned).collect();
         let socket = dir.join("data/host.sock");
         let config = UnixServerBuilder::new().socket_path(&socket).drain_timeout(Duration::from_millis(100)).build().unwrap();

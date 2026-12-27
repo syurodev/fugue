@@ -131,9 +131,13 @@ func rowsNotIn(from, other []map[string]any) []map[string]any {
 	return out
 }
 
-// dropSealedRows leaves the vendor tables out of both readings.
-func dropSealedRows(before, after rowSet) {
+// dropSealedRows leaves the vendor tables, and those whose names have one of
+// the further prefixes, out of both readings.
+func dropSealedRows(before, after rowSet, more ...string) {
+	prefixes := append([]string{"vendor_"}, more...)
 	for _, rows := range []rowSet{before, after} {
-		maps.DeleteFunc(rows, func(table string, _ []map[string]any) bool { return strings.HasPrefix(table, "vendor_") })
+		maps.DeleteFunc(rows, func(table string, _ []map[string]any) bool {
+			return slices.ContainsFunc(prefixes, func(prefix string) bool { return strings.HasPrefix(table, prefix) })
+		})
 	}
 }

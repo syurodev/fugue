@@ -15,6 +15,7 @@ use crate::state::HostState;
 
 pub(crate) mod accounts;
 pub(crate) mod appstate;
+pub(crate) mod database;
 mod dedup;
 mod gojson;
 pub(crate) mod heavy;
@@ -53,6 +54,7 @@ pub(crate) fn router(
     let router = appstate::routes(router, core, app_state).map_err(|e| format!("route the app state: {e}"))?;
     let router = vendor::routes(router, core, &core.vendors).map_err(|e| format!("route the vendor sessions: {e}"))?;
     let router = interaction::routes(router, core).map_err(|e| format!("route the approvals: {e}"))?;
+    let router = database::routes(router, core).map_err(|e| format!("route the database connections: {e}"))?;
     let router = memory::routes(router, core).map_err(|e| format!("route the workspace memory: {e}"))?;
     let (router, work_items) = workitems::mount(router, core, env)?;
     let router = sessiontools::routes(router, core, &heavy).map_err(|e| format!("route the session tools: {e}"))?;
@@ -74,6 +76,7 @@ pub(crate) struct Core {
     pub(crate) vendors: Arc<vendor::VendorSessions>,
     pub(crate) approvals: Arc<interaction::Approvals>,
     pub(crate) memory: Arc<memory::MemoryHost>,
+    pub(crate) database: Arc<fugue_database::Database>,
     /// The work item creates under way: each goes on without its caller.
     pub(crate) work_items: TaskTracker,
 }

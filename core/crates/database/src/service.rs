@@ -1,0 +1,299 @@
+//! The service: what it is built from, the reads and the secrets held in memory.
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use fugue_platform::clock::Clock;
+use fugue_platform::errcode::{Code, Error};
+use fugue_platform::ids::IdGenerator;
+use fugue_platform::redact::Secret;
+use fugue_secretstore::{Owner, SecretStore};
+use fugue_storage::rusqlite::Connection as Sqlite;
+use fugue_storage::{db_error, Store};
+use fugue_vault::{LockGuardId, State, Vault};
+use tokio_util::task::TaskTracker;
+use zeroize::Zeroizing;
+
+use crate::memory::{Memory, Pending, Slot};
+use crate::model::{Auth, Connection, Draft, Listing, SaveMode, Scope, Secrets, Settings, SslChoice, MAX_SECRET_BYTES};
+use crate::records::{self, Body, Row, COLUMNS};
+use crate::url;
+use crate::validate::invalid;
+
+/// A future the host's ports answer with.
+pub type Answer<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// The SSH configurations of the host, as far as a connection needs them.
+pub trait SshConfigs: Send + Sync {
+    /// The scope of a configuration, or `ssh.not_found` when `workspace_id` does not see it.
+    fn scope<'a>(&'a self, config_id: &'a str, workspace_id: &'a str) -> Answer<'a, Result<Scope, Error>>;
+}
+
+/// What the host does for the service.
+pub trait Host: Send + Sync {
+    /// The stored secrets changed: whatever masks them reads them again.
+    fn secrets_changed(&self) -> Answer<'_, ()>;
+    /// A failure that does not fail the call. It is given no value of a connection.
+    fn warn(&self, what: &'static str, code: Code);
+}
+
+/// What [`Database::new`] is built from.
+pub struct Parts {
+    pub store: Arc<Store>,
+    pub vault: Vault,
+    /// Holds the `FOREVER` secrets, owner `database`.
+    pub secrets: SecretStore,
+    pub clock: Arc<dyn Clock>,
+    pub ids: Arc<dyn IdGenerator>,
+    /// `None` while the host serves no SSH configuration: a connection that names one is refused.
+    pub ssh: Option<Arc<dyn SshConfigs>>,
+    pub host: Arc<dyn Host>,
+}
+
+/// The fields a parsed URL gave, without its password, and the handle of that password.
+pub struct ParsedUrl {
+    /// Only what the URL said: no name, label or scope.
+    pub draft: Draft,
+    pub password_present: bool,
+    /// Empty when there was no password.
+    pub pending_id: String,
+}
+
+/// A connection that tunnels through an SSH configuration.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ConfigUser {
+    pub id: String,
+    pub name: String,
+}
+
+/// The single write path for database connections.
+///
+/// A write runs to its end once it started, also when its future is dropped, so that a stored
+/// password and its record never part ways. [`Database::close`] waits for them.
+pub struct Database {
+    pub(crate) parts: Parts,
+    pub(crate) memory: Arc<Memory>,
+    /// One change at a time.
+    pub(crate) writes: tokio::sync::Mutex<()>,
+    pub(crate) tasks: TaskTracker,
+    guard: LockGuardId,
+}
+
+impl Database {
+    /// Registers the vault lock guard, which drops the secrets held in memory.
+    pub fn new(parts: Parts) -> Arc<Self> {
+        let memory = Arc::new(Memory::default());
+        let guarded = Arc::clone(&memory);
+        let guard = parts.vault.register_lock_guard(move |snapshot| {
+            if snapshot.state != State::Unlocked {
+                guarded.clear();
+            }
+        });
+        Arc::new(Self { parts, memory, writes: tokio::sync::Mutex::default(), tasks: TaskTracker::new(), guard })
+    }
+
+    /// Waits for the writes under way and drops the secrets held in memory.
+    pub async fn close(&self) {
+        self.tasks.close();
+        self.tasks.wait().await;
+        self.memory.clear();
+    }
+
+    pub(crate) fn require_unlocked(&self) -> Result<fugue_vault::Snapshot, Error> {
+        let snapshot = self.parts.vault.snapshot();
+        if snapshot.state != State::Unlocked {
+            return Err(locked());
+        }
+        Ok(snapshot)
+    }
+
+    /// Runs `work` on the database thread. A transaction it leaves open is rolled back.
+    pub(crate) async fn db<T, F>(&self, work: F) -> Result<T, Error>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Sqlite) -> Result<T, Error> + Send + 'static,
+    {
+        self.parts.store.call(work).await
+    }
+
+    /// Fills `has_password` and `has_key_password` from where the save mode keeps the secrets.
+    pub(crate) fn with_secrets(memory: &Memory, mut c: Connection, body: &Body) -> Connection {
+        (c.has_password, c.has_key_password) = match c.save_mode {
+            SaveMode::Forever => (!body.password_ref.is_empty(), !body.key_password_ref.is_empty()),
+            SaveMode::UntilRestart => (memory.has(&c.id, Slot::Password), memory.has(&c.id, Slot::KeyPassword)),
+            SaveMode::Never => (false, false),
+        };
+        c
+    }
+
+    /// The connection of `id` as `workspace_id` sees it, with its sealed body.
+    pub(crate) async fn load(&self, id: &str, workspace_id: &str) -> Result<(Connection, Body), Error> {
+        let (vault, memory) = (self.parts.vault.clone(), Arc::clone(&self.memory));
+        let (id, workspace_id) = (id.to_owned(), workspace_id.to_owned());
+        self.db(move |conn| {
+            let (c, body) = records::load_visible(conn, &id, &workspace_id)?.open(&vault)?;
+            Ok((Self::with_secrets(&memory, c, &body), body))
+        })
+        .await
+    }
+
+    /// The global connections and, when `workspace_id` is set, that workspace's. While the vault
+    /// is locked it gives only id, name and scope.
+    pub async fn list(&self, workspace_id: &str) -> Result<Listing, Error> {
+        let (vault, memory) = (self.parts.vault.clone(), Arc::clone(&self.memory));
+        let workspace_id = workspace_id.to_owned();
+        self.db(move |conn| {
+            let sql = format!(
+                "SELECT {COLUMNS} FROM database_connections \
+                 WHERE scope_kind = 'global' OR (scope_kind = 'workspace' AND scope_id = ?1 AND scope_id <> '') \
+                 ORDER BY scope_kind, name, connection_id"
+            );
+            let rows = select(conn, &sql, &workspace_id)?;
+            if vault.snapshot().state != State::Unlocked {
+                return Ok(Listing::Withheld(rows.iter().map(Row::summary).collect::<Result<_, _>>()?));
+            }
+            let open = |row: &Row| row.open(&vault).map(|(c, body)| Self::with_secrets(&memory, c, &body));
+            Ok(Listing::Full(rows.iter().map(open).collect::<Result<_, _>>()?))
+        })
+        .await
+    }
+
+    /// One connection. A workspace connection of another workspace is not found.
+    pub async fn get(&self, id: &str, workspace_id: &str) -> Result<Connection, Error> {
+        self.require_unlocked()?;
+        Ok(self.load(id, workspace_id).await?.0)
+    }
+
+    /// The connections that tunnel through an SSH configuration, for the check before it is
+    /// deleted: those `workspace_id` sees, and how many it does not.
+    pub async fn config_users(&self, config_id: &str, workspace_id: &str) -> Result<(Vec<ConfigUser>, usize), Error> {
+        let (config_id, workspace_id) = (config_id.to_owned(), workspace_id.to_owned());
+        self.db(move |conn| {
+            let sql = format!("SELECT {COLUMNS} FROM database_connections WHERE ssh_config_id = ?1 ORDER BY name, connection_id");
+            let rows = select(conn, &sql, &config_id)?;
+            let seen: Vec<ConfigUser> = rows
+                .iter()
+                .filter(|row| row.visible_in(&workspace_id))
+                .map(|row| ConfigUser { id: row.id.clone(), name: row.name.clone() })
+                .collect();
+            let hidden = rows.len() - seen.len();
+            Ok((seen, hidden))
+        })
+        .await
+    }
+
+    /// Reads a connection URL. Its password stays in memory under a handle, for five minutes and
+    /// for the endpoint the URL named.
+    pub fn parse_url(&self, raw: &str) -> Result<ParsedUrl, Error> {
+        let found = url::parse(raw)?;
+        let draft = Draft {
+            settings: Settings {
+                host: found.host.clone(),
+                database: found.database,
+                user: found.user,
+                ssl_ca_path: found.ssl_ca_path,
+                ssl_cert_path: found.ssl_cert_path,
+                ssl_key_path: found.ssl_key_path,
+                warn_before_prod_writes: false,
+                ..Settings::default()
+            },
+            engine: Some(found.engine),
+            port: u32::from(found.port),
+            ssl_mode: found.ssl_mode.map_or(SslChoice::Default, SslChoice::Mode),
+            ..Draft::default()
+        };
+        let mut out = ParsedUrl { draft, password_present: false, pending_id: String::new() };
+        if found.password.is_empty() {
+            return Ok(out);
+        }
+        if found.password.len() > MAX_SECRET_BYTES {
+            return Err(Error::new(Code::DatabaseInvalidURL, "the connection URL is not valid"));
+        }
+        let epoch = self.require_unlocked()?;
+        let handle = self.new_id("generate pending id")?;
+        let pending = Pending {
+            password: Secret::new(found.password.to_vec()),
+            host: found.host,
+            port: found.port,
+            ssl_mode: found.ssl_mode,
+            at: self.parts.clock.now(),
+        };
+        self.memory.keep_pending(handle.clone(), pending);
+        // A lock since the check must not leave the password behind.
+        if self.parts.vault.snapshot() != epoch {
+            self.memory.drop_pending(&handle);
+            return Err(locked());
+        }
+        out.password_present = true;
+        out.pending_id = handle;
+        Ok(out)
+    }
+
+    /// Hands the secrets of a `NEVER` connection to its next connection attempt.
+    pub async fn provide_secret(&self, id: &str, workspace_id: &str, secrets: Secrets) -> Result<(), Error> {
+        let (password, key_password) = (secrets.password, secrets.key_password);
+        let lengths = [password.reveal().len(), key_password.reveal().len()];
+        if lengths == [0, 0] || lengths.iter().any(|length| *length > MAX_SECRET_BYTES) {
+            return Err(invalid("a secret must be between 1 and 4096 bytes"));
+        }
+        let epoch = self.require_unlocked()?;
+        let (c, _) = self.load(id, workspace_id).await?;
+        if c.save_mode != SaveMode::Never || c.auth == Auth::None {
+            return Err(invalid("only a connection with save_mode NEVER takes a provided secret"));
+        }
+        let now = self.parts.clock.now();
+        self.memory.provide(id, Slot::Password, password, now);
+        self.memory.provide(id, Slot::KeyPassword, key_password, now);
+        // A lock since the check must not leave the secret behind.
+        if self.parts.vault.snapshot() != epoch {
+            self.memory.clear();
+            return Err(locked());
+        }
+        Ok(())
+    }
+
+    /// One secret of a stored connection, from where its save mode keeps it. A provided one is
+    /// given once.
+    // The drivers connect with it (FUG-672, part 2).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) async fn secret(&self, c: &Connection, body: &Body, slot: Slot) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
+        let value = match c.save_mode {
+            SaveMode::Forever => {
+                let reference = match slot {
+                    Slot::Password => &body.password_ref,
+                    Slot::KeyPassword => &body.key_password_ref,
+                };
+                if reference.is_empty() {
+                    return Ok(None);
+                }
+                // Only the code: the cause is another module's text.
+                let read = self.parts.secrets.open(Owner::Database, reference).await;
+                Some(read.map_err(|e| Error::new(e.code(), "read database secret failed"))?)
+            }
+            SaveMode::UntilRestart => self.memory.kept(&c.id, slot),
+            SaveMode::Never => self.memory.take_provided(&c.id, slot, self.parts.clock.now()),
+        };
+        Ok(value.map(|value| Zeroizing::new(value.reveal().clone())))
+    }
+
+    pub(crate) fn new_id(&self, what: &'static str) -> Result<String, Error> {
+        self.parts.ids.new_id().map_err(|e| Error::wrap(Code::Internal, what, e))
+    }
+}
+
+impl Drop for Database {
+    fn drop(&mut self) {
+        self.parts.vault.remove_lock_guard(self.guard);
+    }
+}
+
+pub(crate) fn locked() -> Error {
+    Error::new(Code::FailedPrecondition, "vault is locked")
+}
+
+fn select(conn: &Sqlite, sql: &str, value: &str) -> Result<Vec<Row>, Error> {
+    let mut statement = conn.prepare(sql).map_err(|e| db_error("list database connections", e))?;
+    let rows = statement.query_map([value], Row::read);
+    rows.and_then(Iterator::collect).map_err(|e| db_error("list database connections", e))
+}

@@ -48,6 +48,8 @@ type contractCase struct {
 	// are sealed with random keys and nonces, so such a case compares this view
 	// and leaves the raw vendor rows out.
 	stored func(t *testing.T, dataDir string) any
+	// sealed names, by prefix, further tables that stored reads instead.
+	sealed []string
 }
 
 func contractCases() []contractCase {
@@ -70,6 +72,7 @@ func contractCases() []contractCase {
 	cases = append(cases, approvalCases()...)
 	cases = append(cases, memoryCases()...)
 	cases = append(cases, memoryToolCases()...)
+	cases = append(cases, databaseCases()...)
 	cases = append(cases, workitemCases()...)
 	cases = append(cases, workitemSessionCases()...)
 	return append(cases, processCases()...)
@@ -144,7 +147,7 @@ func runContractCase(t *testing.T, kind string, c *contractCase) []observation {
 	h.stop()
 	after := storedRows(t, h.dataDir)
 	if c.stored != nil {
-		dropSealedRows(served, after)
+		dropSealedRows(served, after, c.sealed...)
 		h.record("stored sessions", c.stored(t, h.dataDir))
 	}
 	h.record(stepCaseRows, rowChanges(t, served, after))

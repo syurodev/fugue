@@ -1,0 +1,196 @@
+//! A store in a private directory, a vault over the cheap keyring of the Go tests and fakes for
+//! what the host does.
+
+use std::fs;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, UNIX_EPOCH};
+
+use fugue_platform::clock::{FakeClock, SystemClock};
+use fugue_platform::errcode::{Code, Error};
+use fugue_platform::ids::{OsRandom, Sequence};
+use fugue_platform::redact::Secret;
+use fugue_secretstore::SecretStore;
+use fugue_storage::{db_error, Store};
+use fugue_vault::{KeyringStore, Vault};
+
+use crate::{
+    Answer, Auth, Connection, Database, Draft, Engine, Host, Parts, SaveInput, SaveMode, Scope, ScopeKind, Secrets, Settings, SshConfigs,
+};
+
+mod history;
+mod parity;
+mod secrets;
+mod service;
+
+/// The minimum-cost keyring of the Go host's tests, so that an unlock does not take long.
+const KEYRING: &str = include_str!("../../../../../internal/vault/testdata/keyring-cheap.json");
+/// A password no answer, error or log may hold.
+pub(crate) const CANARY: &str = "canary-password-9f3a";
+
+struct MemoryKeyring;
+
+impl KeyringStore for MemoryKeyring {
+    fn load(&self) -> Result<Option<Vec<u8>>, Error> {
+        Ok(Some(KEYRING.as_bytes().to_vec()))
+    }
+
+    fn create(&self, _: &[u8], _: &Weak<()>) -> Result<(), Error> {
+        Err(Error::new(Code::Internal, "the test keyring is read only"))
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Recorder {
+    pub(crate) changes: AtomicUsize,
+    pub(crate) warnings: Mutex<Vec<(&'static str, Code)>>,
+}
+
+impl Host for Recorder {
+    fn secrets_changed(&self) -> Answer<'_, ()> {
+        self.changes.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async {})
+    }
+
+    fn warn(&self, what: &'static str, code: Code) {
+        self.warnings.lock().unwrap().push((what, code));
+    }
+}
+
+/// `ssh-global` is global, `ssh-w1` belongs to workspace `w1` and `ssh-broken` fails.
+struct FakeSsh;
+
+impl SshConfigs for FakeSsh {
+    fn scope<'a>(&'a self, config_id: &'a str, workspace_id: &'a str) -> Answer<'a, Result<Scope, Error>> {
+        Box::pin(async move {
+            match config_id {
+                "ssh-global" => Ok(global()),
+                "ssh-w1" if workspace_id == "w1" => Ok(workspace("w1")),
+                "ssh-broken" => Err(Error::new(Code::Unavailable, "the ssh service said something about a host")),
+                _ => Err(Error::new(Code::SSHNotFound, "no such configuration")),
+            }
+        })
+    }
+}
+
+static DIRS: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) struct Fixture {
+    dir: PathBuf,
+    pub(crate) store: Arc<Store>,
+    pub(crate) vault: Vault,
+    pub(crate) clock: Arc<FakeClock>,
+    pub(crate) secrets: SecretStore,
+    pub(crate) host: Arc<Recorder>,
+    pub(crate) db: Arc<Database>,
+}
+
+impl Fixture {
+    /// Unlocked, with an SSH side.
+    pub(crate) async fn new() -> Self {
+        let fixture = Self::locked(Some(Arc::new(FakeSsh)));
+        fixture.unlock().await;
+        fixture
+    }
+
+    pub(crate) fn locked(ssh: Option<Arc<dyn SshConfigs>>) -> Self {
+        let n = DIRS.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("fugue-database-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        let store = Arc::new(Store::open(&dir, &SystemClock, &Sequence::new("host")).unwrap());
+        let clock = Arc::new(FakeClock::new(UNIX_EPOCH + Duration::from_millis(1_793_613_600_500)));
+        let vault = Vault::new(MemoryKeyring, &Sequence::new("vault"), Arc::new(OsRandom), clock.clone()).unwrap();
+        let secrets = SecretStore::new(Arc::clone(&store), vault.clone(), clock.clone(), Arc::new(Sequence::new("secret")));
+        let host = Arc::new(Recorder::default());
+        let db = Database::new(Parts {
+            store: Arc::clone(&store),
+            vault: vault.clone(),
+            secrets: secrets.clone(),
+            clock: clock.clone(),
+            ids: Arc::new(Sequence::new("id")),
+            ssh,
+            host: host.clone(),
+        });
+        Self { dir, store, vault, clock, secrets, host, db }
+    }
+
+    pub(crate) async fn unlock(&self) {
+        self.vault.unlock(Secret::new(b"master-pw".to_vec())).await.unwrap();
+    }
+
+    pub(crate) async fn run(&self, statement: String) {
+        self.store.call(move |conn| conn.execute_batch(&statement).map_err(|e| db_error("test statement", e))).await.unwrap();
+    }
+
+    pub(crate) async fn number(&self, query: impl Into<String>) -> i64 {
+        let query = query.into();
+        self.store.call(move |conn| conn.query_row(&query, [], |r| r.get(0)).map_err(|e| db_error("test query", e))).await.unwrap()
+    }
+
+    pub(crate) fn clock_now(&self) -> std::time::SystemTime {
+        fugue_platform::clock::Clock::now(self.clock.as_ref())
+    }
+
+    pub(crate) async fn save(&self, draft: Draft, password: &str) -> Result<Connection, Error> {
+        let secrets = Secrets { password: secret(password), ..Secrets::default() };
+        self.db.save(SaveInput { draft, secrets, ..SaveInput::default() }).await
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+pub(crate) fn secret(text: &str) -> Secret<Vec<u8>> {
+    Secret::new(text.as_bytes().to_vec())
+}
+
+pub(crate) fn global() -> Scope {
+    Scope { kind: ScopeKind::Global, workspace_id: String::new() }
+}
+
+fn workspace(id: &str) -> Scope {
+    Scope { kind: ScopeKind::Workspace, workspace_id: id.to_owned() }
+}
+
+/// A complete global PostgreSQL draft whose password is kept in the secret store.
+pub(crate) fn draft(name: &str) -> Draft {
+    Draft {
+        settings: Settings {
+            name: name.to_owned(),
+            host: "db.example".to_owned(),
+            user: "app".to_owned(),
+            env_label: "dev".to_owned(),
+            ..Settings::default()
+        },
+        engine: Some(Engine::Postgres),
+        auth: Some(Auth::UserPassword),
+        save_mode: Some(SaveMode::Forever),
+        scope_kind: Some(ScopeKind::Global),
+        ..Draft::default()
+    }
+}
+
+/// The draft that updates `c` without changing it.
+pub(crate) fn draft_of(c: &Connection) -> Draft {
+    Draft {
+        id: c.id.clone(),
+        settings: c.settings.clone(),
+        engine: Some(c.engine),
+        port: u32::from(c.port),
+        auth: Some(c.auth),
+        save_mode: Some(c.save_mode),
+        ssl_mode: crate::SslChoice::Mode(c.ssl_mode),
+        scope_kind: Some(c.scope.kind),
+        workspace_id: c.scope.workspace_id.clone(),
+    }
+}
+
+pub(crate) fn code<T>(result: Result<T, Error>) -> Code {
+    result.err().map(|error| error.code()).unwrap()
+}
