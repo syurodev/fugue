@@ -155,7 +155,8 @@ impl RenderOnce for MdBlocks {
                         .w_full()
                         .min_w_0()
                         .child(scroll)
-                        .child(div().absolute().top_2().right_2().child(header))
+                        // Held by both sides of the card, so the header is never wider than it.
+                        .child(div().absolute().top_2().left_2().right_2().flex().justify_end().child(header))
                         .into_any_element()
                 }
                 View::Prose(text) => links::markdown(id, text, self.spec.clone(), self.copy.clone(), ix).into_any_element(),
