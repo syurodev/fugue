@@ -86,7 +86,7 @@ pub(super) async fn duplicate(db: Arc<Database>, req: pb::DuplicateConnectionReq
 }
 
 pub(super) async fn parse_url(db: Arc<Database>, url: Secret<String>) -> RpcResult<pb::ParseConnectionURLResponse> {
-    let found = db.parse_url(url.reveal()).map_err(refused("parse database url"))?;
+    let found = db.parse_url(url.reveal()).await.map_err(refused("parse database url"))?;
     Ok(pb::ParseConnectionURLResponse {
         connection: wire::parsed(&found.draft).into(),
         password_present: found.password_present,

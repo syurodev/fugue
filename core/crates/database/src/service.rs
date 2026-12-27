@@ -234,7 +234,7 @@ impl Database {
 
     /// Reads a connection URL. Its password stays in memory under a handle, for five minutes and
     /// for the endpoint the URL named.
-    pub fn parse_url(&self, raw: &str) -> Result<ParsedUrl, Error> {
+    pub async fn parse_url(&self, raw: &str) -> Result<ParsedUrl, Error> {
         let found = url::parse(raw)?;
         let draft = Draft {
             settings: Settings {
@@ -267,8 +267,11 @@ impl Database {
             host: found.host,
             port: found.port,
             ssl_mode: found.ssl_mode,
+            ssl_ca_path: out.draft.settings.ssl_ca_path.clone(),
             at: self.parts.clock.now(),
         };
+        // It may wait for minutes and be shown meanwhile: the mask learns it now.
+        self.parts.host.secrets_held(vec![pending.password.clone()]).await;
         // Under the epoch of the check: a lock since then keeps nothing.
         let kept = self.parts.vault.with_unlocked(&epoch, || {
             self.memory.keep_pending(handle.clone(), pending);

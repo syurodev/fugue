@@ -168,7 +168,7 @@ async fn a_lock_between_the_check_and_the_keeping_keeps_nothing() {
     // At the id of the pending password.
     f.trap.arm(Spring::Id);
     let url = format!("postgres://app:{CANARY}@db.example/shop");
-    assert_eq!(code(f.db.parse_url(&url)), Code::FailedPrecondition);
+    assert_eq!(code(f.db.parse_url(&url).await), Code::FailedPrecondition);
     assert_eq!(f.db.memory.waiting(), 0);
     f.unlock().await;
     // At the time of the provided one.
@@ -228,7 +228,7 @@ async fn changes_wait_for_each_other_and_run_to_their_end() {
 async fn a_secret_that_waited_too_long_is_dropped_without_a_call() {
     let f = Fixture::new().await;
     let c = f.save(Draft { save_mode: Some(SaveMode::Never), ..draft("asked") }, "").await.unwrap();
-    f.db.parse_url(&format!("postgres://app:{CANARY}@db.example/shop")).unwrap();
+    f.db.parse_url(&format!("postgres://app:{CANARY}@db.example/shop")).await.unwrap();
     f.db.provide_secret(&c.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }).await.unwrap();
     for (age, left) in [(PROVIDED_TTL, 1), (PENDING_TTL - PROVIDED_TTL, 0)] {
         f.clock.advance(age + Duration::from_millis(1));
@@ -320,13 +320,14 @@ async fn a_closed_service_takes_no_write_and_no_new_secret() {
     assert!(!f.db.memory.has(&kept.id, Slot::Password));
     let provided = f.db.provide_secret(&asked.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }).await;
     assert_eq!(code(provided), Code::Unavailable);
-    assert_eq!(code(f.db.parse_url(&format!("postgres://app:{CANARY}@db.example/shop"))), Code::Unavailable);
+    assert_eq!(code(f.db.parse_url(&format!("postgres://app:{CANARY}@db.example/shop")).await), Code::Unavailable);
     let again = Draft { save_mode: Some(SaveMode::UntilRestart), ..draft("late") };
     assert_eq!(code(f.save(again, CANARY).await), Code::Unavailable);
     // Nor is what a call that was under way hands over held.
     f.db.memory.keep(&kept.id, Slot::Password, secret(CANARY));
     f.db.memory.provide(&asked.id, Slot::Password, secret(CANARY), f.clock_now());
-    let pending = Pending { password: secret(CANARY), host: "db.example".to_owned(), port: 5432, ssl_mode: None, at: f.clock_now() };
+    let (host, ssl_ca_path, at) = ("db.example".to_owned(), String::new(), f.clock_now());
+    let pending = Pending { password: secret(CANARY), host, port: 5432, ssl_mode: None, ssl_ca_path, at };
     f.db.memory.keep_pending("late".to_owned(), pending);
     assert!(!f.db.memory.has(&kept.id, Slot::Password));
     assert_eq!(f.db.memory.waiting(), 0);

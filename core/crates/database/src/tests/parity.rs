@@ -31,18 +31,22 @@ fn mode_text(mode: Option<SslMode>) -> String {
     mode.map(|mode| serde_json::to_value(mode).unwrap().as_str().unwrap().to_owned()).unwrap_or_default()
 }
 
-/// Go reads an empty first `sslmode` as none said; the port takes the one that is said.
-const SAID_LATER: &[&str] = &[
-    "postgres://app@db.example/shop?sslmode=&user=require&sslmode=require",
-    "postgres://app@db.example/shop?sslmode=&sslmode=require&sslmode=require",
-    "jdbc:postgresql://app@db.example/shop?sslmode=&sslmode=require&sslmode=require",
+/// Where Go reads nothing said about TLS and the port reads a mode: Go takes an empty first
+/// `sslmode` for none and knows no mode word under `ssl`.
+const SAID: &[(&str, &str)] = &[
+    ("postgres://app@db.example/shop?sslmode=&user=require&sslmode=require", "require"),
+    ("postgres://app@db.example/shop?sslmode=&sslmode=require&sslmode=require", "require"),
+    ("jdbc:postgresql://app@db.example/shop?sslmode=&sslmode=require&sslmode=require", "require"),
+    ("postgres://appdb.example/shop?sslmode=&sslmode=require ", "require"),
+    ("postgres://appdb.example/shop?ssl=require", "require"),
+    ("postgres://app@db.example/shop?ssl=verify-full", "verify-full"),
 ];
 
 #[test]
 fn reads_every_url_as_go_does() {
     let vectors: Vec<Url> = serde_json::from_str(include_str!("../../testdata/url.json")).unwrap();
     // Each URL Go reads and the port refuses, by name: an `@` behind the authority, or TLS
-    // parameters that disagree, do not decode or have an unknown value.
+    // parameters that disagree, are not read, do not decode or have an unknown value.
     let listed: Vec<String> = serde_json::from_str(include_str!("../../testdata/url_refused.json")).unwrap();
     let listed: BTreeSet<&str> = listed.iter().map(String::as_str).collect();
     let (mut read, mut differ, mut refused) = (0, Vec::new(), BTreeSet::new());
@@ -63,7 +67,7 @@ fn reads_every_url_as_go_does() {
         let mode = mode_text(found.ssl_mode);
         if !same {
             differ.push(format!("{:?}: read differently", v.url));
-        } else if mode != v.mode && !(SAID_LATER.contains(&v.url.as_str()) && (mode.as_str(), v.mode.as_str()) == ("require", "")) {
+        } else if mode != v.mode && !(v.mode.is_empty() && SAID.contains(&(v.url.as_str(), mode.as_str()))) {
             differ.push(format!("{:?}: mode {mode:?}, Go {:?}", v.url, v.mode));
         }
     }

@@ -107,11 +107,11 @@ async fn a_lock_drops_what_is_held_in_memory() {
     let kept = f.save(Draft { save_mode: Some(SaveMode::UntilRestart), ..draft("kept") }, CANARY).await.unwrap();
     let asked = f.save(Draft { save_mode: Some(SaveMode::Never), ..draft("asked") }, "").await.unwrap();
     f.db.provide_secret(&asked.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }).await.unwrap();
-    let pending = f.db.parse_url(&url()).unwrap().pending_id;
+    let pending = f.db.parse_url(&url()).await.unwrap().pending_id;
     f.vault.lock();
-    assert_eq!(code(f.db.parse_url(&url())), Code::FailedPrecondition);
+    assert_eq!(code(f.db.parse_url(&url()).await), Code::FailedPrecondition);
     // A URL without a password holds no secret.
-    assert!(f.db.parse_url("postgres://app@db.example/shop").is_ok());
+    assert!(f.db.parse_url("postgres://app@db.example/shop").await.is_ok());
     f.unlock().await;
     assert_eq!((password_of(&f, &kept.id).await, password_of(&f, &asked.id).await), (None, None));
     assert!(!f.db.get(&kept.id, "").await.unwrap().has_password);
@@ -146,21 +146,21 @@ async fn a_provided_password_is_given_once_and_not_for_long() {
 #[tokio::test]
 async fn the_password_of_a_url_goes_only_where_the_url_said() {
     let f = Fixture::new().await;
-    let parsed = |url: &str| f.db.parse_url(url).unwrap();
+    let parsed = async |url: String| f.db.parse_url(&url).await.unwrap();
     let with = |d: Draft, handle: &str| SaveInput { draft: d, pending_id: handle.to_owned(), ..SaveInput::default() };
 
-    let found = parsed(&url());
+    let found = parsed(url()).await;
     let c = f.db.save(with(draft("shop"), &found.pending_id)).await.unwrap();
     assert_eq!(password_of(&f, &c.id).await, Some(CANARY.into()));
     // Once only.
     assert!(!f.db.save(with(draft("again"), &found.pending_id)).await.unwrap().has_password);
 
-    let refused = |change: fn(&mut Draft)| {
-        let handle = parsed(&format!("{}?sslmode=verify-full", url())).pending_id;
+    let refused = async |change: fn(&mut Draft)| {
+        let handle = parsed(format!("{}?sslmode=verify-full", url())).await.pending_id;
         let mut d = draft("elsewhere");
         d.ssl_mode = SslChoice::Mode(SslMode::VerifyFull);
         change(&mut d);
-        f.db.save(with(d, &handle))
+        f.db.save(with(d, &handle)).await
     };
     let invalid = Code::DatabaseInvalidConnection;
     assert_eq!(code(refused(|d| d.settings.host = "attacker.example".to_owned()).await), invalid);
@@ -168,16 +168,26 @@ async fn the_password_of_a_url_goes_only_where_the_url_said() {
     assert_eq!(code(refused(|d| d.ssl_mode = SslChoice::Mode(SslMode::VerifyCa)).await), invalid);
     assert_eq!(code(refused(|d| d.ssl_mode = SslChoice::Default).await), invalid);
     assert_eq!(code(refused(|d| d.settings.ssh_config_id = "ssh-global".to_owned()).await), invalid);
+    assert_eq!(code(refused(|d| d.settings.ssl_ca_path = "/other-ca.pem".to_owned()).await), invalid);
+
+    // The CA file the URL named is part of where its password may go: without it `require` would
+    // send the password to a server nothing checks.
+    let handle = parsed(format!("{}?sslmode=require&sslrootcert=/ca.pem", url())).await.pending_id;
+    let mut d = draft("with ca");
+    d.ssl_mode = SslChoice::Mode(SslMode::Require);
+    assert_eq!(code(f.db.save(with(d.clone(), &handle)).await), invalid);
+    d.settings.ssl_ca_path = "/ca.pem".to_owned();
+    assert!(f.db.save(with(d, &handle)).await.unwrap().has_password);
 
     // An explicit password wins.
-    let found = parsed(&url());
+    let found = parsed(url()).await;
     let mut input = with(draft("explicit"), &found.pending_id);
     input.secrets.password = secret("explicit");
     let c = f.db.save(input).await.unwrap();
     assert_eq!(password_of(&f, &c.id).await, Some("explicit".into()));
 
     // A save that fails has used it up.
-    let found = parsed(&url());
+    let found = parsed(url()).await;
     assert_eq!(code(f.db.save(with(draft("shop"), &found.pending_id)).await), Code::DatabaseNameTaken);
     assert!(!f.db.save(with(draft("after"), &found.pending_id)).await.unwrap().has_password);
 }
@@ -186,17 +196,16 @@ async fn the_password_of_a_url_goes_only_where_the_url_said() {
 async fn pending_passwords_expire_and_are_bounded() {
     let f = Fixture::new().await;
     let save = |name: &str, handle: String| f.db.save(SaveInput { draft: draft(name), pending_id: handle, ..SaveInput::default() });
-    let old = f.db.parse_url(&url()).unwrap().pending_id;
+    let old = f.db.parse_url(&url()).await.unwrap().pending_id;
     f.clock.advance(PENDING_TTL + Duration::from_millis(1));
     assert!(!save("late", old).await.unwrap().has_password);
-    let handles: Vec<String> = (0..=MAX_PENDING)
-        .map(|_| {
-            f.clock.advance(Duration::from_millis(1));
-            f.db.parse_url(&url()).unwrap().pending_id
-        })
-        .collect();
+    let mut handles = Vec::new();
+    for _ in 0..=MAX_PENDING {
+        f.clock.advance(Duration::from_millis(1));
+        handles.push(f.db.parse_url(&url()).await.unwrap().pending_id);
+    }
     assert!(!save("evicted", handles[0].clone()).await.unwrap().has_password);
     assert!(save("kept", handles[1].clone()).await.unwrap().has_password);
     let too_long = format!("postgres://app:{}@db.example/shop", "p".repeat(MAX_SECRET_BYTES + 1));
-    assert_eq!(code(f.db.parse_url(&too_long)), Code::DatabaseInvalidURL);
+    assert_eq!(code(f.db.parse_url(&too_long).await), Code::DatabaseInvalidURL);
 }

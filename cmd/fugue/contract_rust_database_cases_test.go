@@ -254,7 +254,7 @@ func runDatabaseRefusals(h *contractHost, client databasev1connect.DatabaseServi
 	}
 	for _, url := range []string{
 		"", "redis://h/x", "postgres://h h/x", "postgres://h:0/x", "mysql://[::1/x",
-		"postgres://db.example", "mysql://u@10.0.0.5:3307/shop?ssl-mode=VERIFY_IDENTITY&ssl-ca=%2Fca.pem",
+		"postgres://db.example", "mysql://u@10.0.0.5:3307/shop?ssl-mode=VERIFY_IDENTITY&sslCA=%2Fca.pem",
 		"postgresql://db.example/x?user=u&sslmode=disable",
 	} {
 		contractCall(h, "url "+url, client.ParseConnectionURL, &databasev1.ParseConnectionURLRequest{Url: url})

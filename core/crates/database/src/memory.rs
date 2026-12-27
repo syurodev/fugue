@@ -54,6 +54,8 @@ pub(crate) struct Pending {
     pub(crate) port: u16,
     /// The mode the URL asked for.
     pub(crate) ssl_mode: Option<SslMode>,
+    /// The CA file the URL named.
+    pub(crate) ssl_ca_path: String,
     pub(crate) at: SystemTime,
 }
 
@@ -194,14 +196,15 @@ impl Memory {
     }
 
     /// Takes the password behind `handle`, or `None` when it is unknown or expired: one save gets
-    /// it. It is refused, and stays, for another host or port than the URL named, for a weaker
-    /// SSL mode than it asked for, and for a tunnel it did not name.
+    /// it. It is refused, and stays, for another host, port or CA file than the URL named, for a
+    /// weaker SSL mode than it asked for, and for a tunnel it did not name.
     pub(crate) fn take_pending(&self, handle: &str, c: &Connection, now: SystemTime) -> Result<Option<Value>, Error> {
         self.purge(now);
         let mut held = self.held();
         let Some(pending) = held.pending.get(handle) else { return Ok(None) };
         let weaker = pending.ssl_mode.is_some_and(|asked| c.ssl_mode < asked);
-        if pending.host != c.settings.host || pending.port != c.port || !c.settings.ssh_config_id.is_empty() || weaker {
+        let elsewhere = (&pending.host, pending.port, &pending.ssl_ca_path) != (&c.settings.host, c.port, &c.settings.ssl_ca_path);
+        if elsewhere || !c.settings.ssh_config_id.is_empty() || weaker {
             return Err(invalid(
                 "the password of the parsed URL belongs to another endpoint, a weaker SSL mode or a tunnel it did not name",
             ));

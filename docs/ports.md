@@ -1809,8 +1809,9 @@ Not there yet:
 
 Stricter than the Go host, or different:
 
-- `useSSL` and `ssl` of a URL are compared by ASCII letters only. Go also folds the long s and the Kelvin
-  sign, and turns SSL off for such a spelling.
+- The names of a URL's TLS parameters are compared by ASCII letters only. Go also folds the long s and the
+  Kelvin sign, and turns SSL off for such a spelling; the port does not read it, and refuses it where it still
+  holds a TLS word.
 - A URL with a part that does not decode to UTF-8 is refused.
 - Times are kept and answered in whole milliseconds, also by the save that made them.
 - A password held in memory counts as expired when the clock went back.
@@ -1818,9 +1819,12 @@ Stricter than the Go host, or different:
   not part.
 - A save that changes the engine, host, port, user, authentication, SSH configuration, CA, certificate or key
   file, or lowers the SSL mode, drops the stored, kept and provided passwords that are not given anew. Go
-  keeps them, so that the next connection sends them to the new endpoint.
+  keeps them, so that the next connection sends them to the new endpoint. The password of a parsed URL is
+  likewise given only with the CA file the URL named; Go does not compare it.
 - Such a save takes the password off the record and deletes it before it stores the new one, and a save that
-  fails leaves no secret behind: no failure leaves a password beside another endpoint.
+  fails leaves no secret behind: no failure leaves a password beside another endpoint. A vault that locks
+  during a save is the exception to the first: what the save had written stays, sealed and named by no record,
+  until the sweep of the next unlock.
 - A new value for a stored secret is written under the other of two names (`database.<id>.password` and
   `database.<id>.password.2`, the same for `keypass`), the record takes it at its commit and the one before is
   deleted after. So a save that fails leaves the old value; the Go host writes over it first. When the Go host
@@ -1828,25 +1832,34 @@ Stricter than the Go host, or different:
   the sweep. A scope that holds 512 secrets of connections refuses a new value until one is cleared.
 - Every save drops what was provided for the next attempt. A provided password waits for a save under way.
 - Of two saves with the same pending id, one gets the password.
-- A password held in memory only (`UNTIL_RESTART` or provided) is given to the mask of transcripts and other
-  shown text, which keeps it until the vault locks. The Go host masks only the stored ones.
+- A password held in memory only (`UNTIL_RESTART`, provided or of a parsed URL) is given to the mask of
+  transcripts and other shown text, which keeps it until the vault locks. The Go host masks only the stored ones.
 - A list of the history that the vault locked during is refused.
 - At each unlock the secrets of this module that no connection names are removed.
 - A record that does not open is listed by its name, id and scope and can be deleted; a history entry that
   does not open is left out of the list. Go fails the list for either.
 - A search of the history reads it in pages of 200.
 - A provided or parsed password is dropped when its time is up, not at the next call.
-- A URL with an `@` behind its authority, or with a TLS parameter that does not decode or has an unknown
-  value, is refused. Go reads such a URL with a weaker mode or another host than it says.
+- A URL that would be read as less than it says is refused; Go reads it with a weaker mode or another host:
+  - an `@` behind the authority, outside the `user` and `password` parameters;
+  - a parameter whose name holds `ssl`, `tls`, `cert`, `verify`, `trust`, `unauthorized` or `encrypt` and is
+    not one of those read: `sslmode`, `ssl-mode`, `useSSL`, `ssl`, `tls`, `requireSSL` and
+    `verifyServerCertificate` in any ASCII case, and the files `sslrootcert`, `sslCA`, `sslcert`, `sslCert`,
+    `sslkey` and `sslKey` as written (so `sslaccept`, `ssl_mode`, `trustServerCertificate`,
+    `ssl-ca`, `ssl_min_protocol_version` and `sslnegotiation` are refused, though Go reads such a URL);
+  - such a word in a fragment, or in a pair left out for a `;` or a bad escape, percent escapes decoded;
+  - a value that is neither a flag nor a mode word, modes that differ, or a flag that says no beside one that
+    says yes, whatever the `sslmode` says.
+- `ssl` takes a flag or a mode word, `sslmode=no-verify` is `require`, spaces around a value are dropped, and
+  `requireSSL=false` turns nothing off.
+- In a `jdbc:postgresql:` URL `ssl`, `ssl=` and `ssl=true` without an `sslmode` are `verify-full`, as pgjdbc
+  documents them; Go reads `require`. `ssl=false` there is `disable`, as in Go, although pgjdbc takes it for
+  not set.
 - A secret is given only for the endpoint the caller's record names: the record is read again under the
   lock of the writes, and one that moved refuses.
 - An update checks the whole request before it changes anything. After a real failure past the drop of the
   old secrets (disk, vault lock) the record has already moved, without a password.
 - A closed service takes no write and no new secret.
-- A URL whose TLS parameters disagree is refused; their names count in any ASCII case, `tls`, `requireSSL`
-  and `verifyServerCertificate` with them. A flag that says no beside one that says yes is refused whatever the
-  `sslmode` says, and so is a pair left out for a `;` or a bad escape that names TLS in percent escapes. An `@` behind the authority is refused outside the `user` and
-  `password` parameters.
 - A damaged record is listed with `prod_like` true. The contract has no field that marks it as damaged.
 - The expiry timer counts monotonic time, which stands still while the machine sleeps, so a secret nobody
   asks for may be held longer by as much. Every access compares the wall clock: none is given out late.

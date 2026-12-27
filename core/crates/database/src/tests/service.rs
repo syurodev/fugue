@@ -199,7 +199,7 @@ async fn a_scope_holds_at_most_512_connections() {
 #[tokio::test]
 async fn a_parsed_url_gives_only_what_it_said() {
     let f = Fixture::new().await;
-    let found = f.db.parse_url("mysql://app@10.0.0.5:3307/shop?sslmode=verify-ca").unwrap();
+    let found = f.db.parse_url("mysql://app@10.0.0.5:3307/shop?sslmode=verify-ca").await.unwrap();
     let d = &found.draft;
     assert_eq!(
         (d.settings.host.as_str(), d.port, d.settings.database.as_str(), d.settings.user.as_str()),
@@ -213,7 +213,7 @@ async fn a_parsed_url_gives_only_what_it_said() {
 async fn refusals_do_not_quote_what_was_given() {
     let f = Fixture::new().await;
     for url in [format!("postgres://u:{CANARY}@h h/x"), format!("redis://u:{CANARY}@h/x"), format!("postgres://u:{CANARY}%zz@h/x")] {
-        let err = f.db.parse_url(&url).err().unwrap();
+        let err = f.db.parse_url(&url).await.err().unwrap();
         assert_eq!(err.code(), Code::DatabaseInvalidURL);
         assert!(!format!("{err:?}").contains("canary"), "{err}");
     }
@@ -248,10 +248,32 @@ fn a_url_is_refused_rather_than_read_weaker_than_it_says() {
         "postgres://app@db.example/shop?%73slmode=verify-full;x=1",
         "postgres://app@db.example/shop?ss%6Cmode=verify-full;x=1",
         "mysql://app@db.example/shop?%55se%53SL=%zz",
+        "mysql://app@db.example/shop?sslaccept=strict",
+        "mysql://app@db.example/shop?ssl-mode=VERIFY_IDENTITY&ssl-ca=%2Fca.pem",
+        "mysql://app@db.example/shop?ssl_mode=verify_identity",
+        "mysql://app@db.example/shop?ssl_verify_cert=true",
+        "mysql://app@db.example/shop?ssl_verify_identity=true",
+        "mysql://app@db.example/shop?trustServerCertificate=false",
+        "mysql://app@db.example/shop?rejectUnauthorized=true",
+        "mysql://app@db.example/shop?%20sslmode=verify-full",
+        "postgres://app@db.example/shop?SSLROOTCERT=/ca.pem",
+        "postgres://app@db.example/shop?ssl_min_protocol_version=TLSv1.3",
+        "postgres://app@db.example/shop?application_name=team#1&sslmode=verify-full",
+        "postgres://app@db.example/shop#a%73%73l",
+        "postgres://app@db.example/shop#tls",
+        "mysql://app@db.example/shop?ssl={\"rejectUnauthorized\":true}",
+        "mysql://app@db.example/shop?ssl=require&sslmode=disable",
+        "mysql://app@db.example/shop?useSSL=false&requireSSL=true",
+        "jdbc:postgresql://db.example/shop?ssl&useSSL=false",
     ] {
         assert!(crate::url::parse(url).is_err(), "{url}");
     }
-    for url in ["postgres://app:p%40ss@db.example/shop?sslmode=prefer", "postgres://app@db.example/shop?other=%zz"] {
+    for url in [
+        "postgres://app:p%40ss@db.example/shop?sslmode=prefer",
+        "postgres://app@db.example/shop?other=%zz",
+        "postgres://app@db.example/shop#frag",
+        "postgres://app@db.example/shop?channel_binding=require#1",
+    ] {
         assert!(crate::url::parse(url).is_ok(), "{url}");
     }
     for (query, mode) in [
@@ -261,9 +283,29 @@ fn a_url_is_refused_rather_than_read_weaker_than_it_says() {
         ("useSSL=true&verifyServerCertificate=true", SslMode::VerifyCa),
         ("sslmode=require&verifyServerCertificate=true", SslMode::VerifyCa),
         ("useSSL=true&verifyServerCertificate=false", SslMode::Require),
+        ("ssl=require", SslMode::Require),
+        ("ssl=verify-full", SslMode::VerifyFull),
+        ("ssl=true", SslMode::Require),
+        ("sslmode=require%20", SslMode::Require),
+        ("sslmode=verify-full+", SslMode::VerifyFull),
+        ("useSSL=true%20&requireSSL=false", SslMode::Require),
+        ("sslmode=no-verify", SslMode::Require),
     ] {
         let url = format!("mysql://app@db.example/shop?{query}");
         assert_eq!(crate::url::parse(&url).unwrap().ssl_mode, Some(mode), "{query}");
+    }
+    // `requireSSL=false` alone turns nothing off.
+    assert_eq!(crate::url::parse("mysql://app@db.example/shop?requireSSL=false").unwrap().ssl_mode, None);
+    // pgjdbc takes `ssl` for verify-full where no `sslmode` is given; libpq and MySQL do not.
+    for (url, mode) in [
+        ("jdbc:postgresql://db.example/shop?ssl=true", SslMode::VerifyFull),
+        ("jdbc:postgresql://db.example/shop?ssl", SslMode::VerifyFull),
+        ("JDBC:postgres://db.example/shop?ssl=TRUE&verifyServerCertificate=true", SslMode::VerifyFull),
+        ("jdbc:postgresql://db.example/shop?ssl=true&sslmode=require", SslMode::Require),
+        ("postgresql://db.example/shop?ssl=true", SslMode::Require),
+        ("jdbc:mysql://db.example/shop?ssl=true", SslMode::Require),
+    ] {
+        assert_eq!(crate::url::parse(url).unwrap().ssl_mode, Some(mode), "{url}");
     }
     let found = crate::url::parse("jdbc:postgresql://x:5432/db?user=me@x&password=p@w").unwrap();
     assert_eq!((found.user.as_str(), found.password.as_slice()), ("me@x", b"p@w".as_slice()));

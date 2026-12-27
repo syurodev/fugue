@@ -59,7 +59,7 @@ async fn a_replacement_that_fails_leaves_the_old_secrets() {
 #[tokio::test]
 async fn one_save_gets_the_password_of_a_parsed_url() {
     let f = Fixture::new().await;
-    let handle = f.db.parse_url(&format!("postgres://app:{CANARY}@db.example/shop")).unwrap().pending_id;
+    let handle = f.db.parse_url(&format!("postgres://app:{CANARY}@db.example/shop")).await.unwrap().pending_id;
     let with = |name: &str| f.db.save(SaveInput { draft: draft(name), pending_id: handle.clone(), ..SaveInput::default() });
     // Both have looked at the handle before either may write.
     let held = f.db.writes.lock().await;
@@ -124,7 +124,10 @@ async fn what_is_held_in_memory_only_is_given_to_the_mask() {
     f.save(until, "until-restart-password").await.unwrap();
     let asks = Draft { save_mode: Some(SaveMode::Never), ..draft("asks") };
     let c = f.save(asks, "").await.unwrap();
+    // The password of a URL may wait for minutes before a save takes it.
+    f.db.parse_url("postgres://app:parsed-password@db.example/shop").await.unwrap();
     let secrets = Secrets { password: secret("provided-password"), ..Secrets::default() };
     f.db.provide_secret(&c.id, "", secrets).await.unwrap();
-    assert_eq!(*f.host.held.lock().unwrap(), [b"until-restart-password".to_vec(), b"provided-password".to_vec()]);
+    let held = ["until-restart-password", "parsed-password", "provided-password"].map(|value| value.as_bytes().to_vec());
+    assert_eq!(*f.host.held.lock().unwrap(), held);
 }
