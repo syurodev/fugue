@@ -20,6 +20,7 @@ pub(crate) use confirm::CARD_LIFETIME;
 pub(crate) use rpc::routes;
 #[cfg(test)]
 pub(crate) use rpc::{Ports, SessionTools};
+pub(crate) use run::HEAVY;
 #[cfg(test)]
-pub(crate) use run::{RunLimits, HEAVY, RUNNING, WAITING};
+pub(crate) use run::{RunLimits, RUNNING, WAITING};
 pub(crate) use tokens::{SessionBinding, SessionTokens, TokenGrant};

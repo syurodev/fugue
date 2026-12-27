@@ -1353,13 +1353,19 @@ Left of the Go host's session tools: 26 tools, namely `fugue_ui_list_screens`,
 | Stored format | None |
 | Tests | `tests/heavy.rs`, `tests/vendor/session_heavy.rs`; the contract cases of the heavy slots and `fugue exclusive in a session` (`cmd/fugue/contract_rust_exclusive_test.go`), on both hosts |
 
-As in the Go host: `host.heavy_commands` slots, else one per four processors, and a slot is taken back after
-`host.heavy_slot_max_hold_seconds` (an hour; 0 for no limit), both read at every grant. A slot goes back when its
+As in the Go host: `host.heavy_commands` slots, else one per four processors. A slot is taken back after
+`host.heavy_slot_max_hold_seconds` (an hour; 0 for no limit). Both are read at every grant, and a new caller has the
+first waiter read them again, so that a raised number of slots reaches those who wait. A slot goes back when its
 stream ends: the client leaves, the host stops, and for a session also when its token is revoked, which a close of the
 session does first. A session waits and holds without any of the places its tool calls run in.
 
 Differences from the Go host:
 
+- The hold limit is enforced. The Go host is configured with it and never starts its timer: it makes the semaphore
+  while its task starter is still unset.
+- Unset, the number of slots follows a cgroup CPU quota (`available_parallelism`); Go's `NumCPU` does not, so a host
+  under a quota has fewer slots than the Go host there.
+- A run of a session may hold 16 attached connections (8 before): one per heavy command and as many for its bridges.
 - Waiters are served in the order they came; the Go host wakes all and any of them takes the slot.
 - A run of a session may have 8 heavy commands waiting or holding at once; the Go host has no bound, so a session could
   queue up before the user without end.

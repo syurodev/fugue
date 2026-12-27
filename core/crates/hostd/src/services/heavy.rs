@@ -2,8 +2,9 @@
 //! way a slot is waited for, held and given back. The port of `heavySemaphore` and
 //! `acquireAndHoldHeavySlot`.
 //!
-//! As the Go host: there are `host.heavy_commands` slots, else one per four processors, and a slot
-//! is held for `host.heavy_slot_max_hold_seconds` at most. Both are read anew for every grant.
+//! As the Go host: there are `host.heavy_commands` slots, else one per four processors. A slot is
+//! held for `host.heavy_slot_max_hold_seconds` at most, which the Go host is configured with and
+//! never starts its timer for. Both are read anew for every grant.
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
@@ -109,6 +110,9 @@ impl HeavySlots {
     }
 
     async fn next_free(self: &Arc<Self>) -> RpcResult<Granted> {
+        // Has the one whose turn it is read the configuration again: a caller is how a raised
+        // number of slots reaches those who wait.
+        self.freed.notify_one();
         let _turn = self.turn.lock().await;
         loop {
             let (commands, seconds) = (self.configured)().await?;

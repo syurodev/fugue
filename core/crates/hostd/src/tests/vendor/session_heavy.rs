@@ -1,6 +1,7 @@
 //! `AcquireHeavySlot` of an attached session: its turn among the local clients and everything that
 //! takes its slot away. The wait and the hold themselves are tested with the slots.
 
+use fugue_platform::redact::Secret;
 use fugue_proto::generated::fugue::sessiontools::v1 as pb;
 use fugue_rpc::{BoxEventStream, CallContext, ErrorCode, RpcError, RpcResult};
 use futures::{poll, FutureExt, StreamExt};
@@ -18,6 +19,7 @@ struct Rig {
     served: Served,
     slots: Arc<HeavySlots>,
     session: String,
+    token: Secret<String>,
 }
 
 /// A started session attached on connection 1, over `commands` slots held without limit.
@@ -28,7 +30,7 @@ async fn rig(commands: i64) -> Rig {
     served.attach(1, &token, Some(PID)).await.unwrap();
     let configured: Configured = Box::new(move || std::future::ready(Ok((commands, 0))).boxed());
     let slots = HeavySlots::new(configured, Arc::clone(&served.state), Arc::clone(&host.logger));
-    Rig { host, served, slots, session }
+    Rig { host, served, slots, session, token }
 }
 
 impl Rig {
@@ -218,5 +220,34 @@ async fn a_run_has_only_so_many_heavy_commands_waiting_or_holding() {
     let limits = rig.host.service.tokens().limits(&binding).unwrap();
     until("the dropped stream kept its place", || limits.heavy_held() == HEAVY - 1).await;
     drop((waiting, again, streams));
+    rig.host.stop().await;
+}
+
+/// Each `fugue exclusive` attaches a connection of its own: all of them leave the bridges room.
+#[tokio::test(flavor = "multi_thread")]
+async fn heavy_commands_on_connections_of_their_own_leave_the_bridges_room() {
+    let rig = rig(1).await;
+    let heavy = u64::try_from(HEAVY).unwrap();
+    // Connection 1 is the bridge's. The first command holds the slot, the others wait.
+    let (mut holding, mut waiting) = (Vec::new(), Vec::new());
+    for conn in 2..2 + heavy {
+        rig.served.attach(conn, &rig.token, Some(PID)).await.unwrap();
+        let ctx = rig.served.connection(conn, Some(PID));
+        let mut asked = Box::pin(rig.served.tools.heavy_slot(&rig.slots, ctx));
+        if conn == 2 {
+            holding.push(soon(asked).await.unwrap());
+        } else {
+            assert!(poll!(&mut asked).is_pending());
+            waiting.push(asked);
+        }
+    }
+    rig.served.attach(2 + heavy, &rig.token, Some(PID)).await.unwrap();
+    let ctx = rig.served.connection(2 + heavy, Some(PID));
+    let over = refused(soon(rig.served.tools.heavy_slot(&rig.slots, ctx)).await);
+    assert_eq!(over.message(), "too many heavy commands of this session are waiting or running");
+    // A bridge that was away attaches again.
+    rig.served.attach(3 + heavy, &rig.token, Some(PID)).await.unwrap();
+    assert!(rig.served.tools.list_tools(rig.served.connection(3 + heavy, Some(PID))).is_ok());
+    drop((holding, waiting));
     rig.host.stop().await;
 }

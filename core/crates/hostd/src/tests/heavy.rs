@@ -110,6 +110,26 @@ async fn a_newcomer_does_not_pass_a_waiter() {
 }
 
 #[tokio::test]
+async fn a_caller_brings_a_raised_number_of_slots_to_those_who_wait() {
+    let under = under(1, 0);
+    let _held = take(&under.slots).await;
+    let (mut a, mut b, mut c) = (never_lost(), never_lost(), never_lost());
+    let mut first = Box::pin(under.slots.acquire(&mut a));
+    let mut second = Box::pin(under.slots.acquire(&mut b));
+    assert!(poll!(&mut first).is_pending());
+    assert!(poll!(&mut second).is_pending());
+    // Takes the wake-up the second one gave, while there is still one slot.
+    assert!(poll!(&mut first).is_pending());
+    under.commands.store(3, Ordering::SeqCst);
+    let mut newcomer = Box::pin(under.slots.acquire(&mut c));
+    assert!(poll!(&mut newcomer).is_pending(), "the newcomer passed those who wait");
+    let _first = soon(first).await.unwrap();
+    let _second = soon(second).await.unwrap();
+    assert!(poll!(&mut newcomer).is_pending());
+    assert_eq!(under.slots.held(), 3);
+}
+
+#[tokio::test]
 async fn a_dropped_wait_takes_nothing_and_holds_up_nobody() {
     let under = under(1, 0);
     let held = take(&under.slots).await;

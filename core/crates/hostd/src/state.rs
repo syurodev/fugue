@@ -14,7 +14,7 @@ use tokio::sync::{oneshot, watch};
 use crate::errors::rpc_error;
 use crate::events::EventHub;
 use crate::host_topic;
-use crate::services::sessiontools::SessionBinding;
+use crate::services::sessiontools::{SessionBinding, HEAVY};
 
 mod changed;
 mod ending;
@@ -55,9 +55,10 @@ enum ConnPhase {
 }
 
 const SESSION_REFUSED: &str = "the session principal may not call this rpc";
-/// Attached connections one run of a session may hold, far more than its bridges need. Without
-/// it one session could take every connection of the host.
-const SESSION_CONNECTIONS_PER_RUN: usize = 8;
+/// Attached connections one run of a session may hold: one for each of its heavy commands, and
+/// eight more, far more than its bridges need. Without it one session could take every connection
+/// of the host.
+const SESSION_CONNECTIONS_PER_RUN: usize = HEAVY + 8;
 
 /// Process-lifetime host state shared across RPC handlers.
 pub struct HostState {
