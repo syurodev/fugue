@@ -29,8 +29,16 @@ import (
 const (
 	contractBridgeCard = "contract bridge card"
 	bridgeCardAnswer   = "contract-bridge-card"
-	// The vendor waits at this pipe until the case saw what it saw to do next.
+)
+
+// The pipes the vendor waits at until the case saw what it saw to do next. Each
+// word has its own: on a shared one, a writer the case had not closed yet lets
+// the vendor's next wait through, and the bridge is killed before its card was
+// looked at.
+const (
 	bridgeCancelPipe = "contract-bridge-cancel"
+	bridgeGoOnPipe   = "contract-bridge-go-on"
+	bridgeKillPipe   = "contract-bridge-kill"
 )
 
 func TestRustContractSessionCardThroughTheBridge(t *testing.T) {
@@ -42,8 +50,10 @@ func TestRustContractSessionCardThroughTheBridge(t *testing.T) {
 func seedBridgeCard(t *testing.T, dataDir string) {
 	t.Helper()
 	seedVendor(t, dataDir)
-	if err := syscall.Mkfifo(filepath.Join(filepath.Dir(dataDir), bridgeCancelPipe), 0o600); err != nil {
-		t.Fatal(err)
+	for _, pipe := range []string{bridgeCancelPipe, bridgeGoOnPipe, bridgeKillPipe} {
+		if err := syscall.Mkfifo(filepath.Join(filepath.Dir(dataDir), pipe), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -70,16 +80,16 @@ func writeThroughBridge() []string {
 	if !bridge.request(3, write("cancelled")) {
 		return []string{"the bridge closed its input"}
 	}
-	if !toldByCase() {
+	if !toldByCase(bridgeCancelPipe) {
 		return []string{"the case did not say to cancel"}
 	}
 	bridge.tell(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":3}}`)
 	// The next write opens a card of its own: not before the case saw this one gone.
-	if !toldByCase() {
+	if !toldByCase(bridgeGoOnPipe) {
 		return []string{"the case did not say to go on"}
 	}
 	after := bridge.ask(4, toolCallOf(memoryOverviewTool, "{}"))
-	if !bridge.request(5, write("orphaned")) || !toldByCase() {
+	if !bridge.request(5, write("orphaned")) || !toldByCase(bridgeKillPipe) {
 		return []string{"the case did not say to kill the bridge"}
 	}
 	// A process of the vendor's own; how it ended says nothing.
@@ -96,8 +106,8 @@ func writeThroughBridge() []string {
 }
 
 // toldByCase waits for the case: opening a pipe to read waits for its writer.
-func toldByCase() bool {
-	pipe, err := os.Open(besideWorkspace(bridgeCancelPipe))
+func toldByCase(word string) bool {
+	pipe, err := os.Open(besideWorkspace(word))
 	return err == nil && pipe.Close() == nil
 }
 
@@ -156,22 +166,22 @@ func (c bridgeCards) allow(requestID string) {
 }
 
 // release lets the vendor, which waits, do what it does next.
-func (c bridgeCards) release() {
+func (c bridgeCards) release(word string) {
 	h := c.h
 	h.t.Helper()
 	testutil.Poll(h.t, "the vendor to wait for the word", func() bool {
 		h.bounded()
 		// Without a reader yet, this fails at once instead of waiting.
-		f, err := os.OpenFile(filepath.Join(filepath.Dir(h.dataDir), bridgeCancelPipe), os.O_WRONLY|syscall.O_NONBLOCK, 0)
+		f, err := os.OpenFile(filepath.Clean(filepath.Join(filepath.Dir(h.dataDir), word)), os.O_WRONLY|syscall.O_NONBLOCK, 0)
 		return err == nil && f.Close() == nil
 	})
 }
 
 // ends lets the vendor end the call of the open card and waits for its end.
-func (c bridgeCards) ends(label string) {
+func (c bridgeCards) ends(word, label string) {
 	h := c.h
 	h.t.Helper()
-	c.release()
+	c.release(word)
 	if ended := c.news(); !strings.Contains(ended, `"outcome":"cancelled"`) {
 		h.t.Fatalf("the card of %s ended as %s", label, ended)
 	}
@@ -201,10 +211,10 @@ func runBridgeCard(h *contractHost) {
 	contractCall(h, "send", c.vendors.Send, &vendorsv1.SendRequest{CommandId: "card-send", SessionId: c.session, Text: contractBridgeCard})
 	c.allow(c.card("allowed"))
 	c.card("cancelled")
-	c.ends("cancelled")
-	c.release()
+	c.ends(bridgeCancelPipe, "cancelled")
+	c.release(bridgeGoOnPipe)
 	c.card("orphaned")
-	c.ends("orphaned")
+	c.ends(bridgeKillPipe, "orphaned")
 	testutil.Poll(h.t, "the vendor to have written", func() bool {
 		h.bounded()
 		raw, err := os.ReadFile(filepath.Join(filepath.Dir(h.dataDir), bridgeCardAnswer))
