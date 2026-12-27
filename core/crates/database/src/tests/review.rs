@@ -2,16 +2,17 @@
 
 use std::future::Future;
 use std::pin::pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
+use fugue_platform::clock::Clock;
 use fugue_platform::errcode::Code;
 
 use super::guards::{password_of, stored, waits, with_key};
 use super::history::ran;
-use super::{code, draft, draft_of, secret, Fixture, Spring, CANARY};
-use crate::memory::Slot;
+use super::{code, draft, draft_of, secret, Fixture, CANARY};
+use crate::memory::{Memory, Pending, Slot};
 use crate::{Connection, Draft, SaveInput, SaveMode, Secrets};
 
 async fn key_of(f: &Fixture, id: &str) -> Option<Vec<u8>> {
@@ -132,4 +133,38 @@ async fn what_is_held_in_memory_only_is_given_to_the_mask() {
     f.db.provide_secret(&c.id, "", secrets).await.unwrap();
     let held = ["until-restart-password", "parsed-password", "provided-password"].map(|value| value.as_bytes().to_vec());
     assert_eq!(*f.host.held.lock().unwrap(), held);
+    // And every one of them is there to be given to it again.
+    let mut still: Vec<Vec<u8>> = f.db.held_secrets().iter().map(|value| value.reveal().clone()).collect();
+    still.sort();
+    let mut held = held.to_vec();
+    held.sort();
+    assert_eq!(still, held);
+}
+
+/// A clock that notes whether it was read under the lock of the held secrets.
+struct Probe {
+    memory: Arc<Memory>,
+    reads: Mutex<Vec<bool>>,
+}
+
+impl Clock for Probe {
+    fn now(&self) -> SystemTime {
+        self.reads.lock().unwrap().push(self.memory.is_locked());
+        SystemTime::UNIX_EPOCH
+    }
+}
+
+/// A time read before the lock is older than what another call added meanwhile, which would then
+/// count as expired.
+#[test]
+fn an_expiry_is_judged_by_a_time_read_under_the_lock() {
+    let probe = Probe { memory: Arc::default(), reads: Mutex::default() };
+    let c = crate::validate::normalize(&draft("shop")).unwrap();
+    let pending = Pending { password: secret(CANARY), host: String::new(), port: 1, ssl_mode: None, ssl_ca_path: String::new() };
+    probe.memory.provide("c", Slot::Password, secret(CANARY), &probe);
+    let _ = probe.memory.take_provided("c", Slot::Password, &probe);
+    probe.memory.keep_pending("h".to_owned(), pending, &probe);
+    let _ = probe.memory.take_pending("unknown", &c, &probe);
+    probe.memory.purge(&probe);
+    assert_eq!(*probe.reads.lock().unwrap(), [true; 5]);
 }

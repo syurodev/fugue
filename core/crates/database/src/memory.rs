@@ -92,6 +92,11 @@ impl Memory {
         self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    #[cfg(test)]
+    pub(crate) fn is_locked(&self) -> bool {
+        self.held.try_lock().is_err()
+    }
+
     /// Drops every secret.
     pub(crate) fn clear(&self) {
         let mut held = self.held();

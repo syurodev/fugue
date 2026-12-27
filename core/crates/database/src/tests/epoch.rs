@@ -2,18 +2,14 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::Duration;
 
 use fugue_platform::errcode::Code;
 use tokio::pin;
 
 use super::guards::{password_of, stored, waits};
+use super::history::ran;
 use super::{code, draft, draft_of, secret, unlock_elsewhere, Fixture, Spring, CANARY};
-use crate::{Run, SaveInput, Secrets};
-
-fn ran(f: &Fixture) -> Run<'static> {
-    Run { sql: "SELECT 1", started_at: f.clock_now(), duration: Duration::ZERO, rows: 0, error_code: "", by_agent: false }
-}
+use crate::{SaveInput, Secrets};
 
 const CONNECTIONS: &str = "SELECT COUNT(*) FROM database_connections";
 const ENTRIES: &str = "SELECT COUNT(*) FROM database_history";
@@ -85,7 +81,7 @@ async fn a_lock_before_a_move_parts_nothing() {
 async fn a_history_clear_or_entry_from_before_a_lock_is_not_written() {
     let f = Fixture::new().await;
     let c = f.save(draft("shop"), "").await.unwrap();
-    f.db.record(&c, ran(&f)).await;
+    f.db.record(&c, ran("SELECT 1", &f)).await;
     // The database thread is busy, so the clear waits for it.
     let (release, blocked) = std::sync::mpsc::channel::<()>();
     let store = Arc::clone(&f.store);
@@ -113,7 +109,7 @@ async fn a_history_clear_or_entry_from_before_a_lock_is_not_written() {
     *f.trap.after_lock.lock().unwrap() = Some(Box::new(move || unlock_elsewhere(&vault)));
     // At the id of the entry.
     f.trap.arm(Spring::Id);
-    f.db.record(&c, ran(&f)).await;
+    f.db.record(&c, ran("SELECT 1", &f)).await;
     assert_eq!(f.number(ENTRIES).await, 1);
     assert_eq!(*f.host.warnings.lock().unwrap(), [("record database history", Code::FailedPrecondition)]);
 }
