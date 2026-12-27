@@ -225,6 +225,7 @@ impl Normalizer {
         }
         let frame = Obj::parse(&text).and_then(|body| Ok(Frame { env: Envelope::read(&body)?, body })).map_err(|_| refused())?;
         let mut observation = if frame.env.parent_tool_use_id.is_empty() { self.top(&frame) } else { self.nested(&frame) };
+        observation.ended_agents = std::mem::take(&mut self.subagents.ended);
         crate::redact::observation(self.redactor.as_ref(), &mut observation);
         Ok(observation)
     }
@@ -235,6 +236,7 @@ impl Normalizer {
         self.pending_hooks.clear();
         observation.updates = self.abandoned_compaction();
         observation.updates.extend(self.abandoned_subagents());
+        observation.ended_agents = std::mem::take(&mut self.subagents.ended);
         self.activity = Activity::default();
         self.report_activity(&mut observation);
         crate::redact::observation(self.redactor.as_ref(), &mut observation);

@@ -111,6 +111,9 @@ reading is the part of Go's `net/url` the policy uses, ported with it.
 Changed:
 
 - Differences in behaviour are in ADR 0010.
+- A turn's footer is of the lead alone: it stands under the lead's last message, and a subagent's messages and calls,
+  the decisions recorded after the lead's last message and the notices of a resume or of a vendor's exit count in none of
+  its parts. The Go host takes the turn's last message and all of its items (FUG-665).
 - A fold of rows that read, edit, create or delete files counts distinct files, and says "1 file" for one; the Go host
   counts rows, so an edit, which is a call and its change, counts twice. A model in angle brackets (`<synthetic>`) is not
   named in a turn's footer (FUG-660, ADR 0018).
@@ -726,8 +729,13 @@ Differences from the Go host:
 - A steer goes only into the turn that was running when the call arrived, and none after the user asked to stop that turn. The
   Go host steers into whatever runs when its turn comes, stopped or not.
 - A steered message is stored as a row, as a sent one is; the Go host stores none. It stands where the CLI says it took it,
-  is `awaiting_vendor` and drawn last until then, and is `not_delivered` when the CLI never will take it (FUG-660, FUG-666,
-  ADR 0018).
+  is `awaiting_vendor` and drawn last until then, is `not_delivered` when the CLI cancels or refuses it, and
+  `delivery_unknown` when its process ended, or cannot be confirmed gone, before the CLI said what became of it
+  (FUG-660, FUG-666, ADR 0018).
+- A request of a subagent the session knows and that still runs is asked of the user with or without a turn, and is bound
+  to that run, not to a turn. One of a run that ended is refused, and one of a run the CLI never announced is asked
+  in the lead's running turn only (FUG-665, ADR 0018). The Go host refuses every request of a vendor while no turn is active.
+- Every request the relay refuses writes one log line that says why, with nothing of the request.
 - A turn that the stop of the host cuts off ends `unknown`, also when the stop of the vendor's process was proved, so the
   banner says that it may not have finished. The close of the Go host records `interrupted` for a proved stop (FUG-666).
 - A tool call still pending or running when its process is gone (close, exit, failure, stop of the host, at the start of
@@ -736,6 +744,8 @@ Differences from the Go host:
   resume refused after its vendor started (a close asked meanwhile, or the host stopping) has no actor and settles nothing
   itself: a call the store still shows as running there is settled by the next resume. The Go host leaves the calls
   running (FUG-660, ADR 0018).
+- A detached or closed session has no process, so its rows and subagents show as unknown what the store still keeps
+  running for a process whose stop is not proved. The store is not written. The Go host shows it running (FUG-665).
 - As in the Go host, a session stays `ready` while a turn the vendor started by itself runs.
 - As in the Go host, the row of a user message does not name its attachments: the stored item has the field, nothing fills
   it, and neither the row view nor the desktop has a place for it (FUG-660, left).
@@ -1210,13 +1220,13 @@ Go behaviour that is wrong and is not copied: the empty note, the two step id ca
 map order, the unbounded input above, a `HEAD` that is a pipe (the call never returns) and the outer
 repository's branch.
 
-Not ported: the pull request types, their reader and the `gh` runner (a later part), so a list item carries no
-pull requests; `ValidateLocalKey` and `ValidateItemKey`, which only team code calls; `SetBoardKeyPrefix`,
+Not in this crate: the pull request types, their reader and the `gh` runner, which the host has (part 3). Not
+ported: `ValidateLocalKey` and `ValidateItemKey`, which only team code calls; `SetBoardKeyPrefix`,
 which nothing calls; the unpaged `ListWorkItems`.
 
 ### The host of the work items (part 2)
 
-`fugue.workitems.v1.WorkItemService` without `RefreshWorkItems`, and the durable `workitems` topic.
+`fugue.workitems.v1.WorkItemService` and the durable `workitems` topic.
 
 | | |
 | --- | --- |
@@ -1230,13 +1240,7 @@ Served: `ListWorkItems`, `GetWorkItem`, `CreateLocalWorkItem`, `LinkWorkItem` (b
 `DismissLink`, `SetWorkItemRoots`, `UpdateSteps`, `UpdateNote`, `SetLocalStatus`, `ArchiveWorkItem`, `RestoreWorkItem`.
 `GetWorkItem` shows the latest plan of each linked session from the stored transcript.
 
-Not served, because what fills it is not ported:
-
-- `RefreshWorkItems` is `unimplemented`, and no answer holds a pull request: `pr_reader_state` is unspecified and
-  `pr_reader_hint` empty, where the Go host says what it knows of `gh`. No `work_item_pr_updated` event is made.
-- No session observer: a link or a Jira item comes only from `LinkWorkItem`, and no snapshot is read from a tracker's tool
-  output. What the Go host stored is shown. `read_git_branch` has no caller.
-- Team links and proposals, and the calls of the task services.
+Not served: team links and proposals, and the calls of the task services. What fills an item from outside is part 3.
 
 Differences from the Go host:
 
@@ -1252,6 +1256,102 @@ Differences from the Go host:
 
 Go behaviour that is wrong and is kept: `LinkWorkItem` makes the Jira item before it checks the link's target, so a refused
 target leaves the item; `SetWorkItemRoots` leaves the roots it added to the workspace when a later step fails.
+
+### Pull requests and the session observer (part 3)
+
+`RefreshWorkItems`, the pull requests of `ListWorkItems` and `GetWorkItem`, and what the host links by itself.
+
+| | |
+| --- | --- |
+| Original | `internal/workitems/{pr_types,pr_reader,gh_runner}.go`, `internal/app/workitems_{pr,pr_match,observer}.go` |
+| Where | `core/crates/hostd/src/services/workitems`: `gh`, `pr`, `refresh`, `matching`, `observer`, `link_rules`, `shown`. The transcript service tells `observer` of each committed item |
+| Vector tests | `cmd/fugue/contract_rust_workitems_pr_test.go` runs both hosts over one fake `gh` and one scripted session. The rest is in `core/crates/hostd/src/services/workitems/{tests,pr}` |
+
+No source needs a Jira credential: a snapshot comes only from a session's tool result, and pull requests use the
+login of `gh` itself. Nothing in either host produces the `oauth` source.
+
+`gh` is the one on the host's `PATH` when it starts, as an absolute path. It gets `GHEnvAllowlist` of the host's
+environment, `PATH` without its relative entries, `HOME`, `GH_CONFIG_DIR` and `XDG_CONFIG_HOME` only when they are
+absolute, and settings that turn off prompts, pager, colour, update checks and telemetry, with `LC_ALL=C`. It runs
+one at a time, in the root's directory, with at most 1 MiB of output, in a process group that is killed with it.
+Nothing it prints is logged or answered. As in Go, nothing runs on a timer: an item is read at most once a minute,
+the sign-in asked once in five and a linked branch once in ten, and the journal hears only of a change. Signing out
+of `gh`, or in again, is a change of every item that shows a request. News the journal could not take is told at the
+item's next refresh.
+
+**What a session can cause** through the observer. All it says is untrusted: a tool result can be made up, by an
+MCP server a repository brings under a configured tool name among others.
+
+- From its prompts and the branch of its root at a prompt: links from itself to items (`linked`), links of items to
+  that branch, and Jira items of known projects on the one configured site, or of browse addresses on configured
+  sites.
+- From what the agent writes, its commands and other tools' output: `suggested` links to items that exist. No item.
+- From a configured tracker tool that `succeeded`: the key its input names is linked (`mcp_read`), made if need be,
+  and the snapshot of that key (title, status, its group, assignee, fields) is replaced, which every workspace that
+  shows the item reads.
+- At most 64 items are linked to one session, and apart from them 16 are suggested, counting every link it has,
+  dismissed and manual ones too. A Jira item is made only together with a link, so a session makes at most 64.
+- It cannot write the snapshot of an item it is not linked to, undo a dismissal, make an item from a mention, link
+  an item of a site its workspace does not configure by naming a key, or act while the vault is locked.
+
+An item the host makes by itself is written in one transaction with its links, which is committed only if the vault
+has not been locked since the reading of the text began. A snapshot is written only by a transaction that finds the
+session still linked, under the same condition on the vault.
+
+A pull request title or branch is written by whoever opens the request. It links the request to at most 8 items,
+and one refresh makes at most 32 Jira items; later refreshes link what is left. Every item whose key, linked branch
+or checked out branch a request names shows it, however many there are, unless the user dismissed that request from
+the item.
+
+Differences from the Go host, each because the text is untrusted, a resource has no bound or Go is wrong:
+
+- The caps above; Go has none. 16 distinct keys of one text are acted on and 256 KiB of it searched.
+- A key names no Jira item of a site the workspace does not configure; Go takes the only item with the key, on any
+  site, so a read on one client's site can write another's item. A browse address keeps its site up to the snapshot.
+- The key a tracker tool's input names must be of a known project, as a key in a text is.
+- A tracker tool is read only when its call `succeeded`; Go also links the input of a running, failed or denied
+  call and reads the output of any.
+- A snapshot's fetch time is that of the tool result. Go stores the zero time: its observer sees the item before
+  the store stamps it.
+- A snapshot needs the key named by the tool's input; Go takes whatever key the output has when the input names
+  none. It is written only to an item the session is linked to.
+- A link that is there is written again only to confirm a suggestion, so its last time is not moved by a later
+  mention. The frozen Electron app sorts by that time; nothing in `desktop-gpui` does.
+- The observer's queue holds 256 items and 8 MiB; an item with no text that could hold a key is not queued, except a
+  prompt. At the end of the host what waits is worked for at most the close deadline.
+- A root that is missing or refused by the workspace is not read by either part.
+- A request whose address is not `https://<host>/<owner>/<repo>/pull/<its number>` is left out; Go keeps it with no
+  repository. Title, state, review decision and head branch are bounded and checked.
+- A request the user dismissed from an item is not shown by it; Go shows it again.
+- A request with a key that could not be linked (no such item yet, the refresh's budget, an error, a locked vault) is
+  looked at again by the next refresh that reads its repository, also from a list or branch that is still held; Go
+  remembers it as linked. One with a key that names nothing, in a workspace with no one site to make it on, is looked
+  at again after 10 minutes. A request that needed nothing more is looked at again when the keys it names or the
+  configured sites change.
+- A caller waits 10 s for `gh`, but the `gh` goes on for up to 60 s and nothing starts beside it: `gh` may be
+  refreshing its login, which an interruption can lose. A closing host gives it the close deadline before it is
+  killed. Go kills it at 10 s.
+- An answer over 1 MiB is asked again for 30 and then 10 requests of a repository (10 and then 3 of a branch); Go
+  fails. A repository keeps to the limit that fitted, and the next larger one is tried after 10 more listings.
+- One refresh starts no `gh` after 60 s, a retry for fewer requests and a call that waited for its turn included, and
+  takes the repositories tried longest ago first. A repository that could not be listed is left alone for 30 s. Ids
+  that name no item are told of in one log line.
+- The sign-in is judged by the active accounts of `GH_HOST`, or of any host when it is not set, as
+  `gh auth status --active --json=hosts` tells them, so one bad account does not read as signed out. Signed out only
+  when GitHub refused every credential asked about (HTTP 401, or a refresh token it rejected) or there is none; an
+  account `gh` could not check, offline or past its time, concludes nothing and what was read stays. A `gh` without
+  that output is judged by how `gh auth status` ends, as in Go.
+- Titles of requests, and the title, status name, assignee and fields of a snapshot, are masked for protected values
+  and stripped of control and direction characters in every answer and in the topic. A request whose repository or
+  address holds a protected value is not shown while the vault is unlocked (a locked host has no values to look for,
+  and shows the address with no title, as Go does). The stored rows are as Go's.
+- An answer made of content read before the vault was locked says `vault_locked` and holds no title, snapshot, step,
+  note, plan or title of a request, also when the vault was unlocked again meanwhile. One look at the vault covers all
+  items of a page.
+- An `item_id` of `RefreshWorkItems` over 256 bytes is refused.
+- One refresh runs at most 32 `--head` queries; a query that was skipped or failed keeps what the item showed for
+  that branch, where Go drops it. An item holds at most 100 requests.
+- A `gh` ended by a signal is a failure; Go reads it from `gh auth status` as signed in.
 
 ## The Rust core on macOS: open files and what else differs (FUG-659)
 

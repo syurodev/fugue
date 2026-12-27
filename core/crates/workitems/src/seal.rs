@@ -59,11 +59,17 @@ pub(crate) struct Access<'a> {
 
 impl<'a> Access<'a> {
     pub(crate) fn new(parts: &'a Parts) -> Self {
+        Self::under(parts, parts.vault.snapshot())
+    }
+
+    /// The vault as a caller found it before it asked: what it commits is refused once the vault
+    /// was locked since.
+    pub(crate) fn under(parts: &'a Parts, epoch: fugue_vault::Snapshot) -> Self {
         Self {
             vault: &parts.vault,
             #[cfg(test)]
             parts,
-            epoch: parts.vault.snapshot(),
+            epoch,
         }
     }
 

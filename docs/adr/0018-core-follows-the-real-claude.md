@@ -13,9 +13,10 @@ too. The Go host is frozen.
 
 ## Decision
 
-The stored form of the Go host does not change. What is added: the status of a steered message, in the metadata field
-that other kinds use, and that such an item takes a new sequence and turn when it is placed. The schema keeps a stored
-row where it is, so the move takes the row out and puts it back in the same transaction. The Rust host differs from the Go host as follows; each was seen in the
+The stored form of the Go host changes in two places: a field that may be absent (the prompt of a subagent), and the
+status of a steered message, in the metadata field that other kinds use. Such a message takes a new sequence and turn
+when it is placed; the schema keeps a stored row where it is, so the move takes the row out and puts it back in the same
+transaction. The Rust host differs from the Go host as follows; each was seen in the
 trial unless it says otherwise.
 
 - **The mode of a status frame is read.** `system/status` names `permissionMode`, also after the CLI left
@@ -31,9 +32,13 @@ trial unless it says otherwise.
   The CLI names that moment with the uuid it was sent under: `command_lifecycle` `started`, or the replay of the
   message, whichever comes first. It is after the text that streamed when the message was sent, after the result of a
   tool that ran then, and, for an answer without a tool, after the turn, in a turn of its own. Until then the message
-  is stored with the status `awaiting_vendor`, so that nothing loses it, and drawn after everything else. Then the same item takes the
-  place and the turn the CLI named, in one journal append. One the CLI cancels, or had not taken when its process
-  ended (close, exit, stop or death of the host), goes to the end as `not_delivered` and says so.
+  is stored with the status `awaiting_vendor` and drawn after everything else (it is written to the CLI first
+  and stored right after). Then the same item takes the place and the turn the CLI named, in one journal append;
+  the end of the message's command says the same where nothing said it before. One the CLI cancels or refuses
+  goes to the end as `not_delivered`. One it had not taken when its process ended (close, exit, stop or death of
+  the host), or whose process the next host cannot confirm gone, goes to the end as `delivery_unknown`: it says
+  that Claude may not have got it, as a closing session drops what the CLI still writes. No footer counts the
+  time of a message that is not taken. At most 256 messages of a session wait; a further one is refused.
 - **`[Request interrupted by user for tool use]` is silent**, as the other echo of an interrupt. A replayed
   message in the same words is the user's own and is not dropped.
 - **The command menu has the CLI's commands before the first turn**, from the answer to `initialize`,
@@ -57,6 +62,25 @@ trial unless it says otherwise.
   file deleted also drops what an earlier turn kept of it. A file removed between turns, or in a turn
   without snapshots, still answers with the copy of the last turn that changed it, which is what the call
   is defined to give.
+- **A subagent in the background may ask when the lead's turn is over** (FUG-665). The CLI starts subagents
+  in the background by default, and names the one that asks (`agent_id`). Its request is bound to that run
+  and not to a turn: it opens a card with or without a turn, outlives the end of the turn it was shown in,
+  and is not disturbed by a later turn. It ends with the user's answer, the CLI's own cancel, the run's end,
+  a Stop, the end of the session or a lock of the vault. After a Stop or the end of its run it asks under a
+  new name, so what was asked before stays ended, also an answer that was on its way. A run that ended is
+  refused, and so is the lead without a turn. A run the CLI never announced, as a forked skill is, asks as
+  the lead does: in the lead's running turn, with which the request ends, and is refused without one. The
+  decision is recorded in the turn that started the subagent. The Go host, in both its Claude and its Codex relay, refuses every request
+  while no turn is active. The turn that started the run is not used as the binding, because an ended turn
+  is remembered as cancelled and everything it asks is refused; keeping it open for this would let a late
+  request of a stopped turn through.
+- **A card of a subagent names it** by what it was started to do, cut to a line and in quotes, in the place
+  of the label of a worker. A model wrote those words.
+- **The "Prompt" row of a subagent shows its prompt.** The item keeps it in its protected content
+  (`Prompt`, cut to 4 KiB, which is as much as the row shows: the item is sealed and stored again at each
+  progress of the run); an item without one, from the Go host or from before, shows its description.
+- **A turn whose last item was settled as unknown names no duration.** That item was written by the host
+  that settled it, so the time the first host was down would count as work.
 - **A log line of an approval names the tool only when it is one of the CLI's own**, from a list, or is a
   question. Other names, those of MCP tools for one, are chosen outside Fugue and may hold anything. The Go
   host's Claude relay writes no such line, and its Codex relay names the method.
@@ -65,12 +89,15 @@ trial unless it says otherwise.
 
 - Each host reads what the other wrote. A transcript of the Rust host has a row for a steered message, and
   its calls can be in the state unknown, which the Go host already shows for runs.
-- The Go host reads a message the Rust host left as `awaiting_vendor` or `not_delivered` as an ordinary message of the person:
+- The Go host reads a message the Rust host left as `awaiting_vendor`, `not_delivered` or `delivery_unknown` as an
+  ordinary message of the person:
   it does not read the status.
 - A block of text is one row. What the CLI writes into the block that streamed when the message was sent stands above
   the message, as the CLI has it.
 - A conversation that an empty denial already broke stays broken: the user has to start a new one.
 - A session stays `ready` while a turn the CLI started by itself runs, as in the Go host.
+- A session is `ready` while only a subagent waits for the user. The session list says that it needs the
+  user and the card stands in the transcript; the composer takes a new message as between any two turns.
 - A row of a user message does not show what was attached to it. The stored item has a field for the names,
   which neither host fills; the row view, its message and the desktop have no place for them.
 - A file git ignores is in no turn snapshot, so the diff of a turn does not name it, as in the Go host.

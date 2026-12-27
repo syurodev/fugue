@@ -4,12 +4,12 @@
 //! items are remembered so that a late frame is dropped instead of reported.
 
 use fugue_transcript::{Content, Item, Kind, Metadata, Redactor, SubagentMetadata};
-use fugue_vendor_contract::{Activity, Observation, Update};
+use fugue_vendor_contract::{Activity, Asker, Observation, SubagentAsker, Update};
 
 pub(super) use super::runs::Subagents;
 use super::tools::{FAILED, SUCCEEDED};
 use super::{updates, Frame, Normalizer};
-use crate::limits::{safe_id, MAX_ID_BYTES, MAX_RESUMABLE_RESULT, MAX_SUBAGENT_DESCRIPTION};
+use crate::limits::{safe_id, MAX_ASKER_DESCRIPTION, MAX_ID_BYTES, MAX_RESUMABLE_RESULT, MAX_SUBAGENT_DESCRIPTION};
 use crate::redact::cut;
 use crate::wire::{Obj, Read};
 
@@ -19,6 +19,9 @@ const RUNNING: &str = "running";
 
 struct TaskFrame {
     task_id: String,
+    /// The task id as the CLI wrote it: a request names its run by it.
+    agent_id: String,
+    description: String,
     tool_use_id: String,
     backgrounded: bool,
     status: String,
@@ -33,6 +36,8 @@ fn read(redactor: &dyn Redactor, body: &Obj<'_>) -> Read<TaskFrame> {
     let clip = |s: String, max| cut(redactor, &s, max);
     Ok(TaskFrame {
         task_id: clip(body.str("task_id")?, MAX_ID_BYTES),
+        agent_id: body.str("task_id")?,
+        description: clip(body.str("description")?, MAX_ASKER_DESCRIPTION),
         tool_use_id: body.str("tool_use_id")?,
         backgrounded: body.bool("is_backgrounded")?,
         status: body.str("status")?,
@@ -79,7 +84,7 @@ impl Normalizer {
             content.result = cut(redactor, &content.result, MAX_RESUMABLE_RESULT);
         }
         let size = match &item.content {
-            Some(Content::Subagent(c)) => c.name.len() + c.description.len() + c.result.len(),
+            Some(Content::Subagent(c)) => c.name.len() + c.description.len() + c.result.len() + c.prompt.len(),
             _ => 0,
         };
         self.subagents.resumable.insert_sized(&task, item, size);
@@ -183,15 +188,48 @@ impl Normalizer {
         })
     }
 
+    /// Who a request that names the run `agent_id` comes from. A run that ended asks nothing.
+    pub(super) fn asker(&self, agent_id: &str) -> Asker {
+        if agent_id.is_empty() {
+            return Asker::Lead;
+        }
+        let Some(agent) = self.subagents.agents.get(agent_id) else {
+            return if self.subagents.gone.has(agent_id) { Asker::EndedSubagent } else { Asker::UnknownSubagent };
+        };
+        let live = self.subagents.runs.get(&agent.owner).is_some_and(|run| !run.done);
+        let Some(item) = self.items.get(&agent.owner).filter(|item| live && !item.turn_id.is_empty()) else {
+            return Asker::EndedSubagent;
+        };
+        let description = match &item.content {
+            Some(Content::Subagent(content)) if agent.description.is_empty() => {
+                cut(self.redactor.as_ref(), &content.description, MAX_ASKER_DESCRIPTION)
+            }
+            _ => agent.description.clone(),
+        };
+        Asker::Subagent(SubagentAsker { agent_id: agent_id.to_owned(), turn_id: item.turn_id.clone(), description })
+    }
+
     pub(super) fn task_frame(&mut self, frame: &Frame<'_>) -> Observation {
         let subtype = frame.env.subtype.as_str();
         let Ok(task) = read(self.redactor.as_ref(), &frame.body) else {
             let label = format!("system/{subtype}");
             return self.unsupported(&frame.env, &label);
         };
+        if subtype == "task_notification" {
+            self.subagents.unbind(&task.agent_id);
+        }
         let (id, resumed) = self.subagent_for(subtype, &task);
+        let found = self.find(&id).filter(|m| resumed || !ended(&m.status));
+        if subtype == "task_started" {
+            self.subagents.gone.take(&task.agent_id);
+            // A nested run is no item of its own: the run that owns it answers for it.
+            let owner = found.as_ref().map(|_| id.clone()).or_else(|| self.owning_subagent(&task.tool_use_id));
+            if let Some(owner) = owner {
+                self.subagents.bind(&task.agent_id, &owner, task.description.clone());
+            }
+        }
         // A frame naming no subagent (a background shell, an earlier process) changes nothing.
-        let Some(mut meta) = self.find(&id).filter(|m| resumed || !ended(&m.status)) else { return Observation::default() };
+        let Some(mut meta) = found else { return Observation::default() };
         let Some(run) = self.subagents.runs.get_mut(&id) else { return Observation::default() };
         let update = match subtype {
             "task_started" => {

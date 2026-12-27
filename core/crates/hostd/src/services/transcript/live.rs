@@ -246,7 +246,12 @@ impl Transcripts {
         append.item = Some(stored);
         let committed = self.store.append(session, expected, append).await;
         let result = match committed {
-            Ok(at) => self.publish_item(session, at, &item.id, fitted.content).await,
+            Ok(at) => {
+                if let Some(observer) = self.observer.get().and_then(Weak::upgrade) {
+                    observer.committed(session, item);
+                }
+                self.publish_item(session, at, &item.id, fitted.content).await
+            }
             Err(err) => Err(self.after_refused_append(session, expected, &item.turn_id, err).await),
         };
         if let Some(live) = &live {

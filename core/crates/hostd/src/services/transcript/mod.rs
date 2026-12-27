@@ -25,7 +25,7 @@ mod zone;
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use fugue_platform::clock::Clock;
@@ -47,6 +47,12 @@ pub(crate) use read::routes;
 /// The most delta publishers that run at once.
 const PUBLISHERS: usize = 1024;
 
+/// Told of every item once its append committed, on the path that stores a session's events: it
+/// must not block.
+pub(crate) trait Committed: Send + Sync {
+    fn committed(&self, session: &str, item: &Item);
+}
+
 pub(crate) struct Transcripts {
     store: VendorStore,
     vault: Vault,
@@ -65,6 +71,7 @@ pub(crate) struct Transcripts {
     locks: AtomicU64,
     supervisor: Supervisor,
     stop: CancellationToken,
+    observer: OnceLock<Weak<dyn Committed>>,
 }
 
 /// The ports of [`Transcripts::open`].
@@ -103,6 +110,7 @@ impl Transcripts {
             locks: AtomicU64::new(0),
             supervisor,
             stop,
+            observer: OnceLock::new(),
         });
         // The guard holds the service weakly: the vault must not keep itself alive through it.
         let guarded: Weak<Self> = Arc::downgrade(&service);
@@ -185,6 +193,11 @@ impl Transcripts {
             metadata: Some(Metadata::Subagent(metadata)),
             content,
         }))
+    }
+
+    /// Names who is told of committed items. The first one stays; it is held weakly.
+    pub(crate) fn on_commit(&self, observer: Weak<dyn Committed>) {
+        let _ = self.observer.set(observer);
     }
 
     /// The vendor store: the session runtime writes the journals this service reads.

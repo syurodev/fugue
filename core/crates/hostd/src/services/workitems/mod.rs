@@ -3,28 +3,39 @@
 //! of `internal/app` and `internal/hostapi`. The crate authorizes nothing; who may call is
 //! decided in `rpc`.
 //!
-//! Not here: what fills an item from outside. No session observer links sessions to items, no
-//! pull request is read and nothing asks a tracker, so an answer holds what is stored.
+//! What fills an item from outside is here too: `observer` takes what the sessions say from the
+//! transcript and `link_rules` links by it; `refresh` reads the pull requests with the user's
+//! `gh` (`gh`, `pr`, `matching`). Nothing asks a tracker, so no Jira credential is used.
 //!
 //! Callers: `services::router`.
 
 mod create;
+mod gh;
 mod link;
+mod link_rules;
+mod matching;
+mod observer;
+mod pr;
+mod refresh;
 mod roots;
 mod rpc;
+mod shown;
 mod topic;
 mod wire;
 
+use std::ffi::OsString;
 use std::sync::Arc;
+use std::time::Duration;
 
-use fugue_platform::clock::SystemClock;
+use fugue_platform::clock::{Clock, SystemClock};
 use fugue_platform::errcode::Error;
 use fugue_platform::ids::{OsRandom, UuidV7};
+use fugue_proto::generated::fugue::workitems::v1 as pb;
 use fugue_rpc::RpcRouter;
 use fugue_vault::Vault;
 use fugue_workitems::{Parts, RootCheck, RootChecker, WorkItems};
 
-use crate::services::transcript::Transcripts;
+use crate::services::transcript::{Committed, Masker, Transcripts};
 use crate::services::workspace::WorkspaceHost;
 use crate::services::Core;
 
@@ -36,6 +47,8 @@ pub(crate) struct WorkItemHost {
     /// Says whether it locked while an answer was made.
     vault: Vault,
     creates: create::Creates,
+    prs: refresh::Refresher,
+    observer: Arc<observer::Observer>,
 }
 
 /// The roots of the workspaces as the workspace service reads them.
@@ -47,35 +60,95 @@ impl RootChecker for Roots {
     }
 }
 
-/// The work items over the services of `core`, with no topic registered.
-fn unregistered(core: &Core) -> WorkItemHost {
-    let clock = Arc::new(SystemClock);
+/// The work items over the services of `core`, with nothing registered. `env` is the host's
+/// environment, `clock` says how old a pull request is and `limits` how long `gh` may take.
+fn assemble(core: &Core, env: &[(OsString, OsString)], clock: Arc<dyn Clock>, limits: gh::Limits) -> WorkItemHost {
+    let stored_at = Arc::new(SystemClock);
     let items = WorkItems::new(Parts {
         store: Arc::clone(&core.store),
         vault: core.vault.clone(),
-        ids: Arc::new(UuidV7::new(clock.clone(), Arc::new(OsRandom))),
-        clock,
+        ids: Arc::new(UuidV7::new(stored_at.clone(), Arc::new(OsRandom))),
+        clock: stored_at,
         roots: Arc::new(Roots(Arc::clone(&core.workspaces))),
         events: Arc::new(topic::Published::new(Arc::clone(&core.hub), Arc::clone(&core.logger))),
     });
+    let linker = Arc::new(link_rules::Linker {
+        items: items.clone(),
+        workspaces: Arc::clone(&core.workspaces),
+        transcripts: Arc::clone(&core.transcripts),
+        vault: core.vault.clone(),
+        logger: Arc::clone(&core.logger),
+    });
+    let gh = gh::Gh::new(env, core.accounts.processes().clone(), limits);
     WorkItemHost {
         items,
         workspaces: Arc::clone(&core.workspaces),
         transcripts: Arc::clone(&core.transcripts),
         vault: core.vault.clone(),
         creates: create::Creates::default(),
+        prs: refresh::Refresher::start(Arc::clone(&linker), gh, clock, limits.refresh),
+        observer: Arc::new(observer::Observer::start(linker)),
     }
 }
 
-/// Registers the `workitems` topic. Called once, at start.
-fn open(core: &Core) -> Result<Arc<WorkItemHost>, Error> {
-    let host = unregistered(core);
-    topic::register(&core.hub, host.items.clone())?;
+/// What the tests of the calls use: no `gh`, and nothing registered.
+#[cfg(test)]
+fn unregistered(core: &Core) -> WorkItemHost {
+    assemble(core, &[], Arc::new(SystemClock), gh::Limits::waiting(gh::WAIT))
+}
+
+/// Registers the `workitems` topic and the observer of the transcript. Called once, at start.
+fn open(core: &Core, env: &[(OsString, OsString)]) -> Result<Arc<WorkItemHost>, Error> {
+    let host = assemble(core, env, Arc::new(SystemClock), gh::Limits::waiting(gh::WAIT));
+    topic::register(&core.hub, host.items.clone(), core.transcripts.mask(), core.vault.clone())?;
+    let observer: Arc<dyn Committed> = host.observer.clone();
+    core.transcripts.on_commit(Arc::downgrade(&observer));
     Ok(Arc::new(host))
 }
 
-/// Opens the work items and adds their topic and their calls.
-pub(crate) fn mount(router: RpcRouter, core: &Arc<Core>) -> Result<RpcRouter, String> {
-    let host = open(core).map_err(|e| format!("open the work items: {e}"))?;
-    rpc::routes(router, core, &host).map_err(|e| format!("route the work items: {e}"))
+/// Opens the work items and adds their topic and their calls. [`WorkItemHost::close`] ends what
+/// the second value runs.
+pub(crate) fn mount(router: RpcRouter, core: &Arc<Core>, env: &[(OsString, OsString)]) -> Result<(RpcRouter, Arc<WorkItemHost>), String> {
+    let host = open(core, env).map_err(|e| format!("open the work items: {e}"))?;
+    let router = rpc::routes(router, core, &host).map_err(|e| format!("route the work items: {e}"))?;
+    Ok((router, host))
 }
+
+impl WorkItemHost {
+    /// Ends the refresh and its `gh` and finishes what the observer has waiting. Call once the sessions
+    /// have ended, before the transcripts and the store close.
+    pub(crate) async fn close(&self, deadline: Duration) {
+        self.prs.close(deadline).await;
+        self.observer.close(deadline).await;
+    }
+
+    /// The masker, with the values of the present unlock read into it. While they cannot be,
+    /// it withholds every text.
+    async fn mask(&self) -> Arc<dyn Masker> {
+        let mask = self.transcripts.mask();
+        let _ = mask.ready().await;
+        mask
+    }
+
+    /// What `make` turns into a message under `mask`, as of a locked vault unless it stayed
+    /// unlocked from `under` to the end of the making. `under` is the vault as it was before what
+    /// the message is made of was read: a lock since then leaves the content in memory, and takes
+    /// the protected values out of the mask.
+    fn masked<T: wire::Sealed>(&self, under: &fugue_vault::Snapshot, mask: &dyn Masker, make: impl FnOnce(&dyn Masker) -> T) -> T {
+        let mut made = make(mask);
+        // Looked at after masking.
+        if under.state != fugue_vault::State::Unlocked || self.vault.snapshot() != *under {
+            made.seal_off();
+        }
+        made
+    }
+
+    /// The pull requests of an item as a client is shown them; [`WorkItemHost::masked`] takes
+    /// their titles out of an answer of a locked vault.
+    fn pull_requests(&self, item_id: &str, mask: &dyn Masker) -> Vec<pb::WorkItemPullRequest> {
+        self.prs.of(item_id).iter().filter_map(|pr| wire::pull_request(pr, mask)).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -65,6 +65,7 @@ pub(super) fn row_view(view: View) -> RowView {
         text: view.text,
         title: view.title,
         input: view.input,
+        prompt: view.prompt,
         link: view.link,
         files: view.files,
         steps: view.steps,
