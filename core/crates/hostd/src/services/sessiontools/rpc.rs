@@ -3,8 +3,9 @@
 //! Who may call: `Attach` a connection that has not said hello, from a process of the tree of the
 //! very session its token names; every other call an attached connection, while its token works.
 //! All of them need an unlocked vault. A token or a peer is refused in one set of words, which do
-//! not tell why. The tools are the four of workspace memory; `AcquireHeavySlot` is not served.
-//! Calls that reach the database are limited per run (`run`).
+//! not tell why. The tools are the four of workspace memory; `AcquireHeavySlot` hands out a slot of
+//! the host's (`heavy`). Calls that reach the database, and heavy commands, are limited per run
+//! (`run`).
 
 use std::sync::Arc;
 
@@ -21,6 +22,7 @@ use fugue_vault::{State as VaultState, Vault};
 use super::tokens::SessionBinding;
 use crate::errors::rpc_error;
 use crate::log::HostLogger;
+use crate::services::heavy::{self, HeavySlots};
 use crate::services::interaction::Approvals;
 use crate::services::transcript::Transcripts;
 use crate::services::vendor::VendorSessions;
@@ -165,7 +167,7 @@ impl SessionTools {
     }
 }
 
-pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter> {
+pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, slots: &Arc<HeavySlots>) -> RpcResult<RpcRouter> {
     let tools = Arc::new(SessionTools::new(Ports {
         state: Arc::clone(&core.state),
         vault: core.vault.clone(),
@@ -177,6 +179,7 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter
         logger: Arc::clone(&core.logger),
     }));
     let (attach, list, call) = (Arc::clone(&tools), Arc::clone(&tools), Arc::clone(&tools));
+    let (hold, slots) = (Arc::clone(&tools), Arc::clone(slots));
     let router = router
         .route_unary(SERVICE, "Attach", move |ctx, req: pb::AttachRequest| {
             let tools = Arc::clone(&attach);
@@ -189,6 +192,10 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter
         .route_unary(SERVICE, "CallTool", move |ctx, req: pb::CallToolRequest| {
             let tools = Arc::clone(&call);
             async move { tools.call_tool(ctx, req).await }
+        })
+        .route_server_stream(SERVICE, "AcquireHeavySlot", heavy::SEND_MAX_BYTES, move |ctx, _: pb::AcquireHeavySlotRequest| {
+            let (tools, slots) = (Arc::clone(&hold), Arc::clone(&slots));
+            async move { tools.heavy_slot(&slots, ctx).await }
         })
         .route_unary(SERVICE, "GetInstructions", move |ctx, _: pb::GetInstructionsRequest| {
             let tools = Arc::clone(&tools);

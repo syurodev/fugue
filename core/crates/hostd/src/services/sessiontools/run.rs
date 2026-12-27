@@ -16,6 +16,9 @@ use super::rpc::denied;
 pub(crate) const RUNNING: usize = 2;
 /// The calls that may wait behind them.
 pub(crate) const WAITING: usize = 16;
+/// The heavy commands of one run that wait or hold a slot at once, so that a session cannot queue
+/// up before everyone else without end.
+pub(crate) const HEAVY: usize = 8;
 /// Memory writes the user denied one after the other before the run is asked nothing more.
 const DENIALS: u32 = 3;
 /// Writes holding a protected value before the run writes no more.
@@ -29,12 +32,14 @@ pub(crate) struct RunLimits {
     waiting: AtomicUsize,
     denials: AtomicU32,
     protected: AtomicU32,
+    heavy: AtomicUsize,
 }
 
 impl Default for RunLimits {
     fn default() -> Self {
         let slots = Arc::new(Semaphore::new(RUNNING));
-        Self { slots, waiting: AtomicUsize::new(0), denials: AtomicU32::new(0), protected: AtomicU32::new(0) }
+        let (waiting, denials, protected, heavy) = Default::default();
+        Self { slots, waiting, denials, protected, heavy }
     }
 }
 
@@ -56,6 +61,15 @@ impl Drop for Place<'_> {
     }
 }
 
+/// One of the heavy commands of a run, given back when dropped.
+pub(super) struct HeavyPlace(Arc<RunLimits>);
+
+impl Drop for HeavyPlace {
+    fn drop(&mut self) {
+        self.0.heavy.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 fn busy() -> RpcError {
     denied(Code::Unavailable, "too many tool calls of this session are running")
 }
@@ -68,6 +82,15 @@ impl RunLimits {
         let _place = Place::take(&self.waiting)?;
         let permit = Arc::clone(&self.slots).acquire_owned().await.map_err(|_| busy())?;
         Ok(Arc::new(permit))
+    }
+
+    /// A place for a heavy command, which is none of the call places above: it may be held for as
+    /// long as a build runs.
+    pub(super) fn heavy(self: &Arc<Self>) -> RpcResult<HeavyPlace> {
+        match self.heavy.try_update(Ordering::SeqCst, Ordering::SeqCst, |at| (at < HEAVY).then_some(at + 1)) {
+            Ok(_) => Ok(HeavyPlace(Arc::clone(self))),
+            Err(_) => Err(denied(Code::Unavailable, "too many heavy commands of this session are waiting or running")),
+        }
     }
 
     /// The place of a call that comes from its card. It waits without counting against the queue,
@@ -104,6 +127,11 @@ impl RunLimits {
     #[cfg(test)]
     pub(crate) fn free(&self) -> usize {
         self.slots.available_permits()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn heavy_held(&self) -> usize {
+        self.heavy.load(Ordering::SeqCst)
     }
 
     #[cfg(test)]

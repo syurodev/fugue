@@ -46,6 +46,9 @@ func playFakeVendor(args []string) bool {
 	case contractKnockArg:
 		contractKnock()
 		return true
+	case contractExclusiveArg:
+		os.Exit(runMain(context.Background(), args[2:], os.Stdout, os.Stderr))
+		return true
 	case "-p":
 		linger := contractVendorStart()
 		playFakeVendorTurns(args, startContractInit(context.Background(), args))

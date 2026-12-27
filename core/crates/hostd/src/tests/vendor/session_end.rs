@@ -108,19 +108,20 @@ async fn two(host: &Host) -> ([String; 2], [Secret<String>; 2], tokio::sync::mps
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_run_holds_no_more_than_eight_attached_connections() {
+async fn a_run_holds_only_so_many_attached_connections() {
     let host = Host::start().await;
     let (_, [token, other], _output) = two(&host).await;
     let served = Served::over(&host);
-    for conn in 1..=8 {
+    // Its eight heavy commands and as many for its bridges.
+    for conn in 1..=16 {
         served.attach(conn, &token, Some(PID)).await.unwrap();
     }
-    let refused = served.attach(9, &token, Some(PID)).await.unwrap_err();
+    let refused = served.attach(17, &token, Some(PID)).await.unwrap_err();
     assert_eq!((refused.code(), refused.message()), (ErrorCode::FailedPrecondition, "this session has too many attached connections"));
     // Another session has its own count, and a closed connection frees its place.
-    served.attach(10, &other, Some(OTHER_PID)).await.unwrap();
+    served.attach(18, &other, Some(OTHER_PID)).await.unwrap();
     served.state.release_conn(ConnectionId(1));
-    served.attach(11, &token, Some(PID)).await.unwrap();
+    served.attach(19, &token, Some(PID)).await.unwrap();
     host.stop().await;
 }
 
