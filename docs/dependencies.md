@@ -199,7 +199,8 @@ Pending `gate-change-approved` for these uses. Snapshots, diffs and added lines 
 
 The SSH configurations of `crates/hostd` (FUG-671) also use the workspace's `base64` (keys and hashed names
 in `known_hosts`), `zeroize` (key files, passphrases, passwords) and `rustix` `fs` (the opens that follow no
-link out of `~/.ssh` and never block). Pending `gate-change-approved` for these uses.
+link out of `~/.ssh` and never block); `client/guard.rs` also writes to the socket through it. Pending
+`gate-change-approved` for these uses.
 
 `crates/workitems` (FUG-628) declares no crate of its own: it uses the workspace's `base64` (the list
 cursor), `regex` (keys in text), `serde`, `serde_json`, `unicode-general-category` (the initials of a

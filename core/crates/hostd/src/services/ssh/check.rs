@@ -92,6 +92,8 @@ impl SshConfigs {
                 Some(Err(Attempt::Step(_))) => done(false),
                 Some(Err(Attempt::Other(error))) => Err(error),
             };
+            // A caller that stops reading keeps no place among the running tests.
+            drop(run);
             let _ = events.send(last).await;
         });
         Ok(received)

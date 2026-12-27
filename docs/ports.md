@@ -1858,7 +1858,8 @@ Other differences of the client and the forwards:
   authentication method, and for a password the host, port, user and jump, for a passphrase the key file. A `Delete`
   and a `Save` that changes what a client is made from end the `Test` calls that use the configuration.
 - A write of which the server takes nothing for 90 seconds ends the connection; keepalives do not run while it
-  waits. A server that reads slowly but steadily is kept: a waiting write is offered to the socket every 5 seconds.
+  waits. A waiting write is offered to the socket every 5 seconds, so that a server which reads slowly but steadily
+  counts as taking it. Keepalives still apply, and a server that reports its window rarely can still be ended.
   Through a jump, what counts for the target's connection is a window update of the jump's server.
 - An accept that fails is tried again after 100 ms; the forward and its connections stay.
 - A `@cert-authority` line of `known_hosts` is no host key: no certificate is offered. The Go host compares a

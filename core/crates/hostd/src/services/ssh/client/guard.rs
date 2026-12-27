@@ -167,12 +167,9 @@ mod tests {
     use tokio::time::Instant;
     use tokio_util::sync::CancellationToken;
 
-    use super::{Guarded, Offer, WRITE_STALL};
+    use super::{Guarded, Offer, OFFERS, WRITE_STALL};
 
     impl Offer for DuplexStream {}
-
-    /// The limit of the tests over a socket, where the clock is the machine's.
-    const SHORT: Duration = Duration::from_millis(600);
 
     /// Two ends of a connection on loopback. The far one holds little, so that each read of it
     /// acknowledges what was sent.
@@ -195,31 +192,38 @@ mod tests {
         }
     }
 
-    fn short(near: TcpStream) -> Guarded<TcpStream> {
-        let mut guarded = Guarded::new(near, CancellationToken::new());
-        guarded.limit = SHORT;
-        guarded
-    }
-
-    #[tokio::test]
+    /// The clock is paused and moved by the test alone, so that load cannot stretch what the guard
+    /// counts. Three reads fall into each limit, together far less than the third of the send
+    /// buffer that makes Linux call the socket writable again: without the offer nothing is taken
+    /// within the first limit and the writer ends.
+    #[tokio::test(start_paused = true)]
     async fn a_peer_that_reads_slowly_but_steadily_is_kept() {
-        let (near, mut far) = loopback().await;
-        let writer = tokio::spawn(write_on(short(near)));
-        // 320 KiB a second: in the time of the limit far less than the third of the buffer that
-        // makes the socket writable again.
+        let (near, far) = loopback().await;
+        let writer = tokio::spawn(write_on(Guarded::new(near, CancellationToken::new())));
+        // Read without the runtime, which would move the paused clock while it waits.
+        let mut far = far.into_std().unwrap();
+        far.set_nonblocking(false).unwrap();
+        far.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
         let mut chunk = vec![0; 64 * 1024];
-        for _ in 0..25 {
-            tokio::time::sleep(Duration::from_millis(200)).await;
-            far.read_exact(&mut chunk).await.unwrap();
+        for _ in 0..12 {
+            for _ in 0..OFFERS / 3 {
+                tokio::time::advance(WRITE_STALL / OFFERS + Duration::from_millis(1)).await;
+                tokio::task::yield_now().await;
+            }
+            assert!(!writer.is_finished(), "a peer that reads was given up");
+            std::io::Read::read_exact(&mut far, &mut chunk).unwrap();
+            // Real time for the kernel to acknowledge and to send on: none of the guard's passes.
+            std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(!writer.is_finished(), "a peer that reads was given up");
         writer.abort();
     }
 
-    #[tokio::test]
+    /// On the paused clock too: it moves only when nothing else can happen.
+    #[tokio::test(start_paused = true)]
     async fn a_peer_that_reads_nothing_is_given_up() {
         let (near, _far) = loopback().await;
-        let ended = tokio::time::timeout(Duration::from_secs(30), write_on(short(near))).await;
+        let writer = write_on(Guarded::new(near, CancellationToken::new()));
+        let ended = tokio::time::timeout(WRITE_STALL * 100, writer).await;
         assert_eq!(ended.unwrap(), ErrorKind::TimedOut);
     }
 
