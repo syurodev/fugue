@@ -37,6 +37,7 @@ fn view(value: &Value) -> View {
         summary: text(value, "summary"),
         detail: text(value, "detail"),
         worker_id: text(value, "worker_id"),
+        worker_name: String::new(),
         workspace_id: text(value, "workspace_id"),
         body: text(value, "body"),
         offered_outcomes: list(&value["offered_outcomes"])

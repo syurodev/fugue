@@ -2,7 +2,8 @@
 //! `fugue.probe.v1.Probe` methods over the real `BoundUnixServer`, so limits, streaming, drain and
 //! leaks are measured on the code `fugue-hostd` runs. It is never part of a release build.
 //!
-//! `FUGUE_PROBE_SOCKET` names the socket, inside a `0700` directory.
+//! `FUGUE_PROBE_SOCKET` names the socket, inside a `0700` directory. Stdin is a pipe the harness
+//! holds: its end ends the probe.
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -17,7 +18,7 @@ use fugue_rpc::{
 };
 use futures::stream;
 use rustix::process::{getrlimit, setrlimit, Resource, Rlimit};
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 
 const SERVICE: &str = "fugue.probe.v1.Probe";
 /// The largest message any Go host service accepts (`app.MemoryExportImportWireMaxBytes`).
@@ -154,6 +155,17 @@ fn raise_open_files() {
     }
 }
 
+/// Ends with the test binary: the pipe closes however that process ends, also when it runs no
+/// cleanup. A thread of its own, as a read of stdin cannot be cancelled.
+fn harness_gone() -> oneshot::Receiver<()> {
+    let (gone, ended) = oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+        let _ = gone.send(());
+    });
+    ended
+}
+
 fn main() -> ExitCode {
     raise_open_files();
     let Ok(socket) = std::env::var("FUGUE_PROBE_SOCKET") else {
@@ -163,7 +175,14 @@ fn main() -> ExitCode {
         Ok(runtime) => runtime,
         Err(err) => return fail(&err.to_string()),
     };
-    match runtime.block_on(run(socket)) {
+    let gone = harness_gone();
+    let served = async {
+        tokio::select! {
+            served = run(socket) => served,
+            _ = gone => Ok(()),
+        }
+    };
+    match runtime.block_on(served) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => fail(&err.to_string()),
     }

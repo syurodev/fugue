@@ -34,6 +34,7 @@ calls! {
     set_status(SetLocalStatusRequest) -> SetLocalStatusResponse = "SetLocalStatus";
     archive_item(ArchiveWorkItemRequest) -> ArchiveWorkItemResponse = "ArchiveWorkItem";
     restore_item(RestoreWorkItemRequest) -> RestoreWorkItemResponse = "RestoreWorkItem";
+    refresh_items(RefreshWorkItemsRequest) -> RefreshWorkItemsResponse = "RefreshWorkItems";
 }
 
 impl Client {
@@ -104,6 +105,7 @@ async fn every_call_needs_a_lease_and_every_client_of_the_machine_has_one() {
         stranger.set_status(Default::default()).await.map(drop),
         stranger.archive_item(Default::default()).await.map(drop),
         stranger.restore_item(Default::default()).await.map(drop),
+        stranger.refresh_items(Default::default()).await.map(drop),
     ];
     for (at, refused) in denied.into_iter().enumerate() {
         assert_eq!(refused.unwrap_err().code, "permission_denied", "call {at}");

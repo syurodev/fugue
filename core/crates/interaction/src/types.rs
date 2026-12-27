@@ -111,6 +111,9 @@ pub struct Binding {
     pub vendor_request_id: String,
     /// The vendor worker that asked. Display only.
     pub worker_id: String,
+    /// What the subagent that asked was started to do; empty for the lead. Untrusted, display
+    /// only.
+    pub worker_name: String,
 }
 
 /// What to ask. The content is what the user is shown, and it never changes afterwards: the same
@@ -156,6 +159,7 @@ impl Spec {
             &b.turn_id,
             &b.vendor_request_id,
             &b.worker_id,
+            &b.worker_name,
         ];
         let own = [&self.operation_id, &self.summary, &self.detail, &self.risk, &self.grant_scope_label, &self.body];
         own.into_iter().chain(binding).map(String::len).sum::<usize>() + options(&self.options) + questions

@@ -6,8 +6,9 @@
 use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::transcript::v1 as pb;
 use fugue_transcript::{extract_subagents, RowItem, SubagentPage, SubagentRun, SUBAGENT_WORDING};
-use fugue_vendorstore::StoredItem;
+use fugue_vendorstore::{Session, StoredItem};
 
+use super::rows::{has_no_process, show_cut_off};
 use super::wire::{i32_of, u64_of};
 use super::wire_rows::Out;
 use super::{locked_meanwhile, not_negative, session_error, window::WINDOW_CAP, Transcripts};
@@ -91,10 +92,12 @@ fn run_message(out: &Out<'_>, run: &SubagentRun, vendor: &str) -> pb::Transcript
 impl Transcripts {
     /// What `build` makes of the items of `stored`. It masks as it goes, so the vault is looked at
     /// once it is done: after a lock, or a vault locked already, it is made of locked items.
-    async fn made_of<T>(&self, session: &str, stored: &[StoredItem], build: impl Fn(&[RowItem]) -> Result<T, Error>) -> Result<T, Error> {
+    async fn made_of<T>(&self, row: &Session, stored: &[StoredItem], build: impl Fn(&[RowItem]) -> Result<T, Error>) -> Result<T, Error> {
+        let session = row.id.as_str();
         if let Some(epoch) = self.read_epoch().await? {
             match self.row_items(session, stored, false).await {
-                Ok(items) => {
+                Ok(mut items) => {
+                    show_cut_off(&row.state, &mut items);
                     let made = build(&items);
                     if self.still(&epoch) {
                         return made;
@@ -104,12 +107,16 @@ impl Transcripts {
                 Err(err) => return Err(err),
             }
         }
-        build(&self.row_items(session, stored, true).await?)
+        let mut items = self.row_items(session, stored, true).await?;
+        show_cut_off(&row.state, &mut items);
+        build(&items)
     }
 
     pub(super) async fn subagents(&self, session: &str, fallback: i64) -> Result<pb::TranscriptSubagentsResponse, Error> {
         let row = self.store.snapshot(session).await.map_err(session_error)?;
         let stored = self.store.subagent_related(session, RELATED_CAP).await?;
+        // What a client counts from elsewhere is over with the process.
+        let fallback = if has_no_process(&row.state) { 0 } else { fallback };
         let response = |items: &[RowItem]| {
             let view = extract_subagents(items, fallback);
             let out = Out(self.mask.as_ref());
@@ -127,7 +134,7 @@ impl Transcripts {
                 ..Default::default()
             })
         };
-        self.made_of(session, &stored, response).await
+        self.made_of(&row, &stored, response).await
     }
 
     pub(super) async fn subagent_rows(
@@ -136,7 +143,7 @@ impl Transcripts {
     ) -> Result<pb::TranscriptSubagentRowsResponse, Error> {
         not_negative(request.before_sequence)?;
         let (session, run) = (request.session_id.as_str(), request.subagent_item_id.as_str());
-        self.store.snapshot(session).await.map_err(session_error)?;
+        let row = self.store.snapshot(session).await.map_err(session_error)?;
         let asked = usize::try_from(request.limit).unwrap_or(usize::MAX).min(500);
         let limit = if asked == 0 { WINDOW_CAP } else { asked };
         let missing = || Error::new(Code::TranscriptItemNotFound, "the subagent run does not exist in this session");
@@ -157,7 +164,7 @@ impl Transcripts {
             };
             Ok((response, projection))
         };
-        let (response, projection) = self.made_of(session, &stored.items, response).await?;
+        let (response, projection) = self.made_of(&row, &stored.items, response).await?;
         self.record_images(session, &projection);
         Ok(response)
     }

@@ -97,6 +97,7 @@ fn identifiers(spec: &Spec) -> Result<(), Error> {
         &b.turn_id,
         &b.vendor_request_id,
         &b.worker_id,
+        &b.worker_name,
         &b.args_digest,
     ];
     ids.into_iter().try_for_each(|id| bounded(id, MAX_ID_BYTES, "identifier"))?;
