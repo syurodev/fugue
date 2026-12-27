@@ -43,6 +43,7 @@ impl AppFrame {
             subtitle: SharedString::default(),
             extra: None,
             drag: None,
+            narrow: false,
             swap: None,
         };
         match kind {
