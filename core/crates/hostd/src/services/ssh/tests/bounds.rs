@@ -27,7 +27,7 @@ async fn only_so_many_tests_run_at_once() {
     for _ in 0..super::super::running::MAX_TESTS {
         running.push(test().await.unwrap());
     }
-    refused(test().await.map(drop), Code::SSHForwardLimit, "too many ssh tests are running");
+    refused(test().await.map(drop), Code::Unavailable, "too many ssh tests are running; wait for one to end");
     // A caller that leaves gives its place back.
     running.pop();
     let again = async {

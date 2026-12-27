@@ -3,6 +3,11 @@
 //! that stops answering during the handshake would keep it and its socket for ever. And while that
 //! task waits in a write it sends no keepalive and sees none missed, so a server that stops reading
 //! would keep it too. Failing the stream ends it.
+//!
+//! A write that waits is not yet one that is not taken: Linux calls a socket writable again only
+//! once a third of its buffer is free, which a peer that reads slowly but steadily can take longer
+//! than the limit to make. So a waiting write is offered to the transport from time to time, which
+//! takes bytes as soon as the peer has acknowledged some.
 
 use std::future::Future;
 use std::io;
@@ -10,8 +15,12 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use russh::client::Msg;
+use russh::ChannelStream;
+use rustix::io::Errno;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::time::Sleep;
+use tokio::net::TcpStream;
+use tokio::time::{Instant, Sleep};
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
 use super::KEEPALIVE_INTERVAL;
@@ -19,18 +28,55 @@ use super::KEEPALIVE_INTERVAL;
 /// A write of which nothing is taken for this long ends the connection: about what the keepalives
 /// give a server that stops answering.
 const WRITE_STALL: Duration = KEEPALIVE_INTERVAL.saturating_mul(3);
+/// How often within that time a waiting write is offered to the transport.
+const OFFERS: u32 = 18;
+
+/// A transport that can be offered bytes although it has not said that it is writable.
+pub(super) trait Offer {
+    /// How much of `data` it takes now; none where it cannot be asked.
+    fn offer(&self, _data: &[u8]) -> io::Result<usize> {
+        Ok(0)
+    }
+}
+
+impl Offer for TcpStream {
+    fn offer(&self, data: &[u8]) -> io::Result<usize> {
+        // On the descriptor itself: the runtime does not try while it holds the socket full.
+        match rustix::io::write(self, data) {
+            Ok(taken) => Ok(taken),
+            Err(Errno::AGAIN | Errno::INTR) => Ok(0),
+            Err(error) => Err(error.into()),
+        }
+    }
+}
+
+/// Through a jump: the channel is writable at each window update of the jump's server, and the
+/// socket under it is the jump's own, guarded there.
+impl Offer for ChannelStream<Msg> {}
+
+impl<T: Offer + ?Sized> Offer for Box<T> {
+    fn offer(&self, data: &[u8]) -> io::Result<usize> {
+        (**self).offer(data)
+    }
+}
+
+/// A write that waits.
+struct Stall {
+    since: Instant,
+    next: Pin<Box<Sleep>>,
+}
 
 pub(super) struct Guarded<S> {
     inner: S,
     stop: Pin<Box<WaitForCancellationFutureOwned>>,
     stopped: bool,
-    /// Runs while a write waits.
-    stalled: Option<Pin<Box<Sleep>>>,
+    limit: Duration,
+    stalled: Option<Stall>,
 }
 
 impl<S> Guarded<S> {
     pub(super) fn new(inner: S, stop: CancellationToken) -> Self {
-        Self { inner, stop: Box::pin(stop.cancelled_owned()), stopped: false, stalled: None }
+        Self { inner, stop: Box::pin(stop.cancelled_owned()), stopped: false, limit: WRITE_STALL, stalled: None }
     }
 
     /// The error of a stopped stream, or `None` with the task registered to be woken by the stop.
@@ -40,20 +86,33 @@ impl<S> Guarded<S> {
         self.stopped.then(|| io::ErrorKind::ConnectionAborted.into())
     }
 
-    /// What a write gave, or an error once writes have waited for [`WRITE_STALL`] without one that
-    /// went through.
-    fn within<T>(&mut self, cx: &mut Context<'_>, written: Poll<io::Result<T>>) -> Poll<io::Result<T>> {
+    /// What a write gave, or what `offer` got the transport to take while it waited, or an error
+    /// once nothing was taken for [`WRITE_STALL`].
+    fn within<T>(
+        &mut self,
+        cx: &mut Context<'_>,
+        written: Poll<io::Result<T>>,
+        offer: impl Fn(&S) -> io::Result<Option<T>>,
+    ) -> Poll<io::Result<T>> {
         if written.is_ready() {
             self.stalled = None;
             return written;
         }
-        let stalled = self.stalled.get_or_insert_with(|| Box::pin(tokio::time::sleep(WRITE_STALL)));
-        if stalled.as_mut().poll(cx).is_pending() {
-            return Poll::Pending;
+        let every = self.limit / OFFERS;
+        let stall = self.stalled.get_or_insert_with(|| Stall { since: Instant::now(), next: Box::pin(tokio::time::sleep(every)) });
+        while stall.next.as_mut().poll(cx).is_ready() {
+            if let Some(taken) = offer(&self.inner).transpose() {
+                self.stalled = None;
+                return Poll::Ready(taken);
+            }
+            if stall.since.elapsed() >= self.limit {
+                // The stream is of no further use.
+                (self.stopped, self.stalled) = (true, None);
+                return Poll::Ready(Err(io::ErrorKind::TimedOut.into()));
+            }
+            stall.next.as_mut().reset(Instant::now() + every);
         }
-        // The stream is of no further use.
-        (self.stopped, self.stalled) = (true, None);
-        Poll::Ready(Err(io::ErrorKind::TimedOut.into()))
+        Poll::Pending
     }
 }
 
@@ -66,13 +125,13 @@ impl<S: AsyncRead + Unpin> AsyncRead for Guarded<S> {
     }
 }
 
-impl<S: AsyncWrite + Unpin> AsyncWrite for Guarded<S> {
+impl<S: AsyncWrite + Offer + Unpin> AsyncWrite for Guarded<S> {
     fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, data: &[u8]) -> Poll<io::Result<usize>> {
         match self.stopped(cx) {
             Some(error) => Poll::Ready(Err(error)),
             None => {
                 let written = Pin::new(&mut self.inner).poll_write(cx, data);
-                self.within(cx, written)
+                self.within(cx, written, |inner| inner.offer(data).map(|taken| (taken > 0).then_some(taken)))
             }
         }
     }
@@ -82,7 +141,7 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Guarded<S> {
             Some(error) => Poll::Ready(Err(error)),
             None => {
                 let flushed = Pin::new(&mut self.inner).poll_flush(cx);
-                self.within(cx, flushed)
+                self.within(cx, flushed, |_| Ok(None))
             }
         }
     }
@@ -92,7 +151,7 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Guarded<S> {
             Some(error) => Poll::Ready(Err(error)),
             None => {
                 let shut = Pin::new(&mut self.inner).poll_shutdown(cx);
-                self.within(cx, shut)
+                self.within(cx, shut, |_| Ok(None))
             }
         }
     }
@@ -101,12 +160,68 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Guarded<S> {
 #[cfg(test)]
 mod tests {
     use std::io::ErrorKind;
+    use std::time::Duration;
 
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+    use tokio::net::{TcpSocket, TcpStream};
     use tokio::time::Instant;
     use tokio_util::sync::CancellationToken;
 
-    use super::{Guarded, WRITE_STALL};
+    use super::{Guarded, Offer, WRITE_STALL};
+
+    impl Offer for DuplexStream {}
+
+    /// The limit of the tests over a socket, where the clock is the machine's.
+    const SHORT: Duration = Duration::from_millis(600);
+
+    /// Two ends of a connection on loopback. The far one holds little, so that each read of it
+    /// acknowledges what was sent.
+    async fn loopback() -> (TcpStream, TcpStream) {
+        let listener = TcpSocket::new_v4().unwrap();
+        listener.set_recv_buffer_size(128 * 1024).unwrap();
+        listener.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let listener = listener.listen(1).unwrap();
+        let near = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+        (near, listener.accept().await.unwrap().0)
+    }
+
+    /// Writes until the stream fails.
+    async fn write_on(mut guarded: Guarded<TcpStream>) -> ErrorKind {
+        let data = vec![0; 64 * 1024];
+        loop {
+            if let Err(error) = guarded.write_all(&data).await {
+                return error.kind();
+            }
+        }
+    }
+
+    fn short(near: TcpStream) -> Guarded<TcpStream> {
+        let mut guarded = Guarded::new(near, CancellationToken::new());
+        guarded.limit = SHORT;
+        guarded
+    }
+
+    #[tokio::test]
+    async fn a_peer_that_reads_slowly_but_steadily_is_kept() {
+        let (near, mut far) = loopback().await;
+        let writer = tokio::spawn(write_on(short(near)));
+        // 320 KiB a second: in the time of the limit far less than the third of the buffer that
+        // makes the socket writable again.
+        let mut chunk = vec![0; 64 * 1024];
+        for _ in 0..25 {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            far.read_exact(&mut chunk).await.unwrap();
+        }
+        assert!(!writer.is_finished(), "a peer that reads was given up");
+        writer.abort();
+    }
+
+    #[tokio::test]
+    async fn a_peer_that_reads_nothing_is_given_up() {
+        let (near, _far) = loopback().await;
+        let ended = tokio::time::timeout(Duration::from_secs(30), write_on(short(near))).await;
+        assert_eq!(ended.unwrap(), ErrorKind::TimedOut);
+    }
 
     #[tokio::test(start_paused = true)]
     async fn a_write_that_nobody_takes_ends_the_stream() {

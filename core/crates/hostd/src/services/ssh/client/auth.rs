@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use fugue_platform::errcode::{Code, Error};
-use russh::client::{Handle, Handler};
+use russh::client::{AuthResult, Handle, Handler};
 use russh::keys::agent::client::AgentClient;
 use russh::keys::agent::AgentIdentity;
 use russh::keys::{HashAlg, PrivateKey, PrivateKeyWithHashAlg};
@@ -71,16 +71,22 @@ pub(super) async fn prepare(env: &Env, credential: Credential, hop: Hop, report:
 }
 
 /// The hash an RSA key signs with. Without the server's word that it takes SHA-2 it is `ssh-rsa`
-/// (SHA-1), as on the Go host, with a warning.
-async fn rsa_hash<H: Handler>(handle: &Handle<H>, rsa: bool, report: &Report) -> Result<Option<HashAlg>, russh::Error> {
+/// (SHA-1), as on the Go host.
+async fn rsa_hash<H: Handler>(handle: &Handle<H>, rsa: bool) -> Result<Option<HashAlg>, russh::Error> {
     if !rsa {
         return Ok(None);
     }
-    let hash = handle.best_supported_rsa_hash().await?.flatten();
-    if hash.is_none() {
+    Ok(handle.best_supported_rsa_hash().await?.flatten())
+}
+
+/// Whether the server accepted the key. One it accepted with an `ssh-rsa` (SHA-1) signature is
+/// warned about; a key it only refused is not.
+fn accepted(result: &AuthResult, rsa: bool, hash: Option<HashAlg>, report: &Report) -> bool {
+    let used = matches!(result, AuthResult::Success | AuthResult::Failure { partial_success: true, .. });
+    if used && rsa && hash.is_none() {
         report.warn(WARNING_SHA1_USER_KEY);
     }
-    Ok(hash)
+    result.success()
 }
 
 /// Whether the server accepted the user.
@@ -93,9 +99,11 @@ pub(super) async fn authenticate<H: Handler>(
     match method {
         Method::Password(password) => Ok(handle.authenticate_password(user, password.as_str()).await?.success()),
         Method::Key(key) => {
-            let hash = rsa_hash(handle, key.algorithm().is_rsa(), report).await?;
+            let rsa = key.algorithm().is_rsa();
+            let hash = rsa_hash(handle, rsa).await?;
             let key = PrivateKeyWithHashAlg::new(Arc::clone(key), hash);
-            Ok(handle.authenticate_publickey(user, key).await?.success())
+            let result = handle.authenticate_publickey(user, key).await?;
+            Ok(accepted(&result, rsa, hash, report))
         }
         Method::Agent(agent) => with_agent(handle, user, agent, report).await,
     }
@@ -114,13 +122,13 @@ async fn with_agent<H: Handler>(
             AgentIdentity::PublicKey { key, .. } => key.algorithm().is_rsa(),
             AgentIdentity::Certificate { certificate, .. } => certificate.algorithm().is_rsa(),
         };
-        let hash = rsa_hash(handle, rsa, report).await?;
+        let hash = rsa_hash(handle, rsa).await?;
         let result = match identity {
             AgentIdentity::PublicKey { key, .. } => handle.authenticate_publickey_with(user, key, hash, agent).await,
             AgentIdentity::Certificate { certificate, .. } => handle.authenticate_certificate_with(user, certificate, hash, agent).await,
         };
         // A key the agent does not sign with ends the attempt, as on the Go host.
-        if result.map_err(|_| russh::Error::NotAuthenticated)?.success() {
+        if accepted(&result.map_err(|_| russh::Error::NotAuthenticated)?, rsa, hash, report) {
             return Ok(true);
         }
     }

@@ -7,15 +7,16 @@ use fugue_platform::errcode::Code;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 
+use super::guard::Offer;
 use super::report::{Failure, Hop, Report, Status, Step};
 use super::{Client, DIAL_TIMEOUT};
 
 /// The most addresses of a name that are tried.
 const MAX_ADDRESSES: usize = 4;
 
-pub(super) trait Duplex: AsyncRead + AsyncWrite + Unpin + Send {}
+pub(super) trait Duplex: AsyncRead + AsyncWrite + Offer + Unpin + Send {}
 
-impl<T: AsyncRead + AsyncWrite + Unpin + Send> Duplex for T {}
+impl<T: AsyncRead + AsyncWrite + Offer + Unpin + Send> Duplex for T {}
 
 pub(super) type Transport = Box<dyn Duplex>;
 

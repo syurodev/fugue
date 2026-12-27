@@ -14,7 +14,8 @@ pub(crate) const WARNING_KEY_FILE_MODE: &str = "key_file_mode_wider_than_0600";
 pub(crate) const WARNING_SHA1_HOST_KEY: &str = "host_key_algorithm_sha1_only";
 /// A host key the owner trusted here, where `known_hosts` has another one for the host.
 pub(crate) const WARNING_KNOWN_HOSTS_DIFFERS: &str = "host_key_differs_from_known_hosts";
-/// An RSA user key that signed with SHA-1: the server did not say that it takes SHA-2.
+/// An RSA user key that the server accepted with a SHA-1 signature: it did not say that it takes
+/// SHA-2.
 pub(crate) const WARNING_SHA1_USER_KEY: &str = "user_key_signature_sha1";
 
 /// One stage of a connection attempt, in the order `Test` reports them.

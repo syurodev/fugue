@@ -55,7 +55,7 @@ impl SshConfigs {
         self.unlocked()?;
         // Begun before the row is read, so that a change after the read is not missed.
         let Some(run) = self.tests.begin(&id) else {
-            return Err(Error::new(Code::SSHForwardLimit, "too many ssh tests are running"));
+            return Err(Error::new(Code::Unavailable, "too many ssh tests are running; wait for one to end"));
         };
         self.load(id.clone(), workspace_id).await?;
         let (events, received) = mpsc::channel(EVENTS);
