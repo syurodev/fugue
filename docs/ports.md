@@ -1784,14 +1784,17 @@ Stricter than the Go host, or different:
 - PostgreSQL: `information_schema.user_mapping_options` is denied as `pg_user_mappings` is, and `SHOW U&"..."`
   of a secret setting as `SHOW` of it.
 
-## `internal/sshconn` and the SSH part of `internal/app` to `core/crates/hostd` (FUG-671, part 1)
+## `internal/sshconn` and the SSH part of `internal/app` to `core/crates/hostd` (FUG-671)
 
 The configurations: `List`, `Get`, `Save`, `Delete`, `Duplicate`, `ImportCandidates`, `ProvideSecret` and the
 `ssh` topic, over the same rows, sealed records and secrets (`cmd/fugue/contract_rust_ssh*_test.go`). It lives in
 `hostd/src/services/ssh`, not in a crate of its own; Database uses it through the host.
 
-Not served: `Test` and `TrustHostKey` answer `unimplemented` until part 2 brings the client. So a configuration
-made on `fugue-hostd` has no trusted host key until it was tested on the Go host; one made there keeps its keys.
+`Test`, `TrustHostKey` and the forwards of Database are part 2: the client is `russh` 0.66.2 in `ssh/client`
+(connect, host key, authentication, jump, keepalive; `session` and `direct-tcpip` channels only), the forwards in
+`ssh/tunnel`. Host key algorithms are offered in the order of the Go host, so that a server with several keys shows
+both hosts the same one and a key trusted by one host holds on the other. Only `TrustHostKey` passes an unknown or
+changed host key, for that one key.
 
 Differences:
 
@@ -1829,3 +1832,42 @@ Differences:
   A later save of the same configuration with a secret writes over a record that a failed commit left; a new
   configuration gets a new id, so its record stays.
 - The `ssh` event of a change is published by the change, so it is not lost when the caller goes away.
+
+What the library does not do as `golang.org/x/crypto/ssh` does (approved with it):
+
+- Of the old encrypted PEM key formats it opens only RSA with AES-128-CBC. The others are refused as
+  `ssh.key_file_invalid` with a message that names `ssh-keygen -p`; a `Test` result carries only the code.
+- No DSA host or user keys.
+- The host key is checked at the first key exchange of a connection, not at a later one.
+- A forwarded connection whose local reader takes nothing holds up every other connection of the same client once
+  the 32 messages of its channel are full. After 20 seconds that connection alone is closed. The Go host lets only
+  the unread one wait.
+- A channel that the server opens toward the client is accepted by the library unless refused: each kind is
+  refused here (a session, a forwarded port or socket, the agent, X11), as the Go client does.
+- TODO(FUG-671): move to 0.67.x once it has been out some weeks; it checks the host key again on a re-key.
+
+Other differences of the client and the forwards:
+
+- A forwarded channel that the server never answers counts against the 256 connections of its configuration
+  until the client ends. The Go host stops counting it after the 15 seconds of the open.
+- At most 4 addresses of a host name are tried, within the one 15 second deadline, and at most 64 identities of
+  an ssh-agent.
+- At most 4 `Test` calls run at once in the host; another is refused with `unavailable` and "too many ssh tests are
+  running". The Go host has no bound, so no code of it names this limit.
+- A secret held in memory (provided, or kept until a restart) is taken only for what it was given for: the
+  authentication method, and for a password the host, port, user and jump, for a passphrase the key file. A `Delete`
+  and a `Save` that changes what a client is made from end the `Test` calls that use the configuration.
+- A write of which the server takes nothing for 90 seconds ends the connection; keepalives do not run while it
+  waits. A waiting write is offered to the socket every 5 seconds, so that a server which reads slowly but steadily
+  counts as taking it. Keepalives still apply, and a server that reports its window rarely can still be ended.
+  Through a jump, what counts for the target's connection is a window update of the jump's server.
+- An accept that fails is tried again after 100 ms; the forward and its connections stay.
+- A `@cert-authority` line of `known_hosts` is no host key: no certificate is offered. The Go host compares a
+  server's plain key with it.
+- When `known_hosts` has only key types that the server does not have, the server's key is still asked for and is
+  reported as changed. The Go host fails the handshake.
+- Two warnings the Go host does not have: `host_key_differs_from_known_hosts` (a key trusted here passed where
+  `known_hosts` has another) and `user_key_signature_sha1` (the server accepted an RSA user key with an `ssh-rsa`
+  signature, because it did not say that it takes SHA-2; a key it refused is not said).
+- A forward is a port on 127.0.0.1, as on the Go host: every user of the machine can connect to it while it is
+  open, not only processes of the user. What is behind it asks for its own credentials.

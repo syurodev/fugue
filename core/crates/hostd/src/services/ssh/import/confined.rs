@@ -146,3 +146,33 @@ impl Root {
         Ok(Some(names))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+
+    use rustix::io::Errno;
+
+    use super::{Kind, Root, MAX_DEPTH};
+
+    struct Dir(PathBuf);
+
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_walk_holds_a_bounded_number_of_directories() {
+        let dir = Dir(std::env::temp_dir().join(format!("fugue-ssh-depth-{}", std::process::id())));
+        let deepest = vec!["d"; MAX_DEPTH + 2].join("/");
+        fs::create_dir_all(dir.0.join(&deepest)).unwrap();
+        let root = Root::open(&dir.0).unwrap();
+        let within = vec!["d"; MAX_DEPTH + 1].join("/");
+        assert_eq!(root.stat(within.as_bytes()).unwrap(), Kind::Directory);
+        let beyond = root.stat(deepest.as_bytes()).unwrap_err();
+        assert_eq!(beyond.raw_os_error(), Some(Errno::NAMETOOLONG.raw_os_error()));
+    }
+}

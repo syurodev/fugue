@@ -8,8 +8,11 @@ use std::time::Duration;
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
 use fugue_proto::generated::fugue::ssh::v1 as pb;
-use fugue_rpc::{CallContext, RpcError, RpcResult, RpcRouter};
+use fugue_rpc::{BoxEventStream, CallContext, RpcError, RpcResult, RpcRouter};
+use futures::stream;
 
+use super::check::{Progress, Tested};
+use super::client::{Hop, Status, Step, StepEvent};
 use super::import::Imported;
 use super::model::{Auth, Config, Draft, SaveMode, Scope, ScopeKind};
 use super::remove::Deleted;
@@ -19,6 +22,8 @@ use crate::services::Core;
 use crate::state::ClientKind;
 
 const SERVICE: &str = "fugue.ssh.v1.SshConfigService";
+/// Room for a step with every fingerprint of a large `known_hosts`.
+const TEST_SEND_MAX_BYTES: usize = 8 << 20;
 
 /// An error of the service under the name of the operation: the Go host sends that name and keeps
 /// the cause to itself (`sshErr`).
@@ -95,7 +100,77 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, ssh: &Arc<SshConfigs>)
         ssh.provide_secret(req.id, req.workspace_id, secret).await.map_err(refused("provide ssh secret"))?;
         Ok(pb::ProvideSecretResponse::default())
     });
-    router
+    method!(router, core, ssh, "TrustHostKey", |ssh, req: pb::TrustHostKeyRequest| {
+        let trusted = ssh.trust_host_key(req.id, req.workspace_id, req.fingerprint).await;
+        let config = trusted.map_err(refused("trust ssh host key"))?;
+        let mut response = pb::TrustHostKeyResponse::default();
+        *response.config.get_or_insert_default() = wire(config);
+        Ok(response)
+    });
+    test_route(router, core, ssh)
+}
+
+fn test_route(router: RpcRouter, core: &Arc<Core>, ssh: &Arc<SshConfigs>) -> RpcRouter {
+    let (core, ssh) = (Arc::clone(core), Arc::clone(ssh));
+    router.route_server_stream(SERVICE, "Test", TEST_SEND_MAX_BYTES, move |ctx, req: pb::TestRequest| {
+        let (core, ssh) = (Arc::clone(&core), Arc::clone(&ssh));
+        async move {
+            caller(&core, &ctx)?;
+            let tested = ssh.test(req.id, req.workspace_id).await.map_err(refused("test ssh configuration"))?;
+            Ok(progress(tested))
+        }
+    })
+}
+
+/// The stream of a test ends with its result.
+fn progress(tested: Tested) -> BoxEventStream<pb::TestResponse> {
+    Box::pin(stream::unfold(Some(tested), |tested| async move {
+        let mut tested = tested?;
+        let message = tested.recv().await?;
+        let (event, rest) = match message {
+            Ok(Progress::Step(step)) => (pb::test_response::Event::Step(Box::new(wire_step(step))), Some(tested)),
+            Ok(Progress::Done { ok, failed, warnings }) => {
+                let warnings = warnings.into_iter().map(str::to_owned).collect();
+                let mut result = pb::SshTestResult { ok, warnings, ..Default::default() };
+                if let Some(failed) = failed {
+                    *result.failed.get_or_insert_default() = wire_step(failed);
+                }
+                (pb::test_response::Event::Result(Box::new(result)), None)
+            }
+            Err(error) => return Some((Err(refused("test ssh configuration")(error)), None)),
+        };
+        Some((Ok(pb::TestResponse { event: Some(event), ..Default::default() }), rest))
+    }))
+}
+
+fn wire_step(event: StepEvent) -> pb::SshTestStep {
+    let step = match event.step {
+        Step::Dns => pb::SshStep::SSH_STEP_DNS,
+        Step::Tcp => pb::SshStep::SSH_STEP_TCP,
+        Step::Handshake => pb::SshStep::SSH_STEP_HANDSHAKE,
+        Step::HostKey => pb::SshStep::SSH_STEP_HOST_KEY,
+        Step::Auth => pb::SshStep::SSH_STEP_AUTH,
+        Step::Jump => pb::SshStep::SSH_STEP_JUMP,
+        Step::Channel => pb::SshStep::SSH_STEP_CHANNEL,
+    };
+    let hop = match event.hop {
+        Hop::Target => pb::SshHop::SSH_HOP_TARGET,
+        Hop::Jump => pb::SshHop::SSH_HOP_JUMP,
+    };
+    let status = match event.status {
+        Status::Running => pb::SshStepStatus::SSH_STEP_STATUS_RUNNING,
+        Status::Ok => pb::SshStepStatus::SSH_STEP_STATUS_OK,
+        Status::Failed => pb::SshStepStatus::SSH_STEP_STATUS_FAILED,
+    };
+    pb::SshTestStep {
+        step: step.into(),
+        hop: hop.into(),
+        status: status.into(),
+        error_code: event.code.map(|code| code.to_string()).unwrap_or_default(),
+        fingerprint: event.fingerprint,
+        known_fingerprints: event.known,
+        ..Default::default()
+    }
 }
 
 fn draft(config: pb::SshConfig) -> Result<Draft, Error> {

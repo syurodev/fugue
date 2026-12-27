@@ -1,17 +1,23 @@
 //! `fugue.ssh.v1.SshConfigService` over the same rows, records and secrets as the Go host's
-//! `internal/sshconn` (ssh.mdx). This is the write path of SSH configurations. Secrets go to the
-//! secret store or stay in memory by save mode; no answer, log or event carries one. Nothing
-//! read from the user's SSH files is ever executed.
+//! `internal/sshconn` (ssh.mdx): the configurations, the test of one, the trust of a host key and
+//! the forwards other modules open through them. Secrets go to the secret store or stay in memory
+//! by save mode; no answer, log or event carries one. Nothing read from the user's SSH files is
+//! ever executed.
 //!
 //! The service trusts its caller: `rpc` lets only the app client in.
 
+mod check;
+mod client;
+mod connect;
 mod held;
 mod import;
 mod model;
 mod remove;
 mod rpc;
+mod running;
 mod save;
 mod store;
+mod tunnel;
 
 #[cfg(test)]
 #[path = "tests/mod.rs"]
@@ -20,7 +26,7 @@ mod tests;
 use std::ffi::OsString;
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use fugue_platform::clock::{Clock, SystemClock};
 use fugue_platform::errcode::{Code, Error};
@@ -29,11 +35,14 @@ use fugue_platform::redact::Secret;
 use fugue_secretstore::SecretStore;
 use fugue_storage::Store;
 use fugue_vault::{LockGuardId, Snapshot, State, Vault};
+use tokio_util::sync::CancellationToken;
 
-use self::held::Held;
+use self::held::{Held, Purpose};
 use self::import::Imported;
 use self::model::{invalid, Auth, Config, SaveMode, Scope, MAX_SECRET_BYTES};
+use self::running::Tests;
 use self::store::Body;
+use self::tunnel::Tunnels;
 use super::transcript::Masker;
 use crate::config::LogLevel;
 use crate::events::{Event, EventHub};
@@ -55,6 +64,8 @@ pub(crate) struct Ports {
     pub(crate) home: PathBuf,
     /// The local account name, for `%u`.
     pub(crate) user: String,
+    /// The socket of the user's ssh-agent; empty is none.
+    pub(crate) agent_socket: PathBuf,
 }
 
 impl Ports {
@@ -79,6 +90,7 @@ impl Ports {
             clock,
             home: value("HOME").into(),
             user: value("USER").to_string_lossy().into_owned(),
+            agent_socket: value("SSH_AUTH_SOCK").into(),
         }
     }
 }
@@ -100,33 +112,63 @@ pub(crate) struct SshConfigs {
     ids: Arc<dyn IdGenerator>,
     home: PathBuf,
     user: String,
+    agent_socket: PathBuf,
     held: Arc<Held>,
+    tunnels: Arc<Tunnels>,
+    /// Cancelled, and replaced, by each vault lock.
+    locked: Arc<Mutex<CancellationToken>>,
     /// One change at a time: the checks of a change hold while it is made.
     writes: tokio::sync::Mutex<()>,
+    /// The tests that run.
+    tests: Arc<Tests>,
     guard: LockGuardId,
 }
 
 impl Drop for SshConfigs {
     fn drop(&mut self) {
         self.vault.remove_lock_guard(self.guard);
+        self.locked.lock().unwrap_or_else(PoisonError::into_inner).cancel();
+        self.tunnels.stop_all();
         self.held.clear();
     }
 }
 
 /// The service, with its topic registered and its lock guard in place. Called once, at start.
 pub(crate) fn open(ports: Ports) -> Result<Arc<SshConfigs>, Error> {
-    let Ports { store, vault, hub, logger, mask, clock, ids, home, user } = ports;
+    let Ports { store, vault, hub, logger, mask, clock, ids, home, user, agent_socket } = ports;
     hub.register_app_only(TOPIC, crate::events::DEFAULT_RING_CAP, || Ok(b"{}".to_vec()))?;
-    let held = Arc::new(Held::default());
-    let dropped = Arc::clone(&held);
+    let (held, tunnels) = (Arc::new(Held::default()), Arc::new(Tunnels::default()));
+    let locked = Arc::new(Mutex::new(CancellationToken::new()));
+    let (dropped, closed, cancelled) = (Arc::clone(&held), Arc::clone(&tunnels), Arc::clone(&locked));
     let guard = vault.register_lock_guard(move |snapshot| {
         if snapshot.state != State::Unlocked {
             dropped.clear();
+            // Both only cancel: a guard must not wait for anything.
+            std::mem::take(&mut *cancelled.lock().unwrap_or_else(PoisonError::into_inner)).cancel();
+            closed.stop_all();
         }
     });
     let secrets = SecretStore::new(Arc::clone(&store), vault.clone(), Arc::clone(&clock), Arc::clone(&ids));
     let writes = tokio::sync::Mutex::new(());
-    Ok(Arc::new(SshConfigs { store, vault, secrets, hub, logger, mask, clock, ids, home, user, held, writes, guard }))
+    Ok(Arc::new(SshConfigs {
+        store,
+        vault,
+        secrets,
+        hub,
+        logger,
+        mask,
+        clock,
+        ids,
+        home,
+        user,
+        agent_socket,
+        held,
+        tunnels,
+        locked,
+        writes,
+        tests: Arc::default(),
+        guard,
+    }))
 }
 
 /// Runs a change to its end even when its caller stops waiting: it must not stop between the
@@ -225,7 +267,7 @@ impl SshConfigs {
         }
         // A lock waits for this, so it cannot leave the secret behind.
         self.vault.with_unlocked(&epoch, || {
-            self.held.provide(&config.id, secret);
+            self.held.provide(&config.id, Purpose::of(&config), secret);
             Ok(())
         })
     }
