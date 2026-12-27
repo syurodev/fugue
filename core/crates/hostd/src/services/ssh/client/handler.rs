@@ -39,10 +39,14 @@ impl Handler for Callbacks {
         self.report.step(Step::HostKey, self.hop, Status::Running);
         // No certificate was asked for.
         let PublicKeyOrCertificate::PublicKey { key, .. } = presented else { return Ok(false) };
-        if let Err(failure) = self.check.verify(&self.host, self.port, key) {
-            let failure = self.report.fail(failure);
-            self.verdict.lock().unwrap_or_else(PoisonError::into_inner).refused = Some(failure);
-            return Ok(false);
+        match self.check.verify(&self.host, self.port, key) {
+            Ok(Some(warning)) => self.report.warn(warning),
+            Ok(None) => {}
+            Err(failure) => {
+                let failure = self.report.fail(failure);
+                self.verdict.lock().unwrap_or_else(PoisonError::into_inner).refused = Some(failure);
+                return Ok(false);
+            }
         }
         self.report.step(Step::HostKey, self.hop, Status::Ok);
         self.report.step(Step::Auth, self.hop, Status::Running);

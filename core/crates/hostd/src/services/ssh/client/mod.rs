@@ -28,7 +28,7 @@ use tokio_util::sync::CancellationToken;
 pub(crate) use hostkey::fingerprint;
 pub(crate) use report::{Failure, Hop, Report, Status, Step, StepEvent};
 #[cfg(test)]
-pub(crate) use report::{WARNING_KEY_FILE_MODE, WARNING_SHA1_HOST_KEY};
+pub(crate) use report::{WARNING_KEY_FILE_MODE, WARNING_KNOWN_HOSTS_DIFFERS, WARNING_SHA1_HOST_KEY, WARNING_SHA1_USER_KEY};
 
 /// Bounds name resolution with the TCP connect, the handshake with authentication, and a channel.
 pub(crate) const DIAL_TIMEOUT: Duration = Duration::from_secs(15);
@@ -178,7 +178,7 @@ async fn handshake(
     let transport = guard::Guarded::new(transport, stop.clone());
     let attempt = async {
         let mut handle = russh::client::connect_stream(config, transport, callbacks).await?;
-        let accepted = auth::authenticate(&mut handle, user, method).await?;
+        let accepted = auth::authenticate(&mut handle, user, method, report).await?;
         Ok::<_, russh::Error>((handle, accepted))
     };
     let outcome = tokio::time::timeout(DIAL_TIMEOUT, attempt).await;

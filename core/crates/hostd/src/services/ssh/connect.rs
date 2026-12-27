@@ -10,14 +10,15 @@ use fugue_secretstore::Owner;
 use futures::FutureExt;
 
 use super::client::{Client, Credential, Env, Failure, Hop, Report, Server};
+use super::held::Purpose;
 use super::model::{invalid, validate_host, validate_port, Auth, Config, SaveMode};
 use super::store::{self, Body};
 use super::tunnel::{Connect, Forward};
 use super::SshConfigs;
 
-/// The secrets of `NEVER` configurations that one client was given, so that its one reconnect
-/// does not ask again. They are wiped with their last owner.
-pub(super) type Kept = Arc<Mutex<HashMap<String, Secret<Vec<u8>>>>>;
+/// The secrets of `NEVER` configurations that one client was given, each with what it was given
+/// for, so that its one reconnect does not ask again. They are wiped with their last owner.
+pub(super) type Kept = Arc<Mutex<HashMap<String, (Purpose, Secret<Vec<u8>>)>>>;
 
 /// Why there is no client.
 pub(super) enum Attempt {
@@ -50,15 +51,17 @@ impl Attempt {
 
 impl SshConfigs {
     /// Any configuration by id, whatever its scope: the caller has checked what it may use.
-    async fn load_any(&self, id: String) -> Result<(Config, Body), Error> {
+    pub(super) async fn load_any(&self, id: String) -> Result<(Config, Body), Error> {
         self.unlocked()?;
         let vault = self.vault.clone();
         self.store.call(move |conn| store::load(conn, &id)?.open(&vault)).await
     }
 
-    /// The passphrase or password of a configuration, from where its save mode keeps it.
+    /// The passphrase or password of a configuration, from where its save mode keeps it. One held
+    /// in memory serves only what it was given for.
     async fn secret(&self, config: &Config, body: &Body, kept: &Kept) -> Result<Option<Secret<Vec<u8>>>, Error> {
         let kept = || kept.lock().unwrap_or_else(PoisonError::into_inner);
+        let purpose = Purpose::of(config);
         Ok(match config.save_mode {
             SaveMode::Forever if body.secret_ref.is_empty() => None,
             SaveMode::Forever => {
@@ -66,13 +69,13 @@ impl SshConfigs {
                 // Only the code: the cause is another part's text.
                 Some(value.map_err(|e| Error::new(e.code(), "read ssh secret failed"))?)
             }
-            SaveMode::UntilRestart => self.held.kept_secret(&config.id),
-            SaveMode::Never => match self.held.take(&config.id) {
+            SaveMode::UntilRestart => self.held.kept_secret(&config.id, &purpose),
+            SaveMode::Never => match self.held.take(&config.id, &purpose) {
                 Some(value) => {
-                    kept().insert(config.id.clone(), value.clone());
+                    kept().insert(config.id.clone(), (purpose, value.clone()));
                     Some(value)
                 }
-                None => kept().get(&config.id).cloned(),
+                None => kept().get(&config.id).filter(|(given, _)| *given == purpose).map(|(_, value)| value.clone()),
             },
         })
     }

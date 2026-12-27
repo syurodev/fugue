@@ -1,10 +1,13 @@
 //! The service over a real store and vault in a directory of the test, with a clock that the
 //! test moves. No server, key or SSH file of this machine is used.
 
+mod binding;
 mod bounds;
 mod changes;
 mod connect;
+mod hostkeys;
 mod import;
+mod links;
 mod operations;
 mod secrets;
 mod server;

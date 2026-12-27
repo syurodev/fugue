@@ -9,7 +9,7 @@ use russh::keys::ssh_key::{Algorithm, EcdsaCurve, HashAlg, PublicKey};
 
 use super::file;
 use super::knownhosts::{KnownHosts, Verdict};
-use super::report::{Failure, Hop, Step};
+use super::report::{Failure, Hop, Step, WARNING_KNOWN_HOSTS_DIFFERS};
 
 /// The largest `known_hosts` that is read.
 const MAX_KNOWN_HOSTS_BYTES: u64 = 4 * 1024 * 1024;
@@ -64,9 +64,10 @@ impl HostCheck {
         Ok(Self { known, trusted, hop })
     }
 
-    /// The host key algorithms to offer (SSH-15): the types on file for the host when nothing was
-    /// trusted here, as OpenSSH does to avoid a false mismatch with a server of several keys,
-    /// otherwise all. `ssh-rsa` (SHA-1) is offered only with `allow_sha1`.
+    /// The host key algorithms to offer (SSH-15). When nothing was trusted here the types on file
+    /// for the host come first, as OpenSSH does to avoid a false mismatch with a server of several
+    /// keys. The others follow, so that a server with none of those types shows its key and is
+    /// reported as changed. `ssh-rsa` (SHA-1) is offered only with `allow_sha1`.
     pub(super) fn algorithms(&self, host: &str, port: u16, allow_sha1: bool) -> Vec<Algorithm> {
         let mut offered = Vec::new();
         if let (Some(known), true) = (&self.known, self.trusted.is_empty()) {
@@ -82,8 +83,10 @@ impl HostCheck {
                 }
             }
         }
-        if offered.is_empty() {
-            offered = ALGORITHMS.to_vec();
+        for algorithm in ALGORITHMS {
+            if !offered.contains(&algorithm) {
+                offered.push(algorithm);
+            }
         }
         if allow_sha1 {
             offered.push(Algorithm::Rsa { hash: None });
@@ -91,11 +94,13 @@ impl HostCheck {
         offered
     }
 
-    pub(super) fn verify(&self, host: &str, port: u16, key: &PublicKey) -> Result<(), Failure> {
+    /// Whether the key is acceptable. `Ok` carries the warning of a trusted key that
+    /// `known_hosts` has another key in place of.
+    pub(super) fn verify(&self, host: &str, port: u16, key: &PublicKey) -> Result<Option<&'static str>, Failure> {
         let presented = fingerprint(key);
         let verdict = self.known.as_ref().map(|known| known.check(host, port, key));
-        let mut on_file = match verdict {
-            Some(Verdict::Match) => return Ok(()),
+        let mut on_file: Vec<String> = match verdict {
+            Some(Verdict::Match) => return Ok(None),
             // Never trustable, not even after a Trust.
             Some(Verdict::Revoked) => {
                 let message = "the server's host key is revoked in known_hosts";
@@ -107,7 +112,7 @@ impl HostCheck {
             None => Vec::new(),
         };
         if self.trusted.contains(&presented) {
-            return Ok(());
+            return Ok((!on_file.is_empty()).then_some(WARNING_KNOWN_HOSTS_DIFFERS));
         }
         // A host with a key on file, there or here, that now shows another one has changed.
         on_file.extend(self.trusted.iter().cloned());

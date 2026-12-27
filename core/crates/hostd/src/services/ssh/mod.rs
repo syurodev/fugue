@@ -14,6 +14,7 @@ mod import;
 mod model;
 mod remove;
 mod rpc;
+mod running;
 mod save;
 mod store;
 mod tunnel;
@@ -34,12 +35,12 @@ use fugue_platform::redact::Secret;
 use fugue_secretstore::SecretStore;
 use fugue_storage::Store;
 use fugue_vault::{LockGuardId, Snapshot, State, Vault};
-use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
-use self::held::Held;
+use self::held::{Held, Purpose};
 use self::import::Imported;
 use self::model::{invalid, Auth, Config, SaveMode, Scope, MAX_SECRET_BYTES};
+use self::running::Tests;
 use self::store::Body;
 use self::tunnel::Tunnels;
 use super::transcript::Masker;
@@ -118,8 +119,8 @@ pub(crate) struct SshConfigs {
     locked: Arc<Mutex<CancellationToken>>,
     /// One change at a time: the checks of a change hold while it is made.
     writes: tokio::sync::Mutex<()>,
-    /// One permit for each test that runs.
-    tests: Arc<Semaphore>,
+    /// The tests that run.
+    tests: Arc<Tests>,
     guard: LockGuardId,
 }
 
@@ -165,7 +166,7 @@ pub(crate) fn open(ports: Ports) -> Result<Arc<SshConfigs>, Error> {
         tunnels,
         locked,
         writes,
-        tests: Arc::new(Semaphore::new(check::MAX_TESTS)),
+        tests: Arc::default(),
         guard,
     }))
 }
@@ -266,7 +267,7 @@ impl SshConfigs {
         }
         // A lock waits for this, so it cannot leave the secret behind.
         self.vault.with_unlocked(&epoch, || {
-            self.held.provide(&config.id, secret);
+            self.held.provide(&config.id, Purpose::of(&config), secret);
             Ok(())
         })
     }

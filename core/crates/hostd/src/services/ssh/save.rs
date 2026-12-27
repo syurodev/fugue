@@ -10,6 +10,7 @@ use fugue_secretstore::{Owner, Scope as SecretScope};
 use fugue_storage::db_error;
 use fugue_vault::Snapshot;
 
+use super::held::Purpose;
 use super::model::{invalid, normalize, Auth, Config, Draft, SaveMode, ScopeKind, MAX_CONFIGS, MAX_SECRET_BYTES};
 use super::store::{self, Body};
 use super::SshConfigs;
@@ -34,12 +35,7 @@ struct Plan {
 /// server the owner did not give it for. The Go host keeps it. A passphrase opens a file and goes to
 /// no server, so a new address keeps it.
 pub(super) fn outdated(old: &Body, new: &Config) -> bool {
-    old.auth != new.auth
-        || match new.auth {
-            Auth::Password => (&old.host, old.port, &old.user, &old.proxy_jump_id) != (&new.host, new.port, &new.user, &new.proxy_jump_id),
-            Auth::KeyFile => old.key_path != new.key_path,
-            Auth::Agent => false,
-        }
+    Purpose::of_row(old) != Purpose::of(new)
 }
 
 fn plan(config: &Config, secret: Secret<Vec<u8>>, clear: bool, previous: Option<&Body>) -> Result<Plan, Error> {
@@ -133,7 +129,7 @@ impl SshConfigs {
         if let Some(value) = plan.keep {
             // A lock and unlock since the save began drops it: the guard ran before it was here.
             let kept = self.vault.with_unlocked(&epoch, || {
-                self.held.keep(&config.id, value);
+                self.held.keep(&config.id, Purpose::of(&config), value);
                 Ok(())
             });
             if kept.is_err() {
@@ -143,9 +139,10 @@ impl SshConfigs {
         if !plan.delete_ref.is_empty() && plan.delete_ref != plan.secret_ref {
             self.delete_secret(&plan.delete_ref).await;
         }
-        // An open client was made from the old values.
+        // An open client, and a test that runs, were made from the old values.
         if previous.is_some_and(|previous| secret_changed || connection_changed(&previous, &body)) {
             self.tunnels.stop_using(&config.id);
+            self.tests.stop_using(&config.id);
         }
         config = self.with_secret(config, &body);
         // Here, and not by the caller, who may have gone.

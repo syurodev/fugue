@@ -223,7 +223,10 @@ impl KnownHosts {
         }
         let hosts = text(hosts)?;
         let hosts = if hosts.starts_with('|') { hashed(hosts)? } else { patterns(hosts)? };
-        self.lines.push(Line { hosts, key, certificate });
+        // The key of a certificate authority is no host's key, and no certificate is offered.
+        if !authority {
+            self.lines.push(Line { hosts, key, certificate });
+        }
         Ok(())
     }
 
@@ -251,7 +254,50 @@ impl KnownHosts {
 
 #[cfg(test)]
 mod tests {
-    use super::wildcard;
+    use russh::keys::ssh_key::{Certificate, PublicKey};
+
+    use super::{wildcard, KnownHosts, Verdict};
+
+    const CA: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOPD1pCiS1IhPtb28o/oXQYNwQNEWbR9mDLEIri7ZuvA";
+    const HOST: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIP87J52O2V9mG3AB/CGWn757koFWyH37pw8Hxf4nu5Zq";
+    const CERTIFICATE: &str = "ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAAAIDSiPB9SG20yXlGb3zUgN4yZ4CxtPJNQKf1StyawvkSTAAAAIP87J52O2V9mG3AB/CGWn757koFWyH37pw8Hxf4nu5ZqAAAAAAAAAAAAAAACAAAAAmlkAAAACAAAAARob3N0AAAAAAAAAAD//////////wAAAAAAAAAAAAAAAAAAADMAAAALc3NoLWVkMjU1MTkAAAAg48PWkKJLUiE+1vbyj+hdBg3BA0RZtH2YMsQiuLtm68AAAABTAAAAC3NzaC1lZDI1NTE5AAAAQKQ5mIFAv2t/7FJ8tla4M/PjYJj/UyKqvZvzWw0TaY8NQtI6WszGPm2fYPhVeaVWJf7jmSMHoinqNAc0dZ6lcAk=";
+
+    fn key(line: &str) -> PublicKey {
+        PublicKey::from_openssh(line).unwrap()
+    }
+
+    fn matches(file: &str, host: &str, port: u16) -> bool {
+        let known = KnownHosts::parse(file.as_bytes()).unwrap();
+        matches!(known.check(host, port, &key(HOST)), Verdict::Match)
+    }
+
+    #[test]
+    fn a_negated_name_takes_the_whole_line_away() {
+        let file = format!("!db.example,*.example {HOST}");
+        assert!(matches(&file, "web.example", 22));
+        assert!(!matches(&file, "db.example", 22));
+    }
+
+    #[test]
+    fn a_line_holds_for_its_port_only() {
+        let plain = format!("db {HOST}");
+        assert!(matches(&plain, "db", 22) && !matches(&plain, "db", 2222));
+        let other = format!("[db]:2222 {HOST}");
+        assert!(matches(&other, "db", 2222) && !matches(&other, "db", 22));
+    }
+
+    #[test]
+    fn a_certificate_authority_is_no_key_of_a_host() {
+        let known = KnownHosts::parse(format!("@cert-authority * {CA}").as_bytes()).unwrap();
+        assert!(matches!(known.check("db", 22, &key(CA)), Verdict::Other(keys) if keys.is_empty()));
+        assert_eq!(known.on_file("db", 22).count(), 0);
+    }
+
+    #[test]
+    fn a_certificate_line_never_equals_the_plain_key_of_its_server() {
+        assert_eq!(Certificate::from_openssh(CERTIFICATE).unwrap().public_key(), key(HOST).key_data());
+        assert!(!matches(&format!("db {CERTIFICATE}"), "db", 22));
+    }
 
     #[test]
     fn a_pattern_matches_what_go_matches() {

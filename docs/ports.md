@@ -1726,7 +1726,7 @@ What the library does not do as `golang.org/x/crypto/ssh` does (approved with it
   the unread one wait.
 - A channel that the server opens toward the client is accepted by the library unless refused: each kind is
   refused here (a session, a forwarded port or socket, the agent, X11), as the Go client does.
-- TODO(FUG-671): move to 0.67.x once it has been out some weeks.
+- TODO(FUG-671): move to 0.67.x once it has been out some weeks; it checks the host key again on a re-key.
 
 Other differences of the client and the forwards:
 
@@ -1736,3 +1736,17 @@ Other differences of the client and the forwards:
   an ssh-agent.
 - At most 4 `Test` calls run at once in the host; another is refused with `resource_exhausted`
   (`ssh.forward_limit`, the limit code of the module). The Go host has no bound.
+- A secret held in memory (provided, or kept until a restart) is taken only for what it was given for: the
+  authentication method, and for a password the host, port, user and jump, for a passphrase the key file. A `Delete`
+  and a `Save` that changes what a client is made from end the `Test` calls that use the configuration.
+- A write that the server does not take for 90 seconds ends the connection; keepalives do not run while it waits.
+- An accept that fails is tried again after 100 ms; the forward and its connections stay.
+- A `@cert-authority` line of `known_hosts` is no host key: no certificate is offered. The Go host compares a
+  server's plain key with it.
+- When `known_hosts` has only key types that the server does not have, the server's key is still asked for and is
+  reported as changed. The Go host fails the handshake.
+- Two warnings the Go host does not have: `host_key_differs_from_known_hosts` (a key trusted here passed where
+  `known_hosts` has another) and `user_key_signature_sha1` (an RSA user key signed `ssh-rsa`, because the server
+  did not say that it takes SHA-2).
+- A forward is a port on 127.0.0.1, as on the Go host: every user of the machine can connect to it while it is
+  open, not only processes of the user. What is behind it asks for its own credentials.

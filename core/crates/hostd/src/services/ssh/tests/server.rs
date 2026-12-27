@@ -8,8 +8,10 @@ use russh::keys::ssh_key::private::{Ed25519Keypair, KeypairData};
 use russh::keys::{Algorithm, PrivateKey, PublicKey};
 use russh::server::{self, Auth, Msg, Session, VerifiedPublicKey};
 use russh::{Channel, ChannelOpenFailure, Disconnect, Preferred};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
 use super::super::client::fingerprint;
@@ -32,6 +34,8 @@ pub(super) struct Seen {
     pub(super) sessions: Mutex<Vec<server::Handle>>,
     /// Refuse every `session` channel.
     pub(super) no_sessions: AtomicBool,
+    /// The passwords a user tried to authenticate with.
+    pub(super) passwords: Mutex<Vec<String>>,
     /// The public keys a user tried to authenticate with.
     pub(super) keys_tried: AtomicU64,
 }
@@ -45,6 +49,7 @@ impl server::Handler for Connection {
     type Error = russh::Error;
 
     async fn auth_password(&mut self, user: &str, password: &str) -> Result<Auth, Self::Error> {
+        self.seen.passwords.lock().unwrap().push(password.to_owned());
         Ok(if user == USER && password == PASSWORD { Auth::Accept } else { Auth::reject() })
     }
 
@@ -217,4 +222,67 @@ pub(super) async fn echo() -> u16 {
         }
     });
     port
+}
+
+/// What a [`Relay`] does with the bytes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Flow {
+    /// Connections are taken and nothing passes yet.
+    Held,
+    Passing,
+    /// What the client sends is not read any more.
+    Unread,
+    /// What either side sends is read and dropped.
+    Lost,
+}
+
+/// A port in front of a server, between whose two sides a test decides what passes.
+pub(super) struct Relay {
+    pub(super) port: u16,
+    pub(super) flow: watch::Sender<Flow>,
+    /// The connections it took.
+    pub(super) taken: watch::Receiver<u32>,
+}
+
+/// Copies while the flow lets it.
+async fn pass(mut from: OwnedReadHalf, mut to: OwnedWriteHalf, mut flow: watch::Receiver<Flow>, unread: bool) {
+    let mut buffer = [0; 16 * 1024];
+    loop {
+        if flow.wait_for(|flow| *flow != Flow::Held && !(unread && *flow == Flow::Unread)).await.is_err() {
+            return;
+        }
+        let Ok(read @ 1..) = from.read(&mut buffer).await else { return };
+        if *flow.borrow() != Flow::Lost && to.write_all(&buffer[..read]).await.is_err() {
+            return;
+        }
+    }
+}
+
+pub(super) async fn relay(target: u16, first: Flow) -> Relay {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (flow, watched) = watch::channel(first);
+    let (count, taken) = watch::channel(0);
+    tokio::spawn(async move {
+        while let Ok((near, _)) = listener.accept().await {
+            count.send_modify(|n| *n += 1);
+            let mut flow = watched.clone();
+            tokio::spawn(async move {
+                if flow.wait_for(|flow| *flow != Flow::Held).await.is_err() {
+                    return;
+                }
+                let Ok(far) = TcpStream::connect(("127.0.0.1", target)).await else { return };
+                let ((from_client, to_client), (from_server, to_server)) = (near.into_split(), far.into_split());
+                tokio::join!(pass(from_client, to_server, flow.clone(), true), pass(from_server, to_client, flow, false));
+            });
+        }
+    });
+    Relay { port, flow, taken }
+}
+
+impl Relay {
+    /// Waits until a connection was taken.
+    pub(super) async fn reached(&mut self) {
+        self.taken.wait_for(|taken| *taken > 0).await.unwrap();
+    }
 }

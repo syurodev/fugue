@@ -9,7 +9,7 @@ use russh::keys::ssh_key::LineEnding;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixListener;
 
-use super::super::check::Progress;
+use super::super::check::{Progress, Tested};
 use super::super::client::{Hop, Status, Step, StepEvent, WARNING_KEY_FILE_MODE, WARNING_SHA1_HOST_KEY};
 use super::server::{ed25519, Fake, Options, PASSWORD as REMOTE_PASSWORD, USER};
 use super::*;
@@ -31,17 +31,21 @@ impl Outcome {
     }
 }
 
+/// Reads a running test to its result.
+pub(super) async fn outcome(mut tested: Tested) -> Outcome {
+    let mut events = Vec::new();
+    while let Some(message) = tested.recv().await {
+        match message.unwrap() {
+            Progress::Step(event) => events.push(event),
+            Progress::Done { ok, failed, warnings } => return Outcome { events, ok, failed, warnings },
+        }
+    }
+    panic!("the test ended without a result");
+}
+
 impl Fixture {
     pub(super) async fn test(&self, config: &Config) -> Outcome {
-        let mut tested = self.ssh.test(config.id.clone(), config.scope.workspace_id.clone()).await.unwrap();
-        let mut events = Vec::new();
-        while let Some(message) = tested.recv().await {
-            match message.unwrap() {
-                Progress::Step(event) => events.push(event),
-                Progress::Done { ok, failed, warnings } => return Outcome { events, ok, failed, warnings },
-            }
-        }
-        panic!("the test ended without a result");
+        outcome(self.ssh.test(config.id.clone(), config.scope.workspace_id.clone()).await.unwrap()).await
     }
 
     pub(super) async fn trust(&self, config: &Config, fingerprint: &str) -> Result<Config, Error> {
@@ -58,7 +62,7 @@ fn keyed(name: &str, port: u16, path: &str, save_mode: SaveMode) -> Draft {
     Draft { auth: Some(Auth::KeyFile), key_path: path.to_owned(), save_mode: Some(save_mode), ..to(name, port) }
 }
 
-fn write(fx: &Fixture, name: &str, data: &str, mode: u32) {
+pub(super) fn write(fx: &Fixture, name: &str, data: &str, mode: u32) {
     let ssh = fx.dir.join("home/.ssh");
     fs::create_dir_all(&ssh).unwrap();
     fs::write(ssh.join(name), data).unwrap();

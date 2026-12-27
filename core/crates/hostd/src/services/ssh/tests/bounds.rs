@@ -24,7 +24,7 @@ async fn only_so_many_tests_run_at_once() {
     let (_listener, config) = silent(&fx).await;
     let test = || fx.ssh.test(config.id.clone(), String::new());
     let mut running = Vec::new();
-    for _ in 0..super::super::check::MAX_TESTS {
+    for _ in 0..super::super::running::MAX_TESTS {
         running.push(test().await.unwrap());
     }
     refused(test().await.map(drop), Code::SSHForwardLimit, "too many ssh tests are running");
@@ -41,8 +41,8 @@ async fn only_so_many_tests_run_at_once() {
     tokio::time::timeout(Duration::from_secs(10), again).await.unwrap();
 }
 
-/// The `server_host_key_algorithms` of the client's first key exchange message.
-async fn offered_host_keys(stream: &mut TcpStream) -> String {
+/// The key exchange names and the host key algorithms of the client's first key exchange message.
+async fn offered(stream: &mut TcpStream) -> (String, String) {
     let mut byte = [0];
     while byte[0] != b'\n' {
         stream.read_exact(&mut byte).await.unwrap();
@@ -60,20 +60,22 @@ async fn offered_host_keys(stream: &mut TcpStream) -> String {
         lists = rest;
         String::from_utf8(value.to_vec()).unwrap()
     };
-    let _key_exchange = list();
-    list()
+    (list(), list())
 }
 
 #[tokio::test]
-async fn no_host_certificate_and_no_sha1_is_offered() {
+async fn strict_key_exchange_is_asked_for_and_no_host_certificate_or_sha1() {
     let fx = Fixture::new().await;
     let (listener, config) = silent(&fx).await;
     let _tested = fx.ssh.test(config.id.clone(), String::new()).await.unwrap();
     let (mut stream, _) = listener.accept().await.unwrap();
     stream.write_all(b"SSH-2.0-silent\r\n").await.unwrap();
-    let offered = tokio::time::timeout(Duration::from_secs(10), offered_host_keys(&mut stream)).await.unwrap();
+    let (exchange, host_keys) = tokio::time::timeout(Duration::from_secs(10), offered(&mut stream)).await.unwrap();
+    for name in ["ext-info-c", "kex-strict-c-v00@openssh.com"] {
+        assert!(exchange.split(',').any(|offered| offered == name), "{name} is not in {exchange}");
+    }
     let plain = "rsa-sha2-256,rsa-sha2-512,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,ssh-ed25519";
-    assert_eq!(offered, plain);
+    assert_eq!(host_keys, plain);
 }
 
 #[tokio::test]

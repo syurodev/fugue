@@ -16,8 +16,6 @@ use super::SshConfigs;
 
 /// The most fingerprints a configuration trusts.
 const MAX_TRUSTED: usize = 64;
-/// The most tests that run at once. Each holds a connection; the app needs one.
-pub(super) const MAX_TESTS: usize = 4;
 /// Room for every event of one test: two hops and a retry make fewer.
 const EVENTS: usize = 64;
 
@@ -50,15 +48,16 @@ impl SshConfigs {
     /// Connects the way a forward does, reports each step as it runs, opens one `session` channel
     /// and closes everything (ssh.mdx §8). A failed step is a result; an error means that the
     /// configuration or its secret could not be read. A caller that leaves ends the test, and so
-    /// does a vault lock.
+    /// does a vault lock, a delete or a change of what it connects with.
     pub(crate) async fn test(self: &Arc<Self>, id: String, workspace_id: String) -> Result<Tested, Error> {
         // Taken before the check, so that a lock after it is not missed.
         let locked = self.until_lock();
         self.unlocked()?;
-        self.load(id.clone(), workspace_id).await?;
-        let Ok(slot) = Arc::clone(&self.tests).try_acquire_owned() else {
+        // Begun before the row is read, so that a change after the read is not missed.
+        let Some(run) = self.tests.begin(&id) else {
             return Err(Error::new(Code::SSHForwardLimit, "too many ssh tests are running"));
         };
+        self.load(id.clone(), workspace_id).await?;
         let (events, received) = mpsc::channel(EVENTS);
         let sink = events.clone();
         let sink = move |event| {
@@ -68,15 +67,15 @@ impl SshConfigs {
         let report = Arc::new(Report::new(Some(Box::new(sink)), Arc::clone(&self.logger)));
         let this = Arc::clone(self);
         tokio::spawn(async move {
-            let _slot = slot;
             let kept = Kept::default();
             let attempt = async {
-                let client = this.attempt(id, &kept, |_| {}, &report).await?;
+                let client = this.attempt(id, &kept, |jump| run.through(jump), &report).await?;
                 client.probe(&report).await?;
                 Ok::<_, Attempt>(())
             };
             let outcome = tokio::select! {
                 () = locked.cancelled() => None,
+                () = run.stopped() => None,
                 () = events.closed() => return,
                 outcome = attempt => Some(outcome),
             };

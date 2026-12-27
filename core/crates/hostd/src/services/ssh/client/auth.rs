@@ -7,11 +7,11 @@ use fugue_platform::errcode::{Code, Error};
 use russh::client::{Handle, Handler};
 use russh::keys::agent::client::AgentClient;
 use russh::keys::agent::AgentIdentity;
-use russh::keys::{PrivateKey, PrivateKeyWithHashAlg};
+use russh::keys::{HashAlg, PrivateKey, PrivateKeyWithHashAlg};
 use tokio::net::UnixStream;
 use zeroize::Zeroizing;
 
-use super::report::{Failure, Hop, Report, Step, WARNING_KEY_FILE_MODE};
+use super::report::{Failure, Hop, Report, Step, WARNING_KEY_FILE_MODE, WARNING_SHA1_USER_KEY};
 use super::{file, keys, Credential, Env, DIAL_TIMEOUT};
 
 /// The most keys of an agent that are offered.
@@ -70,35 +70,51 @@ pub(super) async fn prepare(env: &Env, credential: Credential, hop: Hop, report:
     }
 }
 
+/// The hash an RSA key signs with. Without the server's word that it takes SHA-2 it is `ssh-rsa`
+/// (SHA-1), as on the Go host, with a warning.
+async fn rsa_hash<H: Handler>(handle: &Handle<H>, rsa: bool, report: &Report) -> Result<Option<HashAlg>, russh::Error> {
+    if !rsa {
+        return Ok(None);
+    }
+    let hash = handle.best_supported_rsa_hash().await?.flatten();
+    if hash.is_none() {
+        report.warn(WARNING_SHA1_USER_KEY);
+    }
+    Ok(hash)
+}
+
 /// Whether the server accepted the user.
-pub(super) async fn authenticate<H: Handler>(handle: &mut Handle<H>, user: &str, method: &mut Method) -> Result<bool, russh::Error> {
+pub(super) async fn authenticate<H: Handler>(
+    handle: &mut Handle<H>,
+    user: &str,
+    method: &mut Method,
+    report: &Report,
+) -> Result<bool, russh::Error> {
     match method {
         Method::Password(password) => Ok(handle.authenticate_password(user, password.as_str()).await?.success()),
         Method::Key(key) => {
-            // Without the server's list, `ssh-rsa`, as the Go host.
-            let hash = match key.algorithm().is_rsa() {
-                true => handle.best_supported_rsa_hash().await?.flatten(),
-                false => None,
-            };
+            let hash = rsa_hash(handle, key.algorithm().is_rsa(), report).await?;
             let key = PrivateKeyWithHashAlg::new(Arc::clone(key), hash);
             Ok(handle.authenticate_publickey(user, key).await?.success())
         }
-        Method::Agent(agent) => with_agent(handle, user, agent).await,
+        Method::Agent(agent) => with_agent(handle, user, agent, report).await,
     }
 }
 
 /// Offers the keys of the agent one by one. The agent signs; no key leaves it.
-async fn with_agent<H: Handler>(handle: &mut Handle<H>, user: &str, agent: &mut AgentClient<UnixStream>) -> Result<bool, russh::Error> {
+async fn with_agent<H: Handler>(
+    handle: &mut Handle<H>,
+    user: &str,
+    agent: &mut AgentClient<UnixStream>,
+    report: &Report,
+) -> Result<bool, russh::Error> {
     let identities = agent.request_identities().await.map_err(russh::Error::Keys)?;
     for identity in identities.into_iter().take(MAX_IDENTITIES) {
         let rsa = match &identity {
             AgentIdentity::PublicKey { key, .. } => key.algorithm().is_rsa(),
             AgentIdentity::Certificate { certificate, .. } => certificate.algorithm().is_rsa(),
         };
-        let hash = match rsa {
-            true => handle.best_supported_rsa_hash().await?.flatten(),
-            false => None,
-        };
+        let hash = rsa_hash(handle, rsa, report).await?;
         let result = match identity {
             AgentIdentity::PublicKey { key, .. } => handle.authenticate_publickey_with(user, key, hash, agent).await,
             AgentIdentity::Certificate { certificate, .. } => handle.authenticate_certificate_with(user, certificate, hash, agent).await,
