@@ -76,6 +76,10 @@ pub struct Options {
     pub on_escalation: Option<Arc<dyn Fn(&'static str) + Send + Sync>>,
     /// A tree the peer check never consults, such as a language server.
     pub stop_only: bool,
+    /// The tree of a vendor's own run (FUG-655). A host that adopts orphans marks its
+    /// environment: what it detaches is stopped with the tree and killed when the host exits. Not
+    /// for the host's own commands, a login among them: what they leave running is left.
+    pub claims_orphans: bool,
     /// Gives stderr to the caller as frames instead of draining it into the ring.
     pub stderr_lines: bool,
     pub frame_tap: Option<Arc<dyn FrameTap>>,

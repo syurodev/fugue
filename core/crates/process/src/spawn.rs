@@ -176,6 +176,9 @@ async fn contain(host: &ProcessHost, options: &Options, pid: i32, unit: Option<&
                 // Set once, before the first read.
                 let _ = tracker.mark.set(mark);
             }
+            if let Some(unit) = unit {
+                let _ = tracker.asked.set((options.paths.clone(), unit.to_owned()));
+            }
             // A failed read here is made up by the sweeps.
             let _ = tracker.snapshot();
             host.0.monitor.add(Arc::clone(&tracker));
@@ -237,12 +240,13 @@ impl ProcessHost {
     pub async fn spawn(&self, options: Options) -> Result<Process, Error> {
         let mut launch = prepare(self, &options).await?;
         // Without a scope, a process the host adopts is told apart by this (FUG-655).
-        let mark = launch.unit.is_none().then(adopt::mark).flatten();
+        let mark = (options.claims_orphans && launch.unit.is_none()).then(adopt::mark).flatten();
         if let Some(mark) = &mark {
             launch.env.set(adopt::MARK, mark);
         }
         let mut command = command(&launch, &options);
-        let child = self.fork(|| children::spawn(&mut command))?;
+        let start = if options.claims_orphans { children::spawn_vendor } else { children::spawn };
+        let child = self.fork(|| start(&mut command))?;
         let pid = child.id().and_then(|pid| i32::try_from(pid).ok()).filter(|pid| *pid > 1);
         let mut unowned = Unowned(Some(child));
         let (Some(pid), Some(child)) = (pid, unowned.0.as_mut()) else {

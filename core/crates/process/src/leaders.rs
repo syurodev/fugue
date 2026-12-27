@@ -142,10 +142,11 @@ impl ProcessHost {
 
     /// For a host about to exit without stopping anything: cancels [`ProcessHost::closing`], so
     /// that nothing more starts, and kills every tree not known to be gone: its scope, or the
-    /// leader's group and the children tracked outside it, and every orphan the host adopted. No
-    /// runtime is needed. It waits for a fork under way, at most a second: a fork held longer kills
-    /// its own child when it returns, if the process is still there.
-    pub fn kill_now(&self) {
+    /// leader's group and the children tracked outside it, and what the host adopted and its own
+    /// commands did not leave. No runtime is needed. It waits for a fork under way, at most a
+    /// second: a fork held longer kills its own child when it returns, if the process is still
+    /// there. `false`: not all of the adopted ones could be killed.
+    pub fn kill_now(&self) -> bool {
         self.0.closing.cancel();
         let waited = self.0.leaders.forked.wait_timeout_while(self.table(), FORK_WAIT, |table| table.forking);
         let trees = waited.unwrap_or_else(PoisonError::into_inner).0.trees.clone();
@@ -156,6 +157,6 @@ impl ProcessHost {
             trees.iter().for_each(|tree| tree.kill_leader());
         }
         trees.iter().for_each(|tree| tree.kill_rest());
-        crate::adopt::kill_adopted();
+        crate::adopt::kill_adopted()
     }
 }

@@ -15,6 +15,17 @@ pub(crate) struct Entry {
     pub token: String,
 }
 
+/// What a mark says of a process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) enum Claim {
+    /// The host adopted it from the spawn that has the mark.
+    Mine,
+    Other,
+    /// A child of the host that ended while it was asked: what it handed on is not in the listing.
+    Gone,
+}
+
 /// Why no start token was read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TokenError {
@@ -43,7 +54,11 @@ pub(crate) trait Table: Send + Sync {
     fn start_token(&self, pid: i32) -> Result<String, TokenError>;
     /// Whether `entry` is a process the host adopted that came from the spawn marked `mark`
     /// (FUG-655).
-    fn inherited(&self, _entry: &Entry, _mark: &str) -> bool {
+    fn inherited(&self, _entry: &Entry, _mark: &str) -> Claim {
+        Claim::Other
+    }
+    /// Whether `pid` is known to have left the host's unit for one of its own.
+    fn moved(&self, _pid: i32) -> bool {
         false
     }
     /// The periodic read of this table.

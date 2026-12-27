@@ -8,8 +8,10 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use rustix::io::Errno;
 use rustix::process::{getpgid, Pid};
 
+use crate::cgroup::{verify, Scope};
+use crate::paths::Paths;
 use crate::signal::{signal_verified, Sig};
-use crate::table::{index, recorded, still_runs, Entry, SweepResult, Table, TokenError};
+use crate::table::{index, recorded, still_runs, Claim, Entry, SweepResult, Table, TokenError};
 
 #[derive(Default)]
 struct State {
@@ -19,6 +21,8 @@ struct State {
     /// them, and they are not taken for it where membership lets a caller in, since a mark can be
     /// copied.
     claimed: HashSet<i32>,
+    /// The last look for marked orphans never saw them hold still, so there may be one.
+    unsettled: bool,
     sequence: u64,
     merged: u64,
     /// Reads of the table that started and are not applied yet.
@@ -35,7 +39,12 @@ pub(crate) struct Tracker {
     pub(crate) leader_held: AtomicBool,
     /// What the spawn's environment carries, when the host adopts orphans.
     pub(crate) mark: OnceLock<String>,
+    /// The scope asked for and not confirmed in time: it may hold what the table cannot show.
+    pub(crate) asked: OnceLock<(Paths, String)>,
 }
+
+/// Reads of the table for one look at the marks, while what is marked hands itself on.
+const HANDOFFS: usize = 16;
 
 /// One read of the table, ordered against the others. While one is open the tree does not end:
 /// it may have seen a child nobody has recorded yet (FUG-589).
@@ -64,7 +73,14 @@ impl Tracker {
             leader_exited: AtomicBool::new(false),
             leader_held: AtomicBool::new(true),
             mark: OnceLock::new(),
+            asked: OnceLock::new(),
         })
+    }
+
+    /// The scope that was asked for, if the leader is in it by now.
+    pub(crate) fn asked_scope(&self) -> Option<Scope> {
+        let (paths, unit) = self.asked.get()?;
+        verify(paths.cgroup_root(), paths.proc_root(), self.leader, unit)
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -119,16 +135,10 @@ impl Tracker {
     /// too, while the group is surely the leader's: the leader is held unreaped, or a tracked process
     /// is in the group now. Otherwise the number may name a foreign group.
     fn adopt(&self, state: &mut State, by_pid: &HashMap<i32, Entry>) {
-        let State { tracked, claimed, .. } = state;
         // First the orphans the host was handed: their own descendants follow below.
-        if let Some(mark) = self.mark.get() {
-            for entry in by_pid.values() {
-                if !tracked.contains_key(&entry.pid) && self.table.inherited(entry, mark) {
-                    tracked.insert(entry.pid, entry.token.clone());
-                    claimed.insert(entry.pid);
-                }
-            }
-        }
+        let fresh = self.claim(state, by_pid);
+        let by_pid = fresh.as_ref().unwrap_or(by_pid);
+        let State { tracked, claimed, .. } = state;
         let candidates = || by_pid.values().any(|entry| entry.pgid == self.leader && !tracked.contains_key(&entry.pid));
         let by_group = self.leader_held.load(Ordering::Acquire)
             || (candidates()
@@ -140,6 +150,51 @@ impl Tracker {
         let table = &*self.table;
         let reused = |pid: i32, token: &str| matches!(table.start_token(pid), Ok(now) if now != token);
         merge_descendants(tracked, claimed, self.leader, by_group, by_pid, reused);
+        self.drop_moved(state);
+    }
+
+    /// Takes what carries the mark. A child of the host that ends while it is asked may have
+    /// handed itself on to one that the listing does not have, so the table is read again: the
+    /// newer listing is returned.
+    fn claim(&self, state: &mut State, by_pid: &HashMap<i32, Entry>) -> Option<HashMap<i32, Entry>> {
+        let mark = self.mark.get()?;
+        let State { tracked, claimed, unsettled, .. } = state;
+        let mut fresh: Option<HashMap<i32, Entry>> = None;
+        for _ in 0..HANDOFFS {
+            *unsettled = false;
+            for entry in fresh.as_ref().unwrap_or(by_pid).values() {
+                if tracked.contains_key(&entry.pid) {
+                    continue;
+                }
+                match self.table.inherited(entry, mark) {
+                    Claim::Mine => {
+                        tracked.insert(entry.pid, entry.token.clone());
+                        claimed.insert(entry.pid);
+                    }
+                    Claim::Gone => *unsettled = true,
+                    Claim::Other => {}
+                }
+            }
+            if !*unsettled {
+                break;
+            }
+            let Ok(now) = self.table.scan() else { break };
+            fresh = Some(index(now));
+        }
+        fresh
+    }
+
+    /// What is known by a mark and has since moved to a unit of its own is left, as it would have
+    /// left a scope. Asked again at every read: it can move after it was taken.
+    fn drop_moved(&self, state: &mut State) {
+        let State { tracked, claimed, .. } = state;
+        claimed.retain(|&pid| {
+            let stays = !self.table.moved(pid);
+            if !stays {
+                tracked.remove(&pid);
+            }
+            stays
+        });
     }
 
     /// Whether the table lists a process of the leader's group other than the leader. A table
@@ -187,10 +242,12 @@ impl Tracker {
         if !self.leader_exited.load(Ordering::Acquire) {
             return false;
         }
-        let state = self.lock();
+        let mut state = self.lock();
+        self.drop_moved(&mut state);
         // Whatever holds the leader's pid is the leader itself, exited, or not of this tree.
-        let dead =
-            state.reading == 0 && state.tracked.iter().all(|(&pid, token)| pid == self.leader || !still_runs(&*self.table, pid, token));
+        let dead = !state.unsettled
+            && state.reading == 0
+            && state.tracked.iter().all(|(&pid, token)| pid == self.leader || !still_runs(&*self.table, pid, token));
         drop(state);
         // Asked last: it reads the whole table.
         dead && !self.group_survives()
@@ -208,7 +265,7 @@ impl Tracker {
         let by_pid = self.snapshot().ok()?;
         let state = self.lock();
         let live = state.tracked.iter().filter(|&(&pid, token)| pid != self.leader && pid > 1 && self.alive(&by_pid, pid, token));
-        Some((live.map(|(&pid, token)| (pid, token.clone())).collect(), state.reading > 0))
+        Some((live.map(|(&pid, token)| (pid, token.clone())).collect(), state.reading > 0 || state.unsettled))
     }
 
     /// An unreadable table counts as survivors, so escalation goes on, and so does a read that
@@ -221,8 +278,10 @@ impl Tracker {
     /// unreadable table gives nothing to signal and does not end the escalation.
     pub(crate) fn signal(self: &Arc<Self>, signal: Sig) -> Result<(), (i32, Errno)> {
         let mut refused = Ok(());
-        for (pid, token) in self.live_descendants().map(|(live, _)| live).unwrap_or_default() {
-            let verify = || recorded(&*self.table, pid, &token) == Ok(true);
+        let live = self.live_descendants().map(|(live, _)| live).unwrap_or_default();
+        let claimed = self.lock().claimed.clone();
+        for (pid, token) in live {
+            let verify = || recorded(&*self.table, pid, &token) == Ok(true) && !(claimed.contains(&pid) && self.table.moved(pid));
             if let Err(err) = signal_verified(pid, signal, verify) {
                 // XNU answers "not permitted" for a process that just became a zombie.
                 if !(err == Errno::PERM && self.table.start_token(pid) == Err(TokenError::NotLive)) {
@@ -238,7 +297,7 @@ impl Tracker {
         let by_pid = self.snapshot()?;
         let state = self.lock();
         let mut tracked = state.tracked.iter().filter(|(pid, _)| **pid > 1);
-        Ok(state.reading == 0 && !tracked.any(|(&pid, token)| self.alive(&by_pid, pid, token)))
+        Ok(!state.unsettled && state.reading == 0 && !tracked.any(|(&pid, token)| self.alive(&by_pid, pid, token)))
     }
 
     /// Whether `pid` is tracked under the start token it has now, after a fresh read, so that a

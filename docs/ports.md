@@ -914,7 +914,7 @@ The lists:
 
 At a stop of the host the vendors are stopped as the drain starts, also one still in its handshake: the stop order runs, which
 interrupts a vendor past its handshake and closes its stdin, and what is left after 5 seconds is killed. A second stop signal or the stop deadline kills every process tree the
-host spawned and can still tell, probes and adopted orphans (FUG-655) included, and ends the host at once, recording nothing: the next start's recovery does that. A host that
+host spawned and can still tell, probes and adopted orphans (FUG-655, below) included, and ends the host at once, recording nothing: the next start's recovery does that. A host that
 is itself killed (`SIGKILL`, a crash) runs neither; the next start reaps the processes of the stored sessions, and a vendor that
 was still starting has no record to reap it by.
 
@@ -929,29 +929,42 @@ it, no stop or forced exit kills it, and a stop may report the tree gone while i
 known (FUG-655):
 
 - The host is a child subreaper (`PR_SET_CHILD_SUBREAPER`), so an orphan is handed to it and stays its descendant while it
-  runs. `Hello` refuses every descendant of the host, whatever its environment, its group or its session: the host starts
-  no client of its own. The desktop app that starts the host, and the user's terminals, are not descendants. A program
-  that a vendor or a login starts is one, a terminal or the app too, as it is a member of the scope where one is made.
+  runs. A host that cannot make itself one does not start. `Hello` refuses every descendant of the host, whatever its
+  environment, its group or its session: the host starts no client of its own. The desktop app that starts the host, and
+  the user's terminals, are not descendants. A program that a vendor or a login starts is one, a terminal or the app too,
+  as it is a member of the scope where one is made.
 - The host reaps what it adopted when the system says that a child ended, so no timer is added. It never takes the status
   of a child of its own: every spawn goes through `fugue_platform::children` (clippy refuses any other), which lists the
-  child before the reaper can look, by pid and start time.
-- A spawn without a scope carries `FUGUE_SPAWN_ID` in its environment. An adopted process with the mark of a tree, still in
-  the host's cgroup, is that tree's: a stop signals it and waits for it, and a forced exit kills it. The mark is not
-  membership: it lets nothing into `Attach`, as another session could copy it.
-- An adopted process that lost the mark (`env -i`, a program that clears its environment, one whose environment cannot be
-  read) belongs to no session: no stop of a session reaches it or counts it, and it is refused at `Hello` all the same.
+  child by pid and start time before the reaper judges again, and forgets it only once it is confirmed gone. Spawns run
+  side by side; the reaper waits its turn while one is under way.
+- A session's vendor without a scope carries `FUGUE_SPAWN_ID` in its environment. An adopted process with the mark of a
+  tree, still in the host's cgroup, is that tree's: a stop signals it and waits for it. One that moves to a cgroup of its
+  own is left from then on. The mark is not membership: it lets nothing into `Attach`, as another session could copy it.
+  A process that hands itself on while its mark is read is looked for again; a tree where it never holds still is not
+  reported gone. One that does so over and over is not where a read of the whole table finds it: after its other steps a
+  stop also kills the host's own children with the tree's mark, again and again until none is seen for 20 ms, for at most
+  half a second, and reports survivors if some are still there. A scope that was asked for and not confirmed in time is
+  asked again at the stop and killed with it.
+- The host's own commands (a login, a status or version check, a model listing, `gh`, `git`) carry another mark,
+  `FUGUE_OWN_ID`, and no tree's. What they detach is not stopped with the command.
 - A host that exits, cleanly or forced, kills every process it adopted that is still in its cgroup, and what that leaves
-  to it. It signals nothing that is not its descendant. This also ends what the host's own commands detached there
-  (`git gc --auto`, a credential cache daemon, a browser a command opened that was not running and got no cgroup of its
-  own), which outlived the host before.
+  to it, before it gives up the data directory. It spares what carries the mark of its own commands and no tree's: a
+  browser a login opened that was not running, a credential cache daemon, `git gc --auto`, an ssh agent. A process with
+  both marks is killed. One that lost both (`env -i`, a program that clears its environment, one whose environment cannot
+  be read) is killed too. It signals nothing that is not its child, and goes on for at most half a second; a kill that
+  could not finish is logged.
 - At a normal close of a session, a program the vendor left running (`nohup`, a development server) is now stopped also
   when it was detached twice, as a scope stops it. One that was moved to a cgroup of its own, as a desktop does with what
-  it launches, is left running, as it would leave a scope; it is still refused at `Hello`.
-- With a scope nothing changes in what is stopped: the cgroup decides. The host also reaps the orphans of a scoped vendor,
-  and refuses them as descendants.
+  it launches, is left running, as it would leave a scope; it is still refused at `Hello`. One that cleared its
+  environment and whose parent ended before a read saw it belongs to no session: it runs until the host exits.
+- With a scope nothing changes in what a stop reaches: the cgroup decides. The host also reaps the orphans of a scoped
+  vendor, and refuses them as descendants.
 
 Limits:
 
+- A vendor's command that drops `FUGUE_SPAWN_ID` and sets `FUGUE_OWN_ID` to the host's pid and start time, neither a
+  secret, is spared at a host exit and runs on after it, where the next host takes it for a client. While this host
+  lives it is refused.
 - A host that ends by `SIGKILL` or a crash hands its orphans to the next subreaper above it, or to init. The next host
   cannot tell them from a client, except those in the group of a recorded vendor. That is the Go host's limit too.
 - What a vendor has another service start (`systemd-run --user`, D-Bus activation, `at`, cron) does not descend from the

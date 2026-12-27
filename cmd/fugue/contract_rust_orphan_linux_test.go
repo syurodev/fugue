@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -68,11 +69,61 @@ func closeSession(t *testing.T, vendors vendorsv1connect.VendorServiceClient, id
 // gone is true once no process, not even an unreaped one, has the number.
 func gone(pid int) bool { return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) }
 
+// procStat is the state and the start time of pid, both empty once no process has
+// the number.
+func procStat(pid int) (state, start string) {
+	raw, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
+	if err != nil {
+		return "", ""
+	}
+	line := string(raw)
+	fields := strings.Fields(line[strings.LastIndexByte(line, ')')+1:])
+	if len(fields) < 20 {
+		return "", ""
+	}
+	return fields[0], fields[19]
+}
+
+// runs is true while pid runs: neither gone nor a zombie.
+func runs(pid int) bool {
+	state, _ := procStat(pid)
+	return state != "" && state != "Z" && state != "X"
+}
+
+// endWithTheTest kills the process that is pid now when the test ends, if it is
+// still that one.
+func endWithTheTest(t *testing.T, pid int) {
+	t.Helper()
+	_, started := procStat(pid)
+	t.Cleanup(func() {
+		if _, now := procStat(pid); now != "" && now == started {
+			if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+				t.Logf("kill what was left running: %v", err)
+			}
+		}
+	})
+}
+
+// closeAndAwait closes the session and waits until the host has done it.
+func closeAndAwait(t *testing.T, vendors vendorsv1connect.VendorServiceClient, id string) {
+	t.Helper()
+	awaitOnlySession(t, vendors, "ready")
+	closeSession(t, vendors, id)
+	testutil.Poll(t, "the session to be closed", func() bool { return onlySession(t, vendors).GetState() == "closed" })
+}
+
+func terminateCleanly(t *testing.T, p *proc) {
+	t.Helper()
+	terminate(t, p)
+	if code := exitCodeOf(t, p); code != exitOK {
+		t.Errorf("the host exited %d: %s", code, p.stderr.String())
+	}
+}
+
 func TestRustContractDetachedProcessEndsWithItsSession(t *testing.T) {
 	t.Parallel()
 	_, _, vendors, id, pid := orphanOf(t)
-	awaitOnlySession(t, vendors, "ready")
-	closeSession(t, vendors, id)
+	closeAndAwait(t, vendors, id)
 	// Gone and reaped, while the host that adopted it runs on.
 	testutil.Poll(t, "the detached process to be gone", func() bool { return gone(pid) })
 }
@@ -84,22 +135,46 @@ func TestRustContractDetachedProcessDoesNotOutliveTheHost(t *testing.T) {
 	t.Run("one signal", func(t *testing.T) {
 		t.Parallel()
 		p, _, vendors, id, pid := orphanOf(t, flagBare)
-		awaitOnlySession(t, vendors, "ready")
-		closeSession(t, vendors, id)
-		if gone(pid) {
+		endWithTheTest(t, pid)
+		closeAndAwait(t, vendors, id)
+		if !runs(pid) {
 			t.Fatal("a session's close reached a process that is not known to be its own")
 		}
-		terminate(t, p)
-		if code := exitCodeOf(t, p); code != exitOK {
-			t.Errorf("the host exited %d: %s", code, p.stderr.String())
-		}
+		terminateCleanly(t, p)
 		testutil.Poll(t, "the detached process to be gone", func() bool { return gone(pid) })
 	})
 	t.Run("a second signal", func(t *testing.T) {
 		t.Parallel()
 		// The stubborn vendor holds the drain open until the second signal.
 		p, s, _, _, pid := orphanOf(t, flagBare, flagStubborn)
+		endWithTheTest(t, pid)
 		stopAndRequireGone(t, p, s, 2)
 		testutil.Poll(t, "the detached process to be gone", func() bool { return gone(pid) })
 	})
+}
+
+// What one of the host's own commands detaches, a gh here, is not a vendor's: it
+// outlives the command and the host.
+func TestRustContractDetachedProcessOfGhOutlivesTheHost(t *testing.T) {
+	t.Parallel()
+	coreBinary(t, "fugue-hostd")
+	s := newScratch(t, probeRustHost, "")
+	seedTracker(t, s.dataDir)
+	home := filepath.Dir(s.dataDir)
+	const published = "gh-orphan"
+	script := "#!/bin/sh\n(/usr/bin/setsid /bin/sleep 120 </dev/null >/dev/null 2>&1 & echo $! >'" +
+		filepath.Join(home, published) + "')\n"
+	testutil.WriteExecutable(t, filepath.Join(home, "b", "gh"), []byte(script))
+
+	p := spawnHost(t, probeRustHost, s)
+	refreshOneItem(t, p, s)
+	pid := publishedPID(t, s, published)
+	endWithTheTest(t, pid)
+	if !runs(pid) {
+		t.Fatal("the end of the command reached what it detached")
+	}
+	terminateCleanly(t, p)
+	if !runs(pid) {
+		t.Error("the host's end reached what its own command detached")
+	}
 }
