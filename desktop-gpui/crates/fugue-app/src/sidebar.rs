@@ -2,24 +2,27 @@
 //! and the session tree (the tree is the session module's view); the other sections come with their modules. Mirrors
 //! `desktop/src/renderer/frame/Sidebar.tsx` and the Kit's `SidebarShell`.
 
+use fugue_store::{SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN};
 use gpui::prelude::*;
-use gpui::{div, Context, Div, FontWeight, IntoElement, Pixels, Window};
+use gpui::{div, Context, Div, DragMoveEvent, FontWeight, IntoElement, Pixels, Stateful, Window};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{button, icon_button, island, lucide, no_click, search_input, ButtonKind, ControlSize, Tokens, ICON_SM};
 
 use crate::frame::AppFrame;
+use crate::grid_view::{gutter_bar, NoGhost, GAP};
 use crate::modules::Section;
-use ui_kit::px;
+use ui_kit::{px, scale};
 
-pub const SIDEBAR_WIDTH: f32 = 260.0;
+/// The width the sidebar opens at, in design pixels.
+const SIDEBAR_WIDTH: f32 = 260.0;
 /// The most of the window the sidebar takes: at a large text size the slots keep the larger share.
 const SIDEBAR_SHARE: f32 = 0.3;
+/// The same for a width the user chose.
+const CHOSEN_SHARE: f32 = 0.4;
 
-/// The width the sidebar has in this window, which it keeps while it slides.
-pub(crate) fn sidebar_width(window: &Window) -> Pixels {
-    px(SIDEBAR_WIDTH).min(window.viewport_size().width * SIDEBAR_SHARE)
-}
+/// The drag of the gap right of the sidebar.
+struct SidebarEdge;
 
 impl AppFrame {
     /// The sidebar's filter is the app's (the host filters the one tree every window draws): a window whose input does not show
@@ -30,6 +33,36 @@ impl AppFrame {
         let query = self.store.read(cx).tree().query().to_owned();
         if self.filter.read(cx).value().trim() != query {
             self.filter.update(cx, |filter, cx| filter.set_value(query, window, cx));
+        }
+    }
+
+    /// The width the sidebar has in this window, which it keeps while it slides.
+    pub(crate) fn sidebar_width(&self, window: &Window) -> Pixels {
+        let (width, share) = match self.sidebar_chosen {
+            Some(width) => (width, CHOSEN_SHARE),
+            None => (SIDEBAR_WIDTH, SIDEBAR_SHARE),
+        };
+        px(width).min(window.viewport_size().width * share)
+    }
+
+    /// The gap right of the sidebar, as wide as the one between two slots; dragging it resizes the sidebar.
+    pub(crate) fn sidebar_edge(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        gutter_bar("sidebar-edge", true, Tokens::of(cx).selected_wash).on_drag(SidebarEdge, |_, _, _, cx| cx.new(|_| NoGhost)).on_drag_move(
+            cx.listener(|this, event: &DragMoveEvent<SidebarEdge>, window, cx| {
+                this.drag_sidebar(event.event.position.x, window, cx);
+            }),
+        )
+    }
+
+    /// Puts the sidebar's right edge half a gap left of the pointer, inside the limits.
+    fn drag_sidebar(&mut self, pointer: Pixels, window: &Window, cx: &mut Context<Self>) {
+        let left = self.area_bounds.get().origin.x;
+        let widest = (f32::from(window.viewport_size().width) * CHOSEN_SHARE / scale()).min(SIDEBAR_WIDTH_MAX);
+        let width = (f32::from(pointer - left) / scale() - GAP / 2.0).min(widest).max(SIDEBAR_WIDTH_MIN).round();
+        if self.sidebar_chosen != Some(width) {
+            self.sidebar_chosen = Some(width);
+            self.layout.update(cx, |layout, cx| layout.set_sidebar_width(width, cx));
+            cx.notify();
         }
     }
 
@@ -78,7 +111,7 @@ impl AppFrame {
 
         let content = v_flex().size_full().min_h_0().child(header).child(toolbar).child(self.tree.clone());
         island(cx)
-            .w(sidebar_width(window))
+            .w(self.sidebar_width(window))
             .flex_shrink_0()
             // Anything in the sidebar holds the focus under this handle, which a hidden sidebar gives up.
             .track_focus(&self.sidebar_focus)

@@ -7,6 +7,7 @@ use gpui_component::{h_flex, v_flex};
 use ui_kit::{px, Tokens};
 
 use crate::frame::AppFrame;
+use crate::grid_view::GAP;
 
 impl AppFrame {
     /// True while the vault stands in front of the app: a real host whose vault is not known to be unlocked. It
@@ -32,7 +33,7 @@ impl AppFrame {
         // over a connection that cannot carry it, and nothing of the app shows through.
         let content = self.render_link_state(cx).unwrap_or_else(|| self.vault_gate.clone().into_any_element());
         let island = ui_kit::island(cx).flex_1().min_w_0().child(content);
-        let body = h_flex().items_stretch().flex_1().min_h_0().px_1().pb_1().child(island);
+        let body = h_flex().items_stretch().flex_1().min_h_0().px(px(GAP)).pb(px(GAP)).child(island);
         // Cmd/Ctrl+K works behind the gate too (it lists only what works there); Cmd/Ctrl+P opens the same list, because Quick Open is not offered there.
         let frame = crate::palette::frame_actions(v_flex().size_full(), cx)
             .track_focus(&self.focus)
