@@ -174,6 +174,16 @@ mod tests {
     }
 
     #[test]
+    fn the_language_is_the_first_word_of_either_fences_info_string() {
+        assert_eq!(content("~~~go\nx\n~~~\n").0, Some("go"));
+        assert_eq!(content("``` python title=\"a.py\" {1}\nx\n```\n").0, Some("python"));
+        assert_eq!(content("~~~~ sh `x`\nx\n~~~~\n").0, Some("sh"));
+        for empty in ["```\nx\n```\n", "~~~   \nx\n~~~\n"] {
+            assert_eq!(content(empty), (None, "x".into()), "{empty:?}");
+        }
+    }
+
+    #[test]
     fn a_text_without_fences_is_one_prose_part() {
         assert_eq!(split("plain"), [Part::Prose("plain")]);
         assert!(split("").is_empty());

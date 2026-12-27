@@ -8,7 +8,7 @@
 //! be copied when the keyboard would spell it the other way).
 
 /// Whether a character would not be seen as itself where it stands.
-fn hidden(c: char) -> bool {
+pub fn hidden(c: char) -> bool {
     c != ' '
         && (c.is_control()
             || c.is_whitespace()

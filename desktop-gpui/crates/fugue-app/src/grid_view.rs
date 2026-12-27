@@ -8,16 +8,18 @@ use std::rc::Rc;
 use fugue_store::{Slot, SlotId};
 use gpui::prelude::*;
 use gpui::{
-    canvas, div, AnyElement, Bounds, Context, DragMoveEvent, ElementId, Empty, Hsla, IntoElement, MouseDownEvent, Pixels, Point, Render,
-    Stateful, Window,
+    canvas, div, AnyElement, Bounds, Context, Decorations, DragMoveEvent, Edges, ElementId, Empty, Hsla, IntoElement, MouseDownEvent,
+    Pixels, Point, Render, Stateful, Window,
 };
-use gpui_component::{h_flex, v_flex};
+use gpui_component::{h_flex, v_flex, window_paddings};
 use ui_kit::{island, Tokens};
 
 use crate::frame::AppFrame;
 use crate::grid_drag::SlotDrag;
+use crate::grid_geometry::slot_rects;
 use crate::grid_motion::Fit;
 use crate::grid_ops::hides;
+use crate::rail::RAIL_WIDTH;
 use crate::slot::{self, SlotCaps};
 use ui_kit::px;
 
@@ -61,6 +63,14 @@ pub(crate) fn gutter_bar(id: impl Into<ElementId>, column: bool, hover: Hsla) ->
         .when(!column, |el| el.h(px(GAP)).w_full().cursor_row_resize())
         .hover(move |s| s.bg(hover))
         .child(grab)
+}
+
+/// What the window's own frame takes of its width: under client decorations (Linux) `Root` insets the content by the
+/// shadow and a 1px border on each side that is not tiled. The Kit gives the shadow (`paddings`), not the border.
+fn frame_width(decorations: Decorations, paddings: Edges<Pixels>) -> f32 {
+    let Decorations::Client { tiling } = decorations else { return 0.0 };
+    let border = |tiled: bool| if tiled { 0.0 } else { 1.0 };
+    f32::from(paddings.left + paddings.right) + border(tiling.left) + border(tiling.right)
 }
 
 /// Records where the element it is a child of was laid out.
@@ -126,6 +136,7 @@ impl AppFrame {
         let id = slot.id;
         let caps = SlotCaps::of(&self.grid, id);
         let mut header = self.slot_header(slot, cx);
+        header.narrow = slot::is_narrow(fit.as_ref().map_or_else(|| self.resting_width(id, window), Fit::laid_width));
         header.drag = caps.draggable.then(|| SlotDrag { id, icon: header.icon, title: header.title.clone() });
         let body = self.slot_body(slot, window, cx);
         let body = self.switched(id, &mut header.swap, body, window, cx);
@@ -155,6 +166,22 @@ impl AppFrame {
             .child(island)
             .children(highlight);
         wrapped.into_any_element()
+    }
+
+    /// The width a slot of the grid at rest has in this window. It is worked out from the window, not from the last
+    /// layout, so a header is right in the frame that resizes it: the window's frame, the rail, the sidebar and the gaps
+    /// take their room.
+    pub(crate) fn resting_width(&self, id: SlotId, window: &Window) -> f32 {
+        let gap = f32::from(px(GAP));
+        let sidebar = if self.sidebar_open { f32::from(self.sidebar_width(window)) + gap } else { 0.0 };
+        let frame = frame_width(window.window_decorations(), window_paddings(window));
+        let grid = f32::from(window.viewport_size().width) - frame - f32::from(px(RAIL_WIDTH)) - 3.0 * gap - sidebar;
+        if self.grid.maximized() == Some(id) {
+            return grid;
+        }
+        // Only the width is wanted, so the height and the snap to device pixels do not matter.
+        let rects = slot_rects(self.grid.columns(), grid, 0.0, gap, 1.0);
+        rects.iter().find(|(at, _)| *at == id).map_or(0.0, |(_, rect)| rect.w)
     }
 
     /// The gap between two slots, wide enough to show and to grab; dragging it moves the boundary under the pointer.
@@ -222,3 +249,7 @@ impl AppFrame {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "grid_view_tests.rs"]
+mod tests;

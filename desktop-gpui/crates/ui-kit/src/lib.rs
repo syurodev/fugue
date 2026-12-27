@@ -63,6 +63,7 @@ pub use controls::{
     text_input, textarea, ButtonKind, ControlSize, CONTROL_H, CONTROL_H_COMPACT,
 };
 pub use dialog::{open_dialog, DialogSpec};
+pub use dialog_rules::hidden as is_hidden_char;
 pub use dialogs::{pick_new_path, pick_paths, Dialog, PickKind, PickOptions};
 pub use fonts::load_fonts;
 pub use glide::{glide, Glide};

@@ -3,7 +3,7 @@
 
 use fugue_hostlink::{ComposerCommand, RpcFailure, SubagentList, SubagentRowsPage, SubagentRun, SubagentWording, Write};
 
-use crate::rows_model::{Change, RowsState};
+use crate::rows_model::{Change, Read, RowsState};
 use crate::task_controls::TaskControls;
 
 /// Monotonic tag across all subagent reads so stale responses are dropped.
@@ -23,8 +23,21 @@ pub enum SubagentsPhase {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SubagentsRead {
-    List { session_id: String, tag: u64 },
-    Rows { session_id: String, subagent_item_id: String, before_sequence: u64, tag: u64 },
+    List {
+        session_id: String,
+        tag: u64,
+    },
+    Rows {
+        session_id: String,
+        subagent_item_id: String,
+        before_sequence: u64,
+        tag: u64,
+    },
+    /// A read one of the run's rows needs: a detail, a message's text or an image.
+    Row {
+        session_id: String,
+        read: Read,
+    },
 }
 
 #[derive(Default)]
@@ -43,6 +56,8 @@ pub struct SubagentsState {
     vault_locked: bool,
     task_controls: TaskControls,
     stop_inflight: bool,
+    /// The row reads not yet answered: the session's transcript hears the same updates, and these are not for it.
+    awaited: Vec<Read>,
 }
 
 impl SubagentsState {
@@ -290,12 +305,15 @@ impl SubagentsState {
             }
             Err(_) => Change::default(),
         };
-        let next = if self.detail_dirty {
+        let mut next = if self.detail_dirty {
             self.detail_dirty = false;
             self.pump_detail(0)
         } else {
             Vec::new()
         };
+        // A new page can name a row that opens by default, or one whose detail was not stored before.
+        let reads = self.detail_rows.follow_reads();
+        next.extend(self.row_reads(reads));
         (change, next)
     }
 
@@ -370,6 +388,9 @@ impl SubagentsState {
         vec![SubagentsRead::Rows { session_id, subagent_item_id, before_sequence, tag }]
     }
 }
+
+#[path = "subagents_row_reads.rs"]
+mod row_reads;
 
 #[cfg(test)]
 #[path = "subagents_model_tests.rs"]
