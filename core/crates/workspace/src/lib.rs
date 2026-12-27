@@ -31,6 +31,7 @@ mod workspacemd;
 
 pub use checkout::{read_git_branch, read_git_checkout, Checkout};
 pub use error::{Error, Kind, Result};
+pub use pass::PASS_FLAGS;
 pub use paths::Paths;
 pub use root::{validate_root_access, validate_root_name, Access, Root, RootSpec};
 pub use service::{policy_revision, NewId, Probe, Record, Records, Removal, Workspace, Workspaces};
