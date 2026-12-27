@@ -1694,7 +1694,8 @@ Stricter than the Go host, or different:
   `PREPARE ... FROM '...'`). `passwd` and `pwd` count as `password` does. Go keeps the values of these.
 - Every comment is replaced in the history: what one says cannot be judged. Go keeps them.
 - No more than 1000 statements of a text are read one by one, the most a run takes: what follows is one
-  statement of which nothing is proven.
+  statement of which nothing is proven, the denylist answers `UNSCANNED` for the text and the history
+  withholds it.
 - The input is a `&str`; invalid UTF-8 cannot be given.
 - The redaction remembers what it has walked, so a statement that repeats a keyword costs linear time; Go
   walks the same literals again for each.

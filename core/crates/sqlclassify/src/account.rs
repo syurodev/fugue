@@ -13,7 +13,7 @@ use regex::Regex;
 
 use crate::lex::{Token, TokenKind};
 use crate::name::{literal_content, quoted_name, skip_uescape, upper};
-use crate::redact::Spans;
+use crate::redact::{walked_one, Spans};
 
 /// A literal that is itself a statement or a connection string giving a password.
 static BODY: LazyLock<Option<Regex>> =
@@ -24,6 +24,15 @@ static BODY: LazyLock<Option<Regex>> =
 const ACCOUNT_WORDS: &[&str] = &["NULL", "EXPIRE", "HISTORY", "REUSE", "REQUIRE", "VALIDATE", "VERIFY", "LOCK", "UNLOCK", "DEFAULT"];
 /// The words that compare a column with what follows.
 const COMPARISONS: &[&str] = &["LIKE", "ILIKE", "RLIKE", "REGEXP", "IN", "BETWEEN", "SIMILAR", "GLOB"];
+
+/// The words that take a value further instead of ending it.
+const EXTENDING: &[&str] = &["COLLATE", "AT", "OPERATOR", "ESCAPE", "DIV", "MOD"];
+
+/// Where the qualified names begin and the parentheses close, read once for a statement.
+struct Layout {
+    begins: Vec<usize>,
+    closes: Vec<usize>,
+}
 
 /// Whether a name is one a password goes by.
 pub(crate) fn names_password(name: &str) -> bool {
@@ -64,6 +73,7 @@ impl Spans<'_> {
     /// it hides the values it recognises on the way.
     pub(crate) fn must_withhold(&mut self) -> bool {
         let account = (0..self.toks.len()).any(|i| self.is_name(i, &["USER", "ROLE"])) || self.is_name(0, &["SET"]);
+        let layout = self.layout();
         let mut in_a_list = false;
         for i in 0..self.toks.len() {
             let Some(name) = self.name(i) else { continue };
@@ -78,17 +88,35 @@ impl Spans<'_> {
                 continue;
             }
             // Where the name begins, its qualifiers included.
-            let mut first = i;
-            while first >= 2 && self.punct(first - 1, b'.') {
-                first -= 2;
-            }
-            if self.compared_backwards(first) || !self.value_understood(i, account) {
+            let first = layout.begins.get(i).copied().unwrap_or(i);
+            if self.compared_backwards(first) || !self.value_understood(i, account, &layout) {
                 return true;
             }
             in_a_list |= self.listed(first, i);
         }
         // A list of columns gives their values further on; a body says what it says.
         self.open_literals().any(|(t, content)| (in_a_list && t.kind == TokenKind::Str) || body_names_password(content))
+    }
+
+    fn layout(&self) -> Layout {
+        let mut layout = Layout { begins: Vec::with_capacity(self.toks.len()), closes: vec![self.toks.len(); self.toks.len()] };
+        let mut open = Vec::new();
+        for (i, t) in self.toks.iter().enumerate() {
+            walked_one();
+            let qualified = i.checked_sub(2).filter(|_| self.punct(i - 1, b'.'));
+            let begin = qualified.and_then(|q| layout.begins.get(q).copied()).unwrap_or(i);
+            layout.begins.push(begin);
+            match t.kind {
+                TokenKind::Open => open.push(i),
+                TokenKind::Close => {
+                    if let Some(close) = open.pop().and_then(|o| layout.closes.get_mut(o)) {
+                        *close = i;
+                    }
+                }
+                _ => {}
+            }
+        }
+        layout
     }
 
     /// Whether the name from `first` to `last` is one of several inside parentheses.
@@ -112,10 +140,11 @@ impl Spans<'_> {
     }
 
     /// What stands where the value of the password word at `i` would.
-    fn value_understood(&mut self, i: usize, account: bool) -> bool {
+    fn value_understood(&mut self, i: usize, account: bool, layout: &Layout) -> bool {
         let mut j = skip_uescape(self.src, self.toks, i + 1);
         if self.word(j, "FOR") {
             while j < self.toks.len() && j <= i + 12 && !self.punct(j, b'=') {
+                walked_one();
                 j += 1;
             }
             if !self.punct(j, b'=') {
@@ -124,7 +153,9 @@ impl Spans<'_> {
         }
         let Some(t) = self.toks.get(j) else { return true };
         match t.kind {
-            TokenKind::Open | TokenKind::Close => true,
+            TokenKind::Close => true,
+            // A call, or a list: nothing may take what it gives further.
+            TokenKind::Open => self.value_ends(layout.closes.get(j).copied().unwrap_or(j)),
             TokenKind::Str => self.literals_end_cleanly(j),
             TokenKind::Word if self.string_after_prefix(j).is_some() => self.literals_end_cleanly(j),
             TokenKind::Word if self.is_name(j, COMPARISONS) => false,
@@ -132,16 +163,17 @@ impl Spans<'_> {
             TokenKind::Word => !account || self.is_name(j, ACCOUNT_WORDS),
             TokenKind::Other => match t.text(self.src) {
                 b"," | b"." => true,
-                b"=" | b":" | b"!" | b"<" | b">" => self.assigned_understood(j),
-                [b'0'..=b'9', ..] => true,
+                b"=" | b":" | b"!" | b"<" | b">" => self.assigned_understood(j, layout),
+                [b'0'..=b'9', ..] => self.value_ends(j),
                 _ => false,
             },
         }
     }
 
-    /// The value after the operator that starts at `j`.
-    fn assigned_understood(&mut self, mut j: usize) -> bool {
+    /// The value after the operator that starts at `j`: it is understood to its end, or not.
+    fn assigned_understood(&mut self, mut j: usize, layout: &Layout) -> bool {
         while b"=:!<>".iter().any(|&p| self.punct(j, p)) {
+            walked_one();
             j += 1;
         }
         if self.string_after_prefix(j).is_some() {
@@ -149,25 +181,58 @@ impl Spans<'_> {
             return self.literals_end_cleanly(j);
         }
         let Some(t) = self.toks.get(j) else { return true };
-        match t.kind {
+        let last = match t.kind {
             TokenKind::Word => {
-                let called = self.toks.get(j + 1).is_some_and(|n| n.kind == TokenKind::Open);
-                // `PASSWORD('x')`, a qualified column, or no value at all.
-                (called && self.name(j).is_some_and(|n| names_password(&n)))
-                    || self.punct(j + 1, b'.')
-                    || self.is_name(j, &["NULL", "DEFAULT"])
+                let mut k = j;
+                while self.punct(k + 1, b'.') && self.toks.get(k + 2).is_some() {
+                    walked_one();
+                    k += 2;
+                }
+                if self.toks.get(k + 1).is_some_and(|n| n.kind == TokenKind::Open) {
+                    // `PASSWORD('x')` only: any other call may hold the password.
+                    if k != j || !self.name(j).is_some_and(|n| names_password(&n)) {
+                        return false;
+                    }
+                    layout.closes.get(k + 1).copied().unwrap_or(k)
+                } else if k > j || self.is_name(j, &["NULL", "DEFAULT"]) {
+                    // A qualified column, or no value at all.
+                    k
+                } else {
+                    return false;
+                }
             }
             // A placeholder, a variable or a number.
-            TokenKind::Other => matches!(t.text(self.src), [b'?' | b'$' | b'@' | b'0'..=b'9', ..]),
-            TokenKind::Open | TokenKind::Close | TokenKind::Str => false,
+            TokenKind::Other if matches!(t.text(self.src), [b'?' | b'$' | b'@' | b'0'..=b'9', ..]) => {
+                let part = |n: &Token| n.kind == TokenKind::Word || matches!(n.text(self.src), [b'@' | b'$' | b'0'..=b'9', ..]);
+                let mut k = j;
+                while self.glued(k, k + 1) && self.toks.get(k + 1).is_some_and(part) {
+                    walked_one();
+                    k += 1;
+                }
+                k
+            }
+            TokenKind::Other | TokenKind::Open | TokenKind::Close | TokenKind::Str => return false,
+        };
+        self.value_ends(last)
+    }
+
+    /// Whether the value that ends with the token at `k` is the whole of it: what follows closes,
+    /// separates or starts something else.
+    fn value_ends(&self, k: usize) -> bool {
+        let Some(after) = self.toks.get(k + 1) else { return true };
+        match after.kind {
+            TokenKind::Close => true,
+            TokenKind::Word => !self.glued(k, k + 1) && !self.is_name(k + 1, EXTENDING),
+            TokenKind::Other => after.text(self.src) == b",",
+            TokenKind::Open | TokenKind::Str => false,
         }
     }
 
-    /// Whether the literal at `j`, with those that join it, is the whole value: nothing is glued
-    /// to it and no operator takes it further.
+    /// Whether the literal at `j`, with those that join it, is the whole value.
     fn literals_end_cleanly(&self, j: usize) -> bool {
         let Some(mut k) = self.string_after_prefix(j) else { return false };
         loop {
+            walked_one();
             let mut next = k + 1;
             if self.punct(next, b'|') && self.punct(next + 1, b'|') {
                 next += 2;
@@ -177,22 +242,18 @@ impl Spans<'_> {
                 None => break,
             }
         }
-        let Some(after) = self.toks.get(k + 1) else { return true };
-        match after.kind {
-            TokenKind::Close => true,
-            TokenKind::Word | TokenKind::Open => !self.glued(k, k + 1),
-            TokenKind::Other => after.text(self.src) == b",",
-            TokenKind::Str => false,
-        }
+        self.value_ends(k)
     }
 
     /// `IDENTIFIED BY 'x'`, `IDENTIFIED WITH plugin BY 'x'`, `IDENTIFIED VIA plugin USING ...`.
     fn identification_understood(&mut self, i: usize) -> bool {
-        if !self.is_name(i + 1, &["BY", "WITH", "VIA"]) {
+        // A walk from an earlier one went over what follows this one, up to the same comma.
+        if !self.is_name(i + 1, &["BY", "WITH", "VIA"]) || i < self.checked_end {
             return true;
         }
         let mut j = i + 1;
         while j < self.toks.len() && !self.punct(j, b',') {
+            walked_one();
             if self.is_name(j, &["BY", "AS", "USING"]) {
                 let value = j + 1;
                 let next = self.is_name(value, &["PASSWORD", "RANDOM"]);
@@ -202,6 +263,7 @@ impl Spans<'_> {
             }
             j += 1;
         }
+        self.checked_end = j;
         true
     }
 }

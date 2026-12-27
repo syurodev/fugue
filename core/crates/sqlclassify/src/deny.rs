@@ -160,11 +160,15 @@ const MY_DENIED_PREFIXES: &[&str] = &["SYS_", "SERVICE_GET_"];
 const PG_SECRET_SETTINGS: &[&str] = &["DATA_DIRECTORY", "SSL_", "LOG_DIRECTORY", "CONFIG_FILE", "HBA_FILE", "IDENT_FILE"];
 
 /// The first name in `sql` that the agent path never allows, reduced to letters, digits and
-/// `_`. The text may hold several statements; all are read, in every way the server could be
+/// `_`, or `UNSCANNED` for a text with more statements than are read. The text may hold several statements; all are read, in every way the server could be
 /// set to read them, the default first: a name one reading sees is enough.
 pub fn denied(sql: &str, dialect: Dialect) -> Option<String> {
     let src = sql.as_bytes();
     for raw in readings(src, dialect).flatten() {
+        // A name cannot be ruled out in what was not read.
+        if raw.unscanned {
+            return Some("UNSCANNED".to_owned());
+        }
         let names = Names { src, toks: &raw.toks };
         for i in 0..raw.toks.len() {
             let Some(name) = names.at(i) else { continue };

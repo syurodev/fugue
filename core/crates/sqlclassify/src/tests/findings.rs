@@ -105,6 +105,16 @@ fn no_way_of_writing_a_password_keeps_it() {
         "SET password = MD5('hunter2')",
         "SET password = BINARY 'hunter2'",
         "SET password = 'a' + 'hunter2'",
+        "UPDATE users SET password = source.prefix || 'hunter2' FROM source",
+        "UPDATE users SET password = password('a') || 'hunter2'",
+        "UPDATE users SET password = ? || 'hunter2'",
+        "UPDATE users SET password = $1 || 'hunter2'",
+        "UPDATE users SET password = $1||'hunter2'",
+        "UPDATE users SET password = @p || 'hunter2'",
+        "UPDATE users SET password = 1 || 'hunter2'",
+        "UPDATE users SET password = NULL || 'hunter2'",
+        "UPDATE users SET password = 'a' COLLATE \"C\" || 'hunter2'",
+        "SELECT password(x) || 'hunter2'",
         "SET password = _utf8mb4 'hunter2'",
         "SELECT dblink('host=h password=' || 'hunter2', 'SELECT 1')",
         "SELECT f(password => 'hunter2')",
@@ -147,8 +157,24 @@ fn ordinary_statements_about_passwords_stay_readable() {
             "CREATE USER u IDENTIFIED WITH mysql_native_password BY '«redacted»'",
         ),
         ("SELECT 1 -- daily", "SELECT 1 /* «redacted» */"),
+        ("UPDATE u SET password = s.hash, x = 'a' FROM s", "UPDATE u SET password = s.hash, x = 'a' FROM s"),
+        ("UPDATE u SET password = @p WHERE id = 1", "UPDATE u SET password = @p WHERE id = 1"),
+        ("SELECT * FROM u WHERE password = ? AND id = 'a'", "SELECT * FROM u WHERE password = ? AND id = 'a'"),
         ("/*!40101 SET SQL_MODE=0 */", "/*!40101 SET SQL_MODE=0 */"),
     ] {
         assert_eq!(redact(sql, Dialect::MySql, NEVER), kept, "{sql:?}");
     }
+}
+
+/// What is not read is refused to the agent and not kept.
+#[test]
+fn what_follows_the_last_statement_read_is_denied_and_withheld() {
+    let sql = format!("{}SELECT pg_read_file('hunter2') -- hunter2", "SELECT 1;".repeat(1000));
+    for d in [Dialect::Postgres, Dialect::MySql] {
+        assert_eq!(denied(&sql, d).as_deref(), Some("UNSCANNED"), "{d:?}");
+        let kept = redact(&sql, d, NEVER);
+        assert!(!kept.contains("hunter2") && kept.ends_with("-- statement withheld: it may hold a password"), "{d:?}");
+    }
+    let all_read = "SELECT 1;".repeat(1000);
+    assert_eq!(denied(&all_read, Dialect::Postgres), None);
 }
