@@ -9,9 +9,12 @@
 //! argument, environment value or output reaches an error, a log event or `Debug`.
 #![cfg(unix)]
 
+mod adopt;
 mod cgroup;
 mod cgroup_walk;
 mod env;
+#[cfg(target_os = "linux")]
+mod environ;
 mod error;
 mod host;
 mod kill;
@@ -40,6 +43,9 @@ mod sweep;
 mod table;
 mod tracker;
 
+#[doc(hidden)]
+pub use adopt::reap_adopted;
+pub use adopt::{adopt_orphans, kill_adopted};
 pub use env::{default_allowlist, filter_env, Env};
 pub use error::{kind_of, Kind};
 pub use host::{Event, ProcessHost};

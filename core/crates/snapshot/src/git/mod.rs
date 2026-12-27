@@ -13,7 +13,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
-use fugue_platform::nofile;
+use fugue_platform::{children, nofile};
 use rustix::process::{kill_process_group, Pid, Signal};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
@@ -209,7 +209,7 @@ impl Git {
     /// Starts a command that touches no repository.
     fn start_quiet(mut command: Command) -> Result<Running> {
         command.stderr(Stdio::null()).process_group(0).kill_on_drop(true);
-        let child = runnable(&command).and_then(|()| command.spawn()).map_err(|err| error::io("start git", &err))?;
+        let child = runnable(&command).and_then(|()| children::spawn(&mut command)).map_err(|err| error::io("start git", &err))?;
         Ok(Running { child: Some(child), lease: None, verb: "config", _member: None })
     }
 

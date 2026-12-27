@@ -1,4 +1,7 @@
 //! How the bridge fails: closed, bounded and without saying more than it may.
+
+#![allow(clippy::disallowed_methods)]
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::PermissionsExt;

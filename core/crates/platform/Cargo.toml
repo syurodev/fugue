@@ -11,7 +11,8 @@ regex.workspace = true
 # The open file limit (`nofile`).
 rustix = { workspace = true, features = ["process"] }
 thiserror.workspace = true
-tokio.workspace = true
+# `process`: the list of the children the host started (`children`).
+tokio = { workspace = true, features = ["process"] }
 tokio-util.workspace = true
 uuid.workspace = true
 zeroize.workspace = true

@@ -30,6 +30,29 @@ func TestRustContractHostStopLeavesNoGhProcess(t *testing.T) {
 	testutil.WriteExecutable(t, filepath.Join(home, "b", "gh"), []byte(script))
 
 	p := spawnHost(t, probeRustHost, s)
+	refreshOneItem(t, p, s)
+
+	child := publishedPID(t, s, published)
+	gone := func() bool { return errors.Is(syscall.Kill(child, 0), syscall.ESRCH) }
+	t.Cleanup(func() {
+		// A failed run must not leave the sleep of its own gh behind.
+		if !t.Failed() || gone() {
+			return
+		}
+		if err := syscall.Kill(child, syscall.SIGKILL); err != nil {
+			t.Logf("kill what gh left behind: %v", err)
+		}
+	})
+	terminate(t, p)
+	if code := exitCodeOf(t, p); code != exitOK {
+		t.Errorf("the host exited %d: %s", code, p.stderr.String())
+	}
+	testutil.Poll(t, "the child of gh to be gone", gone)
+}
+
+// refreshOneItem creates a work item and asks for its refresh, which runs gh.
+func refreshOneItem(t *testing.T, p *proc, s scratch) {
+	t.Helper()
 	hc := probeHTTP(t, awaitServing(t, p, s.dataDir).SocketPath)
 	hello := helloAs(hostv1.ClientKind_CLIENT_KIND_APP, "v1")
 	if _, err := hostv1connect.NewHostServiceClient(hc, probeBaseURL).Hello(t.Context(), connect.NewRequest(hello)); err != nil {
@@ -49,21 +72,4 @@ func TestRustContractHostStopLeavesNoGhProcess(t *testing.T) {
 	if _, err := items.RefreshWorkItems(t.Context(), connect.NewRequest(refresh)); err != nil {
 		t.Fatalf("refresh: %v", err)
 	}
-
-	child := publishedPID(t, s, published)
-	gone := func() bool { return errors.Is(syscall.Kill(child, 0), syscall.ESRCH) }
-	t.Cleanup(func() {
-		// A failed run must not leave the sleep of its own gh behind.
-		if !t.Failed() || gone() {
-			return
-		}
-		if err := syscall.Kill(child, syscall.SIGKILL); err != nil {
-			t.Logf("kill what gh left behind: %v", err)
-		}
-	})
-	terminate(t, p)
-	if code := exitCodeOf(t, p); code != exitOK {
-		t.Errorf("the host exited %d: %s", code, p.stderr.String())
-	}
-	testutil.Poll(t, "the child of gh to be gone", gone)
 }

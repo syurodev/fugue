@@ -1,5 +1,7 @@
 //! The vendor accounts as a client reaches them, over the fake CLI.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::fs;
 use std::process::{Command, Stdio};
 

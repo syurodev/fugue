@@ -1,5 +1,7 @@
 //! The service over a real git and a real engine, in directories of the test.
 
+#![allow(clippy::disallowed_methods)]
+
 mod review;
 
 use std::fs;

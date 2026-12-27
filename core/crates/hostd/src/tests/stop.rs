@@ -1,6 +1,8 @@
 //! The test binary runs itself as the host under test, so a whole process can be signalled and its
 //! exit code read.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::io::{BufRead, BufReader, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::PermissionsExt;

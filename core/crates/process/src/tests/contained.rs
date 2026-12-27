@@ -65,6 +65,26 @@ async fn an_unverified_scope_is_not_recorded_or_proved() {
     assert_eq!(outcome.proof, StopProof { status: StopStatus::Unknown, reason: Reason::ScopeUnverified });
 }
 
+/// The scope the launcher asked for holds what the table may never show, so a stop kills it,
+/// confirmed in time or not.
+#[tokio::test]
+async fn a_scope_that_is_confirmed_late_is_killed_at_the_stop() {
+    let roots = Roots::new();
+    let options = roots.vendor("sess-late", SLEEP, "0::/user.slice/wrong-unit.scope");
+    let (proc, _owned) = ready(&host_without_scope(), options).await;
+    assert!(matches!(proc.containment, Containment::Tracked(_)));
+    let unit = "fugue-vendor-sess-late.scope";
+    let kill = roots.scope_dir(unit).join("cgroup.kill");
+    write(&kill, "0");
+    roots.place(proc.pid(), unit);
+    let Containment::Tracked(tracker) = &proc.containment else { panic!("not tracked") };
+    tracker.snapshot().unwrap();
+    // The leader's pid no longer tells the scope, as once a vendor ended by itself.
+    roots.place(proc.pid(), "session.slice/other.scope");
+    stop(&proc).await;
+    assert_eq!(fs::read_to_string(kill).unwrap(), "1");
+}
+
 #[tokio::test]
 async fn a_failed_probe_falls_back_to_the_tracker() {
     let roots = Roots::new();
