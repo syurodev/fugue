@@ -315,7 +315,7 @@ fn a_completed_steer_was_taken() {
     n.begin_turn("turn-1");
     let steer = "11111111-1111-4111-8111-111111111111";
     n.register_steer("turn-1", steer);
-    let done = json!({"type":"system","subtype":"command_lifecycle","command_uuid":steer,"state":"completed","session_id":"s"});
+    let done = json!({"type":"command_lifecycle","command_uuid":steer,"state":"completed","session_id":"s"});
     let taken = feed(&mut n, &done).steer.map(|report| (report.token, report.taken));
     assert_eq!(taken, Some((steer.to_owned(), Some("turn-1".to_owned()))));
     // Said once.

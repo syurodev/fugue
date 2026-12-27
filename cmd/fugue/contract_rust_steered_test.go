@@ -56,8 +56,9 @@ func TestRustContractGoReadsSteeredMessages(t *testing.T) {
 	back := spawnHost(t, probeGoHost, s)
 	unlockedVendors(t, back, s)
 	transcripts := servedTranscripts(t, back, s)
-	var said []string
-	for _, entry := range messageEntries(t, transcripts, id) {
+	entries := messageEntries(t, transcripts, id)
+	said := make([]string, 0, len(entries))
+	for _, entry := range entries {
 		said = append(said, entry.GetView().GetText())
 	}
 	if want := []string{contractHold, steeredText, never}; !slices.Equal(said, want) {
