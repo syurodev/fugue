@@ -739,9 +739,9 @@ Differences from the Go host:
   answer is dropped when the vault locks: the open blocks, the live text still queued and an answer settled and not yet
   read, also when the actor sees only afterwards, by the revision, that the vault locked and opened again. Nothing is stored of
   one while the vault is locked, not even the mark. A subagent's open block is kept while its run is still known (a
-  background run after the lead's turn); of a run that ended with the turn neither frames nor blocks are kept. No
-  recorded fixture of the CLI has stream events of a subagent, so that part is not tried against the real CLI. Lost still: the open block of a host that dies without stopping (a crash, a
-  kill, a power loss) and of a session whose actor fails (a journal that cannot be written, a vendor that does not answer
+  background run after the lead's turn); of a run that ended with the turn no frame or block that starts after it is
+  kept. No recorded fixture of the CLI has stream events of a subagent, so that part is not tried against the real CLI.
+  Lost still: the open block of a host that dies without stopping (a crash, a kill, a power loss) and of a session whose actor fails (a journal that cannot be written, a vendor that does not answer
   a delivery). Nothing is written while a block streams: the journal keeps the sealed content of every revision, so a
   flush every 5 s of a 30 KB answer that takes 100 s would keep about 300 KB for good and cost 20 synchronous commits
   (FUG-667).
