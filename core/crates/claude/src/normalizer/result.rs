@@ -129,6 +129,10 @@ impl Normalizer {
     }
 
     fn finalize_turn(&mut self, turn: &str) {
+        turn.clone_into(&mut self.last_turn);
+        // A compaction is of its own turn: nothing later revises it.
+        self.compacted = None;
+        self.summary_due = false;
         if !self.vendor_turn.is_empty() {
             self.vendor_turn.clear();
             return;

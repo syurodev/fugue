@@ -152,12 +152,16 @@ impl Actor {
         let mut records = std::mem::take(&mut observation.records).into_iter();
         while let Some(mut item) = records.next() {
             if item.turn_id.is_empty() {
-                let Some(turn) = self.active_turn() else { continue };
+                let Some(turn) = self.active_turn() else {
+                    self.log_dropped(&item, "no_turn");
+                    continue;
+                };
                 item.turn_id = turn;
             }
             if !self.unlocked() {
                 // As alone: a mark with no text says nothing.
                 if cut_off(&item) {
+                    self.log_dropped(&item, "vault_locked");
                     continue;
                 }
                 strip(&mut item);

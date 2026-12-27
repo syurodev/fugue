@@ -243,8 +243,13 @@ fn a_synthetic_frame_without_content_is_not_a_summary() {
     let frame = |message: Value| json!({"type":"user","isSynthetic":true,"message":message});
     let o = feed(&mut masked(), &frame(json!({"role":"user"})));
     assert_eq!(code(&o), ["unsupported_event"]);
-    let o = feed(&mut masked(), &frame(json!({"role":"user","content":null})));
-    assert!(matches!(&o.records[0].metadata, Some(Metadata::Notice(m)) if m.code == "compacted"));
+    // An empty one is a summary only where a boundary asks for one.
+    let empty = frame(json!({"role":"user","content":null}));
+    let mut n = masked();
+    assert!(feed(&mut n, &empty).records.is_empty());
+    feed(&mut n, &json!({"type":"system","subtype":"compact_boundary","compact_metadata":{"pre_tokens":1}}));
+    let o = feed(&mut n, &empty);
+    assert!(matches!(&o.updates[0].after.metadata, Some(Metadata::Notice(m)) if m.code == "compacted"));
 }
 
 #[test]

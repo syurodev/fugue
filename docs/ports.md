@@ -535,7 +535,7 @@ Changed (the CLI's output is untrusted; each of these is stricter than Go or fix
 - Field names are matched exactly; Go's decoder also takes another case.
 - A lone UTF-16 surrogate in a string is replaced, not refused.
 - What is held for later frames is also bounded in bytes. Hook output is cut at 64 KiB, a subagent's name at 256 bytes and its
-  description at 4 KiB (Go keeps them whole). Hooks finished before the first turn (4 MiB), ended subagents kept for a resume
+  description at 4 KiB (Go keeps them whole). What waits for a turn (below), ended subagents kept for a resume
   (8 MiB) and control answer payloads (8 MiB) evict the oldest. A control answer payload over 4 MiB is routed but not kept, so
   `take_control_answer` returns nothing for it. The subagent runs own at most 4096 nested calls together, and only a tracked
   item gets a run or an owner. Pending sends and steers (256) evict the oldest.
@@ -582,6 +582,19 @@ Changed (the CLI's output is untrusted; each of these is stricter than Go or fix
 - A denial whose note is empty or shows nothing sends "The user declined this request." The Go host sends the empty
   message, after which the API refuses every turn of the conversation (FUG-660, ADR 0018). The vector test rewrites that
   one line of the Go vectors and counts it.
+- What the CLI says with no turn open is not lost (FUG-674). A notice (compaction, status, warning, banner, unsupported
+  event), a finished hook or a quota figure waits in the normalizer (256 items and 4 MiB of text, the oldest pushed out; of
+  a quota window only the newest figure), takes its later revisions there and stands at the start of the next turn, the
+  vendor's or the user's. When the stream ends it goes to the last turn. A record with no place, and one not stored because
+  the vault is locked, is logged by the host with its kind and the reason, never its text. The Go host drops such a record
+  without a line and then refuses its later updates.
+- A synthetic `user` message is a compaction summary only after a `compact_boundary` whose summary has not come yet, up to
+  the end of its turn. CLI 2.1.358 sent no other synthetic frame in one trial with a background task and `/compact`; another
+  one that holds only text is not shown. Go takes every one for a summary ("Context compacted") and keeps the compaction
+  past its turn. The vector and golden tests drop the Go row of frame `u3` and of the hand-written session
+  `session3-reconstructed`, which have a summary with no boundary.
+- Before the first send of a CLI process, output opens a vendor turn once the CLI has streamed a `message_start`: a turn it
+  began by itself after a resume. Output never streamed stays startup output. Go drops everything before the first send.
 
 ## `internal/secrets` and `internal/secretstore` to `core/` (FUG-640)
 

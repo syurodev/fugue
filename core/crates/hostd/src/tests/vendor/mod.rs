@@ -15,6 +15,7 @@ mod composer;
 mod controls;
 mod cut_off;
 mod delivery;
+mod dropped;
 mod end;
 mod fake;
 mod fake_controls;

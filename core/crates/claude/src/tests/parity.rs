@@ -124,6 +124,30 @@ fn go_defects_of_the_real_cli(name: &str, go_steps: &mut Value) {
     *go_steps = Value::Null;
 }
 
+/// What the Go host does with no open turn, and between two compactions (FUG-674). It emits a notice or a quota figure
+/// with no turn, which its host then drops; here they wait for the next turn. It takes every message the CLI wrote
+/// itself for a compaction summary; here only the one after a boundary is.
+fn go_defects_between_turns(name: &str, go_steps: &mut Value) {
+    let (turnless, synthetic) = match name {
+        "failures" => (6, 0),
+        "more/resume" => (1, 0),
+        "more/userecho" => (0, 1),
+        _ => (0, 0),
+    };
+    let mut removed = (0, 0);
+    if let Some(list) = go_steps.as_array_mut() {
+        list.retain(|step| {
+            let item = &step["item"];
+            let waits = step["op"] == "record" && item["turn"] == "" && (item["kind"] == "notice" || item["kind"] == "quota");
+            let summary = name == "more/userecho" && item["raw"] == "u3";
+            removed.0 += usize::from(waits);
+            removed.1 += usize::from(summary);
+            !waits && !summary
+        });
+    }
+    assert_eq!(removed, (turnless, synthetic), "{name}: the steps of the Go host between turns");
+}
+
 /// A denial without a note has an empty message in the Go host, which the API then refuses for the
 /// rest of the conversation (ADR 0018): the expected line says the sentence sent here. Returns how
 /// many lines had one.
@@ -205,6 +229,7 @@ fn scenarios_normalize_and_answer_as_go_does() {
         let mut expected_steps = scenario["steps"].clone();
         go_defects(name, &mut expected);
         go_defects_of_the_real_cli(name, &mut expected_steps);
+        go_defects_between_turns(name, &mut expected_steps);
         let mut expected_wrote = scenario["wrote"].clone();
         declined += denials_without_a_note(&mut expected_wrote);
         go_defects_of_the_person(name, (&mut expected_steps, &mut expected), (&mut got, &mut requests));

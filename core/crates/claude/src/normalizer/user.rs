@@ -138,7 +138,13 @@ impl Normalizer {
             return self.local_command_echo(&frame.env, &output);
         }
         if user.synthetic {
-            return self.compact_summary(&frame.env, user.content);
+            if std::mem::take(&mut self.summary_due) {
+                return self.compact_summary(&frame.env, user.content);
+            }
+            // Another message the CLI wrote itself: no summary, and nobody typed it.
+            if user_texts(user.content).is_some() {
+                return Observation::default();
+            }
         }
         if user.replay {
             return self.replay(&frame.env, &user.uuid);
@@ -276,6 +282,7 @@ impl Normalizer {
     pub(super) fn compact_boundary(&mut self, frame: &Frame<'_>) -> Observation {
         let read = frame.body.obj("compact_metadata").and_then(|m| m.int("pre_tokens"));
         let Ok(tokens) = read else { return self.unsupported(&frame.env, "system/compact_boundary") };
+        self.summary_due = true;
         let headline = if tokens > 0 { format!("{COMPACTED} ({tokens} tokens before)") } else { COMPACTED.to_owned() };
         if self.status.as_ref().is_some_and(|(_, status)| status == "compacting") {
             if let Some((mut item, _)) = self.status.take() {
@@ -303,13 +310,13 @@ impl Normalizer {
         }
     }
 
-    /// The CLI's own summary becomes the body of this turn's compacted notice.
+    /// The CLI's own summary becomes the body of this turn's compacted notice, or of the one that waits for a turn.
     fn compact_summary(&mut self, env: &Envelope, content: Option<&RawValue>) -> Observation {
         let Some(texts) = user_texts(content) else { return self.unsupported(env, &env.label()) };
         let joined = texts.join("\n");
         let summary = cut(self.redactor.as_ref(), &joined, MAX_SUMMARY_BYTES);
         let turn = self.current_turn();
-        if let Some(item) = self.compacted.as_mut().filter(|item| item.turn_id == turn) {
+        if let Some(item) = self.compacted.as_mut().filter(|item| item.turn_id.is_empty() || item.turn_id == turn) {
             let headline = match &item.content {
                 Some(Content::Notice(c)) => c.text.split("\n\n").next().unwrap_or(COMPACTED).to_owned(),
                 _ => COMPACTED.to_owned(),
