@@ -10,7 +10,7 @@ use gpui_component::text::TextViewStyle;
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::Transcript;
-use ui_kit::{px, swap_icon_button, ButtonKind, ControlSize, Tokens, ACTION_REST_OPACITY, LINE_CAPTION, TEXT_CAPTION};
+use ui_kit::{is_hidden_char, px, swap_icon_button, ButtonKind, ControlSize, Tokens, ACTION_REST_OPACITY, LINE_CAPTION, TEXT_CAPTION};
 
 /// The host sends no wording of its own for copying a code block, so the button is named here.
 const COPY_NAME: &str = "Copy code";
@@ -18,6 +18,11 @@ const COPIED_NAME: &str = "Copied";
 
 /// The room kept above the code for the header, so it never covers a line.
 const HEADER_ROOM: f32 = 38.0;
+
+/// The most of a fence's language that is shown, in characters and in design pixels. It is model output: nothing bounds
+/// it, and in a list or a quote the Kit places the header by its own width, so the header must bound itself.
+const LANGUAGE_CHARS: usize = 24;
+const LANGUAGE_W: f32 = 96.0;
 
 /// What the code blocks of one message need to copy: where the "Copied" state lives and how the blocks are told apart.
 #[derive(Clone)]
@@ -43,6 +48,11 @@ pub fn block_style() -> TextViewStyle {
     TextViewStyle::default().code_block(StyleRefinement::default().pt(px(HEADER_ROOM)))
 }
 
+/// The language as the header shows it: without the characters that would hide or reorder text, and cut short.
+fn shown_language(language: &str) -> String {
+    language.chars().filter(|c| !is_hidden_char(*c)).take(LANGUAGE_CHARS).collect()
+}
+
 /// The header of one block. `place` tells the blocks of one message apart.
 pub fn header(copy: &CodeCopy, place: String, language: Option<SharedString>, code: SharedString, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
@@ -61,9 +71,10 @@ pub fn header(copy: &CodeCopy, place: String, language: Option<SharedString>, co
             .text_color(t.fg_muted)
     });
     // "Copied" takes the language's place, so the button stays where it is.
-    let caption = language
-        .filter(|lang| !copied && !lang.is_empty())
-        .map(|lang| div().text_size(px(TEXT_CAPTION)).line_height(px(LINE_CAPTION)).text_color(t.fg_muted).child(lang));
+    let caption = language.map(|lang| shown_language(&lang)).filter(|lang| !copied && !lang.is_empty()).map(|lang| {
+        let caption = div().min_w_0().max_w(px(LANGUAGE_W)).truncate();
+        caption.text_size(px(TEXT_CAPTION)).line_height(px(LINE_CAPTION)).text_color(t.fg_muted).child(SharedString::from(lang))
+    });
     let (transcript, copy_key) = (copy.transcript.clone(), key.clone());
     let button = swap_icon_button(
         ElementId::from(key),
@@ -79,5 +90,23 @@ pub fn header(copy: &CodeCopy, place: String, language: Option<SharedString>, co
     .opacity(if copied { 1.0 } else { ACTION_REST_OPACITY })
     .group_hover(copy.group(), |s| s.opacity(1.0))
     .focus_visible(|s| s.opacity(1.0));
-    h_flex().gap_1().items_center().children(caption).children(confirmation).child(button).into_any_element()
+    h_flex().min_w_0().max_w_full().gap_1().items_center().children(caption).children(confirmation).child(button).into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_language_is_shown_without_hidden_characters() {
+        assert_eq!(shown_language("rust"), "rust");
+        assert_eq!(shown_language("r\u{202E}us\u{2066}t\u{7}\u{200B}"), "rust");
+        assert_eq!(shown_language("\u{202E}\u{FEFF}"), "");
+    }
+
+    #[test]
+    fn a_long_language_is_cut() {
+        assert_eq!(shown_language(&"a".repeat(300)), "a".repeat(LANGUAGE_CHARS));
+        assert_eq!(shown_language(&"é".repeat(300)).chars().count(), LANGUAGE_CHARS);
+    }
 }
