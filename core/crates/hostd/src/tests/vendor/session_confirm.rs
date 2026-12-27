@@ -9,6 +9,7 @@ use fugue_platform::errcode::Error;
 use fugue_proto::generated::fugue::sessiontools::v1 as pb;
 use fugue_rpc::ErrorCode;
 use fugue_transcript::Redactor;
+use fugue_vault::Vault;
 use futures::future::{BoxFuture, FutureExt};
 use serde_json::json;
 
@@ -170,17 +171,6 @@ async fn a_change_of_the_workspace_voids_an_allow_not_yet_used_and_the_grant() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn instructions_under_way_are_refused_once_the_token_ends() {
-    let rig = Rig::asking().await;
-    let mut told = Box::pin(rig.served.tools.instructions(rig.served.connection(1, Some(PID))));
-    // It waits for the stored record.
-    assert!(futures::poll!(told.as_mut()).is_pending());
-    rig.host.service.tokens().revoke_session(&rig.session);
-    assert_eq!(told.await.unwrap_err().code(), ErrorCode::PermissionDenied);
-    rig.stop().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_card_expires_and_a_later_answer_writes_nothing() {
     let host = Host::start().await;
     let clock = Arc::new(FakeClock::new(SystemClock.now()));
@@ -236,10 +226,8 @@ impl Masker for Unready {
     }
 }
 
-/// A result that cannot be masked is refused, and never answered empty as if the tool said nothing.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_result_that_cannot_be_masked_is_refused() {
-    let rig = Rig::open().await;
+/// The tools of the host of `rig` over `mask`.
+async fn tools_over(rig: &Rig, mask: Arc<dyn Masker>) -> Arc<SessionTools> {
     let data = &rig.host.data;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let records =
@@ -248,12 +236,12 @@ async fn a_result_that_cannot_be_masked_is_refused() {
     let ports = TranscriptPorts {
         store: records,
         vault: data.vault.clone(),
-        mask: Arc::new(Unready),
+        mask,
         clock,
-        hub: EventHub::new("unready".to_owned()),
+        hub: EventHub::new("own mask".to_owned()),
         logger: Arc::new(logger),
     };
-    let tools = SessionTools::new(Ports {
+    Arc::new(SessionTools::new(Ports {
         state: Arc::clone(&rig.served.state),
         vault: data.vault.clone(),
         vendors: Arc::clone(&rig.host.service),
@@ -262,11 +250,51 @@ async fn a_result_that_cannot_be_masked_is_refused() {
         memory: rig.memory.clone(),
         store: Arc::clone(&data.store),
         logger: Arc::clone(&rig.host.logger),
-    });
-    let tools = Arc::new(tools);
+    }))
+}
+
+/// A result that cannot be masked is refused, and never answered empty as if the tool said nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_result_that_cannot_be_masked_is_refused() {
+    let rig = Rig::open().await;
+    let tools = tools_over(&rig, Arc::new(Unready)).await;
     let request = pb::CallToolRequest { name: "fugue_memory_overview".to_owned(), ..Default::default() };
     let refused = tools.call_tool(rig.served.connection(1, Some(PID)), request).await.unwrap_err();
     assert_eq!((refused.code(), refused.message()), (ErrorCode::Unavailable, "the result could not be released"));
+    rig.stop().await;
+}
+
+/// The vault locks while a read waits for the protected values.
+struct LocksWhenAsked(Vault);
+
+impl Redactor for LocksWhenAsked {
+    fn redact<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        Cow::Borrowed(text)
+    }
+}
+
+impl Masker for LocksWhenAsked {
+    fn generation(&self) -> u64 {
+        0
+    }
+
+    fn ready(&self) -> BoxFuture<'_, Result<(), Error>> {
+        self.0.lock();
+        async { Ok(()) }.boxed()
+    }
+}
+
+/// A search that was let in before a lock keeps no index of what it read under the lock.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_search_that_a_lock_overtakes_keeps_no_index() {
+    let rig = Rig::open().await;
+    let tools = tools_over(&rig, Arc::new(LocksWhenAsked(rig.host.data.vault.clone()))).await;
+    let request =
+        pb::CallToolRequest { name: "fugue_memory_search".to_owned(), arguments: br#"{"query":"gateway"}"#.to_vec(), ..Default::default() };
+    let refused = tools.call_tool(rig.served.connection(1, Some(PID)), request).await.unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::FailedPrecondition);
+    assert_eq!(tools.kept.count(), 0);
+    rig.host.data.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
     rig.stop().await;
 }
 

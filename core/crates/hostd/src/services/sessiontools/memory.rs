@@ -9,7 +9,7 @@ use fugue_platform::errcode::{self, Code};
 use fugue_platform::ids::OsRandom;
 use fugue_proto::generated::fugue::sessiontools::v1 as pb;
 use fugue_rpc::{CallContext, RpcError, RpcResult};
-use fugue_vault::Snapshot;
+use fugue_vault::{Snapshot, State as VaultState};
 use fugue_vendorstore::Session as Record;
 use serde_json::Value;
 
@@ -37,6 +37,13 @@ pub(super) fn answer(text: String, is_error: bool) -> pb::CallToolResponse {
         false => text,
     };
     pb::CallToolResponse { text, is_error, ..Default::default() }
+}
+
+/// The unlock a read was let in under.
+struct Admitted {
+    vault: Snapshot,
+    /// How often the kept indexes had been dropped just before.
+    dropped: u64,
 }
 
 /// Tells the commit of a write that its caller no longer waits.
@@ -143,34 +150,38 @@ impl SessionTools {
     ) -> RpcResult<pb::CallToolResponse> {
         let session = asked.session(&record);
         let write = asked.plan.is_some();
-        let unlocked = self.masking().await?;
+        let admitted = self.masking().await?;
         let tools = match write {
             true => AgentTools::new(self.memory.committing_with(self.commit_gate(&asked, approval, gone)), Arc::new(OsRandom)),
-            false => self.tools.clone(),
+            false => AgentTools::new(self.reading.admitted(admitted.dropped), Arc::new(OsRandom)),
         };
-        Ok(match tools.run(&session, asked.tool, &asked.arguments.text).await {
-            Ok(text) if write => answer(text, false),
-            Ok(text) => {
-                self.unlocked_since(&unlocked)?;
-                answer(self.released(&text).await?, false)
-            }
-            Err(failure) => answer(self.released(&errcode::expose(&failure.error).1).await?, true),
-        })
+        let (text, failed) = match tools.run(&session, asked.tool, &asked.arguments.text).await {
+            Ok(text) if write => return Ok(answer(text, false)),
+            Ok(text) => (text, false),
+            Err(failure) => (errcode::expose(&failure.error).1, true),
+        };
+        let text = self.released(&text).await?;
+        // Looked at after the masking: nothing of the call is from another unlock.
+        self.unlocked_since(&admitted)?;
+        Ok(answer(text, failed))
     }
 
     /// Loads the values a read masks each field with. A read is released only when
     /// [`SessionTools::unlocked_since`] holds for what this returns: under a lock there is no
     /// value to mask.
-    async fn masking(&self) -> RpcResult<Snapshot> {
-        let before = self.vault.snapshot();
-        match self.transcripts.mask().ready().await {
-            Ok(()) => Ok(before),
-            Err(_) => Err(self.unreleased()),
+    async fn masking(&self) -> RpcResult<Admitted> {
+        // In this order: a lock after the vault was looked at has dropped the indexes since, so
+        // no index of this read is kept.
+        let dropped = self.reading.masked_indexes().forgotten();
+        let vault = self.vault.snapshot();
+        if vault.state != VaultState::Unlocked || self.transcripts.mask().ready().await.is_err() {
+            return Err(self.unreleased());
         }
+        Ok(Admitted { vault, dropped })
     }
 
-    fn unlocked_since(&self, before: &Snapshot) -> RpcResult<()> {
-        match self.vault.snapshot() == *before {
+    fn unlocked_since(&self, admitted: &Admitted) -> RpcResult<()> {
+        match self.vault.snapshot() == admitted.vault {
             true => Ok(()),
             false => Err(self.unreleased()),
         }
@@ -191,10 +202,11 @@ impl SessionTools {
                 None => binding.workspace_id,
             };
             let session = AgentSession { id: binding.session_id, role: binding.role, workspace_id };
-            let unlocked = tools.masking().await?;
+            let admitted = tools.masking().await?;
             let text = tools.tools.instructions(&session).await.map_err(|failure| refused(&failure.error))?;
-            tools.unlocked_since(&unlocked)?;
-            tools.released(&text).await
+            let text = tools.released(&text).await?;
+            tools.unlocked_since(&admitted)?;
+            Ok(text)
         });
         let instructions = told.await??;
         self.attached(ctx)?;

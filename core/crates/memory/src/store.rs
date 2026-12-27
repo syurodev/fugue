@@ -81,12 +81,21 @@ pub struct Memory {
     pub(crate) mask: Option<Mask>,
     /// The indexes of masked searches, shared by every clone.
     pub(crate) indexes: MaskedIndexes,
+    /// Set for one read: how often `indexes` had been dropped when it was let in.
+    pub(crate) admitted: Option<u64>,
 }
 
 impl Memory {
     /// Memory over `parts`.
     pub fn new(parts: Parts) -> Self {
-        Self { parts: Arc::new(parts), refused: Arc::default(), commit: None, mask: None, indexes: MaskedIndexes::default() }
+        Self {
+            parts: Arc::new(parts),
+            refused: Arc::default(),
+            commit: None,
+            mask: None,
+            indexes: MaskedIndexes::default(),
+            admitted: None,
+        }
     }
 
     pub(crate) fn now(&self) -> Time {

@@ -1,6 +1,7 @@
 //! The indexes of session searches that are kept, at most [`MAX_KEPT`] and in bounded memory.
 //! They go when the vault locks, and one nobody used for [`IDLE`] goes too.
 
+use std::collections::HashMap;
 use std::hash::{BuildHasher, Hash, RandomState};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
@@ -29,6 +30,8 @@ struct Shelf {
     kept: Vec<Kept>,
     /// Whether a task looks for idle ones.
     sweeping: bool,
+    /// Who holds the turn of a workspace searches it; the others wait.
+    turns: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
 }
 
 #[derive(Default)]
@@ -85,11 +88,30 @@ impl MaskedIndexes {
         shelf.kept.iter().find(|kept| kept.corpus.workspace_id == workspace_id).map_or(0, |kept| kept.corpus.removed())
     }
 
+    /// Breaks the kept index of `workspace_id`: its next use fails.
+    #[cfg(test)]
+    pub(crate) fn damage(&self, workspace_id: &str) {
+        let mut shelf = self.0.shelf();
+        let kept = shelf.kept.iter_mut().find(|kept| kept.corpus.workspace_id == workspace_id);
+        let conn = kept.map(|kept| kept.corpus.conn()).unwrap_or_else(|| panic!("no index of {workspace_id}"));
+        conn.execute("DROP TABLE workspace_memory_fts_trigram", []).unwrap_or_else(|err| panic!("damage: {err}"));
+    }
+
     pub(super) fn mark(&self, what: &impl Hash) -> u64 {
         self.0.keys.hash_one(what)
     }
 
-    pub(super) fn forgotten(&self) -> u64 {
+    /// The turn of the searches of `workspace_id`: its index is filled by one at a time. Who
+    /// takes and keeps an index holds it.
+    pub(crate) fn turn(&self, workspace_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut shelf = self.0.shelf();
+        shelf.turns.retain(|_, turn| Arc::strong_count(turn) > 1);
+        Arc::clone(shelf.turns.entry(workspace_id.to_owned()).or_default())
+    }
+
+    /// How often everything was dropped: what a read admitted at this count keeps stays off the
+    /// shelf once it is dropped again ([`crate::Memory::admitted`]).
+    pub fn forgotten(&self) -> u64 {
         self.0.shelf().forgotten
     }
 
@@ -108,13 +130,6 @@ impl MaskedIndexes {
             if shelf.forgotten != forgotten {
                 return;
             }
-            let same = shelf.kept.iter().position(|kept| kept.corpus.workspace_id == corpus.workspace_id);
-            let corpus = match same.map(|at| shelf.kept.remove(at).corpus) {
-                // Two searches at once: the later one is not to undo a fuller index of the same
-                // entries.
-                Some(other) if other.wanted == corpus.wanted && other.held() > corpus.held() => other,
-                _ => corpus,
-            };
             shelf.kept.push(Kept { corpus, used: Instant::now() });
             let bytes = |shelf: &Shelf| shelf.kept.iter().map(|kept| kept.corpus.bytes).sum::<usize>();
             while shelf.kept.len() > 1 && (shelf.kept.len() > MAX_KEPT || bytes(&shelf) > MAX_KEPT_BYTES) {
@@ -150,11 +165,10 @@ mod tests {
     use super::*;
     use crate::search::corpus::tests::{marked, tables};
 
-    /// An index of `workspace_id` that holds `rows` of the entries it was asked for, by the mark `wanted`.
-    fn corpus(workspace_id: &str, rows: usize, wanted: u64) -> Corpus {
+    /// An index of `workspace_id` that holds `rows` entries.
+    fn corpus(workspace_id: &str, rows: usize) -> Corpus {
         let mut corpus = Corpus::new(&tables(), workspace_id.to_owned()).unwrap();
         corpus.bring_to(&marked(0, rows, 1), || false).unwrap();
-        corpus.wanted = wanted;
         corpus
     }
 
@@ -163,7 +177,7 @@ mod tests {
         let indexes = MaskedIndexes::default();
         let start = indexes.forgotten();
         for n in 0..=MAX_KEPT {
-            indexes.keep(start, corpus(&format!("ws{n}"), 1, 0));
+            indexes.keep(start, corpus(&format!("ws{n}"), 1));
         }
         assert_eq!(indexes.count(), MAX_KEPT);
         assert!(indexes.take("ws0").is_none() && indexes.take("ws1").is_some());
@@ -172,7 +186,7 @@ mod tests {
         indexes.forget();
         indexes.keep(start, taken);
         assert_eq!(indexes.count(), 0);
-        indexes.keep(indexes.forgotten(), corpus("ws", 1, 0));
+        indexes.keep(indexes.forgotten(), corpus("ws", 1));
         assert_eq!(indexes.count(), 1);
     }
 
@@ -180,7 +194,7 @@ mod tests {
     fn the_kept_indexes_stay_in_their_memory() {
         let indexes = MaskedIndexes::default();
         let of = |workspace_id: &str, bytes: usize| {
-            let mut corpus = corpus(workspace_id, 1, 0);
+            let mut corpus = corpus(workspace_id, 1);
             corpus.bytes = bytes;
             corpus
         };
@@ -196,30 +210,12 @@ mod tests {
         assert!(indexes.take("large").is_some());
     }
 
-    #[test]
-    fn of_two_searches_at_once_the_fuller_index_stays() {
-        let indexes = MaskedIndexes::default();
-        let held = |indexes: &MaskedIndexes| {
-            let corpus = indexes.take("ws").unwrap();
-            let held = corpus.held();
-            indexes.keep(0, corpus);
-            held
-        };
-        indexes.keep(0, corpus("ws", 3, 1));
-        indexes.keep(0, corpus("ws", 2, 1));
-        assert_eq!(held(&indexes), 3);
-        // One of other entries is the later state, however little it holds.
-        indexes.keep(0, corpus("ws", 2, 2));
-        assert_eq!(held(&indexes), 2);
-        assert_eq!(indexes.count(), 1);
-    }
-
     #[tokio::test(start_paused = true)]
     async fn an_index_nobody_used_for_long_goes() {
         let indexes = MaskedIndexes::default();
-        indexes.keep(0, corpus("idle", 1, 0));
+        indexes.keep(0, corpus("idle", 1));
         tokio::time::sleep(IDLE / 2).await;
-        indexes.keep(0, corpus("used", 1, 0));
+        indexes.keep(0, corpus("used", 1));
         tokio::time::sleep(IDLE / 2 + SWEEP).await;
         assert!(indexes.take("idle").is_none());
         assert_eq!(indexes.count(), 1);
@@ -227,7 +223,7 @@ mod tests {
         assert_eq!(indexes.count(), 0);
         // The task ended with the last one, and another is started for the next.
         assert!(!indexes.0.shelf().sweeping);
-        indexes.keep(0, corpus("again", 1, 0));
+        indexes.keep(0, corpus("again", 1));
         tokio::time::sleep(IDLE + SWEEP).await;
         assert_eq!(indexes.count(), 0);
     }

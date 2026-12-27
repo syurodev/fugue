@@ -74,6 +74,8 @@ pub(crate) struct SessionTools {
     pub(super) store: Arc<Store>,
     pub(super) logger: Arc<HostLogger>,
     pub(super) tools: AgentTools,
+    /// The memory the reads go through.
+    pub(super) reading: Memory,
     /// Names the invocations.
     pub(super) ids: UuidV7,
     /// The masked indexes of the reads.
@@ -95,7 +97,7 @@ impl SessionTools {
                 indexes.forget();
             }
         });
-        let tools = AgentTools::new(read, Arc::new(OsRandom));
+        let tools = AgentTools::new(read.clone(), Arc::new(OsRandom));
         let ids = UuidV7::new(Arc::new(SystemClock), Arc::new(OsRandom));
         Self {
             state,
@@ -107,6 +109,7 @@ impl SessionTools {
             store,
             logger,
             tools,
+            reading: read,
             ids,
             #[cfg(test)]
             kept,

@@ -5,7 +5,8 @@
 //!
 //! A grant "for this session" covers every memory write (add, update, invalidate, of verified
 //! entries too) of this run of the session in its workspace, until the run ends, the vault locks,
-//! the host stops or the policy of the workspace changes.
+//! the host stops or the policy of the workspace changes. The revision of that policy is part of
+//! the grant: a card that was put up as the policy changed grants nothing under the new one.
 
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -76,6 +77,15 @@ fn digest(text: &str) -> String {
     hex
 }
 
+/// The scope of a grant under the policy of `revision`.
+fn under(scope: &str, revision: Option<i64>) -> String {
+    match (scope.is_empty(), revision) {
+        (true, _) => String::new(),
+        (false, Some(revision)) => format!("{scope}@{revision}"),
+        (false, None) => scope.to_owned(),
+    }
+}
+
 /// One call, as the policy and the card see it.
 pub(super) struct Asked {
     pub(super) binding: SessionBinding,
@@ -122,8 +132,8 @@ fn runs(verdict: &Verdict) -> bool {
 pub(super) enum Approval {
     /// The approval mode alone.
     Mode,
-    /// A grant for the session.
-    Grant(Box<Binding>),
+    /// A grant for the session, and the revision of the workspace's policy it is one of.
+    Grant(Box<Binding>, Option<i64>),
     /// The answer of its card, and the revision of the workspace's policy when it was
     /// shown.
     Card(Option<i64>),
@@ -151,6 +161,8 @@ impl SessionTools {
         if let Some(closed) = asked.limits.writes_closed() {
             return Ok(Judged::Instead(stopped(closed)));
         }
+        // Read once, before the grant is looked up: the card and its grant are of this policy.
+        let revision = self.policy_revision(&asked.record.workspace_id).await?;
         let invocation = self.ids.new_id().map_err(|_| denied(Code::Internal, "allocate a tool invocation identity"))?;
         let check = Binding {
             session_id: asked.binding.session_id.clone(),
@@ -159,7 +171,7 @@ impl SessionTools {
             attempt_id: invocation,
             check_generation: 1,
             tool_name: asked.tool.as_str().to_owned(),
-            grant_scope_key: asked.call().grant_scope_key,
+            grant_scope_key: under(&asked.call().grant_scope_key, revision),
             args_digest: digest(&asked.arguments.text),
             ..Binding::default()
         };
@@ -184,14 +196,14 @@ impl SessionTools {
         }
         let offers = match verdict {
             Verdict::Ask { offers, .. } => offers,
-            Verdict::RunGranted => return Ok(Judged::Run(Approval::Grant(Box::new(check)))),
+            Verdict::RunGranted => return Ok(Judged::Run(Approval::Grant(Box::new(check), revision))),
             _ => return Ok(Judged::Run(Approval::Mode)),
         };
-        self.card(asked, check, plan, offers).await
+        self.card(asked, check, plan, offers, revision).await
     }
 
     /// The card of a write.
-    async fn card(&self, asked: &Asked, check: Binding, plan: &ToolPlan, offers: Vec<Outcome>) -> RpcResult<Judged> {
+    async fn card(&self, asked: &Asked, check: Binding, plan: &ToolPlan, offers: Vec<Outcome>, revision: Option<i64>) -> RpcResult<Judged> {
         let current = match asked.arguments.text_of("op") {
             "update" | "invalidate" => match self.current(&check.workspace_id, &asked.arguments).await? {
                 Ok(current) => Some(current),
@@ -204,8 +216,6 @@ impl SessionTools {
         let operation = native_operation_key(&check.invocation_id, &check.attempt_id, check.check_generation)
             .map_err(|_| denied(Code::Internal, "key the tool confirmation"))?;
         let label = if offers.contains(&Outcome::AllowedSession) { plan.grant_scope_label } else { "" };
-        // Read once the card is written: what reading the entry took in belongs to what it shows.
-        let shown = self.policy_revision(&check.workspace_id).await?;
         let spec = Spec {
             operation_id: operation,
             kind: Kind::Confirm,
@@ -218,7 +228,7 @@ impl SessionTools {
             binding: check,
             ..Spec::default()
         };
-        Ok(Judged::Ask(Box::new(spec), shown))
+        Ok(Judged::Ask(Box::new(spec), revision))
     }
 
     async fn policy_revision(&self, workspace_id: &str) -> RpcResult<Option<i64>> {
@@ -314,13 +324,14 @@ impl SessionTools {
                 return Err(refuse(Code::PermissionDenied, "the session token is no longer valid").into());
             }
             let mode = fugue_vendorstore::approval_mode(&tx, &binding.session_id)?;
+            let unchanged = |given: &Option<i64>| {
+                let now = fugue_workspace::policy_revision(&tx, &asked.record.workspace_id).map_err(unreadable)?;
+                Ok::<_, errcode::Error>(now == *given)
+            };
             let approved = match &approval {
                 Approval::Mode => false,
-                Approval::Grant(check) => tools.approvals.granted(check),
-                Approval::Card(shown) => {
-                    let now = fugue_workspace::policy_revision(&tx, &asked.record.workspace_id).map_err(unreadable)?;
-                    now == *shown
-                }
+                Approval::Grant(check, given) => tools.approvals.granted(check) && unchanged(given)?,
+                Approval::Card(shown) => unchanged(shown)?,
             };
             match asked.verdict(&mode, approved)? {
                 verdict if runs(&verdict) => {}

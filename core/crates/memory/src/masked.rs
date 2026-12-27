@@ -19,6 +19,14 @@ impl Memory {
         Self { mask: Some(mask), ..self.clone() }
     }
 
+    /// This memory for one read that was let in when the kept indexes had been dropped `dropped`
+    /// times ([`crate::MaskedIndexes::forgotten`]): its search keeps no index once they were
+    /// dropped again, by a lock since.
+    #[must_use]
+    pub fn admitted(&self, dropped: u64) -> Self {
+        Self { admitted: Some(dropped), ..self.clone() }
+    }
+
     fn mask_all<'a>(&self, texts: impl Iterator<Item = &'a mut String>) {
         let Some(mask) = &self.mask else { return };
         for text in texts.filter(|text| !text.is_empty()) {

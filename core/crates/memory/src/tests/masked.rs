@@ -168,72 +168,6 @@ async fn the_order_a_session_gets_says_nothing_of_another_workspace() {
     assert_eq!([&moved[0].0, &moved[1].0], ["second", "first"], "{host:?}");
 }
 
-const WORDS: [&str; 10] = ["gateway", "token", "vault", "session", "cache", "proxy", "route", "ledger", "worker", "branch"];
-
-/// Words of [`WORDS`], the same for the same `seed`.
-fn words(seed: &mut u64, count: u64) -> String {
-    let mut next = || {
-        *seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
-        *seed >> 33
-    };
-    let count = 1 + next() % count;
-    (0..count).map(|_| WORDS[next() as usize % WORDS.len()]).collect::<Vec<_>>().join(" and the ")
-}
-
-fn written(seed: &mut u64, label: String) -> crate::AddInput {
-    let mut input = note("ws-1", &label);
-    (input.summary, input.body, input.keywords) =
-        (format!("It is the {}.", words(seed, 3)), format!("This is the {}.", words(seed, 30)), vec![words(seed, 1)]);
-    input
-}
-
-/// The ids and scores of the valid entries found, in order.
-async fn scored(memory: &Memory, query: &str) -> Vec<(String, f64)> {
-    let input = SearchInput { workspace_id: "ws-1".to_owned(), query: query.to_owned(), limit: 30, ..SearchInput::default() };
-    let found = memory.search(input).await.unwrap_or_else(|err| panic!("search {query}: {err}"));
-    found.results.into_iter().map(|result| (result.id, result.score)).collect()
-}
-
-/// A kept index is brought up to date where the entries changed, and then ranks as one made anew:
-/// the weights of its words are those of what it holds now.
-#[tokio::test]
-async fn an_updated_index_ranks_as_a_new_one() {
-    let harness = Harness::new();
-    let mut seed = 7;
-    let mut entries = Vec::new();
-    for n in 0..60 {
-        entries.push(harness.memory.add(written(&mut seed, format!("entry {n}"))).await.unwrap());
-    }
-    let kept = masking(&harness.memory, SECRET);
-    let queries = ["gateway", "token vault", "session cache proxy", "route ledger worker branch", "gatew", "toke vaul", "entry 7"];
-    for round in 0..14 {
-        let changed = &entries[round * 2];
-        let content = written(&mut seed, changed.label.clone());
-        let update = crate::UpdateInput { id: changed.id.clone(), expected_revision: changed.revision, content };
-        harness.memory.update(update).await.unwrap();
-        let gone = InvalidateInput {
-            workspace_id: "ws-1".to_owned(),
-            id: entries[round * 2 + 1].id.clone(),
-            expected_revision: 1,
-            reason: "old".to_owned(),
-            superseded_by: String::new(),
-            author: Author::User,
-            provenance: Provenance { principal: "app".to_owned(), ..Provenance::default() },
-        };
-        harness.memory.invalidate(gone).await.unwrap();
-        harness.memory.add(written(&mut seed, format!("late {round}"))).await.unwrap();
-        // A sibling has indexes of its own: this one is made now.
-        let new = masking(&harness.sibling(Limits::default(), Arc::new(Scanner)), SECRET);
-        for query in queries {
-            let (updated, made) = (scored(&kept, query).await, scored(&new, query).await);
-            assert_eq!(updated, made, "round {round}: {query}");
-            assert!(!made.is_empty(), "{query}");
-        }
-    }
-    // It was never made anew: the first search of a round after the first took out two entries.
-    assert_eq!(kept.masked_indexes().taken_out("ws-1"), 2 * 13);
-}
-
 /// The kept index is of the entries as they were: a write, or another value, is seen at once.
 #[tokio::test]
 async fn a_kept_index_follows_the_entries_and_the_mask() {
@@ -275,6 +209,53 @@ async fn a_write_during_a_search_is_not_searched_as_stored() {
     }));
     let found: Vec<String> = ranked(&memory, "gateway").await.into_iter().map(|(label, _)| label).collect();
     assert_eq!(found, ["plain gateway"]);
+}
+
+/// A label that becomes protected while it is looked up finds nothing.
+#[tokio::test]
+async fn a_label_protected_during_its_lookup_finds_nothing() {
+    let harness = Harness::new();
+    harness.memory.add(note("ws-1", "late secret")).await.unwrap();
+    let asked = AtomicBool::new(false);
+    let memory = harness.memory.masking_with(Arc::new(move |text: &str| match asked.swap(true, Ordering::SeqCst) {
+        true => text.replace("secret", "[secret:vault]"),
+        false => text.to_owned(),
+    }));
+    let refused = memory.get_by_label("ws-1", "late secret").await.map(|_| ()).unwrap_err();
+    assert_eq!(refused.code(), Code::NotFound);
+}
+
+/// Which entries an overview holds does not tell how long a protected value is.
+#[tokio::test]
+async fn an_overview_holds_the_same_whatever_the_length_of_a_protected_value() {
+    let mut answers = Vec::new();
+    for secret in ["and the gateway ".to_owned(), "and the gateway ".repeat(120)] {
+        let harness = Harness::new();
+        for n in 0..6 {
+            let mut pinned = note("ws-1", &format!("pinned {n}"));
+            (pinned.kind, pinned.body) = (Some(Kind::Pinned), format!("It is the {secret}."));
+            harness.memory.add(pinned).await.unwrap();
+        }
+        let memory = harness.memory.masking_with(Arc::new(move |text: &str| text.replace(&secret, "[secret:vault]")));
+        let overview = memory.overview("ws-1").await.unwrap_or_else(|err| panic!("overview: {err}"));
+        answers.push((overview.blocks.len(), overview.lines.len(), overview.omitted));
+    }
+    assert_eq!(answers[0], answers[1]);
+    assert_eq!(answers[0], (6, 0, 0));
+}
+
+/// A read let in before the indexes were dropped, as by a lock, keeps none.
+#[tokio::test]
+async fn a_search_let_in_before_the_indexes_were_dropped_keeps_none() {
+    let harness = Harness::new();
+    harness.memory.add(note("ws-1", "gateway")).await.unwrap();
+    let session = masking(&harness.memory, SECRET);
+    let let_in = session.admitted(session.masked_indexes().forgotten());
+    assert_eq!(ranked(&let_in, "gateway").await.len(), 1);
+    assert_eq!(session.masked_indexes().count(), 1);
+    session.masked_indexes().forget();
+    assert_eq!(ranked(&let_in, "gateway").await.len(), 1);
+    assert_eq!(session.masked_indexes().count(), 0);
 }
 
 /// Of the entries no longer valid, a masked search looks at so many, the last written ones.

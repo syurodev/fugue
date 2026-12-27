@@ -3,12 +3,13 @@
 
 use std::time::Instant;
 
+use fugue_platform::errcode::Code;
 use fugue_storage::rusqlite::{params, Connection};
 
 use super::corpus::{schema, Corpus, Marked};
 use super::{candidates, limit, match_old, terms, Candidates, MaskedIndexes, SearchInput};
 use crate::entry::{Kind, Validity};
-use crate::error::Failure;
+use crate::error::{coded, Failure};
 use crate::read::{self, ListFilter};
 use crate::sql::EntryRow;
 use crate::store::{blocking, Memory};
@@ -49,11 +50,16 @@ impl Memory {
         word_match: String,
         trigram_match: String,
     ) -> Result<Searched, Failure> {
-        let forgotten = self.indexes.forgotten();
+        // Read before the wait: a lock from here on keeps what this search fills off the shelf.
+        let forgotten = self.admitted.unwrap_or_else(|| self.indexes.forgotten());
+        // Before the entries are read, so that a search that waits holds no copy of them.
+        let (turn, most, started) = (self.indexes.turn(&input.workspace_id), self.parts.limits.search_time, Instant::now());
+        let Ok(turn) = tokio::time::timeout(most, turn.lock_owned()).await else {
+            return Err(coded(Code::DeadlineExceeded, "workspace memory search is still being prepared; search again"));
+        };
         let filter = ListFilter { workspace_id: input.workspace_id.clone(), validity: Some(Validity::Valid), ..ListFilter::default() };
         let (schema, rows) = self.db(move |_, conn| Ok((schema(conn)?, read::rows(conn, &filter)?))).await?;
         let (old, old_cut) = if input.wants_old() { self.old_rows(&input).await? } else { (Vec::new(), None) };
-        let most = self.parts.limits.search_time;
         let memory = self.clone();
         let found = blocking(move || {
             let indexes = &memory.indexes;
@@ -74,12 +80,15 @@ impl Memory {
                 Some(corpus) => corpus,
                 None => Corpus::new(&schema, input.workspace_id.clone())?,
             };
-            corpus.wanted = indexes.mark(&rows.iter().map(|marked| marked.mark).collect::<Vec<_>>());
-            let started = Instant::now();
             let answer = corpus.bring_to(&rows, || started.elapsed() >= most).and_then(|()| {
                 limit::within(corpus.conn(), most, |conn| candidates(conn, &input, &word_match, &trigram_match, Some(matched)))
             });
-            indexes.keep(forgotten, corpus);
+            // One that failed for another reason may hold anything: the next search makes a new one.
+            if answer.as_ref().err().is_none_or(|err: &Failure| err.code() == Code::DeadlineExceeded) {
+                indexes.keep(forgotten, corpus);
+            }
+            // The turn goes with the work, also when the caller is gone.
+            drop(turn);
             answer
         })
         .await?;

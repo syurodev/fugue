@@ -36,8 +36,6 @@ pub(super) struct Corpus {
     last_rowid: i64,
     /// Entries taken out since it was made. Their words stay until FTS5 merges them away.
     removed: usize,
-    /// The mark of all the entries it was last asked to hold.
-    pub(super) wanted: u64,
     /// The memory its database takes.
     pub(super) bytes: usize,
 }
@@ -58,7 +56,7 @@ impl Corpus {
         for table in ["workspace_memory_fts_words", "workspace_memory_fts_trigram"] {
             conn.execute(&format!("INSERT INTO {table}({table}, rank) VALUES ('hashsize', {PENDING_BYTES})"), [])?;
         }
-        Ok(Self { workspace_id, conn, held: HashMap::new(), last_rowid: 0, removed: 0, wanted: 0, bytes: 0 })
+        Ok(Self { workspace_id, conn, held: HashMap::new(), last_rowid: 0, removed: 0, bytes: 0 })
     }
 
     pub(super) fn conn(&mut self) -> &mut Connection {
@@ -71,6 +69,7 @@ impl Corpus {
     }
 
     /// How many entries it holds.
+    #[cfg(test)]
     pub(super) fn held(&self) -> usize {
         self.held.len()
     }
@@ -90,7 +89,7 @@ impl Corpus {
     }
 
     /// Takes out what is stale and puts in what it lacks, until all of `rows` are in or `late`
-    /// says so, which it is asked after each chunk: a later search goes on from there.
+    /// says so, which it is asked after each chunk of either: a later search goes on from there.
     pub(super) fn bring_to(&mut self, rows: &[Marked], mut late: impl FnMut() -> bool) -> Result<(), Failure> {
         let stale = self.stale(rows);
         let lacks = |marked: &&Marked| self.held.get(&marked.row.id).is_none_or(|(mark, _)| *mark != marked.mark);
@@ -99,12 +98,20 @@ impl Corpus {
             return Ok(());
         }
         let filling = self.conn.transaction()?;
-        for (id, at) in &stale {
-            sql::drop_filled(&filling, id, *at)?;
+        let (mut taken, mut stopped) = (0, false);
+        for chunk in stale.chunks(FILL_CHUNK) {
+            for (id, at) in chunk {
+                sql::drop_filled(&filling, id, *at)?;
+            }
+            taken += chunk.len();
+            if (taken < stale.len() || !missing.is_empty()) && late() {
+                stopped = true;
+                break;
+            }
         }
         let mut last = self.last_rowid;
         let mut added = Vec::new();
-        for chunk in missing.chunks(FILL_CHUNK) {
+        for chunk in missing.chunks(FILL_CHUNK).take_while(|_| !stopped) {
             for marked in chunk {
                 last += 1;
                 sql::fill(&filling, &marked.row, last)?;
@@ -115,15 +122,15 @@ impl Corpus {
             }
         }
         filling.commit()?;
-        for (id, _) in &stale {
+        for (id, _) in &stale[..taken] {
             self.held.remove(id);
         }
-        let lacking = missing.len() - added.len();
+        let done = taken == stale.len() && added.len() == missing.len();
         self.held.extend(added);
         self.last_rowid = last;
-        self.removed += stale.len();
+        self.removed += taken;
         self.bytes = self.size()?;
-        if lacking > 0 {
+        if !done {
             return Err(coded(Code::DeadlineExceeded, "workspace memory search is still being prepared; search again"));
         }
         Ok(())
@@ -190,6 +197,21 @@ pub(super) mod tests {
         assert_eq!(corpus.held(), rows.len());
         assert!(corpus.bytes > 0);
         corpus.bring_to(&rows, || panic!("nothing to do")).unwrap();
+    }
+
+    #[test]
+    fn a_removal_that_is_late_goes_on_where_it_stopped() {
+        let mut corpus = Corpus::new(&tables(), "ws".to_owned()).unwrap();
+        corpus.bring_to(&marked(0, 2 * FILL_CHUNK + 1, 1), || false).unwrap();
+        // All of them changed: nothing is put in before the old ones are out.
+        let changed = marked(0, 2 * FILL_CHUNK + 1, 2);
+        for left in [FILL_CHUNK + 1, 1] {
+            let late = corpus.bring_to(&changed, || true).unwrap_err();
+            assert_eq!(late.code(), Code::DeadlineExceeded);
+            assert_eq!((corpus.held(), count(&corpus, "workspace_memory_fts_words")), (left, left));
+        }
+        while corpus.bring_to(&changed, || true).is_err() {}
+        assert_eq!((corpus.held(), corpus.removed), (changed.len(), changed.len()));
     }
 
     #[test]

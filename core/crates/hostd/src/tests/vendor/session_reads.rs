@@ -2,6 +2,7 @@
 //! what ends a write before its card.
 
 use fugue_memory::{AddInput, AnchorInput, Author, Kind, Limits, Provenance};
+use fugue_rpc::ErrorCode;
 use serde_json::{json, Value};
 
 use super::session_checks::rig_with;
@@ -76,6 +77,24 @@ async fn a_lock_drops_the_index_of_a_masked_search() {
     assert_eq!(rig.served.tools.kept.count(), 1);
     rig.host.data.vault.lock();
     assert_eq!(rig.served.tools.kept.count(), 0);
+    rig.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn instructions_under_way_are_refused_once_the_token_ends() {
+    let held = Arc::new(Held::default());
+    let rig = rig_with(Arc::clone(&held) as _, Arc::new(LocksOnWrite::default()), Limits::default()).await;
+    anchored(&rig, "kept", "held".to_owned()).await;
+    held.arm();
+    let mut told = Box::pin(rig.served.tools.instructions(rig.served.connection(1, Some(PID))));
+    // An overview opens the files of its entries after it read them.
+    tokio::select! {
+        answer = told.as_mut() => panic!("answered at once: {answer:?}"),
+        () = held.entered.notified() => {}
+    }
+    rig.host.service.tokens().revoke_session(&rig.session);
+    held.release.notify_one();
+    assert_eq!(told.await.unwrap_err().code(), ErrorCode::PermissionDenied);
     rig.stop().await;
 }
 

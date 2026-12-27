@@ -41,12 +41,15 @@ impl Memory {
         // all the same, so that the time does not tell it either.
         let hidden = self.hides(label);
         let (workspace_id, label) = (workspace_id.to_owned(), label.to_owned());
+        let memory = self.clone();
         self.one(move |conn| {
             let sql = format!(
                 "SELECT {COLUMNS} FROM workspace_memory_entries e \
                  WHERE e.workspace_id = ?1 AND e.label = ?2 AND e.validity = 'valid'"
             );
             let found = conn.query_row(&sql, [&workspace_id, &label], EntryRow::read).optional()?;
+            // Asked again: what is protected may have changed while the database was.
+            let hidden = hidden | memory.hides(&label);
             found.filter(|_| !hidden).ok_or_else(not_found)
         })
         .await

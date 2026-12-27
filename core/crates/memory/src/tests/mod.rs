@@ -28,7 +28,9 @@ mod masked;
 mod render;
 mod replay;
 mod rules;
+mod turns;
 mod unicode;
+mod updated;
 
 pub(crate) type FileMap = Arc<Mutex<HashMap<(String, String), String>>>;
 

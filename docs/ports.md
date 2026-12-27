@@ -1206,14 +1206,20 @@ of a protected value, **and nothing of another workspace**. The host's own index
 the weight of a word from the entries of every workspace: a session that reads the order there learns, one write and
 one search at a time, which words the others hold, without any card. The Go host answers a session from that index,
 so it has this defect and its order can differ. An entry is not found by a label that holds a protected value, and
-looking it up takes what any lookup takes. A read whose vault locked on the way is not released. **The Go host shows
+looking it up takes what any lookup takes. Whether a label is protected is asked before the lookup and again after
+it, not tied to a generation of the protected values: the memory crate is handed the mask alone, and the masker's
+generation also moves when the same values are read again. The overview masks its entries before it fits them into
+its budget, so which of them fit does not tell how long a protected value is. A read whose vault locked on the way is
+not released. **The Go host shows
 the stored text**: its tools mask none of these answers, so a session reads a protected value an entry holds.
 
 Filling such an index takes long, so it is kept, and a search brings it up to date where entries changed, were added
 or left (`search/shelf.rs`): in one transaction, the stale rows out and the new ones in. FTS5 keeps its statistics
 through that, so an updated index ranks exactly as a new one does (tested). It is made anew when more than half of
 what it holds is stale, or as much was taken out of it as it is to hold. Every search still reads and masks all
-entries of the workspace.
+entries of the workspace. One search of a workspace runs at a time, so one fills its index; another waits for it
+within the time of a search. An index is not kept after a failure other than that time, nor by a search that was let
+in before a lock.
 
 Kept are at most four indexes, of 80 MiB of database pages together, the last used one staying whatever its size;
 all go when the vault locks, and one not used for 10 minutes goes too. An index of 2,000 entries of 1 KiB takes
@@ -1232,8 +1238,10 @@ stays free. The rows of a workspace are sorted outside SQLite, which writes a la
 
 **What a grant for the session covers**: every memory write (add, update and invalidate, any content, of verified
 entries too) of this run of the session in its workspace, until the run ends, the vault locks, the host stops or a
-policy key of the workspace changes. A resumed session asks again. It covers no read (none asks) and no other
-tool. The card says so; "Allow once" is its primary button.
+policy key of the workspace changes. The revision of the policy is part of the grant, asked at its lookup and again
+at the commit: "Allow for this session" on a card that was put up as the policy changed grants nothing under the new
+one. A resumed session asks again. It covers no read (none asks) and no other tool. The card says so; "Allow once"
+is its primary button.
 
 **How a wait ends**, always with the card closed and nothing written:
 
