@@ -33,7 +33,7 @@ struct Plan {
 /// Whether the secret of `old` must not serve `new`: it would answer another method, or go to a
 /// server the owner did not give it for. The Go host keeps it. A passphrase opens a file and goes to
 /// no server, so a new address keeps it.
-fn outdated(old: &Body, new: &Config) -> bool {
+pub(super) fn outdated(old: &Body, new: &Config) -> bool {
     old.auth != new.auth
         || match new.auth {
             Auth::Password => (&old.host, old.port, &old.user, &old.proxy_jump_id) != (&new.host, new.port, &new.user, &new.proxy_jump_id),

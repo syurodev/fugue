@@ -85,6 +85,7 @@ struct Importer {
     files: u32,
     matches: usize,
     glob_ops: usize,
+    glob_scanned: usize,
     /// The files that include the one that is being parsed, and that one.
     open: Vec<Identity>,
 }
@@ -178,6 +179,7 @@ pub(super) fn read(home: &Path, user: &str) -> Result<Imported, Error> {
         files: 1,
         matches: 0,
         glob_ops: 0,
+        glob_scanned: 0,
         open: vec![identity],
     };
     importer.parse(&data, 0).map_err(|line| refused(line, "line_too_long"))?;
@@ -254,7 +256,7 @@ impl Importer {
 
     fn include(&mut self, line: u32, depth: u32, patterns: Vec<String>) {
         for pattern in patterns {
-            if self.glob_ops > glob::MAX_OPS {
+            if self.glob_ops > glob::MAX_OPS || self.glob_scanned > glob::MAX_SCANNED {
                 self.report(line, "include_match_limit");
                 return;
             }
@@ -271,7 +273,7 @@ impl Importer {
     }
 
     fn expand(&mut self, line: u32, depth: u32, pattern: &str) {
-        let mut glob = Glob { root: &self.root, ops: &mut self.glob_ops };
+        let mut glob = Glob { root: &self.root, ops: &mut self.glob_ops, scanned: &mut self.glob_scanned };
         let found = match glob.expand(pattern.as_bytes()) {
             Ok(found) => found,
             Err(Failed::Budget) => return self.report(line, "include_match_limit"),

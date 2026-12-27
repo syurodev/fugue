@@ -9,7 +9,7 @@ use fugue_storage::rusqlite::Connection;
 use fugue_vault::{Snapshot, Vault};
 
 use super::model::{invalid, validate_name, Config, MAX_CONFIGS};
-use super::save::name_taken;
+use super::save::{name_taken, outdated};
 use super::store::{self, visible_in, Body};
 use super::SshConfigs;
 
@@ -37,10 +37,25 @@ struct Removal {
     now: std::time::Duration,
 }
 
+/// A configuration whose secret does not follow the jump it lost.
+struct Outdated {
+    id: String,
+    workspace_id: String,
+    /// Its stored record, when it has one.
+    secret_ref: String,
+}
+
+/// What a delete leaves to do after its commit.
+struct Removed {
+    out: Deleted,
+    /// The stored record of the removed row.
+    secret_ref: String,
+    outdated: Vec<Outdated>,
+}
+
 /// The database part of a delete. A confirmed one clears the jump of every configuration that
-/// named this one, in any scope, so none is left pointing at nothing. Gives the secret reference
-/// of the removed row.
-fn remove(conn: &mut Connection, vault: &Vault, epoch: &Snapshot, asked: &Removal) -> Result<(Deleted, String), Error> {
+/// named this one, in any scope, so none is left pointing at nothing.
+fn remove(conn: &mut Connection, vault: &Vault, epoch: &Snapshot, asked: &Removal) -> Result<Removed, Error> {
     let tx = conn.transaction().map_err(|e| db_error("begin delete ssh configuration", e))?;
     let (_, body) = store::load_visible(&tx, &asked.id, &asked.workspace_id)?.open(vault)?;
     let referrers = store::referrers(&tx, &asked.id)?;
@@ -56,18 +71,24 @@ fn remove(conn: &mut Connection, vault: &Vault, epoch: &Snapshot, asked: &Remova
     out.users.extend(databases.into_iter().map(|(id, name)| User { kind: "database_connection", id, name }));
     out.hidden += hidden;
     if (!out.users.is_empty() || out.hidden > 0) && !asked.confirm {
-        return Ok((out, String::new()));
+        return Ok(Removed { out, secret_ref: String::new(), outdated: Vec::new() });
     }
+    let mut dropped = Vec::new();
     // Each is sealed again, so that the sealed copy of the reference stays equal to the column.
     for row in &referrers {
-        let (mut config, body) = row.open(vault)?;
+        let (mut config, mut body) = row.open(vault)?;
         (config.proxy_jump_id, config.updated_at) = (String::new(), asked.now);
+        // As on a `Save` that changes the jump.
+        if outdated(&body, &config) {
+            let secret_ref = std::mem::take(&mut body.secret_ref);
+            dropped.push(Outdated { id: config.id.clone(), workspace_id: config.scope.workspace_id.clone(), secret_ref });
+        }
         store::update(&tx, vault, &config, &body)?;
     }
     tx.execute("DELETE FROM ssh_configs WHERE config_id = ?", [&asked.id]).map_err(|e| db_error("delete ssh configuration", e))?;
     vault.with_unlocked(epoch, || tx.commit().map_err(|e| db_error("commit delete ssh configuration", e)))?;
     out.deleted = true;
-    Ok((out, body.secret_ref))
+    Ok(Removed { out, secret_ref: body.secret_ref, outdated: dropped })
 }
 
 /// The requested name, or the first free "name (copy)", "name (copy 2)" and so on, cut to fit
@@ -101,19 +122,21 @@ impl SshConfigs {
             let announced = workspace_id.clone();
             let asked = Removal { id, workspace_id, confirm, now };
             let vault = this.vault.clone();
-            let (out, id, secret_ref) = this
-                .store
-                .call(move |conn| {
-                    let (out, secret_ref) = remove(conn, &vault, &epoch, &asked)?;
-                    Ok((out, asked.id, secret_ref))
-                })
-                .await?;
+            let (removed, id) = this.store.call(move |conn| Ok((remove(conn, &vault, &epoch, &asked)?, asked.id))).await?;
+            let Removed { out, secret_ref, outdated } = removed;
             if out.deleted {
                 this.held.drop_all(&id);
                 if !secret_ref.is_empty() {
                     this.delete_secret(&secret_ref).await;
                 }
                 this.publish("config_deleted", &id, &announced);
+                for referrer in outdated {
+                    this.held.drop_all(&referrer.id);
+                    if !referrer.secret_ref.is_empty() {
+                        this.delete_secret(&referrer.secret_ref).await;
+                    }
+                    this.publish("config_saved", &referrer.id, &referrer.workspace_id);
+                }
             }
             Ok(out)
         })

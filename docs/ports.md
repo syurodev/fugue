@@ -1698,10 +1698,16 @@ Differences:
   dropped when the authentication method changes; for a password also when the host, port, user or jump changes;
   for a key file also when its path changes (a passphrase goes to no server, so a new address keeps it). The
   answer says `has_secret=false`. The Go host keeps them.
+- A `Delete` that clears the jump of a password configuration drops its stored and held secret in the same change,
+  and publishes `config_saved` for it after `config_deleted`.
+- All `Include` patterns of one import look at no more than 262,144 directory entries; past that each is
+  `include_match_limit`.
 - Every `Save` drops a provided secret of the configuration.
 - A `Save` that brings a secret writes a record of its own and drops the one before after the commit, so that a
-  failed save leaves the old pair. The first record is `ssh.<id>`, a later one `ssh.<id>.<12 characters>`. Two
-  records can stay unused, sealed and owned by the SSH service: the one a lock keeps from being deleted (the
-  replaced one when it falls after the commit, the new one when it falls before and refuses the commit, which the
-  next save with a secret writes over), and a later one when the Go host saves again, which writes `ssh.<id>`.
+  failed save leaves the old pair. The first record is `ssh.<id>`, a later one `ssh.<id>.<12 characters>`.
+- A record can stay unused, sealed and owned by the SSH service: when the host stops between its write and the
+  commit, or between the commit and the deletion of the one it replaces; when a deletion fails, as it does after a
+  lock (which also refuses a commit that was on its way); and when the Go host saves again, which writes `ssh.<id>`.
+  A later save of the same configuration with a secret writes over a record that a failed commit left; a new
+  configuration gets a new id, so its record stays.
 - The `ssh` event of a change is published by the change, so it is not lost when the caller goes away.

@@ -218,6 +218,16 @@ fn includes_are_bounded() {
     home.write(".ssh/d", "");
     home.write(".ssh/config", "Include */*\nInclude d\n");
     assert_eq!(issues(&home.import()), [(0, 1, "include_match_limit"), (0, 2, "include_match_limit")]);
+
+    // Links that list one directory again and again, with nothing to match, spend what all the
+    // includes of an import may look at.
+    let home = Home::new();
+    for n in 0..600 {
+        home.link(&format!(".ssh/l{n}"), ".");
+    }
+    home.write(".ssh/d", "");
+    home.write(".ssh/config", "Include */none*\nInclude d\n");
+    assert_eq!(issues(&home.import()), [(0, 1, "include_match_limit"), (0, 2, "include_match_limit")]);
 }
 
 #[test]

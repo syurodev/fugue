@@ -71,6 +71,38 @@ async fn a_password_does_not_follow_to_another_jump_and_a_new_one_is_taken() {
 }
 
 #[tokio::test]
+async fn a_password_does_not_outlive_the_jump_it_went_through() {
+    let fx = Fixture::new().await;
+    let jump = fx.save(draft("bastion")).await.unwrap();
+    let through = |draft: Draft| Draft { proxy_jump_id: jump.id.clone(), ..draft };
+    let forever = fx.save_with(through(draft("forever")), SECRET).await.unwrap();
+    let restart = Draft { save_mode: Some(SaveMode::UntilRestart), ..draft("restart") };
+    let restart = fx.save_with(through(restart), SECRET).await.unwrap();
+    let never = fx.save(through(Draft { save_mode: Some(SaveMode::Never), ..draft("never") })).await.unwrap();
+    fx.ssh.provide_secret(never.id.clone(), String::new(), Secret::new(SECRET.into())).await.unwrap();
+    let keyed = fx.save_with(through(key_file(SaveMode::Forever)), SECRET).await.unwrap();
+    let mut events = fx.ssh.hub.subscribe("ssh", None).await.unwrap();
+    events.take_snapshot();
+
+    fx.ssh.delete(jump.id.clone(), String::new(), true).await.unwrap();
+    for before in [&forever, &restart, &never] {
+        let after = fx.ssh.get(before.id.clone(), String::new()).await.unwrap();
+        assert!(!after.has_secret && after.proxy_jump_id.is_empty(), "{}", after.name);
+    }
+    assert_eq!(fx.ssh.held.kept(&restart.id), None);
+    assert_eq!(fx.ssh.held.provided(&never.id), None);
+    // A passphrase goes to no server.
+    assert!(fx.ssh.get(keyed.id.clone(), String::new()).await.unwrap().has_secret);
+    assert_eq!(stored(&fx, &keyed.id).await.as_deref(), Some(SECRET));
+    assert_eq!(fx.records().await.len(), 1, "a dropped secret stayed in the store");
+    let mut kinds = Vec::new();
+    for _ in 0..4 {
+        kinds.push(tokio::time::timeout(Duration::from_secs(20), events.next()).await.unwrap().unwrap().kind);
+    }
+    assert_eq!(kinds, ["config_deleted", "config_saved", "config_saved", "config_saved"]);
+}
+
+#[tokio::test]
 async fn a_save_that_fails_leaves_the_stored_secret_with_its_row() {
     let fx = Fixture::new().await;
     let saved = fx.save_with(draft("db"), SECRET).await.unwrap();

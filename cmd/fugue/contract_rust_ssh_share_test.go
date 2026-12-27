@@ -60,6 +60,11 @@ func TestRustAndGoShareSSHConfigurations(t *testing.T) {
 		t.Fatalf("the Rust delete answered %v", removed)
 	}
 	sshWant(t, fourth, "config_deleted", seeded.bastion.GetId(), sshShared)
+	// The configuration made on Rust went through the bastion with a password,
+	// which the Rust host drops with the jump.
+	if kind, _ := fourth.event(t); kind != "config_saved" {
+		t.Fatalf("after the delete the Rust host published %s", kind)
+	}
 	left := sshList(t, fourth)
 	fourth.stop()
 
