@@ -7,6 +7,7 @@
 mod appear;
 mod attachment;
 mod banner;
+mod brand;
 mod clipboard;
 mod closable_tabs;
 mod composer;
@@ -51,6 +52,7 @@ mod widgets;
 pub use appear::{appear, delayed, fade_alpha, fade_time, waiting, waiting_rows, Delayed, Reveal};
 pub use attachment::{attachment_chip, middle, size_label, ChipFace, ATTACHMENT_CHIP_W, ATTACHMENT_GAP, ATTACHMENT_STRIP_MAX_H};
 pub use banner::{Banner, BannerTone};
+pub use brand::brand_mark;
 pub use clipboard::{clipboard_text, copy_text};
 pub use closable_tabs::{closable_tabs, ClosableTabs, TabEvent};
 pub use composer::{

@@ -19,7 +19,7 @@ use gpui_component::{Root, TitleBar};
 
 use crate::frame::{AppFrame, FrameInit};
 use crate::host_start::HostStart;
-use crate::{menus, settings_window};
+use crate::{menus, settings_window, window_identity};
 use ui_kit::screen_px;
 
 actions!(fugue, [NewWindow]);
@@ -130,7 +130,7 @@ fn open(pool_id: &'static str, cx: &mut App) {
         }),
         ..TitleBar::window_options()
     };
-    let opened = cx.open_window(options, move |window, cx| {
+    let opened = window_identity::open(cx, options, move |window, cx| {
         window.set_window_title(menus::APP_NAME);
         let store = init.store.clone();
         let frame = cx.new(|cx| AppFrame::new(init, window, cx));

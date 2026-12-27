@@ -73,6 +73,8 @@ pub struct Tokens {
     pub fg: Hsla,
     pub fg_muted: Hsla,
     pub fg_subtle: Hsla,
+    /// The Fugue mark: Ink on a light surface, Paper on a dark one, the two colours of `brand/README.md`.
+    pub brand: Hsla,
     pub icon_muted: Hsla,
     pub border_subtle: Hsla,
     /// The scrim behind a modal overlay: the page stays readable, the overlay clearly in front.
@@ -167,6 +169,7 @@ impl Tokens {
             fg,
             fg_muted: hex(0x52535a),
             fg_subtle: hex(0x61626c),
+            brand: hex(0x111111),
             icon_muted: hex(0x52535a),
             border_subtle: wash(fg, 9.0),
             scrim: hex(0x000000).opacity(0.10),
@@ -202,6 +205,7 @@ impl Tokens {
             fg,
             fg_muted: hex(0xa8a8ad),
             fg_subtle: hex(0x96969c),
+            brand: fg,
             icon_muted: hex(0xa8a8ad),
             border_subtle: wash(fg, 9.0),
             scrim: hex(0x000000).opacity(0.40),

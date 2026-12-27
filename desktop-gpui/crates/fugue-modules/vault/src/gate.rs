@@ -5,11 +5,11 @@
 
 use fugue_store::{Gate, VaultEvent, VaultOp, VaultStore};
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Window};
+use gpui::{div, AnyElement, App, Context, Div, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::v_flex;
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{lucide, panel_card, waiting, Tokens};
+use ui_kit::{brand_mark, lucide, panel_card, waiting, Tokens};
 
 use crate::fields::{clear, masked_input, muted_line};
 use ui_kit::{centered_scroll, px};
@@ -121,12 +121,24 @@ impl VaultGateView {
 
 /// What one screen says: an icon, a title and a line under it.
 pub(crate) fn heading(icon: Lucide, title: &'static str, line: impl Into<SharedString>, cx: &gpui::App) -> AnyElement {
+    let title = div().pt_1().child(title);
+    titled(lucide(icon, 20.0, cx), title, line, cx)
+}
+
+/// The heading of the two screens the app opens on, create and unlock: the Fugue mark stands where a status icon would,
+/// with more room under it (its clear space). The button below still says what the screen does.
+pub(crate) fn brand_heading(title: &'static str, line: impl Into<SharedString>, cx: &gpui::App) -> AnyElement {
+    let title = div().pt_3().child(title);
+    titled(brand_mark(cx), title, line, cx)
+}
+
+fn titled(face: impl IntoElement, title: Div, line: impl Into<SharedString>, cx: &gpui::App) -> AnyElement {
     let t = Tokens::of(cx);
     v_flex()
         .w_full()
         .gap_1()
-        .child(lucide(icon, 20.0, cx))
-        .child(div().pt_1().text_size(px(15.0)).font_weight(FontWeight::MEDIUM).text_color(t.fg).child(title))
+        .child(face)
+        .child(title.text_size(px(15.0)).font_weight(FontWeight::MEDIUM).text_color(t.fg))
         .child(muted_line(line, cx))
         .into_any_element()
 }
