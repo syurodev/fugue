@@ -33,12 +33,28 @@ const (
 	seededLocal   = "db-conn-3"
 	databaseUser  = "app"
 	keyPendingID  = "pendingId"
+	mysqlCAURL    = "mysql://u@10.0.0.5:3307/shop?ssl-mode=VERIFY_IDENTITY&ssl-ca=%2Fca.pem"
 )
+
+// mysqlCAGap is the one URL of the case the hosts read differently: `ssl-ca` is
+// MySQL's own name of the CA file, which Go takes and drops.
+func mysqlCAGap() []contractGap {
+	answer := func(ssl string) string {
+		return `{"message":{"connection":{"engine":"DB_ENGINE_MYSQL","host":"10.0.0.5","port":3307,"database":"shop","user":"u",` +
+			`"ssl":` + ssl + `,"warnBeforeProdWrites":false,"prodLike":true,` +
+			`"createdAt":"0001-01-01T00:00:00Z","updatedAt":"0001-01-01T00:00:00Z"}}}`
+	}
+	return []contractGap{{
+		step:     "url " + mysqlCAURL,
+		goWant:   answer(`{"mode":"DB_SSL_MODE_VERIFY_FULL"}`),
+		rustWant: answer(`{"mode":"DB_SSL_MODE_VERIFY_FULL","caPath":"/ca.pem"}`),
+	}}
+}
 
 func databaseCases() []contractCase {
 	return []contractCase{
 		{name: "database connections the Go module wrote are answered alike", seed: seedDatabase, run: runDatabaseReads},
-		{name: "database connections are saved and refused alike", seed: seedKeyring, run: runDatabaseWrites},
+		{name: "database connections are saved and refused alike", seed: seedKeyring, run: runDatabaseWrites, gaps: mysqlCAGap()},
 		{
 			name: "database connections either host wrote are read by the Go module", seed: seedKeyring,
 			run: runDatabaseKept, stored: goDatabaseView, sealed: []string{"database_", "secret_"},
@@ -254,7 +270,7 @@ func runDatabaseRefusals(h *contractHost, client databasev1connect.DatabaseServi
 	}
 	for _, url := range []string{
 		"", "redis://h/x", "postgres://h h/x", "postgres://h:0/x", "mysql://[::1/x",
-		"postgres://db.example", "mysql://u@10.0.0.5:3307/shop?ssl-mode=VERIFY_IDENTITY&sslCA=%2Fca.pem",
+		"postgres://db.example", mysqlCAURL,
 		"postgresql://db.example/x?user=u&sslmode=disable",
 	} {
 		contractCall(h, "url "+url, client.ParseConnectionURL, &databasev1.ParseConnectionURLRequest{Url: url})

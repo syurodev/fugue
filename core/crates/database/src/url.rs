@@ -11,8 +11,11 @@ use crate::validate::{lower, validate_host};
 const TLS_WORDS: [&str; 7] = ["ssl", "tls", "cert", "verify", "trust", "unauthorized", "encrypt"];
 /// The TLS parameters that are read as a mode or a flag, in any ASCII case.
 const MODE_NAMES: [&str; 7] = ["sslmode", "ssl-mode", "useSSL", "ssl", "tls", "requireSSL", "verifyServerCertificate"];
-/// The TLS parameters that name a file, spelled as Go reads them.
-const PATH_NAMES: [&str; 6] = ["sslrootcert", "sslCA", "sslcert", "sslCert", "sslkey", "sslKey"];
+/// The TLS parameters that name a file: the CA, the certificate and the key. Each list starts with
+/// Go's spellings; the last is MySQL's own, which Go takes and drops.
+const CA_NAMES: [&str; 3] = ["sslrootcert", "sslCA", "ssl-ca"];
+const CERT_NAMES: [&str; 3] = ["sslcert", "sslCert", "ssl-cert"];
+const KEY_NAMES: [&str; 3] = ["sslkey", "sslKey", "ssl-key"];
 
 /// What a URL says. The password is apart and wiped on drop.
 pub(crate) struct Url {
@@ -156,7 +159,7 @@ fn speaks_tls(text: &[u8]) -> bool {
 fn check_names(query: &Query) -> Result<(), Error> {
     let read = |name: &[u8]| {
         MODE_NAMES.iter().any(|known| name.eq_ignore_ascii_case(known.as_bytes()))
-            || PATH_NAMES.iter().any(|known| name == known.as_bytes())
+            || [CA_NAMES, CERT_NAMES, KEY_NAMES].as_flattened().iter().any(|known| name == known.as_bytes())
     };
     if query.0.iter().any(|(name, _)| speaks_tls(name) && !read(name)) {
         return Err(bad());
@@ -252,9 +255,9 @@ pub(crate) fn parse(raw: &str) -> Result<Url, Error> {
         database,
         user,
         ssl_mode,
-        ssl_ca_path: text(query.first(&["sslrootcert", "sslCA"]).to_vec())?,
-        ssl_cert_path: text(query.first(&["sslcert", "sslCert"]).to_vec())?,
-        ssl_key_path: text(query.first(&["sslkey", "sslKey"]).to_vec())?,
+        ssl_ca_path: text(query.first(&CA_NAMES).to_vec())?,
+        ssl_cert_path: text(query.first(&CERT_NAMES).to_vec())?,
+        ssl_key_path: text(query.first(&KEY_NAMES).to_vec())?,
         password,
     })
 }

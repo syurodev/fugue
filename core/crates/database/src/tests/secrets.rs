@@ -168,7 +168,6 @@ async fn the_password_of_a_url_goes_only_where_the_url_said() {
     assert_eq!(code(refused(|d| d.ssl_mode = SslChoice::Mode(SslMode::VerifyCa)).await), invalid);
     assert_eq!(code(refused(|d| d.ssl_mode = SslChoice::Default).await), invalid);
     assert_eq!(code(refused(|d| d.settings.ssh_config_id = "ssh-global".to_owned()).await), invalid);
-    assert_eq!(code(refused(|d| d.settings.ssl_ca_path = "/other-ca.pem".to_owned()).await), invalid);
 
     // The CA file the URL named is part of where its password may go: without it `require` would
     // send the password to a server nothing checks.
@@ -176,6 +175,15 @@ async fn the_password_of_a_url_goes_only_where_the_url_said() {
     let mut d = draft("with ca");
     d.ssl_mode = SslChoice::Mode(SslMode::Require);
     assert_eq!(code(f.db.save(with(d.clone(), &handle)).await), invalid);
+    d.settings.ssl_ca_path = "/other-ca.pem".to_owned();
+    assert_eq!(code(f.db.save(with(d.clone(), &handle)).await), invalid);
+    d.settings.ssl_ca_path = "/ca.pem".to_owned();
+    assert!(f.db.save(with(d, &handle)).await.unwrap().has_password);
+
+    // A URL that named no CA file: one chosen at the save keeps the password.
+    let handle = parsed(format!("{}?sslmode=verify-full", url())).await.pending_id;
+    let mut d = draft("ca chosen later");
+    d.ssl_mode = SslChoice::Mode(SslMode::VerifyFull);
     d.settings.ssl_ca_path = "/ca.pem".to_owned();
     assert!(f.db.save(with(d, &handle)).await.unwrap().has_password);
 

@@ -1819,8 +1819,9 @@ Stricter than the Go host, or different:
   not part.
 - A save that changes the engine, host, port, user, authentication, SSH configuration, CA, certificate or key
   file, or lowers the SSL mode, drops the stored, kept and provided passwords that are not given anew. Go
-  keeps them, so that the next connection sends them to the new endpoint. The password of a parsed URL is
-  likewise given only with the CA file the URL named; Go does not compare it.
+  keeps them, so that the next connection sends them to the new endpoint. The password of a parsed URL is not
+  given without the CA file the URL named, if it named one; one chosen at the save for a URL that named none
+  keeps it. Go compares no CA file.
 - Such a save takes the password off the record and deletes it before it stores the new one, and a save that
   fails leaves no secret behind: no failure leaves a password beside another endpoint. A vault that locks
   during a save is the exception to the first: what the save had written stays, sealed and named by no record,
@@ -1840,21 +1841,28 @@ Stricter than the Go host, or different:
   does not open is left out of the list. Go fails the list for either.
 - A search of the history reads it in pages of 200.
 - A provided or parsed password is dropped when its time is up, not at the next call.
-- A URL that would be read as less than it says is refused; Go reads it with a weaker mode or another host:
+- These URLs are refused; Go takes them, some with a weaker mode or another host than they say:
   - an `@` behind the authority, outside the `user` and `password` parameters;
   - a parameter whose name holds `ssl`, `tls`, `cert`, `verify`, `trust`, `unauthorized` or `encrypt` and is
     not one of those read: `sslmode`, `ssl-mode`, `useSSL`, `ssl`, `tls`, `requireSSL` and
-    `verifyServerCertificate` in any ASCII case, and the files `sslrootcert`, `sslCA`, `sslcert`, `sslCert`,
-    `sslkey` and `sslKey` as written (so `sslaccept`, `ssl_mode`, `trustServerCertificate`,
-    `ssl-ca`, `ssl_min_protocol_version` and `sslnegotiation` are refused, though Go reads such a URL);
+    `verifyServerCertificate` in any ASCII case, and the files `sslrootcert`, `sslCA`, `ssl-ca`, `sslcert`,
+    `sslCert`, `ssl-cert`, `sslkey`, `sslKey` and `ssl-key` as written (so `sslaccept`, `ssl_mode`,
+    `trustServerCertificate`, `ssl_min_protocol_version` and `sslnegotiation` are refused, though Go reads such
+    a URL);
   - such a word in a fragment, or in a pair left out for a `;` or a bad escape, percent escapes decoded;
   - a value that is neither a flag nor a mode word, modes that differ, or a flag that says no beside one that
     says yes, whatever the `sslmode` says.
 - `ssl` takes a flag or a mode word, `sslmode=no-verify` is `require`, spaces around a value are dropped, and
   `requireSSL=false` turns nothing off.
 - In a `jdbc:postgresql:` URL `ssl`, `ssl=` and `ssl=true` without an `sslmode` are `verify-full`, as pgjdbc
-  documents them; Go reads `require`. `ssl=false` there is `disable`, as in Go, although pgjdbc takes it for
-  not set.
+  documents them; Go reads `require`. `ssl=false` there is `disable`, as in Go: the text says no TLS, although
+  pgjdbc takes it for not set.
+- MySQL's `ssl-ca`, `ssl-cert` and `ssl-key` name the CA, certificate and key files. Go takes such a URL and
+  drops the paths. Where Go's spelling of the same file is given too, it wins.
+- Any other parameter whose name holds none of the words above is ignored, as in Go. `channel_binding` is one:
+  it is not enforced, `require` included.
+- A CA file named without a mode does not turn TLS on. On a loopback host a save that keeps the default mode
+  has no TLS and drops the path, as in Go; one that also takes the password of the URL is then refused.
 - A secret is given only for the endpoint the caller's record names: the record is read again under the
   lock of the writes, and one that moved refuses.
 - An update checks the whole request before it changes anything. After a real failure past the drop of the
