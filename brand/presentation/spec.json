@@ -1,0 +1,26 @@
+{
+  "brand": "Fugue",
+  "tagline": "by SynX",
+  "brief": "Một app local-first gom mọi thứ cho lập trình viên và điều phối nhiều agent CLI thành một đội, ngay trên máy của bạn.",
+  "adjectives": ["liền mạch", "có chuyển động", "chắc chắn", "đơn sắc"],
+  "industry": "software",
+  "nav": ["Agents", "Teams", "Docs"],
+  "greyscale": true,
+  "final": true,
+  "concepts": [
+    {
+      "name": "Ba nhánh",
+      "symbol": "../svg/fugue-symbol.svg",
+      "lockup": "../svg/fugue-horizontal.svg",
+      "stacked": "../svg/fugue-stacked.svg",
+      "idea": "Ba dòng chảy gặp nhau ở giữa một khối: nhiều agent, một việc chung.",
+      "rationale": [
+        "Ba phần bằng nhau, xoay 120 độ, không phần nào đứng trên",
+        "Đường cắt chảy tạo chuyển động mà không cần màu hay đổ bóng",
+        "Có bản vẽ riêng cho 24-48 px và cho 16 px"
+      ]
+    }
+  ],
+  "recommendation": "Dùng Ba nhánh làm dấu hiệu chính; app icon nền tối, ký hiệu sáng.",
+  "next_steps": ["Tra trùng nhãn hiệu", "Gắn icon vào bản build", "Làm chuyển động khi agent đang chạy"]
+}
