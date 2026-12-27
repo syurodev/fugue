@@ -154,6 +154,14 @@ fn no_way_of_writing_a_password_keeps_it() {
         "SELECT crypt('hunter2', u.password) FROM users u",
         "UPDATE t SET \"password\" = 'hunter2'",
         "SELECT E''\n'\\' , U&\"passwor!0064\" UESCAPE '!' 'hunter2' --'",
+        "DO $$ BEGIN ALTER ROLE u PASSWORD/**/'hunter2'; END $$",
+        "SELECT ('hunter2') password FROM users",
+        "SELECT 'hunter2' password ORDER BY 1",
+        "ALTER USER u IDENTIFIED BY BY BY hunter2",
+        "ALTER USER u IDENTIFIED VIA ed25519 USING 'x' OR mysql_native_password USING hunter2",
+        "CHANGE MASTER TO MASTER_PASSWORD = hunter2",
+        "SET PASSWORD FOR u = hunter2",
+        "ALTER ROLE u PASSWORD /* x */ hunter2",
     ];
     for sql in statements {
         for d in [Dialect::Postgres, Dialect::MySql] {
@@ -167,20 +175,22 @@ fn no_way_of_writing_a_password_keeps_it() {
 #[test]
 fn ordinary_statements_about_passwords_stay_readable() {
     for (sql, kept) in [
-        ("ALTER ROLE u PASSWORD 'hunter2' VALID UNTIL 'infinity'", "ALTER ROLE u PASSWORD '«redacted»' VALID UNTIL 'infinity'"),
+        ("ALTER ROLE u PASSWORD 'hunter2' VALID UNTIL 'infinity'", "ALTER ROLE u PASSWORD '«redacted»' VALID UNTIL '«redacted»'"),
+        ("SELECT user, password_expired FROM t WHERE host = 'x'", "SELECT user, password_expired FROM t WHERE host = '«redacted»'"),
         ("SELECT password FROM users WHERE id = 1", "SELECT password FROM users WHERE id = 1"),
         ("SELECT id FROM users WHERE password IS NOT NULL", "SELECT id FROM users WHERE password IS NOT NULL"),
-        ("UPDATE users SET password = ? WHERE id = 'a'", "UPDATE users SET password = ? WHERE id = 'a'"),
+        ("UPDATE users SET password = ? WHERE id = 'a'", "UPDATE users SET password = ? WHERE id = '«redacted»'"),
         (
             "CREATE USER u IDENTIFIED WITH mysql_native_password BY 'hunter2'",
             "CREATE USER u IDENTIFIED WITH mysql_native_password BY '«redacted»'",
         ),
         ("SELECT 1 -- daily", "SELECT 1 /* «redacted» */"),
+        ("SELECT 'hunter2' FROM t /* password */", "SELECT '«redacted»' FROM t /* «redacted» */"),
         ("SELECT hash AS password FROM t", "SELECT hash AS password FROM t"),
-        ("SELECT id FROM t WHERE name = 'a' AND password IS NULL", "SELECT id FROM t WHERE name = 'a' AND password IS NULL"),
-        ("UPDATE u SET password = s.hash, x = 'a' FROM s", "UPDATE u SET password = s.hash, x = 'a' FROM s"),
-        ("UPDATE u SET password = @p WHERE id = 1", "UPDATE u SET password = @p WHERE id = 1"),
-        ("SELECT * FROM u WHERE password = ? AND id = 'a'", "SELECT * FROM u WHERE password = ? AND id = 'a'"),
+        ("SELECT COUNT(password), id FROM t ORDER BY password DESC", "SELECT COUNT(password), id FROM t ORDER BY password DESC"),
+        ("UPDATE u SET password = s.hash, x = 'a' FROM s", "UPDATE u SET password = s.hash, x = '«redacted»' FROM s"),
+        ("UPDATE u SET password = @p WHERE id = $1", "UPDATE u SET password = @p WHERE id = $1"),
+        ("SET PASSWORD FOR 'bob'@'%' = 'hunter2'", "SET PASSWORD FOR '«redacted»'@'«redacted»' = '«redacted»'"),
         ("/*!40101 SET SQL_MODE=0 */", "/*!40101 SET SQL_MODE=0 */"),
     ] {
         assert_eq!(redact(sql, Dialect::MySql, NEVER), kept, "{sql:?}");
@@ -198,4 +208,120 @@ fn what_follows_the_last_statement_read_is_denied_and_withheld() {
     }
     let all_read = "SELECT 1;".repeat(1000);
     assert_eq!(denied(&all_read, Dialect::Postgres), None);
+}
+
+/// Masking is not enough here: the whole statement goes.
+#[test]
+fn a_word_in_a_literal_or_a_number_as_a_value_withholds_the_statement() {
+    for sql in
+        ["SELECT 1 FROM t WHERE note = 'my password'", "DO $$ SELECT 'pwd' $$", "SET password = 12345", "ALTER ROLE u PASSWORD 12345"]
+    {
+        for d in [Dialect::Postgres, Dialect::MySql] {
+            assert_eq!(redact(sql, d, NEVER), "-- statement withheld: it may hold a password", "{d:?} {sql:?}");
+        }
+    }
+}
+
+/// Whatever stands around them: a literal beside a password word is never kept.
+mod any_context {
+    use proptest::prelude::*;
+
+    use super::NEVER;
+    use crate::{redact, Dialect};
+
+    fn pick(from: &'static [&'static str]) -> impl Strategy<Value = &'static str> {
+        proptest::sample::select(from)
+    }
+
+    const WORDS: &[&str] = &[
+        "password",
+        "PASSWORD",
+        "\"password\"",
+        "`password`",
+        "U&\"pass\\0077ord\"",
+        "pwd",
+        "passwd_hash",
+        "passfile",
+        "u.password",
+        "pa\u{17f}\u{17f}word",
+        "IDENTIFIED BY",
+        "IDENTIFIED WITH x BY",
+        "IDENTIFIED VIA x USING",
+        "MASTER_PASSWORD",
+    ];
+    const VALUES: &[&str] = &[
+        "'hunter2'",
+        "E'hunter2'",
+        "N'hunter2'",
+        "_utf8mb4'hunter2'",
+        "U&'hunter2'",
+        "$$hunter2$$",
+        "$t$hunter2$t$",
+        "\"hunter2\"",
+        "('hunter2')",
+        "'a' 'hunter2'",
+        "'a' || 'hunter2'",
+        "md5('hunter2')",
+        "0x00 || 'hunter2'",
+    ];
+    const BARE: &[&str] = &["hunter2", "`hunter2`", "\"hunter2\"", "$$hunter2$$"];
+    const BETWEEN: &[&str] =
+        &[" ", " = ", "/**/", " := ", "(", ") ", " FOR u = ", " AS ", " IS ", " <> ", " LIKE ", " => ", ", ", "::text = ", " -- x\n"];
+    const BEFORE: &[&str] = &[
+        "",
+        "SELECT ",
+        "SELECT (",
+        "ALTER ROLE u ",
+        "ALTER USER u ",
+        "UPDATE t SET ",
+        "SELECT * FROM t WHERE ",
+        "DO $$ BEGIN ALTER ROLE u ",
+        "INSERT INTO t (",
+        "SELECT 1; ",
+        "/*! ",
+        "PREPARE s FROM '",
+    ];
+    const AFTER: &[&str] = &["", ";", " -- y", " ORDER BY 1", " FROM t", ")", " END $$", " */", "'", " SELECT 2"];
+
+    /// An escaped name inside a literal or a body stands nowhere as a word.
+    fn hidden_name(before: &str, word: &str) -> bool {
+        word.starts_with("U&") && (before.contains('\'') || before.contains("$$"))
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: 4000, failure_persistence: None, ..ProptestConfig::default() })]
+
+        #[test]
+        fn a_literal_beside_a_password_word_is_never_kept(
+            (before, after) in (pick(BEFORE), pick(AFTER)),
+            (word, between, value) in (pick(WORDS), pick(BETWEEN), pick(VALUES)),
+            value_first in any::<bool>(),
+        ) {
+            prop_assume!(!hidden_name(before, word));
+            let (left, right) = if value_first { (value, word) } else { (word, value) };
+            let sql = format!("{before}{left}{between}{right}{after}");
+            for d in [Dialect::Postgres, Dialect::MySql] {
+                let out = redact(&sql, d, NEVER);
+                // A double-quoted word is a name to PostgreSQL, a dollar quote one to MySQL.
+                let name = match d {
+                    Dialect::Postgres => value.starts_with('"'),
+                    Dialect::MySql => value.starts_with('$'),
+                };
+                prop_assert!(name || !out.contains("hunter2"), "{:?} {:?} gave {:?}", d, sql, out);
+            }
+        }
+
+        #[test]
+        fn a_bare_word_given_as_a_password_is_never_kept(
+            (before, after) in (pick(BEFORE), pick(AFTER)),
+            (word, between, value) in (pick(WORDS), pick(&[" ", " = ", "/**/", " := ", "(", " TO "]), pick(BARE)),
+        ) {
+            prop_assume!(!hidden_name(before, word));
+            let sql = format!("{before}{word}{between}{value}{after}");
+            for d in [Dialect::Postgres, Dialect::MySql] {
+                let out = redact(&sql, d, NEVER);
+                prop_assert!(!out.contains("hunter2"), "{:?} {:?} gave {:?}", d, sql, out);
+            }
+        }
+    }
 }
