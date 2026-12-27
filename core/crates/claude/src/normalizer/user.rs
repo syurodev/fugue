@@ -137,14 +137,14 @@ impl Normalizer {
         if let Some(output) = local_output(user.content) {
             return self.local_command_echo(&frame.env, &output);
         }
-        if user.synthetic {
+        // Only text is a summary: a frame with anything else leaves the awaited one to come.
+        if let Some(texts) = user.synthetic.then(|| user_texts(user.content)).flatten() {
             if std::mem::take(&mut self.summary_due) {
-                return self.compact_summary(&frame.env, user.content);
+                return self.compact_summary(&frame.env, &texts);
             }
             // Another message the CLI wrote itself: no summary, and nobody typed it.
-            if user_texts(user.content).is_some() {
-                return Observation::default();
-            }
+            self.note_unshown(&frame.body);
+            return Observation::default();
         }
         if user.replay {
             return self.replay(&frame.env, &user.uuid);
@@ -311,8 +311,7 @@ impl Normalizer {
     }
 
     /// The CLI's own summary becomes the body of this turn's compacted notice, or of the one that waits for a turn.
-    fn compact_summary(&mut self, env: &Envelope, content: Option<&RawValue>) -> Observation {
-        let Some(texts) = user_texts(content) else { return self.unsupported(env, &env.label()) };
+    fn compact_summary(&mut self, env: &Envelope, texts: &[String]) -> Observation {
         let joined = texts.join("\n");
         let summary = cut(self.redactor.as_ref(), &joined, MAX_SUMMARY_BYTES);
         let turn = self.current_turn();

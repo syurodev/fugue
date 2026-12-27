@@ -16,11 +16,13 @@ struct ResultFrame {
     usage: UsageData,
     credential_expires_at: String,
     api_error_status: Option<i64>,
+    /// It reports a success with no model turn and no text.
+    empty: bool,
 }
 
 fn read_result(body: &Obj<'_>) -> Read<ResultFrame> {
-    body.str("result")?;
-    body.int("num_turns")?;
+    let empty = body.str("result")?.is_empty() && body.int("num_turns")? == 0;
+    let empty = empty && body.str("subtype")? == "success" && !body.bool("is_error")?;
     let usage = body.obj("usage")?;
     let cache = usage.int("cache_creation_input_tokens")?.saturating_add(usage.int("cache_read_input_tokens")?);
     Ok(ResultFrame {
@@ -35,6 +37,7 @@ fn read_result(body: &Obj<'_>) -> Read<ResultFrame> {
         },
         credential_expires_at: body.str("credential_expires_at")?,
         api_error_status: body.opt_int("api_error_status")?,
+        empty,
     })
 }
 
@@ -86,6 +89,8 @@ impl Normalizer {
         let turn = self.current_turn();
         let parsed = match read_result(&frame.body) {
             Ok(parsed) if !turn.is_empty() => parsed,
+            // The CLI's report that a background task ended, after the turn it ended in: nothing to show.
+            Ok(parsed) if parsed.empty => return Observation::default(),
             _ => return self.unsupported(&frame.env, "result"),
         };
         let usage = parsed.usage;
@@ -133,6 +138,7 @@ impl Normalizer {
         // A compaction is of its own turn: nothing later revises it.
         self.compacted = None;
         self.summary_due = false;
+        self.held.turn_ended();
         if !self.vendor_turn.is_empty() {
             self.vendor_turn.clear();
             return;

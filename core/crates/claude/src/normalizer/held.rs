@@ -1,12 +1,27 @@
 //! Notices and quota figures that come while no turn is open. The store holds items of a turn
 //! only, so they wait here, within a bound, for the next one, the vendor's own or the user's.
-//! Later revisions are applied to what waits (`docs/ports.md`).
+//! Later revisions are applied to what waits (`docs/ports.md`). While the vault is locked no text waits. What is not
+//! shown or kept is told to the host in a line for its log, once until a turn ends.
 
 use fugue_transcript::{Content, Item, Kind, Metadata};
 use fugue_vendor_contract::Observation;
 
 use super::Normalizer;
 use crate::limits::{MAX_HELD, MAX_HELD_BYTES};
+use crate::wire::Obj;
+
+/// The most lines of different kinds between two ends of turns.
+const MAX_NOTED: usize = 16;
+/// The longest word of the vendor's that goes into a line, and the most field names of one.
+const MAX_WORD_BYTES: usize = 40;
+const MAX_FLAGS: usize = 16;
+/// The fields of every synthetic `user` frame, which say nothing of what it is.
+const PLAIN_FIELDS: [&str; 8] = ["type", "message", "uuid", "session_id", "parent_tool_use_id", "timestamp", "isSynthetic", "origin"];
+
+/// Whether `word` is short and holds only letters, digits, `_` and `-`.
+fn identifier(word: &str) -> bool {
+    !word.is_empty() && word.len() <= MAX_WORD_BYTES && word.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+}
 
 #[derive(Default)]
 pub(super) struct Held {
@@ -14,6 +29,12 @@ pub(super) struct Held {
     items: Vec<Item>,
     /// The kinds of which something was pushed out since the last turn.
     lost: Vec<Kind>,
+    /// The vault is locked.
+    locked: bool,
+    /// The lines given since the last turn ended, without their details.
+    noted: Vec<String>,
+    /// Lines that wait for the next observation.
+    lines: Vec<String>,
 }
 
 fn size(item: &Item) -> usize {
@@ -38,6 +59,31 @@ fn window(item: &Item) -> Option<&str> {
 impl Held {
     pub(super) fn bytes(&self) -> usize {
         self.items.iter().map(size).sum()
+    }
+
+    /// One line for `what` until a turn ends.
+    fn note(&mut self, what: String, detail: &str) {
+        if self.noted.len() < MAX_NOTED && !self.noted.contains(&what) {
+            self.lines.push(format!("{what}{detail}"));
+            self.noted.push(what);
+        }
+    }
+
+    pub(super) fn turn_ended(&mut self) {
+        self.noted.clear();
+    }
+
+    /// While the vault is locked, drops the notices that wait, with their text, and returns their ids.
+    fn shed(&mut self) -> Vec<String> {
+        if !self.locked {
+            return Vec::new();
+        }
+        let (text, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.items).into_iter().partition(|item| item.kind == Kind::Notice);
+        self.items = kept;
+        if !text.is_empty() {
+            self.note(format!("vendor item dropped kind={} reason=vault_locked", Kind::Notice.as_str()), "");
+        }
+        text.into_iter().map(|item| item.id).collect()
     }
 
     /// Only the newest figure of a quota window is of use.
@@ -98,9 +144,11 @@ impl Normalizer {
                 observation.updates.push(update);
             }
         }
+        self.shed_text();
         for id in self.held.trim(&mut observation.records) {
             self.forget_notice(&id);
         }
+        observation.diagnostics.append(&mut self.held.lines);
         if turn.is_empty() {
             return;
         }
@@ -112,6 +160,51 @@ impl Normalizer {
         }
         released.append(&mut observation.records);
         observation.records = released;
+    }
+
+    /// The vault locked (`false`) or opened.
+    pub(super) fn hold_notices(&mut self, hold: bool) {
+        self.held.locked = !hold;
+        self.shed_text();
+    }
+
+    /// While the vault is locked no text of a notice stays: none waits, and of the last compaction only its headline is
+    /// remembered.
+    fn shed_text(&mut self) {
+        if !self.held.locked {
+            return;
+        }
+        for id in self.held.shed() {
+            self.forget_notice(&id);
+        }
+        if let Some(Content::Notice(content)) = self.compacted.as_mut().and_then(|item| item.content.as_mut()) {
+            if let Some(end) = content.text.find("\n\n") {
+                content.text = content.text[..end].to_owned();
+            }
+        }
+    }
+
+    /// A synthetic message that is no summary is not shown. What kind it is, is not known yet: the line names its origin
+    /// and its other fields, and none of what it says.
+    pub(super) fn note_unshown(&mut self, body: &Obj<'_>) {
+        let origin = body.obj("origin").and_then(|origin| origin.str("kind")).unwrap_or_default();
+        let origin = match origin.as_str() {
+            "" => "none",
+            word if identifier(word) && !word.bytes().any(|b| b.is_ascii_uppercase()) => word,
+            _ => "other",
+        };
+        let mut flags: Vec<&str> = body.keys().filter(|key| !PLAIN_FIELDS.contains(key) && identifier(key)).collect();
+        flags.sort_unstable();
+        flags.truncate(MAX_FLAGS);
+        self.held.note(format!("vendor frame not shown kind=user origin={origin}"), &format!(" flags={}", flags.join(",")));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn remembered_compaction(&self) -> Option<&str> {
+        match self.compacted.as_ref()?.content.as_ref()? {
+            Content::Notice(content) => Some(&content.text),
+            _ => None,
+        }
     }
 
     /// The stream ended: what still waits goes to the last turn. With none, one item of each kind

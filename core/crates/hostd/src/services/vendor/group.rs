@@ -118,6 +118,7 @@ impl Actor {
             auth_failed,
             nested: _,
             subagent: _,
+            diagnostics,
         } = observation;
         let acts = init.is_some()
             || commands.is_some()
@@ -130,6 +131,7 @@ impl Actor {
             || !ended_agents.is_empty()
             || !permission_mode.is_empty()
             || !title.is_empty()
+            || !diagnostics.is_empty()
             // A title that waits for the vault is written by the next observation.
             || !self.pending_title.is_empty();
         // A vendor turn that is not open yet is opened by an event and a snapshot of its own.

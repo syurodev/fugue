@@ -8,11 +8,11 @@ use super::normalizer;
 use crate::Normalizer;
 
 /// The uuid of the frame that opens the vendor's next turn, and that turn.
-const FRAME: &str = "aaaaaaaa-0000-4000-8000-000000000001";
-const NEXT: &str = "vendor-aaaaaaaa-0000-4000-8000-000000000001";
+pub(super) const FRAME: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+pub(super) const NEXT: &str = "vendor-aaaaaaaa-0000-4000-8000-000000000001";
 
 /// Every update names a stored item: one with a turn.
-fn feed(n: &mut Normalizer, frame: &Value) -> Observation {
+pub(super) fn feed(n: &mut Normalizer, frame: &Value) -> Observation {
     let observation = n.normalize(frame.to_string().as_bytes()).unwrap();
     observation.records.iter().for_each(|record| record.validate().unwrap());
     for update in &observation.updates {
@@ -23,50 +23,50 @@ fn feed(n: &mut Normalizer, frame: &Value) -> Observation {
 }
 
 /// Feeds a frame of which nothing may be stored yet.
-fn held(n: &mut Normalizer, frame: &Value) {
+pub(super) fn held(n: &mut Normalizer, frame: &Value) {
     let observation = feed(n, frame);
     assert!(observation.records.is_empty() && observation.updates.is_empty(), "{frame}: {observation:?}");
 }
 
-fn result() -> Value {
+pub(super) fn result() -> Value {
     json!({"type":"result","subtype":"success","uuid":"r","usage":{}})
 }
 
-fn ended() -> Normalizer {
+pub(super) fn ended() -> Normalizer {
     let mut n = normalizer();
     n.begin_turn("turn-1");
     feed(&mut n, &result());
     n
 }
 
-fn answer() -> Value {
+pub(super) fn answer() -> Value {
     json!({"type":"assistant","uuid":FRAME,"message":{"id":"msg-1","content":[{"type":"text","text":"back"}]}})
 }
 
-fn system(subtype: &str, uuid: &str, mut more: Value) -> Value {
+pub(super) fn system(subtype: &str, uuid: &str, mut more: Value) -> Value {
     more["type"] = json!("system");
     more["subtype"] = json!(subtype);
     more["uuid"] = json!(uuid);
     more
 }
 
-fn status(uuid: &str) -> Value {
+pub(super) fn status(uuid: &str) -> Value {
     system("status", uuid, json!({"status":"compacting"}))
 }
 
-fn boundary() -> Value {
+pub(super) fn boundary() -> Value {
     system("compact_boundary", "b", json!({"compact_metadata":{"pre_tokens":5}}))
 }
 
-fn synthetic(uuid: &str, text: &str) -> Value {
+pub(super) fn synthetic(uuid: &str, text: &str) -> Value {
     json!({"type":"user","uuid":uuid,"isSynthetic":true,"message":{"role":"user","content":text}})
 }
 
-fn retry(uuid: &str) -> Value {
+pub(super) fn retry(uuid: &str) -> Value {
     system("api_retry", uuid, json!({"error":"overloaded","error_status":529}))
 }
 
-fn text(item: &Item) -> &str {
+pub(super) fn text(item: &Item) -> &str {
     match &item.content {
         Some(Content::Notice(content)) => &content.text,
         _ => "",
@@ -207,4 +207,46 @@ fn a_turn_the_vendor_begins_after_a_resume_is_stored() {
     let mut n = normalizer();
     let records = feed(&mut n, &call).records;
     assert_eq!(records[0].turn_id, "");
+}
+
+#[test]
+fn a_turn_whose_first_frame_is_its_result_takes_what_waits() {
+    let mut n = ended();
+    held(&mut n, &system("notification", "n", json!({"text":"a banner"})));
+    n.begin_turn("turn-2");
+    let failed = json!({"type":"result","subtype":"error_during_execution","is_error":true,"uuid":"r2","usage":{}});
+    let observation = feed(&mut n, &failed);
+    assert_eq!(observation.turn_end.unwrap().turn_id, "turn-2");
+    let records: Vec<_> = observation.records.iter().map(|item| (item.id.as_str(), item.turn_id.as_str())).collect();
+    assert_eq!(records, [("notice-n", "turn-2"), ("turn-2-usage", "turn-2")]);
+}
+
+#[test]
+fn a_synthetic_frame_that_is_no_summary_leaves_the_summary_awaited() {
+    let mut n = normalizer();
+    n.begin_turn("turn-1");
+    feed(&mut n, &boundary());
+    feed(&mut n, &json!({"type":"user","isSynthetic":true,"message":{"role":"user"}}));
+    let observation = feed(&mut n, &synthetic("s", "the summary"));
+    let rows: Vec<_> = observation.updates.iter().map(|update| text(&update.after)).collect();
+    assert_eq!(rows, ["Context compacted (5 tokens before)\n\nthe summary"]);
+}
+
+#[test]
+fn an_empty_result_with_no_turn_is_no_notice() {
+    // As CLI 2.1.358 sent it, without its figures: two subagents reported before the lead's turn ended.
+    let empty = json!({"type":"result","subtype":"success","is_error":false,"num_turns":0,"result":"","uuid":"e","usage":{},
+        "origin":{"kind":"task-notification","producer":"session-task"}});
+    let mut n = ended();
+    held(&mut n, &empty);
+    assert_eq!(feed(&mut n, &answer()).records.len(), 1);
+    // One that says something, or a failure, stays visible.
+    for more in [json!({"num_turns":1}), json!({"result":"said"}), json!({"is_error":true}), json!({"subtype":"error_max_turns"})] {
+        let mut frame = empty.clone();
+        frame.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let mut n = ended();
+        held(&mut n, &frame);
+        let records = feed(&mut n, &answer()).records;
+        assert_eq!(records.iter().map(text).collect::<Vec<_>>(), ["result", ""], "{more}");
+    }
 }

@@ -228,7 +228,8 @@ impl Normalizer {
         let frame = Obj::parse(&text).and_then(|body| Ok(Frame { env: Envelope::read(&body)?, body })).map_err(|_| self.refused())?;
         let mut observation = if frame.env.parent_tool_use_id.is_empty() { self.top(&frame) } else { self.nested(&frame) };
         observation.ended_agents = std::mem::take(&mut self.subagents.ended);
-        let turn = self.current_turn();
+        // A result has cleared its turn by now: what waited for that one still goes into it.
+        let turn = observation.turn_end.as_ref().map_or_else(|| self.current_turn(), |end| end.turn_id.clone());
         self.settle(&mut observation, &turn);
         crate::redact::observation(self.redactor.as_ref(), &mut observation);
         Ok(observation)
@@ -361,7 +362,7 @@ impl Normalizer {
         [self.items.len(), runs, links, events, self.counters.len()]
     }
 
-    /// The bytes held for later frames: finished hooks, ended subagents and control answers; then
+    /// The bytes held for later frames: what waits for a turn, ended subagents and control answers; then
     /// the nested calls owned by subagent runs.
     #[cfg(test)]
     pub(crate) fn held(&self) -> [usize; 4] {

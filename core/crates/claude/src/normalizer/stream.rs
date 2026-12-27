@@ -177,6 +177,7 @@ impl Normalizer {
     /// The vault locked (`false`): the text held of unfinished answers goes, and none is held until it opens.
     pub fn hold_text(&mut self, hold: bool) {
         self.streams.hold(hold);
+        self.hold_notices(hold);
     }
 
     pub(super) fn stream(&mut self, frame: &Frame<'_>) -> Observation {

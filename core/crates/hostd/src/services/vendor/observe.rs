@@ -42,6 +42,9 @@ impl Actor {
 
     pub(super) async fn observe(&mut self, observation: Observation) -> Result<(), Fault> {
         self.observe_account(&observation);
+        for line in &observation.diagnostics {
+            self.log(LogLevel::Info, line);
+        }
         // Before anything that can fail or ask: an ended run's card may not be answered.
         for agent_id in &observation.ended_agents {
             self.live.agent_ended(agent_id, self.host.relay.as_ref());
