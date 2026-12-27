@@ -47,7 +47,7 @@ async fn a_panic_in_the_actor_ends_the_session_and_frees_it() {
     host.stop().await;
 }
 
-async fn run_sql(host: &Host, sql: String) {
+pub(super) async fn run_sql(host: &Host, sql: String) {
     let ran = host.data.store.call(move |conn| conn.execute(&sql, []).map_err(|err| db_error("arrange a failure", err)));
     ran.await.unwrap();
 }

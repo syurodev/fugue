@@ -10,6 +10,7 @@ use fugue_vendor_contract::{Observation, Partial, ServerRequest, Update};
 use fugue_vendorstore::StoredItem;
 
 use super::approvals::permission;
+use super::faults::run_sql;
 use super::*;
 use crate::services::vendor::start;
 
@@ -333,12 +334,14 @@ async fn a_user_action_goes_through_while_the_vendor_floods() {
     for i in 0..1500 {
         host.vendor.emit(started(&session, &format!("call-{i}")));
     }
+    // Sent once the flood is under way.
+    reaches(&host, &session, at + 1).await;
     let message = ops::Message { session_id: session.clone(), text: "and this".to_owned(), attachments: Vec::new() };
     host.service.steer_command("steer-1", message).await.unwrap();
     reaches(&host, &session, at + 1501).await;
-    let journal = host.transcripts.records().events_since(&session, at + 1400, 1000).await.unwrap();
-    let steered = journal.iter().any(|event| event.metadata.item_kind == "user_message");
-    assert!(!steered, "the message waited behind the whole flood");
+    let early = host.transcripts.records().events_since(&session, at, 1000).await.unwrap();
+    let steered = early.iter().any(|event| event.metadata.item_kind == "user_message");
+    assert!(steered, "the message waited behind the flood");
     host.stop().await;
 }
 
@@ -392,9 +395,4 @@ async fn after_a_group_and_a_crash_no_call_of_an_earlier_run_stays_running() {
     let status = |id: &str| stored.iter().find(|(of, _)| of == id).unwrap().1.clone();
     assert_eq!((status("new-0").as_str(), status("old-0").as_str()), ("unknown", "running"));
     host.stop().await;
-}
-
-async fn run_sql(host: &Host, sql: String) {
-    let ran = host.data.store.call(move |conn| conn.execute(&sql, []).map_err(|err| db_error("arrange the case", err)));
-    ran.await.unwrap();
 }
