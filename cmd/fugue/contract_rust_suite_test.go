@@ -38,6 +38,8 @@ type contractCase struct {
 	hostConfig string
 	// deepDataDir puts the socket in the runtime directory.
 	deepDataDir bool
+	// build makes what the case needs beside the host, outside its time.
+	build func(t *testing.T)
 	// seed writes to the data directory before the host starts.
 	seed func(t *testing.T, dataDir string)
 	run  func(h *contractHost)
@@ -58,6 +60,7 @@ func contractCases() []contractCase {
 	cases = append(cases, accountCases()...)
 	cases = append(cases, transcriptCases()...)
 	cases = append(cases, heavySlotCases()...)
+	cases = append(cases, exclusiveCases()...)
 	cases = append(cases, clientCases()...)
 	cases = append(cases, workspaceCases()...)
 	cases = append(cases, appstateCases()...)
@@ -117,6 +120,9 @@ func runContractCase(t *testing.T, kind string, c *contractCase) []observation {
 	t.Helper()
 	// The build is not part of the time a case has.
 	coreBinary(t, "fugue-hostd")
+	if c.build != nil {
+		c.build(t)
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), testutil.HangTimeout)
 	defer cancel()
 	s := newScratch(t, kind, c.hostConfig)

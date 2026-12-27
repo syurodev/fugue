@@ -12,6 +12,7 @@ use fugue_proto::{hello_client_kind, set_status_clients, set_status_started_at};
 use fugue_rpc::{BoxEventStream, CallContext, RpcResult, RpcRouter};
 use futures::stream;
 
+use super::heavy::{self, never_lost, HeavySlots};
 use super::vendor::VendorSessions;
 use super::Core;
 use crate::config::LogLevel;
@@ -26,8 +27,6 @@ const MAX_API_VERSIONS: usize = 64;
 const MAX_COMMAND_ID_BYTES: usize = 128;
 /// One `Subscribe` frame (host-api §6.1 HA-07).
 const SUBSCRIBE_SEND_MAX_BYTES: usize = 4 << 20;
-/// A heavy-slot grant is one flag.
-const HEAVY_SLOT_SEND_MAX_BYTES: usize = 1024;
 
 fn invalid(message: impl Into<String>) -> fugue_rpc::RpcError {
     rpc_error(&Error::new(Code::InvalidArgument, message))
@@ -46,7 +45,7 @@ fn validate_bounded_ident(field: &str, value: &str, max_bytes: usize) -> RpcResu
     Ok(())
 }
 
-pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcRouter {
+pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, heavy: &Arc<HeavySlots>) -> RpcRouter {
     let (state, logger, hub) = (&core.state, &core.logger, &core.hub);
     let s_hello = Arc::clone(state);
     let l_hello = Arc::clone(logger);
@@ -55,7 +54,7 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcRouter {
     let l_shutdown = Arc::clone(logger);
     let s_sub = Arc::clone(state);
     let h_sub = Arc::clone(hub);
-    let s_heavy = Arc::clone(state);
+    let (s_heavy, heavy) = (Arc::clone(state), Arc::clone(heavy));
     let v_hello = Arc::clone(&core.vendors);
 
     router
@@ -82,9 +81,9 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcRouter {
             let hub = Arc::clone(&h_sub);
             async move { handle_subscribe(&state, &hub, ctx, req).await }
         })
-        .route_server_stream(HOST_SERVICE_NAME, "AcquireHeavySlot", HEAVY_SLOT_SEND_MAX_BYTES, move |ctx, _req: AcquireHeavySlotRequest| {
-            let state = Arc::clone(&s_heavy);
-            async move { handle_acquire_heavy_slot(&state, ctx).await }
+        .route_server_stream(HOST_SERVICE_NAME, "AcquireHeavySlot", heavy::SEND_MAX_BYTES, move |ctx, _req: AcquireHeavySlotRequest| {
+            let (state, heavy) = (Arc::clone(&s_heavy), Arc::clone(&heavy));
+            async move { handle_acquire_heavy_slot(&state, &heavy, ctx).await }
         })
 }
 
@@ -216,30 +215,15 @@ async fn handle_subscribe(
     Ok(Box::pin(stream::unfold(Some(live), next_message)))
 }
 
-async fn handle_acquire_heavy_slot(state: &HostState, ctx: CallContext) -> RpcResult<BoxEventStream<AcquireHeavySlotResponse>> {
+async fn handle_acquire_heavy_slot(
+    state: &HostState,
+    heavy: &Arc<HeavySlots>,
+    ctx: CallContext,
+) -> RpcResult<BoxEventStream<AcquireHeavySlotResponse>> {
     let conn_id = require_conn_id(ctx)?;
     state.require_leased(conn_id)?;
-    let Some(permit) = state.acquire_heavy_slot().await else {
-        return Err(rpc_error(&Error::new(Code::Unavailable, "host is shutting down")));
-    };
-    let end_rx = state.stream_end_rx();
-    let s = stream::unfold((0u8, Some(permit), end_rx), |(phase, permit, mut rx)| async move {
-        match phase {
-            0 => {
-                let msg = AcquireHeavySlotResponse { acquired: true, ..Default::default() };
-                Some((Ok(msg), (1, permit, rx)))
-            }
-            1 => {
-                if !*rx.borrow() {
-                    let _ = rx.changed().await;
-                }
-                drop(permit);
-                None
-            }
-            _ => None,
-        }
-    });
-    Ok(Box::pin(s))
+    let slot = heavy.acquire(&mut never_lost()).await?;
+    Ok(slot.stream(AcquireHeavySlotResponse { acquired: true, ..Default::default() }, never_lost()))
 }
 
 #[cfg(test)]

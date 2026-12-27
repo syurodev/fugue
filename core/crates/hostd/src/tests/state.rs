@@ -129,30 +129,6 @@ fn a_hello_outliving_its_connection_leaves_no_lease() {
     assert_eq!(state.client_counts().total, 0);
 }
 
-/// The release and the wake-up for the shutdown race across threads.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_slot_freed_by_shutdown_is_not_granted_to_a_waiter() {
-    for round in 0..4000 {
-        let (handle, _rx) = ShutdownHandle::new();
-        let state = HostState::for_test(handle);
-        let held = state.acquire_heavy_slot().await.unwrap();
-        let waiters: Vec<_> = (0..4)
-            .map(|_| {
-                let state = Arc::clone(&state);
-                tokio::spawn(async move { state.acquire_heavy_slot().await.is_some() })
-            })
-            .collect();
-        for _ in 0..round % 8 {
-            tokio::task::yield_now().await;
-        }
-        state.trigger_shutdown(false, "shutdown");
-        drop(held);
-        for waiter in waiters {
-            assert!(!waiter.await.unwrap(), "round {round}: the slot was granted after shutdown started");
-        }
-    }
-}
-
 /// A release that comes the moment a hello gives up its lock. The count was published under that
 /// lock, so a watcher sees that a client came and went.
 #[test]

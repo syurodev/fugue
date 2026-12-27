@@ -18,8 +18,6 @@ session_calls! {
     attach(AttachRequest) -> AttachResponse = "Attach";
     list_tools(ListToolsRequest) -> ListToolsResponse = "ListTools";
     call_tool(CallToolRequest) -> CallToolResponse = "CallTool";
-    // Streamed in the contract: asked as a unary call only to see that nothing serves it.
-    heavy_slot(AcquireHeavySlotRequest) -> AcquireHeavySlotResponse = "AcquireHeavySlot";
 }
 
 fn attaching(token: &str) -> pb::AttachRequest {
@@ -54,8 +52,5 @@ async fn a_request_may_be_larger_than_the_host_default_and_no_larger_than_512_ki
     let client = host.connect().await;
     let refused = client.attach(attaching(&"a".repeat(100 << 10))).await.unwrap_err();
     assert_eq!(refused.code, "resource_exhausted", "the large limit is CallTool's alone");
-    let client = host.connect().await;
-    let slot = client.heavy_slot(pb::AcquireHeavySlotRequest::default()).await;
-    assert_eq!(slot.unwrap_err().code, "unimplemented");
     host.stop().await;
 }

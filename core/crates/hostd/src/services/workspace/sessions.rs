@@ -32,6 +32,17 @@ pub(crate) fn session_limits(model: &Workspaces) -> Result<(i64, i64)> {
     model.global_config().map(|config| (config.host.per_account_sessions, config.host.max_sessions))
 }
 
+impl WorkspaceHost {
+    /// `host.heavy_commands` and `host.heavy_slot_max_hold_seconds` of the global configuration.
+    pub(crate) async fn heavy_limits(self: Arc<Self>) -> RpcResult<(i64, i64)> {
+        let model = Arc::clone(&self.model);
+        let read = tokio::task::spawn_blocking(move || {
+            model.global_config().map(|config| (config.host.heavy_commands, config.host.heavy_slot_max_hold_seconds))
+        });
+        read.await.unwrap_or_else(|_| Err(Error::unreached())).map_err(super::errors::refused)
+    }
+}
+
 /// What one read of a workspace came to; `None` is a caller that stopped waiting.
 fn answered<T>(read: RpcResult<Option<Result<T>>>) -> std::result::Result<T, Unread> {
     match read {
