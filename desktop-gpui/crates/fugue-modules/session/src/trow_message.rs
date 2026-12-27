@@ -160,6 +160,8 @@ pub fn assistant(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
     let footer_text =
         |t: &Tokens| div().text_size(px(TEXT_CAPTION)).line_height(px(LINE_CAPTION)).text_color(t.fg_subtle).child(row.footer.clone());
     let footer = (!row.footer.is_empty()).then(|| footer_text(t).into_any_element());
+    // What the host marks an answer with, "Cut off" today.
+    let marks = ctx.state.item(&row.item_id).and_then(|i| crate::trow_plan::chips(&i.spec.chips, &row.item_id, cx));
     // The footer shares the action line when there is one, so the reply has a single line under it.
     let (actions, footer) = match trow_actions::line(row, ctx, false, footer, cx) {
         Some(line) => (Some(line), None),
@@ -174,6 +176,7 @@ pub fn assistant(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
             .flex_col()
             .child(body)
             .children(cut_note(&shown, row, ctx, cx))
+            .children(marks.map(|el| div().pt_1().child(el)))
             .children(actions)
             .children(footer)
             .into_any_element(),

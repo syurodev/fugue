@@ -1,6 +1,7 @@
 //! The one reader of the CLI's stdout. It reads to the end of the stream on every path, or a stop
 //! would report the pipe as held open.
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -41,15 +42,18 @@ pub(super) async fn run(shared: Arc<Shared>, mut lines: LineReader<OutputPipe>, 
             Err(end) => break end,
         };
         if shared.closing.is_cancelled() {
-            // Of a closing session only the answer to its stop's interrupt is looked for.
+            // Of a closing session only the answer to its stop's interrupt is looked for, and what completes a block
+            // that is open.
             note_stop_answer(&shared, &line);
+            lock(&shared.normalizer).normalize_closing(&line);
             continue;
         }
         // A line that is no frame is dropped; the stream goes on.
-        let (mut observation, started, refusal) = {
+        let (mut observation, started, refusal, dropped) = {
             let mut normalizer = lock(&shared.normalizer);
             let Ok(observation) = normalizer.normalize(&line) else { continue };
-            (observation, normalizer.take_started_stream(), normalizer.take_refusal())
+            let dropped = shared.dropped.load(Ordering::SeqCst);
+            (observation, normalizer.take_started_stream(), normalizer.take_refusal(), dropped)
         };
         if let Some((id, line)) = refusal {
             refuse(&shared, &mut observation, &id, line);
@@ -59,7 +63,7 @@ pub(super) async fn run(shared: Arc<Shared>, mut lines: LineReader<OutputPipe>, 
         }
         route(&shared, &observation, &mut handshake);
         if let Some(queued) = cursor.queue(observation) {
-            shared.publish(queued).await;
+            shared.publish(queued.read_after(dropped)).await;
         }
     };
 
@@ -78,13 +82,15 @@ pub(super) async fn run(shared: Arc<Shared>, mut lines: LineReader<OutputPipe>, 
             Error::new(Code::Internal, "claude session failed before the handshake")
         }));
     }
-    let observation = {
+    {
         let mut normalizer = lock(&shared.normalizer);
         normalizer.close();
-        normalizer.finish()
-    };
-    if let Some(queued) = cursor.queue(observation) {
-        shared.publish(queued).await;
+        let observation = normalizer.finish();
+        // Beside the queue, which a closing session does not wait for: the cut-off answer must not be lost with it.
+        // Kept under the normalizer's lock, so that a lock of the vault finds the text in one of the two.
+        if observation != Observation::default() {
+            *lock(&shared.last) = Some(observation);
+        }
     }
     lock(&shared.events).take();
     // The rest of an unreadable stream means nothing: the stop order ends it, while it is read to

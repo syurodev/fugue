@@ -129,6 +129,10 @@ pub(super) struct Vendor {
     pub(super) probe_fails: AtomicBool,
     /// The next model listing panics.
     pub(super) listing_panics: AtomicBool,
+    /// What the adapter settles only while a close stops the process.
+    pub(super) at_close: Mutex<Vec<Observation>>,
+    /// What the session was told of holding text.
+    pub(super) holds: Mutex<Vec<bool>>,
 }
 
 impl Vendor {
@@ -155,15 +159,6 @@ impl Vendor {
 
     pub(super) fn sent(&self) -> Vec<String> {
         self.sent.lock().unwrap().clone()
-    }
-
-    pub(super) fn emit(&self, observation: Observation) {
-        self.output.lock().unwrap().as_ref().unwrap().send(observation).unwrap();
-    }
-
-    /// The vendor process ends by itself.
-    pub(super) fn crash(&self) {
-        self.output.lock().unwrap().take();
     }
 }
 
@@ -305,6 +300,10 @@ impl Session for FakeSession {
         self.vendor.commands.lock().unwrap().clone()
     }
 
+    fn hold_text(&self, hold: bool) {
+        self.vendor.holds.lock().unwrap().push(hold);
+    }
+
     fn exit_status(&self) -> ExitStatus {
         ExitStatus { code: Some(7), stderr_tail: Secret::new(self.vendor.stderr.lock().unwrap().clone()) }
     }
@@ -377,6 +376,7 @@ impl Session for FakeSession {
             assert!(!self.vendor.close_panics.swap(false, Ordering::SeqCst), "a close that panics");
             self.vendor.close_gate.pass().await;
             self.gone.close();
+            std::mem::take(&mut *self.vendor.at_close.lock().unwrap()).into_iter().for_each(|said| self.vendor.emit(said));
             self.vendor.output.lock().unwrap().take();
             let proof =
                 self.vendor.close_proof.lock().unwrap().unwrap_or(StopProof { status: StopStatus::Proved, reason: Reason::CgroupEmpty });

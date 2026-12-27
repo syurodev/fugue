@@ -13,6 +13,7 @@ mod checkout;
 mod command_lists;
 mod composer;
 mod controls;
+mod cut_off;
 mod delivery;
 mod end;
 mod fake;

@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
-use fugue_transcript::{fit_storage, Content, Item, Metadata};
+use fugue_transcript::{fit_storage, Content, Item, Metadata, MESSAGE_CUT_OFF};
 use fugue_vault::sealing::MAX_PAYLOAD_PLAINTEXT_BYTES;
 use fugue_vendorstore::{Event as StoreEvent, Item as StoreItem, ItemMetadata};
 
@@ -139,13 +139,23 @@ pub(super) fn stored_item(item: &Item, raw: &[u8], replaced: i64) -> Result<(Sto
     Ok((stored, fitted.content))
 }
 
+fn cut_off(cut: bool) -> String {
+    if cut {
+        MESSAGE_CUT_OFF.to_owned()
+    } else {
+        String::new()
+    }
+}
+
 /// The allowlisted part of an item's metadata (INV-09).
 fn stored_metadata(metadata: &Metadata) -> ItemMetadata {
     let mut m = ItemMetadata::default();
     match metadata {
         Metadata::UserMessage(v) => (m.origin, m.status) = (v.origin.clone(), v.status.clone()),
-        Metadata::AssistantMessage(v) => (m.model, m.task_id) = (v.model_id.clone(), v.task_id.clone()),
-        Metadata::Reasoning(v) => (m.reasoning_state, m.task_id) = (v.status.clone(), v.task_id.clone()),
+        Metadata::AssistantMessage(v) => (m.model, m.task_id, m.status) = (v.model_id.clone(), v.task_id.clone(), cut_off(v.cut_off)),
+        Metadata::Reasoning(v) => {
+            (m.reasoning_state, m.task_id, m.status) = (v.status.clone(), v.task_id.clone(), cut_off(v.cut_off));
+        }
         Metadata::ToolCall(v) => {
             (m.tool, m.status, m.exit_code, m.duration_millis) = (v.tool_name.clone(), v.status.clone(), v.exit_code, millis(v.duration));
             (m.worker_id, m.task_id, m.resumes) = (v.worker_id.clone(), v.task_id.clone(), v.resumes.clone());

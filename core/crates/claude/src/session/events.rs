@@ -3,14 +3,15 @@
 //! would be copied in full for every further delta.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Weak};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 
 use fugue_transcript::Kind;
 use fugue_vendor_contract::{Events, Observation, Partial};
 use futures::future::BoxFuture;
 use tokio::sync::mpsc;
 
-use super::shared::Shared;
+use super::shared::{lock, Shared};
 use super::start::begin_stop;
 
 /// Live texts put together at once; the normalizer streams no more blocks than this.
@@ -22,11 +23,21 @@ pub(super) struct Delta {
     kind: Kind,
     start: usize,
     appended: String,
+    /// The locks that had dropped text when the line was read.
+    dropped: u64,
 }
 
 pub(super) struct Queued {
     observation: Observation,
     delta: Option<Delta>,
+}
+
+impl Queued {
+    /// Marks the live text with the locks that had dropped text when its line was read.
+    pub(super) fn read_after(mut self, dropped: u64) -> Self {
+        self.delta.iter_mut().for_each(|delta| delta.dropped = dropped);
+        self
+    }
 }
 
 /// The writing side's memory of how much of each live text was sent.
@@ -51,7 +62,7 @@ impl Cursor {
             let start = if partial.text.is_char_boundary(*sent) { *sent } else { 0 };
             *sent = partial.text.len();
             let appended = partial.text.get(start..).unwrap_or_default().to_owned();
-            Delta { item_id: partial.item_id, kind: partial.kind, start, appended }
+            Delta { item_id: partial.item_id, kind: partial.kind, start, appended, dropped: 0 }
         });
         // The same forgetting as the reading side, or the two would disagree on what it holds.
         if observation.turn_end.is_some() {
@@ -69,6 +80,10 @@ impl Cursor {
 pub struct ClaudeEvents {
     receiver: mpsc::Receiver<Queued>,
     live: HashMap<String, Arc<String>>,
+    /// What the end of the stream settled.
+    last: Arc<Mutex<Option<Observation>>>,
+    /// The locks that dropped text so far.
+    dropped: Arc<AtomicU64>,
     session: Weak<Shared>,
 }
 
@@ -81,14 +96,15 @@ impl Drop for ClaudeEvents {
 }
 
 impl ClaudeEvents {
-    pub(super) fn new(receiver: mpsc::Receiver<Queued>, session: Weak<Shared>) -> Self {
-        Self { receiver, live: HashMap::new(), session }
+    pub(super) fn new(receiver: mpsc::Receiver<Queued>, session: &Arc<Shared>) -> Self {
+        let (last, dropped) = (Arc::clone(&session.last), Arc::clone(&session.dropped));
+        Self { receiver, live: HashMap::new(), last, dropped, session: Arc::downgrade(session) }
     }
 
     /// The next observation. Drop its `partial` before the next call, or the live text is copied.
     pub async fn recv(&mut self) -> Option<Observation> {
-        let Queued { mut observation, delta } = self.receiver.recv().await?;
-        if let Some(delta) = delta {
+        let Some(Queued { mut observation, delta }) = self.receiver.recv().await else { return lock(&self.last).take() };
+        if let Some(delta) = delta.filter(|delta| delta.dropped == self.dropped.load(Ordering::SeqCst)) {
             if !self.live.contains_key(&delta.item_id) && self.live.len() >= MAX_LIVE {
                 self.live.clear();
             }
@@ -111,5 +127,9 @@ impl ClaudeEvents {
 impl Events for ClaudeEvents {
     fn next(&mut self) -> BoxFuture<'_, Option<Observation>> {
         Box::pin(self.recv())
+    }
+
+    fn forget_text(&mut self) {
+        self.live.clear();
     }
 }

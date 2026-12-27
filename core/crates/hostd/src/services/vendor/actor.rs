@@ -9,7 +9,6 @@ use std::sync::Arc;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_transcript::{Content, Metadata, NoticeContent, NoticeMetadata};
-use fugue_vault::State as VaultState;
 use fugue_vendor_contract::{transition, Activity, Events, Fact, FactKind, SessionState, SlashCommand, State, WaitingReason};
 use fugue_vendorstore::{Event, Session as Record};
 use futures::FutureExt;
@@ -17,7 +16,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use super::deliver::SNAPSHOT_CAP;
-use super::failure::{public, vault_locked, Failed};
+use super::failure::{public, Failed};
 use super::live::{Command, Live, Reply, Signal};
 use super::recover::Recorded;
 use super::VendorSessions;
@@ -102,6 +101,8 @@ pub(super) struct Actor {
     pub(super) pending_title: String,
     /// The turn a vault lock asked the vendor to stop.
     pub(super) vault_interrupt: Option<String>,
+    /// The vault revision the session was last told about.
+    pub(super) vault_seen: Option<u64>,
     pub(super) activity: Activity,
     /// The vendor refused the sign-in since the last turn ended.
     pub(super) sign_in_refused: bool,
@@ -135,6 +136,7 @@ impl Actor {
             title: String::new(),
             pending_title: String::new(),
             vault_interrupt: None,
+            vault_seen: None,
             activity: Activity::default(),
             sign_in_refused: false,
             attached: false,
@@ -162,18 +164,26 @@ impl Actor {
         let mut vault = self.host.vault.observe();
         let (mut ended, mut observed) = (false, true);
         while !self.finished {
+            // Before anything else is read: the vault may have locked and opened during the last step.
+            if self.attached {
+                self.follow_vault(&mut events);
+            }
             tokio::select! {
                 command = commands.recv() => {
                     let Some(command) = command else { break };
                     self.command(command).await;
                 }
                 Some(signal) = signals.recv() => {
+                    if self.attached && !ended {
+                        ended = Box::pin(self.drain_before(&signal, &mut events)).await;
+                    }
                     let handled = self.signal(signal).await;
                     self.or_fail(handled).await;
                 }
-                observation = events.next(), if self.attached && !ended => ended = self.take(observation, events.as_mut()).await,
+                observation = events.next(), if self.attached && !ended => ended = self.take(observation, &mut events).await,
                 alive = vault.changed(), if self.attached && observed => {
                     observed = alive;
+                    self.follow_vault(&mut events);
                     let handled = self.vault_changed().await;
                     self.or_fail(handled).await;
                 }
@@ -272,19 +282,6 @@ impl Actor {
 
     pub(super) fn log(&self, level: LogLevel, message: &str) {
         self.host.logger.log(level, &format!("{message} session_id={}", self.info.id));
-    }
-
-    pub(super) fn unlocked(&self) -> bool {
-        self.host.vault.snapshot().state == VaultState::Unlocked
-    }
-
-    /// Refuses to hand anything to the vendor once the vault locked.
-    pub(super) fn require_vault(&self) -> Result<(), Failed> {
-        if self.unlocked() {
-            Ok(())
-        } else {
-            Err(vault_locked())
-        }
     }
 
     /// From here on the turns that end share one deadline for their snapshots.

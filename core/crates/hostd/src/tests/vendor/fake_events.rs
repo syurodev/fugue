@@ -17,6 +17,17 @@ pub(super) struct FakeEvents {
     pub(super) partial: Option<Arc<String>>,
 }
 
+impl Vendor {
+    pub(super) fn emit(&self, observation: Observation) {
+        self.output.lock().unwrap().as_ref().unwrap().send(observation).unwrap();
+    }
+
+    /// The vendor process ends by itself.
+    pub(super) fn crash(&self) {
+        self.output.lock().unwrap().take();
+    }
+}
+
 impl Drop for FakeEvents {
     fn drop(&mut self) {
         self.vendor.events_dropped.store(true, Ordering::SeqCst);

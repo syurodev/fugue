@@ -170,7 +170,7 @@ impl ClaudeSession {
             Handle::current(),
         ));
         // Held from here on: every early return, and a dropped start, stops the tree.
-        let events = ClaudeEvents::new(receive, Arc::downgrade(&shared));
+        let events = ClaudeEvents::new(receive, &shared);
         let session = Self { shared, events: Mutex::new(Some(events)) };
         admitted.list(&session.shared);
         if let Some(spawned) = spawned {

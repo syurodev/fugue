@@ -9,7 +9,7 @@ use fugue_vendorstore::{refusal_of, Refusal};
 use futures::FutureExt;
 
 use super::actor::{Actor, Fault};
-use super::journal::strip;
+use super::journal::{cut_off, strip};
 use crate::services::transcript::{Prepared, Unstored};
 
 /// The most observations read ahead: live text alone must not keep a commit waiting.
@@ -57,7 +57,7 @@ fn one_by_one(err: &Error) -> bool {
 impl Actor {
     /// Handles what the vendor's stream gave, and with it what already waits behind it. True once
     /// the stream ended.
-    pub(super) async fn take(&mut self, observation: Option<Observation>, events: &mut dyn Events) -> bool {
+    pub(super) async fn take(&mut self, observation: Option<Observation>, events: &mut Box<dyn Events>) -> bool {
         let Some(first) = observation else {
             Box::pin(self.output_ended()).await;
             return true;
@@ -71,6 +71,8 @@ impl Actor {
             if alone.is_some() || read >= MAX_OBSERVATIONS || group.full() {
                 break;
             }
+            // Before anything else is read, as between two steps of the actor.
+            self.follow_vault(events);
             match events.next().now_or_never() {
                 Some(Some(observation)) => next = Some(observation),
                 Some(None) => ended = true,
@@ -163,6 +165,10 @@ impl Actor {
                 item.turn_id = turn;
             }
             if !self.unlocked() {
+                // As alone: a mark with no text says nothing.
+                if cut_off(&item) {
+                    continue;
+                }
                 strip(&mut item);
             }
             match transcripts.prepare_record(item, &[]) {
