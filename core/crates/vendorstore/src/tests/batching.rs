@@ -201,3 +201,26 @@ async fn the_append_statements_are_prepared_once_and_reused() {
     }
     fixture.shutdown().await;
 }
+
+#[tokio::test]
+async fn an_append_gives_back_each_item_as_its_event_left_it() {
+    let dir = TempDir::new();
+    let fixture = fixture(&dir).await;
+    fixture.session("a").await;
+    let status = |status: &str| ItemMetadata { status: status.into(), ..ItemMetadata::default() };
+    let mut finished = item("call", "tool_call", status("succeeded"));
+    "TranscriptItemUpdated".clone_into(&mut finished.kind);
+    finished.item.as_mut().unwrap().revision = 1;
+    let events = vec![turn("t"), item("call", "tool_call", status("running")), finished];
+    let appended = fixture.vendor.append_items("a", 1, events).await.unwrap();
+    assert_eq!(appended.sequence, 4);
+    let left: Vec<_> = appended.items.iter().map(|row| (row.sequence, row.revision, row.metadata.status.as_str())).collect();
+    assert_eq!(left, [(3, 1, "running"), (3, 2, "succeeded")]);
+    assert_eq!(appended.items[1], fixture.vendor.stored_item("a", "call").await.unwrap());
+    assert_eq!(fixture.vendor.context.probe.commits(), 1);
+    // A refused one gives nothing and stores nothing.
+    let events = vec![item("next", "tool_call", status("running")), turn("t")];
+    assert!(fixture.vendor.append_items("a", 4, events).await.is_err());
+    assert_eq!(refusal_of(&fixture.vendor.stored_item("a", "next").await.unwrap_err()), Some(Refusal::ItemNotFound));
+    fixture.shutdown().await;
+}

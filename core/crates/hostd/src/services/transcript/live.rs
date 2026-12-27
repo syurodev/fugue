@@ -8,11 +8,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::SystemTime;
 
 use fugue_platform::errcode::{Code, Error};
-use fugue_platform::redact::Secret;
-use fugue_transcript::{fit_storage, Content, Delta, DeltaCoalescer, DeltaSink, Item, Kind, Metadata, View as Shown, ViewKind};
-use fugue_vault::sealing::MAX_PAYLOAD_PLAINTEXT_BYTES;
-use fugue_vendorstore::{Event as StoreEvent, Item as StoreItem, ItemMetadata};
+use fugue_transcript::{fit_storage, Content, Delta, DeltaCoalescer, DeltaSink, Item, Kind, View as Shown, ViewKind};
+use fugue_vendorstore::{Event as StoreEvent, StoredItem};
 
+use super::batch::stored_item;
 use super::content::{self, View};
 use super::encode::encode;
 use super::mask::Noted;
@@ -94,8 +93,16 @@ impl SessionLive {
         self.held().publisher.clone()
     }
 
-    fn forget(&self, item: &str) {
+    pub(super) fn forget(&self, item: &str) {
         self.held().views.remove(item);
+    }
+
+    /// The item's durable state at `revision` is about to be published: no older view follows it.
+    pub(super) fn complete(&self, item: &str, revision: u64) {
+        self.pin(item, revision);
+        if let Some(publisher) = self.publisher() {
+            publisher.complete(item, revision);
+        }
     }
 }
 
@@ -214,33 +221,12 @@ impl Transcripts {
         replaced: i64,
         revision: u64,
     ) -> Result<(), Error> {
-        let fitted = fit(item.content.clone(), MAX_PAYLOAD_PLAINTEXT_BYTES)?;
-        let raw = fit_storage(raw, MAX_PAYLOAD_PLAINTEXT_BYTES as i64);
-        let mut metadata = item.metadata.as_ref().map(stored_metadata).unwrap_or_default();
-        if item.turn_id.starts_with("vendor-") {
-            metadata.origin = "vendor".to_owned();
-        }
-        metadata.content_truncated = fitted.original > 0;
-        metadata.original_content_bytes = i64::try_from(fitted.original).unwrap_or(i64::MAX);
-        metadata.raw_truncated = raw.1;
-        metadata.original_raw_bytes = if raw.1 { i64::try_from(raw.2).unwrap_or(i64::MAX) } else { 0 };
-        let stored = StoreItem {
-            metadata,
-            id: item.id.clone(),
-            turn_id: item.turn_id.clone(),
-            kind: item.kind.as_str().to_owned(),
-            revision: replaced,
-            content: fitted.data.map(Secret::new),
-            raw: (!raw.0.is_empty()).then(|| Secret::new(raw.0)),
-        };
+        let (stored, content) = stored_item(item, raw, replaced)?;
         // The pin and the completion come before the append: the durable event that follows carries
         // the final state, so no older view may follow it.
         let live = self.live_of(session);
         if let Some(live) = &live {
-            live.pin(&item.id, revision);
-            if let Some(publisher) = live.publisher() {
-                publisher.complete(&item.id, revision);
-            }
+            live.complete(&item.id, revision);
         }
         let mut append = StoreEvent::new(event);
         append.item = Some(stored);
@@ -250,7 +236,10 @@ impl Transcripts {
                 if let Some(observer) = self.observer.get().and_then(Weak::upgrade) {
                     observer.committed(session, item);
                 }
-                self.publish_item(session, at, &item.id, fitted.content).await
+                match self.store.stored_item(session, &item.id).await {
+                    Ok(row) => self.publish_row(session, at, row, content).await,
+                    Err(err) => Err(err),
+                }
             }
             Err(err) => Err(self.after_refused_append(session, expected, &item.turn_id, err).await),
         };
@@ -260,8 +249,8 @@ impl Transcripts {
         result
     }
 
-    async fn publish_item(&self, session: &str, at: i64, id: &str, content: Option<Content>) -> Result<(), Error> {
-        let committed = self.store.stored_item(session, id).await?;
+    /// Publishes a committed item as the row `committed` left by the event at `at`.
+    pub(super) async fn publish_row(&self, session: &str, at: i64, committed: StoredItem, content: Option<Content>) -> Result<(), Error> {
         let at = u64::try_from(at).map_err(|_| Error::new(Code::Internal, "negative vendor sequence"))?;
         // The journal is committed: without the protected values the event goes out without a view.
         let epoch = self.read_epoch().await.unwrap_or_default();
@@ -294,15 +283,15 @@ impl Transcripts {
     }
 }
 
-struct Fitted {
-    data: Option<Vec<u8>>,
-    content: Option<Content>,
+pub(super) struct Fitted {
+    pub(super) data: Option<Vec<u8>>,
+    pub(super) content: Option<Content>,
     /// The size of the largest field before it was cut; zero when nothing was.
-    original: usize,
+    pub(super) original: usize,
 }
 
 /// Fits the largest field to `limit` before the content is encoded, never the encoded bytes.
-fn fit(content: Option<Content>, limit: usize) -> Result<Fitted, Error> {
+pub(super) fn fit(content: Option<Content>, limit: usize) -> Result<Fitted, Error> {
     let nothing = Fitted { data: None, content: None, original: 0 };
     let Some(mut content) = content else { return Ok(nothing) };
     let original = content::large_fields(&mut content).iter().map(|field| field.len()).max().unwrap_or(0);
@@ -327,54 +316,4 @@ fn fit(content: Option<Content>, limit: usize) -> Result<Fitted, Error> {
         truncated = true;
     }
     Err(Error::new(Code::InvalidArgument, "transcript content cannot fit the payload limit"))
-}
-
-fn millis(nanos: i64) -> i64 {
-    nanos / 1_000_000
-}
-
-/// The allowlisted part of an item's metadata (INV-09).
-fn stored_metadata(metadata: &Metadata) -> ItemMetadata {
-    let mut m = ItemMetadata::default();
-    match metadata {
-        Metadata::UserMessage(v) => (m.origin, m.status) = (v.origin.clone(), v.status.clone()),
-        Metadata::AssistantMessage(v) => (m.model, m.task_id) = (v.model_id.clone(), v.task_id.clone()),
-        Metadata::Reasoning(v) => (m.reasoning_state, m.task_id) = (v.status.clone(), v.task_id.clone()),
-        Metadata::ToolCall(v) => {
-            (m.tool, m.status, m.exit_code, m.duration_millis) = (v.tool_name.clone(), v.status.clone(), v.exit_code, millis(v.duration));
-            (m.worker_id, m.task_id, m.resumes) = (v.worker_id.clone(), v.task_id.clone(), v.resumes.clone());
-        }
-        Metadata::FileChange(v) => {
-            (m.change_kind, m.lines_added, m.lines_removed, m.task_id) = (v.change.clone(), v.added, v.removed, v.task_id.clone());
-        }
-        Metadata::Approval(v) => {
-            (m.request_kind, m.decision) = (v.request_type.clone(), v.decision.clone());
-            (m.decider, m.receipt) = (v.decider.clone(), v.receipt.clone());
-        }
-        Metadata::Plan(v) => (m.step_count, m.current_step) = (v.steps, v.current),
-        Metadata::Subagent(v) => {
-            (m.status, m.task_id, m.tool, m.step_count) = (v.status.clone(), v.task_id.clone(), v.tool_name.clone(), v.steps);
-            (m.duration_millis, m.background, m.model) = (millis(v.duration), v.background, v.model_id.clone());
-        }
-        Metadata::Command(v) => m.source = v.source.clone(),
-        Metadata::TeamProposal(v) => (m.proposal_id, m.agent_count, m.decision) = (v.proposal_id.clone(), v.agents, v.decision.clone()),
-        Metadata::TaskLink(v) => (m.task_id, m.agent, m.status) = (v.task_id.clone(), v.agent_id.clone(), v.status.clone()),
-        Metadata::Usage(v) => {
-            (m.input_tokens, m.output_tokens, m.cache_tokens, m.cost) = (v.input_tokens, v.output_tokens, v.cache_tokens, v.cost);
-        }
-        Metadata::Quota(v) => {
-            (m.account, m.window, m.used) = (v.account_id.clone(), v.window.clone(), v.used);
-            m.reset_at = fugue_platform::clock::rfc3339_utc(v.resets_at.unwrap_or(SystemTime::UNIX_EPOCH));
-        }
-        Metadata::Notice(v) => {
-            (m.level, m.code, m.finding_count) = (v.level.clone(), v.code.clone(), v.findings);
-            (m.finding_files, m.scan_incomplete) = (v.files, v.scan_incomplete);
-        }
-        Metadata::TurnDiff(v) => {
-            (m.status, m.files_added, m.files_modified) = (v.status.clone(), v.files_added, v.files_modified);
-            (m.files_deleted, m.files_renamed, m.overlapped) = (v.files_deleted, v.files_renamed, v.overlapped);
-            (m.lines_added, m.lines_removed) = (v.lines_added, v.lines_removed);
-        }
-    }
-    m
 }

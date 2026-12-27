@@ -30,7 +30,7 @@ async fn a_waiting_message_moves_to_where_it_was_taken_with_what_it_holds() {
     let tool = item("tool", "tool_call", ItemMetadata::default());
     let vendor = &fixture.vendor;
     vendor.append_batch("s", 1, vec![turn("t"), message, tool, turn("u")]).await.unwrap();
-    assert_eq!(ids(&vendor.waiting_messages("s").await.unwrap()), ["steer"]);
+    assert_eq!(ids(&vendor.waiting_messages("s", 0).await.unwrap()), ["steer"]);
     let before = vendor.stored_item("s", "steer").await.unwrap();
 
     let at = vendor.append("s", 5, moved("steer", "user_message", "u", status(""))).await.unwrap();
@@ -40,7 +40,7 @@ async fn a_waiting_message_moves_to_where_it_was_taken_with_what_it_holds() {
     assert_eq!((&after.payload_id, &after.created_at), (&before.payload_id, &before.created_at));
     assert_eq!(after.metadata.status, "");
     assert_eq!(ids(&vendor.transcript("s", 0, 10).await.unwrap()), ["tool", "steer"]);
-    assert!(vendor.waiting_messages("s").await.unwrap().is_empty());
+    assert!(vendor.waiting_messages("s", 0).await.unwrap().is_empty());
     // The revision it replaced is gone: a second move of it is refused and changes nothing.
     let again = vendor.append("s", at, moved("steer", "user_message", "t", status("awaiting_vendor"))).await;
     assert_eq!(refusal_of(&again.unwrap_err()), Some(Refusal::SequenceConflict));

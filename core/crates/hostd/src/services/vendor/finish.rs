@@ -146,10 +146,12 @@ impl Actor {
     /// only, so a locked vault does not hold it back.
     pub(super) async fn settle(&mut self) -> Result<(), Fault> {
         let records = self.host.transcripts.records();
-        let events = lost_runs(records, &self.info.id).await.map_err(|err| Fault::write("settle", "", &err))?;
+        let events = lost_runs(records, &self.info.id, self.settled).await.map_err(|err| Fault::write("settle", "", &err))?;
         for event in events {
             self.append(event).await?;
         }
+        // Only now: a settle that failed half way reads everything again.
+        self.settled = self.sequence;
         Ok(())
     }
 

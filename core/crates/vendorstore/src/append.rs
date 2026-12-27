@@ -7,9 +7,10 @@ use crate::error::{sql, Refusal};
 use crate::metadata::EventMetadata;
 use crate::payload;
 use crate::project;
+use crate::read;
 use crate::statement;
 use crate::store::Context;
-use crate::types::Event;
+use crate::types::{Appended, Event};
 use crate::writer::Pending;
 
 /// The payloads written for an event.
@@ -28,16 +29,19 @@ pub(crate) const PURGE_BARRIER: &str = "SELECT EXISTS(SELECT 1 FROM vendor_purge
 pub(crate) const INSERT_EVENT: &str = "INSERT INTO vendor_events(session_id,sequence,event_type,recorded_at,payload_id,metadata)
      VALUES (?,?,?,?,?,?)";
 
-pub(crate) fn apply(conn: &Connection, context: &Context, request: &Pending) -> Result<i64, Error> {
+pub(crate) fn apply(conn: &Connection, context: &Context, request: &Pending) -> Result<Appended, Error> {
     let session = request.session_id.as_str();
     let now = context.now();
-    let mut sequence = request.expected;
+    let mut done = Appended { sequence: request.expected, items: Vec::new() };
     for event in &request.events {
-        advance(conn, session, sequence, &now, project::resumes(event))?;
-        sequence += 1;
-        write_rows(conn, context, session, sequence, event, &now)?;
+        advance(conn, session, done.sequence, &now, project::resumes(event))?;
+        done.sequence += 1;
+        write_rows(conn, context, session, done.sequence, event, &now)?;
+        if let Some(item) = event.item.as_ref().filter(|_| request.rows) {
+            done.items.push(read::item(conn, session, &item.id)?);
+        }
     }
-    Ok(sequence)
+    Ok(done)
 }
 
 fn advance(conn: &Connection, session: &str, expected: i64, now: &str, reopens: bool) -> Result<(), Error> {

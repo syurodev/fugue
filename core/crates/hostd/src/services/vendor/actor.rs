@@ -82,6 +82,9 @@ pub(super) struct Actor {
     pub(super) info: Record,
     pub(super) state: State,
     pub(super) sequence: i64,
+    /// No tool call and no waiting message at or before this sequence is left not ended: zero until
+    /// a resume settled what earlier runs left.
+    pub(super) settled: i64,
     pub(super) cwd: PathBuf,
     /// The turns the store holds open.
     pub(super) turns: BTreeSet<String>,
@@ -121,6 +124,7 @@ impl Actor {
             info,
             state,
             sequence,
+            settled: 0,
             cwd,
             turns: BTreeSet::new(),
             closed_turns: HashSet::new(),
@@ -167,21 +171,7 @@ impl Actor {
                     let handled = self.signal(signal).await;
                     self.or_fail(handled).await;
                 }
-                observation = events.next(), if self.attached && !ended => match observation {
-                    // Handled and dropped before the next one is read: it holds the live text.
-                    Some(observation) => {
-                        let handled = self.observe(observation).await;
-                        self.or_fail(handled).await;
-                    }
-                    // After a requested stop the result of that stop is what gets recorded.
-                    None => {
-                        ended = true;
-                        if self.live.close_requested().is_none() {
-                            let handled = self.exited().await;
-                            self.or_fail(handled).await;
-                        }
-                    }
-                },
+                observation = events.next(), if self.attached && !ended => ended = self.take(observation, events.as_mut()).await,
                 alive = vault.changed(), if self.attached && observed => {
                     observed = alive;
                     let handled = self.vault_changed().await;

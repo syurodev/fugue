@@ -39,7 +39,7 @@ pub use error::{refusal_of, Refusal};
 pub use metadata::{EventMetadata, ItemMetadata};
 pub use session::approval_mode;
 pub use store::{Config, VendorStore};
-pub use types::{Event, Item, ProcessIdentity, RecordedEvent, Session, StoredItem, SubagentRun, TurnState};
+pub use types::{Appended, Event, Item, ProcessIdentity, RecordedEvent, Session, StoredItem, SubagentRun, TurnState};
 
 #[cfg(test)]
 mod tests;

@@ -86,7 +86,10 @@ Changed:
 
 Changed (behaviour changes are recorded in ADR 0009):
 
-- Appends are group committed (FUG-563).
+- Appends are group committed (FUG-563). `append_items` also gives back the row of each item event, read in the commit
+  that wrote it, so that several changes of one session can be stored and published together (FUG-668).
+- `unsettled_calls` and `waiting_messages` read only what was recorded after a given sequence; zero reads everything
+  (FUG-668).
 - Errors are `errcode` errors with the Go codes; `refusal_of` tells apart what Go tells apart with its sentinel errors.
 
 ## `internal/urlpolicy` to `core/crates/urlpolicy` (FUG-619)
@@ -723,6 +726,22 @@ described further down.
 The prompt queue is not ported: it holds prompts only for a vendor that cannot steer, and every served vendor steers. So
 `QueuePrompt` answers `vendor.unsupported` and `CancelQueuedPrompts` answers that nothing was queued, as the Go host does for such
 a session. A vendor without steering needs the queue first.
+
+How the Rust host writes (FUG-668). The rows, their sequences and the order they are published in are those of one write
+after another:
+
+- When the session actor reads an observation, the items and updates that already wait behind it are stored in the same
+  commit, and published after it. Nothing is waited for. A commit takes no further observation once it holds 32 changes
+  or 1 MiB of content, and the actor reads at most 64 observations ahead. An observation that asks for anything else (a
+  request, a turn's end, a report about the account, the session or an agent) ends the group and is handled alone, after
+  it, and so does an item of a vendor turn that is not open yet, and live text of an item the group does not hold, so
+  that no text shows before what was said earlier.
+- A commit that fails stores none of its changes, and the actor fails as for one write. A commit the store refuses
+  because of one change (an item never stored, the payload limit, a vault that locked meanwhile) is written again one
+  change at a time, each handled as alone: what is written after the lock has no content.
+- A settle reads the session's own tool calls and waiting messages from where the last settle of this actor left them:
+  a resume reads all, so what an earlier run left is found, and the close of that run reads only what the run recorded.
+  Subagents and the calls under them are read whole, as a resumed session may bring one back.
 
 Differences from the Go host:
 
