@@ -9,6 +9,7 @@ mod hostkeys;
 mod import;
 mod links;
 mod operations;
+pub(super) mod refusing;
 mod secrets;
 mod server;
 mod tunnel;
