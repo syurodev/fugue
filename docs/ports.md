@@ -593,12 +593,13 @@ Changed (the CLI's output is untrusted; each of these is stricter than Go or fix
   subagents report before the turn ends) is nothing. Go makes it an unsupported event.
 - A synthetic `user` message is a compaction summary only after a `compact_boundary` whose summary has not come yet, up to
   the end of its turn. The CLI writes other synthetic messages too: a real session had one ahead of each turn the CLI began
-  itself, ten in two hours, of a kind not yet known (no compaction; trials with a background command and with background
-  subagents did not give it). One that holds only text is not shown; the host logs its origin kind and field names, once
-  until a turn ends, never what it says. Go takes every one for a summary ("Context compacted") and keeps the compaction
-  past its turn; the first Rust port did the same, which gave the warnings `vendor item update skipped` of kind notice. The
-  vector and golden tests drop the Go row of frame `u3` and of the hand-written session `session3-reconstructed`, which have
-  a summary with no boundary.
+  itself, ten in two hours. Very likely it is the message or `SubagentHandback` report of a background subagent
+  (`origin.kind` `peer`, seen in auto mode with CLI 2.1.358; in default mode the report comes as a task notification with no
+  `user` frame); this is not confirmed for that session. One that holds only text is not shown; the host logs its origin kind
+  and field names, once until a turn ends, never what it says. Go takes every one for a summary ("Context compacted") and
+  keeps the compaction past its turn; the first Rust port did the same, which gave the warnings `vendor item update skipped`
+  of kind notice. The vector and golden tests drop the Go row of frame `u3` and of the hand-written session
+  `session3-reconstructed`, which have a summary with no boundary.
 - Before the first send of a CLI process, output opens a vendor turn once the CLI has streamed a `message_start`: a turn it
   began by itself after a resume. Output never streamed stays startup output. Go drops everything before the first send.
 
