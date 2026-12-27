@@ -3,9 +3,8 @@
 //! anything but items, live text and activity ends the group and is handled alone, after it, and so
 //! does live text of an item the group does not hold.
 
-use fugue_platform::errcode::{Code, Error};
 use fugue_vendor_contract::{Events, Observation, Partial};
-use fugue_vendorstore::{refusal_of, Refusal};
+use fugue_vendorstore::refused;
 use futures::FutureExt;
 
 use super::actor::{Actor, Fault};
@@ -44,14 +43,6 @@ impl Group {
     fn goes_before(&self, partial: Option<&Partial>) -> bool {
         !self.changes.is_empty() && partial.is_some_and(|partial| !self.holds(&partial.item_id))
     }
-}
-
-/// Whether the store or the transcript would have treated one of the changes on its own: the group
-/// is then written again one by one, each as a write of its own.
-fn one_by_one(err: &Error) -> bool {
-    let special = [Refusal::PayloadLimit, Refusal::VaultLocked];
-    // The two codes are those of an update the item does not allow, a missing item among them.
-    refusal_of(err).is_some_and(|refusal| special.contains(&refusal)) || matches!(err.code(), Code::NotFound | Code::InvalidArgument)
 }
 
 impl Actor {
@@ -203,7 +194,8 @@ impl Actor {
         let kind = first.item.kind;
         match self.host.transcripts.store_prepared(&self.info.id, self.sequence, group.changes).await {
             Ok(taken) => self.sequence += taken,
-            Err(Unstored::Refused(changes, err)) if one_by_one(&err) => {
+            // Each as a write of its own: those before the one at fault are stored, and it fails as it would alone.
+            Err(Unstored::Refused(changes, err)) if refused(&err) => {
                 for Prepared { item, before, .. } in changes {
                     match before {
                         None => self.record(item).await?,

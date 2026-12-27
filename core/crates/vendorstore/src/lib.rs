@@ -35,7 +35,7 @@ mod writer;
 
 pub use changes::{ChangeKind, SessionChange, CHANGE_JOURNAL_RETENTION};
 pub use claim::{CommandClaim, Release};
-pub use error::{refusal_of, Refusal};
+pub use error::{refusal_of, refused, Refusal};
 pub use metadata::{EventMetadata, ItemMetadata};
 pub use session::approval_mode;
 pub use store::{Config, VendorStore};

@@ -736,9 +736,11 @@ after another:
   request, a turn's end, a report about the account, the session or an agent) ends the group and is handled alone, after
   it, and so does an item of a vendor turn that is not open yet, and live text of an item the group does not hold, so
   that no text shows before what was said earlier.
-- A commit that fails stores none of its changes, and the actor fails as for one write. A commit the store refuses
-  because of one change (an item never stored, the payload limit, a vault that locked meanwhile) is written again one
-  change at a time, each handled as alone: what is written after the lock has no content.
+- A commit the store refuses (a row it already has or does not allow, an item never stored, the payload limit, a vault
+  that locked meanwhile) is written again one change at a time, each handled as alone: those before the one at fault are
+  stored, it fails as it would have, and what is written after a lock has no content. A commit that fails for the
+  database (a full disk, an I/O error, a busy file) stores none of its changes, is not tried again, and the actor fails
+  as for one write.
 - A settle reads the session's own tool calls and waiting messages from where the last settle of this actor left them:
   a resume reads all, so what an earlier run left is found, and the close of that run reads only what the run recorded.
   Subagents and the calls under them are read whole, as a resumed session may bring one back.
@@ -1483,7 +1485,8 @@ Differences from the Go host, each because the text is untrusted, a resource has
   none. It is written only to an item the session is linked to.
 - A link that is there is written again only to confirm a suggestion, so its last time is not moved by a later
   mention. The frozen Electron app sorts by that time; nothing in `desktop-gpui` does.
-- The observer's queue holds 256 items and 8 MiB; an item with no text that could hold a key is not queued, except a
+- The observer's queue holds 2048 items and 8 MiB (Go: 256 items): a busy session hands over up to 32 items at once
+  (FUG-668), and what does not fit is never looked at again. An item with no text that could hold a key is not queued, except a
   prompt. At the end of the host what waits is worked for at most the close deadline.
 - A root that is missing or refused by the workspace is not read by either part.
 - A request whose address is not `https://<host>/<owner>/<repo>/pull/<its number>` is left out; Go keeps it with no

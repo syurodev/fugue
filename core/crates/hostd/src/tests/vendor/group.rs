@@ -24,7 +24,7 @@ fn change_counter(database: &Path) -> u32 {
     u32::from_be_bytes(header[24..28].try_into().unwrap())
 }
 
-fn call(session: &str, id: &str, status: &str, revision: u64, input: &str) -> Item {
+pub(super) fn call(session: &str, id: &str, status: &str, revision: u64, input: &str) -> Item {
     Item {
         id: id.to_owned(),
         session_id: session.to_owned(),
@@ -41,7 +41,7 @@ fn call(session: &str, id: &str, status: &str, revision: u64, input: &str) -> It
     }
 }
 
-fn started(session: &str, id: &str) -> Observation {
+pub(super) fn started(session: &str, id: &str) -> Observation {
     Observation { records: vec![call(session, id, "running", 0, "ls")], ..Default::default() }
 }
 
@@ -56,7 +56,7 @@ fn live_text(id: &str, text: &str) -> Observation {
 }
 
 /// A session with `turn-1` running, and the sequence its journal is at.
-async fn running() -> (Host, String, i64) {
+pub(super) async fn running() -> (Host, String, i64) {
     let host = Host::start().await;
     let session = host.session().await;
     host.send("send-1", &session, "hello").await.unwrap();
@@ -69,7 +69,7 @@ async fn last(host: &Host, session: &str) -> i64 {
 }
 
 // Not `until`, which reads the first thousand events only.
-async fn reaches(host: &Host, session: &str, sequence: i64) {
+pub(super) async fn reaches(host: &Host, session: &str, sequence: i64) {
     let reached = async {
         while last(host, session).await < sequence {
             tokio::task::yield_now().await;
@@ -82,7 +82,7 @@ async fn items(host: &Host, session: &str) -> Vec<StoredItem> {
     host.transcripts.records().transcript(session, 0, 1000).await.unwrap()
 }
 
-async fn calls(host: &Host, session: &str) -> Vec<(String, String)> {
+pub(super) async fn calls(host: &Host, session: &str) -> Vec<(String, String)> {
     let items = items(host, session).await;
     items.into_iter().filter(|item| item.kind == "tool_call").map(|item| (item.id, item.metadata.status)).collect()
 }
@@ -185,24 +185,6 @@ async fn a_group_takes_no_more_content_than_its_bound() {
     }
     reaches(&host, &session, at + 6).await;
     assert_eq!(commits(&host) - before, 2, "a group closes once it holds a mebibyte");
-    host.stop().await;
-}
-
-#[tokio::test]
-async fn a_failure_in_the_middle_of_a_group_stores_none_of_it() {
-    let (host, session, _) = running().await;
-    let trigger = "CREATE TEMP TRIGGER refused BEFORE INSERT ON vendor_transcript_items WHEN NEW.item_id='call-3'
-                   BEGIN SELECT RAISE(ABORT, 'refused'); END";
-    run_sql(&host, trigger.to_owned()).await;
-    for i in 0..6 {
-        host.vendor.emit(started(&session, &format!("call-{i}")));
-    }
-    host.until(&session, of("VendorSessionClosed")).await;
-    // As a failed single write: the actor ends, and what it could not store is nowhere.
-    assert!(calls(&host, &session).await.is_empty());
-    let told = host.journal(&session).await;
-    assert!(!told.iter().any(|event| event.metadata.item_id.starts_with("call-")), "{told:?}");
-    assert!(host.log().contains("operation=record_item"), "{}", host.log());
     host.stop().await;
 }
 
