@@ -907,6 +907,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fugue-sqlclassify"
+version = "0.0.0"
+dependencies = [
+ "proptest",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fugue-storage"
 version = "0.0.0"
 dependencies = [

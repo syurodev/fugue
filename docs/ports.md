@@ -1665,3 +1665,24 @@ What the desktop finds missing on `fugue-hostd` once it has started it:
 - New sessions run on the machine's own login of Claude, as on the Go host; a stored session of an extra account goes
   on on that account (Accounts, above). A session of any other vendor answers `vendor.unsupported`.
 - `QueuePrompt` answers `vendor.unsupported`; the client only asks for it for a vendor that cannot steer.
+
+## `internal/database/classify` to `core/crates/sqlclassify` (FUG-672, part 1)
+
+`fugue-sqlclassify` is the statement classifier, the agent path's name denylist and the redaction the query
+history uses. It has no crate dependency of the workspace. The Go package stays the reference:
+`TestParityVectorsAreCurrent` writes what Go says about every string of the classifier and agent policy
+tests, the shared split table and seeded random lines to `core/crates/sqlclassify/testdata/parity.json`
+(`-update-parity` rewrites it), and the Rust tests must read each the same in both dialects: offsets, kind,
+verb, warning, session scope, denied name and redacted text. `FuzzRustParity` (build tag `rustoracle`,
+`-oracle` naming the built `examples/oracle.rs`) compares the two on generated input.
+
+Stricter than the Go host, or different:
+
+- A text with a NUL byte has no proven statement: every one is `unknown`. Go flags a NUL in MySQL comments
+  and outside quotes only, so `SELECT 1; -- <NUL> ...` reads as one read statement there.
+- The redaction also withholds a statement the tokenizer cannot prove (an open quote or comment, an
+  executable comment) when its text holds `password=`, a URL with credentials or a scanner hit, not only when
+  it mentions `PASSWORD` or `IDENTIFIED`. Go keeps such a statement, and its literals, as typed.
+- The input is a `&str`; invalid UTF-8 cannot be given.
+- The redaction remembers what it has walked, so a statement that repeats a keyword costs linear time; Go
+  walks the same literals again for each.
