@@ -49,7 +49,8 @@ impl Group {
 /// Whether the store or the transcript would have treated one of the changes on its own: the group
 /// is then written again one by one, each as a write of its own.
 fn one_by_one(err: &Error) -> bool {
-    let special = [Refusal::ItemNotFound, Refusal::PayloadLimit, Refusal::VaultLocked];
+    let special = [Refusal::PayloadLimit, Refusal::VaultLocked];
+    // The two codes are those of an update the item does not allow, a missing item among them.
     refusal_of(err).is_some_and(|refusal| special.contains(&refusal)) || matches!(err.code(), Code::NotFound | Code::InvalidArgument)
 }
 
