@@ -247,8 +247,9 @@ pub use fugue_hostlink::{
     pb::transcript::{
         transcript_row_spec::Detail as RowDetail, TranscriptCodeChangeRow, TranscriptCompactedRow, TranscriptFileSummary,
         TranscriptGroupEntry, TranscriptHookRow, TranscriptImageAnnotation, TranscriptLinkAnnotation, TranscriptMessageText,
-        TranscriptNoticeRow, TranscriptPlanRow, TranscriptPlanStep, TranscriptReasoningRow, TranscriptRowChip, TranscriptRowRecord,
-        TranscriptRowSpec, TranscriptTextAnnotations, TranscriptTurnDiffRow, TranscriptVendorExitRow, TranscriptWorkGroup,
+        TranscriptNoticeRow, TranscriptPlanRow, TranscriptPlanStep, TranscriptReasoningRow, TranscriptRowChip, TranscriptRowItem,
+        TranscriptRowRecord, TranscriptRowSpec, TranscriptTextAnnotations, TranscriptTurnDiffRow, TranscriptVendorExitRow,
+        TranscriptWorkGroup,
     },
     Account, DetailBody, DetailCut, DetailEntry, DetailLabels, DetailText, DiffBody, DiffFile, DiffHunk, DiffLine as DetailDiffLine,
     DiffLineKind, EntriesBody, FetchedBody, FollowRefused, HostError, ImagePayload, ItemDetail, JiraBody, LinkError, LinkState, LoginCode,

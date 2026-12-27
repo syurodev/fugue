@@ -83,6 +83,8 @@ mod trow_notice;
 mod trow_plan;
 mod trow_quiet;
 mod trow_resumed;
+#[cfg(test)]
+mod trow_route_tests;
 mod trow_subagent;
 mod trow_tasks;
 mod trow_thought;

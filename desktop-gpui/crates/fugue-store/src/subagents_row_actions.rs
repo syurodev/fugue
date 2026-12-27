@@ -65,7 +65,7 @@ impl SubagentsStore {
     }
 
     /// The workspace and root local images are read in.
-    pub(crate) fn set_image_scope(&mut self, workspace_id: String, root_name: String) {
+    pub fn set_image_scope(&mut self, workspace_id: String, root_name: String) {
         self.state.detail_rows_mut().set_image_scope(workspace_id, root_name);
     }
 

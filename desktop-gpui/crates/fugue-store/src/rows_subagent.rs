@@ -50,6 +50,10 @@ impl RowsState {
         self.want_full.clear();
         self.tried.clear();
         self.cooling.clear();
+        // A detail or an image of a run that is left is read again: a running tool's output has moved on since, and
+        // neither is held for rows no list shows.
+        self.clear_details();
+        self.clear_images();
         self.has_more = false;
         self.next_before = 0;
         self.set_locked(locked);

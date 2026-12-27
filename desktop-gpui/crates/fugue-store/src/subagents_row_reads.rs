@@ -13,6 +13,11 @@ impl SubagentsState {
         reads.into_iter().map(|read| SubagentsRead::Row { session_id: session_id.clone(), read }).collect()
     }
 
+    /// The reads of the run's rows that have no answer yet.
+    pub fn awaited(&self) -> &[Read] {
+        &self.awaited
+    }
+
     /// Whether `update` answers one of those reads; a read is claimed once. The others are the session transcript's.
     pub fn claims(&mut self, update: &RowsUpdate) -> bool {
         let (session_id, read) = match update {
