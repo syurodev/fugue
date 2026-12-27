@@ -1735,10 +1735,12 @@ Not there yet:
 
 - The other methods of the service answer `unimplemented` (test, databases, schema, sessions, queries,
   export, agent tools).
-- SSH configurations: the Rust host serves none, so a connection that names one cannot be saved
-  (`database.invalid_connection`). One the Go host saved is listed and read.
+- SSH configurations: the database service does not look one up in the host's SSH service yet, so a
+  connection that names one cannot be saved (`database.invalid_connection`). One the Go host saved is listed
+  and read.
 - `Database::record` writes a history entry; nothing calls it until queries run here.
-- `Database::config_users` is what deleting an SSH configuration has to ask; the SSH port must call it.
+- `Database::config_users` names the connections that use a configuration; the SSH service reads the rows
+  itself.
 
 Stricter than the Go host, or different:
 
