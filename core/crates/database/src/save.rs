@@ -1,5 +1,6 @@
-//! Save, delete and duplicate: Go's `save.go` and `duplicate.go`, in their order. The secret store
-//! opens transactions of its own, so secrets are written before the record and removed after it.
+//! Save: Go's `save.go`, in its order. The secret store opens transactions of its own, so secrets
+//! are written before the record and removed after it. A change commits only under the unlock it
+//! was accepted in.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -12,14 +13,14 @@ use fugue_platform::redact::Secret;
 use fugue_secretstore::{Owner, Scope as SecretScope};
 use fugue_storage::db_error;
 use fugue_storage::rusqlite::Connection as Sqlite;
-use fugue_vault::{Snapshot, State};
+use fugue_vault::Snapshot;
 
 use crate::memory::Slot;
-use crate::model::{Auth, Connection, SaveInput, SaveMode, ScopeKind, MAX_CONNECTIONS, MAX_NAME_CHARS, MAX_SECRET_BYTES};
-use crate::records::{self, Body};
-use crate::service::{locked, Database};
+use crate::model::{Auth, Connection, SaveInput, SaveMode, ScopeKind, MAX_CONNECTIONS, MAX_SECRET_BYTES};
+use crate::records::{self, commit_under, Body};
+use crate::service::Database;
 use crate::time::{from_millis, millis};
-use crate::validate::{invalid, normalize, validate_name};
+use crate::validate::{invalid, normalize};
 
 const SECRET_NOTE: &str = "Used by a database connection";
 
@@ -69,7 +70,7 @@ fn plan(slot: Slot, mode: SaveMode, secret: Value, clear: bool, unwanted: bool, 
     Ok(p)
 }
 
-fn name_taken() -> Error {
+pub(crate) fn name_taken() -> Error {
     Error::new(Code::DatabaseNameTaken, "another connection in this scope already uses this name")
 }
 
@@ -100,7 +101,7 @@ fn now(clock: &dyn Clock) -> SystemTime {
 }
 
 /// The id and the times of a new connection, if its scope has room.
-fn prepare_new(conn: &Sqlite, ids: &dyn IdGenerator, clock: &dyn Clock, c: &mut Connection) -> Result<(), Error> {
+pub(crate) fn prepare_new(conn: &Sqlite, ids: &dyn IdGenerator, clock: &dyn Clock, c: &mut Connection) -> Result<(), Error> {
     if records::count_in_scope(conn, &c.scope)? >= MAX_CONNECTIONS {
         return Err(invalid("the scope already holds the maximum number of connections"));
     }
@@ -132,7 +133,7 @@ impl Database {
         let epoch = self.require_unlocked()?;
         if secrets.password.is_empty() && !clear_password && !pending_id.is_empty() {
             // One save gets the password of a parsed URL, whatever comes of it.
-            if let Some(password) = self.memory.take_pending(&pending_id, &c, self.parts.clock.now())? {
+            if let Some(password) = self.memory.take_pending(&pending_id, &c, self.parts.clock.as_ref())? {
                 secrets.password = password;
             }
         }
@@ -166,6 +167,8 @@ impl Database {
         epoch: Snapshot,
     ) -> Result<Connection, Error> {
         let _one = self.writes.lock().await;
+        // A save that waited across a lock changes nothing, not even for a moment.
+        self.parts.vault.with_unlocked(&epoch, || Ok(()))?;
         self.check_ssh(&c).await?;
         let is_new = c.id.is_empty();
         let (c, previous) = self.prepare(c).await?;
@@ -182,14 +185,14 @@ impl Database {
             self.memory.drop_provided(&c.id);
         }
         if previous.moved {
-            self.detach(&c, previous.references).await?;
+            self.detach(&c, previous.references, &epoch).await?;
         }
         if let Err(error) = self.put_secrets(&c, &mut plans).await {
             self.discard(&plans).await;
             return Err(error);
         }
         let body = Body::of(&c, plans[0].reference.clone(), plans[1].reference.clone());
-        let vault = self.parts.vault.clone();
+        let (vault, accepted) = (self.parts.vault.clone(), epoch.clone());
         let written = self
             .db(move |conn| {
                 let tx = conn.transaction().map_err(|e| db_error("begin write database connection", e))?;
@@ -198,7 +201,7 @@ impl Database {
                 } else {
                     records::update(&tx, &vault, &c, &body)?;
                 }
-                tx.commit().map_err(|e| db_error("commit save database connection", e))?;
+                commit_under(tx, &vault, &accepted, "commit save database connection")?;
                 Ok((c, body))
             })
             .await;
@@ -217,13 +220,19 @@ impl Database {
     /// Parts a connection from the secrets of the endpoint it is leaving, before anything of the
     /// new one is stored: the record first, so that a failure leaves no password rather than one
     /// beside the wrong endpoint.
-    async fn detach(&self, c: &Connection, references: [String; 2]) -> Result<(), Error> {
+    async fn detach(&self, c: &Connection, references: [String; 2], epoch: &Snapshot) -> Result<(), Error> {
         self.memory.forget_connection(&c.id);
         if references.iter().all(String::is_empty) {
             return Ok(());
         }
         let (vault, row, body) = (self.parts.vault.clone(), c.clone(), Body::of(c, String::new(), String::new()));
-        self.db(move |conn| records::update(conn, &vault, &row, &body)).await?;
+        let epoch = epoch.clone();
+        self.db(move |conn| {
+            let tx = conn.transaction().map_err(|e| db_error("begin part database connection", e))?;
+            records::update(&tx, &vault, &row, &body)?;
+            commit_under(tx, &vault, &epoch, "commit part database connection")
+        })
+        .await?;
         for reference in &references {
             self.delete_secret(reference).await;
         }
@@ -317,84 +326,4 @@ impl Database {
             Err(e) => self.parts.host.warn("delete database secret", e.code()),
         }
     }
-
-    /// Removes a connection, its history and its secrets.
-    pub async fn delete(self: &Arc<Self>, id: String, workspace_id: String) -> Result<(), Error> {
-        let this = Arc::clone(self);
-        self.write(async move {
-            this.require_unlocked()?;
-            let _one = this.writes.lock().await;
-            let (vault, row, workspace) = (this.parts.vault.clone(), id.clone(), workspace_id.clone());
-            // `None` when the record does not open: it is damaged.
-            let body = this
-                .db(move |conn| match records::load_visible(conn, &row, &workspace)?.open(&vault) {
-                    Ok((_, body)) => Ok(Some(body)),
-                    Err(_) if vault.snapshot().state == State::Unlocked => Ok(None),
-                    Err(_) => Err(locked()),
-                })
-                .await?;
-            let row = id.clone();
-            this.db(move |conn| {
-                let deleted = conn.execute("DELETE FROM database_connections WHERE connection_id = ?1", [row]);
-                deleted.map(drop).map_err(|e| db_error("delete database connection", e))
-            })
-            .await?;
-            this.memory.forget_connection(&id);
-            match body {
-                Some(body) => {
-                    this.delete_secret(&body.password_ref).await;
-                    this.delete_secret(&body.key_password_ref).await;
-                    Ok(())
-                }
-                // What it named cannot be read: the secrets no connection names go.
-                None => this.sweep().await,
-            }
-        })
-        .await
-    }
-
-    /// Copies a connection under a new id, without its password and key password: neither
-    /// follows a copy. An empty name gives a free `<name> (copy)`.
-    pub async fn duplicate(self: &Arc<Self>, id: String, workspace_id: String, name: String) -> Result<Connection, Error> {
-        let this = Arc::clone(self);
-        self.write(async move {
-            this.require_unlocked()?;
-            if !name.is_empty() {
-                validate_name(&name)?;
-            }
-            let _one = this.writes.lock().await;
-            let db = Arc::clone(&this);
-            this.db(move |conn| {
-                let tx = conn.transaction().map_err(|e| db_error("begin duplicate database connection", e))?;
-                let (mut c, _) = records::load_visible(&tx, &id, &workspace_id)?.open(&db.parts.vault)?;
-                c.settings.name = copy_name(&tx, &c, &name)?;
-                prepare_new(&tx, db.parts.ids.as_ref(), db.parts.clock.as_ref(), &mut c)?;
-                records::insert(&tx, &db.parts.vault, &c, &Body::of(&c, String::new(), String::new()))?;
-                tx.commit().map_err(|e| db_error("commit duplicate database connection", e))?;
-                Ok(c)
-            })
-            .await
-        })
-        .await
-    }
-}
-
-/// The requested name, or the first free `<name> (copy)`, `<name> (copy 2)` and so on, cut to fit
-/// the name limit.
-fn copy_name(conn: &Sqlite, source: &Connection, requested: &str) -> Result<String, Error> {
-    if !requested.is_empty() {
-        if records::name_taken(conn, &source.scope, requested, "")? {
-            return Err(name_taken());
-        }
-        return Ok(requested.to_owned());
-    }
-    for n in 1..=MAX_CONNECTIONS + 1 {
-        let suffix = if n == 1 { " (copy)".to_owned() } else { format!(" (copy {n})") };
-        let stem: String = source.settings.name.chars().take(MAX_NAME_CHARS - suffix.len()).collect();
-        let candidate = stem + &suffix;
-        if !records::name_taken(conn, &source.scope, &candidate, "")? {
-            return Ok(candidate);
-        }
-    }
-    Err(Error::new(Code::DatabaseNameTaken, "no free copy name"))
 }

@@ -46,7 +46,7 @@ async fn run(memory: Arc<Memory>, clock: Arc<dyn Clock>, wake: Arc<Notify>) {
         // A secret is expired only after its time.
         let wait = at.duration_since(clock.now()).unwrap_or_default() + Duration::from_millis(1);
         tokio::select! {
-            () = tokio::time::sleep(wait) => memory.purge(clock.now()),
+            () = tokio::time::sleep(wait) => memory.purge(clock.as_ref()),
             () = wake.notified() => {}
         }
     }

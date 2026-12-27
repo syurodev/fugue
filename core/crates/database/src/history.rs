@@ -8,12 +8,12 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_sqlclassify::{redact, Dialect};
 use fugue_storage::db_error;
 use fugue_storage::rusqlite::{params, Connection as Sqlite};
-use fugue_vault::{RecordBinding, State, Vault};
+use fugue_vault::{RecordBinding, Snapshot, State, Vault};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use crate::model::{Connection, Engine};
-use crate::records::{self, KEY_ID};
+use crate::records::{self, commit_under, KEY_ID};
 use crate::service::{locked, Database};
 use crate::time::{from_millis, millis};
 use crate::validate::lower;
@@ -191,6 +191,8 @@ impl Database {
             source: if run.by_agent { "agent" } else { "user" }.to_owned(),
         };
         let this = Arc::clone(self);
+        // The entry is written under the unlock of this call or not at all.
+        let epoch = self.parts.vault.snapshot();
         let (engine, sql) = (c.engine, Zeroizing::new(run.sql.to_owned()));
         let (connection_id, started) = (c.id.clone(), run.started_at);
         let _admitted = match self.admit() {
@@ -203,7 +205,7 @@ impl Database {
             let stored = tokio::task::spawn_blocking(move || stored_sql(engine, &sql)).await;
             let entry = async {
                 let (sql, truncated, redacted) = stored.map_err(|_| Error::new(Code::Internal, "redact database history"))?;
-                this.insert_history(connection_id, started, Body { sql, truncated, redacted, ..body }).await
+                this.insert_history(connection_id, started, Body { sql, truncated, redacted, ..body }, epoch).await
             };
             if let Err(error) = entry.await {
                 this.parts.host.warn("record database history", error.code());
@@ -214,13 +216,13 @@ impl Database {
         }
     }
 
-    async fn insert_history(&self, connection_id: String, started: SystemTime, body: Body) -> Result<(), Error> {
+    async fn insert_history(&self, connection_id: String, started: SystemTime, body: Body, epoch: Snapshot) -> Result<(), Error> {
         let id = self.new_id("create a history id")?;
         let plain = Zeroizing::new(serde_json::to_vec(&body).map_err(|_| Error::new(Code::Internal, "encode database history"))?);
         let record_type = record_type(&connection_id);
         let binding = RecordBinding { record_type: &record_type, record_id: &id, key_id: KEY_ID };
         let sealed = self.parts.vault.seal_record(binding, &plain).map_err(|e| Error::wrap(e.code(), "seal database history", e))?;
-        let now = self.parts.clock.now();
+        let (vault, now) = (self.parts.vault.clone(), self.parts.clock.now());
         self.db(move |conn| {
             let tx = conn.transaction().map_err(|e| db_error("begin database history", e))?;
             let sql = "INSERT INTO database_history (history_id, connection_id, started_at, key_id, sealed_body) \
@@ -228,7 +230,7 @@ impl Database {
             tx.execute(sql, params![id, connection_id, millis(started), KEY_ID, sealed])
                 .map_err(|e| db_error("insert database history", e))?;
             prune(&tx, &connection_id, now)?;
-            tx.commit().map_err(|e| db_error("commit database history", e))
+            commit_under(tx, &vault, &epoch, "commit database history")
         })
         .await
     }
@@ -272,11 +274,16 @@ impl Database {
 
     /// Deletes the history of a connection and says how many entries it was.
     pub async fn clear_history(&self, connection_id: &str, workspace_id: &str) -> Result<usize, Error> {
-        self.require_unlocked()?;
+        let epoch = self.require_unlocked()?;
+        let vault = self.parts.vault.clone();
         let (id, workspace_id) = (connection_id.to_owned(), workspace_id.to_owned());
         self.db(move |conn| {
-            records::load_visible(conn, &id, &workspace_id)?;
-            conn.execute("DELETE FROM database_history WHERE connection_id = ?1", [id]).map_err(|e| db_error("clear database history", e))
+            let tx = conn.transaction().map_err(|e| db_error("begin clear database history", e))?;
+            records::load_visible(&tx, &id, &workspace_id)?;
+            let cleared = tx.execute("DELETE FROM database_history WHERE connection_id = ?1", [id]);
+            let cleared = cleared.map_err(|e| db_error("clear database history", e))?;
+            commit_under(tx, &vault, &epoch, "commit clear database history")?;
+            Ok(cleared)
         })
         .await
     }

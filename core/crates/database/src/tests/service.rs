@@ -264,6 +264,9 @@ fn a_url_is_refused_rather_than_read_weaker_than_it_says() {
         "mysql://app@db.example/shop?ssl=require&sslmode=disable",
         "mysql://app@db.example/shop?useSSL=false&requireSSL=true",
         "jdbc:postgresql://db.example/shop?ssl&useSSL=false",
+        "postgres://app@db.example/shop?sslmode=require&ssl=false",
+        "mysql://app@db.example/shop?useSSL=false&sslmode=verify-full",
+        "mysql://app@db.example/shop?ssl=verify-ca&useSSL=false",
         "mysql://app@db.example/shop?sslCA=/a&ssl-ca=/b",
         "mysql://app@db.example/shop?sslcert=/a&ssl-cert=/b",
         "mysql://app@db.example/shop?sslKey=/a&ssl-key=/b",
@@ -293,6 +296,7 @@ fn a_url_is_refused_rather_than_read_weaker_than_it_says() {
         ("sslmode=verify-full+", SslMode::VerifyFull),
         ("useSSL=true%20&requireSSL=false", SslMode::Require),
         ("sslmode=no-verify", SslMode::Require),
+        ("sslmode=disable&ssl=false", SslMode::Disable),
     ] {
         let url = format!("mysql://app@db.example/shop?{query}");
         assert_eq!(crate::url::parse(&url).unwrap().ssl_mode, Some(mode), "{query}");

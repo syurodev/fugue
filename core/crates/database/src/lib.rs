@@ -14,6 +14,7 @@ mod memory;
 mod model;
 mod purge;
 mod records;
+mod remove;
 mod save;
 mod service;
 mod sweep;

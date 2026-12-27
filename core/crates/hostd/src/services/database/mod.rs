@@ -72,8 +72,12 @@ pub(crate) fn open(store: &Arc<Store>, vault: &Vault, logger: &Arc<HostLogger>, 
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
     let secrets = SecretStore::new(Arc::clone(store), vault.clone(), Arc::clone(&clock), ids.clone());
-    let host = Arc::new(Side { mask, logger: Arc::clone(logger) });
-    Database::new(Parts { store: Arc::clone(store), vault: vault.clone(), secrets, clock, ids, ssh: None, host })
+    let host = Arc::new(Side { mask: Arc::clone(&mask), logger: Arc::clone(logger) });
+    let database = Database::new(Parts { store: Arc::clone(store), vault: vault.clone(), secrets, clock, ids, ssh: None, host });
+    // Weak: the database holds the mask.
+    let held = Arc::downgrade(&database);
+    mask.keep_masked(Box::new(move || held.upgrade().map(|database| database.held_secrets()).unwrap_or_default()));
+    database
 }
 
 /// Applies the history's retention now, once a day and at each unlock, until the host drains; with
@@ -208,6 +212,46 @@ mod tests {
         side.secrets_held(vec![Secret::new(b"zq7-held-value-4471".to_vec())]).await;
         let shown = fugue_transcript::Redactor::redact(mask.as_ref(), "it is zq7-held-value-4471 here").into_owned();
         assert!(!shown.contains("zq7-held-value-4471"), "{shown}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The minimum-cost keyring of the Go host's tests.
+    const KEYRING: &str = include_str!("../../../../../../internal/vault/testdata/keyring-cheap.json");
+
+    struct CheapKeyring;
+
+    impl KeyringStore for CheapKeyring {
+        fn load(&self) -> Result<Option<Vec<u8>>, Error> {
+            Ok(Some(KEYRING.as_bytes().to_vec()))
+        }
+
+        fn create(&self, _: &[u8], _: &Weak<()>) -> Result<(), Error> {
+            Err(Error::new(Code::Internal, "the test keyring is read only"))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_held_password_is_not_pushed_out_of_the_mask() {
+        let dir = std::env::temp_dir().join(format!("fugue-database-held-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        let store = Arc::new(Store::open(&dir, &SystemClock, &Sequence::new("host")).unwrap());
+        let vault = Vault::new(CheapKeyring, &Sequence::new("vault"), Arc::new(OsRandom), Arc::new(SystemClock)).unwrap();
+        vault.unlock(Secret::new(b"master-pw".to_vec())).await.unwrap();
+        let secrets = SecretStore::new(Arc::clone(&store), vault.clone(), Arc::new(SystemClock), Arc::new(Sequence::new("secret")));
+        let mask: Arc<dyn Masker> = Arc::new(Protected::new(secrets));
+        mask.ready().await.unwrap();
+        let logger = Arc::new(HostLogger::open(&dir, fugue_rpc::current_euid().unwrap(), LogLevel::Error).unwrap());
+        let database = open(&store, &vault, &logger, Arc::clone(&mask));
+        database.parse_url("postgres://app:zq7-held-value-4471@db.example/shop").await.unwrap();
+        // As many other values as there are places.
+        for i in 0..256 {
+            mask.mask_once(Secret::new(format!("typed-answer-{i:04}").into_bytes()));
+        }
+        let text = "it is zq7-held-value-4471 here typed-answer-0255";
+        let shown = fugue_transcript::Redactor::redact(mask.as_ref(), text).into_owned();
+        assert!(!shown.contains("zq7-held-value-4471") && !shown.contains("typed-answer-0255"), "{shown}");
+        assert!(shown.starts_with("it is "), "{shown}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

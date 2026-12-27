@@ -171,9 +171,10 @@ async fn a_lock_between_the_check_and_the_keeping_keeps_nothing() {
     assert_eq!(code(f.db.parse_url(&url).await), Code::FailedPrecondition);
     assert_eq!(f.db.memory.waiting(), 0);
     f.unlock().await;
-    // At the time of the provided one.
+    // Where the provided one goes to the mask.
     let asked = f.save(Draft { save_mode: Some(SaveMode::Never), ..draft("asked") }, "").await.unwrap();
-    f.trap.arm(Spring::Clock);
+    let vault = f.vault.clone();
+    *f.host.at_held.lock().unwrap() = Some(Box::new(move || vault.lock()));
     let provided = f.db.provide_secret(&asked.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }).await;
     assert_eq!((code(provided), f.db.memory.waiting()), (Code::FailedPrecondition, 0));
     f.unlock().await;
@@ -325,10 +326,10 @@ async fn a_closed_service_takes_no_write_and_no_new_secret() {
     assert_eq!(code(f.save(again, CANARY).await), Code::Unavailable);
     // Nor is what a call that was under way hands over held.
     f.db.memory.keep(&kept.id, Slot::Password, secret(CANARY));
-    f.db.memory.provide(&asked.id, Slot::Password, secret(CANARY), f.clock_now());
-    let (host, ssl_ca_path, at) = ("db.example".to_owned(), String::new(), f.clock_now());
-    let pending = Pending { password: secret(CANARY), host, port: 5432, ssl_mode: None, ssl_ca_path, at };
-    f.db.memory.keep_pending("late".to_owned(), pending);
+    f.db.memory.provide(&asked.id, Slot::Password, secret(CANARY), f.clock.as_ref());
+    let (host, ssl_ca_path) = ("db.example".to_owned(), String::new());
+    let pending = Pending { password: secret(CANARY), host, port: 5432, ssl_mode: None, ssl_ca_path };
+    f.db.memory.keep_pending("late".to_owned(), pending, f.clock.as_ref());
     assert!(!f.db.memory.has(&kept.id, Slot::Password));
     assert_eq!(f.db.memory.waiting(), 0);
 }

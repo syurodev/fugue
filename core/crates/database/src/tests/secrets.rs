@@ -135,12 +135,11 @@ async fn a_provided_password_is_given_once_and_not_for_long() {
     let refused = f.db.provide_secret(&other.id, "", Secrets { password: secret("x"), ..Secrets::default() }).await;
     assert_eq!(code(refused), Code::DatabaseInvalidConnection);
     for i in 0..=MAX_PROVIDED {
-        f.db.memory.provide(&format!("c{i}"), Slot::Password, secret("x"), f.clock_now());
+        f.db.memory.provide(&format!("c{i}"), Slot::Password, secret("x"), f.clock.as_ref());
         f.clock.advance(Duration::from_millis(1));
     }
-    let now = f.clock_now();
-    assert!(f.db.memory.take_provided("c0", Slot::Password, now).is_none());
-    assert!(f.db.memory.take_provided("c1", Slot::Password, now).is_some());
+    assert!(f.db.memory.take_provided("c0", Slot::Password, f.clock.as_ref()).is_none());
+    assert!(f.db.memory.take_provided("c1", Slot::Password, f.clock.as_ref()).is_some());
 }
 
 #[tokio::test]

@@ -1812,7 +1812,7 @@ Stricter than the Go host, or different:
 - The names of a URL's TLS parameters are compared by ASCII letters only. Go also folds the long s and the
   Kelvin sign, and turns SSL off for such a spelling; the port does not read it, and refuses it where it still
   holds a TLS word.
-- A URL with a part that does not decode to UTF-8 is refused.
+- A URL whose host, database, user or file path does not decode to UTF-8 is refused; a password may be any bytes.
 - Times are kept and answered in whole milliseconds, also by the save that made them.
 - A password held in memory counts as expired when the clock went back.
 - A write that has started finishes when its caller goes away, so that a stored password and its record do
@@ -1824,22 +1824,28 @@ Stricter than the Go host, or different:
   keeps it. Go compares no CA file. A CA file chosen at the save replaces the system's store for `verify-ca`
   and `verify-full`: the user picks that file.
 - Such a save takes the password off the record and deletes it before it stores the new one, and a save that
-  fails leaves no secret behind: no failure leaves a password beside another endpoint. A vault that locks
-  during a save is the exception to the first: what the save had written stays, sealed and named by no record,
-  until the sweep of the next unlock.
+  fails deletes what it had written: no failure leaves a password beside another endpoint. A deletion that
+  fails is only logged, and a vault that locks during a save stops the deletions: the secret then stays, sealed
+  and named by no record, until a sweep.
+- A change commits only under the unlock it was accepted in: a save, delete, duplicate, history clear or
+  history entry that a lock overtakes is refused with "vault is locked", also when the vault is unlocked again
+  by then. The Go host commits what had waited.
 - A new value for a stored secret is written under the other of two names (`database.<id>.password` and
   `database.<id>.password.2`, the same for `keypass`), the record takes it at its commit and the one before is
   deleted after. So a save that fails leaves the old value; the Go host writes over it first. When the Go host
   saves a connection whose record names the second one, it writes the first and leaves the second unused until
   the sweep. A scope that holds 512 secrets of connections refuses a new value until one is cleared.
-- Every save drops what was provided for the next attempt. A provided password waits for a save under way.
+- A save that passes its checks drops what was provided for the next attempt; a refused one leaves it. A
+  provided password waits for a save under way.
 - Of two saves with the same pending id, one gets the password.
 - A password held in memory only (`UNTIL_RESTART`, provided or of a parsed URL) is given to the mask of
   transcripts and other shown text, which keeps it until the vault locks. The Go host masks only the stored ones.
   The mask keeps 256 one-time values, these and typed secret answers, and drops the oldest. A value given again
-  takes no second place and becomes the newest; the Go host adds it again.
+  takes no second place and becomes the newest; the Go host adds it again. What the module still holds is given
+  again before every later value, so that others do not push it out; beyond 192 held at once they can.
 - A list of the history that the vault locked during is refused.
-- At each unlock the secrets of this module that no connection names are removed.
+- At each unlock the secrets of this module that no connection names are removed, at most 1,000 at a time;
+  those under the name of a record that does not open stay.
 - A record that does not open is listed by its name, id and scope and can be deleted; a history entry that
   does not open is left out of the list. Go fails the list for either.
 - A search of the history reads it in pages of 200.
@@ -1853,8 +1859,8 @@ Stricter than the Go host, or different:
     `trustServerCertificate`, `ssl_min_protocol_version` and `sslnegotiation` are refused, though Go reads such
     a URL);
   - such a word in a fragment, or in a pair left out for a `;` or a bad escape, percent escapes decoded;
-  - a value that is neither a flag nor a mode word, modes that differ, or a flag that says no beside one that
-    says yes, whatever the `sslmode` says.
+  - a value that is neither a flag nor a mode word, modes that differ, or a flag that says no beside a flag
+    that says yes or a mode other than `disable` (so `sslmode=require&ssl=false` is refused).
 - `ssl` takes a flag or a mode word, `sslmode=no-verify` is `require`, spaces around a value are dropped, and
   `requireSSL=false` turns nothing off.
 - In a `jdbc:postgresql:` URL `ssl`, `ssl=` and `ssl=true` without an `sslmode` are `verify-full`, as pgjdbc

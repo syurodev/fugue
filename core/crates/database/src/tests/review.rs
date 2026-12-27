@@ -107,9 +107,11 @@ async fn a_provide_from_before_a_lock_touches_nothing_newer() {
     let asks = Draft { save_mode: Some(SaveMode::Never), ..draft("asks") };
     let c = f.save(asks, "").await.unwrap();
     // The lock comes between the check and the keeping, and something newer is held by then.
-    let memory = Arc::clone(&f.db.memory);
-    *f.trap.after_lock.lock().unwrap() = Some(Box::new(move || memory.keep("other", Slot::Password, secret("newer"))));
-    f.trap.arm(Spring::Clock);
+    let (memory, vault) = (Arc::clone(&f.db.memory), f.vault.clone());
+    *f.host.at_held.lock().unwrap() = Some(Box::new(move || {
+        vault.lock();
+        memory.keep("other", Slot::Password, secret("newer"));
+    }));
     let secrets = Secrets { password: secret(CANARY), ..Secrets::default() };
     assert_eq!(code(f.db.provide_secret(&c.id, "", secrets).await), Code::FailedPrecondition);
     assert!(f.db.memory.has("other", Slot::Password));

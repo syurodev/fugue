@@ -268,13 +268,12 @@ impl Database {
             port: found.port,
             ssl_mode: found.ssl_mode,
             ssl_ca_path: out.draft.settings.ssl_ca_path.clone(),
-            at: self.parts.clock.now(),
         };
         // It may wait for minutes and be shown meanwhile: the mask learns it now.
         self.parts.host.secrets_held(vec![pending.password.clone()]).await;
         // Under the epoch of the check: a lock since then keeps nothing.
         let kept = self.parts.vault.with_unlocked(&epoch, || {
-            self.memory.keep_pending(handle.clone(), pending);
+            self.memory.keep_pending(handle.clone(), pending, self.parts.clock.as_ref());
             Ok(())
         });
         kept.map_err(|_| locked())?;
@@ -301,12 +300,11 @@ impl Database {
         }
         let held = [&password, &key_password].into_iter().filter(|secret| !secret.is_empty()).cloned().collect();
         self.parts.host.secrets_held(held).await;
-        let now = self.parts.clock.now();
         // Under the epoch of the check: a lock since then keeps nothing, and what a later unlock
         // holds is not touched.
         let kept = self.parts.vault.with_unlocked(&epoch, || {
-            self.memory.provide(id, Slot::Password, password, now);
-            self.memory.provide(id, Slot::KeyPassword, key_password, now);
+            self.memory.provide(id, Slot::Password, password, self.parts.clock.as_ref());
+            self.memory.provide(id, Slot::KeyPassword, key_password, self.parts.clock.as_ref());
             Ok(())
         });
         kept.map_err(|_| locked())?;
@@ -340,9 +338,14 @@ impl Database {
                 Some(read.map_err(|e| Error::new(e.code(), "read database secret failed"))?)
             }
             SaveMode::UntilRestart => self.memory.kept(&c.id, slot),
-            SaveMode::Never => self.memory.take_provided(&c.id, slot, self.parts.clock.now()),
+            SaveMode::Never => self.memory.take_provided(&c.id, slot, self.parts.clock.as_ref()),
         };
         Ok(value.map(|value| Zeroizing::new(value.reveal().clone())))
+    }
+
+    /// The secrets held in memory only, so that the host's mask can keep them.
+    pub fn held_secrets(&self) -> Vec<Secret<Vec<u8>>> {
+        self.memory.values()
     }
 
     pub(crate) fn new_id(&self, what: &'static str) -> Result<String, Error> {

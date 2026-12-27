@@ -20,6 +20,7 @@ use crate::{
     Answer, Auth, Connection, Database, Draft, Engine, Host, Parts, SaveInput, SaveMode, Scope, ScopeKind, Secrets, Settings, SshConfigs,
 };
 
+mod epoch;
 mod guards;
 mod history;
 mod parity;
@@ -51,6 +52,10 @@ pub(crate) struct Recorder {
     pub(crate) changes: AtomicUsize,
     /// What was given to the mask as held in memory only.
     pub(crate) held: Mutex<Vec<Vec<u8>>>,
+    /// Runs once, when the next value is given to the mask.
+    pub(crate) at_held: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// Locks and unlocks this vault at the next change of the stored secrets.
+    pub(crate) relock_at_change: Mutex<Option<Vault>>,
     /// Locks this vault at the next warning.
     pub(crate) lock_at_warning: Mutex<Option<Vault>>,
     pub(crate) warnings: Mutex<Vec<(&'static str, Code)>>,
@@ -62,11 +67,18 @@ impl Host for Recorder {
         if let Some(vault) = self.lock_at_change.lock().unwrap().take() {
             vault.lock();
         }
+        if let Some(vault) = self.relock_at_change.lock().unwrap().take() {
+            vault.lock();
+            unlock_elsewhere(&vault);
+        }
         Box::pin(async {})
     }
 
     fn secrets_held(&self, values: Vec<Secret<Vec<u8>>>) -> Answer<'_, ()> {
         self.held.lock().unwrap().extend(values.iter().map(|value| value.reveal().clone()));
+        if let Some(then) = self.at_held.lock().unwrap().take() {
+            then();
+        }
         Box::pin(async {})
     }
 
@@ -76,6 +88,16 @@ impl Host for Recorder {
             vault.lock();
         }
     }
+}
+
+/// Unlocks from a port of the database, which is not async and may be on any thread.
+pub(crate) fn unlock_elsewhere(vault: &Vault) {
+    let vault = vault.clone();
+    let unlock = move || {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(vault.unlock(secret("master-pw"))).unwrap();
+    };
+    std::thread::spawn(unlock).join().unwrap();
 }
 
 /// Which of the database's ports locks the vault at its next use.

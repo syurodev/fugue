@@ -140,8 +140,8 @@ fn tls_mode(query: &Query, jdbc_postgres: bool) -> Result<Option<SslMode>, Error
     let full = jdbc_postgres && query.pgjdbc_ssl();
     on |= required || full;
     let [verify, _] = query.said(&["verifyServerCertificate"])?;
-    // Two answers, whatever a mode beside them says.
-    if off && (on || verify) {
+    // A flag that says no beside anything that says yes: a flag, or a mode other than `disable`.
+    if off && (on || verify || mode.is_some_and(|mode| mode != SslMode::Disable)) {
         return Err(bad());
     }
     match mode {

@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
+use fugue_platform::clock::Clock;
 use fugue_platform::errcode::Error;
 use fugue_platform::redact::Secret;
 
@@ -56,14 +57,13 @@ pub(crate) struct Pending {
     pub(crate) ssl_mode: Option<SslMode>,
     /// The CA file the URL named.
     pub(crate) ssl_ca_path: String,
-    pub(crate) at: SystemTime,
 }
 
 #[derive(Default)]
 struct Held {
     kept: HashMap<Key, Value>,
     provided: HashMap<Key, (Value, SystemTime)>,
-    pending: HashMap<String, Pending>,
+    pending: HashMap<String, (Pending, SystemTime)>,
     /// Nothing new is held: the service closed.
     closed: bool,
 }
@@ -71,6 +71,15 @@ struct Held {
 #[derive(Default)]
 pub(crate) struct Memory {
     held: Mutex<Held>,
+}
+
+impl Held {
+    /// Drops the secrets that waited too long. `now` is read under the lock of `held`: a time read
+    /// before it is older than an entry another call added since, which would count as expired.
+    fn purge(&mut self, now: SystemTime) {
+        self.provided.retain(|_, (_, at)| !expired(now, *at, PROVIDED_TTL));
+        self.pending.retain(|_, (_, at)| !expired(now, *at, PENDING_TTL));
+    }
 }
 
 /// A clock that went back counts as time passed.
@@ -123,17 +132,24 @@ impl Memory {
     }
 
     /// Drops the secrets that waited too long.
-    pub(crate) fn purge(&self, now: SystemTime) {
+    pub(crate) fn purge(&self, clock: &dyn Clock) {
         let mut held = self.held();
-        held.provided.retain(|_, (_, at)| !expired(now, *at, PROVIDED_TTL));
-        held.pending.retain(|_, other| !expired(now, other.at, PENDING_TTL));
+        held.purge(clock.now());
+    }
+
+    /// Every secret held now: what has to stay masked.
+    pub(crate) fn values(&self) -> Vec<Value> {
+        let held = self.held();
+        let provided = held.provided.values().map(|(value, _)| value);
+        let pending = held.pending.values().map(|(pending, _)| &pending.password);
+        held.kept.values().chain(provided).chain(pending).cloned().collect()
     }
 
     /// When the next secret expires; `None` while nothing that expires is held.
     pub(crate) fn next_expiry(&self) -> Option<SystemTime> {
         let held = self.held();
         let provided = held.provided.values().filter_map(|(_, at)| at.checked_add(PROVIDED_TTL));
-        let pending = held.pending.values().filter_map(|other| other.at.checked_add(PENDING_TTL));
+        let pending = held.pending.values().filter_map(|(_, at)| at.checked_add(PENDING_TTL));
         provided.chain(pending).min()
     }
 
@@ -155,13 +171,14 @@ impl Memory {
     }
 
     /// Holds a secret for the next attempt; the oldest one goes once [`MAX_PROVIDED`] are held.
-    pub(crate) fn provide(&self, id: &str, slot: Slot, value: Value, now: SystemTime) {
+    pub(crate) fn provide(&self, id: &str, slot: Slot, value: Value, clock: &dyn Clock) {
         if value.is_empty() {
             return;
         }
         let key = (id.to_owned(), slot);
-        self.purge(now);
         let mut held = self.held();
+        let now = clock.now();
+        held.purge(now);
         if !held.provided.contains_key(&key) && held.provided.len() >= MAX_PROVIDED {
             let oldest = held.provided.iter().min_by_key(|(_, (_, at))| *at).map(|(key, _)| key.clone());
             if let Some(oldest) = oldest {
@@ -174,34 +191,36 @@ impl Memory {
     }
 
     /// Takes the provided secret, unless it waited too long.
-    pub(crate) fn take_provided(&self, id: &str, slot: Slot, now: SystemTime) -> Option<Value> {
-        self.purge(now);
-        self.held().provided.remove(&(id.to_owned(), slot)).map(|(value, _)| value)
+    pub(crate) fn take_provided(&self, id: &str, slot: Slot, clock: &dyn Clock) -> Option<Value> {
+        let mut held = self.held();
+        held.purge(clock.now());
+        held.provided.remove(&(id.to_owned(), slot)).map(|(value, _)| value)
     }
 
     /// Holds the password of a parsed URL under `handle`; expired ones and then the oldest make
     /// room.
-    pub(crate) fn keep_pending(&self, handle: String, pending: Pending) {
-        self.purge(pending.at);
+    pub(crate) fn keep_pending(&self, handle: String, pending: Pending, clock: &dyn Clock) {
         let mut held = self.held();
+        let now = clock.now();
+        held.purge(now);
         if held.pending.len() >= MAX_PENDING {
-            let oldest = held.pending.iter().min_by_key(|(_, other)| other.at).map(|(handle, _)| handle.clone());
+            let oldest = held.pending.iter().min_by_key(|(_, (_, at))| *at).map(|(handle, _)| handle.clone());
             if let Some(oldest) = oldest {
                 held.pending.remove(&oldest);
             }
         }
         if !held.closed {
-            held.pending.insert(handle, pending);
+            held.pending.insert(handle, (pending, now));
         }
     }
 
     /// Takes the password behind `handle`, or `None` when it is unknown or expired: one save gets
     /// it. It is refused, and stays, for another host or port than the URL named, without the CA
     /// file it named, for a weaker SSL mode than it asked for, and for a tunnel it did not name.
-    pub(crate) fn take_pending(&self, handle: &str, c: &Connection, now: SystemTime) -> Result<Option<Value>, Error> {
-        self.purge(now);
+    pub(crate) fn take_pending(&self, handle: &str, c: &Connection, clock: &dyn Clock) -> Result<Option<Value>, Error> {
         let mut held = self.held();
-        let Some(pending) = held.pending.get(handle) else { return Ok(None) };
+        held.purge(clock.now());
+        let Some((pending, _)) = held.pending.get(handle) else { return Ok(None) };
         let weaker = pending.ssl_mode.is_some_and(|asked| c.ssl_mode < asked);
         let other_ca = !pending.ssl_ca_path.is_empty() && pending.ssl_ca_path != c.settings.ssl_ca_path;
         let elsewhere = (&pending.host, pending.port) != (&c.settings.host, c.port) || other_ca;
@@ -210,6 +229,6 @@ impl Memory {
                 "the password of the parsed URL belongs to another endpoint, a weaker SSL mode or a tunnel it did not name",
             ));
         }
-        Ok(held.pending.remove(handle).map(|pending| pending.password))
+        Ok(held.pending.remove(handle).map(|(pending, _)| pending.password))
     }
 }

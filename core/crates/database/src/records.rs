@@ -3,7 +3,7 @@
 use fugue_platform::errcode::{Code, Error};
 use fugue_storage::db_error;
 use fugue_storage::rusqlite::{self, params, OptionalExtension};
-use fugue_vault::{RecordBinding, Vault};
+use fugue_vault::{RecordBinding, Snapshot, Vault};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -219,6 +219,12 @@ pub(crate) fn update(conn: &rusqlite::Connection, vault: &Vault, c: &Connection,
     conn.execute(sql, params![s.name, s.ssh_config_id, KEY_ID, sealed, millis(c.updated_at), c.id])
         .map_err(|e| db_error("update database connection", e))?;
     Ok(())
+}
+
+/// Commits `tx` only under the unlock `epoch` was taken in: a change that waited across a lock is
+/// refused, and a lock waits for a commit under way.
+pub(crate) fn commit_under(tx: rusqlite::Transaction<'_>, vault: &Vault, epoch: &Snapshot, what: &'static str) -> Result<(), Error> {
+    vault.with_unlocked(epoch, || tx.commit().map_err(|e| db_error(what, e)))
 }
 
 pub(crate) fn name_taken(conn: &rusqlite::Connection, scope: &Scope, name: &str, except_id: &str) -> Result<bool, Error> {
