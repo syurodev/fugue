@@ -12,7 +12,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -65,12 +65,58 @@ func (o *rustOracle) read(sql string, d Dialect) (portReading, error) {
 	return r, nil
 }
 
-// sameReading compares as the vectors do: an absent list and an empty one are one.
-func sameReading(a, b portReading) bool {
-	if len(a.Statements) == 0 && len(b.Statements) == 0 {
-		a.Statements, b.Statements = nil, nil
+// laxer says what the port lets through that this package holds back. The port
+// may be stricter: it takes every way the server could read a text.
+func laxer(sql string, want, got portReading) string {
+	if want.Denied != "" && got.Denied == "" {
+		return "a denied name passes"
 	}
-	return reflect.DeepEqual(a, b)
+	if len(want.Statements) == len(got.Statements) {
+		for i, w := range want.Statements {
+			if weaker(w, got.Statements[i]) {
+				return "a statement is read more freely"
+			}
+		}
+	} else if slices.ContainsFunc(want.Statements, notRead) && slices.ContainsFunc(got.Statements, isRead) {
+		return "other statements, one of them a read"
+	}
+	if !keepsNoMore(kept(sql, got), kept(sql, want)) {
+		return "more is kept in the history"
+	}
+	return ""
+}
+
+// hidden are the placeholders of both redactions.
+var hidden = strings.NewReplacer(redactedStatement, "\x00", "/* «redacted» */", "\x00", redactedLiteral, "\x00")
+
+// keepsNoMore says everything the port's history keeps, piece by piece and in
+// order, the one of this package keeps too.
+func keepsNoMore(port, own string) bool {
+	rest := hidden.Replace(own)
+	for _, piece := range strings.Split(hidden.Replace(port), "\x00") {
+		at := strings.Index(rest, piece)
+		if at < 0 {
+			return false
+		}
+		rest = rest[at+len(piece):]
+	}
+	return true
+}
+
+func isRead(s portStatement) bool  { return s.Kind == Read }
+func notRead(s portStatement) bool { return s.Kind != Read }
+
+func weaker(want, got portStatement) bool {
+	return (notRead(want) && isRead(got)) || (want.Mutates && !got.Mutates) || (want.Alters && !got.Alters) ||
+		(want.NoWhere && !got.NoWhere && got.Kind != Unknown)
+}
+
+// kept is what the history would store.
+func kept(sql string, r portReading) string {
+	if r.Redacted != nil {
+		return *r.Redacted
+	}
+	return sql
 }
 
 func FuzzRustParity(f *testing.F) {
@@ -101,13 +147,8 @@ func FuzzRustParity(f *testing.F) {
 			if err != nil {
 				t.Fatalf("ask the oracle about %q: %v", sql, err)
 			}
-			// The port also withholds an unproven statement whose text looks
-			// like a secret, which this package keeps.
-			if got.Redacted != nil && strings.Contains(*got.Redacted, "statement withheld") {
-				want.Redacted, got.Redacted = nil, nil
-			}
-			if !sameReading(want, got) {
-				t.Fatalf("dialect %d reads %q differently\n go   %s\n rust %s", d, sql, readingText(t, want), readingText(t, got))
+			if how := laxer(sql, want, got); how != "" {
+				t.Fatalf("dialect %d of %q: %s\n go   %s\n rust %s", d, sql, how, readingText(t, want), readingText(t, got))
 			}
 		}
 	})

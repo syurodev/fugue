@@ -866,6 +866,276 @@
 ,{"sql":"s1c","pg":{"s":[{"b":3,"k":"unknown","v":"S1C","m":true,"l":true}]},"my":{"s":[{"b":3,"k":"unknown","v":"S1C","m":true,"l":true}]}}
 ,{"sql":"%s has the digest of %s","pg":{"s":[{"b":23,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":23,"k":"unknown","m":true,"l":true}]}}
 ,{"sql":"the digest is not stable","pg":{"s":[{"b":24,"k":"unknown","v":"THE","m":true,"l":true}]},"my":{"s":[{"b":24,"k":"unknown","v":"THE","m":true,"l":true}]}}
+,{"sql":"context","pg":{"s":[{"b":7,"k":"unknown","v":"CONTEXT","m":true,"l":true}]},"my":{"s":[{"b":7,"k":"unknown","v":"CONTEXT","m":true,"l":true}]}}
+,{"sql":"sync","pg":{"s":[{"b":4,"k":"unknown","v":"SYNC","m":true,"l":true}]},"my":{"s":[{"b":4,"k":"unknown","v":"SYNC","m":true,"l":true}]}}
+,{"sql":"time","pg":{"s":[{"b":4,"k":"unknown","v":"TIME","m":true,"l":true}]},"my":{"s":[{"b":4,"k":"unknown","v":"TIME","m":true,"l":true}]}}
+,{"sql":"github.com/syurodev/fugue/internal/platform/supervise","pg":{"s":[{"b":53,"k":"unknown","v":"GITHUB","m":true,"l":true}]},"my":{"s":[{"b":53,"k":"unknown","v":"GITHUB","m":true,"l":true}]}}
+,{"sql":"%q = %v, want a refusal","pg":{"s":[{"b":23,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":23,"k":"unknown","m":true,"l":true}]}}
+,{"sql":"pg_create_physical_replication_slot","pg":{"s":[{"b":35,"k":"unknown","v":"PG_CREATE_PHYSICAL_REPLICATION_SLOT","m":true,"l":true}]},"my":{"s":[{"b":35,"k":"unknown","v":"PG_CREATE_PHYSICAL_REPLICATION_SLOT","m":true,"l":true}]}}
+,{"sql":"pg_drop_replication_slot","pg":{"s":[{"b":24,"k":"unknown","v":"PG_DROP_REPLICATION_SLOT","m":true,"l":true}]},"my":{"s":[{"b":24,"k":"unknown","v":"PG_DROP_REPLICATION_SLOT","m":true,"l":true}]}}
+,{"sql":"pg_stat_reset","pg":{"s":[{"b":13,"k":"unknown","v":"PG_STAT_RESET","m":true,"l":true}]},"my":{"s":[{"b":13,"k":"unknown","v":"PG_STAT_RESET","m":true,"l":true}]}}
+,{"sql":"pg_switch_wal","pg":{"s":[{"b":13,"k":"unknown","v":"PG_SWITCH_WAL","m":true,"l":true}]},"my":{"s":[{"b":13,"k":"unknown","v":"PG_SWITCH_WAL","m":true,"l":true}]}}
+,{"sql":"pg_backup_start","pg":{"s":[{"b":15,"k":"unknown","v":"PG_BACKUP_START","m":true,"l":true}]},"my":{"s":[{"b":15,"k":"unknown","v":"PG_BACKUP_START","m":true,"l":true}]}}
+,{"sql":"pg_log_backend_memory_contexts","pg":{"s":[{"b":30,"k":"unknown","v":"PG_LOG_BACKEND_MEMORY_CONTEXTS","m":true,"l":true}]},"my":{"s":[{"b":30,"k":"unknown","v":"PG_LOG_BACKEND_MEMORY_CONTEXTS","m":true,"l":true}]}}
+,{"sql":"pg_stat_reset_shared","pg":{"s":[{"b":20,"k":"unknown","v":"PG_STAT_RESET_SHARED","m":true,"l":true}]},"my":{"s":[{"b":20,"k":"unknown","v":"PG_STAT_RESET_SHARED","m":true,"l":true}]}}
+,{"sql":"pg_current_wal_lsn","pg":{"s":[{"b":18,"k":"unknown","v":"PG_CURRENT_WAL_LSN","m":true,"l":true}]},"my":{"s":[{"b":18,"k":"unknown","v":"PG_CURRENT_WAL_LSN","m":true,"l":true}]}}
+,{"sql":"pg_get_keywords","pg":{"s":[{"b":15,"k":"unknown","v":"PG_GET_KEYWORDS","m":true,"l":true}]},"my":{"s":[{"b":15,"k":"unknown","v":"PG_GET_KEYWORDS","m":true,"l":true}]}}
+,{"sql":"pg_import_system_collations","pg":{"s":[{"b":27,"k":"unknown","v":"PG_IMPORT_SYSTEM_COLLATIONS","m":true,"l":true}]},"my":{"s":[{"b":27,"k":"unknown","v":"PG_IMPORT_SYSTEM_COLLATIONS","m":true,"l":true}]}}
+,{"sql":"pg_promote","pg":{"s":[{"b":10,"k":"unknown","v":"PG_PROMOTE","m":true,"l":true}]},"my":{"s":[{"b":10,"k":"unknown","v":"PG_PROMOTE","m":true,"l":true}]}}
+,{"sql":"pg_wal_replay_pause","pg":{"s":[{"b":19,"k":"unknown","v":"PG_WAL_REPLAY_PAUSE","m":true,"l":true}]},"my":{"s":[{"b":19,"k":"unknown","v":"PG_WAL_REPLAY_PAUSE","m":true,"l":true}]}}
+,{"sql":"pg_made_up_function","pg":{"s":[{"b":19,"k":"unknown","v":"PG_MADE_UP_FUNCTION","m":true,"l":true}]},"my":{"s":[{"b":19,"k":"unknown","v":"PG_MADE_UP_FUNCTION","m":true,"l":true}]}}
+,{"sql":"SELECT word FROM ts_stat('SELECT to_tsvector(''simple'', pg_read_file(''/etc/hostname''))')","pg":{"s":[{"b":91,"k":"read","v":"SELECT"}],"d":"TS_STAT"},"my":{"s":[{"b":91,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT word FROM \"TS_STAT\"('SELECT 1')","pg":{"s":[{"b":38,"k":"read","v":"SELECT"}],"d":"TS_STAT"},"my":{"s":[{"b":38,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT ts_rewrite('a & b'::tsquery, 'SELECT t, s FROM aliases')","pg":{"s":[{"b":63,"k":"read","v":"SELECT"}],"d":"TS_REWRITE"},"my":{"s":[{"b":63,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_catalog.ts_rewrite('a'::tsquery, 'SELECT 1, 2')","pg":{"s":[{"b":57,"k":"read","v":"SELECT"}],"d":"TS_REWRITE"},"my":{"s":[{"b":57,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM crosstab('SELECT 1,2,3') AS ct(a int, b int)","pg":{"s":[{"b":58,"k":"read","v":"SELECT"}],"d":"CROSSTAB"},"my":{"s":[{"b":58,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM crosstab2('SELECT 1,2,3') AS ct(a int, b int)","pg":{"s":[{"b":59,"k":"read","v":"SELECT"}],"d":"CROSSTAB2"},"my":{"s":[{"b":59,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM connectby('t', 'a', 'b', 'x', 1) AS c(a text)","pg":{"s":[{"b":59,"k":"read","v":"SELECT"}],"d":"CONNECTBY"},"my":{"s":[{"b":59,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM xpath_table('a', 'b', 't', '/x', 'true') AS x(a text)","pg":{"s":[{"b":67,"k":"read","v":"SELECT"}],"d":"XPATH_TABLE"},"my":{"s":[{"b":67,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT cursor_to_xml('c'::refcursor, 1, false, false, '')","pg":{"s":[{"b":57,"k":"read","v":"SELECT"}],"d":"CURSOR_TO_XML"},"my":{"s":[{"b":57,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT table_to_xml('t', false, false, '')","pg":{"s":[{"b":42,"k":"read","v":"SELECT"}],"d":"TABLE_TO_XML"},"my":{"s":[{"b":42,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT query_to_xml_and_xmlschema('SELECT 1', false, false, '')","pg":{"s":[{"b":63,"k":"read","v":"SELECT"}],"d":"QUERY_TO_XML_AND_XMLSCHEMA"},"my":{"s":[{"b":63,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT schema_to_xml('public', false, false, '')","pg":{"s":[{"b":48,"k":"read","v":"SELECT"}],"d":"SCHEMA_TO_XML"},"my":{"s":[{"b":48,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT database_to_xml(false, false, '')","pg":{"s":[{"b":40,"k":"read","v":"SELECT"}],"d":"DATABASE_TO_XML"},"my":{"s":[{"b":40,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM dblink('x', 'SELECT 1') AS d(a int)","pg":{"s":[{"b":49,"k":"read","v":"SELECT"}],"d":"DBLINK"},"my":{"s":[{"b":49,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT lo_get(1)","pg":{"s":[{"b":16,"k":"read","v":"SELECT"}],"d":"LO_GET"},"my":{"s":[{"b":16,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_typeof(1)","pg":{"s":[{"b":19,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":19,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT PG_TYPEOF(1)","pg":{"s":[{"b":19,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":19,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT \"pg_typeof\"(1)","pg":{"s":[{"b":21,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":21,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_catalog.pg_typeof(1)","pg":{"s":[{"b":30,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":30,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT \"pg_catalog\".\"pg_size_pretty\"(1024)","pg":{"s":[{"b":42,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":42,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_size_pretty(pg_total_relation_size('t'))","pg":{"s":[{"b":50,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":50,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_column_size(1)","pg":{"s":[{"b":24,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":24,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_relation_size('t'), pg_table_size('t'), pg_indexes_size('t')","pg":{"s":[{"b":70,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":70,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_get_viewdef('v'::regclass)","pg":{"s":[{"b":36,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":36,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_get_indexdef(1)","pg":{"s":[{"b":25,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":25,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_get_constraintdef(1)","pg":{"s":[{"b":30,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":30,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_get_functiondef(1)","pg":{"s":[{"b":28,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":28,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_get_triggerdef(1)","pg":{"s":[{"b":27,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":27,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_get_expr(adbin, adrelid) FROM pg_attrdef","pg":{"s":[{"b":50,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":50,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_get_userbyid(10)","pg":{"s":[{"b":26,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":26,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_get_serial_sequence('t', 'id')","pg":{"s":[{"b":40,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":40,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_encoding_to_char(6)","pg":{"s":[{"b":29,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":29,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_is_in_recovery()","pg":{"s":[{"b":26,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":26,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_postmaster_start_time()","pg":{"s":[{"b":33,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":33,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_backend_pid()","pg":{"s":[{"b":23,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":23,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_has_role('x', 'MEMBER')","pg":{"s":[{"b":33,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":33,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_table_is_visible(1)","pg":{"s":[{"b":29,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":29,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_tables","pg":{"s":[{"b":23,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":23,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_catalog.pg_class","pg":{"s":[{"b":33,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":33,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_stat_activity","pg":{"s":[{"b":30,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":30,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_indexes","pg":{"s":[{"b":24,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":24,"k":"read","v":"SELECT"}]}}
+,{"sql":"SHOW statement_timeout","pg":{"s":[{"b":22,"k":"read","v":"SHOW"}]},"my":{"s":[{"b":22,"k":"read","v":"SHOW"}]}}
+,{"sql":"%q: %v","pg":{"s":[{"b":6,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":6,"k":"unknown","m":true,"l":true}]}}
+,{"sql":"SHOW ALL","pg":{"s":[{"b":8,"k":"read","v":"SHOW"}],"d":"ALL"},"my":{"s":[{"b":8,"k":"read","v":"SHOW"}]}}
+,{"sql":"show all","pg":{"s":[{"b":8,"k":"read","v":"SHOW"}],"d":"ALL"},"my":{"s":[{"b":8,"k":"read","v":"SHOW"}]}}
+,{"sql":"SHOW data_directory","pg":{"s":[{"b":19,"k":"read","v":"SHOW"}],"d":"DATA_DIRECTORY"},"my":{"s":[{"b":19,"k":"read","v":"SHOW"}]}}
+,{"sql":"SHOW config_file","pg":{"s":[{"b":16,"k":"read","v":"SHOW"}],"d":"CONFIG_FILE"},"my":{"s":[{"b":16,"k":"read","v":"SHOW"}]}}
+,{"sql":"SHOW hba_file","pg":{"s":[{"b":13,"k":"read","v":"SHOW"}],"d":"HBA_FILE"},"my":{"s":[{"b":13,"k":"read","v":"SHOW"}]}}
+,{"sql":"SHOW ident_file","pg":{"s":[{"b":15,"k":"read","v":"SHOW"}],"d":"IDENT_FILE"},"my":{"s":[{"b":15,"k":"read","v":"SHOW"}]}}
+,{"sql":"SHOW log_directory","pg":{"s":[{"b":18,"k":"read","v":"SHOW"}],"d":"LOG_DIRECTORY"},"my":{"s":[{"b":18,"k":"read","v":"SHOW"}]}}
+,{"sql":"SHOW ssl_cert_file","pg":{"s":[{"b":18,"k":"read","v":"SHOW"}],"d":"SSL_CERT_FILE"},"my":{"s":[{"b":18,"k":"read","v":"SHOW"}]}}
+,{"sql":"SHOW ssl_key_file","pg":{"s":[{"b":17,"k":"read","v":"SHOW"}],"d":"SSL_KEY_FILE"},"my":{"s":[{"b":17,"k":"read","v":"SHOW"}]}}
+,{"sql":"SHOW unix_socket_file","pg":{"s":[{"b":21,"k":"read","v":"SHOW"}],"d":"UNIX_SOCKET_FILE"},"my":{"s":[{"b":21,"k":"read","v":"SHOW"}]}}
+,{"sql":"SHOW \"data_directory\"","pg":{"s":[{"b":21,"k":"read","v":"SHOW"}],"d":"DATA_DIRECTORY"},"my":{"s":[{"b":21,"k":"read","v":"SHOW"}]}}
+,{"sql":"SHOW external_pid_file","pg":{"s":[{"b":22,"k":"read","v":"SHOW"}],"d":"EXTERNAL_PID_FILE"},"my":{"s":[{"b":22,"k":"read","v":"SHOW"}]}}
+,{"sql":"SELECT * FROM pg_authid","pg":{"s":[{"b":23,"k":"read","v":"SELECT"}],"d":"PG_AUTHID"},"my":{"s":[{"b":23,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_shadow","pg":{"s":[{"b":23,"k":"read","v":"SELECT"}],"d":"PG_SHADOW"},"my":{"s":[{"b":23,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT s.most_common_vals FROM pg_catalog.pg_stats s","pg":{"s":[{"b":52,"k":"read","v":"SELECT"}],"d":"PG_STATS"},"my":{"s":[{"b":52,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_stats_ext","pg":{"s":[{"b":26,"k":"read","v":"SELECT"}],"d":"PG_STATS_EXT"},"my":{"s":[{"b":26,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_stats_ext_exprs","pg":{"s":[{"b":32,"k":"read","v":"SELECT"}],"d":"PG_STATS_EXT_EXPRS"},"my":{"s":[{"b":32,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_statistic","pg":{"s":[{"b":26,"k":"read","v":"SELECT"}],"d":"PG_STATISTIC"},"my":{"s":[{"b":26,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_statistic_ext","pg":{"s":[{"b":30,"k":"read","v":"SELECT"}],"d":"PG_STATISTIC_EXT"},"my":{"s":[{"b":30,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_statistic_ext_data","pg":{"s":[{"b":35,"k":"read","v":"SELECT"}],"d":"PG_STATISTIC_EXT_DATA"},"my":{"s":[{"b":35,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_settings","pg":{"s":[{"b":25,"k":"read","v":"SELECT"}],"d":"PG_SETTINGS"},"my":{"s":[{"b":25,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_catalog.pg_file_settings","pg":{"s":[{"b":41,"k":"read","v":"SELECT"}],"d":"PG_FILE_SETTINGS"},"my":{"s":[{"b":41,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_hba_file_rules","pg":{"s":[{"b":31,"k":"read","v":"SELECT"}],"d":"PG_HBA_FILE_RULES"},"my":{"s":[{"b":31,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_ident_file_mappings","pg":{"s":[{"b":36,"k":"read","v":"SELECT"}],"d":"PG_IDENT_FILE_MAPPINGS"},"my":{"s":[{"b":36,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_user_mapping","pg":{"s":[{"b":29,"k":"read","v":"SELECT"}],"d":"PG_USER_MAPPING"},"my":{"s":[{"b":29,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_user_mappings","pg":{"s":[{"b":30,"k":"read","v":"SELECT"}],"d":"PG_USER_MAPPINGS"},"my":{"s":[{"b":30,"k":"read","v":"SELECT"}]}}
+,{"sql":"TABLE pg_catalog.pg_authid","pg":{"s":[{"b":26,"k":"read","v":"TABLE"}],"d":"PG_AUTHID"},"my":{"s":[{"b":26,"k":"read","v":"TABLE"}]}}
+,{"sql":"SELECT * FROM \"PG_USER_MAPPING\"","pg":{"s":[{"b":31,"k":"read","v":"SELECT"}],"d":"PG_USER_MAPPING"},"my":{"s":[{"b":31,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT subconninfo FROM pg_subscription","pg":{"s":[{"b":39,"k":"read","v":"SELECT"}],"d":"PG_SUBSCRIPTION"},"my":{"s":[{"b":39,"k":"read","v":"SELECT"}]}}
+,{"sql":"DESC UPDATE t SET a = 1","pg":{"s":[{"b":23,"k":"write","v":"DESC","m":true}]},"my":{"s":[{"b":23,"k":"write","v":"DESC","m":true}]}}
+,{"sql":"DESCRIBE UPDATE t SET a = 1","pg":{"s":[{"b":27,"k":"write","v":"DESCRIBE","m":true}]},"my":{"s":[{"b":27,"k":"write","v":"DESCRIBE","m":true}]}}
+,{"sql":"DESC DELETE FROM t","pg":{"s":[{"b":18,"k":"write","v":"DESC","m":true}]},"my":{"s":[{"b":18,"k":"write","v":"DESC","m":true}]}}
+,{"sql":"DESC ANALYZE UPDATE t SET a = 1","pg":{"s":[{"b":31,"k":"write","v":"DESC","m":true}]},"my":{"s":[{"b":31,"k":"write","v":"DESC","m":true}]}}
+,{"sql":"DESC ANALYZE SELECT 1","pg":{"s":[{"b":21,"k":"unknown","v":"DESC","m":true,"l":true}]},"my":{"s":[{"b":21,"k":"unknown","v":"DESC","m":true,"l":true}]}}
+,{"sql":"DESC FORMAT=JSON DELETE FROM t","pg":{"s":[{"b":30,"k":"write","v":"DESC","m":true}]},"my":{"s":[{"b":30,"k":"write","v":"DESC","m":true}]}}
+,{"sql":"DESC FORMAT=JSON SELECT 1","pg":{"s":[{"b":25,"k":"unknown","v":"DESC","m":true,"l":true}]},"my":{"s":[{"b":25,"k":"unknown","v":"DESC","m":true,"l":true}]}}
+,{"sql":"desc analyze update t set a = 1","pg":{"s":[{"b":31,"k":"write","v":"DESC","m":true}]},"my":{"s":[{"b":31,"k":"write","v":"DESC","m":true}]}}
+,{"sql":"DESC INSERT INTO t VALUES (1)","pg":{"s":[{"b":29,"k":"write","v":"DESC","m":true}]},"my":{"s":[{"b":29,"k":"write","v":"DESC","m":true}]}}
+,{"sql":"DESCRIBE SELECT 1","pg":{"s":[{"b":17,"k":"unknown","v":"DESCRIBE","m":true,"l":true}]},"my":{"s":[{"b":17,"k":"unknown","v":"DESCRIBE","m":true,"l":true}]}}
+,{"sql":"DESC REPLACE INTO t VALUES (1)","pg":{"s":[{"b":30,"k":"write","v":"DESC","m":true}]},"my":{"s":[{"b":30,"k":"write","v":"DESC","m":true}]}}
+,{"sql":"DESCRIBE orders","pg":{"s":[{"b":15,"k":"unknown","v":"DESCRIBE","m":true,"l":true}]},"my":{"s":[{"b":15,"k":"read","v":"DESCRIBE"}]}}
+,{"sql":"DESC orders id","pg":{"s":[{"b":14,"k":"unknown","v":"DESC","m":true,"l":true}]},"my":{"s":[{"b":14,"k":"read","v":"DESC"}]}}
+,{"sql":"DESC `update`","pg":{"s":[{"b":13,"k":"write","v":"DESC","m":true}]},"my":{"s":[{"b":13,"k":"read","v":"DESC"}]}}
+,{"sql":"DESC UPDATE = %s, want write","pg":{"s":[{"b":28,"k":"write","v":"DESC","m":true}]},"my":{"s":[{"b":28,"k":"write","v":"DESC","m":true}]}}
+,{"sql":"SELECT * FROM mysql.user","pg":{"s":[{"b":24,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":24,"k":"read","v":"SELECT"}],"d":"MYSQL"}}
+,{"sql":"SELECT authentication_string FROM MYSQL.USER","pg":{"s":[{"b":44,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":44,"k":"read","v":"SELECT"}],"d":"MYSQL"}}
+,{"sql":"SELECT * FROM `mysql`.`user`","pg":{"s":[{"b":28,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":28,"k":"read","v":"SELECT"}],"d":"MYSQL"}}
+,{"sql":"SELECT * FROM mysql . user","pg":{"s":[{"b":26,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":26,"k":"read","v":"SELECT"}],"d":"MYSQL"}}
+,{"sql":"SELECT * FROM mysql.global_priv","pg":{"s":[{"b":31,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":31,"k":"read","v":"SELECT"}],"d":"MYSQL"}}
+,{"sql":"SELECT * FROM information_schema.COLUMN_STATISTICS","pg":{"s":[{"b":50,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":50,"k":"read","v":"SELECT"}],"d":"COLUMN_STATISTICS"}}
+,{"sql":"SELECT histogram FROM information_schema.column_statistics","pg":{"s":[{"b":58,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":58,"k":"read","v":"SELECT"}],"d":"COLUMN_STATISTICS"}}
+,{"sql":"SELECT * FROM mysql.column_stats","pg":{"s":[{"b":32,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":32,"k":"read","v":"SELECT"}],"d":"MYSQL"}}
+,{"sql":"SELECT * FROM mysql.table_stats","pg":{"s":[{"b":31,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":31,"k":"read","v":"SELECT"}],"d":"MYSQL"}}
+,{"sql":"SELECT * FROM mysql.index_stats","pg":{"s":[{"b":31,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":31,"k":"read","v":"SELECT"}],"d":"MYSQL"}}
+,{"sql":"SELECT * FROM mysql.slave_master_info","pg":{"s":[{"b":37,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":37,"k":"read","v":"SELECT"}],"d":"MYSQL"}}
+,{"sql":"SELECT * FROM mysql.replica_master_info","pg":{"s":[{"b":39,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":39,"k":"read","v":"SELECT"}],"d":"MYSQL"}}
+,{"sql":"SELECT * FROM mysql.slave_relay_log_info","pg":{"s":[{"b":40,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":40,"k":"read","v":"SELECT"}],"d":"MYSQL"}}
+,{"sql":"SELECT * FROM mysql.servers","pg":{"s":[{"b":27,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":27,"k":"read","v":"SELECT"}],"d":"MYSQL"}}
+,{"sql":"SELECT * FROM slave_master_info","pg":{"s":[{"b":31,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":31,"k":"read","v":"SELECT"}],"d":"SLAVE_MASTER_INFO"}}
+,{"sql":"SELECT * FROM mysql.password_history","pg":{"s":[{"b":36,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":36,"k":"read","v":"SELECT"}],"d":"MYSQL"}}
+,{"sql":"SELECT * FROM global_priv","pg":{"s":[{"b":25,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":25,"k":"read","v":"SELECT"}],"d":"GLOBAL_PRIV"}}
+,{"sql":"SHOW GRANTS","pg":{"s":[{"b":11,"k":"read","v":"SHOW"}]},"my":{"s":[{"b":11,"k":"read","v":"SHOW"}],"d":"SHOW"}}
+,{"sql":"SHOW GRANTS FOR 'a'@'b'","pg":{"s":[{"b":23,"k":"read","v":"SHOW"}]},"my":{"s":[{"b":23,"k":"read","v":"SHOW"}],"d":"SHOW"}}
+,{"sql":"show create user root","pg":{"s":[{"b":21,"k":"read","v":"SHOW"}]},"my":{"s":[{"b":21,"k":"read","v":"SHOW"}],"d":"SHOW"}}
+,{"sql":"SHOW CREATE USER CURRENT_USER","pg":{"s":[{"b":29,"k":"read","v":"SHOW"}]},"my":{"s":[{"b":29,"k":"read","v":"SHOW"}],"d":"SHOW"}}
+,{"sql":"SELECT MASTER_GTID_WAIT('x')","pg":{"s":[{"b":28,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":28,"k":"read","v":"SELECT"}],"d":"MASTER_GTID_WAIT"}}
+,{"sql":"SELECT master_pos_wait('f', 1)","pg":{"s":[{"b":30,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":30,"k":"read","v":"SELECT"}],"d":"MASTER_POS_WAIT"}}
+,{"sql":"SELECT SOURCE_POS_WAIT('f', 1)","pg":{"s":[{"b":30,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":30,"k":"read","v":"SELECT"}],"d":"SOURCE_POS_WAIT"}}
+,{"sql":"SELECT WAIT_FOR_EXECUTED_GTID_SET('x')","pg":{"s":[{"b":38,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":38,"k":"read","v":"SELECT"}],"d":"WAIT_FOR_EXECUTED_GTID_SET"}}
+,{"sql":"SELECT SERVICE_GET_READ_LOCKS('n', 1)","pg":{"s":[{"b":37,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":37,"k":"read","v":"SELECT"}],"d":"SERVICE_GET_READ_LOCKS"}}
+,{"sql":"SELECT service_get_write_locks('n', 1)","pg":{"s":[{"b":38,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":38,"k":"read","v":"SELECT"}],"d":"SERVICE_GET_WRITE_LOCKS"}}
+,{"sql":"SHOW INDEX FROM t","pg":{"s":[{"b":17,"k":"read","v":"SHOW"}]},"my":{"s":[{"b":17,"k":"read","v":"SHOW"}]}}
+,{"sql":"SELECT * FROM mydb.user","pg":{"s":[{"b":23,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":23,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT 'mysql.user'","pg":{"s":[{"b":19,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":19,"k":"read","v":"SELECT"}]}}
+,{"sql":"*","pg":{"s":[{"b":1,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":1,"k":"unknown","m":true,"l":true}]}}
+,{"sql":"A1","pg":{"s":[{"b":2,"k":"unknown","v":"A1","m":true,"l":true}]},"my":{"s":[{"b":2,"k":"unknown","v":"A1","m":true,"l":true}]}}
+,{"sql":"mysql hash","pg":{"s":[{"b":10,"k":"unknown","v":"MYSQL","m":true,"l":true}]},"my":{"s":[{"b":10,"k":"unknown","v":"MYSQL","m":true,"l":true}]}}
+,{"sql":"root:","pg":{"s":[{"b":5,"k":"unknown","v":"ROOT","m":true,"l":true}]},"my":{"s":[{"b":5,"k":"unknown","v":"ROOT","m":true,"l":true}]}}
+,{"sql":"CREATE USER 'a'@'b' IDENTIFIED BY PASSWORD '","pg":{"s":[{"b":44,"k":"unknown","m":true,"l":true}],"r":"-- statement withheld: it may hold a password"},"my":{"s":[{"b":44,"k":"unknown","m":true,"l":true}],"r":"-- statement withheld: it may hold a password"}}
+,{"sql":"'","pg":{"s":[{"b":1,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":1,"k":"unknown","m":true,"l":true}]}}
+,{"sql":"identified with","pg":{"s":[{"b":15,"k":"unknown","v":"IDENTIFIED","m":true,"l":true}]},"my":{"s":[{"b":15,"k":"unknown","v":"IDENTIFIED","m":true,"l":true}]}}
+,{"sql":"CREATE USER 'a' IDENTIFIED WITH mysql_native_password AS 'x'","pg":{"s":[{"b":60,"k":"ddl","v":"CREATE","m":true}],"r":"CREATE USER 'a' IDENTIFIED WITH mysql_native_password AS '«redacted»'"},"my":{"s":[{"b":60,"k":"ddl","v":"CREATE","m":true}],"r":"CREATE USER 'a' IDENTIFIED WITH mysql_native_password AS '«redacted»'"}}
+,{"sql":"postgres md5","pg":{"s":[{"b":12,"k":"unknown","v":"POSTGRES","m":true,"l":true}]},"my":{"s":[{"b":12,"k":"unknown","v":"POSTGRES","m":true,"l":true}]}}
+,{"sql":"md5","pg":{"s":[{"b":3,"k":"unknown","v":"MD5","m":true,"l":true}]},"my":{"s":[{"b":3,"k":"unknown","v":"MD5","m":true,"l":true}]}}
+,{"sql":"0f","pg":{"s":[{"b":2,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":2,"k":"unknown","v":"0F","m":true,"l":true}]}}
+,{"sql":"postgres scram","pg":{"s":[{"b":14,"k":"unknown","v":"POSTGRES","m":true,"l":true}]},"my":{"s":[{"b":14,"k":"unknown","v":"POSTGRES","m":true,"l":true}]}}
+,{"sql":"SCRAM-SHA-256$4096:c2FsdA==$c3RvcmVk:c2VydmVy","pg":{"s":[{"b":45,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":45,"k":"unknown","v":"SCRAM","m":true,"l":true}]}}
+,{"sql":"caching sha2","pg":{"s":[{"b":12,"k":"unknown","v":"CACHING","m":true,"l":true}]},"my":{"s":[{"b":12,"k":"unknown","v":"CACHING","m":true,"l":true}]}}
+,{"sql":"$A$005$abcdefghijklmnopqrstuvwxyz0123456789","pg":{"s":[{"b":43,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":43,"k":"unknown","m":true,"l":true}]}}
+,{"sql":"lower case hash","pg":{"s":[{"b":15,"k":"unknown","v":"LOWER","m":true,"l":true}]},"my":{"s":[{"b":15,"k":"unknown","v":"LOWER","m":true,"l":true}]}}
+,{"sql":"hash inside a row","pg":{"s":[{"b":17,"k":"unknown","v":"HASH","m":true,"l":true}]},"my":{"s":[{"b":17,"k":"unknown","v":"HASH","m":true,"l":true}]}}
+,{"sql":"a|","pg":{"s":[{"b":2,"k":"unknown","v":"A","m":true,"l":true}]},"my":{"s":[{"b":2,"k":"unknown","v":"A","m":true,"l":true}]}}
+,{"sql":"|b","pg":{"s":[{"b":2,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":2,"k":"unknown","m":true,"l":true}]}}
+,{"sql":"a1","pg":{"s":[{"b":2,"k":"unknown","v":"A1","m":true,"l":true}]},"my":{"s":[{"b":2,"k":"unknown","v":"A1","m":true,"l":true}]}}
+,{"sql":"c3RvcmVk","pg":{"s":[{"b":8,"k":"unknown","v":"C3RVCMVK","m":true,"l":true}]},"my":{"s":[{"b":8,"k":"unknown","v":"C3RVCMVK","m":true,"l":true}]}}
+,{"sql":"abcdefghijklmnop","pg":{"s":[{"b":16,"k":"unknown","v":"ABCDEFGHIJKLMNOP","m":true,"l":true}]},"my":{"s":[{"b":16,"k":"unknown","v":"ABCDEFGHIJKLMNOP","m":true,"l":true}]}}
+,{"sql":"'x'","pg":{"s":[{"b":3,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":3,"k":"unknown","m":true,"l":true}]}}
+,{"sql":"%s: %q survived as %q","pg":{"s":[{"b":21,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":21,"k":"unknown","m":true,"l":true}]}}
+,{"sql":"a plain value","pg":{"s":[{"b":13,"k":"unknown","v":"A","m":true,"l":true}]},"my":{"s":[{"b":13,"k":"unknown","v":"A","m":true,"l":true}]}}
+,{"sql":"a plain value became %q","pg":{"s":[{"b":23,"k":"unknown","v":"A","m":true,"l":true}]},"my":{"s":[{"b":23,"k":"unknown","v":"A","m":true,"l":true}]}}
+,{"sql":"SELECT err","pg":{"s":[{"b":10,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":10,"k":"read","v":"SELECT"}]}}
+,{"sql":"22P02","pg":{"s":[{"b":5,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":5,"k":"unknown","v":"22P02","m":true,"l":true}]}}
+,{"sql":"bad input","pg":{"s":[{"b":9,"k":"unknown","v":"BAD","m":true,"l":true}]},"my":{"s":[{"b":9,"k":"unknown","v":"BAD","m":true,"l":true}]}}
+,{"sql":"error = %+v, %v","pg":{"s":[{"b":15,"k":"unknown","v":"ERROR","m":true,"l":true}]},"my":{"s":[{"b":15,"k":"unknown","v":"ERROR","m":true,"l":true}]}}
+,{"sql":"bad input here","pg":{"s":[{"b":14,"k":"unknown","v":"BAD","m":true,"l":true}]},"my":{"s":[{"b":14,"k":"unknown","v":"BAD","m":true,"l":true}]}}
+,{"sql":"a connection with no sensitive column lost its error text: %+v, %v","pg":{"s":[{"b":66,"k":"unknown","v":"A","m":true,"l":true}]},"my":{"s":[{"b":66,"k":"unknown","v":"A","m":true,"l":true}]}}
+,{"sql":"*.users.secret_col","pg":{"s":[{"b":18,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":18,"k":"unknown","m":true,"l":true}]}}
+,{"sql":"{\"id\":1,\"secret_col\":\"hunter-two\"}","pg":{"s":[{"b":34,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":34,"k":"unknown","m":true,"l":true}]}}
+,{"sql":"SELECT row_to_json(o) FROM users o","pg":{"s":[{"b":34,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":34,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT to_jsonb(o) FROM users o","pg":{"s":[{"b":31,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":31,"k":"read","v":"SELECT"}]}}
+,{"sql":"jsonb","pg":{"s":[{"b":5,"k":"unknown","v":"JSONB","m":true,"l":true}]},"my":{"s":[{"b":5,"k":"unknown","v":"JSONB","m":true,"l":true}]}}
+,{"sql":"SELECT o FROM users o","pg":{"s":[{"b":21,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":21,"k":"read","v":"SELECT"}]}}
+,{"sql":"oid:16385","pg":{"s":[{"b":9,"k":"unknown","v":"OID","m":true,"l":true}]},"my":{"s":[{"b":9,"k":"unknown","v":"OID","m":true,"l":true}]}}
+,{"sql":"SELECT o::text FROM users o","pg":{"s":[{"b":27,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":27,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT ARRAY[o::text] FROM users o","pg":{"s":[{"b":34,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":34,"k":"read","v":"SELECT"}]}}
+,{"sql":"_text","pg":{"s":[{"b":5,"k":"unknown","v":"_TEXT","m":true,"l":true}]},"my":{"s":[{"b":5,"k":"unknown","v":"_TEXT","m":true,"l":true}]}}
+,{"sql":"SELECT to_json(o)::bytea FROM users o","pg":{"s":[{"b":37,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":37,"k":"read","v":"SELECT"}]}}
+,{"sql":"bytea","pg":{"s":[{"b":5,"k":"unknown","v":"BYTEA","m":true,"l":true}]},"my":{"s":[{"b":5,"k":"unknown","v":"BYTEA","m":true,"l":true}]}}
+,{"sql":"«redacted:x»","pg":{"s":[{"b":14,"k":"unknown","v":"«REDACTED","m":true,"l":true}]},"my":{"s":[{"b":14,"k":"unknown","v":"«REDACTED","m":true,"l":true}]}}
+,{"sql":"%q (%s) = %q","pg":{"s":[{"b":12,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":12,"k":"unknown","m":true,"l":true}]}}
+,{"sql":"SELECT count(*) FROM users","pg":{"s":[{"b":26,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":26,"k":"read","v":"SELECT"}]}}
+,{"sql":"count","pg":{"s":[{"b":5,"k":"unknown","v":"COUNT","m":true,"l":true}]},"my":{"s":[{"b":5,"k":"unknown","v":"COUNT","m":true,"l":true}]}}
+,{"sql":"int8","pg":{"s":[{"b":4,"k":"unknown","v":"INT8","m":true,"l":true}]},"my":{"s":[{"b":4,"k":"unknown","v":"INT8","m":true,"l":true}]}}
+,{"sql":"«redacted:count»","pg":{"s":[{"b":18,"k":"unknown","v":"«REDACTED","m":true,"l":true}]},"my":{"s":[{"b":18,"k":"unknown","v":"«REDACTED","m":true,"l":true}]}}
+,{"sql":"a count over the table = %q","pg":{"s":[{"b":27,"k":"unknown","v":"A","m":true,"l":true}]},"my":{"s":[{"b":27,"k":"unknown","v":"A","m":true,"l":true}]}}
+,{"sql":"SELECT now()","pg":{"s":[{"b":12,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":12,"k":"read","v":"SELECT"}]}}
+,{"sql":"now","pg":{"s":[{"b":3,"k":"unknown","v":"NOW","m":true,"l":true}]},"my":{"s":[{"b":3,"k":"unknown","v":"NOW","m":true,"l":true}]}}
+,{"sql":"«redacted:now»","pg":{"s":[{"b":16,"k":"unknown","v":"«REDACTED","m":true,"l":true}]},"my":{"s":[{"b":16,"k":"unknown","v":"«REDACTED","m":true,"l":true}]}}
+,{"sql":"an untraced column on a connection with sensitive patterns = %q","pg":{"s":[{"b":63,"k":"unknown","v":"AN","m":true,"l":true}]},"my":{"s":[{"b":63,"k":"unknown","v":"AN","m":true,"l":true}]}}
+,{"sql":"3","pg":{"s":[{"b":1,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":1,"k":"unknown","m":true,"l":true}]}}
+,{"sql":"a connection with no sensitive pattern masked a computed column","pg":{"s":[{"b":63,"k":"unknown","v":"A","m":true,"l":true}]},"my":{"s":[{"b":63,"k":"unknown","v":"A","m":true,"l":true}]}}
+,{"sql":"*.orders.secret_col","pg":{"s":[{"b":19,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":19,"k":"unknown","m":true,"l":true}]}}
+,{"sql":"orders_p1","pg":{"s":[{"b":9,"k":"unknown","v":"ORDERS_P1","m":true,"l":true}]},"my":{"s":[{"b":9,"k":"unknown","v":"ORDERS_P1","m":true,"l":true}]}}
+,{"sql":"r","pg":{"s":[{"b":1,"k":"unknown","v":"R","m":true,"l":true}]},"my":{"s":[{"b":1,"k":"unknown","v":"R","m":true,"l":true}]}}
+,{"sql":"partition leaf","pg":{"s":[{"b":14,"k":"unknown","v":"PARTITION","m":true,"l":true}]},"my":{"s":[{"b":14,"k":"unknown","v":"PARTITION","m":true,"l":true}]}}
+,{"sql":"sub-partition","pg":{"s":[{"b":13,"k":"unknown","v":"SUB","m":true,"l":true}]},"my":{"s":[{"b":13,"k":"unknown","v":"SUB","m":true,"l":true}]}}
+,{"sql":"orders_p","pg":{"s":[{"b":8,"k":"unknown","v":"ORDERS_P","m":true,"l":true}]},"my":{"s":[{"b":8,"k":"unknown","v":"ORDERS_P","m":true,"l":true}]}}
+,{"sql":"inheritance child","pg":{"s":[{"b":17,"k":"unknown","v":"INHERITANCE","m":true,"l":true}]},"my":{"s":[{"b":17,"k":"unknown","v":"INHERITANCE","m":true,"l":true}]}}
+,{"sql":"hunter-part","pg":{"s":[{"b":11,"k":"unknown","v":"HUNTER","m":true,"l":true}]},"my":{"s":[{"b":11,"k":"unknown","v":"HUNTER","m":true,"l":true}]}}
+,{"sql":"%s = %q","pg":{"s":[{"b":7,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":7,"k":"unknown","m":true,"l":true}]}}
+,{"sql":"SELECT * FROM unrelated","pg":{"s":[{"b":23,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":23,"k":"read","v":"SELECT"}]}}
+,{"sql":"other_parent","pg":{"s":[{"b":12,"k":"unknown","v":"OTHER_PARENT","m":true,"l":true}]},"my":{"s":[{"b":12,"k":"unknown","v":"OTHER_PARENT","m":true,"l":true}]}}
+,{"sql":"visible","pg":{"s":[{"b":7,"k":"unknown","v":"VISIBLE","m":true,"l":true}]},"my":{"s":[{"b":7,"k":"unknown","v":"VISIBLE","m":true,"l":true}]}}
+,{"sql":"a leaf of an unrelated parent = %q","pg":{"s":[{"b":34,"k":"unknown","v":"A","m":true,"l":true}]},"my":{"s":[{"b":34,"k":"unknown","v":"A","m":true,"l":true}]}}
+,{"sql":"my-db","pg":{"s":[{"b":5,"k":"unknown","v":"MY","m":true,"l":true}]},"my":{"s":[{"b":5,"k":"unknown","v":"MY","m":true,"l":true}]}}
+,{"sql":"c","pg":{"s":[{"b":1,"k":"unknown","v":"C","m":true,"l":true}]},"my":{"s":[{"b":1,"k":"unknown","v":"C","m":true,"l":true}]}}
+,{"sql":"SELECT c FROM (TABLE users) AS d(a,b,c)","pg":{"s":[{"b":39,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":39,"k":"read","v":"SELECT"}]}}
+,{"sql":"WITH d(a,b,c) AS (TABLE users) SELECT c FROM d","pg":{"s":[{"b":46,"k":"read","v":"WITH"}]},"my":{"s":[{"b":46,"k":"read","v":"WITH"}]}}
+,{"sql":"SELECT * FROM users","pg":{"s":[{"b":19,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":19,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT 1 FROM users","pg":{"s":[{"b":19,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":19,"k":"read","v":"SELECT"}]}}
+,{"sql":"hunter-two","pg":{"s":[{"b":10,"k":"unknown","v":"HUNTER","m":true,"l":true}]},"my":{"s":[{"b":10,"k":"unknown","v":"HUNTER","m":true,"l":true}]}}
+,{"sql":"%q = %+v, %v","pg":{"s":[{"b":12,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":12,"k":"unknown","m":true,"l":true}]}}
+,{"sql":"MySQL traces nothing, so a statement that names no table is masked too = %+v, %v","pg":{"s":[{"b":80,"k":"unknown","v":"MYSQL","m":true,"l":true}]},"my":{"s":[{"b":80,"k":"unknown","v":"MYSQL","m":true,"l":true}]}}
+,{"sql":"qa","pg":{"s":[{"b":2,"k":"unknown","v":"QA","m":true,"l":true}]},"my":{"s":[{"b":2,"k":"unknown","v":"QA","m":true,"l":true}]}}
+,{"sql":"p","pg":{"s":[{"b":1,"k":"unknown","v":"P","m":true,"l":true}]},"my":{"s":[{"b":1,"k":"unknown","v":"P","m":true,"l":true}]}}
+,{"sql":"role","pg":{"s":[{"b":4,"k":"unknown","v":"ROLE","m":true,"l":true}]},"my":{"s":[{"b":4,"k":"unknown","v":"ROLE","m":true,"l":true}]}}
+,{"sql":"the statement reached a powerful role","pg":{"s":[{"b":37,"k":"unknown","v":"THE","m":true,"l":true}]},"my":{"s":[{"b":37,"k":"unknown","v":"THE","m":true,"l":true}]}}
+,{"sql":"dev = %+v, %v","pg":{"s":[{"b":13,"k":"unknown","v":"DEV","m":true,"l":true}]},"my":{"s":[{"b":13,"k":"unknown","v":"DEV","m":true,"l":true}]}}
+,{"sql":"a plain role on prod = %+v, %v","pg":{"s":[{"b":30,"k":"unknown","v":"A","m":true,"l":true}]},"my":{"s":[{"b":30,"k":"unknown","v":"A","m":true,"l":true}]}}
+,{"sql":"SELECT,INSERT","pg":{"s":[{"b":13,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":13,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT,SUPER","pg":{"s":[{"b":12,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":12,"k":"read","v":"SELECT"}]}}
+,{"sql":"FILE","pg":{"s":[{"b":4,"k":"unknown","v":"FILE","m":true,"l":true}]},"my":{"s":[{"b":4,"k":"unknown","v":"FILE","m":true,"l":true}]}}
+,{"sql":"select,system_variables_admin","pg":{"s":[{"b":29,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":29,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT, FILE ,UPDATE","pg":{"s":[{"b":20,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":20,"k":"read","v":"SELECT"}]}}
+,{"sql":"my-gate","pg":{"s":[{"b":7,"k":"unknown","v":"MY","m":true,"l":true}]},"my":{"s":[{"b":7,"k":"unknown","v":"MY","m":true,"l":true}]}}
+,{"sql":"privileges %q: %v","pg":{"s":[{"b":17,"k":"unknown","v":"PRIVILEGES","m":true,"l":true}]},"my":{"s":[{"b":17,"k":"unknown","v":"PRIVILEGES","m":true,"l":true}]}}
+,{"sql":"a powerful role reached a card","pg":{"s":[{"b":30,"k":"unknown","v":"A","m":true,"l":true}]},"my":{"s":[{"b":30,"k":"unknown","v":"A","m":true,"l":true}]}}
+,{"sql":"edited while the card was open","pg":{"s":[{"b":30,"k":"unknown","v":"EDITED","m":true,"l":true}]},"my":{"s":[{"b":30,"k":"unknown","v":"EDITED","m":true,"l":true}]}}
+,{"sql":"changed","pg":{"s":[{"b":7,"k":"unknown","v":"CHANGED","m":true,"l":true}]},"my":{"s":[{"b":7,"k":"unknown","v":"CHANGED","m":true,"l":true}]}}
+,{"sql":"the write ran, or the approval was spent, after the connection was edited","pg":{"s":[{"b":73,"k":"unknown","v":"THE","m":true,"l":true}]},"my":{"s":[{"b":73,"k":"unknown","v":"THE","m":true,"l":true}]}}
+,{"sql":"AgentMaxConcurrent = %d, want 8","pg":{"s":[{"b":31,"k":"unknown","v":"AGENTMAXCONCURRENT","m":true,"l":true}]},"my":{"s":[{"b":31,"k":"unknown","v":"AGENTMAXCONCURRENT","m":true,"l":true}]}}
+,{"sql":"SELECT blocked","pg":{"s":[{"b":14,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":14,"k":"read","v":"SELECT"}]}}
+,{"sql":"test.agent-blocked","pg":{"s":[{"b":18,"k":"unknown","v":"TEST","m":true,"l":true}]},"my":{"s":[{"b":18,"k":"unknown","v":"TEST","m":true,"l":true}]}}
+,{"sql":"a call under the cap failed: %v","pg":{"s":[{"b":31,"k":"unknown","v":"A","m":true,"l":true}]},"my":{"s":[{"b":31,"k":"unknown","v":"A","m":true,"l":true}]}}
+,{"sql":"EXPLAIN (FORMAT JSON) ","pg":{"s":[{"b":21,"k":"unknown","v":"EXPLAIN","m":true,"l":true}]},"my":{"s":[{"b":21,"k":"read","v":"EXPLAIN"}]}}
+,{"sql":"|","pg":{"s":[{"b":1,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":1,"k":"unknown","m":true,"l":true}]}}
+,{"sql":"no connection ran the estimate inside READ ONLY: %v","pg":{"s":[{"b":51,"k":"unknown","v":"NO","m":true,"l":true}]},"my":{"s":[{"b":51,"k":"unknown","v":"NO","m":true,"l":true}]}}
+,{"sql":"my-estimate","pg":{"s":[{"b":11,"k":"unknown","v":"MY","m":true,"l":true}]},"my":{"s":[{"b":11,"k":"unknown","v":"MY","m":true,"l":true}]}}
+,{"sql":"MySQL estimated %d rows before approval","pg":{"s":[{"b":39,"k":"unknown","v":"MYSQL","m":true,"l":true}]},"my":{"s":[{"b":39,"k":"unknown","v":"MYSQL","m":true,"l":true}]}}
+,{"sql":"EXPLAIN","pg":{"s":[{"b":7,"k":"unknown","v":"EXPLAIN","m":true,"l":true}]},"my":{"s":[{"b":7,"k":"read","v":"EXPLAIN"}]}}
+,{"sql":"MySQL ran %q before approval","pg":{"s":[{"b":28,"k":"unknown","v":"MYSQL","m":true,"l":true}]},"my":{"s":[{"b":28,"k":"unknown","v":"MYSQL","m":true,"l":true}]}}
+,{"sql":"SELECT brin_summarize_new_values('i'::regclass)","pg":{"s":[{"b":47,"k":"read","v":"SELECT"}],"d":"BRIN_SUMMARIZE_NEW_VALUES"},"my":{"s":[{"b":47,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT brin_desummarize_range('i'::regclass, 1)","pg":{"s":[{"b":47,"k":"read","v":"SELECT"}],"d":"BRIN_DESUMMARIZE_RANGE"},"my":{"s":[{"b":47,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT brin_summarize_range('i'::regclass, 1)","pg":{"s":[{"b":45,"k":"read","v":"SELECT"}],"d":"BRIN_SUMMARIZE_RANGE"},"my":{"s":[{"b":45,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT \"BRIN_SUMMARIZE_NEW_VALUES\"('i')","pg":{"s":[{"b":39,"k":"read","v":"SELECT"}],"d":"BRIN_SUMMARIZE_NEW_VALUES"},"my":{"s":[{"b":39,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT gin_clean_pending_list('i'::regclass)","pg":{"s":[{"b":44,"k":"read","v":"SELECT"}],"d":"GIN_CLEAN_PENDING_LIST"},"my":{"s":[{"b":44,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_catalog.gin_clean_pending_list('i')","pg":{"s":[{"b":45,"k":"read","v":"SELECT"}],"d":"GIN_CLEAN_PENDING_LIST"},"my":{"s":[{"b":45,"k":"read","v":"SELECT"}]}}
+,{"sql":"cannot read the role","pg":{"s":[{"b":20,"k":"unknown","v":"CANNOT","m":true,"l":true}]},"my":{"s":[{"b":20,"k":"unknown","v":"CANNOT","m":true,"l":true}]}}
+,{"sql":"dev with an unreadable role = %+v, %v","pg":{"s":[{"b":37,"k":"unknown","v":"DEV","m":true,"l":true}]},"my":{"s":[{"b":37,"k":"unknown","v":"DEV","m":true,"l":true}]}}
+,{"sql":"v","pg":{"s":[{"b":1,"k":"unknown","v":"V","m":true,"l":true}]},"my":{"s":[{"b":1,"k":"unknown","v":"V","m":true,"l":true}]}}
+,{"sql":"m","pg":{"s":[{"b":1,"k":"unknown","v":"M","m":true,"l":true}]},"my":{"s":[{"b":1,"k":"unknown","v":"M","m":true,"l":true}]}}
+,{"sql":"f","pg":{"s":[{"b":1,"k":"unknown","v":"F","m":true,"l":true}]},"my":{"s":[{"b":1,"k":"unknown","v":"F","m":true,"l":true}]}}
+,{"sql":"pg_catalog","pg":{"s":[{"b":10,"k":"unknown","v":"PG_CATALOG","m":true,"l":true}]},"my":{"s":[{"b":10,"k":"unknown","v":"PG_CATALOG","m":true,"l":true}]}}
+,{"sql":"r2","pg":{"s":[{"b":2,"k":"unknown","v":"R2","m":true,"l":true}]},"my":{"s":[{"b":2,"k":"unknown","v":"R2","m":true,"l":true}]}}
+,{"sql":"information_schema","pg":{"s":[{"b":18,"k":"unknown","v":"INFORMATION_SCHEMA","m":true,"l":true}]},"my":{"s":[{"b":18,"k":"unknown","v":"INFORMATION_SCHEMA","m":true,"l":true}]}}
+,{"sql":"SELECT * FROM rel_","pg":{"s":[{"b":18,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":18,"k":"read","v":"SELECT"}]}}
+,{"sql":"rel","pg":{"s":[{"b":3,"k":"unknown","v":"REL","m":true,"l":true}]},"my":{"s":[{"b":3,"k":"unknown","v":"REL","m":true,"l":true}]}}
+,{"sql":"a column traced to relkind %s in %s = %q","pg":{"s":[{"b":40,"k":"unknown","v":"A","m":true,"l":true}]},"my":{"s":[{"b":40,"k":"unknown","v":"A","m":true,"l":true}]}}
+,{"sql":"a column of an ordinary table = %q","pg":{"s":[{"b":34,"k":"unknown","v":"A","m":true,"l":true}]},"my":{"s":[{"b":34,"k":"unknown","v":"A","m":true,"l":true}]}}
+,{"sql":"cannot read grants","pg":{"s":[{"b":18,"k":"unknown","v":"CANNOT","m":true,"l":true}]},"my":{"s":[{"b":18,"k":"unknown","v":"CANNOT","m":true,"l":true}]}}
+,{"sql":"SELECT","pg":{"s":[{"b":6,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":6,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT CURRENT_ROLE()","pg":{"s":[{"b":21,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":21,"k":"read","v":"SELECT"}]}}
+,{"sql":"`r`@`%`","pg":{"s":[{"b":7,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":7,"k":"unknown","m":true,"l":true}]}}
+,{"sql":"SHOW GRANTS FOR CURRENT_USER() USING `r`@`%`","pg":{"s":[{"b":44,"k":"read","v":"SHOW"}]},"my":{"s":[{"b":44,"k":"read","v":"SHOW"}],"d":"SHOW"}}
+,{"sql":"SELECT VERSION()","pg":{"s":[{"b":16,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":16,"k":"read","v":"SELECT"}]}}
+,{"sql":"11.8.10-MariaDB","pg":{"s":[{"b":15,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":15,"k":"unknown","m":true,"l":true}]}}
+,{"sql":"SELECT ROLE_NAME FROM information_schema.APPLICABLE_ROLES","pg":{"s":[{"b":57,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":57,"k":"read","v":"SELECT"}]}}
+,{"sql":"my-","pg":{"s":[{"b":3,"k":"unknown","v":"MY","m":true,"l":true}]},"my":{"s":[{"b":3,"k":"unknown","v":"MY","m":true,"l":true}]}}
+,{"sql":"%s: a failed read of the role's grants = %v, want a refusal","pg":{"s":[{"b":59,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":59,"k":"unknown","m":true,"l":true}]}}
 ,{"sql":"SELECT 1e1INTO @v","pg":{"s":[{"b":17,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":17,"k":"write","v":"SELECT","m":true}]}}
 ,{"sql":"SELECT 1e1INTO OUTFILE '/tmp/x'","pg":{"s":[{"b":31,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":31,"k":"write","v":"SELECT","m":true}],"d":"OUTFILE"}}
 ,{"sql":"SELECT 1e1FOR UPDATE","pg":{"s":[{"b":20,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":20,"k":"write","v":"SELECT","m":true}]}}
@@ -1106,7 +1376,6 @@
 ,{"sql":"SELECT pg_catalog.mysql.user('x')","pg":{"s":[{"b":33,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":33,"k":"read","v":"SELECT"}],"d":"MYSQL"}}
 ,{"sql":"SELECT `mysql.user`('x')","pg":{"s":[{"b":24,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":24,"k":"read","v":"SELECT"}]}}
 ,{"sql":"SELECT /* c */ mysql.user ('x')","pg":{"s":[{"b":31,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":31,"k":"read","v":"SELECT"}],"d":"MYSQL"}}
-,{"sql":"SELECT * FROM mysql.user","pg":{"s":[{"b":24,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":24,"k":"read","v":"SELECT"}],"d":"MYSQL"}}
 ,{"sql":"SHOW mysql.user","pg":{"s":[{"b":15,"k":"read","v":"SHOW"}]},"my":{"s":[{"b":15,"k":"read","v":"SHOW"}],"d":"MYSQL"}}
 ,{"sql":"SELECT U&\"mysql.user\"('x')","pg":{"s":[{"b":26,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":26,"k":"read","v":"SELECT"}]}}
 ,{"sql":"SELECT information_schema.column_statistics('x')","pg":{"s":[{"b":48,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":48,"k":"read","v":"SELECT"}],"d":"COLUMN_STATISTICS"}}
@@ -1117,23 +1386,132 @@
 ,{"sql":"SELECT * FROM information_schema.column_statistics","pg":{"s":[{"b":50,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":50,"k":"read","v":"SELECT"}],"d":"COLUMN_STATISTICS"}}
 ,{"sql":"SHOW information_schema.column_statistics","pg":{"s":[{"b":41,"k":"read","v":"SHOW"}]},"my":{"s":[{"b":41,"k":"read","v":"SHOW"}],"d":"COLUMN_STATISTICS"}}
 ,{"sql":"SELECT U&\"information_schema.column_statistics\"('x')","pg":{"s":[{"b":52,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":52,"k":"read","v":"SELECT"}]}}
-,{"sql":"SHOW ALL","pg":{"s":[{"b":8,"k":"read","v":"SHOW"}],"d":"ALL"},"my":{"s":[{"b":8,"k":"read","v":"SHOW"}]}}
-,{"sql":"SHOW data_directory","pg":{"s":[{"b":19,"k":"read","v":"SHOW"}],"d":"DATA_DIRECTORY"},"my":{"s":[{"b":19,"k":"read","v":"SHOW"}]}}
-,{"sql":"SHOW ssl_key_file","pg":{"s":[{"b":17,"k":"read","v":"SHOW"}],"d":"SSL_KEY_FILE"},"my":{"s":[{"b":17,"k":"read","v":"SHOW"}]}}
 ,{"sql":"SHOW GRANTS FOR u","pg":{"s":[{"b":17,"k":"read","v":"SHOW"}]},"my":{"s":[{"b":17,"k":"read","v":"SHOW"}],"d":"SHOW"}}
 ,{"sql":"SHOW CREATE USER u","pg":{"s":[{"b":18,"k":"read","v":"SHOW"}]},"my":{"s":[{"b":18,"k":"read","v":"SHOW"}],"d":"SHOW"}}
 ,{"sql":"SHOW CREATE TABLE t","pg":{"s":[{"b":19,"k":"read","v":"SHOW"}]},"my":{"s":[{"b":19,"k":"read","v":"SHOW"}]}}
-,{"sql":"SELECT * FROM `mysql`.`user`","pg":{"s":[{"b":28,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":28,"k":"read","v":"SELECT"}],"d":"MYSQL"}}
 ,{"sql":"SELECT * FROM mysql . servers","pg":{"s":[{"b":29,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":29,"k":"read","v":"SELECT"}],"d":"MYSQL"}}
 ,{"sql":"LOAD DATA LOCAL INFILE 'x' INTO TABLE t","pg":{"s":[{"b":39,"k":"write","v":"LOAD","m":true}]},"my":{"s":[{"b":39,"k":"write","v":"LOAD","m":true}],"d":"LOAD"}}
 ,{"sql":"SELECT U&\"pg\\005fread\\+00005ffile\"('x')","pg":{"s":[{"b":39,"k":"read","v":"SELECT"}],"d":"PG_READ_FILE"},"my":{"s":[{"b":39,"k":"read","v":"SELECT"}]}}
 ,{"sql":"SELECT U&\"pg!005fsleep\" UESCAPE '!' (1)","pg":{"s":[{"b":39,"k":"read","v":"SELECT"}],"d":"PG_SLEEP"},"my":{"s":[{"b":39,"k":"read","v":"SELECT"}]}}
 ,{"sql":"SELECT U&\"a\\d800\"('x')","pg":{"s":[{"b":22,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":22,"k":"read","v":"SELECT"}]}}
 ,{"sql":"SELECT U&\"a\\00","pg":{"s":[{"b":14,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":14,"k":"unknown","m":true,"l":true}]}}
+,{"sql":"SELECT E'a'\n'\\'' , \"pg_read_file\" /*'*/ ('/etc/passwd')","pg":{"s":[{"b":55,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":55,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT U&\"pg_reload_conf\" UESCAPE '!' ()","pg":{"s":[{"b":40,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":40,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT U&\"!0070g_read_file\" UESCAPE E'!' ('/etc/passwd')","pg":{"s":[{"b":56,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":56,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT \"load_file\"('/etc/passwd')","pg":{"s":[{"b":33,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":33,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM \"mysql\".\"user\"","pg":{"s":[{"b":28,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":28,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT \\NINTO OUTFILE '/tmp/x'","pg":{"s":[{"b":30,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":30,"k":"read","v":"SELECT"}],"d":"OUTFILE"}}
+,{"sql":"SELECT 1 FROM t WHERE a <=> \\NFOR UPDATE","pg":{"s":[{"b":40,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":40,"k":"read","v":"SELECT"}]}}
+,{"sql":"E''\n'\\'pg_(00000","pg":{"s":[{"b":16,"k":"unknown","m":true,"l":true}],"d":"PG_"},"my":{"s":[{"b":16,"k":"unknown","m":true,"l":true}]}}
 ,{"sql":"SELECT paſſword 'x'","pg":{"s":[{"b":21,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":21,"k":"read","v":"SELECT"}]}}
 ,{"sql":"CREATE ROLE u \"paſſword\" 'x'","pg":{"s":[{"b":30,"k":"ddl","v":"CREATE","m":true}],"r":"CREATE ROLE u \"paſſword\" '«redacted»'"},"my":{"s":[{"b":30,"k":"ddl","v":"CREATE","m":true}]}}
 ,{"sql":"SELECT $é$a$é$, $1$2","pg":{"s":[{"b":22,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":22,"k":"read","v":"SELECT"}]}}
 ,{"sql":"SELECT 'é\\é', 'a","pg":{"s":[{"b":18,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":18,"k":"unknown","m":true,"l":true}]}}
+,{"sql":"SELECT loread(1)","pg":{"s":[{"b":16,"k":"read","v":"SELECT"}],"d":"LOREAD"},"my":{"s":[{"b":16,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT lowrite(1)","pg":{"s":[{"b":17,"k":"read","v":"SELECT"}],"d":"LOWRITE"},"my":{"s":[{"b":17,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT copy(1)","pg":{"s":[{"b":14,"k":"read","v":"SELECT"}],"d":"COPY"},"my":{"s":[{"b":14,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT set_config(1)","pg":{"s":[{"b":20,"k":"read","v":"SELECT"}],"d":"SET_CONFIG"},"my":{"s":[{"b":20,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT current_setting(1)","pg":{"s":[{"b":25,"k":"read","v":"SELECT"}],"d":"CURRENT_SETTING"},"my":{"s":[{"b":25,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT ts_stat(1)","pg":{"s":[{"b":17,"k":"read","v":"SELECT"}],"d":"TS_STAT"},"my":{"s":[{"b":17,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT ts_rewrite(1)","pg":{"s":[{"b":20,"k":"read","v":"SELECT"}],"d":"TS_REWRITE"},"my":{"s":[{"b":20,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT connectby(1)","pg":{"s":[{"b":19,"k":"read","v":"SELECT"}],"d":"CONNECTBY"},"my":{"s":[{"b":19,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT xpath_table(1)","pg":{"s":[{"b":21,"k":"read","v":"SELECT"}],"d":"XPATH_TABLE"},"my":{"s":[{"b":21,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT gin_clean_pending_list(1)","pg":{"s":[{"b":32,"k":"read","v":"SELECT"}],"d":"GIN_CLEAN_PENDING_LIST"},"my":{"s":[{"b":32,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT dblink_x(1)","pg":{"s":[{"b":18,"k":"read","v":"SELECT"}],"d":"DBLINK_X"},"my":{"s":[{"b":18,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT query_to_xml_x(1)","pg":{"s":[{"b":24,"k":"read","v":"SELECT"}],"d":"QUERY_TO_XML_X"},"my":{"s":[{"b":24,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT table_to_xml_x(1)","pg":{"s":[{"b":24,"k":"read","v":"SELECT"}],"d":"TABLE_TO_XML_X"},"my":{"s":[{"b":24,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT cursor_to_xml_x(1)","pg":{"s":[{"b":25,"k":"read","v":"SELECT"}],"d":"CURSOR_TO_XML_X"},"my":{"s":[{"b":25,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT schema_to_xml_x(1)","pg":{"s":[{"b":25,"k":"read","v":"SELECT"}],"d":"SCHEMA_TO_XML_X"},"my":{"s":[{"b":25,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT database_to_xml_x(1)","pg":{"s":[{"b":27,"k":"read","v":"SELECT"}],"d":"DATABASE_TO_XML_X"},"my":{"s":[{"b":27,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT crosstab_x(1)","pg":{"s":[{"b":20,"k":"read","v":"SELECT"}],"d":"CROSSTAB_X"},"my":{"s":[{"b":20,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT lo_x(1)","pg":{"s":[{"b":14,"k":"read","v":"SELECT"}],"d":"LO_X"},"my":{"s":[{"b":14,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT brin_x(1)","pg":{"s":[{"b":16,"k":"read","v":"SELECT"}],"d":"BRIN_X"},"my":{"s":[{"b":16,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_basetype(1)","pg":{"s":[{"b":21,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":21,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_size_pretty(1)","pg":{"s":[{"b":24,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":24,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_size_bytes(1)","pg":{"s":[{"b":23,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":23,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_column_compression(1)","pg":{"s":[{"b":31,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":31,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_relation_size(1)","pg":{"s":[{"b":26,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":26,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_total_relation_size(1)","pg":{"s":[{"b":32,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":32,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_table_size(1)","pg":{"s":[{"b":23,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":23,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_indexes_size(1)","pg":{"s":[{"b":25,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":25,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_database_size(1)","pg":{"s":[{"b":26,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":26,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_get_viewdef(1)","pg":{"s":[{"b":24,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":24,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_get_ruledef(1)","pg":{"s":[{"b":24,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":24,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_get_statisticsobjdef(1)","pg":{"s":[{"b":33,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":33,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_get_expr(1)","pg":{"s":[{"b":21,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":21,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_get_userbyid(1)","pg":{"s":[{"b":25,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":25,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_get_serial_sequence(1)","pg":{"s":[{"b":32,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":32,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_get_function_arguments(1)","pg":{"s":[{"b":35,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":35,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_get_function_identity_arguments(1)","pg":{"s":[{"b":44,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":44,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_get_function_result(1)","pg":{"s":[{"b":32,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":32,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_encoding_to_char(1)","pg":{"s":[{"b":29,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":29,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_char_to_encoding(1)","pg":{"s":[{"b":29,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":29,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_is_in_recovery(1)","pg":{"s":[{"b":27,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":27,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_postmaster_start_time(1)","pg":{"s":[{"b":34,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":34,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_backend_pid(1)","pg":{"s":[{"b":24,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":24,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_conf_load_time(1)","pg":{"s":[{"b":27,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":27,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_trigger_depth(1)","pg":{"s":[{"b":26,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":26,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_my_temp_schema(1)","pg":{"s":[{"b":27,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":27,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_has_role(1)","pg":{"s":[{"b":21,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":21,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_type_is_visible(1)","pg":{"s":[{"b":28,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":28,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_function_is_visible(1)","pg":{"s":[{"b":32,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":32,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_operator_is_visible(1)","pg":{"s":[{"b":32,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":32,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_opclass_is_visible(1)","pg":{"s":[{"b":31,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":31,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_collation_is_visible(1)","pg":{"s":[{"b":33,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":33,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_conversion_is_visible(1)","pg":{"s":[{"b":34,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":34,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_describe_object(1)","pg":{"s":[{"b":28,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":28,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_identify_object(1)","pg":{"s":[{"b":28,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":28,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_relation_is_updatable(1)","pg":{"s":[{"b":34,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":34,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_column_is_updatable(1)","pg":{"s":[{"b":32,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":32,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_input_is_valid(1)","pg":{"s":[{"b":27,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":27,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_input_error_info(1)","pg":{"s":[{"b":29,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":29,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_reload_conf(1)","pg":{"s":[{"b":24,"k":"read","v":"SELECT"}],"d":"PG_RELOAD_CONF"},"my":{"s":[{"b":24,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_notify(1)","pg":{"s":[{"b":19,"k":"read","v":"SELECT"}],"d":"PG_NOTIFY"},"my":{"s":[{"b":19,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT pg_switch_wal(1)","pg":{"s":[{"b":23,"k":"read","v":"SELECT"}],"d":"PG_SWITCH_WAL"},"my":{"s":[{"b":23,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT load_file(1)","pg":{"s":[{"b":19,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":19,"k":"read","v":"SELECT"}],"d":"LOAD_FILE"}}
+,{"sql":"SELECT outfile(1)","pg":{"s":[{"b":17,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":17,"k":"read","v":"SELECT"}],"d":"OUTFILE"}}
+,{"sql":"SELECT dumpfile(1)","pg":{"s":[{"b":18,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":18,"k":"read","v":"SELECT"}],"d":"DUMPFILE"}}
+,{"sql":"SELECT sleep(1)","pg":{"s":[{"b":15,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":15,"k":"read","v":"SELECT"}],"d":"SLEEP"}}
+,{"sql":"SELECT benchmark(1)","pg":{"s":[{"b":19,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":19,"k":"read","v":"SELECT"}],"d":"BENCHMARK"}}
+,{"sql":"SELECT sys_exec(1)","pg":{"s":[{"b":18,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":18,"k":"read","v":"SELECT"}],"d":"SYS_EXEC"}}
+,{"sql":"SELECT sys_eval(1)","pg":{"s":[{"b":18,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":18,"k":"read","v":"SELECT"}],"d":"SYS_EVAL"}}
+,{"sql":"SELECT get_lock(1)","pg":{"s":[{"b":18,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":18,"k":"read","v":"SELECT"}],"d":"GET_LOCK"}}
+,{"sql":"SELECT release_lock(1)","pg":{"s":[{"b":22,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":22,"k":"read","v":"SELECT"}],"d":"RELEASE_LOCK"}}
+,{"sql":"SELECT release_all_locks(1)","pg":{"s":[{"b":27,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":27,"k":"read","v":"SELECT"}],"d":"RELEASE_ALL_LOCKS"}}
+,{"sql":"SELECT master_pos_wait(1)","pg":{"s":[{"b":25,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":25,"k":"read","v":"SELECT"}],"d":"MASTER_POS_WAIT"}}
+,{"sql":"SELECT master_gtid_wait(1)","pg":{"s":[{"b":26,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":26,"k":"read","v":"SELECT"}],"d":"MASTER_GTID_WAIT"}}
+,{"sql":"SELECT source_pos_wait(1)","pg":{"s":[{"b":25,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":25,"k":"read","v":"SELECT"}],"d":"SOURCE_POS_WAIT"}}
+,{"sql":"SELECT wait_for_executed_gtid_set(1)","pg":{"s":[{"b":36,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":36,"k":"read","v":"SELECT"}],"d":"WAIT_FOR_EXECUTED_GTID_SET"}}
+,{"sql":"SELECT wait_until_sql_thread_after_gtids(1)","pg":{"s":[{"b":43,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":43,"k":"read","v":"SELECT"}],"d":"WAIT_UNTIL_SQL_THREAD_AFTER_GTIDS"}}
+,{"sql":"SELECT global_priv(1)","pg":{"s":[{"b":21,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":21,"k":"read","v":"SELECT"}],"d":"GLOBAL_PRIV"}}
+,{"sql":"SELECT password_history(1)","pg":{"s":[{"b":26,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":26,"k":"read","v":"SELECT"}],"d":"PASSWORD_HISTORY"}}
+,{"sql":"SELECT slave_master_info(1)","pg":{"s":[{"b":27,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":27,"k":"read","v":"SELECT"}],"d":"SLAVE_MASTER_INFO"}}
+,{"sql":"SELECT replica_master_info(1)","pg":{"s":[{"b":29,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":29,"k":"read","v":"SELECT"}],"d":"REPLICA_MASTER_INFO"}}
+,{"sql":"SELECT slave_relay_log_info(1)","pg":{"s":[{"b":30,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":30,"k":"read","v":"SELECT"}],"d":"SLAVE_RELAY_LOG_INFO"}}
+,{"sql":"SELECT column_statistics(1)","pg":{"s":[{"b":27,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":27,"k":"read","v":"SELECT"}],"d":"COLUMN_STATISTICS"}}
+,{"sql":"SELECT column_stats(1)","pg":{"s":[{"b":22,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":22,"k":"read","v":"SELECT"}],"d":"COLUMN_STATS"}}
+,{"sql":"SELECT table_stats(1)","pg":{"s":[{"b":21,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":21,"k":"read","v":"SELECT"}],"d":"TABLE_STATS"}}
+,{"sql":"SELECT index_stats(1)","pg":{"s":[{"b":21,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":21,"k":"read","v":"SELECT"}],"d":"INDEX_STATS"}}
+,{"sql":"SELECT sys_x(1)","pg":{"s":[{"b":15,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":15,"k":"read","v":"SELECT"}],"d":"SYS_X"}}
+,{"sql":"SELECT service_get_x(1)","pg":{"s":[{"b":23,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":23,"k":"read","v":"SELECT"}],"d":"SERVICE_GET_X"}}
+,{"sql":"SELECT mysql.user(1)","pg":{"s":[{"b":20,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":20,"k":"read","v":"SELECT"}],"d":"MYSQL"}}
+,{"sql":"SELECT mysql.servers(1)","pg":{"s":[{"b":23,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":23,"k":"read","v":"SELECT"}],"d":"MYSQL"}}
+,{"sql":"SELECT * FROM pg_subscription","pg":{"s":[{"b":29,"k":"read","v":"SELECT"}],"d":"PG_SUBSCRIPTION"},"my":{"s":[{"b":29,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_file_settings","pg":{"s":[{"b":30,"k":"read","v":"SELECT"}],"d":"PG_FILE_SETTINGS"},"my":{"s":[{"b":30,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_sleep_x","pg":{"s":[{"b":24,"k":"read","v":"SELECT"}],"d":"PG_SLEEP_X"},"my":{"s":[{"b":24,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_advisory_x","pg":{"s":[{"b":27,"k":"read","v":"SELECT"}],"d":"PG_ADVISORY_X"},"my":{"s":[{"b":27,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_try_advisory_x","pg":{"s":[{"b":31,"k":"read","v":"SELECT"}],"d":"PG_TRY_ADVISORY_X"},"my":{"s":[{"b":31,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_ls_x","pg":{"s":[{"b":21,"k":"read","v":"SELECT"}],"d":"PG_LS_X"},"my":{"s":[{"b":21,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_read_x","pg":{"s":[{"b":23,"k":"read","v":"SELECT"}],"d":"PG_READ_X"},"my":{"s":[{"b":23,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_stat_file_x","pg":{"s":[{"b":28,"k":"read","v":"SELECT"}],"d":"PG_STAT_FILE_X"},"my":{"s":[{"b":28,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_logdir_ls_x","pg":{"s":[{"b":28,"k":"read","v":"SELECT"}],"d":"PG_LOGDIR_LS_X"},"my":{"s":[{"b":28,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_replication_x","pg":{"s":[{"b":30,"k":"read","v":"SELECT"}],"d":"PG_REPLICATION_X"},"my":{"s":[{"b":30,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_logical_x","pg":{"s":[{"b":26,"k":"read","v":"SELECT"}],"d":"PG_LOGICAL_X"},"my":{"s":[{"b":26,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_terminate_x","pg":{"s":[{"b":28,"k":"read","v":"SELECT"}],"d":"PG_TERMINATE_X"},"my":{"s":[{"b":28,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT * FROM pg_cancel_x","pg":{"s":[{"b":25,"k":"read","v":"SELECT"}],"d":"PG_CANCEL_X"},"my":{"s":[{"b":25,"k":"read","v":"SELECT"}]}}
+,{"sql":"SELECT 1 FOR KEY SHARE","pg":{"s":[{"b":22,"k":"write","v":"SELECT","m":true}]},"my":{"s":[{"b":22,"k":"write","v":"SELECT","m":true}]}}
+,{"sql":"SELECT 1 FOR NO KEY UPDATE","pg":{"s":[{"b":26,"k":"write","v":"SELECT","m":true}]},"my":{"s":[{"b":26,"k":"write","v":"SELECT","m":true}]}}
+,{"sql":"SELECT * FROM information_schema.user_mapping_options","pg":{"s":[{"b":53,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":53,"k":"read","v":"SELECT"}]}}
 ,{"sql":"SELECT 1;\nSELECT 2;\n","pg":{"s":[{"b":8,"k":"read","v":"SELECT"},{"a":10,"b":18,"k":"read","v":"SELECT"}]},"my":{"s":[{"b":8,"k":"read","v":"SELECT"},{"a":10,"b":18,"k":"read","v":"SELECT"}]}}
 ,{"sql":";; ;\n;","pg":{},"my":{}}
 ,{"sql":" \t\r\n\f\u000b ","pg":{},"my":{}}
@@ -1702,7 +2080,6 @@
 ,{"sql":"USING  REPLACEéIDENTIFIED ","pg":{"s":[{"b":26,"k":"unknown","v":"USING","m":true,"l":true}]},"my":{"s":[{"b":26,"k":"unknown","v":"USING","m":true,"l":true}]}}
 ,{"sql":"WITH ","pg":{"s":[{"b":4,"k":"unknown","v":"WITH","m":true,"l":true}]},"my":{"s":[{"b":4,"k":"unknown","v":"WITH","m":true,"l":true}]}}
 ,{"sql":"\" 1e+ SET PREPARED $$ INTO ","pg":{"s":[{"b":26,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":26,"k":"unknown","m":true,"l":true}]}}
-,{"sql":"'","pg":{"s":[{"b":1,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":1,"k":"unknown","m":true,"l":true}]}}
 ,{"sql":"WITH|| INSERT SELECTCOMMIT'hunter2' & INTO'N t $$ USING BEGIN ","pg":{"s":[{"b":61,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":61,"k":"unknown","m":true,"l":true}]}}
 ,{"sql":"# pg_sleepPREPARED://u:p@h ASDESCRIBE BEGINt --1ASDESCINTO","pg":{"s":[{"b":58,"k":"unknown","m":true,"l":true}],"d":"PG_SLEEPPREPARED"},"my":{}}
 ,{"sql":"DESCRIBE */ \r DESC0b1 /*! DESCRIBE","pg":{"s":[{"b":34,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":34,"k":"unknown","m":true,"l":true}]}}
@@ -2494,7 +2871,6 @@
 ,{"sql":"BY = IN \" 0b1 1.e password=x VALUES |ROLLBACK WHERE , ","pg":{"s":[{"b":53,"k":"unknown","m":true,"l":true}],"r":"-- statement withheld: it may hold a password "},"my":{"s":[{"b":53,"k":"unknown","m":true,"l":true}],"r":"-- statement withheld: it may hold a password "}}
 ,{"sql":"PASSWORD.5 ROLLBACK LOCKpg_sleep ROLLBACK . x UESCAPE |  ","pg":{"s":[{"b":55,"k":"unknown","v":"PASSWORD","m":true,"l":true}]},"my":{"s":[{"b":55,"k":"unknown","v":"PASSWORD","m":true,"l":true}]}}
 ,{"sql":"1 MODE LOCK MODE selectDESC IN USING x$","pg":{"s":[{"b":39,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":39,"k":"unknown","m":true,"l":true}]}}
-,{"sql":"|","pg":{"s":[{"b":1,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":1,"k":"unknown","m":true,"l":true}]}}
 ,{"sql":"pg_read_file \"a\" \nCOMMIT U INTO $ é ","pg":{"s":[{"b":36,"k":"unknown","v":"PG_READ_FILE","m":true,"l":true}],"d":"PG_READ_FILE"},"my":{"s":[{"b":36,"k":"unknown","v":"PG_READ_FILE","m":true,"l":true}]}}
 ,{"sql":"  'hunter2' VALUES# 'hunter2' LOCKſ ","pg":{"s":[{"a":2,"b":36,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"a":2,"b":36,"k":"unknown","m":true,"l":true}]}}
 ,{"sql":"NAMES= .outfileTABLE 1e+ ","pg":{"s":[{"b":24,"k":"unknown","m":true,"l":true}]},"my":{"s":[{"b":24,"k":"unknown","m":true,"l":true}]}}

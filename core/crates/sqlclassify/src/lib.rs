@@ -17,11 +17,13 @@
 //! The input is a `&str`, so invalid UTF-8 cannot be given. Every pass is linear in the text;
 //! the caller bounds its size (1 MiB at the RPC).
 
+mod account;
 mod deny;
 mod kind;
 mod lex;
 mod name;
 mod number;
+mod reading;
 mod redact;
 
 pub use deny::denied;
@@ -121,7 +123,7 @@ pub fn split(sql: &str, dialect: Dialect) -> Vec<Statement<'_>> {
     // was lexed here, so nothing about such a text is proven.
     let nul = src.contains(&0);
     let mut out = Vec::new();
-    for raw in lex::scan(src, dialect) {
+    for raw in reading::scan(src, dialect) {
         if raw.toks.is_empty() && !raw.exec {
             continue;
         }

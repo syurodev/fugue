@@ -103,6 +103,18 @@ impl Rules<'_> {
     /// EXPLAIN ANALYZE runs the statement, so what follows decides, and an explained statement
     /// that is not a read counts as a write.
     fn explain_kind(self, toks: &[Token]) -> Kind {
+        let kind = self.explained_kind(toks);
+        // `INTO`, a locking clause or a changing word anywhere, in parentheses too, is no read.
+        // `REPLACE(` and `INSERT(` are functions.
+        let changes = |(i, t): (usize, &Token)| t.word_in(self.src, DML) && toks.get(i + 1).is_none_or(|n| n.kind != TokenKind::Open);
+        if kind == Kind::Read && (self.select_kind(toks) == Kind::Write || toks.iter().enumerate().any(changes)) {
+            return Kind::Write;
+        }
+        kind
+    }
+
+    /// The kind of the statement an EXPLAIN explains.
+    fn explained_kind(self, toks: &[Token]) -> Kind {
         let mut i = 1;
         if toks.get(i).is_some_and(|t| t.kind == TokenKind::Open) {
             i = skip_group(toks, i);

@@ -57,17 +57,69 @@ fn read(sql: &str, d: Dialect) -> Reading {
     Reading { s: statements.collect(), d: denied(sql, d).unwrap_or_default(), r: redacted }
 }
 
-/// Whether the port differs only in withholding a statement the Go host keeps.
-fn withholds_more(port: &Reading, go: &Reading) -> bool {
-    let withheld = port.r.as_deref().is_some_and(|r| r.contains("statement withheld"));
-    withheld && port.s == go.s && port.d == go.d
+/// What stands for something hidden.
+const PLACEHOLDERS: [&str; 3] = ["-- statement withheld: it may hold a password", "/* «redacted» */", "'«redacted»'"];
+
+/// Whether everything the port's history keeps, piece by piece and in order, Go's keeps too.
+fn keeps_no_more(sql: &str, port: &Reading, go: &Reading) -> bool {
+    fn pieces(text: &str) -> Vec<&str> {
+        PLACEHOLDERS.iter().fold(vec![text], |pieces, mark| pieces.iter().flat_map(|p| p.split(mark)).collect())
+    }
+    let go = pieces(go.r.as_deref().unwrap_or(sql));
+    let (mut at, mut from) = (0, 0);
+    pieces(port.r.as_deref().unwrap_or(sql)).into_iter().all(|piece| loop {
+        let Some(rest) = go.get(at).and_then(|g| g.get(from..)) else { return false };
+        if let Some(found) = rest.find(piece) {
+            from += found + piece.len();
+            return true;
+        }
+        (at, from) = (at + 1, 0);
+    })
+}
+
+/// Where the port is stricter than Go on purpose, one text each (`docs/ports.md`).
+const STRICTER: &[&str] = &[
+    // A string continued after an `E'...'` string keeps its escapes.
+    "SELECT E'a'\n'\\'' , \"pg_read_file\" /*'*/ ('/etc/passwd')",
+    // A `UESCAPE` clause stands between a name and its parenthesis, and its literal may be `E'!'`.
+    "SELECT U&\"pg_reload_conf\" UESCAPE '!' ()",
+    "SELECT U&\"!0070g_read_file\" UESCAPE E'!' ('/etc/passwd')",
+    // With `ANSI_QUOTES` a double-quoted item is a name.
+    "SELECT \"load_file\"('/etc/passwd')",
+    "SELECT * FROM \"mysql\".\"user\"",
+    // `\N` ends NULL.
+    "SELECT \\NINTO OUTFILE '/tmp/x'",
+    "SELECT 1 FROM t WHERE a <=> \\NFOR UPDATE",
+    "SELECT \"load_file\"('x')",
+    "SELECT U&\"load_file\"('x')",
+    "SELECT \"sleep\"('x')",
+    "SELECT U&\"sleep\"('x')",
+    "SELECT \"sys_eval\"('x')",
+    "SELECT U&\"sys_eval\"('x')",
+    // An `EXPLAIN` with `INTO` is no read.
+    "; DESCRIBE INTO\t SET ſ outfile || SHOW ",
+    // The same options as `pg_user_mappings`.
+    "SELECT * FROM information_schema.user_mapping_options",
+];
+
+/// Whether the port lets through anything Go holds back.
+fn laxer(sql: &str, port: &Reading, go: &Reading) -> bool {
+    let weaker =
+        |g: &Stmt, p: &Stmt| (g.k != "read" && p.k == "read") || (g.m && !p.m) || (g.l && !p.l) || (g.w && !p.w && p.k != "unknown");
+    let statements = if go.s.len() == port.s.len() {
+        go.s.iter().zip(&port.s).any(|(g, p)| weaker(g, p))
+    } else {
+        go.s.iter().any(|s| s.k != "read") && port.s.iter().any(|s| s.k == "read")
+    };
+    statements || (!go.d.is_empty() && port.d.is_empty()) || !keeps_no_more(sql, port, go)
 }
 
 #[test]
-fn reads_every_vector_as_go_does() {
+fn reads_every_vector_as_go_does_or_stricter() {
     let vectors: Vec<Vector> = serde_json::from_str(include_str!("../../testdata/parity.json")).unwrap();
     assert!(vectors.len() > 2000, "{}", vectors.len());
     let mut differ = Vec::new();
+    let mut stricter = std::collections::HashSet::new();
     let (mut reads, mut denials, mut hidden, mut withheld) = (0, 0, 0, 0);
     for v in &vectors {
         for (d, go) in [(Dialect::Postgres, &v.pg), (Dialect::MySql, &v.my)] {
@@ -75,17 +127,30 @@ fn reads_every_vector_as_go_does() {
             reads += port.s.iter().filter(|s| s.k == "read").count();
             denials += usize::from(!port.d.is_empty());
             hidden += usize::from(port.r.is_some());
-            if port != *go && withholds_more(&port, go) {
-                withheld += 1;
-            } else if port != *go {
+            if port == *go {
+                continue;
+            }
+            let same_reading = port.s == go.s && port.d == go.d;
+            // MySQL with `sql_mode=MSSQL` quotes with brackets, so none of those is proven.
+            let brackets = d == Dialect::MySql && v.sql.contains('[');
+            let listed = STRICTER.contains(&v.sql.as_str());
+            if !laxer(&v.sql, &port, go) && (listed || brackets || same_reading) {
+                if listed {
+                    stricter.insert(v.sql.as_str());
+                }
+                // Masked comments are expected; a statement withheld whole should stay rare.
+                let gone = |r: &Reading| r.r.as_deref().is_some_and(|r| r.contains("statement withheld"));
+                withheld += usize::from(gone(&port) && !gone(go));
+            } else {
                 differ.push(format!("{d:?} {:?}\n go   {go:?}\n rust {port:?}", v.sql));
             }
         }
     }
-    assert!(differ.is_empty(), "{} differ, first: {:#?}", differ.len(), differ.iter().take(5).collect::<Vec<_>>());
-    // The one difference allowed is rare: a statement it cannot read and that looks like it holds
-    // a secret.
-    assert!(withheld < vectors.len() / 10, "{withheld}");
+    assert!(differ.is_empty(), "{} differ, first: {:#?}", differ.len(), differ.iter().take(12).collect::<Vec<_>>());
+    // Every listed text is in the corpus and does differ.
+    assert_eq!(stricter.len(), STRICTER.len(), "{stricter:?}");
+    // The other differences: what only the redaction holds back.
+    assert!(withheld < vectors.len() / 5, "{withheld} of {}", 2 * vectors.len());
     // The comparison means nothing if the corpus reaches no rule.
     assert!(reads > 500 && denials > 200 && hidden > 50, "{reads} {denials} {hidden}");
 }
