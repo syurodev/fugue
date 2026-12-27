@@ -87,6 +87,8 @@ func playExclusive(line string) string {
 	return "exclusive"
 }
 
+// exclusiveCases is slow as the cases with a vendor are, and by one close more:
+// a session closed over a running command takes the whole vendor stop.
 func exclusiveCases() []contractCase {
 	return []contractCase{{
 		name: "fugue exclusive in a session", hostConfig: oneHeavySlot, build: buildSessionBridge, seed: seedExclusive,
