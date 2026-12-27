@@ -2,6 +2,7 @@
 //! the routing of the CLI's answers.
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -164,6 +165,8 @@ pub(super) struct Shared {
     pub(super) events: Mutex<Option<mpsc::Sender<Queued>>>,
     /// What the end of the stream settled, told after the queued observations.
     pub(super) last: Arc<Mutex<Option<Observation>>>,
+    /// The locks of the vault that dropped text: a live text queued before one is not put together after it.
+    pub(super) dropped: Arc<AtomicU64>,
     /// Cancelled when the session is closing: every wait ends.
     pub(super) closing: CancellationToken,
     pub(super) reader_done: CancellationToken,
@@ -205,6 +208,7 @@ impl Shared {
             titler: Mutex::new(titler),
             events: Mutex::new(Some(events)),
             last: Arc::default(),
+            dropped: Arc::default(),
             closing: CancellationToken::new(),
             reader_done: CancellationToken::new(),
             stopped: CancellationToken::new(),

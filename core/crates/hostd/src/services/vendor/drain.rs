@@ -24,6 +24,7 @@ impl Actor {
         }
         let deadline = Instant::now() + DRAIN_LIMIT;
         loop {
+            self.follow_vault(events);
             // Only the wait is bounded: a write is never cut off in its middle.
             let Ok(next) = tokio::time::timeout_at(deadline, events.next()).await else { return false };
             let Some(mut observation) = next else { return true };
@@ -48,12 +49,22 @@ impl Actor {
         }
     }
 
-    /// Tells the session whether text of an unfinished answer may be held: not while the vault is locked.
-    pub(super) fn hold_text(&self, events: &mut Box<dyn Events>) {
-        let unlocked = self.unlocked();
-        self.live.session.hold_text(unlocked);
-        if !unlocked {
+    /// Tells the session what the vault did since the last look. A lock drops the text held of unfinished answers, and
+    /// so does a skipped revision: the vault locked and opened again while the actor was busy.
+    pub(super) fn follow_vault(&mut self, events: &mut Box<dyn Events>) {
+        let now = self.host.vault.snapshot();
+        if self.vault_seen == Some(now.revision) {
+            return;
+        }
+        let missed = self.vault_seen.is_some_and(|seen| now.revision > seen.saturating_add(1));
+        let unlocked = now.state == VaultState::Unlocked;
+        if missed || !unlocked {
+            self.live.session.hold_text(false);
             events.forget_text();
         }
+        if unlocked {
+            self.live.session.hold_text(true);
+        }
+        self.vault_seen = Some(now.revision);
     }
 }

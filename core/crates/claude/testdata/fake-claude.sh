@@ -95,12 +95,16 @@ while IFS= read -r line; do
       done
       result ;;
     # An answer that stops in the middle of its thought and its text.
-    cut | cut-mute | cut-exit)
+    cut | cut-mute | cut-exit | cut-queued)
       say '{"type":"stream_event","api_message_id":"m1","event":{"type":"message_start","message":{"id":"m1","model":"claude-opus-4-9"}}}'
       say '{"type":"stream_event","api_message_id":"m1","event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}}'
       say '{"type":"stream_event","api_message_id":"m1","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"pondering"}}}'
       say '{"type":"stream_event","api_message_id":"m1","event":{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}}'
       say '{"type":"stream_event","api_message_id":"m1","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"hel"}}}'
+      if [ "$scenario" = cut-queued ]; then
+        say '{"type":"stream_event","api_message_id":"m1","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"lo"}}}'
+        say '{"type":"system","subtype":"status","permissionMode":"plan","session_id":"s"}'
+      fi
       if [ "$scenario" = cut-exit ]; then exit 3; fi ;;
     flood) head -c 9000000 /dev/zero | tr '\0' a; echo ;;
     # Floods and then ignores being asked to end.

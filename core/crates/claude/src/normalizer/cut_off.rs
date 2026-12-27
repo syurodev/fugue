@@ -10,7 +10,6 @@ use fugue_transcript::{
 
 use super::tools::read_message;
 use super::{Envelope, Frame, Normalizer};
-use crate::limits::{prefix, MAX_STREAM_BYTES};
 use crate::wire::Obj;
 
 impl Normalizer {
@@ -36,12 +35,8 @@ impl Normalizer {
                 "thinking" => (Kind::Reasoning, &block.thinking),
                 _ => continue,
             };
-            let Some(open) = self.streams.open_mut(&message.id, kind) else { continue };
-            open.whole = !aborted;
             // A thought whose text the vendor keeps to itself leaves what streamed.
-            if !text.is_empty() {
-                open.text = Arc::new(prefix(text, MAX_STREAM_BYTES).to_owned());
-            }
+            self.streams.complete(&message.id, kind, text, aborted);
         }
     }
 
@@ -61,9 +56,7 @@ impl Normalizer {
                 let metadata = AssistantMessageMetadata { model_id: block.model, task_id, cut_off };
                 (Metadata::AssistantMessage(metadata), Content::AssistantMessage(AssistantMessageContent { text }))
             };
-            // Output that started with no turn open, after a background task, gets a vendor turn of its own.
-            let turn = if block.turn.is_empty() { format!("vendor-{message}") } else { block.turn };
-            records.push(self.item(block.id, turn, message, metadata, content));
+            records.push(self.item(block.id, block.turn, message, metadata, content));
         }
         records
     }

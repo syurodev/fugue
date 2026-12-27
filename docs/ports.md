@@ -736,7 +736,11 @@ Differences from the Go host:
   a stop of the host) is stored as a message of its own with the status `cut_off`, drawn with "Cut off"; the Go host drops
   that text and reads the stored one as an ordinary message. A closing session reads of the CLI only what completes a
   block already open, so the `aborted` frame the CLI answers the close with is stored once. The text held of an unfinished
-  answer is dropped when the vault locks. Lost still: the open block of a host that dies without stopping (a crash, a
+  answer is dropped when the vault locks: the open blocks, the live text still queued and an answer settled and not yet
+  read, also when the actor sees only afterwards, by the revision, that the vault locked and opened again. Nothing is stored of
+  one while the vault is locked, not even the mark. A subagent's open block is kept while its run is still known (a
+  background run after the lead's turn); of a run that ended with the turn neither frames nor blocks are kept. No
+  recorded fixture of the CLI has stream events of a subagent, so that part is not tried against the real CLI. Lost still: the open block of a host that dies without stopping (a crash, a
   kill, a power loss) and of a session whose actor fails (a journal that cannot be written, a vendor that does not answer
   a delivery). Nothing is written while a block streams: the journal keeps the sealed content of every revision, so a
   flush every 5 s of a 30 KB answer that takes 100 s would keep about 300 KB for good and cost 20 synchronous commits

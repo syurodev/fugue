@@ -172,12 +172,55 @@ fn a_thought_and_a_subagents_text_are_kept_in_the_order_they_started() {
 
 #[test]
 fn text_that_streams_with_no_turn_open_gets_a_turn_of_its_own() {
+    const UUID: &str = "01a2b54b-a10d-7703-a1a5-1f9bd3e7263b";
     let mut n = streaming();
     feed(&mut n, &ends()[2]);
-    feed(&mut n, &start(0, "text"));
+    let mut opened = start(0, "text");
+    opened["uuid"] = json!(UUID);
+    feed(&mut n, &opened);
     feed(&mut n, &delta(0, "text", "later"));
     let records = n.finish().records;
-    assert_eq!((records[0].turn_id.as_str(), said(&records)), ("vendor-m1", vec![cut("later")]));
+    // The store takes a vendor turn only under a UUID.
+    assert_eq!((records[0].turn_id.clone(), said(&records)), (format!("vendor-{UUID}"), vec![cut("later")]));
+}
+
+/// A turn that started the subagent call `toolu_a`, in the background or not, and has ended.
+fn launched(background: bool) -> Normalizer {
+    let mut n = normalizer();
+    n.begin_turn("turn-1");
+    let input = json!({"subagent_type":"general-purpose","description":"slow job","prompt":"list the files"});
+    let call = json!([{"type":"tool_use","id":"toolu_a","name":"Agent","input":input}]);
+    feed(&mut n, &json!({"type":"assistant","message":{"id":"msg-lead","content":call}}));
+    feed(
+        &mut n,
+        &json!({"type":"system","subtype":"task_started","tool_use_id":"toolu_a","task_id":"agent-1",
+        "description":"slow job","is_backgrounded":background}),
+    );
+    feed(&mut n, &ends()[2]);
+    n
+}
+
+fn of_subagent(mut value: Value) -> Value {
+    value["parent_tool_use_id"] = json!("toolu_a");
+    value
+}
+
+#[test]
+fn a_block_a_background_subagent_starts_after_the_turn_is_kept_under_it() {
+    let mut n = launched(true);
+    feed(&mut n, &of_subagent(start(0, "text")));
+    feed(&mut n, &of_subagent(delta(0, "text", "under")));
+    let records = n.finish().records;
+    assert_eq!((records[0].turn_id.as_str(), said(&records)), ("turn-1", vec![cut("under")]));
+}
+
+#[test]
+fn a_run_that_ended_with_the_turn_has_neither_frames_nor_blocks_kept() {
+    let mut n = launched(false);
+    assert!(feed(&mut n, &of_subagent(frame("text", "whole", false))).is_empty());
+    feed(&mut n, &of_subagent(start(0, "text")));
+    feed(&mut n, &of_subagent(delta(0, "text", "under")));
+    assert!(n.finish().records.is_empty());
 }
 
 #[test]
@@ -199,4 +242,27 @@ fn a_block_is_at_most_a_mebibyte() {
     let mut n = streaming();
     n.normalize_closing(&line(&frame("text", &"x".repeat((1 << 20) + 1), true)));
     assert_eq!(said(&n.finish().records)[0].0.len(), 1 << 20);
+}
+
+#[test]
+fn the_clis_own_text_keeps_within_what_streamed_blocks_may_hold() {
+    let mut n = normalizer();
+    let of = |message: &str, mut value: Value| {
+        value["api_message_id"] = json!(message);
+        value
+    };
+    for i in 0..9 {
+        let id = format!("m{i}");
+        feed(&mut n, &of(&id, start(0, "text")));
+        feed(&mut n, &of(&id, delta(0, "text", "x")));
+    }
+    for i in 0..9 {
+        let mut whole = frame("text", &"x".repeat(1 << 20), false);
+        whole["message"]["id"] = json!(format!("m{i}"));
+        n.normalize_closing(&line(&whole));
+    }
+    let told = said(&n.finish().records);
+    assert_eq!(told.iter().map(|(text, _)| text.len()).sum::<usize>(), 8 << 20);
+    // The two that found too little room are not told as whole.
+    assert_eq!(told.iter().filter(|(_, cut)| *cut).count(), 2);
 }

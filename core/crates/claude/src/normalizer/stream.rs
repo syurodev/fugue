@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use fugue_platform::ids::is_uuid;
 use fugue_transcript::Kind;
 use fugue_vendor_contract::{Observation, Partial};
 
@@ -87,10 +88,21 @@ impl Streams {
         key.iter().for_each(|key| self.remove(key));
     }
 
-    /// The oldest open block of a message and kind that the CLI has not given whole.
-    pub(super) fn open_mut(&mut self, message: &str, kind: Kind) -> Option<&mut Block> {
+    /// Takes the CLI's own frame for the oldest open block of a message and kind that it has not given whole yet. Its
+    /// text goes in place of what streamed, within the same bounds; an empty one leaves that. `aborted`, or a cut,
+    /// leaves the block not whole.
+    pub(super) fn complete(&mut self, message: &str, kind: Kind, text: &str, aborted: bool) {
         let open = |((m, _), block): &(&(String, i64), &mut Block)| m == message && block.kind == kind && !block.whole;
-        self.blocks.iter_mut().filter(open).min_by_key(|(_, block)| block.order).map(|(_, block)| block)
+        let Some((_, block)) = self.blocks.iter_mut().filter(open).min_by_key(|(_, block)| block.order) else { return };
+        block.whole = !aborted;
+        if text.is_empty() {
+            return;
+        }
+        let others = self.bytes.saturating_sub(block.text.len());
+        let kept = prefix(text, MAX_STREAM_BYTES.min(MAX_ALL_STREAM_BYTES.saturating_sub(others)));
+        block.whole &= kept.len() == text.len();
+        block.text = Arc::new(kept.to_owned());
+        self.bytes = others + kept.len();
     }
 
     /// Every open block, oldest first; none is left.
@@ -168,7 +180,12 @@ impl Normalizer {
     }
 
     pub(super) fn stream(&mut self, frame: &Frame<'_>) -> Observation {
-        let turn = self.current_turn();
+        let mut turn = self.current_turn();
+        // Output with no turn open, after a background task, belongs to a vendor turn of its own, as a recorded frame of
+        // it does. Only a block that ends up cut off is stored under this one.
+        if turn.is_empty() && self.sent && is_uuid(&frame.env.uuid) {
+            turn = format!("vendor-{}", frame.env.uuid);
+        }
         self.streamed(frame, &turn, "")
     }
 

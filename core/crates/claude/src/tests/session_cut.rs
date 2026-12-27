@@ -1,7 +1,9 @@
 //! An answer whose session closes, or whose CLI exits, before it is finished.
 
+use std::time::Duration;
+
 use fugue_transcript::{Content, Item, Metadata};
-use fugue_vendor_contract::{CloseReason, Session};
+use fugue_vendor_contract::{CloseReason, Events, Session};
 
 use super::session::{input, open, until, Dir};
 use crate::{ClaudeEvents, ClaudeSession};
@@ -68,5 +70,37 @@ async fn text_that_is_not_to_be_held_is_gone() {
     let (session, mut events) = streaming(&dir, "cut-mute").await;
     session.hold_text(false);
     session.close(CloseReason::UserRequest).await.unwrap();
+    assert_eq!(answers(&mut events).await, []);
+}
+
+#[tokio::test]
+async fn a_live_text_queued_before_a_lock_is_not_put_together_after_it() {
+    let dir = Dir::new();
+    let (session, mut events) = open(&dir, "cut-queued").await;
+    session.send(input("go")).await.unwrap();
+    // The line after the deltas is routed, so both wait in the queue.
+    let routed = async {
+        while session.permission_mode() != "plan" {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), routed).await.unwrap();
+    session.hold_text(false);
+    events.forget_text();
+    session.close(CloseReason::UserRequest).await.unwrap();
+    let mut live = Vec::new();
+    while let Some(observation) = events.recv().await {
+        live.extend(observation.partial.map(|partial| partial.text.to_string()));
+    }
+    assert_eq!(live, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_lock_drops_an_answer_settled_and_not_read_yet() {
+    let dir = Dir::new();
+    let (session, mut events) = streaming(&dir, "cut-mute").await;
+    session.close(CloseReason::UserRequest).await.unwrap();
+    session.hold_text(false);
+    session.hold_text(true);
     assert_eq!(answers(&mut events).await, []);
 }

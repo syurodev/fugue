@@ -98,6 +98,8 @@ pub(super) struct Actor {
     pub(super) pending_title: String,
     /// The turn a vault lock asked the vendor to stop.
     pub(super) vault_interrupt: Option<String>,
+    /// The vault revision the session was last told about.
+    pub(super) vault_seen: Option<u64>,
     pub(super) activity: Activity,
     /// The vendor refused the sign-in since the last turn ended.
     pub(super) sign_in_refused: bool,
@@ -130,6 +132,7 @@ impl Actor {
             title: String::new(),
             pending_title: String::new(),
             vault_interrupt: None,
+            vault_seen: None,
             activity: Activity::default(),
             sign_in_refused: false,
             attached: false,
@@ -157,6 +160,10 @@ impl Actor {
         let mut vault = self.host.vault.observe();
         let (mut ended, mut observed) = (false, true);
         while !self.finished {
+            // Before anything else is read: the vault may have locked and opened during the last step.
+            if self.attached {
+                self.follow_vault(&mut events);
+            }
             tokio::select! {
                 command = commands.recv() => {
                     let Some(command) = command else { break };
@@ -186,7 +193,7 @@ impl Actor {
                 },
                 alive = vault.changed(), if self.attached && observed => {
                     observed = alive;
-                    self.hold_text(&mut events);
+                    self.follow_vault(&mut events);
                     let handled = self.vault_changed().await;
                     self.or_fail(handled).await;
                 }

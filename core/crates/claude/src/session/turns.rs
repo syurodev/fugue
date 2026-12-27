@@ -1,10 +1,12 @@
 //! Turns and the answers to the CLI's requests: send, steer, interrupt, resolve and close.
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_process::StopProof;
+use fugue_transcript::Kind;
 use fugue_vendor_contract::{
     busy, require_native, turn_not_running, validate_input, Admit, CloseReason, Controls, Decision, Events, ExitStatus, Input, PeerOwner,
     Session, SlashCommand, TurnRef,
@@ -257,7 +259,16 @@ impl Session for ClaudeSession {
     }
 
     fn hold_text(&self, hold: bool) {
-        lock(&self.shared.normalizer).hold_text(hold);
+        // Under the normalizer's lock, as the reader stamps what it queues and settles the end of the stream.
+        let mut normalizer = lock(&self.shared.normalizer);
+        normalizer.hold_text(hold);
+        if !hold {
+            self.shared.dropped.fetch_add(1, Ordering::SeqCst);
+            // Settled when the stream ended and not read yet: the answers of it go, the rest stays.
+            if let Some(last) = lock(&self.shared.last).as_mut() {
+                last.records.retain(|item| !matches!(item.kind, Kind::AssistantMessage | Kind::Reasoning));
+            }
+        }
     }
 
     fn take_events(&self) -> Option<Box<dyn Events>> {

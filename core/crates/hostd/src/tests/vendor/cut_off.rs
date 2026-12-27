@@ -91,3 +91,59 @@ async fn a_session_is_told_to_hold_no_text_while_the_vault_is_locked() {
     assert!(tokio::time::timeout(Duration::from_secs(30), told(true)).await.is_ok());
     host.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lock_the_actor_missed_while_busy_still_drops_the_held_text() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    host.send("send-1", &session, "hello").await.unwrap();
+    // A steer the vendor does not answer holds the actor.
+    host.vendor.steer_gate.hold();
+    let (service, id) = (Arc::clone(&host.service), session.clone());
+    let steering = tokio::spawn(async move {
+        let message = ops::Message { session_id: id, text: "more".to_owned(), attachments: Vec::new() };
+        service.steer_command("steer-1", message).await
+    });
+    host.vendor.steer_gate.entered.notified().await;
+    host.data.vault.lock();
+    host.data.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
+    host.vendor.holds.lock().unwrap().clear();
+    host.vendor.steer_gate.release();
+    let told = async {
+        while host.vendor.holds.lock().unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), told).await.unwrap();
+    let _ = steering.await.unwrap();
+    assert_eq!(host.vendor.holds.lock().unwrap()[..2], [false, true]);
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_part_settled_with_no_turn_running_is_stored_once_in_a_vendor_turn_that_ends() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    host.send("send-1", &session, "hello").await.unwrap();
+    host.vendor.emit(completed("turn-1"));
+    host.until(&session, of("VendorTurnEnded")).await;
+    // A background answer, and a subagent's text under the turn that ended.
+    let own = "vendor-01a2b54b-a10d-7703-a1a5-1f9bd3e7263b";
+    *host.vendor.at_close.lock().unwrap() = vec![part(&session, own, "late"), part(&session, "turn-1", "under")];
+    host.service.close_command("close-1", &session).await.unwrap();
+    assert_eq!(answers(&host, &session).await, ["late cut_off", "under cut_off"]);
+    let journal = host.journal(&session).await;
+    let count = |kind: &str| journal.iter().filter(|event| event.kind == kind).count();
+    assert_eq!((count("VendorTurnStarted"), count("VendorTurnEnded")), (2, 2));
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_part_settled_while_the_vault_is_locked_leaves_no_mark() {
+    let (host, session, _) = settling(3).await;
+    host.data.vault.lock();
+    host.service.close_command("close-1", &session).await.unwrap();
+    host.data.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
+    assert_eq!(answers(&host, &session).await, Vec::<String>::new());
+    host.stop().await;
+}

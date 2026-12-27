@@ -12,7 +12,7 @@ use fugue_vendorstore::Event;
 
 use super::account::named;
 use super::actor::{Actor, Fault, STATE_CHANGED, TURN_ENDED};
-use super::journal::strip;
+use super::journal::{cut_off, strip};
 use crate::config::LogLevel;
 
 /// The prefix of a turn the vendor opened by itself.
@@ -170,6 +170,10 @@ impl Actor {
 
     async fn persist_items(&mut self, items: Vec<Item>) -> Result<(), Fault> {
         for mut item in items {
+            // Not stored while the vault is locked, so no turn is opened for it either.
+            if cut_off(&item) && !self.unlocked() {
+                continue;
+            }
             if item.turn_id.is_empty() {
                 let Some(turn) = self.active_turn() else { continue };
                 item.turn_id = turn;
