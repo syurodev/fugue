@@ -7,7 +7,9 @@ use super::HostState;
 
 impl HostState {
     /// What must still happen when the process ends without closing its services: it runs on the
-    /// stop thread, so it may neither wait nor need the runtime. In the order registered.
+    /// stop thread, so it may not need the runtime, and it holds up the exit while it runs: no
+    /// wait without a short bound (the one of the snapshots waits up to a second for its git
+    /// commands). In the order registered.
     pub(crate) fn on_forced_exit(&self, last: impl Fn() + Send + Sync + 'static) {
         self.forced_exit.lock().unwrap_or_else(PoisonError::into_inner).push(Box::new(last));
     }

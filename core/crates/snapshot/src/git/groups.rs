@@ -7,7 +7,7 @@ use std::io;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use rustix::process::{kill_process_group, waitid, Pid, Signal, WaitId, WaitIdOptions};
+use rustix::process::{kill_process_group, test_kill_process_group, waitid, Pid, Signal, WaitId, WaitIdOptions};
 use tokio::process::{Child, Command};
 
 /// How long a command is waited for after it was asked to end, before it is killed.
@@ -97,9 +97,19 @@ impl Groups {
     }
 }
 
-/// Whether the child `command` has not ended. It is looked at and left to be reaped by its owner;
-/// one that was reaped is no child any more, and its pid is not signalled.
+/// Whether there is still something of the group of the child `command` to wait for. A group whose
+/// number may have been given out again is never signalled.
 fn goes_on(command: Pid) -> bool {
     let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
-    matches!(waitid(WaitId::Pid(command), options), Ok(None))
+    match waitid(WaitId::Pid(command), options) {
+        Ok(None) => true,
+        // It ended and was not reaped, so it holds its number: what it left in its group is
+        // killed now, before it is reaped. Nothing to do if that is nothing.
+        Ok(Some(_)) => {
+            let _ = kill_process_group(command, Signal::KILL);
+            false
+        }
+        // Its owner reaped it. The number stays its own for as long as the group has a member.
+        Err(_) => test_kill_process_group(command).is_ok(),
+    }
 }

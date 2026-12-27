@@ -63,7 +63,41 @@ async fn a_command_that_does_not_end_when_asked_is_killed() {
     store.groups.end_within(Duration::from_millis(100));
 
     // A timeout here: the command goes on.
-    let status = tokio::time::timeout(Duration::from_secs(20), child.wait()).await.unwrap().unwrap();
+    let status = tokio::time::timeout(Duration::from_secs(10), child.wait()).await.unwrap().unwrap();
     assert_eq!(status.signal(), Some(Signal::KILL.as_raw()));
     drop(stdin);
+}
+
+/// Starts `script` as a command among the engine's and ends them; `reaped`, after its own process
+/// was reaped. What it started keeps its output open for as long as it runs.
+async fn ended_with_what_it_started(script: &str, reaped: bool) {
+    let fx = Fixture::new();
+    let store = Store::new(fx.config(Limits::default()).await);
+    let mut command = Command::new("/bin/sh");
+    command.args(["-c", script]).process_group(0).kill_on_drop(true).stdout(Stdio::piped());
+    let (mut child, _member) = store.groups.spawn(&mut command).unwrap();
+    let mut stdout = child.stdout.take().unwrap();
+    let mut said = [0; 6];
+    stdout.read_exact(&mut said).await.unwrap();
+    if reaped {
+        child.wait().await.unwrap();
+    }
+
+    store.groups.end_within(Duration::from_millis(100));
+
+    // A timeout here: what it started goes on.
+    let mut rest = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), stdout.read_to_end(&mut rest)).await.unwrap().unwrap();
+}
+
+/// The command ends when asked, what it started does not: that is killed with its group.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_command_leaves_in_its_group_is_killed_when_it_ends() {
+    ended_with_what_it_started("(trap '' TERM; echo ready; exec sleep 30) & wait", false).await;
+}
+
+/// The same once its owner reaped it, as the engine does as soon as a command ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_reaped_command_left_in_its_group_is_killed() {
+    ended_with_what_it_started("(trap '' TERM; echo ready; exec sleep 30) &", true).await;
 }

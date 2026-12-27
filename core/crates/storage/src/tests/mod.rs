@@ -4,6 +4,7 @@ mod migrate;
 mod open;
 mod restore;
 mod restore_refusals;
+mod restore_stopped;
 mod store;
 
 use std::fs;

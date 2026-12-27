@@ -85,7 +85,7 @@ pub(crate) fn restore_on(data_dir: &Path, name: &str, free: FreeSpace<'_>) -> Re
     put_back(dir, name, free, &|_| false).inspect_err(|_| {
         // What the failed restore half did is not left for the next start. What cannot be
         // cleaned up now is, and the first error is the one to tell.
-        let _left = recover(dir);
+        let _left = recover(dir, &|_| {});
     })
 }
 
@@ -103,7 +103,7 @@ fn hold(data_dir: &Path) -> Result<DirLock, Error> {
         return Err(Error::new(Code::NotFound, format!("there is no data directory at {}", data_dir.display())));
     }
     let lock = DirLock::acquire(data_dir)?;
-    recover(lock.data_dir())?;
+    clear_up(lock.data_dir(), &|_| {}, true)?;
     Ok(lock)
 }
 
@@ -153,8 +153,16 @@ pub fn restore_unfinished(data_dir: &Path) -> bool {
 
 /// Removes what a copy or a restore that was stopped left half done, and finishes a restore that
 /// was stopped once the copy had the database's name. Under the data directory lock, before the
-/// database is opened.
-pub(crate) fn recover(dir: &Path) -> Result<(), Error> {
+/// database is opened. What it gives up of a restore it says to `say`. When it cannot tell whether
+/// a restore still has something to finish, it fails and leaves the record for the next time.
+pub(crate) fn recover(dir: &Path, say: &dyn Fn(&str)) -> Result<(), Error> {
+    clear_up(dir, say, false)
+}
+
+/// [`recover`]. With `restoring`, a restore follows, which puts its own configurations back: what
+/// cannot be told is given up then, so that no record keeps a restore from a database it may be
+/// there to repair.
+fn clear_up(dir: &Path, say: &dyn Fn(&str), restoring: bool) -> Result<(), Error> {
     for side in [""].iter().chain(&SIDECARS) {
         files::remove_file(&dir.join(format!("{STAGED}{side}")))?;
     }
@@ -183,9 +191,26 @@ pub(crate) fn recover(dir: &Path) -> Result<(), Error> {
     if let Some(from) = files::read_regular(&keeping.join(FROM))? {
         if let Some(known) = list_backups(dir)?.into_iter().find(|known| known.name.as_bytes() == from) {
             let copy = backups.join(&known.name);
+            let name = &known.name;
+            let untouched = match same_host(&current, &copy.join(DB_FILE_NAME)) {
+                Err(_) if restoring => false,
+                told => told.map_err(|err| {
+                    let said = format!(
+                        "cannot tell whether a stopped restore of the backup {name} still has workspace \
+                         configurations to put back: start again, or run restore-backup {name}"
+                    );
+                    Error::wrap(err.code(), said, err)
+                })?,
+            };
             // A host that ran since may have accepted a newer configuration.
-            if same_host(&current, &copy.join(DB_FILE_NAME)) {
-                put_accepted(&copy, &known.name, dir)?;
+            if untouched {
+                put_accepted(&copy, name, dir)?;
+            } else if !held.exists() {
+                // Nothing was replaced, so nothing is kept that would show in the list.
+                say(&format!(
+                    "a restore of the backup {name}, with no database to replace, did not finish and is not taken up \
+                     again; run restore-backup {name} to put it back"
+                ));
             }
         }
     }

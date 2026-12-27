@@ -141,7 +141,7 @@ fn open_workspaces(
     approvals: &Arc<interaction::Approvals>,
 ) -> Result<Arc<WorkspaceHost>, String> {
     let Places { cfg, data_dir, socket_path } = places;
-    let user_home = parse_abs_path("HOME", std::env::var("HOME").ok())
+    let user_home = parse_abs_path("HOME", std::env::var_os("HOME"))
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "cannot determine the home directory; set HOME".to_string())?;
     let runtime_dir = cfg.runtime_dir_or_temp()?;
@@ -187,7 +187,7 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
     let vault = Vault::new(SqlKeyringStore::new(Arc::clone(&store)), &ids, Arc::new(OsRandom), Arc::new(SystemClock))
         .map_err(|e| format!("open the vault: {e}"))?;
     let socket_path = cfg.resolve_socket_path(&data_dir).map_err(|e| e.to_string())?;
-    let bound = bind::bind_socket(&socket_path).await?;
+    let socket = bind::bind_socket(&socket_path).await?;
 
     let (shutdown_handle, shutdown_rx) = ShutdownHandle::new();
     let hub = EventHub::new(store.incarnation().incarnation_id.clone());
@@ -241,6 +241,7 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
     };
     // Before host.json announces the host, so a signal sent on seeing it is caught.
     let stop_code = watch_stop(Arc::clone(&state), Arc::clone(&logger), STOP_DEADLINE).map_err(|e| format!("watch stop signals: {e}"))?;
+    let bound = socket.reachable().await?;
     write_host_file(&data_dir, &hf).map_err(|e| format!("write host.json: {e}"))?;
     // Gone before the socket is, as the Go host does it: a client that finds neither takes the
     // host as stopped on purpose, not as dead. The directory lock stays to the end.
@@ -355,7 +356,7 @@ fn main() -> ExitCode {
 }
 
 fn run(command: Command) -> Result<u8, String> {
-    let config = Config::from_env(|key| std::env::var(key).ok()).map_err(|e| e.to_string())?;
+    let config = Config::from_env(|key| std::env::var_os(key)).map_err(|e| e.to_string())?;
     match command {
         Command::Serve { app_idle_grace } => {
             let runtime = build_runtime().map_err(|e| format!("failed to start runtime: {e}"))?;

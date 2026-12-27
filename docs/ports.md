@@ -1556,10 +1556,13 @@ per data directory in both orders, and the way from Go data through `fugue-hostd
   `fugue-hostd` serves leaves earlier, with 1, because it takes the socket before the lock. Started at the same
   moment, `fugue-hostd` may hold the lock while the Go host holds the socket, so it tries the socket again for
   about a second and serves. The Go host removes the socket path once more after it closed the socket, so
-  `fugue-hostd` takes the socket as won only once the process that held it is gone.
+  `fugue-hostd` takes the socket as won only once the process that held it is gone. A Go host that had closed
+  its socket already may still remove the path after `fugue-hostd` bound it at its first try, so right before
+  `host.json` is written `fugue-hostd` looks whether the path is still its own file, and binds again when not.
 - The default data directory is the Go host's and the desktop's, Go's `os.UserConfigDir` with `Fugue` below:
   on macOS under `HOME` whatever `XDG_CONFIG_HOME` says. `SYNX_FUGUE_DATA_DIR` set and empty is refused, as by
-  both.
+  both. A value of it, of `HOME` or of `XDG_CONFIG_HOME` that is not UTF-8 is refused where the host reads it
+  and is not taken as unset; the Go host takes such a path as it is.
 - `host.json` is removed as the drain starts, before the socket, as by the Go host: a client that finds neither
   takes the host as stopped on purpose. The data directory lock is held until the process is gone.
 - The log goes to stderr, as the Go host's does; the line format differs. A line, or the rest of one, that stderr does
@@ -1571,7 +1574,10 @@ per data directory in both orders, and the way from Go data through `fugue-hostd
 - `restore-backup` keeps the database it replaces and never removes a kept one. The old database keeps the name
   `fugue.db` until the copy takes it in one rename, so a killed restore leaves neither host without a database.
   Only `fugue-hostd` undoes or finishes such a restore: killed right after the rename, a Go host finds the copy
-  beside the newer accepted configurations until `restore-backup <name>` is run again. A file SQLite cannot read
+  beside the newer accepted configurations until `restore-backup <name>` is run again. One into a directory without
+  a database that was killed before that rename is not taken up again, and the next start says so in one line. A start that
+  cannot read the database or the copy to tell whether such a restore still has to put configurations back fails
+  and keeps the record; `restore-backup` gives it up and restores. A file SQLite cannot read
   is replaced when no journal or log with something in it lies beside it. A restore is refused while another program reads or
   writes the database. Both hosts apply the same migrations, so the Go host also opens what `fugue-hostd`
   wrote without a restore. A schema change of one of them ends that.
@@ -1591,7 +1597,8 @@ per data directory in both orders, and the way from Go data through `fugue-hostd
 - A forced exit (a second stop signal, or a stop past its deadline) closes nothing, so `fugue-hostd` first asks
   the git commands of its snapshots, which have process groups of their own, to end. It sends `SIGTERM`, on which
   git removes its lock files, and after one second kills what is still there: a git that ran on would remove, by
-  name, the lock file the next host's git had taken. After `SIGKILL` or a crash of the host they run to their end.
+  name, the lock file the next host's git had taken. What a command leaves in its group is killed with it, also
+  once the command itself ended. After `SIGKILL` or a crash of the host they run to their end.
 - After `kill -9` of the host the next one reaps what the stored sessions left (the vendor session part, above).
   On Linux, for a session that ran in a user scope, this was tried live: the session heals and takes a send.
 - The desktop starts `fugue-hostd` only with `SYNX_FUGUE_HOST_IMPL=rust`

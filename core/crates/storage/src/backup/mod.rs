@@ -195,10 +195,23 @@ pub(crate) fn verify_copy(source: &Connection, copy: &Path) -> Result<(), Error>
     Ok(())
 }
 
-/// Whether no host has opened `database` since it was copied from `copy`.
-fn same_host(database: &Path, copy: &Path) -> bool {
-    let read = |path: &Path| open_copy(path).and_then(|db| content(&db));
-    matches!((read(database), read(copy)), (Ok(one), Ok(other)) if one == other)
+/// Whether no host has opened `database` since it was copied from `copy`. A file that is not
+/// there says that one has; one that cannot be read says nothing, and is an error.
+///
+/// The database is opened as a host opens it, so that a journal a host that died left beside it
+/// is finished first: a reader alone could not.
+// Not the store: the lock is held and nothing is migrated (`clippy.toml`).
+#[allow(clippy::disallowed_methods)]
+fn same_host(database: &Path, copy: &Path) -> Result<bool, Error> {
+    let failed = |what, err: std::io::Error| Error::wrap(Code::Internal, what, err);
+    if !database.try_exists().map_err(|err| failed("inspect the database", err))?
+        || !copy.try_exists().map_err(|err| failed("inspect the copy", err))?
+    {
+        return Ok(false);
+    }
+    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW;
+    let current = Connection::open_with_flags(database, flags).map_err(|err| db_error("open the database", err))?;
+    Ok(content(&current)? == content(&open_copy(copy)?)?)
 }
 
 /// What the copy must agree on with its source: the tables, the migrations and the last host.

@@ -25,7 +25,7 @@ fn a_host_that_cannot_open_the_transcripts_is_never_announced() {
         store.close(CLOSE_DEADLINE).await.unwrap();
     });
     let data_dir = dir.to_str().unwrap().to_owned();
-    let cfg = Config::from_env(|key| (key == config::ENV_DATA_DIR).then(|| data_dir.clone())).unwrap();
+    let cfg = Config::from_env(|key| (key == config::ENV_DATA_DIR).then(|| data_dir.clone().into())).unwrap();
 
     let refused = runtime.block_on(run_daemon(cfg, false)).unwrap_err();
 

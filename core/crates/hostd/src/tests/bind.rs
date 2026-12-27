@@ -1,5 +1,5 @@
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -70,6 +70,27 @@ async fn a_socket_is_kept_only_once_the_process_that_held_it_is_gone() {
     UnixStream::connect(&path).unwrap();
     assert_eq!(asked.load(Ordering::Acquire), i32::try_from(std::process::id()).unwrap(), "the holder of the socket");
     drop(bound);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A Go host that had closed its socket can remove the path just after this host bound it at its
+/// first try: the last look before the host announces itself binds it again.
+#[tokio::test(start_paused = true)]
+async fn a_socket_whose_path_was_removed_is_bound_again() {
+    let (dir, path) = socket("removed");
+    let made = |path: &PathBuf| fs::metadata(path).unwrap().ino();
+    let kept = bind_socket(&path).await.unwrap();
+    let first = made(&path);
+    let kept = kept.reachable().await.unwrap();
+    assert_eq!(made(&path), first, "one still at its path was bound anew");
+    drop(kept);
+    let bound = bind_socket(&path).await.unwrap();
+    fs::remove_file(&path).unwrap();
+
+    let server = bound.reachable().await.unwrap();
+
+    UnixStream::connect(&path).unwrap();
+    drop(server);
     let _ = fs::remove_dir_all(&dir);
 }
 

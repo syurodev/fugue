@@ -21,10 +21,14 @@ fn failed(what: &str, path: &Path, err: io::Error) -> Error {
 
 /// Creates `dir` with mode `0700` when missing; then it must be a directory, not a link to one,
 /// of this user with that mode. The name of one it created is flushed: a flush of the directory
-/// itself keeps what is in it, not its own name.
+/// itself keeps what is in it, not its own name. One whose name cannot be flushed is removed
+/// again: the next call would find it and leave it so.
 pub(super) fn private_dir(dir: &Path) -> Result<(), Error> {
     match DirBuilder::new().mode(0o700).create(dir) {
-        Ok(()) => dir.parent().map_or(Ok(()), sync)?,
+        Ok(()) => dir.parent().map_or(Ok(()), sync).inspect_err(|_| {
+            // It is new and empty. Should it stay, the first error is still the one to tell.
+            let _left = fs::remove_dir(dir);
+        })?,
         Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
         Err(err) => return Err(failed("create", dir, err)),
     }
@@ -209,21 +213,28 @@ mod tests {
     use super::*;
     use crate::tests::TempDir;
 
-    /// The parent may not be opened to flush it, so a call that must flush the new name says so.
-    /// One that made nothing has nothing to flush.
+    /// The parent may not be opened to flush it, so a call that must flush the new name says so,
+    /// and leaves nothing that a later call would take as already there. One that made nothing
+    /// has nothing to flush.
     #[test]
     fn the_name_of_a_directory_it_made_is_flushed() {
         let dir = TempDir::new();
         let parent = dir.join("parent");
         private_dir(&parent).unwrap();
-        fs::set_permissions(&parent, fs::Permissions::from_mode(0o300)).unwrap();
         let child = parent.join("child");
+        let mode = |mode| fs::set_permissions(&parent, fs::Permissions::from_mode(mode)).unwrap();
 
+        mode(0o300);
         let made = private_dir(&child);
+        let left = child.exists();
+        mode(0o700);
+        private_dir(&child).unwrap();
+        mode(0o300);
         let found = private_dir(&child);
+        mode(0o700);
 
-        fs::set_permissions(&parent, fs::Permissions::from_mode(0o700)).unwrap();
         assert!(made.unwrap_err().to_string().contains("flush "));
+        assert!(!left, "a directory whose name was not flushed stayed");
         found.unwrap();
     }
 }

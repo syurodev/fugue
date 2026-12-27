@@ -47,11 +47,12 @@ impl Store {
         Self::open_saying(data_dir, clock, ids, &|_| {})
     }
 
-    /// [`Store::open`], with what takes long said to `say` as it starts and ends.
+    /// [`Store::open`], with what takes long said to `say` as it starts and ends, and what is given
+    /// up of a restore that was stopped.
     pub fn open_saying(data_dir: &Path, clock: &dyn Clock, ids: &dyn IdGenerator, say: &dyn Fn(&str)) -> Result<Self, Error> {
         let lock = DirLock::acquire(data_dir)?;
         let incarnation_id = ids.new_id().map_err(|err| Error::wrap(Code::Internal, "generate host incarnation id", err))?;
-        backup::recover(lock.dir().path())?;
+        backup::recover(lock.dir().path(), say)?;
         let around = backup::Surroundings::of_disk(say);
         let mut conn = db::open(lock.dir(), |conn| backup::before_first_write(lock.dir(), conn, &incarnation_id, &around))?;
         migrate::run(&mut conn, clock, &migrate::built_in()?)?;
