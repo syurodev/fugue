@@ -136,38 +136,102 @@ async fn ranked(memory: &Memory, query: &str) -> Vec<(String, f64)> {
     found.results.into_iter().map(|result| (result.label, result.score)).collect()
 }
 
-/// A mask that changes nothing in the workspace leaves the search to the host's index, whose
-/// weights come from every workspace: the scores are those of an unmasked search.
+/// A note of `workspace` with this summary.
+async fn saying(harness: &Harness, workspace: &str, label: &str, summary: &str) {
+    let mut input = note(workspace, label);
+    (input.summary, input.body) = (summary.to_owned(), "plain".to_owned());
+    harness.clock.advance(std::time::Duration::from_secs(1));
+    harness.memory.add(input).await.unwrap_or_else(|err| panic!("add: {err}"));
+}
+
+/// The order of what a session finds says nothing of another workspace. The host's index weighs a
+/// word by how many entries of all workspaces hold it: writing it elsewhere and reading the order
+/// here told what a third workspace holds.
 #[tokio::test]
-async fn a_search_the_mask_does_not_change_is_the_hosts() {
+async fn the_order_a_session_gets_says_nothing_of_another_workspace() {
     let harness = Harness::new();
-    for label in ["gateway one", "plain"] {
-        harness.memory.add(note("ws-1", label)).await.unwrap();
+    saying(&harness, "ws-1", "second", "beta").await;
+    saying(&harness, "ws-1", "first", "alpha").await;
+    for n in 0..4 {
+        saying(&harness, "ws-1", &format!("other {n}"), "unrelated").await;
     }
-    for n in 0..5 {
-        harness.memory.add(note("ws-2", &format!("gateway {n}"))).await.unwrap();
+    let session = masking(&harness.memory, SECRET);
+    let before = ranked(&session, "alpha beta").await;
+    let host = ranked(&harness.memory, "alpha beta").await;
+    assert_eq!([&before[0].0, &before[1].0], ["first", "second"]);
+    for n in 0..20 {
+        saying(&harness, "ws-2", &format!("theirs {n}"), "alpha").await;
     }
-    let masked = masking(&harness.memory, SECRET);
-    let bare = ranked(&harness.memory, "gateway").await;
-    assert_eq!(ranked(&masked, "gateway").await, bare);
-    assert_eq!(masked.masked_indexes().count(), 0);
-    // Once an entry holds the value, the workspace's own entries alone are weighed.
-    let holding = harness.memory.add(note("ws-1", &format!("holds {SECRET}"))).await.unwrap();
-    assert_ne!(ranked(&masked, "gateway").await[0].1, bare[0].1);
-    assert_eq!(masked.masked_indexes().count(), 1);
-    // And with the value gone again, so is the index.
-    let gone = InvalidateInput {
-        workspace_id: "ws-1".to_owned(),
-        id: holding.id,
-        expected_revision: 1,
-        reason: "gone".to_owned(),
-        superseded_by: String::new(),
-        author: Author::User,
-        provenance: Provenance { principal: "app".to_owned(), ..Provenance::default() },
+    assert_eq!(ranked(&session, "alpha beta").await, before);
+    // The index of the host, which the app searches, does move with the other workspace.
+    let moved = ranked(&harness.memory, "alpha beta").await;
+    assert_eq!([&moved[0].0, &moved[1].0], ["second", "first"], "{host:?}");
+}
+
+const WORDS: [&str; 10] = ["gateway", "token", "vault", "session", "cache", "proxy", "route", "ledger", "worker", "branch"];
+
+/// Words of [`WORDS`], the same for the same `seed`.
+fn words(seed: &mut u64, count: u64) -> String {
+    let mut next = || {
+        *seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        *seed >> 33
     };
-    harness.memory.invalidate(gone).await.unwrap();
-    assert_eq!(ranked(&masked, "plain").await.len(), 1);
-    assert_eq!(masked.masked_indexes().count(), 0);
+    let count = 1 + next() % count;
+    (0..count).map(|_| WORDS[next() as usize % WORDS.len()]).collect::<Vec<_>>().join(" and the ")
+}
+
+fn written(seed: &mut u64, label: String) -> crate::AddInput {
+    let mut input = note("ws-1", &label);
+    (input.summary, input.body, input.keywords) =
+        (format!("It is the {}.", words(seed, 3)), format!("This is the {}.", words(seed, 30)), vec![words(seed, 1)]);
+    input
+}
+
+/// The ids and scores of the valid entries found, in order.
+async fn scored(memory: &Memory, query: &str) -> Vec<(String, f64)> {
+    let input = SearchInput { workspace_id: "ws-1".to_owned(), query: query.to_owned(), limit: 30, ..SearchInput::default() };
+    let found = memory.search(input).await.unwrap_or_else(|err| panic!("search {query}: {err}"));
+    found.results.into_iter().map(|result| (result.id, result.score)).collect()
+}
+
+/// A kept index is brought up to date where the entries changed, and then ranks as one made anew:
+/// the weights of its words are those of what it holds now.
+#[tokio::test]
+async fn an_updated_index_ranks_as_a_new_one() {
+    let harness = Harness::new();
+    let mut seed = 7;
+    let mut entries = Vec::new();
+    for n in 0..60 {
+        entries.push(harness.memory.add(written(&mut seed, format!("entry {n}"))).await.unwrap());
+    }
+    let kept = masking(&harness.memory, SECRET);
+    let queries = ["gateway", "token vault", "session cache proxy", "route ledger worker branch", "gatew", "toke vaul", "entry 7"];
+    for round in 0..14 {
+        let changed = &entries[round * 2];
+        let content = written(&mut seed, changed.label.clone());
+        let update = crate::UpdateInput { id: changed.id.clone(), expected_revision: changed.revision, content };
+        harness.memory.update(update).await.unwrap();
+        let gone = InvalidateInput {
+            workspace_id: "ws-1".to_owned(),
+            id: entries[round * 2 + 1].id.clone(),
+            expected_revision: 1,
+            reason: "old".to_owned(),
+            superseded_by: String::new(),
+            author: Author::User,
+            provenance: Provenance { principal: "app".to_owned(), ..Provenance::default() },
+        };
+        harness.memory.invalidate(gone).await.unwrap();
+        harness.memory.add(written(&mut seed, format!("late {round}"))).await.unwrap();
+        // A sibling has indexes of its own: this one is made now.
+        let new = masking(&harness.sibling(Limits::default(), Arc::new(Scanner)), SECRET);
+        for query in queries {
+            let (updated, made) = (scored(&kept, query).await, scored(&new, query).await);
+            assert_eq!(updated, made, "round {round}: {query}");
+            assert!(!made.is_empty(), "{query}");
+        }
+    }
+    // It was never made anew: the first search of a round after the first took out two entries.
+    assert_eq!(kept.masked_indexes().taken_out("ws-1"), 2 * 13);
 }
 
 /// The kept index is of the entries as they were: a write, or another value, is seen at once.
@@ -234,9 +298,21 @@ async fn a_masked_search_looks_at_a_bounded_number_of_old_entries() {
     let two = Limits { old_entries_searched: 2, ..Limits::default() };
     let bounded = harness.sibling(two, Arc::new(Scanner));
     let labels = |found: Vec<(String, f64)>| found.into_iter().map(|(label, _)| label).collect::<Vec<_>>();
-    assert_eq!(labels(ranked(&masking(&bounded, SECRET), "retired").await), ["retired 2", "retired 1"]);
+    let session = masking(&bounded, SECRET);
+    assert_eq!(labels(ranked(&session, "retired").await), ["retired 2", "retired 1"]);
     // The unmasked search of the app looks at all of them.
     assert_eq!(ranked(&bounded, "retired").await.len(), 3);
+    // A session is told that not all were looked at, whether something was found or not.
+    let line = "Only the 2 last written entries that are no longer valid were searched.";
+    for query in ["retired", "nothing"] {
+        let found = run(session.clone(), ToolName::Search, json!({"query": query, "include_invalid": true})).await;
+        assert!(found.ends_with(&format!("\n{line}")), "{query}: {found}");
+        let found = run(session.clone(), ToolName::Search, json!({ "query": query })).await;
+        assert!(!found.contains(line), "{query}: {found}");
+    }
+    let all = harness.sibling(Limits { old_entries_searched: 3, ..Limits::default() }, Arc::new(Scanner));
+    let found = run(masking(&all, SECRET), ToolName::Search, json!({"query": "retired", "include_invalid": true})).await;
+    assert!(!found.contains("Only the"), "{found}");
 }
 
 /// That an entry is looked for by a protected label takes what any lookup takes: it is asked of

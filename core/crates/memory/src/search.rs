@@ -12,17 +12,20 @@ use crate::sql::{EntryRow, COLUMNS};
 use crate::store::{blocking, require, Memory};
 use crate::text;
 
-/// The masked entries a session searches.
+/// The index a session searches.
 mod corpus;
-
-pub use corpus::MaskedIndexes;
 
 /// How long the database thread may spend on one search.
 mod limit;
 /// What the query turns into, and the snippets.
 mod matching;
+/// A session's search.
+mod session;
+/// The kept indexes.
+mod shelf;
 
 use matching::{approximate_query, matches_old, snippet, terms, trigram_query, word_query};
+pub use shelf::MaskedIndexes;
 
 const DEFAULT_LIMIT: usize = 10;
 const MAX_LIMIT: usize = 30;
@@ -94,6 +97,9 @@ pub struct SearchResults {
     pub results: Vec<SearchResult>,
     /// Nothing matched the words themselves.
     pub approximate: bool,
+    /// A session's search looked at this many entries no longer valid, the last written ones, and
+    /// there are more.
+    pub old_cut: Option<usize>,
 }
 
 #[derive(Clone)]
@@ -129,14 +135,19 @@ impl Memory {
             limit => limit.min(MAX_LIMIT),
         };
         let workspace_id = input.workspace_id.clone();
-        let (found, approximate) = match self.mask {
-            Some(_) => self.masked_candidates(input, word_match, trigram_match).await?,
+        let (found, approximate, old_cut) = match self.mask {
+            Some(_) => {
+                let found = self.masked_candidates(input, word_match, trigram_match).await?;
+                (found.candidates, found.approximate, found.old_cut)
+            }
             None => {
-                self.db(move |memory, conn| {
-                    let most = memory.parts.limits.search_time;
-                    limit::within(conn, most, |conn| candidates(conn, &input, &word_match, &trigram_match, None))
-                })
-                .await?
+                let (found, approximate) = self
+                    .db(move |memory, conn| {
+                        let most = memory.parts.limits.search_time;
+                        limit::within(conn, most, |conn| candidates(conn, &input, &word_match, &trigram_match, None))
+                    })
+                    .await?;
+                (found, approximate, None)
             }
         };
         let anchored = found.values().any(|found| !found.row.anchors.is_empty());
@@ -177,7 +188,7 @@ impl Memory {
                     score,
                 })
                 .collect();
-            SearchResults { results, approximate }
+            SearchResults { results, approximate, old_cut }
         })
         .await
     }

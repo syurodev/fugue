@@ -16,7 +16,7 @@ e.verified, e.validity, e.invalid_reason, e.superseded_by, e.provenance_json, e.
 const INDEXES: [&str; 2] = ["workspace_memory_fts_words", "workspace_memory_fts_trigram"];
 
 /// One stored entry.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Hash)]
 pub(crate) struct EntryRow {
     pub(crate) id: String,
     pub(crate) workspace_id: String,
@@ -140,6 +140,15 @@ pub(crate) fn fill(conn: &Connection, row: &EntryRow, fts_rowid: i64) -> Result<
         let sql = format!("INSERT INTO {table}(rowid, label, keywords_json, summary, body) VALUES (?1, ?2, ?3, ?4, ?5)");
         conn.prepare_cached(&sql)?.execute(params![fts_rowid, row.label, keywords, row.summary, row.body])?;
     }
+    Ok(())
+}
+
+/// Takes out what [`fill`] put in.
+pub(crate) fn drop_filled(conn: &Connection, entry_id: &str, fts_rowid: i64) -> Result<(), Failure> {
+    for table in INDEXES {
+        conn.prepare_cached(&format!("DELETE FROM {table} WHERE rowid = ?1"))?.execute([fts_rowid])?;
+    }
+    conn.prepare_cached("DELETE FROM workspace_memory_entries WHERE id = ?1")?.execute([entry_id])?;
     Ok(())
 }
 

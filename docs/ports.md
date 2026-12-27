@@ -1200,26 +1200,34 @@ words of the refusal.
 
 **What a session reads.** `get`, `overview`, `search` and the instructions mask each field as it is read, before
 anything cuts or escapes it (`Memory::masking_with`), and the finished text is masked once more. A search masks
-every entry it looks at first. When that changes no valid entry of the workspace, the host's index answers, as
-before; its weights of the words come from every workspace, as in the Go host. When it changes one, the search runs
-in a database of its own, filled with the masked entries of the session's workspace alone (`search/corpus.rs`), so
-what it finds, how many, in which order and whether approximately say nothing of a protected value. An entry is not
-found by a label that holds one, and looking it up takes what any lookup takes. A read whose vault locked on the way
-is not released. **The Go host shows the stored text**: its tools mask none of these answers, so a session reads a
-protected value an entry holds.
+every entry it looks at first and runs in a database of its own, filled with the masked entries of the session's
+workspace alone (`search/corpus.rs`). What it finds, how many, in which order and whether approximately say nothing
+of a protected value, **and nothing of another workspace**. The host's own index, which the app searches, takes
+the weight of a word from the entries of every workspace: a session that reads the order there learns, one write and
+one search at a time, which words the others hold, without any card. The Go host answers a session from that index,
+so it has this defect and its order can differ. An entry is not found by a label that holds a protected value, and
+looking it up takes what any lookup takes. A read whose vault locked on the way is not released. **The Go host shows
+the stored text**: its tools mask none of these answers, so a session reads a protected value an entry holds.
 
-Filling such an index takes long, so it is kept while the masked entries stay what they are (a write or another
-protected value builds it anew) and dropped when the vault locks: at most four, of 24 MiB of masked text together,
-the last used one staying whatever its size. Filling is bounded by the time of a search (2 s): a workspace too large
-for that answers `deadline_exceeded` until later searches have filled the rest. Of the entries no longer valid, a
-session's search looks at the 1,000 last written of the kind asked for (the Go host and the app: all), read 200 at a
-time so that the database thread stays free. The rows of a workspace are sorted outside SQLite, which writes a large
-sort to a temporary file.
+Filling such an index takes long, so it is kept, and a search brings it up to date where entries changed, were added
+or left (`search/shelf.rs`): in one transaction, the stale rows out and the new ones in. FTS5 keeps its statistics
+through that, so an updated index ranks exactly as a new one does (tested). It is made anew when more than half of
+what it holds is stale, or as much was taken out of it as it is to hold. Every search still reads and masks all
+entries of the workspace.
+
+Kept are at most four indexes, of 80 MiB of database pages together, the last used one staying whatever its size;
+all go when the vault locks, and one not used for 10 minutes goes too. An index of 2,000 entries of 1 KiB takes
+14 MB of real memory, about what its pages are, so the four stay under 100 MiB; a workspace of 2,000 entries of
+8 KiB takes the limit by itself. Filling is bounded by the time of a search
+(2 s): a workspace too large for that answers `deadline_exceeded` until later searches have filled the rest. Of the
+entries no longer valid, a session's search looks at the 1,000 last written of the kind asked for (the Go host and
+the app: all) and says so in its answer when there are more; they are read 200 at a time so that the database thread
+stays free. The rows of a workspace are sorted outside SQLite, which writes a large sort to a temporary file.
 
 | | |
 | --- | --- |
 | Original | `internal/app/{session_tools,memory_tools,memory_envelope}.go` |
-| Where | `core/crates/hostd/src/services/sessiontools/{memory,confirm,shown,run}.rs`, `services/interaction/native.rs`, `core/crates/memory/src/{guarded,refusals,masked}.rs` and `search/corpus.rs` |
+| Where | `core/crates/hostd/src/services/sessiontools/{memory,confirm,shown,run}.rs`, `services/interaction/native.rs`, `core/crates/memory/src/{guarded,refusals,masked}.rs` and `search/{session,corpus,shelf}.rs` |
 | Tests | `tests/vendor/session_{memory,confirm,checks,limits,reads}.rs`, the memory crate's `tests/masked.rs`, `cmd/fugue/contract_rust_memorytools_test.go` (both hosts), `contract_rust_sessiontools_test.go` and `contract_rust_sessioncard_test.go` (the real bridge) |
 
 **What a grant for the session covers**: every memory write (add, update and invalidate, any content, of verified
@@ -1271,7 +1279,8 @@ Differences from the Go host:
 - A card expires after 30 minutes and ends when a policy key of the workspace changes; the Go host's waits for ever
   and stays. A write allowed on a card is refused when the policy changed since the card was shown.
 - Reads mask every field and search the masked text, as above. The weights of a search's words come from the session's
-  workspace alone, so its order can differ from the Go host's, whose index weighs over every workspace.
+  workspace alone, so its order can differ from the Go host's, whose index weighs over every workspace and so tells a
+  session what the others hold.
 - A grant belongs to one run of a session; the Go host's to the session.
 - The arguments of a call are at most 32 KiB (so that a card always shows all of them), and have to be a JSON object.
   The Go host takes any message up to 512 KiB.

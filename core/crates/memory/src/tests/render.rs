@@ -94,7 +94,7 @@ fn results(value: &Value) -> SearchResults {
         approximate: flag(r, "approximate"),
         score: 0.0,
     });
-    SearchResults { results: results.collect(), approximate: flag(value, "approximate") }
+    SearchResults { results: results.collect(), approximate: flag(value, "approximate"), old_cut: None }
 }
 
 fn entry(value: &Value) -> Entry {
