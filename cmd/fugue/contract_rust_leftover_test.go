@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -68,7 +69,7 @@ func killedMidSession(t *testing.T, kind string) (vendorsv1connect.VendorService
 		t.Fatalf("start: %v", err)
 	}
 	id := started.Msg.GetSession().GetSessionId()
-	send := &vendorsv1.SendRequest{CommandId: "send-1", SessionId: id, Text: contractReply}
+	send := &vendorsv1.SendRequest{CommandId: "before-the-kill", SessionId: id, Text: contractReply}
 	if _, err := vendors.Send(t.Context(), connect.NewRequest(send)); err != nil {
 		t.Fatalf("send: %v", err)
 	}
@@ -76,8 +77,7 @@ func killedMidSession(t *testing.T, kind string) (vendorsv1connect.VendorService
 	if err := first.cmd.Process.Kill(); err != nil {
 		t.Fatalf("kill the host: %v", err)
 	}
-	// The error is the signal that ended it.
-	_ = first.wait(t)
+	testutil.Await(t, first.exited)
 	pid := storedPID(t, s.dataDir)
 	testutil.Poll(t, "the vendor to end with its input", func() bool { return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) })
 	// The killed host left its file behind: without it, what is awaited is the next host's own.
@@ -134,39 +134,58 @@ func refusedAs(t *testing.T, err error) (string, string) {
 
 func TestRustContractLeftoverSessionAsksForResume(t *testing.T) {
 	t.Parallel()
-	for _, kind := range []string{probeGoHost, probeRustHost} {
-		t.Run(kind, func(t *testing.T) {
-			t.Parallel()
-			vendors, composer, id := killedMidSession(t, kind)
-			state, err := composer.GetComposerState(t.Context(), connect.NewRequest(&vendorsv1.GetComposerStateRequest{SessionId: id}))
-			if err != nil {
-				t.Fatalf("composer: %v", err)
-			}
-			send := &vendorsv1.SendRequest{CommandId: "send-2", SessionId: id, Text: contractReply}
-			_, sent := vendors.Send(t.Context(), connect.NewRequest(send))
-			if kind == probeGoHost {
-				if !state.Msg.GetSendResumes() || sent != nil {
-					t.Fatalf("Go no longer resumes on a send: offered %v, %v", state.Msg.GetSendResumes(), sent)
-				}
-				return
-			}
-			if state.Msg.GetSendResumes() || state.Msg.GetBlockedReason() != leftoverLocked {
-				t.Errorf("the composer offers %v and says %q", state.Msg.GetSendResumes(), state.Msg.GetBlockedReason())
-			}
-			if sent == nil {
-				t.Fatal("a message resumed the session")
-			}
-			if code, said := refusedAs(t, sent); code != "vendor.session_state" || said != leftoverRefusal {
-				t.Errorf("refused %s %q", code, said)
-			}
-			resume := &vendorsv1.ResumeSessionRequest{CommandId: "resume-1", SessionId: id}
-			if _, err := vendors.ResumeSession(t.Context(), connect.NewRequest(resume)); err != nil {
-				t.Fatalf("resume: %v", err)
-			}
-			again := &vendorsv1.SendRequest{CommandId: "send-3", SessionId: id, Text: contractReply}
-			if _, err := vendors.Send(t.Context(), connect.NewRequest(again)); err != nil {
-				t.Fatalf("send after the resume: %v", err)
-			}
-		})
+	t.Run(probeGoHost, func(t *testing.T) {
+		t.Parallel()
+		vendors, composer, id := killedMidSession(t, probeGoHost)
+		offered, sent := offeredAndSent(t, vendors, composer, id)
+		if !offered.GetSendResumes() || sent != nil {
+			t.Fatalf("Go no longer resumes on a send: offered %v, %v", offered.GetSendResumes(), sent)
+		}
+	})
+	t.Run(probeRustHost, func(t *testing.T) {
+		t.Parallel()
+		vendors, composer, id := killedMidSession(t, probeRustHost)
+		offered, sent := offeredAndSent(t, vendors, composer, id)
+		requireResumeAsked(t, offered, sent)
+		resume := &vendorsv1.ResumeSessionRequest{CommandId: "after-the-refusal", SessionId: id}
+		if _, err := vendors.ResumeSession(t.Context(), connect.NewRequest(resume)); err != nil {
+			t.Fatalf("resume: %v", err)
+		}
+		again := &vendorsv1.SendRequest{CommandId: "after-the-resume", SessionId: id, Text: contractReply}
+		if _, err := vendors.Send(t.Context(), connect.NewRequest(again)); err != nil {
+			t.Fatalf("send after the resume: %v", err)
+		}
+	})
+}
+
+// offeredAndSent is what the composer of the session offers, and what a send then answers.
+func offeredAndSent(
+	t *testing.T, vendors vendorsv1connect.VendorServiceClient, composer vendorsv1connect.ComposerServiceClient, id string,
+) (*vendorsv1.GetComposerStateResponse, error) {
+	t.Helper()
+	state, err := composer.GetComposerState(t.Context(), connect.NewRequest(&vendorsv1.GetComposerStateRequest{SessionId: id}))
+	if err != nil {
+		t.Fatalf("composer: %v", err)
+	}
+	send := &vendorsv1.SendRequest{CommandId: "while-stopped", SessionId: id, Text: contractReply}
+	_, sent := vendors.Send(t.Context(), connect.NewRequest(send))
+	if sent != nil {
+		sent = fmt.Errorf("send: %w", sent)
+	}
+	return state.Msg, sent
+}
+
+// requireResumeAsked requires that neither the composer nor a send resumes, and that both say
+// what does.
+func requireResumeAsked(t *testing.T, offered *vendorsv1.GetComposerStateResponse, sent error) {
+	t.Helper()
+	if offered.GetSendResumes() || offered.GetBlockedReason() != leftoverLocked {
+		t.Errorf("the composer offers %v and says %q", offered.GetSendResumes(), offered.GetBlockedReason())
+	}
+	if sent == nil {
+		t.Fatal("a message resumed the session")
+	}
+	if code, said := refusedAs(t, sent); code != "vendor.session_state" || said != leftoverRefusal {
+		t.Errorf("refused %s %q", code, said)
 	}
 }
