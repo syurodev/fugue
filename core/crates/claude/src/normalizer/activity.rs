@@ -21,7 +21,7 @@ impl Normalizer {
             // A steered message that is done was taken, also when nothing said so before.
             "completed" => {
                 self.reset_activity();
-                return self.steer_taken(&frame.env, &command);
+                return self.steer_completed(&command);
             }
             "cancelled" | "discarded" => {
                 self.reset_activity();

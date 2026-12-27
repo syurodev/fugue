@@ -191,8 +191,8 @@ impl Normalizer {
         Observation { steer: Some(report), ..Observation::default() }
     }
 
-    /// The replay of a steered message, or the end of its command: the vendor took it.
-    pub(super) fn steer_taken(&mut self, env: &Envelope, uuid: &str) -> Observation {
+    /// The replay of a steered message: the vendor took it.
+    fn steer_taken(&mut self, env: &Envelope, uuid: &str) -> Observation {
         let Some(target) = self.steer_turns.take(uuid) else { return Observation::default() };
         let finished = self.turn_finished.contains(&target);
         if !self.steer_turns.values().any(|t| *t == target) {
@@ -209,13 +209,24 @@ impl Normalizer {
         observation
     }
 
+    /// The end of a steered message's command, when no replay took it: it was taken. It stands in the turn it was sent
+    /// into, also when that one is over: a turn opened here would get no result, and the next send's would end it.
+    pub(super) fn steer_completed(&mut self, uuid: &str) -> Observation {
+        self.steer_over(uuid, true)
+    }
+
     /// The vendor will never take a steered message it has not taken yet.
     pub(super) fn steer_dropped(&mut self, uuid: &str) -> Observation {
+        self.steer_over(uuid, false)
+    }
+
+    /// Forgets a steer the vendor says no more of.
+    fn steer_over(&mut self, uuid: &str, taken: bool) -> Observation {
         let Some(target) = self.steer_turns.take(uuid) else { return Observation::default() };
         if !self.steer_turns.values().any(|t| *t == target) {
             self.turn_finished.remove(&target);
         }
-        let report = SteerReport { token: uuid.to_owned(), taken: None };
+        let report = SteerReport { token: uuid.to_owned(), taken: taken.then_some(target) };
         Observation { steer: Some(report), ..Observation::default() }
     }
 

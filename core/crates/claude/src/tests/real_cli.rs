@@ -321,3 +321,31 @@ fn a_completed_steer_was_taken() {
     // Said once.
     assert!(feed(&mut n, &done).steer.is_none());
 }
+
+/// The end of a command whose turn is over opens no turn: nothing would end it but the result of the next send, whose
+/// own turn would then go on for good.
+#[test]
+fn a_steer_completed_after_its_turn_opens_no_turn() {
+    // When the command's start was said: never, before the turn's result, after it.
+    for started in [None, Some(false), Some(true)] {
+        let mut n = normalizer();
+        n.begin_turn("turn-1");
+        let steer = "11111111-1111-4111-8111-111111111111";
+        n.register_steer("turn-1", steer);
+        let lifecycle = |state: &str| json!({"type":"command_lifecycle","command_uuid":steer,"state":state,"session_id":"s"});
+        let result = json!({"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s"});
+        if started == Some(false) {
+            feed(&mut n, &lifecycle("started"));
+        }
+        assert_eq!(feed(&mut n, &result).turn_end.map(|end| end.turn_id), Some("turn-1".to_owned()), "{started:?}");
+        if started == Some(true) {
+            feed(&mut n, &lifecycle("started"));
+        }
+        let done = feed(&mut n, &lifecycle("completed"));
+        assert_eq!(done.steer.and_then(|report| report.taken), Some("turn-1".to_owned()), "{started:?}");
+        assert!(done.records.is_empty(), "{started:?}: {:?}", done.records);
+        n.begin_turn("turn-2");
+        assert_eq!(n.active_turn_id(), "turn-2", "{started:?}");
+        assert_eq!(feed(&mut n, &result).turn_end.map(|end| end.turn_id), Some("turn-2".to_owned()), "{started:?}");
+    }
+}
