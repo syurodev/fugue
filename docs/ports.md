@@ -1836,6 +1836,8 @@ Stricter than the Go host, or different:
 - Of two saves with the same pending id, one gets the password.
 - A password held in memory only (`UNTIL_RESTART`, provided or of a parsed URL) is given to the mask of
   transcripts and other shown text, which keeps it until the vault locks. The Go host masks only the stored ones.
+  The mask keeps 256 one-time values, these and typed secret answers, and drops the oldest. A value given again
+  takes no second place and becomes the newest; the Go host adds it again.
 - A list of the history that the vault locked during is refused.
 - At each unlock the secrets of this module that no connection names are removed.
 - A record that does not open is listed by its name, id and scope and can be deleted; a history entry that

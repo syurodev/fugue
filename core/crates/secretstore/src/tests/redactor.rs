@@ -52,6 +52,60 @@ async fn a_one_time_value_is_masked_at_once_while_locked() {
     assert!(!masked(&redactor, "typed-answer-1"));
 }
 
+/// `count` values of one width, so that none is part of another.
+fn add_others(redactor: &Redactor, from: usize, count: usize) {
+    for i in from..from + count {
+        redactor.add_ephemeral(value(&format!("other-value-{i:04}")));
+    }
+}
+
+#[tokio::test]
+async fn a_repeated_one_time_value_takes_no_second_place() {
+    let f = Fixture::locked(true).await;
+    let redactor = Redactor::new(f.secrets.clone());
+    redactor.add_ephemeral(value("first-answer"));
+    redactor.add_ephemeral(value("typed-again"));
+    let generation = redactor.generation();
+    // As many times as there are places.
+    for _ in 0..256 {
+        redactor.add_ephemeral(value("typed-again"));
+    }
+    assert!(masked(&redactor, "first-answer") && masked(&redactor, "typed-again"));
+    // Nothing was rebuilt.
+    assert_eq!(redactor.generation(), generation);
+}
+
+#[tokio::test]
+async fn a_repeated_one_time_value_becomes_the_newest() {
+    let f = Fixture::locked(true).await;
+    let redactor = Redactor::new(f.secrets.clone());
+    redactor.add_ephemeral(value("oldest-answer"));
+    redactor.add_ephemeral(value("typed-again"));
+    add_others(&redactor, 0, 254);
+    redactor.add_ephemeral(value("typed-again"));
+    // The repeat pushed nothing out of the full list.
+    assert!(masked(&redactor, "oldest-answer"));
+    // Without the repeat the second of these would have pushed it out.
+    add_others(&redactor, 254, 255);
+    assert!(masked(&redactor, "typed-again") && !masked(&redactor, "oldest-answer"));
+    add_others(&redactor, 509, 1);
+    assert!(!masked(&redactor, "typed-again"));
+}
+
+#[tokio::test]
+async fn a_lock_forgets_a_repeated_one_time_value() {
+    let f = Fixture::locked(true).await;
+    let redactor = Redactor::new(f.secrets.clone());
+    f.unlock().await;
+    redactor.add_ephemeral(value("typed-again"));
+    redactor.add_ephemeral(value("typed-again"));
+    f.vault.lock();
+    assert!(!masked(&redactor, "typed-again"));
+    // Given again it is new, not a repeat of one the detector no longer holds.
+    redactor.add_ephemeral(value("typed-again"));
+    assert!(masked(&redactor, "typed-again"));
+}
+
 #[tokio::test]
 async fn a_stored_and_a_one_time_value_that_overlap_are_masked_whole() {
     let (_f, redactor) = over_a_stored_value().await;
