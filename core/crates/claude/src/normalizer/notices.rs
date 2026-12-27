@@ -213,9 +213,7 @@ impl Normalizer {
         }
         let content = NoticeContent { text, ..NoticeContent::default() };
         let item = self.notice(&frame.env, WARNING, "api_retry", content);
-        if !item.turn_id.is_empty() {
-            self.retry = Some((item.clone(), 1));
-        }
+        self.retry = Some((item.clone(), 1));
         records(vec![item])
     }
 

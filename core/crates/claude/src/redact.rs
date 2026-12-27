@@ -91,4 +91,5 @@ pub(crate) fn observation(redactor: &dyn Redactor, o: &mut Observation) {
     }
     text(&mut o.title);
     text(&mut o.permission_mode);
+    o.diagnostics.iter_mut().for_each(text);
 }

@@ -7,6 +7,7 @@ mod answer;
 mod control;
 mod cut_off;
 pub(crate) mod grant;
+mod held;
 mod hooks;
 mod inbound;
 mod nested;
@@ -81,8 +82,11 @@ pub struct Normalizer {
     turn: String,
     previous_turn: String,
     vendor_turn: String,
-    /// Until the host has sent something, output without a turn is startup output.
-    sent: bool,
+    /// Until the host has sent something or the CLI has streamed a message, output without a turn
+    /// is startup output. History a resume might repeat is never streamed.
+    live: bool,
+    /// The turn the last result ended.
+    last_turn: String,
     send_turns: Recent<String>,
     steer_turns: Recent<String>,
     turn_finished: HashSet<String>,
@@ -100,10 +104,12 @@ pub struct Normalizer {
     nested: u64,
     line: u64,
     hooks: HashMap<String, hooks::HookRun>,
-    pending_hooks: Vec<Item>,
+    held: held::Held,
     activity: Activity,
     reported: Activity,
     compacted: Option<Item>,
+    /// A compaction boundary was read and its summary not yet.
+    summary_due: bool,
     status: Option<(Item, String)>,
     retry: Option<(Item, u64)>,
     control_answers: Recent<String>,
@@ -123,7 +129,8 @@ impl Normalizer {
             turn: String::new(),
             previous_turn: String::new(),
             vendor_turn: String::new(),
-            sent: false,
+            live: false,
+            last_turn: String::new(),
             send_turns: Recent::new(MAX_PENDING_INPUTS),
             steer_turns: Recent::new(fugue_vendor_contract::MAX_WAITING_STEERS),
             turn_finished: HashSet::new(),
@@ -141,10 +148,11 @@ impl Normalizer {
             nested: 0,
             line: 0,
             hooks: HashMap::new(),
-            pending_hooks: Vec::new(),
+            held: held::Held::default(),
             activity: Activity::default(),
             reported: Activity::default(),
             compacted: None,
+            summary_due: false,
             status: None,
             retry: None,
             control_answers: Recent::with_budget(MAX_CONTROL_ANSWERS, MAX_CONTROL_ANSWER_BYTES),
@@ -181,7 +189,7 @@ impl Normalizer {
     /// Activates a turn, right before its message is sent.
     pub fn begin_turn(&mut self, turn_id: &str) {
         self.previous_turn = std::mem::replace(&mut self.turn, turn_id.to_owned());
-        self.sent = true;
+        self.live = true;
         self.turn_finished.remove(turn_id);
     }
 
@@ -220,6 +228,9 @@ impl Normalizer {
         let frame = Obj::parse(&text).and_then(|body| Ok(Frame { env: Envelope::read(&body)?, body })).map_err(|_| self.refused())?;
         let mut observation = if frame.env.parent_tool_use_id.is_empty() { self.top(&frame) } else { self.nested(&frame) };
         observation.ended_agents = std::mem::take(&mut self.subagents.ended);
+        // A result has cleared its turn by now: what waited for that one still goes into it.
+        let turn = observation.turn_end.as_ref().map_or_else(|| self.current_turn(), |end| end.turn_id.clone());
+        self.settle(&mut observation, &turn);
         crate::redact::observation(self.redactor.as_ref(), &mut observation);
         Ok(observation)
     }
@@ -245,12 +256,12 @@ impl Normalizer {
     pub fn finish(&mut self) -> Observation {
         let mut observation = Observation { records: self.abandoned_hooks(), ..Observation::default() };
         observation.records.extend(self.cut_off_records());
-        self.pending_hooks.clear();
         observation.updates = self.abandoned_compaction();
         observation.updates.extend(self.abandoned_subagents());
         observation.ended_agents = std::mem::take(&mut self.subagents.ended);
         self.activity = Activity::default();
         self.report_activity(&mut observation);
+        self.settle_at_end(&mut observation);
         crate::redact::observation(self.redactor.as_ref(), &mut observation);
         observation
     }
@@ -258,7 +269,6 @@ impl Normalizer {
     fn top(&mut self, frame: &Frame<'_>) -> Observation {
         self.clear_activity_on_output(&frame.env);
         let mut observation = self.dispatch(frame);
-        self.attach_pending_hooks(&mut observation);
         self.report_activity(&mut observation);
         observation
     }
@@ -334,9 +344,7 @@ impl Normalizer {
         let turn = self.current_turn();
         let mut item = Item::unsupported_event(&format!("notice-{raw_ref}"), &self.session, &turn, &raw_ref);
         item.content = Some(notice_text(label));
-        if !turn.is_empty() {
-            self.unsupported.insert(key, (item.clone(), 1));
-        }
+        self.unsupported.insert(key, (item.clone(), 1));
         records(vec![item])
     }
 
@@ -354,11 +362,11 @@ impl Normalizer {
         [self.items.len(), runs, links, events, self.counters.len()]
     }
 
-    /// The bytes held for later frames: finished hooks, ended subagents and control answers; then
+    /// The bytes held for later frames: what waits for a turn, ended subagents and control answers; then
     /// the nested calls owned by subagent runs.
     #[cfg(test)]
     pub(crate) fn held(&self) -> [usize; 4] {
-        [self.pending_hook_bytes(), self.subagents.resumable_bytes(), self.control_answers.bytes(), self.subagents.owned()]
+        [self.held.bytes(), self.subagents.resumable_bytes(), self.control_answers.bytes(), self.subagents.owned()]
     }
 
     fn metadata(&self, id: &str) -> Option<&Metadata> {
