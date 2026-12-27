@@ -45,7 +45,7 @@ use log::HostLogger;
 use services::appstate::AppState;
 use services::snapshots;
 use services::workspace::{self, WorkspaceHost};
-use services::{accounts, interaction, memory, secrets, ssh, transcript, vault as vault_service, vendor, Core};
+use services::{accounts, database, interaction, memory, secrets, ssh, transcript, vault as vault_service, vendor, Core};
 use state::{HostState, HOST_VERSION};
 use stop::{abandon, close_store, watch_stop, STOP_DEADLINE};
 
@@ -201,6 +201,7 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
     let (transcripts, redactor) = open_transcripts(&store, &vault, &hub, &logger).await?;
     let secrets = secrets::open(&store, &vault, &hub, &logger, transcripts.mask()).map_err(|e| format!("open the secrets: {e}"))?;
     let approvals = open_approvals(&store, &vault, &hub, &logger, &secrets, redactor)?;
+    let database = database::open(&store, &vault, &logger, transcripts.mask());
     let env: Vec<_> = std::env::vars_os().collect();
     let ports = accounts::Ports {
         state: Arc::clone(&state),
@@ -278,10 +279,12 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
         vendors,
         approvals,
         memory,
+        database,
         ssh,
         work_items: TaskTracker::new(),
     });
     let (router, work_items) = services::router(&core, &app_state, &env)?;
+    database::keep_retention(&core.database, &core.vault, &logger, state.stream_end_rx());
     let closed = Arc::clone(&core.workspaces);
     let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)).on_closed(move |id| closed.connection_closed(id)));
     // The vendors stop as the drain starts: a request that waits for one ends with it.
@@ -313,6 +316,10 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
     core.work_items.close();
     if tokio::time::timeout(CLOSE_DEADLINE, core.work_items.wait()).await.is_err() {
         logger.log(LogLevel::Warn, "close the work items: a create is still running");
+    }
+    // A database write a client gave up on goes on by itself, and seals through the vault.
+    if tokio::time::timeout(CLOSE_DEADLINE, core.database.close()).await.is_err() {
+        logger.log(LogLevel::Warn, "close the database connections: a write is still running");
     }
     if let Err(err) = core.secrets.close(CLOSE_DEADLINE).await {
         logger.log(LogLevel::Warn, &format!("close the secrets: {err}"));

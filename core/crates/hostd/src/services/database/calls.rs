@@ -1,0 +1,114 @@
+//! The methods. A request that holds a password or a URL is taken apart first, so that what it
+//! holds is wiped on drop; no request is ever formatted.
+
+use std::sync::Arc;
+
+use fugue_database::{Database, Listing, SaveInput, Secrets};
+use fugue_platform::errcode::{Code, Error};
+use fugue_platform::redact::Secret;
+use fugue_proto::generated::fugue::database::v1 as pb;
+use fugue_rpc::RpcResult;
+
+use super::{refused, wire};
+use crate::errors::rpc_error;
+
+pub(super) struct SaveArgs {
+    connection: Option<pb::DbConnection>,
+    secrets: Secrets,
+    clear_password: bool,
+    clear_key_password: bool,
+    pending_id: String,
+}
+
+pub(super) struct ProvideArgs {
+    id: String,
+    workspace_id: String,
+    secrets: Secrets,
+}
+
+pub(super) fn take_save(req: pb::SaveConnectionRequest) -> SaveArgs {
+    SaveArgs {
+        connection: req.connection.into_option(),
+        secrets: Secrets { password: Secret::new(req.password), key_password: Secret::new(req.key_password) },
+        clear_password: req.clear_password,
+        clear_key_password: req.clear_key_password,
+        pending_id: req.pending_id,
+    }
+}
+
+pub(super) fn take_url(req: pb::ParseConnectionURLRequest) -> Secret<String> {
+    Secret::new(req.url)
+}
+
+pub(super) fn take_provided(req: pb::ProvidePasswordRequest) -> ProvideArgs {
+    ProvideArgs {
+        id: req.id,
+        workspace_id: req.workspace_id,
+        secrets: Secrets { password: Secret::new(req.password), key_password: Secret::new(req.key_password) },
+    }
+}
+
+pub(super) async fn list(db: Arc<Database>, req: pb::ListConnectionsRequest) -> RpcResult<pb::ListConnectionsResponse> {
+    let listing = db.list(&req.workspace_id).await.map_err(refused("list database connections"))?;
+    let (connections, details_withheld) = match listing {
+        Listing::Full(all) => (all.iter().map(wire::listed).collect(), false),
+        Listing::Withheld(all) => (all.iter().map(wire::summary).collect(), true),
+    };
+    Ok(pb::ListConnectionsResponse { connections, details_withheld, ..Default::default() })
+}
+
+pub(super) async fn get(db: Arc<Database>, req: pb::GetConnectionRequest) -> RpcResult<pb::GetConnectionResponse> {
+    let found = db.get(&req.id, &req.workspace_id).await.map_err(refused("get database connection"))?;
+    Ok(pb::GetConnectionResponse { connection: wire::connection(&found).into(), ..Default::default() })
+}
+
+pub(super) async fn save(db: Arc<Database>, args: SaveArgs) -> RpcResult<pb::SaveConnectionResponse> {
+    let given = args.connection.ok_or_else(|| rpc_error(&Error::new(Code::InvalidArgument, "connection is required")))?;
+    let input = SaveInput {
+        draft: wire::draft(given)?,
+        secrets: args.secrets,
+        clear_password: args.clear_password,
+        clear_key_password: args.clear_key_password,
+        pending_id: args.pending_id,
+    };
+    let saved = db.save(input).await.map_err(refused("save database connection"))?;
+    Ok(pb::SaveConnectionResponse { connection: wire::connection(&saved).into(), ..Default::default() })
+}
+
+pub(super) async fn delete(db: Arc<Database>, req: pb::DeleteConnectionRequest) -> RpcResult<pb::DeleteConnectionResponse> {
+    db.delete(req.id, req.workspace_id).await.map_err(refused("delete database connection"))?;
+    Ok(pb::DeleteConnectionResponse::default())
+}
+
+pub(super) async fn duplicate(db: Arc<Database>, req: pb::DuplicateConnectionRequest) -> RpcResult<pb::DuplicateConnectionResponse> {
+    let copy = db.duplicate(req.id, req.workspace_id, req.name).await.map_err(refused("duplicate database connection"))?;
+    Ok(pb::DuplicateConnectionResponse { connection: wire::connection(&copy).into(), ..Default::default() })
+}
+
+pub(super) async fn parse_url(db: Arc<Database>, url: Secret<String>) -> RpcResult<pb::ParseConnectionURLResponse> {
+    let found = db.parse_url(url.reveal()).await.map_err(refused("parse database url"))?;
+    Ok(pb::ParseConnectionURLResponse {
+        connection: wire::parsed(&found.draft).into(),
+        password_present: found.password_present,
+        pending_id: found.pending_id,
+        ..Default::default()
+    })
+}
+
+pub(super) async fn provide_password(db: Arc<Database>, args: ProvideArgs) -> RpcResult<pb::ProvidePasswordResponse> {
+    let ProvideArgs { id, workspace_id, secrets } = args;
+    db.provide_secret(&id, &workspace_id, secrets).await.map_err(refused("provide database password"))?;
+    Ok(pb::ProvidePasswordResponse::default())
+}
+
+pub(super) async fn list_history(db: Arc<Database>, req: pb::ListHistoryRequest) -> RpcResult<pb::ListHistoryResponse> {
+    let limit = usize::try_from(req.limit).unwrap_or(usize::MAX);
+    let found = db.list_history(&req.connection_id, &req.workspace_id, &req.search, limit).await;
+    let entries = found.map_err(refused("list database history"))?.into_iter().map(wire::entry).collect();
+    Ok(pb::ListHistoryResponse { entries, ..Default::default() })
+}
+
+pub(super) async fn clear_history(db: Arc<Database>, req: pb::ClearHistoryRequest) -> RpcResult<pb::ClearHistoryResponse> {
+    let cleared = db.clear_history(&req.connection_id, &req.workspace_id).await.map_err(refused("clear database history"))?;
+    Ok(pb::ClearHistoryResponse { cleared: i64::try_from(cleared).unwrap_or(i64::MAX), ..Default::default() })
+}

@@ -1,0 +1,179 @@
+//! The database connections as a client reaches them.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use fugue_proto::generated::fugue::database::v1 as pb;
+use fugue_proto::generated::fugue::host::v1 as hostpb;
+use fugue_proto::generated::fugue::vault::v1 as vaultpb;
+use fugue_rpc::{encode_message, CallError};
+use fugue_storage::{db_error, Store};
+
+use super::{Client, Host, Setup, DEADLINE};
+
+/// What must be found nowhere but in the store, sealed.
+const CANARY: &str = "canary-db-password-41c7";
+
+/// One call of the service, answered as `$response`.
+macro_rules! call {
+    ($client:expr, $method:literal, $request:expr, $response:ident) => {{
+        let procedure = concat!("/fugue.database.v1.DatabaseService/", $method);
+        let answer: Result<pb::$response, CallError> = $client.0.unary(procedure, $request, Some(DEADLINE)).await;
+        answer
+    }};
+}
+
+fn connection(name: &str) -> pb::DbConnection {
+    pb::DbConnection {
+        name: name.to_owned(),
+        engine: pb::DbEngine::DB_ENGINE_POSTGRES.into(),
+        host: "db.example".to_owned(),
+        user: "app".to_owned(),
+        env_label: "prod".to_owned(),
+        auth: pb::DbAuth::DB_AUTH_USER_PASSWORD.into(),
+        save_mode: pb::DbSaveMode::DB_SAVE_MODE_FOREVER.into(),
+        scope_kind: pb::DbScopeKind::DB_SCOPE_KIND_GLOBAL.into(),
+        ..Default::default()
+    }
+}
+
+fn save(connection: pb::DbConnection, password: &str) -> pb::SaveConnectionRequest {
+    pb::SaveConnectionRequest { connection: connection.into(), password: password.as_bytes().to_vec(), ..Default::default() }
+}
+
+fn refusal<T>(result: Result<T, CallError>) -> (&'static str, String) {
+    let error = result.err().unwrap();
+    (error.code, error.host_message.unwrap_or_default())
+}
+
+async fn saved(client: &Client, request: pb::SaveConnectionRequest) -> Result<pb::DbConnection, CallError> {
+    let response = call!(client, "SaveConnection", request, SaveConnectionResponse)?;
+    Ok(response.connection.into_option().unwrap())
+}
+
+async fn list(client: &Client) -> pb::ListConnectionsResponse {
+    call!(client, "ListConnections", pb::ListConnectionsRequest::default(), ListConnectionsResponse).unwrap()
+}
+
+async fn started() -> (Host, Client) {
+    let host = Host::start(Setup { keyring: true, ..Default::default() }).await;
+    let app = host.app().await;
+    host.unlock(&app).await;
+    (host, app)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_app_is_served() {
+    let (host, app) = started().await;
+    for kind in [hostpb::ClientKind::CLIENT_KIND_CLI, hostpb::ClientKind::CLIENT_KIND_TUI, hostpb::ClientKind::CLIENT_KIND_APP_BACKGROUND] {
+        let other = host.client(kind).await;
+        // A request without a connection: the caller is refused before it is looked at.
+        for refused in [
+            refusal(call!(other, "SaveConnection", pb::SaveConnectionRequest::default(), SaveConnectionResponse)),
+            refusal(call!(other, "ListConnections", pb::ListConnectionsRequest::default(), ListConnectionsResponse)),
+            refusal(call!(other, "ParseConnectionURL", pb::ParseConnectionURLRequest::default(), ParseConnectionURLResponse)),
+        ] {
+            assert_eq!(refused.0, "permission_denied", "{kind:?}: {}", refused.1);
+        }
+    }
+    let empty = call!(app, "SaveConnection", pb::SaveConnectionRequest::default(), SaveConnectionResponse);
+    assert_eq!(refusal(empty).0, "invalid_argument");
+    // What a later part serves is not there.
+    let later = call!(app, "ListDatabases", pb::ListDatabasesRequest::default(), ListDatabasesResponse);
+    assert_eq!(refusal(later).0, "unimplemented");
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_password_is_in_no_answer_error_or_log() {
+    let (host, app) = started().await;
+    let mut seen = Vec::new();
+    let mut answer = |bytes: Vec<u8>| seen.extend(bytes);
+
+    let first = saved(&app, save(connection("shop"), CANARY)).await.unwrap();
+    assert!(first.has_password && first.prod_like);
+    assert_eq!((first.port, first.warn_before_prod_writes), (5432, Some(true)));
+    assert_eq!(first.ssl.mode.as_known(), Some(pb::DbSslMode::DB_SSL_MODE_REQUIRE));
+    answer(encode_message(&first));
+    let url = format!("mysql://app:{CANARY}@10.0.0.5:3307/shop");
+    let request = pb::ParseConnectionURLRequest { url, ..Default::default() };
+    let parsed = call!(app, "ParseConnectionURL", request, ParseConnectionURLResponse).unwrap();
+    assert!(parsed.password_present && !parsed.pending_id.is_empty());
+    assert_eq!((parsed.connection.port, parsed.connection.created_at.seconds), (3307, -62_135_596_800));
+    answer(encode_message(&parsed));
+    let elsewhere = pb::SaveConnectionRequest { pending_id: parsed.pending_id.clone(), ..save(connection("moved"), "") };
+    let refused = refusal(saved(&app, elsewhere).await);
+    assert_eq!(refused.0, "invalid_argument", "{}", refused.1);
+    answer(refused.1.into_bytes());
+    for url in [format!("postgres://u:{CANARY}@h h/x"), format!("redis://u:{CANARY}@h/x")] {
+        let request = pb::ParseConnectionURLRequest { url, ..Default::default() };
+        let refused = refusal(call!(app, "ParseConnectionURL", request, ParseConnectionURLResponse));
+        assert_eq!(refused, ("invalid_argument", "parse database url".to_owned()));
+    }
+    let duplicate = pb::DuplicateConnectionRequest { id: first.id.clone(), ..Default::default() };
+    let copy = call!(app, "DuplicateConnection", duplicate, DuplicateConnectionResponse).unwrap();
+    assert!(!copy.connection.has_password);
+    let listed = list(&app).await;
+    assert_eq!((listed.connections.len(), listed.details_withheld), (2, false));
+    answer(encode_message(&listed));
+
+    let never = pb::DbConnection { save_mode: pb::DbSaveMode::DB_SAVE_MODE_NEVER.into(), ..connection("asked") };
+    let never = saved(&app, save(never, "")).await.unwrap();
+    let provide = |id: &str| pb::ProvidePasswordRequest { id: id.to_owned(), password: CANARY.into(), ..Default::default() };
+    call!(app, "ProvidePassword", provide(&never.id), ProvidePasswordResponse).unwrap();
+    let refused = refusal(call!(app, "ProvidePassword", provide(&first.id), ProvidePasswordResponse));
+    assert_eq!(refused, ("invalid_argument", "provide database password".to_owned()));
+
+    app.lock(vaultpb::LockRequest::default()).await.unwrap();
+    let locked = list(&app).await;
+    assert!(locked.details_withheld);
+    assert!(locked.connections.iter().all(|c| !c.name.is_empty() && c.host.is_empty() && c.user.is_empty()));
+    let refused = refusal(saved(&app, save(connection("late"), CANARY)).await);
+    assert_eq!(refused.0, "failed_precondition");
+    answer(refused.1.into_bytes());
+
+    answer(host.log().into_bytes());
+    assert!(!String::from_utf8_lossy(&seen).contains(CANARY));
+    host.stop().await;
+}
+
+async fn entries(store: &Store) -> i64 {
+    let count = store
+        .call(|conn| conn.query_row("SELECT COUNT(*) FROM database_history", [], |r| r.get::<_, i64>(0)).map_err(|e| db_error("count", e)));
+    count.await.unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn history_is_listed_cleared_and_pruned_at_an_unlock() {
+    let (host, app) = started().await;
+    let first = saved(&app, save(connection("shop"), "")).await.unwrap();
+    let listing = || pb::ListHistoryRequest { connection_id: first.id.clone(), ..Default::default() };
+    let listed = call!(app, "ListHistory", listing(), ListHistoryResponse).unwrap();
+    assert!(listed.entries.is_empty());
+    app.lock(vaultpb::LockRequest::default()).await.unwrap();
+
+    // An entry older than the retention, as another host left it.
+    let id = first.id.clone();
+    let insert = host.core.store.call(move |conn| {
+        conn.execute("INSERT INTO database_history VALUES ('old', ?1, 1000, 'v1', x'00')", [id]).map_err(|e| db_error("insert", e))
+    });
+    insert.await.unwrap();
+    host.unlock(&app).await;
+    let store = Arc::clone(&host.core.store);
+    let pruned = tokio::time::timeout(DEADLINE, async {
+        while entries(&store).await != 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    });
+    assert!(pruned.await.is_ok(), "the old entry was not pruned");
+
+    let clear = pb::ClearHistoryRequest { connection_id: first.id.clone(), ..Default::default() };
+    let cleared = call!(app, "ClearHistory", clear, ClearHistoryResponse).unwrap();
+    assert_eq!(cleared.cleared, 0);
+    let delete = pb::DeleteConnectionRequest { id: first.id.clone(), ..Default::default() };
+    call!(app, "DeleteConnection", delete, DeleteConnectionResponse).unwrap();
+    let get = pb::GetConnectionRequest { id: first.id, ..Default::default() };
+    let gone = refusal(call!(app, "GetConnection", get, GetConnectionResponse));
+    assert_eq!(gone, ("not_found", "get database connection".to_owned()));
+    host.stop().await;
+}

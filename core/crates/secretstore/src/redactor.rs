@@ -139,7 +139,8 @@ impl Redactor {
     }
 
     /// Masks a one-time value, such as a typed secret answer, from this call on, whatever the
-    /// vault's state. It is dropped the next time the vault goes from unlocked to locked.
+    /// vault's state. It is dropped the next time the vault goes from unlocked to locked, or when
+    /// [`MAX_EPHEMERAL`] other values came after its last call.
     pub fn add_ephemeral(&self, value: Secret<Vec<u8>>) {
         if value.reveal().len() < KNOWN_VALUE_MIN_BYTES {
             return;
@@ -147,6 +148,14 @@ impl Redactor {
         let _one = self.adding.lock().unwrap_or_else(PoisonError::into_inner);
         let (values, drops) = {
             let mut held = self.shared.held();
+            // An equal value is in the detector already: it becomes the newest and takes no second
+            // place. `adding` is held, so no build of it is under way, and a lock empties the list.
+            if let Some(at) = held.ephemeral.iter().position(|known| known.value.reveal() == value.reveal()) {
+                if let Some(known) = held.ephemeral.remove(at) {
+                    held.ephemeral.push_back(known);
+                }
+                return;
+            }
             if held.ephemeral.len() >= MAX_EPHEMERAL {
                 held.ephemeral.pop_front();
             }

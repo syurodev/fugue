@@ -1057,12 +1057,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "fugue-database"
+version = "0.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "fugue-environments",
+ "fugue-platform",
+ "fugue-secrets",
+ "fugue-secretstore",
+ "fugue-sqlclassify",
+ "fugue-storage",
+ "fugue-urlpolicy",
+ "fugue-vault",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "unicode-general-category",
+ "zeroize",
+]
+
+[[package]]
+name = "fugue-environments"
+version = "0.0.0"
+dependencies = [
+ "fugue-platform",
+]
+
+[[package]]
 name = "fugue-hostd"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
  "fugue-approvalcard",
  "fugue-claude",
+ "fugue-database",
  "fugue-interaction",
  "fugue-login",
  "fugue-memory",

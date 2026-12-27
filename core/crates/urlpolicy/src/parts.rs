@@ -23,3 +23,9 @@ pub fn url_parts(raw: &str) -> Option<UrlParts> {
     let (hostname, port) = (parsed.hostname().to_vec(), parsed.port().to_vec());
     Some(UrlParts { scheme: parsed.scheme, host: parsed.host, hostname, port, path: parsed.path })
 }
+
+/// The user information and the query of `raw` as written, neither decoded. Use it only with a
+/// URL [`url_parts`] reads; [`crate::path_unescape`] decodes a part of them.
+pub fn url_user_and_query(raw: &str) -> (Option<&str>, &str) {
+    go_url::user_and_query(raw)
+}

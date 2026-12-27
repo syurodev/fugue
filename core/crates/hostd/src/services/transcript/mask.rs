@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use fugue_platform::errcode::Error;
 use fugue_platform::redact::Secret;
@@ -11,6 +11,14 @@ use fugue_transcript::Redactor;
 use fugue_vault::{Snapshot, State, Vault};
 use futures::future::BoxFuture;
 use futures::FutureExt;
+
+/// What another module holds in memory only and has given to the mask.
+/// The function takes how many are wanted, so that no more of them are copied.
+pub(crate) type HeldValues = Box<dyn Fn(usize) -> Vec<Secret<Vec<u8>>> + Send + Sync>;
+
+/// How many held values are given again, which leaves the rest of the 256 places of the one-time
+/// values to the ones typed once.
+const MAX_HELD_AGAIN: usize = 192;
 
 /// A redactor whose values can change: what was redacted under an older generation is stale.
 pub(crate) trait Masker: Redactor + Send + Sync {
@@ -27,6 +35,14 @@ pub(crate) trait Masker: Redactor + Send + Sync {
     fn reread(&self) -> BoxFuture<'_, Result<(), Error>> {
         async { Ok(()) }.boxed()
     }
+
+    /// Masks a value held in memory only from this call on, until the vault locks. It takes a
+    /// while: call it on a blocking thread.
+    fn mask_once(&self, _value: Secret<Vec<u8>>) {}
+
+    /// Values that have to stay masked while their module holds them: they are given again before
+    /// every value added here, so that none is pushed out. Only the first call counts.
+    fn keep_masked(&self, _held: HeldValues) {}
 
     /// The second mask over a string that the projection built from masked text, which may have
     /// decoded an escape (ADR 0010).
@@ -70,6 +86,10 @@ pub(crate) struct Protected {
     /// Counts those reads: what was withheld before one is stale after it.
     reads: AtomicU64,
     reading: tokio::sync::Mutex<()>,
+    held: OnceLock<HeldValues>,
+    /// One [`Protected::add_once`] at a time: none waits behind another's build between its look at
+    /// the vault and the value it gives.
+    giving: Mutex<()>,
 }
 
 impl Protected {
@@ -81,13 +101,33 @@ impl Protected {
             read_in: Mutex::default(),
             reads: AtomicU64::new(0),
             reading: tokio::sync::Mutex::default(),
+            held: OnceLock::new(),
+            giving: Mutex::default(),
         }
     }
 
     /// Masks a value typed once, such as a secret answer, from this call on until the vault
     /// locks. Building the detector takes a while: call it on a blocking thread.
+    ///
+    /// What another module holds is given again first, and only under the unlock it was copied in.
+    /// A lock that lands between that look at the vault and the next line can still leave that one
+    /// value in the mask until the lock after it. There it is only hidden from texts.
     pub(crate) fn add_once(&self, value: Secret<Vec<u8>>) {
+        let _one = self.giving.lock().unwrap_or_else(PoisonError::into_inner);
+        let epoch = self.vault.snapshot();
+        // What is held becomes the newest first, so that this value pushes none of it out.
+        for held in self.held.get().map(|held| held(MAX_HELD_AGAIN)).unwrap_or_default() {
+            if epoch.state != State::Unlocked || self.vault.snapshot() != epoch {
+                break;
+            }
+            self.values.add_ephemeral(held);
+        }
         self.values.add_ephemeral(value);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_giving(&self) -> bool {
+        self.giving.try_lock().is_err()
     }
 
     /// Whether the values of `now` are masked. A locked vault has none to mask.
@@ -147,6 +187,14 @@ impl Redactor for Protected {
 }
 
 impl Masker for Protected {
+    fn mask_once(&self, value: Secret<Vec<u8>>) {
+        self.add_once(value);
+    }
+
+    fn keep_masked(&self, held: HeldValues) {
+        let _ = self.held.set(held);
+    }
+
     fn generation(&self) -> u64 {
         self.values.generation().wrapping_add(self.reads.load(Ordering::Acquire))
     }
