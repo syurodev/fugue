@@ -20,7 +20,17 @@ use crate::services::vendor::{AnswerGate, Asking, Decided};
 const COMMAND: &str = "rm -r ./scratch-of-the-test";
 
 pub(super) fn open(data: &Data, hub: &Arc<EventHub>, logger: &Arc<HostLogger>, redactor: Arc<Protected>) -> Arc<Approvals> {
-    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    open_at(data, hub, logger, redactor, Arc::new(SystemClock))
+}
+
+/// [`open`] with a clock of the test's.
+pub(super) fn open_at(
+    data: &Data,
+    hub: &Arc<EventHub>,
+    logger: &Arc<HostLogger>,
+    redactor: Arc<Protected>,
+    clock: Arc<dyn Clock>,
+) -> Arc<Approvals> {
     let ids: Arc<dyn IdGenerator> = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
     let values = SecretStore::new(Arc::clone(&data.store), data.vault.clone(), Arc::clone(&clock), Arc::clone(&ids));
     let saved = SecretStore::new(Arc::clone(&data.store), data.vault.clone(), Arc::clone(&clock), Arc::clone(&ids));

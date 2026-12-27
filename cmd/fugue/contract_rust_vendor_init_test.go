@@ -153,9 +153,14 @@ func (h *contractHost) releaseInit(client vendorsv1connect.VendorServiceClient) 
 		f, err := os.OpenFile(filepath.Clean(pipe), os.O_WRONLY|syscall.O_NONBLOCK, 0)
 		return err == nil && f.Close() == nil
 	})
-	testutil.Poll(h.t, "the session to be resumable", func() bool {
+	// Both hosts store the mode of the init line after its handle.
+	testutil.Poll(h.t, "the session to be resumable and to have its mode", func() bool {
 		h.bounded()
 		res, err := client.ListSessions(h.context(), connect.NewRequest(&vendorsv1.ListSessionsRequest{}))
-		return err == nil && len(res.Msg.GetSessions()) == 1 && res.Msg.GetSessions()[0].GetResumable()
+		if err != nil || len(res.Msg.GetSessions()) != 1 {
+			return false
+		}
+		session := res.Msg.GetSessions()[0]
+		return session.GetResumable() && session.GetPermissionMode() != ""
 	})
 }

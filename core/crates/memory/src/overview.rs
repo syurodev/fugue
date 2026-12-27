@@ -72,14 +72,29 @@ impl Memory {
     pub async fn overview(&self, workspace_id: &str) -> Result<Overview, Failure> {
         require(&[workspace_id], "workspace_id is required")?;
         let filter = ListFilter { workspace_id: workspace_id.to_owned(), validity: Some(Validity::Valid), ..ListFilter::default() };
-        let packed = self.db(move |_, conn| Ok(pack(rows(conn, &filter)?, OVERVIEW_BUDGET_BYTES))).await?;
+        let mut read = self.db(move |_, conn| rows(conn, &filter)).await?;
+        // Masked before they are fitted: which fit must not tell how long a protected value is.
+        let memory = self.clone();
+        let packed = blocking(move || {
+            read.iter_mut().for_each(|row| memory.mask_row(row));
+            pack(read, OVERVIEW_BUDGET_BYTES)
+        })
+        .await?;
         let anchored = packed.pinned.iter().chain(&packed.others).any(|row| !row.anchors.is_empty());
         let mut files = self.open_if(anchored, workspace_id).await;
-        // Only the entries that are shown have their files read.
-        blocking(move || Overview {
-            blocks: packed.pinned.into_iter().map(|row| block(files.entry(row))).collect(),
-            lines: packed.others.into_iter().map(|row| line(files.entry(row))).collect(),
-            omitted: packed.omitted,
+        // Only the entries that are shown have their files read, and then their anchors masked.
+        let memory = self.clone();
+        blocking(move || {
+            let mut shown = |row| {
+                let mut entry = files.entry(row);
+                memory.mask_entry(&mut entry);
+                entry
+            };
+            Overview {
+                blocks: packed.pinned.into_iter().map(|row| block(shown(row))).collect(),
+                lines: packed.others.into_iter().map(|row| line(shown(row))).collect(),
+                omitted: packed.omitted,
+            }
         })
         .await
     }

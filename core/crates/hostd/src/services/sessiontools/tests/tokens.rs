@@ -33,7 +33,7 @@ fn typed(text: &str) -> Secret<String> {
 #[test]
 fn a_token_holds_the_whole_entropy_and_only_its_sha256_is_kept() {
     let tokens = SessionTokens::new(Arc::new(Counting));
-    let (token, _grant) = tokens.mint("s", "assistant").unwrap();
+    let (token, _grant) = tokens.mint("s", "assistant", "w").unwrap();
     let all: String = (0u8..32).map(|byte| format!("{byte:02x}")).collect();
     assert_eq!(token.reveal(), &all);
     assert_eq!(tokens.state().entries[0].hash, <Hash>::from(Sha256::digest(all.as_bytes())));
@@ -45,8 +45,8 @@ fn a_token_holds_the_whole_entropy_and_only_its_sha256_is_kept() {
 #[test]
 fn only_the_very_token_is_accepted() {
     let tokens = tokens();
-    let (first, _first) = tokens.mint("s-1", "assistant").unwrap();
-    let (second, _second) = tokens.mint("s-2", "member").unwrap();
+    let (first, _first) = tokens.mint("s-1", "assistant", "w").unwrap();
+    let (second, _second) = tokens.mint("s-2", "member", "w").unwrap();
     let of_first = tokens.verify(&first).unwrap();
     let of_second = tokens.verify(&second).unwrap();
     assert_eq!((of_first.session_id.as_str(), of_first.role.as_str()), ("s-1", "assistant"));
@@ -73,8 +73,8 @@ fn the_comparison_looks_at_every_byte() {
 #[test]
 fn a_dropped_or_revoked_grant_ends_the_token_of_its_run_alone() {
     let tokens = tokens();
-    let (old, old_grant) = tokens.mint("s", "assistant").unwrap();
-    let (new, new_grant) = tokens.mint("s", "assistant").unwrap();
+    let (old, old_grant) = tokens.mint("s", "assistant", "w").unwrap();
+    let (new, new_grant) = tokens.mint("s", "assistant", "w").unwrap();
     let old_binding = tokens.verify(&old).unwrap();
     let binding = tokens.verify(&new).unwrap();
     drop(old_grant);
@@ -89,20 +89,20 @@ fn a_dropped_or_revoked_grant_ends_the_token_of_its_run_alone() {
 #[test]
 fn a_closed_session_and_a_stopped_host_leave_no_token() {
     let tokens = tokens();
-    let (closed, _closed) = tokens.mint("s-1", "assistant").unwrap();
-    let (kept, _kept) = tokens.mint("s-2", "assistant").unwrap();
+    let (closed, _closed) = tokens.mint("s-1", "assistant", "w").unwrap();
+    let (kept, _kept) = tokens.mint("s-2", "assistant", "w").unwrap();
     tokens.revoke_session("s-1");
     assert_eq!(tokens.verify(&closed), None);
     assert!(tokens.verify(&kept).is_some());
     tokens.revoke_all();
     assert_eq!(tokens.verify(&kept), None);
-    let (late, _late) = tokens.mint("s-3", "assistant").unwrap();
+    let (late, _late) = tokens.mint("s-3", "assistant", "w").unwrap();
     assert_eq!(tokens.verify(&late), None, "a token minted while the host stops works");
 }
 
 #[test]
 fn a_random_source_that_fails_mints_nothing() {
     let tokens = SessionTokens::new(Arc::new(Failing));
-    assert!(tokens.mint("s", "assistant").is_err());
+    assert!(tokens.mint("s", "assistant", "w").is_err());
     assert!(tokens.state().entries.is_empty());
 }

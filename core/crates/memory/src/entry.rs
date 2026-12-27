@@ -10,7 +10,7 @@ use crate::time::Time;
 macro_rules! words {
     ($(#[$doc:meta])* $name:ident { $($variant:ident = $word:literal),+ $(,)? }) => {
         $(#[$doc])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         pub enum $name { $(#[doc = $word] $variant),+ }
 
         impl $name {
@@ -66,7 +66,7 @@ pub struct AnchorInput {
 }
 
 /// A stored anchor with the SHA-256 of the file when it was written.
-#[derive(Clone, PartialEq, Eq, Default)]
+#[derive(Clone, PartialEq, Eq, Default, Hash)]
 pub struct Anchor {
     /// The workspace root.
     pub root_name: String,
@@ -86,7 +86,7 @@ pub struct AnchorStatus {
 }
 
 /// Who made the latest write.
-#[derive(Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Default, Hash, Serialize, Deserialize)]
 pub struct Provenance {
     /// The kind of caller.
     #[serde(default, skip_serializing_if = "String::is_empty")]

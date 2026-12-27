@@ -208,6 +208,10 @@ impl Actor {
             self.release(release).await;
             return Ok(Err(held));
         }
+        // Before the vendor has it, so that no call it makes in answer comes first.
+        if input.origin == InputOrigin::User {
+            self.live.user_spoke();
+        }
         let session = Arc::clone(&self.live.session);
         let sent = within_limit(&self.live, session.send(input)).await?;
         Ok(sent.map_err(|err| {

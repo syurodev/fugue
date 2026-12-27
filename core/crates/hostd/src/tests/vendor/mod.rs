@@ -28,8 +28,14 @@ mod peers;
 mod real_cli;
 mod resume;
 mod served;
+mod session_checks;
 mod session_close;
+mod session_confirm;
 mod session_end;
+mod session_fakes;
+mod session_limits;
+mod session_memory;
+mod session_reads;
 mod session_tools;
 mod snapshots;
 mod spaces;
@@ -42,7 +48,7 @@ mod turns;
 use std::fs;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -130,6 +136,7 @@ struct Host {
     transcripts: Arc<Transcripts>,
     hub: Arc<EventHub>,
     service: Arc<VendorSessions>,
+    logger: Arc<HostLogger>,
     /// Set for a host that serves approvals; the others refuse every request.
     approvals: Option<Arc<Approvals>>,
     /// Its hub, and those of the dead hosts before it: the actor of a crashed one must find its
@@ -211,7 +218,7 @@ impl Host {
         };
         let service = VendorSessions::open(ports).await.unwrap();
         let forgotten = vec![Forgotten(Arc::clone(&hub))];
-        Self { data, vendor, snapshots, accounts, processes, transcripts, hub, service, approvals, forgotten }
+        Self { data, vendor, snapshots, accounts, processes, transcripts, hub, service, logger, approvals, forgotten }
     }
 
     /// The host goes without a word, as after a crash, and another one starts over its data.
