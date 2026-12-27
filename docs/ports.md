@@ -756,8 +756,9 @@ Differences from the Go host:
   nothing is sent, the answer is `vendor.session_state` with the user message "The session was busy, so nothing was sent to
   the vendor. Try again.", and the same `command_id` may be sent again. `StopSessionTask` and `BackgroundSessionTask` do not
   wait in a line.
-  The GPUI client shows that user message, as it does for every `vendor.session_state` refusal of a write that has one
-  (FUG-666); a `deadline_exceeded` keeps its own words, "It may still apply".
+  The GPUI client shows that user message, as it does for a `vendor.session_state` refusal of a send, steer, queued
+  prompt, resume, close or change of mode, model or effort that has one (FUG-666), not yet for the first send inside a
+  start; a `deadline_exceeded` keeps its own words, "It may still apply".
 - `CancelSessionQueued` does not wait for the actor, as an interrupt does not. During a send it stops the turn the vendor is
   taking the message for, or keeps back a message the vendor does not have yet. No steer goes into the turn it stops,
   also after a cancel that failed once the interrupt may have been written.

@@ -308,7 +308,8 @@ impl ComposerState {
                 effect.clear = Some((draft_key.to_owned(), held.text.clone()));
                 effect.select = shown.then(|| session_id.clone());
                 let files = self.files.remove(draft_key).unwrap_or_default().settled();
-                effect.handoff = Some(Handoff { session_id, text: held.text, error: self.error.take(), retry: self.retry.take(), files });
+                effect.handoff =
+                    Some(Handoff { session_id, text: held.text, error: self.error.take(), said: None, retry: self.retry.take(), files });
             }
         }
         effect

@@ -251,7 +251,7 @@ fn reply(updates: &Updates, update: ComposerUpdate) {
     updates.send(Update::Composer(update));
 }
 
-/// The host's own sentence for a refused write (resume, close, send, steer, or a change of mode, model or effort), sent just before the write's answer so the store has it when the
+/// The host's own sentence for a refused write (resume, close, send, steer, queued prompt, or a change of mode, model or effort), sent just before the write's answer so the store has it when the
 /// failure is applied. Nothing is sent when the host gave none (the client then words the code).
 pub(crate) fn refusal_line<T>(updates: &Updates, session_id: &str, result: &Result<T, LinkError>) {
     if let Err(LinkError::Refused(host)) = result {
@@ -307,8 +307,9 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
                 reply(&updates, ComposerUpdate::Written { op: Write::Steer, session_id, result: result.map_err(failed) });
             }
             ComposerCommand::QueuePrompt { command_id, session_id, text, files } => {
-                let result = client.queue_prompt(&command_id, &session_id, text, files).await.map_err(failed);
-                reply(&updates, ComposerUpdate::Written { op: Write::QueuePrompt, session_id, result });
+                let result = client.queue_prompt(&command_id, &session_id, text, files).await;
+                refusal_line(&updates, &session_id, &result);
+                reply(&updates, ComposerUpdate::Written { op: Write::QueuePrompt, session_id, result: result.map_err(failed) });
             }
             ComposerCommand::CancelPrompts { command_id, session_id, prompt_id } => {
                 let result = client.cancel_queued_prompts(&command_id, &session_id, &prompt_id).await.map_err(failed);
@@ -365,6 +366,10 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
         }
     });
 }
+
+#[cfg(test)]
+#[path = "composer_link_refusal_tests.rs"]
+mod refusal_tests;
 
 #[cfg(test)]
 #[path = "composer_link_tests.rs"]

@@ -138,6 +138,30 @@ fn a_refused_send_says_the_hosts_reason_and_the_draft_outlives_the_resume() {
 }
 
 #[test]
+fn the_hosts_reason_goes_with_its_failure_to_the_next_composer_of_the_session() {
+    let quiet = || {
+        let mut session = info("detached", "");
+        session.resumable = true;
+        open_with(SessionComposer { stopped: true, enter: Enter::Send, notice: Some(notice(true)), session, ..host() })
+    };
+    let refused = |line: Option<&str>| {
+        let mut c = quiet();
+        assert!(c.submit("keep this", "c1").is_some());
+        if let Some(line) = line {
+            c.on_line("s1", line.into());
+        }
+        c.on_written(Op::Send, "s1", Err(failure("vendor.session_state")));
+        c.take_handoff("s1", "keep this".into()).unwrap_or_else(|| panic!("a failure is handed on"))
+    };
+    let mut next = quiet();
+    next.adopt(refused(Some("Press Resume to continue this session.")));
+    assert_eq!(next.failure_line(None), Some("Press Resume to continue this session."));
+    // A failure handed on without one does not get the earlier failure's words.
+    next.adopt(refused(None));
+    assert!(next.failure_line(None).is_some_and(|line| line.contains("cannot take that now")));
+}
+
+#[test]
 fn a_failed_resume_on_a_quiet_stop_still_has_its_failure_to_draw() {
     let mut c = stopped("closed", true, false);
     assert!(c.stopped_notice().is_none());
