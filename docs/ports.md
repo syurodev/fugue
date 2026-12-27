@@ -1866,8 +1866,10 @@ Stricter than the Go host, or different:
 - `ssl` takes a flag or a mode word, `sslmode=no-verify` is `require`, spaces around a value are dropped, and
   `requireSSL=false` turns nothing off.
 - In a MySQL URL `tls` is read as go-sql-driver documents it: `true` checks the certificate and the host name,
-  so it is `verify-full` whatever mode is said beside it; `skip-verify` and `preferred` are `require`; the name
-  of a registered TLS config is refused. Go ignores `tls`. In any other URL `tls=true` is `require`.
+  so it is `verify-full` whatever other mode is said beside it; `skip-verify` and `preferred` are `require`, or
+  the stricter mode said beside them (`tls=skip-verify&sslmode=verify-full` is `verify-full`). Beside
+  `sslmode=disable` all three are refused, as every flag that says yes is. The name of a registered TLS config
+  is refused. Go ignores `tls`. In any other URL `tls=true` is `require`.
 - In a `jdbc:postgresql:` URL `ssl`, `ssl=` and `ssl=true` without an `sslmode` are `verify-full`, as pgjdbc
   documents them; Go reads `require`. `ssl=false` there is `disable`, as in Go: the text says no TLS, although
   pgjdbc takes it for not set.
@@ -1880,8 +1882,12 @@ Stricter than the Go host, or different:
   has no TLS and drops the path, as in Go; one that also takes the password of the URL is then refused.
 - A secret is given only for the endpoint the caller's record names: the record is read again under the
   lock of the writes, and one that moved refuses.
-- An update checks the whole request before it changes anything. After a real failure past the drop of the
-  old secrets (disk, vault lock) the record has already moved, without a password.
+- An update checks the whole request before it changes the record or a secret. The password of a parsed URL is
+  taken before that, after the lengths of the request's secrets are checked: a save that is refused later has
+  used it up.
+- After a real failure past the drop of the old secrets (disk, vault lock) the record has already moved,
+  without a password. Where it had no stored secret, it still names the old endpoint, and what was held in
+  memory for it is gone.
 - A closed service takes no write and no new secret.
 - A damaged record is listed with `prod_like` true. The contract has no field that marks it as damaged.
 - The expiry timer counts monotonic time, which stands still while the machine sleeps, so a secret nobody

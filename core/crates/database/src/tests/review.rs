@@ -13,7 +13,8 @@ use super::guards::{password_of, stored, waits, with_key};
 use super::history::ran;
 use super::{code, draft, draft_of, secret, Fixture, CANARY};
 use crate::memory::{Memory, Pending, Slot};
-use crate::{Connection, Draft, SaveInput, SaveMode, Secrets};
+use crate::purge::Purger;
+use crate::{Connection, Draft, SaveInput, SaveMode, Secrets, MAX_SECRET_BYTES};
 
 async fn key_of(f: &Fixture, id: &str) -> Option<Vec<u8>> {
     let (c, _) = f.db.load(id, "").await.unwrap();
@@ -168,4 +169,64 @@ fn an_expiry_is_judged_by_a_time_read_under_the_lock() {
     let _ = probe.memory.take_pending("unknown", &c, &probe);
     probe.memory.purge(&probe);
     assert_eq!(*probe.reads.lock().unwrap(), [true; 5]);
+}
+
+#[tokio::test]
+async fn a_close_waits_for_a_password_that_is_being_handed_over() {
+    for parsed in [true, false] {
+        let f = Fixture::new().await;
+        let c = f.save(Draft { save_mode: Some(SaveMode::Never), ..draft("asks") }, "").await.unwrap();
+        // A close that runs while the mask is given the password.
+        let db = Arc::clone(&f.db);
+        *f.host.at_held.lock().unwrap() = Some(Box::new(move || {
+            let mut context = Context::from_waker(Waker::noop());
+            assert_eq!(pin!(db.close()).poll(&mut context), Poll::Pending);
+        }));
+        if parsed {
+            let found = f.db.parse_url(&format!("postgres://app:{CANARY}@db.example/shop")).await.unwrap();
+            assert!(found.password_present);
+        } else {
+            let secrets = Secrets { password: secret(CANARY), ..Secrets::default() };
+            f.db.provide_secret(&c.id, "", secrets).await.unwrap();
+        }
+        assert_eq!(f.db.memory.waiting(), 1, "{parsed}");
+        f.db.close().await;
+        assert_eq!(f.db.memory.waiting(), 0);
+    }
+}
+
+/// A clock that the test sets, back too.
+struct Set(Mutex<SystemTime>);
+
+impl Clock for Set {
+    fn now(&self) -> SystemTime {
+        *self.0.lock().unwrap()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_clock_moved_back_does_not_keep_an_expired_password() {
+    let clock = Arc::new(Set(Mutex::new(SystemTime::UNIX_EPOCH + Duration::from_secs(7200))));
+    let memory = Arc::new(Memory::default());
+    memory.provide("c", Slot::Password, secret(CANARY), clock.as_ref());
+    let watched: Arc<dyn Clock> = clock.clone();
+    Purger::default().arm(&memory, &watched);
+    // It waits for the two minutes of the password by now.
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert_eq!(memory.waiting(), 1);
+    *clock.0.lock().unwrap() -= Duration::from_secs(3600);
+    tokio::time::sleep(Duration::from_secs(11)).await;
+    assert_eq!(memory.waiting(), 0);
+}
+
+#[tokio::test]
+async fn a_key_password_too_long_leaves_the_parsed_password_for_the_next_save() {
+    let f = Fixture::new().await;
+    let parsed = f.db.parse_url(&format!("postgres://app:{CANARY}@db.example/shop")).await.unwrap();
+    let pending_id = parsed.pending_id;
+    let secrets = Secrets { key_password: secret(&"p".repeat(MAX_SECRET_BYTES + 1)), ..Secrets::default() };
+    let refused = f.db.save(SaveInput { draft: draft("new"), secrets, pending_id: pending_id.clone(), ..SaveInput::default() }).await;
+    assert_eq!(code(refused), Code::DatabaseInvalidConnection);
+    let saved = f.db.save(SaveInput { draft: draft("new"), pending_id, ..SaveInput::default() }).await.unwrap();
+    assert_eq!(password_of(&f, &saved.id).await, Some(CANARY.into()));
 }

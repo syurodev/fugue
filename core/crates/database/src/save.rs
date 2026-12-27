@@ -45,9 +45,6 @@ struct Plan {
 /// `unwanted` says the connection takes no such secret (auth none, or no client key).
 fn plan(slot: Slot, mode: SaveMode, secret: Value, clear: bool, unwanted: bool, previous: String) -> Result<Plan, Error> {
     let given = !secret.is_empty();
-    if secret.reveal().len() > MAX_SECRET_BYTES {
-        return Err(invalid("a secret must be at most 4096 bytes"));
-    }
     if given && clear {
         return Err(invalid("a secret and its clear flag cannot be combined"));
     }
@@ -131,6 +128,10 @@ impl Database {
         let SaveInput { draft, mut secrets, clear_password, clear_key_password, pending_id } = input;
         let c = normalize(&draft)?;
         let epoch = self.require_unlocked()?;
+        // Before the parsed password is taken, which one save gets.
+        if [&secrets.password, &secrets.key_password].iter().any(|secret| secret.reveal().len() > MAX_SECRET_BYTES) {
+            return Err(invalid("a secret must be at most 4096 bytes"));
+        }
         if secrets.password.is_empty() && !clear_password && !pending_id.is_empty() {
             // One save gets the password of a parsed URL, whatever comes of it.
             if let Some(password) = self.memory.take_pending(&pending_id, &c, self.parts.clock.as_ref())? {

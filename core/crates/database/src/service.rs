@@ -259,7 +259,8 @@ impl Database {
         if found.password.len() > MAX_SECRET_BYTES {
             return Err(Error::new(Code::DatabaseInvalidURL, "the connection URL is not valid"));
         }
-        self.require_open()?;
+        // Held to the end: a close waits, and what is answered as held is held.
+        let _admitted = self.admit()?;
         let epoch = self.require_unlocked()?;
         let handle = self.new_id("generate pending id")?;
         let pending = Pending {
@@ -290,7 +291,7 @@ impl Database {
         if lengths == [0, 0] || lengths.iter().any(|length| *length > MAX_SECRET_BYTES) {
             return Err(invalid("a secret must be between 1 and 4096 bytes"));
         }
-        self.require_open()?;
+        let _admitted = self.admit()?;
         let epoch = self.require_unlocked()?;
         // Not beside a save, which may be moving the connection elsewhere.
         let _one = self.writes.lock().await;

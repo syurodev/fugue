@@ -37,8 +37,13 @@ impl Purger {
     }
 }
 
+/// The longest one wait lasts: the clock the expiry is read from can be moved meanwhile.
+const LOOK_AGAIN: Duration = Duration::from_secs(10);
+
 async fn run(memory: Arc<Memory>, clock: Arc<dyn Clock>, wake: Arc<Notify>) {
     loop {
+        // Before the next time is chosen: what a clock moved back has expired goes now.
+        memory.purge(clock.as_ref());
         let Some(at) = memory.next_expiry() else {
             wake.notified().await;
             continue;
@@ -46,7 +51,7 @@ async fn run(memory: Arc<Memory>, clock: Arc<dyn Clock>, wake: Arc<Notify>) {
         // A secret is expired only after its time.
         let wait = at.duration_since(clock.now()).unwrap_or_default() + Duration::from_millis(1);
         tokio::select! {
-            () = tokio::time::sleep(wait) => memory.purge(clock.as_ref()),
+            () = tokio::time::sleep(wait.min(LOOK_AGAIN)) => {}
             () = wake.notified() => {}
         }
     }
