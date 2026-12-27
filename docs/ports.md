@@ -1632,3 +1632,27 @@ What the desktop finds missing on `fugue-hostd` once it has started it:
   on on that account (Accounts, above). A session of any other vendor answers `vendor.unsupported`.
 - `QueuePrompt` answers `vendor.unsupported`; the client only asks for it for a vendor that cannot steer.
 - `fugue exclusive` inside a session fails and runs nothing: `AcquireHeavySlot` is not served.
+
+## `internal/sshconn` and the SSH part of `internal/app` to `core/crates/hostd` (FUG-671, part 1)
+
+The configurations: `List`, `Get`, `Save`, `Delete`, `Duplicate`, `ImportCandidates`, `ProvideSecret` and the
+`ssh` topic, over the same rows, sealed records and secrets (`cmd/fugue/contract_rust_ssh*_test.go`). It lives in
+`hostd/src/services/ssh`, not in a crate of its own; Database uses it through the host.
+
+Not served: `Test` and `TrustHostKey` answer `unimplemented` until part 2 brings the client. So a configuration
+made on `fugue-hostd` has no trusted host key until it was tested on the Go host; one made there keeps its keys.
+
+Differences:
+
+- A change commits only under the unlock it started in: a lock during `Save`, `Delete` or `Duplicate` refuses it
+  with "vault is locked". The Go host commits what it had sealed before the lock.
+- A change runs to its end when its caller goes away, so that it cannot stop between the secret store and the row,
+  or before the redactor has learnt a new secret. The Go host cancels it with the request.
+- `Delete` reads the database connections that use a configuration in its own transaction, from their unsealed
+  columns. The Go host asks its Database service first. It also drops a provided secret, which the Go host keeps
+  for the rest of its two minutes.
+- The importer reads inside `~/.ssh` as Go's `os.Root` does. An included directory with more than 16,384 entries
+  counts as a spent glob budget (`include_match_limit`); the Go host reads all of them. A keyword is lowercased as
+  ASCII only, and a `HOME` that is not UTF-8 is "the home directory is unknown".
+- `ImportCandidates` answers at most 4,096 hosts (the rest are left out, said once as `too_many_hosts`) and 4,096
+  issues. The limits of the files do not bound either, and the Go host has no other bound.

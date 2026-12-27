@@ -53,6 +53,7 @@ pub(crate) use reader::Reader;
 pub(crate) use routes::routes;
 #[cfg(test)]
 pub(crate) use sessions::{session_directory, session_limits};
+pub(crate) use watch::clean as go_clean;
 pub(crate) use work::SILENT;
 
 const WORKSPACES: &str = "workspaces";

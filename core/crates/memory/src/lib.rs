@@ -52,6 +52,7 @@ pub use previews::{Previews, PREVIEW_BYTES, PREVIEW_CAP, PREVIEW_TTL};
 pub use read::ListFilter;
 pub use search::{MaskedIndexes, SearchInput, SearchResult, SearchResults};
 pub use store::{Limits, Memory, Parts};
+pub use text::{is_format, is_print};
 pub use time::Time;
 
 #[cfg(test)]

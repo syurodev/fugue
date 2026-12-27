@@ -41,7 +41,7 @@ pub(crate) fn is_upper(c: char) -> bool {
 }
 
 /// `strconv.IsPrint`.
-pub(crate) fn is_print(c: char) -> bool {
+pub fn is_print(c: char) -> bool {
     c == ' '
         || !matches!(
             category(c),
@@ -54,6 +54,11 @@ pub(crate) fn is_print(c: char) -> bool {
                 | Category::LineSeparator
                 | Category::ParagraphSeparator
         )
+}
+
+/// `unicode.Is(unicode.Cf, c)`: a format character, such as a bidi override.
+pub fn is_format(c: char) -> bool {
+    category(c) == Category::Format
 }
 
 /// `unicode.ToLower`: one character to one character.
