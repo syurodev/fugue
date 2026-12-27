@@ -2,6 +2,7 @@
 
 use fugue_hostlink::{ComposerCommand, EffortChip, Level, SessionComposer};
 
+use crate::composer_model::Op;
 use crate::composer_tests::{draft, failure, host_in, open, open_with};
 
 fn with_effort(read_only: bool) -> SessionComposer {
@@ -23,6 +24,19 @@ fn an_effort_level_the_host_did_not_offer_is_never_sent() {
 fn a_read_only_session_takes_no_effort() {
     let mut c = open_with(with_effort(true));
     assert!(c.set_effort("low", "k1").is_none());
+}
+
+#[test]
+fn a_change_the_host_refused_says_the_hosts_reason() {
+    let mut c = open_with(with_effort(false));
+    assert!(c.set_effort("low", "k1").is_some());
+    c.on_line("s1", "The session was busy, so nothing was sent to the vendor. Try again.".into());
+    c.on_written(Op::SetEffort, "s1", Err(failure("vendor.session_state")));
+    assert_eq!(c.failure_line(None), Some("The session was busy, so nothing was sent to the vendor. Try again."));
+    // A call that was lost says what it says for every change, not a sentence of the host.
+    assert!(c.set_effort("low", "k2").is_some());
+    c.on_written(Op::SetEffort, "s1", Err(failure("deadline_exceeded")));
+    assert!(c.failure_line(None).is_some_and(|line| line.contains("may still apply")));
 }
 
 #[test]

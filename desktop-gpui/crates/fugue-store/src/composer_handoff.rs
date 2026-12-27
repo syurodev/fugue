@@ -20,6 +20,7 @@ impl ComposerState {
     /// again: the text is returned for the view to put in, unless that send is on its way.
     pub fn adopt(&mut self, handoff: Handoff) -> (Option<String>, Option<ComposerCommand>) {
         self.error = handoff.error;
+        self.said = handoff.said;
         self.retry = handoff.retry;
         if !handoff.files.is_empty() {
             self.tray_mut(&handoff.session_id).merge(handoff.files);
@@ -36,6 +37,7 @@ impl ComposerState {
     /// What a session's failed write leaves, with the text typed for it, to give back when it is shown again.
     pub fn take_handoff(&mut self, session_id: &str, text: String) -> Option<Handoff> {
         let error = self.error.take_if(|(key, _)| key == session_id);
+        let said = self.said.take_if(|(key, _)| key == session_id);
         let retry = self.retry.take_if(|r| r.key == session_id);
         let files = self.files.remove(session_id).unwrap_or_default().settled();
         let held = self.stash.remove(session_id).filter(|held| *held != text);
@@ -43,6 +45,7 @@ impl ComposerState {
             session_id: session_id.to_owned(),
             text: held.map_or_else(|| text.clone(), |held| joined(&text, held)),
             error,
+            said,
             retry,
             files,
         })

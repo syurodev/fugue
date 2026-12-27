@@ -50,6 +50,9 @@ pub(super) struct View {
     pub(super) resumable: bool,
     #[serde(skip_serializing_if = "str::is_empty")]
     pub(super) resume_block: &'static str,
+    /// Only the user's Resume continues it, never a message; only the composer says so.
+    #[serde(skip)]
+    pub(super) resume_only: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub(super) activity: String,
     #[serde(skip_serializing_if = "is_zero_i64")]

@@ -85,7 +85,7 @@ pub(crate) fn tray_rows(st: &ComposerState, typed: Option<&str>) -> Vec<(TrayKey
         out.push((TrayKey::Queued, held));
     }
     if let Some(line) = st.failure_line(typed) {
-        let failed = TrayRow { action: Some(Action::DismissError), ..row(Lucide::TriangleAlert, line, Tone::Danger) };
+        let failed = TrayRow { action: Some(Action::DismissError), ..row(Lucide::TriangleAlert, line.to_owned(), Tone::Danger) };
         out.push((TrayKey::Error, failed));
     } else if st.read_failed() && st.host().is_none() && matches!(st.target(), ComposerTarget::Session(_)) {
         out.push((TrayKey::ReadFailed, row(Lucide::TriangleAlert, "Could not read this session's composer. It will retry.", Tone::Muted)));
