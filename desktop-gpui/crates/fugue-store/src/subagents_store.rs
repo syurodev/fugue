@@ -139,7 +139,11 @@ impl SubagentsStore {
     pub fn toggle_open(&mut self, key: &str, default: bool, ix: usize, cx: &mut Context<Self>) {
         self.state.detail_rows_mut().keep_open_at(ix);
         let opened = !self.state.detail_rows().is_open(key, default);
-        let _ = self.state.detail_rows_mut().toggle(key, default);
+        let mut reads = self.state.detail_rows_mut().toggle(key, default);
+        if let Some(item_id) = key.strip_prefix("tool:").filter(|id| self.state.detail_rows().tool_is_open(id)) {
+            reads.extend(self.state.detail_rows_mut().request_detail(item_id, false));
+        }
+        self.ask(reads);
         self.hold.toggled(ix, opened, &self.scroller, cx);
         cx.notify();
     }
@@ -207,22 +211,28 @@ impl SubagentsStore {
         let Some(host) = &self.host else { return };
         for read in reads {
             let cmd = match read {
-                SubagentsRead::List { session_id, tag } => SubagentsCommand::List { session_id, tag },
+                SubagentsRead::List { session_id, tag } => Command::Subagents(SubagentsCommand::List { session_id, tag }),
                 SubagentsRead::Rows { session_id, subagent_item_id, before_sequence, tag } => {
-                    SubagentsCommand::Rows { session_id, subagent_item_id, before_sequence, tag }
+                    Command::Subagents(SubagentsCommand::Rows { session_id, subagent_item_id, before_sequence, tag })
                 }
+                SubagentsRead::Row { session_id, read } => Command::Rows(crate::live::command(session_id, read)),
             };
-            host.send(Command::Subagents(cmd));
+            host.send(cmd);
         }
     }
 }
 
+#[path = "subagents_row_actions.rs"]
+mod row_actions;
+
 #[cfg(test)]
 mod tests {
-    use fugue_hostlink::pb::transcript::TranscriptRowRecord;
+    use fugue_hostlink::pb::transcript::{TranscriptRowItem, TranscriptRowRecord, TranscriptRowSpec};
+    use fugue_hostlink::{ItemDetail, RowsUpdate};
     use gpui::TestAppContext;
 
     use super::*;
+    use crate::detail_model::DetailState;
 
     fn page(keys: std::ops::Range<usize>) -> SubagentRowsPage {
         let rows = keys.map(|n| TranscriptRowRecord { key: format!("k{n}"), r#type: "work".into(), ..Default::default() }).collect();
@@ -254,6 +264,38 @@ mod tests {
             // The row being read is gone: the end is the only place left.
             answer(store, 8..20, cx);
             assert!(store.scroller.read(cx).is_following_tail());
+        });
+    }
+
+    #[gpui::test]
+    fn an_opened_tool_line_of_a_run_asks_for_its_detail(cx: &mut TestAppContext) {
+        let store = cx.new(|cx| SubagentsStore::demo("s1".into(), cx));
+        store.update(cx, |store, cx| {
+            let spec = TranscriptRowSpec { opens: true, ..Default::default() };
+            let item = TranscriptRowItem { item_id: "t1".into(), sequence: 1, revision: 1, spec: Some(spec), ..Default::default() };
+            let row = TranscriptRowRecord { key: "k1".into(), item_id: "t1".into(), r#type: "tool".into(), ..Default::default() };
+            store.seed_detail("demo-sub-1", SubagentRowsPage { rows: vec![row], items: vec![item], ..Default::default() }, cx);
+            store.toggle_open("tool:t1", false, 0, cx);
+            // The answer to the read the press sent reaches the run's rows, and is taken once.
+            let answer = || {
+                let detail = ItemDetail {
+                    item_id: "t1".into(),
+                    revision: 1,
+                    content_locked: false,
+                    locked_note: String::new(),
+                    title: "output".into(),
+                    reason: String::new(),
+                    labels: Default::default(),
+                    cut: None,
+                    input: None,
+                    body: None,
+                };
+                let result = Ok(Box::new(detail));
+                RowsUpdate::Detail { session_id: "s1".into(), item_id: "t1".into(), full: false, result }
+            };
+            assert!(store.claim_rows(answer(), cx).is_none());
+            assert!(matches!(store.state.detail_rows().detail("t1"), Some(DetailState::Loaded(_))));
+            assert!(store.claim_rows(answer(), cx).is_some());
         });
     }
 }

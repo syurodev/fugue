@@ -4,7 +4,7 @@
 use fugue_hostlink::pb::transcript::TranscriptRowRecord;
 
 use crate::rows_apply::prepend_older;
-use crate::rows_model::{Change, Phase, RowsState};
+use crate::rows_model::{Change, Phase, Read, RowsState};
 
 impl RowsState {
     /// Populates or prepends a page of subagent transcript rows (FUG-555).
@@ -33,12 +33,23 @@ impl RowsState {
         change
     }
 
+    /// The reads the run's rows want now. Its pages have their own read, so no rows read is among them.
+    pub(crate) fn follow_reads(&mut self) -> Vec<Read> {
+        self.pump()
+    }
+
     /// Clears rows and items when a subagent run is closed or the vault locks.
     pub fn clear_subagent(&mut self, locked: bool) {
         self.rows.clear();
         self.items.clear();
         self.texts.clear();
         self.text_bytes = 0;
+        // A run opened again reads its messages' texts again.
+        self.fetching.clear();
+        self.fetching_full.clear();
+        self.want_full.clear();
+        self.tried.clear();
+        self.cooling.clear();
         self.has_more = false;
         self.next_before = 0;
         self.set_locked(locked);

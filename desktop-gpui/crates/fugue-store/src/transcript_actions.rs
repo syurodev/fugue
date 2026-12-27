@@ -8,6 +8,7 @@ use gpui::{ClipboardItem, Context, Task};
 
 use crate::clock::Clock;
 use crate::message_actions::{copy_source, Copied, COPIED_MS};
+use crate::rows_model::RowsState;
 use crate::transcript::Transcript;
 
 /// What the action lines of one transcript hold. A timer is a task of the model, so it ends with the model (a
@@ -30,26 +31,20 @@ impl ActionState {
     }
 }
 
+impl RowsState {
+    /// The markdown a copy of the message of `item_id` takes now.
+    pub fn copy_source(&self, item_id: &str) -> Option<String> {
+        let words = self.item(item_id)?.message.as_deref()?;
+        copy_source(words, self.text(item_id).map(|t| &*t.body)).map(str::to_owned)
+    }
+}
+
 impl Transcript {
     /// Copies the markdown the message shows now (read here, at the click) and shows the host's "Copied" for 2 seconds.
     pub fn copy_message(&mut self, item_id: &str, cx: &mut Context<Self>) {
-        let Some(rows) = self.rows() else { return };
-        let words = rows.item(item_id).and_then(|item| item.message.clone());
-        let held = rows.text(item_id).map(|t| t.body.clone());
-        let Some(text) = words.as_deref().and_then(|w| copy_source(w, held.as_deref())) else { return };
-        cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
-        self.actions.copied.mark(item_id);
-        let id = item_id.to_owned();
-        let timer = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(COPIED_MS as u64)).await;
-            this.update(cx, |t, cx| {
-                t.actions.finish(&id);
-                cx.notify();
-            })
-            .ok();
-        });
-        self.actions.timers.insert(item_id.to_owned(), timer);
-        cx.notify();
+        if let Some(text) = self.rows().and_then(|rows| rows.copy_source(item_id)) {
+            self.copy_text(item_id, text, cx);
+        }
     }
 
     /// Copies arbitrary detail text (diff, terminal, JSON, table CSV/JSON) and shows "Copied" for 2 seconds.

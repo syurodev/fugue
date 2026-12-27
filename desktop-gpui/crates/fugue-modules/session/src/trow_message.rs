@@ -149,7 +149,7 @@ pub fn assistant(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
                 .collect();
             md = md.with_images(crate::trow_images::ImageContext {
                 item_id: SharedString::from(row.item_id.clone()),
-                transcript: ctx.this.clone(),
+                list: ctx.list(),
                 local,
                 remote,
             });
