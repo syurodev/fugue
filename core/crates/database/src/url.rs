@@ -120,12 +120,26 @@ fn say(mode: &mut Option<SslMode>, word: &[u8]) -> Result<(), Error> {
 
 /// The mode the TLS parameters ask for together. Where they disagree the URL is refused, so that
 /// nothing is read as weaker than it says. `jdbc_postgres` is a `jdbc:postgresql:` URL.
-fn tls_mode(query: &Query, jdbc_postgres: bool) -> Result<Option<SslMode>, Error> {
+fn tls_mode(query: &Query, engine: Engine, jdbc_postgres: bool) -> Result<Option<SslMode>, Error> {
     let mut mode = None;
     for value in query.all(&["sslmode", "ssl-mode"]) {
         say(&mut mode, value.trim_ascii())?;
     }
-    let [mut on, mut off] = query.said(&["useSSL", "tls"])?;
+    let [mut on, mut off] = query.said(&["useSSL"])?;
+    // `tls` is go-sql-driver's: in a MySQL URL `true` checks the certificate and the host name,
+    // `skip-verify` and `preferred` ask for TLS without that.
+    let (mysql, mut checked) = (engine == Engine::MySql, false);
+    for value in query.all(&["tls"]).map(<[u8]>::trim_ascii) {
+        let is = |word: &str| value.eq_ignore_ascii_case(word.as_bytes());
+        if is("false") {
+            off = true;
+        } else if is("true") || (mysql && (is("skip-verify") || is("preferred"))) {
+            on = true;
+            checked |= mysql && is("true");
+        } else {
+            return Err(bad());
+        }
+    }
     // `ssl` takes a flag or a mode word.
     for value in query.all(&["ssl"]).map(<[u8]>::trim_ascii) {
         match (value.eq_ignore_ascii_case(b"true"), value.eq_ignore_ascii_case(b"false")) {
@@ -146,6 +160,8 @@ fn tls_mode(query: &Query, jdbc_postgres: bool) -> Result<Option<SslMode>, Error
     }
     match mode {
         Some(SslMode::Disable) if on || verify => Err(bad()),
+        // The strongest mode: no other word said beside it makes it weaker.
+        _ if checked => Ok(Some(SslMode::VerifyFull)),
         Some(mode) if verify => Ok(Some(mode.max(SslMode::VerifyCa))),
         Some(mode) => Ok(Some(mode)),
         None if full => Ok(Some(SslMode::VerifyFull)),
@@ -253,7 +269,7 @@ pub(crate) fn parse(raw: &str) -> Result<Url, Error> {
     }
     check_names(&query)?;
     let jdbc_postgres = rest.len() != raw.len() && engine == Engine::Postgres;
-    let ssl_mode = tls_mode(&query, jdbc_postgres)?;
+    let ssl_mode = tls_mode(&query, engine, jdbc_postgres)?;
     Ok(Url {
         engine,
         host,

@@ -343,9 +343,9 @@ impl Database {
         Ok(value.map(|value| Zeroizing::new(value.reveal().clone())))
     }
 
-    /// The secrets held in memory only, so that the host's mask can keep them.
-    pub fn held_secrets(&self) -> Vec<Secret<Vec<u8>>> {
-        self.memory.values()
+    /// At most `limit` of the secrets held in memory only, so that the host's mask can keep them.
+    pub fn held_secrets(&self, limit: usize) -> Vec<Secret<Vec<u8>>> {
+        self.memory.values(limit)
     }
 
     pub(crate) fn new_id(&self, what: &'static str) -> Result<String, Error> {

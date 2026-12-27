@@ -238,7 +238,11 @@ fn a_url_is_refused_rather_than_read_weaker_than_it_says() {
         "postgres://app@db.example/shop?SSLMODE=verfy-full",
         "postgres://app@db.example/shop?sslmode=require&sslMode=VERIFY_IDENTITY",
         "mysql://app@db.example/shop?useSSL=TRUE&ssl=false",
-        "mysql://app@db.example/shop?tls=skip-verify",
+        "mysql://app@db.example/shop?tls=custom",
+        "postgres://app@db.example/shop?tls=skip-verify",
+        "mysql://app@db.example/shop?tls=skip-verify&useSSL=false",
+        "mysql://app@db.example/shop?tls=preferred&sslmode=disable",
+        "mysql://app@db.example/shop?tls=false&tls=true",
         "mysql://app@db.example/shop?sslmode=disable&requireSSL=true",
         "mysql://app@db.example/shop?ssl=false&verifyServerCertificate=true",
         "mysql://app@db.example/shop?verifyServerCertificate=maybe",
@@ -284,7 +288,12 @@ fn a_url_is_refused_rather_than_read_weaker_than_it_says() {
     }
     for (query, mode) in [
         ("SSLMODE=verify-full", SslMode::VerifyFull),
-        ("tls=true", SslMode::Require),
+        ("tls=true", SslMode::VerifyFull),
+        ("tls=TRUE&sslmode=require", SslMode::VerifyFull),
+        ("tls=skip-verify", SslMode::Require),
+        ("tls=Preferred", SslMode::Require),
+        ("tls=skip-verify&sslmode=verify-full", SslMode::VerifyFull),
+        ("tls=false", SslMode::Disable),
         ("requireSSL=true", SslMode::Require),
         ("useSSL=true&verifyServerCertificate=true", SslMode::VerifyCa),
         ("sslmode=require&verifyServerCertificate=true", SslMode::VerifyCa),
@@ -311,6 +320,9 @@ fn a_url_is_refused_rather_than_read_weaker_than_it_says() {
         ("jdbc:postgresql://db.example/shop?ssl=true&sslmode=require", SslMode::Require),
         ("postgresql://db.example/shop?ssl=true", SslMode::Require),
         ("jdbc:mysql://db.example/shop?ssl=true", SslMode::Require),
+        ("jdbc:mysql://db.example/shop?tls=true", SslMode::VerifyFull),
+        ("mariadb://db.example/shop?tls=true", SslMode::VerifyFull),
+        ("postgresql://db.example/shop?tls=true", SslMode::Require),
     ] {
         assert_eq!(crate::url::parse(url).unwrap().ssl_mode, Some(mode), "{url}");
     }

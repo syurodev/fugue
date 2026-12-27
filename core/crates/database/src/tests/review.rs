@@ -134,7 +134,8 @@ async fn what_is_held_in_memory_only_is_given_to_the_mask() {
     let held = ["until-restart-password", "parsed-password", "provided-password"].map(|value| value.as_bytes().to_vec());
     assert_eq!(*f.host.held.lock().unwrap(), held);
     // And every one of them is there to be given to it again.
-    let mut still: Vec<Vec<u8>> = f.db.held_secrets().iter().map(|value| value.reveal().clone()).collect();
+    assert_eq!(f.db.held_secrets(2).len(), 2);
+    let mut still: Vec<Vec<u8>> = f.db.held_secrets(192).iter().map(|value| value.reveal().clone()).collect();
     still.sort();
     let mut held = held.to_vec();
     held.sort();

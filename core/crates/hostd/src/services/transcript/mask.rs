@@ -13,7 +13,8 @@ use futures::future::BoxFuture;
 use futures::FutureExt;
 
 /// What another module holds in memory only and has given to the mask.
-pub(crate) type HeldValues = Box<dyn Fn() -> Vec<Secret<Vec<u8>>> + Send + Sync>;
+/// The function takes how many are wanted, so that no more of them are copied.
+pub(crate) type HeldValues = Box<dyn Fn(usize) -> Vec<Secret<Vec<u8>>> + Send + Sync>;
 
 /// How many held values are given again, which leaves the rest of the 256 places of the one-time
 /// values to the ones typed once.
@@ -86,6 +87,9 @@ pub(crate) struct Protected {
     reads: AtomicU64,
     reading: tokio::sync::Mutex<()>,
     held: OnceLock<HeldValues>,
+    /// One [`Protected::add_once`] at a time: none waits behind another's build between its look at
+    /// the vault and the value it gives.
+    giving: Mutex<()>,
 }
 
 impl Protected {
@@ -98,17 +102,32 @@ impl Protected {
             reads: AtomicU64::new(0),
             reading: tokio::sync::Mutex::default(),
             held: OnceLock::new(),
+            giving: Mutex::default(),
         }
     }
 
     /// Masks a value typed once, such as a secret answer, from this call on until the vault
     /// locks. Building the detector takes a while: call it on a blocking thread.
+    ///
+    /// What another module holds is given again first, and only under the unlock it was copied in.
+    /// A lock that lands between that look at the vault and the next line can still leave that one
+    /// value in the mask until the lock after it. There it is only hidden from texts.
     pub(crate) fn add_once(&self, value: Secret<Vec<u8>>) {
+        let _one = self.giving.lock().unwrap_or_else(PoisonError::into_inner);
+        let epoch = self.vault.snapshot();
         // What is held becomes the newest first, so that this value pushes none of it out.
-        for held in self.held.get().map(|held| held()).unwrap_or_default().into_iter().take(MAX_HELD_AGAIN) {
+        for held in self.held.get().map(|held| held(MAX_HELD_AGAIN)).unwrap_or_default() {
+            if epoch.state != State::Unlocked || self.vault.snapshot() != epoch {
+                break;
+            }
             self.values.add_ephemeral(held);
         }
         self.values.add_ephemeral(value);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_giving(&self) -> bool {
+        self.giving.try_lock().is_err()
     }
 
     /// Whether the values of `now` are masked. A locked vault has none to mask.

@@ -1842,7 +1842,9 @@ Stricter than the Go host, or different:
   transcripts and other shown text, which keeps it until the vault locks. The Go host masks only the stored ones.
   The mask keeps 256 one-time values, these and typed secret answers, and drops the oldest. A value given again
   takes no second place and becomes the newest; the Go host adds it again. What the module still holds is given
-  again before every later value, so that others do not push it out; beyond 192 held at once they can.
+  again before every later value, so that others do not push it out; beyond 192 held at once, and while the
+  vault is locked, they can. It is given again only under the unlock it was copied in; a lock that lands just
+  then can still leave that one value in the mask until the lock after it.
 - A list of the history that the vault locked during is refused.
 - At each unlock the secrets of this module that no connection names are removed, at most 1,000 at a time;
   those under the name of a record that does not open stay.
@@ -1863,6 +1865,9 @@ Stricter than the Go host, or different:
     that says yes or a mode other than `disable` (so `sslmode=require&ssl=false` is refused).
 - `ssl` takes a flag or a mode word, `sslmode=no-verify` is `require`, spaces around a value are dropped, and
   `requireSSL=false` turns nothing off.
+- In a MySQL URL `tls` is read as go-sql-driver documents it: `true` checks the certificate and the host name,
+  so it is `verify-full` whatever mode is said beside it; `skip-verify` and `preferred` are `require`; the name
+  of a registered TLS config is refused. Go ignores `tls`. In any other URL `tls=true` is `require`.
 - In a `jdbc:postgresql:` URL `ssl`, `ssl=` and `ssl=true` without an `sslmode` are `verify-full`, as pgjdbc
   documents them; Go reads `require`. `ssl=false` there is `disable`, as in Go: the text says no TLS, although
   pgjdbc takes it for not set.

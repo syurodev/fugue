@@ -6,6 +6,7 @@ use std::time::Duration;
 use fugue_platform::errcode::Code;
 use fugue_secretstore::Owner;
 
+use super::history::ran;
 use super::{code, draft, draft_of, secret, Fixture, Spring, CANARY};
 use crate::memory::{Pending, Slot, PENDING_TTL, PROVIDED_TTL};
 use crate::{Connection, Draft, Listed, Listing, SaveInput, SaveMode, Secrets, SslChoice, SslMode, MAX_SECRET_BYTES};
@@ -317,7 +318,10 @@ async fn a_closed_service_takes_no_write_and_no_new_secret() {
     let f = Fixture::new().await;
     let kept = f.save(Draft { save_mode: Some(SaveMode::UntilRestart), ..draft("kept") }, CANARY).await.unwrap();
     let asked = f.save(Draft { save_mode: Some(SaveMode::Never), ..draft("asked") }, "").await.unwrap();
+    f.db.record(&kept, ran("SELECT 1", &f)).await;
     f.db.close().await;
+    assert_eq!(code(f.db.clear_history(&kept.id, "").await), Code::Unavailable);
+    assert_eq!(f.number("SELECT COUNT(*) FROM database_history").await, 1);
     assert!(!f.db.memory.has(&kept.id, Slot::Password));
     let provided = f.db.provide_secret(&asked.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }).await;
     assert_eq!(code(provided), Code::Unavailable);

@@ -142,12 +142,12 @@ impl Memory {
         held.purge(clock.now());
     }
 
-    /// Every secret held now: what has to stay masked.
-    pub(crate) fn values(&self) -> Vec<Value> {
+    /// At most `limit` of the secrets held now: what has to stay masked.
+    pub(crate) fn values(&self, limit: usize) -> Vec<Value> {
         let held = self.held();
         let provided = held.provided.values().map(|(value, _)| value);
         let pending = held.pending.values().map(|(pending, _)| &pending.password);
-        held.kept.values().chain(provided).chain(pending).cloned().collect()
+        held.kept.values().chain(provided).chain(pending).take(limit).cloned().collect()
     }
 
     /// When the next secret expires; `None` while nothing that expires is held.

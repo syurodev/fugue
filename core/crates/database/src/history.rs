@@ -273,17 +273,21 @@ impl Database {
     }
 
     /// Deletes the history of a connection and says how many entries it was.
-    pub async fn clear_history(&self, connection_id: &str, workspace_id: &str) -> Result<usize, Error> {
+    pub async fn clear_history(self: &Arc<Self>, connection_id: &str, workspace_id: &str) -> Result<usize, Error> {
         let epoch = self.require_unlocked()?;
         let vault = self.parts.vault.clone();
         let (id, workspace_id) = (connection_id.to_owned(), workspace_id.to_owned());
-        self.db(move |conn| {
-            let tx = conn.transaction().map_err(|e| db_error("begin clear database history", e))?;
-            records::load_visible(&tx, &id, &workspace_id)?;
-            let cleared = tx.execute("DELETE FROM database_history WHERE connection_id = ?1", [id]);
-            let cleared = cleared.map_err(|e| db_error("clear database history", e))?;
-            commit_under(tx, &vault, &epoch, "commit clear database history")?;
-            Ok(cleared)
+        let this = Arc::clone(self);
+        self.write(async move {
+            this.db(move |conn| {
+                let tx = conn.transaction().map_err(|e| db_error("begin clear database history", e))?;
+                records::load_visible(&tx, &id, &workspace_id)?;
+                let cleared = tx.execute("DELETE FROM database_history WHERE connection_id = ?1", [id]);
+                let cleared = cleared.map_err(|e| db_error("clear database history", e))?;
+                commit_under(tx, &vault, &epoch, "commit clear database history")?;
+                Ok(cleared)
+            })
+            .await
         })
         .await
     }

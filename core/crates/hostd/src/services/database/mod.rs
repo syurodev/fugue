@@ -76,7 +76,7 @@ pub(crate) fn open(store: &Arc<Store>, vault: &Vault, logger: &Arc<HostLogger>, 
     let database = Database::new(Parts { store: Arc::clone(store), vault: vault.clone(), secrets, clock, ids, ssh: None, host });
     // Weak: the database holds the mask.
     let held = Arc::downgrade(&database);
-    mask.keep_masked(Box::new(move || held.upgrade().map(|database| database.held_secrets()).unwrap_or_default()));
+    mask.keep_masked(Box::new(move |limit| held.upgrade().map(|database| database.held_secrets(limit)).unwrap_or_default()));
     database
 }
 
@@ -178,6 +178,7 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::DirBuilderExt;
+    use std::path::PathBuf;
     use std::sync::Weak;
 
     use fugue_platform::ids::Sequence;
@@ -230,17 +231,44 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_held_password_is_not_pushed_out_of_the_mask() {
-        let dir = std::env::temp_dir().join(format!("fugue-database-held-{}", std::process::id()));
+    /// A mask over an unlocked vault in a directory of its own.
+    async fn unlocked(name: &str) -> (PathBuf, Arc<Store>, Vault, Arc<Protected>) {
+        let dir = std::env::temp_dir().join(format!("fugue-database-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
         let store = Arc::new(Store::open(&dir, &SystemClock, &Sequence::new("host")).unwrap());
         let vault = Vault::new(CheapKeyring, &Sequence::new("vault"), Arc::new(OsRandom), Arc::new(SystemClock)).unwrap();
         vault.unlock(Secret::new(b"master-pw".to_vec())).await.unwrap();
         let secrets = SecretStore::new(Arc::clone(&store), vault.clone(), Arc::new(SystemClock), Arc::new(Sequence::new("secret")));
-        let mask: Arc<dyn Masker> = Arc::new(Protected::new(secrets));
+        let mask = Arc::new(Protected::new(secrets));
         mask.ready().await.unwrap();
+        (dir, store, vault, mask)
+    }
+
+    #[tokio::test]
+    async fn what_was_copied_before_a_lock_does_not_go_back_in_the_mask() {
+        let (dir, _store, vault, mask) = unlocked("copied").await;
+        let (locking, asked) = (vault, Arc::downgrade(&mask));
+        mask.keep_masked(Box::new(move |limit| {
+            assert_eq!(limit, 192);
+            // A call runs alone from before its look at the vault.
+            assert!(asked.upgrade().unwrap().is_giving());
+            locking.lock();
+            vec![Secret::new(b"zq7-held-value-4471".to_vec())]
+        }));
+        // The lock lands while the values are copied; at the second call it has been there.
+        for typed in ["typed-answer-0001", "typed-answer-0002"] {
+            mask.mask_once(Secret::new(typed.as_bytes().to_vec()));
+            let shown = fugue_transcript::Redactor::redact(mask.as_ref(), "it is zq7-held-value-4471 here").into_owned();
+            assert!(shown.contains("zq7-held-value-4471"), "{typed}: {shown}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_held_password_is_not_pushed_out_of_the_mask() {
+        let (dir, store, vault, mask) = unlocked("held").await;
+        let mask: Arc<dyn Masker> = mask;
         let logger = Arc::new(HostLogger::open(&dir, fugue_rpc::current_euid().unwrap(), LogLevel::Error).unwrap());
         let database = open(&store, &vault, &logger, Arc::clone(&mask));
         database.parse_url("postgres://app:zq7-held-value-4471@db.example/shop").await.unwrap();
