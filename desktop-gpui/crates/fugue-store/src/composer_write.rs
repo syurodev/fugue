@@ -18,6 +18,7 @@ impl ComposerState {
             return None;
         }
         self.error = None;
+        self.said = None;
         self.banner_error = None;
         self.pending_line = None;
         self.note = None;
@@ -196,6 +197,8 @@ impl ComposerState {
             return;
         }
         self.error = Some((key.to_owned(), code.to_owned()));
+        // Only a write whose refusal the link words has a line waiting.
+        self.said = self.pending_line.take().filter(|(k, _)| k == key);
         if message && !is_transient(&failure.code) {
             self.retry = self.retry.take().filter(|r| r.key != key);
         }
@@ -305,7 +308,8 @@ impl ComposerState {
                 effect.clear = Some((draft_key.to_owned(), held.text.clone()));
                 effect.select = shown.then(|| session_id.clone());
                 let files = self.files.remove(draft_key).unwrap_or_default().settled();
-                effect.handoff = Some(Handoff { session_id, text: held.text, error: self.error.take(), retry: self.retry.take(), files });
+                effect.handoff =
+                    Some(Handoff { session_id, text: held.text, error: self.error.take(), said: None, retry: self.retry.take(), files });
             }
         }
         effect

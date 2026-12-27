@@ -126,14 +126,19 @@ pub fn card(plan: &TranscriptPlanRow, item_id: &str, cx: &App) -> AnyElement {
 fn one_chip(chip: &TranscriptRowChip, id_prefix: &str, ix: usize, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let tag = match chip.kind.as_str() {
-        "quota_heavy" => pill_with_icon(chip.label.clone(), Lucide::TriangleAlert, t.tone_warning.bg, t.tone_warning.fg, cx),
+        "quota_heavy" | "not_delivered" => {
+            pill_with_icon(chip.label.clone(), Lucide::TriangleAlert, t.tone_warning.bg, t.tone_warning.fg, cx)
+        }
         _ => pill(chip.label.clone(), t.tone_neutral.bg, t.tone_neutral.fg, cx),
     };
     let tip = (!chip.tooltip.is_empty()).then(|| SharedString::from(chip.tooltip.clone()));
+    // What a pointer reads in the tooltip is in the accessible name too.
+    let spoken = tip.as_ref().map(|tip| SharedString::from(format!("{}. {tip}", chip.label)));
     div()
         .id(ElementId::from(SharedString::from(format!("{id_prefix}:chip:{ix}"))))
         .flex_shrink_0()
         .when(tip.is_some(), |el| el.tab_index(0))
+        .when_some(spoken, |el, label| el.aria_label(label))
         .when_some(tip, |el, label| el.tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx)))
         .child(tag)
         .into_any_element()

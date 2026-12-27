@@ -3,7 +3,7 @@
 use super::item::*;
 use super::labels::*;
 use super::project::ProjectOptions;
-use crate::item::Kind;
+use crate::item::{Kind, MESSAGE_DELIVERY_UNKNOWN, MESSAGE_NOT_DELIVERED, MESSAGE_WAITING};
 use crate::text::{opaque_debug, prefix};
 
 /// The most bytes of one plan step.
@@ -70,7 +70,7 @@ pub struct NoticeSummary {
 #[derive(Clone, Default, PartialEq)]
 #[allow(missing_docs)]
 pub struct RowChip {
-    /// `worker` or `quota_heavy`.
+    /// `worker`, `quota_heavy`, `waiting` or `not_delivered`.
     pub kind: &'static str,
     pub label: String,
     pub tooltip: String,
@@ -209,6 +209,18 @@ pub(crate) fn row_chips(item: &RowItem, options: &ProjectOptions) -> Vec<RowChip
         let id = item.meta.worker_id.to_ascii_lowercase();
         let short = id.get(..8).unwrap_or("");
         chips.push(RowChip { kind: "worker", label: format!("agy worker {short}"), tooltip: format!("agy worker {id}") });
+    }
+    // Said also while the vault is locked: it is no content.
+    let delivery = match (item.kind, item.meta.status.as_str()) {
+        (Kind::UserMessage, MESSAGE_WAITING) => Some(("waiting", "Waiting", "Claude has not taken this message yet.")),
+        (Kind::UserMessage, MESSAGE_NOT_DELIVERED) => Some(("not_delivered", "Not delivered", "Claude did not get this message.")),
+        (Kind::UserMessage, MESSAGE_DELIVERY_UNKNOWN) => {
+            Some(("not_delivered", "Maybe not delivered", "Claude may not have got this message."))
+        }
+        _ => None,
+    };
+    if let Some((kind, label, tooltip)) = delivery {
+        chips.push(RowChip { kind, label: label.to_string(), tooltip: tooltip.to_string() });
     }
     if item.kind == Kind::UserMessage && !item.locked && multi_agent_command(&options.multi_agent_commands, &item.view.text) {
         chips.push(RowChip {

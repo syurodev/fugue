@@ -230,6 +230,10 @@ pub trait Adapter: Send + Sync {
     }
 }
 
+/// The most steered messages of one session that may wait for the vendor at once. An adapter
+/// follows that many, and the host refuses a further one: none is given up to make room.
+pub const MAX_WAITING_STEERS: usize = 256;
+
 /// One running vendor session.
 pub trait Session: Send + Sync {
     /// The turn the vendor is running, also while its `send` has not returned yet, so that a stop
@@ -255,7 +259,7 @@ pub trait Session: Send + Sync {
     fn interrupt<'a>(&'a self, turn: &'a TurnRef) -> BoxFuture<'a, Result<(), Error>>;
     /// Sends a message while the turn runs. [`turn_not_running`] and [`session_closed`] mean
     /// that nothing was written to the vendor.
-    fn steer<'a>(&'a self, turn: &'a TurnRef, input: Input) -> BoxFuture<'a, Result<(), Error>>;
+    fn steer<'a>(&'a self, turn: &'a TurnRef, input: Input) -> BoxFuture<'a, Result<String, Error>>;
     /// Answers a relayed request. `admit` is asked once, when the write is next and nothing is
     /// waited for any more; refused, the vendor is told the request failed. Answering a request
     /// the vendor withdrew does nothing and succeeds.

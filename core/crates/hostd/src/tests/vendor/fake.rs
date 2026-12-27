@@ -343,15 +343,20 @@ impl Session for FakeSession {
         .boxed()
     }
 
-    fn steer<'a>(&'a self, turn: &'a TurnRef, input: Input) -> BoxFuture<'a, Result<(), Error>> {
+    fn steer<'a>(&'a self, turn: &'a TurnRef, input: Input) -> BoxFuture<'a, Result<String, Error>> {
         async move {
             let refused = self.vendor.steer_refused.lock().unwrap().take();
             if let Some(refused) = refused {
                 return Err(refused());
             }
-            self.vendor.steered.lock().unwrap().push(format!("{}:{}", turn.id, input.text));
+            // Names each message by its number, as `steer-1`.
+            let token = {
+                let mut steered = self.vendor.steered.lock().unwrap();
+                steered.push(format!("{}:{}", turn.id, input.text));
+                format!("steer-{}", steered.len())
+            };
             tokio::select! {
-                () = self.vendor.steer_gate.pass() => Ok(()),
+                () = self.vendor.steer_gate.pass() => Ok(token),
                 _ = self.gone.acquire() => Err(fugue_vendor_contract::session_closed()),
             }
         }

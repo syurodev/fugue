@@ -72,8 +72,10 @@ pub struct ComposerState {
     pub(crate) error: Option<(String, String)>,
     /// The failure of the stopped banner's Resume or Close, with its session: shown in the banner, not above the input.
     pub(crate) banner_error: Option<(String, String, Option<String>)>,
-    /// The host's sentence for the refusal of a resume or close, kept until that write's failure is applied.
+    /// The host's sentence for the refusal of a write, kept until that write's failure is applied.
     pub(crate) pending_line: Option<(String, String)>,
+    /// The host's sentence for the failure behind `error`, with its session.
+    pub(crate) said: Option<(String, String)>,
     /// Sessions whose Resume the host accepted: Resume stays pending, and every write refused, until a state read shows the
     /// session no longer stopped (the count is how many answers are still waited for, the first may predate the accept).
     pub(crate) resuming: HashMap<String, u8>,
@@ -141,6 +143,7 @@ impl ComposerState {
     /// Closes the composer's own failure line; the stopped banner's failure stays (`dismiss_banner_error`).
     pub fn dismiss_error(&mut self) {
         self.error = None;
+        self.said = None;
     }
 
     /// What Enter does, or `None` when the composer cannot send (not read yet, or the host blocked it). The host decides;

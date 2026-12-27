@@ -141,7 +141,7 @@ impl VendorSessions {
         let leftover = match self.stop_state(&info) {
             StopState::Clear => false,
             StopState::Leftover if explicit => true,
-            _ => return Err(self.unproved(&info.id)),
+            state => return Err(self.unproved(state, &info.id)),
         };
         let (cwd, _) = self.directory(&info.workspace_id, &info.workspace_root).await.map_err(|err| {
             if err.code == Code::WorkspaceRootMissing {
@@ -185,7 +185,7 @@ impl VendorSessions {
             match self.stop_state(&info) {
                 StopState::Clear => {}
                 StopState::Leftover if *leftover => {}
-                _ => return Err(self.unproved(&info.id)),
+                state => return Err(self.unproved(state, &info.id)),
             }
         }
         // Under the slot and right before the vendor is given it: the account may have changed

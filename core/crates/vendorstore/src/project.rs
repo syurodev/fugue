@@ -21,6 +21,14 @@ pub(crate) const UPDATE_ITEM: &str = "UPDATE vendor_transcript_items
              SET metadata=?,revision=revision+1,updated_at=?,
                  payload_id=COALESCE(?,payload_id),raw_payload_id=COALESCE(?,raw_payload_id)
              WHERE session_id=? AND item_id=? AND kind=? AND revision=? AND revision<9223372036854775807";
+/// The stored row of an item does not change its place (a trigger of the schema), so a move takes it out and puts it
+/// back in the same transaction.
+pub(crate) const TAKE_ITEM: &str = "DELETE FROM vendor_transcript_items WHERE session_id=? AND item_id=? AND kind=?
+             AND revision=? AND revision<9223372036854775807 RETURNING created_at,payload_id,raw_payload_id";
+pub(crate) const PUT_ITEM: &str = "INSERT INTO vendor_transcript_items(
+                     session_id,item_id,turn_id,kind,sequence,revision,created_at,updated_at,
+                     payload_id,raw_payload_id,metadata)
+                 VALUES (?,?,?,?,?,?+1,?,?,?,?,?)";
 pub(crate) const STORED_ITEM: &str = "SELECT 1 FROM vendor_transcript_items WHERE session_id=? AND item_id=?";
 pub(crate) const PROJECT_COLUMNS: &str = "UPDATE vendor_sessions SET
              process_pid=CASE WHEN ?1>0 THEN ?1 ELSE process_pid END,
@@ -55,6 +63,9 @@ pub(crate) fn project(
         "VendorTurnEnded" => end_turn(conn, session, event, now),
         "TranscriptItemRecorded" | "TranscriptItemUpdated" => {
             let item = event.item.as_ref().ok_or_else(|| invalid("item required"))?;
+            if event.moves {
+                return move_item(conn, session, sequence, item, now);
+            }
             if event.kind == "TranscriptItemUpdated" {
                 return update_item(conn, session, item, sealed, now);
             }
@@ -109,11 +120,30 @@ fn update_item(conn: &Connection, session: &str, item: &Item, sealed: &Sealed, n
     if updated == 1 {
         return Ok(());
     }
+    Err(missed_item(conn, session, item)?)
+}
+
+/// Gives the item the place of the event at `sequence`, keeping its content and the time it was made.
+fn move_item(conn: &Connection, session: &str, sequence: i64, item: &Item, now: &str) -> Result<(), Error> {
+    let taken = statement::query_row(conn, TAKE_ITEM, params![session, item.id, item.kind, item.revision], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?, row.get::<_, Option<String>>(2)?))
+    })
+    .optional()
+    .map_err(sql("take the item"))?;
+    let Some((made, content, raw)) = taken else { return Err(missed_item(conn, session, item)?) };
+    let metadata = item.metadata.to_json()?;
+    let values = params![session, item.id, item.turn_id, item.kind, sequence, item.revision, made, now, content, raw, metadata];
+    statement::execute(conn, PUT_ITEM, values).map_err(sql("put the item back"))?;
+    Ok(())
+}
+
+/// Why a guarded write of an item touched no row.
+fn missed_item(conn: &Connection, session: &str, item: &Item) -> Result<Error, Error> {
     // A missing item is not a stale revision or kind: only the latter is worth a retry.
     let stored = statement::query_row(conn, STORED_ITEM, [session, item.id.as_str()], |_| Ok(()))
         .optional()
         .map_err(sql("classify the item update"))?;
-    Err(match stored {
+    Ok(match stored {
         None => Refusal::ItemNotFound,
         Some(()) => Refusal::SequenceConflict,
     }

@@ -40,6 +40,12 @@ impl HostClient {
         Self::connect_to(&socket, kind).await
     }
 
+    /// A client on a link a test opened to its own host: no `Hello` is said.
+    #[cfg(test)]
+    pub(crate) fn over(link: Link) -> Self {
+        Self { link }
+    }
+
     async fn connect_to(socket: &Path, kind: ClientKind) -> Result<(Self, Handshake), LinkError> {
         let client = Self { link: Link::connect(socket).await? };
         let hello = client

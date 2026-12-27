@@ -64,7 +64,7 @@ fn a_session_draft_comes_back_after_a_restart_and_goes_once_sent(cx: &mut TestAp
     });
     assert_eq!(restored.as_deref(), Some("half a thought"));
     again.update(cx, |store, cx| {
-        assert!(store.submit("half a thought", cx));
+        assert!(store.submit("half a thought", cx).is_some());
     });
     cx.update(|cx| assert_eq!(ComposerLibrary::global(cx).read(cx).draft("s"), None));
 }

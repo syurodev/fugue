@@ -81,7 +81,7 @@ fn item(session: &str, id: &str, kind: Kind, metadata: Metadata, content: Conten
 }
 
 pub(super) fn prompt(session: &str, id: &str, text: &str) -> Item {
-    let metadata = Metadata::UserMessage(UserMessageMetadata { origin: "user".to_owned() });
+    let metadata = Metadata::UserMessage(UserMessageMetadata { origin: "user".to_owned(), ..Default::default() });
     let content = Content::UserMessage(UserMessageContent { text: text.to_owned(), attachments: Vec::new() });
     item(session, id, Kind::UserMessage, metadata, content)
 }

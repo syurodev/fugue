@@ -728,8 +728,10 @@ Differences from the Go host:
 
 - A steer goes only into the turn that was running when the call arrived, and none after the user asked to stop that turn. The
   Go host steers into whatever runs when its turn comes, stopped or not.
-- A steered message the vendor took is stored as a row of that turn, as a sent one is; the Go host stores none. A message
-  cancelled from the vendor's queue afterwards keeps its row (FUG-660, ADR 0018).
+- A steered message is stored as a row, as a sent one is; the Go host stores none. It stands where the CLI says it took it,
+  is `awaiting_vendor` and drawn last until then, is `not_delivered` when the CLI cancels or refuses it, and
+  `delivery_unknown` when its process ended, or cannot be confirmed gone, before the CLI said what became of it
+  (FUG-660, FUG-666, ADR 0018).
 - A request of a subagent the session knows and that still runs is asked of the user with or without a turn, and is bound
   to that run, not to a turn. One of a run that ended is refused, and one of a run the CLI never announced is asked
   in the lead's running turn only (FUG-665, ADR 0018). The Go host refuses every request of a vendor while no turn is active.
@@ -756,8 +758,9 @@ Differences from the Go host:
   nothing is sent, the answer is `vendor.session_state` with the user message "The session was busy, so nothing was sent to
   the vendor. Try again.", and the same `command_id` may be sent again. `StopSessionTask` and `BackgroundSessionTask` do not
   wait in a line.
-  For FUG-629: the GPUI client shows its own words for a failed control, "It may still apply" for `deadline_exceeded`
-  (`desktop-gpui/crates/fugue-store/src/composer_words.rs`); for this answer it has to show the host's user message.
+  The GPUI client shows that user message, as it does for a `vendor.session_state` refusal of a send, steer, queued
+  prompt, resume, close or change of mode, model or effort that has one (FUG-666), not yet for the first send inside a
+  start; a `deadline_exceeded` keeps its own words, "It may still apply".
 - `CancelSessionQueued` does not wait for the actor, as an interrupt does not. During a send it stops the turn the vendor is
   taking the message for, or keeps back a message the vendor does not have yet. No steer goes into the turn it stops,
   also after a cancel that failed once the interrupt may have been written.
@@ -776,6 +779,9 @@ Differences from the Go host:
   reaches the vendor as soon as the turn has a name.
 - A session whose old process leader is confirmed gone, but not its tree, can be resumed by the user alone, and the transcript
   gets a warning that a background command may still be working. An automatic resume and an unconfirmed leader are refused.
+  After a killed host this is every session whose vendor has no scope (macOS, or no systemd), which the Go host resumes on
+  the next message (FUG-589). So the composer of such a session offers no Send (`send_resumes` false), and it, the banner
+  and the refusal say to press Resume (FUG-666). A leader not confirmed gone keeps the sentence about restarting the host.
 - The live text of a delta is let go before the next frame is read, and the coalescer copies only what was appended.
 - The notice of a vendor that ended with an error is recorded also when no turn was running.
 - A close records `VendorProcessExited` and then `VendorSessionClosed`, and ends an open turn as interrupted when the tree is

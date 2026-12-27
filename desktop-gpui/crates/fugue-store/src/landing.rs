@@ -8,6 +8,12 @@ use crate::hold::view_of;
 use crate::transcript::Transcript;
 
 impl Transcript {
+    /// The composer is about to send into the running turn (`true`) or to start one: the first is followed at the end of
+    /// the list, the second lands near its top.
+    pub fn expect_steered(&mut self, steered: bool) {
+        self.anchor.expect_steered(steered);
+    }
+
     /// Puts the row at `ix` near the top of the view, and says that it is the app that moved the view.
     pub fn land_on(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(key) = self.rows().and_then(|state| state.rows().get(ix)).map(|row| row.key.clone()) else { return };

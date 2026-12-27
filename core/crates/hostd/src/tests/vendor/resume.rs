@@ -1,6 +1,10 @@
 //! Resume after a crash of the host, by what can be confirmed about the old process tree.
 
 use fugue_platform::errcode::Code;
+#[cfg(target_os = "linux")]
+use fugue_proto::generated::fugue::vendors::v1 as pb;
+#[cfg(target_os = "linux")]
+use fugue_vendor_contract::composer;
 use fugue_vendorstore::Session;
 #[cfg(target_os = "linux")]
 use fugue_vendorstore::{Event, Item as StoreItem, ItemMetadata};
@@ -75,9 +79,15 @@ async fn a_leader_confirmed_gone_is_for_the_user_alone_and_with_a_warning() {
     let host = Host::over(data, Arc::default()).await;
     let listed = host.service.list().await.unwrap().0;
     assert!(listed.iter().any(|view| view.session_id == "s-leader" && view.resumable && view.resume_block.is_empty()));
+    // The composer offers no Send, and says what does help.
+    let state = host.service.composer_state(&super::composer::Check::default(), "s-leader", None).await.unwrap();
+    assert!(!state.send_resumes && state.session.resumable, "{state:?}");
+    assert!(state.enter_action == pb::ComposerAction::COMPOSER_ACTION_BLOCKED, "{state:?}");
+    assert_eq!(state.blocked_reason, composer::RESUME_ONLY_LOCKED);
+    assert_eq!((state.banner.needs_banner, state.banner.next.as_str()), (true, composer::RESUME_ONLY_NEXT));
     // A message does not start it by itself.
     let refused = host.send("send-1", "s-leader", "hello").await.unwrap_err();
-    assert_eq!((refused.code, refused.message()), (Code::VendorSessionState, failure::RESUME_UNPROVED));
+    assert_eq!((refused.code, refused.message()), (Code::VendorSessionState, failure::RESUME_REQUIRED));
     assert!(host.vendor.specs.lock().unwrap().is_empty());
     assert_eq!(resume(&host, "resume-1", "s-leader").await.unwrap().state, "ready");
     assert!(warned(&host, "s-leader").await);

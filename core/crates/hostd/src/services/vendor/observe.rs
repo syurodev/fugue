@@ -53,6 +53,8 @@ impl Actor {
             self.sync_permission_mode().await?;
         }
         self.sync_title(&observation.title).await?;
+        // Before the records: what the vendor says after it took a message stands after it.
+        self.persist_steer(observation.steer).await?;
         self.persist_items(observation.records).await?;
         self.persist_updates(observation.updates).await?;
         // The partial is taken and dropped here: a handle kept past this observation would make
@@ -202,7 +204,7 @@ impl Actor {
         Ok(())
     }
 
-    async fn ensure_vendor_turn(&mut self, turn: &str) -> Result<(), Fault> {
+    pub(super) async fn ensure_vendor_turn(&mut self, turn: &str) -> Result<(), Fault> {
         if !turn.starts_with(VENDOR_TURN) || self.turns.contains(turn) || self.closed_turns.contains(turn) {
             return Ok(());
         }

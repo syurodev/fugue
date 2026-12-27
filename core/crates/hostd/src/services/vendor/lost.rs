@@ -1,6 +1,7 @@
 //! What a process that is gone left not ended, and the journal of a session that has no actor.
 
 use fugue_platform::errcode::Error;
+use fugue_transcript::MESSAGE_DELIVERY_UNKNOWN;
 use fugue_vendorstore::Session as Record;
 use fugue_vendorstore::{Event, Item as StoreItem, StoredItem, VendorStore};
 
@@ -13,6 +14,19 @@ impl VendorSessions {
     pub(super) async fn settle_recovered(&self, session: &str) -> Result<(), Failed> {
         let records = self.transcripts.records();
         let events = lost_runs(records, session).await.map_err(|err| public(&err))?;
+        if events.is_empty() {
+            return Ok(());
+        }
+        self.transcripts.register_session(session).map_err(|err| public(&err))?;
+        let info = records.snapshot(session).await.map_err(|err| public(&err))?;
+        self.append_stopped(&info, events).await
+    }
+
+    /// Settles only the messages of a session held back: what it ran may run on, but what it has
+    /// not taken is not known to reach it any more.
+    pub(super) async fn settle_waiting(&self, session: &str) -> Result<(), Failed> {
+        let records = self.transcripts.records();
+        let events = lost_messages(records, session).await.map_err(|err| public(&err))?;
         if events.is_empty() {
             return Ok(());
         }
@@ -41,7 +55,35 @@ impl VendorSessions {
 pub(super) async fn lost_runs(records: &VendorStore, session: &str) -> Result<Vec<Event>, Error> {
     let mut items = records.unsettled_items(session).await?;
     items.extend(records.unsettled_calls(session).await?);
-    Ok(items.into_iter().map(lost_run).collect())
+    let mut events: Vec<Event> = items.into_iter().map(lost_run).collect();
+    events.extend(lost_messages(records, session).await?);
+    Ok(events)
+}
+
+/// What was handed to the process and never said to be taken goes to the end, as not known to be
+/// delivered.
+async fn lost_messages(records: &VendorStore, session: &str) -> Result<Vec<Event>, Error> {
+    let waiting = records.waiting_messages(session).await?;
+    if waiting.is_empty() {
+        return Ok(Vec::new());
+    }
+    let newest = records.session_turns(session).await?.pop().map(|turn| turn.id);
+    let moved = |message: StoredItem| {
+        let turn = newest.clone().unwrap_or_else(|| message.turn_id.clone());
+        moved_message(message, turn, MESSAGE_DELIVERY_UNKNOWN)
+    };
+    Ok(waiting.into_iter().map(moved).collect())
+}
+
+/// The event that takes a message out of its place and puts it where the event stands, under `turn`.
+pub(super) fn moved_message(stored: StoredItem, turn: String, status: &str) -> Event {
+    let mut metadata = stored.metadata;
+    status.clone_into(&mut metadata.status);
+    let mut updated = Event::new("TranscriptItemUpdated");
+    updated.moves = true;
+    updated.item =
+        Some(StoreItem { metadata, id: stored.id, turn_id: turn, kind: stored.kind, revision: stored.revision, content: None, raw: None });
+    updated
 }
 
 /// The event that marks unknown one run whose process is gone.

@@ -42,6 +42,7 @@ mod steer;
 mod topic;
 mod tree;
 mod view;
+mod waiting;
 
 /// `text` as `mask` leaves it, or nothing when the vault was not unlocked all along: under a lock
 /// the mask has no values, also under one that ended before the text was out.
@@ -326,6 +327,7 @@ impl VendorSessions {
         view.resumable = block.is_empty();
         if start::stopped(&info.state) {
             view.resume_block = block;
+            view.resume_only = view.resumable && self.stop_state(info) == StopState::Leftover;
         }
         let activity = self.activity.get(&info.id);
         view.activity = activity.name;

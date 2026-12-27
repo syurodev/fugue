@@ -382,3 +382,6 @@ fn content_is_written_as_go_writes_it() {
 
 #[path = "transcript_values.rs"]
 mod values;
+
+#[path = "transcript_waiting.rs"]
+mod waiting;
