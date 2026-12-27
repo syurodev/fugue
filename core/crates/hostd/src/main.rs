@@ -233,7 +233,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         listing_dir: data_dir.join("vendor-listing"),
         approvals: &approvals,
         socket: &socket_path,
-        env,
+        env: env.clone(),
     })
     .await?;
     let memory =
@@ -264,7 +264,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         approvals,
         memory,
     });
-    let router = services::router(&core, &app_state)?;
+    let (router, work_items) = services::router(&core, &app_state, &env)?;
     let closed = Arc::clone(&core.workspaces);
     let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)).on_closed(move |id| closed.connection_closed(id)));
     // The vendors stop as the drain starts: a request that waits for one ends with it.
@@ -285,6 +285,8 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         // cannot take it before this process and its threads are gone.
         abandon(&state, &logger, &format!("serve failed: {err}"));
     }
+    // After the sessions: what they said last is still looked at, and `gh` stops.
+    work_items.close(CLOSE_DEADLINE).await;
     // After the sessions: the end of their turns used it.
     snapshots.close(CLOSE_DEADLINE).await;
     // The logins and checks first: they have processes to stop. Then what writes through the store.

@@ -21,6 +21,7 @@ use sha2::{Digest, Sha256};
 use crate::{fsys, Error, Kind, Result};
 
 pub use diff::PolicyDiff;
+pub use glob::matches as path_matches;
 pub use patch::{patch_toml, Patch, PatchValue};
 pub use secret::contains_secret;
 pub use types::*;

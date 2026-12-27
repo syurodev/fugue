@@ -1,0 +1,63 @@
+#!/bin/sh
+# A gh that answers from the .fake-gh directory of the repository it runs in, and notes there what
+# it was asked. A directory without one is no repository to it.
+d=.fake-gh
+if [ ! -d "$d" ]; then
+  if [ "$1" = auth ]; then exit 0; fi
+  echo 'fatal: not a git repository' >&2
+  exit 1
+fi
+echo "$*" >>"$d/calls"
+/usr/bin/env >"$d/env"
+if [ -f "$d/hang" ]; then
+  # Deaf: it notes an interrupt and goes on, and it and its child ignore TERM.
+  if [ -f "$d/deaf" ]; then trap 'echo asked >"$d/asked"' INT; trap '' TERM; fi
+  /bin/sleep 600 &
+  echo $! >"$d/child"
+  while ! wait; do :; done
+  exit 0
+fi
+# Once: the next call takes the seconds named, and says when it has ended by itself.
+slow() {
+  if [ -f "$d/$1" ]; then
+    seconds=$(/bin/cat "$d/$1")
+    /bin/rm "$d/$1"
+    /bin/sleep "$seconds"
+    echo done >"$d/finished"
+  fi
+}
+slow slow
+case "$1 $2" in
+  "auth status")
+    if [ "$3" = --active ]; then
+      if [ -f "$d/old-gh" ]; then echo 'unknown flag: --json' >&2; exit 1; fi
+      if [ -f "$d/auth.json" ]; then /bin/cat "$d/auth.json"
+      elif [ -f "$d/logged-out" ]; then echo '{"hosts":{}}'
+      else echo '{"hosts":{"github.com":[{"state":"success","active":true}]}}'; fi
+      exit 0
+    fi
+    if [ -f "$d/logged-out" ]; then echo 'You are not logged into any GitHub hosts.' >&2; exit 1; fi
+    exit 0 ;;
+  "pr list")
+    slow slow-list
+    case "$4" in
+      --head=*)
+        name="head-$(printf '%s' "${4#--head=}" | /usr/bin/tr / _)"
+        fewer=${5#--limit=}
+        case "$5" in --limit=*) ;; *) fewer= ;; esac ;;
+      *)
+        name=list
+        fewer=${4#--limit=}
+        if [ "$fewer" = 100 ]; then fewer=; fi ;;
+    esac
+    answer="$d/$name.json"
+    if [ -n "$fewer" ] && [ -f "$d/$name-$fewer.json" ]; then answer="$d/$name-$fewer.json"; fi
+    if [ -f "$d/broken" ]; then echo 'ghp_leaked_in_stderr' >&2; exit 1; fi
+    if [ -f "$d/endless" ]; then
+      /usr/bin/head -c 2000000 /dev/zero | /usr/bin/tr '\0' x
+      exec /bin/sleep 600
+    fi
+    if [ -f "$answer" ]; then /bin/cat "$answer"; else echo '[]'; fi
+    if [ -f "$d/killed" ]; then kill -KILL $$; fi ;;
+  *) exit 2 ;;
+esac

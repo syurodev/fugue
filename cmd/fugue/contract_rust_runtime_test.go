@@ -68,7 +68,7 @@ func contractVendorLine(line string, holding *bool) bool {
 	case strings.Contains(line, contractHold):
 		*holding = true
 	default:
-		return false
+		return playContractTracker(line)
 	}
 	return true
 }

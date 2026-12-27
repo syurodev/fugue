@@ -1,5 +1,6 @@
 //! The requests and answers of the service as the store's types: the port of
-//! `workitems_proto.go`. No answer holds a pull request: none is read.
+//! `workitems_proto.go`. Text of a tracker or of GitHub goes through `shown` on its way out, so
+//! whoever converts an item names the masker.
 //!
 //! Callers: `rpc`, `create`, `link` and `roots`.
 
@@ -9,8 +10,10 @@ use fugue_rpc::{RpcError, RpcResult};
 use fugue_workitems as store;
 use jiff::Timestamp;
 
+use super::pr::{Ci, PullRequest, Reader};
+use super::shown::shown;
 use crate::errors::rpc_error;
-use crate::services::transcript::Plan;
+use crate::services::transcript::{Masker, Plan};
 
 pub(super) fn invalid(message: &str) -> RpcError {
     rpc_error(&Error::new(Code::InvalidArgument, message))
@@ -83,7 +86,7 @@ fn status_word(status: store::StatusCategory) -> pb::WorkItemStatusCategory {
     }
 }
 
-fn snapshot(snapshot: &store::Snapshot) -> pb::WorkItemSnapshot {
+fn snapshot(snapshot: &store::Snapshot, mask: &dyn Masker) -> pb::WorkItemSnapshot {
     use pb::WorkItemSnapshotSource as Source;
     let mut out = pb::WorkItemSnapshot {
         source: match snapshot.source {
@@ -91,13 +94,14 @@ fn snapshot(snapshot: &store::Snapshot) -> pb::WorkItemSnapshot {
             store::SnapshotSource::Transcript => Source::WORK_ITEM_SNAPSHOT_SOURCE_TRANSCRIPT,
         }
         .into(),
-        status_name: snapshot.status_name.clone(),
+        status_name: shown(&snapshot.status_name, mask, false),
         status_category: status_word(snapshot.status_category).into(),
-        title: snapshot.title.clone(),
-        assignee: snapshot.assignee.clone(),
+        title: shown(&snapshot.title, mask, false),
+        assignee: shown(&snapshot.assignee, mask, false),
         ..Default::default()
     };
-    out.fields.extend(snapshot.fields.iter().map(|(name, value)| (name.clone(), value.clone())));
+    let fields = snapshot.fields.iter().map(|(name, value)| (shown(name, mask, false), shown(value, mask, true)));
+    out.fields.extend(fields);
     stamp!(out.fetched_at, snapshot.fetched_at);
     out
 }
@@ -150,7 +154,7 @@ fn step(step: &store::Step) -> pb::WorkItemStep {
 
 /// The fields an item and its summary share.
 macro_rules! head {
-    ($message:ty, $item:expr) => {{
+    ($message:ty, $item:expr, $mask:expr) => {{
         let item = $item;
         let mut out = <$message>::default();
         out.item_id = item.item_id.clone();
@@ -170,14 +174,14 @@ macro_rules! head {
             stamp!(out.archived_at, at);
         }
         if let Some(kept) = &item.snapshot {
-            *out.snapshot.get_or_insert_default() = snapshot(kept);
+            *out.snapshot.get_or_insert_default() = snapshot(kept, $mask);
         }
         out
     }};
 }
 
-pub(super) fn item(item: &store::WorkItem) -> pb::WorkItem {
-    let mut out = head!(pb::WorkItem, item);
+pub(super) fn item(item: &store::WorkItem, mask: &dyn Masker) -> pb::WorkItem {
+    let mut out = head!(pb::WorkItem, item, mask);
     out.roots.clone_from(&item.roots);
     out.links = item.links.iter().map(link).collect();
     out.steps = item.steps.iter().map(step).collect();
@@ -187,8 +191,87 @@ pub(super) fn item(item: &store::WorkItem) -> pb::WorkItem {
     out
 }
 
-pub(super) fn summary(item: &store::WorkItemSummary) -> pb::WorkItemSummary {
-    head!(pb::WorkItemSummary, item)
+pub(super) fn summary(item: &store::WorkItemSummary, mask: &dyn Masker) -> pb::WorkItemSummary {
+    head!(pb::WorkItemSummary, item, mask)
+}
+
+/// A message with content the vault seals or the mask covers.
+pub(super) trait Sealed {
+    /// Leaves it as a read of a locked vault would: no title, step, note, snapshot or plan,
+    /// and no title of a pull request.
+    fn seal_off(&mut self);
+}
+
+impl Sealed for pb::WorkItem {
+    fn seal_off(&mut self) {
+        self.vault_locked = true;
+        self.title.clear();
+        self.snapshot = Default::default();
+        self.steps.clear();
+        self.note = Default::default();
+        self.session_plans.clear();
+        self.pull_requests.iter_mut().for_each(|pr| pr.title.clear());
+    }
+}
+
+impl Sealed for pb::WorkItemSummary {
+    fn seal_off(&mut self) {
+        self.vault_locked = true;
+        self.title.clear();
+        self.snapshot = Default::default();
+        self.pull_requests.iter_mut().for_each(|pr| pr.title.clear());
+    }
+}
+
+impl Sealed for pb::WorkItemNote {
+    fn seal_off(&mut self) {
+        self.markdown.clear();
+    }
+}
+
+impl<T: Sealed> Sealed for Vec<T> {
+    fn seal_off(&mut self) {
+        self.iter_mut().for_each(Sealed::seal_off);
+    }
+}
+
+pub(super) fn reader(reader: Reader) -> pb::WorkItemPRReaderState {
+    use pb::WorkItemPRReaderState as Out;
+    match reader {
+        Reader::Ok => Out::WORK_ITEM_PR_READER_STATE_OK,
+        Reader::GhMissing => Out::WORK_ITEM_PR_READER_STATE_GH_MISSING,
+        Reader::GhLoggedOut => Out::WORK_ITEM_PR_READER_STATE_GH_LOGGED_OUT,
+    }
+}
+
+/// One request as a client is shown it; `None` when its repository or address holds a protected
+/// value, which masking would turn into another address.
+pub(super) fn pull_request(pr: &PullRequest, mask: &dyn Masker) -> Option<pb::WorkItemPullRequest> {
+    use pb::WorkItemCombinedCI as Checks;
+    if mask.redact(&pr.url) != pr.url.as_str() || mask.redact(&pr.repo) != pr.repo.as_str() {
+        return None;
+    }
+    let mut out = pb::WorkItemPullRequest {
+        repo: pr.repo.clone(),
+        number: pr.number,
+        url: pr.url.clone(),
+        title: shown(&pr.title, mask, false),
+        state: pr.state.clone(),
+        draft: pr.draft,
+        review_decision: pr.review.clone(),
+        combined_ci: match pr.ci {
+            Ci::None => Checks::WORK_ITEM_COMBINED_CI_NONE,
+            Ci::Success => Checks::WORK_ITEM_COMBINED_CI_SUCCESS,
+            Ci::Pending => Checks::WORK_ITEM_COMBINED_CI_PENDING,
+            Ci::Failure => Checks::WORK_ITEM_COMBINED_CI_FAILURE,
+        }
+        .into(),
+        ..Default::default()
+    };
+    if let Some(at) = pr.updated_at {
+        stamp!(out.updated_at, at);
+    }
+    Some(out)
 }
 
 fn plan_status(step: i64, current: i64) -> &'static str {
