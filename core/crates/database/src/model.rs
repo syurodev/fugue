@@ -230,10 +230,18 @@ pub struct Summary {
     pub scope: Scope,
 }
 
+/// One connection of a list the vault is open for.
+#[cfg_attr(test, derive(Debug))]
+pub enum Listed {
+    Open(Box<Connection>),
+    /// Its record does not open: only its name, id and scope are known.
+    Damaged(Summary),
+}
+
 /// The answer of a list. While the vault is locked it names the connections and nothing more.
 #[cfg_attr(test, derive(Debug))]
 pub enum Listing {
-    Full(Vec<Connection>),
+    Full(Vec<Listed>),
     Withheld(Vec<Summary>),
 }
 

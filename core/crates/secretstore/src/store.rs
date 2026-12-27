@@ -245,6 +245,19 @@ impl SecretStore {
         self.remove(Owner::User, secret_id).await
     }
 
+    /// The metadata of the records of `owner`, which the public list leaves out.
+    pub async fn list_owned(&self, owner: Owner) -> Result<Vec<Meta>, Error> {
+        self.store
+            .call(move |conn| {
+                let failed = |e| db_error("list owned secrets", e);
+                let sql = format!("SELECT {META} FROM secret_records WHERE owner = ?1");
+                let mut statement = conn.prepare(&sql).map_err(failed)?;
+                let rows = statement.query_map([owner.as_str()], meta);
+                rows.and_then(Iterator::collect).map_err(failed)
+            })
+            .await
+    }
+
     /// Removes a record of `owner`.
     pub async fn delete_owned(&self, owner: Owner, secret_id: &str) -> Result<(), Error> {
         if owner == Owner::User {

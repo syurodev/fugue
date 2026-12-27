@@ -97,6 +97,36 @@ impl Memory {
         self.held().kept.remove(&(id.to_owned(), slot));
     }
 
+    /// Forgets what was handed over for the next attempt.
+    pub(crate) fn drop_provided(&self, id: &str) {
+        let mut held = self.held();
+        for slot in [Slot::Password, Slot::KeyPassword] {
+            held.provided.remove(&(id.to_owned(), slot));
+        }
+    }
+
+    /// Drops the secrets that waited too long.
+    pub(crate) fn purge(&self, now: SystemTime) {
+        let mut held = self.held();
+        held.provided.retain(|_, (_, at)| !expired(now, *at, PROVIDED_TTL));
+        held.pending.retain(|_, other| !expired(now, other.at, PENDING_TTL));
+    }
+
+    /// When the next secret expires; `None` while nothing that expires is held.
+    pub(crate) fn next_expiry(&self) -> Option<SystemTime> {
+        let held = self.held();
+        let provided = held.provided.values().filter_map(|(_, at)| at.checked_add(PROVIDED_TTL));
+        let pending = held.pending.values().filter_map(|other| other.at.checked_add(PENDING_TTL));
+        provided.chain(pending).min()
+    }
+
+    /// How many secrets that expire are held.
+    #[cfg(test)]
+    pub(crate) fn waiting(&self) -> usize {
+        let held = self.held();
+        held.provided.len() + held.pending.len()
+    }
+
     /// Forgets everything held for a connection.
     pub(crate) fn forget_connection(&self, id: &str) {
         let mut held = self.held();
@@ -113,6 +143,7 @@ impl Memory {
             return;
         }
         let key = (id.to_owned(), slot);
+        self.purge(now);
         let mut held = self.held();
         if !held.provided.contains_key(&key) && held.provided.len() >= MAX_PROVIDED {
             let oldest = held.provided.iter().min_by_key(|(_, (_, at))| *at).map(|(key, _)| key.clone());
@@ -125,16 +156,15 @@ impl Memory {
 
     /// Takes the provided secret, unless it waited too long.
     pub(crate) fn take_provided(&self, id: &str, slot: Slot, now: SystemTime) -> Option<Value> {
-        let (value, at) = self.held().provided.remove(&(id.to_owned(), slot))?;
-        (!expired(now, at, PROVIDED_TTL)).then_some(value)
+        self.purge(now);
+        self.held().provided.remove(&(id.to_owned(), slot)).map(|(value, _)| value)
     }
 
     /// Holds the password of a parsed URL under `handle`; expired ones and then the oldest make
     /// room.
     pub(crate) fn keep_pending(&self, handle: String, pending: Pending) {
+        self.purge(pending.at);
         let mut held = self.held();
-        let now = pending.at;
-        held.pending.retain(|_, other| !expired(now, other.at, PENDING_TTL));
         if held.pending.len() >= MAX_PENDING {
             let oldest = held.pending.iter().min_by_key(|(_, other)| other.at).map(|(handle, _)| handle.clone());
             if let Some(oldest) = oldest {
@@ -148,12 +178,9 @@ impl Memory {
     /// refused to another host or port than the URL named, to a weaker SSL mode than it asked
     /// for, and to a tunnel it did not name.
     pub(crate) fn peek_pending(&self, handle: &str, c: &Connection, now: SystemTime) -> Result<Option<Value>, Error> {
-        let mut held = self.held();
+        self.purge(now);
+        let held = self.held();
         let Some(pending) = held.pending.get(handle) else { return Ok(None) };
-        if expired(now, pending.at, PENDING_TTL) {
-            held.pending.remove(handle);
-            return Ok(None);
-        }
         let weaker = pending.ssl_mode.is_some_and(|asked| c.ssl_mode < asked);
         if pending.host != c.settings.host || pending.port != c.port || !c.settings.ssh_config_id.is_empty() || weaker {
             return Err(invalid(

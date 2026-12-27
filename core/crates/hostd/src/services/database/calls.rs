@@ -51,7 +51,7 @@ pub(super) fn take_provided(req: pb::ProvidePasswordRequest) -> ProvideArgs {
 pub(super) async fn list(db: Arc<Database>, req: pb::ListConnectionsRequest) -> RpcResult<pb::ListConnectionsResponse> {
     let listing = db.list(&req.workspace_id).await.map_err(refused("list database connections"))?;
     let (connections, details_withheld) = match listing {
-        Listing::Full(all) => (all.iter().map(wire::connection).collect(), false),
+        Listing::Full(all) => (all.iter().map(wire::listed).collect(), false),
         Listing::Withheld(all) => (all.iter().map(wire::summary).collect(), true),
     };
     Ok(pb::ListConnectionsResponse { connections, details_withheld, ..Default::default() })

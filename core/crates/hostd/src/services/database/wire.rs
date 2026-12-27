@@ -4,7 +4,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fugue_database::{
-    prod_like, Auth, Connection, Draft, Engine, HistoryEntry, SaveMode, Scope, ScopeKind, Settings, SslChoice, SslMode, Summary,
+    prod_like, Auth, Connection, Draft, Engine, HistoryEntry, Listed, SaveMode, Scope, ScopeKind, Settings, SslChoice, SslMode, Summary,
 };
 use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::database::v1 as pb;
@@ -112,7 +112,14 @@ pub(super) fn connection(c: &Connection) -> pb::DbConnection {
     out
 }
 
-/// What a locked vault shows of a connection.
+pub(super) fn listed(entry: &Listed) -> pb::DbConnection {
+    match entry {
+        Listed::Open(c) => connection(c),
+        Listed::Damaged(s) => summary(s),
+    }
+}
+
+/// What a locked vault shows of a connection, and the list of a damaged one.
 pub(super) fn summary(s: &Summary) -> pb::DbConnection {
     let Scope { kind, workspace_id } = s.scope.clone();
     pb::DbConnection { id: s.id.clone(), name: s.name.clone(), scope_kind: scope_word(kind).into(), workspace_id, ..Default::default() }

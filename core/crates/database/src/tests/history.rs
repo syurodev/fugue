@@ -114,3 +114,22 @@ async fn a_connection_keeps_its_newest_entries_only() {
         assert_eq!(f.number(format!("SELECT COUNT(*) FROM database_history WHERE history_id = '{}-{id}'", c.id)).await, left, "{id}");
     }
 }
+
+#[tokio::test]
+async fn a_search_reads_past_its_first_page_and_past_a_damaged_entry() {
+    let f = Fixture::new().await;
+    let c = f.save(draft("shop"), "").await.unwrap();
+    let at = |n: u64| f.clock_now() - std::time::Duration::from_secs(1000 - n);
+    for n in 0..=(2 * crate::history::HISTORY_PAGE as u64) {
+        let sql = if n == 0 { "SELECT 'needle'".to_owned() } else { format!("SELECT {n}") };
+        let run = crate::Run { sql: &sql, started_at: at(n), duration: Duration::ZERO, rows: 0, error_code: "", by_agent: false };
+        f.db.record(&c, run).await;
+    }
+    let found = f.db.list_history(&c.id, "", "needle", 0).await.unwrap();
+    assert_eq!(found.len(), 1);
+    f.run("UPDATE database_history SET sealed_body = x'00' WHERE started_at = (SELECT MAX(started_at) FROM database_history)".to_owned())
+        .await;
+    let found = f.db.list_history(&c.id, "", "", 3).await.unwrap();
+    assert_eq!(found.iter().map(|entry| entry.sql.as_str()).collect::<Vec<_>>(), ["SELECT 399", "SELECT 398", "SELECT 397"]);
+    assert_eq!(f.host.warnings.lock().unwrap().as_slice(), [("open database history", fugue_platform::errcode::Code::Internal)]);
+}

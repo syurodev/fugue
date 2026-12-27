@@ -6,11 +6,11 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use fugue_platform::clock::{FakeClock, SystemClock};
+use fugue_platform::clock::{Clock, FakeClock, SystemClock};
 use fugue_platform::errcode::{Code, Error};
-use fugue_platform::ids::{OsRandom, Sequence};
+use fugue_platform::ids::{IdGenerator, OsRandom, RandomError, Sequence};
 use fugue_platform::redact::Secret;
 use fugue_secretstore::SecretStore;
 use fugue_storage::{db_error, Store};
@@ -20,6 +20,7 @@ use crate::{
     Answer, Auth, Connection, Database, Draft, Engine, Host, Parts, SaveInput, SaveMode, Scope, ScopeKind, Secrets, Settings, SshConfigs,
 };
 
+mod guards;
 mod history;
 mod parity;
 mod secrets;
@@ -44,6 +45,8 @@ impl KeyringStore for MemoryKeyring {
 
 #[derive(Default)]
 pub(crate) struct Recorder {
+    /// Locks this vault at the next change of the stored secrets.
+    pub(crate) lock_at_change: Mutex<Option<Vault>>,
     pub(crate) changes: AtomicUsize,
     pub(crate) warnings: Mutex<Vec<(&'static str, Code)>>,
 }
@@ -51,11 +54,55 @@ pub(crate) struct Recorder {
 impl Host for Recorder {
     fn secrets_changed(&self) -> Answer<'_, ()> {
         self.changes.fetch_add(1, Ordering::SeqCst);
+        if let Some(vault) = self.lock_at_change.lock().unwrap().take() {
+            vault.lock();
+        }
         Box::pin(async {})
     }
 
     fn warn(&self, what: &'static str, code: Code) {
         self.warnings.lock().unwrap().push((what, code));
+    }
+}
+
+/// Which of the database's ports locks the vault at its next use.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Spring {
+    Clock,
+    Id,
+}
+
+/// The clock and the ids of the database, which can lock the vault in the middle of a call.
+pub(crate) struct Trap {
+    clock: Arc<FakeClock>,
+    ids: Sequence,
+    vault: Vault,
+    armed: Mutex<Option<Spring>>,
+}
+
+impl Trap {
+    pub(crate) fn arm(&self, spring: Spring) {
+        *self.armed.lock().unwrap() = Some(spring);
+    }
+
+    fn spring(&self, spring: Spring) {
+        if self.armed.lock().unwrap().take_if(|armed| *armed == spring).is_some() {
+            self.vault.lock();
+        }
+    }
+}
+
+impl Clock for Trap {
+    fn now(&self) -> SystemTime {
+        self.spring(Spring::Clock);
+        Clock::now(self.clock.as_ref())
+    }
+}
+
+impl IdGenerator for Trap {
+    fn new_id(&self) -> Result<String, RandomError> {
+        self.spring(Spring::Id);
+        self.ids.new_id()
     }
 }
 
@@ -84,6 +131,7 @@ pub(crate) struct Fixture {
     pub(crate) clock: Arc<FakeClock>,
     pub(crate) secrets: SecretStore,
     pub(crate) host: Arc<Recorder>,
+    pub(crate) trap: Arc<Trap>,
     pub(crate) db: Arc<Database>,
 }
 
@@ -105,16 +153,17 @@ impl Fixture {
         let vault = Vault::new(MemoryKeyring, &Sequence::new("vault"), Arc::new(OsRandom), clock.clone()).unwrap();
         let secrets = SecretStore::new(Arc::clone(&store), vault.clone(), clock.clone(), Arc::new(Sequence::new("secret")));
         let host = Arc::new(Recorder::default());
+        let trap = Arc::new(Trap { clock: clock.clone(), ids: Sequence::new("id"), vault: vault.clone(), armed: Mutex::default() });
         let db = Database::new(Parts {
             store: Arc::clone(&store),
             vault: vault.clone(),
             secrets: secrets.clone(),
-            clock: clock.clone(),
-            ids: Arc::new(Sequence::new("id")),
+            clock: trap.clone(),
+            ids: trap.clone(),
             ssh,
             host: host.clone(),
         });
-        Self { dir, store, vault, clock, secrets, host, db }
+        Self { dir, store, vault, clock, secrets, host, trap, db }
     }
 
     pub(crate) async fn unlock(&self) {

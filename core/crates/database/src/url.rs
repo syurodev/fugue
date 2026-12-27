@@ -60,15 +60,36 @@ impl Query {
     }
 }
 
-/// The spellings of libpq and of MySQL. The "try, then fall back" modes and every unknown value
-/// mean `require`: never a silent fall back to plaintext.
-fn ssl_mode_of(value: &str) -> SslMode {
+/// The spellings of libpq and of MySQL. The "try, then fall back" modes mean `require`: never a
+/// silent fall back to plaintext. Any other value is refused rather than read as a weaker one.
+fn ssl_mode_of(value: &str) -> Result<SslMode, Error> {
     match lower(value).as_str() {
-        "disable" | "disabled" => SslMode::Disable,
-        "verify-ca" | "verify_ca" => SslMode::VerifyCa,
-        "verify-full" | "verify_identity" | "verify-identity" => SslMode::VerifyFull,
-        _ => SslMode::Require,
+        "disable" | "disabled" => Ok(SslMode::Disable),
+        "require" | "required" | "prefer" | "preferred" | "allow" => Ok(SslMode::Require),
+        "verify-ca" | "verify_ca" => Ok(SslMode::VerifyCa),
+        "verify-full" | "verify_identity" | "verify-identity" => Ok(SslMode::VerifyFull),
+        _ => Err(bad()),
     }
+}
+
+/// Refuses what would be read as less than it says: an `@` behind the authority, which an
+/// unencoded password leaves there, and a TLS parameter that is dropped or has no known value.
+fn check_reading(rest: &str, query: &str, read: &Query) -> Result<(), Error> {
+    let after = rest.split_once("://").and_then(|(_, tail)| tail.find(['/', '?', '#']).and_then(|at| tail.get(at..)));
+    if after.is_some_and(|after| after.contains('@')) {
+        return Err(bad());
+    }
+    let decodes = |word: &str| fugue_urlpolicy::path_unescape(&Zeroizing::new(word.replace('+', " "))).map(Zeroizing::new).is_some();
+    let dropped = |pair: &str| pair.contains(';') || pair.split('=').any(|word| !decodes(word));
+    if query.split('&').any(|pair| dropped(pair) && lower(pair).contains("ssl")) {
+        return Err(bad());
+    }
+    let flag = |name: &str| read.get(name);
+    let known = |value: &[u8]| value.is_empty() || value.eq_ignore_ascii_case(b"true") || value.eq_ignore_ascii_case(b"false");
+    if !known(flag("useSSL")) || !known(flag("ssl")) {
+        return Err(bad());
+    }
+    Ok(())
 }
 
 fn port_of(digits: &[u8], engine: Engine) -> Result<u16, Error> {
@@ -105,7 +126,9 @@ pub(crate) fn parse(raw: &str) -> Result<Url, Error> {
         user = text(fugue_urlpolicy::path_unescape(name).ok_or_else(bad)?)?;
         password = Zeroizing::new(fugue_urlpolicy::path_unescape(secret).ok_or_else(bad)?);
     }
-    let query = Query::read(query);
+    let raw_query = query;
+    let query = Query::read(raw_query);
+    check_reading(rest, raw_query, &query)?;
     if user.is_empty() {
         user = text(query.get("user").to_vec())?;
     }
@@ -114,7 +137,7 @@ pub(crate) fn parse(raw: &str) -> Result<Url, Error> {
     }
     let mode = query.first(&["sslmode", "ssl-mode", "sslMode"]);
     let ssl_mode = if !mode.is_empty() {
-        Some(ssl_mode_of(&String::from_utf8_lossy(mode)))
+        Some(ssl_mode_of(&String::from_utf8_lossy(mode))?)
     } else if query.flag(&["useSSL", "ssl"], "false") {
         Some(SslMode::Disable)
     } else if query.flag(&["useSSL", "ssl"], "true") {

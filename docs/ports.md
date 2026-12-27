@@ -1748,3 +1748,16 @@ Stricter than the Go host, or different:
 - A password held in memory counts as expired when the clock went back.
 - A write that has started finishes when its caller goes away, so that a stored password and its record do
   not part.
+- A save that changes the engine, host, port, user, authentication, SSH configuration, CA, certificate or key
+  file, or lowers the SSL mode, drops the stored, kept and provided passwords that are not given anew. Go
+  keeps them, so that the next connection sends them to the new endpoint.
+- Such a save takes the password off the record and deletes it before it stores the new one, and a save that
+  fails leaves no secret behind: no failure leaves a password beside another endpoint.
+- Every save drops what was provided for the next attempt. A provided password waits for a save under way.
+- At each unlock the secrets of this module that no connection names are removed.
+- A record that does not open is listed by its name, id and scope and can be deleted; a history entry that
+  does not open is left out of the list. Go fails the list for either.
+- A search of the history reads it in pages of 200.
+- A provided or parsed password is dropped when its time is up, not at the next call.
+- A URL with an `@` behind its authority, or with a TLS parameter that does not decode or has an unknown
+  value, is refused. Go reads such a URL with a weaker mode or another host than it says.

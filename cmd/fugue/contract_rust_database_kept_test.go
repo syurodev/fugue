@@ -36,7 +36,9 @@ func runDatabaseKept(h *contractHost) {
 		Connection: full, Password: []byte(databasePassword), KeyPassword: []byte(databasePassword),
 	})
 	again := databaseDraft("changed")
-	again.Id, again.Engine = kept.GetId(), databasev1.DbEngine_DB_ENGINE_MYSQL
+	// The endpoint stays: a password does not follow a connection elsewhere on
+	// the Rust host (docs/ports.md).
+	again.Id, again.Database = kept.GetId(), "other"
 	again.Ssl = full.GetSsl()
 	save("change it, keeping the passwords", &databasev1.SaveConnectionRequest{Connection: again})
 	asked := databaseDraft("asked")

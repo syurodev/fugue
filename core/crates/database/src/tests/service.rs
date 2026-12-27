@@ -3,11 +3,17 @@
 use fugue_platform::errcode::Code;
 
 use super::{code, draft, draft_of, global, Fixture, CANARY};
-use crate::{ConfigUser, Connection, Draft, Listing, ScopeKind, SslChoice, SslMode};
+use crate::{ConfigUser, Connection, Draft, Listed, Listing, ScopeKind, SslChoice, SslMode};
 
 fn full(listing: Listing) -> Vec<Connection> {
     match listing {
-        Listing::Full(connections) => connections,
+        Listing::Full(entries) => entries
+            .into_iter()
+            .map(|entry| match entry {
+                Listed::Open(connection) => *connection,
+                Listed::Damaged(_) => panic!("a record does not open"),
+            })
+            .collect(),
         Listing::Withheld(_) => panic!("the details are withheld"),
     }
 }
@@ -215,4 +221,27 @@ async fn refusals_do_not_quote_what_was_given() {
     d.settings.host = CANARY.repeat(20);
     let err = f.save(d, CANARY).await.unwrap_err();
     assert!(!format!("{err:?}").contains("canary"), "{err}");
+}
+
+#[test]
+fn a_url_is_refused_rather_than_read_weaker_than_it_says() {
+    for url in [
+        "postgres://app:pa/ss@db.example/shop",
+        "postgres://app:pa#ss@db.example/shop",
+        "postgres://app@db.example/shop?sslmode=verfy-full",
+        "postgres://app@db.example/shop?sslmode=verify-full;x=1",
+        "postgres://app@db.example/shop?a=1;sslmode=verify-full",
+        "postgres://app@db.example/shop?sslmode=%zz",
+        "mysql://app@db.example/shop?useSSL=yes",
+        "mysql://app@db.example/shop?ssl=1",
+    ] {
+        assert!(crate::url::parse(url).is_err(), "{url}");
+    }
+    for url in [
+        "postgres://app:p%40ss@db.example/shop?sslmode=prefer",
+        "mysql://app@db.example/shop?useSSL=TRUE&ssl=false",
+        "postgres://app@db.example/shop?other=%zz",
+    ] {
+        assert!(crate::url::parse(url).is_ok(), "{url}");
+    }
 }

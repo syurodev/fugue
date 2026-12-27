@@ -64,7 +64,8 @@ pub(crate) fn open(store: &Arc<Store>, vault: &Vault, logger: &Arc<HostLogger>, 
     Database::new(Parts { store: Arc::clone(store), vault: vault.clone(), secrets, clock, ids, ssh: None, host })
 }
 
-/// Applies the history's retention now, once a day and at each unlock, until the host drains.
+/// Applies the history's retention now, once a day and at each unlock, until the host drains; with
+/// the vault open it then removes the secrets no connection names.
 pub(crate) fn keep_retention(db: &Arc<Database>, vault: &Vault, logger: &Arc<HostLogger>, mut draining: watch::Receiver<bool>) {
     let (db, logger) = (Arc::clone(db), Arc::clone(logger));
     let mut changes = vault.observe();
@@ -86,6 +87,12 @@ pub(crate) fn keep_retention(db: &Arc<Database>, vault: &Vault, logger: &Arc<Hos
             }
             if let Err(error) = db.prune_history().await {
                 logger.log(LogLevel::Warn, &format!("prune database history: {}", error.code()));
+            }
+            if changes.latest().state != State::Unlocked {
+                continue;
+            }
+            if let Err(error) = db.sweep_secrets().await {
+                logger.log(LogLevel::Warn, &format!("sweep database secrets: {}", error.code()));
             }
         }
     });

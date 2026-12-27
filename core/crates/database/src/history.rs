@@ -8,7 +8,7 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_sqlclassify::{redact, Dialect};
 use fugue_storage::db_error;
 use fugue_storage::rusqlite::{params, Connection as Sqlite};
-use fugue_vault::{RecordBinding, Vault};
+use fugue_vault::{RecordBinding, State, Vault};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -72,6 +72,53 @@ struct Body {
     source: String,
 }
 
+/// The entries a page reads.
+pub(crate) const HISTORY_PAGE: usize = 200;
+
+/// Where a page ended: the time and id of its last row.
+type Cursor = (i64, String);
+
+struct Page {
+    found: Vec<HistoryEntry>,
+    /// An entry that does not open was left out.
+    damaged: bool,
+    /// `None` after the last page.
+    next: Option<Cursor>,
+}
+
+/// At most `wanted` entries that hold `needle` among the next rows before `before`.
+fn read_page(
+    conn: &Sqlite,
+    vault: &Vault,
+    connection_id: &str,
+    needle: &str,
+    before: Option<Cursor>,
+    wanted: usize,
+) -> Result<Page, Error> {
+    let failed = |e| db_error("list database history", e);
+    let sql = "SELECT history_id, started_at, sealed_body FROM database_history WHERE connection_id = ?1 \
+               AND (?2 IS NULL OR (started_at, history_id) < (?2, ?3)) ORDER BY started_at DESC, history_id DESC LIMIT ?4";
+    let (before_ms, before_id) = before.unzip();
+    let mut statement = conn.prepare(sql).map_err(failed)?;
+    let mut rows = statement.query(params![connection_id, before_ms, before_id, i64::try_from(HISTORY_PAGE).unwrap_or(i64::MAX)]).map_err(failed)?;
+    let mut page = Page { found: Vec::new(), damaged: false, next: None };
+    let mut read = 0;
+    while page.found.len() < wanted {
+        let Some(row) = rows.next().map_err(failed)? else { break };
+        let (id, started): (String, i64) = (row.get(0).map_err(failed)?, row.get(1).map_err(failed)?);
+        let sealed: Vec<u8> = row.get(2).map_err(failed)?;
+        read += 1;
+        page.next = (read == HISTORY_PAGE).then(|| (started, id.clone()));
+        match open_entry(vault, connection_id, id, started, &sealed) {
+            Ok(entry) if needle.is_empty() || lower(&entry.sql).contains(needle) => page.found.push(entry),
+            Ok(_) => {}
+            Err(_) if vault.snapshot().state == State::Unlocked => page.damaged = true,
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(page)
+}
+
 /// The record type carries the owner with its length.
 fn record_type(connection_id: &str) -> String {
     format!("database_history:{}:{connection_id}", connection_id.len())
@@ -133,25 +180,33 @@ impl Database {
     /// logged by its code only: it does not fail the statement. It runs to its end also when the
     /// caller stops waiting.
     pub async fn record(self: &Arc<Self>, c: &Connection, run: Run<'_>) {
-        let (sql, truncated, redacted) = stored_sql(c.engine, run.sql);
         let body = Body {
-            sql,
-            truncated,
-            redacted,
+            sql: String::new(),
+            truncated: false,
+            redacted: false,
             duration_ms: i64::try_from(run.duration.as_millis()).unwrap_or(i64::MAX),
             rows: run.rows,
             error_code: run.error_code.to_owned(),
             source: if run.by_agent { "agent" } else { "user" }.to_owned(),
         };
         let this = Arc::clone(self);
+        let (engine, sql) = (c.engine, Zeroizing::new(run.sql.to_owned()));
         let (connection_id, started) = (c.id.clone(), run.started_at);
-        let written = self.tasks.spawn(async move { this.insert_history(connection_id, started, body).await }).await;
-        let failed = match written {
-            Ok(Ok(())) => return,
-            Ok(Err(e)) => e.code(),
-            Err(_) => Code::Internal,
-        };
-        self.parts.host.warn("record database history", failed);
+        // The warning is the task's: a caller that stopped waiting does not lose it.
+        let written = self.tasks.spawn(async move {
+            // A long statement takes a while to read: not on the threads that serve calls.
+            let stored = tokio::task::spawn_blocking(move || stored_sql(engine, &sql)).await;
+            let entry = async {
+                let (sql, truncated, redacted) = stored.map_err(|_| Error::new(Code::Internal, "redact database history"))?;
+                this.insert_history(connection_id, started, Body { sql, truncated, redacted, ..body }).await
+            };
+            if let Err(error) = entry.await {
+                this.parts.host.warn("record database history", error.code());
+            }
+        });
+        if written.await.is_err() {
+            self.parts.host.warn("record database history", Code::Internal);
+        }
     }
 
     async fn insert_history(&self, connection_id: String, started: SystemTime, body: Body) -> Result<(), Error> {
@@ -184,28 +239,29 @@ impl Database {
     ) -> Result<Vec<HistoryEntry>, Error> {
         self.require_unlocked()?;
         let limit = if limit == 0 || limit > MAX_HISTORY_LIST { MAX_HISTORY_LIST } else { limit };
-        let (vault, now) = (self.parts.vault.clone(), self.parts.clock.now());
+        let now = self.parts.clock.now();
         let (id, workspace_id, needle) = (connection_id.to_owned(), workspace_id.to_owned(), lower(search));
+        let first = id.clone();
         self.db(move |conn| {
-            records::load_visible(conn, &id, &workspace_id)?;
-            prune(conn, &id, now)?;
-            let failed = |e| db_error("list database history", e);
-            let sql = "SELECT history_id, started_at, sealed_body FROM database_history WHERE connection_id = ?1 \
-                       ORDER BY started_at DESC, history_id DESC LIMIT ?2";
-            let mut statement = conn.prepare(sql).map_err(failed)?;
-            let mut rows = statement.query(params![id, HISTORY_MAX_ENTRIES]).map_err(failed)?;
-            let mut found = Vec::new();
-            while found.len() < limit {
-                let Some(row) = rows.next().map_err(failed)? else { break };
-                let sealed: Vec<u8> = row.get(2).map_err(failed)?;
-                let entry = open_entry(&vault, &id, row.get(0).map_err(failed)?, row.get(1).map_err(failed)?, &sealed)?;
-                if needle.is_empty() || lower(&entry.sql).contains(&needle) {
-                    found.push(entry);
-                }
-            }
-            Ok(found)
+            records::load_visible(conn, &first, &workspace_id)?;
+            prune(conn, &first, now)
         })
-        .await
+        .await?;
+        let (mut found, mut damaged, mut before) = (Vec::new(), false, None);
+        // In pages, so that a search of a long history does not hold the database thread.
+        while found.len() < limit {
+            let (vault, id, needle) = (self.parts.vault.clone(), id.clone(), needle.clone());
+            let wanted = limit - found.len();
+            let page = self.db(move |conn| read_page(conn, &vault, &id, &needle, before, wanted)).await?;
+            found.extend(page.found);
+            damaged |= page.damaged;
+            let Some(next) = page.next else { break };
+            before = Some(next);
+        }
+        if damaged {
+            self.parts.host.warn("open database history", Code::Internal);
+        }
+        Ok(found)
     }
 
     /// Deletes the history of a connection and says how many entries it was.

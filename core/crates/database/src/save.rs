@@ -12,12 +12,12 @@ use fugue_platform::redact::Secret;
 use fugue_secretstore::{Owner, Scope as SecretScope};
 use fugue_storage::db_error;
 use fugue_storage::rusqlite::Connection as Sqlite;
-use fugue_vault::Snapshot;
+use fugue_vault::{Snapshot, State};
 
 use crate::memory::Slot;
 use crate::model::{Auth, Connection, SaveInput, SaveMode, ScopeKind, MAX_CONNECTIONS, MAX_NAME_CHARS, MAX_SECRET_BYTES};
 use crate::records::{self, Body};
-use crate::service::Database;
+use crate::service::{locked, Database};
 use crate::time::{from_millis, millis};
 use crate::validate::{invalid, normalize, validate_name};
 
@@ -73,6 +73,27 @@ fn name_taken() -> Error {
     Error::new(Code::DatabaseNameTaken, "another connection in this scope already uses this name")
 }
 
+/// Whether the secrets of `old` may follow to `new`: the same engine, host, port, user,
+/// authentication, tunnel, CA and client certificate files, and an SSL mode that verifies at
+/// least as much (Go's `sameEndpoint`, and the authentication).
+pub(crate) fn same_endpoint(new: &Connection, old: &Connection) -> bool {
+    let (n, o) = (&new.settings, &old.settings);
+    new.engine == old.engine
+        && (&n.host, new.port, &n.user, new.auth) == (&o.host, old.port, &o.user, old.auth)
+        && (&n.ssh_config_id, &n.ssl_ca_path, &n.ssl_cert_path, &n.ssl_key_path)
+            == (&o.ssh_config_id, &o.ssl_ca_path, &o.ssl_cert_path, &o.ssl_key_path)
+        && new.ssl_mode >= old.ssl_mode
+}
+
+/// What a save found under the id it updates.
+#[derive(Default)]
+struct Previous {
+    /// The secrets the record names.
+    references: [String; 2],
+    /// The connection now points elsewhere than they were stored for.
+    moved: bool,
+}
+
 /// The time as it is stored.
 fn now(clock: &dyn Clock) -> SystemTime {
     from_millis(millis(clock.now()))
@@ -91,7 +112,7 @@ fn prepare_new(conn: &Sqlite, ids: &dyn IdGenerator, clock: &dyn Clock, c: &mut 
 
 impl Database {
     /// Runs a write to its end, also when the caller stops waiting.
-    async fn write<T: Send + 'static>(&self, work: impl Future<Output = Result<T, Error>> + Send + 'static) -> Result<T, Error> {
+    pub(crate) async fn write<T: Send + 'static>(&self, work: impl Future<Output = Result<T, Error>> + Send + 'static) -> Result<T, Error> {
         self.tasks.spawn(work).await.map_err(|_| Error::new(Code::Internal, "a database connection write stopped"))?
     }
 
@@ -151,13 +172,21 @@ impl Database {
         self.check_ssh(&c).await?;
         let is_new = c.id.is_empty();
         let (c, previous) = self.prepare(c).await?;
+        if !is_new {
+            // What was handed over for one attempt was handed over for the record as it was.
+            self.memory.drop_provided(&c.id);
+        }
         let no_auth = c.auth == Auth::None;
-        let [previous_password, previous_key] = previous;
+        let [previous_password, previous_key] =
+            if previous.moved { self.detach(&c, previous.references).await? } else { previous.references };
         let mut plans = [
             plan(Slot::Password, c.save_mode, password, clear[0], no_auth, previous_password)?,
             plan(Slot::KeyPassword, c.save_mode, key_password, clear[1], no_auth || c.settings.ssl_key_path.is_empty(), previous_key)?,
         ];
-        self.put_secrets(&c, &mut plans).await?;
+        if let Err(error) = self.put_secrets(&c, &mut plans).await {
+            self.discard(&plans).await;
+            return Err(error);
+        }
         let body = Body::of(&c, plans[0].reference.clone(), plans[1].reference.clone());
         let vault = self.parts.vault.clone();
         let written = self
@@ -184,13 +213,29 @@ impl Database {
         }
     }
 
+    /// Parts a connection from the secrets of the endpoint it is leaving, before anything of the
+    /// new one is stored: the record first, so that a failure leaves no password rather than one
+    /// beside the wrong endpoint.
+    async fn detach(&self, c: &Connection, references: [String; 2]) -> Result<[String; 2], Error> {
+        self.memory.forget_connection(&c.id);
+        if references.iter().all(String::is_empty) {
+            return Ok(references);
+        }
+        let (vault, row, body) = (self.parts.vault.clone(), c.clone(), Body::of(c, String::new(), String::new()));
+        self.db(move |conn| records::update(conn, &vault, &row, &body)).await?;
+        for reference in &references {
+            self.delete_secret(reference).await;
+        }
+        Ok(Default::default())
+    }
+
     /// Every check of a save that reads the database: the id and times, the name, and what the
     /// record named before.
-    async fn prepare(&self, mut c: Connection) -> Result<(Connection, [String; 2]), Error> {
+    async fn prepare(&self, mut c: Connection) -> Result<(Connection, Previous), Error> {
         let (vault, ids, clock) = (self.parts.vault.clone(), Arc::clone(&self.parts.ids), Arc::clone(&self.parts.clock));
         self.db(move |conn| {
             let tx = conn.transaction().map_err(|e| db_error("begin save database connection", e))?;
-            let mut previous = [String::new(), String::new()];
+            let mut previous = Previous::default();
             if c.id.is_empty() {
                 prepare_new(&tx, ids.as_ref(), clock.as_ref(), &mut c)?;
             } else {
@@ -201,7 +246,7 @@ impl Database {
                 let (old, body) = row.open(&vault)?;
                 c.created_at = old.created_at;
                 c.updated_at = now(clock.as_ref());
-                previous = [body.password_ref, body.key_password_ref];
+                previous = Previous { references: [body.password_ref, body.key_password_ref], moved: !same_endpoint(&c, &old) };
             }
             if records::name_taken(&tx, &c.scope, &c.settings.name, &c.id)? {
                 return Err(name_taken());
@@ -248,7 +293,7 @@ impl Database {
         }
     }
 
-    async fn delete_secret(&self, reference: &str) {
+    pub(crate) async fn delete_secret(&self, reference: &str) {
         if reference.is_empty() {
             return;
         }
@@ -265,7 +310,15 @@ impl Database {
         self.write(async move {
             this.require_unlocked()?;
             let _one = this.writes.lock().await;
-            let (_, body) = this.load(&id, &workspace_id).await?;
+            let (vault, row, workspace) = (this.parts.vault.clone(), id.clone(), workspace_id.clone());
+            // `None` when the record does not open: it is damaged.
+            let body = this
+                .db(move |conn| match records::load_visible(conn, &row, &workspace)?.open(&vault) {
+                    Ok((_, body)) => Ok(Some(body)),
+                    Err(_) if vault.snapshot().state == State::Unlocked => Ok(None),
+                    Err(_) => Err(locked()),
+                })
+                .await?;
             let row = id.clone();
             this.db(move |conn| {
                 let deleted = conn.execute("DELETE FROM database_connections WHERE connection_id = ?1", [row]);
@@ -273,9 +326,15 @@ impl Database {
             })
             .await?;
             this.memory.forget_connection(&id);
-            this.delete_secret(&body.password_ref).await;
-            this.delete_secret(&body.key_password_ref).await;
-            Ok(())
+            match body {
+                Some(body) => {
+                    this.delete_secret(&body.password_ref).await;
+                    this.delete_secret(&body.key_password_ref).await;
+                    Ok(())
+                }
+                // What it named cannot be read: the secrets no connection names go.
+                None => this.sweep().await,
+            }
         })
         .await
     }

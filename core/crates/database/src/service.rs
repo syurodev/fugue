@@ -16,7 +16,8 @@ use tokio_util::task::TaskTracker;
 use zeroize::Zeroizing;
 
 use crate::memory::{Memory, Pending, Slot};
-use crate::model::{Auth, Connection, Draft, Listing, SaveMode, Scope, Secrets, Settings, SslChoice, MAX_SECRET_BYTES};
+use crate::model::{Auth, Connection, Draft, Listed, Listing, SaveMode, Scope, Secrets, Settings, SslChoice, MAX_SECRET_BYTES};
+use crate::purge::Purger;
 use crate::records::{self, Body, Row, COLUMNS};
 use crate::url;
 use crate::validate::invalid;
@@ -77,6 +78,7 @@ pub struct Database {
     /// One change at a time.
     pub(crate) writes: tokio::sync::Mutex<()>,
     pub(crate) tasks: TaskTracker,
+    purger: Purger,
     guard: LockGuardId,
 }
 
@@ -90,13 +92,15 @@ impl Database {
                 guarded.clear();
             }
         });
-        Arc::new(Self { parts, memory, writes: tokio::sync::Mutex::default(), tasks: TaskTracker::new(), guard })
+        let (writes, tasks, purger) = (tokio::sync::Mutex::default(), TaskTracker::new(), Purger::default());
+        Arc::new(Self { parts, memory, writes, tasks, purger, guard })
     }
 
     /// Waits for the writes under way and drops the secrets held in memory.
     pub async fn close(&self) {
         self.tasks.close();
         self.tasks.wait().await;
+        self.purger.stop();
         self.memory.clear();
     }
 
@@ -153,8 +157,13 @@ impl Database {
             if vault.snapshot().state != State::Unlocked {
                 return Ok(Listing::Withheld(rows.iter().map(Row::summary).collect::<Result<_, _>>()?));
             }
-            let open = |row: &Row| row.open(&vault).map(|(c, body)| Self::with_secrets(&memory, c, &body));
-            Ok(Listing::Full(rows.iter().map(open).collect::<Result<_, _>>()?))
+            let open = |row: &Row| match row.open(&vault) {
+                Ok((c, body)) => Ok(Listed::Open(Box::new(Self::with_secrets(&memory, c, &body)))),
+                // A damaged record shows its name, so that it can be deleted.
+                Err(_) if vault.snapshot().state == State::Unlocked => Ok(Listed::Damaged(row.summary()?)),
+                Err(error) => Err(error),
+            };
+            Ok(Listing::Full(rows.iter().map(open).collect::<Result<_, Error>>()?))
         })
         .await
     }
@@ -220,6 +229,7 @@ impl Database {
             at: self.parts.clock.now(),
         };
         self.memory.keep_pending(handle.clone(), pending);
+        self.purger.arm(&self.memory, &self.parts.clock);
         // A lock since the check must not leave the password behind.
         if self.parts.vault.snapshot() != epoch {
             self.memory.drop_pending(&handle);
@@ -238,6 +248,8 @@ impl Database {
             return Err(invalid("a secret must be between 1 and 4096 bytes"));
         }
         let epoch = self.require_unlocked()?;
+        // Not beside a save, which may be moving the connection elsewhere.
+        let _one = self.writes.lock().await;
         let (c, _) = self.load(id, workspace_id).await?;
         if c.save_mode != SaveMode::Never || c.auth == Auth::None {
             return Err(invalid("only a connection with save_mode NEVER takes a provided secret"));
@@ -245,6 +257,7 @@ impl Database {
         let now = self.parts.clock.now();
         self.memory.provide(id, Slot::Password, password, now);
         self.memory.provide(id, Slot::KeyPassword, key_password, now);
+        self.purger.arm(&self.memory, &self.parts.clock);
         // A lock since the check must not leave the secret behind.
         if self.parts.vault.snapshot() != epoch {
             self.memory.clear();
@@ -284,6 +297,7 @@ impl Database {
 
 impl Drop for Database {
     fn drop(&mut self) {
+        self.purger.stop();
         self.parts.vault.remove_lock_guard(self.guard);
     }
 }
