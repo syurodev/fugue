@@ -8,10 +8,10 @@ use std::rc::Rc;
 use fugue_store::{Slot, SlotId};
 use gpui::prelude::*;
 use gpui::{
-    canvas, div, AnyElement, Bounds, Context, DragMoveEvent, ElementId, Empty, Hsla, IntoElement, MouseDownEvent, Pixels, Point, Render,
-    Stateful, Window,
+    canvas, div, AnyElement, Bounds, Context, Decorations, DragMoveEvent, Edges, ElementId, Empty, Hsla, IntoElement, MouseDownEvent,
+    Pixels, Point, Render, Stateful, Window,
 };
-use gpui_component::{h_flex, v_flex};
+use gpui_component::{h_flex, v_flex, window_paddings};
 use ui_kit::{island, Tokens};
 
 use crate::frame::AppFrame;
@@ -63,6 +63,14 @@ pub(crate) fn gutter_bar(id: impl Into<ElementId>, column: bool, hover: Hsla) ->
         .when(!column, |el| el.h(px(GAP)).w_full().cursor_row_resize())
         .hover(move |s| s.bg(hover))
         .child(grab)
+}
+
+/// What the window's own frame takes of its width: under client decorations (Linux) `Root` insets the content by the
+/// shadow and a 1px border on each side that is not tiled. The Kit gives the shadow (`paddings`), not the border.
+fn frame_width(decorations: Decorations, paddings: Edges<Pixels>) -> f32 {
+    let Decorations::Client { tiling } = decorations else { return 0.0 };
+    let border = |tiled: bool| if tiled { 0.0 } else { 1.0 };
+    f32::from(paddings.left + paddings.right) + border(tiling.left) + border(tiling.right)
 }
 
 /// Records where the element it is a child of was laid out.
@@ -161,11 +169,13 @@ impl AppFrame {
     }
 
     /// The width a slot of the grid at rest has in this window. It is worked out from the window, not from the last
-    /// layout, so a header is right in the frame that resizes it: the rail, the sidebar and the gaps take their room.
-    fn resting_width(&self, id: SlotId, window: &Window) -> f32 {
+    /// layout, so a header is right in the frame that resizes it: the window's frame, the rail, the sidebar and the gaps
+    /// take their room.
+    pub(crate) fn resting_width(&self, id: SlotId, window: &Window) -> f32 {
         let gap = f32::from(px(GAP));
         let sidebar = if self.sidebar_open { f32::from(self.sidebar_width(window)) + gap } else { 0.0 };
-        let grid = f32::from(window.viewport_size().width) - f32::from(px(RAIL_WIDTH)) - 3.0 * gap - sidebar;
+        let frame = frame_width(window.window_decorations(), window_paddings(window));
+        let grid = f32::from(window.viewport_size().width) - frame - f32::from(px(RAIL_WIDTH)) - 3.0 * gap - sidebar;
         if self.grid.maximized() == Some(id) {
             return grid;
         }
@@ -239,3 +249,7 @@ impl AppFrame {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "grid_view_tests.rs"]
+mod tests;

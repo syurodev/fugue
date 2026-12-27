@@ -22,12 +22,12 @@ const SUBTITLE_SHRINK: f32 = 8.0;
 /// The height of a slot's header row, its bottom border included.
 pub(crate) const HEADER_H: f32 = 40.0;
 
-/// A slot narrower than this has no room for its title beside every button (three columns beside the sidebar).
+/// A slot no wider than this has no room for its title beside every button (three columns beside the sidebar).
 const NARROW_W: f32 = 320.0;
 
 /// Whether a slot `width` screen pixels wide has a narrow header; a slot with no width has not.
 pub(crate) fn is_narrow(width: f32) -> bool {
-    width > 0.0 && width < f32::from(px(NARROW_W))
+    width > 0.0 && width <= f32::from(px(NARROW_W))
 }
 
 /// What a slot header shows; the frame builds it from the slot's kind.
@@ -271,3 +271,7 @@ pub fn slot(id: SlotId, header: SlotHeader, caps: SlotCaps, body: AnyElement, fr
 
     v_flex().size_full().min_h_0().child(head).child(body)
 }
+
+#[cfg(test)]
+#[path = "slot_tests.rs"]
+mod tests;
