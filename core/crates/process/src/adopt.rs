@@ -28,7 +28,7 @@ pub use other::{adopt_orphans, kill_adopted, reap_adopted};
 pub(crate) use other::{descends, kill_marked, mark};
 
 #[cfg(all(test, target_os = "linux"))]
-use crate::environ::{marked, spared, Says};
+use crate::environ::{spared, Says};
 #[cfg(all(test, target_os = "linux"))]
 use linux::climb;
 #[cfg(all(test, target_os = "linux"))]

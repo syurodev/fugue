@@ -3,13 +3,14 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io;
-use std::path::Path;
+use std::os::unix::process::ExitStatusExt;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use fugue_platform::children::{Own, Stat};
 
-use super::{climb, inherited, listed_children, marked, may_kill, moved, spared, Kill, Says};
+use super::{climb, inherited, listed_children, may_kill, moved, spared, Kill, Says};
 use crate::sweep::Sweeper;
 use crate::table::{Claim, Entry, Table, TokenError};
 use crate::tests::support::{write, TempDir};
@@ -142,13 +143,70 @@ fn an_environment_not_read_whole_is_not_judged() {
     let told = |held: &str, length: Option<usize>| {
         write(&dir.0.join("environ"), held);
         write(&dir.0.join("stat"), &stat_line(length));
-        (spared(&dir.0, "1.2."), marked(&dir.0, "FUGUE_SPAWN_ID=1.2.4"))
+        (spared(&dir.0, "1.2."), crate::environ::marked(&dir.0, "FUGUE_SPAWN_ID=1.2.4"))
     };
     assert_eq!(told("", None), (Says::NotYet, Says::NotYet), "starting a program");
     assert_eq!(told("", Some(40)), (Says::NotYet, Says::NotYet), "one was started between the open and the read");
     assert_eq!(told("PATH=/bin\0", Some(40)), (Says::NotYet, Says::NotYet), "cut short");
     assert_eq!(told("", Some(0)), (Says::No, Says::No), "a program that was given no environment");
     assert_eq!(told("FUGUE_SPAWN_ID=1.2.4\0", Some(40)), (Says::No, Says::Yes), "a mark that was seen tells");
+}
+
+/// A child of this test binary that a kill is asked about, and no other one: the answer about
+/// every other child is no.
+struct Asked(std::process::Child);
+
+impl Asked {
+    #[allow(clippy::disallowed_methods)]
+    fn new() -> Self {
+        Self(std::process::Command::new("sleep").arg("600").spawn().unwrap())
+    }
+
+    /// One read of a kill that is told `says` about it. `last` is the read at the end of the kill.
+    fn round(&self, kill: &mut Kill, says: Says, last: bool) -> Option<bool> {
+        let mine = PathBuf::from(format!("/proc/{}", self.0.id()));
+        kill.deadline = Instant::now() + Duration::from_secs(if last { 0 } else { 3600 });
+        kill.round(&Own::default(), &|of| if of == mine { says } else { Says::No })
+    }
+
+    /// Whether it was killed, waiting for one that was.
+    fn killed(&mut self, expected: bool) -> bool {
+        match expected {
+            true => self.0.wait().unwrap().signal() == Some(9),
+            false => self.0.try_wait().unwrap().is_some(),
+        }
+    }
+}
+
+impl Drop for Asked {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn one_that_cannot_be_asked_yet_keeps_the_kill_going_and_dies_only_at_the_end_of_an_exit() {
+    let mut exit = Asked::new();
+    let mut kill = Kill::new(true);
+    for _ in 0..3 {
+        assert_eq!(exit.round(&mut kill, Says::NotYet, false), None, "the kill is over while one is unasked");
+    }
+    assert!(!exit.killed(false));
+    assert_eq!(exit.round(&mut kill, Says::NotYet, true), Some(false));
+    assert!(exit.killed(true));
+    let mut stop = Asked::new();
+    assert_eq!(stop.round(&mut Kill::new(false), Says::NotYet, true), Some(true));
+    assert!(!stop.killed(false), "a stop kills only what was seen to be its tree's");
+}
+
+#[test]
+fn an_answer_stands_while_the_process_cannot_be_asked_again() {
+    let mut spared = Asked::new();
+    let mut kill = Kill::new(true);
+    spared.round(&mut kill, Says::No, false);
+    spared.round(&mut kill, Says::NotYet, true);
+    assert!(!spared.killed(false));
 }
 
 #[test]
