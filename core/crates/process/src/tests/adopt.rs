@@ -3,14 +3,13 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io;
-use std::os::unix::process::ExitStatusExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use fugue_platform::children::{Own, Stat};
 
-use super::{climb, inherited, listed_children, may_kill, moved, spared, Kill, Says};
+use super::{climb, inherited, listed_children, may_kill, moved, spared, Kill, Says, KILL_WAIT};
 use crate::sweep::Sweeper;
 use crate::table::{Claim, Entry, Table, TokenError};
 use crate::tests::support::{write, TempDir};
@@ -115,13 +114,14 @@ fn a_kill_is_sent_only_to_the_same_process_that_is_still_beside_the_host() {
 /// there to kill counts. Nothing is picked here, so nothing is signalled.
 #[test]
 fn a_kill_at_its_cap_fails_only_for_what_it_saw() {
+    let start = Instant::now();
     let verdict = |seen| {
-        let mut kill = Kill::new(true);
-        (kill.deadline, kill.seen) = (Instant::now(), seen);
-        kill.round(&Own::default(), &|_| Says::No)
+        let mut kill = Kill::new(true, start);
+        kill.seen = seen;
+        kill.round(&Own::default(), &|_| Says::No, start + KILL_WAIT)
     };
     assert_eq!(verdict(None), Some(true));
-    assert_eq!(verdict(Some(Instant::now())), Some(false));
+    assert_eq!(verdict(Some(start + KILL_WAIT)), Some(false));
 }
 
 /// An exit spares what one of this host's own commands left. A vendor's mark wins over that one.
@@ -166,56 +166,20 @@ fn an_environment_not_read_whole_is_not_judged() {
     assert_eq!(told("FUGUE_SPAWN_ID=1.2.4\0", Some(40)), (Says::No, Says::Yes), "a mark that was seen tells");
 }
 
-/// A child of this test binary that a kill is asked about, and no other one: the answer about
-/// every other child is no.
-struct Asked(std::process::Child);
-
-impl Asked {
-    #[allow(clippy::disallowed_methods)]
-    fn new() -> Self {
-        Self(std::process::Command::new("sleep").arg("600").spawn().unwrap())
-    }
-
-    /// One read of a kill that is told `says` about it. `last` is the read at the end of the kill.
-    fn round(&self, kill: &mut Kill, says: Says, last: bool) -> Option<bool> {
-        let mine = PathBuf::from(format!("/proc/{}", self.0.id()));
-        kill.deadline = Instant::now() + Duration::from_secs(if last { 0 } else { 3600 });
-        kill.round(&Own::default(), &|of| if of == mine { says } else { Says::No })
-    }
-
-    fn assert_dies_by_kill(&mut self) {
-        assert_eq!(self.0.wait().unwrap().signal(), Some(9));
-    }
-}
-
-impl Drop for Asked {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
+/// A read that did not get all may end in the middle of an entry, and what is there of that one
+/// can read as another mark.
 #[test]
-fn one_that_cannot_be_asked_yet_keeps_the_kill_going_and_dies_only_at_the_end_of_an_exit() {
-    let mut exit = Asked::new();
-    let mut kill = Kill::new(true);
-    for _ in 0..3 {
-        let over = exit.round(&mut kill, Says::NotYet, false);
-        assert_eq!((over, kill.quiet, kill.seen), (None, 0, None), "going on, not quiet, nothing killed");
-    }
-    assert_eq!(exit.round(&mut kill, Says::NotYet, true), Some(false));
-    exit.assert_dies_by_kill();
-    // Some(true): the read found none to kill.
-    let stop = Asked::new();
-    assert_eq!(stop.round(&mut Kill::new(false), Says::NotYet, true), Some(true), "a stop kills only what was seen");
-}
-
-#[test]
-fn an_answer_stands_while_the_process_cannot_be_asked_again() {
-    let spared = Asked::new();
-    let mut kill = Kill::new(true);
-    spared.round(&mut kill, Says::No, false);
-    assert_eq!(spared.round(&mut kill, Says::NotYet, true), Some(true), "killed although it had answered");
+fn an_entry_that_a_read_cut_off_is_not_taken() {
+    let dir = TempDir::new();
+    let told = |held: &str, length: usize| {
+        write(&dir.0.join("environ"), held);
+        write(&dir.0.join("stat"), &stat_line(Some(length)));
+        crate::environ::marked(&dir.0, "FUGUE_SPAWN_ID=1.2.1")
+    };
+    // Of `FUGUE_SPAWN_ID=1.2.12`, another session's.
+    assert_eq!(told("FUGUE_SPAWN_ID=1.2.1", 22), Says::NotYet);
+    assert_eq!(told("FUGUE_SPAWN_ID=1.2.1\0PATH=", 40), Says::Yes, "one that ended counts");
+    assert_eq!(told("FUGUE_SPAWN_ID=1.2.1", 20), Says::Yes, "all was read: it needs no NUL");
 }
 
 #[test]

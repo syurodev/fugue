@@ -975,13 +975,16 @@ known (FUG-655):
   browser a login opened that was not running, a credential cache daemon, `git gc --auto`. A process with both marks is
   killed. One that lost both (`env -i`, a program that clears its environment) is killed too. So is one whose environment
   the system refuses to the host, a process that made itself undumpable as `ssh-agent` does: a vendor's program can do
-  the same, and would else outlive the host. It signals nothing that is not its child, and goes on for at most half a
-  second; a kill that could not finish is logged.
+  the same, and would else outlive the host. It signals nothing that is not its child, and starts no new read of them
+  after half a second (the time inside one read is not counted); a kill that could not finish is logged.
 - A process that is starting a program has no environment for a moment, which is not an environment without a mark
   (FUG-680). A mark is only taken as missing from an environment read whole, against the length the process table gives,
-  of a program that is loaded: for a moment the environment being loaded is as long as one that holds nothing.
-  Until then the process is asked again, the last answer about it stands, and one that never answered by the end of the
-  kill at a host exit is killed. A stop of a session kills by a mark only what has been seen to carry it.
+  of a program that is loaded: for a moment the environment being loaded is as long as one that holds nothing. Only the
+  first 4 MiB are read, and count as the whole.
+  A process that does not tell is asked again for the first 100 ms of a kill, one window for the whole kill, and a "no"
+  it gave stands. After that, and at once for one first seen then, a host exit kills it, and a session stop, which
+  kills by a mark only what has been seen to carry it, leaves it. The same holds where the cgroup of a child cannot be
+  read, unless its environment spares it.
 - At a normal close of a session, a program the vendor left running (`nohup`, a development server) is now stopped also
   when it was detached twice, as a scope stops it. One that was moved to a cgroup of its own, as a desktop does with what
   it launches, is left running, as it would leave a scope; it is still refused at `Hello`. One that cleared its

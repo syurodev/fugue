@@ -21,7 +21,7 @@ pub use linux::{adopt_orphans, kill_adopted, reap_adopted};
 #[cfg(target_os = "linux")]
 pub(crate) use linux::{descends, inherited, kill_marked, mark, moved};
 #[cfg(target_os = "linux")]
-pub(crate) use linux::{listed_children, me, pids, same_unit};
+pub(crate) use linux::{listed_children, me, pids};
 #[cfg(not(target_os = "linux"))]
 pub use other::{adopt_orphans, kill_adopted, reap_adopted};
 #[cfg(not(target_os = "linux"))]
@@ -32,7 +32,7 @@ use crate::environ::{spared, Says};
 #[cfg(all(test, target_os = "linux"))]
 use linux::climb;
 #[cfg(all(test, target_os = "linux"))]
-use round::{may_kill, Kill};
+use round::{may_kill, Kill, KILL_WAIT};
 
 #[cfg(not(target_os = "linux"))]
 mod other {
@@ -70,7 +70,7 @@ mod linux {
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::Arc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use fugue_platform::children::{self, ended, stat, Own, Stat};
     use rustix::process::{getpid, set_child_subreaper, waitid, Pid, WaitId, WaitIdOptions};
@@ -190,7 +190,7 @@ mod linux {
     }
 
     /// Whether the two cgroup files were read and say the same.
-    pub(crate) fn same_unit(one: &Path, other: &Path) -> bool {
+    fn same_unit(one: &Path, other: &Path) -> bool {
         matches!((fs::read(one), fs::read(other)), (Ok(one), Ok(other)) if one == other)
     }
 
@@ -214,9 +214,9 @@ mod linux {
             Says::NotYet => Says::NotYet,
         };
         // What can never be told to be its own commands' is killed.
-        let mut kill = Kill::new(true);
+        let mut kill = Kill::new(true, Instant::now());
         loop {
-            match children::between_spawns(SPAWN_WAIT, |own| kill.round(own, &picks)) {
+            match children::between_spawns(SPAWN_WAIT, |own| kill.round(own, &picks, Instant::now())) {
                 None => return false,
                 Some(Some(done)) => return done,
                 Some(None) => std::thread::yield_now(),
@@ -231,10 +231,10 @@ mod linux {
         let entry = format!("{}={mark}", super::MARK);
         let picks = |of: &Path| marked(of, &entry);
         // What can never be told to be this tree's is left to the exit.
-        let mut kill = Kill::new(false);
+        let mut kill = Kill::new(false, Instant::now());
         loop {
             // Nothing listed: nothing is adopted.
-            match children::listed_now(|own| kill.round(own, &picks)) {
+            match children::listed_now(|own| kill.round(own, &picks, Instant::now())) {
                 None => return true,
                 Some(Some(done)) => return done,
                 Some(None) => tokio::time::sleep(PAUSE).await,
@@ -320,3 +320,8 @@ mod linux {
 #[cfg(target_os = "linux")]
 #[path = "tests/adopt.rs"]
 mod tests;
+
+#[cfg(test)]
+#[cfg(target_os = "linux")]
+#[path = "tests/adopt_kill.rs"]
+mod kill_tests;

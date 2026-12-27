@@ -65,8 +65,8 @@ pub(crate) fn marked(of: &Path, entry: &str) -> Says {
 }
 
 /// Gives every `NAME=value` of the environment of the process whose directory is `of` to
-/// `take`. A main thread that ended has given its memory up, and the threads that run on still
-/// have it, so they are asked then.
+/// `take`, none that a read cut off. A main thread that ended has given its memory up, and the
+/// threads that run on still have it, so they are asked then.
 fn each_entry(of: &Path, mut take: impl FnMut(&[u8])) -> Got {
     let mut got = entries(of, &mut take);
     if got == Got::Whole {
@@ -85,14 +85,20 @@ fn each_entry(of: &Path, mut take: impl FnMut(&[u8])) -> Got {
 fn entries(of: &Path, take: &mut impl FnMut(&[u8])) -> Got {
     let mut environ = Vec::new();
     let read = File::open(of.join("environ")).and_then(|file| file.take(MAX_ENVIRON).read_to_end(&mut environ));
-    environ.split(|byte| *byte == 0).for_each(take);
     // The length is asked after the read: a process that started another program meanwhile has
     // none yet, or the new one's.
-    let got = match read {
-        Ok(read) if length(of).is_some_and(|length| read as u64 >= length.min(MAX_ENVIRON)) => Got::Whole,
-        Err(err) if refused(&err) => Got::Refused,
+    let length = length(of);
+    let read_at_least = |most: u64| matches!((&read, length), (Ok(read), Some(length)) if *read as u64 >= length.min(most));
+    let got = match &read {
+        _ if read_at_least(MAX_ENVIRON) => Got::Whole,
+        Err(err) if refused(err) => Got::Refused,
         Ok(_) | Err(_) => Got::Part,
     };
+    // Short of all of it, what stands behind the last NUL may be the start of an entry, which can
+    // read as another mark.
+    let ended =
+        if read_at_least(u64::MAX) { environ.len() } else { environ.iter().rposition(|byte| *byte == 0).map_or(0, |last| last + 1) };
+    environ[..ended].split(|byte| *byte == 0).for_each(take);
     // It may hold a token: no copy is kept past the search.
     environ.fill(0);
     got
