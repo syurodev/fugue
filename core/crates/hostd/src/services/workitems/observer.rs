@@ -21,7 +21,8 @@ use super::link_rules::{Linker, Said, SCANNED_BYTES};
 use crate::config::LogLevel;
 use crate::services::transcript::Committed;
 
-const QUEUED: usize = 256;
+/// Room for many groups of a busy session, which hands over up to thirty-two items at once (FUG-668).
+const QUEUED: usize = 2048;
 /// The most bytes of text that wait.
 const QUEUED_BYTES: usize = 8 * 1024 * 1024;
 /// The most bytes of a tool's input that are read for its key.

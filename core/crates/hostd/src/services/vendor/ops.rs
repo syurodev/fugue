@@ -296,7 +296,7 @@ impl VendorSessions {
             self.hold(&info.id, doubt);
         }
         let records = self.transcripts.records();
-        let mut events = lost_runs(records, &info.id).await.map_err(|err| public(&err))?;
+        let mut events = lost_runs(records, &info.id, 0).await.map_err(|err| public(&err))?;
         let mut closed = fugue_vendorstore::Event::new("VendorSessionClosed");
         "closed".clone_into(&mut closed.state);
         CloseReason::UserRequest.as_str().clone_into(&mut closed.close_reason);

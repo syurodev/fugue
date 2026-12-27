@@ -40,8 +40,9 @@ The team tables and `team_*.go` are not ported.
 ## Consequences
 
 Events of different sessions that are queued together become durable together. On a disk, four
-sessions that append one event at a time cost about 0.25 commits per event; one session on its own
-still costs one.
+sessions that append one event at a time cost about 0.25 commits per event; one session that appends
+one at a time still costs one. The session host therefore appends the transcript facts that wait for
+one session together (FUG-668, `docs/ports.md`).
 
 ## Alternatives considered
 

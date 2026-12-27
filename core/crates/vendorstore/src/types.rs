@@ -110,6 +110,16 @@ pub struct Item {
     pub raw: Option<Secret<Vec<u8>>>,
 }
 
+/// What an append stored.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Appended {
+    /// The sequence of the last event.
+    pub sequence: i64,
+    /// For [`crate::VendorStore::append_items`]: the row of each event's item, as that event left
+    /// it. A later event of the same batch may have changed it since.
+    pub items: Vec<StoredItem>,
+}
+
 /// An event of the journal.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RecordedEvent {

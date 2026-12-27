@@ -13,7 +13,7 @@ impl VendorSessions {
     /// process tree is gone. A session with nothing left running is not written to.
     pub(super) async fn settle_recovered(&self, session: &str) -> Result<(), Failed> {
         let records = self.transcripts.records();
-        let events = lost_runs(records, session).await.map_err(|err| public(&err))?;
+        let events = lost_runs(records, session, 0).await.map_err(|err| public(&err))?;
         if events.is_empty() {
             return Ok(());
         }
@@ -26,7 +26,7 @@ impl VendorSessions {
     /// not taken is not known to reach it any more.
     pub(super) async fn settle_waiting(&self, session: &str) -> Result<(), Failed> {
         let records = self.transcripts.records();
-        let events = lost_messages(records, session).await.map_err(|err| public(&err))?;
+        let events = lost_messages(records, session, 0).await.map_err(|err| public(&err))?;
         if events.is_empty() {
             return Ok(());
         }
@@ -51,19 +51,21 @@ impl VendorSessions {
     }
 }
 
-/// What marks unknown everything of `session` that its gone process left not ended.
-pub(super) async fn lost_runs(records: &VendorStore, session: &str) -> Result<Vec<Event>, Error> {
+/// What marks unknown everything of `session` that its gone process left not ended. `after` is a
+/// sequence up to which the session is known to be settled: its own tool calls and its waiting
+/// messages at or before it are not read. Zero reads all, as whoever knows nothing must.
+pub(super) async fn lost_runs(records: &VendorStore, session: &str, after: i64) -> Result<Vec<Event>, Error> {
     let mut items = records.unsettled_items(session).await?;
-    items.extend(records.unsettled_calls(session).await?);
+    items.extend(records.unsettled_calls(session, after).await?);
     let mut events: Vec<Event> = items.into_iter().map(lost_run).collect();
-    events.extend(lost_messages(records, session).await?);
+    events.extend(lost_messages(records, session, after).await?);
     Ok(events)
 }
 
 /// What was handed to the process and never said to be taken goes to the end, as not known to be
 /// delivered.
-async fn lost_messages(records: &VendorStore, session: &str) -> Result<Vec<Event>, Error> {
-    let waiting = records.waiting_messages(session).await?;
+async fn lost_messages(records: &VendorStore, session: &str, after: i64) -> Result<Vec<Event>, Error> {
+    let waiting = records.waiting_messages(session, after).await?;
     if waiting.is_empty() {
         return Ok(Vec::new());
     }

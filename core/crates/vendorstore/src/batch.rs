@@ -9,11 +9,11 @@ use crate::append;
 use crate::error::{sql, unavailable, Refusal};
 use crate::statement::{self, CACHED_STATEMENTS};
 use crate::store::Context;
-use crate::types::Event;
+use crate::types::{Appended, Event};
 use crate::writer::Pending;
 
 /// What each request of a batch gets, in order.
-type Outcomes = Vec<Result<i64, Error>>;
+type Outcomes = Vec<Result<Appended, Error>>;
 
 pub(crate) const SAVEPOINT: &str = "SAVEPOINT request";
 pub(crate) const RELEASE: &str = "RELEASE request";
@@ -126,7 +126,7 @@ fn commit_unlocked(context: &Context, epoch: &Snapshot, tx: Transaction<'_>) -> 
 }
 
 /// Runs one request so that its failure undoes it alone.
-fn in_savepoint(conn: &Connection, context: &Context, request: &Pending) -> Result<i64, Error> {
+fn in_savepoint(conn: &Connection, context: &Context, request: &Pending) -> Result<Appended, Error> {
     statement::execute(conn, SAVEPOINT, []).map_err(sql("open a savepoint"))?;
     let outcome = append::apply(conn, context, request);
     let end: &[&str] = if outcome.is_ok() { &[RELEASE] } else { &[ROLLBACK_TO, RELEASE] };

@@ -4,7 +4,7 @@ use fugue_platform::errcode::Code;
 
 use super::*;
 use crate::read::{NEWEST, NEWEST_BEFORE, NEWEST_BETWEEN, NEWEST_FROM};
-use crate::rows::{NESTED_ITEMS, NESTED_UNDER, PARENT_CANDIDATES, SUBAGENT_ITEMS, UNSETTLED, UNSETTLED_CALLS};
+use crate::rows::{NESTED_ITEMS, NESTED_UNDER, PARENT_CANDIDATES, SUBAGENT_ITEMS, UNSETTLED, UNSETTLED_CALLS, WAITING_MESSAGES};
 use crate::{refusal_of, ChangeKind, Refusal, StoredItem};
 
 fn ids(items: &[StoredItem]) -> Vec<&str> {
@@ -84,7 +84,11 @@ async fn the_unsettled_calls_are_the_sessions_own_that_have_not_ended() {
     ];
     fixture.vendor.append_batch("s", 7, events).await.unwrap();
     // Those under a task id are the other read's.
-    assert_eq!(ids(&fixture.vendor.unsettled_calls("s").await.unwrap()), ["waits", "runs"]);
+    assert_eq!(ids(&fixture.vendor.unsettled_calls("s", 0).await.unwrap()), ["waits", "runs"]);
+    // The call at the bound itself is settled already, the one after it is not.
+    let at = fixture.vendor.stored_item("s", "waits").await.unwrap().sequence;
+    assert_eq!(ids(&fixture.vendor.unsettled_calls("s", at - 1).await.unwrap()), ["waits", "runs"]);
+    assert_eq!(ids(&fixture.vendor.unsettled_calls("s", at).await.unwrap()), ["runs"]);
     assert_eq!(ids(&fixture.vendor.unsettled_items("s").await.unwrap()), ["run", "two", "three"]);
     fixture.shutdown().await;
 }
@@ -103,7 +107,8 @@ async fn row_reads_use_their_indexes() {
         (SUBAGENT_ITEMS, "idx_vendor_items_subagents"),
         (NESTED_ITEMS, "idx_vendor_items_nested"),
         (UNSETTLED, "idx_vendor_items_nested"),
-        (UNSETTLED_CALLS, "idx_vendor_items_tool_calls"),
+        (UNSETTLED_CALLS, "idx_vendor_items_tool_calls (session_id=? AND sequence>?)"),
+        (WAITING_MESSAGES, "vendor_transcript_session_sequence (session_id=? AND sequence>?)"),
     ] {
         let plan = fixture
             .store

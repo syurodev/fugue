@@ -5,6 +5,7 @@
 //! Protected content is read only while the vault is unlocked, the lock is looked at again before
 //! an answer leaves, and every text goes through the [`Masker`].
 
+mod batch;
 mod cache;
 mod content;
 mod encode;
@@ -40,6 +41,7 @@ use tokio_util::sync::CancellationToken;
 use crate::events::EventHub;
 use crate::log::HostLogger;
 
+pub(crate) use batch::{Prepared, Unstored};
 pub(crate) use mask::{Masker, Protected};
 pub(crate) use plan::Plan;
 pub(crate) use read::routes;

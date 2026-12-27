@@ -147,3 +147,19 @@ async fn a_part_settled_while_the_vault_is_locked_leaves_no_mark() {
     assert_eq!(answers(&host, &session).await, Vec::<String>::new());
     host.stop().await;
 }
+
+// One thread: both are said before the actor reads, so they are read as one group.
+#[tokio::test]
+async fn a_part_read_with_others_while_the_vault_is_locked_is_not_stored() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    host.send("send-1", &session, "hello").await.unwrap();
+    let mut whole = part(&session, "turn-1", "whole");
+    whole.records[0].metadata = Some(Metadata::AssistantMessage(AssistantMessageMetadata::default()));
+    host.vendor.emit(part(&session, "turn-1", "part-00"));
+    host.vendor.emit(whole);
+    host.data.vault.lock();
+    host.until(&session, |event| event.metadata.item_id == "whole").await;
+    assert_eq!(answers(&host, &session).await, ["whole "]);
+    host.stop().await;
+}

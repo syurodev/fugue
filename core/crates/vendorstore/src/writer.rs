@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::batch;
 use crate::store::{Context, VendorStore};
-use crate::types::Event;
+use crate::types::{Appended, Event};
 use crate::validate;
 
 /// Appends that may wait; further callers wait for a place. Also the largest batch.
@@ -28,7 +28,9 @@ pub(crate) struct Pending {
     pub(crate) session_id: String,
     pub(crate) expected: i64,
     pub(crate) events: Vec<Event>,
-    pub(crate) reply: oneshot::Sender<Result<i64, Error>>,
+    /// Whether the rows of the events' items are read back in the same transaction.
+    pub(crate) rows: bool,
+    pub(crate) reply: oneshot::Sender<Result<Appended, Error>>,
 }
 
 impl Pending {
@@ -109,13 +111,24 @@ impl VendorStore {
     ///
     /// Dropping the future before the writer takes the request cancels it; afterwards it runs to
     /// its end and may commit, so the outcome of a dropped or timed out append is unknown.
-    pub async fn append_batch(&self, session_id: &str, expected: i64, mut events: Vec<Event>) -> Result<i64, Error> {
+    pub async fn append_batch(&self, session_id: &str, expected: i64, events: Vec<Event>) -> Result<i64, Error> {
+        Ok(self.queue(session_id, expected, events, false).await?.sequence)
+    }
+
+    /// [`VendorStore::append_batch`] that also returns the row of each item event, read in the
+    /// transaction that wrote it: what [`VendorStore::stored_item`] would have said right after
+    /// that event had it been appended alone.
+    pub async fn append_items(&self, session_id: &str, expected: i64, events: Vec<Event>) -> Result<Appended, Error> {
+        self.queue(session_id, expected, events, true).await
+    }
+
+    async fn queue(&self, session_id: &str, expected: i64, mut events: Vec<Event>, rows: bool) -> Result<Appended, Error> {
         if events.is_empty() {
             return Err(crate::error::invalid("events required"));
         }
         events.iter_mut().try_for_each(validate::event)?;
         let (reply, outcome) = oneshot::channel();
-        let pending = Pending { session_id: session_id.to_owned(), expected, events, reply };
+        let pending = Pending { session_id: session_id.to_owned(), expected, events, rows, reply };
         let closed = || Error::new(Code::Unavailable, "the vendor store is closed");
         if self.writer.closing.load(Ordering::SeqCst) {
             return Err(closed());
