@@ -264,6 +264,10 @@ fn a_url_is_refused_rather_than_read_weaker_than_it_says() {
         "mysql://app@db.example/shop?ssl=require&sslmode=disable",
         "mysql://app@db.example/shop?useSSL=false&requireSSL=true",
         "jdbc:postgresql://db.example/shop?ssl&useSSL=false",
+        "mysql://app@db.example/shop?sslCA=/a&ssl-ca=/b",
+        "mysql://app@db.example/shop?sslcert=/a&ssl-cert=/b",
+        "mysql://app@db.example/shop?sslKey=/a&ssl-key=/b",
+        "postgres://app@db.example/shop?sslrootcert=/a&sslrootcert=/b",
     ] {
         assert!(crate::url::parse(url).is_err(), "{url}");
     }
@@ -306,12 +310,12 @@ fn a_url_is_refused_rather_than_read_weaker_than_it_says() {
     ] {
         assert_eq!(crate::url::parse(url).unwrap().ssl_mode, Some(mode), "{url}");
     }
-    // MySQL's own names of the files, which Go takes and drops; Go's spelling wins where both are given.
+    // MySQL's own names of the files, which Go takes and drops; one file said twice is one file.
     let files = "ssl-mode=VERIFY_IDENTITY&ssl-ca=%2Fca.pem&ssl-cert=%2Fc.pem&ssl-key=%2Fk.pem";
     let found = crate::url::parse(&format!("mysql://app@db.example/shop?{files}")).unwrap();
     let paths = (found.ssl_ca_path.as_str(), found.ssl_cert_path.as_str(), found.ssl_key_path.as_str());
     assert_eq!((found.ssl_mode, paths), (Some(SslMode::VerifyFull), ("/ca.pem", "/c.pem", "/k.pem")));
-    let both = "ssl-ca=/b&sslCA=/a&ssl-cert=/b&sslcert=/c&ssl-key=/b&sslKey=/k";
+    let both = "ssl-ca=%2Fa&sslCA=/a&ssl-cert=/c&sslcert=/c&ssl-key=&sslKey=/k";
     let found = crate::url::parse(&format!("mysql://app@db.example/shop?{both}")).unwrap();
     assert_eq!((found.ssl_ca_path.as_str(), found.ssl_cert_path.as_str(), found.ssl_key_path.as_str()), ("/a", "/c", "/k"));
     let found = crate::url::parse("jdbc:postgresql://x:5432/db?user=me@x&password=p@w").unwrap();

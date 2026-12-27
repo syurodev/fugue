@@ -1821,7 +1821,8 @@ Stricter than the Go host, or different:
   file, or lowers the SSL mode, drops the stored, kept and provided passwords that are not given anew. Go
   keeps them, so that the next connection sends them to the new endpoint. The password of a parsed URL is not
   given without the CA file the URL named, if it named one; one chosen at the save for a URL that named none
-  keeps it. Go compares no CA file.
+  keeps it. Go compares no CA file. A CA file chosen at the save replaces the system's store for `verify-ca`
+  and `verify-full`: the user picks that file.
 - Such a save takes the password off the record and deletes it before it stores the new one, and a save that
   fails leaves no secret behind: no failure leaves a password beside another endpoint. A vault that locks
   during a save is the exception to the first: what the save had written stays, sealed and named by no record,
@@ -1858,7 +1859,8 @@ Stricter than the Go host, or different:
   documents them; Go reads `require`. `ssl=false` there is `disable`, as in Go: the text says no TLS, although
   pgjdbc takes it for not set.
 - MySQL's `ssl-ca`, `ssl-cert` and `ssl-key` name the CA, certificate and key files. Go takes such a URL and
-  drops the paths. Where Go's spelling of the same file is given too, it wins.
+  drops the paths. Values that name two different files for one of the three are refused, under one spelling or
+  several; Go reads the first of its own.
 - Any other parameter whose name holds none of the words above is ignored, as in Go. `channel_binding` is one:
   it is not enforced, `require` included.
 - A CA file named without a mode does not turn TLS on. On a loopback host a save that keeps the default mode

@@ -61,14 +61,20 @@ impl Query {
         self.0.iter().find(|(found, _)| found == name.as_bytes()).map_or(&[], |(_, value)| value)
     }
 
-    fn first(&self, names: &[&str]) -> &[u8] {
-        names.iter().map(|name| self.get(name)).find(|value| !value.is_empty()).unwrap_or(&[])
-    }
-
     /// Every value said under one of `names`, in any ASCII case of them.
     fn all<'a>(&'a self, names: &'a [&str]) -> impl Iterator<Item = &'a [u8]> {
         let named = |found: &[u8]| names.iter().any(|name| found.eq_ignore_ascii_case(name.as_bytes()));
         self.0.iter().filter(move |(found, value)| named(found) && !value.is_empty()).map(|(_, value)| value.as_slice())
+    }
+
+    /// The one file the values of `names` name, empty for none. Two that differ are refused.
+    fn file(&self, names: &[&str]) -> Result<String, Error> {
+        let mut said = self.all(names);
+        let first = said.next().unwrap_or(&[]);
+        if said.any(|other| other != first) {
+            return Err(bad());
+        }
+        text(first.to_vec())
     }
 
     /// Whether an `ssl` pair is what pgjdbc takes for yes: `true` or nothing.
@@ -255,9 +261,9 @@ pub(crate) fn parse(raw: &str) -> Result<Url, Error> {
         database,
         user,
         ssl_mode,
-        ssl_ca_path: text(query.first(&CA_NAMES).to_vec())?,
-        ssl_cert_path: text(query.first(&CERT_NAMES).to_vec())?,
-        ssl_key_path: text(query.first(&KEY_NAMES).to_vec())?,
+        ssl_ca_path: query.file(&CA_NAMES)?,
+        ssl_cert_path: query.file(&CERT_NAMES)?,
+        ssl_key_path: query.file(&KEY_NAMES)?,
         password,
     })
 }
