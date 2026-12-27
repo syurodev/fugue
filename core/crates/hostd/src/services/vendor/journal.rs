@@ -38,6 +38,7 @@ impl Actor {
         if !self.unlocked() {
             // A mark with no text says nothing.
             if cut_off(&item) {
+                self.log_dropped(&item, "vault_locked");
                 return Ok(());
             }
             strip(&mut item);

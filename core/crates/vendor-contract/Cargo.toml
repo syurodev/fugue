@@ -20,6 +20,8 @@ tokio-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
+# The test that signals what its own commands detached.
+rustix = { workspace = true, features = ["process"] }
 
 [lints]
 workspace = true

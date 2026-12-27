@@ -8,7 +8,8 @@ use std::rc::Rc;
 use fugue_store::{Slot, SlotId};
 use gpui::prelude::*;
 use gpui::{
-    canvas, div, AnyElement, Bounds, Context, DragMoveEvent, Empty, IntoElement, MouseDownEvent, Pixels, Point, Render, Stateful, Window,
+    canvas, div, AnyElement, Bounds, Context, DragMoveEvent, ElementId, Empty, Hsla, IntoElement, MouseDownEvent, Pixels, Point, Render,
+    Stateful, Window,
 };
 use gpui_component::{h_flex, v_flex};
 use ui_kit::{island, Tokens};
@@ -34,7 +35,7 @@ struct Gutter {
 }
 
 /// The drag's ghost: nothing is drawn, the gutter itself shows the drag.
-struct NoGhost;
+pub(crate) struct NoGhost;
 
 impl Render for NoGhost {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -44,6 +45,23 @@ impl Render for NoGhost {
 
 /// Where the grid was last laid out, which the gutters need to turn a pointer position into a weight.
 pub(crate) type GridBounds = Rc<Cell<Bounds<Pixels>>>;
+
+/// A gap of `GAP` between two islands that can be grabbed: a column one is dragged left and right, a row one up and
+/// down. The caller says what a drag moves.
+pub(crate) fn gutter_bar(id: impl Into<ElementId>, column: bool, hover: Hsla) -> Stateful<gpui::Div> {
+    let grab = div()
+        .absolute()
+        .when(column, |el| el.top_0().bottom_0().left(px(-GRAB)).right(px(-GRAB)))
+        .when(!column, |el| el.left_0().right_0().top(px(-GRAB)).bottom(px(-GRAB)));
+    div()
+        .id(id)
+        .relative()
+        .flex_shrink_0()
+        .when(column, |el| el.w(px(GAP)).h_full().cursor_col_resize())
+        .when(!column, |el| el.h(px(GAP)).w_full().cursor_row_resize())
+        .hover(move |s| s.bg(hover))
+        .child(grab)
+}
 
 /// Records where the element it is a child of was laid out.
 fn measure(into: GridBounds) -> impl IntoElement {
@@ -77,7 +95,8 @@ impl AppFrame {
             None => self.render_columns(window, cx),
         };
         let grid = div().relative().flex().flex_1().min_w_0().child(measure(self.grid_bounds.clone())).child(grid);
-        h_flex().size_full().items_stretch().gap_1().children(sidebar).child(grid).into_any_element()
+        let edge = self.sidebar_open.then(|| self.sidebar_edge(cx));
+        h_flex().size_full().items_stretch().children(sidebar).children(edge).child(grid).into_any_element()
     }
 
     fn render_columns(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -140,28 +159,15 @@ impl AppFrame {
 
     /// The gap between two slots, wide enough to show and to grab; dragging it moves the boundary under the pointer.
     fn gutter(&self, gutter: Gutter, cx: &mut Context<Self>) -> Stateful<gpui::Div> {
-        let t = Tokens::of(cx);
-        let hover = t.selected_wash;
         let column_gutter = gutter.row.is_none();
         let id = ("gutter", gutter.column * 8 + gutter.row.unwrap_or(7));
-        let grab = div()
-            .absolute()
-            .when(column_gutter, |el| el.top_0().bottom_0().left(px(-GRAB)).right(px(-GRAB)))
-            .when(!column_gutter, |el| el.left_0().right_0().top(px(-GRAB)).bottom(px(-GRAB)));
-        div()
-            .id(id)
-            .relative()
-            .flex_shrink_0()
-            .when(column_gutter, |el| el.w(px(GAP)).h_full().cursor_col_resize())
-            .when(!column_gutter, |el| el.h(px(GAP)).w_full().cursor_row_resize())
-            .hover(move |s| s.bg(hover))
-            .on_drag(gutter, |_, _, _, cx| cx.new(|_| NoGhost))
-            .on_drag_move(cx.listener(move |this, event: &DragMoveEvent<Gutter>, _, cx| {
+        gutter_bar(id, column_gutter, Tokens::of(cx).selected_wash).on_drag(gutter, |_, _, _, cx| cx.new(|_| NoGhost)).on_drag_move(
+            cx.listener(move |this, event: &DragMoveEvent<Gutter>, _, cx| {
                 if *event.drag(cx) == gutter {
                     this.drag_gutter(gutter, event.event.position, cx);
                 }
-            }))
-            .child(grab)
+            }),
+        )
     }
 
     /// Sets the weights so the gutter's boundary is under `pointer`: the weights of the slots on its sides change

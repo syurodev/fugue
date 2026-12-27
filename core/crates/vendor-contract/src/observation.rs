@@ -315,6 +315,9 @@ pub struct Observation {
     /// Events seen with a parent tool use id.
     pub nested: u64,
     pub subagent: Option<SubagentObservation>,
+    /// Lines for the host's log about what the adapter does not show or keep: fixed words and bounded identifiers,
+    /// never text.
+    pub diagnostics: Vec<String>,
 }
 
 impl fmt::Debug for Observation {

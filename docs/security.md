@@ -68,7 +68,14 @@ re-parented to the init process before the host has seen it under a tracked pare
 no longer recognizes it as a vendor process and it can become a local principal. The window is
 longer when a sweep itself is delayed (a loaded or suspended machine). Linux with a
 scope has no such gap. Closing it on macOS needs kernel-level containment and is out of
-stage A. Related limits of the same mechanism:
+stage A.
+
+The Rust host (`fugue-hostd`) on Linux adopts such orphans (FUG-655, `docs/ports.md`): while
+it runs, none of its descendants is accepted as a local principal, so the gap above is left
+for what outlives it, a host that was killed or a command that forged the mark of the host's
+own commands. Its macOS build has the gap.
+
+Related limits of the same mechanism:
 
 - The check runs at `Hello`. A local client that was accepted keeps its principal.
 - A process that stays in a tree (a daemon a tool started) keeps the sweep running for the

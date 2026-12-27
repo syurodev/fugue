@@ -42,6 +42,9 @@ impl Actor {
 
     pub(super) async fn observe(&mut self, observation: Observation) -> Result<(), Fault> {
         self.observe_account(&observation);
+        for line in &observation.diagnostics {
+            self.log(LogLevel::Info, line);
+        }
         // Before anything that can fail or ask: an ended run's card may not be answered.
         for agent_id in &observation.ended_agents {
             self.live.agent_ended(agent_id, self.host.relay.as_ref());
@@ -176,10 +179,14 @@ impl Actor {
         for mut item in items {
             // Not stored while the vault is locked, so no turn is opened for it either.
             if cut_off(&item) && !self.unlocked() {
+                self.log_dropped(&item, "vault_locked");
                 continue;
             }
             if item.turn_id.is_empty() {
-                let Some(turn) = self.active_turn() else { continue };
+                let Some(turn) = self.active_turn() else {
+                    self.log_dropped(&item, "no_turn");
+                    continue;
+                };
                 item.turn_id = turn;
             }
             let was_running = self.turns.contains(&item.turn_id);
@@ -191,6 +198,11 @@ impl Actor {
             }
         }
         Ok(())
+    }
+
+    /// Says which kind of item is not stored and why, never what it says.
+    pub(super) fn log_dropped(&self, item: &Item, reason: &str) {
+        self.log(LogLevel::Warn, &format!("vendor item dropped kind={} reason={reason}", item.kind.as_str()));
     }
 
     async fn persist_updates(&mut self, updates: Vec<Update>) -> Result<(), Fault> {

@@ -3,6 +3,7 @@
 //! question there (`crates/process`). Alone in its binary: a file that another test of the process
 //! still holds open for writing cannot be run.
 
+#![allow(clippy::disallowed_methods)]
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 // The helpers outside the test are test code too.
 #![allow(clippy::unwrap_used)]

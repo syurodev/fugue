@@ -1,6 +1,8 @@
 //! The host as a program: it raises its open file limit as it starts, and run as the launcher of a
 //! child it becomes that program under the limit it is given.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::fs::{self, File};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;

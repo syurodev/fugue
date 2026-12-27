@@ -1,5 +1,7 @@
 //! Uncontained leaders: held unreaped while their group lives, and reaped on every way out.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::fs;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;

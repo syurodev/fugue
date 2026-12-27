@@ -1,5 +1,7 @@
 //! Properties over generated lines.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::process::Command;
 
 use proptest::prelude::*;

@@ -75,6 +75,11 @@ pub struct LayoutStore {
     stored_pane: Option<String>,
     /// Set when the user chose a pane before the stored one was read: theirs stays.
     pane_chosen: bool,
+    sidebar_width: Option<f32>,
+    /// The width the stored document named, for the baseline after a restore, as `stored_pane`.
+    stored_width: Option<f32>,
+    /// Set when the user resized the sidebar before the stored width was read: theirs stays.
+    width_chosen: bool,
     debounce: Option<Task<()>>,
     read_retry: Option<Task<()>>,
     write_retry: Option<Task<()>>,
@@ -93,6 +98,9 @@ impl LayoutStore {
             settings_pane: None,
             stored_pane: None,
             pane_chosen: false,
+            sidebar_width: None,
+            stored_width: None,
+            width_chosen: false,
             debounce: None,
             read_retry: None,
             write_retry: None,
@@ -153,9 +161,22 @@ impl LayoutStore {
         }
     }
 
+    /// The user gave the sidebar this width; saved with the layout.
+    pub fn set_sidebar_width(&mut self, width: f32, cx: &mut Context<Self>) {
+        self.width_chosen = true;
+        if self.sidebar_width == Some(width) {
+            return;
+        }
+        self.sidebar_width = Some(width);
+        // As for the pane: a layout whose restore was refused is left alone until the grid changes.
+        if !self.sync.is_unwritten() {
+            self.encode_and_wait(cx);
+        }
+    }
+
     fn encode_and_wait(&mut self, cx: &mut Context<Self>) {
         let Some(snapshot) = &self.grid else { return };
-        let Some(document) = layout_doc::encode_snapshot(snapshot, self.settings_pane.as_deref()) else { return };
+        let Some(document) = layout_doc::encode_snapshot(snapshot, self.settings_pane.as_deref(), self.sidebar_width) else { return };
         if self.sync.changed(document) {
             self.arm_debounce(cx);
         }
@@ -195,6 +216,12 @@ impl LayoutStore {
                 } else {
                     self.settings_pane = restored.settings_pane.clone();
                 }
+                self.stored_width = restored.sidebar_width;
+                if self.width_chosen {
+                    restored.sidebar_width = None;
+                } else {
+                    self.sidebar_width = restored.sidebar_width;
+                }
                 Some(*restored)
             }
             Decoded::Default | Decoded::HigherSchema => None,
@@ -205,7 +232,7 @@ impl LayoutStore {
     /// until the user changes the grid to something other than `grid` (a Settings pane choice alone writes nothing).
     pub fn declined(&mut self, grid: &GridModel) {
         let snapshot = grid.snapshot();
-        let document = layout_doc::encode_snapshot(&snapshot, self.settings_pane.as_deref());
+        let document = layout_doc::encode_snapshot(&snapshot, self.settings_pane.as_deref(), self.sidebar_width);
         self.grid = Some(snapshot);
         self.sync.leave_unwritten(document);
     }
@@ -216,7 +243,7 @@ impl LayoutStore {
     pub fn restored(&mut self, grid: &GridModel, applied: bool, cx: &mut Context<Self>) {
         self.grid = Some(grid.snapshot());
         if applied {
-            let held = layout_doc::encode_snapshot(&grid.snapshot(), self.stored_pane.as_deref());
+            let held = layout_doc::encode_snapshot(&grid.snapshot(), self.stored_pane.as_deref(), self.stored_width);
             self.sync.baseline(held);
         }
         self.encode_and_wait(cx);

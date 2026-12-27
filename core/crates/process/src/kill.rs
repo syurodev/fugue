@@ -76,6 +76,9 @@ impl Tree {
                 let _ = scope.kill(0);
             }
             Some(Containment::Tracked(tracker)) => {
+                if let Some(scope) = tracker.asked_scope() {
+                    let _ = scope.kill(0);
+                }
                 for _ in 0..PASSES {
                     let _ = tracker.signal(Sig::KILL);
                     if !tracker.has_live_descendants() {

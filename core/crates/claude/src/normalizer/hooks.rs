@@ -5,7 +5,7 @@ use fugue_transcript::{Content, Item, Metadata, NoticeContent, NoticeMetadata, R
 use fugue_vendor_contract::Observation;
 
 use super::{records, Frame, Normalizer, INFO};
-use crate::limits::{safe_id, MAX_HOOKS, MAX_HOOK_OUTPUT, MAX_ID_BYTES, MAX_PENDING_HOOK_BYTES};
+use crate::limits::{safe_id, MAX_HOOKS, MAX_HOOK_OUTPUT, MAX_ID_BYTES};
 use crate::redact::cut;
 use crate::wire::{Obj, Read};
 
@@ -54,13 +54,6 @@ fn bounded(redactor: &dyn Redactor, mut hook: Hook) -> Hook {
     hook
 }
 
-fn held_bytes(item: &Item) -> usize {
-    match &item.content {
-        Some(Content::Notice(c)) => c.text.len() + c.hook.len() + c.event.len() + c.outcome.len(),
-        _ => 0,
-    }
-}
-
 fn first(a: String, b: &str) -> String {
     if a.is_empty() {
         b.to_owned()
@@ -97,8 +90,7 @@ impl Normalizer {
         Observation::default()
     }
 
-    /// A finished hook goes on its turn, or waits for the first one: a startup hook runs before the
-    /// first send.
+    /// A finished hook goes on its turn, or waits for the next one, as every notice does.
     pub(super) fn hook_response(&mut self, frame: &Frame<'_>) -> Observation {
         let hook = match read(&frame.body) {
             Ok(hook) if !hook.id.is_empty() && safe_id(&hook.id) => bounded(self.redactor.as_ref(), hook),
@@ -112,46 +104,18 @@ impl Normalizer {
         }
         let content =
             NoticeContent { text: hook.output, hook: name, event, outcome: hook.outcome, exit_code: hook.exit_code, link: String::new() };
-        let item = self.hook_item(turn, self.raw_ref(&frame.env), &hook.id, content);
-        if item.turn_id.is_empty() {
-            self.pending_hooks.push(item);
-            while self.pending_hooks.len() > MAX_HOOKS || self.pending_hook_bytes() > MAX_PENDING_HOOK_BYTES {
-                self.pending_hooks.remove(0);
-            }
-            return Observation::default();
-        }
-        records(vec![item])
-    }
-
-    pub(super) fn pending_hook_bytes(&self) -> usize {
-        self.pending_hooks.iter().map(held_bytes).sum()
-    }
-
-    pub(super) fn attach_pending_hooks(&mut self, observation: &mut Observation) {
-        let turn = self.current_turn();
-        if self.pending_hooks.is_empty() || turn.is_empty() {
-            return;
-        }
-        let mut held = std::mem::take(&mut self.pending_hooks);
-        for item in &mut held {
-            item.turn_id.clone_from(&turn);
-        }
-        held.append(&mut observation.records);
-        observation.records = held;
+        records(vec![self.hook_item(turn, self.raw_ref(&frame.env), &hook.id, content)])
     }
 
     /// Every hook that started and never answered becomes an item with outcome `unknown`.
     pub(super) fn abandoned_hooks(&mut self) -> Vec<Item> {
-        let current = self.current_turn();
+        // Once the stream ended, the last turn.
+        let current = first(self.current_turn(), &self.last_turn);
         let mut open: Vec<(String, HookRun)> = self.hooks.drain().collect();
         open.sort_by_key(|(_, run)| run.line);
         let mut items = Vec::new();
         for (id, run) in open {
             let turn = first(run.turn.clone(), &current);
-            if turn.is_empty() {
-                self.hooks.insert(id, run);
-                continue;
-            }
             let content =
                 NoticeContent { hook: run.name, event: run.event, outcome: HOOK_OUTCOME_UNKNOWN.to_owned(), ..NoticeContent::default() };
             items.push(self.hook_item(turn, run.raw_ref, &id, content));

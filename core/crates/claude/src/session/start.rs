@@ -143,6 +143,7 @@ impl ClaudeSession {
             memory_max: spec.memory_max.clone(),
             cpu_weight: spec.cpu_weight,
             interrupt: Some(stop_interrupt(Arc::clone(&write), Arc::clone(&stop_ask))),
+            claims_orphans: true,
             timeouts: stop_timeouts(),
             on_escalation: config.on_escalation.clone(),
             ..Options::default()

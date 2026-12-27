@@ -176,6 +176,36 @@ fn a_pane_choice_is_saved_with_the_layout_and_an_answer_for_another_window_is_ig
 }
 
 #[gpui::test]
+fn a_sidebar_width_is_saved_with_the_layout(cx: &mut TestAppContext) {
+    let mut rig = rig(cx);
+    connect(&mut rig, cx);
+    apply(&rig.store, loaded(1, 1, b""), cx);
+    changed(&rig.store, &GridModel::new(), true, cx);
+    settle(cx);
+    next(&mut rig.sent);
+    apply(&rig.store, saved(Ok(2)), cx);
+    cx.update(|cx| rig.store.update(cx, |s, cx| s.set_sidebar_width(340.0, cx)));
+    settle(cx);
+    let Some(LayoutCommand::Put { document, .. }) = next(&mut rig.sent) else { panic!("no write") };
+    assert!(String::from_utf8_lossy(&document).contains(r#""sidebar_width":340"#));
+}
+
+#[gpui::test]
+fn a_sidebar_width_chosen_before_the_restore_stays(cx: &mut TestAppContext) {
+    let mut rig = rig(cx);
+    connect(&mut rig, cx);
+    cx.update(|cx| rig.store.update(cx, |s, cx| s.set_sidebar_width(340.0, cx)));
+    let stored = crate::layout_doc::encode_snapshot(&grid_with("sess-a").snapshot(), None, Some(220.0)).unwrap();
+    apply(&rig.store, loaded(1, 3, &stored), cx);
+    let restored = cx.update(|cx| rig.store.update(cx, |s, _| s.take_restore())).unwrap();
+    assert_eq!(restored.sidebar_width, None, "the user's width is not replaced");
+    cx.update(|cx| rig.store.update(cx, |s, cx| s.restored(&restored.grid, true, cx)));
+    settle(cx);
+    let Some(LayoutCommand::Put { document, .. }) = next(&mut rig.sent) else { panic!("no write") };
+    assert!(String::from_utf8_lossy(&document).contains(r#""sidebar_width":340"#));
+}
+
+#[gpui::test]
 fn without_a_link_nothing_is_sent_and_nothing_waits(cx: &mut TestAppContext) {
     let store = cx.new(|_| LayoutStore::new(MAIN_WINDOW_ID, None));
     cx.update(|cx| store.update(cx, |s, cx| s.connected(cx)));

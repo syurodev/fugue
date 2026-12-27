@@ -1,6 +1,7 @@
 //! A git that cannot be run for a moment, through the launcher that the host starts it with. The
 //! launcher is this program, as it is the host's own there, so there is no test harness.
 
+#![allow(clippy::disallowed_methods)]
 #![allow(clippy::unwrap_used)]
 
 use std::fs;

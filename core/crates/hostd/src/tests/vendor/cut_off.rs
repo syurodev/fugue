@@ -145,6 +145,7 @@ async fn a_part_settled_while_the_vault_is_locked_leaves_no_mark() {
     host.service.close_command("close-1", &session).await.unwrap();
     host.data.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
     assert_eq!(answers(&host, &session).await, Vec::<String>::new());
+    assert!(host.log().contains("vendor item dropped kind=assistant_message reason=vault_locked"), "{}", host.log());
     host.stop().await;
 }
 
@@ -161,5 +162,6 @@ async fn a_part_read_with_others_while_the_vault_is_locked_is_not_stored() {
     host.data.vault.lock();
     host.until(&session, |event| event.metadata.item_id == "whole").await;
     assert_eq!(answers(&host, &session).await, ["whole "]);
+    assert!(host.log().contains("vendor item dropped kind=assistant_message reason=vault_locked"), "{}", host.log());
     host.stop().await;
 }

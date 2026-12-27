@@ -16,13 +16,13 @@ use gpui_component::{Theme, ThemeMode};
 const TONE_ALPHA: f32 = 0.14;
 
 /// Corner radii from `--radius-*-px`.
-pub const RADIUS_ISLAND: f32 = 16.0;
+pub const RADIUS_ISLAND: f32 = 12.0;
 pub const RADIUS_MD: f32 = 10.0;
 pub const RADIUS_SM: f32 = 6.0;
 /// A card inside a slot.
 pub const RADIUS_CARD: f32 = 12.0;
 /// Every input, button and select. Inside a 12 px card with 16 px padding the gap is wider than the radius,
-/// so the corners need no further reduction; 8 px reads as one family with the card and the 16 px island.
+/// so the corners need no further reduction; 8 px reads as one family with the card and the 12 px island.
 pub const RADIUS_CONTROL: f32 = 8.0;
 /// A panel that grows out of a control of the composer (FUG-607): its rows use `RADIUS_CONTROL`, concentric with it.
 pub const RADIUS_PANEL: f32 = 14.0;
@@ -53,7 +53,7 @@ pub const TEXT_BODY: f32 = 13.0;
 /// The one large figure of a panel.
 pub const TEXT_DISPLAY: f32 = 22.0;
 
-const _: () = assert!(RADIUS_CONTROL < RADIUS_CARD && RADIUS_CARD < RADIUS_ISLAND);
+const _: () = assert!(RADIUS_CONTROL < RADIUS_CARD && RADIUS_CARD <= RADIUS_ISLAND);
 
 fn hex(value: u32) -> Hsla {
     rgb(value).into()

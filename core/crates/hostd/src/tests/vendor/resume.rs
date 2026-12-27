@@ -1,5 +1,7 @@
 //! Resume after a crash of the host, by what can be confirmed about the old process tree.
 
+#![allow(clippy::disallowed_methods)]
+
 use fugue_platform::errcode::Code;
 #[cfg(target_os = "linux")]
 use fugue_proto::generated::fugue::vendors::v1 as pb;

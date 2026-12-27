@@ -92,6 +92,12 @@ impl ProcessHost {
         Self::build(search_path.into(), Arc::new(report), true)
     }
 
+    /// For a test of what no sweep may decide: the process table is read only when asked.
+    #[doc(hidden)]
+    pub fn unswept(search_path: impl Into<OsString>, report: impl Fn(Event) + Send + Sync + 'static) -> Self {
+        Self::build(search_path.into(), Arc::new(report), false)
+    }
+
     pub(crate) fn build(search_path: OsString, report: Report, periodic: bool) -> Self {
         let failed = Arc::clone(&report);
         let limit = NonZeroUsize::new(MAX_TASKS).unwrap_or(NonZeroUsize::MIN);

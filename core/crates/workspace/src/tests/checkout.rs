@@ -1,5 +1,7 @@
 //! The branch and worktree read from the files of a repository, sound and hostile ones.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;

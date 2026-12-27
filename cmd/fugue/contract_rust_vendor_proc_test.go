@@ -139,13 +139,22 @@ func knockChild() (string, error) {
 
 // contractKnock is the child: it says hello as a local client would.
 func contractKnock() {
-	record, err := client.ReadTrustedHostFile(filepath.Join("..", "d"))
+	answer, err := knockHere()
 	if err != nil {
 		os.Exit(1)
 	}
-	if _, err := os.Stdout.WriteString(helloAnswer(record.SocketPath)); err != nil {
+	if _, err := os.Stdout.WriteString(answer); err != nil {
 		os.Exit(1)
 	}
+}
+
+// knockHere says hello to the host of the data directory beside the workspace.
+func knockHere() (string, error) {
+	record, err := client.ReadTrustedHostFile(filepath.Join("..", "d"))
+	if err != nil {
+		return "", fmt.Errorf("read the host file: %w", err)
+	}
+	return helloAnswer(record.SocketPath), nil
 }
 
 // helloAnswer is what the host at sock says to a hello of this process.
@@ -200,7 +209,7 @@ func runVendorKnock(h *contractHost) {
 	contractCall(h, "send", vendors.Send, &vendorsv1.SendRequest{CommandId: "send-1", SessionId: id, Text: contractKnocks})
 	h.awaitState(vendors, "ready")
 	refused("while the session runs", h.vendorAnswer(answerTurn))
-	contractCall(h, "close", vendors.CloseSession, &vendorsv1.CloseSessionRequest{CommandId: "close-1", SessionId: id})
+	contractCall(h, "close", vendors.CloseSession, &vendorsv1.CloseSessionRequest{CommandId: contractCloseCommand, SessionId: id})
 	h.awaitState(vendors, "closed")
 }
 

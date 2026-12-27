@@ -1,5 +1,7 @@
 //! A git that stands in for the real one for some arguments, and the signals it gives.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::io::BufRead as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

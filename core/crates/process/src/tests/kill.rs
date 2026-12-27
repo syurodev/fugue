@@ -1,5 +1,7 @@
 //! The kill of a host that ends without stopping: every tree it spawned, at once.
 
+#![allow(clippy::disallowed_methods)]
+
 #[cfg(target_os = "linux")]
 use std::process::Stdio;
 

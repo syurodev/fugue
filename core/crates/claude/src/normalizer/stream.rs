@@ -177,13 +177,14 @@ impl Normalizer {
     /// The vault locked (`false`): the text held of unfinished answers goes, and none is held until it opens.
     pub fn hold_text(&mut self, hold: bool) {
         self.streams.hold(hold);
+        self.hold_notices(hold);
     }
 
     pub(super) fn stream(&mut self, frame: &Frame<'_>) -> Observation {
         let mut turn = self.current_turn();
         // Output with no turn open, after a background task, belongs to a vendor turn of its own, as a recorded frame of
         // it does. Only a block that ends up cut off is stored under this one.
-        if turn.is_empty() && self.sent && is_uuid(&frame.env.uuid) {
+        if turn.is_empty() && self.live && is_uuid(&frame.env.uuid) {
             turn = format!("vendor-{}", frame.env.uuid);
         }
         self.streamed(frame, &turn, "")
@@ -200,7 +201,11 @@ impl Normalizer {
         }
         let key = (event.message, event.index);
         match event.kind.as_str() {
-            "message_start" => self.message_model(&key.0, &event.model),
+            "message_start" => {
+                // The CLI is calling the model now: what follows is no startup output.
+                self.live |= task.is_empty();
+                self.message_model(&key.0, &event.model);
+            }
             "content_block_start" => self.start_block(key, event.block.as_ref(), turn, task),
             "content_block_stop" => self.streams.remove(&key),
             "message_stop" => self.streams.drop_message(&key.0),

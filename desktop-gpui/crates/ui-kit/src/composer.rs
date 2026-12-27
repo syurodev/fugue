@@ -9,14 +9,14 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, Siz
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::px;
-use crate::theme::{Tokens, RADIUS_CONTROL, RADIUS_ISLAND};
+use crate::theme::{Tokens, RADIUS_CONTROL};
 use crate::widgets::{button_glyph, ICON_MD};
 
 /// The inset of the box, and the side of the buttons in it: one line makes the box `2 * PAD + BUTTON` high.
 pub const COMPOSER_PAD: f32 = 8.0;
 pub const COMPOSER_BUTTON: f32 = 32.0;
 /// The box's corner. The buttons' radius is this less the inset, so the two are concentric.
-pub const RADIUS_COMPOSER: f32 = RADIUS_ISLAND;
+pub const RADIUS_COMPOSER: f32 = 16.0;
 /// A chip of the row under the box, and the space above that row.
 pub const COMPOSER_CHIP_H: f32 = 28.0;
 /// The room between the quiet row and the bottom of the slot of a docked composer: the row's chips carry their own air.

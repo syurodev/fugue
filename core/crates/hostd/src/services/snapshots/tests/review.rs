@@ -1,5 +1,7 @@
 //! The priming, the clean-up, the directories that do not answer and the places no turn records.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::future::Future;
