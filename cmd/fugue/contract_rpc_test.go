@@ -66,6 +66,22 @@ func TestRustRPCTransport(t *testing.T) {
 		t.Parallel()
 		assertProbeDrain(t, bin)
 	})
+	t.Run("ends with its harness", func(t *testing.T) {
+		t.Parallel()
+		assertProbeEndsWithItsHarness(t, bin)
+	})
+}
+
+// A test binary that times out or is killed runs no cleanup: the closed pipe is all the probe gets.
+func assertProbeEndsWithItsHarness(t *testing.T, bin string) {
+	t.Helper()
+	probe := startRustProbe(t, bin)
+	if err := probe.stdin.Close(); err != nil {
+		t.Fatalf("close stdin: %v", err)
+	}
+	if err := testutil.Await(t, probe.done); err != nil {
+		t.Fatalf("rpc_probe after its stdin closed: %v", err)
+	}
 }
 
 // protoBytesOfSize is an encoded BytesValue of exactly size bytes. The tag takes
