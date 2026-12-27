@@ -25,7 +25,7 @@ use crate::frame::AppFrame;
 use crate::grid_geometry::{body_left, current, on_device, Change, Moving, Rect, Shown, Side, Stand};
 use crate::grid_view::GAP;
 use crate::kept::{Content, Kept};
-use crate::slot::{self, SlotHeader, HEADER_H};
+use crate::slot::{self, is_narrow, SlotHeader, HEADER_H};
 
 pub(crate) type SlotMotion = Moving<Clock, Kept>;
 
@@ -64,6 +64,11 @@ enum Height {
 }
 
 impl Fit {
+    /// The width the slot has when it stands still.
+    pub(crate) fn laid_width(&self) -> f32 {
+        self.laid.w
+    }
+
     fn new(laid: Rect, now: Rect, whole: bool, session: bool, scale: f32) -> Self {
         let height = match (whole, session) {
             (false, _) => Height::Frames,
@@ -248,8 +253,15 @@ impl AppFrame {
             }
             _ => None,
         };
-        let header =
-            SlotHeader { icon: kept.icon, title: kept.title.clone(), subtitle: kept.subtitle.clone(), extra, drag: None, swap: None };
+        let header = SlotHeader {
+            icon: kept.icon,
+            title: kept.title.clone(),
+            subtitle: kept.subtitle.clone(),
+            extra,
+            drag: None,
+            narrow: is_narrow(kept.laid.w),
+            swap: None,
+        };
         let session = matches!(kept.content, Content::Session { .. });
         let body = self.closed_body(kept, window, cx);
         let fit = Fit::new(kept.laid, now, true, session, window.scale_factor()).of_kind(kept.slot.kind);

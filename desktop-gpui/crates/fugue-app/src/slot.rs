@@ -22,6 +22,14 @@ const SUBTITLE_SHRINK: f32 = 8.0;
 /// The height of a slot's header row, its bottom border included.
 pub(crate) const HEADER_H: f32 = 40.0;
 
+/// A slot narrower than this has no room for its title beside every button (three columns beside the sidebar).
+const NARROW_W: f32 = 320.0;
+
+/// Whether a slot `width` screen pixels wide has a narrow header; a slot with no width has not.
+pub(crate) fn is_narrow(width: f32) -> bool {
+    width > 0.0 && width < f32::from(px(NARROW_W))
+}
+
 /// What a slot header shows; the frame builds it from the slot's kind.
 pub struct SlotHeader {
     pub icon: Lucide,
@@ -31,6 +39,9 @@ pub struct SlotHeader {
     pub extra: Option<AnyElement>,
     /// Set when the header may start a slot drag (not while maximized, not for a lone slot).
     pub drag: Option<SlotDrag>,
+    /// A narrow header gives its title the room: Split and Maximize go to the More menu (Close too beside `extra`),
+    /// and the icon and the subtitle are left out.
+    pub narrow: bool,
     /// Set while the slot changes module: the old icon and names fade out under the new ones.
     pub(crate) swap: Option<HeaderSwap>,
 }
@@ -112,8 +123,8 @@ fn split_item(label: &'static str, enabled: bool, frame: &WeakEntity<AppFrame>, 
     })
 }
 
-/// A header's icon, title and subtitle in a row.
-fn title_row(icon: Lucide, title: SharedString, subtitle: SharedString, cx: &App) -> Div {
+/// A header's icon, title and subtitle in a row; a narrow one has the title alone.
+fn title_row(icon: Lucide, title: SharedString, subtitle: SharedString, narrow: bool, cx: &App) -> Div {
     let t = Tokens::of(cx);
     let (fg, subtle) = (t.fg, t.fg_subtle);
     let mut under = div().truncate().text_size(px(11.0)).text_color(subtle).child(subtitle);
@@ -123,20 +134,20 @@ fn title_row(icon: Lucide, title: SharedString, subtitle: SharedString, cx: &App
         .gap_2()
         .items_center()
         .min_w_0()
-        .child(lucide(icon, ICON_SM, cx))
+        .when(!narrow, |row| row.child(lucide(icon, ICON_SM, cx)))
         .child(div().truncate().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(fg).child(title))
-        .child(under)
+        .when(!narrow, |row| row.child(under))
 }
 
 /// `title_row`, or during a switch the new one on its way in over the old one fading out. Laid out the same either way.
-fn names(icon: Lucide, title: SharedString, subtitle: SharedString, swap: Option<HeaderSwap>, cx: &App) -> Div {
-    let new = title_row(icon, title, subtitle, cx).debug_selector(|| "slot-title".into());
+fn names(icon: Lucide, title: SharedString, subtitle: SharedString, narrow: bool, swap: Option<HeaderSwap>, cx: &App) -> Div {
+    let new = title_row(icon, title, subtitle, narrow, cx).debug_selector(|| "slot-title".into());
     let room = div().relative().flex_1().min_w_0();
     let Some(swap) = swap else { return room.child(new) };
     let new = new.relative().top(screen_px(f32::from(swap.at.shift))).opacity(swap.at.arriving);
     let gone = swap
         .gone
-        .map(|(icon, title, subtitle)| title_row(icon, title, subtitle, cx).absolute().left_0().right_0().opacity(swap.at.leaving));
+        .map(|(icon, title, subtitle)| title_row(icon, title, subtitle, narrow, cx).absolute().left_0().right_0().opacity(swap.at.leaving));
     room.children(gone).child(new)
 }
 
@@ -172,18 +183,41 @@ pub fn slot(id: SlotId, header: SlotHeader, caps: SlotCaps, body: AnyElement, fr
     })
     .disabled(!caps.maximize);
 
+    let narrow = header.narrow;
+    // Beside a module's own button (a Session's Resume) a narrow header has no room for Close either.
+    let crowded = narrow && header.extra.is_some();
     let more = icon_button(format!("slot-{key}-more"), ButtonKind::Ghost, Lucide::Ellipsis, "More", ControlSize::Compact, cx, |_, _, _| {})
-        .disabled(!caps.moves.iter().any(|m| *m) && !caps.make_main)
+        .disabled(
+            !caps.moves.iter().any(|m| *m)
+                && !caps.make_main
+                && !(narrow && (caps.split_right || caps.split_down || caps.maximize))
+                && !(crowded && caps.close),
+        )
         .dropdown_menu({
             let frame = frame.clone();
             move |menu, _, _| {
                 let [left, right, up, down] = caps.moves;
-                menu.item(item("Move left", left, &frame, |this, id, cx| this.move_slot(id, Direction::Left, cx), id))
+                let menu = if narrow {
+                    let restore = if caps.maximized { "Restore" } else { "Maximize" };
+                    menu.item(split_item("Split right", caps.split_right, &frame, Split::Right, id))
+                        .item(split_item("Split down", caps.split_down, &frame, Split::Down, id))
+                        .item(item(restore, caps.maximize, &frame, |this, id, cx| this.toggle_maximize(id, cx), id))
+                        .separator()
+                } else {
+                    menu
+                };
+                let menu = menu
+                    .item(item("Move left", left, &frame, |this, id, cx| this.move_slot(id, Direction::Left, cx), id))
                     .item(item("Move right", right, &frame, |this, id, cx| this.move_slot(id, Direction::Right, cx), id))
                     .item(item("Move up", up, &frame, |this, id, cx| this.move_slot(id, Direction::Up, cx), id))
                     .item(item("Move down", down, &frame, |this, id, cx| this.move_slot(id, Direction::Down, cx), id))
                     .separator()
-                    .item(item("Make main", caps.make_main, &frame, |this, id, cx| this.make_main(id, cx), id))
+                    .item(item("Make main", caps.make_main, &frame, |this, id, cx| this.make_main(id, cx), id));
+                if crowded {
+                    menu.separator().item(item("Close", caps.close, &frame, |this, id, cx| this.close_slot(id, cx), id))
+                } else {
+                    menu
+                }
             }
         });
 
@@ -200,7 +234,7 @@ pub fn slot(id: SlotId, header: SlotHeader, caps: SlotCaps, body: AnyElement, fr
     let head = h_flex()
         .h(px(HEADER_H))
         .flex_shrink_0()
-        .px_4()
+        .map(|head| if narrow { head.px_2() } else { head.px_4() })
         .gap_2()
         .items_center()
         .justify_between()
@@ -222,7 +256,7 @@ pub fn slot(id: SlotId, header: SlotHeader, caps: SlotCaps, body: AnyElement, fr
                         cx.new(|_| SlotGhost::new(drag, grab))
                     })
                 })
-                .child(names(header.icon, header.title, header.subtitle, header.swap, cx)),
+                .child(names(header.icon, header.title, header.subtitle, narrow, header.swap, cx)),
         )
         .child(
             h_flex()
@@ -230,10 +264,9 @@ pub fn slot(id: SlotId, header: SlotHeader, caps: SlotCaps, body: AnyElement, fr
                 .gap(px(2.0))
                 .items_center()
                 .children(header.extra)
-                .child(split)
-                .child(maximize)
+                .when(!narrow, |actions| actions.child(split).child(maximize))
                 .child(more)
-                .child(close),
+                .when(!crowded, |actions| actions.child(close)),
         );
 
     v_flex().size_full().min_h_0().child(head).child(body)

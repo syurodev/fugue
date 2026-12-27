@@ -16,8 +16,10 @@ use ui_kit::{island, Tokens};
 
 use crate::frame::AppFrame;
 use crate::grid_drag::SlotDrag;
+use crate::grid_geometry::slot_rects;
 use crate::grid_motion::Fit;
 use crate::grid_ops::hides;
+use crate::rail::RAIL_WIDTH;
 use crate::slot::{self, SlotCaps};
 use ui_kit::px;
 
@@ -126,6 +128,7 @@ impl AppFrame {
         let id = slot.id;
         let caps = SlotCaps::of(&self.grid, id);
         let mut header = self.slot_header(slot, cx);
+        header.narrow = slot::is_narrow(fit.as_ref().map_or_else(|| self.resting_width(id, window), Fit::laid_width));
         header.drag = caps.draggable.then(|| SlotDrag { id, icon: header.icon, title: header.title.clone() });
         let body = self.slot_body(slot, window, cx);
         let body = self.switched(id, &mut header.swap, body, window, cx);
@@ -155,6 +158,20 @@ impl AppFrame {
             .child(island)
             .children(highlight);
         wrapped.into_any_element()
+    }
+
+    /// The width a slot of the grid at rest has in this window. It is worked out from the window, not from the last
+    /// layout, so a header is right in the frame that resizes it: the rail, the sidebar and the gaps take their room.
+    fn resting_width(&self, id: SlotId, window: &Window) -> f32 {
+        let gap = f32::from(px(GAP));
+        let sidebar = if self.sidebar_open { f32::from(self.sidebar_width(window)) + gap } else { 0.0 };
+        let grid = f32::from(window.viewport_size().width) - f32::from(px(RAIL_WIDTH)) - 3.0 * gap - sidebar;
+        if self.grid.maximized() == Some(id) {
+            return grid;
+        }
+        // Only the width is wanted, so the height and the snap to device pixels do not matter.
+        let rects = slot_rects(self.grid.columns(), grid, 0.0, gap, 1.0);
+        rects.iter().find(|(at, _)| *at == id).map_or(0.0, |(_, rect)| rect.w)
     }
 
     /// The gap between two slots, wide enough to show and to grab; dragging it moves the boundary under the pointer.
