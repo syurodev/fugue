@@ -7,12 +7,12 @@ use tokio::net::{TcpListener, TcpSocket, TcpStream};
 /// An address of loopback that refuses connections for as long as this lives. The port of a listener
 /// that is dropped is free for the next test to take. This one is the port of the near end of a
 /// connection: nothing listens on it, and nobody else can bind it.
-pub(super) struct Refusing {
-    pub(super) address: SocketAddr,
+pub(in super::super) struct Refusing {
+    pub(in super::super) address: SocketAddr,
     _connection: (TcpStream, TcpStream),
 }
 
-pub(super) async fn refusing() -> Refusing {
+pub(in super::super) async fn refusing() -> Refusing {
     let any = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
     let listener = TcpListener::bind(any).await.unwrap();
     let near = TcpSocket::new_v4().unwrap();

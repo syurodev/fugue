@@ -12,8 +12,6 @@ mod connect;
 mod held;
 mod import;
 mod model;
-#[cfg(test)]
-mod refusing;
 mod remove;
 mod rpc;
 mod running;

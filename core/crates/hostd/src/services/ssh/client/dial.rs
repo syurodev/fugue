@@ -76,7 +76,7 @@ pub(super) async fn through(jump: &Client, host: &str, port: u16, report: &Repor
 mod tests {
     use tokio::net::TcpListener;
 
-    use super::super::super::refusing::refusing;
+    use super::super::super::tests::refusing::refusing;
     use super::{first_of, MAX_ADDRESSES};
 
     #[tokio::test]

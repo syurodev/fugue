@@ -11,7 +11,7 @@ use tokio::net::UnixListener;
 
 use super::super::check::{Progress, Tested};
 use super::super::client::{Hop, Status, Step, StepEvent, WARNING_KEY_FILE_MODE, WARNING_SHA1_HOST_KEY};
-use super::super::refusing::refusing;
+use super::refusing::refusing;
 use super::server::{ed25519, Fake, Options, PASSWORD as REMOTE_PASSWORD, USER};
 use super::*;
 
