@@ -100,12 +100,15 @@ async fn a_provided_secret_is_for_a_configuration_that_saves_none() {
 async fn a_provided_secret_is_held_for_two_minutes() {
     let held = Arc::new(super::super::held::Held::default());
     let value = |text: &str| Secret::new(text.as_bytes().to_vec());
-    held.provide("a", value("one"));
+    let purpose = |host| super::super::held::Purpose::new(Auth::Password, host, 22, "me", "", "");
+    held.provide("a", purpose("h"), value("one"));
     tokio::time::sleep(Duration::from_secs(100)).await;
     // A later one takes its place, with its own two minutes.
-    held.provide("a", value("two"));
+    held.provide("a", purpose("h"), value("two"));
     tokio::time::sleep(Duration::from_secs(119)).await;
     assert_eq!(held.provided("a").as_deref(), Some(&b"two"[..]));
+    // An attempt that asks something else neither gets it nor uses it up.
+    assert!(held.take("a", &purpose("other")).is_none() && held.provided("a").is_some());
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(held.provided("a"), None);
 }

@@ -32,6 +32,12 @@ fugue-workitems.workspace = true
 fugue-workspace.workspace = true
 notify.workspace = true
 sha2.workspace = true
+# SSH (services/ssh): the client, the base64 and HMAC-SHA1 of `known_hosts`, wiped key bytes.
+russh.workspace = true
+base64.workspace = true
+hmac.workspace = true
+sha1.workspace = true
+zeroize.workspace = true
 futures.workspace = true
 jiff.workspace = true
 serde.workspace = true

@@ -200,7 +200,8 @@ fn not_found() -> Error {
     Error::new(Code::SSHNotFound, "ssh configuration not found")
 }
 
-fn load(conn: &Connection, id: &str) -> Result<Row, Error> {
+/// The row of `id`, whatever its scope.
+pub(crate) fn load(conn: &Connection, id: &str) -> Result<Row, Error> {
     let sql = format!("SELECT {COLUMNS} FROM ssh_configs WHERE config_id = ?");
     let found = conn.query_row(&sql, [id], Row::scan).optional().map_err(|e| db_error("read ssh configuration", e))?;
     found.ok_or_else(not_found)
