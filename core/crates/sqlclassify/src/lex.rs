@@ -1,7 +1,9 @@
-//! Purpose: the tokenizer: statements, words, parentheses and quoted items.
+//! Purpose: the tokenizer: statements, words, parentheses and quoted items, as one reading of
+//! the quotes sees them.
 //! Owner: Database module (FUG-672).
 //! Callers: this crate only.
 
+use crate::reading::{continues, Variant};
 use crate::Dialect;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,37 +50,22 @@ impl Token {
     }
 }
 
+/// The most statements that are read one by one, the most one run takes.
+pub(crate) const MAX_STATEMENTS: usize = 1000;
+
 /// One statement as the scanner saw it.
 #[derive(Default)]
 pub(crate) struct RawStmt {
     pub start: usize,
     pub end: usize,
     pub toks: Vec<Token>,
+    /// Where its comments are; an executable one is not among them.
+    pub comments: Vec<(usize, usize)>,
     /// It holds a MySQL executable comment (`/*! ... */` or `/*M! ... */`), real SQL the
     /// tokenizer does not read.
     pub exec: bool,
     /// A quote or comment is not closed, or the server may read something else.
     pub bad: bool,
-}
-
-/// One reading of the ambiguous parts of a dialect: whether a backslash escapes in every
-/// single-quoted string (PostgreSQL with `standard_conforming_strings` off; MySQL unless
-/// `NO_BACKSLASH_ESCAPES`) and whether a double quote opens a name (MySQL `ANSI_QUOTES`).
-#[derive(Clone, Copy)]
-struct Variant {
-    backslash: bool,
-    dq_ident: bool,
-}
-
-/// The readings a server could be set to use; the first is the default of the dialect.
-fn variants(d: Dialect) -> &'static [Variant] {
-    const fn v(backslash: bool, dq_ident: bool) -> Variant {
-        Variant { backslash, dq_ident }
-    }
-    match d {
-        Dialect::MySql => const { &[v(true, false), v(false, false), v(true, true), v(false, true)] },
-        Dialect::Postgres => const { &[v(false, false), v(true, false)] },
-    }
 }
 
 pub(crate) struct Scanner<'a> {
@@ -89,42 +76,28 @@ pub(crate) struct Scanner<'a> {
     depth: u32,
     pub cur: RawStmt,
     out: Vec<RawStmt>,
+    /// Where the last PostgreSQL `E'...'` string, or a continuation of it, ended.
+    escaped_end: Option<usize>,
 }
 
-/// Tokenizes `src`. What cannot be read leaves the statement flagged, never silently shorter.
-/// The text is read once for every reading the server could be set to; when they disagree on
-/// where a statement ends or on its words, every statement is flagged.
-pub(crate) fn scan(src: &[u8], d: Dialect) -> Vec<RawStmt> {
-    let readings = variants(d);
-    let Some((default, others)) = readings.split_first() else { return Vec::new() };
-    let mut first = scan_with(src, d, *default);
-    if others.iter().any(|v| !same_scan(src, &first, &scan_with(src, d, *v))) {
-        first.iter_mut().for_each(|s| s.bad = true);
-    }
-    first
-}
-
-fn scan_with(src: &[u8], d: Dialect, v: Variant) -> Vec<RawStmt> {
-    let mut s = Scanner { src, d, v, pos: 0, depth: 0, cur: RawStmt::default(), out: Vec::new() };
+/// `src` as one reading sees it.
+pub(crate) fn scan_with(src: &[u8], d: Dialect, v: Variant) -> Vec<RawStmt> {
+    let mut s = Scanner { src, d, v, pos: 0, depth: 0, cur: RawStmt::default(), out: Vec::new(), escaped_end: None };
+    let (mut statements, mut seen) = (0, 0);
     while s.pos < src.len() {
         s.step();
+        // A statement that just ended and held something counts.
+        if s.out.len() > seen {
+            seen = s.out.len();
+            statements += usize::from(s.out.last().is_some_and(|last| !last.toks.is_empty() || last.exec));
+            if statements == MAX_STATEMENTS {
+                s.leave_the_rest();
+                break;
+            }
+        }
     }
     s.finish(src.len());
     s.out
-}
-
-/// Whether two readings found the same statements with the same words and parentheses.
-fn same_scan(src: &[u8], a: &[RawStmt], b: &[RawStmt]) -> bool {
-    fn structure(toks: &[Token]) -> impl Iterator<Item = &Token> {
-        toks.iter().filter(|t| matches!(t.kind, TokenKind::Word | TokenKind::Open | TokenKind::Close))
-    }
-    a.len() == b.len()
-        && a.iter().zip(b).all(|(a, b)| {
-            a.end == b.end
-                && a.exec == b.exec
-                && a.bad == b.bad
-                && structure(&a.toks).map(|t| (t.kind, t.depth, t.text(src))).eq(structure(&b.toks).map(|t| (t.kind, t.depth, t.text(src))))
-        })
 }
 
 pub(crate) fn is_space(c: u8) -> bool {
@@ -157,6 +130,15 @@ impl Scanner<'_> {
         self.cur.toks.push(Token { kind, back_quoted: false, depth: self.depth, from: 0, to: 0 });
     }
 
+    /// What follows the last statement that is read is one more, of which nothing is proven.
+    fn leave_the_rest(&mut self) {
+        if self.src.get(self.pos..).is_some_and(|rest| rest.iter().any(|&c| !is_space(c))) {
+            self.add(TokenKind::Other);
+            self.cur.bad = true;
+        }
+        self.pos = self.src.len();
+    }
+
     /// Closes the current statement at `end` and starts the next one after it.
     fn finish(&mut self, end: usize) {
         let next = RawStmt { start: end + 1, ..RawStmt::default() };
@@ -168,7 +150,10 @@ impl Scanner<'_> {
         while stmt.start < stmt.end && self.src.get(stmt.start).is_some_and(|&c| is_space(c)) {
             stmt.start += 1;
         }
-        self.out.push(stmt);
+        // Nothing to keep of an empty statement, and a text may be a million of them.
+        if !stmt.toks.is_empty() || !stmt.comments.is_empty() || stmt.exec || stmt.bad {
+            self.out.push(stmt);
+        }
         self.depth = 0;
     }
 
@@ -184,7 +169,7 @@ impl Scanner<'_> {
 
     fn lex(&mut self) {
         let c = self.peek(0);
-        if self.structural(c) || self.comment(c) || self.quote(c) {
+        if self.structural(c) || self.comment(c) || self.quote(c) || self.mysql_null(c) {
             return;
         }
         if c == b'$' && self.d == Dialect::Postgres && self.dollar() {
@@ -197,11 +182,23 @@ impl Scanner<'_> {
             // A dot after a name is no exception: reading a number only adds a token.
             self.number();
         } else {
-            // A NUL ends a MySQL comment early and the text.
-            self.cur.bad |= self.d == Dialect::MySql && c == 0;
+            // A NUL ends a MySQL comment early and the text. A `[` outside quotes is nothing to
+            // MySQL, but quotes a name under `sql_mode=MSSQL`.
+            self.cur.bad |= self.d == Dialect::MySql && (c == 0 || c == b'[');
             self.add(TokenKind::Other);
             self.pos += 1;
         }
+    }
+
+    /// `\N` is NULL to MariaDB and to MySQL 5.7, and ends right there: `\NINTO` is `NULL INTO`.
+    /// A reader without that rule differs only where more of a word follows.
+    fn mysql_null(&mut self, c: u8) -> bool {
+        if self.d != Dialect::MySql || c != b'\\' || self.peek(1) != b'N' || (!self.v.server_rules && is_word_char(self.peek(2))) {
+            return false;
+        }
+        self.add(TokenKind::Other);
+        self.pos += 2;
+        true
     }
 
     /// White space, the statement end and parentheses.
@@ -225,20 +222,24 @@ impl Scanner<'_> {
 
     /// Skips a comment, and says whether there was one here.
     fn comment(&mut self, c: u8) -> bool {
-        if self.line_comment() {
-            return true;
+        let start = self.pos;
+        if !self.line_comment() {
+            if c != b'/' || self.peek(1) != b'*' {
+                return false;
+            }
+            // What the server runs is no comment.
+            if self.block_comment() {
+                return true;
+            }
         }
-        if c == b'/' && self.peek(1) == b'*' {
-            self.block_comment();
-            return true;
-        }
-        false
+        self.cur.comments.push((start, self.pos.min(self.src.len())));
+        true
     }
 
     /// Skips a quoted string or name, and says whether there was one here.
     fn quote(&mut self, c: u8) -> bool {
         match c {
-            b'\'' => self.quoted(b'\'', TokenKind::Str, self.backslash_escapes()),
+            b'\'' => self.single_quoted(),
             b'"' if self.d == Dialect::MySql && !self.v.dq_ident => self.quoted(b'"', TokenKind::Str, self.v.backslash),
             b'"' => self.quoted(b'"', TokenKind::Other, false),
             b'`' if self.d == Dialect::MySql => {
@@ -293,11 +294,11 @@ impl Scanner<'_> {
         }
     }
 
-    fn block_comment(&mut self) {
-        // MySQL's `/*! ... */` and MariaDB's `/*M! ... */` are SQL the server runs.
-        if self.d == Dialect::MySql && (self.peek(2) == b'!' || (self.peek(2) == b'M' && self.peek(3) == b'!')) {
-            self.cur.exec = true;
-        }
+    /// Whether it was executable: MySQL's `/*! ... */` and MariaDB's `/*M! ... */` are SQL the
+    /// server runs.
+    fn block_comment(&mut self) -> bool {
+        let executable = self.d == Dialect::MySql && (self.peek(2) == b'!' || (self.peek(2) == b'M' && self.peek(3) == b'!'));
+        self.cur.exec |= executable;
         let mut depth = 1usize;
         self.pos += 2;
         while let Some(&c) = self.src.get(self.pos) {
@@ -308,7 +309,7 @@ impl Scanner<'_> {
                 depth -= 1;
                 self.pos += 2;
                 if depth == 0 {
-                    return;
+                    return executable;
                 }
             } else {
                 self.cur.bad |= self.d == Dialect::MySql && c == 0;
@@ -316,6 +317,7 @@ impl Scanner<'_> {
             }
         }
         self.cur.bad = true;
+        executable
     }
 
     /// Whether a single-quoted string here treats a backslash as an escape: always in an
@@ -324,9 +326,20 @@ impl Scanner<'_> {
         if self.v.backslash {
             return true;
         }
-        if self.d == Dialect::MySql {
-            return false;
-        }
+        self.d == Dialect::Postgres && self.e_prefixed()
+    }
+
+    /// A `'...'` string. PostgreSQL joins to an `E'...'` string the strings that follow it after
+    /// a line break, and reads their backslashes as escapes too.
+    fn single_quoted(&mut self) {
+        let prefixed = self.d == Dialect::Postgres && self.e_prefixed();
+        let gap = |end| continues(self.src.get(end..self.pos).unwrap_or_default());
+        let continued = self.v.server_rules && self.escaped_end.is_some_and(gap);
+        self.quoted(b'\'', TokenKind::Str, continued || self.backslash_escapes());
+        self.escaped_end = (prefixed || continued).then_some(self.pos);
+    }
+
+    fn e_prefixed(&self) -> bool {
         let back = |n: usize| self.pos.checked_sub(n).and_then(|i| self.src.get(i)).copied();
         matches!(back(1), Some(b'E' | b'e')) && !back(2).is_some_and(is_word_char)
     }

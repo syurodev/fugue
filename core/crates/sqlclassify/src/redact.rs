@@ -7,57 +7,96 @@
 //! IDENTIFIED BY, IDENTIFIED WITH <plugin> BY or AS, SET PASSWORD ... =, PASSWORD(...),
 //! OLD_PASSWORD(...), REPLACE in ALTER USER, MASTER_PASSWORD and SOURCE_PASSWORD, OPTIONS
 //! entries named password, sslpassword or passfile), when it holds `password=...` or a URL with
-//! credentials, or when `is_secret` says so. A statement the tokenizer cannot prove that
-//! mentions PASSWORD or IDENTIFIED, or looks like it holds a secret, is replaced whole.
+//! credentials, or when `is_secret` says so.
+//!
+//! A statement is replaced whole when it names a password in a form that is not understood
+//! (`account.rs`), holds an executable comment with a quote, or cannot be proven by the tokenizer
+//! and speaks of a password or looks like it holds a secret. Every comment is replaced. When some
+//! statement cannot be proven and any way of reading the text finds a password or a literal to
+//! hide, the boundaries are not to be trusted and the whole text goes.
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use regex::Regex;
 
-use crate::lex::{scan, Token, TokenKind};
-use crate::name::{literal_content, quoted_name, skip_uescape, upper};
+use crate::account::{mentions_password, names_password};
+use crate::lex::{Token, TokenKind};
+use crate::name::{literal_content, quoted_name, skip_uescape};
+use crate::reading::{readings, scan};
 use crate::Dialect;
 
 /// What stands for a hidden literal and for a withheld statement.
 const LITERAL: &str = "'«redacted»'";
 const STATEMENT: &str = "-- statement withheld: it may hold a password";
-
-const PASSWORD_WORDS: &[&str] = &["PASSWORD", "OLD_PASSWORD", "MASTER_PASSWORD", "SOURCE_PASSWORD", "SSLPASSWORD", "PASSFILE"];
+const COMMENT: &str = "/* «redacted» */";
 
 /// White space is ASCII's, as in the Go host; the case folding of `(?i)` is Unicode's.
 static PASSWORD_ASSIGN: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?i)password[\t\n\x0c\r ]*=[\t\n\x0c\r ]*[^\t\n\x0c\r ]").ok());
+    LazyLock::new(|| Regex::new(r"(?i)(password|passwd|pwd)[\t\n\x0c\r ]*=[\t\n\x0c\r ]*[^\t\n\x0c\r ]").ok());
 static URL_CREDENTIALS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"://[^/\t\n\x0c\r :@]*:[^@\t\n\x0c\r ]+@").ok());
 
 /// `sql` with its secrets hidden: borrowed when nothing was, owned when something was.
 pub fn redact<'a>(sql: &'a str, dialect: Dialect, is_secret: &dyn Fn(&str) -> bool) -> Cow<'a, str> {
     let src = sql.as_bytes();
-    let mut out = String::new();
-    let (mut last, mut changed) = (0, false);
-    let mut replace = |from: usize, to: usize, with: &str| {
-        out.push_str(sql.get(last..from).unwrap_or_default());
-        out.push_str(with);
-        (last, changed) = (to.max(last), true);
-    };
+    let mut hidden: Vec<(usize, usize, &str)> = Vec::new();
+    let (mut unproven, mut about_passwords) = (false, false);
     for raw in scan(src, dialect) {
-        if raw.bad || raw.exec {
-            let text = src.get(raw.start..raw.end).unwrap_or_default();
-            let words = upper(text);
-            if words.contains("PASSWORD") || words.contains("IDENTIFIED") || looks_secret(text, is_secret) {
-                replace(raw.start, raw.end, STATEMENT);
-            }
+        let text = src.get(raw.start..raw.end).unwrap_or_default();
+        let mut spans = Spans::new(src, &raw.toks);
+        let speaks = spans.speaks_of_passwords();
+        about_passwords |= speaks;
+        // The literals of an executable comment are not read, so any quote there may be one.
+        let quoted = raw.exec && text.iter().any(|&c| c == b'\'' || c == b'"');
+        let withheld = if raw.bad || raw.exec {
+            unproven = true;
+            let speaks = mentions_password(text);
+            about_passwords |= speaks;
+            quoted || speaks || looks_secret(text, is_secret)
+        } else {
+            spans.mark(is_secret);
+            spans.must_withhold()
+        };
+        if withheld {
+            about_passwords = true;
+            hidden.push((raw.start, raw.end, STATEMENT));
             continue;
         }
-        for (from, to) in Spans::new(src, &raw.toks).find(is_secret) {
-            replace(from, to, LITERAL);
+        if !(raw.bad || raw.exec) {
+            hidden.extend(spans.hidden().into_iter().map(|(from, to)| (from, to, LITERAL)));
         }
+        // What a comment says cannot be judged: every one is masked.
+        hidden.extend(raw.comments.iter().map(|&(from, to)| (from, to, COMMENT)));
     }
-    if !changed {
+    // Where the boundaries are not proven, any way of reading the text may show a password.
+    if unproven && (about_passwords || another_reading_hides(src, dialect, is_secret)) {
+        return Cow::Owned(STATEMENT.to_owned());
+    }
+    if hidden.is_empty() {
         return Cow::Borrowed(sql);
+    }
+    hidden.sort_unstable();
+    let mut out = String::new();
+    let mut last = 0;
+    for (from, to, with) in hidden {
+        // A comment inside a hidden span went with it.
+        if from >= last {
+            out.push_str(sql.get(last..from).unwrap_or_default());
+            out.push_str(with);
+            last = to;
+        }
     }
     out.push_str(sql.get(last..).unwrap_or_default());
     Cow::Owned(out)
+}
+
+/// Whether some way of reading the text finds a password, or a literal to hide, in it.
+fn another_reading_hides(src: &[u8], dialect: Dialect, is_secret: &dyn Fn(&str) -> bool) -> bool {
+    readings(src, dialect).flatten().any(|raw| {
+        let mut spans = Spans::new(src, &raw.toks);
+        spans.mark(is_secret);
+        spans.speaks_of_passwords() || spans.hide.contains(&true)
+    })
 }
 
 fn looks_secret(content: &[u8], is_secret: &dyn Fn(&str) -> bool) -> bool {
@@ -80,23 +119,22 @@ fn walked_one() {
 
 /// Finds the literals of one statement to hide. A statement may name a keyword any number of
 /// times, so what a walk has covered is remembered and every walk is linear in total.
-struct Spans<'a> {
-    src: &'a [u8],
-    toks: &'a [Token],
-    hide: Vec<bool>,
+pub(crate) struct Spans<'a> {
+    pub src: &'a [u8],
+    pub toks: &'a [Token],
+    pub hide: Vec<bool>,
     walked: Vec<bool>,
     call_end: usize,
     identified_end: usize,
 }
 
 impl<'a> Spans<'a> {
-    fn new(src: &'a [u8], toks: &'a [Token]) -> Self {
+    pub(crate) fn new(src: &'a [u8], toks: &'a [Token]) -> Self {
         Self { src, toks, hide: vec![false; toks.len()], walked: vec![false; toks.len()], call_end: 0, identified_end: 0 }
     }
 
-    /// The byte spans to hide, in order. A literal prefix (E, N, B, X, U&, _charset) is part of
-    /// its span.
-    fn find(mut self, is_secret: &dyn Fn(&str) -> bool) -> Vec<(usize, usize)> {
+    /// Marks the literals to hide.
+    fn mark(&mut self, is_secret: &dyn Fn(&str) -> bool) {
         let (src, toks) = (self.src, self.toks);
         for (i, t) in toks.iter().enumerate() {
             match t.kind {
@@ -111,6 +149,12 @@ impl<'a> Spans<'a> {
                 _ => {}
             }
         }
+    }
+
+    /// The byte spans to hide, in order. A literal prefix (E, N, B, X, U&, _charset) is part of
+    /// its span.
+    fn hidden(&self) -> Vec<(usize, usize)> {
+        let toks = self.toks;
         let hidden = toks.iter().zip(&self.hide).enumerate().filter(|(_, (_, &hide))| hide);
         hidden.map(|(i, (t, _))| (self.literal_start(i), t.to)).collect()
     }
@@ -121,16 +165,16 @@ impl<'a> Spans<'a> {
         }
     }
 
-    fn word(&self, i: usize, word: &str) -> bool {
+    pub(crate) fn word(&self, i: usize, word: &str) -> bool {
         self.toks.get(i).is_some_and(|t| t.is_word(self.src, word))
     }
 
-    fn punct(&self, i: usize, p: u8) -> bool {
+    pub(crate) fn punct(&self, i: usize, p: u8) -> bool {
         self.toks.get(i).is_some_and(|t| t.is_punct(self.src, p))
     }
 
     fn after_keyword(&mut self, i: usize, word: &str) {
-        if PASSWORD_WORDS.contains(&word) {
+        if names_password(word) {
             self.password(i);
         } else if word == "IDENTIFIED" {
             self.identified(i);
@@ -193,7 +237,7 @@ impl<'a> Spans<'a> {
 
     /// The string at `j` (after its glued prefix) and every string right after it: adjacent
     /// literals concatenate (`'hun' 'ter2'`), and so do literals joined by `||`.
-    fn strings(&mut self, mut j: usize) {
+    pub(crate) fn strings(&mut self, mut j: usize) {
         while let Some(k) = self.string_after_prefix(j) {
             walked_one();
             match self.walked.get_mut(k) {
@@ -209,7 +253,7 @@ impl<'a> Spans<'a> {
     }
 
     /// Whether `b` exists and starts where `a` ends.
-    fn glued(&self, a: usize, b: usize) -> bool {
+    pub(crate) fn glued(&self, a: usize, b: usize) -> bool {
         matches!((self.toks.get(a), self.toks.get(b)), (Some(a), Some(b)) if a.to == b.from)
     }
 
@@ -230,7 +274,7 @@ impl<'a> Spans<'a> {
     }
 
     /// The string literal that starts at `j` or follows a prefix glued to it.
-    fn string_after_prefix(&self, j: usize) -> Option<usize> {
+    pub(crate) fn string_after_prefix(&self, j: usize) -> Option<usize> {
         if self.is_literal(j) {
             return Some(j);
         }

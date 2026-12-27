@@ -8,8 +8,9 @@
 //! a quoted identifier is compared after unquoting, in upper case. It is deliberately blunt: a
 //! column that happens to carry such a name is refused too (fail closed).
 
-use crate::lex::{scan, Token, TokenKind};
-use crate::name::quoted_name;
+use crate::lex::{Token, TokenKind};
+use crate::name::{after_uescape, quoted_name, unreadable_uescape};
+use crate::reading::readings;
 use crate::Dialect;
 
 /// The longest name [`denied`] reports.
@@ -40,6 +41,9 @@ const PG_DENIED: &[&str] = &[
     "GIN_CLEAN_PENDING_LIST",
     "PG_USER_MAPPING",
     "PG_USER_MAPPINGS",
+    // The same options, as `information_schema` shows them.
+    "USER_MAPPING_OPTIONS",
+    "_PG_USER_MAPPINGS",
     "PG_SUBSCRIPTION",
     "PG_FILE_SETTINGS",
     "PG_HBA_FILE_RULES",
@@ -156,16 +160,18 @@ const MY_DENIED_PREFIXES: &[&str] = &["SYS_", "SERVICE_GET_"];
 const PG_SECRET_SETTINGS: &[&str] = &["DATA_DIRECTORY", "SSL_", "LOG_DIRECTORY", "CONFIG_FILE", "HBA_FILE", "IDENT_FILE"];
 
 /// The first name in `sql` that the agent path never allows, reduced to letters, digits and
-/// `_`. The text may hold several statements; all are read.
+/// `_`. The text may hold several statements; all are read, in every way the server could be
+/// set to read them, the default first: a name one reading sees is enough.
 pub fn denied(sql: &str, dialect: Dialect) -> Option<String> {
     let src = sql.as_bytes();
-    for raw in scan(src, dialect) {
+    for raw in readings(src, dialect).flatten() {
         let names = Names { src, toks: &raw.toks };
         for i in 0..raw.toks.len() {
             let Some(name) = names.at(i) else { continue };
             let hit = match dialect {
                 Dialect::MySql => names.denied_mysql(i, &name),
-                Dialect::Postgres => names.denied_pg(i, &name),
+                // A name whose escape character cannot be told may be any name.
+                Dialect::Postgres => names.denied_pg(i, &name) || unreadable_uescape(src, &raw.toks, i),
             };
             if hit {
                 return Some(reportable(&name));
@@ -185,7 +191,19 @@ fn has_prefix(name: &str, prefixes: &[&str]) -> bool {
 }
 
 fn mysql_name(name: &str) -> bool {
-    MY_DENIED.contains(&name) || has_prefix(name, MY_DENIED_PREFIXES)
+    MY_DENIED.contains(&name) || has_prefix(name, MY_DENIED_PREFIXES) || (!name.is_ascii() && folds_to_denied(name))
+}
+
+/// MariaDB and MySQL 5.7 may match a function's name by their collation, which takes `ſ` for `s`
+/// and `í` for `i`: up to two characters that are not ASCII stand for any letter.
+fn folds_to_denied(name: &str) -> bool {
+    let chars: Vec<char> = name.chars().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).collect();
+    let like = |denied: &str, whole: bool| {
+        let fits = if whole { chars.len() == denied.len() } else { chars.len() >= denied.len() };
+        let pairs = || chars.iter().zip(denied.chars());
+        fits && pairs().all(|(&c, d)| c == d || !c.is_ascii()) && pairs().filter(|(c, _)| !c.is_ascii()).count() <= 2
+    };
+    MY_DENIED.iter().any(|d| like(d, true)) || MY_DENIED_PREFIXES.iter().any(|p| like(p, false))
 }
 
 #[derive(Clone, Copy)]
@@ -209,7 +227,8 @@ impl Names<'_> {
         if PG_DENIED.contains(&name) || has_prefix(name, PG_DENIED_PREFIXES) || self.shows_secret_setting(i, name) {
             return true;
         }
-        let called = self.toks.get(i + 1).is_some_and(|t| t.kind == TokenKind::Open);
+        // A `UESCAPE` clause stands between a `U&"..."` name and its parenthesis.
+        let called = self.toks.get(after_uescape(self.src, self.toks, i + 1)).is_some_and(|t| t.kind == TokenKind::Open);
         name.starts_with("PG_") && called && !PG_SAFE_FUNCTIONS.contains(&name)
     }
 
@@ -241,7 +260,8 @@ impl Names<'_> {
 
     /// SHOW ALL, and SHOW of a setting that `current_setting` would be refused for.
     fn shows_secret_setting(self, i: usize, name: &str) -> bool {
-        i == 1
+        // Not only the second token: a `U&"..."` name is the fourth.
+        i > 0
             && self.toks.first().is_some_and(|t| t.is_word(self.src, "SHOW"))
             && (name == "ALL" || has_prefix(name, PG_SECRET_SETTINGS) || name.ends_with("_FILE"))
     }

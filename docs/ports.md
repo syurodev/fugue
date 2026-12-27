@@ -1671,10 +1671,12 @@ What the desktop finds missing on `fugue-hostd` once it has started it:
 `fugue-sqlclassify` is the statement classifier, the agent path's name denylist and the redaction the query
 history uses. It has no crate dependency of the workspace. The Go package stays the reference:
 `TestParityVectorsAreCurrent` writes what Go says about every string of the classifier and agent policy
-tests, the shared split table and seeded random lines to `core/crates/sqlclassify/testdata/parity.json`
-(`-update-parity` rewrites it), and the Rust tests must read each the same in both dialects: offsets, kind,
-verb, warning, session scope, denied name and redacted text. `FuzzRustParity` (build tag `rustoracle`,
-`-oracle` naming the built `examples/oracle.rs`) compares the two on generated input.
+tests, one text for every entry of the denylist, the shared split table and seeded random lines to
+`core/crates/sqlclassify/testdata/parity.json` (`-update-parity` rewrites it). The Rust tests must read each
+the same in both dialects (offsets, kind, verb, warning, session scope, denied name, redacted text) or
+stricter: a different kind or name only for the texts listed in the parity test (and MySQL texts with a
+`[`), and a redaction that keeps no piece the Go one hides. `FuzzRustParity` (build tag `rustoracle`,
+`-oracle` naming the built `examples/oracle.rs`) asserts on generated input that the port is never laxer.
 
 Stricter than the Go host, or different:
 
@@ -1682,7 +1684,36 @@ Stricter than the Go host, or different:
   and outside quotes only, so `SELECT 1; -- <NUL> ...` reads as one read statement there.
 - The redaction also withholds a statement the tokenizer cannot prove (an open quote or comment, an
   executable comment) when its text holds `password=`, a URL with credentials or a scanner hit, not only when
-  it mentions `PASSWORD` or `IDENTIFIED`. Go keeps such a statement, and its literals, as typed.
+  it mentions `PASSWORD` or `IDENTIFIED`, and any executable comment with a quote. Go keeps such a statement,
+  and its literals, as typed. When some statement is unproven and any way of reading the text finds a password
+  or a literal to hide, the whole text is withheld.
+- The redaction withholds a statement that names a password in a form it does not understand: a value that is
+  an expression, a bare word or a quoted name (`PASSWORD "x"`, `IDENTIFIED BY x`), a comparison other than
+  with a literal or a placeholder, the value written before the name, a column list with literals, and a
+  literal that is itself a statement or a connection string giving a password (`DO $$ ... $$`,
+  `PREPARE ... FROM '...'`). `passwd` and `pwd` count as `password` does. Go keeps the values of these.
+- Every comment is replaced in the history: what one says cannot be judged. Go keeps them.
+- No more than 1000 statements of a text are read one by one, the most a run takes: what follows is one
+  statement of which nothing is proven.
 - The input is a `&str`; invalid UTF-8 cannot be given.
 - The redaction remembers what it has walked, so a statement that repeats a keyword costs linear time; Go
   walks the same literals again for each.
+- The denylist reads a text in every way the server could be set to read its quotes, and a name one of them
+  sees is enough. Go takes the default only: under `ANSI_QUOTES` it takes `"load_file"(...)` and
+  `"mysql"."user"` for strings.
+- Two readings must agree on where every word, string and quoted name begins and ends, else nothing is
+  proven. Go compares words and parentheses.
+- PostgreSQL: a string that follows an `E'...'` string after a line break keeps its backslash escapes. Go
+  reads it as a plain string, which hides what comes after it. Go's reading is kept beside it: a name it sees is
+  denied, and where the two differ nothing is proven.
+- PostgreSQL: the parenthesis of a call is looked for behind a `UESCAPE` clause, whose literal may also be
+  `E'!'` or dollar-quoted; a name whose escape character cannot be told is denied.
+- MySQL: `\N` is NULL and ends there, as MariaDB and MySQL 5.7 read it. Go reads `\NINTO` as one word, so
+  `SELECT \NINTO OUTFILE '...'` is a read there; here both readings are kept, so it is `unknown`.
+- `EXPLAIN` of anything with `INTO`, a locking clause or a changing word is a write, in parentheses too.
+  Go reads `EXPLAIN ANALYZE (SELECT ... FOR UPDATE)` and `EXPLAIN FORMAT=JSON INTO @v DELETE ...` as reads.
+- MySQL: a `[` outside quotes proves nothing, since `sql_mode=MSSQL` quotes names with it.
+- MySQL: a name with up to two characters that are not ASCII and could stand for those of a denied one is
+  denied, since a server may match function names by collation (`ſleep`).
+- PostgreSQL: `information_schema.user_mapping_options` is denied as `pg_user_mappings` is, and `SHOW U&"..."`
+  of a secret setting as `SHOW` of it.
