@@ -1,5 +1,4 @@
-//! A pane dropped while a write is in flight: its answer, its failure and the text typed for it, the bounds on what is
-//! kept, and the app being told that a draft opened its session. Run on the GPUI test context.
+//! A pane dropped while a write is in flight, the bounds on what is kept, and a draft that opened its session.
 
 use std::cell::RefCell;
 use std::rc::Rc;
