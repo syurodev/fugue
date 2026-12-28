@@ -104,7 +104,7 @@ fn escape_closes_a_card_the_pointer_opened_and_leaves_the_keyboard_where_it_was(
     // The keyboard is not in the tree, whose own keys would close the card too.
     cx.update(|window, cx| window.blur(cx));
     settle(cx);
-    cx.simulate_mouse_move(gpui::point(gpui::px(178.0), gpui::px(222.0)), None, gpui::Modifiers::default());
+    cx.simulate_mouse_move(gpui::point(ui_kit::screen_px(178.0), ui_kit::screen_px(222.0)), None, gpui::Modifiers::default());
     settle(cx);
     assert!(carded(&store, cx).is_some(), "the pointer rests on a row");
     assert!(!tree_focused(&frame, cx), "and takes no keyboard");
@@ -117,11 +117,11 @@ fn escape_closes_a_card_the_pointer_opened_and_leaves_the_keyboard_where_it_was(
 #[gpui::test]
 fn space_on_a_row_scrolled_out_of_view_reveals_it_and_opens_its_card(cx: &mut TestAppContext) {
     let (_, store, cx) = open(cx);
-    cx.simulate_resize(gpui::size(gpui::px(900.0), gpui::px(360.0)));
+    cx.simulate_resize(gpui::size(ui_kit::screen_px(900.0), ui_kit::screen_px(360.0)));
     settle(cx);
     cx.simulate_event(gpui::ScrollEvent {
-        position: gpui::point(gpui::px(100.0), gpui::px(220.0)),
-        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(-2000.0))),
+        position: gpui::point(ui_kit::screen_px(100.0), ui_kit::screen_px(220.0)),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(ui_kit::screen_px(0.0), ui_kit::screen_px(-2000.0))),
         ..Default::default()
     });
     settle(cx);
