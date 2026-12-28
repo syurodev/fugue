@@ -91,6 +91,13 @@ impl VendorSessions {
         Ok(Roots { known: true, name: found.name, usable })
     }
 
+    /// Why no session can start in the workspace, as the draft would say it. One that cannot be
+    /// read is left to the draft to report.
+    pub(in crate::services::vendor) async fn start_blocked(&self, workspace: &str) -> Option<&'static str> {
+        let roots = self.roots(workspace).await.ok()?;
+        composer::draft_send_guard(roots.known, &roots.usable, roots.usable.first().map_or("", String::as_str))
+    }
+
     /// The listed models as they may leave the host: a value protected after the listing is
     /// masked, and a model whose id cannot be masked is left out.
     pub(in crate::services::vendor) async fn releasable(&self, models: Vec<Model>) -> Vec<Model> {

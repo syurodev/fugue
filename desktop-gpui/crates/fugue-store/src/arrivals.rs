@@ -2,7 +2,7 @@
 //! by its identity: one that was there when the list first showed, or that comes back into view by a fold, a filter or
 //! a scroll, is not new. One fade is the transcript's (`row_motion.rs`); the items of a burst fade together.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use crate::row_motion::{Fade, RowEnter};
 use crate::session_tree_model::TreeState;
@@ -57,14 +57,14 @@ impl Arrivals {
 }
 
 /// The arrivals of the session tree. It reads the host's trees, not the rows drawn, so unfolding or scrolling shows
-/// nothing new. A workspace's first answer, the closed sessions and anything listed while a filter is typed are
-/// history.
+/// nothing new. A workspace's first answer, the closed sessions, what "Show more" brings and anything listed while
+/// a filter is typed are history.
 #[derive(Default)]
 pub struct TreeArrivals {
     arrivals: Arrivals,
     rev: Option<u64>,
-    /// Workspaces whose sessions have been listed once.
-    loaded: HashSet<String>,
+    /// Workspaces whose sessions have been listed once, with how many each hid.
+    loaded: HashMap<String, u32>,
     filtered: bool,
 }
 
@@ -86,15 +86,15 @@ impl TreeArrivals {
         let filtering = !tree.query().is_empty();
         let hush = std::mem::replace(&mut self.filtered, filtering) || filtering;
         let (mut fresh, mut quiet, mut closed) = (Vec::new(), Vec::new(), Vec::new());
-        let mut loaded = HashSet::new();
+        let mut loaded = HashMap::new();
         for ws in tree.workspaces() {
             fresh.push(ws.id.clone());
             let Some(listing) = &ws.tree else { continue };
-            loaded.insert(ws.id.clone());
+            loaded.insert(ws.id.clone(), listing.remaining);
             let mut open = Vec::new();
-            // A closed session is history: one that "Show more" brings is known, and does not fade in.
+            // A closed session is history. So is all of a list that hides fewer than before: an older one came out.
             listing.open.iter().for_each(|node| identities(node, &mut open, &mut closed));
-            if self.loaded.contains(&ws.id) {
+            if self.loaded.get(&ws.id).is_some_and(|hidden| *hidden <= listing.remaining) {
                 fresh.append(&mut open);
             } else {
                 quiet.append(&mut open);

@@ -40,7 +40,7 @@ pub(crate) fn tree() -> SessionTree {
     let lead = node("l:lead", NodeKind::Lead, Some(row("lead", RowState::Running)), members);
     let lone = node("s:lone", NodeKind::Session, Some(row("lone", RowState::Ready)), vec![]);
     let closed = |id: &str| node(&format!("s:{id}"), NodeKind::Session, Some(row(id, RowState::Closed)), vec![]);
-    SessionTree { open: vec![lead, lone, closed("c1"), closed("c2")], remaining: 10, ..Default::default() }
+    SessionTree { open: vec![lead, lone, closed("c1"), closed("c2")], rows_above: 4, remaining: 10, ..Default::default() }
 }
 
 pub(crate) fn ws(id: &str, name: &str) -> Workspace {
@@ -141,7 +141,7 @@ fn workspaces_are_sorted_by_name_and_keep_their_state_across_reads() {
     s.signal(Signal::Workspaces);
     s.on_workspaces(20, Ok(vec![ws("w1", "Alpha 2")]));
     assert_eq!(s.workspaces().len(), 1, "a workspace the host no longer lists is gone");
-    assert_eq!((s.workspaces()[0].name.as_str(), s.reach_of("w1").rows), ("Alpha 2", 24));
+    assert_eq!((s.workspaces()[0].name.as_str(), s.reach_of("w1").rows), ("Alpha 2", 14));
     assert!(s.workspaces()[0].tree.is_some(), "the tree is kept while the next read is on its way");
 }
 
@@ -257,7 +257,7 @@ fn the_keyboard_moves_folds_and_opens() {
 fn enter_on_show_more_reads_and_on_a_workspace_folds() {
     let mut s = loaded();
     let (open, reads) = s.activate("m:w1");
-    assert!(open.is_none() && matches!(reads.as_slice(), [Read::Tree(r)] if r.shown_rows == 24));
+    assert!(open.is_none() && matches!(reads.as_slice(), [Read::Tree(r)] if r.shown_rows == 14));
     let (open, reads) = s.activate("w:w1");
     assert!(open.is_none() && reads.is_empty());
     assert!(!keys(&s).contains(&"w1/l:lead".to_owned()), "the workspace is folded");

@@ -33,6 +33,11 @@ pub struct SessionRowOpened {
     pub beside: bool,
 }
 
+/// The user pressed New session on a workspace's row. Emitted by the window's `WindowState`.
+pub struct NewSessionAsked {
+    pub workspace_id: String,
+}
+
 /// A window's draft started a session: the slot that drew the draft shows it now, and the keyboard follows it into its
 /// composer. Emitted by the window's `WindowState`.
 pub struct SessionStartedByDraft {

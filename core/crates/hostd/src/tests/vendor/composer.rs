@@ -16,6 +16,7 @@ use tokio::sync::Notify;
 
 use super::super::composer::VendorChecks;
 use super::super::released_through;
+use super::checkout::Nothing;
 use super::*;
 use crate::services::accounts::Checked;
 use crate::services::transcript::tests::calls::behind_slow_commits;
@@ -136,9 +137,15 @@ async fn a_draft_offers_no_root_that_is_not_on_disk() {
     let check = Check::default();
     let draft = host.service.draft_composer(&check, draft_of(&host)).await.unwrap();
     assert_eq!(draft.usable_root_names, ["repo"]);
+    // The sidebar's New session says the same as the draft, and nothing while one can start.
+    let request = pb::ListSessionTreeRequest { workspace_id: host.data.workspace.clone(), ..Default::default() };
+    let tree = host.service.session_tree(&Nothing, request.clone()).await.unwrap();
+    assert_eq!(tree.new_session_blocked, "");
     fs::remove_dir(host.data.dir.join("repo")).unwrap();
     let draft = host.service.draft_composer(&check, draft_of(&host)).await.unwrap();
     assert!(draft.usable_root_names.is_empty() && draft.send_blocked, "{draft:?}");
+    let tree = host.service.session_tree(&Nothing, request).await.unwrap();
+    assert_eq!(tree.new_session_blocked, draft.send_hint);
     host.stop().await;
 }
 

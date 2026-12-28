@@ -40,11 +40,12 @@ impl TreeState {
             let mut held = 0;
             if let Some(tree) = &ws.tree {
                 let before = sessions.len();
-                for node in self.listed_nodes(tree) {
+                let listed = self.listing(&ws.id, tree);
+                for node in listed.above.into_iter().chain(listed.below) {
                     push_node(&mut sessions, &ws.name, node);
                 }
-                // The host lists the newest sessions and counts the older ones.
-                held = sessions.len() - before + tree.remaining as usize;
+                // What is listed, and the ones behind "Show more".
+                held = sessions.len() - before + listed.hidden as usize;
             }
             if !ws.id.is_empty() {
                 workspaces.push(QuickEntry {

@@ -1,8 +1,8 @@
 //! `ListSessionTree`: one workspace's sidebar, with every status, title and status line decided
 //! here. The port of `session_tree.go`, `session_tree_rows.go` and `session_tree_build.go`, but
 //! the order and the grouping differ (FUG-685, FUG-690, `docs/ports.md`): the sessions stand
-//! directly under the workspace, newest created first, closed ones among them, and the older ones
-//! behind "Show more". No team is run here, so there are no leads and members.
+//! directly under the workspace, newest created first, closed ones among them, and the older idle
+//! ones behind "Show more". No team is run here, so there are no leads and members.
 
 mod build;
 mod rows;
@@ -60,10 +60,13 @@ impl VendorSessions {
         let mut rows = rows::rows(views, &counts, self.transcripts.now());
         rows.iter_mut().for_each(|row| rows::with_pulls(row, pulls.get(&row.wire.session_id)));
         let tree = build::tree(rows, &request);
+        let blocked = self.start_blocked(&request.workspace_id).await;
         Ok(pb::ListSessionTreeResponse {
             open: tree.open,
+            rows_above: tree.rows_above,
             remaining: tree.remaining,
             shown_floor: tree.shown_floor,
+            new_session_blocked: blocked.unwrap_or_default().to_owned(),
             sequence: u64::try_from(sequence).unwrap_or_default(),
             interaction_sequence,
             ..Default::default()

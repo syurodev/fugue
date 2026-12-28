@@ -425,11 +425,14 @@ message ListSessionTreeRequest {
   // Rust host has none and ignores them (FUG-690).
   bool closed_expanded = 6;
   uint32 closed_pages = 7;
-  // shown_rows asks for at least this many sessions, counted from the newest;
-  // zero is one page. "Show more" sends what it shows plus a page. Rust host.
+  // shown_rows asks for at least this many sessions above "Show more", counted
+  // from the newest; zero is one page (10). "Show more" sends rows_above plus a
+  // page. Rust host.
   uint32 shown_rows = 8;
-  // shown_floor is the floor of an earlier answer: the list reaches at least down
-  // to it, so what was shown stays shown. At most 256 bytes. Rust host.
+  // shown_floor is the floor of an earlier answer: the rows above "Show more"
+  // reach at least down to it, so what was shown stays there. At most 256 bytes.
+  // A client sends the older rows it has listed below "Show more" among
+  // pinned_session_ids, so that they stay. Rust host.
   string shown_floor = 9;
 }
 
@@ -456,12 +459,23 @@ message ListSessionTreeResponse {
   uint32 closed_remaining = 4;
   uint64 sequence = 5;
   uint64 interaction_sequence = 6;
-  // remaining counts the sessions older than the last one listed. Rust host.
+  // remaining counts the sessions not listed, which "Show more" stands for. Rust
+  // host.
   uint32 remaining = 7;
-  // shown_floor marks how far down the list reaches; a client sends it back.
+  // shown_floor marks how far down the rows above "Show more" reach; a client
+  // sends it back.
   // Floors compare as strings, the older the less, and the answer's is never
   // above the one that was sent. Empty while filtering. Rust host.
   string shown_floor = 8;
+  // rows_above is how many of open, from the start, stand above "Show more"; the
+  // rest are older sessions listed below it: the ones that are not idle, pinned,
+  // or failed in the last 7 days, still newest created first. 0 while filtering.
+  // Rust host.
+  uint32 rows_above = 9;
+  // new_session_blocked is why no session can start in the workspace (it has no
+  // source folder), in the words of the draft's send_hint; empty otherwise. Rust
+  // host.
+  string new_session_blocked = 10;
 }
 
 message ListCommandsRequest {

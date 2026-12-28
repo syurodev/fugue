@@ -248,7 +248,7 @@ pub use shots_subagents::{subagents_fold_transcript, subagents_store_scene, Suba
 pub use shots_tasks::{tasks_transcript, TasksScene};
 pub use shown_union::WindowKey;
 pub use slot_payload::{FileSlot, FileTab, SlotPayload, SqlChoice, MAX_FILE_TABS};
-pub use store::{SessionRowOpened, SessionStartedByDraft, SessionStore, SessionsGone};
+pub use store::{NewSessionAsked, SessionRowOpened, SessionStartedByDraft, SessionStore, SessionsGone};
 pub use subagents_model::{SubagentsPhase, SubagentsRead, SubagentsState};
 pub use subagents_store::SubagentsStore;
 pub use task_controls::TaskControls;

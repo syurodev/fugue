@@ -28,6 +28,14 @@ pub enum RowState {
     Unknown,
 }
 
+impl RowState {
+    /// Nothing is going on: a ready, detached or closed session, which the user resumes the same way. Its row
+    /// shows no dot and no word for the state (FUG-692).
+    pub fn idle(self) -> bool {
+        matches!(self, Self::Ready | Self::Closed)
+    }
+}
+
 impl From<SessionRowState> for RowState {
     fn from(state: SessionRowState) -> Self {
         match state {
@@ -165,8 +173,12 @@ impl TreeNode {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SessionTree {
     pub open: Vec<TreeNode>,
-    /// The older sessions behind "Show more".
+    /// How many of `open`, from the start, stand above "Show more"; the rest are older ones listed below it.
+    pub rows_above: u32,
+    /// The sessions behind "Show more".
     pub remaining: u32,
+    /// Why no session can start in this workspace, in the host's words; empty when one can.
+    pub new_session_blocked: String,
     /// How far down the list reaches, to send back (FUG-690); empty while filtering.
     pub shown_floor: String,
     /// The `vendor-sessions` and `interaction` topic sequences the tree was read after.
@@ -178,7 +190,9 @@ impl From<ListSessionTreeResponse> for SessionTree {
     fn from(r: ListSessionTreeResponse) -> Self {
         Self {
             open: TreeNode::from_pb(r.open),
+            rows_above: r.rows_above,
             remaining: r.remaining,
+            new_session_blocked: r.new_session_blocked,
             shown_floor: r.shown_floor,
             sequence: r.sequence,
             interaction_sequence: r.interaction_sequence,
@@ -276,10 +290,11 @@ mod tests {
             ..Default::default()
         };
         let unknown = SessionTreeNode { key: "x".into(), kind: 99, ..Default::default() };
-        let tree: SessionTree = ListSessionTreeResponse { open: vec![unknown, known], remaining: 3, ..Default::default() }.into();
+        let tree: SessionTree =
+            ListSessionTreeResponse { open: vec![unknown, known], rows_above: 2, remaining: 3, ..Default::default() }.into();
         assert_eq!(tree.open.len(), 1);
         assert_eq!((tree.open[0].kind, tree.open[0].combined), (NodeKind::Lead, Some(RowState::Running)));
-        assert_eq!(tree.remaining, 3);
+        assert_eq!((tree.rows_above, tree.remaining), (2, 3));
     }
 
     fn pb_node(key: &str, kind: SessionTreeNodeKind, children: Vec<SessionTreeNode>) -> SessionTreeNode {

@@ -145,3 +145,33 @@ fn a_session_that_closes_while_it_fades_in_stops_fading() {
     arrivals.observe_at(&s, 1010);
     assert!(!arrivals.fade_at("new", 1010));
 }
+
+#[test]
+fn what_show_more_brings_and_a_row_a_filter_selected_do_not_fade_in() {
+    let listing = |ids: &[&str], remaining: u32| {
+        let open = ids.iter().map(|id| node(&format!("s:{id}"), NodeKind::Session, Some(row(id, RowState::Ready)), vec![]));
+        let rows_above = u32::try_from(ids.len()).unwrap();
+        SessionTree { open: open.collect(), rows_above, remaining, ..Default::default() }
+    };
+    let mut s = loaded();
+    let mut arrivals = TreeArrivals::default();
+    s.on_tree(10, "w1", Ok(listing(&["a"], 9)));
+    arrivals.observe_at(&s, 0);
+    // "Show more": fewer are hidden, so what came with that is history, idle or not.
+    s.on_tree(11, "w1", Ok(listing(&["a", "old"], 8)));
+    arrivals.observe_at(&s, 1000);
+    assert!(!session(&arrivals, "old"));
+    // Selected through the filter, it appears below once the filter is cleared.
+    s.set_query("older");
+    s.on_tree(12, "w1", Ok(listing(&["older"], 0)));
+    arrivals.observe_at(&s, 1000);
+    s.set_query("");
+    arrivals.observe_at(&s, 1000);
+    s.on_tree(13, "w1", Ok(listing(&["a", "old", "older"], 7)));
+    arrivals.observe_at(&s, 1000);
+    assert!(!session(&arrivals, "older"));
+    // A new session still does.
+    s.on_tree(14, "w1", Ok(listing(&["new", "a", "old", "older"], 7)));
+    arrivals.observe_at(&s, 1000);
+    assert!(session(&arrivals, "new"));
+}

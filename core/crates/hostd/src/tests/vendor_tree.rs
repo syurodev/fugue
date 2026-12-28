@@ -54,14 +54,15 @@ fn a_row_says_what_the_session_needs_newest_created_first() {
     ];
     let said = lines(views, &[("asks", 2)]);
     let expected = [
-        ("ahead", "ready \u{b7} now", State::SESSION_ROW_STATE_READY),
+        ("ahead", "now", State::SESSION_ROW_STATE_READY),
         ("b", "running \u{b7} 2 in background", State::SESSION_ROW_STATE_RUNNING),
         ("asks", "needs you \u{b7} 2 requests", State::SESSION_ROW_STATE_NEEDS_APPROVAL),
         ("w", "waiting \u{b7} vault locked", State::SESSION_ROW_STATE_WAITING),
-        ("d", "ready \u{b7} detached", State::SESSION_ROW_STATE_READY),
-        ("q", "closed \u{b7} 3h", State::SESSION_ROW_STATE_CLOSED),
-        ("f", "closed \u{b7} 3d", State::SESSION_ROW_STATE_FAILED),
-        ("untimed", "ready", State::SESSION_ROW_STATE_READY),
+        // Idle, whatever it is called: only the age, and nothing of being detached or closed.
+        ("d", "2h", State::SESSION_ROW_STATE_READY),
+        ("q", "3h", State::SESSION_ROW_STATE_CLOSED),
+        ("f", "failed \u{b7} 3d", State::SESSION_ROW_STATE_FAILED),
+        ("untimed", "", State::SESSION_ROW_STATE_READY),
     ];
     let expected = expected.map(|(id, line, state)| (id.to_owned(), line.to_owned(), state));
     assert_eq!(said, expected);
@@ -127,11 +128,11 @@ fn sessions_stand_directly_under_the_workspace_with_no_branch_row() {
     assert_eq!((tree.open[0].session.branch.as_str(), tree.open[0].session.worktree_path.as_str()), ("feat", "/trees/feat-1/"));
 }
 
-/// `count` sessions created one a second, `s00` the oldest; all closed but those in `open`.
-fn history(count: usize, open: &[usize]) -> Vec<View> {
+/// `count` sessions created one a second, `s00` the oldest; all closed but those in `busy`.
+fn history(count: usize, busy: &[usize]) -> Vec<View> {
     (0..count)
         .map(|n| {
-            let state = if open.contains(&n) { "ready" } else { "closed" };
+            let state = if busy.contains(&n) { "running" } else { "closed" };
             let mut view = view(&format!("s{n:02}"), state, "2026-12-01T00:00:00Z");
             view.created_at = format!("2026-11-01T00:00:{n:02}Z");
             view
@@ -144,98 +145,148 @@ fn down(newest: usize, oldest: usize) -> Vec<String> {
     (oldest..=newest).rev().map(|n| format!("s{n:02}")).collect()
 }
 
+fn ids(ids: &[String]) -> Vec<&str> {
+    ids.iter().map(String::as_str).collect()
+}
+
+/// The newest ten of fifty, and then `below`.
+fn top_and<'a>(top: &'a [String], below: &[&'a str]) -> Vec<&'a str> {
+    ids(top).into_iter().chain(below.iter().copied()).collect()
+}
+
+fn pinning(pinned: &[&str]) -> pb::ListSessionTreeRequest {
+    pb::ListSessionTreeRequest { pinned_session_ids: pinned.iter().map(|id| (*id).to_owned()).collect(), ..Default::default() }
+}
+
 #[test]
-fn closed_sessions_keep_their_place_and_the_older_ones_wait_behind_show_more() {
+fn a_list_is_ten_sessions_and_show_more_counts_the_rest() {
     let request = pb::ListSessionTreeRequest::default();
+    let top = down(49, 40);
     let tree = built(&history(50, &[45]), &[], &request);
-    assert_eq!(open_ids(&tree), down(49, 30), "a page, open and closed together");
-    assert_eq!(tree.remaining, 30);
-    let more = pb::ListSessionTreeRequest { shown_rows: 40, ..Default::default() };
-    let longer = built(&history(50, &[45]), &[], &more);
-    assert_eq!(open_ids(&longer)[..20], open_ids(&tree)[..], "more rows come at the end only");
-    assert_eq!((open_ids(&longer), longer.remaining), (down(49, 10).iter().map(String::as_str).collect(), 10));
-    let all = pb::ListSessionTreeRequest { shown_rows: u32::MAX, ..Default::default() };
-    assert_eq!(built(&history(50, &[]), &[], &all).remaining, 0);
+    assert_eq!((open_ids(&tree), tree.rows_above, tree.remaining), (ids(&top), 10, 40));
     let few = built(&history(3, &[]), &[], &request);
-    assert_eq!((open_ids(&few), few.remaining), (vec!["s02", "s01", "s00"], 0));
-    assert!(built(&[], &[], &request).shown_floor.is_empty());
+    assert_eq!((open_ids(&few), few.rows_above, few.remaining), (vec!["s02", "s01", "s00"], 3, 0));
+    let none = built(&[], &[], &request);
+    assert!(none.shown_floor.is_empty() && none.rows_above == 0);
 }
 
 #[test]
-fn a_session_that_is_not_closed_or_is_pinned_is_never_behind_show_more() {
-    let tree = built(&history(50, &[7]), &[], &pb::ListSessionTreeRequest::default());
-    assert_eq!((open_ids(&tree), tree.remaining), (down(49, 7).iter().map(String::as_str).collect(), 7));
-    let pinned = pb::ListSessionTreeRequest { pinned_session_ids: vec!["s03".to_owned()], ..Default::default() };
-    let tree = built(&history(50, &[]), &[], &pinned);
-    assert_eq!((open_ids(&tree).last(), tree.remaining), (Some(&"s03"), 3));
+fn an_old_session_that_is_not_idle_stands_below_and_does_not_open_the_list_down_to_it() {
+    let top = down(49, 40);
+    // Running, and waiting for the user by a request: both listed below, the closed ones between them counted.
+    let tree = built(&history(50, &[7]), &[("s03", 1)], &pb::ListSessionTreeRequest::default());
+    assert_eq!((open_ids(&tree), tree.rows_above, tree.remaining), (top_and(&top, &["s07", "s03"]), 10, 38));
+    for (state, held) in
+        [("running", true), ("starting", true), ("waiting", true), ("ready", false), ("detached", false), ("closed", false)]
+    {
+        let mut views = history(50, &[]);
+        state.clone_into(&mut views[7].state);
+        let tree = built(&views, &[], &pb::ListSessionTreeRequest::default());
+        assert_eq!(open_ids(&tree).contains(&"s07"), held, "{state}");
+        assert_eq!(tree.remaining, if held { 39 } else { 40 }, "{state}");
+    }
+    let mut views = history(50, &[]);
+    "ready".clone_into(&mut views[7].state);
+    views[7].background_agents = 1;
+    assert_eq!(open_ids(&built(&views, &[], &pb::ListSessionTreeRequest::default())).last(), Some(&"s07"), "subagents still work");
 }
 
 #[test]
-fn what_was_shown_stays_shown() {
-    let first = built(&history(50, &[7]), &[], &pb::ListSessionTreeRequest::default());
-    let again = pb::ListSessionTreeRequest { shown_floor: first.shown_floor.clone(), ..Default::default() };
-    // The oldest open one closes: its row stays where it was.
-    let tree = built(&history(50, &[]), &[], &again);
-    assert_eq!(open_ids(&tree), down(49, 7));
-    assert_eq!(tree.shown_floor, first.shown_floor);
-    // Newer sessions do not push the oldest shown rows out.
-    let tree = built(&history(55, &[]), &[], &again);
-    assert_eq!(open_ids(&tree).last(), Some(&"s07"));
-    // A deleted session at the floor leaves the floor where it was.
-    let without: Vec<View> = history(50, &[]).into_iter().filter(|view| view.session_id != "s07").collect();
+fn a_pinned_session_stands_below_however_old_and_stays_when_it_closes() {
+    let top = down(49, 40);
+    let tree = built(&history(50, &[]), &[], &pinning(&["s03", "s45", "gone"]));
+    assert_eq!((open_ids(&tree), tree.remaining), (top_and(&top, &["s03"]), 39));
+    // It was running, the client listed it and pins it: closing moves nothing.
+    let open = built(&history(50, &[7]), &[], &pb::ListSessionTreeRequest::default());
+    let again = pb::ListSessionTreeRequest { shown_floor: open.shown_floor.clone(), ..pinning(&["s07"]) };
+    let closed = built(&history(50, &[]), &[], &again);
+    assert_eq!(open_ids(&closed), open_ids(&open));
+    assert_eq!(closed.shown_floor, open.shown_floor);
+}
+
+#[test]
+fn show_more_takes_the_next_ten_above_itself_until_nothing_is_hidden() {
+    let views = history(34, &[20, 3]);
+    let mut request = pb::ListSessionTreeRequest::default();
+    let mut said = Vec::new();
+    loop {
+        let tree = built(&views, &[], &request);
+        said.push((tree.rows_above, tree.open.len(), tree.remaining));
+        if tree.remaining == 0 {
+            break;
+        }
+        request.shown_rows = tree.rows_above + 10;
+        request.shown_floor = tree.shown_floor;
+    }
+    // s20 moves above the button with the second page, s03 with the third; every count is what is hidden.
+    assert_eq!(said, [(10, 12, 22), (20, 21, 13), (30, 31, 3), (34, 34, 0)]);
+    let all = pb::ListSessionTreeRequest { shown_rows: u32::MAX, ..Default::default() };
+    assert_eq!(built(&views, &[], &all).remaining, 0);
+}
+
+#[test]
+fn a_new_session_does_not_push_the_tenth_behind_show_more_and_the_floor_is_never_from_below() {
+    let request = pb::ListSessionTreeRequest::default();
+    let first = built(&history(50, &[7]), &[], &request);
+    assert_eq!(open_ids(&first).last(), Some(&"s07"));
+    let again = pb::ListSessionTreeRequest { shown_floor: first.shown_floor.clone(), ..pinning(&["s07"]) };
+    // The floor is the tenth row's, not that of the old one below, which would open the list down to it.
+    let tree = built(&history(50, &[7]), &[], &again);
+    assert_eq!((tree.rows_above, tree.shown_floor == first.shown_floor), (10, true));
+    let tree = built(&history(53, &[7]), &[], &again);
+    assert_eq!((tree.rows_above, open_ids(&tree)[12]), (13, "s40"));
+    // A deleted session at the floor: the next older one comes up, and the floor goes with it.
+    let without: Vec<View> = history(50, &[]).into_iter().filter(|view| view.session_id != "s40").collect();
     let tree = built(&without, &[], &again);
-    assert_eq!(open_ids(&tree).last(), Some(&"s08"));
-    assert_eq!(tree.shown_floor, first.shown_floor);
+    assert_eq!((tree.rows_above, open_ids(&tree)[9]), (10, "s39"));
 }
 
 #[test]
-fn a_filter_searches_every_session_and_gives_no_floor() {
+fn a_filter_searches_every_session_by_what_its_row_says() {
     let mut views = history(50, &[]);
     views[2].title = "Old work".to_owned();
     views[1].branch = "feat".to_owned();
-    for (query, found) in [(" OLD ", 1), ("feat", 1), ("claude", 50), ("closed", 50), ("ready", 0), ("failed", 0), ("nothing", 0), ("", 50)]
-    {
+    "running".clone_into(&mut views[4].state);
+    "detached".clone_into(&mut views[5].state);
+    views[6].close_reason = "vendor_exit".to_owned();
+    let cases =
+        [(" OLD ", 1), ("feat", 1), ("claude", 50), ("running", 1), ("failed", 1), ("closed", 0), ("ready", 0), ("detached", 0), ("", 50)];
+    for (query, found) in cases {
         let request = pb::ListSessionTreeRequest { query: query.to_owned(), filtering: true, ..Default::default() };
         let tree = built(&views, &[], &request);
-        assert_eq!((tree.open.len(), tree.remaining, tree.shown_floor.as_str()), (found, 0, ""), "{query}");
+        assert_eq!((tree.open.len(), tree.remaining, tree.rows_above, tree.shown_floor.as_str()), (found, 0, 0, ""), "{query}");
     }
+    let asked = pb::ListSessionTreeRequest { query: "needs you".to_owned(), filtering: true, ..Default::default() };
+    assert_eq!(open_ids(&built(&views, &[("s09", 1)], &asked)), ["s09"]);
 }
 
 #[test]
-fn a_session_that_failed_is_never_behind_show_more_and_one_that_cannot_resume_is() {
+fn a_failure_holds_a_row_below_for_seven_days_and_one_that_cannot_resume_is_not_held() {
     let request = pb::ListSessionTreeRequest::default();
-    for (reason, last) in [("vendor_exit", "s03"), ("actor_failure", "s03"), ("user_request", "s30")] {
+    let top = down(49, 40);
+    for (reason, held) in [("vendor_exit", true), ("actor_failure", true), ("user_request", false)] {
         let mut views = history(50, &[]);
         views[3].close_reason = reason.to_owned();
         views[3].updated_at = "2026-12-25T12:00:00Z".to_owned();
-        assert_eq!(open_ids(&built(&views, &[], &request)).last(), Some(&last), "{reason}");
+        let below: &[&str] = if held { &["s03"] } else { &[] };
+        assert_eq!(open_ids(&built(&views, &[], &request)), top_and(&top, below), "{reason}");
+    }
+    let mut views = history(50, &[]);
+    views[3].close_reason = "vendor_exit".to_owned();
+    // The clock of these tests stands at 2026-12-26T12:00:00Z.
+    for (closed_at, held) in [("2026-12-19T12:00:00Z", true), ("2026-12-19T11:59:59Z", false), ("", false)] {
+        views[3].updated_at = closed_at.to_owned();
+        assert_eq!(open_ids(&built(&views, &[], &request)).contains(&"s03"), held, "{closed_at:?}");
     }
     let mut views = history(50, &[]);
     views[3].resumable = false;
     views[3].resume_block = "vendor.not_installed";
     views[3].updated_at = "2026-12-25T12:00:00Z".to_owned();
-    assert_eq!(open_ids(&built(&views, &[], &request)).last(), Some(&"s30"));
+    assert_eq!(open_ids(&built(&views, &[], &request)), ids(&top));
 }
 
 #[test]
-fn a_failure_holds_the_list_for_seven_days_and_what_was_shown_stays() {
-    let request = pb::ListSessionTreeRequest::default();
-    let mut views = history(50, &[]);
-    views[3].close_reason = "vendor_exit".to_owned();
-    // The clock of these tests stands at 2026-12-26T12:00:00Z.
-    for (closed_at, last) in [("2026-12-19T12:00:00Z", "s03"), ("2026-12-19T11:59:59Z", "s30"), ("", "s30")] {
-        views[3].updated_at = closed_at.to_owned();
-        assert_eq!(open_ids(&built(&views, &[], &request)).last(), Some(&last), "{closed_at:?}");
-    }
-    views[3].updated_at = "2026-12-19T12:00:00Z".to_owned();
-    let shown_floor = built(&views, &[], &request).shown_floor;
-    views[3].updated_at = "2026-12-19T11:59:59Z".to_owned();
-    let later = pb::ListSessionTreeRequest { shown_floor, ..Default::default() };
-    assert_eq!(open_ids(&built(&views, &[], &later)).last(), Some(&"s03"));
-}
-
-#[test]
-fn a_closed_row_keeps_its_title_and_says_how_it_closed_and_the_filter_finds_it_so() {
+fn a_closed_row_keeps_its_title_and_says_only_a_failure() {
     use pb::SessionRowState as State;
     let mut quiet = view("quiet", "closed", "2026-12-26T09:00:00Z");
     quiet.title = "Old work".to_owned();
@@ -248,12 +299,12 @@ fn a_closed_row_keeps_its_title_and_says_how_it_closed_and_the_filter_finds_it_s
         (row.title.clone(), row.status_line.clone(), row.row_state.as_known().unwrap(), row.closed, row.closed_by_error)
     };
     let expected = [
-        ("Old work", "closed \u{b7} 3h", State::SESSION_ROW_STATE_CLOSED, true, false),
-        ("Claude \u{b7} repo", "closed \u{b7} 4h", State::SESSION_ROW_STATE_FAILED, true, true),
+        ("Old work", "3h", State::SESSION_ROW_STATE_CLOSED, true, false),
+        ("Claude \u{b7} repo", "failed \u{b7} 4h", State::SESSION_ROW_STATE_FAILED, true, true),
     ];
     let expected = expected.map(|(title, line, state, closed, by_error)| (title.to_owned(), line.to_owned(), state, closed, by_error));
     assert_eq!(tree.open.iter().take(2).map(said).collect::<Vec<_>>(), expected);
-    for (query, found) in [("CLOSED", vec!["quiet", "failed"]), ("failed", vec!["failed"]), ("ready", vec!["open"])] {
+    for (query, found) in [("CLOSED", vec![]), ("failed", vec!["failed"]), ("ready", vec![])] {
         let request = pb::ListSessionTreeRequest { query: query.to_owned(), filtering: true, ..Default::default() };
         assert_eq!(open_ids(&built(&views, &[], &request)), found, "{query}");
     }
