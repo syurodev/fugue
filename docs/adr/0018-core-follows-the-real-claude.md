@@ -40,13 +40,18 @@ trial unless it says otherwise.
   that Claude may not have got it, as a closing session drops what the CLI still writes. No footer counts the
   time of a message that is not taken. At most 256 messages of a session wait; a further one is refused.
 - **A message that waits can be asked for at once** ("Send now", FUG-684; CLI 2.1.358). A process whose
-  `system/init` lists `interrupt_send_now_v1` takes `interrupt` with `send_now: true` and the `message_uuid` of the
-  one message; the other
-  waiting messages may go in with it, and the control says so. It is no stop: nothing queued is cancelled and no turn is marked as stopped by the user. Any other CLI
-  reads it as a plain interrupt, so nothing is written to one that did not list it. The answer is `nothing_waiting`,
-  `delivering` (also what a missing or unknown answer counts as) or `stopped`: the CLI aborted the turn for the
-  message, and the result that follows, `error_during_execution`, is stored as `interrupted` and not as a failure.
-  The answer and the result are read in the CLI's order by the adapter, so no other failed turn is renamed.
+  `system/init` lists `interrupt_send_now_v1` takes `interrupt` with `send_now: true` and a `message_uuid`. It takes
+  every waiting message all the same, into one reply with one result, so the control says "your waiting messages".
+  Any other CLI reads the request as a plain interrupt, so nothing is written to one that did not list it. The
+  answer is `nothing_waiting`, `delivering` (also what a missing or unknown answer counts as) or `stopped`: the CLI
+  aborts what it is doing, a running command included, and the result that follows is `error_during_execution`.
+  That result does not end the turn while a message still waits to be taken: the turn goes on through the replays
+  and the reply, so Stop, a vault lock, permission requests and another Send now work in it as before. Its usage is
+  a second usage item of the turn. The turn ends without a further result only when the CLI cancels, discards or
+  refuses every message it was to take, or exits. A plain Stop ends in the same subtype, so only the mark the
+  adapter keeps tells them apart, and a Stop clears it. A call the CLI says it did not run to its end
+  (`non_execution_kind: "user-rejected"`) during that abort is stored as `unknown` with the host's own words: the
+  CLI's text says that the user refused it.
 - **`[Request interrupted by user for tool use]` is silent**, as the other echo of an interrupt. A replayed
   message in the same words is the user's own and is not dropped.
 - **The command menu has the CLI's commands before the first turn**, from the answer to `initialize`,

@@ -840,9 +840,9 @@ Differences from the Go host:
   `unimplemented`. Only the app client may ask. It does not wait for the actor and is no stop: it marks no turn and cancels nothing. It asks Claude
   with `interrupt` and `send_now`, naming the message by the uuid it was steered under, and only a process whose own
   `system/init` listed `interrupt_send_now_v1`, because another one reads the request as a plain interrupt. A turn
-  Claude says it aborted for the message ends `interrupted`, not `failed`; the message is then answered in a turn Claude
-  opens by itself, as one it takes late. A Stop of the turn wins: nothing is asked after it. `GetComposerState` names
-  the control (`send_now_label`, `send_now_tooltip`) only while a turn runs and the process offers it (ADR 0018).
+  Claude aborts for the message does not end: it goes on until the reply to the waiting messages, and can be stopped as
+  any other (ADR 0018). A Stop wins: nothing is asked after it, and nothing goes on after it. `GetComposerState` names
+  the control (`send_now_label`, `send_now_tooltip`) only while a turn runs and the process offers it.
 - A command id is delivered at most once, also after a restart (FUG-612). Before the vendor sees a message the store holds a
   claim for its command: sealed payload rows of the session, named by the digest of the command id, so the schema does not
   change, the Go host passes over them and purging the session removes them. A retry of a delivered command answers as the first

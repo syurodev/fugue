@@ -89,7 +89,8 @@ async fn an_answer_that_never_comes_counts_as_delivering() {
 
 /// Every observation up to the end of the turn.
 async fn to_the_end(events: &mut ClaudeEvents) -> (Vec<Observation>, TurnEnd) {
-    let seen = until(events, |o| o.turn_end.is_some()).await;
+    // A turn that never ends fails the test instead of holding it.
+    let seen = tokio::time::timeout(Duration::from_secs(60), until(events, |o| o.turn_end.is_some())).await.expect("the turn never ended");
     let end = seen.last().and_then(|o| o.turn_end.clone()).unwrap();
     (seen, end)
 }
