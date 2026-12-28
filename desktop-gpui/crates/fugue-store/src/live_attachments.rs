@@ -22,8 +22,8 @@ async fn decode_in_turn(turn: &Mutex<()>, payload: ImagePayload, wanted: Wanted,
     Some(Decoded::of(&payload, wanted))
 }
 
-/// The read an answer belongs to: session, item, file index and, for an opened picture's, its opening.
-type Answered = (String, String, u32, Option<u64>);
+/// The read an answer belongs to: session, item, file index and the read's number.
+type Answered = (String, String, u32, u64);
 
 impl Transcript {
     /// Reads the thumbnail of an attachment unless it is cached or on its way. Rows call this as they are drawn.
@@ -90,8 +90,8 @@ impl Transcript {
 
     fn attachment_ready(&mut self, read: &Answered, result: Result<Decoded, RpcFailure>, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_mut() else { return };
-        let (session_id, item_id, index, opening) = read;
-        let step = live.rows.on_attachment(session_id, item_id, *index, *opening, result);
+        let (session_id, item_id, index, number) = read;
+        let step = live.rows.on_attachment(session_id, item_id, *index, *number, result);
         self.finish(step, cx);
     }
 

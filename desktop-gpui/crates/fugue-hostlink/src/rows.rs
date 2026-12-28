@@ -218,9 +218,9 @@ pub enum RowsCommand {
     LocalImage { session_id: String, workspace_id: String, root_name: String, path: String },
     /// A remote https image explicitly clicked by the user (`ReadRemoteImage`, FUG-554).
     RemoteImage { session_id: String, src: String },
-    /// An image sent with a user message (`ReadMessageAttachment`, FUG-683). `opening` is the store's number for the
-    /// opened picture that asks, and comes back with the answer.
-    Attachment { session_id: String, item_id: String, index: u32, opening: Option<u64> },
+    /// An image sent with a user message (`ReadMessageAttachment`, FUG-683). `read` is the store's number for this
+    /// read, and comes back with the answer.
+    Attachment { session_id: String, item_id: String, index: u32, read: u64 },
 }
 
 /// What the link tells the store about a read.
@@ -257,7 +257,7 @@ pub enum RowsUpdate {
         session_id: String,
         item_id: String,
         index: u32,
-        opening: Option<u64>,
+        read: u64,
         result: Result<super::image::ImagePayload, RpcFailure>,
     },
 }

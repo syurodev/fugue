@@ -136,7 +136,7 @@ impl ImageCache {
 
     /// An empty cache that still holds what was retired from this one.
     pub(crate) fn carried(&mut self) -> Self {
-        Self { retired: self.take_retired(), ..Self::default() }
+        Self { retired: self.take_retired(), pictures: self.pictures.carried(), ..Self::default() }
     }
 
     pub fn state(&self, key: &ImageKey) -> ImageState {

@@ -24,6 +24,22 @@ fn png() -> ImagePayload {
     ImagePayload { data: data.into_inner(), media_type: "image/png".into(), width: 10, height: 10 }
 }
 
+fn number(reads: &[Read]) -> u64 {
+    let [Read::Attachment { read, .. }] = reads else { panic!("one attachment read, not {reads:?}") };
+    *read
+}
+
+/// The answer of a read lost on the way, for the first file of the item `m`.
+fn fail(state: &mut RowsState, read: u64) {
+    state.on_attachment("s", "m", 0, read, Err(RpcFailure { code: "unavailable".into() }));
+}
+
+/// The picture answering `read` of that file; what is read next.
+fn succeed(state: &mut RowsState, read: u64) -> Vec<Read> {
+    let wanted = state.wanted_attachment("s", "m", 0);
+    state.on_attachment("s", "m", 0, read, Ok(Decoded::of(&png(), wanted))).reads
+}
+
 fn opened() -> RowsState {
     let mut state = session();
     state.open_attachment(1, "m", 0);
@@ -61,36 +77,61 @@ fn closing_the_viewer_gives_up_only_the_decode_that_was_for_it_alone() {
 #[test]
 fn a_failure_of_an_earlier_opening_or_of_a_thumbnail_read_leaves_the_opened_image_waiting() {
     let mut state = session();
-    state.open_attachment(1, "m", 0);
+    let earlier = number(&state.open_attachment(1, "m", 0));
     state.close_attachment(1);
-    state.request_attachment("m", 0);
-    state.open_attachment(2, "m", 0);
-    let fail = |state: &mut RowsState, opening| {
-        state.on_attachment("s", "m", 0, opening, Err(RpcFailure { code: "unavailable".into() }));
-    };
-    fail(&mut state, Some(1));
+    let thumb = number(&state.request_attachment("m", 0));
+    let own = number(&state.open_attachment(2, "m", 0));
+    fail(&mut state, earlier);
     // The thumbnail asked for meanwhile is not failed by it either.
     assert!(matches!(state.image_state_attachment("m", 0), ImageState::Loading));
-    fail(&mut state, None);
+    fail(&mut state, thumb);
     assert!(matches!(state.viewed_attachment("m", 0), Some(ViewState::Loading)));
     let wanted = state.wanted_attachment("s", "m", 0);
-    state.on_attachment("s", "m", 0, Some(2), Ok(Decoded::of(&png(), wanted)));
+    state.on_attachment("s", "m", 0, own, Ok(Decoded::of(&png(), wanted)));
     assert!(matches!(state.viewed_attachment("m", 0), Some(ViewState::Loaded(_))));
 }
 
 #[test]
 fn an_opened_image_that_failed_on_the_way_is_read_again_after_a_reconnect() {
     let mut state = session();
-    let again = [Read::Attachment { item_id: "m".into(), index: 0, opening: Some(1) }];
-    let fail = |state: &mut RowsState, code: &str| {
-        state.on_attachment("s", "m", 0, Some(1), Err(RpcFailure { code: code.into() }));
+    let fail = |state: &mut RowsState, read, code: &str| {
+        state.on_attachment("s", "m", 0, read, Err(RpcFailure { code: code.into() }));
         assert!(matches!(state.viewed_attachment("m", 0), Some(ViewState::Failed)));
     };
-    state.open_attachment(1, "m", 0);
-    fail(&mut state, "unavailable");
-    assert_eq!(state.pictures_reconnected(), again);
+    let first = number(&state.open_attachment(1, "m", 0));
+    fail(&mut state, first, "unavailable");
+    let again = number(&state.pictures_reconnected());
     assert!(matches!(state.viewed_attachment("m", 0), Some(ViewState::Loading)));
     // What the host will not give stays failed.
-    fail(&mut state, "transcript.item_not_openable");
+    fail(&mut state, again, "transcript.item_not_openable");
     assert!(state.pictures_reconnected().is_empty());
+}
+
+#[test]
+fn a_failure_from_before_a_reconnect_does_not_fail_the_opened_image_asked_again() {
+    let mut state = session();
+    let old = number(&state.open_attachment(1, "m", 0));
+    let new = number(&state.pictures_reconnected());
+    fail(&mut state, old);
+    assert!(matches!(state.viewed_attachment("m", 0), Some(ViewState::Loading)));
+    succeed(&mut state, new);
+    assert!(matches!(state.viewed_attachment("m", 0), Some(ViewState::Loaded(_))));
+}
+
+#[test]
+fn a_failure_from_before_a_reconnect_leaves_the_thumbnail_asked_again_its_place() {
+    let mut state = session();
+    let old = number(&state.request_attachment("m", 0));
+    state.pictures_reconnected();
+    let new = number(&state.request_attachment("m", 0));
+    let other = number(&state.request_attachment("n", 0));
+    assert!(state.request_attachment("o", 0).is_empty());
+    fail(&mut state, old);
+    // Both places are still taken, so nothing more is asked.
+    assert!(matches!(state.image_state_attachment("m", 0), ImageState::Loading));
+    assert!(state.request_attachment("o", 0).is_empty());
+    assert_ne!(new, other);
+    let next = succeed(&mut state, new);
+    assert!(matches!(state.image_state_attachment("m", 0), ImageState::Thumb { .. }));
+    assert_eq!(next.len(), 1, "one place came free");
 }

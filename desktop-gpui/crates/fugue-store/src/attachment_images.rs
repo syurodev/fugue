@@ -61,6 +61,8 @@ pub enum ViewState {
 struct Viewed {
     /// Which opening this is, so that closing an earlier one leaves this one.
     opening: u64,
+    /// The number of the read it waits for: only that one's failure is its own.
+    read: u64,
     item_id: String,
     index: u32,
     state: ViewState,
@@ -76,8 +78,8 @@ type Id = (String, u32);
 enum Thumb {
     /// Waiting its turn to be read.
     Queued,
-    /// Read or being decoded: it holds one of the [`MAX_THUMB_READS`] places.
-    Reading,
+    /// Read or being decoded: it holds one of the [`MAX_THUMB_READS`] places. The number is that of its read.
+    Reading(u64),
     Ready {
         image: Arc<RenderImage>,
         width: u32,
@@ -104,6 +106,8 @@ pub(super) struct Pictures {
     freed: bool,
     /// Closed when these pictures are let go.
     alive: watch::Sender<()>,
+    /// How many reads were numbered. It outlives the pictures, so that a late answer never meets its number again.
+    reads: u64,
 }
 
 fn size_of(image: &RenderImage) -> usize {
@@ -120,24 +124,39 @@ impl Pictures {
                 retired.push(image);
             }
         }
-        *self = Self::default();
+        *self = self.carried();
+    }
+
+    /// Nothing but the count of reads.
+    pub(super) fn carried(&self) -> Self {
+        Self { reads: self.reads, ..Self::default() }
+    }
+
+    fn number(&mut self) -> u64 {
+        self.reads += 1;
+        self.reads
     }
 
     /// The thumbnails to read now.
     fn pump(&mut self) -> Vec<Read> {
-        let mut reading = self.thumbs.values().filter(|thumb| matches!(thumb, Thumb::Reading)).count();
+        let mut reading = self.thumbs.values().filter(|thumb| matches!(thumb, Thumb::Reading(_))).count();
         let mut reads = Vec::new();
         while reading < MAX_THUMB_READS {
             let Some(id) = self.queue.pop_front() else { break };
-            self.thumbs.insert(id.clone(), Thumb::Reading);
+            let read = self.number();
+            self.thumbs.insert(id.clone(), Thumb::Reading(read));
             reading += 1;
-            reads.push(Read::Attachment { item_id: id.0, index: id.1, opening: None });
+            reads.push(Read::Attachment { item_id: id.0, index: id.1, read });
         }
         reads
     }
 
-    fn reading(&self, id: &Id) -> bool {
-        matches!(self.thumbs.get(id), Some(Thumb::Reading))
+    /// The number of the read a thumbnail waits for.
+    fn reading(&self, id: &Id) -> Option<u64> {
+        match self.thumbs.get(id) {
+            Some(Thumb::Reading(read)) => Some(*read),
+            _ => None,
+        }
     }
 
     /// Takes a decoded thumbnail, making room only among the pictures of items that are not `near` the view.
@@ -173,7 +192,7 @@ impl Pictures {
                 *freed |= room;
                 !room
             }
-            Thumb::Reading | Thumb::Ready { .. } | Thumb::Failed => true,
+            Thumb::Reading(_) | Thumb::Ready { .. } | Thumb::Failed => true,
         });
         let thumbs = &self.thumbs;
         self.queue.retain(|id| thumbs.contains_key(id));
@@ -218,7 +237,7 @@ impl RowsState {
     pub fn image_state_attachment(&self, item_id: &str, index: u32) -> ImageState {
         match self.images.pictures.thumbs.get(&(item_id.to_owned(), index)) {
             None => ImageState::Idle,
-            Some(Thumb::Queued | Thumb::Reading) => ImageState::Loading,
+            Some(Thumb::Queued | Thumb::Reading(_)) => ImageState::Loading,
             Some(Thumb::Ready { image, width, height }) => ImageState::Thumb { thumb: image.clone(), width: *width, height: *height },
             Some(Thumb::Failed | Thumb::Unreachable) => ImageState::Failed,
             Some(Thumb::Held) => ImageState::Held,
@@ -247,8 +266,9 @@ impl RowsState {
         }
         let item_id = item_id.to_owned();
         let (state, alive) = (ViewState::Loading, watch::Sender::default());
-        self.images.pictures.viewed = Some(Viewed { opening, item_id: item_id.clone(), index, state, passing: false, alive });
-        vec![Read::Attachment { item_id, index, opening: Some(opening) }]
+        let read = self.images.pictures.number();
+        self.images.pictures.viewed = Some(Viewed { opening, read, item_id: item_id.clone(), index, state, passing: false, alive });
+        vec![Read::Attachment { item_id, index, read }]
     }
 
     pub fn close_attachment(&mut self, opening: u64) {
@@ -290,11 +310,12 @@ impl RowsState {
         let pictures = &mut self.images.pictures;
         pictures.thumbs.retain(|_, thumb| matches!(thumb, Thumb::Ready { .. } | Thumb::Failed | Thumb::Held));
         pictures.queue.clear();
+        let read = pictures.number();
         let Some(viewed) = pictures.viewed.as_mut().filter(|v| v.passing || matches!(v.state, ViewState::Loading)) else {
             return Vec::new();
         };
-        (viewed.state, viewed.passing) = (ViewState::Loading, false);
-        vec![Read::Attachment { item_id: viewed.item_id.clone(), index: viewed.index, opening: Some(viewed.opening) }]
+        (viewed.state, viewed.passing, viewed.read) = (ViewState::Loading, false, read);
+        vec![Read::Attachment { item_id: viewed.item_id.clone(), index: viewed.index, read }]
     }
 
     /// Closed when what an answer is decoded for is let go: the pictures with their session, pane or vault, or, for an
@@ -313,20 +334,15 @@ impl RowsState {
             .images
             .pictures
             .reading(&(item_id.to_owned(), index))
+            .is_some()
             .then(|| self.item(item_id).map_or(ImageShape::Single, |item| image_shape(&item.spec.attachments)));
         let view = matches!(self.viewed_attachment(item_id, index), Some(ViewState::Loading));
         Wanted { thumb, view }
     }
 
-    /// `opening` is that of the read this answers. A picture answers whoever waits for it; a failure only its own read.
-    pub fn on_attachment(
-        &mut self,
-        session_id: &str,
-        item_id: &str,
-        index: u32,
-        opening: Option<u64>,
-        result: Result<Decoded, RpcFailure>,
-    ) -> Step {
+    /// `read` is the number of the read this answers. A picture answers whoever waits for it; a failure only its own
+    /// read, so that one from before a reconnect does not fail what was asked again.
+    pub fn on_attachment(&mut self, session_id: &str, item_id: &str, index: u32, read: u64, result: Result<Decoded, RpcFailure>) -> Step {
         let mut step = Step::default();
         if self.session() != Some(session_id) {
             return step;
@@ -346,7 +362,8 @@ impl RowsState {
                 Decoded { thumb: Some(None), view: Some(None) }
             }
         };
-        if let Some(thumb) = decoded.thumb.filter(|_| self.images.pictures.reading(&id) && !(failed && opening.is_some())) {
+        let waits = self.images.pictures.reading(&id).is_some_and(|own| !failed || own == read);
+        if let Some(thumb) = decoded.thumb.filter(|_| waits) {
             if passing {
                 self.images.pictures.thumbs.insert(id, Thumb::Unreachable);
             } else {
@@ -357,7 +374,7 @@ impl RowsState {
             step.change = Change { touched: vec![item_id.to_owned()], ..Change::default() };
         }
         let waiting = |v: &&mut Viewed| {
-            let own = !failed || opening == Some(v.opening);
+            let own = !failed || v.read == read;
             own && v.item_id == item_id && v.index == index && matches!(v.state, ViewState::Loading)
         };
         if let (Some(view), Some(viewed)) = (decoded.view, self.images.pictures.viewed.as_mut().filter(waiting)) {

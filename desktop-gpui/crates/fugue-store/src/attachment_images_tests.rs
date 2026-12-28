@@ -53,7 +53,7 @@ fn thumb_size(state: &RowsState, index: u32) -> Option<(u32, u32, i32, i32)> {
 
 fn deliver(state: &mut RowsState, index: u32, payload: &ImagePayload) {
     let wanted = state.wanted_attachment("s", "m", index);
-    state.on_attachment("s", "m", index, None, Ok(Decoded::of(payload, wanted)));
+    state.on_attachment("s", "m", index, 0, Ok(Decoded::of(payload, wanted)));
 }
 
 #[test]
@@ -66,7 +66,7 @@ fn several_pictures_are_squares_and_one_keeps_its_aspect() {
 #[test]
 fn an_attachment_is_read_once_and_kept_as_a_small_picture() {
     let mut state = session_with(vec![file("image", true)]);
-    assert_eq!(state.request_attachment("m", 0), [Read::Attachment { item_id: "m".into(), index: 0, opening: None }]);
+    assert_eq!(state.request_attachment("m", 0), [Read::Attachment { item_id: "m".into(), index: 0, read: 1 }]);
     assert!(state.request_attachment("m", 0).is_empty());
     assert!(matches!(state.image_state_attachment("m", 0), ImageState::Loading));
     deliver(&mut state, 0, &answer(1760, 640));
@@ -103,7 +103,7 @@ fn the_opened_image_is_read_again_and_let_go_when_it_is_closed() {
     let mut state = session_with(vec![file("image", true)]);
     state.request_attachment("m", 0);
     deliver(&mut state, 0, &answer(900, 600));
-    assert_eq!(state.open_attachment(1, "m", 0), [Read::Attachment { item_id: "m".into(), index: 0, opening: Some(1) }]);
+    assert_eq!(state.open_attachment(1, "m", 0), [Read::Attachment { item_id: "m".into(), index: 0, read: 2 }]);
     assert!(matches!(state.viewed_attachment("m", 0), Some(ViewState::Loading)));
     assert_eq!(state.wanted_attachment("s", "m", 0), Wanted { thumb: None, view: true });
     deliver(&mut state, 0, &answer(900, 600));
@@ -129,7 +129,7 @@ fn a_lock_drops_the_pictures_and_a_late_answer_brings_nothing_back() {
     assert!(matches!(state.image_state_attachment("m", 0), ImageState::Idle));
     assert!(state.viewed_attachment("m", 0).is_none());
     assert_eq!(state.take_retired_pictures().len(), 1);
-    state.on_attachment("s", "m", 1, None, Ok(late));
+    state.on_attachment("s", "m", 1, 0, Ok(late));
     assert!(matches!(state.image_state_attachment("m", 1), ImageState::Idle));
 }
 
@@ -139,7 +139,7 @@ fn the_hosts_word_that_the_vault_is_locked_drops_them_too() {
     state.request_attachment("m", 0);
     state.request_attachment("m", 1);
     deliver(&mut state, 0, &answer(10, 10));
-    state.on_attachment("s", "m", 1, None, Err(RpcFailure { code: CODE_VAULT_LOCKED.into() }));
+    state.on_attachment("s", "m", 1, 0, Err(RpcFailure { code: CODE_VAULT_LOCKED.into() }));
     assert!(matches!(state.image_state_attachment("m", 0), ImageState::Idle));
     assert!(state.request_attachment("m", 0).is_empty());
 }
@@ -187,9 +187,9 @@ fn small(width: u32, height: u32) -> Arc<RenderImage> {
 }
 
 fn answered(state: &mut RowsState, read: &Read, image: &Arc<RenderImage>) -> Vec<Read> {
-    let Read::Attachment { item_id, index, .. } = read else { panic!("an attachment read") };
+    let Read::Attachment { item_id, index, read } = read else { panic!("an attachment read") };
     let thumb = Scaled { image: image.clone(), width: 880, height: 640 };
-    state.on_attachment("s", item_id, *index, None, Ok(Decoded { thumb: Some(Some(thumb)), view: None })).reads
+    state.on_attachment("s", item_id, *index, *read, Ok(Decoded { thumb: Some(Some(thumb)), view: None })).reads
 }
 
 /// Draws every one of `drawn` again and again, answering what is asked, until a draw asks for nothing and nothing is
@@ -226,13 +226,13 @@ fn two_pictures_are_on_their_way_at_once_and_each_answer_lets_the_next_one_go() 
     let mut reads: Vec<Read> = drawn.iter().flat_map(|(item, index)| state.request_attachment(item, *index)).collect();
     assert_eq!(reads.len(), MAX_THUMB_READS);
     // The one the reader opens does not wait its turn.
-    assert_eq!(state.open_attachment(1, "m0", 9), [Read::Attachment { item_id: "m0".into(), index: 9, opening: Some(1) }]);
+    assert_eq!(state.open_attachment(1, "m0", 9), [Read::Attachment { item_id: "m0".into(), index: 9, read: 3 }]);
     let image = small(2, 2);
     let next = answered(&mut state, &reads.remove(0), &image);
-    assert_eq!(next, [Read::Attachment { item_id: "m0".into(), index: 2, opening: None }]);
+    assert_eq!(next, [Read::Attachment { item_id: "m0".into(), index: 2, read: 4 }]);
     // A failure frees its place too.
-    let after = state.on_attachment("s", "m0", 1, None, Err(RpcFailure { code: "transcript.item_not_openable".into() })).reads;
-    assert_eq!(after, [Read::Attachment { item_id: "m0".into(), index: 3, opening: None }]);
+    let after = state.on_attachment("s", "m0", 1, 2, Err(RpcFailure { code: "transcript.item_not_openable".into() })).reads;
+    assert_eq!(after, [Read::Attachment { item_id: "m0".into(), index: 3, read: 5 }]);
 }
 
 #[test]
@@ -243,7 +243,7 @@ fn a_lock_and_a_reconnect_empty_the_line_and_leave_no_place_taken() {
     state.clear_images();
     assert_eq!(draw(&mut state), MAX_THUMB_READS);
     state.open_attachment(1, "m0", 0);
-    assert_eq!(state.pictures_reconnected(), [Read::Attachment { item_id: "m0".into(), index: 0, opening: Some(1) }]);
+    assert!(matches!(state.pictures_reconnected()[..], [Read::Attachment { index: 0, .. }]));
     assert_eq!(draw(&mut state), MAX_THUMB_READS);
     state.select(Some("s".into()));
     assert_eq!(draw(&mut state), MAX_THUMB_READS);
@@ -254,8 +254,8 @@ fn a_passing_failure_is_read_again_after_a_reconnect_or_a_scroll_away_and_not_on
     let mut state = pictures(200, 1);
     state.viewport(0, 0);
     let fail = |state: &mut RowsState| {
-        state.request_attachment("m0", 0);
-        state.on_attachment("s", "m0", 0, None, Err(RpcFailure { code: "unavailable".into() }));
+        let [Read::Attachment { read, .. }] = state.request_attachment("m0", 0)[..] else { panic!("a read") };
+        state.on_attachment("s", "m0", 0, read, Err(RpcFailure { code: "unavailable".into() }));
         assert!(matches!(state.image_state_attachment("m0", 0), ImageState::Failed));
         assert!(state.request_attachment("m0", 0).is_empty());
     };
@@ -263,9 +263,9 @@ fn a_passing_failure_is_read_again_after_a_reconnect_or_a_scroll_away_and_not_on
     state.pictures_reconnected();
     fail(&mut state);
     state.viewport(150, 0);
-    assert_eq!(state.request_attachment("m0", 0).len(), 1);
+    let [Read::Attachment { read, .. }] = state.request_attachment("m0", 0)[..] else { panic!("a read") };
     // What the host will not give stays a chip.
-    state.on_attachment("s", "m0", 0, None, Err(RpcFailure { code: "transcript.item_not_openable".into() }));
+    state.on_attachment("s", "m0", 0, read, Err(RpcFailure { code: "transcript.item_not_openable".into() }));
     state.pictures_reconnected();
     state.viewport(0, 0);
     assert!(state.request_attachment("m0", 0).is_empty());
