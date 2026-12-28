@@ -34,6 +34,7 @@ pub fn refused(command: &ComposerCommand) -> Vec<ComposerUpdate> {
         ComposerCommand::Steer { session_id, .. } => vec![write(Write::Steer, session_id)],
         ComposerCommand::QueuePrompt { session_id, .. } => vec![write(Write::QueuePrompt, session_id)],
         ComposerCommand::CancelPrompts { session_id, .. } => vec![write(Write::CancelPrompts, session_id)],
+        ComposerCommand::Compact { session_id, .. } => vec![write(Write::Compact, session_id)],
         ComposerCommand::Interrupt { session_id, .. } => vec![write(Write::Interrupt, session_id)],
         ComposerCommand::BackgroundTask { session_id, .. } => vec![write(Write::BackgroundTask, session_id)],
         ComposerCommand::StopTask { session_id, .. } => vec![write(Write::StopTask, session_id)],

@@ -1462,11 +1462,16 @@ func (x *Attachment) GetData() []byte {
 }
 
 type SendRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	CommandId     string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
-	SessionId     string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Text          string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
-	Attachments   []*Attachment          `protobuf:"bytes,4,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	CommandId   string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	SessionId   string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Text        string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	Attachments []*Attachment          `protobuf:"bytes,4,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	// compaction marks the context panel's Compact (ComposerService.GetComposerState.compaction): text is the vendor's
+	// "/compact" and there are no attachments. The host delivers it only while it still offers Compact: it never resumes
+	// a stopped session for it, and refuses while a turn or a compaction runs or nothing is there to compact. A typed
+	// "/compact" leaves it unset and is any other message. Served by the Rust host only.
+	Compaction    bool `protobuf:"varint,5,opt,name=compaction,proto3" json:"compaction,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1527,6 +1532,13 @@ func (x *SendRequest) GetAttachments() []*Attachment {
 		return x.Attachments
 	}
 	return nil
+}
+
+func (x *SendRequest) GetCompaction() bool {
+	if x != nil {
+		return x.Compaction
+	}
+	return false
 }
 
 type SendResponse struct {
@@ -4860,14 +4872,17 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
 	"media_type\x18\x02 \x01(\tR\tmediaType\x12\x12\n" +
-	"\x04data\x18\x03 \x01(\fR\x04data\"\x9f\x01\n" +
+	"\x04data\x18\x03 \x01(\fR\x04data\"\xbf\x01\n" +
 	"\vSendRequest\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x12>\n" +
-	"\vattachments\x18\x04 \x03(\v2\x1c.fugue.vendors.v1.AttachmentR\vattachments\"\x0e\n" +
+	"\vattachments\x18\x04 \x03(\v2\x1c.fugue.vendors.v1.AttachmentR\vattachments\x12\x1e\n" +
+	"\n" +
+	"compaction\x18\x05 \x01(\bR\n" +
+	"compaction\"\x0e\n" +
 	"\fSendResponse\"\xa0\x01\n" +
 	"\fSteerRequest\x12\x1d\n" +
 	"\n" +

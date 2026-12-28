@@ -3,7 +3,7 @@
 //! walks the session. A list of ids travels as one JSON array parameter.
 
 use fugue_platform::errcode::Error;
-use fugue_storage::rusqlite::{params, Connection};
+use fugue_storage::rusqlite::{params, Connection, OptionalExtension as _};
 
 use crate::error::{invalid, sql, unavailable};
 use crate::read::{item_columns, items, page, turn_join, MAX_PAGE, NEWEST_BETWEEN, NEWEST_FROM};
@@ -99,6 +99,11 @@ pub(crate) const WAITING_MESSAGES: &str = concat!(
     "WHERE i.session_id=?1 AND i.sequence>?2 AND i.kind='user_message' AND json_extract(i.metadata,'$.status')='awaiting_vendor'",
     " ORDER BY i.sequence"
 );
+/// The newest reply, reasoning, tool call or finished compaction: true when it is not the compaction.
+pub(crate) const COMPACTABLE: &str =
+    "SELECT i.kind<>'notice' FROM vendor_transcript_items i INDEXED BY vendor_transcript_session_sequence \
+     WHERE i.session_id=? AND (i.kind IN ('assistant_message','reasoning','tool_call') \
+     OR (i.kind='notice' AND json_extract(i.metadata,'$.code')='compacted')) ORDER BY i.sequence DESC LIMIT 1";
 
 /// Orders items by sequence and drops repeats of one.
 fn sorted_unique(mut found: Vec<StoredItem>) -> Vec<StoredItem> {
@@ -158,6 +163,17 @@ fn subagent_run(conn: &Connection, session: &str, run: &str, before: i64, limit:
 }
 
 impl VendorStore {
+    /// Whether the conversation holds anything a compaction would shorten: a reply, reasoning or a tool call newer than
+    /// the last finished compaction.
+    pub async fn compactable(&self, session_id: &str) -> Result<bool, Error> {
+        let session = session_id.to_owned();
+        self.run(move |conn, _| {
+            let newest = conn.query_row(COMPACTABLE, [session], |row| row.get::<_, bool>(0)).optional();
+            Ok(newest.map_err(sql("read what a compaction would shorten"))?.unwrap_or(false))
+        })
+        .await
+    }
+
     /// The newest `limit` of the subagent items and the items nested under a task id.
     pub async fn subagent_related(&self, session_id: &str, limit: usize) -> Result<Vec<StoredItem>, Error> {
         let (session, limit) = (session_id.to_owned(), page(limit, MAX_SUBAGENT_ITEMS)?);
