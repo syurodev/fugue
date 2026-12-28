@@ -63,6 +63,11 @@ impl SessionLive {
         drop(held);
     }
 
+    /// The ids of the items that stream.
+    pub(super) fn ids(&self) -> Vec<String> {
+        self.held().views.keys().cloned().collect()
+    }
+
     /// The views masked with the protected values of `generation`.
     pub(super) fn views(&self, generation: u64) -> HashMap<String, LiveView> {
         let held = self.held();

@@ -10,6 +10,7 @@ use fugue_vendor_contract::Attachment;
 use fugue_vendorstore::{Event as StoreEvent, Item};
 
 use super::*;
+use crate::services::transcript::tests::calls::behind_slow_commits;
 
 const PIECE: usize = 1 << 20;
 
@@ -309,5 +310,32 @@ async fn an_image_the_app_could_not_decode_is_not_kept() {
     let readable: Vec<bool> = row(&host, &session, &id).await.into_iter().map(|file| file.4).collect();
     assert_eq!(readable, [false, true]);
     assert_eq!(pieces(&host).await, 1);
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_large_image_is_read_a_few_pieces_a_store_call() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    let image = png(5 * PIECE + 9);
+    host.service.send_command("send-1", message(&session, "look", vec![file("a.png", "image/png", image.clone())])).await.unwrap();
+    let id = stored(&host, &session).await[0].0.clone();
+    // Whatever the host asks of the store once per unlock is behind it.
+    read(&host, &session, &id, 0).await.unwrap();
+    let call = host.transcripts.message_attachment(&session, &id, 0);
+    let (answer, waited) = behind_slow_commits(&host.data.store, call, |_| {}).await;
+    assert_eq!(answer.unwrap().data, image);
+    // The session and item, the message, four pieces of the image and then the other two.
+    assert_eq!(waited, 4);
+    // A lock between two calls of pieces: nothing of what was read goes out.
+    let vault = host.data.vault.clone();
+    let call = host.transcripts.message_attachment(&session, &id, 0);
+    let lock_after = move |call: usize| {
+        if call == 3 {
+            vault.lock();
+        }
+    };
+    let (answer, _) = behind_slow_commits(&host.data.store, call, lock_after).await;
+    assert_eq!(answer.map(|a| a.data.len()).map_err(|err| err.code()), Err(Code::VendorVaultLocked));
     host.stop().await;
 }

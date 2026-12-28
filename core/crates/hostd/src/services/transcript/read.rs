@@ -15,13 +15,15 @@ use fugue_proto::generated::fugue::transcript::v1::{
 use fugue_remoteimage::Image;
 use fugue_rpc::{CallContext, RpcResult, RpcRouter};
 use fugue_transcript::{annotate_text, build_detail, Content, Detail, DetailSource, ImageAnnotation, Kind, Redactor};
-use fugue_vendorstore::{refusal_of, Refusal, StoredItem};
+use fugue_vendorstore::{refusal_of, Reading, Refusal, StoredItem};
 
-use super::cache::{Verdict, ViewKey};
+use super::cache::Verdict;
 use super::content::{self, View};
 use super::encode::encode;
 use super::{item_error, locked_meanwhile, session_error, wire, wire_detail, wire_rows, Transcripts};
-use crate::errors::rpc_error;
+use crate::config::LogLevel;
+use crate::errors::{logged, rpc_error};
+use crate::log::HostLogger;
 use crate::services::Core;
 use crate::state::{ClientKind, HostState};
 
@@ -51,7 +53,7 @@ pub(super) fn values_changing() -> Error {
 }
 
 /// A thought the vendor redacted: its payload is a signature, never text.
-fn hides_text(item: &StoredItem) -> bool {
+pub(super) fn hides_text(item: &StoredItem) -> bool {
     Kind::parse(&item.kind) == Kind::Reasoning && item.metadata.reasoning_state == "redacted"
 }
 
@@ -72,35 +74,17 @@ impl Transcripts {
         Ok(content.map(|content| content::item_view(content, kind, self.mask.as_ref())).unwrap_or_default())
     }
 
-    /// [`Transcripts::stored_view`] served from the cache: only an item whose revision changed is
-    /// read, decrypted and redacted again. The caller checks the vault afterwards.
-    pub(super) async fn cached_view(&self, session: &str, item: &StoredItem) -> Result<View, Error> {
-        let key = ViewKey { session: session.to_owned(), item: item.id.clone(), revision: item.revision };
-        let generation = self.mask.generation();
-        match self.views.get(&key, generation) {
-            Ok(view) => Ok(view),
-            Err(epoch) => {
-                let view = self.stored_view(session, item).await?;
-                self.views.put(key, generation, epoch, &view);
-                Ok(view)
-            }
-        }
-    }
-
     /// The views of `items`, or `None` while the vault is locked, locked meanwhile or is unknown:
     /// then nothing decrypted leaves.
     async fn views_of(&self, session: &str, items: &[StoredItem]) -> Result<Option<Vec<View>>, Error> {
         let Some(epoch) = self.read_epoch().await? else { return Ok(None) };
         let mut generation = self.mask.generation();
         for _ in 0..MASK_ATTEMPTS {
-            let mut views = Vec::with_capacity(items.len());
-            for item in items {
-                match self.cached_view(session, item).await {
-                    Ok(view) => views.push(view),
-                    Err(err) if locked_meanwhile(&err) => return Ok(None),
-                    Err(err) => return Err(err),
-                }
-            }
+            let views = match self.views_for(session, items).await {
+                Ok(views) => views,
+                Err(err) if locked_meanwhile(&err) => return Ok(None),
+                Err(err) => return Err(err),
+            };
             if self.masked_alike(&mut generation) {
                 return Ok(self.still(&epoch).then_some(views));
             }
@@ -119,9 +103,10 @@ impl Transcripts {
             return Err(Error::new(Code::InvalidArgument, "transcript page cursor and limit must not be negative"));
         }
         let limit = if limit == 0 { DEFAULT_PAGE } else { limit.min(PAGE_MAX) };
-        self.store.snapshot(session).await.map_err(session_error)?;
         // One more than asked tells whether older items remain.
-        let mut items = self.store.transcript(session, before, limit + 1).await?;
+        let id = session.to_owned();
+        let read = move |reads: &Reading<'_>| reads.snapshot(&id).and_then(|_| reads.transcript(&id, before, limit + 1));
+        let mut items = self.store.reading(read).await.map_err(session_error)?;
         let has_more = items.len() > limit;
         if has_more {
             items.remove(0);
@@ -285,39 +270,51 @@ fn app_only(state: &HostState, ctx: &CallContext) -> RpcResult<()> {
     }
 }
 
+/// Runs a read of a leased client and logs a refusal by its code and session, never its content.
 async fn answered<T>(
     state: Arc<HostState>,
     ctx: CallContext,
     limit: Duration,
+    (logger, operation, session): (Arc<HostLogger>, &'static str, String),
     work: impl Future<Output = Result<T, Error>>,
 ) -> RpcResult<T> {
     let conn_id = ctx.conn_id().ok_or_else(|| rpc_error(&Error::new(Code::Internal, "the connection state is missing")))?;
     state.require_leased(conn_id)?;
     let timed_out = |_| Error::new(Code::Unavailable, "the transcript read took too long");
-    tokio::time::timeout(limit, work).await.map_err(timed_out).and_then(|done| done).map_err(|err| rpc_error(&public(err)))
+    tokio::time::timeout(limit, work).await.map_err(timed_out).and_then(|done| done).map_err(|err| {
+        let err = public(err);
+        logger.log(LogLevel::Warn, &format!("transcript rpc refused operation={operation} error_code={}{session}", err.code()));
+        rpc_error(&err)
+    })
 }
 
 pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, service: &Arc<Transcripts>) -> RpcRouter {
     macro_rules! unary {
-        ($router:expr, $name:literal, $limit:expr, $request:ty, |$service:ident, $req:ident| $work:expr) => {{
+        ($router:expr, $name:literal, $operation:literal, $limit:expr, $request:ty, |$service:ident, $req:ident| $work:expr) => {{
             let (state, shared) = (Arc::clone(&core.state), Arc::clone(service));
             $router.route_unary(SERVICE, $name, move |ctx, $req: $request| {
                 let (state, $service) = (Arc::clone(&state), Arc::clone(&shared));
-                async move { answered(state, ctx, $limit, async move { $work }).await }
+                let refusal = (Arc::clone(&$service.logger), $operation, logged("session_id", &$req.session_id));
+                async move { answered(state, ctx, $limit, refusal, async move { $work }).await }
             })
         }};
     }
-    let router = unary!(router, "TranscriptPage", UNARY_LIMIT, TranscriptPageRequest, |s, req| {
+    let router = unary!(router, "TranscriptPage", "transcript_page", UNARY_LIMIT, TranscriptPageRequest, |s, req| {
         let limit = usize::try_from(req.limit).unwrap_or(PAGE_MAX);
         s.page(&req.session_id, req.before_sequence, limit).await
     });
-    let router = unary!(router, "TranscriptItem", UNARY_LIMIT, TranscriptItemRequest, |s, req| s.item(&req.session_id, &req.item_id).await);
-    let router = unary!(router, "TranscriptRows", UNARY_LIMIT, TranscriptRowsRequest, |s, req| s.rows(&req).await);
-    let router = unary!(router, "TranscriptSubagents", UNARY_LIMIT, TranscriptSubagentsRequest, |s, req| {
+    let router = unary!(router, "TranscriptItem", "transcript_item", UNARY_LIMIT, TranscriptItemRequest, |s, req| s
+        .item(&req.session_id, &req.item_id)
+        .await);
+    let router = unary!(router, "TranscriptRows", "transcript_rows", UNARY_LIMIT, TranscriptRowsRequest, |s, req| s.rows(&req).await);
+    let router = unary!(router, "TranscriptSubagents", "transcript_subagents", UNARY_LIMIT, TranscriptSubagentsRequest, |s, req| {
         s.subagents(&req.session_id, req.background_fallback_count.max(0)).await
     });
-    let router = unary!(router, "TranscriptSubagentRows", UNARY_LIMIT, TranscriptSubagentRowsRequest, |s, req| s.subagent_rows(&req).await);
-    let router = unary!(router, "TranscriptItemDetail", UNARY_LIMIT, TranscriptItemDetailRequest, |s, req| {
+    let router =
+        unary!(router, "TranscriptSubagentRows", "transcript_subagent_rows", UNARY_LIMIT, TranscriptSubagentRowsRequest, |s, req| s
+            .subagent_rows(&req)
+            .await);
+    let router = unary!(router, "TranscriptItemDetail", "transcript_item_detail", UNARY_LIMIT, TranscriptItemDetailRequest, |s, req| {
         s.item_detail(&req.session_id, &req.item_id, req.full).await
     });
     let (state, shared) = (Arc::clone(&core.state), Arc::clone(service));
@@ -325,10 +322,12 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, service: &Arc<Transcri
         let (state, s) = (Arc::clone(&state), Arc::clone(&shared));
         async move {
             app_only(&state, &ctx)?;
-            answered(state, ctx, IMAGE_LIMIT, async move { s.message_attachment(&req.session_id, &req.item_id, req.index).await }).await
+            let refusal = (Arc::clone(&s.logger), "message_attachment", logged("session_id", &req.session_id));
+            answered(state, ctx, IMAGE_LIMIT, refusal, async move { s.message_attachment(&req.session_id, &req.item_id, req.index).await })
+                .await
         }
     });
-    unary!(router, "ReadRemoteImage", IMAGE_LIMIT, ReadRemoteImageRequest, |s, req| {
+    unary!(router, "ReadRemoteImage", "remote_image", IMAGE_LIMIT, ReadRemoteImageRequest, |s, req| {
         let image = s.remote_image(&req.session_id, &req.src).await?;
         Ok(ReadRemoteImageResponse {
             data: image.data.clone(),

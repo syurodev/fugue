@@ -2,12 +2,15 @@
 //! that sends its reads to the link and keeps the scroller in step with what each answer changed.
 
 use fugue_hostlink::{Command, Handle, Live, RowsCommand, RowsUpdate};
-use gpui::Context;
+use gpui::{Context, Task};
 
 use crate::hold::view_of;
 use crate::row_motion::Target as AnchorTarget;
 use crate::rows_model::{Change, Phase, Read, RowsState, Step};
 use crate::transcript::Transcript;
+
+#[path = "live_wait.rs"]
+mod wait;
 
 /// A view whose first row is this close to the top starts the next older page.
 pub const NEAR_TOP_ROWS: usize = 3;
@@ -18,11 +21,13 @@ const REMEASURE_ALL: usize = 24;
 pub struct LiveState {
     handle: Handle,
     pub(crate) rows: RowsState,
+    /// The pause before the first read is made again; dropped with the view, which cancels it.
+    pause: Option<Task<()>>,
 }
 
 impl LiveState {
     pub(crate) fn new(handle: Handle, rows: RowsState) -> Self {
-        Self { handle, rows }
+        Self { handle, rows, pause: None }
     }
 
     /// What replaces the list while there is nothing to list.
@@ -83,6 +88,7 @@ impl Transcript {
     /// the session's topics because the store told it so with `Command::Follow`, not because of this call.
     pub fn select(&mut self, session_id: Option<String>, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_mut().filter(|live| live.rows.session() != session_id.as_deref()) else { return };
+        live.pause = None;
         let step = live.rows.select(session_id);
         self.actions.clear();
         self.finish(step, cx);
@@ -283,6 +289,9 @@ impl Transcript {
             self.clear_images(cx);
         }
         let Some(live) = self.live.as_mut() else { return };
+        if locked {
+            live.pause = None;
+        }
         let step = live.rows.vault(locked);
         if !step.reads.is_empty() {
             self.finish(step, cx);
@@ -292,6 +301,10 @@ impl Transcript {
     pub(crate) fn finish(&mut self, step: Step, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_ref() else { return };
         live.send(step.reads);
+        if let Some(pause) = step.pause {
+            self.wait(pause, cx);
+        }
+        let Some(live) = self.live.as_ref() else { return };
         let (len, ready) = (live.rows.rows().len(), live.rows.phase() == Phase::Ready);
         self.release_pictures(cx);
         self.follow(step.change, len, ready, cx);

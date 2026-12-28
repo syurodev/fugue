@@ -36,3 +36,29 @@ fn rows_gone_from_the_front_leave_the_view_on_its_row(cx: &mut TestAppContext) {
         assert_eq!(t.scroller.read(cx).item_count(), len - 2);
     });
 }
+
+#[gpui::test]
+fn a_first_read_is_made_again_after_the_pause_and_not_after_a_lock(cx: &mut TestAppContext) {
+    let transcript = cx.new(|cx| Transcript::demo_host_rows("s", cx));
+    let fail = |t: &mut Transcript, cx: &mut Context<Transcript>| {
+        let tag = t.rows().unwrap().inflight_tag().expect("a rows read on its way");
+        let result = Err(fugue_hostlink::RpcFailure { code: "unavailable".into() });
+        t.apply_rows(RowsUpdate::Window { session_id: "t".into(), tag, result }, cx);
+    };
+    let on_its_way = |cx: &mut TestAppContext| transcript.read_with(cx, |t, _| t.rows().unwrap().inflight_tag().is_some());
+    transcript.update(cx, |t, cx| {
+        t.select(Some("t".into()), cx);
+        fail(t, cx);
+    });
+    assert!(!on_its_way(cx));
+    cx.executor().advance_clock(std::time::Duration::from_millis(500));
+    cx.run_until_parked();
+    assert!(on_its_way(cx), "the pause ended");
+    transcript.update(cx, |t, cx| {
+        fail(t, cx);
+        t.set_vault_locked(true, cx);
+    });
+    cx.executor().advance_clock(std::time::Duration::from_secs(60));
+    cx.run_until_parked();
+    assert!(!on_its_way(cx), "a lock ends the pause");
+}

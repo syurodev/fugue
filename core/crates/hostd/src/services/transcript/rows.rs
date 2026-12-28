@@ -9,14 +9,14 @@ use fugue_proto::generated::fugue::transcript::v1::{
 };
 use fugue_transcript::{parse_row_time, project, turn_that_runs, Kind, ProjectOptions, Projection, RowItem};
 use fugue_urlpolicy::Kind as ImageKind;
-use fugue_vendorstore::{refusal_of, Refusal, Session, StoredItem};
+use fugue_vendorstore::{Reading, StoredItem};
 
+use super::gather::{gather, Gathered};
 use super::read::{values_changing, MASK_ATTEMPTS};
-use super::window::{Cursor, Window};
+use super::waiting::draw_waiting;
+use super::window::Cursor;
 use super::wire_rows::{self, Out};
 use super::{locked_meanwhile, not_negative, session_error, Transcripts};
-
-const RESUMED_CAP: usize = 32;
 
 /// A session in this state has no live process, so nothing of it still works. What its last process
 /// left running stays so in the store until the stop of that process is proved; what is read says
@@ -41,18 +41,19 @@ fn multi_agent_commands(vendor: &str) -> Vec<String> {
     commands.iter().map(|&c| c.to_owned()).collect()
 }
 
-/// The stored subagent runs that a tool call of `items` brought back and that `items` do not hold.
-fn resumed_ids(items: &[RowItem]) -> Vec<String> {
-    let mut seen: HashSet<&str> = items.iter().map(|item| item.id.as_str()).collect();
-    let resumes = |item: &&RowItem| item.kind == Kind::ToolCall && !item.meta.resumes.is_empty();
-    let named = items.iter().rev().filter(resumes).map(|item| item.meta.resumes.as_str());
-    named.filter(|id| seen.insert(id)).take(RESUMED_CAP).map(str::to_owned).collect()
-}
-
-fn distinct_tasks(lists: [&[RowItem]; 2]) -> Vec<String> {
-    let mut seen = HashSet::new();
-    let tasks = lists.into_iter().flatten().map(|item| item.meta.task_id.as_str());
-    tasks.filter(|id| !id.is_empty() && seen.insert(*id)).map(str::to_owned).collect()
+/// The subagent items each task of the window or the cut turn belongs to.
+fn known_parents(tasks: &HashSet<String>, candidates: &[StoredItem]) -> HashMap<String, String> {
+    let mut parents = HashMap::new();
+    for item in candidates {
+        if tasks.contains(&item.id) {
+            parents.insert(item.id.clone(), item.id.clone());
+        }
+        let task = &item.metadata.task_id;
+        if Kind::parse(&item.kind) == Kind::Subagent && tasks.contains(task) {
+            parents.entry(task.clone()).or_insert_with(|| item.id.clone());
+        }
+    }
+    parents
 }
 
 impl Transcripts {
@@ -70,12 +71,12 @@ impl Transcripts {
     }
 
     async fn row_items_once(&self, session: &str, stored: &[StoredItem], locked: bool) -> Result<Vec<RowItem>, Error> {
+        let mut views = if locked { Vec::new() } else { self.views_for(session, stored).await? }.into_iter();
         let live =
             if locked { HashMap::new() } else { self.live_of(session).map(|live| live.views(self.mask.generation())).unwrap_or_default() };
         let mut items = Vec::with_capacity(stored.len());
         for stored in stored {
-            let view = if locked { None } else { Some(self.cached_view(session, stored).await?) };
-            let mut item = wire_rows::row_item(stored, view, locked)?;
+            let mut item = wire_rows::row_item(stored, views.next(), locked)?;
             if let Some(current) = live.get(&stored.id).filter(|current| current.revision >= item.revision) {
                 item.streaming = true;
                 item.view.text.clone_from(&current.view.text);
@@ -87,26 +88,17 @@ impl Transcripts {
         Ok(items)
     }
 
-    /// The streaming items that are not stored yet, oldest first.
-    pub(super) async fn live_items(&self, session: &str, window: &[RowItem]) -> Result<Vec<RowItem>, Error> {
-        let Some(live) = self.live_of(session) else { return Ok(Vec::new()) };
-        let held: HashSet<&str> = window.iter().map(|item| item.id.as_str()).collect();
-        let mut views: Vec<_> = live
-            .views(self.mask.generation())
-            .into_iter()
-            .filter(|(id, v)| !held.contains(id.as_str()) && v.kind != Kind::Unknown)
-            .collect();
+    /// The streaming items that are not stored, oldest first.
+    pub(super) fn live_items(&self, session: &str, unstored: &HashSet<String>, window: &[RowItem]) -> Vec<RowItem> {
+        let Some(live) = self.live_of(session) else { return Vec::new() };
+        let mut views: Vec<_> =
+            live.views(self.mask.generation()).into_iter().filter(|(id, v)| unstored.contains(id) && v.kind != Kind::Unknown).collect();
         views.sort_by_key(|(_, live)| live.arrival);
         // What streams is of the turn that runs, which need not be that of the last item.
         let turn = turn_that_runs(window).unwrap_or("live");
         let arrived = |at| parse_row_time(&fugue_platform::clock::rfc3339_utc(at));
         let mut out = Vec::new();
         for (id, live) in views {
-            match self.store.stored_item(session, &id).await {
-                Ok(_) => continue,
-                Err(err) if refusal_of(&err) == Some(Refusal::ItemNotFound) => {}
-                Err(err) => return Err(err),
-            }
             let mut item = RowItem {
                 id,
                 turn_id: turn.to_owned(),
@@ -123,33 +115,21 @@ impl Transcripts {
             item.view.omitted_bytes = i64::try_from(live.view.omitted_bytes).unwrap_or(i64::MAX);
             out.push(item);
         }
-        Ok(out)
+        out
     }
 
-    /// The subagent items each task of the window or the cut turn belongs to.
-    async fn known_parents(&self, session: &str, window: &[RowItem], older: &[RowItem]) -> Result<HashMap<String, String>, Error> {
-        let tasks = distinct_tasks([window, older]);
-        let mut parents = HashMap::new();
-        if tasks.is_empty() {
-            return Ok(parents);
-        }
-        let named: HashSet<String> = tasks.iter().cloned().collect();
-        for item in self.store.parent_candidates(session, tasks).await? {
-            if named.contains(&item.id) {
-                parents.insert(item.id.clone(), item.id.clone());
-            }
-            let task = &item.metadata.task_id;
-            if Kind::parse(&item.kind) == Kind::Subagent && named.contains(task) {
-                parents.entry(task.clone()).or_insert_with(|| item.id.clone());
-            }
-        }
-        Ok(parents)
-    }
-
-    /// The items and options of one projection, read either open or locked.
-    async fn input(&self, row: &Session, window: &Window, locked: bool) -> Result<(Vec<RowItem>, ProjectOptions), Error> {
+    /// The items and options of one projection, read either open or locked. Only the views of an
+    /// open one are still read from the store.
+    async fn input(&self, gathered: &Gathered, locked: bool) -> Result<(Vec<RowItem>, ProjectOptions), Error> {
+        let Gathered { row, window, parents, tasks, unstored, waiting, runs } = gathered;
         let session = row.id.as_str();
-        let mut items = self.row_items(session, &window.items, locked).await?;
+        // The waiting messages are drawn by a window that reaches the tail alone.
+        let drawn: &[StoredItem] = if window.at_tail { waiting } else { &[] };
+        // One read of all their views.
+        let stored = [window.items.as_slice(), drawn, runs].concat();
+        let mut items = self.row_items(session, &stored, locked).await?;
+        let mut resumed = items.split_off(window.items.len() + drawn.len());
+        let drawn = items.split_off(window.items.len());
         let mut options = ProjectOptions { partial_turn: window.partial, open_tail_turn: window.open_tail, ..ProjectOptions::default() };
         if window.partial {
             let older = |item: &StoredItem| {
@@ -159,22 +139,12 @@ impl Transcripts {
             };
             options.older = window.older.iter().map(older).collect::<Result<_, _>>()?;
         }
-        options.known_parents = self.known_parents(session, &items, &options.older).await?;
+        options.known_parents = known_parents(tasks, parents);
         if window.at_tail && !locked {
-            let live = self.live_items(session, &items).await?;
+            let live = self.live_items(session, unstored, &items);
             items.extend(live);
         }
-        self.draw_waiting(session, &mut items, window.at_tail, locked).await?;
-        let mut runs = Vec::new();
-        for id in resumed_ids(&items) {
-            match self.store.stored_item(session, &id).await {
-                Ok(item) if Kind::parse(&item.kind) == Kind::Subagent => runs.push(item),
-                Ok(_) => {}
-                Err(err) if refusal_of(&err) == Some(Refusal::ItemNotFound) => {}
-                Err(err) => return Err(err),
-            }
-        }
-        let mut resumed = self.row_items(session, &runs, locked).await?;
+        draw_waiting(&mut items, waiting, drawn);
         show_cut_off(&row.state, &mut items);
         show_cut_off(&row.state, &mut resumed);
         options.resumed = resumed.into_iter().map(|item| (item.id.clone(), item)).collect();
@@ -202,18 +172,19 @@ impl Transcripts {
     pub(in crate::services) async fn rows(&self, request: &TranscriptRowsRequest) -> Result<TranscriptRowsResponse, Error> {
         not_negative(request.before_sequence)?;
         let session = request.session_id.as_str();
-        let row = self.store.snapshot(session).await.map_err(session_error)?;
         let cursor = Cursor {
             before: request.before_sequence,
             limit: usize::try_from(request.limit).unwrap_or(usize::MAX),
             from: request.from_sequence,
             turn_of: request.turn_of_sequence,
         };
-        let window = self.read_window(session, cursor).await?;
+        let (id, live) = (session.to_owned(), self.live_of(session));
+        let read = move |reads: &Reading<'_>| gather(reads, &id, cursor, live.as_ref());
+        let gathered = self.store.reading(read).await.map_err(session_error)?;
         // The response is masked while it is built, so the vault is looked at once it is whole: a
         // lock drops the protected values, and what was masked after it is thrown away.
         if let Some(epoch) = self.read_epoch().await? {
-            match self.rows_of(&row, &window, false).await {
+            match self.rows_of(&gathered, false).await {
                 Ok((response, projection)) if self.still(&epoch) => {
                     self.record_images(session, &projection);
                     return Ok(response);
@@ -223,11 +194,12 @@ impl Transcripts {
                 Err(err) => return Err(err),
             }
         }
-        Ok(self.rows_of(&row, &window, true).await?.0)
+        Ok(self.rows_of(&gathered, true).await?.0)
     }
 
-    async fn rows_of(&self, row: &Session, window: &Window, locked: bool) -> Result<(TranscriptRowsResponse, Projection), Error> {
-        let (items, mut options) = self.input(row, window, locked).await?;
+    async fn rows_of(&self, gathered: &Gathered, locked: bool) -> Result<(TranscriptRowsResponse, Projection), Error> {
+        let (row, window) = (&gathered.row, &gathered.window);
+        let (items, mut options) = self.input(gathered, locked).await?;
         options.running = window.at_tail && matches!(row.state.as_str(), "running" | "awaiting_approval");
         options.multi_agent_commands = multi_agent_commands(&row.vendor);
         options.zone = Some(self.zone.clone());

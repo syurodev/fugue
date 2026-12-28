@@ -101,14 +101,11 @@ impl Transcripts {
             let mut generation = self.mask.generation();
             let mut alike = false;
             for _ in 0..MASK_ATTEMPTS {
-                views.clear();
-                for item in &items {
-                    match self.stored_view(session, item).await {
-                        Ok(view) => views.push(view),
-                        Err(err) if super::locked_meanwhile(&err) => break,
-                        Err(err) => return Err(err),
-                    }
-                }
+                views = match self.views_for(session, &items).await {
+                    Ok(views) => views,
+                    Err(err) if super::locked_meanwhile(&err) => Vec::new(),
+                    Err(err) => return Err(err),
+                };
                 alike = self.masked_alike(&mut generation);
                 if alike {
                     break;

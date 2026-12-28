@@ -6,7 +6,6 @@ use std::future::Future;
 use std::sync::Arc;
 
 use fugue_platform::errcode::{Code, Error};
-use fugue_platform::ids::is_uuid;
 use fugue_proto::generated::fugue::vendors::v1 as pb;
 use fugue_rpc::{CallContext, RpcError, RpcResult, RpcRouter};
 use fugue_vendor_contract::{Attachment, MAX_ATTACHMENT_TOTAL_BYTES};
@@ -16,6 +15,7 @@ use super::ops::{Message, Target};
 use super::start::Profile;
 use super::view::View;
 use super::{composer, rpc_controls, rpc_listing, tree, VendorSessions};
+pub(super) use crate::errors::logged;
 use crate::errors::rpc_error;
 use crate::services::Core;
 use crate::state::HostState;
@@ -52,15 +52,6 @@ fn profile(profile: &pb::SessionProfile) -> Profile {
 fn admit(state: &HostState, ctx: &CallContext) -> RpcResult<()> {
     let conn = ctx.conn_id().ok_or_else(|| rpc_error(&Error::new(Code::Internal, "the connection state is missing")))?;
     state.require_leased(conn).map(drop)
-}
-
-/// An id a client sent reaches the log only in the shape the host gives ids.
-pub(super) fn logged(name: &str, id: &str) -> String {
-    if is_uuid(id) {
-        format!(" {name}={id}")
-    } else {
-        String::new()
-    }
 }
 
 pub(super) fn status(done: bool) -> pb::OperationStatus {

@@ -9,6 +9,7 @@ use fugue_hostlink::Live;
 use fugue_hostlink::{Delta, Entry, ItemText, RowsRequest, RowsWindow, RpcFailure};
 
 pub use self::keep::{fold_key, nested_key};
+pub use self::retry::Pause;
 pub use crate::rows_apply::Splice;
 use crate::rows_apply::{names, prepend_older, tail_replace, turn_replace};
 
@@ -21,6 +22,8 @@ fn fresh_tag() -> u64 {
 
 #[path = "rows_keep.rs"]
 mod keep;
+#[path = "rows_retry.rs"]
+mod retry;
 #[path = "rows_live.rs"]
 mod rows_live;
 #[path = "rows_subagent.rs"]
@@ -105,6 +108,8 @@ pub struct Change {
 pub struct Step {
     pub reads: Vec<Read>,
     pub change: Change,
+    /// A pause to wait out before the first read is made again.
+    pub pause: Option<Pause>,
 }
 
 #[derive(Default)]
@@ -126,6 +131,7 @@ pub struct RowsState {
     top: Option<usize>,
     applied: u64,
     inflight: Option<(u64, Kind)>,
+    first: retry::FirstRead,
     want_tail: bool,
     want_turns: BTreeSet<u64>,
     want_older: bool,
@@ -219,20 +225,12 @@ impl RowsState {
         let images = self.images.carried();
         let phase = if session.is_some() { Phase::Loading } else { Phase::NoSession };
         let budget = self.budget;
-        *self = Self { phase: Some(phase), want_tail: session.is_some(), budget, session, images, ..Self::default() };
+        let first = self.first.for_another();
+        *self = Self { phase: Some(phase), want_tail: session.is_some(), budget, session, images, first, ..Self::default() };
         let mut step = Step::default();
         step.change.reset = true;
         step.reads = self.pump();
         step
-    }
-
-    /// Asks for the newest window again after the first read failed.
-    pub fn retry(&mut self) -> Vec<Read> {
-        if self.phase() == Phase::Failed {
-            self.phase = Some(Phase::Loading);
-            self.want_tail = true;
-        }
-        self.pump()
     }
 
     /// The next older window, when the host has one and nothing else is waiting for it.
@@ -264,6 +262,12 @@ impl RowsState {
         self.pump()
     }
 
+    /// The rows read on its way, for the tests of the timers around it.
+    #[cfg(test)]
+    pub(crate) fn inflight_tag(&self) -> Option<u64> {
+        self.inflight.map(|(tag, _)| tag)
+    }
+
     /// The rows whose message text is wanted now.
     fn near(&self) -> std::ops::Range<usize> {
         let len = self.rows.len();
@@ -276,7 +280,7 @@ impl RowsState {
         if self.session.is_some() && self.inflight.is_none() {
             let next = if let Some(from) = self.reread.take() {
                 Some((Kind::Held(from), RowsRequest::from(from)))
-            } else if self.want_tail {
+            } else if self.want_tail && !self.first.holds() {
                 self.want_tail = false;
                 Some((Kind::Tail, if self.newest == 0 { RowsRequest::newest() } else { RowsRequest::from(self.newest) }))
             } else if let Some(seq) = self.want_turns.pop_first() {
@@ -309,9 +313,9 @@ impl RowsState {
         let held_from = if let Kind::Held(from) = kind { Some(from) } else { None };
         match result {
             // A failed older page keeps `has_more`: the next move of the view asks again.
-            Err(_) => {
+            Err(failure) => {
                 self.reread_failed = held_from.or(self.reread_failed);
-                if self.phase() == Phase::Loading {
+                if self.phase() == Phase::Loading && !self.repeats_first_read(&failure.code, &mut step) {
                     self.phase = Some(Phase::Failed);
                 }
             }

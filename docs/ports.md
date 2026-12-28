@@ -679,6 +679,13 @@ the Go host:
 - A forced shutdown waits up to 500 ms for replies already written before it cuts their connections.
 - Who may read is decided by the connection lease. A process the host can tell is inside a vendor's tree is refused at
   `Hello` (FUG-621, whose section says what it cannot tell).
+- A read takes a fixed number of store calls, whatever its length (FUG-688): a page and the rows take one for the session
+  and the items and one for the payloads, and one more for each further 4 MiB or 1024 payloads. The Go host reads item by
+  item. The session, the window and what of the streaming and waiting items is stored are read together, so a rows
+  answer is of one moment of the store.
+- The bytes of a message's image (`ReadMessageAttachment`) are read the same way: one call for the session and the item,
+  one for the message and one for each 4 MiB of pieces.
+- A refused read leaves one line in the host log: the operation, the error code and the session's id.
 
 ## Accounts, secrets and login of `internal/app` to `core/` (FUG-626)
 

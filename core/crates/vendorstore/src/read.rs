@@ -89,6 +89,29 @@ pub(crate) fn item(conn: &Connection, session: &str, id: &str) -> Result<StoredI
     items(conn, statement, [session, id])?.pop().ok_or_else(|| Refusal::ItemNotFound.error())
 }
 
+pub(crate) fn newest(conn: &Connection, session: &str, before: i64, limit: usize) -> Result<Vec<StoredItem>, Error> {
+    let limit = page(limit, MAX_PAGE)? as i64;
+    match before {
+        0 => items(conn, NEWEST, params![session, limit]),
+        _ => items(conn, NEWEST_BEFORE, params![session, limit, before]),
+    }
+}
+
+pub(crate) fn after(conn: &Connection, session: &str, after: i64, limit: usize) -> Result<Vec<StoredItem>, Error> {
+    if after < 0 {
+        return Err(invalid("invalid page limit"));
+    }
+    let limit = page(limit, MAX_PAGE)? as i64;
+    let statement = concat!(
+        "SELECT ",
+        item_columns!(),
+        " FROM vendor_transcript_items i",
+        turn_join!(),
+        "WHERE i.session_id=? AND i.sequence>? ORDER BY i.sequence LIMIT ?"
+    );
+    items(conn, statement, params![session, after, limit])
+}
+
 fn content(conn: &Connection, context: &Context, session: &str, item: &StoredItem) -> Result<Option<Secret<Vec<u8>>>, Error> {
     if item.payload_id.is_empty() {
         return Ok(None);
@@ -165,28 +188,14 @@ impl VendorStore {
 
     /// The newest `limit` items before the sequence `before` (zero: the tail), oldest first.
     pub async fn transcript(&self, session_id: &str, before: i64, limit: usize) -> Result<Vec<StoredItem>, Error> {
-        let (session, limit) = (session_id.to_owned(), page(limit, MAX_PAGE)? as i64);
-        self.run(move |conn, _| match before {
-            0 => items(conn, NEWEST, params![session, limit]),
-            _ => items(conn, NEWEST_BEFORE, params![session, limit, before]),
-        })
-        .await
+        let session = session_id.to_owned();
+        self.run(move |conn, _| newest(conn, &session, before, limit)).await
     }
 
     /// The oldest `limit` items after the sequence `after`.
     pub async fn transcript_after(&self, session_id: &str, after: i64, limit: usize) -> Result<Vec<StoredItem>, Error> {
-        if after < 0 {
-            return Err(invalid("invalid page limit"));
-        }
-        let (session, limit) = (session_id.to_owned(), page(limit, MAX_PAGE)? as i64);
-        let statement = concat!(
-            "SELECT ",
-            item_columns!(),
-            " FROM vendor_transcript_items i",
-            turn_join!(),
-            "WHERE i.session_id=? AND i.sequence>? ORDER BY i.sequence LIMIT ?"
-        );
-        self.run(move |conn, _| items(conn, statement, params![session, after, limit])).await
+        let session = session_id.to_owned();
+        self.run(move |conn, _| self::after(conn, &session, after, limit)).await
     }
 
     /// One item's projection without its content, which a locked vault still shows.

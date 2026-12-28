@@ -10,6 +10,7 @@ mod batch;
 mod cache;
 mod content;
 mod encode;
+mod gather;
 mod live;
 mod mask;
 mod plan;
@@ -17,6 +18,7 @@ mod read;
 mod rows;
 mod runs;
 mod topics;
+mod views;
 mod waiting;
 mod window;
 mod wire;
@@ -310,4 +312,4 @@ fn not_negative(before: i64) -> Result<(), Error> {
 
 #[cfg(test)]
 #[path = "../../tests/transcript.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -5,6 +5,7 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::transcript::v1::ReadMessageAttachmentResponse;
 use fugue_transcript::Content;
 use fugue_vendor_contract::{MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES};
+use fugue_vendorstore::Refusal;
 
 use super::{item_error, session_error, Transcripts};
 
@@ -35,9 +36,14 @@ impl Transcripts {
         if session.is_empty() || item.is_empty() || index >= MAX_ATTACHMENTS {
             return Err(Error::new(Code::InvalidArgument, "a session, an item and the index of an attachment are required"));
         }
-        self.store.snapshot(session).await.map_err(session_error)?;
-        let epoch = self.read_epoch().await?.ok_or_else(locked)?;
-        let stored = self.store.stored_item(session, item).await.map_err(item_error)?;
+        let epoch = self.read_epoch().await?;
+        let (of, id) = (session.to_owned(), item.to_owned());
+        let read = self.store.reading(move |reads| {
+            reads.snapshot(&of).map_err(session_error)?;
+            reads.stored_item(&of, &id).map_err(item_error)?.ok_or_else(|| item_error(Refusal::ItemNotFound.error()))
+        });
+        let stored = read.await?;
+        let epoch = epoch.ok_or_else(locked)?;
         let Some(Content::UserMessage(message)) = self.opened(session, &stored).await? else { return Err(missing()) };
         let file = message.files.into_iter().nth(index).ok_or_else(missing)?;
         if file.pieces.is_empty() || file.pieces.len() > MAX_PIECES {
@@ -45,12 +51,18 @@ impl Transcripts {
         }
         // Sized at once, so that a large image is not copied while it grows.
         let mut data = Vec::with_capacity(usize::try_from(file.size).unwrap_or(0).min(MAX_ATTACHMENT_BYTES));
-        for piece in &file.pieces {
-            let bytes = self.store.open_payload(session, piece).await?;
-            if data.len() + bytes.reveal().len() > MAX_ATTACHMENT_BYTES {
-                return Err(missing());
+        // A few pieces a call, so a large image neither queues one call each nor holds the store long.
+        let mut rest = file.pieces.as_slice();
+        while !rest.is_empty() {
+            let opened = self.store.open_payloads(session, rest.to_vec()).await?;
+            rest = &rest[opened.len()..];
+            for bytes in opened {
+                let bytes = bytes?;
+                if data.len() + bytes.reveal().len() > MAX_ATTACHMENT_BYTES {
+                    return Err(missing());
+                }
+                data.extend_from_slice(bytes.reveal());
             }
-            data.extend_from_slice(bytes.reveal());
         }
         let info = fugue_imagehdr::inspect(&data).map_err(|_| missing())?;
         #[cfg(test)]
