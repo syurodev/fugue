@@ -5,20 +5,27 @@ use super::*;
 use crate::attach_model::next_id;
 
 /// A directory of generated files, removed at the end of the test.
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Scratch {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!("fugue-attach-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)
     }
 
-    fn file(&self, name: &str, data: &[u8]) -> PathBuf {
+    /// A file at `name` under the directory, with the folders to it.
+    pub(crate) fn file(&self, name: &str, data: &[u8]) -> PathBuf {
         let path = self.0.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, data).unwrap();
         path
+    }
+
+    /// Picked one-byte files of these names.
+    pub(crate) fn picked(&self, names: &[&str]) -> Vec<Picked> {
+        names.iter().map(|n| Picked::Path(self.file(n, b"x"))).collect()
     }
 }
 

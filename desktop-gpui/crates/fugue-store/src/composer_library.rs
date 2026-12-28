@@ -2,15 +2,12 @@
 //! entity per app. It is written through a `LibraryStorage` the app gives it, off the UI thread, after the typing pauses,
 //! and at quit. With no storage (the demo, tests) it lives in memory only. Nothing runs while nothing changes.
 
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use fugue_hostlink::{ComposerUpdate, Write};
-use gpui::{App, AppContext as _, Context, Entity, Global, Task, WindowId};
+use gpui::{App, AppContext as _, Context, Entity, Global, Task};
 
 use crate::draft_book::DraftBook;
-use crate::dropped_paths::{LateFiles, LatePaths};
 use crate::prompt_templates::{
     builtin_templates, custom_template, encode_templates, parse_templates, PromptTemplate, MAX_CUSTOM_TEMPLATES,
 };
@@ -58,7 +55,6 @@ type Written = Arc<Mutex<[u64; 2]>>;
 #[derive(Default)]
 pub struct ComposerLibrary {
     drafts: DraftBook,
-    late: LateFiles,
     custom: Vec<PromptTemplate>,
     storage: Option<Arc<dyn LibraryStorage>>,
     /// The revision of each file's content, and whether it changed since it was last handed to a write.
@@ -69,23 +65,6 @@ pub struct ComposerLibrary {
 }
 
 struct Shared(Entity<ComposerLibrary>);
-
-/// The draft that `update` ends: a session that closed, or a draft that became a session.
-pub(crate) fn gone_draft(update: &ComposerUpdate) -> Option<String> {
-    match update {
-        ComposerUpdate::Written { op: Write::Close, session_id, result: Ok(()) } => Some(session_id.clone()),
-        ComposerUpdate::Started { workspace_id, result: Ok(_), .. } => Some(format!("draft:{workspace_id}")),
-        _ => None,
-    }
-}
-
-/// Drops the files waiting for these drafts: they were sent, or their session is gone.
-pub(crate) fn forget_late(keys: Vec<String>, cx: &mut App) {
-    if keys.is_empty() {
-        return;
-    }
-    ComposerLibrary::global(cx).update(cx, |library, _| keys.iter().for_each(|key| library.forget_late_paths(key)));
-}
 
 impl Global for Shared {}
 
@@ -144,26 +123,6 @@ impl ComposerLibrary {
         if self.drafts.sent(key, sent) {
             self.changed(LibraryFile::Drafts, cx);
         }
-    }
-
-    /// Keeps files chosen in `window` for the draft `key` until a view shows it, and tells the views.
-    pub fn hold_late_paths(&mut self, key: &str, window: WindowId, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
-        self.late.hold(key, window, paths);
-        cx.notify();
-    }
-
-    /// `open` are the windows there are now.
-    pub fn take_late_paths(&mut self, key: &str, window: WindowId, open: &[WindowId]) -> Option<LatePaths> {
-        self.late.take(key, window, open)
-    }
-
-    pub(crate) fn forget_late_paths(&mut self, key: &str) {
-        self.late.forget(key);
-    }
-
-    /// The vault locked.
-    pub(crate) fn clear_late_paths(&mut self) {
-        self.late.clear();
     }
 
     /// The user's templates, newest first, then the built-in ones.

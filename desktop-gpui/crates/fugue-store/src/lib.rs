@@ -178,6 +178,7 @@ pub use command_menu::{
 pub use command_text::{Edit as MenuEdit, MenuKind};
 pub use composer::{ComposerEvent, ComposerStore};
 pub use composer_button::{composer_buttons, ComposerButtons, PrimaryButton};
+pub use composer_files::Added;
 pub use composer_history::{matches_words, recent_prompts, History, HistoryKey};
 pub use composer_library::{ComposerLibrary, LibraryFile, LibraryStorage};
 pub use composer_model::{Action as ComposerAction, ComposerState, Handoff as ComposerHandoff, Op as ComposerOp, Target as ComposerTarget};
@@ -186,7 +187,7 @@ pub use composer_words::failure_text;
 pub use controls_model::{quota_heavy, Controls, McpWrite, Reading, SignIn, SignInLink};
 pub use demo_turn_script::DemoReader;
 pub use detail_model::{tool_default_open, tool_toggle_key, DetailCache, DetailState, MAX_DETAIL_BYTES, MAX_DETAIL_ENTRIES};
-pub use dropped_paths::{spaced_paths, LatePaths, Named};
+pub use dropped_paths::{spaced_paths, Named};
 pub use elapsed_ticker::ElapsedTicker;
 pub use env::{
     env_flag, env_switch, full_load, perf_enabled, LOAD_DIFF_LINES, LOAD_DIFF_SESSION, LOAD_QUIET_HISTORY, LOAD_STREAMING_SESSION,

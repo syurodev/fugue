@@ -630,12 +630,13 @@ prompt's own limit holds, when it is sent. The rules are `fugue-store/src/droppe
 - A path with nothing at it is left out and said. **On X11** GPUI 0.3.0 reads at most 4096 bytes of the drop list, so a
   big drop loses what is past them without a word, and a cut last path is caught only when nothing is at it: one that is
   cut where another file or folder is goes in as that. Wayland reads the whole list.
-- Nothing can be sent while the files of a gesture are being looked at, off the UI thread.
+- Nothing can be sent while the files of a gesture are being looked at, off the UI thread, for 10 seconds at most: a
+  dead mount never answers, and the composer then says so and throws a late answer away. A hung look keeps a background
+  thread until the system gives up, so at most 2 are out at once and a further gesture is refused with the same words.
 - Naming a file gives no access to it: the vendor may still ask before it reads outside the workspace.
-- A choice from the file dialog goes to the draft it was opened for, images and PDFs included; if that draft is not shown
-  any more, the paths wait in memory until a view of that window shows it (any window, once that one is closed). At most
-  16 drafts wait, 256 files each. They are dropped when the draft is sent, its session is closed or removed, the vault
-  locks or the app quits.
+- When the answer of a drop or of the file dialog comes and its composer no longer shows that draft (switched, released,
+  vault locked), no path is added and the window says how many files to add again. Images and PDFs already being checked
+  stay with their draft while it has a tray; a dialog choice answered that late adds nothing.
 
 - The host decides what is accepted (`ComposerService.CheckAttachments`, from names and sizes); a file is read only
   after that. A change of the draft's vendor asks again, and a refused file blocks Send until it is removed.

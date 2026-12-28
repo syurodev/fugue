@@ -4,7 +4,6 @@
 use gpui::Context;
 
 use super::Panes;
-use crate::composer_library::forget_late;
 use crate::composer_model::Handoff;
 use crate::store::SessionStore;
 
@@ -19,7 +18,6 @@ impl Panes {
 
     /// A session the host no longer lists keeps no files anywhere.
     pub(crate) fn forget_files(&mut self, id: &str, cx: &mut Context<SessionStore>) {
-        forget_late(vec![id.to_owned()], cx);
         for (_, handoff) in self.handoffs.iter_mut().filter(|(held, _)| held == id) {
             handoff.files = handoff.files.without_files();
         }

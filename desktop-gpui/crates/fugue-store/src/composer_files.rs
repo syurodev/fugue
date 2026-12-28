@@ -2,18 +2,41 @@
 //! panes keeps them with their own session and every view of a composer shows the same ones. The rules of one tray
 //! are in `attach_model.rs`, the reading in `attach_read.rs`.
 
+use std::future::Future;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
 
-use fugue_hostlink::{ComposerCommand, FileVerdict, RpcFailure, VendorKind, MAX_CHECK_FILES};
-use gpui::{AppContext as _, Context, PathPromptOptions, Task};
+use fugue_hostlink::{ComposerCommand, FileVerdict, RpcFailure, VendorKind};
+use gpui::{AppContext as _, Context, FutureExt as _, Global, PathPromptOptions, Task};
 
 use crate::attach_model::{Attached, Offered, ReadJob, Tray, TOO_MANY};
-use crate::attach_read::{inspect, read, Picked};
+use crate::attach_read::{read, Picked};
 use crate::composer::ComposerStore;
 use crate::composer_model::{ComposerState, Effect, Target};
-use crate::dropped_paths::{sort, Named, Sorted};
+use crate::dropped_paths::{look, Looked, Named};
 
 const DIALOG_FAILED: &str = "The file dialog could not be opened.";
+pub(crate) const NOT_LOOKED: &str = "The files could not be looked at, so they were not added. Add them again.";
+/// How long a gesture's files may take to be looked at: a dead network mount never answers.
+pub(crate) const LOOK_DEADLINE: Duration = Duration::from_secs(10);
+/// The lookups that can be out at once. A hung one keeps a thread of the background pool until the system gives up,
+/// whatever the deadline, so no more than this many are ever held.
+const MAX_LOOKING: usize = 2;
+
+/// Counts the lookups that are out: each holds a clone.
+#[derive(Default)]
+struct Looking(Arc<()>);
+impl Global for Looking {}
+
+/// What a gesture leaves for the view that made it.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Added {
+    /// The paths for the prompt.
+    pub named: Option<Named>,
+    /// Images and PDFs whose draft has no tray to take them any more.
+    pub lost: usize,
+}
 
 impl ComposerState {
     /// The tray of the shown target.
@@ -97,30 +120,48 @@ impl ComposerState {
 
 impl ComposerStore {
     /// Files the user added to the draft `key`: images and PDFs become its files, and the paths of the rest are
-    /// returned for its prompt. Nothing can be sent while they are looked at.
-    pub fn add_files_to(&mut self, key: String, picked: Vec<Picked>, cx: &mut Context<Self>) -> Task<Option<Named>> {
+    /// returned for its prompt. Nothing can be sent while they are looked at, for `LOOK_DEADLINE` at most.
+    pub fn add_files_to(&mut self, key: String, picked: Vec<Picked>, cx: &mut Context<Self>) -> Task<Added> {
         if picked.is_empty() {
-            return Task::ready(None);
+            return Task::ready(Added::default());
         }
+        self.add_looked(key, async move { look(picked) }, cx)
+    }
+
+    /// `add_files_to` with the look at the file system given.
+    pub(crate) fn add_looked(
+        &mut self,
+        key: String,
+        looking: impl Future<Output = Looked> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) -> Task<Added> {
+        let out = &cx.default_global::<Looking>().0;
+        let Some(slot) = (Arc::strong_count(out) <= MAX_LOOKING).then(|| out.clone()) else {
+            self.state.tray_mut(&key).say(NOT_LOOKED.to_owned());
+            cx.notify();
+            return Task::ready(Added::default());
+        };
         self.state.tray_mut(&key).prepare();
         cx.notify();
-        let opening = cx.background_spawn(async move {
-            let Sorted { mut chips, named, refused } = sort(picked);
-            let over = chips.len() > MAX_CHECK_FILES;
-            chips.truncate(MAX_CHECK_FILES);
-            (chips.into_iter().map(inspect).collect::<Vec<_>>(), named, refused, over)
+        // The slot is let go when the look ends, not when nobody waits for it any more.
+        let looking = cx.background_spawn(async move {
+            let _slot = slot;
+            looking.await
         });
+        let executor = cx.background_executor().clone();
         cx.spawn(async move |this, cx| {
-            let (files, named, refused, over) = opening.await;
-            this.update(cx, |store, cx| {
+            let looked = looking.with_timeout(LOOK_DEADLINE, &executor).await;
+            let Looked { files, over, named, refused } =
+                looked.unwrap_or_else(|_| Looked { refused: Some(NOT_LOOKED.to_owned()), ..Looked::default() });
+            let chips = files.len();
+            let kept = this.update(cx, |store, cx| {
                 let kept = store.state.offer(&key, files, over, refused);
                 store.state.prune_files();
                 store.check_files(cx);
                 cx.notify();
-                named.filter(|_| kept)
-            })
-            .ok()
-            .flatten()
+                kept
+            });
+            Added { named, lost: if kept.unwrap_or(false) { 0 } else { chips } }
         })
     }
 
@@ -140,12 +181,6 @@ impl ComposerStore {
                 None
             }
         })
-    }
-
-    /// Says that not all the files that waited for this draft were kept.
-    pub fn say_too_many_files(&mut self, key: &str, cx: &mut Context<Self>) {
-        self.state.tray_mut(key).say(TOO_MANY.to_owned());
-        cx.notify();
     }
 
     /// Asks the host about the shown target's files when a question is due.

@@ -1,19 +1,19 @@
-//! What adding files does to a composer's store (FUG-689): the paths it returns, what it attaches and says, and when
-//! the files waiting for a draft are dropped.
+//! What adding files does to a composer's store (FUG-689): the paths it returns, what it attaches and says, and how
+//! long it waits for the file system.
 
-use std::path::PathBuf;
+use std::future::Future;
+use std::time::Duration;
 
-use fugue_hostlink::{ComposerUpdate, Update, VaultStatus, VaultUpdate, Write, MAX_CHECK_FILES};
-use gpui::{AppContext as _, Entity, TestAppContext, WindowId};
+use fugue_hostlink::MAX_CHECK_FILES;
+use gpui::{AppContext as _, Entity, TestAppContext};
 
 use crate::attach_model::TOO_MANY;
+use crate::attach_read::tests::Scratch;
 use crate::attach_read::Picked;
 use crate::composer::ComposerStore;
-use crate::composer_library::ComposerLibrary;
+use crate::composer_files::{Added, LOOK_DEADLINE, NOT_LOOKED};
 use crate::composer_tests::open;
-use crate::dropped_paths::tests::Scratch;
-use crate::dropped_paths::Named;
-use crate::store::SessionStore;
+use crate::dropped_paths::{look, Looked};
 
 fn store(cx: &mut TestAppContext) -> Entity<ComposerStore> {
     cx.new(|_| {
@@ -23,7 +23,7 @@ fn store(cx: &mut TestAppContext) -> Entity<ComposerStore> {
     })
 }
 
-async fn add(store: &Entity<ComposerStore>, picked: Vec<Picked>, cx: &mut TestAppContext) -> Option<Named> {
+async fn add(store: &Entity<ComposerStore>, picked: Vec<Picked>, cx: &mut TestAppContext) -> Added {
     let added = store.update(cx, |s, cx| s.add_files_to("s1".into(), picked, cx));
     // What is on the way holds the send back.
     store.read_with(cx, |s, _| assert!(s.state.files_block().is_some()));
@@ -40,8 +40,8 @@ async fn paths_alone_come_back_and_attach_nothing(cx: &mut TestAppContext) {
     let (scratch, store) = (Scratch::new(), store(cx));
     let count = MAX_CHECK_FILES + 8;
     let names: Vec<String> = (0..count).map(|n| format!("{n}.txt")).collect();
-    let named = add(&store, scratch.picked(&names.iter().map(String::as_str).collect::<Vec<_>>()), cx).await.unwrap();
-    assert_eq!((named.paths.len(), named.text.lines().count()), (count, count));
+    let named = add(&store, scratch.picked(&names.iter().map(String::as_str).collect::<Vec<_>>()), cx).await.named.unwrap();
+    assert_eq!((named.count, named.text.lines().count()), (count, count));
     assert_eq!(tray(&store, cx), (0, None));
     store.read_with(cx, |s, _| assert_eq!(s.state.files_block(), None));
 }
@@ -50,57 +50,73 @@ async fn paths_alone_come_back_and_attach_nothing(cx: &mut TestAppContext) {
 async fn a_mix_attaches_the_images_and_paths_do_not_count_against_the_limit(cx: &mut TestAppContext) {
     let (scratch, store) = (Scratch::new(), store(cx));
     let names: Vec<String> = (0..10).map(|n| format!("{n}.png")).chain((0..MAX_CHECK_FILES).map(|n| format!("{n}.txt"))).collect();
-    let named = add(&store, scratch.picked(&names.iter().map(String::as_str).collect::<Vec<_>>()), cx).await.unwrap();
-    assert_eq!(named.paths.len(), MAX_CHECK_FILES);
+    let named = add(&store, scratch.picked(&names.iter().map(String::as_str).collect::<Vec<_>>()), cx).await.named.unwrap();
+    assert_eq!(named.count, MAX_CHECK_FILES);
     assert_eq!(tray(&store, cx), (10, None));
 
     let (store, more) = (self::store(cx), Scratch::new());
     let names: Vec<String> = (0..=MAX_CHECK_FILES).map(|n| format!("{n}.png")).collect();
     let none = add(&store, more.picked(&names.iter().map(String::as_str).collect::<Vec<_>>()), cx).await;
-    assert_eq!((none, tray(&store, cx)), (None, (10, Some(TOO_MANY.to_owned()))));
+    assert_eq!((none, tray(&store, cx)), (Added::default(), (10, Some(TOO_MANY.to_owned()))));
 }
 
 #[gpui::test]
 async fn a_refused_path_is_said_and_the_rest_goes_on(cx: &mut TestAppContext) {
     let (scratch, store) = (Scratch::new(), store(cx));
-    let named = add(&store, scratch.picked(&["a @b.txt", "ok.txt"]), cx).await.unwrap();
-    assert_eq!(named.paths, [scratch.0.join("ok.txt")]);
+    let named = add(&store, scratch.picked(&["a @b.txt", "ok.txt"]), cx).await.named.unwrap();
+    assert_eq!(named.text, scratch.0.join("ok.txt").display().to_string());
     let (files, notice) = tray(&store, cx);
     assert!(files == 0 && notice.unwrap().starts_with("\"a @b.txt\" was not added"));
 }
 
-fn hold(key: &str, cx: &mut TestAppContext) {
-    let library = cx.update(ComposerLibrary::global);
-    library.update(cx, |l, cx| l.hold_late_paths(key, WindowId::from(1), vec![PathBuf::from("/a")], cx));
-}
-
-fn waiting(key: &str, cx: &mut TestAppContext) -> bool {
-    let library = cx.update(ComposerLibrary::global);
-    library.update(cx, |l, _| l.take_late_paths(key, WindowId::from(1), &[WindowId::from(1)])).is_some()
-}
-
-#[gpui::test]
-fn files_waiting_for_a_draft_go_when_it_is_sent_or_closed(cx: &mut TestAppContext) {
-    let written = |op| ComposerUpdate::Written { op, session_id: "s1".into(), result: Ok(()) };
-    let sent = store(cx);
-    sent.update(cx, |s, _| s.state.submit("hello", "id").is_some());
-    hold("s1", cx);
-    hold("s2", cx);
-    sent.update(cx, |s, cx| s.apply(written(Write::Send), cx));
-    assert!(!waiting("s1", cx), "sent");
-    assert!(waiting("s2", cx), "another draft keeps its own");
-
-    let closed = store(cx);
-    hold("s1", cx);
-    closed.update(cx, |s, cx| s.apply(written(Write::Close), cx));
-    assert!(!waiting("s1", cx), "closed");
+/// A look that answers only after `seconds`, with what is there.
+fn slow(picked: Vec<Picked>, seconds: u64, cx: &TestAppContext) -> impl Future<Output = Looked> + Send + 'static {
+    let executor = cx.executor();
+    async move {
+        executor.timer(Duration::from_secs(seconds)).await;
+        look(picked)
+    }
 }
 
 #[gpui::test]
-fn a_vault_lock_drops_what_waits(cx: &mut TestAppContext) {
-    let sessions = cx.new(|cx| SessionStore::demo(Vec::new(), "", cx));
-    hold("s1", cx);
-    let status = VaultStatus { state: "locked".into(), ..Default::default() };
-    sessions.update(cx, |s, cx| s.apply(Update::Vault(VaultUpdate::Status { seq: 1, result: Ok(status) }), cx));
-    assert!(!waiting("s1", cx));
+async fn a_look_that_hangs_is_given_up_and_its_late_answer_thrown_away(cx: &mut TestAppContext) {
+    let (scratch, store) = (Scratch::new(), store(cx));
+    let looking = slow(scratch.picked(&["a.png", "b.txt"]), 60, cx);
+    let added = store.update(cx, |s, cx| s.add_looked("s1".into(), looking, cx));
+    cx.executor().advance_clock(LOOK_DEADLINE - Duration::from_secs(1));
+    store.read_with(cx, |s, _| assert!(s.state.files_block().is_some()));
+    cx.executor().advance_clock(Duration::from_secs(2));
+    store.read_with(cx, |s, _| assert_eq!(s.state.files_block(), None));
+    assert_eq!(tray(&store, cx), (0, Some(NOT_LOOKED.to_owned())));
+    cx.executor().advance_clock(Duration::from_secs(120));
+    assert_eq!(added.await, Added::default());
+    assert_eq!(tray(&store, cx), (0, Some(NOT_LOOKED.to_owned())));
+}
+
+#[gpui::test]
+async fn no_more_lookups_are_started_while_the_earlier_ones_are_out(cx: &mut TestAppContext) {
+    let (scratch, store) = (Scratch::new(), store(cx));
+    let out: Vec<_> = (0..2)
+        .map(|n| {
+            let looking = slow(scratch.picked(&["a.txt"]), 5, cx);
+            store.update(cx, |s, cx| s.add_looked(format!("other{n}"), looking, cx))
+        })
+        .collect();
+    let refused = store.update(cx, |s, cx| s.add_files_to("s1".into(), scratch.picked(&["b.txt"]), cx));
+    assert_eq!(refused.await, Added::default());
+    assert_eq!(tray(&store, cx), (0, Some(NOT_LOOKED.to_owned())));
+    cx.executor().advance_clock(Duration::from_secs(6));
+    for added in out {
+        assert!(added.await.named.is_some());
+    }
+    assert!(add(&store, scratch.picked(&["c.txt"]), cx).await.named.is_some());
+}
+
+#[gpui::test]
+async fn chips_whose_draft_has_no_tray_any_more_are_counted(cx: &mut TestAppContext) {
+    let (scratch, store) = (Scratch::new(), store(cx));
+    let added = store.update(cx, |s, cx| s.add_files_to("s1".into(), scratch.picked(&["a.png", "b.txt"]), cx));
+    store.update(cx, |s, cx| s.drop_files("s1", cx));
+    let added = added.await;
+    assert_eq!((added.lost, added.named.map(|n| n.count)), (1, Some(1)));
 }

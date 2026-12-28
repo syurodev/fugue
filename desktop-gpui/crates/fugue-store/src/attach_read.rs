@@ -228,4 +228,4 @@ pub(crate) fn scaled(media_type: &str, data: &[u8], scale: Scale) -> Option<Scal
 
 #[cfg(test)]
 #[path = "attach_read_tests.rs"]
-mod tests;
+pub(crate) mod tests;

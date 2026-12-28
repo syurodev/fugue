@@ -9,7 +9,6 @@ use std::time::Duration;
 use fugue_hostlink::{ComposerCommand, ComposerUpdate, Handle, MenuAnswer, VendorKind};
 use gpui::{Context, EventEmitter, Task};
 
-use crate::composer_library::{forget_late, gone_draft};
 use crate::composer_model::{ComposerState, Effect, Handoff, Target};
 use crate::composer_typed::TypedText;
 use crate::controls_model::Controls;
@@ -312,7 +311,6 @@ impl ComposerStore {
 
     pub fn apply(&mut self, update: ComposerUpdate, cx: &mut Context<Self>) {
         let Some(update) = Self::take_menu_answer(update, cx) else { return };
-        let gone = gone_draft(&update);
         let effect = match update {
             ComposerUpdate::Menu { .. } => Effect::default(),
             ComposerUpdate::Checked { ticket, result, .. } => self.files_checked(ticket, result, cx),
@@ -348,8 +346,6 @@ impl ComposerStore {
         }
         self.check_files(cx);
         self.keep_drafts(clear.as_ref(), sent_held.as_ref(), cx);
-        let sent = clear.iter().chain(&sent_held).map(|(key, _)| key.clone());
-        forget_late(sent.chain(gone).collect(), cx);
         if let Some((key, text)) = clear {
             cx.emit(ComposerEvent::Clear { key, text });
         }

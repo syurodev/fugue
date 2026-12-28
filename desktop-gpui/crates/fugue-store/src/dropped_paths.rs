@@ -2,15 +2,12 @@
 //! attached and what is named, how a path is written, and where it lands in the typed text. No content is read.
 
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use gpui::WindowId;
+use fugue_hostlink::MAX_CHECK_FILES;
 
-use crate::attach_read::{clean_name, hidden, media_type_of, Picked};
-
-/// The drafts that can wait for their paths at once, and the paths one can hold.
-const MAX_LATE_DRAFTS: usize = 16;
-const MAX_LATE_PATHS: usize = 256;
+use crate::attach_model::Offered;
+use crate::attach_read::{clean_name, hidden, inspect, media_type_of, Picked};
 
 /// One gesture, split.
 pub(crate) struct Sorted {
@@ -27,20 +24,34 @@ pub(crate) struct Sorted {
 pub struct Named {
     /// As they are written there, one on a line, in the order given.
     pub text: String,
-    /// The same ones, to be added again should the draft be shown nowhere now.
-    pub paths: Vec<PathBuf>,
+    pub count: usize,
+}
+
+/// One gesture, looked at: the images and PDFs opened, as many as one prompt can take.
+#[derive(Default)]
+pub(crate) struct Looked {
+    pub(crate) files: Vec<Result<Offered, String>>,
+    /// There were more.
+    pub(crate) over: bool,
+    pub(crate) named: Option<Named>,
+    pub(crate) refused: Option<String>,
+}
+
+/// Looks at the file system, so never on the UI thread.
+pub(crate) fn look(picked: Vec<Picked>) -> Looked {
+    let Sorted { mut chips, named, refused } = sort(picked);
+    let over = chips.len() > MAX_CHECK_FILES;
+    chips.truncate(MAX_CHECK_FILES);
+    Looked { files: chips.into_iter().map(inspect).collect(), over, named, refused }
 }
 
 /// Looks at the file system, so never on the UI thread.
 pub(crate) fn sort(picked: Vec<Picked>) -> Sorted {
-    let (mut chips, mut lines, mut paths, mut refused) = (Vec::new(), Vec::new(), Vec::new(), None);
+    let (mut chips, mut lines, mut refused) = (Vec::new(), Vec::new(), None);
     for picked in picked {
         match picked {
             Picked::Path(path) if !attaches(&path) => match written(&path) {
-                Ok(line) => {
-                    lines.push(line);
-                    paths.push(path);
-                }
+                Ok(line) => lines.push(line),
                 Err(why) => {
                     refused.get_or_insert(why);
                 }
@@ -48,7 +59,7 @@ pub(crate) fn sort(picked: Vec<Picked>) -> Sorted {
             chip => chips.push(chip),
         }
     }
-    let named = (!paths.is_empty()).then(|| Named { text: lines.join("\n"), paths });
+    let named = (!lines.is_empty()).then(|| Named { text: lines.join("\n"), count: lines.len() });
     Sorted { chips, named, refused }
 }
 
@@ -75,10 +86,7 @@ fn mentions(path: &str) -> bool {
 
 /// The path as it goes into the prompt, or why it cannot. It is never changed, only quoted.
 fn written(path: &Path) -> Result<String, String> {
-    let left_out = |why: &str| {
-        let name: String = file_name(path).chars().filter(|c| !hidden(*c)).collect();
-        Err(format!("\"{}\" was not added: {why}", clean_name(&name)))
-    };
+    let left_out = |why: &str| Err(format!("\"{}\" was not added: {why}", clean_name(&file_name(path))));
     let Some(text) = path.to_str() else {
         return left_out("its path is not valid UTF-8 text. Rename the file or its folder.");
     };
@@ -128,61 +136,6 @@ pub fn spaced_paths(value: &str, selection: Range<usize>, paths: &str) -> String
     format!("{lead}{paths}{trail}")
 }
 
-/// Files chosen in the dialog for a draft that the view that asked no longer shows. Only their paths are held, until a
-/// view of the window that asked shows the draft.
-#[derive(Default)]
-pub(crate) struct LateFiles(Vec<Late>);
-
-struct Late {
-    key: String,
-    window: WindowId,
-    paths: Vec<PathBuf>,
-    cut: bool,
-}
-
-/// What a view takes over.
-#[derive(Debug, PartialEq, Eq)]
-pub struct LatePaths {
-    pub paths: Vec<PathBuf>,
-    /// Some were past the bound and are gone.
-    pub cut: bool,
-}
-
-impl LateFiles {
-    pub(crate) fn hold(&mut self, key: &str, window: WindowId, paths: Vec<PathBuf>) {
-        let at = self.0.iter().position(|l| l.key == key && l.window == window).unwrap_or_else(|| {
-            if self.0.len() >= MAX_LATE_DRAFTS {
-                self.0.remove(0);
-            }
-            self.0.push(Late { key: key.to_owned(), window, paths: Vec::new(), cut: false });
-            self.0.len() - 1
-        });
-        let late = &mut self.0[at];
-        late.paths.extend(paths);
-        late.cut |= late.paths.len() > MAX_LATE_PATHS;
-        late.paths.truncate(MAX_LATE_PATHS);
-    }
-
-    /// The paths of `key` for a view in `window`: those asked for there, and those of a window that is closed.
-    pub(crate) fn take(&mut self, key: &str, window: WindowId, open: &[WindowId]) -> Option<LatePaths> {
-        let mine = |l: &Late| l.key == key && (l.window == window || !open.contains(&l.window));
-        let (taken, kept): (Vec<Late>, Vec<Late>) = std::mem::take(&mut self.0).into_iter().partition(mine);
-        self.0 = kept;
-        let cut = taken.iter().any(|l| l.cut);
-        let paths: Vec<PathBuf> = taken.into_iter().flat_map(|l| l.paths).collect();
-        (!paths.is_empty()).then_some(LatePaths { paths, cut })
-    }
-
-    /// The draft was sent, or it or its session is gone.
-    pub(crate) fn forget(&mut self, key: &str) {
-        self.0.retain(|l| l.key != key);
-    }
-
-    pub(crate) fn clear(&mut self) {
-        self.0.clear();
-    }
-}
-
 #[cfg(test)]
 #[path = "dropped_paths_tests.rs"]
-pub(crate) mod tests;
+mod tests;
