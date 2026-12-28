@@ -290,3 +290,49 @@ async fn a_queued_interrupt_is_noted_as_a_stop_before_it_is_written() {
     session.close(fugue_vendor_contract::CloseReason::UserRequest).await.unwrap();
     drop(events);
 }
+
+fn status(status: Option<&str>, more: Value) -> Value {
+    let mut frame = json!({"type": "system", "subtype": "status", "status": status, "uuid": "s-1"});
+    for (key, value) in more.as_object().into_iter().flatten() {
+        frame[key] = value.clone();
+    }
+    frame
+}
+
+/// The code and words of the newest revision of the compaction's row.
+fn compaction_row(observation: &Observation) -> Option<(String, String)> {
+    observation.updates.iter().rev().find_map(|update| match (&update.after.metadata, &update.after.content) {
+        (Some(Metadata::Notice(meta)), Some(Content::Notice(notice))) => Some((meta.code.clone(), notice.text.clone())),
+        _ => None,
+    })
+}
+
+/// The abort asked for ends what was running, a compaction too: its row closes with the first result, the turn
+/// goes on.
+#[test]
+fn the_aborted_result_closes_an_open_compaction_and_not_the_turn() {
+    let mut n = hurried();
+    feed(&mut n, &status(Some("compacting"), json!({})));
+    let seen = feed(&mut n, &json!({"type": "result", "subtype": "error_during_execution", "is_error": true}));
+    assert!(seen.turn_end.is_none(), "{seen:?}");
+    assert_eq!(compaction_row(&seen).map(|row| row.0).as_deref(), Some("compact_failed"));
+}
+
+/// A Stop of `/compact` with a message waiting, in the order of the trial: the message is cancelled, the compaction
+/// says it was aborted and the turn has a success result.
+#[test]
+fn a_stop_of_a_compaction_cancels_the_waiting_message_and_ends_the_turn_once() {
+    let mut n = super::normalizer();
+    n.begin_turn("turn-1");
+    feed(&mut n, &status(Some("compacting"), json!({})));
+    n.register_steer("turn-1", "steer-1");
+    assert!(n.note_stop("turn-1", true));
+    let dropped = feed(&mut n, &json!({"type": "command_lifecycle", "command_uuid": "steer-1", "state": "cancelled"}));
+    assert!(dropped.turn_end.is_none(), "{dropped:?}");
+    assert_eq!(dropped.steer.map(|report| report.taken), Some(None));
+    let aborted = json!({"compact_result": "failed", "compact_error": "API Error: Request was aborted."});
+    let closed = feed(&mut n, &status(None, aborted));
+    assert_eq!(compaction_row(&closed), Some(("compact_failed".to_owned(), "Compaction stopped.".to_owned())));
+    let seen = feed(&mut n, &json!({"type": "result", "subtype": "success", "is_error": false, "result": ""}));
+    assert_eq!(seen.turn_end.map(|end| end.turn_id), Some("turn-1".to_owned()));
+}

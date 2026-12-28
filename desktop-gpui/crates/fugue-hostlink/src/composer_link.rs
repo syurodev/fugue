@@ -13,7 +13,6 @@ use super::composer::{Choice, Draft, StartSpec};
 use super::composer_files::{FileCandidate, FileVerdict, Upload};
 use super::composer_menu::{MenuAnswer, MenuRead};
 use super::composer_session::SessionComposer;
-use super::error::LinkError;
 use super::session_tree::VendorKind;
 use super::worker::Updates;
 use super::Update;
@@ -148,6 +147,8 @@ mod debug;
 
 #[path = "composer_link_refused.rs"]
 mod refusals;
+pub(crate) use refusals::refusal_line;
+use refusals::refusal_text;
 pub use refusals::{refuse, refused};
 
 impl ComposerCommand {
@@ -271,19 +272,6 @@ fn next_seq() -> u64 {
 
 fn reply(updates: &Updates, update: ComposerUpdate) {
     updates.send(Update::Composer(update));
-}
-
-/// The host's own sentence for a refused write (resume, close, send, steer, queued prompt, or a change of mode, model or effort), sent just before the write's answer so the store has it when the
-/// failure is applied. Nothing is sent when the host gave none (the client then words the code).
-pub(crate) fn refusal_line<T>(updates: &Updates, session_id: &str, result: &Result<T, LinkError>) {
-    if let Some(text) = refusal_text(result) {
-        reply(updates, ComposerUpdate::Line { session_id: session_id.to_owned(), text });
-    }
-}
-
-fn refusal_text<T>(result: &Result<T, LinkError>) -> Option<String> {
-    let Err(LinkError::Refused(host)) = result else { return None };
-    host.user_message().map(str::to_owned)
 }
 
 /// Runs a command on its own task and reports its answer.

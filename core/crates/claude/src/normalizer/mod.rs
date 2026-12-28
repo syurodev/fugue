@@ -4,6 +4,7 @@
 
 mod activity;
 mod answer;
+mod compaction;
 mod control;
 mod cut_off;
 pub(crate) mod grant;

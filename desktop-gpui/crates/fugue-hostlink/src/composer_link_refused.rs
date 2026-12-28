@@ -1,7 +1,8 @@
-//! The answers a composer command gets when it cannot leave the app (FUG-413). A continuation of `composer_link.rs`.
+//! The answers a composer command gets when it cannot leave the app (FUG-413), and the sentence of a refusal by the host. A continuation of `composer_link.rs`.
 
 use super::{next_seq, reply, ComposerCommand, ComposerUpdate, Write};
 use crate::accounts::RpcFailure;
+use crate::error::LinkError;
 use crate::worker::Updates;
 
 /// The answers a command gets when it cannot leave the app: a lost connection, for each answer it would have had.
@@ -56,4 +57,17 @@ pub fn refuse(updates: &Updates, command: ComposerCommand) {
     for update in refused(&command) {
         reply(updates, update);
     }
+}
+
+/// The host's own sentence for a refused write (resume, close, send, steer, queued prompt, or a change of mode, model or effort), sent just before the write's answer so the store has it when the
+/// failure is applied. Nothing is sent when the host gave none (the client then words the code).
+pub(crate) fn refusal_line<T>(updates: &Updates, session_id: &str, result: &Result<T, LinkError>) {
+    if let Some(text) = refusal_text(result) {
+        reply(updates, ComposerUpdate::Line { session_id: session_id.to_owned(), text });
+    }
+}
+
+pub(super) fn refusal_text<T>(result: &Result<T, LinkError>) -> Option<String> {
+    let Err(LinkError::Refused(host)) = result else { return None };
+    host.user_message().map(str::to_owned)
 }

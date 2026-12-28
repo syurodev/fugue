@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_transcript::MESSAGE_NOT_DELIVERED;
-use fugue_vendor_contract::{turn_not_running, Init, Observation, SendNow, SteerReport, TurnEnd};
+use fugue_vendor_contract::{turn_not_running, Init, Observation, SendNow, SlashCommand, SteerReport, TurnEnd};
 use fugue_vendorstore::RecordedEvent;
 
 use super::composer::Check;
@@ -350,5 +350,27 @@ async fn a_stopped_turn_with_two_waiting_messages_reads_interrupted_and_neither_
         let stored = host.transcripts.records().stored_item(&session, &item).await.unwrap();
         assert_eq!((stored.turn_id.as_str(), stored.metadata.status.as_str()), ("turn-1", MESSAGE_NOT_DELIVERED));
     }
+    host.stop().await;
+}
+
+/// The turn that goes on after the aborted result is still the running one: nothing is compacted into it.
+#[tokio::test(flavor = "multi_thread")]
+async fn compact_waits_until_the_turn_that_goes_on_has_ended() {
+    let host = Host::start().await;
+    *host.vendor.commands.lock().unwrap() = vec![SlashCommand { name: "compact".to_owned(), description: String::new() }];
+    host.vendor.hurry.offered.store(true, Ordering::SeqCst);
+    let session = host.session().await;
+    host.send("send-1", &session, "hello").await.unwrap();
+    steer(&host, "steer-1", &session, "more").await;
+    let item = messages(&host, &session).await.pop().unwrap();
+    *host.vendor.hurry.answer.lock().unwrap() = Some(SendNow::Stopped);
+    press(&host, "press-1", &session, &item).await.unwrap();
+    host.vendor.emit(taken("steer-1", Some("turn-1")));
+    read(&host, &session, &item).await;
+    let state = host.service.composer_state(&Check::default(), &session, None).await.unwrap();
+    assert_eq!(state.compaction.as_option().map(|c| c.disabled_reason.as_str()), Some("Wait for the turn to finish."));
+    let message = ops::Message { session_id: session.clone(), text: "/compact".to_owned(), attachments: Vec::new() };
+    assert_eq!(host.service.compact_command("c-1", message).await.unwrap_err().code, Code::VendorSessionState);
+    assert_eq!(host.vendor.sent(), ["hello"]);
     host.stop().await;
 }

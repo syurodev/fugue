@@ -64,7 +64,7 @@ trial unless it says otherwise.
   message cancelled unstarted reads "Not delivered" and keeps its text; one the CLI replayed is in its
   conversation and reads as sent. A message pressed after the Stop is not written at all. A CLI without the
   capability is stopped as before, and answers the waiting message afterwards. A call a killed foreground
-  subagent got no result for is stored as `unknown`.
+  subagent got no result for is stored as `unknown`. An aborted result closes an open compaction's row, also when the turn goes on.
 - **`[Request interrupted by user for tool use]` is silent**, as the other echo of an interrupt. A replayed
   message in the same words is the user's own and is not dropped.
 - **The command menu has the CLI's commands before the first turn**, from the answer to `initialize`,
