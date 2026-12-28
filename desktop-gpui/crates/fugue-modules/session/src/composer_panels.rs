@@ -45,13 +45,16 @@ pub(crate) enum Kind {
     Library,
     /// The context window's use (`composer_context_panel.rs`).
     Context,
+    /// The quota windows of the vendor's account (`composer_limits.rs`).
+    Limits,
     /// The session's MCP servers and the sign-in to one (`composer_mcp_panel.rs`).
     Mcp,
     /// The "+" menu (`composer_add.rs`).
     Add,
 }
 
-pub(crate) const KINDS: [Kind; 7] = [Kind::Agent, Kind::Mode, Kind::Workspace, Kind::Library, Kind::Context, Kind::Mcp, Kind::Add];
+pub(crate) const KINDS: [Kind; 8] =
+    [Kind::Agent, Kind::Mode, Kind::Workspace, Kind::Library, Kind::Context, Kind::Limits, Kind::Mcp, Kind::Add];
 /// The panels that are a short list the arrows walk.
 const MENUS: [Kind; 3] = [Kind::Mode, Kind::Workspace, Kind::Add];
 /// The space between a chip of the lower row and its panel, and between the box and a panel over it.
@@ -65,7 +68,7 @@ const BOX_GAP: f32 = 8.0;
 fn stands(kind: Kind, chip: Bounds<Pixels>, composer: Bounds<Pixels>, width: Pixels) -> (Pixels, Pixels) {
     match kind {
         Kind::Add | Kind::Library => (composer.left(), composer.top() - px(BOX_GAP)),
-        Kind::Agent | Kind::Context => (composer.right() - width, chip.top() - px(CHIP_GAP)),
+        Kind::Agent | Kind::Context | Kind::Limits => (composer.right() - width, chip.top() - px(CHIP_GAP)),
         Kind::Mode | Kind::Workspace | Kind::Mcp => (chip.left(), chip.top() - px(CHIP_GAP)),
     }
 }
@@ -78,6 +81,7 @@ impl Kind {
             Self::Workspace => "composer-workspace-menu",
             Self::Library => "composer-library-panel",
             Self::Context => "composer-context-panel",
+            Self::Limits => "composer-limits-panel",
             Self::Mcp => "composer-mcp-panel",
             Self::Add => "composer-add-menu",
         }
@@ -86,7 +90,7 @@ impl Kind {
     pub(crate) fn width(self) -> f32 {
         match self {
             Self::Agent => AGENT_W,
-            Self::Context => 290.0,
+            Self::Context | Self::Limits => 290.0,
             Self::Mode => 310.0,
             Self::Workspace | Self::Add => 250.0,
             Self::Library => 480.0,
@@ -96,7 +100,7 @@ impl Kind {
 }
 
 pub(crate) struct Panels {
-    pops: [Popout; 7],
+    pops: [Popout; 8],
     /// The model panel's filter: a text input with no face.
     pub(crate) search: gpui::Entity<InputState>,
     pub(crate) custom: gpui::Entity<InputState>,
@@ -208,7 +212,7 @@ impl Composer {
             let plus = self.panels.pop(Kind::Add).anchor.get();
             self.panels.pop(kind).anchor.set(plus);
         }
-        if matches!(kind, Kind::Library | Kind::Context | Kind::Mcp) {
+        if matches!(kind, Kind::Library | Kind::Context | Kind::Limits | Kind::Mcp) {
             self.panels.height.reset();
         }
         if kind == Kind::Agent {
@@ -339,12 +343,13 @@ impl Composer {
                 Kind::Mode | Kind::Workspace => self.menu_panel(kind, cx),
                 Kind::Library => self.library_panel(window, cx),
                 Kind::Context => self.context_panel(cx),
+                Kind::Limits => self.limits_panel(cx),
                 Kind::Mcp => self.mcp_panel(window, cx),
                 Kind::Add => self.add_panel(cx),
             };
             // The tween is the open panel's alone: one still closing would leave its own height in it for the next.
             let height = match kind {
-                Kind::Agent | Kind::Library | Kind::Context | Kind::Mcp if self.panels.pop(kind).open => {
+                Kind::Agent | Kind::Library | Kind::Context | Kind::Limits | Kind::Mcp if self.panels.pop(kind).open => {
                     self.panels.height.value(height, window, cx)
                 }
                 _ => height,

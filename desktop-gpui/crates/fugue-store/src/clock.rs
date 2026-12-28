@@ -37,6 +37,11 @@ pub fn parse_rfc3339_ms(value: &str) -> Option<i64> {
     DateTime::parse_from_rfc3339(value).ok().map(|t| t.timestamp_millis())
 }
 
+/// The RFC 3339 form of an instant, for the demo's made-up times.
+pub(crate) fn rfc3339(epoch_ms: i64) -> String {
+    Utc.timestamp_millis_opt(epoch_ms).single().map(|t| t.to_rfc3339()).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

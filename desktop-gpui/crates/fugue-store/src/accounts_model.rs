@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fugue_hostlink::{Account, LoginProgress};
+use fugue_hostlink::{Account, LoginProgress, VendorKind};
 
 use crate::clock::parse_rfc3339_ms;
 
@@ -148,6 +148,17 @@ impl AccountsState {
     /// The accounts in host order.
     pub fn list(&self) -> impl Iterator<Item = &Account> {
         self.order.iter().filter_map(|vendor| self.accounts.get(vendor))
+    }
+
+    /// The account a session of `vendor` runs on; `None` for a vendor the host does not list.
+    pub fn of(&self, vendor: VendorKind) -> Option<&Account> {
+        let id = match vendor {
+            VendorKind::Claude => "claude",
+            VendorKind::Codex => "codex",
+            VendorKind::Agy => "agy",
+            VendorKind::Other => return None,
+        };
+        self.accounts.get(id)
     }
 
     /// How many accounts are paused or need a sign-in.

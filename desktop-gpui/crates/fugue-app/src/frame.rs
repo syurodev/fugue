@@ -168,7 +168,7 @@ impl AppFrame {
         cx.subscribe(&store, |this, _, event: &SessionsGone, cx| this.sessions_gone(&event.session_ids, cx)).detach();
         let tree = cx.new(|cx| SessionTreeView::new(store.clone(), window_state.clone(), window, cx));
         let accounts_store = store.read(cx).accounts().clone();
-        let accounts = cx.new(|cx| AccountsView::new(accounts_store, window, cx));
+        let accounts = cx.new(|cx| AccountsView::new(accounts_store.clone(), window, cx));
         let vault_store = store.read(cx).vault().clone();
         let vault_gate = cx.new(|cx| VaultGateView::new(vault_store.clone(), window, cx));
         let vault_slot = cx.new(|cx| VaultSlotView::new(vault_store, window, cx));
@@ -185,6 +185,7 @@ impl AppFrame {
         let inbox = cx.new(|cx| InboxSlotView::new(store.clone(), window, cx));
         let draft_store = window_state.read(cx).draft_composer().clone();
         let draft_composer = cx.new(|cx| Composer::new(draft_store, None, window, cx));
+        draft_composer.update(cx, |composer, cx| composer.set_accounts(accounts_store, cx));
         let preferences = store.read(cx).preferences().clone();
         let layout = window_state.read(cx).layout().clone();
         let theme_subscriptions = crate::theme::follow(&preferences, window, cx);

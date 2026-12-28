@@ -103,7 +103,7 @@ impl SessionStore {
             tree,
             host: None,
             link: LinkState::Connecting,
-            accounts: cx.new(|_| AccountsStore::new(None)),
+            accounts: cx.new(|_| AccountsStore::demo()),
             vault: cx.new(|_| VaultStore::new(None)),
             tree_behind_lock: false,
             preferences: cx.new(|_| PreferencesStore::new(None)),

@@ -9,6 +9,7 @@
 mod accounts;
 mod accounts_errors;
 mod accounts_model;
+mod age;
 mod approvals;
 mod approvals_draft;
 mod approvals_model;
@@ -100,6 +101,7 @@ mod preferences;
 mod preferences_model;
 mod presses;
 mod prompt_templates;
+mod quota;
 mod requester;
 mod room;
 mod row_motion;
@@ -157,6 +159,7 @@ pub use accounts_model::{
     LOGIN_STATE_STARTED, LOGIN_STATE_SUCCEEDED, LOGIN_STATE_TIMED_OUT, LOGIN_STATE_UNSUPPORTED, LOGIN_STATE_WAITING,
     QUOTA_STATUS_ALLOWED_WARNING, QUOTA_STATUS_REJECTED,
 };
+pub use age::{format_age, format_paused_chip, format_window_reset};
 pub use approvals::ApprovalsStore;
 pub use approvals_draft::{too_long, Draft as AnswerDraft, QuestionDraft, SecretMode};
 pub use approvals_model::{ApprovalsState, Entry as ApprovalEntry, Phase as ApprovalPhase, MOVE_GUARD};
@@ -204,6 +207,10 @@ pub use preferences::{PreferencesEvent, PreferencesStore};
 pub use preferences_model::PreferencesState;
 pub use presses::Press;
 pub use prompt_templates::{default_template_title, PromptTemplate};
+pub use quota::{
+    format_window_right_text, format_window_tooltip, fullest, group_windows, headline_windows, next_reset_ms, quota_row_label,
+    window_is_over, window_tone, BarTone,
+};
 pub use room::{Margins, Port, Room, RoomRow};
 pub use row_motion::{last_user_row, Anchor, Fade, RowEnter, Target as AnchorTarget, ENTER_MS};
 pub use rows_model::{fold_key, nested_key, Change, ItemRec, Phase as TranscriptPhase, Read as RowsRead, RowsState, Splice, TextRec};

@@ -1,7 +1,7 @@
-//! Words for times and durations on an account card, ported from `accountsHelpers.ts`: how long ago a check
+//! Words for times and durations of an account and its quota windows, ported from `accountsHelpers.ts`: how long ago a check
 //! was, how long a pause or a window reset is away, and the local `HH:MM` of an instant.
 
-use fugue_store::{parse_rfc3339_ms, Clock};
+use crate::clock::{parse_rfc3339_ms, Clock};
 
 const MINUTE_MS: i64 = 60_000;
 const HOUR_MS: i64 = 60 * MINUTE_MS;

@@ -2,7 +2,9 @@
 //! groups its windows. A row is a short label, a gauge marked at the host's team gate, the percentage or
 //! "Limit", and the reset time in its tooltip. With no windows it is a muted note, or nothing.
 
-use fugue_store::{Account, Clock, QuotaWindow};
+use fugue_store::{
+    format_window_right_text, format_window_tooltip, group_windows, quota_row_label, window_tone, Account, BarTone, Clock, QuotaWindow,
+};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context, ElementId, FontWeight, SharedString, Window};
 use gpui_component::tooltip::Tooltip;
@@ -11,26 +13,15 @@ use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{gauge, lucide, Level, Tokens, ICON_SM};
 
 use crate::chip::empty_quota_message;
-use crate::quota::{clamp_unit, format_window_right_text, format_window_tooltip, group_windows, quota_row_label, window_bar_tone, BarTone};
 use crate::vendor::vendor_display_name;
 use crate::view::AccountsView;
 use ui_kit::px;
 
-/// A bar is green below 70%, orange below 85%, red from there; a window the host warns about or rejects
-/// is never shown softer than that (ui-kit §6.5).
-fn bar_level(tone: BarTone, utilization: f64) -> Level {
-    let used = clamp_unit(utilization);
-    let by_value = if used >= 0.85 {
-        Level::Danger
-    } else if used >= 0.7 {
-        Level::Warning
-    } else {
-        Level::Success
-    };
-    match (tone, by_value) {
-        (BarTone::Danger, _) | (_, Level::Danger) => Level::Danger,
-        (BarTone::Warning, _) | (_, Level::Warning) => Level::Warning,
-        _ => Level::Success,
+fn bar_level(win: &QuotaWindow) -> Level {
+    match window_tone(win) {
+        BarTone::Danger => Level::Danger,
+        BarTone::Warning => Level::Warning,
+        BarTone::Default => Level::Success,
     }
 }
 
@@ -42,7 +33,7 @@ fn row(account: &Account, win: &QuotaWindow, clock: &Clock, cx: &App) -> AnyElem
     let tip: SharedString = format_window_tooltip(&win.resets_at, account.quota_gate, clock).into();
     let name = vendor_display_name(&account.vendor);
     let subject = if win.group.is_empty() { format!("{name} {label}") } else { format!("{name} {} {label}", win.group) };
-    let color = t.level(bar_level(window_bar_tone(&win.status), win.utilization));
+    let color = t.level(bar_level(win));
     let id: ElementId = SharedString::from(format!("quota-{}-{}", account.vendor, win.name)).into();
     h_flex()
         .id(id.clone())
