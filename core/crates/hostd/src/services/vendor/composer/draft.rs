@@ -1,5 +1,6 @@
 //! `GetDraftComposer`: what a pane with no session yet offers.
 
+use fugue_workspace::Workspace;
 use std::sync::Arc;
 
 use tokio::time::{timeout_at, Instant};
@@ -80,6 +81,11 @@ fn controls(out: &mut pb::GetDraftComposerResponse, choice: &DraftChoice, input:
     out.permission_chip = permission_chip(chip).into();
 }
 
+/// The roots a session can start in: those that are on disk.
+fn usable_roots(found: &Workspace) -> Vec<String> {
+    found.roots.iter().filter(|root| !found.missing_roots.contains(&root.name)).map(|root| root.name.clone()).collect()
+}
+
 impl VendorSessions {
     async fn roots(&self, workspace: &str) -> Result<Roots, Failed> {
         if workspace.is_empty() {
@@ -87,8 +93,16 @@ impl VendorSessions {
         }
         let read = Arc::clone(&self.workspaces).workspace(workspace.to_owned()).await;
         let found = read.map_err(|err| failure::unread(&err))?;
-        let usable = found.roots.iter().filter(|root| !found.missing_roots.contains(&root.name)).map(|root| root.name.clone()).collect();
+        let usable = usable_roots(&found);
         Ok(Roots { known: true, name: found.name, usable })
+    }
+
+    /// Why no session can start in the workspace, as the draft would say it, by what was last
+    /// read of it. Nothing is read here, so that the sidebar's tree waits for no file of a
+    /// workspace; one not read yet is left to the draft to report.
+    pub(in crate::services::vendor) fn start_blocked(&self, workspace: &str) -> Option<&'static str> {
+        let usable = usable_roots(&*self.workspaces.seen(workspace)?);
+        composer::draft_send_guard(true, &usable, usable.first().map_or("", String::as_str))
     }
 
     /// The listed models as they may leave the host: a value protected after the listing is

@@ -17,6 +17,8 @@ pub enum RowKind {
         id: String,
         name: String,
         stale: bool,
+        /// Why New session is off here, in the host's words; empty when it is not.
+        blocked: String,
     },
     Lead {
         session: TreeRow,
@@ -45,9 +47,22 @@ pub struct Row {
 }
 
 impl RowKind {
-    /// A row of a session that is closed: history, drawn quieter.
-    pub fn closed(&self) -> bool {
-        matches!(self, Self::Lead { session: row, .. } | Self::Member(row) | Self::Session(row) if row.closed)
+    /// A session that runs or asks for something now: not closed, and not merely failed.
+    pub fn at_work(&self) -> bool {
+        match self {
+            Self::Lead { session, combined, .. } => combined.at_work() || session.state.at_work(),
+            Self::Member(row) | Self::Session(row) => row.state.at_work() && !row.closed,
+            _ => false,
+        }
+    }
+
+    /// A row of a session with nothing going on; a lead's is its team's state.
+    pub fn idle(&self) -> bool {
+        match self {
+            Self::Lead { session, combined, .. } => combined.idle() && session.state.idle(),
+            Self::Member(row) | Self::Session(row) => row.state.idle(),
+            _ => false,
+        }
     }
 }
 
@@ -82,7 +97,7 @@ pub enum Nav {
 }
 
 impl TreeState {
-    /// The visible rows: every workspace, its tree with folded rows' children left out, and "Show more". While a filter is typed every row is open and a workspace with no match is left out.
+    /// The visible rows: every workspace, its tree with folded rows' children left out, with "Show more" between the newest and the older ones listed. While a filter is typed every row is open and a workspace with no match is left out.
     pub(crate) fn build_rows(&self) -> Vec<Row> {
         let force = self.force_open();
         let mut rows = Vec::new();
@@ -97,16 +112,20 @@ impl TreeState {
                 continue;
             };
             let mut body = Vec::new();
-            for node in self.listed_nodes(tree) {
+            let listed = self.listing(&ws.id, tree);
+            for node in listed.above {
                 self.push_node(&mut body, ws, node, 1);
             }
-            if tree.remaining > 0 && !force {
+            if listed.hidden > 0 && !force {
                 body.push(Row {
                     key: format!("m:{}", ws.id),
                     depth: 1,
-                    kind: RowKind::ShowMore { workspace_id: ws.id.clone(), remaining: tree.remaining },
+                    kind: RowKind::ShowMore { workspace_id: ws.id.clone(), remaining: listed.hidden },
                     expanded: None,
                 });
+            }
+            for node in listed.below {
+                self.push_node(&mut body, ws, node, 1);
             }
             if force && body.is_empty() {
                 continue;
@@ -127,7 +146,12 @@ impl TreeState {
         Row {
             key: workspace_key(&ws.id),
             depth: 0,
-            kind: RowKind::Workspace { id: ws.id.clone(), name: ws.name.clone(), stale: ws.stale },
+            kind: RowKind::Workspace {
+                id: ws.id.clone(),
+                name: ws.name.clone(),
+                stale: ws.stale,
+                blocked: ws.tree.as_ref().map(|tree| tree.new_session_blocked.clone()).unwrap_or_default(),
+            },
             expanded: Some(open),
         }
     }

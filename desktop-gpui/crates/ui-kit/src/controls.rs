@@ -19,7 +19,7 @@ use gpui_kit_assets::IconName as Lucide;
 use crate::px;
 use crate::rows::running_dot;
 use crate::state_change::{presence, SwapIcon};
-use crate::theme::{Tokens, RADIUS_CONTROL};
+use crate::theme::{Tokens, RADIUS_CONTROL, ROW_BUTTON};
 use crate::widgets::{lucide, ICON_MD, ICON_SM};
 use gpui::Entity;
 
@@ -144,6 +144,20 @@ pub fn icon_button(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
     square_button(id.into(), k, label.into(), size, cx, on_click).icon(Icon::new(name).with_size(Size::Size(px(size.icon()))))
+}
+
+/// A small ghost icon button for the end of a list row (`ROW_BUTTON`, the small icon). The caller gives the tooltip,
+/// which may say why it is off.
+pub fn row_icon_button(
+    id: impl Into<ElementId>,
+    name: Lucide,
+    label: impl Into<SharedString>,
+    cx: &App,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Button {
+    let side = px(ROW_BUTTON);
+    let button = muted_ghost(Button::new(id.into()), cx).w(side).h(side).rounded(px(RADIUS_CONTROL));
+    button.accessibility_label(label.into()).icon(Icon::new(name).with_size(Size::Size(px(ICON_SM)))).on_click(on_click)
 }
 
 /// `icon_button` that shows `from`, or `to` while `swapped`; the two cross-fade (FUG-637).

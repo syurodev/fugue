@@ -73,6 +73,7 @@ mod subagents_slot_tests;
 mod team_card;
 mod team_card_parts;
 mod transcript_view;
+mod tree_new_session;
 mod tree_row;
 mod trow;
 mod trow_actions;

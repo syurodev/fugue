@@ -31,6 +31,9 @@ pub(crate) trait SessionWorkspaces: Send + Sync {
     fn checkout(self: Arc<Self>, id: String, dir: PathBuf) -> BoxFuture<'static, Checkout>;
     /// The workspace as it is now.
     fn workspace(self: Arc<Self>, id: String) -> BoxFuture<'static, std::result::Result<Workspace, Unread>>;
+    /// The workspace as it was last read, from memory: no file is read and nothing is waited
+    /// for. `None` for one not read yet.
+    fn seen(&self, id: &str) -> Option<Arc<Workspace>>;
     /// The configured limits per account and for the machine; zero or less where none is set.
     fn session_limits(self: Arc<Self>) -> BoxFuture<'static, Result<(i64, i64)>>;
 }

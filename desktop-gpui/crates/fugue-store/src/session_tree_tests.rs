@@ -40,7 +40,7 @@ pub(crate) fn tree() -> SessionTree {
     let lead = node("l:lead", NodeKind::Lead, Some(row("lead", RowState::Running)), members);
     let lone = node("s:lone", NodeKind::Session, Some(row("lone", RowState::Ready)), vec![]);
     let closed = |id: &str| node(&format!("s:{id}"), NodeKind::Session, Some(row(id, RowState::Closed)), vec![]);
-    SessionTree { open: vec![lead, lone, closed("c1"), closed("c2")], remaining: 10, ..Default::default() }
+    SessionTree { open: vec![lead, lone, closed("c1"), closed("c2")], rows_above: 4, remaining: 10, ..Default::default() }
 }
 
 pub(crate) fn ws(id: &str, name: &str) -> Workspace {
@@ -141,7 +141,7 @@ fn workspaces_are_sorted_by_name_and_keep_their_state_across_reads() {
     s.signal(Signal::Workspaces);
     s.on_workspaces(20, Ok(vec![ws("w1", "Alpha 2")]));
     assert_eq!(s.workspaces().len(), 1, "a workspace the host no longer lists is gone");
-    assert_eq!((s.workspaces()[0].name.as_str(), s.reach_of("w1").rows), ("Alpha 2", 24));
+    assert_eq!((s.workspaces()[0].name.as_str(), s.reach_of("w1").more), ("Alpha 2", 10));
     assert!(s.workspaces()[0].tree.is_some(), "the tree is kept while the next read is on its way");
 }
 
@@ -257,7 +257,7 @@ fn the_keyboard_moves_folds_and_opens() {
 fn enter_on_show_more_reads_and_on_a_workspace_folds() {
     let mut s = loaded();
     let (open, reads) = s.activate("m:w1");
-    assert!(open.is_none() && matches!(reads.as_slice(), [Read::Tree(r)] if r.shown_rows == 24));
+    assert!(open.is_none() && matches!(reads.as_slice(), [Read::Tree(r)] if r.shown_rows == 10));
     let (open, reads) = s.activate("w:w1");
     assert!(open.is_none() && reads.is_empty());
     assert!(!keys(&s).contains(&"w1/l:lead".to_owned()), "the workspace is folded");
@@ -298,7 +298,7 @@ fn find_and_first_session_look_through_the_tree() {
     assert_eq!(s.find_session("m2").map(|(w, r)| (w.id.as_str(), r.title.as_str())), Some(("w1", "title m2")));
     assert!(s.find_session("c2").is_some());
     assert!(s.find_session("nope").is_none());
-    // The newest may be closed: the app opens on the first that is not, else on the first.
+    // The app opens on the first one at work, else on the first, which may be closed.
     let listing = |states: &[(&str, RowState)]| {
         let open = states.iter().map(|&(id, state)| node(&format!("s:{id}"), NodeKind::Session, Some(row(id, state)), vec![]));
         SessionTree { open: open.collect(), ..Default::default() }
@@ -316,6 +316,19 @@ fn find_and_first_session_look_through_the_tree() {
     assert_eq!(s.first_session(), None);
     s.on_tree(3, "b", Err(failure()));
     assert_eq!(s.first_session().as_deref(), Some("done"), "a workspace that could not be read is not waited for");
+    // A failed one asks for nothing now: it does not win over a newer idle one, only the state at work does.
+    let mut s = loaded();
+    s.on_tree(98, "w1", Ok(listing(&[("new", RowState::Ready), ("broke", RowState::Failed)])));
+    assert_eq!(s.first_session().as_deref(), Some("new"));
+    s.on_tree(99, "w1", Ok(listing(&[("new", RowState::Ready), ("asks", RowState::Waiting)])));
+    assert_eq!(s.first_session().as_deref(), Some("asks"));
+    // A workspace that never answers is waited for only until the wait is over.
+    let mut s = TreeState::default();
+    s.signal(Signal::Workspaces);
+    s.on_workspaces(1, Ok(vec![ws("a", "a"), ws("b", "b")]));
+    s.on_tree(2, "a", Ok(listing(&[("done", RowState::Closed)])));
+    s.stop_waiting();
+    assert_eq!(s.first_session().as_deref(), Some("done"));
 }
 
 #[test]

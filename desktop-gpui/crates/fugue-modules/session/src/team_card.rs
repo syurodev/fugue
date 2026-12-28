@@ -231,7 +231,7 @@ impl TeamCard {
         let rows = self.sessions.read(cx).tree().rows();
         let row = rows.iter().find(|row| row.session_id() == Some(&self.lead))?;
         let look = RowLook { selected: false, cursor: false, press: None };
-        Some(row_element(row, look, Box::new(|_, _, _| {}), Box::new(|_, _, _| {}), Box::new(|_, _, _| {}), cx))
+        Some(row_element(row, look, Box::new(|_, _, _| {}), Box::new(|_, _, _| {}), Box::new(|_, _, _| {}), None, cx))
     }
 }
 

@@ -21,6 +21,7 @@ use super::Update;
 pub enum TreeCommand {
     Workspaces,
     Tree(TreeRequest),
+    Search(TreeRequest),
     /// The pull requests of one session, for its card.
     Pulls {
         session_id: String,
@@ -76,6 +77,11 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: TreeCommand) {
                 let result = client.session_tree(request).await.map(Box::new).map_err(RpcFailure::from);
                 TreeUpdate::Tree { seq, workspace_id, result }
             }
+            TreeCommand::Search(request) => {
+                let workspace_id = request.workspace_id.clone();
+                let result = client.session_tree(request).await.map(Box::new).map_err(RpcFailure::from);
+                TreeUpdate::Search { seq, workspace_id, result }
+            }
             TreeCommand::Pulls { session_id, refresh } => {
                 let result = client.session_pulls(session_id.clone(), refresh).await.map(Box::new).map_err(RpcFailure::from);
                 TreeUpdate::Pulls { seq, session_id, result }
@@ -92,6 +98,7 @@ pub fn refuse(updates: &Updates, command: TreeCommand) {
     let update = match command {
         TreeCommand::Workspaces => TreeUpdate::Workspaces { seq, result: Err(failure()) },
         TreeCommand::Tree(request) => TreeUpdate::Tree { seq, workspace_id: request.workspace_id, result: Err(failure()) },
+        TreeCommand::Search(request) => TreeUpdate::Search { seq, workspace_id: request.workspace_id, result: Err(failure()) },
         TreeCommand::Pulls { session_id, .. } => TreeUpdate::Pulls { seq, session_id, result: Err(failure()) },
     };
     updates.send(Update::Tree(update));

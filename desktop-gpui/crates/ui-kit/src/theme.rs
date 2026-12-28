@@ -43,6 +43,12 @@ pub const GAP_TIGHT: f32 = 2.0;
 /// The height of a list row (a session in the sidebar). It is the row's own size, separate from the control scale
 /// (`CONTROL_H`, `CONTROL_H_COMPACT`): a row is not a control, and a row of two lines grows past it.
 pub const ROW_H: f32 = 32.0;
+/// The padding at each side of a list row.
+pub const ROW_PAD: f32 = 8.0;
+/// How much further in a tree row stands than the row it belongs to, where its mark does not already say so.
+pub const TREE_STEP: f32 = 8.0;
+/// The side of a button inside a list row, smaller than a control so that it does not make the row taller.
+pub const ROW_BUTTON: f32 = 24.0;
 
 /// The text scale of the frame: captions and status lines, secondary text and headings of a list, body text.
 pub const TEXT_CAPTION: f32 = 11.0;

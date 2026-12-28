@@ -34,6 +34,8 @@ pub enum Signal {
 pub enum Read {
     Workspaces,
     Tree(TreeRequest),
+    /// Quick Open's (`session_tree_search.rs`): not one of a round.
+    Search(TreeRequest),
 }
 
 /// One workspace: its name and its last tree.
@@ -80,6 +82,10 @@ pub struct TreeState {
     pub(crate) cursor: Option<String>,
     /// Enter was pressed on "Show more" and the cursor waits for the rows it brings (`session_tree_reach.rs`).
     pub(crate) follow: Option<crate::session_tree_reach::Follow>,
+    /// What Quick Open asks for (`session_tree_search.rs`).
+    pub(crate) search: crate::session_tree_search::Search,
+    /// The app waits no more for a workspace before it chooses the session to open on.
+    pub(crate) waited: bool,
     /// Moves when the cursor is put somewhere the view has to scroll to.
     pub(crate) moved: u64,
     /// Reads sent and not yet answered.
@@ -124,6 +130,8 @@ impl TreeState {
         self.dirty = false;
         self.dirty_workspaces = false;
         self.follow = None;
+        self.search_lost();
+        self.waited = false;
         self.touch();
     }
 
@@ -230,9 +238,10 @@ impl TreeState {
         out
     }
 
-    /// A new connection: nothing sent before it will answer, so the count starts again. It reads nothing: the
+    /// A new connection: nothing sent before it will answer, so the count starts again. It reads no tree: the
     /// topics send a snapshot on a new subscription, which is a signal, and a resumed one replays what was missed.
-    pub fn reconnected(&mut self) {
+    /// What Quick Open searches for is asked again.
+    pub fn reconnected(&mut self) -> Vec<Read> {
         self.pending = 0;
         self.dirty = false;
         self.dirty_workspaces = false;
@@ -240,6 +249,7 @@ impl TreeState {
         self.settling_requested = false;
         // The rows "Show more" asked for before the drop may never come.
         self.follow = None;
+        self.search_reconnected()
     }
 
     /// The request for one workspace, from the filter, the selection and how far its list reaches.
@@ -252,8 +262,8 @@ impl TreeState {
             workspace_id: ws.id.clone(),
             query: if names_it { String::new() } else { self.query.clone() },
             filtering,
-            pinned: self.pinned(),
-            shown_rows: reach.rows,
+            pinned: self.pinned_with(&reach.held),
+            shown_rows: reach.more,
             shown_floor: reach.floor,
         }
     }
@@ -294,6 +304,7 @@ impl TreeState {
             for id in ids {
                 self.read_workspace(&id, &mut out);
             }
+            out.extend(self.search_resume());
         }
         self.finish_one();
         out
@@ -304,7 +315,7 @@ impl TreeState {
     pub fn on_tree(&mut self, seq: u64, workspace_id: &str, result: Result<SessionTree, RpcFailure>) -> Vec<Read> {
         let mut out = Vec::new();
         if self.workspaces.iter().any(|w| w.id == workspace_id && seq > w.seq) {
-            let short = matches!(&result, Ok(tree) if !self.reached(workspace_id, &tree.shown_floor));
+            let short = matches!(&result, Ok(tree) if !self.reached(workspace_id, tree));
             if let Some(ws) = self.workspaces.iter_mut().find(|w| w.id == workspace_id) {
                 ws.seq = seq;
                 // A failed read leaves the last tree on screen, marked stale; the next signal reads again.
@@ -333,16 +344,6 @@ impl TreeState {
         }
         self.finish_one();
         out
-    }
-
-    /// The session the app opens on: the first listed one that is not closed. A closed one is taken only when no
-    /// workspace is waited for any more, since a later answer may list one that is not.
-    pub fn first_session(&self) -> Option<String> {
-        let rows = self.rows();
-        let open = rows.iter().find(|row| !row.kind.closed() && row.session_id().is_some());
-        let answered = self.workspaces.iter().all(|ws| ws.tree.is_some() || ws.stale);
-        let any = || rows.iter().find(|row| row.session_id().is_some()).filter(|_| answered);
-        open.or_else(any).and_then(|row| row.session_id().map(str::to_owned))
     }
 
     /// The filter text changed. A change is a signal, so typing coalesces into the round already running.

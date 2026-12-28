@@ -2,7 +2,7 @@
 //! by its identity: one that was there when the list first showed, or that comes back into view by a fold, a filter or
 //! a scroll, is not new. One fade is the transcript's (`row_motion.rs`); the items of a burst fade together.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::row_motion::{Fade, RowEnter};
 use crate::session_tree_model::TreeState;
@@ -57,14 +57,14 @@ impl Arrivals {
 }
 
 /// The arrivals of the session tree. It reads the host's trees, not the rows drawn, so unfolding or scrolling shows
-/// nothing new. A workspace's first answer, the closed sessions and anything listed while a filter is typed are
-/// history.
+/// nothing new. A workspace's first answer, the closed sessions, what "Show more" brings and anything listed while
+/// a filter is typed are history.
 #[derive(Default)]
 pub struct TreeArrivals {
     arrivals: Arrivals,
     rev: Option<u64>,
-    /// Workspaces whose sessions have been listed once.
-    loaded: HashSet<String>,
+    /// Workspaces whose sessions have been listed once, with how many each hid and the ids it listed.
+    loaded: HashMap<String, (u32, HashSet<String>)>,
     filtered: bool,
 }
 
@@ -86,19 +86,27 @@ impl TreeArrivals {
         let filtering = !tree.query().is_empty();
         let hush = std::mem::replace(&mut self.filtered, filtering) || filtering;
         let (mut fresh, mut quiet, mut closed) = (Vec::new(), Vec::new(), Vec::new());
-        let mut loaded = HashSet::new();
+        let mut loaded = HashMap::new();
         for ws in tree.workspaces() {
             fresh.push(ws.id.clone());
             let Some(listing) = &ws.tree else { continue };
-            loaded.insert(ws.id.clone());
-            let mut open = Vec::new();
-            // A closed session is history: one that "Show more" brings is known, and does not fade in.
-            listing.open.iter().for_each(|node| identities(node, &mut open, &mut closed));
-            if self.loaded.contains(&ws.id) {
-                fresh.append(&mut open);
-            } else {
-                quiet.append(&mut open);
+            // How many of the rows, from the top, can be new. A list that hides fewer than before had older ones come
+            // out: then only what stands above all that was listed is.
+            let new = match self.loaded.get(&ws.id) {
+                None => 0,
+                Some((hidden, _)) if *hidden <= listing.remaining => listing.open.len(),
+                Some((_, listed)) => listing.open.iter().position(|node| any_of(node, listed)).unwrap_or(0),
+            };
+            let mut listed = HashSet::new();
+            for (at, node) in listing.open.iter().enumerate() {
+                let (mut open, mut done) = (Vec::new(), Vec::new());
+                identities(node, &mut open, &mut done);
+                listed.extend(open.iter().chain(&done).cloned());
+                // A closed session is history.
+                closed.append(&mut done);
+                if at < new { &mut fresh } else { &mut quiet }.append(&mut open);
             }
+            loaded.insert(ws.id.clone(), (listing.remaining, listed));
         }
         if hush {
             quiet.append(&mut fresh);
@@ -121,6 +129,10 @@ impl TreeArrivals {
     pub fn fade(&self, identity: &str, reduced_motion: bool) -> Option<Fade> {
         self.arrivals.fade(identity, reduced_motion)
     }
+}
+
+fn any_of(node: &TreeNode, ids: &HashSet<String>) -> bool {
+    node.session.as_ref().is_some_and(|s| ids.contains(&s.session_id)) || node.children.iter().any(|child| any_of(child, ids))
 }
 
 /// The identity of every row a node can draw, the same ones `Row::identity` gives: the closed ones apart.

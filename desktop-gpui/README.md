@@ -144,7 +144,9 @@ It opens and closes with no animation (see Motion).
   Every action calls the handler a header button, the rail, the Arrange layout menu or a key already uses: New session,
   Split right, Close slot, Maximize/Restore slot, Layout 1-up / 2-up / 2x2, Hide/Show sidebar, Open Inbox / Accounts /
   Vault / Settings, Toggle theme, Zoom in, Zoom out, Actual size. A command the grid or the host refuses is listed greyed with its reason.
-- Quick Open lists the workspaces first, then the sessions the sidebar's tree holds (`TreeState::quick_entries`). Enter on a
+- Quick Open lists the workspaces first, then the sessions the sidebar's tree holds (`TreeState::quick_entries`). For the
+  ones behind "Show more" it asks the host with the typed text, by the filter's read and one round at a time as the
+  filter does (`session_tree_search.rs`), and adds what is not listed yet. Enter on a
   session is the sidebar's plain click; `Cmd/Ctrl+Enter` is its `Cmd/Ctrl+click` (beside the active slot), through the same
   `session_row_opened`. A workspace is unfolded in the sidebar (which opens if it was hidden), scrolled to and given the cursor.
 - Match and rank (`palette_match.rs`): the query's spaces are dropped; a text matches when the query is a subsequence of it,
@@ -156,7 +158,7 @@ It opens and closes with no animation (see Motion).
   "Showing 50 of N. Keep typing to narrow." and the list is virtualised by the Kit.
 - Vault Gate: the list is derived from the frame's own `gated` predicate and rebuilt only when its key (mode, query, facts,
   the tree's revision) changes, so streaming rows rebuild nothing. While gated, Cmd/Ctrl+P opens the Command Palette instead of
-  Quick Open (which never reads the tree, so no title, workspace name or status can reach the overlay); the Command
+  Quick Open (which neither reads the tree nor searches, so no title, workspace name or status can reach the overlay); the Command
   Palette lists only the commands that work behind the gate (Toggle theme and the three zoom commands), because every other handler refuses there.
   What a pick may do is decided from the facts at the moment of the pick (`palette_decide.rs`, tested), so a vault that
   locks while the overlay is open turns a pending pick into nothing. A picked session takes the keyboard in its slot.
@@ -954,7 +956,7 @@ What was hard or missing:
 - No `secondary-` key alias in key bindings, so cmd versus ctrl needs a `cfg!`. A bad key string panics at
   startup instead of returning an error.
 - Content alignment inside a `Button` is not configurable (it is always centred, the knob is crate-private).
-  "New session" is left-aligned in Electron, so its content is passed as a full-width child.
+  Electron's left-aligned "New session" button is an icon beside the filter here.
 - The Kit has no sidebar shell equivalent to the Electron one that matches it; its `Sidebar` is a different
   design. The sidebar, rail and slot islands are plain `div`s with Kit buttons, inputs and tags inside.
 - `Tag` padding and font size are not tunable through the API; the badges needed explicit overrides to match
@@ -1514,15 +1516,33 @@ the vault slot.
 
 The sidebar draws the host's own tree (`VendorService.ListSessionTree`, FUG-392) and orders, pages and filters
 nothing itself: workspace, then its sessions, open and closed together, newest created first (a team lead with its
-members under it). A session keeps its place when it closes (FUG-690): there is no closed group. A closed session is
-told by its status line (`closed · 2h`) and dot, and is drawn a little quieter, its title muted and its mark faded.
-The list shows the newest sessions and ends with "Show more · N" (N older ones), which adds rows at the end; Enter on
-it puts the cursor on the first new row. It reaches at least down to the oldest session that is not closed or failed in
-the last 7 days and to every pinned one (the selection and the slots), it does not shrink while the app runs, and a filter
-searches every session. A host that still folds closed sessions (the Go host, an older `fugue-hostd`) is not supported
-here: only its open sessions are shown. There are no branch rows (FUG-685): a row's card names its branch and worktree
-folder, and branch rows a host still sends have their sessions lifted out of them in the order it gave. Titles, states and status lines (`ready · 2h`) are the
-host's, and the host reads its own clock for the age, so the tree is read again at most every 60 seconds besides
+members under it). A session keeps its place when it closes (FUG-690): there is no closed group.
+
+**What a row says (FUG-692).** A session with nothing going on, ready or closed, has no dot and no word for its state:
+its second line is the age of its last activity (`2h`), and it looks like every other one, since it is resumed the same
+way. A dot and words stand for what is going on: `running` with its activity, subagents in the background, `starting`,
+`needs you`, `waiting`, and `failed`. The line keeps its height with nothing to say, so no row moves when a session
+starts or stops. A session's icon stands in the column of the workspace's chevron and its title in that of the
+workspace's folder; a lead's chevron takes the icon's place, and members stand one small step further in. To a screen
+reader a row is a tree item with its title and second line, a lead also "Team lead" and whether it is open.
+
+**What is listed (FUG-690, FUG-692).** The newest ten sessions, "Show more · N", and below that row the older ones that
+are not idle, pinned (the selection and the slots) or failed in the last 7 days, still newest first. N is exactly the
+number of hidden sessions; a press adds the ten newest hidden ones above the button (those listed below it already do
+not count), and Enter puts the cursor on the first new row. While the app runs no event removes or moves a row: the client pins what it has listed below. A filter
+searches every session by what its row says. The app opens on the first listed session at
+work (running, needs you, waiting), else the first one, once every workspace has answered; a workspace that does not
+answer is waited for 3 seconds, and the choice is then made among those that did.
+
+**New session.** One row above the list: the filter, and a square button with the New session draft beside it. A
+workspace's row has the same button at its end, for that workspace: shown on hover, with the cursor on the row and with
+the focus on it. The name uses the whole width and gives way only while the button shows. It is off, and says why, for a
+workspace with no source folder.
+
+A host that still folds closed sessions (the Go host, an older `fugue-hostd`) is not supported here: only its open
+sessions are shown. There are no branch rows (FUG-685): a row's card names its branch and worktree folder, and branch
+rows a host still sends have their sessions lifted out of them in the order it gave. Titles, states and status lines
+are the host's, and the host reads its own clock for the age, so the tree is read again at most every 60 seconds besides
 the topic signals. It replaced the flat list built from `ListSessions` (`sessions.rs`, `age.rs`, `session_list.rs`
 are gone, and so is the `ListSessions` allowlist row: nothing calls it).
 
@@ -1542,22 +1562,24 @@ are gone, and so is the `ListSessions` allowlist row: nothing calls it).
   - Ordering: each read takes a call number in the link (as the vault does); an answer is applied only when it is
     newer than the newest applied for the same target (the workspace list, or one workspace's tree). A failure also
     takes its number, so an older success cannot cover it, and it leaves the last tree on screen.
-  - Selection is the session id, sent to the host as `pinned_session_ids` with the sessions shown in slots, so the
-    list reaches down to it. A selection that is not listed reads the workspaces.
-  - How far a list reaches (`session_tree_reach.rs`) is client state sent with every read: the rows "Show more" asked
-    for and the host's floor (`shown_floor`). It outlives a lost host. An answer that reaches less far than what is
-    shown was asked for before the list grew, and is read again instead of being applied.
+  - Selection is the session id, sent to the host as `pinned_session_ids` with the sessions shown in slots, so it is
+    listed however old. A selection that is not listed reads the workspaces.
+  - How far a list reaches (`session_tree_reach.rs`) is client state sent with every read: what "Show more" asked for
+    until an answer brings it, the host's floor (`shown_floor`) and the ids listed below it, pinned with the selection
+    (at most 256: the selection and slots, then the newest). It outlives a lost host, not the app. An answer that would
+    take rows away (asked for before the list grew, or lacking a row below) is read again; a row below the next answer
+    lacks too is gone.
   - Folding a workspace or team lead is client state by node key (the key is stable across reads, so a read
     does not unfold it). While a filter is typed the host's tree is shown fully open and no row can be folded.
 - View (`session_tree_view.rs`, `tree_row.rs`): one flat row list from `TreeState::rows`, drawn in a scroll column
-  (the same approach as before: the list is a few dozen rows until "Show more" or a filter asks for more). Keyboard, while the
+  (the same approach as before: the list is a few dozen rows until "Show more" or a filter asks for more). Keyboard,
+  Tab goes from the filter to New session, the list and the workspaces' buttons. While the
   list has focus: up and down move a ringed cursor, left folds or goes to the parent, right unfolds or goes to the
   first child, Home and End jump, Enter opens a session, folds a workspace or, on "Show more", adds a page. The cursor is kept by
   row key, so a read does not move it.
 - Not built, left as `TODO(FUG-406)` in `session_tree_view.rs`: the workspace menu, rename and the memory badge.
 - Differences from Electron: no Cmd/Ctrl-click to open in a new slot (the app has one session slot), no tooltips,
-  no ARIA tree roles (GPUI has no accessibility tree yet), the filter is sent to the host rather than matched in the
-  renderer.
+  the filter is sent to the host rather than matched in the renderer.
 
 ## Session transcript (FUG-409)
 

@@ -8,6 +8,7 @@
 //!
 //! TODO(FUG-406): the workspace menu, rename and the memory badge of `Sidebar.tsx` are not here yet.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use fugue_store::{LinkState, Nav, Row, RowKind, SessionStore, TreeArrivals, WindowState, ENTER_MS, LOADING_NOTE};
@@ -20,7 +21,8 @@ use gpui_component::v_flex;
 
 use crate::pull_card::PullCard;
 use crate::team_card::TeamCard;
-use crate::tree_row::{row_element, RowLook};
+use crate::tree_new_session::{self, Buttons};
+use crate::tree_row::{row_element, OnHover, RowLook};
 use gpui_component::Theme;
 use ui_kit::{after_layout, appear, button, delayed, px, waiting_rows, ButtonKind, ControlSize, Tokens, TEXT_SM};
 
@@ -68,6 +70,10 @@ pub struct SessionTreeView {
     /// Which rows arrived while the tree was on screen, and so fade in (FUG-574).
     arrivals: TreeArrivals,
     card: Entity<TeamCard>,
+    /// The focus of each workspace row's New session, by the row's key.
+    new_buttons: HashMap<String, FocusHandle>,
+    /// The workspace row under the pointer, which shows its button (`tree_new_session.rs`).
+    pub(crate) hovered: Option<String>,
     /// The card of a session's row, under the pointer or from Space (FUG-685).
     pulls: Entity<PullCard>,
 }
@@ -97,7 +103,7 @@ impl SessionTreeView {
             }
         })
         .detach();
-        let focus = cx.focus_handle();
+        let focus = cx.focus_handle().tab_stop(true);
         let card = cx.new(|cx| TeamCard::rows(store.clone(), window.clone(), focus.clone(), os_window, cx));
         let key = window.read(cx).key();
         let pulls = cx.new(|cx| PullCard::new(store.clone(), key, card.clone(), focus.clone(), os_window, cx));
@@ -112,6 +118,8 @@ impl SessionTreeView {
             unmeasured: false,
             arrivals: TreeArrivals::default(),
             card,
+            new_buttons: HashMap::new(),
+            hovered: None,
             pulls,
         };
         view.sync_list(cx);
@@ -151,7 +159,8 @@ impl SessionTreeView {
 
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
-        if keystroke.modifiers.modified() {
+        // A button inside a row has its own keys.
+        if keystroke.modifiers.modified() || !self.focus.is_focused(window) {
             return;
         }
         if keystroke.key == "space" {
@@ -231,6 +240,11 @@ impl SessionTreeView {
 impl Render for SessionTreeView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_list(cx);
+        for row in self.store.read(cx).tree().rows().iter().filter(|row| matches!(row.kind, RowKind::Workspace { .. })) {
+            if !self.new_buttons.contains_key(&row.key) {
+                self.new_buttons.insert(row.key.clone(), cx.focus_handle());
+            }
+        }
         let focused = self.focus.is_focused(window);
         if std::mem::take(&mut self.unmeasured) {
             // A row not yet measured has no height to the list, so the first reveal stops short of it. This draw measures.
@@ -263,6 +277,7 @@ impl Render for SessionTreeView {
         let window_weak = self.window.downgrade();
         let focus = self.focus.clone();
         let tree_view = cx.entity().downgrade();
+        let buttons = Buttons { focus: self.new_buttons.clone(), hovered: self.hovered.clone(), window: window_weak.clone() };
         let list_el = list(self.list.clone(), move |ix, window, cx| {
             // How far a row that just arrived has faded, read before the store is borrowed.
             let fade = tree_view.upgrade().and_then(|view| {
@@ -312,12 +327,16 @@ impl Render for SessionTreeView {
                         let chevron_key = chevron_key.clone();
                         chevron_store.update(cx, |store, cx| store.tree_toggle(&chevron_key, cx)).ok();
                     });
-                    let on_hover = Box::new(move |over: &bool, window: &mut Window, cx: &mut App| {
-                        let Some(session) = &session else { return };
-                        let at = row_bounds(&hover_list, ix, hover_count);
-                        pulls.update(cx, |card, cx| card.hover_row(session, *over, at, window, cx)).ok();
-                    });
-                    let el = row_element(row, look, on_row, on_chevron, on_hover, cx);
+                    let action = tree_new_session::of_row(row, &buttons, look.cursor, window, cx);
+                    let on_hover: OnHover = match (&session, &action) {
+                        (None, Some(_)) => tree_new_session::hover(tree_view.clone(), row.key.clone()),
+                        _ => Box::new(move |over, window, cx| {
+                            let Some(session) = &session else { return };
+                            let at = row_bounds(&hover_list, ix, hover_count);
+                            pulls.update(cx, |card, cx| card.hover_row(session, *over, at, window, cx)).ok();
+                        }),
+                    };
+                    let el = row_element(row, look, on_row, on_chevron, on_hover, action, cx);
                     let el = match &row.kind {
                         RowKind::Note(LOADING_NOTE) => delayed(SharedString::from(row.key.clone()), div().child(el)).into_any_element(),
                         _ => el,

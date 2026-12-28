@@ -62,8 +62,8 @@ pub use composer::{
 };
 pub use context_menu::{is_menu_key, ContextMenu};
 pub use controls::{
-    button, checkbox, icon_button, jump_to_latest, labeled_icon_button, over_rows, search_input, select, swap_icon_button, switch,
-    text_input, textarea, ButtonKind, ControlSize, CONTROL_H, CONTROL_H_COMPACT,
+    button, checkbox, icon_button, jump_to_latest, labeled_icon_button, over_rows, row_icon_button, search_input, select, swap_icon_button,
+    switch, text_input, textarea, ButtonKind, ControlSize, CONTROL_H, CONTROL_H_COMPACT,
 };
 pub use dialog::{open_dialog, DialogSpec};
 pub use dialog_rules::hidden as is_hidden_char;
@@ -102,7 +102,8 @@ pub use tabs::{SegmentedTabs, TabItem, ToolbarTabs, TOOLBAR_TAB_MIN_H};
 pub use text_lines::wrapped_lines;
 pub use theme::{
     apply, Level, Tokens, Tone, GAP_TIGHT, H_SCROLL_BAR_H, RADIUS_CARD, RADIUS_CONTROL, RADIUS_ISLAND, RADIUS_MD, RADIUS_PANEL, RADIUS_ROW,
-    RADIUS_SM, ROW_H, SCROLL_MAX_LIST, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_CAPTION, TEXT_COUNT, TEXT_DISPLAY, TEXT_SM,
+    RADIUS_SM, ROW_BUTTON, ROW_H, ROW_PAD, SCROLL_MAX_LIST, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_CAPTION, TEXT_COUNT, TEXT_DISPLAY, TEXT_SM,
+    TREE_STEP,
 };
 pub use timing::{Follow, Opening};
 pub use travel::{Travel, TravelAt};

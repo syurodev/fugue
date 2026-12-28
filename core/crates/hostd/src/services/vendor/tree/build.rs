@@ -4,14 +4,16 @@ use std::collections::HashSet;
 
 use fugue_proto::generated::fugue::vendors::v1 as pb;
 
-use super::rows::Row;
+use super::rows::{Row, Status};
 
 /// How many sessions a list shows before anything asks for more.
-pub(super) const PAGE: usize = 20;
+pub(super) const PAGE: usize = 10;
 
 pub(super) struct Tree {
     pub(super) open: Vec<pb::SessionTreeNode>,
-    /// The sessions behind "Show more".
+    /// How many of `open` stand above "Show more"; the rest are older ones listed below it.
+    pub(super) rows_above: u32,
+    /// The sessions behind "Show more", those between the rows below it included.
     pub(super) remaining: u32,
     /// What a client sends back so that its list does not shrink; empty while a filter is typed.
     pub(super) shown_floor: String,
@@ -28,12 +30,13 @@ fn matches(row: &Row, query: &str) -> bool {
         Some(pb::Vendor::VENDOR_AGY) => "agy",
         _ => "",
     };
-    // The words the row shows: a closed one says so, and "failed" when its close wants a look.
-    let (state, failure) = match row.wire.closed {
-        true => ("closed", if row.wire.closed_by_error { "failed" } else { "" }),
-        false => (row.status.word(), ""),
+    // The words the row shows, without the age: an idle one shows none.
+    let said = match row.status {
+        _ if row.wire.closed_by_error => "failed",
+        Status::Ready => "",
+        _ => &row.wire.status_line,
     };
-    let fields = [row.wire.title.as_str(), &row.wire.branch, vendor, &row.wire.model, state, failure];
+    let fields = [row.wire.title.as_str(), &row.wire.branch, vendor, &row.wire.model, said];
     fields.iter().any(|field| field.to_lowercase().contains(query))
 }
 
@@ -48,37 +51,49 @@ fn leaf(row: Row) -> pb::SessionTreeNode {
     }
 }
 
-/// How many of `rows`, from the newest, the list shows: a page or what the client asks for, and in
-/// any case down to the oldest session that is not closed, failed lately, pinned, or at or above
-/// the client's floor.
-fn reach(rows: &[Row], request: &pb::ListSessionTreeRequest) -> usize {
-    let pinned: HashSet<&str> = request.pinned_session_ids.iter().map(String::as_str).collect();
+/// How many of `rows`, from the newest, stand above "Show more": a page, never less than down to
+/// the client's floor, so a new session does not push one behind it, and then as far as the
+/// `shown_rows` hidden sessions "Show more" asks for. One listed below does not count towards them,
+/// so that every press shows something new.
+fn above(rows: &[Row], request: &pb::ListSessionTreeRequest, listed_anyway: impl Fn(&Row) -> bool) -> usize {
     let floor = request.shown_floor.as_str();
-    let held = |row: &Row| {
-        !row.wire.closed
-            || row.failed_lately
-            || pinned.contains(row.wire.session_id.as_str())
-            || (!floor.is_empty() && row.cursor.as_str() >= floor)
-    };
-    let asked = usize::try_from(request.shown_rows).unwrap_or(usize::MAX).max(PAGE);
-    rows.iter().rposition(held).map_or(0, |at| at + 1).max(asked).min(rows.len())
+    let reached = if floor.is_empty() { 0 } else { rows.partition_point(|row| row.cursor.as_str() >= floor) };
+    let mut above = PAGE.max(reached).min(rows.len());
+    let mut more = request.shown_rows;
+    while more > 0 && above < rows.len() {
+        if !listed_anyway(&rows[above]) {
+            more -= 1;
+        }
+        above += 1;
+    }
+    above
 }
 
 /// One list, open and closed sessions together in the order of `rows`: a session keeps its place
 /// when it closes. A filter lists every match; without one the list is the newest sessions as far
-/// as [`reach`] says.
+/// as [`above`] says and, below "Show more", the older ones that are not idle, pinned or failed
+/// lately. A client pins what it has listed there, so nothing leaves while it runs.
 pub(super) fn tree(mut rows: Vec<Row>, request: &pb::ListSessionTreeRequest) -> Tree {
     let query = request.query.trim().to_lowercase();
     if request.filtering || !query.is_empty() {
         rows.retain(|row| query.is_empty() || matches(row, &query));
-        return Tree { open: rows.into_iter().map(leaf).collect(), remaining: 0, shown_floor: String::new() };
+        let open = rows.into_iter().map(leaf).collect();
+        return Tree { open, rows_above: 0, remaining: 0, shown_floor: String::new() };
     }
-    let shown = reach(&rows, request);
-    let remaining = count(rows.len() - shown);
-    rows.truncate(shown);
-    // The older of the two: a floor whose session is gone stays where it was.
-    let last = rows.last().map(|row| row.cursor.as_str());
+    let pinned: HashSet<&str> = request.pinned_session_ids.iter().map(String::as_str).collect();
+    // What stands below "Show more" however old it is.
+    let listed_anyway = |row: &Row| row.status != Status::Ready || row.failed_lately || pinned.contains(row.wire.session_id.as_str());
+    let above = above(&rows, request, listed_anyway);
+    // The older of the two: a floor whose session is gone stays where it was. Never from a row below.
+    let last = rows[..above].last().map(|row| row.cursor.as_str());
     let asked = Some(request.shown_floor.as_str()).filter(|floor| !floor.is_empty());
     let shown_floor = [last, asked].into_iter().flatten().min().unwrap_or_default().to_owned();
-    Tree { open: rows.into_iter().map(leaf).collect(), remaining, shown_floor }
+    let all = rows.len();
+    let mut at = 0;
+    rows.retain(|row| {
+        at += 1;
+        at <= above || listed_anyway(row)
+    });
+    let remaining = count(all - rows.len());
+    Tree { open: rows.into_iter().map(leaf).collect(), rows_above: count(above), remaining, shown_floor }
 }

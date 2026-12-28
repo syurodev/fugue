@@ -9,7 +9,7 @@ use fugue_proto::generated::fugue::vendors::v1 as pb;
 use super::*;
 use crate::services::vendor::PendingRequests;
 
-struct Nothing;
+pub(super) struct Nothing;
 
 impl PendingRequests for Nothing {
     fn pending(&self) -> (Vec<String>, u64) {

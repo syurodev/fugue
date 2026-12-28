@@ -1,6 +1,6 @@
 //! The sidebar's selection and the sessions shown in slots (FUG-435). The selection is the highlighted row, the session
-//! of the active Session slot. Every shown session is pinned in each tree read, so the host's pages reach down to
-//! it while no filter is typed; a filter hides rows whatever is pinned, so the title and workspace name of each
+//! of the active Session slot. Every shown session is pinned in each tree read, so the host lists it while no filter
+//! is typed, below "Show more" when it is older than the list reaches; a filter hides rows whatever is pinned, so the title and workspace name of each
 //! shown session are remembered while it is listed, and a slot uses them when its row is not. A shown session the host
 //! stops listing is noticed, so its slot can fall back to its placeholder.
 
@@ -24,9 +24,15 @@ pub(crate) struct Shown {
 
 impl TreeState {
     /// Opens a session: it is the selection from now on and is reported as pinned. One that is not listed is read
-    /// for, because the host lists down to a pinned session.
+    /// for, because the host lists a pinned session.
     pub fn select(&mut self, id: &str) -> Vec<Read> {
         self.selected = Some(id.to_owned());
+        if self.offline {
+            // What a filter found below stays listed, as it does with a host.
+            if let Some(ws) = self.find_session(id).map(|(ws, _)| ws.id.clone()) {
+                self.reach.entry(ws).or_default().held.push(id.to_owned());
+            }
+        }
         self.touch();
         if self.find_session(id).is_some() {
             Vec::new()
@@ -88,6 +94,13 @@ impl TreeState {
             ids.push(id.clone());
         }
         ids
+    }
+
+    /// The pins of one workspace's read: what is listed below "Show more", oldest first, then the slots and the
+    /// selection, so that the host's limit, which keeps the end, drops the oldest listed ones first.
+    pub(crate) fn pinned_with(&self, held: &[String]) -> Vec<String> {
+        let shown = self.pinned();
+        held.iter().rev().filter(|id| !shown.contains(id)).cloned().chain(shown.iter().cloned()).collect()
     }
 
     /// True when what is listed is the whole truth: no filter, no read in flight or waiting, every workspace read and

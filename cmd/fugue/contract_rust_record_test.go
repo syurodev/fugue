@@ -573,13 +573,19 @@ func answer(t *testing.T, m proto.Message) map[string]any {
 }
 
 // unpaged is a tree without the fields of fugue-hostd's paging (docs/ports.md, FUG-690), which the
-// Go host has not. No case compares a tree with a closed session: the hosts differ there on purpose.
+// Go host has not, and without the words of an idle row, which only the Go host says (FUG-692). No
+// case compares a tree with a closed session: the hosts differ there on purpose.
 func unpaged(tree *vendorsv1.ListSessionTreeResponse) *vendorsv1.ListSessionTreeResponse {
 	out, ok := proto.Clone(tree).(*vendorsv1.ListSessionTreeResponse)
 	if !ok {
 		return tree
 	}
-	out.Remaining, out.ShownFloor = 0, ""
+	out.Remaining, out.ShownFloor, out.RowsAbove, out.NewSessionBlocked = 0, "", 0, ""
+	for _, node := range out.GetOpen() {
+		if row := node.GetSession(); row.GetRowState() == vendorsv1.SessionRowState_SESSION_ROW_STATE_READY {
+			row.StatusLine, row.StatusDetail = "", ""
+		}
+	}
 	return out
 }
 

@@ -167,6 +167,7 @@ pub(crate) struct VendorSessions {
     listings: Listings,
     /// The command lists a draft pane shows before it has a session.
     seen: composer::Seen,
+    rereads: tree::Rereads,
     topic: OnceLock<Arc<SessionsTopic>>,
 }
 
@@ -213,6 +214,7 @@ impl VendorSessions {
             activity: Arc::default(),
             listings: Listings::default(),
             seen: composer::Seen::default(),
+            rereads: tree::Rereads::default(),
             topic: OnceLock::new(),
         });
         service.recover().await?;

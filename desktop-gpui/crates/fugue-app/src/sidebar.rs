@@ -1,13 +1,13 @@
-//! Sidebar island: the content of the selected rail section. Sessions is a header, new-session button, filter field
-//! and the session tree (the tree is the session module's view); the other sections come with their modules. Mirrors
+//! Sidebar island: the content of the selected rail section. Sessions is a header, the filter field with the
+//! new-session button beside it, and the session tree (the tree is the session module's view); the other sections come with their modules. Mirrors
 //! `desktop/src/renderer/frame/Sidebar.tsx` and the Kit's `SidebarShell`.
 
 use fugue_store::{SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN};
 use gpui::prelude::*;
-use gpui::{div, Context, Div, DragMoveEvent, FontWeight, IntoElement, Pixels, Stateful, Window};
+use gpui::{div, ClickEvent, Context, Div, DragMoveEvent, FontWeight, IntoElement, Pixels, Stateful, Window};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{button, icon_button, island, lucide, no_click, search_input, ButtonKind, ControlSize, Tokens, ICON_SM};
+use ui_kit::{icon_button, island, no_click, search_input, ButtonKind, ControlSize, Tokens};
 
 use crate::frame::AppFrame;
 use crate::grid_view::{gutter_bar, NoGhost, GAP};
@@ -93,21 +93,24 @@ impl AppFrame {
                     .disabled(true),
             );
 
-        let toolbar = v_flex()
+        // The filter takes what is left; New session is a square of its height beside it.
+        let new_session = cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| this.new_session(cx));
+        let toolbar = h_flex()
             .flex_shrink_0()
             .gap_2()
             .px_3()
             .pt_3()
             .pb_2()
-            .child(
-                // The Kit centres a button's content and keeps the knob private, so the content is
-                // passed as a full-width child to get the Electron start alignment.
-                button("new-session", "New session", ButtonKind::Secondary, ControlSize::Compact)
-                    .w_full()
-                    .icon(lucide(Lucide::Plus, ICON_SM, cx))
-                    .on_click(cx.listener(|this, _, _, cx| this.new_session(cx))),
-            )
-            .child(search_input(&self.filter, ControlSize::Compact, cx));
+            .child(div().flex_1().min_w_0().child(search_input(&self.filter, ControlSize::Compact, cx)))
+            .child(icon_button(
+                "new-session",
+                ButtonKind::Secondary,
+                Lucide::SquarePen,
+                "New session",
+                ControlSize::Compact,
+                cx,
+                new_session,
+            ));
 
         let content = v_flex().size_full().min_h_0().child(header).child(toolbar).child(self.tree.clone());
         island(cx)
