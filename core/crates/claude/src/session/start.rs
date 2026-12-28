@@ -102,6 +102,12 @@ impl ClaudeSession {
         Arc::clone(&self.shared.answer_written)
     }
 
+    /// Held by a test, keeps every line from being written.
+    #[cfg(test)]
+    pub(crate) fn writer_held(&self) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(&self.shared.write)
+    }
+
     /// Whether the CLI's answer to the interrupt of a stop was seen.
     #[cfg(test)]
     pub(crate) fn stop_answered(&self) -> bool {

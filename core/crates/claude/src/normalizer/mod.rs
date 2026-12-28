@@ -120,8 +120,7 @@ pub struct Normalizer {
     inbound: inbound::Inbound,
     auth_failed: bool,
     plan_exhausted: bool,
-    /// The turn the CLI said it aborted for a waiting message, until its result.
-    send_now_stopped: String,
+    send_now: send_now::Mark,
 }
 
 impl Normalizer {
@@ -165,7 +164,7 @@ impl Normalizer {
             inbound: inbound::Inbound::default(),
             auth_failed: false,
             plan_exhausted: false,
-            send_now_stopped: String::new(),
+            send_now: send_now::Mark::default(),
         }
     }
 

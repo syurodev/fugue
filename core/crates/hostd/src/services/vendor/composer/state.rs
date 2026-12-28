@@ -19,7 +19,7 @@ const MAX_AGENTS_WORDED: u64 = 99;
 const TASK_BACKGROUND_LABEL: &str = "Background";
 const TASK_STOP_LABEL: &str = "Stop";
 const SEND_NOW_LABEL: &str = "Send now";
-const SEND_NOW_TOOLTIP: &str = "Claude takes your waiting messages now. What is running moves to the background or stops.";
+const SEND_NOW_TOOLTIP: &str = "Claude stops what it is doing and takes your waiting messages now. A running command may be cut off.";
 
 /// The vendor's word for what a running turn does, for the line at its tail.
 fn activity_label(activity: &str) -> String {

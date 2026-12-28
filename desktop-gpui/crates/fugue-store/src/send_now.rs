@@ -8,7 +8,7 @@ use fugue_hostlink::{Command, ComposerCommand, RpcFailure};
 use gpui::Context;
 
 use crate::composer_model::{ComposerState, Effect};
-use crate::composer_words::without_message;
+use crate::composer_words::{SEND_NOW_FAILED, SEND_NOW_SAID, SEND_NOW_UNANSWERED};
 use crate::rows_model::RowsState;
 use crate::transcript::{now_ms, Transcript};
 
@@ -125,13 +125,28 @@ impl Transcript {
 
 impl ComposerState {
     /// A Send now answered. A refusal shows where the composer shows a refused control, with the host's sentence
-    /// (`ComposerUpdate::Line`) when it sent one. It is no write of the composer: nothing in flight is touched.
+    /// (`ComposerUpdate::Line`) when it sent one, and otherwise with words that say the message still waits. It is no
+    /// write of the composer: nothing in flight is touched, the line of a refused write included.
     pub(crate) fn on_hurried(&mut self, session_id: &str, result: Result<(), RpcFailure>) -> Effect {
+        let ours =
+            |error: &Option<(String, String)>| error.as_ref().is_some_and(|(key, code)| key == session_id && code.starts_with("send_now."));
+        let Err(failure) = result else {
+            if ours(&self.error) {
+                self.error = None;
+                self.said = None;
+            }
+            return Effect::default();
+        };
         let line = self.pending_line.take().filter(|(key, _)| key == session_id);
-        if let Err(failure) = result {
-            self.said = line;
-            self.error = Some((session_id.to_owned(), without_message(&failure.code).to_owned()));
-        }
+        let code = match failure.code.as_str() {
+            // The session is gone, and the message with it.
+            "vendor.session_not_found" => failure.code.as_str(),
+            _ if line.is_some() => SEND_NOW_SAID,
+            "deadline_exceeded" | "unavailable" | "host.unavailable" => SEND_NOW_UNANSWERED,
+            _ => SEND_NOW_FAILED,
+        };
+        self.said = line;
+        self.error = Some((session_id.to_owned(), code.to_owned()));
         Effect::default()
     }
 }

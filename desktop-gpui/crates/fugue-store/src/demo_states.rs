@@ -89,7 +89,7 @@ impl Transcript {
     pub(crate) fn demo_states(session_id: &str, cx: &mut Context<Self>) -> Self {
         let mut this = Self::demo_pictures(cx);
         this.seed(session_id, window(), cx);
-        let tooltip = "Claude takes your waiting messages now. What is running moves to the background or stops.";
+        let tooltip = "Claude stops what it is doing and takes your waiting messages now. A running command may be cut off.";
         this.set_send_now(SendNowWords { label: "Send now".into(), tooltip: tooltip.into() }, cx);
         this
     }

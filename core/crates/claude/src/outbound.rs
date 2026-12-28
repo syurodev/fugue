@@ -46,7 +46,7 @@ pub enum ControlRequest<'a> {
         cancel_queued: bool,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         send_now: bool,
-        /// The one waiting message `send_now` means; without it, every one.
+        /// The waiting message `send_now` names. The CLI (2.1.358) takes every waiting one all the same.
         #[serde(skip_serializing_if = "Option::is_none")]
         message_uuid: Option<&'a str>,
     },

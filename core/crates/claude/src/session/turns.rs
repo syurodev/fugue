@@ -115,6 +115,8 @@ async fn interrupt(shared: Arc<Shared>, turn: TurnRef) -> Result<(), Error> {
     let deadline = Instant::now() + INTERRUPT_TIMEOUT;
     let Ok(one) = tokio::time::timeout_at(deadline, shared.write.lock()).await else { return Err(escalate(&shared).await) };
     let done = shared.running(&turn)?;
+    // Nothing goes on in a turn the user asked to stop, also when the CLI took a waiting message for it.
+    lock(&shared.normalizer).note_stop(&turn.id);
     let written = tokio::time::timeout_at(deadline, shared.process.write_line(&line)).await;
     drop(one);
     match written {

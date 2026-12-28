@@ -73,16 +73,31 @@ fn a_refusal_shows_with_the_hosts_sentence_and_leaves_the_composer_free() {
     let mut composer = open("running", "");
     composer.on_line("s1", "Claude did not accept the request.".into());
     composer.on_hurried("s1", Err(failure("vendor.session_state")));
-    assert_eq!(composer.error(), Some("vendor.session_state"));
-    assert_eq!(composer.said.as_ref().map(|(_, said)| said.as_str()), Some("Claude did not accept the request."));
+    assert_eq!(composer.failure_line(None), Some("Claude did not accept the request."));
     assert!(!composer.busy());
+    // A press that goes through takes the words of the one before with it.
+    composer.on_hurried("s1", Ok(()));
+    assert_eq!(composer.failure_line(None), None);
+}
+
+#[test]
+fn a_failure_without_a_sentence_says_that_the_message_still_waits() {
+    for code in ["vendor.unsupported", "vendor.turn_not_active", "rate_limited", "deadline_exceeded", "unavailable", "internal"] {
+        let mut composer = open("running", "");
+        composer.on_hurried("s1", Err(failure(code)));
+        let line = composer.failure_line(None).unwrap_or_default();
+        assert!(line.contains("still waits") && !line.to_lowercase().contains("send again"), "{code}: {line}");
+    }
 }
 
 #[test]
 fn an_accepted_press_says_nothing() {
     let mut composer = open("running", "");
+    // The line of a write whose refusal is still to come is not this call's to take.
+    composer.on_line("s1", "Restart the Fugue host.".into());
     composer.on_hurried("s1", Ok(()));
     assert_eq!(composer.error(), None);
+    assert!(composer.pending_line.is_some());
 }
 
 #[test]

@@ -8,12 +8,13 @@ use std::time::Duration;
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
 use fugue_vendor_contract::{
-    effort_switch_unsupported, invalid_effort, invalid_mode, ContextUsage, Controls, InterruptReceipt, McpAuth, McpServerStatus, SendNow,
-    TurnRef, EFFORT_LEVELS,
+    effort_switch_unsupported, invalid_effort, invalid_mode, turn_not_running, ContextUsage, Controls, InterruptReceipt, McpAuth,
+    McpServerStatus, SendNow, TurnRef, EFFORT_LEVELS,
 };
 use futures::future::BoxFuture;
+use tokio::time::Instant;
 
-use super::shared::{detached, Answer, Phase, Shared, CONTROL_TIMEOUT};
+use super::shared::{detached, lock, Answer, Phase, Shared, CONTROL_TIMEOUT};
 use super::start::ClaudeSession;
 use crate::{
     applied_effort, context_usage, interrupt_receipt, mcp_auth, mcp_status, message_cancelled, send_now_answer, task_backgrounded,
@@ -207,7 +208,16 @@ impl ClaudeSession {
         }
         let id = format!("{SEND_NOW_ID_PREFIX}{}", self.shared.new_id()?);
         let request = ControlRequest::Interrupt { cancel_queued: false, send_now: true, message_uuid: Some(uuid) };
-        let answer = match self.shared.ask(id, &request, CONTROL_TIMEOUT, "send now request").await {
+        // Looked at again under the write lock: a Stop, another turn or a long wait for the writer writes nothing.
+        let (turn, deadline) = (turn.clone(), Instant::now() + CONTROL_TIMEOUT);
+        let admit = move |shared: &Shared| {
+            shared.running(&turn)?;
+            if Instant::now() >= deadline || lock(&shared.normalizer).stop_asked(&turn.id) {
+                return Err(turn_not_running());
+            }
+            Ok(())
+        };
+        let answer = match self.shared.ask_if(id, &request, CONTROL_TIMEOUT, "send now request", admit).await {
             Ok(answer) => answer,
             // No answer says nothing of the message: it still waits, and the CLI takes it in its time.
             Err(error) if error.code() == Code::DeadlineExceeded => return Ok(SendNow::Delivering),

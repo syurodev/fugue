@@ -31,6 +31,43 @@ refused() {
   say '{"type":"result","subtype":"success","is_error":true,"result":"'"$why"'","api_error_status":400,"terminal_reason":"api_error","session_id":"s"}'
 }
 
+# Send now. The frames of the CLI and their order are those of a trial of 2.1.358; the words are made up.
+init() { say '{"type":"system","subtype":"init","session_id":"s","model":"opus","permissionMode":"default","slash_commands":[]'"$1"'}'; }
+lifecycle() { say '{"type":"command_lifecycle","command_uuid":"'"$1"'","state":"'"$2"'","uuid":"l-'"$2"'-'"$1"'"}'; }
+replay() { say '{"type":"user","uuid":"'"$1"'","isReplay":true,"message":{"role":"user","content":['"$2"']}}'; }
+marker() { say '{"type":"user","uuid":"u-mark-'"$cuts"'","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user'"$1"']"}]}}'; }
+# A call the CLI ended, as it says so: in the name of the user.
+rejected() {
+  say '{"type":"user","uuid":"u-tool","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","is_error":true,"content":"The user does not want to proceed with this tool use."}]},"tool_use_result":"User rejected tool use","tool_result_meta":[{"id":"toolu_1","non_execution_kind":"user-rejected","call_ended":"'"$1"'"}]}'
+}
+# What is left of the turn the CLI aborts: the answer as far as it got, its marker and the result.
+cut_off() {
+  cuts="$cuts."
+  say '{"type":"assistant","uuid":"a-cut'"$cuts"'","aborted":true,"message":{"id":"m-cut'"$cuts"'","role":"assistant","content":[{"type":"text","text":"so far"}]}}'
+  marker "$1"
+  say '{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s","usage":{"input_tokens":5,"output_tokens":7}}'
+}
+# The CLI takes every waiting message into one reply. The first is replayed before either is started.
+follow() {
+  lifecycle "$original" cancelled
+  [ -z "$second" ] || replay "$first" '{"type":"text","text":"and this"}'
+  lifecycle "$first" started
+  [ -z "$second" ] || lifecycle "$second" started
+  init "$1"
+  if [ -z "$second" ]; then
+    replay "$first" '{"type":"text","text":"and this"}'
+  else
+    replay "$second" '{"type":"text","text":"and this\n"},{"type":"text","text":"and that"}'
+  fi
+}
+answered() {
+  say '{"type":"assistant","uuid":"a-on","message":{"id":"m-on","role":"assistant","content":[{"type":"text","text":"on it"}]}}'
+  say '{"type":"result","subtype":"success","is_error":false,"result":"on it","session_id":"s","usage":{"input_tokens":11,"output_tokens":13}}'
+  lifecycle "$first" completed
+  [ -z "$second" ] || lifecycle "$second" completed
+}
+ask_bash() { say '{"type":"control_request","request_id":"cli-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"toolu_1","input":{"command":"sleep 30"}}}'; }
+
 if [ "$scenario" = silent ]; then
   while read -r line; do printf '%s\n' "$line" >> stdin.jsonl; done
   exit 0
@@ -38,6 +75,11 @@ fi
 
 effort=medium
 running=
+original=
+first=
+second=
+cuts=
+asked=
 while IFS= read -r line; do
   printf '%s\n' "$line" >> stdin.jsonl
   # Only control lines are cut apart: a long user line would take for ever.
@@ -76,10 +118,11 @@ while IFS= read -r line; do
     # scenario says of it.
     send-now*)
       # The id of the newest user frame, by which the CLI names a message when it takes it.
-      steered=${line#*'"uuid":"'}
-      steered=${steered%%'"'*}
+      uuid=${line#*'"uuid":"'}
+      uuid=${uuid%%'"'*}
       if [ -z "$running" ]; then
         running=turn
+        original=$uuid
         case "$scenario" in
         send-now-absent) capabilities='' ;;
         send-now-text) capabilities=',"capabilities":"interrupt_send_now_v1"' ;;
@@ -87,7 +130,14 @@ while IFS= read -r line; do
         send-now-other) capabilities=',"capabilities":["interrupt_send_now_v2"]' ;;
         *) capabilities=',"capabilities":["interrupt_receipt_v1","interrupt_send_now_v1"]' ;;
         esac
-        say '{"type":"system","subtype":"init","session_id":"s","model":"opus","permissionMode":"default","slash_commands":[]'"$capabilities"'}'
+        init "$capabilities"
+        if [ "$scenario" = send-now-bash ]; then
+          say '{"type":"assistant","uuid":"a-bash","message":{"id":"m-bash","role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"sleep 30"}}]}}'
+        fi
+      elif [ -z "$first" ]; then
+        first=$uuid
+      else
+        second=$uuid
       fi ;;
     # A subagent in the background that asks once the lead's turn is over.
     subagent)
@@ -157,17 +207,59 @@ while IFS= read -r line; do
     send-now-bare) ok ;;
     send-now-mute) ;;
     send-now-refused) respond error ',"error":"vendor-secret-text"' ;;
-    send-now-stopped)
+    send-now-stopped | send-now-held | send-now-ask | send-now-bash | send-now-lost | send-now-refuses | send-now-once | send-now-fails-after)
       ok '{"still_queued":[],"send_now":"stopped"}'
-      say '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}'
-      aborted
-      say '{"type":"user","uuid":"'"$steered"'","isReplay":true,"message":{"role":"user","content":[{"type":"text","text":"and this"}]}}' ;;
+      case "$scenario" in
+      send-now-bash)
+        rejected stopped_during_run
+        cut_off " for tool use" ;;
+      *) cut_off "" ;;
+      esac
+      case "$scenario" in
+      send-now-lost)
+        lifecycle "$original" cancelled
+        lifecycle "$first" cancelled
+        [ -z "$second" ] || lifecycle "$second" discarded ;;
+      send-now-refuses)
+        lifecycle "$original" cancelled
+        lifecycle "$first" refused ;;
+      send-now-held) follow "$capabilities" ;;
+      send-now-ask)
+        follow "$capabilities"
+        ask_bash ;;
+      send-now-once)
+        follow ""
+        answered ;;
+      send-now-fails-after)
+        follow "$capabilities"
+        aborted ;;
+      *)
+        follow "$capabilities"
+        answered ;;
+      esac ;;
+    # A Stop is written before the answer to this, or before the result of the turn.
+    send-now-stop-first) asked=$id ;;
+    send-now-answered) ok '{"send_now":"stopped"}' ;;
+    send-now-other-result)
+      ok '{"send_now":"stopped"}'
+      say '{"type":"result","subtype":"error_max_turns","is_error":true,"session_id":"s"}' ;;
     # The turn fails later for a reason of its own.
     *) ok '{"send_now":"delivering"}'; aborted ;;
     esac ;;
   *'"subtype":"interrupt"'*)
     case "$scenario" in
     hang) ;;
+    send-now-stop-first)
+      stop=$id
+      id=$asked
+      ok '{"send_now":"stopped"}'
+      id=$stop
+      ok '{"still_queued":[]}'
+      cut_off "" ;;
+    send-now-held | send-now-answered | send-now-ask)
+      ok '{"still_queued":[]}'
+      cut_off ""
+      [ -z "$first" ] || lifecycle "$first" cancelled ;;
     # As the real CLI: the answer to the interrupt, then the block as far as it got.
     cut)
       ok '{"still_queued":[]}'

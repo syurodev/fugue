@@ -2,13 +2,13 @@ package hostapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"connectrpc.com/connect"
 
 	"github.com/syurodev/fugue/internal/app"
 	vendorsv1 "github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1"
-	"github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1/vendorsv1connect"
 )
 
 func callVendorVoid[Req, Res any](h *vendorHandler, ctx context.Context, req *connect.Request[Req], res *Res, fn func(*app.VendorService, string, *Req) error) (*connect.Response[Res], error) {
@@ -184,7 +184,9 @@ func (h *vendorHandler) CancelSessionQueued(ctx context.Context, req *connect.Re
 	})
 }
 
+var errSendNowRustOnly = errors.New("sending a waiting message now is served by the Rust host only")
+
 // SendWaitingNow is served by the Rust host only; the Go host is frozen (ADR 0018).
-func (h *vendorHandler) SendWaitingNow(ctx context.Context, req *connect.Request[vendorsv1.SendWaitingNowRequest]) (*connect.Response[vendorsv1.SendWaitingNowResponse], error) {
-	return vendorsv1connect.UnimplementedVendorServiceHandler{}.SendWaitingNow(ctx, req)
+func (h *vendorHandler) SendWaitingNow(context.Context, *connect.Request[vendorsv1.SendWaitingNowRequest]) (*connect.Response[vendorsv1.SendWaitingNowResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errSendNowRustOnly)
 }

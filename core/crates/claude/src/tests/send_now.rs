@@ -1,11 +1,16 @@
 //! Send now against the fake CLI: asked only of a process whose `system/init` listed the capability, in the exact
-//! bytes of its contract, and a turn the CLI aborts for it ends as interrupted and not as failed.
+//! bytes of its contract, and a turn the CLI aborts for it goes on until the reply to the waiting messages.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use fugue_platform::errcode::Code;
-use fugue_vendor_contract::{CloseReason, SendNow, Session, TurnEnd, TurnRef};
+use fugue_transcript::{Content, Item, Kind, Metadata};
+use fugue_vendor_contract::{CloseReason, Observation, SendNow, Session, TurnEnd, TurnRef};
 
+use serde_json::json;
+
+use super::between_turns::feed;
 use super::session::{input, open, until, written, Dir};
 use crate::{ClaudeEvents, ClaudeSession};
 
@@ -16,10 +21,6 @@ async fn waiting(dir: &Dir, scenario: &str) -> (ClaudeSession, ClaudeEvents, Tur
     until(&mut events, |o| o.init.is_some()).await;
     let token = session.steer(&turn, input("and this")).await.unwrap();
     (session, events, turn, token)
-}
-
-async fn ended(events: &mut ClaudeEvents) -> TurnEnd {
-    until(events, |o| o.turn_end.is_some()).await.pop().and_then(|o| o.turn_end).unwrap()
 }
 
 async fn shut(session: ClaudeSession, mut events: ClaudeEvents) {
@@ -86,18 +87,181 @@ async fn an_answer_that_never_comes_counts_as_delivering() {
     shut(session, events).await;
 }
 
+/// Every observation up to the end of the turn.
+async fn to_the_end(events: &mut ClaudeEvents) -> (Vec<Observation>, TurnEnd) {
+    let seen = until(events, |o| o.turn_end.is_some()).await;
+    let end = seen.last().and_then(|o| o.turn_end.clone()).unwrap();
+    (seen, end)
+}
+
+fn taken(seen: &[Observation]) -> Vec<(&str, Option<&str>)> {
+    seen.iter().filter_map(|o| o.steer.as_ref()).map(|r| (r.token.as_str(), r.taken.as_deref())).collect()
+}
+
+fn records(seen: &[Observation]) -> impl Iterator<Item = &Item> {
+    seen.iter().flat_map(|o| &o.records)
+}
+
+/// The latest revision of the call `toolu_1`: its status and its output.
+fn call(seen: &[Observation]) -> (String, String) {
+    let item = seen.iter().flat_map(|o| &o.updates).map(|u| &u.after).rfind(|item| item.id == "toolu_1").unwrap();
+    match (&item.metadata, &item.content) {
+        (Some(Metadata::ToolCall(meta)), Some(Content::ToolCall(content))) => (meta.status.clone(), content.output.clone()),
+        other => panic!("no tool call: {other:?}"),
+    }
+}
+
 #[tokio::test]
-async fn a_turn_aborted_for_the_message_ends_as_interrupted() {
+async fn the_turn_aborted_for_the_message_goes_on_until_the_reply_to_it() {
     let dir = Dir::new();
     let (session, mut events, turn, token) = waiting(&dir, "send-now-stopped").await;
     assert_eq!(session.send_now(&turn, &token).await.unwrap(), SendNow::Stopped);
-    let end = ended(&mut events).await;
-    assert_eq!((end.turn_id, end.outcome.as_str()), (turn.id, "interrupted"));
-    assert_eq!((end.failure, end.failure_code.as_str()), (Default::default(), ""));
-    // The aborted turn does not lose the message: the CLI takes it in a turn of its own.
-    let report = until(&mut events, |o| o.steer.is_some()).await.pop().and_then(|o| o.steer).unwrap();
-    assert_eq!(report.token, token);
-    assert!(report.taken.is_some_and(|taken| taken.starts_with("vendor-")));
+    let (seen, end) = to_the_end(&mut events).await;
+    assert_eq!((end.turn_id.as_str(), end.outcome.as_str()), (turn.id.as_str(), "completed"));
+    assert_eq!(seen.iter().filter(|o| o.turn_end.is_some()).count(), 1);
+    assert!(taken(&seen).iter().all(|(t, at)| *t == token && *at == Some(turn.id.as_str())), "{seen:?}");
+    // Both results count: two usage items of the one turn, under two ids.
+    let usage: Vec<(&str, &str)> =
+        records(&seen).filter(|item| item.kind == Kind::Usage).map(|item| (item.id.as_str(), item.turn_id.as_str())).collect();
+    assert_eq!(usage.len(), 2);
+    assert_ne!(usage[0].0, usage[1].0);
+    assert!(usage.iter().all(|(_, at)| *at == turn.id), "{usage:?}");
+    assert!(records(&seen).all(|item| item.turn_id == turn.id), "{seen:?}");
+    shut(session, events).await;
+}
+
+#[tokio::test]
+async fn two_waiting_messages_are_answered_in_the_one_turn() {
+    let dir = Dir::new();
+    let (session, mut events, turn, first) = waiting(&dir, "send-now-stopped").await;
+    let second = session.steer(&turn, input("and that")).await.unwrap();
+    session.send_now(&turn, &first).await.unwrap();
+    let (seen, end) = to_the_end(&mut events).await;
+    assert_eq!((end.turn_id.as_str(), end.outcome.as_str()), (turn.id.as_str(), "completed"));
+    let mut reports = taken(&seen);
+    reports.dedup();
+    let at = Some(turn.id.as_str());
+    assert!(reports.iter().all(|(_, taken)| *taken == at), "{reports:?}");
+    assert!(reports.iter().any(|(t, _)| *t == first) && reports.iter().any(|(t, _)| *t == second));
+    // The replays are the CLI's: neither becomes a message, whatever text it joined.
+    assert!(records(&seen).all(|item| item.kind != Kind::UserMessage), "{seen:?}");
+    shut(session, events).await;
+}
+
+#[tokio::test]
+async fn a_permission_is_asked_in_the_turn_that_goes_on_and_it_can_be_stopped() {
+    let dir = Dir::new();
+    let (session, mut events, turn, token) = waiting(&dir, "send-now-ask").await;
+    session.send_now(&turn, &token).await.unwrap();
+    let seen = until(&mut events, |o| o.server_request.is_some()).await;
+    assert!(seen.iter().all(|o| o.turn_end.is_none()), "{seen:?}");
+    assert_eq!(session.running_turn(), Some(turn.clone()));
+    session.interrupt(&turn).await.unwrap();
+    let (_, end) = to_the_end(&mut events).await;
+    // The same subtype as the first abort: a Stop, and no message keeps the turn going.
+    assert_eq!((end.turn_id, end.failure_code.as_str()), (turn.id, "error_during_execution"));
+    assert_eq!(session.running_turn(), None);
+    shut(session, events).await;
+}
+
+#[tokio::test]
+async fn a_stop_of_the_reply_to_the_message_ends_the_turn() {
+    let dir = Dir::new();
+    let (session, mut events, turn, token) = waiting(&dir, "send-now-held").await;
+    session.send_now(&turn, &token).await.unwrap();
+    until(&mut events, |o| o.steer.is_some()).await;
+    session.interrupt(&turn).await.unwrap();
+    let (_, end) = to_the_end(&mut events).await;
+    assert_eq!((end.outcome.as_str(), end.failure_code.as_str()), ("failed", "error_during_execution"));
+    shut(session, events).await;
+}
+
+/// A Stop written after the request and before the aborted result wins: the message keeps nothing going.
+#[tokio::test]
+async fn a_stop_before_the_aborted_result_ends_the_turn() {
+    for scenario in ["send-now-stop-first", "send-now-answered"] {
+        let dir = Dir::new();
+        let (session, mut events, turn, token) = waiting(&dir, scenario).await;
+        let (session, pressed) = (Arc::new(session), (turn.clone(), token));
+        let asking = Arc::clone(&session);
+        let asked = tokio::spawn(async move { asking.send_now(&pressed.0, &pressed.1).await });
+        while written(&dir, "\"send_now\":true") == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        if scenario == "send-now-answered" {
+            assert_eq!(asked.await.unwrap().unwrap(), SendNow::Stopped);
+        }
+        session.interrupt(&turn).await.unwrap();
+        let (_, end) = to_the_end(&mut events).await;
+        assert_eq!((end.turn_id, end.outcome.as_str()), (turn.id, "failed"), "{scenario}");
+        shut(Arc::into_inner(session).unwrap(), events).await;
+    }
+}
+
+#[tokio::test]
+async fn a_turn_with_no_message_left_to_take_ends() {
+    for scenario in ["send-now-lost", "send-now-refuses"] {
+        let dir = Dir::new();
+        let (session, mut events, turn, token) = waiting(&dir, scenario).await;
+        session.send_now(&turn, &token).await.unwrap();
+        let (seen, end) = to_the_end(&mut events).await;
+        assert_eq!((end.turn_id, end.outcome.as_str()), (turn.id, "interrupted"), "{scenario}");
+        assert_eq!(taken(&seen), [(token.as_str(), None)], "{scenario}");
+        assert_eq!(session.running_turn(), None);
+        shut(session, events).await;
+    }
+}
+
+#[tokio::test]
+async fn a_call_cut_off_for_the_message_does_not_read_as_refused_by_the_user() {
+    let dir = Dir::new();
+    let (session, mut events, turn, token) = waiting(&dir, "send-now-bash").await;
+    session.send_now(&turn, &token).await.unwrap();
+    let (seen, _) = to_the_end(&mut events).await;
+    let (status, output) = call(&seen);
+    assert_eq!((status.as_str(), output.as_str()), ("unknown", "Stopped so your waiting message could be sent. It may have run in part."));
+    shut(session, events).await;
+}
+
+/// A result of another kind is no abort, and only one result reads as it.
+#[tokio::test]
+async fn any_other_end_of_the_turn_still_reads_as_failed() {
+    for (scenario, code) in [("send-now-other-result", "error_max_turns"), ("send-now-fails-after", "error_during_execution")] {
+        let dir = Dir::new();
+        let (session, mut events, turn, token) = waiting(&dir, scenario).await;
+        session.send_now(&turn, &token).await.unwrap();
+        let (_, end) = to_the_end(&mut events).await;
+        assert_eq!((end.outcome.as_str(), end.failure_code.as_str()), ("failed", code), "{scenario}");
+        shut(session, events).await;
+    }
+}
+
+#[tokio::test]
+async fn a_later_list_without_the_capability_ends_the_offer() {
+    let dir = Dir::new();
+    let (session, mut events, turn, token) = waiting(&dir, "send-now-once").await;
+    assert!(session.offers_send_now());
+    session.send_now(&turn, &token).await.unwrap();
+    to_the_end(&mut events).await;
+    assert!(!session.offers_send_now());
+    shut(session, events).await;
+}
+
+/// Looked at again once the writer is free: after a Stop, or after the wait was given up, nothing is written.
+// The clock is paused, so the wait for the writer passes by itself once nothing else can happen.
+#[tokio::test]
+async fn a_request_that_waited_too_long_for_the_writer_is_never_written() {
+    let dir = Dir::new();
+    let (session, events, turn, token) = waiting(&dir, "send-now-mute").await;
+    let held = session.writer_held().lock_owned().await;
+    tokio::time::pause();
+    let answer = tokio::time::timeout(Duration::from_secs(600), session.send_now(&turn, &token)).await;
+    tokio::time::resume();
+    assert_eq!(answer.unwrap().unwrap(), SendNow::Delivering);
+    drop(held);
+    // A line written later than that one shows that the writer went on.
+    session.set_model("opus").await.unwrap_err();
+    assert_eq!(written(&dir, "\"send_now\":true"), 0);
     shut(session, events).await;
 }
 
@@ -106,7 +270,21 @@ async fn a_turn_that_fails_after_delivering_still_reads_as_failed() {
     let dir = Dir::new();
     let (session, mut events, turn, token) = waiting(&dir, "send-now-delivering").await;
     assert_eq!(session.send_now(&turn, &token).await.unwrap(), SendNow::Delivering);
-    let end = ended(&mut events).await;
+    let (_, end) = to_the_end(&mut events).await;
     assert_eq!((end.outcome.as_str(), end.failure_code.as_str()), ("failed", "error_during_execution"));
     shut(session, events).await;
+}
+
+/// The mark is of one turn: an abort of another one is a failure.
+#[test]
+fn a_mark_of_another_turn_says_nothing_of_this_one() {
+    let mut n = super::normalizer();
+    n.begin_turn("turn-1");
+    n.register_steer("turn-2", "steer-1");
+    let answer = json!({"type": "control_response", "response": {"subtype": "success", "request_id": "req-send-now-1",
+        "response": {"send_now": "stopped"}}});
+    feed(&mut n, &answer);
+    n.begin_turn("turn-2");
+    let result = json!({"type": "result", "subtype": "error_during_execution", "is_error": true});
+    assert_eq!(feed(&mut n, &result).turn_end.unwrap().outcome, "failed");
 }

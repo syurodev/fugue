@@ -102,7 +102,18 @@ impl Normalizer {
             cost: usage.cost,
         };
         let raw_ref = self.raw_ref(&frame.env);
-        let item = self.item(format!("{turn}-usage"), turn.clone(), raw_ref, Metadata::Usage(metadata), Content::Usage(UsageContent {}));
+        let asked = self.aborted_for_send(&turn, &parsed.subtype);
+        let goes_on = asked && self.goes_on(&turn);
+        // Usage items are summed per turn: the turn that goes on has one more.
+        let id = if goes_on { format!("{turn}-usage-{raw_ref}") } else { format!("{turn}-usage") };
+        let item = self.item(id, turn.clone(), raw_ref, Metadata::Usage(metadata), Content::Usage(UsageContent {}));
+        // A hook that never answered still ran; it goes ahead of the usage item.
+        let mut records = self.abandoned_hooks();
+        records.push(item);
+        if goes_on {
+            self.reset_activity();
+            return Observation { records, ..Observation::default() };
+        }
         let mut end = TurnEnd {
             turn_id: turn.clone(),
             outcome: "completed".to_owned(),
@@ -110,20 +121,27 @@ impl Normalizer {
             credential_expires_at: fugue_transcript::parse_row_time(&parsed.credential_expires_at),
             ..TurnEnd::default()
         };
-        if self.aborted_for_send(&turn, &parsed.subtype) {
+        if asked {
             end.outcome = "interrupted".to_owned();
         } else if parsed.subtype != "success" || parsed.is_error {
             end.outcome = "failed".to_owned();
             end.failure_code = cut(self.redactor.as_ref(), &parsed.subtype, MAX_ID_BYTES);
             end.failure = self.failure_class(parsed.api_error_status);
         }
-        // A hook that never answered still ran; it goes ahead of the usage item.
-        let mut records = self.abandoned_hooks();
-        records.push(item);
+        self.close_turn(&turn);
+        Observation { records, turn_end: Some(end), ..Observation::default() }
+    }
+
+    /// The end of a turn that went on for messages the CLI then never took.
+    pub(super) fn end_without_messages(&mut self, turn: &str) -> TurnEnd {
+        self.close_turn(turn);
+        TurnEnd { turn_id: turn.to_owned(), outcome: "interrupted".to_owned(), ..TurnEnd::default() }
+    }
+
+    fn close_turn(&mut self, turn: &str) {
         self.release_turn();
         self.reset_activity();
-        self.finalize_turn(&turn);
-        Observation { records, turn_end: Some(end), ..Observation::default() }
+        self.finalize_turn(turn);
     }
 
     /// 401 is a sign-in problem; 429 is the plan running out only after a rejected window.

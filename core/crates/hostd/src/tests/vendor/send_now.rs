@@ -219,29 +219,47 @@ async fn a_refusal_of_the_vendor_is_told_in_words_and_a_turn_that_ended_is_none(
     host.stop().await;
 }
 
-/// The adapter reports the turn it aborted as interrupted; the message then stands in the turn that answers it.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_turn_aborted_for_the_message_reads_as_interrupted_and_the_session_goes_on() {
+/// A press the vendor answers `stopped`, and the report that it took the message: into the turn that was running,
+/// which the adapter does not end.
+async fn taken_into_the_turn() -> (Host, String) {
     let (host, session, item) = waiting().await;
     *host.vendor.hurry.answer.lock().unwrap() = Some(SendNow::Stopped);
     press(&host, "press-1", &session, &item).await.unwrap();
-    host.vendor.emit(ended("turn-1", "interrupted", ""));
-    let end = host.until(&session, end_of("turn-1")).await;
-    assert_eq!((end.metadata.outcome.as_str(), end.metadata.state.as_str()), ("interrupted", "ready"));
-    let answering = "vendor-11111111-1111-4111-8111-111111111111";
-    host.vendor.emit(taken("steer-1", Some(answering)));
+    host.vendor.emit(taken("steer-1", Some("turn-1")));
     read(&host, &session, &item).await;
     let stored = host.transcripts.records().stored_item(&session, &item).await.unwrap();
-    assert_eq!((stored.turn_id.as_str(), stored.metadata.status.as_str()), (answering, ""));
-    // As for every turn the vendor opens by itself: the session reads ready and there is no turn to stop.
-    assert_eq!(host.state(&session).await, "ready");
-    let no_turn = host.service.interrupt_command("stop-1", &session).await.unwrap_err();
-    assert_eq!(no_turn.code, Code::VendorTurnNotActive);
-    host.vendor.emit(completed(answering));
-    assert_eq!(host.until(&session, end_of(answering)).await.metadata.outcome, "completed");
-    host.send("send-2", &session, "next").await.unwrap();
-    host.vendor.emit(completed("turn-2"));
-    assert_eq!(host.until(&session, end_of("turn-2")).await.metadata.outcome, "completed");
+    assert_eq!((stored.turn_id.as_str(), stored.metadata.status.as_str()), ("turn-1", ""));
+    assert_eq!(host.state(&session).await, "running");
+    (host, session)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_turn_goes_on_after_the_press_and_is_steered_and_stopped_as_any_other() {
+    let (host, session) = taken_into_the_turn().await;
+    steer(&host, "steer-2", &session, "and this").await;
+    assert!(host.service.interrupt_command("stop-1", &session).await.unwrap());
+    host.vendor.interrupted.notified().await;
+    host.vendor.emit(ended("turn-1", "failed", "error_during_execution"));
+    assert_eq!(host.until(&session, end_of("turn-1")).await.metadata.outcome, "interrupted");
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_vault_lock_stops_the_reply_to_the_message() {
+    let (host, _) = taken_into_the_turn().await;
+    host.data.vault.lock();
+    host.vendor.interrupted.notified().await;
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_process_that_exits_before_it_takes_the_message_ends_the_turn() {
+    let (host, session, item) = waiting().await;
+    *host.vendor.hurry.answer.lock().unwrap() = Some(SendNow::Stopped);
+    press(&host, "press-1", &session, &item).await.unwrap();
+    host.vendor.crash();
+    host.until(&session, |event| event.kind == "VendorSessionClosed").await;
+    host.until(&session, end_of("turn-1")).await;
     host.stop().await;
 }
 
@@ -262,7 +280,7 @@ async fn the_composer_offers_it_only_while_a_turn_runs_and_is_read_again_when_th
     host.vendor.emit(Observation { init: Some(Init { send_now: true, ..Init::default() }), ..Observation::default() });
     // The change of state is what wakes the clients.
     host.until(&session, |event| event.sequence > before && event.kind == "VendorSessionStateChanged").await;
-    let tip = "Claude takes your waiting messages now. What is running moves to the background or stops.";
+    let tip = "Claude stops what it is doing and takes your waiting messages now. A running command may be cut off.";
     assert_eq!(words().await, ("Send now".to_owned(), tip.to_owned()));
     host.vendor.emit(completed("turn-1"));
     host.until(&session, end_of("turn-1")).await;

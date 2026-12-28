@@ -6,7 +6,7 @@ use fugue_vendor_contract::{Observation, SteerReport, Update};
 use serde_json::value::RawValue;
 
 use super::system::DENIED;
-use super::tools::{FAILED, SUCCEEDED};
+use super::tools::{FAILED, SUCCEEDED, UNKNOWN};
 use super::{notice_text, records, revise, updates, Envelope, Frame, Normalizer, INFO, WARNING};
 use crate::limits::{safe_id, MAX_BLOCKS};
 use crate::redact::cut;
@@ -155,7 +155,8 @@ impl Normalizer {
         }
         let mut observation = Observation::default();
         for result in &results {
-            let mapped = self.tool_result(&frame.env, result, user.receipt);
+            let cut = self.cut_for_send(&frame.body, &result.tool_use_id);
+            let mapped = self.tool_result(&frame.env, result, user.receipt, cut);
             observation.records.extend(mapped.records);
             observation.updates.extend(mapped.updates);
         }
@@ -193,6 +194,7 @@ impl Normalizer {
     /// The `started` of a steered message says where it stands. Its replay, which follows, says the rest.
     pub(super) fn steer_started(&mut self, uuid: &str) -> Observation {
         let Some(target) = self.steer_turns.get_mut(uuid).map(|turn| turn.clone()) else { return Observation::default() };
+        self.message_taken(&target);
         let report = SteerReport { token: uuid.to_owned(), taken: Some(self.taking_turn(uuid, &target)) };
         Observation { steer: Some(report), ..Observation::default() }
     }
@@ -200,6 +202,7 @@ impl Normalizer {
     /// The replay of a steered message: the vendor took it.
     fn steer_taken(&mut self, env: &Envelope, uuid: &str) -> Observation {
         let Some(target) = self.steer_turns.take(uuid) else { return Observation::default() };
+        self.message_taken(&target);
         let finished = self.turn_finished.contains(&target);
         if !self.steer_turns.values().any(|t| *t == target) {
             self.turn_finished.remove(&target);
@@ -232,12 +235,17 @@ impl Normalizer {
         if !self.steer_turns.values().any(|t| *t == target) {
             self.turn_finished.remove(&target);
         }
+        if taken {
+            self.message_taken(&target);
+        }
+        let turn_end = self.none_left(&target).then(|| self.end_without_messages(&target));
         let report = SteerReport { token: uuid.to_owned(), taken: taken.then_some(target) };
-        Observation { steer: Some(report), ..Observation::default() }
+        Observation { steer: Some(report), turn_end, ..Observation::default() }
     }
 
     /// Resolves the pending item of a tool_use id.
-    fn tool_result(&mut self, env: &Envelope, result: &ToolResult<'_>, receipt: bool) -> Observation {
+    /// `cut` is the host's words for a call the CLI ended for a waiting message; they stand for the CLI's own.
+    fn tool_result(&mut self, env: &Envelope, result: &ToolResult<'_>, receipt: bool, cut: Option<&str>) -> Observation {
         let id = &result.tool_use_id;
         let Some(kind) = self.items.get(id).map(|item| item.kind) else {
             if self.released.has(id) {
@@ -245,11 +253,11 @@ impl Normalizer {
             }
             return self.unsupported(env, "user/tool_result");
         };
-        let output = result_text(result.content);
+        let output = cut.map_or_else(|| result_text(result.content), str::to_owned);
         match kind {
-            Kind::Subagent => updates(self.subagent_result(id, result.is_error, receipt, output).into_iter().collect()),
+            Kind::Subagent => updates(self.subagent_result(id, result.is_error, receipt, output, cut.is_some()).into_iter().collect()),
             Kind::ToolCall => {
-                let update = self.tool_update(id, result.is_error, output);
+                let update = self.tool_update(id, result.is_error, output, cut.is_some());
                 let records = self.items.get(id).and_then(|item| file_change(item, result.is_error)).into_iter().collect();
                 self.release_tool_call(id);
                 Observation { records, updates: update.into_iter().collect(), ..Observation::default() }
@@ -258,12 +266,19 @@ impl Normalizer {
         }
     }
 
-    pub(super) fn tool_update(&mut self, id: &str, is_error: bool, output: String) -> Option<Update> {
+    pub(super) fn tool_update(&mut self, id: &str, is_error: bool, output: String, cut: bool) -> Option<Update> {
         self.update(id, |item| {
             // A denial keeps its status: the CLI refused to run the tool.
             if let Some(Metadata::ToolCall(meta)) = &mut item.metadata {
                 if meta.status != DENIED {
-                    meta.status = if is_error { FAILED } else { SUCCEEDED }.to_owned();
+                    meta.status = if cut {
+                        UNKNOWN
+                    } else if is_error {
+                        FAILED
+                    } else {
+                        SUCCEEDED
+                    }
+                    .to_owned();
                 }
             }
             if let Some(Content::ToolCall(content)) = &mut item.content {

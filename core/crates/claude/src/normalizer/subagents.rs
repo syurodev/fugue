@@ -7,7 +7,7 @@ use fugue_transcript::{Content, Item, Kind, Metadata, Redactor, SubagentMetadata
 use fugue_vendor_contract::{Activity, Asker, Observation, SubagentAsker, Update};
 
 pub(super) use super::runs::Subagents;
-use super::tools::{FAILED, SUCCEEDED};
+use super::tools::{FAILED, SUCCEEDED, UNKNOWN};
 use super::{updates, Frame, Normalizer};
 use crate::limits::{safe_id, MAX_ASKER_DESCRIPTION, MAX_ID_BYTES, MAX_RESUMABLE_RESULT, MAX_SUBAGENT_DESCRIPTION};
 use crate::redact::cut;
@@ -110,7 +110,7 @@ impl Normalizer {
 
     /// A subagent's tool result. A launch receipt marks a background run and keeps it running; its
     /// text is never copied.
-    pub(super) fn subagent_result(&mut self, id: &str, is_error: bool, receipt: bool, output: String) -> Option<Update> {
+    pub(super) fn subagent_result(&mut self, id: &str, is_error: bool, receipt: bool, output: String, cut: bool) -> Option<Update> {
         let mut meta = self.find(id).filter(|meta| !ended(&meta.status))?;
         let run = self.subagents.runs.get_mut(id)?;
         if receipt && !is_error {
@@ -127,7 +127,14 @@ impl Normalizer {
             return None;
         }
         run.done = true;
-        meta.status = if is_error { FAILED } else { SUCCEEDED }.to_owned();
+        meta.status = if cut {
+            UNKNOWN
+        } else if is_error {
+            FAILED
+        } else {
+            SUCCEEDED
+        }
+        .to_owned();
         let update = self.revise_subagent(id, &meta, Some(&output));
         self.release_subagent(id);
         self.set_background_count();
@@ -293,7 +300,7 @@ impl Normalizer {
             let Some(mut meta) = self.find(&id).filter(|m| !ended(&m.status)) else { continue };
             let Some(run) = self.subagents.runs.get_mut(&id).filter(|run| run.background) else { continue };
             run.done = true;
-            meta.status = "unknown".to_owned();
+            meta.status = UNKNOWN.to_owned();
             revised.extend(self.revise_subagent(&id, &meta, None));
             self.release_subagent(&id);
         }

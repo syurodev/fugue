@@ -1,22 +1,94 @@
-//! The turn the CLI aborted so that a waiting message reaches the model (Send now). The CLI answers the request before
-//! that turn's result, and the result, an `error_during_execution`, then reads as that of a stopped turn and not as a
-//! failure. Both are read here, in the order of the CLI's output.
+//! The turn the CLI aborts so that waiting messages reach the model (Send now). The CLI answers the request before
+//! that turn's result, an `error_during_execution`, and then takes every waiting message into one reply with one
+//! result. The host's turn goes on through both: it can be stopped, locked and asked for a permission as before.
+//! A plain Stop ends in the same result, so only the mark kept here tells them apart.
 
 use super::Normalizer;
+use crate::wire::Obj;
 use crate::{send_now_answer, SEND_NOW_ID_PREFIX};
 use fugue_vendor_contract::SendNow;
 
 const ABORTED: &str = "error_during_execution";
+/// What the CLI says of a call it did not let run to its end, in the user's name.
+const REJECTED: &str = "user-rejected";
+const CUT_DURING: &str = "Stopped so your waiting message could be sent. It may have run in part.";
+const CUT_BEFORE: &str = "Not run: Claude stopped so your waiting message could be sent.";
+
+#[derive(Default)]
+pub(super) struct Mark {
+    /// The turn the CLI said it aborts, until that turn's next result.
+    stopping: String,
+    /// The turn the user asked to stop: nothing goes on in it.
+    stop_asked: String,
+    /// The turn that goes on for messages the CLI has not started yet.
+    going_on: String,
+}
 
 impl Normalizer {
+    /// The host asks the CLI to stop `turn`, right before the request is written.
+    pub fn note_stop(&mut self, turn: &str) {
+        self.send_now.stopping.clear();
+        turn.clone_into(&mut self.send_now.stop_asked);
+    }
+
+    /// Whether the user asked to stop `turn`.
+    pub fn stop_asked(&self, turn: &str) -> bool {
+        self.send_now.stop_asked == turn
+    }
+
     pub(super) fn note_send_now(&mut self, request_id: &str, payload: Option<&str>) {
-        if request_id.starts_with(SEND_NOW_ID_PREFIX) && payload.is_some_and(|p| send_now_answer(p) == SendNow::Stopped) {
-            self.send_now_stopped = self.current_turn();
+        let stops = request_id.starts_with(SEND_NOW_ID_PREFIX) && payload.is_some_and(|p| send_now_answer(p) == SendNow::Stopped);
+        let turn = self.current_turn();
+        if stops && !self.stop_asked(&turn) {
+            self.send_now.stopping = turn;
         }
     }
 
     /// Whether the result of `turn` is the abort that was asked for. The mark holds for one result only.
     pub(super) fn aborted_for_send(&mut self, turn: &str, subtype: &str) -> bool {
-        std::mem::take(&mut self.send_now_stopped) == turn && subtype == ABORTED
+        std::mem::take(&mut self.send_now.stopping) == turn && subtype == ABORTED
+    }
+
+    /// Whether `turn` goes on after that abort: a message still waits to be taken into it.
+    pub(super) fn goes_on(&mut self, turn: &str) -> bool {
+        let waits = self.awaits(turn);
+        if waits {
+            turn.clone_into(&mut self.send_now.going_on);
+        }
+        waits
+    }
+
+    /// The CLI took a message of `turn`: its own result ends the turn from here on.
+    pub(super) fn message_taken(&mut self, turn: &str) {
+        if self.send_now.going_on == turn {
+            self.send_now.going_on.clear();
+        }
+    }
+
+    /// Whether the turn went on for messages of which the CLI will now take none: no result is to come.
+    pub(super) fn none_left(&mut self, turn: &str) -> bool {
+        let none = self.send_now.going_on == turn && !self.awaits(turn);
+        if none {
+            self.send_now.going_on.clear();
+        }
+        none
+    }
+
+    fn awaits(&self, turn: &str) -> bool {
+        self.steer_turns.values().any(|t| t == turn)
+    }
+
+    /// The host's words for the result of a call the CLI ended to take the waiting messages: its own text says the
+    /// user refused the tool.
+    pub(super) fn cut_for_send(&self, body: &Obj<'_>, id: &str) -> Option<&'static str> {
+        if self.send_now.stopping.is_empty() {
+            return None;
+        }
+        let calls = body.objects("tool_result_meta").ok()?;
+        let call = calls.iter().find(|call| call.str("id").is_ok_and(|call| call == id))?;
+        if call.str("non_execution_kind").ok()? != REJECTED {
+            return None;
+        }
+        Some(if call.str("call_ended").is_ok_and(|ended| ended == "stopped_before_run") { CUT_BEFORE } else { CUT_DURING })
     }
 }
