@@ -125,8 +125,12 @@ impl Shared {
         fresh(failed_at, self.clock.now(), FAILED_TTL)
     }
 
-    pub(super) fn failed_now(&self, repo: &str, number: i64) {
-        held(&self.waiting.cache).known(repo, number).failed_at = Some(self.clock.now());
+    /// Holds the next ask back, unless the vault locked since `under` and emptied the cache.
+    pub(super) fn failed_now(&self, repo: &str, number: i64, under: &Snapshot) {
+        let mut cache = held(&self.waiting.cache);
+        if self.open(under) {
+            cache.known(repo, number).failed_at = Some(self.clock.now());
+        }
     }
 
     /// Whether a read of the session would ask `gh` for anything.
@@ -223,10 +227,13 @@ impl Shared {
             };
             if let Some(failed) = asked {
                 let mut cache = held(&self.waiting.cache);
-                if cache.branches.len() >= HELD {
-                    cache.branches.clear();
+                // As in `keep`: a lock emptied the cache, and it stays so.
+                if self.open(&under) {
+                    if cache.branches.len() >= HELD {
+                        cache.branches.clear();
+                    }
+                    cache.branches.insert(record.id.clone(), (self.clock.now(), failed));
                 }
-                cache.branches.insert(record.id.clone(), (self.clock.now(), failed));
             }
         }
         let pulls = match self.records().session_pulls(session).await {
@@ -249,7 +256,7 @@ impl Shared {
                 Err(Failed::Late | Failed::Withdrawn) => break,
                 Err(failed) => {
                     self.gh_failed(failed);
-                    self.failed_now(&pull.repo, pull.number);
+                    self.failed_now(&pull.repo, pull.number, &under);
                 }
             }
         }
