@@ -1,7 +1,7 @@
 //! What Quick Open (FUG-431) lists: every workspace and every session the sidebar's tree holds, flattened, and the
 //! one thing Quick Open does to the tree itself, revealing a workspace. Pure: no GPUI, no reads. Only what the tree
-//! already holds is listed (a closed session appears once its fold was opened), so Quick Open never asks the host for
-//! more than the sidebar does.
+//! already lists is here (an older session appears once "Show more" or a filter listed it), so Quick Open never asks
+//! the host for more than the sidebar does.
 
 use fugue_hostlink::{RowState, TreeNode};
 
@@ -26,7 +26,7 @@ pub struct QuickEntry {
     pub state: Option<RowState>,
     /// The host's second line ("ready · 2h"); empty for a workspace.
     pub status_line: String,
-    /// Sessions the workspace holds, the folded ones included, for a workspace entry; 0 for a session.
+    /// Sessions the workspace holds, the ones behind "Show more" included, for a workspace entry; 0 for a session.
     pub sessions: usize,
 }
 
@@ -40,14 +40,11 @@ impl TreeState {
             let mut held = 0;
             if let Some(tree) = &ws.tree {
                 let before = sessions.len();
-                for node in &tree.open {
+                for node in self.listed_nodes(tree) {
                     push_node(&mut sessions, &ws.name, node);
                 }
-                // The host counts every closed session; it lists them only once their fold was opened.
-                held = sessions.len() - before + (tree.closed_count as usize).max(tree.closed.len());
-                for row in &tree.closed {
-                    sessions.push(session_entry(&ws.name, row));
-                }
+                // The host lists the newest sessions and counts the older ones.
+                held = sessions.len() - before + tree.remaining as usize;
             }
             if !ws.id.is_empty() {
                 workspaces.push(QuickEntry {

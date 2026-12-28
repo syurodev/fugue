@@ -1,4 +1,4 @@
-//! The filter, the closed fold with its pages, and the open rows of one workspace's sidebar.
+//! The filter and the pages of one workspace's sidebar.
 
 use std::collections::HashSet;
 
@@ -6,16 +6,15 @@ use fugue_proto::generated::fugue::vendors::v1 as pb;
 
 use super::rows::Row;
 
-/// How many closed sessions one step of the fold shows.
-const CLOSED_PAGE: usize = 10;
-/// More pages than any fold has.
-const MAX_PAGES: u32 = 1 << 20;
+/// How many sessions a list shows before anything asks for more.
+pub(super) const PAGE: usize = 20;
 
 pub(super) struct Tree {
     pub(super) open: Vec<pb::SessionTreeNode>,
-    pub(super) closed: Vec<pb::SessionRow>,
-    pub(super) closed_count: u32,
-    pub(super) closed_remaining: u32,
+    /// The sessions behind "Show more".
+    pub(super) remaining: u32,
+    /// What a client sends back so that its list does not shrink; empty while a filter is typed.
+    pub(super) shown_floor: String,
 }
 
 fn count(n: usize) -> u32 {
@@ -34,42 +33,44 @@ fn matches(row: &Row, query: &str) -> bool {
 }
 
 /// A session directly under its workspace.
-fn leaf(row: pb::SessionRow) -> pb::SessionTreeNode {
+fn leaf(row: Row) -> pb::SessionTreeNode {
     pb::SessionTreeNode {
-        key: format!("s:{}", row.session_id),
+        key: format!("s:{}", row.wire.session_id),
         kind: pb::SessionTreeNodeKind::SESSION_TREE_NODE_KIND_SESSION.into(),
         level: 1,
-        session: row.into(),
+        session: row.wire.into(),
         ..Default::default()
     }
 }
 
-/// The open part keeps every session that is not closed, a failed one the user has not opened and
-/// a pinned one; the rest folds. Both parts keep the order of `rows`, with no branch rows
-/// (FUG-685).
-pub(super) fn tree(rows: Vec<Row>, request: &pb::ListSessionTreeRequest) -> Tree {
-    let query = request.query.trim().to_lowercase();
+/// How many of `rows`, from the newest, the list shows: a page or what the client asks for, and in
+/// any case down to the oldest session that is not closed, is pinned, or stands at or above the
+/// client's floor.
+fn reach(rows: &[Row], request: &pb::ListSessionTreeRequest) -> usize {
     let pinned: HashSet<&str> = request.pinned_session_ids.iter().map(String::as_str).collect();
-    let seen: HashSet<&str> = request.seen_session_ids.iter().map(String::as_str).collect();
-    let (mut open, mut folded) = (Vec::new(), Vec::new());
-    for row in rows.into_iter().filter(|row| query.is_empty() || matches(row, &query)) {
-        let id = row.wire.session_id.as_str();
-        let unread = row.wire.closed_by_error && !seen.contains(id);
-        if request.filtering || !row.wire.closed || unread || pinned.contains(id) {
-            open.push(row.wire);
-        } else {
-            folded.push(row.wire);
-        }
+    let floor = request.shown_floor.as_str();
+    let held = |row: &Row| {
+        !row.wire.closed || pinned.contains(row.wire.session_id.as_str()) || (!floor.is_empty() && row.cursor.as_str() >= floor)
+    };
+    let asked = usize::try_from(request.shown_rows).unwrap_or(usize::MAX).max(PAGE);
+    rows.iter().rposition(held).map_or(0, |at| at + 1).max(asked).min(rows.len())
+}
+
+/// One list, open and closed sessions together in the order of `rows`: a session keeps its place
+/// when it closes. A filter lists every match; without one the list is the newest sessions as far
+/// as [`reach`] says.
+pub(super) fn tree(mut rows: Vec<Row>, request: &pb::ListSessionTreeRequest) -> Tree {
+    let query = request.query.trim().to_lowercase();
+    if request.filtering || !query.is_empty() {
+        rows.retain(|row| query.is_empty() || matches(row, &query));
+        return Tree { open: rows.into_iter().map(leaf).collect(), remaining: 0, shown_floor: String::new() };
     }
-    let closed_count = count(folded.len());
-    let mut remaining = 0;
-    let mut closed = Vec::new();
-    if request.closed_expanded {
-        let pages = usize::try_from(request.closed_pages.clamp(1, MAX_PAGES)).unwrap_or(1);
-        let shown = pages.saturating_mul(CLOSED_PAGE).min(folded.len());
-        remaining = folded.len() - shown;
-        folded.truncate(shown);
-        closed = folded;
-    }
-    Tree { open: open.into_iter().map(leaf).collect(), closed, closed_count, closed_remaining: count(remaining) }
+    let shown = reach(&rows, request);
+    let remaining = count(rows.len() - shown);
+    rows.truncate(shown);
+    // The older of the two: a floor whose session is gone stays where it was.
+    let last = rows.last().map(|row| row.cursor.as_str());
+    let asked = Some(request.shown_floor.as_str()).filter(|floor| !floor.is_empty());
+    let shown_floor = [last, asked].into_iter().flatten().min().unwrap_or_default().to_owned();
+    Tree { open: rows.into_iter().map(leaf).collect(), remaining, shown_floor }
 }

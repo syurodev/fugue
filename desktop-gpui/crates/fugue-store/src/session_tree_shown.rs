@@ -1,10 +1,10 @@
 //! The sidebar's selection and the sessions shown in slots (FUG-435). The selection is the highlighted row, the session
-//! of the active Session slot. Every shown session is pinned in each tree read, which keeps a closed shown session
-//! listed while no filter is typed; a filter hides rows whatever is pinned, so the title and workspace name of each
+//! of the active Session slot. Every shown session is pinned in each tree read, so the host's pages reach down to
+//! it while no filter is typed; a filter hides rows whatever is pinned, so the title and workspace name of each
 //! shown session are remembered while it is listed, and a slot uses them when its row is not. A shown session the host
 //! stops listing is noticed, so its slot can fall back to its placeholder.
 
-use crate::session_tree_model::{Read, Signal, TreeState, SEEN_CAP};
+use crate::session_tree_model::{Read, Signal, TreeState};
 
 /// What the tree remembers of the sessions shown in slots: at most one entry each, so it is as small as the grid.
 #[derive(Default)]
@@ -23,28 +23,16 @@ pub(crate) struct Shown {
 }
 
 impl TreeState {
-    /// The workspace of a session that is closed, if the sidebar holds it.
-    fn closed_workspace_of(&self, id: &str) -> Option<String> {
-        self.find_session(id).filter(|(_, row)| row.closed).map(|(ws, _)| ws.id.clone())
-    }
-
-    /// Opens a session: it is the selection from now on and is reported as pinned and seen. A closed session
-    /// (this one or the one left) is read again, because the host keeps a closed selection in the open part.
+    /// Opens a session: it is the selection from now on and is reported as pinned. One that is not listed is read
+    /// for, because the host lists down to a pinned session.
     pub fn select(&mut self, id: &str) -> Vec<Read> {
-        let mut again: Vec<String> = self.selected.iter().chain([&id.to_owned()]).filter_map(|s| self.closed_workspace_of(s)).collect();
-        again.sort();
-        again.dedup();
         self.selected = Some(id.to_owned());
         self.touch();
-        self.seen.retain(|s| s != id);
-        self.seen.push(id.to_owned());
-        let excess = self.seen.len().saturating_sub(SEEN_CAP);
-        self.seen.drain(..excess);
-        let mut out = Vec::new();
-        for ws in again {
-            self.read_workspace(&ws, &mut out);
+        if self.find_session(id).is_some() {
+            Vec::new()
+        } else {
+            self.signal(Signal::Trees)
         }
-        out
     }
 
     /// No session is the selection (the active slot is not a Session slot).

@@ -2,9 +2,11 @@
 
 use std::fs;
 
+use fugue_proto::generated::fugue::vendors::v1 as pb;
 use fugue_vendor_contract::Observation;
 
 use super::*;
+use crate::services::transcript::tests::calls::behind_slow_commits;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_title_is_answered_with_the_protected_values_masked() {
@@ -73,5 +75,44 @@ async fn a_place_given_back_during_a_count_is_still_counted() {
     drop(go);
     assert!(counting.await.is_err(), "both were given a place");
     holder.await.unwrap().unwrap();
+    host.stop().await;
+}
+
+/// On a slow disk each store call waits behind a commit: the titles of a list are one call, however
+/// many sessions have one, and the vault that locks after that call gives no title away.
+#[tokio::test]
+async fn the_titles_of_a_list_are_read_in_one_store_call() {
+    let host = Host::asking().await;
+    let request = pb::ListSessionTreeRequest { workspace_id: host.data.workspace.clone(), ..Default::default() };
+    let titles = |tree: pb::ListSessionTreeResponse| tree.open.iter().map(|node| node.session.title.clone()).collect::<Vec<_>>();
+    let mut waits = Vec::new();
+    for n in 1..=3 {
+        let session = host.service.start_command(&format!("start-{n}"), "claude", host.target()).await.unwrap().session_id;
+        host.vendor.emit(Observation { title: format!("title {n}"), ..Default::default() });
+        let stored = async {
+            while host.transcripts.records().snapshot(&session).await.unwrap().title_payload_id.is_empty() {
+                tokio::task::yield_now().await;
+            }
+        };
+        assert!(tokio::time::timeout(Duration::from_secs(30), stored).await.is_ok(), "no title stored; log={}", host.log());
+        // One live session at a time: the fake's sessions share their output.
+        host.service.close_command(&format!("close-{n}"), &session).await.unwrap();
+        let read = host.service.session_tree(host.approvals().as_ref(), request.clone());
+        let (tree, waited) = behind_slow_commits(&host.data.store, read, |_| {}).await;
+        assert_eq!(titles(tree.unwrap()).first(), Some(&format!("title {n}")));
+        waits.push(waited);
+    }
+    assert_eq!(waits, [waits[0]; 3]);
+    let lock = |done: usize| {
+        // The sessions and then their titles are read by now.
+        if done == 2 {
+            host.data.vault.lock();
+        }
+    };
+    let read = host.service.session_tree(host.approvals().as_ref(), request.clone());
+    let (tree, _) = behind_slow_commits(&host.data.store, read, lock).await;
+    let shown = titles(tree.unwrap());
+    assert!(shown.len() == 3 && shown.iter().all(|title| !title.starts_with("title ")), "{shown:?}");
+    host.data.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
     host.stop().await;
 }

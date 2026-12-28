@@ -155,56 +155,54 @@ fn team() -> TreeNode {
     node(NodeKind::Lead, lead, members)
 }
 
-/// The closed sessions of the first workspace, newest created first.
-fn closed() -> Vec<TreeRow> {
-    let closed = |id: &str, title: &str, line: &str| row(id.into(), title, VendorKind::Claude, "opus", RowState::Closed, line, "");
+/// The closed sessions of the first workspace, newest created first. The last [`OLDER`] are older than the list shows:
+/// they wait behind "Show more" until it is pressed or a filter finds them.
+fn closed() -> Vec<TreeNode> {
+    let closed = |id: &str, title: &str, line: &str| {
+        node(NodeKind::Session, row(id.into(), title, VendorKind::Claude, "opus", RowState::Closed, line, ""), Vec::new())
+    };
     vec![
         closed("sess-closed-palette", "Command palette ranking", "closed · 2h"),
         closed("sess-closed-diff", "Diff viewer for large files", "closed · 1d"),
         closed("sess-closed-vault", "Vault unlock screen", "closed · 4d"),
+        closed("sess-closed-keychain", "Keychain migration notes", "closed · 9d"),
+        closed("sess-closed-updates", "Signed update channel", "closed · 12d"),
+        closed("sess-closed-logs", "Redact tokens in host logs", "closed · 21d"),
     ]
 }
 
-/// The FUG-379 sample as the host would answer it: three workspaces, four lone sessions, a team and three closed
-/// sessions in the first.
+/// How many of the closed sample sessions are older than the list shows.
+const OLDER: u32 = 3;
+
+/// A lone sample session as the host would answer it.
+fn lone(s: &Session) -> TreeNode {
+    let mut session = row(s.id.into(), s.title, VendorKind::Other, "", s.status, &s.status_line(), "");
+    session.status_detail = s.status_detail.unwrap_or_default().into();
+    session.pending_count = u32::try_from(s.pending_count).unwrap_or(0);
+    session.branch = s.branch.into();
+    session.worktree_folder = s.worktree_folder.into();
+    node(NodeKind::Session, session, Vec::new())
+}
+
+/// The FUG-379 sample as the host would answer it: three workspaces, four lone sessions, a team and six closed
+/// sessions among those of the first, in the order of their creation.
 pub fn workspaces() -> Vec<(HostWorkspace, SessionTree)> {
     WORKSPACES
         .iter()
         .map(|w| {
-            let mut open: Vec<TreeNode> = SESSIONS
-                .iter()
-                .filter(|s| s.workspace_id == w.id)
-                .map(|s| TreeNode {
-                    key: format!("s:{}", s.id),
-                    kind: NodeKind::Session,
-                    session: Some(TreeRow {
-                        session_id: s.id.into(),
-                        title: s.title.into(),
-                        vendor: VendorKind::Other,
-                        model: String::new(),
-                        state: s.status,
-                        status_detail: s.status_detail.unwrap_or_default().into(),
-                        pending_count: u32::try_from(s.pending_count).unwrap_or(0),
-                        closed: false,
-                        closed_by_error: false,
-                        status_line: s.status_line(),
-                        role_name: String::new(),
-                        branch: s.branch.into(),
-                        worktree_folder: s.worktree_folder.into(),
-                        pull_count: 0,
-                        pull_state: Default::default(),
-                    }),
-                    children: Vec::new(),
-                    member_count: 0,
-                    combined: None,
-                })
-                .collect();
+            let mut open: Vec<TreeNode> = SESSIONS.iter().filter(|s| s.workspace_id == w.id).map(lone).collect();
+            let mut remaining = 0;
             if w.id == WORKSPACES[0].id {
+                let mut closed = closed().into_iter();
+                // Newest first: one closed between the two open ones, one more, then the team and the older ones.
+                for (at, row) in [1, 3].into_iter().zip(closed.by_ref().take(2)) {
+                    open.insert(at, row);
+                }
                 open.push(team());
+                open.extend(closed);
+                remaining = OLDER;
             }
-            let closed = if w.id == WORKSPACES[0].id { closed() } else { Vec::new() };
-            let closed_count = u32::try_from(closed.len()).unwrap_or(0);
-            let mut tree = SessionTree { open, closed, closed_count, ..SessionTree::default() };
+            let mut tree = SessionTree { open, remaining, ..SessionTree::default() };
             sample_pulls::mark(&mut tree);
             (HostWorkspace { id: w.id.into(), name: w.name.into() }, tree)
         })

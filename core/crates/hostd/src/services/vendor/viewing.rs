@@ -8,10 +8,37 @@ use super::recover::StopState;
 use super::view::View;
 use super::{start, VendorSessions};
 
+/// The most titles one store call opens, so that it does not hold the storage thread for long.
+const TITLE_BATCH: usize = 512;
+
 impl VendorSessions {
     pub(super) async fn listed(&self, info: &Record) -> View {
         let title = self.transcripts.records().session_title(info).await;
         self.dressed(info, title).await
+    }
+
+    /// [`VendorSessions::listed`] of each of `records`, their titles read in batches: on a slow disk
+    /// every store call waits behind a commit, so a list does not make one for each title. The vault
+    /// is checked after the read, as each title is released. A batch that cannot be read lists its
+    /// sessions with no title, as one title that cannot be read does.
+    pub(super) async fn listed_all(&self, mut records: Vec<Record>) -> Vec<View> {
+        let mut views = Vec::with_capacity(records.len());
+        while !records.is_empty() {
+            let rest = records.split_off(records.len().min(TITLE_BATCH));
+            let batch = std::mem::replace(&mut records, rest);
+            let read = if batch.iter().all(|info| info.title_payload_id.is_empty()) {
+                None
+            } else {
+                let batch = batch.clone();
+                let titles = move |reads: &Reading<'_>| Ok(batch.iter().map(|info| reads.session_title(info)).collect::<Vec<_>>());
+                self.transcripts.records().reading(titles).await.ok()
+            };
+            let mut titles = read.unwrap_or_default().into_iter();
+            for info in &batch {
+                views.push(self.dressed(info, titles.next().flatten()).await);
+            }
+        }
+        views
     }
 
     async fn dressed(&self, info: &Record, title: Option<Secret<String>>) -> View {

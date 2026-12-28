@@ -1,4 +1,4 @@
-//! The tree state's transitions as plain tests: coalescing, ordering, selection, folding, paging and the keyboard.
+//! The tree state's transitions as plain tests: coalescing, ordering, selection, folding and the keyboard.
 
 use fugue_hostlink::{NodeKind, RowState, RpcFailure, SessionTree, TreeNode, TreeRow, VendorKind, Workspace};
 
@@ -31,7 +31,7 @@ pub(crate) fn node(key: &str, kind: NodeKind, session: Option<TreeRow>, children
     TreeNode { key: key.into(), kind, session, children, member_count: 0, combined: None }
 }
 
-/// A team (a lead and two members) and a lone session; two closed sessions in the fold.
+/// A team (a lead and two members), a lone session and two closed ones, with ten older sessions behind "Show more".
 pub(crate) fn tree() -> SessionTree {
     let members = vec![
         node("s:m1", NodeKind::Member, Some(row("m1", RowState::Running)), vec![]),
@@ -39,13 +39,8 @@ pub(crate) fn tree() -> SessionTree {
     ];
     let lead = node("l:lead", NodeKind::Lead, Some(row("lead", RowState::Running)), members);
     let lone = node("s:lone", NodeKind::Session, Some(row("lone", RowState::Ready)), vec![]);
-    SessionTree {
-        open: vec![lead, lone],
-        closed: vec![row("c1", RowState::Closed), row("c2", RowState::Closed)],
-        closed_count: 12,
-        closed_remaining: 10,
-        ..Default::default()
-    }
+    let closed = |id: &str| node(&format!("s:{id}"), NodeKind::Session, Some(row(id, RowState::Closed)), vec![]);
+    SessionTree { open: vec![lead, lone, closed("c1"), closed("c2")], remaining: 10, ..Default::default() }
 }
 
 pub(crate) fn ws(id: &str, name: &str) -> Workspace {
@@ -118,13 +113,13 @@ fn only_a_workspaces_signal_reads_the_workspace_list_again() {
 #[test]
 fn an_answer_older_than_the_newest_applied_is_dropped() {
     let mut s = loaded();
-    let newer = SessionTree { closed_count: 7, ..Default::default() };
-    s.toggle_closed("w1");
+    let newer = SessionTree { remaining: 7, ..Default::default() };
+    s.show_more("w1");
     s.on_tree(9, "w1", Ok(newer));
     s.on_tree(5, "w1", Ok(tree()));
-    assert_eq!(s.workspaces()[0].tree.as_ref().map(|t| t.closed_count), Some(7), "seq 5 came after seq 9 and is dropped");
+    assert_eq!(s.workspaces()[0].tree.as_ref().map(|t| t.remaining), Some(7), "seq 5 came after seq 9 and is dropped");
     s.on_tree(9, "w1", Ok(tree()));
-    assert_eq!(s.workspaces()[0].tree.as_ref().map(|t| t.closed_count), Some(7), "an equal number is not newer");
+    assert_eq!(s.workspaces()[0].tree.as_ref().map(|t| t.remaining), Some(7), "an equal number is not newer");
 }
 
 #[test]
@@ -132,8 +127,8 @@ fn a_failure_keeps_the_last_tree_and_blocks_older_answers() {
     let mut s = loaded();
     s.on_tree(10, "w1", Err(failure()));
     assert!(s.workspaces()[0].tree.is_some(), "the last tree stays on screen");
-    s.on_tree(8, "w1", Ok(SessionTree { closed_count: 1, ..Default::default() }));
-    assert_eq!(s.workspaces()[0].tree.as_ref().map(|t| t.closed_count), Some(12));
+    s.on_tree(8, "w1", Ok(SessionTree { remaining: 1, ..Default::default() }));
+    assert_eq!(s.workspaces()[0].tree.as_ref().map(|t| t.remaining), Some(10));
     s.on_workspaces(4, Err(failure()));
     assert_eq!(s.workspaces().len(), 2);
 }
@@ -142,12 +137,11 @@ fn a_failure_keeps_the_last_tree_and_blocks_older_answers() {
 fn workspaces_are_sorted_by_name_and_keep_their_state_across_reads() {
     let mut s = loaded();
     assert_eq!(s.workspaces().iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["Alpha", "beta"]);
-    s.toggle_closed("w1");
     s.show_more("w1");
     s.signal(Signal::Workspaces);
     s.on_workspaces(20, Ok(vec![ws("w1", "Alpha 2")]));
     assert_eq!(s.workspaces().len(), 1, "a workspace the host no longer lists is gone");
-    assert_eq!((s.workspaces()[0].name.as_str(), s.workspaces()[0].closed_open, s.workspaces()[0].pages), ("Alpha 2", true, 2));
+    assert_eq!((s.workspaces()[0].name.as_str(), s.reach_of("w1").rows), ("Alpha 2", 24));
     assert!(s.workspaces()[0].tree.is_some(), "the tree is kept while the next read is on its way");
 }
 
@@ -190,18 +184,12 @@ fn the_selection_is_by_session_id_and_survives_a_read_that_moves_the_session() {
 }
 
 #[test]
-fn a_closed_selection_is_pinned_and_read_again() {
+fn a_selection_that_is_not_listed_is_pinned_and_read_for() {
     let mut s = loaded();
-    s.toggle_closed("w1");
-    let reads = s.select("c1");
-    match reads.as_slice() {
-        [Read::Tree(req)] => {
-            assert_eq!(req.pinned, ["c1"]);
-            assert_eq!(req.seen, ["c1"]);
-            assert!(req.closed_expanded);
-        }
-        other => panic!("expected one tree read, got {other:?}"),
-    }
+    assert!(s.select("c1").is_empty(), "a listed closed session stays where it is");
+    let reads = s.select("older");
+    assert_eq!(reads.len(), 2, "its workspace is not known, so every one is read");
+    assert!(reads.iter().all(|read| matches!(read, Read::Tree(req) if req.pinned == ["older"])), "{reads:?}");
 }
 
 #[test]
@@ -215,25 +203,6 @@ fn folding_a_lead_is_client_state_and_hides_the_children() {
     // The fold is kept by key, so a read does not unfold it.
     s.on_tree(40, "w1", Ok(tree()));
     assert!(!keys(&s).contains(&"w1/s:m1".to_owned()));
-}
-
-#[test]
-fn the_closed_fold_and_its_pages_are_sent_with_every_read() {
-    let mut s = loaded();
-    let rows = s.rows();
-    assert!(rows.iter().any(|r| matches!(r.kind, RowKind::ClosedFold { count: 12, .. }) && r.expanded == Some(false)));
-    assert!(!rows.iter().any(|r| matches!(r.kind, RowKind::Closed(_))), "a closed fold shows nothing until it is opened");
-    let Some(Read::Tree(open)) = s.toggle_closed("w1").pop() else { panic!("no read") };
-    assert!(open.closed_expanded && open.closed_pages == 1);
-    let Some(Read::Tree(more)) = s.show_more("w1").pop() else { panic!("no read") };
-    assert_eq!(more.closed_pages, 2);
-    s.on_tree(50, "w1", Ok(tree()));
-    s.on_tree(51, "w1", Ok(tree()));
-    let rows = s.rows();
-    assert!(rows.iter().any(|r| matches!(r.kind, RowKind::Closed(_))));
-    assert!(rows.iter().any(|r| matches!(r.kind, RowKind::ShowMore { remaining: 10, .. })));
-    let Some(Read::Tree(shut)) = s.toggle_closed("w1").pop() else { panic!("no read") };
-    assert!(!shut.closed_expanded && shut.closed_pages == 1, "closing the fold starts paging over");
 }
 
 #[test]
@@ -285,17 +254,14 @@ fn the_keyboard_moves_folds_and_opens() {
 }
 
 #[test]
-fn enter_on_the_closed_section_and_show_more_reads_and_on_a_workspace_folds() {
+fn enter_on_show_more_reads_and_on_a_workspace_folds() {
     let mut s = loaded();
-    let (open, reads) = s.activate("f:w1");
-    assert!(open.is_none() && reads.len() == 1, "the closed section is the host's: it is read");
-    s.on_tree(70, "w1", Ok(tree()));
-    let (_, reads) = s.activate("m:w1");
-    assert!(matches!(reads.as_slice(), [Read::Tree(r)] if r.closed_pages == 2));
+    let (open, reads) = s.activate("m:w1");
+    assert!(open.is_none() && matches!(reads.as_slice(), [Read::Tree(r)] if r.shown_rows == 24));
     let (open, reads) = s.activate("w:w1");
     assert!(open.is_none() && reads.is_empty());
     assert!(!keys(&s).contains(&"w1/l:lead".to_owned()), "the workspace is folded");
-    assert_eq!(s.activate("c:c1").0.as_deref(), None, "a key no row has opens nothing");
+    assert_eq!(s.activate("w1/s:c1").0.as_deref(), None, "a key no row has opens nothing");
 }
 
 #[test]
@@ -312,7 +278,7 @@ fn the_cursor_stays_on_its_row_across_a_read_and_falls_back_to_the_selection() {
 
 #[test]
 fn the_offline_demo_filters_by_title_and_reads_nothing() {
-    let mut s = TreeState::offline(vec![(ws("d", "demo"), tree())]);
+    let mut s = TreeState::offline(vec![(ws("d", "demo"), SessionTree { remaining: 0, ..tree() })]);
     assert!(s.signal(Signal::Workspaces).is_empty() && s.select("lone").is_empty());
     assert!(s.set_query("title lone").is_empty());
     let sessions = |s: &TreeState| s.rows().iter().filter_map(|r| r.session_id().map(str::to_owned)).collect::<Vec<_>>();
@@ -326,12 +292,22 @@ fn the_offline_demo_filters_by_title_and_reads_nothing() {
 }
 
 #[test]
-fn find_and_first_session_look_through_the_tree_and_the_fold() {
+fn find_and_first_session_look_through_the_tree() {
     let s = loaded();
     assert_eq!(s.first_session().as_deref(), Some("lead"));
     assert_eq!(s.find_session("m2").map(|(w, r)| (w.id.as_str(), r.title.as_str())), Some(("w1", "title m2")));
     assert!(s.find_session("c2").is_some());
     assert!(s.find_session("nope").is_none());
+    // The newest may be closed: the app opens on the first that is not, else on the first.
+    let listing = |states: &[(&str, RowState)]| {
+        let open = states.iter().map(|&(id, state)| node(&format!("s:{id}"), NodeKind::Session, Some(row(id, state)), vec![]));
+        SessionTree { open: open.collect(), ..Default::default() }
+    };
+    let mut s = loaded();
+    s.on_tree(96, "w1", Ok(listing(&[("done", RowState::Closed), ("busy", RowState::Running)])));
+    assert_eq!(s.first_session().as_deref(), Some("busy"));
+    s.on_tree(97, "w1", Ok(listing(&[("done", RowState::Closed), ("older", RowState::Closed)])));
+    assert_eq!(s.first_session().as_deref(), Some("done"));
 }
 
 #[test]
@@ -373,7 +349,7 @@ fn every_session_stands_directly_under_its_workspace_and_only_a_team_is_deeper()
     let s = loaded();
     let depths: Vec<_> =
         s.rows().iter().filter(|r| r.key.starts_with("w1/") || r.key == "w:w1").map(|r| (r.key.clone(), r.depth)).collect();
-    let expected = [("w:w1", 0), ("w1/l:lead", 1), ("w1/s:m1", 2), ("w1/s:m2", 2), ("w1/s:lone", 1)];
+    let expected = [("w:w1", 0), ("w1/l:lead", 1), ("w1/s:m1", 2), ("w1/s:m2", 2), ("w1/s:lone", 1), ("w1/s:c1", 1), ("w1/s:c2", 1)];
     assert_eq!(depths, expected.map(|(key, depth)| (key.to_owned(), depth)));
 }
 

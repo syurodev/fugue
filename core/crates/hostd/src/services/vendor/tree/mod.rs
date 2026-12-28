@@ -1,8 +1,8 @@
 //! `ListSessionTree`: one workspace's sidebar, with every status, title and status line decided
 //! here. The port of `session_tree.go`, `session_tree_rows.go` and `session_tree_build.go`, but
-//! the order and the grouping differ (FUG-685, `docs/ports.md`): the sessions stand directly
-//! under the workspace, newest created first. No team is run here, so there are no leads and
-//! members.
+//! the order and the grouping differ (FUG-685, FUG-690, `docs/ports.md`): the sessions stand
+//! directly under the workspace, newest created first, closed ones among them, and the older ones
+//! behind "Show more". No team is run here, so there are no leads and members.
 
 mod build;
 mod rows;
@@ -21,9 +21,10 @@ use super::rpc::{answered, logged, REQUEST_MAX_BYTES, SERVICE};
 use super::VendorSessions;
 use crate::services::Core;
 
-/// The ids a client pins or has opened, and the filter it types.
+/// The ids a client pins, the filter it types and the floor it sends back.
 const MAX_IDS: usize = 256;
 const MAX_QUERY_BYTES: usize = 256;
+const MAX_FLOOR_BYTES: usize = 256;
 
 /// The requests that wait for the user, as the tree counts them.
 pub(crate) trait PendingRequests: Send + Sync {
@@ -39,7 +40,7 @@ impl VendorSessions {
         request: pb::ListSessionTreeRequest,
     ) -> Result<pb::ListSessionTreeResponse, Failed> {
         let ids = request.pinned_session_ids.len().max(request.seen_session_ids.len());
-        if ids > MAX_IDS || request.query.len() > MAX_QUERY_BYTES {
+        if ids > MAX_IDS || request.query.len() > MAX_QUERY_BYTES || request.shown_floor.len() > MAX_FLOOR_BYTES {
             return Err(Failed::new(Code::InvalidArgument, "the session tree request is over its limits"));
         }
         if request.workspace_id.is_empty() {
@@ -47,10 +48,8 @@ impl VendorSessions {
         }
         // The sequence is that of this read, before anything the rows add to it.
         let (records, sequence) = self.transcripts.records().session_list().await.map_err(|err| public(&err))?;
-        let mut views = Vec::new();
-        for record in records.iter().filter(|record| record.workspace_id == request.workspace_id) {
-            views.push(self.listed(record).await);
-        }
+        let records = records.into_iter().filter(|record| record.workspace_id == request.workspace_id).collect();
+        let views = self.listed_all(records).await;
         let (waiting, interaction_sequence) = requests.pending();
         let mut counts: HashMap<String, u32> = HashMap::new();
         for session in waiting {
@@ -63,9 +62,8 @@ impl VendorSessions {
         let tree = build::tree(rows, &request);
         Ok(pb::ListSessionTreeResponse {
             open: tree.open,
-            closed: tree.closed,
-            closed_count: tree.closed_count,
-            closed_remaining: tree.closed_remaining,
+            remaining: tree.remaining,
+            shown_floor: tree.shown_floor,
             sequence: u64::try_from(sequence).unwrap_or_default(),
             interaction_sequence,
             ..Default::default()

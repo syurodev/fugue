@@ -732,12 +732,20 @@ answers `unimplemented`. The directory of a session, and the roots a draft offer
 | Original | `internal/app/vendor_{service,sessions,runtime,session_actor,session_lifecycle,session_controls,session_observations,session_input,controls,mode,effort,models,queue_service}.go`, `vendor_pacer.go`, `session_topic.go`, `composer_{service,effort,seen}.go` and `session_tree{,_build,_rows}.go`, with `internal/hostapi/{composer_handler,vendor_tree_handler}.go` |
 | Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls, and `contract_rust_composer_test.go` for the composer calls and the session tree. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. `contract_rust_account_sessions_test.go`: a stored session of an extra account is resumed, sent to and resumed by a message on both hosts, each run with the account's own home, and the model and command lists. The rest is in `core/crates/hostd/src/tests/vendor` |
 
-The session tree differs on purpose (FUG-685, the owner's wish: a session is found by where it is, not by what it last
-did). Within a workspace the sessions are ordered by their creation time, newest first, then by session id, so activity, a
-status, a rename or a page never moves one; the closed fold has the same order, across its pages too. Go orders by the
-newest activity. No branch rows are sent: every session stands directly under its workspace (Go groups them by branch and
-worktree). `SessionRow.branch` and `worktree_path` still say where a session runs, the filter still matches the branch, and
-the branch node kind and its fields stay in the contract for the Go host. `core/crates/hostd/src/tests/vendor_tree.rs` holds the order.
+The session tree differs on purpose (FUG-685 and FUG-690, the owner's wish: a session is found by where it is, not by
+what it last did). Within a workspace there is one list, open and closed sessions together, ordered by their creation
+time, newest first, then by session id, so closing, resuming, activity, a status or a rename never moves one. There is no
+closed fold. The host lists a page of the newest (20), and more on request (`shown_rows`), always reaching down to the
+oldest session that is not closed and to every pinned one; `remaining` counts the older ones. `shown_floor` marks how far
+a list reached; a client sends it back, so what it showed stays shown when sessions close or newer ones arrive. A filter
+lists every match. `closed_expanded`, `closed_pages` and `seen_session_ids` are ignored, and a failure nobody opened no
+longer holds a closed session above the others: it says "failed" where it stands. Go orders by the newest activity and
+folds closed sessions. No branch rows are sent either: every session stands directly under its workspace (Go groups them
+by branch and worktree). `SessionRow.branch` and `worktree_path` still say where a session runs, the filter still matches
+the branch, and the branch node kind and its fields stay in the contract for the Go host. The titles of a list are read
+in one store call per 512 sessions. In `cmd/fugue`, `contract_rust_checkout_test.go` puts the Go host's answer in this
+order, and the comparison of a tree (`liveRows`, `contract_rust_record_test.go`) leaves out the closed rows and the
+fields of either host's paging.
 
 Pull requests of a session (FUG-685) are served by the Rust host alone: `fugue.pulls.v1.SessionPullService`, a package
 of its own so that the frozen Go host does not register it, and `SessionRow.pull_count` and `pull_state`, which the Go

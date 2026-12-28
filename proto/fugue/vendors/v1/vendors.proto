@@ -408,33 +408,43 @@ message ListSessionTreeRequest {
   // contains it (case-insensitive), plus the leads of the members that match.
   // Empty keeps every session. At most 256 bytes.
   string query = 2;
-  // filtering lists every session with no closed fold, as while a filter is
-  // typed. It pairs with query: a client sends both while the user types a
-  // filter, and sends filtering=true with an empty query when the filter
-  // matches the workspace's own name, so every session of it is listed.
+  // filtering lists every session, as while a filter is typed. It pairs with
+  // query: a client sends both while the user types a filter, and sends
+  // filtering=true with an empty query when the filter matches the workspace's
+  // own name, so every session of it is listed.
   bool filtering = 3;
-  // pinned_session_ids stay in the open part even when closed (the selected
-  // session and the ones in a slot); seen_session_ids are the sessions closed
-  // by an error that the user already opened, so they may fold away. Each list
+  // pinned_session_ids are always listed: the selected session and the ones in a
+  // slot (the Go host keeps them out of its closed fold). seen_session_ids are
+  // the sessions closed by an error that the user already opened, which the Go
+  // host may fold away; the Rust host has no fold and ignores them. Each list
   // holds at most 256 ids.
   repeated string pinned_session_ids = 4;
   repeated string seen_session_ids = 5;
-  // closed_expanded shows the closed fold; closed_pages is how many pages of
-  // closed sessions it shows (at least 1, ten per page).
+  // closed_expanded and closed_pages show the closed fold of the Go host; the
+  // Rust host has none and ignores them (FUG-690).
   bool closed_expanded = 6;
   uint32 closed_pages = 7;
+  // shown_rows asks for at least this many sessions, counted from the newest;
+  // zero is one page. "Show more" sends what it shows plus a page. Rust host.
+  uint32 shown_rows = 8;
+  // shown_floor is the floor of an earlier answer: the list reaches at least down
+  // to it, so what was shown stays shown. At most 256 bytes. Rust host.
+  string shown_floor = 9;
 }
 
-// ListSessionTreeResponse is the workspace's sidebar. open is the tree of the
-// sessions above the fold; closed is the flat, newest-first part of the closed
-// fold that is shown. sequence is the vendor-sessions topic sequence and
-// interaction_sequence the interaction topic sequence, each read before its data,
-// as in ListSessions and ListPending. A client reads the tree again on any of
-// three triggers: a vendor-sessions event after sequence, an interaction event
-// after interaction_sequence, and a vendor_session.activity live event (it does
-// not bump either sequence and is what changes "N in background"). The age in
-// status_line is computed when the call is made, so a client that shows the tree
-// also reads it again on a timer of at most 60 seconds.
+// ListSessionTreeResponse is the workspace's sidebar. The Rust host lists open
+// and closed sessions together in open, newest created first, as far as a page,
+// shown_rows, shown_floor, the pinned ids and the oldest session that is not
+// closed reach; a filter lists every match. closed, closed_count and
+// closed_remaining are the closed fold of the Go host. sequence is the
+// vendor-sessions topic sequence and interaction_sequence the interaction topic
+// sequence, each read before its data, as in ListSessions and ListPending. A
+// client reads the tree again on any of three triggers: a vendor-sessions event
+// after sequence, an interaction event after interaction_sequence, and a
+// vendor_session.activity live event (it does not bump either sequence and is
+// what changes "N in background"). The age in status_line is computed when the
+// call is made, so a client that shows the tree also reads it again on a timer of
+// at most 60 seconds.
 message ListSessionTreeResponse {
   repeated SessionTreeNode open = 1;
   repeated SessionRow closed = 2;
@@ -444,6 +454,12 @@ message ListSessionTreeResponse {
   uint32 closed_remaining = 4;
   uint64 sequence = 5;
   uint64 interaction_sequence = 6;
+  // remaining counts the sessions older than the last one listed. Rust host.
+  uint32 remaining = 7;
+  // shown_floor marks how far down the list reaches; a client sends it back.
+  // Floors compare as strings, the older the less, and the answer's is never
+  // above the one that was sent. Empty while filtering. Rust host.
+  string shown_floor = 8;
 }
 
 message ListCommandsRequest {

@@ -196,10 +196,7 @@ impl DurableTopic for SessionsTopic {
             let service = self.sessions.upgrade().ok_or_else(|| Error::new(Code::Unavailable, "the host is shutting down"))?;
             // Read together: the list reflects exactly the returned sequence.
             let (records, last) = self.transcripts.records().session_list().await?;
-            let mut sessions = Vec::with_capacity(records.len());
-            for record in &records {
-                sessions.push(service.listed(record).await);
-            }
+            let sessions = service.listed_all(records).await;
             Ok((go_json(&Snapshot { sessions }), sequence(last)?))
         }
         .boxed()

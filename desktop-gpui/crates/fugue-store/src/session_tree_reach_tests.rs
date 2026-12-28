@@ -1,0 +1,82 @@
+//! How far a list reaches: what every read sends, and what an answer may take away.
+
+use fugue_hostlink::{NodeKind, RowState, SessionTree, TreeRequest};
+
+use super::*;
+use crate::session_tree_model::tests::{keys, loaded, node, row, ws};
+use crate::session_tree_model::{Signal, TreeState};
+use crate::session_tree_rows::RowKind;
+
+/// A listing of `ids`, with the floor the host gave for it.
+fn listing(ids: &[&str], remaining: u32, floor: &str) -> SessionTree {
+    let open = ids.iter().map(|id| node(&format!("s:{id}"), NodeKind::Session, Some(row(id, RowState::Closed)), vec![]));
+    SessionTree { open: open.collect(), remaining, shown_floor: floor.into(), ..Default::default() }
+}
+
+fn requests(reads: Vec<Read>) -> Vec<TreeRequest> {
+    reads.into_iter().filter_map(|read| if let Read::Tree(request) = read { Some(request) } else { None }).collect()
+}
+
+fn sent(s: &TreeState) -> (u32, String) {
+    let reach = s.reach_of("w1");
+    (reach.rows, reach.floor)
+}
+
+#[test]
+fn show_more_asks_for_a_page_past_what_is_listed_and_every_read_sends_it() {
+    let mut s = loaded();
+    s.on_tree(10, "w1", Ok(listing(&["a", "b"], 30, "5/b")));
+    let shown = s.rows();
+    let more = shown.iter().find(|r| matches!(r.kind, RowKind::ShowMore { remaining: 30, .. }));
+    assert_eq!(more.map(|r| (r.key.as_str(), r.depth)), Some(("m:w1", 1)));
+    assert_eq!(keys(&s).iter().position(|k| k == "m:w1"), Some(3), "after the sessions");
+    let asked = requests(s.show_more("w1"));
+    assert_eq!(asked.iter().map(|r| (r.shown_rows, r.shown_floor.as_str())).collect::<Vec<_>>(), [(22, "5/b")]);
+    s.signal(Signal::Trees);
+    assert_eq!(sent(&s), (22, "5/b".to_owned()));
+}
+
+#[test]
+fn an_answer_to_a_read_sent_before_the_list_grew_is_read_again() {
+    let mut s = loaded();
+    s.on_tree(10, "w1", Ok(listing(&["a", "b"], 30, "5/b")));
+    s.on_tree(11, "w1", Ok(listing(&["a", "b", "c", "d"], 28, "3/d")));
+    // Asked before the longer answer arrived, so it reaches less far: what is shown stays.
+    let again = requests(s.on_tree(12, "w1", Ok(listing(&["a", "b"], 30, "5/b"))));
+    assert_eq!(again.iter().map(|r| r.shown_floor.as_str()).collect::<Vec<_>>(), ["3/d"]);
+    assert!(s.rows().iter().any(|r| r.session_id() == Some("d")));
+    // The host never answers above the floor it was sent, so this ends.
+    assert!(s.on_tree(13, "w1", Ok(listing(&["a", "b", "c", "d"], 28, "3/d"))).is_empty());
+    // A filtered answer has no floor and is shown as it is; the floor stays.
+    assert!(s.on_tree(14, "w1", Ok(listing(&["d"], 0, ""))).is_empty());
+    assert!(!s.rows().iter().any(|r| r.session_id() == Some("a")));
+    assert_eq!(sent(&s).1, "3/d");
+}
+
+#[test]
+fn a_lost_host_does_not_shorten_the_list() {
+    let mut s = loaded();
+    s.on_tree(10, "w1", Ok(listing(&["a", "b"], 30, "5/b")));
+    s.show_more("w1");
+    s.clear();
+    s.reconnected();
+    s.signal(Signal::Workspaces);
+    let reads = requests(s.on_workspaces(20, Ok(vec![ws("w1", "Alpha")])));
+    assert_eq!(reads.iter().map(|r| (r.shown_rows, r.shown_floor.as_str())).collect::<Vec<_>>(), [(22, "5/b")]);
+}
+
+#[test]
+fn the_demo_keeps_its_older_sessions_behind_show_more_until_a_filter_or_show_more() {
+    let mut tree = listing(&["a", "b", "old"], 1, "");
+    tree.open[2].session.as_mut().unwrap().title = "Keychain notes".into();
+    let mut s = TreeState::offline(vec![(ws("d", "demo"), tree)]);
+    let listed = |s: &TreeState| s.rows().iter().filter_map(|r| r.session_id().map(str::to_owned)).collect::<Vec<_>>();
+    assert_eq!(listed(&s), ["a", "b"]);
+    assert_eq!(s.quick_entries()[0].sessions, 3);
+    s.set_query("keychain");
+    assert_eq!(listed(&s), ["old"]);
+    s.set_query("");
+    s.show_more("d");
+    assert_eq!(listed(&s), ["a", "b", "old"]);
+    assert!(!keys(&s).contains(&"m:d".to_owned()));
+}

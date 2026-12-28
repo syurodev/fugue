@@ -273,7 +273,7 @@ impl Render for SessionTreeView {
                 let this = view.read(cx);
                 let rows = this.store.read(cx).tree().rows();
                 let row = rows.get(ix)?;
-                this.arrivals.fade(row.identity()?, &row.kind, cx.reduce_motion())
+                this.arrivals.fade(row.identity()?, cx.reduce_motion())
             });
             let item = store_weak
                 .read_with(cx, |state, cx| {

@@ -1,5 +1,6 @@
-//! One row of the sidebar tree (FUG-406): workspace header, team lead, member, lone session, the
-//! `Closed · N` section, a closed session and "Show more". Presentation only: the store decides which rows exist
+//! One row of the sidebar tree (FUG-406): workspace header, team lead, member, lone session and "Show more". A closed
+//! session is drawn a little quieter than the others (FUG-690): its title muted and its mark faded, and its status
+//! line says "closed", so that it is not told by colour alone. Presentation only: the store decides which rows exist
 //! and what the host said about each; a click and a chevron are handed back through the callbacks.
 //! Mirrors `TreeRow` and `rowParts` in `desktop/src/renderer/frame/SessionTree.tsx`.
 
@@ -22,6 +23,8 @@ pub type OnChevron = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'stati
 /// How far each level of the tree steps in.
 const INDENT: f32 = 14.0;
 const CHEVRON: f32 = 12.0;
+/// How much of its leading mark a closed session keeps.
+const QUIET_MARK: f32 = 0.5;
 
 /// How a row is shown: the selected session, and the row the keyboard stands on (ringed only while the list has focus).
 #[derive(Clone, Copy)]
@@ -203,25 +206,19 @@ fn parts(row: &Row, cx: &App) -> Parts {
             Some(status_line(&row.key, session.state, member_line(session), cx)),
             trail(&row.key, session, cx),
         ),
-        RowKind::Session(session) | RowKind::Closed(session) => plain(
+        RowKind::Session(session) => plain(
             lucide(Lucide::Bot, ICON_SM, cx).into_any_element(),
             session.title.clone().into(),
             Some(status_line(&row.key, session.state, session.status_line.clone(), cx)),
             trail(&row.key, session, cx),
         ),
-        RowKind::ClosedFold { count, .. } => Parts {
-            icon: div().into_any_element(),
-            primary: format!("Closed · {count}").into(),
-            secondary: None,
-            trailing: None,
-            emphasis: Emphasis::Plain,
-        },
         RowKind::Note(text) => {
             Parts { icon: div().into_any_element(), primary: (*text).into(), secondary: None, trailing: None, emphasis: Emphasis::Note }
         }
         RowKind::ShowMore { remaining, .. } => Parts {
-            icon: div().into_any_element(),
-            primary: format!("Show more · {remaining} left").into(),
+            // As wide as a session's mark, so that the words stand under the titles.
+            icon: div().w(px(ICON_SM)).into_any_element(),
+            primary: format!("Show more · {remaining} older").into(),
             secondary: None,
             trailing: None,
             emphasis: Emphasis::Plain,
@@ -231,7 +228,12 @@ fn parts(row: &Row, cx: &App) -> Parts {
 
 /// True for the rows that are not sessions: their one line is quiet (muted) and not a heading.
 fn is_section(kind: &RowKind) -> bool {
-    matches!(kind, RowKind::ClosedFold { .. } | RowKind::ShowMore { .. } | RowKind::Note(_))
+    matches!(kind, RowKind::ShowMore { .. } | RowKind::Note(_))
+}
+
+/// Whether the title is muted: a closed session's, unless it is the selected one.
+fn title_muted(kind: &RowKind, selected: bool) -> bool {
+    is_section(kind) || (kind.closed() && !selected)
 }
 
 /// Draws one row. `look.cursor` rings the row only when the caller says the list has focus.
@@ -241,7 +243,8 @@ pub fn row_element(row: &Row, look: RowLook, on_row: OnRow, on_chevron: OnChevro
     let Parts { icon, primary, secondary, trailing, emphasis } = parts(row, cx);
     let section = is_section(&row.kind);
     // A row that cannot fold keeps the chevron's width, so its icon lines up with the icons of the rows that can.
-    let spacer = (row.expanded.is_none() && !section).then(|| div().w(px(CHEVRON)).flex_shrink_0().into_any_element());
+    let spacer =
+        (row.expanded.is_none() && !matches!(row.kind, RowKind::Note(_))).then(|| div().w(px(CHEVRON)).flex_shrink_0().into_any_element());
     let chevron = row.expanded.map(|open| {
         div()
             .id(SharedString::from(format!("chev-{}", row.key)))
@@ -261,7 +264,9 @@ pub fn row_element(row: &Row, look: RowLook, on_row: OnRow, on_chevron: OnChevro
         Emphasis::Plain => (TEXT_BODY, FontWeight::NORMAL, fg),
         Emphasis::Note => (TEXT_SM, FontWeight::NORMAL, t.fg_subtle),
     };
-    let titled = matches!(row.kind, RowKind::Session(_) | RowKind::Closed(_) | RowKind::Lead { .. } | RowKind::Member(_));
+    let title_color = if title_muted(&row.kind, look.selected) { muted } else { title_color };
+    let icon = div().flex_shrink_0().when(row.kind.closed(), |el| el.opacity(QUIET_MARK)).child(icon);
+    let titled = matches!(row.kind, RowKind::Session(_) | RowKind::Lead { .. } | RowKind::Member(_));
     h_flex()
         .id(SharedString::from(row.key.clone()))
         .w_full()
@@ -301,6 +306,32 @@ pub fn row_element(row: &Row, look: RowLook, on_row: OnRow, on_chevron: OnChevro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_closed_session_is_quieter_until_it_is_selected() {
+        let session = |closed| {
+            RowKind::Session(TreeRow {
+                session_id: "s".into(),
+                title: "t".into(),
+                vendor: VendorKind::Claude,
+                model: String::new(),
+                state: RowState::Closed,
+                status_detail: String::new(),
+                pending_count: 0,
+                closed,
+                closed_by_error: false,
+                status_line: "closed · 2h".into(),
+                role_name: String::new(),
+                branch: String::new(),
+                worktree_folder: String::new(),
+                pull_count: 0,
+                pull_state: Default::default(),
+            })
+        };
+        assert!(title_muted(&session(true), false));
+        assert!(!title_muted(&session(true), true));
+        assert!(!title_muted(&session(false), false));
+    }
 
     #[test]
     fn a_team_count_is_singular_for_one() {

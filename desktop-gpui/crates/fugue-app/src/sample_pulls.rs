@@ -50,5 +50,4 @@ fn node(node: &mut TreeNode, all: &HashMap<String, SessionPulls>) {
 pub fn mark(tree: &mut SessionTree) {
     let all = pulls();
     tree.open.iter_mut().for_each(|n| node(n, &all));
-    tree.closed.iter_mut().for_each(|row| sum(row, &all));
 }
