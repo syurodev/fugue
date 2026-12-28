@@ -186,11 +186,23 @@ fn space_without_a_cursor_reveals_the_highlighted_row_and_opens_its_card(cx: &mu
     let (frame, store, cx) = framed(cx);
     cx.simulate_resize(gpui::size(ui_kit::screen_px(900.0), ui_kit::screen_px(360.0)));
     settle(cx);
+    // Opened into the slot as from a link: the row is highlighted and no keyboard cursor moved.
+    let window_state = frame.read_with(cx, |frame, _| frame.window_state.clone());
+    window_state.update(cx, |state, cx| state.row_opened(sample_data::ACTIVE_SESSION_ID.to_owned(), false, cx));
+    settle(cx);
+    cx.update(|window, cx| {
+        let tree = frame.read(cx).tree.read(cx).focus_handle().clone();
+        window.focus(&tree, cx);
+    });
+    settle(cx);
     cx.simulate_event(gpui::ScrollEvent {
         position: gpui::point(ui_kit::screen_px(100.0), ui_kit::screen_px(220.0)),
         delta: gpui::ScrollDelta::Pixels(gpui::point(ui_kit::screen_px(0.0), ui_kit::screen_px(-2000.0))),
         ..Default::default()
     });
+    settle(cx);
+    // Off the list, so that no hover has a say.
+    cx.simulate_mouse_move(gpui::point(ui_kit::screen_px(800.0), ui_kit::screen_px(100.0)), None, gpui::Modifiers::default());
     settle(cx);
     assert!(store.read_with(cx, |store, _| store.tree().cursor().is_none()));
     keys("space", cx);

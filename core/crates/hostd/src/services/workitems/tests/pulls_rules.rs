@@ -189,6 +189,9 @@ async fn the_pass_goes_on_after_a_session_it_cannot_read_and_ends_after_several_
     }
     let broken = "UPDATE vendor_transcript_items SET updated_at=x'00', revision=revision+1 WHERE session_id LIKE 'x-%'";
     rig.host.core.store.call(move |conn| conn.execute(broken, []).map_err(|err| db_error("break", err))).await.unwrap();
+    // The host's clock stands still, so the times are written here.
+    let aged = "UPDATE vendor_sessions SET created_at='2020-01-01T00:00:0' || rowid || 'Z'";
+    rig.host.core.store.call(move |conn| conn.execute(aged, []).map_err(|err| db_error("date", err))).await.unwrap();
     let (work, _clock) = rig.service(WAIT, &[]);
     until("six sessions that cannot be read", || rig.host.log().matches("session pull requests: read a call").count() == 6).await;
     // Longer than the pass would take to reach the last one.
