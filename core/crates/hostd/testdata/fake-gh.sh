@@ -26,6 +26,20 @@ slow() {
     echo done >"$d/finished"
   fi
 }
+# Once: the next call waits until the test releases it.
+held() {
+  if [ -f "$d/hold-$1" ]; then
+    /bin/rm "$d/hold-$1"
+    waited=0
+    # Ends by itself after a minute, should the test be gone.
+    while [ ! -f "$d/release-$1" ] && [ "$waited" -lt 3000 ]; do
+      /bin/sleep 0.02
+      waited=$((waited + 1))
+    done
+  fi
+}
+held any
+held "$1-$2"
 slow slow
 case "$1 $2" in
   "auth status")
@@ -64,15 +78,13 @@ case "$1 $2" in
   "pr view")
     slow slow-view
     if [ -f "$d/broken" ]; then echo 'ghp_leaked_in_stderr' >&2; exit 1; fi
+    if [ -f "$d/no-repository" ]; then echo "GraphQL: Could not resolve to a Repository with the name 'acme/app'. (repository)" >&2; exit 1; fi
     if [ -f "$d/view-$3.json" ]; then /bin/cat "$d/view-$3.json"
-    else echo 'GraphQL: Could not resolve to a PullRequest' >&2; exit 1; fi ;;
-  "api --hostname=github.com")
-    if [ -f "$d/broken" ]; then exit 1; fi
-    echo me ;;
+    elif [ -f "$d/no-request-$3" ]; then echo "GraphQL: Could not resolve to a PullRequest with the number of $3. (repository.pullRequest)" >&2; exit 1
+    else echo 'HTTP 502' >&2; exit 1; fi ;;
   "repo view")
-    slow slow-repo
     if [ -f "$d/elsewhere" ]; then echo 'none of the git remotes configured for this repository point to a known GitHub host' >&2; exit 1; fi
     if [ -f "$d/broken" ]; then exit 1; fi
-    echo '{"nameWithOwner":"acme/app","defaultBranchRef":{"name":"trunk"}}' ;;
+    echo '{"defaultBranchRef":{"name":"trunk"}}' ;;
   *) exit 2 ;;
 esac

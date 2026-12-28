@@ -1,5 +1,6 @@
 //! Which requests a session created: from each call as it is committed, and once from the calls
-//! stored before. The rules are in `created`.
+//! stored before. What a call may have created is read by `created`; whether it did is decided by
+//! `decide`.
 
 use std::collections::HashSet;
 use std::future::Future;

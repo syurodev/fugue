@@ -254,6 +254,12 @@ impl Refresher {
         Ok(out)
     }
 
+    /// How many wait for the turn of `gh`, which the session pulls share.
+    #[cfg(test)]
+    pub(super) fn gh_queued(&self) -> usize {
+        self.shared.gh.queued()
+    }
+
     /// Takes no more, and stops a running `gh` that does not end within `deadline`.
     pub(super) async fn close(&self, deadline: Duration) {
         drop(held(&self.queue).take());

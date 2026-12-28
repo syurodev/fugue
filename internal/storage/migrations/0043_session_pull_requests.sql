@@ -3,7 +3,7 @@
 -- and `deletions` are what `gh` last said, so a row can be shown without it.
 CREATE TABLE vendor_session_pulls (
     session_id TEXT NOT NULL REFERENCES vendor_sessions(session_id) ON DELETE CASCADE,
-    repo       TEXT NOT NULL CHECK (length(CAST(repo AS BLOB)) BETWEEN 3 AND 140 AND instr(repo, '/') > 1),
+    repo       TEXT NOT NULL COLLATE NOCASE CHECK (length(CAST(repo AS BLOB)) BETWEEN 3 AND 140 AND instr(repo, '/') > 1),
     number     INTEGER NOT NULL CHECK (number BETWEEN 1 AND 2147483647),
     state      TEXT NOT NULL DEFAULT '' CHECK (state IN ('', 'open', 'draft', 'merged', 'closed')),
     additions  INTEGER NOT NULL DEFAULT 0 CHECK (additions >= 0),
@@ -18,10 +18,14 @@ CREATE INDEX idx_vendor_session_pulls_request ON vendor_session_pulls (repo, num
 -- says it was created while the call ran.
 CREATE TABLE vendor_session_pull_candidates (
     session_id TEXT NOT NULL REFERENCES vendor_sessions(session_id) ON DELETE CASCADE,
-    repo       TEXT NOT NULL CHECK (length(CAST(repo AS BLOB)) BETWEEN 3 AND 140 AND instr(repo, '/') > 1),
+    repo       TEXT NOT NULL COLLATE NOCASE CHECK (length(CAST(repo AS BLOB)) BETWEEN 3 AND 140 AND instr(repo, '/') > 1),
     number     INTEGER NOT NULL CHECK (number BETWEEN 1 AND 2147483647),
     started_at TEXT NOT NULL,
     ended_at   TEXT NOT NULL,
+    -- The order of the last asks, over all sessions: 0 while never asked about.
+    tried      INTEGER NOT NULL DEFAULT 0 CHECK (tried >= 0),
+    -- The asks `gh` answered that it could not resolve the repository.
+    unresolved INTEGER NOT NULL DEFAULT 0 CHECK (unresolved >= 0),
     PRIMARY KEY (session_id, repo, number)
 );
 -- The sessions whose stored transcript was looked through for them.

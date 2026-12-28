@@ -109,6 +109,15 @@ impl Rig {
         write(&self.repo.join(".fake-gh").join(name), text);
     }
 
+    /// The next `gh` of `what`, as `pr-view` or `any`, waits until it is released.
+    pub(super) fn hold(&self, what: &str) {
+        self.answers(&format!("hold-{what}"), "");
+    }
+
+    pub(super) fn release(&self, what: &str) {
+        self.answers(&format!("release-{what}"), "");
+    }
+
     pub(super) fn forget(&self, name: &str) {
         fs::remove_file(self.repo.join(".fake-gh").join(name)).unwrap();
     }

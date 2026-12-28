@@ -1,12 +1,13 @@
-//! What a call may have created is a link only when GitHub says it was created while the call ran,
-//! and whose it is then (FUG-685).
+//! What a call may have created is a link only when GitHub says it was created while the call ran
+//! (FUG-685).
 
 use std::time::Duration;
 
+use fugue_proto::generated::fugue::secrets::v1 as secretspb;
 use fugue_storage::db_error;
 
 use super::observer::tool;
-use super::pulls::{head, numbers, read, until_decided, view, view_by, AUTH, CREATE, RAN_AT, REPO, URL_7, USER, VIEW_7};
+use super::pulls::{head, numbers, read, until_decided, view, view_at, AUTH, CREATE, RAN_AT, URL_7, VIEW_7};
 use super::{Rig, WAIT};
 use crate::services::served::until;
 
@@ -19,7 +20,7 @@ async fn candidates(rig: &Rig, session: &str) -> usize {
 #[tokio::test]
 async fn a_request_that_was_there_before_the_call_is_not_linked_whatever_the_script() {
     let rig = Rig::new().await;
-    rig.answers("view-7.json", &view_by("OPEN", "old", "2026-11-02T09:00:00Z", "me"));
+    rig.answers("view-7.json", &view_at("OPEN", "old", "2026-11-02T09:00:00Z"));
     let scripts = [
         "gh pr create --fill 2>&1 | tail -1",
         "gh pr view 7 --json url -q .url || gh pr create --fill",
@@ -50,36 +51,95 @@ async fn a_created_request_is_linked_however_the_script_printed_its_address() {
     rig.stop().await;
 }
 
-/// The window is the call's start and end, each widened by two minutes, and the author the one
-/// signed in.
+/// The window is the call's start and end, each widened by two minutes.
 #[tokio::test]
-async fn the_time_and_the_author_decide() {
+async fn the_time_decides() {
     let rig = Rig::new().await;
     let made = [
-        (1, "2026-11-02T09:57:59Z", "me", false),
-        (2, "2026-11-02T09:58:00Z", "me", true),
-        (3, "2026-11-02T10:02:00Z", "ME", true),
-        (4, "2026-11-02T10:02:01Z", "me", false),
-        (5, RAN_AT, "someone-else", false),
+        (1, "2026-11-02T09:57:59Z", false),
+        (2, "2026-11-02T09:58:00Z", true),
+        (3, "2026-11-02T10:02:00Z", true),
+        (4, "2026-11-02T10:02:01Z", false),
     ];
-    for (number, created, author, linked) in made {
+    for (number, created, linked) in made {
         let session = format!("s-{number}");
         rig.session(&session).await;
-        rig.answers(&format!("view-{number}.json"), &view_by("OPEN", "t", created, author));
+        rig.answers(&format!("view-{number}.json"), &view_at("OPEN", "t", created));
         rig.ran(&session, "a", "succeeded", CREATE, &format!("https://github.com/acme/app/pull/{number}\n")).await;
         let card = rig.card(&session, false).await;
-        assert_eq!(card.pulls.len(), usize::from(linked), "{created} by {author}");
+        assert_eq!(card.pulls.len(), usize::from(linked), "{created}");
     }
     rig.stop().await;
 }
 
+/// A session may open a request in a repository it does not work in. The name is kept as GitHub
+/// spells it, and the same request in another case is the same one.
 #[tokio::test]
-async fn a_request_of_another_repository_is_not_asked_about() {
+async fn a_request_of_another_repository_is_linked_under_githubs_spelling() {
     let rig = Rig::new().await;
+    let said = view("OPEN", "seven").replacen('{', r#"{"url":"https://github.com/Other/App/pull/7","#, 1);
+    rig.answers("view-7.json", &said);
     rig.session("s-1").await;
     rig.ran("s-1", "a", "succeeded", CREATE, "https://github.com/other/app/pull/7\n").await;
-    assert_eq!(rig.calls(), [AUTH, REPO]);
+    assert_eq!(rig.calls(), [AUTH, "pr view 7 --repo=github.com/other/app"]);
+    rig.ran("s-1", "b", "succeeded", CREATE, "https://github.com/OTHER/APP/pull/7\n").await;
+    let card = rig.card("s-1", false).await;
+    assert_eq!(card.pulls.iter().map(|pull| (pull.repo.as_str(), pull.title.as_str())).collect::<Vec<_>>(), [("Other/App", "seven")]);
     assert_eq!(candidates(&rig, "s-1").await, 0);
+    assert_eq!(rig.calls().len(), 2, "linked by the session's call already");
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn a_number_the_repository_does_not_have_is_dropped_at_once() {
+    let rig = Rig::new().await;
+    rig.answers("no-request-7", "");
+    rig.session("s-1").await;
+    rig.ran("s-1", "a", "succeeded", CREATE, URL_7).await;
+    assert_eq!(candidates(&rig, "s-1").await, 0);
+    rig.stop().await;
+}
+
+/// A repository GitHub does not resolve is tried five times; another failure is not counted.
+#[tokio::test]
+async fn a_repository_that_does_not_resolve_is_given_up_after_five_tries() {
+    let rig = Rig::new().await;
+    rig.session("s-1").await;
+    // As the host's own watch: the first try fails for no stated reason.
+    rig.ran("s-1", "a", "succeeded", CREATE, URL_7).await;
+    rig.answers("no-repository", "");
+    let (work, clock) = rig.service(WAIT, &[]);
+    for _ in 0..10 {
+        clock.advance(Duration::from_secs(30));
+        work.pulls.list("s-1", true).await.unwrap();
+        read(&work).await;
+    }
+    assert_eq!(candidates(&rig, "s-1").await, 0);
+    let views = rig.calls().iter().filter(|call| call.as_str() == VIEW_7).count();
+    assert_eq!(views, 1 + 5, "the first, which was not counted, and five tries");
+    work.close(WAIT).await;
+    rig.stop().await;
+}
+
+/// What was asked about stands behind what never was, so that it does not hold the places of an
+/// unlock.
+#[tokio::test]
+async fn a_stuck_candidate_stands_behind_those_never_asked_about() {
+    let rig = Rig::new().await;
+    let records = rig.host.core.transcripts.records();
+    for session in ["old", "new"] {
+        rig.session(session).await;
+        let pulls = vec![("acme/app".to_owned(), 7), ("acme/app".to_owned(), 8)];
+        records.add_candidates(session, pulls, RAN_AT.to_owned(), RAN_AT.to_owned()).await.unwrap();
+    }
+    assert_eq!(records.candidate_sessions(2).await.unwrap(), ["new", "old"]);
+    records.tried("new", "acme/app", 7, false).await.unwrap();
+    assert_eq!(records.candidates("new").await.unwrap().iter().map(|call| call.number).collect::<Vec<_>>(), [8, 7]);
+    records.tried("new", "acme/app", 8, false).await.unwrap();
+    assert_eq!(records.candidate_sessions(2).await.unwrap(), ["old", "new"]);
+    records.tried("old", "ACME/app", 7, false).await.unwrap();
+    records.tried("old", "acme/app", 8, false).await.unwrap();
+    assert_eq!(records.candidate_sessions(2).await.unwrap(), ["new", "old"]);
     rig.stop().await;
 }
 
@@ -147,7 +207,6 @@ async fn a_start_asks_about_a_bounded_number_of_sessions() {
     read(&work).await;
     assert_eq!(records.candidate_sessions(100).await.unwrap().len(), 3);
     assert_eq!(rig.calls().iter().filter(|call| call.as_str() == VIEW_7).count(), 10);
-    assert_eq!(rig.calls().iter().filter(|call| call.as_str() == USER).count(), 1, "who is signed in is kept");
     let left = records.candidate_sessions(1).await.unwrap().remove(0);
     work.pulls.list(&left, true).await.unwrap();
     read(&work).await;
@@ -188,8 +247,21 @@ async fn a_call_takes_its_request_from_the_session_that_had_it_by_the_branch() {
     rig.card("second", true).await;
     read(&rig.host.work_items).await;
     assert_eq!(numbers(&rig.card("second", false).await), [7]);
+    let mut events = rig.host.core.hub.subscribe("vendor-sessions", None).await.unwrap();
+    events.take_snapshot().unwrap();
     rig.ran("first", "a", "succeeded", CREATE, URL_7).await;
     until_decided(&rig).await;
+    let told = async {
+        loop {
+            let event = events.next().await.unwrap();
+            let payload = String::from_utf8(event.payload.to_vec()).unwrap();
+            if event.kind == "vendor_session.pulls_changed" && payload.contains("\"second\"") {
+                break;
+            }
+        }
+    };
+    // Times out unless the session is told that its link is gone.
+    tokio::time::timeout(Duration::from_secs(10), told).await.unwrap();
     assert!(rig.card("second", false).await.pulls.is_empty());
     assert_eq!(numbers(&rig.card("first", false).await), [7]);
     rig.stop().await;
@@ -208,14 +280,15 @@ async fn a_view_waiting_for_its_turn_at_a_lock_starts_no_gh() {
     work.pulls.list("s-1", true).await.unwrap();
     read(&work).await;
     records.link_pulls("s-1", vec![("acme/app".to_owned(), 8)]).await.unwrap();
-    rig.answers("slow", "1");
+    rig.hold("any");
     let item = rig.item(&work, "One").await.item_id;
     let before = rig.calls().len();
     work.prs.schedule(vec![item]).unwrap();
     until("the refresh asked gh", || rig.calls().len() > before).await;
     work.pulls.list("s-1", true).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    until("the view waits for its turn", || work.prs.gh_queued() == 1).await;
     rig.host.core.vault.lock();
+    rig.release("any");
     read(&work).await;
     work.close(WAIT).await;
     assert!(rig.calls().iter().all(|call| !call.starts_with("pr view 8")), "{:?}", rig.calls());
@@ -239,24 +312,53 @@ async fn the_branch_rule_waiting_for_its_turn_at_a_lock_starts_no_gh() {
         let before = rig.calls().len();
         let heads = waits_for != "repo view";
         if heads {
-            // The repository answers slowly; the refresh gets in line behind it.
-            rig.answers("slow-repo", "1");
+            // The repository is held, and the refresh gets in line behind it.
+            rig.hold("repo-view");
             work.pulls.list("own", true).await.unwrap();
             until("the repository", || rig.calls().len() > before).await;
-        }
-        let asked = rig.calls().len();
-        rig.answers("slow", "1");
-        work.prs.schedule(vec![item]).unwrap();
-        until("the refresh asked gh", || rig.calls().len() > asked).await;
-        if !heads {
+            work.prs.schedule(vec![item]).unwrap();
+            until("the refresh waits", || work.prs.gh_queued() == 1).await;
+            // Then the refresh is held, and the branch's requests wait behind it.
+            rig.hold("any");
+            let asked = rig.calls().len();
+            rig.release("repo-view");
+            until("the refresh asked gh", || rig.calls().len() > asked).await;
+        } else {
+            rig.hold("any");
+            work.prs.schedule(vec![item]).unwrap();
+            until("the refresh asked gh", || rig.calls().len() > before).await;
             work.pulls.list("own", true).await.unwrap();
         }
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        let asked = rig.calls().len();
+        until("the read waits for its turn", || work.prs.gh_queued() == 1).await;
         rig.host.core.vault.lock();
+        rig.release("any");
         read(&work).await;
         work.close(WAIT).await;
         let started = rig.calls()[asked..].iter().any(|call| call.starts_with(waits_for));
         assert!(!started, "{waits_for}: {:?}", rig.calls());
         rig.stop().await;
     }
+}
+
+/// A repository name that holds a protected value is not written while it waits either.
+#[tokio::test]
+async fn a_masked_name_never_reaches_the_candidates() {
+    let rig = Rig::new().await;
+    let secret = "hunter2-secret-value";
+    let put = secretspb::PutSecretRequest {
+        command_id: "p1".to_owned(),
+        scope_kind: secretspb::SecretScopeKind::SECRET_SCOPE_KIND_GLOBAL.into(),
+        name: "token".to_owned(),
+        value: secret.as_bytes().to_vec(),
+        ..Default::default()
+    };
+    rig.app.put_secret(put).await.unwrap();
+    // Signed out: nothing is decided, so what was noted stays to be seen.
+    rig.answers("logged-out", "");
+    rig.session("s-1").await;
+    rig.ran("s-1", "a", "succeeded", CREATE, &format!("https://github.com/acme/{secret}/pull/1\n{URL_7}")).await;
+    let noted = rig.host.core.transcripts.records().candidates("s-1").await.unwrap();
+    assert_eq!(noted.iter().map(|call| call.repo.as_str()).collect::<Vec<_>>(), ["acme/app"]);
+    rig.stop().await;
 }

@@ -15,25 +15,19 @@ use crate::services::workitems::WorkItemHost;
 
 pub(super) const AUTH: &str = "auth status --active";
 pub(super) const VIEW_7: &str = "pr view 7 --repo=github.com/acme/app";
-/// What is asked before a call's request is looked at: the repository, and who is signed in.
-pub(super) const REPO: &str = "repo view";
-pub(super) const USER: &str = "api --hostname=github.com user --jq=.login";
 pub(super) const CREATE: &str = r#"{"command":"git push && gh pr create --fill"}"#;
 pub(super) const URL_7: &str = "https://github.com/acme/app/pull/7\n";
 
 /// The time the store stamps a call with in these tests.
 pub(super) const RAN_AT: &str = "2026-11-02T10:00:00Z";
 
-/// What `gh` says of a request the signed-in user made while a call ran.
+/// What `gh` says of a request opened while a call ran.
 pub(super) fn view(state: &str, title: &str) -> String {
-    view_by(state, title, RAN_AT, "me")
+    view_at(state, title, RAN_AT)
 }
 
-pub(super) fn view_by(state: &str, title: &str, created: &str, author: &str) -> String {
-    format!(
-        r#"{{"state":"{state}","title":"{title}","isDraft":false,"additions":119,"deletions":75,
-"createdAt":"{created}","author":{{"login":"{author}"}}}}"#
-    )
+pub(super) fn view_at(state: &str, title: &str, created: &str) -> String {
+    format!(r#"{{"state":"{state}","title":"{title}","isDraft":false,"additions":119,"deletions":75,"createdAt":"{created}"}}"#)
 }
 
 pub(super) fn head(number: u32, created: &str, cross: bool) -> String {
@@ -120,7 +114,7 @@ async fn a_created_request_is_linked_read_once_and_shown_on_the_row() {
     assert!(rig.card("s-1", false).await.pulls.is_empty());
 
     rig.ran("s-1", "d", "succeeded", CREATE, URL_7).await;
-    assert_eq!(rig.calls(), [AUTH, REPO, USER, VIEW_7]);
+    assert_eq!(rig.calls(), [AUTH, VIEW_7]);
     let card = rig.card("s-1", true).await;
     let pull = &card.pulls[0];
     assert_eq!((numbers(&card), pull.repo.as_str(), pull.title.as_str()), (vec![7], "acme/app", "feat: the thing"));
@@ -130,12 +124,12 @@ async fn a_created_request_is_linked_read_once_and_shown_on_the_row() {
     let none = SessionPullState::SESSION_PULL_STATE_UNSPECIFIED;
     assert_eq!(rig.rows().await, [("s-1".to_owned(), 1, merged), ("s-2".to_owned(), 0, none)]);
     // Fresh: the card opened just now started nothing.
-    assert_eq!(rig.calls().len(), 4);
+    assert_eq!(rig.calls().len(), 2);
 
     rig.host.core.vault.lock();
     let locked = rig.card("s-1", true).await;
     assert_eq!((locked.vault_locked, locked.pulls.len()), (true, 0));
-    assert_eq!(rig.calls().len(), 4);
+    assert_eq!(rig.calls().len(), 2);
     rig.stop().await;
 }
 

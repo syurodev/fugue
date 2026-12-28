@@ -62,8 +62,6 @@ pub(super) struct Cache {
     known: HashMap<(String, i64), Known>,
     /// By session: when its branch was asked about, and whether that failed.
     branches: HashMap<String, (SystemTime, bool)>,
-    /// Who `gh` is signed in as, and when that was asked.
-    pub(super) login: Option<(SystemTime, String)>,
 }
 
 impl Cache {
@@ -74,7 +72,6 @@ impl Cache {
         }
         self.known.clear();
         self.branches.clear();
-        self.login = None;
     }
 
     #[cfg(test)]
@@ -83,13 +80,18 @@ impl Cache {
     }
 
     fn known(&mut self, repo: &str, number: i64) -> &mut Known {
-        let at = (repo.to_owned(), number);
+        let at = at(repo, number);
         if self.known.len() >= HELD && !self.known.contains_key(&at) {
             let oldest = self.known.iter().min_by_key(|(_, known)| known.read_at.max(known.failed_at)).map(|(at, _)| at.clone());
             oldest.and_then(|oldest| self.known.remove(&oldest));
         }
         self.known.entry(at).or_default()
     }
+}
+
+/// The key of a request: GitHub takes a name in any case.
+fn at(repo: &str, number: i64) -> (String, i64) {
+    (repo.to_ascii_lowercase(), number)
 }
 
 /// Whether the branch of the session may have requests of its own: it works in a linked worktree,
@@ -100,12 +102,12 @@ fn own_branch(record: &Session) -> bool {
 
 impl Shared {
     pub(super) fn title(&self, repo: &str, number: i64) -> String {
-        held(&self.waiting.cache).known.get(&(repo.to_owned(), number)).map(|known| known.title.clone()).unwrap_or_default()
+        held(&self.waiting.cache).known.get(&at(repo, number)).map(|known| known.title.clone()).unwrap_or_default()
     }
 
     fn stale(&self, pull: &SessionPull, now: SystemTime) -> bool {
         let cache = held(&self.waiting.cache);
-        let Some(known) = cache.known.get(&(pull.repo.clone(), pull.number)) else { return true };
+        let Some(known) = cache.known.get(&at(&pull.repo, pull.number)) else { return true };
         let ttl = if matches!(pull.state.as_str(), "merged" | "closed") { SETTLED_TTL } else { TTL };
         // A link that was never read is read, though another session's was a moment ago.
         !fresh(known.failed_at, now, FAILED_TTL) && (pull.state.is_empty() || !fresh(known.read_at, now, ttl))
@@ -117,7 +119,7 @@ impl Shared {
     }
 
     pub(super) fn failed_lately(&self, repo: &str, number: i64) -> bool {
-        let failed_at = held(&self.waiting.cache).known.get(&(repo.to_owned(), number)).and_then(|known| known.failed_at);
+        let failed_at = held(&self.waiting.cache).known.get(&at(repo, number)).and_then(|known| known.failed_at);
         fresh(failed_at, self.clock.now(), FAILED_TTL)
     }
 
@@ -205,9 +207,7 @@ impl Shared {
             return changed;
         }
         let until = Instant::now() + self.budget;
-        if let Some(root) = root.as_deref() {
-            changed |= self.decide(&record, root, &under, until).await;
-        }
+        changed |= self.decide(&record, &cwd, &under, until).await;
         if let Some(root) = root.filter(|_| with_branch && self.branch_due(&record, self.clock.now())) {
             let asked = match self.branch(&record, &root, &under, until).await {
                 Ok(linked) => {
@@ -277,8 +277,8 @@ impl Shared {
         if !self.open(under) {
             return Err(Stopped::Locked);
         }
-        match self.gh.repository(root, until, &open).await {
-            Ok(repository) if repository.default_branch == record.branch => return Ok(false),
+        match self.gh.default_branch(root, until, &open).await {
+            Ok(default) if default == record.branch => return Ok(false),
             Ok(_) => {}
             // No repository of GitHub: an answer, kept as one.
             Err(Failed::NotGitHub) => return Ok(false),

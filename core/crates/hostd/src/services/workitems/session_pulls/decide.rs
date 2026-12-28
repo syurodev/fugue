@@ -1,6 +1,9 @@
 //! Whether what a call of a session may have created is its own: GitHub is asked when the request
-//! was opened and by whom. A request of the session's repository, opened by the signed-in user
-//! while the call ran, is linked; anything else GitHub could say about is forgotten.
+//! was opened. One opened while the call ran is linked; one that is not there, or was opened at
+//! another time, is forgotten; what GitHub cannot say yet waits.
+//!
+//! The window is the whole call with [`SKEW`] on each side, so a host clock further off than that
+//! loses links.
 //!
 //! Callers: `read`.
 
@@ -13,8 +16,7 @@ use tokio::time::Instant;
 
 use super::super::gh::Failed;
 use super::super::pr::time_of;
-use super::super::refresh::{fresh, AUTH_TTL};
-use super::{held, Shared};
+use super::Shared;
 
 /// How far GitHub's clock and this one may be apart.
 const SKEW: Duration = Duration::from_secs(2 * 60);
@@ -29,89 +31,60 @@ fn made_during(created: Option<SystemTime>, call: &Candidate) -> bool {
 impl Shared {
     /// Asks GitHub about what the session's calls may have created; true when one of them is a
     /// new link. What it cannot say yet waits, and is not asked again for [`FAILED_TTL`].
-    pub(super) async fn decide(&self, record: &Session, root: &Path, under: &Snapshot, until: Instant) -> bool {
-        let mut noted = match self.records().candidates(&record.id).await {
+    pub(super) async fn decide(&self, record: &Session, cwd: &Path, under: &Snapshot, until: Instant) -> bool {
+        let noted = match self.records().candidates(&record.id).await {
             Ok(noted) => noted,
             Err(err) => {
                 self.warn("read what is not decided", err.code());
                 return false;
             }
         };
-        noted.retain(|call| !self.failed_lately(&call.repo, call.number));
-        if noted.is_empty() || !self.open(under) {
-            return false;
-        }
         let open = || self.open(under);
-        let all_wait = |failed| {
-            if !matches!(failed, Failed::Withdrawn | Failed::Late) {
-                self.gh_failed(failed);
-                noted.iter().for_each(|call| self.failed_now(&call.repo, call.number));
-            }
-        };
-        // Only a request of the repository the session works in may be its own.
-        let own = match self.gh.repository(root, until, &open).await {
-            Ok(repository) => Some(repository.name),
-            Err(Failed::NotGitHub) => None,
-            Err(failed) => {
-                all_wait(failed);
-                return false;
-            }
-        };
-        let (mut named, elsewhere): (Vec<_>, Vec<_>) =
-            noted.iter().partition(|call| own.as_ref().is_some_and(|own| own.eq_ignore_ascii_case(&call.repo)));
-        for call in elsewhere {
-            self.settle(record, call, false, under).await;
-        }
-        if named.is_empty() {
-            return false;
-        }
-        let login = match self.login(root, under, until).await {
-            Ok(login) => login,
-            Err(failed) => {
-                all_wait(failed);
-                return false;
-            }
-        };
         let mut changed = false;
-        for call in named.drain(..) {
+        for call in &noted {
+            if self.failed_lately(&call.repo, call.number) {
+                continue;
+            }
             if !self.open(under) {
                 break;
             }
-            match self.gh.view(root, &call.repo, call.number, until, &open).await {
+            match self.gh.view(cwd, &call.repo, call.number, until, &open).await {
                 Ok(seen) if seen.created_at.is_some() => {
-                    let created = seen.author.eq_ignore_ascii_case(&login) && made_during(seen.created_at, call);
-                    if self.settle(record, call, created, under).await {
+                    let created = made_during(seen.created_at, call).then(|| self.spelled(call, seen.repo.as_deref()));
+                    if self.settle(record, call, created.clone(), under).await {
                         changed = true;
-                        self.keep(&call.repo, call.number, seen, under).await;
+                        self.keep(created.as_deref().unwrap_or(&call.repo), call.number, seen, under).await;
                     }
                 }
                 Err(Failed::Late | Failed::Withdrawn) => break,
+                Err(Failed::NoRequest) => {
+                    self.settle(record, call, None, under).await;
+                }
                 said => {
-                    self.gh_failed(said.err().unwrap_or(Failed::Malformed));
+                    let failed = said.err().unwrap_or(Failed::Malformed);
+                    self.gh_failed(failed);
                     self.failed_now(&call.repo, call.number);
+                    let unresolved = failed == Failed::NoRepository;
+                    if let Err(err) = self.records().tried(&record.id, &call.repo, call.number, unresolved).await {
+                        self.warn("note an ask", err.code());
+                    }
                 }
             }
         }
         changed
     }
 
-    /// The signed-in user, as `--author=@me` of the branch rule takes it.
-    async fn login(&self, root: &Path, under: &Snapshot, until: Instant) -> Result<String, Failed> {
-        let held_login = held(&self.waiting.cache).login.clone();
-        if let Some((_, login)) = held_login.filter(|(at, _)| fresh(Some(*at), self.clock.now(), AUTH_TTL)) {
-            return Ok(login);
-        }
-        let login = self.gh.viewer(root, until, &|| self.open(under)).await?;
-        let mut cache = held(&self.waiting.cache);
-        if self.open(under) {
-            cache.login = Some((self.clock.now(), login.clone()));
-        }
-        Ok(login)
+    /// The repository as GitHub spells it, when that is the candidate's in another case and no
+    /// protected value; else as the call printed it.
+    fn spelled(&self, call: &Candidate, said: Option<&str>) -> String {
+        let mask = self.transcripts.mask();
+        let said = said.filter(|said| said.eq_ignore_ascii_case(&call.repo) && mask.redact(said) == *said);
+        said.unwrap_or(&call.repo).to_owned()
     }
 
-    /// Makes the candidate a link, or forgets it; true when it became one. Another session of the
+    /// Makes the candidate a link under the name `created`, or forgets it; true when it became one. Another session of the
     /// worktree that had it by the branch alone no longer does.
-    async fn settle(&self, record: &Session, call: &Candidate, created: bool, under: &Snapshot) -> bool {
+    async fn settle(&self, record: &Session, call: &Candidate, created: Option<String>, under: &Snapshot) -> bool {
         if !self.open(under) {
             return false;
         }

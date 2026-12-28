@@ -46,11 +46,12 @@ async fn a_lock_stops_a_read_in_hand_and_the_one_in_line_and_nothing_is_written(
         rig.session(session).await;
         records.link_pulls(session, vec![("acme/app".to_owned(), number)]).await.unwrap();
     }
-    rig.answers("slow-view", "1");
+    rig.hold("pr-view");
     rig.card("s-1", true).await;
     until("the view", || rig.calls().iter().any(|call| call == VIEW_7)).await;
     rig.card("s-2", true).await;
     rig.host.core.vault.lock();
+    rig.release("pr-view");
     read(&rig.host.work_items).await;
     assert_eq!(rig.calls(), [AUTH, VIEW_7]);
     for session in ["s-1", "s-2"] {
@@ -64,10 +65,11 @@ async fn a_lock_while_the_branch_is_listed_links_nothing() {
     let rig = Rig::new().await;
     rig.answers("head-feat_x.json", &format!("[{}]", head(11, "2099-01-01T00:00:00Z", false)));
     rig.on_branch("own", "feat/x").await;
-    rig.answers("slow-list", "1");
+    rig.hold("pr-list");
     rig.card("own", true).await;
     until("the list", || rig.calls().iter().any(|call| call.starts_with("pr list"))).await;
     rig.host.core.vault.lock();
+    rig.release("pr-list");
     read(&rig.host.work_items).await;
     assert!(rig.host.core.transcripts.records().session_pulls("own").await.unwrap().is_empty());
     rig.stop().await;
@@ -79,10 +81,13 @@ async fn a_link_made_while_its_session_is_read_is_read_after_it() {
     rig.session("s-1").await;
     rig.answers("view-7.json", &view("OPEN", "seven"));
     rig.answers("view-8.json", &view("OPEN", "eight"));
-    rig.answers("slow-view", "1");
+    rig.hold("pr-view");
     rig.commit(tool("s-1", "a", ("Bash", "succeeded"), CREATE, URL_7)).await;
     until("the view", || rig.calls().iter().any(|call| call == VIEW_7)).await;
-    rig.ran("s-1", "b", "succeeded", CREATE, "https://github.com/acme/app/pull/8\n").await;
+    rig.commit(tool("s-1", "b", ("Bash", "succeeded"), CREATE, "https://github.com/acme/app/pull/8\n")).await;
+    until("the second call is noted", || rig.host.work_items.pulls.noted_all()).await;
+    rig.release("pr-view");
+    read(&rig.host.work_items).await;
     let card = rig.card("s-1", false).await;
     assert_eq!(card.pulls.iter().map(|pull| pull.title.as_str()).collect::<Vec<_>>(), ["eight", "seven"]);
     rig.stop().await;
@@ -164,13 +169,14 @@ async fn a_read_waiting_for_its_turn_at_a_lock_starts_no_gh() {
     let records = rig.host.core.transcripts.records();
     records.link_pulls("s-1", vec![("acme/app".to_owned(), 7)]).await.unwrap();
     // A refresh of a work item holds the turn.
-    rig.answers("slow", "3");
+    rig.hold("any");
     let item = rig.item(&work, "One").await.item_id;
     work.prs.schedule(vec![item]).unwrap();
     until("the refresh asked gh", || !rig.calls().is_empty()).await;
     work.pulls.list("s-1", true).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    until("the read waits for its turn", || work.prs.gh_queued() == 1).await;
     rig.host.core.vault.lock();
+    rig.release("any");
     read(&work).await;
     work.close(WAIT).await;
     let asked = rig.calls().iter().filter(|call| call.as_str() == AUTH).count();
@@ -195,8 +201,8 @@ async fn the_pass_goes_on_after_a_session_it_cannot_read_and_ends_after_several_
     rig.host.core.store.call(move |conn| conn.execute(aged, []).map_err(|err| db_error("date", err))).await.unwrap();
     let (work, _clock) = rig.service(WAIT, &[]);
     until("six sessions that cannot be read", || rig.host.log().matches("session pull requests: read a call").count() == 6).await;
-    // Longer than the pass would take to reach the last one.
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    // What the pass noted is decided once it has ended.
+    until_decided(&rig).await;
     let records = rig.host.core.transcripts.records();
     assert_eq!(records.session_pulls("between").await.unwrap().len(), 1);
     assert!(records.session_pulls("last").await.unwrap().is_empty());

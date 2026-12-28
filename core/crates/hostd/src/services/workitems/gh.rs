@@ -18,20 +18,20 @@ use std::ffi::OsString;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, PoisonError};
+use std::sync::PoisonError;
 use std::time::Duration;
 
 use fugue_process::{filter_env, Env, Options, ProcessHost};
 use fugue_vendor_contract::resolve_binary;
 use serde::Deserialize;
-use tokio::sync::{oneshot, Mutex};
+use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 mod run;
 pub(super) mod session;
 
-use run::{Ran, Run};
+use run::{Ran, Run, Turn};
 
 use super::pr::{parse_list, valid_branch, PullRequest};
 
@@ -118,6 +118,10 @@ pub(super) enum Failed {
     Late,
     /// What it was to be read for was gone when its turn came, so it was not started.
     Withdrawn,
+    /// GitHub says the repository has no request of that number.
+    NoRequest,
+    /// GitHub does not resolve the repository: there is none, or not for this account.
+    NoRepository,
     /// It could not be started, was killed or ended with a failure.
     Unavailable,
 }
@@ -132,6 +136,8 @@ impl Failed {
             Self::TooLarge => "printed more than is read",
             Self::Late => "was not started in time",
             Self::Withdrawn => "was not started",
+            Self::NoRequest => "found no such request",
+            Self::NoRepository => "could not resolve the repository",
             Self::Unavailable => "failed",
         }
     }
@@ -191,6 +197,10 @@ fn failure(stderr: &[u8]) -> Failed {
     ];
     if elsewhere.iter().any(|reason| said.contains(reason)) {
         Failed::NotGitHub
+    } else if said.contains("could not resolve to a pullrequest") {
+        Failed::NoRequest
+    } else if said.contains("could not resolve to a repository") {
+        Failed::NoRepository
     } else {
         Failed::Unavailable
     }
@@ -210,7 +220,7 @@ pub(super) struct Gh {
     processes: ProcessHost,
     limits: Limits,
     /// Held by the one `gh` that runs, also past the wait for it.
-    turn: Arc<Mutex<()>>,
+    turn: Turn,
     /// Nothing more starts.
     closed: CancellationToken,
     /// What still runs is killed; also cancelled when the process host closes.
@@ -236,7 +246,7 @@ impl Gh {
         let binary = resolve_binary("gh", Path::new("gh"), &value("PATH").unwrap_or_default()).ok();
         let host = value("GH_HOST").and_then(|host| host.into_string().ok()).filter(|host| !host.is_empty());
         let env = filter_env(base, &ALLOWED, [], QUIET);
-        let (turn, closed, cut) = (Arc::default(), CancellationToken::new(), processes.closing().child_token());
+        let (turn, closed, cut) = (Turn::default(), CancellationToken::new(), processes.closing().child_token());
         let (narrowed, runs) = (Default::default(), AtomicU64::new(0));
         Self { binary, env, host, processes, limits, turn, closed, cut, narrowed, runs }
     }
@@ -248,16 +258,22 @@ impl Gh {
     /// Whether no `gh` runs.
     #[cfg(test)]
     pub(super) fn idle(&self) -> bool {
-        self.turn.try_lock().is_ok()
+        self.turn.lock.try_lock().is_ok()
+    }
+
+    /// How many wait for their turn.
+    #[cfg(test)]
+    pub(super) fn queued(&self) -> usize {
+        self.turn.queued.load(Ordering::SeqCst)
     }
 
     /// Takes no more, lets a running `gh` end within `deadline` and kills it then.
     pub(super) async fn close(&self, deadline: Duration) {
         self.closed.cancel();
-        if tokio::time::timeout(deadline, self.turn.lock()).await.is_err() {
+        if tokio::time::timeout(deadline, self.turn.lock.lock()).await.is_err() {
             self.cut.cancel();
             // The process host bounds a kill, and the close does not return with the `gh` alive.
-            drop(self.turn.lock().await);
+            drop(self.turn.lock.lock().await);
         }
     }
 
@@ -362,7 +378,7 @@ impl Gh {
             ..Options::default()
         };
         let answered = async {
-            let turn = Arc::clone(&self.turn).lock_owned().await;
+            let turn = self.turn.take().await;
             if self.closed.is_cancelled() {
                 return Err(Failed::Unavailable);
             }
