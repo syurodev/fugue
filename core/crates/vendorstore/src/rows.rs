@@ -3,7 +3,7 @@
 //! walks the session. A list of ids travels as one JSON array parameter.
 
 use fugue_platform::errcode::Error;
-use fugue_storage::rusqlite::{params, Connection};
+use fugue_storage::rusqlite::{params, Connection, OptionalExtension as _};
 
 use crate::error::{invalid, sql, unavailable};
 use crate::read::{item_columns, items, page, turn_join, MAX_PAGE, NEWEST_BETWEEN, NEWEST_FROM};
@@ -99,6 +99,20 @@ pub(crate) const WAITING_MESSAGES: &str = concat!(
     "WHERE i.session_id=?1 AND i.sequence>?2 AND i.kind='user_message' AND json_extract(i.metadata,'$.status')='awaiting_vendor'",
     " ORDER BY i.sequence"
 );
+/// The newest reply, reasoning or tool call of the conversation itself, or the newest end of one (a finished compaction
+/// or a reset): true when it is not an end. A subagent's work and the CLI's own answers (a model named in angle
+/// brackets) are nothing a compaction shortens.
+pub(crate) const COMPACTABLE: &str =
+    "SELECT i.kind<>'notice' FROM vendor_transcript_items i INDEXED BY vendor_transcript_session_sequence \
+     WHERE i.session_id=? AND ((i.kind IN ('assistant_message','reasoning','tool_call') \
+     AND COALESCE(json_extract(i.metadata,'$.task_id'),'')='' AND COALESCE(json_extract(i.metadata,'$.model'),'') NOT LIKE '<%') \
+     OR (i.kind='notice' AND json_extract(i.metadata,'$.code') IN ('compacted','conversation_reset'))) \
+     ORDER BY i.sequence DESC LIMIT 1";
+
+pub(crate) fn compactable(conn: &Connection, session: &str) -> Result<bool, Error> {
+    let newest = conn.query_row(COMPACTABLE, [session], |row| row.get::<_, bool>(0)).optional();
+    Ok(newest.map_err(sql("read what a compaction would shorten"))?.unwrap_or(false))
+}
 
 /// Orders items by sequence and drops repeats of one.
 fn sorted_unique(mut found: Vec<StoredItem>) -> Vec<StoredItem> {

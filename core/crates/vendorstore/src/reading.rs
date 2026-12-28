@@ -64,6 +64,12 @@ impl Reading<'_> {
         rows::candidates(self.conn, session_id, ids)
     }
 
+    /// Whether the conversation holds anything a compaction would shorten: a reply, reasoning or a tool call newer than
+    /// its last finished compaction or reset.
+    pub fn compactable(&self, session_id: &str) -> Result<bool, Error> {
+        rows::compactable(self.conn, session_id)
+    }
+
     /// As [`VendorStore::session_title`].
     pub fn session_title(&self, info: &Session) -> Option<Secret<String>> {
         if info.title_payload_id.is_empty() {

@@ -15,6 +15,7 @@ mod boot;
 mod change;
 mod closing;
 mod command;
+mod compaction;
 mod composer;
 mod controls;
 mod decided;

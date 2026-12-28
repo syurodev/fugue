@@ -1525,8 +1525,11 @@ type GetComposerStateResponse struct {
 	EffortChip    *EffortChip     `protobuf:"bytes,15,opt,name=effort_chip,json=effortChip,proto3" json:"effort_chip,omitempty"`
 	// effort_reset_note says a model change put the effort back to Auto.
 	EffortResetNote string `protobuf:"bytes,16,opt,name=effort_reset_note,json=effortResetNote,proto3" json:"effort_reset_note,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// compaction is set while the session is live and its vendor lists the compact command: the client offers Compact
+	// only then, and sends it with SendRequest.compaction. Served by the Rust host only.
+	Compaction    *ComposerCompaction `protobuf:"bytes,17,opt,name=compaction,proto3" json:"compaction,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetComposerStateResponse) Reset() {
@@ -1671,6 +1674,59 @@ func (x *GetComposerStateResponse) GetEffortResetNote() string {
 	return ""
 }
 
+func (x *GetComposerStateResponse) GetCompaction() *ComposerCompaction {
+	if x != nil {
+		return x.Compaction
+	}
+	return nil
+}
+
+// ComposerCompaction says whether Compact can be pressed now.
+type ComposerCompaction struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// disabled_reason is the host's sentence for why it cannot; empty when it can.
+	DisabledReason string `protobuf:"bytes,1,opt,name=disabled_reason,json=disabledReason,proto3" json:"disabled_reason,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ComposerCompaction) Reset() {
+	*x = ComposerCompaction{}
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ComposerCompaction) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ComposerCompaction) ProtoMessage() {}
+
+func (x *ComposerCompaction) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ComposerCompaction.ProtoReflect.Descriptor instead.
+func (*ComposerCompaction) Descriptor() ([]byte, []int) {
+	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ComposerCompaction) GetDisabledReason() string {
+	if x != nil {
+		return x.DisabledReason
+	}
+	return ""
+}
+
 // EffortChip is what the effort chip shows.
 type EffortChip struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1686,7 +1742,7 @@ type EffortChip struct {
 
 func (x *EffortChip) Reset() {
 	*x = EffortChip{}
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[16]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1698,7 +1754,7 @@ func (x *EffortChip) String() string {
 func (*EffortChip) ProtoMessage() {}
 
 func (x *EffortChip) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[16]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1711,7 +1767,7 @@ func (x *EffortChip) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EffortChip.ProtoReflect.Descriptor instead.
 func (*EffortChip) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{16}
+	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *EffortChip) GetLabel() string {
@@ -1802,7 +1858,7 @@ type ComposerSession struct {
 
 func (x *ComposerSession) Reset() {
 	*x = ComposerSession{}
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[17]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1814,7 +1870,7 @@ func (x *ComposerSession) String() string {
 func (*ComposerSession) ProtoMessage() {}
 
 func (x *ComposerSession) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[17]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1827,7 +1883,7 @@ func (x *ComposerSession) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ComposerSession.ProtoReflect.Descriptor instead.
 func (*ComposerSession) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{17}
+	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ComposerSession) GetVendor() Vendor {
@@ -1974,7 +2030,7 @@ type AttachmentCandidate struct {
 
 func (x *AttachmentCandidate) Reset() {
 	*x = AttachmentCandidate{}
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[18]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1986,7 +2042,7 @@ func (x *AttachmentCandidate) String() string {
 func (*AttachmentCandidate) ProtoMessage() {}
 
 func (x *AttachmentCandidate) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[18]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1999,7 +2055,7 @@ func (x *AttachmentCandidate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachmentCandidate.ProtoReflect.Descriptor instead.
 func (*AttachmentCandidate) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{18}
+	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *AttachmentCandidate) GetName() string {
@@ -2040,7 +2096,7 @@ type AttachmentVerdict struct {
 
 func (x *AttachmentVerdict) Reset() {
 	*x = AttachmentVerdict{}
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[19]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2052,7 +2108,7 @@ func (x *AttachmentVerdict) String() string {
 func (*AttachmentVerdict) ProtoMessage() {}
 
 func (x *AttachmentVerdict) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[19]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2065,7 +2121,7 @@ func (x *AttachmentVerdict) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachmentVerdict.ProtoReflect.Descriptor instead.
 func (*AttachmentVerdict) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{19}
+	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *AttachmentVerdict) GetName() string {
@@ -2108,7 +2164,7 @@ type CheckAttachmentsRequest struct {
 
 func (x *CheckAttachmentsRequest) Reset() {
 	*x = CheckAttachmentsRequest{}
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[20]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2120,7 +2176,7 @@ func (x *CheckAttachmentsRequest) String() string {
 func (*CheckAttachmentsRequest) ProtoMessage() {}
 
 func (x *CheckAttachmentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[20]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2133,7 +2189,7 @@ func (x *CheckAttachmentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckAttachmentsRequest.ProtoReflect.Descriptor instead.
 func (*CheckAttachmentsRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{20}
+	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *CheckAttachmentsRequest) GetVendor() Vendor {
@@ -2165,7 +2221,7 @@ type CheckAttachmentsResponse struct {
 
 func (x *CheckAttachmentsResponse) Reset() {
 	*x = CheckAttachmentsResponse{}
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[21]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2177,7 +2233,7 @@ func (x *CheckAttachmentsResponse) String() string {
 func (*CheckAttachmentsResponse) ProtoMessage() {}
 
 func (x *CheckAttachmentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[21]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2190,7 +2246,7 @@ func (x *CheckAttachmentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckAttachmentsResponse.ProtoReflect.Descriptor instead.
 func (*CheckAttachmentsResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{21}
+	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *CheckAttachmentsResponse) GetVerdicts() []*AttachmentVerdict {
@@ -2337,7 +2393,7 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	"\rauto_approves\x18\x02 \x01(\bR\fautoApproves\x12\x18\n" +
 	"\apending\x18\x03 \x01(\bR\apending\x12\x1b\n" +
 	"\tread_only\x18\x04 \x01(\bR\breadOnly\x12\x18\n" +
-	"\atooltip\x18\x05 \x01(\tR\atooltip\"\x80\a\n" +
+	"\atooltip\x18\x05 \x01(\tR\atooltip\"\xc6\a\n" +
 	"\x18GetComposerStateResponse\x12\x18\n" +
 	"\astopped\x18\x01 \x01(\bR\astopped\x12!\n" +
 	"\fsend_resumes\x18\x02 \x01(\bR\vsendResumes\x127\n" +
@@ -2356,7 +2412,12 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	"\x0eeffort_options\x18\x0e \x03(\v2\x1e.fugue.vendors.v1.EffortOptionR\reffortOptions\x12=\n" +
 	"\veffort_chip\x18\x0f \x01(\v2\x1c.fugue.vendors.v1.EffortChipR\n" +
 	"effortChip\x12*\n" +
-	"\x11effort_reset_note\x18\x10 \x01(\tR\x0feffortResetNote\"s\n" +
+	"\x11effort_reset_note\x18\x10 \x01(\tR\x0feffortResetNote\x12D\n" +
+	"\n" +
+	"compaction\x18\x11 \x01(\v2$.fugue.vendors.v1.ComposerCompactionR\n" +
+	"compaction\"=\n" +
+	"\x12ComposerCompaction\x12'\n" +
+	"\x0fdisabled_reason\x18\x01 \x01(\tR\x0edisabledReason\"s\n" +
 	"\n" +
 	"EffortChip\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x18\n" +
@@ -2445,7 +2506,7 @@ func file_fugue_vendors_v1_composer_proto_rawDescGZIP() []byte {
 }
 
 var file_fugue_vendors_v1_composer_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_fugue_vendors_v1_composer_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_fugue_vendors_v1_composer_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_fugue_vendors_v1_composer_proto_goTypes = []any{
 	(ComposerTurnState)(0),           // 0: fugue.vendors.v1.ComposerTurnState
 	(ContextRefreshEvent)(0),         // 1: fugue.vendors.v1.ContextRefreshEvent
@@ -2467,19 +2528,20 @@ var file_fugue_vendors_v1_composer_proto_goTypes = []any{
 	(*PermissionMode)(nil),           // 17: fugue.vendors.v1.PermissionMode
 	(*PermissionChip)(nil),           // 18: fugue.vendors.v1.PermissionChip
 	(*GetComposerStateResponse)(nil), // 19: fugue.vendors.v1.GetComposerStateResponse
-	(*EffortChip)(nil),               // 20: fugue.vendors.v1.EffortChip
-	(*ComposerSession)(nil),          // 21: fugue.vendors.v1.ComposerSession
-	(*AttachmentCandidate)(nil),      // 22: fugue.vendors.v1.AttachmentCandidate
-	(*AttachmentVerdict)(nil),        // 23: fugue.vendors.v1.AttachmentVerdict
-	(*CheckAttachmentsRequest)(nil),  // 24: fugue.vendors.v1.CheckAttachmentsRequest
-	(*CheckAttachmentsResponse)(nil), // 25: fugue.vendors.v1.CheckAttachmentsResponse
-	(Vendor)(0),                      // 26: fugue.vendors.v1.Vendor
-	(*QueuedPrompt)(nil),             // 27: fugue.vendors.v1.QueuedPrompt
+	(*ComposerCompaction)(nil),       // 20: fugue.vendors.v1.ComposerCompaction
+	(*EffortChip)(nil),               // 21: fugue.vendors.v1.EffortChip
+	(*ComposerSession)(nil),          // 22: fugue.vendors.v1.ComposerSession
+	(*AttachmentCandidate)(nil),      // 23: fugue.vendors.v1.AttachmentCandidate
+	(*AttachmentVerdict)(nil),        // 24: fugue.vendors.v1.AttachmentVerdict
+	(*CheckAttachmentsRequest)(nil),  // 25: fugue.vendors.v1.CheckAttachmentsRequest
+	(*CheckAttachmentsResponse)(nil), // 26: fugue.vendors.v1.CheckAttachmentsResponse
+	(Vendor)(0),                      // 27: fugue.vendors.v1.Vendor
+	(*QueuedPrompt)(nil),             // 28: fugue.vendors.v1.QueuedPrompt
 }
 var file_fugue_vendors_v1_composer_proto_depIdxs = []int32{
-	26, // 0: fugue.vendors.v1.DraftChoice.vendor:type_name -> fugue.vendors.v1.Vendor
+	27, // 0: fugue.vendors.v1.DraftChoice.vendor:type_name -> fugue.vendors.v1.Vendor
 	4,  // 1: fugue.vendors.v1.GetDraftComposerRequest.choice:type_name -> fugue.vendors.v1.DraftChoice
-	26, // 2: fugue.vendors.v1.ModelMenuGroup.vendor:type_name -> fugue.vendors.v1.Vendor
+	27, // 2: fugue.vendors.v1.ModelMenuGroup.vendor:type_name -> fugue.vendors.v1.Vendor
 	6,  // 3: fugue.vendors.v1.ModelMenuGroup.rows:type_name -> fugue.vendors.v1.ModelMenuRow
 	6,  // 4: fugue.vendors.v1.ModelMenuGroup.more:type_name -> fugue.vendors.v1.ModelMenuRow
 	4,  // 5: fugue.vendors.v1.GetDraftComposerResponse.defaults:type_name -> fugue.vendors.v1.DraftChoice
@@ -2488,7 +2550,7 @@ var file_fugue_vendors_v1_composer_proto_depIdxs = []int32{
 	8,  // 8: fugue.vendors.v1.GetDraftComposerResponse.effort_options:type_name -> fugue.vendors.v1.EffortOption
 	17, // 9: fugue.vendors.v1.GetDraftComposerResponse.permission_options:type_name -> fugue.vendors.v1.PermissionMode
 	18, // 10: fugue.vendors.v1.GetDraftComposerResponse.permission_chip:type_name -> fugue.vendors.v1.PermissionChip
-	26, // 11: fugue.vendors.v1.GetCommandMenuRequest.vendor:type_name -> fugue.vendors.v1.Vendor
+	27, // 11: fugue.vendors.v1.GetCommandMenuRequest.vendor:type_name -> fugue.vendors.v1.Vendor
 	11, // 12: fugue.vendors.v1.CommandMenuGroup.rows:type_name -> fugue.vendors.v1.CommandMenuRow
 	12, // 13: fugue.vendors.v1.GetCommandMenuResponse.groups:type_name -> fugue.vendors.v1.CommandMenuGroup
 	0,  // 14: fugue.vendors.v1.ContextRefreshPolicy.turn_states:type_name -> fugue.vendors.v1.ComposerTurnState
@@ -2498,28 +2560,29 @@ var file_fugue_vendors_v1_composer_proto_depIdxs = []int32{
 	17, // 18: fugue.vendors.v1.GetComposerStateResponse.permission_options:type_name -> fugue.vendors.v1.PermissionMode
 	18, // 19: fugue.vendors.v1.GetComposerStateResponse.permission_chip:type_name -> fugue.vendors.v1.PermissionChip
 	2,  // 20: fugue.vendors.v1.GetComposerStateResponse.enter_action:type_name -> fugue.vendors.v1.ComposerAction
-	21, // 21: fugue.vendors.v1.GetComposerStateResponse.session:type_name -> fugue.vendors.v1.ComposerSession
-	27, // 22: fugue.vendors.v1.GetComposerStateResponse.queue:type_name -> fugue.vendors.v1.QueuedPrompt
+	22, // 21: fugue.vendors.v1.GetComposerStateResponse.session:type_name -> fugue.vendors.v1.ComposerSession
+	28, // 22: fugue.vendors.v1.GetComposerStateResponse.queue:type_name -> fugue.vendors.v1.QueuedPrompt
 	8,  // 23: fugue.vendors.v1.GetComposerStateResponse.effort_options:type_name -> fugue.vendors.v1.EffortOption
-	20, // 24: fugue.vendors.v1.GetComposerStateResponse.effort_chip:type_name -> fugue.vendors.v1.EffortChip
-	26, // 25: fugue.vendors.v1.ComposerSession.vendor:type_name -> fugue.vendors.v1.Vendor
-	3,  // 26: fugue.vendors.v1.AttachmentVerdict.kind:type_name -> fugue.vendors.v1.AttachmentKind
-	26, // 27: fugue.vendors.v1.CheckAttachmentsRequest.vendor:type_name -> fugue.vendors.v1.Vendor
-	22, // 28: fugue.vendors.v1.CheckAttachmentsRequest.files:type_name -> fugue.vendors.v1.AttachmentCandidate
-	23, // 29: fugue.vendors.v1.CheckAttachmentsResponse.verdicts:type_name -> fugue.vendors.v1.AttachmentVerdict
-	5,  // 30: fugue.vendors.v1.ComposerService.GetDraftComposer:input_type -> fugue.vendors.v1.GetDraftComposerRequest
-	10, // 31: fugue.vendors.v1.ComposerService.GetCommandMenu:input_type -> fugue.vendors.v1.GetCommandMenuRequest
-	14, // 32: fugue.vendors.v1.ComposerService.GetComposerState:input_type -> fugue.vendors.v1.GetComposerStateRequest
-	24, // 33: fugue.vendors.v1.ComposerService.CheckAttachments:input_type -> fugue.vendors.v1.CheckAttachmentsRequest
-	9,  // 34: fugue.vendors.v1.ComposerService.GetDraftComposer:output_type -> fugue.vendors.v1.GetDraftComposerResponse
-	13, // 35: fugue.vendors.v1.ComposerService.GetCommandMenu:output_type -> fugue.vendors.v1.GetCommandMenuResponse
-	19, // 36: fugue.vendors.v1.ComposerService.GetComposerState:output_type -> fugue.vendors.v1.GetComposerStateResponse
-	25, // 37: fugue.vendors.v1.ComposerService.CheckAttachments:output_type -> fugue.vendors.v1.CheckAttachmentsResponse
-	34, // [34:38] is the sub-list for method output_type
-	30, // [30:34] is the sub-list for method input_type
-	30, // [30:30] is the sub-list for extension type_name
-	30, // [30:30] is the sub-list for extension extendee
-	0,  // [0:30] is the sub-list for field type_name
+	21, // 24: fugue.vendors.v1.GetComposerStateResponse.effort_chip:type_name -> fugue.vendors.v1.EffortChip
+	20, // 25: fugue.vendors.v1.GetComposerStateResponse.compaction:type_name -> fugue.vendors.v1.ComposerCompaction
+	27, // 26: fugue.vendors.v1.ComposerSession.vendor:type_name -> fugue.vendors.v1.Vendor
+	3,  // 27: fugue.vendors.v1.AttachmentVerdict.kind:type_name -> fugue.vendors.v1.AttachmentKind
+	27, // 28: fugue.vendors.v1.CheckAttachmentsRequest.vendor:type_name -> fugue.vendors.v1.Vendor
+	23, // 29: fugue.vendors.v1.CheckAttachmentsRequest.files:type_name -> fugue.vendors.v1.AttachmentCandidate
+	24, // 30: fugue.vendors.v1.CheckAttachmentsResponse.verdicts:type_name -> fugue.vendors.v1.AttachmentVerdict
+	5,  // 31: fugue.vendors.v1.ComposerService.GetDraftComposer:input_type -> fugue.vendors.v1.GetDraftComposerRequest
+	10, // 32: fugue.vendors.v1.ComposerService.GetCommandMenu:input_type -> fugue.vendors.v1.GetCommandMenuRequest
+	14, // 33: fugue.vendors.v1.ComposerService.GetComposerState:input_type -> fugue.vendors.v1.GetComposerStateRequest
+	25, // 34: fugue.vendors.v1.ComposerService.CheckAttachments:input_type -> fugue.vendors.v1.CheckAttachmentsRequest
+	9,  // 35: fugue.vendors.v1.ComposerService.GetDraftComposer:output_type -> fugue.vendors.v1.GetDraftComposerResponse
+	13, // 36: fugue.vendors.v1.ComposerService.GetCommandMenu:output_type -> fugue.vendors.v1.GetCommandMenuResponse
+	19, // 37: fugue.vendors.v1.ComposerService.GetComposerState:output_type -> fugue.vendors.v1.GetComposerStateResponse
+	26, // 38: fugue.vendors.v1.ComposerService.CheckAttachments:output_type -> fugue.vendors.v1.CheckAttachmentsResponse
+	35, // [35:39] is the sub-list for method output_type
+	31, // [31:35] is the sub-list for method input_type
+	31, // [31:31] is the sub-list for extension type_name
+	31, // [31:31] is the sub-list for extension extendee
+	0,  // [0:31] is the sub-list for field type_name
 }
 
 func init() { file_fugue_vendors_v1_composer_proto_init() }
@@ -2535,7 +2598,7 @@ func file_fugue_vendors_v1_composer_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fugue_vendors_v1_composer_proto_rawDesc), len(file_fugue_vendors_v1_composer_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   22,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

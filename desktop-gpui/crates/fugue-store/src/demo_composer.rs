@@ -187,6 +187,7 @@ impl DemoComposer {
                 ..SessionInfo::default()
             },
             multi_agent_commands: if self.vendor == VendorKind::Agy { demo_multi_agent() } else { Vec::new() },
+            compaction: effort.then(|| if working { "Wait for the turn to finish.".into() } else { String::new() }),
             ..SessionComposer::default()
         }
     }
@@ -245,6 +246,7 @@ impl DemoComposer {
                 self.model = model;
                 Self::written(Write::SetModel, session_id)
             }
+            ComposerCommand::Compact { session_id, .. } => Self::written(Write::Compact, session_id),
             ComposerCommand::SetEffort { session_id, effort, .. } => {
                 self.effort = effort;
                 Self::written(Write::SetEffort, session_id)

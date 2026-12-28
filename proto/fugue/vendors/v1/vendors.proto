@@ -221,6 +221,11 @@ message SendRequest {
   string session_id = 2;
   string text = 3;
   repeated Attachment attachments = 4;
+  // compaction marks the context panel's Compact (ComposerService.GetComposerState.compaction): text is the vendor's
+  // "/compact" and there are no attachments. The host delivers it only while it still offers Compact: it never resumes
+  // a stopped session for it, and refuses while a turn or a compaction runs or nothing is there to compact. A typed
+  // "/compact" leaves it unset and is any other message. Served by the Rust host only.
+  bool compaction = 5;
 }
 message SendResponse {}
 

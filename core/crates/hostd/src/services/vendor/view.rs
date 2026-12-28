@@ -53,6 +53,10 @@ pub(super) struct View {
     /// Only the user's Resume continues it, never a message; only the composer says so.
     #[serde(skip)]
     pub(super) resume_only: bool,
+    /// Whether a compaction would shorten the conversation: read only for a ready session, `None` when it could not be.
+    /// Only the composer says so.
+    #[serde(skip)]
+    pub(super) compactable: Option<bool>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub(super) activity: String,
     #[serde(skip_serializing_if = "is_zero_i64")]

@@ -18,6 +18,7 @@ fn the_most_the_host_takes_fits_the_send_row_and_one_more_mebibyte_does_not() {
         session_id: "s".repeat(256),
         text: "x".repeat(MAX_PROMPT_BYTES),
         attachments: wire(files),
+        compaction: false,
     };
     assert!(check(SEND, CallKind::Unary, request.encoded_len()).is_ok());
     assert!(check(SEND, CallKind::Unary, request.encoded_len() + mib).is_err());
@@ -45,7 +46,13 @@ fn neither_a_name_nor_a_byte_reaches_debug_text() {
     let attachment = wire(vec![upload.clone()]).remove(0);
     let candidate = FileCandidate { name: secret.into(), media_type: String::new(), size: 3 };
     let verdict = FileVerdict { name: secret.into(), media_type: String::new(), kind: FileKind::Text, error: secret.into() };
-    let request = pb::SendRequest { command_id: "c".into(), session_id: "s".into(), text: String::new(), attachments: vec![attachment] };
+    let request = pb::SendRequest {
+        command_id: "c".into(),
+        session_id: "s".into(),
+        text: String::new(),
+        attachments: vec![attachment],
+        compaction: false,
+    };
     for text in [format!("{upload:?}"), format!("{candidate:?}"), format!("{verdict:?}"), format!("{request:?}")] {
         assert!(!text.contains("secret"), "{text}");
     }
@@ -61,4 +68,11 @@ fn a_verdict_keeps_the_hosts_name_type_kind_and_words() {
     });
     assert_eq!((got.kind, got.name.as_str()), (FileKind::Pdf, "a.pdf"));
     assert_eq!(got.error, "This vendor does not support PDF attachments.");
+}
+
+#[test]
+fn a_compaction_is_the_vendors_command_alone_marked_as_one() {
+    let request = super::compaction_request("c1", "s1");
+    assert_eq!((request.command_id.as_str(), request.session_id.as_str(), request.text.as_str()), ("c1", "s1", "/compact"));
+    assert!(request.compaction && request.attachments.is_empty());
 }

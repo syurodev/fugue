@@ -289,7 +289,7 @@ impl Normalizer {
             "system" => self.system(frame),
             "assistant" => self.assistant(frame),
             "user" => self.user(frame),
-            "result" => self.result(frame),
+            "result" => self.turn_result(frame),
             "rate_limit_event" => self.rate_limit(frame),
             "stream_event" => self.stream(frame),
             "control_response" => self.control_response(frame),

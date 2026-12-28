@@ -28,7 +28,13 @@ fn the_largest_prompt_with_its_ids_fits_the_queue_row_and_prints_no_text() {
 #[test]
 fn the_largest_prompt_with_its_ids_fits_the_send_and_steer_rows() {
     let text = "é".repeat(MAX_PROMPT_BYTES / 2);
-    let send = pb::SendRequest { command_id: "c".repeat(36), session_id: "s".repeat(256), text: text.clone(), attachments: Vec::new() };
+    let send = pb::SendRequest {
+        command_id: "c".repeat(36),
+        session_id: "s".repeat(256),
+        text: text.clone(),
+        attachments: Vec::new(),
+        compaction: false,
+    };
     let steer = pb::SteerRequest { command_id: "c".repeat(36), session_id: "s".repeat(256), text, attachments: Vec::new() };
     assert!(check(SEND, CallKind::Unary, send.encode_to_vec().len()).is_ok());
     assert!(check(STEER, CallKind::Unary, steer.encode_to_vec().len()).is_ok());
@@ -36,7 +42,13 @@ fn the_largest_prompt_with_its_ids_fits_the_send_and_steer_rows() {
 
 #[test]
 fn a_prompt_is_not_in_the_debug_text_of_its_request() {
-    let send = pb::SendRequest { command_id: "c1".into(), session_id: "s1".into(), text: "my secret prompt".into(), attachments: vec![] };
+    let send = pb::SendRequest {
+        command_id: "c1".into(),
+        session_id: "s1".into(),
+        text: "my secret prompt".into(),
+        attachments: vec![],
+        compaction: false,
+    };
     let steer = pb::SteerRequest { command_id: "c2".into(), session_id: "s2".into(), text: "my secret prompt".into(), attachments: vec![] };
     for text in [format!("{send:?}"), format!("{steer:?}")] {
         assert!(!text.contains("secret"), "{text}");

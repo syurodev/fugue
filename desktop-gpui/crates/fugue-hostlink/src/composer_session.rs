@@ -147,6 +147,9 @@ pub struct SessionComposer {
     /// The commands that start several model runs in one session (the "Quota heavy" warning); empty for a vendor
     /// without any.
     pub multi_agent_commands: Vec<String>,
+    /// The context panel's Compact: `None` when the host offers none, else its sentence for why it cannot be pressed
+    /// now, empty when it can.
+    pub compaction: Option<String>,
 }
 
 impl From<pb::GetComposerStateResponse> for SessionComposer {
@@ -175,6 +178,7 @@ impl From<pb::GetComposerStateResponse> for SessionComposer {
             queue_max: u32::try_from(r.queue_max).unwrap_or_default(),
             queue_notice: r.queue_notice,
             multi_agent_commands: r.multi_agent_commands.into_iter().filter(|c| c.len() <= 64).take(16).collect(),
+            compaction: r.compaction.map(|c| c.disabled_reason),
         }
     }
 }

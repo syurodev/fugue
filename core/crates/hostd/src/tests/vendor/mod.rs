@@ -12,6 +12,7 @@ mod approvals;
 mod attachments;
 mod checkout;
 mod command_lists;
+mod compact;
 mod composer;
 mod controls;
 mod cut_off;

@@ -127,9 +127,19 @@ impl HostClient {
 
     pub async fn send(&self, command_id: &str, session_id: &str, text: String, files: Vec<Upload>) -> Result<(), LinkError> {
         input(&text, &files)?;
-        let request =
-            pb::SendRequest { command_id: command_id.to_owned(), session_id: session_id.to_owned(), text, attachments: wire(files) };
+        let request = pb::SendRequest {
+            command_id: command_id.to_owned(),
+            session_id: session_id.to_owned(),
+            text,
+            attachments: wire(files),
+            compaction: false,
+        };
         self.unary(&SEND_RPC, &request).await.map(drop)
+    }
+
+    /// The context panel's Compact: the send of the vendor's own command, which the host takes only while it offers it.
+    pub async fn compact(&self, command_id: &str, session_id: &str) -> Result<(), LinkError> {
+        self.unary(&SEND_RPC, &compaction_request(command_id, session_id)).await.map(drop)
     }
 
     pub async fn steer(&self, command_id: &str, session_id: &str, text: String, files: Vec<Upload>) -> Result<(), LinkError> {
@@ -145,6 +155,16 @@ impl HostClient {
         let request =
             pb::QueuePromptRequest { command_id: command_id.to_owned(), session_id: session_id.to_owned(), text, attachments: wire(files) };
         self.unary(&QUEUE_PROMPT_RPC, &request).await.map(drop)
+    }
+}
+
+fn compaction_request(command_id: &str, session_id: &str) -> pb::SendRequest {
+    pb::SendRequest {
+        command_id: command_id.to_owned(),
+        session_id: session_id.to_owned(),
+        text: "/compact".to_owned(),
+        attachments: Vec::new(),
+        compaction: true,
     }
 }
 

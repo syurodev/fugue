@@ -4,7 +4,9 @@ use fugue_platform::errcode::Code;
 
 use super::*;
 use crate::read::{NEWEST, NEWEST_BEFORE, NEWEST_BETWEEN, NEWEST_FROM};
-use crate::rows::{NESTED_ITEMS, NESTED_UNDER, PARENT_CANDIDATES, SUBAGENT_ITEMS, UNSETTLED, UNSETTLED_CALLS, WAITING_MESSAGES};
+use crate::rows::{
+    COMPACTABLE, NESTED_ITEMS, NESTED_UNDER, PARENT_CANDIDATES, SUBAGENT_ITEMS, UNSETTLED, UNSETTLED_CALLS, WAITING_MESSAGES,
+};
 use crate::{refusal_of, ChangeKind, Refusal, StoredItem};
 
 fn ids(items: &[StoredItem]) -> Vec<&str> {
@@ -112,6 +114,7 @@ async fn row_reads_use_their_indexes() {
         (UNSETTLED, "idx_vendor_items_nested"),
         (UNSETTLED_CALLS, "idx_vendor_items_tool_calls (session_id=? AND sequence>?)"),
         (WAITING_MESSAGES, "vendor_transcript_session_sequence (session_id=? AND sequence>?)"),
+        (COMPACTABLE, "vendor_transcript_session_sequence (session_id=?)"),
     ] {
         let plan = fixture
             .store

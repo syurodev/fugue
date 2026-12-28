@@ -18,6 +18,8 @@ pub enum Op {
     StopTask,
     CancelQueued,
     CancelPrompts,
+    /// The context panel's Compact: it carries no text of the input.
+    Compact,
     /// The stopped banner's Resume and Close.
     Resume,
     Close,
@@ -33,6 +35,7 @@ impl From<Write> for Op {
             Write::Steer => Self::Steer,
             Write::QueuePrompt => Self::Queue,
             Write::CancelPrompts => Self::CancelPrompts,
+            Write::Compact => Self::Compact,
             Write::Interrupt => Self::Interrupt,
             Write::BackgroundTask => Self::BackgroundTask,
             Write::StopTask => Self::StopTask,
