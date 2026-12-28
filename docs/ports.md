@@ -754,6 +754,9 @@ host leaves empty. A session's requests are those it created, of two kinds:
   `gh` user whose head is that branch, in the same repository, opened after the session and before any later session of
   the same worktree and branch, and not linked by another session's own call. This is asked only when the session's card
   is opened.
+- A lock: no new read starts, nothing is answered or written under a later epoch than the one a read or write was
+  accepted in, and no title is kept. A `gh` whose turn came just before the lock may still be starting, since the
+  launcher has no check before its fork; what it says is discarded.
 
 Calls stored before are looked through once. Not detected: one created through another tool or another spelling of the
 command (`gh -R o/r pr create`), one whose address the command did not print on a line of its own, and one the branch

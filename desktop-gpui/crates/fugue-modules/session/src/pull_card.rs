@@ -23,7 +23,7 @@ use ui_kit::{
 use crate::links::open_public;
 use crate::pull_face;
 use crate::pull_intent::{Intent, Step};
-use crate::pull_shown::{middle_cut, Shown};
+use crate::pull_shown::{middle_cut, says_something, Shown};
 use crate::team_card::TeamCard;
 use crate::tree_row::place_line;
 
@@ -318,7 +318,7 @@ impl PullCard {
         self.entries.resize_with(pulls.len(), || cx.focus_handle().tab_stop(true));
         match &answer {
             Some(answer) if answer.vault_locked => out.push(quiet("Unlock the vault to see pull requests.".into(), cx)),
-            Some(answer) if !answer.pulls.is_empty() || answer.hidden > 0 => {
+            Some(answer) if says_something(answer) => {
                 let entries: Vec<_> =
                     answer.pulls.iter().enumerate().map(|(ix, pull)| self.entry(ix, pull, window, cx).into_any_element()).collect();
                 if !entries.is_empty() {

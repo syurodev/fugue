@@ -5,7 +5,7 @@
 //! Callers: `mod`, `refresh` and `session_pulls`.
 
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::SystemTime;
 
 use fugue_platform::clock::Clock;
@@ -26,15 +26,23 @@ pub(super) struct SignIn {
     gh: Arc<Gh>,
     clock: Arc<dyn Clock>,
     asked: Mutex<Asked>,
+    /// Told when an answer differs from the one before, whoever asked.
+    changed: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl SignIn {
     pub(super) fn new(gh: Arc<Gh>, clock: Arc<dyn Clock>) -> Self {
-        Self { gh, clock, asked: Mutex::default() }
+        Self { gh, clock, asked: Mutex::default(), changed: OnceLock::new() }
     }
 
     fn asked(&self) -> MutexGuard<'_, Asked> {
         self.asked.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Takes the one listener.
+    pub(super) fn on_change(&self, changed: impl Fn() + Send + Sync + 'static) {
+        // A second one would be a mistake of the host's assembly, and is not taken.
+        let _ = self.changed.set(Box::new(changed));
     }
 
     /// What the last check that could say found; nothing starts.
@@ -54,11 +62,18 @@ impl SignIn {
         if said == Err(Failed::Withdrawn) {
             return said;
         }
-        let mut asked = self.asked();
-        if let Ok(reader) = said {
-            asked.reader = reader;
+        let changed = {
+            let mut asked = self.asked();
+            let was = asked.reader;
+            if let Ok(reader) = said {
+                asked.reader = reader;
+            }
+            asked.last = Some((self.clock.now(), said));
+            asked.reader != was
+        };
+        if let Some(tell) = self.changed.get().filter(|_| changed) {
+            tell();
         }
-        asked.last = Some((self.clock.now(), said));
         said
     }
 }

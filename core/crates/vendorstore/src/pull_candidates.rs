@@ -3,7 +3,9 @@
 
 use fugue_platform::errcode::Error;
 use fugue_storage::rusqlite::{params, TransactionBehavior};
+use fugue_vault::Snapshot;
 
+use crate::commit::commit_under;
 use crate::error::sql;
 use crate::pulls::{prune, MAX_SESSION_PULLS};
 use crate::store::VendorStore;
@@ -28,13 +30,14 @@ impl VendorStore {
     /// new: neither linked nor noted before. A session keeps [`MAX_SESSION_PULLS`] of them.
     pub async fn add_candidates(
         &self,
+        under: &Snapshot,
         session: &str,
         pulls: Vec<(String, i64)>,
         started_at: String,
         ended_at: String,
     ) -> Result<usize, Error> {
-        let session = session.to_owned();
-        self.run(move |conn, _| {
+        let (session, under) = (session.to_owned(), under.clone());
+        self.run(move |conn, context| {
             let failed = sql("note the pull requests");
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(&failed)?;
             let mut added = 0;
@@ -55,7 +58,7 @@ impl VendorStore {
                 params![session, MAX_SESSION_PULLS as i64],
             )
             .map_err(&failed)?;
-            tx.commit().map_err(&failed)?;
+            commit_under(context, &under, tx, "note the pull requests")?;
             Ok(added)
         })
         .await
@@ -85,9 +88,9 @@ impl VendorStore {
 
     /// Notes that the candidate was asked about and stays. One whose repository was `unresolved`
     /// [`MAX_UNRESOLVED`] times is forgotten if its call is also `old`.
-    pub async fn tried(&self, session: &str, repo: &str, number: i64, unresolved: bool, old: bool) -> Result<(), Error> {
-        let (session, repo) = (session.to_owned(), repo.to_owned());
-        self.run(move |conn, _| {
+    pub async fn tried(&self, under: &Snapshot, session: &str, repo: &str, number: i64, unresolved: bool, old: bool) -> Result<(), Error> {
+        let (session, repo, under) = (session.to_owned(), repo.to_owned(), under.clone());
+        self.run(move |conn, context| {
             let failed = sql("note an ask about a pull request");
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(&failed)?;
             tx.execute(
@@ -102,7 +105,7 @@ impl VendorStore {
                 params![session, repo, number, MAX_UNRESOLVED, unresolved && old],
             )
             .map_err(&failed)?;
-            tx.commit().map_err(&failed)
+            commit_under(context, &under, tx, "note an ask about a pull request")
         })
         .await
     }
@@ -127,11 +130,18 @@ impl VendorStore {
     }
 
     /// Forgets the candidate; one `created` by the session becomes its link, and stops being the
-    /// link of another session of the worktree that had it by the branch alone. `None` when it did
+    /// link of any other session that had it by the branch alone. `None` when it did
     /// not become one, else the sessions it was taken from. `created` is the repository as GitHub
     /// spells it, for one the session created.
-    pub async fn decide(&self, session: &str, repo: &str, number: i64, created: Option<String>) -> Result<Option<Vec<String>>, Error> {
-        let (session, repo) = (session.to_owned(), repo.to_owned());
+    pub async fn decide(
+        &self,
+        under: &Snapshot,
+        session: &str,
+        repo: &str,
+        number: i64,
+        created: Option<String>,
+    ) -> Result<Option<Vec<String>>, Error> {
+        let (session, repo, under) = (session.to_owned(), repo.to_owned(), under.clone());
         self.run(move |conn, context| {
             let failed = sql("decide on a pull request");
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(&failed)?;
@@ -143,7 +153,7 @@ impl VendorStore {
                 .map_err(&failed)?;
             // Gone meanwhile: the session was purged, or another read decided it.
             let Some(repo) = created.filter(|_| noted > 0) else {
-                tx.commit().map_err(&failed)?;
+                commit_under(context, &under, tx, "decide on a pull request")?;
                 return Ok(None);
             };
             tx.execute(
@@ -154,17 +164,13 @@ impl VendorStore {
             .map_err(&failed)?;
             let others = {
                 let mut statement = tx
-                    .prepare(
-                        "DELETE FROM vendor_session_pulls WHERE repo=?2 AND number=?3 AND by_call=0 AND session_id IN
-                         (SELECT o.session_id FROM vendor_sessions o JOIN vendor_sessions s ON s.worktree_path=o.worktree_path
-                          WHERE s.session_id=?1 AND o.session_id<>?1 AND s.worktree_path<>'') RETURNING session_id",
-                    )
+                    .prepare("DELETE FROM vendor_session_pulls WHERE repo=?2 AND number=?3 AND by_call=0 AND session_id<>?1 RETURNING session_id")
                     .map_err(&failed)?;
                 let rows = statement.query_map(params![session, repo, number], |row| row.get(0)).map_err(&failed)?;
                 rows.collect::<Result<Vec<String>, _>>().map_err(&failed)?
             };
             prune(&tx, &session).map_err(&failed)?;
-            tx.commit().map_err(&failed)?;
+            commit_under(context, &under, tx, "decide on a pull request")?;
             Ok(Some(others))
         })
         .await

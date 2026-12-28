@@ -44,7 +44,7 @@ async fn a_lock_stops_a_read_in_hand_and_the_one_in_line_and_nothing_is_written(
     let records = rig.host.core.transcripts.records();
     for (session, number) in [("s-1", 7), ("s-2", 8)] {
         rig.session(session).await;
-        records.link_pulls(session, vec![("acme/app".to_owned(), number)]).await.unwrap();
+        records.link_pulls(&rig.host.core.vault.snapshot(), session, vec![("acme/app".to_owned(), number)]).await.unwrap();
     }
     rig.hold("pr-view");
     rig.card("s-1", true).await;
@@ -167,7 +167,7 @@ async fn a_read_waiting_for_its_turn_at_a_lock_starts_no_gh() {
     let (work, _clock) = rig.service(WAIT, &[]);
     rig.session("s-1").await;
     let records = rig.host.core.transcripts.records();
-    records.link_pulls("s-1", vec![("acme/app".to_owned(), 7)]).await.unwrap();
+    records.link_pulls(&rig.host.core.vault.snapshot(), "s-1", vec![("acme/app".to_owned(), 7)]).await.unwrap();
     // A refresh of a work item holds the turn.
     rig.hold("any");
     let item = rig.item(&work, "One").await.item_id;

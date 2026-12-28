@@ -9,8 +9,10 @@
 //! - each linked request: open and draft once every [`TTL`], merged and closed once every
 //!   [`SETTLED_TTL`], one that failed not for [`FAILED_TTL`].
 //!
-//! A read that fails changes nothing: what was last known stays. No `gh` is started while the
-//! vault is locked, and what one said before a lock is not kept after it.
+//! A read that fails changes nothing: what was last known stays. No read starts while the vault
+//! is locked, nothing is answered or written under a later epoch than the one a read started in,
+//! and no title is kept after a lock. A `gh` whose turn came just before a lock may still be
+//! starting: the launcher has no check before its fork.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -130,7 +132,9 @@ impl Shared {
     /// Whether a read of the session would ask `gh` for anything.
     pub(super) fn due(&self, record: &Session, pulls: &[SessionPull], noted: &[Candidate]) -> bool {
         let now = self.clock.now();
-        self.branch_due(record, now)
+        // A card that shows how to sign in looks again; the answer holds for its own time.
+        self.signins.reader() != Reader::Ok
+            || self.branch_due(record, now)
             || pulls.iter().any(|pull| self.stale(pull, now))
             || noted.iter().any(|call| !self.failed_lately(&call.repo, call.number))
     }
@@ -295,12 +299,13 @@ impl Shared {
             let taken = later.iter().any(|at| head.seen.created_at >= Some(*at));
             !head.cross && born.is_some() && head.seen.created_at >= born && !taken
         });
-        // Nor one that another session of the worktree created by its own call.
-        let beside = self.records().created_beside(&record.id, &record.worktree_path).await.map_err(|err| {
-            self.warn("list the pull requests of a worktree", err.code());
+        // Nor one that another session created by its own call.
+        let listed = heads.iter().map(|head| (head.repo.clone(), head.number)).collect();
+        let taken = self.records().created_elsewhere(&record.id, listed).await.map_err(|err| {
+            self.warn("read who created the pull requests", err.code());
             Stopped::Failed
         })?;
-        heads.retain(|head| !beside.iter().any(|(repo, number)| *number == head.number && repo.eq_ignore_ascii_case(&head.repo)));
+        heads.retain(|head| !taken.iter().any(|(repo, number)| *number == head.number && *repo == head.repo));
         heads.sort_by_key(|head| head.number);
         let mask = self.transcripts.mask();
         if !self.open(under) || mask.ready().await.is_err() {
@@ -311,7 +316,7 @@ impl Shared {
             return Err(Stopped::Locked);
         }
         let links = heads.iter().map(|head| (head.repo.clone(), head.number)).collect();
-        let mut changed = match self.records().link_pulls(&record.id, links).await {
+        let mut changed = match self.records().link_pulls(under, &record.id, links).await {
             Ok(added) => added > 0,
             Err(err) => {
                 self.warn("link", err.code());
@@ -336,7 +341,7 @@ impl Shared {
         if !self.open(under) {
             return false;
         }
-        let changed = match self.records().record_pull(pull).await {
+        let changed = match self.records().record_pull(under, pull).await {
             Ok(changed) => changed,
             Err(err) => {
                 self.warn("record a request", err.code());

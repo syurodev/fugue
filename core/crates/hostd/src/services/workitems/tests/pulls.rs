@@ -268,7 +268,7 @@ async fn a_protected_value_is_masked_in_a_title_and_keeps_a_repository_from_bein
     assert_eq!(stored.iter().map(|pull| pull.repo.as_str()).collect::<Vec<_>>(), ["acme/app"], "the value is not written");
 
     // One linked before its repository's name was protected is counted as hidden.
-    records.link_pulls("s-1", vec![(format!("acme/{secret}"), 2)]).await.unwrap();
+    records.link_pulls(&rig.host.core.vault.snapshot(), "s-1", vec![(format!("acme/{secret}"), 2)]).await.unwrap();
     let card = rig.card("s-1", false).await;
     assert_eq!((numbers(&card), card.hidden), (vec![7], 1));
     let title = &card.pulls[0].title;

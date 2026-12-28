@@ -51,6 +51,14 @@ impl<'a> Taken<'a> {
     }
 }
 
+impl<'a> Taken<'a> {
+    /// A call out of the queue: its session is missed unless the call is read to its end, also when
+    /// the task is stopped in the middle.
+    fn in_hand(waiting: &'a Waiting, session: &'a str) -> Self {
+        Self { waiting, session, read: false }
+    }
+}
+
 impl Drop for Taken<'_> {
     fn drop(&mut self) {
         if !self.read {
@@ -73,18 +81,18 @@ impl Shared {
         if pulls.is_empty() {
             return;
         }
+        let mut in_hand = Taken::in_hand(&self.waiting, &call.session);
         let row = match self.records().stored_item(&call.session, &call.item).await {
             Ok(row) => row,
             Err(err) => {
-                self.warn("read when a call ran", err.code());
-                return self.waiting.miss(&call.session);
+                return self.warn("read when a call ran", err.code());
             }
         };
         let noted = Noted { pulls, started_at: row.created_at, ended_at: row.updated_at };
-        match self.note(&call.session, vec![noted]).await {
-            Some(0) => {}
-            Some(_) => self.schedule(&call.session, false),
-            None => self.waiting.miss(&call.session),
+        let added = self.note(&call.session, vec![noted]).await;
+        in_hand.read = added.is_some();
+        if added.is_some_and(|added| added > 0) {
+            self.schedule(&call.session, false);
         }
     }
 
@@ -107,7 +115,7 @@ impl Shared {
             if !self.open(&under) {
                 return None;
             }
-            match self.records().add_candidates(session, pulls, started_at, ended_at).await {
+            match self.records().add_candidates(&under, session, pulls, started_at, ended_at).await {
                 Ok(new) => added += new,
                 Err(err) => {
                     self.warn("note a request", err.code());

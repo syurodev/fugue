@@ -162,25 +162,26 @@ async fn a_stuck_candidate_stands_behind_those_never_asked_about() {
     for session in ["old", "new"] {
         rig.session(session).await;
         let pulls = vec![("acme/app".to_owned(), 7), ("acme/app".to_owned(), 8)];
-        records.add_candidates(session, pulls, RAN_AT.to_owned(), RAN_AT.to_owned()).await.unwrap();
+        records.add_candidates(&rig.host.core.vault.snapshot(), session, pulls, RAN_AT.to_owned(), RAN_AT.to_owned()).await.unwrap();
     }
     assert_eq!(records.candidate_sessions(2).await.unwrap(), ["new", "old"]);
-    records.tried("new", "acme/app", 7, false, false).await.unwrap();
+    records.tried(&rig.host.core.vault.snapshot(), "new", "acme/app", 7, false, false).await.unwrap();
     assert_eq!(records.candidates("new").await.unwrap().iter().map(|call| call.number).collect::<Vec<_>>(), [8, 7]);
-    records.tried("new", "acme/app", 8, false, false).await.unwrap();
+    records.tried(&rig.host.core.vault.snapshot(), "new", "acme/app", 8, false, false).await.unwrap();
     assert_eq!(records.candidate_sessions(2).await.unwrap(), ["old", "new"]);
-    records.tried("old", "ACME/app", 7, false, false).await.unwrap();
-    records.tried("old", "acme/app", 8, false, false).await.unwrap();
+    records.tried(&rig.host.core.vault.snapshot(), "old", "ACME/app", 7, false, false).await.unwrap();
+    records.tried(&rig.host.core.vault.snapshot(), "old", "acme/app", 8, false, false).await.unwrap();
     assert_eq!(records.candidate_sessions(2).await.unwrap(), ["new", "old"]);
     // Five times unresolved, and not old: last, though the other was asked about since.
     for _ in 0..5 {
-        records.tried("new", "acme/app", 7, true, false).await.unwrap();
+        records.tried(&rig.host.core.vault.snapshot(), "new", "acme/app", 7, true, false).await.unwrap();
     }
-    records.tried("old", "acme/app", 7, false, false).await.unwrap();
-    records.tried("old", "acme/app", 8, false, false).await.unwrap();
+    records.tried(&rig.host.core.vault.snapshot(), "old", "acme/app", 7, false, false).await.unwrap();
+    records.tried(&rig.host.core.vault.snapshot(), "old", "acme/app", 8, false, false).await.unwrap();
+    records.tried(&rig.host.core.vault.snapshot(), "new", "acme/app", 8, false, false).await.unwrap();
     assert_eq!(records.candidates("new").await.unwrap().iter().map(|call| call.number).collect::<Vec<_>>(), [8, 7]);
     for _ in 0..5 {
-        records.tried("new", "acme/app", 8, true, false).await.unwrap();
+        records.tried(&rig.host.core.vault.snapshot(), "new", "acme/app", 8, true, false).await.unwrap();
     }
     assert_eq!(records.candidate_sessions(2).await.unwrap(), ["old", "new"]);
     rig.stop().await;

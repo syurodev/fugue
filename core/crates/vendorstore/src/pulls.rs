@@ -8,7 +8,9 @@ use std::collections::HashMap;
 
 use fugue_platform::errcode::Error;
 use fugue_storage::rusqlite::{self, params, Connection, TransactionBehavior};
+use fugue_vault::Snapshot;
 
+use crate::commit::commit_under;
 use crate::error::{invalid, sql};
 use crate::store::VendorStore;
 
@@ -47,8 +49,8 @@ pub(crate) fn prune(conn: &Connection, session: &str) -> Result<(), rusqlite::Er
 
 impl VendorStore {
     /// Records that `session` created `pulls`, and answers how many of them are new to it.
-    pub async fn link_pulls(&self, session: &str, pulls: Vec<(String, i64)>) -> Result<usize, Error> {
-        let session = session.to_owned();
+    pub async fn link_pulls(&self, under: &Snapshot, session: &str, pulls: Vec<(String, i64)>) -> Result<usize, Error> {
+        let (session, under) = (session.to_owned(), under.clone());
         self.run(move |conn, context| {
             let failed = sql("link the pull requests");
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(&failed)?;
@@ -65,25 +67,27 @@ impl VendorStore {
                     .map_err(&failed)?;
             }
             prune(&tx, &session).map_err(&failed)?;
-            tx.commit().map_err(&failed)?;
+            commit_under(context, &under, tx, "link the pull requests")?;
             Ok(added)
         })
         .await
     }
 
-    /// The requests that other sessions of the worktree have linked by their own calls.
-    pub async fn created_beside(&self, session: &str, worktree_path: &str) -> Result<Vec<(String, i64)>, Error> {
-        let (session, worktree_path) = (session.to_owned(), worktree_path.to_owned());
+    /// Which of `pulls` a session other than `session` has linked by its own call, wherever it ran.
+    pub async fn created_elsewhere(&self, session: &str, pulls: Vec<(String, i64)>) -> Result<Vec<(String, i64)>, Error> {
+        let session = session.to_owned();
         self.run(move |conn, _| {
-            let failed = sql("read the pull requests of a worktree");
+            let failed = sql("read who created the pull requests");
             let mut statement = conn
-                .prepare(
-                    "SELECT p.repo,p.number FROM vendor_session_pulls p JOIN vendor_sessions s ON s.session_id=p.session_id
-                     WHERE p.by_call=1 AND s.worktree_path=?1 AND p.session_id<>?2",
-                )
+                .prepare("SELECT EXISTS(SELECT 1 FROM vendor_session_pulls WHERE repo=?1 AND number=?2 AND by_call=1 AND session_id<>?3)")
                 .map_err(&failed)?;
-            let rows = statement.query_map([worktree_path, session], |row| Ok((row.get(0)?, row.get(1)?))).map_err(&failed)?;
-            rows.collect::<Result<_, _>>().map_err(&failed)
+            let mut found = Vec::new();
+            for (repo, number) in pulls {
+                if statement.query_row(params![repo, number, session], |row| row.get::<_, bool>(0)).map_err(&failed)? {
+                    found.push((repo, number));
+                }
+            }
+            Ok(found)
         })
         .await
     }
@@ -136,18 +140,22 @@ impl VendorStore {
 
     /// Records what `gh` said of one pull request, for every session that has it. Answers whether
     /// any of them changed.
-    pub async fn record_pull(&self, pull: SessionPull) -> Result<bool, Error> {
+    pub async fn record_pull(&self, under: &Snapshot, pull: SessionPull) -> Result<bool, Error> {
         if !matches!(pull.state.as_str(), "" | "open" | "draft" | "merged" | "closed") {
             return Err(invalid("invalid pull request state"));
         }
-        self.run(move |conn, _| {
-            let changed = conn
+        let under = under.clone();
+        self.run(move |conn, context| {
+            let failed = sql("record the pull request");
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(&failed)?;
+            let changed = tx
                 .execute(
                     "UPDATE vendor_session_pulls SET state=?3, additions=?4, deletions=?5
                      WHERE repo=?1 AND number=?2 AND (state<>?3 OR additions<>?4 OR deletions<>?5)",
                     params![pull.repo, pull.number, pull.state, pull.additions.max(0), pull.deletions.max(0)],
                 )
-                .map_err(sql("record the pull request"))?;
+                .map_err(&failed)?;
+            commit_under(context, &under, tx, "record the pull request")?;
             Ok(changed > 0)
         })
         .await

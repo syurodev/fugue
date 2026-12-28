@@ -69,7 +69,7 @@ impl Shared {
                     let unresolved = failed == Failed::NoRepository;
                     let now = self.clock.now();
                     let old = time_of(&call.ended_at).and_then(|end| end.checked_add(UNRESOLVED_AGE)).is_some_and(|until| now > until);
-                    if let Err(err) = self.records().tried(&record.id, &call.repo, call.number, unresolved, old).await {
+                    if let Err(err) = self.records().tried(under, &record.id, &call.repo, call.number, unresolved, old).await {
                         self.warn("note an ask", err.code());
                     }
                 }
@@ -87,12 +87,12 @@ impl Shared {
     }
 
     /// Makes the candidate a link under the name `created`, or forgets it; true when it became one.
-    /// Another session of the worktree that had it by the branch alone no longer does.
+    /// Another session that had it by the branch alone no longer does.
     async fn settle(&self, record: &Session, call: &Candidate, created: Option<String>, under: &Snapshot) -> bool {
         if !self.open(under) {
             return false;
         }
-        match self.records().decide(&record.id, &call.repo, call.number, created).await {
+        match self.records().decide(under, &record.id, &call.repo, call.number, created).await {
             Ok(None) => false,
             Ok(Some(others)) => {
                 others.iter().for_each(|other| self.vendors.pulls_changed(other));

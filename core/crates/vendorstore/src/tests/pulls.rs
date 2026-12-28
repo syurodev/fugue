@@ -22,16 +22,16 @@ async fn a_session_keeps_each_request_once_up_to_the_cap_the_last_linked_first()
     let fixture = fixture(&dir).await;
     fixture.session("s").await;
     let vendor = &fixture.vendor;
-    assert_eq!(vendor.link_pulls("s", vec![link(1), link(2)]).await.unwrap(), 2);
-    assert_eq!(vendor.link_pulls("s", vec![link(2), link(3)]).await.unwrap(), 1);
+    assert_eq!(vendor.link_pulls(&fixture.vault.snapshot(), "s", vec![link(1), link(2)]).await.unwrap(), 2);
+    assert_eq!(vendor.link_pulls(&fixture.vault.snapshot(), "s", vec![link(2), link(3)]).await.unwrap(), 1);
     assert_eq!(numbers(&fixture, "s").await, [3, 2, 1]);
     let many: Vec<_> = (10..80).map(link).collect();
-    assert_eq!(vendor.link_pulls("s", many).await.unwrap(), MAX_SESSION_PULLS);
+    assert_eq!(vendor.link_pulls(&fixture.vault.snapshot(), "s", many).await.unwrap(), MAX_SESSION_PULLS);
     assert_eq!(numbers(&fixture, "s").await, (48..80).rev().collect::<Vec<_>>(), "the newest are kept");
-    assert_eq!(vendor.link_pulls("s", vec![link(500)]).await.unwrap(), 1);
+    assert_eq!(vendor.link_pulls(&fixture.vault.snapshot(), "s", vec![link(500)]).await.unwrap(), 1);
     let held = numbers(&fixture, "s").await;
     assert_eq!((held.len(), held[0], held.contains(&48)), (MAX_SESSION_PULLS, 500, false), "the oldest made room");
-    assert!(vendor.link_pulls("none", vec![link(1)]).await.is_err(), "no such session");
+    assert!(vendor.link_pulls(&fixture.vault.snapshot(), "none", vec![link(1)]).await.is_err(), "no such session");
     fixture.shutdown().await;
 }
 
@@ -43,24 +43,24 @@ async fn what_gh_said_is_recorded_for_every_session_and_one_state_stands_for_a_r
     fixture.session("t").await;
     fixture.session("none").await;
     let vendor = &fixture.vendor;
-    vendor.link_pulls("s", vec![link(1), link(2), link(3)]).await.unwrap();
-    vendor.link_pulls("t", vec![link(1)]).await.unwrap();
+    vendor.link_pulls(&fixture.vault.snapshot(), "s", vec![link(1), link(2), link(3)]).await.unwrap();
+    vendor.link_pulls(&fixture.vault.snapshot(), "t", vec![link(1)]).await.unwrap();
     let summary = |count, state: &str| Some(PullSummary { count, state: state.into() });
     let of = |session: &'static str| async move { vendor.pull_summaries().await.unwrap().remove(session) };
     assert_eq!(of("s").await, summary(3, ""));
     assert_eq!(of("none").await, None);
 
-    assert!(vendor.record_pull(said(1, "closed", 5)).await.unwrap());
-    assert!(!vendor.record_pull(said(1, "closed", 5)).await.unwrap(), "the same again changes nothing");
+    assert!(vendor.record_pull(&fixture.vault.snapshot(), said(1, "closed", 5)).await.unwrap());
+    assert!(!vendor.record_pull(&fixture.vault.snapshot(), said(1, "closed", 5)).await.unwrap(), "the same again changes nothing");
     assert_eq!(of("t").await, summary(1, "closed"), "one request is the same for all sessions");
     assert_eq!(of("s").await, summary(3, "closed"));
-    vendor.record_pull(said(2, "merged", 0)).await.unwrap();
+    vendor.record_pull(&fixture.vault.snapshot(), said(2, "merged", 0)).await.unwrap();
     assert_eq!(of("s").await, summary(3, "merged"));
-    vendor.record_pull(said(3, "draft", 0)).await.unwrap();
+    vendor.record_pull(&fixture.vault.snapshot(), said(3, "draft", 0)).await.unwrap();
     assert_eq!(of("s").await, summary(3, "draft"));
-    vendor.record_pull(said(2, "open", 0)).await.unwrap();
+    vendor.record_pull(&fixture.vault.snapshot(), said(2, "open", 0)).await.unwrap();
     assert_eq!(of("s").await, summary(3, "open"));
-    assert!(vendor.record_pull(said(2, "gone", 0)).await.is_err());
+    assert!(vendor.record_pull(&fixture.vault.snapshot(), said(2, "gone", 0)).await.is_err());
 
     vendor.purge_session("s").await.unwrap();
     assert_eq!(fixture.column("SELECT session_id FROM vendor_session_pulls").await, ["t"]);
@@ -110,13 +110,38 @@ async fn the_order_of_linking_holds_whatever_the_times_read() {
     fixture.session("s").await;
     let vendor = &fixture.vendor;
     let first: Vec<_> = (1..=MAX_SESSION_PULLS as i64).map(link).collect();
-    vendor.link_pulls("s", first).await.unwrap();
+    vendor.link_pulls(&fixture.vault.snapshot(), "s", first).await.unwrap();
     let times = "UPDATE vendor_session_pulls SET linked_at=CASE number WHEN 1 THEN '2026-01-01T00:00:00.1Z' \
                  ELSE '2026-01-01T00:00:00.15Z' END";
     assert!(fixture.execute(times).await);
     assert_eq!(numbers(&fixture, "s").await[0], MAX_SESSION_PULLS as i64);
-    vendor.link_pulls("s", vec![link(100)]).await.unwrap();
+    vendor.link_pulls(&fixture.vault.snapshot(), "s", vec![link(100)]).await.unwrap();
     let held = numbers(&fixture, "s").await;
     assert_eq!((held[0], held.contains(&1), held.contains(&2)), (100, false, true));
+    fixture.shutdown().await;
+}
+
+/// A write accepted before a lock is not committed after it, also once the vault is open again.
+#[tokio::test]
+async fn a_write_accepted_under_an_earlier_epoch_is_not_committed() {
+    let dir = TempDir::new();
+    let fixture = fixture(&dir).await;
+    fixture.session("s").await;
+    let vendor = &fixture.vendor;
+    vendor.link_pulls(&fixture.vault.snapshot(), "s", vec![link(1)]).await.unwrap();
+    let before = fixture.vault.snapshot();
+    fixture.vault.lock();
+    fixture.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
+    let at = || "2026-11-02T10:00:00Z".to_owned();
+    assert!(vendor.link_pulls(&before, "s", vec![link(2)]).await.is_err());
+    assert!(vendor.record_pull(&before, said(1, "open", 1)).await.is_err());
+    assert!(vendor.add_candidates(&before, "s", vec![link(3)], at(), at()).await.is_err());
+    let now = fixture.vault.snapshot();
+    assert_eq!(vendor.add_candidates(&now, "s", vec![link(4)], at(), at()).await.unwrap(), 1);
+    assert!(vendor.tried(&before, "s", "acme/widgets", 4, true, true).await.is_err());
+    assert!(vendor.decide(&before, "s", "acme/widgets", 4, Some("acme/widgets".to_owned())).await.is_err());
+    assert_eq!(numbers(&fixture, "s").await, [1]);
+    assert_eq!(vendor.session_pulls("s").await.unwrap()[0].state, "");
+    assert_eq!(vendor.candidates("s").await.unwrap().len(), 1);
     fixture.shutdown().await;
 }

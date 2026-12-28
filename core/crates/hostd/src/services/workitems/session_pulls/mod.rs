@@ -52,6 +52,8 @@ const QUEUED_READS: usize = 256;
 /// The most sessions remembered as not looked at in full.
 const MISSED: usize = 1024;
 const MAX_SESSION_ID_BYTES: usize = 128;
+/// The most sessions remembered as answered with a hint of how to sign in.
+const HINTED: usize = 64;
 
 /// A finished shell call that may have created a request.
 struct Call {
@@ -134,6 +136,8 @@ struct Shared {
     waiting: Arc<Waiting>,
     /// The newest session there was at the start: those after it are watched as they run.
     horizon: AtomicI64,
+    /// The sessions whose card was told how to sign in: they hear when that changes.
+    hinted: Arc<Mutex<HashSet<String>>>,
 }
 
 fn held<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -149,6 +153,20 @@ impl Shared {
     /// before a lock is not used after it.
     fn open(&self, under: &Snapshot) -> bool {
         under.state == State::Unlocked && self.vault.snapshot() == *under
+    }
+
+    /// Who reads with `gh`, for the card of `session`.
+    fn reader_for(&self, session: &str) -> Reader {
+        // Held while it is read, so that a change after it finds the session.
+        let mut hinted = held(&self.hinted);
+        let reader = self.signins.reader();
+        if reader != Reader::Ok {
+            if hinted.len() >= HINTED {
+                hinted.clear();
+            }
+            hinted.insert(session.to_owned());
+        }
+        reader
     }
 
     fn warn(&self, what: &str, code: Code) {
@@ -174,6 +192,12 @@ impl SessionPulls {
                 guarded.wipe();
             }
         });
+        let hinted = Arc::new(Mutex::new(HashSet::new()));
+        let (told, vendors) = (Arc::clone(&hinted), Arc::clone(&core.vendors));
+        signins.on_change(move || {
+            let sessions = std::mem::take(&mut *held(&told));
+            sessions.iter().for_each(|session: &String| vendors.pulls_changed(session));
+        });
         let shared = Arc::new(Shared {
             transcripts: Arc::clone(&core.transcripts),
             vault: core.vault.clone(),
@@ -186,6 +210,7 @@ impl SessionPulls {
             budget,
             waiting,
             horizon: AtomicI64::new(i64::MAX),
+            hinted,
         });
         let linking = Arc::clone(&shared);
         let linker = tokio::spawn(async move {
@@ -214,7 +239,9 @@ impl SessionPulls {
             return;
         }
         let output = tail(&call.output);
-        if call.input.len() > INPUT_BYTES || !call.input.contains(CREATE) || !output.contains("https://github.com/") {
+        // The input is JSON as the vendor wrote it: any character of the words may be a `\u` escape.
+        let may_create = call.input.contains(CREATE) || call.input.contains("\\u");
+        if call.input.len() > INPUT_BYTES || !may_create || !output.contains("https://github.com/") {
             return;
         }
         let shared = &self.shared;
@@ -275,17 +302,18 @@ impl SessionPulls {
                 ..Default::default()
             });
         }
-        // A lock while this was made empties what the mask let through.
+        let noted = match refresh && shared.gh.found() {
+            true => Some(shared.records().candidates(session).await.map_err(|err| rpc_error(&err))?),
+            false => None,
+        };
+        // Looked at after the last wait: a lock while this was made empties what the mask let through.
         if !shared.open(&before) {
             return Ok(locked);
         }
-        if refresh && shared.gh.found() {
-            let noted = shared.records().candidates(session).await.map_err(|err| rpc_error(&err))?;
-            if shared.due(&record, &pulls, &noted) {
-                shared.schedule(session, true);
-            }
+        if noted.is_some_and(|noted| shared.due(&record, &pulls, &noted)) {
+            shared.schedule(session, true);
         }
-        let reader = if shared.gh.found() { shared.signins.reader() } else { Reader::GhMissing };
+        let reader = if shared.gh.found() { shared.reader_for(session) } else { Reader::GhMissing };
         let hidden = u32::try_from(pulls.len() - shown.len()).unwrap_or_default();
         Ok(pb::ListSessionPullsResponse { pulls: shown, reader_hint: reader.hint().to_owned(), hidden, ..Default::default() })
     }
@@ -300,6 +328,8 @@ impl SessionPulls {
         if let Some(mut linker) = linker {
             if tokio::time::timeout(deadline, &mut linker).await.is_err() {
                 linker.abort();
+                // Ended before the marks are deleted: the call in its hands is then missed.
+                drop(linker.await);
                 self.shared.logger.log(LogLevel::Warn, "session pull requests: the queue was not finished in time");
                 self.shared.waiting.wipe();
             } else {

@@ -22,6 +22,11 @@ impl Shown {
     }
 }
 
+/// Whether the card has anything to say of an answer: requests, hidden ones, or how to get them.
+pub(crate) fn says_something(answer: &SessionPulls) -> bool {
+    !answer.pulls.is_empty() || answer.hidden > 0 || !answer.reader_hint.is_empty()
+}
+
 /// `text` in at most `max` characters, cut in the middle: the start says what kind of name it is, the end which.
 pub(crate) fn middle_cut(text: &str, max: usize) -> String {
     let count = text.chars().count();
@@ -51,6 +56,14 @@ mod tests {
         // Open on a session the store holds nothing of: nothing of another is shown.
         shown.follow(true, "t", Some(&open));
         assert!(shown.answer.is_none());
+    }
+
+    #[test]
+    fn an_answer_with_only_a_hint_is_said() {
+        let hint = SessionPulls { reader_hint: "hint".to_owned(), ..SessionPulls::default() };
+        assert!(says_something(&hint));
+        assert!(says_something(&SessionPulls { hidden: 1, ..SessionPulls::default() }));
+        assert!(!says_something(&SessionPulls::default()));
     }
 
     #[test]

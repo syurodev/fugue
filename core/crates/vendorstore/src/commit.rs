@@ -1,13 +1,19 @@
 //! A write of payloads in a transaction of its own, outside the group-commit writer: for records no event names.
 
 use fugue_platform::errcode::Error;
+use fugue_storage::rusqlite::Transaction;
 use fugue_storage::rusqlite::{Connection, TransactionBehavior};
-use fugue_vault::State;
+use fugue_vault::{Snapshot, State};
 
 use crate::append;
 use crate::error::{sql, Refusal};
 use crate::payload;
 use crate::store::Context;
+
+/// Commits `tx` only while the vault is still in the unlocked epoch `under`, in which the caller accepted the write.
+pub(crate) fn commit_under(context: &Context, under: &Snapshot, tx: Transaction<'_>, action: &'static str) -> Result<(), Error> {
+    context.vault.with_unlocked(under, || tx.commit().map_err(sql(action))).map_err(payload::vault_failure)
+}
 
 /// Runs `records` in a transaction of its own, committed under the vault epoch it starts in. `action` names the
 /// write in what a failure of the storage says.

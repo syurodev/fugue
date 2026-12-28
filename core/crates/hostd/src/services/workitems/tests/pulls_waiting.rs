@@ -11,12 +11,12 @@ async fn a_view_waiting_for_its_turn_at_a_lock_starts_no_gh() {
     let (work, _clock) = rig.service(WAIT, &[]);
     rig.session("s-1").await;
     let records = rig.host.core.transcripts.records();
-    records.link_pulls("s-1", vec![("acme/app".to_owned(), 7)]).await.unwrap();
+    records.link_pulls(&rig.host.core.vault.snapshot(), "s-1", vec![("acme/app".to_owned(), 7)]).await.unwrap();
     rig.answers("view-7.json", &view("OPEN", "seven"));
     // The sign-in is asked now, so that the next read has only the view to wait for.
     work.pulls.list("s-1", true).await.unwrap();
     read(&work).await;
-    records.link_pulls("s-1", vec![("acme/app".to_owned(), 8)]).await.unwrap();
+    records.link_pulls(&rig.host.core.vault.snapshot(), "s-1", vec![("acme/app".to_owned(), 8)]).await.unwrap();
     rig.hold("any");
     let item = rig.item(&work, "One").await.item_id;
     let before = rig.calls().len();
@@ -41,7 +41,13 @@ async fn the_branch_rule_waiting_for_its_turn_at_a_lock_starts_no_gh() {
         rig.on_branch("own", "feat/x").await;
         rig.session("signed").await;
         // The sign-in is asked now, so that the read below starts with the repository.
-        rig.host.core.transcripts.records().link_pulls("signed", vec![("acme/app".to_owned(), 7)]).await.unwrap();
+        rig.host
+            .core
+            .transcripts
+            .records()
+            .link_pulls(&rig.host.core.vault.snapshot(), "signed", vec![("acme/app".to_owned(), 7)])
+            .await
+            .unwrap();
         rig.answers("view-7.json", &view("OPEN", "seven"));
         work.pulls.list("signed", true).await.unwrap();
         read(&work).await;
