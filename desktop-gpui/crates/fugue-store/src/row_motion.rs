@@ -198,6 +198,11 @@ impl RowEnter {
         }
     }
 
+    /// Ends the fade of a row that has one.
+    pub fn settle(&mut self, key: &str) {
+        self.arrivals.remove(key);
+    }
+
     /// How many keys are remembered.
     pub fn seen_len(&self) -> usize {
         self.seen.len()

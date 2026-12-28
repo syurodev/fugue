@@ -169,6 +169,7 @@ impl TreeState {
 
     /// Puts the cursor on a row, by key.
     pub fn set_cursor(&mut self, key: &str) {
+        self.follow = None;
         self.cursor = Some(key.to_owned());
         self.touch();
     }
@@ -176,6 +177,8 @@ impl TreeState {
     /// Up and down move the cursor; left folds an open row, or goes to its parent; right unfolds a closed row,
     /// or goes to its first child. All of it is client state.
     pub fn navigate(&mut self, nav: Nav) -> Vec<Read> {
+        // A cursor the user moved does not follow "Show more" any more, also when it comes back to it.
+        self.follow = None;
         let rows = self.rows();
         if rows.is_empty() {
             return Vec::new();
@@ -215,6 +218,11 @@ impl TreeState {
     /// Enter on the cursor row, or a click on a row. A session row opens (the id comes back for the caller to
     /// show); a workspace folds; "Show more" adds a page.
     pub fn activate(&mut self, key: &str) -> (Option<String>, Vec<Read>) {
+        self.follow = None;
+        self.press(key)
+    }
+
+    fn press(&mut self, key: &str) -> (Option<String>, Vec<Read>) {
         self.cursor = Some(key.to_owned());
         self.touch();
         let Some(row) = self.rows().iter().find(|r| r.key == key).cloned() else { return (None, Vec::new()) };
@@ -235,11 +243,12 @@ impl TreeState {
         let rows = self.rows();
         match self.cursor_index(&rows) {
             Some(i) => {
+                self.follow = None;
                 if let RowKind::ShowMore { workspace_id, .. } = &rows[i].kind {
                     self.cursor = Some(rows[i].key.clone());
                     self.follow_from(workspace_id);
                 }
-                self.activate(&rows[i].key.clone())
+                self.press(&rows[i].key.clone())
             }
             None => (None, Vec::new()),
         }
@@ -252,6 +261,7 @@ impl TreeState {
 
     /// The chevron of the row with this key.
     pub fn toggle_key(&mut self, key: &str) {
+        self.follow = None;
         self.cursor = Some(key.to_owned());
         self.touch();
         if let Some(row) = self.rows().iter().find(|r| r.key == key).cloned() {

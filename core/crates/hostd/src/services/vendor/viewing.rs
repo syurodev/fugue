@@ -21,11 +21,14 @@ impl VendorSessions {
     /// every store call waits behind a commit, so a list does not make one for each title. The vault
     /// is checked after the read, as each title is released. A batch that cannot be read lists its
     /// sessions with no title, as one title that cannot be read does.
-    pub(super) async fn listed_all(&self, mut records: Vec<Record>) -> Vec<View> {
+    pub(super) async fn listed_all(&self, records: Vec<Record>) -> Vec<View> {
         let mut views = Vec::with_capacity(records.len());
-        while !records.is_empty() {
-            let rest = records.split_off(records.len().min(TITLE_BATCH));
-            let batch = std::mem::replace(&mut records, rest);
+        let mut records = records.into_iter();
+        loop {
+            let batch: Vec<Record> = records.by_ref().take(TITLE_BATCH).collect();
+            if batch.is_empty() {
+                break;
+            }
             let read = if batch.iter().all(|info| info.title_payload_id.is_empty()) {
                 None
             } else {

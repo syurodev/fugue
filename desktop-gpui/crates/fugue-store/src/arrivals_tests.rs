@@ -130,3 +130,18 @@ fn a_tree_is_waited_for_until_the_list_answers_or_fails() {
     s.on_workspaces(2, Ok(Vec::new()));
     assert!(s.listed(), "none is an answer");
 }
+
+#[test]
+fn a_session_that_closes_while_it_fades_in_stops_fading() {
+    let mut s = loaded();
+    let mut arrivals = TreeArrivals::default();
+    arrivals.observe_at(&s, 0);
+    s.on_tree(10, "w1", Ok(with("new")));
+    arrivals.observe_at(&s, 1000);
+    assert!(session(&arrivals, "new"));
+    let mut listing = tree();
+    listing.open.push(node("s:new", NodeKind::Session, Some(row("new", RowState::Closed)), vec![]));
+    s.on_tree(11, "w1", Ok(listing));
+    arrivals.observe_at(&s, 1010);
+    assert!(!arrivals.fade_at("new", 1010));
+}

@@ -89,6 +89,8 @@ impl TreeState {
         if offline {
             tree.remaining = tree.remaining.saturating_sub(PAGE);
         } else {
+            // Counted from what is listed, not from what was asked: a second press before the answer asks for the same
+            // page, so a double press loads one page.
             let listed = u32::try_from(tree.open.len()).unwrap_or(u32::MAX);
             self.reach.entry(workspace_id.to_owned()).or_default().rows = listed.saturating_add(PAGE);
         }

@@ -234,7 +234,7 @@ impl Render for SessionTreeView {
         let focused = self.focus.is_focused(window);
         if std::mem::take(&mut self.unmeasured) {
             // A row not yet measured has no height to the list, so the first reveal stops short of it. This draw measures.
-            after_layout(window, cx, |this, cx| {
+            after_layout(window, cx, &self.focus, |this, cx| {
                 this.reveal_cursor(cx);
                 cx.notify();
             });

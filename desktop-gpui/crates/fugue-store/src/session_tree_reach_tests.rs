@@ -138,3 +138,40 @@ fn a_read_that_fails_or_a_lost_host_forgets_the_show_more() {
         assert!(s.follow.is_none(), "lost host: {lost}");
     }
 }
+
+#[test]
+fn a_cursor_moved_away_and_back_no_longer_follows() {
+    for moved_by in ["arrows", "a click", "a chevron"] {
+        let mut s = loaded();
+        s.on_tree(10, "w1", Ok(listing(&["a", "b"], 30, "5/b")));
+        s.set_cursor("m:w1");
+        s.activate_cursor();
+        match moved_by {
+            "arrows" => {
+                s.navigate(Nav::Up);
+                s.navigate(Nav::Down);
+            }
+            // A click on "Show more" leaves the cursor where it is.
+            "a click" => {
+                s.activate("m:w1");
+            }
+            // The cursor is put back by hand: every way there through the store clears the follow by itself.
+            _ => {
+                s.toggle_key("w1");
+                s.cursor = Some("m:w1".to_owned());
+            }
+        }
+        s.on_tree(11, "w1", Ok(listing(&["a", "b", "c"], 29, "4/c")));
+        assert_ne!(s.cursor(), Some("w1/s:c"), "{moved_by}");
+    }
+}
+
+#[test]
+fn a_new_connection_forgets_the_show_more() {
+    let mut s = loaded();
+    s.on_tree(10, "w1", Ok(listing(&["a", "b"], 30, "5/b")));
+    s.set_cursor("m:w1");
+    s.activate_cursor();
+    s.reconnected();
+    assert!(s.follow.is_none());
+}

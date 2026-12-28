@@ -238,6 +238,8 @@ impl TreeState {
         self.dirty_workspaces = false;
         self.settling = false;
         self.settling_requested = false;
+        // The rows "Show more" asked for before the drop may never come.
+        self.follow = None;
     }
 
     /// The request for one workspace, from the filter, the selection and how far its list reaches.
