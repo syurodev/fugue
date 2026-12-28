@@ -6,6 +6,7 @@ mod later;
 mod lock;
 mod observer;
 mod pulls;
+mod pulls_candidates;
 mod pulls_rules;
 mod refresh;
 mod rules;

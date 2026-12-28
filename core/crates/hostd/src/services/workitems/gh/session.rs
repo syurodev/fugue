@@ -17,7 +17,9 @@ use super::{failure, Failed, Gh, StillWanted};
 const MAX_TITLE_BYTES: usize = 1024;
 /// The most requests of one branch that are read.
 const HEADS: usize = 10;
-const VIEW_FIELDS: &str = "--json=title,state,isDraft,additions,deletions";
+/// The most bytes of a login: 39 of a user, and the `[bot]` of an app.
+const MAX_LOGIN_BYTES: usize = 64;
+const VIEW_FIELDS: &str = "--json=title,state,isDraft,additions,deletions,createdAt,author";
 const HEAD_FIELDS: &str = "--json=url,title,state,isDraft,additions,deletions,isCrossRepository,createdAt,headRefName";
 
 /// What `gh` says of one request. No `Debug`: the title is not for a log.
@@ -27,6 +29,16 @@ pub(in super::super) struct Seen {
     pub(in super::super) state: &'static str,
     pub(in super::super) additions: i64,
     pub(in super::super) deletions: i64,
+    pub(in super::super) created_at: Option<SystemTime>,
+    /// The login of who opened it; empty when not said.
+    pub(in super::super) author: String,
+}
+
+/// The repository `gh` takes a directory to be of.
+pub(in super::super) struct Repository {
+    /// `<owner>/<name>`.
+    pub(in super::super) name: String,
+    pub(in super::super) default_branch: String,
 }
 
 /// A request of the signed-in user whose head is a branch.
@@ -35,7 +47,6 @@ pub(in super::super) struct Head {
     pub(in super::super) number: i64,
     /// Its head is in another repository, so it is not of this branch.
     pub(in super::super) cross: bool,
-    pub(in super::super) created_at: Option<SystemTime>,
     pub(in super::super) seen: Seen,
 }
 
@@ -55,6 +66,12 @@ struct Said {
     is_cross_repository: bool,
     created_at: Option<String>,
     head_ref_name: Option<String>,
+    author: Option<Author>,
+}
+
+#[derive(Deserialize)]
+struct Author {
+    login: String,
 }
 
 /// `None` for a state that is none of the four: it is then a failed read, never "closed".
@@ -73,7 +90,9 @@ fn seen(said: &mut Said) -> Option<Seen> {
     }
     title.truncate(end);
     let count = |n: i64| n.clamp(0, i64::from(i32::MAX));
-    Some(Seen { title, state, additions: count(said.additions), deletions: count(said.deletions) })
+    let created_at = said.created_at.as_deref().and_then(time_of);
+    let author = said.author.take().map(|author| author.login).unwrap_or_default();
+    Some(Seen { title, state, additions: count(said.additions), deletions: count(said.deletions), created_at, author })
 }
 
 impl Gh {
@@ -126,27 +145,39 @@ impl Gh {
                 return None;
             }
             let (repo, number) = address(said.url.as_deref()?)?;
-            let created_at = said.created_at.as_deref().and_then(time_of);
             let seen = seen(&mut said)?;
-            Some(Head { repo, number, cross: said.is_cross_repository, created_at, seen })
+            Some(Head { repo, number, cross: said.is_cross_repository, seen })
         });
         Ok(read.collect())
     }
 
-    /// The default branch of the repository at `root`.
-    pub(in super::super) async fn default_branch(&self, root: &Path, until: Instant, wanted: StillWanted<'_>) -> Result<String, Failed> {
+    /// Who is signed in on github.com.
+    pub(in super::super) async fn viewer(&self, root: &Path, until: Instant, wanted: StillWanted<'_>) -> Result<String, Failed> {
+        let args = ["api".into(), "--hostname=github.com".into(), "user".into(), "--jq=.login".into()];
+        let stdout = self.answered(root, &args, until, wanted).await?;
+        let login = String::from_utf8(stdout).map_err(|_| Failed::Malformed)?;
+        let login = login.trim();
+        if login.is_empty() || login.len() > MAX_LOGIN_BYTES {
+            return Err(Failed::Malformed);
+        }
+        Ok(login.to_owned())
+    }
+
+    /// The repository at `root`: its name and its default branch.
+    pub(in super::super) async fn repository(&self, root: &Path, until: Instant, wanted: StillWanted<'_>) -> Result<Repository, Failed> {
         #[derive(Deserialize)]
         struct Ref {
             name: String,
         }
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
-        struct Repository {
+        struct Said {
+            name_with_owner: String,
             default_branch_ref: Ref,
         }
-        let args = ["repo".into(), "view".into(), "--json=defaultBranchRef".into()];
+        let args = ["repo".into(), "view".into(), "--json=nameWithOwner,defaultBranchRef".into()];
         let stdout = self.answered(root, &args, until, wanted).await?;
-        let repository: Repository = serde_json::from_slice(&stdout).map_err(|_| Failed::Malformed)?;
-        Ok(repository.default_branch_ref.name)
+        let said: Said = serde_json::from_slice(&stdout).map_err(|_| Failed::Malformed)?;
+        Ok(Repository { name: said.name_with_owner, default_branch: said.default_branch_ref.name })
     }
 }

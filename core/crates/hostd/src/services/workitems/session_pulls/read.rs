@@ -1,6 +1,8 @@
 //! What `gh` says of the requests of a session, one session at a time:
 //!
 //! - the sign-in, asked once every [`AUTH_TTL`];
+//! - each request a call may have created, until `gh` says whether it was: it is then a link, or
+//!   forgotten;
 //! - when a card is opened, the branch rule: for a session with a linked worktree of its own, on
 //!   a branch that is not the default one, the requests of the signed-in user whose head is that
 //!   branch and that were opened after the session, once every [`BRANCH_TTL`];
@@ -16,7 +18,7 @@ use std::time::{Duration, SystemTime};
 
 use fugue_platform::errcode::Code;
 use fugue_vault::Snapshot;
-use fugue_vendorstore::{Session, SessionPull};
+use fugue_vendorstore::{Candidate, Session, SessionPull};
 use tokio::time::Instant;
 
 use super::super::gh::session::Seen;
@@ -60,6 +62,8 @@ pub(super) struct Cache {
     known: HashMap<(String, i64), Known>,
     /// By session: when its branch was asked about, and whether that failed.
     branches: HashMap<String, (SystemTime, bool)>,
+    /// Who `gh` is signed in as, and when that was asked.
+    pub(super) login: Option<(SystemTime, String)>,
 }
 
 impl Cache {
@@ -70,6 +74,7 @@ impl Cache {
         }
         self.known.clear();
         self.branches.clear();
+        self.login = None;
     }
 
     #[cfg(test)]
@@ -111,10 +116,21 @@ impl Shared {
         own_branch(record) && !asked.is_some_and(|(at, failed)| fresh(Some(at), now, if failed { FAILED_TTL } else { BRANCH_TTL }))
     }
 
+    pub(super) fn failed_lately(&self, repo: &str, number: i64) -> bool {
+        let failed_at = held(&self.waiting.cache).known.get(&(repo.to_owned(), number)).and_then(|known| known.failed_at);
+        fresh(failed_at, self.clock.now(), FAILED_TTL)
+    }
+
+    pub(super) fn failed_now(&self, repo: &str, number: i64) {
+        held(&self.waiting.cache).known(repo, number).failed_at = Some(self.clock.now());
+    }
+
     /// Whether a read of the session would ask `gh` for anything.
-    pub(super) fn due(&self, record: &Session, pulls: &[SessionPull]) -> bool {
+    pub(super) fn due(&self, record: &Session, pulls: &[SessionPull], noted: &[Candidate]) -> bool {
         let now = self.clock.now();
-        self.branch_due(record, now) || pulls.iter().any(|pull| self.stale(pull, now))
+        self.branch_due(record, now)
+            || pulls.iter().any(|pull| self.stale(pull, now))
+            || noted.iter().any(|call| !self.failed_lately(&call.repo, call.number))
     }
 
     /// Puts the session in line for `gh`, once; one that is being read is read again after it.
@@ -189,6 +205,9 @@ impl Shared {
             return changed;
         }
         let until = Instant::now() + self.budget;
+        if let Some(root) = root.as_deref() {
+            changed |= self.decide(&record, root, &under, until).await;
+        }
         if let Some(root) = root.filter(|_| with_branch && self.branch_due(&record, self.clock.now())) {
             let asked = match self.branch(&record, &root, &under, until).await {
                 Ok(linked) => {
@@ -226,7 +245,7 @@ impl Shared {
                 Err(Failed::Late | Failed::Withdrawn) => break,
                 Err(failed) => {
                     self.gh_failed(failed);
-                    held(&self.waiting.cache).known(&pull.repo, pull.number).failed_at = Some(self.clock.now());
+                    self.failed_now(&pull.repo, pull.number);
                 }
             }
         }
@@ -258,8 +277,8 @@ impl Shared {
         if !self.open(under) {
             return Err(Stopped::Locked);
         }
-        match self.gh.default_branch(root, until, &open).await {
-            Ok(default) if default == record.branch => return Ok(false),
+        match self.gh.repository(root, until, &open).await {
+            Ok(repository) if repository.default_branch == record.branch => return Ok(false),
             Ok(_) => {}
             // No repository of GitHub: an answer, kept as one.
             Err(Failed::NotGitHub) => return Ok(false),
@@ -273,9 +292,15 @@ impl Shared {
         let born = time_of(&record.created_at);
         let later = self.born_after(record).await?;
         heads.retain(|head| {
-            let taken = later.iter().any(|at| head.created_at >= Some(*at));
-            !head.cross && born.is_some() && head.created_at >= born && !taken
+            let taken = later.iter().any(|at| head.seen.created_at >= Some(*at));
+            !head.cross && born.is_some() && head.seen.created_at >= born && !taken
         });
+        // Nor one that another session of the worktree created by its own call.
+        let beside = self.records().created_beside(&record.id, &record.worktree_path).await.map_err(|err| {
+            self.warn("list the pull requests of a worktree", err.code());
+            Stopped::Failed
+        })?;
+        heads.retain(|head| !beside.iter().any(|(repo, number)| *number == head.number && repo.eq_ignore_ascii_case(&head.repo)));
         heads.sort_by_key(|head| head.number);
         let mask = self.transcripts.mask();
         if !self.open(under) || mask.ready().await.is_err() {
@@ -300,7 +325,7 @@ impl Shared {
     }
 
     /// Writes what `gh` said, unless the vault locked since `under`; true when it is news.
-    async fn keep(&self, repo: &str, number: i64, seen: Seen, under: &Snapshot) -> bool {
+    pub(super) async fn keep(&self, repo: &str, number: i64, seen: Seen, under: &Snapshot) -> bool {
         let pull = SessionPull {
             repo: repo.to_owned(),
             number,
@@ -330,7 +355,7 @@ impl Shared {
         changed || retitled
     }
 
-    fn gh_failed(&self, failed: Failed) {
+    pub(super) fn gh_failed(&self, failed: Failed) {
         let code = if failed == Failed::TimedOut { Code::DeadlineExceeded } else { Code::Unavailable };
         self.warn(&format!("gh {}", failed.word()), code);
     }

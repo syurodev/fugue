@@ -737,19 +737,30 @@ the Go host's answer in this shape, and only that, before it compares.
 
 Pull requests of a session (FUG-685) are served by the Rust host alone: `fugue.pulls.v1.SessionPullService`, a package
 of its own so that the frozen Go host does not register it, and `SessionRow.pull_count` and `pull_state`, which the Go
-host leaves empty. A session's requests are those it created: by `gh pr create` in a tool call that succeeded, or, for a
-session with a linked worktree of its own on a branch that is not the default one, a request of the signed-in `gh` user
-whose head is that branch, in the same repository, opened after the session and before any later session of the same
-worktree and branch. The first rule runs as a call is stored and once over the calls stored before; the second only when
-the session's card is opened. The first rule links only when every command of the script that can print to its output,
-beside `gh pr create`, is known to print no address; anything else links nothing. Not detected: one created through
-another tool, the several of one command that creates in a loop, and one the branch rule would give a session without a
-worktree.
+host leaves empty. A session's requests are those it created, of two kinds, both by the signed-in `gh` user:
 
-The Rust host also writes two tables the Go host has by migration and leaves empty, `vendor_session_pulls` and
-`vendor_session_pull_scans`. The mark of a session looked through has a wall-clock time and appears at an unlock or at the
-end of the host, so the contract tests leave out the rows the Rust host adds to these two tables, and nothing else
-(`comparedChanges` in `cmd/fugue/contract_rust_rows_test.go`).
+- One its own call created. A tool call that succeeded, whose command holds the words `gh pr create` and whose output has
+  the address of a request of the repository of the session's workspace root on a line of its own, makes a candidate (the
+  last four of a call). The script is not interpreted. The candidate is a link only when the first read of the request
+  says it was opened between the call's start and end (the stored times of its transcript item), each widened by two
+  minutes for the difference of the clocks; else it is forgotten. Until then it is neither counted nor shown. It waits
+  while `gh` is missing, signed out or failing and while the vault is locked, is not asked again for 30 seconds after a
+  failure, and a session keeps at most 32. A candidate is asked about as its call is stored and when its session's card is
+  opened; after an unlock or a start, those of at most 10 sessions, one at a time.
+- For a session with a linked worktree of its own on a branch that is not the default one, a request whose head is that
+  branch, in the same repository, opened after the session and before any later session of the same worktree and branch,
+  and not linked by another session's own call. This is asked only when the session's card is opened.
+
+Calls stored before are looked through once. Not detected: one created through another tool or another spelling of the
+command (`gh -R o/r pr create`), one whose address the command did not print on a line of its own, one of another
+repository than the session's, and one the branch rule would give a session without a worktree. A request that the same
+user opens in the same repository within the two minutes by other means, and whose address the call printed, is taken for
+the call's.
+
+The Rust host also writes three tables the Go host has by migration and leaves empty, `vendor_session_pulls`,
+`vendor_session_pull_candidates` and `vendor_session_pull_scans`. The mark of a session looked through has a wall-clock
+time and appears at an unlock or at the end of the host, so the contract tests leave out the rows the Rust host adds to
+these tables, and nothing else (`comparedChanges` in `cmd/fugue/contract_rust_rows_test.go`).
 
 Not served yet: the idle detach. The Go host detaches idle team sessions only (`teams.idle_detach_seconds`, roles `team_manager` and `member`); a lone
 session stays ready. The Rust host detaches none: that belongs to the port of Teams.

@@ -5,7 +5,7 @@ use std::time::Duration;
 use fugue_storage::db_error;
 
 use super::observer::tool;
-use super::pulls::{head, head_of, numbers, read, until_scanned, view, AUTH, CREATE, URL_7, VIEW_7};
+use super::pulls::{head, head_of, numbers, read, until_decided, until_scanned, view, AUTH, CREATE, URL_7, VIEW_7};
 use super::{Rig, WAIT};
 use crate::services::served::until;
 
@@ -127,6 +127,7 @@ async fn a_session_started_while_the_host_watched_is_not_looked_through_again() 
     until_scanned(&rig).await;
     rig.session("late").await;
     rig.commit(tool("late", "a", ("Bash", "succeeded"), CREATE, URL_7)).await;
+    until_decided(&rig).await;
     work.close(WAIT).await;
     assert!(records.unscanned_sessions(1).await.unwrap().is_empty());
     assert_eq!(records.session_pulls("old").await.unwrap().len(), 1);

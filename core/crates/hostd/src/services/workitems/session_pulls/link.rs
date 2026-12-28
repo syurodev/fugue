@@ -2,12 +2,13 @@
 //! stored before. The rules are in `created`.
 
 use std::collections::HashSet;
+use std::future::Future;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use fugue_vault::State;
 
-use super::super::created::{created, TOOLS};
+use super::super::created::{candidates, TOOLS};
 use super::{held, Call, Shared, Waiting};
 use crate::services::transcript::Shell;
 
@@ -23,6 +24,16 @@ const RUN: usize = 25;
 /// So many sessions that could not be read, one after the other, end the pass: the store is then
 /// taken to be broken.
 const FAILURES: usize = 5;
+/// The most sessions whose undecided requests are put in line for `gh` after an unlock; the others
+/// are decided when their cards open, or after a later one.
+const DECIDE: usize = 10;
+
+/// What one call may have created, with when it was stored and when its result was.
+struct Noted {
+    pulls: Vec<(String, i64)>,
+    started_at: String,
+    ended_at: String,
+}
 
 /// A missed session while it is read: taken out, so that a call missed meanwhile stays, and put
 /// back unless it was read, also when the pass is stopped in the middle.
@@ -47,43 +58,63 @@ impl Drop for Taken<'_> {
     }
 }
 
+impl Waiting {
+    /// Reads a missed session with `read`, which says whether it read it to its end.
+    async fn take_up(&self, session: &str, read: impl Future<Output = bool>) {
+        let mut taken = Taken::new(self, session);
+        taken.read = read.await;
+    }
+}
+
 impl Shared {
     pub(super) async fn call(&self, call: Call) {
-        let found = created(&call.tool, &call.input, &call.output);
-        if !self.link(&call.session, found).await {
-            self.waiting.miss(&call.session);
+        let pulls = candidates(&call.tool, &call.input, &call.output);
+        if pulls.is_empty() {
+            return;
+        }
+        let row = match self.records().stored_item(&call.session, &call.item).await {
+            Ok(row) => row,
+            Err(err) => {
+                self.warn("read when a call ran", err.code());
+                return self.waiting.miss(&call.session);
+            }
+        };
+        let noted = Noted { pulls, started_at: row.created_at, ended_at: row.updated_at };
+        match self.note(&call.session, vec![noted]).await {
+            Some(0) => {}
+            Some(_) => self.schedule(&call.session, false),
+            None => self.waiting.miss(&call.session),
         }
     }
 
-    /// Records that `session` created `found`; a new one is read and told of. False when they
-    /// were not written: the vault is locked, or the store did not take them.
-    async fn link(&self, session: &str, mut found: Vec<(String, i64)>) -> bool {
-        if found.is_empty() {
-            return true;
+    /// Writes what `session` may have created and answers how much of it is new. `None` when it
+    /// was not written: the vault is locked, or the store did not take it.
+    async fn note(&self, session: &str, noted: Vec<Noted>) -> Option<usize> {
+        if noted.is_empty() {
+            return Some(0);
         }
         let under = self.vault.snapshot();
         let mask = self.transcripts.mask();
         if under.state != State::Unlocked || mask.ready().await.is_err() {
-            return false;
+            return None;
         }
-        // A name the masker would change holds a protected value, and is not written.
-        found.retain(|(repo, _)| mask.redact(repo) == repo.as_str());
-        // A lock while it looked leaves the mask without values.
-        if !self.open(&under) {
-            return false;
-        }
-        match self.records().link_pulls(session, found).await {
-            Ok(0) => true,
-            Ok(_) => {
-                self.vendors.pulls_changed(session);
-                self.schedule(session, false);
-                true
+        let mut added = 0;
+        for Noted { mut pulls, started_at, ended_at } in noted {
+            // A name the masker would change holds a protected value, and is not written.
+            pulls.retain(|(repo, _)| mask.redact(repo) == repo.as_str());
+            // A lock while it looked leaves the mask without values.
+            if !self.open(&under) {
+                return None;
             }
-            Err(err) => {
-                self.warn("link", err.code());
-                false
+            match self.records().add_candidates(session, pulls, started_at, ended_at).await {
+                Ok(new) => added += new,
+                Err(err) => {
+                    self.warn("note a request", err.code());
+                    return None;
+                }
             }
         }
+        Some(added)
     }
 
     /// Looks through the sessions stored before, each once, whenever the vault is unlocked.
@@ -96,10 +127,23 @@ impl Shared {
         loop {
             if self.vault.snapshot().state == State::Unlocked {
                 self.look_through().await;
+                self.decide_noted().await;
             }
             if !changes.changed().await {
                 return;
             }
+        }
+    }
+
+    /// Puts some of the sessions with something undecided in line for `gh`, which takes them one
+    /// at a time.
+    async fn decide_noted(&self) {
+        if !self.gh.found() {
+            return;
+        }
+        match self.records().candidate_sessions(DECIDE).await {
+            Ok(sessions) => sessions.iter().for_each(|session| self.schedule(session, false)),
+            Err(err) => self.warn("list what is not decided", err.code()),
         }
     }
 
@@ -132,8 +176,7 @@ impl Shared {
         self.mark_watched().await;
         let missed: Vec<String> = held(&self.waiting.missed).sessions.iter().cloned().collect();
         for session in missed {
-            let mut taken = Taken::new(&self.waiting, &session);
-            taken.read = self.scan(&session).await;
+            self.waiting.take_up(&session, self.scan(&session)).await;
         }
         let (mut skipped, mut failures) = (HashSet::new(), 0);
         loop {
@@ -197,7 +240,12 @@ impl Shared {
                     tokio::time::sleep(PACE).await;
                 }
                 match self.transcripts.shell_call(session, &item).await {
-                    Ok(Shell::Call(call)) => found.push(created(&call.tool, &call.input, &call.output)),
+                    Ok(Shell::Call(call)) => {
+                        let pulls = candidates(&call.tool, &call.input, &call.output);
+                        if !pulls.is_empty() {
+                            found.push(Noted { pulls, started_at: call.started_at, ended_at: call.ended_at });
+                        }
+                    }
                     // Locked meanwhile.
                     Ok(Shell::Locked) => return false,
                     // One item that does not decode does not hold the others back.
@@ -209,7 +257,50 @@ impl Shared {
                 }
             }
         }
-        // In the order they were made, so that the newest is linked last.
-        self.link(session, found.into_iter().rev().flatten().collect()).await
+        // In the order they were made: the first call to print an address is the one that may have
+        // created it.
+        found.reverse();
+        self.note(session, found).await.is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::pending;
+
+    use super::*;
+
+    fn missed(waiting: &Waiting) -> bool {
+        held(&waiting.missed).sessions.contains("s")
+    }
+
+    #[tokio::test]
+    async fn a_call_missed_during_the_read_of_its_session_stays_missed() {
+        let waiting = Waiting::new();
+        waiting.miss("s");
+        waiting.take_up("s", async { true }).await;
+        assert!(!missed(&waiting), "read, so no longer missed");
+        waiting.miss("s");
+        let read = async {
+            waiting.miss("s");
+            true
+        };
+        waiting.take_up("s", read).await;
+        assert!(missed(&waiting));
+    }
+
+    #[tokio::test]
+    async fn a_read_stopped_in_the_middle_or_failed_leaves_the_session_missed() {
+        let waiting = Waiting::new();
+        waiting.miss("s");
+        let stopped = waiting.take_up("s", pending());
+        tokio::select! {
+            biased;
+            () = stopped => unreachable!("it never ends"),
+            () = async {} => {}
+        }
+        assert!(missed(&waiting));
+        waiting.take_up("s", async { false }).await;
+        assert!(missed(&waiting));
     }
 }

@@ -15,6 +15,9 @@ pub(crate) struct ShellCall {
     pub(crate) tool: String,
     pub(crate) input: String,
     pub(crate) output: String,
+    /// When the call was stored and when its last revision was: its start and its end.
+    pub(crate) started_at: String,
+    pub(crate) ended_at: String,
 }
 
 /// What reading a tool call gave.
@@ -41,7 +44,13 @@ impl Transcripts {
             None => None,
         };
         Ok(Shell::Call(match decoded {
-            Some(Content::ToolCall(call)) => ShellCall { tool: item.metadata.tool, input: call.input, output: call.output },
+            Some(Content::ToolCall(call)) => ShellCall {
+                tool: item.metadata.tool,
+                input: call.input,
+                output: call.output,
+                started_at: item.created_at,
+                ended_at: item.updated_at,
+            },
             _ => ShellCall::default(),
         }))
     }

@@ -1,23 +1,20 @@
-//! Which pull requests a finished shell call created (FUG-685). The command and its output are
-//! untrusted text: only a script that itself runs `gh pr create` counts, and of its output only a
-//! whole line that is the address of a request on github.com. Nothing is linked unless all else
-//! the script prints to its output is understood to hold no address: missing one is better than a
-//! wrong one, and the branch rule may still find it.
+//! Which pull requests a finished shell call may have created (FUG-685). The command and its output
+//! are untrusted text and are not interpreted: a call whose command names `gh pr create` gives the
+//! addresses of requests that stand on a line of their own in its output. Which of them it created
+//! is for GitHub to say (`session_pulls::read`).
 //!
 //! Callers: `session_pulls` and `gh::session`.
 
-mod shell;
-
-use shell::read;
-
 /// The tools whose calls are read: Claude's shell and Codex's.
 pub(super) const TOOLS: [&str; 2] = ["Bash", "commandExecution"];
+/// The words a command holds when it may create a request.
+pub(super) const CREATE: &str = "gh pr create";
 /// The most bytes of a command that are read.
 pub(super) const INPUT_BYTES: usize = 64 * 1024;
 /// The last bytes of an output that are read: `gh` prints the address at the end.
 pub(super) const OUTPUT_BYTES: usize = 64 * 1024;
-/// The deepest a script inside a script is read.
-const DEPTH: usize = 3;
+/// The most requests of one call that are asked about: the last it printed.
+const MAX_OF_A_CALL: usize = 4;
 const MAX_OWNER_BYTES: usize = 39;
 const MAX_NAME_BYTES: usize = 100;
 const ADDRESS: &str = "https://github.com/";
@@ -66,39 +63,21 @@ fn script(tool: &str, input: &str) -> Option<String> {
     }
 }
 
-/// The pull requests the call created, in the order printed. None when which are its own cannot
-/// be told: the output names more addresses than the script creates, or the script also runs
-/// something that is not known to print none.
-pub(super) fn created(tool: &str, input: &str, output: &str) -> Vec<(String, i64)> {
-    if !TOOLS.contains(&tool) {
+/// The requests the call may have created, in the order printed.
+pub(super) fn candidates(tool: &str, input: &str, output: &str) -> Vec<(String, i64)> {
+    if !TOOLS.contains(&tool) || !script(tool, input).is_some_and(|script| script.contains(CREATE)) {
         return Vec::new();
     }
-    let Some(tally) = script(tool, input).map(|script| read(&script, 0)) else { return Vec::new() };
-    if tally.creations == 0 || tally.unknown {
-        return Vec::new();
-    }
-    let (mut found, mut there) = (Vec::new(), Vec::new());
-    let mut before = "";
-    for line in tail(output).lines().map(str::trim_end) {
-        if let Some(named) = address(line) {
-            // What `gh` says of a request that was there already: it counts nowhere in the output.
-            if before.ends_with("already exists:") {
-                there.push(named);
-            } else if !found.contains(&named) {
-                found.push(named);
-            }
+    let mut found = Vec::new();
+    for named in tail(output).lines().rev().filter_map(|line| address(line.trim_end())) {
+        if found.len() == MAX_OF_A_CALL {
+            break;
         }
-        if !line.is_empty() {
-            before = line;
-        }
-        if found.len() > tally.creations + there.len() {
-            return Vec::new();
+        if !found.contains(&named) {
+            found.push(named);
         }
     }
-    found.retain(|named| !there.contains(named));
-    if found.len() > tally.creations {
-        return Vec::new();
-    }
+    found.reverse();
     found
 }
 

@@ -151,6 +151,12 @@ impl PullCard {
                 return;
             }
             Step::Show(session) => (OPEN_DELAY, Some(session)),
+            // A key press makes gpui report the resting pointer gone. A card that holds the keyboard, or is
+            // about to, stays up then.
+            Step::Hide if window.last_input_was_keyboard() && (self.focus_next || self.focus.contains_focused(window, cx)) => {
+                self.timer = None;
+                return;
+            }
             Step::Hide => (CLOSE_DELAY, None),
         };
         self.timer = Some(cx.spawn_in(window, async move |this, cx| {

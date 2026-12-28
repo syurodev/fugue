@@ -66,9 +66,13 @@ case "$1 $2" in
     if [ -f "$d/broken" ]; then echo 'ghp_leaked_in_stderr' >&2; exit 1; fi
     if [ -f "$d/view-$3.json" ]; then /bin/cat "$d/view-$3.json"
     else echo 'GraphQL: Could not resolve to a PullRequest' >&2; exit 1; fi ;;
+  "api --hostname=github.com")
+    if [ -f "$d/broken" ]; then exit 1; fi
+    echo me ;;
   "repo view")
+    slow slow-repo
     if [ -f "$d/elsewhere" ]; then echo 'none of the git remotes configured for this repository point to a known GitHub host' >&2; exit 1; fi
     if [ -f "$d/broken" ]; then exit 1; fi
-    echo '{"defaultBranchRef":{"name":"trunk"}}' ;;
+    echo '{"nameWithOwner":"acme/app","defaultBranchRef":{"name":"trunk"}}' ;;
   *) exit 2 ;;
 esac

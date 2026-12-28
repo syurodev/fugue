@@ -147,7 +147,8 @@ func comparedChanges(kind string, changes []any) []any {
 		}
 		_, added := fields[fieldAdded]
 		table := fields[fieldTable]
-		return added && (table == "vendor_session_pulls" || table == "vendor_session_pull_scans")
+		return added && (table == "vendor_session_pulls" || table == "vendor_session_pull_scans" ||
+			table == "vendor_session_pull_candidates")
 	})
 }
 

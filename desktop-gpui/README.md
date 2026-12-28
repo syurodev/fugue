@@ -103,7 +103,9 @@ Session slot (none when the active slot is something else).
   full title, the pull requests (Enter or a click opens one, at an address built from its repository and number) and the
   branch and folder, on one line cut in the middle with the whole of it in a tooltip. Escape closes it however it opened;
   a card the pointer opened takes no keyboard. From the keyboard, arrows move in it, left closes, and the keyboard goes
-  back to where it was. No such card opens while the team's card is up. The store asks `ListSessionPulls` only while a
+  back to where it was; a card that holds the keyboard stays while keys are used, though the pointer rests on a row. A
+  request is marked once GitHub says it was made while the session's command ran, so it can appear a moment later. No
+  such card opens while the team's card is up. The store asks `ListSessionPulls` only while a
   card is open (`fugue-store/src/pulls_model.rs`), so an idle window makes no call.
 - Every shown session is pinned in the sidebar's tree reads, which keeps a closed shown session listed. A typed filter
   hides rows whatever is pinned, so the store remembers the last title and workspace name of each shown session (at most

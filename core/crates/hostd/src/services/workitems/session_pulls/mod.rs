@@ -10,6 +10,7 @@
 //!
 //! Callers: `mod` and `rpc` of the work items.
 
+mod decide;
 mod link;
 mod queue;
 mod read;
@@ -31,7 +32,7 @@ use fugue_vendorstore::VendorStore;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use super::created::{tail, INPUT_BYTES, TOOLS};
+use super::created::{tail, CREATE, INPUT_BYTES, TOOLS};
 use super::gh::Gh;
 use super::pr::Reader;
 use super::sign_in::SignIn;
@@ -55,6 +56,7 @@ const MAX_SESSION_ID_BYTES: usize = 128;
 /// A finished shell call that may have created a request.
 struct Call {
     session: String,
+    item: String,
     tool: String,
     input: String,
     output: String,
@@ -212,7 +214,7 @@ impl SessionPulls {
             return;
         }
         let output = tail(&call.output);
-        if call.input.len() > INPUT_BYTES || !call.input.contains("gh") || !output.contains("https://github.com/") {
+        if call.input.len() > INPUT_BYTES || !call.input.contains(CREATE) || !output.contains("https://github.com/") {
             return;
         }
         let shared = &self.shared;
@@ -220,7 +222,13 @@ impl SessionPulls {
         if under.state != State::Unlocked {
             return shared.waiting.miss(session);
         }
-        let call = Call { session: session.to_owned(), tool: meta.tool_name.clone(), input: call.input.clone(), output: output.to_owned() };
+        let call = Call {
+            session: session.to_owned(),
+            item: item.id.clone(),
+            tool: meta.tool_name.clone(),
+            input: call.input.clone(),
+            output: output.to_owned(),
+        };
         #[cfg(test)]
         shared.waiting.taken.fetch_add(1, Ordering::AcqRel);
         if let Err(call) = shared.waiting.calls.push(call) {
@@ -271,8 +279,11 @@ impl SessionPulls {
         if !shared.open(&before) {
             return Ok(locked);
         }
-        if refresh && shared.gh.found() && shared.due(&record, &pulls) {
-            shared.schedule(session, true);
+        if refresh && shared.gh.found() {
+            let noted = shared.records().candidates(session).await.map_err(|err| rpc_error(&err))?;
+            if shared.due(&record, &pulls, &noted) {
+                shared.schedule(session, true);
+            }
         }
         let reader = if shared.gh.found() { shared.signins.reader() } else { Reader::GhMissing };
         let hidden = u32::try_from(pulls.len() - shown.len()).unwrap_or_default();

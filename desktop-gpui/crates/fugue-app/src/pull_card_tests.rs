@@ -208,3 +208,68 @@ fn space_without_a_cursor_reveals_the_highlighted_row_and_opens_its_card(cx: &mu
     keys("space", cx);
     assert_eq!(carded(&frame, &store, cx).as_deref(), Some(sample_data::ACTIVE_SESSION_ID));
 }
+
+/// gpui reports a resting pointer gone at the first key press.
+#[gpui::test]
+fn a_card_opened_by_space_stays_up_over_a_resting_pointer(cx: &mut TestAppContext) {
+    let (frame, store, cx) = open(cx);
+    hover_first_row(cx);
+    cx.run_until_parked();
+    keys("space", cx);
+    settle(cx);
+    assert_eq!(carded(&frame, &store, cx).as_deref(), Some(sample_data::ACTIVE_SESSION_ID));
+    assert!(!tree_focused(&frame, cx), "the keyboard is in the card");
+}
+
+#[gpui::test]
+fn a_card_pressed_in_stays_up_for_the_arrows(cx: &mut TestAppContext) {
+    let (frame, store, cx) = open(cx);
+    hover_first_row(cx);
+    settle(cx);
+    let title = gpui::point(ui_kit::screen_px(400.0), ui_kit::screen_px(222.0));
+    cx.simulate_mouse_move(title, None, gpui::Modifiers::default());
+    settle(cx);
+    assert!(carded(&frame, &store, cx).is_some(), "the pointer is in the card");
+    cx.simulate_click(title, gpui::Modifiers::default());
+    settle(cx);
+    keys("down", cx);
+    settle(cx);
+    assert!(carded(&frame, &store, cx).is_some());
+}
+
+/// Where the first entry of the first session's card is.
+fn first_entry() -> gpui::Point<gpui::Pixels> {
+    gpui::point(ui_kit::screen_px(400.0), ui_kit::screen_px(258.0))
+}
+
+#[gpui::test]
+fn an_entry_of_a_closing_card_opens_nothing(cx: &mut TestAppContext) {
+    let (frame, store, cx) = open(cx);
+    keys("space", cx);
+    // Closed, and not drawn again: the entry still listens as it did while the card was open.
+    cx.update(|window, cx| {
+        window.dispatch_keystroke(gpui::Keystroke::parse("escape").unwrap(), cx);
+        let at = first_entry();
+        let down = gpui::MouseDownEvent { position: at, button: gpui::MouseButton::Left, click_count: 1, ..Default::default() };
+        window.dispatch_event(gpui::PlatformInput::MouseDown(down), cx);
+        let up = gpui::MouseUpEvent { position: at, button: gpui::MouseButton::Left, click_count: 1, ..Default::default() };
+        window.dispatch_event(gpui::PlatformInput::MouseUp(up), cx);
+    });
+    assert_eq!(carded(&frame, &store, cx), None);
+    assert_eq!(cx.opened_url(), None);
+    settle(cx);
+
+    // Drawn again while it fades.
+    keys("space", cx);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    cx.simulate_click(first_entry(), gpui::Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(cx.opened_url(), None);
+
+    // The same place does open it while the card is open.
+    settle(cx);
+    keys("space", cx);
+    cx.simulate_click(first_entry(), gpui::Modifiers::default());
+    assert!(cx.opened_url().is_some());
+}
