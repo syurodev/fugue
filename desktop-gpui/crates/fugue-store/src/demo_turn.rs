@@ -25,7 +25,7 @@ fn pause(command: &RowsCommand) -> Duration {
     let ms = match command {
         RowsCommand::Detail { item_id, .. } if item_id == SLOW_TOOL => SLOW_MS,
         RowsCommand::Detail { .. } => FAST_MS,
-        RowsCommand::LocalImage { .. } | RowsCommand::RemoteImage { .. } => IMAGE_MS,
+        RowsCommand::LocalImage { .. } | RowsCommand::RemoteImage { .. } | RowsCommand::Attachment { .. } => IMAGE_MS,
         RowsCommand::Read { .. } | RowsCommand::Item { .. } => ROWS_MS,
     };
     Duration::from_millis(ms)
@@ -55,7 +55,9 @@ fn answer(host: &DemoHost, command: RowsCommand) -> Option<RowsUpdate> {
         RowsCommand::LocalImage { session_id, workspace_id, root_name, path } if path == IMAGE_PATH => {
             Some(RowsUpdate::LocalImage { session_id, workspace_id, root_name, path, result: Ok(picture()?) })
         }
-        RowsCommand::LocalImage { .. } | RowsCommand::RemoteImage { .. } | RowsCommand::Item { .. } => None,
+        RowsCommand::LocalImage { .. } | RowsCommand::RemoteImage { .. } | RowsCommand::Attachment { .. } | RowsCommand::Item { .. } => {
+            None
+        }
     }
 }
 

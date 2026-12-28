@@ -163,7 +163,7 @@ pub fn user_message(uuid: &str, text: &str, attachments: &[Attachment]) -> Resul
     }
     content.extend(attachments.iter().map(|a| {
         let kind = if a.kind() == AttachmentKind::Pdf { "document" } else { "image" };
-        let data = base64::engine::general_purpose::STANDARD.encode(&a.data);
+        let data = base64::engine::general_purpose::STANDARD.encode(a.data.as_slice());
         Block { kind, text: "", source: Some(Source { kind: "base64", media_type: &a.media_type, data }) }
     }));
     encode(&UserMessage { kind: "user", uuid, message: Payload { role: "user", content } })

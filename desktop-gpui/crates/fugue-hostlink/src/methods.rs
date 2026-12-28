@@ -10,11 +10,12 @@ use super::allowlist::{
     CHECK_ATTACHMENTS, CLOSE_SESSION, CONFIRM_WORKSPACE_CONFIG, DELETE_SECRET, FIND_WORKSPACE_FILES, GET_COMMAND_MENU, GET_COMPOSER_STATE,
     GET_CONTEXT_USAGE, GET_DRAFT_COMPOSER, GET_EFFECTIVE_CONFIG, GET_PREFERENCES, GET_SESSION_MCP_STATUS, GET_WORKSPACE, HELLO,
     HOST_STATUS, INTERRUPT, LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS, LIST_SESSION_TREE, LIST_WINDOWS, LIST_WORKSPACES,
-    LIST_WORKSPACE_DIR, PUT_PREFERENCES, PUT_SECRET, PUT_WINDOW, QUEUE_PROMPT, READ_LOCAL_IMAGE, READ_REMOTE_IMAGE, RECONNECT_SESSION_MCP,
-    REJECT_WORKSPACE_CONFIG, RESUME_SESSION, SEND, SET_SESSION_EFFORT, SET_SESSION_MODE, SET_SESSION_MODEL, START_LOGIN, START_SESSION,
-    STEER, STOP_SESSION_TASK, SUBMIT_LOGIN_CODE, SUBMIT_SESSION_MCP_OAUTH_CALLBACK, SUBSCRIBE, TOGGLE_SESSION_MCP, TRANSCRIPT_ITEM,
-    TRANSCRIPT_ITEM_DETAIL, TRANSCRIPT_ROWS, TRANSCRIPT_SUBAGENTS, TRANSCRIPT_SUBAGENT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG,
-    VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
+    LIST_WORKSPACE_DIR, PUT_PREFERENCES, PUT_SECRET, PUT_WINDOW, QUEUE_PROMPT, READ_LOCAL_IMAGE, READ_MESSAGE_ATTACHMENT,
+    READ_REMOTE_IMAGE, RECONNECT_SESSION_MCP, REJECT_WORKSPACE_CONFIG, RESUME_SESSION, SEND, SET_SESSION_EFFORT, SET_SESSION_MODE,
+    SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, STOP_SESSION_TASK, SUBMIT_LOGIN_CODE, SUBMIT_SESSION_MCP_OAUTH_CALLBACK,
+    SUBSCRIBE, TOGGLE_SESSION_MCP, TRANSCRIPT_ITEM, TRANSCRIPT_ITEM_DETAIL, TRANSCRIPT_ROWS, TRANSCRIPT_SUBAGENTS,
+    TRANSCRIPT_SUBAGENT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG, VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK,
+    VAULT_UNLOCK_WITH_RECOVERY,
 };
 use super::pb::accounts::{
     CancelLoginRequest, CancelLoginResponse, CheckAccountsRequest, CheckAccountsResponse, ListAccountsRequest, ListAccountsResponse,
@@ -30,9 +31,10 @@ use super::pb::secrets::{
     DeleteSecretRequest, DeleteSecretResponse, ListSecretsRequest, ListSecretsResponse, PutSecretRequest, PutSecretResponse,
 };
 use super::pb::transcript::{
-    ReadRemoteImageRequest, ReadRemoteImageResponse, TranscriptItemDetailRequest, TranscriptItemDetailResponse, TranscriptItemRequest,
-    TranscriptItemResponse, TranscriptRowsRequest, TranscriptRowsResponse, TranscriptSubagentRowsRequest, TranscriptSubagentRowsResponse,
-    TranscriptSubagentsRequest, TranscriptSubagentsResponse,
+    ReadMessageAttachmentRequest, ReadMessageAttachmentResponse, ReadRemoteImageRequest, ReadRemoteImageResponse,
+    TranscriptItemDetailRequest, TranscriptItemDetailResponse, TranscriptItemRequest, TranscriptItemResponse, TranscriptRowsRequest,
+    TranscriptRowsResponse, TranscriptSubagentRowsRequest, TranscriptSubagentRowsResponse, TranscriptSubagentsRequest,
+    TranscriptSubagentsResponse,
 };
 use super::pb::vault::{
     GetStatusRequest, GetStatusResponse, LockRequest, LockResponse, SetupRequest, SetupResponse, UnlockRequest, UnlockResponse,
@@ -125,6 +127,8 @@ pub const TRANSCRIPT_SUBAGENT_ROWS_RPC: Unary<TranscriptSubagentRowsRequest, Tra
     Unary::new(TRANSCRIPT_SUBAGENT_ROWS);
 pub const READ_LOCAL_IMAGE_RPC: Unary<ReadLocalImageRequest, ReadLocalImageResponse> = Unary::new(READ_LOCAL_IMAGE);
 pub const READ_REMOTE_IMAGE_RPC: Unary<ReadRemoteImageRequest, ReadRemoteImageResponse> = Unary::new(READ_REMOTE_IMAGE);
+pub const READ_MESSAGE_ATTACHMENT_RPC: Unary<ReadMessageAttachmentRequest, ReadMessageAttachmentResponse> =
+    Unary::new(READ_MESSAGE_ATTACHMENT);
 pub const LIST_ACCOUNTS_RPC: Unary<ListAccountsRequest, ListAccountsResponse> = Unary::new(LIST_ACCOUNTS);
 pub const CHECK_ACCOUNTS_RPC: Unary<CheckAccountsRequest, CheckAccountsResponse> = Unary::new(CHECK_ACCOUNTS);
 pub const START_LOGIN_RPC: Unary<StartLoginRequest, StartLoginResponse> = Unary::new(START_LOGIN);
@@ -201,6 +205,7 @@ mod tests {
             TRANSCRIPT_SUBAGENT_ROWS_RPC.path,
             READ_LOCAL_IMAGE_RPC.path,
             READ_REMOTE_IMAGE_RPC.path,
+            READ_MESSAGE_ATTACHMENT_RPC.path,
             LIST_ACCOUNTS_RPC.path,
             CHECK_ACCOUNTS_RPC.path,
             START_LOGIN_RPC.path,

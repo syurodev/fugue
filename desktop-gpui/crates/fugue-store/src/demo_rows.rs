@@ -188,6 +188,9 @@ fn resumed_window() -> RowsWindow {
 impl Transcript {
     /// The demo session drawn from host-shaped rows (`FUGUE_DEMO_ROWS=1`).
     pub fn demo_host_rows(session_id: &str, cx: &mut Context<Self>) -> Self {
+        if env_flag("FUGUE_DEMO_ATTACHMENTS", false) {
+            return Self::demo_attachments(session_id, cx);
+        }
         let live = LiveState::new(Handle::closed(), RowsState::default());
         let mut this = Self::build(Vec::new(), Generator::for_key(session_id), Some(live), cx);
         if env_flag("FUGUE_DEMO_TOOLS", false) {

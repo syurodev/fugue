@@ -65,6 +65,7 @@ mod controls_model;
 #[cfg(test)]
 mod controls_model_tests;
 mod controls_store;
+mod demo_attachments;
 mod demo_composer;
 mod demo_controls;
 mod demo_files;
@@ -193,7 +194,10 @@ pub use grid_types::{
     Cell as GridCell, Column as GridColumn, Direction, DropZone, Opened, Placed, Preset, SessionOpening, Slot, SlotId, SlotKind, Split,
     MAX_COLUMNS, MAX_ROWS, MIN_SHARE,
 };
-pub use image_cache::{raster_format, ImageCache, ImageKey, ImageState, MAX_IMAGE_CACHE_BYTES, MAX_IMAGE_ENTRIES};
+pub use image_cache::{
+    image_shape, is_picture, raster_format, ImageCache, ImageKey, ImageShape, ImageState, ViewState, MAX_IMAGE_CACHE_BYTES,
+    MAX_IMAGE_ENTRIES,
+};
 pub use items::{Diff, DiffLine, DiffOp, Item, Kind, Tool, ToolIcon};
 pub use layout::{LayoutEvent, LayoutStore, MAIN_WINDOW_ID, WINDOW_IDS};
 pub use layout_doc::{is_session_id, Restored as RestoredLayout, MAX_SESSION_ID_BYTES, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN};
@@ -253,10 +257,10 @@ pub use fugue_hostlink::{FileKind, MAX_CHECK_FILES};
 pub use fugue_hostlink::{
     pb::transcript::{
         transcript_row_spec::Detail as RowDetail, TranscriptCodeChangeRow, TranscriptCompactedRow, TranscriptFileSummary,
-        TranscriptGroupEntry, TranscriptHookRow, TranscriptImageAnnotation, TranscriptLinkAnnotation, TranscriptMessageText,
-        TranscriptNoticeRow, TranscriptPlanRow, TranscriptPlanStep, TranscriptReasoningRow, TranscriptRowChip, TranscriptRowItem,
-        TranscriptRowRecord, TranscriptRowSpec, TranscriptTextAnnotations, TranscriptTurnDiffRow, TranscriptVendorExitRow,
-        TranscriptWorkGroup,
+        TranscriptGroupEntry, TranscriptHookRow, TranscriptImageAnnotation, TranscriptLinkAnnotation, TranscriptMessageAttachment,
+        TranscriptMessageText, TranscriptNoticeRow, TranscriptPlanRow, TranscriptPlanStep, TranscriptReasoningRow, TranscriptRowChip,
+        TranscriptRowItem, TranscriptRowRecord, TranscriptRowSpec, TranscriptTextAnnotations, TranscriptTurnDiffRow,
+        TranscriptVendorExitRow, TranscriptWorkGroup,
     },
     Account, DetailBody, DetailCut, DetailEntry, DetailLabels, DetailText, DiffBody, DiffFile, DiffHunk, DiffLine as DetailDiffLine,
     DiffLineKind, EntriesBody, FetchedBody, FollowRefused, HostError, ImagePayload, ItemDetail, JiraBody, LinkError, LinkState, LoginCode,

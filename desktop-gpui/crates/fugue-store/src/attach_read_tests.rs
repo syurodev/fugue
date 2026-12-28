@@ -98,6 +98,13 @@ fn text_must_be_utf8_without_nul() {
 }
 
 #[test]
+fn the_largest_image_read_is_the_hosts_and_fits_a_decoder() {
+    // `MAX_PIXELS` of the host's `imagehdr`; the client does not depend on that crate.
+    assert_eq!(MAX_THUMB_PIXELS, 50_000_000);
+    const { assert!(MAX_THUMB_PIXELS * 4 <= MAX_DECODE_BYTES) };
+}
+
+#[test]
 fn a_thumbnail_is_small_and_in_the_order_gpui_draws() {
     let thumb = thumbnail("image/png", &png(400, 200)).unwrap();
     let size = thumb.size(0);

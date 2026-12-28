@@ -1092,6 +1092,7 @@ dependencies = [
  "fugue-approvalcard",
  "fugue-claude",
  "fugue-database",
+ "fugue-imagehdr",
  "fugue-interaction",
  "fugue-login",
  "fugue-memory",

@@ -84,6 +84,19 @@ trial unless it says otherwise.
 - **A log line of an approval names the tool only when it is one of the CLI's own**, from a list, or is a
   question. Other names, those of MCP tools for one, are chosen outside Fugue and may hold anything. The Go
   host's Claude relay writes no such line, and its Codex relay names the method.
+- **A user message keeps what it was sent with** (FUG-683). Its sealed content has the user's own text, the
+  names of the files (the field the Go host reads) and, in a field of the Rust host, each file's name, type
+  and size. The type kept is one of the known ones (every `text/` type as `text/plain`, anything else as
+  `application/octet-stream`), so nothing of the declared string, which is free text, is stored or served. The
+  text files inlined for the vendor are not in the stored text. The bytes of a PNG, JPEG, GIF or
+  WebP image are sealed in pieces of at most 1 MiB under the payload kind `message_attachment`, in one commit
+  before the item that names them, while the session's payloads stay within 512 MiB of its 1 GiB. No schema
+  change: a purge removes them as every payload of the session. Keeping them is best effort: over the budget,
+  with a locked vault or a failed write the message is stored without bytes, and nothing is sent again. A
+  lock that overtakes the delivery drops the whole content, as before, names included.
+  `TranscriptService.ReadMessageAttachment` reads one image back, only through an item of the session asked
+  about and only to the app client; `TranscriptRowSpec.attachments` names the files. The Go host ignores the new
+  field. A PNG too large for the app to decode (192 MiB decoded) is kept without bytes.
 
 ## Consequences
 
@@ -98,8 +111,7 @@ trial unless it says otherwise.
 - A session stays `ready` while a turn the CLI started by itself runs, as in the Go host.
 - A session is `ready` while only a subagent waits for the user. The session list says that it needs the
   user and the card stands in the transcript; the composer takes a new message as between any two turns.
-- A row of a user message does not show what was attached to it. The stored item has a field for the names,
-  which neither host fills; the row view, its message and the desktop have no place for them.
+- A row of a user message of the Go host, or one stored before FUG-683, shows nothing of what was attached to it.
 - A file git ignores is in no turn snapshot, so the diff of a turn does not name it, as in the Go host.
 - A tool the CLI adds later is named by its method alone in the log until it is put on the list.
 - The list of built-in terminal commands is of CLI 2.1 and only stands until the first turn.

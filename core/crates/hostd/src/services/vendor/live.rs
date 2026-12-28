@@ -15,6 +15,7 @@ use super::deliver::Claim;
 use super::failure::{turn_not_active, Failed};
 use super::line::Lines;
 use super::ports::{Decided, RequestRelay};
+use super::sent::Sent;
 use crate::services::sessiontools::{SessionBinding, TokenGrant};
 
 /// Commands queued for a session's actor; a caller beyond them waits.
@@ -35,6 +36,7 @@ pub(super) enum Command {
     Ready(Reply),
     Send {
         input: Input,
+        sent: Sent,
         claim: Claim,
         reply: Reply,
     },
@@ -46,6 +48,7 @@ pub(super) enum Command {
     },
     Steer {
         input: Input,
+        sent: Sent,
         claim: Claim,
         /// The turn the user saw when asking.
         seen: Seen,

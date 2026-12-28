@@ -73,6 +73,7 @@ pub(super) fn row_view(view: View) -> RowView {
         exit_code: view.exit_code,
         truncated: view.truncated,
         omitted_bytes: i64::try_from(view.omitted_bytes).unwrap_or(i64::MAX),
+        attachments: view.attachments,
     }
 }
 
@@ -294,7 +295,16 @@ fn spec(out: &Out<'_>, spec: &RowSpec) -> pb::TranscriptRowSpec {
         tooltip: out.text(&chip.tooltip),
         ..Default::default()
     });
+    let attachments = spec.attachments.iter().enumerate().map(|(index, file)| pb::TranscriptMessageAttachment {
+        index: u32_of(index),
+        name: out.text(&file.name),
+        kind: file.kind.clone(),
+        size_label: file.size_label.clone(),
+        readable: file.readable,
+        ..Default::default()
+    });
     pb::TranscriptRowSpec {
+        attachments: attachments.collect(),
         verb: spec.verb.to_owned(),
         label: out.text(&spec.label),
         path: out.text(&spec.path),

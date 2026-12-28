@@ -99,6 +99,9 @@ pub fn user(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement
         .line_height(px(LINE_BODY))
         .text_color(color)
         .child(plain_text(SharedString::from(format!("user-text:{}", row.item_id)), shown.text.clone()));
+    let files = crate::trow_attach::attachments(&row.item_id, &item.spec.attachments, ctx);
+    // A message of files alone has no empty bubble.
+    let bubble = (shown.placeholder || !shown.text.is_empty() || files.is_none()).then_some(bubble);
     let chips = crate::trow_plan::chips(&item.spec.chips, &row.item_id, cx).map(|el| div().pt_1().child(el));
     let note = cut_note(&shown, row, ctx, cx);
     let actions = trow_actions::line(row, ctx, true, None, cx);
@@ -111,7 +114,8 @@ pub fn user(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement
             .flex_col()
             .items_end()
             .children(origin)
-            .child(bubble)
+            .children(files)
+            .children(bubble)
             .children(chips)
             .children(note)
             .children(actions)

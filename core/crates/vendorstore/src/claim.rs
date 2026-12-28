@@ -13,13 +13,15 @@
 use fugue_platform::errcode::Error;
 use fugue_platform::redact::Secret;
 use fugue_storage::rusqlite::{Connection, OptionalExtension, TransactionBehavior};
-use fugue_vault::State;
 
 use crate::append;
+use crate::commit;
 use crate::error::{invalid, sql, Refusal};
 use crate::payload;
 use crate::store::{Context, VendorStore};
 
+/// What a failed commit of these records says it was doing.
+const COMMAND: &str = "record the command";
 /// The payload kind of both records.
 const KIND: &str = "command";
 const CLAIM: &str = "command:";
@@ -101,28 +103,6 @@ fn read(conn: &Connection, context: &Context, key: &str) -> Result<Option<Comman
     Ok(Some(CommandClaim { session_id: newest.session_id, digest, delivered, released: newest.released }))
 }
 
-/// Writes in a transaction of its own, under the vault epoch it starts in.
-fn write<T>(
-    conn: &mut Connection,
-    context: &Context,
-    session: &str,
-    records: impl FnOnce(&Connection) -> Result<T, Error>,
-) -> Result<T, Error> {
-    let failed = sql("record the command");
-    if context.purges.is_purged(session) {
-        return Err(Refusal::Purged.error());
-    }
-    let epoch = context.vault.snapshot();
-    if epoch.state != State::Unlocked {
-        return Err(Refusal::VaultLocked.error());
-    }
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(&failed)?;
-    append::reject_purged(&tx, session)?;
-    let written = records(&tx)?;
-    context.vault.with_unlocked(&epoch, || tx.commit().map_err(&failed)).map_err(payload::vault_failure)?;
-    Ok(written)
-}
-
 fn record(conn: &Connection, context: &Context, session: &str, id: &str, data: &[u8]) -> Result<(), Error> {
     if owner(conn, id)?.is_some() {
         return Err(Refusal::CommandClaimed.error());
@@ -158,7 +138,8 @@ impl VendorStore {
     pub async fn claim_command(&self, session_id: &str, key: &str, digest: Vec<u8>) -> Result<Release, Error> {
         check_key(key)?;
         let (session, key) = (session_id.to_owned(), key.to_owned());
-        self.run(move |conn, context| write(conn, context, &session, |tx| claim(tx, context, &session, &key, &digest))).await
+        self.run(move |conn, context| commit::write(conn, context, &session, COMMAND, |tx| claim(tx, context, &session, &key, &digest)))
+            .await
     }
 
     /// Releases a claim whose message never reached the vendor, also while the vault is locked.
@@ -180,6 +161,9 @@ impl VendorStore {
     pub async fn command_delivered(&self, session_id: &str, key: &str) -> Result<(), Error> {
         check_key(key)?;
         let (session, id) = (session_id.to_owned(), format!("{DELIVERED}{key}"));
-        self.run(move |conn, context| write(conn, context, &session, |tx| record(tx, context, &session, &id, b"delivered"))).await
+        self.run(move |conn, context| {
+            commit::write(conn, context, &session, COMMAND, |tx| record(tx, context, &session, &id, b"delivered"))
+        })
+        .await
     }
 }

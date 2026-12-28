@@ -8,13 +8,13 @@ use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::transcript::v1::{
-    ReadRemoteImageRequest, ReadRemoteImageResponse, TranscriptItemDetailRequest, TranscriptItemDetailResponse, TranscriptItemRequest,
-    TranscriptItemResponse, TranscriptPageRequest, TranscriptPageResponse, TranscriptRowsRequest, TranscriptSubagentRowsRequest,
-    TranscriptSubagentsRequest,
+    ReadMessageAttachmentRequest, ReadRemoteImageRequest, ReadRemoteImageResponse, TranscriptItemDetailRequest,
+    TranscriptItemDetailResponse, TranscriptItemRequest, TranscriptItemResponse, TranscriptPageRequest, TranscriptPageResponse,
+    TranscriptRowsRequest, TranscriptSubagentRowsRequest, TranscriptSubagentsRequest,
 };
 use fugue_remoteimage::Image;
 use fugue_rpc::{CallContext, RpcResult, RpcRouter};
-use fugue_transcript::{annotate_text, build_detail, Detail, DetailSource, ImageAnnotation, Kind, Redactor};
+use fugue_transcript::{annotate_text, build_detail, Content, Detail, DetailSource, ImageAnnotation, Kind, Redactor};
 use fugue_vendorstore::{refusal_of, Refusal, StoredItem};
 
 use super::cache::{Verdict, ViewKey};
@@ -23,7 +23,7 @@ use super::encode::encode;
 use super::{item_error, locked_meanwhile, session_error, wire, wire_detail, wire_rows, Transcripts};
 use crate::errors::rpc_error;
 use crate::services::Core;
-use crate::state::HostState;
+use crate::state::{ClientKind, HostState};
 
 const SERVICE: &str = "fugue.transcript.v1.TranscriptService";
 /// What a unary read may take.
@@ -57,7 +57,7 @@ fn hides_text(item: &StoredItem) -> bool {
 
 impl Transcripts {
     /// The stored content of an item, read and opened; `None` when it has none to show.
-    async fn opened(&self, session: &str, item: &StoredItem) -> Result<Option<fugue_transcript::Content>, Error> {
+    pub(super) async fn opened(&self, session: &str, item: &StoredItem) -> Result<Option<Content>, Error> {
         if item.payload_id.is_empty() || hides_text(item) {
             return Ok(None);
         }
@@ -135,7 +135,7 @@ impl Transcripts {
         Ok(TranscriptPageResponse { entries, has_more, ..Default::default() })
     }
 
-    pub(super) async fn item(&self, session: &str, id: &str) -> Result<TranscriptItemResponse, Error> {
+    pub(in crate::services) async fn item(&self, session: &str, id: &str) -> Result<TranscriptItemResponse, Error> {
         self.store.snapshot(session).await.map_err(session_error)?;
         let stored = self.store.stored_item(session, id).await.map_err(item_error)?;
         let mut read = None;
@@ -148,6 +148,10 @@ impl Transcripts {
                         let view = content::item_view(content.clone(), Kind::parse(&stored.kind), self.mask.as_ref());
                         let mut content = content;
                         content::redact(&mut content, self.mask.as_ref());
+                        // The ids of the payloads that hold an attachment are the host's own.
+                        if let Content::UserMessage(message) = &mut content {
+                            message.files.iter_mut().for_each(|file| file.pieces.clear());
+                        }
                         (view, encode(&content).into_bytes())
                     });
                     if self.still(&epoch) {
@@ -272,6 +276,15 @@ fn public(err: Error) -> Error {
     }
 }
 
+/// The bytes of what a message was sent with go to the app that draws them, and to no other client.
+fn app_only(state: &HostState, ctx: &CallContext) -> RpcResult<()> {
+    let conn_id = ctx.conn_id().ok_or_else(|| rpc_error(&Error::new(Code::Internal, "the connection state is missing")))?;
+    match state.require_leased(conn_id)? {
+        ClientKind::App => Ok(()),
+        _ => Err(rpc_error(&Error::new(Code::PermissionDenied, "only the app client may read an attachment"))),
+    }
+}
+
 async fn answered<T>(
     state: Arc<HostState>,
     ctx: CallContext,
@@ -306,6 +319,14 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, service: &Arc<Transcri
     let router = unary!(router, "TranscriptSubagentRows", UNARY_LIMIT, TranscriptSubagentRowsRequest, |s, req| s.subagent_rows(&req).await);
     let router = unary!(router, "TranscriptItemDetail", UNARY_LIMIT, TranscriptItemDetailRequest, |s, req| {
         s.item_detail(&req.session_id, &req.item_id, req.full).await
+    });
+    let (state, shared) = (Arc::clone(&core.state), Arc::clone(service));
+    let router = router.route_unary(SERVICE, "ReadMessageAttachment", move |ctx, req: ReadMessageAttachmentRequest| {
+        let (state, s) = (Arc::clone(&state), Arc::clone(&shared));
+        async move {
+            app_only(&state, &ctx)?;
+            answered(state, ctx, IMAGE_LIMIT, async move { s.message_attachment(&req.session_id, &req.item_id, req.index).await }).await
+        }
     });
     unary!(router, "ReadRemoteImage", IMAGE_LIMIT, ReadRemoteImageRequest, |s, req| {
         let image = s.remote_image(&req.session_id, &req.src).await?;

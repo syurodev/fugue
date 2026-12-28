@@ -29,6 +29,8 @@ impl SubagentsState {
                 (session_id, read)
             }
             RowsUpdate::RemoteImage { session_id, src, .. } => (session_id, Read::RemoteImage { src: src.clone() }),
+            // Only the session's own list asks for these: a run's rows draw no picture.
+            RowsUpdate::Attachment { .. } => return false,
         };
         let asked = self.awaited.iter().position(|held| *held == read);
         let Some(at) = asked.filter(|_| self.session.as_ref() == Some(session_id)) else { return false };
@@ -44,7 +46,7 @@ impl SubagentsState {
         }
         let rows = &mut self.detail_rows;
         let step = match update {
-            RowsUpdate::Window { .. } => Step::default(),
+            RowsUpdate::Window { .. } | RowsUpdate::Attachment { .. } => Step::default(),
             RowsUpdate::Item { session_id, item_id, result } => rows.on_item(&session_id, &item_id, result),
             RowsUpdate::Detail { session_id, item_id, full, result } => rows.on_detail(&session_id, &item_id, full, result),
             RowsUpdate::LocalImage { session_id, workspace_id, root_name, path, result } => {

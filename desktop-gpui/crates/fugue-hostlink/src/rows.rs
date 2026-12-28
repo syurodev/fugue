@@ -124,9 +124,13 @@ impl TryFrom<TranscriptRowsResponse> for RowsWindow {
         if text > MAX_WINDOW_TEXT_BYTES {
             return Err(LinkError::Protocol("a rows window carries more message text than the host budgets"));
         }
+        let mut items = response.items;
+        for spec in items.iter_mut().filter_map(|item| item.spec.as_mut()) {
+            spec.attachments.truncate(super::image::MAX_MESSAGE_ATTACHMENTS);
+        }
         Ok(Self {
             rows: response.rows,
-            items: response.items,
+            items,
             has_more: response.has_more,
             next_before_sequence: u64::try_from(response.next_before_sequence).unwrap_or(0),
             sequence: response.sequence,
@@ -214,6 +218,9 @@ pub enum RowsCommand {
     LocalImage { session_id: String, workspace_id: String, root_name: String, path: String },
     /// A remote https image explicitly clicked by the user (`ReadRemoteImage`, FUG-554).
     RemoteImage { session_id: String, src: String },
+    /// An image sent with a user message (`ReadMessageAttachment`, FUG-683). `read` is the store's number for this
+    /// read, and comes back with the answer.
+    Attachment { session_id: String, item_id: String, index: u32, read: u64 },
 }
 
 /// What the link tells the store about a read.
@@ -244,6 +251,13 @@ pub enum RowsUpdate {
     RemoteImage {
         session_id: String,
         src: String,
+        result: Result<super::image::ImagePayload, RpcFailure>,
+    },
+    Attachment {
+        session_id: String,
+        item_id: String,
+        index: u32,
+        read: u64,
         result: Result<super::image::ImagePayload, RpcFailure>,
     },
 }

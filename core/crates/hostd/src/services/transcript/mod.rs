@@ -5,6 +5,7 @@
 //! Protected content is read only while the vault is unlocked, the lock is looked at again before
 //! an answer leaves, and every text goes through the [`Masker`].
 
+mod attachment;
 mod batch;
 mod cache;
 mod content;
@@ -74,6 +75,9 @@ pub(crate) struct Transcripts {
     supervisor: Supervisor,
     stop: CancellationToken,
     observer: OnceLock<Weak<dyn Committed>>,
+    /// Run once after the bytes of an attachment are read and before they are answered: a test locks the vault there.
+    #[cfg(test)]
+    before_answer: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 /// The ports of [`Transcripts::open`].
@@ -113,6 +117,8 @@ impl Transcripts {
             supervisor,
             stop,
             observer: OnceLock::new(),
+            #[cfg(test)]
+            before_answer: Mutex::default(),
         });
         // The guard holds the service weakly: the vault must not keep itself alive through it.
         let guarded: Weak<Self> = Arc::downgrade(&service);

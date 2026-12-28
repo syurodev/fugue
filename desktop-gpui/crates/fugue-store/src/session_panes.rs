@@ -104,6 +104,7 @@ impl Panes {
             }
         }
         for (id, pane) in old {
+            pane.transcript.update(cx, |t, cx| t.release_pane(cx));
             self.release(id, pane.composer, cx);
         }
         self.drop_adopted_sends();
@@ -205,7 +206,8 @@ impl Panes {
         | RowsUpdate::Item { session_id, .. }
         | RowsUpdate::Detail { session_id, .. }
         | RowsUpdate::LocalImage { session_id, .. }
-        | RowsUpdate::RemoteImage { session_id, .. }) = &update;
+        | RowsUpdate::RemoteImage { session_id, .. }
+        | RowsUpdate::Attachment { session_id, .. }) = &update;
         if let Some(pane) = self.get(session_id) {
             // A subagent's rows ask for their own details; those answers are not the transcript's.
             let Some(update) = pane.subagents.update(cx, |s, cx| s.claim_rows(update, cx)) else { return };
@@ -316,6 +318,7 @@ impl Panes {
         self.drop_adopted_sends();
         for (_, pane) in self.distinct_panes() {
             pane.composer.update(cx, |c, cx| c.reconnected(cx));
+            pane.transcript.update(cx, |t, cx| t.reconnected_pictures(cx));
         }
         for (_, composer) in &self.retiring {
             composer.update(cx, |c, cx| c.reconnected(cx));

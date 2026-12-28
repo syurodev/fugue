@@ -6,6 +6,7 @@ use fugue_vendor_contract::{SteerReport, MAX_WAITING_STEERS};
 
 use super::actor::{Actor, Fault};
 use super::lost::moved_message;
+use super::sent::Sent;
 
 /// The messages not yet taken: what the vendor names each by, and the item it is stored as.
 #[derive(Default)]
@@ -19,9 +20,10 @@ impl Actor {
 
     /// Stores the message the vendor has been handed; `false` when it got no identity. A vendor that names no token
     /// says nothing later, so the message stands where it is.
-    pub(super) async fn hold_message(&mut self, turn: &str, origin: &str, text: String, token: String) -> Result<bool, Fault> {
+    pub(super) async fn hold_message(&mut self, turn: &str, origin: &str, sent: Sent, token: String) -> Result<bool, Fault> {
         let status = if token.is_empty() { "" } else { MESSAGE_WAITING };
-        let Some(item) = self.user_message(turn, origin, text, status) else { return Ok(false) };
+        let content = self.keep(sent).await;
+        let Some(item) = self.user_message(turn, origin, content, status) else { return Ok(false) };
         if !token.is_empty() {
             self.waiting.0.push((token, item.id.clone()));
             self.note_waiting();

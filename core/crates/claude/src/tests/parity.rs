@@ -270,8 +270,8 @@ fn scenarios_normalize_and_answer_as_go_does() {
 fn written_frames_match_go_byte_for_byte() {
     let text = "a <b> & \"c\" \u{2028}\n\u{e9}";
     let files = [
-        Attachment { name: "p.png".into(), media_type: "image/webp".into(), data: vec![0, 1, 2, 250] },
-        Attachment { name: "d.pdf".into(), media_type: "application/pdf".into(), data: b"%PDF-".to_vec() },
+        Attachment { name: "p.png".into(), media_type: "image/webp".into(), data: vec![0, 1, 2, 250].into() },
+        Attachment { name: "d.pdf".into(), media_type: "application/pdf".into(), data: b"%PDF-".to_vec().into() },
     ];
     use ControlRequest as C;
     let controls = [

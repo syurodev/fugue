@@ -1,6 +1,7 @@
 //! Files sent with a prompt. Their bytes are untrusted data and are never logged.
 
 use std::fmt;
+use std::sync::Arc;
 
 use fugue_platform::errcode::{Code, Error};
 
@@ -24,7 +25,8 @@ const END_FENCE: &str = "--- end attachment ---";
 pub struct Attachment {
     pub name: String,
     pub media_type: String,
-    pub data: Vec<u8>,
+    /// Shared, so that the host can hold on to an image after the adapter took its copy.
+    pub data: Arc<Vec<u8>>,
 }
 
 impl fmt::Debug for Attachment {
