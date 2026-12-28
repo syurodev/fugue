@@ -32,8 +32,7 @@ fn color(state: PullState, t: &Tokens) -> Hsla {
     match state {
         PullState::Open => t.status_success,
         PullState::Draft | PullState::Unknown => t.fg_subtle,
-        // The purple of the category palette.
-        PullState::Merged => t.ansi[5],
+        PullState::Merged => t.merged(),
         PullState::Closed => t.status_danger,
     }
 }
