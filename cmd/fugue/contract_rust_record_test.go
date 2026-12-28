@@ -22,6 +22,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/syurodev/fugue/internal/testutil"
+	vendorsv1 "github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1"
 )
 
 // What a case observes of one host, and how the observations of the two are
@@ -561,10 +562,24 @@ func unknownFields(m protoreflect.Message) []string {
 // answer is the observation of an RPC that returned m.
 func answer(t *testing.T, m proto.Message) map[string]any {
 	t.Helper()
+	if tree, ok := m.(*vendorsv1.ListSessionTreeResponse); ok {
+		m = unpaged(tree)
+	}
 	out := map[string]any{fieldMessage: messageJSON(t, m)}
 	if unknown := unknownFields(m.ProtoReflect()); len(unknown) > 0 {
 		out[fieldUnknown] = unknown
 	}
+	return out
+}
+
+// unpaged is a tree without the fields of fugue-hostd's paging (docs/ports.md, FUG-690), which the
+// Go host has not. No case compares a tree with a closed session: the hosts differ there on purpose.
+func unpaged(tree *vendorsv1.ListSessionTreeResponse) *vendorsv1.ListSessionTreeResponse {
+	out, ok := proto.Clone(tree).(*vendorsv1.ListSessionTreeResponse)
+	if !ok {
+		return tree
+	}
+	out.Remaining, out.ShownFloor = 0, ""
 	return out
 }
 

@@ -107,7 +107,7 @@ Session slot (none when the active slot is something else).
   request is marked once GitHub says it was made while the session's command ran, so it can appear a moment later. No
   such card opens while the team's card is up. The store asks `ListSessionPulls` only while a
   card is open (`fugue-store/src/pulls_model.rs`), so an idle window makes no call.
-- Every shown session is pinned in the sidebar's tree reads, which keeps a closed shown session listed. A typed filter
+- Every shown session is pinned in the sidebar's tree reads, so the list reaches down to it (FUG-690). A typed filter
   hides rows whatever is pinned, so the store remembers the last title and workspace name of each shown session (at most
   6) and a slot header uses them while its row is hidden. A shown session the host stops listing (deleted or archived)
   is dropped from its slot once two complete, unfiltered listings in a row lack it (the first miss starts the second round by itself, and every workspace must have answered again); a session a draft just started, a
@@ -524,7 +524,7 @@ below 1, and reduced motion draws it as is.
 
 - A session or workspace the host adds while the tree is shown, and a request added to the Inbox, fade in with
   the transcript row's timing (`fugue-store/src/arrivals.rs`, over `RowEnter`). An item is known by its id, so a first
-  listing, a fold, a filter, the closed fold, a scroll or a reconnect shows nothing new.
+  listing, a fold, a filter, "Show more", a scroll or a reconnect shows nothing new.
 - A view waiting for the host (session tree, transcript, Inbox, Accounts, the vault and its secrets, subagents,
   Settings) shows a placeholder only if it is still waiting after 300 ms. The wait is a timer, and the placeholder does
   not loop.
@@ -1227,11 +1227,7 @@ ligatures, and a custom `MessageScroller` jump button (the Kit's is already roun
 The app finds a running host, checks that it is trusted, says `Hello` (`CLIENT_KIND_APP`, API `v1`) and
 `HostStatus`, then shows real data:
 
-- Sidebar: `ListSessions` and `ListWorkspaces`, grouped by workspace as `Sidebar.tsx`, `sessionListModel.ts`
-  and `frameModel.ts` group them: newest activity first, status from the host's state (`running`,
-  `awaiting_approval`, `waiting`, ...), closed sessions folded under one `Closed · N` row (first 10 shown, no
-  paging). The title is the vendor's title, else `<vendor> · <root>`. Not built: the branch and team tree
-  levels (`sidebarTree.ts`), pending-request counts, rename and the other session actions.
+- Sidebar: the host's session tree (see "Session tree (FUG-406)" below).
 - Transcript: since FUG-409 the host's row projection (see "Session transcript (FUG-409)" below). The app opens
   on the first session of the first workspace; click another to switch.
 - Live: `Subscribe` on `vendor-sessions` (any journaled change reads the list again, bursts coalesced, activity
@@ -1513,20 +1509,25 @@ the vault slot.
 
 ![session tree, dark](shots/session-tree-dark.png)
 ![session tree, light](shots/session-tree-light.png)
-![closed fold open, dark](shots/session-tree-closed-dark.png)
-![closed fold open, light](shots/session-tree-closed-light.png)
+![the filter finds a session older than the list shows, dark](shots/session-tree-filter-dark.png)
+![a narrow sidebar, light](shots/session-tree-narrow-light.png)
 
-The sidebar draws the host's own tree (`VendorService.ListSessionTree`, FUG-392) and orders, folds, pages and
-filters nothing itself: workspace, then its sessions, newest created first (a team lead with its members under it),
-with the closed sessions folded under `Closed · N` and paged ten at a time by "Show more". There are no branch rows
-(FUG-685): a row's tooltip names its branch and worktree folder, and a host that still sends branch rows (the Go one)
-has its sessions lifted out of them in the order it gave. Titles, states and status lines (`ready · 2h`) are the
+The sidebar draws the host's own tree (`VendorService.ListSessionTree`, FUG-392) and orders, pages and filters
+nothing itself: workspace, then its sessions, open and closed together, newest created first (a team lead with its
+members under it). A session keeps its place when it closes (FUG-690): there is no closed group. A closed session is
+told by its status line (`closed · 2h`) and dot, and is drawn a little quieter, its title muted and its mark faded.
+The list shows the newest sessions and ends with "Show more · N" (N older ones), which adds rows at the end; Enter on
+it puts the cursor on the first new row. It reaches at least down to the oldest session that is not closed or failed in
+the last 7 days and to every pinned one (the selection and the slots), it does not shrink while the app runs, and a filter
+searches every session. A host that still folds closed sessions (the Go host, an older `fugue-hostd`) is not supported
+here: only its open sessions are shown. There are no branch rows (FUG-685): a row's card names its branch and worktree
+folder, and branch rows a host still sends have their sessions lifted out of them in the order it gave. Titles, states and status lines (`ready · 2h`) are the
 host's, and the host reads its own clock for the age, so the tree is read again at most every 60 seconds besides
 the topic signals. It replaced the flat list built from `ListSessions` (`sessions.rs`, `age.rs`, `session_list.rs`
 are gone, and so is the `ListSessions` allowlist row: nothing calls it).
 
-- Allowlist: `ListSessionTree`, unary, 64 KiB (pinned in `allowlist_tests.rs`; the request is two lists of up to 256 ids, a
-  256 byte query and a few scalars, so 64 KiB is far above it). `internal/arch` checks the row names a real proto method
+- Allowlist: `ListSessionTree`, unary, 64 KiB (pinned in `allowlist_tests.rs`; the request is a list of up to 256 ids, a
+  256 byte query, a floor of the same size and a few scalars, so 64 KiB is far above it). `internal/arch` checks the row names a real proto method
   of that kind.
 - Topics: `vendor-sessions` (an activity tick too: it is what changes "N in background"), `interaction` and
   `workspaces` are signals; the payload is never read. Each sends a snapshot first, so no extra first read is made (the three snapshots coalesce).
@@ -1541,16 +1542,17 @@ are gone, and so is the `ListSessions` allowlist row: nothing calls it).
   - Ordering: each read takes a call number in the link (as the vault does); an answer is applied only when it is
     newer than the newest applied for the same target (the workspace list, or one workspace's tree). A failure also
     takes its number, so an older success cannot cover it, and it leaves the last tree on screen.
-  - Selection is the session id, sent to the host as `pinned_session_ids` so a closed selection stays above the fold;
-    every opened id is also sent as `seen_session_ids` (newest 256 of each). A closed selection is read again.
+  - Selection is the session id, sent to the host as `pinned_session_ids` with the sessions shown in slots, so the
+    list reaches down to it. A selection that is not listed reads the workspaces.
+  - How far a list reaches (`session_tree_reach.rs`) is client state sent with every read: the rows "Show more" asked
+    for and the host's floor (`shown_floor`). It outlives a lost host. An answer that reaches less far than what is
+    shown was asked for before the list grew, and is read again instead of being applied.
   - Folding a workspace or team lead is client state by node key (the key is stable across reads, so a read
-    does not unfold it). The closed fold's open flag and page count are client state too, but they are request
-    fields, so changing them reads that workspace. While a filter is typed the host's tree is shown fully open and
-    no row can be folded.
+    does not unfold it). While a filter is typed the host's tree is shown fully open and no row can be folded.
 - View (`session_tree_view.rs`, `tree_row.rs`): one flat row list from `TreeState::rows`, drawn in a scroll column
-  (the same approach as before: the list is a few dozen rows, the host caps what it returns). Keyboard, while the
+  (the same approach as before: the list is a few dozen rows until "Show more" or a filter asks for more). Keyboard, while the
   list has focus: up and down move a ringed cursor, left folds or goes to the parent, right unfolds or goes to the
-  first child, Home and End jump, Enter opens a session or folds a section or adds a page. The cursor is kept by
+  first child, Home and End jump, Enter opens a session, folds a workspace or, on "Show more", adds a page. The cursor is kept by
   row key, so a read does not move it.
 - Not built, left as `TODO(FUG-406)` in `session_tree_view.rs`: the workspace menu, rename and the memory badge.
 - Differences from Electron: no Cmd/Ctrl-click to open in a new slot (the app has one session slot), no tooltips,

@@ -1,7 +1,7 @@
 //! The sidebar's session tree (FUG-406): the plain values the UI receives from `VendorService.ListSessionTree`,
 //! their mapping from protobuf, the request a client builds, and the update enum the link sends.
 //!
-//! The host orders, folds, pages and filters; the client only draws what it answers. Every field that carries
+//! The host orders, pages and filters; the client only draws what it answers. Every field that carries
 //! meaning (a title, a status line, a state) is the host's, and nothing here derives one. There are no branch rows
 //! (FUG-685): a host that still groups by branch has its sessions lifted out of them, in the order it gave.
 
@@ -161,15 +161,14 @@ impl TreeNode {
     }
 }
 
-/// One workspace's sidebar: the open tree and the shown part of the closed fold.
+/// One workspace's sidebar: the newest sessions, open and closed together.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SessionTree {
     pub open: Vec<TreeNode>,
-    pub closed: Vec<TreeRow>,
-    /// Every folded session, shown or not; the fold exists when this is above zero.
-    pub closed_count: u32,
-    /// Those still hidden behind "Show more".
-    pub closed_remaining: u32,
+    /// The older sessions behind "Show more".
+    pub remaining: u32,
+    /// How far down the list reaches, to send back (FUG-690); empty while filtering.
+    pub shown_floor: String,
     /// The `vendor-sessions` and `interaction` topic sequences the tree was read after.
     pub sequence: u64,
     pub interaction_sequence: u64,
@@ -179,9 +178,8 @@ impl From<ListSessionTreeResponse> for SessionTree {
     fn from(r: ListSessionTreeResponse) -> Self {
         Self {
             open: TreeNode::from_pb(r.open),
-            closed: r.closed.into_iter().map(TreeRow::from).collect(),
-            closed_count: r.closed_count,
-            closed_remaining: r.closed_remaining,
+            remaining: r.remaining,
+            shown_floor: r.shown_floor,
             sequence: r.sequence,
             interaction_sequence: r.interaction_sequence,
         }
@@ -196,9 +194,9 @@ pub struct TreeRequest {
     pub query: String,
     pub filtering: bool,
     pub pinned: Vec<String>,
-    pub seen: Vec<String>,
-    pub closed_expanded: bool,
-    pub closed_pages: u32,
+    /// At least this many sessions; zero is one page.
+    pub shown_rows: u32,
+    pub shown_floor: String,
 }
 
 impl TreeRequest {
@@ -222,9 +220,9 @@ impl TreeRequest {
             query,
             filtering: self.filtering,
             pinned_session_ids: newest(self.pinned),
-            seen_session_ids: newest(self.seen),
-            closed_expanded: self.closed_expanded,
-            closed_pages: self.closed_pages.max(1),
+            shown_rows: self.shown_rows,
+            shown_floor: self.shown_floor,
+            ..Default::default()
         }
     }
 }
@@ -263,13 +261,10 @@ mod tests {
     #[test]
     fn a_request_is_cut_to_the_hosts_limits_keeping_the_newest_ids() {
         let ids: Vec<String> = (0..300).map(|i| format!("s{i}")).collect();
-        let request =
-            TreeRequest { query: "é".repeat(200), pinned: ids.clone(), seen: ids, closed_pages: 0, ..Default::default() }.into_pb();
+        let request = TreeRequest { query: "é".repeat(200), pinned: ids, ..Default::default() }.into_pb();
         assert!(request.query.len() <= MAX_QUERY_BYTES && request.query.chars().all(|c| c == 'é'));
         assert_eq!(request.pinned_session_ids.len(), MAX_IDS);
         assert_eq!(request.pinned_session_ids.last().map(String::as_str), Some("s299"));
-        assert_eq!(request.seen_session_ids.first().map(String::as_str), Some("s44"));
-        assert_eq!(request.closed_pages, 1, "the host wants at least one page");
     }
 
     #[test]
@@ -281,10 +276,10 @@ mod tests {
             ..Default::default()
         };
         let unknown = SessionTreeNode { key: "x".into(), kind: 99, ..Default::default() };
-        let tree: SessionTree = ListSessionTreeResponse { open: vec![unknown, known], closed_count: 3, ..Default::default() }.into();
+        let tree: SessionTree = ListSessionTreeResponse { open: vec![unknown, known], remaining: 3, ..Default::default() }.into();
         assert_eq!(tree.open.len(), 1);
         assert_eq!((tree.open[0].kind, tree.open[0].combined), (NodeKind::Lead, Some(RowState::Running)));
-        assert_eq!(tree.closed_count, 3);
+        assert_eq!(tree.remaining, 3);
     }
 
     fn pb_node(key: &str, kind: SessionTreeNodeKind, children: Vec<SessionTreeNode>) -> SessionTreeNode {

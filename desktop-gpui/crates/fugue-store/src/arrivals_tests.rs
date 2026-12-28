@@ -4,14 +4,13 @@ use crate::arrivals::{Arrivals, TreeArrivals, MAX_KNOWN};
 use crate::row_motion::ENTER_MS;
 use crate::session_tree_model::tests::{failure, loaded, node, row, tree, ws};
 use crate::session_tree_model::{Signal, TreeState};
-use crate::session_tree_rows::RowKind;
 
 fn faded(list: &Arrivals, key: &str, at: u64) -> bool {
     list.enter_fade(key, at).is_some()
 }
 
 fn session(arrivals: &TreeArrivals, id: &str) -> bool {
-    arrivals.fade_at(id, &RowKind::Session(row(id, RowState::Ready)), 1000)
+    arrivals.fade_at(id, 1000)
 }
 
 /// The sample tree with one more open session under its branch.
@@ -78,7 +77,7 @@ fn trees_that_answer_one_by_one_are_the_first_listing() {
 }
 
 #[test]
-fn folding_filtering_and_the_closed_fold_bring_nothing_new() {
+fn folding_filtering_and_show_more_bring_nothing_new() {
     let mut s = loaded();
     let mut arrivals = TreeArrivals::default();
     arrivals.observe_at(&s, 0);
@@ -97,9 +96,9 @@ fn folding_filtering_and_the_closed_fold_bring_nothing_new() {
     arrivals.observe_at(&s, 1000);
     assert!(!session(&arrivals, "found"));
 
-    s.toggle_closed("w1");
+    s.show_more("w1");
     let mut listing = with("found");
-    listing.closed.push(row("old", RowState::Closed));
+    listing.open.push(node("s:old", NodeKind::Session, Some(row("old", RowState::Closed)), vec![]));
     s.on_tree(30, "w1", Ok(listing));
     arrivals.observe_at(&s, 1000);
     assert!(!session(&arrivals, "old"), "a closed session is history, also when it is reopened later");
@@ -130,4 +129,19 @@ fn a_tree_is_waited_for_until_the_list_answers_or_fails() {
     assert!(!s.list_failed());
     s.on_workspaces(2, Ok(Vec::new()));
     assert!(s.listed(), "none is an answer");
+}
+
+#[test]
+fn a_session_that_closes_while_it_fades_in_stops_fading() {
+    let mut s = loaded();
+    let mut arrivals = TreeArrivals::default();
+    arrivals.observe_at(&s, 0);
+    s.on_tree(10, "w1", Ok(with("new")));
+    arrivals.observe_at(&s, 1000);
+    assert!(session(&arrivals, "new"));
+    let mut listing = tree();
+    listing.open.push(node("s:new", NodeKind::Session, Some(row("new", RowState::Closed)), vec![]));
+    s.on_tree(11, "w1", Ok(listing));
+    arrivals.observe_at(&s, 1010);
+    assert!(!arrivals.fade_at("new", 1010));
 }

@@ -25,12 +25,6 @@ pub enum RowKind {
     },
     Member(TreeRow),
     Session(TreeRow),
-    /// `Closed · N`, the closed sessions' fold.
-    ClosedFold {
-        workspace_id: String,
-        count: u32,
-    },
-    Closed(TreeRow),
     ShowMore {
         workspace_id: String,
         remaining: u32,
@@ -50,9 +44,16 @@ pub struct Row {
     pub expanded: Option<bool>,
 }
 
+impl RowKind {
+    /// A row of a session that is closed: history, drawn quieter.
+    pub fn closed(&self) -> bool {
+        matches!(self, Self::Lead { session: row, .. } | Self::Member(row) | Self::Session(row) if row.closed)
+    }
+}
+
 impl Row {
-    /// What makes this row the same item from one read to the next, for the rows that can arrive: a workspace or an
-    /// open session, by their ids. A closed session is history, shown when its fold is opened.
+    /// What makes this row the same item from one read to the next, for the rows that can arrive: a workspace or a
+    /// session, by their ids.
     pub fn identity(&self) -> Option<&str> {
         match &self.kind {
             RowKind::Workspace { id, .. } => Some(id),
@@ -64,9 +65,7 @@ impl Row {
     /// The session this row opens, if it is one.
     pub fn session_id(&self) -> Option<&str> {
         match &self.kind {
-            RowKind::Lead { session: row, .. } | RowKind::Member(row) | RowKind::Session(row) | RowKind::Closed(row) => {
-                Some(&row.session_id)
-            }
+            RowKind::Lead { session: row, .. } | RowKind::Member(row) | RowKind::Session(row) => Some(&row.session_id),
             _ => None,
         }
     }
@@ -83,8 +82,7 @@ pub enum Nav {
 }
 
 impl TreeState {
-    /// The visible rows: every workspace, its open tree with folded rows' children left out, its closed fold
-    /// and "Show more". While a filter is typed every row is open and a workspace with no match is left out.
+    /// The visible rows: every workspace, its tree with folded rows' children left out, and "Show more". While a filter is typed every row is open and a workspace with no match is left out.
     pub(crate) fn build_rows(&self) -> Vec<Row> {
         let force = self.force_open();
         let mut rows = Vec::new();
@@ -99,32 +97,16 @@ impl TreeState {
                 continue;
             };
             let mut body = Vec::new();
-            for node in &tree.open {
+            for node in self.listed_nodes(tree) {
                 self.push_node(&mut body, ws, node, 1);
             }
-            if tree.closed_count > 0 && !force {
+            if tree.remaining > 0 && !force {
                 body.push(Row {
-                    key: format!("f:{}", ws.id),
+                    key: format!("m:{}", ws.id),
                     depth: 1,
-                    kind: RowKind::ClosedFold { workspace_id: ws.id.clone(), count: tree.closed_count },
-                    expanded: Some(ws.closed_open),
+                    kind: RowKind::ShowMore { workspace_id: ws.id.clone(), remaining: tree.remaining },
+                    expanded: None,
                 });
-                if ws.closed_open {
-                    body.extend(tree.closed.iter().filter(|r| self.shows(r)).map(|r| Row {
-                        key: format!("c:{}", r.session_id),
-                        depth: 2,
-                        kind: RowKind::Closed(r.clone()),
-                        expanded: None,
-                    }));
-                    if tree.closed_remaining > 0 {
-                        body.push(Row {
-                            key: format!("m:{}", ws.id),
-                            depth: 2,
-                            kind: RowKind::ShowMore { workspace_id: ws.id.clone(), remaining: tree.closed_remaining },
-                            expanded: None,
-                        });
-                    }
-                }
             }
             if force && body.is_empty() {
                 continue;
@@ -187,13 +169,16 @@ impl TreeState {
 
     /// Puts the cursor on a row, by key.
     pub fn set_cursor(&mut self, key: &str) {
+        self.follow = None;
         self.cursor = Some(key.to_owned());
         self.touch();
     }
 
     /// Up and down move the cursor; left folds an open row, or goes to its parent; right unfolds a closed row,
-    /// or goes to its first child. Folding the closed section reads the workspace; everything else is client state.
+    /// or goes to its first child. All of it is client state.
     pub fn navigate(&mut self, nav: Nav) -> Vec<Read> {
+        // A cursor the user moved does not follow "Show more" any more, also when it comes back to it.
+        self.follow = None;
         let rows = self.rows();
         if rows.is_empty() {
             return Vec::new();
@@ -214,14 +199,15 @@ impl TreeState {
             (Nav::Left | Nav::Right, None) => go(self, 0),
             (Nav::Left, Some(i)) => {
                 if rows[i].expanded == Some(true) && !self.force_open() {
-                    return self.toggle_row(&rows[i]);
+                    self.toggle_row(&rows[i]);
+                    return Vec::new();
                 }
                 if let Some(parent) = rows[..i].iter().rposition(|r| r.depth + 1 == rows[i].depth) {
                     go(self, parent);
                 }
             }
             (Nav::Right, Some(i)) => match rows[i].expanded {
-                Some(false) => return self.toggle_row(&rows[i]),
+                Some(false) => self.toggle_row(&rows[i]),
                 Some(true) if rows.get(i + 1).is_some_and(|next| next.depth > rows[i].depth) => go(self, i + 1),
                 _ => {}
             },
@@ -230,8 +216,13 @@ impl TreeState {
     }
 
     /// Enter on the cursor row, or a click on a row. A session row opens (the id comes back for the caller to
-    /// show); a workspace or closed section folds; "Show more" adds a page.
+    /// show); a workspace folds; "Show more" adds a page.
     pub fn activate(&mut self, key: &str) -> (Option<String>, Vec<Read>) {
+        self.follow = None;
+        self.press(key)
+    }
+
+    fn press(&mut self, key: &str) -> (Option<String>, Vec<Read>) {
         self.cursor = Some(key.to_owned());
         self.touch();
         let Some(row) = self.rows().iter().find(|r| r.key == key).cloned() else { return (None, Vec::new()) };
@@ -240,7 +231,10 @@ impl TreeState {
         }
         match &row.kind {
             RowKind::ShowMore { workspace_id, .. } => (None, self.show_more(workspace_id)),
-            _ => (None, self.toggle_row(&row)),
+            _ => {
+                self.toggle_row(&row);
+                (None, Vec::new())
+            }
         }
     }
 
@@ -248,7 +242,14 @@ impl TreeState {
     pub fn activate_cursor(&mut self) -> (Option<String>, Vec<Read>) {
         let rows = self.rows();
         match self.cursor_index(&rows) {
-            Some(i) => self.activate(&rows[i].key.clone()),
+            Some(i) => {
+                self.follow = None;
+                if let RowKind::ShowMore { workspace_id, .. } = &rows[i].kind {
+                    self.cursor = Some(rows[i].key.clone());
+                    self.follow_from(workspace_id);
+                }
+                self.press(&rows[i].key.clone())
+            }
             None => (None, Vec::new()),
         }
     }
@@ -259,25 +260,20 @@ impl TreeState {
     }
 
     /// The chevron of the row with this key.
-    pub fn toggle_key(&mut self, key: &str) -> Vec<Read> {
+    pub fn toggle_key(&mut self, key: &str) {
+        self.follow = None;
         self.cursor = Some(key.to_owned());
         self.touch();
-        match self.rows().iter().find(|r| r.key == key).cloned() {
-            Some(row) => self.toggle_row(&row),
-            None => Vec::new(),
+        if let Some(row) = self.rows().iter().find(|r| r.key == key).cloned() {
+            self.toggle_row(&row);
         }
     }
 
-    /// The chevron of a row: fold or unfold it.
-    pub fn toggle_row(&mut self, row: &Row) -> Vec<Read> {
+    /// The chevron of a row: fold or unfold it. A fold is client state: nothing is read.
+    pub fn toggle_row(&mut self, row: &Row) {
         self.presses.press(&row.key, std::time::Instant::now());
-        match &row.kind {
-            RowKind::ClosedFold { workspace_id, .. } => self.toggle_closed(workspace_id),
-            RowKind::Workspace { .. } | RowKind::Lead { .. } => {
-                self.toggle_fold(&row.key);
-                Vec::new()
-            }
-            _ => Vec::new(),
+        if matches!(row.kind, RowKind::Workspace { .. } | RowKind::Lead { .. }) {
+            self.toggle_fold(&row.key);
         }
     }
 }

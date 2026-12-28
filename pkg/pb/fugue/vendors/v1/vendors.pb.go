@@ -2594,23 +2594,31 @@ type ListSessionTreeRequest struct {
 	// contains it (case-insensitive), plus the leads of the members that match.
 	// Empty keeps every session. At most 256 bytes.
 	Query string `protobuf:"bytes,2,opt,name=query,proto3" json:"query,omitempty"`
-	// filtering lists every session with no closed fold, as while a filter is
-	// typed. It pairs with query: a client sends both while the user types a
-	// filter, and sends filtering=true with an empty query when the filter
-	// matches the workspace's own name, so every session of it is listed.
+	// filtering lists every session, as while a filter is typed. It pairs with
+	// query: a client sends both while the user types a filter, and sends
+	// filtering=true with an empty query when the filter matches the workspace's
+	// own name, so every session of it is listed.
 	Filtering bool `protobuf:"varint,3,opt,name=filtering,proto3" json:"filtering,omitempty"`
-	// pinned_session_ids stay in the open part even when closed (the selected
-	// session and the ones in a slot); seen_session_ids are the sessions closed
-	// by an error that the user already opened, so they may fold away. Each list
+	// pinned_session_ids are listed while no filter is typed, however old (a filter
+	// drops the ones that do not match): the selected session and the ones in a
+	// slot (the Go host keeps them out of its closed fold). seen_session_ids are
+	// the sessions closed by an error that the user already opened, which the Go
+	// host may fold away; the Rust host has no fold and ignores them. Each list
 	// holds at most 256 ids.
 	PinnedSessionIds []string `protobuf:"bytes,4,rep,name=pinned_session_ids,json=pinnedSessionIds,proto3" json:"pinned_session_ids,omitempty"`
 	SeenSessionIds   []string `protobuf:"bytes,5,rep,name=seen_session_ids,json=seenSessionIds,proto3" json:"seen_session_ids,omitempty"`
-	// closed_expanded shows the closed fold; closed_pages is how many pages of
-	// closed sessions it shows (at least 1, ten per page).
+	// closed_expanded and closed_pages show the closed fold of the Go host; the
+	// Rust host has none and ignores them (FUG-690).
 	ClosedExpanded bool   `protobuf:"varint,6,opt,name=closed_expanded,json=closedExpanded,proto3" json:"closed_expanded,omitempty"`
 	ClosedPages    uint32 `protobuf:"varint,7,opt,name=closed_pages,json=closedPages,proto3" json:"closed_pages,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// shown_rows asks for at least this many sessions, counted from the newest;
+	// zero is one page. "Show more" sends what it shows plus a page. Rust host.
+	ShownRows uint32 `protobuf:"varint,8,opt,name=shown_rows,json=shownRows,proto3" json:"shown_rows,omitempty"`
+	// shown_floor is the floor of an earlier answer: the list reaches at least down
+	// to it, so what was shown stays shown. At most 256 bytes. Rust host.
+	ShownFloor    string `protobuf:"bytes,9,opt,name=shown_floor,json=shownFloor,proto3" json:"shown_floor,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListSessionTreeRequest) Reset() {
@@ -2692,16 +2700,34 @@ func (x *ListSessionTreeRequest) GetClosedPages() uint32 {
 	return 0
 }
 
-// ListSessionTreeResponse is the workspace's sidebar. open is the tree of the
-// sessions above the fold; closed is the flat, newest-first part of the closed
-// fold that is shown. sequence is the vendor-sessions topic sequence and
-// interaction_sequence the interaction topic sequence, each read before its data,
-// as in ListSessions and ListPending. A client reads the tree again on any of
-// three triggers: a vendor-sessions event after sequence, an interaction event
-// after interaction_sequence, and a vendor_session.activity live event (it does
-// not bump either sequence and is what changes "N in background"). The age in
-// status_line is computed when the call is made, so a client that shows the tree
-// also reads it again on a timer of at most 60 seconds.
+func (x *ListSessionTreeRequest) GetShownRows() uint32 {
+	if x != nil {
+		return x.ShownRows
+	}
+	return 0
+}
+
+func (x *ListSessionTreeRequest) GetShownFloor() string {
+	if x != nil {
+		return x.ShownFloor
+	}
+	return ""
+}
+
+// ListSessionTreeResponse is the workspace's sidebar. The Rust host lists open
+// and closed sessions together in open, newest created first, as far as a page,
+// shown_rows, shown_floor, the pinned ids, the oldest session that is not closed
+// and the oldest one closed by a failure (vendor_exit, actor_failure) in the last
+// 7 days reach; a filter lists every match. closed, closed_count and
+// closed_remaining are the closed fold of the Go host. sequence is the
+// vendor-sessions topic sequence and interaction_sequence the interaction topic
+// sequence, each read before its data, as in ListSessions and ListPending. A
+// client reads the tree again on any of three triggers: a vendor-sessions event
+// after sequence, an interaction event after interaction_sequence, and a
+// vendor_session.activity live event (it does not bump either sequence and is
+// what changes "N in background"). The age in status_line is computed when the
+// call is made, so a client that shows the tree also reads it again on a timer of
+// at most 60 seconds.
 type ListSessionTreeResponse struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Open   []*SessionTreeNode     `protobuf:"bytes,1,rep,name=open,proto3" json:"open,omitempty"`
@@ -2712,8 +2738,14 @@ type ListSessionTreeResponse struct {
 	ClosedRemaining     uint32 `protobuf:"varint,4,opt,name=closed_remaining,json=closedRemaining,proto3" json:"closed_remaining,omitempty"`
 	Sequence            uint64 `protobuf:"varint,5,opt,name=sequence,proto3" json:"sequence,omitempty"`
 	InteractionSequence uint64 `protobuf:"varint,6,opt,name=interaction_sequence,json=interactionSequence,proto3" json:"interaction_sequence,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// remaining counts the sessions older than the last one listed. Rust host.
+	Remaining uint32 `protobuf:"varint,7,opt,name=remaining,proto3" json:"remaining,omitempty"`
+	// shown_floor marks how far down the list reaches; a client sends it back.
+	// Floors compare as strings, the older the less, and the answer's is never
+	// above the one that was sent. Empty while filtering. Rust host.
+	ShownFloor    string `protobuf:"bytes,8,opt,name=shown_floor,json=shownFloor,proto3" json:"shown_floor,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListSessionTreeResponse) Reset() {
@@ -2786,6 +2818,20 @@ func (x *ListSessionTreeResponse) GetInteractionSequence() uint64 {
 		return x.InteractionSequence
 	}
 	return 0
+}
+
+func (x *ListSessionTreeResponse) GetRemaining() uint32 {
+	if x != nil {
+		return x.Remaining
+	}
+	return 0
+}
+
+func (x *ListSessionTreeResponse) GetShownFloor() string {
+	if x != nil {
+		return x.ShownFloor
+	}
+	return ""
 }
 
 type ListCommandsRequest struct {
@@ -5140,7 +5186,7 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\fmember_count\x18\b \x01(\rR\vmemberCount\x12=\n" +
 	"\bcombined\x18\t \x01(\x0e2!.fugue.vendors.v1.SessionRowStateR\bcombined\x12#\n" +
 	"\rsession_count\x18\n" +
-	" \x01(\rR\fsessionCount\"\x93\x02\n" +
+	" \x01(\rR\fsessionCount\"\xd3\x02\n" +
 	"\x16ListSessionTreeRequest\x12!\n" +
 	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x14\n" +
 	"\x05query\x18\x02 \x01(\tR\x05query\x12\x1c\n" +
@@ -5148,14 +5194,21 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x12pinned_session_ids\x18\x04 \x03(\tR\x10pinnedSessionIds\x12(\n" +
 	"\x10seen_session_ids\x18\x05 \x03(\tR\x0eseenSessionIds\x12'\n" +
 	"\x0fclosed_expanded\x18\x06 \x01(\bR\x0eclosedExpanded\x12!\n" +
-	"\fclosed_pages\x18\a \x01(\rR\vclosedPages\"\xa3\x02\n" +
+	"\fclosed_pages\x18\a \x01(\rR\vclosedPages\x12\x1d\n" +
+	"\n" +
+	"shown_rows\x18\b \x01(\rR\tshownRows\x12\x1f\n" +
+	"\vshown_floor\x18\t \x01(\tR\n" +
+	"shownFloor\"\xe2\x02\n" +
 	"\x17ListSessionTreeResponse\x125\n" +
 	"\x04open\x18\x01 \x03(\v2!.fugue.vendors.v1.SessionTreeNodeR\x04open\x124\n" +
 	"\x06closed\x18\x02 \x03(\v2\x1c.fugue.vendors.v1.SessionRowR\x06closed\x12!\n" +
 	"\fclosed_count\x18\x03 \x01(\rR\vclosedCount\x12)\n" +
 	"\x10closed_remaining\x18\x04 \x01(\rR\x0fclosedRemaining\x12\x1a\n" +
 	"\bsequence\x18\x05 \x01(\x04R\bsequence\x121\n" +
-	"\x14interaction_sequence\x18\x06 \x01(\x04R\x13interactionSequence\"4\n" +
+	"\x14interaction_sequence\x18\x06 \x01(\x04R\x13interactionSequence\x12\x1c\n" +
+	"\tremaining\x18\a \x01(\rR\tremaining\x12\x1f\n" +
+	"\vshown_floor\x18\b \x01(\tR\n" +
+	"shownFloor\"4\n" +
 	"\x13ListCommandsRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\"E\n" +

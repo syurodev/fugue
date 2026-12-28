@@ -215,14 +215,15 @@ impl VendorStore {
         self.run(recover).await
     }
 
-    /// Records that the process tree of a closed session is now known to be gone.
+    /// Records that the process tree of a closed session is now known to be gone. A proof is no
+    /// activity: `updated_at`, which dates the close in the session list, stays.
     pub async fn prove_closed_stop(&self, session_id: &str) -> Result<(), Error> {
         let session = session_id.to_owned();
-        self.run(move |conn, context| {
+        self.run(move |conn, _| {
             conn.execute(
-                "UPDATE vendor_sessions SET stop_proof='proved',updated_at=?
+                "UPDATE vendor_sessions SET stop_proof='proved'
                  WHERE session_id=? AND state='closed' AND stop_proof='unknown'",
-                [context.now(), session],
+                [session],
             )
             .map_err(sql("prove the stop"))?;
             Ok(())

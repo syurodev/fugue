@@ -48,7 +48,7 @@ const SLIDE: f32 = 8.0;
 /// The session a row is of, as the tree holds it.
 fn session_of(store: &SessionStore, id: &str) -> Option<TreeRow> {
     store.tree().rows().iter().find_map(|row| match &row.kind {
-        RowKind::Lead { session, .. } | RowKind::Member(session) | RowKind::Session(session) | RowKind::Closed(session) => {
+        RowKind::Lead { session, .. } | RowKind::Member(session) | RowKind::Session(session) => {
             (session.session_id == id).then(|| session.clone())
         }
         _ => None,

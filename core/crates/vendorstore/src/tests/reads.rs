@@ -154,8 +154,12 @@ async fn recovery_detaches_and_reports_the_processes() {
     assert_eq!(found, [("closed", 0, true), ("running", 41, false)]);
     assert_eq!(fixture.vendor.snapshot("running").await.unwrap().state, "detached");
     assert_eq!(fixture.vendor.last_turn_outcome("running").await.unwrap(), "unknown");
+    // A later start proves the stop: the close keeps its time.
+    let closed_at = fixture.vendor.snapshot("closed").await.unwrap().updated_at;
+    fixture.clock.advance(Duration::from_secs(8 * 86400));
     fixture.vendor.prove_closed_stop("closed").await.unwrap();
-    assert_eq!(fixture.vendor.snapshot("closed").await.unwrap().stop_proof, "proved");
+    let proved = fixture.vendor.snapshot("closed").await.unwrap();
+    assert_eq!((proved.stop_proof.as_str(), proved.updated_at), ("proved", closed_at));
     // Only a resume reopens a closed session.
     let refused = fixture.vendor.append("closed", 2, plain()).await.unwrap_err();
     assert_eq!(refusal_of(&refused), Some(Refusal::SessionClosed));

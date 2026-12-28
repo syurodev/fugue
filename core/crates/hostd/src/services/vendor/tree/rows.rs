@@ -37,10 +37,22 @@ impl Status {
     }
 }
 
-/// A row and what the filter and the fold read of it.
+/// A row and what the filter and the pages read of it.
 pub(super) struct Row {
     pub(super) wire: pb::SessionRow,
     pub(super) status: Status,
+    /// Closed by a failure of the vendor or the actor within [`FAILURE_HELD`].
+    pub(super) failed_lately: bool,
+    /// The place of the row in the order, as [`cursor`] writes it.
+    pub(super) cursor: String,
+}
+
+/// A session's place among all sessions as a string that sorts the same way, the older the less: the
+/// time of its creation in a fixed width, then its id. A session with no usable time is the oldest.
+fn cursor(created: Option<jiff::Timestamp>, session_id: &str) -> String {
+    // One above the nanoseconds since 1970, so that no time is less than every time.
+    let at = created.map_or(0, |at| u128::try_from(at.as_nanosecond()).unwrap_or_default() + 1);
+    format!("{at:039}/{session_id}")
 }
 
 fn waiting_detail(reason: &str) -> &str {
@@ -72,10 +84,15 @@ fn status(view: &View, pending: u32) -> (Status, String) {
     }
 }
 
-/// A close the user should look at: the vendor or the actor failed, or the session cannot resume
-/// and the host says why. The other closes are quiet.
+/// The vendor or the actor failed.
+fn failed(view: &View) -> bool {
+    matches!(view.close_reason.as_str(), "vendor_exit" | "actor_failure")
+}
+
+/// A close the user should look at: a failure, or the session cannot resume and the host says why.
+/// The other closes are quiet.
 fn closed_by_error(view: &View) -> bool {
-    matches!(view.close_reason.as_str(), "vendor_exit" | "actor_failure") || (!view.resumable && !view.resume_block.is_empty())
+    failed(view) || (!view.resumable && !view.resume_block.is_empty())
 }
 
 /// The vendor's title as plain text; with none yet, the vendor and the root it runs in.
@@ -139,13 +156,19 @@ fn row_state(status: Status, closed: bool, by_error: bool) -> pb::SessionRowStat
     }
 }
 
-fn row(view: View, pending: u32, now: jiff::Timestamp) -> Row {
+/// How long a failure holds its row in the list, opened or not; after that it pages like any closed session.
+const FAILURE_HELD: Duration = Duration::from_secs(7 * 86400);
+
+fn row(view: View, pending: u32, now: jiff::Timestamp, cursor: String) -> Row {
     let (status, detail) = status(&view, pending);
     let closed = view.state == "closed";
     let by_error = closed && closed_by_error(&view);
     let updated = view.updated_at.parse::<jiff::Timestamp>().ok();
     // A time ahead of the clock is "now".
-    let since = updated.map(|at| age(Duration::try_from(now.duration_since(at)).unwrap_or_default()));
+    let idle = updated.map(|at| Duration::try_from(now.duration_since(at)).unwrap_or_default());
+    // No close time is stored: it is the time the status line shows.
+    let failed_lately = closed && failed(&view) && idle.is_some_and(|idle| idle <= FAILURE_HELD);
+    let since = idle.map(age);
     let wire = pb::SessionRow {
         title: title(&view),
         vendor: view.proto().vendor,
@@ -164,7 +187,7 @@ fn row(view: View, pending: u32, now: jiff::Timestamp) -> Row {
         worktree_path: view.worktree_path,
         ..Default::default()
     };
-    Row { wire, status }
+    Row { wire, status, failed_lately, cursor }
 }
 
 /// Puts on the row what stands for the pull requests its session created (FUG-685).
@@ -186,17 +209,18 @@ pub(crate) fn pull_state_wire(state: &str) -> pb::SessionPullState {
 }
 
 /// The rows newest created first, the session id telling apart those of one moment, so a session
-/// keeps its place whatever it does (FUG-685; the Go host orders by activity). One with no usable
-/// time sorts last.
-pub(super) fn rows(mut views: Vec<View>, pending: &HashMap<String, u32>, now: jiff::Timestamp) -> Vec<Row> {
+/// keeps its place whatever it does (FUG-685, FUG-690; the Go host orders by activity). One with no
+/// usable time sorts last.
+pub(super) fn rows(views: Vec<View>, pending: &HashMap<String, u32>, now: jiff::Timestamp) -> Vec<Row> {
     // Parsed, not compared as text: a time with no fraction would sort after one with it.
-    // `None` is the least, so the reverse order puts it last.
-    views.sort_by_cached_key(|view| std::cmp::Reverse((view.created_at.parse::<jiff::Timestamp>().ok(), view.session_id.clone())));
-    views
+    let mut placed: Vec<(String, View)> =
+        views.into_iter().map(|view| (cursor(view.created_at.parse().ok(), &view.session_id), view)).collect();
+    placed.sort_by(|a, b| b.0.cmp(&a.0));
+    placed
         .into_iter()
-        .map(|view| {
+        .map(|(cursor, view)| {
             let waiting = pending.get(&view.session_id).copied().unwrap_or_default();
-            row(view, waiting, now)
+            row(view, waiting, now, cursor)
         })
         .collect()
 }

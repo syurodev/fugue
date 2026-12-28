@@ -9,7 +9,7 @@ use std::f32::consts::PI;
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{div, Animation, AnimationExt as _, AnyElement, Div, ElementId, Hsla};
+use gpui::{div, Animation, AnimationExt as _, AnyElement, Context, Div, ElementId, FocusHandle, Hsla, Window};
 
 use crate::px;
 
@@ -76,6 +76,23 @@ pub fn activity_dots(id: impl Into<ElementId>, color: Hsla, moving: bool) -> Any
     } else {
         draw(room, 0.0).into_any_element()
     }
+}
+
+/// Runs `then` once, after the frame being built is laid out: for what needs a size gpui knows only then. It runs only
+/// if `focus` is still held in an active window by then. `then` gets no window, so it cannot ask for another frame:
+/// nothing moves, and reduced motion has nothing to stop.
+pub fn after_layout<V: 'static>(
+    window: &mut Window,
+    cx: &mut Context<V>,
+    focus: &FocusHandle,
+    then: impl FnOnce(&mut V, &mut Context<V>) + 'static,
+) {
+    let focus = focus.clone();
+    cx.on_next_frame(window, move |this, window, cx| {
+        if window.is_window_active() && focus.is_focused(window) {
+            then(this, cx);
+        }
+    });
 }
 
 #[cfg(test)]

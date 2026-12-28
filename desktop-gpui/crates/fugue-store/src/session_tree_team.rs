@@ -27,10 +27,11 @@ fn lead_in<'a>(nodes: &'a [TreeNode], session_id: &str) -> Option<&'a TreeNode> 
 mod tests {
     use crate::session_tree_model::tests::{tree, ws};
     use crate::session_tree_model::TreeState;
+    use fugue_hostlink::SessionTree;
 
     #[test]
     fn a_folded_team_still_has_its_members_and_only_a_lead_has_a_team() {
-        let mut state = TreeState::offline(vec![(ws("w", "demo"), tree())]);
+        let mut state = TreeState::offline(vec![(ws("w", "demo"), SessionTree { remaining: 0, ..tree() })]);
         state.toggle_fold("w/l:lead");
         assert!(state.rows().iter().all(|row| row.session_id() != Some("m1")), "the fold hides the members");
         assert_eq!(state.team_of("lead").map(|team| team.children.len()), Some(2));

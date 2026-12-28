@@ -1,9 +1,9 @@
 //! The sidebar tree's state and every transition on it (FUG-406). It holds no GPUI and makes no call: each
 //! transition returns the reads the store must send, so every rule is a plain test.
 //!
-//! The host orders, folds, pages and filters (`ListSessionTree`); this state keeps what the host does not:
-//! the selection by session id, which rows the user folded, the closed fold's open flag and page count (sent
-//! with every read), the typed filter and the keyboard cursor.
+//! The host orders, pages and filters (`ListSessionTree`); this state keeps what the host does not:
+//! the selection by session id, which rows the user folded, how far down each list reaches (sent with every
+//! read), the typed filter and the keyboard cursor.
 //!
 //! Reads are coalesced and settled. A signal (a topic fired, the filter changed, the age timer) starts a round
 //! when nothing is in flight: one tree read per known workspace, preceded by the workspace list only when the
@@ -15,15 +15,12 @@
 //! applied for the same target, so a slow answer never overwrites a newer one.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use fugue_hostlink::{RpcFailure, SessionTree, TreeRequest, Workspace};
 
 use crate::session_tree_rows::Row;
-
-/// How many opened session ids the client reports as seen (the host's limit for the list).
-pub(crate) const SEEN_CAP: usize = 256;
 
 /// What a signal says may have moved: the trees only, or the workspace list as well.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,7 +36,7 @@ pub enum Read {
     Tree(TreeRequest),
 }
 
-/// One workspace: its name, its last tree and its fold and paging state.
+/// One workspace: its name and its last tree.
 #[derive(Clone, Debug)]
 pub struct WorkspaceTree {
     pub id: String,
@@ -50,15 +47,11 @@ pub struct WorkspaceTree {
     pub(crate) seq: u64,
     /// The newest answer was a failure: the tree on screen may be out of date.
     pub stale: bool,
-    /// The closed fold is open; sent to the host, which then lists closed sessions.
-    pub closed_open: bool,
-    /// How many pages of closed sessions the open fold shows (at least 1, ten per page).
-    pub pages: u32,
 }
 
 impl WorkspaceTree {
     fn new(id: String, name: String) -> Self {
-        Self { id, name, tree: None, seq: 0, stale: false, closed_open: false, pages: 1 }
+        Self { id, name, tree: None, seq: 0, stale: false }
     }
 }
 
@@ -76,7 +69,8 @@ pub struct TreeState {
     pub(crate) selected: Option<String>,
     /// The sessions shown in slots (`session_tree_shown.rs`).
     pub(crate) shown: crate::session_tree_shown::Shown,
-    pub(crate) seen: Vec<String>,
+    /// How far down each workspace's list reaches. It outlives a lost host.
+    pub(crate) reach: HashMap<String, crate::session_tree_reach::Reach>,
     /// Row keys the user folded; absent means open.
     pub(crate) collapsed: HashSet<String>,
     pub(crate) presses: crate::presses::Presses,
@@ -84,6 +78,10 @@ pub struct TreeState {
     pub(crate) query: String,
     /// The row the keyboard stands on, by key, so a read does not move it.
     pub(crate) cursor: Option<String>,
+    /// Enter was pressed on "Show more" and the cursor waits for the rows it brings (`session_tree_reach.rs`).
+    pub(crate) follow: Option<crate::session_tree_reach::Follow>,
+    /// Moves when the cursor is put somewhere the view has to scroll to.
+    pub(crate) moved: u64,
     /// Reads sent and not yet answered.
     pub(crate) pending: usize,
     /// A signal came while reads were in flight or settling; `dirty_workspaces` if it asked for the list too.
@@ -125,6 +123,7 @@ impl TreeState {
         self.pending = 0;
         self.dirty = false;
         self.dirty_workspaces = false;
+        self.follow = None;
         self.touch();
     }
 
@@ -239,21 +238,23 @@ impl TreeState {
         self.dirty_workspaces = false;
         self.settling = false;
         self.settling_requested = false;
+        // The rows "Show more" asked for before the drop may never come.
+        self.follow = None;
     }
 
-    /// The request for one workspace, from the filter, the selection and the workspace's fold.
+    /// The request for one workspace, from the filter, the selection and how far its list reaches.
     fn request(&self, ws: &WorkspaceTree) -> TreeRequest {
         let filtering = !self.query.is_empty();
         // A filter that names the workspace lists all of its sessions: the host takes an empty query with filtering on.
         let names_it = filtering && ws.name.to_lowercase().contains(&self.query.to_lowercase());
+        let reach = self.reach_of(&ws.id);
         TreeRequest {
             workspace_id: ws.id.clone(),
             query: if names_it { String::new() } else { self.query.clone() },
             filtering,
             pinned: self.pinned(),
-            seen: self.seen.clone(),
-            closed_expanded: ws.closed_open,
-            closed_pages: ws.pages,
+            shown_rows: reach.rows,
+            shown_floor: reach.floor,
         }
     }
 
@@ -298,31 +299,50 @@ impl TreeState {
         out
     }
 
-    /// One workspace's tree answered. Dropped when it is not newer than what is applied for that workspace.
+    /// One workspace's tree answered. Dropped when it is not newer than what is applied for that workspace; read
+    /// again when it was asked before the list grew (`session_tree_reach.rs`).
     pub fn on_tree(&mut self, seq: u64, workspace_id: &str, result: Result<SessionTree, RpcFailure>) -> Vec<Read> {
-        if let Some(ws) = self.workspaces.iter_mut().find(|w| w.id == workspace_id).filter(|w| seq > w.seq) {
-            ws.seq = seq;
-            // A failed read leaves the last tree on screen, marked stale; the next signal reads again.
-            match result {
-                Ok(tree) => {
-                    ws.stale = false;
-                    let live = live_keys(workspace_id, &tree);
-                    ws.tree = Some(tree);
-                    let prefix = format!("{workspace_id}/");
-                    // A fold of a node the host no longer lists is forgotten, so the set cannot grow without bound.
-                    self.collapsed.retain(|k| !k.starts_with(&prefix) || live.contains(k));
+        let mut out = Vec::new();
+        if self.workspaces.iter().any(|w| w.id == workspace_id && seq > w.seq) {
+            let short = matches!(&result, Ok(tree) if !self.reached(workspace_id, &tree.shown_floor));
+            if let Some(ws) = self.workspaces.iter_mut().find(|w| w.id == workspace_id) {
+                ws.seq = seq;
+                // A failed read leaves the last tree on screen, marked stale; the next signal reads again.
+                match result {
+                    Ok(_) if short => {}
+                    Ok(tree) => {
+                        ws.stale = false;
+                        let live = live_keys(workspace_id, &tree);
+                        ws.tree = Some(tree);
+                        let prefix = format!("{workspace_id}/");
+                        // A fold of a node the host no longer lists is forgotten, so the set cannot grow without bound.
+                        self.collapsed.retain(|k| !k.starts_with(&prefix) || live.contains(k));
+                    }
+                    Err(_) => {
+                        ws.stale = true;
+                        // The rows "Show more" asked for did not come: a much later read must not move the cursor.
+                        self.follow.take_if(|follow| follow.workspace_id == workspace_id);
+                    }
                 }
-                Err(_) => ws.stale = true,
+            }
+            if short {
+                self.read_workspace(workspace_id, &mut out);
             }
             self.touch();
+            self.follow_more();
         }
         self.finish_one();
-        Vec::new()
+        out
     }
 
-    /// The first session the sidebar lists, for the app to open on.
+    /// The session the app opens on: the first listed one that is not closed. A closed one is taken only when no
+    /// workspace is waited for any more, since a later answer may list one that is not.
     pub fn first_session(&self) -> Option<String> {
-        self.rows().iter().find_map(|row| row.session_id().map(str::to_owned))
+        let rows = self.rows();
+        let open = rows.iter().find(|row| !row.kind.closed() && row.session_id().is_some());
+        let answered = self.workspaces.iter().all(|ws| ws.tree.is_some() || ws.stale);
+        let any = || rows.iter().find(|row| row.session_id().is_some()).filter(|_| answered);
+        open.or_else(any).and_then(|row| row.session_id().map(str::to_owned))
     }
 
     /// The filter text changed. A change is a signal, so typing coalesces into the round already running.
@@ -332,32 +352,10 @@ impl TreeState {
             return Vec::new();
         }
         self.query = text.to_owned();
+        self.follow = None;
         self.touch();
         // A filter changes what each tree holds, not which workspaces exist.
         self.signal(Signal::Trees)
-    }
-
-    /// Opens or closes a workspace's closed fold. The fold lives on the host side of the call, so it is read.
-    pub fn toggle_closed(&mut self, workspace_id: &str) -> Vec<Read> {
-        let mut out = Vec::new();
-        if let Some(ws) = self.workspaces.iter_mut().find(|w| w.id == workspace_id) {
-            ws.closed_open = !ws.closed_open;
-            ws.pages = 1;
-            self.touch();
-            self.read_workspace(workspace_id, &mut out);
-        }
-        out
-    }
-
-    /// "Show more": one more page of closed sessions.
-    pub fn show_more(&mut self, workspace_id: &str) -> Vec<Read> {
-        let mut out = Vec::new();
-        if let Some(ws) = self.workspaces.iter_mut().find(|w| w.id == workspace_id) {
-            ws.pages = ws.pages.saturating_add(1);
-            self.touch();
-            self.read_workspace(workspace_id, &mut out);
-        }
-        out
     }
 
     /// Folds or unfolds a row (a workspace or a team lead). Client state only: nothing is read.

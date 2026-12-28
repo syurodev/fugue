@@ -23,7 +23,7 @@ fn quick_entries_list_workspaces_first_then_every_session_in_tree_order() {
     assert_eq!(
         session_ids(&entries),
         ["lead", "m1", "m2", "lone", "c1", "c2"],
-        "open sessions in tree order, then the closed ones the tree holds"
+        "the listed sessions in the tree's order, closed ones among them"
     );
 }
 
@@ -34,7 +34,7 @@ fn a_session_entry_carries_its_title_workspace_and_status_and_a_workspace_its_se
     assert_eq!(lone.map(|e| (e.title.as_str(), e.workspace.as_str(), e.state)), Some(("title lone", "Alpha", Some(RowState::Ready))));
     assert_eq!(lone.map(|e| e.status_line.as_str()), Some("ready"));
     let alpha = entries.iter().find(|e| e.target == QuickTarget::Workspace("w1".into()));
-    assert_eq!(alpha.map(|e| e.sessions), Some(16), "4 open, and the 12 closed the host counts though it listed 2");
+    assert_eq!(alpha.map(|e| e.sessions), Some(16), "the 6 listed and the 10 the host counts behind Show more");
 }
 
 #[test]

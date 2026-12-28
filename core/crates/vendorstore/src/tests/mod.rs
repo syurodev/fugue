@@ -109,6 +109,7 @@ pub(crate) struct Fixture {
     pub(crate) vendor: Arc<VendorStore>,
     pub(crate) store: Arc<Store>,
     pub(crate) vault: Vault,
+    pub(crate) clock: Arc<FakeClock>,
 }
 
 /// A store on `dir` with an unlocked vault.
@@ -125,8 +126,8 @@ pub(crate) async fn open(dir: &Path, config: Config) -> Fixture {
     let keyring = SqlKeyringStore::new(Arc::clone(&store));
     let vault = Vault::new(keyring, &Sequence::new("vault"), Arc::new(OsRandom), clock.clone()).unwrap();
     vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
-    let vendor = VendorStore::new(Arc::clone(&store), vault.clone(), clock, Arc::new(OsRandom), config).unwrap();
-    Fixture { vendor: Arc::new(vendor), store, vault }
+    let vendor = VendorStore::new(Arc::clone(&store), vault.clone(), clock.clone(), Arc::new(OsRandom), config).unwrap();
+    Fixture { vendor: Arc::new(vendor), store, vault, clock }
 }
 
 pub(crate) async fn fixture(dir: &TempDir) -> Fixture {

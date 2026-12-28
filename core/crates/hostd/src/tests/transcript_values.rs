@@ -207,9 +207,13 @@ async fn what_streams_is_not_of_the_turn_a_late_decision_stands_in() {
         let event = StoreEvent { item: Some(item), ..StoreEvent::new("TranscriptItemRecorded") };
         at = host.service.store.append("s", at, event).await.unwrap();
     }
+    // A publisher shows the text from a task of its own: its delta says the row is there.
+    let mut deltas = host.service.hub.subscribe("transcript-delta:s", None).await.unwrap();
     host.service.stream_item("s", "draft", 0, ViewKind::Text, Kind::AssistantMessage, "a draft");
+    deltas.next().await.unwrap();
     let rows = host.service.rows(&rows_request()).await.unwrap();
-    assert!(holds(&rows, "a draft") && holds(&rows, "model-1"), "the older turn lost its footer");
+    assert!(holds(&rows, "a draft"), "the live item is not a row");
+    assert!(holds(&rows, "model-1"), "the older turn lost its footer");
     // A window that holds nothing of the decision's turn but the decision.
     let item = |turn: &str, kind| RowItem { turn_id: turn.to_owned(), kind, ..RowItem::default() };
     let window = [item("u", Kind::UserMessage), item("t", Kind::Approval)];

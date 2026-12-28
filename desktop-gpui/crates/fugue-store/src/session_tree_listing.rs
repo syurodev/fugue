@@ -31,8 +31,7 @@ impl TreeState {
     pub fn find_session(&self, session_id: &str) -> Option<(&WorkspaceTree, &fugue_hostlink::TreeRow)> {
         self.workspaces.iter().find_map(|ws| {
             let tree = ws.tree.as_ref()?;
-            let in_open = tree.open.iter().find_map(|n| find_in_node(n, session_id));
-            in_open.or_else(|| tree.closed.iter().find(|r| r.session_id == session_id)).map(|row| (ws, row))
+            tree.open.iter().find_map(|n| find_in_node(n, session_id)).map(|row| (ws, row))
         })
     }
 }

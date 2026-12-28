@@ -6,7 +6,6 @@ use std::collections::HashSet;
 
 use crate::row_motion::{Fade, RowEnter};
 use crate::session_tree_model::TreeState;
-use crate::session_tree_rows::RowKind;
 use crate::transcript::now_ms;
 use fugue_hostlink::TreeNode;
 
@@ -34,6 +33,11 @@ impl Arrivals {
         }
         self.enter.quiet(quiet.iter().copied());
         self.enter.arrive_together(fresh.iter().copied(), now);
+    }
+
+    /// An item that fades no more, though it arrived a moment ago.
+    pub(crate) fn settle(&mut self, key: &str) {
+        self.enter.settle(key);
     }
 
     /// The list is gone: what it holds next is taken as it stands.
@@ -81,43 +85,49 @@ impl TreeArrivals {
         // The answers to a filter, and the first ones after it is cleared, move rows that were there before.
         let filtering = !tree.query().is_empty();
         let hush = std::mem::replace(&mut self.filtered, filtering) || filtering;
-        let (mut fresh, mut quiet) = (Vec::new(), Vec::new());
+        let (mut fresh, mut quiet, mut closed) = (Vec::new(), Vec::new(), Vec::new());
         let mut loaded = HashSet::new();
         for ws in tree.workspaces() {
             fresh.push(ws.id.clone());
             let Some(listing) = &ws.tree else { continue };
             loaded.insert(ws.id.clone());
-            let into = if self.loaded.contains(&ws.id) { &mut fresh } else { &mut quiet };
-            listing.open.iter().for_each(|node| identities(node, into));
-            quiet.extend(listing.closed.iter().map(|row| row.session_id.clone()));
+            let mut open = Vec::new();
+            // A closed session is history: one that "Show more" brings is known, and does not fade in.
+            listing.open.iter().for_each(|node| identities(node, &mut open, &mut closed));
+            if self.loaded.contains(&ws.id) {
+                fresh.append(&mut open);
+            } else {
+                quiet.append(&mut open);
+            }
         }
         if hush {
             quiet.append(&mut fresh);
         }
         self.loaded = loaded;
+        // One that closed while it faded in stops fading.
+        closed.iter().for_each(|id| self.arrivals.settle(id));
+        quiet.append(&mut closed);
         let fresh: Vec<&str> = fresh.iter().map(String::as_str).collect();
         let quiet: Vec<&str> = quiet.iter().map(String::as_str).collect();
         self.arrivals.observe_at(&fresh, &quiet, now);
     }
 
     #[cfg(test)]
-    pub(crate) fn fade_at(&self, identity: &str, kind: &RowKind, now: u64) -> bool {
-        !matches!(kind, RowKind::Closed(_)) && self.arrivals.enter_fade(identity, now).is_some()
+    pub(crate) fn fade_at(&self, identity: &str, now: u64) -> bool {
+        self.arrivals.enter_fade(identity, now).is_some()
     }
 
-    /// The fade of the row of this kind and identity, if it arrived a moment ago.
-    pub fn fade(&self, identity: &str, kind: &RowKind, reduced_motion: bool) -> Option<Fade> {
-        match kind {
-            RowKind::Closed(_) => None,
-            _ => self.arrivals.fade(identity, reduced_motion),
-        }
+    /// The fade of the row of this identity, if it arrived a moment ago.
+    pub fn fade(&self, identity: &str, reduced_motion: bool) -> Option<Fade> {
+        self.arrivals.fade(identity, reduced_motion)
     }
 }
 
-/// The identity of every row a node can draw, the same ones `Row::identity` gives.
-fn identities(node: &TreeNode, out: &mut Vec<String>) {
+/// The identity of every row a node can draw, the same ones `Row::identity` gives: the closed ones apart.
+fn identities(node: &TreeNode, open: &mut Vec<String>, closed: &mut Vec<String>) {
     if let Some(session) = &node.session {
-        out.push(session.session_id.clone());
+        let into = if session.closed { &mut *closed } else { &mut *open };
+        into.push(session.session_id.clone());
     }
-    node.children.iter().for_each(|child| identities(child, out));
+    node.children.iter().for_each(|child| identities(child, open, closed));
 }

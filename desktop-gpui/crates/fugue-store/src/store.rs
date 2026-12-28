@@ -335,8 +335,7 @@ impl SessionStore {
 
     /// A click on a row's chevron.
     pub fn tree_toggle(&mut self, key: &str, cx: &mut Context<Self>) {
-        let reads = self.tree.toggle_key(key);
-        self.reads(reads, cx);
+        self.tree.toggle_key(key);
         cx.notify();
     }
 
