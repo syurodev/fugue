@@ -63,6 +63,12 @@ impl RowsState {
     /// the state on every vault update, so a read on its way is not asked twice.
     pub fn vault(&mut self, locked: bool) -> Step {
         let mut step = Step::default();
+        // A first read the lock stopped is made now; nothing is held back to read again.
+        if self.pause_for_vault(locked) {
+            self.set_locked(false);
+            step.reads = self.pump();
+            return step;
+        }
         let rereading = matches!(self.inflight, Some((_, Kind::Held(_))));
         if locked {
             // What was asked before this lock would answer for another one.

@@ -34,12 +34,15 @@ async fn transcript_reads_are_ranges_in_order() {
     let vendor = &fixture.vendor;
     assert_eq!(ids(&vendor.transcript("s", 0, 2).await.unwrap()), ["three", "plan"]);
     assert_eq!(ids(&vendor.transcript("s", 5, 2).await.unwrap()), ["run", "one"]);
-    assert_eq!(ids(&vendor.transcript_after("s", 4, 2).await.unwrap()), ["two", "three"]);
-    assert_eq!(ids(&vendor.transcript_range("s", 4, 6, 10).await.unwrap()), ["one", "two"]);
-    assert_eq!(ids(&vendor.transcript_range("s", 6, 0, 10).await.unwrap()), ["three", "plan"]);
-    assert_eq!(vendor.turn_start("s", "t").await.unwrap(), Some(3));
-    assert_eq!(vendor.turn_start("s", "none").await.unwrap(), None);
-    assert_eq!(ids(&vendor.parent_candidates("s", vec!["task".into(), "one".into()]).await.unwrap()), ["run", "one"]);
+    let read = vendor.reading(|reads| {
+        let ranges = [reads.transcript_after("s", 4, 2)?, reads.transcript_range("s", 4, 6, 10)?, reads.transcript_range("s", 6, 0, 10)?];
+        let starts = (reads.turn_start("s", "t")?, reads.turn_start("s", "none")?);
+        Ok((ranges, starts, reads.parent_candidates("s", &["task".into(), "one".into()])?))
+    });
+    let ([after, bounded, open], starts, parents) = read.await.unwrap();
+    assert_eq!([ids(&after), ids(&bounded), ids(&open)], [["two", "three"], ["one", "two"], ["three", "plan"]]);
+    assert_eq!(starts, (Some(3), None));
+    assert_eq!(ids(&parents), ["run", "one"]);
     assert_eq!(ids(&vendor.subagent_items("s", 5).await.unwrap()), ["run"]);
     assert_eq!(ids(&vendor.subagent_related("s", 3).await.unwrap()), ["one", "two", "three"]);
     let page = vendor.subagent_run("s", "run", 0, 2).await.unwrap().unwrap();
@@ -55,10 +58,10 @@ async fn transcript_reads_are_ranges_in_order() {
     for refused in [
         vendor.transcript("s", 0, 0).await.map(drop),
         vendor.transcript("s", 0, 1001).await.map(drop),
-        vendor.transcript_after("s", -1, 1).await.map(drop),
-        vendor.transcript_range("s", 0, 0, 5001).await.map(drop),
+        vendor.reading(|reads| reads.transcript_after("s", -1, 1)).await.map(drop),
+        vendor.reading(|reads| reads.transcript_range("s", 0, 0, 5001)).await.map(drop),
         vendor.events_since("s", 0, 1001).await.map(drop),
-        vendor.parent_candidates("s", vec![String::new(); 6001]).await.map(drop),
+        vendor.reading(|reads| reads.parent_candidates("s", &vec![String::new(); 6001])).await.map(drop),
         vendor.subagent_related("s", 50_001).await.map(drop),
         vendor.subagent_items("s", 0).await.map(drop),
         vendor.session_changes_since(0, 0).await.map(drop),

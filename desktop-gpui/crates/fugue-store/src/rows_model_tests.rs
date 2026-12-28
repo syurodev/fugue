@@ -330,7 +330,8 @@ fn a_message_text_is_read_once_per_revision_and_never_for_an_item_with_no_sequen
 fn a_failed_first_window_is_a_failure_and_a_later_event_reads_again() {
     let mut s = RowsState::default();
     let first = s.select(Some("s".into()));
-    let step = s.on_window("s", tag(&first.reads), Err(RpcFailure { code: "unavailable".into() }));
+    // An error the first read is not repeated for.
+    let step = s.on_window("s", tag(&first.reads), Err(RpcFailure { code: "internal".into() }));
     assert_eq!(s.phase(), Phase::Failed);
     assert!(step.reads.is_empty());
     let retry = s.on_live("s", Live::Resync);

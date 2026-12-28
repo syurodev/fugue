@@ -45,6 +45,7 @@ mod steer;
 mod topic;
 mod tree;
 mod view;
+mod viewing;
 mod waiting;
 
 /// `text` as `mask` leaves it, or nothing when the vault was not unlocked all along: under a lock
@@ -315,32 +316,6 @@ impl VendorSessions {
         }
     }
 
-    /// A stored session with what the host knows about it now.
-    async fn listed(&self, info: &Record) -> View {
-        let mut view = View::of(info);
-        // Masked like every text that leaves the host: a value may be protected after the title
-        // was stored. Without the protected values there is no title.
-        if let Some(title) = self.transcripts.records().session_title(info).await {
-            view.title = self.released(title.reveal()).await;
-        }
-        view.model = self.released(&view.model).await;
-        view.branch = self.released(&view.branch).await;
-        view.worktree_path = self.released(&view.worktree_path).await;
-        let block = self.resume_block(info);
-        view.resumable = block.is_empty();
-        if start::stopped(&info.state) {
-            view.resume_block = block;
-            view.resume_only = view.resumable && self.stop_state(info) == StopState::Leftover;
-        }
-        let activity = self.activity.get(&info.id);
-        view.activity = activity.name;
-        view.activity_thinking_tokens = activity.thinking_tokens;
-        view.subagent_parent_item_id = activity.subagent_parent_item_id;
-        view.subagent_events = activity.subagent_events;
-        view.background_agents = activity.background_agents;
-        view
-    }
-
     /// Whether the run the binding was minted for is the installed, live one of its session: not
     /// one still starting, refused or followed by another.
     pub(crate) fn runs(&self, binding: &SessionBinding) -> bool {
@@ -358,21 +333,6 @@ impl VendorSessions {
         } else {
             ""
         }
-    }
-
-    /// The view an RPC answers with.
-    async fn enriched(&self, info: &Record) -> View {
-        let mut view = self.listed(info).await;
-        if start::stopped(&info.state) {
-            let outcome = self.transcripts.records().last_turn_outcome(&info.id).await;
-            view.last_turn_unknown = outcome.is_ok_and(|outcome| outcome == "unknown");
-        }
-        view
-    }
-
-    async fn view(&self, session: &str) -> Result<View, Failed> {
-        let info = self.transcripts.records().snapshot(session).await.map_err(|err| public(&err))?;
-        Ok(self.enriched(&info).await)
     }
 
     /// Every session and the sequence of the `vendor-sessions` topic the list reflects.

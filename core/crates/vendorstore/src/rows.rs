@@ -115,6 +115,29 @@ fn parents(conn: &Connection, session: &str, ids: &[String]) -> Result<Vec<Store
     Ok(sorted_unique(items(conn, PARENT_CANDIDATES, params![json_list(ids)?, session])?))
 }
 
+pub(crate) fn start_of_turn(conn: &Connection, session: &str, turn: &str) -> Result<Option<i64>, Error> {
+    conn.query_row("SELECT MIN(sequence) FROM vendor_transcript_items WHERE session_id=? AND turn_id=?", [session, turn], |row| row.get(0))
+        .map_err(sql("read the turn start"))
+}
+
+pub(crate) fn range(conn: &Connection, session: &str, from: i64, before: i64, limit: usize) -> Result<Vec<StoredItem>, Error> {
+    if from < 0 || before < 0 {
+        return Err(invalid("invalid page limit"));
+    }
+    let limit = page(limit, MAX_RANGE_ITEMS)? as i64;
+    match before {
+        0 => items(conn, NEWEST_FROM, params![session, limit, from]),
+        _ => items(conn, NEWEST_BETWEEN, params![session, limit, from, before]),
+    }
+}
+
+pub(crate) fn candidates(conn: &Connection, session: &str, ids: &[String]) -> Result<Vec<StoredItem>, Error> {
+    if ids.len() > MAX_PARENT_IDS {
+        return Err(invalid("too many ids"));
+    }
+    parents(conn, session, ids)
+}
+
 fn subagent_run(conn: &Connection, session: &str, run: &str, before: i64, limit: usize) -> Result<Option<SubagentRun>, Error> {
     let head = parents(conn, session, &[run.to_owned()])?;
     let Some(head) = head.into_iter().find(|item| item.id == run && item.kind == "subagent") else {
@@ -135,41 +158,6 @@ fn subagent_run(conn: &Connection, session: &str, run: &str, before: i64, limit:
 }
 
 impl VendorStore {
-    /// The lowest sequence of the turn's items; `None` when it has none.
-    pub async fn turn_start(&self, session_id: &str, turn_id: &str) -> Result<Option<i64>, Error> {
-        let (session, turn) = (session_id.to_owned(), turn_id.to_owned());
-        self.run(move |conn, _| {
-            conn.query_row("SELECT MIN(sequence) FROM vendor_transcript_items WHERE session_id=? AND turn_id=?", [session, turn], |row| {
-                row.get(0)
-            })
-            .map_err(sql("read the turn start"))
-        })
-        .await
-    }
-
-    /// The newest `limit` items from `from` and below `before` (zero: no upper bound), oldest first.
-    pub async fn transcript_range(&self, session_id: &str, from: i64, before: i64, limit: usize) -> Result<Vec<StoredItem>, Error> {
-        if from < 0 || before < 0 {
-            return Err(invalid("invalid page limit"));
-        }
-        let (session, limit) = (session_id.to_owned(), page(limit, MAX_RANGE_ITEMS)? as i64);
-        self.run(move |conn, _| match before {
-            0 => items(conn, NEWEST_FROM, params![session, limit, from]),
-            _ => items(conn, NEWEST_BETWEEN, params![session, limit, from, before]),
-        })
-        .await
-    }
-
-    /// The items with one of these ids and the subagent items with one of them as task id: the
-    /// possible parents of nested items. Metadata only, oldest first.
-    pub async fn parent_candidates(&self, session_id: &str, ids: Vec<String>) -> Result<Vec<StoredItem>, Error> {
-        if ids.len() > MAX_PARENT_IDS {
-            return Err(invalid("too many ids"));
-        }
-        let session = session_id.to_owned();
-        self.run(move |conn, _| parents(conn, &session, &ids)).await
-    }
-
     /// The newest `limit` of the subagent items and the items nested under a task id.
     pub async fn subagent_related(&self, session_id: &str, limit: usize) -> Result<Vec<StoredItem>, Error> {
         let (session, limit) = (session_id.to_owned(), page(limit, MAX_SUBAGENT_ITEMS)?);

@@ -127,7 +127,8 @@ fn a_failed_older_page_keeps_the_hosts_cursor_and_the_next_move_asks_again() {
 fn a_failed_first_window_is_read_again_by_retry() {
     let mut s = RowsState::default();
     let first = s.select(Some("s".into()));
-    s.on_window("s", tag(&first.reads), Err(failure()));
+    // An error the first read is not repeated for.
+    s.on_window("s", tag(&first.reads), Err(RpcFailure { code: "internal".into() }));
     assert_eq!(s.phase(), Phase::Failed);
     assert_eq!(rows_reads(&s.retry()), vec![RowsRequest::newest()]);
     assert_eq!(s.phase(), Phase::Loading);

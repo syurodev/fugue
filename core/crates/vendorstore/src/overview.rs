@@ -40,6 +40,16 @@ fn turns(conn: &Connection, session: &str, only_open: bool) -> Result<Vec<TurnSt
     rows.collect::<Result<_, _>>().map_err(&failed)
 }
 
+pub(crate) fn last_outcome(conn: &Connection, session: &str) -> Result<String, Error> {
+    let outcome = conn
+        .query_row("SELECT outcome FROM vendor_turns WHERE session_id=? ORDER BY created_at DESC,turn_id DESC LIMIT 1", [session], |row| {
+            row.get(0)
+        })
+        .optional()
+        .map_err(sql("read the last outcome"))?;
+    Ok(outcome.unwrap_or_default())
+}
+
 impl VendorStore {
     /// The session row, its open turns and its open items, all of one store sequence.
     pub async fn overview(&self, session_id: &str) -> Result<(Session, Vec<TurnState>, Vec<StoredItem>), Error> {
@@ -61,17 +71,6 @@ impl VendorStore {
     /// The outcome of the newest turn; empty while it is open or when there is none.
     pub async fn last_turn_outcome(&self, session_id: &str) -> Result<String, Error> {
         let session = session_id.to_owned();
-        self.run(move |conn, _| {
-            let outcome = conn
-                .query_row(
-                    "SELECT outcome FROM vendor_turns WHERE session_id=? ORDER BY created_at DESC,turn_id DESC LIMIT 1",
-                    [session],
-                    |row| row.get(0),
-                )
-                .optional()
-                .map_err(sql("read the last outcome"))?;
-            Ok(outcome.unwrap_or_default())
-        })
-        .await
+        self.run(move |conn, _| last_outcome(conn, &session)).await
     }
 }

@@ -7,6 +7,7 @@ mod guards;
 mod isolation;
 mod kept;
 mod moves;
+mod open_payloads;
 mod reads;
 mod safety;
 mod writer;

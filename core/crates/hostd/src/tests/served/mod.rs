@@ -16,6 +16,7 @@ use fugue_proto::generated::fugue::accounts::v1 as accountspb;
 use fugue_proto::generated::fugue::host::v1 as hostpb;
 use fugue_proto::generated::fugue::interaction::v1 as interactionpb;
 use fugue_proto::generated::fugue::secrets::v1 as secretspb;
+use fugue_proto::generated::fugue::transcript::v1 as transcriptpb;
 use fugue_proto::generated::fugue::vault::v1 as vaultpb;
 use fugue_rpc::{BoundUnixServer, CallError, ShutdownHandle, UnixChannel, UnixServerBuilder};
 use fugue_secretstore::SecretStore;
@@ -41,6 +42,7 @@ mod secrets_rpc;
 mod session_tools;
 mod shutdown;
 mod ssh_rpc;
+mod transcript_log;
 mod vault_rpc;
 mod workitems_links;
 mod workitems_rpc;
@@ -99,6 +101,8 @@ calls! {
     unlock(vaultpb::UnlockRequest) -> vaultpb::UnlockResponse = "/fugue.vault.v1.VaultService/Unlock";
     recover(vaultpb::UnlockWithRecoveryRequest) -> vaultpb::UnlockWithRecoveryResponse = "/fugue.vault.v1.VaultService/UnlockWithRecovery";
     lock(vaultpb::LockRequest) -> vaultpb::LockResponse = "/fugue.vault.v1.VaultService/Lock";
+    transcript_rows(transcriptpb::TranscriptRowsRequest) -> transcriptpb::TranscriptRowsResponse =
+        "/fugue.transcript.v1.TranscriptService/TranscriptRows";
     put_secret(secretspb::PutSecretRequest) -> secretspb::PutSecretResponse = "/fugue.secrets.v1.SecretService/PutSecret";
     list_secrets(secretspb::ListSecretsRequest) -> secretspb::ListSecretsResponse = "/fugue.secrets.v1.SecretService/ListSecrets";
     delete_secret(secretspb::DeleteSecretRequest) -> secretspb::DeleteSecretResponse = "/fugue.secrets.v1.SecretService/DeleteSecret";

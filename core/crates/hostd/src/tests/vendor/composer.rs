@@ -18,6 +18,7 @@ use super::super::composer::VendorChecks;
 use super::super::released_through;
 use super::*;
 use crate::services::accounts::Checked;
+use crate::services::transcript::tests::calls::behind_slow_commits;
 use crate::services::transcript::Masker;
 
 /// How long a composer read waits for the vendor.
@@ -282,5 +283,25 @@ async fn a_note_about_another_level_is_not_shown() {
     host.service.activity.set_effort_note(&session, "high", "about high".to_owned());
     let state = host.service.composer_state(&check, &session, None).await.unwrap();
     assert_eq!(state.effort_reset_note, "about high");
+    host.stop().await;
+}
+
+/// A composer read waits behind one commit of the running sessions, not one for each of its parts.
+#[tokio::test]
+async fn a_composer_read_is_one_store_call() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    host.report_handle(&session).await;
+    let title = "UPDATE vendor_sessions SET title_payload_id='none'";
+    host.data.store.call(move |conn| Ok(conn.execute(title, []).unwrap())).await.unwrap();
+    host.service.close_command("close-1", &session).await.unwrap();
+    let check = Check::default();
+    // The first read starts the listing, which is kept for the next.
+    host.service.composer_state(&check, &session, None).await.unwrap();
+    let read = host.service.composer_state(&check, &session, None);
+    let (state, waited) = behind_slow_commits(&host.data.store, read, |_| {}).await;
+    // Stopped, with a title: the row, the title and the last turn are all asked for.
+    assert!(state.unwrap().stopped);
+    assert_eq!(waited, 1);
     host.stop().await;
 }

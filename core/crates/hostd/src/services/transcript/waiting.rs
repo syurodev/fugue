@@ -3,9 +3,8 @@
 
 use std::sync::PoisonError;
 
-use fugue_platform::errcode::Error;
-use fugue_transcript::{turn_that_runs, RowItem, MESSAGE_WAITING};
-use fugue_vendorstore::{refusal_of, Refusal};
+use fugue_transcript::{turn_that_runs, RowItem};
+use fugue_vendorstore::StoredItem;
 
 use super::Transcripts;
 
@@ -17,35 +16,23 @@ impl Transcripts {
             *live.waiting.lock().unwrap_or_else(PoisonError::into_inner) = ids;
         }
     }
+}
 
-    pub(super) async fn draw_waiting(&self, session: &str, items: &mut Vec<RowItem>, at_tail: bool, locked: bool) -> Result<(), Error> {
-        let Some(live) = self.live_of(session) else { return Ok(()) };
-        let ids = live.waiting.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        // They are drawn as of the turn that runs, which need not be that of the last item.
-        let mut running: Option<String> = None;
-        for id in ids {
-            let stored = match self.store.stored_item(session, &id).await {
-                Ok(stored) if stored.metadata.status == MESSAGE_WAITING => stored,
-                Ok(_) => continue,
-                Err(err) if refusal_of(&err) == Some(Refusal::ItemNotFound) => continue,
-                Err(err) => return Err(err),
-            };
-            items.retain(|item| item.id != id);
-            if !at_tail {
-                continue;
-            }
-            for mut row in self.row_items(session, &[stored], locked).await? {
-                // Sequence 0, as what streams: a client drops it with the tail and takes it from the next answer.
-                row.sequence = 0;
-                if running.is_none() {
-                    running = turn_that_runs(items).map(str::to_owned);
-                }
-                if let Some(turn) = &running {
-                    row.turn_id.clone_from(turn);
-                }
-                items.push(row);
-            }
+/// Takes the `waiting` messages out of their stored places and draws `rows`, theirs, at the end; a
+/// window that does not reach the tail is given no rows.
+pub(super) fn draw_waiting(items: &mut Vec<RowItem>, waiting: &[StoredItem], rows: Vec<RowItem>) {
+    items.retain(|item| !waiting.iter().any(|message| message.id == item.id));
+    // They are drawn as of the turn that runs, which need not be that of the last item.
+    let mut running: Option<String> = None;
+    for mut row in rows {
+        // Sequence 0, as what streams: a client drops it with the tail and takes it from the next answer.
+        row.sequence = 0;
+        if running.is_none() {
+            running = turn_that_runs(items).map(str::to_owned);
         }
-        Ok(())
+        if let Some(turn) = &running {
+            row.turn_id.clone_from(turn);
+        }
+        items.push(row);
     }
 }

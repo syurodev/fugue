@@ -65,16 +65,21 @@ async fn reads_are_scoped_to_their_session() {
     assert_eq!(origins, [(1, ""), (2, ""), (3, ""), (4, ""), (5, ""), (6, ""), (7, "fugue"), (8, "fugue"), (9, "fugue"), (10, "fugue")]);
     assert_eq!(ids(&vendor.transcript("a", 0, 100).await.unwrap()), all);
     assert_eq!(ids(&vendor.transcript("a", 100, 100).await.unwrap()), all);
-    assert_eq!(ids(&vendor.transcript_after("a", 0, 100).await.unwrap()), all);
-    assert_eq!(ids(&vendor.transcript_range("a", 1, 0, 100).await.unwrap()), all);
-    assert_eq!(ids(&vendor.transcript_range("a", 1, 100, 100).await.unwrap()), all);
-    assert_eq!(vendor.turn_start("a", TURN).await.unwrap(), Some(8));
+    let ranges = vendor.reading(|reads| {
+        let after = reads.transcript_after("a", 0, 100)?;
+        let open = reads.transcript_range("a", 1, 0, 100)?;
+        let bounded = reads.transcript_range("a", 1, 100, 100)?;
+        Ok((after, open, bounded, reads.turn_start("a", TURN)?))
+    });
+    let (after, open, bounded, start) = ranges.await.unwrap();
+    assert_eq!([ids(&after), ids(&open), ids(&bounded)], [all, all, all]);
+    assert_eq!(start, Some(8));
     assert_eq!(ids(&[vendor.stored_item("a", "tool").await.unwrap()]), [TOOL]);
     let (plan, content) = vendor.read_item("a", "plan").await.unwrap();
     assert_eq!((ids(&[plan])[0], content.unwrap().reveal().as_slice()), (PLAN, b"a".as_slice()));
     let (plan, content) = vendor.latest_plan_item("a").await.unwrap().unwrap();
     assert_eq!((ids(&[plan])[0], content.unwrap().reveal().as_slice()), (PLAN, b"a".as_slice()));
-    let parents = vendor.parent_candidates("a", vec!["tool".into(), "task".into()]).await.unwrap();
+    let parents = vendor.reading(|reads| reads.parent_candidates("a", &["tool".into(), "task".into()])).await.unwrap();
     assert_eq!(ids(&parents), [TOOL, SUB]);
     assert_eq!(ids(&vendor.subagent_related("a", 100).await.unwrap()), [TOOL, SUB]);
     assert_eq!(ids(&vendor.subagent_run("a", "sub", 0, 100).await.unwrap().unwrap().items), [TOOL, SUB]);

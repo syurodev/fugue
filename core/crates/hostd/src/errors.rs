@@ -29,6 +29,15 @@ pub(crate) fn refusal(err: &(dyn StdError + 'static), mut detail: ErrorDetail) -
     RpcError::new(connect_code(code), message).with_proto_detail(ERROR_DETAIL_TYPE_NAME, &encode_message(&detail))
 }
 
+/// An id a client sent, as it may reach a log line: only in the shape the host gives ids.
+pub(crate) fn logged(name: &str, id: &str) -> String {
+    if fugue_platform::ids::is_uuid(id) {
+        format!(" {name}={id}")
+    } else {
+        String::new()
+    }
+}
+
 /// The transport code of a public code.
 #[rustfmt::skip]
 fn connect_code(code: Code) -> ErrorCode {

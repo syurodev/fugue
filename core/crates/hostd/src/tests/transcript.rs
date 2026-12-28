@@ -362,6 +362,8 @@ async fn a_lock_takes_the_text_back_from_queued_events() {
     host.stop().await;
 }
 
+#[path = "transcript_calls.rs"]
+pub(crate) mod calls;
 #[path = "transcript_lock.rs"]
 mod lock;
 
