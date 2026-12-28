@@ -122,7 +122,7 @@ pub fn headline_windows(windows: &[QuotaWindow]) -> Vec<&QuotaWindow> {
     }
 }
 
-/// The window nearest its limit that is not over; a rejected one before any other.
+/// The running window that matters most: a rejected one, then the most urgent tone, then the largest share.
 pub fn fullest(windows: &[QuotaWindow], now_ms: i64) -> Option<&QuotaWindow> {
     let rank = |w: &QuotaWindow| (w.status == QUOTA_STATUS_REJECTED, window_tone(w), clamp_unit(w.utilization));
     windows
