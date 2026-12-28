@@ -50,6 +50,14 @@ cut_end() {
   marker "$1"
   say '{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s","usage":{"input_tokens":5,"output_tokens":7}}'
 }
+# Send now during `/compact`: the CLI aborts the compaction and ends its command with a success result.
+compaction_cut() {
+  say '{"type":"system","subtype":"status","status":null,"compact_result":"failed","compact_error":"API Error: Request was aborted.","uuid":"s-failed","session_id":"s"}'
+  say '{"type":"assistant","uuid":"a-canceled","local_command_source":"<local-command-stdout>Compaction canceled.</local-command-stdout>","message":{"id":"m-canceled","role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"Compaction canceled."}]}}'
+  replay "$original" '{"type":"text","text":"<command-name>/compact</command-name>"}'
+  say '{"type":"result","subtype":"success","is_error":false,"result":"","num_turns":0,"session_id":"s","usage":{"input_tokens":0,"output_tokens":0}}'
+  lifecycle "$original" cancelled
+}
 # The CLI takes every waiting message into one reply. The first is replayed before either is started.
 follow() {
   lifecycle "$original" cancelled
@@ -194,6 +202,7 @@ while IFS= read -r line; do
         if [ "$scenario" = send-now-bash ] || [ "$scenario" = send-now-plain-bash ]; then
           say '{"type":"assistant","uuid":"a-bash","message":{"id":"m-bash","role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"sleep 30"}}]}}'
         fi
+        [ "$scenario" != send-now-compact ] || say '{"type":"system","subtype":"status","status":"compacting","uuid":"s-compacting","session_id":"s"}'
       elif [ -z "$first" ]; then
         first=$uuid
       else
@@ -263,6 +272,12 @@ while IFS= read -r line; do
   *'"send_now":true'*)
     case "$scenario" in
     send-now-nothing) ok '{"send_now":"nothing_waiting"}' ;;
+    send-now-compact)
+      ok '{"still_queued":["'"$first"'"],"send_now":"stopped"}'
+      compaction_cut
+      lifecycle "$first" started
+      replay "$first" '{"type":"text","text":"and this"}'
+      answered ;;
     send-now-unknown) ok '{"send_now":"later"}' ;;
     send-now-bare) ok ;;
     send-now-mute) ;;

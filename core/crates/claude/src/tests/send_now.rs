@@ -284,3 +284,24 @@ async fn a_request_the_host_no_longer_wants_is_never_written() {
     assert_eq!(written(&dir, "\"send_now\":true"), 0);
     shut(session, events).await;
 }
+
+/// Send now during `/compact`: the CLI aborts the compaction and ends its command with a success result before it
+/// takes the message. The turn goes on until the answer to it.
+#[tokio::test]
+async fn send_now_during_a_compaction_keeps_the_turn_for_the_waiting_message() {
+    let dir = Dir::new();
+    let (session, mut events, turn, token) = waiting(&dir, "send-now-compact").await;
+    assert_eq!(session.send_now(&turn, &token, yes()).await.unwrap(), SendNow::Stopped);
+    let (seen, end) = to_the_end(&mut events).await;
+    assert_eq!((end.turn_id.as_str(), end.outcome.as_str()), (turn.id.as_str(), "completed"));
+    assert!(records(&seen).all(|item| item.turn_id == turn.id), "{seen:?}");
+    let said: Vec<&Item> = records(&seen).filter(|item| item.kind == Kind::AssistantMessage).collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(matches!(&said[0].content, Some(Content::AssistantMessage(content)) if content.text == "on it"), "{said:?}");
+    let reports = taken(&seen);
+    assert!(!reports.is_empty() && reports.iter().all(|report| *report == (token.as_str(), Some(turn.id.as_str()))), "{reports:?}");
+    let row = seen.iter().flat_map(|o| &o.updates).rfind(|update| matches!(update.after.content, Some(Content::Notice(_))));
+    assert!(matches!(row.and_then(|update| update.after.content.as_ref()), Some(Content::Notice(c)) if c.text == "Compaction stopped."));
+    assert_eq!(session.running_turn(), None);
+    shut(session, events).await;
+}

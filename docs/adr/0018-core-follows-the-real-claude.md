@@ -64,7 +64,13 @@ trial unless it says otherwise.
   message cancelled unstarted reads "Not delivered" and keeps its text; one the CLI replayed is in its
   conversation and reads as sent. A message pressed after the Stop is not written at all. A CLI without the
   capability is stopped as before, and answers the waiting message afterwards. A call a killed foreground
-  subagent got no result for is stored as `unknown`. An aborted result closes an open compaction's row, also when the turn goes on.
+  subagent got no result for is stored as `unknown`. A Send now during `/compact` does not end in an aborted
+  result: the CLI reports the compaction as aborted, answers `Compaction canceled.` and ends the command with a
+  `success` result before it starts the waiting message. That report, after a Send now the CLI answered with
+  `stopped` and while a message is still awaited, stands for the aborted result, so the turn goes on. A `success`
+  result that raced with the press has no such report: the turn ends as completed, and the CLI answers the message
+  in a turn of its own. An aborted result closes an open compaction's row, also when the turn goes on (not seen
+  from the CLI without its report).
 - **`[Request interrupted by user for tool use]` is silent**, as the other echo of an interrupt. A replayed
   message in the same words is the user's own and is not dropped.
 - **The command menu has the CLI's commands before the first turn**, from the answer to `initialize`,

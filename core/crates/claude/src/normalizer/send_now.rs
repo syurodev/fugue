@@ -3,6 +3,9 @@
 //! result. The host's turn goes on through both: it can be stopped, locked and asked for a permission as before.
 //! A plain Stop ends in the same result, so only the mark kept here tells them apart.
 //!
+//! A `/compact` aborted for a waiting message ends in a `success` result instead: there the CLI's report that the
+//! compaction was aborted stands for the aborted result.
+//!
 //! A Stop with a message waiting cancels it. The CLI may have begun to take it by then, and ends that with a second
 //! aborted result: the turn ends with the last one, or when the CLI cancels the message it had not started.
 
@@ -23,6 +26,8 @@ const CUT_BEFORE: &str = "Not run: Claude stopped so your waiting message could 
 pub(super) struct Mark {
     /// The turn the CLI said it aborts, until that turn's next result.
     stopping: String,
+    /// Since the CLI said so, it reported this turn's compaction as aborted.
+    compaction_cut: bool,
     /// The turn the user asked to stop: nothing goes on in it.
     stop_asked: String,
     /// The turn that goes on for messages the CLI has not started yet.
@@ -53,12 +58,20 @@ impl Normalizer {
         let turn = self.current_turn();
         if stops && !self.stop_asked(&turn) {
             self.send_now.stopping = turn;
+            self.send_now.compaction_cut = false;
         }
     }
 
-    /// Whether the result of `turn` is the abort that was asked for. The mark holds for one result only.
+    /// The CLI reported the running compaction as aborted.
+    pub(super) fn compaction_aborted(&mut self) {
+        self.send_now.compaction_cut = !self.send_now.stopping.is_empty();
+    }
+
+    /// Whether the result of `turn` is the abort that was asked for. The mark holds for one result only. A result
+    /// that came on its own as the request was written is none, unless it is that of the aborted compaction.
     pub(super) fn aborted_for_send(&mut self, turn: &str, subtype: &str) -> bool {
-        std::mem::take(&mut self.send_now.stopping) == turn && subtype == ABORTED
+        let cut = std::mem::take(&mut self.send_now.compaction_cut);
+        std::mem::take(&mut self.send_now.stopping) == turn && (subtype == ABORTED || (cut && self.awaits(turn)))
     }
 
     /// Whether `turn` goes on after a result: after the abort asked for while a message waits to be taken into it,

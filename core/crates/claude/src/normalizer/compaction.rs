@@ -39,10 +39,13 @@ impl Normalizer {
             return Vec::new();
         }
         if result != "success" {
-            let reason = match crate::vendor_text::sanitize(self.redactor.as_ref(), error) {
-                // What the CLI says of a Stop.
-                said if said.contains("Request was aborted") => "Compaction stopped.".to_owned(),
-                said => said,
+            let said = crate::vendor_text::sanitize(self.redactor.as_ref(), error);
+            // What the CLI says of a Stop, and of Send now.
+            let reason = if said.contains("Request was aborted") {
+                self.compaction_aborted();
+                "Compaction stopped.".to_owned()
+            } else {
+                said
             };
             return self.failed_compaction(&reason);
         }

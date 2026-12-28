@@ -307,15 +307,58 @@ fn compaction_row(observation: &Observation) -> Option<(String, String)> {
     })
 }
 
-/// The abort asked for ends what was running, a compaction too: its row closes with the first result, the turn
-/// goes on.
+/// The CLI has not been seen to do this: an aborted result for a compaction it said nothing of. The row is closed
+/// with it all the same, and the turn goes on.
 #[test]
-fn the_aborted_result_closes_an_open_compaction_and_not_the_turn() {
+fn an_aborted_result_assumed_without_its_status_closes_the_compaction_and_not_the_turn() {
     let mut n = hurried();
     feed(&mut n, &status(Some("compacting"), json!({})));
     let seen = feed(&mut n, &json!({"type": "result", "subtype": "error_during_execution", "is_error": true}));
     assert!(seen.turn_end.is_none(), "{seen:?}");
     assert_eq!(compaction_row(&seen).map(|row| row.0).as_deref(), Some("compact_failed"));
+}
+
+fn success() -> Value {
+    json!({"type": "result", "subtype": "success", "is_error": false, "result": ""})
+}
+
+fn aborted_compaction() -> Value {
+    status(None, json!({"compact_result": "failed", "compact_error": "API Error: Request was aborted."}))
+}
+
+/// Stop after the success result that ended an aborted `/compact`: the message is still waiting and is cancelled.
+#[test]
+fn a_stop_after_send_now_ended_a_compaction_cancels_the_message_and_ends_the_turn_once() {
+    let mut n = super::normalizer();
+    n.begin_turn("turn-1");
+    feed(&mut n, &status(Some("compacting"), json!({})));
+    n.register_steer("turn-1", "steer-1");
+    feed(
+        &mut n,
+        &json!({"type": "control_response", "response": {"subtype": "success", "request_id": "req-send-now-1",
+        "response": {"send_now": "stopped"}}}),
+    );
+    feed(&mut n, &aborted_compaction());
+    assert!(feed(&mut n, &success()).turn_end.is_none());
+    assert!(n.note_stop("turn-1", true));
+    let seen = feed(&mut n, &json!({"type": "command_lifecycle", "command_uuid": "steer-1", "state": "cancelled"}));
+    let end = seen.turn_end.map(|end| (end.turn_id, end.outcome));
+    assert_eq!(end, Some(("turn-1".to_owned(), "interrupted".to_owned())));
+}
+
+/// A `success` that raced with the press ends the turn: nothing was aborted. So does the `success` of a compaction
+/// that succeeded, or that failed for a reason of its own.
+#[test]
+fn a_success_that_raced_with_send_now_ends_the_turn() {
+    for ended in [None, Some(json!({"compact_result": "success"})), Some(json!({"compact_result": "failed", "compact_error": "no room"}))] {
+        let mut n = hurried();
+        if let Some(how) = &ended {
+            feed(&mut n, &status(Some("compacting"), json!({})));
+            feed(&mut n, &status(None, how.clone()));
+        }
+        let end = feed(&mut n, &success()).turn_end.map(|end| end.outcome);
+        assert_eq!(end.as_deref(), Some("completed"), "{ended:?}");
+    }
 }
 
 /// A Stop of `/compact` with a message waiting, in the order of the trial: the message is cancelled, the compaction
