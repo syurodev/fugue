@@ -13,7 +13,7 @@ use gpui::{canvas, div, App, Context, Entity, FocusHandle, Focusable as _, IntoE
 use gpui_component::input::{InputEvent, TextareaState};
 use gpui_component::v_flex;
 
-use fugue_store::{AccountsStore, ComposerAction, ComposerEvent, ComposerStore, ComposerTarget, Transcript};
+use fugue_store::{AccountsStore, ComposerAction, ComposerEvent, ComposerLibrary, ComposerStore, ComposerTarget, Transcript};
 use ui_kit::{
     px, textarea, ControlSize, Retained, Tokens, COMPOSER_BELOW_H, COMPOSER_DOCK_PAD, COMPOSER_MAX_W, COMPOSER_PAD, GUTTER, RADIUS_COMPOSER,
 };
@@ -41,7 +41,7 @@ pub struct Composer {
     /// which belongs to no transcript.
     pub(crate) transcript: Option<Entity<Transcript>>,
     /// The key of the target the input holds the text of.
-    shown: Option<String>,
+    pub(crate) shown: Option<String>,
     pub(crate) panels: Panels,
     /// The `/` and `@` menus (FUG-579).
     pub(crate) menu: CaretMenu,
@@ -180,9 +180,11 @@ impl Composer {
             this.sync_menu(window, cx);
             cx.notify();
         });
+        let library_shared = ComposerLibrary::global(cx);
+        let on_late = cx.observe_in(&library_shared, window, |this, _, window, cx| this.take_late_paths(window, cx));
         let (panels, on_panels) = Panels::new(window, cx);
         let (library, on_library) = LibraryUi::new(window, cx);
-        let mut subscriptions = vec![on_input, on_caret, on_store, on_change];
+        let mut subscriptions = vec![on_input, on_caret, on_store, on_change, on_late];
         subscriptions.extend(on_panels);
         subscriptions.extend(on_library);
         let mut this = Self {
@@ -226,6 +228,7 @@ impl Composer {
                 if let Some(text) = typed.filter(|text| !text.is_empty()) {
                     self.input.update(cx, |input, cx| input.set_value(text, window, cx));
                 }
+                self.take_late_paths(window, cx);
             }
             return;
         }
@@ -249,6 +252,7 @@ impl Composer {
             // Another window's view of this composer starts from what this one shows.
             self.report_typed(cx);
         }
+        self.take_late_paths(window, cx);
     }
 
     /// Tells the store what the input holds for the target it shows.
@@ -294,8 +298,8 @@ impl Render for Composer {
         let field = textarea(&self.input, ControlSize::Default)
             .appearance(false)
             .bordered(false)
-            .on_paste(move |item, _, cx| {
-                paste.update(cx, |this, cx| this.paste_files(item, cx) || this.paste_text(item, cx)).unwrap_or(false)
+            .on_paste(move |item, window, cx| {
+                paste.update(cx, |this, cx| this.paste_files(item, window, cx) || this.paste_text(item, cx)).unwrap_or(false)
             })
             .into_any_element();
         let drafting = matches!(self.store.read(cx).state().target(), ComposerTarget::Draft(_));

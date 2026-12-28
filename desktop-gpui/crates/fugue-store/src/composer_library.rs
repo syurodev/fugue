@@ -8,6 +8,7 @@ use std::time::Duration;
 use gpui::{App, AppContext as _, Context, Entity, Global, Task};
 
 use crate::draft_book::DraftBook;
+use crate::dropped_paths::LatePaths;
 use crate::prompt_templates::{
     builtin_templates, custom_template, encode_templates, parse_templates, PromptTemplate, MAX_CUSTOM_TEMPLATES,
 };
@@ -55,6 +56,7 @@ type Written = Arc<Mutex<[u64; 2]>>;
 #[derive(Default)]
 pub struct ComposerLibrary {
     drafts: DraftBook,
+    late: LatePaths,
     custom: Vec<PromptTemplate>,
     storage: Option<Arc<dyn LibraryStorage>>,
     /// The revision of each file's content, and whether it changed since it was last handed to a write.
@@ -123,6 +125,16 @@ impl ComposerLibrary {
         if self.drafts.sent(key, sent) {
             self.changed(LibraryFile::Drafts, cx);
         }
+    }
+
+    /// Keeps `paths` for the draft `key` until a view shows it, and tells the views.
+    pub fn hold_late_paths(&mut self, key: &str, paths: &str, cx: &mut Context<Self>) {
+        self.late.hold(key, paths);
+        cx.notify();
+    }
+
+    pub fn take_late_paths(&mut self, key: &str) -> Option<String> {
+        self.late.take(key)
     }
 
     /// The user's templates, newest first, then the built-in ones.

@@ -64,7 +64,7 @@ pub fn clean_name(raw: &str) -> String {
 }
 
 /// The type the client has to name itself: the host does not look at bytes, so images and PDFs are named here. Empty
-/// otherwise, and the host reads a known text extension as text.
+/// otherwise, and such a file is not attached: its path goes into the prompt (`dropped_paths.rs`).
 pub fn media_type_of(name: &str) -> &'static str {
     let extension = name.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_ascii_lowercase());
     match extension.as_str() {

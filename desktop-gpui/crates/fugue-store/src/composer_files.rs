@@ -3,12 +3,13 @@
 //! are in `attach_model.rs`, the reading in `attach_read.rs`.
 
 use fugue_hostlink::{ComposerCommand, FileVerdict, RpcFailure, VendorKind, MAX_CHECK_FILES};
-use gpui::{AppContext as _, Context, PathPromptOptions};
+use gpui::{AppContext as _, Context, PathPromptOptions, Task};
 
 use crate::attach_model::{Attached, Offered, ReadJob, Tray, TOO_MANY};
 use crate::attach_read::{inspect, read, Picked};
 use crate::composer::ComposerStore;
 use crate::composer_model::{ComposerState, Effect, Target};
+use crate::dropped_paths::{sort, Sorted};
 
 const DIALOG_FAILED: &str = "The file dialog could not be opened.";
 
@@ -88,20 +89,38 @@ impl ComposerState {
 }
 
 impl ComposerStore {
-    /// Files the user added by picker, paste or drop, for the target shown at that moment.
-    pub fn add_files(&mut self, picked: Vec<Picked>, cx: &mut Context<Self>) {
-        let Some(key) = self.state.key() else { return };
-        self.add_files_to(key, picked, cx);
+    /// Files the user dropped or pasted, for the target shown at that moment. Returns what goes into its prompt.
+    pub fn add_files(&mut self, picked: Vec<Picked>, cx: &mut Context<Self>) -> Option<String> {
+        let key = self.state.key()?;
+        self.add_files_to(key, picked, cx)
     }
 
-    fn add_files_to(&mut self, key: String, mut picked: Vec<Picked>, cx: &mut Context<Self>) {
+    /// Images and PDFs become files of the draft `key`; the paths of the rest are returned for its prompt.
+    pub fn add_files_to(&mut self, key: String, picked: Vec<Picked>, cx: &mut Context<Self>) -> Option<String> {
         if picked.is_empty() {
-            return;
+            return None;
         }
-        let over = picked.len() > MAX_CHECK_FILES;
-        picked.truncate(MAX_CHECK_FILES);
-        self.state.tray_mut(&key).prepare();
+        let Sorted { mut chips, paths, refused } = sort(picked);
+        let over = chips.len() > MAX_CHECK_FILES;
+        chips.truncate(MAX_CHECK_FILES);
+        let tray = self.state.tray_mut(&key);
+        if chips.is_empty() {
+            tray.dismiss_notice();
+        } else {
+            tray.prepare();
+        }
+        if let Some(why) = refused {
+            tray.say(why);
+        }
+        self.state.prune_files();
         cx.notify();
+        if !chips.is_empty() {
+            self.open_files(key, chips, over, cx);
+        }
+        paths
+    }
+
+    fn open_files(&mut self, key: String, picked: Vec<Picked>, over: bool, cx: &mut Context<Self>) {
         let opening = cx.background_spawn(async move { picked.into_iter().map(inspect).collect::<Vec<_>>() });
         cx.spawn(async move |this, cx| {
             let files = opening.await;
@@ -115,23 +134,22 @@ impl ComposerStore {
         .detach();
     }
 
-    /// Opens the platform's file dialog; the choice goes to the target shown when it was asked.
-    pub fn pick_files(&mut self, cx: &mut Context<Self>) {
-        let Some(key) = self.state.key() else { return };
+    /// Opens the platform's file dialog. The choice comes back with the draft it was asked for.
+    pub fn pick_files(&mut self, cx: &mut Context<Self>) -> Task<Option<(String, Vec<Picked>)>> {
+        let Some(key) = self.state.key() else { return Task::ready(None) };
         let chosen = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: None });
-        cx.spawn(async move |this, cx| {
-            let chosen = chosen.await;
-            this.update(cx, |store, cx| match chosen {
-                Ok(Ok(Some(paths))) => store.add_files_to(key, paths.into_iter().map(Picked::Path).collect(), cx),
-                Ok(Ok(None)) => {}
-                _ => {
+        cx.spawn(async move |this, cx| match chosen.await {
+            Ok(Ok(Some(paths))) => Some((key, paths.into_iter().map(Picked::Path).collect())),
+            Ok(Ok(None)) => None,
+            _ => {
+                this.update(cx, |store, cx| {
                     store.state.tray_mut(&key).say(DIALOG_FAILED.to_owned());
                     cx.notify();
-                }
-            })
-            .ok();
+                })
+                .ok();
+                None
+            }
         })
-        .detach();
     }
 
     /// Asks the host about the shown target's files when a question is due.
