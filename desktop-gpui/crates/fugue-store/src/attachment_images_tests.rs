@@ -306,6 +306,23 @@ fn more_thumbnails_than_there_is_room_for_are_held_back_and_not_read_in_a_circle
 }
 
 #[test]
+fn a_held_thumbnail_is_asked_for_again_once_there_is_room() {
+    let (mut state, drawn) = (pictures(100, 10), all(10, 10));
+    state.viewport(0, 0);
+    let image = small(440, 320);
+    settle(&mut state, &drawn, &image);
+    let (item, index) = drawn.iter().find(|(item, index)| matches!(state.image_state_attachment(item, *index), ImageState::Held)).unwrap();
+    // With every ready one still around the view there is no room to make, and nothing to redraw.
+    state.viewport(1, 0);
+    assert!(!state.pictures_freed());
+    assert!(state.request_attachment(item, *index).is_empty());
+    state.viewport(90, 0);
+    assert!(state.pictures_freed());
+    assert!(!state.pictures_freed());
+    assert_eq!(state.request_attachment(item, *index).len(), 1);
+}
+
+#[test]
 fn room_is_made_from_the_rows_the_view_left() {
     let mut state = pictures(400, 1);
     let image = small(440, 320);

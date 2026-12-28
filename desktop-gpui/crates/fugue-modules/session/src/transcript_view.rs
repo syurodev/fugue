@@ -126,7 +126,7 @@ impl Render for TranscriptView {
             self.seen = Some(key);
             let transcript = self.transcript.clone();
             cx.defer(move |cx| {
-                transcript.update(cx, |t, _| t.viewport(key.0));
+                transcript.update(cx, |t, cx| t.viewport(key.0, cx));
             });
         }
         let held = self.transcript.downgrade();

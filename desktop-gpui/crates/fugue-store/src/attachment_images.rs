@@ -95,6 +95,8 @@ pub(super) struct Pictures {
     ready: VecDeque<Id>,
     bytes: usize,
     viewed: Option<Viewed>,
+    /// A held one was forgotten and the view has not been told: a row showing it has to be drawn to ask again.
+    freed: bool,
 }
 
 fn size_of(image: &RenderImage) -> usize {
@@ -157,9 +159,13 @@ impl Pictures {
     fn moved(&mut self, near: &HashSet<String>) {
         let room = (self.bytes + LARGEST_THUMB_BYTES <= MAX_THUMB_CACHE_BYTES && self.ready.len() < MAX_THUMB_ENTRIES)
             || self.ready.iter().any(|(item, _)| !near.contains(item));
+        let freed = &mut self.freed;
         self.thumbs.retain(|(item, _), thumb| match thumb {
             Thumb::Queued | Thumb::Unreachable => near.contains(item),
-            Thumb::Held => !room,
+            Thumb::Held => {
+                *freed |= room;
+                !room
+            }
             Thumb::Reading | Thumb::Ready { .. } | Thumb::Failed => true,
         });
         let thumbs = &self.thumbs;
@@ -262,6 +268,11 @@ impl RowsState {
     pub(crate) fn pictures_moved(&mut self) {
         let near = self.items_around_view();
         self.images.pictures.moved(&near);
+    }
+
+    /// Whether a held picture was forgotten since the last call.
+    pub(crate) fn pictures_freed(&mut self) -> bool {
+        std::mem::take(&mut self.images.pictures.freed)
     }
 
     /// The link came back: what was asked over the old one is not waited for, and what failed on the way is asked

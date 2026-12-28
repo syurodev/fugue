@@ -89,11 +89,16 @@ impl Transcript {
     }
 
     /// The view's first row changed (or the list did): message text is read around it, and the next older window when
-    /// it is near the top. Nothing is redrawn here; an answer redraws the view when it arrives.
-    pub fn viewport(&mut self, top: usize) {
+    /// it is near the top. An answer redraws the view when it arrives; here it is redrawn only when room was made for a
+    /// picture that was held back, so that its row asks for it.
+    pub fn viewport(&mut self, top: usize, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_mut() else { return };
         let reads = live.rows.viewport(top, NEAR_TOP_ROWS);
+        let freed = live.rows.pictures_freed();
         live.send(reads);
+        if freed {
+            cx.notify();
+        }
     }
 
     /// Reads the older page now, wherever the view is (the scripted demo).
