@@ -94,6 +94,8 @@ pub(super) struct State {
     pub(super) effort: String,
     /// The newest `system/init` of this process offers to take a waiting message at once.
     pub(super) send_now: bool,
+    /// It lists that a stop may cancel its queued messages.
+    pub(super) cancel_queued: bool,
     pub(super) waiters: HashMap<String, oneshot::Sender<Answer>>,
     pub(super) pending: Ids,
     pub(super) answered: Ids,
@@ -114,6 +116,7 @@ impl Default for State {
             mode_reports: 0,
             effort: String::new(),
             send_now: false,
+            cancel_queued: false,
             waiters: HashMap::new(),
             pending: Ids::new(MAX_PENDING),
             answered: Ids::new(MAX_ANSWERED),

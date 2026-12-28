@@ -194,6 +194,7 @@ impl Normalizer {
     /// The `started` of a steered message says where it stands. Its replay, which follows, says the rest.
     pub(super) fn steer_started(&mut self, uuid: &str) -> Observation {
         let Some(target) = self.steer_turns.get_mut(uuid).map(|turn| turn.clone()) else { return Observation::default() };
+        self.message_started(uuid);
         self.message_taken(&target);
         let report = SteerReport { token: uuid.to_owned(), taken: Some(self.taking_turn(uuid, &target)) };
         Observation { steer: Some(report), ..Observation::default() }

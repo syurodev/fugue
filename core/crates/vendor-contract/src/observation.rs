@@ -45,6 +45,8 @@ pub struct Init {
     pub slash_commands: Vec<SlashCommand>,
     /// The process offers to take a waiting message at once.
     pub send_now: bool,
+    /// The process can cancel its queued messages with a stop.
+    pub cancel_queued: bool,
 }
 
 /// The live text of one assistant or reasoning item: everything streamed so far. It is content, so

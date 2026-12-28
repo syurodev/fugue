@@ -200,7 +200,8 @@ async fn a_stop_wins_over_send_now() {
     host.vendor.emit(ended("turn-1", "failed", "error_during_execution"));
     assert_eq!(host.until(&session, end_of("turn-1")).await.metadata.outcome, "interrupted");
     host.vendor.control_gate.release();
-    pressing.await.unwrap().unwrap();
+    // Still waiting for the writer when the Stop came: nothing was written, and the press says so.
+    assert_eq!(pressing.await.unwrap().unwrap_err().code, Code::VendorTurnNotActive);
     host.stop().await;
 }
 
@@ -211,7 +212,7 @@ async fn a_refusal_of_the_vendor_is_told_in_words_and_a_turn_that_ended_is_none(
     let refused = told(press(&host, "press-1", &session, &item).await);
     assert_eq!(refused, (Code::VendorSessionState, failure::SEND_NOW_REFUSED.to_owned()));
     *host.vendor.control_refused.lock().unwrap() = Some(turn_not_running);
-    press(&host, "press-2", &session, &item).await.unwrap();
+    assert_eq!(told(press(&host, "press-2", &session, &item).await).0, Code::VendorTurnNotActive);
     // Nothing the vendor wrote comes through.
     host.vendor.control_fails.store(true, Ordering::SeqCst);
     let (_, words) = told(press(&host, "press-3", &session, &item).await);
@@ -285,5 +286,50 @@ async fn the_composer_offers_it_only_while_a_turn_runs_and_is_read_again_when_th
     host.vendor.emit(completed("turn-1"));
     host.until(&session, end_of("turn-1")).await;
     assert_eq!(words().await, none);
+    host.stop().await;
+}
+
+/// Pressed while the vendor's writer is busy: a Stop or a vault lock that comes first writes nothing, and the
+/// press does not report success.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_that_comes_while_the_request_waits_for_the_writer_wins() {
+    let (host, session, item) = waiting().await;
+    host.vendor.control_gate.hold();
+    let service = Arc::clone(&host.service);
+    let (at, said) = (session.clone(), item.clone());
+    let pressed = tokio::spawn(async move { service.send_now_command("press-1", &at, &said).await });
+    host.vendor.control_gate.entered.notified().await;
+    host.service.interrupt_command("stop-1", &session).await.unwrap();
+    host.vendor.control_gate.release();
+    assert_eq!(pressed.await.unwrap().unwrap_err().code, Code::VendorTurnNotActive);
+    host.stop().await;
+}
+
+/// Stored as not delivered, and not yet dropped from the waiting list: a press is told so, not passed on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_press_reads_the_stored_message_before_it_asks() {
+    let (host, session, item) = waiting().await;
+    host.vendor.emit(taken("steer-1", None));
+    read(&host, &session, &item).await;
+    // The actor takes this after the report: its list is as new as it gets, and the old token is put back.
+    steer(&host, "steer-2", &session, "and this").await;
+    host.service.live(&session).unwrap().hurry.note(&[("steer-1".to_owned(), item.clone())]);
+    assert_eq!(told(press(&host, "press-1", &session, &item).await), not_waiting());
+    assert!(host.vendor.controls().is_empty());
+    host.stop().await;
+}
+
+/// As a Stop: a lock that comes while the request waits for the writer writes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_vault_lock_that_comes_while_the_request_waits_for_the_writer_wins() {
+    let (host, session, item) = waiting().await;
+    host.vendor.control_gate.hold();
+    let service = Arc::clone(&host.service);
+    let (at, said) = (session.clone(), item.clone());
+    let pressed = tokio::spawn(async move { service.send_now_command("press-1", &at, &said).await });
+    host.vendor.control_gate.entered.notified().await;
+    host.data.vault.lock();
+    host.vendor.control_gate.release();
+    assert_eq!(pressed.await.unwrap().unwrap_err().code, Code::VendorTurnNotActive);
     host.stop().await;
 }

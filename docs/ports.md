@@ -841,8 +841,12 @@ Differences from the Go host:
   with `interrupt` and `send_now`, naming the message by the uuid it was steered under, and only a process whose own
   `system/init` listed `interrupt_send_now_v1`, because another one reads the request as a plain interrupt. A turn
   Claude aborts for the message does not end: it goes on until the reply to the waiting messages, and can be stopped as
-  any other (ADR 0018). A Stop wins: nothing is asked after it, and nothing goes on after it. `GetComposerState` names
-  the control (`send_now_label`, `send_now_tooltip`) only while a turn runs and the process offers it.
+  any other (ADR 0018). A Stop or a vault lock wins, also one that comes while the request waits to be written: the
+  press then fails with `vendor.turn_not_active` and nothing is written. `GetComposerState` names the control
+  (`send_now_label`, `send_now_tooltip`) only while a turn runs and the process offers it.
+- A Stop or a vault lock also cancels the messages that wait in Claude (Rust host; `cancel_queued`, only for a process
+  that lists `interrupt_cancel_queued_v1`), so none is answered after it (ADR 0018). The Go host leaves them with the
+  CLI. A message the host had not written yet is refused and its claim released, so the client keeps its text.
 - A command id is delivered at most once, also after a restart (FUG-612). Before the vendor sees a message the store holds a
   claim for its command: sealed payload rows of the session, named by the digest of the command id, so the schema does not
   change, the Go host passes over them and purging the session removes them. A retry of a delivered command answers as the first

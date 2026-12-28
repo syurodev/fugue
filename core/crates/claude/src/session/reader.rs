@@ -167,7 +167,7 @@ fn route(shared: &Arc<Shared>, observation: &Observation, handshake: &mut Handsh
         state.mode_reports += 1;
     }
     if let Some(init) = &observation.init {
-        state.send_now = init.send_now;
+        (state.send_now, state.cancel_queued) = (init.send_now, init.cancel_queued);
         if state.phase == Phase::Starting {
             state.phase = Phase::Ready;
         }

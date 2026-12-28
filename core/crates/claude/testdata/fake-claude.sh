@@ -68,6 +68,41 @@ answered() {
 }
 ask_bash() { say '{"type":"control_request","request_id":"cli-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"toolu_1","input":{"command":"sleep 30"}}}'; }
 
+# A Stop with a message waiting, as the trials of 2.1.358 have it. Without `cancel_queued` the CLI aborts the turn and
+# then answers the message in full. With it, it cancels the message; one it had begun to take, it takes and aborts.
+stop_waiting() {
+  case "$1" in
+  *'"cancel_queued":true'*) ;;
+  *)
+    ok '{"still_queued":["'"$first"'"]}'
+    [ "$scenario" = send-now-late-stop ] || cut_off ""
+    follow "$capabilities"
+    answered
+    return ;;
+  esac
+  case "$scenario" in
+  send-now-plain | send-now-late-drop)
+    ok '{"still_queued":[],"cancelled":["'"$first"'"]}'
+    [ "$scenario" = send-now-late-drop ] || lifecycle "$first" cancelled
+    [ "$scenario" = send-now-late-drop ] || cut_off ""
+    lifecycle "$original" cancelled
+    [ "$scenario" != send-now-late-drop ] || lifecycle "$first" cancelled ;;
+  send-now-plain-late)
+    ok '{"still_queued":[],"cancelled":["'"$first"'"]}'
+    cut_off ""
+    lifecycle "$original" cancelled
+    lifecycle "$first" cancelled ;;
+  *)
+    [ "$scenario" = send-now-late-stop ] || cut_off ""
+    lifecycle "$original" cancelled
+    lifecycle "$first" started
+    ok '{"still_queued":[],"cancelled":[]}'
+    replay "$first" '{"type":"text","text":"and this"}'
+    cut_off ""
+    lifecycle "$first" cancelled ;;
+  esac
+}
+
 if [ "$scenario" = silent ]; then
   while read -r line; do printf '%s\n' "$line" >> stdin.jsonl; done
   exit 0
@@ -128,7 +163,11 @@ while IFS= read -r line; do
         send-now-text) capabilities=',"capabilities":"interrupt_send_now_v1"' ;;
         send-now-numbers) capabilities=',"capabilities":["interrupt_send_now_v1",1]' ;;
         send-now-other) capabilities=',"capabilities":["interrupt_send_now_v2"]' ;;
-        *) capabilities=',"capabilities":["interrupt_receipt_v1","interrupt_send_now_v1"]' ;;
+        send-now-no-cancel) capabilities=',"capabilities":["interrupt_receipt_v1","interrupt_send_now_v1"]' ;;
+        send-now-cancel-text) capabilities=',"capabilities":"interrupt_cancel_queued_v1"' ;;
+        send-now-cancel-numbers) capabilities=',"capabilities":["interrupt_cancel_queued_v1",1]' ;;
+        send-now-cancel-other) capabilities=',"capabilities":["interrupt_cancel_queued_v2"]' ;;
+        *) capabilities=',"capabilities":["interrupt_receipt_v1","interrupt_cancel_queued_v1","interrupt_send_now_v1"]' ;;
         esac
         init "$capabilities"
         if [ "$scenario" = send-now-bash ]; then
@@ -207,6 +246,9 @@ while IFS= read -r line; do
     send-now-bare) ok ;;
     send-now-mute) ;;
     send-now-refused) respond error ',"error":"vendor-secret-text"' ;;
+    send-now-late-stop | send-now-late-drop)
+      ok '{"still_queued":["'"$first"'"],"send_now":"stopped"}'
+      cut_off "" ;;
     send-now-stopped | send-now-held | send-now-ask | send-now-bash | send-now-lost | send-now-refuses | send-now-once | send-now-fails-after)
       ok '{"still_queued":[],"send_now":"stopped"}'
       case "$scenario" in
@@ -239,7 +281,7 @@ while IFS= read -r line; do
       esac ;;
     # A Stop is written before the answer to this, or before the result of the turn.
     send-now-stop-first) asked=$id ;;
-    send-now-answered) ok '{"send_now":"stopped"}' ;;
+    send-now-answered) ok '{"still_queued":["'"$first"'"],"send_now":"stopped"}' ;;
     send-now-other-result)
       ok '{"send_now":"stopped"}'
       say '{"type":"result","subtype":"error_max_turns","is_error":true,"session_id":"s"}' ;;
@@ -248,15 +290,17 @@ while IFS= read -r line; do
     esac ;;
   *'"subtype":"interrupt"'*)
     case "$scenario" in
-    hang) ;;
+    hang | send-now-deaf) ;;
     send-now-stop-first)
       stop=$id
       id=$asked
-      ok '{"send_now":"stopped"}'
+      ok '{"still_queued":["'"$first"'"],"send_now":"stopped"}'
       id=$stop
-      ok '{"still_queued":[]}'
-      cut_off "" ;;
-    send-now-held | send-now-answered | send-now-ask)
+      stop_waiting "$line" ;;
+    send-now-answered | send-now-late-stop | send-now-late-drop | send-now-plain | send-now-plain-late | send-now-no-cancel | \
+      send-now-cancel-*)
+      stop_waiting "$line" ;;
+    send-now-held | send-now-ask)
       ok '{"still_queued":[]}'
       cut_off ""
       [ -z "$first" ] || lifecycle "$first" cancelled ;;

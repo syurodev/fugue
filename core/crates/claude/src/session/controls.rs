@@ -2,13 +2,14 @@
 //! queued messages and background tasks. A value off the allowlist is never sent, a change counts
 //! only on the CLI's success answer, and the CLI's error text never leaves.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
 use fugue_vendor_contract::{
-    effort_switch_unsupported, invalid_effort, invalid_mode, turn_not_running, ContextUsage, Controls, InterruptReceipt, McpAuth,
+    effort_switch_unsupported, invalid_effort, invalid_mode, turn_not_running, Admit, ContextUsage, Controls, InterruptReceipt, McpAuth,
     McpServerStatus, SendNow, TurnRef, EFFORT_LEVELS,
 };
 use futures::future::BoxFuture;
@@ -178,7 +179,14 @@ impl ClaudeSession {
         // A fresh suffix: two calls for one turn each wait for their own answer.
         let id = format!("{INTERRUPT_ID_PREFIX}{}-{}", turn.id, self.shared.new_id()?);
         let request = ControlRequest::stop(true);
-        let answer = self.shared.ask(id, &request, INTERRUPT_TIMEOUT, "queued interrupt").await?;
+        // A Stop as any other: noted under the write lock, so nothing is asked or steered after it.
+        let stopping = turn.clone();
+        let admit = move |shared: &Shared| {
+            shared.running(&stopping)?;
+            shared.note_stop(&stopping.id);
+            Ok(())
+        };
+        let answer = self.shared.ask_if(id, &request, INTERRUPT_TIMEOUT, "queued interrupt", admit).await?;
         if answer.response.subtype != "success" {
             return Err(Error::new(Code::FailedPrecondition, "claude refused the queued interrupt"));
         }
@@ -199,8 +207,9 @@ impl ClaudeSession {
         state.send_now && state.phase != Phase::Closed
     }
 
-    /// Asks the CLI to take the waiting message `uuid` now. Nothing is written to a CLI that did not offer it.
-    pub async fn send_now(&self, turn: &TurnRef, uuid: &str) -> Result<SendNow, Error> {
+    /// Asks the CLI to take the waiting message `uuid` now. Nothing is written to a CLI that did not offer it, nor
+    /// when `admit`, asked under the write lock, no longer wants it.
+    pub async fn send_now(&self, turn: &TurnRef, uuid: &str, admit: Admit) -> Result<SendNow, Error> {
         validate_control_id(uuid)?;
         self.shared.running(turn)?;
         if !self.offers_send_now() {
@@ -210,17 +219,23 @@ impl ClaudeSession {
         let request = ControlRequest::Interrupt { cancel_queued: false, send_now: true, message_uuid: Some(uuid) };
         // Looked at again under the write lock: a Stop, another turn or a long wait for the writer writes nothing.
         let (turn, deadline) = (turn.clone(), Instant::now() + CONTROL_TIMEOUT);
+        let written = Arc::new(AtomicBool::new(false));
+        let writing = Arc::clone(&written);
         let admit = move |shared: &Shared| {
             shared.running(&turn)?;
-            if Instant::now() >= deadline || lock(&shared.normalizer).stop_asked(&turn.id) {
+            if Instant::now() >= deadline || lock(&shared.normalizer).stop_asked(&turn.id) || !admit() {
                 return Err(turn_not_running());
             }
+            writing.store(true, Ordering::Release);
             Ok(())
         };
         let answer = match self.shared.ask_if(id, &request, CONTROL_TIMEOUT, "send now request", admit).await {
             Ok(answer) => answer,
-            // No answer says nothing of the message: it still waits, and the CLI takes it in its time.
-            Err(error) if error.code() == Code::DeadlineExceeded => return Ok(SendNow::Delivering),
+            // No answer says nothing of the message: it still waits, and the CLI takes it in its time. A request
+            // the writer never got to is not one without an answer.
+            Err(error) if error.code() == Code::DeadlineExceeded => {
+                return if written.load(Ordering::Acquire) { Ok(SendNow::Delivering) } else { Err(turn_not_running()) };
+            }
             Err(error) => return Err(error),
         };
         if answer.response.subtype != "success" {
@@ -307,7 +322,7 @@ impl Controls for ClaudeSession {
         ClaudeSession::offers_send_now(self)
     }
 
-    fn send_now<'a>(&'a self, turn: &'a TurnRef, token: &'a str) -> BoxFuture<'a, Result<SendNow, Error>> {
-        Box::pin(ClaudeSession::send_now(self, turn, token))
+    fn send_now<'a>(&'a self, turn: &'a TurnRef, token: &'a str, admit: Admit) -> BoxFuture<'a, Result<SendNow, Error>> {
+        Box::pin(ClaudeSession::send_now(self, turn, token, admit))
     }
 }

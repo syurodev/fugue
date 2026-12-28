@@ -41,8 +41,7 @@ impl TaskControlsState {
         self.inflight_background = None;
         self.inflight_stop = None;
         self.inflight_interrupt = false;
-        self.send_now.clear_inflight();
-        had
+        self.send_now.clear_inflight() || had
     }
 
     pub(super) fn on_written(&mut self, op: Write) -> bool {

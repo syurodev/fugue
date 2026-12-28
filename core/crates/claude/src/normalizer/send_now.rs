@@ -2,6 +2,11 @@
 //! that turn's result, an `error_during_execution`, and then takes every waiting message into one reply with one
 //! result. The host's turn goes on through both: it can be stopped, locked and asked for a permission as before.
 //! A plain Stop ends in the same result, so only the mark kept here tells them apart.
+//!
+//! A Stop with a message waiting cancels it. The CLI may have begun to take it by then, and ends that with a second
+//! aborted result: the turn ends with the last one, or when the CLI cancels the message it had not started.
+
+use std::collections::HashSet;
 
 use super::Normalizer;
 use crate::wire::Obj;
@@ -22,13 +27,20 @@ pub(super) struct Mark {
     stop_asked: String,
     /// The turn that goes on for messages the CLI has not started yet.
     going_on: String,
+    /// That stop asked the CLI to cancel its queued messages.
+    cancelling: bool,
+    /// The steered messages of this turn that the CLI started.
+    started: HashSet<String>,
 }
 
 impl Normalizer {
-    /// The host asks the CLI to stop `turn`, right before the request is written.
-    pub fn note_stop(&mut self, turn: &str) {
+    /// The host asks the CLI to stop `turn`, right before the request is written. Whether the request is also to
+    /// cancel the queued messages: a message is still awaited and the CLI lists that it can.
+    pub fn note_stop(&mut self, turn: &str, listed: bool) -> bool {
         self.send_now.stopping.clear();
         turn.clone_into(&mut self.send_now.stop_asked);
+        self.send_now.cancelling = listed && self.steer_turns.len() > 0;
+        self.send_now.cancelling
     }
 
     /// Whether the user asked to stop `turn`.
@@ -49,13 +61,29 @@ impl Normalizer {
         std::mem::take(&mut self.send_now.stopping) == turn && subtype == ABORTED
     }
 
-    /// Whether `turn` goes on after that abort: a message still waits to be taken into it.
-    pub(super) fn goes_on(&mut self, turn: &str) -> bool {
-        let waits = self.awaits(turn);
+    /// Whether `turn` goes on after a result: after the abort asked for while a message waits to be taken into it,
+    /// and after any result of a stop that cancels, while the CLI has neither started nor cancelled such a message.
+    pub(super) fn goes_on(&mut self, turn: &str, asked: bool) -> bool {
+        let waits = if self.send_now.cancelling && self.stop_asked(turn) {
+            self.steer_turns.iter().any(|(uuid, t)| t == turn && !self.send_now.started.contains(uuid))
+        } else {
+            asked && self.awaits(turn)
+        };
         if waits {
             turn.clone_into(&mut self.send_now.going_on);
         }
         waits
+    }
+
+    /// The CLI started the steered message `uuid`.
+    pub(super) fn message_started(&mut self, uuid: &str) {
+        self.send_now.started.insert(uuid.to_owned());
+    }
+
+    /// The turn is over: what was kept of its messages goes.
+    pub(super) fn messages_over(&mut self) {
+        self.send_now.going_on.clear();
+        self.send_now.started.clear();
     }
 
     /// The CLI took a message of `turn`: its own result ends the turn from here on.

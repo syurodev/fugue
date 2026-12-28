@@ -5,11 +5,13 @@ use std::collections::{HashMap, HashSet};
 
 use fugue_hostlink::pb::transcript::TranscriptRowSpec;
 use fugue_hostlink::{Command, ComposerCommand, RpcFailure};
-use gpui::Context;
+use gpui::{App, Context};
 
+use crate::composer::ComposerStore;
 use crate::composer_model::{ComposerState, Effect};
 use crate::composer_words::{SEND_NOW_FAILED, SEND_NOW_SAID, SEND_NOW_UNANSWERED};
 use crate::rows_model::RowsState;
+use crate::session_panes::SessionPane;
 use crate::transcript::{now_ms, Transcript};
 
 /// The kind of the host's chip on a message that waits to be taken.
@@ -28,7 +30,8 @@ pub struct SendNowWords {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct SendNowState {
     words: SendNowWords,
-    asking: HashSet<String>,
+    /// The calls out: the command of each by its message.
+    asking: HashMap<String, String>,
     /// The messages seen waiting, and when each one that no longer does was taken.
     waiting: HashSet<String>,
     taken: HashMap<String, u64>,
@@ -36,8 +39,8 @@ pub(super) struct SendNowState {
 
 impl SendNowState {
     /// Forgets the calls out (a vault lock).
-    pub(super) fn clear_inflight(&mut self) {
-        self.asking.clear();
+    pub(super) fn clear_inflight(&mut self) -> bool {
+        !std::mem::take(&mut self.asking).is_empty()
     }
 
     /// An item of the transcript as it now is, at `now_ms`.
@@ -71,7 +74,7 @@ impl RowsState {
 
     /// True while the call for this message is out.
     pub fn sending_now(&self, item_id: &str) -> bool {
-        self.task_controls.send_now.asking.contains(item_id)
+        self.task_controls.send_now.asking.contains_key(item_id)
     }
 
     /// The command of a press, or `None`: no session, a locked vault, not offered, a message that does not wait, or a
@@ -81,16 +84,27 @@ impl RowsState {
         if self.locked() || self.task_controls.send_now.words.label.is_empty() || self.sending_now(item_id) {
             return None;
         }
-        if !self.item(item_id)?.spec.chips.iter().any(|chip| chip.kind == WAITING) {
+        if !self.waits(item_id) {
             return None;
         }
-        self.task_controls.send_now.asking.insert(item_id.to_owned());
+        self.task_controls.send_now.asking.insert(item_id.to_owned(), command_id.clone());
         Some(ComposerCommand::SendNow { command_id, session_id, item_id: item_id.to_owned() })
     }
 
-    /// The host answered for `item_id`. Returns true when a call was out for it.
-    pub fn on_sent_now(&mut self, item_id: &str) -> bool {
-        self.task_controls.send_now.asking.remove(item_id)
+    /// Whether the message of `item_id` still waits to be taken.
+    pub fn waits(&self, item_id: &str) -> bool {
+        self.item(item_id).is_some_and(|item| item.spec.chips.iter().any(|chip| chip.kind == WAITING))
+    }
+
+    /// The host answered `command_id` for `item_id`. Returns true when that call was out: the answer of an
+    /// earlier one, forgotten by a vault lock, leaves the newer one.
+    pub fn on_sent_now(&mut self, item_id: &str, command_id: &str) -> bool {
+        let asking = &mut self.task_controls.send_now.asking;
+        let ours = asking.get(item_id).is_some_and(|out| out == command_id);
+        if ours {
+            asking.remove(item_id);
+        }
+        ours
     }
 }
 
@@ -116,18 +130,56 @@ impl Transcript {
         !reduced_motion && self.live.as_ref().is_some_and(|live| live.rows.just_taken(item_id, now_ms()))
     }
 
-    pub fn on_sent_now(&mut self, item_id: &str, cx: &mut Context<Self>) {
-        if self.live.as_mut().is_some_and(|live| live.rows.on_sent_now(item_id)) {
+    pub fn on_sent_now(&mut self, item_id: &str, command_id: &str, cx: &mut Context<Self>) {
+        if self.live.as_mut().is_some_and(|live| live.rows.on_sent_now(item_id, command_id)) {
+            cx.notify();
+        }
+    }
+}
+
+/// A failure of Send now goes once its message no longer waits.
+pub(crate) fn forget_settled(pane: &SessionPane, cx: &mut App) {
+    let failed = pane.composer.read(cx).state().send_now_failed();
+    if failed.is_some_and(|item| !pane.transcript.read(cx).waits(item)) {
+        pane.composer.update(cx, |c, cx| c.forget_send_now_failure(cx));
+    }
+}
+
+impl Transcript {
+    /// Whether the message of `item_id` still waits to be taken.
+    pub(crate) fn waits(&self, item_id: &str) -> bool {
+        self.live.as_ref().is_some_and(|live| live.rows.waits(item_id))
+    }
+}
+
+impl ComposerStore {
+    pub(crate) fn forget_send_now_failure(&mut self, cx: &mut Context<Self>) {
+        if self.state.forget_send_now_failure() {
             cx.notify();
         }
     }
 }
 
 impl ComposerState {
+    /// The message the failure of a Send now that is shown is about.
+    pub(crate) fn send_now_failed(&self) -> Option<&str> {
+        let shown = self.error.as_ref().is_some_and(|(_, code)| code.starts_with("send_now."));
+        self.hurried.as_deref().filter(|_| shown)
+    }
+
+    /// Drops that failure: its message no longer waits, or the turn is over. Returns true when one was shown.
+    pub(crate) fn forget_send_now_failure(&mut self) -> bool {
+        if self.send_now_failed().is_none() {
+            return false;
+        }
+        (self.error, self.said, self.hurried) = (None, None, None);
+        true
+    }
+
     /// A Send now answered. A refusal shows where the composer shows a refused control, with the host's sentence
-    /// (`ComposerUpdate::Line`) when it sent one, and otherwise with words that say the message still waits. It is no
+    /// (`line`) when it sent one, and otherwise with words that say the message still waits. It is no
     /// write of the composer: nothing in flight is touched, the line of a refused write included.
-    pub(crate) fn on_hurried(&mut self, session_id: &str, result: Result<(), RpcFailure>) -> Effect {
+    pub(crate) fn on_hurried(&mut self, session_id: &str, item_id: &str, line: Option<String>, result: Result<(), RpcFailure>) -> Effect {
         let ours =
             |error: &Option<(String, String)>| error.as_ref().is_some_and(|(key, code)| key == session_id && code.starts_with("send_now."));
         let Err(failure) = result else {
@@ -137,7 +189,7 @@ impl ComposerState {
             }
             return Effect::default();
         };
-        let line = self.pending_line.take().filter(|(key, _)| key == session_id);
+        let line = line.map(|line| (session_id.to_owned(), line));
         let code = match failure.code.as_str() {
             // The session is gone, and the message with it.
             "vendor.session_not_found" => failure.code.as_str(),
@@ -147,6 +199,7 @@ impl ComposerState {
         };
         self.said = line;
         self.error = Some((session_id.to_owned(), code.to_owned()));
+        self.hurried = Some(item_id.to_owned());
         Effect::default()
     }
 }

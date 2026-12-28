@@ -62,21 +62,22 @@ fn one_call_per_message_until_it_is_answered() {
     state.set_send_now(offered());
     assert!(state.request_send_now("u1", "c1".into()).is_some());
     assert!(state.sending_now("u1") && state.request_send_now("u1", "c2".into()).is_none());
-    assert!(state.on_sent_now("u1") && !state.on_sent_now("u1"));
+    assert!(!state.on_sent_now("u1", "c2") && state.sending_now("u1"));
+    assert!(state.on_sent_now("u1", "c1") && !state.on_sent_now("u1", "c1"));
     assert!(state.request_send_now("u1", "c2".into()).is_some());
-    state.clear_task_controls_inflight();
+    assert!(state.clear_task_controls_inflight() && !state.clear_task_controls_inflight());
     assert!(!state.sending_now("u1"));
 }
 
 #[test]
 fn a_refusal_shows_with_the_hosts_sentence_and_leaves_the_composer_free() {
     let mut composer = open("running", "");
-    composer.on_line("s1", "Claude did not accept the request.".into());
-    composer.on_hurried("s1", Err(failure("vendor.session_state")));
+    let said = Some("Claude did not accept the request.".to_owned());
+    composer.on_hurried("s1", "u1", said, Err(failure("vendor.session_state")));
     assert_eq!(composer.failure_line(None), Some("Claude did not accept the request."));
     assert!(!composer.busy());
     // A press that goes through takes the words of the one before with it.
-    composer.on_hurried("s1", Ok(()));
+    composer.on_hurried("s1", "u1", None, Ok(()));
     assert_eq!(composer.failure_line(None), None);
 }
 
@@ -84,7 +85,7 @@ fn a_refusal_shows_with_the_hosts_sentence_and_leaves_the_composer_free() {
 fn a_failure_without_a_sentence_says_that_the_message_still_waits() {
     for code in ["vendor.unsupported", "vendor.turn_not_active", "rate_limited", "deadline_exceeded", "unavailable", "internal"] {
         let mut composer = open("running", "");
-        composer.on_hurried("s1", Err(failure(code)));
+        composer.on_hurried("s1", "u1", None, Err(failure(code)));
         let line = composer.failure_line(None).unwrap_or_default();
         assert!(line.contains("still waits") && !line.to_lowercase().contains("send again"), "{code}: {line}");
     }
@@ -95,7 +96,7 @@ fn an_accepted_press_says_nothing() {
     let mut composer = open("running", "");
     // The line of a write whose refusal is still to come is not this call's to take.
     composer.on_line("s1", "Restart the Fugue host.".into());
-    composer.on_hurried("s1", Ok(()));
+    composer.on_hurried("s1", "u1", None, Ok(()));
     assert_eq!(composer.error(), None);
     assert!(composer.pending_line.is_some());
 }
@@ -113,4 +114,17 @@ fn a_message_that_waited_is_taken_once_and_one_not_delivered_is_not() {
     taken.chips = item("u1", "not_delivered").spec.unwrap().chips;
     state.task_controls.send_now.saw("u1", &taken, 30);
     assert!(!state.just_taken("u1", 30));
+}
+
+#[test]
+fn a_failure_goes_with_the_message_it_was_about() {
+    let mut composer = open("running", "");
+    composer.on_hurried("s1", "u1", None, Err(failure("internal")));
+    assert_eq!(composer.send_now_failed(), Some("u1"));
+    assert!(composer.forget_send_now_failure() && !composer.forget_send_now_failure());
+    assert_eq!((composer.failure_line(None), composer.send_now_failed()), (None, None));
+    // A failure of something else is not its to take.
+    composer.error = Some(("s1".into(), "internal".into()));
+    composer.hurried = Some("u1".into());
+    assert!(!composer.forget_send_now_failure() && composer.error.is_some());
 }

@@ -9,6 +9,8 @@ use std::time::Duration;
 use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::vendors::v1 as pb;
 use fugue_rpc::{CallContext, RpcResult, RpcRouter};
+use fugue_transcript::MESSAGE_WAITING;
+use fugue_vault::State as VaultState;
 use fugue_vendor_contract::{turn_not_running, TurnRef};
 use fugue_vendorstore::{refusal_of, Refusal};
 
@@ -121,17 +123,26 @@ impl VendorSessions {
         }
         let live = self.live(session).ok_or_else(failure::not_live)?;
         let controls = self.controls(&live)?;
+        // The actor stores what became of a message before it drops its token: the store is asked too.
         let Some(token) = live.hurry.token(item) else { return self.taken_meanwhile(session, item).await };
+        let stored = self.transcripts.records().stored_item(session, item).await;
+        if !stored.is_ok_and(|stored| stored.metadata.status == MESSAGE_WAITING) {
+            return self.taken_meanwhile(session, item).await;
+        }
         let turn = TurnRef { id: live.unstopped_turn()? };
         if !controls.offers_send_now() {
             return Err(Failed::user(Code::VendorUnsupported, failure::SEND_NOW_NOT_OFFERED));
         }
         // A second press while the first is out asks nothing more.
         let Some(_asking) = live.hurry.ask(item) else { return Ok(()) };
-        match controls.send_now(&turn, &token).await {
+        // A Stop or a vault lock that comes while the request waits for the writer wins.
+        let (asking, vault, stopping) = (Arc::clone(&live), self.vault.clone(), turn.id.clone());
+        let admit =
+            Box::new(move || vault.snapshot().state == VaultState::Unlocked && asking.unstopped_turn().is_ok_and(|turn| turn == stopping));
+        match controls.send_now(&turn, &token, admit).await {
             Ok(_) => Ok(()),
-            // The turn ended by itself in between: the vendor takes the message anyway.
-            Err(err) if err.to_string() == turn_not_running().to_string() => Ok(()),
+            // Nothing was written: the turn ended or was stopped in between, or the writer was never free.
+            Err(err) if err.to_string() == turn_not_running().to_string() => Err(failure::turn_not_active()),
             Err(err) => {
                 let failed = self.control_failed("send_now", session, &err);
                 match err.code() {

@@ -81,7 +81,12 @@ async fn steer(shared: Arc<Shared>, turn: TurnRef, input: Input) -> Result<Strin
         if state.phase != Phase::Running || state.turn != turn.id {
             return Err(turn_not_running());
         }
-        lock(&shared.normalizer).register_steer(&turn.id, &uuid);
+        let mut normalizer = lock(&shared.normalizer);
+        // Written after a Stop, the CLI would answer it.
+        if normalizer.stop_asked(&turn.id) {
+            return Err(turn_not_running());
+        }
+        normalizer.register_steer(&turn.id, &uuid);
     }
     shared.process.write_line(&line).await.map_err(|error| {
         lock(&shared.normalizer).unregister_steer(&uuid);
@@ -91,6 +96,13 @@ async fn steer(shared: Arc<Shared>, turn: TurnRef, input: Input) -> Result<Strin
 }
 
 impl Shared {
+    /// Notes a Stop of `turn`, under the write lock and before its request. Whether a CLI that was asked to would
+    /// cancel a waiting message with it.
+    pub(super) fn note_stop(&self, turn: &str) -> bool {
+        let listed = self.state().cancel_queued;
+        lock(&self.normalizer).note_stop(turn, listed)
+    }
+
     /// The token that is cancelled when `turn` ends; an error when it is not the running one.
     pub(super) fn running(&self, turn: &TurnRef) -> Result<CancellationToken, Error> {
         let state = self.state();
@@ -110,13 +122,14 @@ async fn escalate(shared: &Arc<Shared>) -> Error {
 }
 
 async fn interrupt(shared: Arc<Shared>, turn: TurnRef) -> Result<(), Error> {
-    let line = control_request(&format!("{INTERRUPT_ID_PREFIX}{}", turn.id), &ControlRequest::stop(false))?;
     shared.running(&turn)?;
     let deadline = Instant::now() + INTERRUPT_TIMEOUT;
     let Ok(one) = tokio::time::timeout_at(deadline, shared.write.lock()).await else { return Err(escalate(&shared).await) };
     let done = shared.running(&turn)?;
-    // Nothing goes on in a turn the user asked to stop, also when the CLI took a waiting message for it.
-    lock(&shared.normalizer).note_stop(&turn.id);
+    // A stop stops everything: a message the CLI still holds is cancelled with it, by a CLI that can. Nothing else
+    // goes on in the turn, also when the CLI took a waiting message for it.
+    let cancels = shared.note_stop(&turn.id);
+    let line = control_request(&format!("{INTERRUPT_ID_PREFIX}{}", turn.id), &ControlRequest::stop(cancels))?;
     let written = tokio::time::timeout_at(deadline, shared.process.write_line(&line)).await;
     drop(one);
     match written {

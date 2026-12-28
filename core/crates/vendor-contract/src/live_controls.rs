@@ -4,7 +4,7 @@ use fugue_platform::errcode::Error;
 use fugue_platform::redact::Secret;
 use futures::future::BoxFuture;
 
-use crate::{ContextUsage, InterruptReceipt, McpAuth, McpServerStatus, TurnRef};
+use crate::{Admit, ContextUsage, InterruptReceipt, McpAuth, McpServerStatus, TurnRef};
 
 /// What the vendor answered a request to take a waiting message at once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,5 +50,6 @@ pub trait Controls: Send + Sync {
     fn offers_send_now(&self) -> bool;
     /// Asks that the message `token` names, which was steered into `turn` and waits to be taken, reaches the model
     /// now. Unlike a stop it cancels nothing that waits.
-    fn send_now<'a>(&'a self, turn: &'a TurnRef, token: &'a str) -> BoxFuture<'a, Result<SendNow, Error>>;
+    /// `admit` is asked right before the request is written; `false` writes nothing, as for a turn that ended.
+    fn send_now<'a>(&'a self, turn: &'a TurnRef, token: &'a str, admit: Admit) -> BoxFuture<'a, Result<SendNow, Error>>;
 }

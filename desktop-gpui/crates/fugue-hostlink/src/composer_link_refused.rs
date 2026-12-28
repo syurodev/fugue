@@ -43,8 +43,9 @@ pub fn refused(command: &ComposerCommand) -> Vec<ComposerUpdate> {
         ComposerCommand::SetMode { session_id, .. } => vec![write(Write::SetMode, session_id)],
         ComposerCommand::SetModel { session_id, .. } => vec![write(Write::SetModel, session_id)],
         ComposerCommand::SetEffort { session_id, .. } => vec![write(Write::SetEffort, session_id)],
-        ComposerCommand::SendNow { session_id, item_id, .. } => {
-            vec![ComposerUpdate::Hurried { session_id: session_id.clone(), item_id: item_id.clone(), result: Err(failure()) }]
+        ComposerCommand::SendNow { command_id, session_id, item_id } => {
+            let (session_id, item_id, command_id) = (session_id.clone(), item_id.clone(), command_id.clone());
+            vec![ComposerUpdate::Hurried { session_id, item_id, command_id, line: None, result: Err(failure()) }]
         }
     }
 }

@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use fugue_hostlink::pb::transcript::{TranscriptMessageAttachment, TranscriptRowItem, TranscriptRowSpec};
-use fugue_hostlink::{Command, Handle, ImagePayload, RowsCommand, RowsUpdate, RowsWindow};
+use fugue_hostlink::{Command, ComposerCommand, Handle, ImagePayload, RowsCommand, RowsUpdate, RowsWindow};
 use gpui::Context;
 
 use crate::demo_rows::{message, row, words};
@@ -121,6 +121,12 @@ impl Transcript {
         let mut this = Self::live(handle, cx);
         this.timers.push(cx.spawn(async move |this, cx| {
             while let Some(command) = commands.recv().await {
+                // A press on "Send now" is answered, so that the control of the demo does not stay busy.
+                if let Command::Composer(ComposerCommand::SendNow { command_id, item_id, .. }) = &command {
+                    if this.update(cx, |t, cx| t.on_sent_now(item_id, command_id, cx)).is_err() {
+                        break;
+                    }
+                }
                 let Command::Rows(RowsCommand::Attachment { session_id, item_id, index, read }) = command else { continue };
                 cx.background_executor().timer(Duration::from_millis(IMAGE_MS)).await;
                 let Some(payload) = picture(&item_id, index) else { continue };

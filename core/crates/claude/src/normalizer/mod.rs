@@ -274,6 +274,7 @@ impl Normalizer {
     fn top(&mut self, frame: &Frame<'_>) -> Observation {
         self.clear_activity_on_output(&frame.env);
         let mut observation = self.dispatch(frame);
+        observation.updates.append(&mut self.subagents.orphaned);
         self.report_activity(&mut observation);
         observation
     }

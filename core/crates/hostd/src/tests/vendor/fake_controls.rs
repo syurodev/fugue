@@ -113,9 +113,13 @@ impl Controls for FakeSession {
         self.vendor.hurry.offered.load(Ordering::SeqCst)
     }
 
-    fn send_now<'a>(&'a self, turn: &'a TurnRef, token: &'a str) -> BoxFuture<'a, Result<SendNow, Error>> {
+    fn send_now<'a>(&'a self, turn: &'a TurnRef, token: &'a str, admit: Admit) -> BoxFuture<'a, Result<SendNow, Error>> {
         async move {
+            // The gate stands for the wait for the writer: what may still be written is asked after it.
             self.vendor.control(format!("send now {} {token}", turn.id)).await?;
+            if !admit() {
+                return Err(turn_not_running());
+            }
             Ok(self.vendor.hurry.answer.lock().unwrap().unwrap_or(SendNow::Delivering))
         }
         .boxed()

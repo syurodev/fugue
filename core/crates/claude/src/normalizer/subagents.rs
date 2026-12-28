@@ -7,7 +7,7 @@ use fugue_transcript::{Content, Item, Kind, Metadata, Redactor, SubagentMetadata
 use fugue_vendor_contract::{Activity, Asker, Observation, SubagentAsker, Update};
 
 pub(super) use super::runs::Subagents;
-use super::tools::{FAILED, SUCCEEDED, UNKNOWN};
+use super::tools::{FAILED, PENDING, SUCCEEDED, UNKNOWN};
 use super::{updates, Frame, Normalizer};
 use crate::limits::{safe_id, MAX_ASKER_DESCRIPTION, MAX_ID_BYTES, MAX_RESUMABLE_RESULT, MAX_SUBAGENT_DESCRIPTION};
 use crate::redact::cut;
@@ -320,6 +320,21 @@ impl Normalizer {
     /// Forgets a subagent, its run and its nested calls; the item stays in the resume memory.
     fn release_subagent(&mut self, id: &str) {
         if let Some(run) = self.subagents.remove(id) {
+            // A call the run never got a result for did not end as far as anyone knows.
+            let mut open: Vec<&String> = run
+                .children
+                .iter()
+                .filter(|child| matches!(self.metadata(child), Some(Metadata::ToolCall(call)) if call.status == PENDING))
+                .collect();
+            open.sort_unstable();
+            for child in open {
+                let update = self.update(child, |item| {
+                    if let Some(Metadata::ToolCall(call)) = &mut item.metadata {
+                        UNKNOWN.clone_into(&mut call.status);
+                    }
+                });
+                self.subagents.orphaned.extend(update);
+            }
             for child in &run.children {
                 self.items.remove(child);
                 self.subagents.parents.remove(child);

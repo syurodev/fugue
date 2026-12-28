@@ -48,10 +48,21 @@ trial unless it says otherwise.
   That result does not end the turn while a message still waits to be taken: the turn goes on through the replays
   and the reply, so Stop, a vault lock, permission requests and another Send now work in it as before. Its usage is
   a second usage item of the turn. The turn ends without a further result only when the CLI cancels, discards or
-  refuses every message it was to take, or exits. A plain Stop ends in the same subtype, so only the mark the
-  adapter keeps tells them apart, and a Stop clears it. A call the CLI says it did not run to its end
-  (`non_execution_kind: "user-rejected"`) during that abort is stored as `unknown` with the host's own words: the
-  CLI's text says that the user refused it.
+  refuses every message it was to take, or exits. A plain Stop ends in the same subtype, so only the mark
+  the adapter keeps tells them apart, and a Stop clears it. A call the CLI says it did not run to its end
+  (`non_execution_kind: "user-rejected"`) during that abort is stored as `unknown` with the host's own
+  words: the CLI's text says that the user refused it.
+- **A Stop and a vault lock stop everything** (CLI 2.1.358). A plain interrupt leaves a waiting message with
+  the CLI, which aborts the turn and then answers the message in full, in a turn of its own that nobody
+  stopped. So while a steered message is still awaited, the interrupt is written with `cancel_queued: true`,
+  to a process whose `system/init` lists `interrupt_cancel_queued_v1`. The CLI may have started to take the
+  message by then: it replays it, aborts that too and reports a second `error_during_execution`. The first
+  result does not end the turn while a message is neither started nor cancelled; the turn ends once, with the
+  last result or with the cancel of a message it never started. A message cancelled unstarted reads "Not
+  delivered" and keeps its text; one the CLI replayed is in its conversation and reads as sent. A message
+  pressed after the Stop is not written at all. A CLI without the capability is stopped as before, and answers
+  the waiting message afterwards. A call a killed foreground subagent got no result for is stored as
+  `unknown`.
 - **`[Request interrupted by user for tool use]` is silent**, as the other echo of an interrupt. A replayed
   message in the same words is the user's own and is not dropped.
 - **The command menu has the CLI's commands before the first turn**, from the answer to `initialize`,
