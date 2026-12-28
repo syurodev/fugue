@@ -563,7 +563,7 @@ func unknownFields(m protoreflect.Message) []string {
 func answer(t *testing.T, m proto.Message) map[string]any {
 	t.Helper()
 	if tree, ok := m.(*vendorsv1.ListSessionTreeResponse); ok {
-		m = liveRows(tree)
+		m = unpaged(tree)
 	}
 	out := map[string]any{fieldMessage: messageJSON(t, m)}
 	if unknown := unknownFields(m.ProtoReflect()); len(unknown) > 0 {
@@ -572,15 +572,13 @@ func answer(t *testing.T, m proto.Message) map[string]any {
 	return out
 }
 
-// liveRows is a tree without what fugue-hostd does differently on purpose (docs/ports.md, FUG-690):
-// it lists closed sessions among the others and pages them, the Go host folds them.
-func liveRows(tree *vendorsv1.ListSessionTreeResponse) *vendorsv1.ListSessionTreeResponse {
+// unpaged is a tree without the fields of fugue-hostd's paging (docs/ports.md, FUG-690), which the
+// Go host has not. No case compares a tree with a closed session: the hosts differ there on purpose.
+func unpaged(tree *vendorsv1.ListSessionTreeResponse) *vendorsv1.ListSessionTreeResponse {
 	out, ok := proto.Clone(tree).(*vendorsv1.ListSessionTreeResponse)
 	if !ok {
 		return tree
 	}
-	out.Open = slices.DeleteFunc(out.Open, func(node *vendorsv1.SessionTreeNode) bool { return node.GetSession().GetClosed() })
-	out.Closed, out.ClosedCount, out.ClosedRemaining = nil, 0, 0
 	out.Remaining, out.ShownFloor = 0, ""
 	return out
 }

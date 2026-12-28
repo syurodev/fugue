@@ -234,7 +234,13 @@ impl TreeState {
     pub fn activate_cursor(&mut self) -> (Option<String>, Vec<Read>) {
         let rows = self.rows();
         match self.cursor_index(&rows) {
-            Some(i) => self.activate(&rows[i].key.clone()),
+            Some(i) => {
+                if let RowKind::ShowMore { workspace_id, .. } = &rows[i].kind {
+                    self.cursor = Some(rows[i].key.clone());
+                    self.follow_from(workspace_id);
+                }
+                self.activate(&rows[i].key.clone())
+            }
             None => (None, Vec::new()),
         }
     }

@@ -1,14 +1,13 @@
-//! The sidebar's session tree (FUG-406): workspace groups, their sessions, team leads with their members,
-//! the closed sessions' fold with "Show more", and the keyboard on top. It draws the rows the store flattened and hands
-//! every gesture back to the store; it keeps only the focus, the virtualized list state and the card of a lead row
-//! (FUG-591).
+//! The sidebar's session tree (FUG-406): workspace groups, their sessions (open and closed together), team leads
+//! with their members, "Show more" for the older ones, and the keyboard on top. It draws the rows the store
+//! flattened and hands every gesture back to the store; it keeps only the focus, the virtualized list state and the
+//! card of a lead row (FUG-591).
 //!
 //! Keyboard (while the list has focus): up and down move, left folds or goes to the parent, right unfolds or goes
-//! in, Home and End jump, Enter opens the session or folds the section.
+//! in, Home and End jump, Enter opens the session, folds the row or shows more, the cursor going to the first new row.
 //!
 //! TODO(FUG-406): the workspace menu, rename and the memory badge of `Sidebar.tsx` are not here yet.
 
-use std::ops::Range;
 use std::time::Duration;
 
 use fugue_store::{LinkState, Nav, Row, RowKind, SessionStore, TreeArrivals, WindowState, ENTER_MS, LOADING_NOTE};
@@ -48,33 +47,9 @@ fn row_bounds(list: &ListState, ix: usize, count: usize) -> Option<Bounds<Pixels
     shows.then(|| Bounds::new(item.origin, size(item.size.width, item.size.height - gap)))
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum ListSync {
-    Unchanged,
-    Splice { old_range: Range<usize>, new_len: usize },
-    Reset { len: usize },
-}
-
-fn row_keys_match(cached: &[String], rows: &[Row]) -> bool {
-    cached.len() == rows.len() && cached.iter().zip(rows.iter()).all(|(k, r)| k == &r.key)
-}
-
-fn diff_row_keys(old: &[String], new: &[String]) -> ListSync {
-    if old == new {
-        return ListSync::Unchanged;
-    }
-    let prefix = old.iter().zip(new.iter()).take_while(|(a, b)| a == b).count();
-    let old_rem = old.len() - prefix;
-    let new_rem = new.len() - prefix;
-    let suffix = old[prefix..].iter().rev().zip(new[prefix..].iter().rev()).take(old_rem.min(new_rem)).take_while(|(a, b)| a == b).count();
-    let old_end = old.len() - suffix;
-    let new_end = new.len() - suffix;
-    if prefix == 0 && old_end == old.len() && new_end == new.len() {
-        ListSync::Reset { len: new.len() }
-    } else {
-        ListSync::Splice { old_range: prefix..old_end, new_len: new_end - prefix }
-    }
-}
+#[path = "session_tree_sync.rs"]
+mod sync;
+use sync::{diff_row_keys, row_keys_match, ListSync};
 
 #[path = "session_tree_cards.rs"]
 mod cards;
@@ -86,6 +61,8 @@ pub struct SessionTreeView {
     focus: FocusHandle,
     list: ListState,
     row_keys: Vec<String>,
+    /// The store's count of cursor moves already scrolled to.
+    moved: u64,
     /// Which rows arrived while the tree was on screen, and so fade in (FUG-574).
     arrivals: TreeArrivals,
     card: Entity<TeamCard>,
@@ -96,7 +73,12 @@ pub struct SessionTreeView {
 impl SessionTreeView {
     pub fn new(store: Entity<SessionStore>, window: Entity<WindowState>, os_window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&store, |this, _, cx| {
-            this.sync_list(cx);
+            // A move the keys did not scroll to (the rows "Show more" brought) is scrolled to here.
+            let moved = this.store.read(cx).tree().moved();
+            match std::mem::replace(&mut this.moved, moved) == moved {
+                true => this.sync_list(cx),
+                false => this.reveal_cursor(cx),
+            }
             cx.notify();
         })
         .detach();
@@ -121,6 +103,7 @@ impl SessionTreeView {
             focus,
             list: ListState::new(0, ListAlignment::Top, px(LIST_OVERDRAW)),
             row_keys: Vec::new(),
+            moved: 0,
             arrivals: TreeArrivals::default(),
             card,
             pulls,
@@ -368,31 +351,5 @@ impl Render for SessionTreeView {
             .child(tree)
             .child(div().absolute().child(self.card.clone()))
             .child(div().absolute().child(self.pulls.clone()))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{diff_row_keys, ListSync};
-
-    fn keys(items: &[&str]) -> Vec<String> {
-        items.iter().map(|s| (*s).to_owned()).collect()
-    }
-
-    #[test]
-    fn diff_row_keys_detects_unchanged_splice_and_reset() {
-        assert_eq!(diff_row_keys(&keys(&[]), &keys(&[])), ListSync::Unchanged);
-        assert_eq!(diff_row_keys(&keys(&["a", "b", "c"]), &keys(&["a", "b", "c"])), ListSync::Unchanged);
-
-        // Insert in the middle (e.g. unfolding a group).
-        assert_eq!(diff_row_keys(&keys(&["a", "d"]), &keys(&["a", "b", "c", "d"])), ListSync::Splice { old_range: 1..1, new_len: 2 });
-        // Remove in the middle (e.g. folding a group).
-        assert_eq!(diff_row_keys(&keys(&["a", "b", "c", "d"]), &keys(&["a", "d"])), ListSync::Splice { old_range: 1..3, new_len: 0 });
-        // Replace one item at the tail (e.g. show more expanded).
-        assert_eq!(diff_row_keys(&keys(&["a", "more"]), &keys(&["a", "b", "c"])), ListSync::Splice { old_range: 1..2, new_len: 2 });
-        // Initial load / complete replacement / clear.
-        assert_eq!(diff_row_keys(&keys(&[]), &keys(&["a", "b"])), ListSync::Reset { len: 2 });
-        assert_eq!(diff_row_keys(&keys(&["a", "b"]), &keys(&["x", "y"])), ListSync::Reset { len: 2 });
-        assert_eq!(diff_row_keys(&keys(&["a", "b"]), &keys(&[])), ListSync::Reset { len: 0 });
     }
 }

@@ -191,26 +191,15 @@ func runComposer(h *contractHost) {
 	h.composerClosed(conn, client, id)
 }
 
-// composerClosed closes the session id and records what the composer and the
-// tree say of it then.
+// composerClosed closes the session id and records what the composer says of it
+// then. The tree of a closed session differs on purpose (FUG-690).
 func (h *contractHost) composerClosed(conn *contractConn, client vendorServiceClient, id string) {
 	h.t.Helper()
 	composer := composerOf(conn)
 	h.served(contractCall(h, "close", client.CloseSession, &vendorsv1.CloseSessionRequest{CommandId: "composer-close", SessionId: id}) == nil)
 	h.awaitState(client, "closed")
-	h.composerReads(conn, "closed", id)
+	h.served(contractCall(h, "closed state", composer.GetComposerState, &vendorsv1.GetComposerStateRequest{SessionId: id}) == nil)
 	exit := int32(3)
 	contractCall(h, "state with an exit code", composer.GetComposerState, &vendorsv1.GetComposerStateRequest{SessionId: id, VendorExitCode: &exit})
 	contractCall(h, "menu when closed", composer.GetCommandMenu, &vendorsv1.GetCommandMenuRequest{SessionId: id})
-	for _, fold := range []struct {
-		step    string
-		request *vendorsv1.ListSessionTreeRequest
-	}{
-		{"the fold", &vendorsv1.ListSessionTreeRequest{WorkspaceId: contractWorkspace, ClosedExpanded: true}},
-		{"pinned", &vendorsv1.ListSessionTreeRequest{WorkspaceId: contractWorkspace, PinnedSessionIds: []string{id}}},
-		{"filtered", &vendorsv1.ListSessionTreeRequest{WorkspaceId: contractWorkspace, Query: "CLOSED", Filtering: true}},
-		{"no matches", &vendorsv1.ListSessionTreeRequest{WorkspaceId: contractWorkspace, Query: "nothing", Filtering: true}},
-	} {
-		h.served(contractCall(h, fold.step, client.ListSessionTree, fold.request) == nil)
-	}
 }

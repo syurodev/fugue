@@ -308,6 +308,14 @@ fn find_and_first_session_look_through_the_tree() {
     assert_eq!(s.first_session().as_deref(), Some("busy"));
     s.on_tree(97, "w1", Ok(listing(&[("done", RowState::Closed), ("older", RowState::Closed)])));
     assert_eq!(s.first_session().as_deref(), Some("done"));
+    // A closed one is not taken while a workspace is waited for: it may hold a running one.
+    let mut s = TreeState::default();
+    s.signal(Signal::Workspaces);
+    s.on_workspaces(1, Ok(vec![ws("a", "a"), ws("b", "b")]));
+    s.on_tree(2, "a", Ok(listing(&[("done", RowState::Closed)])));
+    assert_eq!(s.first_session(), None);
+    s.on_tree(3, "b", Err(failure()));
+    assert_eq!(s.first_session().as_deref(), Some("done"), "a workspace that could not be read is not waited for");
 }
 
 #[test]

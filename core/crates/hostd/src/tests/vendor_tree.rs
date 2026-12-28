@@ -193,9 +193,49 @@ fn a_filter_searches_every_session_and_gives_no_floor() {
     let mut views = history(50, &[]);
     views[2].title = "Old work".to_owned();
     views[1].branch = "feat".to_owned();
-    for (query, found) in [(" OLD ", 1), ("feat", 1), ("ready", 50), ("claude", 50), ("nothing", 0), ("", 50)] {
+    for (query, found) in [(" OLD ", 1), ("feat", 1), ("claude", 50), ("closed", 50), ("ready", 0), ("failed", 0), ("nothing", 0), ("", 50)]
+    {
         let request = pb::ListSessionTreeRequest { query: query.to_owned(), filtering: true, ..Default::default() };
         let tree = built(&views, &[], &request);
         assert_eq!((tree.open.len(), tree.remaining, tree.shown_floor.as_str()), (found, 0, ""), "{query}");
+    }
+}
+
+#[test]
+fn a_session_that_failed_is_never_behind_show_more_and_one_that_cannot_resume_is() {
+    let request = pb::ListSessionTreeRequest::default();
+    for (reason, last) in [("vendor_exit", "s03"), ("actor_failure", "s03"), ("user_request", "s30")] {
+        let mut views = history(50, &[]);
+        views[3].close_reason = reason.to_owned();
+        assert_eq!(open_ids(&built(&views, &[], &request)).last(), Some(&last), "{reason}");
+    }
+    let mut views = history(50, &[]);
+    views[3].resumable = false;
+    views[3].resume_block = "vendor.not_installed";
+    assert_eq!(open_ids(&built(&views, &[], &request)).last(), Some(&"s30"));
+}
+
+#[test]
+fn a_closed_row_keeps_its_title_and_says_how_it_closed_and_the_filter_finds_it_so() {
+    use pb::SessionRowState as State;
+    let mut quiet = view("quiet", "closed", "2026-12-26T09:00:00Z");
+    quiet.title = "Old work".to_owned();
+    let mut failed = view("failed", "closed", "2026-12-26T08:00:00Z");
+    failed.close_reason = "vendor_exit".to_owned();
+    let views = [quiet, failed, view("open", "ready", "2026-12-26T07:00:00Z")];
+    let tree = built(&views, &[], &pb::ListSessionTreeRequest::default());
+    let said = |node: &pb::SessionTreeNode| {
+        let row = &node.session;
+        (row.title.clone(), row.status_line.clone(), row.row_state.as_known().unwrap(), row.closed, row.closed_by_error)
+    };
+    let expected = [
+        ("Old work", "closed \u{b7} 3h", State::SESSION_ROW_STATE_CLOSED, true, false),
+        ("Claude \u{b7} repo", "closed \u{b7} 4h", State::SESSION_ROW_STATE_FAILED, true, true),
+    ];
+    let expected = expected.map(|(title, line, state, closed, by_error)| (title.to_owned(), line.to_owned(), state, closed, by_error));
+    assert_eq!(tree.open.iter().take(2).map(said).collect::<Vec<_>>(), expected);
+    for (query, found) in [("CLOSED", vec!["quiet", "failed"]), ("failed", vec!["failed"]), ("ready", vec!["open"])] {
+        let request = pb::ListSessionTreeRequest { query: query.to_owned(), filtering: true, ..Default::default() };
+        assert_eq!(open_ids(&built(&views, &[], &request)), found, "{query}");
     }
 }

@@ -28,7 +28,12 @@ fn matches(row: &Row, query: &str) -> bool {
         Some(pb::Vendor::VENDOR_AGY) => "agy",
         _ => "",
     };
-    let fields = [row.wire.title.as_str(), &row.wire.branch, vendor, &row.wire.model, row.status.word()];
+    // The words the row shows: a closed one says so, and "failed" when its close wants a look.
+    let (state, failure) = match row.wire.closed {
+        true => ("closed", if row.wire.closed_by_error { "failed" } else { "" }),
+        false => (row.status.word(), ""),
+    };
+    let fields = [row.wire.title.as_str(), &row.wire.branch, vendor, &row.wire.model, state, failure];
     fields.iter().any(|field| field.to_lowercase().contains(query))
 }
 
@@ -44,13 +49,16 @@ fn leaf(row: Row) -> pb::SessionTreeNode {
 }
 
 /// How many of `rows`, from the newest, the list shows: a page or what the client asks for, and in
-/// any case down to the oldest session that is not closed, is pinned, or stands at or above the
-/// client's floor.
+/// any case down to the oldest session that is not closed, closed by a failure, pinned, or at or
+/// above the client's floor.
 fn reach(rows: &[Row], request: &pb::ListSessionTreeRequest) -> usize {
     let pinned: HashSet<&str> = request.pinned_session_ids.iter().map(String::as_str).collect();
     let floor = request.shown_floor.as_str();
     let held = |row: &Row| {
-        !row.wire.closed || pinned.contains(row.wire.session_id.as_str()) || (!floor.is_empty() && row.cursor.as_str() >= floor)
+        !row.wire.closed
+            || row.failed
+            || pinned.contains(row.wire.session_id.as_str())
+            || (!floor.is_empty() && row.cursor.as_str() >= floor)
     };
     let asked = usize::try_from(request.shown_rows).unwrap_or(usize::MAX).max(PAGE);
     rows.iter().rposition(held).map_or(0, |at| at + 1).max(asked).min(rows.len())

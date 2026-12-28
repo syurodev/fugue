@@ -41,6 +41,8 @@ impl Status {
 pub(super) struct Row {
     pub(super) wire: pb::SessionRow,
     pub(super) status: Status,
+    /// Closed because the vendor or the actor failed.
+    pub(super) failed: bool,
     /// The place of the row in the order, as [`cursor`] writes it.
     pub(super) cursor: String,
 }
@@ -82,10 +84,15 @@ fn status(view: &View, pending: u32) -> (Status, String) {
     }
 }
 
-/// A close the user should look at: the vendor or the actor failed, or the session cannot resume
-/// and the host says why. The other closes are quiet.
+/// The vendor or the actor failed.
+fn failed(view: &View) -> bool {
+    matches!(view.close_reason.as_str(), "vendor_exit" | "actor_failure")
+}
+
+/// A close the user should look at: a failure, or the session cannot resume and the host says why.
+/// The other closes are quiet.
 fn closed_by_error(view: &View) -> bool {
-    matches!(view.close_reason.as_str(), "vendor_exit" | "actor_failure") || (!view.resumable && !view.resume_block.is_empty())
+    failed(view) || (!view.resumable && !view.resume_block.is_empty())
 }
 
 /// The vendor's title as plain text; with none yet, the vendor and the root it runs in.
@@ -153,6 +160,7 @@ fn row(view: View, pending: u32, now: jiff::Timestamp, cursor: String) -> Row {
     let (status, detail) = status(&view, pending);
     let closed = view.state == "closed";
     let by_error = closed && closed_by_error(&view);
+    let failed = closed && failed(&view);
     let updated = view.updated_at.parse::<jiff::Timestamp>().ok();
     // A time ahead of the clock is "now".
     let since = updated.map(|at| age(Duration::try_from(now.duration_since(at)).unwrap_or_default()));
@@ -174,7 +182,7 @@ fn row(view: View, pending: u32, now: jiff::Timestamp, cursor: String) -> Row {
         worktree_path: view.worktree_path,
         ..Default::default()
     };
-    Row { wire, status, cursor }
+    Row { wire, status, failed, cursor }
 }
 
 /// Puts on the row what stands for the pull requests its session created (FUG-685).

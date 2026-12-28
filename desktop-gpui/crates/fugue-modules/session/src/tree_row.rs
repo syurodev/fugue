@@ -218,7 +218,7 @@ fn parts(row: &Row, cx: &App) -> Parts {
         RowKind::ShowMore { remaining, .. } => Parts {
             // As wide as a session's mark, so that the words stand under the titles.
             icon: div().w(px(ICON_SM)).into_any_element(),
-            primary: format!("Show more · {remaining} older").into(),
+            primary: format!("Show more · {remaining}").into(),
             secondary: None,
             trailing: None,
             emphasis: Emphasis::Plain,

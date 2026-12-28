@@ -17,7 +17,45 @@ pub(crate) struct Reach {
     pub(crate) floor: String,
 }
 
+/// "Show more" from the keyboard: the workspace, and the row that stood before it.
+#[derive(Clone, Debug)]
+pub(crate) struct Follow {
+    workspace_id: String,
+    after: String,
+}
+
 impl TreeState {
+    /// Moves with every cursor move that the view did not ask for itself, so it can scroll to the row.
+    pub fn moved(&self) -> u64 {
+        self.moved
+    }
+
+    /// Remembers where "Show more" of this workspace stands, before it is pressed.
+    pub(crate) fn follow_from(&mut self, workspace_id: &str) {
+        let rows = self.rows();
+        let more = format!("m:{workspace_id}");
+        let before = rows.iter().position(|row| row.key == more).and_then(|at| at.checked_sub(1));
+        self.follow = before.map(|at| Follow { workspace_id: workspace_id.to_owned(), after: rows[at].key.clone() });
+    }
+
+    /// Puts the cursor on the first row "Show more" brought, unless it was moved away meanwhile.
+    pub(crate) fn follow_more(&mut self) {
+        let Some(follow) = &self.follow else { return };
+        if self.cursor.as_deref() != Some(format!("m:{}", follow.workspace_id).as_str()) {
+            self.follow = None;
+            return;
+        }
+        let rows = self.rows();
+        let after = rows.iter().position(|row| row.key == follow.after);
+        let next = after.and_then(|at| rows.get(at + 1)).filter(|row| row.session_id().is_some());
+        if let Some(key) = next.map(|row| row.key.clone()) {
+            self.follow = None;
+            self.cursor = Some(key);
+            self.moved += 1;
+            self.touch();
+        }
+    }
+
     pub(crate) fn reach_of(&self, workspace_id: &str) -> Reach {
         self.reach.get(workspace_id).cloned().unwrap_or_default()
     }
@@ -55,6 +93,8 @@ impl TreeState {
             self.reach.entry(workspace_id.to_owned()).or_default().rows = listed.saturating_add(PAGE);
         }
         self.touch();
+        // The demo has the rows at once; with a host they arrive with its answer.
+        self.follow_more();
         self.read_workspace(workspace_id, &mut out);
         out
     }

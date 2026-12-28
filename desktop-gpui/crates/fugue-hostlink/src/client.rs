@@ -93,7 +93,7 @@ impl HostClient {
         self.link.server_stream(method, request).await
     }
 
-    /// One workspace's sidebar: the host groups, folds, pages and filters it (FUG-392).
+    /// One workspace's sidebar: the host orders, pages and filters it (FUG-392).
     pub async fn session_tree(&self, request: TreeRequest) -> Result<SessionTree, LinkError> {
         Ok(self.unary(&LIST_SESSION_TREE_RPC, &request.into_pb()).await?.into())
     }

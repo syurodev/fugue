@@ -413,7 +413,8 @@ message ListSessionTreeRequest {
   // filtering=true with an empty query when the filter matches the workspace's
   // own name, so every session of it is listed.
   bool filtering = 3;
-  // pinned_session_ids are always listed: the selected session and the ones in a
+  // pinned_session_ids are listed while no filter is typed, however old (a filter
+  // drops the ones that do not match): the selected session and the ones in a
   // slot (the Go host keeps them out of its closed fold). seen_session_ids are
   // the sessions closed by an error that the user already opened, which the Go
   // host may fold away; the Rust host has no fold and ignores them. Each list

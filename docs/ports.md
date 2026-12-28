@@ -736,16 +736,18 @@ The session tree differs on purpose (FUG-685 and FUG-690, the owner's wish: a se
 what it last did). Within a workspace there is one list, open and closed sessions together, ordered by their creation
 time, newest first, then by session id, so closing, resuming, activity, a status or a rename never moves one. There is no
 closed fold. The host lists a page of the newest (20), and more on request (`shown_rows`), always reaching down to the
-oldest session that is not closed and to every pinned one; `remaining` counts the older ones. `shown_floor` marks how far
+oldest session that is not closed, to the oldest closed by a failure (`vendor_exit`, `actor_failure`; a session that
+only cannot resume does not hold it) and to every pinned one; `remaining` counts the older ones. `shown_floor` marks how far
 a list reached; a client sends it back, so what it showed stays shown when sessions close or newer ones arrive. A filter
-lists every match. `closed_expanded`, `closed_pages` and `seen_session_ids` are ignored, and a failure nobody opened no
-longer holds a closed session above the others: it says "failed" where it stands. Go orders by the newest activity and
-folds closed sessions. No branch rows are sent either: every session stands directly under its workspace (Go groups them
+lists every match, and matches what a row says: `closed` for a closed one, `failed` too when its close wants a look.
+`closed_expanded`, `closed_pages` and `seen_session_ids` are ignored. Go orders by the newest activity and folds closed
+sessions. A host that still folds (the Go host, an older `fugue-hostd`) is not supported by the desktop's list, which
+shows only its open sessions. No branch rows are sent either: every session stands directly under its workspace (Go groups them
 by branch and worktree). `SessionRow.branch` and `worktree_path` still say where a session runs, the filter still matches
 the branch, and the branch node kind and its fields stay in the contract for the Go host. The titles of a list are read
 in one store call per 512 sessions. In `cmd/fugue`, `contract_rust_checkout_test.go` puts the Go host's answer in this
-order, and the comparison of a tree (`liveRows`, `contract_rust_record_test.go`) leaves out the closed rows and the
-fields of either host's paging.
+order, and the comparison of a tree (`unpaged`, `contract_rust_record_test.go`) leaves out the fields of this host's
+paging. No case compares a tree that holds a closed session; `core/crates/hostd/src/tests/vendor_tree.rs` proves those.
 
 Pull requests of a session (FUG-685) are served by the Rust host alone: `fugue.pulls.v1.SessionPullService`, a package
 of its own so that the frozen Go host does not register it, and `SessionRow.pull_count` and `pull_state`, which the Go

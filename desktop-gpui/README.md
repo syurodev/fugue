@@ -1512,11 +1512,12 @@ The sidebar draws the host's own tree (`VendorService.ListSessionTree`, FUG-392)
 nothing itself: workspace, then its sessions, open and closed together, newest created first (a team lead with its
 members under it). A session keeps its place when it closes (FUG-690): there is no closed group. A closed session is
 told by its status line (`closed · 2h`) and dot, and is drawn a little quieter, its title muted and its mark faded.
-The list shows the newest sessions and ends with "Show more · N older", which adds rows at the end. It reaches at least
-down to the oldest session that is not closed and to every pinned one (the selection and the slots), it does not
-shrink while the app runs, and a filter searches every session. There are no branch rows (FUG-685): a row's card names
-its branch and worktree folder, and a host that still sends branch rows (the Go one)
-has its sessions lifted out of them in the order it gave. Titles, states and status lines (`ready · 2h`) are the
+The list shows the newest sessions and ends with "Show more · N" (N older ones), which adds rows at the end; Enter on
+it puts the cursor on the first new row. It reaches at least down to the oldest session that is not closed or closed by
+a failure and to every pinned one (the selection and the slots), it does not shrink while the app runs, and a filter
+searches every session. A host that still folds closed sessions (the Go host, an older `fugue-hostd`) is not supported
+here: only its open sessions are shown. There are no branch rows (FUG-685): a row's card names its branch and worktree
+folder, and branch rows a host still sends have their sessions lifted out of them in the order it gave. Titles, states and status lines (`ready · 2h`) are the
 host's, and the host reads its own clock for the age, so the tree is read again at most every 60 seconds besides
 the topic signals. It replaced the flat list built from `ListSessions` (`sessions.rs`, `age.rs`, `session_list.rs`
 are gone, and so is the `ListSessions` allowlist row: nothing calls it).

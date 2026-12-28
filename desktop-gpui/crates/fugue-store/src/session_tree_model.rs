@@ -78,6 +78,10 @@ pub struct TreeState {
     pub(crate) query: String,
     /// The row the keyboard stands on, by key, so a read does not move it.
     pub(crate) cursor: Option<String>,
+    /// Enter was pressed on "Show more" and the cursor waits for the rows it brings (`session_tree_reach.rs`).
+    pub(crate) follow: Option<crate::session_tree_reach::Follow>,
+    /// Moves when the cursor is put somewhere the view has to scroll to.
+    pub(crate) moved: u64,
     /// Reads sent and not yet answered.
     pub(crate) pending: usize,
     /// A signal came while reads were in flight or settling; `dirty_workspaces` if it asked for the list too.
@@ -318,16 +322,20 @@ impl TreeState {
                 self.read_workspace(workspace_id, &mut out);
             }
             self.touch();
+            self.follow_more();
         }
         self.finish_one();
         out
     }
 
-    /// The session the app opens on: the first listed one that is not closed, else the first listed.
+    /// The session the app opens on: the first listed one that is not closed. A closed one is taken only when no
+    /// workspace is waited for any more, since a later answer may list one that is not.
     pub fn first_session(&self) -> Option<String> {
         let rows = self.rows();
         let open = rows.iter().find(|row| !row.kind.closed() && row.session_id().is_some());
-        open.or_else(|| rows.iter().find(|row| row.session_id().is_some())).and_then(|row| row.session_id().map(str::to_owned))
+        let answered = self.workspaces.iter().all(|ws| ws.tree.is_some() || ws.stale);
+        let any = || rows.iter().find(|row| row.session_id().is_some()).filter(|_| answered);
+        open.or_else(any).and_then(|row| row.session_id().map(str::to_owned))
     }
 
     /// The filter text changed. A change is a signal, so typing coalesces into the round already running.
@@ -337,6 +345,7 @@ impl TreeState {
             return Vec::new();
         }
         self.query = text.to_owned();
+        self.follow = None;
         self.touch();
         // A filter changes what each tree holds, not which workspaces exist.
         self.signal(Signal::Trees)

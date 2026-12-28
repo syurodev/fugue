@@ -5,7 +5,7 @@ use fugue_hostlink::{NodeKind, RowState, SessionTree, TreeRequest};
 use super::*;
 use crate::session_tree_model::tests::{keys, loaded, node, row, ws};
 use crate::session_tree_model::{Signal, TreeState};
-use crate::session_tree_rows::RowKind;
+use crate::session_tree_rows::{Nav, RowKind};
 
 /// A listing of `ids`, with the floor the host gave for it.
 fn listing(ids: &[&str], remaining: u32, floor: &str) -> SessionTree {
@@ -79,4 +79,42 @@ fn the_demo_keeps_its_older_sessions_behind_show_more_until_a_filter_or_show_mor
     s.show_more("d");
     assert_eq!(listed(&s), ["a", "b", "old"]);
     assert!(!keys(&s).contains(&"m:d".to_owned()));
+}
+
+#[test]
+fn enter_on_show_more_puts_the_cursor_on_the_first_new_row() {
+    // With rows still behind, and on the last page, where "Show more" goes away.
+    for remaining in [8, 0] {
+        let mut s = loaded();
+        s.on_tree(10, "w1", Ok(listing(&["a", "b"], 30, "5/b")));
+        s.set_cursor("m:w1");
+        assert_eq!(s.activate_cursor().1.len(), 1);
+        let moved = s.moved();
+        // An answer with nothing new yet leaves the cursor waiting.
+        s.on_tree(11, "w1", Ok(listing(&["a", "b"], 30, "5/b")));
+        assert_eq!((s.cursor(), s.moved()), (Some("m:w1"), moved));
+        s.on_tree(12, "w1", Ok(listing(&["a", "b", "c", "d"], remaining, "3/d")));
+        assert_eq!((s.cursor(), s.moved()), (Some("w1/s:c"), moved + 1), "{remaining} left");
+        s.navigate(Nav::Down);
+        assert_eq!(s.cursor(), Some("w1/s:d"), "the next arrow goes on down the list");
+    }
+}
+
+#[test]
+fn a_cursor_moved_away_before_the_answer_stays_where_it_was_put() {
+    let mut s = loaded();
+    s.on_tree(10, "w1", Ok(listing(&["a", "b"], 30, "5/b")));
+    s.set_cursor("m:w1");
+    s.activate_cursor();
+    s.navigate(Nav::Up);
+    s.on_tree(11, "w1", Ok(listing(&["a", "b", "c"], 29, "4/c")));
+    assert_eq!(s.cursor(), Some("w1/s:b"));
+}
+
+#[test]
+fn the_demo_moves_the_cursor_to_the_new_row_at_once() {
+    let mut s = TreeState::offline(vec![(ws("d", "demo"), listing(&["a", "b", "old"], 1, ""))]);
+    s.set_cursor("m:d");
+    s.activate_cursor();
+    assert_eq!(s.cursor(), Some("d/s:old"));
 }
