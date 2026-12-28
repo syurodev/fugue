@@ -41,6 +41,8 @@ cleanup() {
     if [ $status -ne 0 ]; then
         echo "--- client output" && cat "$work/client.log" 2>/dev/null
         echo "--- host logs" && cat "$data"/logs/host-*.log 2>/dev/null
+        # The app refuses a host under a directory that others may write to.
+        echo "--- directories of the host" && ls -ld / /opt "${dir:-/opt/Fugue}" 2>/dev/null
     fi
     local pid
     for pid in "$client" "$host" "$xvfb"; do
@@ -73,6 +75,9 @@ case $kind in
         ;;
     deb)
         [ ! -e /opt/Fugue ] || die "Fugue is installed already"
+        # A GitHub runner leaves /opt writable by everybody, which no desktop
+        # system does; the app rightly refuses to start a host under it.
+        if [ "${CI:-}" = true ]; then sudo chmod go-w /opt; fi
         sudo apt-get install -y --no-install-recommends "$package"
         dir=/opt/Fugue
         # What the application menu runs.
