@@ -182,7 +182,6 @@ impl Transcript {
         if let Some(live) = self.live.as_mut() {
             live.rows.clear_images();
             live.rows.clear_task_controls_inflight();
-            live.rows.clear_send_now_inflight();
             self.release_pictures(cx);
             cx.notify();
         }

@@ -64,7 +64,7 @@ fn one_call_per_message_until_it_is_answered() {
     assert!(state.sending_now("u1") && state.request_send_now("u1", "c2".into()).is_none());
     assert!(state.on_sent_now("u1") && !state.on_sent_now("u1"));
     assert!(state.request_send_now("u1", "c2".into()).is_some());
-    state.clear_send_now_inflight();
+    state.clear_task_controls_inflight();
     assert!(!state.sending_now("u1"));
 }
 
@@ -105,12 +105,12 @@ fn a_message_that_waited_is_taken_once_and_one_not_delivered_is_not() {
     let mut state = state();
     assert!(!state.just_taken("u1", 0));
     let mut taken = TranscriptRowSpec::default();
-    state.send_now.saw("u1", &taken, 10);
+    state.task_controls.send_now.saw("u1", &taken, 10);
     assert!(state.just_taken("u1", 10) && state.just_taken("u1", 10 + TAKEN_MS) && !state.just_taken("u1", 11 + TAKEN_MS));
     // It waits again in no case but the host's: then the mark goes.
-    state.send_now.saw("u1", &item("u1", WAITING).spec.unwrap(), 20);
+    state.task_controls.send_now.saw("u1", &item("u1", WAITING).spec.unwrap(), 20);
     assert!(!state.just_taken("u1", 20));
     taken.chips = item("u1", "not_delivered").spec.unwrap().chips;
-    state.send_now.saw("u1", &taken, 30);
+    state.task_controls.send_now.saw("u1", &taken, 30);
     assert!(!state.just_taken("u1", 30));
 }

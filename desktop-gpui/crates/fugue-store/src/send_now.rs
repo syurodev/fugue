@@ -35,6 +35,11 @@ pub(super) struct SendNowState {
 }
 
 impl SendNowState {
+    /// Forgets the calls out (a vault lock).
+    pub(super) fn clear_inflight(&mut self) {
+        self.asking.clear();
+    }
+
     /// An item of the transcript as it now is, at `now_ms`.
     pub(super) fn saw(&mut self, item_id: &str, spec: &TranscriptRowSpec, now_ms: u64) {
         if spec.chips.iter().any(|chip| chip.kind == WAITING) {
@@ -49,48 +54,43 @@ impl SendNowState {
 
 impl RowsState {
     pub fn send_now(&self) -> &SendNowWords {
-        &self.send_now.words
+        &self.task_controls.send_now.words
     }
 
     /// Returns true when the words changed.
     pub fn set_send_now(&mut self, words: SendNowWords) -> bool {
-        let changed = self.send_now.words != words;
-        self.send_now.words = words;
+        let changed = self.task_controls.send_now.words != words;
+        self.task_controls.send_now.words = words;
         changed
     }
 
     /// Whether the message of `item_id` waited and was taken a moment ago.
     pub fn just_taken(&self, item_id: &str, now_ms: u64) -> bool {
-        self.send_now.taken.get(item_id).is_some_and(|at| now_ms.saturating_sub(*at) <= TAKEN_MS)
+        self.task_controls.send_now.taken.get(item_id).is_some_and(|at| now_ms.saturating_sub(*at) <= TAKEN_MS)
     }
 
     /// True while the call for this message is out.
     pub fn sending_now(&self, item_id: &str) -> bool {
-        self.send_now.asking.contains(item_id)
+        self.task_controls.send_now.asking.contains(item_id)
     }
 
     /// The command of a press, or `None`: no session, a locked vault, not offered, a message that does not wait, or a
     /// call already out for it.
     pub fn request_send_now(&mut self, item_id: &str, command_id: String) -> Option<ComposerCommand> {
         let session_id = self.session()?.to_owned();
-        if self.locked() || self.send_now.words.label.is_empty() || self.sending_now(item_id) {
+        if self.locked() || self.task_controls.send_now.words.label.is_empty() || self.sending_now(item_id) {
             return None;
         }
         if !self.item(item_id)?.spec.chips.iter().any(|chip| chip.kind == WAITING) {
             return None;
         }
-        self.send_now.asking.insert(item_id.to_owned());
+        self.task_controls.send_now.asking.insert(item_id.to_owned());
         Some(ComposerCommand::SendNow { command_id, session_id, item_id: item_id.to_owned() })
     }
 
     /// The host answered for `item_id`. Returns true when a call was out for it.
     pub fn on_sent_now(&mut self, item_id: &str) -> bool {
-        self.send_now.asking.remove(item_id)
-    }
-
-    /// Forgets the calls out (a vault lock).
-    pub fn clear_send_now_inflight(&mut self) {
-        self.send_now.asking.clear();
+        self.task_controls.send_now.asking.remove(item_id)
     }
 }
 

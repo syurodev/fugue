@@ -162,7 +162,6 @@ pub struct RowsState {
     pub(super) details: crate::detail_model::DetailCache,
     pub(super) images: crate::image_cache::ImageCache,
     pub(super) task_controls: crate::task_controls::TaskControlsState,
-    pub(super) send_now: crate::send_now::SendNowState,
 }
 
 impl RowsState {
