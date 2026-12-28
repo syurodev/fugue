@@ -11,10 +11,11 @@ use fugue_vendor_contract::{session_closed, turn_not_running, CloseReason, Input
 use tokio::sync::{mpsc, oneshot, watch, Notify};
 
 use super::decided::Scopes;
-use super::deliver::Claim;
+use super::deliver::{self, Claim};
 use super::failure::{turn_not_active, Failed};
 use super::line::Lines;
 use super::ports::{Decided, RequestRelay};
+use super::send_now::Hurry;
 use super::sent::Sent;
 use crate::services::sessiontools::{SessionBinding, TokenGrant};
 
@@ -124,6 +125,8 @@ pub(super) struct Live {
     cut: Notify,
     /// The lines in which the changes of this run are sent.
     pub(super) lines: Lines,
+    /// What Send now reads of the waiting messages.
+    pub(super) hurry: Hurry,
     /// The token of this run's Fugue tools, when it has them.
     grant: Option<TokenGrant>,
     /// True once the actor ended.
@@ -148,6 +151,7 @@ impl Live {
             host_stop: AtomicBool::new(false),
             cut: Notify::new(),
             lines: Lines::default(),
+            hurry: Hurry::default(),
             grant,
             done: watch::Sender::new(false),
         };
@@ -181,6 +185,17 @@ impl Live {
     /// The turn that runs, also one the vendor is only now taking a message for.
     fn running_in(&self, gate: &Gate) -> Option<String> {
         gate.turn.clone().or_else(|| gate.sending.then(|| self.session.running_turn()).flatten().map(|turn| turn.id))
+    }
+
+    /// The turn that runs and that the user has not asked to stop: a stop wins over everything else asked of it.
+    pub(super) fn unstopped_turn(&self) -> Result<String, Failed> {
+        let gate = self.gate();
+        let turn = self.running_in(&gate).ok_or_else(turn_not_active)?;
+        let stopping = gate.stop_requested || gate.interrupted.as_ref() == Some(&turn) || gate.withdrawn.contains(&turn);
+        if stopping {
+            return Err(deliver::stopped());
+        }
+        Ok(turn)
     }
 
     /// Marks the running turn as one whose queued messages are being cancelled, and ends what it

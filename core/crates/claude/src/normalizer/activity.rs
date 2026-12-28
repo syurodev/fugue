@@ -31,7 +31,8 @@ impl Normalizer {
                 self.reset_activity();
                 // The vendor's own wording is never copied.
                 let mut observation = self.system_notice(&frame.env, WARNING, "status", "Claude did not accept this message");
-                observation.steer = self.steer_dropped(&command).steer;
+                let dropped = self.steer_dropped(&command);
+                (observation.steer, observation.turn_end) = (dropped.steer, dropped.turn_end);
                 return observation;
             }
             other => {

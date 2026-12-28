@@ -93,6 +93,9 @@ impl Normalizer {
             }
         }
         let payload = raw.and_then(|raw| Obj::parse(raw.get()).ok());
+        if answer.subtype == "success" {
+            self.note_send_now(&answer.request_id, raw.map(|raw| raw.get()));
+        }
         let initialize = answer.subtype == "success" && answer.request_id.starts_with(INITIALIZE_ID_PREFIX);
         let mut mode = String::new();
         let mut listed = None;

@@ -39,6 +39,38 @@ trial unless it says otherwise.
   the host), or whose process the next host cannot confirm gone, goes to the end as `delivery_unknown`: it says
   that Claude may not have got it, as a closing session drops what the CLI still writes. No footer counts the
   time of a message that is not taken. At most 256 messages of a session wait; a further one is refused.
+- **A message that waits can be asked for at once** ("Send now", FUG-684; CLI 2.1.358). A process whose
+  `system/init` lists `interrupt_send_now_v1` takes `interrupt` with `send_now: true` and a `message_uuid`. It takes
+  every waiting message all the same, into one reply with one result, so the control says "your waiting messages".
+  Any other CLI reads the request as a plain interrupt, so nothing is written to one that did not list it. The
+  answer is `nothing_waiting`, `delivering` (also what a missing or unknown answer counts as) or `stopped`: the CLI
+  aborts what it is doing, a running command included, and the result that follows is `error_during_execution`.
+  That result does not end the turn while a message still waits to be taken: the turn goes on through the replays
+  and the reply, so Stop, a vault lock, permission requests and another Send now work in it as before. Its usage is
+  a second usage item of the turn. The turn ends without a further result only when the CLI cancels, discards or
+  refuses every message it was to take, or exits. A plain Stop ends in the same subtype, so only the mark
+  the adapter keeps tells them apart, and a Stop clears it. A call the CLI says it did not run to its end
+  (`non_execution_kind: "user-rejected"`) during that abort is stored as `unknown` with the host's own
+  words: the CLI's text says that the user refused it.
+- **A Stop and a vault lock stop everything** (CLI 2.1.358). A plain interrupt leaves a waiting message with
+  the CLI, which aborts the turn and then answers the message in full, in a turn of its own that nobody
+  stopped (a trial of a plain interrupt shows the message started and replayed after the answer to it). So
+  while a steered message is still awaited, the interrupt is written with `cancel_queued: true`, to a process
+  whose `system/init` lists `interrupt_cancel_queued_v1`. The CLI then cancels each waiting message, answers,
+  and only then ends what it was doing with one `error_during_execution`; a cancelled message is not replayed.
+  The CLI may have started to take the message by then: it replays it, aborts that too and reports a second
+  `error_during_execution`. The first result does not end the turn while a message is neither started nor
+  cancelled; the turn ends once, with the last result or with the cancel of a message it never started. A
+  message cancelled unstarted reads "Not delivered" and keeps its text; one the CLI replayed is in its
+  conversation and reads as sent. A message pressed after the Stop is not written at all. A CLI without the
+  capability is stopped as before, and answers the waiting message afterwards. A call a killed foreground
+  subagent got no result for is stored as `unknown`. A Send now during `/compact` does not end in an aborted
+  result: the CLI reports the compaction as aborted, answers `Compaction canceled.` and ends the command with a
+  `success` result before it starts the waiting message. That report, after a Send now the CLI answered with
+  `stopped` and while a message is still awaited, stands for the aborted result, so the turn goes on. A `success`
+  result that raced with the press has no such report: the turn ends as completed, and the CLI answers the message
+  in a turn of its own. An aborted result closes an open compaction's row, also when the turn goes on (not seen
+  from the CLI without its report).
 - **`[Request interrupted by user for tool use]` is silent**, as the other echo of an interrupt. A replayed
   message in the same words is the user's own and is not dropped.
 - **The command menu has the CLI's commands before the first turn**, from the answer to `initialize`,

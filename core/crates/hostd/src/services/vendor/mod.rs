@@ -39,6 +39,7 @@ mod recover;
 mod rpc;
 mod rpc_controls;
 mod rpc_listing;
+mod send_now;
 mod sent;
 mod slots;
 mod start;

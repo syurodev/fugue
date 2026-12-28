@@ -12,7 +12,7 @@ use super::composer_session::SessionComposer;
 use super::error::LinkError;
 use super::methods::{
     BACKGROUND_SESSION_TASK_RPC, CANCEL_QUEUED_PROMPTS_RPC, CANCEL_SESSION_QUEUED_RPC, CLOSE_SESSION_RPC, GET_COMPOSER_STATE_RPC,
-    GET_DRAFT_COMPOSER_RPC, INTERRUPT_RPC, RESUME_SESSION_RPC, START_SESSION_RPC, STOP_SESSION_TASK_RPC,
+    GET_DRAFT_COMPOSER_RPC, INTERRUPT_RPC, RESUME_SESSION_RPC, SEND_WAITING_NOW_RPC, START_SESSION_RPC, STOP_SESSION_TASK_RPC,
 };
 use super::pb::vendors as pb;
 use super::session_tree::VendorKind;
@@ -343,6 +343,12 @@ impl HostClient {
     pub async fn close_session(&self, command_id: &str, session_id: &str) -> Result<(), LinkError> {
         let request = pb::CloseSessionRequest { command_id: command_id.to_owned(), session_id: session_id.to_owned() };
         self.unary(&CLOSE_SESSION_RPC, &request).await.map(drop)
+    }
+
+    pub async fn send_waiting_now(&self, command_id: &str, session_id: &str, item_id: &str) -> Result<(), LinkError> {
+        let request =
+            pb::SendWaitingNowRequest { command_id: command_id.to_owned(), session_id: session_id.to_owned(), item_id: item_id.to_owned() };
+        self.unary(&SEND_WAITING_NOW_RPC, &request).await.map(drop)
     }
 
     pub async fn cancel_queued(&self, command_id: &str, session_id: &str) -> Result<(), LinkError> {

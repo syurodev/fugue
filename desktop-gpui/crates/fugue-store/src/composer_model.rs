@@ -76,6 +76,8 @@ pub struct ComposerState {
     pub(crate) pending_line: Option<(String, String)>,
     /// The host's sentence for the failure behind `error`, with its session.
     pub(crate) said: Option<(String, String)>,
+    /// The message the last failure of a Send now was about.
+    pub(crate) hurried: Option<String>,
     /// Sessions whose Resume the host accepted: Resume stays pending, and every write refused, until a state read shows the
     /// session no longer stopped (the count is how many answers are still waited for, the first may predate the accept).
     pub(crate) resuming: HashMap<String, u8>,

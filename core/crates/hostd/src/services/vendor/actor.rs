@@ -96,6 +96,8 @@ pub(super) struct Actor {
     /// The list the vendor reported last; `None` until it reported one.
     pub(super) slash_commands: Option<Vec<SlashCommand>>,
     pub(super) waiting: super::waiting::Waiting,
+    /// What the clients were last told of the vendor's offer to take a waiting message at once.
+    pub(super) send_now_offered: bool,
     /// The title last written and one that waits for an unlocked vault; memory only.
     pub(super) title: String,
     pub(super) pending_title: String,
@@ -133,6 +135,7 @@ impl Actor {
             ends_by: None,
             slash_commands: None,
             waiting: Default::default(),
+            send_now_offered: false,
             title: String::new(),
             pending_title: String::new(),
             vault_interrupt: None,

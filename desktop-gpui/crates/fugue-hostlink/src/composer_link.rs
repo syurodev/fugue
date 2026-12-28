@@ -13,7 +13,6 @@ use super::composer::{Choice, Draft, StartSpec};
 use super::composer_files::{FileCandidate, FileVerdict, Upload};
 use super::composer_menu::{MenuAnswer, MenuRead};
 use super::composer_session::SessionComposer;
-use super::error::LinkError;
 use super::session_tree::VendorKind;
 use super::worker::Updates;
 use super::Update;
@@ -135,6 +134,12 @@ pub enum ComposerCommand {
         session_id: String,
         effort: String,
     },
+    /// "Send now" on the waiting message `item_id` (FUG-684). Apart from the writes: a send in flight must not hold it.
+    SendNow {
+        command_id: String,
+        session_id: String,
+        item_id: String,
+    },
 }
 
 #[path = "composer_link_debug.rs"]
@@ -142,6 +147,8 @@ mod debug;
 
 #[path = "composer_link_refused.rs"]
 mod refusals;
+pub(crate) use refusals::refusal_line;
+use refusals::refusal_text;
 pub use refusals::{refuse, refused};
 
 impl ComposerCommand {
@@ -227,6 +234,16 @@ pub enum ComposerUpdate {
         session_id: String,
         result: Result<(), RpcFailure>,
     },
+    /// The answer to `SendNow`.
+    Hurried {
+        session_id: String,
+        item_id: String,
+        /// The command of the press that is answered.
+        command_id: String,
+        /// The host's sentence for a refusal.
+        line: Option<String>,
+        result: Result<(), RpcFailure>,
+    },
     /// The host's sentence for the refusal of a resume or close that follows (`ComposerUpdate::Written`), for the same session.
     Line {
         session_id: String,
@@ -255,16 +272,6 @@ fn next_seq() -> u64 {
 
 fn reply(updates: &Updates, update: ComposerUpdate) {
     updates.send(Update::Composer(update));
-}
-
-/// The host's own sentence for a refused write (resume, close, send, steer, queued prompt, or a change of mode, model or effort), sent just before the write's answer so the store has it when the
-/// failure is applied. Nothing is sent when the host gave none (the client then words the code).
-pub(crate) fn refusal_line<T>(updates: &Updates, session_id: &str, result: &Result<T, LinkError>) {
-    if let Err(LinkError::Refused(host)) = result {
-        if let Some(text) = host.user_message() {
-            reply(updates, ComposerUpdate::Line { session_id: session_id.to_owned(), text: text.to_owned() });
-        }
-    }
 }
 
 /// Runs a command on its own task and reports its answer.
@@ -373,6 +380,11 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
                 let result = client.set_effort(&command_id, &session_id, &effort).await;
                 refusal_line(&updates, &session_id, &result);
                 reply(&updates, ComposerUpdate::Written { op: Write::SetEffort, session_id, result: result.map_err(failed) });
+            }
+            ComposerCommand::SendNow { command_id, session_id, item_id } => {
+                let result = client.send_waiting_now(&command_id, &session_id, &item_id).await;
+                let line = refusal_text(&result);
+                reply(&updates, ComposerUpdate::Hurried { session_id, item_id, command_id, line, result: result.map_err(failed) });
             }
         }
     });

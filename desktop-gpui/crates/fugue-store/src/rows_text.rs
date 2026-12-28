@@ -331,6 +331,7 @@ impl RowsState {
             self.asked.remove(&item.item_id);
             touched.push(item.item_id.clone());
             if !unchanged {
+                self.task_controls.send_now.saw(&item.item_id, &rec.spec, crate::transcript::now_ms());
                 self.items.insert(item.item_id, rec);
             }
         }

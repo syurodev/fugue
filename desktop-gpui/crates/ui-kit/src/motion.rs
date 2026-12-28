@@ -19,6 +19,13 @@ pub fn fade_in(element: Div, id: impl Into<ElementId>, length: Duration, opacity
     element.with_animation(id, Animation::new(length), move |el, t| el.opacity(opacity(t))).into_any_element()
 }
 
+/// `element` filled with `fill`, rising there once from `share` of its strength: a surface that was drawn quieter
+/// settles into its normal one. The caller does not use it under reduced motion.
+pub fn settle_fill(element: Div, id: impl Into<ElementId>, fill: Hsla, share: f32, length: Duration) -> AnyElement {
+    let filled = move |el: Div, t: f32| el.bg(fill.opacity(share + (1.0 - share) * t));
+    element.with_animation(id, Animation::new(length), filled).into_any_element()
+}
+
 const ACTIVITY_DOT: f32 = 4.0;
 const ACTIVITY_GAP: f32 = 3.0;
 const ACTIVITY_LIFT: f32 = 3.0;

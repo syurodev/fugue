@@ -32,6 +32,7 @@ pub const SET_SESSION_MODE: &str = "/fugue.vendors.v1.VendorService/SetSessionMo
 pub const SET_SESSION_MODEL: &str = "/fugue.vendors.v1.VendorService/SetSessionModel";
 pub const SET_SESSION_EFFORT: &str = "/fugue.vendors.v1.VendorService/SetSessionEffort";
 pub const CANCEL_SESSION_QUEUED: &str = "/fugue.vendors.v1.VendorService/CancelSessionQueued";
+pub const SEND_WAITING_NOW: &str = "/fugue.vendors.v1.VendorService/SendWaitingNow";
 pub const QUEUE_PROMPT: &str = "/fugue.vendors.v1.VendorService/QueuePrompt";
 pub const CANCEL_QUEUED_PROMPTS: &str = "/fugue.vendors.v1.VendorService/CancelQueuedPrompts";
 pub const BACKGROUND_SESSION_TASK: &str = "/fugue.vendors.v1.VendorService/BackgroundSessionTask";
@@ -152,6 +153,8 @@ pub const ROWS: &[Row] = &[
     row(SET_SESSION_MODEL, CallKind::Unary, 1024),
     row(SET_SESSION_EFFORT, CallKind::Unary, 1024),
     row(CANCEL_SESSION_QUEUED, CallKind::Unary, 512),
+    // "Send now" on a waiting message (FUG-684): a command id, a session id and an item id.
+    row(SEND_WAITING_NOW, CallKind::Unary, 1024),
     // Context usage and MCP (FUG-581): a session id, or a command id, a session id and a server name of at most 128 bytes.
     // The callback request adds an address of at most 1024 bytes.
     row(GET_CONTEXT_USAGE, CallKind::Unary, 512),

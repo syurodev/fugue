@@ -171,6 +171,14 @@ impl Ctx<'_> {
         move |cx: &mut App| cb(id.clone(), cx)
     }
 
+    /// A closure that asks for the waiting message of `item_id` to be taken now.
+    pub fn send_now(&self, item_id: &str) -> impl Fn(&mut App) + 'static {
+        let (this, id) = (self.this.clone(), item_id.to_owned());
+        move |cx: &mut App| {
+            this.update(cx, |t, cx| t.send_now(&id, cx)).ok();
+        }
+    }
+
     pub fn background_task(&self, item_id: &str) -> impl Fn(&mut App) + 'static {
         let (this, id) = (self.this.clone(), item_id.to_owned());
         move |cx: &mut App| {

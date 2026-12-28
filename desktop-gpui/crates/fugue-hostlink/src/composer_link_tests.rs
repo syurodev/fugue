@@ -48,6 +48,7 @@ async fn with_no_connection_every_command_is_answered_so_the_ui_never_waits() {
     let menu = ComposerCommand::Menu { ticket: 7, session_id: None, requester: 1, read };
     assert!(!format!("{menu:?}").contains("typed"));
     refuse(&updates, menu);
+    refuse(&updates, ComposerCommand::SendNow { command_id: "c".into(), session_id: "s".into(), item_id: "i2".into() });
     let mut kinds = Vec::new();
     while let Ok(Update::Composer(update)) = rx.try_recv() {
         kinds.push(match update {
@@ -70,8 +71,12 @@ async fn with_no_connection_every_command_is_answered_so_the_ui_never_waits() {
                 assert_eq!((ticket, result.is_err()), (7, true));
                 "menu"
             }
+            ComposerUpdate::Hurried { item_id, result, .. } => {
+                assert_eq!((item_id.as_str(), result.is_err()), ("i2", true));
+                "hurried"
+            }
             ComposerUpdate::Note { .. } | ComposerUpdate::Line { .. } => "note",
         });
     }
-    assert_eq!(kinds, ["started", "written", "state", "background", "stop", "menu"]);
+    assert_eq!(kinds, ["started", "written", "state", "background", "stop", "menu", "hurried"]);
 }

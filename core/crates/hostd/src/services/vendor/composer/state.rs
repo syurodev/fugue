@@ -18,6 +18,8 @@ const MAX_ACTIVITY_LABEL: usize = 80;
 const MAX_AGENTS_WORDED: u64 = 99;
 const TASK_BACKGROUND_LABEL: &str = "Background";
 const TASK_STOP_LABEL: &str = "Stop";
+const SEND_NOW_LABEL: &str = "Send now";
+const SEND_NOW_TOOLTIP: &str = "Claude stops what it is doing and takes your waiting messages now. A running command may be cut off.";
 
 /// The vendor's word for what a running turn does, for the line at its tail.
 fn activity_label(activity: &str) -> String {
@@ -143,6 +145,10 @@ impl VendorSessions {
         };
         let control = adapter.background_task_control && !stopped;
         let label = |word: &str| if control { word.to_owned() } else { String::new() };
+        // Only while a turn runs, and only where this process said it can.
+        let turn_runs = matches!(view.state.as_str(), "running" | "awaiting_approval");
+        let send_now = turn_runs && self.live(session).is_some_and(|live| live.offers_send_now());
+        let hurried = |word: &str| if send_now { word.to_owned() } else { String::new() };
         let facts = pb::ComposerSession {
             vendor: vendor_wire(&view.vendor).into(),
             state: view.state.clone(),
@@ -161,6 +167,8 @@ impl VendorSessions {
             task_background_label: label(TASK_BACKGROUND_LABEL),
             task_stop_label: label(TASK_STOP_LABEL),
             background_agents_label: background_agents_label(&view.state, view.background_agents),
+            send_now_label: hurried(SEND_NOW_LABEL),
+            send_now_tooltip: hurried(SEND_NOW_TOOLTIP),
             ..Default::default()
         };
         let mut out = pb::GetComposerStateResponse {

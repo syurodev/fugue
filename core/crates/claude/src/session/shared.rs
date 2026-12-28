@@ -92,6 +92,10 @@ pub(super) struct State {
     /// report that came after it.
     pub(super) mode_reports: u64,
     pub(super) effort: String,
+    /// The newest `system/init` of this process offers to take a waiting message at once.
+    pub(super) send_now: bool,
+    /// It lists that a stop may cancel its queued messages.
+    pub(super) cancel_queued: bool,
     pub(super) waiters: HashMap<String, oneshot::Sender<Answer>>,
     pub(super) pending: Ids,
     pub(super) answered: Ids,
@@ -111,6 +115,8 @@ impl Default for State {
             mode: String::new(),
             mode_reports: 0,
             effort: String::new(),
+            send_now: false,
+            cancel_queued: false,
             waiters: HashMap::new(),
             pending: Ids::new(MAX_PENDING),
             answered: Ids::new(MAX_ANSWERED),
@@ -264,9 +270,19 @@ impl Shared {
 
     /// Writes one line under the write lock.
     pub(super) async fn write_line(self: &Arc<Self>, line: Vec<u8>) -> Result<(), Error> {
+        self.write_line_if(line, |_| Ok(())).await
+    }
+
+    /// [`Shared::write_line`] of a line that `admit` still wants once the write lock is held.
+    async fn write_line_if(
+        self: &Arc<Self>,
+        line: Vec<u8>,
+        admit: impl FnOnce(&Self) -> Result<(), Error> + Send + 'static,
+    ) -> Result<(), Error> {
         let shared = Arc::clone(self);
         detached(async move {
             let _one = shared.writer().await?;
+            admit(&shared)?;
             shared.process.write_line(&line).await.map_err(|error| shared.write_error(error))
         })
         .await
@@ -289,6 +305,18 @@ impl Shared {
         timeout: Duration,
         what: &'static str,
     ) -> Result<Answer, Error> {
+        self.ask_if(id, request, timeout, what, |_| Ok(())).await
+    }
+
+    /// [`Shared::ask`], written only when `admit` still wants it under the write lock.
+    pub(super) async fn ask_if(
+        self: &Arc<Self>,
+        id: String,
+        request: &ControlRequest<'_>,
+        timeout: Duration,
+        what: &'static str,
+        admit: impl FnOnce(&Self) -> Result<(), Error> + Send + 'static,
+    ) -> Result<Answer, Error> {
         let line = control_request(&id, request)?;
         let (send, answer) = oneshot::channel();
         {
@@ -300,7 +328,7 @@ impl Shared {
         }
         let _waiting = Waiting(self, id);
         let exchange = async {
-            self.write_line(line).await?;
+            self.write_line_if(line, admit).await?;
             answer.await.map_err(|_| self.closed_error())
         };
         tokio::select! {

@@ -2,23 +2,26 @@
 //! queued messages and background tasks. A value off the allowlist is never sent, a change counts
 //! only on the CLI's success answer, and the CLI's error text never leaves.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
 use fugue_vendor_contract::{
-    effort_switch_unsupported, invalid_effort, invalid_mode, ContextUsage, Controls, InterruptReceipt, McpAuth, McpServerStatus, TurnRef,
-    EFFORT_LEVELS,
+    effort_switch_unsupported, invalid_effort, invalid_mode, turn_not_running, Admit, ContextUsage, Controls, InterruptReceipt, McpAuth,
+    McpServerStatus, SendNow, TurnRef, EFFORT_LEVELS,
 };
 use futures::future::BoxFuture;
+use tokio::time::Instant;
 
-use super::shared::{detached, Answer, Shared, CONTROL_TIMEOUT};
+use super::shared::{detached, lock, Answer, Phase, Shared, CONTROL_TIMEOUT};
 use super::start::ClaudeSession;
 use crate::{
-    applied_effort, context_usage, interrupt_receipt, mcp_auth, mcp_status, message_cancelled, task_backgrounded, validate_callback_url,
-    validate_control_id, validate_effort, validate_mcp_name, validate_mode, validate_model, ControlRequest, EFFORT_ID_PREFIX,
-    INTERRUPT_ID_PREFIX, MCP_ID_PREFIX, MODEL_ID_PREFIX, MODE_ID_PREFIX, TASK_ID_PREFIX, USAGE_ID_PREFIX,
+    applied_effort, context_usage, interrupt_receipt, mcp_auth, mcp_status, message_cancelled, send_now_answer, task_backgrounded,
+    validate_callback_url, validate_control_id, validate_effort, validate_mcp_name, validate_mode, validate_model, ControlRequest,
+    EFFORT_ID_PREFIX, INTERRUPT_ID_PREFIX, MCP_ID_PREFIX, MODEL_ID_PREFIX, MODE_ID_PREFIX, SEND_NOW_ID_PREFIX, TASK_ID_PREFIX,
+    USAGE_ID_PREFIX,
 };
 
 const MCP_RECONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -175,8 +178,15 @@ impl ClaudeSession {
         let done = self.shared.running(turn)?;
         // A fresh suffix: two calls for one turn each wait for their own answer.
         let id = format!("{INTERRUPT_ID_PREFIX}{}-{}", turn.id, self.shared.new_id()?);
-        let request = ControlRequest::Interrupt { cancel_queued: true };
-        let answer = self.shared.ask(id, &request, INTERRUPT_TIMEOUT, "queued interrupt").await?;
+        let request = ControlRequest::stop(true);
+        // A Stop as any other: noted under the write lock, so nothing is asked or steered after it.
+        let stopping = turn.clone();
+        let admit = move |shared: &Shared| {
+            shared.running(&stopping)?;
+            shared.note_stop(&stopping.id);
+            Ok(())
+        };
+        let answer = self.shared.ask_if(id, &request, INTERRUPT_TIMEOUT, "queued interrupt", admit).await?;
         if answer.response.subtype != "success" {
             return Err(Error::new(Code::FailedPrecondition, "claude refused the queued interrupt"));
         }
@@ -188,6 +198,50 @@ impl ClaudeSession {
                 Err(Error::new(Code::DeadlineExceeded, "claude did not end the turn after the queued interrupt"))
             }
         }
+    }
+
+    /// Whether this process listed the capability, so that the request is not read as a stop. A process that has
+    /// ended offers nothing.
+    pub fn offers_send_now(&self) -> bool {
+        let state = self.shared.state();
+        state.send_now && state.phase != Phase::Closed
+    }
+
+    /// Asks the CLI to take the waiting message `uuid` now. Nothing is written to a CLI that did not offer it, nor
+    /// when `admit`, asked under the write lock, no longer wants it.
+    pub async fn send_now(&self, turn: &TurnRef, uuid: &str, admit: Admit) -> Result<SendNow, Error> {
+        validate_control_id(uuid)?;
+        self.shared.running(turn)?;
+        if !self.offers_send_now() {
+            return Err(Error::new(Code::VendorUnsupported, "claude does not offer to take a waiting message now"));
+        }
+        let id = format!("{SEND_NOW_ID_PREFIX}{}", self.shared.new_id()?);
+        let request = ControlRequest::Interrupt { cancel_queued: false, send_now: true, message_uuid: Some(uuid) };
+        // Looked at again under the write lock: a Stop, another turn or a long wait for the writer writes nothing.
+        let (turn, deadline) = (turn.clone(), Instant::now() + CONTROL_TIMEOUT);
+        let written = Arc::new(AtomicBool::new(false));
+        let writing = Arc::clone(&written);
+        let admit = move |shared: &Shared| {
+            shared.running(&turn)?;
+            if Instant::now() >= deadline || lock(&shared.normalizer).stop_asked(&turn.id) || !admit() {
+                return Err(turn_not_running());
+            }
+            writing.store(true, Ordering::Release);
+            Ok(())
+        };
+        let answer = match self.shared.ask_if(id, &request, CONTROL_TIMEOUT, "send now request", admit).await {
+            Ok(answer) => answer,
+            // No answer says nothing of the message: it still waits, and the CLI takes it in its time. A request
+            // the writer never got to is not one without an answer.
+            Err(error) if error.code() == Code::DeadlineExceeded => {
+                return if written.load(Ordering::Acquire) { Ok(SendNow::Delivering) } else { Err(turn_not_running()) };
+            }
+            Err(error) => return Err(error),
+        };
+        if answer.response.subtype != "success" {
+            return Err(Error::new(Code::FailedPrecondition, "claude refused the send now request"));
+        }
+        Ok(send_now_answer(payload(&answer)))
     }
 
     async fn task(&self, request: &ControlRequest<'_>, what: &'static str) -> Result<Answer, Error> {
@@ -262,5 +316,13 @@ impl Controls for ClaudeSession {
 
     fn cancel_queued<'a>(&'a self, turn: &'a TurnRef) -> BoxFuture<'a, Result<InterruptReceipt, Error>> {
         Box::pin(ClaudeSession::interrupt_cancel_queued(self, turn))
+    }
+
+    fn offers_send_now(&self) -> bool {
+        ClaudeSession::offers_send_now(self)
+    }
+
+    fn send_now<'a>(&'a self, turn: &'a TurnRef, token: &'a str, admit: Admit) -> BoxFuture<'a, Result<SendNow, Error>> {
+        Box::pin(ClaudeSession::send_now(self, turn, token, admit))
     }
 }

@@ -14,8 +14,9 @@ use gpui::{Context, Entity};
 
 use crate::composer::ComposerStore;
 use crate::composer_drafts::keep_handed;
-use crate::composer_model::{Handoff, Target};
+use crate::composer_model::{is_working, Handoff, Target};
 use crate::live_turn::{background_line, LiveTurn};
+use crate::send_now::forget_settled;
 use crate::store::SessionStore;
 use crate::subagents_store::SubagentsStore;
 use crate::transcript::Transcript;
@@ -214,6 +215,7 @@ impl Panes {
             if pane.transcript.update(cx, |t, cx| t.apply_rows(update, cx)) {
                 pane.composer.update(cx, |c, cx| c.refresh_context_usage(cx));
             }
+            forget_settled(pane, cx);
         }
     }
 
@@ -231,6 +233,7 @@ impl Panes {
             if refresh_subagents {
                 pane.subagents.update(cx, |s, cx| s.on_transcript_event(cx));
             }
+            forget_settled(pane, cx);
         }
     }
 
@@ -240,7 +243,8 @@ impl Panes {
             ComposerUpdate::State { session_id, .. }
             | ComposerUpdate::Written { session_id, .. }
             | ComposerUpdate::Line { session_id, .. }
-            | ComposerUpdate::Note { session_id, .. } => session_id.clone(),
+            | ComposerUpdate::Note { session_id, .. }
+            | ComposerUpdate::Hurried { session_id, .. } => session_id.clone(),
             ComposerUpdate::Draft { session_id: Some(session_id), .. }
             | ComposerUpdate::Menu { session_id: Some(session_id), .. }
             | ComposerUpdate::Checked { session_id: Some(session_id), .. } => session_id.clone(),
@@ -262,11 +266,18 @@ impl Panes {
                     return None;
                 }
             }
+            if let ComposerUpdate::Hurried { item_id, command_id, .. } = &update {
+                pane.transcript.update(cx, |t, cx| t.on_sent_now(item_id, command_id, cx));
+            }
             pane.composer.update(cx, |c, cx| c.apply(update, cx));
+            forget_settled(pane, cx);
             if is_state {
                 // The host's words about the running turn travel with the session's facts (FUG-559).
                 let info = pane.composer.read(cx).state().info().cloned();
                 let turn = info.as_ref().and_then(LiveTurn::of);
+                if info.as_ref().is_some_and(|info| !is_working(&info.state)) {
+                    pane.composer.update(cx, |c, cx| c.forget_send_now_failure(cx));
+                }
                 let background = info.as_ref().and_then(background_line);
                 pane.transcript.update(cx, |t, cx| {
                     if let Some(info) = info {
@@ -279,6 +290,8 @@ impl Panes {
                         };
                         pane.subagents.update(cx, |s, cx| s.set_task_controls(tc.clone(), cx));
                         t.set_task_controls(tc, cx);
+                        let words = crate::send_now::SendNowWords { label: info.send_now_label, tooltip: info.send_now_tooltip };
+                        t.set_send_now(words, cx);
                     }
                     t.set_live_turn(turn, cx);
                     t.set_background_line(background, cx);

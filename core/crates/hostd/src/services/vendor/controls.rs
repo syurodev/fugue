@@ -137,7 +137,7 @@ impl VendorSessions {
     }
 
     /// Logs the code of a failed control, never what the vendor said.
-    fn control_failed(&self, operation: &str, session: &str, err: &Error) -> Failed {
+    pub(super) fn control_failed(&self, operation: &str, session: &str, err: &Error) -> Failed {
         self.log(LogLevel::Warn, &format!("vendor control failed operation={operation} error_code={} session_id={session}", err.code()));
         if err.to_string() == session_closed().to_string() {
             public(err)

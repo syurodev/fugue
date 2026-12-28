@@ -19,7 +19,7 @@ pub const NEAR_TOP_ROWS: usize = 3;
 const REMEASURE_ALL: usize = 24;
 
 pub struct LiveState {
-    handle: Handle,
+    pub(crate) handle: Handle,
     pub(crate) rows: RowsState,
     /// The pause before the first read is made again; dropped with the view, which cancels it.
     pause: Option<Task<()>>,
