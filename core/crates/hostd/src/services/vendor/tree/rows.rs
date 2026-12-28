@@ -41,8 +41,8 @@ impl Status {
 pub(super) struct Row {
     pub(super) wire: pb::SessionRow,
     pub(super) status: Status,
-    /// Closed because the vendor or the actor failed.
-    pub(super) failed: bool,
+    /// Closed by a failure of the vendor or the actor within [`FAILURE_HELD`].
+    pub(super) failed_lately: bool,
     /// The place of the row in the order, as [`cursor`] writes it.
     pub(super) cursor: String,
 }
@@ -156,14 +156,19 @@ fn row_state(status: Status, closed: bool, by_error: bool) -> pb::SessionRowStat
     }
 }
 
+/// How long a failure holds its row in the list, opened or not; after that it pages like any closed session.
+const FAILURE_HELD: Duration = Duration::from_secs(7 * 86400);
+
 fn row(view: View, pending: u32, now: jiff::Timestamp, cursor: String) -> Row {
     let (status, detail) = status(&view, pending);
     let closed = view.state == "closed";
     let by_error = closed && closed_by_error(&view);
-    let failed = closed && failed(&view);
     let updated = view.updated_at.parse::<jiff::Timestamp>().ok();
     // A time ahead of the clock is "now".
-    let since = updated.map(|at| age(Duration::try_from(now.duration_since(at)).unwrap_or_default()));
+    let idle = updated.map(|at| Duration::try_from(now.duration_since(at)).unwrap_or_default());
+    // No close time is stored: it is the time the status line shows.
+    let failed_lately = closed && failed(&view) && idle.is_some_and(|idle| idle <= FAILURE_HELD);
+    let since = idle.map(age);
     let wire = pb::SessionRow {
         title: title(&view),
         vendor: view.proto().vendor,
@@ -182,7 +187,7 @@ fn row(view: View, pending: u32, now: jiff::Timestamp, cursor: String) -> Row {
         worktree_path: view.worktree_path,
         ..Default::default()
     };
-    Row { wire, status, failed, cursor }
+    Row { wire, status, failed_lately, cursor }
 }
 
 /// Puts on the row what stands for the pull requests its session created (FUG-685).

@@ -207,12 +207,31 @@ fn a_session_that_failed_is_never_behind_show_more_and_one_that_cannot_resume_is
     for (reason, last) in [("vendor_exit", "s03"), ("actor_failure", "s03"), ("user_request", "s30")] {
         let mut views = history(50, &[]);
         views[3].close_reason = reason.to_owned();
+        views[3].updated_at = "2026-12-25T12:00:00Z".to_owned();
         assert_eq!(open_ids(&built(&views, &[], &request)).last(), Some(&last), "{reason}");
     }
     let mut views = history(50, &[]);
     views[3].resumable = false;
     views[3].resume_block = "vendor.not_installed";
+    views[3].updated_at = "2026-12-25T12:00:00Z".to_owned();
     assert_eq!(open_ids(&built(&views, &[], &request)).last(), Some(&"s30"));
+}
+
+#[test]
+fn a_failure_holds_the_list_for_seven_days_and_what_was_shown_stays() {
+    let request = pb::ListSessionTreeRequest::default();
+    let mut views = history(50, &[]);
+    views[3].close_reason = "vendor_exit".to_owned();
+    // The clock of these tests stands at 2026-12-26T12:00:00Z.
+    for (closed_at, last) in [("2026-12-19T12:00:00Z", "s03"), ("2026-12-19T11:59:59Z", "s30"), ("", "s30")] {
+        views[3].updated_at = closed_at.to_owned();
+        assert_eq!(open_ids(&built(&views, &[], &request)).last(), Some(&last), "{closed_at:?}");
+    }
+    views[3].updated_at = "2026-12-19T12:00:00Z".to_owned();
+    let shown_floor = built(&views, &[], &request).shown_floor;
+    views[3].updated_at = "2026-12-19T11:59:59Z".to_owned();
+    let later = pb::ListSessionTreeRequest { shown_floor, ..Default::default() };
+    assert_eq!(open_ids(&built(&views, &[], &later)).last(), Some(&"s03"));
 }
 
 #[test]

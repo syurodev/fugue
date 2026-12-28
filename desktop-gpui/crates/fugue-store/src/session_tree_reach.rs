@@ -20,7 +20,7 @@ pub(crate) struct Reach {
 /// "Show more" from the keyboard: the workspace, and the row that stood before it.
 #[derive(Clone, Debug)]
 pub(crate) struct Follow {
-    workspace_id: String,
+    pub(crate) workspace_id: String,
     after: String,
 }
 

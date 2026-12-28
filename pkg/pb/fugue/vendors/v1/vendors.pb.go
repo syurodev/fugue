@@ -2716,8 +2716,9 @@ func (x *ListSessionTreeRequest) GetShownFloor() string {
 
 // ListSessionTreeResponse is the workspace's sidebar. The Rust host lists open
 // and closed sessions together in open, newest created first, as far as a page,
-// shown_rows, shown_floor, the pinned ids and the oldest session that is not
-// closed reach; a filter lists every match. closed, closed_count and
+// shown_rows, shown_floor, the pinned ids, the oldest session that is not closed
+// and the oldest one closed by a failure (vendor_exit, actor_failure) in the last
+// 7 days reach; a filter lists every match. closed, closed_count and
 // closed_remaining are the closed fold of the Go host. sequence is the
 // vendor-sessions topic sequence and interaction_sequence the interaction topic
 // sequence, each read before its data, as in ListSessions and ListPending. A

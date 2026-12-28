@@ -201,6 +201,11 @@ impl Transcripts {
         &self.store
     }
 
+    /// The time of the host's clock.
+    pub(crate) fn now(&self) -> jiff::Timestamp {
+        jiff::Timestamp::try_from(self.clock.now()).unwrap_or_default()
+    }
+
     /// `text` with the stored secrets masked. A read waits for [`Masker::ready`] first where the
     /// values of the present unlock must be in the mask.
     pub(crate) fn redact(&self, text: &str) -> String {

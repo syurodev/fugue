@@ -3,7 +3,7 @@
 use fugue_hostlink::{NodeKind, RowState, SessionTree, TreeRequest};
 
 use super::*;
-use crate::session_tree_model::tests::{keys, loaded, node, row, ws};
+use crate::session_tree_model::tests::{failure, keys, loaded, node, row, ws};
 use crate::session_tree_model::{Signal, TreeState};
 use crate::session_tree_rows::{Nav, RowKind};
 
@@ -117,4 +117,24 @@ fn the_demo_moves_the_cursor_to_the_new_row_at_once() {
     s.set_cursor("m:d");
     s.activate_cursor();
     assert_eq!(s.cursor(), Some("d/s:old"));
+}
+
+#[test]
+fn a_read_that_fails_or_a_lost_host_forgets_the_show_more() {
+    for lost in [false, true] {
+        let mut s = loaded();
+        s.on_tree(10, "w1", Ok(listing(&["a", "b"], 30, "5/b")));
+        s.set_cursor("m:w1");
+        s.activate_cursor();
+        match lost {
+            true => s.clear(),
+            // A failed read of another workspace is not this one's.
+            false => {
+                s.on_tree(11, "w2", Err(failure()));
+                assert!(s.follow.is_some());
+                s.on_tree(12, "w1", Err(failure()));
+            }
+        }
+        assert!(s.follow.is_none(), "lost host: {lost}");
+    }
 }

@@ -1513,8 +1513,8 @@ nothing itself: workspace, then its sessions, open and closed together, newest c
 members under it). A session keeps its place when it closes (FUG-690): there is no closed group. A closed session is
 told by its status line (`closed · 2h`) and dot, and is drawn a little quieter, its title muted and its mark faded.
 The list shows the newest sessions and ends with "Show more · N" (N older ones), which adds rows at the end; Enter on
-it puts the cursor on the first new row. It reaches at least down to the oldest session that is not closed or closed by
-a failure and to every pinned one (the selection and the slots), it does not shrink while the app runs, and a filter
+it puts the cursor on the first new row. It reaches at least down to the oldest session that is not closed or failed in
+the last 7 days and to every pinned one (the selection and the slots), it does not shrink while the app runs, and a filter
 searches every session. A host that still folds closed sessions (the Go host, an older `fugue-hostd`) is not supported
 here: only its open sessions are shown. There are no branch rows (FUG-685): a row's card names its branch and worktree
 folder, and branch rows a host still sends have their sessions lifted out of them in the order it gave. Titles, states and status lines (`ready · 2h`) are the

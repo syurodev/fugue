@@ -123,6 +123,7 @@ impl TreeState {
         self.pending = 0;
         self.dirty = false;
         self.dirty_workspaces = false;
+        self.follow = None;
         self.touch();
     }
 
@@ -315,7 +316,11 @@ impl TreeState {
                         // A fold of a node the host no longer lists is forgotten, so the set cannot grow without bound.
                         self.collapsed.retain(|k| !k.starts_with(&prefix) || live.contains(k));
                     }
-                    Err(_) => ws.stale = true,
+                    Err(_) => {
+                        ws.stale = true;
+                        // The rows "Show more" asked for did not come: a much later read must not move the cursor.
+                        self.follow.take_if(|follow| follow.workspace_id == workspace_id);
+                    }
                 }
             }
             if short {

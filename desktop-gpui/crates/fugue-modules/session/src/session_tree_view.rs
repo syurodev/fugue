@@ -22,7 +22,7 @@ use crate::pull_card::PullCard;
 use crate::team_card::TeamCard;
 use crate::tree_row::{row_element, RowLook};
 use gpui_component::Theme;
-use ui_kit::{appear, button, delayed, px, waiting_rows, ButtonKind, ControlSize, Tokens, TEXT_SM};
+use ui_kit::{after_layout, appear, button, delayed, px, waiting_rows, ButtonKind, ControlSize, Tokens, TEXT_SM};
 
 /// Extra pixels rendered above and below the viewport so fast scrolling does not pop in rows.
 const LIST_OVERDRAW: f32 = 100.0;
@@ -61,8 +61,10 @@ pub struct SessionTreeView {
     focus: FocusHandle,
     list: ListState,
     row_keys: Vec<String>,
-    /// The store's count of cursor moves already scrolled to.
+    /// The store's count of cursor moves already seen.
     moved: u64,
+    /// The row under the cursor was scrolled to before it was measured, and is scrolled to once more.
+    unmeasured: bool,
     /// Which rows arrived while the tree was on screen, and so fade in (FUG-574).
     arrivals: TreeArrivals,
     card: Entity<TeamCard>,
@@ -72,12 +74,14 @@ pub struct SessionTreeView {
 
 impl SessionTreeView {
     pub fn new(store: Entity<SessionStore>, window: Entity<WindowState>, os_window: &mut Window, cx: &mut Context<Self>) -> Self {
-        cx.observe(&store, |this, _, cx| {
-            // A move the keys did not scroll to (the rows "Show more" brought) is scrolled to here.
+        cx.observe_in(&store, os_window, |this, _, window, cx| {
+            this.sync_list(cx);
+            // The cursor moved to the rows "Show more" brought, with no key to scroll: every window hears of it, and only
+            // the tree that has the keys follows.
             let moved = this.store.read(cx).tree().moved();
-            match std::mem::replace(&mut this.moved, moved) == moved {
-                true => this.sync_list(cx),
-                false => this.reveal_cursor(cx),
+            if std::mem::replace(&mut this.moved, moved) != moved && this.focus.is_focused(window) {
+                this.reveal_cursor(cx);
+                this.unmeasured = true;
             }
             cx.notify();
         })
@@ -97,13 +101,15 @@ impl SessionTreeView {
         let card = cx.new(|cx| TeamCard::rows(store.clone(), window.clone(), focus.clone(), os_window, cx));
         let key = window.read(cx).key();
         let pulls = cx.new(|cx| PullCard::new(store.clone(), key, card.clone(), focus.clone(), os_window, cx));
+        let moved = store.read(cx).tree().moved();
         let mut view = Self {
             store,
             window,
             focus,
             list: ListState::new(0, ListAlignment::Top, px(LIST_OVERDRAW)),
             row_keys: Vec::new(),
-            moved: 0,
+            moved,
+            unmeasured: false,
             arrivals: TreeArrivals::default(),
             card,
             pulls,
@@ -226,6 +232,13 @@ impl Render for SessionTreeView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_list(cx);
         let focused = self.focus.is_focused(window);
+        if std::mem::take(&mut self.unmeasured) {
+            // A row not yet measured has no height to the list, so the first reveal stops short of it. This draw measures.
+            after_layout(window, cx, |this, cx| {
+                this.reveal_cursor(cx);
+                cx.notify();
+            });
+        }
         let (selected, cursor_key) = {
             let state = self.store.read(cx);
             let window = self.window.read(cx);

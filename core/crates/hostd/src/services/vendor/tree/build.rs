@@ -49,14 +49,14 @@ fn leaf(row: Row) -> pb::SessionTreeNode {
 }
 
 /// How many of `rows`, from the newest, the list shows: a page or what the client asks for, and in
-/// any case down to the oldest session that is not closed, closed by a failure, pinned, or at or
-/// above the client's floor.
+/// any case down to the oldest session that is not closed, failed lately, pinned, or at or above
+/// the client's floor.
 fn reach(rows: &[Row], request: &pb::ListSessionTreeRequest) -> usize {
     let pinned: HashSet<&str> = request.pinned_session_ids.iter().map(String::as_str).collect();
     let floor = request.shown_floor.as_str();
     let held = |row: &Row| {
         !row.wire.closed
-            || row.failed
+            || row.failed_lately
             || pinned.contains(row.wire.session_id.as_str())
             || (!floor.is_empty() && row.cursor.as_str() >= floor)
     };

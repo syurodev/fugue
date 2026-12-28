@@ -737,7 +737,8 @@ what it last did). Within a workspace there is one list, open and closed session
 time, newest first, then by session id, so closing, resuming, activity, a status or a rename never moves one. There is no
 closed fold. The host lists a page of the newest (20), and more on request (`shown_rows`), always reaching down to the
 oldest session that is not closed, to the oldest closed by a failure (`vendor_exit`, `actor_failure`; a session that
-only cannot resume does not hold it) and to every pinned one; `remaining` counts the older ones. `shown_floor` marks how far
+only cannot resume does not hold it) within the last 7 days by the host's clock (the time its status line shows) and to
+every pinned one; `remaining` counts the older ones. `shown_floor` marks how far
 a list reached; a client sends it back, so what it showed stays shown when sessions close or newer ones arrive. A filter
 lists every match, and matches what a row says: `closed` for a closed one, `failed` too when its close wants a look.
 `closed_expanded`, `closed_pages` and `seen_session_ids` are ignored. Go orders by the newest activity and folds closed
