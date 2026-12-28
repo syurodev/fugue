@@ -19,18 +19,11 @@ import (
 const (
 	workitemsTopic = "workitems"
 	noSuchItem     = "no-such-item"
-	// jiraConfig is the config.toml of the host: one Jira site and project.
-	jiraConfig  = "[workitems.jira]\nsites = [\"acme.atlassian.net\"]\nprojects = [\"ACME\"]\n"
-	planSession = "planner"
-	planItem    = "plan-item"
-	planSecret  = "quartz-meadow-nine"
 )
 
 const (
-	todo       = workitemsv1.WorkItemStatusCategory_WORK_ITEM_STATUS_CATEGORY_TODO
-	inProgress = workitemsv1.WorkItemStatusCategory_WORK_ITEM_STATUS_CATEGORY_IN_PROGRESS
-	done       = workitemsv1.WorkItemStatusCategory_WORK_ITEM_STATUS_CATEGORY_DONE
-	toSession  = workitemsv1.WorkItemLinkTargetKind_WORK_ITEM_LINK_TARGET_KIND_SESSION
+	done      = workitemsv1.WorkItemStatusCategory_WORK_ITEM_STATUS_CATEGORY_DONE
+	toSession = workitemsv1.WorkItemLinkTargetKind_WORK_ITEM_LINK_TARGET_KIND_SESSION
 )
 
 func workitemCases() []contractCase {

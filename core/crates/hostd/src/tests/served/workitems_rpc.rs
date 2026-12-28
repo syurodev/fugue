@@ -269,3 +269,75 @@ async fn a_client_from_before_the_first_change_is_sent_the_snapshot_once_that_ch
     assert_eq!(after.next().await.unwrap().seq, 2);
     host.stop().await;
 }
+
+#[tokio::test]
+async fn a_note_and_a_status_are_read_back_and_the_list_filters_by_them() {
+    let (host, app, workspace) = started().await;
+    let other = app.create_workspace("Other").await.id;
+    let first = item(&app, &workspace, "c1", "First").await;
+    let second = item(&app, &other, "c2", "Second").await;
+    let note = pb::UpdateNoteRequest { item_id: first.item_id.clone(), markdown: "# Found\n- a leak".to_owned(), ..Default::default() };
+    app.update_note(note).await.unwrap();
+    let got = read(&app, &first.item_id).await;
+    assert_eq!((got.note.markdown.as_str(), got.note.revision), ("# Found\n- a leak", 1));
+
+    let done = pb::WorkItemStatusCategory::WORK_ITEM_STATUS_CATEGORY_DONE;
+    app.set_status(status(&first.item_id, got.revision, done)).await.unwrap();
+    assert_eq!(read(&app, &first.item_id).await.status_category.as_known(), Some(done));
+
+    let listed = async |request: pb::ListWorkItemsRequest| {
+        let response = app.list_items(request).await.unwrap();
+        (response.items.iter().map(|item| item.item_id.clone()).collect::<Vec<_>>(), response.next_cursor)
+    };
+    let ids = async |request| listed(request).await.0;
+    let by_status = |status: pb::WorkItemStatusCategory| pb::ListWorkItemsRequest { status_category: status.into(), ..Default::default() };
+    assert_eq!(ids(by_status(done)).await, std::slice::from_ref(&first.item_id));
+    let todo = pb::WorkItemStatusCategory::WORK_ITEM_STATUS_CATEGORY_TODO;
+    assert_eq!(ids(by_status(todo)).await, std::slice::from_ref(&second.item_id));
+    let by_workspace = pb::ListWorkItemsRequest { workspace_id: other.clone(), ..Default::default() };
+    assert_eq!(ids(by_workspace).await, std::slice::from_ref(&second.item_id));
+    let (page, cursor) = listed(pb::ListWorkItemsRequest { limit: 1, ..Default::default() }).await;
+    assert!(page.len() == 1 && !cursor.is_empty());
+    let (rest, last) = listed(pb::ListWorkItemsRequest { limit: 1, cursor, ..Default::default() }).await;
+    assert!(rest.len() == 1 && rest != page && last.is_empty());
+    host.stop().await;
+}
+
+#[tokio::test]
+async fn an_unknown_item_or_target_kind_is_refused_and_roots_can_all_be_cleared() {
+    let (host, app, workspace) = started().await;
+    let made = item(&app, &workspace, "c1", "Roots").await;
+    let link = pb::LinkWorkItemRequest {
+        item_ref: Some(pb::link_work_item_request::ItemRef::ItemId(made.item_id.clone())),
+        target_kind: 9.into(),
+        target_ref: "s-1".to_owned(),
+        ..Default::default()
+    };
+    assert_eq!(said(app.link_item(link).await), ("invalid_argument", "unknown target_kind".to_owned()));
+    let dismiss = pb::DismissLinkRequest { item_id: made.item_id.clone(), target_kind: 9.into(), ..Default::default() };
+    assert_eq!(said(app.dismiss_item(dismiss).await), ("invalid_argument", "unknown target_kind".to_owned()));
+
+    let nothing = || "nothing".to_owned();
+    let done = pb::WorkItemStatusCategory::WORK_ITEM_STATUS_CATEGORY_DONE;
+    assert_eq!(said(app.set_status(status("nothing", 1, done)).await), ("not_found", "set local status".to_owned()));
+    let archive = pb::ArchiveWorkItemRequest { item_id: nothing(), expected_revision: 1, ..Default::default() };
+    assert_eq!(said(app.archive_item(archive).await), ("not_found", "archive work item".to_owned()));
+    let note = pb::UpdateNoteRequest { item_id: nothing(), markdown: "x".to_owned(), ..Default::default() };
+    assert_eq!(said(app.update_note(note).await), ("not_found", "update note".to_owned()));
+
+    let folder = host.path("home/repo");
+    std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(), 0o700).create(&folder).unwrap();
+    let root = pb::WorkItemRootInput { root_name: "repo".to_owned(), path: folder.display().to_string(), ..Default::default() };
+    let set = |revision, roots| pb::SetWorkItemRootsRequest {
+        item_id: made.item_id.clone(),
+        expected_revision: revision,
+        roots,
+        ..Default::default()
+    };
+    app.set_roots(set(1, vec![root])).await.unwrap();
+    assert_eq!(read(&app, &made.item_id).await.roots, ["repo"]);
+    app.set_roots(set(2, Vec::new())).await.unwrap();
+    let cleared = read(&app, &made.item_id).await;
+    assert!(cleared.roots.is_empty() && cleared.revision == 3);
+    host.stop().await;
+}

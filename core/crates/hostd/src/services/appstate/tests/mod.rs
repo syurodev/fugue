@@ -97,6 +97,8 @@ async fn sixteen_windows_are_the_most() {
     }
     let refused = fx.put("more", &id(16), 0, r#"{"schema_version":1}"#).await.unwrap_err();
     assert_eq!(refused.code(), fugue_rpc::ErrorCode::ResourceExhausted);
+    assert_eq!(crate::errors::reason(&refused), "appstate.too_many_windows");
+    assert_eq!(refused.message(), "store the window layout");
     assert_eq!(fx.service.list_windows().await.unwrap().windows.len(), 16);
 }
 

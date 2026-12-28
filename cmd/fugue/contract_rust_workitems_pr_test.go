@@ -15,8 +15,6 @@ const (
 	// contractTracker makes the scripted vendor read the issue ACME-11.
 	contractTracker = "contract tracker"
 	trackerBranch   = "feat/ACME-20"
-	trackerConfig   = jiraConfig + "fields = [\"Sprint\"]\n\n[[workitems.jira.mcp_tools]]\n" +
-		"match = \"mcp__*atlassian*__getJiraIssue\"\nkey_input = \"issueIdOrKey\"\n"
 )
 
 // playContractTracker is the vendor's side; it plays nothing for a line that

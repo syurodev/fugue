@@ -58,3 +58,5 @@ fn connect_code(code: Code) -> ErrorCode {
 #[cfg(test)]
 #[path = "tests/errors.rs"]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::reason;

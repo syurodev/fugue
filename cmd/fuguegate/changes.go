@@ -3,9 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"io"
 	"io/fs"
 	"os"
@@ -19,8 +16,7 @@ import (
 // changeScope is what a pull request's changed files require of the CI test
 // jobs (quality-gates §9): code changes run the Go jobs and the Linux tests;
 // the PR fuzzes only the changed packages that declare a fuzz target; platform
-// changes mark the macOS tests that main and the nightly run; a changed test
-// file adds its package to the stress rerun.
+// changes are those that concern the macOS tests of the tag and the nightly.
 type changeScope struct {
 	code     bool
 	platform bool
@@ -30,16 +26,9 @@ type changeScope struct {
 	// core is set when an input of the core/ Rust workspace or its tests
 	// changed, for the core job (FUG-567).
 	core bool
-	// testPkgs are the core packages whose test files changed, as go package
-	// patterns, for the PR stress job (quality-gates §6).
-	testPkgs []string
-	// testRuns are the Test and Fuzz functions declared in those changed test
-	// files, for the stress job's -run: rerunning a whole heavy package ten
-	// times cannot fit the 10-minute package timeout.
-	testRuns []string
 	// fuzzPkgs are the changed Go packages that declare a fuzz target, for
-	// the PR fuzz-short job: a PR fuzzes only what it touched, and the
-	// nightly fuzzes everything (quality-gates §9).
+	// the PR fuzz-short job: a PR fuzzes only what it touched, and
+	// `task check` fuzzes everything (quality-gates §9).
 	fuzzPkgs []string
 }
 
@@ -281,8 +270,6 @@ func classifyChanges(dir string, changed []string) changeScope {
 	if !seen {
 		return everything()
 	}
-	slices.Sort(scope.testPkgs)
-	slices.Sort(scope.testRuns)
 	slices.Sort(scope.fuzzPkgs)
 	return scope
 }
@@ -295,7 +282,6 @@ func (s *changeScope) add(dir, file string) {
 		return
 	}
 	s.code = true
-	s.addTestFile(dir, file)
 	s.fuzzPkgs = addFuzzPackage(dir, s.fuzzPkgs, file)
 	if isPlatformPath(file) || (path.Ext(file) == goExt && hasBuildConstraint(dir, file)) {
 		s.platform = true
@@ -365,83 +351,6 @@ func fuzzInDir(root *os.Root, pkgDir string) bool {
 	return false
 }
 
-// isCoreTestFile reports whether a changed file is a core test file the
-// stress job can rerun.
-func isCoreTestFile(file string) bool {
-	return strings.HasSuffix(file, "_test.go") &&
-		file != "testdata" && !strings.Contains(file, "testdata/")
-}
-
-// addTestFile records a changed core test file for the stress rerun.
-func (s *changeScope) addTestFile(dir, file string) {
-	s.testPkgs = addTestPackage(dir, s.testPkgs, file)
-	if isCoreTestFile(file) {
-		s.testRuns = addTestNames(dir, s.testRuns, file)
-	}
-}
-
-// addTestPackage appends the package pattern of a changed core test file. testdata trees are fixtures and a deleted
-// file leaves nothing to rerun.
-func addTestPackage(dir string, pkgs []string, file string) []string {
-	if !isCoreTestFile(file) {
-		return pkgs
-	}
-	pkg := "./" + path.Dir(file)
-	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(path.Dir(file)))); err != nil || slices.Contains(pkgs, pkg) {
-		return pkgs
-	}
-	return append(pkgs, pkg)
-}
-
-// addTestNames appends the Test and Fuzz functions a changed test file
-// declares. A file that cannot be read or parsed (deleted, or broken) adds
-// nothing: the stress job then has nothing to rerun, and the regular test job
-// still runs the package once.
-func addTestNames(dir string, names []string, file string) []string {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return names
-	}
-	data, readErr := root.ReadFile(filepath.FromSlash(file))
-	if closeErr := root.Close(); readErr != nil || closeErr != nil {
-		return names
-	}
-	parsed, err := parser.ParseFile(token.NewFileSet(), file, data, parser.SkipObjectResolution)
-	if err != nil {
-		return names
-	}
-	for _, decl := range parsed.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Recv != nil || !isTestName(fn.Name.Name) || slices.Contains(names, fn.Name.Name) {
-			continue
-		}
-		names = append(names, fn.Name.Name)
-	}
-	return names
-}
-
-// isTestName reports whether a function name is one go test runs by itself:
-// Test or Fuzz followed by a non-lowercase rune. TestMain is the package
-// entry point, not a test.
-func isTestName(name string) bool {
-	for _, prefix := range []string{"Test", "Fuzz"} {
-		rest, ok := strings.CutPrefix(name, prefix)
-		if !ok || name == "TestMain" {
-			continue
-		}
-		return rest == "" || rest[0] < 'a' || rest[0] > 'z'
-	}
-	return false
-}
-
-// runPattern is the anchored -run regexp for the given test names.
-func runPattern(names []string) string {
-	if len(names) == 0 {
-		return ""
-	}
-	return "^(" + strings.Join(names, "|") + ")$"
-}
-
 // changedPaths lists the files of a revision range as they are named in the
 // tree. -z keeps git from quoting a name (a quoted path matches no pattern) and
 // --no-renames lists both sides of a rename, so a file moved away still counts.
@@ -486,12 +395,6 @@ func runChanges(ctx context.Context, args []string, stdout io.Writer) error {
 		return err
 	}
 	if err := say(stdout, "core=%t", scope.core); err != nil {
-		return err
-	}
-	if err := say(stdout, "test_pkgs=%s", strings.Join(scope.testPkgs, " ")); err != nil {
-		return err
-	}
-	if err := say(stdout, "test_run=%s", runPattern(scope.testRuns)); err != nil {
 		return err
 	}
 	return say(stdout, "fuzz_pkgs=%s", strings.Join(scope.fuzzPkgs, " "))

@@ -1,5 +1,5 @@
 # Gate definition: docs/quality-gates.md section 9 (release). Changes need the gate-change-approved label.
-# Independent of the PR_TESTS pause and of build.yml: release-check runs the whole suite itself (task check).
+# Independent of build.yml: release-check runs the whole suite itself (task check).
 # Run by hand on the RC commit (verification section 7): choose the RC tag or commit as the ref.
 name: release
 

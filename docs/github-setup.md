@@ -62,7 +62,7 @@ gh api -X POST repos/syurodev/fugue/rulesets --input - <<'JSON'
           { "context": "coverage" }, { "context": "deadcode" }, { "context": "mod" },
           { "context": "proto" }, { "context": "fuzz-short" }, { "context": "gpui" },
           { "context": "mutation-changed" }, { "context": "gate-guard" },
-          { "context": "commit-lint" } ] } }
+          { "context": "commit-lint" }, { "context": "core" } ] } }
   ]
 }
 JSON

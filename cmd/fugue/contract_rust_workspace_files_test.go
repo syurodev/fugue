@@ -14,16 +14,15 @@ import (
 // The file calls of WorkspaceService and the workspace_files topic.
 
 const (
-	rootRepo         = "repo"
-	fileA            = "a.txt"
-	dirSub           = "sub"
-	stepBlindConfirm = "confirm changes never sent"
-	stepBaseline     = "turn baseline"
-	stepCreateFile   = "create a file"
-	stepTooLarge     = "update with a file that is too large"
-	stepChangesOf    = "the changes of "
-	stepWaiting      = "get while a change waits"
-	stepNewer        = "get the newer change"
+	rootRepo       = "repo"
+	fileA          = "a.txt"
+	dirSub         = "sub"
+	stepBaseline   = "turn baseline"
+	stepCreateFile = "create a file"
+	stepTooLarge   = "update with a file that is too large"
+	stepChangesOf  = "the changes of "
+	stepWaiting    = "get while a change waits"
+	stepNewer      = "get the newer change"
 )
 
 // seedFiles fills a root with what the file calls meet.

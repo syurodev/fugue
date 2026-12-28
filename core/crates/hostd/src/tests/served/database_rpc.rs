@@ -177,3 +177,68 @@ async fn history_is_listed_cleared_and_pruned_at_an_unlock() {
     assert_eq!(gone, ("not_found", "get database connection".to_owned()));
     host.stop().await;
 }
+
+/// All but the SSH configuration, which this host cannot check yet: see the tests of `wire`.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_field_of_a_connection_survives_the_wire() {
+    let (host, app) = started().await;
+    let mut given = pb::DbConnection {
+        name: "full".to_owned(),
+        engine: pb::DbEngine::DB_ENGINE_MYSQL.into(),
+        host: "db.internal".to_owned(),
+        port: 4406,
+        database: "shop".to_owned(),
+        user: "auditor".to_owned(),
+        auth: pb::DbAuth::DB_AUTH_USER_PASSWORD.into(),
+        save_mode: pb::DbSaveMode::DB_SAVE_MODE_FOREVER.into(),
+        env_label: "uat".to_owned(),
+        color: "#a1b2c3".to_owned(),
+        comment: "read only".to_owned(),
+        schema_filter: vec!["public".to_owned(), "audit".to_owned()],
+        sensitive_columns: vec!["users.email".to_owned(), "cards.number".to_owned()],
+        warn_before_prod_writes: Some(false),
+        scope_kind: pb::DbScopeKind::DB_SCOPE_KIND_WORKSPACE.into(),
+        workspace_id: "ws-1".to_owned(),
+        ..Default::default()
+    };
+    let ssl = given.ssl.get_or_insert_default();
+    ssl.mode = pb::DbSslMode::DB_SSL_MODE_VERIFY_CA.into();
+    ssl.ca_path = "/certs/ca.pem".to_owned();
+    ssl.cert_path = "/certs/client.pem".to_owned();
+    ssl.key_path = "/certs/client.key".to_owned();
+
+    let request = pb::SaveConnectionRequest { key_password: CANARY.as_bytes().to_vec(), ..save(given.clone(), CANARY) };
+    let stored = saved(&app, request).await.unwrap();
+    assert!(!stored.id.is_empty() && stored.created_at.seconds > 0 && stored.updated_at.seconds > 0);
+    let expected = |stored: &pb::DbConnection, given: &pb::DbConnection, secrets: (bool, bool)| pb::DbConnection {
+        id: stored.id.clone(),
+        has_password: secrets.0,
+        has_key_password: secrets.1,
+        created_at: stored.created_at.clone(),
+        updated_at: stored.updated_at.clone(),
+        ..given.clone()
+    };
+    assert_eq!(stored, expected(&stored, &given, (true, true)));
+    let get = |id: &str| pb::GetConnectionRequest { id: id.to_owned(), workspace_id: "ws-1".to_owned(), ..Default::default() };
+    let read = call!(app, "GetConnection", get(&stored.id), GetConnectionResponse).unwrap();
+    assert_eq!(read.connection.into_option().unwrap(), stored);
+
+    let changed_to = pb::DbConnection {
+        id: stored.id.clone(),
+        comment: "changed".to_owned(),
+        sensitive_columns: vec!["users.phone".to_owned()],
+        ..given.clone()
+    };
+    let cleared = pb::SaveConnectionRequest { clear_key_password: true, ..save(changed_to.clone(), "") };
+    let changed = saved(&app, cleared).await.unwrap();
+    assert_eq!(changed, expected(&changed, &changed_to, (true, false)));
+    assert_eq!(changed.id, stored.id);
+
+    let duplicate = pb::DuplicateConnectionRequest { id: stored.id.clone(), workspace_id: "ws-1".to_owned(), ..Default::default() };
+    let copy = call!(app, "DuplicateConnection", duplicate, DuplicateConnectionResponse).unwrap();
+    let copy = copy.connection.into_option().unwrap();
+    let copied = pb::DbConnection { name: "full (copy)".to_owned(), ..changed_to };
+    assert_eq!(copy, expected(&copy, &copied, (false, false)));
+    assert_ne!(copy.id, stored.id);
+    host.stop().await;
+}

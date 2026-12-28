@@ -120,3 +120,17 @@ async fn opening_a_newer_database_records_no_incarnation() {
     let generation: i64 = conn.query_row("SELECT lock_generation FROM exec_host", [], |row| row.get(0)).unwrap();
     assert_eq!(generation, 1);
 }
+
+#[test]
+fn a_new_database_says_in_rfc3339_when_each_migration_was_applied() {
+    let dir = TempDir::new();
+    let lock = DirLock::acquire(dir.path()).unwrap();
+    let mut conn = db::open(lock.dir(), |_| Ok(())).unwrap();
+    run(&mut conn, &clock(), &built_in().unwrap()).unwrap();
+    let mut statement = conn.prepare("SELECT applied_at FROM schema_migrations").unwrap();
+    let times: Vec<String> = statement.query_map([], |row| row.get(0)).unwrap().map(Result::unwrap).collect();
+    assert!(!times.is_empty());
+    for time in times {
+        assert_eq!(time, "2026-11-02T10:00:00Z");
+    }
+}

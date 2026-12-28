@@ -281,8 +281,8 @@ jobs:
       - run: go tool task test-pkg PKG='./cmd/fugue ./internal/hostapi' RUN='TestRust|TestHostServiceContractParity'
 
   # Paused by the owner on 2026-11-05 (quality-gates §11). The job stays so the
-  # required status check still reports; nightly mutation-full keeps running.
+  # required status check still reports; `task mutation` runs in the release gate.
   mutation-changed:
     runs-on: ubuntu-latest
     steps:
-      - run: echo "::notice::mutation-changed is paused (quality-gates §11); nightly mutation-full still runs"
+      - run: echo "::notice::mutation-changed is paused (quality-gates §11); task mutation runs in the release gate"

@@ -390,3 +390,6 @@ mod values;
 
 #[path = "transcript_waiting.rs"]
 mod waiting;
+
+#[path = "transcript_exposure.rs"]
+mod exposure;

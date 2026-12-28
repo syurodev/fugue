@@ -145,10 +145,30 @@ func rustToolchainFirst(job string) bool {
 	return install >= 0 && install < strings.Index(job, "go tool task core:")
 }
 
+// refuseSkippableJobs fails when a job or step of the workflow may be skipped
+// or may fail without failing the run.
+func refuseSkippableJobs(t *testing.T, name string) {
+	t.Helper()
+	workflow := readWorkflow(t, name)
+	for _, banned := range []string{"if:", "continue-on-error"} {
+		if strings.Contains(workflow, banned) {
+			t.Errorf("%s contains %q: its test jobs always run and fail the workflow", name, banned)
+		}
+	}
+}
+
 // FUG-691: the nightly and the release tag build and test core/ on macOS and
-// test it on Linux, with the toolchain installed first.
+// test it on Linux, with the toolchain installed first. Every version tag runs
+// them, and no job or step of the two workflows may be skipped or allowed to
+// fail.
 func TestNightlyAndTagRunTheRustCoreTests(t *testing.T) {
 	t.Parallel()
+	if !strings.Contains(readWorkflow(t, buildWorkflow), "  push:\n    tags: [\"v*\"]\n") {
+		t.Error("build.yml must run on every version tag")
+	}
+	for _, name := range []string{buildWorkflow, nightlyWorkflow} {
+		refuseSkippableJobs(t, name)
+	}
 	for name, jobs := range map[string]map[string]string{
 		buildWorkflow:   {jobTest: osUbuntu, jobTestMacOS: osMacOS},
 		nightlyWorkflow: {"repeat-tests": osUbuntu, jobTestMacOS: osMacOS},
@@ -235,9 +255,45 @@ func TestEmptyRequiredChecksStillReport(t *testing.T) {
 	}
 }
 
+// FUG-691: the core job is what guards the Rust core on a pull request, and a
+// required check of main. It runs when a core input changed, and also when the
+// changes job fails; its format, clippy and test steps are never skipped.
+func TestCoreJobRunsTheRustCoreGates(t *testing.T) {
+	t.Parallel()
+	pr := readWorkflow(t, prWorkflow)
+	body := jobBody(pr, "core")
+	for _, want := range []string{
+		"    needs: changes\n",
+		"    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.core == 'true') }}\n",
+		"runs-on: ubuntu-latest",
+		"- run: go tool task core:fmt\n",
+		"- run: go tool task core:lint\n",
+		"- run: go tool task core:test\n",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("pr.yml job core lacks %q", want)
+		}
+	}
+	if strings.Count(body, "if:") != 1 || strings.Contains(body, "continue-on-error") {
+		t.Error("pr.yml job core must have its job condition only and allow no failure")
+	}
+	if !strings.Contains(pr, "core: ${{ steps.scope.outputs.core }}") {
+		t.Error("the changes job does not say whether a core input changed")
+	}
+	task := readRepoFile(t, "Taskfile.yml")
+	for _, want := range []string{
+		"cd core && cargo fmt --all -- --check'",
+		"cd core && cargo clippy {{.CARGO_JOBS}} --locked --workspace --all-targets -- -D warnings'",
+		"cd core && cargo test {{.CARGO_JOBS}} --locked --workspace --no-fail-fast'",
+	} {
+		if !strings.Contains(task, want) {
+			t.Errorf("Taskfile.yml lacks %q", want)
+		}
+	}
+}
+
 // `task test` and `task test-pkg` stay profile-free; `task coverage` keeps its
-// own profile without the race detector, and `task coverage-merge` applies the
-// same floor and baseline to the merged one.
+// own profile without the race detector and applies the floor and baseline.
 func TestCoverageTasksKeepTheFloor(t *testing.T) {
 	t.Parallel()
 	task := readRepoFile(t, "Taskfile.yml")
@@ -247,18 +303,13 @@ func TestCoverageTasksKeepTheFloor(t *testing.T) {
 		t.Error("`task test` and `task test-pkg` must run with -race and -shuffle=on and without a cover profile: `task coverage` takes the profile")
 	}
 	_, coverTask, _ := strings.Cut(task, "\n  coverage:\n")
-	coverTask, _, _ = strings.Cut(coverTask, "\n  coverage-merge:\n")
+	coverTask, _, _ = strings.Cut(coverTask, "\n  deadcode:\n")
 	if strings.Contains(coverTask, "-race") || !strings.Contains(coverTask, "-coverprofile=cover.out") {
 		t.Error("`task coverage` must write cover.out without the race detector")
 	}
-	_, mergeTask, _ := strings.Cut(task, "\n  coverage-merge:\n")
-	mergeTask, _, _ = strings.Cut(mergeTask, "\n  deadcode:\n")
 	floor := "go run ./cmd/fuguegate coverage -profile cover.out -baseline quality/coverage.json"
-	if !strings.Contains(coverTask, floor) || !strings.Contains(mergeTask, floor) {
-		t.Errorf("`task coverage` and `task coverage-merge` must both run %q: the floor and baseline are the same", floor)
-	}
-	if !strings.Contains(mergeTask, "go run ./cmd/fuguegate covermerge -out cover.out {{.CLI_ARGS}}") || strings.Contains(mergeTask, "go test") {
-		t.Error("`task coverage-merge` must merge the profiles it is given and run no test")
+	if !strings.Contains(coverTask, floor) {
+		t.Errorf("`task coverage` must run %q: the floor and baseline", floor)
 	}
 }
 

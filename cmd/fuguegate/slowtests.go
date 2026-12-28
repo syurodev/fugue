@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -96,4 +98,29 @@ func overBudget(r io.Reader, budget budgets) ([]slowTest, error) {
 	}
 	slices.SortStableFunc(slow, func(a, b slowTest) int { return int(b.elapsed - a.elapsed) })
 	return slow, nil
+}
+
+// testEvent is the part of a `go test -json` event the report reads.
+type testEvent struct {
+	Action  string
+	Package string
+	Test    string
+	Elapsed *float64
+}
+
+// eachEvent calls fn for every `go test -json` event in r. Lines that are not
+// JSON events (build output) are ignored.
+func eachEvent(r io.Reader, fn func(testEvent)) error {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 0, 64<<10), 16<<20)
+	for sc.Scan() {
+		var ev testEvent
+		if json.Unmarshal(sc.Bytes(), &ev) == nil {
+			fn(ev)
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return fmt.Errorf("scan test log: %w", err)
+	}
+	return nil
 }

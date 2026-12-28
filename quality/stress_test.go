@@ -42,6 +42,15 @@ func TestPerfBudgetsRunOnlyByHand(t *testing.T) {
 	if strings.Contains(check, "perf") {
 		t.Error("task check runs the perf budgets")
 	}
+	workflows, err := os.ReadDir("../" + workflowsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range workflows {
+		if strings.Contains(readWorkflow(t, entry.Name()), "perf") {
+			t.Errorf("%s names the perf budgets", entry.Name())
+		}
+	}
 	for _, dir := range []string{"internal/perf"} {
 		for _, file := range perfFiles(t, dir) {
 			if head := readRepoFile(t, dir+"/"+file); !strings.HasPrefix(head, "//go:build perf\n") {

@@ -24,7 +24,7 @@ const (
 	// pagedItems is the PR item count: three full pages and a partial one, so
 	// the page boundaries and the last short page are exercised. Every item is
 	// a durable write, which costs 11 ms under -race; TR-E05's 10,000 items run
-	// in the nightly perf job (TestTranscriptPageOver10000Items...).
+	// under `task perf`, by hand, (TestTranscriptPageOver10000Items...).
 	pagedItems = 3*defaultPageLimit + 37
 )
 

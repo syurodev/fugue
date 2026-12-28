@@ -78,7 +78,7 @@ func TestChangeScope(t *testing.T) {
 		{"pr-meta workflow runs no macOS core job", []string{".github/workflows/pr-meta.yml"}, changeScope{code: true}},
 		{"module", []string{"go.sum"}, changeScope{code: true, platform: true, core: true}},
 		{"task file", []string{taskfile}, changeScope{code: true, platform: true, rust: true, core: true}},
-		{"changed tests name their packages once, sorted", []string{"internal/vendor/b_test.go", "internal/kernel/decide_test.go", "internal/vendor/a_test.go", "internal/kernel/decide.go"}, changeScope{code: true, platform: false, testPkgs: []string{"./internal/kernel", "./internal/vendor"}, core: true}},
+		{"changed tests run the core job", []string{"internal/vendor/b_test.go", "internal/kernel/decide_test.go", "internal/vendor/a_test.go", "internal/kernel/decide.go"}, changeScope{code: true, platform: false, core: true}},
 		{"test fixtures are not packages", []string{"internal/kernel/testdata/decide_test.go"}, changeScope{code: true, core: true}},
 		{"a deleted test leaves nothing to rerun", []string{"internal/gone/gone_test.go"}, changeScope{code: true, platform: true, core: true}},
 		{"empty change set runs everything", nil, everything()},
@@ -192,7 +192,7 @@ func TestChangeScopeSkipsGoJobsAndPicksFuzzPackages(t *testing.T) {
 		{"error code table", []string{"docs/error-codes.md"}, changeScope{code: true}},
 		{"verification registry", []string{"docs/verification.md"}, changeScope{code: true}},
 		{"fuzz package by Go file", []string{fzFile}, changeScope{code: true, fuzzPkgs: []string{fzPkg}, core: true}},
-		{"fuzz package by test file", []string{"internal/fz/f_test.go", fzFile}, changeScope{code: true, testPkgs: []string{fzPkg}, testRuns: []string{"FuzzParse"}, fuzzPkgs: []string{fzPkg}, core: true}},
+		{"fuzz package by test file", []string{"internal/fz/f_test.go", fzFile}, changeScope{code: true, fuzzPkgs: []string{fzPkg}, core: true}},
 		{"fuzz package by corpus entry", []string{"internal/fz/testdata/fuzz/FuzzParse/seed1"}, changeScope{code: true, fuzzPkgs: []string{fzPkg}}},
 		{"package without a fuzz target", []string{"internal/nofz/n.go"}, changeScope{code: true, core: true}},
 		{"deleted package has nothing to fuzz", []string{"internal/gone/g.go"}, changeScope{code: true, platform: true, core: true}},
@@ -205,14 +205,14 @@ func TestChangesCommandPrintsStepOutputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff("code=false\nplatform=false\nrust=false\ncore=false\ntest_pkgs=\ntest_run=\nfuzz_pkgs=\n", out); diff != "" {
+	if diff := cmp.Diff("code=false\nplatform=false\nrust=false\ncore=false\nfuzz_pkgs=\n", out); diff != "" {
 		t.Errorf("output (-want +got):\n%s", diff)
 	}
 	out, err = execute(t, "changes", "-files", "cmd/fugue/serve.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff("code=true\nplatform=true\nrust=false\ncore=true\ntest_pkgs=\ntest_run=\nfuzz_pkgs=\n", out); diff != "" {
+	if diff := cmp.Diff("code=true\nplatform=true\nrust=false\ncore=true\nfuzz_pkgs=\n", out); diff != "" {
 		t.Errorf("output (-want +got):\n%s", diff)
 	}
 }
@@ -229,30 +229,6 @@ func TestChangesFailsSafeOnABrokenDiff(t *testing.T) {
 	}
 	if _, err := execute(t, "changes"); !errors.Is(err, ErrUsage) {
 		t.Errorf("no input: err = %v, want ErrUsage", err)
-	}
-}
-
-// The stress job reruns ten counts under one 10-minute package timeout, so it
-// gets the changed test functions, never the whole package.
-func TestChangesPrintsTheChangedTestFunctionsForStress(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	body := "package heavy\n\nimport \"testing\"\n\n" +
-		"func TestOne(t *testing.T) {}\nfunc FuzzTwo(f *testing.F) {}\n" +
-		"func TestMain(m *testing.M) {}\nfunc Testing() {}\nfunc helper() {}\n" +
-		"func (s *suite) TestMethod() {}\n"
-	if err := os.MkdirAll(filepath.Join(dir, "internal", "heavy"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "internal", "heavy", "heavy_test.go"), []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	out, err := execute(t, "changes", "-dir", dir, "-files", "internal/heavy/heavy_test.go,internal/heavy/gone_test.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "test_pkgs=./internal/heavy\ntest_run=^(FuzzTwo|TestOne)$\n") {
-		t.Errorf("output lacks the heavy package and its test functions:\n%s", out)
 	}
 }
 
