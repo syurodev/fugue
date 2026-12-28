@@ -46,8 +46,8 @@ remap_paths() {
 # build_programs <version> <destination>: builds and copies the three programs.
 # The client is built without `dev-host`, so it knows no path of a repository.
 build_programs() {
-    local version=$1 dest=$2 client core program
-    need cargo jq
+    local version=$1 dest=$2 client core program found
+    need cargo jq strings
     remap_paths
     (cd "$root/desktop-gpui" && cargo build --release --locked --no-default-features -p fugue-app)
     (cd "$root/core" && FUGUE_BUILD_VERSION=$version cargo build --release --locked -p fugue-hostd -p fugue-mcp-bridge)
@@ -56,7 +56,12 @@ build_programs() {
     install -m 755 "$client/release/fugue-desktop-gpui" "$dest/"
     install -m 755 "$core/release/fugue-hostd" "$core/release/fugue-mcp-bridge" "$dest/"
     for program in "${programs[@]}"; do
-        if LC_ALL=C grep -aqF -- "$HOME/" "$dest/$program"; then
+        # The one path no flag reaches: the Metal compiler records where gpui's
+        # build script compiled its shaders, under the target directory.
+        found=$(LC_ALL=C strings -a "$dest/$program" | grep -F -- "$HOME/" |
+            grep -vF -- "/build/gpui_platform_apple-" || true)
+        if [ -n "$found" ]; then
+            head -n 20 <<<"$found" | cut -c1-200 >&2
             die "$program holds a path under the home directory of this machine"
         fi
     done

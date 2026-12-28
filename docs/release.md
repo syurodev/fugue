@@ -53,7 +53,8 @@ libwayland-dev libx11-xcb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev`
 there needs that machine's glibc or newer; releases are built on Ubuntu 22.04, and
 `packaging/linux/check.sh` fails on anything newer than glibc 2.35. A Mac needs the Xcode command
 line tools and the Metal compiler (`xcodebuild -downloadComponent MetalToolchain` when
-`xcrun metal` is missing).
+`xcrun metal` is missing). A Mac build records the path of its target directory in gpui's shader
+library, so give a package built by hand to others only if that path may be seen.
 
 `packaging/linux/smoke.sh tar <archive>` starts the packaged app once on empty data under Xvfb.
 `smoke.sh deb` installs and removes the package with `sudo`, and `packaging/macos/smoke.sh` writes
