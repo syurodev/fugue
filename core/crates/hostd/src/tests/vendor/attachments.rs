@@ -327,7 +327,8 @@ async fn a_large_image_is_read_a_few_pieces_a_store_call() {
     assert_eq!(answer.unwrap().data, image);
     // The session and item, the message, four pieces of the image and then the other two.
     assert_eq!(waited, 4);
-    // A lock between two calls of pieces: nothing of what was read goes out.
+    // A lock between two calls of pieces: nothing of what was read goes out. The code is the
+    // store's own refusal, which the RPC words as a locked vault.
     let vault = host.data.vault.clone();
     let call = host.transcripts.message_attachment(&session, &id, 0);
     let lock_after = move |call: usize| {
@@ -336,6 +337,6 @@ async fn a_large_image_is_read_a_few_pieces_a_store_call() {
         }
     };
     let (answer, _) = behind_slow_commits(&host.data.store, call, lock_after).await;
-    assert_eq!(answer.map(|a| a.data.len()).map_err(|err| err.code()), Err(Code::VendorVaultLocked));
+    assert_eq!(answer.map(|a| a.data.len()).map_err(|err| err.code()), Err(Code::FailedPrecondition));
     host.stop().await;
 }

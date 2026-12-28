@@ -5,9 +5,8 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::transcript::v1::ReadMessageAttachmentResponse;
 use fugue_transcript::Content;
 use fugue_vendor_contract::{MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES};
-use fugue_vendorstore::Refusal;
 
-use super::{item_error, session_error, Transcripts};
+use super::{item_error, no_item, session_error, Transcripts};
 
 /// Pieces of one MiB each, so this many hold the largest file.
 const MAX_PIECES: usize = (MAX_ATTACHMENT_BYTES >> 20) + 1;
@@ -38,12 +37,16 @@ impl Transcripts {
         }
         let epoch = self.read_epoch().await?;
         let (of, id) = (session.to_owned(), item.to_owned());
+        let unlocked = epoch.is_some();
         let read = self.store.reading(move |reads| {
             reads.snapshot(&of).map_err(session_error)?;
-            reads.stored_item(&of, &id).map_err(item_error)?.ok_or_else(|| item_error(Refusal::ItemNotFound.error()))
+            // A locked vault is said before whether the item exists.
+            if !unlocked {
+                return Ok(None);
+            }
+            reads.stored_item(&of, &id).map_err(item_error)?.ok_or_else(no_item).map(Some)
         });
-        let stored = read.await?;
-        let epoch = epoch.ok_or_else(locked)?;
+        let (stored, epoch) = read.await?.zip(epoch).ok_or_else(locked)?;
         let Some(Content::UserMessage(message)) = self.opened(session, &stored).await? else { return Err(missing()) };
         let file = message.files.into_iter().nth(index).ok_or_else(missing)?;
         if file.pieces.is_empty() || file.pieces.len() > MAX_PIECES {

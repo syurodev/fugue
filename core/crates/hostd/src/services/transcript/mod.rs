@@ -290,9 +290,13 @@ fn session_error(err: Error) -> Error {
     }
 }
 
+fn no_item() -> Error {
+    Error::new(Code::TranscriptItemNotFound, "the transcript item does not exist in this session")
+}
+
 fn item_error(err: Error) -> Error {
     match refusal_of(&err) {
-        Some(Refusal::ItemNotFound) => Error::new(Code::TranscriptItemNotFound, "the transcript item does not exist in this session"),
+        Some(Refusal::ItemNotFound) => no_item(),
         _ => err,
     }
 }
