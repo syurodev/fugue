@@ -101,3 +101,22 @@ async fn a_session_is_looked_through_once_and_only_its_finished_shell_calls_are_
     assert_eq!(vendor.unscanned_sessions(10).await.unwrap(), ["missed"]);
     fixture.shutdown().await;
 }
+
+/// Times as text do not sort by time: `.1Z` stands after the later `.15Z`.
+#[tokio::test]
+async fn the_order_of_linking_holds_whatever_the_times_read() {
+    let dir = TempDir::new();
+    let fixture = fixture(&dir).await;
+    fixture.session("s").await;
+    let vendor = &fixture.vendor;
+    let first: Vec<_> = (1..=MAX_SESSION_PULLS as i64).map(link).collect();
+    vendor.link_pulls("s", first).await.unwrap();
+    let times = "UPDATE vendor_session_pulls SET linked_at=CASE number WHEN 1 THEN '2026-01-01T00:00:00.1Z' \
+                 ELSE '2026-01-01T00:00:00.15Z' END";
+    assert!(fixture.execute(times).await);
+    assert_eq!(numbers(&fixture, "s").await[0], MAX_SESSION_PULLS as i64);
+    vendor.link_pulls("s", vec![link(100)]).await.unwrap();
+    let held = numbers(&fixture, "s").await;
+    assert_eq!((held[0], held.contains(&1), held.contains(&2)), (100, false, true));
+    fixture.shutdown().await;
+}

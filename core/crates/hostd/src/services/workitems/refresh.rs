@@ -28,7 +28,7 @@ use tokio_util::sync::CancellationToken;
 mod item;
 mod listing;
 
-use super::gh::{Failed, Gh};
+use super::gh::{Failed, Gh, ALWAYS};
 use super::link_rules::{Facts, Linker};
 use super::pr::{PullRequest, Reader};
 use super::sign_in::SignIn;
@@ -356,7 +356,7 @@ impl Shared {
     }
 
     async fn sign_in(&self, cwd: &str) -> Result<Reader, Failed> {
-        let reader = self.signins.check(cwd.as_ref()).await?;
+        let reader = self.signins.check(cwd.as_ref(), ALWAYS).await?;
         let cache = &mut *held(&self.cache);
         // Signing out hides the requests of every item, and signing in shows them again.
         if (cache.reader == Reader::Ok) != (reader == Reader::Ok) {

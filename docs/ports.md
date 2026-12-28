@@ -739,10 +739,12 @@ Pull requests of a session (FUG-685) are served by the Rust host alone: `fugue.p
 of its own so that the frozen Go host does not register it, and `SessionRow.pull_count` and `pull_state`, which the Go
 host leaves empty. A session's requests are those it created: by `gh pr create` in a tool call that succeeded, or, for a
 session with a linked worktree of its own on a branch that is not the default one, a request of the signed-in `gh` user
-whose head is that branch, in the same repository, opened after the session. The first rule runs as a call is stored and
-once over the calls stored before; the second only when the session's card is opened. Where the printed address could
-have come from something else in the script, nothing is linked. Not detected: one created through another tool, the
-several of one command that creates in a loop, and one the branch rule would give a session without a worktree.
+whose head is that branch, in the same repository, opened after the session and before any later session of the same
+worktree and branch. The first rule runs as a call is stored and once over the calls stored before; the second only when
+the session's card is opened. The first rule links only when every command of the script that can print to its output,
+beside `gh pr create`, is known to print no address; anything else links nothing. Not detected: one created through
+another tool, the several of one command that creates in a loop, and one the branch rule would give a session without a
+worktree.
 
 The Rust host also writes two tables the Go host has by migration and leaves empty, `vendor_session_pulls` and
 `vendor_session_pull_scans`. The mark of a session looked through has a wall-clock time and appears at an unlock or at the

@@ -54,10 +54,10 @@ impl VendorStore {
                     )
                     .map_err(&failed)?;
             }
-            // The oldest make room. Those of one call have one time, so the row tells them apart.
+            // The oldest make room. The row tells the order: the times as text do not sort.
             tx.execute(
                 "DELETE FROM vendor_session_pulls WHERE rowid IN (SELECT rowid FROM vendor_session_pulls
-                 WHERE session_id=?1 ORDER BY linked_at DESC, rowid DESC LIMIT -1 OFFSET ?2)",
+                 WHERE session_id=?1 ORDER BY rowid DESC LIMIT -1 OFFSET ?2)",
                 params![session, MAX_SESSION_PULLS as i64],
             )
             .map_err(&failed)?;
@@ -75,7 +75,7 @@ impl VendorStore {
             let mut statement = conn
                 .prepare(
                     "SELECT repo,number,state,additions,deletions FROM vendor_session_pulls WHERE session_id=?
-                     ORDER BY linked_at DESC, rowid DESC LIMIT ?",
+                     ORDER BY rowid DESC LIMIT ?",
                 )
                 .map_err(&failed)?;
             let rows = statement
@@ -153,6 +153,30 @@ impl VendorStore {
                 .map_err(sql("mark the sessions looked through"))?;
             let except = serde_json::to_string(&except).unwrap_or_else(|_| "[]".to_owned());
             statement.execute(params![horizon, context.now(), except]).map(drop).map_err(sql("mark the sessions looked through"))
+        })
+        .await
+    }
+
+    /// Takes back that `sessions` were looked through, so that the next pass reads them again.
+    pub async fn unmark_scanned(&self, sessions: Vec<String>) -> Result<(), Error> {
+        self.run(move |conn, _| {
+            let sessions = serde_json::to_string(&sessions).unwrap_or_else(|_| "[]".to_owned());
+            conn.execute("DELETE FROM vendor_session_pull_scans WHERE session_id IN (SELECT value FROM json_each(?1))", [sessions])
+                .map(drop)
+                .map_err(sql("unmark the sessions looked through"))
+        })
+        .await
+    }
+
+    /// The sessions of one worktree and branch: their ids with the times they were made.
+    pub async fn sessions_on(&self, worktree_path: &str, branch: &str) -> Result<Vec<(String, String)>, Error> {
+        let (worktree_path, branch) = (worktree_path.to_owned(), branch.to_owned());
+        self.run(move |conn, _| {
+            let failed = sql("read the sessions of a branch");
+            let mut statement =
+                conn.prepare("SELECT session_id,created_at FROM vendor_sessions WHERE worktree_path=?1 AND branch=?2").map_err(&failed)?;
+            let rows = statement.query_map([worktree_path, branch], |row| Ok((row.get(0)?, row.get(1)?))).map_err(&failed)?;
+            rows.collect::<Result<_, _>>().map_err(&failed)
         })
         .await
     }

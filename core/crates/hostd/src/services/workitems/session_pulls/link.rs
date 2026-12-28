@@ -8,7 +8,7 @@ use std::time::Duration;
 use fugue_vault::State;
 
 use super::super::created::{created, TOOLS};
-use super::{held, Call, Shared};
+use super::{held, Call, Shared, Waiting};
 use crate::services::transcript::Shell;
 
 /// The sessions of one page of the pass.
@@ -23,6 +23,29 @@ const RUN: usize = 25;
 /// So many sessions that could not be read, one after the other, end the pass: the store is then
 /// taken to be broken.
 const FAILURES: usize = 5;
+
+/// A missed session while it is read: taken out, so that a call missed meanwhile stays, and put
+/// back unless it was read, also when the pass is stopped in the middle.
+struct Taken<'a> {
+    waiting: &'a Waiting,
+    session: &'a str,
+    read: bool,
+}
+
+impl<'a> Taken<'a> {
+    fn new(waiting: &'a Waiting, session: &'a str) -> Self {
+        held(&waiting.missed).sessions.remove(session);
+        Self { waiting, session, read: false }
+    }
+}
+
+impl Drop for Taken<'_> {
+    fn drop(&mut self) {
+        if !self.read {
+            self.waiting.miss(self.session);
+        }
+    }
+}
 
 impl Shared {
     pub(super) async fn call(&self, call: Call) {
@@ -95,14 +118,22 @@ impl Shared {
         }
     }
 
+    /// Takes back the mark of each session of which a call was missed: what is remembered of
+    /// them ends with this host.
+    pub(super) async fn unmark_missed(&self) {
+        let missed = held(&self.waiting.missed).sessions.iter().cloned().collect();
+        if let Err(err) = self.records().unmark_scanned(missed).await {
+            self.warn("unmark the missed sessions", err.code());
+        }
+    }
+
     /// A session that cannot be read is left unmarked for the next unlock, and the pass goes on.
     async fn look_through(&self) {
         self.mark_watched().await;
         let missed: Vec<String> = held(&self.waiting.missed).sessions.iter().cloned().collect();
         for session in missed {
-            if self.scan(&session).await {
-                held(&self.waiting.missed).sessions.remove(&session);
-            }
+            let mut taken = Taken::new(&self.waiting, &session);
+            taken.read = self.scan(&session).await;
         }
         let (mut skipped, mut failures) = (HashSet::new(), 0);
         loop {

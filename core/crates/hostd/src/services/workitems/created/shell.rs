@@ -1,5 +1,6 @@
 //! What a shell script does, as far as it matters for whose an address in its output is: the
-//! `gh pr create` commands it runs, and what else in it could print an address.
+//! `gh pr create` commands that print there, and whether all else that can print there is known
+//! to print no address.
 //!
 //! Callers: `created`.
 
@@ -13,28 +14,8 @@ const MAX_WORDS: usize = 64;
 #[derive(Default)]
 pub(super) struct Tally {
     pub(super) creations: usize,
-    /// It may end well though a creation failed or never ran: something other than `&&` joins the
-    /// rest to it, or `||` stands before it.
-    pub(super) unsure: bool,
-    /// It runs a command that could print an address itself.
-    pub(super) loose: bool,
-    /// A `||` was read.
-    or_seen: bool,
-    /// Something other than `&&` was read after a creation.
-    parted: bool,
-    /// Nothing was run since the last `&&`, so a line break does not end it.
-    continued: bool,
-}
-
-impl Tally {
-    fn part(&mut self) {
-        self.parted |= self.creations > 0;
-    }
-
-    fn ran(&mut self, creations: usize) {
-        self.unsure |= self.parted || creations > 0 && self.or_seen;
-        self.creations += creations;
-    }
+    /// Something that is not understood may have printed to the output.
+    pub(super) unknown: bool,
 }
 
 /// One level of the script: the words of the command being read, and whether a double quote of
@@ -50,6 +31,12 @@ struct Frame {
     target: bool,
     /// The command's standard output goes to a file.
     redirected: bool,
+    /// A substitution: what its commands print is a word, not output.
+    captured: bool,
+    /// The command reads what the one before it printed.
+    piped: bool,
+    /// A word of the command was written with an escape.
+    escaped: bool,
 }
 
 impl Frame {
@@ -58,10 +45,12 @@ impl Frame {
     }
 
     fn end_word(&mut self) {
-        if let Some(word) = self.word.take() {
-            if !std::mem::take(&mut self.target) && self.words.len() < MAX_WORDS {
-                self.words.push(word);
-            }
+        let Some(word) = self.word.take() else { return };
+        if std::mem::take(&mut self.target) {
+            // `>/dev/stderr` and its like are still the output.
+            self.redirected &= !word.starts_with("/dev/") || word == "/dev/null";
+        } else if self.words.len() < MAX_WORDS {
+            self.words.push(word);
         }
     }
 
@@ -92,51 +81,56 @@ impl Frame {
         self.end_word();
         let words = std::mem::take(&mut self.words);
         let redirected = std::mem::take(&mut self.redirected);
+        let escaped = std::mem::take(&mut self.escaped);
         self.target = false;
-        if !words.is_empty() {
-            tally.continued = false;
-            runs(&words, redirected, depth, tally);
+        if words.is_empty() {
+            return;
+        }
+        let piped = std::mem::take(&mut self.piped);
+        if !self.captured && !redirected {
+            runs(&words, piped, escaped, depth, tally);
         }
     }
 }
 
-/// Tallies one command, as its words; a shell's script is read in turn.
-fn runs(words: &[String], redirected: bool, depth: usize, tally: &mut Tally) {
+/// Tallies one command that prints to the output, as its words; a shell's script is read in turn.
+fn runs(words: &[String], piped: bool, escaped: bool, depth: usize, tally: &mut Tally) {
     let assignment = |word: &str| {
         word.split_once('=').is_some_and(|(name, _)| !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
     };
-    let prefix = ["then", "do", "else", "elif", "if", "while", "until", "!", "{", "time", "env", "command", "exec", "nohup", "timeout"];
+    let keywords = ["then", "do", "else", "elif", "if", "while", "until", "fi", "done", "!", "{", "}"];
+    let wrappers = ["time", "env", "command", "exec", "nohup", "timeout"];
     let mut rest = words.iter().map(String::as_str).skip_while(|word| {
         // The last is the time given to `timeout`.
-        assignment(word) || prefix.contains(word) || word.trim_end_matches(['s', 'm']).parse::<u32>().is_ok()
+        assignment(word) || keywords.contains(word) || wrappers.contains(word) || word.trim_end_matches(['s', 'm']).parse::<u32>().is_ok()
     });
-    let Some(program) = rest.next() else { return tally.ran(0) };
+    let Some(program) = rest.next() else { return };
     let program = program.rsplit('/').next().unwrap_or_default();
     let args: Vec<&str> = rest.collect();
-    let mut creations = 0;
-    let quiet = match program {
+    match program {
         "bash" | "sh" | "zsh" | "dash" => {
             let mut flags = args.iter().skip_while(|word| !(word.starts_with('-') && !word.starts_with("--") && word.contains('c')));
             flags.next();
-            flags.next().is_some_and(|script| {
-                let inner = read(script, depth + 1);
-                tally.unsure |= inner.unsure;
-                tally.loose |= inner.loose;
-                creations = inner.creations;
-                true
-            })
+            match flags.next() {
+                Some(script) => {
+                    let inner = read(script, depth + 1);
+                    tally.creations += inner.creations;
+                    tally.unknown |= inner.unknown;
+                }
+                None => tally.unknown = true,
+            }
         }
         "gh" => {
             let named = operands(&args, &["-R", "--repo"]);
-            let creates = matches!(named[..], ["pr", "create" | "new", ..]);
             let dry = args.iter().any(|arg| ["--help", "-h", "--dry-run", "--web", "-w"].contains(arg));
-            creations = usize::from(creates && !dry && !redirected);
-            creates
+            if matches!(named[..], ["pr", "create" | "new", ..]) && !dry {
+                tally.creations += 1;
+            } else {
+                tally.unknown = true;
+            }
         }
-        _ => cannot_print_an_address(program, &args),
-    };
-    tally.loose |= !quiet && !redirected;
-    tally.ran(creations);
+        _ => tally.unknown |= !prints_no_address(program, &args, piped, escaped),
+    }
 }
 
 /// The words that are not flags; `valued` are the flags that take the word after them.
@@ -153,16 +147,25 @@ fn operands<'a>(args: &[&'a str], valued: &[&str]) -> Vec<&'a str> {
     out
 }
 
-/// Whether the command is one of those that cannot put a line with an address on the output.
-fn cannot_print_an_address(program: &str, args: &[&str]) -> bool {
+/// Whether the command is one of the few known to put no line with an address on the output.
+/// Everything else may, so a program is added here only when that is certain.
+fn prints_no_address(program: &str, args: &[&str], piped: bool, escaped: bool) -> bool {
+    let plain = |arg: &&str| !arg.contains(ADDRESS) && !arg.contains(['$', '`', '%', '\\']);
     match program {
-        "cd" | "true" | "false" | ":" | "exit" | "return" | "sleep" | "export" | "set" | "unset" | "test" | "[" | "[[" | "fi" | "done"
-        | "esac" | "}" | "mkdir" | "rm" | "cp" | "mv" | "touch" | "chmod" | "tee" => true,
-        "echo" | "printf" => !args.iter().any(|arg| arg.contains(ADDRESS)),
+        "cd" | "true" | "false" | ":" | "sleep" | "mkdir" | "rm" | "test" | "[" | "[[" => true,
+        // Only a status that is written and is not zero says the script failed.
+        "exit" | "return" => args.first().is_some_and(|status| status.parse::<u32>().is_ok_and(|status| status != 0)),
+        // Without a name to set, both list what is set.
+        "export" => !args.is_empty() && !args.iter().any(|arg| arg.starts_with('-')),
+        "set" => args.first().is_some_and(|arg| arg.starts_with(['-', '+'])),
+        "echo" | "printf" => !escaped && args.iter().all(plain),
         // As a filter of what comes through a pipe, they print nothing of their own.
-        "cat" => operands(args, &[]).is_empty(),
-        "tail" | "head" => operands(args, &["-n", "-c"]).iter().all(|arg| arg.bytes().all(|b| b.is_ascii_digit() || b == b'+')),
-        "grep" => operands(args, &["-m", "-A", "-B", "-C"]).len() <= 1,
+        "cat" => piped && operands(args, &[]).is_empty(),
+        "tail" | "head" => piped && operands(args, &["-n", "-c"]).iter().all(|arg| arg.bytes().all(|b| b.is_ascii_digit() || b == b'+')),
+        "grep" => {
+            let reads = args.iter().any(|arg| ["-e", "-f", "-r", "-R", "--"].iter().any(|flag| arg.starts_with(flag)));
+            piped && !reads && operands(args, &["-m", "-A", "-B", "-C"]).len() <= 1
+        }
         "git" => matches!(
             operands(args, &["-C", "-c"]).first(),
             Some(&("add" | "commit" | "push" | "checkout" | "switch" | "fetch" | "rebase" | "branch"))
@@ -173,9 +176,9 @@ fn cannot_print_an_address(program: &str, args: &[&str]) -> bool {
 
 type Chars<'a> = std::iter::Peekable<std::str::Chars<'a>>;
 
-/// The delimiter of the here-document whose `<<` was just read.
-fn delimiter(chars: &mut Chars<'_>) -> String {
-    let _ = chars.next_if_eq(&'-');
+/// The delimiter of the here-document whose `<<` was just read, and whether it was `<<-`.
+fn delimiter(chars: &mut Chars<'_>) -> (String, bool) {
+    let tabs = chars.next_if_eq(&'-').is_some();
     while chars.next_if(|c| *c == ' ' || *c == '\t').is_some() {}
     let mut word = String::new();
     while let Some(c) = chars.next_if(|c| !c.is_whitespace() && !";&|()<>".contains(*c)) {
@@ -183,14 +186,15 @@ fn delimiter(chars: &mut Chars<'_>) -> String {
             word.push(c);
         }
     }
-    word
+    (word, tabs)
 }
 
 /// Reads past the lines of a here-document, up to the line that is its delimiter.
-fn skip_document(chars: &mut Chars<'_>, delimiter: &str) {
+fn skip_document(chars: &mut Chars<'_>, (delimiter, tabs): &(String, bool)) {
     while chars.peek().is_some() {
         let line: String = chars.by_ref().take_while(|c| *c != '\n').collect();
-        if line.trim_start_matches('\t').trim_end() == delimiter {
+        let line = if *tabs { line.trim_start_matches('\t') } else { line.as_str() };
+        if line == delimiter {
             break;
         }
     }
@@ -214,11 +218,11 @@ fn skip_arithmetic(chars: &mut Chars<'_>) {
 pub(super) fn read(script: &str, depth: usize) -> Tally {
     let mut tally = Tally::default();
     if depth > DEPTH {
-        tally.loose = true;
+        tally.unknown = true;
         return tally;
     }
     let mut frames = vec![Frame::default()];
-    let mut here: Vec<String> = Vec::new();
+    let mut here: Vec<(String, bool)> = Vec::new();
     let mut chars = script.chars().peekable();
     while let Some(c) = chars.next() {
         let levels = frames.len();
@@ -226,12 +230,14 @@ pub(super) fn read(script: &str, depth: usize) -> Tally {
         match c {
             '\\' => {
                 if let Some(next) = chars.next().filter(|next| *next != '\n') {
+                    frame.escaped = true;
                     frame.push(next);
                 }
             }
             // `$'…'`, in which a backslash also takes a quote along.
             '$' if !frame.quoted && chars.next_if_eq(&'\'').is_some() => {
                 frame.word.get_or_insert_default();
+                frame.escaped = true;
                 while let Some(next) = chars.next().filter(|next| *next != '\'') {
                     let next = if next == '\\' { chars.next() } else { Some(next) };
                     next.into_iter().for_each(|next| frame.push(next));
@@ -242,10 +248,11 @@ pub(super) fn read(script: &str, depth: usize) -> Tally {
                     frame.push('0');
                     skip_arithmetic(&mut chars);
                 } else if levels >= LEVELS {
-                    tally.loose = true;
+                    tally.unknown = true;
                     return tally;
                 } else {
-                    frames.push(Frame::default());
+                    frame.push('$');
+                    frames.push(Frame { captured: true, ..Frame::default() });
                 }
             }
             // A back quote opens a level and the next one closes it.
@@ -255,10 +262,11 @@ pub(super) fn read(script: &str, depth: usize) -> Tally {
             }
             '`' => {
                 if levels >= LEVELS {
-                    tally.loose = true;
+                    tally.unknown = true;
                     return tally;
                 }
-                frames.push(Frame { backtick: true, ..Frame::default() });
+                frame.push('$');
+                frames.push(Frame { backtick: true, captured: true, ..Frame::default() });
             }
             '"' => {
                 frame.quoted = !frame.quoted;
@@ -271,6 +279,8 @@ pub(super) fn read(script: &str, depth: usize) -> Tally {
             }
             '#' if frame.word.is_none() => while chars.next_if(|next| *next != '\n').is_some() {},
             '<' if chars.next_if_eq(&'<').is_some() => {
+                // What it reads is the document, not the pipe.
+                frame.piped = false;
                 if chars.next_if_eq(&'<').is_none() {
                     here.push(delimiter(&mut chars));
                 }
@@ -292,25 +302,17 @@ pub(super) fn read(script: &str, depth: usize) -> Tally {
             }
             // `&>file`: the `>` that follows does the rest.
             '&' if chars.peek() == Some(&'>') => frame.end_word(),
-            '&' if chars.next_if_eq(&'&').is_some() => {
-                frame.end_command(depth, &mut tally);
-                tally.continued = true;
-            }
+            '&' if chars.next_if_eq(&'&').is_some() => frame.end_command(depth, &mut tally),
             '|' => {
                 frame.end_command(depth, &mut tally);
-                tally.or_seen |= chars.next_if_eq(&'|').is_some();
-                let _ = chars.next_if_eq(&'&');
-                tally.part();
+                if chars.next_if_eq(&'|').is_none() {
+                    let _ = chars.next_if_eq(&'&');
+                    frame.piped = true;
+                }
             }
-            ';' | '&' => {
-                frame.end_command(depth, &mut tally);
-                tally.part();
-            }
+            ';' | '&' => frame.end_command(depth, &mut tally),
             '\n' => {
                 frame.end_command(depth, &mut tally);
-                if !tally.continued {
-                    tally.part();
-                }
                 for delimiter in here.drain(..) {
                     skip_document(&mut chars, &delimiter);
                 }

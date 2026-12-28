@@ -116,6 +116,8 @@ pub(super) enum Failed {
     TooLarge,
     /// Its turn came after the time of the refresh, so it was not started.
     Late,
+    /// What it was to be read for was gone when its turn came, so it was not started.
+    Withdrawn,
     /// It could not be started, was killed or ended with a failure.
     Unavailable,
 }
@@ -129,6 +131,7 @@ impl Failed {
             Self::Malformed => "printed something else than asked",
             Self::TooLarge => "printed more than is read",
             Self::Late => "was not started in time",
+            Self::Withdrawn => "was not started",
             Self::Unavailable => "failed",
         }
     }
@@ -193,6 +196,12 @@ fn failure(stderr: &[u8]) -> Failed {
     }
 }
 
+/// Asked when the turn of a `gh` comes: whether it is still to start.
+pub(super) type StillWanted<'a> = &'a (dyn Fn() -> bool + Send + Sync);
+
+/// For a `gh` nothing takes back.
+pub(super) const ALWAYS: StillWanted<'static> = &|| true;
+
 pub(super) struct Gh {
     binary: Option<PathBuf>,
     env: Env,
@@ -254,16 +263,16 @@ impl Gh {
 
     /// `gh auth status`: whether it says it is signed in. A `gh` too old to say it in JSON is
     /// judged by how it ends, which one bad account of any host decides.
-    pub(super) async fn signed_in(&self, root: &Path) -> Result<bool, Failed> {
+    pub(super) async fn signed_in(&self, root: &Path, wanted: StillWanted<'_>) -> Result<bool, Failed> {
         let status = ["auth".into(), "status".into()];
         let detailed = [status.as_slice(), &["--active".into(), "--json=hosts".into()]].concat();
-        let ran = self.run(root, &detailed, None).await?;
+        let ran = self.run(root, &detailed, None, wanted).await?;
         if ran.code == 0 {
             if let Some(said) = judge(&ran.stdout, self.host.as_deref()) {
                 return said;
             }
         }
-        Ok(self.run(root, &status, None).await?.code == 0)
+        Ok(self.run(root, &status, None, wanted).await?.code == 0)
     }
 
     /// The latest pull requests of the repository at `root`. A list over the cap is asked again
@@ -330,16 +339,17 @@ impl Gh {
         let mut args: Vec<OsString> = vec!["pr".into(), "list".into(), "--state=all".into()];
         args.extend_from_slice(filter);
         args.push(FIELDS.into());
-        let ran = self.run(root, &args, Some(until)).await?;
+        let ran = self.run(root, &args, Some(until), ALWAYS).await?;
         if ran.code != 0 {
             return Err(failure(&ran.stderr));
         }
         parse_list(&ran.stdout).ok_or(Failed::Malformed)
     }
 
-    /// One `gh`, after the one before it, and none whose turn comes after `until`. The wait for
+    /// One `gh`, after the one before it, and none whose turn comes after `until` or once `wanted`
+    /// says no. The wait for
     /// both together is bounded; a `gh` that was started goes on without the caller.
-    async fn run(&self, root: &Path, args: &[OsString], until: Option<Instant>) -> Result<Ran, Failed> {
+    async fn run(&self, root: &Path, args: &[OsString], until: Option<Instant>, wanted: StillWanted<'_>) -> Result<Ran, Failed> {
         let binary = self.binary.clone().filter(|_| root.is_absolute()).ok_or(Failed::Unavailable)?;
         let mut argv = vec![binary.into_os_string()];
         argv.extend_from_slice(args);
@@ -358,6 +368,9 @@ impl Gh {
             }
             if until.is_some_and(|until| Instant::now() >= until) {
                 return Err(Failed::Late);
+            }
+            if !wanted() {
+                return Err(Failed::Withdrawn);
             }
             let (answer, answered) = oneshot::channel();
             let run = Run { processes: self.processes.clone(), options, hard: self.limits.hard, cut: self.cut.clone() };

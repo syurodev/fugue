@@ -1,7 +1,8 @@
 //! Which pull requests a finished shell call created (FUG-685). The command and its output are
 //! untrusted text: only a script that itself runs `gh pr create` counts, and of its output only a
-//! whole line that is the address of a request on github.com. Where an address could have come
-//! from something else in the script, nothing is linked: missing one is better than a wrong one.
+//! whole line that is the address of a request on github.com. Nothing is linked unless all else
+//! the script prints to its output is understood to hold no address: missing one is better than a
+//! wrong one, and the branch rule may still find it.
 //!
 //! Callers: `session_pulls` and `gh::session`.
 
@@ -66,14 +67,14 @@ fn script(tool: &str, input: &str) -> Option<String> {
 }
 
 /// The pull requests the call created, in the order printed. None when which are its own cannot
-/// be told: the output names more addresses than the script creates, or the script may have ended
-/// well without creating and also runs what could print an address.
+/// be told: the output names more addresses than the script creates, or the script also runs
+/// something that is not known to print none.
 pub(super) fn created(tool: &str, input: &str, output: &str) -> Vec<(String, i64)> {
     if !TOOLS.contains(&tool) {
         return Vec::new();
     }
     let Some(tally) = script(tool, input).map(|script| read(&script, 0)) else { return Vec::new() };
-    if tally.creations == 0 || tally.unsure && tally.loose {
+    if tally.creations == 0 || tally.unknown {
         return Vec::new();
     }
     let (mut found, mut there) = (Vec::new(), Vec::new());

@@ -12,7 +12,7 @@ use tokio::time::Instant;
 
 use super::super::created::address;
 use super::super::pr::{time_of, valid_branch};
-use super::{failure, Failed, Gh};
+use super::{failure, Failed, Gh, StillWanted};
 
 const MAX_TITLE_BYTES: usize = 1024;
 /// The most requests of one branch that are read.
@@ -77,8 +77,8 @@ fn seen(said: &mut Said) -> Option<Seen> {
 }
 
 impl Gh {
-    async fn answered(&self, root: &Path, args: &[OsString], until: Instant) -> Result<Vec<u8>, Failed> {
-        let ran = self.run(root, args, Some(until)).await?;
+    async fn answered(&self, root: &Path, args: &[OsString], until: Instant, wanted: StillWanted<'_>) -> Result<Vec<u8>, Failed> {
+        let ran = self.run(root, args, Some(until), wanted).await?;
         match ran.code {
             0 => Ok(ran.stdout),
             _ => Err(failure(&ran.stderr)),
@@ -87,25 +87,38 @@ impl Gh {
 
     /// The request `number` of `repo` on github.com. What is named to `gh` is checked here too,
     /// whatever the store holds.
-    pub(in super::super) async fn view(&self, root: &Path, repo: &str, number: i64, until: Instant) -> Result<Seen, Failed> {
+    pub(in super::super) async fn view(
+        &self,
+        root: &Path,
+        repo: &str,
+        number: i64,
+        until: Instant,
+        wanted: StillWanted<'_>,
+    ) -> Result<Seen, Failed> {
         if address(&format!("https://github.com/{repo}/pull/{number}")).is_none() {
             return Err(Failed::Unavailable);
         }
         let repo = format!("--repo=github.com/{repo}").into();
         let args = ["pr".into(), "view".into(), number.to_string().into(), repo, VIEW_FIELDS.into()];
-        let stdout = self.answered(root, &args, until).await?;
+        let stdout = self.answered(root, &args, until, wanted).await?;
         serde_json::from_slice(&stdout).ok().and_then(|mut said| seen(&mut said)).ok_or(Failed::Malformed)
     }
 
     /// The requests on github.com that the signed-in user opened and whose head is named `branch`.
-    pub(in super::super) async fn heads(&self, root: &Path, branch: &str, until: Instant) -> Result<Vec<Head>, Failed> {
+    pub(in super::super) async fn heads(
+        &self,
+        root: &Path,
+        branch: &str,
+        until: Instant,
+        wanted: StillWanted<'_>,
+    ) -> Result<Vec<Head>, Failed> {
         if !valid_branch(branch) {
             return Err(Failed::Unavailable);
         }
         let head = format!("--head={branch}").into();
         let limit = format!("--limit={HEADS}").into();
         let args = ["pr".into(), "list".into(), "--state=all".into(), head, limit, "--author=@me".into(), HEAD_FIELDS.into()];
-        let stdout = self.answered(root, &args, until).await?;
+        let stdout = self.answered(root, &args, until, wanted).await?;
         let listed: Vec<Said> = serde_json::from_slice(&stdout).map_err(|_| Failed::Malformed)?;
         let read = listed.into_iter().take(HEADS).filter_map(|mut said| {
             // With an author, `gh` searches, and a search does not promise the whole name.
@@ -121,7 +134,7 @@ impl Gh {
     }
 
     /// The default branch of the repository at `root`.
-    pub(in super::super) async fn default_branch(&self, root: &Path, until: Instant) -> Result<String, Failed> {
+    pub(in super::super) async fn default_branch(&self, root: &Path, until: Instant, wanted: StillWanted<'_>) -> Result<String, Failed> {
         #[derive(Deserialize)]
         struct Ref {
             name: String,
@@ -132,7 +145,7 @@ impl Gh {
             default_branch_ref: Ref,
         }
         let args = ["repo".into(), "view".into(), "--json=defaultBranchRef".into()];
-        let stdout = self.answered(root, &args, until).await?;
+        let stdout = self.answered(root, &args, until, wanted).await?;
         let repository: Repository = serde_json::from_slice(&stdout).map_err(|_| Failed::Malformed)?;
         Ok(repository.default_branch_ref.name)
     }

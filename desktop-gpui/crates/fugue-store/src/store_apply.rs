@@ -99,8 +99,9 @@ impl SessionStore {
                 }
             }
             Update::Tree(TreeUpdate::Pulls { seq, session_id, result }) => {
-                let command = self.pulls.answered(seq, &session_id, result.map(|p| *p));
-                self.send_tree(command);
+                for command in self.pulls.answered(seq, &session_id, result.map(|p| *p)) {
+                    self.send_tree(Some(command));
+                }
                 cx.notify();
             }
             Update::Tree(update) => {
@@ -110,8 +111,9 @@ impl SessionStore {
                     }
                     // The same topics say the open session's state moved, and a draft's workspace may have changed.
                     let workspaces = *workspaces;
-                    let command = self.pulls.signal();
-                    self.send_tree(command);
+                    for command in self.pulls.signal() {
+                        self.send_tree(Some(command));
+                    }
                     self.panes.signal(cx);
                     for draft in self.live_drafts() {
                         draft.update(cx, |c, cx| {

@@ -90,7 +90,7 @@ impl Cache {
 /// Whether the branch of the session may have requests of its own: it works in a linked worktree,
 /// not in the checkout its user works in too.
 fn own_branch(record: &Session) -> bool {
-    !record.worktree_path.is_empty() && !matches!(record.branch.as_str(), "" | "main" | "master")
+    !record.worktree_path.is_empty() && !record.branch.is_empty()
 }
 
 impl Shared {
@@ -102,7 +102,8 @@ impl Shared {
         let cache = held(&self.waiting.cache);
         let Some(known) = cache.known.get(&(pull.repo.clone(), pull.number)) else { return true };
         let ttl = if matches!(pull.state.as_str(), "merged" | "closed") { SETTLED_TTL } else { TTL };
-        !fresh(known.failed_at, now, FAILED_TTL) && !fresh(known.read_at, now, ttl)
+        // A link that was never read is read, though another session's was a moment ago.
+        !fresh(known.failed_at, now, FAILED_TTL) && (pull.state.is_empty() || !fresh(known.read_at, now, ttl))
     }
 
     fn branch_due(&self, record: &Session, now: SystemTime) -> bool {
@@ -173,8 +174,10 @@ impl Shared {
             return false;
         }
         let was = self.signins.reader();
-        let signed_in = match self.signins.check(&cwd).await {
+        let open = || self.open(&under);
+        let signed_in = match self.signins.check(&cwd, &open).await {
             Ok(reader) => reader == Reader::Ok,
+            Err(Failed::Withdrawn) => return false,
             // It could not say: what was held stands.
             Err(failed) => {
                 self.gh_failed(failed);
@@ -217,10 +220,10 @@ impl Shared {
             if !self.open(&under) {
                 break;
             }
-            match self.gh.view(&cwd, &pull.repo, pull.number, until).await {
+            match self.gh.view(&cwd, &pull.repo, pull.number, until, &open).await {
                 Ok(seen) => changed |= self.keep(&pull.repo, pull.number, seen, &under).await,
                 // The rest is read at the next look.
-                Err(Failed::Late) => break,
+                Err(Failed::Late | Failed::Withdrawn) => break,
                 Err(failed) => {
                     self.gh_failed(failed);
                     held(&self.waiting.cache).known(&pull.repo, pull.number).failed_at = Some(self.clock.now());
@@ -230,17 +233,32 @@ impl Shared {
         changed
     }
 
+    /// When each session of the worktree and branch made after `record` was made.
+    async fn born_after(&self, record: &Session) -> Result<Vec<SystemTime>, Stopped> {
+        let sessions = self.records().sessions_on(&record.worktree_path, &record.branch).await.map_err(|err| {
+            self.warn("list the sessions of a branch", err.code());
+            Stopped::Failed
+        })?;
+        let born = |at: &str, id: &str| time_of(at).map(|at| (at, id.to_owned()));
+        let own = born(&record.created_at, &record.id);
+        Ok(sessions.iter().filter_map(|(id, at)| born(at, id)).filter(|other| Some(other) > own.as_ref()).map(|(at, _)| at).collect())
+    }
+
     /// Links what the session's branch is the head of; true when one of them is new to it or reads
     /// differently.
     async fn branch(&self, record: &Session, root: &Path, under: &Snapshot, until: Instant) -> Result<bool, Stopped> {
-        let failed = |failed| {
-            self.gh_failed(failed);
-            Stopped::Failed
+        let failed = |failed| match failed {
+            Failed::Withdrawn => Stopped::Locked,
+            failed => {
+                self.gh_failed(failed);
+                Stopped::Failed
+            }
         };
+        let open = || self.open(under);
         if !self.open(under) {
             return Err(Stopped::Locked);
         }
-        match self.gh.default_branch(root, until).await {
+        match self.gh.default_branch(root, until, &open).await {
             Ok(default) if default == record.branch => return Ok(false),
             Ok(_) => {}
             // No repository of GitHub: an answer, kept as one.
@@ -250,10 +268,14 @@ impl Shared {
         if !self.open(under) {
             return Err(Stopped::Locked);
         }
-        let mut heads = self.gh.heads(root, &record.branch, until).await.map_err(failed)?;
-        // One opened before the session was there is not one it created.
+        let mut heads = self.gh.heads(root, &record.branch, until, &open).await.map_err(failed)?;
+        // A request is that of the last session of the worktree and branch made before it was opened.
         let born = time_of(&record.created_at);
-        heads.retain(|head| !head.cross && born.is_some() && head.created_at >= born);
+        let later = self.born_after(record).await?;
+        heads.retain(|head| {
+            let taken = later.iter().any(|at| head.created_at >= Some(*at));
+            !head.cross && born.is_some() && head.created_at >= born && !taken
+        });
         heads.sort_by_key(|head| head.number);
         let mask = self.transcripts.mask();
         if !self.open(under) || mask.ready().await.is_err() {

@@ -113,7 +113,8 @@ impl SessionTreeView {
         .detach();
         let focus = cx.focus_handle();
         let card = cx.new(|cx| TeamCard::rows(store.clone(), window.clone(), focus.clone(), os_window, cx));
-        let pulls = cx.new(|cx| PullCard::new(store.clone(), card.clone(), focus.clone(), os_window, cx));
+        let key = window.read(cx).key();
+        let pulls = cx.new(|cx| PullCard::new(store.clone(), key, card.clone(), focus.clone(), os_window, cx));
         let mut view = Self {
             store,
             window,

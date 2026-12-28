@@ -226,14 +226,14 @@ impl SessionStore {
     }
 
     /// A session's card is opening: what the host holds is asked for, and old states are read again.
-    pub fn open_pulls(&mut self, session_id: &str, cx: &mut Context<Self>) {
-        let command = self.pulls.open(session_id);
+    pub fn open_pulls(&mut self, window: WindowKey, session_id: &str, cx: &mut Context<Self>) {
+        let command = self.pulls.open(window, session_id);
         self.send_tree(command);
         cx.notify();
     }
 
-    pub fn close_pulls(&mut self) {
-        self.pulls.close();
+    pub fn close_pulls(&mut self, window: WindowKey) {
+        self.pulls.close(window);
     }
 
     pub fn tree(&self) -> &TreeState {

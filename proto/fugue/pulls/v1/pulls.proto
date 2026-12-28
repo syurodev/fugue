@@ -43,5 +43,7 @@ message ListSessionPullsResponse {
   string reader_hint = 2;
   // vault_locked is set when nothing is shown because the vault is locked.
   bool vault_locked = 3;
-  reserved 4;
+  // hidden counts the requests left out because their repository name holds a protected value; the
+  // session's row counts them.
+  uint32 hidden = 4;
 }

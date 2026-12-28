@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use fugue_store::{PullRequest, RowKind, SessionStore, TreeRow};
+use fugue_store::{PullRequest, RowKind, SessionStore, TreeRow, WindowKey};
 use gpui::prelude::*;
 use gpui::{
     accesskit::Role, anchored, deferred, div, point, App, Bounds, Context, Empty, Entity, FocusHandle, KeyDownEvent, Pixels, ScrollHandle,
@@ -57,6 +57,8 @@ fn session_of(store: &SessionStore, id: &str) -> Option<TreeRow> {
 
 pub(crate) struct PullCard {
     store: Entity<SessionStore>,
+    /// The window the card is in: what the store holds for it is its own.
+    key: WindowKey,
     /// The tree takes the keyboard back when there is nowhere it came from.
     tree_focus: FocusHandle,
     /// Where the keyboard was when the card opened.
@@ -84,6 +86,7 @@ pub(crate) struct PullCard {
 impl PullCard {
     pub(crate) fn new(
         store: Entity<SessionStore>,
+        key: WindowKey,
         team: Entity<TeamCard>,
         tree_focus: FocusHandle,
         window: &mut Window,
@@ -112,6 +115,7 @@ impl PullCard {
         cx.on_focus_out(&focus, window, |this, _, window, cx| this.close(window, cx)).detach();
         Self {
             store,
+            key,
             tree_focus,
             before: None,
             team,
@@ -185,7 +189,8 @@ impl PullCard {
         self.open = true;
         self.intent.opened(session);
         self.scroll.set_offset(point(px(0.0), px(0.0)));
-        self.store.update(cx, |store, cx| store.open_pulls(session, cx));
+        let key = self.key;
+        self.store.update(cx, |store, cx| store.open_pulls(key, session, cx));
         cx.notify();
     }
 
@@ -209,7 +214,8 @@ impl PullCard {
         if self.focus.contains_focused(window, cx) {
             window.focus(before.as_ref().unwrap_or(&self.tree_focus), cx);
         }
-        self.store.update(cx, |store, _| store.close_pulls());
+        let key = self.key;
+        self.store.update(cx, |store, _| store.close_pulls(key));
         cx.notify();
     }
 
@@ -224,7 +230,8 @@ impl PullCard {
         self.timer = None;
         self.intent.closed();
         if std::mem::take(&mut self.open) {
-            self.store.update(cx, |store, _| store.close_pulls());
+            let key = self.key;
+            self.store.update(cx, |store, _| store.close_pulls(key));
         }
         self.escape = None;
         self.before = None;
@@ -270,10 +277,12 @@ impl PullCard {
 
     fn entry(&self, ix: usize, pull: &PullRequest, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.entries.get(ix).is_some_and(|handle| handle.is_focused(window));
-        let url = pull.url();
+        // None on a card that is on its way out, though it is still seen.
+        let url = pull.url().filter(|_| self.open);
         let row = panel_row(("pull", ix), pull_face::spoken(pull), ENTRY_H, focused, url.is_some(), pull_face::entry(pull, cx), cx);
         row.when_some(self.entries.get(ix), |el, handle| el.track_focus(handle)).on_click(cx.listener(move |this, _, window, cx| {
-            if let Some(url) = &url {
+            // The row may have been drawn before the card was closed.
+            if let Some(url) = url.as_ref().filter(|_| this.open) {
                 open_public(url, cx);
                 this.close(window, cx);
             }
@@ -292,7 +301,7 @@ impl PullCard {
 
     /// What the card says under the title: the entries, or why there are none.
     fn body(&mut self, row: &TreeRow, window: &mut Window, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
-        self.said.follow(self.open, &row.session_id, self.store.read(cx).pulls().current());
+        self.said.follow(self.open, &row.session_id, self.store.read(cx).pulls().current(self.key));
         let (answer, failed) = (self.said.answer.clone(), self.said.failed);
         let quiet = |text: String, cx: &App| {
             let muted = Tokens::of(cx).fg_muted;
@@ -303,10 +312,15 @@ impl PullCard {
         self.entries.resize_with(pulls.len(), || cx.focus_handle().tab_stop(true));
         match &answer {
             Some(answer) if answer.vault_locked => out.push(quiet("Unlock the vault to see pull requests.".into(), cx)),
-            Some(answer) if !answer.pulls.is_empty() => {
+            Some(answer) if !answer.pulls.is_empty() || answer.hidden > 0 => {
                 let entries: Vec<_> =
                     answer.pulls.iter().enumerate().map(|(ix, pull)| self.entry(ix, pull, window, cx).into_any_element()).collect();
-                out.push(self.listed(entries, window));
+                if !entries.is_empty() {
+                    out.push(self.listed(entries, window));
+                }
+                if answer.hidden > 0 {
+                    out.push(quiet(pull_face::hidden(answer.hidden), cx));
+                }
                 if !answer.reader_hint.is_empty() {
                     out.push(quiet(answer.reader_hint.clone(), cx));
                 }

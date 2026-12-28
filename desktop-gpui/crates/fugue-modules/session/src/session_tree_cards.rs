@@ -7,9 +7,9 @@ use gpui::{canvas, Context, WeakEntity, Window};
 use super::{lead_of, row_bounds, SessionTreeView};
 
 impl SessionTreeView {
-    /// Space on a session's row opens its card, or closes the one already up.
+    /// Space on a session's row opens its pull requests' card.
     pub(super) fn open_pull_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.reveal_cursor(cx);
+        self.sync_list(cx);
         let tree = self.store.read(cx).tree();
         let rows = tree.rows();
         let lit = self.window.read(cx).highlighted().map(str::to_owned);
@@ -17,6 +17,10 @@ impl SessionTreeView {
             Some(cursor) => row.key == cursor,
             None => row.session_id().is_some() && row.session_id() == lit.as_deref(),
         });
+        // The row that is used, which is the highlighted one while there is no cursor.
+        if let Some(ix) = at {
+            self.list.scroll_to_reveal_item(ix);
+        }
         let found = at.and_then(|ix| Some((rows[ix].session_id()?.to_owned(), row_bounds(&self.list, ix, rows.len())?)));
         if let Some((session, bounds)) = found {
             self.pulls.update(cx, |card, cx| card.open_by_key(&session, Some(bounds), window, cx));

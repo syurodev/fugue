@@ -38,6 +38,7 @@ impl SessionStore {
     /// A window is gone: what only it showed is not followed any more.
     pub(crate) fn release_window(&mut self, window: WindowKey, cx: &mut Context<Self>) {
         self.shown.release(window);
+        self.pulls.close(window);
         self.refused.retain(|(by, _)| *by != window);
         self.layouts.retain(|(by, _)| *by != window);
         self.drafts.retain(|(by, _)| *by != window);

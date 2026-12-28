@@ -275,7 +275,8 @@ impl SessionPulls {
             shared.schedule(session, true);
         }
         let reader = if shared.gh.found() { shared.signins.reader() } else { Reader::GhMissing };
-        Ok(pb::ListSessionPullsResponse { pulls: shown, reader_hint: reader.hint().to_owned(), ..Default::default() })
+        let hidden = u32::try_from(pulls.len() - shown.len()).unwrap_or_default();
+        Ok(pb::ListSessionPullsResponse { pulls: shown, reader_hint: reader.hint().to_owned(), hidden, ..Default::default() })
     }
 
     /// Takes no more calls and finishes those that wait, for at most `deadline`; a read and the
@@ -284,13 +285,14 @@ impl SessionPulls {
         self.stop.cancel();
         self.shared.waiting.calls.close();
         let linker = held(&self.linker).take();
+        let mut finished = false;
         if let Some(mut linker) = linker {
             if tokio::time::timeout(deadline, &mut linker).await.is_err() {
                 linker.abort();
                 self.shared.logger.log(LogLevel::Warn, "session pull requests: the queue was not finished in time");
+                self.shared.waiting.wipe();
             } else {
-                // What ran since the start was watched, so the next start does not read it again.
-                self.shared.mark_watched().await;
+                finished = true;
             }
         }
         let others: Vec<_> = held(&self.others).drain(..).collect();
@@ -299,6 +301,12 @@ impl SessionPulls {
                 self.shared.logger.log(LogLevel::Warn, "session pull requests: a task did not end in time");
             }
         }
+        // After the pass ended, which puts back what it had not read.
+        if finished {
+            // What ran since the start was watched, so the next start does not read it again.
+            self.shared.mark_watched().await;
+        }
+        self.shared.unmark_missed().await;
     }
 
     /// Whether every call taken was looked at and nothing waits for `gh`.

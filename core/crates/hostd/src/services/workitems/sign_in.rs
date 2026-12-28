@@ -10,7 +10,7 @@ use std::time::SystemTime;
 
 use fugue_platform::clock::Clock;
 
-use super::gh::{Failed, Gh};
+use super::gh::{Failed, Gh, StillWanted};
 use super::pr::Reader;
 use super::refresh::{fresh, AUTH_TTL, FAILED_TTL};
 
@@ -42,14 +42,18 @@ impl SignIn {
         self.asked().reader
     }
 
-    pub(super) async fn check(&self, cwd: &Path) -> Result<Reader, Failed> {
+    pub(super) async fn check(&self, cwd: &Path, wanted: StillWanted<'_>) -> Result<Reader, Failed> {
         if let Some((at, said)) = self.asked().last {
             let ttl = if said.is_ok() { AUTH_TTL } else { FAILED_TTL };
             if fresh(Some(at), self.clock.now(), ttl) {
                 return said;
             }
         }
-        let said = self.gh.signed_in(cwd).await.map(|signed_in| if signed_in { Reader::Ok } else { Reader::GhLoggedOut });
+        let said = self.gh.signed_in(cwd, wanted).await.map(|signed_in| if signed_in { Reader::Ok } else { Reader::GhLoggedOut });
+        // Nothing was asked, so nothing is held.
+        if said == Err(Failed::Withdrawn) {
+            return said;
+        }
         let mut asked = self.asked();
         if let Ok(reader) = said {
             asked.reader = reader;

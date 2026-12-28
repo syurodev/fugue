@@ -176,7 +176,10 @@ type ListSessionPullsResponse struct {
 	// reader_hint says what the user can do when `gh` cannot be used; empty when it can.
 	ReaderHint string `protobuf:"bytes,2,opt,name=reader_hint,json=readerHint,proto3" json:"reader_hint,omitempty"`
 	// vault_locked is set when nothing is shown because the vault is locked.
-	VaultLocked   bool `protobuf:"varint,3,opt,name=vault_locked,json=vaultLocked,proto3" json:"vault_locked,omitempty"`
+	VaultLocked bool `protobuf:"varint,3,opt,name=vault_locked,json=vaultLocked,proto3" json:"vault_locked,omitempty"`
+	// hidden counts the requests left out because their repository name holds a protected value; the
+	// session's row counts them.
+	Hidden        uint32 `protobuf:"varint,4,opt,name=hidden,proto3" json:"hidden,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -232,6 +235,13 @@ func (x *ListSessionPullsResponse) GetVaultLocked() bool {
 	return false
 }
 
+func (x *ListSessionPullsResponse) GetHidden() uint32 {
+	if x != nil {
+		return x.Hidden
+	}
+	return 0
+}
+
 var File_fugue_pulls_v1_pulls_proto protoreflect.FileDescriptor
 
 const file_fugue_pulls_v1_pulls_proto_rawDesc = "" +
@@ -247,12 +257,13 @@ const file_fugue_pulls_v1_pulls_proto_rawDesc = "" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x128\n" +
 	"\x05state\x18\x04 \x01(\x0e2\".fugue.vendors.v1.SessionPullStateR\x05state\x12\x1c\n" +
 	"\tadditions\x18\x05 \x01(\rR\tadditions\x12\x1c\n" +
-	"\tdeletions\x18\x06 \x01(\rR\tdeletions\"\x97\x01\n" +
+	"\tdeletions\x18\x06 \x01(\rR\tdeletions\"\xa9\x01\n" +
 	"\x18ListSessionPullsResponse\x121\n" +
 	"\x05pulls\x18\x01 \x03(\v2\x1b.fugue.pulls.v1.SessionPullR\x05pulls\x12\x1f\n" +
 	"\vreader_hint\x18\x02 \x01(\tR\n" +
 	"readerHint\x12!\n" +
-	"\fvault_locked\x18\x03 \x01(\bR\vvaultLockedJ\x04\b\x04\x10\x052{\n" +
+	"\fvault_locked\x18\x03 \x01(\bR\vvaultLocked\x12\x16\n" +
+	"\x06hidden\x18\x04 \x01(\rR\x06hidden2{\n" +
 	"\x12SessionPullService\x12e\n" +
 	"\x10ListSessionPulls\x12'.fugue.pulls.v1.ListSessionPullsRequest\x1a(.fugue.pulls.v1.ListSessionPullsResponseB\xb3\x01\n" +
 	"\x12com.fugue.pulls.v1B\n" +

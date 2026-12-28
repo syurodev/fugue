@@ -136,3 +136,11 @@ mod tests {
         assert_eq!(spoken(&pull), "Draft: Add it, o/r #7, 3 lines added, 1 removed. Open on GitHub");
     }
 }
+
+/// Why a card shows fewer pull requests than its row counts.
+pub(crate) fn hidden(count: u32) -> String {
+    match count {
+        1 => "1 pull request is hidden: its repository name holds a protected value.".into(),
+        n => format!("{n} pull requests are hidden: their repository names hold a protected value."),
+    }
+}

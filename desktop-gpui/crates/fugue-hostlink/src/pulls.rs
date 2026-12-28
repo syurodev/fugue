@@ -62,6 +62,8 @@ pub struct SessionPulls {
     /// What the user can do when `gh` cannot be used; empty when it can.
     pub reader_hint: String,
     pub vault_locked: bool,
+    /// The requests the host leaves out, since their repository name holds a protected value.
+    pub hidden: u32,
 }
 
 impl From<ListSessionPullsResponse> for SessionPulls {
@@ -74,7 +76,7 @@ impl From<ListSessionPullsResponse> for SessionPulls {
             additions: p.additions,
             deletions: p.deletions,
         });
-        Self { pulls: pulls.collect(), reader_hint: r.reader_hint, vault_locked: r.vault_locked }
+        Self { pulls: pulls.collect(), reader_hint: r.reader_hint, vault_locked: r.vault_locked, hidden: r.hidden }
     }
 }
 
