@@ -21,7 +21,7 @@ cleanup() {
 trap cleanup EXIT
 
 check_app() {
-    local app=$1 program info file got
+    local app=$1 program info file got linked
     codesign --verify --deep --strict --verbose=2 "$app"
     for program in "${programs[@]}"; do
         file=$app/Contents/MacOS/$program
@@ -34,7 +34,8 @@ check_app() {
         [ -n "$got" ] || die "$program names no minimum macOS"
         [ "$(printf '%s\n%s\n' "$got" "$macos_min" | sort -V | tail -n 1)" = "$macos_min" ] ||
             die "$program needs macOS $got"
-        system_libraries_only "$(otool -L "$file")" || die "$program links a library macOS lacks"
+        linked=$(otool -L "$file") || die "$program: its libraries cannot be listed"
+        system_libraries_only "$linked" || die "$program links a library macOS lacks"
     done
     for file in LICENSE THIRD-PARTY-LICENSES.txt VERSION fugue.icns; do
         [ -s "$app/Contents/Resources/$file" ] || die "the app lacks $file"

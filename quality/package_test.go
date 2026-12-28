@@ -389,7 +389,7 @@ func TestPackageLinkedLibraries(t *testing.T) {
 	}
 	for file, call := range map[string]string{
 		"packaging/linux/check.sh": `check_needed "$(dpkg-deb -f "$deb" Depends)"`,
-		"packaging/macos/check.sh": `system_libraries_only "$(otool -L "$file")"`,
+		"packaging/macos/check.sh": `linked=$(otool -L "$file") || die`,
 	} {
 		if !strings.Contains(readRepoFile(t, file), call) {
 			t.Errorf("%s does not check the linked libraries", file)

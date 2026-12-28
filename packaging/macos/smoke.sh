@@ -57,7 +57,8 @@ cleanup() {
     # names it.
     if [ -z "$host" ] && [ -n "$opened" ] && [ -s "$data/host.json" ]; then
         local named
-        named=$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$data/host.json")
+        # A host that ends removes the file: nothing here may end the trap.
+        named=$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$data/host.json" 2>/dev/null || true)
         case $(ps -ww -o command= -p "${named:-0}" 2>/dev/null || true) in
             "$app/Contents/MacOS/fugue-hostd serve"*) host=$named ;;
         esac

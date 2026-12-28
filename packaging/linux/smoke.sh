@@ -51,7 +51,8 @@ cleanup() {
     # own home names it.
     if [ -z "$host" ] && [ -s "$data/host.json" ]; then
         local named
-        named=$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$data/host.json")
+        # A host that ends removes the file: nothing here may end the trap.
+        named=$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$data/host.json" 2>/dev/null || true)
         if [ -n "$named" ] && [ "$(readlink "/proc/$named/exe" 2>/dev/null)" = "$dir/fugue-hostd" ]; then
             host=$named
         fi
