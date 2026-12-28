@@ -208,8 +208,8 @@ pub use preferences_model::PreferencesState;
 pub use presses::Press;
 pub use prompt_templates::{default_template_title, PromptTemplate};
 pub use quota::{
-    clamp_unit, format_window_right_text, format_window_tooltip, fullest, group_windows, headline_windows, quota_row_label, window_is_over,
-    window_tone, BarTone,
+    clamp_unit, format_window_right_text, format_window_tooltip, fullest, group_windows, headline_windows, next_reset_ms, quota_row_label,
+    window_is_over, window_tone, BarTone,
 };
 pub use room::{Margins, Port, Room, RoomRow};
 pub use row_motion::{last_user_row, Anchor, Fade, RowEnter, Target as AnchorTarget, ENTER_MS};

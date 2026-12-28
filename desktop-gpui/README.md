@@ -652,8 +652,8 @@ prompt drops them.
 - The quota warning is the host's `multi_agent_commands` for a session; a draft, which gets no list, uses Antigravity's
   three commands. It reads no quota.
 - The limits chip (FUG-682, `composer_limits.rs`) shows the five-hour and weekly windows of the session's vendor from the
-  accounts store, "5h 42%  7d 18%", and asks the host for nothing. It is quiet below 70%, and gives way before any other
-  chip: first to the fullest window alone, then entirely. A window whose reset has passed shows "–". Its panel has a bar
+  accounts store, "5h 42%  7d 18%", and asks the host for nothing. It is quiet below 70% unless the host's status warns
+  (`allowed_warning`, `rejected`), and gives way before any other chip: first to the fullest window alone, then entirely. A window whose reset has passed shows "–". Its panel has a bar
   and the reset time for every window.
 - Demo: the chips show made-up values; `FUGUE_DEMO_VENDOR=agy` shows the quota warning and no context or MCP, and
   `FUGUE_DEMO_CONTEXT=73` sets the share of the context used.

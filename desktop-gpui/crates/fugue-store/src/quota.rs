@@ -103,6 +103,11 @@ pub fn window_is_over(win: &QuotaWindow, now_ms: i64) -> bool {
     now_ms > 0 && parse_rfc3339_ms(&win.resets_at).is_some_and(|at| at <= now_ms)
 }
 
+/// When the first of the windows that still run starts again: until then nothing about them changes by itself.
+pub fn next_reset_ms(windows: &[QuotaWindow], now_ms: i64) -> Option<i64> {
+    windows.iter().filter_map(|w| parse_rfc3339_ms(&w.resets_at)).filter(|at| *at > now_ms).min()
+}
+
 /// The windows a short line names: the five hour and the weekly one, or every window of a vendor that has at most two.
 /// With more, or in groups, it names none by rule and the caller shows only `fullest`.
 pub fn headline_windows(windows: &[QuotaWindow]) -> Vec<&QuotaWindow> {
@@ -176,6 +181,16 @@ mod tests {
         ] {
             assert_eq!(short_window_label(name), label, "{name}");
         }
+    }
+
+    #[test]
+    fn the_next_reset_is_the_first_one_ahead() {
+        let at = |resets_at: &str| QuotaWindow { resets_at: resets_at.into(), ..QuotaWindow::default() };
+        let windows = [at("2026-12-05T00:00:00Z"), at("2026-12-02T12:00:00Z"), at("not a time")];
+        let ms = |text| parse_rfc3339_ms(text).unwrap_or_default();
+        assert_eq!(next_reset_ms(&windows, ms("2026-12-02T11:00:00Z")), Some(ms("2026-12-02T12:00:00Z")));
+        assert_eq!(next_reset_ms(&windows, ms("2026-12-02T12:00:00Z")), Some(ms("2026-12-05T00:00:00Z")));
+        assert_eq!(next_reset_ms(&windows, ms("2026-12-06T00:00:00Z")), None);
     }
 
     #[test]

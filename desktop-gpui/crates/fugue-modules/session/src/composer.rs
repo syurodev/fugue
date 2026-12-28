@@ -9,7 +9,7 @@
 //! (IBus, Fcitx5) compose into it; see the IME notes in the README.
 
 use gpui::prelude::*;
-use gpui::{canvas, div, App, Context, Entity, FocusHandle, Focusable as _, IntoElement, Render, Subscription, Window};
+use gpui::{canvas, div, App, Context, Entity, FocusHandle, Focusable as _, IntoElement, Render, Subscription, Task, Window};
 use gpui_component::input::{InputEvent, TextareaState};
 use gpui_component::v_flex;
 
@@ -59,6 +59,8 @@ pub struct Composer {
     pub(crate) pills: Option<Pills>,
     /// The accounts, whose quota windows the row under the box shows (`composer_limits.rs`).
     pub(crate) accounts: Option<Entity<AccountsStore>>,
+    /// The wait for the first of those windows to start again, by when that is.
+    pub(crate) limits_wait: Option<(i64, Task<()>)>,
     /// The way down from the middle of a new session, while it lasts.
     pub(crate) gliding: Option<Gliding>,
     pub(crate) listening: Vec<Subscription>,
@@ -199,6 +201,7 @@ impl Composer {
             status: StatusUi::default(),
             pills: None,
             accounts: None,
+            limits_wait: None,
             gliding: None,
             heading: None,
             listening: subscriptions,
