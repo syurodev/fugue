@@ -19,21 +19,14 @@ pub(crate) fn word(state: PullState) -> &'static str {
     }
 }
 
-fn icon(state: PullState) -> Lucide {
+/// The icon and the colour of a state.
+fn look(state: PullState, t: &Tokens) -> (Lucide, Hsla) {
     match state {
-        PullState::Open | PullState::Unknown => Lucide::GitPullRequest,
-        PullState::Draft => Lucide::GitPullRequestDraft,
-        PullState::Merged => Lucide::GitMerge,
-        PullState::Closed => Lucide::GitPullRequestClosed,
-    }
-}
-
-fn color(state: PullState, t: &Tokens) -> Hsla {
-    match state {
-        PullState::Open => t.status_success,
-        PullState::Draft | PullState::Unknown => t.fg_subtle,
-        PullState::Merged => t.merged(),
-        PullState::Closed => t.status_danger,
+        PullState::Open => (Lucide::GitPullRequest, t.status_success),
+        PullState::Unknown => (Lucide::GitPullRequest, t.fg_subtle),
+        PullState::Draft => (Lucide::GitPullRequestDraft, t.fg_subtle),
+        PullState::Merged => (Lucide::GitMerge, t.merged()),
+        PullState::Closed => (Lucide::GitPullRequestClosed, t.status_danger),
     }
 }
 
@@ -55,7 +48,7 @@ pub(crate) fn mark_count(count: u32) -> Option<String> {
 /// The mark at the right of a row.
 pub(crate) fn mark(key: &str, count: u32, state: PullState, cx: &App) -> Option<gpui::AnyElement> {
     let label = mark_label(count, state)?;
-    let color = color(state, Tokens::of(cx));
+    let (icon, color) = look(state, Tokens::of(cx));
     let number = mark_count(count).map(|n| div().text_size(px(TEXT_CAPTION)).font_weight(FontWeight::MEDIUM).text_color(color).child(n));
     Some(
         h_flex()
@@ -64,7 +57,7 @@ pub(crate) fn mark(key: &str, count: u32, state: PullState, cx: &App) -> Option<
             .flex_shrink_0()
             .items_center()
             .gap(px(2.0))
-            .child(lucide(icon(state), ICON_SM, cx).text_color(color))
+            .child(lucide(icon, ICON_SM, cx).text_color(color))
             .children(number)
             .into_any_element(),
     )
@@ -91,7 +84,7 @@ pub(crate) fn spoken(pull: &PullRequest) -> String {
 /// The two lines of an entry.
 pub(crate) fn entry(pull: &PullRequest, cx: &App) -> impl IntoElement {
     let t = Tokens::of(cx);
-    let tint = color(pull.state, t);
+    let (icon, tint) = look(pull.state, t);
     let counts = (pull.state != PullState::Unknown).then(|| {
         h_flex()
             .flex_shrink_0()
@@ -112,7 +105,7 @@ pub(crate) fn entry(pull: &PullRequest, cx: &App) -> impl IntoElement {
                     .gap_1()
                     .items_center()
                     .text_color(tint)
-                    .child(lucide(icon(pull.state), ICON_SM, cx).text_color(tint))
+                    .child(lucide(icon, ICON_SM, cx).text_color(tint))
                     .child(word(pull.state)),
             )
             .child(div().flex_1().min_w_0().truncate().text_color(t.fg_muted).child(format!("{} #{}", pull.repo, pull.number)))
