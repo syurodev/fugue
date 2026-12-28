@@ -93,7 +93,7 @@ async fn a_stop_cancels_the_waiting_message_and_ends_the_turn_once_whenever_it_l
         ("send-now-late-stop", Press::Aborted, "failed", true),
         ("send-now-late-drop", Press::Aborted, "interrupted", false),
         ("send-now-plain", Press::None, "failed", false),
-        ("send-now-plain-late", Press::None, "interrupted", false),
+        ("send-now-plain-late-cancel", Press::None, "interrupted", false),
     ];
     for (scenario, press, outcome, began) in moments {
         let (cancels, seen, after, turn, token) = stopped(scenario, press).await;
@@ -108,6 +108,39 @@ async fn a_stop_cancels_the_waiting_message_and_ends_the_turn_once_whenever_it_l
         assert!(!reports.is_empty() && reports.iter().all(|report| *report == (token.as_str(), at)), "{scenario}: {reports:?}");
         let usage = records(&seen).filter(|item| item.kind == Kind::Usage).count();
         assert_eq!(usage, if began { 2 } else { 1 }, "{scenario}");
+    }
+}
+
+/// The CLI cancels the waiting messages before it ends what it was doing: that ends no turn, and what it was
+/// doing lands in the turn.
+#[tokio::test]
+async fn a_cancel_that_comes_before_the_aborted_result_does_not_end_the_turn() {
+    for (scenario, two) in [("send-now-plain", false), ("send-now-plain", true), ("send-now-plain-bash", true)] {
+        let dir = Dir::new();
+        let (session, mut events, turn, first) = waiting(&dir, scenario).await;
+        let mut tokens = vec![first];
+        if two {
+            tokens.push(session.steer(&turn, input("and that")).await.unwrap());
+        }
+        session.interrupt(&turn).await.unwrap();
+        assert_eq!(written(&dir, CANCELS), 1, "{scenario}");
+        let seen = to_the_end(&mut events).await.0;
+        assert_eq!(end(&seen), (turn.id.as_str(), "failed"), "{scenario}");
+        let dropped: Vec<(&str, Option<&str>)> = tokens.iter().map(|token| (token.as_str(), None)).collect();
+        assert_eq!(taken(&seen), dropped, "{scenario}");
+        assert_eq!(records(&seen).filter(|item| item.kind == Kind::Usage).count(), 1, "{scenario}");
+        if scenario == "send-now-plain-bash" {
+            let call = seen.iter().flat_map(|o| &o.updates).rfind(|update| update.after.id == "toolu_1");
+            let status = call.and_then(|update| match &update.after.metadata {
+                Some(Metadata::ToolCall(meta)) => Some(meta.status.as_str()),
+                _ => None,
+            });
+            assert!(status.is_some_and(|status| status != "pending"), "{status:?}");
+        } else {
+            assert!(records(&seen).any(|item| item.kind == Kind::AssistantMessage && item.turn_id == turn.id), "{seen:?}");
+        }
+        let after = rest(session, events).await;
+        assert!(after.iter().all(|o| o.turn_end.is_none() && o.records.is_empty()), "{scenario}: {after:?}");
     }
 }
 

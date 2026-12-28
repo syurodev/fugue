@@ -4,6 +4,7 @@
 use std::sync::atomic::Ordering;
 
 use fugue_platform::errcode::{Code, Error};
+use fugue_transcript::MESSAGE_NOT_DELIVERED;
 use fugue_vendor_contract::{turn_not_running, Init, Observation, SendNow, SteerReport, TurnEnd};
 use fugue_vendorstore::RecordedEvent;
 
@@ -331,5 +332,23 @@ async fn a_vault_lock_that_comes_while_the_request_waits_for_the_writer_wins() {
     host.data.vault.lock();
     host.vendor.control_gate.release();
     assert_eq!(pressed.await.unwrap().unwrap_err().code, Code::VendorTurnNotActive);
+    host.stop().await;
+}
+
+/// The order of the CLI: both messages are dropped before the result of the turn the person stopped.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_turn_with_two_waiting_messages_reads_interrupted_and_neither_is_delivered() {
+    let (host, session, first) = waiting().await;
+    steer(&host, "steer-2", &session, "and this").await;
+    let second = messages(&host, &session).await.pop().unwrap();
+    host.service.interrupt_command("stop-1", &session).await.unwrap();
+    host.vendor.emit(taken("steer-1", None));
+    host.vendor.emit(taken("steer-2", None));
+    host.vendor.emit(ended("turn-1", "failed", "error_during_execution"));
+    assert_eq!(host.until(&session, end_of("turn-1")).await.metadata.outcome, "interrupted");
+    for item in [first, second] {
+        let stored = host.transcripts.records().stored_item(&session, &item).await.unwrap();
+        assert_eq!((stored.turn_id.as_str(), stored.metadata.status.as_str()), ("turn-1", MESSAGE_NOT_DELIVERED));
+    }
     host.stop().await;
 }

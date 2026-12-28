@@ -44,6 +44,9 @@ rejected() {
 cut_off() {
   cuts="$cuts."
   say '{"type":"assistant","uuid":"a-cut'"$cuts"'","aborted":true,"message":{"id":"m-cut'"$cuts"'","role":"assistant","content":[{"type":"text","text":"so far"}]}}'
+  cut_end "$1"
+}
+cut_end() {
   marker "$1"
   say '{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s","usage":{"input_tokens":5,"output_tokens":7}}'
 }
@@ -69,7 +72,8 @@ answered() {
 ask_bash() { say '{"type":"control_request","request_id":"cli-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"toolu_1","input":{"command":"sleep 30"}}}'; }
 
 # A Stop with a message waiting, as the trials of 2.1.358 have it. Without `cancel_queued` the CLI aborts the turn and
-# then answers the message in full. With it, it cancels the message; one it had begun to take, it takes and aborts.
+# then answers the message in full. With it, it cancels every waiting message, then answers, then ends what it was
+# doing: the answer as far as it got, or the call as rejected. A message it had begun to take, it takes and aborts.
 stop_waiting() {
   case "$1" in
   *'"cancel_queued":true'*) ;;
@@ -80,18 +84,31 @@ stop_waiting() {
     answered
     return ;;
   esac
+  ids='"'"$first"'"'
+  [ -z "$second" ] || ids="$ids"',"'"$second"'"'
   case "$scenario" in
-  send-now-plain | send-now-late-drop)
-    ok '{"still_queued":[],"cancelled":["'"$first"'"]}'
-    [ "$scenario" = send-now-late-drop ] || lifecycle "$first" cancelled
-    [ "$scenario" = send-now-late-drop ] || cut_off ""
-    lifecycle "$original" cancelled
-    [ "$scenario" != send-now-late-drop ] || lifecycle "$first" cancelled ;;
-  send-now-plain-late)
-    ok '{"still_queued":[],"cancelled":["'"$first"'"]}'
+  # qbash, q1 and q2: the order of the CLI. No waiting message is replayed.
+  send-now-plain | send-now-plain-bash)
+    cancel_waiting
+    ok '{"still_queued":[],"cancelled":['"$ids"']}'
+    if [ "$scenario" = send-now-plain-bash ]; then
+      rejected stopped_during_run
+      cut_end " for tool use"
+    else
+      cut_off ""
+    fi
+    lifecycle "$original" cancelled ;;
+  # After the aborted result of Send now: the message is cancelled before it is started, and nothing else comes.
+  send-now-late-drop)
+    cancel_waiting
+    ok '{"still_queued":[],"cancelled":['"$ids"']}'
+    lifecycle "$original" cancelled ;;
+  # A late frame: the cancel of the message arrives after the result.
+  send-now-plain-late-cancel)
+    ok '{"still_queued":[],"cancelled":['"$ids"']}'
     cut_off ""
     lifecycle "$original" cancelled
-    lifecycle "$first" cancelled ;;
+    cancel_waiting ;;
   *)
     [ "$scenario" = send-now-late-stop ] || cut_off ""
     lifecycle "$original" cancelled
@@ -101,6 +118,10 @@ stop_waiting() {
     cut_off ""
     lifecycle "$first" cancelled ;;
   esac
+}
+cancel_waiting() {
+  lifecycle "$first" cancelled
+  [ -z "$second" ] || lifecycle "$second" cancelled
 }
 
 if [ "$scenario" = silent ]; then
@@ -170,7 +191,7 @@ while IFS= read -r line; do
         *) capabilities=',"capabilities":["interrupt_receipt_v1","interrupt_cancel_queued_v1","interrupt_send_now_v1"]' ;;
         esac
         init "$capabilities"
-        if [ "$scenario" = send-now-bash ]; then
+        if [ "$scenario" = send-now-bash ] || [ "$scenario" = send-now-plain-bash ]; then
           say '{"type":"assistant","uuid":"a-bash","message":{"id":"m-bash","role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"sleep 30"}}]}}'
         fi
       elif [ -z "$first" ]; then
@@ -297,7 +318,7 @@ while IFS= read -r line; do
       ok '{"still_queued":["'"$first"'"],"send_now":"stopped"}'
       id=$stop
       stop_waiting "$line" ;;
-    send-now-answered | send-now-late-stop | send-now-late-drop | send-now-plain | send-now-plain-late | send-now-no-cancel | \
+    send-now-answered | send-now-late-stop | send-now-late-drop | send-now-plain* | send-now-no-cancel | \
       send-now-cancel-*)
       stop_waiting "$line" ;;
     send-now-held | send-now-ask)

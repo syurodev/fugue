@@ -2,11 +2,13 @@
 //! a refusal that shows in the composer without touching a write in flight.
 
 use fugue_hostlink::pb::transcript::{TranscriptRowChip, TranscriptRowItem, TranscriptRowRecord, TranscriptRowSpec};
-use fugue_hostlink::{ComposerCommand, RowsWindow};
+use fugue_hostlink::{Command, ComposerCommand, ComposerUpdate, Live, RowsCommand, RowsUpdate, RowsWindow, Update};
+use gpui::TestAppContext;
 
 use super::{SendNowWords, TAKEN_MS, WAITING};
 use crate::composer_tests::{failure, open};
 use crate::rows_model::{Read, RowsState};
+use crate::session_panes_tests::{apply, linked, show, Linked};
 
 fn item(id: &str, chip: &str) -> TranscriptRowItem {
     let chips = vec![TranscriptRowChip { kind: chip.into(), label: "Waiting".into(), tooltip: String::new() }];
@@ -23,8 +25,15 @@ fn state() -> RowsState {
     let mut state = RowsState::default();
     let step = state.select(Some("s1".into()));
     let tag = step.reads.iter().find_map(|r| if let Read::Rows { tag, .. } = r { Some(*tag) } else { None }).unwrap_or(0);
+    let window = window();
+    state.on_window("s1", tag, Ok(Box::new(window)));
+    state
+}
+
+/// A message that waits (`u1`) and one not delivered (`u2`).
+fn window() -> RowsWindow {
     let row = |id: &str| TranscriptRowRecord { key: id.into(), r#type: "user".into(), item_id: id.into(), ..Default::default() };
-    let window = RowsWindow {
+    RowsWindow {
         rows: vec![row("u1"), row("u2")],
         items: vec![item("u1", WAITING), item("u2", "not_delivered")],
         has_more: false,
@@ -33,9 +42,7 @@ fn state() -> RowsState {
         start_sequence: 1,
         end_sequence: 1,
         partial_turn: false,
-    };
-    state.on_window("s1", tag, Ok(Box::new(window)));
-    state
+    }
 }
 
 fn offered() -> SendNowWords {
@@ -127,4 +134,48 @@ fn a_failure_goes_with_the_message_it_was_about() {
     composer.error = Some(("s1".into(), "internal".into()));
     composer.hurried = Some("u1".into());
     assert!(!composer.forget_send_now_failure() && composer.error.is_some());
+}
+
+/// Answers the newest rows read of the pane with `window`.
+fn answer(l: &mut Linked, window: RowsWindow, cx: &mut TestAppContext) {
+    cx.executor().advance_clock(std::time::Duration::from_secs(5));
+    cx.run_until_parked();
+    let mut tag = None;
+    while let Ok(command) = l.sent.try_recv() {
+        if let Command::Rows(RowsCommand::Read { tag: asked, .. }) = command {
+            tag = Some(asked);
+        }
+    }
+    let tag = tag.unwrap_or_else(|| panic!("no rows read"));
+    let update = RowsUpdate::Window { session_id: "s1".into(), tag, result: Ok(Box::new(window)) };
+    apply(l, Update::Rows(update), cx);
+}
+
+#[gpui::test]
+fn the_failure_goes_with_the_read_that_shows_the_message_delivered(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
+    show(&l, &["s1"], cx);
+    answer(&mut l, window(), cx);
+    let refused = ComposerUpdate::Hurried {
+        session_id: "s1".into(),
+        item_id: "u1".into(),
+        command_id: "c1".into(),
+        line: None,
+        result: Err(failure("internal")),
+    };
+    apply(&l, Update::Composer(refused), cx);
+    let store = l.store.clone();
+    let shown = |cx: &mut TestAppContext| {
+        cx.update(|cx| store.read(cx).pane("s1").map(|pane| pane.composer.read(cx).state().send_now_failed().is_some()))
+    };
+    assert_eq!(shown(cx), Some(true));
+    // The host says something changed; its next read shows the message without its chip.
+    apply(&l, Update::Live { session_id: "s1".into(), live: Live::State }, cx);
+    assert_eq!(shown(cx), Some(true));
+    let mut delivered = window();
+    delivered.items[0].revision = 2;
+    delivered.items[0].spec = delivered.items[0].spec.take().map(|spec| TranscriptRowSpec { chips: Vec::new(), ..spec });
+    (delivered.sequence, delivered.end_sequence) = (2, 2);
+    answer(&mut l, delivered, cx);
+    assert_eq!(shown(cx), Some(false));
 }

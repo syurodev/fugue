@@ -215,6 +215,7 @@ impl Panes {
             if pane.transcript.update(cx, |t, cx| t.apply_rows(update, cx)) {
                 pane.composer.update(cx, |c, cx| c.refresh_context_usage(cx));
             }
+            forget_settled(pane, cx);
         }
     }
 
