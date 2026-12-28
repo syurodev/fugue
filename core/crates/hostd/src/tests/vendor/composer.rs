@@ -162,6 +162,64 @@ async fn the_tree_does_not_wait_on_a_workspace_that_does_not_answer() {
     host.stop().await;
 }
 
+/// A button disabled for a missing folder frees itself: a tree that says blocked has the
+/// workspace read again behind it, and the clients are told when the answer moved.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_that_is_back_frees_the_sidebars_new_session() {
+    let host = Host::start().await;
+    let check = Check::default();
+    let request = pb::ListSessionTreeRequest { workspace_id: host.data.workspace.clone(), ..Default::default() };
+    let root = host.data.dir.join("repo");
+    fs::remove_dir(&root).unwrap();
+    host.service.draft_composer(&check, draft_of(&host)).await.unwrap();
+    fs::create_dir(&root).unwrap();
+
+    let mut topic = host.hub.subscribe("vendor-sessions", None).await.unwrap();
+    let tree = host.service.session_tree(&Nothing, request.clone()).await.unwrap();
+    assert_ne!(tree.new_session_blocked, "", "this answer is still by what was seen");
+    let told = async {
+        loop {
+            let event = topic.next().await.unwrap();
+            if event.kind == "vendor_session.tree_changed" {
+                break String::from_utf8(event.payload.to_vec()).unwrap();
+            }
+        }
+    };
+    // The limit only ends a failing run.
+    let told = tokio::time::timeout(Duration::from_secs(60), told).await.map_err(|_| "nobody was told").unwrap();
+    assert_eq!(told, format!(r#"{{"workspace_id":"{}"}}"#, host.data.workspace));
+    assert_eq!(host.service.session_tree(&Nothing, request).await.unwrap().new_session_blocked, "");
+    host.stop().await;
+}
+
+/// The read behind a blocked tree holds up no answer, and one that hangs is not joined by more.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_blocked_workspace_that_hangs_holds_nothing_up_and_is_read_once() {
+    let host = Host::start().await;
+    let request = pb::ListSessionTreeRequest { workspace_id: host.data.workspace.clone(), ..Default::default() };
+    fs::remove_dir(host.data.dir.join("repo")).unwrap();
+    host.service.draft_composer(&Check::default(), draft_of(&host)).await.unwrap();
+    host.vendor.reads.hang.store(true, Ordering::SeqCst);
+    let asked = host.vendor.reads.asked.load(Ordering::SeqCst);
+    for _ in 0..3 {
+        let read = tokio::time::timeout(Duration::from_secs(60), host.service.session_tree(&Nothing, request.clone()));
+        let tree = read.await.map_err(|_| "the tree waited for the workspace").unwrap().unwrap();
+        assert_ne!(tree.new_session_blocked, "");
+    }
+    waits_for("no read was started", || host.vendor.reads.asked.load(Ordering::SeqCst) > asked).await;
+    assert_eq!(host.vendor.reads.asked.load(Ordering::SeqCst), asked + 1);
+    host.stop().await;
+}
+
+async fn waits_for(what: &str, ready: impl Fn() -> bool) {
+    let polled = async {
+        while !ready() {
+            tokio::task::yield_now().await;
+        }
+    };
+    assert!(tokio::time::timeout(Duration::from_secs(60), polled).await.is_ok(), "{what}");
+}
+
 /// A model name is the vendor's or the client's text: a value protected after it was listed or
 /// recorded must not come back in it.
 #[tokio::test(flavor = "multi_thread")]

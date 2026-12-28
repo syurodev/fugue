@@ -96,7 +96,8 @@ impl SessionStore {
                         layout.update(cx, |l, cx| l.connected(cx));
                     }
                     self.workspace_config.update(cx, |w, cx| w.reconnected(cx));
-                    self.tree.reconnected();
+                    let reads = self.tree.reconnected();
+                    self.send_reads(reads);
                     self.pulls.reconnected();
                 }
             }

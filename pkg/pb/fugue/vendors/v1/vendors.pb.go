@@ -2272,8 +2272,10 @@ type SessionRow struct {
 	Closed        bool            `protobuf:"varint,9,opt,name=closed,proto3" json:"closed,omitempty"`
 	ClosedByError bool            `protobuf:"varint,10,opt,name=closed_by_error,json=closedByError,proto3" json:"closed_by_error,omitempty"`
 	RowState      SessionRowState `protobuf:"varint,11,opt,name=row_state,json=rowState,proto3,enum=fugue.vendors.v1.SessionRowState" json:"row_state,omitempty"`
-	// status_line is the row's second line: "ready · 2h", "needs you · 2 requests",
-	// "closed · 3d". The age is read against the host's clock when the call is made.
+	// status_line is the row's second line: "2h" for an idle one (a ready or
+	// quietly closed session says only its age), "needs you · 2 requests",
+	// "failed · 3d". The age is read against the host's clock when the call is made.
+	// The Go host also says "ready · 2h" and "closed · 3d".
 	StatusLine    string `protobuf:"bytes,12,opt,name=status_line,json=statusLine,proto3" json:"status_line,omitempty"`
 	UpdatedAt     string `protobuf:"bytes,13,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	TeamId        string `protobuf:"bytes,14,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`

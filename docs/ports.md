@@ -745,7 +745,10 @@ that failed (`vendor_exit`, `actor_failure`; a session that only cannot resume d
 the host's clock, or that are pinned; a client pins what it has listed there, so it stays. `remaining` counts every
 session not listed. A filter lists every match, and matches what a row says: an idle one by no state word.
 `new_session_blocked` says why no session can start in the workspace, in the words of the draft, by what the host last
-read of the workspace: the tree reads no file of it, and says nothing for one not read yet. `closed_expanded`,
+read of the workspace: the tree reads no file of it, and says nothing for one not read yet. While that says blocked, a
+tree read starts a read of the workspace behind it (one at a time per workspace, 3 seconds apart at least), and a
+`vendor_session.tree_changed` event of the `vendor-sessions` topic tells the clients when the answer moved, so a
+folder that is back frees the button at the next tree read. `closed_expanded`,
 `closed_pages` and `seen_session_ids` are ignored. Go orders by the newest activity and folds closed sessions. A host
 that still folds (the Go host, an older `fugue-hostd`) is not supported by the desktop's list, which shows only its open
 sessions. No branch rows are sent either: every session stands directly under its workspace (Go groups them by branch

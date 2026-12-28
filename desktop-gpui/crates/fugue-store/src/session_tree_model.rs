@@ -130,7 +130,7 @@ impl TreeState {
         self.dirty = false;
         self.dirty_workspaces = false;
         self.follow = None;
-        self.search = Default::default();
+        self.search_lost();
         self.waited = false;
         self.touch();
     }
@@ -238,9 +238,10 @@ impl TreeState {
         out
     }
 
-    /// A new connection: nothing sent before it will answer, so the count starts again. It reads nothing: the
+    /// A new connection: nothing sent before it will answer, so the count starts again. It reads no tree: the
     /// topics send a snapshot on a new subscription, which is a signal, and a resumed one replays what was missed.
-    pub fn reconnected(&mut self) {
+    /// What Quick Open searches for is asked again.
+    pub fn reconnected(&mut self) -> Vec<Read> {
         self.pending = 0;
         self.dirty = false;
         self.dirty_workspaces = false;
@@ -248,7 +249,7 @@ impl TreeState {
         self.settling_requested = false;
         // The rows "Show more" asked for before the drop may never come.
         self.follow = None;
-        self.search_reconnected();
+        self.search_reconnected()
     }
 
     /// The request for one workspace, from the filter, the selection and how far its list reaches.
@@ -303,6 +304,7 @@ impl TreeState {
             for id in ids {
                 self.read_workspace(&id, &mut out);
             }
+            out.extend(self.search_resume());
         }
         self.finish_one();
         out

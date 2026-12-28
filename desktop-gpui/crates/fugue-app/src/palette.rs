@@ -116,6 +116,7 @@ struct PaletteView {
     /// streaming in) keeps it, so typing and streaming never rebuild thousands of entries per delta.
     listing: Option<(ListKey, Rc<Listing>)>,
     _frame_changed: Option<Subscription>,
+    _activated: Subscription,
 }
 
 impl PaletteView {
@@ -124,7 +125,13 @@ impl PaletteView {
         let watch = frame.upgrade().map(|frame| cx.observe(&frame, |_, _, cx| cx.notify()));
         // What a search found is forgotten with the overlay.
         cx.on_release(|this, cx| this.search("", cx)).detach();
-        Self { frame, mode, state, query: String::new(), listing: None, _frame_changed: watch }
+        // The windows share one search: the one in front asks again for its own text.
+        let _activated = cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.search(&this.query, cx);
+            }
+        });
+        Self { frame, mode, state, query: String::new(), listing: None, _frame_changed: watch, _activated }
     }
 
     /// Quick Open's text goes to the host, for the sessions that are not listed. Not behind the vault gate.
@@ -358,3 +365,7 @@ fn marked(text: &str, positions: &[usize], style: HighlightStyle) -> StyledText 
     }
     StyledText::new(text.to_owned()).with_highlights(ranges)
 }
+
+#[cfg(test)]
+#[path = "palette_search_tests.rs"]
+mod tests;

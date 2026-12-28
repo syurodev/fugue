@@ -175,3 +175,21 @@ fn what_show_more_brings_and_a_row_a_filter_selected_do_not_fade_in() {
     arrivals.observe_at(&s, 1000);
     assert!(session(&arrivals, "new"));
 }
+
+/// A session made while "Show more" is on its way comes in one answer with what that brings.
+#[test]
+fn a_new_session_fades_though_show_more_brings_older_ones_with_it() {
+    let listing = |ids: &[&str], remaining: u32| {
+        let open = ids.iter().map(|id| node(&format!("s:{id}"), NodeKind::Session, Some(row(id, RowState::Ready)), vec![]));
+        let rows_above = u32::try_from(ids.len()).unwrap();
+        SessionTree { open: open.collect(), rows_above, remaining, ..Default::default() }
+    };
+    let mut s = loaded();
+    let mut arrivals = TreeArrivals::default();
+    s.on_tree(10, "w1", Ok(listing(&["a", "b"], 9)));
+    arrivals.observe_at(&s, 0);
+    s.on_tree(11, "w1", Ok(listing(&["made", "a", "b", "older"], 8)));
+    arrivals.observe_at(&s, 1000);
+    assert!(session(&arrivals, "made"));
+    assert!(!session(&arrivals, "older"));
+}

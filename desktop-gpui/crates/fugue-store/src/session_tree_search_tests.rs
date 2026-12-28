@@ -3,7 +3,8 @@
 use fugue_hostlink::{NodeKind, RowState, SessionTree, TreeRequest};
 
 use super::*;
-use crate::session_tree_model::tests::{failure, loaded, node, row};
+use crate::session_tree_model::tests::{failure, loaded, node, row, ws};
+use crate::session_tree_model::Signal;
 use crate::session_tree_quick::QuickTarget;
 
 fn found(ids: &[&str]) -> SessionTree {
@@ -62,8 +63,7 @@ fn typing_during_a_round_asks_once_more_after_it_and_an_old_answer_never_replace
 fn a_new_connection_does_not_wait_for_the_reads_of_the_old_one() {
     let mut s = loaded();
     s.set_search("a");
-    s.reconnected();
-    assert_eq!(asked(s.set_search("ab")).len(), 2);
+    assert_eq!(asked(s.reconnected()).len(), 2);
 }
 
 #[test]
@@ -75,4 +75,40 @@ fn the_demo_finds_the_sessions_behind_show_more() {
     assert_eq!(sessions(&s), ["a"]);
     assert!(s.set_search("old").is_empty());
     assert_eq!(sessions(&s), ["a", "old"]);
+}
+
+#[test]
+fn only_what_was_found_for_the_present_text_is_marked_found() {
+    let mut s = loaded();
+    let marked = |s: &TreeState| s.quick_entries().into_iter().filter(|entry| entry.found).count();
+    s.set_search("old");
+    s.on_search(5, "w1", Ok(found(&["lone", "hidden"])));
+    assert_eq!(marked(&s), 2, "the listed one too");
+    s.set_search("olde");
+    assert_eq!(marked(&s), 0);
+}
+
+#[test]
+fn a_text_typed_before_the_workspaces_came_is_searched_when_they_do() {
+    let mut s = TreeState::default();
+    s.signal(Signal::Workspaces);
+    assert!(s.set_search("old").is_empty());
+    let reads = asked(s.on_workspaces(1, Ok(vec![ws("w1", "a")])));
+    assert_eq!(reads.iter().map(|r| r.query.as_str()).collect::<Vec<_>>(), ["old"]);
+    assert!(asked(s.on_workspaces(2, Ok(vec![ws("w1", "a")]))).is_empty(), "once");
+}
+
+#[test]
+fn the_present_text_is_asked_again_on_a_new_connection() {
+    let mut s = loaded();
+    s.set_search("old");
+    s.on_search(5, "w1", Err(failure()));
+    s.on_search(6, "w2", Err(failure()));
+    assert_eq!(asked(s.reconnected()).len(), 2);
+    // A host that was gone and is back: its workspaces come again, and the text is searched in them.
+    s.clear();
+    assert!(s.reconnected().is_empty());
+    s.signal(Signal::Workspaces);
+    let reads = asked(s.on_workspaces(40, Ok(vec![ws("w1", "a")])));
+    assert_eq!(reads.iter().map(|r| r.query.as_str()).collect::<Vec<_>>(), ["old"]);
 }

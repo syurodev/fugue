@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use fugue_platform::clock::{Clock, SystemClock};
@@ -29,6 +29,8 @@ pub(super) fn model(dir: &Path) -> Workspaces {
 #[derive(Default)]
 pub(super) struct Reads {
     pub(super) hang: AtomicBool,
+    /// How many reads of a workspace were asked for.
+    pub(super) asked: AtomicUsize,
     seen: Mutex<HashMap<String, Arc<Workspace>>>,
 }
 
@@ -64,6 +66,7 @@ impl SessionWorkspaces for Spaces {
     }
 
     fn workspace(self: Arc<Self>, id: String) -> BoxFuture<'static, std::result::Result<Workspace, Unread>> {
+        self.vendor.reads.asked.fetch_add(1, Ordering::SeqCst);
         if self.vendor.reads.hang.load(Ordering::SeqCst) {
             return std::future::pending().boxed();
         }

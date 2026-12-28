@@ -5,8 +5,10 @@
 //! ones behind "Show more". No team is run here, so there are no leads and members.
 
 mod build;
+mod reread;
 mod rows;
 
+pub(super) use reread::Rereads;
 pub(crate) use rows::pull_state_wire;
 
 use std::collections::HashMap;
@@ -35,7 +37,7 @@ pub(crate) trait PendingRequests: Send + Sync {
 
 impl VendorSessions {
     pub(in crate::services::vendor) async fn session_tree(
-        &self,
+        self: &Arc<Self>,
         requests: &dyn PendingRequests,
         request: pb::ListSessionTreeRequest,
     ) -> Result<pb::ListSessionTreeResponse, Failed> {
@@ -61,6 +63,9 @@ impl VendorSessions {
         rows.iter_mut().for_each(|row| rows::with_pulls(row, pulls.get(&row.wire.session_id)));
         let tree = build::tree(rows, &request);
         let blocked = self.start_blocked(&request.workspace_id);
+        if let Some(said) = blocked {
+            self.read_again(request.workspace_id.clone(), said);
+        }
         Ok(pb::ListSessionTreeResponse {
             open: tree.open,
             rows_above: tree.rows_above,

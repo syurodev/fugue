@@ -29,6 +29,9 @@ pub struct QuickEntry {
     pub status_line: String,
     /// Sessions the workspace holds, the ones behind "Show more" included, for a workspace entry; 0 for a session.
     pub sessions: usize,
+    /// The host found this session for the text of Quick Open: it is listed even if the palette's matcher, which reads
+    /// less of a row, does not know it.
+    pub found: bool,
 }
 
 impl TreeState {
@@ -62,8 +65,13 @@ impl TreeState {
                     state: None,
                     status_line: String::new(),
                     sessions: held,
+                    found: false,
                 });
             }
+        }
+        let hits = self.search_hits();
+        for entry in &mut sessions {
+            entry.found = matches!(&entry.target, QuickTarget::Session(id) if hits.contains(id.as_str()));
         }
         workspaces.extend(sessions);
         workspaces
@@ -100,6 +108,7 @@ fn session_entry(workspace: &str, row: &fugue_hostlink::TreeRow) -> QuickEntry {
         state: Some(row.state),
         status_line: row.status_line.clone(),
         sessions: 0,
+        found: false,
     }
 }
 

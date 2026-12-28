@@ -25,6 +25,8 @@ const RESUME_CHANGED: &str = "vendor_session.resume_changed";
 /// Not journaled: a client reads the tree again on any event of the topic, and an open card its
 /// pull requests.
 const PULLS_CHANGED: &str = "vendor_session.pulls_changed";
+/// What the sidebar's tree of a workspace says moved with no session changing.
+const TREE_CHANGED: &str = "vendor_session.tree_changed";
 const CHANGE_PAGE: usize = 1000;
 
 /// One journaled change: identity and state only.
@@ -47,6 +49,11 @@ pub(super) struct ResumePayload<'a> {
     pub(super) resumable: bool,
     #[serde(skip_serializing_if = "str::is_empty")]
     pub(super) resume_block: &'a str,
+}
+
+#[derive(Serialize)]
+struct TreePayload<'a> {
+    workspace_id: &'a str,
 }
 
 #[derive(Serialize)]
@@ -181,6 +188,11 @@ impl SessionsTopic {
     /// the list again.
     pub(super) fn publish_resume(&self, payload: &ResumePayload<'_>) {
         let event = Event::new(RESUME_CHANGED, go_json(payload)).at(self.cursor.load(Ordering::Acquire));
+        self.hub.publish_live(TOPIC, event);
+    }
+
+    pub(super) fn publish_tree(&self, workspace: &str) {
+        let event = Event::new(TREE_CHANGED, go_json(&TreePayload { workspace_id: workspace })).at(self.cursor.load(Ordering::Acquire));
         self.hub.publish_live(TOPIC, event);
     }
 

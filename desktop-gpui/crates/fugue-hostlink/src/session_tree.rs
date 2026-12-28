@@ -87,7 +87,7 @@ pub struct TreeRow {
     pub pending_count: u32,
     pub closed: bool,
     pub closed_by_error: bool,
-    /// The second line: "ready · 2h", "needs you · 2 requests". The host reads its own clock for the age.
+    /// The second line: "2h" for an idle session, "needs you · 2 requests". The host reads its own clock for the age.
     pub status_line: String,
     pub role_name: String,
     /// The branch the session started on; empty when none is known.
@@ -193,9 +193,15 @@ pub struct SessionTree {
 
 impl From<ListSessionTreeResponse> for SessionTree {
     fn from(r: ListSessionTreeResponse) -> Self {
+        // The boundary counts the nodes kept: one this client does not know is not above "Show more" either.
+        let mut open = r.open;
+        let below = open.split_off(open.len().min(r.rows_above as usize));
+        let mut open = TreeNode::from_pb(open);
+        let rows_above = u32::try_from(open.len()).unwrap_or(u32::MAX);
+        open.extend(TreeNode::from_pb(below));
         Self {
-            open: TreeNode::from_pb(r.open),
-            rows_above: r.rows_above,
+            open,
+            rows_above,
             remaining: r.remaining,
             new_session_blocked: r.new_session_blocked,
             shown_floor: r.shown_floor,
@@ -301,11 +307,12 @@ mod tests {
             ..Default::default()
         };
         let unknown = SessionTreeNode { key: "x".into(), kind: 99, ..Default::default() };
+        let below = SessionTreeNode { key: "l:b".into(), ..known.clone() };
         let tree: SessionTree =
-            ListSessionTreeResponse { open: vec![unknown, known], rows_above: 2, remaining: 3, ..Default::default() }.into();
-        assert_eq!(tree.open.len(), 1);
+            ListSessionTreeResponse { open: vec![unknown, known, below], rows_above: 2, remaining: 3, ..Default::default() }.into();
+        assert_eq!(tree.open.len(), 2);
         assert_eq!((tree.open[0].kind, tree.open[0].combined), (NodeKind::Lead, Some(RowState::Running)));
-        assert_eq!((tree.rows_above, tree.remaining), (2, 3));
+        assert_eq!((tree.rows_above, tree.remaining), (1, 3));
     }
 
     fn pb_node(key: &str, kind: SessionTreeNodeKind, children: Vec<SessionTreeNode>) -> SessionTreeNode {

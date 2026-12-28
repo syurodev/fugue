@@ -353,8 +353,10 @@ message SessionRow {
   bool closed = 9;
   bool closed_by_error = 10;
   SessionRowState row_state = 11;
-  // status_line is the row's second line: "ready · 2h", "needs you · 2 requests",
-  // "closed · 3d". The age is read against the host's clock when the call is made.
+  // status_line is the row's second line: "2h" for an idle one (a ready or
+  // quietly closed session says only its age), "needs you · 2 requests",
+  // "failed · 3d". The age is read against the host's clock when the call is made.
+  // The Go host also says "ready · 2h" and "closed · 3d".
   string status_line = 12;
   string updated_at = 13;
   string team_id = 14;
