@@ -25,7 +25,8 @@ import (
 // turn has outcome unknown and is not replayed, with the transcript written
 // before the kill still readable. The helpers take the executable of the
 // build, so the same drill runs the new build against itself here and an older
-// build against the new one in the nightly cross-build drill (drill_builds_test.go).
+// build against the new one in the cross-build drill of the release gate
+// (drill_builds_test.go).
 
 const drillTimeout = 60 * time.Second
 

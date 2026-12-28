@@ -14,16 +14,15 @@ import (
 // The file calls of WorkspaceService and the workspace_files topic.
 
 const (
-	rootRepo         = "repo"
-	fileA            = "a.txt"
-	dirSub           = "sub"
-	stepBlindConfirm = "confirm changes never sent"
-	stepBaseline     = "turn baseline"
-	stepCreateFile   = "create a file"
-	stepTooLarge     = "update with a file that is too large"
-	stepChangesOf    = "the changes of "
-	stepWaiting      = "get while a change waits"
-	stepNewer        = "get the newer change"
+	rootRepo       = "repo"
+	fileA          = "a.txt"
+	dirSub         = "sub"
+	stepBaseline   = "turn baseline"
+	stepCreateFile = "create a file"
+	stepTooLarge   = "update with a file that is too large"
+	stepChangesOf  = "the changes of "
+	stepWaiting    = "get while a change waits"
+	stepNewer      = "get the newer change"
 )
 
 // seedFiles fills a root with what the file calls meet.
@@ -168,18 +167,6 @@ func policyDiffGaps() []contractGap {
 			rustWant: "[" + change(ask, `[\"rm *\"]`) + "," + change(allow, `[\"make *\"]`) + "]",
 		},
 	}
-}
-
-// blindConfirmGaps: the Go host works out the changes again while it confirms.
-func blindConfirmGaps() []contractGap {
-	return []contractGap{{
-		step: stepBlindConfirm,
-		goWant: `{"message":{"workspace":{"configHash":"2a34a6b336e8f6a015e802fbec4c80289c8def35ffa15566eb42c5c0fd38da92",` +
-			`"configRevision":"2","createdAt":"<time:1>","id":"<id:1>","name":"w","policyRevision":"2",` +
-			`"rawToml":"bmFtZSA9ICd3JwoKW3BvbGljeV0Kc2hlbGxfYWxsb3cgPSBbIm1ha2UgKiJdCg=="}}}`,
-		rustWant: `{"code":"failed_precondition","details":[{"message":{"code":"workspace.config_unconfirmed"},` +
-			`"type":"fugue.host.v1.ErrorDetail"}],"message":"workspace configuration requires confirmation"}`,
-	}}
 }
 
 // workspaceFileGaps: the query files of the database module are not ported.

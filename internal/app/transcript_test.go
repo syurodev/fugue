@@ -501,7 +501,7 @@ func runRedactionMasksOneMiB(t *testing.T, v *vault.Service) {
 	t.Helper()
 	// The fixture wires the credential directly and exercises the J-04
 	// environment mapping the composition will use. The linear-cost budget is
-	// a speed assertion and lives in internal/perf (nightly).
+	// a speed assertion and lives in internal/perf (`task perf`).
 	f := newTranscriptFixtureWithVault(t, v, func(context.Context) ([]secrets.KnownValue, error) {
 		known := make([]secrets.KnownValue, 0, 4)
 		known = append(known, secrets.KnownValue{

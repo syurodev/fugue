@@ -88,7 +88,7 @@ library and third-party imports are governed separately (section 4 and `depguard
 | `internal/testutil/migrateddb` | support | A migrated SQLite file for store tests: the built-in migrations run once per test binary (seconds under the race detector) and each test gets a copy, opened through `storage.Open` with the production pragmas. Owner: quality gates (§6). Imported from test files only. | `internal/storage`, `internal/platform/clock` | FUG-236 |
 | `internal/testutil/fakelsp` | support | A language server for tests: a test binary that runs itself as an LSP server over stdio in several modes (normal, applyEdit request, hang, oversize message, death, chatty). Owner: quality gates (§6). Imported from test files only. | | FUG-268 |
 | `internal/testutil/sshfake` | support | An SSH server in x/crypto's server mode on loopback, with switches for refusing, stalling and dropping, and an echo server, for tests of the SSH tunnel and of every module that tunnels through it. Moved out of the `sshconn` tests (FUG-288). Owner: quality gates (§6). Imported from test files only. | `internal/platform/supervise` | FUG-288 |
-| `internal/perf` | perf | Speed budgets, tests under the `perf` build tag run only by the nightly job (`task perf`). Owner: quality gates (§6). Nothing imports it. | `internal/secrets`, `internal/platform/redact` | F0.9 |
+| `internal/perf` | perf | Speed budgets, tests under the `perf` build tag run by hand (`task perf`). Owner: quality gates (§6). Nothing imports it. | `internal/secrets`, `internal/platform/redact` | F0.9 |
 | `internal/arch` | test | Architecture tests only; reads the graph with `go list`. Owner: quality gates. | | F0.5 |
 
 Directories outside `internal/` and not covered by this table:

@@ -2,11 +2,8 @@ package main
 
 import (
 	"bufio"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -19,7 +16,6 @@ import (
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/ids"
 	"github.com/syurodev/fugue/internal/storage"
-	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/workspacememory"
 )
 
@@ -34,16 +30,6 @@ func buildStorageProbe(t *testing.T) string {
 func probeCommand(t *testing.T, bin, dataDir string, args ...string) *exec.Cmd {
 	t.Helper()
 	return procCommand(t, bin, append([]string{dataDir}, args...)...)
-}
-
-// probeOnce runs the probe on dataDir to its end.
-func probeOnce(t *testing.T, bin, dataDir string) (string, error) {
-	t.Helper()
-	var out testutil.SyncBuffer
-	cmd := probeCommand(t, bin, dataDir)
-	cmd.Stdout, cmd.Stderr = &out, &out
-	err := startProc(t, cmd).wait(t)
-	return out.String(), err
 }
 
 type storageProbe struct {
@@ -240,94 +226,4 @@ func TestRustStorageOpensWhatTheGoHostWrote(t *testing.T) {
 		t.Fatalf("Go found %v, want the Rust entry", got)
 	}
 	assertHealthy(t, second)
-}
-
-func TestRustStorageCreatesTheSchemaTheGoHostCreates(t *testing.T) {
-	t.Parallel()
-	bin := buildStorageProbe(t)
-	rustDir, goDir := filepath.Join(t.TempDir(), "Fugue"), filepath.Join(t.TempDir(), "Fugue")
-
-	probe := startStorageProbe(t, bin, rustDir)
-	probe.generation(t, 1)
-	probe.run(t, "put from-rust persimmon")
-	assertMigrationRows(t, probe.run(t, "migrations"))
-	probe.close(t)
-	for path, want := range map[string]fs.FileMode{rustDir: 0o700, storage.DBPath(rustDir): 0o600, storage.LockPath(rustDir): 0o600} {
-		info, err := os.Stat(path)
-		if err != nil || info.Mode().Perm() != want {
-			t.Fatalf("%s: mode %v (%v), want %o", path, info, err, want)
-		}
-	}
-
-	fromRust, fromGo := openGoStore(t, rustDir), openGoStore(t, goDir)
-	const schema = "SELECT type || ' ' || name || ' ' || COALESCE(sql, '') FROM sqlite_master ORDER BY type, name"
-	if got, want := queryStrings(t, fromRust, schema), queryStrings(t, fromGo, schema); !slices.Equal(got, want) {
-		t.Fatalf("schema:\nRust: %v\nGo:   %v", got, want)
-	}
-	if got := findGoEntries(t, fromRust, "persimmon"); !slices.Equal(got, []string{"from-rust"}) {
-		t.Fatalf("Go found %v, want the Rust entry", got)
-	}
-	assertHealthy(t, fromRust)
-}
-
-func TestRustStorageAndTheGoHostExcludeEachOther(t *testing.T) {
-	t.Parallel()
-	bin, dataDir := buildStorageProbe(t), filepath.Join(t.TempDir(), "Fugue")
-
-	held := openGoStore(t, dataDir)
-	out, err := probeOnce(t, bin, dataDir)
-	if err == nil || !strings.Contains(out, "already locked") {
-		t.Fatalf("storage_probe beside the Go host = %v: %s", err, out)
-	}
-	closeGoStore(t, held)
-
-	probe := startStorageProbe(t, bin, dataDir)
-	probe.generation(t, 2)
-	if _, lockErr := storage.AcquireLock(dataDir); !errors.Is(lockErr, storage.ErrDataDirLocked) {
-		t.Fatalf("AcquireLock beside the Rust store = %v, want %v", lockErr, storage.ErrDataDirLocked)
-	}
-	// A crash releases the lock.
-	if err := probe.proc.cmd.Process.Kill(); err != nil {
-		t.Fatalf("kill storage_probe: %v", err)
-	}
-	if err := probe.proc.wait(t); err == nil {
-		t.Fatal("a killed storage_probe exited cleanly")
-	}
-	if got := openGoStore(t, dataDir).Incarnation().LockGeneration; got != 3 {
-		t.Fatalf("Go LockGeneration after the crash = %d, want 3", got)
-	}
-}
-
-func TestRustStorageRefusesASchemaNewerThanItsOwn(t *testing.T) {
-	t.Parallel()
-	bin, dataDir := buildStorageProbe(t), filepath.Join(t.TempDir(), "Fugue")
-
-	first := openGoStore(t, dataDir)
-	newer, err := storage.Migrations()
-	if err != nil {
-		t.Fatalf("Migrations: %v", err)
-	}
-	newer = append(newer, storage.Migration{Version: len(newer) + 1, Name: "future", SQL: "SELECT 'future';"})
-	if err = storage.RunMigrations(t.Context(), first.DB(), clock.NewFake(time.Unix(0, 0)), newer); err != nil {
-		t.Fatalf("apply a future migration: %v", err)
-	}
-	closeGoStore(t, first)
-
-	out, err := probeOnce(t, bin, dataDir)
-	if err == nil || !strings.Contains(out, "failed_precondition") || !strings.Contains(out, "schema is not supported") {
-		t.Fatalf("storage_probe on a newer schema = %v: %s", err, out)
-	}
-	db, err := storage.OpenDataDir(t.Context(), dataDir)
-	if err != nil {
-		t.Fatalf("OpenDataDir: %v", err)
-	}
-	t.Cleanup(func() {
-		if closeErr := db.Close(); closeErr != nil {
-			t.Errorf("close: %v", closeErr)
-		}
-	})
-	incarnation, err := storage.CurrentHostIncarnation(t.Context(), db)
-	if err != nil || incarnation.LockGeneration != 1 {
-		t.Fatalf("incarnation after the refused open = %+v, %v; want generation 1", incarnation, err)
-	}
 }

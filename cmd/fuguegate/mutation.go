@@ -31,7 +31,7 @@ func runMutation(ctx context.Context, args []string, stdout io.Writer) error {
 	fs := newFlags("mutation")
 	dir := fs.String("dir", ".", "module directory")
 	base := fs.String("base", "origin/main", "ref to diff against; only changed packages are mutated")
-	all := fs.Bool("all", false, "mutate every guarded package (nightly)")
+	all := fs.Bool("all", false, "mutate every guarded package (release gate)")
 	explicit := fs.String("packages", "", "comma-separated package directories, overriding -base and -all")
 	budget := fs.Duration("budget", 20*time.Minute, "time box for discovery and each selected package")
 	if err := fs.Parse(args); err != nil {

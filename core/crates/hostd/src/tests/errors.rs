@@ -7,6 +7,17 @@ use super::*;
 /// Written and checked by `TestConnectCodesForTheRustPortAreCurrent` of `internal/hostapi`.
 const GO: &str = include_str!("../../testdata/connect_codes.json");
 
+/// The stable code a client reads in the detail of a refusal.
+pub(crate) fn reason(err: &RpcError) -> String {
+    use base64::Engine;
+    let base64 = base64::engine::general_purpose::STANDARD_NO_PAD;
+    err.proto_detail()
+        .and_then(|detail| base64.decode(&detail.encoded).ok())
+        .and_then(|bytes| fugue_rpc::decode_message::<ErrorDetail>(&bytes).ok())
+        .map(|detail| detail.code)
+        .unwrap_or_default()
+}
+
 #[test]
 fn every_public_code_maps_to_the_transport_code_the_go_host_sends() {
     let go: BTreeMap<String, String> = serde_json::from_str(GO).unwrap();

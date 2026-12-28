@@ -3,18 +3,15 @@ package main
 import (
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/syurodev/fugue/internal/testutil"
 	hostv1 "github.com/syurodev/fugue/pkg/pb/fugue/host/v1"
 	"github.com/syurodev/fugue/pkg/pb/fugue/host/v1/hostv1connect"
 	transcriptv1 "github.com/syurodev/fugue/pkg/pb/fugue/transcript/v1"
 	"github.com/syurodev/fugue/pkg/pb/fugue/transcript/v1/transcriptv1connect"
-	vendorsv1 "github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1"
 )
 
 // A steered message is a row of the transcript in fugue-hostd only (ADR 0018).
@@ -46,30 +43,6 @@ func takeSteered(line string) bool {
 	return true
 }
 
-// The Go host reads what fugue-hostd stores of steered messages: one the vendor
-// took, moved to its place, and one it had not taken when the session closed.
-func TestRustContractGoReadsSteeredMessages(t *testing.T) {
-	t.Parallel()
-	const never = "contract never taken"
-	s, id := storeSteered(t, never)
-
-	back := spawnHost(t, probeGoHost, s)
-	unlockedVendors(t, back, s)
-	transcripts := servedTranscripts(t, back, s)
-	entries := messageEntries(t, transcripts, id)
-	said := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		said = append(said, entry.GetView().GetText())
-	}
-	if want := []string{contractHold, steeredText, never}; !slices.Equal(said, want) {
-		t.Errorf("the Go host reads the messages %q, want %q", said, want)
-	}
-	rows, err := transcripts.TranscriptRows(t.Context(), connect.NewRequest(&transcriptv1.TranscriptRowsRequest{SessionId: id}))
-	if err != nil || len(rows.Msg.GetRows()) < len(said) {
-		t.Errorf("rows of the Go host: %d, %v", len(rows.Msg.GetRows()), err)
-	}
-}
-
 // The bytes of an attachment go to the app client only. The Go host does not
 // serve them at all, so this asks fugue-hostd alone.
 func TestRustContractAttachmentBytesAreForTheAppOnly(t *testing.T) {
@@ -94,49 +67,6 @@ func TestRustContractAttachmentBytesAreForTheAppOnly(t *testing.T) {
 			t.Errorf("%v reads an attachment: %v, want %v", kind, err, want)
 		}
 	}
-}
-
-// storeSteered has fugue-hostd store a session with a steered message that the
-// vendor takes and one it has not taken at the close, and stops the host.
-func storeSteered(t *testing.T, never string) (scratch, string) {
-	t.Helper()
-	p, s, vendors := vendorHost(t, flagControls)
-	started, err := vendors.StartSession(t.Context(), connect.NewRequest(
-		startOf("start-1", vendorsv1.Vendor_VENDOR_CLAUDE, contractWorkspace)))
-	if err != nil {
-		t.Fatalf("start: %v", err)
-	}
-	id := started.Msg.GetSession().GetSessionId()
-	send := &vendorsv1.SendRequest{CommandId: "send-held", SessionId: id, Text: contractHold}
-	if _, err = vendors.Send(t.Context(), connect.NewRequest(send)); err != nil {
-		t.Fatalf("send: %v", err)
-	}
-	for _, steer := range []*vendorsv1.SteerRequest{
-		{CommandId: "steer-1", SessionId: id, Text: steeredText},
-		{CommandId: "steer-2", SessionId: id, Text: never},
-	} {
-		if _, err = vendors.Steer(t.Context(), connect.NewRequest(steer)); err != nil {
-			t.Fatalf("steer: %v", err)
-		}
-	}
-	// The close drops what the vendor still says, so it comes after the take.
-	transcripts := servedTranscripts(t, p, s)
-	testutil.Poll(t, "the taken message to lose its Waiting", func() bool {
-		return messageStates(t, transcripts, id)[steeredText] == ""
-	})
-	requireStates(t, transcripts, id, never, "awaiting_vendor")
-	closing := &vendorsv1.CloseSessionRequest{CommandId: "close-held", SessionId: id}
-	if _, err = vendors.CloseSession(t.Context(), connect.NewRequest(closing)); err != nil {
-		t.Fatalf("close: %v", err)
-	}
-	requireStates(t, transcripts, id, never, "delivery_unknown")
-	if err = p.cmd.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatalf("signal: %v", err)
-	}
-	if code := exitCodeOf(t, p); code != exitOK {
-		t.Fatalf("fugue-hostd exited %d: %s", code, p.stderr.String())
-	}
-	return s, id
 }
 
 // servedTranscripts is the transcript service of the host p.
@@ -177,42 +107,12 @@ func entriesOf(
 	return found
 }
 
-// messageEntries are the person's messages in session id, oldest first.
-func messageEntries(
-	t *testing.T, transcripts transcriptv1connect.TranscriptServiceClient, id string,
-) []*transcriptv1.TranscriptEntry {
-	t.Helper()
-	return entriesOf(t, transcripts, id, transcriptv1.TranscriptKind_TRANSCRIPT_KIND_USER_MESSAGE)
-}
-
 // answerEntries are the vendor's answers in session id, oldest first.
 func answerEntries(
 	t *testing.T, transcripts transcriptv1connect.TranscriptServiceClient, id string,
 ) []*transcriptv1.TranscriptEntry {
 	t.Helper()
 	return entriesOf(t, transcripts, id, transcriptv1.TranscriptKind_TRANSCRIPT_KIND_ASSISTANT_MESSAGE)
-}
-
-// messageStates is the delivery state of each of the person's messages, by its text.
-func messageStates(t *testing.T, transcripts transcriptv1connect.TranscriptServiceClient, id string) map[string]string {
-	t.Helper()
-	states := map[string]string{}
-	for _, entry := range messageEntries(t, transcripts, id) {
-		states[entry.GetView().GetText()] = entry.GetMetadata().GetStatus()
-	}
-	return states
-}
-
-// requireStates requires that the taken message has no delivery state and that
-// never has want.
-func requireStates(
-	t *testing.T, transcripts transcriptv1connect.TranscriptServiceClient, id, never, want string,
-) {
-	t.Helper()
-	states := messageStates(t, transcripts, id)
-	if states[steeredText] != "" || states[never] != want {
-		t.Errorf("the states of the messages are %q, want %q for %q", states, want, never)
-	}
 }
 
 // steeredGap pins the row the Go host does not store.

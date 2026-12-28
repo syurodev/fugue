@@ -234,3 +234,17 @@ mod damaged {
         assert!(out.prod_like && out.name == "shop" && out.host.is_empty());
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The one setting no served test can store: the host has no SSH configurations to check it.
+    #[test]
+    fn the_ssh_configuration_of_a_connection_is_mapped_both_ways() {
+        let given = pb::DbConnection { ssh_config_id: "jump".to_owned(), ..Default::default() };
+        let taken = draft(given).unwrap();
+        assert_eq!(taken.settings.ssh_config_id, "jump");
+        assert_eq!(settings_of(&taken.settings, None).ssh_config_id, "jump");
+    }
+}

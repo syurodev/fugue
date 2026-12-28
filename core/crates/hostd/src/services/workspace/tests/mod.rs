@@ -208,6 +208,7 @@ async fn a_confirmation_accepts_only_what_its_connection_was_shown() {
     let written = hash(&fs::read(fx.config_path(&created.id)).unwrap());
     let refused = fx.confirm(first, &created.id, &written).await.unwrap_err();
     assert_eq!(refused.message(), "workspace configuration requires confirmation");
+    assert_eq!(crate::errors::reason(&refused), "workspace.config_unconfirmed");
 
     let pending = fx.get(first, &created.id).await.unwrap();
     assert!(pending.pending_policy_confirmation);

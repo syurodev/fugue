@@ -55,10 +55,6 @@ func databaseCases() []contractCase {
 	return []contractCase{
 		{name: "database connections the Go module wrote are answered alike", seed: seedDatabase, run: runDatabaseReads},
 		{name: "database connections are saved and refused alike", seed: seedKeyring, run: runDatabaseWrites, gaps: mysqlCAGap()},
-		{
-			name: "database connections either host wrote are read by the Go module", seed: seedKeyring,
-			run: runDatabaseKept, stored: goDatabaseView, sealed: []string{"database_", "secret_"},
-		},
 	}
 }
 

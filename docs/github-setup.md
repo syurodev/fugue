@@ -1,6 +1,6 @@
 # GitHub setup
 
-The CI workflows (`.github/workflows/pr.yml`, `pr-meta.yml`, `main.yml`, `nightly.yml`) and
+The CI workflows (`.github/workflows/pr.yml`, `pr-meta.yml`, `nightly.yml`) and
 `.github/CODEOWNERS` live in the repository, but the settings below belong to the repository owner and are changed in
 GitHub, not by an agent. Do them once, in this order. The names `fmt`, `lint`, ... are the job
 names of `pr.yml` and `pr-meta.yml`; branch protection is only as strong as this list.
@@ -62,7 +62,7 @@ gh api -X POST repos/syurodev/fugue/rulesets --input - <<'JSON'
           { "context": "coverage" }, { "context": "deadcode" }, { "context": "mod" },
           { "context": "proto" }, { "context": "fuzz-short" }, { "context": "gpui" },
           { "context": "mutation-changed" }, { "context": "gate-guard" },
-          { "context": "commit-lint" } ] } }
+          { "context": "commit-lint" }, { "context": "core" } ] } }
   ]
 }
 JSON
@@ -71,7 +71,7 @@ JSON
 Why branches need not be up to date (`strict_required_status_checks_policy: false`, 2026-11-23):
 every merge into a busy `main` forced each open PR to rebase and rerun its checks, which serialised
 the merge queue. A squash merge still lands only with every required check green on the PR head;
-`main.yml` and the nightly run catch a semantic clash between two PRs that each passed alone.
+The nightly run catches a semantic clash between two PRs that each passed alone.
 
 Why no required reviews: the repository has one owner, who cannot approve their own pull
 request, so a required review would block every merge. `gate-guard` and the label take its
@@ -94,8 +94,7 @@ full commit SHA; `TestActionsArePinnedToCommits` keeps it so.
 by a pull request is visible only to that pull request, and a key is written only once, so
 without help every new PR starts cold. The `cache` workflow builds everything the CI builds on
 `main` (after each merge and daily, since GitHub drops a cache unused for seven days), and every
-PR restores it. The `coverage` job takes its own profile without the race detector (`task coverage`)
-and runs beside the test shards. A PR that changes `go.sum` starts cold once.
+PR restores it. A PR that changes `go.sum` starts cold once.
 
 ## 6. Check that it blocks
 
@@ -108,8 +107,7 @@ agent can open these draft PRs from throwaway branches (ask first; each is close
 | A new linter finding, such as an unchecked error | `lint` |
 | A `go` statement outside `supervise` | `vet` |
 | A package missing from the layer table | `arch` |
-| A failing test | `test (ubuntu-latest)` (`test (macos-latest)` passes without a macOS run on a PR; a macOS-only failure shows on the `main` push) |
-| An untested package | `coverage` |
+| A failing test | `core` (Rust core), `gpui` (client), `test (ubuntu-latest)` (gate tests); macOS shows only on a release tag or the nightly |
 | An unreachable function | `deadcode` |
 | An untidy `go.mod` | `mod` |
 | A stale generated file | `proto` |
