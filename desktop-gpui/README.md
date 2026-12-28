@@ -1608,7 +1608,7 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
   its selection. `ui_kit::copy_exactly` on the transcript's root keeps the indentation that the Kit's Copy would trim.
   A diff is two columns (numbers and signs, then code), so only the code is selected. The highlight is the opaque theme
   token `selection`, for fields too.
-  A fenced code block has a copy button in its header (`code_copy.rs`), outside the horizontal scroller: the code only,
+  A fenced code block has a copy button in its header (`code_copy.rs`), outside the horizontal scroller, as is the card around it (FUG-686): the code only,
   no fences and no language; "Copied" for 2 seconds (the language caption hides meanwhile).
   Limits: a row scrolled out of the virtual list is not drawn, so a selection over rows that left the view may not be
   copied; a drag that starts inside a Markdown table cell stays in that cell (Kit); the Jira card and the grid of a

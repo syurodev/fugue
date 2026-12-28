@@ -31,7 +31,8 @@ pub fn render(item_id: &str, ctx: &Ctx, cx: &App) -> AnyElement {
         Some(DetailState::Loaded(detail)) => loaded(item_id, detail, ctx, cx),
     };
 
-    v_flex().w_full().min_w_0().mt_1().ml_6().gap_2().child(body).into_any_element()
+    // Inside the width: a margin beside `w_full` would push the cards past the right edge of the column.
+    v_flex().w_full().min_w_0().mt_1().pl_6().gap_2().child(body).into_any_element()
 }
 
 fn loaded(item_id: &str, detail: &ItemDetail, ctx: &Ctx, cx: &App) -> AnyElement {

@@ -103,19 +103,18 @@ fn highlighter(colors: Arc<Mutex<Colors>>) -> Arc<Highlighter> {
     })
 }
 
+/// The style of a Kit block with no border and no background of its own, for text that stands in a frame of ours.
+pub fn frameless() -> StyleRefinement {
+    StyleRefinement::default().border_0().bg(transparent_black())
+}
+
 impl RenderOnce for PlainText {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let style = window.text_style();
         let rem = window.rem_size();
         let size = style.font_size.to_pixels(rem);
         let line = style.line_height_in_pixels(rem);
-        let block = StyleRefinement::default()
-            .p_0()
-            .border_0()
-            .bg(transparent_black())
-            .font_family(style.font_family.clone())
-            .text_size(size)
-            .line_height(line);
+        let block = frameless().p_0().font_family(style.font_family.clone()).text_size(size).line_height(line);
         let view_style = TextViewStyle::from_theme(&gpui_base::Theme::global(cx)).with_foreground(style.color).with_code_block(block);
 
         let cache = window.use_keyed_state(self.id.clone(), cx, |_, _| Cache::default());

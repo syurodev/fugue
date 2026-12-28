@@ -25,7 +25,7 @@ pub fn body(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement
         .line_height(px(LINE_SM))
         .text_color(color)
         .child(plain_text(SharedString::from(format!("thought-text:{}", row.item_id)), shown.text.clone()));
-    Some(v_flex().w_full().mt_1().ml_6().px_1().child(text).children(cut_note(&shown, row, ctx, cx)).into_any_element())
+    Some(v_flex().w_full().mt_1().pl_7().pr_1().child(text).children(cut_note(&shown, row, ctx, cx)).into_any_element())
 }
 
 /// The host's placeholder of a thought the vault holds back, shown with no chevron. `None` for any other thought.
