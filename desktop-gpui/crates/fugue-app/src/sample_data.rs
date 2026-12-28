@@ -1,5 +1,6 @@
 //! Static sample content, mirroring `desktop/src/renderer/frame/sampleData.ts`.
 
+use crate::sample_pulls;
 use fugue_store::{NodeKind, RowState, SessionTree, TreeNode, TreeRow, VendorKind, Workspace as HostWorkspace};
 
 pub struct Workspace {
@@ -124,6 +125,8 @@ fn row(id: String, title: &str, vendor: VendorKind, model: &str, state: RowState
         role_name: role.into(),
         branch: String::new(),
         worktree_folder: String::new(),
+        pull_count: 0,
+        pull_state: Default::default(),
     }
 }
 
@@ -188,6 +191,8 @@ pub fn workspaces() -> Vec<(HostWorkspace, SessionTree)> {
                         role_name: String::new(),
                         branch: s.branch.into(),
                         worktree_folder: s.worktree_folder.into(),
+                        pull_count: 0,
+                        pull_state: Default::default(),
                     }),
                     children: Vec::new(),
                     member_count: 0,
@@ -199,7 +204,9 @@ pub fn workspaces() -> Vec<(HostWorkspace, SessionTree)> {
             }
             let closed = if w.id == WORKSPACES[0].id { closed() } else { Vec::new() };
             let closed_count = u32::try_from(closed.len()).unwrap_or(0);
-            (HostWorkspace { id: w.id.into(), name: w.name.into() }, SessionTree { open, closed, closed_count, ..SessionTree::default() })
+            let mut tree = SessionTree { open, closed, closed_count, ..SessionTree::default() };
+            sample_pulls::mark(&mut tree);
+            (HostWorkspace { id: w.id.into(), name: w.name.into() }, tree)
         })
         .collect()
 }

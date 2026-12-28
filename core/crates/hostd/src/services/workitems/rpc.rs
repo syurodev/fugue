@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::host::v1::ErrorDetail;
+use fugue_proto::generated::fugue::pulls::v1 as pulls;
 use fugue_proto::generated::fugue::workitems::v1 as pb;
 use fugue_rpc::{CallContext, RpcError, RpcMessage, RpcResult, RpcRouter};
 use fugue_workitems::{DismissInput, Failure, LinkState, LinkTargetKind, ListFilter, WorkItem, WorkItemSummary};
@@ -20,6 +21,7 @@ use crate::services::transcript::Masker;
 use crate::services::Core;
 
 const SERVICE: &str = "fugue.workitems.v1.WorkItemService";
+const PULLS_SERVICE: &str = "fugue.pulls.v1.SessionPullService";
 /// `MemoryRequestMaxBytes`, which the Go host gives this service too.
 const REQUEST_MAX_BYTES: usize = 256 * 1024;
 /// How often an answer is read while the vault or the masked values keep changing under it.
@@ -68,7 +70,21 @@ pub(super) fn routes(router: RpcRouter, core: &Arc<Core>, host: &Arc<WorkItemHos
     let router = unary(router, core, host, "SetLocalStatus", set_status)?;
     let router = unary(router, core, host, "ArchiveWorkItem", archive)?;
     let router = unary(router, core, host, "RefreshWorkItems", refresh)?;
-    unary(router, core, host, "RestoreWorkItem", restore)
+    let router = unary(router, core, host, "RestoreWorkItem", restore)?;
+    pulls_route(router, core, host)
+}
+
+/// `fugue.pulls.v1.SessionPullService`: the Rust host's own, with the same rule of who may call.
+fn pulls_route(router: RpcRouter, core: &Arc<Core>, host: &Arc<WorkItemHost>) -> RpcResult<RpcRouter> {
+    let (core, host) = (Arc::clone(core), Arc::clone(host));
+    let router = router.route_unary(PULLS_SERVICE, "ListSessionPulls", move |ctx, req: pulls::ListSessionPullsRequest| {
+        let (core, host) = (Arc::clone(&core), Arc::clone(&host));
+        async move {
+            leased(&core, &ctx)?;
+            host.pulls.list(&req.session_id, req.refresh).await
+        }
+    });
+    router.with_message_limit(PULLS_SERVICE, "ListSessionPulls", REQUEST_MAX_BYTES)
 }
 
 pub(super) async fn list(host: Arc<WorkItemHost>, req: pb::ListWorkItemsRequest) -> RpcResult<pb::ListWorkItemsResponse> {

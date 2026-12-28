@@ -22,6 +22,8 @@ pub(crate) fn row(id: &str, state: RowState) -> TreeRow {
         role_name: String::new(),
         branch: String::new(),
         worktree_folder: String::new(),
+        pull_count: 0,
+        pull_state: Default::default(),
     }
 }
 

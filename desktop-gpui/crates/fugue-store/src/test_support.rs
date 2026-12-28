@@ -8,11 +8,21 @@ use fugue_hostlink::{Handle, LinkState, Update, VaultStatus, VaultUpdate};
 use gpui::Context;
 
 use crate::store::SessionStore;
+use crate::vault::VaultStore;
 
 impl SessionStore {
     /// A store that follows a host, so the vault gates it. Its vault is not read yet and its link is down.
     pub fn unconnected(cx: &mut Context<Self>) -> Self {
         Self::linked(Handle::closed(), None, cx)
+    }
+
+    /// Puts a vault in front of a demo store, which keeps its rows: from here the store follows a host.
+    pub fn gate_demo(&mut self, cx: &mut Context<Self>) {
+        self.host = Some(Handle::closed());
+        self.vault.update(cx, |vault, cx| {
+            *vault = VaultStore::new(Some(Handle::closed()));
+            cx.notify();
+        });
     }
 
     /// The link moved, as the link thread reports it.

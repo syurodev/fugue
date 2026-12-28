@@ -138,6 +138,11 @@ impl Tokens {
         self.status_info.opacity(0.7)
     }
 
+    /// A merged pull request: the purple of the terminal palette, which holds 4.5:1 on both surfaces.
+    pub fn merged(&self) -> Hsla {
+        self.ansi[5]
+    }
+
     pub fn level(&self, level: Level) -> Hsla {
         match level {
             Level::Success => self.status_success,

@@ -7,9 +7,13 @@
 //! transcript and `link_rules` links by it; `refresh` reads the pull requests with the user's
 //! `gh` (`gh`, `pr`, `matching`). Nothing asks a tracker, so no Jira credential is used.
 //!
+//! The pull requests a vendor session created are here as well (`created`, `session_pulls`): they
+//! share the transcript's observer and the one `gh` (FUG-685).
+//!
 //! Callers: `services::router`.
 
 mod create;
+mod created;
 mod gh;
 mod link;
 mod link_rules;
@@ -19,7 +23,9 @@ mod pr;
 mod refresh;
 mod roots;
 mod rpc;
+mod session_pulls;
 mod shown;
+mod sign_in;
 mod topic;
 mod wire;
 
@@ -32,6 +38,7 @@ use fugue_platform::errcode::Error;
 use fugue_platform::ids::{OsRandom, UuidV7};
 use fugue_proto::generated::fugue::workitems::v1 as pb;
 use fugue_rpc::RpcRouter;
+use fugue_transcript::Item;
 use fugue_vault::Vault;
 use fugue_workitems::{Parts, RootCheck, RootChecker, WorkItems};
 use tokio_util::task::TaskTracker;
@@ -52,6 +59,22 @@ pub(crate) struct WorkItemHost {
     tasks: TaskTracker,
     prs: refresh::Refresher,
     observer: Arc<observer::Observer>,
+    pulls: Arc<session_pulls::SessionPulls>,
+    /// What the transcript tells of committed items, held here since it holds it weakly.
+    watchers: Arc<Watchers>,
+}
+
+/// The one observer the transcript takes, for both who watch it.
+struct Watchers {
+    observer: Arc<observer::Observer>,
+    pulls: Arc<session_pulls::SessionPulls>,
+}
+
+impl Committed for Watchers {
+    fn committed(&self, session: &str, item: &Item) {
+        self.observer.committed(session, item);
+        self.pulls.committed(session, item);
+    }
 }
 
 /// The roots of the workspaces as the workspace service reads them.
@@ -82,7 +105,11 @@ fn assemble(core: &Core, env: &[(OsString, OsString)], clock: Arc<dyn Clock>, li
         vault: core.vault.clone(),
         logger: Arc::clone(&core.logger),
     });
-    let gh = gh::Gh::new(env, core.accounts.processes().clone(), limits);
+    let gh = Arc::new(gh::Gh::new(env, core.accounts.processes().clone(), limits));
+    let observer = Arc::new(observer::Observer::start(Arc::clone(&linker)));
+    let signins = Arc::new(sign_in::SignIn::new(Arc::clone(&gh), Arc::clone(&clock)));
+    let pulls =
+        Arc::new(session_pulls::SessionPulls::start(core, Arc::clone(&gh), Arc::clone(&signins), Arc::clone(&clock), limits.refresh));
     WorkItemHost {
         items,
         workspaces: Arc::clone(&core.workspaces),
@@ -90,8 +117,10 @@ fn assemble(core: &Core, env: &[(OsString, OsString)], clock: Arc<dyn Clock>, li
         vault: core.vault.clone(),
         creates: create::Creates::default(),
         tasks: core.work_items.clone(),
-        prs: refresh::Refresher::start(Arc::clone(&linker), gh, clock, limits.refresh),
-        observer: Arc::new(observer::Observer::start(linker)),
+        prs: refresh::Refresher::start(linker, gh, signins, clock, limits.refresh),
+        watchers: Arc::new(Watchers { observer: Arc::clone(&observer), pulls: Arc::clone(&pulls) }),
+        observer,
+        pulls,
     }
 }
 
@@ -105,7 +134,7 @@ fn unregistered(core: &Core) -> WorkItemHost {
 fn open(core: &Core, env: &[(OsString, OsString)]) -> Result<Arc<WorkItemHost>, Error> {
     let host = assemble(core, env, Arc::new(SystemClock), gh::Limits::waiting(gh::WAIT));
     topic::register(&core.hub, host.items.clone(), core.transcripts.mask(), core.vault.clone())?;
-    let observer: Arc<dyn Committed> = host.observer.clone();
+    let observer: Arc<dyn Committed> = host.watchers.clone();
     core.transcripts.on_commit(Arc::downgrade(&observer));
     Ok(Arc::new(host))
 }
@@ -122,6 +151,7 @@ impl WorkItemHost {
     /// Ends the refresh and its `gh` and finishes what the observer has waiting. Call once the sessions
     /// have ended, before the transcripts and the store close.
     pub(crate) async fn close(&self, deadline: Duration) {
+        self.pulls.close(deadline).await;
         self.prs.close(deadline).await;
         self.observer.close(deadline).await;
     }

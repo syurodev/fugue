@@ -21,6 +21,7 @@ pub const HELLO: &str = "/fugue.host.v1.HostService/Hello";
 pub const HOST_STATUS: &str = "/fugue.host.v1.HostService/HostStatus";
 pub const SUBSCRIBE: &str = "/fugue.host.v1.HostService/Subscribe";
 pub const LIST_SESSION_TREE: &str = "/fugue.vendors.v1.VendorService/ListSessionTree";
+pub const LIST_SESSION_PULLS: &str = "/fugue.pulls.v1.SessionPullService/ListSessionPulls";
 pub const START_SESSION: &str = "/fugue.vendors.v1.VendorService/StartSession";
 pub const SEND: &str = "/fugue.vendors.v1.VendorService/Send";
 pub const STEER: &str = "/fugue.vendors.v1.VendorService/Steer";
@@ -128,6 +129,8 @@ pub const ROWS: &[Row] = &[
     // The session tree (FUG-406). The request holds two lists of up to 256 ids, a 256 byte query and a few scalars.
     row(LIST_SESSION_TREE, CallKind::Unary, 64 * 1024),
     row(LIST_WORKSPACES, CallKind::Unary, 256 * 1024),
+    // The pull requests of one session (FUG-685): a session id and a flag.
+    row(LIST_SESSION_PULLS, CallKind::Unary, 1024),
     // The composer (FUG-413, FUG-580). Send, Steer and QueuePrompt carry the prompt text, at most `MAX_PROMPT_BYTES` (256 KiB,
     // checked before the request is built), and the attachments, at most 25 MiB together (the host's limit): 25 MiB + 256 KiB
     // plus 8 KiB for ids, ten names and media types and framing, which is under the host's own 26 MiB cap. Every other request

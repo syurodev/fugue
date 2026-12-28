@@ -98,6 +98,15 @@ Session slot (none when the active slot is something else).
   slot by then, or one too many for the link, it is not shown and the slot has its placeholder.
 - A refusal by the link (more than 6 sessions) shows a warning banner in the active slot. This is defence in depth:
   the grid caps at 6 slots, so the guard cannot fire today, and if it ever does the grid is not rolled back.
+- A session's row marks the pull requests it created (FUG-685): an icon in the state's colour, with a count above one.
+  Resting on a session's row, or Space on it in the tree, opens its card beside the sidebar, so no row is covered: the
+  full title, the pull requests (Enter or a click opens one, at an address built from its repository and number) and the
+  branch and folder, on one line cut in the middle with the whole of it in a tooltip. Escape closes it however it opened;
+  a card the pointer opened takes no keyboard. From the keyboard, arrows move in it, left closes, and the keyboard goes
+  back to where it was; a card that holds the keyboard stays while keys are used, though the pointer rests on a row. A
+  request is marked once GitHub says it was made while the session's command ran, so it can appear a moment later. No
+  such card opens while the team's card is up. The store asks `ListSessionPulls` only while a
+  card is open (`fugue-store/src/pulls_model.rs`), so an idle window makes no call.
 - Every shown session is pinned in the sidebar's tree reads, which keeps a closed shown session listed. A typed filter
   hides rows whatever is pinned, so the store remembers the last title and workspace name of each shown session (at most
   6) and a slot header uses them while its row is hidden. A shown session the host stops listing (deleted or archived)
@@ -417,6 +426,8 @@ the override, the activation re-read and the GNOME switch.
 of a pill or a team lead's row into its card (FUG-590, FUG-591; `ui-kit/src/morph.rs`: one linear progress, 460 ms to
 open and 380 ms to close, cubic ease-in-out geometry with no overshoot, shared avatars on a parabola). Both cards share
 one shell (`fugue-modules/session/src/card_shell.rs`). A card without a footer ends after its last row and stands just over its pill or row, which a second press closes it from; one with the Now bar, or hanging from a row, covers its anchor.
+A sidebar row's own card (FUG-685, `pull_card.rs`) does not morph: it fades in and slides out from the sidebar in
+300 ms and goes back in 220 ms, and under reduced motion only fades.
 Both cards, the sidebar's too, have the surface of a composer panel (FUG-608): no border, `panel_fill`, `RADIUS_PANEL` and
 the soft shadow (`panel_shadow`), with `panel_hover` under a row and as the fill of the Now bar. The composer (FUG-578) has four: a panel or menu grows out of its chip (300 ms)
 and shrinks back (220 ms: the content fades first, the surface last), the lines above the field fold in and out, the second

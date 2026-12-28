@@ -15,9 +15,11 @@ use fugue_platform::ids::{OsRandom, Sequence};
 use fugue_proto::generated::fugue::accounts::v1 as accountspb;
 use fugue_proto::generated::fugue::host::v1 as hostpb;
 use fugue_proto::generated::fugue::interaction::v1 as interactionpb;
+use fugue_proto::generated::fugue::pulls::v1 as pullspb;
 use fugue_proto::generated::fugue::secrets::v1 as secretspb;
 use fugue_proto::generated::fugue::transcript::v1 as transcriptpb;
 use fugue_proto::generated::fugue::vault::v1 as vaultpb;
+use fugue_proto::generated::fugue::vendors::v1 as vendorspb;
 use fugue_rpc::{BoundUnixServer, CallError, ShutdownHandle, UnixChannel, UnixServerBuilder};
 use fugue_secretstore::SecretStore;
 use fugue_storage::{db_error, Store};
@@ -93,6 +95,10 @@ macro_rules! calls {
 }
 
 calls! {
+    list_session_tree(vendorspb::ListSessionTreeRequest) -> vendorspb::ListSessionTreeResponse =
+        "/fugue.vendors.v1.VendorService/ListSessionTree";
+    list_session_pulls(pullspb::ListSessionPullsRequest) -> pullspb::ListSessionPullsResponse =
+        "/fugue.pulls.v1.SessionPullService/ListSessionPulls";
     list_pending(interactionpb::ListPendingRequest) -> interactionpb::ListPendingResponse =
         "/fugue.interaction.v1.InteractionService/ListPending";
     answer(interactionpb::AnswerRequest) -> interactionpb::AnswerResponse = "/fugue.interaction.v1.InteractionService/Answer";

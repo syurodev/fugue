@@ -32,6 +32,8 @@ fn session(n: usize) -> TreeNode {
         role_name: String::new(),
         branch: String::new(),
         worktree_folder: String::new(),
+        pull_count: 0,
+        pull_state: Default::default(),
     };
     TreeNode { key: format!("s:{id}"), kind: NodeKind::Session, session: Some(row), children: Vec::new(), member_count: 0, combined: None }
 }

@@ -14,7 +14,7 @@ pub mod vendors {
 
     /// Generated files that import this one name it `super::super::vendors::v1`, as prost lays packages out.
     pub mod v1 {
-        pub use super::Vendor;
+        pub use super::{SessionPullState, Vendor};
     }
 }
 pub mod workspace {
@@ -27,6 +27,13 @@ pub mod accounts {
     // Nested one level deeper than its siblings, so its `super::super::vendors::v1` import resolves to the shim above.
     mod v1 {
         include!(concat!(env!("OUT_DIR"), "/fugue.accounts.v1.rs"));
+    }
+    pub use v1::*;
+}
+pub mod pulls {
+    // Nested one level deeper, like `accounts`, so its `super::super::vendors::v1` import resolves to the shim above.
+    mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/fugue.pulls.v1.rs"));
     }
     pub use v1::*;
 }

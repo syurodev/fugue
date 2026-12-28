@@ -131,6 +131,44 @@ func rowsNotIn(from, other []map[string]any) []map[string]any {
 	return out
 }
 
+// comparedChanges is the changes of a host of kind as they are compared: without
+// the rows the Rust host adds to the two tables that only it writes, the pull
+// requests of a session and the mark that its stored calls were looked through,
+// which has a time of its own (FUG-685, docs/ports.md). What the Go host shows
+// is kept whole, so a row of its own in these tables still differs.
+func comparedChanges(kind string, changes []any) []any {
+	if kind != probeRustHost {
+		return changes
+	}
+	return slices.DeleteFunc(changes, func(change any) bool {
+		fields, ok := change.(map[string]any)
+		if !ok {
+			return false
+		}
+		_, added := fields[fieldAdded]
+		table := fields[fieldTable]
+		return added && (table == "vendor_session_pulls" || table == "vendor_session_pull_scans" ||
+			table == "vendor_session_pull_candidates")
+	})
+}
+
+func TestRustContractLeavesOutOnlyWhatTheRustHostAddsForPullRequests(t *testing.T) {
+	t.Parallel()
+	change := func(table, field string) any { return map[string]any{fieldTable: table, field: map[string]any{}} }
+	all := func() []any {
+		return []any{
+			change("vendor_session_pulls", fieldAdded), change("vendor_session_pull_scans", fieldAdded),
+			change("vendor_session_pull_scans", fieldRemoved), change("vendor_sessions", fieldAdded),
+		}
+	}
+	if got, want := encoded(comparedChanges(probeRustHost, all())), encoded(all()[2:]); got != want {
+		t.Fatalf("got %s\nwant %s", got, want)
+	}
+	if got, want := encoded(comparedChanges(probeGoHost, all())), encoded(all()); got != want {
+		t.Fatalf("got %s\nwant %s", got, want)
+	}
+}
+
 // dropSealedRows leaves the vendor tables, and those whose names have one of
 // the further prefixes, out of both readings.
 func dropSealedRows(before, after rowSet, more ...string) {

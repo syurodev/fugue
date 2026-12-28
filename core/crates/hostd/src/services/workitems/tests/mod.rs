@@ -5,6 +5,11 @@ mod again;
 mod later;
 mod lock;
 mod observer;
+mod pulls;
+mod pulls_candidates;
+mod pulls_review;
+mod pulls_rules;
+mod pulls_waiting;
 mod refresh;
 mod rules;
 mod runner;
@@ -104,6 +109,15 @@ impl Rig {
     /// What the fake `gh` answers from.
     pub(super) fn answers(&self, name: &str, text: &str) {
         write(&self.repo.join(".fake-gh").join(name), text);
+    }
+
+    /// The next `gh` of `what`, as `pr-view` or `any`, waits until it is released.
+    pub(super) fn hold(&self, what: &str) {
+        self.answers(&format!("hold-{what}"), "");
+    }
+
+    pub(super) fn release(&self, what: &str) {
+        self.answers(&format!("release-{what}"), "");
     }
 
     pub(super) fn forget(&self, name: &str) {
