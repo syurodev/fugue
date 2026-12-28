@@ -7,6 +7,15 @@ if [ ! -d "$d" ]; then
   echo 'fatal: not a git repository' >&2
   exit 1
 fi
+# Once: the next call, or the next of a kind, waits until the test releases it. Claimed before the
+# call is noted, so that a test that saw the note knows which call holds.
+holds=
+for what in any "$1-$2"; do
+  if [ -f "$d/hold-$what" ]; then
+    /bin/rm "$d/hold-$what"
+    holds="$holds $what"
+  fi
+done
 echo "$*" >>"$d/calls"
 /usr/bin/env >"$d/env"
 if [ -f "$d/hang" ]; then
@@ -26,20 +35,14 @@ slow() {
     echo done >"$d/finished"
   fi
 }
-# Once: the next call waits until the test releases it.
-held() {
-  if [ -f "$d/hold-$1" ]; then
-    /bin/rm "$d/hold-$1"
-    waited=0
-    # Ends by itself after a minute, should the test be gone.
-    while [ ! -f "$d/release-$1" ] && [ "$waited" -lt 3000 ]; do
-      /bin/sleep 0.02
-      waited=$((waited + 1))
-    done
-  fi
-}
-held any
-held "$1-$2"
+for what in $holds; do
+  waited=0
+  # Ends by itself after a minute, should the test be gone.
+  while [ ! -f "$d/release-$what" ] && [ "$waited" -lt 3000 ]; do
+    /bin/sleep 0.02
+    waited=$((waited + 1))
+  done
+done
 slow slow
 case "$1 $2" in
   "auth status")

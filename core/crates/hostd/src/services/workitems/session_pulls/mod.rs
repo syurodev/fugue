@@ -320,8 +320,6 @@ impl SessionPulls {
         self.shared.unmark_missed().await;
     }
 
-    /// Whether every call taken was looked at and nothing waits for `gh`.
-    #[cfg(test)]
     /// Whether every call taken was looked at.
     #[cfg(test)]
     pub(super) fn noted_all(&self) -> bool {
@@ -329,6 +327,7 @@ impl SessionPulls {
         waiting.looked.load(Ordering::Acquire) == waiting.taken.load(Ordering::Acquire)
     }
 
+    /// Whether every call taken was looked at and nothing waits for `gh`.
     #[cfg(test)]
     pub(super) fn idle(&self) -> bool {
         let waiting = &self.shared.waiting;

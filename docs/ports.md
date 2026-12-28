@@ -739,16 +739,17 @@ Pull requests of a session (FUG-685) are served by the Rust host alone: `fugue.p
 of its own so that the frozen Go host does not register it, and `SessionRow.pull_count` and `pull_state`, which the Go
 host leaves empty. A session's requests are those it created, of two kinds:
 
-- One its own call created. A tool call that succeeded, whose command holds the words `gh pr create` and whose output has
-  the address of a request on github.com, of any repository, on a line of its own, makes a candidate (the last four of a
-  call). The script is not interpreted. The candidate is a link only when GitHub says the request was opened while the
-  whole call ran (the stored times of its transcript item), or within two minutes before its start or after its end;
+- One its own call created. A tool call that succeeded, whose command holds the words `gh pr create` and whose output
+  has the address of a request on github.com, of any repository, on a line of its own, makes a candidate (the last four
+  of a call). The script is not interpreted. The candidate is a link only when GitHub says the request was opened while
+  the whole call ran (the stored times of its transcript item), or within two minutes before its start or after its end;
   else it is forgotten. A host clock that is off by more than two minutes from GitHub's therefore loses links. Who
   opened it is not asked. Until decided it is neither counted nor shown. It waits while `gh` is missing, signed out or
   failing and while the vault is locked, and is not asked again for 30 seconds after a failure. A number the repository
-  does not have is forgotten at once; a repository `gh` cannot resolve, after five tries. A session keeps at most 32. A
-  candidate is asked about as its call is stored and when its session's card is opened; after an unlock or a start, those
-  of at most 10 sessions, the longest not asked about first, one `gh` at a time.
+  does not have is forgotten at once; a repository `gh` cannot resolve (also one the account signed in cannot read) is
+  forgotten only after five tries and more than seven days after its call, and until then is asked about last. A session
+  keeps at most 32. A candidate is asked about as its call is stored and when its session's card is opened; after an
+  unlock or a start, those of at most 10 sessions, the longest not asked about first, one `gh` at a time.
 - For a session with a linked worktree of its own on a branch that is not the default one, a request of the signed-in
   `gh` user whose head is that branch, in the same repository, opened after the session and before any later session of
   the same worktree and branch, and not linked by another session's own call. This is asked only when the session's card

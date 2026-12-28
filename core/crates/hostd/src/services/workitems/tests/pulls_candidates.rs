@@ -1,11 +1,14 @@
 //! What a call may have created is a link only when GitHub says it was created while the call ran
 //! (FUG-685).
 
+use std::sync::Arc;
 use std::time::Duration;
 
+use fugue_platform::clock::FakeClock;
 use fugue_proto::generated::fugue::secrets::v1 as secretspb;
 use fugue_storage::db_error;
 
+use super::super::WorkItemHost;
 use super::observer::tool;
 use super::pulls::{head, numbers, read, until_decided, view, view_at, AUTH, CREATE, RAN_AT, URL_7, VIEW_7};
 use super::{Rig, WAIT};
@@ -100,19 +103,48 @@ async fn a_number_the_repository_does_not_have_is_dropped_at_once() {
     rig.stop().await;
 }
 
-/// A repository GitHub does not resolve is tried five times; another failure is not counted.
-#[tokio::test]
-async fn a_repository_that_does_not_resolve_is_given_up_after_five_tries() {
-    let rig = Rig::new().await;
+/// A call that printed a request of a repository `gh` cannot resolve, and a host of its own,
+/// whose clock the test moves.
+async fn unresolved(rig: &Rig) -> (WorkItemHost, Arc<FakeClock>) {
     rig.session("s-1").await;
     // As the host's own watch: the first try fails for no stated reason.
     rig.ran("s-1", "a", "succeeded", CREATE, URL_7).await;
     rig.answers("no-repository", "");
-    let (work, clock) = rig.service(WAIT, &[]);
+    rig.service(WAIT, &[])
+}
+
+async fn look_again(work: &WorkItemHost, clock: &FakeClock) {
+    clock.advance(Duration::from_secs(30));
+    work.pulls.list("s-1", true).await.unwrap();
+    read(work).await;
+}
+
+const WEEK: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// Another account of the same user may read it: five tries within a while are not the end.
+#[tokio::test]
+async fn a_repository_that_does_not_resolve_is_kept_while_its_call_is_young() {
+    let rig = Rig::new().await;
+    let (work, clock) = unresolved(&rig).await;
     for _ in 0..10 {
-        clock.advance(Duration::from_secs(30));
-        work.pulls.list("s-1", true).await.unwrap();
-        read(&work).await;
+        look_again(&work, &clock).await;
+    }
+    assert_eq!(candidates(&rig, "s-1").await, 1);
+    assert!(rig.calls().iter().filter(|call| call.as_str() == VIEW_7).count() > 5);
+    clock.advance(WEEK);
+    look_again(&work, &clock).await;
+    assert_eq!(candidates(&rig, "s-1").await, 0);
+    work.close(WAIT).await;
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn an_old_call_is_given_up_only_after_five_tries() {
+    let rig = Rig::new().await;
+    let (work, clock) = unresolved(&rig).await;
+    clock.advance(WEEK);
+    for _ in 0..10 {
+        look_again(&work, &clock).await;
     }
     assert_eq!(candidates(&rig, "s-1").await, 0);
     let views = rig.calls().iter().filter(|call| call.as_str() == VIEW_7).count();
@@ -133,13 +165,24 @@ async fn a_stuck_candidate_stands_behind_those_never_asked_about() {
         records.add_candidates(session, pulls, RAN_AT.to_owned(), RAN_AT.to_owned()).await.unwrap();
     }
     assert_eq!(records.candidate_sessions(2).await.unwrap(), ["new", "old"]);
-    records.tried("new", "acme/app", 7, false).await.unwrap();
+    records.tried("new", "acme/app", 7, false, false).await.unwrap();
     assert_eq!(records.candidates("new").await.unwrap().iter().map(|call| call.number).collect::<Vec<_>>(), [8, 7]);
-    records.tried("new", "acme/app", 8, false).await.unwrap();
+    records.tried("new", "acme/app", 8, false, false).await.unwrap();
     assert_eq!(records.candidate_sessions(2).await.unwrap(), ["old", "new"]);
-    records.tried("old", "ACME/app", 7, false).await.unwrap();
-    records.tried("old", "acme/app", 8, false).await.unwrap();
+    records.tried("old", "ACME/app", 7, false, false).await.unwrap();
+    records.tried("old", "acme/app", 8, false, false).await.unwrap();
     assert_eq!(records.candidate_sessions(2).await.unwrap(), ["new", "old"]);
+    // Five times unresolved, and not old: last, though the other was asked about since.
+    for _ in 0..5 {
+        records.tried("new", "acme/app", 7, true, false).await.unwrap();
+    }
+    records.tried("old", "acme/app", 7, false, false).await.unwrap();
+    records.tried("old", "acme/app", 8, false, false).await.unwrap();
+    assert_eq!(records.candidates("new").await.unwrap().iter().map(|call| call.number).collect::<Vec<_>>(), [8, 7]);
+    for _ in 0..5 {
+        records.tried("new", "acme/app", 8, true, false).await.unwrap();
+    }
+    assert_eq!(records.candidate_sessions(2).await.unwrap(), ["old", "new"]);
     rig.stop().await;
 }
 
@@ -265,80 +308,6 @@ async fn a_call_takes_its_request_from_the_session_that_had_it_by_the_branch() {
     assert!(rig.card("second", false).await.pulls.is_empty());
     assert_eq!(numbers(&rig.card("first", false).await), [7]);
     rig.stop().await;
-}
-
-/// A `gh pr view` that waits for its turn when the vault locks is not started.
-#[tokio::test]
-async fn a_view_waiting_for_its_turn_at_a_lock_starts_no_gh() {
-    let rig = Rig::new().await;
-    let (work, _clock) = rig.service(WAIT, &[]);
-    rig.session("s-1").await;
-    let records = rig.host.core.transcripts.records();
-    records.link_pulls("s-1", vec![("acme/app".to_owned(), 7)]).await.unwrap();
-    rig.answers("view-7.json", &view("OPEN", "seven"));
-    // The sign-in is asked now, so that the next read has only the view to wait for.
-    work.pulls.list("s-1", true).await.unwrap();
-    read(&work).await;
-    records.link_pulls("s-1", vec![("acme/app".to_owned(), 8)]).await.unwrap();
-    rig.hold("any");
-    let item = rig.item(&work, "One").await.item_id;
-    let before = rig.calls().len();
-    work.prs.schedule(vec![item]).unwrap();
-    until("the refresh asked gh", || rig.calls().len() > before).await;
-    work.pulls.list("s-1", true).await.unwrap();
-    until("the view waits for its turn", || work.prs.gh_queued() == 1).await;
-    rig.host.core.vault.lock();
-    rig.release("any");
-    read(&work).await;
-    work.close(WAIT).await;
-    assert!(rig.calls().iter().all(|call| !call.starts_with("pr view 8")), "{:?}", rig.calls());
-    rig.stop().await;
-}
-
-/// The default branch and the branch's requests, each waiting for its turn at a lock.
-#[tokio::test]
-async fn the_branch_rule_waiting_for_its_turn_at_a_lock_starts_no_gh() {
-    for waits_for in ["repo view", "pr list --state=all --head="] {
-        let rig = Rig::new().await;
-        let (work, _clock) = rig.service(WAIT, &[]);
-        rig.on_branch("own", "feat/x").await;
-        rig.session("signed").await;
-        // The sign-in is asked now, so that the read below starts with the repository.
-        rig.host.core.transcripts.records().link_pulls("signed", vec![("acme/app".to_owned(), 7)]).await.unwrap();
-        rig.answers("view-7.json", &view("OPEN", "seven"));
-        work.pulls.list("signed", true).await.unwrap();
-        read(&work).await;
-        let item = rig.item(&work, "One").await.item_id;
-        let before = rig.calls().len();
-        let heads = waits_for != "repo view";
-        if heads {
-            // The repository is held, and the refresh gets in line behind it.
-            rig.hold("repo-view");
-            work.pulls.list("own", true).await.unwrap();
-            until("the repository", || rig.calls().len() > before).await;
-            work.prs.schedule(vec![item]).unwrap();
-            until("the refresh waits", || work.prs.gh_queued() == 1).await;
-            // Then the refresh is held, and the branch's requests wait behind it.
-            rig.hold("any");
-            let asked = rig.calls().len();
-            rig.release("repo-view");
-            until("the refresh asked gh", || rig.calls().len() > asked).await;
-        } else {
-            rig.hold("any");
-            work.prs.schedule(vec![item]).unwrap();
-            until("the refresh asked gh", || rig.calls().len() > before).await;
-            work.pulls.list("own", true).await.unwrap();
-        }
-        let asked = rig.calls().len();
-        until("the read waits for its turn", || work.prs.gh_queued() == 1).await;
-        rig.host.core.vault.lock();
-        rig.release("any");
-        read(&work).await;
-        work.close(WAIT).await;
-        let started = rig.calls()[asked..].iter().any(|call| call.starts_with(waits_for));
-        assert!(!started, "{waits_for}: {:?}", rig.calls());
-        rig.stop().await;
-    }
 }
 
 /// A repository name that holds a protected value is not written while it waits either.

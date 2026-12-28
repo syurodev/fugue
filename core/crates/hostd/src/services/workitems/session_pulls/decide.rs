@@ -20,6 +20,8 @@ use super::Shared;
 
 /// How far GitHub's clock and this one may be apart.
 const SKEW: Duration = Duration::from_secs(2 * 60);
+/// How long after its call a repository that does not resolve is still waited for.
+const UNRESOLVED_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 /// Whether a request made at `created` was made while the call ran.
 fn made_during(created: Option<SystemTime>, call: &Candidate) -> bool {
@@ -65,7 +67,9 @@ impl Shared {
                     self.gh_failed(failed);
                     self.failed_now(&call.repo, call.number);
                     let unresolved = failed == Failed::NoRepository;
-                    if let Err(err) = self.records().tried(&record.id, &call.repo, call.number, unresolved).await {
+                    let now = self.clock.now();
+                    let old = time_of(&call.ended_at).and_then(|end| end.checked_add(UNRESOLVED_AGE)).is_some_and(|until| now > until);
+                    if let Err(err) = self.records().tried(&record.id, &call.repo, call.number, unresolved, old).await {
                         self.warn("note an ask", err.code());
                     }
                 }
@@ -82,8 +86,8 @@ impl Shared {
         said.unwrap_or(&call.repo).to_owned()
     }
 
-    /// Makes the candidate a link under the name `created`, or forgets it; true when it became one. Another session of the
-    /// worktree that had it by the branch alone no longer does.
+    /// Makes the candidate a link under the name `created`, or forgets it; true when it became one.
+    /// Another session of the worktree that had it by the branch alone no longer does.
     async fn settle(&self, record: &Session, call: &Candidate, created: Option<String>, under: &Snapshot) -> bool {
         if !self.open(under) {
             return false;
