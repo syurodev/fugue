@@ -53,6 +53,7 @@ mod popout;
 mod pull_card;
 mod pull_face;
 mod pull_intent;
+mod pull_shown;
 mod row;
 mod row_diff;
 mod row_markdown;

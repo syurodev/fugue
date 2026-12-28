@@ -29,6 +29,7 @@ slow() {
 slow slow
 case "$1 $2" in
   "auth status")
+    if [ -f "$d/auth-killed" ]; then kill -KILL $$; fi
     if [ "$3" = --active ]; then
       if [ -f "$d/old-gh" ]; then echo 'unknown flag: --json' >&2; exit 1; fi
       if [ -f "$d/auth.json" ]; then /bin/cat "$d/auth.json"
@@ -51,6 +52,7 @@ case "$1 $2" in
         if [ "$fewer" = 100 ]; then fewer=; fi ;;
     esac
     answer="$d/$name.json"
+    case " $* " in *" --author=@me "*) if [ -f "$d/$name-mine.json" ]; then answer="$d/$name-mine.json"; fi ;; esac
     if [ -n "$fewer" ] && [ -f "$d/$name-$fewer.json" ]; then answer="$d/$name-$fewer.json"; fi
     if [ -f "$d/broken" ]; then echo 'ghp_leaked_in_stderr' >&2; exit 1; fi
     if [ -f "$d/endless" ]; then
@@ -60,10 +62,12 @@ case "$1 $2" in
     if [ -f "$answer" ]; then /bin/cat "$answer"; else echo '[]'; fi
     if [ -f "$d/killed" ]; then kill -KILL $$; fi ;;
   "pr view")
+    slow slow-view
     if [ -f "$d/broken" ]; then echo 'ghp_leaked_in_stderr' >&2; exit 1; fi
     if [ -f "$d/view-$3.json" ]; then /bin/cat "$d/view-$3.json"
     else echo 'GraphQL: Could not resolve to a PullRequest' >&2; exit 1; fi ;;
   "repo view")
+    if [ -f "$d/elsewhere" ]; then echo 'none of the git remotes configured for this repository point to a known GitHub host' >&2; exit 1; fi
     if [ -f "$d/broken" ]; then exit 1; fi
     echo '{"defaultBranchRef":{"name":"trunk"}}' ;;
   *) exit 2 ;;

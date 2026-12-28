@@ -91,6 +91,8 @@ pub struct SessionTreeView {
     card: Entity<TeamCard>,
     /// The card of a session's row, under the pointer or from Space (FUG-685).
     pulls: Entity<PullCard>,
+    /// The session whose card opens once its row has scrolled into view.
+    reveal: Option<String>,
 }
 
 impl SessionTreeView {
@@ -113,7 +115,7 @@ impl SessionTreeView {
         .detach();
         let focus = cx.focus_handle();
         let card = cx.new(|cx| TeamCard::rows(store.clone(), window.clone(), focus.clone(), os_window, cx));
-        let pulls = cx.new(|cx| PullCard::new(store.clone(), focus.clone(), os_window, cx));
+        let pulls = cx.new(|cx| PullCard::new(store.clone(), card.clone(), focus.clone(), os_window, cx));
         let mut view = Self {
             store,
             window,
@@ -123,6 +125,7 @@ impl SessionTreeView {
             arrivals: TreeArrivals::default(),
             card,
             pulls,
+            reveal: None,
         };
         view.sync_list(cx);
         view
@@ -165,7 +168,7 @@ impl SessionTreeView {
             return;
         }
         if keystroke.key == "space" {
-            self.open_pull_card(cx);
+            self.open_pull_card(window, cx);
             cx.stop_propagation();
             return;
         }

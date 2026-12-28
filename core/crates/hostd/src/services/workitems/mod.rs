@@ -25,6 +25,7 @@ mod roots;
 mod rpc;
 mod session_pulls;
 mod shown;
+mod sign_in;
 mod topic;
 mod wire;
 
@@ -106,7 +107,9 @@ fn assemble(core: &Core, env: &[(OsString, OsString)], clock: Arc<dyn Clock>, li
     });
     let gh = Arc::new(gh::Gh::new(env, core.accounts.processes().clone(), limits));
     let observer = Arc::new(observer::Observer::start(Arc::clone(&linker)));
-    let pulls = Arc::new(session_pulls::SessionPulls::start(core, Arc::clone(&gh), Arc::clone(&clock), limits.refresh));
+    let signins = Arc::new(sign_in::SignIn::new(Arc::clone(&gh), Arc::clone(&clock)));
+    let pulls =
+        Arc::new(session_pulls::SessionPulls::start(core, Arc::clone(&gh), Arc::clone(&signins), Arc::clone(&clock), limits.refresh));
     WorkItemHost {
         items,
         workspaces: Arc::clone(&core.workspaces),
@@ -114,7 +117,7 @@ fn assemble(core: &Core, env: &[(OsString, OsString)], clock: Arc<dyn Clock>, li
         vault: core.vault.clone(),
         creates: create::Creates::default(),
         tasks: core.work_items.clone(),
-        prs: refresh::Refresher::start(linker, gh, clock, limits.refresh),
+        prs: refresh::Refresher::start(linker, gh, signins, clock, limits.refresh),
         watchers: Arc::new(Watchers { observer: Arc::clone(&observer), pulls: Arc::clone(&pulls) }),
         observer,
         pulls,

@@ -31,6 +31,7 @@ mod listing;
 use super::gh::{Failed, Gh};
 use super::link_rules::{Facts, Linker};
 use super::pr::{PullRequest, Reader};
+use super::sign_in::SignIn;
 use crate::config::LogLevel;
 
 pub(super) const TTL: Duration = Duration::from_secs(60);
@@ -84,7 +85,6 @@ type BranchRead = (SystemTime, Arc<Vec<PullRequest>>);
 #[derive(Default)]
 struct Cache {
     reader: Reader,
-    signed_in_at: Option<SystemTime>,
     busy: HashSet<String>,
     items: HashMap<String, Kept>,
     roots: HashMap<String, Listing>,
@@ -136,6 +136,7 @@ pub(super) struct Scheduled {
 struct Shared {
     linker: Arc<Linker>,
     gh: Arc<Gh>,
+    signins: Arc<SignIn>,
     budget: Duration,
     clock: Arc<dyn Clock>,
     cache: Mutex<Cache>,
@@ -177,8 +178,8 @@ fn requested(ids: Vec<String>) -> Result<Vec<String>, &'static str> {
 impl Refresher {
     /// Starts the task that reads. `clock` says how old what is held is, `budget` how long one
     /// refresh goes on starting `gh`.
-    pub(super) fn start(linker: Arc<Linker>, gh: Arc<Gh>, clock: Arc<dyn Clock>, budget: Duration) -> Self {
-        let shared = Arc::new(Shared { linker, gh, budget, clock, cache: Mutex::default() });
+    pub(super) fn start(linker: Arc<Linker>, gh: Arc<Gh>, signins: Arc<SignIn>, clock: Arc<dyn Clock>, budget: Duration) -> Self {
+        let shared = Arc::new(Shared { linker, gh, signins, budget, clock, cache: Mutex::default() });
         let (queue, mut batches) = mpsc::channel::<Vec<String>>(QUEUED_BATCHES);
         let stop = CancellationToken::new();
         let (reading, stopped) = (Arc::clone(&shared), stop.clone());
@@ -273,7 +274,7 @@ impl Refresher {
     }
 }
 
-fn fresh(at: Option<SystemTime>, now: SystemTime, ttl: Duration) -> bool {
+pub(super) fn fresh(at: Option<SystemTime>, now: SystemTime, ttl: Duration) -> bool {
     // A clock set back makes everything old.
     at.is_some_and(|at| now.duration_since(at).is_ok_and(|age| age < ttl))
 }
@@ -355,14 +356,7 @@ impl Shared {
     }
 
     async fn sign_in(&self, cwd: &str) -> Result<Reader, Failed> {
-        {
-            let cache = held(&self.cache);
-            if fresh(cache.signed_in_at, self.clock.now(), AUTH_TTL) {
-                return Ok(cache.reader);
-            }
-        }
-        let signed_in = self.gh.signed_in(cwd.as_ref()).await?;
-        let reader = if signed_in { Reader::Ok } else { Reader::GhLoggedOut };
+        let reader = self.signins.check(cwd.as_ref()).await?;
         let cache = &mut *held(&self.cache);
         // Signing out hides the requests of every item, and signing in shows them again.
         if (cache.reader == Reader::Ok) != (reader == Reader::Ok) {
@@ -370,7 +364,7 @@ impl Shared {
             cache.flipped = holding.map(|(item_id, _)| item_id.clone()).collect();
             cache.untold.extend(cache.flipped.iter().cloned());
         }
-        (cache.reader, cache.signed_in_at) = (reader, Some(self.clock.now()));
+        cache.reader = reader;
         Ok(reader)
     }
 

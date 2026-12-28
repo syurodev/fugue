@@ -50,6 +50,7 @@ pub(crate) use batch::{Prepared, Unstored};
 pub(crate) use mask::{Masker, Protected};
 pub(crate) use plan::Plan;
 pub(crate) use read::routes;
+pub(crate) use shell::Shell;
 
 /// The most delta publishers that run at once.
 const PUBLISHERS: usize = 1024;

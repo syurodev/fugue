@@ -151,9 +151,9 @@ func runContractCase(t *testing.T, kind string, c *contractCase) []observation {
 		dropSealedRows(served, after, c.sealed...)
 		h.record("stored sessions", c.stored(t, h.dataDir))
 	}
-	h.record(stepCaseRows, rowChanges(t, served, after))
+	h.record(stepCaseRows, comparedChanges(kind, rowChanges(t, served, after)))
 	// Recorded last, so that what the case showed numbers the incarnation.
-	h.record(stepStartupRows, rowChanges(t, seeded, served))
+	h.record(stepStartupRows, comparedChanges(kind, rowChanges(t, seeded, served)))
 	return h.seen
 }
 

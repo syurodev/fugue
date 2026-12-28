@@ -11,8 +11,11 @@
 //! Callers: `mod` and `rpc` of the work items.
 
 mod link;
+mod queue;
 mod read;
 
+use std::collections::HashSet;
+use std::sync::atomic::AtomicI64;
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -21,30 +24,32 @@ use std::time::Duration;
 use fugue_platform::clock::Clock;
 use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::pulls::v1 as pb;
-use fugue_proto::generated::fugue::vendors::v1::SessionPullState;
 use fugue_rpc::RpcResult;
 use fugue_transcript::{Content, Item, Kind, Metadata};
-use fugue_vault::{State, Vault};
+use fugue_vault::{Snapshot, State, Vault};
 use fugue_vendorstore::VendorStore;
-use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::created::{tail, INPUT_BYTES, TOOLS};
 use super::gh::Gh;
 use super::pr::Reader;
+use super::sign_in::SignIn;
 use crate::config::LogLevel;
 use crate::errors::rpc_error;
 use crate::log::HostLogger;
 use crate::services::transcript::Transcripts;
-use crate::services::vendor::{released_through, VendorSessions};
+use crate::services::vendor::{pull_state_wire, released_through, VendorSessions};
 use crate::services::workspace::WorkspaceHost;
 use crate::services::Core;
+use queue::Queue;
 
 /// The calls that wait to be looked at: each holds at most its command and the end of its output.
 const QUEUED_CALLS: usize = 64;
-/// The sessions that wait for `gh`.
-const QUEUED_READS: usize = 64;
+/// The sessions that wait for `gh`; one is in line once, and the entry is its id.
+const QUEUED_READS: usize = 256;
+/// The most sessions remembered as not looked at in full.
+const MISSED: usize = 1024;
 const MAX_SESSION_ID_BYTES: usize = 128;
 
 /// A finished shell call that may have created a request.
@@ -55,6 +60,64 @@ struct Call {
     output: String,
 }
 
+/// The sessions of which a call was not looked at: the pass takes them up at the next unlock.
+#[derive(Default)]
+struct Missed {
+    sessions: HashSet<String>,
+    /// There were more than are remembered: no session is then taken as watched.
+    overflowed: bool,
+}
+
+/// What waits and what is held in memory. The vault's lock guard empties it, so it holds no
+/// [`Vault`].
+struct Waiting {
+    calls: Queue<Call>,
+    reads: Queue<String>,
+    cache: Mutex<read::Cache>,
+    missed: Mutex<Missed>,
+    /// Calls taken into the queue and calls done with.
+    #[cfg(test)]
+    taken: AtomicUsize,
+    #[cfg(test)]
+    looked: AtomicUsize,
+}
+
+impl Waiting {
+    fn new() -> Self {
+        Self {
+            calls: Queue::new(QUEUED_CALLS),
+            reads: Queue::new(QUEUED_READS),
+            cache: Mutex::default(),
+            missed: Mutex::default(),
+            #[cfg(test)]
+            taken: AtomicUsize::new(0),
+            #[cfg(test)]
+            looked: AtomicUsize::new(0),
+        }
+    }
+
+    fn miss(&self, session: &str) {
+        let mut missed = held(&self.missed);
+        if missed.sessions.len() < MISSED {
+            missed.sessions.insert(session.to_owned());
+        } else {
+            missed.overflowed |= !missed.sessions.contains(session);
+        }
+    }
+
+    /// Drops every queued call, its command and output with it, what waits for `gh`, and the
+    /// titles.
+    fn wipe(&self) {
+        for call in self.calls.clear() {
+            self.miss(&call.session);
+            #[cfg(test)]
+            self.looked.fetch_add(1, Ordering::AcqRel);
+        }
+        let reads = self.reads.clear();
+        held(&self.cache).wipe(&reads);
+    }
+}
+
 struct Shared {
     transcripts: Arc<Transcripts>,
     vault: Vault,
@@ -62,11 +125,13 @@ struct Shared {
     vendors: Arc<VendorSessions>,
     logger: Arc<HostLogger>,
     gh: Arc<Gh>,
+    signins: Arc<SignIn>,
     clock: Arc<dyn Clock>,
     /// How long one read of a session goes on starting `gh`.
     budget: Duration,
-    cache: Mutex<read::Cache>,
-    reads: Mutex<Option<mpsc::Sender<String>>>,
+    waiting: Arc<Waiting>,
+    /// The newest session there was at the start: those after it are watched as they run.
+    horizon: AtomicI64,
 }
 
 fn held<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -78,6 +143,12 @@ impl Shared {
         self.transcripts.records()
     }
 
+    /// Whether the vault stayed unlocked since `under` was taken: what was read, masked or asked
+    /// before a lock is not used after it.
+    fn open(&self, under: &Snapshot) -> bool {
+        under.state == State::Unlocked && self.vault.snapshot() == *under
+    }
+
     fn warn(&self, what: &str, code: Code) {
         self.logger.log(LogLevel::Warn, &format!("session pull requests: {what}: {code}"));
     }
@@ -85,21 +156,22 @@ impl Shared {
 
 pub(super) struct SessionPulls {
     shared: Arc<Shared>,
-    calls: Mutex<Option<mpsc::Sender<Call>>>,
     stop: CancellationToken,
     /// Looks at the calls; ends once the queue is closed and empty.
     linker: Mutex<Option<JoinHandle<()>>>,
     /// The reads and the pass over stored sessions: both end at once on `stop`.
     others: Mutex<Vec<JoinHandle<()>>>,
-    #[cfg(test)]
-    taken: AtomicUsize,
-    #[cfg(test)]
-    looked: Arc<AtomicUsize>,
 }
 
 impl SessionPulls {
-    pub(super) fn start(core: &Core, gh: Arc<Gh>, clock: Arc<dyn Clock>, budget: Duration) -> Self {
-        let (reads, queued_reads) = mpsc::channel(QUEUED_READS);
+    pub(super) fn start(core: &Core, gh: Arc<Gh>, signins: Arc<SignIn>, clock: Arc<dyn Clock>, budget: Duration) -> Self {
+        let waiting = Arc::new(Waiting::new());
+        let guarded = Arc::clone(&waiting);
+        core.vault.register_lock_guard(move |snapshot| {
+            if snapshot.state != State::Unlocked {
+                guarded.wipe();
+            }
+        });
         let shared = Arc::new(Shared {
             transcripts: Arc::clone(&core.transcripts),
             vault: core.vault.clone(),
@@ -107,40 +179,26 @@ impl SessionPulls {
             vendors: Arc::clone(&core.vendors),
             logger: Arc::clone(&core.logger),
             gh,
+            signins,
             clock,
             budget,
-            cache: Mutex::default(),
-            reads: Mutex::new(Some(reads)),
+            waiting,
+            horizon: AtomicI64::new(i64::MAX),
         });
-        let (calls, mut queued) = mpsc::channel::<Call>(QUEUED_CALLS);
-        #[cfg(test)]
-        let looked = Arc::new(AtomicUsize::new(0));
-        #[cfg(test)]
-        let counted = Arc::clone(&looked);
         let linking = Arc::clone(&shared);
         let linker = tokio::spawn(async move {
-            while let Some(call) = queued.recv().await {
+            while let Some(call) = linking.waiting.calls.pop().await {
                 linking.call(call).await;
                 #[cfg(test)]
-                counted.fetch_add(1, Ordering::AcqRel);
+                linking.waiting.looked.fetch_add(1, Ordering::AcqRel);
             }
         });
         let stop = CancellationToken::new();
         let (reading, stopped) = (Arc::clone(&shared), stop.clone());
-        let reader = tokio::spawn(async move { stopped.run_until_cancelled(reading.reads(queued_reads)).await.unwrap_or_default() });
+        let reader = tokio::spawn(async move { stopped.run_until_cancelled(reading.reads()).await.unwrap_or_default() });
         let (passing, stopped) = (Arc::clone(&shared), stop.clone());
         let pass = tokio::spawn(async move { stopped.run_until_cancelled(passing.pass()).await.unwrap_or_default() });
-        Self {
-            shared,
-            calls: Mutex::new(Some(calls)),
-            stop,
-            linker: Mutex::new(Some(linker)),
-            others: Mutex::new(vec![reader, pass]),
-            #[cfg(test)]
-            taken: AtomicUsize::new(0),
-            #[cfg(test)]
-            looked,
-        }
+        Self { shared, stop, linker: Mutex::new(Some(linker)), others: Mutex::new(vec![reader, pass]) }
     }
 
     /// Runs on the path that stores a session's events: it only copies what may hold a new
@@ -157,13 +215,23 @@ impl SessionPulls {
         if call.input.len() > INPUT_BYTES || !call.input.contains("gh") || !output.contains("https://github.com/") {
             return;
         }
-        let Some(calls) = held(&self.calls).clone() else { return };
+        let shared = &self.shared;
+        let under = shared.vault.snapshot();
+        if under.state != State::Unlocked {
+            return shared.waiting.miss(session);
+        }
         let call = Call { session: session.to_owned(), tool: meta.tool_name.clone(), input: call.input.clone(), output: output.to_owned() };
-        if calls.try_send(call).is_ok() {
+        #[cfg(test)]
+        shared.waiting.taken.fetch_add(1, Ordering::AcqRel);
+        if let Err(call) = shared.waiting.calls.push(call) {
+            shared.logger.log(LogLevel::Warn, "session pull requests: the queue is full; a call is looked at after the next unlock");
+            shared.waiting.miss(&call.session);
             #[cfg(test)]
-            self.taken.fetch_add(1, Ordering::AcqRel);
-        } else {
-            self.shared.logger.log(LogLevel::Warn, "session pull requests: the queue is full; a call is not looked at");
+            shared.waiting.looked.fetch_add(1, Ordering::AcqRel);
+        }
+        // A lock between the look at the vault and the push emptied the queue before it.
+        if !shared.open(&under) {
+            shared.waiting.wipe();
         }
     }
 
@@ -193,39 +261,36 @@ impl SessionPulls {
                 title: released_through(&shared.vault, mask.as_ref(), &title).await,
                 repo: pull.repo.clone(),
                 number: u32::try_from(pull.number).unwrap_or_default(),
-                state: state_wire(&pull.state).into(),
+                state: pull_state_wire(&pull.state).into(),
                 additions: u32::try_from(pull.additions).unwrap_or_default(),
                 deletions: u32::try_from(pull.deletions).unwrap_or_default(),
                 ..Default::default()
             });
         }
         // A lock while this was made empties what the mask let through.
-        if shared.vault.snapshot() != before {
+        if !shared.open(&before) {
             return Ok(locked);
         }
         if refresh && shared.gh.found() && shared.due(&record, &pulls) {
-            shared.schedule(session);
+            shared.schedule(session, true);
         }
-        let reader = if shared.gh.found() { held(&shared.cache).reader() } else { Reader::GhMissing };
-        Ok(pb::ListSessionPullsResponse {
-            pulls: shown,
-            reader_hint: reader.hint().to_owned(),
-            reading: held(&shared.cache).busy(session),
-            ..Default::default()
-        })
+        let reader = if shared.gh.found() { shared.signins.reader() } else { Reader::GhMissing };
+        Ok(pb::ListSessionPullsResponse { pulls: shown, reader_hint: reader.hint().to_owned(), ..Default::default() })
     }
 
     /// Takes no more calls and finishes those that wait, for at most `deadline`; a read and the
     /// pass end at once. What `gh` still runs is for [`Gh::close`].
     pub(super) async fn close(&self, deadline: Duration) {
         self.stop.cancel();
-        drop(held(&self.calls).take());
-        drop(held(&self.shared.reads).take());
+        self.shared.waiting.calls.close();
         let linker = held(&self.linker).take();
         if let Some(mut linker) = linker {
             if tokio::time::timeout(deadline, &mut linker).await.is_err() {
                 linker.abort();
                 self.shared.logger.log(LogLevel::Warn, "session pull requests: the queue was not finished in time");
+            } else {
+                // What ran since the start was watched, so the next start does not read it again.
+                self.shared.mark_watched().await;
             }
         }
         let others: Vec<_> = held(&self.others).drain(..).collect();
@@ -239,16 +304,7 @@ impl SessionPulls {
     /// Whether every call taken was looked at and nothing waits for `gh`.
     #[cfg(test)]
     pub(super) fn idle(&self) -> bool {
-        self.looked.load(Ordering::Acquire) == self.taken.load(Ordering::Acquire) && held(&self.shared.cache).idle()
-    }
-}
-
-fn state_wire(state: &str) -> SessionPullState {
-    match state {
-        "open" => SessionPullState::SESSION_PULL_STATE_OPEN,
-        "draft" => SessionPullState::SESSION_PULL_STATE_DRAFT,
-        "merged" => SessionPullState::SESSION_PULL_STATE_MERGED,
-        "closed" => SessionPullState::SESSION_PULL_STATE_CLOSED,
-        _ => SessionPullState::SESSION_PULL_STATE_UNSPECIFIED,
+        let waiting = &self.shared.waiting;
+        waiting.looked.load(Ordering::Acquire) == waiting.taken.load(Ordering::Acquire) && held(&waiting.cache).idle()
     }
 }

@@ -96,6 +96,55 @@ fn what_is_read_is_bounded() {
     assert_eq!(bash("gh pr create", &early), []);
     let late = format!("{}{URL}\n", "x\n".repeat(OUTPUT_BYTES));
     assert_eq!(bash("gh pr create", &late), seven());
-    assert_eq!(creations(&"$(".repeat(100_000), 0), 0);
-    assert_eq!(creations("gh pr create", DEPTH + 1), 0);
+    assert_eq!(read(&"$(".repeat(100_000), 0).creations, 0);
+    assert_eq!(read("gh pr create", DEPTH + 1).creations, 0);
+}
+
+/// The create may have failed here, and the address be of a request that was only looked at.
+#[test]
+fn an_address_that_something_else_may_have_printed_is_not_linked() {
+    let exists = format!("a pull request for branch \"x\" into branch \"main\" already exists:\n{URL}\n{URL}\n");
+    let commands = [
+        "gh pr create --fill || gh pr view --json url -q .url",
+        "gh pr create --fill 2>/dev/null || gh pr view --json url -q .url",
+        "gh pr create --fill | tail -3; cat CHANGELOG.md",
+        "gh pr create --fill 2>&1 | tail -3\ncat CHANGELOG.md",
+        "gh pr view --json url -q .url || gh pr create --fill",
+        "gh pr create --fill; gh pr view --json url -q .url",
+        "url=$(gh pr create) || url=$(gh pr view --json url -q .url); echo \"$url\"",
+        "bash -lc 'gh pr create --fill || cat notes.md'",
+        "(gh pr create)\ncat CHANGELOG.md",
+        "gh pr view 7 --json url -q .url && gh pr create > /dev/null",
+        "gh pr create >out.txt; true",
+    ];
+    for command in commands {
+        assert_eq!(bash(command, URL), [], "{command}");
+    }
+    assert_eq!(bash("gh pr create --fill; gh pr view --json url -q .url", &exists), []);
+    assert_eq!(bash("gh pr create --fill 2>&1", &exists), [], "named as there already, wherever else it stands");
+}
+
+#[test]
+fn what_only_filters_or_cannot_print_an_address_does_not_hide_the_creation() {
+    let commands = [
+        "gh pr create --fill | tail -3",
+        "gh pr create --fill 2>&1 | tail -n 3 | grep github",
+        "gh pr create --fill 2>/dev/null; echo done",
+        "gh pr create --fill || true",
+        "set -e\ngit add -A\ngit commit -m x\ngit push\ngh pr create --fill",
+        "gh pr create --fill &&\n  echo ok",
+        "x=$((1<<4))\ngh pr create --body \"$((x))\"",
+        "((x<<=2))\ngh pr create",
+        "printf %s $'it\\'s fine'; gh pr create",
+    ];
+    for command in commands {
+        assert_eq!(bash(command, URL), seven(), "{command}");
+    }
+}
+
+#[test]
+fn quoting_and_arithmetic_are_not_read_as_commands_or_documents() {
+    assert_eq!(bash("echo $'it\\'s; gh pr create'", URL), []);
+    assert_eq!(bash("echo $((1<<4))\necho 'gh pr create'", URL), []);
+    assert_eq!(bash("echo $((1<<4))\ngh pr create", URL), seven());
 }

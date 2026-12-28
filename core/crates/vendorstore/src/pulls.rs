@@ -12,7 +12,7 @@ use fugue_storage::rusqlite::{params, TransactionBehavior};
 use crate::error::{invalid, sql};
 use crate::store::VendorStore;
 
-/// The most pull requests one session keeps; what comes after them is not taken.
+/// The most pull requests one session keeps: the last linked ones.
 pub const MAX_SESSION_PULLS: usize = 32;
 
 /// One pull request of a session.
@@ -42,24 +42,25 @@ impl VendorStore {
         self.run(move |conn, context| {
             let failed = sql("link the pull requests");
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(&failed)?;
-            let count = "SELECT COUNT(*) FROM vendor_session_pulls WHERE session_id=?";
-            let mut held: usize = tx.query_row(count, [&session], |row| row.get::<_, i64>(0)).map_err(&failed)? as usize;
             let now = context.now();
             let mut added = 0;
-            for (repo, number) in pulls {
-                if held >= MAX_SESSION_PULLS {
-                    break;
-                }
-                let new = tx
+            let skip = pulls.len().saturating_sub(MAX_SESSION_PULLS);
+            for (repo, number) in pulls.into_iter().skip(skip) {
+                added += tx
                     .execute(
                         "INSERT INTO vendor_session_pulls(session_id,repo,number,linked_at) VALUES (?1,?2,?3,?4)
                          ON CONFLICT DO NOTHING",
                         params![session, repo, number, now],
                     )
                     .map_err(&failed)?;
-                held += new;
-                added += new;
             }
+            // The oldest make room. Those of one call have one time, so the row tells them apart.
+            tx.execute(
+                "DELETE FROM vendor_session_pulls WHERE rowid IN (SELECT rowid FROM vendor_session_pulls
+                 WHERE session_id=?1 ORDER BY linked_at DESC, rowid DESC LIMIT -1 OFFSET ?2)",
+                params![session, MAX_SESSION_PULLS as i64],
+            )
+            .map_err(&failed)?;
             tx.commit().map_err(&failed)?;
             Ok(added)
         })
@@ -127,6 +128,31 @@ impl VendorStore {
                 )
                 .map_err(sql("record the pull request"))?;
             Ok(changed > 0)
+        })
+        .await
+    }
+
+    /// What tells the sessions there are now from those made later.
+    pub async fn session_horizon(&self) -> Result<i64, Error> {
+        self.run(move |conn, _| {
+            conn.query_row("SELECT IFNULL(MAX(rowid),0) FROM vendor_sessions", [], |row| row.get(0)).map_err(sql("find the newest session"))
+        })
+        .await
+    }
+
+    /// Marks every session made after `horizon` as looked through, but for those of `except`.
+    pub async fn mark_scanned_above(&self, horizon: i64, except: Vec<String>) -> Result<(), Error> {
+        self.run(move |conn, context| {
+            let mut statement = conn
+                .prepare_cached(
+                    "INSERT INTO vendor_session_pull_scans(session_id,scanned_at)
+                     SELECT session_id,?2 FROM vendor_sessions WHERE rowid>?1
+                     AND session_id NOT IN (SELECT value FROM json_each(?3))
+                     ON CONFLICT DO NOTHING",
+                )
+                .map_err(sql("mark the sessions looked through"))?;
+            let except = serde_json::to_string(&except).unwrap_or_else(|_| "[]".to_owned());
+            statement.execute(params![horizon, context.now(), except]).map(drop).map_err(sql("mark the sessions looked through"))
         })
         .await
     }

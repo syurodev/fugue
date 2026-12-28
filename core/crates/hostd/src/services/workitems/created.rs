@@ -1,8 +1,13 @@
 //! Which pull requests a finished shell call created (FUG-685). The command and its output are
 //! untrusted text: only a script that itself runs `gh pr create` counts, and of its output only a
-//! whole line that is the address of a request on github.com.
+//! whole line that is the address of a request on github.com. Where an address could have come
+//! from something else in the script, nothing is linked: missing one is better than a wrong one.
 //!
 //! Callers: `session_pulls` and `gh::session`.
+
+mod shell;
+
+use shell::read;
 
 /// The tools whose calls are read: Claude's shell and Codex's.
 pub(super) const TOOLS: [&str; 2] = ["Bash", "commandExecution"];
@@ -12,9 +17,6 @@ pub(super) const INPUT_BYTES: usize = 64 * 1024;
 pub(super) const OUTPUT_BYTES: usize = 64 * 1024;
 /// The deepest a script inside a script is read.
 const DEPTH: usize = 3;
-/// The deepest a substitution inside a substitution is followed.
-const LEVELS: usize = 32;
-const MAX_WORDS: usize = 64;
 const MAX_OWNER_BYTES: usize = 39;
 const MAX_NAME_BYTES: usize = 100;
 const ADDRESS: &str = "https://github.com/";
@@ -63,204 +65,40 @@ fn script(tool: &str, input: &str) -> Option<String> {
     }
 }
 
-/// The pull requests the call created, in the order printed. None when the output names more
-/// addresses than the script creates: which are its own cannot be told then.
+/// The pull requests the call created, in the order printed. None when which are its own cannot
+/// be told: the output names more addresses than the script creates, or the script may have ended
+/// well without creating and also runs what could print an address.
 pub(super) fn created(tool: &str, input: &str, output: &str) -> Vec<(String, i64)> {
     if !TOOLS.contains(&tool) {
         return Vec::new();
     }
-    let creations = script(tool, input).map_or(0, |script| creations(&script, 0));
-    if creations == 0 {
+    let Some(tally) = script(tool, input).map(|script| read(&script, 0)) else { return Vec::new() };
+    if tally.creations == 0 || tally.unsure && tally.loose {
         return Vec::new();
     }
-    let mut found: Vec<(String, i64)> = Vec::new();
+    let (mut found, mut there) = (Vec::new(), Vec::new());
     let mut before = "";
     for line in tail(output).lines().map(str::trim_end) {
-        // What `gh` says of a request that was there already.
-        if let Some(named) = address(line).filter(|_| !before.ends_with("already exists:")) {
-            if !found.contains(&named) {
+        if let Some(named) = address(line) {
+            // What `gh` says of a request that was there already: it counts nowhere in the output.
+            if before.ends_with("already exists:") {
+                there.push(named);
+            } else if !found.contains(&named) {
                 found.push(named);
             }
         }
         if !line.is_empty() {
             before = line;
         }
-        if found.len() > creations {
+        if found.len() > tally.creations + there.len() {
             return Vec::new();
         }
     }
+    found.retain(|named| !there.contains(named));
+    if found.len() > tally.creations {
+        return Vec::new();
+    }
     found
-}
-
-/// One level of the script: the words of the command being read, and whether a double quote of
-/// this level is open.
-#[derive(Default)]
-struct Frame {
-    words: Vec<String>,
-    word: Option<String>,
-    quoted: bool,
-    backtick: bool,
-    parens: usize,
-}
-
-impl Frame {
-    fn push(&mut self, c: char) {
-        self.word.get_or_insert_default().push(c);
-    }
-
-    fn end_word(&mut self) {
-        if let Some(word) = self.word.take() {
-            if self.words.len() < MAX_WORDS {
-                self.words.push(word);
-            }
-        }
-    }
-
-    fn end_command(&mut self, depth: usize) -> usize {
-        self.end_word();
-        runs(&std::mem::take(&mut self.words), depth)
-    }
-}
-
-/// How many pull requests one command, as its words, creates; a shell's script is read in turn.
-fn runs(words: &[String], depth: usize) -> usize {
-    let assignment = |word: &str| {
-        word.split_once('=').is_some_and(|(name, _)| !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
-    };
-    let prefix = ["then", "do", "else", "elif", "if", "while", "until", "!", "{", "time", "env", "command", "exec", "nohup", "timeout"];
-    let mut rest = words.iter().map(String::as_str).skip_while(|word| {
-        // The last is the time given to `timeout`.
-        assignment(word) || prefix.contains(word) || word.trim_end_matches(['s', 'm']).parse::<u32>().is_ok()
-    });
-    let Some(program) = rest.next() else { return 0 };
-    match program.rsplit('/').next().unwrap_or_default() {
-        "bash" | "sh" | "zsh" | "dash" => {
-            let mut flags = rest.skip_while(|word| !(word.starts_with('-') && !word.starts_with("--") && word.contains('c')));
-            flags.next();
-            flags.next().map_or(0, |script| creations(script, depth + 1))
-        }
-        "gh" => {
-            let args: Vec<&str> = rest.collect();
-            let mut named = Vec::new();
-            let mut words = args.iter();
-            while let Some(word) = words.next() {
-                match *word {
-                    "-R" | "--repo" => drop(words.next()),
-                    flag if flag.starts_with('-') => {}
-                    other => named.push(other),
-                }
-                if named.len() == 2 {
-                    break;
-                }
-            }
-            let dry = args.iter().any(|arg| ["--help", "-h", "--dry-run", "--web", "-w"].contains(arg));
-            usize::from(matches!(named[..], ["pr", "create" | "new"]) && !dry)
-        }
-        _ => 0,
-    }
-}
-
-type Chars<'a> = std::iter::Peekable<std::str::Chars<'a>>;
-
-/// The delimiter of the here-document whose `<<` was just read.
-fn delimiter(chars: &mut Chars<'_>) -> String {
-    let _ = chars.next_if_eq(&'-');
-    while chars.next_if(|c| *c == ' ' || *c == '\t').is_some() {}
-    let mut word = String::new();
-    while let Some(c) = chars.next_if(|c| !c.is_whitespace() && !";&|()<>".contains(*c)) {
-        if !"'\"\\".contains(c) {
-            word.push(c);
-        }
-    }
-    word
-}
-
-/// Reads past the lines of a here-document, up to the line that is its delimiter.
-fn skip_document(chars: &mut Chars<'_>, delimiter: &str) {
-    while chars.peek().is_some() {
-        let line: String = chars.by_ref().take_while(|c| *c != '\n').collect();
-        if line.trim_start_matches('\t').trim_end() == delimiter {
-            break;
-        }
-    }
-}
-
-/// How many commands of `script` run `gh pr create`. A small reading of the shell: quotes,
-/// substitutions, comments and here-documents, so that a text which only says the words does not
-/// count.
-pub(super) fn creations(script: &str, depth: usize) -> usize {
-    if depth > DEPTH {
-        return 0;
-    }
-    let mut found = 0;
-    let mut frames = vec![Frame::default()];
-    let mut here: Vec<String> = Vec::new();
-    let mut chars = script.chars().peekable();
-    while let Some(c) = chars.next() {
-        let levels = frames.len();
-        let Some(frame) = frames.last_mut() else { break };
-        match c {
-            '\\' => {
-                if let Some(next) = chars.next().filter(|next| *next != '\n') {
-                    frame.push(next);
-                }
-            }
-            '$' if chars.next_if_eq(&'(').is_some() => {
-                if levels >= LEVELS {
-                    return found;
-                }
-                frames.push(Frame::default());
-            }
-            // A back quote opens a level and the next one closes it.
-            '`' if frame.backtick => {
-                found += frame.end_command(depth);
-                frames.pop();
-            }
-            '`' => {
-                if levels >= LEVELS {
-                    return found;
-                }
-                frames.push(Frame { backtick: true, ..Frame::default() });
-            }
-            '"' => {
-                frame.quoted = !frame.quoted;
-                frame.word.get_or_insert_default();
-            }
-            _ if frame.quoted => frame.push(c),
-            '\'' => {
-                frame.word.get_or_insert_default();
-                chars.by_ref().take_while(|next| *next != '\'').for_each(|next| frame.push(next));
-            }
-            '#' if frame.word.is_none() => while chars.next_if(|next| *next != '\n').is_some() {},
-            '<' if chars.next_if_eq(&'<').is_some() => {
-                if chars.next_if_eq(&'<').is_none() {
-                    here.push(delimiter(&mut chars));
-                }
-            }
-            ' ' | '\t' | '\r' => frame.end_word(),
-            '(' => {
-                found += frame.end_command(depth);
-                frame.parens += 1;
-            }
-            ')' => {
-                found += frame.end_command(depth);
-                if frame.parens > 0 {
-                    frame.parens -= 1;
-                } else if levels > 1 && !frame.backtick {
-                    frames.pop();
-                }
-            }
-            ';' | '&' | '|' => found += frame.end_command(depth),
-            '\n' => {
-                found += frame.end_command(depth);
-                for delimiter in here.drain(..) {
-                    skip_document(&mut chars, &delimiter);
-                }
-            }
-            other => frame.push(other),
-        }
-    }
-    found + frames.iter_mut().map(|frame| frame.end_command(depth)).sum::<usize>()
 }
 
 #[cfg(test)]

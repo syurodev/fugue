@@ -12,13 +12,13 @@ use tokio::time::Instant;
 
 use super::super::created::address;
 use super::super::pr::{time_of, valid_branch};
-use super::{Failed, Gh};
+use super::{failure, Failed, Gh};
 
 const MAX_TITLE_BYTES: usize = 1024;
 /// The most requests of one branch that are read.
 const HEADS: usize = 10;
 const VIEW_FIELDS: &str = "--json=title,state,isDraft,additions,deletions";
-const HEAD_FIELDS: &str = "--json=url,title,state,isDraft,additions,deletions,isCrossRepository,createdAt";
+const HEAD_FIELDS: &str = "--json=url,title,state,isDraft,additions,deletions,isCrossRepository,createdAt,headRefName";
 
 /// What `gh` says of one request. No `Debug`: the title is not for a log.
 pub(in super::super) struct Seen {
@@ -29,7 +29,7 @@ pub(in super::super) struct Seen {
     pub(in super::super) deletions: i64,
 }
 
-/// A request whose head is a branch.
+/// A request of the signed-in user whose head is a branch.
 pub(in super::super) struct Head {
     pub(in super::super) repo: String,
     pub(in super::super) number: i64,
@@ -54,6 +54,7 @@ struct Said {
     #[serde(default)]
     is_cross_repository: bool,
     created_at: Option<String>,
+    head_ref_name: Option<String>,
 }
 
 /// `None` for a state that is none of the four: it is then a failed read, never "closed".
@@ -80,7 +81,7 @@ impl Gh {
         let ran = self.run(root, args, Some(until)).await?;
         match ran.code {
             0 => Ok(ran.stdout),
-            _ => Err(Failed::Unavailable),
+            _ => Err(failure(&ran.stderr)),
         }
     }
 
@@ -96,16 +97,21 @@ impl Gh {
         serde_json::from_slice(&stdout).ok().and_then(|mut said| seen(&mut said)).ok_or(Failed::Malformed)
     }
 
-    /// The requests on github.com whose head is named `branch`.
+    /// The requests on github.com that the signed-in user opened and whose head is named `branch`.
     pub(in super::super) async fn heads(&self, root: &Path, branch: &str, until: Instant) -> Result<Vec<Head>, Failed> {
         if !valid_branch(branch) {
             return Err(Failed::Unavailable);
         }
         let head = format!("--head={branch}").into();
-        let args = ["pr".into(), "list".into(), "--state=all".into(), head, format!("--limit={HEADS}").into(), HEAD_FIELDS.into()];
+        let limit = format!("--limit={HEADS}").into();
+        let args = ["pr".into(), "list".into(), "--state=all".into(), head, limit, "--author=@me".into(), HEAD_FIELDS.into()];
         let stdout = self.answered(root, &args, until).await?;
         let listed: Vec<Said> = serde_json::from_slice(&stdout).map_err(|_| Failed::Malformed)?;
         let read = listed.into_iter().take(HEADS).filter_map(|mut said| {
+            // With an author, `gh` searches, and a search does not promise the whole name.
+            if said.head_ref_name.as_deref() != Some(branch) {
+                return None;
+            }
             let (repo, number) = address(said.url.as_deref()?)?;
             let created_at = said.created_at.as_deref().and_then(time_of);
             let seen = seen(&mut said)?;

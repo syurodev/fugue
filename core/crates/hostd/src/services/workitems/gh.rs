@@ -177,6 +177,22 @@ fn judge(stdout: &[u8], host: Option<&str>) -> Option<Result<bool, Failed>> {
     }
 }
 
+/// What a `gh` that ended with a failure in a repository means.
+fn failure(stderr: &[u8]) -> Failed {
+    let said = String::from_utf8_lossy(stderr).to_lowercase();
+    let elsewhere = [
+        "not a git repository",
+        "none of the git remotes configured for this repository point to a known github host",
+        "no git remotes",
+        "could not determine base repository",
+    ];
+    if elsewhere.iter().any(|reason| said.contains(reason)) {
+        Failed::NotGitHub
+    } else {
+        Failed::Unavailable
+    }
+}
+
 pub(super) struct Gh {
     binary: Option<PathBuf>,
     env: Env,
@@ -316,14 +332,7 @@ impl Gh {
         args.push(FIELDS.into());
         let ran = self.run(root, &args, Some(until)).await?;
         if ran.code != 0 {
-            let said = String::from_utf8_lossy(&ran.stderr).to_lowercase();
-            let elsewhere = [
-                "not a git repository",
-                "none of the git remotes configured for this repository point to a known github host",
-                "no git remotes",
-                "could not determine base repository",
-            ];
-            return Err(if elsewhere.iter().any(|reason| said.contains(reason)) { Failed::NotGitHub } else { Failed::Unavailable });
+            return Err(failure(&ran.stderr));
         }
         parse_list(&ran.stdout).ok_or(Failed::Malformed)
     }

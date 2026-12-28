@@ -737,9 +737,17 @@ the Go host's answer in this shape, and only that, before it compares.
 
 Pull requests of a session (FUG-685) are served by the Rust host alone: `fugue.pulls.v1.SessionPullService`, a package
 of its own so that the frozen Go host does not register it, and `SessionRow.pull_count` and `pull_state`, which the Go
-host leaves empty. A session's requests are those it created (`gh pr create` in a tool call that succeeded, or a request
-whose head is the session's own branch, made after the session). Not detected: one created through another tool, and the
-several of one command that creates in a loop.
+host leaves empty. A session's requests are those it created: by `gh pr create` in a tool call that succeeded, or, for a
+session with a linked worktree of its own on a branch that is not the default one, a request of the signed-in `gh` user
+whose head is that branch, in the same repository, opened after the session. The first rule runs as a call is stored and
+once over the calls stored before; the second only when the session's card is opened. Where the printed address could
+have come from something else in the script, nothing is linked. Not detected: one created through another tool, the
+several of one command that creates in a loop, and one the branch rule would give a session without a worktree.
+
+The Rust host also writes two tables the Go host has by migration and leaves empty, `vendor_session_pulls` and
+`vendor_session_pull_scans`. The mark of a session looked through has a wall-clock time and appears at an unlock or at the
+end of the host, so the contract tests leave out the rows the Rust host adds to these two tables, and nothing else
+(`comparedChanges` in `cmd/fugue/contract_rust_rows_test.go`).
 
 Not served yet: the idle detach. The Go host detaches idle team sessions only (`teams.idle_detach_seconds`, roles `team_manager` and `member`); a lone
 session stays ready. The Rust host detaches none: that belongs to the port of Teams.

@@ -101,8 +101,10 @@ Session slot (none when the active slot is something else).
 - A session's row marks the pull requests it created (FUG-685): an icon in the state's colour, with a count above one.
   Resting on a session's row, or Space on it in the tree, opens its card beside the sidebar, so no row is covered: the
   full title, the pull requests (Enter or a click opens one, at an address built from its repository and number) and the
-  branch and folder. Arrows move in it, Escape and left give the keyboard back to the tree. The store asks
-  `ListSessionPulls` only while a card is open (`fugue-store/src/pulls_model.rs`), so an idle window makes no call.
+  branch and folder, on one line cut in the middle with the whole of it in a tooltip. Escape closes it however it opened;
+  a card the pointer opened takes no keyboard. From the keyboard, arrows move in it, left closes, and the keyboard goes
+  back to where it was. No such card opens while the team's card is up. The store asks `ListSessionPulls` only while a
+  card is open (`fugue-store/src/pulls_model.rs`), so an idle window makes no call.
 - Every shown session is pinned in the sidebar's tree reads, which keeps a closed shown session listed. A typed filter
   hides rows whatever is pinned, so the store remembers the last title and workspace name of each shown session (at most
   6) and a slot header uses them while its row is hidden. A shown session the host stops listing (deleted or archived)

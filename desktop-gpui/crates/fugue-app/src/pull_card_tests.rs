@@ -97,3 +97,30 @@ fn a_hidden_sidebar_takes_its_card_along(cx: &mut TestAppContext) {
     settle(cx);
     assert_eq!(carded(&store, cx), None);
 }
+
+#[gpui::test]
+fn escape_closes_a_card_the_pointer_opened_and_leaves_the_keyboard_where_it_was(cx: &mut TestAppContext) {
+    let (frame, store, cx) = open(cx);
+    cx.simulate_mouse_move(gpui::point(gpui::px(178.0), gpui::px(222.0)), None, gpui::Modifiers::default());
+    settle(cx);
+    assert!(carded(&store, cx).is_some(), "the pointer rests on a row");
+    assert!(tree_focused(&frame, cx), "and takes no keyboard");
+    keys("escape", cx);
+    assert_eq!(carded(&store, cx), None);
+    assert!(tree_focused(&frame, cx));
+}
+
+#[gpui::test]
+fn space_on_a_row_scrolled_out_of_view_opens_its_card_once_it_is_shown(cx: &mut TestAppContext) {
+    let (_, store, cx) = open(cx);
+    cx.simulate_resize(gpui::size(gpui::px(900.0), gpui::px(360.0)));
+    settle(cx);
+    cx.simulate_event(gpui::ScrollEvent {
+        position: gpui::point(gpui::px(100.0), gpui::px(220.0)),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(-2000.0))),
+        ..Default::default()
+    });
+    settle(cx);
+    keys("space", cx);
+    assert_eq!(carded(&store, cx).as_deref(), Some(sample_data::ACTIVE_SESSION_ID));
+}

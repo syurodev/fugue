@@ -17,20 +17,30 @@ pub(crate) struct ShellCall {
     pub(crate) output: String,
 }
 
+/// What reading a tool call gave.
+pub(crate) enum Shell {
+    Call(ShellCall),
+    /// The vault is locked.
+    Locked,
+    /// What is stored of it does not decode.
+    Broken(Error),
+}
+
 impl Transcripts {
-    /// The tool call `item_id` of `session`; `Ok(None)` while the vault is locked. An item that
-    /// holds no content of a tool call is an empty one.
-    pub(crate) async fn shell_call(&self, session: &str, item_id: &str) -> Result<Option<ShellCall>, Error> {
+    /// The tool call `item_id` of `session`. An item that holds no content of a tool call is an
+    /// empty one; `Err` is the store's.
+    pub(crate) async fn shell_call(&self, session: &str, item_id: &str) -> Result<Shell, Error> {
         let (item, data) = match self.store.read_item(session, item_id).await {
             Ok(found) => found,
-            Err(err) if locked_meanwhile(&err) => return Ok(None),
+            Err(err) if locked_meanwhile(&err) => return Ok(Shell::Locked),
             Err(err) => return Err(err),
         };
-        let decoded = match &data {
-            Some(data) => content::decode(Kind::ToolCall, data.reveal())?,
+        let decoded = match data.as_ref().map(|data| content::decode(Kind::ToolCall, data.reveal())) {
+            Some(Ok(decoded)) => decoded,
+            Some(Err(err)) => return Ok(Shell::Broken(err)),
             None => None,
         };
-        Ok(Some(match decoded {
+        Ok(Shell::Call(match decoded {
             Some(Content::ToolCall(call)) => ShellCall { tool: item.metadata.tool, input: call.input, output: call.output },
             _ => ShellCall::default(),
         }))

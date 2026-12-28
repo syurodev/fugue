@@ -6,31 +6,40 @@ use std::time::Duration;
 use fugue_proto::generated::fugue::pulls::v1 as pb;
 use fugue_proto::generated::fugue::secrets::v1 as secretspb;
 use fugue_proto::generated::fugue::vendors::v1::{ListSessionTreeRequest, SessionPullState};
-use fugue_vendorstore::Session;
+use fugue_vendorstore::{Event as StoreEvent, Session};
 
 use super::observer::tool;
 use super::{Rig, WAIT};
 use crate::services::served::until;
 use crate::services::workitems::WorkItemHost;
 
-const AUTH: &str = "auth status --active";
-const VIEW_7: &str = "pr view 7 --repo=github.com/acme/app";
-const CREATE: &str = r#"{"command":"git push && gh pr create --fill"}"#;
-const URL_7: &str = "https://github.com/acme/app/pull/7\n";
+pub(super) const AUTH: &str = "auth status --active";
+pub(super) const VIEW_7: &str = "pr view 7 --repo=github.com/acme/app";
+pub(super) const CREATE: &str = r#"{"command":"git push && gh pr create --fill"}"#;
+pub(super) const URL_7: &str = "https://github.com/acme/app/pull/7\n";
 
-fn view(state: &str, title: &str) -> String {
+pub(super) fn view(state: &str, title: &str) -> String {
     format!(r#"{{"state":"{state}","title":"{title}","isDraft":false,"additions":119,"deletions":75}}"#)
 }
 
-fn head(number: u32, created: &str, cross: bool) -> String {
+pub(super) fn head(number: u32, created: &str, cross: bool) -> String {
+    head_of("feat/x", number, created, cross)
+}
+
+pub(super) fn head_of(branch: &str, number: u32, created: &str, cross: bool) -> String {
     format!(
         r#"{{"url":"https://github.com/acme/app/pull/{number}","state":"OPEN","title":"head {number}","isDraft":true,
-"isCrossRepository":{cross},"createdAt":"{created}"}}"#
+"isCrossRepository":{cross},"createdAt":"{created}","headRefName":"{branch}"}}"#
     )
 }
 
 impl Rig {
-    async fn on_branch(&self, id: &str, branch: &str) {
+    /// A session on `branch` in a linked worktree of its own.
+    pub(super) async fn on_branch(&self, id: &str, branch: &str) {
+        self.on_checkout(id, branch, "/elsewhere/worktree").await;
+    }
+
+    pub(super) async fn on_checkout(&self, id: &str, branch: &str, worktree: &str) {
         let records = self.host.core.transcripts.records();
         let stored = Session {
             id: id.to_owned(),
@@ -41,18 +50,22 @@ impl Rig {
             workspace_id: self.workspace.clone(),
             workspace_root: "app".to_owned(),
             branch: branch.to_owned(),
+            worktree_path: worktree.to_owned(),
             ..Session::default()
         };
         records.create_session(stored).await.unwrap();
+        let turn = StoreEvent { turn_id: "t".to_owned(), ..StoreEvent::new("VendorTurnStarted") };
+        let at = records.snapshot(id).await.unwrap().last_sequence;
+        records.append(id, at, turn).await.unwrap();
     }
 
     /// Commits a shell call and waits for what the host does about it.
-    async fn ran(&self, session: &str, id: &str, status: &str, input: &str, output: &str) {
+    pub(super) async fn ran(&self, session: &str, id: &str, status: &str, input: &str, output: &str) {
         self.commit(tool(session, id, ("Bash", status), input, output)).await;
         read(&self.host.work_items).await;
     }
 
-    async fn card(&self, session: &str, refresh: bool) -> pb::ListSessionPullsResponse {
+    pub(super) async fn card(&self, session: &str, refresh: bool) -> pb::ListSessionPullsResponse {
         let request = pb::ListSessionPullsRequest { session_id: session.to_owned(), refresh, ..Default::default() };
         self.app.list_session_pulls(request).await.unwrap()
     }
@@ -71,11 +84,11 @@ impl Rig {
     }
 }
 
-async fn read(work: &WorkItemHost) {
+pub(super) async fn read(work: &WorkItemHost) {
     until("the pull requests", || work.pulls.idle()).await;
 }
 
-fn numbers(card: &pb::ListSessionPullsResponse) -> Vec<u32> {
+pub(super) fn numbers(card: &pb::ListSessionPullsResponse) -> Vec<u32> {
     card.pulls.iter().map(|pull| pull.number).collect()
 }
 
@@ -98,7 +111,7 @@ async fn a_created_request_is_linked_read_once_and_shown_on_the_row() {
     let pull = &card.pulls[0];
     assert_eq!((numbers(&card), pull.repo.as_str(), pull.title.as_str()), (vec![7], "acme/app", "feat: the thing"));
     assert_eq!((pull.state.as_known(), pull.additions, pull.deletions), (Some(SessionPullState::SESSION_PULL_STATE_MERGED), 119, 75));
-    assert_eq!((card.reading, card.reader_hint.as_str()), (false, ""));
+    assert_eq!(card.reader_hint, "");
     let merged = SessionPullState::SESSION_PULL_STATE_MERGED;
     let none = SessionPullState::SESSION_PULL_STATE_UNSPECIFIED;
     assert_eq!(rig.rows().await, [("s-1".to_owned(), 1, merged), ("s-2".to_owned(), 0, none)]);
@@ -174,7 +187,7 @@ async fn a_branch_gives_the_requests_opened_since_the_session_and_the_default_br
     let rig = Rig::new().await;
     let heads = [head(11, "2099-01-01T00:00:00Z", false), head(12, "2001-01-01T00:00:00Z", false), head(13, "2099-01-01T00:00:00Z", true)];
     rig.answers("head-feat_x.json", &format!("[{}]", heads.join(",")));
-    rig.answers("head-trunk.json", &format!("[{}]", head(20, "2099-01-01T00:00:00Z", false)));
+    rig.answers("head-trunk.json", &format!("[{}]", head_of("trunk", 20, "2099-01-01T00:00:00Z", false)));
     rig.answers("view-11.json", &view("OPEN", "later"));
     rig.on_branch("own", "feat/x").await;
     rig.on_branch("default", "trunk").await;
@@ -183,7 +196,7 @@ async fn a_branch_gives_the_requests_opened_since_the_session_and_the_default_br
         read(&rig.host.work_items).await;
     }
     let card = rig.card("own", false).await;
-    assert_eq!(numbers(&card), [11]);
+    assert_eq!(numbers(&card), [11], "not the one of before the session, though its branch has this name, nor a fork's");
     assert_eq!(card.pulls[0].title, "head 11");
     assert!(rig.card("default", false).await.pulls.is_empty());
     let listed = rig.calls().iter().filter(|call| call.starts_with("pr list")).count();
@@ -205,12 +218,7 @@ async fn sessions_stored_before_are_looked_through_once() {
     rig.answers("view-7.json", &view("OPEN", "seven"));
     rig.answers("view-3.json", &view("MERGED", "three"));
     let (work, _clock) = rig.service(WAIT, &[]);
-    let passed = async {
-        while !records.unscanned_sessions(1).await.unwrap().is_empty() {
-            tokio::task::yield_now().await;
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(10), passed).await.unwrap();
+    until_scanned(&rig).await;
     read(&work).await;
     let card = work.pulls.list("old", false).await.unwrap();
     assert_eq!(numbers(&card), [7, 3], "the last made first");
@@ -235,9 +243,33 @@ async fn a_protected_value_is_masked_in_a_title_and_keeps_a_repository_from_bein
     rig.answers("view-7.json", &view("OPEN", &format!("rm \\u001b\\u0007{secret}")));
     rig.ran("s-1", "a", "succeeded", CREATE, &format!("https://github.com/acme/{secret}/pull/1\n")).await;
     rig.ran("s-1", "b", "succeeded", CREATE, URL_7).await;
+    let records = rig.host.core.transcripts.records();
+    let stored = records.session_pulls("s-1").await.unwrap();
+    assert_eq!(stored.iter().map(|pull| pull.repo.as_str()).collect::<Vec<_>>(), ["acme/app"], "the value is not written");
+
+    // The branch rule, the same.
+    let later = "2099-01-01T00:00:00Z";
+    let hidden = head(1, later, false).replace("acme/app", &format!("acme/{secret}"));
+    rig.answers("head-feat_x.json", &format!("[{},{}]", hidden, head(9, later, false)));
+    rig.on_branch("own", "feat/x").await;
+    rig.card("own", true).await;
+    read(&rig.host.work_items).await;
+    let stored = records.session_pulls("own").await.unwrap();
+    assert_eq!(stored.iter().map(|pull| pull.repo.as_str()).collect::<Vec<_>>(), ["acme/app"], "the value is not written");
+
     let card = rig.card("s-1", false).await;
     assert_eq!(numbers(&card), [7]);
     let title = &card.pulls[0].title;
     assert!(title.starts_with("rm ") && !title.contains(secret) && !title.chars().any(char::is_control), "{title:?}");
     rig.stop().await;
+}
+
+pub(super) async fn until_scanned(rig: &Rig) {
+    let records = rig.host.core.transcripts.records();
+    let passed = async {
+        while !records.unscanned_sessions(1).await.unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), passed).await.unwrap();
 }

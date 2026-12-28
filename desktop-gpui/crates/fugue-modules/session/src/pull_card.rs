@@ -1,26 +1,30 @@
 //! The card of a sidebar row (FUG-685): the session's title, the pull requests it created and where it runs. It opens
 //! beside the sidebar, so it covers no row, under the pointer after a short delay or from the keyboard with Space, and
-//! it fades and slides both ways. Under reduced motion it only fades.
+//! it fades and slides both ways. Under reduced motion it only fades. There is none while the team's card is up.
 //!
-//! Keyboard (while the card has it): up and down move between the pull requests, Enter and Space open one, Escape and
-//! left close and give the focus back to the tree.
+//! Escape closes it however it opened. Opened by the pointer it takes no keyboard, so what was being typed into goes
+//! on taking it. While the card has the keyboard (Space, or a press inside it): up and down move between the pull
+//! requests, Enter and Space open one, left closes; closing gives the keyboard back to where it was.
 
 use std::time::Duration;
 
 use fugue_store::{PullRequest, RowKind, SessionStore, TreeRow};
 use gpui::prelude::*;
 use gpui::{
-    anchored, deferred, div, point, App, Bounds, Context, Empty, Entity, FocusHandle, KeyDownEvent, Pixels, ScrollHandle, Task, Window,
+    accesskit::Role, anchored, deferred, div, point, App, Bounds, Context, Empty, Entity, FocusHandle, KeyDownEvent, Pixels, ScrollHandle,
+    SharedString, Subscription, Task, Window,
 };
+use gpui_component::tooltip::Tooltip;
 use gpui_component::v_flex;
 use ui_kit::{
     ease_in_out, panel_row, panel_shadow, px, scrollbar_for, Morph, Opening, Tokens, PANEL_PAD, RADIUS_PANEL, TEXT_BODY, TEXT_CAPTION,
 };
 
-use crate::card_shell::{DismissCard, KEY_CONTEXT};
 use crate::links::open_public;
 use crate::pull_face;
 use crate::pull_intent::{Intent, Step};
+use crate::pull_shown::{middle_cut, Shown};
+use crate::team_card::TeamCard;
 use crate::tree_row::place_line;
 
 /// The pointer rests this long on a row before its card opens: long enough that moving down the list opens nothing.
@@ -34,6 +38,8 @@ const ENTRY_H: f32 = 46.0;
 /// From the row's right edge past the sidebar's padding.
 const GAP: f32 = 16.0;
 const EDGE: f32 = 8.0;
+/// The characters of the branch and folder line that fit the card on one line.
+const PLACE_CHARS: usize = 40;
 /// Room inside the scrolling list for a focus ring.
 const RING: f32 = 3.0;
 /// How far the card slides out from the sidebar as it appears.
@@ -51,8 +57,15 @@ fn session_of(store: &SessionStore, id: &str) -> Option<TreeRow> {
 
 pub(crate) struct PullCard {
     store: Entity<SessionStore>,
-    /// The tree takes the keyboard back.
+    /// The tree takes the keyboard back when there is nowhere it came from.
     tree_focus: FocusHandle,
+    /// Where the keyboard was when the card opened.
+    before: Option<FocusHandle>,
+    team: Entity<TeamCard>,
+    /// Takes Escape while the card is open.
+    escape: Option<Subscription>,
+    /// What the card says about pull requests.
+    said: Shown,
     intent: Intent,
     /// The session shown and where its row is; kept while the card closes.
     shown: Option<(TreeRow, Bounds<Pixels>)>,
@@ -69,7 +82,13 @@ pub(crate) struct PullCard {
 }
 
 impl PullCard {
-    pub(crate) fn new(store: Entity<SessionStore>, tree_focus: FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(
+        store: Entity<SessionStore>,
+        team: Entity<TeamCard>,
+        tree_focus: FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.observe_in(&store, window, |this, store, window, cx| {
             let Some((row, _)) = &mut this.shown else { return };
             // A row the tree no longer holds takes its card down at once.
@@ -94,6 +113,10 @@ impl PullCard {
         Self {
             store,
             tree_focus,
+            before: None,
+            team,
+            escape: None,
+            said: Shown::default(),
             intent: Intent::default(),
             shown: None,
             open: false,
@@ -131,7 +154,7 @@ impl PullCard {
             this.update_in(cx, |this, window, cx| match show {
                 Some(session) => {
                     let at = this.waiting;
-                    this.show(&session, at, cx);
+                    this.show(&session, at, window, cx);
                 }
                 None => this.close(window, cx),
             })
@@ -139,8 +162,25 @@ impl PullCard {
         }));
     }
 
-    fn show(&mut self, session: &str, at: Option<Bounds<Pixels>>, cx: &mut Context<Self>) {
-        let (Some(at), Some(row)) = (at, session_of(self.store.read(cx), session)) else { return };
+    fn show(&mut self, session: &str, at: Option<Bounds<Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
+        let store = self.store.read(cx);
+        if store.is_live() && store.vault_blocks(cx) || self.team.read(cx).is_open() {
+            return;
+        }
+        let (Some(at), Some(row)) = (at, session_of(store, session)) else { return };
+        if !self.focus.contains_focused(window, cx) {
+            self.before = window.focused(cx);
+        }
+        self.said = Shown::default();
+        let (card, here) = (cx.weak_entity(), window.window_handle());
+        self.escape = Some(cx.intercept_keystrokes(move |event, window, cx| {
+            if event.keystroke.key != "escape" || event.keystroke.modifiers.modified() || window.window_handle() != here {
+                return;
+            }
+            if card.update(cx, |card, cx| card.close(window, cx)).is_ok() {
+                cx.stop_propagation();
+            }
+        }));
         self.shown = Some((row, at));
         self.open = true;
         self.intent.opened(session);
@@ -150,13 +190,13 @@ impl PullCard {
     }
 
     /// Space on a row of the tree: the card opens with the keyboard in it.
-    pub(crate) fn open_by_key(&mut self, session: &str, at: Option<Bounds<Pixels>>, cx: &mut Context<Self>) {
+    pub(crate) fn open_by_key(&mut self, session: &str, at: Option<Bounds<Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
         self.timer = None;
-        self.show(session, at, cx);
+        self.show(session, at, window, cx);
         self.focus_next = self.open;
     }
 
-    /// Closes with the animation. A keyboard that was in the card goes back to the tree.
+    /// Closes with the animation. A keyboard that was in the card goes back to where it was.
     pub(crate) fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.timer = None;
         self.intent.closed();
@@ -164,8 +204,10 @@ impl PullCard {
             return;
         }
         self.focus_next = false;
+        self.escape = None;
+        let before = self.before.take();
         if self.focus.contains_focused(window, cx) {
-            window.focus(&self.tree_focus, cx);
+            window.focus(before.as_ref().unwrap_or(&self.tree_focus), cx);
         }
         self.store.update(cx, |store, _| store.close_pulls());
         cx.notify();
@@ -184,6 +226,8 @@ impl PullCard {
         if std::mem::take(&mut self.open) {
             self.store.update(cx, |store, _| store.close_pulls());
         }
+        self.escape = None;
+        self.before = None;
         self.shown = None;
         self.morph = Morph::lasting(Opening::SURFACE);
         cx.notify();
@@ -248,10 +292,8 @@ impl PullCard {
 
     /// What the card says under the title: the entries, or why there are none.
     fn body(&mut self, row: &TreeRow, window: &mut Window, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
-        let store = self.store.read(cx);
-        let open = store.pulls().current().filter(|open| open.session_id == row.session_id);
-        let answer = open.and_then(|open| open.answer.clone());
-        let failed = open.is_some_and(|open| open.failed);
+        self.said.follow(self.open, &row.session_id, self.store.read(cx).pulls().current());
+        let (answer, failed) = (self.said.answer.clone(), self.said.failed);
         let quiet = |text: String, cx: &App| {
             let muted = Tokens::of(cx).fg_muted;
             div().px_2().text_size(px(TEXT_CAPTION)).text_color(muted).child(text).into_any_element()
@@ -295,8 +337,22 @@ impl Render for PullCard {
         let slide = if cx.reduce_motion() { 0.0 } else { SLIDE * (1.0 - shown) };
         let left = at.right() + px(GAP - slide);
         let width = px(WIDTH).min(window.viewport_size().width - at.right() - px(GAP + EDGE));
-        let title = div().px_2().py_1().text_size(px(TEXT_BODY)).line_clamp(3).child(row.title.clone());
-        let place = place_line(&row).map(|place| div().px_2().py_1().text_size(px(TEXT_CAPTION)).text_color(t.fg_muted).child(place));
+        // Whole: the row cuts it, and the store bounds its length.
+        let title = div().px_2().py_1().text_size(px(TEXT_BODY)).child(row.title.clone());
+        let place = place_line(&row).map(|place| {
+            let full = SharedString::from(place.clone());
+            div()
+                .id("pull-place")
+                .role(Role::Label)
+                .aria_label(full.clone())
+                .px_2()
+                .py_1()
+                .truncate()
+                .text_size(px(TEXT_CAPTION))
+                .text_color(t.fg_muted)
+                .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
+                .child(middle_cut(&place, PLACE_CHARS))
+        });
         let card = v_flex()
             .id("pull-card")
             .w(width)
@@ -308,8 +364,6 @@ impl Render for PullCard {
             .opacity(shown)
             .occlude()
             .track_focus(&self.focus)
-            .key_context(KEY_CONTEXT)
-            .on_action(cx.listener(|this, _: &DismissCard, window, cx| this.close(window, cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.on_key(event, window, cx)))
             .on_hover(cx.listener(|this, over: &bool, window, cx| {
                 let step = if *over { this.intent.enter_card() } else { this.intent.leave_card() };

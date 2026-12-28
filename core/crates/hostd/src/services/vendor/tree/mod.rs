@@ -7,6 +7,8 @@
 mod build;
 mod rows;
 
+pub(crate) use rows::pull_state_wire;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 

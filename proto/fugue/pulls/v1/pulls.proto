@@ -43,6 +43,5 @@ message ListSessionPullsResponse {
   string reader_hint = 2;
   // vault_locked is set when nothing is shown because the vault is locked.
   bool vault_locked = 3;
-  // reading is set while `gh` is being asked about this session.
-  bool reading = 4;
+  reserved 4;
 }

@@ -62,8 +62,6 @@ pub struct SessionPulls {
     /// What the user can do when `gh` cannot be used; empty when it can.
     pub reader_hint: String,
     pub vault_locked: bool,
-    /// `gh` is being asked; an event says when it has answered.
-    pub reading: bool,
 }
 
 impl From<ListSessionPullsResponse> for SessionPulls {
@@ -76,7 +74,7 @@ impl From<ListSessionPullsResponse> for SessionPulls {
             additions: p.additions,
             deletions: p.deletions,
         });
-        Self { pulls: pulls.collect(), reader_hint: r.reader_hint, vault_locked: r.vault_locked, reading: r.reading }
+        Self { pulls: pulls.collect(), reader_hint: r.reader_hint, vault_locked: r.vault_locked }
     }
 }
 

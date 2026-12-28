@@ -26,9 +26,11 @@ async fn a_session_keeps_each_request_once_up_to_the_cap_the_last_linked_first()
     assert_eq!(vendor.link_pulls("s", vec![link(2), link(3)]).await.unwrap(), 1);
     assert_eq!(numbers(&fixture, "s").await, [3, 2, 1]);
     let many: Vec<_> = (10..80).map(link).collect();
-    assert_eq!(vendor.link_pulls("s", many).await.unwrap(), MAX_SESSION_PULLS - 3);
-    assert_eq!(vendor.session_pulls("s").await.unwrap().len(), MAX_SESSION_PULLS);
-    assert_eq!(vendor.link_pulls("s", vec![link(500)]).await.unwrap(), 0);
+    assert_eq!(vendor.link_pulls("s", many).await.unwrap(), MAX_SESSION_PULLS);
+    assert_eq!(numbers(&fixture, "s").await, (48..80).rev().collect::<Vec<_>>(), "the newest are kept");
+    assert_eq!(vendor.link_pulls("s", vec![link(500)]).await.unwrap(), 1);
+    let held = numbers(&fixture, "s").await;
+    assert_eq!((held.len(), held[0], held.contains(&48)), (MAX_SESSION_PULLS, 500, false), "the oldest made room");
     assert!(vendor.link_pulls("none", vec![link(1)]).await.is_err(), "no such session");
     fixture.shutdown().await;
 }
@@ -90,5 +92,12 @@ async fn a_session_is_looked_through_once_and_only_its_finished_shell_calls_are_
     vendor.mark_scanned("s").await.unwrap();
     vendor.mark_scanned("s").await.unwrap();
     assert!(vendor.unscanned_sessions(10).await.unwrap().is_empty());
+
+    let horizon = vendor.session_horizon().await.unwrap();
+    for later in ["watched", "missed"] {
+        fixture.session(later).await;
+    }
+    vendor.mark_scanned_above(horizon, vec!["missed".to_owned()]).await.unwrap();
+    assert_eq!(vendor.unscanned_sessions(10).await.unwrap(), ["missed"]);
     fixture.shutdown().await;
 }

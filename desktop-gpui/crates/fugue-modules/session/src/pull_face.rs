@@ -3,7 +3,7 @@
 
 use fugue_store::{PullRequest, PullState};
 use gpui::prelude::*;
-use gpui::{div, App, FontWeight, Hsla, SharedString};
+use gpui::{accesskit::Role, div, App, FontWeight, Hsla, SharedString};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{lucide, px, Tokens, ICON_SM, TEXT_BODY, TEXT_CAPTION};
@@ -53,6 +53,8 @@ pub(crate) fn mark(key: &str, count: u32, state: PullState, cx: &App) -> Option<
     Some(
         h_flex()
             .id(SharedString::from(format!("pulls:{key}")))
+            // Without a role the label is not in the accessibility tree.
+            .role(Role::Image)
             .aria_label(SharedString::from(label))
             .flex_shrink_0()
             .items_center()

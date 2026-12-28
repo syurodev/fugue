@@ -1,40 +1,59 @@
 //! Which requests a session created: from each call as it is committed, and once from the calls
 //! stored before. The rules are in `created`.
 
+use std::collections::HashSet;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
 use fugue_vault::State;
 
 use super::super::created::{created, TOOLS};
-use super::{Call, Shared};
+use super::{held, Call, Shared};
+use crate::services::transcript::Shell;
 
 /// The sessions of one page of the pass.
 const SESSIONS: usize = 50;
 /// The calls of one page, and the most of one session that the pass reads, the newest first.
 const PAGE: usize = 100;
 const MAX_CALLS: usize = 2000;
+/// The pass rests this long after each session and each [`RUN`] calls, so that the one thread of
+/// the store serves the others.
+const PACE: Duration = Duration::from_millis(50);
+const RUN: usize = 25;
+/// So many sessions that could not be read, one after the other, end the pass: the store is then
+/// taken to be broken.
+const FAILURES: usize = 5;
 
 impl Shared {
     pub(super) async fn call(&self, call: Call) {
         let found = created(&call.tool, &call.input, &call.output);
-        self.link(&call.session, found).await;
+        if !self.link(&call.session, found).await {
+            self.waiting.miss(&call.session);
+        }
     }
 
-    /// Records that `session` created `found`; a new one is read and told of. False when the
-    /// store did not take them.
+    /// Records that `session` created `found`; a new one is read and told of. False when they
+    /// were not written: the vault is locked, or the store did not take them.
     async fn link(&self, session: &str, mut found: Vec<(String, i64)>) -> bool {
         if found.is_empty() {
             return true;
         }
+        let under = self.vault.snapshot();
         let mask = self.transcripts.mask();
-        if mask.ready().await.is_err() {
+        if under.state != State::Unlocked || mask.ready().await.is_err() {
             return false;
         }
         // A name the masker would change holds a protected value, and is not written.
         found.retain(|(repo, _)| mask.redact(repo) == repo.as_str());
+        // A lock while it looked leaves the mask without values.
+        if !self.open(&under) {
+            return false;
+        }
         match self.records().link_pulls(session, found).await {
             Ok(0) => true,
             Ok(_) => {
                 self.vendors.pulls_changed(session);
-                self.schedule(session);
+                self.schedule(session, false);
                 true
             }
             Err(err) => {
@@ -47,6 +66,10 @@ impl Shared {
     /// Looks through the sessions stored before, each once, whenever the vault is unlocked.
     pub(super) async fn pass(&self) {
         let mut changes = self.vault.observe();
+        match self.records().session_horizon().await {
+            Ok(horizon) => self.horizon.store(horizon, Ordering::Release),
+            Err(err) => self.warn("find the newest session", err.code()),
+        }
         loop {
             if self.vault.snapshot().state == State::Unlocked {
                 self.look_through().await;
@@ -57,23 +80,68 @@ impl Shared {
         }
     }
 
-    /// Stops at the first failure: the sessions not marked are taken up at the next unlock.
+    /// Marks the sessions started after this host as looked through, but for those of which a
+    /// call was missed.
+    pub(super) async fn mark_watched(&self) {
+        let missed = {
+            let missed = held(&self.waiting.missed);
+            if missed.overflowed {
+                return;
+            }
+            missed.sessions.iter().cloned().collect()
+        };
+        if let Err(err) = self.records().mark_scanned_above(self.horizon.load(Ordering::Acquire), missed).await {
+            self.warn("mark the watched sessions", err.code());
+        }
+    }
+
+    /// A session that cannot be read is left unmarked for the next unlock, and the pass goes on.
     async fn look_through(&self) {
+        self.mark_watched().await;
+        let missed: Vec<String> = held(&self.waiting.missed).sessions.iter().cloned().collect();
+        for session in missed {
+            if self.scan(&session).await {
+                held(&self.waiting.missed).sessions.remove(&session);
+            }
+        }
+        let (mut skipped, mut failures) = (HashSet::new(), 0);
         loop {
-            let sessions = match self.records().unscanned_sessions(SESSIONS).await {
+            let mut sessions = match self.records().unscanned_sessions(SESSIONS + skipped.len()).await {
                 Ok(sessions) => sessions,
                 Err(err) => return self.warn("list the sessions", err.code()),
             };
+            sessions.retain(|session| !skipped.contains(session));
             if sessions.is_empty() {
                 return;
             }
             for session in sessions {
-                if !self.look(&session).await {
-                    return;
+                if self.scan(&session).await {
+                    failures = 0;
+                } else {
+                    failures += 1;
+                    skipped.insert(session);
+                    if failures >= FAILURES || self.vault.snapshot().state != State::Unlocked {
+                        return;
+                    }
                 }
-                if let Err(err) = self.records().mark_scanned(&session).await {
-                    return self.warn("mark a session", err.code());
-                }
+            }
+        }
+    }
+
+    /// Looks at one session and marks it. False when it was not read to its end.
+    async fn scan(&self, session: &str) -> bool {
+        // Not ahead of what `gh` has waiting, so that no session's read is turned away.
+        self.waiting.reads.room().await;
+        let looked = self.look(session).await;
+        tokio::time::sleep(PACE).await;
+        if !looked {
+            return false;
+        }
+        match self.records().mark_scanned(session).await {
+            Ok(()) => true,
+            Err(err) => {
+                self.warn("mark a session", err.code());
+                false
             }
         }
     }
@@ -91,14 +159,22 @@ impl Shared {
                 }
             };
             let Some(&(_, last)) = calls.last() else { break };
-            (before, read) = (last, read + calls.len());
+            before = last;
             for (item, _) in calls {
+                read += 1;
+                if read % RUN == 0 {
+                    tokio::time::sleep(PACE).await;
+                }
                 match self.transcripts.shell_call(session, &item).await {
-                    Ok(Some(call)) => found.push(created(&call.tool, &call.input, &call.output)),
+                    Ok(Shell::Call(call)) => found.push(created(&call.tool, &call.input, &call.output)),
                     // Locked meanwhile.
-                    Ok(None) => return false,
-                    // One broken item does not hold the others back.
-                    Err(err) => self.warn("read a call", err.code()),
+                    Ok(Shell::Locked) => return false,
+                    // One item that does not decode does not hold the others back.
+                    Ok(Shell::Broken(err)) => self.warn("decode a call", err.code()),
+                    Err(err) => {
+                        self.warn("read a call", err.code());
+                        return false;
+                    }
                 }
             }
         }
