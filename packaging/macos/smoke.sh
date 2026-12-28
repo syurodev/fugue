@@ -32,8 +32,9 @@ alive() {
 cleanup() {
     status=$?
     if [ $status -ne 0 ]; then
-        echo "--- host logs" && cat "$data"/logs/host-*.log 2>/dev/null
-        echo "--- crash reports" && ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null
+        # Nothing here may end the trap: what follows restores the machine.
+        echo "--- host logs" && cat "$data"/logs/host-*.log 2>/dev/null || true
+        echo "--- crash reports" && ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null || true
     fi
     local pid
     for pid in "$client" "$host"; do

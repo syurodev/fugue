@@ -67,6 +67,12 @@ build_programs() {
     done
 }
 
+# licence_files <directory>: the licence files a crate ships, in any case of
+# letters (some ship a lowercase `license`).
+licence_files() {
+    find "$1" -maxdepth 1 -type f \( -iname 'licen[sc]e*' -o -iname 'copying*' -o -iname 'notice*' \) | LC_ALL=C sort
+}
+
 # write_licences <file>: every third-party crate of the two workspaces for this
 # target with the licence files it ships, then the licences of the bundled fonts.
 write_licences() {
@@ -80,8 +86,7 @@ write_licences() {
             | [.name, .version, (.license // "see file"), (.repository // "-"), .manifest_path] | @tsv' |
             while IFS=$'\t' read -r name version licence repository manifest; do
                 printf '\n==== %s %s (%s) %s\n' "$name" "$version" "$licence" "$repository"
-                for file in "${manifest%/*}"/LICEN[SC]E* "${manifest%/*}"/COPYING* "${manifest%/*}"/NOTICE*; do
-                    [ -f "$file" ] || continue
+                licence_files "${manifest%/*}" | while IFS= read -r file; do
                     printf -- '-- %s\n' "${file##*/}"
                     cat "$file"
                     echo

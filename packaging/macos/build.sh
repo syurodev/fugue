@@ -33,7 +33,7 @@ write_licences "$app/Contents/Resources/THIRD-PARTY-LICENSES.txt"
 write_version "$version" "$app/Contents/Resources/VERSION"
 install -m 644 "$root/LICENSE" "$app/Contents/Resources/LICENSE"
 install -m 644 "$root/brand/app-icon/fugue.icns" "$app/Contents/Resources/fugue.icns"
-sed -e "s/@VERSION@/$version/g" -e "s/@MACOS_MIN@/$macos_min/g" "$here/Info.plist" >"$app/Contents/Info.plist"
+sed -e "s/@VERSION@/$(bundle_version "$version")/g" -e "s/@MACOS_MIN@/$macos_min/g" "$here/Info.plist" >"$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 
 # Ad hoc: there is no Developer ID. No hardened runtime (that is for

@@ -263,3 +263,27 @@ func TestReleaseIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// FUG-694: a crate's lowercase `license` is its notice too, and Info.plist takes
+// three numbers only.
+func TestPackageLicenceFilesAndBundleVersion(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for _, name := range []string{"license", "LICENCE-MIT", "Copying", "notice.txt", "README.md"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, code := execIn(t.Context(), t, "..", nil, "bash", "-c", `. packaging/common.sh && licence_files "$1"`, "_", dir)
+	want := dir + "/Copying\n" + dir + "/LICENCE-MIT\n" + dir + "/license\n" + dir + "/notice.txt\n"
+	if code != 0 || out != want {
+		t.Errorf("licence_files: exit %d, %q, want %q", code, out, want)
+	}
+	out, code = execIn(t.Context(), t, "..", nil, "bash", "-c", `. packaging/macos/common.sh && bundle_version 0.0.1-beta.13`)
+	if code != 0 || out != "0.0.1\n" {
+		t.Errorf("bundle_version: exit %d, %q", code, out)
+	}
+	if !strings.Contains(readRepoFile(t, "packaging/macos/build.sh"), `s/@VERSION@/$(bundle_version "$version")/g`) {
+		t.Error("Info.plist must get the bundle version")
+	}
+}

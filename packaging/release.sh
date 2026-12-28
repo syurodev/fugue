@@ -31,7 +31,12 @@ if grep -qxF -- "$TAG" <<<"$tags"; then
     die "there is a release of $TAG already"
 fi
 
-sha256sum -- "${files[@]}" >SHA256SUMS
+# A Mac without coreutils has shasum, which writes the same lines.
+if command -v sha256sum >/dev/null; then
+    sha256sum -- "${files[@]}" >SHA256SUMS
+else
+    shasum -a 256 -- "${files[@]}" >SHA256SUMS
+fi
 cat SHA256SUMS
 
 case $VERSION in

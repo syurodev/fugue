@@ -39,10 +39,11 @@ alive() {
 cleanup() {
     status=$?
     if [ $status -ne 0 ]; then
-        echo "--- client output" && cat "$work/client.log" 2>/dev/null
-        echo "--- host logs" && cat "$data"/logs/host-*.log 2>/dev/null
+        # Nothing here may end the trap: the processes are still to be ended.
+        echo "--- client output" && cat "$work/client.log" 2>/dev/null || true
+        echo "--- host logs" && cat "$data"/logs/host-*.log 2>/dev/null || true
         # The app refuses a host under a directory that others may write to.
-        echo "--- directories of the host" && ls -ld / /opt "${dir:-/opt/Fugue}" 2>/dev/null
+        echo "--- directories of the host" && ls -ld / /opt "${dir:-/opt/Fugue}" 2>/dev/null || true
     fi
     local pid
     for pid in "$client" "$host" "$xvfb"; do
