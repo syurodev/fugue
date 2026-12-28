@@ -26,8 +26,10 @@ const ROW_HEIGHT: u32 = 320;
 const SQUARE_SIDE: u32 = 240;
 /// The longest side of an opened picture.
 const VIEW_SIDE: u32 = 4096;
-/// The most pixels an image may declare for its thumbnail to be decoded.
-const MAX_THUMB_PIXELS: u64 = 40_000_000;
+/// The most pixels an image may declare to be decoded: the host's own cap on an image it serves, so that nothing is
+/// downloaded that is then refused. At four bytes a pixel it fits `MAX_DECODE_BYTES`; the host keeps no bytes of an
+/// image that would not.
+const MAX_THUMB_PIXELS: u64 = 50_000_000;
 /// The most memory a decoder may take.
 const MAX_DECODE_BYTES: u64 = 192 * 1024 * 1024;
 

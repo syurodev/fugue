@@ -126,6 +126,8 @@ fn thumbnail(
             // `pressable` has the frame's hover; the picture says it too, as the wash is behind it.
             .group_hover(key.clone(), |s| s.opacity(0.88))
             .into_any_element(),
+        // Nothing is on its way, so nothing turns.
+        ImageState::Held => lucide(Lucide::Image, ICON_MD, cx).into_any_element(),
         _ => spinner(ICON_MD, t.icon_muted).into_any_element(),
     };
     // A small image keeps a box large enough to press, with itself in the middle.

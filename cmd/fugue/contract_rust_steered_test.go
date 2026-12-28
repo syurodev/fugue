@@ -70,6 +70,31 @@ func TestRustContractGoReadsSteeredMessages(t *testing.T) {
 	}
 }
 
+// The bytes of an attachment go to the app client only. The Go host does not
+// serve them at all, so this asks fugue-hostd alone.
+func TestRustContractAttachmentBytesAreForTheAppOnly(t *testing.T) {
+	t.Parallel()
+	p, s, _ := vendorHost(t, flagControls)
+	for kind, denied := range map[hostv1.ClientKind]bool{
+		hostv1.ClientKind_CLIENT_KIND_APP:            false,
+		hostv1.ClientKind_CLIENT_KIND_APP_BACKGROUND: true,
+		hostv1.ClientKind_CLIENT_KIND_CLI:            true,
+		hostv1.ClientKind_CLIENT_KIND_TUI:            true,
+	} {
+		hc := probeHTTP(t, awaitServing(t, p, s.dataDir).SocketPath)
+		hello := connect.NewRequest(helloAs(kind, "v1"))
+		if _, err := hostv1connect.NewHostServiceClient(hc, probeBaseURL).Hello(t.Context(), hello); err != nil {
+			t.Fatalf("%v: hello: %v", kind, err)
+		}
+		ask := &transcriptv1.ReadMessageAttachmentRequest{SessionId: "nobody", ItemId: "unknown-item"}
+		_, err := transcriptv1connect.NewTranscriptServiceClient(hc, probeBaseURL).
+			ReadMessageAttachment(t.Context(), connect.NewRequest(ask))
+		if err == nil || (connect.CodeOf(err) == connect.CodePermissionDenied) != denied {
+			t.Errorf("%v reads an attachment: %v, denied wanted: %t", kind, err, denied)
+		}
+	}
+}
+
 // storeSteered has fugue-hostd store a session with a steered message that the
 // vendor takes and one it has not taken at the close, and stops the host.
 func storeSteered(t *testing.T, never string) (scratch, string) {

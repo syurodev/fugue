@@ -18,6 +18,7 @@ mod append;
 mod batch;
 mod changes;
 mod claim;
+mod commit;
 mod error;
 mod kept;
 mod metadata;

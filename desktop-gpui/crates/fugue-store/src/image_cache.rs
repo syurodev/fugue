@@ -1,6 +1,6 @@
 //! Bounded LRU cache for transcript images (FUG-554).
 //!
-//! Budget: `MAX_IMAGE_CACHE_BYTES` (32 MiB) and `MAX_IMAGE_ENTRIES` (64). This cache budget counts
+//! Budget: `MAX_IMAGE_CACHE_BYTES` (64 MiB) and `MAX_IMAGE_ENTRIES` (64). This cache budget counts
 //! toward the ES-E01 process-memory target (1 GB PSS).
 //!
 //! Security invariants:
@@ -11,7 +11,8 @@
 //! - All errors map to `ImageState::Failed`; raw host error codes are never stored or displayed.
 //! - Vault lock clears all cached images; session switch clears remote images and attachments.
 //!
-//! The third kind of key, the images sent with messages, is in `attachment_images.rs`.
+//! The images sent with messages have room and rules of their own, in `attachment_images.rs`: at most
+//! `MAX_THUMB_CACHE_BYTES` (48 MiB) more.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -39,13 +40,11 @@ pub(crate) fn entry_bytes(encoded_len: usize, width: u32, height: u32) -> usize 
 
 const CODE_VAULT_LOCKED: &str = "vendor.vault_locked";
 
-/// Cache key: local images are scoped to workspace/root/path, remote images to session/src, the images sent with a
-/// message to session/item/index.
+/// Cache key: local images are scoped to workspace/root/path, remote images to session/src.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ImageKey {
     Local { workspace_id: String, root_name: String, path: String },
     Remote { session_id: String, src: String },
-    Attachment { session_id: String, item_id: String, index: u32 },
 }
 
 /// Display state of one image. Never carries raw error codes or messages.
@@ -64,6 +63,8 @@ pub enum ImageState {
         width: u32,
         height: u32,
     },
+    /// An attachment with no room for its picture until the view moves.
+    Held,
     Failed,
 }
 
@@ -96,8 +97,9 @@ pub struct ImageCache {
     inflight: HashSet<ImageKey>,
     waiters: HashMap<ImageKey, HashSet<String>>,
     total_bytes: usize,
+    pictures: attachment::Pictures,
+    /// Thumbnails that left, whose textures are not released yet.
     retired: Vec<Arc<RenderImage>>,
-    viewed: Option<attachment::Viewed>,
 }
 
 impl ImageCache {
@@ -126,16 +128,24 @@ impl ImageCache {
         self.total_bytes
     }
 
+    /// The thumbnails that left since the last call. Their textures are the caller's to release.
+    fn take_retired(&mut self) -> Vec<Arc<RenderImage>> {
+        std::mem::take(&mut self.retired)
+    }
+
+    /// An empty cache that still holds what was retired from this one.
+    pub(crate) fn carried(&mut self) -> Self {
+        Self { retired: self.take_retired(), ..Self::default() }
+    }
+
     pub fn state(&self, key: &ImageKey) -> ImageState {
         self.entries.get(key).map(|e| e.state.clone()).unwrap_or(ImageState::Idle)
     }
 
     /// Clears every cached image (used on vault lock).
     pub fn clear_all(&mut self) {
-        for (_, entry) in std::mem::take(&mut self.entries) {
-            self.retire(entry);
-        }
-        self.viewed = None;
+        self.entries.clear();
+        self.pictures.clear(&mut self.retired);
         self.order.clear();
         self.inflight.clear();
         self.waiters.clear();
@@ -149,11 +159,10 @@ impl ImageCache {
         for key in remote {
             if let Some(removed) = self.entries.remove(&key) {
                 self.total_bytes = self.total_bytes.saturating_sub(removed.bytes);
-                self.retire(removed);
             }
             self.order.retain(|k| k != &key);
         }
-        self.viewed = None;
+        self.pictures.clear(&mut self.retired);
         self.inflight.retain(|k| !of_session(k));
         self.waiters.retain(|k, _| !of_session(k));
     }
@@ -261,7 +270,6 @@ impl ImageCache {
             }
             if let Some(removed) = self.entries.remove(&oldest) {
                 self.total_bytes = self.total_bytes.saturating_sub(removed.bytes);
-                self.retire(removed);
             }
         }
     }

@@ -23,7 +23,7 @@ use super::encode::encode;
 use super::{item_error, locked_meanwhile, session_error, wire, wire_detail, wire_rows, Transcripts};
 use crate::errors::rpc_error;
 use crate::services::Core;
-use crate::state::HostState;
+use crate::state::{ClientKind, HostState};
 
 const SERVICE: &str = "fugue.transcript.v1.TranscriptService";
 /// What a unary read may take.
@@ -276,6 +276,15 @@ fn public(err: Error) -> Error {
     }
 }
 
+/// The bytes of what a message was sent with go to the app that draws them, and to no other client.
+fn app_only(state: &HostState, ctx: &CallContext) -> RpcResult<()> {
+    let conn_id = ctx.conn_id().ok_or_else(|| rpc_error(&Error::new(Code::Internal, "the connection state is missing")))?;
+    match state.require_leased(conn_id)? {
+        ClientKind::App => Ok(()),
+        _ => Err(rpc_error(&Error::new(Code::PermissionDenied, "only the app client may read an attachment"))),
+    }
+}
+
 async fn answered<T>(
     state: Arc<HostState>,
     ctx: CallContext,
@@ -311,8 +320,13 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, service: &Arc<Transcri
     let router = unary!(router, "TranscriptItemDetail", UNARY_LIMIT, TranscriptItemDetailRequest, |s, req| {
         s.item_detail(&req.session_id, &req.item_id, req.full).await
     });
-    let router = unary!(router, "ReadMessageAttachment", IMAGE_LIMIT, ReadMessageAttachmentRequest, |s, req| {
-        s.message_attachment(&req.session_id, &req.item_id, req.index).await
+    let (state, shared) = (Arc::clone(&core.state), Arc::clone(service));
+    let router = router.route_unary(SERVICE, "ReadMessageAttachment", move |ctx, req: ReadMessageAttachmentRequest| {
+        let (state, s) = (Arc::clone(&state), Arc::clone(&shared));
+        async move {
+            app_only(&state, &ctx)?;
+            answered(state, ctx, IMAGE_LIMIT, async move { s.message_attachment(&req.session_id, &req.item_id, req.index).await }).await
+        }
     });
     unary!(router, "ReadRemoteImage", IMAGE_LIMIT, ReadRemoteImageRequest, |s, req| {
         let image = s.remote_image(&req.session_id, &req.src).await?;

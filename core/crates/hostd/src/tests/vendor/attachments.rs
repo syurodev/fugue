@@ -251,3 +251,36 @@ async fn an_item_stored_before_files_were_kept_still_reads_and_names_none() {
     assert_eq!(shown, r#"{"Text":"old","Attachments":["a.png"]}"#);
     host.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_vault_locked_after_the_bytes_were_read_answers_none_of_them() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    host.service.send_command("send-1", message(&session, "look", vec![file("a.png", "image/png", png(64))])).await.unwrap();
+    let id = stored(&host, &session).await[0].0.clone();
+    let vault = host.data.vault.clone();
+    host.transcripts.before_attachment_answer(move || vault.lock());
+    assert_eq!(read(&host, &session, &id, 0).await, Err(Code::VendorVaultLocked));
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_image_the_app_could_not_decode_is_not_kept() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    // 6000 by 5000 pixels, of 16 and of 8 bits a channel: 240 and 120 MB once decoded.
+    let header = |depth: u8, crc: [u8; 4]| {
+        let mut data = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\x17\x70\0\0\x13\x88".to_vec();
+        data.extend([depth, 2, 0, 0, 0]);
+        data.extend(crc);
+        data
+    };
+    let deep = file("deep.png", "image/png", header(16, [0x31, 0x28, 0x73, 0x30]));
+    let flat = file("flat.png", "image/png", header(8, [0x61, 0xb8, 0xaf, 0x73]));
+    host.service.send_command("send-1", message(&session, "look", vec![deep, flat])).await.unwrap();
+    let id = stored(&host, &session).await[0].0.clone();
+    let readable: Vec<bool> = row(&host, &session, &id).await.into_iter().map(|file| file.4).collect();
+    assert_eq!(readable, [false, true]);
+    assert_eq!(pieces(&host).await, 1);
+    host.stop().await;
+}

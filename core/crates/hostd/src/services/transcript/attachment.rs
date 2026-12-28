@@ -20,6 +20,11 @@ fn missing() -> Error {
 }
 
 impl Transcripts {
+    #[cfg(test)]
+    pub(in crate::services) fn before_attachment_answer(&self, run: impl FnOnce() + Send + 'static) {
+        *self.before_answer.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(run));
+    }
+
     pub(in crate::services) async fn message_attachment(
         &self,
         session: &str,
@@ -48,6 +53,10 @@ impl Transcripts {
             data.extend_from_slice(bytes.reveal());
         }
         let info = fugue_imagehdr::inspect(&data).map_err(|_| missing())?;
+        #[cfg(test)]
+        if let Some(run) = self.before_answer.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
+            run();
+        }
         // Looked at again before the bytes go out.
         if !self.still(&epoch) {
             return Err(locked());

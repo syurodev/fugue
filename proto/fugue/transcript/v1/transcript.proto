@@ -1030,6 +1030,6 @@ service TranscriptService {
   rpc ReadRemoteImage(ReadRemoteImageRequest) returns (ReadRemoteImageResponse);
 
   // ReadMessageAttachment reads the bytes of an image a user message of the session was sent with (FUG-683). Only
-  // what an item of that session names is served; a locked vault serves nothing.
+  // what an item of that session names is served; a locked vault serves nothing. Only the app client may call it.
   rpc ReadMessageAttachment(ReadMessageAttachmentRequest) returns (ReadMessageAttachmentResponse);
 }

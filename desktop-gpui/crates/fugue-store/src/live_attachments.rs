@@ -7,6 +7,9 @@ use gpui::{App, AppContext as _, Context};
 use crate::image_cache::{Decoded, ViewState};
 use crate::transcript::Transcript;
 
+/// One picture of a message is decoded at a time in the whole app: each may take some hundred megabytes while it is.
+static DECODING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 impl Transcript {
     /// Reads the thumbnail of an attachment unless it is cached or on its way. Rows call this as they are drawn.
     pub fn request_attachment(&mut self, item_id: &str, index: u32, cx: &mut Context<Self>) {
@@ -32,6 +35,21 @@ impl Transcript {
         }
     }
 
+    /// The pane of this transcript is let go: the pictures go, and an opened one closes its viewer.
+    pub(crate) fn release_pane(&mut self, cx: &mut Context<Self>) {
+        let Some(live) = self.live.as_mut() else { return };
+        live.rows.close_pictures();
+        self.release_pictures(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn reconnected_pictures(&mut self, cx: &mut Context<Self>) {
+        let Some(live) = self.live.as_mut() else { return };
+        let reads = live.rows.pictures_reconnected();
+        live.send(reads);
+        cx.notify();
+    }
+
     pub fn viewed_attachment(&self, item_id: &str, index: u32) -> Option<ViewState> {
         self.rows()?.viewed_attachment(item_id, index)
     }
@@ -53,7 +71,10 @@ impl Transcript {
             Ok(payload) => payload,
             Err(error) => return self.attachment_ready(&session_id, &item_id, index, Err(error), cx),
         };
-        let decoding = cx.background_spawn(async move { Decoded::of(&payload, wanted) });
+        let decoding = cx.background_spawn(async move {
+            let _turn = DECODING.lock().await;
+            Decoded::of(&payload, wanted)
+        });
         cx.spawn(async move |this, cx| {
             let decoded = decoding.await;
             this.update(cx, |this, cx| this.attachment_ready(&session_id, &item_id, index, Ok(decoded), cx)).ok();

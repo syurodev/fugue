@@ -74,7 +74,7 @@ type TranscriptServiceClient interface {
 	// client needs no HTTP stack. It is the remote twin of WorkspaceService.ReadLocalImage.
 	ReadRemoteImage(context.Context, *connect.Request[v1.ReadRemoteImageRequest]) (*connect.Response[v1.ReadRemoteImageResponse], error)
 	// ReadMessageAttachment reads the bytes of an image a user message of the session was sent with (FUG-683). Only
-	// what an item of that session names is served; a locked vault serves nothing.
+	// what an item of that session names is served; a locked vault serves nothing. Only the app client may call it.
 	ReadMessageAttachment(context.Context, *connect.Request[v1.ReadMessageAttachmentRequest]) (*connect.Response[v1.ReadMessageAttachmentResponse], error)
 }
 
@@ -208,7 +208,7 @@ type TranscriptServiceHandler interface {
 	// client needs no HTTP stack. It is the remote twin of WorkspaceService.ReadLocalImage.
 	ReadRemoteImage(context.Context, *connect.Request[v1.ReadRemoteImageRequest]) (*connect.Response[v1.ReadRemoteImageResponse], error)
 	// ReadMessageAttachment reads the bytes of an image a user message of the session was sent with (FUG-683). Only
-	// what an item of that session names is served; a locked vault serves nothing.
+	// what an item of that session names is served; a locked vault serves nothing. Only the app client may call it.
 	ReadMessageAttachment(context.Context, *connect.Request[v1.ReadMessageAttachmentRequest]) (*connect.Response[v1.ReadMessageAttachmentResponse], error)
 }
 

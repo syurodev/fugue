@@ -153,6 +153,15 @@ impl RowsState {
         step
     }
 
+    /// The items of the rows that may be drawn now: those around the top of the view, with room to spare on both
+    /// sides.
+    pub(crate) fn items_around_view(&self) -> HashSet<String> {
+        let len = self.rows.len();
+        let top = self.top.unwrap_or(len.saturating_sub(40)).min(len);
+        let rows = &self.rows[top.saturating_sub(20)..(top + 50).min(len)];
+        rows.iter().flat_map(names).map(str::to_owned).collect()
+    }
+
     /// The indexes of the rows that draw any of these items.
     pub fn rows_naming(&self, ids: &[String]) -> Vec<usize> {
         let wanted: HashSet<&str> = ids.iter().map(String::as_str).collect();

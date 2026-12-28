@@ -89,7 +89,6 @@ fn surface(width: u32, height: u32, window: &Window) -> Size<Pixels> {
 struct Viewer {
     transcript: Entity<Transcript>,
     opened: Opened,
-    session: Option<String>,
     /// Held here, so that the closing fade still has it when the store has let it go.
     shown: Option<Arc<RenderImage>>,
     failed: bool,
@@ -106,14 +105,15 @@ impl Viewer {
             }
         })
         .detach();
-        let session = transcript.read(cx).open_session().map(str::to_owned);
-        Self { transcript, opened, session, shown: None, failed: false, closing: false }
+        Self { transcript, opened, shown: None, failed: false, closing: false }
     }
 
-    /// Takes what the store has for this image, and closes when the vault locked or the list shows another session.
+    /// Takes what the store has for this image, and closes when the vault locked or the store let the image go: the
+    /// pane of its session was let go.
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let transcript = self.transcript.read(cx);
-        if transcript.locked() || transcript.open_session() != self.session.as_deref() {
+        let viewed = transcript.viewed_attachment(&self.opened.item_id, self.opened.index);
+        if transcript.locked() || viewed.is_none() {
             if let Some(image) = self.shown.take() {
                 cx.defer(move |cx| cx.drop_image(image, None));
             }
@@ -123,7 +123,7 @@ impl Viewer {
             }
             return;
         }
-        match transcript.viewed_attachment(&self.opened.item_id, self.opened.index) {
+        match viewed {
             Some(ViewState::Loaded(image)) => self.shown = Some(image),
             Some(ViewState::Failed) => self.failed = true,
             Some(ViewState::Loading) | None => {}

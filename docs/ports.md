@@ -812,7 +812,8 @@ Differences from the Go host:
 - A user message keeps what it was sent with, and its row names it (FUG-683, ADR 0018). The stored text is the user's own,
   without the text files inlined for the vendor, which the Go host stores with it; so a work item named only inside an
   attached text file is not linked from the message. The vendor gets the same bytes as before, and the command digest is
-  unchanged. `ReadMessageAttachment` is served by the Rust host alone: the Go host answers `unimplemented`.
+  unchanged. `ReadMessageAttachment` is served by the Rust host alone: the Go host answers `unimplemented`. Unlike the other
+  transcript reads, it admits the app client only.
 - A steer is claimed like a send, so its command id is delivered at most once also after a restart. The claim is released when
   the vendor adapter says nothing was written.
 - A permission mode, model or effort change is sent beside the session actor, after the vault was asked, and recorded only once

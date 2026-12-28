@@ -8,7 +8,7 @@ use fugue_platform::errcode::Error;
 use fugue_storage::rusqlite::{Connection, OptionalExtension};
 use fugue_vault::sealing::MAX_PAYLOAD_PLAINTEXT_BYTES;
 
-use crate::claim;
+use crate::commit;
 use crate::error::{invalid, sql, Refusal};
 use crate::payload;
 use crate::store::{Context, VendorStore};
@@ -52,6 +52,9 @@ impl VendorStore {
         budget: u64,
     ) -> Result<Vec<Vec<String>>, Error> {
         let session = session_id.to_owned();
-        self.run(move |conn, context| claim::write(conn, context, &session, |tx| keep(tx, context, &session, kind, &files, budget))).await
+        self.run(move |conn, context| {
+            commit::write(conn, context, &session, "keep the payloads", |tx| keep(tx, context, &session, kind, &files, budget))
+        })
+        .await
     }
 }

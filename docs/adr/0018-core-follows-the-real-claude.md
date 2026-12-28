@@ -93,7 +93,8 @@ trial unless it says otherwise.
   with a locked vault or a failed write the message is stored without bytes, and nothing is sent again. A
   lock that overtakes the delivery drops the whole content, as before, names included.
   `TranscriptService.ReadMessageAttachment` reads one image back, only through an item of the session asked
-  about; `TranscriptRowSpec.attachments` names the files. The Go host ignores the new field.
+  about and only to the app client; `TranscriptRowSpec.attachments` names the files. The Go host ignores the new
+  field. A PNG too large for the app to decode (192 MiB decoded) is kept without bytes.
 
 ## Consequences
 

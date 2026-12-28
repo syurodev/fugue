@@ -104,6 +104,7 @@ impl Panes {
             }
         }
         for (id, pane) in old {
+            pane.transcript.update(cx, |t, cx| t.release_pane(cx));
             self.release(id, pane.composer, cx);
         }
         self.drop_adopted_sends();
@@ -317,6 +318,7 @@ impl Panes {
         self.drop_adopted_sends();
         for (_, pane) in self.distinct_panes() {
             pane.composer.update(cx, |c, cx| c.reconnected(cx));
+            pane.transcript.update(cx, |t, cx| t.reconnected_pictures(cx));
         }
         for (_, composer) in &self.retiring {
             composer.update(cx, |c, cx| c.reconnected(cx));

@@ -17,6 +17,18 @@ const PIECE_KIND: &str = "message_attachment";
 /// A declared media type is the client's word and is not kept longer than a real one can be.
 const MAX_MEDIA_TYPE_BYTES: usize = 127;
 
+/// The most memory the app decodes one image with: bytes it could not draw would be downloaded for nothing.
+const MAX_DECODED_BYTES: u64 = 192 << 20;
+
+/// A readable image within what the app decodes. A PNG of 16 bits a channel takes twice the room per pixel.
+fn drawable(data: &[u8]) -> bool {
+    let Ok(info) = fugue_imagehdr::inspect(data) else { return false };
+    // The bit depth is the ninth byte of the IHDR, which `inspect` has found at its place.
+    let deep = info.media.as_str() == "image/png" && data.get(24) == Some(&16);
+    let per_pixel = if deep { 8 } else { 4 };
+    u64::from(info.width) * u64::from(info.height) * per_pixel <= MAX_DECODED_BYTES
+}
+
 struct SentFile {
     name: String,
     media_type: String,
@@ -44,7 +56,7 @@ fn declared(media_type: &str) -> String {
 impl Sent {
     pub(super) fn new(text: String, attachments: Vec<Attachment>) -> Self {
         let file = |file: Attachment| {
-            let readable = file.kind() == AttachmentKind::Image && fugue_imagehdr::inspect(&file.data).is_ok();
+            let readable = file.kind() == AttachmentKind::Image && drawable(&file.data);
             SentFile {
                 name: sanitize_attachment_name(&file.name),
                 media_type: declared(&file.media_type),

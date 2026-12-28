@@ -1,16 +1,30 @@
-//! The images sent with messages (FUG-683), the third kind of `ImageKey`. A row holds a thumbnail, scaled down off
-//! the UI thread, so that a screenful of photos stays far under the cache's budget and is never evicted and read again
-//! in a circle. The one image the reader opens is read again at a screen's size and held only while it is open.
+//! The images sent with messages (FUG-683). A row holds a thumbnail, scaled down off the UI thread. Thumbnails have
+//! room of their own, so no other picture of the transcript pushes them out. Only one of a row far from the view is
+//! let go to make room; when there is none, the new one is held back until the view moves. So a picture that is drawn
+//! is never dropped and read again in a circle. At most [`MAX_THUMB_READS`] are on their way at once, the rest wait
+//! their turn. The one image the reader opens is read at once, at a screen's size, and held only while it is open.
 
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use fugue_hostlink::pb::transcript::TranscriptMessageAttachment;
 use fugue_hostlink::{ImagePayload, RpcFailure};
 use gpui::RenderImage;
 
-use super::{entry_bytes, CachedImage, ImageCache, ImageKey, ImageState, CODE_VAULT_LOCKED};
+use super::{entry_bytes, ImageState, CODE_VAULT_LOCKED};
 use crate::attach_read::{scaled, Scale, Scaled};
 use crate::rows_model::{Change, Read, RowsState, Step};
+
+/// The most memory the thumbnails of one transcript take.
+const MAX_THUMB_CACHE_BYTES: usize = 48 * 1024 * 1024;
+/// The most thumbnails one transcript holds.
+const MAX_THUMB_ENTRIES: usize = 256;
+/// The most thumbnails one transcript has read and not yet decoded.
+const MAX_THUMB_READS: usize = 2;
+/// The largest a thumbnail can be: one image alone, at twice its box.
+const LARGEST_THUMB_BYTES: usize = 440 * 320 * 4;
+/// Failures that say nothing about the picture: it is read again after a reconnect, or when it is next scrolled to.
+const PASSING: [&str; 5] = ["unavailable", "deadline_exceeded", "canceled", "resource_exhausted", "aborted"];
 
 /// The `kind` of an attachment the host marks as an image.
 const KIND_IMAGE: &str = "image";
@@ -43,12 +57,114 @@ pub enum ViewState {
     Failed,
 }
 
-pub(super) struct Viewed {
+struct Viewed {
     /// Which opening this is, so that closing an earlier one leaves this one.
     opening: u64,
     item_id: String,
     index: u32,
     state: ViewState,
+}
+
+/// An item and the index of one of its files.
+type Id = (String, u32);
+
+enum Thumb {
+    /// Waiting its turn to be read.
+    Queued,
+    /// Read or being decoded: it holds one of the [`MAX_THUMB_READS`] places.
+    Reading,
+    Ready {
+        image: Arc<RenderImage>,
+        width: u32,
+        height: u32,
+    },
+    /// The bytes are no picture, or the host will not give them.
+    Failed,
+    /// A failure that may pass.
+    Unreachable,
+    /// Read, and there was no room beside the pictures around the view.
+    Held,
+}
+
+/// The pictures of one session's messages.
+#[derive(Default)]
+pub(super) struct Pictures {
+    thumbs: HashMap<Id, Thumb>,
+    queue: VecDeque<Id>,
+    /// Those that are ready, the oldest first.
+    ready: VecDeque<Id>,
+    bytes: usize,
+    viewed: Option<Viewed>,
+}
+
+fn size_of(image: &RenderImage) -> usize {
+    let size = image.size(0);
+    let pixels = |side: gpui::DevicePixels| u32::try_from(side.0).unwrap_or(0);
+    entry_bytes(0, pixels(size.width), pixels(size.height))
+}
+
+impl Pictures {
+    /// Lets every picture go; their textures are the caller's to release.
+    pub(super) fn clear(&mut self, retired: &mut Vec<Arc<RenderImage>>) {
+        for (_, thumb) in std::mem::take(&mut self.thumbs) {
+            if let Thumb::Ready { image, .. } = thumb {
+                retired.push(image);
+            }
+        }
+        *self = Self::default();
+    }
+
+    /// The thumbnails to read now.
+    fn pump(&mut self) -> Vec<Read> {
+        let mut reading = self.thumbs.values().filter(|thumb| matches!(thumb, Thumb::Reading)).count();
+        let mut reads = Vec::new();
+        while reading < MAX_THUMB_READS {
+            let Some(id) = self.queue.pop_front() else { break };
+            self.thumbs.insert(id.clone(), Thumb::Reading);
+            reading += 1;
+            reads.push(Read::Attachment { item_id: id.0, index: id.1 });
+        }
+        reads
+    }
+
+    fn reading(&self, id: &Id) -> bool {
+        matches!(self.thumbs.get(id), Some(Thumb::Reading))
+    }
+
+    /// Takes a decoded thumbnail, making room only among the pictures of items that are not `near` the view.
+    fn take(&mut self, id: Id, scaled: Option<Scaled>, near: &HashSet<String>, retired: &mut Vec<Arc<RenderImage>>) {
+        let Some(Scaled { image, width, height }) = scaled else {
+            self.thumbs.insert(id, Thumb::Failed);
+            return;
+        };
+        let bytes = size_of(&image);
+        while self.bytes + bytes > MAX_THUMB_CACHE_BYTES || self.ready.len() >= MAX_THUMB_ENTRIES {
+            let Some(far) = self.ready.iter().position(|(item, _)| !near.contains(item)).and_then(|at| self.ready.remove(at)) else {
+                self.thumbs.insert(id, Thumb::Held);
+                return;
+            };
+            if let Some(Thumb::Ready { image, .. }) = self.thumbs.remove(&far) {
+                self.bytes = self.bytes.saturating_sub(size_of(&image));
+                retired.push(image);
+            }
+        }
+        self.bytes += bytes;
+        self.ready.push_back(id.clone());
+        self.thumbs.insert(id, Thumb::Ready { image, width, height });
+    }
+
+    /// The view moved. What waits for rows that left it is forgotten, and asked again when such a row is drawn.
+    fn moved(&mut self, near: &HashSet<String>) {
+        let room = (self.bytes + LARGEST_THUMB_BYTES <= MAX_THUMB_CACHE_BYTES && self.ready.len() < MAX_THUMB_ENTRIES)
+            || self.ready.iter().any(|(item, _)| !near.contains(item));
+        self.thumbs.retain(|(item, _), thumb| match thumb {
+            Thumb::Queued | Thumb::Unreachable => near.contains(item),
+            Thumb::Held => !room,
+            Thumb::Reading | Thumb::Ready { .. } | Thumb::Failed => true,
+        });
+        let thumbs = &self.thumbs;
+        self.queue.retain(|id| thumbs.contains_key(id));
+    }
 }
 
 /// What one answer is wanted for.
@@ -85,98 +201,50 @@ impl Decoded {
     }
 }
 
-fn key(session_id: &str, item_id: &str, index: u32) -> ImageKey {
-    ImageKey::Attachment { session_id: session_id.to_owned(), item_id: item_id.to_owned(), index }
-}
-
-impl ImageCache {
-    /// Requests the thumbnail of an attachment. `Some(key)` when the caller should send `ReadMessageAttachment`.
-    pub fn request_attachment(&mut self, session_id: &str, item_id: &str, index: u32, locked: bool) -> Option<ImageKey> {
-        if locked || session_id.is_empty() || item_id.is_empty() {
-            return None;
-        }
-        let key = key(session_id, item_id, index);
-        if self.inflight.contains(&key) {
-            return None;
-        }
-        if self.entries.contains_key(&key) {
-            self.touch(&key);
-            return None;
-        }
-        self.start(key.clone(), item_id);
-        Some(key)
-    }
-
-    /// Puts a thumbnail that is still awaited and returns the rows to measure again. A read nothing awaits any more
-    /// (the cache was cleared since) is dropped, so a late answer brings nothing back after a lock.
-    pub fn on_thumbnail(&mut self, key: &ImageKey, thumb: Option<Scaled>) -> Vec<String> {
-        if !self.inflight.remove(key) {
-            return Vec::new();
-        }
-        let entry = match thumb {
-            Some(Scaled { image, width, height }) => {
-                let size = image.size(0);
-                let pixels = |side: gpui::DevicePixels| u32::try_from(side.0).unwrap_or(0);
-                let bytes = entry_bytes(0, pixels(size.width), pixels(size.height));
-                CachedImage { state: ImageState::Thumb { thumb: image, width, height }, bytes }
-            }
-            None => CachedImage { state: ImageState::Failed, bytes: 0 },
-        };
-        self.put(key.clone(), entry);
-        self.evict();
-        self.waiters.remove(key).map(|set| set.into_iter().collect()).unwrap_or_default()
-    }
-
-    /// The thumbnails that left the cache since the last call. Their textures are the caller's to release.
-    pub fn take_retired(&mut self) -> Vec<Arc<RenderImage>> {
-        std::mem::take(&mut self.retired)
-    }
-
-    /// An empty cache that still holds what was retired from this one.
-    pub(crate) fn carried(&mut self) -> Self {
-        Self { retired: self.take_retired(), ..Self::default() }
-    }
-
-    /// Keeps the image of an entry that leaves, so that its texture can be released.
-    pub(super) fn retire(&mut self, entry: CachedImage) {
-        if let ImageState::Thumb { thumb, .. } = entry.state {
-            self.retired.push(thumb);
-        }
-    }
-}
-
 impl RowsState {
     pub fn image_state_attachment(&self, item_id: &str, index: u32) -> ImageState {
-        let Some(session_id) = self.session() else { return ImageState::Idle };
-        self.images.state(&key(session_id, item_id, index))
-    }
-
-    pub fn request_attachment(&mut self, item_id: &str, index: u32) -> Vec<Read> {
-        let Some(session_id) = self.session().map(str::to_owned) else { return Vec::new() };
-        match self.images.request_attachment(&session_id, item_id, index, self.locked()) {
-            Some(_) => vec![Read::Attachment { item_id: item_id.to_owned(), index }],
-            None => Vec::new(),
+        match self.images.pictures.thumbs.get(&(item_id.to_owned(), index)) {
+            None => ImageState::Idle,
+            Some(Thumb::Queued | Thumb::Reading) => ImageState::Loading,
+            Some(Thumb::Ready { image, width, height }) => ImageState::Thumb { thumb: image.clone(), width: *width, height: *height },
+            Some(Thumb::Failed | Thumb::Unreachable) => ImageState::Failed,
+            Some(Thumb::Held) => ImageState::Held,
         }
     }
 
-    /// The reader opened an image: it is read at a screen's size. `opening` names this opening to `close_attachment`.
+    /// A row with a picture it does not have is drawn: the picture takes its place in the line.
+    pub fn request_attachment(&mut self, item_id: &str, index: u32) -> Vec<Read> {
+        if self.session().is_none() || self.locked() || item_id.is_empty() {
+            return Vec::new();
+        }
+        let pictures = &mut self.images.pictures;
+        let id = (item_id.to_owned(), index);
+        if !pictures.thumbs.contains_key(&id) {
+            pictures.thumbs.insert(id.clone(), Thumb::Queued);
+            pictures.queue.push_back(id);
+        }
+        pictures.pump()
+    }
+
+    /// The reader opened an image: it is read at a screen's size, ahead of the line. `opening` names this opening to
+    /// `close_attachment`.
     pub fn open_attachment(&mut self, opening: u64, item_id: &str, index: u32) -> Vec<Read> {
         if self.session().is_none() || self.locked() {
             return Vec::new();
         }
-        self.images.viewed = Some(Viewed { opening, item_id: item_id.to_owned(), index, state: ViewState::Loading });
+        self.images.pictures.viewed = Some(Viewed { opening, item_id: item_id.to_owned(), index, state: ViewState::Loading });
         vec![Read::Attachment { item_id: item_id.to_owned(), index }]
     }
 
     pub fn close_attachment(&mut self, opening: u64) {
-        if self.images.viewed.as_ref().is_some_and(|v| v.opening == opening) {
-            self.images.viewed = None;
+        if self.images.pictures.viewed.as_ref().is_some_and(|v| v.opening == opening) {
+            self.images.pictures.viewed = None;
         }
     }
 
     /// The opened image, when it is this one; `None` when it is not open (any more).
     pub fn viewed_attachment(&self, item_id: &str, index: u32) -> Option<ViewState> {
-        let viewed = self.images.viewed.as_ref().filter(|v| v.item_id == item_id && v.index == index)?;
+        let viewed = self.images.pictures.viewed.as_ref().filter(|v| v.item_id == item_id && v.index == index)?;
         Some(viewed.state.clone())
     }
 
@@ -185,14 +253,35 @@ impl RowsState {
         self.images.take_retired()
     }
 
+    /// The pane is let go: its pictures go with it, the opened one too.
+    pub(crate) fn close_pictures(&mut self) {
+        let images = &mut self.images;
+        images.pictures.clear(&mut images.retired);
+    }
+
+    pub(crate) fn pictures_moved(&mut self) {
+        let near = self.items_around_view();
+        self.images.pictures.moved(&near);
+    }
+
+    /// The link came back: what was asked over the old one is not waited for, and what failed on the way is asked
+    /// again when its row is drawn.
+    pub(crate) fn pictures_reconnected(&mut self) -> Vec<Read> {
+        let pictures = &mut self.images.pictures;
+        pictures.thumbs.retain(|_, thumb| matches!(thumb, Thumb::Ready { .. } | Thumb::Failed | Thumb::Held));
+        pictures.queue.clear();
+        let waiting = pictures.viewed.as_ref().filter(|v| matches!(v.state, ViewState::Loading));
+        waiting.map(|v| Read::Attachment { item_id: v.item_id.clone(), index: v.index }).into_iter().collect()
+    }
+
     pub(crate) fn wanted_attachment(&self, session_id: &str, item_id: &str, index: u32) -> Wanted {
         if self.session() != Some(session_id) || self.locked() {
             return Wanted::default();
         }
         let thumb = self
             .images
-            .inflight
-            .contains(&key(session_id, item_id, index))
+            .pictures
+            .reading(&(item_id.to_owned(), index))
             .then(|| self.item(item_id).map_or(ImageShape::Single, |item| image_shape(&item.spec.attachments)));
         let view = matches!(self.viewed_attachment(item_id, index), Some(ViewState::Loading));
         Wanted { thumb, view }
@@ -203,6 +292,8 @@ impl RowsState {
         if self.session() != Some(session_id) {
             return step;
         }
+        let id = (item_id.to_owned(), index);
+        let mut passing = false;
         let decoded = match result {
             Ok(decoded) => decoded,
             Err(error) if error.code == CODE_VAULT_LOCKED => {
@@ -211,16 +302,26 @@ impl RowsState {
                 step.change = Change { touched: vec![item_id.to_owned()], ..Change::default() };
                 return step;
             }
-            Err(_) => Decoded { thumb: Some(None), view: Some(None) },
+            Err(error) => {
+                passing = PASSING.contains(&error.code.as_str());
+                Decoded { thumb: Some(None), view: Some(None) }
+            }
         };
-        if let Some(thumb) = decoded.thumb {
-            let touched = self.images.on_thumbnail(&key(session_id, item_id, index), thumb);
-            step.change = Change { touched, ..Change::default() };
+        if let Some(thumb) = decoded.thumb.filter(|_| self.images.pictures.reading(&id)) {
+            if passing {
+                self.images.pictures.thumbs.insert(id, Thumb::Unreachable);
+            } else {
+                let near = self.items_around_view();
+                let images = &mut self.images;
+                images.pictures.take(id, thumb, &near, &mut images.retired);
+            }
+            step.change = Change { touched: vec![item_id.to_owned()], ..Change::default() };
         }
         let waiting = |v: &&mut Viewed| v.item_id == item_id && v.index == index && matches!(v.state, ViewState::Loading);
-        if let (Some(view), Some(viewed)) = (decoded.view, self.images.viewed.as_mut().filter(waiting)) {
+        if let (Some(view), Some(viewed)) = (decoded.view, self.images.pictures.viewed.as_mut().filter(waiting)) {
             viewed.state = view.map_or(ViewState::Failed, |view| ViewState::Loaded(view.image));
         }
+        step.reads = self.images.pictures.pump();
         step
     }
 }

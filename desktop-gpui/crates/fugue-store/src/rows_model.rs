@@ -249,6 +249,7 @@ impl RowsState {
         self.top = Some(top);
         self.cooling.clear();
         self.arm_reread();
+        self.pictures_moved();
         if top < near_top {
             return self.request_older();
         }
