@@ -911,6 +911,8 @@ Differences from the Go host:
 - A vault unlocked while the interrupted turn is still ending leaves the session ready. The Go host leaves it waiting.
 - After a session failed, a tree confirmed gone counts as proved, as at a close and an exit. The Go host asks for the stricter
   proof there, which a host without scopes never has.
+- A later proof that the processes of a closed session are gone leaves `updated_at`, the time its row says it closed,
+  which also dates how long a failure holds the session list (FUG-690). The Go host sets it to the time of the proof.
 - A vault lock leaves a detached session as it is. The Go host ends it, and with it the vendor that did not stop.
 - A vault locked while a session starts leaves the session waiting for the vault. The Go host ends it.
 - Without a systemd scope, a process left in the group of a vendor that a restarted host could not confirm gone is refused

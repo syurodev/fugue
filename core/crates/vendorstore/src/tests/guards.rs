@@ -48,8 +48,8 @@ impl Relockable {
         let store = Arc::new(Store::open(dir.path(), &SystemClock, &Sequence::new("host")).unwrap());
         let vault = keyring.vault.clone();
         let clock = Arc::new(FakeClock::new(UNIX_EPOCH));
-        let vendor = VendorStore::new(Arc::clone(&store), vault.clone(), clock, Arc::new(OsRandom), Config::default()).unwrap();
-        let fixture = Fixture { vendor: Arc::new(vendor), store, vault };
+        let vendor = VendorStore::new(Arc::clone(&store), vault.clone(), clock.clone(), Arc::new(OsRandom), Config::default()).unwrap();
+        let fixture = Fixture { vendor: Arc::new(vendor), store, vault, clock };
         Self { fixture, keyring, _dirs: (dir, keys) }
     }
 

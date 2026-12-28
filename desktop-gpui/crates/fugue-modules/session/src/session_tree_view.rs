@@ -77,9 +77,9 @@ impl SessionTreeView {
         cx.observe_in(&store, os_window, |this, _, window, cx| {
             this.sync_list(cx);
             // The cursor moved to the rows "Show more" brought, with no key to scroll: every window hears of it, and only
-            // the tree that has the keys follows.
+            // the tree that has the keys follows. A tree keeps its focus in a window that is not active.
             let moved = this.store.read(cx).tree().moved();
-            if std::mem::replace(&mut this.moved, moved) != moved && this.focus.is_focused(window) {
+            if std::mem::replace(&mut this.moved, moved) != moved && window.is_window_active() && this.focus.is_focused(window) {
                 this.reveal_cursor(cx);
                 this.unmeasured = true;
             }
