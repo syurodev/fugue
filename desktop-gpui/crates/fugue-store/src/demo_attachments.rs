@@ -109,10 +109,10 @@ impl Transcript {
         let mut this = Self::live(handle, cx);
         this.timers.push(cx.spawn(async move |this, cx| {
             while let Some(command) = commands.recv().await {
-                let Command::Rows(RowsCommand::Attachment { session_id, item_id, index }) = command else { continue };
+                let Command::Rows(RowsCommand::Attachment { session_id, item_id, index, opening }) = command else { continue };
                 cx.background_executor().timer(Duration::from_millis(IMAGE_MS)).await;
                 let Some(payload) = picture(&item_id, index) else { continue };
-                let update = RowsUpdate::Attachment { session_id, item_id, index, result: Ok(payload) };
+                let update = RowsUpdate::Attachment { session_id, item_id, index, opening, result: Ok(payload) };
                 if this.update(cx, |t, cx| t.apply_rows(update, cx)).is_err() {
                     break;
                 }

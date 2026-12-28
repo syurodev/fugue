@@ -216,6 +216,33 @@ async fn a_vault_locked_during_the_delivery_keeps_nothing_and_sends_once() {
     host.stop().await;
 }
 
+/// The declared type is free text: a protected value in its subtype or its parameters is neither kept nor served.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_free_of_a_declared_type_is_kept_or_served() {
+    const VALUE: &str = "review-secret-12345";
+    let host = Host::start().await;
+    let session = host.session().await;
+    let files = vec![
+        file("a.txt", &format!("text/plain;token={VALUE}"), b"a".to_vec()),
+        file("b.txt", &format!("text/{VALUE}"), b"b".to_vec()),
+        file("c.png", "IMAGE/PNG", png(64)),
+        file("d.txt", "text/markdown", b"d".to_vec()),
+    ];
+    host.service.send_command("send-1", message(&session, "look", files)).await.unwrap();
+    let stored = stored(&host, &session).await;
+    let [(id, content)] = stored.as_slice() else { panic!("one message") };
+    let item = host.transcripts.item(&session, id).await.unwrap();
+    let shown = String::from_utf8(item.item.content_json.clone()).unwrap();
+    for held in [content, &shown, &format!("{:?}", row(&host, &session, id).await)] {
+        assert!(!held.contains(VALUE), "{held}");
+    }
+    for kind in [r#""Type":"text/plain""#, r#""Type":"image/png""#] {
+        assert!(shown.contains(kind), "{shown}");
+    }
+    assert!(!shown.contains("markdown"), "{shown}");
+    host.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_locked_vault_serves_no_name_and_no_byte() {
     let host = Host::start().await;

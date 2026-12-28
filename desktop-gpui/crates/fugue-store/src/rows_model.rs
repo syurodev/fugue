@@ -66,7 +66,7 @@ pub enum Read {
     Detail { item_id: String, full: bool },
     LocalImage { workspace_id: String, root_name: String, path: String },
     RemoteImage { src: String },
-    Attachment { item_id: String, index: u32 },
+    Attachment { item_id: String, index: u32, opening: Option<u64> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

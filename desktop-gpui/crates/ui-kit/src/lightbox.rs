@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Pixels, Size, Window};
-use gpui_component::dialog::DialogEntrance;
+use gpui_component::dialog::{DialogEntrance, DialogId};
 use gpui_component::WindowExt as _;
 
 use crate::overlays;
@@ -15,16 +15,27 @@ use crate::px;
 use crate::screen_px;
 use crate::theme::{Tokens, RADIUS_PANEL};
 
+/// An opened surface.
+#[derive(Clone, Copy)]
+pub struct Lightbox(DialogId);
+
+impl Lightbox {
+    /// Closes this surface, and no dialog that was opened while it was fading out.
+    pub fn close(self, window: &mut Window, cx: &mut App) {
+        window.close_dialog_by_id(self.0, cx);
+    }
+}
+
 /// Opens the surface in the middle of the window. `size` and `content` are asked on every draw, the closing ones too.
-/// `false`: a dialog is already up or overlays are barred, and nothing happened.
+/// `None`: a dialog is already up or overlays are barred, and nothing happened.
 pub fn open_lightbox(
     size: impl Fn(&mut Window, &mut App) -> Size<Pixels> + 'static,
     content: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
     window: &mut Window,
     cx: &mut App,
-) -> bool {
+) -> Option<Lightbox> {
     if overlays::barred(window, cx) || window.has_active_dialog(cx) {
-        return false;
+        return None;
     }
     let dismissed = Rc::new(Cell::new(false));
     let held = dismissed.clone();
@@ -47,5 +58,5 @@ pub fn open_lightbox(
             .child(content(window, cx))
     });
     overlays::hold_dialog(id, Box::new(move |_| dismissed.set(true)), window, cx);
-    true
+    Some(Lightbox(id))
 }

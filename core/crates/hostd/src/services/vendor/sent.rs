@@ -14,8 +14,6 @@ use crate::config::LogLevel;
 pub(crate) const KEPT_BYTES_BUDGET: u64 = 512 << 20;
 /// The payload kind of the pieces.
 const PIECE_KIND: &str = "message_attachment";
-/// A declared media type is the client's word and is not kept longer than a real one can be.
-const MAX_MEDIA_TYPE_BYTES: usize = 127;
 
 /// The most memory the app decodes one image with: bytes it could not draw would be downloaded for nothing.
 const MAX_DECODED_BYTES: u64 = 192 << 20;
@@ -31,7 +29,7 @@ fn drawable(data: &[u8]) -> bool {
 
 struct SentFile {
     name: String,
-    media_type: String,
+    media_type: &'static str,
     size: usize,
     /// The bytes of a file that is a readable image; nothing else is kept.
     image: Option<Arc<Vec<u8>>>,
@@ -43,14 +41,19 @@ pub(super) struct Sent {
     files: Vec<SentFile>,
 }
 
-fn declared(media_type: &str) -> String {
-    let mut out = media_type.trim().to_lowercase();
-    let mut end = out.len().min(MAX_MEDIA_TYPE_BYTES);
-    while !out.is_char_boundary(end) {
-        end -= 1;
+/// The type a file is kept and served under. The declared one is the client's word, and its subtype and parameters
+/// can carry anything, so none of it is kept: only which of the types the transcript tells apart it is.
+fn kept_type(media_type: &str) -> &'static str {
+    let essence = media_type.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
+    match essence.as_str() {
+        "image/png" => "image/png",
+        "image/jpeg" => "image/jpeg",
+        "image/gif" => "image/gif",
+        "image/webp" => "image/webp",
+        "application/pdf" => "application/pdf",
+        other if other.starts_with("text/") => "text/plain",
+        _ => "application/octet-stream",
     }
-    out.truncate(end);
-    out
 }
 
 impl Sent {
@@ -59,7 +62,7 @@ impl Sent {
             let readable = file.kind() == AttachmentKind::Image && drawable(&file.data);
             SentFile {
                 name: sanitize_attachment_name(&file.name),
-                media_type: declared(&file.media_type),
+                media_type: kept_type(&file.media_type),
                 size: file.data.len(),
                 image: readable.then_some(file.data),
             }
@@ -88,7 +91,7 @@ impl Actor {
             .map(|file| MessageFile {
                 pieces: file.image.and_then(|_| pieces.next()).unwrap_or_default(),
                 name: file.name,
-                media_type: file.media_type,
+                media_type: file.media_type.to_owned(),
                 size: i64::try_from(file.size).unwrap_or(i64::MAX),
             })
             .collect();

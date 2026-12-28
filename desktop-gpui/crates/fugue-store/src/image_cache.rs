@@ -25,6 +25,7 @@ use crate::rows_model::{Change, Read, RowsState, Step};
 #[path = "attachment_images.rs"]
 mod attachment;
 
+pub(crate) use attachment::Wanted;
 pub use attachment::{image_shape, is_picture, Decoded, ImageShape, ViewState};
 
 /// Maximum total encoded + decoded RGBA bytes kept in one transcript's image cache (counts toward ES-E01 1 GB PSS).

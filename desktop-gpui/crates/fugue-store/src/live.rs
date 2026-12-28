@@ -53,7 +53,7 @@ pub(crate) fn command(session_id: String, read: Read) -> RowsCommand {
         Read::Detail { item_id, full } => RowsCommand::Detail { session_id, item_id, full },
         Read::LocalImage { workspace_id, root_name, path } => RowsCommand::LocalImage { session_id, workspace_id, root_name, path },
         Read::RemoteImage { src } => RowsCommand::RemoteImage { session_id, src },
-        Read::Attachment { item_id, index } => RowsCommand::Attachment { session_id, item_id, index },
+        Read::Attachment { item_id, index, opening } => RowsCommand::Attachment { session_id, item_id, index, opening },
     }
 }
 
@@ -246,8 +246,8 @@ impl Transcript {
             }
             RowsUpdate::RemoteImage { session_id, src, result } => live.rows.on_remote_image(&session_id, &src, result),
             // Decoded off the UI thread first.
-            RowsUpdate::Attachment { session_id, item_id, index, result } => {
-                self.attachment_answered(session_id, item_id, index, result, cx);
+            RowsUpdate::Attachment { session_id, item_id, index, opening, result } => {
+                self.attachment_answered((session_id, item_id, index, opening), result, cx);
                 return false;
             }
         };

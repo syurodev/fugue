@@ -75,11 +75,12 @@ func TestRustContractGoReadsSteeredMessages(t *testing.T) {
 func TestRustContractAttachmentBytesAreForTheAppOnly(t *testing.T) {
 	t.Parallel()
 	p, s, _ := vendorHost(t, flagControls)
-	for kind, denied := range map[hostv1.ClientKind]bool{
-		hostv1.ClientKind_CLIENT_KIND_APP:            false,
-		hostv1.ClientKind_CLIENT_KIND_APP_BACKGROUND: true,
-		hostv1.ClientKind_CLIENT_KIND_CLI:            true,
-		hostv1.ClientKind_CLIENT_KIND_TUI:            true,
+	// The app is let through to the lookup, which finds no such session.
+	for kind, want := range map[hostv1.ClientKind]connect.Code{
+		hostv1.ClientKind_CLIENT_KIND_APP:            connect.CodeNotFound,
+		hostv1.ClientKind_CLIENT_KIND_APP_BACKGROUND: connect.CodePermissionDenied,
+		hostv1.ClientKind_CLIENT_KIND_CLI:            connect.CodePermissionDenied,
+		hostv1.ClientKind_CLIENT_KIND_TUI:            connect.CodePermissionDenied,
 	} {
 		hc := probeHTTP(t, awaitServing(t, p, s.dataDir).SocketPath)
 		hello := connect.NewRequest(helloAs(kind, "v1"))
@@ -89,8 +90,8 @@ func TestRustContractAttachmentBytesAreForTheAppOnly(t *testing.T) {
 		ask := &transcriptv1.ReadMessageAttachmentRequest{SessionId: "nobody", ItemId: "unknown-item"}
 		_, err := transcriptv1connect.NewTranscriptServiceClient(hc, probeBaseURL).
 			ReadMessageAttachment(t.Context(), connect.NewRequest(ask))
-		if err == nil || (connect.CodeOf(err) == connect.CodePermissionDenied) != denied {
-			t.Errorf("%v reads an attachment: %v, denied wanted: %t", kind, err, denied)
+		if err == nil || connect.CodeOf(err) != want {
+			t.Errorf("%v reads an attachment: %v, want %v", kind, err, want)
 		}
 	}
 }

@@ -3,12 +3,27 @@
 
 use fugue_hostlink::{ImagePayload, RpcFailure};
 use gpui::{App, AppContext as _, Context};
+use tokio::sync::{watch, Mutex};
 
-use crate::image_cache::{Decoded, ViewState};
+use crate::image_cache::{Decoded, ViewState, Wanted};
 use crate::transcript::Transcript;
 
 /// One picture of a message is decoded at a time in the whole app: each may take some hundred megabytes while it is.
-static DECODING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static DECODING: Mutex<()> = Mutex::const_new(());
+
+/// Decodes when its turn comes. When what it is for is let go before that, it gives up and drops the bytes.
+async fn decode_in_turn(turn: &Mutex<()>, payload: ImagePayload, wanted: Wanted, mut let_go: watch::Receiver<()>) -> Option<Decoded> {
+    let _turn = tokio::select! {
+        biased;
+        // Nothing is ever sent: this ends only when the other side is dropped.
+        _ = let_go.changed() => return None,
+        turn = turn.lock() => turn,
+    };
+    Some(Decoded::of(&payload, wanted))
+}
+
+/// The read an answer belongs to: session, item, file index and, for an opened picture's, its opening.
+type Answered = (String, String, u32, Option<u64>);
 
 impl Transcript {
     /// Reads the thumbnail of an attachment unless it is cached or on its way. Rows call this as they are drawn.
@@ -54,44 +69,29 @@ impl Transcript {
         self.rows()?.viewed_attachment(item_id, index)
     }
 
-    pub(super) fn attachment_answered(
-        &mut self,
-        session_id: String,
-        item_id: String,
-        index: u32,
-        result: Result<ImagePayload, RpcFailure>,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn attachment_answered(&mut self, read: Answered, result: Result<ImagePayload, RpcFailure>, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_ref() else { return };
-        let wanted = live.rows.wanted_attachment(&session_id, &item_id, index);
+        let wanted = live.rows.wanted_attachment(&read.0, &read.1, read.2);
         if wanted.is_empty() {
             return;
         }
         let payload = match result {
             Ok(payload) => payload,
-            Err(error) => return self.attachment_ready(&session_id, &item_id, index, Err(error), cx),
+            Err(error) => return self.attachment_ready(&read, Err(error), cx),
         };
-        let decoding = cx.background_spawn(async move {
-            let _turn = DECODING.lock().await;
-            Decoded::of(&payload, wanted)
-        });
+        let let_go = live.rows.picture_let_go(wanted);
+        let decoding = cx.background_spawn(decode_in_turn(&DECODING, payload, wanted, let_go));
         cx.spawn(async move |this, cx| {
-            let decoded = decoding.await;
-            this.update(cx, |this, cx| this.attachment_ready(&session_id, &item_id, index, Ok(decoded), cx)).ok();
+            let Some(decoded) = decoding.await else { return };
+            this.update(cx, |this, cx| this.attachment_ready(&read, Ok(decoded), cx)).ok();
         })
         .detach();
     }
 
-    fn attachment_ready(
-        &mut self,
-        session_id: &str,
-        item_id: &str,
-        index: u32,
-        result: Result<Decoded, RpcFailure>,
-        cx: &mut Context<Self>,
-    ) {
+    fn attachment_ready(&mut self, read: &Answered, result: Result<Decoded, RpcFailure>, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_mut() else { return };
-        let step = live.rows.on_attachment(session_id, item_id, index, result);
+        let (session_id, item_id, index, opening) = read;
+        let step = live.rows.on_attachment(session_id, item_id, *index, *opening, result);
         self.finish(step, cx);
     }
 
@@ -112,3 +112,7 @@ impl Transcript {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "live_attachments_tests.rs"]
+mod tests;

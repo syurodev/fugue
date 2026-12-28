@@ -86,7 +86,9 @@ trial unless it says otherwise.
   host's Claude relay writes no such line, and its Codex relay names the method.
 - **A user message keeps what it was sent with** (FUG-683). Its sealed content has the user's own text, the
   names of the files (the field the Go host reads) and, in a field of the Rust host, each file's name, type
-  and size; the text files inlined for the vendor are not in the stored text. The bytes of a PNG, JPEG, GIF or
+  and size. The type kept is one of the known ones (every `text/` type as `text/plain`, anything else as
+  `application/octet-stream`), so nothing of the declared string, which is free text, is stored or served. The
+  text files inlined for the vendor are not in the stored text. The bytes of a PNG, JPEG, GIF or
   WebP image are sealed in pieces of at most 1 MiB under the payload kind `message_attachment`, in one commit
   before the item that names them, while the session's payloads stay within 512 MiB of its 1 GiB. No schema
   change: a purge removes them as every payload of the session. Keeping them is best effort: over the budget,

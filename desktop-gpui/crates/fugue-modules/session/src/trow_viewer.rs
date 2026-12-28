@@ -6,13 +6,13 @@ use std::sync::Arc;
 
 use gpui::prelude::*;
 use gpui::{div, img, size, App, Context, Entity, ImageSource, ObjectFit, Pixels, RenderImage, SharedString, Size, Window};
-use gpui_component::{h_flex, v_flex, WindowExt as _};
+use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{ImageState, Transcript, TranscriptMessageAttachment, ViewState};
 use ui_kit::{
-    icon_button, middle, open_lightbox, px, screen_px, spinner, ButtonKind, ControlSize, Tokens, CONTROL_H, ICON_MD, LINE_CAPTION,
-    TEXT_BODY, TEXT_CAPTION,
+    icon_button, middle, open_lightbox, px, screen_px, spinner, ButtonKind, ControlSize, Lightbox, Tokens, CONTROL_H, ICON_MD,
+    LINE_CAPTION, TEXT_BODY, TEXT_CAPTION,
 };
 
 use crate::trow::RowList;
@@ -59,7 +59,9 @@ impl Opened {
         let viewer = cx.new(|cx| Viewer::new(transcript.clone(), opening, self.clone(), cx));
         let (width, height) = (self.width, self.height);
         let surface = move |window: &mut Window, _: &mut App| surface(width, height, window);
-        if open_lightbox(surface, move |_, _| viewer.clone().into_any_element(), window, cx) {
+        let content = viewer.clone();
+        if let Some(lightbox) = open_lightbox(surface, move |_, _| content.clone().into_any_element(), window, cx) {
+            viewer.update(cx, |v, _| v.lightbox = Some(lightbox));
             transcript.update(cx, |t, cx| t.open_attachment(opening, &self.item_id, self.index, cx));
         }
     }
@@ -93,6 +95,8 @@ struct Viewer {
     shown: Option<Arc<RenderImage>>,
     failed: bool,
     closing: bool,
+    /// Its own surface, which is the one it closes.
+    lightbox: Option<Lightbox>,
 }
 
 impl Viewer {
@@ -105,7 +109,7 @@ impl Viewer {
             }
         })
         .detach();
-        Self { transcript, opened, shown: None, failed: false, closing: false }
+        Self { transcript, opened, shown: None, failed: false, closing: false, lightbox: None }
     }
 
     /// Takes what the store has for this image, and closes when the vault locked or the store let the image go: the
@@ -117,16 +121,18 @@ impl Viewer {
             if let Some(image) = self.shown.take() {
                 cx.defer(move |cx| cx.drop_image(image, None));
             }
-            if !self.closing {
+            if let Some(lightbox) = self.lightbox.filter(|_| !self.closing) {
                 self.closing = true;
-                window.defer(cx, |window, cx| window.close_dialog(cx));
+                window.defer(cx, move |window, cx| lightbox.close(window, cx));
             }
             return;
         }
         match viewed {
             Some(ViewState::Loaded(image)) => self.shown = Some(image),
             Some(ViewState::Failed) => self.failed = true,
-            Some(ViewState::Loading) | None => {}
+            // Asked again: the link came back.
+            Some(ViewState::Loading) => self.failed = false,
+            None => {}
         }
     }
 }
@@ -157,9 +163,13 @@ impl Render for Viewer {
             .line_height(px(LINE_CAPTION))
             .text_color(t.fg_subtle)
             .child(self.opened.detail.clone());
-        let close = icon_button("attachment-close", ButtonKind::Ghost, Lucide::X, "Close", ControlSize::Compact, cx, |_, window, cx| {
-            window.close_dialog(cx)
-        });
+        let lightbox = self.lightbox;
+        let close =
+            icon_button("attachment-close", ButtonKind::Ghost, Lucide::X, "Close", ControlSize::Compact, cx, move |_, window, cx| {
+                if let Some(lightbox) = lightbox {
+                    lightbox.close(window, cx);
+                }
+            });
         v_flex()
             .p(px(PAD))
             .child(

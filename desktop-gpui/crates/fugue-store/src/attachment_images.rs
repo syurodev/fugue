@@ -10,6 +10,7 @@ use std::sync::Arc;
 use fugue_hostlink::pb::transcript::TranscriptMessageAttachment;
 use fugue_hostlink::{ImagePayload, RpcFailure};
 use gpui::RenderImage;
+use tokio::sync::watch;
 
 use super::{entry_bytes, ImageState, CODE_VAULT_LOCKED};
 use crate::attach_read::{scaled, Scale, Scaled};
@@ -63,6 +64,10 @@ struct Viewed {
     item_id: String,
     index: u32,
     state: ViewState,
+    /// It failed on the way: asked again when the link comes back.
+    passing: bool,
+    /// Closed when this opening is let go.
+    alive: watch::Sender<()>,
 }
 
 /// An item and the index of one of its files.
@@ -97,6 +102,8 @@ pub(super) struct Pictures {
     viewed: Option<Viewed>,
     /// A held one was forgotten and the view has not been told: a row showing it has to be drawn to ask again.
     freed: bool,
+    /// Closed when these pictures are let go.
+    alive: watch::Sender<()>,
 }
 
 fn size_of(image: &RenderImage) -> usize {
@@ -124,7 +131,7 @@ impl Pictures {
             let Some(id) = self.queue.pop_front() else { break };
             self.thumbs.insert(id.clone(), Thumb::Reading);
             reading += 1;
-            reads.push(Read::Attachment { item_id: id.0, index: id.1 });
+            reads.push(Read::Attachment { item_id: id.0, index: id.1, opening: None });
         }
         reads
     }
@@ -238,8 +245,10 @@ impl RowsState {
         if self.session().is_none() || self.locked() {
             return Vec::new();
         }
-        self.images.pictures.viewed = Some(Viewed { opening, item_id: item_id.to_owned(), index, state: ViewState::Loading });
-        vec![Read::Attachment { item_id: item_id.to_owned(), index }]
+        let item_id = item_id.to_owned();
+        let (state, alive) = (ViewState::Loading, watch::Sender::default());
+        self.images.pictures.viewed = Some(Viewed { opening, item_id: item_id.clone(), index, state, passing: false, alive });
+        vec![Read::Attachment { item_id, index, opening: Some(opening) }]
     }
 
     pub fn close_attachment(&mut self, opening: u64) {
@@ -281,8 +290,19 @@ impl RowsState {
         let pictures = &mut self.images.pictures;
         pictures.thumbs.retain(|_, thumb| matches!(thumb, Thumb::Ready { .. } | Thumb::Failed | Thumb::Held));
         pictures.queue.clear();
-        let waiting = pictures.viewed.as_ref().filter(|v| matches!(v.state, ViewState::Loading));
-        waiting.map(|v| Read::Attachment { item_id: v.item_id.clone(), index: v.index }).into_iter().collect()
+        let Some(viewed) = pictures.viewed.as_mut().filter(|v| v.passing || matches!(v.state, ViewState::Loading)) else {
+            return Vec::new();
+        };
+        (viewed.state, viewed.passing) = (ViewState::Loading, false);
+        vec![Read::Attachment { item_id: viewed.item_id.clone(), index: viewed.index, opening: Some(viewed.opening) }]
+    }
+
+    /// Closed when what an answer is decoded for is let go: the pictures with their session, pane or vault, or, for an
+    /// opened picture alone, its opening.
+    pub(crate) fn picture_let_go(&self, wanted: Wanted) -> watch::Receiver<()> {
+        let pictures = &self.images.pictures;
+        let opening = pictures.viewed.as_ref().filter(|_| wanted.thumb.is_none());
+        opening.map_or(&pictures.alive, |viewed| &viewed.alive).subscribe()
     }
 
     pub(crate) fn wanted_attachment(&self, session_id: &str, item_id: &str, index: u32) -> Wanted {
@@ -298,13 +318,21 @@ impl RowsState {
         Wanted { thumb, view }
     }
 
-    pub fn on_attachment(&mut self, session_id: &str, item_id: &str, index: u32, result: Result<Decoded, RpcFailure>) -> Step {
+    /// `opening` is that of the read this answers. A picture answers whoever waits for it; a failure only its own read.
+    pub fn on_attachment(
+        &mut self,
+        session_id: &str,
+        item_id: &str,
+        index: u32,
+        opening: Option<u64>,
+        result: Result<Decoded, RpcFailure>,
+    ) -> Step {
         let mut step = Step::default();
         if self.session() != Some(session_id) {
             return step;
         }
         let id = (item_id.to_owned(), index);
-        let mut passing = false;
+        let (mut passing, failed) = (false, result.is_err());
         let decoded = match result {
             Ok(decoded) => decoded,
             Err(error) if error.code == CODE_VAULT_LOCKED => {
@@ -318,7 +346,7 @@ impl RowsState {
                 Decoded { thumb: Some(None), view: Some(None) }
             }
         };
-        if let Some(thumb) = decoded.thumb.filter(|_| self.images.pictures.reading(&id)) {
+        if let Some(thumb) = decoded.thumb.filter(|_| self.images.pictures.reading(&id) && !(failed && opening.is_some())) {
             if passing {
                 self.images.pictures.thumbs.insert(id, Thumb::Unreachable);
             } else {
@@ -328,9 +356,13 @@ impl RowsState {
             }
             step.change = Change { touched: vec![item_id.to_owned()], ..Change::default() };
         }
-        let waiting = |v: &&mut Viewed| v.item_id == item_id && v.index == index && matches!(v.state, ViewState::Loading);
+        let waiting = |v: &&mut Viewed| {
+            let own = !failed || opening == Some(v.opening);
+            own && v.item_id == item_id && v.index == index && matches!(v.state, ViewState::Loading)
+        };
         if let (Some(view), Some(viewed)) = (decoded.view, self.images.pictures.viewed.as_mut().filter(waiting)) {
             viewed.state = view.map_or(ViewState::Failed, |view| ViewState::Loaded(view.image));
+            viewed.passing = passing;
         }
         step.reads = self.images.pictures.pump();
         step
