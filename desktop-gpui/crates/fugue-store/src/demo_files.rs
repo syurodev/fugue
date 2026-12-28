@@ -4,16 +4,12 @@
 use fugue_hostlink::{FileCandidate, FileKind, FileVerdict, VendorKind};
 
 const MAX_FILES: usize = 10;
-const MAX_TEXT: u64 = 512 * 1024;
 const MAX_FILE: u64 = 20 * 1024 * 1024;
-const TEXT_EXTENSIONS: [&str; 8] = ["txt", "md", "json", "yaml", "toml", "rs", "go", "log"];
 
 fn kind_of(file: &FileCandidate) -> (FileKind, String) {
-    let text = file.name.rsplit_once('.').is_some_and(|(_, e)| TEXT_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
     match file.media_type.as_str() {
         "application/pdf" => (FileKind::Pdf, file.media_type.clone()),
         image if image.starts_with("image/") => (FileKind::Image, file.media_type.clone()),
-        _ if text => (FileKind::Text, "text/plain".to_owned()),
         _ => (FileKind::Other, file.media_type.clone()),
     }
 }
@@ -33,8 +29,6 @@ pub(crate) fn verdicts(vendor: VendorKind, files: &[FileCandidate]) -> Vec<FileV
                 format!("\"{name}\" has an unsupported file type.")
             } else if kind == FileKind::Pdf && vendor == VendorKind::Codex {
                 "This vendor does not support PDF attachments.".to_owned()
-            } else if kind == FileKind::Text && file.size > MAX_TEXT {
-                format!("\"{name}\" exceeds the 512 KB text attachment limit.")
             } else if file.size > MAX_FILE {
                 format!("\"{name}\" exceeds the 20.0 MB file size limit.")
             } else {

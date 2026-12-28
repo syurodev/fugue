@@ -624,10 +624,18 @@ prompt's own limit holds, when it is sent. The rules are `fugue-store/src/droppe
 - A path with a space, a quote or other ASCII punctuation than `/ . _ - + , % = : @ ~` is in single quotes; one with a
   single quote is in double quotes with a backslash before `" \ $` and the backtick.
 - A path that is not UTF-8, or has a control, bidi or zero-width character, is left out and the composer says so.
-- A plain path, not an `@` mention: a mention may make the CLI put the content in.
+- A plain path, not an `@` mention: a mention makes the CLI put the content in. The CLI reads mentions inside quotes too,
+  so a path with `@"`, or with an `@` after anything but a letter, a digit or `/ . _ - + =`, is left out and said
+  (`node_modules/@types` and `icon@2x.txt` go in).
+- A path with nothing at it is left out and said. **On X11** GPUI 0.3.0 reads at most 4096 bytes of the drop list, so a
+  big drop loses what is past them without a word, and a cut last path is caught only when nothing is at it: one that is
+  cut where another file or folder is goes in as that. Wayland reads the whole list.
+- Nothing can be sent while the files of a gesture are being looked at, off the UI thread.
 - Naming a file gives no access to it: the vendor may still ask before it reads outside the workspace.
-- A choice from the file dialog goes to the draft it was opened for; if that draft is not shown any more, the paths wait
-  in memory until it is.
+- A choice from the file dialog goes to the draft it was opened for, images and PDFs included; if that draft is not shown
+  any more, the paths wait in memory until a view of that window shows it (any window, once that one is closed). At most
+  16 drafts wait, 256 files each. They are dropped when the draft is sent, its session is closed or removed, the vault
+  locks or the app quits.
 
 - The host decides what is accepted (`ComposerService.CheckAttachments`, from names and sizes); a file is read only
   after that. A change of the draft's vendor asks again, and a refused file blocks Send until it is removed.

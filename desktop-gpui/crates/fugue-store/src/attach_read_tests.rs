@@ -79,22 +79,14 @@ fn a_read_is_bounded_by_the_size_the_host_judged() {
     let scratch = Scratch::new();
     let path = scratch.file("a.txt", b"0123456789");
     let handle = || FileSource::File(Arc::new(File::open(&path).unwrap()));
-    assert_eq!(read(job(handle(), FileKind::Text, 10)).map(|r| r.data.len()).ok(), Some(10));
+    assert_eq!(read(job(handle(), FileKind::Pdf, 10)).map(|r| r.data.len()).ok(), Some(10));
     // It grew, or shrank, after it was checked.
     for size in [4, 20] {
-        let why = read(job(handle(), FileKind::Text, size)).err().unwrap_or_default();
+        let why = read(job(handle(), FileKind::Pdf, size)).err().unwrap_or_default();
         assert!(why.contains("changed while it was read"), "{why}");
     }
-    let why = read(job(handle(), FileKind::Text, MAX_FILE_BYTES + 1)).err().unwrap_or_default();
+    let why = read(job(handle(), FileKind::Pdf, MAX_FILE_BYTES + 1)).err().unwrap_or_default();
     assert!(why.contains("too large"), "{why}");
-}
-
-#[test]
-fn text_must_be_utf8_without_nul() {
-    for bad in [&b"a\0b"[..], &[0xff, 0xfe]] {
-        let why = read(job(FileSource::Memory(Bytes::copy_from_slice(bad)), FileKind::Text, bad.len() as u64)).err();
-        assert_eq!(why.as_deref(), Some("\"f\" is not valid UTF-8 text."));
-    }
 }
 
 #[test]

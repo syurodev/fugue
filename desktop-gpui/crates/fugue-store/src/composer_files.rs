@@ -2,6 +2,8 @@
 //! panes keeps them with their own session and every view of a composer shows the same ones. The rules of one tray
 //! are in `attach_model.rs`, the reading in `attach_read.rs`.
 
+use std::path::PathBuf;
+
 use fugue_hostlink::{ComposerCommand, FileVerdict, RpcFailure, VendorKind, MAX_CHECK_FILES};
 use gpui::{AppContext as _, Context, PathPromptOptions, Task};
 
@@ -9,7 +11,7 @@ use crate::attach_model::{Attached, Offered, ReadJob, Tray, TOO_MANY};
 use crate::attach_read::{inspect, read, Picked};
 use crate::composer::ComposerStore;
 use crate::composer_model::{ComposerState, Effect, Target};
-use crate::dropped_paths::{sort, Sorted};
+use crate::dropped_paths::{sort, Named, Sorted};
 
 const DIALOG_FAILED: &str = "The file dialog could not be opened.";
 
@@ -55,13 +57,18 @@ impl ComposerState {
         tray.checked(ticket, result.map_err(drop))
     }
 
-    /// A gesture's files are open. Nothing when the tray `prepare` made is gone: its session closed, or it moved on.
-    pub(crate) fn offer(&mut self, key: &str, files: Vec<Result<Offered, String>>, over: bool) {
-        let Some(tray) = self.files.get_mut(key).filter(|t| t.pending()) else { return };
+    /// A gesture's files are open, with the first path it left out. False when the tray `prepare` made is gone: its
+    /// session closed, or it moved on.
+    pub(crate) fn offer(&mut self, key: &str, files: Vec<Result<Offered, String>>, over: bool, refused: Option<String>) -> bool {
+        let Some(tray) = self.files.get_mut(key).filter(|t| t.pending()) else { return false };
+        if let Some(why) = refused {
+            tray.say(why);
+        }
         tray.offered(files);
         if over {
             tray.say(TOO_MANY.to_owned());
         }
+        true
     }
 
     /// The tray under `key`, wherever the file went.
@@ -89,57 +96,40 @@ impl ComposerState {
 }
 
 impl ComposerStore {
-    /// Files the user dropped or pasted, for the target shown at that moment. Returns what goes into its prompt.
-    pub fn add_files(&mut self, picked: Vec<Picked>, cx: &mut Context<Self>) -> Option<String> {
-        let key = self.state.key()?;
-        self.add_files_to(key, picked, cx)
-    }
-
-    /// Images and PDFs become files of the draft `key`; the paths of the rest are returned for its prompt.
-    pub fn add_files_to(&mut self, key: String, picked: Vec<Picked>, cx: &mut Context<Self>) -> Option<String> {
+    /// Files the user added to the draft `key`: images and PDFs become its files, and the paths of the rest are
+    /// returned for its prompt. Nothing can be sent while they are looked at.
+    pub fn add_files_to(&mut self, key: String, picked: Vec<Picked>, cx: &mut Context<Self>) -> Task<Option<Named>> {
         if picked.is_empty() {
-            return None;
+            return Task::ready(None);
         }
-        let Sorted { mut chips, paths, refused } = sort(picked);
-        let over = chips.len() > MAX_CHECK_FILES;
-        chips.truncate(MAX_CHECK_FILES);
-        let tray = self.state.tray_mut(&key);
-        if chips.is_empty() {
-            tray.dismiss_notice();
-        } else {
-            tray.prepare();
-        }
-        if let Some(why) = refused {
-            tray.say(why);
-        }
-        self.state.prune_files();
+        self.state.tray_mut(&key).prepare();
         cx.notify();
-        if !chips.is_empty() {
-            self.open_files(key, chips, over, cx);
-        }
-        paths
-    }
-
-    fn open_files(&mut self, key: String, picked: Vec<Picked>, over: bool, cx: &mut Context<Self>) {
-        let opening = cx.background_spawn(async move { picked.into_iter().map(inspect).collect::<Vec<_>>() });
+        let opening = cx.background_spawn(async move {
+            let Sorted { mut chips, named, refused } = sort(picked);
+            let over = chips.len() > MAX_CHECK_FILES;
+            chips.truncate(MAX_CHECK_FILES);
+            (chips.into_iter().map(inspect).collect::<Vec<_>>(), named, refused, over)
+        });
         cx.spawn(async move |this, cx| {
-            let files = opening.await;
+            let (files, named, refused, over) = opening.await;
             this.update(cx, |store, cx| {
-                store.state.offer(&key, files, over);
+                let kept = store.state.offer(&key, files, over, refused);
+                store.state.prune_files();
                 store.check_files(cx);
                 cx.notify();
+                named.filter(|_| kept)
             })
-            .ok();
+            .ok()
+            .flatten()
         })
-        .detach();
     }
 
     /// Opens the platform's file dialog. The choice comes back with the draft it was asked for.
-    pub fn pick_files(&mut self, cx: &mut Context<Self>) -> Task<Option<(String, Vec<Picked>)>> {
+    pub fn pick_files(&mut self, cx: &mut Context<Self>) -> Task<Option<(String, Vec<PathBuf>)>> {
         let Some(key) = self.state.key() else { return Task::ready(None) };
         let chosen = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: None });
         cx.spawn(async move |this, cx| match chosen.await {
-            Ok(Ok(Some(paths))) => Some((key, paths.into_iter().map(Picked::Path).collect())),
+            Ok(Ok(Some(paths))) => Some((key, paths)),
             Ok(Ok(None)) => None,
             _ => {
                 this.update(cx, |store, cx| {
@@ -150,6 +140,12 @@ impl ComposerStore {
                 None
             }
         })
+    }
+
+    /// Says that not all the files that waited for this draft were kept.
+    pub fn say_too_many_files(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.state.tray_mut(key).say(TOO_MANY.to_owned());
+        cx.notify();
     }
 
     /// Asks the host about the shown target's files when a question is due.

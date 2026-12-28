@@ -43,6 +43,8 @@ mod composer_label;
 mod composer_library;
 mod composer_menu_read;
 mod composer_model;
+#[cfg(test)]
+mod composer_named_tests;
 mod composer_paste;
 mod composer_picks;
 mod composer_resend;
@@ -184,7 +186,7 @@ pub use composer_words::failure_text;
 pub use controls_model::{quota_heavy, Controls, McpWrite, Reading, SignIn, SignInLink};
 pub use demo_turn_script::DemoReader;
 pub use detail_model::{tool_default_open, tool_toggle_key, DetailCache, DetailState, MAX_DETAIL_BYTES, MAX_DETAIL_ENTRIES};
-pub use dropped_paths::spaced_paths;
+pub use dropped_paths::{spaced_paths, LatePaths, Named};
 pub use elapsed_ticker::ElapsedTicker;
 pub use env::{
     env_flag, env_switch, full_load, perf_enabled, LOAD_DIFF_LINES, LOAD_DIFF_SESSION, LOAD_QUIET_HISTORY, LOAD_STREAMING_SESSION,

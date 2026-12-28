@@ -39,12 +39,19 @@ pub enum Picked {
     Image { format: ImageFormat, bytes: Vec<u8> },
 }
 
+/// A character that would not be seen as itself: a control, a bidi mark or a character with no width. The two selectors
+/// that only choose how an emoji looks are let through, and so is a space of any width.
+pub(crate) fn hidden(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
+            | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}'
+            | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0d}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
+            | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
+}
+
 /// The name without control, bidi or zero-width characters, and within the host's field limit with its end (the
 /// extension) kept. Only used for what the client says itself; an accepted file shows the host's name.
 pub fn clean_name(raw: &str) -> String {
-    let hidden = |c: char| {
-        c.is_control() || matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
-    };
     let mut name: String = raw.chars().filter(|c| !hidden(*c)).collect();
     if name.len() > MAX_FILE_FIELD_BYTES {
         let (mut head, mut tail) = (MAX_FILE_FIELD_BYTES - 64, name.len() - 48);
@@ -122,9 +129,6 @@ pub(crate) fn read(job: ReadJob) -> Result<ReadFile, String> {
     };
     if data.len() as u64 != job.size {
         return Err(format!("\"{name}\" changed while it was read. Add it again."));
-    }
-    if job.kind == FileKind::Text && (std::str::from_utf8(&data).is_err() || data.contains(&0)) {
-        return Err(format!("\"{name}\" is not valid UTF-8 text."));
     }
     let thumb = (job.kind == FileKind::Image).then(|| thumbnail(&job.media_type, &data)).flatten();
     Ok(ReadFile { data, thumb })

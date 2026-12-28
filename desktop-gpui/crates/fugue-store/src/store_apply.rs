@@ -7,6 +7,7 @@ use fugue_hostlink::{Command, ComposerUpdate, LayoutUpdate, LinkState, TreeComma
 use gpui::{Context, Task};
 use tokio::sync::mpsc::Receiver;
 
+use crate::composer_library::ComposerLibrary;
 use crate::session_tree_model::{Read, Signal, SETTLE};
 use crate::store::SessionStore;
 
@@ -157,6 +158,7 @@ impl SessionStore {
                         self.tree_behind_lock = true;
                         self.panes.set_vault_locked(true, cx);
                         self.approvals.update(cx, |a, cx| a.vault_locked(cx));
+                        ComposerLibrary::global(cx).update(cx, |library, _| library.clear_late_paths());
                     }
                     crate::VaultPhase::Unlocked => {
                         self.panes.set_vault_locked(false, cx);
