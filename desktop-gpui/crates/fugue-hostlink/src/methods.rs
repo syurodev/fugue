@@ -9,8 +9,8 @@ use super::allowlist::{
     ANSWER, AUTHENTICATE_SESSION_MCP, BACKGROUND_SESSION_TASK, CANCEL_LOGIN, CANCEL_QUEUED_PROMPTS, CANCEL_SESSION_QUEUED, CHECK_ACCOUNTS,
     CHECK_ATTACHMENTS, CLOSE_SESSION, CONFIRM_WORKSPACE_CONFIG, DELETE_SECRET, FIND_WORKSPACE_FILES, GET_COMMAND_MENU, GET_COMPOSER_STATE,
     GET_CONTEXT_USAGE, GET_DRAFT_COMPOSER, GET_EFFECTIVE_CONFIG, GET_PREFERENCES, GET_SESSION_MCP_STATUS, GET_WORKSPACE, HELLO,
-    HOST_STATUS, INTERRUPT, LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS, LIST_SESSION_TREE, LIST_WINDOWS, LIST_WORKSPACES,
-    LIST_WORKSPACE_DIR, PUT_PREFERENCES, PUT_SECRET, PUT_WINDOW, QUEUE_PROMPT, READ_LOCAL_IMAGE, READ_MESSAGE_ATTACHMENT,
+    HOST_STATUS, INTERRUPT, LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS, LIST_SESSION_PULLS, LIST_SESSION_TREE, LIST_WINDOWS,
+    LIST_WORKSPACES, LIST_WORKSPACE_DIR, PUT_PREFERENCES, PUT_SECRET, PUT_WINDOW, QUEUE_PROMPT, READ_LOCAL_IMAGE, READ_MESSAGE_ATTACHMENT,
     READ_REMOTE_IMAGE, RECONNECT_SESSION_MCP, REJECT_WORKSPACE_CONFIG, RESUME_SESSION, SEND, SET_SESSION_EFFORT, SET_SESSION_MODE,
     SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, STOP_SESSION_TASK, SUBMIT_LOGIN_CODE, SUBMIT_SESSION_MCP_OAUTH_CALLBACK,
     SUBSCRIBE, TOGGLE_SESSION_MCP, TRANSCRIPT_ITEM, TRANSCRIPT_ITEM_DETAIL, TRANSCRIPT_ROWS, TRANSCRIPT_SUBAGENTS,
@@ -27,6 +27,7 @@ use super::pb::appstate::{
 };
 use super::pb::host::{HelloRequest, HelloResponse, HostStatusRequest, HostStatusResponse, SubscribeRequest, SubscribeResponse};
 use super::pb::interaction::{AnswerRequest, AnswerResponse, ListPendingRequest, ListPendingResponse};
+use super::pb::pulls::{ListSessionPullsRequest, ListSessionPullsResponse};
 use super::pb::secrets::{
     DeleteSecretRequest, DeleteSecretResponse, ListSecretsRequest, ListSecretsResponse, PutSecretRequest, PutSecretResponse,
 };
@@ -89,6 +90,7 @@ pub(crate) const HELLO_RPC: Unary<HelloRequest, HelloResponse> = Unary::new(HELL
 pub const HOST_STATUS_RPC: Unary<HostStatusRequest, HostStatusResponse> = Unary::new(HOST_STATUS);
 pub const SUBSCRIBE_RPC: Stream<SubscribeRequest, SubscribeResponse> = Stream::new(SUBSCRIBE);
 pub const LIST_SESSION_TREE_RPC: Unary<ListSessionTreeRequest, ListSessionTreeResponse> = Unary::new(LIST_SESSION_TREE);
+pub const LIST_SESSION_PULLS_RPC: Unary<ListSessionPullsRequest, ListSessionPullsResponse> = Unary::new(LIST_SESSION_PULLS);
 pub const START_SESSION_RPC: Unary<StartSessionRequest, StartSessionResponse> = Unary::new(START_SESSION);
 pub const SEND_RPC: Unary<SendRequest, SendResponse> = Unary::new(SEND);
 pub const STEER_RPC: Unary<SteerRequest, SteerResponse> = Unary::new(STEER);
@@ -177,6 +179,7 @@ mod tests {
             HELLO_RPC.path,
             HOST_STATUS_RPC.path,
             LIST_SESSION_TREE_RPC.path,
+            LIST_SESSION_PULLS_RPC.path,
             LIST_WORKSPACES_RPC.path,
             GET_CONTEXT_USAGE_RPC.path,
             GET_SESSION_MCP_STATUS_RPC.path,

@@ -45,6 +45,12 @@ impl SessionStore {
         }
     }
 
+    pub(crate) fn send_tree(&self, command: Option<TreeCommand>) {
+        if let (Some(host), Some(command)) = (&self.host, command) {
+            host.send(Command::SessionTree(command));
+        }
+    }
+
     /// The age timer: the trees are read again, the workspace list is not.
     pub(crate) fn read_again(&mut self, cx: &mut Context<Self>) {
         let reads = self.tree.signal(Signal::Trees);
@@ -89,7 +95,13 @@ impl SessionStore {
                     }
                     self.workspace_config.update(cx, |w, cx| w.reconnected(cx));
                     self.tree.reconnected();
+                    self.pulls.reconnected();
                 }
+            }
+            Update::Tree(TreeUpdate::Pulls { seq, session_id, result }) => {
+                let command = self.pulls.answered(seq, &session_id, result.map(|p| *p));
+                self.send_tree(command);
+                cx.notify();
             }
             Update::Tree(update) => {
                 if let TreeUpdate::Signal { workspaces, interaction } = &update {
@@ -98,6 +110,8 @@ impl SessionStore {
                     }
                     // The same topics say the open session's state moved, and a draft's workspace may have changed.
                     let workspaces = *workspaces;
+                    let command = self.pulls.signal();
+                    self.send_tree(command);
                     self.panes.signal(cx);
                     for draft in self.live_drafts() {
                         draft.update(cx, |c, cx| {
@@ -112,6 +126,8 @@ impl SessionStore {
                     TreeUpdate::Signal { workspaces, .. } => self.tree.signal(if workspaces { Signal::Workspaces } else { Signal::Trees }),
                     TreeUpdate::Workspaces { seq, result } => self.tree.on_workspaces(seq, result),
                     TreeUpdate::Tree { seq, workspace_id, result } => self.tree.on_tree(seq, &workspace_id, result.map(|t| *t)),
+                    // Taken by the arm above.
+                    TreeUpdate::Pulls { .. } => Vec::new(),
                 };
                 self.reads(reads, cx);
                 self.select_first_if_none(cx);

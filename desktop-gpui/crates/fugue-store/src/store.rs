@@ -3,7 +3,9 @@
 //! user's choices (select a session, retry) become link commands. Accounts also write: sign-in and its code.
 
 use crate::env::env_flag;
-use fugue_hostlink::{spawn, Command, FollowRefused, Handle, LinkState, SessionTree, Update, Workspace};
+use std::collections::HashMap;
+
+use fugue_hostlink::{spawn, Command, FollowRefused, Handle, LinkState, SessionPulls, SessionTree, Update, Workspace};
 use gpui::prelude::*;
 use gpui::{Context, Entity, EventEmitter, Task};
 use tokio::sync::mpsc::Receiver;
@@ -14,6 +16,7 @@ use crate::composer::ComposerStore;
 use crate::composer_model::Handoff;
 use crate::layout::LayoutStore;
 use crate::preferences::PreferencesStore;
+use crate::pulls_model::PullsState;
 use crate::session_panes::Panes;
 use crate::session_tree_model::{Read, TreeState};
 use crate::session_tree_rows::Nav;
@@ -50,6 +53,8 @@ impl EventEmitter<SessionsGone> for SessionStore {}
 pub struct SessionStore {
     /// The sidebar: workspaces with the host's session tree, the selection, folds, paging and the keyboard cursor.
     pub(crate) tree: TreeState,
+    /// The open pull request card (FUG-685).
+    pub(crate) pulls: PullsState,
     /// `None` in demo mode, where the app does not connect.
     pub(crate) host: Option<Handle>,
     pub(crate) link: LinkState,
@@ -101,6 +106,7 @@ impl SessionStore {
             first_selected: false,
             approvals: cx.new(|_| ApprovalsStore::new(None)),
             tree,
+            pulls: PullsState::demo(HashMap::new()),
             host: None,
             link: LinkState::Connecting,
             accounts: cx.new(|_| AccountsStore::demo()),
@@ -144,6 +150,7 @@ impl SessionStore {
             first_selected: false,
             approvals,
             tree: TreeState::default(),
+            pulls: PullsState::default(),
             link: if updates.is_some() { LinkState::Connecting } else { LinkState::Disconnected },
             _age: updates.is_some().then(|| Self::age_timer(cx)),
             _bridge: updates.map(|updates| Self::watch(updates, cx)),
@@ -207,6 +214,26 @@ impl SessionStore {
     /// True when the store follows a real host (not the demo).
     pub fn is_live(&self) -> bool {
         self.host.is_some()
+    }
+
+    pub fn pulls(&self) -> &PullsState {
+        &self.pulls
+    }
+
+    /// The demo's pull requests, by session.
+    pub fn set_demo_pulls(&mut self, answers: HashMap<String, SessionPulls>) {
+        self.pulls = PullsState::demo(answers);
+    }
+
+    /// A session's card is opening: what the host holds is asked for, and old states are read again.
+    pub fn open_pulls(&mut self, session_id: &str, cx: &mut Context<Self>) {
+        let command = self.pulls.open(session_id);
+        self.send_tree(command);
+        cx.notify();
+    }
+
+    pub fn close_pulls(&mut self) {
+        self.pulls.close();
     }
 
     pub fn tree(&self) -> &TreeState {

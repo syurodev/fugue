@@ -105,6 +105,7 @@ mod preferences;
 mod preferences_model;
 mod presses;
 mod prompt_templates;
+mod pulls_model;
 mod quota;
 mod requester;
 mod room;
@@ -216,6 +217,7 @@ pub use preferences::{PreferencesEvent, PreferencesStore};
 pub use preferences_model::PreferencesState;
 pub use presses::Press;
 pub use prompt_templates::{default_template_title, PromptTemplate};
+pub use pulls_model::{OpenPulls, PullsState};
 pub use quota::{
     format_window_right_text, format_window_tooltip, fullest, group_windows, headline_windows, next_reset_ms, quota_row_label,
     window_is_over, window_tone, BarTone,
@@ -269,9 +271,9 @@ pub use fugue_hostlink::{
     },
     Account, DetailBody, DetailCut, DetailEntry, DetailLabels, DetailText, DiffBody, DiffFile, DiffHunk, DiffLine as DetailDiffLine,
     DiffLineKind, EntriesBody, FetchedBody, FollowRefused, HostError, ImagePayload, ItemDetail, JiraBody, LinkError, LinkState, LoginCode,
-    LoginProgress, McpErrorBody, NewSecret, NodeKind, QuotaWindow, RowState, Secret, SecretScope, SecretText, SessionTree, SubagentAvatar,
-    SubagentList, SubagentNowBar, SubagentRowsPage, SubagentRun, SubagentWording, TableBody, TableCell, TableCellKind, TerminalBody,
-    TerminalSpan, TreeNode, TreeRow, VendorKind, Workspace,
+    LoginProgress, McpErrorBody, NewSecret, NodeKind, PullRequest, PullState, QuotaWindow, RowState, Secret, SecretScope, SecretText,
+    SessionPulls, SessionTree, SubagentAvatar, SubagentList, SubagentNowBar, SubagentRowsPage, SubagentRun, SubagentWording, TableBody,
+    TableCell, TableCellKind, TerminalBody, TerminalSpan, TreeNode, TreeRow, VendorKind, Workspace,
 };
 // The settings screen's values: the desktop preferences and a workspace's configuration (FUG-427).
 pub use fugue_hostlink::MAX_FOLLOWED;

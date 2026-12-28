@@ -735,6 +735,12 @@ worktree). `SessionRow.branch` and `worktree_path` still say where a session run
 the branch node kind and its fields stay in the contract for the Go host. `cmd/fugue/contract_rust_checkout_test.go` puts
 the Go host's answer in this shape, and only that, before it compares.
 
+Pull requests of a session (FUG-685) are served by the Rust host alone: `fugue.pulls.v1.SessionPullService`, a package
+of its own so that the frozen Go host does not register it, and `SessionRow.pull_count` and `pull_state`, which the Go
+host leaves empty. A session's requests are those it created (`gh pr create` in a tool call that succeeded, or a request
+whose head is the session's own branch, made after the session). Not detected: one created through another tool, and the
+several of one command that creates in a loop.
+
 Not served yet: the idle detach. The Go host detaches idle team sessions only (`teams.idle_detach_seconds`, roles `team_manager` and `member`); a lone
 session stays ready. The Rust host detaches none: that belongs to the port of Teams.
 

@@ -44,7 +44,10 @@ mod palette_run;
 mod perf;
 mod rail;
 mod reduce_motion;
+#[cfg(test)]
+mod pull_card_tests;
 mod sample_data;
+mod sample_pulls;
 #[cfg(test)]
 mod sent_message_tests;
 mod session_slots;
@@ -191,7 +194,9 @@ fn main() {
                 if load {
                     SessionStore::demo(load::workspaces(), fugue_store::LOAD_STREAMING_SESSION, cx)
                 } else {
-                    SessionStore::demo(sample_data::workspaces(), sample_data::ACTIVE_SESSION_ID, cx)
+                    let mut store = SessionStore::demo(sample_data::workspaces(), sample_data::ACTIVE_SESSION_ID, cx);
+                    store.set_demo_pulls(sample_pulls::pulls());
+                    store
                 }
             } else {
                 SessionStore::connect(cx)

@@ -19,7 +19,7 @@ use crate::subagents_header::{avatar, avatar_centre, pill_content, status_mark, 
 
 actions!(card, [DismissCard]);
 
-const KEY_CONTEXT: &str = "Card";
+pub(crate) const KEY_CONTEXT: &str = "Card";
 
 /// Binds Escape inside a card. It is deeper than the frame's own Escape, so it wins while the card has the focus.
 pub fn install(cx: &mut App) {
