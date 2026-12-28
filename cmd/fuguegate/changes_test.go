@@ -71,7 +71,6 @@ func TestChangeScope(t *testing.T) {
 		{"host api code", []string{"internal/hostapi/server.go"}, changeScope{code: true, platform: true, core: true}},
 		{"entry point", []string{"cmd/fugue/serve.go"}, changeScope{code: true, platform: true, core: true}},
 		{"workflow", []string{prCI}, changeScope{code: true, platform: true, rust: true, core: true}},
-		{"main workflow drives macOS core jobs", []string{".github/workflows/main.yml"}, changeScope{code: true, platform: true}},
 		{"nightly workflow drives macOS core jobs", []string{".github/workflows/nightly.yml"}, changeScope{code: true, platform: true}},
 		{"build workflow drives macOS core jobs", []string{".github/workflows/build.yml"}, changeScope{code: true, platform: true}},
 		{"cache workflow drives macOS core jobs", []string{".github/workflows/cache.yml"}, changeScope{code: true, platform: true}},

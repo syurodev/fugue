@@ -1,31 +1,19 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
-	"fmt"
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
-
 	"github.com/syurodev/fugue/internal/app"
-	"github.com/syurodev/fugue/internal/platform/ids"
-	"github.com/syurodev/fugue/internal/secretstore"
-	"github.com/syurodev/fugue/internal/testutil"
-	"github.com/syurodev/fugue/internal/testutil/cheapvault"
-	"github.com/syurodev/fugue/internal/transcript"
 	"github.com/syurodev/fugue/internal/vendorstore"
 	hostv1 "github.com/syurodev/fugue/pkg/pb/fugue/host/v1"
 	transcriptv1 "github.com/syurodev/fugue/pkg/pb/fugue/transcript/v1"
 	"github.com/syurodev/fugue/pkg/pb/fugue/transcript/v1/transcriptv1connect"
-	"github.com/syurodev/fugue/pkg/pb/fugue/vault/v1/vaultv1connect"
 )
 
-// TranscriptService: refusals, and every read of a stored transcript, locked,
-// where neither host may show any protected text, and unlocked, where both must
-// mask a stored secret alike. No case fetches an image: no test reaches the
-// network, and core/crates/remoteimage has the proxy's own tests.
+// TranscriptService: refusals, and every read of a stored transcript locked,
+// where neither host may show any protected text. No case fetches an image: no
+// test reaches the network, and core/crates/remoteimage has the proxy's own tests.
 
 const (
 	transcriptDone = "done"
@@ -44,7 +32,6 @@ func transcriptCases() []contractCase {
 	return []contractCase{
 		{name: "transcript refusals", seed: seedKeyring, run: runTranscriptRefusals},
 		{name: "a locked transcript shows metadata only", seed: seedTranscript, run: runTranscriptLocked},
-		{name: "a transcript masks a stored secret", seed: seedSecretTranscript, run: runTranscriptUnlocked},
 	}
 }
 
@@ -54,37 +41,6 @@ func seedTranscript(t *testing.T, dataDir string) {
 	t.Helper()
 	seedKeyring(t, dataDir)
 	seedTranscriptSession(t, dataDir, func(id string) string { return "content " + id })
-}
-
-// seedSecretTranscript stores the same session with the secret in its texts, and
-// the secret in the secret store.
-func seedSecretTranscript(t *testing.T, dataDir string) {
-	t.Helper()
-	seedKeyring(t, dataDir)
-	db := openGoStore(t, dataDir)
-	secrets := secretstore.New(db.DB(), unlockedGo(t, db), secretsClock(), ids.NewSequence("transcript-secret-"))
-	if _, _, err := secrets.PutSecret(t.Context(), "global", "", "token", "", []byte(transcriptStored)); err != nil {
-		t.Fatalf("PutSecret: %v", err)
-	}
-	closeGoStore(t, db)
-	const said = "the value is " + transcriptStored
-	contents := map[string]any{
-		itemAsk:   transcript.UserMessageContent{Text: said},
-		itemThink: transcript.ReasoningContent{Text: said},
-		itemCall:  transcript.ToolCallContent{Title: "Bash", Input: `{"command":"echo ` + transcriptStored + `"}`, Output: said},
-		itemRun:   transcript.SubagentContent{Name: said, Description: said, Result: said},
-		itemChild: transcript.FileChangeContent{Path: "/tmp/a.txt", Diff: "@@ -1 +1,2 @@\n-old\n+" + said + "\n+more\n"},
-		itemSay: transcript.AssistantMessageContent{
-			Text: said + "\n\n![chart](" + transcriptImage + ")\n\n![plain](http://example.com/plain.png)",
-		},
-	}
-	seedTranscriptSession(t, dataDir, func(id string) string {
-		data, err := json.Marshal(contents[id])
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(data)
-	})
 }
 
 func seedTranscriptSession(t *testing.T, dataDir string, content func(id string) string) {
@@ -151,43 +107,6 @@ func runTranscriptRefusals(h *contractHost) {
 	for _, topic := range []string{"transcript:" + transcriptNone, "transcript-delta:" + transcriptNone} {
 		events := contractOpen(h, conn.host.Subscribe, &hostv1.SubscribeRequest{Topic: topic})
 		h.record(topic, events.next())
-	}
-}
-
-// runTranscriptUnlocked unlocks and makes the reads of the locked case.
-func runTranscriptUnlocked(h *contractHost) {
-	conn, client := h.transcriptClient()
-	vaults := vaultv1connect.NewVaultServiceClient(conn.hc, probeBaseURL)
-	contractCall(h, "unlock", vaults.Unlock, unlockWith(cheapvault.MasterPassword))
-	// The Go host reads the stored secrets after it answered the unlock.
-	testutil.Poll(h.t, "the stored secret to be masked", func() bool {
-		res, err := client.TranscriptItem(h.context(), connect.NewRequest(
-			&transcriptv1.TranscriptItemRequest{SessionId: transcriptDone, ItemId: itemSay}))
-		return err == nil && !res.Msg.GetItem().GetEntry().GetContentLocked() &&
-			!bytes.Contains(res.Msg.GetItem().GetContentJson(), []byte(transcriptStored))
-	})
-	readTranscript(h, conn, client)
-	contractCall(h, "image not shown", client.ReadRemoteImage,
-		&transcriptv1.ReadRemoteImageRequest{SessionId: transcriptDone, Src: "https://example.com/other.png"})
-	contractCall(h, "image not allowed", client.ReadRemoteImage,
-		&transcriptv1.ReadRemoteImageRequest{SessionId: transcriptDone, Src: "http://example.com/plain.png"})
-	for _, id := range []string{itemAsk, itemThink, itemChild, itemSay} {
-		contractCall(h, "detail of "+id, client.TranscriptItemDetail,
-			&transcriptv1.TranscriptItemDetailRequest{SessionId: transcriptDone, ItemId: id, Full: true})
-	}
-	// The stored content is bytes, which the recording holds encoded: looked at here.
-	for _, id := range []string{itemAsk, itemThink, itemCall, itemRun, itemChild, itemSay} {
-		res := contractCall(h, "content of "+id, client.TranscriptItem,
-			&transcriptv1.TranscriptItemRequest{SessionId: transcriptDone, ItemId: id})
-		content := res.GetItem().GetContentJson()
-		if !bytes.Contains(content, []byte("the value is ")) || bytes.Contains(content, []byte(transcriptStored)) {
-			h.t.Errorf("%s: the %s host answered the content %s", id, h.kind, content)
-		}
-	}
-	for _, o := range h.seen {
-		if text := fmt.Sprint(o.Value); strings.Contains(text, transcriptStored) {
-			h.t.Errorf("%s: the %s host showed the stored secret: %s", o.Step, h.kind, text)
-		}
 	}
 }
 

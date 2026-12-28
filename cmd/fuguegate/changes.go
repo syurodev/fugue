@@ -69,16 +69,14 @@ func platformTrees() []string {
 }
 
 // platformFiles are the files that change how every platform builds or runs,
-// including the workflows that define a macOS job running the core Go suite:
-// pr.yml and build.yml (test and stress), main.yml (tests on every merge),
-// nightly.yml (repeat-tests), cache.yml (the macOS Go cache those jobs use)
-// and release.yml (release-check). The other workflow (pr-meta.yml) runs no
-// macOS core job, so editing it needs no macOS run.
+// including the workflows that define the CI and macOS jobs: pr.yml, build.yml,
+// nightly.yml, cache.yml and release.yml. The other workflow (pr-meta.yml) runs
+// no macOS job, so editing it needs no macOS run.
 func platformFiles() []string {
 	return []string{
 		"go.mod", "go.sum", taskfile,
 		prCI, ".github/workflows/build.yml",
-		".github/workflows/main.yml", ".github/workflows/nightly.yml",
+		".github/workflows/nightly.yml",
 		".github/workflows/cache.yml", ".github/workflows/release.yml",
 	}
 }

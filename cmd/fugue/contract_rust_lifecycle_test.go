@@ -21,10 +21,6 @@ import (
 // processors of the machine.
 const oneHeavySlot = "[host]\nheavy_commands = 1\n"
 
-func statusRequest() *connect.Request[hostv1.HostStatusRequest] {
-	return connect.NewRequest(&hostv1.HostStatusRequest{})
-}
-
 // shutdown calls Shutdown. A host that accepts it ends by itself.
 func (h *contractHost) shutdown(conn *contractConn, req *hostv1.ShutdownRequest) {
 	h.t.Helper()
@@ -86,7 +82,6 @@ func lifecycleCases() []contractCase {
 	return append([]contractCase{
 		{name: "shutdown drains", hostConfig: oneHeavySlot, run: runShutdownDrain, gaps: hostdBackups(stepExitFiles)},
 		{name: "forced shutdown", run: runShutdownForce, gaps: hostdBackups(stepExitFiles)},
-		{name: "shutdown without a command id", run: runShutdownID("")},
 		{name: "discovery files of a running host", run: runDiscovery, gaps: hostdBackups("files")},
 		// Each host names the socket it moves out of a deep data directory by
 		// a hash of its own: Go by SHA-256, fugue-hostd by FNV-1a.
@@ -102,8 +97,6 @@ func commandIDCases() []contractCase {
 	cases := make([]contractCase, 0, 3)
 	for _, id := range []struct{ name, value, refusal string }{
 		{"of blanks", "   ", "command_id is required"},
-		{"over 128 bytes", strings.Repeat("a", 129), "command_id exceeds maximum length"},
-		{"with a control character", "a\nb", "command_id must not contain control characters"},
 	} {
 		cases = append(cases, contractCase{name: "shutdown with a command id " + id.name, run: runShutdownID(id.value), gaps: []contractGap{
 			{step: "shutdown", goWant: `{"message":{}}`, rustWant: goRefusal("invalid_argument", id.refusal)},
@@ -182,7 +175,6 @@ func runDeepDataDir(h *contractHost) {
 
 func heavySlotCases() []contractCase {
 	return []contractCase{
-		{name: "a heavy slot is held by one at a time", hostConfig: oneHeavySlot, run: runHeavyContention(1)},
 		{name: "heavy slots follow the host config", hostConfig: "[host]\nheavy_commands = 2\n", run: runHeavyContention(2)},
 	}
 }

@@ -1,6 +1,6 @@
 # GitHub setup
 
-The CI workflows (`.github/workflows/pr.yml`, `pr-meta.yml`, `main.yml`, `nightly.yml`) and
+The CI workflows (`.github/workflows/pr.yml`, `pr-meta.yml`, `nightly.yml`) and
 `.github/CODEOWNERS` live in the repository, but the settings below belong to the repository owner and are changed in
 GitHub, not by an agent. Do them once, in this order. The names `fmt`, `lint`, ... are the job
 names of `pr.yml` and `pr-meta.yml`; branch protection is only as strong as this list.
@@ -71,7 +71,7 @@ JSON
 Why branches need not be up to date (`strict_required_status_checks_policy: false`, 2026-11-23):
 every merge into a busy `main` forced each open PR to rebase and rerun its checks, which serialised
 the merge queue. A squash merge still lands only with every required check green on the PR head;
-`main.yml` and the nightly run catch a semantic clash between two PRs that each passed alone.
+The nightly run catches a semantic clash between two PRs that each passed alone.
 
 Why no required reviews: the repository has one owner, who cannot approve their own pull
 request, so a required review would block every merge. `gate-guard` and the label take its

@@ -9,8 +9,8 @@ and `verification §6–7`. The registry is [verification.md](verification.md); 
 `task release-check` on the RC, on Linux and on macOS:
 
 1. `check`: every PR gate.
-2. `probes`, the full `mutation` and `drill` (the A-E08 upgrade and downgrade drills): the nightly
-   gates, run on the RC.
+2. `probes`, the full `mutation` and `drill` (the A-E08 upgrade and downgrade drills of the Go
+   host): run by this task only, on the RC.
 3. `release-evidence`:
    - `TestReleaseEvidence` (build tag `release`, `cmd/fuguegate`) requires that every row with
      gate `release` in the registry is `Done`, and that every live record a live row names is
@@ -18,7 +18,7 @@ and `verification §6–7`. The registry is [verification.md](verification.md); 
    - `fuguegate release-evidence` writes `release-evidence.md` (RC commit, release rows,
      live records, CI run) only when the test's checks pass.
 
-The long fuzzing and the twenty-fold test repetition stay in `nightly.yml`; check that its latest
+The twenty-fold repetition of the `core/` tests stays in `nightly.yml`; check that its latest
 run on the RC's commit is green before tagging.
 
 The RC must be the checked-out commit with no tracked change: the gate refuses anything else,
@@ -78,7 +78,7 @@ check runs again.
 Retired on 2026-12-18 (FUG-407). The `beta` workflow built and published only the Electron
 packages, and the Electron client is frozen, so `beta.yml` is deleted. A beta for the GPUI client
 (`desktop-gpui/`) is a later change; until then the RC path above is the only release path. A
-`v*-beta.*` tag still triggers `build.yml` (the suite on both systems) and publishes nothing.
+`v*-beta.*` tag still triggers `build.yml` (the `core/` tests on both systems) and publishes nothing.
 
 **Debug logs.** A beta host logs at `debug` by default; a stable or `dev` host logs at `info`.
 Set `SYNX_FUGUE_LOG_LEVEL` (`debug`, `info`, `warn` or `error`) to choose another level. The debug

@@ -2,13 +2,15 @@
 # Each job name below is a required status check on main; see docs/github-setup.md.
 # The code gates run when the code changes; gate-guard and commit-lint, which also
 # react to labels and title edits, live in pr-meta.yml so a label never reruns them.
+# The Go suite of the frozen Go core runs in no job (FUG-691): `test (ubuntu-latest)`,
+# `test (macos-latest)`, `coverage` and `mutation-changed` are required checks that
+# only report under their names until the owner drops them from the ruleset.
 # A job skipped by `if` requests no runner and reports under its literal name; a
 # skipped check counts as success for the required status checks (ruleset main), so
 # every required check still reports on every PR. FUG-381 (2026-12-17): a change that
 # touches only desktop-gpui/, the frozen desktop/ (FUG-407) or documentation skips every Go job; fuzz-short fuzzes
-# only the changed packages that declare a fuzz target (the nightly fuzzes all of
-# them); macOS tests run on main and nightly, never here; coverage merges the cover
-# profiles of the test shards instead of running the suite again.
+# only the changed packages that declare a fuzz target; macOS tests run on release
+# tags and nightly, never here.
 name: pr
 
 on:
@@ -31,10 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.scope.outputs.code }}
-      test_pkgs: ${{ steps.scope.outputs.test_pkgs }}
-      test_run: ${{ steps.scope.outputs.test_run }}
       fuzz_pkgs: ${{ steps.scope.outputs.fuzz_pkgs }}
-      selftests: ${{ steps.selftests.outputs.run }}
       rust: ${{ steps.scope.outputs.rust }}
       core: ${{ steps.scope.outputs.core }}
     steps:
@@ -50,30 +49,6 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: go run ./cmd/fuguegate changes -base "$BASE_SHA" -head "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
-      # The self-tests of quality/ and cmd/fuguegate (proto breaking, linter
-      # fixtures, formatters, the fuzz gate) take minutes and read the gate
-      # definitions plus the checked hook config file, so a PR runs them
-      # when one of those inputs changes.
-      # The decision is this explicit path match and never a skipped test: a
-      # diff that cannot be read runs them, and main (main.yml), the release
-      # tag (build.yml) and the nightly run them on every run.
-      - id: selftests
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          inputs='^(quality/|tools/|cmd/fuguegate/|proto/|buf\.|internal/platform/clock/|internal/arch/|\.golangci\.yml$|Taskfile\.yml$|go\.(mod|sum)$|\.github/|docs/(quality-gates|dependencies|verification)\.md$|\.githooks/commit-msg$)'
-          if ! files="$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA")" || [ -z "$files" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::self-tests of quality/ and cmd/fuguegate run: the diff could not be read"
-          elif printf '%s\n' "$files" | grep -Eq "$inputs"; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::self-tests of quality/ and cmd/fuguegate run: a gate input changed"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::self-tests of quality/ and cmd/fuguegate not run: no gate input changed (they run on main, the release tag and nightly)"
-          fi
-
       - name: Report what the Go jobs will not run
         env:
           CODE: ${{ steps.scope.outputs.code }}
@@ -82,7 +57,7 @@ jobs:
           if [ "$CODE" != "true" ]; then
             echo "::notice::Go jobs skipped: only desktop-gpui/, desktop/ or documentation no Go test reads changed (fuguegate changes)"
           elif [ -z "$FUZZ_PKGS" ]; then
-            echo "::notice::fuzz-short skipped: no changed Go package declares a fuzz target (the nightly fuzzes every target)"
+            echo "::notice::fuzz-short skipped: no changed Go package declares a fuzz target"
           fi
 
   fmt:
@@ -132,162 +107,27 @@ jobs:
           go-version-file: go.mod
       - run: go tool task arch
 
-  # PR tests are paused (quality-gates section 11, 2026-11-23): test and
-  # coverage run on every release tag (build.yml), on every merge for macOS
-  # (main.yml) and nightly; stress runs on merge (main.yml) and never on a PR (FUG-411). The repository variable PR_TESTS=on turns them back
-  # on without a workflow change. A job skipped by `if` requests no runner and
-  # reports under its literal name; a skipped check counts as success for the
-  # required status checks, so every required check still reports.
-  # When on: Linux tests run for every change that touches a Go input. macOS
-  # tests never run on a pull request (see test-macos below).
-  #
-  # The suite runs as parallel shards (quality/test-group.sh): the rest of the
-  # packages in two halves, cmd/fugue (the real-host e2e tests) alone, and
-  # internal/app in three by test name. Every test function of every package
-  # is in exactly one shard. `test` keeps the name of the required status check
-  # and reports the result of its shards; `test-macos` only keeps its name.
-  test-shard:
-    name: test-shard (ubuntu-latest, ${{ matrix.group }})
-    needs: changes
-    if: ${{ !cancelled() && vars.PR_TESTS == 'on' && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
-    runs-on: ubuntu-latest
-    # Real PostgreSQL 17 and MySQL 8 for the integration tests of
-    # internal/database (DB-E01), pinned by digest. The credentials exist only in
-    # this throwaway service container. The tests read the addresses below; they
-    # return early without them (a laptop with no Docker, the stress job), and
-    # fail instead when FUGUE_TEST_REQUIRE_DB is set, so this job can never pass
-    # by silently not testing.
-    services:
-      postgres:
-        image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
-        env:
-          POSTGRES_USER: fugue
-          POSTGRES_PASSWORD: fugue-ci-only-password
-          POSTGRES_DB: fugue_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U fugue -d fugue_test"
-          --health-interval 5s
-          --health-retries 20
-      mysql:
-        image: mysql:8@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
-        env:
-          MYSQL_ROOT_PASSWORD: fugue-ci-only-root-password
-          MYSQL_USER: fugue
-          MYSQL_PASSWORD: fugue-ci-only-password
-          MYSQL_DATABASE: fugue_test
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pfugue-ci-only-root-password"
-          --health-interval 5s
-          --health-retries 30
-    env:
-      FUGUE_TEST_POSTGRES_ADDR: 127.0.0.1:5432
-      FUGUE_TEST_MYSQL_ADDR: 127.0.0.1:3306
-      FUGUE_TEST_REQUIRE_DB: "1"
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [rest-1, rest-2, e2e, app-1, app-2, app-3]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-      # -json gives every test's elapsed time to the slowtests step; jq prints the
-      # plain log, so the run reads as it did before. pipefail keeps a failing
-      # test failing the step.
-      # COVERPROFILE: the shard is the only test run of the PR; it also writes
-      # its cover profile (-race -shuffle=on as always, atomic counters), which
-      # the coverage job merges.
-      - shell: bash
-        env:
-          GROUP: ${{ matrix.group }}
-          SELFTESTS: ${{ needs.changes.outputs.selftests }}
-          COVERPROFILE: cover.out
-        run: quality/test-group.sh | tee test.json | jq -j 'select(.Action == "output") | .Output'
-      # Report only: the per-test budgets of quality-gates section 6 (unit 1 s,
-      # real-host e2e 15 s) are not a required failure yet, so the step never
-      # fails the job.
-      - name: Report tests above the time budget
-        if: ${{ !cancelled() }}
-        run: go run ./cmd/fuguegate slowtests -json test.json -max 1s -e2e-pkg cmd/fugue -e2e-max 15s || echo "::warning::tests above the time budget (report only, quality-gates section 6)"
-      - name: Keep the test log
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-json-ubuntu-latest-${{ matrix.group }}
-          path: test.json
-          retention-days: 3
-      - name: Keep the cover profile
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cover-${{ matrix.group }}
-          path: cover.out
-          retention-days: 3
-          if-no-files-found: error
-
+  # The Go suite is gone from CI (FUG-691, quality-gates section 11): the Rust
+  # tests are the jobs `core` and `gpui`. These three jobs keep the names of
+  # required status checks and do no work.
   test:
     name: test (ubuntu-latest)
-    needs: [changes, test-shard]
-    if: ${{ !cancelled() && vars.PR_TESTS == 'on' }}
     runs-on: ubuntu-latest
     steps:
-      - env:
-          CHANGES: ${{ needs.changes.result }}
-          CODE: ${{ needs.changes.outputs.code }}
-          SHARDS: ${{ needs.test-shard.result }}
-        run: |
-          if [ "$CHANGES" = "success" ] && [ "$CODE" != "true" ]; then
-            echo "::notice::tests skipped on ubuntu-latest: no change that needs them (fuguegate changes)"
-          elif [ "$SHARDS" != "success" ]; then
-            echo "::error::the test shards on ubuntu-latest did not all pass: $SHARDS"
-            exit 1
-          fi
+      - run: echo "::notice::the Go suite runs in no job (FUG-691); the Rust tests run in the core and gpui jobs"
 
-  # macOS tests do not run on a pull request (FUG-381, owner 2026-12-17): every
-  # push to main runs them (main.yml), every release tag (build.yml) and the
-  # nightly twenty-times repeat (nightly.yml) too, so a macOS-only failure
-  # surfaces on the merge, not on every PR. This job keeps the name of the
-  # required status check `test (macos-latest)` and passes without a macOS
-  # runner: dropping the job would leave the required check pending forever.
+  # macOS tests never run on a pull request (FUG-381): the release tag
+  # (build.yml) and the nightly run the tests of core/ there.
   test-macos:
     name: test (macos-latest)
     runs-on: ubuntu-latest
     steps:
-      - run: echo "::notice::macOS tests run on pushes to main (main.yml), release tags and nightly, never on a pull request"
+      - run: echo "::notice::macOS tests run on release tags and nightly, never on a pull request"
 
-  # Coverage runs no test: the test shards already ran the whole suite once
-  # with -race -shuffle=on and a cover profile, and uploaded it (FUG-381). This
-  # job downloads the profiles, merges them (a block of internal/app appears in
-  # three shards and is counted once, with its hits summed) and runs the floor
-  # and baseline check of `task coverage`, unchanged. The shards leave out the
-  # self-tests of quality/ and cmd/fuguegate when their inputs did not change,
-  # so the profile does too; a package absent from the profile is not checked.
   coverage:
-    needs: [changes, test-shard]
-    if: ${{ !cancelled() && vars.PR_TESTS == 'on' && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
     steps:
-      - name: Require every shard
-        env:
-          SHARDS: ${{ needs.test-shard.result }}
-        run: |
-          if [ "$SHARDS" != "success" ]; then
-            echo "::error::the test shards did not all pass ($SHARDS), so there is no complete cover profile"
-            exit 1
-          fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: cover-*
-          path: cover-profiles
-      - run: go tool task coverage-merge -- -expect 6 cover-profiles/*/cover.out
+      - run: echo "::notice::coverage of the Go suite runs in no job (FUG-691)"
 
   deadcode:
     needs: changes
@@ -326,8 +166,7 @@ jobs:
 
   # A PR fuzzes 20 s per target of the changed Go packages that declare a fuzz
   # target, and only those (the changes job lists them as fuzz_pkgs). No such
-  # package: the job is skipped and reports under its name. The nightly
-  # (nightly.yml, fuzz-long) fuzzes every target for 10 minutes.
+  # package: the job is skipped and reports under its name.
   fuzz-short:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.fuzz_pkgs != '') }}

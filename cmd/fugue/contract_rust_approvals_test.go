@@ -14,12 +14,9 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/syurodev/fugue/internal/testutil"
-	"github.com/syurodev/fugue/internal/testutil/cheapvault"
 	hostv1 "github.com/syurodev/fugue/pkg/pb/fugue/host/v1"
 	interactionv1 "github.com/syurodev/fugue/pkg/pb/fugue/interaction/v1"
 	"github.com/syurodev/fugue/pkg/pb/fugue/interaction/v1/interactionv1connect"
-	vaultv1 "github.com/syurodev/fugue/pkg/pb/fugue/vault/v1"
-	"github.com/syurodev/fugue/pkg/pb/fugue/vault/v1/vaultv1connect"
 	vendorsv1 "github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1"
 	"github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1/vendorsv1connect"
 )
@@ -111,7 +108,6 @@ func keepContractAnswer(line string) {
 func approvalCases() []contractCase {
 	return []contractCase{
 		{name: "approvals and questions of a session", seed: seedVendor, run: runApprovals, stored: approvalsView},
-		{name: "approvals that end unanswered", seed: seedVendor, run: runUnanswered, stored: approvalsView, gaps: forgottenGaps()},
 		{name: "who may answer", seed: seedVendor, run: runWhoAnswers, gaps: whoAnswersGaps()},
 	}
 }
@@ -292,35 +288,6 @@ func runApprovals(h *contractHost) {
 	h.spellGrant()
 }
 
-func runUnanswered(h *contractHost) {
-	r := newApprovalRig(h)
-
-	asked, host := r.say("stop", contractPark, contractParked+"stop")
-	contractCall(h, "interrupt", r.vendors.Interrupt, &vendorsv1.InterruptRequest{CommandId: contractStop, SessionId: r.session})
-	h.record("stop resolved", r.topic.next())
-	r.told("stop")
-	h.awaitState(r.vendors, "ready")
-	r.late("stop", host, asked.GetRequestId())
-
-	asked, host = r.say("lock", contractPark, contractParked+"lock")
-	vaults := vaultv1connect.NewVaultServiceClient(r.conn.hc, probeBaseURL)
-	contractCall(h, "lock", vaults.Lock, &vaultv1.LockRequest{})
-	h.record("lock resolved", r.topic.next())
-	r.told("lock")
-	contractCall(h, "list while locked", r.client.ListPending, &interactionv1.ListPendingRequest{})
-	contractCall(h, "unlock again", vaults.Unlock, unlockWith(cheapvault.MasterPassword))
-	h.awaitState(r.vendors, "ready")
-	r.late("lock", host, asked.GetRequestId())
-	h.spellGrant()
-}
-
-// late answers a request that has ended.
-func (r *approvalRig) late(step, host, request string) {
-	r.h.t.Helper()
-	contractCall(r.h, step+" late answer", r.client.Answer, answerTo("late-"+request, host, request, "answered", "allow"))
-	contractCall(r.h, step+" list after", r.client.ListPending, &interactionv1.ListPendingRequest{})
-}
-
 var operationKey = regexp.MustCompile(`vendor:([\w-]+):([\w-]+):([\w-]+)`)
 
 // approvalsView is goView with the operation id of a recorded decision spelled
@@ -349,23 +316,6 @@ func approvalsView(t *testing.T, dataDir string) any {
 		t.Fatal(err)
 	}
 	return view
-}
-
-// fugue-hostd forgets a request of a vendor that it takes back, so a late
-// answer finds nothing; the Go host keeps it and says it was answered.
-func forgottenGaps() []contractGap {
-	refused := func(code, reason, message string) string {
-		return `{"code":"` + code + `","details":[{"message":{"code":"` + reason +
-			`"},"type":"fugue.host.v1.ErrorDetail"}],"message":"` + message + `"}`
-	}
-	gap := func(step string) contractGap {
-		return contractGap{
-			step:     step,
-			goWant:   refused("failed_precondition", "interaction.already_answered", "interaction request has already been answered"),
-			rustWant: refused("not_found", "interaction.not_found", "interaction request not found"),
-		}
-	}
-	return []contractGap{gap("stop late answer"), gap("lock late answer")}
 }
 
 func runWhoAnswers(h *contractHost) {

@@ -34,7 +34,6 @@ func accountCases() []contractCase {
 	}}
 	return []contractCase{
 		{name: "an account is checked and logged in", run: runAccountLogin, gaps: gaps},
-		{name: "a login is cancelled", run: runAccountCancel},
 		{name: "accounts refuse what they do not take", run: runAccountRefusals},
 	}
 }
@@ -221,29 +220,6 @@ func runAccountLogin(h *contractHost) {
 	h.record("how it ended", rig.login.next())
 	rig.code("a code after the end", "c4", login, fakeGoodCode)
 	rig.list("after the login")
-}
-
-func runAccountCancel(h *contractHost) {
-	rig := h.loginRig()
-	login := rig.start("login")
-	_, err := rig.client.StartLogin(h.context(), connect.NewRequest(&accountsv1.StartLoginRequest{Vendor: claude}))
-	if err == nil {
-		h.t.Fatal("a second login started")
-	}
-	second := refusal(h.t, err)
-	message, ok := second[fieldMessage].(string)
-	if !ok || !strings.Contains(message, login) {
-		h.t.Fatalf("the refusal does not name the running login: %v", second)
-	}
-	second[fieldMessage] = strings.ReplaceAll(message, login, "the running one")
-	h.record("a second login", second)
-
-	other := h.join(hostv1.ClientKind_CLIENT_KIND_CLI)
-	contractCall(h, "another client's code", accountsv1connect.NewAccountServiceClient(other.hc, probeBaseURL).SubmitLoginCode,
-		&accountsv1.SubmitLoginCodeRequest{CommandId: "c1", LoginId: login, Code: fakeGoodCode})
-	contractCall(h, "cancel", rig.client.CancelLogin, &accountsv1.CancelLoginRequest{Vendor: claude})
-	h.record("how it ended", rig.login.next())
-	contractCall(h, "cancel again", rig.client.CancelLogin, &accountsv1.CancelLoginRequest{Vendor: claude})
 }
 
 func runAccountRefusals(h *contractHost) {

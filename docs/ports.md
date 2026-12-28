@@ -66,7 +66,7 @@ Changed:
 | --- | --- |
 | Original | `internal/storage` of this repository; `internal/storage/migrations/*.sql` stays the one source for both hosts |
 | Stored format | Unchanged: `fugue.db`, `fugue.lock`, `schema_migrations`, `exec_host` |
-| Vector tests | Both hosts on one data directory, in `cmd/fugue/contract_rust_storage_test.go`: `TestRustStorageOpensWhatTheGoHostWrote`, `TestRustStorageCreatesTheSchemaTheGoHostCreates`, `TestRustStorageAndTheGoHostExcludeEachOther`, `TestRustStorageRefusesASchemaNewerThanItsOwn` |
+| Vector tests | `core/crates/storage/src/tests` (schema, lock, newer schema). Both hosts on one data directory: `TestRustStorageOpensWhatTheGoHostWrote` in `cmd/fugue/contract_rust_storage_test.go` |
 
 Changed:
 
@@ -282,8 +282,7 @@ Port to Rust approved by the owner on 2026-12-24 (rule 7).
 Changed (behaviour changes are recorded in ADR 0007):
 
 - The keyring store moves the stored bytes (`load`, `create`); the vault parses them. `SqlKeyringStore` keeps them in
-  `vault_meta` through the storage crate (FUG-603), in the row and form Go reads (`TestRustVaultUnlocksTheKeyringTheGoHostStored`,
-  `TestRustVaultKeyringUnlocksInTheGoHost`), and the in-memory store is test code. It never replaces a row,
+  `vault_meta` through the storage crate (FUG-603), in the row and form Go reads (`core/crates/vault/tests/vault`: `lifecycle.rs`, `parity.rs`), and the in-memory store is test code. It never replaces a row,
   where Go's `Save` upserts, and reads at most 64 KiB.
 - A subscription is a `tokio::sync::watch` channel: it keeps the latest snapshot, and a gap in revisions replaces
   Go's lagging flag and `Resync`.
@@ -725,15 +724,14 @@ answers `unimplemented`. The directory of a session, and the roots a draft offer
 | | |
 | --- | --- |
 | Original | `internal/app/vendor_{service,sessions,runtime,session_actor,session_lifecycle,session_controls,session_observations,session_input,controls,mode,effort,models,queue_service}.go`, `vendor_pacer.go`, `session_topic.go`, `composer_{service,effort,seen}.go` and `session_tree{,_build,_rows}.go`, with `internal/hostapi/{composer_handler,vendor_tree_handler}.go` |
-| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls, and `contract_rust_composer_test.go` for the composer calls and the session tree, `contract_rust_checkout_test.go` for the branch and worktree of a session. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. `contract_rust_account_sessions_test.go`: a stored session of an extra account is resumed, sent to and resumed by a message on both hosts, each run with the account's own home, and the model and command lists. The rest is in `core/crates/hostd/src/tests/vendor` |
+| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls, and `contract_rust_composer_test.go` for the composer calls and the session tree. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. `contract_rust_account_sessions_test.go`: a stored session of an extra account is resumed, sent to and resumed by a message on both hosts, each run with the account's own home, and the model and command lists. The rest is in `core/crates/hostd/src/tests/vendor` |
 
 The session tree differs on purpose (FUG-685, the owner's wish: a session is found by where it is, not by what it last
 did). Within a workspace the sessions are ordered by their creation time, newest first, then by session id, so activity, a
 status, a rename or a page never moves one; the closed fold has the same order, across its pages too. Go orders by the
 newest activity. No branch rows are sent: every session stands directly under its workspace (Go groups them by branch and
 worktree). `SessionRow.branch` and `worktree_path` still say where a session runs, the filter still matches the branch, and
-the branch node kind and its fields stay in the contract for the Go host. `cmd/fugue/contract_rust_checkout_test.go` puts
-the Go host's answer in this shape, and only that, before it compares.
+the branch node kind and its fields stay in the contract for the Go host. `core/crates/hostd/src/tests/vendor_tree.rs` holds the order.
 
 Not served yet: the idle detach. The Go host detaches idle team sessions only (`teams.idle_detach_seconds`, roles `team_manager` and `member`); a lone
 session stays ready. The Rust host detaches none: that belongs to the port of Teams.
@@ -1533,7 +1531,7 @@ which nothing calls; the unpaged `ListWorkItems`.
 | --- | --- |
 | Original | `internal/app/workitems_{service,link,roots,plans,topic}.go` and `internal/hostapi/workitems_{handler,proto}.go` |
 | Where | `core/crates/hostd/src/services/workitems`, with `services/workspace/items.rs` and `services/transcript/plan.rs` for what it reads of the two other services |
-| Vector tests | `cmd/fugue/contract_rust_workitems_test.go` runs the calls, refusals, topic and stored rows on both hosts. The rest is in `core/crates/hostd/src/tests/served/workitems_*.rs` |
+| Vector tests | `cmd/fugue/contract_rust_workitems_test.go` runs the refusals on both hosts. The rest is in `core/crates/hostd/src/tests/served/workitems_*.rs` |
 
 Every client of this machine (app, app in the background, TUI, CLI) may call, as the local principals of the Go host do.
 
@@ -1566,7 +1564,7 @@ target leaves the item; `SetWorkItemRoots` leaves the roots it added to the work
 | --- | --- |
 | Original | `internal/workitems/{pr_types,pr_reader,gh_runner}.go`, `internal/app/workitems_{pr,pr_match,observer}.go` |
 | Where | `core/crates/hostd/src/services/workitems`: `gh`, `pr`, `refresh`, `matching`, `observer`, `link_rules`, `shown`. The transcript service tells `observer` of each committed item |
-| Vector tests | `cmd/fugue/contract_rust_workitems_pr_test.go` runs both hosts over one fake `gh` and one scripted session. The rest is in `core/crates/hostd/src/services/workitems/{tests,pr}` |
+| Vector tests | `core/crates/hostd/src/services/workitems/{tests,pr}` |
 
 No source needs a Jira credential: a snapshot comes only from a session's tool result, and pull requests use the
 login of `gh` itself. Nothing in either host produces the `oauth` source.

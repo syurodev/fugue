@@ -94,9 +94,9 @@ Every rule below is machine-enforced; the full list and thresholds are in
   `go run ./cmd/fuguegate exclusive -- <cmd...>`, which queues heavy gate work across
   worktrees. Never wrap a `task` command in it: tasks already take the lock and exclusive
   refuses them.
-- `task check` runs every PR gate locally: format, lint, `fuguevet`, architecture tests, tests
-  with race and coverage, dead code, module hygiene, proto, short fuzz. Mutation on changed
-  packages is paused (quality-gates §11); run `task mutation-changed` by hand when needed.
+- `task check` runs the Go gates locally: format, lint, `fuguevet`, tests with race and
+  coverage, dead code, module hygiene, proto, short fuzz; `task core:check` runs the gates of
+  `core/`. CI runs no Go suite (FUG-691): prove behaviour with Rust tests.
 - `task fix` applies formatters only.
 - `task arch` after any change to packages, imports, tables or dependencies.
 - After changing a `.proto` file run `task generate` and commit the generated code; `task proto`
