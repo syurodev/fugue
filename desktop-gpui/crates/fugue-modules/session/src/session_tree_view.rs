@@ -91,8 +91,6 @@ pub struct SessionTreeView {
     card: Entity<TeamCard>,
     /// The card of a session's row, under the pointer or from Space (FUG-685).
     pulls: Entity<PullCard>,
-    /// The session whose card opens once its row has scrolled into view.
-    reveal: Option<String>,
 }
 
 impl SessionTreeView {
@@ -125,7 +123,6 @@ impl SessionTreeView {
             arrivals: TreeArrivals::default(),
             card,
             pulls,
-            reveal: None,
         };
         view.sync_list(cx);
         view

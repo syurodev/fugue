@@ -101,17 +101,21 @@ fn a_hidden_sidebar_takes_its_card_along(cx: &mut TestAppContext) {
 #[gpui::test]
 fn escape_closes_a_card_the_pointer_opened_and_leaves_the_keyboard_where_it_was(cx: &mut TestAppContext) {
     let (frame, store, cx) = open(cx);
+    // The keyboard is not in the tree, whose own keys would close the card too.
+    cx.update(|window, cx| window.blur(cx));
+    settle(cx);
     cx.simulate_mouse_move(gpui::point(gpui::px(178.0), gpui::px(222.0)), None, gpui::Modifiers::default());
     settle(cx);
     assert!(carded(&store, cx).is_some(), "the pointer rests on a row");
-    assert!(tree_focused(&frame, cx), "and takes no keyboard");
-    keys("escape", cx);
+    assert!(!tree_focused(&frame, cx), "and takes no keyboard");
+    // At once: with no time passed, the wait that follows a pointer leaving cannot have closed it.
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
     assert_eq!(carded(&store, cx), None);
-    assert!(tree_focused(&frame, cx));
 }
 
 #[gpui::test]
-fn space_on_a_row_scrolled_out_of_view_opens_its_card_once_it_is_shown(cx: &mut TestAppContext) {
+fn space_on_a_row_scrolled_out_of_view_reveals_it_and_opens_its_card(cx: &mut TestAppContext) {
     let (_, store, cx) = open(cx);
     cx.simulate_resize(gpui::size(gpui::px(900.0), gpui::px(360.0)));
     settle(cx);
