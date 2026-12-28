@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/syurodev/fugue/internal/testutil"
 	hostv1 "github.com/syurodev/fugue/pkg/pb/fugue/host/v1"
 )
 
@@ -13,10 +12,8 @@ import (
 func helloCases() []contractCase {
 	return []contractCase{
 		{name: "hello of every client kind", run: runHelloKinds},
-		{name: "a second hello on one connection", run: runHelloTwice},
 		{name: "hello refusals", run: runHelloRefusals, gaps: helloRefusalGaps()},
 		{name: "rpcs before hello", run: runBeforeHello},
-		{name: "status counts fall as a client leaves", run: runClientLeaves},
 	}
 }
 
@@ -47,12 +44,6 @@ func runHelloKinds(h *contractHost) {
 		last = h.join(kind)
 	}
 	contractCall(h, "status", last.host.HostStatus, &hostv1.HostStatusRequest{})
-}
-
-func runHelloTwice(h *contractHost) {
-	conn := h.join(hostv1.ClientKind_CLIENT_KIND_CLI)
-	contractCall(h, "second hello", conn.host.Hello, helloAs(hostv1.ClientKind_CLIENT_KIND_CLI, "v1"))
-	contractCall(h, "status", conn.host.HostStatus, &hostv1.HostStatusRequest{})
 }
 
 func runHelloRefusals(h *contractHost) {
@@ -111,17 +102,4 @@ func runBeforeHello(h *contractHost) {
 	h.record("subscribe", subscribed.next())
 	slot := contractOpen(h, conn.host.AcquireHeavySlot, &hostv1.AcquireHeavySlotRequest{})
 	h.record("heavy slot", slot.next())
-}
-
-func runClientLeaves(h *contractHost) {
-	stays := h.join(hostv1.ClientKind_CLIENT_KIND_CLI)
-	leaves := h.join(hostv1.ClientKind_CLIENT_KIND_APP)
-	contractCall(h, "two clients", stays.host.HostStatus, &hostv1.HostStatusRequest{})
-	leaves.hc.CloseIdleConnections()
-	testutil.Poll(h.t, "the lease of the client that left to drop", func() bool {
-		res, err := stays.host.HostStatus(h.context(), statusRequest())
-		h.bounded()
-		return err == nil && res.Msg.GetClients().GetTotal() == 1
-	})
-	contractCall(h, "one client", stays.host.HostStatus, &hostv1.HostStatusRequest{})
 }

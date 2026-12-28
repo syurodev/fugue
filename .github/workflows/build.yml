@@ -1,8 +1,8 @@
 # Gate definition: docs/quality-gates.md section 9. Changes need the gate-change-approved label.
-# Release build: while PR tests are paused (pr.yml, quality-gates section 11),
-# every pushed version tag runs the full test suite and coverage on ubuntu and
-# macOS, and stresses the test functions changed since the previous tag. A red
-# run means the tag is not a release; fix on main and tag again.
+# Release build: every pushed version tag runs the tests of the Rust core on
+# ubuntu and macOS and the self-tests of the gates. The tests of the Rust client
+# run on the same tag in gpui.yml. A red run means the tag is not a release; fix
+# on main and tag again. The Go suite of the frozen core runs in no job (FUG-691).
 name: build
 
 on:
@@ -18,102 +18,59 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Scopes the stress jobs to the test functions changed since the previous
-  # version tag (fuguegate changes). With no previous tag there is no range to
-  # stress; the nightly repeat-tests job repeats every test twenty times.
-  changes:
-    runs-on: ubuntu-latest
-    outputs:
-      test_pkgs: ${{ steps.scope.outputs.test_pkgs }}
-      test_run: ${{ steps.scope.outputs.test_run }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-      - id: scope
-        run: |
-          head=$(git rev-parse HEAD)
-          if prev=$(git describe --tags --abbrev=0 --match 'v*' "$head^" 2>/dev/null); then
-            go run ./cmd/fuguegate changes -base "$(git rev-parse "$prev^{commit}")" -head "$head" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::stress skipped: no previous version tag to diff against"
-          fi
-
   test:
     name: test (ubuntu-latest)
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-      - shell: bash
-        run: go tool task test -- -json | tee test.json | jq -j 'select(.Action == "output") | .Output'
-      - name: Report tests above the time budget
-        if: ${{ !cancelled() }}
-        run: go run ./cmd/fuguegate slowtests -json test.json -max 1s -e2e-pkg cmd/fugue -e2e-max 15s || echo "::warning::tests above the time budget (report only, quality-gates section 6)"
+      # One step, before cargo runs: several rustup processes installing the
+      # toolchain at once break each other (FUG-679).
+      - name: Install the pinned Rust toolchain
+        working-directory: core
+        run: rustup toolchain install
+      - run: go tool task core:test
 
   test-macos:
     name: test (macos-latest)
     runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-      - shell: bash
-        run: go tool task test -- -json | tee test.json | jq -j 'select(.Action == "output") | .Output'
-      - name: Report tests above the time budget
-        if: ${{ !cancelled() }}
-        run: go run ./cmd/fuguegate slowtests -json test.json -max 1s -e2e-pkg cmd/fugue -e2e-max 15s || echo "::warning::tests above the time budget (report only, quality-gates section 6)"
+      # One step, before cargo runs: several rustup processes installing the
+      # toolchain at once break each other (FUG-679).
+      - name: Install the pinned Rust toolchain
+        working-directory: core
+        run: rustup toolchain install
+      - run: go tool task core:build
+      - run: go tool task core:test
 
-  # Its own profile, taken without the race detector (task coverage), so it
-  # runs beside the tests instead of after them.
-  coverage:
+  # arch, the quality/ gate fixtures, fuguegate and fuguevet guard the Rust core
+  # and the client too.
+  gate-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-      - run: go tool task coverage
-
-  # Ten separate -count=1 runs of the changed test functions, as in pr.yml.
-  stress:
-    name: stress (ubuntu-latest)
-    needs: changes
-    if: needs.changes.outputs.test_pkgs != '' && needs.changes.outputs.test_run != ''
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-      - env:
-          PACKAGES: ${{ needs.changes.outputs.test_pkgs }}
-          TESTS: ${{ needs.changes.outputs.test_run }}
-        run: |
-          for _ in $(seq 1 10); do
-            go tool task test-pkg PKG="$PACKAGES" RUN="$TESTS" COUNT=1
-          done
-
-  stress-macos:
-    name: stress (macos-latest)
-    needs: changes
-    if: needs.changes.outputs.test_pkgs != '' && needs.changes.outputs.test_run != ''
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-      - env:
-          PACKAGES: ${{ needs.changes.outputs.test_pkgs }}
-          TESTS: ${{ needs.changes.outputs.test_run }}
-        run: |
-          for _ in $(seq 1 10); do
-            go tool task test-pkg PKG="$PACKAGES" RUN="$TESTS" COUNT=1
-          done
+      - run: go tool task test-pkg PKG='./internal/arch/... ./quality ./cmd/fuguegate ./tools/...' -- -timeout 20m

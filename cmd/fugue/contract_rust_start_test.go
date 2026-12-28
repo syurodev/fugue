@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -20,7 +19,6 @@ import (
 	"connectrpc.com/connect"
 	"golang.org/x/sys/unix"
 
-	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/pkg/client"
 	appstatev1 "github.com/syurodev/fugue/pkg/pb/fugue/appstate/v1"
@@ -205,35 +203,6 @@ func readScratchFile(t *testing.T, dir, name string) []byte {
 		t.Fatalf("read %s: %v", name, err)
 	}
 	return raw
-}
-
-// TestRustHostSocketGivenUp: a Go host started at the same moment holds the
-// socket until it finds the data directory locked; fugue-hostd then serves.
-func TestRustHostSocketGivenUp(t *testing.T) {
-	t.Parallel()
-	s := newScratch(t, probeGoHost, "")
-	p := spawnHost(t, probeGoHost, s)
-	socket := awaitServing(t, p, s.dataDir).SocketPath
-	stopHost(t, p)
-	taken, err := new(net.ListenConfig).Listen(t.Context(), "unix", socket)
-	if err != nil {
-		t.Fatalf("take the socket: %v", err)
-	}
-	p = spawnHost(t, probeRustHost, s)
-	probed := make(chan error, 1)
-	supervise.Go(t.Context(), "test.give-socket-up", func(context.Context) error {
-		conn, err := taken.Accept() // fugue-hostd asks whether the socket is served
-		if err == nil {
-			err = conn.Close()
-		}
-		probed <- errors.Join(err, taken.Close())
-		return nil
-	})
-	if err := testutil.Await(t, probed); err != nil {
-		t.Fatalf("give the socket up: %v", err)
-	}
-	awaitServing(t, p, s.dataDir)
-	stopHost(t, p)
 }
 
 // savedWindows starts the host of kind, saves the window put, if any, and

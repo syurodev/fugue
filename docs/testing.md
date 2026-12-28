@@ -102,7 +102,7 @@ writers and readers; a bare `bytes.Buffer` is not.
 
 ## Where the slow suites run
 
-Pull requests run the suite as parallel shards (`quality/test-group.sh`). The self-tests of
-`quality/` and `cmd/fuguegate` run on a PR only when a gate input changed (the path match in
-`pr.yml`), and on every merge to `main`, every release tag and nightly. Coverage is a separate
-run without `-race`.
+CI runs no Go suite (FUG-691, quality-gates section 9). `task test` and `task coverage` run it by
+hand and in the release gate. The gate tests (`internal/arch`, `quality/`, `cmd/fuguegate`,
+`tools/`) run on every release tag and nightly; the nightly also repeats the tests of `core/`
+twenty times.

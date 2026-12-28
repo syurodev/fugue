@@ -3,8 +3,6 @@ package main
 import (
 	"testing"
 
-	"connectrpc.com/connect"
-
 	"github.com/syurodev/fugue/internal/storage"
 	"github.com/syurodev/fugue/internal/testutil/cheapvault"
 	"github.com/syurodev/fugue/internal/vault"
@@ -21,7 +19,6 @@ func vaultCases() []contractCase {
 		{name: "the vault without a keyring", run: runVaultUnconfigured},
 		{name: "the vault is unlocked and locked", seed: seedKeyring, run: runVaultUnlockLock},
 		{name: "the vault is recovered with its key", seed: seedKeyring, run: runVaultRecovery},
-		{name: "the vault is set up", run: runVaultSetup},
 	}
 }
 
@@ -85,30 +82,4 @@ func runVaultRecovery(h *contractHost) {
 	recover("no key", "")
 	recover("the key", cheapvault.RecoveryKey)
 	contractCall(h, "setup over a keyring", client.Setup, &vaultv1.SetupRequest{Passphrase: []byte(cheapvault.MasterPassword)})
-}
-
-// runVaultSetup records no successful setup: its answer holds a random recovery
-// key. The Go and Rust keyrings are compared by contract_rust_vault_test.go and
-// a setup through the Host API is checked here by its effect.
-func runVaultSetup(h *contractHost) {
-	_, client := h.vaultClient()
-	setup := func(step, passphrase string) {
-		contractCall(h, step, client.Setup, &vaultv1.SetupRequest{Passphrase: []byte(passphrase)})
-	}
-	setup("a short passphrase", "short")
-	setup("no passphrase", "")
-	res, err := client.Setup(h.context(), connect.NewRequest(&vaultv1.SetupRequest{Passphrase: []byte(cheapvault.MasterPassword)}))
-	if err != nil || len(res.Msg.GetRecoveryKey()) == 0 {
-		h.t.Fatalf("setup on the %s host: %v", h.kind, err)
-	}
-	// Without the recovery key, which is random.
-	h.record("set up", answer(h.t, res.Msg.GetStatus()))
-	contractCall(h, "lock", client.Lock, &vaultv1.LockRequest{})
-	recovered, err := client.UnlockWithRecovery(h.context(),
-		connect.NewRequest(&vaultv1.UnlockWithRecoveryRequest{RecoveryKey: res.Msg.GetRecoveryKey()}))
-	if err != nil {
-		h.t.Fatalf("the recovery key of the %s host did not unlock: %v", h.kind, err)
-	}
-	h.record("recovered", answer(h.t, recovered.Msg.GetStatus()))
-	setup("again", cheapvault.MasterPassword)
 }

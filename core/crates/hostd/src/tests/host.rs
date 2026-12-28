@@ -99,3 +99,28 @@ fn a_hello_the_drain_refuses_leaves_the_connection_as_it_was() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Each refusal of a shutdown says why, and the host goes on serving.
+#[test]
+fn a_refused_shutdown_drains_nothing() {
+    let (state, logger, dir) = test_state();
+    let ctx = CallContext::new(Some(ConnectionId(8)), None);
+    state.open_conn(ConnectionId(8));
+    let hello = HelloRequest {
+        supported_api_versions: vec!["v1".to_string()],
+        client_kind: ProtoKind::CLIENT_KIND_CLI.into(),
+        ..Default::default()
+    };
+    handle_hello(&state, &logger, ctx, hello).unwrap();
+    for (command_id, message) in [
+        (String::new(), "command_id is required"),
+        ("  ".to_string(), "command_id is required"),
+        ("a".repeat(MAX_COMMAND_ID_BYTES + 1), "command_id exceeds maximum length"),
+        ("cmd\n1".to_string(), "command_id must not contain control characters"),
+    ] {
+        let refused = handle_shutdown(&state, &logger, ctx, ShutdownRequest { command_id, ..Default::default() }).unwrap_err();
+        assert_eq!((crate::errors::reason(&refused).as_str(), refused.message()), ("invalid_argument", message));
+        assert!(!state.is_draining(), "{message}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

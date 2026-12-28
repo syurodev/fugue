@@ -16,94 +16,40 @@ func readRepoFile(t *testing.T, name string) string {
 	return string(data)
 }
 
-// A merge into main that changes tests reruns them ten times on Linux (FUG-411:
-// never on a PR); the macOS suite runs in the nightly and on the tag
-// (quality-gates section 6, FUG-381).
-func TestPRStressRerunsChangedTestPackages(t *testing.T) {
+// The nightly job repeats the tests of core/ twenty times on ubuntu and fails
+// when any run failed (FUG-691).
+func TestNightlyRepeatsTheCoreTests(t *testing.T) {
 	t.Parallel()
-	pr := readWorkflow(t, mainWorkflow)
-	task := readRepoFile(t, "Taskfile.yml")
-	for _, want := range []string{
-		"\n  stress:\n", needsChanges, "needs.changes.outputs.test_pkgs",
-		"needs.changes.outputs.test_run", osUbuntu, "task test-pkg PKG=\"$PACKAGES\" RUN=\"$TESTS\" COUNT=1", "seq 1 10",
-	} {
-		if !strings.Contains(pr, want) {
-			t.Errorf("main.yml lacks %q", want)
+	body := jobBody(readWorkflow(t, nightlyWorkflow), "repeat-tests") + "\n"
+	for _, want := range []string{"repeat-tests (ubuntu-latest)", "seq 1 20", "task core:test || { failed=1;", "\n          exit $failed\n"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("nightly.yml repeat-tests lacks %q", want)
 		}
-	}
-	// test-pkg is what the job runs, so it must keep the PR test flags.
-	for _, want := range []string{"go test -race -shuffle=on -count={{if .COUNT}}{{.COUNT}}{{else}}1{{end}}"} {
-		if !strings.Contains(task, want) {
-			t.Errorf("Taskfile.yml test-pkg lacks %q", want)
-		}
-	}
-	// One -count=10 run shares one 10-minute timeout across all counts, so a PR
-	// that edits many tests of a heavy package would still time out.
-	if strings.Contains(pr, "COUNT=10") {
-		t.Error("stress repeats with ten separate -count=1 runs, never one -count=10 run")
-	}
-	// Ten counts of a whole heavy package (internal/app takes minutes per
-	// count) pass the timeout, so the job reruns only the changed tests: the
-	// -run pattern is required, and a PR with no changed test function skips.
-	if !strings.Contains(pr, `[ -n "$TESTS" ]`) {
-		t.Error("stress must skip when no changed test function is known, never rerun whole packages")
-	}
-	_, afterTestPkg, _ := strings.Cut(task, "\n  test-pkg:\n")
-	testPkg, _, _ := strings.Cut(afterTestPkg, "\n  coverage:")
-	if strings.Contains(pr, "-timeout") || strings.Contains(testPkg, "-timeout") {
-		t.Error("stress keeps the default 10-minute package timeout; never set a longer one")
 	}
 }
 
-// The nightly job repeats every test twenty times with the race detector and a
-// fresh shuffle on ubuntu (macOS runs the suite once, FUG-412) and names the tests that both passed and
-// failed.
-func TestNightlyStressRunsTwentyCountsOnUbuntu(t *testing.T) {
-	t.Parallel()
-	nightly := readWorkflow(t, nightlyWorkflow)
-	task := readRepoFile(t, "Taskfile.yml")
-	for _, want := range []string{
-		"repeat-tests (ubuntu-latest)", osUbuntu, "task nightly-test",
-		"fuguegate flaky -in nightly-test.json",
-	} {
-		if !strings.Contains(nightly, want) {
-			t.Errorf("nightly.yml lacks %q", want)
-		}
-	}
-	for _, want := range []string{
-		"NIGHTLY_REPEATS: 20", "seq 1 {{.NIGHTLY_REPEATS}}",
-		"go test -race -shuffle=on -count=1 -timeout=10m -json ./...",
-	} {
-		if !strings.Contains(task, want) {
-			t.Errorf("Taskfile.yml nightly-test lacks %q", want)
-		}
-	}
-	if strings.Contains(task, "-count=5") {
-		t.Error("the nightly run must not fall back to five repetitions")
-	}
-}
-
-// Speed budgets are tests under the perf build tag: no PR or main job and not
-// `task check` runs them; only the nightly job does.
-func TestPerfBudgetsRunOnlyInNightly(t *testing.T) {
+// Speed budgets are tests under the perf build tag: no workflow and not `task
+// check` runs them; `task perf` runs them by hand (FUG-691).
+func TestPerfBudgetsRunOnlyByHand(t *testing.T) {
 	t.Parallel()
 	task := readRepoFile(t, "Taskfile.yml")
 	_, afterPerf, ok := strings.Cut(task, "\n  perf:\n")
 	if !ok || !strings.Contains(afterPerf, "-tags perf") {
 		t.Fatal("Taskfile.yml has no perf task running the perf-tagged tests")
 	}
-	for _, name := range []string{prWorkflow, "pr-meta.yml", mainWorkflow, cacheWorkflow} {
-		if strings.Contains(readWorkflow(t, name), "perf") {
-			t.Errorf("%s mentions perf: speed budgets run only in nightly.yml", name)
-		}
-	}
-	if !strings.Contains(readWorkflow(t, nightlyWorkflow), "task perf") {
-		t.Error("nightly.yml does not run task perf")
-	}
 	_, afterCheck, _ := strings.Cut(task, "\n  check:")
 	check, _, _ := strings.Cut(afterCheck, "\n  fix:")
 	if strings.Contains(check, "perf") {
 		t.Error("task check runs the perf budgets")
+	}
+	workflows, err := os.ReadDir("../" + workflowsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range workflows {
+		if strings.Contains(readWorkflow(t, entry.Name()), "perf") {
+			t.Errorf("%s names the perf budgets", entry.Name())
+		}
 	}
 	for _, dir := range []string{"internal/perf"} {
 		for _, file := range perfFiles(t, dir) {
@@ -132,10 +78,10 @@ func perfFiles(t *testing.T, dir string) []string {
 	return out
 }
 
-// The upgrade and downgrade drills run across two real builds only in the
-// nightly job: the cross-build test sits behind the drill build tag, and no PR
-// job or `task check` runs it.
-func TestDrillRunsOnlyInNightly(t *testing.T) {
+// The upgrade and downgrade drills run across two real builds of the Go host:
+// the cross-build test sits behind the drill build tag, and only the release
+// gate runs it (FUG-691).
+func TestDrillRunsOnlyInTheReleaseGate(t *testing.T) {
 	t.Parallel()
 	task := readRepoFile(t, "Taskfile.yml")
 	_, afterDrill, ok := strings.Cut(task, "\n  drill:\n")
@@ -148,12 +94,9 @@ func TestDrillRunsOnlyInNightly(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, entry := range workflows {
-		if name := entry.Name(); name != nightlyWorkflow && strings.Contains(readWorkflow(t, name), "task drill") {
-			t.Errorf("%s runs task drill: the cross-build drill runs only in nightly.yml", name)
+		if strings.Contains(readWorkflow(t, entry.Name()), "task drill") {
+			t.Errorf("%s runs task drill", entry.Name())
 		}
-	}
-	if !strings.Contains(readWorkflow(t, nightlyWorkflow), "task drill") {
-		t.Error("nightly.yml does not run task drill")
 	}
 	_, afterCheck, _ := strings.Cut(task, "\n  check:")
 	check, _, _ := strings.Cut(afterCheck, "\n  fix:")

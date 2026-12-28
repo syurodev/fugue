@@ -76,6 +76,8 @@ async fn an_item_is_named_by_its_id_a_key_or_a_browse_url() {
     ] {
         assert_eq!(said(app.link_item(request).await).1, message);
     }
+    let unknown = link(ItemRef::ItemId("nothing".to_owned()), &workspace, "s");
+    assert_eq!(said(app.link_item(unknown).await), ("not_found", "get work item".to_owned()));
     let no_kind = pb::LinkWorkItemRequest { target_kind: Default::default(), ..link(ItemRef::Key("PR-1".to_owned()), "", "s") };
     assert_eq!(said(app.link_item(no_kind).await).1, "target_kind is required");
 
@@ -87,6 +89,27 @@ async fn an_item_is_named_by_its_id_a_key_or_a_browse_url() {
     };
     let dismissed = app.dismiss_item(dismiss).await.unwrap();
     assert_eq!(dismissed.link.state, pb::WorkItemLinkState::WORK_ITEM_LINK_STATE_DISMISSED);
+    host.stop().await;
+}
+
+#[tokio::test]
+async fn my_list_drops_a_jira_item_whose_link_is_dismissed() {
+    let (host, app, workspace) = started().await;
+    configure_jira(&host);
+    let url = "https://acme.atlassian.net/browse/ACME-7".to_owned();
+    let jira = app.link_item(link(ItemRef::Url(url), &workspace, "s-1")).await.unwrap().link.item_id.clone();
+    let listed = async |view: pb::WorkItemListView| {
+        let response = app.list_items(pb::ListWorkItemsRequest { view: view.into(), ..Default::default() }).await.unwrap();
+        response.items.iter().map(|item| item.item_id.clone()).collect::<Vec<_>>()
+    };
+    let (all, mine) = (pb::WorkItemListView::WORK_ITEM_LIST_VIEW_ALL, pb::WorkItemListView::WORK_ITEM_LIST_VIEW_MINE);
+    assert_eq!(listed(mine).await, std::slice::from_ref(&jira));
+
+    let dismiss =
+        pb::DismissLinkRequest { item_id: jira.clone(), target_kind: SESSION.into(), target_ref: "s-1".to_owned(), ..Default::default() };
+    app.dismiss_item(dismiss).await.unwrap();
+    assert_eq!(listed(all).await, std::slice::from_ref(&jira));
+    assert!(listed(mine).await.is_empty());
     host.stop().await;
 }
 

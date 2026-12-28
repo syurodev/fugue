@@ -17,10 +17,10 @@ import (
 	"github.com/syurodev/fugue/internal/platform/redact"
 )
 
-// The service containers of the PR workflow (DB-E01). Their addresses come from
-// the environment; without them (a machine with no Docker, the stress job) the
-// tests return early, and with FUGUE_TEST_REQUIRE_DB set (the CI test job) they
-// fail instead, so that job cannot pass by testing nothing.
+// Real database servers (DB-E01). Their addresses come from the environment;
+// without them (a machine with no Docker) the tests return early, and with
+// FUGUE_TEST_REQUIRE_DB set they fail instead, so a run that means to test them
+// cannot pass by testing nothing. No workflow runs them (FUG-691).
 const (
 	itUser     = "fugue"
 	itPhrase   = "fugue-ci-only-password"

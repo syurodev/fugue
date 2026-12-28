@@ -11,7 +11,7 @@ use fugue_rpc::{encode_message, CallError};
 use fugue_secretstore::{Owner, SecretStore};
 use fugue_storage::db_error;
 
-use super::{Client, Host, Setup};
+use super::{Client, Host, Setup, DEADLINE};
 use crate::events::Cursor;
 
 /// What must be found nowhere but in the store, sealed.
@@ -238,5 +238,74 @@ async fn a_client_from_before_the_first_secret_change_is_sent_the_snapshot_once_
     let mut after = host.core.hub.subscribe("secrets", from(1)).await.unwrap();
     assert!(after.take_snapshot().is_none());
     assert_eq!(after.next().await.unwrap().seq, 2);
+    host.stop().await;
+}
+
+/// A connection keeps the principal of its first hello: a later one as the app changes neither
+/// what it may do nor what is counted.
+#[tokio::test]
+async fn a_second_hello_on_a_leased_connection_changes_nothing() {
+    let (host, app) = started(true).await;
+    let cli = host.client(hostpb::ClientKind::CLIENT_KIND_CLI).await;
+    let status = || async {
+        let request = hostpb::HostStatusRequest::default();
+        let answer = app.0.unary::<_, hostpb::HostStatusResponse>("/fugue.host.v1.HostService/HostStatus", request, Some(DEADLINE));
+        answer.await.unwrap().clients.into_option().unwrap()
+    };
+    let before = status().await;
+    let again = hostpb::HelloRequest {
+        client_name: "served-test".to_owned(),
+        supported_api_versions: vec!["v1".to_owned()],
+        client_kind: hostpb::ClientKind::CLIENT_KIND_APP.into(),
+        ..Default::default()
+    };
+    let refused = cli.hello(again).await.unwrap_err();
+    assert_eq!(
+        (refused.code, refused.host_message.as_deref()),
+        ("failed_precondition", Some("this connection already negotiated a hello"))
+    );
+    assert_eq!(status().await, before);
+    assert_eq!(code(cli.put_secret(request("c1", "api", b"value")).await).0, "permission_denied");
+    assert!(list(&app).await.is_empty());
+    host.stop().await;
+}
+
+/// What a client is told of a secret, what the list filters by and what the topic announces.
+#[tokio::test]
+async fn a_workspace_secret_is_listed_by_its_scope_and_announced() {
+    let (host, app) = started(true).await;
+    let mut events = host.core.hub.subscribe("secrets", None).await.unwrap();
+    events.take_snapshot().unwrap();
+    let workspace = pb::SecretScopeKind::SECRET_SCOPE_KIND_WORKSPACE;
+    let put = pb::PutSecretRequest {
+        scope_kind: workspace.into(),
+        scope_id: "ws-1".to_owned(),
+        description: "the deploy key".to_owned(),
+        ..request("c1", "api", b"value")
+    };
+    let stored = app.put_secret(put).await.unwrap().secret.into_option().unwrap();
+    assert_eq!(stored.scope_kind.as_known(), Some(workspace));
+    assert_eq!((stored.scope_id.as_str(), stored.name.as_str(), stored.description.as_str()), ("ws-1", "api", "the deploy key"));
+    assert!(stored.created_at.seconds > 0 && stored.updated_at.seconds >= stored.created_at.seconds);
+    let global = app.put_secret(request("c2", "other", b"value")).await.unwrap().secret.into_option().unwrap();
+
+    let listed = async |kind: pb::SecretScopeKind, id: &str| {
+        let request = pb::ListSecretsRequest { scope_kind: kind.into(), scope_id: id.to_owned(), ..Default::default() };
+        app.list_secrets(request).await.unwrap().secrets
+    };
+    assert_eq!(listed(workspace, "ws-1").await, std::slice::from_ref(&stored));
+    assert_eq!(listed(pb::SecretScopeKind::SECRET_SCOPE_KIND_GLOBAL, "").await, std::slice::from_ref(&global));
+    assert!(listed(workspace, "ws-2").await.is_empty());
+
+    let delete = pb::DeleteSecretRequest { command_id: "c3".to_owned(), secret_id: stored.secret_id.clone(), ..Default::default() };
+    app.delete_secret(delete).await.unwrap();
+    let mut announced = Vec::new();
+    for _ in 0..3 {
+        let event = events.next().await.unwrap();
+        announced.push((event.kind, String::from_utf8(event.payload.to_vec()).unwrap()));
+    }
+    let scoped = format!(r#"{{"secret_id":"{}","scope_kind":"workspace","scope_id":"ws-1","name":"api"}}"#, stored.secret_id);
+    let plain = format!(r#"{{"secret_id":"{}","scope_kind":"global","name":"other"}}"#, global.secret_id);
+    assert_eq!(announced, [("secret_put", scoped.clone()), ("secret_put", plain), ("secret_deleted", scoped)]);
     host.stop().await;
 }

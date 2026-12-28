@@ -89,7 +89,7 @@ func TestPayloadTotalSurvivesRecovery(t *testing.T) {
 // manyPayloads is how many single-event appends the PR run makes. Each append
 // is a durable commit, which costs tens of milliseconds under -race; the total
 // is kept per event, so the property does not depend on a count in the
-// thousands. The 10,000 variant runs in the nightly perf job.
+// thousands. The 10,000 variant runs under `task perf`.
 const manyPayloads = 500
 
 func TestAppendManyPayloadsKeepsTotalConsistent(t *testing.T) {

@@ -1,12 +1,10 @@
 package main
 
 import (
-	"strings"
-
 	hostv1 "github.com/syurodev/fugue/pkg/pb/fugue/host/v1"
 )
 
-// HostService.Subscribe: what a topic shows and which subscribes are refused.
+// HostService.Subscribe: what a topic shows.
 
 const (
 	hostTopic        = "host"
@@ -22,7 +20,6 @@ func subscribeCases() []contractCase {
 		{name: "the interaction topic until the host drains", run: runInteractionTopic},
 		{name: "a subscribe that resumes from a cursor", run: runCursor},
 		{name: "a subscribe that resumes with nothing missed", run: runCursorAtEnd},
-		{name: "subscribe refusals", run: runSubscribeRefusals},
 	}
 }
 
@@ -67,21 +64,4 @@ func runCursorAtEnd(h *contractHost) {
 	h.record(stepFirst, stream.next())
 	h.shutdown(conn, &hostv1.ShutdownRequest{CommandId: drainCommand})
 	h.record("rest", stream.rest())
-}
-
-func runSubscribeRefusals(h *contractHost) {
-	conn := h.join(hostv1.ClientKind_CLIENT_KIND_APP)
-	for _, tc := range []struct {
-		step string
-		req  *hostv1.SubscribeRequest
-	}{
-		{"unknown topic", &hostv1.SubscribeRequest{Topic: "no.such.topic"}},
-		{"empty topic", &hostv1.SubscribeRequest{}},
-		{"cursor of another topic", &hostv1.SubscribeRequest{Topic: hostTopic, Cursor: &hostv1.EventCursor{Topic: "other"}}},
-		{"topic over 128 bytes", &hostv1.SubscribeRequest{Topic: strings.Repeat("t", 129)}},
-	} {
-		stream := contractOpen(h, conn.host.Subscribe, tc.req)
-		h.record(tc.step, stream.next())
-		stream.cancel()
-	}
 }

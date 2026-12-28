@@ -134,12 +134,10 @@ func TestFuzzArtifactsSkipsUnsafeEntries(t *testing.T) {
 
 func TestFuzzJobsUploadNewInputs(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{nightlyWorkflow, prWorkflow} {
-		wf := readWorkflow(t, name)
-		for _, want := range []string{"quality/fuzz-artifacts.sh", "retention-days: 30", "overwrite: true"} {
-			if !strings.Contains(wf, want) {
-				t.Errorf("%s lacks %q", name, want)
-			}
+	wf := readWorkflow(t, prWorkflow)
+	for _, want := range []string{"quality/fuzz-artifacts.sh", "retention-days: 30", "overwrite: true"} {
+		if !strings.Contains(wf, want) {
+			t.Errorf("%s lacks %q", prWorkflow, want)
 		}
 	}
 }

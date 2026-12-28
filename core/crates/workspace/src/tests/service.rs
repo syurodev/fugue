@@ -85,6 +85,9 @@ fn an_outside_edit_of_policy_waits_and_can_be_confirmed_or_rejected() {
 
     std::fs::write(&path, &widened).unwrap();
     let pending = fx.service.get(&fx.db, &ws.id).unwrap();
+    // A rejection of another version than the one on disk writes nothing.
+    assert_eq!(fx.service.reject_config(&fx.db, &ws.id, "0000").err().unwrap().kind, Kind::ConfigChanged);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), widened);
     assert_eq!(fx.service.confirm_config(&fx.db, &ws.id, "0000", &[]).err().unwrap().kind, Kind::ConfigChanged);
     let confirmed = fx.service.confirm_config(&fx.db, &ws.id, &pending.config_hash, &pending.policy_diff).unwrap();
     assert_eq!(confirmed.config.policy.shell_allow, ["rm"]);
