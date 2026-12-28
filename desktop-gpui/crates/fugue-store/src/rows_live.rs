@@ -65,6 +65,7 @@ impl RowsState {
         let mut step = Step::default();
         // A first read the lock stopped is made now; nothing is held back to read again.
         if self.pause_for_vault(locked) {
+            self.set_locked(false);
             step.reads = self.pump();
             return step;
         }

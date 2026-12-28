@@ -34,17 +34,17 @@ impl Reading<'_> {
         read::newest(self.conn, session_id, before, limit)
     }
 
-    /// As [`VendorStore::transcript_after`].
+    /// The oldest `limit` items after the sequence `after`.
     pub fn transcript_after(&self, session_id: &str, after: i64, limit: usize) -> Result<Vec<StoredItem>, Error> {
         read::after(self.conn, session_id, after, limit)
     }
 
-    /// As [`VendorStore::transcript_range`].
+    /// The newest `limit` items from `from` and below `before` (zero: no upper bound), oldest first.
     pub fn transcript_range(&self, session_id: &str, from: i64, before: i64, limit: usize) -> Result<Vec<StoredItem>, Error> {
         rows::range(self.conn, session_id, from, before, limit)
     }
 
-    /// As [`VendorStore::turn_start`].
+    /// The lowest sequence of the turn's items; `None` when it has none.
     pub fn turn_start(&self, session_id: &str, turn_id: &str) -> Result<Option<i64>, Error> {
         rows::start_of_turn(self.conn, session_id, turn_id)
     }
@@ -58,7 +58,8 @@ impl Reading<'_> {
         }
     }
 
-    /// As [`VendorStore::parent_candidates`].
+    /// The items with one of these ids and the subagent items with one of them as task id: the
+    /// possible parents of nested items. Metadata only, oldest first.
     pub fn parent_candidates(&self, session_id: &str, ids: &[String]) -> Result<Vec<StoredItem>, Error> {
         rows::candidates(self.conn, session_id, ids)
     }

@@ -6,7 +6,7 @@ use fugue_proto::generated::fugue::transcript::v1::ReadMessageAttachmentResponse
 use fugue_transcript::Content;
 use fugue_vendor_contract::{MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES};
 
-use super::{item_error, no_item, session_error, Transcripts};
+use super::{no_item, session_error, Transcripts};
 
 /// Pieces of one MiB each, so this many hold the largest file.
 const MAX_PIECES: usize = (MAX_ATTACHMENT_BYTES >> 20) + 1;
@@ -44,7 +44,7 @@ impl Transcripts {
             if !unlocked {
                 return Ok(None);
             }
-            reads.stored_item(&of, &id).map_err(item_error)?.ok_or_else(no_item).map(Some)
+            reads.stored_item(&of, &id)?.ok_or_else(no_item).map(Some)
         });
         let (stored, epoch) = read.await?.zip(epoch).ok_or_else(locked)?;
         let Some(Content::UserMessage(message)) = self.opened(session, &stored).await? else { return Err(missing()) };

@@ -102,6 +102,40 @@ async fn payloads_past_the_bytes_of_one_call_are_read_in_the_next() {
     host.stop().await;
 }
 
+#[tokio::test]
+async fn a_lock_between_two_calls_of_payloads_leaves_nothing_decrypted() {
+    let host = Host::start().await;
+    messages(&host, 6, &"hidden-words ".repeat(70_000)).await;
+    let lock = |done: usize| {
+        if done == 2 {
+            host.vault.lock();
+        }
+    };
+    let (page, waited) = behind_slow_commits(&host.store, host.service.page("s", 0, 0), lock).await;
+    let page = page.unwrap();
+    assert_eq!(waited, 3, "the second call of payloads was made under the lock");
+    assert!(page.entries.len() == 6 && page.entries.iter().all(|entry| entry.content_locked));
+    assert!(!holds(&page, "hidden-words"));
+    host.stop().await;
+}
+
+#[tokio::test]
+async fn the_search_for_a_shown_image_reads_a_page_of_messages_in_one_call() {
+    let host = Host::start().await;
+    let mut at = host.turn().await;
+    at = host.item(at, "first", Kind::AssistantMessage, &message("![a](https://example.com/a.png)")).await;
+    for n in 0..200 {
+        at = host.item(at, &format!("m{n:03}"), Kind::AssistantMessage, &message("said")).await;
+    }
+    let search = |src: &'static str| host.service.shows_image("s", src);
+    let (shown, waited) = behind_slow_commits(&host.store, search("https://example.com/a.png"), |_| {}).await;
+    assert_eq!((shown.unwrap(), waited), (true, 2));
+    // The items, their messages, and the look that finds nothing older.
+    let (shown, waited) = behind_slow_commits(&host.store, search("https://example.com/b.png"), |_| {}).await;
+    assert_eq!((shown.unwrap(), waited), (false, 3));
+    host.stop().await;
+}
+
 /// The lock decision comes after every read: the vault locks once the payloads are read and before
 /// the answer, or between the two calls, and nothing decrypted leaves or stays in the cache.
 #[tokio::test]
@@ -131,32 +165,55 @@ async fn a_lock_after_a_call_leaves_nothing_decrypted() {
     }
 }
 
+/// Runs `damage` on the payload `id`. The schema refuses it, as it should: it is done behind its back.
+async fn damaged(host: &Host, damage: &'static str, id: String) {
+    host.store
+        .call(move |conn| {
+            let failed = |err| db_error("damage", err);
+            let named = "SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='vendor_payloads'";
+            let triggers = conn
+                .prepare(named)
+                .map_err(failed)?
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(failed)?
+                .collect::<Result<Vec<_>, _>>();
+            for name in triggers.map_err(failed)? {
+                conn.execute_batch(&format!("DROP TRIGGER \"{name}\"")).map_err(failed)?;
+            }
+            conn.execute_batch("PRAGMA foreign_keys=OFF").map_err(failed)?;
+            conn.execute(damage, [id]).map_err(|err| db_error("damage", err))
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_resume_takes_the_subagents_around_one_that_cannot_be_opened() {
+    let host = Host::start().await;
+    let mut at = host.turn().await;
+    for id in ["a", "b", "c"] {
+        let metadata = ItemMetadata { task_id: format!("task-{id}"), ..ItemMetadata::default() };
+        let content = Some(Secret::new(b"{}".to_vec()));
+        let item = Item { id: id.to_owned(), turn_id: "t".to_owned(), kind: "subagent".to_owned(), content, metadata, ..Item::default() };
+        let event = StoreEvent { item: Some(item), ..StoreEvent::new("TranscriptItemRecorded") };
+        at = host.service.store.append("s", at, event).await.unwrap();
+    }
+    let (items, waited) = behind_slow_commits(&host.store, host.service.subagent_items("s", 10), |_| {}).await;
+    assert_eq!((items.unwrap().len(), waited), (3, 2));
+    let payload = host.service.store.stored_item("s", "b").await.unwrap().payload_id;
+    damaged(&host, "DELETE FROM vendor_payloads WHERE payload_id=?", payload).await;
+    let items = host.service.subagent_items("s", 10).await.unwrap();
+    assert_eq!(items.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(), ["a", "c"]);
+    host.stop().await;
+}
+
 #[tokio::test]
 async fn a_damaged_or_missing_payload_fails_the_read_as_reading_it_alone_does() {
     for damage in ["UPDATE vendor_payloads SET envelope=x'00' WHERE payload_id=?", "DELETE FROM vendor_payloads WHERE payload_id=?"] {
         let host = Host::start().await;
         messages(&host, 3, "said").await;
         let payload = host.service.store.stored_item("s", "m001").await.unwrap().payload_id;
-        let id = payload.clone();
-        host.store
-            .call(move |conn| {
-                // The schema refuses both, as it should: the damage is done behind its back.
-                let failed = |err| db_error("damage", err);
-                let named = "SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='vendor_payloads'";
-                let triggers = conn
-                    .prepare(named)
-                    .map_err(failed)?
-                    .query_map([], |row| row.get::<_, String>(0))
-                    .map_err(failed)?
-                    .collect::<Result<Vec<_>, _>>();
-                for name in triggers.map_err(failed)? {
-                    conn.execute_batch(&format!("DROP TRIGGER \"{name}\"")).map_err(failed)?;
-                }
-                conn.execute_batch("PRAGMA foreign_keys=OFF").map_err(failed)?;
-                conn.execute(damage, [id]).map_err(|err| db_error("damage", err))
-            })
-            .await
-            .unwrap();
+        damaged(&host, damage, payload.clone()).await;
         let alone = host.service.store.open_payload("s", &payload).await.unwrap_err().code();
         assert_eq!(host.service.page("s", 0, 0).await.unwrap_err().code(), alone, "{damage}");
         assert_eq!(host.service.rows(&rows_request()).await.unwrap_err().code(), alone, "{damage}");

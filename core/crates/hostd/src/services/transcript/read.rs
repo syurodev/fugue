@@ -14,7 +14,7 @@ use fugue_proto::generated::fugue::transcript::v1::{
 };
 use fugue_remoteimage::Image;
 use fugue_rpc::{CallContext, RpcResult, RpcRouter};
-use fugue_transcript::{annotate_text, build_detail, Content, Detail, DetailSource, ImageAnnotation, Kind, Redactor};
+use fugue_transcript::{build_detail, Content, Detail, DetailSource, Kind, Redactor};
 use fugue_vendorstore::{refusal_of, Reading, Refusal, StoredItem};
 
 use super::cache::Verdict;
@@ -36,9 +36,6 @@ const IMAGE_LIMIT: Duration = Duration::from_secs(20);
 const DEFAULT_PAGE: usize = 200;
 const PAGE_MAX: usize = 500;
 const SRC_MAX: usize = 4096;
-/// The newest items of a session searched for the message that shows an address.
-const IMAGE_SCAN_PAGE: usize = 500;
-const IMAGE_SCAN_ITEMS: usize = 2000;
 
 fn not_openable() -> Error {
     Error::new(Code::TranscriptItemNotOpenable, "the transcript item has no detail to open")
@@ -65,13 +62,6 @@ impl Transcripts {
         }
         let data = self.store.open_payload(session, &item.payload_id).await?;
         content::decode(Kind::parse(&item.kind), data.reveal())
-    }
-
-    /// The redacted view of one stored item.
-    pub(super) async fn stored_view(&self, session: &str, item: &StoredItem) -> Result<View, Error> {
-        let kind = Kind::parse(&item.kind);
-        let content = self.opened(session, item).await?;
-        Ok(content.map(|content| content::item_view(content, kind, self.mask.as_ref())).unwrap_or_default())
     }
 
     /// The views of `items`, or `None` while the vault is locked, locked meanwhile or is unknown:
@@ -190,30 +180,6 @@ impl Transcripts {
             return locked();
         }
         response.ok_or_else(not_openable)
-    }
-
-    /// Whether one of the newest messages of the session shows `src` as a remote, allowed image.
-    async fn shows_image(&self, session: &str, src: &str) -> Result<bool, Error> {
-        let mut before = 0;
-        for _ in 0..IMAGE_SCAN_ITEMS / IMAGE_SCAN_PAGE {
-            let items = self.store.transcript(session, before, IMAGE_SCAN_PAGE).await.map_err(session_error)?;
-            let Some(oldest) = items.first() else { return Ok(false) };
-            before = oldest.sequence;
-            for item in items.iter().rev() {
-                let kind = Kind::parse(&item.kind);
-                if !matches!(kind, Kind::UserMessage | Kind::AssistantMessage) {
-                    continue;
-                }
-                let view = self.stored_view(session, item).await?;
-                // A user's message is plain text: no image is read in it, so none is served for it.
-                let annotations = annotate_text(&view.text, kind == Kind::UserMessage);
-                let shown = |found: &ImageAnnotation| found.src == src && found.kind == "remote" && found.allowed;
-                if annotations.is_some_and(|found| found.images.iter().any(shown)) {
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
     }
 
     pub(super) async fn remote_image(&self, session: &str, src: &str) -> Result<Arc<Image>, Error> {

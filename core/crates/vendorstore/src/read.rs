@@ -179,23 +179,14 @@ impl VendorStore {
     /// The session's title; `None` when it has none, or while it cannot be opened, as when the
     /// vault is locked.
     pub async fn session_title(&self, info: &Session) -> Option<Secret<String>> {
-        if info.title_payload_id.is_empty() {
-            return None;
-        }
-        let plain = self.open_payload(&info.id, &info.title_payload_id).await.ok()?;
-        std::str::from_utf8(plain.reveal()).ok().map(|title| Secret::new(title.to_owned()))
+        let info = info.clone();
+        self.reading(move |reads| Ok(reads.session_title(&info))).await.ok().flatten()
     }
 
     /// The newest `limit` items before the sequence `before` (zero: the tail), oldest first.
     pub async fn transcript(&self, session_id: &str, before: i64, limit: usize) -> Result<Vec<StoredItem>, Error> {
         let session = session_id.to_owned();
         self.run(move |conn, _| newest(conn, &session, before, limit)).await
-    }
-
-    /// The oldest `limit` items after the sequence `after`.
-    pub async fn transcript_after(&self, session_id: &str, after: i64, limit: usize) -> Result<Vec<StoredItem>, Error> {
-        let session = session_id.to_owned();
-        self.run(move |conn, _| self::after(conn, &session, after, limit)).await
     }
 
     /// One item's projection without its content, which a locked vault still shows.

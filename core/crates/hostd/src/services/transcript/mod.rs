@@ -17,6 +17,7 @@ mod plan;
 mod read;
 mod rows;
 mod runs;
+mod shown;
 mod topics;
 mod views;
 mod waiting;
@@ -157,52 +158,30 @@ impl Transcripts {
     /// The stored subagent items of a session, decrypted, for a resume. One that cannot be read is
     /// left out.
     pub(crate) async fn subagent_items(&self, session: &str, limit: usize) -> Result<Vec<Item>, Error> {
+        let stored = self.store.subagent_items(session, limit).await?;
+        let resumable: Vec<&StoredItem> =
+            stored.iter().filter(|item| !item.metadata.task_id.is_empty() && item.revision >= 1 && !item.payload_id.is_empty()).collect();
         let mut items = Vec::new();
-        for stored in self.store.subagent_items(session, limit).await? {
-            match self.subagent_item(session, &stored).await {
-                Ok(Some(item)) => items.push(item),
-                Ok(None) => {}
-                Err(err) => {
-                    self.logger.log(crate::config::LogLevel::Warn, &format!("resume: a stored subagent was left out: {}", err.code()));
+        let mut rest = resumable.as_slice();
+        while !rest.is_empty() {
+            // A call ends at a payload that cannot be opened: the next one goes on after it.
+            let ids = rest.iter().map(|item| item.payload_id.clone()).collect();
+            let opened = self.store.open_payloads(session, ids).await?;
+            if opened.is_empty() {
+                return Err(Error::new(Code::Internal, "the transcript payloads were not read"));
+            }
+            let (now, later) = rest.split_at(opened.len());
+            for (stored, plain) in now.iter().zip(opened) {
+                match plain.and_then(|plain| subagent_item(session, stored, plain.reveal())) {
+                    Ok(item) => items.push(item),
+                    Err(err) => {
+                        self.logger.log(crate::config::LogLevel::Warn, &format!("resume: a stored subagent was left out: {}", err.code()));
+                    }
                 }
             }
+            rest = later;
         }
         Ok(items)
-    }
-
-    async fn subagent_item(&self, session: &str, stored: &StoredItem) -> Result<Option<Item>, Error> {
-        let meta = &stored.metadata;
-        if meta.task_id.is_empty() || stored.revision < 1 || stored.payload_id.is_empty() {
-            return Ok(None);
-        }
-        let plain = self.store.open_payload(session, &stored.payload_id).await?;
-        let content = content::decode(Kind::Subagent, plain.reveal())?;
-        let metadata = SubagentMetadata {
-            status: meta.status.clone(),
-            task_id: meta.task_id.clone(),
-            tool_name: meta.tool.clone(),
-            steps: meta.step_count,
-            duration: meta.duration_millis.saturating_mul(1_000_000),
-            background: meta.background,
-            model_id: meta.model.clone(),
-        };
-        Ok(Some(Item {
-            id: stored.id.clone(),
-            session_id: session.to_owned(),
-            turn_id: stored.turn_id.clone(),
-            kind: Kind::Subagent,
-            seq: u64::try_from(stored.sequence).unwrap_or_default(),
-            revision: u64::try_from(stored.revision - 1).unwrap_or_default(),
-            created_at: None,
-            updated_at: None,
-            raw_ref: String::new(),
-            content_truncated: false,
-            raw_truncated: false,
-            content_original_size: 0,
-            raw_original_size: 0,
-            metadata: Some(Metadata::Subagent(metadata)),
-            content,
-        }))
     }
 
     /// Names who is told of committed items. The first one stays; it is held weakly.
@@ -281,6 +260,38 @@ impl Transcripts {
     fn still(&self, epoch: &Snapshot) -> bool {
         self.vault.snapshot() == *epoch
     }
+}
+
+/// A stored subagent as a resume takes it, from its opened content.
+fn subagent_item(session: &str, stored: &StoredItem, plain: &[u8]) -> Result<Item, Error> {
+    let meta = &stored.metadata;
+    let content = content::decode(Kind::Subagent, plain)?;
+    let metadata = SubagentMetadata {
+        status: meta.status.clone(),
+        task_id: meta.task_id.clone(),
+        tool_name: meta.tool.clone(),
+        steps: meta.step_count,
+        duration: meta.duration_millis.saturating_mul(1_000_000),
+        background: meta.background,
+        model_id: meta.model.clone(),
+    };
+    Ok(Item {
+        id: stored.id.clone(),
+        session_id: session.to_owned(),
+        turn_id: stored.turn_id.clone(),
+        kind: Kind::Subagent,
+        seq: u64::try_from(stored.sequence).unwrap_or_default(),
+        revision: u64::try_from(stored.revision - 1).unwrap_or_default(),
+        created_at: None,
+        updated_at: None,
+        raw_ref: String::new(),
+        content_truncated: false,
+        raw_truncated: false,
+        content_original_size: 0,
+        raw_original_size: 0,
+        metadata: Some(Metadata::Subagent(metadata)),
+        content,
+    })
 }
 
 fn session_error(err: Error) -> Error {

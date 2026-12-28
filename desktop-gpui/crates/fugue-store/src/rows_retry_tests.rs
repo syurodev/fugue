@@ -104,3 +104,42 @@ fn a_failed_read_of_rows_already_shown_is_not_repeated() {
     let tag = tags(&s.on_live("s", Live::State).reads)[0];
     assert_eq!((fail(&mut s, tag, "unavailable"), s.phase()), (None, Phase::Ready));
 }
+
+#[test]
+fn an_unlock_that_makes_the_stopped_read_gives_the_rows_their_actions_back() {
+    let (mut s, tag) = selected();
+    fail(&mut s, tag, "unavailable");
+    s.on_live("s", Live::Deltas { items: Vec::new(), content_locked: true });
+    assert!(s.locked());
+    s.vault(true);
+    assert_eq!(tags(&s.vault(false).reads).len(), 1);
+    assert!(!s.locked());
+}
+
+#[test]
+fn a_reconnect_ends_the_pause_and_starts_the_tries_over() {
+    let (mut s, tag) = selected();
+    let pause = fail(&mut s, tag, "unavailable").unwrap();
+    let again = tags(&s.reconnected());
+    assert_eq!(again.len(), 1);
+    assert!(s.retry_due(pause.tag).is_empty(), "the pause from before is void");
+    assert!(s.reconnected().is_empty(), "one read at a time");
+    assert_eq!(fail(&mut s, again[0], "unavailable").map(|p| p.after.as_millis()), Some(500));
+}
+
+#[test]
+fn a_reconnect_reads_a_failed_transcript_again() {
+    let (mut s, tag) = selected();
+    fail(&mut s, tag, "internal");
+    assert_eq!(s.phase(), Phase::Failed);
+    assert_eq!((tags(&s.reconnected()).len(), s.phase()), (1, Phase::Loading));
+}
+
+#[test]
+fn a_reconnect_under_a_lock_leaves_the_stopped_read_to_the_unlock() {
+    let (mut s, tag) = selected();
+    fail(&mut s, tag, "unavailable");
+    s.vault(true);
+    assert!(s.reconnected().is_empty());
+    assert_eq!(tags(&s.vault(false).reads).len(), 1);
+}

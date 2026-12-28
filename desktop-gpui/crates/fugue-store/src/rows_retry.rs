@@ -77,6 +77,22 @@ impl RowsState {
         self.pump()
     }
 
+    /// The link came back: what failed while it was gone does not count, and a transcript not yet read is read now.
+    /// A read on its way is answered all the same, and a lock still holds the repeat it stopped.
+    pub fn reconnected(&mut self) -> Vec<Read> {
+        self.first.tries = 0;
+        if self.session.is_none() || self.phase() == Phase::Ready || self.first.stopped {
+            return Vec::new();
+        }
+        self.first.waiting = None;
+        if self.inflight.is_some() {
+            return Vec::new();
+        }
+        self.phase = Some(Phase::Loading);
+        self.want_tail = true;
+        self.pump()
+    }
+
     /// A lock stops the repeats. True when an unlock has one of them to make now.
     pub(super) fn pause_for_vault(&mut self, locked: bool) -> bool {
         self.first.locked = locked;
