@@ -143,6 +143,22 @@ fn a_drop_answered_after_the_view_is_really_released_is_still_said(cx: &mut Test
 }
 
 #[gpui::test]
+fn a_dialog_answered_after_the_view_is_really_released_is_still_said(cx: &mut TestAppContext) {
+    let files = Files::new("picked");
+    let (store, _, cx) = composer(cx);
+    let view = cx.update(|window, cx| cx.new(|cx| Composer::new(store.clone(), None, window, cx)));
+    let weak = view.downgrade();
+    cx.update(|window, cx| view.update(cx, |c, cx| c.pick_files(window, cx)));
+    cx.update(|_, _| drop(view));
+    cx.run_until_parked();
+    assert!(weak.upgrade().is_none());
+    cx.simulate_path_prompt_response(|_| Some(vec![files.0.join("page.html"), files.0.join("shot.png")]));
+    cx.run_until_parked();
+    assert_eq!(cx.update(|window, cx| window.notifications(cx).len()), 1);
+    assert_eq!(store.read_with(cx, |s, _| s.state().attached().len()), 0);
+}
+
+#[gpui::test]
 fn a_new_session_composer_hears_of_a_vault_lock_and_adds_no_path(cx: &mut TestAppContext) {
     let files = Files::new("locked");
     let sessions = cx.new(|cx| SessionStore::demo(Vec::new(), "", cx));
@@ -155,6 +171,14 @@ fn a_new_session_composer_hears_of_a_vault_lock_and_adds_no_path(cx: &mut TestAp
     cx.run_until_parked();
     assert!(store.read_with(cx, |s, _| s.vault_locked()));
     assert_eq!(state(&composer, &store, cx), (String::new(), 1, 1));
+
+    // Unlocked again, the composer takes paths again.
+    sessions.update(cx, |s, cx| s.report_vault("unlocked", cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| composer.update(cx, |c, cx| c.add_files(files.picked(), window, cx)));
+    cx.run_until_parked();
+    let (text, chips, toasts) = state(&composer, &store, cx);
+    assert_eq!((text.replace('\'', ""), chips, toasts), (format!("{} ", files.page()), 2, 1));
 }
 
 #[test]
