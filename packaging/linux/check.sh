@@ -27,7 +27,7 @@ done
 for file in copyright THIRD-PARTY-LICENSES.txt.gz; do
     [ -s "$work/deb/usr/share/doc/fugue-desktop/$file" ] || die "the .deb lacks $file"
 done
-grep -qx "Fugue $version" "$work/$name/VERSION" || die "VERSION does not name $version"
+grep -qxF "Fugue $version" "$work/$name/VERSION" || die "VERSION does not name $version"
 for program in "${programs[@]}"; do
     newest=$(objdump -T "$work/$name/$program" | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' | sed 's/^GLIBC_//' | sort -uV | tail -n 1)
     [ -n "$newest" ] || die "$program: no glibc version found"

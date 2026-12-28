@@ -304,4 +304,8 @@ func TestPackageHomePaths(t *testing.T) {
 	if code != 0 || out != home+"/src/leak.rs\n" {
 		t.Errorf("home_paths: exit %d, %q", code, out)
 	}
+	out, code = execIn(t.Context(), t, "..", nil, "bash", "-c", `. packaging/common.sh && home_paths "$1"`, "_", program+".none")
+	if code == 0 {
+		t.Errorf("home_paths passed a program it could not read: %q", out)
+	}
 }

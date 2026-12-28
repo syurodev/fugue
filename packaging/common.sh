@@ -47,8 +47,12 @@ remap_paths() {
 # holds, without the one no flag reaches: the Metal compiler records where
 # gpui's build script compiled its shaders, under the target directory.
 home_paths() {
-    LC_ALL=C strings -a "$1" | grep -F -- "$HOME/" |
-        grep -vE -- '/build/gpui_platform_apple[-/]' | LC_ALL=C sort -u || true
+    # Only grep may find nothing: a program that cannot be read is not clean.
+    (
+        set -o pipefail
+        LC_ALL=C strings -a "$1" | { grep -F -- "$HOME/" || true; } |
+            { grep -vE -- '/build/gpui_platform_apple[-/]' || true; } | LC_ALL=C sort -u
+    )
 }
 
 # build_programs <version> <destination>: builds and copies the three programs.

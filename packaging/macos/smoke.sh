@@ -19,6 +19,8 @@ data="$HOME/Library/Application Support/Fugue"
 [ ! -e "$data" ] || die "$data exists"
 
 work=$(mktemp -d)
+# Replaced below, once there is more to undo than this directory.
+trap 'rm -rf -- "$work"' EXIT
 marker=$work/from-the-login-shell
 mkdir "$marker"
 # The app asks the user's own shell: its login profile gets the marker.

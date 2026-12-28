@@ -37,7 +37,7 @@ check_app() {
     for file in LICENSE THIRD-PARTY-LICENSES.txt VERSION fugue.icns; do
         [ -s "$app/Contents/Resources/$file" ] || die "the app lacks $file"
     done
-    grep -qx "Fugue $version" "$app/Contents/Resources/VERSION" || die "VERSION does not name $version"
+    grep -qxF "Fugue $version" "$app/Contents/Resources/VERSION" || die "VERSION does not name $version"
     for key in CFBundleShortVersionString="$(bundle_version "$version")" CFBundleVersion="$(bundle_version "$version")" CFBundleIdentifier=dev.fugue.desktop CFBundleName=Fugue; do
         got=$(/usr/libexec/PlistBuddy -c "Print :${key%%=*}" "$app/Contents/Info.plist")
         [ "$got" = "${key#*=}" ] || die "${key%%=*} is $got"
