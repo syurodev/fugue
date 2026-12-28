@@ -1,0 +1,5 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ] && [ "$(readlink /usr/bin/fugue-desktop || true)" = /opt/Fugue/fugue ]; then
+    rm -f /usr/bin/fugue-desktop
+fi

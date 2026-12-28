@@ -280,9 +280,26 @@ changes` sees a Rust input in the diff against `origin/main`, uncommitted files 
 - The capture code of `fugue-app` (feature `shots`) is not built: it uses a macOS-only gpui API, and
   macOS has no pull request job. The sample data of `fugue-store` behind its `shots` feature is linted.
 
-**Beta pre-release (retired 2026-12-18, FUG-407):** `beta.yml` is deleted. It built and published
-only the Electron packages (`.deb`, `.dmg`, `.zip`); a beta workflow for the GPUI client is a later
-change. The `v*` tag still triggers `build.yml`. See [release.md](release.md).
+**Release packages (FUG-694).** A `v*` tag runs `build.yml`: the tests above, then
+`package-linux` (Ubuntu 22.04, `.deb` and `.tar.gz`, no program may need a newer glibc than 2.35)
+and `package-macos` (Apple silicon, `Fugue.app` signed ad hoc without hardened runtime, `.dmg` and
+`.zip`, `codesign --verify --deep --strict`), built `--release --locked` by the scripts in
+`packaging/`. Each job starts its package once on empty data with no variable of Fugue (window,
+`fugue-hostd`, "client hello accepted", clean end; removal of the `.deb` leaves nothing). The job
+`release` makes the release only when every other job passed. Run by hand on a branch, the same
+workflow leaves the packages as artifacts and releases nothing. Properties pinned by `quality/`:
+
+- only `release` may write (`contents: write`), it needs every other job, and its condition (a
+  pushed tag) is the only one of the workflow (`TestOnlyTheReleaseJobWritesAndItNeedsEveryOtherJob`);
+- no run step holds a `${{ }}` expression; scripts get the tag through `env`
+  (`TestBuildWorkflowPutsNoExpressionInAScript`), and it must be a version
+  (`TestPackageVersionRefusesOtherTags`);
+- actions are GitHub's own, pinned by commit (`TestPackageJobsCheckAndStartThePackages`,
+  `TestActionsArePinnedToCommits`);
+- an existing release of the tag, published or draft, is never touched
+  (`TestReleaseIsRefused`).
+
+See [release.md](release.md).
 
 **Nightly:** only what guards the Rust product (FUG-691): every test of `core/` twenty times on
 ubuntu (`repeat-tests`), `core/` built and tested on macOS (`test-macos`) and the gate tests

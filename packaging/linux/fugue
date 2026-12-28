@@ -1,0 +1,4 @@
+#!/bin/sh
+# Starts Fugue: the client, which starts the fugue-hostd that lies beside it.
+here=$(dirname "$(readlink -f "$0")") || exit 1
+exec "$here/fugue-desktop-gpui" "$@"

@@ -3,7 +3,7 @@
 ## Project
 
 Fugue by SynX is a local-first, all-in-one core (currently Go, moving module by module to Rust in
-`core/` per ADR 0005). One host process (`fugue serve`) owns the
+`core/` per ADR 0005). One host process (`fugue-hostd serve`; `fugue serve` for the Go host) owns the
 data directory, the vault, the execution store and every service; the desktop shell and other
 clients talk to it only through the versioned Host API (`proto/fugue/<module>/v1`). The current
 goal is stage A, which covers the vendor runtime, the desktop client and teams. `desktop-gpui/`

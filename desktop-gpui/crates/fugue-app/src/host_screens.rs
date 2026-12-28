@@ -50,7 +50,12 @@ pub fn words(err: &StartError) -> Words {
             icon: Icon::Alert,
         },
         StartError::MissingExecutable(path) => {
-            let task = if path.file_name().is_some_and(|name| name == "fugue-hostd") { "task run:rust" } else { "task run" };
+            // `task run` builds the Rust host only; the Go host is built on its own.
+            let task = if path.file_name().is_some_and(|name| name == "fugue-hostd") {
+                "task run"
+            } else {
+                "task build && SYNX_FUGUE_HOST_IMPL=go task run"
+            };
             Words {
                 title: "The Fugue host program is missing",
                 lines: vec![
@@ -115,7 +120,9 @@ mod tests {
 
     #[test]
     fn a_missing_host_names_the_command_that_builds_it() {
-        for (path, command) in [("/repo/bin/fugue", "task run"), ("/repo/bin/fugue-hostd", "task run:rust")] {
+        for (path, command) in
+            [("/repo/bin/fugue", "task build && SYNX_FUGUE_HOST_IMPL=go task run"), ("/repo/bin/fugue-hostd", ": task run")]
+        {
             let lines = words(&StartError::MissingExecutable(path.into())).lines;
             assert!(lines[0].contains(path) && lines[1].ends_with(command), "{lines:?}");
         }

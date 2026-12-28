@@ -184,13 +184,13 @@ fn the_host_binary_is_next_to_the_app_or_in_the_repo_for_a_cargo_run() {
 }
 
 #[test]
-fn the_host_choice_is_go_unless_rust_is_named_and_a_typo_starts_nothing() {
+fn the_host_choice_is_rust_unless_go_is_named_and_a_typo_starts_nothing() {
     let name = |value: Option<&str>| host_name(value.map(std::ffi::OsStr::new));
-    assert_eq!([name(None), name(Some("")), name(Some("go"))], [Ok("fugue"), Ok("fugue"), Ok("fugue")]);
-    assert_eq!(name(Some("rust")), Ok("fugue-hostd"));
-    for typo in ["Rust", "rust ", "fugue-hostd"] {
+    assert_eq!([name(None), name(Some("")), name(Some("rust"))], [Ok("fugue-hostd"), Ok("fugue-hostd"), Ok("fugue-hostd")]);
+    assert_eq!(name(Some("go")), Ok("fugue"));
+    for typo in ["Rust", "rust ", "fugue-hostd", "Go"] {
         assert!(matches!(name(Some(typo)), Err(StartError::Spawn(why)) if why.contains(HOST_IMPL_ENV)), "{typo}");
     }
     let rust = |value: Option<&str>| chooses_rust(value.map(std::ffi::OsStr::new));
-    assert_eq!([rust(None), rust(Some("go")), rust(Some("Rust")), rust(Some("rust"))], [false, false, false, true]);
+    assert_eq!([rust(None), rust(Some("go")), rust(Some("Rust")), rust(Some("rust"))], [true, false, false, true]);
 }

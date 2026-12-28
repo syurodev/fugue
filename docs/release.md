@@ -1,8 +1,84 @@
-# Stage A release
+# Releases
 
-How to cut a release candidate (RC) and run the stage A release gate. Design: `activation §5–6`
-and `verification §6–7`. The registry is [verification.md](verification.md); the gates are in
-[quality-gates.md](quality-gates.md).
+Two things: the packages of a version tag (below), and the stage A release gate on a release
+candidate (RC), design `activation §5–6` and `verification §6–7`. The registry of the gate is
+[verification.md](verification.md); the gates are in [quality-gates.md](quality-gates.md).
+
+## Release a version
+
+1. Merge to `main` and wait for its checks to be green.
+2. Tag a commit of `main` and push the tag:
+
+   ```
+   git tag -a v0.0.1-beta.13 -m "beta 13" && git push origin v0.0.1-beta.13
+   ```
+
+3. The `build` workflow runs the tests of `core/` (ubuntu and macOS) and the gate tests, builds
+   and starts the Linux and the macOS packages, and then makes the release. The tests of the
+   client run on the same tag in `gpui.yml`; the release does not wait for them, so look at both.
+
+What a tag does:
+
+- The tag is `v<major>.<minor>.<patch>`, optionally with `-alpha.<n>`, `-beta.<n>` or `-rc.<n>`,
+  on a commit of `main`. Anything else fails before a package is built.
+- With a suffix the release is a **pre-release** and is public at once. Without one it is a
+  **draft**: publish it by hand.
+- It holds `fugue-desktop_<v>_amd64.deb`, `Fugue-<v>-linux-x86_64.tar.gz`,
+  `Fugue-<v>-arm64.dmg`, `Fugue-<v>-arm64-mac.zip` and `SHA256SUMS` over the four. The notes say
+  how to install and list the changes since the previous `v*` tag.
+- A tag that has a release already, published or draft, gets nothing: cut the next number. A run
+  that failed before the release job can be run again (`gh run rerun <id> --failed`).
+
+## Build the packages by hand
+
+From any branch, without a release, as artifacts of the run (kept 14 days):
+
+```
+gh workflow run build.yml --ref <branch>
+gh run download <run id> -n package-linux -n package-macos
+```
+
+Their version is `0.0.0-dev.<short commit>`.
+
+On a developer's machine, with `cargo` and `jq`:
+
+```
+packaging/linux/build.sh 0.0.0-dev.1 dist    # Linux x86_64
+packaging/macos/build.sh 0.0.0-dev.1 dist    # Apple silicon Mac
+```
+
+Linux also needs `dpkg-deb` and the libraries GPUI links (`libfontconfig-dev libfreetype-dev
+libwayland-dev libx11-xcb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev`). A package built
+there needs that machine's glibc or newer; releases are built on Ubuntu 22.04, and
+`packaging/linux/check.sh` fails on anything newer than glibc 2.35. A Mac needs the Xcode command
+line tools and the Metal compiler (`xcodebuild -downloadComponent MetalToolchain` when
+`xcrun metal` is missing).
+
+`packaging/linux/smoke.sh tar <archive>` starts the packaged app once on empty data under Xvfb.
+`smoke.sh deb` installs and removes the package with `sudo`, and `packaging/macos/smoke.sh` writes
+to `/Applications` and the real data directory: both are for a throwaway machine.
+
+## Install a release
+
+**Linux** (x86_64, glibc 2.35 or newer): `sudo apt install ./fugue-desktop_<v>_amd64.deb`, then
+start Fugue from the application menu or with `fugue-desktop`. Or unpack the `.tar.gz` and run
+`fugue` in it. On Ubuntu 22.04 without a graphics card (software Vulkan) the window stays black.
+
+**macOS** (Apple silicon, macOS 12 or newer): open the `.dmg` and drag Fugue to Applications, or
+unpack the `-mac.zip` and move `Fugue.app` there. The app is signed ad hoc and is not notarised
+(there is no Apple Developer ID), so macOS blocks it the first time. Do one of these once:
+
+- Open it, close the warning, then choose System Settings, Privacy & Security, **Open Anyway**.
+  On macOS 14 and earlier, Control-click the app and choose **Open** instead.
+- Or remove the quarantine flag: `xattr -dr com.apple.quarantine /Applications/Fugue.app`
+
+Close any other Fugue first, also its host in the background. The packaged app starts the Rust
+host beside it (`fugue-hostd`) with no setting.
+
+**Logs.** The host logs are in `<dataDir>/logs/host-<n>.log` (private files; the latest five are
+kept), at level `info`; `SYNX_FUGUE_LOG_LEVEL` (`debug`, `info`, `warn` or `error`) sets another.
+The data directory is `~/.config/Fugue` on Linux and `~/Library/Application Support/Fugue` on
+macOS.
 
 ## What the gate checks
 
@@ -72,19 +148,6 @@ check runs again.
    next RC; the evidence file of an earlier RC is never reused.
 6. Attach `release-evidence.md` (both operating systems) to the release tag. The `stable` gate
    (`activation §6`) is a later owner decision and is not part of this gate.
-
-## Cut a beta
-
-Retired on 2026-12-18 (FUG-407). The `beta` workflow built and published only the Electron
-packages, and the Electron client is frozen, so `beta.yml` is deleted. A beta for the GPUI client
-(`desktop-gpui/`) is a later change; until then the RC path above is the only release path. A
-`v*-beta.*` tag still triggers `build.yml` (the `core/` tests on both systems) and publishes nothing.
-
-**Debug logs.** A beta host logs at `debug` by default; a stable or `dev` host logs at `info`.
-Set `SYNX_FUGUE_LOG_LEVEL` (`debug`, `info`, `warn` or `error`) to choose another level. The debug
-lines carry identifiers, sizes and error codes, and the log handler masks secret-looking
-attributes. Host logs are in `<dataDir>/logs/host-<n>.log` (private files, 0600); the host keeps
-the latest 5.
 
 ## Running the check on its own
 

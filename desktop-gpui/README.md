@@ -251,7 +251,7 @@ From the repository root:
 
 ```sh
 task gpui:build        # release build, at low priority
-task run               # build the host into bin/, gpui:build, then start the app (the default desktop build)
+task run               # build the Rust host into bin/, gpui:build, then start the app (the default desktop build)
 task run -- args       # arguments after -- go to the app
 FUGUE_STREAM=0 task run
 ```
@@ -302,11 +302,11 @@ Linux build notes:
 
 The app starts and watches its own host, as the Electron app does (`desktop/src/main/host*.ts`), in `fugue-native`.
 
-- The binary is `fugue` next to the app's executable; a cargo run (the executable sits in a `release` or `debug`
-  directory) uses the repository's `bin/fugue`. There is no PATH fallback. Build it first with `task build`;
-  `task run` builds it (`task run:gpui` is an alias). The binary and its directories must pass the same checks as the Electron
+- The binary is `fugue-hostd` next to the app's executable; a cargo run (the executable sits in a `release` or `debug`
+  directory) uses the repository's `bin/fugue-hostd`. There is no PATH fallback. `task run` builds it, with
+  `fugue-mcp-bridge` beside it (`task run:gpui` and `task run:rust` are aliases). The binary and its directories must pass the same checks as the Electron
   app: real files, owned by you or root, not writable by others (a group-write bit counts only on your own private group).
-- `fugue serve --app-idle-grace` is run with no shell, its own process group, stdout and stderr in a new 0600
+- `fugue-hostd serve --app-idle-grace` is run with no shell, its own process group, stdout and stderr in a new 0600
   `logs/host-<n>.log` (five are kept), and an allowlisted environment (`HOME`, `PATH`, `XDG_RUNTIME_DIR`,
   `XDG_CONFIG_HOME`, `TMPDIR`, `LANG`, `SYNX_FUGUE_LOG_LEVEL`, and `SYNX_FUGUE_DATA_DIR`). The login shell is asked once for PATH
   (3 s, 1 MiB) and the answer is merged with the inherited PATH and well-known directories so the host finds `claude`,
@@ -332,18 +332,18 @@ The app starts and watches its own host, as the Electron app does (`desktop/src/
   unlock reads the open sessions again. The host gives at most its newest rows: a session holding more keeps the
   view on the row it shows, and the older rows are paged in again on the way up (a reader above them lands on the
   oldest row given). Retry on "not running" starts the host at once.
-- The repository's `bin/fugue` is known only to builds with the `dev-host` feature (on by default in `fugue-app`; package with
-  `--no-default-features`). Only its directory is resolved, so a symlinked `bin/fugue` is refused.
+- The repository's `bin/` is known only to builds with the `dev-host` feature (on by default in `fugue-app`; package with
+  `--no-default-features`). Only its directory is resolved, so a symlinked host in `bin/` is refused.
 - Always set `SYNX_FUGUE_DATA_DIR` to a scratch directory when trying this; the default is your real data directory.
 
-### Trying the Rust host (FUG-629)
+### The Rust host (FUG-629, the default since FUG-694)
 
-`SYNX_FUGUE_HOST_IMPL=rust` starts `fugue-hostd` where the app would start `fugue`; unset, empty or `go` keeps `fugue`,
-and any other value starts nothing. It is a developer's switch, off by default.
+The app starts `fugue-hostd`. `SYNX_FUGUE_HOST_IMPL=go` starts the Go host `fugue` in its place (unset, empty or `rust`
+keep `fugue-hostd`, and any other value starts nothing); the contract tests keep the Go host, nothing else needs it.
 
 ```sh
-task run:rust   # builds fugue-hostd and fugue-mcp-bridge into bin/ and the app, and starts it on the Rust host
-task run        # back to the Go host (with SYNX_FUGUE_HOST_IMPL unset)
+task run                                        # builds fugue-hostd, fugue-mcp-bridge and the app, and starts it
+task build && SYNX_FUGUE_HOST_IMPL=go task run  # the Go host
 ```
 
 - The switch only says what to start. A host that already runs is used, whatever its kind, and is never stopped: quit
@@ -351,7 +351,7 @@ task run        # back to the Go host (with SYNX_FUGUE_HOST_IMPL unset)
   The Rust host first finishes the changes of a turn that just ended and a clean-up of the turn snapshots, which can
   take it a few minutes more: before switching back, wait for `fugue-hostd stopped` in that log.
 - A host that still runs is used without saying so. Settings > Host & Background shows which one serves:
-  `Host version rust-0.0.0` for the Rust host, `Host version dev` for a Go host built by `task run`. If it is the
+  `Host version rust-0.0.0` for the Rust host, `Host version dev` for a Go host built by `task build`. If it is the
   wrong one, stop it with `pkill -f "bin/fugue(-hostd)? serve"` and start Fugue again.
 - The Rust host serves less than the Go host; [docs/ports.md](../docs/ports.md) lists what is missing (FUG-629).
 - Before its first write to data the Go host wrote, it copies `fugue.db` and the accepted workspace configurations to

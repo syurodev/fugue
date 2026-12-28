@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# smoke.sh <Fugue .dmg>: copies the app from the image to /Applications and
+# opens it as Finder does, on the real data directory, which must not exist:
+# for a throwaway machine (CI) only. Waits for the host and the accepted client,
+# ends both, removes the app. It signals only the processes it started.
+set -euo pipefail
+
+die() {
+    echo "error: $*" >&2
+    exit 1
+}
+
+[ $# -eq 1 ] || die "usage: smoke.sh <dmg>"
+[ "${CI:-}" = true ] || die "this writes to /Applications, ~/.zprofile and the real data directory: CI only"
+dmg=$1
+app=/Applications/Fugue.app
+data="$HOME/Library/Application Support/Fugue"
+[ ! -e "$app" ] || die "$app exists"
+[ ! -e "$data" ] || die "$data exists"
+
+work=$(mktemp -d)
+marker=$work/from-the-login-shell
+mkdir "$marker"
+profile=$HOME/.zprofile
+saved=$work/zprofile
+client='' host='' mounted='' copied=''
+
+alive() {
+    [ -n "$1" ] && kill -0 "$1" 2>/dev/null
+}
+
+cleanup() {
+    status=$?
+    if [ $status -ne 0 ]; then
+        echo "--- host logs" && cat "$data"/logs/host-*.log 2>/dev/null
+        echo "--- crash reports" && ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null
+    fi
+    local pid
+    for pid in "$client" "$host"; do
+        if alive "$pid"; then kill -KILL "$pid" 2>/dev/null || true; fi
+    done
+    if [ -n "$mounted" ]; then hdiutil detach "$work/mnt" >/dev/null || true; fi
+    if [ -n "$copied" ]; then rm -rf -- "$app"; fi
+    if [ -e "$saved" ]; then cp "$saved" "$profile"; else rm -f -- "$profile"; fi
+    rm -rf -- "$work"
+    exit $status
+}
+if [ -e "$profile" ]; then cp "$profile" "$saved"; fi
+trap cleanup EXIT
+# Finder gives a process a bare PATH: the app must ask the login shell (zsh).
+echo "export PATH=\"$marker:\$PATH\"" >>"$profile"
+
+wait_for() {
+    local end=$((SECONDS + $1)) what=$2
+    shift 2
+    until "$@"; do
+        [ $SECONDS -lt $end ] || die "timed out waiting for $what"
+        sleep 0.5
+    done
+}
+gone() {
+    ! alive "$1"
+}
+
+hdiutil attach -nobrowse -readonly -mountpoint "$work/mnt" "$dmg" >/dev/null
+mounted=1
+copied=1
+ditto "$work/mnt/Fugue.app" "$app"
+hdiutil detach "$work/mnt" >/dev/null
+mounted=''
+
+open -n "$app"
+find_client() {
+    client=$(pgrep -f "^$app/Contents/MacOS/fugue-desktop-gpui" | head -n 1 || true)
+    [ -n "$client" ]
+}
+accepted() {
+    grep -qs 'client hello accepted' "$data"/logs/host-*.log
+}
+wait_for 60 "the client" find_client
+wait_for 120 "host.json" test -s "$data/host.json"
+host=$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$data/host.json")
+[ -n "$host" ] || die "host.json names no process"
+wait_for 60 "the accepted client" accepted
+sleep 10
+alive "$client" || die "the client ended"
+alive "$host" || die "the host ended"
+command=$(ps -ww -o command= -p "$host")
+case $command in
+    "$app/Contents/MacOS/fugue-hostd serve"*) ;;
+    *) die "the running host is not the packaged fugue-hostd: $command" ;;
+esac
+# -E adds the environment; it is not printed.
+grep -qF -- "$marker" <<<"$(ps -E -ww -o command= -p "$host")" || die "the host did not get the PATH of the login shell"
+echo "opened app, host and accepted client: ok"
+
+kill -TERM "$client"
+wait_for 20 "the client to end" gone "$client"
+kill -TERM "$host" 2>/dev/null || true
+wait_for 60 "the host to end" gone "$host"
+grep -qs 'fugue-hostd stopped' "$data"/logs/host-*.log || die "the host did not stop cleanly"
+echo "clean end: ok"

@@ -158,10 +158,15 @@ func coreTestLine(job string) string {
 }
 
 // refuseSkippableJobs fails when a job or step of the workflow may be skipped
-// or may fail without failing the run.
+// or may fail without failing the run. The one exception is the release job of
+// build.yml, which writes and so runs for a pushed tag only
+// (TestOnlyTheReleaseJobWritesAndItNeedsEveryOtherJob).
 func refuseSkippableJobs(t *testing.T, name string) {
 	t.Helper()
 	workflow := readWorkflow(t, name)
+	if name == buildWorkflow {
+		workflow = strings.Replace(workflow, "\n"+releaseOnly, "\n", 1)
+	}
 	for _, banned := range []string{jobCondition, allowsFailure} {
 		if strings.Contains(workflow, banned) {
 			t.Errorf("%s contains %q: its test jobs always run and fail the workflow", name, banned)
