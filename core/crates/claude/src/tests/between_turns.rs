@@ -250,3 +250,129 @@ fn an_empty_result_with_no_turn_is_no_notice() {
         assert_eq!(records.iter().map(text).collect::<Vec<_>>(), ["result", ""], "{more}");
     }
 }
+
+/// The blank status the CLI sends once a compaction is over, before the boundary.
+fn compact_result(result: &str) -> Value {
+    system("status", "cr", json!({"status":null,"compact_result":result}))
+}
+
+fn compacting_turn() -> Normalizer {
+    let mut n = normalizer();
+    n.begin_turn("turn-1");
+    assert_eq!(feed(&mut n, &status("c1")).records.len(), 1);
+    n
+}
+
+#[test]
+fn a_compaction_in_the_clis_order_is_one_row() {
+    let mut n = compacting_turn();
+    let over = feed(&mut n, &compact_result("success"));
+    assert!(over.records.is_empty() && over.updates.is_empty(), "{over:?}");
+    let bounded = feed(&mut n, &boundary());
+    assert!(bounded.records.is_empty(), "{bounded:?}");
+    let row = &bounded.updates[0].after;
+    assert_eq!((row.id.as_str(), code(row), text(row)), ("notice-c1", "compacted", "Context compacted (5 tokens before)"));
+    let summed = feed(&mut n, &synthetic("s", "the summary"));
+    assert_eq!(summed.updates[0].after.id, "notice-c1");
+    let echo =
+        json!({"type":"user","uuid":"e","message":{"role":"user","content":"<local-command-stdout>Compacted </local-command-stdout>"}});
+    held(&mut n, &echo);
+    let end = feed(&mut n, &result());
+    assert!(end.updates.is_empty(), "{end:?}");
+}
+
+#[test]
+fn a_compaction_that_succeeded_without_a_boundary_ends_with_its_turn_or_the_stream() {
+    for stream_ends in [false, true] {
+        let mut n = compacting_turn();
+        feed(&mut n, &compact_result("success"));
+        // What the CLI says next forgets the open status, not the row that waits.
+        feed(&mut n, &json!({"type":"user","uuid":"e","isSynthetic":true,"message":{"role":"user","content":"a note"}}));
+        let end = if stream_ends { n.finish() } else { feed(&mut n, &result()) };
+        let row = &end.updates[0].after;
+        assert_eq!((row.id.as_str(), code(row), text(row)), ("notice-c1", "compacted", "Context compacted"));
+    }
+}
+
+#[test]
+fn a_compaction_that_failed_says_so_at_once() {
+    let mut n = compacting_turn();
+    let over = feed(&mut n, &compact_result("failed"));
+    let row = &over.updates[0].after;
+    assert_eq!((row.id.as_str(), code(row), text(row)), ("notice-c1", "compact_failed", "Compaction did not finish"));
+    assert!(feed(&mut n, &result()).updates.is_empty());
+}
+
+#[test]
+fn a_command_the_cli_refuses_is_a_notice_and_no_reply_of_claude() {
+    let mut n = normalizer();
+    n.begin_turn("turn-1");
+    let refusal = json!({"type":"assistant","uuid":"a","local_command_outcome":{"kind":"failed"},
+        "message":{"id":"msg-r","model":"<synthetic>","content":[{"type":"text","text":"Error: No messages to compact"}]}});
+    let seen = feed(&mut n, &refusal);
+    assert_eq!(seen.records.len(), 1);
+    let row = &seen.records[0];
+    assert_eq!((row.kind, code(row), text(row)), (Kind::Notice, "local_command_failed", "Error: No messages to compact"));
+}
+
+/// The CLI's answer to a `/compact` that failed: the reason once more, as an answer of no model.
+fn compact_answer(source: &str) -> Value {
+    json!({"type":"assistant","uuid":"ans","local_command_source":format!("<local-command-stdout>{source}</local-command-stdout>"),
+        "message":{"id":"msg-c","model":"<synthetic>","content":[{"type":"text","text":source}]}})
+}
+
+#[test]
+fn a_failed_compaction_is_one_row_with_its_reason() {
+    for (error, answer, shown) in [
+        ("API Error: Request was aborted.", "Compaction canceled.", "Compaction stopped."),
+        ("Not enough messages to compact.", "Not enough messages to compact.", "Not enough messages to compact."),
+    ] {
+        let mut n = compacting_turn();
+        let mut failed = compact_result("failed");
+        failed["compact_error"] = json!(error);
+        let over = feed(&mut n, &failed);
+        let row = &over.updates[0].after;
+        assert_eq!((code(row), text(row)), ("compact_failed", shown));
+        held(&mut n, &compact_answer(answer));
+        assert!(feed(&mut n, &result()).updates.is_empty());
+    }
+    // Another command's answer is shown as it was.
+    let mut n = compacting_turn();
+    feed(&mut n, &compact_result("failed"));
+    feed(&mut n, &result());
+    n.begin_turn("turn-2");
+    assert_eq!(feed(&mut n, &compact_answer("Context usage")).records[0].kind, Kind::AssistantMessage);
+}
+
+#[test]
+fn a_clear_is_recorded_as_the_reset_a_compaction_counts_from() {
+    let mut n = normalizer();
+    n.begin_turn("turn-1");
+    let reset = json!({"type":"conversation_reset","new_conversation_id":"c-2","uuid":"c-2","trigger":"clear"});
+    let seen = feed(&mut n, &reset);
+    assert_eq!(code(&seen.records[0]), "conversation_reset");
+}
+
+#[test]
+fn an_open_compaction_outlives_output_and_ends_with_its_turn() {
+    let echo =
+        json!({"type":"user","uuid":"u","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}});
+    let requesting = system("status", "rq", json!({"status":"requesting"}));
+    let mut n = compacting_turn();
+    for frame in [echo.clone(), requesting] {
+        held(&mut n, &frame);
+    }
+    feed(&mut n, &answer_block());
+    let end = feed(&mut n, &result());
+    let row = &end.updates[0].after;
+    assert_eq!((row.id.as_str(), code(row), text(row)), ("notice-c1", "compact_failed", "Compaction did not finish"));
+    // The boundary after other output still finds its row.
+    let mut n = compacting_turn();
+    held(&mut n, &echo);
+    let bounded = feed(&mut n, &boundary());
+    assert_eq!((bounded.records.len(), bounded.updates[0].after.id.as_str()), (0, "notice-c1"));
+}
+
+fn answer_block() -> Value {
+    json!({"type":"assistant","uuid":"a","message":{"id":"msg-a","content":[{"type":"text","text":"going on"}]}})
+}

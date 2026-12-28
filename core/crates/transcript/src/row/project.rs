@@ -9,7 +9,7 @@ use super::extras::{origin_label, row_chips};
 use super::footer::turn_footers;
 use super::group::finish_group;
 use super::item::{RowItem, CODE_HOOK};
-use super::kinds::{compaction_phase, is_empty_reasoning, is_invisible};
+use super::kinds::{compaction_phase, is_empty_reasoning, is_invisible, settle_compactions};
 use super::labels::{LABEL_LOADING_DETAIL, LABEL_LOAD_FAILED, VERB_SUBAGENT};
 use super::message::{message_annotations, message_texts, MessageText, MESSAGE_TEXT_BUDGET};
 use super::phase::subagent_phase;
@@ -166,6 +166,7 @@ fn inspect(item: &RowItem, options: &ProjectOptions) -> RowSpec {
 pub fn project(items: &[RowItem], options: &ProjectOptions) -> Projection {
     let mut specs: HashMap<String, RowSpec> = items.iter().map(|item| (item.id.clone(), inspect(item, options))).collect();
     apply_resumed_runs(items, &mut specs, &options.resumed);
+    settle_compactions(items, &mut specs, options);
     let budget = usize::try_from(options.text_budget).ok().filter(|&budget| budget > 0).unwrap_or(MESSAGE_TEXT_BUDGET);
     let messages = message_texts(items, &specs, budget, options.zone.as_deref());
     let head_id = if options.partial_turn && !options.older.is_empty() {

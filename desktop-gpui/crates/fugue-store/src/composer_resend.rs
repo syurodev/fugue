@@ -49,10 +49,11 @@ impl Call {
                 send.clone_from(send_id);
                 (Op::Start, command_id, "", Some(spec.clone()), text, files)
             }
-            ComposerCommand::Resume { command_id, session_id } => {
+            ComposerCommand::Resume { command_id, session_id } | ComposerCommand::Compact { command_id, session_id } => {
+                let op = if matches!(command, ComposerCommand::Resume { .. }) { Op::Resume } else { Op::Compact };
                 let (command_id, session_id) = (command_id.clone(), session_id.clone());
                 let (spec, text, files) = (None, String::new(), Vec::new());
-                return Some(Self { op: Op::Resume, command_id, send_id: send, session_id, spec, text, files });
+                return Some(Self { op, command_id, send_id: send, session_id, spec, text, files });
             }
             _ => return None,
         };
@@ -78,9 +79,15 @@ impl Call {
                 self.spec.clone().map(|spec| ComposerCommand::Start { command_id, send_id, spec, text, files, requester: 0 })
             }
             Op::Resume => Some(ComposerCommand::Resume { command_id, session_id }),
+            Op::Compact => Some(ComposerCommand::Compact { command_id, session_id }),
             _ => None,
         }
     }
+}
+
+/// Whether a write of `op` carries what the input holds.
+fn of_the_input(op: Op) -> bool {
+    !matches!(op, Op::Resume | Op::Compact)
 }
 
 impl ComposerState {
@@ -97,8 +104,8 @@ impl ComposerState {
             return None;
         }
         let held = self.files.get(key).map_or_else(Vec::new, |t| t.ids());
-        // A resume carries no files, so what is attached meanwhile is not part of it.
-        let same = |w: &&mut Inflight| op == Op::Resume || w.files == held;
+        // A resume and a compaction carry nothing of the input, so what is attached meanwhile is not part of them.
+        let same = |w: &&mut Inflight| !of_the_input(op) || w.files == held;
         let write = self.inflight.get_mut(key).filter(|w| w.op == op && w.resends < MAX_RESENDS).filter(same)?;
         let command = write.call.as_ref()?.command()?;
         write.resends += 1;
@@ -108,7 +115,7 @@ impl ComposerState {
     /// The text typed for `key` is now `text`: a write of other words is not repeated any more.
     pub(crate) fn typed_over(&mut self, key: &str, text: &str) {
         // Text held back is not in the input, so typing there edits nothing that was sent.
-        if let Some(write) = self.inflight.get_mut(key).filter(|w| w.op != Op::Resume && !w.held_back && w.text != text.trim_end()) {
+        if let Some(write) = self.inflight.get_mut(key).filter(|w| of_the_input(w.op) && !w.held_back && w.text != text.trim_end()) {
             write.call = None;
         }
     }

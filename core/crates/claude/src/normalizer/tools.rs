@@ -77,6 +77,9 @@ impl Normalizer {
         if self.live && self.active_turn_id().is_empty() && fugue_platform::ids::is_uuid(&frame.env.uuid) {
             self.vendor_turn = format!("vendor-{}", frame.env.uuid);
         }
+        if let Some(refused) = self.refused_command(frame, &message) {
+            return refused;
+        }
         let mut observation = Observation::default();
         for block in &message.blocks {
             let mapped = match block.kind.as_str() {
@@ -97,6 +100,24 @@ impl Normalizer {
             observation.updates.extend(mapped.updates);
         }
         observation
+    }
+
+    /// The CLI refuses a command of its own as an answer of no model; it is a notice, not a reply of Claude.
+    fn refused_command(&mut self, frame: &Frame<'_>, message: &Message) -> Option<Observation> {
+        if message.model != "<synthetic>" {
+            return None;
+        }
+        // The answer of a `/compact` that failed: the compaction's own row says it.
+        if frame.body.get("local_command_source").is_some() && self.repeats_a_failed_compaction(&self.current_turn()) {
+            return Some(Observation::default());
+        }
+        let failed = frame.body.obj("local_command_outcome").and_then(|outcome| outcome.str("kind")).is_ok_and(|kind| kind == "failed");
+        if !failed {
+            return None;
+        }
+        let said: Vec<&str> = message.blocks.iter().map(|block| block.text.as_str()).collect();
+        let text = crate::vendor_text::sanitize(self.redactor.as_ref(), &said.join("\n"));
+        (!text.is_empty()).then(|| self.system_notice(&frame.env, super::WARNING, "local_command_failed", text))
     }
 
     /// A message can arrive one block per event, so text and thinking ids count per message.

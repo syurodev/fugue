@@ -100,6 +100,14 @@ impl Activities {
         self.publish(session, &activity);
     }
 
+    /// Publishes the session's activity as it stands: the subscribers read the session again, for a change that has
+    /// no other event.
+    pub(super) fn announce(&self, session: &str) {
+        let _order = self.publishing.lock().unwrap_or_else(PoisonError::into_inner);
+        let current = self.get(session);
+        self.publish(session, &current);
+    }
+
     /// Clears a session whose actor ended.
     pub(super) fn forget(self: &Arc<Self>, session: &str) {
         self.set(session, Activity::default());

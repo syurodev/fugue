@@ -667,6 +667,11 @@ prompt's own limit holds, when it is sent. The rules are `fugue-store/src/droppe
 - No polling. A read happens when the composer of a live session is drawn and does not have the value, when its panel
   is opened or retried, and after an MCP write. The context is also read again when a turn ends or the model changes.
   A failed read is not repeated until the user does something. An answer is matched by a ticket and the session id.
+- Compact (FUG-687), at the foot of the context panel, sends the vendor's own `/compact` through the send path, marked
+  `SendRequest.compaction`. `GetComposerState.compaction` says whether it is offered (a live session whose vendor lists
+  the command) and why it cannot be pressed; the host asks the same rule again on the press
+  (`core/crates/hostd/src/services/vendor/compaction.rs`). The input's text and files are no part of it
+  (`fugue-store/src/composer_compact.rs`). The transcript's compaction rows show progress and result.
 - Server names, category names and host errors are bounded in `fugue-hostlink/src/controls.rs` and drawn as plain,
   left-to-right text; the lists are capped at 64.
 - MCP sign-in: the page opens only on a click, after its host is shown, and only if it is a public `https:` address

@@ -201,3 +201,41 @@ fn a_message_the_vendor_has_not_taken_does_not_time_the_turn() {
         assert_eq!(footers(&[asked, more, answered]), expected, "{status}, before the answer");
     }
 }
+
+/// A compaction as an earlier version stored it: the row of its status was never closed.
+fn left_compacting(turn: &str) -> RowItem {
+    let mut row = item(&format!("{turn}-compacting"), Kind::Notice);
+    row.turn_id = turn.into();
+    row.meta.code = "status".into();
+    row.view.text = "compacting".into();
+    row
+}
+
+#[test]
+fn a_compaction_that_was_never_closed_is_not_drawn_as_running() {
+    let mut boundary = item("boundary", Kind::Notice);
+    boundary.meta.code = "compacted".into();
+    boundary.view.text = "Context compacted".into();
+    let phase = |items: &[RowItem], running: bool| {
+        let shown = project(items, &ProjectOptions { running, ..ProjectOptions::default() });
+        let id = items[0].id.as_str();
+        let drawn = shown.rows.iter().any(|row| row.item_id == id);
+        drawn.then(|| shown.specs[id].detail.compacted.as_ref().map(|c| (c.phase, c.label.clone())).unwrap())
+    };
+    let old = left_compacting("turn-1");
+    assert_eq!(phase(&[old.clone(), boundary], false), None, "its turn has the compacted row");
+    let over = Some(("failed", "Compaction did not finish".to_owned()));
+    assert_eq!(phase(std::slice::from_ref(&old), false), over);
+    let mut used = item("usage", Kind::Usage);
+    used.turn_id = "turn-1".into();
+    assert_eq!(phase(&[old.clone(), used], true), over, "a turn with its usage is over");
+    let mut next = item("next", Kind::UserMessage);
+    next.turn_id = "turn-2".into();
+    assert_eq!(phase(&[old.clone(), next], true), over, "a later turn");
+    let running = Some(("running", "Compacting conversation\u{2026}".to_owned()));
+    let live = phase(std::slice::from_ref(&old), true);
+    assert_eq!(live.as_ref().map(|c| c.0), running.as_ref().map(|c| c.0));
+    let mut vendors = old;
+    vendors.turn_origin = "vendor".into();
+    assert_eq!(phase(&[vendors], false).map(|c| c.0), Some("running"), "a turn of the vendor's own in a ready session");
+}

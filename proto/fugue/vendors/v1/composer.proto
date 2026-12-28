@@ -286,6 +286,15 @@ message GetComposerStateResponse {
   EffortChip effort_chip = 15;
   // effort_reset_note says a model change put the effort back to Auto.
   string effort_reset_note = 16;
+  // compaction is set while the session is live and its vendor lists the compact command: the client offers Compact
+  // only then, and sends it with SendRequest.compaction. Served by the Rust host only.
+  ComposerCompaction compaction = 17;
+}
+
+// ComposerCompaction says whether Compact can be pressed now.
+message ComposerCompaction {
+  // disabled_reason is the host's sentence for why it cannot; empty when it can.
+  string disabled_reason = 1;
 }
 
 // EffortChip is what the effort chip shows.

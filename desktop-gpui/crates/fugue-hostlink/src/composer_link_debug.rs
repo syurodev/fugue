@@ -34,6 +34,9 @@ impl std::fmt::Debug for ComposerCommand {
                 .field("session_id", session_id)
                 .field("text_bytes", &text.len())
                 .finish_non_exhaustive(),
+            Self::Compact { command_id, session_id } => {
+                f.debug_struct("Compact").field("command_id", command_id).field("session_id", session_id).finish()
+            }
             Self::CancelPrompts { command_id, session_id, prompt_id } => f
                 .debug_struct("CancelPrompts")
                 .field("command_id", command_id)

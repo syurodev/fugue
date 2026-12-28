@@ -174,16 +174,24 @@ impl VendorSessions {
     }
 
     pub(super) async fn send_command(self: &Arc<Self>, command_id: &str, message: Message) -> Result<(), Failed> {
-        let Prepared { session_id, input, sent, claim, canonical } = prepare("send", command_id, message)?;
+        self.send_as(command_id, message, false).await
+    }
+
+    /// The send path for both: `compaction` marks the context panel's Compact (`compaction.rs`).
+    pub(super) async fn send_as(self: &Arc<Self>, command_id: &str, message: Message, compaction: bool) -> Result<(), Failed> {
+        let Prepared { session_id, input, sent, claim, mut canonical } = prepare("send", command_id, message)?;
+        if compaction {
+            canonical.push("compaction".to_owned());
+        }
         let canonical: Vec<&str> = canonical.iter().map(String::as_str).collect();
         let (service, id) = (Arc::clone(self), session_id);
-        let work = async move { service.deliver(&id, input, sent, claim).await.map(|()| Done::Nothing) };
+        let work = async move { service.deliver(&id, input, sent, claim, compaction).await.map(|()| Done::Nothing) };
         let done = self.commands.run(command_id, &canonical, INPUT_LIMIT, work).await?;
         done.map(drop).ok_or_else(still_running)
     }
 
     /// One delivery: the durable claim first, a resume if the session is stopped, then the actor.
-    async fn deliver(self: &Arc<Self>, session: &str, input: Input, sent: Sent, claim: Claim) -> Result<(), Failed> {
+    async fn deliver(self: &Arc<Self>, session: &str, input: Input, sent: Sent, claim: Claim, compaction: bool) -> Result<(), Failed> {
         if !self.unlocked() {
             return Err(failure::vault_locked());
         }
@@ -196,14 +204,19 @@ impl VendorSessions {
             return Ok(());
         }
         let started = Instant::now();
-        self.resume_for_send(session, resuming).await?;
+        // A Compact is for the session the user saw live: it starts no stopped one.
+        if compaction {
+            self.still_compactable(session).await?;
+        } else {
+            self.resume_for_send(session, resuming).await?;
+        }
         self.account_still_served(session).await?;
         let resumed = started.elapsed();
         self.check_input(&input)?;
         let outcome = match self.live(session) {
             Some(live) => {
                 let asked = claim.clone();
-                match live.call(|reply| Command::Send { input, sent, claim, reply }).await {
+                match live.call(|reply| Command::Send { input, sent, claim, compaction, reply }).await {
                     Some(sent) => sent,
                     // The actor ended without an answer, also in the middle of the delivery: the
                     // claim says whether the vendor may have the message.

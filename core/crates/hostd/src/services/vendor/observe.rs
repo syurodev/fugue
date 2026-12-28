@@ -241,6 +241,8 @@ impl Actor {
         let mut event = Event::new("VendorTurnStarted");
         event.turn_id = turn.to_owned();
         "vendor".clone_into(&mut event.turn_origin);
+        // Before the event: who hears of the turn may ask at once.
+        self.set_open_turns(true);
         self.append(event).await?;
         self.turns.insert(turn.to_owned());
         self.log(LogLevel::Info, &format!("vendor turn started turn_id={turn}"));
@@ -311,6 +313,7 @@ impl Actor {
 
     pub(super) fn close_turn(&mut self, turn: &str) {
         self.turns.remove(turn);
+        self.mark_open_turns();
         if turn.starts_with(VENDOR_TURN) {
             self.closed_turns.insert(turn.to_owned());
         }

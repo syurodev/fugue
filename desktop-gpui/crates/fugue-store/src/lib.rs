@@ -30,6 +30,7 @@ mod command_rows;
 mod command_text;
 mod composer;
 mod composer_button;
+mod composer_compact;
 mod composer_drafts;
 mod composer_effect;
 mod composer_files;

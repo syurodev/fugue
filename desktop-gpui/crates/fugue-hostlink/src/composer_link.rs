@@ -87,6 +87,11 @@ pub enum ComposerCommand {
         session_id: String,
         prompt_id: String,
     },
+    /// The context panel's Compact. Answered as `Write::Compact`.
+    Compact {
+        command_id: String,
+        session_id: String,
+    },
     Interrupt {
         command_id: String,
         session_id: String,
@@ -160,6 +165,7 @@ pub enum Write {
     Steer,
     QueuePrompt,
     CancelPrompts,
+    Compact,
     Interrupt,
     BackgroundTask,
     StopTask,
@@ -321,6 +327,11 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
                 if let Some(text) = note {
                     reply(&updates, ComposerUpdate::Note { session_id, text });
                 }
+            }
+            ComposerCommand::Compact { command_id, session_id } => {
+                let result = client.compact(&command_id, &session_id).await;
+                refusal_line(&updates, &session_id, &result);
+                reply(&updates, ComposerUpdate::Written { op: Write::Compact, session_id, result: result.map_err(failed) });
             }
             ComposerCommand::Interrupt { command_id, session_id } => {
                 let result = client.interrupt(&command_id, &session_id).await.map_err(failed);

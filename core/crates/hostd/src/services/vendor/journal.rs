@@ -15,6 +15,8 @@ impl Actor {
     /// recorded once, before the turn is marked ended.
     pub(super) async fn append(&mut self, event: Event) -> Result<(), Fault> {
         if event.kind == TURN_ENDED {
+            // Before the event is published, for the same reason as at a turn's start.
+            self.set_open_turns(self.turns.iter().any(|turn| *turn != event.turn_id));
             self.record_turn_diff(&event.turn_id).await;
             // Nothing of the turn stays live except the subagents detached from it.
             self.activity = Activity { background_agents: self.activity.background_agents, ..Activity::default() };
@@ -113,6 +115,7 @@ impl Actor {
     /// sessions.
     pub(super) fn track(&mut self, turn: &str, baseline: Option<String>) {
         self.turns.insert(turn.to_owned());
+        self.mark_open_turns();
         self.baselines.insert(turn.to_owned(), baseline);
         self.host.snapshots.track(&self.info.id, turn, &self.cwd);
     }

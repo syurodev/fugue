@@ -4,11 +4,14 @@
 //! apart.
 
 use gpui::prelude::*;
-use gpui::{div, Context, Div, Hsla};
-use gpui_component::{h_flex, v_flex};
+use gpui::{div, Context, Div, Hsla, Window};
+use gpui_component::{h_flex, v_flex, Disableable as _};
 
 use fugue_store::{ltr, ContextCategory, ContextUsage};
-use ui_kit::{px, split_bar, text_action, Level, Tokens, PANEL_GAP, PANEL_INSET, PANEL_PAD, PANEL_TAB_H, TEXT_BODY, TEXT_DISPLAY, TEXT_SM};
+use ui_kit::{
+    button, px, split_bar, text_action, ButtonKind, ControlSize, Level, Tokens, PANEL_GAP, PANEL_INSET, PANEL_PAD, PANEL_TAB_H, TEXT_BODY,
+    TEXT_DISPLAY, TEXT_SM,
+};
 
 use crate::composer::Composer;
 use crate::composer_panels::Kind;
@@ -18,6 +21,8 @@ const BAR_H: f32 = 26.0;
 const CATEGORY_H: f32 = 24.0;
 const FOOT_H: f32 = 24.0;
 const NOTE_H: f32 = 36.0;
+/// Compact and the reason it cannot be pressed, with the space above them: two lines of the reason fit.
+const ACTION_H: f32 = 44.0;
 const EDGE_Y: f32 = 8.0;
 const LIST_MAX_H: f32 = 240.0;
 const DOT: f32 = 8.0;
@@ -73,9 +78,34 @@ impl Composer {
         }
     }
 
+    /// Compact: the host's `/compact`, once. The panel closes and the transcript's rows show how it goes.
+    fn compact_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.panel_open(Kind::Context) && self.store.update(cx, |store, cx| store.compact(cx)) {
+            self.close_panels(window, cx);
+        }
+    }
+
+    /// Compact and, when it cannot be pressed, the words for why; `None` when the host offers none.
+    fn compact_row(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+        let blocked: Option<String> = self.store.read(cx).state().compaction()?.map(str::to_owned);
+        let muted = Tokens::of(cx).fg_muted;
+        let press = button("composer-context-compact", "Compact", ButtonKind::Bordered, ControlSize::Compact)
+            .flex_shrink_0()
+            .accessibility_label(match &blocked {
+                Some(why) => format!("Compact the conversation. {why}"),
+                None => "Compact the conversation".to_owned(),
+            })
+            .disabled(blocked.is_some())
+            .on_click(cx.listener(|this, _, window, cx| this.compact_now(window, cx)));
+        let why = div().flex_1().min_w_0().text_size(px(TEXT_SM)).text_color(muted).children(blocked);
+        Some(h_flex().w_full().h(px(ACTION_H)).flex_shrink_0().items_end().gap(px(PANEL_GAP)).child(why).child(press))
+    }
+
     /// The panel's natural height, and its content.
     pub(crate) fn context_panel(&mut self, cx: &mut Context<Self>) -> (f32, Div) {
         let t = Tokens::of(cx).clone();
+        let compact = self.compact_row(cx);
+        let action_h = if compact.is_some() { ACTION_H } else { 0.0 };
         let store = self.store.read(cx);
         let reading = store.controls().usage();
         let (usage, error, loading): (Option<ContextUsage>, _, _) = (reading.value.cloned(), reading.error, reading.loading);
@@ -93,7 +123,7 @@ impl Composer {
             if loading {
                 body = body.child(line("Reading…".into()));
             }
-            return (natural, body);
+            return (natural + action_h, body.children(compact));
         };
         let color = match u.percent {
             85.. => t.level(Level::Danger),
@@ -148,8 +178,8 @@ impl Composer {
                     .children(rows),
             );
         }
-        let compact = (u.auto_compact_at > 0).then(|| format!("Auto-compact at {}", tokens(u.auto_compact_at)));
-        natural += FOOT_H;
+        let automatic = (u.auto_compact_at > 0).then(|| format!("Auto-compact at {}", tokens(u.auto_compact_at)));
+        natural += FOOT_H + action_h;
         let foot = h_flex()
             .w_full()
             .h(px(FOOT_H))
@@ -158,9 +188,9 @@ impl Composer {
             .gap(px(PANEL_GAP))
             .text_size(px(TEXT_SM))
             .text_color(t.fg_muted)
-            .children(compact.map(|words| div().flex_shrink_0().child(words)))
+            .children(automatic.map(|words| div().flex_shrink_0().child(words)))
             .child(div().flex_1().min_w_0().truncate().text_right().child(ltr(&u.model).to_string()));
-        (natural, body.child(foot))
+        (natural, body.child(foot).children(compact))
     }
 }
 
