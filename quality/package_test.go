@@ -232,8 +232,11 @@ func release(t *testing.T, version, existing, tagged string, files ...string) (c
 	// A shell function in the place of the program: bash reads BASH_ENV first.
 	function := "gh() {\n" +
 		"  case \"$*\" in\n" +
-		"    api*/commits/tags/*) echo \"$TAGGED\"; return 0 ;;\n" +
-		"    api*) [ \"$EXISTING\" != fail ] || return 1; echo \"$EXISTING\"; return 0 ;;\n" +
+		// As GitHub: a commit is found by refs/tags/<name>; tags/<name> is answered 422
+		// for an annotated tag, which is what docs/release.md makes.
+		"    'api repos/o/r/commits/refs/tags/'\"$TAG\"' --jq .sha') echo \"$TAGGED\"; return 0 ;;\n" +
+		"    'api repos/o/r/releases --paginate '*) [ \"$EXISTING\" != fail ] || return 1; echo \"$EXISTING\"; return 0 ;;\n" +
+		"    api*) echo 'HTTP 422' >&2; return 1 ;;\n" +
 		"  esac\n" +
 		"  printf '%s\\n' \"$@\" >>\"$CALLS\"\n" +
 		"}\n"
@@ -393,6 +396,18 @@ func TestPackageLinkedLibraries(t *testing.T) {
 	} {
 		if !strings.Contains(readRepoFile(t, file), call) {
 			t.Errorf("%s does not check the linked libraries", file)
+		}
+	}
+}
+
+// FUG-694: a core test that hangs ends as a failed step, which keeps its log; a
+// job cancelled by its own limit may keep none.
+func TestCoreTestStepsOfAReleaseHaveALimit(t *testing.T) {
+	t.Parallel()
+	wf := readWorkflow(t, buildWorkflow)
+	for job, minutes := range map[string]string{jobTest: "30", jobPackageMacOS: "45"} {
+		if !strings.Contains(jobBody(wf, job)+"\n", coreTestLine(job)+"        timeout-minutes: "+minutes+"\n") {
+			t.Errorf("build.yml job %q: the core tests need a limit of %s minutes", job, minutes)
 		}
 	}
 }

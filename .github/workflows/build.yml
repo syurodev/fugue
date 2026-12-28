@@ -41,6 +41,7 @@ jobs:
         working-directory: core
         run: rustup toolchain install
       - run: go tool task core:test
+        timeout-minutes: 30
 
   # The gates of the Rust client, as gpui.yml runs them on main.
   client:
@@ -179,6 +180,7 @@ jobs:
           retention-days: 14
       - run: go tool task core:build
       - run: go tool task core:test
+        timeout-minutes: 45
 
   # The only job that may write, and only for a pushed tag, after every test and
   # package job passed (a needed job that fails or is skipped skips this one).

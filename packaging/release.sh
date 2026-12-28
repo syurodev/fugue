@@ -60,6 +60,6 @@ macOS Apple silicon \`.dmg\` and \`-mac.zip\`, and \`SHA256SUMS\` for all four.
 \`/Applications\`, open it once, then choose System Settings, Privacy & Security, **Open Anyway**; or run
 \`xattr -dr com.apple.quarantine /Applications/Fugue.app\`."
 # Asked for last: the files are of the commit this run built.
-tagged=$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)
+tagged=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)
 [ "$tagged" = "$GITHUB_SHA" ] || die "$TAG names another commit than the one built"
 gh release create "$TAG" "${args[@]}" --notes "$notes" "${files[@]}" SHA256SUMS
