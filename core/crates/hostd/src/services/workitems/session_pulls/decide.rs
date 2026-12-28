@@ -65,7 +65,7 @@ impl Shared {
                 said => {
                     let failed = said.err().unwrap_or(Failed::Malformed);
                     self.gh_failed(failed);
-                    self.failed_now(&call.repo, call.number);
+                    self.failed_now(&call.repo, call.number, under);
                     let unresolved = failed == Failed::NoRepository;
                     let now = self.clock.now();
                     let old = time_of(&call.ended_at).and_then(|end| end.checked_add(UNRESOLVED_AGE)).is_some_and(|until| now > until);

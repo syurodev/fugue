@@ -7,7 +7,7 @@ use std::future::Future;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use fugue_vault::State;
+use fugue_vault::{Snapshot, State};
 
 use super::super::created::{candidates, TOOLS};
 use super::{held, Call, Shared, Waiting};
@@ -82,6 +82,7 @@ impl Shared {
             return;
         }
         let mut in_hand = Taken::in_hand(&self.waiting, &call.session);
+        let under = self.vault.snapshot();
         let row = match self.records().stored_item(&call.session, &call.item).await {
             Ok(row) => row,
             Err(err) => {
@@ -89,7 +90,7 @@ impl Shared {
             }
         };
         let noted = Noted { pulls, started_at: row.created_at, ended_at: row.updated_at };
-        let added = self.note(&call.session, vec![noted]).await;
+        let added = self.note(&call.session, vec![noted], &under).await;
         in_hand.read = added.is_some();
         if added.is_some_and(|added| added > 0) {
             self.schedule(&call.session, false);
@@ -97,14 +98,14 @@ impl Shared {
     }
 
     /// Writes what `session` may have created and answers how much of it is new. `None` when it
-    /// was not written: the vault is locked, or the store did not take it.
-    async fn note(&self, session: &str, noted: Vec<Noted>) -> Option<usize> {
+    /// was not written: the vault locked since `under`, taken before what was noted was read, or the
+    /// store did not take it.
+    async fn note(&self, session: &str, noted: Vec<Noted>, under: &Snapshot) -> Option<usize> {
         if noted.is_empty() {
             return Some(0);
         }
-        let under = self.vault.snapshot();
         let mask = self.transcripts.mask();
-        if under.state != State::Unlocked || mask.ready().await.is_err() {
+        if !self.open(under) || mask.ready().await.is_err() {
             return None;
         }
         let mut added = 0;
@@ -112,10 +113,10 @@ impl Shared {
             // A name the masker would change holds a protected value, and is not written.
             pulls.retain(|(repo, _)| mask.redact(repo) == repo.as_str());
             // A lock while it looked leaves the mask without values.
-            if !self.open(&under) {
+            if !self.open(under) {
                 return None;
             }
-            match self.records().add_candidates(&under, session, pulls, started_at, ended_at).await {
+            match self.records().add_candidates(under, session, pulls, started_at, ended_at).await {
                 Ok(new) => added += new,
                 Err(err) => {
                     self.warn("note a request", err.code());
@@ -231,6 +232,7 @@ impl Shared {
 
     /// False when the session could not be read to its end.
     async fn look(&self, session: &str) -> bool {
+        let under = self.vault.snapshot();
         let (mut before, mut read) = (i64::MAX, 0);
         let mut found = Vec::new();
         while read < MAX_CALLS {
@@ -269,7 +271,7 @@ impl Shared {
         // In the order they were made: the first call to print an address is the one that may have
         // created it.
         found.reverse();
-        self.note(session, found).await.is_some()
+        self.note(session, found, &under).await.is_some()
     }
 }
 
