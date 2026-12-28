@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{div, img, size, App, Context, Entity, ImageSource, ObjectFit, Pixels, RenderImage, SharedString, Size, Window};
+use gpui::{div, img, size, App, Context, Entity, ImageSource, ObjectFit, Pixels, RenderImage, Role, SharedString, Size, Window};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 
@@ -170,7 +170,11 @@ impl Render for Viewer {
                     lightbox.close(window, cx);
                 }
             });
+        // The Kit names a dialog only by a title it draws, so the image's name is on what the dialog holds.
         v_flex()
+            .id("attachment-viewer")
+            .role(Role::Group)
+            .aria_label(self.opened.name.clone())
             .p(px(PAD))
             .child(
                 h_flex()
