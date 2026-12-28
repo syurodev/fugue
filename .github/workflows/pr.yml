@@ -2,9 +2,10 @@
 # Each job name below is a required status check on main; see docs/github-setup.md.
 # The code gates run when the code changes; gate-guard and commit-lint, which also
 # react to labels and title edits, live in pr-meta.yml so a label never reruns them.
-# The Go suite of the frozen Go core runs in no job (FUG-691): `test (ubuntu-latest)`,
-# `test (macos-latest)`, `coverage` and `mutation-changed` are required checks that
-# only report under their names until the owner drops them from the ruleset.
+# The Go suite of the frozen Go core runs in no job (FUG-691). `test (ubuntu-latest)`
+# runs the gate tests on every pull request; `test (macos-latest)`, `coverage` and
+# `mutation-changed` are required checks that only report under their names until the
+# owner drops them from the ruleset.
 # A job skipped by `if` requests no runner and reports under its literal name; a
 # skipped check counts as success for the required status checks (ruleset main), so
 # every required check still reports on every PR. FUG-381 (2026-12-17): a change that
@@ -107,15 +108,23 @@ jobs:
           go-version-file: go.mod
       - run: go tool task arch
 
-  # The Go suite is gone from CI (FUG-691, quality-gates section 11): the Rust
-  # tests are the jobs `core` and `gpui`. These three jobs keep the names of
-  # required status checks and do no work.
+  # The Go suite is gone from CI (FUG-691, quality-gates section 9): the Rust
+  # tests are the jobs `core` and `gpui`. This job runs the gate tests, which
+  # notice a loosened workflow or gate, on every pull request.
   test:
     name: test (ubuntu-latest)
     runs-on: ubuntu-latest
     steps:
-      - run: echo "::notice::the Go suite runs in no job (FUG-691); the Rust tests run in the core and gpui jobs"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      # Built before the tests: on a cold cache, tests that start it in parallel
+      # can otherwise find the file still being written ("text file busy").
+      - run: go tool -n task
+      - run: go tool task test-pkg PKG='./quality ./cmd/fuguegate ./tools/...'
 
+  # The next jobs keep the names of required status checks and do no work.
   # macOS tests never run on a pull request (FUG-381): the release tag
   # (build.yml) and the nightly run the tests of core/ there.
   test-macos:

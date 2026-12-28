@@ -94,8 +94,7 @@ full commit SHA; `TestActionsArePinnedToCommits` keeps it so.
 by a pull request is visible only to that pull request, and a key is written only once, so
 without help every new PR starts cold. The `cache` workflow builds everything the CI builds on
 `main` (after each merge and daily, since GitHub drops a cache unused for seven days), and every
-PR restores it. The `coverage` job takes its own profile without the race detector (`task coverage`)
-and runs beside the test shards. A PR that changes `go.sum` starts cold once.
+PR restores it. A PR that changes `go.sum` starts cold once.
 
 ## 6. Check that it blocks
 
@@ -108,8 +107,7 @@ agent can open these draft PRs from throwaway branches (ask first; each is close
 | A new linter finding, such as an unchecked error | `lint` |
 | A `go` statement outside `supervise` | `vet` |
 | A package missing from the layer table | `arch` |
-| A failing test | `test (ubuntu-latest)` (`test (macos-latest)` passes without a macOS run on a PR; a macOS-only failure shows on the `main` push) |
-| An untested package | `coverage` |
+| A failing test | `core` (Rust core), `gpui` (client), `test (ubuntu-latest)` (gate tests); macOS shows only on a release tag or the nightly |
 | An unreachable function | `deadcode` |
 | An untidy `go.mod` | `mod` |
 | A stale generated file | `proto` |

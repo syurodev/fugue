@@ -21,7 +21,7 @@ import (
 // HEAD, run `fugue serve` on one data directory. A shell script named claude
 // stands in for the vendor CLI and replays the stream-json init event, so the
 // drill needs nothing from either tree's test code and works for any base that
-// has `fugue serve`. It runs only in the nightly job (`task drill`) because it
+// has `fugue serve`. It runs only in the release gate (`task drill`) because it
 // builds an old tree, which a PR run must not pay for.
 
 const (

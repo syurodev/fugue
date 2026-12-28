@@ -208,11 +208,13 @@ without diff), `fuzz-short`, `gpui` (§9, Rust), `core` (Rust), `gate-guard`, `c
 2026-12-28: it alone guards the Rust core on a pull request (`TestCoreJobRunsTheRustCoreGates`).
 
 **The Go suite runs in no job (FUG-691).** The Go core is frozen and is deleted after the ports, so
-no workflow runs its tests or measures their coverage. Four required checks only report under their
-names, with no work: `test (ubuntu-latest)`, `test (macos-latest)`, `coverage` and
+no workflow runs its tests or measures their coverage. The required check `test (ubuntu-latest)`
+runs the gate tests (`quality/`, `cmd/fuguegate`, `tools/`) on every pull request
+(`TestPRRunsTheGateTests`). Three required checks only report under their names, with no work:
+`test (macos-latest)`, `coverage` and
 `mutation-changed` (`TestEmptyRequiredChecksStillReport`); they stay until the owner drops them
-from the ruleset. The gate tests (`internal/arch`, `quality/`, `cmd/fuguegate`, `tools/`) run on
-every release tag and nightly (`gate-tests` job), and `arch` on every pull request. The Go tests
+from the ruleset. The gate tests and `internal/arch` also run on every release tag and nightly
+(`gate-tests` job), and `arch` on every pull request. The Go tests
 that drive `fugue-hostd` as a process or compare it with the Go host still run in the `core` job
 until Rust tests replace them.
 
@@ -223,7 +225,8 @@ and title edits, so applying a label reruns only those two. A `changes` job
 
 - **Path filter (FUG-381, 2026-12-17).** A change that touches only `desktop-gpui/**`, Markdown
   (`**/*.md`) or `docs/adr/**` skips every Go job: `lint`, `vet`,
-  `fuzz-short`, `deadcode`, `mod`, and `proto`. `fmt` and `arch` always run.
+  `fuzz-short`, `deadcode`, `mod`, and `proto`. `fmt`, `arch` and the gate tests
+  (`test (ubuntu-latest)`) always run.
   Markdown under `testdata` is a fixture and counts as code. These documents are read by Go tests
   (found by grepping the tests for the paths they open) and so stay Go-relevant:
   `docs/quality-gates.md` (`cmd/fuguegate` `review_test.go`), `docs/verification.md`
@@ -359,6 +362,7 @@ The guard also covers the other names the Rust tools read for the same settings:
 | 2026-12-26 | The machine-wide heavy lock has two slots on Linux machines with 24 GB of memory or more, instead of one everywhere; the count comes from `MemTotal`, and what cannot be read, less memory and macOS keep one slot | The single slot was set for an 18 GB machine. On a 32 GB, 12-thread one, agents in several worktrees spent much of their time queued with half the CPU idle. The first slot keeps the file `heavy.lock`, so worktrees with the older gate still count against it. No test, threshold or flag changed; guards: `TestExclusiveRunsTwoSideBySide`, `TestSlotsForTheMemoryOfTheMachine`, `TestExclusiveWaitsForTheHolder` | user (`gate-change-approved` on this PR) |
 | 2026-12-28 | FUG-691, **loosening**: no workflow runs the Go suite of the frozen Go core. `pr.yml`: the switched-off test shards, `test` and `coverage` go (`test` and `coverage` only report under their names) with `quality/test-group.sh`. `build.yml`: `test` and `test-macos` run `core:test` (macOS builds first), `coverage`, `stress` and `stress-macos` go, new `gate-tests`. `main.yml` (stress of changed Go tests) is deleted. `nightly.yml`: `fuzz-long`, `mutation-full`, `perf`, `probes`, `drill`, `windows-build` and the Go `test-macos` shards go; `repeat-tests` repeats `core:test`; new `test-macos` (`core/`) and `gate-tests`. `cache.yml` warms ubuntu only. The tasks stay for running by hand and for `release.yml`, which is unchanged. No way back to the Go host is kept | The Go core is frozen and will be deleted after the ports; its tests and the comparison with it cost CI time and guard nothing that changes | user (2026-12-28) |
 | 2026-12-28 | FUG-691, **tightening**: `core` becomes a required status check of `main` (ruleset); `TestCoreJobRunsTheRustCoreGates` demands the job, its fail-safe condition and its format, clippy and test steps; the gates demand that `build.yml` runs on every version tag and that no job of `build.yml` or `nightly.yml` is conditional or may fail. `task nightly-test`, `task coverage-merge` and the `flaky` and `covermerge` subcommands of `fuguegate`, which nothing ran any more, are removed | With the Go suite gone, the Rust core must not be mergeable around its own tests | user (chat request; `gate-change-approved` on this PR) |
+| 2026-12-28 | FUG-691, **tightening**: the required job `test (ubuntu-latest)` runs the tests of `quality/`, `cmd/fuguegate` and `tools/` on every pull request (`TestPRRunsTheGateTests`); the workflow gates demand whole `run:` lines | The gate tests ran on no pull request, so a loosened workflow would have shown only at a tag | user (chat request; `gate-change-approved` on this PR) |
 
 ### Known flaky tests
 

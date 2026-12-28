@@ -13,7 +13,7 @@ import (
 )
 
 // perfTree is the one place a test may measure wall time: speed budgets run
-// there, only in the nightly job, as a median over several runs. clockTree
+// there, only under `task perf`, as a median over several runs. clockTree
 // owns the real clock and tests it.
 const (
 	perfTree  = "internal/perf"

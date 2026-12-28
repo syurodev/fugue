@@ -21,11 +21,8 @@ const (
 	// The stored items, one of each kind that holds text.
 	itemAsk, itemThink, itemCall, itemRun, itemChild, itemSay = "ask", "think", "call", "run", "child", "say"
 	// transcriptTask ties the nested change to its subagent.
-	transcriptTask = "task-7"
-	// transcriptStored is stored in the secret store and written into every
-	// kind of protected text. No detector knows it by its shape.
-	transcriptStored = "plum-orchard-seven"
-	transcriptImage  = "https://example.com/chart.png"
+	transcriptTask  = "task-7"
+	transcriptImage = "https://example.com/chart.png"
 )
 
 func transcriptCases() []contractCase {

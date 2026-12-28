@@ -27,6 +27,9 @@ const (
 	jobGPUI      = "gpui"
 	jobTest      = "test"
 	jobTestMacOS = "test-macos"
+	// The keys that would let a job be skipped or fail without failing its run.
+	jobCondition  = "if:"
+	allowsFailure = "continue-on-error"
 
 	buildWorkflow = "build.yml"
 
@@ -145,12 +148,21 @@ func rustToolchainFirst(job string) bool {
 	return install >= 0 && install < strings.Index(job, "go tool task core:")
 }
 
+// coreTestLine is the whole line with which the job runs the tests of core/, so
+// that no `|| true` or `echo` around the task passes.
+func coreTestLine(job string) string {
+	if job == "repeat-tests" {
+		return "\n            go tool task core:test || { failed=1; echo \"::error::run $i of the core tests failed\"; }\n"
+	}
+	return "\n      - run: go tool task core:test\n"
+}
+
 // refuseSkippableJobs fails when a job or step of the workflow may be skipped
 // or may fail without failing the run.
 func refuseSkippableJobs(t *testing.T, name string) {
 	t.Helper()
 	workflow := readWorkflow(t, name)
-	for _, banned := range []string{"if:", "continue-on-error"} {
+	for _, banned := range []string{jobCondition, allowsFailure} {
 		if strings.Contains(workflow, banned) {
 			t.Errorf("%s contains %q: its test jobs always run and fail the workflow", name, banned)
 		}
@@ -175,11 +187,12 @@ func TestNightlyAndTagRunTheRustCoreTests(t *testing.T) {
 	} {
 		workflow := readWorkflow(t, name)
 		for job, os := range jobs {
-			body := jobBody(workflow, job)
-			if !strings.Contains(body, "runs-on: "+os) || !strings.Contains(body, "go tool task core:test") || !rustToolchainFirst(body) {
+			// jobBody cuts the newline of the last line.
+			body := jobBody(workflow, job) + "\n"
+			if !strings.Contains(body, "runs-on: "+os) || !strings.Contains(body, coreTestLine(job)) || !rustToolchainFirst(body) {
 				t.Errorf("%s job %q does not test core/ on %s after installing the toolchain", name, job, os)
 			}
-			if os == osMacOS && !strings.Contains(body, "go tool task core:build") {
+			if os == osMacOS && !strings.Contains(body, "\n      - run: go tool task core:build\n") {
 				t.Errorf("%s job %q does not build core/", name, job)
 			}
 		}
@@ -237,17 +250,41 @@ func jobBody(workflow, job string) string {
 	return body
 }
 
+// FUG-691: the gate tests are what notice a loosened workflow, so every pull
+// request runs them, under the required name `test (ubuntu-latest)`. arch has
+// its own job.
+func TestPRRunsTheGateTests(t *testing.T) {
+	t.Parallel()
+	body := jobBody(readWorkflow(t, prWorkflow), jobTest) + "\n"
+	for _, want := range []string{
+		"    name: test (ubuntu-latest)\n",
+		"    runs-on: ubuntu-latest\n",
+		"      - uses: actions/setup-go@",
+		"          go-version-file: go.mod\n",
+		"\n      - run: go tool task test-pkg PKG='./quality ./cmd/fuguegate ./tools/...'\n",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("pr.yml job test lacks %q", want)
+		}
+	}
+	for _, banned := range []string{"needs:", jobCondition, allowsFailure} {
+		if strings.Contains(body, banned) {
+			t.Errorf("pr.yml job test contains %q: it runs on every pull request and fails it", banned)
+		}
+	}
+}
+
 // FUG-691: the required checks whose work is gone still report, on every pull
 // request, and can never fail or stay pending.
 func TestEmptyRequiredChecksStillReport(t *testing.T) {
 	t.Parallel()
 	pr := readWorkflow(t, prWorkflow)
-	for job, name := range map[string]string{jobTest: "name: test (ubuntu-latest)", jobTestMacOS: "name: test (macos-latest)", jobCoverage: "", "mutation-changed": ""} {
+	for job, name := range map[string]string{jobTestMacOS: "name: test (macos-latest)", jobCoverage: "", "mutation-changed": ""} {
 		body := jobBody(pr, job)
 		if !strings.Contains(body, name) || !strings.Contains(body, "runs-on: ubuntu-latest") || !strings.Contains(body, "echo") {
 			t.Errorf("pr.yml job %q must report under its required name and only echo", job)
 		}
-		for _, banned := range []string{"needs:", "if:", "exit 1", "go "} {
+		for _, banned := range []string{"needs:", jobCondition, "exit 1", "go "} {
 			if strings.Contains(body, banned) {
 				t.Errorf("pr.yml job %q contains %q: it does no work", job, banned)
 			}
@@ -274,7 +311,7 @@ func TestCoreJobRunsTheRustCoreGates(t *testing.T) {
 			t.Errorf("pr.yml job core lacks %q", want)
 		}
 	}
-	if strings.Count(body, "if:") != 1 || strings.Contains(body, "continue-on-error") {
+	if strings.Count(body, jobCondition) != 1 || strings.Contains(body, allowsFailure) {
 		t.Error("pr.yml job core must have its job condition only and allow no failure")
 	}
 	if !strings.Contains(pr, "core: ${{ steps.scope.outputs.core }}") {
@@ -447,7 +484,8 @@ func TestPRFuzzsOnlyChangedPackages(t *testing.T) {
 func TestGateTestsRunOnTagAndNightly(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{buildWorkflow, nightlyWorkflow} {
-		if !strings.Contains(jobBody(readWorkflow(t, name), "gate-tests"), "task test-pkg PKG='./internal/arch/... ./quality ./cmd/fuguegate ./tools/...'") {
+		line := "\n      - run: go tool task test-pkg PKG='./internal/arch/... ./quality ./cmd/fuguegate ./tools/...' -- -timeout 20m\n"
+		if !strings.Contains(jobBody(readWorkflow(t, name), "gate-tests")+"\n", line) {
 			t.Errorf("%s does not run the gate tests", name)
 		}
 	}

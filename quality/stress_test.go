@@ -20,8 +20,8 @@ func readRepoFile(t *testing.T, name string) string {
 // when any run failed (FUG-691).
 func TestNightlyRepeatsTheCoreTests(t *testing.T) {
 	t.Parallel()
-	body := jobBody(readWorkflow(t, nightlyWorkflow), "repeat-tests")
-	for _, want := range []string{"repeat-tests (ubuntu-latest)", "seq 1 20", "task core:test || { failed=1;", "exit $failed"} {
+	body := jobBody(readWorkflow(t, nightlyWorkflow), "repeat-tests") + "\n"
+	for _, want := range []string{"repeat-tests (ubuntu-latest)", "seq 1 20", "task core:test || { failed=1;", "\n          exit $failed\n"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("nightly.yml repeat-tests lacks %q", want)
 		}

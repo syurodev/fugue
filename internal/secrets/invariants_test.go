@@ -110,7 +110,7 @@ func mixedText(size int) string {
 
 // TestFindOneMiBMasksEverything keeps the correctness of a large scan. The
 // linear-time and allocation budgets are performance assertions and live in
-// internal/perf (nightly).
+// internal/perf (`task perf`).
 func TestFindOneMiBMasksEverything(t *testing.T) {
 	t.Parallel()
 	d := New([]KnownValue{{Value: redact.NewSecret("abcd1234"), Kind: KindVault}}, Options{})
