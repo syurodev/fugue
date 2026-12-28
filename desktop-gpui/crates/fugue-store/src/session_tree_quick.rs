@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use fugue_hostlink::{RowState, TreeNode};
+use fugue_hostlink::{Recency, RowState, TreeNode};
 
 use crate::session_tree_model::{workspace_key, TreeState};
 
@@ -27,8 +27,9 @@ pub struct QuickEntry {
     pub state: Option<RowState>,
     /// The host's second line (the age alone for an idle session); empty for a workspace.
     pub status_line: String,
-    /// Sessions the workspace holds, the ones behind "Show more" included, for a workspace entry; 0 for a session.
-    pub sessions: usize,
+    /// Sessions the workspace holds, the ones behind "Show more" included, for a workspace entry. `None` for a
+    /// session, and under an activity filter, whose list counts only what it lets through.
+    pub sessions: Option<usize>,
     /// The host found this session for the text of Quick Open: it is listed even if the palette's matcher, which reads
     /// less of a row, does not know it.
     pub found: bool,
@@ -64,7 +65,7 @@ impl TreeState {
                     workspace: String::new(),
                     state: None,
                     status_line: String::new(),
-                    sessions: held,
+                    sessions: (ws.shown.0.recency == Recency::All).then_some(held),
                     found: false,
                 });
             }
@@ -107,7 +108,7 @@ fn session_entry(workspace: &str, row: &fugue_hostlink::TreeRow) -> QuickEntry {
         workspace: workspace.to_owned(),
         state: Some(row.state),
         status_line: row.status_line.clone(),
-        sessions: 0,
+        sessions: None,
         found: false,
     }
 }

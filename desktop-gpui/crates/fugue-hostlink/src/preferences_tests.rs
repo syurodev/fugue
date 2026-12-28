@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::pb::host::ErrorDetail;
+use crate::sidebar_view::{Recency, SessionOrder, SidebarView};
 use crate::HostError;
 
 fn written(prefs: &Preferences, mode: ThemeMode) -> Value {
@@ -160,4 +161,17 @@ fn a_scale_write_keeps_the_theme_and_unknown_keys_and_stores_the_short_number() 
     assert_eq!((saved.revision, saved.theme_mode, saved.ui_scale), (8, ThemeMode::Dark, 1.1));
     let doc: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(doc["future_key"], serde_json::json!([1]));
+}
+
+#[test]
+fn the_sidebars_view_is_two_added_keys_and_unknown_words_are_the_defaults() {
+    let prefs = Preferences::decode(3, br#"{"schema_version":1,"theme_mode":"dark","sidebar_sort":"group","future_key":1}"#);
+    assert_eq!(prefs.sidebar_view, SidebarView::default());
+    let view = SidebarView { order: SessionOrder::Name, recency: Recency::Week };
+    let bytes = prefs.with_change(PreferenceChange::SidebarView(view)).unwrap();
+    let doc: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!((&doc["sidebar_sort"], &doc["sidebar_activity"]), (&Value::from("name"), &Value::from("7d")));
+    assert_eq!(doc["future_key"], 1);
+    let back = Preferences::decode(4, &bytes);
+    assert_eq!((back.sidebar_view, back.theme_mode), (view, ThemeMode::Dark));
 }

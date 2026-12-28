@@ -581,6 +581,7 @@ func unpaged(tree *vendorsv1.ListSessionTreeResponse) *vendorsv1.ListSessionTree
 		return tree
 	}
 	out.Remaining, out.ShownFloor, out.RowsAbove, out.NewSessionBlocked = 0, "", 0, ""
+	out.StartSessionId, out.StartAtWork = "", false
 	for _, node := range out.GetOpen() {
 		if row := node.GetSession(); row.GetRowState() == vendorsv1.SessionRowState_SESSION_ROW_STATE_READY {
 			row.StatusLine, row.StatusDetail = "", ""

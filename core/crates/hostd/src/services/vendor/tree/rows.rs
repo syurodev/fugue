@@ -35,13 +35,15 @@ pub(super) struct Row {
     pub(super) status: Status,
     /// Closed by a failure of the vendor or the actor within [`FAILURE_HELD`].
     pub(super) failed_lately: bool,
-    /// The place of the row in the order, as [`cursor`] writes it.
+    /// The place of the row in the order, as [`cursor`] writes it; another order rewrites it.
     pub(super) cursor: String,
+    /// When the session was last active.
+    pub(super) active: Option<jiff::Timestamp>,
 }
 
 /// A session's place among all sessions as a string that sorts the same way, the older the less: the
 /// time of its creation in a fixed width, then its id. A session with no usable time is the oldest.
-fn cursor(created: Option<jiff::Timestamp>, session_id: &str) -> String {
+pub(super) fn cursor(created: Option<jiff::Timestamp>, session_id: &str) -> String {
     // One above the nanoseconds since 1970, so that no time is less than every time.
     let at = created.map_or(0, |at| u128::try_from(at.as_nanosecond()).unwrap_or_default() + 1);
     format!("{at:039}/{session_id}")
@@ -178,7 +180,7 @@ fn row(view: View, pending: u32, now: jiff::Timestamp, cursor: String) -> Row {
         worktree_path: view.worktree_path,
         ..Default::default()
     };
-    Row { wire, status, failed_lately, cursor }
+    Row { wire, status, failed_lately, cursor, active: updated }
 }
 
 /// Puts on the row what stands for the pull requests its session created (FUG-685).

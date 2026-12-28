@@ -89,8 +89,10 @@ impl AppFrame {
             .border_color(border)
             .child(div().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(fg).child("Workspaces"))
             .child(
-                icon_button("new-workspace", ButtonKind::Ghost, Lucide::Plus, "New workspace", ControlSize::Compact, cx, no_click)
-                    .disabled(true),
+                h_flex().gap_1().child(self.view_menu(cx)).child(
+                    icon_button("new-workspace", ButtonKind::Ghost, Lucide::Plus, "New workspace", ControlSize::Compact, cx, no_click)
+                        .disabled(true),
+                ),
             );
 
         // The filter takes what is left; New session is a square of its height beside it.

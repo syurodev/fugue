@@ -3,7 +3,7 @@
 //! plain test. The client shows what the host stored and never guesses: a document it cannot be sure of is
 //! read-only, a failed read blocks writes, and a write always names the revision it was made on.
 
-use fugue_hostlink::{PreferenceChange, Preferences, PreferencesGuard as Guard, RpcFailure, ThemeMode, PREFERENCES_CONFLICT};
+use fugue_hostlink::{PreferenceChange, Preferences, PreferencesGuard as Guard, RpcFailure, SidebarView, ThemeMode, PREFERENCES_CONFLICT};
 
 use crate::settings_errors::preferences_words;
 
@@ -18,6 +18,8 @@ pub struct PreferencesState {
     /// A text size the user chose that the host does not hold yet. It is on screen already: zooming never waits
     /// for a write, and works when the document cannot be written.
     wanted_scale: Option<f32>,
+    /// The same for the sidebar's view (FUG-693).
+    wanted_view: Option<SidebarView>,
     pub failure: Option<String>,
     load_seq: u64,
 }
@@ -35,6 +37,11 @@ impl PreferencesState {
     /// or a document this client cannot trust), which leaves the size on screen alone.
     pub fn ui_scale(&self) -> Option<f32> {
         self.wanted_scale.or_else(|| self.loaded.as_ref().filter(|p| p.guard == Guard::Writable).map(|p| p.ui_scale))
+    }
+
+    /// The sidebar's view: the user's latest choice, else the stored one. `None` as for `ui_scale`.
+    pub fn sidebar_view(&self) -> Option<SidebarView> {
+        self.wanted_view.or_else(|| self.loaded.as_ref().filter(|p| p.guard == Guard::Writable).map(|p| p.sidebar_view))
     }
 
     /// The stored document is from a newer client: shown as defaults, left unchanged.
@@ -96,6 +103,24 @@ impl PreferencesState {
         self.claim(change).map(|base| (base, change))
     }
 
+    pub fn want_view(&mut self, view: SidebarView) {
+        self.wanted_view = Some(view);
+    }
+
+    /// As `begin_scale_save`, for the sidebar's view.
+    pub fn begin_view_save(&mut self) -> Option<(Preferences, PreferenceChange)> {
+        let wanted = self.wanted_view?;
+        if !self.can_write() {
+            return None;
+        }
+        if self.loaded.as_ref().is_some_and(|p| p.sidebar_view == wanted) {
+            self.wanted_view = None;
+            return None;
+        }
+        let change = PreferenceChange::SidebarView(wanted);
+        self.claim(change).map(|base| (base, change))
+    }
+
     fn claim(&mut self, change: PreferenceChange) -> Option<Preferences> {
         let base = self.loaded.clone()?;
         self.saving = Some((base.clone(), change));
@@ -122,6 +147,9 @@ impl PreferencesState {
                 self.loaded = base.saved(change, revision).or(Some(base));
                 if self.loaded.as_ref().is_some_and(|p| Some(p.ui_scale) == self.wanted_scale) {
                     self.wanted_scale = None;
+                }
+                if self.loaded.as_ref().is_some_and(|p| Some(p.sidebar_view) == self.wanted_view) {
+                    self.wanted_view = None;
                 }
                 true
             }

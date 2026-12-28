@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use fugue_hostlink::{RpcFailure, SessionTree, TreeRequest, Workspace};
+use fugue_hostlink::{RpcFailure, SessionTree, SidebarView, TreeRequest, Workspace};
 
 use crate::session_tree_rows::Row;
 
@@ -49,11 +49,15 @@ pub struct WorkspaceTree {
     pub(crate) seq: u64,
     /// The newest answer was a failure: the tree on screen may be out of date.
     pub stale: bool,
+    /// The view and the filter `tree` was asked under.
+    pub(crate) shown: (SidebarView, String),
+    /// What the host answered last, while `tree` keeps the order it had (`session_tree_view_state.rs`).
+    pub(crate) latest: Option<SessionTree>,
 }
 
 impl WorkspaceTree {
     fn new(id: String, name: String) -> Self {
-        Self { id, name, tree: None, seq: 0, stale: false }
+        Self { id, name, tree: None, seq: 0, stale: false, shown: Default::default(), latest: None }
     }
 }
 
@@ -102,6 +106,13 @@ pub struct TreeState {
     rows_cache: RefCell<Option<(u64, Rc<Vec<Row>>)>>,
     /// The demo has no host: the filter is applied here and nothing is read.
     pub(crate) offline: bool,
+    /// The order and the activity filter of every list, and who holds the order still (`session_tree_view_state.rs`).
+    pub(crate) view: SidebarView,
+    /// Moves with the view and the filter: an answer asked before is of another list.
+    pub(crate) asked: u64,
+    pub(crate) holders: HashSet<(u64, bool)>,
+    /// What the demo holds, before any view.
+    pub(crate) demo_trees: HashMap<String, SessionTree>,
 }
 
 /// The key a workspace's row (and its fold) is known by.
@@ -186,7 +197,7 @@ impl TreeState {
 
     /// One read answered (applied or dropped). When it was the last and a signal came meanwhile, the next round
     /// waits `SETTLE`: `take_settle` says so, and `settled` starts it.
-    fn finish_one(&mut self) {
+    pub(crate) fn finish_one(&mut self) {
         self.pending = self.pending.saturating_sub(1);
         if self.pending == 0 && self.dirty && !self.settling {
             self.settling = true;
@@ -265,6 +276,9 @@ impl TreeState {
             pinned: self.pinned_with(&reach.held),
             shown_rows: reach.more,
             shown_floor: reach.floor,
+            view: self.view,
+            asked: self.asked,
+            day_start_ms: crate::session_tree_view_state::day_start_ms(crate::clock::Clock::system()),
         }
     }
 
@@ -310,42 +324,6 @@ impl TreeState {
         out
     }
 
-    /// One workspace's tree answered. Dropped when it is not newer than what is applied for that workspace; read
-    /// again when it was asked before the list grew (`session_tree_reach.rs`).
-    pub fn on_tree(&mut self, seq: u64, workspace_id: &str, result: Result<SessionTree, RpcFailure>) -> Vec<Read> {
-        let mut out = Vec::new();
-        if self.workspaces.iter().any(|w| w.id == workspace_id && seq > w.seq) {
-            let short = matches!(&result, Ok(tree) if !self.reached(workspace_id, tree));
-            if let Some(ws) = self.workspaces.iter_mut().find(|w| w.id == workspace_id) {
-                ws.seq = seq;
-                // A failed read leaves the last tree on screen, marked stale; the next signal reads again.
-                match result {
-                    Ok(_) if short => {}
-                    Ok(tree) => {
-                        ws.stale = false;
-                        let live = live_keys(workspace_id, &tree);
-                        ws.tree = Some(tree);
-                        let prefix = format!("{workspace_id}/");
-                        // A fold of a node the host no longer lists is forgotten, so the set cannot grow without bound.
-                        self.collapsed.retain(|k| !k.starts_with(&prefix) || live.contains(k));
-                    }
-                    Err(_) => {
-                        ws.stale = true;
-                        // The rows "Show more" asked for did not come: a much later read must not move the cursor.
-                        self.follow.take_if(|follow| follow.workspace_id == workspace_id);
-                    }
-                }
-            }
-            if short {
-                self.read_workspace(workspace_id, &mut out);
-            }
-            self.touch();
-            self.follow_more();
-        }
-        self.finish_one();
-        out
-    }
-
     /// The filter text changed. A change is a signal, so typing coalesces into the round already running.
     pub fn set_query(&mut self, text: &str) -> Vec<Read> {
         let text = text.trim();
@@ -353,6 +331,7 @@ impl TreeState {
             return Vec::new();
         }
         self.query = text.to_owned();
+        self.asked += 1;
         self.follow = None;
         self.touch();
         // A filter changes what each tree holds, not which workspaces exist.
@@ -372,7 +351,7 @@ impl TreeState {
 }
 
 /// The fold keys of every node of a tree (the same keys `rows` builds), and its workspace's own.
-fn live_keys(workspace_id: &str, tree: &SessionTree) -> HashSet<String> {
+pub(crate) fn live_keys(workspace_id: &str, tree: &SessionTree) -> HashSet<String> {
     fn walk(prefix: &str, node: &fugue_hostlink::TreeNode, out: &mut HashSet<String>) {
         out.insert(format!("{prefix}/{}", node.key));
         node.children.iter().for_each(|c| walk(prefix, c, out));

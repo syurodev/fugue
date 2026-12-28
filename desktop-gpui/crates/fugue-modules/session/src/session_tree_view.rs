@@ -14,8 +14,8 @@ use std::time::Duration;
 use fugue_store::{LinkState, Nav, Row, RowKind, SessionStore, TreeArrivals, WindowState, ENTER_MS, LOADING_NOTE};
 use gpui::prelude::*;
 use gpui::{
-    div, list, size, App, Bounds, ClickEvent, Context, Entity, FocusHandle, KeyDownEvent, ListAlignment, ListState, MouseDownEvent, Pixels,
-    SharedString, Window,
+    div, list, size, App, Bounds, ClickEvent, Context, Entity, FocusHandle, HoverListenerMode, KeyDownEvent, ListAlignment, ListState,
+    MouseDownEvent, Pixels, SharedString, Window,
 };
 use gpui_component::v_flex;
 
@@ -57,7 +57,7 @@ use sync::{diff_row_keys, row_keys_match, ListSync};
 mod cards;
 
 pub struct SessionTreeView {
-    store: Entity<SessionStore>,
+    pub(crate) store: Entity<SessionStore>,
     /// The window this tree is in: the row it lights, its draft, and where an opened session goes.
     window: Entity<WindowState>,
     focus: FocusHandle,
@@ -104,6 +104,7 @@ impl SessionTreeView {
         })
         .detach();
         let focus = cx.focus_handle().tab_stop(true);
+        Self::watch_hold(&store, &focus, os_window, cx);
         let card = cx.new(|cx| TeamCard::rows(store.clone(), window.clone(), focus.clone(), os_window, cx));
         let key = window.read(cx).key();
         let pulls = cx.new(|cx| PullCard::new(store.clone(), key, card.clone(), focus.clone(), os_window, cx));
@@ -163,6 +164,7 @@ impl SessionTreeView {
         if keystroke.modifiers.modified() || !self.focus.is_focused(window) {
             return;
         }
+        self.hold(true, true, cx);
         if keystroke.key == "space" {
             self.open_pull_card(window, cx);
             cx.stop_propagation();
@@ -217,6 +219,8 @@ impl SessionTreeView {
 
     /// Takes the card down, for a sidebar that is being hidden.
     pub fn dismiss_card(&mut self, cx: &mut Context<Self>) {
+        // Put away with the sidebar, the tree hears of no pointer leaving it.
+        self.hold(false, false, cx);
         self.pulls.update(cx, |card, cx| card.dismiss(cx));
         self.card.update(cx, |card, cx| card.dismiss(cx));
     }
@@ -367,6 +371,10 @@ impl Render for SessionTreeView {
         // The card stands outside the tree's key context, so that its keys are not the tree's.
         let tree = v_flex()
             .id("sidebar-tree")
+            .on_hover(cx.listener(|this, over: &bool, _, cx| this.hold(false, *over, cx)))
+            // A key pressed anywhere does not take a resting pointer off the list.
+            .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
+            .on_mouse_move(cx.listener(|this, _, _, cx| this.hold(false, true, cx)))
             .key_context("SessionTree")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.on_key(event, window, cx)))

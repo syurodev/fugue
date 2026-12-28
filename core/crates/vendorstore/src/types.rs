@@ -69,6 +69,8 @@ pub struct Event {
     /// On an item update: the item takes the place of this event in the session, under `item.turn_id`. Only for a
     /// message that waited for the vendor.
     pub moves: bool,
+    /// No person and no vendor caused the event: it leaves `updated_at`, the session's last activity.
+    pub quiet: bool,
     pub payload: Option<Secret<Vec<u8>>>,
 }
 

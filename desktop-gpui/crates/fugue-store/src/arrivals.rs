@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use crate::row_motion::{Fade, RowEnter};
 use crate::session_tree_model::TreeState;
 use crate::transcript::now_ms;
-use fugue_hostlink::TreeNode;
+use fugue_hostlink::{SidebarView, TreeNode};
 
 /// The most identities remembered. Past it the list is taken as it stands and nothing of that change fades.
 pub const MAX_KNOWN: usize = 8192;
@@ -64,7 +64,7 @@ pub struct TreeArrivals {
     arrivals: Arrivals,
     rev: Option<u64>,
     /// Workspaces whose sessions have been listed once, with how many each hid and the ids it listed.
-    loaded: HashMap<String, (u32, HashSet<String>)>,
+    loaded: HashMap<String, (u32, HashSet<String>, SidebarView)>,
     filtered: bool,
 }
 
@@ -94,8 +94,10 @@ impl TreeArrivals {
             // out: then only what stands above all that was listed is.
             let new = match self.loaded.get(&ws.id) {
                 None => 0,
-                Some((hidden, _)) if *hidden <= listing.remaining => listing.open.len(),
-                Some((_, listed)) => listing.open.iter().position(|node| any_of(node, listed)).unwrap_or(0),
+                // Another view brings rows that were there all along.
+                Some((.., view)) if *view != ws.shown.0 => 0,
+                Some((hidden, ..)) if *hidden <= listing.remaining => listing.open.len(),
+                Some((_, listed, _)) => listing.open.iter().position(|node| any_of(node, listed)).unwrap_or(0),
             };
             let mut listed = HashSet::new();
             for (at, node) in listing.open.iter().enumerate() {
@@ -106,7 +108,7 @@ impl TreeArrivals {
                 closed.append(&mut done);
                 if at < new { &mut fresh } else { &mut quiet }.append(&mut open);
             }
-            loaded.insert(ws.id.clone(), (listing.remaining, listed));
+            loaded.insert(ws.id.clone(), (listing.remaining, listed, ws.shown.0));
         }
         if hush {
             quiet.append(&mut fresh);

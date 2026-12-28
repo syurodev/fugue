@@ -33,9 +33,20 @@ const (
 
 func accountSessionCases() []contractCase {
 	return []contractCase{
-		{name: "a session of an extra account", hostConfig: extraAccountsConfig, seed: seedExtraAccount, run: runExtraAccount, stored: goView},
+		{name: "a session of an extra account", hostConfig: extraAccountsConfig, seed: seedExtraAccount, run: runExtraAccount, stored: goView, gaps: extraAccountGaps()},
 		{name: "an account that was not opted into", hostConfig: extraAccountsNotAccepted, seed: seedVendor, run: runNotOptedIn},
 	}
+}
+
+// The start of fugue-hostd is no activity of a session (docs/ports.md, FUG-693): the session the
+// case seeded keeps its time, where the Go host gives it the time of its start.
+func extraAccountGaps() []contractGap {
+	listed := func(updatedAt string) string {
+		return `{"sequence":"2","sessions":[{"createdAt":"2026-12-25T08:00:00.12Z","resumable":true,"rootName":"repo",` +
+			`"sessionId":"contract-work","state":"detached","updatedAt":"` + updatedAt + `",` +
+			`"vendor":"VENDOR_CLAUDE","workspaceId":"contract-ws-1"}]}`
+	}
+	return []contractGap{{step: "list", field: "message", goWant: listed("<observed>"), rustWant: listed("2026-12-25T08:00:00.12Z")}}
 }
 
 // noteVendorHome appends the config directory the vendor was started with.

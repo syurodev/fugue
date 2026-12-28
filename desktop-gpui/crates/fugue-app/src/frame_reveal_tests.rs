@@ -289,3 +289,16 @@ fn each_window_fades_for_the_gate_it_drew(cx: &mut TestAppContext) {
     assert_eq!(frames(second), 0, "a window that drew no gate faded");
     assert!(frames(first) > 0, "the window that drew the gate did not fade");
 }
+
+/// No leave event comes for a sidebar the gate replaces, so the gate ends what the pointer held.
+#[gpui::test]
+fn a_lock_lets_go_of_the_sidebars_order(cx: &mut TestAppContext) {
+    let (store, frame, cx) = locked(cx);
+    vault(&store, "unlocked", cx);
+    let id = frame.read_with(cx, |frame, _| frame.tree.entity_id().as_u64());
+    store.update(cx, |store, cx| store.tree_hold((id, false), true, cx));
+    cx.run_until_parked();
+    assert_eq!(store.read_with(cx, |store, _| store.tree().holders()), 1);
+    vault(&store, "locked", cx);
+    assert_eq!(store.read_with(cx, |store, _| store.tree().holders()), 0);
+}

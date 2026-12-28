@@ -145,6 +145,7 @@ fn event(input: EventInput) -> Result<Event, Error> {
         stop_proof: input.stop_proof,
         item,
         moves: false,
+        quiet: false,
         payload: secret(input.payload)?,
     })
 }

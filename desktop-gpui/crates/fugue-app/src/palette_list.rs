@@ -99,7 +99,7 @@ pub(crate) fn quick_listing(gated: bool, entries: impl FnOnce() -> Vec<QuickEntr
             let entry = &all[hit.index];
             let (pick, detail) = match &entry.target {
                 QuickTarget::Session(id) => (Pick::Session(id.clone()), entry.workspace.clone()),
-                QuickTarget::Workspace(id) => (Pick::Workspace(id.clone()), sessions_label(entry.sessions)),
+                QuickTarget::Workspace(id) => (Pick::Workspace(id.clone()), entry.sessions.map(sessions_label).unwrap_or_default()),
             };
             Row {
                 pick,

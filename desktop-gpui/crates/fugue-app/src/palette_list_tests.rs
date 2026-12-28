@@ -24,7 +24,7 @@ fn session(id: &str, title: &str, workspace: &str) -> QuickEntry {
         workspace: workspace.into(),
         state: Some(RowState::Ready),
         status_line: "ready \u{b7} 2h".into(),
-        sessions: 0,
+        sessions: None,
         found: false,
     }
 }
@@ -36,7 +36,7 @@ fn workspace(id: &str, name: &str, sessions: usize) -> QuickEntry {
         workspace: String::new(),
         state: None,
         status_line: String::new(),
-        sessions,
+        sessions: Some(sessions),
         found: false,
     }
 }
