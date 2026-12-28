@@ -22,6 +22,7 @@ mod decided;
 mod deliver;
 mod dirs;
 mod drain;
+mod fail;
 mod failure;
 mod finish;
 mod group;

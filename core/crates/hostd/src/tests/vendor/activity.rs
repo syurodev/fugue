@@ -1,5 +1,6 @@
 //! What moves the time of a session's last activity, and what of the host's own does not.
 
+use super::faults::run_sql;
 use super::send_now::end_of;
 use super::*;
 
@@ -46,5 +47,22 @@ async fn a_turn_the_stop_of_the_host_cuts_off_is_activity() {
     host.service.close(Duration::from_secs(10)).await;
     let closed = host.journal(&session).await.into_iter().find(of("VendorSessionClosed")).unwrap();
     assert_eq!(host.transcripts.records().snapshot(&session).await.unwrap().updated_at, closed.recorded_at);
+    host.stop().await;
+}
+
+/// A close that the stop of the host could not write is a failure of the session, and dates it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failure_inside_the_stop_of_the_host_is_activity() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    let before = host.transcripts.records().snapshot(&session).await.unwrap().updated_at;
+    // Only the close of the host's stop cannot be written; what says the failure can.
+    let trigger = "CREATE TEMP TRIGGER unclosable BEFORE UPDATE OF close_reason ON vendor_sessions
+                   WHEN NEW.close_reason='host_stop' BEGIN SELECT RAISE(ABORT, 'arranged'); END";
+    run_sql(&host, trigger.to_owned()).await;
+    host.service.close(Duration::from_secs(10)).await;
+    let stored = host.transcripts.records().snapshot(&session).await.unwrap();
+    assert_eq!(stored.close_reason, "actor_failure");
+    assert!(stored.updated_at > before);
     host.stop().await;
 }
