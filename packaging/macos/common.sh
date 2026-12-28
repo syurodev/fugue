@@ -8,3 +8,13 @@ macos_min=12.0
 bundle_version() {
     echo "${1%%-*}"
 }
+
+# system_libraries_only <output of otool -L>: every library is one macOS holds.
+system_libraries_only() {
+    local others
+    others=$(sed -n 's/^[[:space:]]\{1,\}\(.*\) (.*/\1/p' <<<"$1" | grep -vE '^(/usr/lib/|/System/)' || true)
+    [ -z "$others" ] || {
+        echo "not a library of macOS: $others" >&2
+        return 1
+    }
+}

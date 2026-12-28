@@ -83,9 +83,29 @@ pub struct HostState {
     drain_start: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
+/// The build's version: a package build sets it, as for the bridge (FUG-694).
+const BUILD_VERSION: &str = match option_env!("FUGUE_BUILD_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
+const RUST: &[u8] = b"rust-";
+
+/// `rust-` and the build's version, joined at compile time: `concat!` takes no constant.
+const RUST_VERSION: [u8; RUST.len() + BUILD_VERSION.len()] = {
+    let mut joined = [0; RUST.len() + BUILD_VERSION.len()];
+    let (prefix, version) = joined.split_at_mut(RUST.len());
+    prefix.copy_from_slice(RUST);
+    version.copy_from_slice(BUILD_VERSION.as_bytes());
+    joined
+};
+
 /// What this host says it is (Hello, the status, `host.json`, `--version`). It names the Rust host,
 /// so that Settings tells it from a Go one; no client compares it.
-pub(crate) const HOST_VERSION: &str = concat!("rust-", env!("CARGO_PKG_VERSION"));
+pub(crate) const HOST_VERSION: &str = match std::str::from_utf8(&RUST_VERSION) {
+    Ok(version) => version,
+    Err(_) => "rust",
+};
 
 impl HostState {
     /// Initializes host state for a new daemon incarnation.

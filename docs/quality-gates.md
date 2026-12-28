@@ -247,10 +247,10 @@ and title edits, so applying a label reruns only those two. A `changes` job
   and the nightly (`nightly.yml` `test-macos`) build and test `core/` on macOS; the owner also tests
   on a Mac. The job `test (macos-latest)` stays in `pr.yml` on ubuntu because the required check of
   that name must still report on a PR;
-- **Release tag (FUG-691).** `build.yml` runs `task core:test` on ubuntu, `core:build` and
-  `core:test` on macOS, and the gate tests; `gpui.yml` runs the client's gates on the same tag. The
-  pinned toolchain is installed in a step of its own before cargo runs (FUG-679). A red tag build is
-  not a release;
+- **Release tag (FUG-691, FUG-694).** `build.yml` runs `task core:test` on ubuntu, the gate
+  tests and, by calling `gpui.yml`, the client's gates; its one macOS job builds, checks and starts
+  the macOS packages and then runs `core:build` and `core:test` on the same runner. The pinned
+  toolchain is installed before cargo runs (FUG-679). A red tag build is not a release;
 - the `desktop/` project (the Electron client, ADR 0003) is frozen (FUG-407, 2026-12-18) and has no
   CI job: `desktop.yml` (typecheck, Biome, Vitest, build, the macOS platform tests, the Playwright
   `e2e` job and the `bun audit` job) is deleted, `fuguegate changes` no longer prints `desktop=`,
@@ -316,7 +316,8 @@ and no force push.
 ## 10. Changing a gate
 
 Gate-defining files: `.golangci.yml`, `tools/fuguevet/**`, `internal/arch/**`, `quality/**`,
-`docs/quality-gates.md`, `docs/dependencies.md`, `.github/workflows/**`, `Taskfile.yml`,
+`docs/quality-gates.md`, `docs/dependencies.md`, `.github/workflows/**`, `packaging/**` (what a
+release is built, checked and published with), `Taskfile.yml`,
 `desktop-gpui/rustfmt.toml`, `desktop-gpui/clippy.toml`, `desktop-gpui/rust-toolchain.toml`,
 `desktop-gpui/.cargo/config.toml` and `.cargo/config.toml`.
 
@@ -380,6 +381,8 @@ The guard also covers the other names the Rust tools read for the same settings:
 | 2026-12-28 | FUG-691, **loosening**: no workflow runs the Go suite of the frozen Go core. `pr.yml`: the switched-off test shards, `test` and `coverage` go (`test` and `coverage` only report under their names) with `quality/test-group.sh`. `build.yml`: `test` and `test-macos` run `core:test` (macOS builds first), `coverage`, `stress` and `stress-macos` go, new `gate-tests`. `main.yml` (stress of changed Go tests) is deleted. `nightly.yml`: `fuzz-long`, `mutation-full`, `perf`, `probes`, `drill`, `windows-build` and the Go `test-macos` shards go; `repeat-tests` repeats `core:test`; new `test-macos` (`core/`) and `gate-tests`. `cache.yml` warms ubuntu only. The tasks stay for running by hand and for `release.yml`, which is unchanged. No way back to the Go host is kept | The Go core is frozen and will be deleted after the ports; its tests and the comparison with it cost CI time and guard nothing that changes | user (2026-12-28) |
 | 2026-12-28 | FUG-691, **tightening**: `core` becomes a required status check of `main` (ruleset); `TestCoreJobRunsTheRustCoreGates` demands the job, its fail-safe condition and its format, clippy and test steps; the gates demand that `build.yml` runs on every version tag and that no job of `build.yml` or `nightly.yml` is conditional or may fail. `task nightly-test`, `task coverage-merge` and the `flaky` and `covermerge` subcommands of `fuguegate`, which nothing ran any more, are removed | With the Go suite gone, the Rust core must not be mergeable around its own tests | user (chat request; `gate-change-approved` on this PR) |
 | 2026-12-28 | FUG-691, **tightening**: the required job `test (ubuntu-latest)` runs the tests of `quality/`, `cmd/fuguegate` and `tools/` on every pull request (`TestPRRunsTheGateTests`); the workflow gates demand whole `run:` lines | The gate tests ran on no pull request, so a loosened workflow would have shown only at a tag | user (chat request; `gate-change-approved` on this PR) |
+| 2026-12-29 | FUG-694: `quality/ci_test.go` allows one job condition in `build.yml`, that of the `release` job | That job alone may write, and runs for a pushed tag only; `TestOnlyTheReleaseJobWritesAndItNeedsEveryOtherJob` pins its text and that it needs every other job | user (label on the FUG-694 PR) |
+| 2026-12-29 | FUG-694: a tag runs the client's gates by `build.yml` calling `gpui.yml`, not by a tag trigger of its own; the two macOS jobs of `build.yml` are one; `packaging/**` is a gate file | The release waits for every test; GitHub often has no free macOS runner | user (label on the FUG-694 PR) |
 
 ### Known flaky tests
 

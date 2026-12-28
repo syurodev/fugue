@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # smoke.sh tar|deb <package>: starts the packaged app once on empty data, as a
 # launcher does (no variable of Fugue, a bare PATH), under Xvfb: the window, the
-# host, the accepted client, a clean end. `deb` installs the package first and
-# removes it after, with sudo: only for a machine that may be changed (CI).
+# host, the accepted client, a clean end, and the bridge. `deb` installs the
+# package first and removes it after, with sudo: for a throwaway machine (CI)
+# only.
 # Needs Xvfb, xwininfo and a Vulkan driver (mesa-vulkan-drivers). It signals
 # only the processes it started. Pixels are not looked at: with software Vulkan
 # on 22.04 the window is black.
@@ -18,6 +19,7 @@ die() {
 kind=$1
 package=$(readlink -f "$2")
 [ -f "$package" ] || die "no package $2"
+[ "$kind" != deb ] || [ "${CI:-}" = true ] || die "deb installs and removes a package with sudo: CI only"
 for tool in Xvfb xwininfo; do
     command -v "$tool" >/dev/null || die "$tool is not installed"
 done
@@ -30,7 +32,7 @@ mkdir -m 700 "$home" "$work/run"
 mkdir "$marker"
 # A launcher's PATH lacks what the login shell adds; the app must ask the shell.
 echo "PATH=\"$marker:\$PATH\"" >"$home/.profile"
-client='' host='' xvfb=''
+client='' host='' xvfb='' dir='' installed_here=''
 
 alive() {
     [ -n "$1" ] && kill -0 "$1" 2>/dev/null
@@ -45,10 +47,20 @@ cleanup() {
         # The app refuses a host under a directory that others may write to.
         echo "--- directories of the host" && ls -ld / /opt "${dir:-/opt/Fugue}" 2>/dev/null || true
     fi
+    # A host may run although its window never came: host.json of this run's
+    # own home names it.
+    if [ -z "$host" ] && [ -s "$data/host.json" ]; then
+        local named
+        named=$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$data/host.json")
+        if [ -n "$named" ] && [ "$(readlink "/proc/$named/exe" 2>/dev/null)" = "$dir/fugue-hostd" ]; then
+            host=$named
+        fi
+    fi
     local pid
     for pid in "$client" "$host" "$xvfb"; do
         if alive "$pid"; then kill -KILL "$pid" 2>/dev/null || true; fi
     done
+    if [ -n "$installed_here" ]; then sudo apt-get remove -y fugue-desktop >/dev/null || true; fi
     rm -rf -- "$work"
     exit $status
 }
@@ -78,7 +90,8 @@ case $kind in
         [ ! -e /opt/Fugue ] || die "Fugue is installed already"
         # A GitHub runner leaves /opt writable by everybody, which no desktop
         # system does; the app rightly refuses to start a host under it.
-        if [ "${CI:-}" = true ]; then sudo chmod go-w /opt; fi
+        sudo chmod go-w /opt
+        installed_here=1
         sudo apt-get install -y --no-install-recommends "$package"
         dir=/opt/Fugue
         # What the application menu runs.
@@ -113,7 +126,9 @@ wait_for 60 "host.json" test -s "$data/host.json"
 host=$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$data/host.json")
 [ -n "$host" ] || die "host.json names no process"
 wait_for 60 "the accepted client" accepted
+sleep 10
 alive "$client" || die "the client ended"
+alive "$host" || die "the host ended"
 [ "$(readlink "/proc/$host/exe")" = "$dir/fugue-hostd" ] || die "the running host is not the packaged fugue-hostd"
 grep -qF -- "$marker" <<<"$(tr '\0' '\n' <"/proc/$host/environ" | grep '^PATH=')" ||
     die "the host did not get the PATH of the login shell"
@@ -127,9 +142,16 @@ grep -qs 'fugue-hostd stopped' "$data"/logs/host-*.log || die "the host did not 
 if grep -i 'panicked' "$work/client.log" "$data"/logs/host-*.log; then die "a program panicked"; fi
 echo "clean end: ok"
 
+# The bridge starts: without arguments it says how it is called and exits 2.
+status=0
+said=$(env -i "$dir/fugue-mcp-bridge" 2>&1) || status=$?
+[[ $status -eq 2 && $said == *"usage: fugue-mcp-bridge"* ]] || die "the bridge did not start: $status $said"
+echo "bridge: ok"
+
 if [ "$kind" = deb ]; then
     installed=$(dpkg -L fugue-desktop)
     sudo apt-get remove -y fugue-desktop
+    installed_here=''
     left=0
     while IFS= read -r path; do
         # Directories shared with other packages stay; Fugue's own must not.

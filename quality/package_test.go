@@ -14,11 +14,13 @@ const (
 	releaseOnly   = "    if: github.event_name == 'push' && github.ref_type == 'tag'\n"
 	releaseSHA    = "0123456789abcdef0123456789abcdef01234567"
 	releaseSuffix = "1.2.3-beta.4"
+	asDraft       = "--draft"
+	asPrerelease  = "--prerelease"
 )
 
 var (
-	jobHeader = regexp.MustCompile(`(?m)^  ([a-z][a-z0-9-]*):\n`)
-	needsLine = regexp.MustCompile(`(?m)^    needs: \[([a-z0-9, -]+)\]$`)
+	jobHeader = regexp.MustCompile(`(?m)^  ([A-Za-z_][A-Za-z0-9_-]*):\n`)
+	needsLine = regexp.MustCompile(`(?m)^    needs: \[([A-Za-z0-9_, -]+)\]$`)
 	writeKey  = regexp.MustCompile(`(?m)^\s*[a-z-]+:\s*write(-all)?\s*$`)
 	runKey    = regexp.MustCompile(`^(\s*)(?:- )?run:\s*(.*)$`)
 )
@@ -109,38 +111,53 @@ func TestPackageJobsCheckAndStartThePackages(t *testing.T) {
 	t.Parallel()
 	wf := readWorkflow(t, buildWorkflow)
 	for _, m := range usesLine.FindAllStringSubmatch(wf, -1) {
-		if !strings.HasPrefix(m[1], "actions/") {
+		if !strings.HasPrefix(m[1], "actions/") && m[1] != "./.github/workflows/"+gpuiWorkflow {
 			t.Errorf("build.yml uses %q: only actions of GitHub itself", m[1])
 		}
 	}
-	for job, steps := range map[string][]string{
+	// Whole lines: a step that is commented out or ends in `|| true` does not pass.
+	for job, lines := range map[string][]string{
 		"package-linux": {
-			"    runs-on: ubuntu-22.04\n",
-			`run: packaging/linux/build.sh "$VERSION" dist`,
-			`run: packaging/linux/check.sh "$VERSION" dist`,
-			`run: packaging/linux/smoke.sh tar "dist/Fugue-$VERSION-linux-x86_64.tar.gz"`,
-			`run: packaging/linux/smoke.sh deb "dist/fugue-desktop_${VERSION}_amd64.deb"`,
-			"actions/upload-artifact@",
+			"    runs-on: ubuntu-22.04",
+			`      - run: packaging/linux/build.sh "$VERSION" dist`,
+			`      - run: packaging/linux/check.sh "$VERSION" dist`,
+			`      - run: packaging/linux/smoke.sh tar "dist/Fugue-$VERSION-linux-x86_64.tar.gz"`,
+			`      - run: packaging/linux/smoke.sh deb "dist/fugue-desktop_${VERSION}_amd64.deb"`,
+			"          name: package-linux",
 		},
-		"package-macos": {
-			"    runs-on: macos-latest\n",
-			`run: packaging/macos/build.sh "$VERSION" dist`,
-			`run: packaging/macos/check.sh "$VERSION" dist`,
-			`run: packaging/macos/smoke.sh "dist/Fugue-$VERSION-arm64.dmg"`,
-			"actions/upload-artifact@",
+		jobPackageMacOS: {
+			"    runs-on: macos-latest",
+			`      - run: packaging/macos/build.sh "$VERSION" dist`,
+			`      - run: packaging/macos/check.sh "$VERSION" dist`,
+			`      - run: packaging/macos/smoke.sh "dist/Fugue-$VERSION-arm64.dmg"`,
+			"          name: package-macos",
+			"      - run: go tool task core:build",
+			"      - run: go tool task core:test",
 		},
 	} {
-		body := jobBody(wf, job)
+		body := "\n" + jobBody(wf, job) + "\n"
 		at := 0
-		for _, step := range steps {
-			i := strings.Index(body[at:], step)
+		for _, line := range lines {
+			i := strings.Index(body[at:], "\n"+line+"\n")
 			if i < 0 {
-				t.Errorf("build.yml job %q lacks %q, or has it out of order", job, step)
+				t.Errorf("build.yml job %q lacks the line %q, or has it out of order", job, line)
 				continue
 			}
-			at += i
+			at += i + 1
+		}
+		if strings.Contains(body, "/target\n") {
+			t.Errorf("build.yml job %q takes compiled output from a cache", job)
 		}
 	}
+	if strings.Count(wf, "runs-on: "+osMacOS) != 1 {
+		t.Error("build.yml has one macOS job")
+	}
+}
+
+// FUG-694: the programs are release builds of the lock file, and the macOS app
+// is signed ad hoc and verified.
+func TestPackageScriptsBuildAndSign(t *testing.T) {
+	t.Parallel()
 	common := readRepoFile(t, "packaging/common.sh")
 	for _, want := range []string{
 		"cargo build --release --locked --no-default-features -p fugue-app",
@@ -156,6 +173,28 @@ func TestPackageJobsCheckAndStartThePackages(t *testing.T) {
 	}
 	if !strings.Contains(readRepoFile(t, "packaging/macos/check.sh"), "codesign --verify --deep --strict") {
 		t.Error("packaging/macos/check.sh does not verify the signature")
+	}
+}
+
+// FUG-694: a release is built from a commit of main only.
+func TestPackagesAreBuiltFromACommitOfMain(t *testing.T) {
+	t.Parallel()
+	wf := readWorkflow(t, buildWorkflow)
+	body := jobBody(wf, "version") + "\n"
+	for _, want := range []string{
+		"          fetch-depth: 0\n",
+		"      - name: A tagged commit is on main\n        run: |\n" +
+			"          if [ \"$REF_TYPE\" = tag ] && ! git merge-base --is-ancestor \"$SHA\" origin/main; then\n" +
+			"            echo \"::error::the tagged commit is not on main\"\n            exit 1\n          fi\n",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("build.yml job version lacks %q", want)
+		}
+	}
+	for _, job := range []string{"package-linux", jobPackageMacOS} {
+		if !strings.Contains(jobBody(wf, job), "    needs: version\n") {
+			t.Errorf("build.yml job %q does not wait for the check of the commit", job)
+		}
 	}
 }
 
@@ -186,13 +225,16 @@ func TestPackageVersionRefusesOtherTags(t *testing.T) {
 
 // release runs packaging/release.sh over a directory of package files with a
 // `gh` that lists the releases of existing and records every other call.
-func release(t *testing.T, version, existing string, files ...string) (calls, out string, code int) {
+func release(t *testing.T, version, existing, tagged string, files ...string) (calls, out string, code int) {
 	t.Helper()
 	bin, assets := t.TempDir(), t.TempDir()
 	log, fake := filepath.Join(bin, "calls"), filepath.Join(bin, "gh.bash")
 	// A shell function in the place of the program: bash reads BASH_ENV first.
 	function := "gh() {\n" +
-		"  if [ \"$1\" = api ]; then [ \"$EXISTING\" != fail ] || return 1; echo \"$EXISTING\"; return 0; fi\n" +
+		"  case \"$*\" in\n" +
+		"    api*/commits/tags/*) echo \"$TAGGED\"; return 0 ;;\n" +
+		"    api*) [ \"$EXISTING\" != fail ] || return 1; echo \"$EXISTING\"; return 0 ;;\n" +
+		"  esac\n" +
 		"  printf '%s\\n' \"$@\" >>\"$CALLS\"\n" +
 		"}\n"
 	if err := os.WriteFile(fake, []byte(function), 0o600); err != nil {
@@ -207,7 +249,7 @@ func release(t *testing.T, version, existing string, files ...string) (calls, ou
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, code = execIn(t.Context(), t, assets, nil, "env", "BASH_ENV="+fake, "CALLS="+log, "EXISTING="+existing,
+	out, code = execIn(t.Context(), t, assets, nil, "env", "BASH_ENV="+fake, "CALLS="+log, "EXISTING="+existing, "TAGGED="+tagged, "GITHUB_SHA="+releaseSHA,
 		"TAG=v"+version, "VERSION="+version, "GH_REPO=o/r", "GIT_CEILING_DIRECTORIES="+filepath.Dir(assets), script, ".")
 	data, err := os.ReadFile(filepath.Clean(log))
 	if err != nil && !os.IsNotExist(err) {
@@ -223,19 +265,29 @@ func packageFiles(version string) []string {
 	}
 }
 
-// FUG-694: the release carries the four packages and SHA256SUMS; a suffixed
-// version is a pre-release, another a draft.
+// FUG-694: the release carries the four packages and SHA256SUMS. A version
+// without a suffix is a draft, a release candidate a draft too (it is public only
+// after release-check), another suffix a pre-release.
 func TestReleaseCarriesEveryPackageAndTheSums(t *testing.T) {
 	t.Parallel()
-	for version, state := range map[string]string{releaseSuffix: "--prerelease", "1.2.3": "--draft"} {
-		calls, out, code := release(t, version, "v1.0.0", packageFiles(version)...)
+	for version, states := range map[string][]string{
+		releaseSuffix: {asPrerelease},
+		"1.2.3":       {asDraft},
+		"1.2.3-rc.1":  {asDraft, asPrerelease},
+	} {
+		calls, out, code := release(t, version, "v1.0.0", releaseSHA, packageFiles(version)...)
 		if code != 0 {
 			t.Fatalf("release.sh exited %d: %s", code, out)
 		}
 		lines := strings.Split(calls, "\n")
-		for _, want := range append(packageFiles(version), "release", "create", "v"+version, state, "--verify-tag", "SHA256SUMS") {
+		for _, want := range append(packageFiles(version), "release", "create", "v"+version, "--verify-tag", "SHA256SUMS") {
 			if !slices.Contains(lines, want) {
 				t.Errorf("version %s: gh was not given %q:\n%s", version, want, calls)
+			}
+		}
+		for _, state := range []string{asDraft, asPrerelease} {
+			if slices.Contains(lines, state) != slices.Contains(states, state) {
+				t.Errorf("version %s: want %v:\n%s", version, states, calls)
 			}
 		}
 		if slices.Contains(lines, "--clobber") {
@@ -245,19 +297,21 @@ func TestReleaseCarriesEveryPackageAndTheSums(t *testing.T) {
 }
 
 // FUG-694: a tag that has a release is refused, as are a list of releases that
-// cannot be read and a missing package.
+// cannot be read, a missing package and a tag that was moved during the run.
 func TestReleaseIsRefused(t *testing.T) {
 	t.Parallel()
 	all := packageFiles(releaseSuffix)
 	for name, tc := range map[string]struct {
 		existing string
+		tagged   string
 		files    []string
 	}{
-		"a release of the tag exists": {"v" + releaseSuffix, all},
-		"the list cannot be read":     {"fail", all},
-		"a package is missing":        {"v1.0.0", all[:3]},
+		"a release of the tag exists": {"v" + releaseSuffix, releaseSHA, all},
+		"the list cannot be read":     {"fail", releaseSHA, all},
+		"a package is missing":        {"v1.0.0", releaseSHA, all[:3]},
+		"the tag was moved":           {"v1.0.0", strings.Repeat("f", 40), all},
 	} {
-		calls, out, code := release(t, releaseSuffix, tc.existing, tc.files...)
+		calls, out, code := release(t, releaseSuffix, tc.existing, tc.tagged, tc.files...)
 		if code == 0 || calls != "" {
 			t.Errorf("%s: exit %d, gh was called with %q\n%s", name, code, calls, out)
 		}
@@ -307,5 +361,38 @@ func TestPackageHomePaths(t *testing.T) {
 	out, code = execIn(t.Context(), t, "..", nil, "bash", "-c", `. packaging/common.sh && home_paths "$1"`, "_", program+".none")
 	if code == 0 {
 		t.Errorf("home_paths passed a program it could not read: %q", out)
+	}
+}
+
+// FUG-694: a program may link only what its package declares (Linux) or what
+// macOS itself holds.
+func TestPackageLinkedLibraries(t *testing.T) {
+	t.Parallel()
+	const depends = "libc6 (>= 2.35), libgcc-s1, libxcb1"
+	const linux = `. packaging/linux/libraries.sh && check_needed "$1" "$2"`
+	const macos = `. packaging/macos/common.sh && system_libraries_only "$2"`
+	for name, tc := range map[string]struct {
+		command, list string
+		ok            bool
+	}{
+		"declared":            {linux, "libc.so.6\nlibm.so.6\nlibgcc_s.so.1\nlibxcb.so.1", true},
+		"known, not declared": {linux, "libc.so.6\nlibxkbcommon.so.0", false},
+		"unknown":             {linux, "libssl.so.3", false},
+		"of the system":       {macos, "p:\n\t/usr/lib/libSystem.B.dylib (x)\n\t/System/Library/Frameworks/AppKit.framework/AppKit (x)", true},
+		"of Homebrew":         {macos, "p:\n\t/opt/homebrew/lib/libssl.dylib (x)", false},
+		"beside the program":  {macos, "p:\n\t@rpath/libx.dylib (x)", false},
+	} {
+		out, code := execIn(t.Context(), t, "..", nil, "bash", "-c", tc.command, "_", depends, tc.list)
+		if (code == 0) != tc.ok {
+			t.Errorf("%s: exit %d\n%s", name, code, out)
+		}
+	}
+	for file, call := range map[string]string{
+		"packaging/linux/check.sh": `check_needed "$(dpkg-deb -f "$deb" Depends)"`,
+		"packaging/macos/check.sh": `system_libraries_only "$(otool -L "$file")"`,
+	} {
+		if !strings.Contains(readRepoFile(t, file), call) {
+			t.Errorf("%s does not check the linked libraries", file)
+		}
 	}
 }

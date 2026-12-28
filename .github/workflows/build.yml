@@ -1,8 +1,8 @@
 # Gate definition: docs/quality-gates.md section 9. Changes need the gate-change-approved label.
 # Release build (docs/release.md): every pushed version tag runs the tests of the
-# Rust core on ubuntu and macOS and the self-tests of the gates, builds the Linux
-# and macOS packages, starts each once, and only then makes the release. The
-# tests of the Rust client run on the same tag in gpui.yml. A red run means the
+# Rust core on ubuntu and macOS, the gates of the Rust client and the self-tests
+# of the gates, builds the Linux and macOS packages, starts each once, and only
+# then makes the release. A red run means the
 # tag is not a release; fix on main and tag again. Run by hand on a branch, it
 # builds the same packages as workflow artifacts and releases nothing. The Go
 # suite of the frozen core runs in no job (FUG-691).
@@ -42,27 +42,9 @@ jobs:
         run: rustup toolchain install
       - run: go tool task core:test
 
-  test-macos:
-    name: test (macos-latest)
-    runs-on: macos-latest
-    timeout-minutes: 90
-    env:
-      CARGO_INCREMENTAL: "0"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-      # One step, before cargo runs: several rustup processes installing the
-      # toolchain at once break each other (FUG-679).
-      - name: Install the pinned Rust toolchain
-        working-directory: core
-        run: rustup toolchain install
-      - run: go tool task core:build
-      - run: go tool task core:test
+  # The gates of the Rust client, as gpui.yml runs them on main.
+  client:
+    uses: ./.github/workflows/gpui.yml
 
   # arch, the quality/ gate fixtures, fuguegate and fuguevet guard the Rust core
   # and the client too.
@@ -130,10 +112,8 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            core/target
-            desktop-gpui/target
-          key: package-${{ runner.os }}-${{ hashFiles('core/rust-toolchain.toml', 'desktop-gpui/rust-toolchain.toml') }}-${{ hashFiles('core/Cargo.lock', 'core/**/Cargo.toml', 'desktop-gpui/Cargo.lock', 'desktop-gpui/**/Cargo.toml') }}
-          restore-keys: package-${{ runner.os }}-${{ hashFiles('core/rust-toolchain.toml', 'desktop-gpui/rust-toolchain.toml') }}-
+          key: package-registry-${{ runner.os }}-${{ hashFiles('core/rust-toolchain.toml', 'desktop-gpui/rust-toolchain.toml') }}-${{ hashFiles('core/Cargo.lock', 'core/**/Cargo.toml', 'desktop-gpui/Cargo.lock', 'desktop-gpui/**/Cargo.toml') }}
+          restore-keys: package-registry-${{ runner.os }}-${{ hashFiles('core/rust-toolchain.toml', 'desktop-gpui/rust-toolchain.toml') }}-
       - run: packaging/linux/build.sh "$VERSION" dist
       - run: packaging/linux/check.sh "$VERSION" dist
       - run: packaging/linux/smoke.sh tar "dist/Fugue-$VERSION-linux-x86_64.tar.gz"
@@ -147,19 +127,25 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Signed ad hoc: there is no Developer ID, so the app is not notarised
-  # (docs/release.md says how to open it).
+  # The one macOS job (GitHub often has no free macOS runner): the package, and
+  # then the tests of the Rust core on the same runner. Signed ad hoc: there is
+  # no Developer ID, so the app is not notarised (docs/release.md says how to
+  # open it).
   package-macos:
     needs: version
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
       VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
       - name: Install the pinned Rust toolchain
         run: |
           (cd core && rustup toolchain install)
@@ -178,10 +164,8 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            core/target
-            desktop-gpui/target
-          key: package-${{ runner.os }}-${{ hashFiles('core/rust-toolchain.toml', 'desktop-gpui/rust-toolchain.toml') }}-${{ hashFiles('core/Cargo.lock', 'core/**/Cargo.toml', 'desktop-gpui/Cargo.lock', 'desktop-gpui/**/Cargo.toml') }}
-          restore-keys: package-${{ runner.os }}-${{ hashFiles('core/rust-toolchain.toml', 'desktop-gpui/rust-toolchain.toml') }}-
+          key: package-registry-${{ runner.os }}-${{ hashFiles('core/rust-toolchain.toml', 'desktop-gpui/rust-toolchain.toml') }}-${{ hashFiles('core/Cargo.lock', 'core/**/Cargo.toml', 'desktop-gpui/Cargo.lock', 'desktop-gpui/**/Cargo.toml') }}
+          restore-keys: package-registry-${{ runner.os }}-${{ hashFiles('core/rust-toolchain.toml', 'desktop-gpui/rust-toolchain.toml') }}-
       - run: packaging/macos/build.sh "$VERSION" dist
       - run: packaging/macos/check.sh "$VERSION" dist
       - run: packaging/macos/smoke.sh "dist/Fugue-$VERSION-arm64.dmg"
@@ -193,12 +177,14 @@ jobs:
             dist/*.zip
           if-no-files-found: error
           retention-days: 14
+      - run: go tool task core:build
+      - run: go tool task core:test
 
   # The only job that may write, and only for a pushed tag, after every test and
   # package job passed (a needed job that fails or is skipped skips this one).
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [version, test, test-macos, gate-tests, package-linux, package-macos]
+    needs: [version, test, client, gate-tests, package-linux, package-macos]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

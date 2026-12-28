@@ -31,14 +31,16 @@ check_app() {
         ! grep -q 'flags=.*runtime' <<<"$info" || die "$program has the hardened runtime"
         [ "$(lipo -archs "$file")" = arm64 ] || die "$program is not arm64"
         got=$(vtool -show-build "$file" | awk '$1 == "minos" { print $2; exit }')
+        [ -n "$got" ] || die "$program names no minimum macOS"
         [ "$(printf '%s\n%s\n' "$got" "$macos_min" | sort -V | tail -n 1)" = "$macos_min" ] ||
             die "$program needs macOS $got"
+        system_libraries_only "$(otool -L "$file")" || die "$program links a library macOS lacks"
     done
     for file in LICENSE THIRD-PARTY-LICENSES.txt VERSION fugue.icns; do
         [ -s "$app/Contents/Resources/$file" ] || die "the app lacks $file"
     done
     grep -qxF "Fugue $version" "$app/Contents/Resources/VERSION" || die "VERSION does not name $version"
-    for key in CFBundleShortVersionString="$(bundle_version "$version")" CFBundleVersion="$(bundle_version "$version")" CFBundleIdentifier=dev.fugue.desktop CFBundleName=Fugue; do
+    for key in CFBundleShortVersionString="$(bundle_version "$version")" CFBundleVersion="$(bundle_version "$version")" CFBundleIdentifier=dev.fugue.desktop CFBundleName=Fugue LSMinimumSystemVersion="$macos_min"; do
         got=$(/usr/libexec/PlistBuddy -c "Print :${key%%=*}" "$app/Contents/Info.plist")
         [ "$got" = "${key#*=}" ] || die "${key%%=*} is $got"
     done
@@ -50,4 +52,6 @@ hdiutil verify "$out/Fugue-$version-arm64.dmg"
 hdiutil attach -nobrowse -readonly -mountpoint "$work/mnt" "$out/Fugue-$version-arm64.dmg" >/dev/null
 mounted=1
 check_app "$work/mnt/Fugue.app"
+said=$("$work/zip/Fugue.app/Contents/MacOS/fugue-hostd" --version)
+[ "$said" = "fugue-hostd rust-$version" ] || die "the host says '$said'"
 cat "$work/zip/Fugue.app/Contents/Info.plist"

@@ -159,15 +159,22 @@ impl<S: AsyncWrite + Offer + Unpin> AsyncWrite for Guarded<S> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::ErrorKind;
+    use std::io::{self, ErrorKind};
+    use std::pin::Pin;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use std::task::{Context, Poll};
+    #[cfg(target_os = "linux")]
     use std::time::Duration;
 
-    use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+    use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream};
     use tokio::net::{TcpSocket, TcpStream};
     use tokio::time::Instant;
     use tokio_util::sync::CancellationToken;
 
-    use super::{Guarded, Offer, OFFERS, WRITE_STALL};
+    #[cfg(target_os = "linux")]
+    use super::OFFERS;
+    use super::{Guarded, Offer, WRITE_STALL};
 
     impl Offer for DuplexStream {}
 
@@ -192,10 +199,55 @@ mod tests {
         }
     }
 
+    /// A transport that never says it is writable: only an offer gets bytes into it, as many as
+    /// the peer has made room for.
+    struct Unsaid(Arc<AtomicUsize>);
+
+    impl AsyncWrite for Unsaid {
+        fn poll_write(self: Pin<&mut Self>, _: &mut Context<'_>, _: &[u8]) -> Poll<io::Result<usize>> {
+            Poll::Pending
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    impl Offer for Unsaid {
+        fn offer(&self, data: &[u8]) -> io::Result<usize> {
+            Ok(self.0.swap(0, Ordering::SeqCst).min(data.len()))
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_an_offer_gets_in_keeps_a_peer_that_reads_slowly() {
+        let room = Arc::new(AtomicUsize::new(0));
+        let mut guarded = Guarded::new(Unsaid(Arc::clone(&room)), CancellationToken::new());
+        // Room for one byte three times within each limit.
+        tokio::spawn(async move {
+            for _ in 0..12 {
+                tokio::time::sleep(WRITE_STALL / 3).await;
+                room.store(1, Ordering::SeqCst);
+            }
+        });
+        let began = Instant::now();
+        guarded.write_all(&[0; 12]).await.unwrap();
+        assert!(began.elapsed() >= WRITE_STALL * 3);
+    }
+
+    /// The same on a real socket, on Linux only: its premise is Linux's (a socket is writable
+    /// again only once a third of its buffer is free), and it gives the kernel 20 ms of real time
+    /// to acknowledge a read, which macOS, delaying its acknowledgements for longer, does not keep.
+    ///
     /// The clock is paused and moved by the test alone, so that load cannot stretch what the guard
     /// counts. Three reads fall into each limit, together far less than the third of the send
     /// buffer that makes Linux call the socket writable again: without the offer nothing is taken
     /// within the first limit and the writer ends.
+    #[cfg(target_os = "linux")]
     #[tokio::test(start_paused = true)]
     async fn a_peer_that_reads_slowly_but_steadily_is_kept() {
         let (near, far) = loopback().await;

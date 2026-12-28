@@ -13,19 +13,23 @@ candidate (RC), design `activation §5–6` and `verification §6–7`. The regi
    git tag -a v0.0.1-beta.13 -m "beta 13" && git push origin v0.0.1-beta.13
    ```
 
-3. The `build` workflow runs the tests of `core/` (ubuntu and macOS) and the gate tests, builds
-   and starts the Linux and the macOS packages, and then makes the release. The tests of the
-   client run on the same tag in `gpui.yml`; the release does not wait for them, so look at both.
+3. The `build` workflow runs the tests of `core/` (ubuntu and macOS), the gates of the client
+   (it calls `gpui.yml`) and the gate tests, builds and starts the Linux and the macOS packages,
+   and only when all passed makes the release. macOS has one job: the package first, then the
+   core tests on the same runner. GitHub often has no free macOS runner ("the job was not
+   acquired"): run `gh run rerun <id> --failed`.
 
 What a tag does:
 
 - The tag is `v<major>.<minor>.<patch>`, optionally with `-alpha.<n>`, `-beta.<n>` or `-rc.<n>`,
   on a commit of `main`. Anything else fails before a package is built.
-- With a suffix the release is a **pre-release** and is public at once. Without one it is a
-  **draft**: publish it by hand.
+- With `-alpha.<n>` or `-beta.<n>` the release is a **pre-release** and is public at once.
+  Without a suffix it is a **draft**: publish it by hand. A release candidate (`-rc.<n>`) is a
+  draft pre-release: publish it only after `release-check` passed on it.
 - It holds `fugue-desktop_<v>_amd64.deb`, `Fugue-<v>-linux-x86_64.tar.gz`,
   `Fugue-<v>-arm64.dmg`, `Fugue-<v>-arm64-mac.zip` and `SHA256SUMS` over the four. The notes say
   how to install and list the changes since the previous `v*` tag.
+- A tag that was moved while its run went on gets no release.
 - A tag that has a release already, published or draft, gets nothing: cut the next number. A run
   that failed before the release job can be run again (`gh run rerun <id> --failed`). If the
   release job itself failed and left a draft behind, delete the draft before running it again.
@@ -58,13 +62,18 @@ library, so give a package built by hand to others only if that path may be seen
 
 `packaging/linux/smoke.sh tar <archive>` starts the packaged app once on empty data under Xvfb.
 `smoke.sh deb` installs and removes the package with `sudo`, and `packaging/macos/smoke.sh` writes
-to `/Applications` and the real data directory: both are for a throwaway machine.
+to `/Applications` and the real data directory: both are for a throwaway machine and run only with
+`CI=true`.
 
 ## Install a release
 
 **Linux** (x86_64, glibc 2.35 or newer): `sudo apt install ./fugue-desktop_<v>_amd64.deb`, then
 start Fugue from the application menu or with `fugue-desktop`. Or unpack the `.tar.gz` and run
 `fugue` in it. On Ubuntu 22.04 without a graphics card (software Vulkan) the window stays black.
+
+Before the first start after an install or update, on either system, close any running Fugue, also
+its host in the background (`fugue-hostd`, or `fugue` for the Go host): the new client would talk to
+the old one. The packaged app starts the Rust host beside it with no setting.
 
 **macOS** (Apple silicon, macOS 12 or newer): open the `.dmg` and drag Fugue to Applications, or
 unpack the `-mac.zip` and move `Fugue.app` there. The app is signed ad hoc and is not notarised
@@ -73,9 +82,6 @@ unpack the `-mac.zip` and move `Fugue.app` there. The app is signed ad hoc and i
 - Open it, close the warning, then choose System Settings, Privacy & Security, **Open Anyway**.
   On macOS 14 and earlier, Control-click the app and choose **Open** instead.
 - Or remove the quarantine flag: `xattr -dr com.apple.quarantine /Applications/Fugue.app`
-
-Close any other Fugue first, also its host in the background. The packaged app starts the Rust
-host beside it (`fugue-hostd`) with no setting.
 
 **Logs.** The host logs are in `<dataDir>/logs/host-<n>.log` (private files; the latest five are
 kept), at level `info`; `SYNX_FUGUE_LOG_LEVEL` (`debug`, `info`, `warn` or `error`) sets another.

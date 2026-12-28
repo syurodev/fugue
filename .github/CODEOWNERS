@@ -11,6 +11,7 @@
 /docs/quality-gates.md @syurodev
 /docs/dependencies.md @syurodev
 /.github/ @syurodev
+/packaging/ @syurodev
 /cmd/fuguegate/ @syurodev
 /.githooks/ @syurodev
 /desktop-gpui/rustfmt.toml @syurodev

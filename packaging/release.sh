@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # release.sh <directory>: makes the GitHub release of the tag $TAG from the four
 # package files of version $VERSION in the directory, with SHA256SUMS. A version
-# with a suffix (-beta.1) is a pre-release; one without is left as a draft for
-# the owner to publish. A tag that has a release already, published or draft, is
-# refused: a release is never overwritten. Needs gh (GH_TOKEN, GH_REPO) and git.
+# with a suffix (-beta.1) is a pre-release; one without, and a release candidate
+# (-rc.1), is left as a draft for the owner to publish. A tag that has a release
+# already, published or draft, is refused: a release is never overwritten. So is
+# a tag that no longer names the commit that was built ($GITHUB_SHA). Needs gh
+# (GH_TOKEN, GH_REPO) and git.
 set -euo pipefail
 
 die() {
@@ -12,7 +14,7 @@ die() {
 }
 
 [ $# -eq 1 ] || die "usage: release.sh <directory>"
-: "${TAG:?}" "${VERSION:?}" "${GH_REPO:?}"
+: "${TAG:?}" "${VERSION:?}" "${GH_REPO:?}" "${GITHUB_SHA:?}"
 [ "$TAG" = "v$VERSION" ] || die "the tag is not the version"
 cd "$1"
 files=(
@@ -40,10 +42,11 @@ fi
 cat SHA256SUMS
 
 case $VERSION in
-    *-*) state=--prerelease ;;
-    *) state=--draft ;;
+    *-rc.*) state=(--draft --prerelease) ;;
+    *-*) state=(--prerelease) ;;
+    *) state=(--draft) ;;
 esac
-args=("$state" --verify-tag --title "$TAG" --generate-notes)
+args=("${state[@]}" --verify-tag --title "$TAG" --generate-notes)
 previous=$(git describe --tags --abbrev=0 --match 'v*' "$TAG^" 2>/dev/null || true)
 if [ -n "$previous" ]; then
     args+=(--notes-start-tag "$previous")
@@ -56,4 +59,7 @@ macOS Apple silicon \`.dmg\` and \`-mac.zip\`, and \`SHA256SUMS\` for all four.
 **macOS:** the app is signed ad hoc and not notarised, so macOS blocks it the first time. Move \`Fugue.app\` to
 \`/Applications\`, open it once, then choose System Settings, Privacy & Security, **Open Anyway**; or run
 \`xattr -dr com.apple.quarantine /Applications/Fugue.app\`."
+# Asked for last: the files are of the commit this run built.
+tagged=$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)
+[ "$tagged" = "$GITHUB_SHA" ] || die "$TAG names another commit than the one built"
 gh release create "$TAG" "${args[@]}" --notes "$notes" "${files[@]}" SHA256SUMS

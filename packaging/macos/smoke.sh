@@ -2,7 +2,7 @@
 # smoke.sh <Fugue .dmg>: copies the app from the image to /Applications and
 # opens it as Finder does, on the real data directory, which must not exist:
 # for a throwaway machine (CI) only. Waits for the host and the accepted client,
-# ends both, removes the app. It signals only the processes it started.
+# ends both, starts the bridge once, removes the app and the data directory. It signals only the processes it started.
 set -euo pipefail
 
 die() {
@@ -40,7 +40,7 @@ case $shell in
     *) die "no profile is known for the shell $shell" ;;
 esac
 saved=$work/profile
-client='' host='' mounted='' copied=''
+client='' host='' mounted='' copied='' opened=''
 
 alive() {
     [ -n "$1" ] && kill -0 "$1" 2>/dev/null
@@ -53,12 +53,23 @@ cleanup() {
         echo "--- host logs" && cat "$data"/logs/host-*.log 2>/dev/null || true
         echo "--- crash reports" && ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null || true
     fi
+    # A host may run although the client was not found: host.json of this run
+    # names it.
+    if [ -z "$host" ] && [ -n "$opened" ] && [ -s "$data/host.json" ]; then
+        local named
+        named=$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$data/host.json")
+        case $(ps -ww -o command= -p "${named:-0}" 2>/dev/null || true) in
+            "$app/Contents/MacOS/fugue-hostd serve"*) host=$named ;;
+        esac
+    fi
     local pid
     for pid in "$client" "$host"; do
         if alive "$pid"; then kill -KILL "$pid" 2>/dev/null || true; fi
     done
     if [ -n "$mounted" ]; then hdiutil detach "$work/mnt" >/dev/null || true; fi
     if [ -n "$copied" ]; then rm -rf -- "$app"; fi
+    # It did not exist before: the tests that follow on this machine start clean.
+    if [ -n "$opened" ]; then rm -rf -- "$data"; fi
     if [ -e "$saved" ]; then cp "$saved" "$profile"; else rm -f -- "$profile"; fi
     rm -rf -- "$work"
     exit $status
@@ -87,6 +98,7 @@ ditto "$work/mnt/Fugue.app" "$app"
 hdiutil detach "$work/mnt" >/dev/null
 mounted=''
 
+opened=1
 open -n "$app"
 find_client() {
     client=$(pgrep -f "^$app/Contents/MacOS/fugue-desktop-gpui" | head -n 1 || true)
@@ -118,3 +130,9 @@ kill -TERM "$host" 2>/dev/null || true
 wait_for 60 "the host to end" gone "$host"
 grep -qs 'fugue-hostd stopped' "$data"/logs/host-*.log || die "the host did not stop cleanly"
 echo "clean end: ok"
+
+# The bridge starts: without arguments it says how it is called and exits 2.
+status=0
+said=$(env -i "$app/Contents/MacOS/fugue-mcp-bridge" 2>&1) || status=$?
+[[ $status -eq 2 && $said == *"usage: fugue-mcp-bridge"* ]] || die "the bridge did not start: $status $said"
+echo "bridge: ok"

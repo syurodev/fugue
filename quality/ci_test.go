@@ -27,11 +27,14 @@ const (
 	jobGPUI      = "gpui"
 	jobTest      = "test"
 	jobTestMacOS = "test-macos"
+	// The one macOS job of build.yml: it packages, then tests core/.
+	jobPackageMacOS = "package-macos"
 	// The keys that would let a job be skipped or fail without failing its run.
 	jobCondition  = "if:"
 	allowsFailure = "continue-on-error"
 
 	buildWorkflow = "build.yml"
+	gpuiWorkflow  = "gpui.yml"
 
 	needsChanges = "needs: changes"
 	onSchedule   = "schedule:"
@@ -186,8 +189,10 @@ func TestNightlyAndTagRunTheRustCoreTests(t *testing.T) {
 	for _, name := range []string{buildWorkflow, nightlyWorkflow} {
 		refuseSkippableJobs(t, name)
 	}
+	// build.yml calls gpui.yml: the release waits for these jobs too.
+	refuseSkippableJobs(t, gpuiWorkflow)
 	for name, jobs := range map[string]map[string]string{
-		buildWorkflow:   {jobTest: osUbuntu, jobTestMacOS: osMacOS},
+		buildWorkflow:   {jobTest: osUbuntu, jobPackageMacOS: osMacOS},
 		nightlyWorkflow: {"repeat-tests": osUbuntu, jobTestMacOS: osMacOS},
 	} {
 		workflow := readWorkflow(t, name)
@@ -392,7 +397,8 @@ func TestPRGoJobsSkipWhenNoGoInputChanged(t *testing.T) {
 }
 
 // FUG-583: the Rust gates run on a PR when a Rust input changed (fail safe when
-// the changes job fails), and again on main, on tags and daily, as the same tasks.
+// the changes job fails), and again on main, on tags (build.yml calls gpui.yml,
+// FUG-694) and daily, as the same tasks.
 func TestGPUIJobRunsTheRustGates(t *testing.T) {
 	t.Parallel()
 	pr := jobBody(readWorkflow(t, prWorkflow), jobGPUI)
@@ -401,11 +407,14 @@ func TestGPUIJobRunsTheRustGates(t *testing.T) {
 			t.Errorf("pr.yml job gpui lacks %q", want)
 		}
 	}
-	other := readWorkflow(t, "gpui.yml")
-	for _, want := range []string{"branches: [main]", `tags: ["v*"]`, onSchedule, `"desktop-gpui/**"`, `"proto/**/*.proto"`} {
+	other := readWorkflow(t, gpuiWorkflow)
+	for _, want := range []string{"branches: [main]", "  workflow_call:\n", onSchedule, `"desktop-gpui/**"`, `"proto/**/*.proto"`} {
 		if !strings.Contains(other, want) {
 			t.Errorf("gpui.yml lacks %q", want)
 		}
+	}
+	if !strings.Contains(jobBody(readWorkflow(t, buildWorkflow), "client")+"\n", "    uses: ./.github/workflows/gpui.yml\n") {
+		t.Error("build.yml must run the Rust gates on a tag")
 	}
 	for _, body := range []string{pr, jobBody(other, jobGPUI)} {
 		for _, task := range []string{"gpui:fmt", "gpui:clippy", "gpui:test"} {
@@ -449,7 +458,7 @@ func gpuiCache(job string) string {
 func TestGPUIJobsRestoreAndSaveTheSameCache(t *testing.T) {
 	t.Parallel()
 	pr := jobBody(readWorkflow(t, prWorkflow), jobGPUI)
-	main := jobBody(readWorkflow(t, "gpui.yml"), jobGPUI)
+	main := jobBody(readWorkflow(t, gpuiWorkflow), jobGPUI)
 	if !strings.Contains(pr, "actions/cache/restore@") || strings.Contains(pr, "actions/cache@") {
 		t.Error("pr.yml job gpui must only restore the cache")
 	}
@@ -498,7 +507,7 @@ func TestGateTestsRunOnTagAndNightly(t *testing.T) {
 
 func TestActionsArePinnedToCommits(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{prWorkflow, "gpui.yml", "pr-meta.yml", nightlyWorkflow, cacheWorkflow, buildWorkflow, "release.yml"} {
+	for _, name := range []string{prWorkflow, gpuiWorkflow, "pr-meta.yml", nightlyWorkflow, cacheWorkflow, buildWorkflow, "release.yml"} {
 		if got := unpinnedActions(readWorkflow(t, name)); len(got) > 0 {
 			t.Errorf("%s uses actions not pinned to a commit SHA: %v", name, got)
 		}
