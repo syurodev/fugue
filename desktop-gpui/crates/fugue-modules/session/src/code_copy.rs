@@ -1,6 +1,6 @@
 //! The header of a fenced code block (FUG-610): its language and a copy button, in the block's top right corner. The
 //! button copies the code alone, shows a check and "Copied" for two seconds, and is dimmed at rest like the copy
-//! button of a message.
+//! button of a message. The frame of a block that scrolls sideways is here too (`card`).
 
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Div, ElementId, SharedString, StyleRefinement, WeakEntity};
@@ -59,8 +59,7 @@ pub fn bare_block_style() -> TextViewStyle {
 /// wide as the longest line, with its right side out of view (FUG-686).
 pub fn card(cx: &App) -> Div {
     let theme = cx.theme();
-    let radius = theme.semantic_tokens().radius.md;
-    div().relative().w_full().min_w_0().overflow_hidden().rounded(radius).border_1().border_color(theme.border).bg(theme.muted)
+    div().relative().w_full().min_w_0().overflow_hidden().rounded(theme.radius).border_1().border_color(theme.border).bg(theme.muted)
 }
 
 /// The language as the header shows it: without the characters that would hide or reorder text, and cut short.
