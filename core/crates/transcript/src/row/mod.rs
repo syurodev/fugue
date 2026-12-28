@@ -16,7 +16,7 @@ mod tool;
 
 pub use extras::{NoticeSummary, PlanStep, PlanSummary, RowChip};
 pub use footer::turn_that_runs;
-pub use item::{format_duration, format_token_count, RowHook, RowItem, RowMeta, RowView};
+pub use item::{format_duration, format_token_count, RowAttachment, RowHook, RowItem, RowMeta, RowView};
 pub use kinds::{
     is_empty_reasoning, summarize_hook, CodeChangeSummary, CompactedSummary, HookSummary, ReasoningSummary, RowDetail, TurnDiffSummary,
     VendorExitSummary,

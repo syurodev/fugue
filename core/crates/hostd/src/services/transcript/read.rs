@@ -8,13 +8,13 @@ use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::transcript::v1::{
-    ReadRemoteImageRequest, ReadRemoteImageResponse, TranscriptItemDetailRequest, TranscriptItemDetailResponse, TranscriptItemRequest,
-    TranscriptItemResponse, TranscriptPageRequest, TranscriptPageResponse, TranscriptRowsRequest, TranscriptSubagentRowsRequest,
-    TranscriptSubagentsRequest,
+    ReadMessageAttachmentRequest, ReadRemoteImageRequest, ReadRemoteImageResponse, TranscriptItemDetailRequest,
+    TranscriptItemDetailResponse, TranscriptItemRequest, TranscriptItemResponse, TranscriptPageRequest, TranscriptPageResponse,
+    TranscriptRowsRequest, TranscriptSubagentRowsRequest, TranscriptSubagentsRequest,
 };
 use fugue_remoteimage::Image;
 use fugue_rpc::{CallContext, RpcResult, RpcRouter};
-use fugue_transcript::{annotate_text, build_detail, Detail, DetailSource, ImageAnnotation, Kind, Redactor};
+use fugue_transcript::{annotate_text, build_detail, Content, Detail, DetailSource, ImageAnnotation, Kind, Redactor};
 use fugue_vendorstore::{refusal_of, Refusal, StoredItem};
 
 use super::cache::{Verdict, ViewKey};
@@ -57,7 +57,7 @@ fn hides_text(item: &StoredItem) -> bool {
 
 impl Transcripts {
     /// The stored content of an item, read and opened; `None` when it has none to show.
-    async fn opened(&self, session: &str, item: &StoredItem) -> Result<Option<fugue_transcript::Content>, Error> {
+    pub(super) async fn opened(&self, session: &str, item: &StoredItem) -> Result<Option<Content>, Error> {
         if item.payload_id.is_empty() || hides_text(item) {
             return Ok(None);
         }
@@ -135,7 +135,7 @@ impl Transcripts {
         Ok(TranscriptPageResponse { entries, has_more, ..Default::default() })
     }
 
-    pub(super) async fn item(&self, session: &str, id: &str) -> Result<TranscriptItemResponse, Error> {
+    pub(in crate::services) async fn item(&self, session: &str, id: &str) -> Result<TranscriptItemResponse, Error> {
         self.store.snapshot(session).await.map_err(session_error)?;
         let stored = self.store.stored_item(session, id).await.map_err(item_error)?;
         let mut read = None;
@@ -148,6 +148,10 @@ impl Transcripts {
                         let view = content::item_view(content.clone(), Kind::parse(&stored.kind), self.mask.as_ref());
                         let mut content = content;
                         content::redact(&mut content, self.mask.as_ref());
+                        // The ids of the payloads that hold an attachment are the host's own.
+                        if let Content::UserMessage(message) = &mut content {
+                            message.files.iter_mut().for_each(|file| file.pieces.clear());
+                        }
                         (view, encode(&content).into_bytes())
                     });
                     if self.still(&epoch) {
@@ -306,6 +310,9 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, service: &Arc<Transcri
     let router = unary!(router, "TranscriptSubagentRows", UNARY_LIMIT, TranscriptSubagentRowsRequest, |s, req| s.subagent_rows(&req).await);
     let router = unary!(router, "TranscriptItemDetail", UNARY_LIMIT, TranscriptItemDetailRequest, |s, req| {
         s.item_detail(&req.session_id, &req.item_id, req.full).await
+    });
+    let router = unary!(router, "ReadMessageAttachment", IMAGE_LIMIT, ReadMessageAttachmentRequest, |s, req| {
+        s.message_attachment(&req.session_id, &req.item_id, req.index).await
     });
     unary!(router, "ReadRemoteImage", IMAGE_LIMIT, ReadRemoteImageRequest, |s, req| {
         let image = s.remote_image(&req.session_id, &req.src).await?;

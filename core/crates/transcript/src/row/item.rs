@@ -41,6 +41,9 @@ records! {
     }
     /// The redacted name, event and result of one hook run.
     RowHook { name: String, event: String, outcome: String, exit_code: i64, answered: bool }
+    /// One file of a user message as its row names it: `kind` is image, pdf or text, `readable` that its bytes
+    /// can be read.
+    RowAttachment { name: String, kind: String, size_label: String, readable: bool }
     /// The display view the projection reads; `truncated` and `omitted_bytes` are the cut the view
     /// already made of its text.
     RowView {
@@ -56,6 +59,7 @@ records! {
         exit_code: Option<i64>,
         truncated: bool,
         omitted_bytes: i64,
+        attachments: Vec<RowAttachment>,
     }
     /// One stored item at its latest revision. `streaming` is true while the host holds a live delta
     /// for it; the view then is the delta's.
@@ -78,7 +82,7 @@ records! {
     }
 }
 
-opaque_debug!(RowMeta, RowHook, RowView, RowItem);
+opaque_debug!(RowMeta, RowHook, RowAttachment, RowView, RowItem);
 
 /// Item statuses the projection reads.
 pub(crate) const STATUS_RUNNING: &str = "running";

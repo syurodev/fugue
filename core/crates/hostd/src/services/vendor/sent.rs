@@ -1,0 +1,86 @@
+//! What a message was sent with, as the transcript keeps it: the user's own words, without the text files inlined for
+//! the vendor, and of each file its name, type and size, with the bytes of an image in sealed pieces (ADR 0018).
+
+use std::sync::Arc;
+
+use fugue_transcript::{MessageFile, UserMessageContent};
+use fugue_vendor_contract::{sanitize_attachment_name, Attachment, AttachmentKind};
+
+use super::actor::Actor;
+use crate::config::LogLevel;
+
+/// Images are kept while the session's stored payloads stay within this: half of the session's limit, so that
+/// pictures do not take the room of what is said after them.
+pub(crate) const KEPT_BYTES_BUDGET: u64 = 512 << 20;
+/// The payload kind of the pieces.
+const PIECE_KIND: &str = "message_attachment";
+/// A declared media type is the client's word and is not kept longer than a real one can be.
+const MAX_MEDIA_TYPE_BYTES: usize = 127;
+
+struct SentFile {
+    name: String,
+    media_type: String,
+    size: usize,
+    /// The bytes of a file that is a readable image; nothing else is kept.
+    image: Option<Arc<Vec<u8>>>,
+}
+
+/// A message as the person gave it.
+pub(super) struct Sent {
+    text: String,
+    files: Vec<SentFile>,
+}
+
+fn declared(media_type: &str) -> String {
+    let mut out = media_type.trim().to_lowercase();
+    let mut end = out.len().min(MAX_MEDIA_TYPE_BYTES);
+    while !out.is_char_boundary(end) {
+        end -= 1;
+    }
+    out.truncate(end);
+    out
+}
+
+impl Sent {
+    pub(super) fn new(text: String, attachments: Vec<Attachment>) -> Self {
+        let file = |file: Attachment| {
+            let readable = file.kind() == AttachmentKind::Image && fugue_imagehdr::inspect(&file.data).is_ok();
+            SentFile {
+                name: sanitize_attachment_name(&file.name),
+                media_type: declared(&file.media_type),
+                size: file.data.len(),
+                image: readable.then_some(file.data),
+            }
+        };
+        Self { text, files: attachments.into_iter().map(file).collect() }
+    }
+}
+
+impl Actor {
+    /// The content of the message the vendor has. Storing the bytes of its images is best effort: whatever keeps
+    /// them from being stored, the message is recorded with their names and sizes and nothing is sent again.
+    pub(super) async fn keep(&self, sent: Sent) -> UserMessageContent {
+        let images: Vec<Arc<Vec<u8>>> = sent.files.iter().filter_map(|file| file.image.clone()).collect();
+        let mut pieces = Vec::new();
+        if !images.is_empty() {
+            let records = self.host.transcripts.records();
+            match records.keep_payloads(&self.info.id, PIECE_KIND, images, KEPT_BYTES_BUDGET).await {
+                Ok(kept) => pieces = kept,
+                Err(err) => self.log(LogLevel::Warn, &format!("the images of a message were not kept error_code={}", err.code())),
+            }
+        }
+        let mut pieces = pieces.into_iter();
+        let files: Vec<MessageFile> = sent
+            .files
+            .into_iter()
+            .map(|file| MessageFile {
+                pieces: file.image.and_then(|_| pieces.next()).unwrap_or_default(),
+                name: file.name,
+                media_type: file.media_type,
+                size: i64::try_from(file.size).unwrap_or(i64::MAX),
+            })
+            .collect();
+        let attachments = files.iter().map(|file| file.name.clone()).collect();
+        UserMessageContent { text: sent.text, attachments, files }
+    }
+}

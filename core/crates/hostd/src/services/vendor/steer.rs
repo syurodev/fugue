@@ -16,6 +16,7 @@ use super::deliver::{self, within_limit, Claim};
 use super::failure::{self, public, safe, turn_not_active, Failed};
 use super::live::{Command, Seen};
 use super::ops::{prepare, still_running, Done, Message, Prepared, INPUT_LIMIT, RESUMABLE_BY_SEND};
+use super::sent::Sent;
 use super::start::stopped;
 use super::VendorSessions;
 use crate::config::LogLevel;
@@ -25,17 +26,17 @@ const NONE_QUEUED: &str = "No messages were queued.";
 
 impl VendorSessions {
     pub(super) async fn steer_command(self: &Arc<Self>, command_id: &str, message: Message) -> Result<(), Failed> {
-        let Prepared { session_id, input, claim, canonical } = prepare("steer", command_id, message)?;
+        let Prepared { session_id, input, sent, claim, canonical } = prepare("steer", command_id, message)?;
         let canonical: Vec<&str> = canonical.iter().map(String::as_str).collect();
         // Taken as the call arrives: a turn that starts later is not the one the user saw.
         let seen = self.live(&session_id).map_or(Seen::Nothing, |live| live.seen_turn());
         let (service, id) = (Arc::clone(self), session_id);
-        let work = async move { service.deliver_steer(&id, input, claim, seen).await.map(|()| Done::Nothing) };
+        let work = async move { service.deliver_steer(&id, input, sent, claim, seen).await.map(|()| Done::Nothing) };
         let done = self.commands.run(command_id, &canonical, INPUT_LIMIT, work).await?;
         done.map(drop).ok_or_else(still_running)
     }
 
-    async fn deliver_steer(&self, session: &str, input: Input, claim: Claim, seen: Seen) -> Result<(), Failed> {
+    async fn deliver_steer(&self, session: &str, input: Input, sent: Sent, claim: Claim, seen: Seen) -> Result<(), Failed> {
         if !self.unlocked() {
             return Err(failure::vault_locked());
         }
@@ -46,10 +47,10 @@ impl VendorSessions {
         }
         self.account_still_served(session).await?;
         self.check_input(&input)?;
-        let sent = match self.live(session) {
+        let outcome = match self.live(session) {
             Some(live) => {
                 let asked = claim.clone();
-                match live.call(|reply| Command::Steer { input, claim, seen, reply }).await {
+                match live.call(|reply| Command::Steer { input, sent, claim, seen, reply }).await {
                     Some(sent) => sent,
                     // As a send: the claim says whether the vendor may have the message.
                     None => asked.delivered(records, session).await.and_then(|known| if known { Ok(()) } else { Err(failure::not_live()) }),
@@ -57,12 +58,12 @@ impl VendorSessions {
             }
             None => Err(failure::not_live()),
         };
-        match sent {
+        match outcome {
             Err(failed) if failed.code == Code::VendorSessionNotFound => match records.snapshot(session).await {
                 Ok(info) if stopped(&info.state) => Err(Failed::new(Code::VendorSessionState, RESUMABLE_BY_SEND)),
                 _ => Err(failed),
             },
-            sent => sent,
+            outcome => outcome,
         }
     }
 
@@ -92,7 +93,7 @@ impl VendorSessions {
 impl Actor {
     /// Sends into the running turn. The outer error ends the actor; the inner one only refuses
     /// the message.
-    pub(super) async fn steer(&mut self, input: Input, claim: Claim, seen: Seen) -> Result<Result<(), Failed>, Fault> {
+    pub(super) async fn steer(&mut self, input: Input, sent: Sent, claim: Claim, seen: Seen) -> Result<Result<(), Failed>, Fault> {
         if self.state.kind != SessionState::Running {
             return Ok(Err(turn_not_active()));
         }
@@ -128,7 +129,7 @@ impl Actor {
         }
         let session = Arc::clone(&self.live.session);
         let id = TurnRef { id: turn };
-        let (origin, text) = (deliver::origin_of(&input), input.text.clone());
+        let origin = deliver::origin_of(&input);
         let token = match within_limit(&self.live, session.steer(&id, input)).await? {
             Ok(token) => token,
             Err(err) => {
@@ -148,7 +149,7 @@ impl Actor {
         };
         // Only now that the vendor was handed it. The CLI's own echo of it makes no row, so this is
         // its one row.
-        if !self.hold_message(&id.id, origin, text, token).await? {
+        if !self.hold_message(&id.id, origin, sent, token).await? {
             return Ok(Err(failure::unrecorded()));
         }
         if self.host.transcripts.records().command_delivered(&self.info.id, &claim.key).await.is_err() {

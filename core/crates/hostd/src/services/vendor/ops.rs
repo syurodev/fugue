@@ -19,6 +19,7 @@ use super::failure::{self, public, safe, Failed};
 use super::live::Command;
 use super::lost::lost_runs;
 use super::recover::Recorded;
+use super::sent::Sent;
 use super::start::{stopped, Profile, CLAUDE, SPAWN_LIMIT};
 use super::view::View;
 use super::VendorSessions;
@@ -91,6 +92,8 @@ impl Done {
 pub(super) struct Prepared {
     pub(super) session_id: String,
     pub(super) input: Input,
+    /// What the transcript keeps of it.
+    pub(super) sent: Sent,
     pub(super) claim: Claim,
     pub(super) canonical: Vec<String>,
 }
@@ -105,14 +108,14 @@ pub(super) fn prepare(operation: &str, command_id: &str, message: Message) -> Re
         origin: InputOrigin::User,
         attachments: native_attachments(&attachments),
     };
-    let mut canonical = vec![operation.to_owned(), session_id.clone(), text];
-    for file in attachments {
-        let data = hex(&sha256(&file.data));
-        canonical.extend([file.name, file.media_type, data]);
+    let mut canonical = vec![operation.to_owned(), session_id.clone(), text.clone()];
+    for file in &attachments {
+        let data = hex(&sha256(file.data.as_slice()));
+        canonical.extend([file.name.clone(), file.media_type.clone(), data]);
     }
     let meaning: Vec<&str> = canonical.iter().map(String::as_str).collect();
     let claim = Claim::new(command_id, digest(&meaning));
-    Ok(Prepared { session_id, input, claim, canonical })
+    Ok(Prepared { session_id, input, sent: Sent::new(text, attachments), claim, canonical })
 }
 
 impl VendorSessions {
@@ -171,16 +174,16 @@ impl VendorSessions {
     }
 
     pub(super) async fn send_command(self: &Arc<Self>, command_id: &str, message: Message) -> Result<(), Failed> {
-        let Prepared { session_id, input, claim, canonical } = prepare("send", command_id, message)?;
+        let Prepared { session_id, input, sent, claim, canonical } = prepare("send", command_id, message)?;
         let canonical: Vec<&str> = canonical.iter().map(String::as_str).collect();
         let (service, id) = (Arc::clone(self), session_id);
-        let work = async move { service.deliver(&id, input, claim).await.map(|()| Done::Nothing) };
+        let work = async move { service.deliver(&id, input, sent, claim).await.map(|()| Done::Nothing) };
         let done = self.commands.run(command_id, &canonical, INPUT_LIMIT, work).await?;
         done.map(drop).ok_or_else(still_running)
     }
 
     /// One delivery: the durable claim first, a resume if the session is stopped, then the actor.
-    async fn deliver(self: &Arc<Self>, session: &str, input: Input, claim: Claim) -> Result<(), Failed> {
+    async fn deliver(self: &Arc<Self>, session: &str, input: Input, sent: Sent, claim: Claim) -> Result<(), Failed> {
         if !self.unlocked() {
             return Err(failure::vault_locked());
         }
@@ -197,10 +200,10 @@ impl VendorSessions {
         self.account_still_served(session).await?;
         let resumed = started.elapsed();
         self.check_input(&input)?;
-        let sent = match self.live(session) {
+        let outcome = match self.live(session) {
             Some(live) => {
                 let asked = claim.clone();
-                match live.call(|reply| Command::Send { input, claim, reply }).await {
+                match live.call(|reply| Command::Send { input, sent, claim, reply }).await {
                     Some(sent) => sent,
                     // The actor ended without an answer, also in the middle of the delivery: the
                     // claim says whether the vendor may have the message.
@@ -212,14 +215,14 @@ impl VendorSessions {
         let elapsed = started.elapsed();
         if elapsed >= ANSWER_LIMIT {
             let line = format!("vendor delivery was slow session_id={session} elapsed_ms={}", elapsed.as_millis());
-            self.log(LogLevel::Warn, &format!("{line} resume_ms={} delivered={}", resumed.as_millis(), sent.is_ok()));
+            self.log(LogLevel::Warn, &format!("{line} resume_ms={} delivered={}", resumed.as_millis(), outcome.is_ok()));
         }
-        match sent {
+        match outcome {
             Err(failed) if failed.code == Code::VendorSessionNotFound => match records.snapshot(session).await {
                 Ok(info) if stopped(&info.state) => Err(Failed::new(Code::VendorSessionState, RESUMABLE_BY_SEND)),
                 _ => Err(failed),
             },
-            sent => sent,
+            outcome => outcome,
         }
     }
 

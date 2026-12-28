@@ -809,8 +809,10 @@ Differences from the Go host:
 - A detached or closed session has no process, so its rows and subagents show as unknown what the store still keeps
   running for a process whose stop is not proved. The store is not written. The Go host shows it running (FUG-665).
 - As in the Go host, a session stays `ready` while a turn the vendor started by itself runs.
-- As in the Go host, the row of a user message does not name its attachments: the stored item has the field, nothing fills
-  it, and neither the row view nor the desktop has a place for it (FUG-660, left).
+- A user message keeps what it was sent with, and its row names it (FUG-683, ADR 0018). The stored text is the user's own,
+  without the text files inlined for the vendor, which the Go host stores with it; so a work item named only inside an
+  attached text file is not linked from the message. The vendor gets the same bytes as before, and the command digest is
+  unchanged. `ReadMessageAttachment` is served by the Rust host alone: the Go host answers `unimplemented`.
 - A steer is claimed like a send, so its command id is delivered at most once also after a restart. The claim is released when
   the vendor adapter says nothing was written.
 - A permission mode, model or effort change is sent beside the session actor, after the vault was asked, and recorded only once
@@ -1033,7 +1035,7 @@ and the socket, both written as the Go host writes them; no run of the app's win
 | Composer | `ComposerService.GetDraftComposer`, `GetComposerState`, `GetCommandMenu`, `CheckAttachments` | served |
 | Session | `VendorService.StartSession`, `ResumeSession`, `Send`, `Steer`, `QueuePrompt`, `CancelQueuedPrompts`, `Interrupt`, `CloseSession`, `SetSessionMode`, `SetSessionModel`, `SetSessionEffort`, `CancelSessionQueued`, `StopSessionTask`, `BackgroundSessionTask`, `GetContextUsage`, the five MCP methods | served (`QueuePrompt` answers `vendor.unsupported`; a vendor that steers never asks for it) |
 | Approve | `InteractionService.ListPending`, `Answer`; topic `interaction` | served |
-| Transcript | `TranscriptService.TranscriptRows`, `TranscriptItem`, `TranscriptItemDetail`, `TranscriptSubagents`, `TranscriptSubagentRows`, `ReadRemoteImage`; topics `transcript:<id>`, `transcript-delta:<id>` | served |
+| Transcript | `TranscriptService.TranscriptRows`, `TranscriptItem`, `TranscriptItemDetail`, `TranscriptSubagents`, `TranscriptSubagentRows`, `ReadRemoteImage`, `ReadMessageAttachment`; topics `transcript:<id>`, `transcript-delta:<id>` | served |
 
 Before FUG-621 part 3 five of these answered `unimplemented`, and the desktop took it so: `ListSessionTree` left each
 workspace without sessions, marked stale (fails); `GetDraftComposer` left a new session with no agent and a model menu that

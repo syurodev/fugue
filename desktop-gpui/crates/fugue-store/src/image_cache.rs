@@ -9,15 +9,22 @@
 //!   is called only from an explicit user click, never during rendering or window ingestion.
 //! - Only raster formats (PNG, JPEG, GIF, WebP) are accepted; SVG and everything else are refused.
 //! - All errors map to `ImageState::Failed`; raw host error codes are never stored or displayed.
-//! - Vault lock clears all cached images; session switch clears remote images.
+//! - Vault lock clears all cached images; session switch clears remote images and attachments.
+//!
+//! The third kind of key, the images sent with messages, is in `attachment_images.rs`.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use fugue_hostlink::{ImagePayload, RpcFailure};
-use gpui::{Image, ImageFormat};
+use gpui::{Image, ImageFormat, RenderImage};
 
 use crate::rows_model::{Change, Read, RowsState, Step};
+
+#[path = "attachment_images.rs"]
+mod attachment;
+
+pub use attachment::{image_shape, is_picture, Decoded, ImageShape, ViewState};
 
 /// Maximum total encoded + decoded RGBA bytes kept in one transcript's image cache (counts toward ES-E01 1 GB PSS).
 pub const MAX_IMAGE_CACHE_BYTES: usize = 64 * 1024 * 1024;
@@ -32,11 +39,13 @@ pub(crate) fn entry_bytes(encoded_len: usize, width: u32, height: u32) -> usize 
 
 const CODE_VAULT_LOCKED: &str = "vendor.vault_locked";
 
-/// Cache key: local images are scoped to workspace/root/path, remote images to session/src.
+/// Cache key: local images are scoped to workspace/root/path, remote images to session/src, the images sent with a
+/// message to session/item/index.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ImageKey {
     Local { workspace_id: String, root_name: String, path: String },
     Remote { session_id: String, src: String },
+    Attachment { session_id: String, item_id: String, index: u32 },
 }
 
 /// Display state of one image. Never carries raw error codes or messages.
@@ -44,7 +53,17 @@ pub enum ImageKey {
 pub enum ImageState {
     Idle,
     Loading,
-    Loaded { image: Arc<Image>, width: u32, height: u32 },
+    Loaded {
+        image: Arc<Image>,
+        width: u32,
+        height: u32,
+    },
+    /// A scaled-down attachment; `width` and `height` are the whole image's, upright.
+    Thumb {
+        thumb: Arc<RenderImage>,
+        width: u32,
+        height: u32,
+    },
     Failed,
 }
 
@@ -77,6 +96,8 @@ pub struct ImageCache {
     inflight: HashSet<ImageKey>,
     waiters: HashMap<ImageKey, HashSet<String>>,
     total_bytes: usize,
+    retired: Vec<Arc<RenderImage>>,
+    viewed: Option<attachment::Viewed>,
 }
 
 impl ImageCache {
@@ -111,24 +132,30 @@ impl ImageCache {
 
     /// Clears every cached image (used on vault lock).
     pub fn clear_all(&mut self) {
-        self.entries.clear();
+        for (_, entry) in std::mem::take(&mut self.entries) {
+            self.retire(entry);
+        }
+        self.viewed = None;
         self.order.clear();
         self.inflight.clear();
         self.waiters.clear();
         self.total_bytes = 0;
     }
 
-    /// Clears remote images (used on session switch).
+    /// Clears what belongs to a session, remote images and attachments (used on session switch).
     pub fn clear_remote(&mut self) {
-        let remote: Vec<ImageKey> = self.entries.keys().filter(|k| matches!(k, ImageKey::Remote { .. })).cloned().collect();
+        let of_session = |k: &ImageKey| !matches!(k, ImageKey::Local { .. });
+        let remote: Vec<ImageKey> = self.entries.keys().filter(|k| of_session(k)).cloned().collect();
         for key in remote {
             if let Some(removed) = self.entries.remove(&key) {
                 self.total_bytes = self.total_bytes.saturating_sub(removed.bytes);
+                self.retire(removed);
             }
             self.order.retain(|k| k != &key);
         }
-        self.inflight.retain(|k| !matches!(k, ImageKey::Remote { .. }));
-        self.waiters.retain(|k, _| !matches!(k, ImageKey::Remote { .. }));
+        self.viewed = None;
+        self.inflight.retain(|k| !of_session(k));
+        self.waiters.retain(|k, _| !of_session(k));
     }
 
     /// Requests a local image (auto-load dedup). Returns `Some(key)` when the caller should send `ReadLocalImage`.
@@ -234,6 +261,7 @@ impl ImageCache {
             }
             if let Some(removed) = self.entries.remove(&oldest) {
                 self.total_bytes = self.total_bytes.saturating_sub(removed.bytes);
+                self.retire(removed);
             }
         }
     }

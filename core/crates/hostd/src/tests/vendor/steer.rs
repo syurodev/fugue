@@ -96,7 +96,8 @@ async fn a_steer_never_lands_in_a_turn_the_user_did_not_see() {
     for (at, seen) in [Seen::Turn("turn-1".to_owned()), Seen::Nothing].into_iter().enumerate() {
         let claim = deliver::Claim::new(&format!("late-{at}"), [0; 32]);
         let input = fugue_vendor_contract::Input { text: "late".to_owned(), ..Default::default() };
-        let answer = live.call(|reply| Command::Steer { input, claim, seen, reply }).await.unwrap();
+        let sent = super::sent::Sent::new("late".to_owned(), Vec::new());
+        let answer = live.call(|reply| Command::Steer { input, sent, claim, seen, reply }).await.unwrap();
         assert_eq!(answer.unwrap_err().code, Code::VendorTurnNotActive);
     }
     assert!(host.vendor.steered().is_empty());
@@ -161,7 +162,8 @@ fn handed(host: &Host, session: &str) -> tokio::task::JoinHandle<Result<(), fail
     tokio::spawn(async move {
         let claim = deliver::Claim::new("direct-1", [7; 32]);
         let input = fugue_vendor_contract::Input { text: "more".to_owned(), ..Default::default() };
-        live.call(|reply| Command::Steer { input, claim, seen: Seen::Turn("turn-1".to_owned()), reply }).await.unwrap()
+        let sent = super::sent::Sent::new("more".to_owned(), Vec::new());
+        live.call(|reply| Command::Steer { input, sent, claim, seen: Seen::Turn("turn-1".to_owned()), reply }).await.unwrap()
     })
 }
 
@@ -242,7 +244,7 @@ async fn what_the_vendor_cannot_take_is_refused_before_the_command_is_claimed() 
     host.vendor.no_images.store(true, Ordering::SeqCst);
     let image = || {
         let data = b"\x89PNG\r\n\x1a\n".to_vec();
-        let file = Attachment { name: "a.png".to_owned(), media_type: "image/png".to_owned(), data };
+        let file = Attachment { name: "a.png".to_owned(), media_type: "image/png".to_owned(), data: data.into() };
         ops::Message { session_id: session.clone(), text: "look".to_owned(), attachments: vec![file] }
     };
     let steered = host.service.steer_command("steer-1", image()).await.unwrap_err();

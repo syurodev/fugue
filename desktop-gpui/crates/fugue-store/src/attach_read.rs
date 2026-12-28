@@ -11,12 +11,21 @@ use std::sync::Arc;
 use bytes::Bytes;
 use fugue_hostlink::{FileKind, MAX_FILE_BYTES, MAX_FILE_FIELD_BYTES, MAX_IMAGE_SIDE};
 use gpui::{ImageFormat, RenderImage};
+use image::metadata::Orientation;
+use image::{DynamicImage, ImageDecoder as _};
 
 use crate::attach_model::{FileSource, Offered, ReadFile, ReadJob};
 use crate::image_cache::raster_format;
 
 /// The longest side of a thumbnail: twice the side of the chip's media box, for a dense screen.
 const THUMB_SIDE: u32 = 96;
+/// The largest a picture above a message is kept: twice its box.
+const ROW_WIDTH: u32 = 440;
+const ROW_HEIGHT: u32 = 320;
+/// The side of one of several pictures: twice its box.
+const SQUARE_SIDE: u32 = 240;
+/// The longest side of an opened picture.
+const VIEW_SIDE: u32 = 4096;
 /// The most pixels an image may declare for its thumbnail to be decoded.
 const MAX_THUMB_PIXELS: u64 = 40_000_000;
 /// The most memory a decoder may take.
@@ -126,6 +135,54 @@ fn reader(format: image::ImageFormat, data: &[u8]) -> image::ImageReader<Cursor<
 /// A small picture of an image, or nothing: the header is read and bounded before any pixel is decoded, and any
 /// failure leaves the file with an icon.
 pub(crate) fn thumbnail(media_type: &str, data: &[u8]) -> Option<Arc<RenderImage>> {
+    scaled(media_type, data, Scale::Chip).map(|s| s.image)
+}
+
+/// What a picture is scaled down for. None of them scales up.
+#[derive(Clone, Copy)]
+pub enum Scale {
+    /// A chip of the composer.
+    Chip,
+    /// One image above a message: twice its box, for a dense screen.
+    Row,
+    /// One of several: its middle square.
+    Square,
+    /// Opened over the window.
+    View,
+}
+
+impl Scale {
+    fn apply(self, image: DynamicImage) -> DynamicImage {
+        let within = |image: DynamicImage, width: u32, height: u32| {
+            if image.width() <= width && image.height() <= height {
+                image
+            } else {
+                image.thumbnail(width, height)
+            }
+        };
+        match self {
+            Self::Chip => within(image, THUMB_SIDE, THUMB_SIDE),
+            Self::Row => within(image, ROW_WIDTH, ROW_HEIGHT),
+            Self::Square => {
+                let (width, height) = (image.width(), image.height());
+                let side = width.min(height);
+                let square = image.crop_imm((width - side) / 2, (height - side) / 2, side, side);
+                within(square, SQUARE_SIDE, SQUARE_SIDE)
+            }
+            Self::View => within(image, VIEW_SIDE, VIEW_SIDE),
+        }
+    }
+}
+
+/// A picture ready to draw, with the size of the whole image as it is shown (its camera rotation applied).
+pub struct Scaled {
+    pub image: Arc<RenderImage>,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Decodes bytes nobody vouched for, within bounds, and scales them down. Off the UI thread only.
+pub(crate) fn scaled(media_type: &str, data: &[u8], scale: Scale) -> Option<Scaled> {
     let format = match raster_format(media_type)? {
         ImageFormat::Png => image::ImageFormat::Png,
         ImageFormat::Jpeg => image::ImageFormat::Jpeg,
@@ -133,7 +190,7 @@ pub(crate) fn thumbnail(media_type: &str, data: &[u8]) -> Option<Arc<RenderImage
         ImageFormat::Webp => image::ImageFormat::WebP,
         _ => return None,
     };
-    // A decoder that panics on a crafted file costs a thumbnail, not the reading task.
+    // A decoder that panics on a crafted file costs a picture, not the reading task.
     std::panic::catch_unwind(|| {
         let (width, height) = reader(format, data).into_dimensions().ok()?;
         let side = MAX_IMAGE_SIDE.unsigned_abs();
@@ -144,12 +201,20 @@ pub(crate) fn thumbnail(media_type: &str, data: &[u8]) -> Option<Arc<RenderImage
         limits.max_image_width = Some(width);
         limits.max_image_height = Some(height);
         limits.max_alloc = Some(MAX_DECODE_BYTES);
-        let mut decoder = reader(format, data);
-        decoder.limits(limits);
-        let mut small = decoder.decode().ok()?.thumbnail(THUMB_SIDE, THUMB_SIDE).into_rgba8();
+        let mut reader = reader(format, data);
+        reader.limits(limits);
+        let mut decoder = reader.into_decoder().ok()?;
+        if decoder.total_bytes() > MAX_DECODE_BYTES {
+            return None;
+        }
+        let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+        let mut whole = DynamicImage::from_decoder(decoder).ok()?;
+        whole.apply_orientation(orientation);
+        let (width, height) = (whole.width(), whole.height());
+        let mut small = scale.apply(whole).into_rgba8();
         // GPUI draws BGRA.
         small.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.swap(0, 2));
-        Some(Arc::new(RenderImage::new(vec![image::Frame::new(small)])))
+        Some(Scaled { image: Arc::new(RenderImage::new(vec![image::Frame::new(small)])), width, height })
     })
     .ok()
     .flatten()

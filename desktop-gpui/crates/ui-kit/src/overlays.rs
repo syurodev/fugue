@@ -6,18 +6,20 @@
 
 use std::collections::HashMap;
 
-use gpui::{App, FocusHandle, Global, WeakEntity, WeakFocusHandle, Window, WindowId};
+use gpui::{App, FocusHandle, Global, WeakFocusHandle, Window, WindowId};
 use gpui_component::dialog::DialogId;
 use gpui_component::WindowExt as _;
 
-use crate::dialog::Shell;
+/// What a dismissed dialog does so that it paints nothing more.
+type Dismiss = Box<dyn FnOnce(&mut App)>;
 
 #[derive(Default)]
 struct PerWindow {
     barred: bool,
     /// Counts the dismissals. A menu opened before the last one is stale.
     epoch: u64,
-    dialog: Option<(DialogId, WeakEntity<Shell>)>,
+    /// The shell dialog or the lightbox: a window has one of them at most.
+    dialog: Option<(DialogId, Dismiss)>,
     /// The focus of the last context menu opened: it is open while that holds the keyboard.
     menu: Option<WeakFocusHandle>,
 }
@@ -45,8 +47,8 @@ pub(crate) fn epoch(window: &Window, cx: &mut App) -> u64 {
     of(window, cx).epoch
 }
 
-pub(crate) fn hold_dialog(id: DialogId, shell: WeakEntity<Shell>, window: &Window, cx: &mut App) {
-    of(window, cx).dialog = Some((id, shell));
+pub(crate) fn hold_dialog(id: DialogId, dismiss: Dismiss, window: &Window, cx: &mut App) {
+    of(window, cx).dialog = Some((id, dismiss));
 }
 
 pub(crate) fn hold_menu(focus: &FocusHandle, window: &Window, cx: &mut App) {
@@ -74,10 +76,8 @@ pub fn bar_overlays(barred: bool, window: &mut Window, cx: &mut App) {
 pub fn dismiss_overlays(window: &mut Window, cx: &mut App) {
     let held = of(window, cx);
     held.epoch += 1;
-    let Some((id, shell)) = held.dialog.take() else { return };
-    if let Some(shell) = shell.upgrade() {
-        shell.update(cx, |shell, _| shell.dismiss());
-    }
+    let Some((id, dismiss)) = held.dialog.take() else { return };
+    dismiss(cx);
     // Deferred: this may be called while the window's root is drawing.
     window.defer(cx, move |window, cx| window.close_dialog_by_id(id, cx));
     window.refresh();

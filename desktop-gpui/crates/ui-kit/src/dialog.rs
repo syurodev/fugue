@@ -230,6 +230,8 @@ pub fn open_dialog(
             .footer(footer(&shell, cx))
     });
     held.update(cx, |shell, _| shell.id = Some(id));
-    overlays::hold_dialog(id, held.downgrade(), window, cx);
+    let shell = held.downgrade();
+    let dismiss = move |cx: &mut App| drop(shell.update(cx, |shell, _| shell.dismiss()));
+    overlays::hold_dialog(id, Box::new(dismiss), window, cx);
     true
 }

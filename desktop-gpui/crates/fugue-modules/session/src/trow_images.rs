@@ -151,7 +151,7 @@ pub fn render_image(
         return match state {
             ImageState::Loaded { image, width, height } => loaded_image(image, width, height, cx),
             ImageState::Idle | ImageState::Loading => loading_box(alt, cx),
-            ImageState::Failed => host_fallback(id, &note.fallback_label, &note.fallback_tooltip, cx),
+            ImageState::Failed | ImageState::Thumb { .. } => host_fallback(id, &note.fallback_label, &note.fallback_tooltip, cx),
         };
     }
     if note.kind == "remote" && note.allowed {
@@ -163,7 +163,7 @@ pub fn render_image(
                 Some(img_ctx) => click_to_load(id, note, img_ctx, cx),
                 None => host_fallback(id, &note.fallback_label, &note.fallback_tooltip, cx),
             },
-            ImageState::Failed => host_fallback(id, &note.fallback_label, &note.fallback_tooltip, cx),
+            ImageState::Failed | ImageState::Thumb { .. } => host_fallback(id, &note.fallback_label, &note.fallback_tooltip, cx),
         };
     }
     host_fallback(id, &note.fallback_label, &note.fallback_tooltip, cx)

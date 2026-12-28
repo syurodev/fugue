@@ -66,6 +66,7 @@ pub enum Read {
     Detail { item_id: String, full: bool },
     LocalImage { workspace_id: String, root_name: String, path: String },
     RemoteImage { src: String },
+    Attachment { item_id: String, index: u32 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,10 +214,12 @@ impl RowsState {
 
     /// Shows another session (or none): everything is dropped and the newest window is asked for.
     pub fn select(&mut self, session: Option<String>) -> Step {
+        // The pictures leaving with the session are carried over, so that their textures are released.
         self.clear_remote_images();
+        let images = self.images.carried();
         let phase = if session.is_some() { Phase::Loading } else { Phase::NoSession };
         let budget = self.budget;
-        *self = Self { phase: Some(phase), want_tail: session.is_some(), budget, session, ..Self::default() };
+        *self = Self { phase: Some(phase), want_tail: session.is_some(), budget, session, images, ..Self::default() };
         let mut step = Step::default();
         step.change.reset = true;
         step.reads = self.pump();

@@ -46,6 +46,7 @@ fn the_transcript_caps_are_pinned() {
     let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
     assert_eq!(cap(TRANSCRIPT_ROWS), Some(512));
     assert_eq!(cap(TRANSCRIPT_ITEM), Some(1024));
+    assert_eq!(cap(READ_MESSAGE_ATTACHMENT), Some(1024));
     // A 256 byte session id and three 10 digit sequences fit; the flat page read is gone.
     assert!(check(TRANSCRIPT_ROWS, CallKind::Unary, 256 + 3 * 12 + 16).is_ok());
     assert!(check(TRANSCRIPT_ROWS, CallKind::Unary, 513).is_err());

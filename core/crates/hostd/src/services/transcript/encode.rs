@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use fugue_transcript::{Content, TurnDiffFile};
+use fugue_transcript::{Content, MessageFile, TurnDiffFile};
 use serde_json::Value;
 
 /// A JSON string as Go's `encoding/json` writes it: `<`, `>`, `&` and the two line separators are
@@ -68,6 +68,20 @@ impl Object {
         self
     }
 
+    /// The files of a message, which the Go host does not write: left out when there are none, so that
+    /// a message without files is stored as the Go host stores it.
+    fn files(self, files: &[MessageFile]) -> Self {
+        if files.is_empty() {
+            return self;
+        }
+        let file = |f: &MessageFile| {
+            let o = Object::new().text("Name", &f.name).text("Type", &f.media_type).raw("Size", &f.size.to_string());
+            o.texts("Pieces", &f.pieces).end()
+        };
+        let list = format!("[{}]", files.iter().map(file).collect::<Vec<_>>().join(","));
+        self.raw("Files", &list)
+    }
+
     fn raw(mut self, name: &str, value: &str) -> Self {
         self.name(name);
         self.0.push_str(value);
@@ -84,7 +98,7 @@ impl Object {
 pub(super) fn encode(content: &Content) -> String {
     let o = Object::new();
     match content {
-        Content::UserMessage(v) => o.text("Text", &v.text).texts("Attachments", &v.attachments),
+        Content::UserMessage(v) => o.text("Text", &v.text).texts("Attachments", &v.attachments).files(&v.files),
         Content::AssistantMessage(v) => o.text("Text", &v.text),
         Content::Reasoning(v) => o.text("Text", &v.text),
         Content::ToolCall(v) => o.text("Title", &v.title).text("Input", &v.input).text("Output", &v.output),

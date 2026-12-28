@@ -153,6 +153,9 @@ fn inspect(item: &RowItem, options: &ProjectOptions) -> RowSpec {
     }
     spec.origin_label = origin_label(item);
     spec.chips = row_chips(item, options);
+    if item.kind == Kind::UserMessage {
+        spec.attachments.clone_from(&item.view.attachments);
+    }
     spec.hidden = is_empty_reasoning(item) || is_invisible(item);
     spec.annotations = message_annotations(item);
     spec

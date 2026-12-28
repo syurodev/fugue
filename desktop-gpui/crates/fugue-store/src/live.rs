@@ -53,11 +53,14 @@ pub(crate) fn command(session_id: String, read: Read) -> RowsCommand {
         Read::Detail { item_id, full } => RowsCommand::Detail { session_id, item_id, full },
         Read::LocalImage { workspace_id, root_name, path } => RowsCommand::LocalImage { session_id, workspace_id, root_name, path },
         Read::RemoteImage { src } => RowsCommand::RemoteImage { session_id, src },
+        Read::Attachment { item_id, index } => RowsCommand::Attachment { session_id, item_id, index },
     }
 }
 
 impl Transcript {
     pub fn live(handle: Handle, cx: &mut Context<Self>) -> Self {
+        // A pane that closes takes the textures of its pictures with it.
+        cx.on_release(Self::drop_pictures).detach();
         Self::build(Vec::new(), crate::generator::Generator::new(), Some(LiveState { handle, rows: RowsState::default() }), cx)
     }
 
@@ -168,6 +171,7 @@ impl Transcript {
         if let Some(live) = self.live.as_mut() {
             live.rows.clear_images();
             live.rows.clear_task_controls_inflight();
+            self.release_pictures(cx);
             cx.notify();
         }
     }
@@ -236,6 +240,11 @@ impl Transcript {
                 live.rows.on_local_image(&session_id, &workspace_id, &root_name, &path, result)
             }
             RowsUpdate::RemoteImage { session_id, src, result } => live.rows.on_remote_image(&session_id, &src, result),
+            // Decoded off the UI thread first.
+            RowsUpdate::Attachment { session_id, item_id, index, result } => {
+                self.attachment_answered(session_id, item_id, index, result, cx);
+                return false;
+            }
         };
         let compacted = step.change.compacted;
         self.finish(step, cx);
@@ -279,6 +288,7 @@ impl Transcript {
         let Some(live) = self.live.as_ref() else { return };
         live.send(step.reads);
         let (len, ready) = (live.rows.rows().len(), live.rows.phase() == Phase::Ready);
+        self.release_pictures(cx);
         self.follow(step.change, len, ready, cx);
         cx.notify();
     }
@@ -363,6 +373,9 @@ impl Transcript {
         }
     }
 }
+
+#[path = "live_attachments.rs"]
+mod attachments;
 
 #[cfg(test)]
 #[path = "live_tests.rs"]

@@ -54,6 +54,9 @@ const (
 	// TranscriptServiceReadRemoteImageProcedure is the fully-qualified name of the TranscriptService's
 	// ReadRemoteImage RPC.
 	TranscriptServiceReadRemoteImageProcedure = "/fugue.transcript.v1.TranscriptService/ReadRemoteImage"
+	// TranscriptServiceReadMessageAttachmentProcedure is the fully-qualified name of the
+	// TranscriptService's ReadMessageAttachment RPC.
+	TranscriptServiceReadMessageAttachmentProcedure = "/fugue.transcript.v1.TranscriptService/ReadMessageAttachment"
 )
 
 // TranscriptServiceClient is a client for the fugue.transcript.v1.TranscriptService service.
@@ -70,6 +73,9 @@ type TranscriptServiceClient interface {
 	// ReadRemoteImage fetches one remote https image the session's transcript shows, through the host, so the
 	// client needs no HTTP stack. It is the remote twin of WorkspaceService.ReadLocalImage.
 	ReadRemoteImage(context.Context, *connect.Request[v1.ReadRemoteImageRequest]) (*connect.Response[v1.ReadRemoteImageResponse], error)
+	// ReadMessageAttachment reads the bytes of an image a user message of the session was sent with (FUG-683). Only
+	// what an item of that session names is served; a locked vault serves nothing.
+	ReadMessageAttachment(context.Context, *connect.Request[v1.ReadMessageAttachmentRequest]) (*connect.Response[v1.ReadMessageAttachmentResponse], error)
 }
 
 // NewTranscriptServiceClient constructs a client for the fugue.transcript.v1.TranscriptService
@@ -125,6 +131,12 @@ func NewTranscriptServiceClient(httpClient connect.HTTPClient, baseURL string, o
 			connect.WithSchema(transcriptServiceMethods.ByName("ReadRemoteImage")),
 			connect.WithClientOptions(opts...),
 		),
+		readMessageAttachment: connect.NewClient[v1.ReadMessageAttachmentRequest, v1.ReadMessageAttachmentResponse](
+			httpClient,
+			baseURL+TranscriptServiceReadMessageAttachmentProcedure,
+			connect.WithSchema(transcriptServiceMethods.ByName("ReadMessageAttachment")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -137,6 +149,7 @@ type transcriptServiceClient struct {
 	transcriptSubagentRows *connect.Client[v1.TranscriptSubagentRowsRequest, v1.TranscriptSubagentRowsResponse]
 	transcriptItemDetail   *connect.Client[v1.TranscriptItemDetailRequest, v1.TranscriptItemDetailResponse]
 	readRemoteImage        *connect.Client[v1.ReadRemoteImageRequest, v1.ReadRemoteImageResponse]
+	readMessageAttachment  *connect.Client[v1.ReadMessageAttachmentRequest, v1.ReadMessageAttachmentResponse]
 }
 
 // TranscriptPage calls fugue.transcript.v1.TranscriptService.TranscriptPage.
@@ -174,6 +187,11 @@ func (c *transcriptServiceClient) ReadRemoteImage(ctx context.Context, req *conn
 	return c.readRemoteImage.CallUnary(ctx, req)
 }
 
+// ReadMessageAttachment calls fugue.transcript.v1.TranscriptService.ReadMessageAttachment.
+func (c *transcriptServiceClient) ReadMessageAttachment(ctx context.Context, req *connect.Request[v1.ReadMessageAttachmentRequest]) (*connect.Response[v1.ReadMessageAttachmentResponse], error) {
+	return c.readMessageAttachment.CallUnary(ctx, req)
+}
+
 // TranscriptServiceHandler is an implementation of the fugue.transcript.v1.TranscriptService
 // service.
 type TranscriptServiceHandler interface {
@@ -189,6 +207,9 @@ type TranscriptServiceHandler interface {
 	// ReadRemoteImage fetches one remote https image the session's transcript shows, through the host, so the
 	// client needs no HTTP stack. It is the remote twin of WorkspaceService.ReadLocalImage.
 	ReadRemoteImage(context.Context, *connect.Request[v1.ReadRemoteImageRequest]) (*connect.Response[v1.ReadRemoteImageResponse], error)
+	// ReadMessageAttachment reads the bytes of an image a user message of the session was sent with (FUG-683). Only
+	// what an item of that session names is served; a locked vault serves nothing.
+	ReadMessageAttachment(context.Context, *connect.Request[v1.ReadMessageAttachmentRequest]) (*connect.Response[v1.ReadMessageAttachmentResponse], error)
 }
 
 // NewTranscriptServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -240,6 +261,12 @@ func NewTranscriptServiceHandler(svc TranscriptServiceHandler, opts ...connect.H
 		connect.WithSchema(transcriptServiceMethods.ByName("ReadRemoteImage")),
 		connect.WithHandlerOptions(opts...),
 	)
+	transcriptServiceReadMessageAttachmentHandler := connect.NewUnaryHandler(
+		TranscriptServiceReadMessageAttachmentProcedure,
+		svc.ReadMessageAttachment,
+		connect.WithSchema(transcriptServiceMethods.ByName("ReadMessageAttachment")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/fugue.transcript.v1.TranscriptService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case TranscriptServiceTranscriptPageProcedure:
@@ -256,6 +283,8 @@ func NewTranscriptServiceHandler(svc TranscriptServiceHandler, opts ...connect.H
 			transcriptServiceTranscriptItemDetailHandler.ServeHTTP(w, r)
 		case TranscriptServiceReadRemoteImageProcedure:
 			transcriptServiceReadRemoteImageHandler.ServeHTTP(w, r)
+		case TranscriptServiceReadMessageAttachmentProcedure:
+			transcriptServiceReadMessageAttachmentHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -291,4 +320,8 @@ func (UnimplementedTranscriptServiceHandler) TranscriptItemDetail(context.Contex
 
 func (UnimplementedTranscriptServiceHandler) ReadRemoteImage(context.Context, *connect.Request[v1.ReadRemoteImageRequest]) (*connect.Response[v1.ReadRemoteImageResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.transcript.v1.TranscriptService.ReadRemoteImage is not implemented"))
+}
+
+func (UnimplementedTranscriptServiceHandler) ReadMessageAttachment(context.Context, *connect.Request[v1.ReadMessageAttachmentRequest]) (*connect.Response[v1.ReadMessageAttachmentResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.transcript.v1.TranscriptService.ReadMessageAttachment is not implemented"))
 }

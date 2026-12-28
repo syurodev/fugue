@@ -5,9 +5,11 @@
 use fugue_platform::errcode::{Code, Error};
 use fugue_transcript::{
     build_view, fit_storage, ApprovalContent, AssistantMessageContent, CommandContent, Content, FileChangeContent, FileSummary, Kind,
-    NoticeContent, PlanContent, ReasoningContent, Redactor, SubagentContent, TaskLinkContent, TeamProposalContent, ToolCallContent,
-    TurnDiffContent, TurnDiffFile, UserMessageContent, View as Shown, ViewKind, HOOK_OUTCOME_UNKNOWN,
+    MessageFile, NoticeContent, PlanContent, ReasoningContent, Redactor, RowAttachment, SubagentContent, TaskLinkContent,
+    TeamProposalContent, ToolCallContent, TurnDiffContent, TurnDiffFile, UserMessageContent, View as Shown, ViewKind, HOOK_OUTCOME_UNKNOWN,
 };
+use fugue_vendor_contract::composer::format_attachment_size;
+use fugue_vendor_contract::{kind_of_media_type, AttachmentKind, MAX_ATTACHMENTS};
 use serde_json::{Map, Value};
 
 /// The bytes a title, an input or a step of a view may have.
@@ -39,6 +41,8 @@ pub(super) struct View {
     pub(super) hook: Option<Hook>,
     pub(super) exit_code: Option<i64>,
     pub(super) link: String,
+    /// The files of a user message.
+    pub(super) attachments: Vec<RowAttachment>,
 }
 
 impl View {
@@ -51,7 +55,8 @@ impl View {
         let files: usize = self.files.iter().map(|file| 48 + file.header.len()).sum();
         let steps: usize = self.steps.iter().map(|step| 16 + step.len()).sum();
         let hook = self.hook.as_ref().map_or(0, |hook| 64 + hook.name.len() + hook.event.len() + hook.outcome.len());
-        192 + self.text.len() + self.title.len() + self.input.len() + self.link.len() + files + steps + hook
+        let sent: usize = self.attachments.iter().map(|file| 64 + file.name.len() + file.size_label.len()).sum();
+        192 + self.text.len() + self.title.len() + self.input.len() + self.link.len() + files + steps + hook + sent
     }
 }
 
@@ -124,7 +129,19 @@ pub(super) fn decode(kind: Kind, data: &[u8]) -> Result<Option<Content>, Error> 
     }
     let mut f = fields(serde_json::from_slice(data).map_err(|_| corrupt())?)?;
     let content = match kind {
-        Kind::UserMessage => Content::UserMessage(UserMessageContent { text: f.text("Text")?, attachments: f.texts("Attachments")? }),
+        Kind::UserMessage => {
+            let file = |value| {
+                let mut f = fields(value)?;
+                Ok::<_, Error>(MessageFile {
+                    name: f.text("Name")?,
+                    media_type: f.text("Type")?,
+                    size: f.number("Size")?.unwrap_or(0),
+                    pieces: f.texts("Pieces")?,
+                })
+            };
+            let files = f.list("Files")?.into_iter().map(file).collect::<Result<_, _>>()?;
+            Content::UserMessage(UserMessageContent { text: f.text("Text")?, attachments: f.texts("Attachments")?, files })
+        }
         Kind::AssistantMessage => Content::AssistantMessage(AssistantMessageContent { text: f.text("Text")? }),
         Kind::Reasoning => Content::Reasoning(ReasoningContent { text: f.text("Text")? }),
         Kind::ToolCall => {
@@ -206,7 +223,10 @@ pub(super) fn redact(content: &mut Content, redactor: &dyn Redactor) {
         mask_in(field, redactor);
     }
     match content {
-        Content::UserMessage(v) => v.attachments.iter_mut().for_each(|a| mask_in(a, redactor)),
+        Content::UserMessage(v) => {
+            v.attachments.iter_mut().for_each(|a| mask_in(a, redactor));
+            v.files.iter_mut().for_each(|f| mask_in(&mut f.name, redactor));
+        }
         Content::Plan(v) => v.steps.iter_mut().for_each(|s| mask_in(s, redactor)),
         Content::TurnDiff(v) => v.files.iter_mut().for_each(|f| mask_in(&mut f.path, redactor)),
         Content::Command(v) => {
@@ -284,8 +304,27 @@ pub(super) fn item_view(mut content: Content, kind: Kind, redactor: &dyn Redacto
             View { hook: Some(hook), ..shown(ViewKind::ToolOutput, &v.text) }
         }
         Content::Notice(v) => View { exit_code: v.exit_code, link: v.link.trim().to_owned(), ..shown(ViewKind::Text, &v.text) },
+        Content::UserMessage(v) => View { attachments: attachments_of(v.files), ..shown(ViewKind::Text, &v.text) },
         mut other => largest(large_fields(&mut other)).map(|text| shown(view_kind(kind), text)).unwrap_or_default(),
     }
+}
+
+/// The files of a message as its row names them, never more than one message can have.
+fn attachments_of(files: Vec<MessageFile>) -> Vec<RowAttachment> {
+    let row = |file: MessageFile| {
+        let kind = match kind_of_media_type(&file.media_type) {
+            AttachmentKind::Image => "image",
+            AttachmentKind::Pdf => "pdf",
+            _ => "text",
+        };
+        RowAttachment {
+            name: file.name,
+            kind: kind.to_owned(),
+            size_label: format_attachment_size(file.size),
+            readable: kind == "image" && !file.pieces.is_empty(),
+        }
+    };
+    files.into_iter().take(MAX_ATTACHMENTS).map(row).collect()
 }
 
 impl View {

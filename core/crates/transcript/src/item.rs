@@ -68,7 +68,12 @@ records! {
     /// Who wrote a user message; `status` is empty, [`MESSAGE_WAITING`], [`MESSAGE_NOT_DELIVERED`] or
     /// [`MESSAGE_DELIVERY_UNKNOWN`].
     UserMessageMetadata { origin: String, status: String }
-    UserMessageContent { text: String, attachments: Vec<String> }
+    /// `attachments` are the names of the files sent with the message, which the Go host also reads; `files` says
+    /// more of each, in the same order.
+    UserMessageContent { text: String, attachments: Vec<String>, files: Vec<MessageFile> }
+    /// One file of a message. `pieces` are the sealed payloads that hold its bytes, in order; none when they
+    /// were not kept.
+    MessageFile { name: String, media_type: String, size: i64, pieces: Vec<String> }
     /// `task_id` links a subagent's child item to its subagent item, here and below.
     /// `cut_off`: the answer ended before it was finished, here and on a thought.
     AssistantMessageMetadata { model_id: String, task_id: String, cut_off: bool }
@@ -187,7 +192,7 @@ unions!(
     TurnDiff(TurnDiffMetadata, TurnDiffContent),
 );
 
-opaque_debug!(TurnDiffFile);
+opaque_debug!(TurnDiffFile, MessageFile);
 
 /// `derive(Debug)` for the metadata records, which carry no content.
 macro_rules! plain_debug {

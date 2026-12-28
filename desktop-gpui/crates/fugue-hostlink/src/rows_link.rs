@@ -69,6 +69,10 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: RowsCommand) {
                 let result = client.read_remote_image(&session_id, &src).await.map_err(RpcFailure::from);
                 RowsUpdate::RemoteImage { session_id, src, result }
             }
+            RowsCommand::Attachment { session_id, item_id, index } => {
+                let result = client.read_message_attachment(&session_id, &item_id, index).await.map_err(RpcFailure::from);
+                RowsUpdate::Attachment { session_id, item_id, index, result }
+            }
         };
         updates.send(Update::Rows(update));
     });
@@ -85,6 +89,9 @@ pub fn refuse(updates: &Updates, command: RowsCommand) {
             RowsUpdate::LocalImage { session_id, workspace_id, root_name, path, result: Err(failure()) }
         }
         RowsCommand::RemoteImage { session_id, src } => RowsUpdate::RemoteImage { session_id, src, result: Err(failure()) },
+        RowsCommand::Attachment { session_id, item_id, index } => {
+            RowsUpdate::Attachment { session_id, item_id, index, result: Err(failure()) }
+        }
     };
     updates.send(Update::Rows(update));
 }

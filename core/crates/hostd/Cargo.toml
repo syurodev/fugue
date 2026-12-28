@@ -12,6 +12,7 @@ path = "src/main.rs"
 fugue-approvalcard.workspace = true
 fugue-claude.workspace = true
 fugue-database.workspace = true
+fugue-imagehdr.workspace = true
 fugue-interaction.workspace = true
 fugue-login.workspace = true
 fugue-memory.workspace = true

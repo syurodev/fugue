@@ -38,7 +38,7 @@ const SMALL: [&str; 14] = [
 ];
 
 fn message(session_id: String, text: String, attachments: Vec<pb::Attachment>) -> Message {
-    let attachments = attachments.into_iter().map(|a| Attachment { name: a.name, media_type: a.media_type, data: a.data }).collect();
+    let attachments = attachments.into_iter().map(|a| Attachment { name: a.name, media_type: a.media_type, data: a.data.into() }).collect();
     Message { session_id, text, attachments }
 }
 

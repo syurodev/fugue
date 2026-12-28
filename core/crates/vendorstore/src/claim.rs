@@ -102,7 +102,7 @@ fn read(conn: &Connection, context: &Context, key: &str) -> Result<Option<Comman
 }
 
 /// Writes in a transaction of its own, under the vault epoch it starts in.
-fn write<T>(
+pub(crate) fn write<T>(
     conn: &mut Connection,
     context: &Context,
     session: &str,

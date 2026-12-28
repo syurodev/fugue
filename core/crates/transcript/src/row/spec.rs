@@ -50,6 +50,10 @@ pub struct RowSpec {
     /// The header of a user message from the team lead or from the app.
     pub origin_label: &'static str,
     pub chips: Vec<RowChip>,
+    /// The files sent with a user message.
+    // The Go vectors have no such field.
+    #[cfg_attr(test, serde(skip))]
+    pub attachments: Vec<RowAttachment>,
     /// The control facts of a running tool or subagent.
     pub task_id: String,
     pub can_stop: bool,

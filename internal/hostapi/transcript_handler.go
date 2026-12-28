@@ -2,6 +2,7 @@ package hostapi
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"connectrpc.com/connect"
@@ -216,6 +217,13 @@ func (h *transcriptHandler) ReadRemoteImage(ctx context.Context, req *connect.Re
 	return connect.NewResponse(&transcriptv1.ReadRemoteImageResponse{
 		Data: img.Data, MediaType: img.MediaType, Width: img.Width, Height: img.Height,
 	}), nil
+}
+
+var errAttachmentsRustOnly = errors.New("message attachments are served by the Rust host only")
+
+// ReadMessageAttachment is served by the Rust host only (FUG-683): this host keeps no bytes of an attachment.
+func (h *transcriptHandler) ReadMessageAttachment(context.Context, *connect.Request[transcriptv1.ReadMessageAttachmentRequest]) (*connect.Response[transcriptv1.ReadMessageAttachmentResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errAttachmentsRustOnly)
 }
 
 var _ transcriptv1connect.TranscriptServiceHandler = (*transcriptHandler)(nil)

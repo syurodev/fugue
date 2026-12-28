@@ -9,6 +9,7 @@ mod approval_delivery;
 mod approval_ends;
 mod approval_secrets;
 mod approvals;
+mod attachments;
 mod checkout;
 mod command_lists;
 mod composer;

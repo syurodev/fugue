@@ -38,6 +38,7 @@ mod recover;
 mod rpc;
 mod rpc_controls;
 mod rpc_listing;
+mod sent;
 mod slots;
 mod start;
 mod steer;

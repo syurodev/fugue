@@ -205,7 +205,8 @@ impl Panes {
         | RowsUpdate::Item { session_id, .. }
         | RowsUpdate::Detail { session_id, .. }
         | RowsUpdate::LocalImage { session_id, .. }
-        | RowsUpdate::RemoteImage { session_id, .. }) = &update;
+        | RowsUpdate::RemoteImage { session_id, .. }
+        | RowsUpdate::Attachment { session_id, .. }) = &update;
         if let Some(pane) = self.get(session_id) {
             // A subagent's rows ask for their own details; those answers are not the transcript's.
             let Some(update) = pane.subagents.update(cx, |s, cx| s.claim_rows(update, cx)) else { return };

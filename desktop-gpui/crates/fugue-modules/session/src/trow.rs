@@ -41,6 +41,13 @@ impl RowList {
         }
     }
 
+    /// Asks for the thumbnails of a message's images. Only the session's own list shows them.
+    pub fn request_attachments(&self, item_id: &str, indices: &[u32], cx: &mut App) {
+        if self.run.is_none() {
+            drop(self.transcript.update(cx, |t, cx| indices.iter().for_each(|index| t.request_attachment(item_id, *index, cx))));
+        }
+    }
+
     pub fn request_remote_image(&self, item_id: &str, src: &str, cx: &mut App) {
         match &self.run {
             Some(run) => drop(run.update(cx, |s, cx| s.request_remote_image(item_id, src, cx))),

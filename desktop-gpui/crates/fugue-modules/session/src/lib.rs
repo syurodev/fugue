@@ -71,6 +71,7 @@ mod transcript_view;
 mod tree_row;
 mod trow;
 mod trow_actions;
+mod trow_attach;
 mod trow_detail;
 mod trow_detail_blocks;
 mod trow_detail_diff;
@@ -89,6 +90,7 @@ mod trow_route_tests;
 mod trow_subagent;
 mod trow_tasks;
 mod trow_thought;
+mod trow_viewer;
 mod trow_work;
 
 pub use card_shell::install as install_cards;

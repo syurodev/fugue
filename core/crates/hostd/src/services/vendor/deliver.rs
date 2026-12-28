@@ -15,6 +15,7 @@ use super::actor::{Actor, Fault};
 use super::command::{hex, sha256};
 use super::failure::{claimed_unknown, command_conflict, public, safe, state_refused, unrecorded, Failed};
 use super::live::Live;
+use super::sent::Sent;
 use crate::config::LogLevel;
 
 /// How long the vendor may take over one delivery. Nothing else ends a call it never answers.
@@ -81,7 +82,7 @@ pub(super) fn stopped() -> Failed {
 
 impl Actor {
     /// Starts a turn. The outer error ends the actor; the inner one only refuses the message.
-    pub(super) async fn send(&mut self, input: Input, claim: Claim) -> Result<Result<(), Failed>, Fault> {
+    pub(super) async fn send(&mut self, input: Input, sent: Sent, claim: Claim) -> Result<Result<(), Failed>, Fault> {
         if self.state.kind != SessionState::Ready {
             return Ok(Err(state_refused()));
         }
@@ -89,7 +90,7 @@ impl Actor {
             let mut gate = self.live.gate();
             (gate.sending, gate.stop_requested) = (true, false);
         }
-        let outcome = self.start_turn(input, claim).await;
+        let outcome = self.start_turn(input, sent, claim).await;
         {
             let mut gate = self.live.gate();
             (gate.sending, gate.stop_requested) = (false, false);
@@ -97,11 +98,10 @@ impl Actor {
         outcome
     }
 
-    async fn start_turn(&mut self, input: Input, claim: Claim) -> Result<Result<(), Failed>, Fault> {
+    async fn start_turn(&mut self, input: Input, sent: Sent, claim: Claim) -> Result<Result<(), Failed>, Fault> {
         // The baseline precedes the input, so the diff holds only what the turn changed.
         let baseline = self.baseline().await;
         let origin = origin_of(&input);
-        let text = input.text.clone();
         let turn = match self.hand_over(input, &claim).await {
             Ok(Ok(turn)) => turn,
             refused => {
@@ -136,7 +136,7 @@ impl Actor {
         self.track(&turn.id, baseline);
         self.state = next;
         self.log(LogLevel::Info, &format!("vendor turn started turn_id={}", turn.id));
-        if !self.record_message(&turn.id, origin, text).await? {
+        if !self.record_message(&turn.id, origin, sent).await? {
             return Ok(Err(unrecorded()));
         }
         self.crash_point();
@@ -150,17 +150,17 @@ impl Actor {
 
     /// Stores the message the vendor took as a row of `turn`; `false` when the item could get no
     /// identity.
-    pub(super) async fn record_message(&mut self, turn: &str, origin: &str, text: String) -> Result<bool, Fault> {
-        let Some(item) = self.user_message(turn, origin, text, "") else { return Ok(false) };
+    pub(super) async fn record_message(&mut self, turn: &str, origin: &str, sent: Sent) -> Result<bool, Fault> {
+        let content = self.keep(sent).await;
+        let Some(item) = self.user_message(turn, origin, content, "") else { return Ok(false) };
         self.record(item).await.map_err(Fault::handed)?;
         Ok(true)
     }
 
     /// A message of the person, of the lead or of Fugue as an item of `turn`.
-    pub(super) fn user_message(&self, turn: &str, origin: &str, text: String, status: &str) -> Option<Item> {
+    pub(super) fn user_message(&self, turn: &str, origin: &str, content: UserMessageContent, status: &str) -> Option<Item> {
         let metadata = Metadata::UserMessage(UserMessageMetadata { origin: origin.to_owned(), status: status.to_owned() });
-        let content = Content::UserMessage(UserMessageContent { text, attachments: Vec::new() });
-        self.item(turn, Kind::UserMessage, metadata, Some(content))
+        self.item(turn, Kind::UserMessage, metadata, Some(Content::UserMessage(content)))
     }
 
     /// Gives back the claim of a command whose message never reached the vendor.

@@ -52,6 +52,7 @@ pub const TRANSCRIPT_ITEM_DETAIL: &str = "/fugue.transcript.v1.TranscriptService
 pub const TRANSCRIPT_SUBAGENTS: &str = "/fugue.transcript.v1.TranscriptService/TranscriptSubagents";
 pub const TRANSCRIPT_SUBAGENT_ROWS: &str = "/fugue.transcript.v1.TranscriptService/TranscriptSubagentRows";
 pub const READ_REMOTE_IMAGE: &str = "/fugue.transcript.v1.TranscriptService/ReadRemoteImage";
+pub const READ_MESSAGE_ATTACHMENT: &str = "/fugue.transcript.v1.TranscriptService/ReadMessageAttachment";
 pub const LIST_ACCOUNTS: &str = "/fugue.accounts.v1.AccountService/ListAccounts";
 pub const CHECK_ACCOUNTS: &str = "/fugue.accounts.v1.AccountService/CheckAccounts";
 pub const START_LOGIN: &str = "/fugue.accounts.v1.AccountService/StartLogin";
@@ -168,6 +169,8 @@ pub const ROWS: &[Row] = &[
     row(TRANSCRIPT_SUBAGENTS, CallKind::Unary, 512),
     row(TRANSCRIPT_SUBAGENT_ROWS, CallKind::Unary, 1024),
     row(READ_REMOTE_IMAGE, CallKind::Unary, 8 * 1024),
+    // FUG-683: two ids and an index.
+    row(READ_MESSAGE_ATTACHMENT, CallKind::Unary, 1024),
     // Accounts (FUG-390). SubmitLoginCode carries a code of up to 1 KiB plus its ids and framing.
     row(LIST_ACCOUNTS, CallKind::Unary, 16),
     row(CHECK_ACCOUNTS, CallKind::Unary, 64),

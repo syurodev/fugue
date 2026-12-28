@@ -377,6 +377,9 @@ fn content_is_written_as_go_writes_it() {
         let content = content::decode(Kind::TurnDiff, diff.as_bytes()).unwrap().unwrap();
         assert_eq!(encode(&content), diff);
     }
+    let files = r#"{"Text":"t","Attachments":["a.png"],"Files":[{"Name":"a.png","Type":"image/png","Size":3,"Pieces":["ab"]}]}"#;
+    let content = content::decode(Kind::UserMessage, files.as_bytes()).unwrap().unwrap();
+    assert_eq!(encode(&content), files);
     assert!(content::decode(Kind::UserMessage, br#"{"Text":1}"#).is_err());
 }
 

@@ -199,7 +199,7 @@ impl Transcripts {
         (rows, projection.order.iter().map(item).collect())
     }
 
-    pub(super) async fn rows(&self, request: &TranscriptRowsRequest) -> Result<TranscriptRowsResponse, Error> {
+    pub(in crate::services) async fn rows(&self, request: &TranscriptRowsRequest) -> Result<TranscriptRowsResponse, Error> {
         not_negative(request.before_sequence)?;
         let session = request.session_id.as_str();
         let row = self.store.snapshot(session).await.map_err(session_error)?;

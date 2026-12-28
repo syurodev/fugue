@@ -492,6 +492,21 @@ message TranscriptRowSpec {
   // run in this session, for TranscriptSubagentRows. label, object and status_line of the row name the run and
   // its state now. Empty on every other row (FUG-592).
   string resumed_run_id = 38;
+  // attachments are the files sent with a user message, in the order the user gave them, at most the 10 a message
+  // can have; empty on every other item, while the vault is locked, and on a message stored before they were kept.
+  repeated TranscriptMessageAttachment attachments = 39;
+}
+// TranscriptMessageAttachment is one file sent with a user message. The name is the user's own and untrusted.
+message TranscriptMessageAttachment {
+  // index names the file in ReadMessageAttachment.
+  uint32 index = 1;
+  string name = 2;
+  // kind is image, pdf or text.
+  string kind = 3;
+  // size_label is the host's wording of the size: "12 B", "4 KB", "3.1 MB".
+  string size_label = 4;
+  // readable is true for an image whose bytes the host kept: ReadMessageAttachment answers them.
+  bool readable = 5;
 }
 // TranscriptRowChip is one small read-only tag on a row; the wording is the host's.
 message TranscriptRowChip {
@@ -965,6 +980,22 @@ message TranscriptMcpErrorBody {
   string raw_label = 9;
 }
 
+// ReadMessageAttachmentRequest names one readable attachment of a user message of the session.
+message ReadMessageAttachmentRequest {
+  string session_id = 1;
+  string item_id = 2;
+  uint32 index = 3;
+}
+
+// ReadMessageAttachmentResponse is an image as it was sent, at most 20 MiB: PNG, JPEG, GIF or WebP. media_type,
+// width and height are read from the bytes.
+message ReadMessageAttachmentResponse {
+  bytes data = 1;
+  string media_type = 2;
+  int32 width = 3;
+  int32 height = 4;
+}
+
 // ReadRemoteImageRequest names the image as the host annotated it. The host accepts only a source that a message
 // of the session shows as a remote, allowed image (TranscriptImageAnnotation) and decides again for itself: the
 // verdict is derived on the host from the stored text, never taken from the client.
@@ -997,4 +1028,8 @@ service TranscriptService {
   // ReadRemoteImage fetches one remote https image the session's transcript shows, through the host, so the
   // client needs no HTTP stack. It is the remote twin of WorkspaceService.ReadLocalImage.
   rpc ReadRemoteImage(ReadRemoteImageRequest) returns (ReadRemoteImageResponse);
+
+  // ReadMessageAttachment reads the bytes of an image a user message of the session was sent with (FUG-683). Only
+  // what an item of that session names is served; a locked vault serves nothing.
+  rpc ReadMessageAttachment(ReadMessageAttachmentRequest) returns (ReadMessageAttachmentResponse);
 }

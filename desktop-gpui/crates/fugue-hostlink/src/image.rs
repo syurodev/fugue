@@ -1,9 +1,10 @@
-//! Image reads through the host (FUG-554): `WorkspaceService.ReadLocalImage` and `TranscriptService.ReadRemoteImage`.
-//! The client never fetches images directly; it sends only the workspace/root/path (local) or session/src (remote)
+//! Image reads through the host (FUG-554, FUG-683): `WorkspaceService.ReadLocalImage`,
+//! `TranscriptService.ReadRemoteImage` and `TranscriptService.ReadMessageAttachment`. The client never fetches images
+//! directly; it sends only the workspace/root/path (local), session/src (remote) or session/item/index (attachment)
 //! and accepts only bounded raster payloads returned by the host.
 
 use super::error::LinkError;
-use super::pb::transcript::{ReadRemoteImageRequest, ReadRemoteImageResponse};
+use super::pb::transcript::{ReadMessageAttachmentRequest, ReadMessageAttachmentResponse, ReadRemoteImageRequest, ReadRemoteImageResponse};
 use super::pb::workspace::{ReadLocalImageRequest, ReadLocalImageResponse};
 use super::rows::MAX_ID_BYTES;
 use super::HostClient;
@@ -14,6 +15,10 @@ pub const MAX_IMAGE_PATH_BYTES: usize = 4096;
 pub const MAX_IMAGE_SRC_BYTES: usize = 4096;
 /// Maximum image payload size the host guarantees (10 MiB, per `transcript.proto` / `workspace.proto`).
 pub const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
+/// Maximum size of an image sent with a message (20 MiB, the limit of one attachment).
+pub const MAX_ATTACHMENT_IMAGE_BYTES: usize = 20 * 1024 * 1024;
+/// The most files one message can have.
+pub const MAX_MESSAGE_ATTACHMENTS: usize = 10;
 /// Maximum side length in pixels per `transcript.proto`.
 pub const MAX_IMAGE_SIDE: i32 = 16_384;
 
@@ -28,7 +33,11 @@ pub struct ImagePayload {
 
 impl ImagePayload {
     fn validate(self) -> Result<Self, LinkError> {
-        if self.data.len() > MAX_IMAGE_BYTES {
+        self.validate_within(MAX_IMAGE_BYTES)
+    }
+
+    fn validate_within(self, max_bytes: usize) -> Result<Self, LinkError> {
+        if self.data.len() > max_bytes {
             return Err(LinkError::Protocol("an image payload is larger than the host limit"));
         }
         if self.width < 0 || self.height < 0 || self.width > MAX_IMAGE_SIDE || self.height > MAX_IMAGE_SIDE {
@@ -54,6 +63,14 @@ impl TryFrom<ReadRemoteImageResponse> for ImagePayload {
     }
 }
 
+impl TryFrom<ReadMessageAttachmentResponse> for ImagePayload {
+    type Error = LinkError;
+
+    fn try_from(r: ReadMessageAttachmentResponse) -> Result<Self, LinkError> {
+        Self { data: r.data, media_type: r.media_type, width: r.width, height: r.height }.validate_within(MAX_ATTACHMENT_IMAGE_BYTES)
+    }
+}
+
 impl HostClient {
     /// Reads one local workspace image through the host.
     pub async fn read_local_image(&self, workspace_id: &str, root_name: &str, path: &str) -> Result<ImagePayload, LinkError> {
@@ -72,6 +89,15 @@ impl HostClient {
         }
         let request = ReadRemoteImageRequest { session_id: session_id.to_owned(), src: src.to_owned() };
         ImagePayload::try_from(self.unary(&super::methods::READ_REMOTE_IMAGE_RPC, &request).await?)
+    }
+
+    /// Reads one image sent with the user message `item_id`.
+    pub async fn read_message_attachment(&self, session_id: &str, item_id: &str, index: u32) -> Result<ImagePayload, LinkError> {
+        if session_id.len() > MAX_ID_BYTES || item_id.len() > MAX_ID_BYTES {
+            return Err(LinkError::Protocol("an id is too long"));
+        }
+        let request = ReadMessageAttachmentRequest { session_id: session_id.to_owned(), item_id: item_id.to_owned(), index };
+        ImagePayload::try_from(self.unary(&super::methods::READ_MESSAGE_ATTACHMENT_RPC, &request).await?)
     }
 }
 
@@ -104,6 +130,14 @@ mod tests {
 
         let neg_side = ReadLocalImageResponse { data: vec![1], media_type: "image/png".into(), width: -1, height: 1 };
         assert!(ImagePayload::try_from(neg_side).is_err());
+    }
+
+    #[test]
+    fn an_attachment_may_be_larger_than_a_markdown_image_and_has_its_own_cap() {
+        let answer =
+            |bytes: usize| ReadMessageAttachmentResponse { data: vec![0; bytes], media_type: "image/png".into(), width: 1, height: 1 };
+        assert!(ImagePayload::try_from(answer(MAX_IMAGE_BYTES + 1)).is_ok());
+        assert!(ImagePayload::try_from(answer(MAX_ATTACHMENT_IMAGE_BYTES + 1)).is_err());
     }
 
     #[test]

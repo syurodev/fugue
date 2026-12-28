@@ -236,12 +236,12 @@ impl Actor {
             Command::Create(reply) => (reply, self.create().await),
             Command::Resume { leftover, reply } => (reply, self.resume(leftover).await),
             Command::Ready(reply) => (reply, self.ready().await),
-            Command::Send { input, claim, reply } => {
-                let delivered = self.send(input, claim).await;
+            Command::Send { input, sent, claim, reply } => {
+                let delivered = self.send(input, sent, claim).await;
                 return self.answer(reply, delivered).await;
             }
-            Command::Steer { input, claim, seen, reply } => {
-                let delivered = self.steer(input, claim, seen).await;
+            Command::Steer { input, sent, claim, seen, reply } => {
+                let delivered = self.steer(input, sent, claim, seen).await;
                 return self.answer(reply, delivered).await;
             }
             Command::Admit(reply) => {
