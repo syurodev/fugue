@@ -746,8 +746,8 @@ sessions. A host that still folds (the Go host, an older `fugue-hostd`) is not s
 shows only its open sessions. No branch rows are sent either: every session stands directly under its workspace (Go groups them
 by branch and worktree). `SessionRow.branch` and `worktree_path` still say where a session runs, the filter still matches
 the branch, and the branch node kind and its fields stay in the contract for the Go host. The titles of a list are read
-in one store call per 512 sessions. In `cmd/fugue`, `contract_rust_checkout_test.go` puts the Go host's answer in this
-order, and the comparison of a tree (`unpaged`, `contract_rust_record_test.go`) leaves out the fields of this host's
+in one store call per 512 sessions. In `cmd/fugue`, the comparison of a tree (`unpaged`,
+`contract_rust_record_test.go`) leaves out the fields of this host's
 paging. No case compares a tree that holds a closed session; `core/crates/hostd/src/tests/vendor_tree.rs` proves those.
 
 Pull requests of a session (FUG-685) are served by the Rust host alone: `fugue.pulls.v1.SessionPullService`, a package
