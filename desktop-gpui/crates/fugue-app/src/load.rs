@@ -48,13 +48,12 @@ pub fn workspaces() -> Vec<(Workspace, SessionTree)> {
                     closed: false,
                     closed_by_error: false,
                     role_name: String::new(),
+                    branch: String::new(),
+                    worktree_folder: String::new(),
                 }),
-                branch: String::new(),
-                worktree_folder: String::new(),
                 children: Vec::new(),
                 member_count: 0,
                 combined: None,
-                session_count: 0,
             }
         })
         .collect();

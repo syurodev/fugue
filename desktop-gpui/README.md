@@ -511,7 +511,7 @@ one included, so a window opened on a vault that is already unlocked shows at on
 (`ui-kit/src/appear.rs`): the element is a plain `div` before, during and after, frames are asked for only while it is
 below 1, and reduced motion draws it as is.
 
-- A session, branch or workspace the host adds while the tree is shown, and a request added to the Inbox, fade in with
+- A session or workspace the host adds while the tree is shown, and a request added to the Inbox, fade in with
   the transcript row's timing (`fugue-store/src/arrivals.rs`, over `RowEnter`). An item is known by its id, so a first
   listing, a fold, a filter, the closed fold, a scroll or a reconnect shows nothing new.
 - A view waiting for the host (session tree, transcript, Inbox, Accounts, the vault and its secrets, subagents,
@@ -1473,9 +1473,11 @@ the vault slot.
 ![closed fold open, dark](shots/session-tree-closed-dark.png)
 ![closed fold open, light](shots/session-tree-closed-light.png)
 
-The sidebar draws the host's own tree (`VendorService.ListSessionTree`, FUG-392) and groups, folds, pages and
-filters nothing itself: workspace, then branch, then team lead with its members, with the closed sessions folded
-under `Closed · N` and paged ten at a time by "Show more". Titles, states and status lines (`ready · 2h`) are the
+The sidebar draws the host's own tree (`VendorService.ListSessionTree`, FUG-392) and orders, folds, pages and
+filters nothing itself: workspace, then its sessions, newest created first (a team lead with its members under it),
+with the closed sessions folded under `Closed · N` and paged ten at a time by "Show more". There are no branch rows
+(FUG-685): a row's tooltip names its branch and worktree folder, and a host that still sends branch rows (the Go one)
+has its sessions lifted out of them in the order it gave. Titles, states and status lines (`ready · 2h`) are the
 host's, and the host reads its own clock for the age, so the tree is read again at most every 60 seconds besides
 the topic signals. It replaced the flat list built from `ListSessions` (`sessions.rs`, `age.rs`, `session_list.rs`
 are gone, and so is the `ListSessions` allowlist row: nothing calls it).
@@ -1498,7 +1500,7 @@ are gone, and so is the `ListSessions` allowlist row: nothing calls it).
     takes its number, so an older success cannot cover it, and it leaves the last tree on screen.
   - Selection is the session id, sent to the host as `pinned_session_ids` so a closed selection stays above the fold;
     every opened id is also sent as `seen_session_ids` (newest 256 of each). A closed selection is read again.
-  - Folding a workspace, branch or team lead is client state by node key (the key is stable across reads, so a read
+  - Folding a workspace or team lead is client state by node key (the key is stable across reads, so a read
     does not unfold it). The closed fold's open flag and page count are client state too, but they are request
     fields, so changing them reads that workspace. While a filter is typed the host's tree is shown fully open and
     no row can be folded.

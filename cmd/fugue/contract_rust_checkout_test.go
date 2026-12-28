@@ -4,7 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -41,8 +43,67 @@ func (h *contractHost) checkoutStart(conn *contractConn, step string) string {
 func (h *contractHost) checkoutRead(conn *contractConn, step string) *vendorsv1.ListSessionsResponse {
 	h.t.Helper()
 	client := vendorsOf(conn)
-	h.served(contractCall(h, step+" tree", client.ListSessionTree, treeOf(contractWorkspace)) == nil)
+	h.sessionTree(conn, step+" tree", treeOf(contractWorkspace))
 	return contractCall(h, step+" list", client.ListSessions, &vendorsv1.ListSessionsRequest{})
+}
+
+// sessionTree reads a tree and records it as step. fugue-hostd differs from the Go host on purpose in
+// two things (docs/ports.md, FUG-685): it lists no branch rows, and it orders the sessions by creation,
+// not by activity. The Go host's answer, and only that one, is put in this shape before it is recorded.
+func (h *contractHost) sessionTree(conn *contractConn, step string, request *vendorsv1.ListSessionTreeRequest) {
+	h.t.Helper()
+	client := vendorsOf(conn)
+	tree, err := client.ListSessionTree(h.context(), connect.NewRequest(request))
+	h.bounded()
+	if err != nil {
+		h.t.Fatalf("the %s host refused %q: %v", h.kind, step, err)
+	}
+	if h.kind == probeGoHost {
+		list, err := client.ListSessions(h.context(), connect.NewRequest(&vendorsv1.ListSessionsRequest{}))
+		if err != nil {
+			h.t.Fatalf("the %s host refused to list for %q: %v", h.kind, step, err)
+		}
+		byCreation(h.t, tree.Msg, list.Msg.GetSessions())
+	}
+	h.record(step, answer(h.t, tree.Msg))
+}
+
+// byCreation lifts the sessions out of the branch rows of tree and orders them, the closed ones too,
+// newest created first, then by id. No team runs here, and the shown closed page holds every one.
+func byCreation(t *testing.T, tree *vendorsv1.ListSessionTreeResponse, sessions []*vendorsv1.VendorSession) {
+	t.Helper()
+	created := map[string]time.Time{}
+	for _, session := range sessions {
+		at, err := time.Parse(time.RFC3339Nano, session.GetCreatedAt())
+		if err != nil {
+			t.Fatal(err)
+		}
+		created[session.GetSessionId()] = at
+	}
+	newer := func(a, b string) int {
+		if order := created[b].Compare(created[a]); order != 0 {
+			return order
+		}
+		return strings.Compare(b, a)
+	}
+	var rows []*vendorsv1.SessionTreeNode
+	for _, node := range tree.GetOpen() {
+		if node.GetKind() != vendorsv1.SessionTreeNodeKind_SESSION_TREE_NODE_KIND_BRANCH {
+			rows = append(rows, node)
+			continue
+		}
+		for _, child := range node.GetChildren() {
+			child.Level--
+			rows = append(rows, child)
+		}
+	}
+	slices.SortFunc(rows, func(a, b *vendorsv1.SessionTreeNode) int {
+		return newer(a.GetSession().GetSessionId(), b.GetSession().GetSessionId())
+	})
+	tree.Open = rows
+	slices.SortFunc(tree.GetClosed(), func(a, b *vendorsv1.SessionRow) int {
+		return newer(a.GetSessionId(), b.GetSessionId())
+	})
 }
 
 // checkoutClose closes id and waits until it is listed as closed. A case closes its sessions
@@ -107,7 +168,9 @@ func runCheckout(h *contractHost) {
 	detached := h.checkoutStart(conn, "start on a detached HEAD")
 	h.onBranch(h.checkoutRead(conn, "detached HEAD"), detached, "", true)
 
-	h.checkoutClose(conn, "close the first", first)
-	h.checkoutClose(conn, "close the linked", linked)
+	// Closed from the newest on, so that the order by activity is that of creation turned round.
 	h.checkoutClose(conn, "close the detached", detached)
+	h.checkoutClose(conn, "close the linked", linked)
+	h.checkoutClose(conn, "close the first", first)
+	h.sessionTree(conn, "the fold of all three", &vendorsv1.ListSessionTreeRequest{WorkspaceId: contractWorkspace, ClosedExpanded: true})
 }

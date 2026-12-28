@@ -1,5 +1,5 @@
-//! The sidebar's session tree (FUG-406): workspace groups, branch rows, team leads with their members, the
-//! closed sessions' fold with "Show more", and the keyboard on top. It draws the rows the store flattened and hands
+//! The sidebar's session tree (FUG-406): workspace groups, their sessions, team leads with their members,
+//! the closed sessions' fold with "Show more", and the keyboard on top. It draws the rows the store flattened and hands
 //! every gesture back to the store; it keeps only the focus, the virtualized list state and the card of a lead row
 //! (FUG-591).
 //!

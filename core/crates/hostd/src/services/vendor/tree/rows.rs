@@ -40,7 +40,6 @@ impl Status {
 pub(super) struct Row {
     pub(super) wire: pb::SessionRow,
     pub(super) status: Status,
-    updated: Option<jiff::Timestamp>,
 }
 
 fn waiting_detail(reason: &str) -> &str {
@@ -164,22 +163,23 @@ fn row(view: View, pending: u32, now: jiff::Timestamp) -> Row {
         worktree_path: view.worktree_path,
         ..Default::default()
     };
-    Row { wire, status, updated }
+    Row { wire, status }
 }
 
-/// The rows newest activity first; one with no usable time sorts last. Ties keep the order the
-/// store gave.
-pub(super) fn rows(views: Vec<View>, pending: &HashMap<String, u32>, now: jiff::Timestamp) -> Vec<Row> {
-    let mut rows: Vec<Row> = views
+/// The rows newest created first, the session id telling apart those of one moment, so a session
+/// keeps its place whatever it does (FUG-685; the Go host orders by activity). One with no usable
+/// time sorts last.
+pub(super) fn rows(mut views: Vec<View>, pending: &HashMap<String, u32>, now: jiff::Timestamp) -> Vec<Row> {
+    // Parsed, not compared as text: a time with no fraction would sort after one with it.
+    // `None` is the least, so the reverse order puts it last.
+    views.sort_by_cached_key(|view| std::cmp::Reverse((view.created_at.parse::<jiff::Timestamp>().ok(), view.session_id.clone())));
+    views
         .into_iter()
         .map(|view| {
             let waiting = pending.get(&view.session_id).copied().unwrap_or_default();
             row(view, waiting, now)
         })
-        .collect();
-    // `None` is the least, so the reverse order puts it last.
-    rows.sort_by_key(|row| std::cmp::Reverse(row.updated));
-    rows
+        .collect()
 }
 
 #[cfg(test)]

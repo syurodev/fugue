@@ -720,6 +720,14 @@ answers `unimplemented`. The directory of a session, and the roots a draft offer
 | Original | `internal/app/vendor_{service,sessions,runtime,session_actor,session_lifecycle,session_controls,session_observations,session_input,controls,mode,effort,models,queue_service}.go`, `vendor_pacer.go`, `session_topic.go`, `composer_{service,effort,seen}.go` and `session_tree{,_build,_rows}.go`, with `internal/hostapi/{composer_handler,vendor_tree_handler}.go` |
 | Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls, and `contract_rust_composer_test.go` for the composer calls and the session tree, `contract_rust_checkout_test.go` for the branch and worktree of a session. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. `contract_rust_account_sessions_test.go`: a stored session of an extra account is resumed, sent to and resumed by a message on both hosts, each run with the account's own home, and the model and command lists. The rest is in `core/crates/hostd/src/tests/vendor` |
 
+The session tree differs on purpose (FUG-685, the owner's wish: a session is found by where it is, not by what it last
+did). Within a workspace the sessions are ordered by their creation time, newest first, then by session id, so activity, a
+status, a rename or a page never moves one; the closed fold has the same order, across its pages too. Go orders by the
+newest activity. No branch rows are sent: every session stands directly under its workspace (Go groups them by branch and
+worktree). `SessionRow.branch` and `worktree_path` still say where a session runs, the filter still matches the branch, and
+the branch node kind and its fields stay in the contract for the Go host. `cmd/fugue/contract_rust_checkout_test.go` puts
+the Go host's answer in this shape, and only that, before it compares.
+
 Not served yet: the idle detach. The Go host detaches idle team sessions only (`teams.idle_detach_seconds`, roles `team_manager` and `member`); a lone
 session stays ready. The Rust host detaches none: that belongs to the port of Teams.
 
