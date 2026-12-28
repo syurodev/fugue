@@ -32,12 +32,11 @@ async fn listed(host: &Host) -> (String, String) {
     (view.branch, view.worktree_path)
 }
 
-/// The branch and worktree folder of each branch row.
-async fn branch_rows(host: &Host) -> Vec<(String, String)> {
+/// The branch and worktree of each row of the tree, which has no branch rows.
+async fn tree_rows(host: &Host) -> Vec<(String, String)> {
     let request = pb::ListSessionTreeRequest { workspace_id: host.data.workspace.clone(), ..Default::default() };
     let tree = host.service.session_tree(&Nothing, request).await.unwrap();
-    let rows = tree.open.into_iter().filter(|node| !node.branch.is_empty() && node.session.as_option().is_none());
-    rows.map(|node| (node.branch, node.worktree_folder)).collect()
+    tree.open.into_iter().map(|node| (node.session.branch.clone(), node.session.worktree_path.clone())).collect()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -48,7 +47,7 @@ async fn a_session_keeps_the_branch_and_worktree_it_started_in() {
     let session = host.session().await;
     let expected = ("feat/side".to_owned(), worktree);
     assert_eq!(listed(&host).await, expected);
-    assert_eq!(branch_rows(&host).await, [("feat/side".to_owned(), "repo".to_owned())]);
+    assert_eq!(tree_rows(&host).await, std::slice::from_ref(&expected));
 
     // Read at the start only: a resume keeps what is stored.
     linked_on(&host.data, "other");
@@ -65,13 +64,13 @@ async fn a_branch_leaves_the_host_masked_or_not_at_all() {
     let worktree = linked_on(&data, &format!("feat/{SECRET}"));
     let host = Host::over(data, Arc::default()).await;
     let view = host.service.start_command("start-1", "claude", host.target()).await.unwrap();
-    for branch in [view.branch, listed(&host).await.0, branch_rows(&host).await.remove(0).0] {
+    for branch in [view.branch, listed(&host).await.0, tree_rows(&host).await.remove(0).0] {
         assert!(branch.starts_with("feat/") && !branch.contains(SECRET), "{branch}");
     }
     assert_eq!(listed(&host).await.1, worktree);
     host.data.vault.lock();
     assert_eq!(listed(&host).await, (String::new(), String::new()));
-    assert!(branch_rows(&host).await.is_empty());
+    assert_eq!(tree_rows(&host).await, [(String::new(), String::new())]);
     host.data.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
     host.stop().await;
 }
