@@ -110,7 +110,7 @@ async fn escalate(shared: &Arc<Shared>) -> Error {
 }
 
 async fn interrupt(shared: Arc<Shared>, turn: TurnRef) -> Result<(), Error> {
-    let line = control_request(&format!("{INTERRUPT_ID_PREFIX}{}", turn.id), &ControlRequest::Interrupt { cancel_queued: false })?;
+    let line = control_request(&format!("{INTERRUPT_ID_PREFIX}{}", turn.id), &ControlRequest::stop(false))?;
     shared.running(&turn)?;
     let deadline = Instant::now() + INTERRUPT_TIMEOUT;
     let Ok(one) = tokio::time::timeout_at(deadline, shared.write.lock()).await else { return Err(escalate(&shared).await) };

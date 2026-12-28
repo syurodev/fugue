@@ -19,6 +19,7 @@ mod parity;
 mod real_cli;
 mod review;
 mod security;
+mod send_now;
 mod session;
 mod session_cut;
 mod session_faults;

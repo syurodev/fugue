@@ -23,6 +23,7 @@ respond() { say '{"type":"control_response","response":{"subtype":"'"$1"'","requ
 # No `${1:-{\}}`: the sh of macOS keeps the backslash.
 ok() { if [ $# -gt 0 ]; then respond success ',"response":'"$1"; else respond success ',"response":{}'; fi; }
 result() { say '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s"}'; }
+aborted() { say '{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s"}'; }
 # The API's refusal of an empty error result.
 refused() {
   why='API Error: 400 messages.3.content.0.tool_result: content cannot be empty if `is_error` is true'
@@ -71,6 +72,23 @@ while IFS= read -r line; do
       say '{"type":"control_request","request_id":"cli-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}'
       say '{"type":"control_cancel_request","request_id":"cli-1"}' ;;
     hang | twice | answers-late) ;;
+    # A turn that goes on until it is asked to take the steered message; the capability is what the
+    # scenario says of it.
+    send-now*)
+      # The id of the newest user frame, by which the CLI names a message when it takes it.
+      steered=${line#*'"uuid":"'}
+      steered=${steered%%'"'*}
+      if [ -z "$running" ]; then
+        running=turn
+        case "$scenario" in
+        send-now-absent) capabilities='' ;;
+        send-now-text) capabilities=',"capabilities":"interrupt_send_now_v1"' ;;
+        send-now-numbers) capabilities=',"capabilities":["interrupt_send_now_v1",1]' ;;
+        send-now-other) capabilities=',"capabilities":["interrupt_send_now_v2"]' ;;
+        *) capabilities=',"capabilities":["interrupt_receipt_v1","interrupt_send_now_v1"]' ;;
+        esac
+        say '{"type":"system","subtype":"init","session_id":"s","model":"opus","permissionMode":"default","slash_commands":[]'"$capabilities"'}'
+      fi ;;
     # A subagent in the background that asks once the lead's turn is over.
     subagent)
       say '{"type":"assistant","uuid":"a1","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_a","name":"Agent","input":{"description":"slow job","prompt":"wait, then list","subagent_type":"general-purpose"}}]}}'
@@ -131,6 +149,21 @@ while IFS= read -r line; do
       *'"behavior":"deny","message":""'*) : > poisoned; refused ;;
       *) result ;;
       esac ;;
+    esac ;;
+  *'"send_now":true'*)
+    case "$scenario" in
+    send-now-nothing) ok '{"send_now":"nothing_waiting"}' ;;
+    send-now-unknown) ok '{"send_now":"later"}' ;;
+    send-now-bare) ok ;;
+    send-now-mute) ;;
+    send-now-refused) respond error ',"error":"vendor-secret-text"' ;;
+    send-now-stopped)
+      ok '{"still_queued":[],"send_now":"stopped"}'
+      say '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}'
+      aborted
+      say '{"type":"user","uuid":"'"$steered"'","isReplay":true,"message":{"role":"user","content":[{"type":"text","text":"and this"}]}}' ;;
+    # The turn fails later for a reason of its own.
+    *) ok '{"send_now":"delivering"}'; aborted ;;
     esac ;;
   *'"subtype":"interrupt"'*)
     case "$scenario" in
@@ -195,4 +228,4 @@ while IFS= read -r line; do
   *'"subtype":"generate_session_title"'*) ok '{"title":"A fake title"}' ;;
   esac
 done
-if [ -n "$running" ]; then exec sleep 30; fi
+if [ "$running" = 1 ]; then exec sleep 30; fi

@@ -110,7 +110,9 @@ impl Normalizer {
             credential_expires_at: fugue_transcript::parse_row_time(&parsed.credential_expires_at),
             ..TurnEnd::default()
         };
-        if parsed.subtype != "success" || parsed.is_error {
+        if self.aborted_for_send(&turn, &parsed.subtype) {
+            end.outcome = "interrupted".to_owned();
+        } else if parsed.subtype != "success" || parsed.is_error {
             end.outcome = "failed".to_owned();
             end.failure_code = cut(self.redactor.as_ref(), &parsed.subtype, MAX_ID_BYTES);
             end.failure = self.failure_class(parsed.api_error_status);

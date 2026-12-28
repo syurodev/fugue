@@ -70,7 +70,7 @@ pub struct NoticeSummary {
 #[derive(Clone, Default, PartialEq)]
 #[allow(missing_docs)]
 pub struct RowChip {
-    /// `worker`, `quota_heavy`, `waiting` or `not_delivered`.
+    /// `worker`, `quota_heavy`, `waiting`, `not_delivered` or `cut_off`.
     pub kind: &'static str,
     pub label: String,
     pub tooltip: String,
@@ -212,7 +212,7 @@ pub(crate) fn row_chips(item: &RowItem, options: &ProjectOptions) -> Vec<RowChip
     }
     // Said also while the vault is locked: it is no content.
     let delivery = match (item.kind, item.meta.status.as_str()) {
-        (Kind::UserMessage, MESSAGE_WAITING) => Some(("waiting", "Waiting", "Claude has not taken this message yet.")),
+        (Kind::UserMessage, MESSAGE_WAITING) => Some(("waiting", "Waiting", "Claude takes this message at the next break in its work.")),
         (Kind::UserMessage, MESSAGE_NOT_DELIVERED) => Some(("not_delivered", "Not delivered", "Claude did not get this message.")),
         (Kind::UserMessage, MESSAGE_DELIVERY_UNKNOWN) => {
             Some(("not_delivered", "Maybe not delivered", "Claude may not have got this message."))

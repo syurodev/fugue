@@ -3349,7 +3349,8 @@ func (x *TranscriptMessageAttachment) GetReadable() bool {
 // TranscriptRowChip is one small read-only tag on a row; the wording is the host's.
 type TranscriptRowChip struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// kind is worker or quota_heavy.
+	// kind is worker, quota_heavy, waiting, not_delivered (also a message that may not have been
+	// delivered) or cut_off.
 	Kind  string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
 	Label string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
 	// tooltip is the longer explanation a pointer or keyboard focus shows.

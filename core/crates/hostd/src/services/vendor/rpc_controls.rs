@@ -20,7 +20,7 @@ use crate::services::Core;
 /// A request names each vendor once; more are cut.
 const PROBES_MAX: usize = 8;
 /// The calls bounded by [`REQUEST_MAX_BYTES`].
-const SMALL: [&str; 14] = [
+const SMALL: [&str; 15] = [
     "ProbeVendors",
     "SetSessionMode",
     "SetSessionModel",
@@ -35,6 +35,7 @@ const SMALL: [&str; 14] = [
     "BackgroundSessionTask",
     "CancelSessionQueued",
     "CancelQueuedPrompts",
+    "SendWaitingNow",
 ];
 
 fn message(session_id: String, text: String, attachments: Vec<pb::Attachment>) -> Message {
@@ -328,6 +329,7 @@ fn tasks(router: RpcRouter, core: &Arc<Core>, service: &Arc<VendorSessions>) -> 
             Ok(pb::BackgroundSessionTaskResponse { background, ..Default::default() })
         }
     );
+    let router = super::send_now::route(router, core, service);
     unary!(
         core,
         service,

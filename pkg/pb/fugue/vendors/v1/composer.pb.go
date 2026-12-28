@@ -1791,8 +1791,13 @@ type ComposerSession struct {
 	// running while no turn runs ("2 subagents running in the background"). Empty while a turn runs, when none
 	// runs, and for a session that is not ready (stopped, or waiting on the vault) (FUG-592).
 	BackgroundAgentsLabel string `protobuf:"bytes,17,opt,name=background_agents_label,json=backgroundAgentsLabel,proto3" json:"background_agents_label,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// send_now_label and send_now_tooltip are the host's wording of the control on a message that waits
+	// ("Send now", VendorService.SendWaitingNow). Set only while a turn runs and the running vendor
+	// process offers it; empty otherwise, and always empty for a vendor without it.
+	SendNowLabel   string `protobuf:"bytes,18,opt,name=send_now_label,json=sendNowLabel,proto3" json:"send_now_label,omitempty"`
+	SendNowTooltip string `protobuf:"bytes,19,opt,name=send_now_tooltip,json=sendNowTooltip,proto3" json:"send_now_tooltip,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ComposerSession) Reset() {
@@ -1940,6 +1945,20 @@ func (x *ComposerSession) GetTaskStopLabel() string {
 func (x *ComposerSession) GetBackgroundAgentsLabel() string {
 	if x != nil {
 		return x.BackgroundAgentsLabel
+	}
+	return ""
+}
+
+func (x *ComposerSession) GetSendNowLabel() string {
+	if x != nil {
+		return x.SendNowLabel
+	}
+	return ""
+}
+
+func (x *ComposerSession) GetSendNowTooltip() string {
+	if x != nil {
+		return x.SendNowTooltip
 	}
 	return ""
 }
@@ -2343,7 +2362,7 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x18\n" +
 	"\apending\x18\x02 \x01(\bR\apending\x12\x1b\n" +
 	"\tread_only\x18\x03 \x01(\bR\breadOnly\x12\x18\n" +
-	"\atooltip\x18\x04 \x01(\tR\atooltip\"\xb8\x05\n" +
+	"\atooltip\x18\x04 \x01(\tR\atooltip\"\x88\x06\n" +
 	"\x0fComposerSession\x120\n" +
 	"\x06vendor\x18\x01 \x01(\x0e2\x18.fugue.vendors.v1.VendorR\x06vendor\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1a\n" +
@@ -2362,7 +2381,9 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	"\x17background_task_control\x18\x0e \x01(\bR\x15backgroundTaskControl\x122\n" +
 	"\x15task_background_label\x18\x0f \x01(\tR\x13taskBackgroundLabel\x12&\n" +
 	"\x0ftask_stop_label\x18\x10 \x01(\tR\rtaskStopLabel\x126\n" +
-	"\x17background_agents_label\x18\x11 \x01(\tR\x15backgroundAgentsLabel\"\\\n" +
+	"\x17background_agents_label\x18\x11 \x01(\tR\x15backgroundAgentsLabel\x12$\n" +
+	"\x0esend_now_label\x18\x12 \x01(\tR\fsendNowLabel\x12(\n" +
+	"\x10send_now_tooltip\x18\x13 \x01(\tR\x0esendNowTooltip\"\\\n" +
 	"\x13AttachmentCandidate\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +

@@ -55,6 +55,9 @@ impl std::fmt::Debug for ComposerCommand {
                 .field("session_id", session_id)
                 .field("task_id", task_id)
                 .finish(),
+            Self::SendNow { command_id, session_id, item_id } => {
+                f.debug_struct("SendNow").field("command_id", command_id).field("session_id", session_id).field("item_id", item_id).finish()
+            }
             Self::CancelQueued { command_id, session_id } => {
                 f.debug_struct("CancelQueued").field("command_id", command_id).field("session_id", session_id).finish()
             }

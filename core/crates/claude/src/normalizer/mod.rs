@@ -10,11 +10,13 @@ pub(crate) mod grant;
 mod held;
 mod hooks;
 mod inbound;
+mod made;
 mod nested;
 mod notices;
 mod result;
 mod runs;
 mod seen;
+mod send_now;
 mod stream;
 mod subagents;
 mod system;
@@ -34,6 +36,7 @@ use crate::limits::*;
 use crate::redact::cut;
 use crate::tracked::{Items, Recent, Released};
 use crate::wire::{Obj, Read};
+use made::{notice_text, records, updates};
 
 pub(crate) const INFO: &str = "info";
 pub(crate) const WARNING: &str = "warning";
@@ -117,6 +120,8 @@ pub struct Normalizer {
     inbound: inbound::Inbound,
     auth_failed: bool,
     plan_exhausted: bool,
+    /// The turn the CLI said it aborted for a waiting message, until its result.
+    send_now_stopped: String,
 }
 
 impl Normalizer {
@@ -160,6 +165,7 @@ impl Normalizer {
             inbound: inbound::Inbound::default(),
             auth_failed: false,
             plan_exhausted: false,
+            send_now_stopped: String::new(),
         }
     }
 
@@ -384,16 +390,4 @@ fn revise(item: &mut Item, change: impl FnOnce(&mut Item)) -> Update {
     item.revision += 1;
     change(item);
     Update { before, after: item.clone() }
-}
-
-fn notice_text(text: impl Into<String>) -> Content {
-    Content::Notice(NoticeContent { text: text.into(), ..NoticeContent::default() })
-}
-
-fn records(records: Vec<Item>) -> Observation {
-    Observation { records, ..Observation::default() }
-}
-
-fn updates(updates: Vec<Update>) -> Observation {
-    Observation { updates, ..Observation::default() }
 }

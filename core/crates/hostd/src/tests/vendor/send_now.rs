@@ -1,0 +1,271 @@
+//! Send now: a waiting message is asked for beside the actor, once, only of a vendor that offers it and only in a
+//! turn the user has not stopped. It marks no turn as stopped and cancels nothing.
+
+use std::sync::atomic::Ordering;
+
+use fugue_platform::errcode::{Code, Error};
+use fugue_vendor_contract::{turn_not_running, Init, Observation, SendNow, SteerReport, TurnEnd};
+use fugue_vendorstore::RecordedEvent;
+
+use super::composer::Check;
+use super::*;
+
+/// A session with `turn-1` running, a vendor that offers Send now and the message "more" waiting in it.
+async fn waiting() -> (Host, String, String) {
+    let host = Host::start().await;
+    host.vendor.hurry.offered.store(true, Ordering::SeqCst);
+    let session = host.session().await;
+    host.send("send-1", &session, "hello").await.unwrap();
+    steer(&host, "steer-1", &session, "more").await;
+    let item = messages(&host, &session).await.pop().unwrap();
+    (host, session, item)
+}
+
+async fn steer(host: &Host, command: &str, session: &str, said: &str) {
+    let message = ops::Message { session_id: session.to_owned(), text: said.to_owned(), attachments: Vec::new() };
+    host.service.steer_command(command, message).await.unwrap();
+}
+
+/// The item ids of the person's messages, the oldest first.
+async fn messages(host: &Host, session: &str) -> Vec<String> {
+    let items = host.transcripts.records().transcript(session, 0, 100).await.unwrap();
+    items.into_iter().filter(|item| item.kind == "user_message").map(|item| item.id).collect()
+}
+
+async fn press(host: &Host, command: &str, session: &str, item: &str) -> Result<(), failure::Failed> {
+    host.service.send_now_command(command, session, item).await
+}
+
+/// The refusal as its code and words.
+fn told(refused: Result<(), failure::Failed>) -> (Code, String) {
+    let failed = refused.unwrap_err();
+    (failed.code, failed.message().to_owned())
+}
+
+fn not_waiting() -> (Code, String) {
+    (Code::VendorSessionState, failure::NOT_WAITING.to_owned())
+}
+
+/// What the vendor says became of the message `token`.
+fn taken(token: &str, turn: Option<&str>) -> Observation {
+    let report = SteerReport { token: token.to_owned(), taken: turn.map(str::to_owned) };
+    Observation { steer: Some(report), ..Default::default() }
+}
+
+fn ended(turn: &str, outcome: &str, failure_code: &str) -> Observation {
+    let end =
+        TurnEnd { turn_id: turn.to_owned(), outcome: outcome.to_owned(), failure_code: failure_code.to_owned(), ..Default::default() };
+    Observation { turn_end: Some(end), ..Default::default() }
+}
+
+fn end_of<'a>(turn: &'a str) -> impl Fn(&RecordedEvent) -> bool + 'a {
+    move |event| event.kind == "VendorTurnEnded" && event.metadata.turn_id == turn
+}
+
+/// Until the actor has read what was said before this: the report of the message is in the journal's order.
+async fn read(host: &Host, session: &str, item: &str) {
+    while host.transcripts.records().stored_item(session, item).await.unwrap().metadata.status == "awaiting_vendor" {
+        tokio::task::yield_now().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_press_asks_the_vendor_once_per_command_and_marks_no_turn() {
+    let (host, session, item) = waiting().await;
+    for answer in [SendNow::Delivering, SendNow::NothingWaiting, SendNow::Stopped] {
+        *host.vendor.hurry.answer.lock().unwrap() = Some(answer);
+        press(&host, &format!("press-{answer:?}"), &session, &item).await.unwrap();
+        press(&host, &format!("press-{answer:?}"), &session, &item).await.unwrap();
+    }
+    assert_eq!(host.vendor.controls(), ["send now turn-1 steer-1"; 3]);
+    assert_eq!(host.vendor.interrupts.load(Ordering::SeqCst), 0);
+    // Neither stopped nor withdrawn: the turn takes another message and ends as the vendor says.
+    steer(&host, "steer-2", &session, "and this").await;
+    host.vendor.emit(completed("turn-1"));
+    assert_eq!(host.until(&session, end_of("turn-1")).await.metadata.outcome, "completed");
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_press_while_the_first_is_out_asks_nothing_more() {
+    let (host, session, item) = waiting().await;
+    host.vendor.control_gate.hold();
+    let (service, id, pressed) = (Arc::clone(&host.service), session.clone(), item.clone());
+    let first = tokio::spawn(async move { service.send_now_command("press-1", &id, &pressed).await });
+    host.vendor.control_gate.entered.notified().await;
+    press(&host, "press-2", &session, &item).await.unwrap();
+    host.vendor.control_gate.release();
+    first.await.unwrap().unwrap();
+    assert_eq!(host.vendor.controls(), ["send now turn-1 steer-1"]);
+    // Once it is answered the message may be asked for again.
+    press(&host, "press-3", &session, &item).await.unwrap();
+    assert_eq!(host.vendor.controls().len(), 2);
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_does_not_wait_behind_a_message_the_actor_is_handing_over() {
+    let (host, session, item) = waiting().await;
+    host.vendor.steer_gate.hold();
+    let message = ops::Message { session_id: session.clone(), text: "slow".to_owned(), attachments: Vec::new() };
+    let service = Arc::clone(&host.service);
+    let steering = tokio::spawn(async move { service.steer_command("steer-2", message).await });
+    host.vendor.steer_gate.entered.notified().await;
+    press(&host, "press-1", &session, &item).await.unwrap();
+    assert_eq!(host.vendor.controls(), ["send now turn-1 steer-1"]);
+    host.vendor.steer_gate.release();
+    steering.await.unwrap().unwrap();
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_vendor_that_does_not_offer_it_is_never_asked() {
+    let (host, session, item) = waiting().await;
+    host.vendor.hurry.offered.store(false, Ordering::SeqCst);
+    let refused = told(press(&host, "press-1", &session, &item).await);
+    assert_eq!(refused, (Code::VendorUnsupported, failure::SEND_NOW_NOT_OFFERED.to_owned()));
+    assert!(host.vendor.controls().is_empty());
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_message_that_waits_is_asked_for_and_one_just_taken_is_no_error() {
+    let (host, session, item) = waiting().await;
+    let hello = messages(&host, &session).await.remove(0);
+    // Of no item at all, and of no session.
+    assert_eq!(told(press(&host, "press-1", &session, "no-such-item").await), not_waiting());
+    let gone = press(&host, "press-2", "no-such-session", &item).await.unwrap_err();
+    assert_eq!(gone.code, Code::VendorSessionNotFound);
+    // A message that was sent, not steered, is one the vendor has.
+    press(&host, "press-3", &session, &hello).await.unwrap();
+    // Of another session: one at a time, as the fake's sessions share their output.
+    host.service.close_command("close-1", &session).await.unwrap();
+    let other = host.service.start_command("start-2", "claude", host.target()).await.unwrap().session_id;
+    assert_eq!(told(press(&host, "press-4", &other, &item).await), not_waiting());
+    assert!(host.vendor.controls().is_empty());
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_taken_or_dropped_meanwhile_is_not_asked_for() {
+    let (host, session, item) = waiting().await;
+    steer(&host, "steer-2", &session, "dropped").await;
+    let dropped = messages(&host, &session).await.pop().unwrap();
+    host.vendor.emit(taken("steer-1", Some("turn-1")));
+    host.vendor.emit(taken("steer-2", None));
+    read(&host, &session, &item).await;
+    read(&host, &session, &dropped).await;
+    press(&host, "press-1", &session, &item).await.unwrap();
+    assert_eq!(told(press(&host, "press-2", &session, &dropped).await), not_waiting());
+    assert!(host.vendor.controls().is_empty());
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_locked_vault_a_closed_session_and_a_turn_that_is_over_ask_nothing() {
+    let (host, session, item) = waiting().await;
+    host.data.vault.lock();
+    assert_eq!(press(&host, "press-1", &session, &item).await.unwrap_err().code, Code::VendorVaultLocked);
+    assert!(host.vendor.controls().is_empty());
+    host.stop().await;
+
+    let (host, session, item) = waiting().await;
+    host.vendor.emit(completed("turn-1"));
+    host.until(&session, end_of("turn-1")).await;
+    // The message still waits: the vendor takes it in a turn of its own.
+    assert_eq!(press(&host, "press-1", &session, &item).await.unwrap_err().code, Code::VendorTurnNotActive);
+    host.service.close_command("close-1", &session).await.unwrap();
+    assert_eq!(press(&host, "press-2", &session, &item).await.unwrap_err().code, Code::VendorSessionNotFound);
+    assert!(host.vendor.controls().is_empty());
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_wins_over_send_now() {
+    let (host, session, item) = waiting().await;
+    assert!(host.service.interrupt_command("stop-1", &session).await.unwrap());
+    let refused = press(&host, "press-1", &session, &item).await.unwrap_err();
+    assert_eq!(refused.code, Code::Canceled);
+    assert!(host.vendor.controls().is_empty());
+    host.stop().await;
+
+    // A stop while the request is out does not wait for it, and the turn reads as stopped.
+    let (host, session, item) = waiting().await;
+    host.vendor.control_gate.hold();
+    let (service, id) = (Arc::clone(&host.service), session.clone());
+    let pressing = tokio::spawn(async move { service.send_now_command("press-1", &id, &item).await });
+    host.vendor.control_gate.entered.notified().await;
+    assert!(host.service.interrupt_command("stop-1", &session).await.unwrap());
+    host.vendor.interrupted.notified().await;
+    host.vendor.emit(ended("turn-1", "failed", "error_during_execution"));
+    assert_eq!(host.until(&session, end_of("turn-1")).await.metadata.outcome, "interrupted");
+    host.vendor.control_gate.release();
+    pressing.await.unwrap().unwrap();
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refusal_of_the_vendor_is_told_in_words_and_a_turn_that_ended_is_none() {
+    let (host, session, item) = waiting().await;
+    *host.vendor.control_refused.lock().unwrap() = Some(|| Error::new(Code::FailedPrecondition, "claude refused it"));
+    let refused = told(press(&host, "press-1", &session, &item).await);
+    assert_eq!(refused, (Code::VendorSessionState, failure::SEND_NOW_REFUSED.to_owned()));
+    *host.vendor.control_refused.lock().unwrap() = Some(turn_not_running);
+    press(&host, "press-2", &session, &item).await.unwrap();
+    // Nothing the vendor wrote comes through.
+    host.vendor.control_fails.store(true, Ordering::SeqCst);
+    let (_, words) = told(press(&host, "press-3", &session, &item).await);
+    assert!(!words.contains(SECRET) && !host.log().contains(SECRET), "{words}");
+    host.stop().await;
+}
+
+/// The adapter reports the turn it aborted as interrupted; the message then stands in the turn that answers it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_aborted_for_the_message_reads_as_interrupted_and_the_session_goes_on() {
+    let (host, session, item) = waiting().await;
+    *host.vendor.hurry.answer.lock().unwrap() = Some(SendNow::Stopped);
+    press(&host, "press-1", &session, &item).await.unwrap();
+    host.vendor.emit(ended("turn-1", "interrupted", ""));
+    let end = host.until(&session, end_of("turn-1")).await;
+    assert_eq!((end.metadata.outcome.as_str(), end.metadata.state.as_str()), ("interrupted", "ready"));
+    let answering = "vendor-11111111-1111-4111-8111-111111111111";
+    host.vendor.emit(taken("steer-1", Some(answering)));
+    read(&host, &session, &item).await;
+    let stored = host.transcripts.records().stored_item(&session, &item).await.unwrap();
+    assert_eq!((stored.turn_id.as_str(), stored.metadata.status.as_str()), (answering, ""));
+    // As for every turn the vendor opens by itself: the session reads ready and there is no turn to stop.
+    assert_eq!(host.state(&session).await, "ready");
+    let no_turn = host.service.interrupt_command("stop-1", &session).await.unwrap_err();
+    assert_eq!(no_turn.code, Code::VendorTurnNotActive);
+    host.vendor.emit(completed(answering));
+    assert_eq!(host.until(&session, end_of(answering)).await.metadata.outcome, "completed");
+    host.send("send-2", &session, "next").await.unwrap();
+    host.vendor.emit(completed("turn-2"));
+    assert_eq!(host.until(&session, end_of("turn-2")).await.metadata.outcome, "completed");
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_composer_offers_it_only_while_a_turn_runs_and_is_read_again_when_the_vendor_says_so() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    let words = || async {
+        let state = host.service.composer_state(&Check::default(), &session, None).await.unwrap();
+        let facts = state.session.into_option().unwrap();
+        (facts.send_now_label, facts.send_now_tooltip)
+    };
+    let none = (String::new(), String::new());
+    host.send("send-1", &session, "hello").await.unwrap();
+    assert_eq!(words().await, none);
+    let before = host.transcripts.records().snapshot(&session).await.unwrap().last_sequence;
+    host.vendor.hurry.offered.store(true, Ordering::SeqCst);
+    host.vendor.emit(Observation { init: Some(Init { send_now: true, ..Init::default() }), ..Observation::default() });
+    // The change of state is what wakes the clients.
+    host.until(&session, |event| event.sequence > before && event.kind == "VendorSessionStateChanged").await;
+    let tip = "Claude takes your waiting messages now. What is running moves to the background or stops.";
+    assert_eq!(words().await, ("Send now".to_owned(), tip.to_owned()));
+    host.vendor.emit(completed("turn-1"));
+    host.until(&session, end_of("turn-1")).await;
+    assert_eq!(words().await, none);
+    host.stop().await;
+}

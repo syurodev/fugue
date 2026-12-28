@@ -718,7 +718,7 @@ resuming team tasks when a quota reopens. Extra accounts of Claude are used by t
 `fugue.vendors.v1.VendorService` `ProbeVendors`, `StartSession`, `ResumeSession`, `Send`, `Steer`, `QueuePrompt`,
 `CancelQueuedPrompts`, `Interrupt`, `CloseSession`, `ListSessions`, `SetSessionMode`, `SetSessionModel`, `SetSessionEffort`,
 `GetContextUsage`, the five MCP methods of a session, `StopSessionTask`, `BackgroundSessionTask`, `CancelSessionQueued`,
-`ListSessionTree`, `ListVendorModels` and `ListCommands`; `ComposerService` `GetDraftComposer`, `GetComposerState`, `GetCommandMenu` and `CheckAttachments`; the
+`SendWaitingNow`, `ListSessionTree`, `ListVendorModels` and `ListCommands`; `ComposerService` `GetDraftComposer`, `GetComposerState`, `GetCommandMenu` and `CheckAttachments`; the
 `vendor-sessions` topic, the live transcript writer, recovery at start and the close of live sessions at stop. Every other method
 answers `unimplemented`. The directory of a session, and the roots a draft offers, are asked of the workspace service.
 
@@ -836,6 +836,13 @@ Differences from the Go host:
 - `CancelSessionQueued` does not wait for the actor, as an interrupt does not. During a send it stops the turn the vendor is
   taking the message for, or keeps back a message the vendor does not have yet. No steer goes into the turn it stops,
   also after a cancel that failed once the interrupt may have been written.
+- `SendWaitingNow` ("Send now" on a message that waits) is served by the Rust host only; the Go host answers
+  `unimplemented`. Only the app client may ask. It does not wait for the actor and is no stop: it marks no turn and cancels nothing. It asks Claude
+  with `interrupt` and `send_now`, naming the message by the uuid it was steered under, and only a process whose own
+  `system/init` listed `interrupt_send_now_v1`, because another one reads the request as a plain interrupt. A turn
+  Claude says it aborted for the message ends `interrupted`, not `failed`; the message is then answered in a turn Claude
+  opens by itself, as one it takes late. A Stop of the turn wins: nothing is asked after it. `GetComposerState` names
+  the control (`send_now_label`, `send_now_tooltip`) only while a turn runs and the process offers it (ADR 0018).
 - A command id is delivered at most once, also after a restart (FUG-612). Before the vendor sees a message the store holds a
   claim for its command: sealed payload rows of the session, named by the digest of the command id, so the schema does not
   change, the Go host passes over them and purging the session removes them. A retry of a delivered command answers as the first
@@ -1041,7 +1048,7 @@ and the socket, both written as the Go host writes them; no run of the app's win
 | Workspaces | `WorkspaceService.ListWorkspaces`, `GetWorkspace`, `GetEffectiveConfig`, `ValidateConfig`, `UpdateWorkspaceConfig`, `ConfirmWorkspaceConfig`, `RejectWorkspaceConfig`, `ListWorkspaceDir`, `FindWorkspaceFiles`, `ReadLocalImage`; topic `workspaces` | served |
 | Session list | `VendorService.ListSessionTree`; topics `vendor-sessions`, `interaction` | served |
 | Composer | `ComposerService.GetDraftComposer`, `GetComposerState`, `GetCommandMenu`, `CheckAttachments` | served |
-| Session | `VendorService.StartSession`, `ResumeSession`, `Send`, `Steer`, `QueuePrompt`, `CancelQueuedPrompts`, `Interrupt`, `CloseSession`, `SetSessionMode`, `SetSessionModel`, `SetSessionEffort`, `CancelSessionQueued`, `StopSessionTask`, `BackgroundSessionTask`, `GetContextUsage`, the five MCP methods | served (`QueuePrompt` answers `vendor.unsupported`; a vendor that steers never asks for it) |
+| Session | `VendorService.StartSession`, `ResumeSession`, `Send`, `Steer`, `QueuePrompt`, `CancelQueuedPrompts`, `Interrupt`, `CloseSession`, `SetSessionMode`, `SetSessionModel`, `SetSessionEffort`, `CancelSessionQueued`, `SendWaitingNow`, `StopSessionTask`, `BackgroundSessionTask`, `GetContextUsage`, the five MCP methods | served (`QueuePrompt` answers `vendor.unsupported`; a vendor that steers never asks for it) |
 | Approve | `InteractionService.ListPending`, `Answer`; topic `interaction` | served |
 | Transcript | `TranscriptService.TranscriptRows`, `TranscriptItem`, `TranscriptItemDetail`, `TranscriptSubagents`, `TranscriptSubagentRows`, `ReadRemoteImage`, `ReadMessageAttachment`; topics `transcript:<id>`, `transcript-delta:<id>` | served |
 

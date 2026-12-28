@@ -19,7 +19,7 @@ pub const NEAR_TOP_ROWS: usize = 3;
 const REMEASURE_ALL: usize = 24;
 
 pub struct LiveState {
-    handle: Handle,
+    pub(crate) handle: Handle,
     pub(crate) rows: RowsState,
     /// The pause before the first read is made again; dropped with the view, which cancels it.
     pause: Option<Task<()>>,
@@ -182,6 +182,7 @@ impl Transcript {
         if let Some(live) = self.live.as_mut() {
             live.rows.clear_images();
             live.rows.clear_task_controls_inflight();
+            live.rows.clear_send_now_inflight();
             self.release_pictures(cx);
             cx.notify();
         }

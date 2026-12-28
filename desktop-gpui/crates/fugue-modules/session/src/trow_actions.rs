@@ -63,18 +63,30 @@ fn copy_button(
     .into_any_element()
 }
 
-/// The line under message `row`, or `None` while it streams or when the host sent neither a time nor a copy label.
-/// `end` right-aligns it under a user's bubble; `after` is what follows it on the line (the footer of a reply).
-pub fn line(row: &TranscriptRowRecord, ctx: &Ctx, end: bool, after: Option<AnyElement>, cx: &App) -> Option<AnyElement> {
+/// The line under message `row`, or `None` when it would hold nothing: no state to tell, and the message streams or the
+/// host sent neither a time nor a copy label. `end` right-aligns it under a user's bubble; `marks` are the message's
+/// delivery states, in front of the time; `after` is what follows on the line (the footer of a reply). A narrow slot
+/// wraps it.
+pub fn line(
+    row: &TranscriptRowRecord,
+    ctx: &Ctx,
+    end: bool,
+    marks: Vec<AnyElement>,
+    after: Option<AnyElement>,
+    cx: &App,
+) -> Option<AnyElement> {
     let item = ctx.state.item(&row.item_id)?;
-    let words = item.message.as_deref().filter(|w| has_actions(w))?;
+    let words = item.message.as_deref().filter(|w| has_actions(w));
+    if words.is_none() && marks.is_empty() {
+        return None;
+    }
     let group = group_name(&row.item_id);
     let held = ctx.state.text(&row.item_id).map(|t| &*t.body);
     let copied = ctx.is_copied(&row.item_id);
     let t = Tokens::of(cx);
-    let button = copy_source(words, held).map(|_| copy_button(row, words, copied, &group, ctx, cx));
+    let button = words.filter(|w| copy_source(w, held).is_some()).map(|w| copy_button(row, w, copied, &group, ctx, cx));
     // A live region, so a screen reader announces "Copied" without moving the focus.
-    let confirmation = (copied && !words.copied_label.is_empty()).then(|| {
+    let confirmation = words.filter(|w| copied && !w.copied_label.is_empty()).map(|words| {
         LiveRegion::new(SharedString::from(format!("copied:{}", row.item_id)), words.copied_label.clone())
             .flex_shrink_0()
             .text_size(px(TEXT_CAPTION))
@@ -86,10 +98,12 @@ pub fn line(row: &TranscriptRowRecord, ctx: &Ctx, end: bool, after: Option<AnyEl
         h_flex()
             .w_full()
             .min_h(px(ControlSize::Compact.height()))
+            .flex_wrap()
             .gap_1()
             .items_center()
             .when(end, |el| el.justify_end())
-            .children(time(row, words, &group, cx))
+            .children(marks)
+            .children(words.and_then(|words| time(row, words, &group, cx)))
             .children(button)
             .children(confirmation)
             .children(after.map(|el| div().pl_2().min_w_0().child(el)))

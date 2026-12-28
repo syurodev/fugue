@@ -53,6 +53,9 @@ impl Actor {
         let initial = observation.init.as_ref().map(|init| &init.slash_commands);
         self.sync_slash_commands(observation.commands.as_ref().or(initial)).await?;
         self.persist_init(observation.init.as_ref()).await?;
+        if observation.init.is_some() {
+            self.sync_send_now().await?;
+        }
         if observation.init.as_ref().is_some_and(|init| init.on_key) && named(&self.info.account_id) != DEFAULT_ACCOUNT_ID {
             return self.refuse_key().await;
         }

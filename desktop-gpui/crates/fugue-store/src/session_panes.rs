@@ -240,7 +240,8 @@ impl Panes {
             ComposerUpdate::State { session_id, .. }
             | ComposerUpdate::Written { session_id, .. }
             | ComposerUpdate::Line { session_id, .. }
-            | ComposerUpdate::Note { session_id, .. } => session_id.clone(),
+            | ComposerUpdate::Note { session_id, .. }
+            | ComposerUpdate::Hurried { session_id, .. } => session_id.clone(),
             ComposerUpdate::Draft { session_id: Some(session_id), .. }
             | ComposerUpdate::Menu { session_id: Some(session_id), .. }
             | ComposerUpdate::Checked { session_id: Some(session_id), .. } => session_id.clone(),
@@ -262,6 +263,9 @@ impl Panes {
                     return None;
                 }
             }
+            if let ComposerUpdate::Hurried { item_id, .. } = &update {
+                pane.transcript.update(cx, |t, cx| t.on_sent_now(item_id, cx));
+            }
             pane.composer.update(cx, |c, cx| c.apply(update, cx));
             if is_state {
                 // The host's words about the running turn travel with the session's facts (FUG-559).
@@ -279,6 +283,8 @@ impl Panes {
                         };
                         pane.subagents.update(cx, |s, cx| s.set_task_controls(tc.clone(), cx));
                         t.set_task_controls(tc, cx);
+                        let words = crate::send_now::SendNowWords { label: info.send_now_label, tooltip: info.send_now_tooltip };
+                        t.set_send_now(words, cx);
                     }
                     t.set_live_turn(turn, cx);
                     t.set_background_line(background, cx);

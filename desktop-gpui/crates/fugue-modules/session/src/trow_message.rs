@@ -12,7 +12,7 @@ use ui_kit::{plain_text, pressable, Tokens, LINE_BODY, LINE_CAPTION, RADIUS_MD, 
 
 use crate::code_copy::CodeCopy;
 use crate::trow::Ctx;
-use crate::trow_actions;
+use crate::{trow_actions, trow_bubble, trow_delivery};
 use ui_kit::px;
 
 /// What a message shows now: its text (with the spec that lists its links when it is the text of the annotated
@@ -94,17 +94,18 @@ pub fn user(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement
         .px_3()
         .py_2()
         .rounded(px(RADIUS_MD))
-        .bg(t.fill_soft)
         .text_size(px(TEXT_BODY))
         .line_height(px(LINE_BODY))
         .text_color(color)
         .child(plain_text(SharedString::from(format!("user-text:{}", row.item_id)), shown.text.clone()));
     let files = crate::trow_attach::attachments(&row.item_id, &item.spec.attachments, ctx);
     // A message of files alone has no empty bubble.
-    let bubble = (shown.placeholder || !shown.text.is_empty() || files.is_none()).then_some(bubble);
-    let chips = crate::trow_plan::chips(&item.spec.chips, &row.item_id, cx).map(|el| div().pt_1().child(el));
+    let bubble = (shown.placeholder || !shown.text.is_empty() || files.is_none())
+        .then(|| trow_bubble::filled(bubble, &row.item_id, trow_delivery::waits(&item.spec.chips), ctx, cx));
+    let chips = crate::trow_plan::chips(&trow_delivery::pills(&item.spec.chips), &row.item_id, cx).map(|el| div().pt_1().child(el));
     let note = cut_note(&shown, row, ctx, cx);
-    let actions = trow_actions::line(row, ctx, true, None, cx);
+    let marks = trow_delivery::marks(&item.spec.chips, &row.item_id, ctx, cx);
+    let actions = trow_actions::line(row, ctx, true, marks, None, cx);
     Some(
         div()
             .id(SharedString::from(format!("message:{}", row.item_id)))
@@ -164,10 +165,12 @@ pub fn assistant(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
     let footer_text =
         |t: &Tokens| div().text_size(px(TEXT_CAPTION)).line_height(px(LINE_CAPTION)).text_color(t.fg_subtle).child(row.footer.clone());
     let footer = (!row.footer.is_empty()).then(|| footer_text(t).into_any_element());
-    // What the host marks an answer with, "Cut off" today.
-    let marks = ctx.state.item(&row.item_id).and_then(|i| crate::trow_plan::chips(&i.spec.chips, &row.item_id, cx));
+    // What the host marks an answer with: "Cut off" goes in the action line, any other chip stays a pill.
+    let chips = ctx.state.item(&row.item_id).map(|i| i.spec.chips.as_slice()).unwrap_or_default();
+    let pills = crate::trow_plan::chips(&trow_delivery::pills(chips), &row.item_id, cx);
+    let marks = trow_delivery::marks(chips, &row.item_id, ctx, cx);
     // The footer shares the action line when there is one, so the reply has a single line under it.
-    let (actions, footer) = match trow_actions::line(row, ctx, false, footer, cx) {
+    let (actions, footer) = match trow_actions::line(row, ctx, false, marks, footer, cx) {
         Some(line) => (Some(line), None),
         None => (None, (!row.footer.is_empty()).then(|| div().w_full().pt_1().child(footer_text(t)).into_any_element())),
     };
@@ -180,7 +183,7 @@ pub fn assistant(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
             .flex_col()
             .child(body)
             .children(cut_note(&shown, row, ctx, cx))
-            .children(marks.map(|el| div().pt_1().child(el)))
+            .children(pills.map(|el| div().pt_1().child(el)))
             .children(actions)
             .children(footer)
             .into_any_element(),

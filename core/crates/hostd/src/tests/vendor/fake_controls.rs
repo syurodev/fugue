@@ -1,16 +1,24 @@
 //! The live controls of the fake session: each request is recorded and may be held or refused.
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 
 use fugue_platform::errcode::Error;
 use fugue_platform::redact::Secret;
 use fugue_vendor_contract::{
-    turn_not_running, Admit, ContextUsage, Controls, Decision, InterruptReceipt, McpAuth, McpServerStatus, TurnRef,
+    turn_not_running, Admit, ContextUsage, Controls, Decision, InterruptReceipt, McpAuth, McpServerStatus, SendNow, TurnRef,
 };
 use futures::future::BoxFuture;
 use futures::FutureExt;
 
 use super::fake::FakeSession;
+
+/// Whether the sessions offer to take a waiting message at once, and what they answer: `delivering` unless said.
+#[derive(Default)]
+pub(super) struct Hurrying {
+    pub(super) offered: AtomicBool,
+    pub(super) answer: Mutex<Option<SendNow>>,
+}
 
 impl FakeSession {
     /// Writes the answer of a relayed request, asking first whether it may still go.
@@ -97,6 +105,18 @@ impl Controls for FakeSession {
             }
             self.vendor.control(format!("cancel queued {}", turn.id)).await?;
             Ok(InterruptReceipt { cancelled: vec!["m1".to_owned()], still_queued: Vec::new() })
+        }
+        .boxed()
+    }
+
+    fn offers_send_now(&self) -> bool {
+        self.vendor.hurry.offered.load(Ordering::SeqCst)
+    }
+
+    fn send_now<'a>(&'a self, turn: &'a TurnRef, token: &'a str) -> BoxFuture<'a, Result<SendNow, Error>> {
+        async move {
+            self.vendor.control(format!("send now {} {token}", turn.id)).await?;
+            Ok(self.vendor.hurry.answer.lock().unwrap().unwrap_or(SendNow::Delivering))
         }
         .boxed()
     }

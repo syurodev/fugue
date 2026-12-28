@@ -103,8 +103,20 @@ fn picture(item_id: &str, index: u32) -> Option<ImagePayload> {
     Some(ImagePayload { data: data.into_inner(), media_type: "image/png".into(), width, height })
 }
 
+/// The files of the demo message `id`, as a host lists them.
+pub(crate) fn sent_files(id: &str) -> Vec<TranscriptMessageAttachment> {
+    SENT.iter().find(|(sent, ..)| *sent == id).map(|(_, _, files)| spec(files).attachments).unwrap_or_default()
+}
+
 impl Transcript {
     pub(crate) fn demo_attachments(session_id: &str, cx: &mut Context<Self>) -> Self {
+        let mut this = Self::demo_pictures(cx);
+        this.seed(session_id, window(), cx);
+        this
+    }
+
+    /// A demo transcript whose pictures are answered as a host answers them.
+    pub(crate) fn demo_pictures(cx: &mut Context<Self>) -> Self {
         let (handle, mut commands) = Handle::watched();
         let mut this = Self::live(handle, cx);
         this.timers.push(cx.spawn(async move |this, cx| {
@@ -118,7 +130,6 @@ impl Transcript {
                 }
             }
         }));
-        this.seed(session_id, window(), cx);
         this
     }
 }

@@ -11,11 +11,11 @@ use super::allowlist::{
     GET_CONTEXT_USAGE, GET_DRAFT_COMPOSER, GET_EFFECTIVE_CONFIG, GET_PREFERENCES, GET_SESSION_MCP_STATUS, GET_WORKSPACE, HELLO,
     HOST_STATUS, INTERRUPT, LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS, LIST_SESSION_TREE, LIST_WINDOWS, LIST_WORKSPACES,
     LIST_WORKSPACE_DIR, PUT_PREFERENCES, PUT_SECRET, PUT_WINDOW, QUEUE_PROMPT, READ_LOCAL_IMAGE, READ_MESSAGE_ATTACHMENT,
-    READ_REMOTE_IMAGE, RECONNECT_SESSION_MCP, REJECT_WORKSPACE_CONFIG, RESUME_SESSION, SEND, SET_SESSION_EFFORT, SET_SESSION_MODE,
-    SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, STOP_SESSION_TASK, SUBMIT_LOGIN_CODE, SUBMIT_SESSION_MCP_OAUTH_CALLBACK,
-    SUBSCRIBE, TOGGLE_SESSION_MCP, TRANSCRIPT_ITEM, TRANSCRIPT_ITEM_DETAIL, TRANSCRIPT_ROWS, TRANSCRIPT_SUBAGENTS,
-    TRANSCRIPT_SUBAGENT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG, VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK,
-    VAULT_UNLOCK_WITH_RECOVERY,
+    READ_REMOTE_IMAGE, RECONNECT_SESSION_MCP, REJECT_WORKSPACE_CONFIG, RESUME_SESSION, SEND, SEND_WAITING_NOW, SET_SESSION_EFFORT,
+    SET_SESSION_MODE, SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, STOP_SESSION_TASK, SUBMIT_LOGIN_CODE,
+    SUBMIT_SESSION_MCP_OAUTH_CALLBACK, SUBSCRIBE, TOGGLE_SESSION_MCP, TRANSCRIPT_ITEM, TRANSCRIPT_ITEM_DETAIL, TRANSCRIPT_ROWS,
+    TRANSCRIPT_SUBAGENTS, TRANSCRIPT_SUBAGENT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG, VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP,
+    VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
 };
 use super::pb::accounts::{
     CancelLoginRequest, CancelLoginResponse, CheckAccountsRequest, CheckAccountsResponse, ListAccountsRequest, ListAccountsResponse,
@@ -48,10 +48,10 @@ use super::pb::vendors::{
     GetDraftComposerRequest, GetDraftComposerResponse, GetSessionMcpStatusRequest, GetSessionMcpStatusResponse, InterruptRequest,
     InterruptResponse, ListSessionTreeRequest, ListSessionTreeResponse, QueuePromptRequest, QueuePromptResponse,
     ReconnectSessionMcpRequest, ReconnectSessionMcpResponse, ResumeSessionRequest, ResumeSessionResponse, SendRequest, SendResponse,
-    SetSessionEffortRequest, SetSessionEffortResponse, SetSessionModeRequest, SetSessionModeResponse, SetSessionModelRequest,
-    SetSessionModelResponse, StartSessionRequest, StartSessionResponse, SteerRequest, SteerResponse, StopSessionTaskRequest,
-    StopSessionTaskResponse, SubmitSessionMcpOAuthCallbackRequest, SubmitSessionMcpOAuthCallbackResponse, ToggleSessionMcpRequest,
-    ToggleSessionMcpResponse,
+    SendWaitingNowRequest, SendWaitingNowResponse, SetSessionEffortRequest, SetSessionEffortResponse, SetSessionModeRequest,
+    SetSessionModeResponse, SetSessionModelRequest, SetSessionModelResponse, StartSessionRequest, StartSessionResponse, SteerRequest,
+    SteerResponse, StopSessionTaskRequest, StopSessionTaskResponse, SubmitSessionMcpOAuthCallbackRequest,
+    SubmitSessionMcpOAuthCallbackResponse, ToggleSessionMcpRequest, ToggleSessionMcpResponse,
 };
 use super::pb::workspace::{
     ConfirmWorkspaceConfigRequest, ConfirmWorkspaceConfigResponse, FindWorkspaceFilesRequest, FindWorkspaceFilesResponse,
@@ -105,6 +105,7 @@ pub const CHECK_ATTACHMENTS_RPC: Unary<CheckAttachmentsRequest, CheckAttachments
 pub const QUEUE_PROMPT_RPC: Unary<QueuePromptRequest, QueuePromptResponse> = Unary::new(QUEUE_PROMPT);
 pub const CANCEL_QUEUED_PROMPTS_RPC: Unary<CancelQueuedPromptsRequest, CancelQueuedPromptsResponse> = Unary::new(CANCEL_QUEUED_PROMPTS);
 pub const CANCEL_SESSION_QUEUED_RPC: Unary<CancelSessionQueuedRequest, CancelSessionQueuedResponse> = Unary::new(CANCEL_SESSION_QUEUED);
+pub const SEND_WAITING_NOW_RPC: Unary<SendWaitingNowRequest, SendWaitingNowResponse> = Unary::new(SEND_WAITING_NOW);
 pub const GET_DRAFT_COMPOSER_RPC: Unary<GetDraftComposerRequest, GetDraftComposerResponse> = Unary::new(GET_DRAFT_COMPOSER);
 pub const GET_COMMAND_MENU_RPC: Unary<GetCommandMenuRequest, GetCommandMenuResponse> = Unary::new(GET_COMMAND_MENU);
 pub const LIST_WORKSPACE_DIR_RPC: Unary<ListWorkspaceDirRequest, ListWorkspaceDirResponse> = Unary::new(LIST_WORKSPACE_DIR);
@@ -194,6 +195,7 @@ mod tests {
             SET_SESSION_MODEL_RPC.path,
             SET_SESSION_EFFORT_RPC.path,
             CANCEL_SESSION_QUEUED_RPC.path,
+            SEND_WAITING_NOW_RPC.path,
             QUEUE_PROMPT_RPC.path,
             CANCEL_QUEUED_PROMPTS_RPC.path,
             GET_DRAFT_COMPOSER_RPC.path,

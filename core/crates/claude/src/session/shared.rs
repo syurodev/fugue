@@ -92,6 +92,8 @@ pub(super) struct State {
     /// report that came after it.
     pub(super) mode_reports: u64,
     pub(super) effort: String,
+    /// The newest `system/init` of this process offers to take a waiting message at once.
+    pub(super) send_now: bool,
     pub(super) waiters: HashMap<String, oneshot::Sender<Answer>>,
     pub(super) pending: Ids,
     pub(super) answered: Ids,
@@ -111,6 +113,7 @@ impl Default for State {
             mode: String::new(),
             mode_reports: 0,
             effort: String::new(),
+            send_now: false,
             waiters: HashMap::new(),
             pending: Ids::new(MAX_PENDING),
             answered: Ids::new(MAX_ANSWERED),

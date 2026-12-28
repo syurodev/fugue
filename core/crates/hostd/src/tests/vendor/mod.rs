@@ -32,6 +32,7 @@ mod order;
 mod peers;
 mod real_cli;
 mod resume;
+mod send_now;
 mod served;
 mod session_checks;
 mod session_close;

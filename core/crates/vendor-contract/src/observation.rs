@@ -43,6 +43,8 @@ pub struct Init {
     pub model: String,
     pub permission_mode: String,
     pub slash_commands: Vec<SlashCommand>,
+    /// The process offers to take a waiting message at once.
+    pub send_now: bool,
 }
 
 /// The live text of one assistant or reasoning item: everything streamed so far. It is content, so
@@ -96,7 +98,7 @@ impl FailureClass {
 #[allow(missing_docs)]
 pub struct TurnEnd {
     pub turn_id: String,
-    /// `completed` or `failed`.
+    /// `completed`, `failed` or `interrupted`.
     pub outcome: String,
     pub failure_code: String,
     pub failure: FailureClass,

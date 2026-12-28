@@ -191,6 +191,9 @@ impl Transcript {
         if env_flag("FUGUE_DEMO_ATTACHMENTS", false) {
             return Self::demo_attachments(session_id, cx);
         }
+        if env_flag("FUGUE_DEMO_STATES", false) {
+            return Self::demo_states(session_id, cx);
+        }
         let live = LiveState::new(Handle::closed(), RowsState::default());
         let mut this = Self::build(Vec::new(), Generator::for_key(session_id), Some(live), cx);
         if env_flag("FUGUE_DEMO_TOOLS", false) {

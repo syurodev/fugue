@@ -6,7 +6,7 @@ use fugue_platform::redact::Secret;
 use fugue_transcript::Redactor;
 use fugue_vendor_contract::{
     invalid_mode, normalize_efforts, sanitize_title_masked, Capability, CommandResult, ContextCategory, ContextUsage, EffortSwitch,
-    InterruptReceipt, LoginState, McpAuth, McpServerStatus, ModeCapability, ModeInfo, ModeSwitch, Model,
+    InterruptReceipt, LoginState, McpAuth, McpServerStatus, ModeCapability, ModeInfo, ModeSwitch, Model, SendNow,
 };
 
 use crate::limits::{safe_id, MAX_COMMANDS, MAX_ID_BYTES};
@@ -223,6 +223,15 @@ pub fn interrupt_receipt(payload: &str) -> InterruptReceipt {
         Ok(InterruptReceipt { cancelled: ids("cancelled")?, still_queued: ids("still_queued")? })
     };
     read().unwrap_or_default()
+}
+
+/// The `send_now` of the answer to that interrupt. One that is missing or not known counts as delivering.
+pub fn send_now_answer(payload: &str) -> SendNow {
+    match Obj::parse(payload).and_then(|body| body.str("send_now")).unwrap_or_default().as_str() {
+        "nothing_waiting" => SendNow::NothingWaiting,
+        "stopped" => SendNow::Stopped,
+        _ => SendNow::Delivering,
+    }
 }
 
 fn flag(payload: &str, key: &str) -> bool {

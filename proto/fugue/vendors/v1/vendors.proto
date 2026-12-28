@@ -511,6 +511,11 @@ service VendorService {
   rpc StopSessionTask(StopSessionTaskRequest) returns (StopSessionTaskResponse);
   rpc BackgroundSessionTask(BackgroundSessionTaskRequest) returns (BackgroundSessionTaskResponse);
   rpc CancelSessionQueued(CancelSessionQueuedRequest) returns (CancelSessionQueuedResponse);
+  // SendWaitingNow asks that a message of the person that waits to be taken reaches the model now
+  // ("Send now"). It is not a stop: nothing waiting is cancelled. A message the vendor has taken
+  // meanwhile answers with success. Offered while ComposerSession.send_now_label is set. Served by
+  // the Rust host only.
+  rpc SendWaitingNow(SendWaitingNowRequest) returns (SendWaitingNowResponse);
   // QueuePrompt holds one prompt on the host while the session's turn runs, for
   // a vendor that cannot steer (Antigravity); the host sends it when the turn
   // ends. GetComposerState says when to call it (enter_action QUEUE). It is not
@@ -617,6 +622,13 @@ message BackgroundSessionTaskRequest {
 message BackgroundSessionTaskResponse {
   bool background = 1;
 }
+message SendWaitingNowRequest {
+  string command_id = 1;
+  string session_id = 2;
+  // item_id is the transcript item of the waiting message.
+  string item_id = 3;
+}
+message SendWaitingNowResponse {}
 message CancelSessionQueuedRequest {
   string command_id = 1;
   string session_id = 2;

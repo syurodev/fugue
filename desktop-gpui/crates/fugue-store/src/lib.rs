@@ -74,6 +74,7 @@ mod demo_files;
 mod demo_menu;
 mod demo_motion;
 mod demo_rows;
+mod demo_states;
 mod demo_stopped;
 mod demo_subagents;
 mod demo_tool_rows;
@@ -111,6 +112,7 @@ mod room;
 mod row_motion;
 mod rows_apply;
 mod rows_model;
+mod send_now;
 mod session_follow;
 mod session_panes;
 #[cfg(test)]
@@ -223,6 +225,7 @@ pub use quota::{
 pub use room::{Margins, Port, Room, RoomRow};
 pub use row_motion::{last_user_row, Anchor, Fade, RowEnter, Target as AnchorTarget, ENTER_MS};
 pub use rows_model::{fold_key, nested_key, Change, ItemRec, Phase as TranscriptPhase, Read as RowsRead, RowsState, Splice, TextRec};
+pub use send_now::{SendNowWords, WAITING};
 pub use session_panes::SessionPane;
 pub use session_tree_model::{Read, Signal, TreeState, WorkspaceTree, SETTLE};
 pub use session_tree_quick::{QuickEntry, QuickTarget};

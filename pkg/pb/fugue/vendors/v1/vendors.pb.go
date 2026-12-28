@@ -4348,6 +4348,103 @@ func (x *BackgroundSessionTaskResponse) GetBackground() bool {
 	return false
 }
 
+type SendWaitingNowRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	CommandId string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	SessionId string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	// item_id is the transcript item of the waiting message.
+	ItemId        string `protobuf:"bytes,3,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SendWaitingNowRequest) Reset() {
+	*x = SendWaitingNowRequest{}
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[58]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SendWaitingNowRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SendWaitingNowRequest) ProtoMessage() {}
+
+func (x *SendWaitingNowRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[58]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SendWaitingNowRequest.ProtoReflect.Descriptor instead.
+func (*SendWaitingNowRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{58}
+}
+
+func (x *SendWaitingNowRequest) GetCommandId() string {
+	if x != nil {
+		return x.CommandId
+	}
+	return ""
+}
+
+func (x *SendWaitingNowRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *SendWaitingNowRequest) GetItemId() string {
+	if x != nil {
+		return x.ItemId
+	}
+	return ""
+}
+
+type SendWaitingNowResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SendWaitingNowResponse) Reset() {
+	*x = SendWaitingNowResponse{}
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[59]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SendWaitingNowResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SendWaitingNowResponse) ProtoMessage() {}
+
+func (x *SendWaitingNowResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[59]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SendWaitingNowResponse.ProtoReflect.Descriptor instead.
+func (*SendWaitingNowResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{59}
+}
+
 type CancelSessionQueuedRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	CommandId     string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
@@ -4358,7 +4455,7 @@ type CancelSessionQueuedRequest struct {
 
 func (x *CancelSessionQueuedRequest) Reset() {
 	*x = CancelSessionQueuedRequest{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[58]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4370,7 +4467,7 @@ func (x *CancelSessionQueuedRequest) String() string {
 func (*CancelSessionQueuedRequest) ProtoMessage() {}
 
 func (x *CancelSessionQueuedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[58]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4383,7 +4480,7 @@ func (x *CancelSessionQueuedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelSessionQueuedRequest.ProtoReflect.Descriptor instead.
 func (*CancelSessionQueuedRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{58}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *CancelSessionQueuedRequest) GetCommandId() string {
@@ -4410,7 +4507,7 @@ type CancelSessionQueuedResponse struct {
 
 func (x *CancelSessionQueuedResponse) Reset() {
 	*x = CancelSessionQueuedResponse{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[59]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4422,7 +4519,7 @@ func (x *CancelSessionQueuedResponse) String() string {
 func (*CancelSessionQueuedResponse) ProtoMessage() {}
 
 func (x *CancelSessionQueuedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[59]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4435,7 +4532,7 @@ func (x *CancelSessionQueuedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelSessionQueuedResponse.ProtoReflect.Descriptor instead.
 func (*CancelSessionQueuedResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{59}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *CancelSessionQueuedResponse) GetCancelled() []string {
@@ -4479,7 +4576,7 @@ type QueuedPrompt struct {
 
 func (x *QueuedPrompt) Reset() {
 	*x = QueuedPrompt{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[60]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4491,7 +4588,7 @@ func (x *QueuedPrompt) String() string {
 func (*QueuedPrompt) ProtoMessage() {}
 
 func (x *QueuedPrompt) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[60]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4504,7 +4601,7 @@ func (x *QueuedPrompt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueuedPrompt.ProtoReflect.Descriptor instead.
 func (*QueuedPrompt) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{60}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *QueuedPrompt) GetId() string {
@@ -4540,7 +4637,7 @@ type QueuePromptRequest struct {
 
 func (x *QueuePromptRequest) Reset() {
 	*x = QueuePromptRequest{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[61]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4552,7 +4649,7 @@ func (x *QueuePromptRequest) String() string {
 func (*QueuePromptRequest) ProtoMessage() {}
 
 func (x *QueuePromptRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[61]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4565,7 +4662,7 @@ func (x *QueuePromptRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueuePromptRequest.ProtoReflect.Descriptor instead.
 func (*QueuePromptRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{61}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *QueuePromptRequest) GetCommandId() string {
@@ -4605,7 +4702,7 @@ type QueuePromptResponse struct {
 
 func (x *QueuePromptResponse) Reset() {
 	*x = QueuePromptResponse{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[62]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4617,7 +4714,7 @@ func (x *QueuePromptResponse) String() string {
 func (*QueuePromptResponse) ProtoMessage() {}
 
 func (x *QueuePromptResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[62]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4630,7 +4727,7 @@ func (x *QueuePromptResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueuePromptResponse.ProtoReflect.Descriptor instead.
 func (*QueuePromptResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{62}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *QueuePromptResponse) GetPrompt() *QueuedPrompt {
@@ -4652,7 +4749,7 @@ type CancelQueuedPromptsRequest struct {
 
 func (x *CancelQueuedPromptsRequest) Reset() {
 	*x = CancelQueuedPromptsRequest{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[63]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4664,7 +4761,7 @@ func (x *CancelQueuedPromptsRequest) String() string {
 func (*CancelQueuedPromptsRequest) ProtoMessage() {}
 
 func (x *CancelQueuedPromptsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[63]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4677,7 +4774,7 @@ func (x *CancelQueuedPromptsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelQueuedPromptsRequest.ProtoReflect.Descriptor instead.
 func (*CancelQueuedPromptsRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{63}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *CancelQueuedPromptsRequest) GetCommandId() string {
@@ -4714,7 +4811,7 @@ type CancelQueuedPromptsResponse struct {
 
 func (x *CancelQueuedPromptsResponse) Reset() {
 	*x = CancelQueuedPromptsResponse{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[64]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4726,7 +4823,7 @@ func (x *CancelQueuedPromptsResponse) String() string {
 func (*CancelQueuedPromptsResponse) ProtoMessage() {}
 
 func (x *CancelQueuedPromptsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[64]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4739,7 +4836,7 @@ func (x *CancelQueuedPromptsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelQueuedPromptsResponse.ProtoReflect.Descriptor instead.
 func (*CancelQueuedPromptsResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{64}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *CancelQueuedPromptsResponse) GetCancelled() int32 {
@@ -5091,7 +5188,14 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x1dBackgroundSessionTaskResponse\x12\x1e\n" +
 	"\n" +
 	"background\x18\x01 \x01(\bR\n" +
-	"background\"Z\n" +
+	"background\"n\n" +
+	"\x15SendWaitingNowRequest\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x17\n" +
+	"\aitem_id\x18\x03 \x01(\tR\x06itemId\"\x18\n" +
+	"\x16SendWaitingNowResponse\"Z\n" +
 	"\x1aCancelSessionQueuedRequest\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x1d\n" +
@@ -5160,7 +5264,7 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x1dSESSION_TREE_NODE_KIND_BRANCH\x10\x01\x12\x1f\n" +
 	"\x1bSESSION_TREE_NODE_KIND_LEAD\x10\x02\x12!\n" +
 	"\x1dSESSION_TREE_NODE_KIND_MEMBER\x10\x03\x12\"\n" +
-	"\x1eSESSION_TREE_NODE_KIND_SESSION\x10\x042\xaf\x14\n" +
+	"\x1eSESSION_TREE_NODE_KIND_SESSION\x10\x042\x94\x15\n" +
 	"\rVendorService\x12]\n" +
 	"\fProbeVendors\x12%.fugue.vendors.v1.ProbeVendorsRequest\x1a&.fugue.vendors.v1.ProbeVendorsResponse\x12]\n" +
 	"\fStartSession\x12%.fugue.vendors.v1.StartSessionRequest\x1a&.fugue.vendors.v1.StartSessionResponse\x12E\n" +
@@ -5184,7 +5288,8 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x1dSubmitSessionMcpOAuthCallback\x126.fugue.vendors.v1.SubmitSessionMcpOAuthCallbackRequest\x1a7.fugue.vendors.v1.SubmitSessionMcpOAuthCallbackResponse\x12f\n" +
 	"\x0fStopSessionTask\x12(.fugue.vendors.v1.StopSessionTaskRequest\x1a).fugue.vendors.v1.StopSessionTaskResponse\x12x\n" +
 	"\x15BackgroundSessionTask\x12..fugue.vendors.v1.BackgroundSessionTaskRequest\x1a/.fugue.vendors.v1.BackgroundSessionTaskResponse\x12r\n" +
-	"\x13CancelSessionQueued\x12,.fugue.vendors.v1.CancelSessionQueuedRequest\x1a-.fugue.vendors.v1.CancelSessionQueuedResponse\x12Z\n" +
+	"\x13CancelSessionQueued\x12,.fugue.vendors.v1.CancelSessionQueuedRequest\x1a-.fugue.vendors.v1.CancelSessionQueuedResponse\x12c\n" +
+	"\x0eSendWaitingNow\x12'.fugue.vendors.v1.SendWaitingNowRequest\x1a(.fugue.vendors.v1.SendWaitingNowResponse\x12Z\n" +
 	"\vQueuePrompt\x12$.fugue.vendors.v1.QueuePromptRequest\x1a%.fugue.vendors.v1.QueuePromptResponse\x12r\n" +
 	"\x13CancelQueuedPrompts\x12,.fugue.vendors.v1.CancelQueuedPromptsRequest\x1a-.fugue.vendors.v1.CancelQueuedPromptsResponseB\xc3\x01\n" +
 	"\x14com.fugue.vendors.v1B\fVendorsProtoP\x01Z;github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1;vendorsv1\xa2\x02\x03FVX\xaa\x02\x10Fugue.Vendors.V1\xca\x02\x10Fugue\\Vendors\\V1\xe2\x02\x1cFugue\\Vendors\\V1\\GPBMetadata\xea\x02\x12Fugue::Vendors::V1b\x06proto3"
@@ -5202,7 +5307,7 @@ func file_fugue_vendors_v1_vendors_proto_rawDescGZIP() []byte {
 }
 
 var file_fugue_vendors_v1_vendors_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_fugue_vendors_v1_vendors_proto_msgTypes = make([]protoimpl.MessageInfo, 65)
+var file_fugue_vendors_v1_vendors_proto_msgTypes = make([]protoimpl.MessageInfo, 67)
 var file_fugue_vendors_v1_vendors_proto_goTypes = []any{
 	(Vendor)(0),                                   // 0: fugue.vendors.v1.Vendor
 	(EffortSwitch)(0),                             // 1: fugue.vendors.v1.EffortSwitch
@@ -5269,13 +5374,15 @@ var file_fugue_vendors_v1_vendors_proto_goTypes = []any{
 	(*StopSessionTaskResponse)(nil),               // 62: fugue.vendors.v1.StopSessionTaskResponse
 	(*BackgroundSessionTaskRequest)(nil),          // 63: fugue.vendors.v1.BackgroundSessionTaskRequest
 	(*BackgroundSessionTaskResponse)(nil),         // 64: fugue.vendors.v1.BackgroundSessionTaskResponse
-	(*CancelSessionQueuedRequest)(nil),            // 65: fugue.vendors.v1.CancelSessionQueuedRequest
-	(*CancelSessionQueuedResponse)(nil),           // 66: fugue.vendors.v1.CancelSessionQueuedResponse
-	(*QueuedPrompt)(nil),                          // 67: fugue.vendors.v1.QueuedPrompt
-	(*QueuePromptRequest)(nil),                    // 68: fugue.vendors.v1.QueuePromptRequest
-	(*QueuePromptResponse)(nil),                   // 69: fugue.vendors.v1.QueuePromptResponse
-	(*CancelQueuedPromptsRequest)(nil),            // 70: fugue.vendors.v1.CancelQueuedPromptsRequest
-	(*CancelQueuedPromptsResponse)(nil),           // 71: fugue.vendors.v1.CancelQueuedPromptsResponse
+	(*SendWaitingNowRequest)(nil),                 // 65: fugue.vendors.v1.SendWaitingNowRequest
+	(*SendWaitingNowResponse)(nil),                // 66: fugue.vendors.v1.SendWaitingNowResponse
+	(*CancelSessionQueuedRequest)(nil),            // 67: fugue.vendors.v1.CancelSessionQueuedRequest
+	(*CancelSessionQueuedResponse)(nil),           // 68: fugue.vendors.v1.CancelSessionQueuedResponse
+	(*QueuedPrompt)(nil),                          // 69: fugue.vendors.v1.QueuedPrompt
+	(*QueuePromptRequest)(nil),                    // 70: fugue.vendors.v1.QueuePromptRequest
+	(*QueuePromptResponse)(nil),                   // 71: fugue.vendors.v1.QueuePromptResponse
+	(*CancelQueuedPromptsRequest)(nil),            // 72: fugue.vendors.v1.CancelQueuedPromptsRequest
+	(*CancelQueuedPromptsResponse)(nil),           // 73: fugue.vendors.v1.CancelQueuedPromptsResponse
 }
 var file_fugue_vendors_v1_vendors_proto_depIdxs = []int32{
 	2,  // 0: fugue.vendors.v1.Capability.permission_mode_switch:type_name -> fugue.vendors.v1.PermissionModeSwitch
@@ -5316,7 +5423,7 @@ var file_fugue_vendors_v1_vendors_proto_depIdxs = []int32{
 	47, // 35: fugue.vendors.v1.GetContextUsageResponse.categories:type_name -> fugue.vendors.v1.ContextUsageCategory
 	50, // 36: fugue.vendors.v1.GetSessionMcpStatusResponse.servers:type_name -> fugue.vendors.v1.McpServerStatus
 	16, // 37: fugue.vendors.v1.QueuePromptRequest.attachments:type_name -> fugue.vendors.v1.Attachment
-	67, // 38: fugue.vendors.v1.QueuePromptResponse.prompt:type_name -> fugue.vendors.v1.QueuedPrompt
+	69, // 38: fugue.vendors.v1.QueuePromptResponse.prompt:type_name -> fugue.vendors.v1.QueuedPrompt
 	12, // 39: fugue.vendors.v1.VendorService.ProbeVendors:input_type -> fugue.vendors.v1.ProbeVendorsRequest
 	14, // 40: fugue.vendors.v1.VendorService.StartSession:input_type -> fugue.vendors.v1.StartSessionRequest
 	17, // 41: fugue.vendors.v1.VendorService.Send:input_type -> fugue.vendors.v1.SendRequest
@@ -5339,36 +5446,38 @@ var file_fugue_vendors_v1_vendors_proto_depIdxs = []int32{
 	59, // 58: fugue.vendors.v1.VendorService.SubmitSessionMcpOAuthCallback:input_type -> fugue.vendors.v1.SubmitSessionMcpOAuthCallbackRequest
 	61, // 59: fugue.vendors.v1.VendorService.StopSessionTask:input_type -> fugue.vendors.v1.StopSessionTaskRequest
 	63, // 60: fugue.vendors.v1.VendorService.BackgroundSessionTask:input_type -> fugue.vendors.v1.BackgroundSessionTaskRequest
-	65, // 61: fugue.vendors.v1.VendorService.CancelSessionQueued:input_type -> fugue.vendors.v1.CancelSessionQueuedRequest
-	68, // 62: fugue.vendors.v1.VendorService.QueuePrompt:input_type -> fugue.vendors.v1.QueuePromptRequest
-	70, // 63: fugue.vendors.v1.VendorService.CancelQueuedPrompts:input_type -> fugue.vendors.v1.CancelQueuedPromptsRequest
-	13, // 64: fugue.vendors.v1.VendorService.ProbeVendors:output_type -> fugue.vendors.v1.ProbeVendorsResponse
-	15, // 65: fugue.vendors.v1.VendorService.StartSession:output_type -> fugue.vendors.v1.StartSessionResponse
-	18, // 66: fugue.vendors.v1.VendorService.Send:output_type -> fugue.vendors.v1.SendResponse
-	20, // 67: fugue.vendors.v1.VendorService.Steer:output_type -> fugue.vendors.v1.SteerResponse
-	22, // 68: fugue.vendors.v1.VendorService.Interrupt:output_type -> fugue.vendors.v1.InterruptResponse
-	24, // 69: fugue.vendors.v1.VendorService.CloseSession:output_type -> fugue.vendors.v1.CloseSessionResponse
-	26, // 70: fugue.vendors.v1.VendorService.ResumeSession:output_type -> fugue.vendors.v1.ResumeSessionResponse
-	30, // 71: fugue.vendors.v1.VendorService.ListSessions:output_type -> fugue.vendors.v1.ListSessionsResponse
-	34, // 72: fugue.vendors.v1.VendorService.ListSessionTree:output_type -> fugue.vendors.v1.ListSessionTreeResponse
-	39, // 73: fugue.vendors.v1.VendorService.ListCommands:output_type -> fugue.vendors.v1.ListCommandsResponse
-	42, // 74: fugue.vendors.v1.VendorService.ListVendorModels:output_type -> fugue.vendors.v1.ListVendorModelsResponse
-	28, // 75: fugue.vendors.v1.VendorService.SetSessionMode:output_type -> fugue.vendors.v1.SetSessionModeResponse
-	46, // 76: fugue.vendors.v1.VendorService.SetSessionModel:output_type -> fugue.vendors.v1.SetSessionModelResponse
-	44, // 77: fugue.vendors.v1.VendorService.SetSessionEffort:output_type -> fugue.vendors.v1.SetSessionEffortResponse
-	49, // 78: fugue.vendors.v1.VendorService.GetContextUsage:output_type -> fugue.vendors.v1.GetContextUsageResponse
-	52, // 79: fugue.vendors.v1.VendorService.GetSessionMcpStatus:output_type -> fugue.vendors.v1.GetSessionMcpStatusResponse
-	54, // 80: fugue.vendors.v1.VendorService.ReconnectSessionMcp:output_type -> fugue.vendors.v1.ReconnectSessionMcpResponse
-	56, // 81: fugue.vendors.v1.VendorService.ToggleSessionMcp:output_type -> fugue.vendors.v1.ToggleSessionMcpResponse
-	58, // 82: fugue.vendors.v1.VendorService.AuthenticateSessionMcp:output_type -> fugue.vendors.v1.AuthenticateSessionMcpResponse
-	60, // 83: fugue.vendors.v1.VendorService.SubmitSessionMcpOAuthCallback:output_type -> fugue.vendors.v1.SubmitSessionMcpOAuthCallbackResponse
-	62, // 84: fugue.vendors.v1.VendorService.StopSessionTask:output_type -> fugue.vendors.v1.StopSessionTaskResponse
-	64, // 85: fugue.vendors.v1.VendorService.BackgroundSessionTask:output_type -> fugue.vendors.v1.BackgroundSessionTaskResponse
-	66, // 86: fugue.vendors.v1.VendorService.CancelSessionQueued:output_type -> fugue.vendors.v1.CancelSessionQueuedResponse
-	69, // 87: fugue.vendors.v1.VendorService.QueuePrompt:output_type -> fugue.vendors.v1.QueuePromptResponse
-	71, // 88: fugue.vendors.v1.VendorService.CancelQueuedPrompts:output_type -> fugue.vendors.v1.CancelQueuedPromptsResponse
-	64, // [64:89] is the sub-list for method output_type
-	39, // [39:64] is the sub-list for method input_type
+	67, // 61: fugue.vendors.v1.VendorService.CancelSessionQueued:input_type -> fugue.vendors.v1.CancelSessionQueuedRequest
+	65, // 62: fugue.vendors.v1.VendorService.SendWaitingNow:input_type -> fugue.vendors.v1.SendWaitingNowRequest
+	70, // 63: fugue.vendors.v1.VendorService.QueuePrompt:input_type -> fugue.vendors.v1.QueuePromptRequest
+	72, // 64: fugue.vendors.v1.VendorService.CancelQueuedPrompts:input_type -> fugue.vendors.v1.CancelQueuedPromptsRequest
+	13, // 65: fugue.vendors.v1.VendorService.ProbeVendors:output_type -> fugue.vendors.v1.ProbeVendorsResponse
+	15, // 66: fugue.vendors.v1.VendorService.StartSession:output_type -> fugue.vendors.v1.StartSessionResponse
+	18, // 67: fugue.vendors.v1.VendorService.Send:output_type -> fugue.vendors.v1.SendResponse
+	20, // 68: fugue.vendors.v1.VendorService.Steer:output_type -> fugue.vendors.v1.SteerResponse
+	22, // 69: fugue.vendors.v1.VendorService.Interrupt:output_type -> fugue.vendors.v1.InterruptResponse
+	24, // 70: fugue.vendors.v1.VendorService.CloseSession:output_type -> fugue.vendors.v1.CloseSessionResponse
+	26, // 71: fugue.vendors.v1.VendorService.ResumeSession:output_type -> fugue.vendors.v1.ResumeSessionResponse
+	30, // 72: fugue.vendors.v1.VendorService.ListSessions:output_type -> fugue.vendors.v1.ListSessionsResponse
+	34, // 73: fugue.vendors.v1.VendorService.ListSessionTree:output_type -> fugue.vendors.v1.ListSessionTreeResponse
+	39, // 74: fugue.vendors.v1.VendorService.ListCommands:output_type -> fugue.vendors.v1.ListCommandsResponse
+	42, // 75: fugue.vendors.v1.VendorService.ListVendorModels:output_type -> fugue.vendors.v1.ListVendorModelsResponse
+	28, // 76: fugue.vendors.v1.VendorService.SetSessionMode:output_type -> fugue.vendors.v1.SetSessionModeResponse
+	46, // 77: fugue.vendors.v1.VendorService.SetSessionModel:output_type -> fugue.vendors.v1.SetSessionModelResponse
+	44, // 78: fugue.vendors.v1.VendorService.SetSessionEffort:output_type -> fugue.vendors.v1.SetSessionEffortResponse
+	49, // 79: fugue.vendors.v1.VendorService.GetContextUsage:output_type -> fugue.vendors.v1.GetContextUsageResponse
+	52, // 80: fugue.vendors.v1.VendorService.GetSessionMcpStatus:output_type -> fugue.vendors.v1.GetSessionMcpStatusResponse
+	54, // 81: fugue.vendors.v1.VendorService.ReconnectSessionMcp:output_type -> fugue.vendors.v1.ReconnectSessionMcpResponse
+	56, // 82: fugue.vendors.v1.VendorService.ToggleSessionMcp:output_type -> fugue.vendors.v1.ToggleSessionMcpResponse
+	58, // 83: fugue.vendors.v1.VendorService.AuthenticateSessionMcp:output_type -> fugue.vendors.v1.AuthenticateSessionMcpResponse
+	60, // 84: fugue.vendors.v1.VendorService.SubmitSessionMcpOAuthCallback:output_type -> fugue.vendors.v1.SubmitSessionMcpOAuthCallbackResponse
+	62, // 85: fugue.vendors.v1.VendorService.StopSessionTask:output_type -> fugue.vendors.v1.StopSessionTaskResponse
+	64, // 86: fugue.vendors.v1.VendorService.BackgroundSessionTask:output_type -> fugue.vendors.v1.BackgroundSessionTaskResponse
+	68, // 87: fugue.vendors.v1.VendorService.CancelSessionQueued:output_type -> fugue.vendors.v1.CancelSessionQueuedResponse
+	66, // 88: fugue.vendors.v1.VendorService.SendWaitingNow:output_type -> fugue.vendors.v1.SendWaitingNowResponse
+	71, // 89: fugue.vendors.v1.VendorService.QueuePrompt:output_type -> fugue.vendors.v1.QueuePromptResponse
+	73, // 90: fugue.vendors.v1.VendorService.CancelQueuedPrompts:output_type -> fugue.vendors.v1.CancelQueuedPromptsResponse
+	65, // [65:91] is the sub-list for method output_type
+	39, // [39:65] is the sub-list for method input_type
 	39, // [39:39] is the sub-list for extension type_name
 	39, // [39:39] is the sub-list for extension extendee
 	0,  // [0:39] is the sub-list for field type_name
@@ -5386,7 +5495,7 @@ func file_fugue_vendors_v1_vendors_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fugue_vendors_v1_vendors_proto_rawDesc), len(file_fugue_vendors_v1_vendors_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   65,
+			NumMessages:   67,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

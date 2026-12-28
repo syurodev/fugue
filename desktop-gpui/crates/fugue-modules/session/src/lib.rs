@@ -73,6 +73,8 @@ mod tree_row;
 mod trow;
 mod trow_actions;
 mod trow_attach;
+mod trow_bubble;
+mod trow_delivery;
 mod trow_detail;
 mod trow_detail_blocks;
 mod trow_detail_diff;

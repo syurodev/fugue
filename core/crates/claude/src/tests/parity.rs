@@ -275,8 +275,8 @@ fn written_frames_match_go_byte_for_byte() {
     ];
     use ControlRequest as C;
     let controls = [
-        ("interrupt", "req-interrupt-turn-1", C::Interrupt { cancel_queued: false }),
-        ("interrupt_queued", "req-interrupt-1", C::Interrupt { cancel_queued: true }),
+        ("interrupt", "req-interrupt-turn-1", C::stop(false)),
+        ("interrupt_queued", "req-interrupt-1", C::stop(true)),
         ("mode", "req-mode-1", C::SetPermissionMode { mode: "plan" }),
         ("model", "req-model-1", C::SetModel { model: "opus[1m]" }),
         ("model_default", "req-model-2", C::SetModel { model: "" }),

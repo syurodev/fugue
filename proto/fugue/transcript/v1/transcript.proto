@@ -510,7 +510,8 @@ message TranscriptMessageAttachment {
 }
 // TranscriptRowChip is one small read-only tag on a row; the wording is the host's.
 message TranscriptRowChip {
-  // kind is worker or quota_heavy.
+  // kind is worker, quota_heavy, waiting, not_delivered (also a message that may not have been
+  // delivered) or cut_off.
   string kind = 1;
   string label = 2;
   // tooltip is the longer explanation a pointer or keyboard focus shows.

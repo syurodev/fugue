@@ -253,7 +253,8 @@ impl DemoComposer {
             | ComposerCommand::StopTask { .. }
             | ComposerCommand::CancelQueued { .. }
             | ComposerCommand::Resume { .. }
-            | ComposerCommand::Close { .. } => Vec::new(),
+            | ComposerCommand::Close { .. }
+            | ComposerCommand::SendNow { .. } => Vec::new(),
         }
     }
 }

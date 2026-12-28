@@ -69,6 +69,9 @@ pub struct SessionInfo {
     pub task_background_label: String,
     /// Host wording for the Stop button; empty while `background_task_control` is false.
     pub task_stop_label: String,
+    /// Host wording of "Send now" on a message that waits; empty while the vendor does not offer it (FUG-684).
+    pub send_now_label: String,
+    pub send_now_tooltip: String,
 }
 
 impl From<pb::ComposerSession> for SessionInfo {
@@ -94,6 +97,8 @@ impl From<pb::ComposerSession> for SessionInfo {
             background_task_control: s.background_task_control,
             task_background_label: s.task_background_label,
             task_stop_label: s.task_stop_label,
+            send_now_label: s.send_now_label,
+            send_now_tooltip: s.send_now_tooltip,
         }
     }
 }

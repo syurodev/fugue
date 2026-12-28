@@ -6,6 +6,17 @@ use futures::future::BoxFuture;
 
 use crate::{ContextUsage, InterruptReceipt, McpAuth, McpServerStatus, TurnRef};
 
+/// What the vendor answered a request to take a waiting message at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendNow {
+    /// No message waited, so nothing was done.
+    NothingWaiting,
+    /// The message is on its way and no turn was stopped for it; also when the vendor did not say.
+    Delivering,
+    /// The running turn was aborted for it. The vendor reports that turn as interrupted.
+    Stopped,
+}
+
 /// The changes and readings a session takes while it runs. A session offers those its adapter's
 /// capability names. Every value is checked by the implementation before anything is sent, a
 /// change counts only on the vendor's success answer, and no error quotes the vendor.
@@ -35,4 +46,9 @@ pub trait Controls: Send + Sync {
     fn background_task<'a>(&'a self, tool_use_id: &'a str) -> BoxFuture<'a, Result<bool, Error>>;
     /// Stops `turn` and withdraws the messages queued behind it.
     fn cancel_queued<'a>(&'a self, turn: &'a TurnRef) -> BoxFuture<'a, Result<InterruptReceipt, Error>>;
+    /// Whether this process offers [`Controls::send_now`]. It may only be known after the start.
+    fn offers_send_now(&self) -> bool;
+    /// Asks that the message `token` names, which was steered into `turn` and waits to be taken, reaches the model
+    /// now. Unlike a stop it cancels nothing that waits.
+    fn send_now<'a>(&'a self, turn: &'a TurnRef, token: &'a str) -> BoxFuture<'a, Result<SendNow, Error>>;
 }
