@@ -125,6 +125,8 @@ fn a_composer_state_keeps_the_hosts_action_reason_session_facts_and_queue() {
             task_background_label: "Background".into(),
             task_stop_label: "Stop".into(),
             background_agents_label: "1 subagent running in the background".into(),
+            send_now_label: "Send now".into(),
+            send_now_tooltip: "tip".into(),
         }),
         queue: vec![pb::QueuedPrompt { id: "q1".into(), preview: "next thing".into(), attachment_count: 0 }],
         queue_max: 10,
@@ -147,6 +149,7 @@ fn a_composer_state_keeps_the_hosts_action_reason_session_facts_and_queue() {
     assert!(state.session.background_task_control);
     assert_eq!(state.session.task_background_label, "Background");
     assert_eq!(state.session.task_stop_label, "Stop");
+    assert_eq!((state.session.send_now_label.as_str(), state.session.send_now_tooltip.as_str()), ("Send now", "tip"));
     assert_eq!(state.session.background_agents_label, "1 subagent running in the background");
     assert_eq!(state.queue, [QueuedPrompt { id: "q1".into(), preview: "next thing".into() }]);
     assert_eq!(state.queue_max, 10);

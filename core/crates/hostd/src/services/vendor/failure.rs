@@ -91,6 +91,10 @@ fn leak(message: &str) -> &'static str {
 
 pub(super) const TOO_MANY_WAITING: &str =
     "Claude has not taken the earlier messages yet, so this one was not sent. Wait until it takes one.";
+pub(super) const NOT_WAITING: &str = "That message is not waiting for Claude, so nothing was asked of it.";
+pub(super) const SEND_NOW_NOT_OFFERED: &str =
+    "Claude cannot take a waiting message at once in this session. It takes it at the next break in its work.";
+pub(super) const SEND_NOW_REFUSED: &str = "Claude did not accept the request. It takes the message at the next break in its work.";
 pub(super) const NOTHING_SENT: &str = "The session was busy, so nothing was sent to the vendor. Try again.";
 pub(super) const RESUME_NOT_STOPPED: &str = "The session is still active; only a stopped session can be resumed.";
 pub(super) const RESUME_NO_HANDLE: &str =
@@ -122,7 +126,10 @@ pub(super) const ACCOUNT_SIGNED_OUT: &str =
     "The account of this session is signed out, so nothing was started. Sign it in, then try again.";
 pub(super) const ACCOUNT_UNCHECKED: &str = "The sign-in of this session's account could not be checked, so nothing was started. Try again.";
 
-const USER_MESSAGES: [&str; 17] = [
+const USER_MESSAGES: [&str; 20] = [
+    NOT_WAITING,
+    SEND_NOW_NOT_OFFERED,
+    SEND_NOW_REFUSED,
     NOTHING_SENT,
     TOO_MANY_WAITING,
     RESUME_NOT_STOPPED,

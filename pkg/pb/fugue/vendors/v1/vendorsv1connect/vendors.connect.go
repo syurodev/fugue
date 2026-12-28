@@ -99,6 +99,9 @@ const (
 	// VendorServiceCancelSessionQueuedProcedure is the fully-qualified name of the VendorService's
 	// CancelSessionQueued RPC.
 	VendorServiceCancelSessionQueuedProcedure = "/fugue.vendors.v1.VendorService/CancelSessionQueued"
+	// VendorServiceSendWaitingNowProcedure is the fully-qualified name of the VendorService's
+	// SendWaitingNow RPC.
+	VendorServiceSendWaitingNowProcedure = "/fugue.vendors.v1.VendorService/SendWaitingNow"
 	// VendorServiceQueuePromptProcedure is the fully-qualified name of the VendorService's QueuePrompt
 	// RPC.
 	VendorServiceQueuePromptProcedure = "/fugue.vendors.v1.VendorService/QueuePrompt"
@@ -132,6 +135,11 @@ type VendorServiceClient interface {
 	StopSessionTask(context.Context, *connect.Request[v1.StopSessionTaskRequest]) (*connect.Response[v1.StopSessionTaskResponse], error)
 	BackgroundSessionTask(context.Context, *connect.Request[v1.BackgroundSessionTaskRequest]) (*connect.Response[v1.BackgroundSessionTaskResponse], error)
 	CancelSessionQueued(context.Context, *connect.Request[v1.CancelSessionQueuedRequest]) (*connect.Response[v1.CancelSessionQueuedResponse], error)
+	// SendWaitingNow asks that a message of the person that waits to be taken reaches the model now
+	// ("Send now"). It is not a stop: nothing waiting is cancelled. A message the vendor has taken
+	// meanwhile answers with success. Offered while ComposerSession.send_now_label is set. Served by
+	// the Rust host only.
+	SendWaitingNow(context.Context, *connect.Request[v1.SendWaitingNowRequest]) (*connect.Response[v1.SendWaitingNowResponse], error)
 	// QueuePrompt holds one prompt on the host while the session's turn runs, for
 	// a vendor that cannot steer (Antigravity); the host sends it when the turn
 	// ends. GetComposerState says when to call it (enter_action QUEUE). It is not
@@ -290,6 +298,12 @@ func NewVendorServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(vendorServiceMethods.ByName("CancelSessionQueued")),
 			connect.WithClientOptions(opts...),
 		),
+		sendWaitingNow: connect.NewClient[v1.SendWaitingNowRequest, v1.SendWaitingNowResponse](
+			httpClient,
+			baseURL+VendorServiceSendWaitingNowProcedure,
+			connect.WithSchema(vendorServiceMethods.ByName("SendWaitingNow")),
+			connect.WithClientOptions(opts...),
+		),
 		queuePrompt: connect.NewClient[v1.QueuePromptRequest, v1.QueuePromptResponse](
 			httpClient,
 			baseURL+VendorServiceQueuePromptProcedure,
@@ -330,6 +344,7 @@ type vendorServiceClient struct {
 	stopSessionTask               *connect.Client[v1.StopSessionTaskRequest, v1.StopSessionTaskResponse]
 	backgroundSessionTask         *connect.Client[v1.BackgroundSessionTaskRequest, v1.BackgroundSessionTaskResponse]
 	cancelSessionQueued           *connect.Client[v1.CancelSessionQueuedRequest, v1.CancelSessionQueuedResponse]
+	sendWaitingNow                *connect.Client[v1.SendWaitingNowRequest, v1.SendWaitingNowResponse]
 	queuePrompt                   *connect.Client[v1.QueuePromptRequest, v1.QueuePromptResponse]
 	cancelQueuedPrompts           *connect.Client[v1.CancelQueuedPromptsRequest, v1.CancelQueuedPromptsResponse]
 }
@@ -449,6 +464,11 @@ func (c *vendorServiceClient) CancelSessionQueued(ctx context.Context, req *conn
 	return c.cancelSessionQueued.CallUnary(ctx, req)
 }
 
+// SendWaitingNow calls fugue.vendors.v1.VendorService.SendWaitingNow.
+func (c *vendorServiceClient) SendWaitingNow(ctx context.Context, req *connect.Request[v1.SendWaitingNowRequest]) (*connect.Response[v1.SendWaitingNowResponse], error) {
+	return c.sendWaitingNow.CallUnary(ctx, req)
+}
+
 // QueuePrompt calls fugue.vendors.v1.VendorService.QueuePrompt.
 func (c *vendorServiceClient) QueuePrompt(ctx context.Context, req *connect.Request[v1.QueuePromptRequest]) (*connect.Response[v1.QueuePromptResponse], error) {
 	return c.queuePrompt.CallUnary(ctx, req)
@@ -484,6 +504,11 @@ type VendorServiceHandler interface {
 	StopSessionTask(context.Context, *connect.Request[v1.StopSessionTaskRequest]) (*connect.Response[v1.StopSessionTaskResponse], error)
 	BackgroundSessionTask(context.Context, *connect.Request[v1.BackgroundSessionTaskRequest]) (*connect.Response[v1.BackgroundSessionTaskResponse], error)
 	CancelSessionQueued(context.Context, *connect.Request[v1.CancelSessionQueuedRequest]) (*connect.Response[v1.CancelSessionQueuedResponse], error)
+	// SendWaitingNow asks that a message of the person that waits to be taken reaches the model now
+	// ("Send now"). It is not a stop: nothing waiting is cancelled. A message the vendor has taken
+	// meanwhile answers with success. Offered while ComposerSession.send_now_label is set. Served by
+	// the Rust host only.
+	SendWaitingNow(context.Context, *connect.Request[v1.SendWaitingNowRequest]) (*connect.Response[v1.SendWaitingNowResponse], error)
 	// QueuePrompt holds one prompt on the host while the session's turn runs, for
 	// a vendor that cannot steer (Antigravity); the host sends it when the turn
 	// ends. GetComposerState says when to call it (enter_action QUEUE). It is not
@@ -638,6 +663,12 @@ func NewVendorServiceHandler(svc VendorServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(vendorServiceMethods.ByName("CancelSessionQueued")),
 		connect.WithHandlerOptions(opts...),
 	)
+	vendorServiceSendWaitingNowHandler := connect.NewUnaryHandler(
+		VendorServiceSendWaitingNowProcedure,
+		svc.SendWaitingNow,
+		connect.WithSchema(vendorServiceMethods.ByName("SendWaitingNow")),
+		connect.WithHandlerOptions(opts...),
+	)
 	vendorServiceQueuePromptHandler := connect.NewUnaryHandler(
 		VendorServiceQueuePromptProcedure,
 		svc.QueuePrompt,
@@ -698,6 +729,8 @@ func NewVendorServiceHandler(svc VendorServiceHandler, opts ...connect.HandlerOp
 			vendorServiceBackgroundSessionTaskHandler.ServeHTTP(w, r)
 		case VendorServiceCancelSessionQueuedProcedure:
 			vendorServiceCancelSessionQueuedHandler.ServeHTTP(w, r)
+		case VendorServiceSendWaitingNowProcedure:
+			vendorServiceSendWaitingNowHandler.ServeHTTP(w, r)
 		case VendorServiceQueuePromptProcedure:
 			vendorServiceQueuePromptHandler.ServeHTTP(w, r)
 		case VendorServiceCancelQueuedPromptsProcedure:
@@ -801,6 +834,10 @@ func (UnimplementedVendorServiceHandler) BackgroundSessionTask(context.Context, 
 
 func (UnimplementedVendorServiceHandler) CancelSessionQueued(context.Context, *connect.Request[v1.CancelSessionQueuedRequest]) (*connect.Response[v1.CancelSessionQueuedResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.CancelSessionQueued is not implemented"))
+}
+
+func (UnimplementedVendorServiceHandler) SendWaitingNow(context.Context, *connect.Request[v1.SendWaitingNowRequest]) (*connect.Response[v1.SendWaitingNowResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.SendWaitingNow is not implemented"))
 }
 
 func (UnimplementedVendorServiceHandler) QueuePrompt(context.Context, *connect.Request[v1.QueuePromptRequest]) (*connect.Response[v1.QueuePromptResponse], error) {

@@ -126,9 +126,7 @@ pub fn card(plan: &TranscriptPlanRow, item_id: &str, cx: &App) -> AnyElement {
 fn one_chip(chip: &TranscriptRowChip, id_prefix: &str, ix: usize, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let tag = match chip.kind.as_str() {
-        "quota_heavy" | "not_delivered" => {
-            pill_with_icon(chip.label.clone(), Lucide::TriangleAlert, t.tone_warning.bg, t.tone_warning.fg, cx)
-        }
+        "quota_heavy" => pill_with_icon(chip.label.clone(), Lucide::TriangleAlert, t.tone_warning.bg, t.tone_warning.fg, cx),
         _ => pill(chip.label.clone(), t.tone_neutral.bg, t.tone_neutral.fg, cx),
     };
     let tip = (!chip.tooltip.is_empty()).then(|| SharedString::from(chip.tooltip.clone()));

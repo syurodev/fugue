@@ -58,6 +58,10 @@ impl<V> Recent<V> {
         Some(value)
     }
 
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&str, &V)> {
+        self.map.iter().map(|(key, (value, _))| (key.as_str(), value))
+    }
+
     pub(crate) fn values(&self) -> impl Iterator<Item = &V> {
         self.map.values().map(|(value, _)| value)
     }

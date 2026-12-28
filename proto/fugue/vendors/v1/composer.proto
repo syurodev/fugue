@@ -368,6 +368,11 @@ message ComposerSession {
   // running while no turn runs ("2 subagents running in the background"). Empty while a turn runs, when none
   // runs, and for a session that is not ready (stopped, or waiting on the vault) (FUG-592).
   string background_agents_label = 17;
+  // send_now_label and send_now_tooltip are the host's wording of the control on a message that waits
+  // ("Send now", VendorService.SendWaitingNow). Set only while a turn runs and the running vendor
+  // process offers it; empty otherwise, and always empty for a vendor without it.
+  string send_now_label = 18;
+  string send_now_tooltip = 19;
 }
 
 message AttachmentCandidate {

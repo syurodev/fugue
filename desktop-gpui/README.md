@@ -697,6 +697,10 @@ prompt's own limit holds, when it is sent. The rules are `fugue-store/src/droppe
   Windows a host sends without a length (Codex: `primary`, `secondary`) keep the vendor's names.
 - Demo: the chips show made-up values; `FUGUE_DEMO_VENDOR=agy` shows the quota warning and no context or MCP, and
   `FUGUE_DEMO_CONTEXT=73` sets the share of the context used.
+- Delivery states (FUG-684): "Waiting", "Not delivered", "Maybe not delivered" and "Cut off" stand with an icon in the
+  action line under their message, and a waiting bubble is drawn quieter until it is taken. While the host names a
+  control (`send_now_label`), a waiting message has "Send now" (`VendorService.SendWaitingNow`). Demo:
+  `FUGUE_DEMO=1 FUGUE_DEMO_ROWS=1 FUGUE_DEMO_STATES=1`.
 
 ## Layout of the code
 
@@ -1827,7 +1831,7 @@ The composer sends what the user typed and draws what the host says; the rules s
 - Allowlist (`allowlist_tests.rs`, pinned): `Send` and `Steer` 257 KiB (a prompt is at most 256 KiB, checked before a
   request is built, never cut; ids and framing are the rest; the host's own cap is 25 MiB because of attachments, which
   this client does not send), `StartSession` 2 KiB, `SetSessionMode`, `SetSessionModel` and `SetSessionEffort` 1 KiB, `Interrupt`,
-  `CancelSessionQueued`, `GetComposerState`, `ResumeSession` and `CloseSession` 512 B, `GetDraftComposer` 2 KiB, `ListSessions` 16 B.
+  `CancelSessionQueued`, `GetComposerState`, `ResumeSession` and `CloseSession` 512 B, `SendWaitingNow` 1 KiB, `GetDraftComposer` 2 KiB, `ListSessions` 16 B.
 - A prompt is never logged: `SendRequest`, `SteerRequest` and the link's command type print its size only.
 - Code: `fugue-hostlink/src/composer*.rs` (values, calls, link), `fugue-store/src/composer_model.rs` and
   `composer_write.rs` (state, no GPUI, tested in `composer_tests.rs`), `composer.rs` (GPUI store),

@@ -9,6 +9,12 @@ use crate::redact::cut;
 use crate::wire::Read;
 
 pub(super) const DENIED: &str = "denied";
+/// What `system/init` lists when an interrupt may ask for a waiting message to be taken at once.
+const SEND_NOW: &str = "interrupt_send_now_v1";
+/// What it lists when an interrupt may cancel the queued messages too.
+const CANCEL_QUEUED: &str = "interrupt_cancel_queued_v1";
+/// The capabilities of one list that are read.
+const MAX_CAPABILITIES: usize = 256;
 
 /// The mode the CLI calls `manual` is the protocol's `default`.
 pub(super) fn normalize_mode(mode: String) -> String {
@@ -122,6 +128,10 @@ impl Normalizer {
 
     fn init_frame(&mut self, frame: &Frame<'_>) -> Observation {
         let body = &frame.body;
+        // Read on its own: a list that is absent or not one of strings offers nothing and refuses no init.
+        let listed = body.strings("capabilities").ok().flatten().unwrap_or_default();
+        let lists = |name| listed.iter().take(MAX_CAPABILITIES).any(|capability| capability == name);
+        let (send_now, cancel_queued) = (lists(SEND_NOW), lists(CANCEL_QUEUED));
         let read = || -> Read<_> {
             body.str("cwd")?;
             body.strings("tools")?;
@@ -133,6 +143,8 @@ impl Normalizer {
                 model: body.str("model")?,
                 permission_mode: body.str("permissionMode")?,
                 slash_commands: Vec::new(),
+                send_now,
+                cancel_queued,
             };
             Ok((init, body.strings("slash_commands")?, body.strings("terminal_slash_commands")?))
         };

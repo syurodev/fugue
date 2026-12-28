@@ -129,8 +129,9 @@ impl Normalizer {
             if !self.is_kind(id, Kind::ToolCall) {
                 continue;
             }
-            let output = super::user::result_text(result.content);
-            observation.updates.extend(self.tool_update(id, result.is_error, output));
+            let cut = self.cut_for_send(&frame.body, id);
+            let output = cut.map_or_else(|| super::user::result_text(result.content), str::to_owned);
+            observation.updates.extend(self.tool_update(id, result.is_error, output, cut.is_some()));
             if let Some(mut change) = self.file_change_of(id, result.is_error) {
                 if let Some(Metadata::FileChange(meta)) = &mut change.metadata {
                     parent.clone_into(&mut meta.task_id);

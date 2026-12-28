@@ -2,6 +2,7 @@ package hostapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"connectrpc.com/connect"
@@ -181,4 +182,11 @@ func (h *vendorHandler) CancelSessionQueued(ctx context.Context, req *connect.Re
 		}
 		return &vendorsv1.CancelSessionQueuedResponse{Cancelled: receipt.Cancelled, StillQueued: receipt.StillQueued}, nil
 	})
+}
+
+var errSendNowRustOnly = errors.New("sending a waiting message now is served by the Rust host only")
+
+// SendWaitingNow is served by the Rust host only; the Go host is frozen (ADR 0018).
+func (h *vendorHandler) SendWaitingNow(context.Context, *connect.Request[vendorsv1.SendWaitingNowRequest]) (*connect.Response[vendorsv1.SendWaitingNowResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errSendNowRustOnly)
 }

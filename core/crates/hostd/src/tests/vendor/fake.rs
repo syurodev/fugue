@@ -134,6 +134,7 @@ pub(super) struct Vendor {
     pub(super) at_close: Mutex<Vec<Observation>>,
     /// What the session was told of holding text.
     pub(super) holds: Mutex<Vec<bool>>,
+    pub(super) hurry: super::fake_controls::Hurrying,
 }
 
 impl Vendor {

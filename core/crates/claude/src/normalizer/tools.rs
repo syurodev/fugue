@@ -16,6 +16,8 @@ use crate::wire::{self, Obj, Read};
 pub(super) const PENDING: &str = "pending";
 pub(super) const SUCCEEDED: &str = "succeeded";
 pub(super) const FAILED: &str = "failed";
+/// How it ended is not known.
+pub(super) const UNKNOWN: &str = "unknown";
 
 /// One content block.
 pub(super) struct Block {

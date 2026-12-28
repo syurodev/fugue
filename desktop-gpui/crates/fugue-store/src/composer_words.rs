@@ -40,6 +40,8 @@ pub fn failure_text(code: &str) -> &'static str {
         "workspace.root_missing" => "This workspace has no folder to start in. Add one in Settings, then send again.",
         "vendor.invalid_profile" => "The vendor rejected this draft's model or effort. Pick them again, then send again.",
         "vendor.invalid_mode" => "This permission mode is not allowed for the vendor. Pick another, then send again.",
+        SEND_NOW_FAILED => "Claude was not asked to take it now. Your message still waits, until the next break in its work.",
+        SEND_NOW_UNANSWERED => "The host did not answer. If Claude does not take your message now, it still waits for the next break.",
         PROMPT_TOO_LONG => "This message is too long to send. Shorten it, then send again.",
         _ => "The host refused this request. Check the settings, then try again.",
     }
@@ -52,7 +54,8 @@ impl ComposerState {
         let code = self.error()?;
         let key = self.key()?;
         // The host's own sentence says what does help, which the code alone cannot.
-        let said = self.said.as_ref().filter(|(k, _)| code == "vendor.session_state" && *k == key);
+        let says = code == "vendor.session_state" || code == SEND_NOW_SAID;
+        let said = self.said.as_ref().filter(|(k, _)| says && *k == key);
         if let Some((_, line)) = said {
             return Some(line);
         }
@@ -78,6 +81,11 @@ pub(crate) fn without_message(code: &str) -> &str {
     }
     code
 }
+
+/// Not host codes: how a failure of Send now is shown. It sends nothing, so none of these asks to send again.
+pub(crate) const SEND_NOW_SAID: &str = "send_now.said";
+pub(crate) const SEND_NOW_FAILED: &str = "send_now.failed";
+pub(crate) const SEND_NOW_UNANSWERED: &str = "send_now.unanswered";
 
 /// Not a host code: the prompt is over `MAX_PROMPT_BYTES`, refused before a request is built.
 pub const PROMPT_TOO_LONG: &str = "prompt.too_long";

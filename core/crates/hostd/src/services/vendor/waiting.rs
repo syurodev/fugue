@@ -33,6 +33,7 @@ impl Actor {
     }
 
     fn note_waiting(&self) {
+        self.live.hurry.note(&self.waiting.0);
         let ids = self.waiting.0.iter().map(|(_, id)| id.clone()).collect();
         self.host.transcripts.set_waiting(&self.info.id, ids);
     }

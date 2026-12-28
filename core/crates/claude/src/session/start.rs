@@ -65,7 +65,7 @@ fn stop_interrupt(write: Arc<tokio::sync::Mutex<()>>, ask: Arc<StopAsk>) -> Inte
 }
 
 async fn interrupt_first(stdin: &Stdin, write: &tokio::sync::Mutex<()>, answered: &CancellationToken) -> Result<(), Error> {
-    let line = control_request(STOP_INTERRUPT_ID, &ControlRequest::Interrupt { cancel_queued: true })?;
+    let line = control_request(STOP_INTERRUPT_ID, &ControlRequest::stop(true))?;
     let one = write.lock().await;
     let written = stdin.write_line(&line).await;
     drop(one);
@@ -100,6 +100,12 @@ impl ClaudeSession {
     #[cfg(test)]
     pub(crate) fn answer_written(&self) -> Arc<tokio::sync::Mutex<()>> {
         Arc::clone(&self.shared.answer_written)
+    }
+
+    /// Held by a test, keeps every line from being written.
+    #[cfg(test)]
+    pub(crate) fn writer_held(&self) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(&self.shared.write)
     }
 
     /// Whether the CLI's answer to the interrupt of a stop was seen.

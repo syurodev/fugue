@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use fugue_transcript::Item;
+use fugue_vendor_contract::Update;
 
 use crate::limits::{safe_id, MAX_CHILDREN, MAX_RESUMABLE, MAX_RESUMABLE_BYTES, MAX_TRACKED_ITEMS};
 use crate::tracked::Recent;
@@ -42,6 +43,8 @@ pub(super) struct Subagents {
     pub(super) alias: HashMap<String, String>,
     pub(super) events: HashMap<String, u64>,
     pub(super) resumable: Recent<Item>,
+    /// Revisions of calls of a run that ended without their result, not yet told.
+    pub(super) orphaned: Vec<Update>,
     /// The nested calls of all runs together.
     owned: usize,
 }
@@ -56,6 +59,7 @@ impl Default for Subagents {
             parents: HashMap::new(),
             alias: HashMap::new(),
             events: HashMap::new(),
+            orphaned: Vec::new(),
             resumable: Recent::with_budget(MAX_RESUMABLE, MAX_RESUMABLE_BYTES),
             owned: 0,
         }

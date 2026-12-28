@@ -328,6 +328,7 @@ impl ComposerStore {
                 Effect::default()
             }
             ComposerUpdate::Written { op, session_id, result } => self.state.on_written(op.into(), &session_id, result),
+            ComposerUpdate::Hurried { session_id, item_id, line, result, .. } => self.state.on_hurried(&session_id, &item_id, line, result),
             ComposerUpdate::Line { session_id, text } => {
                 self.state.on_line(&session_id, text);
                 Effect::default()

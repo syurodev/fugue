@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use fugue_hostlink::pb::transcript::{TranscriptMessageAttachment, TranscriptRowItem, TranscriptRowSpec};
-use fugue_hostlink::{Command, Handle, ImagePayload, RowsCommand, RowsUpdate, RowsWindow};
+use fugue_hostlink::{Command, ComposerCommand, Handle, ImagePayload, RowsCommand, RowsUpdate, RowsWindow};
 use gpui::Context;
 
 use crate::demo_rows::{message, row, words};
@@ -103,12 +103,30 @@ fn picture(item_id: &str, index: u32) -> Option<ImagePayload> {
     Some(ImagePayload { data: data.into_inner(), media_type: "image/png".into(), width, height })
 }
 
+/// The files of the demo message `id`, as a host lists them.
+pub(crate) fn sent_files(id: &str) -> Vec<TranscriptMessageAttachment> {
+    SENT.iter().find(|(sent, ..)| *sent == id).map(|(_, _, files)| spec(files).attachments).unwrap_or_default()
+}
+
 impl Transcript {
     pub(crate) fn demo_attachments(session_id: &str, cx: &mut Context<Self>) -> Self {
+        let mut this = Self::demo_pictures(cx);
+        this.seed(session_id, window(), cx);
+        this
+    }
+
+    /// A demo transcript whose pictures are answered as a host answers them.
+    pub(crate) fn demo_pictures(cx: &mut Context<Self>) -> Self {
         let (handle, mut commands) = Handle::watched();
         let mut this = Self::live(handle, cx);
         this.timers.push(cx.spawn(async move |this, cx| {
             while let Some(command) = commands.recv().await {
+                // A press on "Send now" is answered, so that the control of the demo does not stay busy.
+                if let Command::Composer(ComposerCommand::SendNow { command_id, item_id, .. }) = &command {
+                    if this.update(cx, |t, cx| t.on_sent_now(item_id, command_id, cx)).is_err() {
+                        break;
+                    }
+                }
                 let Command::Rows(RowsCommand::Attachment { session_id, item_id, index, read }) = command else { continue };
                 cx.background_executor().timer(Duration::from_millis(IMAGE_MS)).await;
                 let Some(payload) = picture(&item_id, index) else { continue };
@@ -118,7 +136,6 @@ impl Transcript {
                 }
             }
         }));
-        this.seed(session_id, window(), cx);
         this
     }
 }

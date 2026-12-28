@@ -78,7 +78,7 @@ pub use list_model::{ListEvent, ListKey, ListModel, ListRow, Rows, Splice};
 pub use menu_model::{MenuEntry, MenuItem};
 pub use module_switch::{sliding_wash, Leaves, SlidingWash, Swap, SwapAt};
 pub use morph::{ease_in_out, morph_bounds, ramp, Flight, Morph};
-pub use motion::{activity_dots, after_layout, fade_in, ACTIVITY_W};
+pub use motion::{activity_dots, after_layout, fade_in, settle_fill, ACTIVITY_W};
 pub use overlays::{bar_overlays, dismiss_overlays};
 pub use panel::{
     filter_input, panel_row, panel_shadow, panel_tabs, ring_room, split_bar, text_action, PanelTab, PANEL_GAP, PANEL_INSET, PANEL_LABEL_H,

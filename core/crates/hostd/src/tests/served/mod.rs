@@ -41,6 +41,7 @@ mod approvals_rpc;
 mod database_rpc;
 mod principal;
 mod secrets_rpc;
+mod send_now_rpc;
 mod session_tools;
 mod shutdown;
 mod ssh_rpc;

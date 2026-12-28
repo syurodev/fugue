@@ -23,6 +23,8 @@ pub(super) struct TaskControlsState {
     inflight_background: Option<String>,
     inflight_stop: Option<String>,
     inflight_interrupt: bool,
+    /// "Send now" on a waiting message (`send_now.rs`): the host's words and the calls out.
+    pub(super) send_now: crate::send_now::SendNowState,
 }
 
 impl TaskControlsState {
@@ -39,7 +41,7 @@ impl TaskControlsState {
         self.inflight_background = None;
         self.inflight_stop = None;
         self.inflight_interrupt = false;
-        had
+        self.send_now.clear_inflight() || had
     }
 
     pub(super) fn on_written(&mut self, op: Write) -> bool {

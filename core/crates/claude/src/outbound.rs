@@ -10,6 +10,8 @@ use serde::Serialize;
 pub const INITIALIZE_ID_PREFIX: &str = "req-init-";
 /// Prefix of an interrupt; the suffix is the turn id.
 pub const INTERRUPT_ID_PREFIX: &str = "req-interrupt-";
+/// Prefix of the interrupt that asks for a waiting message to be taken; the reader knows its answer by it.
+pub const SEND_NOW_ID_PREFIX: &str = "req-send-now-";
 /// Prefix of a permission mode switch.
 pub const MODE_ID_PREFIX: &str = "req-mode-";
 /// Prefix of a model switch.
@@ -37,9 +39,16 @@ struct FlagSettings<'a> {
 #[allow(missing_docs)]
 pub enum ControlRequest<'a> {
     Initialize,
+    /// `send_now` must only go to a CLI that listed `interrupt_send_now_v1`: another one reads the request as a
+    /// stop.
     Interrupt {
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         cancel_queued: bool,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        send_now: bool,
+        /// The waiting message `send_now` names. The CLI (2.1.358) takes every waiting one all the same.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        message_uuid: Option<&'a str>,
     },
     SetPermissionMode {
         mode: &'a str,
@@ -82,6 +91,13 @@ pub enum ControlRequest<'a> {
         #[serde(rename = "callbackUrl")]
         callback_url: &'a str,
     },
+}
+
+impl ControlRequest<'_> {
+    /// The interrupt that stops the turn, with the queued messages or without them.
+    pub const fn stop(cancel_queued: bool) -> Self {
+        Self::Interrupt { cancel_queued, send_now: false, message_uuid: None }
+    }
 }
 
 fn flag_settings<S: serde::Serializer>(effort: &Option<&str>, serializer: S) -> Result<S::Ok, S::Error> {
