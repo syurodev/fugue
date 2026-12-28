@@ -11,7 +11,7 @@ die() {
 }
 
 [ $# -eq 1 ] || die "usage: smoke.sh <dmg>"
-[ "${CI:-}" = true ] || die "this writes to /Applications, ~/.zprofile and the real data directory: CI only"
+[ "${CI:-}" = true ] || die "this writes to /Applications, the shell's profile and the real data directory: CI only"
 dmg=$1
 app=/Applications/Fugue.app
 data="$HOME/Library/Application Support/Fugue"
@@ -21,8 +21,23 @@ data="$HOME/Library/Application Support/Fugue"
 work=$(mktemp -d)
 marker=$work/from-the-login-shell
 mkdir "$marker"
-profile=$HOME/.zprofile
-saved=$work/zprofile
+# The app asks the user's own shell: its login profile gets the marker.
+shell=$(dscl . -read "/Users/$(id -un)" UserShell | awk '{ print $2 }')
+case $shell in
+    */zsh) profile=$HOME/.zprofile ;;
+    */bash)
+        # The first of these that exists is the one bash reads.
+        profile=$HOME/.profile
+        for file in "$HOME/.bash_profile" "$HOME/.bash_login"; do
+            if [ -e "$file" ]; then
+                profile=$file
+                break
+            fi
+        done
+        ;;
+    *) die "no profile is known for the shell $shell" ;;
+esac
+saved=$work/profile
 client='' host='' mounted='' copied=''
 
 alive() {
@@ -48,7 +63,7 @@ cleanup() {
 }
 if [ -e "$profile" ]; then cp "$profile" "$saved"; fi
 trap cleanup EXIT
-# Finder gives a process a bare PATH: the app must ask the login shell (zsh).
+# Finder gives a process a bare PATH: the app must ask the login shell.
 echo "export PATH=\"$marker:\$PATH\"" >>"$profile"
 
 wait_for() {

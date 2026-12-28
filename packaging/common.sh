@@ -43,6 +43,14 @@ remap_paths() {
     esac
 }
 
+# home_paths <program>: the paths under the home directory that a program
+# holds, without the one no flag reaches: the Metal compiler records where
+# gpui's build script compiled its shaders, under the target directory.
+home_paths() {
+    LC_ALL=C strings -a "$1" | grep -F -- "$HOME/" |
+        grep -vE -- '/build/gpui_platform_apple[-/]' | LC_ALL=C sort -u || true
+}
+
 # build_programs <version> <destination>: builds and copies the three programs.
 # The client is built without `dev-host`, so it knows no path of a repository.
 build_programs() {
@@ -56,10 +64,7 @@ build_programs() {
     install -m 755 "$client/release/fugue-desktop-gpui" "$dest/"
     install -m 755 "$core/release/fugue-hostd" "$core/release/fugue-mcp-bridge" "$dest/"
     for program in "${programs[@]}"; do
-        # The one path no flag reaches: the Metal compiler records where gpui's
-        # build script compiled its shaders, under the target directory.
-        found=$(LC_ALL=C strings -a "$dest/$program" | grep -F -- "$HOME/" |
-            grep -vF -- "/build/gpui_platform_apple-" || true)
+        found=$(home_paths "$dest/$program")
         if [ -n "$found" ]; then
             head -n 20 <<<"$found" | cut -c1-200 >&2
             die "$program holds a path under the home directory of this machine"

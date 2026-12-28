@@ -287,3 +287,21 @@ func TestPackageLicenceFilesAndBundleVersion(t *testing.T) {
 		t.Error("Info.plist must get the bundle version")
 	}
 }
+
+// FUG-694: a path of the build machine fails the build, except the one the Metal
+// compiler records for gpui's shaders, in either layout of cargo's build directory.
+func TestPackageHomePaths(t *testing.T) {
+	t.Parallel()
+	program := filepath.Join(t.TempDir(), "program")
+	const home = "/Users/someone"
+	text := home + "/t/build/gpui_platform_apple/0123abcd/out/shaders.metal\x00" +
+		home + "/t/build/gpui_platform_apple-0123abcd/out/shaders.air\x00" +
+		home + "/src/leak.rs\x00"
+	if err := os.WriteFile(program, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, code := execIn(t.Context(), t, "..", nil, "env", "HOME="+home, "bash", "-c", `. packaging/common.sh && home_paths "$1"`, "_", program)
+	if code != 0 || out != home+"/src/leak.rs\n" {
+		t.Errorf("home_paths: exit %d, %q", code, out)
+	}
+}
