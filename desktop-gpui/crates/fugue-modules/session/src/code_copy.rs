@@ -1,16 +1,18 @@
 //! The header of a fenced code block (FUG-610): its language and a copy button, in the block's top right corner. The
 //! button copies the code alone, shows a check and "Copied" for two seconds, and is dimmed at rest like the copy
-//! button of a message.
+//! button of a message. The frame of a block that scrolls sideways is here too (`card`).
 
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, ElementId, SharedString, StyleRefinement, WeakEntity};
-use gpui_component::h_flex;
+use gpui::{div, AnyElement, App, Div, ElementId, SharedString, StyleRefinement, WeakEntity};
 use gpui_component::live_region::LiveRegion;
 use gpui_component::text::TextViewStyle;
+use gpui_component::{h_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::Transcript;
-use ui_kit::{is_hidden_char, px, swap_icon_button, ButtonKind, ControlSize, Tokens, ACTION_REST_OPACITY, LINE_CAPTION, TEXT_CAPTION};
+use ui_kit::{
+    frameless, is_hidden_char, px, swap_icon_button, ButtonKind, ControlSize, Tokens, ACTION_REST_OPACITY, LINE_CAPTION, TEXT_CAPTION,
+};
 
 /// The host sends no wording of its own for copying a code block, so the button is named here.
 const COPY_NAME: &str = "Copy code";
@@ -46,6 +48,18 @@ impl CodeCopy {
 /// The style that leaves room for the header in a code block.
 pub fn block_style() -> TextViewStyle {
     TextViewStyle::default().code_block(StyleRefinement::default().pt(px(HEADER_ROOM)))
+}
+
+/// The style of a block inside `card`, which has the frame: here only the code is left to scroll.
+pub fn bare_block_style() -> TextViewStyle {
+    TextViewStyle::default().code_block(frameless().pt(px(HEADER_ROOM)))
+}
+
+/// The frame of a code block, as the Kit draws it. It goes around the scroll area: on the scrolled block it would be as
+/// wide as the longest line, with its right side out of view (FUG-686).
+pub fn card(cx: &App) -> Div {
+    let theme = cx.theme();
+    div().relative().w_full().min_w_0().overflow_hidden().rounded(theme.radius).border_1().border_color(theme.border).bg(theme.muted)
 }
 
 /// The language as the header shows it: without the characters that would hide or reorder text, and cut short.

@@ -139,13 +139,11 @@ impl RenderOnce for MdBlocks {
                 View::Code { source, language, code } => {
                     // The block's own header would scroll away with a long line, so it is drawn over the scroll area.
                     let header = code_copy::header(&self.copy, format!("{ix}:0"), language, code, cx);
-                    let view =
-                        links::markdown(id.clone(), source, self.spec.clone(), self.copy.clone(), ix).code_block_actions(|_, _, _| div());
+                    let view = links::markdown(id.clone(), source, self.spec.clone(), self.copy.clone(), ix)
+                        .style(code_copy::bare_block_style())
+                        .code_block_actions(|_, _, _| div());
                     let scroll = h_scroll(id, div().w_full().whitespace_nowrap().child(view));
-                    div()
-                        .relative()
-                        .w_full()
-                        .min_w_0()
+                    code_copy::card(cx)
                         .child(scroll)
                         // Held by both sides of the card, so the header is never wider than it.
                         .child(div().absolute().top_2().left_2().right_2().flex().justify_end().child(header))
