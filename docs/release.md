@@ -27,7 +27,8 @@ What a tag does:
   `Fugue-<v>-arm64.dmg`, `Fugue-<v>-arm64-mac.zip` and `SHA256SUMS` over the four. The notes say
   how to install and list the changes since the previous `v*` tag.
 - A tag that has a release already, published or draft, gets nothing: cut the next number. A run
-  that failed before the release job can be run again (`gh run rerun <id> --failed`).
+  that failed before the release job can be run again (`gh run rerun <id> --failed`). If the
+  release job itself failed and left a draft behind, delete the draft before running it again.
 
 ## Build the packages by hand
 
