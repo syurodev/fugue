@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use fugue_hostlink::{ComposerUpdate, Update, VaultStatus, VaultUpdate, Write};
+use fugue_hostlink::{ComposerUpdate, Update, VaultStatus, VaultUpdate, Write, MAX_CHECK_FILES};
 use gpui::{AppContext as _, Entity, TestAppContext, WindowId};
 
 use crate::attach_model::TOO_MANY;
@@ -38,9 +38,10 @@ fn tray(store: &Entity<ComposerStore>, cx: &mut TestAppContext) -> (usize, Optio
 #[gpui::test]
 async fn paths_alone_come_back_and_attach_nothing(cx: &mut TestAppContext) {
     let (scratch, store) = (Scratch::new(), store(cx));
-    let names: Vec<String> = (0..12).map(|n| format!("{n}.txt")).collect();
+    let count = MAX_CHECK_FILES + 8;
+    let names: Vec<String> = (0..count).map(|n| format!("{n}.txt")).collect();
     let named = add(&store, scratch.picked(&names.iter().map(String::as_str).collect::<Vec<_>>()), cx).await.unwrap();
-    assert_eq!((named.paths.len(), named.text.lines().count()), (12, 12));
+    assert_eq!((named.paths.len(), named.text.lines().count()), (count, count));
     assert_eq!(tray(&store, cx), (0, None));
     store.read_with(cx, |s, _| assert_eq!(s.state.files_block(), None));
 }
@@ -48,13 +49,13 @@ async fn paths_alone_come_back_and_attach_nothing(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn a_mix_attaches_the_images_and_paths_do_not_count_against_the_limit(cx: &mut TestAppContext) {
     let (scratch, store) = (Scratch::new(), store(cx));
-    let names: Vec<String> = (0..10).map(|n| format!("{n}.png")).chain((0..3).map(|n| format!("{n}.txt"))).collect();
+    let names: Vec<String> = (0..10).map(|n| format!("{n}.png")).chain((0..MAX_CHECK_FILES).map(|n| format!("{n}.txt"))).collect();
     let named = add(&store, scratch.picked(&names.iter().map(String::as_str).collect::<Vec<_>>()), cx).await.unwrap();
-    assert_eq!(named.paths.len(), 3);
+    assert_eq!(named.paths.len(), MAX_CHECK_FILES);
     assert_eq!(tray(&store, cx), (10, None));
 
     let (store, more) = (self::store(cx), Scratch::new());
-    let names: Vec<String> = (0..11).map(|n| format!("{n}.png")).collect();
+    let names: Vec<String> = (0..=MAX_CHECK_FILES).map(|n| format!("{n}.png")).collect();
     let none = add(&store, more.picked(&names.iter().map(String::as_str).collect::<Vec<_>>()), cx).await;
     assert_eq!((none, tray(&store, cx)), (None, (10, Some(TOO_MANY.to_owned()))));
 }

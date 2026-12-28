@@ -1,4 +1,4 @@
-//! The dialog's choice goes to the draft it was asked for, whatever the view shows when it comes (FUG-689).
+//! The dialog's choice goes to the draft it was asked for, also when the view that asked is gone by then (FUG-689).
 
 use std::path::PathBuf;
 
@@ -24,7 +24,7 @@ fn show(store: &Entity<ComposerStore>, workspace: &str, cx: &mut VisualTestConte
 }
 
 #[gpui::test]
-fn a_choice_that_answers_after_the_draft_was_left_waits_for_it(cx: &mut TestAppContext) {
+fn a_choice_that_answers_after_the_view_that_asked_is_gone_goes_to_the_next_one(cx: &mut TestAppContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
         ui_kit::apply(gpui_component::ThemeMode::Dark, cx);
@@ -34,23 +34,24 @@ fn a_choice_that_answers_after_the_draft_was_left_waits_for_it(cx: &mut TestAppC
     let paths = [files.0.join("page.html"), files.0.join("shot.png")];
     paths.iter().for_each(|p| std::fs::write(p, b"x").unwrap());
 
-    let store = cx.new(|_| ComposerStore::new(None));
+    let asked = cx.new(|_| ComposerStore::new(None));
     let mut composer = None;
     let (_, cx) = cx.add_window_view(|window, cx| {
-        let view = cx.new(|cx| Composer::new(store.clone(), None, window, cx));
+        let view = cx.new(|cx| Composer::new(asked.clone(), None, window, cx));
         composer = Some(view.clone());
         Root::new(view, window, cx)
     });
     let composer = composer.unwrap();
-    show(&store, "w1", cx);
-    // The dialog was opened on w1's draft; w2's is shown when it answers.
-    show(&store, "w2", cx);
+    show(&asked, "w1", cx);
+    // The app retires the view of a slot that was switched away, and builds another with its own store on the way back.
+    composer.update(cx, |c, cx| c.retire(cx));
     cx.update(|window, cx| composer.update(cx, |c, cx| c.chosen("draft:w1", paths.to_vec(), window, cx)));
     cx.run_until_parked();
-    composer.read_with(cx, |c, cx| assert_eq!(c.text(cx), "", "w2 gets nothing"));
-    store.read_with(cx, |s, _| assert!(s.state().attached().is_empty()));
+    asked.read_with(cx, |s, _| assert!(s.state().attached().is_empty(), "nothing goes to the store left behind"));
 
-    show(&store, "w1", cx);
-    composer.read_with(cx, |c, cx| assert_eq!(c.text(cx), format!("{} ", paths[0].display())));
-    store.read_with(cx, |s, _| assert_eq!(s.state().attached().len(), 1, "the image is attached there"));
+    let next = cx.new(|_| ComposerStore::new(None));
+    let view = cx.update(|window, cx| cx.new(|cx| Composer::new(next.clone(), None, window, cx)));
+    show(&next, "w1", cx);
+    view.read_with(cx, |c, cx| assert_eq!(c.text(cx), format!("{} ", paths[0].display())));
+    next.read_with(cx, |s, _| assert_eq!(s.state().attached().len(), 1, "the image is attached there"));
 }
