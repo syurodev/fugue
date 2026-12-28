@@ -1,5 +1,6 @@
 //! Attachments as the composer draws them (FUG-580): the chips above the text, a paste of an image
-//! or of files, and the drop of files anywhere over the slot. The files and their rules are the store's.
+//! or of files, and the drop of files anywhere over the slot. The files and their rules are the store's; what goes into the prompt
+//! as a path is `composer_paths.rs`.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -113,7 +114,7 @@ impl FileViews {
 impl Composer {
     /// A paste into the field that holds files or an image goes to the files; true when it was taken. Text is left to
     /// the field, also when the clipboard holds an image beside it.
-    pub(crate) fn paste_files(&mut self, item: &ClipboardItem, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn paste_files(&mut self, item: &ClipboardItem, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let paths: Vec<Picked> = item
             .entries()
             .iter()
@@ -141,7 +142,7 @@ impl Composer {
         if picked.is_empty() {
             return false;
         }
-        self.store.update(cx, |store, cx| store.add_files(picked, cx));
+        self.add_files(picked, window, cx);
         true
     }
 
@@ -288,10 +289,10 @@ impl Composer {
                     cx.notify();
                 }
             }))
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.files.over = false;
                 let picked = paths.paths().iter().map(|p| Picked::Path(p.clone())).collect();
-                this.store.update(cx, |store, cx| store.add_files(picked, cx));
+                this.add_files(picked, window, cx);
                 cx.notify();
             }))
             .child(content)
@@ -318,7 +319,7 @@ fn drop_highlight(u: f32, cx: &App) -> impl IntoElement {
         .text_size(px(TEXT_BODY))
         .text_color(t.fg)
         .child(lucide(Lucide::Paperclip, ICON_MD, cx))
-        .child("Drop files to attach");
+        .child("Drop to attach or add a path");
     div().absolute().top_0().left_0().size_full().p_2().opacity(u).child(
         div()
             .size_full()

@@ -140,7 +140,7 @@ fn files_opened_for_a_tray_that_is_gone_do_not_bring_it_back() {
     let key = c.key().unwrap();
     c.tray_mut(&key).prepare();
     c.drop_files(&key);
-    c.offer(&key, vec![offered("a.txt")], false);
+    c.offer(&key, vec![offered("a.txt")], false, None);
     assert!(c.files.is_empty());
 }
 

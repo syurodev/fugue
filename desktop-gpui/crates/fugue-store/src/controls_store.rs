@@ -22,7 +22,12 @@ impl ComposerStore {
     pub(crate) fn observe_controls(&mut self) {
         match self.state.target() {
             Target::Session(id) => self.controls.observe(id, self.state.info()),
-            _ => self.controls = Controls::default(),
+            // A draft has no session's controls, but a locked vault stays locked.
+            _ => {
+                let locked = self.controls.locked();
+                self.controls = Controls::default();
+                self.controls.vault(locked);
+            }
         }
     }
 

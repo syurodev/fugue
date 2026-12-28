@@ -41,7 +41,7 @@ pub struct Composer {
     /// which belongs to no transcript.
     pub(crate) transcript: Option<Entity<Transcript>>,
     /// The key of the target the input holds the text of.
-    shown: Option<String>,
+    pub(crate) shown: Option<String>,
     pub(crate) panels: Panels,
     /// The `/` and `@` menus (FUG-579).
     pub(crate) menu: CaretMenu,
@@ -294,8 +294,8 @@ impl Render for Composer {
         let field = textarea(&self.input, ControlSize::Default)
             .appearance(false)
             .bordered(false)
-            .on_paste(move |item, _, cx| {
-                paste.update(cx, |this, cx| this.paste_files(item, cx) || this.paste_text(item, cx)).unwrap_or(false)
+            .on_paste(move |item, window, cx| {
+                paste.update(cx, |this, cx| this.paste_files(item, window, cx) || this.paste_text(item, cx)).unwrap_or(false)
             })
             .into_any_element();
         let drafting = matches!(self.store.read(cx).state().target(), ComposerTarget::Draft(_));

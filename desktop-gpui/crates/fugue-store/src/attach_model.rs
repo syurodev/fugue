@@ -216,6 +216,11 @@ impl Tray {
         self.notice.get_or_insert(why);
     }
 
+    /// Takes the place of a standing notice.
+    pub(crate) fn warn(&mut self, why: &str) {
+        self.notice = Some(why.to_owned());
+    }
+
     pub fn dismiss_notice(&mut self) {
         self.notice = None;
     }

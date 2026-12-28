@@ -5,20 +5,27 @@ use super::*;
 use crate::attach_model::next_id;
 
 /// A directory of generated files, removed at the end of the test.
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Scratch {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!("fugue-attach-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)
     }
 
-    fn file(&self, name: &str, data: &[u8]) -> PathBuf {
+    /// A file at `name` under the directory, with the folders to it.
+    pub(crate) fn file(&self, name: &str, data: &[u8]) -> PathBuf {
         let path = self.0.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, data).unwrap();
         path
+    }
+
+    /// Picked one-byte files of these names.
+    pub(crate) fn picked(&self, names: &[&str]) -> Vec<Picked> {
+        names.iter().map(|n| Picked::Path(self.file(n, b"x"))).collect()
     }
 }
 
@@ -79,22 +86,14 @@ fn a_read_is_bounded_by_the_size_the_host_judged() {
     let scratch = Scratch::new();
     let path = scratch.file("a.txt", b"0123456789");
     let handle = || FileSource::File(Arc::new(File::open(&path).unwrap()));
-    assert_eq!(read(job(handle(), FileKind::Text, 10)).map(|r| r.data.len()).ok(), Some(10));
+    assert_eq!(read(job(handle(), FileKind::Pdf, 10)).map(|r| r.data.len()).ok(), Some(10));
     // It grew, or shrank, after it was checked.
     for size in [4, 20] {
-        let why = read(job(handle(), FileKind::Text, size)).err().unwrap_or_default();
+        let why = read(job(handle(), FileKind::Pdf, size)).err().unwrap_or_default();
         assert!(why.contains("changed while it was read"), "{why}");
     }
-    let why = read(job(handle(), FileKind::Text, MAX_FILE_BYTES + 1)).err().unwrap_or_default();
+    let why = read(job(handle(), FileKind::Pdf, MAX_FILE_BYTES + 1)).err().unwrap_or_default();
     assert!(why.contains("too large"), "{why}");
-}
-
-#[test]
-fn text_must_be_utf8_without_nul() {
-    for bad in [&b"a\0b"[..], &[0xff, 0xfe]] {
-        let why = read(job(FileSource::Memory(Bytes::copy_from_slice(bad)), FileKind::Text, bad.len() as u64)).err();
-        assert_eq!(why.as_deref(), Some("\"f\" is not valid UTF-8 text."));
-    }
 }
 
 #[test]
@@ -128,4 +127,45 @@ fn an_image_that_declares_too_much_or_is_broken_gets_no_thumbnail() {
 
 fn crc32(data: &[u8]) -> u32 {
     !data.iter().fold(!0u32, |crc, byte| (0..8).fold(crc ^ u32::from(*byte), |c, _| (c >> 1) ^ (0xEDB8_8320 & (c & 1).wrapping_neg())))
+}
+
+#[test]
+fn every_format_and_ignorable_character_counts_as_hidden() {
+    // Unicode's Cf and Default_Ignorable_Code_Point, by their first and last, with the controls and blanks added here.
+    let ranges: &[(u32, u32)] = &[
+        (0x00, 0x1f),
+        (0x7f, 0x9f),
+        (0xad, 0xad),
+        (0x34f, 0x34f),
+        (0x600, 0x605),
+        (0x61c, 0x61c),
+        (0x6dd, 0x6dd),
+        (0x70f, 0x70f),
+        (0x890, 0x891),
+        (0x8e2, 0x8e2),
+        (0x115f, 0x1160),
+        (0x17b4, 0x17b5),
+        (0x180b, 0x180f),
+        (0x200b, 0x200f),
+        (0x2028, 0x202e),
+        (0x2060, 0x206f),
+        (0x2800, 0x2800),
+        (0x3164, 0x3164),
+        (0xfe00, 0xfe0d),
+        (0xfeff, 0xfeff),
+        (0xffa0, 0xffa0),
+        (0xfff0, 0xfffb),
+        (0x110bd, 0x110bd),
+        (0x110cd, 0x110cd),
+        (0x13430, 0x1343f),
+        (0x1bca0, 0x1bca3),
+        (0x1d173, 0x1d17a),
+        (0xe0000, 0xe0fff),
+    ];
+    for c in ranges.iter().flat_map(|&(from, to)| from..=to).filter_map(char::from_u32) {
+        assert!(hidden(c), "U+{:04X}", u32::from(c));
+    }
+    for c in ['a', ' ', '\u{a0}', '\u{202f}', '\u{3000}', 'à', '\u{301}', '\u{fe0e}', '\u{fe0f}', '\u{fffc}', '\u{1f600}'] {
+        assert!(!hidden(c), "U+{:04X}", u32::from(c));
+    }
 }

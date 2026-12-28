@@ -611,17 +611,40 @@ The row keeps its height.
 
 ## Attachments (FUG-580)
 
-Files are added with the composer's "+" menu, by pasting an image, or by dropping them anywhere on a session slot or the
-new-session view. They belong to the draft key, like the typed text, and go with Send, Steer, Queue and the first prompt
-of a draft. They leave only when the host accepts the write; a queued prompt's files go with its text, so cancelling the
-prompt drops them.
+Files are added with the composer's "+" menu ("Add files"), by pasting, or by dropping them anywhere on a session slot or
+the new-session view. Images and PDFs (by their name, and an image on the clipboard) are attached. They belong to the
+draft key, like the typed text, and go with Send, Steer, Queue and the first prompt of a draft. They leave only when the
+host accepts the write; a queued prompt's files go with its text, so cancelling the prompt drops them.
+
+Anything else with a path, a folder included, is not attached and not read: its absolute path goes into the prompt at the
+cursor, replacing a selection, as one edit that one undo takes back (FUG-689). There is no size or type limit; only the
+prompt's own limit holds, when it is sent. The rules are `fugue-store/src/dropped_paths.rs`:
+
+- Several paths keep their order, one on a line, apart from the words around them.
+- A path with a space, a quote or other ASCII punctuation than `/ . _ - + , % = : @ ~` is in single quotes; one with a
+  single quote is in double quotes with a backslash before `" \ $` and the backtick.
+- A path that is not UTF-8, or has a control, bidi or zero-width character, is left out and the composer says so.
+- A plain path, not an `@` mention: a mention makes the CLI put the content in. The CLI reads mentions inside quotes too,
+  so a path with `@"`, or with an `@` after anything but a letter, a digit or `/ . _ - + =`, is left out and said
+  (`node_modules/@types` and `icon@2x.txt` go in).
+- A path with nothing at it is left out and said. **On X11** GPUI 0.3.0 reads at most 4096 bytes of the drop list, so a
+  big drop loses what is past them without a word, and a cut last path is caught only when nothing is at it: one that is
+  cut where another file or folder is goes in as that. Wayland reads the whole list.
+- Nothing can be sent while the files of a gesture are being looked at, off the UI thread, for 10 seconds at most: a
+  dead mount never answers, and the composer then says so and throws a late answer away. A hung look keeps a background
+  thread until the system gives up, so at most 2 are out at once; a further gesture with a path is refused and says to
+  check the drive or restart. Image bytes off the clipboard touch no drive and are never refused.
+- Naming a file gives no access to it: the vendor may still ask before it reads outside the workspace.
+- When the answer of a drop or of the file dialog comes and its composer no longer shows that draft (switched, released,
+  vault locked), no path is added and the window says why, and how many items to add again. Images and PDFs already being checked
+  stay with their draft while it has a tray; a dialog choice answered that late adds nothing.
 
 - The host decides what is accepted (`ComposerService.CheckAttachments`, from names and sizes); a file is read only
   after that. A change of the draft's vendor asks again, and a refused file blocks Send until it is removed.
 - A file is opened without blocking and only a regular file is read, up to the size the host judged
   (`fugue-store/src/attach_read.rs`). An image's thumbnail is decoded only after its header is within bounds.
 - Linux: GPUI 0.3.0 does not read a file list from the clipboard, so files copied in a file manager cannot be pasted
-  (drop or pick them). An image on the clipboard can.
+  (drop or pick them). An image on the clipboard can. The dialog picks files only; a folder is named by dropping it.
 
 ## History, templates, Escape and drafts (FUG-581)
 
@@ -1715,7 +1738,7 @@ The composer sends what the user typed and draws what the host says; the rules s
   8 rows and as far as there is room above; after that, and in a short slot, it grows downward into the scroll
   (`composer_draft`). The expanded field grows both ways. A second Stop
   slides in while a turn runs and there is text, and the expand button is offered beside them from three lines of text or
-  while expanded. "+" lists Attach files, Prompt history, Mention a file and Commands; the last two insert `@` or `/` as typing
+  while expanded. "+" lists Add files, Prompt history, Mention a file and Commands; the last two insert `@` or `/` as typing
   does. The row under the box has, at the left, the Workspace chip (new session only), the permission mode and MCP, and at
   the right the model with its effort, the limits and the context ring. The mode is its icon alone at the vendor's default (no mode id,
   or `default`; Codex names its default `on-request/workspace-write`, which shows its name). Under 420 px of box the mode

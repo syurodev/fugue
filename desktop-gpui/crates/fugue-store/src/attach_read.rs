@@ -39,12 +39,21 @@ pub enum Picked {
     Image { format: ImageFormat, bytes: Vec<u8> },
 }
 
+/// A character that would not be seen as itself: a control, a braille blank, a line separator, or one of Unicode's
+/// format characters (Cf) and default ignorables. The two selectors that only choose how an emoji looks are let
+/// through, and so is a space of any width.
+pub(crate) fn hidden(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{ad}' | '\u{34f}' | '\u{600}'..='\u{605}' | '\u{61c}' | '\u{6dd}' | '\u{70f}'
+            | '\u{890}'..='\u{891}' | '\u{8e2}' | '\u{115f}'..='\u{1160}' | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}'
+            | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0d}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{110bd}' | '\u{110cd}'
+            | '\u{13430}'..='\u{1343f}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
+}
+
 /// The name without control, bidi or zero-width characters, and within the host's field limit with its end (the
 /// extension) kept. Only used for what the client says itself; an accepted file shows the host's name.
 pub fn clean_name(raw: &str) -> String {
-    let hidden = |c: char| {
-        c.is_control() || matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
-    };
     let mut name: String = raw.chars().filter(|c| !hidden(*c)).collect();
     if name.len() > MAX_FILE_FIELD_BYTES {
         let (mut head, mut tail) = (MAX_FILE_FIELD_BYTES - 64, name.len() - 48);
@@ -64,7 +73,7 @@ pub fn clean_name(raw: &str) -> String {
 }
 
 /// The type the client has to name itself: the host does not look at bytes, so images and PDFs are named here. Empty
-/// otherwise, and the host reads a known text extension as text.
+/// otherwise, and such a file is not attached: its path goes into the prompt (`dropped_paths.rs`).
 pub fn media_type_of(name: &str) -> &'static str {
     let extension = name.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_ascii_lowercase());
     match extension.as_str() {
@@ -122,9 +131,6 @@ pub(crate) fn read(job: ReadJob) -> Result<ReadFile, String> {
     };
     if data.len() as u64 != job.size {
         return Err(format!("\"{name}\" changed while it was read. Add it again."));
-    }
-    if job.kind == FileKind::Text && (std::str::from_utf8(&data).is_err() || data.contains(&0)) {
-        return Err(format!("\"{name}\" is not valid UTF-8 text."));
     }
     let thumb = (job.kind == FileKind::Image).then(|| thumbnail(&job.media_type, &data)).flatten();
     Ok(ReadFile { data, thumb })
@@ -224,4 +230,4 @@ pub(crate) fn scaled(media_type: &str, data: &[u8], scale: Scale) -> Option<Scal
 
 #[cfg(test)]
 #[path = "attach_read_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -1,4 +1,4 @@
-//! The "+" menu of the composer (FUG-606): attach files, the prompt history, and the `@` and `/` signs that open the
+//! The "+" menu of the composer (FUG-606): add files, the prompt history, and the `@` and `/` signs that open the
 //! caret menus. A sign goes in by the same edit as typing it, after a space when it would otherwise join a word.
 
 use std::ops::Range;
@@ -30,7 +30,7 @@ enum Mark {
 }
 
 const ITEMS: [(Item, Mark, &str, &str); 4] = [
-    (Item::Attach, Mark::Icon(Lucide::Paperclip), "Attach files", ""),
+    (Item::Attach, Mark::Icon(Lucide::Paperclip), "Add files", ""),
     (Item::History, Mark::Icon(Lucide::Clock), "Prompt history", "Ctrl+R"),
     (Item::Mention, Mark::Icon(Lucide::AtSign), "Mention a file", "@"),
     (Item::Commands, Mark::Sign("/"), "Commands", "/"),
@@ -80,7 +80,7 @@ impl Composer {
         match item {
             Item::Attach => {
                 self.close_panels(window, cx);
-                self.store.update(cx, |store, cx| store.pick_files(cx));
+                self.pick_files(window, cx);
             }
             Item::History => self.toggle_panel(Kind::Library, window, cx),
             Item::Mention => self.insert_sign('@', window, cx),
