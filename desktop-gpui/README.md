@@ -144,7 +144,9 @@ It opens and closes with no animation (see Motion).
   Every action calls the handler a header button, the rail, the Arrange layout menu or a key already uses: New session,
   Split right, Close slot, Maximize/Restore slot, Layout 1-up / 2-up / 2x2, Hide/Show sidebar, Open Inbox / Accounts /
   Vault / Settings, Toggle theme, Zoom in, Zoom out, Actual size. A command the grid or the host refuses is listed greyed with its reason.
-- Quick Open lists the workspaces first, then the sessions the sidebar's tree holds (`TreeState::quick_entries`). Enter on a
+- Quick Open lists the workspaces first, then the sessions the sidebar's tree holds (`TreeState::quick_entries`). For the
+  ones behind "Show more" it asks the host with the typed text, by the filter's read and one round at a time as the
+  filter does (`session_tree_search.rs`), and adds what is not listed yet. Enter on a
   session is the sidebar's plain click; `Cmd/Ctrl+Enter` is its `Cmd/Ctrl+click` (beside the active slot), through the same
   `session_row_opened`. A workspace is unfolded in the sidebar (which opens if it was hidden), scrolled to and given the cursor.
 - Match and rank (`palette_match.rs`): the query's spaces are dropped; a text matches when the query is a subsequence of it,
@@ -156,7 +158,7 @@ It opens and closes with no animation (see Motion).
   "Showing 50 of N. Keep typing to narrow." and the list is virtualised by the Kit.
 - Vault Gate: the list is derived from the frame's own `gated` predicate and rebuilt only when its key (mode, query, facts,
   the tree's revision) changes, so streaming rows rebuild nothing. While gated, Cmd/Ctrl+P opens the Command Palette instead of
-  Quick Open (which never reads the tree, so no title, workspace name or status can reach the overlay); the Command
+  Quick Open (which neither reads the tree nor searches, so no title, workspace name or status can reach the overlay); the Command
   Palette lists only the commands that work behind the gate (Toggle theme and the three zoom commands), because every other handler refuses there.
   What a pick may do is decided from the facts at the moment of the pick (`palette_decide.rs`, tested), so a vault that
   locks while the overlay is open turns a pending pick into nothing. A picked session takes the keyboard in its slot.
@@ -1526,14 +1528,16 @@ reader a row is a tree item with its title and second line, a lead also "Team le
 
 **What is listed (FUG-690, FUG-692).** The newest ten sessions, "Show more · N", and below that row the older ones that
 are not idle, pinned (the selection and the slots) or failed in the last 7 days, still newest first. N is exactly the
-number of hidden sessions; a press adds the ten next newest above the button, and Enter puts the cursor on the first
-new row. While the app runs no event removes or moves a row: the client pins what it has listed below. A filter
-searches every session by what its row says. The app opens on the first listed session that is not idle, else the first,
-once every workspace has answered.
+number of hidden sessions; a press adds the ten newest hidden ones above the button (those listed below it already do
+not count), and Enter puts the cursor on the first new row. While the app runs no event removes or moves a row: the client pins what it has listed below. A filter
+searches every session by what its row says. The app opens on the first listed session at
+work (running, needs you, waiting), else the first one, once every workspace has answered; a workspace that does not
+answer is waited for 3 seconds, and the choice is then made among those that did.
 
 **New session.** One row above the list: the filter, and a square button with the New session draft beside it. A
 workspace's row has the same button at its end, for that workspace: shown on hover, with the cursor on the row and with
-the focus on it, its place kept otherwise. It is off, and says why, for a workspace with no source folder.
+the focus on it. The name uses the whole width and gives way only while the button shows. It is off, and says why, for a
+workspace with no source folder.
 
 A host that still folds closed sessions (the Go host, an older `fugue-hostd`) is not supported here: only its open
 sessions are shown. There are no branch rows (FUG-685): a row's card names its branch and worktree folder, and branch
@@ -1560,8 +1564,8 @@ are gone, and so is the `ListSessions` allowlist row: nothing calls it).
     takes its number, so an older success cannot cover it, and it leaves the last tree on screen.
   - Selection is the session id, sent to the host as `pinned_session_ids` with the sessions shown in slots, so it is
     listed however old. A selection that is not listed reads the workspaces.
-  - How far a list reaches (`session_tree_reach.rs`) is client state sent with every read: the rows "Show more" asked
-    for above the button, the host's floor (`shown_floor`) and the ids listed below it, pinned with the selection
+  - How far a list reaches (`session_tree_reach.rs`) is client state sent with every read: what "Show more" asked for
+    until an answer brings it, the host's floor (`shown_floor`) and the ids listed below it, pinned with the selection
     (at most 256: the selection and slots, then the newest). It outlives a lost host, not the app. An answer that would
     take rows away (asked for before the list grew, or lacking a row below) is read again; a row below the next answer
     lacks too is gone.

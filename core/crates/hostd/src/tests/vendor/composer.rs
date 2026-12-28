@@ -149,6 +149,19 @@ async fn a_draft_offers_no_root_that_is_not_on_disk() {
     host.stop().await;
 }
 
+/// The sidebar's tree reads nothing of a workspace's files: it answers while they do not.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_tree_does_not_wait_on_a_workspace_that_does_not_answer() {
+    let host = Host::start().await;
+    host.vendor.reads.hang.store(true, Ordering::SeqCst);
+    let request = pb::ListSessionTreeRequest { workspace_id: host.data.workspace.clone(), ..Default::default() };
+    // The limit only ends a failing run: an answer that waits would never come.
+    let read = tokio::time::timeout(Duration::from_secs(60), host.service.session_tree(&Nothing, request));
+    let tree = read.await.map_err(|_| "the tree waited for the workspace").unwrap().unwrap();
+    assert_eq!(tree.new_session_blocked, "", "one never read is left to the draft to report");
+    host.stop().await;
+}
+
 /// A model name is the vendor's or the client's text: a value protected after it was listed or
 /// recorded must not come back in it.
 #[tokio::test(flavor = "multi_thread")]

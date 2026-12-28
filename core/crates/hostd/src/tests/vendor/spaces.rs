@@ -1,9 +1,10 @@
 //! The workspaces of the runtime's tests: a model over the data directory, read on the storage
 //! thread, without the workspace service of the host.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use fugue_platform::clock::{Clock, SystemClock};
 use fugue_platform::ids::{OsRandom, UuidV7};
@@ -22,6 +23,13 @@ pub(super) fn model(dir: &Path) -> Workspaces {
     let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
     let paths = Paths::resolve(None, &dir.join("home"), &dir.join("data"), &dir.join("run")).unwrap();
     Workspaces::new(paths, &dir.join("home"), clock, ids, Arc::new(|_: &str| {}))
+}
+
+/// The reads of a workspace: what they found last, and whether they get no answer at all.
+#[derive(Default)]
+pub(super) struct Reads {
+    pub(super) hang: AtomicBool,
+    seen: Mutex<HashMap<String, Arc<Workspace>>>,
 }
 
 pub(super) struct Spaces {
@@ -56,7 +64,21 @@ impl SessionWorkspaces for Spaces {
     }
 
     fn workspace(self: Arc<Self>, id: String) -> BoxFuture<'static, std::result::Result<Workspace, Unread>> {
-        self.read(move |model, conn| model.get(conn, &id)).boxed()
+        if self.vendor.reads.hang.load(Ordering::SeqCst) {
+            return std::future::pending().boxed();
+        }
+        let vendor = Arc::clone(&self.vendor);
+        let read = self.read(move |model, conn| model.get(conn, &id));
+        async move {
+            let found = read.await?;
+            vendor.reads.seen.lock().unwrap().insert(found.id.clone(), Arc::new(found.clone()));
+            Ok(found)
+        }
+        .boxed()
+    }
+
+    fn seen(&self, id: &str) -> Option<Arc<Workspace>> {
+        self.vendor.reads.seen.lock().unwrap().get(id).cloned()
     }
 
     fn session_limits(self: Arc<Self>) -> BoxFuture<'static, Result<(i64, i64)>> {

@@ -8,12 +8,13 @@
 use crate::pull_face;
 use fugue_store::{Row, RowKind, RowState, TreeRow, VendorKind};
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, ClickEvent, FontWeight, MouseButton, MouseDownEvent, Role, SharedString, Window};
+use gpui::{div, AnyElement, App, ClickEvent, Div, FontWeight, MouseButton, MouseDownEvent, Role, SharedString, Window};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::px;
 use ui_kit::{
-    chevron_slot, lucide, pill, state_dot, Press, Tokens, ICON_SM, RADIUS_ROW, ROW_H, ROW_PAD, TEXT_BODY, TEXT_CAPTION, TEXT_SM, TREE_STEP,
+    chevron_slot, lucide, pill, state_dot, Press, Tokens, ICON_SM, RADIUS_ROW, ROW_BUTTON, ROW_H, ROW_PAD, TEXT_BODY, TEXT_CAPTION,
+    TEXT_SM, TREE_STEP,
 };
 
 /// The pointer entered (`true`) or left a session's row.
@@ -257,14 +258,14 @@ fn is_section(kind: &RowKind) -> bool {
 }
 
 /// Draws one row. `look.cursor` rings the row only when the caller says the list has focus. `action` is a button
-/// that stands after everything else at the row's end.
+/// over the end of the title and whether it shows; only then does the title give way to it.
 pub fn row_element(
     row: &Row,
     look: RowLook,
     on_row: OnRow,
     on_chevron: OnChevron,
     on_hover: OnHover,
-    action: Option<AnyElement>,
+    action: Option<(AnyElement, bool)>,
     cx: &App,
 ) -> AnyElement {
     let t = Tokens::of(cx);
@@ -296,7 +297,6 @@ pub fn row_element(
     let titled = matches!(row.kind, RowKind::Session(_) | RowKind::Lead { .. } | RowKind::Member(_));
     h_flex()
         .id(SharedString::from(row.key.clone()))
-        .group(SharedString::from(row.key.clone()))
         .when_some(said, |el, said| el.role(Role::TreeItem).aria_label(SharedString::from(said)))
         .w_full()
         // A list longer than its column scrolls; its rows never shrink to fit.
@@ -317,10 +317,10 @@ pub fn row_element(
         .cursor_pointer()
         .on_click(on_row)
         // Its card says the full title, the pull requests and where it runs.
-        .when(titled, |el| el.on_hover(on_hover))
+        .when(titled || action.is_some(), |el| el.on_hover(on_hover))
         .when(look.selected, |el| el.bg(wash))
         .when(!look.selected, |el| el.hover(|style| style.bg(hover)))
-        .child(
+        .child(with_action(
             h_flex().gap_2().items_center().flex_1().min_w_0().children(chevron).children(icon).child(
                 v_flex()
                     .min_w_0()
@@ -328,9 +328,21 @@ pub fn row_element(
                     .child(div().truncate().text_size(px(title_size)).font_weight(weight).text_color(title_color).child(primary))
                     .children(secondary),
             ),
-        )
+            action,
+        ))
         .children(trailing.map(|el| div().flex_shrink_0().child(el)))
-        .children(action)
+        .into_any_element()
+}
+
+/// The row's words, with the button over their end.
+fn with_action(words: Div, action: Option<(AnyElement, bool)>) -> AnyElement {
+    let Some((button, shown)) = action else { return words.into_any_element() };
+    h_flex()
+        .relative()
+        .flex_1()
+        .min_w_0()
+        .child(words.when(shown, |el| el.pr(px(ROW_BUTTON + ROW_PAD))))
+        .child(div().absolute().right_0().top_0().bottom_0().flex().items_center().child(button))
         .into_any_element()
 }
 

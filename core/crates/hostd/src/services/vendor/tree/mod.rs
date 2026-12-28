@@ -60,7 +60,7 @@ impl VendorSessions {
         let mut rows = rows::rows(views, &counts, self.transcripts.now());
         rows.iter_mut().for_each(|row| rows::with_pulls(row, pulls.get(&row.wire.session_id)));
         let tree = build::tree(rows, &request);
-        let blocked = self.start_blocked(&request.workspace_id).await;
+        let blocked = self.start_blocked(&request.workspace_id);
         Ok(pb::ListSessionTreeResponse {
             open: tree.open,
             rows_above: tree.rows_above,

@@ -209,17 +209,24 @@ fn show_more_takes_the_next_ten_above_itself_until_nothing_is_hidden() {
     let views = history(34, &[20, 3]);
     let mut request = pb::ListSessionTreeRequest::default();
     let mut said = Vec::new();
-    loop {
+    // Bounded, so that a count that never reaches zero fails and does not hang.
+    for _ in 0..8 {
         let tree = built(&views, &[], &request);
         said.push((tree.rows_above, tree.open.len(), tree.remaining));
         if tree.remaining == 0 {
             break;
         }
-        request.shown_rows = tree.rows_above + 10;
+        request.shown_rows = 10;
         request.shown_floor = tree.shown_floor;
     }
-    // s20 moves above the button with the second page, s03 with the third; every count is what is hidden.
-    assert_eq!(said, [(10, 12, 22), (20, 21, 13), (30, 31, 3), (34, 34, 0)]);
+    // s20 and s03 are listed below already, so they are not among the ten of a press: every press
+    // shows ten that were not there, and the count falls by ten.
+    assert_eq!(said, [(10, 12, 22), (21, 22, 12), (32, 32, 2), (34, 34, 0)]);
+    // A pinned one among the next ten is not counted either.
+    let first = built(&views, &[], &pinning(&["s22"]));
+    let next = pb::ListSessionTreeRequest { shown_rows: 10, shown_floor: first.shown_floor, ..pinning(&["s22"]) };
+    let tree = built(&views, &[], &next);
+    assert_eq!((tree.rows_above, first.remaining - tree.remaining), (22, 10));
     let all = pb::ListSessionTreeRequest { shown_rows: u32::MAX, ..Default::default() };
     assert_eq!(built(&views, &[], &all).remaining, 0);
 }

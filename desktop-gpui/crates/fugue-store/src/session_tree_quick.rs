@@ -1,14 +1,15 @@
-//! What Quick Open (FUG-431) lists: every workspace and every session the sidebar's tree holds, flattened, and the
-//! one thing Quick Open does to the tree itself, revealing a workspace. Pure: no GPUI, no reads. Only what the tree
-//! already lists is here (an older session appears once "Show more" or a filter listed it), so Quick Open never asks
-//! the host for more than the sidebar does.
+//! What Quick Open (FUG-431) lists: every workspace and every session the sidebar's tree holds, flattened, those its
+//! text found behind "Show more" (`session_tree_search.rs`), and the one thing Quick Open does to the tree itself,
+//! revealing a workspace. Pure: no GPUI, no reads.
+
+use std::collections::HashSet;
 
 use fugue_hostlink::{RowState, TreeNode};
 
 use crate::session_tree_model::{workspace_key, TreeState};
 
 /// What a Quick Open entry stands for.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum QuickTarget {
     Workspace(String),
     Session(String),
@@ -24,7 +25,7 @@ pub struct QuickEntry {
     pub workspace: String,
     /// `None` for a workspace.
     pub state: Option<RowState>,
-    /// The host's second line ("ready · 2h"); empty for a workspace.
+    /// The host's second line (the age alone for an idle session); empty for a workspace.
     pub status_line: String,
     /// Sessions the workspace holds, the ones behind "Show more" included, for a workspace entry; 0 for a session.
     pub sessions: usize,
@@ -46,6 +47,12 @@ impl TreeState {
                 }
                 // What is listed, and the ones behind "Show more".
                 held = sessions.len() - before + listed.hidden as usize;
+            }
+            if let Some(found) = self.searched(&ws.id, ws.tree.as_ref()) {
+                let mut listed = Vec::new();
+                found.open.iter().for_each(|node| push_node(&mut listed, &ws.name, node));
+                let known: HashSet<QuickTarget> = sessions.iter().map(|entry| entry.target.clone()).collect();
+                sessions.extend(listed.into_iter().filter(|entry| !known.contains(&entry.target)));
             }
             if !ws.id.is_empty() {
                 workspaces.push(QuickEntry {

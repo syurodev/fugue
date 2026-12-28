@@ -1,6 +1,6 @@
 //! The sidebar's selection and the sessions shown in slots (FUG-435). The selection is the highlighted row, the session
-//! of the active Session slot. Every shown session is pinned in each tree read, so the host's pages reach down to
-//! it while no filter is typed; a filter hides rows whatever is pinned, so the title and workspace name of each
+//! of the active Session slot. Every shown session is pinned in each tree read, so the host lists it while no filter
+//! is typed, below "Show more" when it is older than the list reaches; a filter hides rows whatever is pinned, so the title and workspace name of each
 //! shown session are remembered while it is listed, and a slot uses them when its row is not. A shown session the host
 //! stops listing is noticed, so its slot can fall back to its placeholder.
 
@@ -24,7 +24,7 @@ pub(crate) struct Shown {
 
 impl TreeState {
     /// Opens a session: it is the selection from now on and is reported as pinned. One that is not listed is read
-    /// for, because the host lists down to a pinned session.
+    /// for, because the host lists a pinned session.
     pub fn select(&mut self, id: &str) -> Vec<Read> {
         self.selected = Some(id.to_owned());
         if self.offline {

@@ -14,8 +14,8 @@ const PAGE: u32 = 10;
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Reach {
-    /// At least this many sessions above "Show more"; zero until it is pressed.
-    pub(crate) rows: u32,
+    /// What "Show more" asked for and no answer has brought yet: the hidden sessions to add; else zero.
+    pub(crate) more: u32,
     /// The host's floor of the longest list shown. Floors compare as strings, the older the less.
     pub(crate) floor: String,
     /// The sessions listed below "Show more", newest created first. Every read pins them.
@@ -57,8 +57,8 @@ impl TreeState {
         });
     }
 
-    /// Puts the cursor on the first row "Show more" brought, unless it was moved away meanwhile. With none that
-    /// was not listed before (the page was all rows from below), on the first that came above it.
+    /// Puts the cursor on the first row "Show more" brought, unless it was moved away meanwhile: the first that was
+    /// not listed before, else the first that moved above it from below.
     pub(crate) fn follow_more(&mut self) {
         let Some(follow) = &self.follow else { return };
         if self.cursor.as_deref() != Some(format!("m:{}", follow.workspace_id).as_str()) {
@@ -100,6 +100,10 @@ impl TreeState {
             return false;
         }
         reach.asked_again.clear();
+        // A list that reaches further, or hides nothing, has what was asked for.
+        if tree.shown_floor < reach.floor || tree.remaining == 0 {
+            reach.more = 0;
+        }
         reach.floor.clone_from(&tree.shown_floor);
         reach.held = tree.open.iter().skip(tree.rows_above as usize).filter_map(session_of).map(str::to_owned).collect();
         true
@@ -116,31 +120,39 @@ impl TreeState {
         if !self.offline {
             return Listed { above, below: rest.iter().collect(), hidden: tree.remaining };
         }
-        let mut pinned = self.pinned();
-        pinned.extend(self.reach_of(workspace_id).held);
-        let held = |node: &&TreeNode| {
-            node.session.as_ref().is_some_and(|row| {
-                let state = node.combined.unwrap_or(row.state);
-                !state.idle() || row.closed_by_error || pinned.contains(&row.session_id)
-            })
-        };
+        let pinned = self.listed_anyway(workspace_id);
+        let held = |node: &&TreeNode| stays_below(node, &pinned);
         let below: Vec<&TreeNode> = rest.iter().filter(held).collect();
         let hidden = u32::try_from(rest.len() - below.len()).unwrap_or(u32::MAX);
         Listed { above, below, hidden }
     }
 
-    /// "Show more": one more page of older sessions.
+    /// What the demo lists below "Show more" whatever its state, as the host does a pinned one.
+    fn listed_anyway(&self, workspace_id: &str) -> Vec<String> {
+        let mut ids = self.pinned();
+        ids.extend(self.reach_of(workspace_id).held);
+        ids
+    }
+
+    /// "Show more": one more page of the hidden sessions.
     pub fn show_more(&mut self, workspace_id: &str) -> Vec<Read> {
         let mut out = Vec::new();
+        let pinned = if self.offline { self.listed_anyway(workspace_id) } else { Vec::new() };
         let offline = self.offline;
         let Some(tree) = self.workspaces.iter_mut().find(|w| w.id == workspace_id).and_then(|w| w.tree.as_mut()) else { return out };
-        // Counted from what stands above, not from what was asked: a second press before the answer asks for the
-        // same page, so a double press loads one page.
-        let asked = tree.rows_above.saturating_add(PAGE);
         if offline {
-            tree.rows_above = asked;
+            // As the host does: a session listed below already is not one of the page.
+            let (mut more, mut above) = (PAGE, tree.rows_above as usize);
+            while more > 0 && above < tree.open.len() {
+                if !stays_below(&tree.open[above], &pinned) {
+                    more -= 1;
+                }
+                above += 1;
+            }
+            tree.rows_above = u32::try_from(above).unwrap_or(u32::MAX);
         } else {
-            self.reach.entry(workspace_id.to_owned()).or_default().rows = asked;
+            // Not added up: a second press before the answer asks for the same page, so a double press loads one.
+            self.reach.entry(workspace_id.to_owned()).or_default().more = PAGE;
         }
         self.touch();
         // The demo has the rows at once; with a host they arrive with its answer.
@@ -148,6 +160,14 @@ impl TreeState {
         self.read_workspace(workspace_id, &mut out);
         out
     }
+}
+
+/// A demo session that is listed however old it is: not idle, failed, or pinned.
+fn stays_below(node: &TreeNode, pinned: &[String]) -> bool {
+    node.session.as_ref().is_some_and(|row| {
+        let state = node.combined.unwrap_or(row.state);
+        !state.idle() || row.closed_by_error || pinned.contains(&row.session_id)
+    })
 }
 
 fn session_of(node: &TreeNode) -> Option<&str> {

@@ -122,7 +122,18 @@ impl PaletteView {
     fn new(frame: WeakEntity<AppFrame>, mode: Mode, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let state = cx.new(|cx| CommandState::new(window, cx));
         let watch = frame.upgrade().map(|frame| cx.observe(&frame, |_, _, cx| cx.notify()));
+        // What a search found is forgotten with the overlay.
+        cx.on_release(|this, cx| this.search("", cx)).detach();
         Self { frame, mode, state, query: String::new(), listing: None, _frame_changed: watch }
+    }
+
+    /// Quick Open's text goes to the host, for the sessions that are not listed. Not behind the vault gate.
+    fn search(&self, text: &str, cx: &mut App) {
+        let Some(frame) = self.frame.upgrade() else { return };
+        let frame = frame.read(cx);
+        let text = if self.mode == Mode::QuickOpen && !frame.palette_facts(cx).gated { text } else { "" };
+        let (store, text) = (frame.store.clone(), text.to_owned());
+        store.update(cx, |store, cx| store.quick_search(&text, cx));
     }
 
     fn listing(&mut self, cx: &App) -> Rc<Listing> {
@@ -147,6 +158,7 @@ impl PaletteView {
     fn set_query(&mut self, query: &str, cx: &mut Context<Self>) {
         if self.query != query {
             self.query = query.to_owned();
+            self.search(query, cx);
             cx.notify();
         }
     }
@@ -161,6 +173,7 @@ impl PaletteView {
         }
         self.mode = mode;
         self.query.clear();
+        self.search("", cx);
         self.state.update(cx, |state, cx| state.set_query("", window, cx));
         cx.notify();
     }

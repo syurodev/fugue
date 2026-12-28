@@ -737,13 +737,15 @@ is, not by what it last did, and ready or closed is one thing to a user who resu
 there is one list, open and closed sessions together, ordered by their creation time, newest first, then by session id,
 so closing, resuming, activity, a status or a rename never moves one. There is no closed fold. A `ready`, `detached` or
 quietly closed session is idle: its `status_line` is only the age of its last activity, and `detached` is not said. A
-close that wants a look says `failed`. The host lists the newest sessions (10, and more on request with `shown_rows`),
-never less than down to `shown_floor`, which marks how far they reached and which a client sends back, so a newer
-session pushes none of them out. After them in `open` (`rows_above` says where) come the older ones that are not idle,
+close that wants a look says `failed`. The host lists the newest 10 sessions, never less
+than down to `shown_floor`, which marks how far they reached and which a client sends back, so a newer session pushes
+none of them out. `shown_rows` is one "Show more": that many of the hidden sessions past the floor join them, not
+counting those listed below anyway. After them in `open` (`rows_above` says where) come the older ones that are not idle,
 that failed (`vendor_exit`, `actor_failure`; a session that only cannot resume does not count) within the last 7 days by
 the host's clock, or that are pinned; a client pins what it has listed there, so it stays. `remaining` counts every
 session not listed. A filter lists every match, and matches what a row says: an idle one by no state word.
-`new_session_blocked` says why no session can start in the workspace, in the words of the draft. `closed_expanded`,
+`new_session_blocked` says why no session can start in the workspace, in the words of the draft, by what the host last
+read of the workspace: the tree reads no file of it, and says nothing for one not read yet. `closed_expanded`,
 `closed_pages` and `seen_session_ids` are ignored. Go orders by the newest activity and folds closed sessions. A host
 that still folds (the Go host, an older `fugue-hostd`) is not supported by the desktop's list, which shows only its open
 sessions. No branch rows are sent either: every session stands directly under its workspace (Go groups them by branch

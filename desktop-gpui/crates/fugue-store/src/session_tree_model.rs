@@ -34,6 +34,8 @@ pub enum Signal {
 pub enum Read {
     Workspaces,
     Tree(TreeRequest),
+    /// Quick Open's (`session_tree_search.rs`): not one of a round.
+    Search(TreeRequest),
 }
 
 /// One workspace: its name and its last tree.
@@ -80,6 +82,10 @@ pub struct TreeState {
     pub(crate) cursor: Option<String>,
     /// Enter was pressed on "Show more" and the cursor waits for the rows it brings (`session_tree_reach.rs`).
     pub(crate) follow: Option<crate::session_tree_reach::Follow>,
+    /// What Quick Open asks for (`session_tree_search.rs`).
+    pub(crate) search: crate::session_tree_search::Search,
+    /// The app waits no more for a workspace before it chooses the session to open on.
+    pub(crate) waited: bool,
     /// Moves when the cursor is put somewhere the view has to scroll to.
     pub(crate) moved: u64,
     /// Reads sent and not yet answered.
@@ -124,6 +130,8 @@ impl TreeState {
         self.dirty = false;
         self.dirty_workspaces = false;
         self.follow = None;
+        self.search = Default::default();
+        self.waited = false;
         self.touch();
     }
 
@@ -240,6 +248,7 @@ impl TreeState {
         self.settling_requested = false;
         // The rows "Show more" asked for before the drop may never come.
         self.follow = None;
+        self.search_reconnected();
     }
 
     /// The request for one workspace, from the filter, the selection and how far its list reaches.
@@ -253,7 +262,7 @@ impl TreeState {
             query: if names_it { String::new() } else { self.query.clone() },
             filtering,
             pinned: self.pinned_with(&reach.held),
-            shown_rows: reach.rows,
+            shown_rows: reach.more,
             shown_floor: reach.floor,
         }
     }
@@ -333,18 +342,6 @@ impl TreeState {
         }
         self.finish_one();
         out
-    }
-
-    /// The session the app opens on, once no workspace is waited for: the first listed one that is not idle,
-    /// else the first one. Closed or not does not count.
-    pub fn first_session(&self) -> Option<String> {
-        if !self.workspaces.iter().all(|ws| ws.tree.is_some() || ws.stale) {
-            return None;
-        }
-        let rows = self.rows();
-        let mut sessions = rows.iter().filter(|row| row.session_id().is_some());
-        let busy = sessions.clone().find(|row| !row.kind.idle());
-        busy.or_else(|| sessions.next()).and_then(|row| row.session_id().map(str::to_owned))
     }
 
     /// The filter text changed. A change is a signal, so typing coalesces into the round already running.

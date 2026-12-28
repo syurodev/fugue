@@ -29,6 +29,11 @@ pub enum RowState {
 }
 
 impl RowState {
+    /// A session that runs or asks for something now.
+    pub fn at_work(self) -> bool {
+        matches!(self, Self::Running | Self::NeedsApproval | Self::Waiting)
+    }
+
     /// Nothing is going on: a ready, detached or closed session, which the user resumes the same way. Its row
     /// shows no dot and no word for the state (FUG-692).
     pub fn idle(self) -> bool {
@@ -208,7 +213,7 @@ pub struct TreeRequest {
     pub query: String,
     pub filtering: bool,
     pub pinned: Vec<String>,
-    /// At least this many sessions; zero is one page.
+    /// "Show more": this many hidden sessions past the floor join the list; zero otherwise.
     pub shown_rows: u32,
     pub shown_floor: String,
 }
@@ -257,6 +262,12 @@ pub enum TreeUpdate {
         result: Result<Vec<Workspace>, RpcFailure>,
     },
     Tree {
+        seq: u64,
+        workspace_id: String,
+        result: Result<Box<SessionTree>, RpcFailure>,
+    },
+    /// A read of Quick Open's search: it is not the sidebar's tree.
+    Search {
         seq: u64,
         workspace_id: String,
         result: Result<Box<SessionTree>, RpcFailure>,

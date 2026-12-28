@@ -47,6 +47,15 @@ pub struct Row {
 }
 
 impl RowKind {
+    /// A session that runs or asks for something now: not closed, and not merely failed.
+    pub fn at_work(&self) -> bool {
+        match self {
+            Self::Lead { session, combined, .. } => combined.at_work() || session.state.at_work(),
+            Self::Member(row) | Self::Session(row) => row.state.at_work() && !row.closed,
+            _ => false,
+        }
+    }
+
     /// A row of a session with nothing going on; a lead's is its team's state.
     pub fn idle(&self) -> bool {
         match self {

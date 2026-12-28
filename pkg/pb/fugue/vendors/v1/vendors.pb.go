@@ -2611,9 +2611,10 @@ type ListSessionTreeRequest struct {
 	// Rust host has none and ignores them (FUG-690).
 	ClosedExpanded bool   `protobuf:"varint,6,opt,name=closed_expanded,json=closedExpanded,proto3" json:"closed_expanded,omitempty"`
 	ClosedPages    uint32 `protobuf:"varint,7,opt,name=closed_pages,json=closedPages,proto3" json:"closed_pages,omitempty"`
-	// shown_rows asks for at least this many sessions above "Show more", counted
-	// from the newest; zero is one page (10). "Show more" sends rows_above plus a
-	// page. Rust host.
+	// shown_rows is what "Show more" asks for: this many of the sessions hidden
+	// past shown_floor (past the first page with no floor) join the rows above;
+	// one listed below anyway does not count towards them. Zero otherwise: a client
+	// sends it until an answer has a lower floor. Rust host.
 	ShownRows uint32 `protobuf:"varint,8,opt,name=shown_rows,json=shownRows,proto3" json:"shown_rows,omitempty"`
 	// shown_floor is the floor of an earlier answer: the rows above "Show more"
 	// reach at least down to it, so what was shown stays there. At most 256 bytes.
@@ -2718,10 +2719,10 @@ func (x *ListSessionTreeRequest) GetShownFloor() string {
 }
 
 // ListSessionTreeResponse is the workspace's sidebar. The Rust host lists open
-// and closed sessions together in open, newest created first, as far as a page,
-// shown_rows, shown_floor, the pinned ids, the oldest session that is not closed
-// and the oldest one closed by a failure (vendor_exit, actor_failure) in the last
-// 7 days reach; a filter lists every match. closed, closed_count and
+// and closed sessions together in open, newest created first: the rows above
+// "Show more" as far as a page, shown_floor and shown_rows reach, and below it
+// the older ones that are not idle, pinned, or closed by a failure (vendor_exit,
+// actor_failure) in the last 7 days. A filter lists every match. closed, closed_count and
 // closed_remaining are the closed fold of the Go host. sequence is the
 // vendor-sessions topic sequence and interaction_sequence the interaction topic
 // sequence, each read before its data, as in ListSessions and ListPending. A
@@ -2755,8 +2756,8 @@ type ListSessionTreeResponse struct {
 	// Rust host.
 	RowsAbove uint32 `protobuf:"varint,9,opt,name=rows_above,json=rowsAbove,proto3" json:"rows_above,omitempty"`
 	// new_session_blocked is why no session can start in the workspace (it has no
-	// source folder), in the words of the draft's send_hint; empty otherwise. Rust
-	// host.
+	// source folder), in the words of the draft's send_hint; empty otherwise, also
+	// for one the host has not read yet: the tree reads no file of it. Rust host.
 	NewSessionBlocked string `protobuf:"bytes,10,opt,name=new_session_blocked,json=newSessionBlocked,proto3" json:"new_session_blocked,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache

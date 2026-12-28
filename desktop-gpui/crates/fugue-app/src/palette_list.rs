@@ -37,7 +37,7 @@ pub(crate) struct Row {
     /// Why a greyed command cannot run now.
     pub(crate) off: Option<&'static str>,
     pub(crate) state: Option<RowState>,
-    /// The host's status line of a session ("ready · 2h").
+    /// The host's status line of a session: the age alone for an idle one.
     pub(crate) status: String,
 }
 

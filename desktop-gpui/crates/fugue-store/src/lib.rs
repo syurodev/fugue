@@ -124,6 +124,7 @@ mod session_tree_model;
 mod session_tree_quick;
 mod session_tree_reach;
 mod session_tree_rows;
+mod session_tree_search;
 mod session_tree_shown;
 mod session_tree_team;
 mod settings_errors;

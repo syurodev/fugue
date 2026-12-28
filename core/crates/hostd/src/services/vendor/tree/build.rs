@@ -51,13 +51,22 @@ fn leaf(row: Row) -> pb::SessionTreeNode {
     }
 }
 
-/// How many of `rows`, from the newest, stand above "Show more": a page or what the client asks for,
-/// and never less than down to the client's floor, so a new session does not push one behind it.
-fn above(rows: &[Row], request: &pb::ListSessionTreeRequest) -> usize {
+/// How many of `rows`, from the newest, stand above "Show more": a page, never less than down to
+/// the client's floor, so a new session does not push one behind it, and then as far as the
+/// `shown_rows` hidden sessions "Show more" asks for. One listed below does not count towards them,
+/// so that every press shows something new.
+fn above(rows: &[Row], request: &pb::ListSessionTreeRequest, listed_anyway: impl Fn(&Row) -> bool) -> usize {
     let floor = request.shown_floor.as_str();
     let reached = if floor.is_empty() { 0 } else { rows.partition_point(|row| row.cursor.as_str() >= floor) };
-    let asked = usize::try_from(request.shown_rows).unwrap_or(usize::MAX).max(PAGE);
-    asked.max(reached).min(rows.len())
+    let mut above = PAGE.max(reached).min(rows.len());
+    let mut more = request.shown_rows;
+    while more > 0 && above < rows.len() {
+        if !listed_anyway(&rows[above]) {
+            more -= 1;
+        }
+        above += 1;
+    }
+    above
 }
 
 /// One list, open and closed sessions together in the order of `rows`: a session keeps its place
@@ -71,17 +80,19 @@ pub(super) fn tree(mut rows: Vec<Row>, request: &pb::ListSessionTreeRequest) -> 
         let open = rows.into_iter().map(leaf).collect();
         return Tree { open, rows_above: 0, remaining: 0, shown_floor: String::new() };
     }
-    let above = above(&rows, request);
+    let pinned: HashSet<&str> = request.pinned_session_ids.iter().map(String::as_str).collect();
+    // What stands below "Show more" however old it is.
+    let listed_anyway = |row: &Row| row.status != Status::Ready || row.failed_lately || pinned.contains(row.wire.session_id.as_str());
+    let above = above(&rows, request, listed_anyway);
     // The older of the two: a floor whose session is gone stays where it was. Never from a row below.
     let last = rows[..above].last().map(|row| row.cursor.as_str());
     let asked = Some(request.shown_floor.as_str()).filter(|floor| !floor.is_empty());
     let shown_floor = [last, asked].into_iter().flatten().min().unwrap_or_default().to_owned();
-    let pinned: HashSet<&str> = request.pinned_session_ids.iter().map(String::as_str).collect();
     let all = rows.len();
     let mut at = 0;
     rows.retain(|row| {
         at += 1;
-        at <= above || row.status != Status::Ready || row.failed_lately || pinned.contains(row.wire.session_id.as_str())
+        at <= above || listed_anyway(row)
     });
     let remaining = count(all - rows.len());
     Tree { open: rows.into_iter().map(leaf).collect(), rows_above: count(above), remaining, shown_floor }

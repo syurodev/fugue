@@ -40,6 +40,7 @@ impl SessionStore {
             let command = match read {
                 Read::Workspaces => TreeCommand::Workspaces,
                 Read::Tree(request) => TreeCommand::Tree(request),
+                Read::Search(request) => TreeCommand::Search(request),
             };
             host.send(Command::SessionTree(command));
         }
@@ -78,6 +79,7 @@ impl SessionStore {
             Update::Link(state) => {
                 if matches!(state, LinkState::NotRunning | LinkState::Untrusted(_) | LinkState::VersionMismatch { .. }) {
                     self.tree.clear();
+                    self._first_wait = None;
                 }
                 let came_back = matches!(state, LinkState::Connected { .. }) && !matches!(self.link, LinkState::Connected { .. });
                 self.link = state;
@@ -101,6 +103,19 @@ impl SessionStore {
             Update::Tree(TreeUpdate::Pulls { seq, session_id, result }) => {
                 for command in self.pulls.answered(seq, &session_id, result.map(|p| *p)) {
                     self.send_tree(Some(command));
+                }
+                cx.notify();
+            }
+            Update::Tree(TreeUpdate::Search { seq, workspace_id, result }) => {
+                if self.tree.on_search(seq, &workspace_id, result.map(|t| *t)) {
+                    self._search_settle = Some(cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(SETTLE).await;
+                        this.update(cx, |store, _| {
+                            let reads = store.tree.search_settled();
+                            store.send_reads(reads);
+                        })
+                        .ok();
+                    }));
                 }
                 cx.notify();
             }
@@ -128,11 +143,12 @@ impl SessionStore {
                     TreeUpdate::Signal { workspaces, .. } => self.tree.signal(if workspaces { Signal::Workspaces } else { Signal::Trees }),
                     TreeUpdate::Workspaces { seq, result } => self.tree.on_workspaces(seq, result),
                     TreeUpdate::Tree { seq, workspace_id, result } => self.tree.on_tree(seq, &workspace_id, result.map(|t| *t)),
-                    // Taken by the arm above.
-                    TreeUpdate::Pulls { .. } => Vec::new(),
+                    // Taken by the arms above.
+                    TreeUpdate::Pulls { .. } | TreeUpdate::Search { .. } => Vec::new(),
                 };
                 self.reads(reads, cx);
                 self.select_first_if_none(cx);
+                self.limit_first_wait(cx);
             }
             Update::Rows(update) => self.panes.rows(update, cx),
             Update::Subagents(update) => self.panes.subagents(update, cx),

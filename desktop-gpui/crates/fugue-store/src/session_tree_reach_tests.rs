@@ -20,7 +20,7 @@ fn requests(reads: Vec<Read>) -> Vec<TreeRequest> {
 
 fn sent(s: &TreeState) -> (u32, String) {
     let reach = s.reach_of("w1");
-    (reach.rows, reach.floor)
+    (reach.more, reach.floor)
 }
 
 #[test]
@@ -32,9 +32,14 @@ fn show_more_asks_for_a_page_past_what_is_listed_and_every_read_sends_it() {
     assert_eq!(more.map(|r| (r.key.as_str(), r.depth)), Some(("m:w1", 1)));
     assert_eq!(keys(&s).iter().position(|k| k == "m:w1"), Some(3), "after the sessions");
     let asked = requests(s.show_more("w1"));
-    assert_eq!(asked.iter().map(|r| (r.shown_rows, r.shown_floor.as_str())).collect::<Vec<_>>(), [(12, "5/b")]);
+    assert_eq!(asked.iter().map(|r| (r.shown_rows, r.shown_floor.as_str())).collect::<Vec<_>>(), [(10, "5/b")]);
+    // A second press before the answer asks for the same page, and so does every read until it has come.
+    assert_eq!(requests(s.show_more("w1"))[0].shown_rows, 10);
     s.signal(Signal::Trees);
-    assert_eq!(sent(&s), (12, "5/b".to_owned()));
+    s.on_tree(11, "w1", Ok(listing(&["a", "b"], 30, "5/b")));
+    assert_eq!(sent(&s), (10, "5/b".to_owned()));
+    s.on_tree(12, "w1", Ok(listing(&["a", "b", "c"], 20, "4/c")));
+    assert_eq!(sent(&s), (0, "4/c".to_owned()), "asked once: a later read adds nothing");
 }
 
 #[test]
@@ -63,14 +68,17 @@ fn a_lost_host_does_not_shorten_the_list() {
     s.reconnected();
     s.signal(Signal::Workspaces);
     let reads = requests(s.on_workspaces(20, Ok(vec![ws("w1", "Alpha")])));
-    assert_eq!(reads.iter().map(|r| (r.shown_rows, r.shown_floor.as_str())).collect::<Vec<_>>(), [(12, "5/b")]);
+    assert_eq!(reads.iter().map(|r| (r.shown_rows, r.shown_floor.as_str())).collect::<Vec<_>>(), [(10, "5/b")]);
 }
 
 #[test]
 fn the_demo_keeps_its_older_sessions_behind_show_more_until_a_filter_or_show_more() {
     let mut tree = listing(&["a", "b", "old"], 1, "");
     tree.rows_above = 2;
-    tree.open[2].session.as_mut().unwrap().title = "Keychain notes".into();
+    let old = tree.open[2].session.as_mut().unwrap();
+    old.title = "Keychain notes".into();
+    // Ready is as idle as closed: it is not listed below "Show more" for its state.
+    old.state = RowState::Ready;
     let mut s = TreeState::offline(vec![(ws("d", "demo"), tree)]);
     let listed = |s: &TreeState| s.rows().iter().filter_map(|r| r.session_id().map(str::to_owned)).collect::<Vec<_>>();
     assert_eq!(listed(&s), ["a", "b"]);
@@ -204,7 +212,7 @@ fn the_older_rows_stand_below_show_more_and_every_read_pins_them() {
     let reads = requests(s.show_more("w1"));
     // Oldest first, then the slots and the selection: the host's limit keeps the end.
     assert_eq!(reads[0].pinned, ["old", "older", "a"]);
-    assert_eq!(reads[0].shown_rows, 12, "a page past the rows above, not past the ones below");
+    assert_eq!(reads[0].shown_rows, 10, "a page of hidden sessions, however many are listed");
     // A held row that "Show more" brought above the button is held by the floor, not by a pin.
     s.on_tree(11, "w1", Ok(split(&["a", "b", "c", "old"], &["older"], 5, "3/c")));
     assert_eq!(s.reach_of("w1").held, ["older"]);
@@ -254,4 +262,25 @@ fn the_app_opens_on_a_session_at_work_wherever_it_is_listed() {
     tree.open[1].session = Some(row("b", RowState::Ready));
     s.on_tree(10, "w1", Ok(tree));
     assert_eq!(s.first_session().as_deref(), Some("busy"), "ready is as idle as closed");
+}
+
+#[test]
+fn the_demo_show_more_adds_ten_hidden_sessions_and_does_not_count_those_listed_below() {
+    let ids: Vec<String> = (0..30).map(|n| format!("s{n}")).collect();
+    let mut tree = listing(&ids.iter().map(String::as_str).collect::<Vec<_>>(), 18, "");
+    tree.rows_above = 10;
+    // Two of the next ten are at work, so they are listed below already.
+    for at in [12, 14] {
+        tree.open[at].session.as_mut().unwrap().state = RowState::Running;
+    }
+    let mut s = TreeState::offline(vec![(ws("d", "demo"), tree)]);
+    let hidden = |s: &TreeState| {
+        s.rows().iter().find_map(|r| match r.kind {
+            RowKind::ShowMore { remaining, .. } => Some(remaining),
+            _ => None,
+        })
+    };
+    assert_eq!(hidden(&s), Some(18));
+    s.show_more("d");
+    assert_eq!(hidden(&s), Some(8));
 }
