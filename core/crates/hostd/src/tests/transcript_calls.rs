@@ -104,19 +104,27 @@ async fn payloads_past_the_bytes_of_one_call_are_read_in_the_next() {
 
 #[tokio::test]
 async fn a_lock_between_two_calls_of_payloads_leaves_nothing_decrypted() {
-    let host = Host::start().await;
-    messages(&host, 6, &"hidden-words ".repeat(70_000)).await;
-    let lock = |done: usize| {
-        if done == 2 {
-            host.vault.lock();
-        }
-    };
-    let (page, waited) = behind_slow_commits(&host.store, host.service.page("s", 0, 0), lock).await;
-    let page = page.unwrap();
-    assert_eq!(waited, 3, "the second call of payloads was made under the lock");
-    assert!(page.entries.len() == 6 && page.entries.iter().all(|entry| entry.content_locked));
-    assert!(!holds(&page, "hidden-words"));
-    host.stop().await;
+    for rows in [false, true] {
+        let host = Host::start().await;
+        messages(&host, 6, &"hidden-words ".repeat(70_000)).await;
+        let lock = |done: usize| {
+            if done == 2 {
+                host.vault.lock();
+            }
+        };
+        let (all_there, shown, waited) = if rows {
+            let request = rows_request();
+            let (answer, waited) = behind_slow_commits(&host.store, host.service.rows(&request), lock).await;
+            let answer = answer.unwrap();
+            (answer.items.len() == 6, holds(&answer, "hidden-words"), waited)
+        } else {
+            let (page, waited) = behind_slow_commits(&host.store, host.service.page("s", 0, 0), lock).await;
+            let page = page.unwrap();
+            (page.entries.len() == 6 && page.entries.iter().all(|entry| entry.content_locked), holds(&page, "hidden-words"), waited)
+        };
+        assert_eq!((all_there, shown, waited), (true, false, 3), "the second call of payloads was made under the lock, rows={rows}");
+        host.stop().await;
+    }
 }
 
 #[tokio::test]
@@ -187,9 +195,8 @@ async fn damaged(host: &Host, damage: &'static str, id: String) {
         .unwrap();
 }
 
-#[tokio::test]
-async fn a_resume_takes_the_subagents_around_one_that_cannot_be_opened() {
-    let host = Host::start().await;
+/// Three subagents, `a` to `c`, in one turn.
+async fn subagents(host: &Host) {
     let mut at = host.turn().await;
     for id in ["a", "b", "c"] {
         let metadata = ItemMetadata { task_id: format!("task-{id}"), ..ItemMetadata::default() };
@@ -198,12 +205,43 @@ async fn a_resume_takes_the_subagents_around_one_that_cannot_be_opened() {
         let event = StoreEvent { item: Some(item), ..StoreEvent::new("TranscriptItemRecorded") };
         at = host.service.store.append("s", at, event).await.unwrap();
     }
+}
+
+#[tokio::test]
+async fn a_resume_takes_the_subagents_around_one_that_cannot_be_opened() {
+    let host = Host::start().await;
+    subagents(&host).await;
     let (items, waited) = behind_slow_commits(&host.store, host.service.subagent_items("s", 10), |_| {}).await;
     assert_eq!((items.unwrap().len(), waited), (3, 2));
     let payload = host.service.store.stored_item("s", "b").await.unwrap().payload_id;
     damaged(&host, "DELETE FROM vendor_payloads WHERE payload_id=?", payload).await;
     let items = host.service.subagent_items("s", 10).await.unwrap();
     assert_eq!(items.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(), ["a", "c"]);
+    host.stop().await;
+}
+
+#[tokio::test]
+async fn a_resume_under_a_lock_stops_at_the_first_payload() {
+    let host = Host::start().await;
+    subagents(&host).await;
+    let lock = |done: usize| {
+        if done == 1 {
+            host.vault.lock();
+        }
+    };
+    // The list, and one call that the lock ends.
+    let (items, waited) = behind_slow_commits(&host.store, host.service.subagent_items("s", 10), lock).await;
+    assert_eq!((items.unwrap().len(), waited), (0, 2));
+    host.stop().await;
+}
+
+#[tokio::test]
+async fn the_title_of_an_untitled_session_costs_no_store_call() {
+    let host = Host::start().await;
+    let info = host.service.store.list_sessions().await.unwrap().remove(0);
+    assert!(info.title_payload_id.is_empty());
+    let (title, waited) = behind_slow_commits(&host.store, host.service.store.session_title(&info), |_| {}).await;
+    assert_eq!((title.is_none(), waited), (true, 0));
     host.stop().await;
 }
 

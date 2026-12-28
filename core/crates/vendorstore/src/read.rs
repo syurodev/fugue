@@ -179,6 +179,10 @@ impl VendorStore {
     /// The session's title; `None` when it has none, or while it cannot be opened, as when the
     /// vault is locked.
     pub async fn session_title(&self, info: &Session) -> Option<Secret<String>> {
+        // A list asks this for every session: one without a title costs no store call.
+        if info.title_payload_id.is_empty() {
+            return None;
+        }
         let info = info.clone();
         self.reading(move |reads| Ok(reads.session_title(&info))).await.ok().flatten()
     }

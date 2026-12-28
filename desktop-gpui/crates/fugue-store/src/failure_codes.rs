@@ -2,8 +2,9 @@
 //! transcript (FUG-413, FUG-416, FUG-688).
 
 /// True for a failure a retry of the same call may fix, so the retry keeps its command id and attaches to the
-/// original operation if the host did get it. Only the client's own lost connection and timeout are: any code the host
-/// sent is an answer, and the next try is a new call.
+/// original operation if the host did get it. Only `unavailable` and `deadline_exceeded` are: the client says them of a
+/// lost connection and a timeout, and the host of a read it did not finish. Any other code is an answer, and the next
+/// try is a new call.
 pub fn is_transient(code: &str) -> bool {
     matches!(code, "unavailable" | "deadline_exceeded")
 }

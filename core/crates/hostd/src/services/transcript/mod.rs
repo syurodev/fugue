@@ -172,11 +172,16 @@ impl Transcripts {
             }
             let (now, later) = rest.split_at(opened.len());
             for (stored, plain) in now.iter().zip(opened) {
+                // A locked vault or a purged session opens none of the rest either.
+                let ends = plain.as_ref().err().is_some_and(|err| matches!(refusal_of(err), Some(Refusal::VaultLocked | Refusal::Purged)));
                 match plain.and_then(|plain| subagent_item(session, stored, plain.reveal())) {
                     Ok(item) => items.push(item),
                     Err(err) => {
                         self.logger.log(crate::config::LogLevel::Warn, &format!("resume: a stored subagent was left out: {}", err.code()));
                     }
+                }
+                if ends {
+                    return Ok(items);
                 }
             }
             rest = later;

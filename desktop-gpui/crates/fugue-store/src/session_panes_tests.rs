@@ -2,8 +2,8 @@
 //! update for a session nobody shows, the fan-out to every pane and the hand-off from a draft. Run on the GPUI test context.
 
 use fugue_hostlink::{
-    Command, ComposerCommand, ComposerUpdate, Handle, LinkState, Live, TreeCommand, TreeUpdate, Update, VaultStatus, VaultUpdate,
-    Workspace, MAX_FOLLOWED,
+    Command, ComposerCommand, ComposerUpdate, Handle, LinkState, Live, RowsCommand, RowsUpdate, RpcFailure, TreeCommand, TreeUpdate,
+    Update, VaultStatus, VaultUpdate, Workspace, MAX_FOLLOWED,
 };
 use gpui::{AppContext as _, Entity, TestAppContext};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -184,6 +184,30 @@ fn a_signal_and_a_reconnect_reach_every_pane(cx: &mut TestAppContext) {
     apply(&l, Update::Link(LinkState::Connected { host_version: "1".into() }), cx);
     apply(&l, signal(), cx);
     assert_eq!(reads_of_sessions(&mut l), ids(&["a", "b"]));
+}
+
+/// The rows reads of sessions sent since the last call, with their tags.
+fn rows_reads(l: &mut Linked) -> Vec<(String, u64)> {
+    let mut out = Vec::new();
+    while let Ok(command) = l.sent.try_recv() {
+        if let Command::Rows(RowsCommand::Read { session_id, tag, .. }) = command {
+            out.push((session_id, tag));
+        }
+    }
+    out
+}
+
+#[gpui::test]
+fn a_reconnect_reads_a_transcript_whose_first_read_failed(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
+    show(&l, &["a"], cx);
+    let [(session_id, tag)] = <[_; 1]>::try_from(rows_reads(&mut l)).unwrap_or_else(|sent| panic!("one read, not {sent:?}"));
+    let result = Err(RpcFailure { code: "internal".into() });
+    apply(&l, Update::Rows(RowsUpdate::Window { session_id, tag, result }), cx);
+    assert!(rows_reads(&mut l).is_empty());
+    apply(&l, Update::Link(LinkState::Connected { host_version: "1".into() }), cx);
+    let again: Vec<String> = rows_reads(&mut l).into_iter().map(|(session, _)| session).collect();
+    assert_eq!(again, ids(&["a"]));
 }
 
 #[gpui::test]
