@@ -1,11 +1,11 @@
-//! One row of the sidebar tree (FUG-406): workspace header, branch, team lead, member, lone session, the
+//! One row of the sidebar tree (FUG-406): workspace header, team lead, member, lone session, the
 //! `Closed · N` section, a closed session and "Show more". Presentation only: the store decides which rows exist
 //! and what the host said about each; a click and a chevron are handed back through the callbacks.
 //! Mirrors `TreeRow` and `rowParts` in `desktop/src/renderer/frame/SessionTree.tsx`.
 
 use fugue_store::{Row, RowKind, RowState, TreeRow, VendorKind};
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, ClickEvent, FontWeight, MouseButton, MouseDownEvent, SharedString, Window};
+use gpui::{div, AnyElement, AnyView, App, ClickEvent, FontWeight, MouseButton, MouseDownEvent, SharedString, Window};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
@@ -20,6 +20,8 @@ pub type OnChevron = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'stati
 /// How far each level of the tree steps in.
 const INDENT: f32 = 14.0;
 const CHEVRON: f32 = 12.0;
+/// A long branch name wraps inside its tooltip.
+const TOOLTIP_MAX_W: f32 = 320.0;
 
 /// How a row is shown: the selected session, and the row the keyboard stands on (ringed only while the list has focus).
 #[derive(Clone, Copy)]
@@ -47,6 +49,15 @@ pub(crate) fn member_line(session: &TreeRow) -> String {
         session.status_line.clone()
     } else {
         format!("{} · {}", session.status_line, session.model)
+    }
+}
+
+/// Where a session runs: its branch, and the folder of its linked worktree. `None` with no known branch.
+pub(crate) fn place_line(session: &TreeRow) -> Option<String> {
+    match (session.branch.as_str(), session.worktree_folder.as_str()) {
+        ("", _) => None,
+        (branch, "") => Some(branch.to_owned()),
+        (branch, folder) => Some(format!("{branch} · {folder}")),
     }
 }
 
@@ -146,11 +157,10 @@ struct Parts {
     emphasis: Emphasis,
 }
 
-/// How a row's title reads: a workspace is a heading, a branch a sub-heading, the rest plain text.
+/// How a row's title reads: a workspace is a heading, the rest plain text.
 #[derive(Clone, Copy, PartialEq)]
 enum Emphasis {
     Workspace,
-    Branch,
     Plain,
     Note,
 }
@@ -172,15 +182,6 @@ fn parts(row: &Row, cx: &App) -> Parts {
             // The last read failed: what is listed may be out of date.
             trailing: stale.then(|| div().text_size(px(TEXT_CAPTION)).text_color(t.fg_subtle).child("couldn't refresh").into_any_element()),
             emphasis: Emphasis::Workspace,
-        },
-        RowKind::Branch { branch, worktree_folder, session_count } => Parts {
-            icon: lucide(Lucide::GitBranch, ICON_SM, cx).into_any_element(),
-            primary: branch.clone().into(),
-            secondary: (!worktree_folder.is_empty()).then(|| {
-                div().truncate().text_size(px(TEXT_CAPTION)).text_color(t.fg_muted).child(worktree_folder.clone()).into_any_element()
-            }),
-            trailing: Some(div().text_size(px(TEXT_CAPTION)).text_color(t.fg_subtle).child(session_count.to_string()).into_any_element()),
-            emphasis: Emphasis::Branch,
         },
         RowKind::Lead { session, member_count, combined } => {
             let role = if session.role_name.is_empty() { "lead" } else { session.role_name.as_str() };
@@ -229,12 +230,30 @@ fn is_section(kind: &RowKind) -> bool {
     matches!(kind, RowKind::ClosedFold { .. } | RowKind::ShowMore { .. } | RowKind::Note(_))
 }
 
+fn row_tooltip(title: SharedString, place: Option<SharedString>, window: &mut Window, cx: &mut App) -> AnyView {
+    let Some(place) = place else { return Tooltip::new(title).build(window, cx) };
+    Tooltip::element(move |_, cx| {
+        let muted = Tokens::of(cx).fg_muted;
+        v_flex()
+            .max_w(px(TOOLTIP_MAX_W))
+            .child(div().child(title.clone()))
+            .child(div().text_size(px(TEXT_CAPTION)).text_color(muted).child(place.clone()))
+    })
+    .build(window, cx)
+}
+
 /// Draws one row. `look.cursor` rings the row only when the caller says the list has focus.
 pub fn row_element(row: &Row, look: RowLook, on_row: OnRow, on_chevron: OnChevron, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let (fg, muted, hover, wash, ring) = (t.fg, t.fg_muted, t.fill_soft, t.selected_wash, t.row_cursor());
     let Parts { icon, primary, secondary, trailing, emphasis } = parts(row, cx);
     let tip = primary.clone();
+    let place = match &row.kind {
+        RowKind::Lead { session, .. } | RowKind::Member(session) | RowKind::Session(session) | RowKind::Closed(session) => {
+            place_line(session).map(SharedString::from)
+        }
+        _ => None,
+    };
     let section = is_section(&row.kind);
     // A row that cannot fold keeps the chevron's width, so its icon lines up with the icons of the rows that can.
     let spacer = (row.expanded.is_none() && !section).then(|| div().w(px(CHEVRON)).flex_shrink_0().into_any_element());
@@ -253,7 +272,6 @@ pub fn row_element(row: &Row, look: RowLook, on_row: OnRow, on_chevron: OnChevro
     });
     let (title_size, weight, title_color) = match emphasis {
         Emphasis::Workspace => (TEXT_BODY, FontWeight::SEMIBOLD, fg),
-        Emphasis::Branch => (TEXT_SM, FontWeight::MEDIUM, muted),
         Emphasis::Plain if section => (TEXT_SM, FontWeight::NORMAL, muted),
         Emphasis::Plain => (TEXT_BODY, FontWeight::NORMAL, fg),
         Emphasis::Note => (TEXT_SM, FontWeight::NORMAL, t.fg_subtle),
@@ -278,8 +296,10 @@ pub fn row_element(row: &Row, look: RowLook, on_row: OnRow, on_chevron: OnChevro
         .border_color(if look.cursor { ring } else { ring.opacity(0.0) })
         .cursor_pointer()
         .on_click(on_row)
-        // The full title, for a name the column cuts short.
-        .when(titled && !look.quiet, |el| el.tooltip(move |window: &mut Window, cx: &mut App| Tooltip::new(tip.clone()).build(window, cx)))
+        // The full title, for a name the column cuts short, and where the session runs.
+        .when(titled && !look.quiet, |el| {
+            el.tooltip(move |window: &mut Window, cx: &mut App| row_tooltip(tip.clone(), place.clone(), window, cx))
+        })
         .when(look.selected, |el| el.bg(wash))
         .when(!look.selected, |el| el.hover(|style| style.bg(hover)))
         .child(
@@ -304,6 +324,30 @@ mod tests {
         assert_eq!(members_label(1), "1 member");
         assert_eq!(members_label(2), "2 members");
         assert_eq!(members_label(0), "0 members");
+    }
+
+    #[test]
+    fn the_tooltip_says_where_a_session_runs_only_with_a_branch() {
+        let place = |branch: &str, folder: &str| {
+            place_line(&TreeRow {
+                session_id: "s".into(),
+                title: "t".into(),
+                vendor: VendorKind::Claude,
+                model: String::new(),
+                state: RowState::Ready,
+                status_detail: String::new(),
+                pending_count: 0,
+                closed: false,
+                closed_by_error: false,
+                status_line: String::new(),
+                role_name: String::new(),
+                branch: branch.into(),
+                worktree_folder: folder.into(),
+            })
+        };
+        assert_eq!(place("feat", "feat-1").as_deref(), Some("feat · feat-1"));
+        assert_eq!(place("main", "").as_deref(), Some("main"));
+        assert_eq!(place("", "detached-tree"), None);
     }
 
     #[test]

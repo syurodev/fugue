@@ -18,11 +18,6 @@ pub enum RowKind {
         name: String,
         stale: bool,
     },
-    Branch {
-        branch: String,
-        worktree_folder: String,
-        session_count: u32,
-    },
     Lead {
         session: TreeRow,
         member_count: u32,
@@ -56,12 +51,11 @@ pub struct Row {
 }
 
 impl Row {
-    /// What makes this row the same item from one read to the next, for the rows that can arrive: a workspace, a branch
-    /// or an open session, by their ids. A closed session is history, shown when its fold is opened.
+    /// What makes this row the same item from one read to the next, for the rows that can arrive: a workspace or an
+    /// open session, by their ids. A closed session is history, shown when its fold is opened.
     pub fn identity(&self) -> Option<&str> {
         match &self.kind {
             RowKind::Workspace { id, .. } => Some(id),
-            RowKind::Branch { .. } => Some(&self.key),
             RowKind::Lead { session: row, .. } | RowKind::Member(row) | RowKind::Session(row) => Some(&row.session_id),
             _ => None,
         }
@@ -162,19 +156,14 @@ impl TreeState {
             return true;
         }
         let q = self.query.to_lowercase();
-        row.title.to_lowercase().contains(&q) || row.status_line.to_lowercase().contains(&q)
+        [&row.title, &row.status_line, &row.branch].iter().any(|field| field.to_lowercase().contains(&q))
     }
 
     fn push_node(&self, out: &mut Vec<Row>, ws: &WorkspaceTree, node: &TreeNode, depth: usize) {
         let key = format!("{}/{}", ws.id, node.key);
-        let foldable = !node.children.is_empty() || node.kind == NodeKind::Branch;
+        let foldable = !node.children.is_empty();
         let open = self.force_open() || !self.collapsed.contains(&key);
         let kind = match (node.kind, &node.session) {
-            (NodeKind::Branch, _) => RowKind::Branch {
-                branch: node.branch.clone(),
-                worktree_folder: node.worktree_folder.clone(),
-                session_count: node.session_count,
-            },
             (NodeKind::Lead, Some(s)) if self.shows(s) => {
                 RowKind::Lead { session: s.clone(), member_count: node.member_count, combined: node.combined.unwrap_or(RowState::Closed) }
             }
@@ -241,7 +230,7 @@ impl TreeState {
     }
 
     /// Enter on the cursor row, or a click on a row. A session row opens (the id comes back for the caller to
-    /// show); a workspace, branch or closed section folds; "Show more" adds a page.
+    /// show); a workspace or closed section folds; "Show more" adds a page.
     pub fn activate(&mut self, key: &str) -> (Option<String>, Vec<Read>) {
         self.cursor = Some(key.to_owned());
         self.touch();
@@ -284,7 +273,7 @@ impl TreeState {
         self.presses.press(&row.key, std::time::Instant::now());
         match &row.kind {
             RowKind::ClosedFold { workspace_id, .. } => self.toggle_closed(workspace_id),
-            RowKind::Workspace { .. } | RowKind::Branch { .. } | RowKind::Lead { .. } => {
+            RowKind::Workspace { .. } | RowKind::Lead { .. } => {
                 self.toggle_fold(&row.key);
                 Vec::new()
             }

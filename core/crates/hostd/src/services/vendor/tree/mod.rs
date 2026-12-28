@@ -1,6 +1,8 @@
 //! `ListSessionTree`: one workspace's sidebar, with every status, title and status line decided
-//! here. The port of `session_tree.go`, `session_tree_rows.go` and `session_tree_build.go`; no
-//! team is run here, so the tree has branches and sessions, no leads and members.
+//! here. The port of `session_tree.go`, `session_tree_rows.go` and `session_tree_build.go`, but
+//! the order and the grouping differ (FUG-685, `docs/ports.md`): the sessions stand directly
+//! under the workspace, newest created first. No team is run here, so there are no leads and
+//! members.
 
 mod build;
 mod rows;

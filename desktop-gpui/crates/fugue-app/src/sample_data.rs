@@ -14,6 +14,9 @@ pub struct Session {
     pub status: RowState,
     pub status_detail: Option<&'static str>,
     pub pending_count: usize,
+    /// The branch it runs on and the folder of its linked worktree; empty when there is none.
+    pub branch: &'static str,
+    pub worktree_folder: &'static str,
 }
 
 impl Session {
@@ -46,6 +49,8 @@ pub const SESSIONS: [Session; 4] = [
         status: RowState::Running,
         status_detail: Some("Editing SlotGrid.tsx"),
         pending_count: 1,
+        branch: "feat/app-frame",
+        worktree_folder: "fugue-frame",
     },
     Session {
         id: "sess-codex-ipc",
@@ -54,6 +59,8 @@ pub const SESSIONS: [Session; 4] = [
         status: RowState::Ready,
         status_detail: None,
         pending_count: 0,
+        branch: "main",
+        worktree_folder: "",
     },
     Session {
         id: "sess-gemini-tokens",
@@ -62,6 +69,8 @@ pub const SESSIONS: [Session; 4] = [
         status: RowState::NeedsApproval,
         status_detail: Some("git push"),
         pending_count: 1,
+        branch: "fugue/task/01a26374-0bac-7c1e-9f52-6d0c2b7a11e4",
+        worktree_folder: "01a26374-0bac-7c1e-9f52-6d0c2b7a11e4",
     },
     Session {
         id: "sess-claude-host",
@@ -70,6 +79,8 @@ pub const SESSIONS: [Session; 4] = [
         status: RowState::Ready,
         status_detail: None,
         pending_count: 0,
+        branch: "",
+        worktree_folder: "",
     },
 ];
 
@@ -111,6 +122,8 @@ fn row(id: String, title: &str, vendor: VendorKind, model: &str, state: RowState
         closed_by_error: false,
         status_line: status_line.into(),
         role_name: role.into(),
+        branch: String::new(),
+        worktree_folder: String::new(),
     }
 }
 
@@ -121,10 +134,7 @@ fn node(kind: NodeKind, session: TreeRow, children: Vec<TreeNode>) -> TreeNode {
         member_count: u32::try_from(children.len()).unwrap_or(0),
         combined: (kind == NodeKind::Lead).then_some(RowState::Running),
         session: Some(session),
-        branch: String::new(),
-        worktree_folder: String::new(),
         children,
-        session_count: 0,
     }
 }
 
@@ -142,7 +152,18 @@ fn team() -> TreeNode {
     node(NodeKind::Lead, lead, members)
 }
 
-/// The FUG-379 sample as the host would answer it: three workspaces, four lone sessions, and a team in the first.
+/// The closed sessions of the first workspace, newest created first.
+fn closed() -> Vec<TreeRow> {
+    let closed = |id: &str, title: &str, line: &str| row(id.into(), title, VendorKind::Claude, "opus", RowState::Closed, line, "");
+    vec![
+        closed("sess-closed-palette", "Command palette ranking", "closed · 2h"),
+        closed("sess-closed-diff", "Diff viewer for large files", "closed · 1d"),
+        closed("sess-closed-vault", "Vault unlock screen", "closed · 4d"),
+    ]
+}
+
+/// The FUG-379 sample as the host would answer it: three workspaces, four lone sessions, a team and three closed
+/// sessions in the first.
 pub fn workspaces() -> Vec<(HostWorkspace, SessionTree)> {
     WORKSPACES
         .iter()
@@ -165,19 +186,20 @@ pub fn workspaces() -> Vec<(HostWorkspace, SessionTree)> {
                         closed_by_error: false,
                         status_line: s.status_line(),
                         role_name: String::new(),
+                        branch: s.branch.into(),
+                        worktree_folder: s.worktree_folder.into(),
                     }),
-                    branch: String::new(),
-                    worktree_folder: String::new(),
                     children: Vec::new(),
                     member_count: 0,
                     combined: None,
-                    session_count: 0,
                 })
                 .collect();
             if w.id == WORKSPACES[0].id {
                 open.push(team());
             }
-            (HostWorkspace { id: w.id.into(), name: w.name.into() }, SessionTree { open, ..SessionTree::default() })
+            let closed = if w.id == WORKSPACES[0].id { closed() } else { Vec::new() };
+            let closed_count = u32::try_from(closed.len()).unwrap_or(0);
+            (HostWorkspace { id: w.id.into(), name: w.name.into() }, SessionTree { open, closed, closed_count, ..SessionTree::default() })
         })
         .collect()
 }

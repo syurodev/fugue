@@ -82,11 +82,11 @@ fn folding_filtering_and_the_closed_fold_bring_nothing_new() {
     let mut s = loaded();
     let mut arrivals = TreeArrivals::default();
     arrivals.observe_at(&s, 0);
-    s.toggle_fold("w1/b:main");
+    s.toggle_fold("w1/l:lead");
     arrivals.observe_at(&s, 900);
-    s.toggle_fold("w1/b:main");
+    s.toggle_fold("w1/l:lead");
     arrivals.observe_at(&s, 1000);
-    assert!(!session(&arrivals, "lone"));
+    assert!(!session(&arrivals, "m1"));
 
     // Listed while a filter is typed, then unfiltered: neither fades.
     s.set_query("x");

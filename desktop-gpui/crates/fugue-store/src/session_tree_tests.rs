@@ -20,24 +20,16 @@ pub(crate) fn row(id: &str, state: RowState) -> TreeRow {
         closed_by_error: false,
         status_line: "ready".into(),
         role_name: String::new(),
+        branch: String::new(),
+        worktree_folder: String::new(),
     }
 }
 
 pub(crate) fn node(key: &str, kind: NodeKind, session: Option<TreeRow>, children: Vec<TreeNode>) -> TreeNode {
-    TreeNode {
-        key: key.into(),
-        kind,
-        session,
-        branch: if kind == NodeKind::Branch { "main".into() } else { String::new() },
-        worktree_folder: String::new(),
-        children,
-        member_count: 0,
-        combined: None,
-        session_count: 0,
-    }
+    TreeNode { key: key.into(), kind, session, children, member_count: 0, combined: None }
 }
 
-/// A branch holding a team (a lead and two members) and a lone session; two closed sessions in the fold.
+/// A team (a lead and two members) and a lone session; two closed sessions in the fold.
 pub(crate) fn tree() -> SessionTree {
     let members = vec![
         node("s:m1", NodeKind::Member, Some(row("m1", RowState::Running)), vec![]),
@@ -46,7 +38,7 @@ pub(crate) fn tree() -> SessionTree {
     let lead = node("l:lead", NodeKind::Lead, Some(row("lead", RowState::Running)), members);
     let lone = node("s:lone", NodeKind::Session, Some(row("lone", RowState::Ready)), vec![]);
     SessionTree {
-        open: vec![node("b:main", NodeKind::Branch, None, vec![lead, lone])],
+        open: vec![lead, lone],
         closed: vec![row("c1", RowState::Closed), row("c2", RowState::Closed)],
         closed_count: 12,
         closed_remaining: 10,
@@ -211,18 +203,16 @@ fn a_closed_selection_is_pinned_and_read_again() {
 }
 
 #[test]
-fn folding_a_branch_or_a_lead_is_client_state_and_hides_the_children() {
+fn folding_a_lead_is_client_state_and_hides_the_children() {
     let mut s = loaded();
     let all = keys(&s);
     assert!(all.contains(&"w1/s:m1".to_owned()));
     s.toggle_fold("w1/l:lead");
     assert!(!keys(&s).contains(&"w1/s:m1".to_owned()));
     assert!(keys(&s).contains(&"w1/s:lone".to_owned()));
-    s.toggle_fold("w1/b:main");
-    assert!(!keys(&s).contains(&"w1/s:lone".to_owned()));
     // The fold is kept by key, so a read does not unfold it.
     s.on_tree(40, "w1", Ok(tree()));
-    assert!(!keys(&s).contains(&"w1/s:lone".to_owned()));
+    assert!(!keys(&s).contains(&"w1/s:m1".to_owned()));
 }
 
 #[test]
@@ -269,8 +259,7 @@ fn the_keyboard_moves_folds_and_opens() {
     s.navigate(Nav::Down);
     assert_eq!(s.cursor(), Some("w:w1"));
     s.navigate(Nav::Down);
-    assert_eq!(s.cursor(), Some("w1/b:main"));
-    s.navigate(Nav::Down);
+    assert_eq!(s.cursor(), Some("w1/l:lead"));
     s.navigate(Nav::Down);
     assert_eq!(s.cursor(), Some("w1/s:m1"));
     // Left on a leaf goes to its parent, the lead; left again folds it, right unfolds, right again goes in.
@@ -303,7 +292,7 @@ fn enter_on_the_closed_section_and_show_more_reads_and_on_a_workspace_folds() {
     assert!(matches!(reads.as_slice(), [Read::Tree(r)] if r.closed_pages == 2));
     let (open, reads) = s.activate("w:w1");
     assert!(open.is_none() && reads.is_empty());
-    assert!(!keys(&s).contains(&"w1/b:main".to_owned()), "the workspace is folded");
+    assert!(!keys(&s).contains(&"w1/l:lead".to_owned()), "the workspace is folded");
     assert_eq!(s.activate("c:c1").0.as_deref(), None, "a key no row has opens nothing");
 }
 
@@ -324,8 +313,14 @@ fn the_offline_demo_filters_by_title_and_reads_nothing() {
     let mut s = TreeState::offline(vec![(ws("d", "demo"), tree())]);
     assert!(s.signal(Signal::Workspaces).is_empty() && s.select("lone").is_empty());
     assert!(s.set_query("title lone").is_empty());
-    let sessions: Vec<_> = s.rows().iter().filter_map(|r| r.session_id().map(str::to_owned)).collect();
-    assert_eq!(sessions, ["lone"]);
+    let sessions = |s: &TreeState| s.rows().iter().filter_map(|r| r.session_id().map(str::to_owned)).collect::<Vec<_>>();
+    assert_eq!(sessions(&s), ["lone"]);
+    let mut on_branch = row("on-branch", RowState::Ready);
+    on_branch.branch = "feat/Export".into();
+    let open = vec![node("s:on-branch", NodeKind::Session, Some(on_branch), vec![])];
+    let mut s = TreeState::offline(vec![(ws("d", "demo"), SessionTree { open, ..Default::default() })]);
+    s.set_query("export");
+    assert_eq!(sessions(&s), ["on-branch"], "the filter matches the branch, as the host's does");
 }
 
 #[test]
@@ -372,17 +367,20 @@ fn folds_of_nodes_the_host_no_longer_lists_are_forgotten() {
 }
 
 #[test]
-fn a_folded_branch_stays_folded_over_a_read_that_holds_no_branch() {
+fn every_session_stands_directly_under_its_workspace_and_only_a_team_is_deeper() {
+    let s = loaded();
+    let depths: Vec<_> =
+        s.rows().iter().filter(|r| r.key.starts_with("w1/") || r.key == "w:w1").map(|r| (r.key.clone(), r.depth)).collect();
+    let expected = [("w:w1", 0), ("w1/l:lead", 1), ("w1/s:m1", 2), ("w1/s:m2", 2), ("w1/s:lone", 1)];
+    assert_eq!(depths, expected.map(|(key, depth)| (key.to_owned(), depth)));
+}
+
+#[test]
+fn the_keyboard_walks_from_a_session_back_to_its_workspace() {
     let mut s = loaded();
-    s.toggle_fold("w1/b:main");
-    s.on_tree(95, "w1", Ok(SessionTree::default()));
-    s.on_tree(96, "w1", Ok(tree()));
-    assert!(s.collapsed.contains("w1/b:main"), "{:?}", s.collapsed);
-    // A tree with branches says which of them are gone.
-    let mut other = tree();
-    "b:other".clone_into(&mut other.open[0].key);
-    s.on_tree(97, "w1", Ok(other));
-    assert!(s.collapsed.is_empty(), "{:?}", s.collapsed);
+    s.set_cursor("w1/s:lone");
+    s.navigate(Nav::Left);
+    assert_eq!(s.cursor(), Some("w:w1"), "no branch row stands between them");
 }
 
 #[test]

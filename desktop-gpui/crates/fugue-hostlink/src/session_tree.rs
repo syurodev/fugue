@@ -1,8 +1,9 @@
 //! The sidebar's session tree (FUG-406): the plain values the UI receives from `VendorService.ListSessionTree`,
 //! their mapping from protobuf, the request a client builds, and the update enum the link sends.
 //!
-//! The host groups, folds, pages and filters; the client only draws what it answers. Every field that carries
-//! meaning (a title, a status line, a state) is the host's, and nothing here derives one.
+//! The host orders, folds, pages and filters; the client only draws what it answers. Every field that carries
+//! meaning (a title, a status line, a state) is the host's, and nothing here derives one. There are no branch rows
+//! (FUG-685): a host that still groups by branch has its sessions lifted out of them, in the order it gave.
 
 use super::accounts::RpcFailure;
 use super::model::Workspace;
@@ -75,6 +76,10 @@ pub struct TreeRow {
     /// The second line: "ready · 2h", "needs you · 2 requests". The host reads its own clock for the age.
     pub status_line: String,
     pub role_name: String,
+    /// The branch the session started on; empty when none is known.
+    pub branch: String,
+    /// The last folder of its linked worktree; empty in the main checkout.
+    pub worktree_folder: String,
 }
 
 impl From<SessionRow> for TreeRow {
@@ -91,55 +96,62 @@ impl From<SessionRow> for TreeRow {
             closed_by_error: row.closed_by_error,
             status_line: row.status_line,
             role_name: row.role_name,
+            branch: row.branch,
+            worktree_folder: folder(&row.worktree_path).to_owned(),
         }
     }
 }
 
+/// The last folder of a path, whatever the separator; empty for an empty path.
+fn folder(path: &str) -> &str {
+    path.split(['/', '\\']).rfind(|part| !part.is_empty()).unwrap_or_default()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeKind {
-    Branch,
     Lead,
     Member,
     Session,
 }
 
-/// One node of the tree: branch, then team lead, then members. A branch carries no session.
+/// One node of the tree: a session, or a team lead with its members.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TreeNode {
     /// Unique in the workspace and stable across reads; fold state is kept by it.
     pub key: String,
     pub kind: NodeKind,
     pub session: Option<TreeRow>,
-    pub branch: String,
-    pub worktree_folder: String,
     pub children: Vec<TreeNode>,
     pub member_count: u32,
     pub combined: Option<RowState>,
-    pub session_count: u32,
 }
 
 impl TreeNode {
-    fn from_pb(node: SessionTreeNode) -> Option<Self> {
+    /// Adds `node` to `out`; of a branch row, only what stands under it.
+    fn add_from_pb(node: SessionTreeNode, out: &mut Vec<Self>) {
         let kind = match node.kind() {
-            SessionTreeNodeKind::Branch => NodeKind::Branch,
+            SessionTreeNodeKind::Branch => return node.children.into_iter().for_each(|child| Self::add_from_pb(child, out)),
             SessionTreeNodeKind::Lead => NodeKind::Lead,
             SessionTreeNodeKind::Member => NodeKind::Member,
             SessionTreeNodeKind::Session => NodeKind::Session,
             // A node of a kind this client does not know is skipped, not guessed.
-            SessionTreeNodeKind::Unspecified => return None,
+            SessionTreeNodeKind::Unspecified => return,
         };
         let combined = node.combined().into();
-        Some(Self {
+        out.push(Self {
             key: node.key,
             kind,
             session: node.session.map(TreeRow::from),
-            branch: node.branch,
-            worktree_folder: node.worktree_folder,
-            children: node.children.into_iter().filter_map(Self::from_pb).collect(),
+            children: Self::from_pb(node.children),
             member_count: node.member_count,
             combined: (combined != RowState::Unknown).then_some(combined),
-            session_count: node.session_count,
-        })
+        });
+    }
+
+    fn from_pb(nodes: Vec<SessionTreeNode>) -> Vec<Self> {
+        let mut out = Vec::new();
+        nodes.into_iter().for_each(|node| Self::add_from_pb(node, &mut out));
+        out
     }
 }
 
@@ -160,7 +172,7 @@ pub struct SessionTree {
 impl From<ListSessionTreeResponse> for SessionTree {
     fn from(r: ListSessionTreeResponse) -> Self {
         Self {
-            open: r.open.into_iter().filter_map(TreeNode::from_pb).collect(),
+            open: TreeNode::from_pb(r.open),
             closed: r.closed.into_iter().map(TreeRow::from).collect(),
             closed_count: r.closed_count,
             closed_remaining: r.closed_remaining,
@@ -262,5 +274,33 @@ mod tests {
         assert_eq!(tree.open.len(), 1);
         assert_eq!((tree.open[0].kind, tree.open[0].combined), (NodeKind::Lead, Some(RowState::Running)));
         assert_eq!(tree.closed_count, 3);
+    }
+
+    fn pb_node(key: &str, kind: SessionTreeNodeKind, children: Vec<SessionTreeNode>) -> SessionTreeNode {
+        SessionTreeNode { key: key.into(), kind: kind as i32, children, ..Default::default() }
+    }
+
+    #[test]
+    fn a_branch_row_of_an_older_host_is_dropped_and_its_sessions_keep_their_places() {
+        use SessionTreeNodeKind::{Branch, Lead, Member, Session};
+        let team = pb_node("l:a", Lead, vec![pb_node("s:m", Member, vec![])]);
+        let branch = pb_node("b:feat", Branch, vec![team, pb_node("s:b", Session, vec![])]);
+        let empty = pb_node("b:gone", Branch, vec![]);
+        let open = vec![branch, empty, pb_node("s:c", Session, vec![])];
+        let tree: SessionTree = ListSessionTreeResponse { open, ..Default::default() }.into();
+        let keys: Vec<_> = tree.open.iter().map(|node| node.key.as_str()).collect();
+        assert_eq!(keys, ["l:a", "s:b", "s:c"]);
+        assert_eq!(tree.open[0].children.iter().map(|node| node.key.as_str()).collect::<Vec<_>>(), ["s:m"]);
+    }
+
+    #[test]
+    fn a_row_carries_its_branch_and_the_last_folder_of_its_worktree() {
+        let row = |branch: &str, worktree: &str| {
+            let row = TreeRow::from(SessionRow { branch: branch.into(), worktree_path: worktree.into(), ..Default::default() });
+            (row.branch, row.worktree_folder)
+        };
+        assert_eq!(row("feat", "/trees/feat-1/"), ("feat".to_owned(), "feat-1".to_owned()));
+        assert_eq!(row("feat", "C:\\trees\\feat-2"), ("feat".to_owned(), "feat-2".to_owned()));
+        assert_eq!(row("main", ""), ("main".to_owned(), String::new()));
     }
 }

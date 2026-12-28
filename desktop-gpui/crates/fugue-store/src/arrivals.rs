@@ -8,7 +8,7 @@ use crate::row_motion::{Fade, RowEnter};
 use crate::session_tree_model::TreeState;
 use crate::session_tree_rows::RowKind;
 use crate::transcript::now_ms;
-use fugue_hostlink::{NodeKind, TreeNode};
+use fugue_hostlink::TreeNode;
 
 /// The most identities remembered. Past it the list is taken as it stands and nothing of that change fades.
 pub const MAX_KNOWN: usize = 8192;
@@ -88,7 +88,7 @@ impl TreeArrivals {
             let Some(listing) = &ws.tree else { continue };
             loaded.insert(ws.id.clone());
             let into = if self.loaded.contains(&ws.id) { &mut fresh } else { &mut quiet };
-            listing.open.iter().for_each(|node| identities(&ws.id, node, into));
+            listing.open.iter().for_each(|node| identities(node, into));
             quiet.extend(listing.closed.iter().map(|row| row.session_id.clone()));
         }
         if hush {
@@ -115,11 +115,9 @@ impl TreeArrivals {
 }
 
 /// The identity of every row a node can draw, the same ones `Row::identity` gives.
-fn identities(workspace_id: &str, node: &TreeNode, out: &mut Vec<String>) {
-    match (node.kind, &node.session) {
-        (NodeKind::Branch, _) => out.push(format!("{workspace_id}/{}", node.key)),
-        (_, Some(session)) => out.push(session.session_id.clone()),
-        _ => {}
+fn identities(node: &TreeNode, out: &mut Vec<String>) {
+    if let Some(session) = &node.session {
+        out.push(session.session_id.clone());
     }
-    node.children.iter().for_each(|child| identities(workspace_id, child, out));
+    node.children.iter().for_each(|child| identities(child, out));
 }

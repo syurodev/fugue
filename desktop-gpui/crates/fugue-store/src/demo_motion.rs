@@ -30,18 +30,10 @@ fn session(n: usize) -> TreeNode {
         closed_by_error: false,
         status_line: "running".into(),
         role_name: String::new(),
-    };
-    TreeNode {
-        key: format!("s:{id}"),
-        kind: NodeKind::Session,
-        session: Some(row),
         branch: String::new(),
         worktree_folder: String::new(),
-        children: Vec::new(),
-        member_count: 0,
-        combined: None,
-        session_count: 0,
-    }
+    };
+    TreeNode { key: format!("s:{id}"), kind: NodeKind::Session, session: Some(row), children: Vec::new(), member_count: 0, combined: None }
 }
 
 fn request(n: usize, session_id: &str) -> pb::PendingRequest {
