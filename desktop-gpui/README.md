@@ -1515,7 +1515,8 @@ the vault slot.
 ![a narrow sidebar, light](shots/session-tree-narrow-light.png)
 
 The sidebar draws the host's own tree (`VendorService.ListSessionTree`, FUG-392) and orders, pages and filters
-nothing itself: workspace, then its sessions, open and closed together, newest created first (a team lead with its
+nothing itself: workspace, then its sessions, open and closed together, newest created first unless the view says
+otherwise (a team lead with its
 members under it). A session keeps its place when it closes (FUG-690): there is no closed group.
 
 **What a row says (FUG-692).** A session with nothing going on, ready or closed, has no dot and no word for its state:
@@ -1538,6 +1539,22 @@ answer is waited for 3 seconds, and the choice is then made among those that did
 workspace's row has the same button at its end, for that workspace: shown on hover, with the cursor on the row and with
 the focus on it. The name uses the whole width and gives way only while the button shows. It is off, and says why, for a
 workspace with no source folder.
+
+**The view (FUG-693).** The button beside the "Workspaces" header's `+` opens a menu that holds for every workspace:
+**Sort by** Created (default), Last activity or Name, **Last activity** All (default), Today, 7 days or 30 days, and
+"Reset to defaults". While something differs the button wears a dot, and its tooltip and label say what ("Sorted by
+name, last 7 days"). The host orders, filters and pages; the choice is kept in the app's preferences (`sidebar_sort`,
+`sidebar_activity`). Another order or filter starts every list at its first page. The activity filter never hides
+what is at work or pinned, "Show more · N" counts only what it lets through, and a typed filter ignores it but keeps
+the order. By last activity a session that is used goes up, but not under the pointer or the keyboard: while either is
+in the list the rows keep their places (a new one stands after those above "Show more"), and the host's order is taken
+when both have left. By name the lists start again when the vault opens, for protected titles sort as untitled before
+that. Quick Open's search and the session the app opens on do not depend on the view. "Today" begins at the person's
+midnight, as of the last read.
+
+![the view menu and its sort orders, light](shots/sidebar-view-light.png)
+![a changed view named by the button, dark](shots/sidebar-view-dark.png)
+![a narrow sidebar with a changed view, light](shots/sidebar-view-narrow-light.png)
 
 A host that still folds closed sessions (the Go host, an older `fugue-hostd`) is not supported here: only its open
 sessions are shown. There are no branch rows (FUG-685): a row's card names its branch and worktree folder, and branch

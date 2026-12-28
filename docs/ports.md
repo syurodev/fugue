@@ -758,6 +758,15 @@ one store call per 512 sessions. In `cmd/fugue`, the comparison of a tree (`unpa
 leaves out the fields this host alone sends and the words of a ready row. No case compares a tree that holds a closed
 session; `core/crates/hostd/src/tests/vendor_tree.rs` proves those.
 
+The Rust host alone also orders and filters that list (FUG-693). `sort` is by creation (unset), last activity
+(`updated_at`) or name (no case, no accents, runs of digits by value; the first 64 bytes of the folded title, then
+creation; a title the host may not release sorts as what stands in its place). `active_within_days` (by the host's
+clock) or `active_since_unix_ms` (the client's start of day) lists and counts only what was active since, besides what
+is at work or pinned; a text filter ignores it. Each order has its own floor, so a client that changes order or filter
+sends none. `start_session_id` and `start_at_work` name the session to open on whatever the view is: the newest
+created one at work, else the newest. All is one sort of the rows already read: no store query per row. No team is run
+by this host, so there are no leads to sort. The Go host ignores these fields.
+
 Pull requests of a session (FUG-685) are served by the Rust host alone: `fugue.pulls.v1.SessionPullService`, a package
 of its own so that the frozen Go host does not register it, and `SessionRow.pull_count` and `pull_state`, which the Go
 host leaves empty. A session's requests are those it created, of two kinds:

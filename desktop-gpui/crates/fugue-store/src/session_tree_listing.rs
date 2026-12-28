@@ -31,6 +31,11 @@ impl TreeState {
         if !self.waited && !self.workspaces.iter().all(|ws| ws.tree.is_some() || ws.stale) {
             return None;
         }
+        // The host names it, the same under every view; the demo and an older host are read by their rows.
+        let trees = || self.workspaces.iter().filter_map(|ws| ws.tree.as_ref()).filter(|tree| !tree.start_session_id.is_empty());
+        if let Some(tree) = trees().find(|tree| tree.start_at_work).or_else(|| trees().next()) {
+            return Some(tree.start_session_id.clone());
+        }
         let rows = self.rows();
         let mut sessions = rows.iter().filter(|row| row.session_id().is_some());
         let busy = sessions.clone().find(|row| row.kind.at_work());

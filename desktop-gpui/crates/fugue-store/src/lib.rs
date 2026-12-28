@@ -127,6 +127,7 @@ mod session_tree_rows;
 mod session_tree_search;
 mod session_tree_shown;
 mod session_tree_team;
+mod session_tree_view_state;
 mod settings_errors;
 #[cfg(feature = "shots")]
 mod shots;
@@ -141,6 +142,7 @@ mod shots_subagents;
 #[cfg(feature = "shots")]
 mod shots_tasks;
 mod shown_union;
+mod sidebar_view_store;
 mod slot_payload;
 mod store;
 mod store_apply;
@@ -287,8 +289,8 @@ pub use fugue_hostlink::MAX_FOLLOWED;
 pub use fugue_hostlink::{host_file_left, Recovery};
 pub use fugue_hostlink::{
     normalize_ui_scale, zoom_in, zoom_out, ConfigError, ConfigIssue, EffectiveConfig, EffectiveRow, PendingPolicy, PolicyChange,
-    Preferences, PreferencesGuard, RawToml, ThemeMode, Tier, WorkspaceDetail, WorkspaceSummary, DEFAULT_UI_SCALE, MAX_CONFIG_BYTES,
-    MAX_SAVE_BYTES, UI_SCALES,
+    Preferences, PreferencesGuard, RawToml, Recency, SessionOrder, SidebarView, ThemeMode, Tier, WorkspaceDetail, WorkspaceSummary,
+    DEFAULT_UI_SCALE, MAX_CONFIG_BYTES, MAX_SAVE_BYTES, UI_SCALES,
 };
 // The approvals' values: the host's card, drawn as it is (FUG-416).
 pub use fugue_hostlink::{

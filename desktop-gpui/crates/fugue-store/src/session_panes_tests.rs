@@ -279,7 +279,11 @@ fn unlocking_the_vault_reads_the_tree_again(cx: &mut TestAppContext) {
     apply(&l, Update::Tree(signal), cx);
     let workspace = Workspace { id: "w".into(), name: "alpha".into() };
     apply(&l, Update::Tree(TreeUpdate::Workspaces { seq: 1, result: Ok(vec![workspace]) }), cx);
-    apply(&l, Update::Tree(TreeUpdate::Tree { seq: 2, workspace_id: "w".into(), result: Ok(Box::default()) }), cx);
+    apply(
+        &l,
+        Update::Tree(TreeUpdate::Tree { view: Default::default(), seq: 2, workspace_id: "w".into(), result: Ok(Box::default()) }),
+        cx,
+    );
     assert_eq!(trees_read(&mut l, cx), 1);
     let vault = |seq: u64, state: &str| {
         let status = VaultStatus { state: state.into(), ..Default::default() };
@@ -311,7 +315,11 @@ fn the_first_session_is_chosen_without_a_workspace_that_does_not_answer(cx: &mut
     };
     let node = crate::session_tree_model::tests::node("s:s1", fugue_hostlink::NodeKind::Session, Some(row), vec![]);
     let tree = fugue_hostlink::SessionTree { open: vec![node], rows_above: 1, ..Default::default() };
-    apply(&l, Update::Tree(TreeUpdate::Tree { seq: 2, workspace_id: "a".into(), result: Ok(Box::new(tree)) }), cx);
+    apply(
+        &l,
+        Update::Tree(TreeUpdate::Tree { view: Default::default(), seq: 2, workspace_id: "a".into(), result: Ok(Box::new(tree)) }),
+        cx,
+    );
     let chosen = |cx: &mut TestAppContext| cx.update(|cx| l.store.read(cx).selected().map(str::to_owned));
     assert_eq!(chosen(cx), None, "the other workspace may hold one at work");
     cx.executor().advance_clock(crate::session_tree_listing::FIRST_WAIT);

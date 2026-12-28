@@ -50,6 +50,7 @@ mod rows_link;
 mod rows_plan_tests;
 mod session_tree;
 mod session_tree_link;
+mod sidebar_view;
 mod subagents;
 mod subagents_link;
 mod subscriptions;
@@ -118,6 +119,7 @@ pub use recovery::Recovery;
 pub use rows::{FullText, ItemText, RowsCommand, RowsRequest, RowsUpdate, RowsWindow};
 pub use session_tree::{NodeKind, RowState, SessionTree, TreeNode, TreeRequest, TreeRow, TreeUpdate, VendorKind};
 pub use session_tree_link::TreeCommand;
+pub use sidebar_view::{Recency, SessionOrder, SidebarView};
 pub use subagents::{
     SubagentAvatar, SubagentList, SubagentNowBar, SubagentRowsPage, SubagentRun, SubagentWording, SubagentsCommand, SubagentsUpdate,
     MAX_SUBAGENT_RUNS,

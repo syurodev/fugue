@@ -403,6 +403,17 @@ message SessionTreeNode {
   uint32 session_count = 10;
 }
 
+// SessionSort is the order of a workspace's sessions. A value a host does not
+// know is the default.
+enum SessionSort {
+  // Newest created first.
+  SESSION_SORT_UNSPECIFIED = 0;
+  // Last active first.
+  SESSION_SORT_ACTIVITY = 1;
+  // By title as people sort it (no case, no accents, numbers by value).
+  SESSION_SORT_NAME = 2;
+}
+
 message ListSessionTreeRequest {
   // workspace_id names the workspace whose sessions are listed; required.
   string workspace_id = 1;
@@ -437,6 +448,17 @@ message ListSessionTreeRequest {
   // A client sends the older rows it has listed below "Show more" among
   // pinned_session_ids, so that they stay. Rust host.
   string shown_floor = 9;
+  // sort orders the list, a filtered one too. A floor belongs to the order and
+  // the activity filter it was answered under: with others a client sends none.
+  // Rust host.
+  SessionSort sort = 10;
+  // active_within_days and active_since_unix_ms are the activity filter: only
+  // sessions active in that many days by the host's clock, or since that moment
+  // (the start of the person's day), are listed and counted. Not hidden by it:
+  // the ones at work and the pinned ones. Zero is no filter; the moment wins. A
+  // text filter ignores it. Rust host.
+  uint32 active_within_days = 11;
+  int64 active_since_unix_ms = 12;
 }
 
 // ListSessionTreeResponse is the workspace's sidebar. The Rust host lists open
@@ -479,6 +501,12 @@ message ListSessionTreeResponse {
   // source folder), in the words of the draft's send_hint; empty otherwise, also
   // for one the host has not read yet: the tree reads no file of it. Rust host.
   string new_session_blocked = 10;
+  // start_session_id is the session an app opens on in this workspace, the same
+  // under every order and filter: the newest created one that is at work, else
+  // the newest; start_at_work says which. Empty while filtering or with none.
+  // Rust host.
+  string start_session_id = 11;
+  bool start_at_work = 12;
 }
 
 message ListCommandsRequest {

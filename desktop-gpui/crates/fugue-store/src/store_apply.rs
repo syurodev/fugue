@@ -143,7 +143,9 @@ impl SessionStore {
                 let reads = match update {
                     TreeUpdate::Signal { workspaces, .. } => self.tree.signal(if workspaces { Signal::Workspaces } else { Signal::Trees }),
                     TreeUpdate::Workspaces { seq, result } => self.tree.on_workspaces(seq, result),
-                    TreeUpdate::Tree { seq, workspace_id, result } => self.tree.on_tree(seq, &workspace_id, result.map(|t| *t)),
+                    TreeUpdate::Tree { seq, workspace_id, view, result } => {
+                        self.tree.answered(view, seq, &workspace_id, result.map(|t| *t))
+                    }
                     // Taken by the arms above.
                     TreeUpdate::Pulls { .. } | TreeUpdate::Search { .. } => Vec::new(),
                 };
@@ -174,7 +176,10 @@ impl SessionStore {
             }
             Update::FollowRefused(refused) => self.link_refused = Some(refused),
             Update::Approvals(update) => self.approvals.update(cx, |a, cx| a.apply(update, cx)),
-            Update::Preferences(update) => self.preferences.update(cx, |p, cx| p.apply(update, cx)),
+            Update::Preferences(update) => {
+                self.preferences.update(cx, |p, cx| p.apply(update, cx));
+                self.follow_sidebar_view(cx);
+            }
             // Each answer names its window's record; a window that is gone has nobody to take it.
             Update::Layout(update) => {
                 let (LayoutUpdate::Loaded { owner, .. } | LayoutUpdate::Saved { owner, .. }) = &update;
@@ -198,7 +203,7 @@ impl SessionStore {
                         self.panes.set_vault_locked(false, cx);
                         self.live_drafts().iter().for_each(|d| d.update(cx, |c, cx| c.set_vault_locked(false, cx)));
                         if std::mem::take(&mut self.tree_behind_lock) {
-                            let reads = self.tree.signal(Signal::Trees);
+                            let reads = self.tree.titles_back().unwrap_or_else(|| self.tree.signal(Signal::Trees));
                             self.reads(reads, cx);
                         }
                     }

@@ -5,6 +5,7 @@
 //! ones behind "Show more". No team is run here, so there are no leads and members.
 
 mod build;
+mod order;
 mod reread;
 mod rows;
 
@@ -61,7 +62,7 @@ impl VendorSessions {
         let pulls = self.transcripts.records().pull_summaries().await.map_err(|err| public(&err))?;
         let mut rows = rows::rows(views, &counts, self.transcripts.now());
         rows.iter_mut().for_each(|row| rows::with_pulls(row, pulls.get(&row.wire.session_id)));
-        let tree = build::tree(rows, &request);
+        let tree = build::tree(rows, &request, self.transcripts.now());
         let blocked = self.start_blocked(&request.workspace_id);
         if let Some(said) = blocked {
             self.read_again(request.workspace_id.clone(), said);
@@ -71,6 +72,8 @@ impl VendorSessions {
             rows_above: tree.rows_above,
             remaining: tree.remaining,
             shown_floor: tree.shown_floor,
+            start_session_id: tree.start.0,
+            start_at_work: tree.start.1,
             new_session_blocked: blocked.unwrap_or_default().to_owned(),
             sequence: u64::try_from(sequence).unwrap_or_default(),
             interaction_sequence,

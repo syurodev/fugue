@@ -75,7 +75,7 @@ fn keys(nodes: &[pb::SessionTreeNode]) -> Vec<(String, u32)> {
 
 fn built(views: &[View], pending: &[(&str, u32)], request: &pb::ListSessionTreeRequest) -> build::Tree {
     let pending: HashMap<String, u32> = pending.iter().map(|(id, n)| ((*id).to_owned(), *n)).collect();
-    build::tree(rows(views.to_vec(), &pending, now()), request)
+    build::tree(rows(views.to_vec(), &pending, now()), request, now())
 }
 
 fn open_ids(tree: &build::Tree) -> Vec<&str> {
@@ -316,3 +316,6 @@ fn a_closed_row_keeps_its_title_and_says_only_a_failure() {
         assert_eq!(open_ids(&built(&views, &[], &request)), found, "{query}");
     }
 }
+
+#[path = "vendor_tree_order.rs"]
+mod order;
