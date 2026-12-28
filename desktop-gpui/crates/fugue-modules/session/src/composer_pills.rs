@@ -30,6 +30,8 @@ pub(crate) struct Chips {
     pub(crate) mcp: Option<f32>,
     pub(crate) quota: Option<f32>,
     pub(crate) context: Option<f32>,
+    /// The quota windows, as many as fit (`composer_limits.rs`).
+    pub(crate) limits: Option<f32>,
     /// What the model chip takes to be read whole. Run avatars give way for it; nothing else does.
     pub(crate) model: f32,
 }
@@ -65,6 +67,7 @@ impl Fit {
             chips.quota,
             Some(model),
             chips.context,
+            chips.limits,
         ];
         // The spacer is an item too, so there is a gap for each of the others.
         items.into_iter().flatten().map(|width| width + ROW_GAP).sum()
@@ -99,7 +102,33 @@ pub(crate) fn fit(avail: f32, chips: Chips, subagents: usize, team: usize, held:
     fit
 }
 
+/// How many of the quota windows named in short the row has room for. They give way before anything else does: `named` is
+/// the width with all of them, `one` with the fullest alone.
+pub(crate) fn limits_room(avail: f32, chips: Chips, (named, one): (f32, f32), subagents: usize, team: usize) -> LimitsRoom {
+    let fits = |limits: f32, fit: Fit| fit.width(Chips { limits: Some(limits), ..chips }, chips.model, subagents, team) <= avail;
+    let least = Fit { runs: 1, ..Fit::ALL };
+    if fits(named, Fit::ALL) {
+        LimitsRoom::Named
+    } else if fits(one, least) {
+        LimitsRoom::Fullest
+    } else {
+        LimitsRoom::None
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LimitsRoom {
+    Named,
+    Fullest,
+    None,
+}
+
 impl Composer {
+    /// How many agents the pills stand for: subagents, then the team.
+    pub(crate) fn pill_agents(&self, cx: &gpui::App) -> (usize, usize) {
+        self.pills.as_ref().map_or((0, 0), |p| (p.subagents.read(cx).agents(cx), p.team.read(cx).agents(cx)))
+    }
+
     /// Gives this composer the pills of its session. Each draws itself again when its runs or members change, and so
     /// does the row, which may have had no place for it yet.
     pub fn set_pills(&mut self, subagents: Entity<SubagentCard>, team: Entity<TeamCard>, cx: &mut Context<Self>) {
@@ -118,7 +147,7 @@ impl Composer {
         cx: &mut Context<Self>,
     ) -> (Fit, Vec<gpui::AnyElement>) {
         let Some(pills) = &self.pills else { return (Fit::ALL, Vec::new()) };
-        let (subagents, team) = (pills.subagents.read(cx).agents(cx), pills.team.read(cx).agents(cx));
+        let (subagents, team) = self.pill_agents(cx);
         held.team = pills.team.read(cx).is_open();
         let fit = avail.map_or(Fit::ALL, |avail| fit(avail, chips, subagents, team, held));
         let room = Room { runs: fit.runs, mark: fit.mark };
@@ -139,7 +168,7 @@ impl Composer {
 mod tests {
     use super::*;
 
-    const CHIPS: Chips = Chips { mode: Some(28.0), mcp: Some(44.0), quota: None, context: Some(28.0), model: 120.0 };
+    const CHIPS: Chips = Chips { mode: Some(28.0), mcp: Some(44.0), quota: None, context: Some(28.0), limits: None, model: 120.0 };
 
     fn fitted(avail: f32, subagents: usize, team: usize) -> Fit {
         fit(avail, CHIPS, subagents, team, Held::default())
@@ -157,6 +186,15 @@ mod tests {
         let narrow = fitted(426.0, 7, 8);
         assert!(narrow.runs < PILL_RUNS && narrow.team && narrow.mcp && narrow.mode, "{narrow:?}");
         assert_eq!(fitted(0.0, 7, 8).runs, 1);
+    }
+
+    #[test]
+    fn the_limits_shrink_to_one_window_and_then_go() {
+        let room = |avail| limits_room(avail, CHIPS, (110.0, 56.0), 2, 0);
+        assert_eq!(room(900.0), LimitsRoom::Named);
+        assert_eq!(room(0.0), LimitsRoom::None);
+        let shrunk = (0..900).map(|w| room(w as f32)).filter(|r| *r == LimitsRoom::Fullest).count();
+        assert!(shrunk >= 50, "one window has its own range: {shrunk}");
     }
 
     /// The row of a slot 200 wide: 200 less the gutters and the row's own padding.

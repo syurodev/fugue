@@ -28,6 +28,7 @@ mod composer_filter;
 mod composer_input;
 mod composer_library_rows;
 mod composer_library_view;
+mod composer_limits;
 mod composer_mcp_panel;
 mod composer_mcp_sign_in;
 mod composer_menus;

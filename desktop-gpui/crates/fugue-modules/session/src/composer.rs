@@ -13,7 +13,7 @@ use gpui::{canvas, div, App, Context, Entity, FocusHandle, Focusable as _, IntoE
 use gpui_component::input::{InputEvent, TextareaState};
 use gpui_component::v_flex;
 
-use fugue_store::{ComposerAction, ComposerEvent, ComposerStore, ComposerTarget, Transcript};
+use fugue_store::{AccountsStore, ComposerAction, ComposerEvent, ComposerStore, ComposerTarget, Transcript};
 use ui_kit::{
     px, textarea, ControlSize, Retained, Tokens, COMPOSER_BELOW_H, COMPOSER_DOCK_PAD, COMPOSER_MAX_W, COMPOSER_PAD, GUTTER, RADIUS_COMPOSER,
 };
@@ -57,9 +57,11 @@ pub struct Composer {
     pub(crate) status: StatusUi,
     /// The subagent and team pills of the row under the box. A new session has none.
     pub(crate) pills: Option<Pills>,
+    /// The accounts, whose quota windows the row under the box shows (`composer_limits.rs`).
+    pub(crate) accounts: Option<Entity<AccountsStore>>,
     /// The way down from the middle of a new session, while it lasts.
     pub(crate) gliding: Option<Gliding>,
-    listening: Vec<Subscription>,
+    pub(crate) listening: Vec<Subscription>,
     /// The slot is closing: the lines and chips stay as last drawn (`retire`).
     pub(crate) retired: bool,
     /// A new session's title, while this composer stands in the middle of the slot.
@@ -196,6 +198,7 @@ impl Composer {
             library,
             status: StatusUi::default(),
             pills: None,
+            accounts: None,
             gliding: None,
             heading: None,
             listening: subscriptions,

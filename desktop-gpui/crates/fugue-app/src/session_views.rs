@@ -105,6 +105,8 @@ impl AppFrame {
                 SubagentCard::new(pane.subagents.clone(), sessions, session_id, open_slot, field, window, cx)
             });
             composer.update(cx, |composer, cx| composer.set_pills(subagent_card, team_card, cx));
+            let accounts = store.read(cx).accounts().clone();
+            composer.update(cx, |composer, cx| composer.set_accounts(accounts, cx));
             if let Some((_, arrival)) = self.arrival.take_if(|(started, _)| *started == id) {
                 composer.update(cx, |composer, cx| composer.arrive(arrival, crate::slot_content::DRAFT_TITLE, cx));
             }

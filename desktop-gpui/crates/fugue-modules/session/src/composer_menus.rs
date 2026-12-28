@@ -71,7 +71,7 @@ impl Composer {
             Kind::Workspace => s.pick_root(&id, cx),
             Kind::Mode if draft => s.pick_draft_mode(&id, cx),
             Kind::Mode => s.set_mode(&id, cx),
-            Kind::Agent | Kind::Library | Kind::Context | Kind::Mcp | Kind::Add => {}
+            Kind::Agent | Kind::Library | Kind::Context | Kind::Limits | Kind::Mcp | Kind::Add => {}
         });
         self.close_panels(window, cx);
     }

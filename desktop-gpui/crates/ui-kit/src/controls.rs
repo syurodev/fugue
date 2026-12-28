@@ -158,7 +158,8 @@ pub fn swap_icon_button(
 ) -> Button {
     let id: ElementId = id.into();
     let icon = SwapIcon { id: ElementId::from(SharedString::from(format!("swap:{id}"))), from, to, swapped, size: size.icon() };
-    square_button(id, k, label.into(), size, cx, on_click).child(icon)
+    // With a child in it the Kit takes it for a button with words and pads it, which would cut the icon at both sides.
+    square_button(id, k, label.into(), size, cx, on_click).px_0().child(icon)
 }
 
 /// The square button both are, without its icon.

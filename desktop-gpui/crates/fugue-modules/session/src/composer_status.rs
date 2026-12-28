@@ -1,6 +1,6 @@
 //! The quiet row under the composer's box (FUG-606): on the left the workspace of a new session, the permission mode,
 //! the MCP servers and the subagent and team pills (`composer_pills`); on the right the quota warning, the model with
-//! its effort and the context ring. Each opens its panel. A chip says only what needs saying; the rest is in its tooltip
+//! its effort, the account's limits (`composer_limits`) and the context ring. Each opens its panel. A chip says only what needs saying; the rest is in its tooltip
 //! and accessible label. Drawing the row is what asks the host for the usage and the servers: a session off screen is
 //! not asked.
 
@@ -96,12 +96,12 @@ pub(crate) fn summary(c: Count) -> String {
 }
 
 /// The words of a chip.
-fn words(text: impl Into<SharedString>, color: Hsla) -> Div {
+pub(crate) fn words(text: impl Into<SharedString>, color: Hsla) -> Div {
     div().min_w_0().truncate().text_size(px(TEXT_BODY)).text_color(color).child(text.into())
 }
 
 /// What stands inside a chip, in one line.
-fn face() -> Div {
+pub(crate) fn face() -> Div {
     h_flex().gap(px(5.0)).items_center().min_w_0()
 }
 
@@ -292,13 +292,15 @@ impl Composer {
         // The pills stand on the box the width was measured on, inside the row's padding.
         let avail = (width > px(0.0)).then(|| width / px(1.0) - 2.0 * COMPOSER_PAD);
         let named = data.as_ref().and_then(|d| d.mode.as_ref()).is_some_and(|m| !narrow && !m.default);
-        let chips = Chips {
+        let mut chips = Chips {
             mode: data.as_ref().and_then(|d| d.mode.as_ref()).map(|_| if named { NAMED_W } else { ICON_W }),
             mcp: line.mcp.map(|c| if c.attention > 0 { COUNTED_W } else { ICON_W }),
             quota: line.quota.then_some(if narrow { ICON_W } else { NAMED_W }),
             context: line.context.map(|p| if p.and_then(ring_level).is_some() { RING_PERCENT_W } else { ICON_W }),
+            limits: None,
             model: if narrow { MODEL_NARROW_W } else { MODEL_W },
         };
+        let limits = self.limits_now(narrow, avail, &mut chips, cx);
         let held = Held { mcp: self.panel_open(Kind::Mcp), mode: self.panel_open(Kind::Mode), ..Held::default() };
         let (fit, pills) = self.place_pills(avail, chips, held, cx);
         let [workspace, mode] = data.map_or([None, None], |d| self.mode_and_workspace(d, narrow, cx));
@@ -321,6 +323,7 @@ impl Composer {
             .child(div().flex_1())
             .children(quota)
             .children(model)
+            .children(limits)
             .children(context)
     }
 }

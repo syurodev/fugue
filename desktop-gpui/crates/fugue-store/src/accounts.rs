@@ -5,12 +5,12 @@
 
 use std::collections::HashMap;
 
-use fugue_hostlink::{AccountsCommand, AccountsUpdate, Command, Handle, LoginCode};
+use fugue_hostlink::{Account, AccountsCommand, AccountsUpdate, Command, Handle, LoginCode, QuotaWindow};
 use gpui::{Context, EventEmitter};
 
 use crate::accounts_errors::{classify, Op};
-use crate::accounts_model::{AccountsState, LoginEntry, STALE_AFTER_MS};
-use crate::clock::Clock;
+use crate::accounts_model::{AccountsState, LoginEntry, LOGIN_LOGGED_IN, STALE_AFTER_MS};
+use crate::clock::{rfc3339, Clock};
 
 /// What a view may react to besides a plain redraw.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +43,31 @@ impl EventEmitter<AccountsEvent> for AccountsStore {}
 impl AccountsStore {
     pub fn new(host: Option<Handle>) -> Self {
         Self { state: AccountsState::default(), host, open_check: OpenCheck::Idle }
+    }
+
+    /// The demo's accounts: Claude in the middle of its windows, resets counted from now.
+    pub(crate) fn demo() -> Self {
+        let now = Clock::system().now_ms;
+        let window = |name: &str, utilization, minutes: i64| QuotaWindow {
+            name: name.into(),
+            utilization,
+            resets_at: rfc3339(now + minutes * 60_000),
+            status: "allowed".into(),
+            ..QuotaWindow::default()
+        };
+        let claude = Account {
+            vendor: "claude".into(),
+            state: "ok".into(),
+            login: LOGIN_LOGGED_IN.into(),
+            quota_known: true,
+            windows: vec![window("five_hour", 0.42, 135), window("seven_day", 0.78, 4_420)],
+            updated_at: rfc3339(now - 120_000),
+            checked_at: rfc3339(now - 120_000),
+            ..Account::default()
+        };
+        let mut store = Self::new(None);
+        store.state.apply_snapshot("", vec![claude]);
+        store
     }
 
     pub fn state(&self) -> &AccountsState {

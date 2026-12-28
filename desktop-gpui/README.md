@@ -651,6 +651,10 @@ prompt drops them.
   redacted from `Debug`, sent once; the field is dropped on submit and when the panel closes.
 - The quota warning is the host's `multi_agent_commands` for a session; a draft, which gets no list, uses Antigravity's
   three commands. It reads no quota.
+- The limits chip (FUG-682, `composer_limits.rs`) shows the five-hour and weekly windows of the session's vendor from the
+  accounts store, "5h 42%  7d 18%", and asks the host for nothing. It is quiet below 70%, and gives way before any other
+  chip: first to the fullest window alone, then entirely. A window whose reset has passed shows "–". Its panel has a bar
+  and the reset time for every window.
 - Demo: the chips show made-up values; `FUGUE_DEMO_VENDOR=agy` shows the quota warning and no context or MCP, and
   `FUGUE_DEMO_CONTEXT=73` sets the share of the context used.
 
@@ -1709,7 +1713,7 @@ The composer sends what the user typed and draws what the host says; the rules s
   slides in while a turn runs and there is text, and the expand button is offered beside them from three lines of text or
   while expanded. "+" lists Attach files, Prompt history, Mention a file and Commands; the last two insert `@` or `/` as typing
   does. The row under the box has, at the left, the Workspace chip (new session only), the permission mode and MCP, and at
-  the right the model with its effort and the context ring. The mode is its icon alone at the vendor's default (no mode id,
+  the right the model with its effort, the limits and the context ring. The mode is its icon alone at the vendor's default (no mode id,
   or `default`; Codex names its default `on-request/workspace-write`, which shows its name). Under 420 px of box the mode
   and workspace are icons, the effort is left out and the placeholder is shorter. The mode's icon takes the warning
   colour when the mode approves by itself and the plain foreground for any other mode that is not the default. Panels of the lower row stand just over their chip and may cover the
