@@ -1,5 +1,7 @@
 //! Quick Open's entries and the workspace reveal, as plain tests over the tree state.
 
+use fugue_hostlink::{Recency, SidebarView};
+
 use super::*;
 use crate::session_tree_model::tests::{loaded, ws};
 use crate::session_tree_model::Signal;
@@ -34,7 +36,17 @@ fn a_session_entry_carries_its_title_workspace_and_status_and_a_workspace_its_se
     assert_eq!(lone.map(|e| (e.title.as_str(), e.workspace.as_str(), e.state)), Some(("title lone", "Alpha", Some(RowState::Ready))));
     assert_eq!(lone.map(|e| e.status_line.as_str()), Some("ready"));
     let alpha = entries.iter().find(|e| e.target == QuickTarget::Workspace("w1".into()));
-    assert_eq!(alpha.map(|e| e.sessions), Some(16), "the 6 listed and the 10 the host counts behind Show more");
+    assert_eq!(alpha.map(|e| e.sessions), Some(Some(16)), "the 6 listed and the 10 the host counts behind Show more");
+}
+
+/// A list under an activity filter counts what the filter lets through, which is not what the workspace holds.
+#[test]
+fn a_workspace_has_no_count_under_an_activity_filter() {
+    let mut state = loaded();
+    state.set_view(SidebarView { order: Default::default(), recency: Recency::Week });
+    state.on_tree(20, "w1", Ok(crate::session_tree_model::tests::tree()));
+    let counts: Vec<_> = state.quick_entries().into_iter().filter(|e| e.title == "Alpha").map(|e| e.sessions).collect();
+    assert_eq!(counts, [None]);
 }
 
 #[test]

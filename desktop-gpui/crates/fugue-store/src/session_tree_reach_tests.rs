@@ -82,7 +82,7 @@ fn the_demo_keeps_its_older_sessions_behind_show_more_until_a_filter_or_show_mor
     let mut s = TreeState::offline(vec![(ws("d", "demo"), tree)]);
     let listed = |s: &TreeState| s.rows().iter().filter_map(|r| r.session_id().map(str::to_owned)).collect::<Vec<_>>();
     assert_eq!(listed(&s), ["a", "b"]);
-    assert_eq!(s.quick_entries()[0].sessions, 3);
+    assert_eq!(s.quick_entries()[0].sessions, Some(3));
     s.set_query("keychain");
     assert_eq!(listed(&s), ["old"]);
     s.set_query("");
@@ -206,7 +206,7 @@ fn the_older_rows_stand_below_show_more_and_every_read_pins_them() {
     let mut s = loaded();
     s.on_tree(10, "w1", Ok(split(&["a", "b"], &["old", "older"], 7, "5/b")));
     assert_eq!(w1_keys(&s), ["a", "b", "more", "old", "older"]);
-    assert_eq!(s.quick_entries().iter().find(|e| e.title == "Alpha").map(|e| e.sessions), Some(11));
+    assert_eq!(s.quick_entries().iter().find(|e| e.title == "Alpha").map(|e| e.sessions), Some(Some(11)));
     s.select("a");
     s.set_shown(&["older".to_owned()]);
     let reads = requests(s.show_more("w1"));

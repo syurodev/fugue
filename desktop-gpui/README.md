@@ -1546,11 +1546,15 @@ workspace with no source folder.
 name, last 7 days"). The host orders, filters and pages; the choice is kept in the app's preferences (`sidebar_sort`,
 `sidebar_activity`). Another order or filter starts every list at its first page. The activity filter never hides
 what is at work or pinned, "Show more · N" counts only what it lets through, and a typed filter ignores it but keeps
-the order. By last activity a session that is used goes up, but not under the pointer or the keyboard: while either is
-in the list the rows keep their places (a new one stands after those above "Show more"), and the host's order is taken
-when both have left. By name the lists start again when the vault opens, for protected titles sort as untitled before
-that. Quick Open's search and the session the app opens on do not depend on the view. "Today" begins at the person's
-midnight, as of the last read.
+the order. Each submenu's line says the choice in force. Under an activity filter Quick Open gives a workspace no
+session count, for its list holds only what the filter lets through.
+
+By last activity a session that is used goes up, but not under the pointer or the keyboard: the pointer holds the rows
+in their places while it is over the list and has moved in the last minute, the keyboard for five seconds after its last
+key in the list (the focus alone holds nothing), and a new row then stands after those above "Show more". The host's
+order is taken when both have let go; the vault gate and a put-away sidebar end both. By name the lists start again when
+the vault opens, for protected titles sort as untitled before that. Quick Open's search and the session the app opens on
+do not depend on the view. "Today" begins at the person's midnight, and the lists are read again then.
 
 ![the view menu and its sort orders, light](shots/sidebar-view-light.png)
 ![a changed view named by the button, dark](shots/sidebar-view-dark.png)

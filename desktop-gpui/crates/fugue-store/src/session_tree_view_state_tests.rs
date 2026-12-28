@@ -2,12 +2,15 @@
 
 use fugue_hostlink::{Command, NodeKind, PreferencesUpdate, Recency, RowState, SessionOrder, SessionTree, TreeCommand, TreeUpdate, Update};
 use fugue_hostlink::{Preferences, SidebarView, VaultStatus, VaultUpdate, Workspace};
+use std::time::Duration;
+
 use gpui::TestAppContext;
 
 use super::*;
 use crate::session_panes_tests::{apply, linked, Linked};
 use crate::session_tree_model::tests::{loaded, node, row, ws};
 use crate::session_tree_model::{Signal, SETTLE};
+use crate::sidebar_view_store::{KEY_HOLD, POINTER_HOLD};
 
 const ACTIVITY: SidebarView = SidebarView { order: SessionOrder::Activity, recency: Recency::All };
 const NAME: SidebarView = SidebarView { order: SessionOrder::Name, recency: Recency::All };
@@ -56,12 +59,29 @@ fn an_answer_for_another_view_is_never_applied() {
     let mut s = under(SidebarView::default(), listed(&["a"], &[]));
     s.set_view(NAME);
     let before = s.pending;
-    assert!(s.answered(SidebarView::default(), 9, "w1", Ok(listed(&["old"], &[]))).is_empty());
+    assert!(s.answered(0, 9, "w1", Ok(listed(&["old"], &[]))).is_empty());
     assert_eq!(drawn(&s).0, ["a"]);
     assert_eq!(s.pending, before - 1, "it still ends its read");
     assert!(s.reach_of("w1").floor.is_empty(), "nor does it set the new view's floor");
-    s.answered(NAME, 10, "w1", Ok(listed(&["b", "a"], &[])));
+    s.answered(s.asked, 10, "w1", Ok(listed(&["b", "a"], &[])));
     assert_eq!(drawn(&s).0, ["b", "a"]);
+}
+
+/// A read sent before the filter changed is of the old filter: it is dropped, and not held against the new one.
+#[test]
+fn an_answer_asked_before_the_filter_changed_is_never_applied() {
+    let mut s = under(ACTIVITY, listed(&["a", "b"], &[]));
+    let reads = s.signal(Signal::Trees);
+    let [Read::Tree(sent)] = reads.as_slice() else { panic!("{reads:?}") };
+    s.hold((1, false), true);
+    s.set_query("x");
+    s.answered(sent.asked, 3, "w1", Ok(listed(&["b", "a"], &[])));
+    assert_eq!(drawn(&s).0, ["a", "b"], "the answer of the old filter");
+    let reads = s.settled();
+    let [Read::Tree(again)] = reads.as_slice() else { panic!("{reads:?}") };
+    assert_eq!(again.query, "x");
+    s.answered(again.asked, 4, "w1", Ok(listed(&["b"], &[])));
+    assert_eq!(drawn(&s).0, ["b"]);
 }
 
 #[test]
@@ -122,6 +142,14 @@ fn the_day_starts_at_the_persons_midnight() {
 }
 
 #[test]
+fn the_next_midnight_is_the_persons() {
+    let at = |text: &str| crate::clock::parse_rfc3339_ms(text).unwrap();
+    let clock = Clock { now_ms: at("2026-12-26T20:30:00Z"), utc_offset_secs: Some(7 * 3600) };
+    assert_eq!(until_midnight_ms(clock), 20 * 3_600_000 + 30 * 60_000, "03:30 there: 20 h 30 min to go");
+    assert_eq!(until_midnight_ms(Clock::at(at("2026-12-26T00:00:00Z"))), 86_400_000);
+}
+
+#[test]
 fn the_app_opens_on_the_session_the_host_names() {
     let mut s = loaded();
     let named = |id: &str, at_work: bool| SessionTree { start_session_id: id.into(), start_at_work: at_work, ..Default::default() };
@@ -178,7 +206,7 @@ fn with_a_tree(cx: &mut TestAppContext) -> Linked {
     apply(&l, Update::Tree(TreeUpdate::Signal { workspaces: true, interaction: false }), cx);
     let workspace = Workspace { id: "w".into(), name: "alpha".into() };
     apply(&l, Update::Tree(TreeUpdate::Workspaces { seq: 1, result: Ok(vec![workspace]) }), cx);
-    let tree = Update::Tree(TreeUpdate::Tree { view: Default::default(), seq: 2, workspace_id: "w".into(), result: Ok(Box::default()) });
+    let tree = Update::Tree(TreeUpdate::Tree { asked: 0, seq: 2, workspace_id: "w".into(), result: Ok(Box::default()) });
     apply(&l, tree, cx);
     l
 }
@@ -203,7 +231,8 @@ fn unlocking_the_vault_starts_the_name_order_again(cx: &mut TestAppContext) {
     let mut l = with_a_tree(cx);
     cx.update(|cx| l.store.update(cx, |s, cx| s.set_sidebar_view(NAME, cx)));
     views_read(&mut l, cx);
-    let answer = TreeUpdate::Tree { view: NAME, seq: 3, workspace_id: "w".into(), result: Ok(Box::new(listed(&["a"], &[]))) };
+    let asked = cx.update(|cx| l.store.read(cx).tree().asked);
+    let answer = TreeUpdate::Tree { asked, seq: 3, workspace_id: "w".into(), result: Ok(Box::new(listed(&["a"], &[]))) };
     apply(&l, Update::Tree(answer), cx);
     views_read(&mut l, cx);
     let vault = |seq: u64, state: &str| {
@@ -214,4 +243,59 @@ fn unlocking_the_vault_starts_the_name_order_again(cx: &mut TestAppContext) {
     apply(&l, vault(2, "unlocked"), cx);
     assert_eq!(cx.update(|cx| l.store.read(cx).tree().reach_of("w").floor), "");
     assert_eq!(views_read(&mut l, cx), [NAME]);
+}
+
+/// Whether the store holds the order now.
+fn holding(l: &Linked, cx: &mut TestAppContext) -> usize {
+    cx.update(|cx| l.store.read(cx).tree().holders())
+}
+
+fn wait(duration: std::time::Duration, cx: &mut TestAppContext) {
+    cx.executor().advance_clock(duration);
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_hold_that_is_not_renewed_ends_the_keyboards_soon_and_the_pointers_later(cx: &mut TestAppContext) {
+    let l = with_a_tree(cx);
+    let hold = |holder, cx: &mut TestAppContext| cx.update(|cx| l.store.update(cx, |s, cx| s.tree_hold(holder, true, cx)));
+    let almost = |lasts: Duration| lasts - Duration::from_millis(1);
+    hold((1, true), cx);
+    hold((1, false), cx);
+    wait(almost(KEY_HOLD), cx);
+    assert_eq!(holding(&l, cx), 2);
+    // Another key: the keyboard holds from it.
+    hold((1, true), cx);
+    wait(almost(KEY_HOLD), cx);
+    assert_eq!(holding(&l, cx), 2);
+    wait(Duration::from_millis(1), cx);
+    assert_eq!(holding(&l, cx), 1, "the pointer holds longer");
+    wait(POINTER_HOLD - KEY_HOLD * 2 + Duration::from_millis(1), cx);
+    assert_eq!(holding(&l, cx), 0);
+}
+
+#[gpui::test]
+fn today_is_read_again_at_the_persons_midnight_and_only_today(cx: &mut TestAppContext) {
+    let mut l = with_a_tree(cx);
+    // Chooses it and answers the read that brings, so that a later one is sent at once.
+    let choose = |recency, seq, l: &mut Linked, cx: &mut TestAppContext| {
+        let view = SidebarView { order: SessionOrder::Created, recency };
+        cx.update(|cx| l.store.update(cx, |s, cx| s.set_sidebar_view(view, cx)));
+        views_read(l, cx);
+        let asked = cx.update(|cx| l.store.read(cx).tree().asked);
+        let answer = TreeUpdate::Tree { asked, seq, workspace_id: "w".into(), result: Ok(Box::default()) };
+        apply(l, Update::Tree(answer), cx);
+        views_read(l, cx);
+    };
+    // Past a midnight, whatever the time of day is, also with a clock change that night.
+    let a_day = Duration::from_secs(26 * 3600);
+    choose(Recency::Today, 3, &mut l, cx);
+    wait(a_day, cx);
+    assert!(!views_read(&mut l, cx).is_empty(), "Today is read again");
+
+    let mut l = with_a_tree(cx);
+    choose(Recency::Today, 3, &mut l, cx);
+    choose(Recency::Week, 4, &mut l, cx);
+    wait(a_day, cx);
+    assert!(views_read(&mut l, cx).is_empty(), "another filter has no day that ends");
 }

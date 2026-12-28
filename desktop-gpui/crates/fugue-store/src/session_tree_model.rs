@@ -108,6 +108,8 @@ pub struct TreeState {
     pub(crate) offline: bool,
     /// The order and the activity filter of every list, and who holds the order still (`session_tree_view_state.rs`).
     pub(crate) view: SidebarView,
+    /// Moves with the view and the filter: an answer asked before is of another list.
+    pub(crate) asked: u64,
     pub(crate) holders: HashSet<(u64, bool)>,
     /// What the demo holds, before any view.
     pub(crate) demo_trees: HashMap<String, SessionTree>,
@@ -275,6 +277,7 @@ impl TreeState {
             shown_rows: reach.more,
             shown_floor: reach.floor,
             view: self.view,
+            asked: self.asked,
             day_start_ms: crate::session_tree_view_state::day_start_ms(crate::clock::Clock::system()),
         }
     }
@@ -328,6 +331,7 @@ impl TreeState {
             return Vec::new();
         }
         self.query = text.to_owned();
+        self.asked += 1;
         self.follow = None;
         self.touch();
         // A filter changes what each tree holds, not which workspaces exist.

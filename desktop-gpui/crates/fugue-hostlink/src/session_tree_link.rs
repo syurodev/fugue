@@ -73,9 +73,9 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: TreeCommand) {
         let update = match command {
             TreeCommand::Workspaces => TreeUpdate::Workspaces { seq, result: client.list_workspaces().await.map_err(RpcFailure::from) },
             TreeCommand::Tree(request) => {
-                let (workspace_id, view) = (request.workspace_id.clone(), request.view);
+                let (workspace_id, asked) = (request.workspace_id.clone(), request.asked);
                 let result = client.session_tree(request).await.map(Box::new).map_err(RpcFailure::from);
-                TreeUpdate::Tree { seq, workspace_id, view, result }
+                TreeUpdate::Tree { seq, workspace_id, asked, result }
             }
             TreeCommand::Search(request) => {
                 let workspace_id = request.workspace_id.clone();
@@ -98,7 +98,7 @@ pub fn refuse(updates: &Updates, command: TreeCommand) {
     let update = match command {
         TreeCommand::Workspaces => TreeUpdate::Workspaces { seq, result: Err(failure()) },
         TreeCommand::Tree(request) => {
-            TreeUpdate::Tree { seq, view: request.view, workspace_id: request.workspace_id, result: Err(failure()) }
+            TreeUpdate::Tree { seq, asked: request.asked, workspace_id: request.workspace_id, result: Err(failure()) }
         }
         TreeCommand::Search(request) => TreeUpdate::Search { seq, workspace_id: request.workspace_id, result: Err(failure()) },
         TreeCommand::Pulls { session_id, .. } => TreeUpdate::Pulls { seq, session_id, result: Err(failure()) },

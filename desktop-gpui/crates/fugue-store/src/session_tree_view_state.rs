@@ -19,8 +19,27 @@ pub(crate) fn day_start_ms(clock: Clock) -> i64 {
     start.unwrap_or_default()
 }
 
+/// How long until the person's next midnight, at least a second.
+pub(crate) fn until_midnight_ms(clock: Clock) -> u64 {
+    let next = match clock.utc_offset_secs.and_then(chrono::FixedOffset::east_opt) {
+        Some(zone) => next_midnight(zone, clock.now_ms),
+        None => next_midnight(chrono::Local, clock.now_ms),
+    };
+    let left = next.map_or(86_400_000, |next| next.saturating_sub(clock.now_ms));
+    u64::try_from(left).unwrap_or_default().max(1000)
+}
+
 fn midnight<Z: TimeZone>(zone: Z, now_ms: i64) -> Option<i64> {
     let day = zone.timestamp_millis_opt(now_ms).single()?.date_naive();
+    start_of(zone, day)
+}
+
+fn next_midnight<Z: TimeZone>(zone: Z, now_ms: i64) -> Option<i64> {
+    let day = zone.timestamp_millis_opt(now_ms).single()?.date_naive().succ_opt()?;
+    start_of(zone, day)
+}
+
+fn start_of<Z: TimeZone>(zone: Z, day: chrono::NaiveDate) -> Option<i64> {
     // A day with no midnight, a clock set forward then, starts at its first hour there is.
     let first = (0..24).find_map(|hour| zone.from_local_datetime(&day.and_hms_opt(hour, 0, 0)?).earliest());
     first.map(|start| start.timestamp_millis())
@@ -63,6 +82,7 @@ impl TreeState {
 
     /// Forgets how far the lists reached, which belongs to one order and filter, and reads them all.
     pub(crate) fn restart_view(&mut self) -> Vec<Read> {
+        self.asked += 1;
         self.reach.clear();
         self.follow = None;
         self.touch();
@@ -128,9 +148,10 @@ impl TreeState {
         ws.shown = shown;
     }
 
-    /// An answer to a read asked under `view`: one for another view than the one chosen is never applied.
-    pub fn answered(&mut self, view: SidebarView, seq: u64, workspace_id: &str, result: Result<SessionTree, RpcFailure>) -> Vec<Read> {
-        if view != self.view {
+    /// An answer to a read asked under `asked`: one for another view or filter than the one in force is never
+    /// applied.
+    pub fn answered(&mut self, asked: u64, seq: u64, workspace_id: &str, result: Result<SessionTree, RpcFailure>) -> Vec<Read> {
+        if asked != self.asked {
             self.finish_one();
             return Vec::new();
         }

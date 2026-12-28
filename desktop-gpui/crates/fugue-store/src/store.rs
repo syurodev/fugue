@@ -99,6 +99,7 @@ pub struct SessionStore {
     pub(crate) _search_settle: Option<Task<()>>,
     /// Ends the wait for a workspace that does not answer, before the first session is chosen.
     pub(crate) _first_wait: Option<Task<()>>,
+    pub(crate) view_timers: crate::sidebar_view_store::ViewTimers,
 }
 
 impl SessionStore {
@@ -129,6 +130,7 @@ impl SessionStore {
             _settle: None,
             _search_settle: None,
             _first_wait: None,
+            view_timers: Default::default(),
         };
         if env_flag("FUGUE_DEMO_MOTION", false) {
             this.demo_motion(selected, cx);
@@ -169,6 +171,7 @@ impl SessionStore {
             _settle: None,
             _search_settle: None,
             _first_wait: None,
+            view_timers: Default::default(),
             host: Some(host),
             accounts,
             vault,

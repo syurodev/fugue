@@ -143,8 +143,8 @@ impl SessionStore {
                 let reads = match update {
                     TreeUpdate::Signal { workspaces, .. } => self.tree.signal(if workspaces { Signal::Workspaces } else { Signal::Trees }),
                     TreeUpdate::Workspaces { seq, result } => self.tree.on_workspaces(seq, result),
-                    TreeUpdate::Tree { seq, workspace_id, view, result } => {
-                        self.tree.answered(view, seq, &workspace_id, result.map(|t| *t))
+                    TreeUpdate::Tree { seq, workspace_id, asked, result } => {
+                        self.tree.answered(asked, seq, &workspace_id, result.map(|t| *t))
                     }
                     // Taken by the arms above.
                     TreeUpdate::Pulls { .. } | TreeUpdate::Search { .. } => Vec::new(),

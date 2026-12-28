@@ -232,6 +232,8 @@ pub struct TreeRequest {
     /// The order and the activity filter (FUG-693), and where the person's day started, for "Today".
     pub view: SidebarView,
     pub day_start_ms: i64,
+    /// Which filter and view this was asked under. It stays here: the answer says it back.
+    pub asked: u64,
 }
 
 impl TreeRequest {
@@ -287,8 +289,8 @@ pub enum TreeUpdate {
         result: Result<Vec<Workspace>, RpcFailure>,
     },
     Tree {
-        /// The view the answer was asked under.
-        view: SidebarView,
+        /// `TreeRequest::asked` of the read.
+        asked: u64,
         seq: u64,
         workspace_id: String,
         result: Result<Box<SessionTree>, RpcFailure>,

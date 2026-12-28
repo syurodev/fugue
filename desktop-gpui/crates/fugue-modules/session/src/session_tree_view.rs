@@ -14,8 +14,8 @@ use std::time::Duration;
 use fugue_store::{LinkState, Nav, Row, RowKind, SessionStore, TreeArrivals, WindowState, ENTER_MS, LOADING_NOTE};
 use gpui::prelude::*;
 use gpui::{
-    div, list, size, App, Bounds, ClickEvent, Context, Entity, FocusHandle, KeyDownEvent, ListAlignment, ListState, MouseDownEvent, Pixels,
-    SharedString, Window,
+    div, list, size, App, Bounds, ClickEvent, Context, Entity, FocusHandle, HoverListenerMode, KeyDownEvent, ListAlignment, ListState,
+    MouseDownEvent, Pixels, SharedString, Window,
 };
 use gpui_component::v_flex;
 
@@ -164,6 +164,7 @@ impl SessionTreeView {
         if keystroke.modifiers.modified() || !self.focus.is_focused(window) {
             return;
         }
+        self.hold(true, true, cx);
         if keystroke.key == "space" {
             self.open_pull_card(window, cx);
             cx.stop_propagation();
@@ -371,6 +372,9 @@ impl Render for SessionTreeView {
         let tree = v_flex()
             .id("sidebar-tree")
             .on_hover(cx.listener(|this, over: &bool, _, cx| this.hold(false, *over, cx)))
+            // A key pressed anywhere does not take a resting pointer off the list.
+            .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
+            .on_mouse_move(cx.listener(|this, _, _, cx| this.hold(false, true, cx)))
             .key_context("SessionTree")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.on_key(event, window, cx)))

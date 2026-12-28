@@ -145,6 +145,8 @@ impl AppFrame {
                 // A lock keeps nothing of a closed slot, whether or not the window is drawn again.
                 this.slot_motion = None;
                 this.switches.clear();
+                // No leave event comes for a sidebar the gate replaces: its holds end here.
+                this.tree.update(cx, |tree, cx| tree.dismiss_card(cx));
             }
             this.adopt_first_session(cx);
             this.try_restore(cx);
