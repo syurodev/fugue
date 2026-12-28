@@ -44,6 +44,13 @@ impl Activities {
         let _ = self.topic.set(topic);
     }
 
+    /// Tells the topic's subscribers that the pull requests of a session changed.
+    pub(super) fn pulls_changed(&self, session: &str) {
+        if let Some(topic) = self.topic.get() {
+            topic.publish_pulls(session);
+        }
+    }
+
     pub(super) fn get(&self, session: &str) -> Activity {
         self.entries().get(session).map(|entry| entry.current.clone()).unwrap_or_default()
     }

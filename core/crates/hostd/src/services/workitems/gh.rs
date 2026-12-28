@@ -29,6 +29,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 mod run;
+pub(super) mod session;
 
 use run::{Ran, Run};
 

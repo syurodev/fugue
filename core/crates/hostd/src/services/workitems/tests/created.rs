@@ -1,0 +1,101 @@
+//! Which calls created a pull request, and which only speak of one.
+
+use super::*;
+
+const URL: &str = "https://github.com/acme/app/pull/7";
+
+fn bash(command: &str, output: &str) -> Vec<(String, i64)> {
+    created("Bash", &serde_json::json!({ "command": command }).to_string(), output)
+}
+
+fn seven() -> Vec<(String, i64)> {
+    vec![("acme/app".to_owned(), 7)]
+}
+
+#[test]
+fn a_script_that_runs_gh_pr_create_owns_the_address_it_printed() {
+    let heredoc = "git push -u origin x && gh pr create --title \"feat: a (b)\" --body \"$(cat <<'EOF'\nit's done) \"\nEOF\n)\"";
+    let after = "cat > body.md <<'EOF'\nit's \"unbalanced (\nEOF\ngh pr create --body-file body.md";
+    let commands = [
+        "gh pr create --fill",
+        "cd app && GH_PROMPT_DISABLED=1 gh pr create -t x -b y",
+        "gh -R acme/app pr new --fill",
+        "bash -lc 'gh pr create --fill'",
+        "out=$(gh pr create --fill); echo \"$out\"",
+        "out=`gh pr create --fill`",
+        "timeout 60 gh pr create --fill 2>&1",
+        "git add . # don't\ngh pr create",
+        heredoc,
+        after,
+    ];
+    for command in commands {
+        assert_eq!(bash(command, &format!("Creating pull request\n\n{URL}\n")), seven(), "{command}");
+    }
+    assert_eq!(created("commandExecution", "/bin/zsh -lc \"gh pr create --fill\"", URL), seven());
+    assert_eq!(created("commandExecution", r#"{"command":["bash","-lc","gh pr create --fill"]}"#, URL), seven());
+}
+
+#[test]
+fn a_request_that_is_only_spoken_of_viewed_or_merged_is_not_the_sessions() {
+    let commands = [
+        "gh pr view 7 --json url -q .url",
+        "gh pr merge 7 --squash",
+        "gh pr comment 7 -b 'gh pr create'",
+        "echo \"gh pr create\"",
+        "echo gh pr create",
+        "grep -r 'gh pr create' .",
+        "# gh pr create",
+        "cat <<EOF\ngh pr create\nEOF",
+        "gh pr create --help",
+        "gh pr create --web",
+        "git commit -m \"then run; gh pr create\"",
+    ];
+    for command in commands {
+        assert_eq!(bash(command, URL), [], "{command}");
+    }
+    assert_eq!(created("Read", &serde_json::json!({ "command": "gh pr create" }).to_string(), URL), []);
+}
+
+#[test]
+fn only_a_whole_line_that_is_an_address_on_github_counts() {
+    let not = [
+        format!("see {URL}"),
+        format!("    {URL}"),
+        format!("{URL}/files"),
+        format!("{URL}#issuecomment-1"),
+        format!("{URL}?x=1"),
+        "http://github.com/acme/app/pull/7".to_owned(),
+        "https://github.com.evil.test/acme/app/pull/7".to_owned(),
+        "https://user@github.com/acme/app/pull/7".to_owned(),
+        "https://github.com/../app/pull/7".to_owned(),
+        "https://github.com/acme/app/pull/07".to_owned(),
+        "https://github.com/acme/app/pull/0".to_owned(),
+        "https://github.com/acme/app/pull/+7".to_owned(),
+        "https://github.com/acme/app/pull/99999999999".to_owned(),
+        format!("https://github.com/{}/app/pull/7", "a".repeat(40)),
+        format!("a pull request for branch \"x\" already exists:\n{URL}"),
+    ];
+    for output in not {
+        assert_eq!(bash("gh pr create", &output), [], "{output}");
+    }
+}
+
+#[test]
+fn more_addresses_than_creations_name_none_and_a_repeated_one_counts_once() {
+    let two = format!("https://github.com/acme/app/pull/3\n{URL}\n");
+    assert_eq!(bash("cat notes; gh pr create", &two), []);
+    assert_eq!(bash("gh pr create && gh pr create --head y", &two).len(), 2);
+    assert_eq!(bash("gh pr create && gh pr view --json url -q .url", &format!("{URL}\n{URL}\n")), seven());
+}
+
+#[test]
+fn what_is_read_is_bounded() {
+    let long = format!("gh pr create {}", "x".repeat(INPUT_BYTES));
+    assert_eq!(bash(&long, URL), []);
+    let early = format!("{URL}\n{}", "x\n".repeat(OUTPUT_BYTES));
+    assert_eq!(bash("gh pr create", &early), []);
+    let late = format!("{}{URL}\n", "x\n".repeat(OUTPUT_BYTES));
+    assert_eq!(bash("gh pr create", &late), seven());
+    assert_eq!(creations(&"$(".repeat(100_000), 0), 0);
+    assert_eq!(creations("gh pr create", DEPTH + 1), 0);
+}

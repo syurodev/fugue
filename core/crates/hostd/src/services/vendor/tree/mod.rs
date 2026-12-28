@@ -54,7 +54,10 @@ impl VendorSessions {
         for session in waiting {
             *counts.entry(session).or_default() += 1;
         }
-        let rows = rows::rows(views, &counts, jiff::Timestamp::now());
+        // One query for all rows: what `gh` last said, with no text of a request.
+        let pulls = self.transcripts.records().pull_summaries().await.map_err(|err| public(&err))?;
+        let mut rows = rows::rows(views, &counts, jiff::Timestamp::now());
+        rows.iter_mut().for_each(|row| rows::with_pulls(row, pulls.get(&row.wire.session_id)));
         let tree = build::tree(rows, &request);
         Ok(pb::ListSessionTreeResponse {
             open: tree.open,

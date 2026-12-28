@@ -357,13 +357,28 @@ message SessionRow {
   string role_name = 16;
   string branch = 17;
   string worktree_path = 18;
+  // pull_count is how many pull requests the session created; pull_state stands for
+  // them: open before draft, then merged, closed and unspecified (Rust host, FUG-685).
+  uint32 pull_count = 19;
+  SessionPullState pull_state = 20;
 }
 
-// SessionTreeNode is one row of the tree: branch > team lead > members. A branch
-// row carries no session; a lead, member or lone row does.
+// SessionPullState is the state of a pull request as `gh` last said it.
+enum SessionPullState {
+  SESSION_PULL_STATE_UNSPECIFIED = 0;
+  SESSION_PULL_STATE_OPEN = 1;
+  SESSION_PULL_STATE_DRAFT = 2;
+  SESSION_PULL_STATE_MERGED = 3;
+  SESSION_PULL_STATE_CLOSED = 4;
+}
+
+// SessionTreeNode is one row of the tree: team lead > members, or a lone session.
+// The frozen Go host also groups them by branch, in rows that carry no session;
+// the Rust host sends none (FUG-685).
 message SessionTreeNode {
-  // key is unique in the workspace and stable across updates ("b:<branch>[@<worktree>]",
-  // "l:<lead session>", "s:<session>"); clients key collapse state by it.
+  // key is unique in the workspace and stable across updates ("l:<lead session>",
+  // "s:<session>", and "b:<branch>[@<worktree>]" of the Go host); clients key
+  // collapse state by it.
   string key = 1;
   SessionTreeNodeKind kind = 2;
   // level is the depth in the tree, from 1.

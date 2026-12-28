@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+// The pull requests a vendor session created (FUG-685). Only the Rust host serves this. It is a
+// package of its own so that the frozen Go host, which must answer every RPC it has registered,
+// does not take it in.
+package fugue.pulls.v1;
+
+import "fugue/vendors/v1/vendors.proto";
+
+option go_package = "github.com/syurodev/fugue/pkg/pb/fugue/pulls/v1;pullsv1";
+
+// SessionPullService reads the pull requests of a session. Local clients only.
+service SessionPullService {
+  // ListSessionPulls answers from what the host holds; it does not wait for `gh`.
+  rpc ListSessionPulls(ListSessionPullsRequest) returns (ListSessionPullsResponse);
+}
+
+message ListSessionPullsRequest {
+  string session_id = 1;
+  // refresh is set when a card opens: what is old is then read with `gh`, and the
+  // vendor-sessions topic says when. A read that follows such an event leaves it unset.
+  bool refresh = 2;
+}
+
+// SessionPull is one pull request on github.com. Its address is
+// https://github.com/<repo>/pull/<number>; the client builds it from the two.
+message SessionPull {
+  // repo is "<owner>/<name>".
+  string repo = 1;
+  uint32 number = 2;
+  // title is plain text of GitHub, masked; empty while the host has not read it since it started.
+  string title = 3;
+  // state is unspecified while `gh` has not said.
+  fugue.vendors.v1.SessionPullState state = 4;
+  uint32 additions = 5;
+  uint32 deletions = 6;
+}
+
+message ListSessionPullsResponse {
+  // pulls are the session's requests, the last linked first.
+  repeated SessionPull pulls = 1;
+  // reader_hint says what the user can do when `gh` cannot be used; empty when it can.
+  string reader_hint = 2;
+  // vault_locked is set when nothing is shown because the vault is locked.
+  bool vault_locked = 3;
+  // reading is set while `gh` is being asked about this session.
+  bool reading = 4;
+}

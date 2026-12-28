@@ -59,5 +59,12 @@ case "$1 $2" in
     fi
     if [ -f "$answer" ]; then /bin/cat "$answer"; else echo '[]'; fi
     if [ -f "$d/killed" ]; then kill -KILL $$; fi ;;
+  "pr view")
+    if [ -f "$d/broken" ]; then echo 'ghp_leaked_in_stderr' >&2; exit 1; fi
+    if [ -f "$d/view-$3.json" ]; then /bin/cat "$d/view-$3.json"
+    else echo 'GraphQL: Could not resolve to a PullRequest' >&2; exit 1; fi ;;
+  "repo view")
+    if [ -f "$d/broken" ]; then exit 1; fi
+    echo '{"defaultBranchRef":{"name":"trunk"}}' ;;
   *) exit 2 ;;
 esac

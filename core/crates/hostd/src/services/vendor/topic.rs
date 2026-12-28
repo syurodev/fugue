@@ -22,6 +22,9 @@ const CREATED: &str = "vendor_session.created";
 const STATE_CHANGED: &str = "vendor_session.state_changed";
 const ACTIVITY: &str = "vendor_session.activity";
 const RESUME_CHANGED: &str = "vendor_session.resume_changed";
+/// Not journaled: a client reads the tree again on any event of the topic, and an open card its
+/// pull requests.
+const PULLS_CHANGED: &str = "vendor_session.pulls_changed";
 const CHANGE_PAGE: usize = 1000;
 
 /// One journaled change: identity and state only.
@@ -44,6 +47,11 @@ pub(super) struct ResumePayload<'a> {
     pub(super) resumable: bool,
     #[serde(skip_serializing_if = "str::is_empty")]
     pub(super) resume_block: &'a str,
+}
+
+#[derive(Serialize)]
+struct PullsPayload<'a> {
+    session_id: &'a str,
 }
 
 /// The live activity of one session.
@@ -173,6 +181,11 @@ impl SessionsTopic {
     /// the list again.
     pub(super) fn publish_resume(&self, payload: &ResumePayload<'_>) {
         let event = Event::new(RESUME_CHANGED, go_json(payload)).at(self.cursor.load(Ordering::Acquire));
+        self.hub.publish_live(TOPIC, event);
+    }
+
+    pub(super) fn publish_pulls(&self, session: &str) {
+        let event = Event::new(PULLS_CHANGED, go_json(&PullsPayload { session_id: session })).at(self.cursor.load(Ordering::Acquire));
         self.hub.publish_live(TOPIC, event);
     }
 }

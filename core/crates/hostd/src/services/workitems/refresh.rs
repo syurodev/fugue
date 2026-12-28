@@ -135,7 +135,7 @@ pub(super) struct Scheduled {
 
 struct Shared {
     linker: Arc<Linker>,
-    gh: Gh,
+    gh: Arc<Gh>,
     budget: Duration,
     clock: Arc<dyn Clock>,
     cache: Mutex<Cache>,
@@ -177,7 +177,7 @@ fn requested(ids: Vec<String>) -> Result<Vec<String>, &'static str> {
 impl Refresher {
     /// Starts the task that reads. `clock` says how old what is held is, `budget` how long one
     /// refresh goes on starting `gh`.
-    pub(super) fn start(linker: Arc<Linker>, gh: Gh, clock: Arc<dyn Clock>, budget: Duration) -> Self {
+    pub(super) fn start(linker: Arc<Linker>, gh: Arc<Gh>, clock: Arc<dyn Clock>, budget: Duration) -> Self {
         let shared = Arc::new(Shared { linker, gh, budget, clock, cache: Mutex::default() });
         let (queue, mut batches) = mpsc::channel::<Vec<String>>(QUEUED_BATCHES);
         let stop = CancellationToken::new();

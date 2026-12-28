@@ -256,6 +256,11 @@ impl VendorSessions {
     /// tell (see the limit in `docs/ports.md`): the Host API refuses it as a client. An error is a
     /// refusal too. The sessions are asked, then every other tree of
     /// the host: a login, a check and the version probe before a start.
+    /// Tells the clients that the pull requests of `session` changed (FUG-685).
+    pub(crate) fn pulls_changed(&self, session: &str) {
+        self.activity.pulls_changed(session);
+    }
+
     pub(crate) async fn owns_peer(&self, pid: i32) -> Result<bool, Error> {
         let live = || -> Vec<Arc<dyn PeerOwner>> { self.registry().live.values().map(|live| live.session.peer_owner()).collect() };
         if self.owners.owns(pid, live).await? {

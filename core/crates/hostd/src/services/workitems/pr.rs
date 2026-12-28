@@ -189,7 +189,7 @@ fn combined(checks: &[Check]) -> Ci {
 }
 
 /// An RFC 3339 time from 1970 on.
-fn time_of(text: &str) -> Option<SystemTime> {
+pub(super) fn time_of(text: &str) -> Option<SystemTime> {
     let at: Timestamp = text.trim().parse().ok()?;
     let since = Duration::new(u64::try_from(at.as_second()).ok()?, u32::try_from(at.subsec_nanosecond()).ok()?);
     UNIX_EPOCH.checked_add(since)

@@ -5,6 +5,7 @@ mod again;
 mod later;
 mod lock;
 mod observer;
+mod pulls;
 mod refresh;
 mod rules;
 mod runner;

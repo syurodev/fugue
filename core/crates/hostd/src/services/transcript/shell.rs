@@ -1,0 +1,38 @@
+//! The command and the output of one stored tool call, for the pass that looks for the pull
+//! requests a session created (FUG-685). They are read and dropped; nothing sends them on.
+//!
+//! Callers: `services::workitems`.
+
+use fugue_platform::errcode::Error;
+use fugue_transcript::{Content, Kind};
+
+use super::{content, locked_meanwhile, Transcripts};
+
+/// What one tool call ran and printed. No `Debug`: neither is for a log.
+#[derive(Default)]
+pub(crate) struct ShellCall {
+    /// The tool that was called.
+    pub(crate) tool: String,
+    pub(crate) input: String,
+    pub(crate) output: String,
+}
+
+impl Transcripts {
+    /// The tool call `item_id` of `session`; `Ok(None)` while the vault is locked. An item that
+    /// holds no content of a tool call is an empty one.
+    pub(crate) async fn shell_call(&self, session: &str, item_id: &str) -> Result<Option<ShellCall>, Error> {
+        let (item, data) = match self.store.read_item(session, item_id).await {
+            Ok(found) => found,
+            Err(err) if locked_meanwhile(&err) => return Ok(None),
+            Err(err) => return Err(err),
+        };
+        let decoded = match &data {
+            Some(data) => content::decode(Kind::ToolCall, data.reveal())?,
+            None => None,
+        };
+        Ok(Some(match decoded {
+            Some(Content::ToolCall(call)) => ShellCall { tool: item.metadata.tool, input: call.input, output: call.output },
+            _ => ShellCall::default(),
+        }))
+    }
+}

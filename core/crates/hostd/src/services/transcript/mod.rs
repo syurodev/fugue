@@ -18,6 +18,7 @@ mod read;
 mod rows;
 mod runs;
 mod shown;
+mod shell;
 mod topics;
 mod views;
 mod waiting;
