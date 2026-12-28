@@ -41,7 +41,7 @@ fn rows_gone_from_the_front_leave_the_view_on_its_row(cx: &mut TestAppContext) {
 fn a_first_read_is_made_again_after_the_pause_and_not_after_a_lock(cx: &mut TestAppContext) {
     let transcript = cx.new(|cx| Transcript::demo_host_rows("s", cx));
     let fail = |t: &mut Transcript, cx: &mut Context<Transcript>| {
-        let tag = t.rows().unwrap().inflight_tag().expect("a rows read on its way");
+        let tag = t.rows().unwrap().inflight_tag().unwrap();
         let result = Err(fugue_hostlink::RpcFailure { code: "unavailable".into() });
         t.apply_rows(RowsUpdate::Window { session_id: "t".into(), tag, result }, cx);
     };

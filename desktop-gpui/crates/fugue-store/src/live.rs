@@ -66,7 +66,7 @@ impl Transcript {
     pub fn live(handle: Handle, cx: &mut Context<Self>) -> Self {
         // A pane that closes takes the textures of its pictures with it.
         cx.on_release(Self::drop_pictures).detach();
-        Self::build(Vec::new(), crate::generator::Generator::new(), Some(LiveState { handle, rows: RowsState::default() }), cx)
+        Self::build(Vec::new(), crate::generator::Generator::new(), Some(LiveState::new(handle, RowsState::default())), cx)
     }
 
     /// Applies a first window made here, as if the host had answered the read of the newest rows (the demo).
