@@ -42,10 +42,10 @@ mod palette_list;
 mod palette_match;
 mod palette_run;
 mod perf;
-mod rail;
-mod reduce_motion;
 #[cfg(test)]
 mod pull_card_tests;
+mod rail;
+mod reduce_motion;
 mod sample_data;
 mod sample_pulls;
 #[cfg(test)]
