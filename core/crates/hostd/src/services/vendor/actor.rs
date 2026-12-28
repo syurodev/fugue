@@ -111,6 +111,8 @@ pub(super) struct Actor {
     /// Set once the session row is written: nothing of the vendor is read before.
     pub(super) attached: bool,
     pub(super) finished: bool,
+    /// What is written from here on is no activity of the session.
+    pub(super) quiet: bool,
     pub(super) stop_proved: bool,
 }
 
@@ -144,6 +146,7 @@ impl Actor {
             sign_in_refused: false,
             attached: false,
             finished: false,
+            quiet: false,
             stop_proved: false,
         }
     }

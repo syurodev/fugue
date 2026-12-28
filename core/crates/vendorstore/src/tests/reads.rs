@@ -149,7 +149,19 @@ async fn recovery_detaches_and_reports_the_processes() {
     fixture.vendor.append_batch("running", 1, vec![started, turn("t")]).await.unwrap();
     let close = Event { stop_proof: "unknown".into(), ..Event::new("VendorSessionClosed") };
     fixture.vendor.append("closed", 1, close).await.unwrap();
+    let running_at = fixture.vendor.snapshot("running").await.unwrap().updated_at;
+    let idle_at = fixture.vendor.snapshot("idle").await.unwrap().updated_at;
+    fixture.clock.advance(Duration::from_secs(3600));
     let identities = fixture.vendor.recover().await.unwrap();
+    // A start of the host is no activity: what was last done keeps its time.
+    for (id, at) in [("running", &running_at), ("idle", &idle_at)] {
+        assert_eq!(&fixture.vendor.snapshot(id).await.unwrap().updated_at, at, "{id}");
+    }
+    // Nor is a quiet event, and the next event of a person or of the vendor is.
+    fixture.vendor.append("idle", 1, Event { quiet: true, ..plain() }).await.unwrap();
+    assert_eq!(fixture.vendor.snapshot("idle").await.unwrap().updated_at, idle_at);
+    fixture.vendor.append("idle", 2, plain()).await.unwrap();
+    assert!(fixture.vendor.snapshot("idle").await.unwrap().updated_at > idle_at);
     let found: Vec<_> = identities.iter().map(|one| (one.session_id.as_str(), one.pid, one.closed_unproved)).collect();
     assert_eq!(found, [("closed", 0, true), ("running", 41, false)]);
     assert_eq!(fixture.vendor.snapshot("running").await.unwrap().state, "detached");

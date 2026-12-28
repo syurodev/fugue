@@ -4,6 +4,7 @@
 mod account_checks;
 mod account_homes;
 mod accounts;
+mod activity;
 mod approval_controls;
 mod approval_delivery;
 mod approval_ends;

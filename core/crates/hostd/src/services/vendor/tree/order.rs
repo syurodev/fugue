@@ -2,9 +2,10 @@
 //! row that sorts the list newest or first last: the greater, the higher it stands, so that one
 //! floor and one comparison serve all of them.
 
+use std::fmt::Write;
+
+use fugue_interaction::fold_title;
 use fugue_proto::generated::fugue::vendors::v1 as pb;
-use unicode_normalization::char::is_combining_mark;
-use unicode_normalization::UnicodeNormalization;
 
 use super::rows::{cursor, Row};
 
@@ -41,9 +42,7 @@ pub(super) fn since(request: &pb::ListSessionTreeRequest, now: jiff::Timestamp) 
 
 /// A title as people sort it: no case, no accents, and a run of digits by its value. No byte is 0.
 fn name_key(title: &str) -> Vec<u8> {
-    let folded: String = title.nfd().filter(|c| !is_combining_mark(*c)).flat_map(char::to_lowercase).collect();
-    // `đ` has no decomposition.
-    let folded = folded.replace('\u{111}', "d");
+    let folded = fold_title(title);
     let mut key = Vec::with_capacity(folded.len());
     let mut chars = folded.chars().filter(|c| *c != '\0').peekable();
     while let Some(c) = chars.next() {
@@ -73,8 +72,14 @@ fn place(order: Order, row: &Row) -> String {
         Order::Name => {
             // Turned round, the end included, so that the first name is the greatest string.
             let key = name_key(&row.wire.title).into_iter().chain([0]);
-            let turned: String = key.map(|byte| format!("{:02x}", u8::MAX - byte)).collect();
-            format!("{turned}/{}", row.cursor)
+            let mut turned = String::with_capacity(2 * (NAME_KEY_BYTES + 1) + 1 + row.cursor.len());
+            for byte in key {
+                // A write to a `String` cannot fail.
+                let _ = write!(turned, "{:02x}", u8::MAX - byte);
+            }
+            turned.push('/');
+            turned.push_str(&row.cursor);
+            turned
         }
     }
 }

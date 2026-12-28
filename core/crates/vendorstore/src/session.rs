@@ -167,7 +167,8 @@ fn recovery_identities(conn: &Connection) -> Result<Vec<ProcessIdentity>, Error>
     Ok(identities)
 }
 
-/// Marks open turns unknown and unfinished sessions detached, without replaying anything.
+/// Marks open turns unknown and unfinished sessions detached, without replaying anything. A start of
+/// the host is no activity: `updated_at` stays.
 fn recover(conn: &mut Connection, context: &Context) -> Result<Vec<ProcessIdentity>, Error> {
     let failed = sql("recover");
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(&failed)?;
@@ -183,8 +184,7 @@ fn recover(conn: &mut Connection, context: &Context) -> Result<Vec<ProcessIdenti
     .map_err(&failed)?;
     // The bulk insert bypasses `changes::record`, so it prunes here.
     changes::prune(&tx, context.change_retention)?;
-    tx.execute("UPDATE vendor_sessions SET state='detached',waiting_reason='',updated_at=? WHERE state <> 'closed'", [&now])
-        .map_err(&failed)?;
+    tx.execute("UPDATE vendor_sessions SET state='detached',waiting_reason='' WHERE state <> 'closed'", []).map_err(&failed)?;
     tx.commit().map_err(&failed)?;
     Ok(identities)
 }

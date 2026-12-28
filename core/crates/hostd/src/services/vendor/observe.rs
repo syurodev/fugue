@@ -14,6 +14,7 @@ use super::account::named;
 use super::actor::{Actor, Fault, STATE_CHANGED, TURN_ENDED};
 use super::journal::{cut_off, strip};
 use crate::config::LogLevel;
+use fugue_vendor_contract::WaitingReason;
 
 /// The prefix of a turn the vendor opened by itself.
 const VENDOR_TURN: &str = "vendor-";
@@ -124,7 +125,20 @@ impl Actor {
         if !replaced && (repeated || (first && reported.is_empty())) {
             return Ok(());
         }
-        self.append(Self::state_event(self.state)).await
+        self.note_state().await
+    }
+
+    /// Tells the readers to read the session again, with nothing of it changed: no activity.
+    pub(super) async fn note_state(&mut self) -> Result<(), Fault> {
+        self.append(Event { quiet: true, ..Self::state_event(self.state) }).await
+    }
+
+    /// A state change that tells of the host alone, such as the vault's lock: no activity.
+    pub(super) async fn note_transition(&mut self, kind: FactKind, reason: Option<WaitingReason>) -> Result<(), Fault> {
+        let next = self.next_state(kind, reason)?;
+        self.append(Event { quiet: true, ..Self::state_event(next) }).await?;
+        self.state = next;
+        Ok(())
     }
 
     async fn persist_init(&mut self, init: Option<&Init>) -> Result<(), Fault> {

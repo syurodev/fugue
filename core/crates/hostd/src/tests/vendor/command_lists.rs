@@ -66,8 +66,11 @@ async fn a_command_taken_off_the_list_leaves_the_draft_at_once() {
     emit_and_wait(&host, &session, initialised(both)).await;
     let kept = vec![command("review", "")];
     host.vendor.commands.lock().unwrap().clone_from(&kept);
+    let before = host.transcripts.records().snapshot(&session).await.unwrap().updated_at;
     // No `init` follows: the report of the change is all there is.
     emit_and_wait(&host, &session, Observation { commands: Some(kept), ..Observation::default() }).await;
+    // To tell the readers of a new list is no activity.
+    assert_eq!(host.transcripts.records().snapshot(&session).await.unwrap().updated_at, before);
     let text = texts(&draft_menu(&host).await);
     assert!(text.contains("review") && !text.contains("gone"), "{text}");
     host.stop().await;

@@ -47,8 +47,6 @@ serde_json = { workspace = true, features = ["raw_value"] }
 rustix = { workspace = true, features = ["event", "fs", "process"] }
 tokio.workspace = true
 tokio-util.workspace = true
-# The sidebar's order by name: titles without their accents.
-unicode-normalization.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "test-util"] }

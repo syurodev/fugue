@@ -12,6 +12,7 @@
 //! (commands, prompts, answers) is content: no `Debug` or error of this crate prints it.
 
 mod answer;
+mod fold;
 mod key;
 mod owner;
 mod policy;
@@ -21,6 +22,7 @@ mod spec;
 mod state;
 mod types;
 
+pub use fold::fold_title;
 pub use key::{native_operation_key, vendor_operation_key};
 pub use owner::{Config, Event, Owner, Resolved};
 pub use policy::{decide, ApprovalMode, Call, Confirm, Descriptor, RiskLevel, TagPolicy, Verdict};

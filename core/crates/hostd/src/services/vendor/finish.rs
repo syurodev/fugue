@@ -45,7 +45,7 @@ impl Actor {
     pub(super) async fn vault_changed(&mut self) -> Result<(), Fault> {
         let waiting = self.state.kind == SessionState::Waiting && self.state.reason == Some(WaitingReason::VaultLocked);
         if self.unlocked() {
-            return if waiting { self.transition(FactKind::Unlocked, None).await } else { Ok(()) };
+            return if waiting { self.note_transition(FactKind::Unlocked, None).await } else { Ok(()) };
         }
         // A detached session takes nothing until it is resumed, so it has nothing to wait with.
         if waiting || self.state.kind == SessionState::Detached {
@@ -61,7 +61,7 @@ impl Actor {
         if self.state.kind == SessionState::Waiting {
             return Ok(());
         }
-        self.transition(FactKind::Wait, Some(WaitingReason::VaultLocked)).await
+        self.note_transition(FactKind::Wait, Some(WaitingReason::VaultLocked)).await
     }
 
     pub(super) async fn signal(&mut self, signal: Signal) -> Result<(), Fault> {
@@ -202,6 +202,8 @@ impl Actor {
             return Ok(());
         }
         let proved = tree_gone(&proof);
+        // The host's own stop is no activity of a session it cut no turn of.
+        self.quiet = reason == CloseReason::HostStop && self.fugue_turn().is_none() && self.turns.is_empty();
         // A turn the stop of the host cuts off may not have finished, which the banner of the
         // session then says. A close the user asked for tells them nothing.
         let (outcome, fact) = match proved && reason != CloseReason::HostStop {

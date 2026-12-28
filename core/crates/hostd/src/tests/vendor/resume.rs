@@ -198,6 +198,13 @@ async fn left_running(data: &Data, session: &str) {
 }
 
 #[cfg(target_os = "linux")]
+async fn last_activity(data: &Data, session: &str) -> String {
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let records = VendorStore::new(Arc::clone(&data.store), data.vault.clone(), clock, Arc::new(OsRandom), Config::default()).unwrap();
+    records.snapshot(session).await.unwrap().updated_at
+}
+
+#[cfg(target_os = "linux")]
 async fn running_statuses(host: &Host, session: &str) -> Vec<String> {
     let items = host.transcripts.records().transcript(session, 0, 100).await.unwrap();
     items.into_iter().filter(|item| item.kind != "notice").map(|item| item.metadata.status).collect()
@@ -215,7 +222,15 @@ async fn a_start_settles_what_a_confirmed_gone_process_left_running() {
     for session in ["s-gone", "s-leader", "s-unknown"] {
         left_running(&data, session).await;
     }
+    let mut before = Vec::new();
+    for session in ["s-gone", "s-leader", "s-unknown"] {
+        before.push((session, last_activity(&data, session).await));
+    }
     let host = Host::over(data, Arc::default()).await;
+    // What the start found and wrote is no activity of a session.
+    for (session, at) in before {
+        assert_eq!(host.transcripts.records().snapshot(session).await.unwrap().updated_at, at, "{session}");
+    }
     assert_eq!(running_statuses(&host, "s-gone").await, ["unknown", "unknown"]);
     for doubted in ["s-leader", "s-unknown"] {
         assert_eq!(running_statuses(&host, doubted).await, ["running", "running"], "{doubted}");
