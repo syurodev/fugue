@@ -231,6 +231,33 @@ fn without_the_summary_of_no_boundary(want: &mut Value) {
     want["summary"]["notices"] = json!(want["summary"]["notices"].as_i64().unwrap() - 1);
 }
 
+/// The CLI reports the success of a compaction before its boundary, and the Go host forgot the open row at that report:
+/// the boundary then made a second one. Here the open row becomes the compacted one.
+fn with_one_row_for_the_compaction(want: &mut Value) {
+    let steps = want["steps"].as_array_mut().unwrap();
+    let find = |id: &str| steps.iter().position(|step| step["op"] == "record" && step["item"]["id"] == id).unwrap();
+    let (running, second) = (find("notice-uuid-0028"), find("notice-uuid-0040"));
+    let (before, mut row) = (steps[running]["item"].clone(), steps[second]["item"].clone());
+    let one = |item: &mut Value| {
+        item["id"] = before["id"].clone();
+        item["raw"] = before["raw"].clone();
+    };
+    one(&mut row);
+    // One revision more than the Go row had: the report of the boundary is now an update itself.
+    let later = |item: &mut Value| item["revision"] = json!(item["revision"].as_i64().unwrap() + 1);
+    later(&mut row);
+    steps[second] = json!({"line": steps[second]["line"], "op": "update", "before": before, "after": row});
+    for step in &mut steps[second + 1..] {
+        for side in ["before", "after"] {
+            if step[side]["id"] == "notice-uuid-0040" {
+                one(&mut step[side]);
+                later(&mut step[side]);
+            }
+        }
+    }
+    want["summary"]["notices"] = json!(want["summary"]["notices"].as_i64().unwrap() - 1);
+}
+
 #[test]
 fn recorded_sessions_replay_to_the_go_goldens() {
     let mut names: Vec<String> = std::fs::read_dir(testdata("golden"))
@@ -246,6 +273,9 @@ fn recorded_sessions_replay_to_the_go_goldens() {
         let mut got = replay(name);
         if name.ends_with("session3-reconstructed") {
             without_the_summary_of_no_boundary(&mut want);
+        }
+        if name.ends_with("session1-compact") {
+            with_one_row_for_the_compaction(&mut want);
         }
         canonical("", &mut want);
         canonical("", &mut got);

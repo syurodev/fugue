@@ -57,11 +57,13 @@ impl VendorSessions {
             let info = reads.snapshot(&id)?;
             let title = reads.session_title(&info);
             let outcome = start::stopped(&info.state).then(|| reads.last_turn_outcome(&info.id));
-            Ok((info, title, outcome))
+            let compactable = (info.state == "ready").then(|| reads.compactable(&info.id).ok()).flatten();
+            Ok((info, title, outcome, compactable))
         };
-        let (info, title, outcome) = self.transcripts.records().reading(read).await.map_err(|err| public(&err))?;
+        let (info, title, outcome, compactable) = self.transcripts.records().reading(read).await.map_err(|err| public(&err))?;
         let mut view = self.dressed(&info, title).await;
         view.last_turn_unknown = outcome.is_some_and(|outcome| outcome.is_ok_and(|outcome| outcome == "unknown"));
+        view.compactable = compactable;
         Ok(view)
     }
 }

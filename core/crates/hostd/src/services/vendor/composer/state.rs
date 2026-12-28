@@ -200,7 +200,7 @@ impl VendorSessions {
             .into();
         }
         self.session_effort(&mut out, &view, &capability).await;
-        let compaction = self.compaction(&view).await;
+        let compaction = self.compaction(&view);
         out.compaction =
             compaction.map(|reason| pb::ComposerCompaction { disabled_reason: reason.to_owned(), ..Default::default() }).into();
         Ok(out)

@@ -38,6 +38,8 @@ pub(super) enum Command {
         input: Input,
         sent: Sent,
         claim: Claim,
+        /// The context panel's Compact: refused while anything runs.
+        compaction: bool,
         reply: Reply,
     },
     /// Records the user's answer to a request of the vendor.
@@ -94,6 +96,8 @@ pub(super) enum Signal {
 pub(super) struct Gate {
     /// The turn of Fugue's that is running.
     pub(super) turn: Option<String>,
+    /// The actor holds a turn open, one of the vendor's own included.
+    pub(super) open_turns: bool,
     /// A message is being prepared or handed to the vendor.
     pub(super) sending: bool,
     /// The user stopped the message before its turn was known.

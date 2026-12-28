@@ -84,7 +84,15 @@ fn read_limit(redactor: &dyn Redactor, body: &Obj<'_>) -> Read<Vec<Window>> {
 }
 
 impl Normalizer {
-    pub(super) fn result(&mut self, frame: &Frame<'_>) -> Observation {
+    /// A result, which also closes the compaction row its turn left open, before that is forgotten.
+    pub(super) fn turn_result(&mut self, frame: &Frame<'_>) -> Observation {
+        let closed = self.unbounded_compaction();
+        let mut observation = self.result(frame);
+        observation.updates.extend(closed);
+        observation
+    }
+
+    fn result(&mut self, frame: &Frame<'_>) -> Observation {
         self.streams.end_turn();
         self.subagents.clear_events();
         let turn = self.current_turn();

@@ -3,9 +3,10 @@
 
 use fugue_platform::errcode::Code;
 use fugue_transcript::{AssistantMessageContent, AssistantMessageMetadata, Content, Item, Kind, Metadata, NoticeContent, NoticeMetadata};
-use fugue_vendor_contract::{Observation, SlashCommand};
+use fugue_vendor_contract::{Attachment, Observation, SlashCommand};
 
 use super::composer::Check;
+use super::live::Command;
 use super::*;
 
 async fn offer(host: &Host, session: &str) -> Option<String> {
@@ -124,5 +125,99 @@ async fn only_the_command_alone_is_a_compaction() {
     let refused = host.service.compact_command("c-1", message).await.unwrap_err();
     assert_eq!(refused.code, Code::InvalidArgument);
     assert_eq!(host.vendor.sent(), ["hello"]);
+    host.stop().await;
+}
+
+fn said(session: &str, turn: &str, id: &str, model_id: &str, task_id: &str) -> Observation {
+    let content = Content::AssistantMessage(AssistantMessageContent { text: "answer".to_owned() });
+    let metadata = AssistantMessageMetadata { model_id: model_id.to_owned(), task_id: task_id.to_owned(), cut_off: false };
+    item(session, turn, id, Kind::AssistantMessage, Metadata::AssistantMessage(metadata), content)
+}
+
+const OWN: &str = "vendor-0197a3b0-0000-7000-8000-000000000001";
+
+/// A ready session in which the vendor has begun a turn of its own.
+async fn in_a_vendor_turn() -> (Host, String) {
+    let (host, session) = answered().await;
+    host.vendor.emit(said(&session, OWN, "own", "claude-x", ""));
+    host.until(&session, |event| event.metadata.item_id == "own").await;
+    assert_eq!(host.state(&session).await, "ready");
+    (host, session)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_of_the_vendors_own_holds_compact_back_until_it_ends() {
+    let (host, session) = in_a_vendor_turn().await;
+    assert_eq!(offer(&host, &session).await.as_deref(), Some("Wait for the turn to finish."));
+    assert_eq!(press(&host, "c-1", &session).await.unwrap_err().code, Code::VendorSessionState);
+    assert_eq!(host.vendor.sent(), ["hello"]);
+    end(&host, &session, OWN).await;
+    assert_eq!(offer(&host, &session).await.as_deref(), Some(""));
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_compaction_the_vendor_runs_itself_holds_compact_back_in_any_state() {
+    let (host, session) = answered().await;
+    let activity = fugue_vendor_contract::Activity { name: "compacting".to_owned(), ..Default::default() };
+    host.vendor.emit(Observation { activity: Some(activity), ..said(&session, "turn-1", "mid", "claude-x", "") });
+    host.until(&session, |event| event.metadata.item_id == "mid").await;
+    assert_eq!(host.state(&session).await, "ready");
+    assert_eq!(offer(&host, &session).await.as_deref(), Some("A compaction is running."));
+    assert_eq!(press(&host, "c-1", &session).await.unwrap_err().code, Code::VendorSessionState);
+    assert_eq!(host.vendor.sent(), ["hello"]);
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_actor_refuses_a_compact_that_meets_an_open_turn() {
+    let (host, session) = in_a_vendor_turn().await;
+    let message = ops::Message { session_id: session.clone(), text: "/compact".to_owned(), attachments: Vec::new() };
+    let ops::Prepared { input, sent, claim, .. } = ops::prepare("send", "c-1", message).unwrap();
+    let live = host.service.live(&session).unwrap();
+    let asked = live.call(|reply| Command::Send { input, sent, claim, compaction: true, reply }).await.unwrap();
+    assert_eq!(asked.unwrap_err().code, Code::VendorSessionState);
+    assert_eq!(host.vendor.sent(), ["hello"]);
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refusal_of_the_cli_and_a_subagents_work_are_nothing_to_compact_and_a_reset_is_an_end() {
+    let host = Host::start().await;
+    lists_compact(&host);
+    let session = host.session().await;
+    host.send("send-1", &session, "/compact").await.unwrap();
+    host.vendor.emit(said(&session, "turn-1", "refusal", "<synthetic>", ""));
+    host.vendor.emit(said(&session, "turn-1", "nested", "claude-x", "task-1"));
+    end(&host, &session, "turn-1").await;
+    assert_eq!(offer(&host, &session).await.as_deref(), Some("There is nothing to compact yet."));
+    host.send("send-2", &session, "hello").await.unwrap();
+    host.vendor.emit(said(&session, "turn-2", "real", "claude-x", ""));
+    end(&host, &session, "turn-2").await;
+    assert_eq!(offer(&host, &session).await.as_deref(), Some(""));
+    host.send("send-3", &session, "/clear").await.unwrap();
+    let metadata = NoticeMetadata { level: "info".to_owned(), code: "conversation_reset".to_owned(), ..Default::default() };
+    let content = Content::Notice(NoticeContent { text: "Conversation reset".to_owned(), ..Default::default() });
+    host.vendor.emit(item(&session, "turn-3", "reset", Kind::Notice, Metadata::Notice(metadata), content));
+    end(&host, &session, "turn-3").await;
+    assert_eq!(offer(&host, &session).await.as_deref(), Some("There is nothing to compact yet."));
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_compaction_takes_no_attachment() {
+    let (host, session) = answered().await;
+    let file = Attachment { name: "a.txt".to_owned(), media_type: "text/plain".to_owned(), data: std::sync::Arc::new(b"x".to_vec()) };
+    let message = ops::Message { session_id: session.clone(), text: "/compact".to_owned(), attachments: vec![file] };
+    assert_eq!(host.service.compact_command("c-1", message).await.unwrap_err().code, Code::InvalidArgument);
+    assert_eq!(host.vendor.sent(), ["hello"]);
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_locked_vault_is_the_reason_it_cannot_be_pressed() {
+    let (host, session) = answered().await;
+    host.data.vault.lock();
+    assert_eq!(offer(&host, &session).await.as_deref(), Some("The vault is locked. Unlock it to continue."));
     host.stop().await;
 }

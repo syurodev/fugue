@@ -216,7 +216,7 @@ impl VendorSessions {
         let outcome = match self.live(session) {
             Some(live) => {
                 let asked = claim.clone();
-                match live.call(|reply| Command::Send { input, sent, claim, reply }).await {
+                match live.call(|reply| Command::Send { input, sent, claim, compaction, reply }).await {
                     Some(sent) => sent,
                     // The actor ended without an answer, also in the middle of the delivery: the
                     // claim says whether the vendor may have the message.

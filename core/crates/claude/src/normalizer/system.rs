@@ -91,7 +91,10 @@ impl Normalizer {
         let Ok((status, mode)) = read else { return self.unsupported(&frame.env, "system/status") };
         let permission_mode = normalize_mode(cut(self.redactor.as_ref(), &mode, MAX_ID_BYTES));
         let reports_only = status.is_empty() && !permission_mode.is_empty() && body.get("compact_result").is_none();
-        let observation = if reports_only { Observation::default() } else { self.turn_status(frame, status) };
+        // Read before the blank status forgets the open notice.
+        let ended = body.str("compact_result").map(|result| self.compaction_result(&result)).unwrap_or_default();
+        let mut observation = if reports_only { Observation::default() } else { self.turn_status(frame, status) };
+        observation.updates.extend(ended);
         Observation { permission_mode, ..observation }
     }
 

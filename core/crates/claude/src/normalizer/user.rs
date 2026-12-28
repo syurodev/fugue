@@ -284,23 +284,45 @@ impl Normalizer {
         let Ok(tokens) = read else { return self.unsupported(&frame.env, "system/compact_boundary") };
         self.summary_due = true;
         let headline = if tokens > 0 { format!("{COMPACTED} ({tokens} tokens before)") } else { COMPACTED.to_owned() };
-        if self.status.as_ref().is_some_and(|(_, status)| status == "compacting") {
-            if let Some((mut item, _)) = self.status.take() {
-                let update = revise(&mut item, |next| {
-                    next.metadata = Some(Metadata::Notice(notice_metadata(INFO, "compacted")));
-                    next.content = Some(notice_text(headline));
-                });
-                self.compacted = Some(item);
-                return updates(vec![update]);
-            }
+        // The compaction that reported its success, else the one still running.
+        let running = self.status.as_ref().is_some_and(|(_, status)| status == "compacting");
+        let open =
+            self.compacted.take_if(|item| unbounded(item)).or_else(|| running.then(|| self.status.take()).flatten().map(|(item, _)| item));
+        if let Some(mut item) = open {
+            let update = revise(&mut item, |next| {
+                next.metadata = Some(Metadata::Notice(notice_metadata(INFO, "compacted")));
+                next.content = Some(notice_text(headline));
+            });
+            self.compacted = Some(item);
+            return updates(vec![update]);
         }
         let item = self.notice(&frame.env, INFO, "compacted", NoticeContent { text: headline, ..Default::default() });
         self.compacted = Some(item.clone());
         records(vec![item])
     }
 
-    /// A compacting notice the stream never finished must not run forever.
-    pub(super) fn abandoned_compaction(&mut self) -> Vec<Update> {
+    /// The CLI says how a compaction ended before it sends the boundary: a success keeps the row for that one.
+    pub(super) fn compaction_result(&mut self, result: &str) -> Vec<Update> {
+        if result.is_empty() || !self.status.as_ref().is_some_and(|(_, status)| status == "compacting") {
+            return Vec::new();
+        }
+        if result != "success" {
+            return self.failed_compaction();
+        }
+        self.compacted = self.status.take().map(|(item, _)| item);
+        Vec::new()
+    }
+
+    /// A compaction that succeeded and got no boundary is finished all the same.
+    pub(super) fn unbounded_compaction(&mut self) -> Vec<Update> {
+        let Some(item) = self.compacted.as_mut().filter(|item| unbounded(item)) else { return Vec::new() };
+        vec![revise(item, |next| {
+            next.metadata = Some(Metadata::Notice(notice_metadata(INFO, "compacted")));
+            next.content = Some(notice_text(COMPACTED));
+        })]
+    }
+
+    fn failed_compaction(&mut self) -> Vec<Update> {
         match self.status.take() {
             Some((mut item, status)) if status == "compacting" => vec![revise(&mut item, |next| {
                 next.metadata = Some(Metadata::Notice(notice_metadata(WARNING, "compact_failed")));
@@ -308,6 +330,13 @@ impl Normalizer {
             })],
             _ => Vec::new(),
         }
+    }
+
+    /// A compacting notice the stream never finished must not run forever.
+    pub(super) fn abandoned_compaction(&mut self) -> Vec<Update> {
+        let mut updates = self.unbounded_compaction();
+        updates.extend(self.failed_compaction());
+        updates
     }
 
     /// The CLI's own summary becomes the body of this turn's compacted notice, or of the one that waits for a turn.
@@ -340,6 +369,11 @@ impl Normalizer {
         }
         self.system_notice(env, INFO, "local_command_output", text)
     }
+}
+
+/// A row that still reads as running: its success was reported and its boundary has not come.
+fn unbounded(item: &Item) -> bool {
+    matches!(&item.metadata, Some(Metadata::Notice(metadata)) if metadata.code == "status")
 }
 
 fn notice_metadata(level: &str, code: &str) -> NoticeMetadata {

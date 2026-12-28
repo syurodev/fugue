@@ -7,6 +7,7 @@ use std::sync::Arc;
 use fugue_platform::errcode::Code;
 use fugue_vendor_contract::composer::{bare_command_name, is_stopped_state};
 
+use super::actor::Actor;
 use super::failure::Failed;
 use super::ops::Message;
 use super::view::View;
@@ -25,7 +26,7 @@ const NOT_OFFERED: &str = "Compact is not available for this session now.";
 impl VendorSessions {
     /// `None`: not offered (no live process, or its vendor lists no `compact` command). Else the reason it cannot be
     /// pressed now, empty when it can. What cannot be read is not compacted.
-    pub(super) async fn compaction(&self, view: &View) -> Option<&'static str> {
+    pub(super) fn compaction(&self, view: &View) -> Option<&'static str> {
         let live = self.live(&view.session_id)?;
         let listed = live.session.slash_commands().iter().any(|c| bare_command_name(&c.name) == COMMAND);
         if !listed || is_stopped_state(&view.state) {
@@ -34,23 +35,27 @@ impl VendorSessions {
         if !self.unlocked() {
             return Some(LOCKED);
         }
+        // The vendor compacts on its own too, and takes turns of its own in a session that reads as ready.
+        if view.activity == "compacting" {
+            return Some(COMPACTING);
+        }
         match view.state.as_str() {
+            "ready" if live.gate().open_turns => return Some(TURN_RUNS),
             "ready" => {}
-            "running" | "awaiting_approval" if view.activity == "compacting" => return Some(COMPACTING),
             "running" | "awaiting_approval" => return Some(TURN_RUNS),
             _ => return Some(NOT_READY),
         }
-        Some(match self.transcripts.records().compactable(&view.session_id).await {
-            Ok(true) => "",
-            Ok(false) => NOTHING,
-            Err(_) => UNREADABLE,
+        Some(match view.compactable {
+            Some(true) => "",
+            Some(false) => NOTHING,
+            None => UNREADABLE,
         })
     }
 
     /// Refuses a press whose offer is gone, with the host's sentence.
     pub(super) async fn still_compactable(&self, session: &str) -> Result<(), Failed> {
         let view = self.view(session).await?;
-        match self.compaction(&view).await {
+        match self.compaction(&view) {
             Some("") => Ok(()),
             why => Err(Failed::user(Code::VendorSessionState, why.unwrap_or(NOT_OFFERED))),
         }
@@ -62,5 +67,23 @@ impl VendorSessions {
             return Err(Failed::new(Code::InvalidArgument, "a compaction is the vendor's compact command alone"));
         }
         self.send_as(command_id, message, true).await
+    }
+}
+
+impl Actor {
+    /// Asked again where the message is handed over: a turn of the vendor's own, or its own compaction, may have
+    /// begun since the press was checked.
+    pub(super) fn compaction_refused(&self) -> Option<Failed> {
+        let why = match (self.activity.name == "compacting", self.turns.is_empty()) {
+            (true, _) => COMPACTING,
+            (false, false) => TURN_RUNS,
+            (false, true) => return None,
+        };
+        Some(Failed::user(Code::VendorSessionState, why))
+    }
+
+    /// Tells the callers that do not wait for the actor whether it holds an open turn.
+    pub(super) fn mark_open_turns(&self) {
+        self.live.gate().open_turns = !self.turns.is_empty();
     }
 }
