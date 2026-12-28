@@ -156,10 +156,12 @@ impl SessionStore {
                     crate::VaultPhase::Locked => {
                         self.tree_behind_lock = true;
                         self.panes.set_vault_locked(true, cx);
+                        self.live_drafts().iter().for_each(|d| d.update(cx, |c, cx| c.set_vault_locked(true, cx)));
                         self.approvals.update(cx, |a, cx| a.vault_locked(cx));
                     }
                     crate::VaultPhase::Unlocked => {
                         self.panes.set_vault_locked(false, cx);
+                        self.live_drafts().iter().for_each(|d| d.update(cx, |c, cx| c.set_vault_locked(false, cx)));
                         if std::mem::take(&mut self.tree_behind_lock) {
                             let reads = self.tree.signal(Signal::Trees);
                             self.reads(reads, cx);

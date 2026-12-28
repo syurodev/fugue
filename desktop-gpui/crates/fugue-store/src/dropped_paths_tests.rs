@@ -19,13 +19,18 @@ fn lines(sorted: &Sorted) -> Vec<String> {
     sorted.named.iter().flat_map(|n| n.text.lines().map(str::to_owned)).collect()
 }
 
+/// A path as it goes into the prompt: quoted when the temporary directory itself asks for it.
+fn as_written(path: std::path::PathBuf) -> String {
+    quoted(&path.display().to_string())
+}
+
 #[test]
 fn images_and_pdfs_are_attached_and_the_rest_is_named_in_order() {
     let scratch = Scratch::new();
     let mut picked = scratch.picked(&["page.html", "shot.PNG", "notes", "a.pdf", "b.svg", "big.log"]);
     picked.push(Picked::Image { format: ImageFormat::Png, bytes: vec![1] });
     let sorted = sort(picked);
-    let want: Vec<String> = ["page.html", "notes", "b.svg", "big.log"].iter().map(|n| scratch.0.join(n).display().to_string()).collect();
+    let want: Vec<String> = ["page.html", "notes", "b.svg", "big.log"].iter().map(|n| as_written(scratch.0.join(n))).collect();
     assert_eq!(lines(&sorted), want);
     assert_eq!(chip_names(&sorted), ["shot.PNG", "a.pdf", "clipboard"]);
     assert_eq!(sorted.refused, None);
@@ -38,7 +43,7 @@ fn a_folder_is_named_even_when_it_is_called_like_an_image() {
     std::fs::create_dir(&dir).unwrap();
     let sorted = sort(vec![Picked::Path(dir.clone())]);
     assert!(sorted.chips.is_empty());
-    assert_eq!(lines(&sorted), [dir.display().to_string()]);
+    assert_eq!(lines(&sorted), [as_written(dir)]);
 }
 
 #[test]
@@ -50,7 +55,7 @@ fn a_path_that_is_not_there_is_left_out_and_said() {
     std::os::unix::fs::symlink("nowhere", scratch.0.join("link")).unwrap();
     let sorted = sort(vec![Picked::Path(cut), Picked::Path(scratch.0.join("link"))]);
     // A link is a thing at its path, wherever it points.
-    assert_eq!(lines(&sorted), [scratch.0.join("link").display().to_string()]);
+    assert_eq!(lines(&sorted), [as_written(scratch.0.join("link"))]);
     assert!(sorted.refused.unwrap().starts_with("\"repo\" was not added: there is nothing at its path."));
 }
 
@@ -61,7 +66,7 @@ fn a_path_the_cli_could_read_as_a_mention_is_left_out() {
     {
         let scratch = Scratch::new();
         let sorted = sort(scratch.picked(&[bad, "ok.txt"]));
-        assert_eq!(lines(&sorted), [scratch.0.join("ok.txt").display().to_string()], "{bad}");
+        assert_eq!(lines(&sorted), [as_written(scratch.0.join("ok.txt"))], "{bad}");
         assert!(sorted.refused.unwrap().contains("the CLI could read the \"@\""), "{bad}");
     }
     let scratch = Scratch::new();
@@ -91,7 +96,7 @@ fn a_path_that_would_not_show_as_itself_is_refused_and_the_others_still_go() {
     let ok = scratch.file("ok.txt", b"x");
     for bad in ["/w/a\nb.txt", "/w/a\tb", "/w/a\u{202e}gpj.txt", "/w/a\u{200b}b", "/w/a\u{feff}", "/d\u{2066}/x.txt", "/w/a\u{200d}b"] {
         let sorted = sort(vec![Picked::Path(bad.into()), Picked::Path(ok.clone())]);
-        assert_eq!(lines(&sorted), [ok.display().to_string()], "{bad:?}");
+        assert_eq!(lines(&sorted), [as_written(ok.clone())], "{bad:?}");
         let why = sorted.refused.unwrap();
         assert!(why.contains("hidden or control characters") && !why.chars().any(hidden), "{why:?}");
     }

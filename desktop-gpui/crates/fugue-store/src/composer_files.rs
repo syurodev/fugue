@@ -17,7 +17,8 @@ use crate::composer_model::{ComposerState, Effect, Target};
 use crate::dropped_paths::{look, Looked, Named};
 
 const DIALOG_FAILED: &str = "The file dialog could not be opened.";
-pub(crate) const NOT_LOOKED: &str = "The files could not be looked at, so they were not added. Add them again.";
+pub(crate) const NOT_LOOKED: &str = "The files could not be looked at, so they were not added. Check that their drive answers.";
+pub(crate) const STILL_WAITING: &str = "Earlier files are still waiting on a drive that does not answer. Check the drive or restart Fugue.";
 /// How long a gesture's files may take to be looked at: a dead network mount never answers.
 pub(crate) const LOOK_DEADLINE: Duration = Duration::from_secs(10);
 /// The lookups that can be out at once. A hung one keeps a thread of the background pool until the system gives up,
@@ -125,37 +126,48 @@ impl ComposerStore {
         if picked.is_empty() {
             return Task::ready(Added::default());
         }
-        self.add_looked(key, async move { look(picked) }, cx)
+        // Bytes off the clipboard touch no file system: nothing of theirs can hang.
+        let by_path = picked.iter().any(|p| matches!(p, Picked::Path(_)));
+        self.add_looked(key, by_path, async move { look(picked) }, cx)
     }
 
-    /// `add_files_to` with the look at the file system given.
+    /// `add_files_to` with the look given; `by_path` when it goes to the file system.
     pub(crate) fn add_looked(
         &mut self,
         key: String,
+        by_path: bool,
         looking: impl Future<Output = Looked> + Send + 'static,
         cx: &mut Context<Self>,
     ) -> Task<Added> {
         let out = &cx.default_global::<Looking>().0;
-        let Some(slot) = (Arc::strong_count(out) <= MAX_LOOKING).then(|| out.clone()) else {
-            self.state.tray_mut(&key).say(NOT_LOOKED.to_owned());
+        let slot = (by_path && Arc::strong_count(out) <= MAX_LOOKING).then(|| out.clone());
+        if by_path && slot.is_none() {
+            self.state.tray_mut(&key).warn(STILL_WAITING);
             cx.notify();
             return Task::ready(Added::default());
-        };
+        }
         self.state.tray_mut(&key).prepare();
         cx.notify();
         // The slot is let go when the look ends, not when nobody waits for it any more.
-        let looking = cx.background_spawn(async move {
+        let mut looking = cx.background_spawn(async move {
             let _slot = slot;
             looking.await
         });
         let executor = cx.background_executor().clone();
         cx.spawn(async move |this, cx| {
-            let looked = looking.with_timeout(LOOK_DEADLINE, &executor).await;
-            let Looked { files, over, named, refused } =
-                looked.unwrap_or_else(|_| Looked { refused: Some(NOT_LOOKED.to_owned()), ..Looked::default() });
+            let looked = (&mut looking).with_timeout(LOOK_DEADLINE, &executor).await;
+            let given_up = looked.is_err();
+            if given_up {
+                // Not cancelled: a blocked call cannot be, and the look keeps its slot until it returns.
+                looking.detach();
+            }
+            let Looked { files, over, named, refused } = looked.unwrap_or_default();
             let chips = files.len();
             let kept = this.update(cx, |store, cx| {
                 let kept = store.state.offer(&key, files, over, refused);
+                if given_up && kept {
+                    store.state.tray_mut(&key).warn(NOT_LOOKED);
+                }
                 store.state.prune_files();
                 store.check_files(cx);
                 cx.notify();

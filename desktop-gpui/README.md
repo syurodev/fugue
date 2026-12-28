@@ -632,10 +632,11 @@ prompt's own limit holds, when it is sent. The rules are `fugue-store/src/droppe
   cut where another file or folder is goes in as that. Wayland reads the whole list.
 - Nothing can be sent while the files of a gesture are being looked at, off the UI thread, for 10 seconds at most: a
   dead mount never answers, and the composer then says so and throws a late answer away. A hung look keeps a background
-  thread until the system gives up, so at most 2 are out at once and a further gesture is refused with the same words.
+  thread until the system gives up, so at most 2 are out at once; a further gesture with a path is refused and says to
+  check the drive or restart. Image bytes off the clipboard touch no drive and are never refused.
 - Naming a file gives no access to it: the vendor may still ask before it reads outside the workspace.
 - When the answer of a drop or of the file dialog comes and its composer no longer shows that draft (switched, released,
-  vault locked), no path is added and the window says how many files to add again. Images and PDFs already being checked
+  vault locked), no path is added and the window says why, and how many items to add again. Images and PDFs already being checked
   stay with their draft while it has a tray; a dialog choice answered that late adds nothing.
 
 - The host decides what is accepted (`ComposerService.CheckAttachments`, from names and sizes); a file is read only

@@ -3,11 +3,12 @@
 
 use std::path::PathBuf;
 
-use fugue_store::{ComposerStore, ComposerTarget, Picked};
+use fugue_store::{ComposerStore, ComposerTarget, Picked, SessionStore, WindowState};
 use gpui::prelude::*;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use gpui_component::{Root, WindowExt as _};
 
+use super::not_added;
 use crate::composer::Composer;
 
 /// A page and an image in a directory removed at the end of the test.
@@ -40,11 +41,15 @@ impl Drop for Files {
 
 /// A composer on the new session of workspace `w1`.
 fn composer(cx: &mut TestAppContext) -> (Entity<ComposerStore>, Entity<Composer>, &mut VisualTestContext) {
+    let store = cx.new(|_| ComposerStore::new(None));
+    view_of(store, cx)
+}
+
+fn view_of(store: Entity<ComposerStore>, cx: &mut TestAppContext) -> (Entity<ComposerStore>, Entity<Composer>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
         ui_kit::apply(gpui_component::ThemeMode::Dark, cx);
     });
-    let store = cx.new(|_| ComposerStore::new(None));
     let mut composer = None;
     let (_, cx) = cx.add_window_view(|window, cx| {
         let view = cx.new(|cx| Composer::new(store.clone(), None, window, cx));
@@ -79,7 +84,9 @@ fn paths_replace_the_selection_and_one_undo_takes_them_back(cx: &mut TestAppCont
         });
     });
     cx.run_until_parked();
-    assert_eq!(state(&composer, &store, cx), (format!("see {} now", files.page()), 1, 0));
+    let (text, chips, toasts) = state(&composer, &store, cx);
+    // The path is in quotes when the temporary directory has a space.
+    assert_eq!((text.replace('\'', ""), chips, toasts), (format!("see {} now", files.page()), 1, 0));
     cx.dispatch_action(gpui_component::input::Undo);
     cx.run_until_parked();
     assert_eq!(composer.read_with(cx, |c, cx| c.text(cx)), "see XX now");
@@ -119,4 +126,39 @@ fn a_choice_answered_after_the_view_was_released_adds_nothing(cx: &mut TestAppCo
     cx.update(|window, cx| composer.update(cx, |c, cx| c.chosen("draft:w1".into(), files.picked(), window, cx)));
     cx.run_until_parked();
     assert_eq!(state(&composer, &store, cx), (String::new(), 0, 1));
+}
+
+#[gpui::test]
+fn a_drop_answered_after_the_view_is_really_released_is_still_said(cx: &mut TestAppContext) {
+    let files = Files::new("dropped");
+    let (store, _, cx) = composer(cx);
+    // A view nothing else holds: it goes when the test lets go of it.
+    let view = cx.update(|window, cx| cx.new(|cx| Composer::new(store.clone(), None, window, cx)));
+    let weak = view.downgrade();
+    cx.update(|window, cx| view.update(cx, |c, cx| c.add_files(files.picked(), window, cx)));
+    cx.update(|_, _| drop(view));
+    cx.run_until_parked();
+    assert!(weak.upgrade().is_none());
+    assert_eq!(cx.update(|window, cx| window.notifications(cx).len()), 1);
+}
+
+#[gpui::test]
+fn a_new_session_composer_hears_of_a_vault_lock_and_adds_no_path(cx: &mut TestAppContext) {
+    let files = Files::new("locked");
+    let sessions = cx.new(|cx| SessionStore::demo(Vec::new(), "", cx));
+    let window_state = cx.new(|cx| WindowState::new("main", sessions.clone(), cx));
+    let draft = window_state.read_with(cx, |w, _| w.draft_composer().clone());
+    let (store, composer, cx) = view_of(draft, cx);
+    cx.update(|window, cx| composer.update(cx, |c, cx| c.add_files(files.picked(), window, cx)));
+    // Before the look at the files has run.
+    sessions.update(cx, |s, cx| s.report_vault("locked", cx));
+    cx.run_until_parked();
+    assert!(store.read_with(cx, |s, _| s.vault_locked()));
+    assert_eq!(state(&composer, &store, cx), (String::new(), 1, 1));
+}
+
+#[test]
+fn the_notice_names_its_reason_and_counts_folders_too() {
+    assert_eq!(not_added(1, false), "1 item was not added because the session changed. Add it again.");
+    assert_eq!(not_added(2, true), "2 items were not added because the vault was locked. Add them again.");
 }

@@ -5,13 +5,14 @@ use std::future::Future;
 use std::time::Duration;
 
 use fugue_hostlink::MAX_CHECK_FILES;
-use gpui::{AppContext as _, Entity, TestAppContext};
+use gpui::{AppContext as _, Entity, ImageFormat, TestAppContext};
+use tokio::sync::oneshot;
 
 use crate::attach_model::TOO_MANY;
 use crate::attach_read::tests::Scratch;
 use crate::attach_read::Picked;
 use crate::composer::ComposerStore;
-use crate::composer_files::{Added, LOOK_DEADLINE, NOT_LOOKED};
+use crate::composer_files::{Added, LOOK_DEADLINE, NOT_LOOKED, STILL_WAITING};
 use crate::composer_tests::open;
 use crate::dropped_paths::{look, Looked};
 
@@ -64,7 +65,7 @@ async fn a_mix_attaches_the_images_and_paths_do_not_count_against_the_limit(cx: 
 async fn a_refused_path_is_said_and_the_rest_goes_on(cx: &mut TestAppContext) {
     let (scratch, store) = (Scratch::new(), store(cx));
     let named = add(&store, scratch.picked(&["a @b.txt", "ok.txt"]), cx).await.named.unwrap();
-    assert_eq!(named.text, scratch.0.join("ok.txt").display().to_string());
+    assert!(named.count == 1 && named.text.contains(&scratch.0.join("ok.txt").display().to_string()));
     let (files, notice) = tray(&store, cx);
     assert!(files == 0 && notice.unwrap().starts_with("\"a @b.txt\" was not added"));
 }
@@ -82,9 +83,10 @@ fn slow(picked: Vec<Picked>, seconds: u64, cx: &TestAppContext) -> impl Future<O
 async fn a_look_that_hangs_is_given_up_and_its_late_answer_thrown_away(cx: &mut TestAppContext) {
     let (scratch, store) = (Scratch::new(), store(cx));
     let looking = slow(scratch.picked(&["a.png", "b.txt"]), 60, cx);
-    let added = store.update(cx, |s, cx| s.add_looked("s1".into(), looking, cx));
+    let added = store.update(cx, |s, cx| s.add_looked("s1".into(), true, looking, cx));
     cx.executor().advance_clock(LOOK_DEADLINE - Duration::from_secs(1));
     store.read_with(cx, |s, _| assert!(s.state.files_block().is_some()));
+    store.update(cx, |s, _| s.state.tray_mut("s1").say("Something else.".to_owned()));
     cx.executor().advance_clock(Duration::from_secs(2));
     store.read_with(cx, |s, _| assert_eq!(s.state.files_block(), None));
     assert_eq!(tray(&store, cx), (0, Some(NOT_LOOKED.to_owned())));
@@ -94,21 +96,35 @@ async fn a_look_that_hangs_is_given_up_and_its_late_answer_thrown_away(cx: &mut 
 }
 
 #[gpui::test]
-async fn no_more_lookups_are_started_while_the_earlier_ones_are_out(cx: &mut TestAppContext) {
+async fn a_hung_look_keeps_its_slot_past_the_deadline(cx: &mut TestAppContext) {
     let (scratch, store) = (Scratch::new(), store(cx));
-    let out: Vec<_> = (0..2)
+    let drives: Vec<_> = (0..2)
         .map(|n| {
-            let looking = slow(scratch.picked(&["a.txt"]), 5, cx);
-            store.update(cx, |s, cx| s.add_looked(format!("other{n}"), looking, cx))
+            let (answer, drive) = oneshot::channel::<()>();
+            let looking = async move {
+                drive.await.ok();
+                Looked::default()
+            };
+            store.update(cx, |s, cx| s.add_looked(format!("other{n}"), true, looking, cx)).detach();
+            answer
         })
         .collect();
+    cx.run_until_parked();
+    cx.executor().advance_clock(LOOK_DEADLINE + Duration::from_secs(1));
+    store.update(cx, |s, _| s.state.tray_mut("s1").say("Something else.".to_owned()));
     let refused = store.update(cx, |s, cx| s.add_files_to("s1".into(), scratch.picked(&["b.txt"]), cx));
     assert_eq!(refused.await, Added::default());
-    assert_eq!(tray(&store, cx), (0, Some(NOT_LOOKED.to_owned())));
-    cx.executor().advance_clock(Duration::from_secs(6));
-    for added in out {
-        assert!(added.await.named.is_some());
+    assert_eq!(tray(&store, cx), (0, Some(STILL_WAITING.to_owned())));
+
+    // Clipboard bytes go to no drive.
+    let pasted = vec![Picked::Image { format: ImageFormat::Png, bytes: vec![1] }];
+    add(&store, pasted, cx).await;
+    assert_eq!(tray(&store, cx), (1, None));
+
+    for answer in drives {
+        answer.send(()).unwrap();
     }
+    cx.run_until_parked();
     assert!(add(&store, scratch.picked(&["c.txt"]), cx).await.named.is_some());
 }
 

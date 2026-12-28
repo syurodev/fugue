@@ -2,11 +2,11 @@
 //! else goes into the prompt, at the cursor, as one edit that one undo takes back. An answer that comes when the
 //! composer no longer shows the draft it was meant for adds nothing there, and the window says so.
 
-use gpui::{App, Context, EntityInputHandler as _, Window};
+use gpui::{App, Context, Entity, EntityInputHandler as _, Window};
 use gpui_component::notification::Notification;
 use gpui_component::WindowExt as _;
 
-use fugue_store::{spaced_paths, Added, Picked};
+use fugue_store::{spaced_paths, Added, ComposerStore, Picked};
 
 use crate::composer::Composer;
 
@@ -21,14 +21,15 @@ impl Composer {
 
     /// The "+" menu's file dialog. The choice goes to the draft it was opened for.
     pub(crate) fn pick_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let chosen = self.store.update(cx, |store, cx| store.pick_files(cx));
+        let store = self.store.clone();
+        let chosen = store.update(cx, |store, cx| store.pick_files(cx));
         cx.spawn_in(window, async move |this, cx| {
             let Some((key, paths)) = chosen.await else { return };
             let count = paths.len();
             let picked = paths.into_iter().map(Picked::Path).collect();
             // A view that is gone cannot take them; a window that is gone has nobody to tell.
             if this.update_in(cx, |this, window, cx| this.chosen(key, picked, window, cx)).is_err() {
-                cx.update(|window, cx| say_not_added(count, window, cx)).ok();
+                cx.update(|window, cx| say_not_added(count, &store, window, cx)).ok();
             }
         })
         .detach();
@@ -39,7 +40,7 @@ impl Composer {
         if self.shows(&key, cx) {
             self.add_to(key, picked, window, cx);
         } else {
-            say_not_added(picked.len(), window, cx);
+            say_not_added(picked.len(), &self.store, window, cx);
         }
     }
 
@@ -48,7 +49,8 @@ impl Composer {
     }
 
     fn add_to(&mut self, key: String, picked: Vec<Picked>, window: &mut Window, cx: &mut Context<Self>) {
-        let added = self.store.update(cx, |store, cx| store.add_files_to(key.clone(), picked, cx));
+        let store = self.store.clone();
+        let added = store.update(cx, |store, cx| store.add_files_to(key.clone(), picked, cx));
         cx.spawn_in(window, async move |this, cx| {
             let Added { named, mut lost } = added.await;
             if let Some(named) = named {
@@ -64,7 +66,7 @@ impl Composer {
                 }
             }
             if lost > 0 {
-                cx.update(|window, cx| say_not_added(lost, window, cx)).ok();
+                cx.update(|window, cx| say_not_added(lost, &store, window, cx)).ok();
             }
         })
         .detach();
@@ -87,13 +89,18 @@ impl Composer {
     }
 }
 
-/// Tells the window that asked that `count` files did not reach the draft they were meant for.
-fn say_not_added(count: usize, window: &mut Window, cx: &mut App) {
-    let said = match count {
-        1 => "1 file was not added because the session changed. Add it again.".to_owned(),
-        n => format!("{n} files were not added because the session changed. Add them again."),
-    };
+/// Tells the window that asked that `count` files or folders did not reach the draft of `store` they were meant for.
+fn say_not_added(count: usize, store: &Entity<ComposerStore>, window: &mut Window, cx: &mut App) {
+    let said = not_added(count, store.read(cx).vault_locked());
     window.push_notification(Notification::warning(said), cx);
+}
+
+fn not_added(count: usize, locked: bool) -> String {
+    let why = if locked { "the vault was locked" } else { "the session changed" };
+    match count {
+        1 => format!("1 item was not added because {why}. Add it again."),
+        n => format!("{n} items were not added because {why}. Add them again."),
+    }
 }
 
 #[cfg(test)]
