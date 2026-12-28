@@ -29,6 +29,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "fugue/appstate/v1/appstate.proto",
         "fugue/interaction/v1/interaction.proto",
         "fugue/workitems/v1/workitems.proto",
+        "fugue/pulls/v1/pulls.proto",
         "fugue/database/v1/database.proto",
         "fugue/database/v1/query.proto",
         "fugue/ssh/v1/ssh.proto",

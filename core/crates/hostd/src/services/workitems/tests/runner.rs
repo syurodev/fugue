@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use super::{listed, refresh, Rig, WAIT};
 use crate::services::served::until;
-use crate::services::workitems::gh::{Failed, Gh, Limits};
+use crate::services::workitems::gh::{Failed, Gh, Limits, ALWAYS};
 use crate::services::workitems::pr::Reader;
 
 fn limits(wait: Duration, hard: Duration) -> Limits {
@@ -184,7 +184,7 @@ async fn a_gh_that_ignores_a_gentle_stop_is_killed_by_the_close() {
         rig.answers("deaf", "");
         let gh = Arc::new(rig.gh(limits(Duration::from_secs(1), Duration::from_secs(hard))));
         let (asking, root) = (Arc::clone(&gh), rig.repo.clone());
-        let asked = tokio::spawn(async move { asking.signed_in(&root).await });
+        let asked = tokio::spawn(async move { asking.signed_in(&root, ALWAYS).await });
         let child = rig.child().await;
         if stopping {
             until("the gentle stop did not begin", || rig.repo.join(".fake-gh/asked").exists()).await;

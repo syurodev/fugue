@@ -86,7 +86,7 @@ pub(crate) use ports::{AnswerGate, Asking, Decided, RequestRelay, TurnSnapshots}
 #[cfg(test)]
 pub(crate) use ports::{NoSnapshots, RefuseAll};
 pub(crate) use rpc::routes;
-pub(crate) use tree::PendingRequests;
+pub(crate) use tree::{pull_state_wire, PendingRequests};
 pub(crate) use view::go_json;
 
 use activity::Activities;
@@ -251,6 +251,11 @@ impl VendorSessions {
         if tokio::time::timeout(limit, all).await.is_err() {
             self.log(LogLevel::Warn, "some vendor sessions did not stop in time");
         }
+    }
+
+    /// Tells the clients that the pull requests of `session` changed (FUG-685).
+    pub(crate) fn pulls_changed(&self, session: &str) {
+        self.activity.pulls_changed(session);
     }
 
     /// Whether `pid` belongs to a vendor's process tree, from the spawn on, as far as the host can

@@ -18,6 +18,7 @@ const PROTOS: &[&str] = &[
     "fugue/workspace/v1/workspace.proto",
     "fugue/tasks/v1/tasks.proto",
     "fugue/workitems/v1/workitems.proto",
+    "fugue/pulls/v1/pulls.proto",
     "fugue/memory/v1/memory.proto",
     "fugue/uiactions/v1/uiactions.proto",
     "fugue/lang/v1/lang.proto",

@@ -3,15 +3,17 @@
 //! and what the host said about each; a click and a chevron are handed back through the callbacks.
 //! Mirrors `TreeRow` and `rowParts` in `desktop/src/renderer/frame/SessionTree.tsx`.
 
+use crate::pull_face;
 use fugue_store::{Row, RowKind, RowState, TreeRow, VendorKind};
 use gpui::prelude::*;
-use gpui::{div, AnyElement, AnyView, App, ClickEvent, FontWeight, MouseButton, MouseDownEvent, SharedString, Window};
-use gpui_component::tooltip::Tooltip;
+use gpui::{div, AnyElement, App, ClickEvent, FontWeight, MouseButton, MouseDownEvent, SharedString, Window};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::px;
 use ui_kit::{lucide, pill, state_dot, Chevron, Press, Tokens, ICON_SM, RADIUS_ROW, ROW_H, TEXT_BODY, TEXT_CAPTION, TEXT_SM};
 
+/// The pointer entered (`true`) or left a session's row.
+pub type OnHover = Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 /// A click on the row.
 pub type OnRow = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 /// A press on the chevron.
@@ -20,16 +22,12 @@ pub type OnChevron = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'stati
 /// How far each level of the tree steps in.
 const INDENT: f32 = 14.0;
 const CHEVRON: f32 = 12.0;
-/// A long branch name wraps inside its tooltip.
-const TOOLTIP_MAX_W: f32 = 320.0;
 
 /// How a row is shown: the selected session, and the row the keyboard stands on (ringed only while the list has focus).
 #[derive(Clone, Copy)]
 pub struct RowLook {
     pub selected: bool,
     pub cursor: bool,
-    /// No tooltip: a card hangs on this row, and the tooltip would come up over it.
-    pub quiet: bool,
     /// When the user last folded or unfolded the row.
     pub press: Option<Press>,
 }
@@ -138,7 +136,13 @@ fn vendor_mark(vendor: VendorKind, cx: &App) -> AnyElement {
     }
 }
 
-/// What trails a session row: the requests waiting for the user, else a failure.
+/// What trails a session row: the mark of its pull requests, then the requests waiting for the user or a failure.
+fn trail(key: &str, row: &TreeRow, cx: &App) -> Option<AnyElement> {
+    let (mark, chip) = (pull_face::mark(key, row.pull_count, row.pull_state, cx), chip(row, cx));
+    (mark.is_some() || chip.is_some()).then(|| h_flex().gap_1().items_center().children(mark).children(chip).into_any_element())
+}
+
+/// The requests waiting for the user, else a failure.
 fn chip(row: &TreeRow, cx: &App) -> Option<AnyElement> {
     let t = Tokens::of(cx);
     if row.pending_count > 0 {
@@ -190,20 +194,20 @@ fn parts(row: &Row, cx: &App) -> Parts {
                 lucide(Lucide::Users, ICON_SM, cx).into_any_element(),
                 session.title.clone().into(),
                 Some(status_line(&row.key, *combined, line, cx)),
-                chip(session, cx),
+                trail(&row.key, session, cx),
             )
         }
         RowKind::Member(session) => plain(
             vendor_mark(session.vendor, cx),
             member_name(session).to_owned().into(),
             Some(status_line(&row.key, session.state, member_line(session), cx)),
-            chip(session, cx),
+            trail(&row.key, session, cx),
         ),
         RowKind::Session(session) | RowKind::Closed(session) => plain(
             lucide(Lucide::Bot, ICON_SM, cx).into_any_element(),
             session.title.clone().into(),
             Some(status_line(&row.key, session.state, session.status_line.clone(), cx)),
-            chip(session, cx),
+            trail(&row.key, session, cx),
         ),
         RowKind::ClosedFold { count, .. } => Parts {
             icon: div().into_any_element(),
@@ -230,30 +234,11 @@ fn is_section(kind: &RowKind) -> bool {
     matches!(kind, RowKind::ClosedFold { .. } | RowKind::ShowMore { .. } | RowKind::Note(_))
 }
 
-fn row_tooltip(title: SharedString, place: Option<SharedString>, window: &mut Window, cx: &mut App) -> AnyView {
-    let Some(place) = place else { return Tooltip::new(title).build(window, cx) };
-    Tooltip::element(move |_, cx| {
-        let muted = Tokens::of(cx).fg_muted;
-        v_flex()
-            .max_w(px(TOOLTIP_MAX_W))
-            .child(div().child(title.clone()))
-            .child(div().text_size(px(TEXT_CAPTION)).text_color(muted).child(place.clone()))
-    })
-    .build(window, cx)
-}
-
 /// Draws one row. `look.cursor` rings the row only when the caller says the list has focus.
-pub fn row_element(row: &Row, look: RowLook, on_row: OnRow, on_chevron: OnChevron, cx: &App) -> AnyElement {
+pub fn row_element(row: &Row, look: RowLook, on_row: OnRow, on_chevron: OnChevron, on_hover: OnHover, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let (fg, muted, hover, wash, ring) = (t.fg, t.fg_muted, t.fill_soft, t.selected_wash, t.row_cursor());
     let Parts { icon, primary, secondary, trailing, emphasis } = parts(row, cx);
-    let tip = primary.clone();
-    let place = match &row.kind {
-        RowKind::Lead { session, .. } | RowKind::Member(session) | RowKind::Session(session) | RowKind::Closed(session) => {
-            place_line(session).map(SharedString::from)
-        }
-        _ => None,
-    };
     let section = is_section(&row.kind);
     // A row that cannot fold keeps the chevron's width, so its icon lines up with the icons of the rows that can.
     let spacer = (row.expanded.is_none() && !section).then(|| div().w(px(CHEVRON)).flex_shrink_0().into_any_element());
@@ -296,10 +281,8 @@ pub fn row_element(row: &Row, look: RowLook, on_row: OnRow, on_chevron: OnChevro
         .border_color(if look.cursor { ring } else { ring.opacity(0.0) })
         .cursor_pointer()
         .on_click(on_row)
-        // The full title, for a name the column cuts short, and where the session runs.
-        .when(titled && !look.quiet, |el| {
-            el.tooltip(move |window: &mut Window, cx: &mut App| row_tooltip(tip.clone(), place.clone(), window, cx))
-        })
+        // Its card says the full title, the pull requests and where it runs.
+        .when(titled, |el| el.on_hover(on_hover))
         .when(look.selected, |el| el.bg(wash))
         .when(!look.selected, |el| el.hover(|style| style.bg(hover)))
         .child(
@@ -327,7 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn the_tooltip_says_where_a_session_runs_only_with_a_branch() {
+    fn the_card_says_where_a_session_runs_only_with_a_branch() {
         let place = |branch: &str, folder: &str| {
             place_line(&TreeRow {
                 session_id: "s".into(),
@@ -343,6 +326,8 @@ mod tests {
                 role_name: String::new(),
                 branch: branch.into(),
                 worktree_folder: folder.into(),
+                pull_count: 0,
+                pull_state: Default::default(),
             })
         };
         assert_eq!(place("feat", "feat-1").as_deref(), Some("feat · feat-1"));

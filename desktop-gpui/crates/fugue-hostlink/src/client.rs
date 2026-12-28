@@ -7,9 +7,12 @@ use std::path::Path;
 
 use super::discovery;
 use super::error::LinkError;
-use super::methods::{Stream, Unary, HELLO_RPC, HOST_STATUS_RPC, LIST_SESSION_TREE_RPC, LIST_WORKSPACES_RPC, SUBSCRIBE_RPC};
+use super::methods::{
+    Stream, Unary, HELLO_RPC, HOST_STATUS_RPC, LIST_SESSION_PULLS_RPC, LIST_SESSION_TREE_RPC, LIST_WORKSPACES_RPC, SUBSCRIBE_RPC,
+};
 use super::pb::host::{ClientKind, EventCursor, HelloRequest, HostStatusRequest, HostStatusResponse, SubscribeRequest, SubscribeResponse};
 use super::pb::workspace::ListWorkspacesRequest;
+use super::pulls::{self, SessionPulls};
 use super::router::Cursor;
 use super::session_tree::{SessionTree, TreeRequest};
 use super::transport::{Link, ServerStream};
@@ -93,6 +96,11 @@ impl HostClient {
     /// One workspace's sidebar: the host groups, folds, pages and filters it (FUG-392).
     pub async fn session_tree(&self, request: TreeRequest) -> Result<SessionTree, LinkError> {
         Ok(self.unary(&LIST_SESSION_TREE_RPC, &request.into_pb()).await?.into())
+    }
+
+    /// The pull requests a session created (FUG-685). `refresh` has the host read what is old with `gh`.
+    pub async fn session_pulls(&self, session_id: String, refresh: bool) -> Result<SessionPulls, LinkError> {
+        Ok(self.unary(&LIST_SESSION_PULLS_RPC, &pulls::request(session_id, refresh)).await?.into())
     }
 
     /// The workspaces' names, which the sidebar groups sessions under.

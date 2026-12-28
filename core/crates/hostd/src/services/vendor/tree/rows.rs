@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use fugue_proto::generated::fugue::vendors::v1 as pb;
+use fugue_vendorstore::PullSummary;
 
 use super::super::view::View;
 
@@ -164,6 +165,24 @@ fn row(view: View, pending: u32, now: jiff::Timestamp) -> Row {
         ..Default::default()
     };
     Row { wire, status }
+}
+
+/// Puts on the row what stands for the pull requests its session created (FUG-685).
+pub(super) fn with_pulls(row: &mut Row, pulls: Option<&PullSummary>) {
+    let Some(pulls) = pulls else { return };
+    row.wire.pull_count = pulls.count;
+    row.wire.pull_state = pull_state_wire(&pulls.state).into();
+}
+
+/// The state of a pull request as the store names it, on the wire.
+pub(crate) fn pull_state_wire(state: &str) -> pb::SessionPullState {
+    match state {
+        "open" => pb::SessionPullState::SESSION_PULL_STATE_OPEN,
+        "draft" => pb::SessionPullState::SESSION_PULL_STATE_DRAFT,
+        "merged" => pb::SessionPullState::SESSION_PULL_STATE_MERGED,
+        "closed" => pb::SessionPullState::SESSION_PULL_STATE_CLOSED,
+        _ => pb::SessionPullState::SESSION_PULL_STATE_UNSPECIFIED,
+    }
 }
 
 /// The rows newest created first, the session id telling apart those of one moment, so a session

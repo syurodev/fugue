@@ -10,6 +10,7 @@ use super::model::Workspace;
 use super::pb::vendors::{
     ListSessionTreeRequest, ListSessionTreeResponse, SessionRow, SessionRowState, SessionTreeNode, SessionTreeNodeKind, Vendor,
 };
+use super::pulls::{PullState, SessionPulls};
 
 /// The host refuses a list longer than this, or a query longer than `MAX_QUERY_BYTES`.
 pub const MAX_IDS: usize = 256;
@@ -80,6 +81,9 @@ pub struct TreeRow {
     pub branch: String,
     /// The last folder of its linked worktree; empty in the main checkout.
     pub worktree_folder: String,
+    /// How many pull requests the session created, and the one state that stands for them (FUG-685).
+    pub pull_count: u32,
+    pub pull_state: PullState,
 }
 
 impl From<SessionRow> for TreeRow {
@@ -87,6 +91,8 @@ impl From<SessionRow> for TreeRow {
         Self {
             vendor: row.vendor().into(),
             state: row.row_state().into(),
+            pull_state: row.pull_state().into(),
+            pull_count: row.pull_count,
             session_id: row.session_id,
             title: row.title,
             model: row.model,
@@ -242,6 +248,11 @@ pub enum TreeUpdate {
         seq: u64,
         workspace_id: String,
         result: Result<Box<SessionTree>, RpcFailure>,
+    },
+    Pulls {
+        seq: u64,
+        session_id: String,
+        result: Result<Box<SessionPulls>, RpcFailure>,
     },
 }
 

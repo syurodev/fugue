@@ -2,14 +2,37 @@
 //!
 //! Callers: `gh`.
 
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use fugue_process::{LineReader, Options, OutputPipe, Process, ProcessHost, ReadError};
-use tokio::sync::{oneshot, OwnedMutexGuard};
+use tokio::sync::{oneshot, Mutex, OwnedMutexGuard};
 use tokio_util::sync::CancellationToken;
 
 use super::{Failed, OUTPUT_LIMIT};
+
+/// One `gh` at a time, in the order they asked.
+#[derive(Default)]
+pub(super) struct Turn {
+    /// Held by the one that runs.
+    pub(super) lock: Arc<Mutex<()>>,
+    /// How many wait for it.
+    #[cfg(test)]
+    pub(super) queued: AtomicUsize,
+}
+
+impl Turn {
+    pub(super) async fn take(&self) -> OwnedMutexGuard<()> {
+        #[cfg(test)]
+        self.queued.fetch_add(1, Ordering::SeqCst);
+        let turn = Arc::clone(&self.lock).lock_owned().await;
+        #[cfg(test)]
+        self.queued.fetch_sub(1, Ordering::SeqCst);
+        turn
+    }
+}
 
 /// What a `gh` that ended gave.
 pub(super) struct Ran {

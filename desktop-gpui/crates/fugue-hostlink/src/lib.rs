@@ -40,6 +40,7 @@ pub mod pb;
 mod preferences;
 mod preferences_link;
 mod probe;
+mod pulls;
 mod recovery;
 mod redacted;
 mod router;
@@ -112,6 +113,7 @@ pub use preferences::{
 };
 pub use preferences_link::{PreferencesCommand, PreferencesUpdate};
 pub use probe::{data_dir, Prober, ENV_DATA_DIR};
+pub use pulls::{PullRequest, PullState, SessionPulls};
 pub use recovery::Recovery;
 pub use rows::{FullText, ItemText, RowsCommand, RowsRequest, RowsUpdate, RowsWindow};
 pub use session_tree::{NodeKind, RowState, SessionTree, TreeNode, TreeRequest, TreeRow, TreeUpdate, VendorKind};

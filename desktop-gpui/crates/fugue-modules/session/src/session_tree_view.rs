@@ -14,11 +14,12 @@ use std::time::Duration;
 use fugue_store::{LinkState, Nav, Row, RowKind, SessionStore, TreeArrivals, WindowState, ENTER_MS, LOADING_NOTE};
 use gpui::prelude::*;
 use gpui::{
-    canvas, div, list, size, App, Bounds, ClickEvent, Context, Entity, FocusHandle, KeyDownEvent, ListAlignment, ListState, MouseDownEvent,
-    Pixels, SharedString, WeakEntity, Window,
+    div, list, size, App, Bounds, ClickEvent, Context, Entity, FocusHandle, KeyDownEvent, ListAlignment, ListState, MouseDownEvent, Pixels,
+    SharedString, Window,
 };
 use gpui_component::v_flex;
 
+use crate::pull_card::PullCard;
 use crate::team_card::TeamCard;
 use crate::tree_row::{row_element, RowLook};
 use gpui_component::Theme;
@@ -75,6 +76,9 @@ fn diff_row_keys(old: &[String], new: &[String]) -> ListSync {
     }
 }
 
+#[path = "session_tree_cards.rs"]
+mod cards;
+
 pub struct SessionTreeView {
     store: Entity<SessionStore>,
     /// The window this tree is in: the row it lights, its draft, and where an opened session goes.
@@ -85,6 +89,8 @@ pub struct SessionTreeView {
     /// Which rows arrived while the tree was on screen, and so fade in (FUG-574).
     arrivals: TreeArrivals,
     card: Entity<TeamCard>,
+    /// The card of a session's row, under the pointer or from Space (FUG-685).
+    pulls: Entity<PullCard>,
 }
 
 impl SessionTreeView {
@@ -107,6 +113,8 @@ impl SessionTreeView {
         .detach();
         let focus = cx.focus_handle();
         let card = cx.new(|cx| TeamCard::rows(store.clone(), window.clone(), focus.clone(), os_window, cx));
+        let key = window.read(cx).key();
+        let pulls = cx.new(|cx| PullCard::new(store.clone(), key, card.clone(), focus.clone(), os_window, cx));
         let mut view = Self {
             store,
             window,
@@ -115,6 +123,7 @@ impl SessionTreeView {
             row_keys: Vec::new(),
             arrivals: TreeArrivals::default(),
             card,
+            pulls,
         };
         view.sync_list(cx);
         view
@@ -151,11 +160,18 @@ impl SessionTreeView {
         })
     }
 
-    fn on_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+    fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         if keystroke.modifiers.modified() {
             return;
         }
+        if keystroke.key == "space" {
+            self.open_pull_card(window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        // Any other key of the tree takes a card the pointer opened down.
+        self.pulls.update(cx, |card, cx| card.close(window, cx));
         if keystroke.key == "enter" {
             let opened = self.store.update(cx, |store, cx| store.tree_activate_cursor(cx));
             if let Some(id) = opened {
@@ -203,26 +219,8 @@ impl SessionTreeView {
 
     /// Takes the card down, for a sidebar that is being hidden.
     pub fn dismiss_card(&mut self, cx: &mut Context<Self>) {
+        self.pulls.update(cx, |card, cx| card.dismiss(cx));
         self.card.update(cx, |card, cx| card.dismiss(cx));
-    }
-
-    /// Keeps the open card on its row: it runs after the list is laid out, so a scroll, a new row above or a resize
-    /// moves the card with the row, and a row that has left the list closes it.
-    fn follow_row(&self, store: WeakEntity<SessionStore>) -> impl IntoElement {
-        let (card, list) = (self.card.clone(), self.list.clone());
-        canvas(
-            move |_, window, cx| {
-                let Some((lead, was)) = card.read(cx).tracked().map(|(lead, was)| (lead.to_owned(), was)) else { return };
-                let rows = store.read_with(cx, |store, _| store.tree().rows()).unwrap_or_default();
-                let at = rows.iter().position(|row| lead_of(row) == Some(&lead)).and_then(|ix| row_bounds(&list, ix, rows.len()));
-                if at != Some(was) {
-                    let card = card.clone();
-                    window.defer(cx, move |_, cx| card.update(cx, |card, cx| card.place(at, cx)));
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
     }
 
     /// The tree's focus handle: the keyboard cursor is drawn while it holds the focus.
@@ -261,11 +259,10 @@ impl Render for SessionTreeView {
         };
 
         let unlisted = self.unlisted(cx);
-        // The row an open card hangs on shows no tooltip.
-        let carded = self.card.read(cx).tracked().map(|(lead, _)| lead.to_owned());
         let store_weak = self.store.downgrade();
         let follow = self.follow_row(store_weak.clone());
         let card_weak = self.card.downgrade();
+        let pulls_weak = self.pulls.downgrade();
         let list_state = self.list.clone();
         let window_weak = self.window.downgrade();
         let focus = self.focus.clone();
@@ -285,7 +282,6 @@ impl Render for SessionTreeView {
                     let look = RowLook {
                         selected: selected.as_deref().is_some_and(|s| row.session_id() == Some(s)),
                         cursor: focused && cursor_key.as_deref() == Some(row.key.as_str()),
-                        quiet: carded.is_some() && lead_of(row) == carded.as_deref(),
                         press: state.tree().pressed(&row.key),
                     };
                     let key = row.key.clone();
@@ -293,9 +289,13 @@ impl Render for SessionTreeView {
                     let row_window = window_weak.clone();
                     let row_focus = focus.clone();
                     let lead = lead_of(row).map(str::to_owned);
+                    let session = row.session_id().map(str::to_owned);
+                    let (pulls, hover_list, hover_count) = (pulls_weak.clone(), list_state.clone(), rows.len());
+                    let pressed = pulls_weak.clone();
                     let (card, list_state, count) = (card_weak.clone(), list_state.clone(), rows.len());
                     let on_row = Box::new(move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
                         window.focus(&row_focus, cx);
+                        pressed.update(cx, |card, cx| card.close(window, cx)).ok();
                         // Cmd (macOS) or Ctrl (elsewhere) opens the session beside the active slot.
                         let beside = event.modifiers().secondary(cx);
                         let key = key.clone();
@@ -316,7 +316,12 @@ impl Render for SessionTreeView {
                         let chevron_key = chevron_key.clone();
                         chevron_store.update(cx, |store, cx| store.tree_toggle(&chevron_key, cx)).ok();
                     });
-                    let el = row_element(row, look, on_row, on_chevron, cx);
+                    let on_hover = Box::new(move |over: &bool, window: &mut Window, cx: &mut App| {
+                        let Some(session) = &session else { return };
+                        let at = row_bounds(&hover_list, ix, hover_count);
+                        pulls.update(cx, |card, cx| card.hover_row(session, *over, at, window, cx)).ok();
+                    });
+                    let el = row_element(row, look, on_row, on_chevron, on_hover, cx);
                     let el = match &row.kind {
                         RowKind::Note(LOADING_NOTE) => delayed(SharedString::from(row.key.clone()), div().child(el)).into_any_element(),
                         _ => el,
@@ -349,7 +354,7 @@ impl Render for SessionTreeView {
             .id("sidebar-tree")
             .key_context("SessionTree")
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.on_key(event, cx)))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.on_key(event, window, cx)))
             .flex_1()
             .min_h_0()
             .map(|el| match unlisted {
@@ -357,7 +362,12 @@ impl Render for SessionTreeView {
                 None => el.child(list_el),
             })
             .child(follow);
-        v_flex().flex_1().min_h_0().child(tree).child(div().absolute().child(self.card.clone()))
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .child(tree)
+            .child(div().absolute().child(self.card.clone()))
+            .child(div().absolute().child(self.pulls.clone()))
     }
 }
 

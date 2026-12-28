@@ -7,6 +7,15 @@ if [ ! -d "$d" ]; then
   echo 'fatal: not a git repository' >&2
   exit 1
 fi
+# Once: the next call, or the next of a kind, waits until the test releases it. Claimed before the
+# call is noted, so that a test that saw the note knows which call holds.
+holds=
+for what in any "$1-$2"; do
+  if [ -f "$d/hold-$what" ]; then
+    /bin/rm "$d/hold-$what"
+    holds="$holds $what"
+  fi
+done
 echo "$*" >>"$d/calls"
 /usr/bin/env >"$d/env"
 if [ -f "$d/hang" ]; then
@@ -26,9 +35,18 @@ slow() {
     echo done >"$d/finished"
   fi
 }
+for what in $holds; do
+  waited=0
+  # Ends by itself after a minute, should the test be gone.
+  while [ ! -f "$d/release-$what" ] && [ "$waited" -lt 3000 ]; do
+    /bin/sleep 0.02
+    waited=$((waited + 1))
+  done
+done
 slow slow
 case "$1 $2" in
   "auth status")
+    if [ -f "$d/auth-killed" ]; then kill -KILL $$; fi
     if [ "$3" = --active ]; then
       if [ -f "$d/old-gh" ]; then echo 'unknown flag: --json' >&2; exit 1; fi
       if [ -f "$d/auth.json" ]; then /bin/cat "$d/auth.json"
@@ -51,6 +69,7 @@ case "$1 $2" in
         if [ "$fewer" = 100 ]; then fewer=; fi ;;
     esac
     answer="$d/$name.json"
+    case " $* " in *" --author=@me "*) if [ -f "$d/$name-mine.json" ]; then answer="$d/$name-mine.json"; fi ;; esac
     if [ -n "$fewer" ] && [ -f "$d/$name-$fewer.json" ]; then answer="$d/$name-$fewer.json"; fi
     if [ -f "$d/broken" ]; then echo 'ghp_leaked_in_stderr' >&2; exit 1; fi
     if [ -f "$d/endless" ]; then
@@ -59,5 +78,16 @@ case "$1 $2" in
     fi
     if [ -f "$answer" ]; then /bin/cat "$answer"; else echo '[]'; fi
     if [ -f "$d/killed" ]; then kill -KILL $$; fi ;;
+  "pr view")
+    slow slow-view
+    if [ -f "$d/broken" ]; then echo 'ghp_leaked_in_stderr' >&2; exit 1; fi
+    if [ -f "$d/no-repository" ]; then echo "GraphQL: Could not resolve to a Repository with the name 'acme/app'. (repository)" >&2; exit 1; fi
+    if [ -f "$d/view-$3.json" ]; then /bin/cat "$d/view-$3.json"
+    elif [ -f "$d/no-request-$3" ]; then echo "GraphQL: Could not resolve to a PullRequest with the number of $3. (repository.pullRequest)" >&2; exit 1
+    else echo 'HTTP 502' >&2; exit 1; fi ;;
+  "repo view")
+    if [ -f "$d/elsewhere" ]; then echo 'none of the git remotes configured for this repository point to a known GitHub host' >&2; exit 1; fi
+    if [ -f "$d/broken" ]; then exit 1; fi
+    echo '{"defaultBranchRef":{"name":"trunk"}}' ;;
   *) exit 2 ;;
 esac
