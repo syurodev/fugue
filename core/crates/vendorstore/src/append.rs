@@ -22,7 +22,7 @@ pub(crate) struct Sealed {
     pub(crate) raw: String,
 }
 
-pub(crate) const ADVANCE: &str = "UPDATE vendor_sessions SET last_sequence = last_sequence + 1, updated_at = ?
+pub(crate) const ADVANCE: &str = "UPDATE vendor_sessions SET last_sequence = last_sequence + 1, updated_at = COALESCE(?, updated_at)
      WHERE session_id = ? AND last_sequence = ? AND (state <> 'closed' OR ?)";
 pub(crate) const STORED_STATE: &str = "SELECT state FROM vendor_sessions WHERE session_id=?";
 pub(crate) const PURGE_BARRIER: &str = "SELECT EXISTS(SELECT 1 FROM vendor_purges WHERE session_id=?)";
@@ -34,7 +34,7 @@ pub(crate) fn apply(conn: &Connection, context: &Context, request: &Pending) -> 
     let now = context.now();
     let mut done = Appended { sequence: request.expected, items: Vec::new() };
     for event in &request.events {
-        advance(conn, session, done.sequence, &now, project::resumes(event))?;
+        advance(conn, session, done.sequence, (!event.quiet).then_some(now.as_str()), project::resumes(event))?;
         done.sequence += 1;
         write_rows(conn, context, session, done.sequence, event, &now)?;
         if let Some(item) = event.item.as_ref().filter(|_| request.rows) {
@@ -44,7 +44,7 @@ pub(crate) fn apply(conn: &Connection, context: &Context, request: &Pending) -> 
     Ok(done)
 }
 
-fn advance(conn: &Connection, session: &str, expected: i64, now: &str, reopens: bool) -> Result<(), Error> {
+fn advance(conn: &Connection, session: &str, expected: i64, now: Option<&str>, reopens: bool) -> Result<(), Error> {
     let changed = statement::execute(conn, ADVANCE, params![now, session, expected, reopens]).map_err(sql("advance the sequence"))?;
     if changed == 1 {
         return Ok(());

@@ -40,6 +40,7 @@ impl SessionStore {
             let command = match read {
                 Read::Workspaces => TreeCommand::Workspaces,
                 Read::Tree(request) => TreeCommand::Tree(request),
+                Read::Search(request) => TreeCommand::Search(request),
             };
             host.send(Command::SessionTree(command));
         }
@@ -78,6 +79,7 @@ impl SessionStore {
             Update::Link(state) => {
                 if matches!(state, LinkState::NotRunning | LinkState::Untrusted(_) | LinkState::VersionMismatch { .. }) {
                     self.tree.clear();
+                    self._first_wait = None;
                 }
                 let came_back = matches!(state, LinkState::Connected { .. }) && !matches!(self.link, LinkState::Connected { .. });
                 self.link = state;
@@ -94,13 +96,27 @@ impl SessionStore {
                         layout.update(cx, |l, cx| l.connected(cx));
                     }
                     self.workspace_config.update(cx, |w, cx| w.reconnected(cx));
-                    self.tree.reconnected();
+                    let reads = self.tree.reconnected();
+                    self.send_reads(reads);
                     self.pulls.reconnected();
                 }
             }
             Update::Tree(TreeUpdate::Pulls { seq, session_id, result }) => {
                 for command in self.pulls.answered(seq, &session_id, result.map(|p| *p)) {
                     self.send_tree(Some(command));
+                }
+                cx.notify();
+            }
+            Update::Tree(TreeUpdate::Search { seq, workspace_id, result }) => {
+                if self.tree.on_search(seq, &workspace_id, result.map(|t| *t)) {
+                    self._search_settle = Some(cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(SETTLE).await;
+                        this.update(cx, |store, _| {
+                            let reads = store.tree.search_settled();
+                            store.send_reads(reads);
+                        })
+                        .ok();
+                    }));
                 }
                 cx.notify();
             }
@@ -127,12 +143,15 @@ impl SessionStore {
                 let reads = match update {
                     TreeUpdate::Signal { workspaces, .. } => self.tree.signal(if workspaces { Signal::Workspaces } else { Signal::Trees }),
                     TreeUpdate::Workspaces { seq, result } => self.tree.on_workspaces(seq, result),
-                    TreeUpdate::Tree { seq, workspace_id, result } => self.tree.on_tree(seq, &workspace_id, result.map(|t| *t)),
-                    // Taken by the arm above.
-                    TreeUpdate::Pulls { .. } => Vec::new(),
+                    TreeUpdate::Tree { seq, workspace_id, asked, result } => {
+                        self.tree.answered(asked, seq, &workspace_id, result.map(|t| *t))
+                    }
+                    // Taken by the arms above.
+                    TreeUpdate::Pulls { .. } | TreeUpdate::Search { .. } => Vec::new(),
                 };
                 self.reads(reads, cx);
                 self.select_first_if_none(cx);
+                self.limit_first_wait(cx);
             }
             Update::Rows(update) => self.panes.rows(update, cx),
             Update::Subagents(update) => self.panes.subagents(update, cx),
@@ -157,7 +176,10 @@ impl SessionStore {
             }
             Update::FollowRefused(refused) => self.link_refused = Some(refused),
             Update::Approvals(update) => self.approvals.update(cx, |a, cx| a.apply(update, cx)),
-            Update::Preferences(update) => self.preferences.update(cx, |p, cx| p.apply(update, cx)),
+            Update::Preferences(update) => {
+                self.preferences.update(cx, |p, cx| p.apply(update, cx));
+                self.follow_sidebar_view(cx);
+            }
             // Each answer names its window's record; a window that is gone has nobody to take it.
             Update::Layout(update) => {
                 let (LayoutUpdate::Loaded { owner, .. } | LayoutUpdate::Saved { owner, .. }) = &update;
@@ -181,7 +203,7 @@ impl SessionStore {
                         self.panes.set_vault_locked(false, cx);
                         self.live_drafts().iter().for_each(|d| d.update(cx, |c, cx| c.set_vault_locked(false, cx)));
                         if std::mem::take(&mut self.tree_behind_lock) {
-                            let reads = self.tree.signal(Signal::Trees);
+                            let reads = self.tree.titles_back().unwrap_or_else(|| self.tree.signal(Signal::Trees));
                             self.reads(reads, cx);
                         }
                     }

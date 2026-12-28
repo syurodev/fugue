@@ -1,17 +1,21 @@
-//! One row of the sidebar tree (FUG-406): workspace header, team lead, member, lone session and "Show more". A closed
-//! session is drawn a little quieter than the others (FUG-690): its title muted and its mark faded, and its status
-//! line says "closed", so that it is not told by colour alone. Presentation only: the store decides which rows exist
+//! One row of the sidebar tree (FUG-406): workspace header, team lead, member, lone session and "Show more". A
+//! session with nothing going on (ready or closed, FUG-692) has no dot and no word for it: its second line is the age
+//! of its last activity. A session's icon stands in the column of the workspace's chevron and its title in that of the
+//! workspace's folder. Presentation only: the store decides which rows exist
 //! and what the host said about each; a click and a chevron are handed back through the callbacks.
 //! Mirrors `TreeRow` and `rowParts` in `desktop/src/renderer/frame/SessionTree.tsx`.
 
 use crate::pull_face;
 use fugue_store::{Row, RowKind, RowState, TreeRow, VendorKind};
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, ClickEvent, FontWeight, MouseButton, MouseDownEvent, SharedString, Window};
+use gpui::{div, AnyElement, App, ClickEvent, Div, FontWeight, MouseButton, MouseDownEvent, Role, SharedString, Window};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::px;
-use ui_kit::{lucide, pill, state_dot, Chevron, Press, Tokens, ICON_SM, RADIUS_ROW, ROW_H, TEXT_BODY, TEXT_CAPTION, TEXT_SM};
+use ui_kit::{
+    chevron_slot, lucide, pill, state_dot, Press, Tokens, ICON_SM, RADIUS_ROW, ROW_BUTTON, ROW_H, ROW_PAD, TEXT_BODY, TEXT_CAPTION,
+    TEXT_SM, TREE_STEP,
+};
 
 /// The pointer entered (`true`) or left a session's row.
 pub type OnHover = Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
@@ -19,12 +23,6 @@ pub type OnHover = Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 pub type OnRow = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 /// A press on the chevron.
 pub type OnChevron = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
-
-/// How far each level of the tree steps in.
-const INDENT: f32 = 14.0;
-const CHEVRON: f32 = 12.0;
-/// How much of its leading mark a closed session keeps.
-const QUIET_MARK: f32 = 0.5;
 
 /// How a row is shown: the selected session, and the row the keyboard stands on (ringed only while the list has focus).
 #[derive(Clone, Copy)]
@@ -44,13 +42,21 @@ pub(crate) fn member_name(session: &TreeRow) -> &str {
     }
 }
 
+/// The parts that say something, joined as a status line is.
+fn joined(parts: &[&str]) -> String {
+    parts.iter().copied().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ")
+}
+
 /// A member's second line: the host's status line and the model.
 pub(crate) fn member_line(session: &TreeRow) -> String {
-    if session.model.is_empty() {
-        session.status_line.clone()
-    } else {
-        format!("{} · {}", session.status_line, session.model)
-    }
+    joined(&[&session.status_line, &session.model])
+}
+
+/// A lead's second line: its role, its team's size and, while the team is at something, what.
+fn lead_line(session: &TreeRow, members: u32, combined: RowState) -> String {
+    let role = if session.role_name.is_empty() { "lead" } else { session.role_name.as_str() };
+    let state = if combined.idle() { "" } else { state_label(combined) };
+    joined(&[role, &members_label(members), state])
 }
 
 /// Where a session runs: its branch, and the folder of its linked worktree. `None` with no known branch.
@@ -106,16 +112,20 @@ fn dot(key: &str, state: RowState, cx: &App) -> AnyElement {
     state_dot(SharedString::from(format!("dot:{key}")), state as u8, color).into_any_element()
 }
 
+/// The second line of a row. It keeps its height with nothing to say, so that no row moves when a session starts or
+/// stops.
 fn status_line(key: &str, state: RowState, text: impl Into<SharedString>, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
+    let text: SharedString = text.into();
+    let text = if text.is_empty() { "\u{a0}".into() } else { text };
     h_flex()
         .gap_1()
         .items_center()
         .min_w_0()
         .text_size(px(TEXT_CAPTION))
         .text_color(t.fg_muted)
-        .child(dot(key, state, cx))
-        .child(div().truncate().child(text.into()))
+        .children((!state.idle()).then(|| dot(key, state, cx)))
+        .child(div().truncate().child(text))
         .into_any_element()
 }
 
@@ -157,7 +167,8 @@ fn chip(row: &TreeRow, cx: &App) -> Option<AnyElement> {
 
 /// The parts of a row: leading icon, the two lines, what trails.
 struct Parts {
-    icon: AnyElement,
+    /// `None` for a lead, whose chevron stands in the icon's place.
+    icon: Option<AnyElement>,
     primary: SharedString,
     secondary: Option<AnyElement>,
     trailing: Option<AnyElement>,
@@ -174,7 +185,7 @@ enum Emphasis {
 
 fn parts(row: &Row, cx: &App) -> Parts {
     let t = Tokens::of(cx);
-    let plain = |icon: AnyElement, primary: SharedString, secondary: Option<AnyElement>, trailing: Option<AnyElement>| Parts {
+    let plain = |icon: Option<AnyElement>, primary: SharedString, secondary: Option<AnyElement>, trailing: Option<AnyElement>| Parts {
         icon,
         primary,
         secondary,
@@ -183,41 +194,37 @@ fn parts(row: &Row, cx: &App) -> Parts {
     };
     match &row.kind {
         RowKind::Workspace { name, stale, .. } => Parts {
-            icon: lucide(Lucide::FolderGit2, ICON_SM, cx).into_any_element(),
+            icon: Some(lucide(Lucide::FolderGit2, ICON_SM, cx).into_any_element()),
             primary: name.clone().into(),
             secondary: None,
             // The last read failed: what is listed may be out of date.
             trailing: stale.then(|| div().text_size(px(TEXT_CAPTION)).text_color(t.fg_subtle).child("couldn't refresh").into_any_element()),
             emphasis: Emphasis::Workspace,
         },
-        RowKind::Lead { session, member_count, combined } => {
-            let role = if session.role_name.is_empty() { "lead" } else { session.role_name.as_str() };
-            let line = format!("{role} · {} · {}", members_label(*member_count), state_label(*combined));
-            plain(
-                lucide(Lucide::Users, ICON_SM, cx).into_any_element(),
-                session.title.clone().into(),
-                Some(status_line(&row.key, *combined, line, cx)),
-                trail(&row.key, session, cx),
-            )
-        }
+        RowKind::Lead { session, member_count, combined } => plain(
+            None,
+            session.title.clone().into(),
+            Some(status_line(&row.key, *combined, lead_line(session, *member_count, *combined), cx)),
+            trail(&row.key, session, cx),
+        ),
         RowKind::Member(session) => plain(
-            vendor_mark(session.vendor, cx),
+            Some(vendor_mark(session.vendor, cx)),
             member_name(session).to_owned().into(),
             Some(status_line(&row.key, session.state, member_line(session), cx)),
             trail(&row.key, session, cx),
         ),
         RowKind::Session(session) => plain(
-            lucide(Lucide::Bot, ICON_SM, cx).into_any_element(),
+            Some(lucide(Lucide::Bot, ICON_SM, cx).into_any_element()),
             session.title.clone().into(),
             Some(status_line(&row.key, session.state, session.status_line.clone(), cx)),
             trail(&row.key, session, cx),
         ),
         RowKind::Note(text) => {
-            Parts { icon: div().into_any_element(), primary: (*text).into(), secondary: None, trailing: None, emphasis: Emphasis::Note }
+            Parts { icon: Some(slot()), primary: (*text).into(), secondary: None, trailing: None, emphasis: Emphasis::Note }
         }
         RowKind::ShowMore { remaining, .. } => Parts {
             // As wide as a session's mark, so that the words stand under the titles.
-            icon: div().w(px(ICON_SM)).into_any_element(),
+            icon: Some(slot()),
             primary: format!("Show more · {remaining}").into(),
             secondary: None,
             trailing: None,
@@ -226,31 +233,51 @@ fn parts(row: &Row, cx: &App) -> Parts {
     }
 }
 
+/// An empty icon's place.
+fn slot() -> AnyElement {
+    div().w(px(ICON_SM)).into_any_element()
+}
+
+/// What a screen reader says of a row: a lead is said to be one, and whether its team is open.
+fn spoken(row: &Row) -> Option<String> {
+    let said = match &row.kind {
+        RowKind::Lead { session, member_count, combined } => {
+            let open = if row.expanded == Some(true) { "expanded" } else { "collapsed" };
+            format!("Team lead, {open}, {}, {}", session.title, lead_line(session, *member_count, *combined))
+        }
+        RowKind::Member(session) => format!("{}, {}", member_name(session), member_line(session)),
+        RowKind::Session(session) => format!("{}, {}", session.title, session.status_line),
+        _ => return None,
+    };
+    Some(said.trim_end_matches([',', ' ']).to_owned())
+}
+
 /// True for the rows that are not sessions: their one line is quiet (muted) and not a heading.
 fn is_section(kind: &RowKind) -> bool {
     matches!(kind, RowKind::ShowMore { .. } | RowKind::Note(_))
 }
 
-/// Whether the title is muted: a closed session's, unless it is the selected one.
-fn title_muted(kind: &RowKind, selected: bool) -> bool {
-    is_section(kind) || (kind.closed() && !selected)
-}
-
-/// Draws one row. `look.cursor` rings the row only when the caller says the list has focus.
-pub fn row_element(row: &Row, look: RowLook, on_row: OnRow, on_chevron: OnChevron, on_hover: OnHover, cx: &App) -> AnyElement {
+/// Draws one row. `look.cursor` rings the row only when the caller says the list has focus. `action` is a button
+/// over the end of the title and whether it shows; only then does the title give way to it.
+pub fn row_element(
+    row: &Row,
+    look: RowLook,
+    on_row: OnRow,
+    on_chevron: OnChevron,
+    on_hover: OnHover,
+    action: Option<(AnyElement, bool)>,
+    cx: &App,
+) -> AnyElement {
     let t = Tokens::of(cx);
     let (fg, muted, hover, wash, ring) = (t.fg, t.fg_muted, t.fill_soft, t.selected_wash, t.row_cursor());
     let Parts { icon, primary, secondary, trailing, emphasis } = parts(row, cx);
     let section = is_section(&row.kind);
-    // A row that cannot fold keeps the chevron's width, so its icon lines up with the icons of the rows that can.
-    let spacer =
-        (row.expanded.is_none() && !matches!(row.kind, RowKind::Note(_))).then(|| div().w(px(CHEVRON)).flex_shrink_0().into_any_element());
     let chevron = row.expanded.map(|open| {
         div()
             .id(SharedString::from(format!("chev-{}", row.key)))
             .flex_shrink_0()
             .cursor_pointer()
-            .child(Chevron::new(open, look.press, CHEVRON))
+            .child(chevron_slot(open, look.press))
             // A press here folds the row and stops there, so the row behind it does not also act.
             .on_mouse_down(MouseButton::Left, move |event, window, cx| {
                 cx.stop_propagation();
@@ -258,23 +285,26 @@ pub fn row_element(row: &Row, look: RowLook, on_row: OnRow, on_chevron: OnChevro
             })
             .into_any_element()
     });
+    // A lead with nobody under it has no chevron and keeps its place.
+    let icon = icon.or_else(|| chevron.is_none().then(slot)).map(|icon| div().flex_shrink_0().child(icon));
     let (title_size, weight, title_color) = match emphasis {
         Emphasis::Workspace => (TEXT_BODY, FontWeight::SEMIBOLD, fg),
         Emphasis::Plain if section => (TEXT_SM, FontWeight::NORMAL, muted),
         Emphasis::Plain => (TEXT_BODY, FontWeight::NORMAL, fg),
         Emphasis::Note => (TEXT_SM, FontWeight::NORMAL, t.fg_subtle),
     };
-    let title_color = if title_muted(&row.kind, look.selected) { muted } else { title_color };
-    let icon = div().flex_shrink_0().when(row.kind.closed(), |el| el.opacity(QUIET_MARK)).child(icon);
+    let said = spoken(row);
     let titled = matches!(row.kind, RowKind::Session(_) | RowKind::Lead { .. } | RowKind::Member(_));
     h_flex()
         .id(SharedString::from(row.key.clone()))
+        .when_some(said, |el, said| el.role(Role::TreeItem).aria_label(SharedString::from(said)))
         .w_full()
         // A list longer than its column scrolls; its rows never shrink to fit.
         .flex_shrink_0()
         .min_h(px(ROW_H))
-        .pl(px(8.0 + INDENT * row.depth as f32))
-        .pr(px(8.0))
+        // A workspace and its sessions start in one column; a member stands one step further in.
+        .pl(px(ROW_PAD + TREE_STEP * row.depth.saturating_sub(1) as f32))
+        .pr(px(ROW_PAD))
         .py_1()
         .gap_2()
         .items_center()
@@ -287,88 +317,35 @@ pub fn row_element(row: &Row, look: RowLook, on_row: OnRow, on_chevron: OnChevro
         .cursor_pointer()
         .on_click(on_row)
         // Its card says the full title, the pull requests and where it runs.
-        .when(titled, |el| el.on_hover(on_hover))
+        .when(titled || action.is_some(), |el| el.on_hover(on_hover))
         .when(look.selected, |el| el.bg(wash))
         .when(!look.selected, |el| el.hover(|style| style.bg(hover)))
-        .child(
-            h_flex().gap_2().items_center().flex_1().min_w_0().children(chevron).children(spacer).child(icon).child(
+        .child(with_action(
+            h_flex().gap_2().items_center().flex_1().min_w_0().children(chevron).children(icon).child(
                 v_flex()
                     .min_w_0()
                     .flex_1()
                     .child(div().truncate().text_size(px(title_size)).font_weight(weight).text_color(title_color).child(primary))
                     .children(secondary),
             ),
-        )
+            action,
+        ))
         .children(trailing.map(|el| div().flex_shrink_0().child(el)))
         .into_any_element()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_closed_session_is_quieter_until_it_is_selected() {
-        let session = |closed| {
-            RowKind::Session(TreeRow {
-                session_id: "s".into(),
-                title: "t".into(),
-                vendor: VendorKind::Claude,
-                model: String::new(),
-                state: RowState::Closed,
-                status_detail: String::new(),
-                pending_count: 0,
-                closed,
-                closed_by_error: false,
-                status_line: "closed · 2h".into(),
-                role_name: String::new(),
-                branch: String::new(),
-                worktree_folder: String::new(),
-                pull_count: 0,
-                pull_state: Default::default(),
-            })
-        };
-        assert!(title_muted(&session(true), false));
-        assert!(!title_muted(&session(true), true));
-        assert!(!title_muted(&session(false), false));
-    }
-
-    #[test]
-    fn a_team_count_is_singular_for_one() {
-        assert_eq!(members_label(1), "1 member");
-        assert_eq!(members_label(2), "2 members");
-        assert_eq!(members_label(0), "0 members");
-    }
-
-    #[test]
-    fn the_card_says_where_a_session_runs_only_with_a_branch() {
-        let place = |branch: &str, folder: &str| {
-            place_line(&TreeRow {
-                session_id: "s".into(),
-                title: "t".into(),
-                vendor: VendorKind::Claude,
-                model: String::new(),
-                state: RowState::Ready,
-                status_detail: String::new(),
-                pending_count: 0,
-                closed: false,
-                closed_by_error: false,
-                status_line: String::new(),
-                role_name: String::new(),
-                branch: branch.into(),
-                worktree_folder: folder.into(),
-                pull_count: 0,
-                pull_state: Default::default(),
-            })
-        };
-        assert_eq!(place("feat", "feat-1").as_deref(), Some("feat · feat-1"));
-        assert_eq!(place("main", "").as_deref(), Some("main"));
-        assert_eq!(place("", "detached-tree"), None);
-    }
-
-    #[test]
-    fn every_known_state_has_a_word_and_an_unknown_one_none() {
-        assert_eq!(state_label(RowState::NeedsApproval), "needs you");
-        assert_eq!(state_label(RowState::Unknown), "");
-    }
+/// The row's words, with the button over their end.
+fn with_action(words: Div, action: Option<(AnyElement, bool)>) -> AnyElement {
+    let Some((button, shown)) = action else { return words.into_any_element() };
+    h_flex()
+        .relative()
+        .flex_1()
+        .min_w_0()
+        .child(words.when(shown, |el| el.pr(px(ROW_BUTTON + ROW_PAD))))
+        .child(div().absolute().right_0().top_0().bottom_0().flex().items_center().child(button))
+        .into_any_element()
 }
+
+#[cfg(test)]
+#[path = "tree_row_tests.rs"]
+mod tests;

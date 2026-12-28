@@ -1,12 +1,15 @@
 //! `ListSessionTree`: one workspace's sidebar, with every status, title and status line decided
 //! here. The port of `session_tree.go`, `session_tree_rows.go` and `session_tree_build.go`, but
 //! the order and the grouping differ (FUG-685, FUG-690, `docs/ports.md`): the sessions stand
-//! directly under the workspace, newest created first, closed ones among them, and the older ones
-//! behind "Show more". No team is run here, so there are no leads and members.
+//! directly under the workspace, newest created first, closed ones among them, and the older idle
+//! ones behind "Show more". No team is run here, so there are no leads and members.
 
 mod build;
+mod order;
+mod reread;
 mod rows;
 
+pub(super) use reread::Rereads;
 pub(crate) use rows::pull_state_wire;
 
 use std::collections::HashMap;
@@ -35,7 +38,7 @@ pub(crate) trait PendingRequests: Send + Sync {
 
 impl VendorSessions {
     pub(in crate::services::vendor) async fn session_tree(
-        &self,
+        self: &Arc<Self>,
         requests: &dyn PendingRequests,
         request: pb::ListSessionTreeRequest,
     ) -> Result<pb::ListSessionTreeResponse, Failed> {
@@ -59,11 +62,19 @@ impl VendorSessions {
         let pulls = self.transcripts.records().pull_summaries().await.map_err(|err| public(&err))?;
         let mut rows = rows::rows(views, &counts, self.transcripts.now());
         rows.iter_mut().for_each(|row| rows::with_pulls(row, pulls.get(&row.wire.session_id)));
-        let tree = build::tree(rows, &request);
+        let tree = build::tree(rows, &request, self.transcripts.now());
+        let blocked = self.start_blocked(&request.workspace_id);
+        if let Some(said) = blocked {
+            self.read_again(request.workspace_id.clone(), said);
+        }
         Ok(pb::ListSessionTreeResponse {
             open: tree.open,
+            rows_above: tree.rows_above,
             remaining: tree.remaining,
             shown_floor: tree.shown_floor,
+            start_session_id: tree.start.0,
+            start_at_work: tree.start.1,
+            new_session_blocked: blocked.unwrap_or_default().to_owned(),
             sequence: u64::try_from(sequence).unwrap_or_default(),
             interaction_sequence,
             ..Default::default()

@@ -3,7 +3,8 @@
 //! `preferencesActions.ts`.
 //!
 //! The host keeps the document as opaque bytes: the versioned JSON envelope the Gio and Electron clients also
-//! write. This client edits only `theme_mode` and `ui_scale`, one per write. Every other key is written back
+//! write. This client edits only `theme_mode`, `ui_scale` and the sidebar's `sidebar_sort` and
+//! `sidebar_activity` (FUG-693), one choice per write. Every other key is written back
 //! exactly as it was read, so a client that knows more keys loses nothing. A document this client cannot be sure of
 //! (newer schema, unreadable, too large) is read-only: the write is refused here, before any call.
 
@@ -15,6 +16,7 @@ use super::error::LinkError;
 use super::methods::{GET_PREFERENCES_RPC, PUT_PREFERENCES_RPC};
 use super::pb::appstate as pb;
 use super::redacted::redacted_debug;
+use super::sidebar_view::{Recency, SessionOrder, SidebarView};
 
 /// The schema this client reads and writes. A document with a higher one is left alone.
 pub const SCHEMA_VERSION: u64 = 1;
@@ -47,6 +49,8 @@ impl std::fmt::Debug for pb::PutPreferencesRequest {
 const KEY_SCHEMA: &str = "schema_version";
 const KEY_THEME: &str = "theme_mode";
 const KEY_UI_SCALE: &str = "ui_scale";
+const KEY_SIDEBAR_SORT: &str = "sidebar_sort";
+const KEY_SIDEBAR_ACTIVITY: &str = "sidebar_activity";
 
 /// The text sizes Zoom In and Zoom Out step through. Electron's stored steps (`UI_SCALES`: 90, 100, 110, 125) are
 /// all here; the rest reach 200 percent.
@@ -77,6 +81,7 @@ pub fn zoom_out(scale: f32) -> f32 {
 pub enum PreferenceChange {
     Theme(ThemeMode),
     UiScale(f32),
+    SidebarView(SidebarView),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -121,6 +126,7 @@ pub struct Preferences {
     pub theme_mode: ThemeMode,
     /// Snapped to a supported step.
     pub ui_scale: f32,
+    pub sidebar_view: SidebarView,
     pub guard: Guard,
     /// Every key as read, so a write keeps the ones this client does not edit. Empty unless `Writable`.
     document: Map<String, Value>,
@@ -131,7 +137,14 @@ redacted_debug!(Preferences, "Preferences", revision, theme_mode, ui_scale, guar
 
 impl Preferences {
     pub fn decode(revision: u64, bytes: &[u8]) -> Self {
-        let with = |guard| Self { revision, theme_mode: ThemeMode::System, ui_scale: DEFAULT_UI_SCALE, guard, document: Map::new() };
+        let with = |guard| Self {
+            revision,
+            theme_mode: ThemeMode::System,
+            ui_scale: DEFAULT_UI_SCALE,
+            sidebar_view: SidebarView::default(),
+            guard,
+            document: Map::new(),
+        };
         if bytes.len() > MAX_PREFERENCES_BYTES {
             return with(Guard::Unreadable);
         }
@@ -153,7 +166,12 @@ impl Preferences {
         }
         let theme_mode = document.get(KEY_THEME).and_then(Value::as_str).and_then(ThemeMode::parse).unwrap_or_default();
         let ui_scale = document.get(KEY_UI_SCALE).and_then(Value::as_f64).map_or(DEFAULT_UI_SCALE, normalize_ui_scale);
-        Self { revision, theme_mode, ui_scale, guard: Guard::Writable, document }
+        let word = |key| document.get(key).and_then(Value::as_str);
+        let sidebar_view = SidebarView {
+            order: SessionOrder::from_stored(word(KEY_SIDEBAR_SORT)),
+            recency: Recency::from_stored(word(KEY_SIDEBAR_ACTIVITY)),
+        };
+        Self { revision, theme_mode, ui_scale, sidebar_view, guard: Guard::Writable, document }
     }
 
     /// The document to store for one edit: what was read with that key replaced and the schema stamped. Refused,
@@ -171,6 +189,10 @@ impl Preferences {
             // The step as two decimals: `1.1f32` widened to f64 would be stored as 1.100000023841858.
             PreferenceChange::UiScale(scale) => {
                 document.insert(KEY_UI_SCALE.into(), Value::from((f64::from(normalize_ui_scale(f64::from(scale))) * 100.0).round() / 100.0))
+            }
+            PreferenceChange::SidebarView(view) => {
+                document.insert(KEY_SIDEBAR_SORT.into(), Value::from(view.order.stored()));
+                document.insert(KEY_SIDEBAR_ACTIVITY.into(), Value::from(view.recency.stored()))
             }
         };
         let bytes = serde_json::to_vec(&document).map_err(|_| RpcFailure { code: CODE_UNREADABLE.into() })?;

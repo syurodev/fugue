@@ -118,21 +118,33 @@ impl AppFrame {
     /// The sidebar's New session: the draft is drawn in the active Session slot, or in a Session slot made beside
     /// the active one. A draft already open is focused, because there is one draft per window.
     pub(crate) fn new_session(&mut self, cx: &mut Context<Self>) {
+        self.new_session_in(None, cx);
+    }
+
+    /// `new_session`, in this workspace when a workspace's row asked (also for a draft that is open already).
+    pub(crate) fn new_session_in(&mut self, workspace: Option<&str>, cx: &mut Context<Self>) {
+        let open = |window: &mut fugue_store::WindowState, cx: &mut Context<fugue_store::WindowState>| match workspace {
+            Some(id) => window.open_draft_in(id.to_owned(), cx),
+            None => window.open_draft(cx),
+        };
         if self.gated(cx) {
             return;
         }
         if let Some(slot) = self.draft_slot.filter(|slot| self.grid.focus(*slot)) {
             self.focus_request = true;
             self.draft_slot = Some(slot);
+            if workspace.is_some() {
+                self.window_state.update(cx, open);
+            }
             self.grid_changed(cx);
             return;
         }
         // Ask the store first: with no workspace known there is no draft, and the grid is left as it is.
-        if !self.window_state.read(cx).can_open_draft(cx) {
+        if workspace.is_none() && !self.window_state.read(cx).can_open_draft(cx) {
             return;
         }
         let slot = self.grid.session_slot_for_draft();
-        if self.window_state.update(cx, |window, cx| window.open_draft(cx)) {
+        if self.window_state.update(cx, open) {
             self.draft_slot = Some(slot);
         }
         self.focus_request = true;

@@ -5,7 +5,7 @@ use fugue_store::{QuickEntry, QuickTarget, RowState};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::palette_commands::{listed, Availability, Facts};
-use crate::palette_match::{rank, Field, MAX_ROWS};
+use crate::palette_match::{rank, rank_keeping, Field, MAX_ROWS};
 
 /// The two faces of the one overlay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,7 +37,7 @@ pub(crate) struct Row {
     /// Why a greyed command cannot run now.
     pub(crate) off: Option<&'static str>,
     pub(crate) state: Option<RowState>,
-    /// The host's status line of a session ("ready · 2h").
+    /// The host's status line of a session: the age alone for an idle one.
     pub(crate) status: String,
 }
 
@@ -91,14 +91,15 @@ pub(crate) fn quick_listing(gated: bool, entries: impl FnOnce() -> Vec<QuickEntr
         return Listing { notice: Some(LOCKED_QUICK_OPEN_NOTICE), ..Listing::default() };
     }
     let all = entries();
-    let (hits, total) = rank(query, all.len(), |i| (all[i].title.as_str(), all[i].workspace.as_str()));
+    let texts = |i: usize| (all[i].title.as_str(), all[i].workspace.as_str());
+    let (hits, total) = rank_keeping(query, all.len(), texts, |i| all[i].found);
     let rows = hits
         .into_iter()
         .map(|hit| {
             let entry = &all[hit.index];
             let (pick, detail) = match &entry.target {
                 QuickTarget::Session(id) => (Pick::Session(id.clone()), entry.workspace.clone()),
-                QuickTarget::Workspace(id) => (Pick::Workspace(id.clone()), sessions_label(entry.sessions)),
+                QuickTarget::Workspace(id) => (Pick::Workspace(id.clone()), entry.sessions.map(sessions_label).unwrap_or_default()),
             };
             Row {
                 pick,

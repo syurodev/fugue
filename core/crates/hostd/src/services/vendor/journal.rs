@@ -24,6 +24,7 @@ impl Actor {
         }
         let notify = !event.state.is_empty() || event.kind == SESSION_CLOSED;
         let kind = event.kind.clone();
+        let event = Event { quiet: event.quiet || self.quiet, ..event };
         let records = self.host.transcripts.records();
         let at = records.append(&self.info.id, self.sequence, event).await.map_err(|err| Fault::write("append", &kind, &err))?;
         // Committed: a failed publish must not leave the stop record with a stale sequence.

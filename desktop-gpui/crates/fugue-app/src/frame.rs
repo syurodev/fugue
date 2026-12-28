@@ -11,8 +11,8 @@ use fugue_module_accounts::AccountsView;
 use fugue_module_session::{Arrival, Composer, InboxSlotView, SessionTreeView};
 use fugue_module_vault::{VaultGateView, VaultSlotView};
 use fugue_store::{
-    is_main_window, DropZone, GridModel, LayoutStore, Opened, SessionRowOpened, SessionStartedByDraft, SessionStore, SessionsGone, SlotId,
-    SlotKind, WindowState,
+    is_main_window, DropZone, GridModel, LayoutStore, NewSessionAsked, Opened, SessionRowOpened, SessionStartedByDraft, SessionStore,
+    SessionsGone, SlotId, SlotKind, WindowState,
 };
 use gpui::prelude::*;
 use gpui::{div, App, Context, Div, Entity, FocusHandle, IntoElement, Render, Subscription, Window};
@@ -145,6 +145,8 @@ impl AppFrame {
                 // A lock keeps nothing of a closed slot, whether or not the window is drawn again.
                 this.slot_motion = None;
                 this.switches.clear();
+                // No leave event comes for a sidebar the gate replaces: its holds end here.
+                this.tree.update(cx, |tree, cx| tree.dismiss_card(cx));
             }
             this.adopt_first_session(cx);
             this.try_restore(cx);
@@ -161,6 +163,7 @@ impl AppFrame {
             this.session_row_opened(&event.session_id, event.beside, cx);
         })
         .detach();
+        cx.subscribe(&window_state, |this, _, event: &NewSessionAsked, cx| this.new_session_in(Some(&event.workspace_id), cx)).detach();
         // A draft's first prompt started a session: its slot shows it, and the keyboard follows it into the composer.
         cx.subscribe(&window_state, |this, _, event: &SessionStartedByDraft, cx| this.draft_started(&event.session_id, event.accepted, cx))
             .detach();

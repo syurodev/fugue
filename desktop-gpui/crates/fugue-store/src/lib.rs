@@ -124,8 +124,10 @@ mod session_tree_model;
 mod session_tree_quick;
 mod session_tree_reach;
 mod session_tree_rows;
+mod session_tree_search;
 mod session_tree_shown;
 mod session_tree_team;
+mod session_tree_view_state;
 mod settings_errors;
 #[cfg(feature = "shots")]
 mod shots;
@@ -140,6 +142,7 @@ mod shots_subagents;
 #[cfg(feature = "shots")]
 mod shots_tasks;
 mod shown_union;
+mod sidebar_view_store;
 mod slot_payload;
 mod store;
 mod store_apply;
@@ -248,7 +251,7 @@ pub use shots_subagents::{subagents_fold_transcript, subagents_store_scene, Suba
 pub use shots_tasks::{tasks_transcript, TasksScene};
 pub use shown_union::WindowKey;
 pub use slot_payload::{FileSlot, FileTab, SlotPayload, SqlChoice, MAX_FILE_TABS};
-pub use store::{SessionRowOpened, SessionStartedByDraft, SessionStore, SessionsGone};
+pub use store::{NewSessionAsked, SessionRowOpened, SessionStartedByDraft, SessionStore, SessionsGone};
 pub use subagents_model::{SubagentsPhase, SubagentsRead, SubagentsState};
 pub use subagents_store::SubagentsStore;
 pub use task_controls::TaskControls;
@@ -286,8 +289,8 @@ pub use fugue_hostlink::MAX_FOLLOWED;
 pub use fugue_hostlink::{host_file_left, Recovery};
 pub use fugue_hostlink::{
     normalize_ui_scale, zoom_in, zoom_out, ConfigError, ConfigIssue, EffectiveConfig, EffectiveRow, PendingPolicy, PolicyChange,
-    Preferences, PreferencesGuard, RawToml, ThemeMode, Tier, WorkspaceDetail, WorkspaceSummary, DEFAULT_UI_SCALE, MAX_CONFIG_BYTES,
-    MAX_SAVE_BYTES, UI_SCALES,
+    Preferences, PreferencesGuard, RawToml, Recency, SessionOrder, SidebarView, ThemeMode, Tier, WorkspaceDetail, WorkspaceSummary,
+    DEFAULT_UI_SCALE, MAX_CONFIG_BYTES, MAX_SAVE_BYTES, UI_SCALES,
 };
 // The approvals' values: the host's card, drawn as it is (FUG-416).
 pub use fugue_hostlink::{

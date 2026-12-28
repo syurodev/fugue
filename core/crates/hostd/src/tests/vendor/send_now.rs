@@ -59,7 +59,7 @@ fn ended(turn: &str, outcome: &str, failure_code: &str) -> Observation {
     Observation { turn_end: Some(end), ..Default::default() }
 }
 
-fn end_of<'a>(turn: &'a str) -> impl Fn(&RecordedEvent) -> bool + 'a {
+pub(super) fn end_of<'a>(turn: &'a str) -> impl Fn(&RecordedEvent) -> bool + 'a {
     move |event| event.kind == "VendorTurnEnded" && event.metadata.turn_id == turn
 }
 
@@ -277,11 +277,14 @@ async fn the_composer_offers_it_only_while_a_turn_runs_and_is_read_again_when_th
     let none = (String::new(), String::new());
     host.send("send-1", &session, "hello").await.unwrap();
     assert_eq!(words().await, none);
-    let before = host.transcripts.records().snapshot(&session).await.unwrap().last_sequence;
+    let stored = host.transcripts.records().snapshot(&session).await.unwrap();
+    let before = stored.last_sequence;
     host.vendor.hurry.offered.store(true, Ordering::SeqCst);
     host.vendor.emit(Observation { init: Some(Init { send_now: true, ..Init::default() }), ..Observation::default() });
     // The change of state is what wakes the clients.
     host.until(&session, |event| event.sequence > before && event.kind == "VendorSessionStateChanged").await;
+    // To tell the readers of it is no activity.
+    assert_eq!(host.transcripts.records().snapshot(&session).await.unwrap().updated_at, stored.updated_at);
     let tip = "Claude stops what it is doing and takes your waiting messages now. A running command may be cut off.";
     assert_eq!(words().await, ("Send now".to_owned(), tip.to_owned()));
     host.vendor.emit(completed("turn-1"));

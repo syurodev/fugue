@@ -79,6 +79,10 @@ impl SessionWorkspaces for WorkspaceHost {
         .boxed()
     }
 
+    fn seen(&self, id: &str) -> Option<Arc<Workspace>> {
+        self.watch.seen(id)
+    }
+
     fn session_limits(self: Arc<Self>) -> BoxFuture<'static, Result<(i64, i64)>> {
         async move {
             let model = Arc::clone(&self.model);

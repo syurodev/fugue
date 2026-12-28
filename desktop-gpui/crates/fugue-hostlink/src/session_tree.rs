@@ -8,9 +8,10 @@
 use super::accounts::RpcFailure;
 use super::model::Workspace;
 use super::pb::vendors::{
-    ListSessionTreeRequest, ListSessionTreeResponse, SessionRow, SessionRowState, SessionTreeNode, SessionTreeNodeKind, Vendor,
+    ListSessionTreeRequest, ListSessionTreeResponse, SessionRow, SessionRowState, SessionSort, SessionTreeNode, SessionTreeNodeKind, Vendor,
 };
 use super::pulls::{PullState, SessionPulls};
+use super::sidebar_view::{Recency, SessionOrder, SidebarView};
 
 /// The host refuses a list longer than this, or a query longer than `MAX_QUERY_BYTES`.
 pub const MAX_IDS: usize = 256;
@@ -26,6 +27,19 @@ pub enum RowState {
     Failed,
     Closed,
     Unknown,
+}
+
+impl RowState {
+    /// A session that runs or asks for something now.
+    pub fn at_work(self) -> bool {
+        matches!(self, Self::Running | Self::NeedsApproval | Self::Waiting)
+    }
+
+    /// Nothing is going on: a ready, detached or closed session, which the user resumes the same way. Its row
+    /// shows no dot and no word for the state (FUG-692).
+    pub fn idle(self) -> bool {
+        matches!(self, Self::Ready | Self::Closed)
+    }
 }
 
 impl From<SessionRowState> for RowState {
@@ -74,7 +88,7 @@ pub struct TreeRow {
     pub pending_count: u32,
     pub closed: bool,
     pub closed_by_error: bool,
-    /// The second line: "ready · 2h", "needs you · 2 requests". The host reads its own clock for the age.
+    /// The second line: "2h" for an idle session, "needs you · 2 requests". The host reads its own clock for the age.
     pub status_line: String,
     pub role_name: String,
     /// The branch the session started on; empty when none is known.
@@ -165,10 +179,18 @@ impl TreeNode {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SessionTree {
     pub open: Vec<TreeNode>,
-    /// The older sessions behind "Show more".
+    /// How many of `open`, from the start, stand above "Show more"; the rest are older ones listed below it.
+    pub rows_above: u32,
+    /// The sessions behind "Show more".
     pub remaining: u32,
+    /// Why no session can start in this workspace, in the host's words; empty when one can.
+    pub new_session_blocked: String,
     /// How far down the list reaches, to send back (FUG-690); empty while filtering.
     pub shown_floor: String,
+    /// The session to open the app on in this workspace, the same under every view, and whether it is at work; empty
+    /// while filtering, with none, or from a host that does not say.
+    pub start_session_id: String,
+    pub start_at_work: bool,
     /// The `vendor-sessions` and `interaction` topic sequences the tree was read after.
     pub sequence: u64,
     pub interaction_sequence: u64,
@@ -176,10 +198,20 @@ pub struct SessionTree {
 
 impl From<ListSessionTreeResponse> for SessionTree {
     fn from(r: ListSessionTreeResponse) -> Self {
+        // The boundary counts the nodes kept: one this client does not know is not above "Show more" either.
+        let mut open = r.open;
+        let below = open.split_off(open.len().min(r.rows_above as usize));
+        let mut open = TreeNode::from_pb(open);
+        let rows_above = u32::try_from(open.len()).unwrap_or(u32::MAX);
+        open.extend(TreeNode::from_pb(below));
         Self {
-            open: TreeNode::from_pb(r.open),
+            open,
+            rows_above,
             remaining: r.remaining,
+            new_session_blocked: r.new_session_blocked,
             shown_floor: r.shown_floor,
+            start_session_id: r.start_session_id,
+            start_at_work: r.start_at_work,
             sequence: r.sequence,
             interaction_sequence: r.interaction_sequence,
         }
@@ -194,9 +226,14 @@ pub struct TreeRequest {
     pub query: String,
     pub filtering: bool,
     pub pinned: Vec<String>,
-    /// At least this many sessions; zero is one page.
+    /// "Show more": this many hidden sessions past the floor join the list; zero otherwise.
     pub shown_rows: u32,
     pub shown_floor: String,
+    /// The order and the activity filter (FUG-693), and where the person's day started, for "Today".
+    pub view: SidebarView,
+    pub day_start_ms: i64,
+    /// Which filter and view this was asked under. It stays here: the answer says it back.
+    pub asked: u64,
 }
 
 impl TreeRequest {
@@ -215,10 +252,19 @@ impl TreeRequest {
             ids.drain(..excess);
             ids
         };
+        let sort = match self.view.order {
+            SessionOrder::Created => SessionSort::Unspecified,
+            SessionOrder::Activity => SessionSort::Activity,
+            SessionOrder::Name => SessionSort::Name,
+        };
+        let today = self.view.recency == Recency::Today;
         ListSessionTreeRequest {
             workspace_id: self.workspace_id,
             query,
             filtering: self.filtering,
+            sort: sort as i32,
+            active_within_days: self.view.recency.days(),
+            active_since_unix_ms: if today { self.day_start_ms } else { 0 },
             pinned_session_ids: newest(self.pinned),
             shown_rows: self.shown_rows,
             shown_floor: self.shown_floor,
@@ -243,6 +289,14 @@ pub enum TreeUpdate {
         result: Result<Vec<Workspace>, RpcFailure>,
     },
     Tree {
+        /// `TreeRequest::asked` of the read.
+        asked: u64,
+        seq: u64,
+        workspace_id: String,
+        result: Result<Box<SessionTree>, RpcFailure>,
+    },
+    /// A read of Quick Open's search: it is not the sidebar's tree.
+    Search {
         seq: u64,
         workspace_id: String,
         result: Result<Box<SessionTree>, RpcFailure>,
@@ -268,6 +322,19 @@ mod tests {
     }
 
     #[test]
+    fn a_request_says_the_view_and_names_the_day_only_for_today() {
+        let asked = |order, recency| {
+            let view = SidebarView { order, recency };
+            let pb = TreeRequest { view, day_start_ms: 42, ..Default::default() }.into_pb();
+            (pb.sort, pb.active_within_days, pb.active_since_unix_ms)
+        };
+        assert_eq!(asked(SessionOrder::Created, Recency::All), (0, 0, 0));
+        assert_eq!(asked(SessionOrder::Activity, Recency::Today), (SessionSort::Activity as i32, 0, 42));
+        assert_eq!(asked(SessionOrder::Name, Recency::Week), (SessionSort::Name as i32, 7, 0));
+        assert_eq!(asked(SessionOrder::Created, Recency::Month), (0, 30, 0));
+    }
+
+    #[test]
     fn a_node_of_an_unknown_kind_is_skipped_and_its_state_is_the_hosts() {
         let known = SessionTreeNode {
             key: "l:a".into(),
@@ -276,10 +343,12 @@ mod tests {
             ..Default::default()
         };
         let unknown = SessionTreeNode { key: "x".into(), kind: 99, ..Default::default() };
-        let tree: SessionTree = ListSessionTreeResponse { open: vec![unknown, known], remaining: 3, ..Default::default() }.into();
-        assert_eq!(tree.open.len(), 1);
+        let below = SessionTreeNode { key: "l:b".into(), ..known.clone() };
+        let tree: SessionTree =
+            ListSessionTreeResponse { open: vec![unknown, known, below], rows_above: 2, remaining: 3, ..Default::default() }.into();
+        assert_eq!(tree.open.len(), 2);
         assert_eq!((tree.open[0].kind, tree.open[0].combined), (NodeKind::Lead, Some(RowState::Running)));
-        assert_eq!(tree.remaining, 3);
+        assert_eq!((tree.rows_above, tree.remaining), (1, 3));
     }
 
     fn pb_node(key: &str, kind: SessionTreeNodeKind, children: Vec<SessionTreeNode>) -> SessionTreeNode {

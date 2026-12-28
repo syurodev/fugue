@@ -353,8 +353,10 @@ message SessionRow {
   bool closed = 9;
   bool closed_by_error = 10;
   SessionRowState row_state = 11;
-  // status_line is the row's second line: "ready · 2h", "needs you · 2 requests",
-  // "closed · 3d". The age is read against the host's clock when the call is made.
+  // status_line is the row's second line: "2h" for an idle one (a ready or
+  // quietly closed session says only its age), "needs you · 2 requests",
+  // "failed · 3d". The age is read against the host's clock when the call is made.
+  // The Go host also says "ready · 2h" and "closed · 3d".
   string status_line = 12;
   string updated_at = 13;
   string team_id = 14;
@@ -401,6 +403,17 @@ message SessionTreeNode {
   uint32 session_count = 10;
 }
 
+// SessionSort is the order of a workspace's sessions. A value a host does not
+// know is the default.
+enum SessionSort {
+  // Newest created first.
+  SESSION_SORT_UNSPECIFIED = 0;
+  // Last active first.
+  SESSION_SORT_ACTIVITY = 1;
+  // By title as people sort it (no case, no accents, numbers by value).
+  SESSION_SORT_NAME = 2;
+}
+
 message ListSessionTreeRequest {
   // workspace_id names the workspace whose sessions are listed; required.
   string workspace_id = 1;
@@ -425,19 +438,34 @@ message ListSessionTreeRequest {
   // Rust host has none and ignores them (FUG-690).
   bool closed_expanded = 6;
   uint32 closed_pages = 7;
-  // shown_rows asks for at least this many sessions, counted from the newest;
-  // zero is one page. "Show more" sends what it shows plus a page. Rust host.
+  // shown_rows is what "Show more" asks for: this many of the sessions hidden
+  // past shown_floor (past the first page with no floor) join the rows above;
+  // one listed below anyway does not count towards them. Zero otherwise: a client
+  // sends it until an answer has a lower floor. Rust host.
   uint32 shown_rows = 8;
-  // shown_floor is the floor of an earlier answer: the list reaches at least down
-  // to it, so what was shown stays shown. At most 256 bytes. Rust host.
+  // shown_floor is the floor of an earlier answer: the rows above "Show more"
+  // reach at least down to it, so what was shown stays there. At most 256 bytes.
+  // A client sends the older rows it has listed below "Show more" among
+  // pinned_session_ids, so that they stay. Rust host.
   string shown_floor = 9;
+  // sort orders the list, a filtered one too. A floor belongs to the order and
+  // the activity filter it was answered under: with others a client sends none.
+  // Rust host.
+  SessionSort sort = 10;
+  // active_within_days and active_since_unix_ms are the activity filter: only
+  // sessions active in that many days by the host's clock, or since that moment
+  // (the start of the person's day), are listed and counted. Not hidden by it:
+  // the ones at work and the pinned ones. Zero is no filter; the moment wins. A
+  // text filter ignores it. Rust host.
+  uint32 active_within_days = 11;
+  int64 active_since_unix_ms = 12;
 }
 
 // ListSessionTreeResponse is the workspace's sidebar. The Rust host lists open
-// and closed sessions together in open, newest created first, as far as a page,
-// shown_rows, shown_floor, the pinned ids, the oldest session that is not closed
-// and the oldest one closed by a failure (vendor_exit, actor_failure) in the last
-// 7 days reach; a filter lists every match. closed, closed_count and
+// and closed sessions together in open, newest created first: the rows above
+// "Show more" as far as a page, shown_floor and shown_rows reach, and below it
+// the older ones that are not idle, pinned, or closed by a failure (vendor_exit,
+// actor_failure) in the last 7 days. A filter lists every match. closed, closed_count and
 // closed_remaining are the closed fold of the Go host. sequence is the
 // vendor-sessions topic sequence and interaction_sequence the interaction topic
 // sequence, each read before its data, as in ListSessions and ListPending. A
@@ -456,12 +484,29 @@ message ListSessionTreeResponse {
   uint32 closed_remaining = 4;
   uint64 sequence = 5;
   uint64 interaction_sequence = 6;
-  // remaining counts the sessions older than the last one listed. Rust host.
+  // remaining counts the sessions not listed, which "Show more" stands for. Rust
+  // host.
   uint32 remaining = 7;
-  // shown_floor marks how far down the list reaches; a client sends it back.
+  // shown_floor marks how far down the rows above "Show more" reach; a client
+  // sends it back.
   // Floors compare as strings, the older the less, and the answer's is never
   // above the one that was sent. Empty while filtering. Rust host.
   string shown_floor = 8;
+  // rows_above is how many of open, from the start, stand above "Show more"; the
+  // rest are older sessions listed below it: the ones that are not idle, pinned,
+  // or failed in the last 7 days, still newest created first. 0 while filtering.
+  // Rust host.
+  uint32 rows_above = 9;
+  // new_session_blocked is why no session can start in the workspace (it has no
+  // source folder), in the words of the draft's send_hint; empty otherwise, also
+  // for one the host has not read yet: the tree reads no file of it. Rust host.
+  string new_session_blocked = 10;
+  // start_session_id is the session an app opens on in this workspace, the same
+  // under every order and filter: the newest created one that is at work, else
+  // the newest; start_at_work says which. Empty while filtering or with none.
+  // Rust host.
+  string start_session_id = 11;
+  bool start_at_work = 12;
 }
 
 message ListCommandsRequest {

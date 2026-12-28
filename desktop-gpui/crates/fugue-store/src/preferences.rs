@@ -2,7 +2,7 @@
 //! size to the link and folds the answers back in. The read starts when the link is Connected (the theme
 //! applies at launch) and again each time it comes back; a view can ask for one (`load`).
 
-use fugue_hostlink::{Command, Handle, PreferenceChange, Preferences, PreferencesCommand, PreferencesUpdate, ThemeMode};
+use fugue_hostlink::{Command, Handle, PreferenceChange, Preferences, PreferencesCommand, PreferencesUpdate, SidebarView, ThemeMode};
 use gpui::{Context, EventEmitter};
 
 use crate::preferences_model::PreferencesState;
@@ -55,16 +55,24 @@ impl PreferencesStore {
     /// Takes the text size the user chose. It applies at once; the write follows when the document allows one.
     pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
         self.state.want_scale(scale);
-        self.flush_scale();
+        self.flush();
         cx.notify();
     }
 
-    fn flush_scale(&mut self) {
+    /// Takes the sidebar's view the user chose; the write follows when the document allows one.
+    pub fn set_sidebar_view(&mut self, view: SidebarView, cx: &mut Context<Self>) {
+        self.state.want_view(view);
+        self.flush();
+        cx.notify();
+    }
+
+    /// Writes what was chosen and is not stored yet, one choice at a time.
+    fn flush(&mut self) {
         // With no host there is nothing to write: the choice lasts as long as the app.
         if self.host.is_none() {
             return;
         }
-        if let Some((base, change)) = self.state.begin_scale_save() {
+        if let Some((base, change)) = self.state.begin_scale_save().or_else(|| self.state.begin_view_save()) {
             self.write(base, change);
         }
     }
@@ -95,14 +103,14 @@ impl PreferencesStore {
         match update {
             PreferencesUpdate::Loaded { seq, result } => {
                 if self.state.apply_loaded(seq, result) {
-                    self.flush_scale();
+                    self.flush();
                 }
             }
             PreferencesUpdate::Saved { result } => {
                 let conflict = PreferencesState::is_conflict(&result);
                 let ok = self.state.finish_save(result);
                 if ok {
-                    self.flush_scale();
+                    self.flush();
                 }
                 // The stored document is read back: after a conflict it is the one that won, after a success it
                 // confirms what was stored.

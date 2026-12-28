@@ -18,21 +18,13 @@ pub(super) enum Status {
 }
 
 impl Status {
-    /// The word the filter matches.
-    pub(super) fn word(self) -> &'static str {
-        match self {
-            Self::Ready => "ready",
-            Self::Running => "running",
-            Self::NeedsApproval => "needs_approval",
-            Self::Waiting => "waiting",
-        }
-    }
-
-    /// The word on a row's second line.
+    /// The word on a row's second line. An idle row has none.
     fn label(self) -> &'static str {
         match self {
+            Self::Ready => "",
+            Self::Running => "running",
             Self::NeedsApproval => "needs you",
-            other => other.word(),
+            Self::Waiting => "waiting",
         }
     }
 }
@@ -43,13 +35,15 @@ pub(super) struct Row {
     pub(super) status: Status,
     /// Closed by a failure of the vendor or the actor within [`FAILURE_HELD`].
     pub(super) failed_lately: bool,
-    /// The place of the row in the order, as [`cursor`] writes it.
+    /// The place of the row in the order, as [`cursor`] writes it; another order rewrites it.
     pub(super) cursor: String,
+    /// When the session was last active.
+    pub(super) active: Option<jiff::Timestamp>,
 }
 
 /// A session's place among all sessions as a string that sorts the same way, the older the less: the
 /// time of its creation in a fixed width, then its id. A session with no usable time is the oldest.
-fn cursor(created: Option<jiff::Timestamp>, session_id: &str) -> String {
+pub(super) fn cursor(created: Option<jiff::Timestamp>, session_id: &str) -> String {
     // One above the nanoseconds since 1970, so that no time is less than every time.
     let at = created.map_or(0, |at| u128::try_from(at.as_nanosecond()).unwrap_or_default() + 1);
     format!("{at:039}/{session_id}")
@@ -76,8 +70,8 @@ fn status(view: &View, pending: u32) -> (Status, String) {
         "starting" => (Status::Running, "starting".to_owned()),
         "awaiting_approval" => (Status::NeedsApproval, String::new()),
         "waiting" => (Status::Waiting, waiting_detail(&view.waiting_reason).to_owned()),
-        "closed" => (Status::Ready, String::new()),
-        "detached" => (Status::Ready, "detached".to_owned()),
+        // Idle, both: the user resumes either the same way, so the row says nothing of it.
+        "closed" | "detached" => (Status::Ready, String::new()),
         // A session between turns still works while subagents run detached from it (FUG-238).
         _ if view.background_agents > 0 => (Status::Running, format!("{} in background", view.background_agents)),
         _ => (Status::Ready, String::new()),
@@ -122,15 +116,14 @@ fn age(since: Duration) -> String {
     }
 }
 
-/// The second line of a row: the state, and how long ago an idle or closed session was last
-/// active.
-fn status_line(closed: bool, status: Status, detail: &str, age: &str) -> String {
+/// The second line of a row: what the session is doing, or only how long ago it was last active
+/// when it is idle. A close that wants a look says "failed".
+fn status_line(by_error: bool, status: Status, detail: &str, age: &str) -> String {
     let join = |head: &str, tail: &str| if tail.is_empty() { head.to_owned() } else { format!("{head} \u{b7} {tail}") };
-    match () {
-        () if closed => join("closed", age),
-        () if !detail.is_empty() => join(status.label(), detail),
-        () if status == Status::Ready => join(status.label(), age),
-        () => status.label().to_owned(),
+    match status {
+        _ if by_error => join("failed", age),
+        Status::Ready => age.to_owned(),
+        _ => join(status.label(), detail),
     }
 }
 
@@ -156,7 +149,7 @@ fn row_state(status: Status, closed: bool, by_error: bool) -> pb::SessionRowStat
     }
 }
 
-/// How long a failure holds its row in the list, opened or not; after that it pages like any closed session.
+/// How long a failure holds its row in the list, opened or not; after that it pages like any idle session.
 const FAILURE_HELD: Duration = Duration::from_secs(7 * 86400);
 
 fn row(view: View, pending: u32, now: jiff::Timestamp, cursor: String) -> Row {
@@ -173,7 +166,7 @@ fn row(view: View, pending: u32, now: jiff::Timestamp, cursor: String) -> Row {
         title: title(&view),
         vendor: view.proto().vendor,
         status: status_wire(status).into(),
-        status_line: status_line(closed, status, &detail, since.as_deref().unwrap_or_default()),
+        status_line: status_line(by_error, status, &detail, since.as_deref().unwrap_or_default()),
         status_detail: detail,
         pending_count: pending,
         closed,
@@ -187,7 +180,7 @@ fn row(view: View, pending: u32, now: jiff::Timestamp, cursor: String) -> Row {
         worktree_path: view.worktree_path,
         ..Default::default()
     };
-    Row { wire, status, failed_lately, cursor }
+    Row { wire, status, failed_lately, cursor, active: updated }
 }
 
 /// Puts on the row what stands for the pull requests its session created (FUG-685).

@@ -14,7 +14,7 @@ use crate::composer::{ComposerEvent, ComposerStore};
 use crate::composer_model::Target;
 use crate::layout::LayoutStore;
 use crate::shown_union::WindowKey;
-use crate::store::{SessionRowOpened, SessionStartedByDraft, SessionStore};
+use crate::store::{NewSessionAsked, SessionRowOpened, SessionStartedByDraft, SessionStore};
 
 pub struct WindowState {
     key: WindowKey,
@@ -32,6 +32,7 @@ pub struct WindowState {
 }
 
 impl EventEmitter<SessionRowOpened> for WindowState {}
+impl EventEmitter<NewSessionAsked> for WindowState {}
 impl EventEmitter<SessionStartedByDraft> for WindowState {}
 
 impl WindowState {
@@ -120,6 +121,11 @@ impl WindowState {
     /// The sidebar's New session: the draft of the workspace selected here. False when no workspace is known to hold it.
     pub fn open_draft(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(workspace) = self.draft_workspace(cx) else { return false };
+        self.open_draft_in(workspace, cx)
+    }
+
+    /// The draft of this workspace: a workspace row's New session.
+    pub fn open_draft_in(&mut self, workspace: String, cx: &mut Context<Self>) -> bool {
         self.draft = Some(workspace.clone());
         self.draft_composer.update(cx, |c, cx| c.want(Target::Draft(workspace), cx));
         cx.notify();
@@ -144,6 +150,11 @@ impl WindowState {
         if self.draft.take().is_some() {
             cx.notify();
         }
+    }
+
+    /// The user asked for a new session on a workspace's row: the frame finds the draft its slot.
+    pub fn new_session_asked(&mut self, workspace_id: String, cx: &mut Context<Self>) {
+        cx.emit(NewSessionAsked { workspace_id });
     }
 
     /// The user opened a session from this window's sidebar: the frame places it in the grid.

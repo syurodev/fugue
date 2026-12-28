@@ -102,6 +102,7 @@ pub(super) struct Vendor {
     pub(super) commands: Mutex<Vec<SlashCommand>>,
     /// The next read of a session's directory gets no answer in time.
     pub(super) directory_late: AtomicBool,
+    pub(super) reads: super::spaces::Reads,
     /// The extra accounts the host configuration names, and whether they were opted into.
     pub(super) configured: Mutex<(bool, Vec<String>)>,
     /// What the status command says; unknown unless a test says otherwise.

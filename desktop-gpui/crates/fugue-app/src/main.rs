@@ -67,6 +67,7 @@ mod shots_subagents;
 #[cfg(feature = "shots")]
 mod shots_tasks;
 mod sidebar;
+mod sidebar_menu;
 mod slot;
 mod slot_content;
 mod theme;

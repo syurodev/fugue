@@ -104,7 +104,7 @@ impl Actor {
         if std::mem::replace(&mut self.send_now_offered, offered) == offered {
             return Ok(());
         }
-        self.append(Self::state_event(self.state)).await
+        self.note_state().await
     }
 }
 

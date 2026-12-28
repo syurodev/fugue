@@ -732,23 +732,47 @@ answers `unimplemented`. The directory of a session, and the roots a draft offer
 | Original | `internal/app/vendor_{service,sessions,runtime,session_actor,session_lifecycle,session_controls,session_observations,session_input,controls,mode,effort,models,queue_service}.go`, `vendor_pacer.go`, `session_topic.go`, `composer_{service,effort,seen}.go` and `session_tree{,_build,_rows}.go`, with `internal/hostapi/{composer_handler,vendor_tree_handler}.go` |
 | Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls, and `contract_rust_composer_test.go` for the composer calls and the session tree. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. `contract_rust_account_sessions_test.go`: a stored session of an extra account is resumed, sent to and resumed by a message on both hosts, each run with the account's own home, and the model and command lists. The rest is in `core/crates/hostd/src/tests/vendor` |
 
-The session tree differs on purpose (FUG-685 and FUG-690, the owner's wish: a session is found by where it is, not by
-what it last did). Within a workspace there is one list, open and closed sessions together, ordered by their creation
-time, newest first, then by session id, so closing, resuming, activity, a status or a rename never moves one. There is no
-closed fold. The host lists a page of the newest (20), and more on request (`shown_rows`), always reaching down to the
-oldest session that is not closed, to the oldest closed by a failure (`vendor_exit`, `actor_failure`; a session that
-only cannot resume does not hold it) within the last 7 days by the host's clock (the time its status line shows) and to
-every pinned one; `remaining` counts the older ones. `shown_floor` marks how far
-a list reached; a client sends it back, so what it showed stays shown when sessions close or newer ones arrive. A filter
-lists every match, and matches what a row says: `closed` for a closed one, `failed` too when its close wants a look.
-`closed_expanded`, `closed_pages` and `seen_session_ids` are ignored. Go orders by the newest activity and folds closed
-sessions. A host that still folds (the Go host, an older `fugue-hostd`) is not supported by the desktop's list, which
-shows only its open sessions. No branch rows are sent either: every session stands directly under its workspace (Go groups them
-by branch and worktree). `SessionRow.branch` and `worktree_path` still say where a session runs, the filter still matches
-the branch, and the branch node kind and its fields stay in the contract for the Go host. The titles of a list are read
-in one store call per 512 sessions. In `cmd/fugue`, the comparison of a tree (`unpaged`,
-`contract_rust_record_test.go`) leaves out the fields of this host's
-paging. No case compares a tree that holds a closed session; `core/crates/hostd/src/tests/vendor_tree.rs` proves those.
+The session tree differs on purpose (FUG-685, FUG-690 and FUG-692, the owner's wishes: a session is found by where it
+is, not by what it last did, and ready or closed is one thing to a user who resumes it either way). Within a workspace
+there is one list, open and closed sessions together, ordered by their creation time, newest first, then by session id,
+so closing, resuming, activity, a status or a rename never moves one. There is no closed fold. A `ready`, `detached` or
+quietly closed session is idle: its `status_line` is only the age of its last activity, and `detached` is not said. A
+close that wants a look says `failed`. The host lists the newest 10 sessions, never less
+than down to `shown_floor`, which marks how far they reached and which a client sends back, so a newer session pushes
+none of them out. `shown_rows` is one "Show more": that many of the hidden sessions past the floor join them, not
+counting those listed below anyway. After them in `open` (`rows_above` says where) come the older ones that are not idle,
+that failed (`vendor_exit`, `actor_failure`; a session that only cannot resume does not count) within the last 7 days by
+the host's clock, or that are pinned; a client pins what it has listed there, so it stays. `remaining` counts every
+session not listed. A filter lists every match, and matches what a row says: an idle one by no state word.
+`new_session_blocked` says why no session can start in the workspace, in the words of the draft, by what the host last
+read of the workspace: the tree reads no file of it, and says nothing for one not read yet. While that says blocked, a
+tree read starts a read of the workspace behind it (one at a time per workspace, 3 seconds apart at least), and a
+`vendor_session.tree_changed` event of the `vendor-sessions` topic tells the clients when the answer moved, so a
+folder that is back frees the button at the next tree read. `closed_expanded`,
+`closed_pages` and `seen_session_ids` are ignored. Go orders by the newest activity and folds closed sessions. A host
+that still folds (the Go host, an older `fugue-hostd`) is not supported by the desktop's list, which shows only its open
+sessions. No branch rows are sent either: every session stands directly under its workspace (Go groups them by branch
+and worktree). `SessionRow.branch` and `worktree_path` still say where a session runs, the filter still matches the
+branch, and the branch node kind and its fields stay in the contract for the Go host. The titles of a list are read in
+one store call per 512 sessions. In `cmd/fugue`, the comparison of a tree (`unpaged`, `contract_rust_record_test.go`)
+leaves out the fields this host alone sends and the words of a ready row. No case compares a tree that holds a closed
+session; `core/crates/hostd/src/tests/vendor_tree.rs` proves those.
+
+The Rust host alone also orders and filters that list (FUG-693). `sort` is by creation (unset), last activity
+(`updated_at`) or name (no case, no accents, runs of digits by value; the first 64 bytes of the folded title, then
+creation; a title the host may not release sorts as what stands in its place). `active_within_days` (by the host's
+clock) or `active_since_unix_ms` (the client's start of day) lists and counts only what was active since, besides what
+is at work or pinned; a text filter ignores it. Each order has its own floor, so a client that changes order or filter
+sends none. `start_session_id` and `start_at_work` name the session to open on whatever the view is: the newest
+created one at work, else the newest. All is one sort of the rows already read: no store query per row. No team is run
+by this host, so there are no leads to sort. The Go host ignores these fields.
+
+`updated_at` is a session's last activity, so what no person and no vendor did leaves it, unlike the Go host, which
+moves it with every write (FUG-693): the host's start (the sessions it detaches, what it marks unknown of what a gone
+process ran, a proof that a process is gone), its stop for a session with no turn open, the vault's lock and unlock, and
+an event written only to make clients read the session again (a new command list, Send now offered or withdrawn). A turn
+that the stop cuts off dates its session. The approval policy's own write (`update_policy`, which the host does not call)
+still moves it.
 
 Pull requests of a session (FUG-685) are served by the Rust host alone: `fugue.pulls.v1.SessionPullService`, a package
 of its own so that the frozen Go host does not register it, and `SessionRow.pull_count` and `pull_state`, which the Go

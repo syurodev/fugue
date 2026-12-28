@@ -198,6 +198,16 @@ pub(crate) struct Hit {
 /// The ranked hits of `query` over `count` items, each given by `texts(i)` as (title, secondary), at most `MAX_ROWS`
 /// of them, and how many matched in all.
 pub(crate) fn rank<'a>(query: &str, count: usize, texts: impl Fn(usize) -> (&'a str, &'a str)) -> (Vec<Hit>, usize) {
+    rank_keeping(query, count, texts, |_| false)
+}
+
+/// [`rank`] where the items `kept` says stay when the matcher knows nothing of them: last, nothing highlighted.
+pub(crate) fn rank_keeping<'a>(
+    query: &str,
+    count: usize,
+    texts: impl Fn(usize) -> (&'a str, &'a str),
+    kept: impl Fn(usize) -> bool,
+) -> (Vec<Hit>, usize) {
     let mut hits: Vec<(Hit, usize)> = Vec::new();
     for index in 0..count {
         let (title, secondary) = texts(index);
@@ -209,7 +219,7 @@ pub(crate) fn rank<'a>(query: &str, count: usize, texts: impl Fn(usize) -> (&'a 
             }
             (Some(p), _) => Some(Hit { index, score: p.score, field: Field::Primary, positions: p.positions }),
             (None, Some(s)) => Some(Hit { index, score: s.score - SECONDARY_PENALTY, field: Field::Secondary, positions: s.positions }),
-            (None, None) => None,
+            (None, None) => kept(index).then(|| Hit { index, score: i32::MIN, field: Field::Primary, positions: Vec::new() }),
         };
         if let Some(hit) = hit {
             hits.push((hit, title.chars().count()));

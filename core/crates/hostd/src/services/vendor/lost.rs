@@ -17,8 +17,14 @@ impl VendorSessions {
         if events.is_empty() {
             return Ok(());
         }
+        self.append_recovered(session, events).await
+    }
+
+    /// Appends what the start of the host found lost. It is no activity of the session.
+    async fn append_recovered(&self, session: &str, events: Vec<Event>) -> Result<(), Failed> {
         self.transcripts.register_session(session).map_err(|err| public(&err))?;
-        let info = records.snapshot(session).await.map_err(|err| public(&err))?;
+        let info = self.transcripts.records().snapshot(session).await.map_err(|err| public(&err))?;
+        let events = events.into_iter().map(|event| Event { quiet: true, ..event }).collect();
         self.append_stopped(&info, events).await
     }
 
@@ -30,9 +36,7 @@ impl VendorSessions {
         if events.is_empty() {
             return Ok(());
         }
-        self.transcripts.register_session(session).map_err(|err| public(&err))?;
-        let info = records.snapshot(session).await.map_err(|err| public(&err))?;
-        self.append_stopped(&info, events).await
+        self.append_recovered(session, events).await
     }
 
     /// Appends to the journal of a session that has no actor, and tells the readers of each event.

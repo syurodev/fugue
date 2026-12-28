@@ -18,6 +18,7 @@ use crate::layout::LayoutStore;
 use crate::preferences::PreferencesStore;
 use crate::pulls_model::PullsState;
 use crate::session_panes::Panes;
+use crate::session_tree_listing::FIRST_WAIT;
 use crate::session_tree_model::{Read, TreeState};
 use crate::session_tree_rows::Nav;
 use crate::shown_union::{ShownUnion, WindowKey};
@@ -31,6 +32,11 @@ use crate::workspace_config::WorkspaceConfigStore;
 pub struct SessionRowOpened {
     pub session_id: String,
     pub beside: bool,
+}
+
+/// The user pressed New session on a workspace's row. Emitted by the window's `WindowState`.
+pub struct NewSessionAsked {
+    pub workspace_id: String,
 }
 
 /// A window's draft started a session: the slot that drew the draft shows it now, and the keyboard follows it into its
@@ -89,6 +95,11 @@ pub struct SessionStore {
     pub(crate) _age: Option<Task<()>>,
     /// The settle wait between two rounds, while one is running.
     pub(crate) _settle: Option<Task<()>>,
+    /// The same for Quick Open's search.
+    pub(crate) _search_settle: Option<Task<()>>,
+    /// Ends the wait for a workspace that does not answer, before the first session is chosen.
+    pub(crate) _first_wait: Option<Task<()>>,
+    pub(crate) view_timers: crate::sidebar_view_store::ViewTimers,
 }
 
 impl SessionStore {
@@ -117,6 +128,9 @@ impl SessionStore {
             _bridge: None,
             _age: None,
             _settle: None,
+            _search_settle: None,
+            _first_wait: None,
+            view_timers: Default::default(),
         };
         if env_flag("FUGUE_DEMO_MOTION", false) {
             this.demo_motion(selected, cx);
@@ -155,6 +169,9 @@ impl SessionStore {
             _age: updates.is_some().then(|| Self::age_timer(cx)),
             _bridge: updates.map(|updates| Self::watch(updates, cx)),
             _settle: None,
+            _search_settle: None,
+            _first_wait: None,
+            view_timers: Default::default(),
             host: Some(host),
             accounts,
             vault,
@@ -273,6 +290,29 @@ impl SessionStore {
             self.first_selected = true;
             self.highlight(Some(&id), cx);
         }
+    }
+
+    /// Once the workspaces are known, the first session is chosen after `FIRST_WAIT` at the latest.
+    pub(crate) fn limit_first_wait(&mut self, cx: &mut Context<Self>) {
+        if self.first_selected || self._first_wait.is_some() || !self.tree.listed() {
+            return;
+        }
+        self._first_wait = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(FIRST_WAIT).await;
+            this.update(cx, |store, cx| {
+                store.tree.stop_waiting();
+                store.select_first_if_none(cx);
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    /// Quick Open's text, empty when it closes: the host is asked for the sessions that are not listed.
+    pub fn quick_search(&mut self, text: &str, cx: &mut Context<Self>) {
+        let reads = self.tree.set_search(text);
+        self.send_reads(reads);
+        cx.notify();
     }
 
     /// The sidebar's highlight: the session of the active Session slot, or none when the active slot is not one. It

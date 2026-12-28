@@ -24,7 +24,8 @@ fn session(id: &str, title: &str, workspace: &str) -> QuickEntry {
         workspace: workspace.into(),
         state: Some(RowState::Ready),
         status_line: "ready \u{b7} 2h".into(),
-        sessions: 0,
+        sessions: None,
+        found: false,
     }
 }
 
@@ -35,7 +36,8 @@ fn workspace(id: &str, name: &str, sessions: usize) -> QuickEntry {
         workspace: String::new(),
         state: None,
         status_line: String::new(),
-        sessions,
+        sessions: Some(sessions),
+        found: false,
     }
 }
 
@@ -141,4 +143,15 @@ fn a_long_session_list_is_capped_and_says_how_many_there_are() {
     let narrow = quick_listing(false, || many.clone(), "session 2999");
     assert_eq!(narrow.rows[0].title, "Session 2999");
     assert_eq!(capped(&narrow), None);
+}
+
+/// The host reads all of a title and more than a title; the matcher the first 160 characters.
+#[test]
+fn what_the_host_found_stays_last_though_the_matcher_does_not_know_it() {
+    let long = format!("{}needle", "x".repeat(160));
+    let mut entries = vec![session("s1", &long, "w"), session("s2", "A needle", "w"), session("s3", "Other", "w")];
+    assert_eq!(titles(&quick_listing(false, || entries.clone(), "needle")), ["A needle"]);
+    entries[0].found = true;
+    let listing = quick_listing(false, || entries, "needle");
+    assert_eq!(titles(&listing), ["A needle", long.as_str()]);
 }

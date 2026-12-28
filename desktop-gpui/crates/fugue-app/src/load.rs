@@ -38,7 +38,7 @@ pub fn workspaces() -> Vec<(Workspace, SessionTree)> {
                 kind: NodeKind::Session,
                 session: Some(TreeRow {
                     session_id: session_id(n),
-                    status_line: "ready".into(),
+                    status_line: "1m".into(),
                     title,
                     vendor: VendorKind::Other,
                     model: String::new(),
