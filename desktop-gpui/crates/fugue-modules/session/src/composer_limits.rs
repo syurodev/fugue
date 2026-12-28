@@ -11,7 +11,7 @@ use gpui_component::{h_flex, v_flex};
 
 use fugue_store::{
     format_age, format_window_reset, format_window_right_text, fullest, headline_windows, next_reset_ms, quota_row_label, window_is_over,
-    window_tone, Account, AccountsStore, BarTone, Clock, ComposerTarget, QuotaWindow,
+    window_tone, Account, AccountsStore, BarTone, Clock, ComposerTarget, QuotaWindow, QUOTA_STATUS_ALLOWED_WARNING,
 };
 use ui_kit::{gauge, px, quiet_chip, tabular_figures, Level, Tokens, PANEL_INSET, PANEL_PAD, TEXT_BODY, TEXT_SM};
 
@@ -20,10 +20,12 @@ use crate::composer_panels::Kind;
 use crate::composer_pills::{limits_room, Chips, LimitsRoom};
 use crate::composer_status::face;
 
-/// About how wide the chip is around its windows, one window, and the space between two.
+/// About how wide the chip is around its windows and one character of them (rounded up), and the space between two
+/// windows and between a window's name and its share.
 const CHIP_PAD_W: f32 = 12.0;
-const WINDOW_W: f32 = 50.0;
+const CHAR_W: f32 = 7.5;
 const WINDOW_GAP: f32 = 8.0;
+const SHARE_GAP: f32 = 4.0;
 
 const EDGE_Y: f32 = 8.0;
 const HEAD_H: f32 = 26.0;
@@ -41,6 +43,17 @@ fn share(win: &QuotaWindow, now_ms: i64) -> String {
     } else {
         format_window_right_text(win.utilization, &win.status).0
     }
+}
+
+/// About how wide the chip is with these windows. A vendor may name its windows at length.
+fn chip_width(windows: &[&QuotaWindow], now_ms: i64) -> f32 {
+    let window = |w: &&QuotaWindow| (quota_row_label(w).chars().count() + share(w, now_ms).chars().count()) as f32 * CHAR_W + SHARE_GAP;
+    CHIP_PAD_W + windows.iter().map(window).sum::<f32>() + windows.len().saturating_sub(1) as f32 * WINDOW_GAP
+}
+
+/// How long to wait before looking at a window that starts again at `at`.
+fn wait_for(at: i64, now_ms: i64) -> Duration {
+    Duration::from_millis((at - now_ms).clamp(1, WAIT_MAX_MS).unsigned_abs())
 }
 
 fn level(win: &QuotaWindow, now_ms: i64) -> Option<Level> {
@@ -67,6 +80,7 @@ fn sentence(win: &QuotaWindow, clock: &Clock) -> String {
     let used = match share(win, clock.now_ms).as_str() {
         "–" => "not known".to_owned(),
         "Limit" => "reached".to_owned(),
+        percent if win.status == QUOTA_STATUS_ALLOWED_WARNING => format!("{percent} used, close to the limit"),
         percent => format!("{percent} used"),
     };
     let name = if win.group.is_empty() { long_label(win) } else { format!("{}, {}", win.group, long_label(win)) };
@@ -83,7 +97,7 @@ impl Composer {
     }
 
     /// The account the session runs on, or a new one would, when its windows are known.
-    fn limits_account<'a>(&self, cx: &'a App) -> Option<&'a Account> {
+    pub(crate) fn limits_account<'a>(&self, cx: &'a App) -> Option<&'a Account> {
         let st = self.store.read(cx).state();
         let vendor = match st.target() {
             ComposerTarget::Session(_) => st.info()?.vendor?,
@@ -101,7 +115,7 @@ impl Composer {
             return;
         }
         self.limits_wait = next.map(|at| {
-            let after = Duration::from_millis((at - now_ms).clamp(1, WAIT_MAX_MS).unsigned_abs());
+            let after = wait_for(at, now_ms);
             let wait = cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(after).await;
                 let _ = this.update(cx, |this, cx| {
@@ -122,18 +136,15 @@ impl Composer {
         let account = self.limits_account(cx);
         let named = account.map(|a| headline_windows(&a.windows)).unwrap_or_default();
         let one = account.and_then(|a| fullest(&a.windows, clock.now_ms).or(a.windows.first()));
-        let Some(one) = one else {
-            if open {
-                self.panels.reset(cx);
-            }
-            return None;
-        };
-        let width = |count: usize| CHIP_PAD_W + count as f32 * WINDOW_W + count.saturating_sub(1) as f32 * WINDOW_GAP;
+        let one = one?;
         let (subagents, team) = self.pill_agents(cx);
         // One window is all a narrow row shows, and all there is to say of an account whose windows have no short names.
         let short = named.is_empty() || narrow;
+        let alone = chip_width(&[one], clock.now_ms);
         let room = match avail {
-            Some(avail) => limits_room(avail, *chips, (width(if short { 1 } else { named.len() }), width(1)), subagents, team),
+            Some(avail) => {
+                limits_room(avail, *chips, (if short { alone } else { chip_width(&named, clock.now_ms) }, alone), subagents, team)
+            }
             None => LimitsRoom::Named,
         };
         let shown = match room {
@@ -142,7 +153,7 @@ impl Composer {
             LimitsRoom::None if open => vec![one],
             LimitsRoom::None => return None,
         };
-        chips.limits = Some(width(shown.len()));
+        chips.limits = Some(chip_width(&shown, clock.now_ms));
         let said = if named.is_empty() { &shown } else { &named };
         let spoken = SharedString::from(said.iter().map(|w| sentence(w, &clock)).collect::<Vec<_>>().join("\n"));
         let windows: Vec<(String, String, Option<Level>)> =
@@ -155,7 +166,7 @@ impl Composer {
         let item = |(name, share, level): (String, String, Option<Level>)| {
             let tone = |rest: Hsla| level.map_or(rest, |level| t.level(level));
             h_flex()
-                .gap(px(4.0))
+                .gap(px(SHARE_GAP))
                 .flex_shrink_0()
                 .child(div().text_color(tone(t.fg_subtle)).child(name))
                 .child(div().text_color(tone(t.fg_muted)).child(share))
@@ -248,6 +259,26 @@ mod tests {
         let clock = Clock::at(parse_rfc3339_ms("2026-12-02T10:10:00Z").unwrap_or_default());
         assert_eq!(sentence(&win(0.42, "allowed"), &clock), "5-hour limit 42% used. Resets 12:25 (in 2h15m)");
         assert_eq!(sentence(&win(1.0, "rejected"), &clock), "5-hour limit reached. Resets 12:25 (in 2h15m)");
+    }
+
+    #[test]
+    fn a_warning_is_said_in_words_too() {
+        let clock = Clock::at(parse_rfc3339_ms("2026-12-02T10:10:00Z").unwrap_or_default());
+        assert_eq!(sentence(&win(0.4, "allowed_warning"), &clock), "5-hour limit 40% used, close to the limit. Resets 12:25 (in 2h15m)");
+    }
+
+    #[test]
+    fn a_long_window_name_is_counted_as_wide_as_it_is() {
+        let named = |name: &str| QuotaWindow { name: name.into(), utilization: 0.42, ..QuotaWindow::default() };
+        let (short, long) = ([named("five_hour"), named("seven_day")], [named("primary"), named("secondary")]);
+        let width = |two: &[QuotaWindow; 2]| chip_width(&[&two[0], &two[1]], 0);
+        assert!(width(&long) >= width(&short) + 12.0 * 7.0, "{} {}", width(&short), width(&long));
+    }
+
+    #[test]
+    fn the_wait_ends_at_the_reset_or_after_an_hour() {
+        assert_eq!(wait_for(61_000, 1_000), Duration::from_secs(60));
+        assert_eq!(wait_for(i64::MAX, 1), Duration::from_secs(3600));
     }
 
     #[test]

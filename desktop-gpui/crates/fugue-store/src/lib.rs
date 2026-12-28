@@ -208,7 +208,7 @@ pub use preferences_model::PreferencesState;
 pub use presses::Press;
 pub use prompt_templates::{default_template_title, PromptTemplate};
 pub use quota::{
-    clamp_unit, format_window_right_text, format_window_tooltip, fullest, group_windows, headline_windows, next_reset_ms, quota_row_label,
+    format_window_right_text, format_window_tooltip, fullest, group_windows, headline_windows, next_reset_ms, quota_row_label,
     window_is_over, window_tone, BarTone,
 };
 pub use room::{Margins, Port, Room, RoomRow};

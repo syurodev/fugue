@@ -33,7 +33,7 @@ const ICON_W: f32 = 28.0;
 const COUNTED_W: f32 = 44.0;
 const RING_PERCENT_W: f32 = 60.0;
 const NAMED_W: f32 = 112.0;
-/// About how wide one character of a workspace's name is, rounded up.
+/// About how wide one character of a chip's name is, rounded up.
 const CHAR_W: f32 = 8.0;
 /// The model chip read whole: with its effort, and in a narrow split without.
 const MODEL_W: f32 = 120.0;
@@ -158,7 +158,9 @@ impl Composer {
             cx.defer(move |cx| store.update(cx, |store, cx| store.ensure_controls(cx)));
         }
         // What a panel was opened for is gone (the session stopped, the vault locked): the panel goes with it.
-        let orphaned = (self.panel_open(Kind::Context) && line.context.is_none()) || (self.panel_open(Kind::Mcp) && line.mcp.is_none());
+        let orphaned = (self.panel_open(Kind::Context) && line.context.is_none())
+            || (self.panel_open(Kind::Mcp) && line.mcp.is_none())
+            || (self.panel_open(Kind::Limits) && self.limits_account(cx).is_none());
         if orphaned {
             self.close_panels(window, cx);
         }
@@ -295,8 +297,8 @@ impl Composer {
         let avail = (width > px(0.0)).then(|| width / px(1.0) - 2.0 * COMPOSER_PAD);
         let named = data.as_ref().and_then(|d| d.mode.as_ref()).is_some_and(|m| !narrow && !m.default);
         let mut chips = Chips {
-            workspace: data.as_ref().and_then(|d| d.workspace.as_ref()).map(|(name, _)| if narrow { ICON_W } else { workspace_w(name) }),
-            mode: data.as_ref().and_then(|d| d.mode.as_ref()).map(|_| if named { NAMED_W } else { ICON_W }),
+            workspace: data.as_ref().and_then(|d| d.workspace.as_ref()).map(|(name, _)| if narrow { ICON_W } else { named_w(name) }),
+            mode: data.as_ref().and_then(|d| d.mode.as_ref()).map(|m| if named { named_w(&m.label) } else { ICON_W }),
             mcp: line.mcp.map(|c| if c.attention > 0 { COUNTED_W } else { ICON_W }),
             quota: line.quota.then_some(if narrow { ICON_W } else { NAMED_W }),
             context: line.context.map(|p| if p.and_then(ring_level).is_some() { RING_PERCENT_W } else { ICON_W }),
@@ -331,8 +333,8 @@ impl Composer {
     }
 }
 
-/// About how wide the chip of a workspace with this name is.
-fn workspace_w(name: &str) -> f32 {
+/// About how wide a chip with this name in it is.
+fn named_w(name: &str) -> f32 {
     (ICON_W + name.chars().count() as f32 * CHAR_W).min(WORKSPACE_W)
 }
 
@@ -341,8 +343,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_long_workspace_name_counts_as_the_widest_chip() {
-        assert_eq!((workspace_w("fugue"), workspace_w(&"a".repeat(90))), (68.0, WORKSPACE_W));
+    fn a_long_name_counts_as_the_widest_chip() {
+        assert_eq!((named_w("fugue"), named_w(&"a".repeat(90))), (68.0, WORKSPACE_W));
     }
 
     #[test]

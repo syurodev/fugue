@@ -11,8 +11,8 @@ pub const QUOTA_ROW_FALLBACK_LABEL: &str = "Limit";
 const MINUTE_MS: i64 = 60_000;
 const HOUR_MS: i64 = 60 * MINUTE_MS;
 
-/// The colour of a quota bar.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The colour of a quota bar, the most urgent last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BarTone {
     Default,
     Warning,
@@ -124,7 +124,7 @@ pub fn headline_windows(windows: &[QuotaWindow]) -> Vec<&QuotaWindow> {
 
 /// The window nearest its limit that is not over; a rejected one before any other.
 pub fn fullest(windows: &[QuotaWindow], now_ms: i64) -> Option<&QuotaWindow> {
-    let rank = |w: &QuotaWindow| (w.status == QUOTA_STATUS_REJECTED, clamp_unit(w.utilization));
+    let rank = |w: &QuotaWindow| (w.status == QUOTA_STATUS_REJECTED, window_tone(w), clamp_unit(w.utilization));
     windows
         .iter()
         .filter(|w| !window_is_over(w, now_ms))
@@ -132,7 +132,7 @@ pub fn fullest(windows: &[QuotaWindow], now_ms: i64) -> Option<&QuotaWindow> {
         .reduce(|best, w| if rank(w) > rank(best) { w } else { best })
 }
 
-pub fn clamp_unit(value: f64) -> f64 {
+pub(crate) fn clamp_unit(value: f64) -> f64 {
     if value.is_nan() {
         0.0
     } else {
@@ -234,6 +234,7 @@ mod tests {
         assert_eq!(name(&[at("a", 0.9, over, ""), at("b", 0.2, later, "")]).as_deref(), Some("b"));
         assert_eq!(name(&[at("a", 0.4, later, ""), at("b", 0.4, later, "")]).as_deref(), Some("a"));
         assert_eq!(name(&[at("a", 0.9, later, ""), at("b", 0.3, later, "rejected")]).as_deref(), Some("b"));
+        assert_eq!(name(&[at("a", 0.6, later, ""), at("b", 0.4, later, "allowed_warning")]).as_deref(), Some("b"));
         assert_eq!(name(&[at("a", 0.9, over, "")]), None);
         assert!(!window_is_over(&at("a", 0.9, "", ""), now), "a window without a reset time stands");
     }
