@@ -43,7 +43,7 @@ pub fn turn_that_runs(items: &[RowItem]) -> Option<&str> {
 }
 
 /// The turn origin the host records for a turn the vendor opened.
-const VENDOR_ORIGIN: &str = "vendor";
+pub(crate) const VENDOR_ORIGIN: &str = "vendor";
 /// The notices the host adds to a turn when it learns of an end, which can be hours later.
 const LATE_NOTICES: [&str; 2] = ["resume_leftover", "vendor_exit"];
 

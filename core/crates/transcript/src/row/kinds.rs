@@ -1,6 +1,7 @@
 //! The quiet rows: each kind that is not a tool reads through one small, typed summary the host
 //! builds, so a client never parses notice text.
 
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use fugue_urlpolicy::is_public_https_url;
@@ -9,8 +10,10 @@ use regex::Regex;
 use super::extras::{
     summarize_notice, summarize_plan, NoticeSummary, PlanSummary, CODE_CHANGE_DONE, CODE_COMPACTED, CODE_COMPACT_FAILED, LEVEL_ERROR,
 };
+use super::footer::{turn_that_runs, VENDOR_ORIGIN};
 use super::item::*;
 use super::labels::*;
+use super::project::ProjectOptions;
 use super::spec::RowSpec;
 use crate::item::Kind;
 use crate::text::opaque_debug;
@@ -177,6 +180,34 @@ pub(crate) fn compaction_phase(item: &RowItem) -> &'static str {
         CODE_COMPACT_FAILED => PHASE_COMPACT_FAILED,
         "status" if item.view.text.trim() == "compacting" => PHASE_COMPACTING,
         _ => "",
+    }
+}
+
+/// A `compacting` row that nothing closed, as earlier versions stored every compaction: hidden beside the row its
+/// turn compacted to, else drawn as not finished once its turn is over.
+pub(crate) fn settle_compactions(items: &[RowItem], specs: &mut HashMap<String, RowSpec>, options: &ProjectOptions) {
+    let newest = turn_that_runs(items);
+    let goes_on = items.last().filter(|_| options.open_tail_turn).map(|item| item.turn_id.as_str());
+    for (at, item) in items.iter().enumerate() {
+        if compaction_phase(item) != PHASE_COMPACTING {
+            continue;
+        }
+        let Some(spec) = specs.get_mut(&item.id) else { continue };
+        let turn = item.turn_id.as_str();
+        if items.iter().skip(at + 1).any(|later| later.turn_id == turn && compaction_phase(later) == PHASE_COMPACTED) {
+            spec.hidden = true;
+            continue;
+        }
+        // A turn of the vendor's own runs in a session that does not: only its usage or a later turn ends it.
+        let over = goes_on != Some(turn)
+            && (newest != Some(turn)
+                || items.iter().any(|other| other.turn_id == turn && other.kind == Kind::Usage)
+                || (!options.running && item.turn_origin != VENDOR_ORIGIN));
+        if let Some(summary) = spec.detail.compacted.as_mut().filter(|_| over) {
+            summary.phase = PHASE_COMPACT_FAILED;
+            summary.label = LABEL_COMPACT_FAILED.to_string();
+            summary.title = LABEL_COMPACT_FAILED.to_string();
+        }
     }
 }
 

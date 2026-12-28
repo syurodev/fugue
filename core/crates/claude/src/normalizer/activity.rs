@@ -78,11 +78,17 @@ impl Normalizer {
     /// Output from the model ends a requesting or status activity; `queued` ends on `started`.
     pub(super) fn clear_activity_on_output(&mut self, env: &Envelope) {
         if matches!(env.kind.as_str(), "assistant" | "user" | "stream_event") {
-            self.status = None;
+            self.forget_status();
             if self.activity.name != "queued" {
                 self.activity.name.clear();
             }
         }
+    }
+
+    /// A repeat of a status makes a new notice from here on. A compaction is open until the CLI, its turn or the
+    /// stream says how it ended.
+    pub(super) fn forget_status(&mut self) {
+        self.status.take_if(|(_, status)| status != "compacting");
     }
 
     /// Attaches the activity when it differs from the one last reported.

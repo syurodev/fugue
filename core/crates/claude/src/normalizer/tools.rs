@@ -104,8 +104,15 @@ impl Normalizer {
 
     /// The CLI refuses a command of its own as an answer of no model; it is a notice, not a reply of Claude.
     fn refused_command(&mut self, frame: &Frame<'_>, message: &Message) -> Option<Observation> {
+        if message.model != "<synthetic>" {
+            return None;
+        }
+        // The answer of a `/compact` that failed: the compaction's own row says it.
+        if frame.body.get("local_command_source").is_some() && self.repeats_a_failed_compaction(&self.current_turn()) {
+            return Some(Observation::default());
+        }
         let failed = frame.body.obj("local_command_outcome").and_then(|outcome| outcome.str("kind")).is_ok_and(|kind| kind == "failed");
-        if !failed || message.model != "<synthetic>" {
+        if !failed {
             return None;
         }
         let said: Vec<&str> = message.blocks.iter().map(|block| block.text.as_str()).collect();

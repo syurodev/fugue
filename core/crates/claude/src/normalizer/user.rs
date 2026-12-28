@@ -302,12 +302,17 @@ impl Normalizer {
     }
 
     /// The CLI says how a compaction ended before it sends the boundary: a success keeps the row for that one.
-    pub(super) fn compaction_result(&mut self, result: &str) -> Vec<Update> {
+    pub(super) fn compaction_result(&mut self, result: &str, error: &str) -> Vec<Update> {
         if result.is_empty() || !self.status.as_ref().is_some_and(|(_, status)| status == "compacting") {
             return Vec::new();
         }
         if result != "success" {
-            return self.failed_compaction();
+            let reason = match crate::vendor_text::sanitize(self.redactor.as_ref(), error) {
+                // What the CLI says of a Stop.
+                said if said.contains("Request was aborted") => "Compaction stopped.".to_owned(),
+                said => said,
+            };
+            return self.failed_compaction(&reason);
         }
         self.compacted = self.status.take().map(|(item, _)| item);
         Vec::new()
@@ -322,20 +327,32 @@ impl Normalizer {
         })]
     }
 
-    fn failed_compaction(&mut self) -> Vec<Update> {
-        match self.status.take() {
-            Some((mut item, status)) if status == "compacting" => vec![revise(&mut item, |next| {
-                next.metadata = Some(Metadata::Notice(notice_metadata(WARNING, "compact_failed")));
-                next.content = Some(notice_text("Compaction did not finish"));
-            })],
-            _ => Vec::new(),
-        }
+    /// The running row says why it did not finish, and stays known: the CLI answers with the reason once more.
+    fn failed_compaction(&mut self, reason: &str) -> Vec<Update> {
+        let Some((mut item, _)) = self.status.take_if(|(_, status)| status == "compacting") else { return Vec::new() };
+        let text = if reason.is_empty() { "Compaction did not finish" } else { reason };
+        let update = revise(&mut item, |next| {
+            next.metadata = Some(Metadata::Notice(notice_metadata(WARNING, "compact_failed")));
+            next.content = Some(notice_text(text));
+        });
+        // A summary still awaited belongs to the row of its own boundary.
+        self.compacted = if self.summary_due { self.compacted.take() } else { Some(item) };
+        vec![update]
+    }
+
+    /// Whether `turn` has a failed compaction whose answer is still to come; it is asked once.
+    pub(super) fn repeats_a_failed_compaction(&mut self, turn: &str) -> bool {
+        let failed = |item: &mut Item| {
+            matches!(&item.metadata, Some(Metadata::Notice(metadata)) if metadata.code == "compact_failed")
+                && (item.turn_id.is_empty() || item.turn_id == turn)
+        };
+        self.compacted.take_if(failed).is_some()
     }
 
     /// A compacting notice the stream never finished must not run forever.
     pub(super) fn abandoned_compaction(&mut self) -> Vec<Update> {
         let mut updates = self.unbounded_compaction();
-        updates.extend(self.failed_compaction());
+        updates.extend(self.failed_compaction(""));
         updates
     }
 

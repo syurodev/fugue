@@ -579,6 +579,12 @@ Changed (the CLI's output is untrusted; each of these is stricter than Go or fix
   still the end of a compaction); `[Request interrupted by user for tool use]` is the CLI's own echo too; and the answer to
   `initialize` gives the command list until the first `system/init`, with a synced skill under its qualified alias and the
   built-in terminal commands left out.
+- A compaction is one notice (FUG-687, ADR 0018): the status that reports `compact_result` keeps the open row, the
+  `compact_boundary` revises it, a failure says why ("Compaction stopped." for a Stop), and output does not forget it;
+  a turn's result closes one left open. Go forgets it at that status and records a second row. The answer of no model
+  that repeats a failure's reason is not stored. Any other command the CLI refuses (`local_command_outcome.kind`
+  `failed`) is a warning notice with the code `local_command_failed`, not a reply of Claude. The vector and golden
+  tests rewrite the affected Go steps.
 - A denial whose note is empty or shows nothing sends "The user declined this request." The Go host sends the empty
   message, after which the API refuses every turn of the conversation (FUG-660, ADR 0018). The vector test rewrites that
   one line of the Go vectors and counts it.

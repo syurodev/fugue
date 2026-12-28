@@ -82,8 +82,16 @@ impl Actor {
         Some(Failed::user(Code::VendorSessionState, why))
     }
 
-    /// Tells the callers that do not wait for the actor whether it holds an open turn.
+    /// Tells the callers that do not wait for the actor whether it holds an open turn, and the subscribers when that
+    /// changes: a turn of the vendor's own changes no state they would hear of.
+    pub(super) fn set_open_turns(&self, open: bool) {
+        let was = std::mem::replace(&mut self.live.gate().open_turns, open);
+        if was != open {
+            self.host.activity.announce(&self.info.id);
+        }
+    }
+
     pub(super) fn mark_open_turns(&self) {
-        self.live.gate().open_turns = !self.turns.is_empty();
+        self.set_open_turns(!self.turns.is_empty());
     }
 }

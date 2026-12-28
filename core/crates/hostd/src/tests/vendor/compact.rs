@@ -1,6 +1,8 @@
 //! The context panel's Compact: offered only for a live session whose vendor lists the command, refused on the press
 //! when the state changed, and sent as the vendor's own `/compact`, once.
 
+use std::time::Duration;
+
 use fugue_platform::errcode::Code;
 use fugue_transcript::{AssistantMessageContent, AssistantMessageMetadata, Content, Item, Kind, Metadata, NoticeContent, NoticeMetadata};
 use fugue_vendor_contract::{Attachment, Observation, SlashCommand};
@@ -219,5 +221,35 @@ async fn a_locked_vault_is_the_reason_it_cannot_be_pressed() {
     let (host, session) = answered().await;
     host.data.vault.lock();
     assert_eq!(offer(&host, &session).await.as_deref(), Some("The vault is locked. Unlock it to continue."));
+    host.stop().await;
+}
+
+/// What the composer reads the session again for: the next activity of it that the topic carries, if one comes.
+async fn told(topic: &mut crate::events::Subscription, session: &str, limit: Duration) -> bool {
+    let next = async {
+        loop {
+            let Some(event) = topic.next().await else { return false };
+            if event.kind == "vendor_session.activity" && String::from_utf8_lossy(&event.payload).contains(session) {
+                return true;
+            }
+        }
+    };
+    tokio::time::timeout(limit, next).await.unwrap_or(false)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_of_the_vendors_own_tells_the_subscribers_at_its_start_and_at_its_end() {
+    let (host, session) = answered().await;
+    let mut topic = host.hub.subscribe("vendor-sessions", None).await.unwrap();
+    let (long, short) = (Duration::from_secs(30), Duration::from_millis(300));
+    host.vendor.emit(said(&session, OWN, "own", "claude-x", ""));
+    assert!(told(&mut topic, &session, long).await, "its start");
+    host.vendor.emit(said(&session, OWN, "more", "claude-x", ""));
+    host.until(&session, |event| event.metadata.item_id == "more").await;
+    assert!(!told(&mut topic, &session, short).await, "only a change is told");
+    end(&host, &session, OWN).await;
+    assert!(told(&mut topic, &session, long).await, "its end");
+    assert!(!told(&mut topic, &session, short).await, "once");
+    assert_eq!(offer(&host, &session).await.as_deref(), Some(""));
     host.stop().await;
 }

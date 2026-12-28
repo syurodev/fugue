@@ -45,6 +45,14 @@ trial unless it says otherwise.
   through the same filters and masks. That answer does not name the commands of the terminal alone, so
   the known built-in ones are left out until `system/init` names them.
 - **A fold of file rows counts files**, not rows: an edit is a call and a change.
+- **A compaction is one row** (FUG-687, measured with CLI 2.1.358). The CLI reports `compact_result` in a blank
+  status before `compact_boundary`, which the Go host takes as the end of the status: its "Compacting" row stays for
+  ever and the boundary adds a second one. Here the open row is kept, through output too, and becomes the compacted
+  row or the failed one with its reason; a turn's result closes one that nothing ended. The answer of no model that
+  repeats the reason is not stored. Rows stored before are drawn hidden beside their turn's compacted row, else as
+  not finished once the turn is over; nothing is migrated.
+- **A refused command is a notice.** The CLI answers it as a message of the model `<synthetic>` with
+  `local_command_outcome.kind` `failed`; it is stored as a warning notice, not as a reply of Claude.
 - **A model in angle brackets** (`<synthetic>`) is not named in a footer.
 - **A stop interrupts before it closes stdin**, because the CLI does not heed the end of its input while a
   tool runs. The interrupt also cancels the queued messages. It has 1.5 seconds, taken out of the 10 of the

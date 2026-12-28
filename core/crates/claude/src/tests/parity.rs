@@ -124,6 +124,24 @@ fn go_defects_of_the_real_cli(name: &str, go_steps: &mut Value) {
     *go_steps = Value::Null;
 }
 
+/// The Go host forgets an open compaction at any output and at a blank status, and its row runs for ever. Here the
+/// row stays open until the CLI or its turn says how it ended (ADR 0018): one update more in two scenarios.
+fn compactions_kept_open(name: &str, go_steps: &mut Value) {
+    let (line, id, raw, said) = match name {
+        "more/activity" => (12, "notice-f", "f", "Compaction did not finish"),
+        "more/compacting" => (7, "notice-s4", "s4", "nope"),
+        _ => return,
+    };
+    let row = |code: &str, level: &str, text: &str, revision: u64| {
+        let metadata = json!({"code": code, "level": level});
+        json!({"content": {"text": text}, "id": id, "kind": "notice", "metadata": metadata, "raw": raw, "revision": revision, "turn": "turn-1"})
+    };
+    let list = go_steps.as_array_mut().unwrap();
+    let at = list.iter().position(|step| step["line"].as_u64() > Some(line)).unwrap_or(list.len());
+    let (before, after) = (row("status", "info", "compacting", 0), row("compact_failed", "warning", said, 1));
+    list.insert(at, json!({"line": line, "op": "update", "before": before, "after": after}));
+}
+
 /// What the Go host does with no open turn, and between two compactions (FUG-674). It emits a notice or a quota figure
 /// with no turn, which its host then drops; here they wait for the next turn. It takes every message the CLI wrote
 /// itself for a compaction summary; here only the one after a boundary is.
@@ -230,6 +248,7 @@ fn scenarios_normalize_and_answer_as_go_does() {
         go_defects(name, &mut expected);
         go_defects_of_the_real_cli(name, &mut expected_steps);
         go_defects_between_turns(name, &mut expected_steps);
+        compactions_kept_open(name, &mut expected_steps);
         let mut expected_wrote = scenario["wrote"].clone();
         declined += denials_without_a_note(&mut expected_wrote);
         go_defects_of_the_person(name, (&mut expected_steps, &mut expected), (&mut got, &mut requests));
