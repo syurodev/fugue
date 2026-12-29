@@ -25,6 +25,13 @@ reply() {
 
 handle=3f2504e0-4f89-41d3-9a0c-0305e82c3301
 turns=0
+# As stubborn as a vendor can be: it ignores being asked to end, and so does what it starts, and
+# it stays after its input is closed. Only SIGKILL ends it; a minute ends what a failed run left.
+if [ -f "$at/stubborn" ]; then
+  trap '' INT TERM
+  sleep 60 </dev/null >/dev/null 2>&1 &
+  publish stubborn.pid "$!"
+fi
 publish vendor.pid "$$"
 publish nofile "$(ulimit -n)"
 [ ! -f "$at/knock-at-start" ] || knock knocked-at-start
@@ -73,10 +80,11 @@ while IFS= read -r line; do
     # Changes a file of the root when the test says so.
     *'edit the file'*)
       publish editing yes
-      while [ ! -f "$at/edit-now" ]; do sleep 0.05; done
+      while [ -d "$at" ] && [ ! -f "$at/edit-now" ]; do sleep 0.05; done
       printf 'two' > changed
       reply done ;;
     *) reply done ;;
     esac ;;
   esac
 done
+[ ! -f "$at/stubborn" ] || exec sleep 60

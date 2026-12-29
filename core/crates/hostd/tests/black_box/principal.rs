@@ -5,6 +5,7 @@ use std::path::Path;
 
 use fugue_proto::generated::fugue::host::v1 as hostpb;
 use fugue_proto::generated::fugue::interaction::v1 as interactionpb;
+use fugue_proto::generated::fugue::memory::v1 as memorypb;
 use fugue_proto::generated::fugue::sessiontools::v1 as toolspb;
 use fugue_proto::generated::fugue::vendors::v1 as vendorpb;
 use fugue_storage::rusqlite::Connection;
@@ -97,7 +98,7 @@ fn a_session_reaches_its_tools_and_one_shared_slot_and_nothing_of_a_client() {
     let version = format!(r#""version":"{}""#, env!("CARGO_PKG_VERSION"));
     assert!(server.contains(&version), "the bridge names another version: {server}");
     let written = published(&home, "allowed");
-    assert!(written.contains(r#""id":2"#) && !written.contains(r#""isError":true"#), "{written}");
+    assert!(written.contains(r#""id":2"#) && written.contains("revision=1"), "{written}");
     let second = card(&mut rig);
     assert_ne!(second.request_id, asked.request_id);
     tell(&home, "cancel");
@@ -106,6 +107,10 @@ fn a_session_reaches_its_tools_and_one_shared_slot_and_nothing_of_a_client() {
     card(&mut rig);
     tell(&home, "kill");
     no_card(&mut rig);
+    // Of the three writes, the one that was allowed is stored and no other.
+    let request = memorypb::ListEntriesRequest { workspace_id: rig.workspace.clone(), ..Default::default() };
+    let listed: memorypb::ListEntriesResponse = rig.app.call("/fugue.memory.v1.MemoryService/ListEntries", &request).unwrap();
+    assert_eq!(listed.entries.iter().map(|entry| entry.label.as_str()).collect::<Vec<_>>(), ["allowed"]);
 
     // Closing the session ends what it started.
     let request = vendorpb::CloseSessionRequest { command_id: "close".to_owned(), session_id: id.clone(), ..Default::default() };

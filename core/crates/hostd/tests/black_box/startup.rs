@@ -4,6 +4,7 @@
 use std::fs;
 use std::os::unix::fs::{symlink, DirBuilderExt, MetadataExt, PermissionsExt};
 use std::process::Stdio;
+use std::time::{Duration, Instant};
 
 use fugue_platform::clock::SystemClock;
 use fugue_platform::ids::Sequence;
@@ -39,6 +40,9 @@ fn a_serving_host_names_itself_in_a_private_file_and_socket() {
     let files = home.files();
     for name in ["host.json", "fugue.sock", "fugue.db", "fugue.lock"] {
         assert_eq!(files.get(name), Some(&0o600), "{name} of {files:?}");
+    }
+    for (name, mode) in &files {
+        assert_eq!(mode & 0o077, 0, "{name} is open to others: {mode:o}");
     }
     host.stop();
 }
@@ -109,7 +113,16 @@ fn a_data_directory_that_cannot_be_trusted_or_read_is_refused() {
     // A bad configuration is said to a pipe nobody reads: still the failure code, not a panic.
     let mut command = home.command(&["serve"]);
     command.env("SYNX_FUGUE_DATA_DIR", "not-absolute").stderr(closed_pipe()).stdout(Stdio::null());
-    assert_eq!(command.status().unwrap().code(), Some(1));
+    let mut child = command.spawn().unwrap();
+    let mut ended = None;
+    let start = Instant::now();
+    while ended.is_none() && start.elapsed() < crate::wire::DEADLINE {
+        std::thread::sleep(Duration::from_millis(10));
+        ended = child.try_wait().unwrap();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    assert_eq!(ended.and_then(|status| status.code()), Some(1));
 }
 
 #[test]

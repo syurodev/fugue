@@ -132,10 +132,26 @@ impl Conn {
         self.call(&format!("{HOST}Hello"), &request)
     }
 
-    /// Sends the head of a Hello whose body never comes, and returns when the host waits for it.
-    pub(crate) fn hold_hello(&mut self) {
-        self.head(&format!("{HOST}Hello"), "application/proto", 10, "Expect: 100-continue\r\n");
+    /// Starts a `Hello` and keeps its body back, which is returned: the request is under way once
+    /// the host asks for the body.
+    pub(crate) fn hold_hello(&mut self) -> Vec<u8> {
+        let request = hostpb::HelloRequest {
+            client_name: "held".to_owned(),
+            supported_api_versions: vec!["v1".to_owned()],
+            client_kind: hostpb::ClientKind::CLIENT_KIND_CLI.into(),
+            ..Default::default()
+        };
+        let body = encode_message(&request);
+        self.head(&format!("{HOST}Hello"), "application/proto", body.len(), "Expect: 100-continue\r\n");
         assert!(self.line().contains("100 Continue"));
+        self.line();
+        body
+    }
+
+    /// Sends the body that was held back, and returns the status of the answer.
+    pub(crate) fn finish(&mut self, body: &[u8]) -> u16 {
+        self.write(body);
+        self.response_head().status
     }
 
     /// Opens a server stream; the connection is the stream's from here on.

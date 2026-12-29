@@ -2,8 +2,10 @@
 //! own, with a scratch home and a `PATH` that holds only what the test put there.
 
 #![allow(clippy::disallowed_methods)]
-// Linux, where these cases were proven before: much of them is the adoption of orphans and the
-// kernel's word on a peer, which macOS has no part of.
+// Linux, where the cases these replace were proven: much of them is the adoption of orphans and
+// the kernel's word on a peer. On macOS, which the nightly run tests, the host is covered by the
+// tests in the crates (drain, stop signals, heavy slots, data directory and socket paths), and the
+// binary itself by `open_files.rs`.
 #![cfg(target_os = "linux")]
 // The whole binary is test code.
 #![allow(clippy::unwrap_used, clippy::panic)]

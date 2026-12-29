@@ -1,10 +1,11 @@
 //! Vendor sessions of a real host: what their processes may do and what a stop leaves of them.
 
 use fugue_proto::generated::fugue::vendors::v1 as vendorpb;
-use rustix::process::Signal;
+use fugue_storage::rusqlite::Connection;
+use rustix::process::{Pid, Signal};
 
-use crate::support::Home;
-use crate::vendor::{alive, pid_of, published, until_gone, Rig, VENDORS};
+use crate::support::{until, Home};
+use crate::vendor::{alive, pid_of, published, runs, until_gone, Reap, Rig, VENDORS};
 
 #[test]
 fn a_process_of_the_vendor_is_no_client_while_it_starts_or_runs() {
@@ -48,35 +49,37 @@ fn a_child_nobody_can_place_in_a_session_ends_with_the_host() {
     until_gone("the child that cleared its environment", child);
 }
 
-#[test]
-fn a_stop_ends_a_start_under_way_and_refuses_it() {
-    let home = Home::new();
-    let mut rig = Rig::new(&home);
-    std::fs::write(home.path("hang-initialize"), "").unwrap();
-    let mut app = rig.host.app();
-    let request = vendorpb::StartSessionRequest {
-        command_id: "hanging".to_owned(),
-        vendor: vendorpb::Vendor::VENDOR_CLAUDE.into(),
-        workspace_id: rig.workspace.clone(),
-        ..Default::default()
-    };
-    let procedure = format!("{VENDORS}StartSession");
-    let starting = std::thread::spawn(move || app.call::<_, vendorpb::StartSessionResponse>(&procedure, &request).is_err());
-    let (vendor, child) = (pid_of(&home, "vendor.pid"), pid_of(&home, "child.pid"));
-    rig.host.proc.signal(Signal::TERM);
-    // Refused, or cut with the connection: the thread ends in a panic of its own then.
-    assert!(starting.join().unwrap_or(true), "the start under way was answered as done");
-    assert_eq!(rig.host.proc.exit_code(), 0, "{}", rig.host.proc.stderr());
-    until_gone("the vendor of the start", vendor);
-    until_gone("its child", child);
+/// The state and the reason of the close of the one session, as the host stored them.
+fn stored_close(home: &Home) -> (String, String) {
+    let database = Connection::open(home.data().join(fugue_storage::DB_FILE_NAME)).unwrap();
+    let row = "SELECT state, close_reason FROM vendor_sessions";
+    database.query_row(row, [], |row| Ok((row.get(0)?, row.get(1)?))).unwrap()
 }
 
-/// One signal ends the drain cleanly; a second one, with a request holding the drain open, cuts it.
-/// Neither leaves the vendor, its command or a child that detached itself.
+/// Stops the host with one signal or two, and holds that none of `processes` is left. With one
+/// the host waits for its stop: the vendor is gone when the host is.
+fn stop_and_require_gone(rig: &mut Rig, signals: usize, vendor: Pid, processes: &[(&str, Pid)]) {
+    rig.host.proc.signal(Signal::TERM);
+    if signals > 1 {
+        until("the drain begins", || rig.host.proc.stderr().contains("stop signal; draining"));
+        rig.host.proc.signal(Signal::TERM);
+    }
+    assert_eq!(rig.host.proc.exit_code(), 0, "{}", rig.host.proc.stderr());
+    if signals == 1 {
+        assert!(!runs(vendor), "the vendor outlived the host");
+    }
+    until_gone("the vendor", vendor);
+    for (what, pid) in processes {
+        until_gone(what, *pid);
+    }
+}
+
+/// A stubborn vendor in a turn, with a command and a child that detached itself.
 #[test]
 fn a_host_that_stops_leaves_no_process_of_its_vendor() {
-    for twice in [false, true] {
+    for signals in [1, 2] {
         let home = Home::new();
+        std::fs::write(home.path("stubborn"), "").unwrap();
         let mut rig = Rig::new(&home);
         let id = rig.start();
         rig.send(&id, "send-1", "start detached").unwrap();
@@ -84,26 +87,39 @@ fn a_host_that_stops_leaves_no_process_of_its_vendor() {
         rig.until_state(&id, "ready");
         rig.send(&id, "send-2", "hold the turn").unwrap();
         let (vendor, child) = (pid_of(&home, "vendor.pid"), pid_of(&home, "child.pid"));
-        let mut held = rig.host.connect();
-        if twice {
-            held.hold_hello();
-        }
-        rig.host.proc.signal(Signal::TERM);
-        if twice {
-            let socket = rig.host.socket.clone();
-            crate::support::until("the drain begins", || !socket.exists());
-            rig.host.proc.signal(Signal::TERM);
-        }
-        assert_eq!(rig.host.proc.exit_code(), 0, "{}", rig.host.proc.stderr());
-        for (what, pid) in [("the vendor", vendor), ("its command", child), ("its detached child", detached)] {
-            until_gone(what, pid);
-        }
-        let mut again = Rig::again(&home, rig.workspace.clone());
+        let stubborn = pid_of(&home, "stubborn.pid");
+        let _reap = (Reap(vendor), Reap(child), Reap(stubborn), Reap(detached));
+        let left = [("its command", child), ("what it started first", stubborn), ("its detached child", detached)];
+        stop_and_require_gone(&mut rig, signals, vendor, &left);
         // A second signal does not wait for the session to be written down as closed.
-        if !twice {
-            assert_eq!(again.session(&id).state, "closed");
+        if signals == 1 {
+            assert_eq!(stored_close(&home), ("closed".to_owned(), "host_stop".to_owned()));
         }
-        again.host.stop();
+    }
+}
+
+#[test]
+fn a_stop_ends_a_start_under_way_and_refuses_it() {
+    for signals in [1, 2] {
+        let home = Home::new();
+        std::fs::write(home.path("stubborn"), "").unwrap();
+        std::fs::write(home.path("hang-initialize"), "").unwrap();
+        let mut rig = Rig::new(&home);
+        let mut app = rig.host.app();
+        let request = vendorpb::StartSessionRequest {
+            command_id: "hanging".to_owned(),
+            vendor: vendorpb::Vendor::VENDOR_CLAUDE.into(),
+            workspace_id: rig.workspace.clone(),
+            ..Default::default()
+        };
+        let procedure = format!("{VENDORS}StartSession");
+        let starting = std::thread::spawn(move || app.call::<_, vendorpb::StartSessionResponse>(&procedure, &request).is_err());
+        let (vendor, child) = (pid_of(&home, "vendor.pid"), pid_of(&home, "child.pid"));
+        let stubborn = pid_of(&home, "stubborn.pid");
+        let _reap = (Reap(vendor), Reap(child), Reap(stubborn));
+        stop_and_require_gone(&mut rig, signals, vendor, &[("its command", child), ("what it started first", stubborn)]);
+        // Refused, or cut with the connection: the thread ends in a panic of its own then.
+        assert!(starting.join().unwrap_or(true), "the start under way was answered as done");
     }
 }
 

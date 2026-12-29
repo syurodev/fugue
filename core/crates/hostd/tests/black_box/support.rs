@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -45,7 +44,12 @@ impl Home {
         // As the macOS temporary directory is a link, and a data directory reached through one is
         // refused.
         let root = fs::canonicalize(root).unwrap();
-        Self { root }
+        let home = Self { root };
+        // In front of what the machine has: a test that means to run one puts its own.
+        for name in ["claude", "codex", "gh"] {
+            home.script(name, "#!/bin/sh\nexit 1\n");
+        }
+        home
     }
 
     pub(crate) fn path(&self, relative: &str) -> PathBuf {
@@ -69,7 +73,7 @@ impl Home {
 
     pub(crate) fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new(HOSTD);
-        command.args(args).env_clear().stdin(Stdio::null());
+        command.args(args).env_clear().stdin(Stdio::null()).current_dir(self.path("home"));
         command.env("PATH", format!("{}:/usr/bin:/bin", self.path("bin").display()));
         for (name, at) in [
             ("SYNX_FUGUE_DATA_DIR", "data"),
@@ -117,7 +121,10 @@ impl Home {
             for entry in fs::read_dir(dir).unwrap().map(Result::unwrap) {
                 let meta = fs::symlink_metadata(entry.path()).unwrap();
                 let name = entry.path().strip_prefix(base).unwrap().to_string_lossy().into_owned();
-                out.insert(name, meta.mode() & 0o777);
+                // It comes and goes with a write that is under way.
+                if name != "fugue.db-journal" {
+                    out.insert(name, meta.mode() & 0o777);
+                }
                 if meta.is_dir() {
                     walk(&entry.path(), base, out);
                 }
@@ -231,8 +238,7 @@ impl Host {
 
 /// Everything a process writes on stderr is read by nobody: the pipe is closed before it starts.
 pub(crate) fn closed_pipe() -> Stdio {
-    let (read, mut write) = std::io::pipe().unwrap();
+    let (read, write) = std::io::pipe().unwrap();
     drop(read);
-    assert!(write.write_all(b"x").is_err());
     Stdio::from(write)
 }

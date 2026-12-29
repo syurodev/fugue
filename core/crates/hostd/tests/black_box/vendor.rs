@@ -6,7 +6,7 @@ use std::os::unix::fs::DirBuilderExt;
 use fugue_proto::generated::fugue::vault::v1 as vaultpb;
 use fugue_proto::generated::fugue::vendors::v1 as vendorpb;
 use fugue_proto::generated::fugue::workspace::v1 as workspacepb;
-use rustix::process::{test_kill_process, Pid};
+use rustix::process::{kill_process, test_kill_process, Pid, Signal};
 
 use crate::support::{until, Home, Host};
 use crate::wire::{Conn, Refusal};
@@ -134,4 +134,21 @@ pub(crate) fn alive(pid: Pid) -> bool {
 
 pub(crate) fn until_gone(what: &str, pid: Pid) {
     until(&format!("{what} is gone"), || !alive(pid));
+}
+
+/// Ends what a failed test left of a process that does not end by itself soon.
+pub(crate) struct Reap(pub(crate) Pid);
+
+impl Drop for Reap {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            let _ = kill_process(self.0, Signal::KILL);
+        }
+    }
+}
+
+/// Whether `pid` is a process that has not ended: one that waits to be reaped has.
+pub(crate) fn runs(pid: Pid) -> bool {
+    let stat = fs::read_to_string(format!("/proc/{}/stat", pid.as_raw_nonzero())).unwrap_or_default();
+    stat.rsplit_once(") ").is_some_and(|(_, rest)| !rest.starts_with('Z'))
 }

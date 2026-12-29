@@ -1,5 +1,7 @@
 //! How a serving host is told to end, and what it leaves.
 
+use std::time::{Duration, Instant};
+
 use fugue_proto::generated::fugue::host::v1 as hostpb;
 use rustix::process::Signal;
 
@@ -75,32 +77,60 @@ fn a_forced_shutdown_cuts_what_is_running_and_exits_cleanly() {
     let mut held = host.cli();
     held.hold_hello();
     let mut control = host.cli();
+    let asked = Instant::now();
     // A forced drain may close the connection before its own answer.
     let status = control.post(&format!("{HOST}Shutdown"), "application/proto", &fugue_rpc::encode_message(&shutdown("force", true))).0;
     assert_eq!(status, 200);
     assert_eq!(host.proc.exit_code(), 0, "{}", host.proc.stderr());
+    // A drain that is not forced cuts the held request only after five seconds.
+    assert!(asked.elapsed() < Duration::from_secs(4), "the forced drain took {:?}", asked.elapsed());
     assert_left(&home);
 }
 
-/// One stop signal drains and exits with the code of the signal; a second one ends a drain that a
-/// request holds open.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Held {
+    Nothing,
+    /// A request under way, answered after the host is announced no longer.
+    Answered,
+    /// A request under way that never ends: a second signal ends the drain.
+    CutByTheSecond,
+}
+
+/// One stop signal drains and exits with the code of the signal; the host is announced no longer
+/// while it still answers; a second signal ends a drain that a request holds open.
 #[test]
 fn stop_signals_drain_the_host_and_a_second_one_ends_the_wait() {
-    for (signal, code, twice) in [(Signal::TERM, 0, false), (Signal::INT, 130, false), (Signal::TERM, 0, true), (Signal::INT, 130, true)] {
+    let cases = [
+        (Signal::TERM, 0, Held::Nothing),
+        (Signal::INT, 130, Held::Nothing),
+        (Signal::TERM, 0, Held::Answered),
+        (Signal::TERM, 0, Held::CutByTheSecond),
+        (Signal::INT, 130, Held::CutByTheSecond),
+    ];
+    for (signal, code, held) in cases {
         let home = Home::new();
         let mut host = home.serve();
-        let mut held = host.connect();
-        if twice {
-            held.hold_hello();
-        }
+        let mut request = host.connect();
+        let body = (held != Held::Nothing).then(|| request.hold_hello());
         host.proc.signal(signal);
-        if twice {
+        if let Some(body) = body {
             // The drain has begun: nothing new finds the host, which the request keeps running.
             until("the socket and host.json go", || !host.socket.exists() && !home.data().join("host.json").exists());
-            assert!(host.proc.child.try_wait().unwrap().is_none(), "the drain did not wait for the request");
-            host.proc.signal(signal);
+            assert!(host.proc.running(), "the drain did not wait for the request");
+            if held == Held::Answered {
+                // Well inside the five seconds a drain gives a request: one that cuts at once is
+                // seen to have done it.
+                std::thread::sleep(Duration::from_secs(2));
+                // Answered, though with the refusal of a host that drains.
+                assert_eq!(request.finish(&body), 503);
+                drop(request);
+            } else {
+                host.proc.signal(signal);
+            }
         }
-        assert_eq!(host.proc.exit_code(), code, "{signal:?}, twice {twice}: {}", host.proc.stderr());
+        assert_eq!(host.proc.exit_code(), code, "{signal:?}, {held:?}: {}", host.proc.stderr());
+        let second = host.proc.stderr().contains("second stop signal; ending the drain wait");
+        assert_eq!(second, held == Held::CutByTheSecond, "{}", host.proc.stderr());
         assert_left(&home);
     }
 }

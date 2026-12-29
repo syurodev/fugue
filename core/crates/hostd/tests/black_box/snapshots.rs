@@ -92,7 +92,7 @@ case "$*" in
   if [ -f "$at/hold-once" ]; then
     rm "$at/hold-once"
     : > "$at/holding"
-    while [ ! -f "$at/release" ]; do sleep 0.05; done
+    while [ -d "$at" ] && [ ! -f "$at/release" ]; do sleep 0.05; done
   fi ;;
 esac
 exec /usr/bin/git "$@"
@@ -116,6 +116,7 @@ fn an_app_started_host_nobody_uses_records_the_turns_changes_before_it_stops() {
     until("the end of the turn is held", || home.path("holding").exists());
     std::thread::sleep(PAST_THE_GRACE.saturating_sub(left.elapsed()));
     assert!(host.proc.running(), "the host left in the middle of the end of a turn: {}", host.proc.stderr());
+    assert!(home.data().join("host.json").exists(), "the host drains in the middle of the end of a turn");
     fs::write(home.path("release"), "").unwrap();
     assert_eq!(host.proc.exit_code(), 0, "{}", host.proc.stderr());
 
