@@ -16,6 +16,12 @@ impl Actor {
     pub(super) async fn append(&mut self, event: Event) -> Result<(), Fault> {
         if event.kind == TURN_ENDED {
             // Before the event is published, for the same reason as at a turn's start.
+            {
+                let mut gate = self.live.gate();
+                if gate.own.as_deref() == Some(event.turn_id.as_str()) {
+                    (gate.own, gate.own_stopped) = (None, None);
+                }
+            }
             self.set_open_turns(self.turns.iter().any(|turn| *turn != event.turn_id));
             self.record_turn_diff(&event.turn_id).await;
             // Nothing of the turn stays live except the subagents detached from it.

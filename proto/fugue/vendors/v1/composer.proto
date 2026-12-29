@@ -373,6 +373,9 @@ message ComposerSession {
   // process offers it; empty otherwise, and always empty for a vendor without it.
   string send_now_label = 18;
   string send_now_tooltip = 19;
+  // own_turn says that the vendor runs a turn it began by itself, such as its answer to a background task that
+  // ended. The state stays "ready", and a message can be sent; a client offers Stop, which reaches that turn.
+  bool own_turn = 20;
 }
 
 message AttachmentCandidate {

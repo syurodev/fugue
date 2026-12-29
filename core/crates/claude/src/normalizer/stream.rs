@@ -184,8 +184,14 @@ impl Normalizer {
         let mut turn = self.current_turn();
         // Output with no turn open, after a background task, belongs to a vendor turn of its own, as a recorded frame of
         // it does. Only a block that ends up cut off is stored under this one.
-        if turn.is_empty() && self.live && is_uuid(&frame.env.uuid) {
+        // A turn the CLI begins by itself is known from its first message on, not only from the first whole block:
+        // a Stop must be offered while that one is written.
+        let begins = frame.body.obj("event").and_then(|event| event.str("type")).is_ok_and(|kind| kind == "message_start");
+        if turn.is_empty() && (self.live || begins) && is_uuid(&frame.env.uuid) {
             turn = format!("vendor-{}", frame.env.uuid);
+            if begins {
+                self.vendor_turn.clone_from(&turn);
+            }
         }
         self.streamed(frame, &turn, "")
     }

@@ -42,6 +42,9 @@ pub(super) fn tail(text: &str, limit: usize) -> &str {
 
 impl Actor {
     pub(super) async fn vault_changed(&mut self) -> Result<(), Fault> {
+        if !self.unlocked() && self.fugue_turn().is_none() {
+            self.live.stop_own(self.host.relay.as_ref());
+        }
         let waiting = self.state.kind == SessionState::Waiting && self.state.reason == Some(WaitingReason::VaultLocked);
         if self.unlocked() {
             return if waiting { self.note_transition(FactKind::Unlocked, None).await } else { Ok(()) };
@@ -110,7 +113,7 @@ impl Actor {
         self.append(ended).await?;
         self.state = next;
         self.close_turn(turn);
-        Ok(())
+        self.close_absorbed(outcome, "").await
     }
 
     pub(super) async fn end_vault_locked(
@@ -133,6 +136,7 @@ impl Actor {
         self.state = next;
         self.vault_interrupt = None;
         self.close_turn(turn);
+        self.close_absorbed(outcome, "").await?;
         // The vault may have been unlocked while the turn was still ending: that change found
         // nothing waiting, and no other one follows.
         if self.unlocked() {

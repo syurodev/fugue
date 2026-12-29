@@ -208,6 +208,7 @@ fn route(shared: &Arc<Shared>, observation: &Observation, handshake: &mut Handsh
             state.phase = Phase::Ready;
             state.end_turn();
         }
+        state.own_done.cancel();
     }
     drop(state);
     let title = lock(&shared.titler).observe(observation);

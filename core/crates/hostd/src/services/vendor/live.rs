@@ -99,6 +99,10 @@ pub(super) struct Gate {
     pub(super) turn: Option<String>,
     /// The actor holds a turn open, one of the vendor's own included.
     pub(super) open_turns: bool,
+    /// The open turn the vendor began by itself, which a Stop can reach.
+    pub(super) own: Option<String>,
+    /// That turn once it was asked to stop: what it asked is answered no more.
+    pub(super) own_stopped: Option<String>,
     /// A message is being prepared or handed to the vendor.
     pub(super) sending: bool,
     /// The user stopped the message before its turn was known.
@@ -253,7 +257,11 @@ impl Live {
                     self.end_scopes(asks, relay);
                     return Ok(());
                 }
-                None => return Err(turn_not_active()),
+                None => {
+                    let turn = gate.own.clone().ok_or_else(turn_not_active)?;
+                    gate.own_stopped = Some(turn.clone());
+                    (turn, gate.asks.take())
+                }
             }
         };
         // The turn last: the relay remembers so many cancellations, and the scopes may be more.
@@ -261,6 +269,18 @@ impl Live {
         relay.cancel_turn(&self.session_id, &turn);
         self.stop_turn(turn);
         Ok(())
+    }
+
+    /// Stops the vendor's own turn, once, when no Stop reached it yet.
+    pub(super) fn stop_own(&self, relay: &dyn RequestRelay) {
+        let turn = {
+            let mut gate = self.gate();
+            let Some(turn) = gate.own.clone().filter(|turn| gate.own_stopped.as_ref() != Some(turn)) else { return };
+            gate.own_stopped = Some(turn.clone());
+            turn
+        };
+        relay.cancel_turn(&self.session_id, &turn);
+        self.stop_turn(turn);
     }
 
     /// Asks the vendor to stop `turn`; the actor hears only of a failure.

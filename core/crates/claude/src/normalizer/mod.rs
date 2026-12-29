@@ -233,7 +233,9 @@ impl Normalizer {
     pub fn normalize(&mut self, line: &[u8]) -> Result<Observation, Error> {
         let text = self.text_of(line)?;
         let frame = Obj::parse(&text).and_then(|body| Ok(Frame { env: Envelope::read(&body)?, body })).map_err(|_| self.refused())?;
+        let before = self.vendor_turn.clone();
         let mut observation = if frame.env.parent_tool_use_id.is_empty() { self.top(&frame) } else { self.nested(&frame) };
+        observation.own_turn = (self.vendor_turn != before).then(|| self.vendor_turn.clone()).filter(|turn| !turn.is_empty());
         observation.ended_agents = std::mem::take(&mut self.subagents.ended);
         // A result has cleared its turn by now: what waited for that one still goes into it.
         let turn = observation.turn_end.as_ref().map_or_else(|| self.current_turn(), |end| end.turn_id.clone());

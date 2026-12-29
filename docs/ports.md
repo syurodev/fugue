@@ -120,8 +120,8 @@ Changed:
 - A fold of rows that read, edit, create or delete files counts distinct files, and says "1 file" for one; the Go host
   counts rows, so an edit, which is a call and its change, counts twice. A model in angle brackets (`<synthetic>`) is not
   named in a turn's footer (FUG-660, ADR 0018).
-- The footer of a turn the vendor started by itself names no duration: the turn is known from its first output on, so
-  the time would be far short. The Go host names it (FUG-660, ADR 0018).
+- The footer of a turn the vendor started by itself names no duration: the turn is known from its first message on, not
+  from when the model was asked, so the time would be short. The Go host names it (FUG-660, ADR 0018).
 - A call marked unknown reads "No result for", never as done: it may have run. It offers nothing to answer, and a fold
   that holds it says how many have no result. The note the Claude adapter records when the CLI answers a late steer in a
   turn of its own draws nothing. The Go host labels the call as if it was done and shows the note (FUG-666).
@@ -953,6 +953,14 @@ Differences from the Go host:
   duration is logged (FUG-611). A delivery the vendor has not answered after two minutes stops the session.
 - An interrupt does not wait for the actor (FUG-613): a stop asked for while a message is being handed over keeps it back, or
   reaches the vendor as soon as the turn has a name.
+- A turn the CLI begins by itself (a background task reported, another agent wrote) is open from its `message_start`, and
+  Stop, Esc and a vault lock reach it with the protocol interrupt, its bound and its escalation. The session's state stays
+  `ready`, because only a ready session takes a message: `ComposerSession.own_turn` and the sidebar's running mark say that
+  it runs. It ends as `interrupted`, with no failure notice for the CLI's `error_during_execution`. A message sent during
+  it is Fugue's turn, and Stop is then that turn's: with `cancel_queued` it takes both. A turn the vault is already locked
+  for is stopped as it begins. From the CLI's notification of the task to its `message_start` nothing is offered. A CLI
+  that cannot cancel may take the waiting message after the interrupt, and then meets the escalation. The vendor turns an
+  interrupted turn of Fugue's had absorbed are closed with it. The Go host offers no Stop for a turn of the CLI's own.
 - A session whose old process leader is confirmed gone, but not its tree, can be resumed by the user alone, and the transcript
   gets a warning that a background command may still be working. An automatic resume and an unconfirmed leader are refused.
   After a killed host this is every session whose vendor has no scope (macOS, or no systemd), which the Go host resumes on

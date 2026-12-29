@@ -136,33 +136,8 @@ pub(super) struct Vendor {
     /// What the session was told of holding text.
     pub(super) holds: Mutex<Vec<bool>>,
     pub(super) hurry: super::fake_controls::Hurrying,
-}
-
-impl Vendor {
-    pub(super) fn steered(&self) -> Vec<String> {
-        self.steered.lock().unwrap().clone()
-    }
-
-    pub(super) fn controls(&self) -> Vec<String> {
-        self.controls.lock().unwrap().clone()
-    }
-
-    /// One control request: recorded, held, then answered.
-    pub(super) async fn control(&self, request: String) -> Result<(), Error> {
-        self.controls.lock().unwrap().push(request);
-        self.control_gate.pass().await;
-        if let Some(error) = self.control_refused.lock().unwrap().take() {
-            return Err(error());
-        }
-        if self.control_fails.load(Ordering::SeqCst) {
-            return Err(Error::new(Code::VendorInvalidProfile, format!("the vendor wrote {}", super::SECRET)));
-        }
-        Ok(())
-    }
-
-    pub(super) fn sent(&self) -> Vec<String> {
-        self.sent.lock().unwrap().clone()
-    }
+    /// The turn the vendor runs that it began by itself.
+    pub(super) own: Mutex<Option<String>>,
 }
 
 /// A process id no process has, under which the peer owner records a process that cannot be
@@ -295,6 +270,10 @@ impl Session for FakeSession {
         self.running.lock().unwrap().clone().map(|id| TurnRef { id })
     }
 
+    fn own_turn(&self) -> Option<TurnRef> {
+        self.vendor.own.lock().unwrap().clone().map(|id| TurnRef { id })
+    }
+
     fn permission_mode(&self) -> String {
         self.vendor.mode.lock().unwrap().clone()
     }
@@ -336,7 +315,7 @@ impl Session for FakeSession {
                 Err(fugue_vendor_contract::session_closed())
             } else if self.vendor.interrupt_fails.load(Ordering::SeqCst) {
                 Err(Error::new(Code::Internal, "the vendor did not stop"))
-            } else if self.running.lock().unwrap().as_ref() == Some(&turn.id) {
+            } else if [&self.running, &self.vendor.own].iter().any(|open| open.lock().unwrap().as_ref() == Some(&turn.id)) {
                 Ok(())
             } else {
                 Err(turn_not_running())

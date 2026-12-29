@@ -203,7 +203,7 @@ impl ComposerState {
 
     /// A turn runs.
     pub fn working(&self) -> bool {
-        self.info().is_some_and(|i| is_working(&i.state))
+        self.info().is_some_and(|i| is_working(&i.state) || i.own_turn)
     }
 
     // ---- target ----

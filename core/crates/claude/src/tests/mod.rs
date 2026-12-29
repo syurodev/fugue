@@ -15,6 +15,7 @@ mod golden;
 mod grant;
 mod inbound;
 mod launch;
+mod own_turn;
 mod parity;
 mod peer;
 mod real_cli;

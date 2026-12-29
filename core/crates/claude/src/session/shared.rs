@@ -85,6 +85,8 @@ pub(super) struct State {
     pub(super) turn: String,
     /// Cancelled when the running turn is over.
     pub(super) turn_done: CancellationToken,
+    /// Cancelled when a turn is over, for one that waits for the CLI's own turn to end.
+    pub(super) own_done: CancellationToken,
     /// The stream ended on a frame over the limit.
     pub(super) frame_too_large: bool,
     pub(super) mode: String,
@@ -111,6 +113,7 @@ impl Default for State {
             phase: Phase::Starting,
             turn: String::new(),
             turn_done: CancellationToken::new(),
+            own_done: CancellationToken::new(),
             frame_too_large: false,
             mode: String::new(),
             mode_reports: 0,
@@ -138,6 +141,7 @@ impl State {
     pub(super) fn end_turn(&mut self) {
         self.turn.clear();
         self.turn_done.cancel();
+        self.own_done.cancel();
     }
 
     pub(super) fn closed_error(&self) -> Error {

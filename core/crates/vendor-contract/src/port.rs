@@ -241,6 +241,10 @@ pub trait Session: Send + Sync {
     fn running_turn(&self) -> Option<TurnRef> {
         None
     }
+    /// The turn the vendor runs that it began by itself.
+    fn own_turn(&self) -> Option<TurnRef> {
+        None
+    }
     /// The permission mode the vendor last reported as in effect; empty when it has none.
     fn permission_mode(&self) -> String {
         String::new()

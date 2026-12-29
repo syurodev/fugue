@@ -66,6 +66,9 @@ impl Actor {
         self.sync_title(&observation.title).await?;
         // Before the records: what the vendor says after it took a message stands after it.
         self.persist_steer(observation.steer).await?;
+        if let Some(turn) = observation.own_turn {
+            self.own_turn_began(&turn).await?;
+        }
         self.persist_items(observation.records).await?;
         self.persist_updates(observation.updates).await?;
         // The partial is taken and dropped here: a handle kept past this observation would make
@@ -270,6 +273,39 @@ impl Actor {
         Ok(())
     }
 
+    /// The vendor began a turn by itself: it is open at once, so that it can be stopped before it has written a row.
+    async fn own_turn_began(&mut self, turn: &str) -> Result<(), Fault> {
+        if !self.opens_turn(turn) && !self.turns.contains(turn) {
+            return Ok(());
+        }
+        // Before the event: who hears of the turn may ask at once.
+        self.live.gate().own = Some(turn.to_owned());
+        self.ensure_vendor_turn(turn).await?;
+        // It is the model at work, which a locked vault does not allow: Fugue's turn would not have started either.
+        if !self.unlocked() {
+            self.live.stop_own(self.host.relay.as_ref());
+        }
+        self.host.activity.announce(&self.info.id);
+        Ok(())
+    }
+
+    /// Ends the turns of the vendor's own that shared the turn that just ended: a send the vendor took into one of its
+    /// own has that one's result. The one the vendor still runs stays.
+    pub(super) async fn close_absorbed(&mut self, outcome: &str, failure: &str) -> Result<(), Fault> {
+        let running = self.live.session.own_turn().map(|turn| turn.id);
+        let absorbed: Vec<String> =
+            self.turns.iter().filter(|id| id.starts_with(VENDOR_TURN) && running.as_ref() != Some(*id)).cloned().collect();
+        for id in absorbed {
+            let mut ended = Event::new(TURN_ENDED);
+            ended.turn_id.clone_from(&id);
+            outcome.clone_into(&mut ended.outcome);
+            failure.clone_into(&mut ended.failure_code);
+            self.append(ended).await?;
+            self.close_turn(&id);
+        }
+        Ok(())
+    }
+
     pub(super) async fn persist_turn_end(&mut self, end: TurnEnd) -> Result<(), Fault> {
         let (outcome, fact) = match end.outcome.as_str() {
             "completed" => ("completed", FactKind::TurnCompleted),
@@ -319,13 +355,7 @@ impl Actor {
         self.append(event).await?;
         self.state = next;
         self.close_turn(&turn);
-        // A send the vendor took into a turn of its own shares that turn's one result.
-        let absorbed: Vec<String> = self.turns.iter().filter(|id| id.starts_with(VENDOR_TURN)).cloned().collect();
-        for id in absorbed {
-            self.append(ended(&id)).await?;
-            self.close_turn(&id);
-        }
-        Ok(())
+        self.close_absorbed(outcome, failure).await
     }
 
     pub(super) fn close_turn(&mut self, turn: &str) {

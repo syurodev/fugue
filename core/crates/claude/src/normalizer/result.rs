@@ -113,6 +113,7 @@ impl Normalizer {
         let raw_ref = self.raw_ref(&frame.env);
         let asked = self.aborted_for_send(&turn, &parsed.subtype);
         let goes_on = self.goes_on(&turn, asked);
+        let stopped = self.stopped_own(&turn) && parsed.subtype == "error_during_execution";
         // Usage items are summed per turn: the turn that goes on has one more.
         let id = if goes_on { format!("{turn}-usage-{raw_ref}") } else { format!("{turn}-usage") };
         let item = self.item(id, turn.clone(), raw_ref, Metadata::Usage(metadata), Content::Usage(UsageContent {}));
@@ -130,7 +131,7 @@ impl Normalizer {
             credential_expires_at: fugue_transcript::parse_row_time(&parsed.credential_expires_at),
             ..TurnEnd::default()
         };
-        if asked {
+        if asked || stopped {
             end.outcome = "interrupted".to_owned();
         } else if parsed.subtype != "success" || parsed.is_error {
             end.outcome = "failed".to_owned();

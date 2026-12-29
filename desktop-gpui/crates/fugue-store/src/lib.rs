@@ -46,6 +46,8 @@ mod composer_menu_read;
 mod composer_model;
 #[cfg(test)]
 mod composer_named_tests;
+#[cfg(test)]
+mod composer_own_turn_tests;
 mod composer_paste;
 mod composer_picks;
 mod composer_resend;
