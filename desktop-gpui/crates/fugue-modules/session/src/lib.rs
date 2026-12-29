@@ -93,6 +93,7 @@ mod trow_message;
 mod trow_notice;
 mod trow_plan;
 mod trow_quiet;
+mod trow_report;
 mod trow_resumed;
 #[cfg(test)]
 mod trow_route_tests;

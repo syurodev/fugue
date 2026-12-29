@@ -14,8 +14,9 @@ use super::footer::{turn_that_runs, VENDOR_ORIGIN};
 use super::item::*;
 use super::labels::*;
 use super::project::ProjectOptions;
+use super::report::{summarize_report, ReportSummary};
 use super::spec::RowSpec;
-use crate::item::Kind;
+use crate::item::{Kind, NOTICE_AGENT_MESSAGE, NOTICE_AGENT_MESSAGE_LOST, NOTICE_SUBAGENT_REPORT, NOTICE_SUBAGENT_REPORT_LOST};
 use crate::text::opaque_debug;
 use crate::time::unix_millis;
 use crate::view::FileSummary;
@@ -124,6 +125,9 @@ pub struct RowDetail {
     pub reasoning: Option<ReasoningSummary>,
     pub plan: Option<PlanSummary>,
     pub notice: Option<NoticeSummary>,
+    /// Left out of the Go vectors while unset, which know no such row.
+    #[cfg_attr(test, serde(skip_serializing_if = "Option::is_none"))]
+    pub report: Option<ReportSummary>,
 }
 
 opaque_debug!(HookSummary, CompactedSummary, VendorExitSummary, CodeChangeSummary, TurnDiffSummary, ReasoningSummary, RowDetail);
@@ -356,6 +360,15 @@ impl RowSpec {
 
     fn fill_notice_detail(&mut self, item: &RowItem, vendor: &str) {
         match item.meta.code.as_str() {
+            NOTICE_SUBAGENT_REPORT | NOTICE_AGENT_MESSAGE => {
+                // The text is read when the row is opened: a window of them stays small.
+                self.opens = !item.locked && !item.view.text.trim().is_empty();
+                self.detail.report = Some(summarize_report(item));
+            }
+            NOTICE_SUBAGENT_REPORT_LOST | NOTICE_AGENT_MESSAGE_LOST => {
+                self.opens = false;
+                self.detail.report = Some(summarize_report(item));
+            }
             CODE_HOOK => {
                 let summary = summarize_hook(item);
                 self.opens = !summary.output.trim().is_empty();

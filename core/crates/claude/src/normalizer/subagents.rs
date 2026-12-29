@@ -11,6 +11,7 @@ use super::tools::{FAILED, PENDING, SUCCEEDED, UNKNOWN};
 use super::{updates, Frame, Normalizer};
 use crate::limits::{safe_id, MAX_ASKER_DESCRIPTION, MAX_ID_BYTES, MAX_RESUMABLE_RESULT, MAX_SUBAGENT_DESCRIPTION};
 use crate::redact::cut;
+use crate::vendor_text::sanitize_within;
 use crate::wire::{Obj, Read};
 
 /// The least run time, by the vendor's own counter, between two progress revisions.
@@ -26,6 +27,10 @@ struct TaskFrame {
     backgrounded: bool,
     status: String,
     summary: String,
+    /// The report the run handed back, which `summary` only speaks of (auto mode).
+    report: String,
+    /// The call that report was sent by as a message of its own; empty when none was.
+    sent: String,
     last_tool: String,
     tool_uses: i64,
     duration: i64,
@@ -42,6 +47,19 @@ fn read(redactor: &dyn Redactor, body: &Obj<'_>) -> Read<TaskFrame> {
         backgrounded: body.bool("is_backgrounded")?,
         status: body.str("status")?,
         summary: clip(body.str("summary")?, MAX_RESUMABLE_RESULT),
+        // A report of another shape is no report: the frame still ends the run.
+        report: body
+            .obj("handback_report")
+            .and_then(|report| report.str("text"))
+            .map(|text| sanitize_within(redactor, &text, MAX_RESUMABLE_RESULT))
+            .unwrap_or_default(),
+        sent: body
+            .obj("handback_report")
+            .and_then(|report| report.str("toolUseId"))
+            .ok()
+            .filter(|_| body.str("handback").is_ok_and(|by| by == "send"))
+            .map(|call| clip(call, MAX_ID_BYTES))
+            .unwrap_or_default(),
         last_tool: clip(body.str("last_tool_name")?, MAX_ID_BYTES),
         tool_uses: usage.int("tool_uses")?,
         duration: usage.int("duration_ms")?.saturating_mul(1_000_000),
@@ -244,6 +262,7 @@ impl Normalizer {
                 meta.status = RUNNING.to_owned();
                 meta.task_id.clone_from(&task.task_id);
                 meta.background = run.background;
+                meta.report_sent.clear();
                 self.revise_subagent(&id, &meta, None)
             }
             "task_progress" => {
@@ -277,7 +296,10 @@ impl Normalizer {
                 .to_owned();
                 meta.steps = run.base_steps.saturating_add(task.tool_uses);
                 meta.duration = run.base_duration.saturating_add(task.duration);
-                self.revise_subagent(&id, &meta, Some(&task.summary))
+                // A call whose words the frame does not hold leaves the run as it was.
+                meta.report_sent = if task.report.is_empty() { String::new() } else { task.sent.clone() };
+                let result = if task.report.is_empty() { &task.summary } else { &task.report };
+                self.revise_subagent(&id, &meta, Some(result))
             }
         };
         if self.subagents.runs.get(&id).is_some_and(|run| run.done) {

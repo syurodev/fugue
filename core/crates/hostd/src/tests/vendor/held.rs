@@ -77,6 +77,7 @@ impl TurnSnapshots for HeldSnapshots {
                     findings: 1,
                     files: 1,
                     scan_incomplete: false,
+                    run: String::new(),
                 };
                 let content = NoticeContent {
                     text: "a key was added".to_owned(),
@@ -85,6 +86,7 @@ impl TurnSnapshots for HeldSnapshots {
                     outcome: String::new(),
                     exit_code: None,
                     link: String::new(),
+                    sender: String::new(),
                 };
                 ended.notice = Some((metadata, content));
             }

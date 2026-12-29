@@ -39,7 +39,7 @@ pub(super) struct Held {
 
 fn size(item: &Item) -> usize {
     match &item.content {
-        Some(Content::Notice(c)) => c.text.len() + c.hook.len() + c.event.len() + c.outcome.len() + c.link.len(),
+        Some(Content::Notice(c)) => c.text.len() + c.hook.len() + c.event.len() + c.outcome.len() + c.link.len() + c.sender.len(),
         _ => 0,
     }
 }
@@ -78,12 +78,19 @@ impl Held {
         if !self.locked {
             return Vec::new();
         }
-        let (text, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.items).into_iter().partition(|item| item.kind == Kind::Notice);
-        self.items = kept;
-        if !text.is_empty() {
+        let mut gone = Vec::new();
+        self.items.retain_mut(|item| {
+            // An agent's report or message stays as a row that says it was not kept.
+            if item.kind != Kind::Notice || item.forget_agent_text() {
+                return true;
+            }
+            gone.push(item.id.clone());
+            false
+        });
+        if !gone.is_empty() {
             self.note(format!("vendor item dropped kind={} reason=vault_locked", Kind::Notice.as_str()), "");
         }
-        text.into_iter().map(|item| item.id).collect()
+        gone
     }
 
     /// Only the newest figure of a quota window is of use.

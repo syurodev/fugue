@@ -6,6 +6,7 @@ mod limits;
 mod parity;
 mod real_cli;
 mod redaction;
+mod report;
 mod safety;
 mod support;
 

@@ -10,6 +10,7 @@ mod labels;
 mod message;
 mod phase;
 mod project;
+mod report;
 mod resume;
 mod spec;
 mod tool;
@@ -25,6 +26,7 @@ pub use labels::summary_label;
 pub use message::{MessageText, MESSAGE_TEXT_BUDGET, MESSAGE_TEXT_CAP};
 pub use phase::{subagent_phase, Phase};
 pub use project::{project, Group, GroupEntry, ItemRef, ProjectOptions, Projection, Row};
+pub use report::ReportSummary;
 pub use spec::{inspect_row, RowSpec};
 pub use tool::command_title;
 

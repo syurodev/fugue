@@ -168,6 +168,7 @@ pub(super) fn decode(kind: Kind, data: &[u8]) -> Result<Option<Content>, Error> 
             outcome: f.text("Outcome")?,
             exit_code: f.number("ExitCode")?,
             link: f.text("Link")?,
+            sender: f.text("Sender")?,
         }),
         Kind::TurnDiff => {
             let file = |value| {
@@ -201,7 +202,7 @@ pub(super) fn large_fields(content: &mut Content) -> Vec<&mut String> {
         Content::Subagent(v) => vec![&mut v.name, &mut v.description, &mut v.result, &mut v.prompt],
         Content::TeamProposal(v) => vec![&mut v.plan],
         Content::TaskLink(v) => vec![&mut v.summary],
-        Content::Notice(v) => vec![&mut v.text, &mut v.hook, &mut v.event, &mut v.outcome],
+        Content::Notice(v) => vec![&mut v.text, &mut v.hook, &mut v.event, &mut v.outcome, &mut v.sender],
         Content::Plan(_) | Content::Command(_) | Content::TurnDiff(_) | Content::Usage(_) | Content::Quota(_) => Vec::new(),
     }
 }
@@ -303,7 +304,12 @@ pub(super) fn item_view(mut content: Content, kind: Kind, redactor: &dyn Redacto
             };
             View { hook: Some(hook), ..shown(ViewKind::ToolOutput, &v.text) }
         }
-        Content::Notice(v) => View { exit_code: v.exit_code, link: v.link.trim().to_owned(), ..shown(ViewKind::Text, &v.text) },
+        Content::Notice(v) => View {
+            title: summary(&v.sender, redactor),
+            exit_code: v.exit_code,
+            link: v.link.trim().to_owned(),
+            ..shown(ViewKind::Text, &v.text)
+        },
         Content::UserMessage(v) => View { attachments: attachments_of(v.files), ..shown(ViewKind::Text, &v.text) },
         mut other => largest(large_fields(&mut other)).map(|text| shown(view_kind(kind), text)).unwrap_or_default(),
     }

@@ -14,6 +14,7 @@ mod inbound;
 mod made;
 mod nested;
 mod notices;
+mod peer;
 mod result;
 mod runs;
 mod seen;

@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use fugue_transcript::{Content, Item};
+use fugue_transcript::{Content, Item, Metadata};
 
 use crate::limits::{MAX_TRACKED_BYTES, MAX_TRACKED_ITEMS};
 
@@ -130,6 +130,12 @@ impl Items {
 
     pub(crate) fn len(&self) -> usize {
         self.map.len()
+    }
+
+    /// The subagent item of the vendor's task `task`.
+    pub(crate) fn subagent_of(&self, task: &str) -> Option<&Item> {
+        let of_task = |item: &&Item| matches!(&item.metadata, Some(Metadata::Subagent(meta)) if meta.task_id == task);
+        self.map.values().find(of_task)
     }
 }
 

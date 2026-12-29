@@ -261,6 +261,7 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
             }
             q
         }
+        Some(RowDetail::Report(r)) => return Some(crate::trow_report::line(r, row, ctx, cx)),
         Some(RowDetail::Plan(p)) => return Some(crate::trow_plan::card(p, &row.item_id, cx)),
         Some(RowDetail::Notice(n)) => return Some(crate::trow_notice::banner(n, &row.item_id, ctx, cx)),
         Some(RowDetail::CodeChange(c)) => return Some(code_change(c, ctx, cx)),

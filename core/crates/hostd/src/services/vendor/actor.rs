@@ -365,16 +365,8 @@ impl Actor {
 
     /// Tells the user that the previous run may have left a command running.
     async fn warn_leftover(&mut self) -> Result<(), Fault> {
-        let metadata =
-            NoticeMetadata { level: "warning".to_owned(), code: LEFTOVER_NOTICE.to_owned(), findings: 0, files: 0, scan_incomplete: false };
-        let content = NoticeContent {
-            text: LEFTOVER_TEXT.to_owned(),
-            hook: String::new(),
-            event: String::new(),
-            outcome: String::new(),
-            exit_code: None,
-            link: String::new(),
-        };
+        let metadata = NoticeMetadata { level: "warning".to_owned(), code: LEFTOVER_NOTICE.to_owned(), ..Default::default() };
+        let content = NoticeContent { text: LEFTOVER_TEXT.to_owned(), ..Default::default() };
         self.notice(Metadata::Notice(metadata), Content::Notice(content)).await
     }
 
