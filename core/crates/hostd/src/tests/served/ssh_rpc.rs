@@ -203,3 +203,26 @@ async fn a_test_streams_the_host_key_the_owner_then_trusts_and_the_result() {
     assert_eq!(result["warnings"], json!(["key_file_mode_wider_than_0600"]), "{result}");
     host.stop().await;
 }
+
+/// Every field of a candidate and of an issue the importer finds reaches the caller.
+#[tokio::test]
+async fn the_hosts_of_the_users_ssh_config_are_offered_with_what_was_left_out() {
+    let host = Host::start(Setup::default()).await;
+    std::fs::create_dir_all(host.path("home/.ssh")).unwrap();
+    let text =
+        "Host db\n  HostName db.test\n  Port 2222\n  User deploy\n  IdentityFile ~/.ssh/key\n  ProxyJump bastion\n  ProxyCommand nc x 22\n";
+    std::fs::write(host.path("home/.ssh/config"), text).unwrap();
+
+    let procedure = "fugue.ssh.v1.SshConfigService/ImportCandidates";
+    let (code, answer) = super::callers::answered(&host, "CLIENT_KIND_APP", procedure, "{}").await;
+    assert_eq!(code, "ok", "{answer}");
+    let found: Value = serde_json::from_str(&answer[answer.find('{').unwrap()..=answer.rfind('}').unwrap()]).unwrap();
+    let key = host.path("home/.ssh/key").to_string_lossy().into_owned();
+    let want = json!({
+        "candidates": [{ "alias": "db", "host": "db.test", "port": 2222, "user": "deploy", "keyPath": key, "proxyJump": "bastion" }],
+        // The seventh line of the first file read.
+        "issues": [{ "line": 7, "reason": "proxy_command_skipped" }],
+    });
+    assert_eq!(found, want);
+    host.stop().await;
+}
