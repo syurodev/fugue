@@ -1,6 +1,7 @@
 //! A vendor's permission requests and questions, from the observation to the answer the vendor
 //! gets.
 
+use base64::Engine;
 use fugue_interaction::Ticket;
 use fugue_platform::errcode::Code;
 use fugue_secretstore::SecretService;
@@ -195,6 +196,12 @@ async fn an_allow_reaches_the_vendor_once_and_is_recorded_first() {
     assert_eq!((item.request_kind.as_str(), item.decision.as_str(), item.decider.as_str()), ("can_use_tool", "allow", "user"));
     let body = host.sealed(&session, &recorded[0]).await;
     assert!(body.contains(r#""decision":"allow""#) && body.contains(r#""request_id":"ask-1""#), "{body}");
+    // The operation is named by the session, the turn and the vendor's id, each in URL base64.
+    let part = |id: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(id);
+    let turn = &ticket.request.binding.turn_id;
+    assert!(!turn.is_empty());
+    let named = format!(r#""operation_id":"vendor:{}:{}:YXNrLTE""#, part(&session), part(turn));
+    assert!(body.contains(&named), "{body}");
     // The same command again succeeds; another one is too late.
     host.approvals().answer(reply(&ticket, "answer-1", "answered", "allow")).await.unwrap();
     let late = host.approvals().answer(reply(&ticket, "answer-2", "denied", "")).await.unwrap_err();
