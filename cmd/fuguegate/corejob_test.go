@@ -37,23 +37,24 @@ func TestCoreJobRunsEveryRustCrate(t *testing.T) {
 func TestCoreJobRunsForWhatTheCoreReads(t *testing.T) {
 	t.Parallel()
 	repo := os.DirFS("../..")
-	outside := regexp.MustCompile(`"(?:\.\./){3}((?:internal|cmd|pkg|desktop-gpui|proto)[\w./-]*)"`)
-	read := 0
+	found := map[string]bool{}
 	err := fs.WalkDir(repo, "core/crates", func(file string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() || !strings.HasSuffix(file, ".rs") {
 			return err
 		}
-		for _, found := range outside.FindAllStringSubmatch(coreFile(t, repo, file), -1) {
-			read++
-			// A file, or a directory with one in it.
-			target := found[1]
-			if info, statErr := fs.Stat(repo, target); statErr != nil {
+		for _, target := range readOutsideCore(file, coreFile(t, repo, file)) {
+			found[target] = true
+			info, statErr := fs.Stat(repo, target)
+			if statErr != nil {
 				return fmt.Errorf("%s reads %s: %w", file, target, statErr)
-			} else if info.IsDir() {
-				target += "/a.proto"
 			}
-			if !isCoreInput(target) {
-				t.Errorf("%s reads %s, whose change does not run the core job", file, found[1])
+			// A file, or a directory with one in it.
+			input := target
+			if info.IsDir() {
+				input += "/a.proto"
+			}
+			if !isCoreInput(input) {
+				t.Errorf("%s reads %s, whose change does not run the core job", file, target)
 			}
 		}
 		return nil
@@ -61,9 +62,45 @@ func TestCoreJobRunsForWhatTheCoreReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if read == 0 {
-		t.Fatal("core/ reads nothing outside itself: the check looks for the wrong form")
+	// What core/ is known to read: one that is no longer found shows a form this check does
+	// not see.
+	for _, known := range []string{
+		"desktop-gpui/crates/fugue-hostlink/testdata/effective_config_keys.tsv",
+		"internal/storage/migrations",
+		"internal/storage/migrations/0008_workspaces.sql",
+		"internal/transcript/testdata/format_duration.json",
+		"internal/vault/testdata/keyring-cheap.json",
+		"internal/vendor/testdata/rust_vectors.json",
+		"internal/vendoradapter/claude/testdata",
+		"proto",
+	} {
+		if !found[known] {
+			t.Errorf("the read of %s was not found", known)
+		}
 	}
+}
+
+// readOutsideCore gives the paths, from the root of the repository, that the Rust file of a
+// crate names outside core/. A path that goes three or more directories up is resolved from
+// the crate where it is joined to the manifest directory (a build script runs there), and from
+// the file otherwise, as include_str! and include_bytes! resolve it.
+func readOutsideCore(file, source string) []string {
+	up := regexp.MustCompile(`"(\$CARGO_MANIFEST_DIR/|/)?((?:\.\./){3,}[\w./-]*)"`)
+	crate := strings.Join(strings.Split(file, "/")[:3], "/")
+	var targets []string
+	for line := range strings.Lines(source) {
+		for _, match := range up.FindAllStringSubmatch(line, -1) {
+			from := path.Dir(file)
+			if match[1] != "" || path.Base(file) == "build.rs" ||
+				strings.Contains(line, "CARGO_MANIFEST_DIR") || strings.Contains(line, "manifest_dir") {
+				from = crate
+			}
+			if target := path.Join(from, match[2]); !strings.HasPrefix(target, "core/") {
+				targets = append(targets, target)
+			}
+		}
+	}
+	return targets
 }
 
 func coreFile(t *testing.T, repo fs.FS, file string) string {
