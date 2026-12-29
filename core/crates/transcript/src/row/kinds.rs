@@ -16,7 +16,7 @@ use super::labels::*;
 use super::project::ProjectOptions;
 use super::report::{summarize_report, ReportSummary};
 use super::spec::RowSpec;
-use crate::item::{Kind, NOTICE_AGENT_MESSAGE, NOTICE_SUBAGENT_REPORT};
+use crate::item::{Kind, NOTICE_AGENT_MESSAGE, NOTICE_AGENT_MESSAGE_LOST, NOTICE_SUBAGENT_REPORT, NOTICE_SUBAGENT_REPORT_LOST};
 use crate::text::opaque_debug;
 use crate::time::unix_millis;
 use crate::view::FileSummary;
@@ -361,7 +361,11 @@ impl RowSpec {
     fn fill_notice_detail(&mut self, item: &RowItem, vendor: &str) {
         match item.meta.code.as_str() {
             NOTICE_SUBAGENT_REPORT | NOTICE_AGENT_MESSAGE => {
-                // The row carries the text itself.
+                // The text is read when the row is opened: a window of them stays small.
+                self.opens = !item.locked && !item.view.text.trim().is_empty();
+                self.detail.report = Some(summarize_report(item));
+            }
+            NOTICE_SUBAGENT_REPORT_LOST | NOTICE_AGENT_MESSAGE_LOST => {
                 self.opens = false;
                 self.detail.report = Some(summarize_report(item));
             }

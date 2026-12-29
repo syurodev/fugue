@@ -171,6 +171,7 @@ fn stored_metadata(metadata: &Metadata) -> ItemMetadata {
         Metadata::Subagent(v) => {
             (m.status, m.task_id, m.tool, m.step_count) = (v.status.clone(), v.task_id.clone(), v.tool_name.clone(), v.steps);
             (m.duration_millis, m.background, m.model) = (millis(v.duration), v.background, v.model_id.clone());
+            m.report_sent = v.report_sent.clone();
         }
         Metadata::Command(v) => m.source = v.source.clone(),
         Metadata::TeamProposal(v) => (m.proposal_id, m.agent_count, m.decision) = (v.proposal_id.clone(), v.agents, v.decision.clone()),

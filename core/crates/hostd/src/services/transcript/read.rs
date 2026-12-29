@@ -143,7 +143,7 @@ impl Transcripts {
     }
 
     /// What the row of one item shows when it opens.
-    pub(super) async fn item_detail(&self, session: &str, id: &str, full: bool) -> Result<TranscriptItemDetailResponse, Error> {
+    pub(crate) async fn item_detail(&self, session: &str, id: &str, full: bool) -> Result<TranscriptItemDetailResponse, Error> {
         let row = self.store.snapshot(session).await.map_err(session_error)?;
         let stored = self.store.stored_item(session, id).await.map_err(item_error)?;
         let revision = u64::try_from(stored.revision).map_err(|_| Error::new(Code::Internal, "negative vendor item revision"))?;

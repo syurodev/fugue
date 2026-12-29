@@ -133,6 +133,8 @@ pub(super) fn cut_off(item: &Item) -> bool {
 
 /// Removes everything protected from an item.
 pub(super) fn strip(item: &mut Item) {
+    // Said rather than left as a row with nothing on it.
+    item.forget_agent_text();
     item.content = None;
     item.content_truncated = false;
     item.content_original_size = 0;

@@ -164,9 +164,84 @@ fn the_text_is_bounded_masked_before_it_is_cut_and_holds_no_control_characters()
 fn the_words_of_the_cli_to_claude_are_never_the_text_of_a_report() {
     let mut n = launched(normalizer());
     assert_eq!(said(only(&feed(&mut n, &handback("p1", AGENT, RIVER)))).3, RIVER);
+    // Without the bare report the known framing and the indentation are taken off the body.
     let mut bare = handback("p2", AGENT, RIVER);
     bare["origin"].as_object_mut().unwrap().remove("handbackReportText");
-    assert_eq!(said(only(&feed(&mut n, &bare))).3, "");
+    assert_eq!(said(only(&feed(&mut n, &bare))).3, RIVER);
+    // Other wording is not guessed at: the body is shown as it came.
+    let mut other = handback("p3", AGENT, RIVER);
+    let origin = other["origin"].as_object_mut().unwrap();
+    origin.remove("handbackReportText");
+    origin.insert("body".into(), json!("[Another framing]\n  RED"));
+    assert_eq!(said(only(&feed(&mut n, &other))).3, "[Another framing]\n  RED");
+}
+
+#[test]
+fn the_report_of_the_notification_is_the_text_of_the_same_call_only() {
+    for (call, expected) in [("toolu_hb", "from the notification"), ("toolu_other", "from the frame")] {
+        let mut n = launched(normalizer());
+        feed(&mut n, &notified(json!({"text":"from the notification","toolUseId":call})));
+        assert_eq!(said(only(&feed(&mut n, &handback("p1", AGENT, "from the frame")))).3, expected);
+    }
+}
+
+fn sent_by(observation: &Observation) -> &str {
+    let Some(Metadata::Subagent(meta)) = &observation.updates[0].after.metadata else { panic!("{observation:?}") };
+    &meta.report_sent
+}
+
+#[test]
+fn a_run_holds_the_call_its_report_was_sent_by() {
+    let report = json!({"text":"RED","toolUseId":"toolu_hb"});
+    assert_eq!(sent_by(&feed(&mut launched(normalizer()), &notified(report.clone()))), "toolu_hb");
+    for by in [Value::Null, json!("inline")] {
+        let mut frame = notified(report.clone());
+        frame["handback"] = by;
+        assert_eq!(sent_by(&feed(&mut launched(normalizer()), &frame)), "");
+    }
+}
+
+#[test]
+fn a_report_that_a_locked_vault_did_not_let_wait_leaves_a_row_without_a_word() {
+    let mut n = launched(normalizer());
+    feed(&mut n, &result());
+    n.hold_text(false);
+    held(&mut n, &handback("p1", AGENT, "RED"));
+    held(&mut n, &message("m1", "a-stranger", "HELLO"));
+    n.hold_text(true);
+    n.begin_turn("turn-2");
+    let released = feed(&mut n, &json!({"type":"system","subtype":"status","uuid":"q","status":"requesting"})).records;
+    let lost: Vec<(&str, &str)> = released
+        .iter()
+        .filter_map(|item| match &item.metadata {
+            Some(Metadata::Notice(meta)) if meta.code.ends_with("_lost") => {
+                assert!(item.content.is_none(), "{item:?}");
+                Some((meta.code.as_str(), meta.run.as_str()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lost, [("subagent_report_lost", "toolu_1"), ("agent_message_lost", "")]);
+}
+
+/// Masks a protected value longer than any margin a reader could allow for it.
+struct LongSecret(String);
+
+impl fugue_transcript::Redactor for LongSecret {
+    fn redact<'a>(&self, text: &'a str) -> std::borrow::Cow<'a, str> {
+        std::borrow::Cow::Owned(text.replace(&self.0, "***"))
+    }
+}
+
+#[test]
+fn a_protected_value_across_the_cut_is_masked_whole() {
+    let secret = "k".repeat(5000);
+    let mut n = Normalizer::new("session-1", Arc::new(LongSecret(secret.clone())));
+    n.begin_turn("turn-1");
+    let long = format!("{}{secret}{}", "x".repeat(MAX_RESUMABLE_RESULT - 100), "y".repeat(MAX_RESUMABLE_RESULT));
+    let observation = feed(&mut n, &message("m1", AGENT, &long));
+    let text = said(only(&observation)).3;
+    assert!(text.contains("***") && !text.contains("kk"), "{}", text.len());
 }
 
 #[test]

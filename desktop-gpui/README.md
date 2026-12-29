@@ -704,10 +704,11 @@ prompt's own limit holds, when it is sent. The rules are `fugue-store/src/droppe
   control (`send_now_label`), a waiting message has "Send now" (`VendorService.SendWaitingNow`). Demo:
   `FUGUE_DEMO=1 FUGUE_DEMO_ROWS=1 FUGUE_DEMO_STATES=1`.
 - Agent reports (FUG-677, `trow_report.rs`): the report a subagent handed back and a message of another agent are a quiet
-  line each, "Subagent report", "Subagent message" or "Agent message" with the sender, closed until pressed; the text is
-  plain. When the sender is a run of the session, "Open subagent" beside the line opens it in the Subagents slot, and the
-  run's own row says "report below" in place of opening to the same text. Demo:
-  `FUGUE_DEMO=1 FUGUE_DEMO_ROWS=1 FUGUE_DEMO_REPORTS=1`.
+  line each, "Subagent report", "Subagent message" or "Agent message" with the sender, closed until pressed. The text is
+  read when the line opens (up to 32 KiB shown, "Show full output" for the rest) and is plain. When the sender is a run
+  of the session, "Open subagent" beside the line opens it in the Subagents slot. The row of a run that sent its report
+  this way says "report sent as a message" and opens the run when pressed. A report that the locked vault did not let
+  keep is a line that says so. Demo: `FUGUE_DEMO=1 FUGUE_DEMO_ROWS=1 FUGUE_DEMO_REPORTS=1`.
 
 ## Layout of the code
 

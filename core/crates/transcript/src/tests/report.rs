@@ -1,13 +1,14 @@
-//! The row of what another agent sent, and the one place a report's text stands (FUG-677).
+//! The row of what another agent sent, and what the row of a run says when it sent its report so (FUG-677).
 
 use crate::item::Kind;
 use crate::row::{project, ProjectOptions, Projection, RowItem, RowSpec};
 
-fn run(report: &str) -> RowItem {
+fn run(report: &str, sent: &str) -> RowItem {
     let mut item = RowItem { id: "run".into(), turn_id: "t1".into(), kind: Kind::Subagent, ..RowItem::default() };
     item.meta.status = "succeeded".into();
     item.meta.task_id = "a1".into();
     item.meta.background = true;
+    item.meta.report_sent = sent.into();
     item.view.title = "general-purpose".into();
     item.view.text = report.into();
     item
@@ -32,16 +33,17 @@ fn spec<'a>(projection: &'a Projection, id: &str) -> &'a RowSpec {
 }
 
 #[test]
-fn a_report_is_a_row_of_its_own_with_its_text_and_its_run() {
-    let rows = projected(&[from_agent("subagent_report", "run", " RED ")]);
+fn a_report_is_a_row_of_its_own_that_opens_and_carries_no_text() {
+    let rows = projected(&[from_agent("subagent_report", "run", &"word ".repeat(12_000))]);
     assert_eq!((rows.rows.len(), rows.rows[0].row_type), (1, "other"));
     // Never the text of a message: no user bubble, no prompt.
     assert!(rows.messages.is_empty());
     let report = spec(&rows, "report");
     let shown = report.detail.report.as_ref().unwrap();
-    assert_eq!((shown.title, shown.text.as_str(), shown.run_id.as_str(), shown.note), ("Subagent report", "RED", "run", ""));
-    assert_eq!((shown.sender.as_str(), shown.open_label), ("general-purpose \u{b7} slow job", "Open subagent"));
-    assert!(!report.opens && report.detail.notice.is_none());
+    assert_eq!((shown.title, shown.run_id.as_str(), shown.open_label), ("Subagent report", "run", "Open subagent"));
+    assert_eq!(shown.sender, "general-purpose \u{b7} slow job");
+    assert!(report.opens && report.detail.notice.is_none());
+    assert!(!serde_json::to_string(shown).unwrap().contains("word"));
 }
 
 #[test]
@@ -54,32 +56,47 @@ fn a_message_says_whether_its_sender_is_a_run_of_the_session() {
 }
 
 #[test]
-fn a_locked_row_holds_no_word_of_the_agent_and_a_long_one_says_that_it_is_cut() {
+fn a_locked_or_empty_row_does_not_open() {
     let mut item = from_agent("subagent_report", "run", "RED");
     item.locked = true;
-    let shown = spec(&projected(&[item]), "report").detail.report.clone().unwrap();
-    assert_eq!((shown.sender.as_str(), shown.text.as_str(), shown.locked, shown.locked_label), ("", "", true, "locked"));
-    let shown = spec(&projected(&[from_agent("subagent_report", "", &"é".repeat(20_000))]), "report").detail.report.clone().unwrap();
-    assert!(shown.text.len() <= 16 << 10 && !shown.note.is_empty(), "{}", shown.text.len());
+    let rows = projected(&[item]);
+    let shown = spec(&rows, "report").detail.report.clone().unwrap();
+    assert_eq!((shown.sender.as_str(), shown.locked, shown.locked_label), ("", true, "locked"));
+    assert!(!spec(&rows, "report").opens);
+    assert!(!spec(&projected(&[from_agent("subagent_report", "", " ")]), "report").opens);
 }
 
 #[test]
-fn the_row_of_a_run_refers_to_its_report_and_does_not_open_to_it_again() {
-    let rows = projected(&[run("RED"), from_agent("subagent_report", "run", "RED")]);
-    let line = spec(&rows, "run");
-    assert!(!line.opens);
-    assert!(line.status_line.ends_with("report below"), "{}", line.status_line);
-}
-
-#[test]
-fn the_row_of_a_run_keeps_a_result_that_no_report_row_holds() {
-    // No report row, a message with the same words, another report, and nothing at all.
-    let others = [vec![], vec![from_agent("agent_message", "run", "RED")], vec![from_agent("subagent_report", "run", "BLUE")]];
-    for other in others {
-        let items: Vec<RowItem> = std::iter::once(run("RED")).chain(other).collect();
-        let rows = projected(&items);
-        assert!(spec(&rows, "run").opens && !spec(&rows, "run").status_line.contains("report below"));
+fn what_was_not_kept_says_so_and_names_nobody() {
+    let cases = [
+        ("subagent_report_lost", "A subagent's report was not kept because the vault was locked."),
+        ("agent_message_lost", "An agent's message was not kept because the vault was locked."),
+    ];
+    for (code, sentence) in cases {
+        let rows = projected(&[from_agent(code, "run", "")]);
+        let shown = spec(&rows, "report").detail.report.clone().unwrap();
+        assert_eq!((shown.title, shown.sender.as_str()), (sentence, ""));
+        assert!(!spec(&rows, "report").opens);
     }
-    let rows = projected(&[run(""), from_agent("subagent_report", "run", "")]);
-    assert!(!spec(&rows, "run").status_line.contains("report below"));
+}
+
+#[test]
+fn the_row_of_a_run_that_sent_its_report_says_so_whatever_else_the_window_holds() {
+    let windows = [vec![], vec![from_agent("subagent_report", "run", "BLUE")], vec![from_agent("subagent_report_lost", "run", "")]];
+    for other in windows {
+        let items: Vec<RowItem> = std::iter::once(run("RED", "toolu_hb")).chain(other).collect();
+        let rows = projected(&items);
+        let line = spec(&rows, "run");
+        assert!(!line.opens);
+        assert_eq!(line.resumed_run_id, "run");
+        assert!(line.status_line.ends_with("report sent as a message"), "{}", line.status_line);
+    }
+}
+
+#[test]
+fn a_run_without_the_mark_opens_as_before_although_a_report_row_has_the_same_words() {
+    let rows = projected(&[run("RED", ""), from_agent("subagent_report", "run", "RED")]);
+    let line = spec(&rows, "run");
+    assert!(line.opens && line.resumed_run_id.is_empty());
+    assert!(!line.status_line.contains("report sent"), "{}", line.status_line);
 }

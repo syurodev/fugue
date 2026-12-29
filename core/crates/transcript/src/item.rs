@@ -97,7 +97,8 @@ records! {
     ApprovalContent { request: String }
     PlanMetadata { steps: i64, current: i64 }
     PlanContent { steps: Vec<String> }
-    /// `task_id` is the vendor's background-task id; `duration` is in nanoseconds.
+    /// `task_id` is the vendor's background-task id; `duration` is in nanoseconds. `report_sent` is the call a run
+    /// sent its report by as a message of its own; empty when it did not.
     SubagentMetadata {
         status: String,
         task_id: String,
@@ -106,6 +107,7 @@ records! {
         duration: i64,
         background: bool,
         model_id: String,
+        report_sent: String,
     }
     /// `prompt` is what the subagent was told to do; an item stored before it was kept has none.
     SubagentContent { name: String, description: String, result: String, prompt: String }
@@ -215,7 +217,7 @@ plain_debug!(
     FileChangeMetadata { change, added, removed, task_id }
     ApprovalMetadata { request_type, decision, decider }
     PlanMetadata { steps, current }
-    SubagentMetadata { status, task_id, tool_name, steps, duration, background, model_id }
+    SubagentMetadata { status, task_id, tool_name, steps, duration, background, model_id, report_sent }
     CommandMetadata { source }
     TeamProposalMetadata { proposal_id, agents, decision }
     TaskLinkMetadata { task_id, agent_id, status }
@@ -231,6 +233,10 @@ pub const NOTICE_POSSIBLE_SECRET: &str = "possible_secret";
 pub const NOTICE_SUBAGENT_REPORT: &str = "subagent_report";
 /// The notice code of a message an agent sent to the session: text of the agent, never of the user.
 pub const NOTICE_AGENT_MESSAGE: &str = "agent_message";
+/// The notice code of a report that was not kept: the vault was locked. Such a notice holds no text.
+pub const NOTICE_SUBAGENT_REPORT_LOST: &str = "subagent_report_lost";
+/// The notice code of an agent's message that was not kept, for the same reason.
+pub const NOTICE_AGENT_MESSAGE_LOST: &str = "agent_message_lost";
 /// The notice code of a vendor hook run.
 pub const NOTICE_HOOK: &str = "hook";
 /// The outcome of a hook that started and never answered.
@@ -362,4 +368,20 @@ pub fn validate_update(old: &Item, next: &Item) -> Result<(), Error> {
         return Err(invalid("invalid transcript update"));
     }
     next.validate()
+}
+
+impl Item {
+    /// Keeps of an agent's report or message only that there was one, for a locked vault: its sender and text go.
+    /// `false` for any other item, which is left as it is.
+    pub fn forget_agent_text(&mut self) -> bool {
+        let Some(Metadata::Notice(meta)) = &mut self.metadata else { return false };
+        let lost = match meta.code.as_str() {
+            NOTICE_SUBAGENT_REPORT | NOTICE_SUBAGENT_REPORT_LOST => NOTICE_SUBAGENT_REPORT_LOST,
+            NOTICE_AGENT_MESSAGE | NOTICE_AGENT_MESSAGE_LOST => NOTICE_AGENT_MESSAGE_LOST,
+            _ => return false,
+        };
+        lost.clone_into(&mut meta.code);
+        self.content = None;
+        true
+    }
 }

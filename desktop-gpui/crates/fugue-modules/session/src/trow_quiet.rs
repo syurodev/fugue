@@ -19,7 +19,7 @@ use ui_kit::px;
 
 /// How a quiet row reads: neutral, or in the danger or warning tone of a failure or a wait.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Tone {
+enum Tone {
     Quiet,
     Danger,
     Warning,
@@ -34,20 +34,18 @@ struct Trail {
 
 /// An icon, a title, an optional muted second part and optional trailing labels; `head` and `body` (vendor text) show
 /// under the line when the row is open. `key` is `Some` when there is something to open.
-pub(crate) struct Quiet<'a> {
+struct Quiet<'a> {
     icon: Lucide,
     title: String,
-    pub(crate) detail: String,
+    detail: String,
     trailing: Vec<Trail>,
     tone: Tone,
     running: bool,
     /// A running compaction's elapsed time, after its title.
     elapsed: Option<ElapsedLabel>,
-    pub(crate) head: Option<&'a str>,
-    /// The host's word on a cut text, small under `head`.
-    pub(crate) note: Option<&'a str>,
+    head: Option<&'a str>,
     body: Option<&'a str>,
-    pub(crate) key: Option<String>,
+    key: Option<String>,
     /// What `key` opens to when the user has not chosen (the host's `open_by_default`).
     open_default: bool,
     /// Drawn under the line instead of `head` and `body`: a thought's text, built only while it is open.
@@ -59,7 +57,7 @@ pub(crate) struct Quiet<'a> {
 }
 
 impl<'a> Quiet<'a> {
-    pub(crate) fn new(icon: Lucide, title: impl Into<String>) -> Self {
+    fn new(icon: Lucide, title: impl Into<String>) -> Self {
         Self {
             icon,
             title: title.into(),
@@ -69,7 +67,6 @@ impl<'a> Quiet<'a> {
             running: false,
             elapsed: None,
             head: None,
-            note: None,
             body: None,
             key: None,
             open_default: false,
@@ -79,7 +76,7 @@ impl<'a> Quiet<'a> {
         }
     }
 
-    pub(crate) fn trail(&mut self, text: impl Into<String>, tone: Tone) {
+    fn trail(&mut self, text: impl Into<String>, tone: Tone) {
         self.trailing.push(Trail { text: text.into(), tone, spoken: None });
     }
 }
@@ -89,11 +86,11 @@ fn first_text<'a>(options: impl IntoIterator<Item = &'a str>) -> String {
     options.into_iter().find(|s| !s.is_empty()).unwrap_or_default().to_owned()
 }
 
-pub(crate) fn text_of(s: &str) -> Option<&str> {
+fn text_of(s: &str) -> Option<&str> {
     Some(s).filter(|text| !text.trim().is_empty())
 }
 
-pub(crate) fn draw(mut q: Quiet, ctx: &Ctx, cx: &App) -> AnyElement {
+fn draw(mut q: Quiet, ctx: &Ctx, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let open = q.key.as_ref().is_some_and(|k| ctx.state.is_open(k, q.open_default));
     // An openable line carries its chevron in the icon slot, as a group header does; a running one adds the dot after
@@ -160,13 +157,8 @@ pub(crate) fn draw(mut q: Quiet, ctx: &Ctx, cx: &App) -> AnyElement {
             .text_color(t.fg_muted)
             .child(selectable("body", text))
     });
-    let note = q
-        .note
-        .filter(held)
-        .map(|text| div().text_size(px(TEXT_CAPTION)).text_color(t.fg_subtle).child(SharedString::from(text.to_owned())));
-    let detail = (head.is_some() || body.is_some()).then(|| {
-        v_flex().mt_1().ml_6().px_3().py_2().gap_1().rounded(px(RADIUS_SM)).bg(t.fill_soft).children(head).children(body).children(note)
-    });
+    let detail = (head.is_some() || body.is_some())
+        .then(|| v_flex().mt_1().ml_6().px_3().py_2().gap_1().rounded(px(RADIUS_SM)).bg(t.fill_soft).children(head).children(body));
     let tint = match q.tone {
         Tone::Quiet => None,
         Tone::Danger => Some(t.tone_danger.bg),

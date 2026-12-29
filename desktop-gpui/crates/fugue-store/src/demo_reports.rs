@@ -5,12 +5,12 @@ use fugue_hostlink::pb::transcript::{
     transcript_row_spec::Detail, TranscriptGroupEntry, TranscriptRowItem, TranscriptRowRecord, TranscriptRowSpec,
     TranscriptSubagentReportRow, TranscriptWorkGroup,
 };
-use fugue_hostlink::RowsWindow;
+use fugue_hostlink::{DetailBody, DetailLabels, DetailText, ItemDetail, RowsWindow};
 
 use crate::demo_rows::{message, row, words};
 
 fn report(id: &str, sequence: u64, detail: TranscriptSubagentReportRow) -> TranscriptRowItem {
-    let spec = TranscriptRowSpec { detail: Some(Detail::Report(detail)), ..Default::default() };
+    let spec = TranscriptRowSpec { opens: true, detail: Some(Detail::Report(detail)), ..Default::default() };
     TranscriptRowItem { item_id: id.into(), revision: 1, sequence, spec: Some(spec), message: None }
 }
 
@@ -23,7 +23,8 @@ pub(crate) fn window() -> RowsWindow {
             verb: "subagent".into(),
             label: "Delegated".into(),
             object: "Check vault lock gating".into(),
-            status_line: "Finished \u{00b7} 2 steps \u{00b7} 6s \u{00b7} report below".into(),
+            resumed_run_id: "demo-sub-5".into(),
+            status_line: "Finished \u{00b7} 2 steps \u{00b7} 6s \u{00b7} report sent as a message".into(),
             ..Default::default()
         }),
         message: None,
@@ -38,17 +39,11 @@ pub(crate) fn window() -> RowsWindow {
     let handed = TranscriptSubagentReportRow {
         title: "Subagent report".into(),
         sender: "general-purpose \u{00b7} Check vault lock gating".into(),
-        text: "Two paths read the vault:\n\n1. session/turns.rs, in steer()\n2. composer/send_now.rs, in the retry path\n\nThe second does not check the lock. I changed nothing.".into(),
         run_id: "demo-sub-5".into(),
         open_label: "Open subagent".into(),
         ..Default::default()
     };
-    let asked = TranscriptSubagentReportRow {
-        title: "Agent message".into(),
-        sender: "reviewer".into(),
-        text: "The retry path also runs after a restart. Please check that before you change it.".into(),
-        ..Default::default()
-    };
+    let asked = TranscriptSubagentReportRow { title: "Agent message".into(), sender: "reviewer".into(), ..Default::default() };
     let rows = vec![
         row("u1", "user", ""),
         row("a1", "assistant", ""),
@@ -81,11 +76,20 @@ pub(crate) fn window() -> RowsWindow {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn every_row_of_the_demo_has_its_item() {
-        let window = super::window();
-        assert_eq!(window.rows.len(), window.items.len());
-    }
+/// What the demo's two rows open to, standing in for the host's answers.
+pub(crate) fn details() -> [ItemDetail; 2] {
+    let report = "Two paths read the vault:\n\n1. session/turns.rs, in steer()\n2. composer/send_now.rs, in the retry path\n\nThe second does not check the lock. I changed nothing.";
+    let message = "The retry path also runs after a restart. Please check that before you change it.";
+    [("r1", report), ("m1", message)].map(|(id, text)| ItemDetail {
+        item_id: id.into(),
+        revision: 1,
+        content_locked: false,
+        locked_note: String::new(),
+        title: String::new(),
+        reason: String::new(),
+        labels: DetailLabels { copy: "Copy".into(), copied: "Copied".into(), wrap: "Wrap lines".into() },
+        cut: None,
+        input: None,
+        body: Some(DetailBody::Text(DetailText { label: "Output".into(), text: text.into() })),
+    })
 }

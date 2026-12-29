@@ -605,14 +605,22 @@ Changed (the CLI's output is untrusted; each of these is stricter than Go or fix
   `session3-reconstructed`, which have a summary with no boundary.
 - What another agent sends to the session is a notice of its own, never a user message, a summary or a send's echo
   (FUG-677): a `user` frame with `origin.kind` `peer`, which CLI 2.1.358 writes in auto mode for a `SendMessage` to the
-  lead (code `agent_message`, text `origin.body`) and for a subagent's `SubagentHandback` report (code `subagent_report`,
-  text `origin.handbackReportText` alone: `body` and the message's content wrap it in the CLI's words to Claude). The
-  notice keeps the sender's words for itself (`sender`) and, when `senderTaskId` is a run of the session, its item id
-  (metadata `resumes`). Text is at most 64 KiB, masked before it is cut, without control or format characters. In default
+  lead (code `agent_message`, text `origin.body`) and for a subagent's `SubagentHandback` report (code
+  `subagent_report`). The hand-back frame was recorded from the CLI: `origin.body` and the message's content wrap the
+  report in the CLI's words to Claude and indent it, `origin.handbackReportText` and the notification's
+  `handback_report.text` hold it bare, `origin.handbackToolUseId` is `handback_report.toolUseId`. The row's text is the
+  notification's report when the run holds the mark of that call, else `handbackReportText`, else `body` with exactly the
+  recorded framing and indentation taken off, else `body` as it came. The `SendMessage` form is from an earlier
+  recording. The notice keeps the sender's words for itself (`sender`) and, when `senderTaskId` is a run of the session,
+  its item id (metadata `resumes`). Text is at most 64 KiB, all of it masked before it is cut, without control or format
+  characters. The row carries no text; it is read with the item's detail when the row is opened. While the vault is
+  locked nothing of it is kept: the row has code `subagent_report_lost` or `agent_message_lost` and says so. In default
   mode no such frame comes. Go has no such row.
 - The result of a subagent is `handback_report.text` of its `task_notification` when there is one, else `summary`, which
-  in auto mode only says that the report was delivered. In the conversation the report stands once, on its own row: the
-  run's row then says `report below` and does not open to the same text. The run's own Transcript view keeps it as its
+  in auto mode only says that the report was delivered. A notification with `handback` `send` and a report marks the run
+  (metadata `report_sent`, the call). The run's row then says `report sent as a message`, does not open to the text a
+  second time, and a press opens the run. It goes by that mark alone, never by comparing texts. A run without the mark
+  (older rows, other modes) opens as before. The run's own Transcript view keeps it as its
   final report.
 - Before the first send of a CLI process, output opens a vendor turn once the CLI has streamed a `message_start`: a turn it
   began by itself after a resume. Output never streamed stays startup output. Go drops everything before the first send.

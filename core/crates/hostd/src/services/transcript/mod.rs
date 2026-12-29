@@ -286,6 +286,7 @@ fn subagent_item(session: &str, stored: &StoredItem, plain: &[u8]) -> Result<Ite
         duration: meta.duration_millis.saturating_mul(1_000_000),
         background: meta.background,
         model_id: meta.model.clone(),
+        report_sent: meta.report_sent.clone(),
     };
     Ok(Item {
         id: stored.id.clone(),

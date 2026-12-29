@@ -136,7 +136,7 @@ fn fields_of(kind: &str) -> Option<&'static [&'static str]> {
         "file_change" => &["change_kind", "lines_added", "lines_removed", "task_id"],
         "approval" => &["request_kind", "decision", "decider", "receipt"],
         "plan" => &["step_count", "current_step"],
-        "subagent" => &["status", "task_id", "tool", "step_count", "duration_millis", "background", "model"],
+        "subagent" => &["status", "task_id", "tool", "step_count", "duration_millis", "background", "model", "report_sent"],
         "command" => &["source"],
         "team_proposal" => &["proposal_id", "agent_count", "decision"],
         "task_link" => &["task_id", "agent", "status"],

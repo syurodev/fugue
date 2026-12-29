@@ -36,7 +36,7 @@ fn item(redactor: &dyn Redactor, item: &mut Item) {
     let fields: [Option<&mut String>; 4] = match metadata {
         Metadata::AssistantMessage(m) => [Some(&mut m.model_id), None, None, None],
         Metadata::ToolCall(m) => [Some(&mut m.tool_name), Some(&mut m.task_id), Some(&mut m.worker_id), None],
-        Metadata::Subagent(m) => [Some(&mut m.tool_name), Some(&mut m.task_id), Some(&mut m.model_id), None],
+        Metadata::Subagent(m) => [Some(&mut m.tool_name), Some(&mut m.task_id), Some(&mut m.model_id), Some(&mut m.report_sent)],
         Metadata::Quota(m) => [Some(&mut m.window), Some(&mut m.account_id), None, None],
         _ => return,
     };
