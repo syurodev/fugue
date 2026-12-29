@@ -142,7 +142,9 @@ impl Rotating {
                 rustix::stdio::dup2_stdout(&file)?;
                 rustix::stdio::dup2_stderr(&file)?;
             }
-            // Closing the old one gives up its lock.
+            // Closing the old one is not enough to give up its lock: a child forked beside this
+            // holds a copy of the descriptor until its exec, and the lock stays with it.
+            let _ = fs::flock(&self.file, FlockOperation::Unlock);
             (self.file, self.number) = (file, next);
             prune(&dir, next);
             return Ok(());
