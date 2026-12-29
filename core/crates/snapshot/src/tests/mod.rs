@@ -20,8 +20,10 @@ mod review_engine;
 mod review_host;
 mod review_rules;
 mod review_small;
+mod scan_flags;
 mod stubs;
 mod turns;
+mod untouched;
 
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;

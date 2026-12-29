@@ -1,13 +1,16 @@
 //! The private host log, ported from `openHostLog` in `desktop/src/main/hostLog.ts` (and `pkg/client/hostlog_unix.go`):
 //! `<data dir>` and `<data dir>/logs` are private directories, the log is a new 0600 file `host-<n>.log` created
-//! without following a link, and the five newest logs are kept.
+//! without following a link, and five logs are kept. A host holds a `flock` on the log it writes to (it rotates its
+//! own, `core/crates/hostd/src/log_file.rs`): one that is held is never removed.
 
 use std::fs::{self, File};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+use rustix::fs::{flock, FlockOperation};
+
 use super::error::StartError;
-use super::private::{check_private, create_new_private, ensure_private_dir, S_IFMT, S_IFREG};
+use super::private::{check_private, create_new_private, ensure_private_dir, open_nofollow_read, S_IFMT, S_IFREG};
 
 const KEEP: usize = 5;
 const MAX_ATTEMPTS: u32 = 1024;
@@ -35,6 +38,25 @@ fn list_logs(dir: &Path) -> Vec<(u64, PathBuf)> {
     logs
 }
 
+/// Removes the oldest logs that no host writes to, down to `KEEP`, never `current`.
+fn prune(dir: &Path, current: u64) {
+    let logs = list_logs(dir);
+    let mut over = logs.len().saturating_sub(KEEP);
+    for (number, old) in logs.into_iter().rev() {
+        if over == 0 {
+            return;
+        }
+        if number == current {
+            continue;
+        }
+        // Held while it is removed, and let go as it is closed.
+        let Ok(Some(file)) = open_nofollow_read(&old) else { continue };
+        if flock(&file, FlockOperation::NonBlockingLockExclusive).is_ok() && fs::remove_file(old).is_ok() {
+            over -= 1;
+        }
+    }
+}
+
 /// Creates the next 0600 log (returned open) in `<data_dir>/logs` and prunes the old ones.
 pub fn open_host_log(data_dir: &Path, uid: u32) -> Result<File, StartError> {
     ensure_private_dir(data_dir, uid)?;
@@ -48,9 +70,7 @@ pub fn open_host_log(data_dir: &Path, uid: u32) -> Result<File, StartError> {
             Ok(file) => {
                 let meta = file.metadata().map_err(|_| StartError::Untrusted(format!("{} cannot be inspected", path.display())))?;
                 check_private(&meta, uid, false, &path)?;
-                for (_, old) in list_logs(&logs_dir).into_iter().skip(KEEP) {
-                    let _ = fs::remove_file(old);
-                }
+                prune(&logs_dir, next);
                 return Ok(file);
             }
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -91,6 +111,21 @@ mod tests {
         let logs = list_logs(&dir.path().join("logs"));
         assert_eq!(logs.iter().map(|l| l.0).collect::<Vec<_>>(), vec![8, 7, 6, 5, 4]);
         assert_eq!(fs::metadata(dir.path().join("logs")).unwrap().mode() & 0o777, 0o700);
+    }
+
+    #[test]
+    fn a_log_a_host_writes_to_is_not_removed() {
+        let dir = data_dir();
+        let first = open_host_log(dir.path(), uid()).unwrap();
+        flock(&first, FlockOperation::NonBlockingLockExclusive).unwrap();
+        for _ in 0..7 {
+            open_host_log(dir.path(), uid()).unwrap();
+        }
+        let numbers = |dir: &Path| list_logs(&dir.join("logs")).iter().map(|l| l.0).collect::<Vec<_>>();
+        assert_eq!(numbers(dir.path()), vec![8, 7, 6, 5, 1]);
+        drop(first);
+        open_host_log(dir.path(), uid()).unwrap();
+        assert_eq!(numbers(dir.path()), vec![9, 8, 7, 6, 5]);
     }
 
     #[test]

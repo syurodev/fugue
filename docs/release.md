@@ -83,8 +83,9 @@ unpack the `-mac.zip` and move `Fugue.app` there. The app is signed ad hoc and i
   On macOS 14 and earlier, Control-click the app and choose **Open** instead.
 - Or remove the quarantine flag: `xattr -dr com.apple.quarantine /Applications/Fugue.app`
 
-**Logs.** The host logs are in `<dataDir>/logs/host-<n>.log` (private files; the latest five are
-kept), at level `info`; `SYNX_FUGUE_LOG_LEVEL` (`debug`, `info`, `warn` or `error`) sets another.
+**Logs.** The host logs are in `<dataDir>/logs/host-<n>.log` (private files of at most 20 MiB;
+five are kept, and the highest number is the newest), at level `info`; `SYNX_FUGUE_LOG_LEVEL`
+(`debug`, `info`, `warn` or `error`) sets another.
 The data directory is `~/.config/Fugue` on Linux and `~/Library/Application Support/Fugue` on
 macOS.
 

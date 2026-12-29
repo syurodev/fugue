@@ -58,7 +58,8 @@ pub struct RowSpec {
     pub task_id: String,
     pub can_stop: bool,
     pub can_background: bool,
-    /// The subagent run a `SendMessage` row brought back; empty when there is none or it is not found.
+    /// The subagent run a press on the row opens: the one a `SendMessage` row brought back, or the row's own when the
+    /// run sent its report as a message. Empty when there is none or it is not found.
     #[cfg_attr(test, serde(rename = "resumed_run_id"))]
     pub resumed_run_id: String,
 }

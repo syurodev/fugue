@@ -95,13 +95,14 @@ impl Turns {
             .into_iter()
             .zip(inside)
             .map(|((label, repo), below)| async move {
+                let taken = self.clock.now();
                 let captured = self.capture_one(context, &repo, id, Slot::Before, &below, how, own).await;
-                (label, repo, below, captured)
+                (label, repo, below, taken, captured)
             })
             .collect();
-        for (label, repo, below, captured) in join_all(captures).await {
+        for (label, repo, below, taken, captured) in join_all(captures).await {
             match captured {
-                Ok(start) => pin.roots.push(Started { label, repo, start, below }),
+                Ok(start) => pin.roots.push(Started { label, repo, start, taken, below }),
                 Err(err) => note(label, err, pin, &mut failure),
             }
         }

@@ -288,8 +288,14 @@ impl Actor {
                 text.push_str(kept);
             }
         }
-        let metadata =
-            NoticeMetadata { level: "error".to_owned(), code: EXIT_NOTICE.to_owned(), findings: 0, files: 0, scan_incomplete: false };
+        let metadata = NoticeMetadata {
+            level: "error".to_owned(),
+            code: EXIT_NOTICE.to_owned(),
+            findings: 0,
+            files: 0,
+            scan_incomplete: false,
+            run: String::new(),
+        };
         let content = NoticeContent {
             text,
             hook: String::new(),
@@ -297,6 +303,7 @@ impl Actor {
             outcome: String::new(),
             exit_code: Some(i64::from(code)),
             link: String::new(),
+            sender: String::new(),
         };
         if self.notice(Metadata::Notice(metadata), Content::Notice(content)).await.is_err() {
             self.log(LogLevel::Warn, "the vendor exit notice was not recorded");

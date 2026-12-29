@@ -22,6 +22,7 @@ records! {
         task_id: String,
         model: String,
         resumes: String,
+        report_sent: String,
         exit_code: Option<i64>,
         duration_millis: i64,
         lines_added: i64,

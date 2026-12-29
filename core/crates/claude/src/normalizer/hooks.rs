@@ -102,8 +102,14 @@ impl Normalizer {
             event = first(event, &run.event);
             turn = first(run.turn, &turn);
         }
-        let content =
-            NoticeContent { text: hook.output, hook: name, event, outcome: hook.outcome, exit_code: hook.exit_code, link: String::new() };
+        let content = NoticeContent {
+            text: hook.output,
+            hook: name,
+            event,
+            outcome: hook.outcome,
+            exit_code: hook.exit_code,
+            ..NoticeContent::default()
+        };
         records(vec![self.hook_item(turn, self.raw_ref(&frame.env), &hook.id, content)])
     }
 

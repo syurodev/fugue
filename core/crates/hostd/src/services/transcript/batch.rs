@@ -171,6 +171,7 @@ fn stored_metadata(metadata: &Metadata) -> ItemMetadata {
         Metadata::Subagent(v) => {
             (m.status, m.task_id, m.tool, m.step_count) = (v.status.clone(), v.task_id.clone(), v.tool_name.clone(), v.steps);
             (m.duration_millis, m.background, m.model) = (millis(v.duration), v.background, v.model_id.clone());
+            m.report_sent = v.report_sent.clone();
         }
         Metadata::Command(v) => m.source = v.source.clone(),
         Metadata::TeamProposal(v) => (m.proposal_id, m.agent_count, m.decision) = (v.proposal_id.clone(), v.agents, v.decision.clone()),
@@ -184,7 +185,7 @@ fn stored_metadata(metadata: &Metadata) -> ItemMetadata {
         }
         Metadata::Notice(v) => {
             (m.level, m.code, m.finding_count) = (v.level.clone(), v.code.clone(), v.findings);
-            (m.finding_files, m.scan_incomplete) = (v.files, v.scan_incomplete);
+            (m.finding_files, m.scan_incomplete, m.resumes) = (v.files, v.scan_incomplete, v.run.clone());
         }
         Metadata::TurnDiff(v) => {
             (m.status, m.files_added, m.files_modified) = (v.status.clone(), v.files_added, v.files_modified);

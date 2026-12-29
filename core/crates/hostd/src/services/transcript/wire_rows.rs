@@ -41,6 +41,7 @@ fn row_meta(m: &ItemMetadata) -> RowMeta {
         task_id,
         model,
         resumes,
+        report_sent,
         exit_code,
         duration_millis,
         lines_added,
@@ -197,6 +198,19 @@ fn detail(out: &Out<'_>, detail: &RowDetail) -> Option<Wire> {
                 detail: out.text(&h.detail),
                 output: out.text(&h.output),
                 title: out.text(&h.title),
+            }
+        );
+    }
+    if let Some(r) = &detail.report {
+        return boxed!(
+            Report,
+            TranscriptSubagentReportRow {
+                title: r.title.to_owned(),
+                sender: out.text(&r.sender),
+                run_id: r.run_id.clone(),
+                open_label: r.open_label.to_owned(),
+                locked: r.locked,
+                locked_label: r.locked_label.to_owned(),
             }
         );
     }

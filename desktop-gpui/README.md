@@ -309,7 +309,7 @@ The app starts and watches its own host, as the Electron app does (`desktop/src/
   `fugue-mcp-bridge` beside it (`task run:gpui` and `task run:rust` are aliases). The binary and its directories must pass the same checks as the Electron
   app: real files, owned by you or root, not writable by others (a group-write bit counts only on your own private group).
 - `fugue-hostd serve --app-idle-grace` is run with no shell, its own process group, stdout and stderr in a new 0600
-  `logs/host-<n>.log` (five are kept), and an allowlisted environment (`HOME`, `PATH`, `XDG_RUNTIME_DIR`,
+  `logs/host-<n>.log` (five are kept; the Rust host starts the next one before one reaches 20 MiB), and an allowlisted environment (`HOME`, `PATH`, `XDG_RUNTIME_DIR`,
   `XDG_CONFIG_HOME`, `TMPDIR`, `LANG`, `SYNX_FUGUE_LOG_LEVEL`, and `SYNX_FUGUE_DATA_DIR`). The login shell is asked once for PATH
   (3 s, 1 MiB) and the answer is merged with the inherited PATH and well-known directories so the host finds `claude`,
   `codex`, `agy` and `gh`. PATH is never logged.
@@ -709,6 +709,12 @@ prompt's own limit holds, when it is sent. The rules are `fugue-store/src/droppe
   action line under their message, and a waiting bubble is drawn quieter until it is taken. While the host names a
   control (`send_now_label`), a waiting message has "Send now" (`VendorService.SendWaitingNow`). Demo:
   `FUGUE_DEMO=1 FUGUE_DEMO_ROWS=1 FUGUE_DEMO_STATES=1`.
+- Agent reports (FUG-677, `trow_report.rs`): the report a subagent handed back and a message of another agent are a quiet
+  line each, "Subagent report", "Subagent message" or "Agent message" with the sender, closed until pressed. The text is
+  read when the line opens (up to 32 KiB shown, "Show full output" for the rest) and is plain. When the sender is a run
+  of the session, "Open subagent" beside the line opens it in the Subagents slot. The row of a run that sent its report
+  this way says "report sent as a message" and opens the run when pressed. A report that the locked vault did not let
+  keep is a line that says so. Demo: `FUGUE_DEMO=1 FUGUE_DEMO_ROWS=1 FUGUE_DEMO_REPORTS=1`.
 
 ## Layout of the code
 
@@ -758,7 +764,7 @@ the hostlink. Where each old file went:
 | --- | --- |
 | `ui-kit` | `theme.rs` (tokens and `apply`), `fonts.rs` (split out of the old `theme.rs`), `widgets.rs` (plus `island`, from the old `main.rs`, and `pill`, from the old `sidebar.rs`) |
 | `fugue-hostlink` | `build.rs`, `src/{lib,allowlist,client,discovery,envelope,error,methods,model,pb,router,subscriptions,topics,transport,trust,wire,worker}.rs` (the old `src/hostlink/`) |
-| `fugue-store` | `env.rs` (`env_flag` and `perf_enabled`, from the old `main.rs` and `perf.rs`), `items.rs` (old `transcript/model.rs`, the demo's items), `live.rs` (FUG-409: sends the reads, keeps the scroller in step), `rows_model.rs` and `rows_apply.rs` (FUG-409: the row projection's contract, no GPUI), `generator.rs`, `stream.rs`, `transcript.rs` (the model half of the old `transcript/view.rs`), `message_actions.rs` (FUG-551: the rules of the action line and the compaction timer, no GPUI), `transcript_actions.rs` (FUG-551: the copy and its 2 s task), `elapsed_ticker.rs` (FUG-551: the once-a-second clock of one timer), `demo_rows.rs` (FUG-551: the host-shaped demo, `FUGUE_DEMO_ROWS=1`; FUG-559: `FUGUE_DEMO_THOUGHT_TAIL=1` ends it on the streaming thought, so the tokens sit beside it), `live_turn.rs` and `row_motion.rs` (FUG-559: where the live line shows, the anchor and the fade-in rules, no GPUI), `session_tree_model.rs` and `session_tree_rows.rs` (FUG-406; they replaced `sessions.rs` and `age.rs`), `store.rs` (old `host_ui.rs` and the state of `AppFrame`) |
+| `fugue-store` | `env.rs` (`env_flag` and `perf_enabled`, from the old `main.rs` and `perf.rs`), `items.rs` (old `transcript/model.rs`, the demo's items), `live.rs` (FUG-409: sends the reads, keeps the scroller in step), `rows_model.rs` and `rows_apply.rs` (FUG-409: the row projection's contract, no GPUI), `generator.rs`, `stream.rs`, `transcript.rs` (the model half of the old `transcript/view.rs`), `message_actions.rs` (FUG-551: the rules of the action line and the compaction timer, no GPUI), `transcript_actions.rs` (FUG-551: the copy and its 2 s task), `elapsed_ticker.rs` (FUG-551: the once-a-second clock of one timer), `demo_rows.rs` (FUG-551: the host-shaped demo, `FUGUE_DEMO_ROWS=1`; `demo_reports.rs` (FUG-677) is its `FUGUE_DEMO_REPORTS=1` window; FUG-559: `FUGUE_DEMO_THOUGHT_TAIL=1` ends it on the streaming thought, so the tokens sit beside it), `live_turn.rs` and `row_motion.rs` (FUG-559: where the live line shows, the anchor and the fade-in rules, no GPUI), `session_tree_model.rs` and `session_tree_rows.rs` (FUG-406; they replaced `sessions.rs` and `age.rs`), `store.rs` (old `host_ui.rs` and the state of `AppFrame`) |
 | `fugue-modules/session` | `composer.rs`, `links.rs`, `row*.rs` (the demo's flat items), `alerts.rs` and `md_alert.rs` (FUG-559: alert and display-math blocks cut out of the prose, and the callout), `trow*.rs` (FUG-409: the host's rows; `trow_live.rs` is FUG-559: the live line and the token text; `trow_actions.rs` and `trow_elapsed.rs` are FUG-551: the action line and the timer label), `transcript_view.rs` (the render half of the old `transcript/view.rs` and the banner and message of `live.rs`), `session_tree_view.rs` and `tree_row.rs` (FUG-406; they replaced `session_list.rs`) |
 | `fugue-app` | `main.rs` (window, theme toggle, env), `frame.rs` (`AppFrame`, from the old `main.rs`), `title_bar.rs`, `rail.rs`, `sidebar.rs` (the chrome half of the old file), `slot.rs`, `link_view.rs`, `perf.rs`, `sample_data.rs` (plus the demo session list) |
 

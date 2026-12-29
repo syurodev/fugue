@@ -13,6 +13,7 @@ use super::kinds::{compaction_phase, is_empty_reasoning, is_invisible, settle_co
 use super::labels::{LABEL_LOADING_DETAIL, LABEL_LOAD_FAILED, VERB_SUBAGENT};
 use super::message::{message_annotations, message_texts, MessageText, MESSAGE_TEXT_BUDGET};
 use super::phase::subagent_phase;
+use super::report::refer_to_reports;
 use super::resume::apply_resumed_runs;
 use super::spec::{inspect_row, RowSpec};
 use crate::item::Kind;
@@ -184,6 +185,7 @@ pub fn project(items: &[RowItem], options: &ProjectOptions) -> Projection {
     for group in rows.iter_mut().filter_map(|row| row.group.as_mut()) {
         finish_group(group, &by_id, &mut specs);
     }
+    refer_to_reports(items, &mut specs);
     let order = items.iter().map(|item| ItemRef { id: item.id.clone(), sequence: item.sequence, revision: item.revision }).collect();
     Projection { rows, order, specs, messages }
 }

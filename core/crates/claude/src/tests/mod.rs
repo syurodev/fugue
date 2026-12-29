@@ -16,6 +16,7 @@ mod grant;
 mod inbound;
 mod launch;
 mod parity;
+mod peer;
 mod real_cli;
 mod review;
 mod security;

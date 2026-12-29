@@ -38,6 +38,8 @@ pub struct ItemMetadata {
     pub agent_count: i64,
     pub task_id: String,
     pub resumes: String,
+    /// The call a subagent sent its report by as a message; the Rust host alone writes it.
+    pub report_sent: String,
     pub agent: String,
     pub input_tokens: i64,
     pub output_tokens: i64,
@@ -101,6 +103,7 @@ impl ItemMetadata {
             Int duration_millis, Text worker_id, Flag background, Text change_kind, Int lines_added,
             Int lines_removed, Text request_kind, Text decision, Text decider, Text receipt, Int step_count,
             Int current_step, Text source, Text proposal_id, Int agent_count, Text task_id, Text resumes,
+            Text report_sent,
             Text agent, Int input_tokens, Int output_tokens, Int cache_tokens, Number cost, Text account,
             Text window, Number used, Text reset_at, Text level, Text code, Int finding_count,
             Int finding_files, Flag scan_incomplete, Int files_added, Int files_modified, Int files_deleted,

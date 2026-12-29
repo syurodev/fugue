@@ -463,6 +463,8 @@ message TranscriptRowSpec {
     // compaction, a vendor exit or a published code change.
     TranscriptPlanRow plan = 31;
     TranscriptNoticeRow notice = 32;
+    // report is what another agent sent to the session: the report a subagent handed back, or a message.
+    TranscriptSubagentReportRow report = 40;
   }
   // annotations is what the host read in the text of a user or assistant message (GPUI G.8, FUG-395); unset
   // on every other item and on a message with nothing to say. They belong to the item revision they were
@@ -551,6 +553,23 @@ message TranscriptNoticeRow {
   bool locked = 7;
   string locked_label = 8;
 }
+// TranscriptSubagentReportRow is what another agent sent to the session, a subagent's report or a message. Its
+// words are the agent's, never the user's. The row carries no text: it is read with TranscriptItemDetail when the
+// row is opened (TranscriptRowSpec.opens). A locked vault sends no sender.
+message TranscriptSubagentReportRow {
+  // title is "Subagent report", "Subagent message" or, of a sender the session does not know, "Agent message"; of
+  // one that was not kept because the vault was locked, the sentence that says so.
+  string title = 1;
+  // sender names the agent; empty when it did not say.
+  string sender = 2;
+  // run_id is the item id of the sender's run in this session, for TranscriptSubagentRows, and open_label the
+  // wording of the control that opens it; both empty when the sender is not known.
+  string run_id = 3;
+  string open_label = 4;
+  bool locked = 5;
+  string locked_label = 6;
+}
+
 // TranscriptTextAnnotations is the one policy of the host for the addresses in a message. A user's message
 // is plain text: only its @mentions are read. An assistant's is markdown, read for inline links, images,
 // autolinks, bare http(s) URLs and file names in code spans.

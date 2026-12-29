@@ -20,8 +20,14 @@ impl Actor {
         // Before anything that may wait, as the end of the turn does for its snapshot.
         self.live.revoke_token();
         self.host.accounts.observe_failure(&self.info.vendor, &self.info.account_id, FailureClass::Auth);
-        let metadata =
-            NoticeMetadata { level: "error".to_owned(), code: KEY_NOTICE.to_owned(), findings: 0, files: 0, scan_incomplete: false };
+        let metadata = NoticeMetadata {
+            level: "error".to_owned(),
+            code: KEY_NOTICE.to_owned(),
+            findings: 0,
+            files: 0,
+            scan_incomplete: false,
+            run: String::new(),
+        };
         let content = NoticeContent {
             text: KEY_TEXT.to_owned(),
             hook: String::new(),
@@ -29,6 +35,7 @@ impl Actor {
             outcome: String::new(),
             exit_code: None,
             link: String::new(),
+            sender: String::new(),
         };
         self.notice(Metadata::Notice(metadata), Content::Notice(content)).await?;
         if let Some(turn) = self.fugue_turn() {

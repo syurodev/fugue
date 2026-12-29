@@ -598,13 +598,30 @@ Changed (the CLI's output is untrusted; each of these is stricter than Go or fix
   subagents report before the turn ends) is nothing. Go makes it an unsupported event.
 - A synthetic `user` message is a compaction summary only after a `compact_boundary` whose summary has not come yet, up to
   the end of its turn. The CLI writes other synthetic messages too: a real session had one ahead of each turn the CLI began
-  itself, ten in two hours. Very likely it is the message or `SubagentHandback` report of a background subagent
-  (`origin.kind` `peer`, seen in auto mode with CLI 2.1.358; in default mode the report comes as a task notification with no
-  `user` frame); this is not confirmed for that session. One that holds only text is not shown; the host logs its origin kind
-  and field names, once until a turn ends, never what it says. Go takes every one for a summary ("Context compacted") and
-  keeps the compaction past its turn; the first Rust port did the same, which gave the warnings `vendor item update skipped`
-  of kind notice. The vector and golden tests drop the Go row of frame `u3` and of the hand-written session
+  itself, ten in two hours. One that is no summary, no peer frame (below) and holds only text is not shown; the host logs
+  its origin kind and field names, once until a turn ends, never what it says. Go takes every one for a summary ("Context
+  compacted") and keeps the compaction past its turn; the first Rust port did the same, which gave the warnings `vendor item
+  update skipped` of kind notice. The vector and golden tests drop the Go row of frame `u3` and of the hand-written session
   `session3-reconstructed`, which have a summary with no boundary.
+- What another agent sends to the session is a notice of its own, never a user message, a summary or a send's echo
+  (FUG-677): a `user` frame with `origin.kind` `peer`, which CLI 2.1.358 writes in auto mode for a `SendMessage` to the
+  lead (code `agent_message`, text `origin.body`) and for a subagent's `SubagentHandback` report (code
+  `subagent_report`). The hand-back frame was recorded from the CLI: `origin.body` and the message's content wrap the
+  report in the CLI's words to Claude and indent it, `origin.handbackReportText` and the notification's
+  `handback_report.text` hold it bare, `origin.handbackToolUseId` is `handback_report.toolUseId`. The row's text is the
+  notification's report when the run holds the mark of that call, else `handbackReportText`, else `body` with exactly the
+  recorded framing and indentation taken off, else `body` as it came. The `SendMessage` form is from an earlier
+  recording. The notice keeps the sender's words for itself (`sender`) and, when `senderTaskId` is a run of the session,
+  its item id (metadata `resumes`). Text is at most 64 KiB, all of it masked before it is cut, without control or format
+  characters. The row carries no text; it is read with the item's detail when the row is opened. While the vault is
+  locked nothing of it is kept: the row has code `subagent_report_lost` or `agent_message_lost` and says so. In default
+  mode no such frame comes. Go has no such row.
+- The result of a subagent is `handback_report.text` of its `task_notification` when there is one, else `summary`, which
+  in auto mode only says that the report was delivered. A notification with `handback` `send` and a report marks the run
+  (metadata `report_sent`, the call). The run's row then says `report sent as a message`, does not open to the text a
+  second time, and a press opens the run. It goes by that mark alone, never by comparing texts. A run without the mark
+  (older rows, other modes) opens as before. The run's own Transcript view keeps it as its
+  final report.
 - Before the first send of a CLI process, output opens a vendor turn once the CLI has streamed a `message_start`: a turn it
   began by itself after a resume. Output never streamed stays startup output. Go drops everything before the first send.
 
@@ -1227,6 +1244,26 @@ Stricter than the Go host, or different:
   when a project holds them, and a project inside one is refused.
 - A file that crosses the size cap, or cannot be read, between the two snapshots of a turn is not
   reported as added or deleted; the item is partial.
+- A file or link that both snapshots of a turn left out, for the same reason, with the same device,
+  inode, size, `mtime` and `ctime`, does not make the turn partial or its secret scan incomplete
+  (FUG-675). The Go host counts everything the end snapshot left out. It still counts when the start
+  has no record of it, when it was changed less than 2 s before the start snapshot began (the coarsest
+  step of file times allowed for) or its `ctime` is one the clock had not reached (a future `mtime`
+  alone says nothing: a program can set it), when the clock of the host went back during the turn, and
+  always for a directory: a repository inside that is not recorded
+  as a directory of its own, or a directory that cannot be opened, has no cheap identity, since its
+  own times do not change when a file below it does. Such a turn says `partial` every time, which is
+  what can be said of it: what changed there is not known. A file the start left out as too large,
+  unreadable or for a name git refuses, or a repository inside that it did not record, that is no
+  longer there at the end (deleted, or moved away) counts too; one
+  an ignore rule or the deny list keeps out does not. A write through a memory map that was open
+  before the turn is not seen when the system does not move the file times for it (on `tmpfs` it
+  may never), and a file system whose clock is not the host's (a network mount) is outside what the
+  2 s cover.
+- What that costs: one `lstat` per left-out path, off the async threads and under the turn cap, and
+  no read. A start keeps about 70 bytes beside each left-out path while its turn is open, and the end
+  builds a map of them. Their number is not held to the file ceiling of a directory (200,000) itself:
+  files recorded before that a rule now covers come on top of the new ones the ceiling lets through.
 - A turn takes a list of directories, worked on several at a time under one cap. Paths carry the
   directory's label when it has one. A directory that cannot be recorded makes the item partial.
 - Maintenance keeps no records: it keeps the refs of the snapshots the process holds, drops the others,
@@ -1278,7 +1315,9 @@ that reverts a turn, and there is no snapshot topic or event, so none is served 
 
 When no baseline could be taken the turn starts all the same, its `turn_diff` item says `unavailable`, and its
 files answer `none`. A scan that did not cover everything and found nothing is written to the host log with the
-session and turn: no item has a field for it, in either host.
+session and turn: no item has a field for it, in either host. The line carries counts by reason, no path and no
+name (`too_large`, `unchanged_too_large`, `scan_time_cap` and so on); a turn that left out only untouched paths
+logs one too.
 
 A host that dies between a snapshot and its item records nothing for that turn, as in the Go host. The refs it
 left are dropped by the next clean-up.
@@ -2096,3 +2135,23 @@ Other differences of the client and the forwards:
   signature, because it did not say that it takes SHA-2; a key it refused is not said).
 - A forward is a port on 127.0.0.1, as on the Go host: every user of the machine can connect to it while it is
   open, not only processes of the user. What is behind it asks for its own credentials.
+
+## The host log of `fugue-hostd` (FUG-561)
+
+As the Go host, `fugue-hostd` writes each line to stderr as it comes, at the same levels. Unlike it,
+it bounds the file:
+
+- When its stderr is `<data_dir>/logs/host-<n>.log`, the host starts `host-<n+1>.log` (the next free
+  number, 0600, no link followed, in a directory that is its own with mode 0700) before a file would
+  pass 20 MiB less 64 KiB, and points stdout and stderr at it, so a panic line goes to the current
+  file. Nothing the host starts inherits its stderr. With stderr on anything else (a terminal, a
+  pipe, another file) there is no rotation.
+- A panic line is written past the logger. It counts at the next line the host logs: a host that
+  only panicked, and logged nothing, would pass the 64 KiB kept free.
+- A host holds a `flock` on the file it writes to. The host and the launcher remove the oldest logs
+  down to five and pass over a held one, so two hosts never write in one file or remove the other's.
+  An old host that starts a file while it drains takes the highest number. A host of an earlier
+  build holds no lock. A file an earlier build left over 20 MiB stays until it is the oldest.
+- A full disk loses lines. When a file is full and no other can be made (the directory was
+  replaced, or its mode changed), lines are dropped until one can; a panic line still reaches the
+  full file. A removed file or directory is made again.

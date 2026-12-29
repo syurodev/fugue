@@ -76,6 +76,7 @@ mod demo_controls;
 mod demo_files;
 mod demo_menu;
 mod demo_motion;
+mod demo_reports;
 mod demo_rows;
 mod demo_states;
 mod demo_stopped;
@@ -276,8 +277,8 @@ pub use fugue_hostlink::{
         transcript_row_spec::Detail as RowDetail, TranscriptCodeChangeRow, TranscriptCompactedRow, TranscriptFileSummary,
         TranscriptGroupEntry, TranscriptHookRow, TranscriptImageAnnotation, TranscriptLinkAnnotation, TranscriptMessageAttachment,
         TranscriptMessageText, TranscriptNoticeRow, TranscriptPlanRow, TranscriptPlanStep, TranscriptReasoningRow, TranscriptRowChip,
-        TranscriptRowItem, TranscriptRowRecord, TranscriptRowSpec, TranscriptTextAnnotations, TranscriptTurnDiffRow,
-        TranscriptVendorExitRow, TranscriptWorkGroup,
+        TranscriptRowItem, TranscriptRowRecord, TranscriptRowSpec, TranscriptSubagentReportRow, TranscriptTextAnnotations,
+        TranscriptTurnDiffRow, TranscriptVendorExitRow, TranscriptWorkGroup,
     },
     Account, DetailBody, DetailCut, DetailEntry, DetailLabels, DetailText, DiffBody, DiffFile, DiffHunk, DiffLine as DetailDiffLine,
     DiffLineKind, EntriesBody, FetchedBody, FollowRefused, HostError, ImagePayload, ItemDetail, JiraBody, LinkError, LinkState, LoginCode,

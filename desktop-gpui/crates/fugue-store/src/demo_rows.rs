@@ -6,7 +6,7 @@ use fugue_hostlink::pb::transcript::{
     transcript_row_spec::Detail, TranscriptCompactedRow, TranscriptGroupEntry, TranscriptMessageText, TranscriptReasoningRow,
     TranscriptRowItem, TranscriptRowRecord, TranscriptRowSpec, TranscriptWorkGroup,
 };
-use fugue_hostlink::{Delta, Handle, Live, RowsWindow};
+use fugue_hostlink::{Delta, Handle, Live, RowsUpdate, RowsWindow};
 use gpui::Context;
 
 use crate::clock::Clock;
@@ -198,6 +198,12 @@ impl Transcript {
         let mut this = Self::build(Vec::new(), Generator::for_key(session_id), Some(live), cx);
         if env_flag("FUGUE_DEMO_TOOLS", false) {
             this.seed_demo_tools(session_id, cx);
+        } else if env_flag("FUGUE_DEMO_REPORTS", false) {
+            this.seed(session_id, crate::demo_reports::window(), cx);
+            for detail in crate::demo_reports::details() {
+                let (session_id, item_id) = (session_id.to_owned(), detail.item_id.clone());
+                this.apply_rows(RowsUpdate::Detail { session_id, item_id, full: false, result: Ok(Box::new(detail)) }, cx);
+            }
         } else if env_flag("FUGUE_DEMO_BACKGROUND", false) {
             this.seed(session_id, resumed_window(), cx);
             this.background = Some("1 subagent running in the background".into());

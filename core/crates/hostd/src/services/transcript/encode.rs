@@ -117,7 +117,8 @@ pub(super) fn encode(content: &Content) -> String {
                 Some(code) => o.raw("ExitCode", &code.to_string()),
                 None => o,
             };
-            o.optional("Link", &v.link)
+            // Of an agent's report or message alone, which the Go host never stored.
+            o.optional("Link", &v.link).optional("Sender", &v.sender)
         }
         Content::TurnDiff(v) => {
             let file = |f: &TurnDiffFile| {
