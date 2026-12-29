@@ -149,6 +149,15 @@ async fn what_the_go_host_saved_is_read_and_its_password_record_taken_over() {
     let read = db.secret(&saved, Slot::Password).await.unwrap().unwrap();
     assert_eq!(read.as_slice(), b"rust-db-password");
 
+    // The next one is written under the first name again, over nothing of the one before.
+    let secrets = Secrets { password: secret("third-db-password"), ..Secrets::default() };
+    let saved = db.save(SaveInput { draft: draft_of(&saved), secrets, ..SaveInput::default() }).await.unwrap();
+    let names = [format!("database.{}.password", saved.id), format!("database.{}.password.2", saved.id)];
+    assert_eq!(Slot::Password.secret_names(&saved.id), names);
+    assert_eq!(records(&store, &saved.id).await, [names[0].clone()]);
+    let read = db.secret(&saved, Slot::Password).await.unwrap().unwrap();
+    assert_eq!(read.as_slice(), b"third-db-password");
+
     db.close().await;
     store.close(std::time::Duration::from_secs(10)).await.unwrap();
     fs::remove_dir_all(&dir).unwrap();
