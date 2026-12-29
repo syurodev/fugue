@@ -108,3 +108,62 @@ fn the_child_holds_its_limits_before_it_reads_the_source() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+/// The descriptors above the standard three that a process has: number, target, and whether it is a socket or a file.
+#[cfg(target_os = "linux")]
+fn descriptors(process: &str) -> Vec<(u32, String, bool)> {
+    let folder = format!("/proc/{process}/fd");
+    let Ok(entries) = std::fs::read_dir(&folder) else { return Vec::new() };
+    let held = entries.filter_map(|entry| {
+        let path = entry.ok()?.path();
+        let number: u32 = path.file_name()?.to_str()?.parse().ok()?;
+        let target = std::fs::read_link(&path).ok()?.to_string_lossy().into_owned();
+        let file = std::fs::metadata(&path).is_ok_and(|held| held.is_file());
+        (number > 2).then(|| (number, target.clone(), file || target.starts_with("socket:")))
+    });
+    held.collect()
+}
+
+#[cfg(target_os = "linux")]
+fn drawing_children() -> Vec<String> {
+    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else { return Vec::new() };
+    let lists = tasks.filter_map(|task| std::fs::read_to_string(task.ok()?.path().join("children")).ok());
+    let all: Vec<String> = lists.flat_map(|list| list.split_whitespace().map(str::to_owned).collect::<Vec<_>>()).collect();
+    let drawing =
+        |id: &String| std::fs::read_to_string(format!("/proc/{id}/cmdline")).is_ok_and(|line| line.contains(DIAGRAM_CHILD_ARGUMENT));
+    all.into_iter().filter(drawing).collect()
+}
+
+/// No socket and no file of the app's reaches the child. What the test runner hands down itself is left out.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_child_is_handed_no_socket_and_no_file() {
+    let handed: Vec<String> = descriptors("self").into_iter().map(|(_, target, _)| target).collect();
+    let file = std::fs::File::open(PROGRAM).unwrap();
+    let sockets = std::os::unix::net::UnixStream::pair().unwrap();
+    let drawing = std::thread::spawn(|| draw(&slow()));
+    // Looked at once the loader is done with its own files, while the layout still runs.
+    let started = Instant::now();
+    let mut seen: Vec<(String, Instant)> = Vec::new();
+    let mut looked = false;
+    while !looked && started.elapsed() < Duration::from_secs(5) {
+        for id in drawing_children() {
+            let first = seen.iter().find(|(known, _)| *known == id).map(|(_, first)| *first);
+            let Some(first) = first else {
+                seen.push((id, Instant::now()));
+                continue;
+            };
+            if first.elapsed() < Duration::from_millis(300) {
+                continue;
+            }
+            let held = descriptors(&id);
+            let bad: Vec<_> = held.iter().filter(|(_, target, bad)| *bad && !handed.contains(target)).collect();
+            assert!(bad.is_empty(), "the child holds {bad:?}");
+            looked = true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(looked, "no child was there to look at");
+    let _ = drawing.join();
+    drop((file, sockets));
+}

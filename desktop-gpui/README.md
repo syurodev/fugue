@@ -592,6 +592,11 @@ window height from it. A vault lock drops every picture, waiting job, failure an
 macOS does not enforce a memory limit of the process, so there it is a sampled bound: a child can pass it between two
 looks.
 
+**Known limit: the graphics driver's descriptors.** A child gets the app's descriptors that are not close-on-exec.
+Under software rendering (Xvfb, llvmpipe) these are `/dev/udmabuf` and `memfd:lp_dma_buf`, which may hold frame
+buffers of the app; every other program the app starts gets them too. No socket and no file of the app's is among them
+(a Linux test holds that for the files and sockets Rust opens). Hardware drivers were not looked at.
+
 ## Composer menus (FUG-579)
 
 `/word` at the start of the prompt or after a space opens the host's command menu (`ComposerService.GetCommandMenu`: rows,
