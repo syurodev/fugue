@@ -21,6 +21,7 @@ use crate::{
 };
 
 mod epoch;
+mod go_written;
 mod guards;
 mod history;
 mod parity;

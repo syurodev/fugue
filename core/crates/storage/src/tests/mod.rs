@@ -1,4 +1,5 @@
 mod backup;
+mod go_written;
 mod lock;
 mod migrate;
 mod open;

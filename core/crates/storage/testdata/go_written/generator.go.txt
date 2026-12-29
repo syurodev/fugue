@@ -1,0 +1,170 @@
+package main
+
+// Run once by hand to make core/crates/storage/testdata/go_written/database.fixture: the
+// database the Go host leaves after writing one of everything it stores. Every
+// value is made up; the keyring is the cheap one of the tests ("master-pw").
+// Copy it into cmd/fugue of a tree that still has the contract harness and run
+// TestMakeGoWrittenFixture. It is not part of the build.
+
+import (
+	"crypto/ed25519"
+	"net"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+
+	"golang.org/x/crypto/ssh"
+
+	appstatev1 "github.com/syurodev/fugue/pkg/pb/fugue/appstate/v1"
+	"github.com/syurodev/fugue/pkg/pb/fugue/appstate/v1/appstatev1connect"
+	databasev1 "github.com/syurodev/fugue/pkg/pb/fugue/database/v1"
+	"github.com/syurodev/fugue/pkg/pb/fugue/database/v1/databasev1connect"
+	memoryv1 "github.com/syurodev/fugue/pkg/pb/fugue/memory/v1"
+	"github.com/syurodev/fugue/pkg/pb/fugue/memory/v1/memoryv1connect"
+	secretsv1 "github.com/syurodev/fugue/pkg/pb/fugue/secrets/v1"
+	"github.com/syurodev/fugue/pkg/pb/fugue/secrets/v1/secretsv1connect"
+	sshv1 "github.com/syurodev/fugue/pkg/pb/fugue/ssh/v1"
+	"github.com/syurodev/fugue/pkg/pb/fugue/ssh/v1/sshv1connect"
+	vendorsv1 "github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1"
+)
+
+func TestMakeGoWrittenFixture(t *testing.T) {
+	port := startOneKeyRemote(t)
+	runContractCase(t, probeGoHost, &contractCase{
+		name: "go fixture", seed: seedVendor,
+		run: func(h *contractHost) {
+			conn, vendors := h.vendorClient()
+			h.unlock(conn)
+			fixtureSecrets(h, secretsv1connect.NewSecretServiceClient(conn.hc, probeBaseURL))
+			fixtureSSH(h, sshHost{h: h, hc: conn.hc, client: sshv1connect.NewSshConfigServiceClient(conn.hc, probeBaseURL)}, port)
+			fixtureDatabases(h, databasev1connect.NewDatabaseServiceClient(conn.hc, probeBaseURL))
+			fixtureMemory(h, memoryv1connect.NewMemoryServiceClient(conn.hc, probeBaseURL))
+			windows := appstatev1connect.NewAppStateServiceClient(conn.hc, probeBaseURL)
+			sshCall(h.t, windows.PutWindow, &appstatev1.PutWindowRequest{
+				CommandId: "put-1", WindowId: windowOne, Layout: []byte(`{"schema_version":1}`),
+			})
+
+			started := sshCall(h.t, vendors.StartSession, startOf("start-1", vendorsv1.Vendor_VENDOR_CLAUDE, contractWorkspace))
+			id := started.GetSession().GetSessionId()
+			h.releaseInit(vendors)
+			sshCall(h.t, vendors.Send, &vendorsv1.SendRequest{CommandId: "send-1", SessionId: id, Text: contractReply})
+			h.awaitState(vendors, "ready")
+			sshCall(h.t, vendors.CloseSession, &vendorsv1.CloseSessionRequest{CommandId: "close-1", SessionId: id})
+			h.awaitState(vendors, "closed")
+		},
+		stored: func(t *testing.T, dataDir string) any {
+			t.Helper()
+			for _, name := range []string{"fugue.db-wal", "fugue.db-journal"} {
+				if info, err := os.Stat(filepath.Join(dataDir, name)); err == nil && info.Size() > 0 {
+					t.Fatalf("%s holds rows the database file does not", name)
+				}
+			}
+			out := filepath.Join("..", "..", "core", "crates", "storage", "testdata", "go_written")
+			if err := os.MkdirAll(out, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(out, "fugue.db"), readScratchFile(t, dataDir, "fugue.db"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return nil
+		},
+	})
+}
+
+func fixtureSecrets(h *contractHost, client secretsv1connect.SecretServiceClient) {
+	global := secretsv1.SecretScopeKind_SECRET_SCOPE_KIND_GLOBAL
+	put := func(command, name, value string, scope secretsv1.SecretScopeKind, workspace string) string {
+		res := sshCall(h.t, client.PutSecret, &secretsv1.PutSecretRequest{
+			CommandId: command, ScopeKind: scope, ScopeId: workspace, Name: name,
+			Description: "made on go <&>", Value: []byte(value),
+		})
+		return res.GetSecret().GetSecretId()
+	}
+	put("s1", "go-global", "go-global-value-1", global, "")
+	put("s2", "go-global", "go-global-value-2", global, "")
+	put("s3", "go-workspace", "go-workspace-value", secretsv1.SecretScopeKind_SECRET_SCOPE_KIND_WORKSPACE, contractWorkspace)
+	gone := put("s4", "go-gone", "go-gone-value", global, "")
+	sshCall(h.t, client.DeleteSecret, &secretsv1.DeleteSecretRequest{CommandId: "s5", SecretId: gone})
+}
+
+func fixtureSSH(h *contractHost, host sshHost, port uint32) {
+	save := func(req *sshv1.SaveRequest) string {
+		return sshCall(h.t, host.client.Save, req).GetConfig().GetId()
+	}
+	bastion := sshDraft(func(c *sshv1.SshConfig) {
+		c.Name, c.Host, c.Port, c.User = "bastion", "127.0.0.1", port, sshRemoteUser
+		c.SaveMode = sshv1.SshSaveMode_SSH_SAVE_MODE_FOREVER
+	})
+	bastion.Secret = []byte(sshRemoteLogin)
+	id := save(bastion)
+	save(sshDraft(func(c *sshv1.SshConfig) {
+		c.Name, c.ProxyJumpId = "target", id
+		c.Auth, c.KeyPath = sshv1.SshAuth_SSH_AUTH_KEY_FILE, "~/.ssh/id"
+		c.Host, c.Port = "::1", 2222
+	}))
+	save(sshDraft(func(c *sshv1.SshConfig) {
+		c.Name = "private"
+		c.ScopeKind, c.WorkspaceId = sshv1.SshScopeKind_SSH_SCOPE_KIND_WORKSPACE, contractWorkspace
+		c.Auth = sshv1.SshAuth_SSH_AUTH_AGENT
+	}))
+	tested := sshTest(h.t, host, id)
+	sshCall(h.t, host.client.TrustHostKey, &sshv1.TrustHostKeyRequest{
+		Id: id, Fingerprint: tested[len(tested)-1].GetResult().GetFailed().GetFingerprint(),
+	})
+}
+
+func fixtureDatabases(h *contractHost, client databasev1connect.DatabaseServiceClient) {
+	saved := savePassword(h.t, client, databaseDraft("go-password"), "go-db-password-1")
+	savePassword(h.t, client, saved, "go-db-password-2")
+	scoped := databaseDraft("go-scoped")
+	scoped.ScopeKind, scoped.WorkspaceId = databasev1.DbScopeKind_DB_SCOPE_KIND_WORKSPACE, contractWorkspace
+	savePassword(h.t, client, scoped, "go-db-password-3")
+	never := databaseDraft("go-never")
+	never.SaveMode = databasev1.DbSaveMode_DB_SAVE_MODE_NEVER
+	sshCall(h.t, client.SaveConnection, &databasev1.SaveConnectionRequest{Connection: never})
+}
+
+func fixtureMemory(h *contractHost, client memoryv1connect.MemoryServiceClient) {
+	sshCall(h.t, client.WriteEntry, &memoryv1.WriteEntryRequest{
+		WorkspaceId: memoryWorkspace, Op: memoryv1.WriteEntryOp_WRITE_ENTRY_OP_ADD,
+		Kind: memoryv1.MemoryKind_MEMORY_KIND_HOWTO, Label: "run the tests",
+		Summary: "Run the task target of the tests before every push.", Body: "First the tests.\nThen the lint.\n",
+		Keywords: []string{"checks", "kiểm thử"},
+	})
+}
+
+// startOneKeyRemote is a server with one fixed ed25519 key, the seed of zeroes, so that the
+// fingerprint the database keeps can be made again.
+func startOneKeyRemote(t *testing.T) uint32 {
+	t.Helper()
+	signer, err := ssh.NewSignerFromKey(ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := &ssh.ServerConfig{NoClientAuth: true}
+	config.AddHostKey(signer)
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var serving sync.WaitGroup
+	t.Cleanup(func() {
+		sshFake(t, listener.Close())
+		serving.Wait()
+	})
+	serving.Go(func() {
+		for {
+			conn, stopped := listener.Accept()
+			if stopped != nil {
+				return
+			}
+			serving.Go(func() { serveSSHRemote(t, conn, config) })
+		}
+	})
+	address, ok := listener.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatal("no port")
+	}
+	return uint32(address.Port)
+}

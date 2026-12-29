@@ -5,6 +5,7 @@ mod binding;
 mod bounds;
 mod changes;
 mod connect;
+mod go_written;
 mod hostkeys;
 mod import;
 mod links;
@@ -16,7 +17,8 @@ mod tunnel;
 
 use std::borrow::Cow;
 use std::fs;
-use std::os::unix::fs::DirBuilderExt;
+use std::io::Write;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -81,6 +83,11 @@ impl Fixture {
     }
 
     async fn with_agent(agent_socket: PathBuf) -> Self {
+        Self::over(agent_socket, None).await
+    }
+
+    /// Over a new database with the cheap keyring, or over `database`, which has its own.
+    async fn over(agent_socket: PathBuf, database: Option<&[u8]>) -> Self {
         static DIRS: AtomicU64 = AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!("fugue-ssh-{}-{}", std::process::id(), DIRS.fetch_add(1, Ordering::Relaxed)));
         let _ = fs::remove_dir_all(&dir);
@@ -88,14 +95,20 @@ impl Fixture {
             fs::DirBuilder::new().mode(0o700).create(dir.join(name)).unwrap();
         }
         let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(UNIX_EPOCH + Duration::from_millis(1_793_613_600_123)));
+        if let Some(bytes) = database {
+            let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(dir.join("data/fugue.db")).unwrap();
+            file.write_all(bytes).unwrap();
+        }
         let store = Arc::new(Store::open(&dir.join("data"), clock.as_ref(), &Sequence::new("host")).unwrap());
-        store
-            .call(|conn| {
-                conn.execute("INSERT INTO vault_meta (id, data) VALUES ('keyring', ?)", [KEYRING.as_bytes()])
-                    .map_err(|e| db_error("seed the keyring", e))
-            })
-            .await
-            .unwrap();
+        if database.is_none() {
+            store
+                .call(|conn| {
+                    conn.execute("INSERT INTO vault_meta (id, data) VALUES ('keyring', ?)", [KEYRING.as_bytes()])
+                        .map_err(|e| db_error("seed the keyring", e))
+                })
+                .await
+                .unwrap();
+        }
         let keyring = SqlKeyringStore::new(Arc::clone(&store));
         let vault = Vault::new(keyring, &Sequence::new("vault"), Arc::new(OsRandom), Arc::clone(&clock)).unwrap();
         vault.unlock(Secret::new(PASSWORD.into())).await.unwrap();
