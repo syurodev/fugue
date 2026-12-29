@@ -90,7 +90,7 @@ func TestMakeGoUnportedFixture(t *testing.T) {
 				h.t.Log(stream.Msg())
 			}
 			if err := stream.Err(); err != nil {
-				h.t.Logf("send ended: %v", err)
+				h.t.Fatalf("send ended: %v", err)
 			}
 			if err := stream.Close(); err != nil {
 				h.t.Fatal(err)
@@ -105,6 +105,9 @@ func TestMakeGoUnportedFixture(t *testing.T) {
 				}
 			}
 			out := filepath.Join("..", "..", "core", "crates", "storage", "testdata", "go_written")
+			if err := os.MkdirAll(out, 0o700); err != nil {
+				t.Fatal(err)
+			}
 			if err := os.WriteFile(filepath.Join(out, "unported.fixture"), readScratchFile(t, dataDir, "fugue.db"), 0o600); err != nil {
 				t.Fatal(err)
 			}

@@ -12,6 +12,7 @@ mod content;
 mod encode;
 mod gather;
 #[cfg(test)]
+#[path = "tests/go_written.rs"]
 mod go_written;
 mod live;
 mod mask;

@@ -18,7 +18,7 @@ use fugue_vendorstore::{Config, VendorStore};
 
 use super::content::decode;
 
-const DATABASE: &[u8] = include_bytes!("../../../../storage/testdata/go_written/database.fixture");
+const DATABASE: &[u8] = include_bytes!("../../../../../storage/testdata/go_written/database.fixture");
 
 fn file(path: &str, change: &str, added: i64, removed: i64) -> TurnDiffFile {
     TurnDiffFile { path: path.into(), change: change.into(), added, removed }

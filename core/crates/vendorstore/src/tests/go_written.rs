@@ -38,49 +38,53 @@ fn items() -> Vec<(&'static str, usize, i64, ItemMetadata, &'static str)> {
     ]
 }
 
-/// Type, state, turn, item kind, outcome and stop proof of an event.
-type Recorded = (&'static str, &'static str, usize, &'static str, &'static str, &'static str);
+/// Type, state, turn, item kind, outcome, stop proof and item revision of an event.
+type Recorded = (&'static str, &'static str, usize, &'static str, &'static str, &'static str, i64);
 
 const EVENTS: [Recorded; 38] = [
-    ("VendorSessionStarted", "", 0, "", "", ""),
-    ("VendorSessionStateChanged", "ready", 0, "", "", ""),
-    ("VendorSessionStateChanged", "ready", 0, "", "", ""),
-    ("VendorSessionStateChanged", "", 0, "", "", ""),
-    ("VendorSessionStateChanged", "ready", 0, "", "", ""),
-    ("VendorTurnStarted", "running", 1, "", "", ""),
-    ("TranscriptItemRecorded", "", 0, "user_message", "", ""),
-    ("TranscriptItemRecorded", "", 0, "reasoning", "", ""),
-    ("TranscriptItemRecorded", "", 0, "assistant_message", "", ""),
-    ("TranscriptItemRecorded", "", 0, "tool_call", "", ""),
-    ("TranscriptItemUpdated", "", 0, "tool_call", "", ""),
-    ("TranscriptItemRecorded", "", 0, "tool_call", "", ""),
-    ("TranscriptItemRecorded", "", 0, "file_change", "", ""),
-    ("TranscriptItemUpdated", "", 0, "tool_call", "", ""),
-    ("TranscriptItemRecorded", "", 0, "plan", "", ""),
-    ("TranscriptItemRecorded", "", 0, "notice", "", ""),
-    ("TranscriptItemRecorded", "", 0, "subagent", "", ""),
-    ("TranscriptItemUpdated", "", 0, "subagent", "", ""),
-    ("TranscriptItemRecorded", "", 0, "notice", "", ""),
-    ("TranscriptItemRecorded", "", 0, "usage", "", ""),
-    ("TranscriptItemRecorded", "", 0, "turn_diff", "", ""),
-    ("VendorTurnEnded", "ready", 1, "", "completed", ""),
-    ("VendorSessionStateChanged", "ready", 0, "", "", ""),
-    ("VendorTurnStarted", "running", 2, "", "", ""),
-    ("TranscriptItemRecorded", "", 0, "user_message", "", ""),
-    ("ApprovalDecided", "", 2, "approval", "", ""),
-    ("TranscriptItemRecorded", "", 0, "usage", "", ""),
-    ("TranscriptItemRecorded", "", 0, "turn_diff", "", ""),
-    ("VendorTurnEnded", "ready", 2, "", "completed", ""),
-    ("VendorTurnStarted", "running", 3, "", "", ""),
-    ("TranscriptItemRecorded", "", 0, "user_message", "", ""),
-    ("TranscriptItemRecorded", "", 0, "assistant_message", "", ""),
-    ("TranscriptItemRecorded", "", 0, "usage", "", ""),
-    ("TranscriptItemRecorded", "", 0, "turn_diff", "", ""),
-    ("TranscriptItemRecorded", "", 0, "notice", "", ""),
-    ("VendorTurnEnded", "ready", 3, "", "completed", ""),
-    ("VendorProcessExited", "", 0, "", "", "proved"),
-    ("VendorSessionClosed", "closed", 0, "", "", "proved"),
+    ("VendorSessionStarted", "", 0, "", "", "", 0),
+    ("VendorSessionStateChanged", "ready", 0, "", "", "", 0),
+    ("VendorSessionStateChanged", "ready", 0, "", "", "", 0),
+    ("VendorSessionStateChanged", "", 0, "", "", "", 0),
+    ("VendorSessionStateChanged", "ready", 0, "", "", "", 0),
+    ("VendorTurnStarted", "running", 1, "", "", "", 0),
+    ("TranscriptItemRecorded", "", 0, "user_message", "", "", 1),
+    ("TranscriptItemRecorded", "", 0, "reasoning", "", "", 1),
+    ("TranscriptItemRecorded", "", 0, "assistant_message", "", "", 1),
+    ("TranscriptItemRecorded", "", 0, "tool_call", "", "", 1),
+    ("TranscriptItemUpdated", "", 0, "tool_call", "", "", 2),
+    ("TranscriptItemRecorded", "", 0, "tool_call", "", "", 1),
+    ("TranscriptItemRecorded", "", 0, "file_change", "", "", 1),
+    ("TranscriptItemUpdated", "", 0, "tool_call", "", "", 2),
+    ("TranscriptItemRecorded", "", 0, "plan", "", "", 1),
+    ("TranscriptItemRecorded", "", 0, "notice", "", "", 1),
+    ("TranscriptItemRecorded", "", 0, "subagent", "", "", 1),
+    ("TranscriptItemUpdated", "", 0, "subagent", "", "", 2),
+    ("TranscriptItemRecorded", "", 0, "notice", "", "", 1),
+    ("TranscriptItemRecorded", "", 0, "usage", "", "", 1),
+    ("TranscriptItemRecorded", "", 0, "turn_diff", "", "", 1),
+    ("VendorTurnEnded", "ready", 1, "", "completed", "", 0),
+    ("VendorSessionStateChanged", "ready", 0, "", "", "", 0),
+    ("VendorTurnStarted", "running", 2, "", "", "", 0),
+    ("TranscriptItemRecorded", "", 0, "user_message", "", "", 1),
+    ("ApprovalDecided", "", 2, "approval", "", "", 1),
+    ("TranscriptItemRecorded", "", 0, "usage", "", "", 1),
+    ("TranscriptItemRecorded", "", 0, "turn_diff", "", "", 1),
+    ("VendorTurnEnded", "ready", 2, "", "completed", "", 0),
+    ("VendorTurnStarted", "running", 3, "", "", "", 0),
+    ("TranscriptItemRecorded", "", 0, "user_message", "", "", 1),
+    ("TranscriptItemRecorded", "", 0, "assistant_message", "", "", 1),
+    ("TranscriptItemRecorded", "", 0, "usage", "", "", 1),
+    ("TranscriptItemRecorded", "", 0, "turn_diff", "", "", 1),
+    ("TranscriptItemRecorded", "", 0, "notice", "", "", 1),
+    ("VendorTurnEnded", "ready", 3, "", "completed", "", 0),
+    ("VendorProcessExited", "", 0, "", "", "proved", 0),
+    ("VendorSessionClosed", "closed", 0, "", "", "proved", 0),
 ];
+
+/// The events that recorded a tool call or a subagent before its result, and the text each sealed.
+const EARLIER: [(i64, &str); 3] =
+    [(10, "d86e9180a3c5b219015518f5a7b87706"), (12, "d5cc05cd9bd83551eee47c1718827da8"), (17, "cf6cc1305c2887849b87ff2dd4013d3d")];
 
 #[tokio::test]
 async fn a_session_the_go_host_ran_is_listed_and_its_items_and_events_open() {
@@ -127,19 +131,22 @@ async fn a_session_the_go_host_ran_is_listed_and_its_items_and_events_open() {
     assert_eq!(events.len(), EVENTS.len());
     for (event, expected) in events.iter().zip(EVENTS) {
         let m = &event.metadata;
-        let (kind, state, turn, item_kind, outcome, proof) = expected;
+        let (kind, state, turn, item_kind, outcome, proof, revision) = expected;
         assert_eq!(
             (event.kind.as_str(), m.state.as_str(), m.turn_id.as_str(), m.item_kind.as_str(), m.outcome.as_str(), m.stop_proof.as_str()),
             (kind, state, TURNS[turn], item_kind, outcome, proof),
             "event {}",
             event.sequence
         );
+        assert_eq!(m.item_revision, revision, "event {}", event.sequence);
         // An item event names its item and the sealed text of it.
         if let Some(item) = stored.iter().find(|item| item.id == m.item_id) {
             assert_eq!(m.item_turn_id, item.turn_id, "event {}", event.sequence);
-            if m.item_revision == item.revision {
-                assert_eq!((m.content_id.as_str(), m.item_metadata.as_ref()), (item.payload_id.as_str(), Some(&item.metadata)));
+            let (mut metadata, mut content_id) = (item.metadata.clone(), item.payload_id.as_str());
+            if let Some((_, sealed)) = EARLIER.iter().find(|(sequence, _)| *sequence == event.sequence) {
+                (metadata.status, content_id) = ("pending".to_owned(), sealed);
             }
+            assert_eq!((m.content_id.as_str(), m.item_metadata.as_ref()), (content_id, Some(&metadata)), "event {}", event.sequence);
         } else {
             assert!(!kind.starts_with("TranscriptItem"), "event {} names no stored item", event.sequence);
         }
