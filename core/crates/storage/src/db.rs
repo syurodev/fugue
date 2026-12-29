@@ -19,7 +19,7 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const SYNCHRONOUS_FULL: i64 = 2;
 /// How long an [`erase_log`] waits for another program's read: the storage thread is held meanwhile,
 /// and one change may call it several times.
-const ERASE_WAIT: Duration = Duration::from_millis(200);
+pub(crate) const ERASE_WAIT: Duration = Duration::from_millis(200);
 /// How often at most a log that is owed is tried again between calls.
 pub(crate) const RETRY_EVERY: Duration = Duration::from_secs(3);
 /// How long a stop waits for another program's read before it leaves the log: well inside what the
@@ -129,8 +129,16 @@ pub fn erase_log(conn: &Connection) -> Result<(), Error> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The wait the last [`try_empty`] of this thread asked for.
+    pub(crate) static LAST_WAIT: Cell<Duration> = const { Cell::new(Duration::MAX) };
+}
+
 /// [`empty_log`] with a wait of its own, noting whether the log is still owed.
 fn try_empty(conn: &Connection, wait: Duration) -> bool {
+    #[cfg(test)]
+    LAST_WAIT.set(wait);
     let done = conn.busy_timeout(wait).is_ok() && empty_log(conn);
     // It was set on this connection before.
     let _ = conn.busy_timeout(BUSY_TIMEOUT);

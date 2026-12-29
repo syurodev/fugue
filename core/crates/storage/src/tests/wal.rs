@@ -4,7 +4,7 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use fugue_platform::errcode::Code;
 use fugue_platform::ids::Sequence;
@@ -141,10 +141,10 @@ async fn what_is_removed_leaves_the_log_once_no_other_program_reads() {
         .call(|conn| {
             conn.execute_batch("DELETE FROM vault_meta WHERE id = 'secret'").map_err(|e| db_error("delete", e))?;
             // The wait for the reader is brief, and there is none while the log is already owed.
-            let started = Instant::now();
             let first = erase_log(conn);
+            assert_eq!(db::LAST_WAIT.get(), db::ERASE_WAIT);
             let again = erase_log(conn);
-            assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+            assert_eq!(db::LAST_WAIT.get(), Duration::ZERO);
             assert!(again.is_err());
             first
         })

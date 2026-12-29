@@ -140,7 +140,7 @@ fn left_in(fx: &Fixture, old: &[u8]) -> bool {
     let field = br#""ciphertext":""#;
     let start = old.windows(field.len()).position(|at| at == field).unwrap() + field.len();
     let held = |bytes: &Vec<u8>, piece: &[u8]| bytes.windows(piece.len()).any(|at| at == piece);
-    files.iter().any(|bytes| old[start..].chunks_exact(32).any(|piece| held(bytes, piece)))
+    files.iter().any(|bytes| old[start..].as_chunks::<32>().0.iter().any(|piece| held(bytes, piece)))
 }
 
 async fn sealed_body(fx: &Fixture) -> Vec<u8> {
