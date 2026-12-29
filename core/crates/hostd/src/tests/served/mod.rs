@@ -51,6 +51,7 @@ mod send_now_rpc;
 mod session_tools;
 mod shutdown;
 mod ssh_rpc;
+mod topics;
 mod transcript_log;
 mod vault_rpc;
 mod whole;
