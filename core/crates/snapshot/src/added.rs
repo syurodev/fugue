@@ -9,7 +9,7 @@ use crate::git::{within, Lease};
 use crate::repo::{Context, Repo};
 
 /// The longest added line handed over; a longer one is cut and the scan says it is incomplete.
-pub(crate) const MAX_LINE: usize = 1 << 20;
+const MAX_LINE: usize = 1 << 20;
 
 /// What a scan of added lines covered.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -20,6 +20,10 @@ pub struct AddedScan {
     pub binary: u64,
     /// A cap cut the scan short.
     pub truncated: bool,
+    /// A line over [`MAX_LINE`] was cut.
+    pub long_line: bool,
+    /// The byte budget ran out.
+    pub over_budget: bool,
 }
 
 /// One added line. It borrows the scan's buffer, so it cannot be kept.
@@ -165,9 +169,10 @@ pub(crate) async fn parse<R: AsyncRead + Unpin>(
         } else if line.starts_with(b"@@ ") {
             number = hunk_start(line);
         } else if let Some(text) = line.strip_prefix(b"+") {
+            scan.long_line |= long;
             let bytes = scan.bytes.saturating_add(text.len() as u64);
             if bytes > max_bytes {
-                scan.truncated = true;
+                (scan.truncated, scan.over_budget) = (true, true);
                 return Ok(());
             }
             scan.bytes = bytes;

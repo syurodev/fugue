@@ -110,6 +110,17 @@ fn unopened(warnings: &[u8]) -> impl Iterator<Item = &[u8]> {
     })
 }
 
+/// Notes each directory `ls-files` warned it could not open. Only a skip of that very path says
+/// that it is noted: neither a file beside it whose name begins the same nor one inside it stands
+/// for the directory.
+pub(crate) fn note_unopened(warnings: &[u8], open: &HashSet<Vec<u8>>, skipped: &mut Vec<Skip>) {
+    for dir in unopened(warnings) {
+        if !denied_unless_open(dir, open) && !skipped.iter().any(|skip| skip.path == dir) {
+            skipped.push(Skip { path: dir.to_vec(), reason: SkipReason::Unreadable, bytes: 0 });
+        }
+    }
+}
+
 impl Repo {
     /// Records the work tree and keeps the tree under `id`/`slot`. The directories `below`, which
     /// are recorded on their own, are left out.
@@ -238,12 +249,7 @@ impl Repo {
         let write = Write { context, lease, tree, id, slot };
         let (written, lost) = self.write(write, plan, &cancel).await?;
         skipped.extend(lost);
-        for dir in unopened(&warnings) {
-            let known = |skip: &Skip| skip.path.starts_with(dir);
-            if !denied_unless_open(dir, &open) && !skipped.iter().any(known) {
-                skipped.push(Skip { path: dir.to_vec(), reason: SkipReason::Unreadable, bytes: 0 });
-            }
-        }
+        note_unopened(&warnings, &open, &mut skipped);
         *self.last_tree.lock().unwrap_or_else(PoisonError::into_inner) = Some(written.clone());
         // A walk that its bound cut short (a very large ignored directory) does not make the snapshot
         // incomplete: git names the repositories it meets itself.

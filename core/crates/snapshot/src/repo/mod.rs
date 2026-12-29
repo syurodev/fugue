@@ -22,6 +22,8 @@ use std::time::Duration;
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 
+#[cfg(test)]
+pub(crate) use capture::note_unopened;
 pub use capture::Captured;
 pub(crate) use capture::{Cancel, Context};
 pub(crate) use enclosing::linked_worktree;

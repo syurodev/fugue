@@ -16,7 +16,7 @@ use super::item::{shared_fairly, shares, turn_diff_item, unavailable};
 use super::left::{honest, Uncovered};
 use super::scan::Collector;
 use super::{candidates, How, Overlaps, Pin, Root, Started, Turns, BASELINE_FILE_CAP};
-use crate::added::{AddedScan, MAX_LINE};
+use crate::added::AddedScan;
 use crate::diff::{Change, ChangeKind};
 use crate::error::{self, Result};
 use crate::repo::{Context, Repo, Slot};
@@ -168,13 +168,10 @@ impl Turns {
         let limits = self.store.limits();
         let mut collector = Collector::default();
         let mut scan = AddedScan::default();
-        let mut cut = false;
         let work = async {
             for root in roots.iter().filter(|root| root.changes.iter().any(|change| change.added != 0)) {
                 let lease = root.repo.lock().await?;
                 let mut visit = |line: crate::added::AddedLine<'_>| {
-                    // Only a cut line fills the buffer: its `+` is the one byte not handed over.
-                    cut |= line.text.len() >= MAX_LINE - 1;
                     let path = go_lossy(&prefixed(&root.label, line.path));
                     collector.visit(&path, &line);
                 };
@@ -189,9 +186,8 @@ impl Turns {
         left.scan_time_cap = ran.is_err();
         left.scan_failed = matches!(ran, Ok(Err(_)));
         let finished = matches!(ran, Ok(Ok(())));
-        left.scan_long_line = cut;
-        // With a cut line too, the budget is not told apart.
-        left.scan_byte_budget = scan.truncated && !cut;
+        left.scan_long_line = scan.long_line;
+        left.scan_byte_budget = scan.over_budget;
         left.binary_files = scan.binary;
         // What git takes for binary, as a text with a NUL byte, is not read.
         let covered = finished && !scan.truncated && scan.binary == 0;

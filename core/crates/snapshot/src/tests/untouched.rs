@@ -1,6 +1,7 @@
 //! A path left out at both ends of a turn, and not touched between them, does not make the turn
 //! partial. Each way it could have been touched, or could not be told, does.
 
+use std::collections::HashSet;
 use std::fs::{File, OpenOptions};
 use std::io::Write as _;
 use std::sync::{Arc, Mutex};
@@ -12,7 +13,7 @@ use fugue_transcript::{TURN_DIFF_COMPLETE, TURN_DIFF_PARTIAL};
 
 use super::{chmod, git, path_of, write, Fixture};
 use crate::limits::{Limits, Skip, SkipReason};
-use crate::repo::{Captured, Stamp};
+use crate::repo::{note_unopened, Captured, Stamp};
 use crate::store::Store;
 use crate::turns::internals::honest;
 use crate::turns::{TurnEnd, Turns};
@@ -212,4 +213,82 @@ fn a_stamp_is_settled_only_a_whole_step_after_its_change() {
     assert!(!stamp().settled(at(99, 0)), "a time the clock has not reached");
     assert!(!stamp().settled(at(102, 5)));
     assert!(stamp().settled(at(102, 6)));
+}
+
+/// The rule itself, which also runs where the tests are root and every directory can be opened.
+#[test]
+fn a_directory_that_cannot_be_opened_is_noted_beside_a_like_name_and_above_a_skip() {
+    let warnings = b"warning: could not open directory 'data/': Permission denied\n";
+    for other in [&b"data.zip"[..], b"data/f"] {
+        let mut skipped = vec![Skip { path: other.to_vec(), reason: SkipReason::TooLarge, bytes: 0 }];
+        note_unopened(warnings, &HashSet::new(), &mut skipped);
+        let paths: Vec<&[u8]> = skipped.iter().map(|skip| skip.path.as_slice()).collect();
+        assert_eq!(paths, [other, b"data"]);
+        note_unopened(warnings, &HashSet::new(), &mut skipped);
+        assert_eq!(skipped.len(), 2, "noted once");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shut_directory_beside_an_untouched_file_of_a_like_name_counts() {
+    let fx = Fixture::new();
+    git(&fx.tree, &["init", "-q"]);
+    write(&fx.tree, "data.zip", big('a'));
+    write(&fx.tree, "data/f", "1\n");
+    let data = path_of(&fx.tree, b"data");
+    chmod(&data, 0o000);
+    if std::fs::read_dir(&data).is_ok() {
+        return;
+    }
+    let end = turn(&fx, || ()).await;
+    chmod(&data, 0o700);
+    assert_eq!(outcome(&end), (TURN_DIFF_PARTIAL, 1, true), "{}", end.left);
+    assert_eq!(end.left.to_string(), " unreadable=1 unchanged_too_large=1");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shut_directory_above_a_recorded_file_counts() {
+    let fx = Fixture::new();
+    git(&fx.tree, &["init", "-q"]);
+    write(&fx.tree, "d/f", "1\n");
+    let limits = Limits::default();
+    let (turns, _) = fx.turns_with(fx.config(limits).await).await;
+    // Recorded once, so it stays in the index.
+    let id = turns.begin("s", &fx.roots()).await.unwrap();
+    turns.end("s", "t", Some(&id)).await;
+    let dir = path_of(&fx.tree, b"d");
+    chmod(&dir, 0o111);
+    chmod(&path_of(&fx.tree, b"d/f"), 0o000);
+    if std::fs::read_dir(&dir).is_ok() {
+        return;
+    }
+    let id = turns.begin("s", &fx.roots()).await.unwrap();
+    let end = turns.end("s", "t", Some(&id)).await;
+    chmod(&dir, 0o700);
+    assert_eq!(end.metadata.status, TURN_DIFF_PARTIAL, "{}", end.left);
+    assert!(end.scan_incomplete);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_left_out_file_that_the_turn_deleted_or_moved_out_of_sight_counts() {
+    for moved in [false, true] {
+        for rel in ["large", "git~1"] {
+            let fx = Fixture::new();
+            git(&fx.tree, &["init", "-q"]);
+            write(&fx.tree, ".gitignore", "kept-out/\n");
+            write(&fx.tree, rel, if rel == "large" { big('a') } else { "x\n".to_owned() });
+            write(&fx.tree, "kept-out/other", "1\n");
+            let end = turn(&fx, || {
+                let from = path_of(&fx.tree, rel.as_bytes());
+                if moved {
+                    std::fs::rename(from, path_of(&fx.tree, b"kept-out/away")).unwrap();
+                } else {
+                    std::fs::remove_file(from).unwrap();
+                }
+            })
+            .await;
+            assert_eq!(outcome(&end), (TURN_DIFF_PARTIAL, 1, true), "{rel} moved={moved}: {}", end.left);
+            assert_eq!(end.left.to_string(), " left_out_gone=1");
+        }
+    }
 }

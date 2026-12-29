@@ -20,6 +20,8 @@ pub struct Uncovered {
     pub(super) paths: [usize; REASONS.len()],
     /// Those left out that the turn did not touch.
     pub(super) unchanged: [usize; REASONS.len()],
+    /// Files the start left out as too large or for their name that are no longer there.
+    pub left_out_gone: usize,
     /// Added files that the start had not looked at, so the turn may not have made them.
     pub added_not_seen_at_start: usize,
     pub repositories_appeared: usize,
@@ -51,6 +53,7 @@ impl Uncovered {
     /// What makes the turn partial.
     pub(crate) fn counted(&self) -> usize {
         self.paths.iter().sum::<usize>()
+            + self.left_out_gone
             + self.added_not_seen_at_start
             + self.repositories_appeared
             + self.user_git_untold
@@ -68,6 +71,7 @@ impl Uncovered {
     pub(super) fn add(&mut self, other: &Self) {
         self.paths.iter_mut().zip(other.paths).for_each(|(a, b)| *a += b);
         self.unchanged.iter_mut().zip(other.unchanged).for_each(|(a, b)| *a += b);
+        self.left_out_gone += other.left_out_gone;
         self.added_not_seen_at_start += other.added_not_seen_at_start;
         self.repositories_appeared += other.repositories_appeared;
         self.user_git_untold += other.user_git_untold;
@@ -84,6 +88,7 @@ impl fmt::Display for Uncovered {
         }
         let number = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
         for (name, count) in [
+            ("left_out_gone", number(self.left_out_gone)),
             ("added_not_seen_at_start", number(self.added_not_seen_at_start)),
             ("repositories_appeared", number(self.repositories_appeared)),
             ("user_git_untold", number(self.user_git_untold)),
@@ -158,6 +163,12 @@ pub(crate) fn honest(changes: Vec<Change>, start: &Captured, end: &Captured, tak
         let counts = if same { &mut left.unchanged } else { &mut left.paths };
         counts[at(skip.reason)] += 1;
     }
+    // Deleted or moved away: what the turn did to it, or with it, cannot be told. A path a rule
+    // covered or the deny list holds is no file the snapshots answer for.
+    let there: HashSet<&[u8]> =
+        end.skipped.iter().map(|skip| skip.path.as_slice()).chain(changes.iter().map(|change| change.path.as_slice())).collect();
+    left.left_out_gone =
+        unrecorded(&start.skipped, &[SkipReason::TooLarge, SkipReason::Refused]).filter(|path| !there.contains(path)).count();
     let kept = changes
         .into_iter()
         .filter(|change| match change.kind {

@@ -54,7 +54,8 @@ hostile input, and it can hold secrets that the user's git ignores. The Go host 
   directory points back to it, is left out on purpose: one that was there when the turn began is not
   counted, one that appeared during the turn is. A file that both snapshots left out for the same
   reason and that the turn did not touch is not counted (FUG-675; `docs/ports.md` says how that is
-  told).
+  told); a directory that cannot be opened is always counted, and so is a file left out as too large
+  or for its name that the turn deleted or moved away.
 - The end of a turn reports whether the secret scan covered every added line, also when it found
   nothing. A file git takes for binary is not read, so it makes the scan incomplete. No attribute of
   the tree can hide a file's lines from the scan.
