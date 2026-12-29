@@ -12,11 +12,22 @@ use gpui::prelude::*;
 use gpui::{div, Animation, AnimationExt as _, AnyElement, Context, Div, ElementId, FocusHandle, Hsla, Pixels, Stateful, Window};
 
 use crate::px;
+use crate::timing::Follow;
 
 /// Draws `element` once through `length`, with `opacity(t)` (`t` runs 0 to 1, linearly) as its opacity. The
 /// animation is kept per `id`: the same id with the same length continues, it does not start again.
 pub fn fade_in(element: Div, id: impl Into<ElementId>, length: Duration, opacity: impl Fn(f32) -> f32 + 'static) -> AnyElement {
     element.with_animation(id, Animation::new(length), move |el, t| el.opacity(opacity(t))).into_any_element()
+}
+
+/// How long [`change_height`] takes.
+pub const HEIGHT_TIME: Duration = Follow::RESIZE.length;
+
+/// `element` growing or shrinking from one height to another, once per `id`. What does not fit yet is clipped. The
+/// caller does not use it under reduced motion.
+pub fn change_height(element: Stateful<Div>, id: impl Into<ElementId>, from: Pixels, to: Pixels) -> AnyElement {
+    let grown = Animation::new(HEIGHT_TIME).with_easing(Follow::RESIZE.ease);
+    element.overflow_hidden().with_animation(id, grown, move |element, at| element.h(from + (to - from) * at)).into_any_element()
 }
 
 /// `element` filled with `fill`, rising there once from `share` of its strength: a surface that was drawn quieter
@@ -29,12 +40,6 @@ pub fn settle_fill(element: Div, id: impl Into<ElementId>, fill: Hsla, share: f3
 const ACTIVITY_DOT: f32 = 4.0;
 const ACTIVITY_GAP: f32 = 3.0;
 const ACTIVITY_LIFT: f32 = 3.0;
-/// `element` growing or shrinking from one height to another, once per `id`. What does not fit yet is clipped.
-pub fn change_height(element: Stateful<Div>, id: impl Into<ElementId>, from: Pixels, to: Pixels, length: Duration) -> AnyElement {
-    let grown = Animation::new(length);
-    element.overflow_hidden().with_animation(id, grown, move |element, at| element.h(from + (to - from) * at)).into_any_element()
-}
-
 /// One round of the three hops. A loop, not a transition, so it has no role in `timing.rs`.
 const ACTIVITY_PERIOD: Duration = Duration::from_millis(1200);
 /// The frames of one round: 20 a second. A hop lifts 3 px in 480 ms, at most 19.6 px/s, so at this rate no frame moves

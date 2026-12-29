@@ -20,7 +20,7 @@ fn request(source: &str) -> DiagramRequest {
         line: [160; 3],
         note: [60; 3],
     };
-    DiagramRequest { source: source.to_owned(), width: 800, scale: 2.0, palette }
+    DiagramRequest { source: source.to_owned(), width: 800, height: 1280, scale: 2.0, palette }
 }
 
 fn draw(source: &str) -> Result<(u32, u32), DiagramFailure> {
@@ -41,7 +41,8 @@ fn deep_nesting_is_an_ordinary_answer() {
     source.push_str(&"end\n".repeat(3000));
     // Drawn or not: the app goes on.
     let answer = draw(&source);
-    assert!(answer != Err(DiagramFailure::Upgraded), "{answer:?}");
+    use DiagramFailure::{Stopped, TooLarge, TooMuchMemory, TooSlow};
+    assert!(matches!(answer, Ok(_) | Err(Stopped | TooLarge | TooMuchMemory | TooSlow)), "{answer:?}");
 }
 
 fn child() -> Child {
@@ -63,10 +64,10 @@ fn ends_within(child: &mut Child, limit: Duration) -> bool {
     false
 }
 
-/// A mindmap as deep as it has lines: the trial's source that took over a gigabyte.
-fn hungry() -> String {
-    let mut source = "mindmap\n".to_owned();
-    (0..4000).for_each(|n| source.push_str(&format!("{}n{n}\n", "  ".repeat(n))));
+/// Every node joined to every other: within the cap, and long to lay out.
+fn slow() -> String {
+    let mut source = "flowchart TD\n".to_owned();
+    (0..70).for_each(|a| (a + 1..70).for_each(|b| source.push_str(&format!("n{a}-->n{b}\n"))));
     source
 }
 
@@ -74,11 +75,12 @@ fn hungry() -> String {
 fn a_child_whose_input_closes_ends() {
     let mut child = child();
     let mut input = child.stdin.take().unwrap();
-    write_diagram_request(&mut input, &request(&hungry())).unwrap();
+    write_diagram_request(&mut input, &request(&slow())).unwrap();
     input.flush().unwrap();
     drop(input);
     assert!(ends_within(&mut child, Duration::from_secs(1)), "the child outlived the app's end");
-    assert!(!child.wait().unwrap().success());
+    // The watcher's exit, not an answer and not a limit.
+    assert_eq!(child.wait().unwrap().code(), Some(1));
 }
 
 #[cfg(target_os = "linux")]

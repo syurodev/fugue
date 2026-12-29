@@ -26,6 +26,14 @@ pub struct DiagramLook {
     pub note: [u8; 3],
 }
 
+/// What a picture is drawn for: the most pixels wide and high, and the scale it is shown at.
+#[derive(Debug, Clone, Copy)]
+pub struct DiagramRoom {
+    pub width: u32,
+    pub height: u32,
+    pub scale: f32,
+}
+
 /// Pixels as the drawing gives them: premultiplied, blue first.
 pub struct DrawnDiagram {
     pub width: u32,
@@ -33,9 +41,16 @@ pub struct DrawnDiagram {
     pub pixels: Vec<u8>,
 }
 
-/// Draws one diagram. Called off the UI thread and may block. The error is the reason shown to the reader.
+pub struct DrawError {
+    /// Shown to the reader.
+    pub reason: String,
+    /// Another size would fail the same way.
+    pub every_size: bool,
+}
+
+/// Draws one diagram. Called off the UI thread and may block.
 pub trait DrawDiagram: Send + Sync {
-    fn draw(&self, source: &str, look: DiagramLook, width: u32, scale: f32) -> Result<DrawnDiagram, String>;
+    fn draw(&self, source: &str, look: DiagramLook, room: DiagramRoom) -> Result<DrawnDiagram, DrawError>;
 }
 
 struct Job {
@@ -48,8 +63,8 @@ pub struct Diagrams {
     drawings: Drawings<Arc<RenderImage>, Job>,
     /// Blocks whose code the reader chose.
     code: HashSet<String>,
-    /// The room a block had last, so that a block that comes back asks for its picture on its first frame.
-    room: Option<f32>,
+    /// The width a block had last, so that a block that comes back asks for its picture on its first frame.
+    width: Option<f32>,
     /// The height a source's picture was shown at, in design pixels.
     heights: HashMap<(u64, usize), f32>,
     owners: u64,
@@ -62,7 +77,7 @@ impl Global for Shared {}
 /// Once, at the start of the app.
 pub fn install_diagrams(draw: Arc<dyn DrawDiagram>, cx: &mut App) {
     let diagrams =
-        cx.new(|_| Diagrams { draw, drawings: Drawings::default(), code: HashSet::new(), room: None, heights: HashMap::new(), owners: 0 });
+        cx.new(|_| Diagrams { draw, drawings: Drawings::default(), code: HashSet::new(), width: None, heights: HashMap::new(), owners: 0 });
     cx.set_global(Shared(diagrams));
 }
 
@@ -77,15 +92,38 @@ fn hash(value: impl Hash) -> u64 {
     hasher.finish()
 }
 
-pub fn diagram_key(source: &str, look: DiagramLook, width: u32, scale: f32) -> DiagramKey {
-    DiagramKey { source: (hash(source), source.len()), look: hash(look), width, scale: (scale * 100.0).round() as u32 }
+fn drop_textures(gone: Vec<Arc<RenderImage>>, cx: &mut App) {
+    for image in gone {
+        cx.drop_image(image, None);
+    }
 }
 
 impl Diagrams {
-    /// A number for a block that asks, so that what it waits for can be given up.
+    /// A number for a block that asks, so that what it waits for and shows can be given up.
     pub fn owner(&mut self) -> u64 {
         self.owners += 1;
         self.owners
+    }
+
+    pub fn key(&self, source: &str, look: DiagramLook, room: DiagramRoom, zoom: bool) -> DiagramKey {
+        DiagramKey {
+            source: (hash(source), source.len()),
+            look: hash(look),
+            width: room.width,
+            height: room.height,
+            scale: (room.scale * 100.0).round() as u32,
+            zoom,
+        }
+    }
+
+    /// Counts the vault's locks: a picture taken before the last one is not to be shown.
+    pub fn generation(&self) -> u64 {
+        self.drawings.generation()
+    }
+
+    /// Counts the pictures blocks let go: what had no room may ask again.
+    pub fn freed(&self) -> u64 {
+        self.drawings.freed()
     }
 
     pub fn want(
@@ -93,38 +131,46 @@ impl Diagrams {
         owner: u64,
         source: &SharedString,
         look: DiagramLook,
-        width: u32,
-        scale: f32,
+        key: DiagramKey,
+        seen: bool,
         cx: &mut Context<Self>,
     ) -> Drawing<Arc<RenderImage>> {
-        let key = diagram_key(source, look, width, scale);
-        let drawing = self.drawings.want(owner, key, || Job { source: source.clone(), look });
+        let drawing = self.drawings.want(owner, key, seen, || Job { source: source.clone(), look });
         self.pump(cx);
         drawing
     }
 
-    pub fn release(&mut self, owner: u64) {
-        self.drawings.release(owner);
+    pub fn release(&mut self, owner: u64, cx: &mut Context<Self>) {
+        let freed = self.freed();
+        drop_textures(self.drawings.release(owner), cx);
+        if freed != self.freed() {
+            cx.notify();
+        }
+    }
+
+    /// The vault locked: every picture, wish, failure and height goes.
+    pub fn lock(&mut self, cx: &mut Context<Self>) {
+        drop_textures(self.drawings.lock(), cx);
+        self.heights.clear();
+        cx.notify();
     }
 
     fn pump(&mut self, cx: &mut Context<Self>) {
         while let Some((key, job)) = self.drawings.start() {
-            let draw = self.draw.clone();
-            // The demo's skeletons stay: their drawings never end.
-            let held = env_flag("FUGUE_DEMO_SKELETON", false);
+            let (draw, generation) = (self.draw.clone(), self.drawings.generation());
+            // The demo's skeletons stay: their drawings never end. Not in a release build.
+            let held = cfg!(debug_assertions) && env_flag("FUGUE_DEMO_SKELETON", false);
             let drawn = cx.background_executor().spawn(async move {
                 if held {
                     std::future::pending::<()>().await;
                 }
-                let scale = key.scale as f32 / 100.0;
-                draw.draw(&job.source, job.look, key.width, scale).and_then(picture)
+                let room = DiagramRoom { width: key.width, height: key.height, scale: key.scale as f32 / 100.0 };
+                draw.draw(&job.source, job.look, room).map_err(|e| (e.reason, e.every_size)).and_then(picture)
             });
             cx.spawn(async move |this, cx| {
                 let result = drawn.await;
                 this.update(cx, |this, cx| {
-                    for gone in this.drawings.finished(key, result) {
-                        cx.drop_image(gone, None);
-                    }
+                    drop_textures(this.drawings.finished(generation, key, result), cx);
                     this.pump(cx);
                     cx.notify();
                 })
@@ -150,12 +196,12 @@ impl Diagrams {
         cx.notify();
     }
 
-    pub fn room(&self) -> Option<f32> {
-        self.room
+    pub fn width(&self) -> Option<f32> {
+        self.width
     }
 
-    pub fn keep_room(&mut self, room: f32) {
-        self.room = Some(room);
+    pub fn keep_width(&mut self, width: f32) {
+        self.width = Some(width);
     }
 
     pub fn height(&self, source: &str) -> Option<f32> {
@@ -170,9 +216,9 @@ impl Diagrams {
     }
 }
 
-fn picture(drawn: DrawnDiagram) -> Result<(Arc<RenderImage>, usize), String> {
+fn picture(drawn: DrawnDiagram) -> Result<(Arc<RenderImage>, usize), (String, bool)> {
     let bytes = drawn.pixels.len();
     let buffer = image::RgbaImage::from_raw(drawn.width, drawn.height, drawn.pixels);
-    let buffer = buffer.ok_or_else(|| "The diagram could not be drawn.".to_owned())?;
+    let buffer = buffer.ok_or_else(|| ("The diagram could not be drawn.".to_owned(), false))?;
     Ok((Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])), bytes))
 }

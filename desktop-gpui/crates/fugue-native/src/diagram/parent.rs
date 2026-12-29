@@ -1,7 +1,7 @@
 //! Starting a child and taking its answer, within a time limit. A child that is late, too large or silent is killed
 //! with SIGKILL and reaped.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -95,8 +95,29 @@ impl Renderer {
     }
 }
 
-/// The resident size of a process, asked of `ps`.
+/// The longest `ps` is waited for.
+const PS_LIMIT: Duration = Duration::from_millis(200);
+
+/// The resident size of a process, asked of `ps`; `None` also when it does not answer.
 pub(super) fn resident_kb(process: u32) -> Option<u64> {
-    let out = Command::new("/bin/ps").args(["-o", "rss=", "-p", &process.to_string()]).env_clear().stderr(Stdio::null()).output().ok()?;
-    out.status.success().then(|| String::from_utf8(out.stdout).ok()?.trim().parse().ok()).flatten()
+    let mut command = Command::new("/bin/ps");
+    command.args(["-o", "rss=", "-p", &process.to_string()]).env_clear();
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut ps = command.spawn().ok()?;
+    let asked = Instant::now();
+    let ended = loop {
+        match ps.try_wait() {
+            Ok(Some(status)) => break status.success(),
+            Ok(None) if asked.elapsed() < PS_LIMIT => std::thread::sleep(Duration::from_millis(2)),
+            _ => {
+                let _ = ps.kill();
+                let _ = ps.wait();
+                return None;
+            }
+        }
+    };
+    let mut answer = String::new();
+    // One short line.
+    ps.stdout.take()?.take(64).read_to_string(&mut answer).ok()?;
+    ended.then(|| answer.trim().parse().ok()).flatten()
 }

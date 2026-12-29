@@ -3,17 +3,22 @@
 use std::sync::Arc;
 
 use fugue_native::{DiagramFailure, DiagramPalette, DiagramRenderer, DiagramRequest};
-use fugue_store::{DiagramLook, DrawDiagram, DrawnDiagram};
+use fugue_store::{DiagramLook, DiagramRoom, DrawDiagram, DrawError, DrawnDiagram};
 use gpui::App;
 
 struct Child(DiagramRenderer);
 
 impl DrawDiagram for Child {
-    fn draw(&self, source: &str, look: DiagramLook, width: u32, scale: f32) -> Result<DrawnDiagram, String> {
+    fn draw(&self, source: &str, look: DiagramLook, room: DiagramRoom) -> Result<DrawnDiagram, DrawError> {
         let DiagramLook { dark, background, text, muted, node, border, line, note } = look;
         let palette = DiagramPalette { dark, background, text, muted, node, border, line, note };
-        let request = DiagramRequest { source: source.to_owned(), width, scale, palette };
-        let picture = self.0.draw(&request).map_err(reason)?;
+        let DiagramRoom { width, height, scale } = room;
+        let request = DiagramRequest { source: source.to_owned(), width, height, scale, palette };
+        let picture = self.0.draw(&request).map_err(|failure| {
+            // What depends on the size asked for may succeed at another one.
+            let every_size = matches!(failure, DiagramFailure::Syntax { .. } | DiagramFailure::UnknownType | DiagramFailure::Upgraded);
+            DrawError { reason: reason(failure), every_size }
+        })?;
         Ok(DrawnDiagram { width: picture.width, height: picture.height, pixels: picture.pixels })
     }
 }

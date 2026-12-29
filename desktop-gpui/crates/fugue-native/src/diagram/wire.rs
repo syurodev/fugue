@@ -5,10 +5,8 @@ use std::io::{self, Read, Write};
 
 /// The first argument that makes the program draw a diagram and do nothing else.
 pub const CHILD_ARGUMENT: &str = "--draw-diagram";
-/// The most the app sends.
+/// The longest source: the app sends no more and the child reads no more.
 pub const MAX_SOURCE_BYTES: usize = 64 * 1024;
-/// The most the child reads: over the app's cap, so that a test can show its memory limit.
-const CHILD_SOURCE_BYTES: usize = 32 * 1024 * 1024;
 pub const MAX_SIDE: u32 = 8192;
 pub const MAX_PIXELS: u64 = 16 * 1024 * 1024;
 
@@ -40,6 +38,8 @@ pub struct Request {
     pub source: String,
     /// The most pixels the picture may be wide: the width shown times the display's scale.
     pub width: u32,
+    /// The most pixels it may be high.
+    pub height: u32,
     /// The display's scale: the picture is never drawn larger than its own size at this scale.
     pub scale: f32,
     pub palette: Palette,
@@ -97,6 +97,7 @@ pub fn write_request(to: &mut impl Write, request: &Request) -> io::Result<()> {
     let length = u32::try_from(request.source.len()).map_err(|_| wrong())?;
     to.write_all(ASK)?;
     to.write_all(&request.width.to_le_bytes())?;
+    to.write_all(&request.height.to_le_bytes())?;
     to.write_all(&request.scale.to_le_bytes())?;
     to.write_all(&[u8::from(request.palette.dark)])?;
     for colour in request.palette.colours() {
@@ -114,6 +115,7 @@ pub(super) fn read_request(from: &mut impl Read) -> io::Result<Request> {
         return Err(wrong());
     }
     let width = number(from)?;
+    let height = number(from)?;
     let scale = f32::from_bits(number(from)?);
     let dark = byte(from)? != 0;
     let mut colours = [[0u8; 3]; COLOURS];
@@ -121,14 +123,14 @@ pub(super) fn read_request(from: &mut impl Read) -> io::Result<Request> {
         from.read_exact(colour)?;
     }
     let length = number(from)? as usize;
-    if length > CHILD_SOURCE_BYTES {
+    if length > MAX_SOURCE_BYTES {
         return Err(wrong());
     }
     let mut source = vec![0; length];
     from.read_exact(&mut source)?;
     let source = String::from_utf8(source).map_err(|_| wrong())?;
     let [background, text, muted, node, border, line, note] = colours;
-    Ok(Request { source, width, scale, palette: Palette { dark, background, text, muted, node, border, line, note } })
+    Ok(Request { source, width, height, scale, palette: Palette { dark, background, text, muted, node, border, line, note } })
 }
 
 pub(super) fn write_answer(to: &mut impl Write, answer: &Result<Picture, Failure>) -> io::Result<()> {

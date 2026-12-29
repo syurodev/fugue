@@ -12,7 +12,7 @@ use gpui::{
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_store::{diagrams, Diagrams, Drawing};
+use fugue_store::{diagrams, DiagramKey, DiagramRoom, Diagrams, Drawing};
 use ui_kit::{icon_button, open_lightbox, px, screen_px, ButtonKind, ControlSize, Lightbox, CONTROL_H};
 
 use crate::diagram_view::look;
@@ -23,13 +23,22 @@ const LEAST: f32 = 0.25;
 const MOST: f32 = 8.0;
 /// How much larger than the window the picture is drawn, for the zoom.
 const DETAIL: f32 = 2.0;
+/// The most pixels of a side of that drawing, and the step of its width.
+const DETAIL_SIDE: f32 = 3072.0;
+const WIDTH_STEP: f32 = 64.0;
 
 struct Viewer {
     store: Entity<Diagrams>,
     owner: u64,
     source: SharedString,
+    /// The block's picture, shown until the larger one is there.
     picture: Arc<RenderImage>,
     scale: f32,
+    /// What was last asked for, and the larger picture when it came.
+    asked: Option<DiagramKey>,
+    larger: Option<(Arc<RenderImage>, f32)>,
+    /// The vault's locks when it was opened: after another one it shows nothing and closes.
+    generation: u64,
     zoom: f32,
     moved: Point<Pixels>,
     held: Option<Point<Pixels>>,
@@ -48,10 +57,26 @@ pub fn open(source: SharedString, picture: Arc<RenderImage>, scale: f32, window:
     let viewer = cx.new(|cx| {
         let owner = store.update(cx, |d, _| d.owner());
         let held = store.clone();
-        cx.on_release(move |this: &mut Viewer, cx| held.update(cx, |d, _| d.release(this.owner))).detach();
+        cx.on_release(move |this: &mut Viewer, cx| held.update(cx, |d, cx| d.release(this.owner, cx))).detach();
         let _observe = cx.observe(&store, |_, _, cx| cx.notify());
         let (zoom, moved) = (1.0, Point::default());
-        Viewer { store: store.clone(), owner, source, picture, scale, zoom, moved, held: None, lightbox: None, _observe }
+        let generation = store.read(cx).generation();
+        let (asked, larger) = (None, None);
+        Viewer {
+            store: store.clone(),
+            owner,
+            source,
+            picture,
+            scale,
+            asked,
+            larger,
+            generation,
+            zoom,
+            moved,
+            held: None,
+            lightbox: None,
+            _observe,
+        }
     });
     let content = viewer.clone();
     let size = |window: &mut Window, _: &mut App| surface(window);
@@ -83,17 +108,38 @@ impl Viewer {
     }
 }
 
+impl Viewer {
+    /// Asks for the larger drawing when the window asks for another one, or while it has not come.
+    fn ask(&mut self, room: f32, window_scale: f32, cx: &mut Context<Self>) {
+        let width = ((room * window_scale * DETAIL / WIDTH_STEP).ceil() * WIDTH_STEP).min(DETAIL_SIDE);
+        let scale = window_scale * ui_kit::scale() * DETAIL;
+        let size = DiagramRoom { width: width as u32, height: DETAIL_SIDE as u32, scale };
+        let look = look(cx);
+        let key = self.store.read(cx).key(&self.source, look, size, true);
+        if self.asked == Some(key) && self.larger.is_some() {
+            return;
+        }
+        let (owner, source) = (self.owner, self.source.clone());
+        match self.store.update(cx, |d, cx| d.want(owner, &source, look, key, true, cx)) {
+            Drawing::Ready(picture) => (self.asked, self.larger) = (Some(key), Some((picture, window_scale * DETAIL))),
+            _ => self.asked = Some(key),
+        }
+    }
+}
+
 impl Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let surface = surface(window);
         let room = size(surface.width - ui_kit::px(2.0 * PAD), surface.height - ui_kit::px(CONTROL_H + 2.0 * PAD));
-        let asked = (f32::from(room.width) * window.scale_factor() * DETAIL).ceil() as u32;
-        let (owner, source, look, scale) = (self.owner, self.source.clone(), look(cx), window.scale_factor() * DETAIL);
-        let drawing = self.store.update(cx, |d, cx| d.want(owner, &source, look, asked, scale, cx));
-        let (picture, drawn_at) = match drawing {
-            Drawing::Ready(picture) => (picture, scale),
-            _ => (self.picture.clone(), self.scale),
-        };
+        if self.store.read(cx).generation() != self.generation {
+            (self.source, self.larger) = (SharedString::default(), None);
+            if let Some(lightbox) = self.lightbox.take() {
+                window.defer(cx, move |window, cx| lightbox.close(window, cx));
+            }
+            return div().into_any_element();
+        }
+        self.ask(f32::from(room.width), window.scale_factor(), cx);
+        let (picture, drawn_at) = self.larger.clone().unwrap_or_else(|| (self.picture.clone(), self.scale));
         let natural = picture.size(0);
         let (width, height) = (natural.width.0 as f32 / drawn_at, natural.height.0 as f32 / drawn_at);
         // Fitted in the room, never larger than its own size before the zoom.
@@ -152,5 +198,6 @@ impl Render for Viewer {
             .p(px(PAD))
             .child(h_flex().h(px(CONTROL_H)).gap_1().justify_end().items_center().child(smaller).child(larger).child(close))
             .child(area)
+            .into_any_element()
     }
 }

@@ -198,6 +198,9 @@ impl SessionStore {
                         self.panes.set_vault_locked(true, cx);
                         self.live_drafts().iter().for_each(|d| d.update(cx, |c, cx| c.set_vault_locked(true, cx)));
                         self.approvals.update(cx, |a, cx| a.vault_locked(cx));
+                        if let Some(diagrams) = crate::diagrams(cx) {
+                            diagrams.update(cx, |d, cx| d.lock(cx));
+                        }
                     }
                     crate::VaultPhase::Unlocked => {
                         self.panes.set_vault_locked(false, cx);

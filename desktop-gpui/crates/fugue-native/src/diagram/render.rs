@@ -79,14 +79,21 @@ pub(super) fn covered(source: &str) -> bool {
     source.chars().all(|c| matches!(c, '\0'..='\u{24F}' | '\u{300}'..='\u{36F}' | '\u{1E00}'..='\u{1EFF}' | '\u{2000}'..='\u{21FF}'))
 }
 
-fn options(fonts: Fonts, source: &str) -> usvg::Options<'static> {
+/// Whether the drawing has text the app's fonts do not: asked of what is drawn, since the source may name a
+/// character by its number.
+pub(super) fn needs_system_fonts(svg: &str) -> bool {
+    let Ok(document) = usvg::roxmltree::Document::parse(svg) else { return true };
+    document.descendants().filter(|node| node.is_text()).any(|node| !covered(node.text().unwrap_or_default()))
+}
+
+fn options(fonts: Fonts, system_fonts: bool) -> usvg::Options<'static> {
     let mut options = usvg::Options { font_family: FAMILY.into(), ..usvg::Options::default() };
     let database = options.fontdb_mut();
     for font in fonts.0 {
         database.load_font_source(usvg::fontdb::Source::Binary(Arc::new(*font)));
     }
     // Scanning the system's fonts costs most of the time there is, so only for text the app's own do not have.
-    if !covered(source) {
+    if system_fonts {
         database.load_system_fonts();
     }
     database.set_serif_family(FAMILY);
@@ -96,23 +103,30 @@ fn options(fonts: Fonts, source: &str) -> usvg::Options<'static> {
     options
 }
 
-/// The factor a picture of this size is drawn at: as wide as asked, never more than its own size at the display's
-/// scale, and within the bounds.
-pub(super) fn factor(width: f32, height: f32, asked: u32, scale: f32) -> f32 {
+/// Under this part of its own size a picture that the bounds shrink has no label anybody can read.
+const LEAST_FACTOR: f32 = 0.25;
+
+/// The factor a picture of this size is drawn at: within what was asked, never more than its own size at the
+/// display's scale, and within the bounds. `None` when the bounds alone would make it unreadable.
+pub(super) fn factor(width: f32, height: f32, request: &Request) -> Option<f32> {
     let side = MAX_SIDE as f32;
-    let most = (MAX_PIXELS as f32 / (width * height)).sqrt();
-    (asked as f32 / width).min(scale).min(side / width).min(side / height).min(most)
+    let bounds = (side / width).min(side / height).min((MAX_PIXELS as f32 / (width * height)).sqrt());
+    let asked = (request.width as f32 / width).min(request.height as f32 / height);
+    let factor = asked.min(request.scale).min(bounds);
+    (bounds >= LEAST_FACTOR && factor.is_finite() && factor > 0.0).then_some(factor)
+}
+
+/// The drawing of a source, as the library and the two readers of its output make it.
+pub(super) fn tree(request: &Request, fonts: Fonts) -> Result<usvg::Tree, Failure> {
+    let svg = mermaid_svg::render_with(&request.source, &theme(&request.palette)).map_err(failure)?;
+    let svg = readable(svg, &request.palette);
+    usvg::Tree::from_str(&svg, &options(fonts, needs_system_fonts(&svg))).map_err(|_| Failure::Stopped)
 }
 
 pub(super) fn render(request: &Request, fonts: Fonts) -> Result<Picture, Failure> {
-    let svg = mermaid_svg::render_with(&request.source, &theme(&request.palette)).map_err(failure)?;
-    let svg = readable(svg, &request.palette);
-    let tree = usvg::Tree::from_str(&svg, &options(fonts, &request.source)).map_err(|_| Failure::Stopped)?;
+    let tree = tree(request, fonts)?;
     let size = tree.size();
-    let factor = factor(size.width(), size.height(), request.width, request.scale);
-    if !factor.is_finite() || factor <= 0.0 {
-        return Err(Failure::TooLarge);
-    }
+    let factor = factor(size.width(), size.height(), request).ok_or(Failure::TooLarge)?;
     // Rounded down, so that a bound met by the factor stays met.
     let side = |length: f32| ((length * factor) as u32).max(1);
     let (width, height) = (side(size.width()), side(size.height()));

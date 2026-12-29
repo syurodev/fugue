@@ -146,7 +146,7 @@ impl RenderOnce for MdBlocks {
                         .code_block_actions(|_, _, _| div());
                     let shown = h_scroll(id.clone(), div().w_full().whitespace_nowrap().child(shown)).into_any_element();
                     let block = SharedString::from(format!("diagram:{}:{ix}", self.copy.owner));
-                    diagram_view::block(block, code, header, shown, window, cx)
+                    diagram_view::block(block, code, header, shown, self.copy.hold.clone(), window, cx)
                 }
                 View::Code { source, language, code } => {
                     // The block's own header would scroll away with a long line, so it is drawn over the scroll area.

@@ -448,7 +448,9 @@ reversal goes on from where it is, and under reduced motion panels and lines onl
   timing is a rule of `fugue-store/src/row_motion.rs` (160 ms, linear, 60 ms apart);
 - is brief, cancellable, never the only carrier of meaning, and only where it helps on something not used constantly;
 - is never added to virtual-list rows' layout, the data grid, the log view, streaming text, keyboard-driven slot
-  focus, or the opening of the Command Palette and Quick Open.
+  focus, or the opening of the Command Palette and Quick Open. One exception (FUG-701): a diagram that took a skeleton's
+  place in a transcript row grows from the skeleton's height to its own in 220 ms (`Follow::RESIZE`), once, only in a
+  block in view and not under reduced motion.
 
 **Layout changes and module switches** (approved by the owner 2026-12-25 on a mock). A layout change made with the
 pointer (split, close, maximize, preset, move, sidebar) and a module switch may move; the same from the keyboard or the
@@ -567,19 +569,25 @@ holds per block while the app runs. A source that cannot be drawn shows its code
 
 A diagram's source comes from a model, so it is parsed and drawn by a child of the app's own program
 (`--draw-diagram`), which gets an empty environment (but `HOME`), `/` as its directory, the request on its input and
-no error output. It opens no window, socket or log, loads no image and no stylesheet from anywhere, and ends when its
-input closes.
+no error output. It opens no window, socket or log, and ends when its input closes. The library writes some values of
+a source (a `style` line) into its SVG as they are, so a source can put elements there: both of the SVG reader's image
+resolvers give nothing, no stylesheet is loaded, and a test draws such a source.
 
 | Limit | Value | Held by |
 | --- | --- | --- |
-| Source | 64 KiB | the app |
-| Picture | 8192 px a side, 16 megapixels | the child scales down, the app checks before it allocates |
+| Source | 64 KiB | the app and the child |
+| Picture | 8192 px a side, 16 megapixels; inline at most 640 px high, the zoom view 3072 px a side | the child scales down, the app checks before it allocates |
+| Too large | under a quarter of its own size for the bounds: not drawn | the child |
 | Time | 2 s, then SIGKILL | the app |
 | Memory, Linux | 256 MiB (`RLIMIT_DATA`) | the kernel |
 | Memory, macOS | 256 MiB of resident size, looked at after 100 ms and then every 50 ms | the app, with `/bin/ps` |
 | CPU, files, descriptors, core | 3 s, none written, 32, none | the child's own limits |
-| At once | 2 children, one waiting job per block | the app |
-| Pictures kept | 64 MiB, least recently looked at first out | the app |
+| At once | 2 children, one waiting job per block, blocks in view first | the app |
+| Pictures on screen | 96 MiB together; one more shows its code and says why | the app |
+| Pictures kept | 64 MiB with those on screen, least recently looked at first out | the app |
+
+A block asks for its picture when its source, colours, size or display changes, and only while it is in view or one
+window height from it. A vault lock drops every picture, waiting job, failure and remembered height.
 
 macOS does not enforce a memory limit of the process, so there it is a sampled bound: a child can pass it between two
 looks.

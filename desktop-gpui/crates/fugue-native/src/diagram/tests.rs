@@ -2,7 +2,7 @@ use std::io::Cursor;
 use std::time::{Duration, Instant};
 
 use super::parent::{resident_kb, Renderer};
-use super::render::{covered, factor, render, Fonts};
+use super::render::{covered, factor, needs_system_fonts, render, tree, Fonts};
 use super::wire::*;
 
 fn palette(dark: bool) -> Palette {
@@ -10,7 +10,7 @@ fn palette(dark: bool) -> Palette {
 }
 
 fn request(source: &str) -> Request {
-    Request { source: source.into(), width: 600, scale: 2.0, palette: palette(true) }
+    Request { source: source.into(), width: 600, height: 4096, scale: 2.0, palette: palette(true) }
 }
 
 #[test]
@@ -46,11 +46,15 @@ fn a_size_over_the_bounds_is_refused_before_anything_is_read_for_it() {
 }
 
 #[test]
-fn a_picture_is_no_wider_than_asked_no_larger_than_its_size_and_within_the_bounds() {
-    assert!((factor(1000.0, 100.0, 500, 2.0) - 0.5).abs() < 1e-6);
-    assert!((factor(100.0, 100.0, 500, 2.0) - 2.0).abs() < 1e-6);
-    assert!(500_000.0 * factor(100.0, 500_000.0, 500, 2.0) <= MAX_SIDE as f32 + 0.5);
-    assert!((8000.0 * factor(8000.0, 8000.0, 8000, 2.0)).powi(2) <= MAX_PIXELS as f32 * 1.001);
+fn a_picture_is_within_what_was_asked_no_larger_than_its_size_and_readable() {
+    let asked = |width, height| Request { width, height, ..request("") };
+    assert_eq!(factor(1000.0, 100.0, &asked(500, 4096)), Some(0.5));
+    assert_eq!(factor(100.0, 100.0, &asked(500, 500)), Some(2.0));
+    assert_eq!(factor(100.0, 1000.0, &asked(500, 500)), Some(0.5));
+    // Narrow room makes it small, and it is still drawn; the bounds alone making it unreadable does not.
+    assert_eq!(factor(4000.0, 100.0, &asked(400, 400)), Some(0.1));
+    assert_eq!(factor(106.0, 519_960.0, &asked(1024, 1280)), None);
+    assert!(factor(8000.0, 8000.0, &asked(8000, 8000)).is_some_and(|f| (8000.0 * f).powi(2) <= MAX_PIXELS as f32 * 1.001));
 }
 
 #[test]
@@ -101,4 +105,39 @@ fn a_watched_child_over_the_memory_limit_is_killed() {
 fn a_source_over_the_cap_starts_no_child() {
     let renderer = Renderer { program: "/does/not/exist".into(), ..shell("", false) };
     assert_eq!(renderer.draw(&request(&"x".repeat(MAX_SOURCE_BYTES + 1))), Err(Failure::TooLarge));
+}
+
+#[test]
+fn a_character_named_by_its_number_still_loads_the_systems_fonts() {
+    assert!(needs_system_fonts("<svg xmlns=\"http://www.w3.org/2000/svg\"><text>&#x4e2d;</text></svg>"));
+    assert!(!needs_system_fonts("<svg xmlns=\"http://www.w3.org/2000/svg\"><text>Đăng nhập</text></svg>"));
+}
+
+fn images(group: &resvg::usvg::Group) -> usize {
+    group
+        .children()
+        .iter()
+        .map(|node| match node {
+            resvg::usvg::Node::Image(_) => 1,
+            resvg::usvg::Node::Group(group) => images(group),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// The library writes a `style` value into the SVG as it is, so a source can put elements there.
+#[test]
+fn a_diagram_cannot_bring_an_image_in() {
+    let data = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    for href in [data, "/etc/hostname", "http://evil.example/a.png"] {
+        let source =
+            format!("flowchart LR\n  A --> B\n  style A fill:#fff\"/><image href=\"{href}\" width=\"9\" height=\"9\"/><rect x=\"0");
+        if let Ok(tree) = tree(&request(&source), Fonts(&[])) {
+            assert_eq!(images(tree.root()), 0, "{href}");
+        }
+    }
+    let evil = "%%{init: {\"securityLevel\":\"loose\",\"themeCSS\":\"@import url(http://evil.example/x.css);\"}}%%\nflowchart LR\n  A[\"<img src='http://evil.example/a.png'>\"] --> B[\"<script>alert(1)</script>\"]\n  C@{ img: \"http://evil.example/c.png\", label: \"i\", w: 60, h: 60 } --> A\n  click B href \"http://evil.example/z\"\n";
+    if let Ok(tree) = tree(&request(evil), Fonts(&[])) {
+        assert_eq!(images(tree.root()), 0);
+    }
 }
