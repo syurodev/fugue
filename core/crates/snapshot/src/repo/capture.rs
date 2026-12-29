@@ -15,7 +15,7 @@ use fugue_platform::errcode::Code;
 use super::outer::{Listed, Outer};
 use super::plan::{is_below, listing, Plan, Scanner};
 use super::write::{Write, MAX_LISTING};
-use super::{Repo, Slot};
+use super::{Repo, Slot, Stamp};
 use crate::error::{self, Result};
 use crate::exclude::{denied_unless_open, is_denied, patterns, Protected};
 use crate::git::{Git, Held, Lease};
@@ -31,6 +31,8 @@ pub struct Captured {
     /// The git tree of the directory.
     pub tree: String,
     pub skipped: Vec<Skip>,
+    /// The identity of each of `skipped`, in the same order; none where there is no cheap one.
+    pub(crate) stamps: Vec<Option<Stamp>>,
     /// The directories that are repositories of their own, relative to the work tree.
     pub(crate) nested: Vec<Vec<u8>>,
     /// The directories under a denied name that were looked into.
@@ -106,6 +108,17 @@ fn unopened(warnings: &[u8]) -> impl Iterator<Item = &[u8]> {
         let end = rest.windows(3).rposition(|at| at == b"': ")?;
         Some(rest[..end].strip_suffix(b"/").unwrap_or(&rest[..end]))
     })
+}
+
+/// Notes each directory `ls-files` warned it could not open. Only a skip of that very path says
+/// that it is noted: neither a file beside it whose name begins the same nor one inside it stands
+/// for the directory.
+pub(crate) fn note_unopened(warnings: &[u8], open: &HashSet<Vec<u8>>, skipped: &mut Vec<Skip>) {
+    for dir in unopened(warnings) {
+        if !denied_unless_open(dir, open) && !skipped.iter().any(|skip| skip.path == dir) {
+            skipped.push(Skip { path: dir.to_vec(), reason: SkipReason::Unreadable, bytes: 0 });
+        }
+    }
 }
 
 impl Repo {
@@ -236,20 +249,36 @@ impl Repo {
         let write = Write { context, lease, tree, id, slot };
         let (written, lost) = self.write(write, plan, &cancel).await?;
         skipped.extend(lost);
-        for dir in unopened(&warnings) {
-            let known = |skip: &Skip| skip.path.starts_with(dir);
-            if !denied_unless_open(dir, &open) && !skipped.iter().any(known) {
-                skipped.push(Skip { path: dir.to_vec(), reason: SkipReason::Unreadable, bytes: 0 });
-            }
-        }
+        note_unopened(&warnings, &open, &mut skipped);
         *self.last_tree.lock().unwrap_or_else(PoisonError::into_inner) = Some(written.clone());
         // A walk that its bound cut short (a very large ignored directory) does not make the snapshot
         // incomplete: git names the repositories it meets itself.
         let linked: HashSet<&[u8]> = found.repositories.iter().filter(|r| r.linked).map(|r| r.path.as_slice()).collect();
         skipped.retain(|skip| !(skip.reason == SkipReason::NestedRepo && linked.contains(skip.path.as_slice())));
         let nested = found.repositories.into_iter().map(|repository| repository.path).collect();
+        let (skipped, stamps) = self.stamps(context, tree, skipped, &cancel).await?;
         let drops = self.drops.load(Ordering::Acquire);
-        Ok(Captured { tree: written, skipped, nested, open, drops, rules: outer.hash, incomplete })
+        Ok(Captured { tree: written, skipped, stamps, nested, open, drops, rules: outer.hash, incomplete })
+    }
+
+    /// Stats what was left out, off the async threads: one `lstat` each, and no read.
+    async fn stamps(
+        &self,
+        context: &Context,
+        tree: &Arc<Tree>,
+        skipped: Vec<Skip>,
+        cancel: &Cancel,
+    ) -> Result<(Vec<Skip>, Vec<Option<Stamp>>)> {
+        if skipped.is_empty() {
+            return Ok((skipped, Vec::new()));
+        }
+        let (tree, cancel) = (Arc::clone(tree), Arc::clone(&cancel.0));
+        let job = context.looks.run(Look::Read, &self.work_tree, move || {
+            let stamp = |skip: &Skip| (!cancel.load(Ordering::Relaxed)).then(|| tree.stamp(&skip.path)).flatten();
+            let stamps = skipped.iter().map(stamp).collect();
+            (skipped, stamps)
+        });
+        job.await
     }
 
     /// Before files that a rule came to cover leave the index: marks that their content must be
