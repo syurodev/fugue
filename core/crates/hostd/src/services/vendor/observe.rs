@@ -12,9 +12,9 @@ use fugue_vendorstore::Event;
 
 use super::account::named;
 use super::actor::{Actor, Fault, STATE_CHANGED, TURN_ENDED};
-use super::finish::beside;
 use super::journal::{cut_off, strip};
 use super::lost::moved_message;
+use super::own::beside;
 use crate::config::LogLevel;
 use fugue_vendor_contract::WaitingReason;
 

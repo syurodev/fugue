@@ -940,6 +940,9 @@ Differences from the Go host:
 - A Stop or a vault lock also cancels the messages that wait in Claude (Rust host; `cancel_queued`, only for a process
   that lists `interrupt_cancel_queued_v1`), so none is answered after it (ADR 0018). The Go host leaves them with the
   CLI. A message the host had not written yet is refused and its claim released, so the client keeps its text.
+  A message that was sent while a turn of the CLI's own ran and that a Stop or a lock cancels there ends its turn
+  `interrupted` and reads "Not delivered"; its text does not go back to the composer. A Stop while a message is still
+  being prepared stops both: the message is held back and the CLI's own turn is interrupted.
 - A command id is delivered at most once, also after a restart (FUG-612). Before the vendor sees a message the store holds a
   claim for its command: sealed payload rows of the session, named by the digest of the command id, so the schema does not
   change, the Go host passes over them and purging the session removes them. A retry of a delivered command answers as the first
@@ -956,7 +959,9 @@ Differences from the Go host:
 - A turn the CLI begins by itself (a background task reported, another agent wrote) is open from its `message_start`, and
   Stop, Esc and a vault lock reach it with the protocol interrupt, its bound and its escalation. The session's state stays
   `ready`, because only a ready session takes a message: `ComposerSession.own_turn` and the sidebar's running mark say that
-  it runs. It ends as `interrupted`, with no failure notice for the CLI's `error_during_execution`. A message sent during
+  it runs. A lock during it puts the session in `waiting` for the vault, and `own_turn` is then not set. A Stop the
+  adapter cannot take yet (a message is being written to the CLI) is forgotten, and can be pressed again. It ends as
+  `interrupted`, with no failure notice for the CLI's `error_during_execution`. A message sent during
   it is Fugue's turn, and Stop is then that turn's: with `cancel_queued` it takes both. A turn the vault is already locked
   for is stopped as it begins. From the CLI's notification of the task to its `message_start` nothing is offered. A CLI
   that cannot cancel may take the waiting message after the interrupt, and then meets the escalation. The vendor turns an

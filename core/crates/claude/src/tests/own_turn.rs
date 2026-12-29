@@ -102,6 +102,8 @@ fn a_message_cancelled_after_the_own_turn_ended_by_itself_still_ends_its_turn() 
     // Over before the interrupt was read.
     feed(&mut n, &result());
     assert_eq!(n.own_turn(), "");
+    // Pressed again, with no own turn left.
+    n.note_stop("turn-2", true);
     let cancelled = feed(&mut n, &json!({"type":"command_lifecycle","command_uuid":"u-2","state":"cancelled"}));
     assert_eq!(outcome(&cancelled), ("turn-2", "interrupted"));
 }

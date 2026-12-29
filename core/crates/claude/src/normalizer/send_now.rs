@@ -46,8 +46,10 @@ impl Normalizer {
     pub fn note_stop(&mut self, turn: &str, listed: bool) -> bool {
         self.send_now.stopping.clear();
         turn.clone_into(&mut self.send_now.stop_asked);
-        let waited = !self.vendor_turn.is_empty() && self.turn == turn;
-        self.send_now.behind = if waited { turn.to_owned() } else { String::new() };
+        // Kept over a second Stop, when the own turn may be over: turn ids are not used twice.
+        if !self.vendor_turn.is_empty() && self.turn == turn {
+            turn.clone_into(&mut self.send_now.behind);
+        }
         // Behind a turn of the CLI's own a sent message waits too, and a Stop is to take it along.
         self.send_now.cancelling = listed && (self.steer_turns.len() > 0 || !self.vendor_turn.is_empty());
         self.send_now.cancelling

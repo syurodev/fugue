@@ -89,8 +89,17 @@ pub(super) enum Seen {
 
 /// The results of stops the actor did not wait for.
 pub(super) enum Signal {
-    InterruptFailed { turn: String },
-    Closed { reason: CloseReason, proof: Result<StopProof, Error> },
+    InterruptFailed {
+        turn: String,
+    },
+    /// The vendor runs no turn that the stop could reach.
+    StopMissed {
+        turn: String,
+    },
+    Closed {
+        reason: CloseReason,
+        proof: Result<StopProof, Error>,
+    },
 }
 
 #[derive(Default)]
@@ -241,12 +250,12 @@ impl Live {
 
     /// Stops the turn the user sees, at once and beside the actor.
     pub(super) fn interrupt(&self, relay: &dyn RequestRelay) -> Result<(), Failed> {
-        let (turn, asks) = {
+        let (turn, asks, own) = {
             let mut gate = self.gate();
             match self.running_in(&gate) {
                 Some(turn) => {
                     gate.interrupted = Some(turn.clone());
-                    (turn, gate.asks.take())
+                    (turn, gate.asks.take(), false)
                 }
                 // Not at the vendor yet: the actor does not hand it over, or stops it once it has.
                 // The vendor's own turn may run meanwhile, and the same press stops it too.
@@ -262,13 +271,19 @@ impl Live {
                 None => {
                     let turn = gate.own.clone().ok_or_else(turn_not_active)?;
                     gate.own_stopped = Some(turn.clone());
-                    (turn, gate.asks.take())
+                    (turn, gate.asks.take(), true)
                 }
             }
         };
         // The turn last: the relay remembers so many cancellations, and the scopes may be more.
         self.end_scopes(asks, relay);
-        relay.cancel_turn(&self.session_id, &turn);
+        // Of the vendor's own turn only what waits is taken back: the stop may miss it, and it then asks again.
+        // While the stop holds, the gate refuses it.
+        if own {
+            relay.withdraw_turn(&self.session_id, &turn);
+        } else {
+            relay.cancel_turn(&self.session_id, &turn);
+        }
         self.stop_turn(turn);
         Ok(())
     }
@@ -281,7 +296,7 @@ impl Live {
             gate.own_stopped = Some(turn.clone());
             turn
         };
-        relay.cancel_turn(&self.session_id, &turn);
+        relay.withdraw_turn(&self.session_id, &turn);
         self.stop_turn(turn);
     }
 
@@ -294,7 +309,9 @@ impl Live {
             // A turn that ended by itself needs nothing: its end is on the way. Nor does one of a
             // session that is closing, whose close records it.
             let told = err.to_string();
-            if told != turn_not_running().to_string() && told != session_closed().to_string() {
+            if told == turn_not_running().to_string() {
+                let _ = signals.send(Signal::StopMissed { turn: id.id }).await;
+            } else if told != session_closed().to_string() {
                 let _ = signals.send(Signal::InterruptFailed { turn: id.id }).await;
             }
         });

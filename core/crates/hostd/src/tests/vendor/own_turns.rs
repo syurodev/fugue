@@ -254,3 +254,30 @@ async fn a_message_the_vendor_dropped_is_marked_undelivered() {
     assert_eq!(messages, ["", MESSAGE_NOT_DELIVERED]);
     host.stop().await;
 }
+
+/// As the adapter answers while a message is being written to it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_the_vendor_could_not_take_leaves_the_own_turn_answerable() {
+    let (host, session) = own_turn_of(Host::asking().await).await;
+    *host.vendor.own.lock().unwrap() = None;
+    assert!(host.service.interrupt_command("stop-1", &session).await.unwrap());
+    let cleared = async {
+        while host.service.live(&session).unwrap().gate().own_stopped.is_some() {
+            tokio::task::yield_now().await;
+        }
+    };
+    assert!(tokio::time::timeout(Duration::from_secs(10), cleared).await.is_ok(), "still marked; log={}", host.log());
+    host.ask(permission("ask-1", OWN)).await;
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_own_turn_that_does_not_stop_ends_unknown_and_the_session_says_so() {
+    let (host, session) = in_an_own_turn().await;
+    host.vendor.interrupt_fails.store(true, Ordering::SeqCst);
+    assert!(host.service.interrupt_command("stop-1", &session).await.unwrap());
+    assert_eq!(ended(&host, &session, OWN).await, "unknown");
+    assert_eq!(host.state(&session).await, "detached");
+    assert!(!says_own_turn(&host, &session).await);
+    host.stop().await;
+}

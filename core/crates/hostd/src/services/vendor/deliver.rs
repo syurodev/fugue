@@ -14,8 +14,8 @@ use tokio::time::Instant;
 use super::actor::{Actor, Fault};
 use super::command::{hex, sha256};
 use super::failure::{claimed_unknown, command_conflict, public, safe, state_refused, unrecorded, Failed};
-use super::finish::beside;
 use super::live::Live;
+use super::own::beside;
 use super::sent::Sent;
 use crate::config::LogLevel;
 
