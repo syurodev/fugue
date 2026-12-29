@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use fugue_proto::generated::fugue::workspace::v1 as pb;
 
-use super::Fixture;
+use super::{lock, Fixture};
 use crate::services::workspace::lifecycle::CONFIG_MAX_BYTES;
 
 #[tokio::test]
@@ -48,4 +48,20 @@ async fn a_retry_of_a_change_too_large_to_carry_does_not_answer_a_later_file() {
         // Or the fixture cannot remove what is in it.
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
     }
+}
+
+#[tokio::test]
+async fn what_a_connection_was_shown_goes_with_it() {
+    let fx = Fixture::new("shown");
+    let caller = fx.connect(1);
+    let created = fx.create(caller).await;
+    fx.edit(&created.id, "[policy]\napproval_mode = \"ask\"");
+    let pending = fx.get(caller, &created.id).await.unwrap();
+    assert!(!fx.host.shown(caller.conn, &created.id, &pending.config_hash).is_empty());
+
+    fx.close(caller);
+    assert!(fx.host.shown(caller.conn, &created.id, &pending.config_hash).is_empty());
+    // An answer that is made after the connection closed is not remembered.
+    let _ = fx.get(caller, &created.id).await;
+    assert!(lock(&fx.host.shown).is_empty());
 }

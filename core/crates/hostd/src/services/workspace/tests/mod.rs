@@ -254,22 +254,6 @@ async fn a_confirmation_accepts_only_what_its_connection_was_shown() {
 }
 
 #[tokio::test]
-async fn what_a_connection_was_shown_goes_with_it() {
-    let fx = Fixture::new("shown");
-    let caller = fx.connect(1);
-    let created = fx.create(caller).await;
-    fx.edit(&created.id, "[policy]\napproval_mode = \"ask\"");
-    let pending = fx.get(caller, &created.id).await.unwrap();
-    assert!(!fx.host.shown(caller.conn, &created.id, &pending.config_hash).is_empty());
-
-    fx.close(caller);
-    assert!(fx.host.shown(caller.conn, &created.id, &pending.config_hash).is_empty());
-    // An answer that is made after the connection closed is not remembered.
-    let _ = fx.get(caller, &created.id).await;
-    assert!(lock(&fx.host.shown).is_empty());
-}
-
-#[tokio::test]
 async fn of_two_changes_of_one_workspace_one_wins() {
     let fx = Fixture::new("race");
     let (first, second) = (fx.connect(1), fx.connect(2));
