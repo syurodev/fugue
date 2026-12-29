@@ -54,9 +54,14 @@ async fn a_locked_vault_refuses_what_a_vendor_would_get() {
         vec![
             row(VENDORS, "StartSession", start, "failed_precondition", locked),
             row(VENDORS, "Steer", steer, "failed_precondition", locked),
+            row(COMPOSER, "GetComposerState", r#"{"sessionId":"nobody"}"#, "not_found", NOT_LIVE),
         ],
     )
     .await;
+    // What names no content is read while locked.
+    for (method, request) in [("ListSessionTree", r#"{"workspaceId":"w"}"#), ("ProbeVendors", "{}")] {
+        assert_eq!(answered(&host, APP, &format!("{VENDORS}{method}"), request).await.0, "ok", "{method}");
+    }
     host.stop().await;
 }
 

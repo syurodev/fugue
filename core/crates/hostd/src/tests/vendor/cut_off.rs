@@ -96,6 +96,9 @@ async fn what_the_cli_says_by_itself_is_one_vendor_turn_opened_and_ended_once() 
         }
         let status = if exits { "cut_off" } else { "" };
         assert_eq!(answers(&host, &session).await, [format!("late {status}")], "exits: {exits}");
+        let items = host.transcripts.records().transcript(&session, 0, 100).await.unwrap();
+        let said = items.iter().find(|item| item.id == "late").unwrap();
+        assert_eq!(said.turn_origin, "vendor", "exits: {exits}");
         let journal = host.journal(&session).await;
         let of_own = |kind: &'static str| journal.iter().filter(move |event| event.kind == kind && event.metadata.turn_id == own);
         let origins: Vec<&str> = of_own("VendorTurnStarted").map(|event| event.metadata.turn_origin.as_str()).collect();

@@ -117,3 +117,30 @@ async fn only_the_app_client_manages_configurations() {
     assert_eq!(refused.host_message.as_deref(), Some("save ssh configuration"));
     host.stop().await;
 }
+
+/// A test of a connection is a stream: each step as it ends, and the result last.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_test_of_a_connection_streams_its_steps_and_its_result() {
+    let host = Host::start(Setup { keyring: true, ..Setup::default() }).await;
+    let app = host.app().await;
+    host.unlock(&app).await;
+    // Nothing listens on port 1.
+    let unreachable = pb::SshConfig { host: "127.0.0.1".to_owned(), port: 1, ..config("db", pb::SshSaveMode::SSH_SAVE_MODE_FOREVER) };
+    let saved = save(&app, unreachable, SECRET).await.unwrap();
+    let message = format!(r#"{{"id":"{}"}}"#, saved.id);
+    let mut envelope = vec![0];
+    envelope.extend(u32::try_from(message.len()).unwrap().to_be_bytes());
+    envelope.extend(message.as_bytes());
+    let procedure = "fugue.ssh.v1.SshConfigService/Test";
+    let answer = super::callers::ask(&host, Some("CLIENT_KIND_APP"), procedure, "application/connect+json", &envelope).await;
+    let failed = r#"{"step":"SSH_STEP_TCP","hop":"SSH_HOP_TARGET","status":"SSH_STEP_STATUS_FAILED","errorCode":"ssh.connect_failed"}"#;
+    for message in [
+        r#"{"step":{"step":"SSH_STEP_DNS","hop":"SSH_HOP_TARGET","status":"SSH_STEP_STATUS_OK"}}"#.to_owned(),
+        format!(r#"{{"step":{failed}}}"#),
+        format!(r#"{{"result":{{"failed":{failed}}}}}"#),
+    ] {
+        assert!(answer.contains(&message), "no {message} in {answer}");
+    }
+    assert!(!answer.contains(SECRET), "{answer}");
+    host.stop().await;
+}

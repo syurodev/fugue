@@ -133,6 +133,7 @@ async fn a_write_that_would_store_what_it_must_not_is_refused() {
         (json!({ "label": "house style" }), "already_exists", "a valid memory entry with this label already exists in the workspace"),
         (json!({ "summary": "" }), "invalid_argument", "memory summary is required"),
         (json!({ "body": "a ".repeat(9000) }), "resource_exhausted", "memory body exceeds size limit"),
+        (json!({ "keywords": [" "] }), "invalid_argument", "memory keyword must not be empty"),
         (json!({ "keywords": ["a".repeat(500)] }), "resource_exhausted", "memory keyword exceeds 40 characters"),
         (json!({ "keywords": (["a", "b", "c"].repeat(20)) }), "resource_exhausted", "memory keywords exceed 20 entries"),
         (
