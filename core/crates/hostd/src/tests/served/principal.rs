@@ -2,9 +2,9 @@
 //! port of `localRPCs` of the Go host's `session_test.go`, with the streaming methods as well.
 
 use fugue_rpc::ConnectionId;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
+use super::callers::{either_way, exchange};
 use super::*;
 use crate::services::sessiontools::TokenGrant;
 
@@ -24,19 +24,6 @@ async fn attach(host: &Host, conn: u64) -> TokenGrant {
     grant
 }
 
-/// The whole answer to one request with an empty message, sent as `content_type`.
-async fn answered(stream: &mut UnixStream, procedure: &str, content_type: &str, body: &[u8]) -> String {
-    let head = format!(
-        "POST /{procedure} HTTP/1.1\r\nhost: fugue\r\nconnection: close\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\n\r\n",
-        body.len()
-    );
-    stream.write_all(&[head.as_bytes(), body].concat()).await.unwrap();
-    let mut answer = Vec::new();
-    let read = tokio::time::timeout(DEADLINE, stream.read_to_end(&mut answer)).await;
-    assert!(matches!(read, Ok(Ok(_))), "{procedure} was not answered");
-    String::from_utf8_lossy(&answer).into_owned()
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn every_client_rpc_refuses_an_attached_session() {
     let host = Host::start(Setup { keyring: true, ..Setup::default() }).await;
@@ -47,22 +34,18 @@ async fn every_client_rpc_refuses_an_attached_session() {
     for listing in ["ListVendorModels", "ListCommands"] {
         assert!(procedures.iter().any(|procedure| **procedure == format!("fugue.vendors.v1.VendorService/{listing}")), "{listing}");
     }
-    let mut call = |procedure: String, content_type: &'static str, body: &'static [u8]| {
+    let mut call = |procedure: String, content_type: &'static str, body: Vec<u8>| {
         conn += 1;
         let (host, conn) = (&host, conn);
         async move {
             let mut stream = UnixStream::connect(&host.socket).await.unwrap();
             let _grant = attach(host, conn).await;
-            answered(&mut stream, &procedure, content_type, body).await
+            exchange(&mut stream, &procedure, content_type, &body).await
         }
     };
     for procedure in &procedures {
-        let mut answer = call((*procedure).clone(), "application/json", b"{}").await;
-        // A streaming method is not found under a unary content type: asked again as a stream.
-        if answer.starts_with("HTTP/1.1 501") {
-            streams += 1;
-            answer = call((*procedure).clone(), "application/connect+json", b"\0\0\0\0\x02{}").await;
-        }
+        let (answer, streamed) = either_way(|content_type, body| call((*procedure).clone(), content_type, body)).await;
+        streams += usize::from(streamed);
         if !answer.contains(r#""code":"permission_denied""#) {
             served.push(format!("{procedure}: {answer}"));
         }

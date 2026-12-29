@@ -197,8 +197,8 @@ async fn a_transcript_of_no_session_is_refused_by_every_read() {
     .await;
     // A topic that is not there is denied, as one the caller may not have is.
     for topic in ["transcript:nobody", "transcript-delta:nobody"] {
-        let code = super::callers::subscribed(&host, APP, topic).await;
-        assert_eq!(code.as_deref(), Some("permission_denied"), "{topic}");
+        let (code, _) = super::callers::subscribed(&host, Some(APP), topic).await.unwrap();
+        assert_eq!(code, "permission_denied", "{topic}");
     }
     host.stop().await;
 }

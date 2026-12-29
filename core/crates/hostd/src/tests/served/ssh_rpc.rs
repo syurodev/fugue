@@ -127,10 +127,7 @@ async fn a_test_of_a_connection_streams_its_steps_and_its_result() {
     // Nothing listens on port 1.
     let unreachable = pb::SshConfig { host: "127.0.0.1".to_owned(), port: 1, ..config("db", pb::SshSaveMode::SSH_SAVE_MODE_FOREVER) };
     let saved = save(&app, unreachable, SECRET).await.unwrap();
-    let message = format!(r#"{{"id":"{}"}}"#, saved.id);
-    let mut envelope = vec![0];
-    envelope.extend(u32::try_from(message.len()).unwrap().to_be_bytes());
-    envelope.extend(message.as_bytes());
+    let envelope = super::callers::envelope(&format!(r#"{{"id":"{}"}}"#, saved.id));
     let procedure = "fugue.ssh.v1.SshConfigService/Test";
     let answer = super::callers::ask(&host, Some("CLIENT_KIND_APP"), procedure, "application/connect+json", &envelope).await;
     let failed = r#"{"step":"SSH_STEP_TCP","hop":"SSH_HOP_TARGET","status":"SSH_STEP_STATUS_FAILED","errorCode":"ssh.connect_failed"}"#;
