@@ -184,9 +184,9 @@ async fn a_file_call_without_its_command_version_or_window_is_refused() {
     let data = host.dir.join("data/fugue.db");
     let read = accepted(&host, WORKSPACES, "ReadWorkspaceFile", &file(json!({ "line": -1, "limit": -1 }))).await;
     assert_eq!(read["content"], "alpha");
-    let write = file(json!({ "commandId": "w1", "baseVersion": read["version"], "content": base64(b"beta\n") }));
+    let write = file(json!({ "commandId": "w1", "baseVersion": read["version"], "content": "beta\n" }));
     accepted(&host, WORKSPACES, "WriteWorkspaceFile", &write).await;
-    let other_content = file(json!({ "commandId": "w1", "baseVersion": read["version"], "content": base64(b"gamma\n") }));
+    let other_content = file(json!({ "commandId": "w1", "baseVersion": read["version"], "content": "gamma\n" }));
     all_are_refused(
         &host,
         APP,
