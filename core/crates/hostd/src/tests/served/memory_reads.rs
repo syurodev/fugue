@@ -83,9 +83,16 @@ async fn a_search_an_entry_its_history_and_the_export_say_what_was_written() {
     assert!(result["snippet"].as_str().is_some_and(|snippet| !snippet.is_empty()), "{result}");
     assert!(result["score"].as_f64().is_some_and(|score| score > 0.0), "{result}");
 
+    // Words that no entry holds all of: the fallback answers, and says so.
+    let typo = json!({ "workspaceId": id, "query": "vault zzzzabsent" });
+    let near = accepted(&host, MEMORY, "SearchEntries", &typo).await;
+    assert_eq!((&near["approximate"], &near["results"][0]["approximate"]), (&json!(true), &json!(true)), "{near}");
+
     for by in [json!({ "workspaceId": id, "id": alpha["id"] }), json!({ "workspaceId": id, "label": "alpha" })] {
         let entry = accepted(&host, MEMORY, "GetEntry", &by).await["entry"].clone();
-        for field in ["id", "label", "kind", "summary", "body", "keywords", "author", "verified", "revision", "workspaceId"] {
+        // Both sides are made by the same code, so these two are held against what was written.
+        assert_eq!((&entry["keywords"], &entry["workspaceId"]), (&json!(["seal"]), &json!(id)), "{entry}");
+        for field in ["id", "label", "kind", "summary", "body", "author", "verified", "revision"] {
             assert_eq!(entry[field], alpha[field], "{field}: {entry}");
         }
         assert_eq!((&entry["body"], &entry["provenance"]["principal"]), (&json!("the vault seals it"), &json!("app")));

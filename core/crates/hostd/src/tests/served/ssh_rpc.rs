@@ -200,6 +200,6 @@ async fn a_test_streams_the_host_key_the_owner_then_trusts_and_the_result() {
     assert_eq!(before, [&reached[..], &after[..]].concat());
     assert_eq!(result["ok"], true, "{result}");
     assert_eq!(result["failed"], Value::Null);
-    assert!(result["warnings"].as_array().is_some_and(|warnings| warnings.len() == 1), "{result}");
+    assert_eq!(result["warnings"], json!(["key_file_mode_wider_than_0600"]), "{result}");
     host.stop().await;
 }
