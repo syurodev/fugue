@@ -252,7 +252,7 @@ async fn a_shut_directory_above_a_recorded_file_counts() {
     git(&fx.tree, &["init", "-q"]);
     write(&fx.tree, "d/f", "1\n");
     let limits = Limits::default();
-    let (turns, _) = fx.turns_with(fx.config(limits).await).await;
+    let (turns, clock) = fx.turns_with(fx.config(limits).await).await;
     // Recorded once, so it stays in the index.
     let id = turns.begin("s", &fx.roots()).await.unwrap();
     turns.end("s", "t", Some(&id)).await;
@@ -262,22 +262,32 @@ async fn a_shut_directory_above_a_recorded_file_counts() {
     if std::fs::read_dir(&dir).is_ok() {
         return;
     }
+    // Both changes of mode are now old enough for `d/f` to be told untouched.
+    clock.advance(SETTLE);
     let id = turns.begin("s", &fx.roots()).await.unwrap();
     let end = turns.end("s", "t", Some(&id)).await;
     chmod(&dir, 0o700);
     assert_eq!(end.metadata.status, TURN_DIFF_PARTIAL, "{}", end.left);
     assert!(end.scan_incomplete);
+    assert_eq!(end.left.to_string(), " unreadable=1 unchanged_unreadable=1");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_left_out_file_that_the_turn_deleted_or_moved_out_of_sight_counts() {
     for moved in [false, true] {
-        for rel in ["large", "git~1"] {
+        for rel in ["large", "git~1", "shut"] {
             let fx = Fixture::new();
             git(&fx.tree, &["init", "-q"]);
             write(&fx.tree, ".gitignore", "kept-out/\n");
             write(&fx.tree, rel, if rel == "large" { big('a') } else { "x\n".to_owned() });
             write(&fx.tree, "kept-out/other", "1\n");
+            if rel == "shut" {
+                let path = path_of(&fx.tree, b"shut");
+                chmod(&path, 0o000);
+                if File::open(&path).is_ok() {
+                    continue;
+                }
+            }
             let end = turn(&fx, || {
                 let from = path_of(&fx.tree, rel.as_bytes());
                 if moved {

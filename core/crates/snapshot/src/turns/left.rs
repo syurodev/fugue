@@ -20,7 +20,8 @@ pub struct Uncovered {
     pub(super) paths: [usize; REASONS.len()],
     /// Those left out that the turn did not touch.
     pub(super) unchanged: [usize; REASONS.len()],
-    /// Files the start left out as too large or for their name that are no longer there.
+    /// What the start could not hold (too large, unreadable, a refused name, a repository) and that
+    /// the end neither holds nor leaves out.
     pub left_out_gone: usize,
     /// Added files that the start had not looked at, so the turn may not have made them.
     pub added_not_seen_at_start: usize,
@@ -167,8 +168,7 @@ pub(crate) fn honest(changes: Vec<Change>, start: &Captured, end: &Captured, tak
     // covered or the deny list holds is no file the snapshots answer for.
     let there: HashSet<&[u8]> =
         end.skipped.iter().map(|skip| skip.path.as_slice()).chain(changes.iter().map(|change| change.path.as_slice())).collect();
-    left.left_out_gone =
-        unrecorded(&start.skipped, &[SkipReason::TooLarge, SkipReason::Refused]).filter(|path| !there.contains(path)).count();
+    left.left_out_gone = unrecorded(&start.skipped, &missed).filter(|path| !there.contains(path)).count();
     let kept = changes
         .into_iter()
         .filter(|change| match change.kind {

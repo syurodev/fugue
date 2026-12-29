@@ -1235,8 +1235,9 @@ Stricter than the Go host, or different:
   host went back during the turn, and always for a directory: a repository inside that is not recorded
   as a directory of its own, or a directory that cannot be opened, has no cheap identity, since its
   own times do not change when a file below it does. Such a turn says `partial` every time, which is
-  what can be said of it: what changed there is not known. A file the start left out as too large or
-  for a name git refuses that is no longer there at the end (deleted, or moved away) counts too; one
+  what can be said of it: what changed there is not known. A file the start left out as too large,
+  unreadable or for a name git refuses, or a repository inside that it did not record, that is no
+  longer there at the end (deleted, or moved away) counts too; one
   an ignore rule or the deny list keeps out does not. A write through a memory map that was open
   before the turn is not seen when the system does not move the file times for it (on `tmpfs` it
   may never), and a file system whose clock is not the host's (a network mount) is outside what the

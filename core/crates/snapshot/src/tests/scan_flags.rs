@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use super::stubs::config;
+use super::stubs::{config, Signal};
 use super::{write, Fixture};
 use crate::limits::Limits;
 use crate::store::Config;
@@ -52,13 +52,23 @@ async fn a_scan_that_git_fails_is_told() {
     assert!(end.scan_incomplete);
 }
 
-/// Takes the whole turn cap, 5 s, since a git of its own process knows no paused clock.
-#[tokio::test(flavor = "multi_thread")]
+/// The clock is moved past the cap once git says it is in the scan.
+#[tokio::test]
 async fn a_scan_that_runs_past_the_time_cap_is_told() {
     let fx = Fixture::new();
-    let limits = Limits { turn_cap: Duration::from_secs(5), ..Limits::default() };
-    let config = config(&fx, limits, "*\" -U0 \"*) exec sleep 60;;").await;
-    let end = turn(&fx, config, b"line\n").await;
+    let signal = Signal::new(&fx.temp.0.join("scanning"));
+    // Under the bound of one git command, so it is the turn's cap that ends the scan.
+    let limits = Limits { turn_cap: Duration::from_secs(20), ..Limits::default() };
+    let config = config(&fx, limits, "*\" -U0 \"*) echo >\"$T/scanning\"; exec sleep 60;;").await;
+    let (turns, _) = fx.turns_with(config).await;
+    let id = turns.begin("s", &fx.roots()).await.unwrap();
+    write(&fx.tree, "added", "line\n");
+    let ending = tokio::spawn(async move { turns.end("s", "t", Some(&id)).await });
+    signal.wait(1).await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(21)).await;
+    tokio::time::resume();
+    let end = ending.await.unwrap();
     assert_eq!(flags(&end), (false, false, true, false, 0), "{}", end.left);
     assert!(end.scan_incomplete);
 }
