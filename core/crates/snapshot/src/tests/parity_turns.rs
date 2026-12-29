@@ -222,7 +222,8 @@ fn the_secret_notice_is_the_go_hosts() {
         for line in want.lines.iter().chain(std::iter::repeat_n(&want.lines[last], want.repeat)) {
             collector.visit(&line.path, &AddedLine { path: line.path.as_bytes(), number: line.number, text: &line.text });
         }
-        let got = collector.notice(AddedScan { bytes: 0, binary: want.binary, truncated: want.truncated }, want.failed);
+        let got =
+            collector.notice(AddedScan { bytes: 0, binary: want.binary, truncated: want.truncated, ..AddedScan::default() }, want.failed);
         assert_eq!(got.is_some(), want.findings > 0, "notice {at}");
         let Some((metadata, content)) = got else { continue };
         reported += 1;

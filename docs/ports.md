@@ -1227,6 +1227,26 @@ Stricter than the Go host, or different:
   when a project holds them, and a project inside one is refused.
 - A file that crosses the size cap, or cannot be read, between the two snapshots of a turn is not
   reported as added or deleted; the item is partial.
+- A file or link that both snapshots of a turn left out, for the same reason, with the same device,
+  inode, size, `mtime` and `ctime`, does not make the turn partial or its secret scan incomplete
+  (FUG-675). The Go host counts everything the end snapshot left out. It still counts when the start
+  has no record of it, when it was changed less than 2 s before the start snapshot began (the coarsest
+  step of file times allowed for) or its `ctime` is one the clock had not reached (a future `mtime`
+  alone says nothing: a program can set it), when the clock of the host went back during the turn, and
+  always for a directory: a repository inside that is not recorded
+  as a directory of its own, or a directory that cannot be opened, has no cheap identity, since its
+  own times do not change when a file below it does. Such a turn says `partial` every time, which is
+  what can be said of it: what changed there is not known. A file the start left out as too large,
+  unreadable or for a name git refuses, or a repository inside that it did not record, that is no
+  longer there at the end (deleted, or moved away) counts too; one
+  an ignore rule or the deny list keeps out does not. A write through a memory map that was open
+  before the turn is not seen when the system does not move the file times for it (on `tmpfs` it
+  may never), and a file system whose clock is not the host's (a network mount) is outside what the
+  2 s cover.
+- What that costs: one `lstat` per left-out path, off the async threads and under the turn cap, and
+  no read. A start keeps about 70 bytes beside each left-out path while its turn is open, and the end
+  builds a map of them. Their number is not held to the file ceiling of a directory (200,000) itself:
+  files recorded before that a rule now covers come on top of the new ones the ceiling lets through.
 - A turn takes a list of directories, worked on several at a time under one cap. Paths carry the
   directory's label when it has one. A directory that cannot be recorded makes the item partial.
 - Maintenance keeps no records: it keeps the refs of the snapshots the process holds, drops the others,
@@ -1278,7 +1298,9 @@ that reverts a turn, and there is no snapshot topic or event, so none is served 
 
 When no baseline could be taken the turn starts all the same, its `turn_diff` item says `unavailable`, and its
 files answer `none`. A scan that did not cover everything and found nothing is written to the host log with the
-session and turn: no item has a field for it, in either host.
+session and turn: no item has a field for it, in either host. The line carries counts by reason, no path and no
+name (`too_large`, `unchanged_too_large`, `scan_time_cap` and so on); a turn that left out only untouched paths
+logs one too.
 
 A host that dies between a snapshot and its item records nothing for that turn, as in the Go host. The refs it
 left are dropped by the next clean-up.

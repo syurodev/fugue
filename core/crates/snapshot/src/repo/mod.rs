@@ -8,6 +8,7 @@ mod outer;
 mod plan;
 mod prune;
 mod shadow;
+mod stamp;
 mod write;
 
 use std::io::Write as _;
@@ -21,6 +22,8 @@ use std::time::Duration;
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 
+#[cfg(test)]
+pub(crate) use capture::note_unopened;
 pub use capture::Captured;
 pub(crate) use capture::{Cancel, Context};
 pub(crate) use enclosing::linked_worktree;
@@ -28,6 +31,7 @@ pub(crate) use enclosing::linked_worktree;
 pub(crate) use enclosing::owned_by;
 #[cfg(test)]
 pub(crate) use plan::{listing, refused, Scanner};
+pub(crate) use stamp::Stamp;
 
 use crate::error::{self, Result};
 use crate::git::{Git, Lease, Target};
