@@ -57,7 +57,7 @@ impl TurnSnapshots for NoSnapshots {
                 lines_removed: 0,
                 overlapped: false,
             };
-            TurnEnd { metadata, content: None, notice: None, scan_incomplete: false }
+            TurnEnd { metadata, content: None, notice: None, scan_incomplete: false, left: Default::default() }
         }
         .boxed()
     }

@@ -38,7 +38,8 @@ pub use limits::Limits;
 pub use maintain::MaintenanceReport;
 pub use store::{Config, Store};
 pub use turns::{
-    BaselineStatus, BaselineView, LeftOut, Overlaps, Root, TurnEnd, Turns, BASELINE_FILE_CAP, MAX_DIFF_FILES, MAX_LISTED_FINDINGS,
+    BaselineStatus, BaselineView, LeftOut, Overlaps, Root, TurnEnd, Turns, Uncovered, BASELINE_FILE_CAP, MAX_DIFF_FILES,
+    MAX_LISTED_FINDINGS,
 };
 
 #[cfg(test)]

@@ -12,6 +12,8 @@ use std::sync::{Mutex, PoisonError};
 use rustix::fs::{self, AtFlags, FileType, Mode, OFlags, CWD};
 use rustix::io::Errno;
 
+use crate::repo::Stamp;
+
 /// What a path below the root is. `Missing` also covers a path whose directory is gone, or is now
 /// a link or a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,6 +120,25 @@ impl Tree {
             Err(Errno::ACCESS | Errno::PERM) => Entry::Unreadable,
             Err(_) => Entry::Missing,
         }
+    }
+
+    /// The identity of the file or link at `rel`; none for a directory, whose own times do not
+    /// tell what changed below it, and for what cannot be asked about.
+    pub(crate) fn stamp(&self, rel: &[u8]) -> Option<Stamp> {
+        if self.parent(split(rel).0) != Parent::Real {
+            return None;
+        }
+        let stat = self.stat(rel).ok()?;
+        let kind = FileType::from_raw_mode(stat.st_mode);
+        // The fields differ in type between the platforms.
+        #[allow(clippy::unnecessary_cast)]
+        matches!(kind, FileType::RegularFile | FileType::Symlink).then(|| Stamp {
+            dev: stat.st_dev as u64,
+            ino: stat.st_ino as u64,
+            size: stat.st_size as u64,
+            mtime: (stat.st_mtime as i64, stat.st_mtime_nsec as i64),
+            ctime: (stat.st_ctime as i64, stat.st_ctime_nsec as i64),
+        })
     }
 
     /// The open directory at `rel` (the root for an empty one), reached one name at a time.

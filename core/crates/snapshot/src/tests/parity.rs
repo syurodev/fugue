@@ -158,7 +158,7 @@ async fn the_go_host_and_this_one_see_the_same_changes() {
                 repo.added_lines(&engine.context, &lease, &previous, &taken.tree, 20 << 20, &mut scan, &mut visit).await.unwrap();
             }
             assert_eq!(lines, step.lines, "added lines of {name}");
-            assert_eq!(scan, AddedScan { bytes: step.bytes, binary: step.binary, truncated: step.truncated }, "scan of {name}");
+            assert_eq!((scan.bytes, scan.binary, scan.truncated), (step.bytes, step.binary, step.truncated), "scan of {name}");
             previous = taken.tree;
         }
     }

@@ -102,7 +102,12 @@ impl TurnSnapshots for Snapshots {
                 if ended.metadata.status == TURN_DIFF_UNAVAILABLE {
                     self.logger.log(LogLevel::Warn, &format!("the turn end snapshot failed session_id={session}"));
                 } else if ended.scan_incomplete {
-                    let line = format!("the secret scan did not cover all the turn added session_id={session} turn_id={turn}");
+                    // Counts by reason only: no path and no name.
+                    let line =
+                        format!("the secret scan did not cover all the turn added session_id={session} turn_id={turn}{}", ended.left);
+                    self.logger.log(LogLevel::Info, &line);
+                } else if ended.left.unchanged() > 0 {
+                    let line = format!("the turn left out only paths it did not touch session_id={session} turn_id={turn}{}", ended.left);
                     self.logger.log(LogLevel::Info, &line);
                 }
             }
