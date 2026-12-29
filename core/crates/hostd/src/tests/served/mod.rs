@@ -279,7 +279,8 @@ impl Host {
             client_kind: kind.into(),
             ..Default::default()
         };
-        client.hello(hello).await.unwrap();
+        let answer = client.hello(hello).await.unwrap();
+        assert_eq!((answer.api_version.as_str(), answer.host_version.as_str()), ("v1", "rust-0.0.0"));
         client
     }
 
