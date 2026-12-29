@@ -56,7 +56,7 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `vendor.session_not_found` | The vendor session does not exist or is not live. |
 | `vendor.session_state` | The vendor session state does not allow the operation (busy, closed or not resumable). |
 | `vendor.turn_not_active` | No vendor turn is running. |
-| `vendor.delivery_unknown` | It is not known whether the vendor got the message: it did not answer a delivery and the session was stopped, or the host ended before it recorded the delivery. Nothing is sent again by itself. |
+| `vendor.delivery_unknown` | The vendor may have got the message: it did not answer a delivery and the session was stopped, the host ended before it recorded the delivery, or the vendor took the message and the host could not record it. Nothing is sent again by itself. |
 | `vendor.capacity` | The host already runs the maximum number of vendor sessions. |
 | `vendor.vault_locked` | The vault is locked; vendor sessions cannot start or take input. |
 | `vendor.invalid_profile` | A session profile value is not allowed. |

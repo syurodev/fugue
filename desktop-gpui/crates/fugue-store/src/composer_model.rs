@@ -71,6 +71,8 @@ pub struct ComposerState {
     pub(crate) stops: HashSet<String>,
     /// Those of `stops` pressed while a Send was on its way and no turn ran yet.
     pub(crate) early_stops: HashSet<String>,
+    /// Sessions whose Send went unanswered and may still reach the vendor, with the id it left under.
+    pub(crate) lingering: HashMap<String, String>,
     pub(crate) error: Option<(String, String)>,
     /// The failure of the stopped banner's Resume or Close, with its session: shown in the banner, not above the input.
     pub(crate) banner_error: Option<(String, String, Option<String>)>,
@@ -297,6 +299,10 @@ impl ComposerState {
         self.host_seq = seq;
         match result {
             Ok(host) => {
+                // The turn runs, so the unanswered Send arrived: from here the state says when Stop is offered.
+                if is_working(&host.session.state) {
+                    self.lingering.remove(session_id);
+                }
                 self.host = Some(host);
                 self.read_failed = false;
             }

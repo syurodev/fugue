@@ -71,7 +71,7 @@ impl Composer {
     /// Why the button does nothing, or what it does.
     fn primary_tip(st: &ComposerState, primary: PrimaryButton, can_send: bool, has_content: bool) -> SharedString {
         if primary == PrimaryButton::Stop {
-            return "Stop the running turn".into();
+            return st.stop_label().into();
         }
         if can_send {
             return match st.action() {
@@ -107,12 +107,13 @@ impl Composer {
         let (stopping, stoppable, can_send) = (st.stopping(), st.stoppable(), st.can_submit(text));
         let buttons = composer_buttons(stoppable, has_content, st.action());
         let tip = Self::primary_tip(st, buttons.primary, can_send, has_content);
+        let stop_label = st.stop_label();
         let stop_u = self.motion.stop.value(if buttons.stop_beside { 1.0 } else { 0.0 }, window, cx);
         let second = (stop_u > 0.0).then(|| {
             let store = self.store.clone();
             let on = !stopping && buttons.stop_beside;
-            let stop = composer_button("composer-stop", Lucide::Square, "Stop the running turn", on, false, cx)
-                .tooltip("Stop the running turn")
+            let stop = composer_button("composer-stop", Lucide::Square, stop_label, on, false, cx)
+                .tooltip(stop_label)
                 .on_click(move |_, _, cx| store.update(cx, |s, cx| s.interrupt(cx)));
             div().w(px((COMPOSER_BUTTON + BUTTON_GAP) * stop_u)).overflow_hidden().flex_shrink_0().opacity(stop_u).child(stop)
         });
@@ -124,7 +125,7 @@ impl Composer {
         let stops = buttons.primary == PrimaryButton::Stop;
         let spoken = match buttons.primary {
             PrimaryButton::Send => "Send",
-            PrimaryButton::Stop => "Stop the running turn",
+            PrimaryButton::Stop => stop_label,
             PrimaryButton::Steer => "Steer the response",
             PrimaryButton::Queue => "Queue until the turn ends",
         };

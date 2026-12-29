@@ -667,7 +667,9 @@ prompt's own limit holds, when it is sent. The rules are `fugue-store/src/droppe
 - Escape, in order: closes what is open, lets a selection go, stops the running turn or the Send on its way, folds the
   expanded field. Once per press, only from the composer that has the focus, never while the input method composes.
 - Stop for a Send (FUG-696, `composer_stop.rs`): offered once a Send of a live session is 400 ms out, in the window
-  that sent it. A start and a Send that resumes a stopped session offer none.
+  that sent it, and labelled "Stop sending" while no turn runs. It stays for a Send given up on without an answer until
+  the turn runs, a new write starts or the host's 120 s are over. A start offers none. A Send that resumes a stopped
+  session offers it once the session is ready again.
 - A paste of 2,000 characters or 25 lines becomes a chip. Its text is appended to the prompt and counts toward the
   prompt limit (Electron attaches a file instead).
 - Session drafts (50, 16,384 characters each) and templates are kept in `client/` under the data directory as 0600

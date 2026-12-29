@@ -2,12 +2,12 @@
 
 use std::time::Duration;
 
-use fugue_hostlink::{ComposerCommand, SessionComposer};
+use fugue_hostlink::{ComposerCommand, Handle, SessionComposer};
 use gpui::{AppContext as _, Entity, TestAppContext};
 
 use crate::composer::ComposerStore;
 use crate::composer_model::{ComposerState, Op};
-use crate::composer_stop::STOP_AFTER;
+use crate::composer_stop::{DELIVERY_LIMIT, STOP_AFTER};
 use crate::composer_tests::{failure, host_in, open, open_draft, open_with};
 use crate::composer_words::{failure_text, STOP_TOO_EARLY};
 
@@ -124,9 +124,9 @@ fn a_reconnect_forgets_a_stop_pressed_early() {
 }
 
 #[test]
-fn an_unknown_delivery_is_worded_for_a_silent_claude_and_a_restarted_host() {
+fn an_unknown_delivery_is_worded_for_each_of_its_causes() {
     let text = failure_text("vendor.delivery_unknown");
-    assert!(text.starts_with("It is not known whether Claude got your message."), "{text}");
+    assert!(text.starts_with("Claude may have got your message."), "{text}");
     assert!(!text.contains("did not answer") && !text.contains("was stopped"));
 }
 
@@ -160,6 +160,72 @@ fn a_quick_send_shows_no_button(cx: &mut TestAppContext) {
     cx.run_until_parked();
     store.update(cx, |s, _| s.state.on_written(Op::Send, "s1", Ok(())));
     cx.executor().advance_clock(STOP_AFTER * 2);
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| assert!(!s.state.stoppable()));
+}
+
+/// A Send the composer gave up on: its words were edited, so it is not repeated.
+fn given_up() -> ComposerState {
+    let mut c = open("ready", "");
+    let command = c.submit("hello", "send-1").unwrap();
+    c.remember(&command);
+    c.sent_as("s1", "send-1");
+    c.typed_over("s1", "hello again");
+    c.on_written(Op::Send, "s1", Err(failure("deadline_exceeded")));
+    c
+}
+
+#[test]
+fn a_send_given_up_on_keeps_stop_until_the_turn_runs_or_another_write_starts() {
+    let mut c = given_up();
+    assert!(c.stoppable() && !c.busy());
+    assert_eq!(c.stop_label(), "Stop sending");
+    c.interrupt("stop-1");
+    c.on_written(Op::Interrupt, "s1", Err(failure("vendor.turn_not_active")));
+    assert_eq!(c.error(), Some(STOP_TOO_EARLY));
+
+    c.on_state(2, "s1", Ok(host_in("running", "")));
+    assert_eq!(c.stop_label(), "Stop the running turn");
+    c.on_state(3, "s1", Ok(host_in("ready", "")));
+    assert!(!c.stoppable(), "the turn it began is over");
+
+    let mut c = given_up();
+    assert!(c.submit("another", "send-2").is_some());
+    assert!(!c.stoppable(), "the new Send has not been on its way long");
+
+    let mut c = given_up();
+    c.send_over("s1", "send-0");
+    assert!(c.stoppable());
+    c.send_over("s1", "send-1");
+    assert!(!c.stoppable());
+}
+
+#[gpui::test]
+fn a_send_that_leaves_arms_stop_until_the_host_limit(cx: &mut TestAppContext) {
+    let (handle, _commands) = Handle::watched();
+    let store = cx.new(|_| {
+        let mut store = ComposerStore::new(Some(handle));
+        store.state = open("ready", "");
+        store
+    });
+    let command = store.update(cx, |s, _| s.state.submit("hello", "send-1")).unwrap();
+    store.update(cx, |s, cx| {
+        s.state.remember(&command);
+        s.post(command, cx);
+    });
+    cx.run_until_parked();
+    cx.executor().advance_clock(STOP_AFTER);
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| assert!(s.state.stoppable()));
+    store.update(cx, |s, _| {
+        s.state.typed_over("s1", "hello again");
+        s.state.on_written(Op::Send, "s1", Err(failure("deadline_exceeded")));
+        assert!(s.state.stoppable());
+    });
+    cx.executor().advance_clock(DELIVERY_LIMIT - STOP_AFTER - Duration::from_millis(1));
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| assert!(s.state.stoppable()));
+    cx.executor().advance_clock(Duration::from_millis(2));
     cx.run_until_parked();
     store.read_with(cx, |s, _| assert!(!s.state.stoppable()));
 }

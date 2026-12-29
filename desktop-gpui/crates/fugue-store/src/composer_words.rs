@@ -24,9 +24,10 @@ pub fn failure_text(code: &str) -> &'static str {
         "deadline_exceeded" => "The host is still working on this. Send again to check.",
         // Anything but a message: there is nothing to send again.
         STILL_APPLYING => "The host is still working on this. It may still apply.",
-        // Claude did not answer, or the host stopped before it recorded the delivery.
+        // Claude did not answer, the host stopped before it recorded the delivery, or Claude took the message and the
+        // host could not record it.
         "vendor.delivery_unknown" => {
-            "It is not known whether Claude got your message. Check what the session did before you send it again, or it may be repeated."
+            "Claude may have got your message. Check what the session did before you send it again, or it may be repeated."
         }
         // A Stop or a vault lock held the message back.
         "canceled" => "The message was stopped before it reached Claude. Your text is kept.",

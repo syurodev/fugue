@@ -22,6 +22,7 @@ impl ComposerState {
         self.banner_error = None;
         self.pending_line = None;
         self.note = None;
+        self.lingering.remove(&key);
         self.inflight.insert(
             key,
             Inflight { op, text: text.to_owned(), files, call: None, resends: 0, held_back: false, sent_as: String::new(), slow: false },
@@ -257,6 +258,10 @@ impl ComposerState {
                 }
             }
             Err(failure) => {
+                // Given up on here, while the host may go on delivering it.
+                if op == Op::Send && failure.code == "deadline_exceeded" {
+                    self.lingering.insert(session_id.to_owned(), held.sent_as.clone());
+                }
                 self.failed(session_id, op, &failure);
                 if held.held_back {
                     effect.restore = self.give_back(session_id, held.text);
@@ -365,6 +370,7 @@ impl ComposerState {
         }
         self.stops.clear();
         self.early_stops.clear();
+        self.lingering.clear();
         self.resuming.clear();
         self.pending_line = None;
         self.pending = 0;
