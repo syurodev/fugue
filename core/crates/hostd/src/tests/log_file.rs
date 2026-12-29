@@ -147,6 +147,19 @@ fn two_hosts_write_in_files_of_their_own_and_keep_each_others() {
 }
 
 #[test]
+fn a_file_left_behind_is_let_go_though_a_copy_of_its_descriptor_is_open() {
+    let data = Data::new();
+    let mut host = data.host(1, 10);
+    // As a child between its fork and its exec holds every descriptor of the host.
+    let copy = host.file.try_clone().unwrap();
+    for n in 0..8 {
+        host.write(format!("line {n}\n").as_bytes());
+    }
+    assert_eq!(data.numbers(), [4, 5, 6, 7, 8]);
+    drop(copy);
+}
+
+#[test]
 fn a_removed_file_or_directory_is_made_again() {
     let data = Data::new();
     let mut host = data.host(1, 1000);
