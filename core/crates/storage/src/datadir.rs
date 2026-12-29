@@ -77,6 +77,26 @@ impl DataDir {
         Ok((fd, stat))
     }
 
+    /// [`DataDir::open_private_file`] for a file that may be absent: nothing is created. Only for
+    /// a database that no connection of this process has open yet, since closing the descriptor
+    /// drops the process's locks on the file.
+    pub(crate) fn restrict_if_present(&self, name: &str) -> Result<(), Error> {
+        if self.inspect(name)?.is_none() {
+            return Ok(());
+        }
+        let path = self.path.join(name);
+        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        let fd = match openat(&self.fd, name, flags, Mode::empty()) {
+            Ok(fd) => fd,
+            // Gone since it was looked at: another program that closed the database removed it.
+            Err(Errno::NOENT) => return Ok(()),
+            Err(err) => return Err(io_error("open", &path, err)),
+        };
+        let stat = fstat(&fd).map_err(|err| io_error("stat", &path, err))?;
+        self.check_file(name, &stat)?;
+        fchmod(&fd, Mode::from_raw_mode(FILE_MODE as _)).map_err(|err| io_error("restrict the permissions of", &path, err))
+    }
+
     /// The same checks for a file that may be absent, without opening it: closing any descriptor
     /// of a database drops the process's SQLite locks on it.
     pub(crate) fn inspect(&self, name: &str) -> Result<Option<Stat>, Error> {

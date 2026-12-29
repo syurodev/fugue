@@ -31,7 +31,7 @@ async fn a_command_is_claimed_once_across_sessions_and_restarts() {
     let second = open(dir.path(), Config::default()).await;
     let claim = second.vendor.command_claim(KEY).await.unwrap().unwrap();
     assert_eq!((claim.session_id.as_str(), claim.delivered), ("s", true));
-    let database = std::fs::read(dir.path().join(fugue_storage::DB_FILE_NAME)).unwrap();
+    let database = on_disk(dir.path());
     assert!(!database.windows(DIGEST.len()).any(|window| window == DIGEST), "the digest is stored sealed");
     second.vendor.purge_session("s").await.unwrap();
     assert!(second.vendor.command_claim(KEY).await.unwrap().is_none());

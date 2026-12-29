@@ -1,7 +1,5 @@
 //! Protected content, append-only storage, purge and the limits.
 
-use std::fs;
-
 use fugue_platform::errcode::Code;
 use fugue_platform::redact::Secret;
 
@@ -31,7 +29,7 @@ async fn protected_content_is_sealed_and_never_printed() {
     let dir = TempDir::new();
     let fixture = fixture(&dir).await;
     plant(&fixture, "s").await;
-    let database = fs::read(dir.path().join(fugue_storage::DB_FILE_NAME)).unwrap();
+    let database = on_disk(dir.path());
     assert!(!contains(&database, MARKER.as_bytes()));
     let info = fixture.vendor.snapshot("s").await.unwrap();
     assert_eq!(fixture.vendor.session_title(&info).await.unwrap().reveal(), MARKER);
@@ -105,7 +103,7 @@ async fn purge_removes_exactly_one_session_and_its_key() {
     let without_barrier: Vec<&String> = after.iter().filter(|row| !row.starts_with("purges ")).collect();
     assert_eq!(without_barrier, expected);
     assert!(after.contains(&"purges gone".to_owned()));
-    let database = fs::read(dir.path().join(fugue_storage::DB_FILE_NAME)).unwrap();
+    let database = on_disk(dir.path());
     assert!(!contains(&database, &wrapped));
 
     for refused in [

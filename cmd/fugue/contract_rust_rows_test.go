@@ -2,7 +2,10 @@ package main
 
 import (
 	"errors"
+	"io/fs"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -22,10 +25,54 @@ const fieldTable, fieldAdded, fieldRemoved = "table", "added", "removed"
 // columnName is the name field of a row and of the socket observation.
 const columnName = "name"
 
-// storedRows reads every table of the database in dataDir.
+// readableDataDir is where the database of dataDir can be read with the Go store.
+// The Go store sets its rollback journal as it opens, which SQLite refuses while
+// another process has the database open with a write-ahead log, as a running
+// fugue-hostd has. Reading must change no mode, so where there is a log, the
+// database and its log are copied and the copy is read.
+func readableDataDir(t *testing.T, dataDir string) string {
+	t.Helper()
+	log := storage.DBPath(dataDir) + "-wal"
+	if _, err := os.Stat(log); errors.Is(err, fs.ErrNotExist) {
+		return dataDir
+	} else if err != nil {
+		t.Fatalf("stat the log: %v", err)
+	}
+	copied := t.TempDir()
+	from, to := openRoot(t, dataDir), openRoot(t, copied)
+	for _, path := range []string{storage.DBPath(dataDir), log} {
+		name := filepath.Base(path)
+		content, err := from.ReadFile(name)
+		if err != nil {
+			t.Fatalf("read the database to copy it: %v", err)
+		}
+		if err := to.WriteFile(name, content, 0o600); err != nil {
+			t.Fatalf("copy the database: %v", err)
+		}
+	}
+	return copied
+}
+
+// openRoot opens dir for files by name, until the test ends.
+func openRoot(t *testing.T, dir string) *os.Root {
+	t.Helper()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatalf("open the directory: %v", err)
+	}
+	t.Cleanup(func() {
+		if closeErr := root.Close(); closeErr != nil {
+			t.Errorf("close the directory: %v", closeErr)
+		}
+	})
+	return root
+}
+
+// storedRows reads every table of the database in dataDir, which a host may be
+// running on.
 func storedRows(t *testing.T, dataDir string) rowSet {
 	t.Helper()
-	db, err := storage.OpenDataDir(t.Context(), dataDir)
+	db, err := storage.OpenDataDir(t.Context(), readableDataDir(t, dataDir))
 	if err != nil {
 		t.Fatalf("open the database: %v", err)
 	}

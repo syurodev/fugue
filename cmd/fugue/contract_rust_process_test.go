@@ -27,11 +27,11 @@ func processCases() []contractCase {
 	return []contractCase{
 		{name: "one terminate signal", run: runSignal(syscall.SIGTERM), gaps: hostdBackups(stepExitFiles)},
 		{name: "one interrupt", run: runSignal(syscall.SIGINT), gaps: hostdBackups(stepExitFiles)},
-		{name: "a second terminate signal ends the drain", run: runSecondSignal(syscall.SIGTERM), gaps: hostdBackups(stepExitFiles)},
-		{name: "a second interrupt ends the drain", run: runSecondSignal(syscall.SIGINT), gaps: hostdBackups(stepExitFiles)},
+		{name: "a second terminate signal ends the drain", run: runSecondSignal(syscall.SIGTERM), gaps: hostdBackups(stepExitFiles, hostdLog(stepExitFiles)...)},
+		{name: "a second interrupt ends the drain", run: runSecondSignal(syscall.SIGINT), gaps: hostdBackups(stepExitFiles, hostdLog(stepExitFiles)...)},
 		// The Go host finds the socket taken before it asks for the lock.
 		{name: "a second host on a held data directory", run: runSecondHost, gaps: hostdBackups("files after the second host",
-			contractGap{step: "second host", field: fieldCode, goWant: "1", rustWant: "8"})},
+			append(hostdLog("files after the second host"), contractGap{step: "second host", field: fieldCode, goWant: "1", rustWant: "8"})...)},
 	}
 }
 

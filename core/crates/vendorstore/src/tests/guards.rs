@@ -1,6 +1,5 @@
 //! What a read or an append still refuses when the vault, a purge or a stored value misbehaves.
 
-use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
@@ -174,7 +173,7 @@ async fn a_purge_overwrites_the_sealed_bytes_in_the_file() {
         .await
         .unwrap();
     let present = || {
-        let database = fs::read(dir.path().join(fugue_storage::DB_FILE_NAME)).unwrap();
+        let database = on_disk(dir.path());
         database.windows(envelope.len()).any(|window| window == envelope)
     };
     assert!(present());
@@ -205,5 +204,35 @@ async fn a_stored_value_that_does_not_decode_is_not_quoted() {
         let text = format!("{err} {err:?}");
         assert!(text.contains("stored metadata is not valid") && !text.contains(PLANTED), "{text}");
     }
+    fixture.shutdown().await;
+}
+
+/// Another program that reads the database keeps the old pages in the log: the purge is not done
+/// until a later one finds it gone.
+#[tokio::test]
+#[allow(clippy::disallowed_methods)]
+async fn a_purge_under_a_reader_is_not_done_until_the_log_is_empty() {
+    let dir = TempDir::new();
+    let fixture = fixture(&dir).await;
+    payload_of(&fixture, "a", &[7; 512]).await;
+    let wrapped = fixture
+        .store
+        .call(|conn| {
+            conn.query_row("SELECT wrapped_key FROM vendor_session_keys", [], |row| row.get::<_, Vec<u8>>(0))
+                .map_err(|err| db_error("read", err))
+        })
+        .await
+        .unwrap();
+    let present = || on_disk(dir.path()).windows(wrapped.len()).any(|window| window == wrapped);
+    let reader = Connection::open(dir.path().join(fugue_storage::DB_FILE_NAME)).unwrap();
+    reader.execute_batch("BEGIN; SELECT count(*) FROM sqlite_schema").unwrap();
+
+    let not_done = fixture.vendor.purge_session("a").await.unwrap_err();
+    assert_eq!(not_done.code(), Code::Unavailable);
+    assert!(present());
+
+    drop(reader);
+    fixture.vendor.purge_session("a").await.unwrap();
+    assert!(!present());
     fixture.shutdown().await;
 }

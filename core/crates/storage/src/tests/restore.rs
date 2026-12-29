@@ -26,6 +26,12 @@ pub(super) async fn written_by_both() -> (TempDir, Sequence) {
     (dir, ids)
 }
 
+/// Puts the database back on the rollback journal, as the Go host and earlier Rust hosts hold it.
+#[allow(clippy::disallowed_methods)]
+fn on_rollback_journal(dir: &Path) {
+    Connection::open(dir.join(DB_FILE_NAME)).unwrap().execute_batch("PRAGMA journal_mode=DELETE").unwrap();
+}
+
 pub(super) fn kept(dir: &Path) -> Vec<String> {
     copies(dir).into_iter().filter(|name| name.starts_with("replaced-")).collect()
 }
@@ -301,6 +307,7 @@ async fn a_restore_needs_room_for_the_copy_it_puts_back() {
 #[allow(clippy::disallowed_methods)]
 async fn a_restore_is_refused_while_another_program_reads_the_database() {
     let (dir, _) = written_by_both().await;
+    on_rollback_journal(dir.path());
     let (written, journal) = (TempDir::new(), format!("{DB_FILE_NAME}-journal"));
     fs::copy(dir.join(DB_FILE_NAME), written.join(DB_FILE_NAME)).unwrap();
     // As a host that died in a write leaves it: pages of the write are in the database, and what
@@ -332,6 +339,7 @@ async fn a_restore_is_refused_while_another_program_reads_the_database() {
 #[allow(clippy::disallowed_methods)]
 async fn a_restore_is_refused_while_another_program_writes_the_database() {
     let (dir, _) = written_by_both().await;
+    on_rollback_journal(dir.path());
     let writer = Connection::open(dir.join(DB_FILE_NAME)).unwrap();
     writer.execute_batch("BEGIN; INSERT INTO vault_meta VALUES ('theirs', x'00')").unwrap();
 

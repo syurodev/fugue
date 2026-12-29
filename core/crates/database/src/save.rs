@@ -11,8 +11,8 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_platform::ids::IdGenerator;
 use fugue_platform::redact::Secret;
 use fugue_secretstore::{Owner, Scope as SecretScope};
-use fugue_storage::db_error;
 use fugue_storage::rusqlite::Connection as Sqlite;
+use fugue_storage::{db_error, erase_log};
 use fugue_vault::Snapshot;
 
 use crate::memory::Slot;
@@ -203,6 +203,8 @@ impl Database {
                     records::update(&tx, &vault, &c, &body)?;
                 }
                 commit_under(tx, &vault, &accepted, "commit save database connection")?;
+                // What this overwrote leaves the log too, now or at a later call.
+                let _owed = erase_log(conn);
                 Ok((c, body))
             })
             .await;
@@ -231,7 +233,10 @@ impl Database {
         self.db(move |conn| {
             let tx = conn.transaction().map_err(|e| db_error("begin part database connection", e))?;
             records::update(&tx, &vault, &row, &body)?;
-            commit_under(tx, &vault, &epoch, "commit part database connection")
+            commit_under(tx, &vault, &epoch, "commit part database connection")?;
+            // The sealed references this overwrote leave the log too, now or at a later call.
+            let _owed = erase_log(conn);
+            Ok(())
         })
         .await?;
         for reference in &references {

@@ -216,3 +216,71 @@ async fn pending_passwords_expire_and_are_bounded() {
     let too_long = format!("postgres://app:{}@db.example/shop", "p".repeat(MAX_SECRET_BYTES + 1));
     assert_eq!(code(f.db.parse_url(&too_long).await), Code::DatabaseInvalidURL);
 }
+
+/// Whether the database file or its log holds any piece of the ciphertext of `old`. The header of
+/// the envelope before it is the same in every record.
+fn left_in(f: &Fixture, old: &[u8]) -> bool {
+    let files = ["", "-wal"].map(|side| std::fs::read(f.dir.join(format!("{}{side}", fugue_storage::DB_FILE_NAME))).unwrap_or_default());
+    let field = br#""ciphertext":""#;
+    let start = old.windows(field.len()).position(|at| at == field).unwrap() + field.len();
+    let held = |bytes: &Vec<u8>, piece: &[u8]| bytes.windows(piece.len()).any(|at| at == piece);
+    files.iter().any(|bytes| old[start..].as_chunks::<32>().0.iter().any(|piece| held(bytes, piece)))
+}
+
+async fn sealed(f: &Fixture) -> Vec<u8> {
+    let read = f.store.call(|conn| {
+        let row = conn.query_row("SELECT sealed_body FROM database_connections", [], |row| row.get::<_, Vec<u8>>(0));
+        row.map_err(|e| fugue_storage::db_error("read the sealed body", e))
+    });
+    read.await.unwrap()
+}
+
+/// A connection that keeps no secret, so that no removal of one empties the log for it.
+fn long_and_without_secrets() -> Draft {
+    let mut d = Draft { save_mode: Some(SaveMode::Never), ..draft("shop") };
+    d.settings.host = format!("{}example", "long-host.".repeat(20));
+    d
+}
+
+#[tokio::test]
+async fn a_replaced_or_removed_connection_is_in_no_file_of_the_database() {
+    let f = Fixture::new().await;
+    let c = f.save(long_and_without_secrets(), "").await.unwrap();
+    let old = sealed(&f).await;
+    let mut moved_host = draft_of(&c);
+    moved_host.settings.host = "b.example".to_owned();
+    let c = update(&f, moved_host).await;
+    assert!(!left_in(&f, &old), "replaced");
+
+    let old = sealed(&f).await;
+    f.db.delete(c.id, String::new()).await.unwrap();
+    assert!(!left_in(&f, &old), "removed");
+}
+
+/// A move parts the connection from its secrets in a write of its own, which empties the log even
+/// when the write of the new endpoint then fails.
+#[tokio::test]
+async fn what_a_move_parted_is_in_no_file_when_the_save_then_fails() {
+    let f = Fixture::new().await;
+    let mut long = draft("shop");
+    long.settings.host = format!("{}example", "long-host.".repeat(20));
+    let c = f.save(long, CANARY).await.unwrap();
+    let old = sealed(&f).await;
+    // Without the record, the removal of the secret after the parting commits nothing.
+    f.run("DELETE FROM secret_records".to_owned()).await;
+    // The first write of the connection passes and the second fails.
+    f.run(
+        "CREATE TABLE written (x); CREATE TRIGGER refused BEFORE UPDATE ON database_connections \
+         WHEN EXISTS (SELECT 1 FROM written) BEGIN SELECT RAISE(ABORT, 'no'); END; \
+         CREATE TRIGGER noted AFTER UPDATE ON database_connections BEGIN INSERT INTO written VALUES (1); END"
+            .to_owned(),
+    )
+    .await;
+    let mut moved_host = draft_of(&c);
+    moved_host.settings.host = "b.example".to_owned();
+    moved_host.save_mode = Some(SaveMode::Never);
+
+    f.db.save(SaveInput { draft: moved_host, ..SaveInput::default() }).await.unwrap_err();
+
+    assert!(!left_in(&f, &old));
+}

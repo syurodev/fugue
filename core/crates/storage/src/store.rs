@@ -55,6 +55,9 @@ impl Store {
         backup::recover(lock.dir().path(), say)?;
         let around = backup::Surroundings::of_disk(say);
         let mut conn = db::open(lock.dir(), |conn| backup::before_first_write(lock.dir(), conn, &incarnation_id, &around))?;
+        if db::rolls_back(&conn) {
+            say("the database stays on its rollback journal: a write-ahead log cannot be had now");
+        }
         migrate::run(&mut conn, clock, &migrate::built_in()?)?;
         let incarnation = host::acquire(&mut conn, clock, incarnation_id)?;
         let data_dir = lock.data_dir().to_path_buf();
@@ -196,12 +199,17 @@ fn closed() -> Error {
 /// back is closed, and the calls queued then and later are dropped unrun, so their callers see a
 /// closed store. It returns, and the lock is released, only when the store lets go of the queue.
 fn serve(mut conn: Connection, mut queue: mpsc::UnboundedReceiver<Job>) {
+    // A host that was killed between a removal and the emptying of its log left it to this one.
+    let _owed = db::erase_log(&conn);
     while let Some(job) = queue.blocking_recv() {
         // A panic outside the call's own guard leaves the connection in an unknown state.
         if !catch_unwind(AssertUnwindSafe(|| job(&mut conn))).unwrap_or(false) {
             break;
         }
+        db::retry_erase(&conn);
     }
+    // A stop leaves no log: SQLite removes the files as the last connection closes.
+    db::empty_at_stop(&conn);
     drop(conn);
     while queue.blocking_recv().is_some() {}
 }

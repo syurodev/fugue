@@ -7,7 +7,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
 use fugue_secretstore::{Owner, Scope as SecretScope};
-use fugue_storage::db_error;
+use fugue_storage::{db_error, erase_log};
 use fugue_vault::Snapshot;
 
 use super::held::Purpose;
@@ -191,7 +191,10 @@ impl SshConfigs {
                 let tx = conn.transaction().map_err(|e| db_error("begin write ssh configuration", e))?;
                 let write = if is_new { store::insert } else { store::update };
                 write(&tx, &vault, &config, &body)?;
-                vault.with_unlocked(&epoch, || tx.commit().map_err(|e| db_error("commit save ssh configuration", e)))
+                vault.with_unlocked(&epoch, || tx.commit().map_err(|e| db_error("commit save ssh configuration", e)))?;
+                // What this overwrote leaves the log too, now or at a later call.
+                let _owed = erase_log(conn);
+                Ok(())
             })
             .await
     }

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -222,10 +223,14 @@ type memoryRig struct {
 	scripts int
 }
 
-// mode sets the approval mode of the session, which no RPC does, with the Go
-// store beside the running host: without the lock of the data directory.
+// mode sets the approval mode of the session, which no RPC does, beside the
+// running host: without the lock of the data directory.
 func (r *memoryRig) mode(mode string) {
 	r.h.t.Helper()
+	if r.h.kind == probeRustHost {
+		r.modeBesideLog(mode)
+		return
+	}
 	ctx := r.h.context()
 	db, err := storage.OpenDataDir(ctx, r.h.dataDir)
 	if err != nil {
@@ -246,6 +251,19 @@ func (r *memoryRig) mode(mode string) {
 	}
 	if err != nil {
 		r.h.t.Fatalf("set the mode: %v", err)
+	}
+}
+
+// modeBesideLog does it through the storage_probe: fugue-hostd keeps a
+// write-ahead log, which the Go store does not open beside it. It writes what
+// vendorstore.UpdatePolicy writes.
+func (r *memoryRig) modeBesideLog(mode string) {
+	t := r.h.t
+	t.Helper()
+	probe := startProc(t, probeCommand(t, buildStorageProbe(t), r.h.dataDir, "mode", r.session, mode,
+		vendorTestTime().UTC().Format(time.RFC3339Nano)))
+	if err := probe.wait(t); err != nil {
+		t.Fatalf("set the mode: %v: %s", err, probe.stderr.String())
 	}
 }
 

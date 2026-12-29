@@ -313,6 +313,10 @@ For the SQL store and the host:
 | Stored format | Single-connection SQLite database `fugue.db` (`journal_mode=DELETE`, `synchronous=FULL`, `foreign_keys=ON`, file mode `0600`), exclusive lock file `fugue.lock` (`0600`), `schema_migrations`, `exec_host` and `vault_meta` |
 | Vector tests | Behavioral invariants from `sqlite_test.go`, `migrations_contiguous_test.go` and `sqlkeyringstore_test.go`: `TestOpenRestrictsPermissionsAndSetsDurabilityPragmas`, `TestSQLiteDoesNotCreateUnprotectedWALSidecars`, `TestOpenClosesDatabaseWhenRestrictingPermissionsFails`, `TestMigrateIsIdempotentAndContiguous`, `TestSQLKeyringStorePersistsAcrossReopen` |
 
+The Rust port (`core/crates/storage`) keeps a write-ahead log with `synchronous=FULL` since FUG-564
+(ADR 0019); the Go host keeps `DELETE` and sets it again when it opens the database. It also sets
+`secure_delete=ON` on its connection, where the Go host sets it only for a purge.
+
 Changed for `storage-security §2–3, §9` and ADR 0001:
 
 - Database file is `fugue.db` (Q-03). `Open` sets `synchronous=FULL` explicitly and calls `VerifyPragmas` (`TestVerifyPragmasRejectsWrongJournalModeSynchronousAndForeignKeys`).

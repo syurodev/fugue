@@ -6,6 +6,7 @@ mod restore;
 mod restore_refusals;
 mod restore_stopped;
 mod store;
+mod wal;
 
 use std::fs;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};

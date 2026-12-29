@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use fugue_platform::errcode::{Code, Error};
-use fugue_storage::db_error;
 use fugue_storage::rusqlite::Connection as Sqlite;
+use fugue_storage::{db_error, erase_log};
 use fugue_vault::State;
 
 use crate::model::{Connection, MAX_CONNECTIONS, MAX_NAME_CHARS};
@@ -36,7 +36,10 @@ impl Database {
                 let tx = conn.transaction().map_err(|e| db_error("begin delete database connection", e))?;
                 let deleted = tx.execute("DELETE FROM database_connections WHERE connection_id = ?1", [row]);
                 deleted.map_err(|e| db_error("delete database connection", e))?;
-                commit_under(tx, &vault, &epoch, "commit delete database connection")
+                commit_under(tx, &vault, &epoch, "commit delete database connection")?;
+                // What was removed leaves the log too, now or at a later call.
+                let _owed = erase_log(conn);
+                Ok(())
             })
             .await?;
             this.memory.forget_connection(&id);

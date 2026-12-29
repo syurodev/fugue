@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use fugue_platform::errcode::{Code, Error};
-use fugue_storage::db_error;
 use fugue_storage::rusqlite::Connection;
+use fugue_storage::{db_error, erase_log};
 use fugue_vault::{Snapshot, Vault};
 
 use super::model::{invalid, validate_name, Config, MAX_CONFIGS};
@@ -87,6 +87,8 @@ fn remove(conn: &mut Connection, vault: &Vault, epoch: &Snapshot, asked: &Remova
     }
     tx.execute("DELETE FROM ssh_configs WHERE config_id = ?", [&asked.id]).map_err(|e| db_error("delete ssh configuration", e))?;
     vault.with_unlocked(epoch, || tx.commit().map_err(|e| db_error("commit delete ssh configuration", e)))?;
+    // What was removed leaves the log too, now or at a later call.
+    let _owed = erase_log(conn);
     out.deleted = true;
     Ok(Removed { out, secret_ref: body.secret_ref, outdated: dropped })
 }
