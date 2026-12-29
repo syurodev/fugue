@@ -35,12 +35,12 @@ fn data_bytes(mut frames: &[u8]) -> (usize, usize, bool) {
 /// What a Unix socket takes unread on Linux. macOS takes 8 KiB, which holds back the calls before
 /// the server has read them all, so there both ends are given as much as Linux gives.
 #[cfg(target_os = "macos")]
-fn hold_as_linux_does(socket: impl std::os::fd::AsFd) {
+pub(super) fn hold_as_linux_does(socket: impl std::os::fd::AsFd) {
     rustix::net::sockopt::set_socket_send_buffer_size(socket, 212_992).unwrap();
 }
 
 #[cfg(not(target_os = "macos"))]
-fn hold_as_linux_does(_: impl std::os::fd::AsFd) {}
+pub(super) fn hold_as_linux_does(_: impl std::os::fd::AsFd) {}
 
 /// Makes `calls` calls on a connection of its own and reads nothing.
 async fn call_and_ignore(server: &Server, calls: u32) -> UnixStream {

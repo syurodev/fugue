@@ -18,7 +18,7 @@ fn an_answer_that_was_cut_off_says_so_also_while_the_vault_is_locked() {
     let cut_off = ("cut_off".to_owned(), "Cut off".to_owned(), "The session ended before this was finished.".to_owned());
     for kind in [Kind::AssistantMessage, Kind::Reasoning] {
         for locked in [false, true] {
-            assert_eq!(chips(kind, MESSAGE_CUT_OFF, locked), [cut_off.clone()]);
+            assert_eq!(chips(kind, MESSAGE_CUT_OFF, locked), std::slice::from_ref(&cut_off));
         }
         assert_eq!(chips(kind, "", false), []);
     }
