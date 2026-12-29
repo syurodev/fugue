@@ -3,7 +3,6 @@
 
 use serde_json::{json, Value};
 
-use super::callers::answered;
 use super::memory_rpc::{accepted, workspace};
 use super::refusals::{all_are_refused, Refusal};
 use super::*;
