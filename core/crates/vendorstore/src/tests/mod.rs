@@ -1,6 +1,7 @@
 //! The stores, the fixtures and the hooks the tests share.
 
 mod batching;
+mod bench;
 mod claim;
 mod crash;
 mod guards;
