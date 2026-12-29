@@ -47,6 +47,7 @@ mod session_fakes;
 mod session_heavy;
 mod session_limits;
 mod session_memory;
+mod session_memory_refused;
 mod session_reads;
 mod session_tools;
 mod snapshots;
