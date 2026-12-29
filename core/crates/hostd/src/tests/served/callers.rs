@@ -7,6 +7,7 @@ use std::future::Future;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
+use super::whole;
 use super::*;
 
 /// The methods for the desktop app alone, by service, with the words another client is refused
@@ -159,13 +160,8 @@ pub(super) async fn hello(host: &Host, kind: Option<&str>) -> UnixStream {
     if let Some(kind) = kind {
         let message = format!(r#"{{"clientName":"t","supportedApiVersions":["v1"],"clientKind":"{kind}"}}"#);
         send(&mut stream, HELLO, "application/json", "", message.as_bytes()).await;
-        let mut seen = Vec::new();
-        while !seen.windows(9).any(|window| window == b"hostVersi") {
-            let mut chunk = [0; 1024];
-            let read = tokio::time::timeout(DEADLINE, stream.read(&mut chunk)).await.unwrap().unwrap();
-            assert!(read > 0, "the Hello of {kind} was not answered");
-            seen.extend_from_slice(&chunk[..read]);
-        }
+        let answer = whole::answer(&mut stream).await;
+        assert!(answer.contains("hostVersion"), "the Hello of {kind}: {answer}");
     }
     stream
 }
@@ -215,13 +211,9 @@ pub(super) async fn subscribed(host: &Host, kind: Option<&str>, topic: &str) -> 
     let mut stream = hello(host, kind).await;
     let request = envelope(&format!(r#"{{"topic":"{topic}"}}"#));
     send(&mut stream, "fugue.host.v1.HostService/Subscribe", "application/connect+json", "", &request).await;
-    let mut seen = String::new();
     // The first message is the snapshot; a refusal ends the stream with its code.
-    while !seen.contains(r#""snapshot""#) && !seen.contains(r#""code""#) {
-        let mut chunk = [0; 4096];
-        let read = tokio::time::timeout(DEADLINE, stream.read(&mut chunk)).await.unwrap().unwrap();
-        assert!(read > 0, "{kind:?} {topic}: {seen}");
-        seen.push_str(&String::from_utf8_lossy(&chunk[..read]));
-    }
-    refusal_in(&seen)
+    let seen = whole::first_message(&mut stream).await;
+    let refused = refusal_in(&seen);
+    assert!(refused.is_some() || seen.contains(r#""snapshot""#), "{kind:?} {topic}: {seen}");
+    refused
 }

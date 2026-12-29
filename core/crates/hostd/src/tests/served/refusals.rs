@@ -4,7 +4,6 @@
 
 use super::callers::answered;
 use super::*;
-use tokio::io::AsyncReadExt as _;
 use tokio::net::UnixStream;
 
 const APP: &str = "CLIENT_KIND_APP";
@@ -270,33 +269,7 @@ async fn a_hello_that_cannot_be_served_says_why_and_may_be_said_again() {
 /// The answer to a `Hello` on a connection that stays open.
 async fn said(stream: &mut UnixStream, request: &str) -> String {
     super::callers::send(stream, "fugue.host.v1.HostService/Hello", "application/json", "", request.as_bytes()).await;
-    let mut seen = Vec::new();
-    loop {
-        let text = String::from_utf8_lossy(&seen).into_owned();
-        if whole(&text) {
-            return text;
-        }
-        let mut chunk = [0; 4096];
-        let read = tokio::time::timeout(DEADLINE, stream.read(&mut chunk)).await.unwrap().unwrap();
-        assert!(read > 0, "no answer: {text}");
-        seen.extend_from_slice(&chunk[..read]);
-    }
-}
-
-/// Whether `answer` is a head and all of the body it announces.
-fn whole(answer: &str) -> bool {
-    let Some((head, body)) = answer.split_once("\r\n\r\n") else {
-        return false;
-    };
-    let length = head
-        .to_ascii_lowercase()
-        .split("content-length: ")
-        .nth(1)
-        .and_then(|rest| rest.split("\r\n").next().and_then(|length| length.trim().parse::<usize>().ok()));
-    match length {
-        Some(length) => body.len() >= length,
-        None => body.ends_with("0\r\n\r\n"),
-    }
+    super::whole::answer(stream).await
 }
 
 /// The vault over its topic: what a subscriber is told of every change, and what is refused.

@@ -52,6 +52,7 @@ mod shutdown;
 mod ssh_rpc;
 mod transcript_log;
 mod vault_rpc;
+mod whole;
 mod workitems_links;
 mod workitems_rpc;
 pub(super) use workitems_links::plan as store_plan;
