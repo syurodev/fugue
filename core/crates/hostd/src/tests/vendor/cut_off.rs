@@ -88,6 +88,12 @@ async fn what_the_cli_says_by_itself_is_one_vendor_turn_opened_and_ended_once() 
             host.vendor.emit(said);
             host.vendor.crash();
             host.until(&session, of("VendorSessionClosed")).await;
+            // No turn of the host's was running: the notice of the exit is stored all the same.
+            let items = host.transcripts.records().transcript(&session, 0, 100).await.unwrap();
+            let notice = items.iter().find(|item| item.kind == "notice").unwrap();
+            let content = host.transcripts.records().open_payload(&session, &notice.payload_id).await.unwrap();
+            let text = String::from_utf8_lossy(content.reveal()).into_owned();
+            assert!(text.contains("The vendor process exited by itself with exit code 7."), "{text}");
         } else {
             said.records[0].metadata = Some(Metadata::AssistantMessage(AssistantMessageMetadata::default()));
             host.vendor.emit(said);

@@ -79,7 +79,8 @@ async fn a_stored_value_is_in_no_read_of_any_kind_of_item() {
     assert!(!within.rows.is_empty() && !holds(&within, "the value is "), "{within:?}");
     for (before, limit) in [(0, 2), (at, 2)] {
         let paged = pb::TranscriptRowsRequest { before_sequence: before, limit, ..rows_request() };
-        assert!(!holds(&host.service.rows(&paged).await.unwrap(), "the value is "), "{before} {limit}");
+        let page = host.service.rows(&paged).await.unwrap();
+        assert!(!page.items.is_empty() && !holds(&page, "the value is "), "{before} {limit}");
     }
     host.stop().await;
 }

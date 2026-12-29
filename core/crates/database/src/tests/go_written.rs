@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use fugue_platform::clock::SystemClock;
 use fugue_platform::ids::{OsRandom, Sequence};
-use fugue_secretstore::SecretStore;
+use fugue_platform::redact::Secret;
+use fugue_secretstore::{Owner, Scope as SecretScope, SecretStore};
 use fugue_storage::{db_error, Store};
 use fugue_vault::{SqlKeyringStore, Vault};
 
@@ -102,6 +103,7 @@ async fn what_the_go_host_saved_is_read_and_its_password_record_taken_over() {
     let vault =
         Vault::new(SqlKeyringStore::new(Arc::clone(&store)), &Sequence::new("vault"), Arc::new(OsRandom), Arc::new(SystemClock)).unwrap();
     vault.unlock(secret("master-pw")).await.unwrap();
+    let unlocked = vault.clone();
     let secrets = SecretStore::new(Arc::clone(&store), vault.clone(), Arc::new(SystemClock), Arc::new(Sequence::new("rust")));
     let db = Database::new(Parts {
         store: Arc::clone(&store),
@@ -143,6 +145,12 @@ async fn what_the_go_host_saved_is_read_and_its_password_record_taken_over() {
 
     let [first, second] = Slot::Password.secret_names(&open[2].id);
     assert_eq!(records(&store, &open[2].id).await, [first]);
+    // A save that was cut short left a record under the second name too.
+    let left = SecretStore::new(Arc::clone(&store), unlocked, Arc::new(SystemClock), Arc::new(Sequence::new("left")));
+    let global = SecretScope { kind: "global".to_owned(), id: String::new() };
+    let value = Secret::new(b"left-over-password".to_vec());
+    left.put_owned(Owner::Database, global, &second, "", value).await.unwrap();
+    assert_eq!(records(&store, &open[2].id).await.len(), 2);
     let secrets = Secrets { password: secret("rust-db-password"), ..Secrets::default() };
     let saved = db.save(SaveInput { draft: draft_of(&open[2]), secrets, ..SaveInput::default() }).await.unwrap();
     assert_eq!(records(&store, &saved.id).await, [second]);

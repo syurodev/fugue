@@ -184,6 +184,14 @@ async fn a_locked_vault_names_the_connections_and_refuses_the_rest() {
 }
 
 #[tokio::test]
+async fn a_provided_password_is_not_an_empty_one() {
+    let f = Fixture::new().await;
+    let refused = f.db.provide_secret("any", "", crate::Secrets::default()).await.unwrap_err();
+    let words = "database.invalid_connection: a secret must be between 1 and 4096 bytes";
+    assert_eq!((refused.code(), refused.to_string().as_str()), (Code::DatabaseInvalidConnection, words));
+}
+
+#[tokio::test]
 async fn a_scope_holds_at_most_512_connections() {
     let f = Fixture::new().await;
     f.run(

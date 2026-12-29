@@ -154,5 +154,25 @@ async fn a_session_the_go_host_ran_is_listed_and_its_items_and_events_open() {
             assert_eq!(text(fx.vendor.open_payload(&session.id, &event.payload_id).await.unwrap()), APPROVAL);
         }
     }
+
+    // The session goes on: resumed, what this host appends follows what the Go host stored.
+    let last = events.last().unwrap().sequence;
+    let resumed = Event { state: "starting".to_owned(), ..Event::new("VendorSessionStateChanged") };
+    let turn = "01a2c0dd-0000-7000-8000-000000000004";
+    let started = Event { turn_id: turn.to_owned(), ..Event::new("VendorTurnStarted") };
+    let item = Item {
+        id: "rust-said".to_owned(),
+        turn_id: turn.to_owned(),
+        kind: "assistant_message".to_owned(),
+        content: Some(Secret::new(b"{\"Text\":\"added by this host\"}".to_vec())),
+        ..Item::default()
+    };
+    let recorded = Event { item: Some(item), ..Event::new("TranscriptItemRecorded") };
+    let appended = fx.vendor.append_batch(&session.id, last, vec![resumed, started, recorded]).await.unwrap();
+    assert_eq!(appended, last + 3);
+    let all = fx.vendor.transcript(&session.id, 0, 100).await.unwrap();
+    assert_eq!(all.len(), items().len() + 1);
+    let (added, read) = fx.vendor.read_item(&session.id, "rust-said").await.unwrap();
+    assert_eq!((added.turn_id.as_str(), read.map(text).unwrap()), (turn, "{\"Text\":\"added by this host\"}".to_owned()));
     fx.shutdown().await;
 }

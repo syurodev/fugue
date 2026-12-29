@@ -187,7 +187,7 @@ async fn a_test_streams_the_host_key_the_owner_then_trusts_and_the_result() {
     assert_eq!(fingerprint, server.fingerprint());
 
     let other = format!("SHA256:{}", "a".repeat(43));
-    assert_eq!(trust(&other).await, [other.clone()]);
+    assert_eq!(trust(&other).await, std::slice::from_ref(&other));
     let changed = tested(&host, &id).await;
     let failed = &steps(&changed).1["failed"];
     assert_eq!(failed["errorCode"], "ssh.host_key_changed");

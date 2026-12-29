@@ -59,9 +59,35 @@ async fn a_locked_vault_refuses_what_a_vendor_would_get() {
     )
     .await;
     // What names no content is read while locked.
-    for (method, request) in [("ListSessionTree", r#"{"workspaceId":"w"}"#), ("ProbeVendors", "{}")] {
+    for (method, request) in [("ListSessionTree", r#"{"workspaceId":"w"}"#), ("ProbeVendors", "{}"), ("ListSessions", "{}")] {
         assert_eq!(answered(&host, APP, &format!("{VENDORS}{method}"), request).await.0, "ok", "{method}");
     }
+    host.stop().await;
+}
+
+/// What the vendor is and can do, asked of the CLI again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_probe_of_the_vendor_says_what_the_cli_is_and_can_do() {
+    let host = Host::start(Setup { keyring: true, ..Setup::default() }).await;
+    let app = host.app().await;
+    host.unlock(&app).await;
+    let request = r#"{"vendors":["VENDOR_CLAUDE"],"refresh":true}"#;
+    let (code, body) = answered(&host, APP, &format!("{VENDORS}ProbeVendors"), request).await;
+    assert_eq!(code, "ok", "{body}");
+    let json = &body[body.find('{').unwrap()..=body.rfind('}').unwrap()];
+    let probe = serde_json::from_str::<serde_json::Value>(json).unwrap()["probes"][0].clone();
+    let said = |field: &str| probe[field].as_str().unwrap_or_default().to_owned();
+    let found = [said("vendor"), said("version"), said("login"), said("outcome")];
+    assert_eq!(found, ["VENDOR_CLAUDE", "9.9.9", "logged_out", "ok"], "{probe}");
+    let can = &probe["capability"];
+    for flag in ["perRequestApproval", "interrupt", "steer", "resume", "modelList", "effort", "liveModelSwitch", "liveMcpControl"] {
+        assert_eq!(can[flag], true, "{flag}: {probe}");
+    }
+    assert_eq!(can["permissionModes"], serde_json::json!(["default", "acceptEdits", "plan", "auto", "dontAsk"]));
+    assert_eq!(can["permissionModeSwitch"], "PERMISSION_MODE_SWITCH_IMMEDIATE");
+    assert_eq!(can["effortSwitch"], "EFFORT_SWITCH_IMMEDIATE");
+    let auto = serde_json::json!({ "id": "auto", "label": "Auto", "autoApproves": true });
+    assert!(can["permissionModeOptions"].as_array().is_some_and(|options| options.contains(&auto)), "{probe}");
     host.stop().await;
 }
 

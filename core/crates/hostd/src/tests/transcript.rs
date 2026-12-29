@@ -230,7 +230,7 @@ async fn a_locked_vault_gives_metadata_only() {
     assert_eq!(locked.items.len(), open.items.len());
     assert!(!holds(&locked, "the plan") && !holds(&locked, "listing"));
     let page = host.service.page("s", 0, 0).await.unwrap();
-    assert!(page.entries.iter().all(|entry| entry.content_locked));
+    assert!(!page.entries.is_empty() && page.entries.iter().all(|entry| entry.content_locked));
     assert!(!holds(&page, "the plan") && !holds(&page, "listing"));
     let item = host.service.item("s", "said").await.unwrap();
     assert!(!holds(&item, "the plan"));

@@ -16,7 +16,8 @@ async fn a_database_the_go_host_wrote_opens_as_it_is() {
     file.write_all(DATABASE).unwrap();
     drop(file);
     let store = Store::open(dir.path(), &clock(), &ids()).unwrap();
-    assert!(store.incarnation().lock_generation > 1);
+    // The fixture was last started as the third, so this start is the fourth.
+    assert_eq!(store.incarnation().lock_generation, 4);
     let counted = store
         .call(|conn| {
             let count = |table: &str| {
