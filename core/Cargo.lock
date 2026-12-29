@@ -1405,7 +1405,6 @@ dependencies = [
 name = "fugue-vendorstore"
 version = "0.0.0"
 dependencies = [
- "base64 0.22.1",
  "fugue-platform",
  "fugue-storage",
  "fugue-vault",

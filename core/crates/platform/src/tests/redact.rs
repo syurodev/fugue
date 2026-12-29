@@ -1,5 +1,5 @@
-//! The secret wrapper, and the secret key pattern against vectors produced by the Go host
-//! (`internal/platform/redact`, `TestVectorsForTheRustPortAreCurrent`).
+//! The secret wrapper, and the secret key pattern against vectors recorded from the Go host
+//! (`internal/platform/redact`).
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};

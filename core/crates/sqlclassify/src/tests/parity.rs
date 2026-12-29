@@ -1,6 +1,6 @@
-//! Parity with `internal/database/classify` through `testdata/parity.json`, which the Go test
-//! `TestParityVectorsAreCurrent` writes: every string of the Go tests, the shared split table
-//! and seeded random lines, read in both dialects.
+//! Parity with `internal/database/classify` through `testdata/parity.json`, recorded from it:
+//! the strings of its tests, the shared split table and seeded random lines, read in both
+//! dialects.
 
 use serde::Deserialize;
 
@@ -34,7 +34,7 @@ struct Stmt {
     l: bool,
 }
 
-/// What the Go test counts as a secret where the host has its scanner.
+/// What the recording counted as a secret where the host has its scanner.
 fn is_secret(s: &str) -> bool {
     s.contains("AKIAABCDEFGHIJKLMNOP")
 }

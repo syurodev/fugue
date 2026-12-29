@@ -1,4 +1,4 @@
-//! The vectors `internal/snapshot/rust_parity_linux_test.go` writes: the same steps on a work tree
+//! The vectors recorded from `internal/snapshot`: the same steps on a work tree
 //! give the same trees, skips, changes and added lines as the Go host, byte for byte.
 
 use std::path::Path;

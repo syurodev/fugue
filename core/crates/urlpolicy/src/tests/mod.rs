@@ -1,4 +1,4 @@
-//! Parity with `internal/urlpolicy`. The vectors are written by its `rust_parity_test.go`.
+//! Parity with `internal/urlpolicy`, over vectors recorded from it.
 
 mod parity;
 mod safety;

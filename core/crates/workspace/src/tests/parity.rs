@@ -1,4 +1,4 @@
-//! The vectors of the Go package: `internal/workspace/rust_parity_test.go` writes them.
+//! The vectors recorded from the Go package. They are fixed: nothing rewrites them.
 
 use serde::Deserialize;
 

@@ -1,4 +1,4 @@
-//! The vectors `internal/app/rust_turn_parity_test.go` writes: the `turn_diff` item, the masked
+//! The vectors recorded from the Go host: the `turn_diff` item, the masked
 //! secret notice, the turn baselines and the overlap registry.
 
 use std::collections::HashMap;

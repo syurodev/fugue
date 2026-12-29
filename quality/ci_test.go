@@ -308,7 +308,8 @@ func TestEmptyRequiredChecksStillReport(t *testing.T) {
 func TestCoreJobRunsTheRustCoreGates(t *testing.T) {
 	t.Parallel()
 	pr := readWorkflow(t, prWorkflow)
-	body := jobBody(pr, "core")
+	// core:test is the job's last step, whose line the cut of the body does not end.
+	body := jobBody(pr, "core") + "\n"
 	for _, want := range []string{
 		"    needs: changes\n",
 		"    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.core == 'true') }}\n",

@@ -1,5 +1,5 @@
-//! `testdata/parity.json` is what `internal/app` draws and classifies
-//! (`approval_card_rust_parity_test.go` keeps it current).
+//! `testdata/parity.json` is what the Go host drew and classified, recorded before its tests
+//! were removed.
 
 use std::sync::LazyLock;
 

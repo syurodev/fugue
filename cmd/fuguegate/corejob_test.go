@@ -3,100 +3,125 @@ package main
 import (
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
-	"testing/fstest"
 )
 
-// A change under core/ alone runs no Go job, so every Go test that builds a
-// core binary must be picked up by the test-pkg step of the core job.
-func TestCoreJobRunsEveryGoTestOfTheCore(t *testing.T) {
+// The core job tests the workspace of core/ (quality.TestCoreJobRunsTheRustCoreGates
+// holds its command to --workspace), so a crate that is not a member is not tested.
+func TestCoreJobRunsEveryRustCrate(t *testing.T) {
 	t.Parallel()
 	repo := os.DirFS("../..")
-	packages, run := coreJobTestStep(t, repo)
-	files := coreBuildingTests(t, repo)
-	if len(files) == 0 {
-		t.Fatal("no Go test builds a core binary: the check looks in the wrong place")
+	workspace := coreFile(t, repo, "core/Cargo.toml")
+	manifests, err := fs.Glob(repo, "core/crates/*/Cargo.toml")
+	if err != nil || len(manifests) == 0 {
+		t.Fatalf("no crate of core/ found: %v", err)
 	}
-	tests := regexp.MustCompile(`(?m)^func (Test\w+)\(`)
-	for file, source := range files {
-		if dir := "./" + path.Dir(file); !slices.Contains(packages, dir) {
-			t.Errorf("%s: the core job does not test %s", file, dir)
+	members := regexp.MustCompile(`(?ms)^members = \[$(.*?)^\]`).FindStringSubmatch(workspace)
+	if members == nil {
+		t.Fatal("core/Cargo.toml has no members list")
+	}
+	off := regexp.MustCompile(`(?m)^\s*((?:test|autotests|harness)\s*=\s*false|required-features\b.*)`)
+	for _, manifest := range manifests {
+		member := fmt.Sprintf("\n    %q,\n", strings.TrimPrefix(path.Dir(manifest), "core/"))
+		if !strings.Contains(members[1], member) {
+			t.Errorf("%s is not a member of the core workspace", path.Dir(manifest))
 		}
-		for _, test := range tests.FindAllStringSubmatch(source, -1) {
-			if !run.MatchString(test[1]) {
-				t.Errorf("%s: the core job does not run %s", file, test[1])
+		for _, found := range off.FindAllStringSubmatch(coreFile(t, repo, manifest), -1) {
+			// A test binary with a main of its own, which cargo test still runs.
+			ownMain := path.Base(path.Dir(manifest)) == "claude" || path.Base(path.Dir(manifest)) == "snapshot"
+			if !ownMain || !strings.HasPrefix(found[1], "harness") {
+				t.Errorf("%s leaves tests out with %q", manifest, found[1])
 			}
 		}
 	}
 }
 
-// coreJobTestStep is the packages and the -run pattern of the core job's Go tests.
-func coreJobTestStep(t *testing.T, repo fs.FS) ([]string, *regexp.Regexp) {
-	t.Helper()
-	workflow, err := fs.ReadFile(repo, prCI)
+// A file core/ reads outside itself has to select the core job when it changes.
+func TestCoreJobRunsForWhatTheCoreReads(t *testing.T) {
+	t.Parallel()
+	repo := os.DirFS("../..")
+	found := map[string]bool{}
+	err := fs.WalkDir(repo, "core/crates", func(file string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(file, ".rs") {
+			return err
+		}
+		for _, target := range readOutsideCore(file, coreFile(t, repo, file)) {
+			found[target] = true
+			requireCoreInput(t, repo, file, target)
+		}
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	step := regexp.MustCompile(`go tool task test-pkg PKG='([^']+)' RUN='([^']+)'`).FindStringSubmatch(string(workflow))
-	if step == nil {
-		t.Fatalf("%s runs no Go test of the core", prCI)
+	// What core/ is known to read: one that is no longer found shows a form this check does
+	// not see.
+	for _, known := range []string{
+		"desktop-gpui/crates/fugue-hostlink/testdata/effective_config_keys.tsv",
+		"internal/storage/migrations",
+		"internal/storage/migrations/0008_workspaces.sql",
+		"internal/transcript/testdata/format_duration.json",
+		"internal/vault/testdata/keyring-cheap.json",
+		"internal/vendor/testdata/rust_vectors.json",
+		"internal/vendoradapter/claude/testdata",
+		"proto",
+	} {
+		if !found[known] {
+			t.Errorf("the read of %s was not found", known)
+		}
 	}
-	return strings.Fields(step[1]), regexp.MustCompile(step[2])
 }
 
-// buildsCore reports whether source builds a core binary, by either builder.
-func buildsCore(source string) bool {
-	return strings.Contains(source, "testutil."+"BuildCore") || strings.Contains(source, "core"+"Binary(")
-}
-
-// coreBuildingTests maps each Go test file that builds a core binary to its source.
-func coreBuildingTests(t *testing.T, repo fs.FS) map[string]string {
+// requireCoreInput reports a target whose change does not run the core job.
+func requireCoreInput(t *testing.T, repo fs.FS, file, target string) {
 	t.Helper()
-	found := map[string]string{}
-	visit := func(file string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() && entry.Name() == "testdata" {
-			return fs.SkipDir
-		}
-		if entry.IsDir() || !strings.HasSuffix(file, "_test.go") {
-			return nil
-		}
-		source, err := fs.ReadFile(repo, file)
-		if err != nil {
-			return fmt.Errorf("read %s: %w", file, err)
-		}
-		if buildsCore(string(source)) {
-			found[file] = string(source)
-		}
-		return nil
+	info, err := fs.Stat(repo, target)
+	if err != nil {
+		t.Errorf("%s reads %s: %v", file, target, err)
+		return
 	}
-	for _, tree := range []string{"cmd", "internal"} {
-		if err := fs.WalkDir(repo, tree, visit); err != nil {
-			t.Fatal(err)
-		}
+	// A file, or a directory with one in it.
+	input := target
+	if info.IsDir() {
+		input += "/a.proto"
 	}
-	return found
+	if !isCoreInput(input) {
+		t.Errorf("%s reads %s, whose change does not run the core job", file, target)
+	}
 }
 
-func TestCoreBuildingTestsAreFoundAtAnyDepth(t *testing.T) {
-	t.Parallel()
-	call := &fstest.MapFile{Data: []byte("testutil." + "BuildCore(t, dir, pkg)")}
-	found := coreBuildingTests(t, fstest.MapFS{
-		"cmd/a/a_test.go":                 call,
-		"cmd/b/b_test.go":                 {Data: []byte("core" + "Binary(t, name)")},
-		"internal/a/b/c/c_test.go":        call,
-		"internal/a/testdata/d/d_test.go": call,
-		"internal/a/a.go":                 call,
-	})
-	if got := slices.Sorted(maps.Keys(found)); !slices.Equal(got, []string{"cmd/a/a_test.go", "cmd/b/b_test.go", "internal/a/b/c/c_test.go"}) {
-		t.Fatalf("found %v", got)
+// readOutsideCore gives the paths, from the root of the repository, that the Rust file of a
+// crate names outside core/. A path that goes three or more directories up, with a name after them or without one, is resolved from
+// the crate where it is joined to the manifest directory (a build script runs there), and from
+// the file otherwise, as include_str! and include_bytes! resolve it.
+func readOutsideCore(file, source string) []string {
+	up := regexp.MustCompile(`"(\$CARGO_MANIFEST_DIR/|/)?((?:\.\./){2,}\.\.(?:/[\w./-]*)?)"`)
+	crate := strings.Join(strings.Split(file, "/")[:3], "/")
+	var targets []string
+	for line := range strings.Lines(source) {
+		for _, match := range up.FindAllStringSubmatch(line, -1) {
+			from := path.Dir(file)
+			if match[1] != "" || path.Base(file) == "build.rs" ||
+				strings.Contains(line, "CARGO_MANIFEST_DIR") || strings.Contains(line, "manifest_dir") {
+				from = crate
+			}
+			if target := path.Join(from, match[2]); !strings.HasPrefix(target, "core/") {
+				targets = append(targets, target)
+			}
+		}
 	}
+	return targets
+}
+
+func coreFile(t *testing.T, repo fs.FS, file string) string {
+	t.Helper()
+	data, err := fs.ReadFile(repo, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }

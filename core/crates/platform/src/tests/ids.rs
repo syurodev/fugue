@@ -1,5 +1,5 @@
-//! Identifier format against vectors produced by the Go host (`internal/platform/ids`,
-//! `TestVectorsForTheRustPortAreCurrent`), and the generators.
+//! Identifier format against vectors recorded from the Go host (`internal/platform/ids`),
+//! and the generators.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

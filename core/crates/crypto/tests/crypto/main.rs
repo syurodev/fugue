@@ -1,5 +1,5 @@
-//! The port against what `internal/crypto` does (`testdata/parity.json`, written and checked by its
-//! `TestParityVectorsForTheRustPortAreCurrent`), and against its original vectors.
+//! The port against what `internal/crypto` does (`testdata/parity.json`, recorded from it), and
+//! against its original vectors.
 
 #[cfg(test)]
 mod refusals;

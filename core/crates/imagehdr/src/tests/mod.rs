@@ -3,7 +3,7 @@ use serde::Deserialize;
 
 use super::*;
 
-/// Written and checked by `TestVectorsForTheRustImagehdrPortAreCurrent` of `internal/imagehdr`.
+/// Recorded from `internal/imagehdr`.
 const GO: &str = include_str!("../../testdata/vectors.json");
 
 #[derive(Deserialize)]

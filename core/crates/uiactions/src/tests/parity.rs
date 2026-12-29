@@ -1,5 +1,4 @@
-//! `testdata/parity.json` is what `internal/uiactions` makes of names and values
-//! (`rust_parity_test.go` keeps it current).
+//! `testdata/parity.json` is what `internal/uiactions` made of names and values, as recorded.
 
 use serde_json::Value;
 

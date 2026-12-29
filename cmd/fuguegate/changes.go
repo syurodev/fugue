@@ -83,8 +83,7 @@ func goosSuffixes() []string {
 // crate with its own toolchain (ADR 0004), and the frozen Electron client
 // (ADR 0003, FUG-407) is TypeScript no CI job builds any more. The core reaches
 // both only through the Host API. The Rust core (core/) is read by no Go job
-// either: the Go tests that build and drive its binaries also run in the core
-// job of pr.yml. A Go file in any of these trees is still a Go input
+// either. A Go file in any of these trees is still a Go input
 // (isGoInput), so the arch rule that keeps Go out of desktop/ keeps running.
 func noGoTrees() []string {
 	return []string{"desktop-gpui/", "desktop/", "core/"}
@@ -172,9 +171,11 @@ func corePathFilter() []string {
 		"core/**", "!core/**/*.md",
 		"proto/**/*.proto",
 		".cargo/**",
-		// Ported to core/, whose tests also read their migrations and testdata,
-		// and the Go host and tests the core job compares it with (FUG-615), and a list of the GPUI client a core test reads.
-		"cmd/fugue/*.go", "internal/**/*.go", "internal/**/*.sql", "internal/vault/testdata/**", "internal/crypto/testdata/**", "internal/transcript/testdata/**", "internal/vendor/testdata/**", "internal/vendoradapter/claude/testdata/**", "pkg/**/*.go", "go.*", "desktop-gpui/crates/fugue-hostlink/testdata/**",
+		// What core/ reads outside itself: the migrations it embeds, the fixtures its tests
+		// read and a list of the GPUI client. go.* pins the task runner the job starts.
+		"internal/storage/migrations/**", "internal/vault/testdata/**", "internal/transcript/testdata/**",
+		"internal/vendor/testdata/**", "internal/vendoradapter/claude/testdata/**", "go.*",
+		"desktop-gpui/crates/fugue-hostlink/testdata/**",
 		taskfile, prCI,
 	}
 }

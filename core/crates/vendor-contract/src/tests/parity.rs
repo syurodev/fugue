@@ -1,4 +1,4 @@
-//! The Go host's own answers (`rust_parity_test.go`), one case per function and arguments.
+//! The Go host's own answers, as recorded, one case per function and arguments.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;

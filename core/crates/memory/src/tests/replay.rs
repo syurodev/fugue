@@ -163,7 +163,7 @@ const INDEXED: &str =
     "SELECT json_array('words', rowid) FROM workspace_memory_fts_words WHERE workspace_memory_fts_words MATCH '\"the\"*' \
 UNION ALL SELECT json_array('trigram', rowid) FROM workspace_memory_fts_trigram WHERE workspace_memory_fts_trigram MATCH '\"the\"'";
 
-/// Indexes the valid rows again, as the Go test does before it searches: the SQLite of the Go
+/// Indexes the valid rows again, as was done before the Go searches were recorded: the SQLite of the Go
 /// driver keeps deleted rows in the statistics bm25 reads, the one built here does not.
 async fn rebuild_index(h: &Harness) {
     let rebuilt = h.store.call(|conn| {

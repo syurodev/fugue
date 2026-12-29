@@ -1,4 +1,4 @@
-//! The vector file, the Go test stream and small decoders.
+//! The vector file, the random stream of the vectors and small decoders.
 
 use std::sync::Mutex;
 
@@ -87,7 +87,7 @@ pub(crate) fn hex(text: &str) -> Vec<u8> {
     (0..text.len()).step_by(2).map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap()).collect()
 }
 
-/// The key `0x00..0x1f` of the Go tests.
+/// The key `0x00..0x1f` the vectors were made with.
 pub(crate) fn test_key() -> Vec<u8> {
     (0..32).collect()
 }
@@ -99,7 +99,7 @@ pub(crate) fn code<T>(result: Result<T, Error>) -> Code {
     }
 }
 
-/// The random stream of the Go tests, or its first `limit` bytes.
+/// The random stream the vectors were made with, or its first `limit` bytes.
 pub(crate) struct Stream {
     left: Mutex<Vec<u8>>,
 }
