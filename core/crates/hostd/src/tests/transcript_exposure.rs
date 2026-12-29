@@ -68,6 +68,19 @@ async fn a_stored_value_is_in_no_read_of_any_kind_of_item() {
     assert!(!holds(&host.service.page("s", 0, 0).await.unwrap(), STORED));
     let (snapshot, _) = host.service.clone().snapshot_of("s").await;
     assert!(!snapshot.content_locked && !holds(&snapshot, STORED));
+    assert!(holds(&host.service.subagents("s", 0).await.unwrap(), "the value is "));
+    assert!(holds(&host.service.subagent_rows(&inside).await.unwrap(), "the value is "));
+
+    // Locked already, not while the read runs: a run and what it holds say no word either.
+    host.vault.lock();
+    let runs = host.service.subagents("s", 0).await.unwrap();
+    assert!(!runs.runs.is_empty() && !holds(&runs, "the value is "), "{runs:?}");
+    let within = host.service.subagent_rows(&inside).await.unwrap();
+    assert!(!within.rows.is_empty() && !holds(&within, "the value is "), "{within:?}");
+    for (before, limit) in [(0, 2), (at, 2)] {
+        let paged = pb::TranscriptRowsRequest { before_sequence: before, limit, ..rows_request() };
+        assert!(!holds(&host.service.rows(&paged).await.unwrap(), "the value is "), "{before} {limit}");
+    }
     host.stop().await;
 }
 
