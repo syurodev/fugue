@@ -2,9 +2,14 @@
 //! a process that exits by itself (`fail.rs` for a session that cannot go on). The port of
 //! `vendor_session_lifecycle.go`, `vendor_settle.go` and `vendor_exit_notice.go`.
 
+use std::convert::Infallible;
+use std::future::Future;
+use std::sync::Arc;
+
 use fugue_platform::errcode::{Code, Error};
 use fugue_process::{StopProof, StopStatus};
 use fugue_transcript::{Content, Kind, Metadata, NoticeContent, NoticeMetadata};
+use fugue_vault::State as VaultState;
 use fugue_vendor_contract::{transition, CloseReason, Fact, FactKind, SessionState, WaitingReason};
 use fugue_vendorstore::Event;
 
@@ -40,7 +45,33 @@ pub(super) fn tail(text: &str, limit: usize) -> &str {
     text.get(start..).unwrap_or_default().trim()
 }
 
+/// Does `work` with `watch` running beside it.
+pub(super) async fn beside<T>(watch: impl Future<Output = Infallible>, work: impl Future<Output = T>) -> T {
+    tokio::select! {
+        biased;
+        never = watch => match never {},
+        done = work => done,
+    }
+}
+
 impl Actor {
+    /// Stops the vendor's own turn as soon as the vault is seen locked, for the work during which the actor hears
+    /// of nothing.
+    pub(super) fn stop_own_on_lock(&self) -> impl Future<Output = Infallible> + Send + 'static {
+        let (host, live) = (Arc::clone(&self.host), Arc::clone(&self.live));
+        let mut vault = host.vault.observe();
+        async move {
+            loop {
+                if host.vault.snapshot().state != VaultState::Unlocked {
+                    live.stop_own(host.relay.as_ref());
+                }
+                if !vault.changed().await {
+                    std::future::pending::<()>().await;
+                }
+            }
+        }
+    }
+
     pub(super) async fn vault_changed(&mut self) -> Result<(), Fault> {
         if !self.unlocked() && self.fugue_turn().is_none() {
             self.live.stop_own(self.host.relay.as_ref());

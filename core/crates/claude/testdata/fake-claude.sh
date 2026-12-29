@@ -212,7 +212,7 @@ while IFS= read -r line; do
       fi ;;
     # The turn ends, and the CLI begins one of its own, of which only the start of its message is out. A message sent
     # during that one waits.
-    own-turn)
+    own-turn | own-turn-deaf)
       if [ -z "$own" ]; then
         own=1
         init ',"capabilities":["interrupt_receipt_v1","interrupt_cancel_queued_v1"]'
@@ -346,6 +346,10 @@ while IFS= read -r line; do
       [ -z "$behind" ] || lifecycle "$behind" cancelled
       ok '{"still_queued":[]}'
       cut_off "" ;;
+    # The message is cancelled and the CLI's own turn never ends.
+    own-turn-deaf)
+      lifecycle "$behind" cancelled
+      ok '{"still_queued":[]}' ;;
     send-now-stop-first)
       stop=$id
       id=$asked

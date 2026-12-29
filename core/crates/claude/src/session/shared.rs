@@ -141,7 +141,6 @@ impl State {
     pub(super) fn end_turn(&mut self) {
         self.turn.clear();
         self.turn_done.cancel();
-        self.own_done.cancel();
     }
 
     pub(super) fn closed_error(&self) -> Error {

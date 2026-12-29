@@ -95,7 +95,7 @@ impl AnswerGate for Live {
             if gate.asks.turn_of(turn_id).is_none() {
                 return false;
             }
-            gate.interrupted.is_some() || gate.turn.as_deref().is_some_and(stops)
+            gate.interrupted.is_some() || gate.own_stopped.is_some() || gate.turn.as_deref().is_some_and(stops)
         } else {
             stops(turn_id)
         };

@@ -106,6 +106,8 @@ pub struct TurnEnd {
     pub failure: FailureClass,
     pub usage: UsageData,
     pub credential_expires_at: Option<SystemTime>,
+    /// The vendor dropped the message of this turn: it never got it.
+    pub undelivered: bool,
 }
 
 /// One quota window.

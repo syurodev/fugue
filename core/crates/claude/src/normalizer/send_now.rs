@@ -32,6 +32,8 @@ pub(super) struct Mark {
     stop_asked: String,
     /// The turn that goes on for messages the CLI has not started yet.
     going_on: String,
+    /// The turn whose message waited behind a turn of the CLI's own when it was stopped.
+    behind: String,
     /// That stop asked the CLI to cancel its queued messages.
     cancelling: bool,
     /// The steered messages of this turn that the CLI started.
@@ -44,6 +46,8 @@ impl Normalizer {
     pub fn note_stop(&mut self, turn: &str, listed: bool) -> bool {
         self.send_now.stopping.clear();
         turn.clone_into(&mut self.send_now.stop_asked);
+        let waited = !self.vendor_turn.is_empty() && self.turn == turn;
+        self.send_now.behind = if waited { turn.to_owned() } else { String::new() };
         // Behind a turn of the CLI's own a sent message waits too, and a Stop is to take it along.
         self.send_now.cancelling = listed && (self.steer_turns.len() > 0 || !self.vendor_turn.is_empty());
         self.send_now.cancelling
@@ -69,16 +73,19 @@ impl Normalizer {
 
     /// The CLI dropped the message `uuid`, sent while a turn of its own ran: the host's turn of it gets no result.
     pub(super) fn send_dropped(&mut self, uuid: &str) -> Option<TurnEnd> {
-        if self.vendor_turn.is_empty() || !self.send_turns.get_mut(uuid).is_some_and(|turn| *turn == self.turn) {
+        // A Stop may cancel it also after the CLI's own turn ended by itself. A message that was not behind one is
+        // reported cancelled too when its turn is stopped, and the CLI has read it.
+        let waited = !self.vendor_turn.is_empty() || self.send_now.behind == self.turn;
+        if !waited || !self.send_turns.get_mut(uuid).is_some_and(|turn| *turn == self.turn) {
             return None;
         }
         self.send_turns.take(uuid);
         let turn = std::mem::take(&mut self.turn);
         // The CLI's own turn is aborted by the same Stop, and its result follows.
-        if self.stop_asked(&turn) {
+        if self.stop_asked(&turn) && !self.vendor_turn.is_empty() {
             self.send_now.stop_asked.clone_from(&self.vendor_turn);
         }
-        Some(TurnEnd { turn_id: turn, outcome: "interrupted".to_owned(), ..TurnEnd::default() })
+        Some(TurnEnd { turn_id: turn, outcome: "interrupted".to_owned(), undelivered: true, ..TurnEnd::default() })
     }
 
     pub(super) fn note_send_now(&mut self, request_id: &str, payload: Option<&str>) {

@@ -249,12 +249,14 @@ impl Live {
                     (turn, gate.asks.take())
                 }
                 // Not at the vendor yet: the actor does not hand it over, or stops it once it has.
+                // The vendor's own turn may run meanwhile, and the same press stops it too.
                 None if gate.sending => {
                     gate.stop_requested = true;
                     self.cut.notify_waiters();
                     let asks = gate.asks.take();
                     drop(gate);
                     self.end_scopes(asks, relay);
+                    self.stop_own(relay);
                     return Ok(());
                 }
                 None => {

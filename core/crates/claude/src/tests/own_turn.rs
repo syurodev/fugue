@@ -87,8 +87,41 @@ fn a_message_cancelled_behind_an_own_turn_ends_its_turn_and_the_own_one_is_inter
     assert!(n.note_stop("turn-2", true), "the waiting message is to be cancelled");
     let cancelled = feed(&mut n, &json!({"type":"command_lifecycle","command_uuid":"u-2","state":"cancelled"}));
     assert_eq!(outcome(&cancelled), ("turn-2", "interrupted"));
+    assert!(cancelled.turn_end.unwrap().undelivered, "the CLI never read the message");
     assert_eq!(n.own_turn(), own);
     assert_eq!(outcome(&feed(&mut n, &aborted())), (own.as_str(), "interrupted"));
+}
+
+#[test]
+fn a_message_cancelled_after_the_own_turn_ended_by_itself_still_ends_its_turn() {
+    let mut n = ended();
+    feed(&mut n, &starts(FIRST, Value::Null));
+    n.begin_turn("turn-2");
+    n.register_send("turn-2", "u-2");
+    n.note_stop("turn-2", true);
+    // Over before the interrupt was read.
+    feed(&mut n, &result());
+    assert_eq!(n.own_turn(), "");
+    let cancelled = feed(&mut n, &json!({"type":"command_lifecycle","command_uuid":"u-2","state":"cancelled"}));
+    assert_eq!(outcome(&cancelled), ("turn-2", "interrupted"));
+}
+
+/// The clock is paused only once the message is dropped, so the limit passes by itself.
+#[tokio::test]
+async fn a_stop_waits_for_the_own_turn_behind_the_dropped_message_and_ends_the_session_when_it_stays() {
+    let dir = Dir::new();
+    let (session, mut events) = open(&dir, "own-turn-deaf").await;
+    session.send(input("start it")).await.unwrap();
+    until(&mut events, |o| o.own_turn.is_some()).await;
+    let next = session.send(input("and this")).await.unwrap();
+    let dropped = async {
+        until(&mut events, |o| o.turn_end.as_ref().is_some_and(|end| end.turn_id == next.id)).await;
+        tokio::time::pause();
+    };
+    let (stopped, ()) = tokio::join!(session.interrupt(&next), dropped);
+    tokio::time::resume();
+    assert_eq!(stopped.unwrap_err().to_string(), "deadline_exceeded: turn interrupt timed out; session stopped");
+    shut(session, events).await;
 }
 
 #[tokio::test]

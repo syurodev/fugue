@@ -73,6 +73,7 @@ pub(super) async fn run(shared: Arc<Shared>, mut lines: LineReader<OutputPipe>, 
         state.frame_too_large |= too_large;
         state.phase = Phase::Closed;
         state.end_turn();
+        state.own_done.cancel();
         // Dropping the senders ends every wait for an answer.
         state.waiters.clear();
         state.pending.clear();
@@ -208,7 +209,10 @@ fn route(shared: &Arc<Shared>, observation: &Observation, handshake: &mut Handsh
             state.phase = Phase::Ready;
             state.end_turn();
         }
-        state.own_done.cancel();
+        // The end of a dropped message's turn leaves the CLI's own turn running.
+        if lock(&shared.normalizer).own_turn().is_empty() {
+            state.own_done.cancel();
+        }
     }
     drop(state);
     let title = lock(&shared.titler).observe(observation);

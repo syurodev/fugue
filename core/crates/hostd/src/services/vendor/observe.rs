@@ -3,7 +3,7 @@
 
 use fugue_platform::errcode::Code;
 use fugue_platform::redact::Secret;
-use fugue_transcript::{Item, ViewKind};
+use fugue_transcript::{Item, ViewKind, MESSAGE_NOT_DELIVERED};
 use fugue_vendor_contract::{
     sanitize_title, Activity, Asker, FactKind, FailureClass, Init, Observation, Partial, SessionState, SlashCommand, SubagentObservation,
     TurnEnd, Update, DEFAULT_ACCOUNT_ID,
@@ -12,7 +12,9 @@ use fugue_vendorstore::Event;
 
 use super::account::named;
 use super::actor::{Actor, Fault, STATE_CHANGED, TURN_ENDED};
+use super::finish::beside;
 use super::journal::{cut_off, strip};
+use super::lost::moved_message;
 use crate::config::LogLevel;
 use fugue_vendor_contract::WaitingReason;
 
@@ -280,11 +282,10 @@ impl Actor {
         }
         // Before the event: who hears of the turn may ask at once.
         self.live.gate().own = Some(turn.to_owned());
-        self.ensure_vendor_turn(turn).await?;
         // It is the model at work, which a locked vault does not allow: Fugue's turn would not have started either.
-        if !self.unlocked() {
-            self.live.stop_own(self.host.relay.as_ref());
-        }
+        // Stopped before its start snapshot, which may take long.
+        let lock = self.stop_own_on_lock();
+        beside(lock, Box::pin(self.ensure_vendor_turn(turn))).await?;
         self.host.activity.announce(&self.info.id);
         Ok(())
     }
@@ -343,6 +344,9 @@ impl Actor {
             gate.turn = None;
             (turn.clone(), gate.interrupted.take() == Some(turn))
         };
+        if end.undelivered {
+            self.mark_undelivered(&turn).await?;
+        }
         if self.vault_interrupt.as_deref() == Some(turn.as_str()) {
             return self.end_vault_locked(&turn, "interrupted", FactKind::TurnInterrupted, None).await;
         }
@@ -356,6 +360,14 @@ impl Actor {
         self.state = next;
         self.close_turn(&turn);
         self.close_absorbed(outcome, failure).await
+    }
+
+    /// Says on the row of the message sent into `turn` that the vendor never got it.
+    async fn mark_undelivered(&mut self, turn: &str) -> Result<(), Fault> {
+        let Some((_, id)) = self.sent_row.take().filter(|(sent_into, _)| sent_into == turn) else { return Ok(()) };
+        let records = self.host.transcripts.records();
+        let stored = records.stored_item(&self.info.id, &id).await.map_err(|err| Fault::write("read_message", "", &err))?;
+        self.append(moved_message(stored, turn.to_owned(), MESSAGE_NOT_DELIVERED)).await
     }
 
     pub(super) fn close_turn(&mut self, turn: &str) {

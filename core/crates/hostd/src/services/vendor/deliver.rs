@@ -14,6 +14,7 @@ use tokio::time::Instant;
 use super::actor::{Actor, Fault};
 use super::command::{hex, sha256};
 use super::failure::{claimed_unknown, command_conflict, public, safe, state_refused, unrecorded, Failed};
+use super::finish::beside;
 use super::live::Live;
 use super::sent::Sent;
 use crate::config::LogLevel;
@@ -90,7 +91,9 @@ impl Actor {
             let mut gate = self.live.gate();
             (gate.sending, gate.stop_requested) = (true, false);
         }
-        let outcome = self.start_turn(input, sent, claim).await;
+        // The actor hears of a lock only after this: a turn of the vendor's own is stopped at once.
+        let lock = self.stop_own_on_lock();
+        let outcome = beside(lock, Box::pin(self.start_turn(input, sent, claim))).await;
         {
             let mut gate = self.live.gate();
             (gate.sending, gate.stop_requested) = (false, false);
@@ -153,6 +156,7 @@ impl Actor {
     pub(super) async fn record_message(&mut self, turn: &str, origin: &str, sent: Sent) -> Result<bool, Fault> {
         let content = self.keep(sent).await;
         let Some(item) = self.user_message(turn, origin, content, "") else { return Ok(false) };
+        self.sent_row = Some((turn.to_owned(), item.id.clone()));
         self.record(item).await.map_err(Fault::handed)?;
         Ok(true)
     }

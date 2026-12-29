@@ -101,6 +101,8 @@ pub(super) struct Actor {
     /// The title last written and one that waits for an unlocked vault; memory only.
     pub(super) title: String,
     pub(super) pending_title: String,
+    /// The turn and the row of the message sent last, which the vendor may still drop.
+    pub(super) sent_row: Option<(String, String)>,
     /// The turn a vault lock asked the vendor to stop.
     pub(super) vault_interrupt: Option<String>,
     /// The vault revision the session was last told about.
@@ -141,6 +143,7 @@ impl Actor {
             title: String::new(),
             pending_title: String::new(),
             vault_interrupt: None,
+            sent_row: None,
             vault_seen: None,
             activity: Activity::default(),
             sign_in_refused: false,
