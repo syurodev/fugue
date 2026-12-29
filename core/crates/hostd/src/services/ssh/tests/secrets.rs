@@ -131,3 +131,37 @@ async fn a_locked_vault_refuses_every_change_and_withholds_details() {
     refused(fx.ssh.duplicate(id(), String::new(), String::new()).await, Code::FailedPrecondition, locked);
     assert_eq!(fx.records().await.len(), 1);
 }
+
+/// Whether the database file or its log holds any piece of the ciphertext of `old`. The header of
+/// the envelope before it is the same in every record.
+fn left_in(fx: &Fixture, old: &[u8]) -> bool {
+    let data = fx.dir.join("data");
+    let files = ["", "-wal"].map(|side| fs::read(data.join(format!("{}{side}", fugue_storage::DB_FILE_NAME))).unwrap_or_default());
+    let field = br#""ciphertext":""#;
+    let start = old.windows(field.len()).position(|at| at == field).unwrap() + field.len();
+    let held = |bytes: &Vec<u8>, piece: &[u8]| bytes.windows(piece.len()).any(|at| at == piece);
+    files.iter().any(|bytes| old[start..].chunks_exact(32).any(|piece| held(bytes, piece)))
+}
+
+async fn sealed_body(fx: &Fixture) -> Vec<u8> {
+    let read = fx.store.call(|conn| {
+        let row = conn.query_row("SELECT sealed_body FROM ssh_configs", [], |row| row.get::<_, Vec<u8>>(0));
+        row.map_err(|e| db_error("read the row", e))
+    });
+    read.await.unwrap()
+}
+
+#[tokio::test]
+async fn a_replaced_or_removed_configuration_is_in_no_file_of_the_database() {
+    let fx = Fixture::new().await;
+    // It keeps no secret, so that no removal of one empties the log for it.
+    let long = Draft { host: format!("{}test", "long-host.".repeat(20)), save_mode: Some(SaveMode::Never), ..draft("db") };
+    let saved = fx.save(long).await.unwrap();
+    let old = sealed_body(&fx).await;
+    let replaced = fx.save(Draft { host: "b.test".to_owned(), ..edit(&saved) }).await.unwrap();
+    assert!(!left_in(&fx, &old), "replaced");
+
+    let old = sealed_body(&fx).await;
+    fx.ssh.delete(replaced.id, String::new(), true).await.unwrap();
+    assert!(!left_in(&fx, &old), "removed");
+}

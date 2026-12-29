@@ -63,9 +63,16 @@ fn live_text(id: &str, text: &str) -> Observation {
     Observation { partial: Some(partial), ..Default::default() }
 }
 
+/// The log does not start over while the test counts its commits.
+async fn keep_the_log(host: &Host) {
+    let kept = host.data.store.call(|conn| conn.execute_batch("PRAGMA wal_autocheckpoint=0").map_err(|err| db_error("keep the log", err)));
+    kept.await.unwrap();
+}
+
 /// A session with `turn-1` running, and the sequence its journal is at.
 pub(super) async fn running() -> (Host, String, i64) {
     let host = Host::start().await;
+    keep_the_log(&host).await;
     let session = host.session().await;
     host.send("send-1", &session, "hello").await.unwrap();
     let at = last(&host, &session).await;
@@ -297,6 +304,7 @@ async fn a_request_and_a_turn_end_follow_what_was_said_before_them() {
     let asked = Arc::default();
     let relay = Counting { database: data.dir.join("data").join(fugue_storage::DB_FILE_NAME), seen: Arc::clone(&asked) };
     let host = Host::build(data, Arc::default(), Parts { relay: Some(Arc::new(relay)), ..Parts::default() }).await;
+    keep_the_log(&host).await;
     let session = host.session().await;
     host.send("send-1", &session, "hello").await.unwrap();
     let at = last(&host, &session).await;

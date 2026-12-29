@@ -4,6 +4,7 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use fugue_platform::errcode::Code;
 use fugue_platform::ids::Sequence;
@@ -92,6 +93,22 @@ async fn a_stop_leaves_the_database_alone_in_the_directory() {
     }
 }
 
+/// SQLite removes the log only as the last connection closes, so the stop empties it itself.
+#[tokio::test]
+async fn a_stop_empties_the_log_another_program_keeps() {
+    let dir = TempDir::new();
+    let store = Store::open(dir.path(), &clock(), &Sequence::new("rust")).unwrap();
+    store.call(|_| Ok(())).await.unwrap();
+    let other = other_program(dir.path());
+    other.query_row("SELECT count(*) FROM vault_meta", [], |_| Ok(())).unwrap();
+    store.call(|conn| conn.execute("INSERT INTO vault_meta VALUES ('a', x'00')", []).map_err(|e| db_error("insert", e))).await.unwrap();
+    assert!(fs::metadata(beside(dir.path(), "-wal")).unwrap().len() > 0);
+
+    store.close(LONG).await.unwrap();
+
+    assert_eq!(fs::metadata(beside(dir.path(), "-wal")).unwrap().len(), 0);
+}
+
 #[tokio::test]
 async fn a_start_takes_in_the_log_a_killed_host_left_and_empties_it() {
     let ids = Sequence::new("rust");
@@ -122,10 +139,14 @@ async fn what_is_removed_leaves_the_log_once_no_other_program_reads() {
 
     let not_done = store
         .call(|conn| {
-            // Without waiting for the reader.
-            conn.execute_batch("PRAGMA busy_timeout=0; PRAGMA secure_delete=ON; DELETE FROM vault_meta WHERE id = 'secret'")
-                .map_err(|e| db_error("delete", e))?;
-            erase_log(conn)
+            conn.execute_batch("DELETE FROM vault_meta WHERE id = 'secret'").map_err(|e| db_error("delete", e))?;
+            // The wait for the reader is brief, and there is none while the log is already owed.
+            let started = Instant::now();
+            let first = erase_log(conn);
+            let again = erase_log(conn);
+            assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+            assert!(again.is_err());
+            first
         })
         .await
         .unwrap_err();
@@ -133,6 +154,11 @@ async fn what_is_removed_leaves_the_log_once_no_other_program_reads() {
     assert!(holds_marker(dir.path()));
 
     drop(reader);
+    // Not tried again at once.
+    store.call(|_| Ok(())).await.unwrap();
+    store.call(|_| Ok(())).await.unwrap();
+    assert!(holds_marker(dir.path()));
+    std::thread::sleep(db::RETRY_EVERY);
     // Tried again after this call, and seen by the next one.
     store.call(|_| Ok(())).await.unwrap();
     store.call(|_| Ok(())).await.unwrap();

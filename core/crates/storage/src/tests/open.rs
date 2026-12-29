@@ -92,6 +92,7 @@ fn any_other_durability_setting_fails_closed() {
         ("PRAGMA synchronous=NORMAL", "PRAGMA synchronous=FULL"),
         ("PRAGMA foreign_keys=OFF", "PRAGMA foreign_keys=ON"),
         ("PRAGMA busy_timeout=1", "PRAGMA busy_timeout=5000"),
+        ("PRAGMA secure_delete=OFF", "PRAGMA secure_delete=ON"),
     ] {
         let conn = db::open(lock.dir(), |_| Ok(())).unwrap();
         conn.execute_batch(pragma).unwrap();

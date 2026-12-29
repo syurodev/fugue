@@ -1,4 +1,5 @@
 use fugue_platform::errcode::Code;
+use fugue_storage::db_error;
 
 use super::{refused, start, value, Fixture};
 use crate::{ChangesError, Owner, Scope};
@@ -171,4 +172,36 @@ async fn a_delete_does_not_commit_in_a_later_unlock() {
     release.send(()).unwrap();
     assert_eq!(refused(delete.await), (Code::FailedPrecondition, "vault is locked".to_owned()));
     assert_eq!(f.secrets.list(None).await.unwrap().len(), 1);
+}
+
+/// Whether the database file or its log holds any piece of the ciphertext of `old`. The header of
+/// the envelope before it is the same in every record.
+fn left_in(dir: &std::path::Path, old: &[u8]) -> bool {
+    let files = ["", "-wal"].map(|side| std::fs::read(dir.join(format!("{}{side}", fugue_storage::DB_FILE_NAME))).unwrap_or_default());
+    let field = br#""ciphertext":""#;
+    let start = old.windows(field.len()).position(|at| at == field).unwrap() + field.len();
+    let held = |bytes: &Vec<u8>, piece: &[u8]| bytes.windows(piece.len()).any(|at| at == piece);
+    files.iter().any(|bytes| old[start..].chunks_exact(32).any(|piece| held(bytes, piece)))
+}
+
+async fn sealed(f: &Fixture) -> Vec<u8> {
+    let read = f.store.call(|conn| {
+        let row = conn.query_row("SELECT sealed_value FROM secret_records", [], |row| row.get::<_, Vec<u8>>(0));
+        row.map_err(|e| db_error("read the sealed value", e))
+    });
+    read.await.unwrap()
+}
+
+#[tokio::test]
+async fn a_replaced_or_removed_secret_is_in_no_file_of_the_database() {
+    let f = Fixture::unlocked().await;
+    let id = f.put("api", &"long-old-value-".repeat(40)).await;
+    let old = sealed(&f).await;
+    f.put("api", "short").await;
+    assert!(!left_in(&f.dir, &old), "replaced");
+
+    f.put("api", &"long-new-value-".repeat(40)).await;
+    let old = sealed(&f).await;
+    f.secrets.delete(&id).await.unwrap();
+    assert!(!left_in(&f.dir, &old), "removed");
 }

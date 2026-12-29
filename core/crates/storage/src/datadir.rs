@@ -86,7 +86,12 @@ impl DataDir {
         }
         let path = self.path.join(name);
         let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-        let fd = openat(&self.fd, name, flags, Mode::empty()).map_err(|err| io_error("open", &path, err))?;
+        let fd = match openat(&self.fd, name, flags, Mode::empty()) {
+            Ok(fd) => fd,
+            // Gone since it was looked at: another program that closed the database removed it.
+            Err(Errno::NOENT) => return Ok(()),
+            Err(err) => return Err(io_error("open", &path, err)),
+        };
         let stat = fstat(&fd).map_err(|err| io_error("stat", &path, err))?;
         self.check_file(name, &stat)?;
         fchmod(&fd, Mode::from_raw_mode(FILE_MODE as _)).map_err(|err| io_error("restrict the permissions of", &path, err))

@@ -20,16 +20,21 @@ storage-security §2.
 - Where the log cannot be had (another program holds the database, or the file system lacks the
   shared memory) the host stays on `DELETE` with `FULL` and tries again at the next start.
   Refusing would stop the app where it works today and gain nothing in durability.
-- `-wal` and `-shm` are checked as `-journal` is and made `0600` before SQLite takes them up.
+- `-wal` and `-shm` are checked as `-journal` is and also made `0600` before SQLite takes them up.
+- `secure_delete=ON` on the one connection, so that what is removed or replaced is zeroed in the
+  pages of the database and no removal has to remember it. An append frees next to nothing: a
+  scratch replay measured the same bytes a commit and about 3 % more commit time.
 - A change that removes or overwrites what must not be found again calls `erase_log` after its
-  commit, which empties the log or reports that it is not done. The storage thread tries again after
-  each later call, at the stop and at the start.
+  commit, which empties the log or reports that it is not done. It holds the storage thread only
+  briefly for another program's read, and not at all while the log is already owed; the storage
+  thread tries again after a later call, at most every few seconds, at the stop and at the start.
 
 ## Consequences
 
 Whoever copies `fugue.db` while a host runs, or after one was killed, needs the `-wal` too. A
 program that keeps a read transaction open lets the log grow until it ends, and holds off the
-removal of what a purge removed. A host that knows only the rollback journal opens the data: its own
+removal of what a purge removed. What an earlier version removed or replaced outside a purge may
+still lie in free pages of the database; it is not rewritten (`VACUUM`) for that. A host that knows only the rollback journal opens the data: its own
 setting folds the log in.
 
 ## Alternatives considered

@@ -12,8 +12,6 @@ const MAX_SESSION_ID_BYTES: usize = 128;
 
 fn remove(conn: &mut Connection, context: &Context, session: &str, committing: &mut bool) -> Result<(), Error> {
     let failed = sql("purge the session");
-    // Freed pages are overwritten; like the Go host, the connection keeps the setting.
-    conn.execute_batch("PRAGMA secure_delete=ON").map_err(&failed)?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(&failed)?;
     let now = context.now();
     tx.execute("INSERT INTO vendor_purges(session_id,requested_at) VALUES (?,?) ON CONFLICT DO NOTHING", [session, &now])

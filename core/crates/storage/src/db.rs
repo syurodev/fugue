@@ -1,9 +1,10 @@
 //! Opening `fugue.db` with the durability settings, verified: a write-ahead log and
 //! `synchronous=FULL`, so that a commit that returned is on the disk. Where no write-ahead log can
 //! be had, the rollback journal and `synchronous=FULL`, which is as durable and writes more.
+//! `secure_delete=ON` on either: what is removed or replaced is zeroed in the database's pages.
 
 use std::cell::Cell;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fugue_platform::errcode::{Code, Error};
 use rusqlite::limits::Limit;
@@ -16,6 +17,11 @@ use crate::DB_FILE_NAME;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// `PRAGMA synchronous` of `FULL`.
 const SYNCHRONOUS_FULL: i64 = 2;
+/// How long an [`erase_log`] waits for another program's read: the storage thread is held meanwhile,
+/// and one change may call it several times.
+const ERASE_WAIT: Duration = Duration::from_millis(200);
+/// How often at most a log that is owed is tried again between calls.
+pub(crate) const RETRY_EVERY: Duration = Duration::from_secs(3);
 /// How long a stop waits for another program's read before it leaves the log: well inside what the
 /// host gives its store to close.
 const STOP_WAIT: Duration = Duration::from_secs(1);
@@ -25,8 +31,8 @@ const CHECKPOINT_PAGES: u32 = 1000;
 const LOG_SIZE_LIMIT: u32 = 16 << 20;
 
 thread_local! {
-    /// The storage thread could not empty the log when it had to, and tries again.
-    static LOG_OWED: Cell<bool> = const { Cell::new(false) };
+    /// When the storage thread last failed to empty the log, while it still has to.
+    static LOG_OWED: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
 /// Opens the database of `dir`, which the caller has locked. `before_write` sees it before
@@ -71,7 +77,10 @@ pub fn scratch() -> Result<Connection, Error> {
 fn configure(conn: &Connection) -> Result<(), Error> {
     let failed = |err| db_error("configure the database", err);
     conn.busy_timeout(BUSY_TIMEOUT).map_err(|err| db_error("set the busy timeout", err))?;
-    conn.execute_batch("PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;").map_err(failed)?;
+    // Not only where something secret is removed: it is one connection, so no removal can be
+    // forgotten, and an append frees next to nothing to overwrite.
+    let settings = "PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;";
+    conn.execute_batch(settings).map_err(failed)?;
     if write_ahead(conn).unwrap_or(false) {
         let bounds = format!("PRAGMA wal_autocheckpoint={CHECKPOINT_PAGES}; PRAGMA journal_size_limit={LOG_SIZE_LIMIT};");
         return conn.execute_batch(&bounds).map_err(failed);
@@ -110,18 +119,27 @@ fn empty_log(conn: &Connection) -> bool {
 /// must not be found again, such as a wrapped key or a sealed secret.
 ///
 /// `unavailable` while another program reads the database: the change stands, the removal is not
-/// done, and the storage thread tries again after each later call, at the stop and at the next
-/// start.
+/// done, and the storage thread tries again after a later call, at the stop and at the next
+/// start. It waits for that read only briefly, and not at all while the log is already owed.
 pub fn erase_log(conn: &Connection) -> Result<(), Error> {
-    let done = empty_log(conn);
-    LOG_OWED.set(!done);
-    match done {
+    let wait = if LOG_OWED.get().is_some() { Duration::ZERO } else { ERASE_WAIT };
+    match try_empty(conn, wait) {
         true => Ok(()),
         false => Err(Error::new(Code::Unavailable, "what was removed is still in the database's log")),
     }
 }
 
-/// Empties the log before the connection closes; SQLite then removes it.
+/// [`empty_log`] with a wait of its own, noting whether the log is still owed.
+fn try_empty(conn: &Connection, wait: Duration) -> bool {
+    let done = conn.busy_timeout(wait).is_ok() && empty_log(conn);
+    // It was set on this connection before.
+    let _ = conn.busy_timeout(BUSY_TIMEOUT);
+    LOG_OWED.set((!done).then(Instant::now));
+    done
+}
+
+/// Empties the log before the connection closes; SQLite then removes it, unless another program
+/// has the database open.
 pub(crate) fn empty_at_stop(conn: &Connection) {
     if conn.busy_timeout(STOP_WAIT).is_ok() {
         // What is left is taken up by the next start.
@@ -129,12 +147,11 @@ pub(crate) fn empty_at_stop(conn: &Connection) {
     }
 }
 
-/// Tries an [`erase_log`] that is owed again, without waiting for readers.
+/// Tries an [`erase_log`] that is owed again, without waiting for readers and not more often than
+/// every [`RETRY_EVERY`].
 pub(crate) fn retry_erase(conn: &Connection) {
-    if LOG_OWED.get() && conn.busy_timeout(Duration::ZERO).is_ok() {
-        LOG_OWED.set(!empty_log(conn));
-        // It was set on this connection before.
-        let _ = conn.busy_timeout(BUSY_TIMEOUT);
+    if LOG_OWED.get().is_some_and(|tried| tried.elapsed() >= RETRY_EVERY) {
+        try_empty(conn, Duration::ZERO);
     }
 }
 
@@ -144,6 +161,7 @@ pub(crate) fn verify(conn: &Connection) -> Result<(), Error> {
     let synchronous: i64 = read(conn, "PRAGMA synchronous")?;
     let foreign_keys: i64 = read(conn, "PRAGMA foreign_keys")?;
     let busy_timeout: i64 = read(conn, "PRAGMA busy_timeout")?;
+    let secure_delete: i64 = read(conn, "PRAGMA secure_delete")?;
     let wrong = if !["wal", "delete"].iter().any(|mode| journal.eq_ignore_ascii_case(mode)) {
         "journal_mode must be WAL or DELETE"
     } else if synchronous != SYNCHRONOUS_FULL {
@@ -152,6 +170,8 @@ pub(crate) fn verify(conn: &Connection) -> Result<(), Error> {
         "foreign_keys must be ON"
     } else if u128::try_from(busy_timeout).ok() != Some(BUSY_TIMEOUT.as_millis()) {
         "busy_timeout must be 5000"
+    } else if secure_delete != 1 {
+        "secure_delete must be ON"
     } else {
         return Ok(());
     };

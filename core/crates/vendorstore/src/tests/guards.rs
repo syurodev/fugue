@@ -224,8 +224,6 @@ async fn a_purge_under_a_reader_is_not_done_until_the_log_is_empty() {
         .await
         .unwrap();
     let present = || on_disk(dir.path()).windows(wrapped.len()).any(|window| window == wrapped);
-    // Without waiting for the reader.
-    assert!(fixture.execute("PRAGMA busy_timeout=0").await);
     let reader = Connection::open(dir.path().join(fugue_storage::DB_FILE_NAME)).unwrap();
     reader.execute_batch("BEGIN; SELECT count(*) FROM sqlite_schema").unwrap();
 
