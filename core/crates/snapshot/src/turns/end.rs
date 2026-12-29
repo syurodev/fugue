@@ -1,11 +1,11 @@
 //! The end of a turn: the second snapshot, the difference, the secret scan of what was added and
 //! the baselines of the changed files; then the pair is released.
 
-use std::collections::HashSet;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use fugue_transcript::{NoticeContent, NoticeMetadata, TurnDiffContent, TurnDiffMetadata};
 use futures::future::join_all;
@@ -13,14 +13,13 @@ use tokio::time::{timeout_at, Instant};
 
 use super::baselines::{records, FILES_PER_TURN};
 use super::item::{shared_fairly, shares, turn_diff_item, unavailable};
+use super::left::{honest, Uncovered};
 use super::scan::Collector;
 use super::{candidates, How, Overlaps, Pin, Root, Started, Turns, BASELINE_FILE_CAP};
-use crate::added::AddedScan;
+use crate::added::{AddedScan, MAX_LINE};
 use crate::diff::{Change, ChangeKind};
 use crate::error::{self, Result};
-use crate::exclude::denied_unless_open;
-use crate::limits::{Skip, SkipReason};
-use crate::repo::{Captured, Context, Repo, Slot};
+use crate::repo::{Context, Repo, Slot};
 use crate::text::go_lossy;
 use tokio::sync::Semaphore;
 
@@ -32,12 +31,14 @@ pub struct TurnEnd {
     pub notice: Option<(NoticeMetadata, NoticeContent)>,
     /// The secret scan did not cover everything the turn added: no hit does not mean there is none.
     pub scan_incomplete: bool,
+    /// What was not covered and what was left out untouched, by reason, for the host to log.
+    pub left: Uncovered,
 }
 
 impl TurnEnd {
     /// What a turn records when nothing of it could be read, or none was taken.
     pub fn unavailable() -> Self {
-        Self { metadata: unavailable(), content: None, notice: None, scan_incomplete: true }
+        Self { metadata: unavailable(), content: None, notice: None, scan_incomplete: true, left: Uncovered::default() }
     }
 }
 
@@ -48,7 +49,7 @@ struct Ended {
     before: String,
     after: String,
     changes: Vec<Change>,
-    skipped: usize,
+    left: Uncovered,
     /// How often a rule had come to cover a recorded file when the end was taken.
     drops: u64,
 }
@@ -63,62 +64,17 @@ fn prefixed(label: &str, path: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The names a snapshot could not hold, for the reasons given.
-fn unrecorded<'a>(skips: &'a [Skip], reasons: &'a [SkipReason]) -> impl Iterator<Item = &'a [u8]> {
-    skips.iter().filter(move |skip| reasons.contains(&skip.reason)).map(|skip| skip.path.as_slice())
-}
-
-fn is_ignore_file(path: &[u8]) -> bool {
-    path.split(|b| *b == b'/').next_back() == Some(b".gitignore")
-}
-
-/// The directory that holds `path`, empty for one at the top.
-fn parent(path: &[u8]) -> &[u8] {
-    &path[..path.iter().rposition(|b| *b == b'/').unwrap_or_default()]
-}
-
-/// The changes the turn made, and how much was left out. A file one snapshot could not hold, or did
-/// not look for, was not deleted or created by the turn: its one-sided change is dropped and
-/// counted. When what is
-/// recorded changed for another reason than the files (a rule, a repository that came or went)
-/// the result is counted short.
-fn honest(changes: Vec<Change>, start: &Captured, end: &Captured) -> (Vec<Change>, usize) {
-    let missed = [SkipReason::TooLarge, SkipReason::Unreadable, SkipReason::Refused, SkipReason::NestedRepo];
-    let before: HashSet<&[u8]> = unrecorded(&start.skipped, &missed).chain(start.nested.iter().map(Vec::as_slice)).collect();
-    // The path itself or a directory above it: as long as the path, not as the list.
-    let was_missed =
-        |path: &[u8]| before.contains(path) || path.iter().enumerate().any(|(at, b)| *b == b'/' && before.contains(&path[..at]));
-    let hidden = [SkipReason::TooLarge, SkipReason::Ignored, SkipReason::Excluded];
-    let after: HashSet<&[u8]> = unrecorded(&end.skipped, &hidden).collect();
-    let rules_changed = start.rules != end.rules || changes.iter().any(|change| is_ignore_file(&change.path));
-    // A linked working tree that appears during the turn counts too: the agent may work there.
-    let known: HashSet<&Vec<u8>> = start.nested.iter().collect();
-    let appeared = end.nested.iter().filter(|dir| !known.contains(dir)).count();
-    let mut skipped = end.skipped.len() + appeared + usize::from(start.incomplete || end.incomplete) + usize::from(rules_changed);
-    let kept = changes
-        .into_iter()
-        .filter(|change| match change.kind {
-            ChangeKind::Deleted => !after.contains(change.path.as_slice()),
-            // Also one under a denied name that the start did not look into.
-            ChangeKind::Added if was_missed(&change.path) || denied_unless_open(parent(&change.path), &start.open) => {
-                skipped += 1;
-                false
-            }
-            ChangeKind::Added | ChangeKind::Modified => true,
-        })
-        .collect();
-    (kept, skipped)
-}
-
 impl Turns {
     async fn end_root(&self, context: &Context, id: &str, started: &Started, deadline: Instant, own: &Semaphore) -> Result<Ended> {
         let repo = Arc::clone(&started.repo);
         let end = self.capture_one(context, &repo, id, Slot::After, &started.below, How::Turn(deadline), own).await?;
         let lease = repo.lock().await?;
         let changes = repo.diff(context, &lease, &started.start.tree, &end.tree).await?;
-        let (changes, skipped) = honest(changes, &started.start, &end);
+        // A clock that went back cannot say which file times came before the start.
+        let taken: Option<SystemTime> = (self.clock.now() >= started.taken).then_some(started.taken);
+        let (changes, left) = honest(changes, &started.start, &end, taken);
         let (label, before) = (started.label.clone(), started.start.tree.clone());
-        Ok(Ended { label, repo, before, after: end.tree, changes, skipped, drops: end.drops })
+        Ok(Ended { label, repo, before, after: end.tree, changes, left, drops: end.drops })
     }
 }
 
@@ -174,41 +130,51 @@ impl Turns {
         // Made before they are joined: a closure inside would not be `Send` for every lifetime.
         let jobs: Vec<_> =
             pin.roots.iter().map(|started| timeout_at(deadline, self.end_root(context, id, started, deadline, own))).collect();
-        let mut missing = pin.missing.len();
+        let mut left = Uncovered { directories_missed_at_start: pin.missing.len(), ..Uncovered::default() };
         let mut roots = Vec::with_capacity(pin.roots.len());
         for root in join_all(jobs).await {
             match root {
                 Ok(Ok(root)) => roots.push(root),
-                _ => missing += 1,
+                _ => left.directories_missed_at_end += 1,
             }
         }
         if roots.is_empty() {
             return TurnEnd::unavailable();
         }
-        let skipped = missing + roots.iter().map(|root| root.skipped).sum::<usize>();
+        roots.iter().for_each(|root| left.add(&root.left));
+        let skipped = left.counted();
         let groups = roots
             .iter()
             .map(|root| root.changes.iter().map(|change| Change { path: prefixed(&root.label, &change.path), ..change.clone() }).collect())
             .collect();
         let (metadata, content) = turn_diff_item(&shared_fairly(groups), skipped);
-        let (notice, finished) = self.scan(context, &roots, deadline).await;
+        let (notice, finished) = self.scan(context, &roots, deadline, &mut left).await;
         self.keep_baselines(context, session, turn, &roots, deadline).await;
-        TurnEnd { metadata, content, notice, scan_incomplete: !finished || skipped > 0 }
+        TurnEnd { metadata, content, notice, scan_incomplete: !finished || skipped > 0, left }
     }
 
     /// The secret scan of the added lines, with one byte budget for all directories. Says whether
-    /// it covered them all.
-    async fn scan(&self, context: &Context, roots: &[Ended], deadline: Instant) -> (Option<(NoticeMetadata, NoticeContent)>, bool) {
+    /// it covered them all, and notes in `left` why not.
+    async fn scan(
+        &self,
+        context: &Context,
+        roots: &[Ended],
+        deadline: Instant,
+        left: &mut Uncovered,
+    ) -> (Option<(NoticeMetadata, NoticeContent)>, bool) {
         if !roots.iter().any(|root| root.changes.iter().any(|change| change.added != 0)) {
             return (None, true);
         }
         let limits = self.store.limits();
         let mut collector = Collector::default();
         let mut scan = AddedScan::default();
+        let mut cut = false;
         let work = async {
             for root in roots.iter().filter(|root| root.changes.iter().any(|change| change.added != 0)) {
                 let lease = root.repo.lock().await?;
                 let mut visit = |line: crate::added::AddedLine<'_>| {
+                    // Only a cut line fills the buffer: its `+` is the one byte not handed over.
+                    cut |= line.text.len() >= MAX_LINE - 1;
                     let path = go_lossy(&prefixed(&root.label, line.path));
                     collector.visit(&path, &line);
                 };
@@ -219,7 +185,14 @@ impl Turns {
             }
             Ok::<(), error::Error>(())
         };
-        let finished = matches!(timeout_at(deadline, work).await, Ok(Ok(())));
+        let ran = timeout_at(deadline, work).await;
+        left.scan_time_cap = ran.is_err();
+        left.scan_failed = matches!(ran, Ok(Err(_)));
+        let finished = matches!(ran, Ok(Ok(())));
+        left.scan_long_line = cut;
+        // With a cut line too, the budget is not told apart.
+        left.scan_byte_budget = scan.truncated && !cut;
+        left.binary_files = scan.binary;
         // What git takes for binary, as a text with a NUL byte, is not read.
         let covered = finished && !scan.truncated && scan.binary == 0;
         (collector.notice(scan, !finished), covered)

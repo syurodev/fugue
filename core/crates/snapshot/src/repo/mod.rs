@@ -8,6 +8,7 @@ mod outer;
 mod plan;
 mod prune;
 mod shadow;
+mod stamp;
 mod write;
 
 use std::io::Write as _;
@@ -28,6 +29,7 @@ pub(crate) use enclosing::linked_worktree;
 pub(crate) use enclosing::owned_by;
 #[cfg(test)]
 pub(crate) use plan::{listing, refused, Scanner};
+pub(crate) use stamp::Stamp;
 
 use crate::error::{self, Result};
 use crate::git::{Git, Lease, Target};

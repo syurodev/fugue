@@ -6,6 +6,7 @@ mod baselines;
 mod capture;
 mod end;
 mod item;
+mod left;
 mod overlap;
 mod scan;
 
@@ -29,10 +30,12 @@ pub use end::TurnEnd;
 #[cfg(test)]
 pub(crate) use item::turn_diff_item;
 pub use item::MAX_DIFF_FILES;
+pub use left::Uncovered;
 pub use overlap::Overlaps;
 #[cfg(test)]
 pub(crate) mod internals {
     pub(crate) use super::baselines::{candidates, records};
+    pub(crate) use super::left::honest;
     pub(crate) use super::scan::{mask_value, Collector};
 }
 pub use scan::MAX_LISTED_FINDINGS;
@@ -62,6 +65,8 @@ struct Started {
     label: String,
     repo: Arc<Repo>,
     start: Captured,
+    /// The time before the start snapshot was made.
+    taken: SystemTime,
     /// The other directories of the call that are inside this one.
     below: Vec<Vec<u8>>,
 }

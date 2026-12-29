@@ -15,7 +15,7 @@ use fugue_platform::errcode::Code;
 use super::outer::{Listed, Outer};
 use super::plan::{is_below, listing, Plan, Scanner};
 use super::write::{Write, MAX_LISTING};
-use super::{Repo, Slot};
+use super::{Repo, Slot, Stamp};
 use crate::error::{self, Result};
 use crate::exclude::{denied_unless_open, is_denied, patterns, Protected};
 use crate::git::{Git, Held, Lease};
@@ -31,6 +31,8 @@ pub struct Captured {
     /// The git tree of the directory.
     pub tree: String,
     pub skipped: Vec<Skip>,
+    /// The identity of each of `skipped`, in the same order; none where there is no cheap one.
+    pub(crate) stamps: Vec<Option<Stamp>>,
     /// The directories that are repositories of their own, relative to the work tree.
     pub(crate) nested: Vec<Vec<u8>>,
     /// The directories under a denied name that were looked into.
@@ -248,8 +250,29 @@ impl Repo {
         let linked: HashSet<&[u8]> = found.repositories.iter().filter(|r| r.linked).map(|r| r.path.as_slice()).collect();
         skipped.retain(|skip| !(skip.reason == SkipReason::NestedRepo && linked.contains(skip.path.as_slice())));
         let nested = found.repositories.into_iter().map(|repository| repository.path).collect();
+        let (skipped, stamps) = self.stamps(context, tree, skipped, &cancel).await?;
         let drops = self.drops.load(Ordering::Acquire);
-        Ok(Captured { tree: written, skipped, nested, open, drops, rules: outer.hash, incomplete })
+        Ok(Captured { tree: written, skipped, stamps, nested, open, drops, rules: outer.hash, incomplete })
+    }
+
+    /// Stats what was left out, off the async threads: one `lstat` each, and no read.
+    async fn stamps(
+        &self,
+        context: &Context,
+        tree: &Arc<Tree>,
+        skipped: Vec<Skip>,
+        cancel: &Cancel,
+    ) -> Result<(Vec<Skip>, Vec<Option<Stamp>>)> {
+        if skipped.is_empty() {
+            return Ok((skipped, Vec::new()));
+        }
+        let (tree, cancel) = (Arc::clone(tree), Arc::clone(&cancel.0));
+        let job = context.looks.run(Look::Read, &self.work_tree, move || {
+            let stamp = |skip: &Skip| (!cancel.load(Ordering::Relaxed)).then(|| tree.stamp(&skip.path)).flatten();
+            let stamps = skipped.iter().map(stamp).collect();
+            (skipped, stamps)
+        });
+        job.await
     }
 
     /// Before files that a rule came to cover leave the index: marks that their content must be

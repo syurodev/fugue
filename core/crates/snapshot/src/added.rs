@@ -9,7 +9,7 @@ use crate::git::{within, Lease};
 use crate::repo::{Context, Repo};
 
 /// The longest added line handed over; a longer one is cut and the scan says it is incomplete.
-const MAX_LINE: usize = 1 << 20;
+pub(crate) const MAX_LINE: usize = 1 << 20;
 
 /// What a scan of added lines covered.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

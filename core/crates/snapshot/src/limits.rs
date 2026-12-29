@@ -72,7 +72,6 @@ pub enum SkipReason {
 
 impl SkipReason {
     /// The wire name the Go host uses.
-    #[cfg(test)]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::TooLarge => "too_large",

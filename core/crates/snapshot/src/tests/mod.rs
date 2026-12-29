@@ -22,6 +22,7 @@ mod review_rules;
 mod review_small;
 mod stubs;
 mod turns;
+mod untouched;
 
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
