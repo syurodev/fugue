@@ -1231,8 +1231,9 @@ Stricter than the Go host, or different:
   inode, size, `mtime` and `ctime`, does not make the turn partial or its secret scan incomplete
   (FUG-675). The Go host counts everything the end snapshot left out. It still counts when the start
   has no record of it, when it was changed less than 2 s before the start snapshot began (the coarsest
-  step of file times allowed for) or carries a time the clock had not reached, when the clock of the
-  host went back during the turn, and always for a directory: a repository inside that is not recorded
+  step of file times allowed for) or its `ctime` is one the clock had not reached (a future `mtime`
+  alone says nothing: a program can set it), when the clock of the host went back during the turn, and
+  always for a directory: a repository inside that is not recorded
   as a directory of its own, or a directory that cannot be opened, has no cheap identity, since its
   own times do not change when a file below it does. Such a turn says `partial` every time, which is
   what can be said of it: what changed there is not known. A file the start left out as too large,
@@ -1244,7 +1245,8 @@ Stricter than the Go host, or different:
   2 s cover.
 - What that costs: one `lstat` per left-out path, off the async threads and under the turn cap, and
   no read. A start keeps about 70 bytes beside each left-out path while its turn is open, and the end
-  builds a map of them; both are bounded by the file ceiling of a directory (200,000).
+  builds a map of them. Their number is not held to the file ceiling of a directory (200,000) itself:
+  files recorded before that a rule now covers come on top of the new ones the ceiling lets through.
 - A turn takes a list of directories, worked on several at a time under one cap. Paths carry the
   directory's label when it has one. A directory that cannot be recorded makes the item partial.
 - Maintenance keeps no records: it keeps the refs of the snapshots the process holds, drops the others,
