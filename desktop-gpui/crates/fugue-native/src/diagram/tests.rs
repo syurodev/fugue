@@ -2,11 +2,22 @@ use std::io::Cursor;
 use std::time::{Duration, Instant};
 
 use super::parent::{resident_kb, Renderer};
-use super::render::{covered, factor, needs_system_fonts, render, tree, Fonts};
+use super::render::{factor, lacks_a_glyph, render, straight_bgra, tree, Fonts};
 use super::wire::*;
 
 fn palette(dark: bool) -> Palette {
-    Palette { dark, background: [30; 3], text: [220; 3], muted: [150; 3], node: [50; 3], border: [90; 3], line: [200; 3], note: [70; 3] }
+    Palette {
+        dark,
+        background: [30; 3],
+        text: [220; 3],
+        muted: [150; 3],
+        node: [50; 3],
+        border: [90; 3],
+        line: [200; 3],
+        note: [70; 3],
+        tag: [51; 3],
+        series: [[90; 3]; 10],
+    }
 }
 
 fn request(source: &str) -> Request {
@@ -19,7 +30,7 @@ fn a_request_and_an_answer_come_through_as_they_went() {
     assert!(write_request(&mut bytes, &request("graph TD; A-->B")).is_ok());
     assert_eq!(read_request(&mut Cursor::new(bytes)).ok(), Some(request("graph TD; A-->B")));
     for answer in [
-        Ok(Picture { width: 2, height: 1, pixels: vec![7; 8] }),
+        Ok(Picture { width: 2, height: 1, own_width: 1.5, own_height: 0.5, pixels: vec![7; 8] }),
         Err(Failure::Syntax { line: 2, kind: 4 }),
         Err(Failure::UnknownType),
         Err(Failure::TooLarge),
@@ -60,13 +71,6 @@ fn a_picture_is_within_what_was_asked_no_larger_than_its_size_and_readable() {
     assert_eq!(factor(100.0, 1000.0, &kept(500, 500)), Some(0.5));
     assert!(factor(20_000.0, 100.0, &kept(400, 400)).is_some_and(|f| f * 20_000.0 <= MAX_SIDE as f32));
     assert!(factor(8000.0, 8000.0, &asked(8000, 8000)).is_some_and(|f| (8000.0 * f).powi(2) <= MAX_PIXELS as f32 * 1.001));
-}
-
-#[test]
-fn vietnamese_needs_no_system_font_and_other_scripts_do() {
-    assert!(covered("flowchart TD\n A[Đăng nhập] --> B[Kết thúc — “ổn” →]"));
-    assert!(!covered("graph TD; A[中文]"));
-    assert!(!covered("graph TD; A[🚀]"));
 }
 
 #[test]
@@ -113,9 +117,40 @@ fn a_source_over_the_cap_starts_no_child() {
 }
 
 #[test]
-fn a_character_named_by_its_number_still_loads_the_systems_fonts() {
-    assert!(needs_system_fonts("<svg xmlns=\"http://www.w3.org/2000/svg\"><text>&#x4e2d;</text></svg>"));
-    assert!(!needs_system_fonts("<svg xmlns=\"http://www.w3.org/2000/svg\"><text>Đăng nhập</text></svg>"));
+fn a_softened_edge_keeps_its_colour() {
+    // Half opaque: the drawing holds half of each colour, the screen is given the colour and the opacity.
+    let mut half = [121, 121, 121, 128];
+    straight_bgra(&mut half);
+    assert_eq!(half, [241, 241, 241, 128]);
+    let mut full = [10, 20, 30, 255];
+    straight_bgra(&mut full);
+    assert_eq!(full, [30, 20, 10, 255]);
+    let mut none = [0; 4];
+    straight_bgra(&mut none);
+    assert_eq!(none, [0; 4]);
+}
+
+/// One of the app's fonts, as the child is given them.
+static INTER: &[&[u8]] = &[include_bytes!("../../../../../desktop/src/kit/fonts/Inter-Regular.ttf")];
+
+/// Whether this text, drawn with the app's font alone, has a character it lacks.
+fn lacks(text: &str) -> bool {
+    let svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"200\" height=\"40\"><text font-family=\"Inter\" y=\"20\">{text}</text></svg>"
+    );
+    let mut options = resvg::usvg::Options::default();
+    options.fontdb_mut().load_font_source(resvg::usvg::fontdb::Source::Binary(std::sync::Arc::new(INTER[0])));
+    resvg::usvg::Tree::from_str(&svg, &options).is_ok_and(|tree| lacks_a_glyph(tree.root()))
+}
+
+#[test]
+fn the_fonts_are_asked_for_the_glyph_itself() {
+    assert!(!lacks("Đăng nhập, ế — “ổn” →"));
+    // In a block the app's fonts mostly have, and in none of them.
+    assert!(lacks("\u{2139}"));
+    assert!(lacks("中"));
+    // Named by its number.
+    assert!(lacks("&#x4e2d;"));
 }
 
 fn images(group: &resvg::usvg::Group) -> usize {

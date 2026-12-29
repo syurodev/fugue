@@ -101,9 +101,9 @@ pub use tab_model::{ClosableTab, TabHistory};
 pub use tabs::{SegmentedTabs, TabItem, ToolbarTabs, TOOLBAR_TAB_MIN_H};
 pub use text_lines::wrapped_lines;
 pub use theme::{
-    apply, Level, Tokens, Tone, GAP_TIGHT, H_SCROLL_BAR_H, RADIUS_CARD, RADIUS_CONTROL, RADIUS_ISLAND, RADIUS_MD, RADIUS_PANEL, RADIUS_ROW,
-    RADIUS_SM, ROW_BUTTON, ROW_H, ROW_PAD, SCROLL_MAX_LIST, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_CAPTION, TEXT_COUNT, TEXT_DISPLAY, TEXT_SM,
-    TREE_STEP,
+    apply, Level, Tokens, Tone, DIAGRAM_SERIES, DIAGRAM_TAG_TEXT, GAP_TIGHT, H_SCROLL_BAR_H, RADIUS_CARD, RADIUS_CONTROL, RADIUS_ISLAND,
+    RADIUS_MD, RADIUS_PANEL, RADIUS_ROW, RADIUS_SM, ROW_BUTTON, ROW_H, ROW_PAD, SCROLL_MAX_LIST, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_CAPTION,
+    TEXT_COUNT, TEXT_DISPLAY, TEXT_SM, TREE_STEP,
 };
 pub use timing::{Follow, Opening};
 pub use travel::{Travel, TravelAt};

@@ -1,11 +1,10 @@
 //! What one diagram block knows and asks for (FUG-701). How it is drawn: `diagram_view`.
 
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{Context, Entity, Pixels, RenderImage, ScrollHandle, SharedString, Subscription};
+use gpui::{Context, Entity, Pixels, ScrollHandle, SharedString, Subscription};
 
-use fugue_store::{DiagramKey, DiagramLook, DiagramRoom, Diagrams, Drawing, INLINE_LEAST};
+use fugue_store::{DiagramKey, DiagramLook, DiagramPicture, DiagramRoom, Diagrams, Drawing, INLINE_LEAST};
 use ui_kit::{px, screen_px};
 
 /// A picture that comes sooner than this replaces the code with no skeleton between.
@@ -47,7 +46,7 @@ pub(crate) struct Block {
     /// How far a wide picture is scrolled; kept here, so that it is still there when the picture comes back.
     pub(crate) scroll: ScrollHandle,
     /// The picture shown, with the window's scale it was drawn for: it stays while another colour or size is drawn.
-    pub(crate) picture: Option<(Arc<RenderImage>, f32)>,
+    pub(crate) picture: Option<(DiagramPicture, f32)>,
     /// The vault's locks before the picture was taken.
     generation: u64,
     /// 100 ms passed without a picture.
@@ -101,7 +100,7 @@ impl Block {
         let (generation, freed) = (store.read(cx).generation(), store.read(cx).freed());
         if generation != self.generation {
             self.forget();
-            (self.failure, self.waited) = (None, false);
+            (self.failure, self.waited, self.timer) = (None, false, false);
             self.generation = generation;
         }
         let Some(width) = self.width.filter(|_| self.place.near) else { return };
@@ -144,6 +143,11 @@ impl Block {
                 Drawing::Pending
             }
         };
+    }
+
+    /// The block's width in the steps it is asked in: heights are remembered by it.
+    pub(crate) fn step(&self) -> u32 {
+        self.width.map_or(0, |width| (f32::from(width) / WIDTH_STEP).ceil() as u32)
     }
 
     /// The block's place in the window, told while the frame is laid out.

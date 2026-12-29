@@ -126,6 +126,17 @@ fn the_zoom_views_picture_goes_with_it() {
 }
 
 #[test]
+fn a_zoom_picture_that_comes_after_its_view_closed_is_not_kept() {
+    let mut d = Test::default();
+    let zoom = DiagramKey { zoom: true, ..key(1) };
+    d.want(1, zoom, true, || ());
+    d.start();
+    assert_eq!(d.release(1), Vec::<u64>::new());
+    assert_eq!(d.finished(0, zoom, Ok((1, 10))), [1]);
+    assert_eq!(d.want(2, zoom, true, || ()), Drawing::Pending);
+}
+
+#[test]
 fn a_lock_leaves_nothing_and_drops_what_was_being_drawn() {
     let mut d = Test::default();
     done(&mut d, 1, 4);

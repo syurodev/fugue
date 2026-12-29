@@ -591,6 +591,11 @@ resolvers give nothing, no stylesheet is loaded, and a test draws such a source.
 A block asks for its picture when its source, colours, size or display changes, and only while it is in view or one
 window height from it. A vault lock drops every picture, waiting job, failure and remembered height.
 
+**Known limits of the sizes.** A diagram more than about 5850 px wide at its own size (twice that on a high-density
+display meets the 8192 px bound) has labels under 0.7 of their size inline. Three pictures of the largest shape may not
+all fit in the 96 MiB of the screen: the third shows its code. A wide diagram is scrolled with the wheel or the trackpad
+only, as long code lines are: there is no sideways scroll by keyboard.
+
 macOS does not enforce a memory limit of the process, so there it is a sampled bound: a child can pass it between two
 looks.
 

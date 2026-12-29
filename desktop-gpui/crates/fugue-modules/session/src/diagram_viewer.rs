@@ -2,17 +2,15 @@
 //! once more, larger, for the zoom; until then the block's picture stands in. Escape, a click outside and the close
 //! button close it.
 
-use std::sync::Arc;
-
 use gpui::prelude::*;
 use gpui::{
-    div, img, size, App, Context, Entity, ImageSource, MouseButton, MouseDownEvent, MouseMoveEvent, ObjectFit, Pixels, Point, RenderImage,
-    Role, ScrollEvent, SharedString, Size, Subscription, Window,
+    div, img, size, App, Context, Entity, ImageSource, MouseButton, MouseDownEvent, MouseMoveEvent, ObjectFit, Pixels, Point, Role,
+    ScrollEvent, SharedString, Size, Subscription, Window,
 };
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_store::{diagrams, DiagramKey, DiagramRoom, Diagrams, Drawing};
+use fugue_store::{diagrams, DiagramKey, DiagramPicture, DiagramRoom, Diagrams, Drawing};
 use ui_kit::{icon_button, open_lightbox, px, screen_px, ButtonKind, ControlSize, Lightbox, Tokens, CONTROL_H, RADIUS_PANEL};
 
 use crate::diagram_view::look;
@@ -21,7 +19,7 @@ const MARGIN: f32 = 40.0;
 const PAD: f32 = 8.0;
 const LEAST: f32 = 0.25;
 const MOST: f32 = 8.0;
-/// How large a small diagram opens, in its own size, and how much wider than the window the picture is drawn.
+/// The most a diagram opens enlarged, in its own size; also how much wider than the window the picture is drawn.
 const DETAIL: f32 = 2.0;
 /// The most pixels of a side of that drawing, and the step of its width.
 const DETAIL_SIDE: f32 = 3072.0;
@@ -32,10 +30,9 @@ struct Viewer {
     owner: u64,
     source: SharedString,
     /// The block's picture, shown until the larger one is there.
-    picture: Arc<RenderImage>,
-    scale: f32,
-    /// The larger picture when it came, with what it was asked as and the window's scale.
-    larger: Option<(DiagramKey, Arc<RenderImage>, f32)>,
+    picture: DiagramPicture,
+    /// The larger picture when it came, with what it was asked as.
+    larger: Option<(DiagramKey, DiagramPicture)>,
     /// The vault's locks when it was opened: after another one it shows nothing and closes.
     generation: u64,
     zoom: f32,
@@ -51,9 +48,9 @@ fn surface(window: &Window) -> Size<Pixels> {
     size((view.width - around).max(screen_px(1.0)), (view.height - around).max(screen_px(1.0)))
 }
 
-pub fn open(source: SharedString, picture: Arc<RenderImage>, scale: f32, window: &mut Window, cx: &mut App) {
+pub fn open(source: SharedString, picture: DiagramPicture, window: &mut Window, cx: &mut App) {
     let Some(store) = diagrams(cx) else { return };
-    let viewer = cx.new(|cx| Viewer::new(store, source, picture, scale, cx));
+    let viewer = cx.new(|cx| Viewer::new(store, source, picture, cx));
     let content = viewer.clone();
     let size = |window: &mut Window, _: &mut App| surface(window);
     if let Some(lightbox) = open_lightbox(size, move |_, _| content.clone().into_any_element(), window, cx) {
@@ -61,15 +58,20 @@ pub fn open(source: SharedString, picture: Arc<RenderImage>, scale: f32, window:
     }
 }
 
+/// How much of its size a diagram of `width` by `height` opens at in a room: whole, and a small one no more than twice.
+fn shown_fit(width: f32, height: f32, room_width: f32, room_height: f32) -> f32 {
+    (room_width / width).min(room_height / height).min(DETAIL)
+}
+
 impl Viewer {
-    fn new(store: Entity<Diagrams>, source: SharedString, picture: Arc<RenderImage>, scale: f32, cx: &mut Context<Self>) -> Self {
+    fn new(store: Entity<Diagrams>, source: SharedString, picture: DiagramPicture, cx: &mut Context<Self>) -> Self {
         let owner = store.update(cx, |d, _| d.owner());
         let held = store.clone();
         cx.on_release(move |this: &mut Viewer, cx| held.update(cx, |d, cx| d.release(this.owner, cx))).detach();
         let _observe = cx.observe(&store, |_, _, cx| cx.notify());
         let generation = store.read(cx).generation();
         let (larger, zoom, moved, held, lightbox) = (None, 1.0, Point::default(), None, None);
-        Self { store, owner, source, picture, scale, larger, generation, zoom, moved, held, lightbox, _observe }
+        Self { store, owner, source, picture, larger, generation, zoom, moved, held, lightbox, _observe }
     }
 
     fn back(&mut self, cx: &mut Context<Self>) {
@@ -107,7 +109,7 @@ impl Viewer {
         }
         let (owner, source) = (self.owner, self.source.clone());
         match self.store.update(cx, |d, cx| d.want(owner, &source, look, key, true, cx)) {
-            Drawing::Ready(picture) => self.larger = Some((key, picture, window_scale)),
+            Drawing::Ready(picture) => self.larger = Some((key, picture)),
             // The former one stands in while the new one is drawn; where there is none to come, the block's does.
             Drawing::Pending => {}
             Drawing::Failed(_) | Drawing::NoRoom => self.larger = None,
@@ -127,16 +129,13 @@ impl Render for Viewer {
             return div().into_any_element();
         }
         self.ask(f32::from(room.width), window.scale_factor(), cx);
-        // The larger drawing is up to twice the diagram's own size, pixel for pixel; the block's stands in at twice.
-        let most = if self.larger.is_some() { 1.0 } else { DETAIL };
-        let (picture, drawn_at) = match &self.larger {
-            Some((_, picture, drawn_at)) => (picture.clone(), *drawn_at),
-            None => (self.picture.clone(), self.scale),
-        };
-        let natural = picture.size(0);
-        let (width, height) = (natural.width.0 as f32 / drawn_at, natural.height.0 as f32 / drawn_at);
+        let picture = self.larger.as_ref().map_or(&self.picture, |(_, larger)| larger);
+        // By the diagram's own size, whichever picture is there: the sharp one takes the other's place without a jump,
+        // also where its own pixels are fewer than what it is shown at.
+        let (width, height) = (picture.own.0 * ui_kit::scale(), picture.own.1 * ui_kit::scale());
         // Fitted whole in the room before the zoom.
-        let fit = (f32::from(room.width) / width).min(f32::from(room.height) / height).min(most) * self.zoom;
+        let fit = shown_fit(width, height, f32::from(room.width), f32::from(room.height)) * self.zoom;
+        let picture = picture.image.clone();
         let image = img(ImageSource::Render(picture))
             .w(screen_px(width * fit))
             .h(screen_px(height * fit))

@@ -172,6 +172,8 @@ impl<P: Clone, J> Drawings<P, J> {
             return result.ok().map(|(picture, _)| picture).into_iter().collect();
         }
         match result {
+            // The zoom view it was for is closed or asks for another one: nothing would show it.
+            Ok((picture, _)) if key.zoom && !self.wished.iter().any(|(_, wish)| *wish == key) => return vec![picture],
             Ok((picture, bytes)) => self.ready.push((key, picture, bytes)),
             Err((reason, every_size)) => {
                 self.failed.push((key, every_size, reason));

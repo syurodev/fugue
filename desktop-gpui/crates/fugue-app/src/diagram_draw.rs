@@ -10,8 +10,8 @@ struct Child(DiagramRenderer);
 
 impl DrawDiagram for Child {
     fn draw(&self, source: &str, look: DiagramLook, room: DiagramRoom) -> Result<DrawnDiagram, DrawError> {
-        let DiagramLook { dark, background, text, muted, node, border, line, note } = look;
-        let palette = DiagramPalette { dark, background, text, muted, node, border, line, note };
+        let DiagramLook { dark, background, text, muted, node, border, line, note, tag, series } = look;
+        let palette = DiagramPalette { dark, background, text, muted, node, border, line, note, tag, series };
         let DiagramRoom { width, height, scale, least } = room;
         let request = DiagramRequest { source: source.to_owned(), width, height, scale, least, palette };
         let picture = self.0.draw(&request).map_err(|failure| {
@@ -19,7 +19,8 @@ impl DrawDiagram for Child {
             let every_size = matches!(failure, DiagramFailure::Syntax { .. } | DiagramFailure::UnknownType | DiagramFailure::Upgraded);
             DrawError { reason: reason(failure), every_size }
         })?;
-        Ok(DrawnDiagram { width: picture.width, height: picture.height, pixels: picture.pixels })
+        let own = (picture.own_width, picture.own_height);
+        Ok(DrawnDiagram { width: picture.width, height: picture.height, own, pixels: picture.pixels })
     }
 }
 

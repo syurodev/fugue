@@ -19,12 +19,15 @@ fn request(source: &str) -> DiagramRequest {
         border: [120; 3],
         line: [160; 3],
         note: [60; 3],
+        tag: [51; 3],
+        series: [[90; 3]; 10],
     };
     DiagramRequest { source: source.to_owned(), width: 800, height: 1280, scale: 2.0, least: 0.0, palette }
 }
 
-/// macOS looks a program over before the first child of a process runs it: 0.6 s, and 1.9 s for a debug build,
-/// measured on an M3 Pro; the next ones take 20 ms. Paid here once, so that a time below is the child's own.
+/// macOS checks a program's file when it is first started by another program: 0.6 s, and 1.9 s for a debug build,
+/// measured on an M3 Pro; later starts take 20 ms. The app's children run the file that is running already, so it has
+/// no such wait; here it is paid once, so that a time below is the child's own.
 fn started_once() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
@@ -124,9 +127,10 @@ fn the_child_holds_its_limits_before_it_reads_the_source() {
 
 /// The descriptors above the standard three that a process has: number, target, and whether it is a socket or a file.
 #[cfg(target_os = "linux")]
-fn descriptors(process: &str) -> Vec<(u32, String, bool)> {
+fn descriptors(process: &str) -> Option<Vec<(u32, String, bool)>> {
     let folder = format!("/proc/{process}/fd");
-    let Ok(entries) = std::fs::read_dir(&folder) else { return Vec::new() };
+    // A process that is gone has no folder: that is no inspection, not a clean one.
+    let entries = std::fs::read_dir(&folder).ok()?;
     let held = entries.filter_map(|entry| {
         let path = entry.ok()?.path();
         let number: u32 = path.file_name()?.to_str()?.parse().ok()?;
@@ -134,14 +138,15 @@ fn descriptors(process: &str) -> Vec<(u32, String, bool)> {
         let file = std::fs::metadata(&path).is_ok_and(|held| held.is_file());
         (number > 2).then(|| (number, target.clone(), file || target.starts_with("socket:")))
     });
-    held.collect()
+    Some(held.collect())
 }
 
 /// No socket and no file of the app's reaches the child. What the test runner hands down itself is left out.
 #[cfg(target_os = "linux")]
 #[test]
 fn the_child_is_handed_no_socket_and_no_file() {
-    let handed: Vec<String> = descriptors("self").into_iter().map(|(_, target, _)| target).collect();
+    let Some(own) = descriptors("self") else { panic!("the test's own descriptors cannot be read") };
+    let handed: Vec<String> = own.into_iter().map(|(_, target, _)| target).collect();
     let file = std::fs::File::open(PROGRAM).unwrap();
     let sockets = std::os::unix::net::UnixStream::pair().unwrap();
     // A child that waits: its request is not whole and its input stays open.
@@ -153,11 +158,10 @@ fn the_child_is_handed_no_socket_and_no_file() {
     input.flush().unwrap();
     // Looked at once the loader is done with its own files.
     std::thread::sleep(Duration::from_millis(300));
-    let id = waiting.id().to_string();
-    // Its three of the standard kind at least: the folder could be read.
-    let readable = std::fs::read_dir(format!("/proc/{id}/fd")).is_ok_and(|all| all.count() >= 3);
-    assert!(matches!(waiting.try_wait(), Ok(None)) && readable, "no child was there to look at");
-    let held = descriptors(&id);
+    let held = descriptors(&waiting.id().to_string());
+    // Still waiting after they were read: what was read is a living child's.
+    assert!(matches!(waiting.try_wait(), Ok(None)), "no child was there to look at");
+    let Some(held) = held else { panic!("the child's descriptors cannot be read") };
     let bad: Vec<_> = held.iter().filter(|(_, target, bad)| *bad && !handed.contains(target)).collect();
     assert!(bad.is_empty(), "the child holds {bad:?}");
     drop(input);

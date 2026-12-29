@@ -10,7 +10,10 @@ use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{diagrams, DiagramLook, Diagrams, Drawing};
-use ui_kit::{change_height, h_scroll, px, screen_px, SegmentedTabs, TabItem, Tokens, HEIGHT_TIME, LINE_CAPTION, RADIUS_SM, TEXT_CAPTION};
+use ui_kit::{
+    change_height, h_scroll, px, screen_px, SegmentedTabs, TabItem, Tokens, DIAGRAM_SERIES, DIAGRAM_TAG_TEXT, HEIGHT_TIME, LINE_CAPTION,
+    RADIUS_SM, TEXT_CAPTION,
+};
 
 use crate::code_copy;
 use crate::diagram_block::{Block, Place};
@@ -60,6 +63,8 @@ pub(crate) fn look(cx: &App) -> DiagramLook {
         border: blend(t.fg.opacity(0.35), background),
         line: blend(t.fg_muted, background),
         note: blend(t.status_warning.opacity(0.18), background),
+        tag: DIAGRAM_TAG_TEXT,
+        series: DIAGRAM_SERIES,
     }
 }
 
@@ -171,17 +176,17 @@ fn picture_or_wait(
     // Motion only where it is near and something is coming: a skeleton that moves draws a frame at every refresh.
     let coming = block.place.near && block.answer == Drawing::Pending;
     let scrolled = block.scroll.clone();
+    let step = block.step();
     let growing = block.growing.filter(|(_, since)| since.elapsed() < HEIGHT_TIME);
     let (ring, soft) = (Tokens::of(cx).row_cursor(), cx.theme().skeleton);
     if let (Some((picture, scale)), Some(room)) = (picture, width) {
-        let (width, height) = shown_size(&picture, room, scale);
+        let (width, height) = shown_size(&picture.image, room, scale);
         // In design pixels, as `px` takes them.
-        store.update(cx, |d, _| d.keep_height(code, f32::from(height) / ui_kit::scale()));
-        let image = img(ImageSource::Render(picture.clone())).w(width).h(height).object_fit(ObjectFit::Contain);
+        store.update(cx, |d, _| d.keep_height(code, step, f32::from(height) / ui_kit::scale()));
+        let image = img(ImageSource::Render(picture.image.clone())).w(width).h(height).object_fit(ObjectFit::Contain);
         let source = code.clone();
-        let open = std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
-            diagram_viewer::open(source.clone(), picture.clone(), scale, window, cx)
-        });
+        let open =
+            std::rc::Rc::new(move |window: &mut Window, cx: &mut App| diagram_viewer::open(source.clone(), picture.clone(), window, cx));
         let on_key = open.clone();
         let button = div()
             .id(SharedString::from(format!("{id}:open")))
@@ -217,12 +222,12 @@ fn picture_or_wait(
     }
     if !waited {
         // A source drawn before keeps its picture's height while it is drawn again: no code, no jump.
-        return match store.read(cx).height(code) {
+        return match store.read(cx).height(code, step) {
             Some(height) => div().w_full().h(px(height + 2.0 * PAD)).into_any_element(),
             None => code_view,
         };
     }
-    let height = store.read(cx).height(code).unwrap_or_else(|| skeleton_height(code));
+    let height = store.read(cx).height(code, step).unwrap_or_else(|| skeleton_height(code));
     state.update(cx, |block, _| block.skeleton = Some(f32::from(px(height + 2.0 * PAD))));
     let still = || div().debug_selector(|| "diagram-still".into()).w_full().h(px(height)).rounded(cx.theme().radius).bg(soft);
     let skeleton = match coming && !cx.reduce_motion() {

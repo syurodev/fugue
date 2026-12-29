@@ -11,11 +11,6 @@ use super::wire::{pixel_bytes, Failure, Palette, Picture, Request, MAX_PIXELS, M
 const FAMILY: &str = "Inter";
 const MONOSPACE: &str = "JetBrains Mono";
 
-/// Series colours of the dark theme. The library's are pastels, on which its light labels (mindmap nodes, pie shares)
-/// cannot be read.
-const DARK_SERIES: [&str; 10] =
-    ["#3f6fb5", "#4f7f3a", "#8a6a1f", "#a84a4a", "#2f7a93", "#2f7a5f", "#a65a36", "#6e4f9e", "#9e4f86", "#3d7d62"];
-
 /// The app's fonts, as they are in the program.
 #[derive(Clone, Copy)]
 pub struct Fonts(pub &'static [&'static [u8]]);
@@ -36,9 +31,9 @@ fn theme(p: &Palette) -> Theme {
     (t.flow_node_fill, t.flow_node_stroke, t.flow_label_bg) = (hex(p.node), hex(p.border), hex(p.background));
     (t.flow_cluster_fill, t.flow_cluster_stroke) = (hex(p.background), hex(p.border));
     // A tag is a pale yellow box in either theme.
-    (t.commit_label_color, t.tag_label_color) = (Some(hex(p.text)), Some("#333333".into()));
+    (t.commit_label_color, t.tag_label_color) = (Some(hex(p.text)), Some(hex(p.tag)));
     if p.dark {
-        let series = || DARK_SERIES.iter().map(|colour| (*colour).into()).collect::<Vec<_>>().into();
+        let series = || p.series.iter().map(|colour| hex(*colour)).collect::<Vec<_>>().into();
         (t.cscale_palette, t.pie_palette, t.git_palette) = (series(), series(), series());
     }
     t.pie_stroke = Some(hex(p.background));
@@ -74,16 +69,15 @@ fn readable(svg: String, palette: &Palette) -> String {
     svg.replace("fill=\"#fff\" font-size=\"11\"", &format!("fill=\"{}\" font-size=\"11\"", hex(palette.background)))
 }
 
-/// Whether the app's fonts have the text: Latin with Vietnamese, punctuation and arrows.
-pub(super) fn covered(source: &str) -> bool {
-    source.chars().all(|c| matches!(c, '\0'..='\u{24F}' | '\u{300}'..='\u{36F}' | '\u{1E00}'..='\u{1EFF}' | '\u{2000}'..='\u{21FF}'))
-}
-
-/// Whether the drawing has text the app's fonts do not: asked of what is drawn, since the source may name a
-/// character by its number.
-pub(super) fn needs_system_fonts(svg: &str) -> bool {
-    let Ok(document) = usvg::roxmltree::Document::parse(svg) else { return true };
-    document.descendants().filter(|node| node.is_text()).any(|node| !covered(node.text().unwrap_or_default()))
+/// Whether some character drawn has no glyph in the fonts there are: asked of the drawing made with the app's own, so
+/// that a character they lack is found whatever names it.
+pub(super) fn lacks_a_glyph(group: &usvg::Group) -> bool {
+    group.children().iter().any(|node| match node {
+        usvg::Node::Group(group) => lacks_a_glyph(group),
+        // Glyph 0 is what a font draws for a character it does not have.
+        usvg::Node::Text(text) => text.layouted().iter().any(|span| span.positioned_glyphs.iter().any(|glyph| glyph.id.0 == 0)),
+        _ => false,
+    })
 }
 
 fn options(fonts: Fonts, system_fonts: bool) -> usvg::Options<'static> {
@@ -92,7 +86,6 @@ fn options(fonts: Fonts, system_fonts: bool) -> usvg::Options<'static> {
     for font in fonts.0 {
         database.load_font_source(usvg::fontdb::Source::Binary(Arc::new(*font)));
     }
-    // Scanning the system's fonts costs most of the time there is, so only for text the app's own do not have.
     if system_fonts {
         database.load_system_fonts();
     }
@@ -122,7 +115,24 @@ pub(super) fn factor(width: f32, height: f32, request: &Request) -> Option<f32> 
 pub(super) fn tree(request: &Request, fonts: Fonts) -> Result<usvg::Tree, Failure> {
     let svg = mermaid_svg::render_with(&request.source, &theme(&request.palette)).map_err(failure)?;
     let svg = readable(svg, &request.palette);
-    usvg::Tree::from_str(&svg, &options(fonts, needs_system_fonts(&svg))).map_err(|_| Failure::Stopped)
+    let parse = |system_fonts| usvg::Tree::from_str(&svg, &options(fonts, system_fonts)).map_err(|_| Failure::Stopped);
+    // Scanning the system's fonts costs most of the time there is: only for what the app's own do not have.
+    let drawn = parse(false)?;
+    if lacks_a_glyph(drawn.root()) {
+        return parse(true);
+    }
+    Ok(drawn)
+}
+
+/// From the drawing's pixels to the screen's: blue first, and the colour no longer multiplied by the opacity, which
+/// GPUI does itself. Left multiplied, every softened edge was darkened twice: a line beside a label's ground.
+pub(super) fn straight_bgra(pixel: &mut [u8; 4]) {
+    let [red, green, blue, alpha] = *pixel;
+    let straight = |colour: u8| match alpha {
+        0 | u8::MAX => colour,
+        _ => u8::try_from((u32::from(colour) * 255 + u32::from(alpha) / 2) / u32::from(alpha)).unwrap_or(u8::MAX),
+    };
+    *pixel = [straight(blue), straight(green), straight(red), alpha];
 }
 
 pub(super) fn render(request: &Request, fonts: Fonts) -> Result<Picture, Failure> {
@@ -137,7 +147,7 @@ pub(super) fn render(request: &Request, fonts: Fonts) -> Result<Picture, Failure
     resvg::render(&tree, tiny_skia::Transform::from_scale(factor, factor), &mut pixmap.as_mut());
     let mut pixels = pixmap.take();
     for pixel in pixels.as_chunks_mut::<4>().0 {
-        pixel.swap(0, 2);
+        straight_bgra(pixel);
     }
-    Ok(Picture { width, height, pixels })
+    Ok(Picture { width, height, own_width: size.width(), own_height: size.height(), pixels })
 }

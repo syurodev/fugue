@@ -12,9 +12,11 @@ pub const MAX_PIXELS: u64 = 16 * 1024 * 1024;
 
 const ASK: &[u8; 4] = b"FDQ1";
 const ANSWER: &[u8; 4] = b"FDA1";
-const COLOURS: usize = 7;
+/// The series colours a palette holds.
+pub const SERIES: usize = 10;
+const COLOURS: usize = 8 + SERIES;
 
-/// The theme's colours, as red, green and blue.
+/// The colours of a drawing, as red, green and blue: all of them the app's, the child has none of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Palette {
     pub dark: bool,
@@ -25,11 +27,19 @@ pub struct Palette {
     pub border: [u8; 3],
     pub line: [u8; 3],
     pub note: [u8; 3],
+    pub tag: [u8; 3],
+    /// Of the series of a chart, in the dark theme.
+    pub series: [[u8; 3]; SERIES],
 }
 
 impl Palette {
     fn colours(&self) -> [[u8; 3]; COLOURS] {
-        [self.background, self.text, self.muted, self.node, self.border, self.line, self.note]
+        let mut all = [[0; 3]; COLOURS];
+        let named = [self.background, self.text, self.muted, self.node, self.border, self.line, self.note, self.tag];
+        for (to, from) in all.iter_mut().zip(named.into_iter().chain(self.series)) {
+            *to = from;
+        }
+        all
     }
 }
 
@@ -48,11 +58,14 @@ pub struct Request {
     pub palette: Palette,
 }
 
-/// A drawn diagram: `width * height` pixels, premultiplied, blue first.
-#[derive(Clone, PartialEq, Eq)]
+/// A drawn diagram: `width * height` pixels, blue first, the colour not multiplied by the opacity.
+#[derive(Clone, PartialEq)]
 pub struct Picture {
     pub width: u32,
     pub height: u32,
+    /// The diagram's own size, at scale 1: what it is shown by, however many pixels it was drawn with.
+    pub own_width: f32,
+    pub own_height: f32,
     pub pixels: Vec<u8>,
 }
 
@@ -134,8 +147,15 @@ pub(super) fn read_request(from: &mut impl Read) -> io::Result<Request> {
     let mut source = vec![0; length];
     from.read_exact(&mut source)?;
     let source = String::from_utf8(source).map_err(|_| wrong())?;
-    let [background, text, muted, node, border, line, note] = colours;
-    Ok(Request { source, width, height, scale, least, palette: Palette { dark, background, text, muted, node, border, line, note } })
+    let [background, text, muted, node, border, line, note, tag, series @ ..] = colours;
+    Ok(Request {
+        source,
+        width,
+        height,
+        scale,
+        least,
+        palette: Palette { dark, background, text, muted, node, border, line, note, tag, series },
+    })
 }
 
 pub(super) fn write_answer(to: &mut impl Write, answer: &Result<Picture, Failure>) -> io::Result<()> {
@@ -145,6 +165,8 @@ pub(super) fn write_answer(to: &mut impl Write, answer: &Result<Picture, Failure
             to.write_all(&[0])?;
             to.write_all(&picture.width.to_le_bytes())?;
             to.write_all(&picture.height.to_le_bytes())?;
+            to.write_all(&picture.own_width.to_le_bytes())?;
+            to.write_all(&picture.own_height.to_le_bytes())?;
             to.write_all(&picture.pixels)?;
         }
         Err(Failure::Syntax { line, kind }) => {
@@ -177,9 +199,16 @@ pub(super) fn read_answer(from: &mut impl Read) -> Result<Picture, Failure> {
         0 => {
             let width = number(from).map_err(lost)?;
             let height = number(from).map_err(lost)?;
-            let mut pixels = vec![0; pixel_bytes(width, height).ok_or(Failure::TooLarge)?];
+            let bytes = pixel_bytes(width, height).ok_or(Failure::TooLarge)?;
+            let own_width = f32::from_bits(number(from).map_err(lost)?);
+            let own_height = f32::from_bits(number(from).map_err(lost)?);
+            let sized = |side: f32| side.is_finite() && side > 0.0;
+            if !sized(own_width) || !sized(own_height) {
+                return Err(Failure::Stopped);
+            }
+            let mut pixels = vec![0; bytes];
             from.read_exact(&mut pixels).map_err(lost)?;
-            Ok(Picture { width, height, pixels })
+            Ok(Picture { width, height, own_width, own_height, pixels })
         }
         1 => {
             let kind = byte(from).map_err(lost)?;

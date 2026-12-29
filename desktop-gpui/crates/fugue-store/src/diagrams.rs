@@ -24,6 +24,8 @@ pub struct DiagramLook {
     pub border: [u8; 3],
     pub line: [u8; 3],
     pub note: [u8; 3],
+    pub tag: [u8; 3],
+    pub series: [[u8; 3]; 10],
 }
 
 /// What a picture is drawn for: the most pixels wide and high, and the scale it is shown at.
@@ -40,11 +42,20 @@ pub struct DiagramRoom {
 /// scrolls sideways.
 pub const INLINE_LEAST: f32 = 0.7;
 
-/// Pixels as the drawing gives them: premultiplied, blue first.
+/// Pixels as GPUI takes them: blue first, the colour not multiplied by the opacity.
 pub struct DrawnDiagram {
     pub width: u32,
     pub height: u32,
+    /// The diagram's own width and height at scale 1.
+    pub own: (f32, f32),
     pub pixels: Vec<u8>,
+}
+
+/// A picture a block or the zoom view shows.
+#[derive(Debug, Clone)]
+pub struct DiagramPicture {
+    pub image: Arc<RenderImage>,
+    pub own: (f32, f32),
 }
 
 pub struct DrawError {
@@ -66,13 +77,13 @@ struct Job {
 
 pub struct Diagrams {
     draw: Arc<dyn DrawDiagram>,
-    drawings: Drawings<Arc<RenderImage>, Job>,
+    drawings: Drawings<DiagramPicture, Job>,
     /// Blocks whose code the reader chose.
     code: HashSet<String>,
     /// The width a block had last, so that a block that comes back asks for its picture on its first frame.
     width: Option<f32>,
     /// The height a source's picture was shown at, in design pixels.
-    heights: HashMap<(u64, usize), f32>,
+    heights: HashMap<(u64, usize, u32), f32>,
     owners: u64,
 }
 
@@ -98,8 +109,8 @@ fn hash(value: impl Hash) -> u64 {
     hasher.finish()
 }
 
-fn drop_textures(gone: Vec<Arc<RenderImage>>, cx: &mut App) {
-    for image in gone {
+fn drop_textures(gone: Vec<DiagramPicture>, cx: &mut App) {
+    for DiagramPicture { image, .. } in gone {
         cx.drop_image(image, None);
     }
 }
@@ -140,12 +151,14 @@ impl Diagrams {
         key: DiagramKey,
         seen: bool,
         cx: &mut Context<Self>,
-    ) -> Drawing<Arc<RenderImage>> {
+    ) -> Drawing<DiagramPicture> {
         let freed = self.freed();
         let drawing = self.drawings.want(owner, key, seen, || Job { source: source.clone(), look });
-        // A block that waits for room is told.
+        // A block that waits for room is told, after this: blocks ask while they are drawn, and what is told then is
+        // dropped.
         if freed != self.freed() {
-            cx.notify();
+            let this = cx.entity_id();
+            cx.defer(move |cx| cx.notify(this));
         }
         self.pump(cx);
         drawing
@@ -216,21 +229,23 @@ impl Diagrams {
         self.width = Some(width);
     }
 
-    pub fn height(&self, source: &str) -> Option<f32> {
-        self.heights.get(&(hash(source), source.len())).copied()
+    /// The height a source's picture had in a block `width` wide (in steps, as widths are asked).
+    pub fn height(&self, source: &str, width: u32) -> Option<f32> {
+        self.heights.get(&(hash(source), source.len(), width)).copied()
     }
 
-    pub fn keep_height(&mut self, source: &str, height: f32) {
+    pub fn keep_height(&mut self, source: &str, width: u32, height: f32) {
         if self.heights.len() >= REMEMBERED {
             self.heights.clear();
         }
-        self.heights.insert((hash(source), source.len()), height);
+        self.heights.insert((hash(source), source.len(), width), height);
     }
 }
 
-fn picture(drawn: DrawnDiagram) -> Result<(Arc<RenderImage>, usize), (String, bool)> {
+fn picture(drawn: DrawnDiagram) -> Result<(DiagramPicture, usize), (String, bool)> {
     let bytes = drawn.pixels.len();
     let buffer = image::RgbaImage::from_raw(drawn.width, drawn.height, drawn.pixels);
     let buffer = buffer.ok_or_else(|| ("The diagram could not be drawn.".to_owned(), false))?;
-    Ok((Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])), bytes))
+    let image = Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]));
+    Ok((DiagramPicture { image, own: drawn.own }, bytes))
 }
