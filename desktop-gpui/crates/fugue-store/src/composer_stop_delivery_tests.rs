@@ -7,11 +7,11 @@ use fugue_hostlink::{ComposerCommand, Handle};
 use gpui::{AppContext as _, TestAppContext};
 
 use crate::composer::ComposerStore;
-use crate::composer_model::Op;
+use crate::composer_model::{Inflight, Op};
 use crate::composer_stop::{OFFER_LIMIT, STOP_AFTER};
 use crate::composer_stop_tests::{given_up, sending};
 use crate::composer_tests::{failure, host_in, open};
-use crate::composer_words::{failure_text, STOP_CANCELED};
+use crate::composer_words::{failure_text, without_message, STOP_FAILED};
 
 #[test]
 fn a_taken_stop_leaves_nothing_to_stop() {
@@ -151,8 +151,8 @@ fn a_canceled_stop_is_not_worded_as_a_held_message() {
     let mut c = open("running", "");
     c.interrupt("stop-1");
     c.on_written(Op::Interrupt, "s1", Err(failure("canceled")));
-    assert_eq!(c.error(), Some(STOP_CANCELED));
-    assert!(!failure_text(STOP_CANCELED).contains("message"));
+    assert_eq!(c.error(), Some(STOP_FAILED));
+    assert!(!failure_text(STOP_FAILED).contains("message"));
 }
 
 #[gpui::test]
@@ -189,4 +189,62 @@ fn a_send_alone_is_enough_to_hand_on() {
     assert!(c.error().is_none());
     assert!(c.take_handoff("s1", String::new()).is_some());
     assert!(!c.stoppable(), "it went with the hand-off");
+}
+
+/// Stop pressed during a Send, which then ends with `send` before the Stop is answered with `stop`.
+fn refused_after(send: &str, stop: &str) -> Option<String> {
+    let mut c = sending();
+    c.interrupt("stop-1");
+    c.on_written(Op::Send, "s1", Err(failure(send)));
+    c.on_written(Op::Interrupt, "s1", Err(failure(stop)));
+    assert!(!c.stopping());
+    c.error().map(str::to_owned)
+}
+
+#[test]
+fn a_stop_that_failed_keeps_what_is_known_of_the_send() {
+    for (send, stop) in [("deadline_exceeded", "vendor.turn_not_active"), ("vendor.delivery_unknown", "unavailable")] {
+        assert_eq!(refused_after(send, stop).as_deref(), Some(send));
+    }
+    // Pressing it after the Send ended does not clear the line either.
+    let mut c = given_up();
+    assert!(c.interrupt("stop-1").is_some());
+    assert_eq!(c.error(), Some("deadline_exceeded"));
+    c.on_written(Op::Interrupt, "s1", Err(failure("unavailable")));
+    assert_eq!(c.error(), Some("deadline_exceeded"));
+}
+
+#[test]
+fn the_line_of_a_send_that_a_lost_connection_left_unanswered_stays() {
+    let mut c = sending();
+    c.on_written(Op::Send, "s1", Err(failure("unavailable")));
+    assert!(c.interrupt("stop-1").is_some());
+    assert_eq!(c.error(), Some("unavailable"));
+}
+
+#[test]
+fn what_a_stop_said_goes_with_the_next_one() {
+    for (answer, shown) in [("canceled", STOP_FAILED), ("unavailable", "unavailable")] {
+        let mut c = open("running", "");
+        c.interrupt("stop-1");
+        c.on_written(Op::Interrupt, "s1", Err(failure(answer)));
+        assert_eq!(c.error(), Some(shown));
+        c.interrupt("stop-2");
+        assert_eq!(c.error(), None);
+    }
+}
+
+#[test]
+fn a_canceled_write_that_carries_no_message_speaks_of_none() {
+    for op in [Op::SetMode, Op::CancelQueued, Op::CancelPrompts] {
+        let mut c = open("running", "");
+        c.inflight.insert("s1".into(), inflight(op));
+        c.on_written(op, "s1", Err(failure("canceled")));
+        assert_eq!(c.error(), Some(without_message("canceled")), "{op:?}");
+        assert!(c.failure_line(None).is_some_and(|line| !line.contains("message")), "{op:?}");
+    }
+}
+
+fn inflight(op: Op) -> Inflight {
+    Inflight { op, text: String::new(), files: Vec::new(), call: None, resends: 0, held_back: false }
 }

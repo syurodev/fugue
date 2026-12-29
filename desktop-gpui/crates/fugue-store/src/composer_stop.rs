@@ -21,7 +21,7 @@ use gpui::Context;
 
 use crate::composer::ComposerStore;
 use crate::composer_model::{ComposerState, Effect, Op, Target};
-use crate::composer_words::{without_message, STOP_CANCELED, STOP_TOO_EARLY};
+use crate::composer_words::{without_message, STOP_FAILED, STOP_TOO_EARLY};
 
 /// How long a Send is on its way before Stop is offered for it, so that a quick one does not flash the button.
 pub(crate) const STOP_AFTER: Duration = Duration::from_millis(400);
@@ -172,6 +172,14 @@ impl ComposerState {
         }
     }
 
+    /// A Stop's failure. It never takes the place of a line already there, which may be all that is known of a Send.
+    fn stop_says(&mut self, session: &str, code: &str) {
+        if self.error.is_none() {
+            self.said = None;
+            self.error = Some((session.to_owned(), code.to_owned()));
+        }
+    }
+
     /// The Stop button and Escape. `None` when there is nothing to stop or a Stop is on its way.
     pub fn interrupt(&mut self, fresh: &str) -> Option<ComposerCommand> {
         let Target::Session(id) = self.target.clone() else { return None };
@@ -181,7 +189,13 @@ impl ComposerState {
         if !self.working() {
             self.early_stops.insert(id.clone());
         }
-        self.error = None;
+        // A warning that a message may have arrived stays; anything else shown is dealt with by pressing Stop.
+        let lost = self.deliveries.get(&id).is_some_and(|d| d.unanswered);
+        self.error.take_if(|(_, code)| match code.as_str() {
+            "deadline_exceeded" | "vendor.delivery_unknown" => false,
+            "unavailable" => !lost,
+            _ => true,
+        });
         self.note = None;
         Some(ComposerCommand::Interrupt { command_id: fresh.to_owned(), session_id: id })
     }
@@ -211,15 +225,13 @@ impl ComposerState {
                 let awaited = self.inflight.get(session_id).is_some_and(|w| w.op == Op::Send);
                 let arrived = delivery.is_some_and(|d| d.phase == Phase::Running);
                 if !arrived && (awaited || delivery.is_some_and(|d| d.unanswered)) {
-                    self.said = None;
-                    self.error = Some((session_id.to_owned(), STOP_TOO_EARLY.to_owned()));
+                    self.stop_says(session_id, STOP_TOO_EARLY);
                 }
             }
             Err(failure) => {
                 // `canceled` is worded for a message held back; of a Stop it means the request itself.
-                let code = if failure.code == "canceled" { STOP_CANCELED } else { without_message(&failure.code) };
-                self.said = None;
-                self.error = Some((session_id.to_owned(), code.to_owned()));
+                let code = if failure.code == "canceled" { STOP_FAILED } else { without_message(&failure.code) };
+                self.stop_says(session_id, code);
             }
         }
         effect
@@ -235,22 +247,14 @@ impl ComposerStore {
             return;
         }
         let (session, sent) = (session_id.clone(), command_id.clone());
-        let ends_at = cx.background_executor().now() + OFFER_LIMIT;
-        if let Some(delivery) = self.state.delivery(&session, &sent) {
-            delivery.ends_at = Some(ends_at);
+        if let Some(delivery) = self.state.delivery(session_id, command_id) {
+            delivery.ends_at = Some(cx.background_executor().now() + OFFER_LIMIT);
         }
+        self.arm_expiry(session_id, cx);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(STOP_AFTER).await;
-            let told = this.update(cx, |store, cx| {
-                store.state.send_is_slow(&session, &sent);
-                cx.notify();
-            });
-            if told.is_err() {
-                return;
-            }
-            cx.background_executor().timer(OFFER_LIMIT.saturating_sub(STOP_AFTER)).await;
             this.update(cx, |store, cx| {
-                store.state.send_over(&session, &sent);
+                store.state.send_is_slow(&session, &sent);
                 cx.notify();
             })
             .ok();
@@ -258,8 +262,9 @@ impl ComposerStore {
         .detach();
     }
 
-    /// Arms the rest of the limit of a delivery taken over from a composer that is gone, its timers with it.
-    pub(crate) fn rearm_stop(&mut self, session: &str, cx: &mut Context<Self>) {
+    /// Ends the offer for the delivery of `session` when its limit is over: armed at its departure, and again by a
+    /// composer that takes it over.
+    pub(crate) fn arm_expiry(&mut self, session: &str, cx: &mut Context<Self>) {
         let Some(delivery) = self.state.deliveries.get(session) else { return };
         let Some(ends_at) = delivery.ends_at else { return };
         let (session, sent) = (session.to_owned(), delivery.command_id.clone());

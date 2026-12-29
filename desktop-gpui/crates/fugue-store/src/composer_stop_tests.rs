@@ -200,7 +200,7 @@ fn a_send_given_up_on_keeps_stop_until_the_turn_runs_or_another_write_starts() {
     assert_eq!(c.stop_label(), "Stop sending");
     c.interrupt("stop-1");
     c.on_written(Op::Interrupt, "s1", Err(failure("vendor.turn_not_active")));
-    assert_eq!(c.error(), Some(STOP_TOO_EARLY));
+    assert_eq!(c.error(), Some("deadline_exceeded"), "the warning about the message stays");
 
     c.on_state(2, "s1", Ok(host_in("running", "")));
     assert_eq!(c.stop_label(), "Stop the running turn");
