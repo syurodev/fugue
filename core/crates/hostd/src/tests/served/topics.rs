@@ -10,17 +10,47 @@ use super::*;
 
 const APP: &str = "CLIENT_KIND_APP";
 
-pub(super) async fn subscribe(host: &Host, request: &str) -> UnixStream {
-    let mut stream = super::callers::hello(host, Some(APP)).await;
+/// A stream the host has begun to answer: what was read of it, and the rest to come.
+pub(super) struct Subscribed {
+    stream: UnixStream,
+    read: Vec<u8>,
+}
+
+impl Subscribed {
+    /// Reads on until `done` of all that has arrived.
+    async fn read_until(&mut self, what: &str, done: impl Fn(&[u8]) -> bool) {
+        while !done(&self.read) {
+            let read = tokio::time::timeout(DEADLINE, self.stream.read_buf(&mut self.read)).await;
+            assert!(matches!(read, Ok(Ok(1..))), "{what} did not arrive");
+        }
+    }
+
+    /// Reads on until `count` events have arrived: what was published is then delivered, and
+    /// the next write cannot take its place in the queue.
+    pub(super) async fn arrived(&mut self, count: usize) {
+        let marker = br#"{"event":"#;
+        let events = |read: &[u8]| read.windows(marker.len()).filter(|window| window == marker).count();
+        self.read_until("an event", |read| events(read) >= count).await;
+    }
+}
+
+/// Subscribes and waits for the head of the answer, which the host gives once it has the
+/// subscriber: nothing done after this is missed.
+pub(super) async fn subscribed(mut stream: UnixStream, request: &str) -> Subscribed {
     let envelope = super::callers::envelope(request);
     let procedure = "fugue.host.v1.HostService/Subscribe";
     super::callers::send(&mut stream, procedure, "application/connect+json", "", &envelope).await;
-    stream
+    let mut subscribed = Subscribed { stream, read: Vec::new() };
+    subscribed.read_until("the answer", |read| read.windows(4).any(|window| window == b"\r\n\r\n")).await;
+    subscribed
+}
+
+pub(super) async fn subscribe(host: &Host, request: &str) -> Subscribed {
+    subscribed(super::callers::hello(host, Some(APP)).await, request).await
 }
 
 /// Every message of the stream, to the end the host gives it.
-pub(super) async fn messages(mut stream: UnixStream) -> Vec<Value> {
-    let mut all = Vec::new();
+pub(super) async fn messages(Subscribed { mut stream, read: mut all }: Subscribed) -> Vec<Value> {
     let read = tokio::time::timeout(DEADLINE, stream.read_to_end(&mut all)).await;
     assert!(matches!(read, Ok(Ok(_))), "the stream did not end");
     let head = all.windows(4).position(|window| window == b"\r\n\r\n").unwrap();
@@ -51,11 +81,8 @@ pub(super) fn decoded(field: &Value) -> Value {
     serde_json::from_slice(&bytes).unwrap()
 }
 
-async fn call(host: &Host, method: &str, request: &str) -> Value {
-    let procedure = format!("fugue.host.v1.HostService/{method}");
-    let (code, answer) = super::callers::answered(host, APP, &procedure, request).await;
-    assert_eq!(code, "ok", "{method}: {answer}");
-    serde_json::from_str(&answer[answer.find('{').unwrap()..=answer.rfind('}').unwrap()]).unwrap()
+async fn call(host: &Host, method: &str, request: Value) -> Value {
+    super::memory_rpc::accepted(host, "fugue.host.v1.HostService/", method, &request).await
 }
 
 /// What a subscriber of `request` is told while a CLI joins and the host then drains.
@@ -64,16 +91,18 @@ async fn told(request: &str) -> Vec<Value> {
     let app = host.app().await;
     let stream = subscribe(&host, request).await;
     let cli = host.client(hostpb::ClientKind::CLIENT_KIND_CLI).await;
-    let status = call(&host, "HostStatus", "{}").await;
+    let tui = host.client(hostpb::ClientKind::CLIENT_KIND_TUI).await;
+    let background = host.client(hostpb::ClientKind::CLIENT_KIND_APP_BACKGROUND).await;
+    let status = call(&host, "HostStatus", json!({})).await;
     assert_eq!(
         [&status["hostVersion"], &status["incarnationId"], &status["supportedApiVersions"]],
         [&json!("rust-0.0.0"), &json!("boot"), &json!(["v1"])]
     );
-    // The app of the test, the subscriber, the one that asks, and the CLI.
-    assert_eq!(status["clients"], json!({ "app": 3, "cli": 1, "total": 4 }));
-    call(&host, "Shutdown", r#"{"commandId":"d"}"#).await;
+    // The apps: the one of the test, the subscriber and the one that asks. One of each other kind.
+    assert_eq!(status["clients"], json!({ "tui": 1, "cli": 1, "app": 3, "appBackground": 1, "total": 6 }));
+    call(&host, "Shutdown", json!({ "commandId": "d" })).await;
     let messages = messages(stream).await;
-    drop((app, cli));
+    drop((app, cli, tui, background));
     host.stop().await;
     messages
 }
@@ -122,6 +151,21 @@ async fn a_cursor_is_answered_with_what_came_after_it_and_no_snapshot() {
         assert_eq!(events[0].0, seen + 1);
         assert_counted_and_drained(&events);
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cursor_that_missed_nothing_is_resumed_without_a_snapshot() {
+    let host = Host::start(Setup { keyring: true, ..Setup::default() }).await;
+    // The subscriber joins first: its own join is what it has already seen.
+    let stream = super::callers::hello(&host, Some(APP)).await;
+    let seen = host.core.hub.sequence("host");
+    let request = format!(r#"{{"topic":"host","cursor":{{"topic":"host","incarnationId":"boot","sequence":"{seen}"}}}}"#);
+    let stream = subscribed(stream, &request).await;
+    call(&host, "Shutdown", json!({ "commandId": "d" })).await;
+    let messages = messages(stream).await;
+    assert!(messages.iter().all(|message| message.get("snapshot").is_none()), "{messages:?}");
+    assert_eq!(events(&messages)[0].0, seen + 1);
+    host.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -3,7 +3,7 @@
 
 use serde_json::{json, Value};
 
-use super::memory_rpc::{accepted, workspace};
+use super::memory_rpc::{accepted, base64, workspace};
 use super::refusals::{all_are_refused, Refusal};
 use super::*;
 
@@ -83,11 +83,6 @@ async fn a_request_that_names_nothing_is_refused_by_accounts_imports_and_work_it
     )
     .await;
     host.stop().await;
-}
-
-fn base64(bytes: &[u8]) -> String {
-    use base64::Engine as _;
-    base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
 #[tokio::test(flavor = "multi_thread")]

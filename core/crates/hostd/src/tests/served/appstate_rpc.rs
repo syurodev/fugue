@@ -3,7 +3,7 @@
 
 use serde_json::{json, Value};
 
-use super::memory_rpc::accepted;
+use super::memory_rpc::{accepted, base64};
 use super::refusals::{all_are_refused, Refusal};
 use super::*;
 
@@ -11,11 +11,6 @@ const APP: &str = "CLIENT_KIND_APP";
 const STATE: &str = "fugue.appstate.v1.AppStateService/";
 const ONE: &str = "0198f000-0000-7000-8000-000000000001";
 const TWO: &str = "0198f000-0000-7000-8000-000000000002";
-
-fn base64(text: &str) -> String {
-    use base64::Engine as _;
-    base64::engine::general_purpose::STANDARD.encode(text)
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_window_is_saved_and_deleted_at_the_revision_the_caller_knows() {
@@ -53,7 +48,9 @@ async fn a_window_is_saved_and_deleted_at_the_revision_the_caller_knows() {
     all_are_refused(&host, APP, vec![refused("DeleteWindow", delete("d2", 1), "failed_precondition", "delete the saved window")]).await;
     let windows = accepted(&host, STATE, "ListWindows", &json!({})).await;
     assert_eq!(windows["windows"].as_array().unwrap().len(), 1, "{windows}");
-    assert_eq!((&windows["windows"][0]["windowId"], &windows["windows"][0]["revision"]), (&json!(ONE), &json!("1")));
+    let saved = &windows["windows"][0];
+    assert_eq!((&saved["windowId"], &saved["revision"], &saved["layout"]), (&json!(ONE), &json!("1"), &json!(layout)));
+    assert!(saved["updatedAt"].as_str().is_some_and(|at| at.starts_with("20")), "{saved}");
 
     let preferences = base64(r#"{"schema_version":1,"theme":"dark"}"#);
     let put = json!({ "commandId": "p1", "preferences": preferences });

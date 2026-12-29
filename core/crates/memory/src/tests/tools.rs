@@ -1,5 +1,6 @@
 //! What the model is told of the memory tools: the names, the words and the argument schemas,
-//! the ones the Go host served. `testdata/tools.txt` is them; a change of a tool changes it.
+//! started from the ones the Go host served (`fugue_memory_write` says one sentence more since).
+//! `testdata/tools.txt` is them; a change of a tool changes it.
 
 use crate::{instructions_preamble, ToolName};
 

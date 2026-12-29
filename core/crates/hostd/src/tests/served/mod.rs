@@ -43,6 +43,7 @@ mod attachment_rpc;
 mod callers;
 mod database_rpc;
 mod edges;
+mod memory_events;
 mod memory_reads;
 mod memory_rpc;
 mod principal;

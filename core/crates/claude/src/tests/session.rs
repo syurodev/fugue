@@ -307,6 +307,10 @@ async fn the_live_controls_round_trip() {
     assert_eq!(session.context_usage().await.unwrap().used_tokens, 10);
     assert_eq!(session.mcp_status().await.unwrap()[0].name, "fugue");
     session.stop_task("task-1").await.unwrap();
+    // A server with no name is not asked for.
+    assert_eq!(session.mcp_reconnect("").await.unwrap_err().code(), Code::InvalidArgument);
+    session.mcp_status().await.unwrap();
+    assert_eq!(written(&dir, "mcp_reconnect"), 0);
     session.close(CloseReason::HostStop).await.unwrap();
 }
 
