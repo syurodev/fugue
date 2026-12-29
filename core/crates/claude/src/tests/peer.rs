@@ -199,6 +199,17 @@ fn a_run_holds_the_call_its_report_was_sent_by() {
         frame["handback"] = by;
         assert_eq!(sent_by(&feed(&mut launched(normalizer()), &frame)), "");
     }
+    // Sent, but the frame holds no words of it: the run keeps opening to its summary.
+    assert_eq!(sent_by(&feed(&mut launched(normalizer()), &notified(json!({"toolUseId":"toolu_hb"})))), "");
+}
+
+#[test]
+fn a_run_that_starts_again_has_sent_no_report_yet() {
+    let mut n = launched(normalizer());
+    feed(&mut n, &notified(json!({"text":"RED","toolUseId":"toolu_hb"})));
+    let started = json!({"type":"system","subtype":"task_started","tool_use_id":"toolu_1","task_id":AGENT,
+        "description":"slow job","is_backgrounded":true});
+    assert_eq!(sent_by(&feed(&mut n, &started)), "");
 }
 
 #[test]
