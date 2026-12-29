@@ -666,11 +666,12 @@ prompt's own limit holds, when it is sent. The rules are `fugue-store/src/droppe
   prompt templates: four built in, plus up to 50 of the user's own.
 - Escape, in order: closes what is open, lets a selection go, stops the running turn or the Send on its way, folds the
   expanded field. Once per press, only from the composer that has the focus, never while the input method composes.
-- Stop for a Send (FUG-696, `composer_stop.rs`): offered once a Send of a live session is 400 ms out, in the window
-  that sent it, and labelled "Stop sending" while no turn runs. It stays for a Send given up on without an answer, or whose
-  answer a lost connection took, until the session is seen running (and is not offered for that Send again), another
-  write starts, or 140 s have passed since it first left. That is an upper bound: the host's 120 s for one delivery, its
-  10 s cap on the start snapshot before it, and a 10 s margin; the host does not report its own deadline. A start offers none. A Send that resumes a stopped
+- Stop for a Send (FUG-696, `composer_stop.rs`): offered once a Send of a live session is 400 ms out, in every window on
+  the session (they share its composer), and labelled "Stop sending" while no turn runs. It stays for a Send given up on without an answer, or whose
+  answer a lost connection took, until the session is seen running (and is not offered for that Send again), a Stop is taken, another
+  write starts, or 140 s have passed since it first left. That covers, for a Send to a live session, the host's 120 s for one delivery, its
+  10 s cap on the start snapshot before it, and a 10 s margin; the host does not report its own deadline, and a Send that
+  resumes a session has the resume and the account check ahead of these. A start offers none. A Send that resumes a stopped
   session offers it once the session is ready again.
 - A paste of 2,000 characters or 25 lines becomes a chip. Its text is appended to the prompt and counts toward the
   prompt limit (Electron attaches a file instead).

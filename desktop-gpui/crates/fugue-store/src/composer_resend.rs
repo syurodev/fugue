@@ -184,6 +184,7 @@ impl ComposerStore {
         let key = handoff.session_id.clone();
         let handed = handoff.text.clone();
         let (text, command) = self.state.adopt(handoff);
+        self.rearm_stop(&key, cx);
         keep_handed(&key, &handed, cx);
         if let Some(text) = text {
             cx.emit(ComposerEvent::Restore { key, text });

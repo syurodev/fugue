@@ -16,7 +16,7 @@ fn entry(id: &str, file: bool) -> (String, Handoff) {
             files.read(job.id, Ok(bytes()));
         }
     }
-    (id.to_owned(), Handoff { session_id: id.into(), text: "typed".into(), error: None, said: None, retry: None, files })
+    (id.to_owned(), Handoff { session_id: id.into(), text: "typed".into(), error: None, said: None, retry: None, files, delivery: None })
 }
 
 #[test]

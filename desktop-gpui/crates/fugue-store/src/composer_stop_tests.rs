@@ -9,10 +9,10 @@ use crate::composer::ComposerStore;
 use crate::composer_model::{ComposerState, Op};
 use crate::composer_stop::{OFFER_LIMIT, STOP_AFTER};
 use crate::composer_tests::{failure, host_in, open, open_draft, open_with};
-use crate::composer_words::{failure_text, STOP_CANCELED, STOP_TOO_EARLY};
+use crate::composer_words::{failure_text, STOP_TOO_EARLY};
 
 /// A Send of `s1` that has been on its way long enough.
-fn sending() -> ComposerState {
+pub(crate) fn sending() -> ComposerState {
     let mut c = open("ready", "");
     assert!(c.submit("hello", "send-1").is_some());
     assert!(c.departed("s1", "send-1"));
@@ -132,58 +132,6 @@ fn a_reconnect_forgets_a_stop_pressed_early_and_keeps_the_send_that_may_arrive()
 }
 
 #[test]
-fn a_quick_send_that_a_reconnect_left_unanswered_offers_stop() {
-    let mut c = open("ready", "");
-    c.submit("hello", "send-1");
-    c.departed("s1", "send-1");
-    c.reconnected();
-    assert!(c.stoppable());
-}
-
-#[test]
-fn a_stop_refused_after_the_turn_was_seen_says_nothing() {
-    let mut c = sending();
-    c.interrupt("stop-1");
-    c.on_state(2, "s1", Ok(host_in("running", "")));
-    c.on_written(Op::Interrupt, "s1", Err(failure("vendor.turn_not_active")));
-    assert_eq!(c.error(), None);
-}
-
-#[test]
-fn the_offer_outlasts_the_hosts_snapshot_and_delivery_limits() {
-    // 10 s for the start snapshot and 120 s for the delivery, one after the other.
-    assert!(OFFER_LIMIT > Duration::from_secs(130));
-}
-
-#[test]
-fn a_send_seen_running_is_never_offered_again() {
-    // Still in flight: not after the turn, not by the slow timer, not once given up on.
-    let mut c = open("ready", "");
-    let command = c.submit("hello", "send-1").unwrap();
-    c.remember(&command);
-    c.departed("s1", "send-1");
-    c.on_state(2, "s1", Ok(host_in("running", "")));
-    c.on_state(3, "s1", Ok(host_in("ready", "")));
-    c.send_is_slow("s1", "send-1");
-    assert!(!c.stoppable());
-    c.typed_over("s1", "hello again");
-    c.on_written(Op::Send, "s1", Err(failure("deadline_exceeded")));
-    assert!(!c.stoppable());
-    c.reconnected();
-    assert!(!c.stoppable());
-}
-
-#[test]
-fn a_repeat_by_hand_keeps_the_delivery_and_its_limit() {
-    let mut c = given_up();
-    c.typed_over("s1", "hello");
-    assert!(c.submit("hello", "send-2").is_some());
-    assert!(!c.departed("s1", "send-1"), "the same command id is the same delivery");
-    c.send_over("s1", "send-1");
-    assert!(!c.stoppable());
-}
-
-#[test]
 fn a_refused_stop_claims_nothing_and_its_line_goes_when_the_turn_is_seen() {
     let mut c = sending();
     c.interrupt("stop-1");
@@ -191,42 +139,6 @@ fn a_refused_stop_claims_nothing_and_its_line_goes_when_the_turn_is_seen() {
     assert!(!failure_text(STOP_TOO_EARLY).contains("on its way"));
     c.on_state(2, "s1", Ok(host_in("running", "")));
     assert_eq!(c.error(), None);
-}
-
-#[test]
-fn a_canceled_stop_is_not_worded_as_a_held_message() {
-    let mut c = open("running", "");
-    c.interrupt("stop-1");
-    c.on_written(Op::Interrupt, "s1", Err(failure("canceled")));
-    assert_eq!(c.error(), Some(STOP_CANCELED));
-    assert!(!failure_text(STOP_CANCELED).contains("message"));
-}
-
-#[gpui::test]
-fn an_adopted_send_has_a_limit_too_and_a_repeat_does_not_restart_it(cx: &mut TestAppContext) {
-    let (handle, _commands) = Handle::watched();
-    let store = cx.new(|_| {
-        let mut store = ComposerStore::new(Some(handle));
-        store.state = open("ready", "");
-        store
-    });
-    let command = store.update(cx, |s, _| s.state.submit("hello", "send-1")).unwrap();
-    store.update(cx, |s, cx| {
-        s.state.remember(&command);
-        // As `send_adopted` leaves it: one repeat already counted.
-        s.state.inflight.get_mut("s1").unwrap().resends = 1;
-        s.post(command, cx);
-    });
-    cx.run_until_parked();
-    cx.executor().advance_clock(OFFER_LIMIT / 2);
-    cx.run_until_parked();
-    let repeat = ComposerCommand::Send { command_id: "send-1".into(), session_id: "s1".into(), text: "hello".into(), files: Vec::new() };
-    store.update(cx, |s, cx| s.post(repeat, cx));
-    cx.run_until_parked();
-    store.read_with(cx, |s, _| assert!(s.state.stoppable()));
-    cx.executor().advance_clock(OFFER_LIMIT / 2);
-    cx.run_until_parked();
-    store.read_with(cx, |s, _| assert!(!s.state.stoppable(), "counted from the first departure"));
 }
 
 #[test]
@@ -271,7 +183,7 @@ fn a_quick_send_shows_no_button(cx: &mut TestAppContext) {
 }
 
 /// A Send the composer gave up on: its words were edited, so it is not repeated.
-fn given_up() -> ComposerState {
+pub(crate) fn given_up() -> ComposerState {
     let mut c = open("ready", "");
     let command = c.submit("hello", "send-1").unwrap();
     c.remember(&command);

@@ -25,6 +25,9 @@ impl ComposerState {
         if !handoff.files.is_empty() {
             self.tray_mut(&handoff.session_id).merge(handoff.files);
         }
+        if let Some(delivery) = handoff.delivery {
+            self.deliveries.insert(handoff.session_id.clone(), delivery);
+        }
         let shown = self.target == Target::Session(handoff.session_id.clone());
         let command = self.send_adopted(&handoff.session_id, &handoff.text, shown);
         if shown {
@@ -41,13 +44,16 @@ impl ComposerState {
         let retry = self.retry.take_if(|r| r.key == session_id);
         let files = self.files.remove(session_id).unwrap_or_default().settled();
         let held = self.stash.remove(session_id).filter(|held| *held != text);
-        (error.is_some() || retry.is_some() || held.is_some() || !files.is_empty()).then(|| Handoff {
+        let delivery = self.take_delivery(session_id);
+        let kept = error.is_some() || retry.is_some() || held.is_some() || !files.is_empty() || delivery.is_some();
+        kept.then(|| Handoff {
             session_id: session_id.to_owned(),
             text: held.map_or_else(|| text.clone(), |held| joined(&text, held)),
             error,
             said,
             retry,
             files,
+            delivery,
         })
     }
 

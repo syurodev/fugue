@@ -4,13 +4,17 @@
 //! It is offered while a turn runs, and also while a Send of the session is on its way (FUG-696): the host says
 //! `running` only once the vendor has the message, and takes a Stop before that. A Send answered within [`STOP_AFTER`]
 //! shows no button. A Send given up on without an answer (`deadline_exceeded`, or a lost connection) may still be
-//! delivered, so Stop stays for it. Each delivery has one [`Delivery`] record: it ends when the host answers, another
-//! write starts, the session is seen running, or [`OFFER_LIMIT`] has passed since it first left. That limit is an upper
-//! bound on the host's own, not its deadline. Only the composer that sent knows of its Send, so another window offers
-//! Stop when the turn runs. A start has no session to name yet. A Send that resumes a stopped session has none the host
-//! could stop until the session is ready again, and offers Stop from then on.
+//! delivered, so Stop stays for it. Each delivery has one [`Delivery`] record: it ends when the host answers, a Stop is
+//! taken, another write starts, the session is seen running, or [`OFFER_LIMIT`] has passed since it first left. A
+//! composer that is let go hands the record on with that limit. The windows on one session share its composer, so each
+//! offers Stop. A start has no session to name yet. A Send that resumes a stopped session has none the host could stop
+//! until the session is ready again, and offers Stop from then on.
+//!
+//! [`OFFER_LIMIT`] covers the host's limits for a Send to a live session. One that resumes a session has the resume and
+//! the account check ahead of them, so there the host may still be delivering when the offer ends. A turn that starts
+//! and ends with no state read in between is not seen: a button left for that Send can then stop a newer turn.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fugue_hostlink::{ComposerCommand, RpcFailure};
 use gpui::Context;
@@ -49,6 +53,8 @@ pub(crate) struct Delivery {
     phase: Phase,
     /// No answer is awaited any more, and none said how it went.
     unanswered: bool,
+    /// When [`OFFER_LIMIT`] is over, for a composer that takes the record over.
+    ends_at: Option<Instant>,
 }
 
 impl Delivery {
@@ -89,7 +95,7 @@ impl ComposerState {
         if !sending || self.deliveries.get(session).is_some_and(|d| d.command_id == command_id) {
             return false;
         }
-        let delivery = Delivery { command_id: command_id.to_owned(), phase: Phase::Sent, unanswered: false };
+        let delivery = Delivery { command_id: command_id.to_owned(), phase: Phase::Sent, unanswered: false, ends_at: None };
         self.deliveries.insert(session.to_owned(), delivery);
         true
     }
@@ -112,9 +118,10 @@ impl ComposerState {
         }
     }
 
-    /// A write of `session` starts under `command_id`: a repeat by hand keeps its delivery, anything else ends it.
+    /// A write of `session` starts under `command_id`: a repeat by hand keeps its delivery, unless that expired; the
+    /// new departure then has a limit of its own. Anything else ends it.
     pub(crate) fn write_starts(&mut self, session: &str, command_id: &str) {
-        match self.delivery(session, command_id) {
+        match self.delivery(session, command_id).filter(|d| d.phase != Phase::Expired) {
             Some(delivery) => delivery.unanswered = false,
             None => {
                 self.deliveries.remove(session);
@@ -122,14 +129,32 @@ impl ComposerState {
         }
     }
 
-    /// The Send of `session` is over here: `unanswered` when nothing said how it went.
-    pub(crate) fn send_answered(&mut self, session: &str, unanswered: bool) {
-        match self.deliveries.get_mut(session) {
-            Some(delivery) if unanswered => delivery.unanswered = true,
-            _ => {
-                self.deliveries.remove(session);
-            }
+    /// The Send of `session` is over here, with `failure` when it was refused or lost.
+    pub(crate) fn send_answered(&mut self, session: &str, failure: Option<&str>) {
+        let Some(delivery) = self.deliveries.get_mut(session) else { return };
+        // A dropped connection answers `unavailable` before `reconnected` comes; a quick one never reached the host.
+        let lost = failure == Some("unavailable") && delivery.phase != Phase::Sent;
+        if lost || failure == Some("deadline_exceeded") {
+            delivery.unanswered = true;
+        } else {
+            self.deliveries.remove(session);
         }
+    }
+
+    /// The host took a Stop of `session`: nothing is left to offer it for. A Send still awaited keeps its record, so
+    /// that an automatic repeat of it offers none again.
+    fn stop_taken(&mut self, session: &str) {
+        if !self.inflight.get(session).is_some_and(|w| w.op == Op::Send) {
+            self.deliveries.remove(session);
+        } else if let Some(delivery) = self.deliveries.get_mut(session) {
+            delivery.phase = Phase::Expired;
+        }
+    }
+
+    /// What a composer that is let go hands on of its Send: nothing once no Stop could be offered for it.
+    pub(crate) fn take_delivery(&mut self, session: &str) -> Option<Delivery> {
+        let delivery = self.deliveries.remove(session)?;
+        matches!(delivery.phase, Phase::Sent | Phase::Slow).then_some(Delivery { unanswered: true, ..delivery })
     }
 
     /// The connection was lost: no Send in flight will be answered, and the host may still deliver each.
@@ -172,6 +197,9 @@ impl ComposerState {
         if !self.stops.remove(session_id) {
             return effect;
         }
+        if result.is_ok() {
+            self.stop_taken(session_id);
+        }
         match result {
             // What changed is read at once; the topic's signal would come anyway, a moment later.
             Ok(()) if self.target == Target::Session(session_id.to_owned()) => effect.commands = self.signal(),
@@ -207,6 +235,10 @@ impl ComposerStore {
             return;
         }
         let (session, sent) = (session_id.clone(), command_id.clone());
+        let ends_at = cx.background_executor().now() + OFFER_LIMIT;
+        if let Some(delivery) = self.state.delivery(&session, &sent) {
+            delivery.ends_at = Some(ends_at);
+        }
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(STOP_AFTER).await;
             let told = this.update(cx, |store, cx| {
@@ -217,6 +249,23 @@ impl ComposerStore {
                 return;
             }
             cx.background_executor().timer(OFFER_LIMIT.saturating_sub(STOP_AFTER)).await;
+            this.update(cx, |store, cx| {
+                store.state.send_over(&session, &sent);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Arms the rest of the limit of a delivery taken over from a composer that is gone, its timers with it.
+    pub(crate) fn rearm_stop(&mut self, session: &str, cx: &mut Context<Self>) {
+        let Some(delivery) = self.state.deliveries.get(session) else { return };
+        let Some(ends_at) = delivery.ends_at else { return };
+        let (session, sent) = (session.to_owned(), delivery.command_id.clone());
+        let left = ends_at.saturating_duration_since(cx.background_executor().now());
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(left).await;
             this.update(cx, |store, cx| {
                 store.state.send_over(&session, &sent);
                 cx.notify();

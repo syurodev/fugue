@@ -5,6 +5,7 @@ use fugue_hostlink::{ComposerCommand, Write};
 
 use crate::attach_model::Tray;
 use crate::composer_resend::Call;
+use crate::composer_stop::Delivery;
 
 /// The write in flight for a target.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,4 +111,6 @@ pub struct Handoff {
     pub(crate) said: Option<(String, String)>,
     pub(crate) retry: Option<Retry>,
     pub(crate) files: Tray,
+    /// The Send that may still be on its way, which Stop is offered for.
+    pub(crate) delivery: Option<Delivery>,
 }

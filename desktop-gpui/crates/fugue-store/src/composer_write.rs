@@ -225,8 +225,7 @@ impl ComposerState {
         let mut effect = Effect::default();
         let Some(held) = self.settle_write(session_id, op) else { return effect };
         if op == Op::Send {
-            // `deadline_exceeded`: given up on here, while the host may go on delivering it.
-            self.send_answered(session_id, result.as_ref().is_err_and(|failure| failure.code == "deadline_exceeded"));
+            self.send_answered(session_id, result.as_ref().err().map(|failure| failure.code.as_str()));
         }
         match result {
             Ok(()) => {
@@ -314,8 +313,15 @@ impl ComposerState {
                 effect.clear = Some((draft_key.to_owned(), held.text.clone()));
                 effect.select = shown.then(|| session_id.clone());
                 let files = self.files.remove(draft_key).unwrap_or_default().settled();
-                effect.handoff =
-                    Some(Handoff { session_id, text: held.text, error: self.error.take(), said: None, retry: self.retry.take(), files });
+                effect.handoff = Some(Handoff {
+                    session_id,
+                    text: held.text,
+                    error: self.error.take(),
+                    said: None,
+                    retry: self.retry.take(),
+                    files,
+                    delivery: None,
+                });
             }
         }
         effect

@@ -220,6 +220,7 @@ fn what_a_draft_hands_on_waits_for_the_pane_of_the_new_session(cx: &mut TestAppC
         said: None,
         retry: None,
         files: Default::default(),
+        delivery: None,
     };
     cx.update(|cx| l.store.update(cx, |s, cx| s.panes.hand_off(handoff, cx)));
     show(&l, &["n"], cx);
