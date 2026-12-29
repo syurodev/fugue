@@ -16,6 +16,9 @@ use crate::DB_FILE_NAME;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// `PRAGMA synchronous` of `FULL`.
 const SYNCHRONOUS_FULL: i64 = 2;
+/// How long a stop waits for another program's read before it leaves the log: well inside what the
+/// host gives its store to close.
+const STOP_WAIT: Duration = Duration::from_secs(1);
 /// The log is folded into the database once it holds this many pages.
 const CHECKPOINT_PAGES: u32 = 1000;
 /// The log file is cut back to this size when it starts over.
@@ -115,6 +118,14 @@ pub fn erase_log(conn: &Connection) -> Result<(), Error> {
     match done {
         true => Ok(()),
         false => Err(Error::new(Code::Unavailable, "what was removed is still in the database's log")),
+    }
+}
+
+/// Empties the log before the connection closes; SQLite then removes it.
+pub(crate) fn empty_at_stop(conn: &Connection) {
+    if conn.busy_timeout(STOP_WAIT).is_ok() {
+        // What is left is taken up by the next start.
+        let _left = empty_log(conn);
     }
 }
 

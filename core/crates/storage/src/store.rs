@@ -209,7 +209,7 @@ fn serve(mut conn: Connection, mut queue: mpsc::UnboundedReceiver<Job>) {
         db::retry_erase(&conn);
     }
     // A stop leaves no log: SQLite removes the files as the last connection closes.
-    let _owed = db::erase_log(&conn);
+    db::empty_at_stop(&conn);
     drop(conn);
     while queue.blocking_recv().is_some() {}
 }
