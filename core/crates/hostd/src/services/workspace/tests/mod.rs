@@ -201,6 +201,7 @@ async fn a_confirmation_accepts_only_what_its_connection_was_shown() {
     let created = fx.create(first).await;
     fx.edit(&created.id, "[policy]\nshell_allow = [\"make *\"]");
 
+    let mut events = fx.subscribe(WORKSPACES).await;
     // Nothing was shown yet, whoever asks and however right the hash.
     // The host has read the edit and announced it, but sent nobody the changes.
     let effective = pb::GetEffectiveConfigRequest { id: created.id.clone(), ..Default::default() };
@@ -213,6 +214,9 @@ async fn a_confirmation_accepts_only_what_its_connection_was_shown() {
     let pending = fx.get(first, &created.id).await.unwrap();
     assert!(pending.pending_policy_confirmation);
     assert_eq!(pending.policy_diff.len(), 1, "{:?}", pending.policy_diff);
+    // What the user approves: the value in force and the one the file asks for.
+    let diff = &pending.policy_diff[0];
+    assert_eq!((diff.key.as_str(), diff.old_value.as_str(), diff.new_value.as_str()), ("policy.shell_allow", "[]", r#"["make *"]"#));
     // Shown to the first connection, not to the second.
     let refused = fx.confirm(second, &created.id, &pending.config_hash).await.unwrap_err();
     assert_eq!(refused.message(), "workspace configuration requires confirmation");
@@ -242,6 +246,10 @@ async fn a_confirmation_accepts_only_what_its_connection_was_shown() {
     let pending = fx.get(first, &created.id).await.unwrap();
     let confirmed = fx.confirm(first, &created.id, &pending.config_hash).await.unwrap();
     assert!(!confirmed.pending_policy_confirmation);
+    let mut kinds: Vec<&str> =
+        std::iter::from_fn(|| futures::FutureExt::now_or_never(events.next()).flatten()).map(|event| event.kind).collect();
+    assert_eq!(kinds.pop(), Some("confirmed"));
+    assert!(!kinds.is_empty() && kinds.iter().all(|kind| *kind == "pending_confirmation"), "{kinds:?}");
     assert_eq!(lock(&fx.policy).as_slice(), std::slice::from_ref(&created.id));
 }
 
