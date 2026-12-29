@@ -44,6 +44,9 @@ func playFakeVendor(args []string) bool {
 		}
 		return true
 	case "-p":
+		if _, err := os.Stdout.WriteString(fakeE2EInitLine); err != nil {
+			os.Exit(1)
+		}
 		playFakeVendorTurns(args)
 		return true
 	default:
