@@ -1,4 +1,4 @@
-//! Tests of the projection: the parity vectors written by the Go tests, and hostile input.
+//! Tests of the projection: the parity vectors recorded from the Go host, and hostile input.
 
 mod chips;
 mod delta;

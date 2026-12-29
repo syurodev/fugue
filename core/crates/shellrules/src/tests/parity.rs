@@ -1,6 +1,6 @@
 //! Parity with `internal/shellrules` through `testdata/`: `parity.json` is what the Go rules
-//! decide, `rust.json` what these decide, which the Go test `TestRustPortIsNeverLooser` reads.
-//! `UPDATE_RUST_VECTORS=1` rewrites the second.
+//! decided, `rust.json` what these decide: a record of their decisions, so that a change of one
+//! is seen. `UPDATE_RUST_VECTORS=1` rewrites the second.
 
 use serde::{Deserialize, Serialize};
 

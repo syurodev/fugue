@@ -1,5 +1,5 @@
-//! The Go host's own output for hand-written frames, decisions and requests (vectors.json, made by
-//! `rust_parity_test.go`).
+//! The Go host's own output for hand-written frames, decisions and requests (vectors.json, as
+//! recorded from it).
 
 use std::collections::BTreeMap;
 

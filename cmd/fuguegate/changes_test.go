@@ -52,24 +52,24 @@ func TestChangeScope(t *testing.T) {
 		{"docs only", []string{"docs/plans/f5.2-event-stream.md", "README.md", "docs/adr/0003-desktop-electron.md", "docs/adr/0004-desktop-gpui.md", "AGENTS.md"}, changeScope{}},
 		{"frozen electron client runs no job", []string{"desktop/src/hostlink/link.ts", "desktop/README.md", "desktop/bun.lock"}, changeScope{}},
 		{"Go file under the frozen electron client is Go", []string{"desktop/tool/main.go"}, changeScope{code: true, platform: true}},
-		{"client code", []string{"pkg/client/client.go"}, changeScope{code: true, core: true}},
-		{"generated code", []string{"pkg/pb/x/x.pb.go"}, changeScope{code: true, core: true}},
+		{"client code", []string{"pkg/client/client.go"}, changeScope{code: true}},
+		{"generated code", []string{"pkg/pb/x/x.pb.go"}, changeScope{code: true}},
 		{"proto sources are Go inputs", []string{"proto/fugue/host/v1/event.proto"}, changeScope{code: true, rust: true, core: true}},
 		{"markdown fixture is code", []string{"internal/arch/testdata/layers-good/docs/adr/0002-vendor-domain.md"}, changeScope{code: true}},
 		{"root testdata markdown is code", []string{"testdata/notes.md"}, changeScope{code: true}},
 		{"gate document is code", []string{"docs/quality-gates.md"}, changeScope{code: true}},
-		{"portable Go", []string{"internal/kernel/decide.go", "docs/ports.md"}, changeScope{code: true, core: true}},
-		{"build constraint", []string{"internal/vendor/proc.go"}, changeScope{code: true, platform: true, core: true}},
-		{"constraint after the package clause is not one", []string{"internal/vendor/after.go"}, changeScope{code: true, core: true}},
-		{"deleted Go file", []string{"internal/vendor/gone.go"}, changeScope{code: true, platform: true, core: true}},
-		{"darwin suffix", []string{"internal/x/peer_darwin.go"}, changeScope{code: true, platform: true, core: true}},
-		{"unix test suffix", []string{"internal/x/lock_unix_test.go"}, changeScope{code: true, platform: true, core: true}},
-		{"other suffix", []string{"internal/x/socket_other.go"}, changeScope{code: true, platform: true, core: true}},
-		{"os before arch", []string{"internal/x/sys_linux_amd64.go"}, changeScope{code: true, platform: true, core: true}},
-		{"process tree", []string{"internal/process/stop.go"}, changeScope{code: true, platform: true, core: true}},
+		{"portable Go", []string{"internal/kernel/decide.go", "docs/ports.md"}, changeScope{code: true}},
+		{"build constraint", []string{"internal/vendor/proc.go"}, changeScope{code: true, platform: true}},
+		{"constraint after the package clause is not one", []string{"internal/vendor/after.go"}, changeScope{code: true}},
+		{"deleted Go file", []string{"internal/vendor/gone.go"}, changeScope{code: true, platform: true}},
+		{"darwin suffix", []string{"internal/x/peer_darwin.go"}, changeScope{code: true, platform: true}},
+		{"unix test suffix", []string{"internal/x/lock_unix_test.go"}, changeScope{code: true, platform: true}},
+		{"other suffix", []string{"internal/x/socket_other.go"}, changeScope{code: true, platform: true}},
+		{"os before arch", []string{"internal/x/sys_linux_amd64.go"}, changeScope{code: true, platform: true}},
+		{"process tree", []string{"internal/process/stop.go"}, changeScope{code: true, platform: true}},
 		{"host api", []string{"internal/hostapi/README.md"}, changeScope{}},
-		{"host api code", []string{"internal/hostapi/server.go"}, changeScope{code: true, platform: true, core: true}},
-		{"entry point", []string{"cmd/fugue/serve.go"}, changeScope{code: true, platform: true, core: true}},
+		{"host api code", []string{"internal/hostapi/server.go"}, changeScope{code: true, platform: true}},
+		{"entry point", []string{"cmd/fugue/serve.go"}, changeScope{code: true, platform: true}},
 		{"workflow", []string{prCI}, changeScope{code: true, platform: true, rust: true, core: true}},
 		{"nightly workflow drives macOS core jobs", []string{".github/workflows/nightly.yml"}, changeScope{code: true, platform: true}},
 		{"build workflow drives macOS core jobs", []string{".github/workflows/build.yml"}, changeScope{code: true, platform: true}},
@@ -78,9 +78,9 @@ func TestChangeScope(t *testing.T) {
 		{"pr-meta workflow runs no macOS core job", []string{".github/workflows/pr-meta.yml"}, changeScope{code: true}},
 		{"module", []string{"go.sum"}, changeScope{code: true, platform: true, core: true}},
 		{"task file", []string{taskfile}, changeScope{code: true, platform: true, rust: true, core: true}},
-		{"changed tests run the core job", []string{"internal/vendor/b_test.go", "internal/kernel/decide_test.go", "internal/vendor/a_test.go", "internal/kernel/decide.go"}, changeScope{code: true, platform: false, core: true}},
-		{"test fixtures are not packages", []string{"internal/kernel/testdata/decide_test.go"}, changeScope{code: true, core: true}},
-		{"a deleted test leaves nothing to rerun", []string{"internal/gone/gone_test.go"}, changeScope{code: true, platform: true, core: true}},
+		{"changed tests", []string{"internal/vendor/b_test.go", "internal/kernel/decide_test.go", "internal/vendor/a_test.go", "internal/kernel/decide.go"}, changeScope{code: true, platform: false}},
+		{"test fixtures are not packages", []string{"internal/kernel/testdata/decide_test.go"}, changeScope{code: true}},
+		{"a deleted test leaves nothing to rerun", []string{"internal/gone/gone_test.go"}, changeScope{code: true, platform: true}},
 		{"empty change set runs everything", nil, everything()},
 		{"blank entries only", []string{"", " "}, everything()},
 	}
@@ -170,15 +170,7 @@ func TestChangeScopeSkipsGoJobsAndPicksFuzzPackages(t *testing.T) {
 	t.Parallel()
 	checkScopes(t, scopeFixture(t), []scopeCase{
 		{"gpui client only", []string{gpuiMain, "desktop-gpui/Cargo.lock", "desktop-gpui/README.md"}, changeScope{rust: true}},
-		{"contract tests of the Rust host run the core job", []string{"cmd/fugue/contract_rust_test.go", "cmd/fugue/contract_rpc_test.go"}, changeScope{code: true, platform: true, core: true}},
-		{"the bridge test and the core builder run the core job", []string{"internal/hostapi/bridge_rust_test.go", "internal/testutil/corebuild.go"}, changeScope{code: true, platform: true, core: true}},
 		{"a new migration runs the core job", []string{"internal/storage/migrations/9999_new.sql"}, changeScope{code: true, platform: true, core: true}},
-		{"the Go data directory lock runs the core job", []string{"internal/storage/lock.go"}, changeScope{code: true, platform: true, core: true}},
-		{"the Go vault runs the core job", []string{"internal/vault/sql_store.go"}, changeScope{code: true, platform: true, core: true}},
-		{"the Go crypto runs the core job", []string{"internal/crypto/keyring.go"}, changeScope{code: true, platform: true, core: true}},
-		{"the Go vendor store runs the core job", []string{"internal/vendorstore/events.go"}, changeScope{code: true, platform: true, core: true}},
-		{"the cheap vault fixture runs the core job", []string{"internal/testutil/cheapvault/cheapvault.go"}, changeScope{code: true, platform: true, core: true}},
-		{"the Go host of the contract suite runs the core job", []string{"internal/app/host.go", "internal/config/config.go"}, changeScope{code: true, platform: true, core: true}},
 		{"core rust only", []string{"core/crates/rpc/src/lib.rs", "core/Cargo.lock"}, changeScope{core: true}},
 		{"the settings list a core test reads", []string{"desktop-gpui/crates/fugue-hostlink/testdata/effective_config_keys.tsv"}, changeScope{code: true, rust: true, core: true}},
 		{"gpui client with docs", []string{gpuiMain, "docs/adr/0004-desktop-gpui.md"}, changeScope{rust: true}},
@@ -186,16 +178,16 @@ func TestChangeScopeSkipsGoJobsAndPicksFuzzPackages(t *testing.T) {
 		{"go.mod under gpui is Go", []string{"desktop-gpui/go.mod"}, changeScope{code: true, rust: true}},
 		{"Go file under adr is Go", []string{"docs/adr/x.go"}, changeScope{code: true, platform: true}},
 		{"sql and patch anywhere are Go inputs", []string{"desktop-gpui/m.sql", "docs/adr/p.patch"}, changeScope{code: true, rust: true}},
-		{"gpui client with Go", []string{gpuiMain, "pkg/client/client.go"}, changeScope{code: true, rust: true, core: true}},
+		{"gpui client with Go", []string{gpuiMain, "pkg/client/client.go"}, changeScope{code: true, rust: true}},
 		{"ADR read by the arch tests", []string{"docs/adr/0002-vendor-domain.md"}, changeScope{code: true}},
 		{"dependency table", []string{"docs/dependencies.md"}, changeScope{code: true}},
 		{"error code table", []string{"docs/error-codes.md"}, changeScope{code: true}},
 		{"verification registry", []string{"docs/verification.md"}, changeScope{code: true}},
-		{"fuzz package by Go file", []string{fzFile}, changeScope{code: true, fuzzPkgs: []string{fzPkg}, core: true}},
-		{"fuzz package by test file", []string{"internal/fz/f_test.go", fzFile}, changeScope{code: true, fuzzPkgs: []string{fzPkg}, core: true}},
+		{"fuzz package by Go file", []string{fzFile}, changeScope{code: true, fuzzPkgs: []string{fzPkg}}},
+		{"fuzz package by test file", []string{"internal/fz/f_test.go", fzFile}, changeScope{code: true, fuzzPkgs: []string{fzPkg}}},
 		{"fuzz package by corpus entry", []string{"internal/fz/testdata/fuzz/FuzzParse/seed1"}, changeScope{code: true, fuzzPkgs: []string{fzPkg}}},
-		{"package without a fuzz target", []string{"internal/nofz/n.go"}, changeScope{code: true, core: true}},
-		{"deleted package has nothing to fuzz", []string{"internal/gone/g.go"}, changeScope{code: true, platform: true, core: true}},
+		{"package without a fuzz target", []string{"internal/nofz/n.go"}, changeScope{code: true}},
+		{"deleted package has nothing to fuzz", []string{"internal/gone/g.go"}, changeScope{code: true, platform: true}},
 	})
 }
 
@@ -212,7 +204,7 @@ func TestChangesCommandPrintsStepOutputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff("code=true\nplatform=true\nrust=false\ncore=true\nfuzz_pkgs=\n", out); diff != "" {
+	if diff := cmp.Diff("code=true\nplatform=true\nrust=false\ncore=false\nfuzz_pkgs=\n", out); diff != "" {
 		t.Errorf("output (-want +got):\n%s", diff)
 	}
 }

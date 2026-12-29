@@ -1,4 +1,4 @@
-//! The vectors of `internal/workitems/rust_parity_test.go`: the pure rules.
+//! The vectors recorded from `internal/workitems`: the pure rules.
 
 use std::time::UNIX_EPOCH;
 

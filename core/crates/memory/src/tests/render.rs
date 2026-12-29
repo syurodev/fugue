@@ -13,7 +13,7 @@ use crate::overview::{Overview, OverviewBlock, OverviewLine};
 use crate::search::{SearchResult, SearchResults};
 use crate::{instructions_preamble, ToolName};
 
-/// The bytes 0, 1, 2, ..., as the Go test reads them.
+/// The bytes 0, 1, 2, ..., as the recording read them.
 #[derive(Default)]
 struct Counting(AtomicU8);
 

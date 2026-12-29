@@ -1,4 +1,4 @@
-//! The vectors the Go tests of `internal/database` write: URLs and draft connections.
+//! The vectors recorded from `internal/database`: URLs and draft connections.
 
 use std::collections::BTreeSet;
 

@@ -79,8 +79,8 @@ unicode-normalization = "=0.1.26"
 unicode-script = "=0.5.8"
 
 # RPC & protobuf boundary (isolated to crates/rpc and crates/proto).
-# Upgrade connectrpc, buffa or hyper only through a ticket that re-runs the transport suite:
-# `TestRustRPCTransport` and the `coresoak` build of cmd/fugue (FUG-570).
+# Upgrade connectrpc, buffa or hyper only through a ticket that re-runs the transport tests of
+# crates/rpc (FUG-570).
 # No zstd: the Go host accepts and sends gzip only.
 connectrpc = { version = "=0.10.0", default-features = false, features = ["gzip", "json", "server", "client"] }
 connectrpc-build = "=0.10.0"

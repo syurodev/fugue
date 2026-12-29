@@ -1,4 +1,4 @@
-//! Every vector the Go tests wrote: rows and subagents, opened details, and the text readers.
+//! Every vector recorded from the Go host: rows and subagents, opened details, and the text readers.
 
 use std::borrow::Cow;
 use std::sync::Arc;

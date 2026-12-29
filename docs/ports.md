@@ -50,7 +50,7 @@ Port to Rust approved by the owner on 2026-12-24 (rule 7).
 | --- | --- |
 | Original | `internal/crypto` of this repository |
 | Stored format | Unchanged, byte for byte: envelope v2 JSON with Go's string escapes, associated data `type NUL id NUL key`, XChaCha20-Poly1305, Argon2id with the same bounds and default cost, keyring v1 |
-| Vector tests | `core/crates/crypto/testdata/parity.json`, written and checked by `TestParityVectorsForTheRustPortAreCurrent`, which also carries the original `internal/crypto/testdata/keyring.json`: `sealing_writes_the_bytes_go_writes`, `creating_and_rewrapping_a_keyring_writes_the_bytes_go_writes`, `the_original_keyring_unlocks_and_reproduces`, `derived_keys_match_go_across_the_parameters`, `stored_envelopes_are_refused_where_go_refuses_them`, `stored_keyrings_are_refused_where_go_refuses_them` |
+| Vector tests | `core/crates/crypto/testdata/parity.json`, recorded from `internal/crypto` with the original `internal/crypto/testdata/keyring.json` in it: `sealing_writes_the_bytes_go_writes`, `creating_and_rewrapping_a_keyring_writes_the_bytes_go_writes`, `the_original_keyring_unlocks_and_reproduces`, `derived_keys_match_go_across_the_parameters`, `stored_envelopes_are_refused_where_go_refuses_them`, `stored_keyrings_are_refused_where_go_refuses_them` |
 
 Changed:
 
@@ -66,7 +66,7 @@ Changed:
 | --- | --- |
 | Original | `internal/storage` of this repository; `internal/storage/migrations/*.sql` stays the one source for both hosts |
 | Stored format | Unchanged: `fugue.db`, `fugue.lock`, `schema_migrations`, `exec_host` |
-| Vector tests | `core/crates/storage/src/tests` (schema, lock, newer schema). Both hosts on one data directory: `TestRustStorageOpensWhatTheGoHostWrote` in `cmd/fugue/contract_rust_storage_test.go` |
+| Vector tests | `core/crates/storage/src/tests` (schema, lock, newer schema, and what the Go host wrote) |
 
 Changed:
 
@@ -82,7 +82,7 @@ Changed:
 | --- | --- |
 | Original | `internal/vendorstore` of this repository, without the team tables (`team_*.go`, `teams.go`) |
 | Stored format | Unchanged: the `vendor_*` tables, the event and item metadata JSON as Go writes it, sealed payloads and session keys |
-| Vector tests | Both hosts on the same operations, then each on the other's data directory, in `cmd/fugue/contract_rust_vendorstore_test.go`: `TestRustVendorStoreWritesTheRowsGoWritesAndEachReadsTheOther`. The crash, vault-lock, purge and trigger cases are in `core/crates/vendorstore/src/tests` |
+| Vector tests | `core/crates/vendorstore/src/tests`: the rows the Go store wrote (`testdata/`, read back and added to), and the crash, vault-lock, purge and trigger cases |
 
 Changed (behaviour changes are recorded in ADR 0009):
 
@@ -98,7 +98,7 @@ Changed (behaviour changes are recorded in ADR 0009):
 | --- | --- |
 | Original | `internal/urlpolicy` of this repository |
 | Stored format | None |
-| Vector tests | `core/crates/urlpolicy/testdata/parity.json`, written and checked by `TestURLPolicyVectorsForTheRustPortAreCurrent`: `every_url_vector_matches_go_or_is_stricter_as_recorded`, `every_address_vector_matches_go` |
+| Vector tests | `core/crates/urlpolicy/testdata/parity.json`, recorded from `internal/urlpolicy`: `every_url_vector_matches_go_or_is_stricter_as_recorded`, `every_address_vector_matches_go` |
 
 Changed: the Rust policy refuses some addresses the Go host accepts, never the reverse (ADR 0010). URL
 reading is the part of Go's `net/url` the policy uses, ported with it.
@@ -109,7 +109,7 @@ reading is the part of Go's `net/url` the policy uses, ported with it.
 | --- | --- |
 | Original | `internal/transcript` of this repository |
 | Stored format | None: the store is not part of this port |
-| Vector tests | `core/crates/transcript/testdata/{rows,detail,text}.json`, written and checked by `TestRowVectorsForTheRustPortAreCurrent`, `TestDetailVectorsForTheRustPortAreCurrent` and `TestTextVectorsForTheRustPortAreCurrent`: `rows_and_subagents_match_the_go_host`, `opened_details_match_the_go_host`, `text_readers_match_the_go_host`; `internal/transcript/testdata/format_duration.json`: `durations_match_the_shared_table` |
+| Vector tests | `core/crates/transcript/testdata/{rows,detail,text}.json`, recorded from `internal/transcript`: `rows_and_subagents_match_the_go_host`, `opened_details_match_the_go_host`, `text_readers_match_the_go_host`; `internal/transcript/testdata/format_duration.json`: `durations_match_the_shared_table` |
 
 Changed:
 
@@ -137,7 +137,7 @@ Changed:
 | --- | --- |
 | Original | `internal/shellrules` of this repository |
 | Stored format | None |
-| Vector tests | Both directions. Go writes `core/crates/shellrules/testdata/parity.json` (`TestParityVectorsAreCurrent`), Rust is never looser and reads plain lines the same (`never_looser_than_go_and_identical_on_plain_lines`). Rust writes `testdata/rust.json`, which Go checks (`TestRustPortIsNeverLooser`) |
+| Vector tests | `core/crates/shellrules/testdata/parity.json`, recorded from `internal/shellrules`: Rust is never looser and reads plain lines the same (`never_looser_than_go_and_identical_on_plain_lines`). `testdata/rust.json` records what the Rust rules decide, so that a change of a decision is seen |
 
 Changed: the Rust rules ask about lines the Go host lets pass, never the reverse (ADR 0012).
 
@@ -147,7 +147,7 @@ Changed: the Rust rules ask about lines the Go host lets pass, never the reverse
 | --- | --- |
 | Original | `internal/workspace` of this repository |
 | Stored format | Unchanged: the `workspaces` table, `fugue.toml`, the accepted copy, `WORKSPACE.md` |
-| Vector tests | Go writes `core/crates/workspace/testdata/parity.json` (`TestRustParityVectorsAreCurrent`): path patterns, secrets in values, ignore rules, Quick open ranking, language names, line endings, which files are valid, and the bytes of a patched file |
+| Vector tests | `core/crates/workspace/testdata/parity.json`, recorded from `internal/workspace`: path patterns, secrets in values, ignore rules, Quick open ranking, language names, line endings, which files are valid, and the bytes of a patched file |
 
 Changed:
 
@@ -163,7 +163,7 @@ locations, Windows.
 
 `fugue.workspace.v1.WorkspaceService`, `fugue.appstate.v1.AppStateService` and the `workspaces`, `workspace_files` and
 `appstate` topics, with `internal/appstate` for the saved windows and preferences. The contract cases are
-`cmd/fugue/contract_rust_workspace*_test.go` and `contract_rust_appstate_test.go`.
+`core/crates/hostd/src/services/workspace/tests`, `appstate/tests` and `tests/served/{workspace,appstate}_rpc.rs`.
 
 Not served: `CreateWorkspaceFile` answers `unimplemented` (it makes the query files of the database module).
 `ReadTurnBaseline` answers from the turn snapshots (FUG-622, below). A change of a workspace's policy
@@ -225,7 +225,7 @@ Differences from the Go host:
 | --- | --- |
 | Original | `internal/imagehdr` and `internal/remoteimage` of this repository |
 | Stored format | None: the cache is in memory |
-| Vector tests | `core/crates/imagehdr/testdata/vectors.json`, written and checked by `TestVectorsForTheRustImagehdrPortAreCurrent`: `every_header_reads_as_the_go_host_reads_it`. The proxy has its own loopback tests in `core/crates/remoteimage` |
+| Vector tests | `core/crates/imagehdr/testdata/vectors.json`, recorded from `internal/imagehdr`: `every_header_reads_as_the_go_host_reads_it`. The proxy has its own loopback tests in `core/crates/remoteimage` |
 
 Changed:
 
@@ -277,7 +277,7 @@ Port to Rust approved by the owner on 2026-12-24 (rule 7).
 | --- | --- |
 | Original | `internal/vault`, `internal/sealing` and the unlock backoff of `internal/app/vault_service.go`, of this repository |
 | Stored format | Unchanged: keyring v1 JSON and the record and payload envelope v2 JSON |
-| Vector tests | `core/crates/vault/testdata/records.json` and `payloads.json`, written and checked by `TestVaultVectorsForTheRustPortAreCurrent` and `TestSealingVectorsForTheRustPortAreCurrent`: `the_original_record_and_the_records_go_writes_open_and_reproduce`, `stored_records_are_refused_where_go_refuses_them`, `setup_stores_the_keyring_go_writes`, `payloads_are_the_bytes_go_writes` |
+| Vector tests | `core/crates/vault/testdata/records.json` and `payloads.json`, recorded from `internal/vault` and `internal/sealing`: `the_original_record_and_the_records_go_writes_open_and_reproduce`, `stored_records_are_refused_where_go_refuses_them`, `setup_stores_the_keyring_go_writes`, `payloads_are_the_bytes_go_writes` |
 
 Changed (behaviour changes are recorded in ADR 0007):
 
@@ -456,7 +456,7 @@ Not carried over:
 | --- | --- |
 | Original | `internal/process/*.go` in this repository (frozen Go core) |
 | Wire and storage format | The reap record both hosts write and either may reap: pid, start token `<boot_id>:<starttime>` (Linux) or `<sec>.<usec>` (macOS), scope unit `fugue-vendor-<session>.scope`; stop proof status and reason strings |
-| Vector tests | `internal/process/parity_test.go` writes `core/crates/process/testdata/parity.json`; `src/tests/parity.rs` reads it |
+| Vector tests | `core/crates/process/testdata/parity.json`, recorded from `internal/process`; `src/tests/parity.rs` reads it |
 
 Scope: what Claude sessions use. Unix only.
 
@@ -505,7 +505,7 @@ Not carried over: Windows.
 | --- | --- |
 | Original | `internal/vendor/*.go` in this repository (frozen Go core) |
 | Wire and storage format | The wire values of states, facts, effects, account states and composer actions; the layout of an extra account home under `<data dir>/vendor-homes/` |
-| Vector tests | `internal/vendor/rust_parity_test.go` writes `internal/vendor/testdata/rust_vectors.json`; `src/tests/parity.rs` reads it |
+| Vector tests | `internal/vendor/testdata/rust_vectors.json`, recorded from `internal/vendor`; `src/tests/parity.rs` reads it |
 
 Scope: what Claude sessions use. The vendor boundary (`Adapter`, `Session`) is general, so the other vendors plug in later.
 The crate is not named `vendor`: the structure rules skip directories of that name, as Go does.
@@ -524,7 +524,7 @@ Not carried over: the listing runner of the other vendors, the protocol frame lo
 | --- | --- |
 | Original | `internal/vendoradapter/claude/*.go`: the normalizer, the written frames, the control answers and the title rules |
 | Wire and storage format | The stream-json lines read from and written to the Claude Code CLI; written lines are byte for byte those of Go (the interrupt of a stop aside, below) |
-| Vector tests | The recorded sessions and goldens in `testdata/`; `rust_parity_test.go` writes `testdata/rust/vectors.json` from `scenarios.json` and `testdata/system/`; `src/tests/{golden,parity}.rs` read them |
+| Vector tests | The recorded sessions and goldens in `testdata/`, with `testdata/rust/vectors.json` as recorded from the Go adapter; `src/tests/{golden,parity}.rs` read them |
 
 The process half (launch, settings, MCP wiring, permission round trips, resume) is FUG-618. Its seam is the `vendor` traits and
 `Normalizer::{register_send, control_answer, take_control_answer, unacknowledged_answer, seed_subagents, close}`, plus
@@ -636,7 +636,7 @@ Changed (the CLI's output is untrusted; each of these is stricter than Go or fix
 | Original | `internal/secrets`, `internal/secretstore` and `internal/app/{secret_service,secret_topic,transcript_redactor}.go` in this repository (frozen Go core) |
 | Crates | `secrets` (the detector), `secretstore` (the store, its service and the redactor) |
 | Wire and storage format | Tables `secret_records` and `secret_events`, their record bindings, the `secrets` topic payloads and the error codes and messages |
-| Vector tests | `internal/secrets/rust_parity_test.go` writes `core/crates/secrets/testdata/vectors.json`; `cmd/fugue/contract_rust_secrets_test.go` has each host open what the other wrote |
+| Vector tests | `core/crates/secrets/testdata/vectors.json`, recorded from `internal/secrets`; what the Go host stored is read by the `go_written` tests of `core/crates/secretstore` |
 
 Changed: ADR 0011.
 
@@ -651,7 +651,7 @@ Not carried over:
 | --- | --- |
 | Original | `start.go`, `session.go`, `reader.go`, `control.go`, `control_frames.go`, `mcp.go`, `bridge.go`, `mode.go`, `effort.go`, `tasks.go`, `probe.go`, `models.go`, `login.go` and the session half of `title.go` and `inbound.go` |
 | Stored format | None. No configuration file of the user or the project is written |
-| Vector tests | `internal/vendoradapter/claude/testdata/rust/launch.json`, written and checked by `TestLaunchVectorsForTheRustPortAreCurrent`: `argv_and_environment_match_the_go_host`; the written frames are covered by the protocol vectors (FUG-617). Session behaviour: `core/crates/claude/src/tests/session*.rs` against `testdata/fake-claude.sh` |
+| Vector tests | `internal/vendoradapter/claude/testdata/rust/launch.json`, recorded from the Go adapter: `argv_and_environment_match_the_go_host`; the written frames are covered by the protocol vectors (FUG-617). Session behaviour: `core/crates/claude/src/tests/session*.rs` against `testdata/fake-claude.sh` |
 
 Changed:
 
@@ -720,7 +720,7 @@ the Go host:
 | Original | `internal/app/{secret_service,secret_topic,vault_service,transcript_redactor,accounts_service,login_service,login_code,vendor_check}.go` in this repository (frozen Go core) |
 | Where | `core/crates/hostd/src/services/{secrets,vault,accounts}`; the crate `login` (the login service) |
 | Wire and storage format | `fugue.accounts.v1`, `fugue.secrets.v1` and `VaultService.{Setup,UnlockWithRecovery}`; the `secrets`, `quota` and `login` topic payloads |
-| Vector tests | `cmd/fugue/contract_rust_{secret_cases,accounts_cases,vault_service}_test.go` run the same calls on both hosts; stored secrets are checked between the Go store and the `secretstore_probe` example, not between the hosts, by `cmd/fugue/contract_rust_secrets_test.go` (FUG-640) |
+| Vector tests | `core/crates/secretstore/src/tests`, and `core/crates/hostd/src/tests/served/{secrets_rpc,accounts_rpc,vault_rpc,edges}.rs` |
 
 Changed: ADR 0013.
 
@@ -751,7 +751,7 @@ answers `unimplemented`. The directory of a session, and the roots a draft offer
 | | |
 | --- | --- |
 | Original | `internal/app/vendor_{service,sessions,runtime,session_actor,session_lifecycle,session_controls,session_observations,session_input,controls,mode,effort,models,queue_service}.go`, `vendor_pacer.go`, `session_topic.go`, `composer_{service,effort,seen}.go` and `session_tree{,_build,_rows}.go`, with `internal/hostapi/{composer_handler,vendor_tree_handler}.go` |
-| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls, and `contract_rust_composer_test.go` for the composer calls and the session tree. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. `contract_rust_account_sessions_test.go`: a stored session of an extra account is resumed, sent to and resumed by a message on both hosts, each run with the account's own home, and the model and command lists. The rest is in `core/crates/hostd/src/tests/vendor` |
+| Vector tests | `core/crates/hostd/src/tests/vendor`: the runtime with a scripted vendor, its live controls, steer and queue calls, a child of the vendor refused as a client, the account each session runs under and the model and command lists; the composer and the session tree in `tests/vendor` and `tests/vendor_tree.rs`; the real process in `tests/black_box` |
 
 The session tree differs on purpose (FUG-685, FUG-690 and FUG-692, the owner's wishes: a session is found by where it
 is, not by what it last did, and ready or closed is one thing to a user who resumes it either way). Within a workspace
@@ -775,9 +775,8 @@ that still folds (the Go host, an older `fugue-hostd`) is not supported by the d
 sessions. No branch rows are sent either: every session stands directly under its workspace (Go groups them by branch
 and worktree). `SessionRow.branch` and `worktree_path` still say where a session runs, the filter still matches the
 branch, and the branch node kind and its fields stay in the contract for the Go host. The titles of a list are read in
-one store call per 512 sessions. In `cmd/fugue`, the comparison of a tree (`unpaged`, `contract_rust_record_test.go`)
-leaves out the fields this host alone sends and the words of a ready row. No case compares a tree that holds a closed
-session; `core/crates/hostd/src/tests/vendor_tree.rs` proves those.
+one store call per 512 sessions. `core/crates/hostd/src/tests/vendor_tree.rs` proves the tree, closed sessions
+included.
 
 The Rust host alone also orders and filters that list (FUG-693). `sort` is by creation (unset), last activity
 (`updated_at`) or name (no case, no accents, runs of digits by value; the first 64 bytes of the folded title, then
@@ -825,8 +824,7 @@ address the call printed, is taken for the call's.
 
 The Rust host also writes three tables the Go host has by migration and leaves empty, `vendor_session_pulls`,
 `vendor_session_pull_candidates` and `vendor_session_pull_scans`. The mark of a session looked through has a wall-clock
-time and appears at an unlock or at the end of the host, so the contract tests leave out the rows the Rust host adds to
-these tables, and nothing else (`comparedChanges` in `cmd/fugue/contract_rust_rows_test.go`).
+time and appears at an unlock or at the end of the host.
 
 Not served yet: the idle detach. The Go host detaches idle team sessions only (`teams.idle_detach_seconds`, roles `team_manager` and `member`); a lone
 session stays ready. The Rust host detaches none: that belongs to the port of Teams.
@@ -1181,7 +1179,7 @@ methods of the task, work item, memory, UI action and language services; nothing
 | Original | `internal/interaction`, `internal/uiactions` and `internal/app/{approval_card*,interaction_views}.go` of this repository |
 | Where | The crates `interaction`, `approvalcard` and `uiactions` |
 | Stored format | None: requests, grants and receipts live in memory |
-| Vector tests | Go writes what Rust replays: `interaction/testdata/answers.json` (`TestAnswerVectorsForTheRustPortAreCurrent`: code, message and outcome of answers sent through the Go service) and `decide.json` (`TestDecideTableForTheRustPortIsCurrent`), `approvalcard/testdata/parity.json` (`TestApprovalCardVectorsForTheRustPortAreCurrent`: whole cards, command and path risk, the escaped and right-to-left ranges and letter scripts over all of Unicode), `uiactions/testdata/parity.json` (`TestVectorsForTheRustPortAreCurrent`). The inputs are in `testdata/rust_*cases.json` of the Go packages `app` and `uiactions` |
+| Vector tests | `interaction/testdata/answers.json` (code, message and outcome of answers sent through the Go service) and `decide.json`, `approvalcard/testdata/parity.json` (whole cards, command and path risk, the escaped and right-to-left ranges and letter scripts over all of Unicode) and `uiactions/testdata/parity.json`, all recorded from the Go host |
 
 Changed: ADR 0015.
 
@@ -1198,7 +1196,7 @@ answers.
 | --- | --- |
 | Original | `internal/app/{interaction,interaction_answer,interaction_dedup,interaction_expiry,interaction_topic,session_claude_relay}.go` and `internal/hostapi/interaction_handler.go` |
 | Where | `core/crates/hostd/src/services/interaction`, and `services/vendor/decided.rs` for the session's side |
-| Vector tests | `cmd/fugue/contract_rust_approvals_test.go`: a scripted vendor asks for a permission and a question on both hosts. The rest is in `core/crates/hostd/src/tests` |
+| Vector tests | `core/crates/hostd/src/tests/vendor/approvals.rs` and `tests/served/approvals_rpc.rs`; the rest is in `core/crates/hostd/src/tests` |
 
 Not served: `UiActionsService` and the `ui:<workspace>` topic. Only the session tool service of an agent requests a UI
 action, and it is not ported; its ticket brings both. A stop of a turn ends the vendor requests of the turn. The check of a
@@ -1237,11 +1235,11 @@ Differences from the Go host:
 ## `internal/snapshot` and the turn diff of `internal/app` to `core/crates/snapshot` (FUG-622)
 
 The originals are `internal/snapshot` and, in `internal/app`, `vendor_turn_diff.go`, `vendor_turn_scan.go`,
-`vendor_turn_overlap.go` and `turn_baseline.go`. The vectors are written by
-`internal/snapshot/rust_parity_linux_test.go` (`testdata/parity.json`: trees, skips, changes and added
-lines of the same steps on a work tree) and `internal/app/rust_turn_parity_test.go` (`testdata/turns.json`:
-the `turn_diff` item, masking, the secret notice, baselines, overlap). The shadow repository layout, the
-limits, the deny list and the git commands that make and compare trees are the Go host's.
+`vendor_turn_overlap.go` and `turn_baseline.go`. The vectors were recorded from the Go host:
+`testdata/parity.json` (trees, skips, changes and added lines of the same steps on a work tree) and
+`testdata/turns.json` (the `turn_diff` item, masking, the secret notice, baselines, overlap). The shadow
+repository layout, the limits, the deny list and the git commands that make and compare trees are the Go
+host's.
 
 Stricter than the Go host, or different:
 
@@ -1308,8 +1306,8 @@ porcelain reader, which only the native harness uses.
 Hosted in `fugue-hostd` (`services/snapshots`, behind the session runtime's `TurnSnapshots` port). What the host
 has to do, and does:
 
-The contract case is `cmd/fugue/contract_rust_snapshot_test.go`: one turn that changes files on both hosts,
-with its item, its notice and the baselines before, after and when the session is closed.
+The case of a turn that changes files is `core/crates/hostd/tests/black_box/snapshots.rs` with the
+snapshot tests of `services/snapshots`.
 
 | Need | Where |
 | --- | --- |
@@ -1349,12 +1347,11 @@ the rules and the stored form, `core/crates/hostd/src/services/memory` who may c
 topic. The tables and both full-text indexes are the Go host's, with no schema change: each host reads what
 the other wrote.
 
-The vectors are written by `internal/workspacememory/rust_parity*_test.go` (`testdata/unicode.json`,
-`language.json`, `export.json`, `decode.json`, `store.json`: the character classes search folds by, the
-language check, the bytes of the exchange file and what is read back, and a run of writes with its rows,
-history, searches, session blocks, export and import) and `internal/app/rust_memory_parity_test.go`
-(`testdata/render.json`: what a model reads and how the tools are declared). The calls are compared on both
-hosts by `cmd/fugue/contract_rust_memory*_test.go`.
+The vectors (`testdata/unicode.json`, `language.json`, `export.json`, `decode.json`, `store.json`: the
+character classes search folds by, the language check, the bytes of the exchange file and what is read
+back, and a run of writes with its rows, history, searches, session blocks, export and import) and
+`testdata/render.json` (what a model reads and how the tools are declared) were recorded from the Go
+host. The calls over the socket are tested in `core/crates/hostd/src/tests/served/memory_*.rs`.
 
 **Search scores differ after an entry was changed.** The Go host's SQLite driver (3.53.3) keeps a removed
 row of a `contentless_delete` index in the statistics bm25 reads; the SQLite bundled with the core (3.54.1)
@@ -1398,7 +1395,7 @@ after part 2.
 | Original | `internal/app/session_tokens.go`, the attach, list, instructions and call gates of `session_tools.go`, the token part of `vendor_service.go` and `vendor_sessions_start.go`, the session phase of `internal/hostapi/server.go` and `session_handler.go` |
 | Where | `core/crates/hostd/src/services/sessiontools`, the session phase in `state.rs`, the peer check in `services/vendor/owners.rs`, a close during a resume in `services/vendor/closing.rs`, the end of a connection in `core/crates/rpc` |
 | Stored format | None: only the SHA-256 of a live token is held, in memory |
-| Tests | The unit tests of `services/sessiontools` and `services/vendor/owners.rs`, `tests/vendor/session_tools.rs`, `tests/vendor/session_end.rs`, `tests/served/session_tools.rs` and `tests/served/principal.rs` (every routed RPC refuses a session). `cmd/fugue/contract_rust_sessiontools_test.go` runs the real `fugue-mcp-bridge` and the scripted vendor against `fugue-hostd` alone |
+| Tests | The unit tests of `services/sessiontools` and `services/vendor/owners.rs`, `tests/vendor/session_tools.rs`, `tests/vendor/session_end.rs`, `tests/served/session_tools.rs` and `tests/served/principal.rs` (every routed RPC refuses a session). `tests/black_box` runs the real `fugue-mcp-bridge` and the scripted vendor against `fugue-hostd` |
 
 Differences from the Go host:
 
@@ -1513,7 +1510,7 @@ stays free. The rows of a workspace are sorted outside SQLite, which writes a la
 | --- | --- |
 | Original | `internal/app/{session_tools,memory_tools,memory_envelope}.go` |
 | Where | `core/crates/hostd/src/services/sessiontools/{memory,confirm,shown,run}.rs`, `services/interaction/native.rs`, `core/crates/memory/src/{guarded,refusals,masked}.rs` and `search/{session,corpus,shelf}.rs` |
-| Tests | `tests/vendor/session_{memory,confirm,checks,limits,reads}.rs`, the memory crate's `tests/masked.rs`, `cmd/fugue/contract_rust_memorytools_test.go` (both hosts), `contract_rust_sessiontools_test.go` and `contract_rust_sessioncard_test.go` (the real bridge) |
+| Tests | `tests/vendor/session_{memory,confirm,checks,limits,reads}.rs`, the memory crate's `tests/masked.rs` and `tests/black_box` (the real bridge) |
 
 **What a grant for the session covers**: every memory write (add, update and invalidate, any content, of verified
 entries too) of this run of the session in its workspace, until the run ends, the vault locks, the host stops or a
@@ -1591,7 +1588,7 @@ Left of the Go host's session tools: 26 tools, namely `fugue_ui_list_screens`,
 | Original | `heavySemaphore` in `internal/app/scheduler.go`, `internal/hostapi/heavy.go` and the two handlers that call it |
 | Where | `core/crates/hostd/src/services/heavy.rs`, the session's call in `services/sessiontools/heavy.rs` |
 | Stored format | None |
-| Tests | `tests/heavy.rs`, `tests/vendor/session_heavy.rs`; the contract cases of the heavy slots and `fugue exclusive in a session` (`cmd/fugue/contract_rust_exclusive_test.go`), on both hosts |
+| Tests | `tests/heavy.rs`, `tests/vendor/session_heavy.rs`. The heavy slots have no shipped client today: `fugue exclusive` is not ported |
 
 As in the Go host: `host.heavy_commands` slots, else one per four processors. A slot is taken back after
 `host.heavy_slot_max_hold_seconds` (an hour; 0 for no limit). Both are read at every grant, and a new caller has the
@@ -1623,13 +1620,12 @@ names, errors, sealing, the change journal, the store and the reading of a track
 `fugue-workitems` uses the Go host's tables with no schema change and seals under the same record types,
 record ids and key id `v1`: each host reads what the other wrote. The calls authorize nothing, as in Go.
 
-The vectors are written by the `internal/workitems/rust_*parity_test.go` files from two inputs kept by
-hand: `testdata/inputs.json` (names, hosts, addresses, texts and tool outputs, answered in
-`testdata/go_text.json`) and `testdata/script.json` (a run of calls, answered in `testdata/go_store.json`
-with every answer, the rows with their plaintext, and the reads unlocked and locked). The Rust tests make
-the same calls and read Go's rows. The rows the Rust store writes are `testdata/rust_store.json`, which
-`TestGoReadsTheDatabaseTheRustStoreWrote` reads with the Go store. The answers are rewritten with
-`-update-workitems-parity` and `UPDATE_RUST_VECTORS=1`.
+The vectors were recorded from `internal/workitems` for two inputs kept by hand: `testdata/inputs.json`
+(names, hosts, addresses, texts and tool outputs, answered in `testdata/go_text.json`) and
+`testdata/script.json` (a run of calls, answered in `testdata/go_store.json` with every answer, the rows
+with their plaintext, and the reads unlocked and locked). The Rust tests make the same calls and read
+Go's rows. What the Rust store writes is recorded in `testdata/rust_store.json`, which
+`UPDATE_RUST_VECTORS=1` rewrites.
 
 Stricter than the Go host, or different (ADR 0017). Each follows from the text being untrusted, a caller
 that goes away, or a lock under way:
@@ -1674,7 +1670,7 @@ which nothing calls; the unpaged `ListWorkItems`.
 | --- | --- |
 | Original | `internal/app/workitems_{service,link,roots,plans,topic}.go` and `internal/hostapi/workitems_{handler,proto}.go` |
 | Where | `core/crates/hostd/src/services/workitems`, with `services/workspace/items.rs` and `services/transcript/plan.rs` for what it reads of the two other services |
-| Vector tests | `cmd/fugue/contract_rust_workitems_test.go` runs the refusals on both hosts. The rest is in `core/crates/hostd/src/tests/served/workitems_*.rs` |
+| Vector tests | `core/crates/hostd/src/tests/served/workitems_*.rs` |
 
 Every client of this machine (app, app in the background, TUI, CLI) may call, as the local principals of the Go host do.
 
@@ -1843,8 +1839,8 @@ Linux too, as Go does. A limit that cannot be raised is logged and not fatal.
 
 The originals are `cmd/fugue` (`main.go`, `serve.go`, `detach_unix.go`), the leases and the idle grace of
 `internal/app/host.go`, and the lock of `internal/storage`. The shared behaviour is compared on both hosts by
-`cmd/fugue/contract_rust_start_test.go`: refused command lines, the idle stop, the session of its own, one host
-per data directory in both orders, and the way from Go data through `fugue-hostd` and back.
+The command line, the idle stop, the session of its own, one host per data directory and the copy of
+the Go data before the first write are tested in `core/crates/hostd/tests/black_box`.
 
 - `serve` and `serve --app-idle-grace` are the command lines of the Go host; anything else exits 2 with the
   usage. `restore-backup [<name>]` and `--version` are `fugue-hostd`'s own.
@@ -1878,8 +1874,7 @@ per data directory in both orders, and the way from Go data through `fugue-hostd
   writes the database. Both hosts apply the same migrations, so the Go host also opens what `fugue-hostd`
   wrote without a restore. A schema change of one of them ends that.
 - Both hosts take turn snapshots in the same shadow repositories under `<data>/snapshots`
-  (`cmd/fugue/contract_rust_start_snapshot_test.go`: a turn on the Go host, on `fugue-hostd`, on the Go host
-  again, and after a restore). The copy before the first write and `restore-backup` leave them alone: nothing the
+  (`core/crates/hostd/tests/black_box/snapshots.rs`: the snapshots across a restore). The copy before the first write and `restore-backup` leave them alone: nothing the
   database holds points into them. After a switch back the Go host finds them as `fugue-hostd` left them and
   works in them as they are, except that the clean-up of `fugue-hostd` (the Go host has none) may have run:
   it drops the refs of turns other than its own process's, packs, and removes a repository unused for 30 days or
@@ -1910,13 +1905,12 @@ What the desktop finds missing on `fugue-hostd` once it has started it:
 
 `fugue-sqlclassify` is the statement classifier, the agent path's name denylist and the redaction the query
 history uses. It has no crate dependency of the workspace. The Go package stays the reference:
-`TestParityVectorsAreCurrent` writes what Go says about every string of the classifier and agent policy
-tests, one text for every entry of the denylist, the shared split table and seeded random lines to
-`core/crates/sqlclassify/testdata/parity.json` (`-update-parity` rewrites it). The Rust tests must read each
-the same in both dialects (offsets, kind, verb, warning, session scope, denied name, redacted text) or
-stricter: a different kind or name only for the texts listed in the parity test (and MySQL texts with a
-`[`), and a redaction that keeps no piece the Go one hides. `FuzzRustParity` (build tag `rustoracle`,
-`-oracle` naming the built `examples/oracle.rs`) asserts on generated input that the port is never laxer.
+`core/crates/sqlclassify/testdata/parity.json`, recorded from `internal/database/classify`, holds what
+Go says about every string of the classifier and agent policy tests, one text for every entry of the
+denylist, the shared split table and seeded random lines. The Rust tests must read each the same in
+both dialects (offsets, kind, verb, warning, session scope, denied name, redacted text) or stricter: a
+different kind or name only for the texts listed in the parity test (and MySQL texts with a `[`), and a
+redaction that keeps no piece the Go one hides.
 
 Stricter than the Go host, or different:
 
@@ -1962,10 +1956,8 @@ connection URLs and the query history; `fugue-environments` is the environment t
 revisions. `fugue-hostd` serves `ListConnections`, `GetConnection`, `SaveConnection`, `DeleteConnection`,
 `DuplicateConnection`, `ParseConnectionURL`, `ProvidePassword`, `ListHistory` and `ClearHistory` to the app
 client, and applies the history retention at its start, at each unlock and once a day. Rows, record types,
-sealed bodies and the names of new secrets are the Go host's: `TestRustRowVectorsAreReadHere` and the Rust test read the
-same rows that Go sealed. `TestRustURLVectorsAreCurrent` and `TestRustRuleVectorsAreCurrent` write what Go
-makes of each URL and draft (`-update-database-parity` rewrites them), and the contract cases run the same
-calls on both hosts.
+sealed bodies and the names of new secrets are the Go host's: the Rust tests read the rows that Go sealed
+and hold what Go made of each URL and draft, both as recorded in `core/crates/database/testdata`.
 
 Not there yet:
 
@@ -2068,7 +2060,7 @@ Stricter than the Go host, or different:
 ## `internal/sshconn` and the SSH part of `internal/app` to `core/crates/hostd` (FUG-671)
 
 The configurations: `List`, `Get`, `Save`, `Delete`, `Duplicate`, `ImportCandidates`, `ProvideSecret` and the
-`ssh` topic, over the same rows, sealed records and secrets (`cmd/fugue/contract_rust_ssh*_test.go`). It lives in
+`ssh` topic, over the same rows, sealed records and secrets (`hostd/src/services/ssh/tests`). It lives in
 `hostd/src/services/ssh`, not in a crate of its own; Database uses it through the host.
 
 `Test`, `TrustHostKey` and the forwards of Database are part 2: the client is `russh` 0.66.2 in `ssh/client`

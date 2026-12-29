@@ -1,6 +1,5 @@
-//! `testdata/answers.json` is what a client of the Go host gets for each answer
-//! (`internal/app/interaction_rust_parity_test.go`), `testdata/decide.json` the Go policy table
-//! (`internal/interaction/rust_decide_parity_test.go`).
+//! `testdata/answers.json` is what a client of the Go host got for each answer,
+//! `testdata/decide.json` the Go policy table; both as recorded.
 
 use fugue_platform::redact::Secret;
 use serde_json::Value;
@@ -11,7 +10,7 @@ use crate::{
     TagPolicy, Verdict,
 };
 
-/// The specs the Go test builds under the same names.
+/// The specs the answers were recorded for, under the same names.
 fn request(name: &str) -> Spec {
     let relayed = Spec {
         operation_id: vendor_operation_key("s", "t", "r").unwrap_or_default(),

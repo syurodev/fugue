@@ -1,5 +1,4 @@
-//! The argv and environment the Go host builds for the same start specs
-//! (`rust_launch_parity_test.go`).
+//! The argv and environment the Go host built for the same start specs, as recorded.
 
 use std::ffi::OsString;
 

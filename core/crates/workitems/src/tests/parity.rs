@@ -1,6 +1,6 @@
-//! The vectors of `internal/workitems/rust_store_parity_test.go`: the calls Go made and what it
+//! The vectors recorded from `internal/workitems`: the calls Go made and what it
 //! answered, and the rows it left. The rows this store writes go to `testdata/rust_store.json`,
-//! which the Go test reads; `UPDATE_RUST_VECTORS=1` rewrites it.
+//! so that a change of one is seen; `UPDATE_RUST_VECTORS=1` rewrites it.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, UNIX_EPOCH};
