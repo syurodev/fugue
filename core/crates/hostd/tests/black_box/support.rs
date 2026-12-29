@@ -184,9 +184,11 @@ impl Proc {
 
 /// Ends the process `pid` when this test process is gone without having done so: the pipe the
 /// shell reads closes with it. The shell has a group of its own, which what kills the tests' group
-/// does not reach, and ends the host as a stop signal does, so that the host ends its vendor.
+/// does not reach, and ends the host as a stop signal does, so that the host ends its vendor. It
+/// waits twice the host's `KILL_AFTER` (five seconds) before it kills the host, so that the host
+/// has killed a vendor that stays by then.
 fn watchdog(pid: u32) -> Child {
-    let script = r#"read gone || { kill -TERM "$0" 2>/dev/null; sleep 5; kill -KILL "$0" 2>/dev/null; }"#;
+    let script = r#"read gone || { kill -TERM "$0" 2>/dev/null; sleep 10; kill -KILL "$0" 2>/dev/null; }"#;
     let mut shell = Command::new("/bin/sh");
     shell.args(["-c", script, &pid.to_string()]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
     shell.process_group(0).spawn().unwrap()
