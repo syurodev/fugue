@@ -23,10 +23,10 @@ const NO_WORKSPACE: &str = "workspace was not found";
 const TREE_LIMITS: &str = "the session tree request is over its limits";
 const NO_TRANSCRIPT: &str = "the transcript session does not exist";
 
-type Refusal = (&'static str, &'static str, String, &'static str, &'static str);
+pub(super) type Refusal = (&'static str, &'static str, String, &'static str, &'static str);
 
 /// Every row is answered before the test fails, so that one run shows all that differ.
-async fn all_are_refused(host: &Host, kind: &str, rows: Vec<Refusal>) {
+pub(super) async fn all_are_refused(host: &Host, kind: &str, rows: Vec<Refusal>) {
     let mut differ = Vec::new();
     for (service, method, request, code, message) in rows {
         let got = answered(host, kind, &format!("{service}{method}"), &request).await;

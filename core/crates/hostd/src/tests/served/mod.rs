@@ -41,6 +41,7 @@ mod approvals_rpc;
 mod attachment_rpc;
 mod callers;
 mod database_rpc;
+mod memory_rpc;
 mod principal;
 mod refusals;
 mod secrets_rpc;
