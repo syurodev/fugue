@@ -12,7 +12,7 @@ impl ComposerState {
     // ---- writes ----
 
     /// Marks a write of the shown target in flight. `None` when one already is.
-    fn begin(&mut self, op: Op, text: &str, files: Vec<u64>) -> Option<()> {
+    fn begin(&mut self, op: Op, command_id: &str, text: &str, files: Vec<u64>) -> Option<()> {
         let key = self.key()?;
         if self.inflight.contains_key(&key) || self.stops.contains(&key) {
             return None;
@@ -22,6 +22,7 @@ impl ComposerState {
         self.banner_error = None;
         self.pending_line = None;
         self.note = None;
+        self.write_starts(&key, command_id);
         self.inflight.insert(key, Inflight { op, text: text.to_owned(), files, call: None, resends: 0, held_back: false });
         Some(())
     }
@@ -94,6 +95,7 @@ impl ComposerState {
             self.error = Some((key, PROMPT_TOO_LONG.to_owned()));
             return None;
         }
+        let id = command_id.clone();
         let command = match (&self.target, op) {
             (Target::Draft(ws), Op::Start) => {
                 let send_id = self.send_id_of(&key, &text).unwrap_or_else(|| start_send_id(fresh));
@@ -104,7 +106,7 @@ impl ComposerState {
             (Target::Session(id), Op::Send) => ComposerCommand::Send { command_id, session_id: id.clone(), text, files: uploads },
             _ => return None,
         };
-        self.begin(op, &typed, ids)?;
+        self.begin(op, &id, &typed, ids)?;
         Some(command)
     }
 
@@ -127,7 +129,7 @@ impl ComposerState {
         build: impl FnOnce(String, String) -> ComposerCommand,
     ) -> Option<ComposerCommand> {
         let Target::Session(id) = self.target.clone() else { return None };
-        self.begin(op, "", Vec::new())?;
+        self.begin(op, fresh, "", Vec::new())?;
         Some(build(fresh.to_owned(), id))
     }
 
@@ -222,6 +224,9 @@ impl ComposerState {
         }
         let mut effect = Effect::default();
         let Some(held) = self.settle_write(session_id, op) else { return effect };
+        if op == Op::Send {
+            self.send_answered(session_id, result.as_ref().err().map(|failure| failure.code.as_str()));
+        }
         match result {
             Ok(()) => {
                 if matches!(op, Op::Resume | Op::Close) {
@@ -308,8 +313,15 @@ impl ComposerState {
                 effect.clear = Some((draft_key.to_owned(), held.text.clone()));
                 effect.select = shown.then(|| session_id.clone());
                 let files = self.files.remove(draft_key).unwrap_or_default().settled();
-                effect.handoff =
-                    Some(Handoff { session_id, text: held.text, error: self.error.take(), said: None, retry: self.retry.take(), files });
+                effect.handoff = Some(Handoff {
+                    session_id,
+                    text: held.text,
+                    error: self.error.take(),
+                    said: None,
+                    retry: self.retry.take(),
+                    files,
+                    delivery: None,
+                });
             }
         }
         effect
@@ -361,6 +373,8 @@ impl ComposerState {
             restore = self.give_back(&key, text).or(restore);
         }
         self.stops.clear();
+        self.early_stops.clear();
+        self.sends_unanswered();
         self.resuming.clear();
         self.pending_line = None;
         self.pending = 0;

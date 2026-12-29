@@ -1,7 +1,8 @@
 //! The demo's composer host (FUG-578): with `FUGUE_DEMO=1` there is no host, so this answers each composer command with
 //! made-up values in the host's shape, and picks change them, so the chips, their panel, the queue and the glide of a new
 //! session can be seen and photographed. `FUGUE_DEMO_COMPOSER` sets what an open session is doing: unset for idle,
-//! `running` (Enter steers) or `queued` (a vendor that queues, with two prompts held). The words are made up here.
+//! `running` (Enter steers), `queued` (a vendor that queues, with two prompts held) or `sending` (a Send is never answered,
+//! so it stays on its way and Stop is offered for it). The words are made up here.
 
 use fugue_hostlink::{
     Choice, ComposerCommand, ComposerUpdate, Draft, EffortChip, Enter, Level, Mode, ModeChip, ModelGroup, ModelRow, QueuedPrompt,
@@ -25,6 +26,7 @@ enum Doing {
     Idle,
     Running,
     Queued,
+    Sending,
 }
 
 #[derive(Debug)]
@@ -131,6 +133,7 @@ impl DemoComposer {
         let doing = match std::env::var("FUGUE_DEMO_COMPOSER").as_deref() {
             Ok("running") => Doing::Running,
             Ok("queued") => Doing::Queued,
+            Ok("sending") => Doing::Sending,
             _ => Doing::Idle,
         };
         let queued = doing == Doing::Queued;
@@ -158,7 +161,7 @@ impl DemoComposer {
     }
 
     fn session(&self) -> SessionComposer {
-        let working = self.doing != Doing::Idle;
+        let working = matches!(self.doing, Doing::Running | Doing::Queued);
         let effort = self.vendor == VendorKind::Claude;
         SessionComposer {
             modes: modes(),
@@ -170,7 +173,7 @@ impl DemoComposer {
                 ..EffortChip::default()
             },
             enter: match self.doing {
-                Doing::Idle => Enter::Send,
+                Doing::Idle | Doing::Sending => Enter::Send,
                 Doing::Running => Enter::Steer,
                 Doing::Queued => Enter::Queue,
             },
@@ -222,6 +225,7 @@ impl DemoComposer {
                 let started = Started { session_id: STARTED_SESSION.into(), send_id, sent: Ok(()) };
                 vec![ComposerUpdate::Started { workspace_id: spec.workspace_id, result: Ok(started), requester }]
             }
+            ComposerCommand::Send { .. } if self.doing == Doing::Sending => Vec::new(),
             ComposerCommand::Send { session_id, .. } => Self::written(Write::Send, session_id),
             ComposerCommand::Steer { session_id, .. } => Self::written(Write::Steer, session_id),
             ComposerCommand::QueuePrompt { session_id, text, .. } => {
@@ -232,6 +236,13 @@ impl DemoComposer {
             ComposerCommand::CancelPrompts { session_id, prompt_id, .. } => {
                 self.queue.retain(|(id, _)| !prompt_id.is_empty() && id.to_string() != prompt_id);
                 Self::written(Write::CancelPrompts, session_id)
+            }
+            // The held Send ends as one the host held back: the text stays.
+            ComposerCommand::Interrupt { session_id, .. } if self.doing == Doing::Sending => {
+                let held = Err(RpcFailure { code: "canceled".into() });
+                let mut updates = vec![ComposerUpdate::Written { op: Write::Send, session_id: session_id.clone(), result: held }];
+                updates.extend(Self::written(Write::Interrupt, session_id));
+                updates
             }
             ComposerCommand::Interrupt { session_id, .. } => {
                 self.doing = Doing::Idle;
@@ -262,6 +273,11 @@ impl DemoComposer {
 }
 
 impl ComposerStore {
+    /// The demo's `sending`: a Send goes to the demo host, not straight into the transcript, and stays on its way.
+    pub fn demo_holds_sends(&self) -> bool {
+        self.demo.as_ref().is_some_and(|demo| demo.doing == Doing::Sending)
+    }
+
     /// The demo host's answer to one command, applied at once.
     pub(crate) fn demo_answer(&mut self, command: ComposerCommand, cx: &mut Context<Self>) {
         let requester = self.requester();
@@ -298,5 +314,25 @@ impl ComposerStore {
         if demo == Demo::Pending {
             self.resume(cx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stop_ends_the_held_send_with_a_failure() {
+        let mut demo = DemoComposer { doing: Doing::Sending, ..DemoComposer::from_env() };
+        let send = ComposerCommand::Send { command_id: "c1".into(), session_id: "s1".into(), text: "hi".into(), files: Vec::new() };
+        assert!(demo.answer(send).is_empty());
+        let updates = demo.answer(ComposerCommand::Interrupt { command_id: "c2".into(), session_id: "s1".into() });
+        assert!(matches!(
+            updates.as_slice(),
+            [
+                ComposerUpdate::Written { op: Write::Send, result: Err(_), .. },
+                ComposerUpdate::Written { op: Write::Interrupt, result: Ok(()), .. }
+            ]
+        ));
     }
 }

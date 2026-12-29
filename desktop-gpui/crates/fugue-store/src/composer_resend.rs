@@ -165,6 +165,7 @@ impl ComposerStore {
     /// Sends a command as it is. One that cannot leave the app (the link thread is gone) is answered with a lost
     /// connection, so no button stays disabled waiting for an answer.
     pub(crate) fn post(&mut self, command: ComposerCommand, cx: &mut Context<Self>) {
+        self.arm_stop(&command, cx);
         let Some(host) = self.host.clone() else {
             self.demo_answer(command, cx);
             return;
@@ -183,6 +184,7 @@ impl ComposerStore {
         let key = handoff.session_id.clone();
         let handed = handoff.text.clone();
         let (text, command) = self.state.adopt(handoff);
+        self.arm_expiry(&key, cx);
         keep_handed(&key, &handed, cx);
         if let Some(text) = text {
             cx.emit(ComposerEvent::Restore { key, text });

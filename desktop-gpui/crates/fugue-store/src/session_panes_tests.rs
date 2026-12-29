@@ -55,6 +55,11 @@ pub(super) fn pane_ids(l: &Linked, cx: &mut TestAppContext) -> Vec<String> {
     cx.update(|cx| l.store.read(cx).pane_ids())
 }
 
+/// A hand-off of this text and nothing else.
+pub(super) fn handed(id: &str, text: &str) -> Handoff {
+    Handoff { session_id: id.into(), text: text.into(), error: None, said: None, retry: None, files: Default::default(), delivery: None }
+}
+
 fn locked(l: &Linked, id: &str, cx: &mut TestAppContext) -> Option<bool> {
     cx.update(|cx| l.store.read(cx).pane(id).map(|pane| pane.transcript.read(cx).locked()))
 }
@@ -213,14 +218,7 @@ fn a_reconnect_reads_a_transcript_whose_first_read_failed(cx: &mut TestAppContex
 #[gpui::test]
 fn what_a_draft_hands_on_waits_for_the_pane_of_the_new_session(cx: &mut TestAppContext) {
     let l = linked(cx);
-    let handoff = Handoff {
-        session_id: "n".into(),
-        text: "first prompt".into(),
-        error: Some(("n".into(), "unavailable".into())),
-        said: None,
-        retry: None,
-        files: Default::default(),
-    };
+    let handoff = Handoff { error: Some(("n".into(), "unavailable".into())), ..handed("n", "first prompt") };
     cx.update(|cx| l.store.update(cx, |s, cx| s.panes.hand_off(handoff, cx)));
     show(&l, &["n"], cx);
     let (text, error) = cx.update(|cx| {

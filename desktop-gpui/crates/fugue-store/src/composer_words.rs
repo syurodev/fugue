@@ -24,9 +24,16 @@ pub fn failure_text(code: &str) -> &'static str {
         "deadline_exceeded" => "The host is still working on this. Send again to check.",
         // Anything but a message: there is nothing to send again.
         STILL_APPLYING => "The host is still working on this. It may still apply.",
+        // Claude did not answer, the host stopped before it recorded the delivery, or Claude took the message and the
+        // host could not record it.
         "vendor.delivery_unknown" => {
-            "The vendor did not answer, so the session was stopped. Your message may have been delivered. Sending again may repeat it."
+            "Claude may have got your message. Check what the session did before you send it again, or it may be repeated."
         }
+        // A Stop or a vault lock held the message back.
+        "canceled" => "The message was stopped before it reached Claude. Your text is kept.",
+        STOP_TOO_EARLY => "Nothing was stopped: the host could not take Stop yet. Press Stop again.",
+        STOP_FAILED => "Stop was not carried out. Press it again if Claude is still working.",
+        REQUEST_CANCELED => "The request was canceled. Try again.",
         "vendor.turn_not_active" => "No turn is running in this session any more. Send the message as a new turn.",
         "vendor.unsupported" => "This vendor does not support that action. Wait for the turn to end, then send again.",
         "vendor.command_unavailable" => "That action is not available for this session right now.",
@@ -71,15 +78,25 @@ impl ComposerState {
     }
 }
 
+/// Not a host code: a Stop pressed during a Send that the host could not take yet.
+pub(crate) const STOP_TOO_EARLY: &str = "stop.too_early";
+
+/// Not a host code: a Stop the host answered with an error.
+pub(crate) const STOP_FAILED: &str = "stop.failed";
+
+/// Not a host code: `canceled` of a request that carries no message.
+pub(crate) const REQUEST_CANCELED: &str = "request.canceled";
+
 /// Not a host code: `deadline_exceeded` of a call that carries no message.
 pub(crate) const STILL_APPLYING: &str = "deadline_exceeded.apply";
 
 /// The code a failure of a call without a message is shown under.
 pub(crate) fn without_message(code: &str) -> &str {
-    if code == "deadline_exceeded" {
-        return STILL_APPLYING;
+    match code {
+        "deadline_exceeded" => STILL_APPLYING,
+        "canceled" => REQUEST_CANCELED,
+        _ => code,
     }
-    code
 }
 
 /// Not host codes: how a failure of Send now is shown. It sends nothing, so none of these asks to send again.

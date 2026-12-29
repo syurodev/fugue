@@ -664,8 +664,15 @@ prompt's own limit holds, when it is sent. The rules are `fugue-store/src/droppe
 - ↑ and ↓ walk the session's earlier prompts while the box is empty or still holds the recalled one. They come from the
   loaded transcript rows; a locked vault or a cut text gives none. Ctrl+R (or "+", Prompt history) searches them and the
   prompt templates: four built in, plus up to 50 of the user's own.
-- Escape, in order: closes what is open, lets a selection go, stops the running turn, folds the expanded field. Once per
-  press, only from the composer that has the focus, never while the input method composes.
+- Escape, in order: closes what is open, lets a selection go, stops the running turn or the Send on its way, folds the
+  expanded field. Once per press, only from the composer that has the focus, never while the input method composes.
+- Stop for a Send (FUG-696, `composer_stop.rs`): offered once a Send of a live session is 400 ms out, in every window on
+  the session (they share its composer), and labelled "Stop sending" while no turn runs. It stays for a Send given up on without an answer, or whose
+  answer a lost connection took, until the session is seen running (and is not offered for that Send again), a Stop is taken, another
+  write starts, or 140 s have passed since it first left. That covers, for a Send to a live session, the host's 120 s for one delivery, its
+  10 s cap on the start snapshot before it, and a 10 s margin; the host does not report its own deadline, and a Send that
+  resumes a session has the resume and the account check ahead of these. A start offers none. A Send that resumes a stopped
+  session offers it once the session is ready again.
 - A paste of 2,000 characters or 25 lines becomes a chip. Its text is appended to the prompt and counts toward the
   prompt limit (Electron attaches a file instead).
 - Session drafts (50, 16,384 characters each) and templates are kept in `client/` under the data directory as 0600
@@ -1888,8 +1895,8 @@ The composer sends what the user typed and draws what the host says; the rules s
   `composer_panels.rs`, `composer_agent.rs` and `composer_agent_view.rs`, `composer_effort.rs`, `composer_filter.rs`,
   `composer_menus.rs` and `popout.rs` (what opens out of a chip),
   `composer_arrival.rs` (the glide); `ui-kit` has the motion (`reveal.rs`, `glide.rs`) and the controls (`panel.rs`, `step_slider.rs`).
-- Demo (FUG-578): `FUGUE_DEMO=1` answers the composer with made-up values (`demo_composer.rs`); `FUGUE_DEMO_COMPOSER=running`
-  or `queued` sets what an open session is doing.
+- Demo (FUG-578): `FUGUE_DEMO=1` answers the composer with made-up values (`demo_composer.rs`); `FUGUE_DEMO_COMPOSER=running`,
+  `queued` or `sending` (a Send is never answered) sets what an open session is doing.
 - Differences from Electron: no client-side queue of prompts (a queued prompt is the host's `queued` activity, with one
   Cancel); no attachments, slash or mention menus, approvals, context and MCP chips (1.6, 1.7, 1.9); the sidebar lights no session while a draft is open; error text is chosen from the code, not from the host's message.
 

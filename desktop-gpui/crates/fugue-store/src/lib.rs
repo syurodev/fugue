@@ -54,6 +54,10 @@ mod composer_resend_tests;
 #[cfg(test)]
 mod composer_retry_tests;
 mod composer_stop;
+#[cfg(test)]
+mod composer_stop_delivery_tests;
+#[cfg(test)]
+mod composer_stop_tests;
 mod composer_stopped;
 #[cfg(test)]
 mod composer_stopped_tests;

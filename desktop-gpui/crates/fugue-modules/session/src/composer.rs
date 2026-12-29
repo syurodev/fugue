@@ -262,7 +262,10 @@ impl Composer {
         let text = self.input.read(cx).value().to_string();
         let store = self.store.read(cx);
         let said = text.trim().to_owned();
-        let demo_send = !store.is_live() && store.state().action() == Some(ComposerAction::Send) && self.transcript.is_some();
+        let demo_send = !store.is_live()
+            && !store.demo_holds_sends()
+            && store.state().action() == Some(ComposerAction::Send)
+            && self.transcript.is_some();
         let held = !store.state().attached().is_empty() || !store.state().pastes().is_empty();
         let route = route(demo_send, !said.is_empty(), held);
         let echo = self.transcript.clone().filter(|_| route != Route::Store);
