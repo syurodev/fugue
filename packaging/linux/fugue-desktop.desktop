@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Fugue
+Comment=Fugue desktop client
+Exec=/opt/Fugue/fugue
+Icon=fugue-desktop
+StartupWMClass=fugue-desktop
+Terminal=false
+Categories=Development;

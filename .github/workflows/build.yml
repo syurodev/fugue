@@ -1,8 +1,11 @@
 # Gate definition: docs/quality-gates.md section 9. Changes need the gate-change-approved label.
-# Release build: every pushed version tag runs the tests of the Rust core on
-# ubuntu and macOS and the self-tests of the gates. The tests of the Rust client
-# run on the same tag in gpui.yml. A red run means the tag is not a release; fix
-# on main and tag again. The Go suite of the frozen core runs in no job (FUG-691).
+# Release build (docs/release.md): every pushed version tag runs the tests of the
+# Rust core on ubuntu and macOS, the gates of the Rust client and the self-tests
+# of the gates, builds the Linux and macOS packages, starts each once, and only
+# then makes the release. A red run means the
+# tag is not a release; fix on main and tag again. Run by hand on a branch, it
+# builds the same packages as workflow artifacts and releases nothing. The Go
+# suite of the frozen core runs in no job (FUG-691).
 name: build
 
 on:
@@ -38,28 +41,11 @@ jobs:
         working-directory: core
         run: rustup toolchain install
       - run: go tool task core:test
+        timeout-minutes: 30
 
-  test-macos:
-    name: test (macos-latest)
-    runs-on: macos-latest
-    timeout-minutes: 90
-    env:
-      CARGO_INCREMENTAL: "0"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-      # One step, before cargo runs: several rustup processes installing the
-      # toolchain at once break each other (FUG-679).
-      - name: Install the pinned Rust toolchain
-        working-directory: core
-        run: rustup toolchain install
-      - run: go tool task core:build
-      - run: go tool task core:test
+  # The gates of the Rust client, as gpui.yml runs them on main.
+  client:
+    uses: ./.github/workflows/gpui.yml
 
   # arch, the quality/ gate fixtures, fuguegate and fuguevet guard the Rust core
   # and the client too.
@@ -74,3 +60,150 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go tool task test-pkg PKG='./internal/arch/... ./quality ./cmd/fuguegate ./tools/...' -- -timeout 20m
+
+  # The version of the packages. A tag of another form than a version, or on a
+  # commit that is not on main, stops here: no package and no release.
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      REF_TYPE: ${{ github.ref_type }}
+      REF_NAME: ${{ github.ref_name }}
+      SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        run: packaging/version.sh >> "$GITHUB_OUTPUT"
+      - name: A tagged commit is on main
+        run: |
+          if [ "$REF_TYPE" = tag ] && ! git merge-base --is-ancestor "$SHA" origin/main; then
+            echo "::error::the tagged commit is not on main"
+            exit 1
+          fi
+
+  # Built on 22.04: the programs then run with glibc 2.35 or newer (check.sh).
+  package-linux:
+    needs: version
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: "0"
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: |
+          (cd core && rustup toolchain install)
+          (cd desktop-gpui && rustup toolchain install)
+      - name: Install the libraries GPUI links and what the smoke test needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libfontconfig-dev libfreetype-dev libwayland-dev libx11-xcb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+          sudo apt-get install -y --no-install-recommends xvfb x11-utils libvulkan1 mesa-vulkan-drivers desktop-file-utils
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: package-registry-${{ runner.os }}-${{ hashFiles('core/rust-toolchain.toml', 'desktop-gpui/rust-toolchain.toml') }}-${{ hashFiles('core/Cargo.lock', 'core/**/Cargo.toml', 'desktop-gpui/Cargo.lock', 'desktop-gpui/**/Cargo.toml') }}
+          restore-keys: package-registry-${{ runner.os }}-${{ hashFiles('core/rust-toolchain.toml', 'desktop-gpui/rust-toolchain.toml') }}-
+      - run: packaging/linux/build.sh "$VERSION" dist
+      - run: packaging/linux/check.sh "$VERSION" dist
+      - run: packaging/linux/smoke.sh tar "dist/Fugue-$VERSION-linux-x86_64.tar.gz"
+      - run: packaging/linux/smoke.sh deb "dist/fugue-desktop_${VERSION}_amd64.deb"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-linux
+          path: |
+            dist/*.deb
+            dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  # The one macOS job (GitHub often has no free macOS runner): the package, and
+  # then the tests of the Rust core on the same runner. Signed ad hoc: there is
+  # no Developer ID, so the app is not notarised (docs/release.md says how to
+  # open it).
+  package-macos:
+    needs: version
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Install the pinned Rust toolchain
+        run: |
+          (cd core && rustup toolchain install)
+          (cd desktop-gpui && rustup toolchain install)
+      # gpui compiles its shaders at build time. Xcode 26 ships the compiler as
+      # a component of its own, which a runner image may lack.
+      - name: Make sure the Metal compiler is there
+        run: |
+          if ! xcrun -sdk macosx metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+            xcrun -sdk macosx metal --version
+          fi
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: package-registry-${{ runner.os }}-${{ hashFiles('core/rust-toolchain.toml', 'desktop-gpui/rust-toolchain.toml') }}-${{ hashFiles('core/Cargo.lock', 'core/**/Cargo.toml', 'desktop-gpui/Cargo.lock', 'desktop-gpui/**/Cargo.toml') }}
+          restore-keys: package-registry-${{ runner.os }}-${{ hashFiles('core/rust-toolchain.toml', 'desktop-gpui/rust-toolchain.toml') }}-
+      - run: packaging/macos/build.sh "$VERSION" dist
+      - run: packaging/macos/check.sh "$VERSION" dist
+      - run: packaging/macos/smoke.sh "dist/Fugue-$VERSION-arm64.dmg"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-macos
+          path: |
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
+      - run: go tool task core:build
+      - run: go tool task core:test
+        timeout-minutes: 45
+
+  # The only job that may write, and only for a pushed tag, after every test and
+  # package job passed (a needed job that fails or is skipped skips this one).
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [version, test, client, gate-tests, package-linux, package-macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: assets
+      - run: packaging/release.sh assets

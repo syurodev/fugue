@@ -261,7 +261,7 @@ func gitRepo(t *testing.T, files ...string) (string, func(args ...string)) {
 // Renaming a gate file away is a change to it.
 func TestGateGuardSeesAGateFileRenamedAway(t *testing.T) {
 	t.Parallel()
-	for _, gate := range []string{"desktop-gpui/rustfmt.toml", "quality/ci_test.go"} {
+	for _, gate := range []string{"desktop-gpui/rustfmt.toml", "quality/ci_test.go", "packaging/release.sh"} {
 		dir, git := gitRepo(t, gate)
 		git("mv", gate, "moved.txt")
 		git("commit", "-q", "-m", "two")

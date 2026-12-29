@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 [features]
 default = ["dev-host"]
-# A dev run finds the repository's bin/fugue. Package with --no-default-features.
+# A dev run finds the host in the repository's bin/. Package with --no-default-features.
 dev-host = ["fugue-native/dev-host"]
 # Offscreen Metal/compositor screenshots for Linear UI evidence (no release overhead).
 shots = ["gpui_platform/test-support", "fugue-store/shots"]

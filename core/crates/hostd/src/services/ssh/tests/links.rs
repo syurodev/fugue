@@ -66,6 +66,10 @@ async fn a_server_that_answers_no_keepalive_is_given_up() {
     let fx = Fixture::new().await;
     let (_server, relay, _forward, idle) = linked(&fx).await;
     relay.flow.send(Flow::Lost).unwrap();
+    // What the relay had passed on already arrives now, in real time. On the paused clock, which
+    // runs ahead while bytes are still on their way, a late one starts the count of unanswered
+    // keepalives again, some intervals later.
+    tokio::time::sleep(Duration::from_millis(200)).await;
     tokio::time::pause();
     assert!(given_up(idle).await <= KEEPALIVE_INTERVAL * 5);
 }

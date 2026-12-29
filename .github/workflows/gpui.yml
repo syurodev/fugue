@@ -1,14 +1,13 @@
 # Gate definition: docs/quality-gates.md section 9. Changes need the gate-change-approved label.
 # The gpui job of pr.yml outside pull requests (FUG-583): on a push to main that
-# changes a Rust input (the list of fuguegate changes), on every version tag (path
-# filters do not apply to tags) and daily. The runs on main also save the cargo
+# changes a Rust input (the list of fuguegate changes), in the release build of
+# every version tag (build.yml calls it, FUG-694) and daily. The runs on main also save the cargo
 # cache every pull request starts from; the daily run keeps GitHub from dropping it.
 name: gpui
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
     paths:
       - "desktop-gpui/**"
       - "!desktop-gpui/**/*.md"
@@ -23,12 +22,13 @@ on:
   schedule:
     - cron: "11 4 * * *"
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: gpui-${{ github.sha }}
+  group: gpui-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:

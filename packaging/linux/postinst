@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    # The link of the Electron packages went through update-alternatives; their postrm has removed it by now.
+    if [ ! -e /usr/bin/fugue-desktop ] || [ -L /usr/bin/fugue-desktop ]; then
+        ln -sfn /opt/Fugue/fugue /usr/bin/fugue-desktop
+    fi
+    if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q /usr/share/applications || true; fi
+fi

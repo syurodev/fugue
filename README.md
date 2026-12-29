@@ -13,11 +13,15 @@ vendors work as a team. The native agent harness follows in stage B.
 - Quality rules and how they are enforced: [docs/quality-gates.md](docs/quality-gates.md)
 - Rules for agents working in this repository: [AGENTS.md](AGENTS.md)
 
+## Install
+
+Linux (x86_64, glibc 2.35 or newer) and macOS (Apple silicon) packages are on the Releases page;
+[docs/release.md](docs/release.md) says how to install them and how to open the ad-hoc signed Mac app.
+
 ## Run from source
 
 ```sh
-task build                                           # build the host into bin/fugue
-task run                                             # build the host and the GPUI client, then start the client (desktop-gpui/)
+task run                                             # build the Rust host and the GPUI client, then start the client
 ```
 
 The GPUI client is the default desktop build (ADR 0004, cutover of FUG-432). The Electron client in
@@ -25,7 +29,7 @@ The GPUI client is the default desktop build (ADR 0004, cutover of FUG-432). The
 reference. Its `desktop:*` tasks and `task run:electron` still work for reading it
 (`task desktop:install` once, then `task run:electron`); do not extend it.
 
-The host (`fugue serve`) uses your real data directory and your real vendor logins unless
+The host (`fugue-hostd`) uses your real data directory and your real vendor logins unless
 `SYNX_FUGUE_DATA_DIR` points at a scratch directory.
 
 If a host from an older build is still running, the app connects to it; it exits about a minute

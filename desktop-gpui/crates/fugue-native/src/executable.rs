@@ -18,21 +18,21 @@ const MODE_STICKY: u32 = 0o1000;
 /// directory of that group is as trusted as a root-owned one. Only ancestors get this.
 const DARWIN_ADMIN_GID: u32 = 80;
 
-/// A developer's choice of the host to start: `rust` for `fugue-hostd`; unset, empty or `go` for `fugue`. A
-/// host that already runs is used whatever its kind.
+/// A developer's choice of the host to start: unset, empty or `rust` for `fugue-hostd`; `go` for `fugue`, which
+/// the contract tests keep. A host that already runs is used whatever its kind.
 pub const HOST_IMPL_ENV: &str = "SYNX_FUGUE_HOST_IMPL";
 
 /// The file name of the host to start, from the value of [`HOST_IMPL_ENV`].
 pub fn host_name(choice: Option<&OsStr>) -> Result<&'static str, StartError> {
     match choice.map(OsStr::to_str) {
-        None | Some(Some("" | "go")) => Ok("fugue"),
-        Some(Some("rust")) => Ok("fugue-hostd"),
-        // Not the Go host in its place: a developer who mistypes would not know which one ran.
+        None | Some(Some("" | "rust")) => Ok("fugue-hostd"),
+        Some(Some("go")) => Ok("fugue"),
+        // Not the default in its place: a developer who mistypes would not know which one ran.
         Some(_) => Err(StartError::Spawn(format!("{HOST_IMPL_ENV} must be go or rust"))),
     }
 }
 
-/// Whether the value of [`HOST_IMPL_ENV`] asks for the Rust host.
+/// Whether the value of [`HOST_IMPL_ENV`] means the Rust host.
 pub fn chooses_rust(choice: Option<&OsStr>) -> bool {
     host_name(choice) == Ok("fugue-hostd")
 }
@@ -48,7 +48,7 @@ pub struct HostLocation<'a> {
 }
 
 /// A packaged app carries the host next to its executable. A cargo dev run (its executable sits in a cargo
-/// `release` or `debug` directory) uses the one in the repository's `bin`, where `task run` builds `fugue`.
+/// `release` or `debug` directory) uses the one in the repository's `bin`, where `task run` builds `fugue-hostd`.
 pub fn resolve_host_binary(location: &HostLocation<'_>) -> PathBuf {
     let sibling = location.exe_dir.join(location.name);
     let cargo_dir = matches!(location.exe_dir.file_name().and_then(|n| n.to_str()), Some("release" | "debug"));

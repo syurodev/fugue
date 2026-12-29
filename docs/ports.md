@@ -1118,7 +1118,7 @@ and the socket, both written as the Go host writes them; no run of the app's win
 
 | Step | Calls and topics | `fugue-hostd` |
 | --- | --- | --- |
-| Start the host | runs `fugue serve --app-idle-grace`, the binary beside its own (`bin/fugue` in a cargo run) | served: the same command line, idle stop and detaching. The desktop starts `fugue-hostd` only with `SYNX_FUGUE_HOST_IMPL=rust` |
+| Start the host | runs `fugue serve --app-idle-grace`, the binary beside its own (`bin/fugue` in a cargo run) | served: the same command line, idle stop and detaching. The desktop starts `fugue-hostd` unless `SYNX_FUGUE_HOST_IMPL=go` (FUG-694) |
 | Connect | `HostService.Hello`, `HostStatus`, `Subscribe` | served |
 | Vault | `VaultService.GetStatus`, `Setup`, `Unlock`, `UnlockWithRecovery`, `Lock`; topic `vault`; `SecretService.ListSecrets`, `PutSecret`, `DeleteSecret` | served |
 | Window | `AppStateService.ListWindows`, `PutWindow`, `GetPreferences`, `PutPreferences` | served |
@@ -1841,8 +1841,8 @@ per data directory in both orders, and the way from Go data through `fugue-hostd
   once the command itself ended. After `SIGKILL` or a crash of the host they run to their end.
 - After `kill -9` of the host the next one reaps what the stored sessions left (the vendor session part, above).
   On Linux, for a session that ran in a user scope, this was tried live: the session heals and takes a send.
-- The desktop starts `fugue-hostd` only with `SYNX_FUGUE_HOST_IMPL=rust`
-  ([desktop-gpui/README.md](../desktop-gpui/README.md)). It is off by default.
+- The desktop starts `fugue-hostd` by default since FUG-694; `SYNX_FUGUE_HOST_IMPL=go` starts the Go host
+  ([desktop-gpui/README.md](../desktop-gpui/README.md)).
 
 What the desktop finds missing on `fugue-hostd` once it has started it:
 
