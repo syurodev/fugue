@@ -21,7 +21,7 @@ mod tunnel;
 
 #[cfg(test)]
 #[path = "tests/mod.rs"]
-mod tests;
+pub(super) mod tests;
 
 use std::ffi::OsString;
 use std::future::Future;
