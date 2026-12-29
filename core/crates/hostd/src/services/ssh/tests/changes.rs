@@ -95,11 +95,28 @@ async fn a_password_does_not_outlive_the_jump_it_went_through() {
     assert!(fx.ssh.get(keyed.id.clone(), String::new()).await.unwrap().has_secret);
     assert_eq!(stored(&fx, &keyed.id).await.as_deref(), Some(SECRET));
     assert_eq!(fx.records().await.len(), 1, "a dropped secret stayed in the store");
-    let mut kinds = Vec::new();
+    let mut told = Vec::new();
     for _ in 0..4 {
-        kinds.push(tokio::time::timeout(Duration::from_secs(20), events.next()).await.unwrap().unwrap().kind);
+        let event = tokio::time::timeout(Duration::from_secs(20), events.next()).await.unwrap().unwrap();
+        told.push((event.kind, String::from_utf8(event.payload.to_vec()).unwrap()));
     }
+    let kinds: Vec<_> = told.iter().map(|(kind, _)| *kind).collect();
     assert_eq!(kinds, ["config_deleted", "config_saved", "config_saved", "config_saved"]);
+    // What a client reads to know which configuration changed: a global one names no workspace.
+    assert_eq!(told[0].1, format!(r#"{{"config_id":"{}"}}"#, jump.id));
+    let mut saved: Vec<_> = told[1..].iter().map(|(_, payload)| payload.clone()).collect();
+    let mut users = [&forever, &restart, &never].map(|user| format!(r#"{{"config_id":"{}"}}"#, user.id));
+    saved.sort();
+    users.sort();
+    assert_eq!(saved, users);
+
+    let own = fx.save(in_workspace("own", "w-1")).await.unwrap();
+    fx.ssh.delete(own.id.clone(), "w-1".to_owned(), true).await.unwrap();
+    let named = format!(r#"{{"config_id":"{}","workspace_id":"w-1"}}"#, own.id);
+    for kind in ["config_saved", "config_deleted"] {
+        let event = tokio::time::timeout(Duration::from_secs(20), events.next()).await.unwrap().unwrap();
+        assert_eq!((event.kind, String::from_utf8(event.payload.to_vec()).unwrap()), (kind, named.clone()));
+    }
 }
 
 #[tokio::test]

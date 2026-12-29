@@ -14,7 +14,7 @@ const MEMORY: &str = "fugue.memory.v1.MemoryService/";
 const WORKSPACES: &str = "fugue.workspace.v1.WorkspaceService/";
 
 /// The body of an accepted call.
-async fn accepted(host: &Host, service: &str, method: &str, request: &Value) -> Value {
+pub(super) async fn accepted(host: &Host, service: &str, method: &str, request: &Value) -> Value {
     let (code, answer) = answered(host, APP, &format!("{service}{method}"), &request.to_string()).await;
     assert_eq!(code, "ok", "{method}: {answer}");
     let body = &answer[answer.find('{').unwrap()..=answer.rfind('}').unwrap()];
@@ -22,7 +22,7 @@ async fn accepted(host: &Host, service: &str, method: &str, request: &Value) -> 
 }
 
 /// A workspace with the root `repo`, holding one file.
-async fn workspace(host: &Host) -> String {
+pub(super) async fn workspace(host: &Host) -> String {
     let repo = host.dir.join("repo");
     fs::DirBuilder::new().mode(0o700).create(&repo).unwrap();
     fs::write(repo.join("a.txt"), "alpha\n").unwrap();

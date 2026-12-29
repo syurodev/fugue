@@ -153,7 +153,10 @@ pub(super) async fn send(stream: &mut UnixStream, procedure: &str, content_type:
         "POST /{procedure} HTTP/1.1\r\nhost: fugue\r\n{extra}content-type: {content_type}\r\ncontent-length: {}\r\n\r\n",
         body.len()
     );
-    stream.write_all(&[head.as_bytes(), body].concat()).await.unwrap();
+    // A body past the host's limit is answered before it is all taken.
+    if let Err(error) = stream.write_all(&[head.as_bytes(), body].concat()).await {
+        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe, "{procedure}");
+    }
 }
 
 /// The topics of the app are subscribed by the app alone.
