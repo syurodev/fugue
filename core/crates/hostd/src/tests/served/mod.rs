@@ -281,7 +281,7 @@ impl Host {
             ..Default::default()
         };
         let answer = client.hello(hello).await.unwrap();
-        assert_eq!((answer.api_version.as_str(), answer.host_version.as_str()), ("v1", "rust-0.0.0"));
+        assert_eq!((answer.api_version.as_str(), answer.host_version.as_str()), ("v1", crate::state::HOST_VERSION));
         client
     }
 

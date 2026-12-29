@@ -91,18 +91,23 @@ async fn told(request: &str) -> Vec<Value> {
     let app = host.app().await;
     let stream = subscribe(&host, request).await;
     let cli = host.client(hostpb::ClientKind::CLIENT_KIND_CLI).await;
-    let tui = host.client(hostpb::ClientKind::CLIENT_KIND_TUI).await;
-    let background = host.client(hostpb::ClientKind::CLIENT_KIND_APP_BACKGROUND).await;
+    // A different number of each kind, so that no count can pass for another.
+    let mut others = Vec::new();
+    for (kind, count) in [(hostpb::ClientKind::CLIENT_KIND_TUI, 2), (hostpb::ClientKind::CLIENT_KIND_APP_BACKGROUND, 4)] {
+        for _ in 0..count {
+            others.push(host.client(kind).await);
+        }
+    }
     let status = call(&host, "HostStatus", json!({})).await;
     assert_eq!(
         [&status["hostVersion"], &status["incarnationId"], &status["supportedApiVersions"]],
-        [&json!("rust-0.0.0"), &json!("boot"), &json!(["v1"])]
+        [&json!(crate::state::HOST_VERSION), &json!("boot"), &json!(["v1"])]
     );
-    // The apps: the one of the test, the subscriber and the one that asks. One of each other kind.
-    assert_eq!(status["clients"], json!({ "tui": 1, "cli": 1, "app": 3, "appBackground": 1, "total": 6 }));
+    // The apps: the one of the test, the subscriber and the one that asks.
+    assert_eq!(status["clients"], json!({ "tui": 2, "cli": 1, "app": 3, "appBackground": 4, "total": 10 }));
     call(&host, "Shutdown", json!({ "commandId": "d" })).await;
     let messages = messages(stream).await;
-    drop((app, cli, tui, background));
+    drop((app, cli, others));
     host.stop().await;
     messages
 }

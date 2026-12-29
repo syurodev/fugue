@@ -23,13 +23,13 @@ async fn exactly(reader: &mut (impl AsyncRead + Unpin), length: usize) -> Vec<u8
     bytes
 }
 
-/// The status line and the headers, with the empty line that ends them.
+/// The status line and the headers, with the empty line that ends them, as they came.
 async fn head(reader: &mut (impl AsyncRead + Unpin)) -> String {
     let mut head = Vec::new();
     while !head.ends_with(b"\r\n\r\n") {
         head.push(byte(reader).await);
     }
-    String::from_utf8(head).unwrap().to_ascii_lowercase()
+    String::from_utf8(head).unwrap()
 }
 
 /// The next chunk of a body sent in chunks; empty is the last one.
@@ -45,17 +45,18 @@ async fn chunk(reader: &mut (impl AsyncRead + Unpin)) -> Vec<u8> {
 }
 
 fn length_of(head: &str) -> Option<usize> {
+    let head = head.to_ascii_lowercase();
     let length = head.split("\r\ncontent-length:").nth(1)?;
     Some(length.split("\r\n").next()?.trim().parse().unwrap())
 }
 
-/// One whole answer: its head in lower case, then all of its body.
+/// One whole answer: its head, then all of its body.
 pub(super) async fn answer(reader: &mut (impl AsyncRead + Unpin)) -> String {
     let head = head(reader).await;
     let body = match length_of(&head) {
         Some(length) => exactly(reader, length).await,
         None => {
-            assert!(head.contains("\r\ntransfer-encoding: chunked"), "an answer of no known length: {head}");
+            assert!(head.to_ascii_lowercase().contains("\r\ntransfer-encoding: chunked"), "an answer of no known length: {head}");
             let mut body = Vec::new();
             loop {
                 let next = chunk(reader).await;

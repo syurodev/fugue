@@ -180,7 +180,7 @@ async fn the_composer_and_the_tree_refuse_what_is_over_their_limits() {
     let unknown = format!(r#"{{"workspaceId":"{UNKNOWN_WORKSPACE}"}}"#);
     let empty = answered(&host, APP, &format!("{VENDORS}ListSessionTree"), &unknown).await;
     assert_eq!(empty.0, "ok", "{empty:?}");
-    assert!(empty.1.contains("\r\n{}\r\n"), "{empty:?}");
+    assert_eq!(empty.1, "{}", "{empty:?}");
     for (service, method, request) in [(VENDORS, "ListSessionTree", r#"{"workspaceId":"w"}"#), (COMPOSER, "GetCommandMenu", "{}")] {
         assert_eq!(answered(&host, CLI, &format!("{service}{method}"), request).await.0, "ok", "{method}");
     }

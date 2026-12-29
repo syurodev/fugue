@@ -91,6 +91,10 @@ async fn every_write_is_one_event_of_the_memory_topic() {
         json!([sequence, payload])
     };
     let (first, imported) = (json!(id), |at: usize| written[at]["id"].clone());
+    // Entries made in one millisecond have no order of their own: the agent's is known by its
+    // label.
+    assert_eq!(written.iter().filter(|entry| entry["label"] == "waiting").count(), 1, "{applied}");
+    let author = |at: usize| if written[at]["label"] == "waiting" { "agent" } else { "user" };
     let want = [
         event(2, &entry, "add", 1, "user", &first),
         event(3, &entry, "update", 2, "user", &first),
@@ -99,9 +103,9 @@ async fn every_write_is_one_event_of_the_memory_topic() {
         event(6, &entry, "verify", 5, "user", &first),
         event(7, &second, "add", 1, "user", &first),
         // The import writes them with the author of the file.
-        event(8, &imported(0), "add", 1, "agent", &other),
-        event(9, &imported(1), "add", 1, "user", &other),
-        event(10, &imported(2), "add", 1, "user", &other),
+        event(8, &imported(0), "add", 1, author(0), &other),
+        event(9, &imported(1), "add", 1, author(1), &other),
+        event(10, &imported(2), "add", 1, author(2), &other),
     ];
     assert_eq!(told, want);
     drop(app);
