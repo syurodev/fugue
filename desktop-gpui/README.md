@@ -577,6 +577,8 @@ resolvers give nothing, no stylesheet is loaded, and a test draws such a source.
 | --- | --- | --- |
 | Source | 64 KiB | the app and the child |
 | Picture | 8192 px a side, 16 megapixels; inline at most 640 px high, the zoom view 3072 px a side | the child scales down, the app checks before it allocates |
+| Inline width | the block's, but not under 0.7 of the diagram's own size: a wider one scrolls sideways; a very high one is shrunk by the height | the child, the block |
+| Zoom view | opens fitted whole, a small diagram at up to twice its own size | the viewer |
 | Too large | under a quarter of its own size for the bounds: not drawn | the child |
 | Time | 2 s, then SIGKILL | the app |
 | Memory, Linux | 256 MiB (`RLIMIT_DATA`) | the kernel |

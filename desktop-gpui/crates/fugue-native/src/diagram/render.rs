@@ -111,7 +111,9 @@ const LEAST_FACTOR: f32 = 0.25;
 pub(super) fn factor(width: f32, height: f32, request: &Request) -> Option<f32> {
     let side = MAX_SIDE as f32;
     let bounds = (side / width).min(side / height).min((MAX_PIXELS as f32 / (width * height)).sqrt());
-    let asked = (request.width as f32 / width).min(request.height as f32 / height);
+    // A wide one keeps labels that can be read: the width asked for shrinks it no further than `least`.
+    let across = (request.width as f32 / width).max(request.least * request.scale);
+    let asked = across.min(request.height as f32 / height);
     let factor = asked.min(request.scale).min(bounds);
     (bounds >= LEAST_FACTOR && factor.is_finite() && factor > 0.0).then_some(factor)
 }

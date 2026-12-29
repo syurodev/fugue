@@ -42,6 +42,9 @@ pub struct Request {
     pub height: u32,
     /// The display's scale: the picture is never drawn larger than its own size at this scale.
     pub scale: f32,
+    /// The part of its own size (at `scale`) under which `width` does not make the picture smaller: it is drawn wider
+    /// than asked instead, and the app scrolls it. 0 to fit whatever the width.
+    pub least: f32,
     pub palette: Palette,
 }
 
@@ -99,6 +102,7 @@ pub fn write_request(to: &mut impl Write, request: &Request) -> io::Result<()> {
     to.write_all(&request.width.to_le_bytes())?;
     to.write_all(&request.height.to_le_bytes())?;
     to.write_all(&request.scale.to_le_bytes())?;
+    to.write_all(&request.least.to_le_bytes())?;
     to.write_all(&[u8::from(request.palette.dark)])?;
     for colour in request.palette.colours() {
         to.write_all(&colour)?;
@@ -117,6 +121,7 @@ pub(super) fn read_request(from: &mut impl Read) -> io::Result<Request> {
     let width = number(from)?;
     let height = number(from)?;
     let scale = f32::from_bits(number(from)?);
+    let least = f32::from_bits(number(from)?);
     let dark = byte(from)? != 0;
     let mut colours = [[0u8; 3]; COLOURS];
     for colour in &mut colours {
@@ -130,7 +135,7 @@ pub(super) fn read_request(from: &mut impl Read) -> io::Result<Request> {
     from.read_exact(&mut source)?;
     let source = String::from_utf8(source).map_err(|_| wrong())?;
     let [background, text, muted, node, border, line, note] = colours;
-    Ok(Request { source, width, height, scale, palette: Palette { dark, background, text, muted, node, border, line, note } })
+    Ok(Request { source, width, height, scale, least, palette: Palette { dark, background, text, muted, node, border, line, note } })
 }
 
 pub(super) fn write_answer(to: &mut impl Write, answer: &Result<Picture, Failure>) -> io::Result<()> {

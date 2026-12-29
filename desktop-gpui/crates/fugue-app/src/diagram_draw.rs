@@ -12,8 +12,8 @@ impl DrawDiagram for Child {
     fn draw(&self, source: &str, look: DiagramLook, room: DiagramRoom) -> Result<DrawnDiagram, DrawError> {
         let DiagramLook { dark, background, text, muted, node, border, line, note } = look;
         let palette = DiagramPalette { dark, background, text, muted, node, border, line, note };
-        let DiagramRoom { width, height, scale } = room;
-        let request = DiagramRequest { source: source.to_owned(), width, height, scale, palette };
+        let DiagramRoom { width, height, scale, least } = room;
+        let request = DiagramRequest { source: source.to_owned(), width, height, scale, least, palette };
         let picture = self.0.draw(&request).map_err(|failure| {
             // What depends on the size asked for may succeed at another one.
             let every_size = matches!(failure, DiagramFailure::Syntax { .. } | DiagramFailure::UnknownType | DiagramFailure::Upgraded);

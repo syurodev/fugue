@@ -10,7 +10,7 @@ fn palette(dark: bool) -> Palette {
 }
 
 fn request(source: &str) -> Request {
-    Request { source: source.into(), width: 600, height: 4096, scale: 2.0, palette: palette(true) }
+    Request { source: source.into(), width: 600, height: 4096, scale: 2.0, least: 0.0, palette: palette(true) }
 }
 
 #[test]
@@ -54,6 +54,11 @@ fn a_picture_is_within_what_was_asked_no_larger_than_its_size_and_readable() {
     // Narrow room makes it small, and it is still drawn; the bounds alone making it unreadable does not.
     assert_eq!(factor(4000.0, 100.0, &asked(400, 400)), Some(0.1));
     assert_eq!(factor(106.0, 519_960.0, &asked(1024, 1280)), None);
+    // With a least factor the width shrinks no further, the height and the bounds still do.
+    let kept = |width, height| Request { least: 0.7, ..asked(width, height) };
+    assert_eq!(factor(4000.0, 100.0, &kept(400, 400)), Some(1.4));
+    assert_eq!(factor(100.0, 1000.0, &kept(500, 500)), Some(0.5));
+    assert!(factor(20_000.0, 100.0, &kept(400, 400)).is_some_and(|f| f * 20_000.0 <= MAX_SIDE as f32));
     assert!(factor(8000.0, 8000.0, &asked(8000, 8000)).is_some_and(|f| (8000.0 * f).powi(2) <= MAX_PIXELS as f32 * 1.001));
 }
 

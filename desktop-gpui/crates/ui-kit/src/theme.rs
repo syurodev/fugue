@@ -281,6 +281,8 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
         theme.accent = wash(t.fg, 7.0);
         theme.accent_foreground = t.fg;
         theme.secondary = t.fill_soft;
+        // Seen on the canvas and on a card alike: the Kit's own is lost on a card in the light theme.
+        theme.skeleton = wash(t.fg, 10.0);
         theme.secondary_hover = wash(t.fg, 10.0);
         theme.secondary_active = wash(t.fg, 14.0);
         theme.secondary_foreground = t.fg;

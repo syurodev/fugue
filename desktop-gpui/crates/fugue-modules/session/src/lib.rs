@@ -40,6 +40,8 @@ mod composer_status;
 mod composer_status_data;
 mod composer_tray;
 mod composer_unfold;
+mod diagram_block;
+mod diagram_size;
 mod diagram_view;
 mod diagram_viewer;
 mod diff_text;

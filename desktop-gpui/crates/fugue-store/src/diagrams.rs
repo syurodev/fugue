@@ -32,7 +32,13 @@ pub struct DiagramRoom {
     pub width: u32,
     pub height: u32,
     pub scale: f32,
+    /// The part of its own size under which the width does not shrink a picture; 0 in the zoom view.
+    pub least: f32,
 }
+
+/// An inline picture is not made narrower than this part of its own size: its labels are still read, and a wider one
+/// scrolls sideways.
+pub const INLINE_LEAST: f32 = 0.7;
 
 /// Pixels as the drawing gives them: premultiplied, blue first.
 pub struct DrawnDiagram {
@@ -135,7 +141,12 @@ impl Diagrams {
         seen: bool,
         cx: &mut Context<Self>,
     ) -> Drawing<Arc<RenderImage>> {
+        let freed = self.freed();
         let drawing = self.drawings.want(owner, key, seen, || Job { source: source.clone(), look });
+        // A block that waits for room is told.
+        if freed != self.freed() {
+            cx.notify();
+        }
         self.pump(cx);
         drawing
     }
@@ -164,7 +175,8 @@ impl Diagrams {
                 if held {
                     std::future::pending::<()>().await;
                 }
-                let room = DiagramRoom { width: key.width, height: key.height, scale: key.scale as f32 / 100.0 };
+                let least = if key.zoom { 0.0 } else { INLINE_LEAST };
+                let room = DiagramRoom { width: key.width, height: key.height, scale: key.scale as f32 / 100.0, least };
                 draw.draw(&job.source, job.look, room).map_err(|e| (e.reason, e.every_size)).and_then(picture)
             });
             cx.spawn(async move |this, cx| {

@@ -20,10 +20,22 @@ fn request(source: &str) -> DiagramRequest {
         line: [160; 3],
         note: [60; 3],
     };
-    DiagramRequest { source: source.to_owned(), width: 800, height: 1280, scale: 2.0, palette }
+    DiagramRequest { source: source.to_owned(), width: 800, height: 1280, scale: 2.0, least: 0.0, palette }
+}
+
+/// macOS looks a program over before the first child of a process runs it: 0.6 s, and 1.9 s for a debug build,
+/// measured on an M3 Pro; the next ones take 20 ms. Paid here once, so that a time below is the child's own.
+fn started_once() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let mut first = child();
+        drop(first.stdin.take());
+        assert!(ends_within(&mut first, Duration::from_secs(30)), "the program did not start");
+    });
 }
 
 fn draw(source: &str) -> Result<(u32, u32), DiagramFailure> {
+    started_once();
     DiagramRenderer::of(PathBuf::from(PROGRAM)).draw(&request(source)).map(|p| (p.width, p.height))
 }
 
@@ -73,6 +85,7 @@ fn slow() -> String {
 
 #[test]
 fn a_child_whose_input_closes_ends() {
+    started_once();
     let mut child = child();
     let mut input = child.stdin.take().unwrap();
     write_diagram_request(&mut input, &request(&slow())).unwrap();
@@ -124,16 +137,6 @@ fn descriptors(process: &str) -> Vec<(u32, String, bool)> {
     held.collect()
 }
 
-#[cfg(target_os = "linux")]
-fn drawing_children() -> Vec<String> {
-    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else { return Vec::new() };
-    let lists = tasks.filter_map(|task| std::fs::read_to_string(task.ok()?.path().join("children")).ok());
-    let all: Vec<String> = lists.flat_map(|list| list.split_whitespace().map(str::to_owned).collect::<Vec<_>>()).collect();
-    let drawing =
-        |id: &String| std::fs::read_to_string(format!("/proc/{id}/cmdline")).is_ok_and(|line| line.contains(DIAGRAM_CHILD_ARGUMENT));
-    all.into_iter().filter(drawing).collect()
-}
-
 /// No socket and no file of the app's reaches the child. What the test runner hands down itself is left out.
 #[cfg(target_os = "linux")]
 #[test]
@@ -141,29 +144,23 @@ fn the_child_is_handed_no_socket_and_no_file() {
     let handed: Vec<String> = descriptors("self").into_iter().map(|(_, target, _)| target).collect();
     let file = std::fs::File::open(PROGRAM).unwrap();
     let sockets = std::os::unix::net::UnixStream::pair().unwrap();
-    let drawing = std::thread::spawn(|| draw(&slow()));
-    // Looked at once the loader is done with its own files, while the layout still runs.
-    let started = Instant::now();
-    let mut seen: Vec<(String, Instant)> = Vec::new();
-    let mut looked = false;
-    while !looked && started.elapsed() < Duration::from_secs(5) {
-        for id in drawing_children() {
-            let first = seen.iter().find(|(known, _)| *known == id).map(|(_, first)| *first);
-            let Some(first) = first else {
-                seen.push((id, Instant::now()));
-                continue;
-            };
-            if first.elapsed() < Duration::from_millis(300) {
-                continue;
-            }
-            let held = descriptors(&id);
-            let bad: Vec<_> = held.iter().filter(|(_, target, bad)| *bad && !handed.contains(target)).collect();
-            assert!(bad.is_empty(), "the child holds {bad:?}");
-            looked = true;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert!(looked, "no child was there to look at");
-    let _ = drawing.join();
+    // A child that waits: its request is not whole and its input stays open.
+    let mut waiting = child();
+    let mut asked = Vec::new();
+    write_diagram_request(&mut asked, &request("flowchart LR\n  A --> B\n")).unwrap();
+    let Some(mut input) = waiting.stdin.take() else { panic!("no input") };
+    input.write_all(&asked[..asked.len() - 1]).unwrap();
+    input.flush().unwrap();
+    // Looked at once the loader is done with its own files.
+    std::thread::sleep(Duration::from_millis(300));
+    let id = waiting.id().to_string();
+    // Its three of the standard kind at least: the folder could be read.
+    let readable = std::fs::read_dir(format!("/proc/{id}/fd")).is_ok_and(|all| all.count() >= 3);
+    assert!(matches!(waiting.try_wait(), Ok(None)) && readable, "no child was there to look at");
+    let held = descriptors(&id);
+    let bad: Vec<_> = held.iter().filter(|(_, target, bad)| *bad && !handed.contains(target)).collect();
+    assert!(bad.is_empty(), "the child holds {bad:?}");
+    drop(input);
+    assert!(ends_within(&mut waiting, Duration::from_secs(2)));
     drop((file, sockets));
 }

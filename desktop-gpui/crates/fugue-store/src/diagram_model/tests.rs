@@ -78,6 +78,29 @@ fn what_nobody_shows_is_bounded_and_letting_go_makes_room() {
 }
 
 #[test]
+fn a_block_told_there_is_no_picture_or_shown_a_smaller_one_frees_room() {
+    let mut d = Test::default();
+    let half = HELD_BYTES / 2 + 1;
+    // A drawing that fails, known before the others are there.
+    d.want(9, key(3), true, || ());
+    d.start();
+    d.finished(0, key(3), Err(("no".into(), false)));
+    done(&mut d, 1, half);
+    d.want(1, key(1), true, || ());
+    done(&mut d, 2, half);
+    assert_eq!(d.want(2, key(2), true, || ()), Drawing::NoRoom);
+    // The first one is told there is none for what it asks now: what it showed is no longer its own.
+    let freed = d.freed();
+    assert_eq!(d.want(1, key(3), true, || ()), Drawing::Failed("no".into()));
+    assert_eq!(d.freed(), freed + 1);
+    assert_eq!(d.want(2, key(2), true, || ()), Drawing::Ready(2));
+    // A smaller picture in place of a larger one frees room too.
+    done(&mut d, 4, 10);
+    assert_eq!(d.want(2, key(4), true, || ()), Drawing::Ready(4));
+    assert_eq!(d.freed(), freed + 2);
+}
+
+#[test]
 fn a_failure_is_kept_for_every_size_only_when_size_has_nothing_to_do_with_it() {
     let mut d = Test::default();
     for (n, every) in [(1, true), (2, false)] {

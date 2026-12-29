@@ -104,6 +104,9 @@ impl<P: Clone, J> Drawings<P, J> {
             if !key.zoom && self.held_bytes(owner, key).saturating_add(self.ready[at].2) > HELD_BYTES {
                 return Some(Drawing::NoRoom);
             }
+            let was = self.held.iter().find(|(o, _)| *o == owner).map(|(_, held)| *held);
+            let smaller = self.ready.iter().any(|(k, .., bytes)| Some(*k) == was && *bytes > self.ready[at].2);
+            self.freed += u64::from(smaller);
             let kept = self.ready.remove(at);
             let picture = kept.1.clone();
             self.ready.push(kept);
@@ -121,6 +124,10 @@ impl<P: Clone, J> Drawings<P, J> {
         let waited = self.waiting.iter().position(|w| w.owner == owner);
         self.wished.retain(|(o, _)| *o != owner);
         if let Some(known) = self.known(owner, &key) {
+            // Told there is none: what the block showed is no longer its own.
+            if matches!(known, Drawing::Failed(_) | Drawing::NoRoom) {
+                self.let_go(owner);
+            }
             waited.map(|at| self.waiting.remove(at));
             return known;
         }
@@ -188,15 +195,19 @@ impl<P: Clone, J> Drawings<P, J> {
         gone
     }
 
-    /// The block is gone from view: it shows nothing, and nothing is drawn for it that has not started.
-    pub(crate) fn release(&mut self, owner: u64) -> Vec<P> {
-        self.waiting.retain(|w| w.owner != owner);
-        self.wished.retain(|(o, _)| *o != owner);
+    fn let_go(&mut self, owner: u64) {
         let held = self.held.len();
         self.held.retain(|(o, _)| *o != owner);
         if held != self.held.len() {
             self.freed += 1;
         }
+    }
+
+    /// The block is gone from view: it shows nothing, and nothing is drawn for it that has not started.
+    pub(crate) fn release(&mut self, owner: u64) -> Vec<P> {
+        self.waiting.retain(|w| w.owner != owner);
+        self.wished.retain(|(o, _)| *o != owner);
+        self.let_go(owner);
         let mut gone = Vec::new();
         while let Some(at) = self.ready.iter().position(|(key, ..)| key.zoom && !self.is_held(key)) {
             gone.push(self.ready.remove(at).1);

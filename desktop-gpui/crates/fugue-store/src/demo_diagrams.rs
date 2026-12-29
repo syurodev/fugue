@@ -1,7 +1,7 @@
 //! The demo of diagrams (FUG-701): `FUGUE_DEMO=1 FUGUE_DEMO_ROWS=1 FUGUE_DEMO_DIAGRAMS=1`. A flowchart, a sequence, a
 //! mindmap, a source that cannot be drawn and one still being written. `FUGUE_DEMO_SKELETON=1` holds every drawing, so
-//! the skeletons stay. `FUGUE_DEMO_DIAGRAM_SET` shows another set: `wide`, `large` (three large ones) or `many`
-//! (fifty), for measurements.
+//! the skeletons stay. `FUGUE_DEMO_DIAGRAM_SET` shows another set: `wide`, `large` (three large ones), `many`
+//! (fifty), `failed` (a long one that cannot be drawn) or `above` (one over a long text), for measurements.
 
 use fugue_hostlink::RowsWindow;
 
@@ -28,6 +28,8 @@ fn texts() -> Vec<String> {
         Ok("wide") => vec![chain("LR", 1, 24)],
         Ok("large") => (1..=3).map(|name| chain("LR", name, 60)).collect(),
         Ok("many") => (1..=50).map(|name| chain("LR", name, 3)).collect(),
+        Ok("failed") => vec![chain("TD", 1, 80).replace("  s79[", "  s79[unclosed\n  s79[")],
+        Ok("above") => vec![chain("LR", 1, 3), "A line of text.\n\n".repeat(120)],
         _ => [FLOWCHART, SEQUENCE, MINDMAP, BROKEN, OPEN].map(str::to_owned).to_vec(),
     }
 }

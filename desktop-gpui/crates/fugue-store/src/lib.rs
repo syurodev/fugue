@@ -206,7 +206,7 @@ pub use controls_model::{quota_heavy, Controls, McpWrite, Reading, SignIn, SignI
 pub use demo_turn_script::DemoReader;
 pub use detail_model::{tool_default_open, tool_toggle_key, DetailCache, DetailState, MAX_DETAIL_BYTES, MAX_DETAIL_ENTRIES};
 pub use diagram_model::{DiagramKey, Drawing};
-pub use diagrams::{diagrams, install_diagrams, DiagramLook, DiagramRoom, Diagrams, DrawDiagram, DrawError, DrawnDiagram};
+pub use diagrams::{diagrams, install_diagrams, DiagramLook, DiagramRoom, Diagrams, DrawDiagram, DrawError, DrawnDiagram, INLINE_LEAST};
 pub use dropped_paths::{spaced_paths, Named};
 pub use elapsed_ticker::ElapsedTicker;
 pub use env::{
