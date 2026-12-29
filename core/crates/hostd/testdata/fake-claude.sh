@@ -22,6 +22,8 @@ case "$1 $2" in
     ;;
 "auth login")
     echo "$$" >"$HOME/login.pid"
+    # A test that made this pipe holds the prompt until it writes to it.
+    if [ -p "$HOME/prompt-gate" ]; then read -r _ <"$HOME/prompt-gate"; fi
     echo 'Open https://example.test/oauth?a=1&b=2 and paste the code'
     while read -r code; do
         case "$code" in

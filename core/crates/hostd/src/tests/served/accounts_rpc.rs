@@ -9,6 +9,7 @@ use fugue_proto::generated::fugue::accounts::v1 as pb;
 use fugue_proto::generated::fugue::host::v1 as hostpb;
 use fugue_proto::generated::fugue::vendors::v1::Vendor;
 use fugue_rpc::{encode_message, CallError};
+use serde_json::json;
 
 use super::{until, Client, Host, Setup, DEADLINE};
 use crate::events::{Event, Subscription};
@@ -225,5 +226,43 @@ async fn a_missing_cli_and_an_unknown_vendor_are_refused_as_such() {
         refusal(stranger.submit_code(code_request("c", "l", CODE)).await).0,
     ];
     assert_eq!(refused, ["permission_denied"; 5]);
+    host.stop().await;
+}
+
+/// The account as the quota topic has it before and after a check, and the two events a login
+/// opens with.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_login_is_told_as_started_and_then_as_waiting_for_the_code() {
+    let host = Host::start(Setup::default()).await;
+    let app = host.app().await;
+    let json = |bytes: &str| serde_json::from_str::<serde_json::Value>(bytes).unwrap();
+    let mut quota = host.core.hub.subscribe("quota", None).await.unwrap();
+    let before = json(&String::from_utf8(quota.take_snapshot().unwrap().0).unwrap());
+    let unknown = json!({ "vendor": "claude", "state": "unknown", "login": "unknown", "quota_known": true,
+                          "quota_gate": 0.85, "windows": [], "cli": "unknown" });
+    assert_eq!(before, json!({ "accounts": [unknown] }));
+    app.check_accounts(pb::CheckAccountsRequest::default()).await.unwrap();
+    let event = next(&mut quota).await;
+    let mut checked = json(&text(&event));
+    for time in ["updated_at", "checked_at"] {
+        assert!(checked.as_object_mut().unwrap().remove(time).is_some_and(|at| at.is_string()), "{time}: {checked}");
+    }
+    let want = json!({ "vendor": "claude", "state": "needs_login", "login": "logged_out", "quota_known": true,
+                       "quota_gate": 0.85, "windows": [], "cli": "installed", "check_outcome": "ok" });
+    assert_eq!((event.kind, checked), ("quota.account_changed", want));
+
+    let mut events = login_events(&host).await;
+    // Held before its prompt, so that the first state is not replaced by the second.
+    pipe(&host, "home/prompt-gate");
+    let id = app.start_login(start_request(Vendor::VENDOR_CLAUDE)).await.unwrap().login_id;
+    let started = next(&mut events).await;
+    let gate = host.path("home/prompt-gate");
+    tokio::task::spawn_blocking(move || fs::write(gate, "go\n").unwrap()).await.unwrap();
+    let waiting = next(&mut events).await;
+    assert_eq!((started.kind, waiting.kind), ("login.progress", "login.progress"));
+    assert_eq!(json(&text(&started)), json!({ "vendor": "claude", "login_id": id, "state": "started" }));
+    let prompt = "Open https://example.test/oauth?a=1&b=2 and paste the code";
+    let want = json!({ "vendor": "claude", "login_id": id, "state": "waiting", "prompt": prompt });
+    assert_eq!(json(&text(&waiting)), want);
     host.stop().await;
 }
