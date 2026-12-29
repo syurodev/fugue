@@ -150,17 +150,16 @@ async fn settle(fixture: &Fixture, dir: &Path) {
 
 /// Appends `events` events to `session` and returns how long each append took, in microseconds.
 async fn feed(vendor: Arc<VendorStore>, session: String, events: usize, batches: &'static [usize]) -> Vec<f64> {
-    let (mut done, mut took) = (0, Vec::new());
+    let (mut done, mut sequence, mut took) = (0, 2, Vec::new());
     for size in batches.iter().cycle() {
         if done == events {
             break;
         }
         let size = (*size).min(events - done);
         let batch: Vec<Event> = (done..done + size).map(mixed).collect();
-        // The session was created at sequence 0, and only this task appends to it.
-        let expected = i64::try_from(done).unwrap();
+        // The session was created at sequence 1 and its turn started, and only this task appends to it.
         let started = Instant::now();
-        vendor.append_batch(&session, expected, batch).await.unwrap();
+        sequence = vendor.append_batch(&session, sequence, batch).await.unwrap();
         took.push(started.elapsed().as_secs_f64() * 1e6);
         done += size;
     }
@@ -184,6 +183,8 @@ async fn run(scenario: &Scenario, pragmas: &str) -> Run {
     let sessions: Vec<String> = (0..scenario.sessions).map(|at| format!("s{at}")).collect();
     for session in &sessions {
         fixture.session(session).await;
+        // The items belong to it.
+        fixture.vendor.append_batch(session, 1, vec![turn("t")]).await.unwrap();
     }
     settle(&fixture, &dir).await;
     let (bytes, device, commits) = (written_bytes(), device_bytes(&dir), fixture.vendor.context.probe.commits());
