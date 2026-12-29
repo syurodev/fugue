@@ -46,9 +46,9 @@ impl Normalizer {
 
     pub(super) fn peer_message(&mut self, env: &Envelope, origin: &Obj<'_>) -> Observation {
         let Ok(peer) = read(origin) else { return self.unsupported(env, "user/peer") };
+        // The body of a hand-back is the CLI's own words to Claude around the report, never shown.
         let (code, text) = match peer.handback {
-            true if !peer.report.is_empty() => (NOTICE_SUBAGENT_REPORT, &peer.report),
-            true => (NOTICE_SUBAGENT_REPORT, &peer.body),
+            true => (NOTICE_SUBAGENT_REPORT, &peer.report),
             false => (NOTICE_AGENT_MESSAGE, &peer.body),
         };
         let text = sanitize_within(self.redactor.as_ref(), text, MAX_RESUMABLE_RESULT);

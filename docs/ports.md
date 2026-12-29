@@ -606,7 +606,7 @@ Changed (the CLI's output is untrusted; each of these is stricter than Go or fix
 - What another agent sends to the session is a notice of its own, never a user message, a summary or a send's echo
   (FUG-677): a `user` frame with `origin.kind` `peer`, which CLI 2.1.358 writes in auto mode for a `SendMessage` to the
   lead (code `agent_message`, text `origin.body`) and for a subagent's `SubagentHandback` report (code `subagent_report`,
-  text `origin.handbackReportText`, else `body`; the message's own content is the CLI's wrapping and is not used). The
+  text `origin.handbackReportText` alone: `body` and the message's content wrap it in the CLI's words to Claude). The
   notice keeps the sender's words for itself (`sender`) and, when `senderTaskId` is a run of the session, its item id
   (metadata `resumes`). Text is at most 64 KiB, masked before it is cut, without control or format characters. In default
   mode no such frame comes. Go has no such row.
