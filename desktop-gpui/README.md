@@ -1886,8 +1886,8 @@ The composer sends what the user typed and draws what the host says; the rules s
   `composer_panels.rs`, `composer_agent.rs` and `composer_agent_view.rs`, `composer_effort.rs`, `composer_filter.rs`,
   `composer_menus.rs` and `popout.rs` (what opens out of a chip),
   `composer_arrival.rs` (the glide); `ui-kit` has the motion (`reveal.rs`, `glide.rs`) and the controls (`panel.rs`, `step_slider.rs`).
-- Demo (FUG-578): `FUGUE_DEMO=1` answers the composer with made-up values (`demo_composer.rs`); `FUGUE_DEMO_COMPOSER=running`
-  or `queued` sets what an open session is doing.
+- Demo (FUG-578): `FUGUE_DEMO=1` answers the composer with made-up values (`demo_composer.rs`); `FUGUE_DEMO_COMPOSER=running`,
+  `queued` or `sending` (a Send is never answered) sets what an open session is doing.
 - Differences from Electron: no client-side queue of prompts (a queued prompt is the host's `queued` activity, with one
   Cancel); no attachments, slash or mention menus, approvals, context and MCP chips (1.6, 1.7, 1.9); the sidebar lights no session while a draft is open; error text is chosen from the code, not from the host's message.
 

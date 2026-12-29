@@ -150,6 +150,8 @@ impl ComposerStore {
     /// Sends a command and keeps what a repeat of it needs.
     pub(crate) fn send(&mut self, command: ComposerCommand, cx: &mut Context<Self>) {
         if self.host.is_none() {
+            // The demo's `sending` never answers, and Stop is offered for that as with a host.
+            self.arm_stop(&command, cx);
             self.demo_answer(command, cx);
             return;
         }
