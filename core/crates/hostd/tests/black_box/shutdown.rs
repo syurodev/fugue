@@ -13,13 +13,20 @@ const HOST: &str = "/fugue.host.v1.HostService/";
 const LEFT: [(&str, u32); 5] =
     [("backups", 0o700), ("backups/rust-hosts", 0o600), ("fugue.db", 0o600), ("fugue.lock", 0o600), ("logs", 0o700)];
 
-fn assert_left(home: &Home) {
+/// The write-ahead log of the database, which a clean stop folds into it.
+const LOG: [&str; 2] = ["fugue.db-wal", "fugue.db-shm"];
+
+/// `log_folded`: a stop that was not cut leaves no write-ahead log beside the database.
+fn assert_left(home: &Home, log_folded: bool) {
     let files = home.files();
     for (name, mode) in LEFT {
         assert_eq!(files.get(name), Some(&mode), "{name} of {files:?}");
     }
     for gone in ["host.json", "fugue.sock"] {
         assert!(!files.contains_key(gone), "{gone} is left: {files:?}");
+    }
+    for gone in LOG.iter().filter(|_| log_folded) {
+        assert!(!files.contains_key(*gone), "{gone} is left: {files:?}");
     }
 }
 
@@ -67,7 +74,7 @@ fn a_shutdown_drains_ends_every_stream_and_leaves_no_discovery_file() {
     assert!(kinds.contains(&"host.draining".to_owned()), "{kinds:?}");
     assert_eq!(kinds.last().map(String::as_str), Some("end"));
     assert_eq!(host.proc.exit_code(), 0, "{}", host.proc.stderr());
-    assert_left(&home);
+    assert_left(&home, true);
 }
 
 #[test]
@@ -84,7 +91,7 @@ fn a_forced_shutdown_cuts_what_is_running_and_exits_cleanly() {
     assert_eq!(host.proc.exit_code(), 0, "{}", host.proc.stderr());
     // A drain that is not forced cuts the held request only after five seconds.
     assert!(asked.elapsed() < Duration::from_secs(4), "the forced drain took {:?}", asked.elapsed());
-    assert_left(&home);
+    assert_left(&home, true);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -131,6 +138,6 @@ fn stop_signals_drain_the_host_and_a_second_one_ends_the_wait() {
         assert_eq!(host.proc.exit_code(), code, "{signal:?}, {held:?}: {}", host.proc.stderr());
         let second = host.proc.stderr().contains("second stop signal; ending the drain wait");
         assert_eq!(second, held == Held::CutByTheSecond, "{}", host.proc.stderr());
-        assert_left(&home);
+        assert_left(&home, held != Held::CutByTheSecond);
     }
 }

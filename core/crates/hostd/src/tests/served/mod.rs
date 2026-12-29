@@ -38,9 +38,12 @@ use crate::state::HostState;
 
 mod accounts_rpc;
 mod approvals_rpc;
+mod appstate_rpc;
 mod attachment_rpc;
 mod callers;
 mod database_rpc;
+mod edges;
+mod memory_events;
 mod memory_reads;
 mod memory_rpc;
 mod principal;
@@ -50,11 +53,13 @@ mod send_now_rpc;
 mod session_tools;
 mod shutdown;
 mod ssh_rpc;
+mod topics;
 mod transcript_log;
 mod vault_rpc;
 mod whole;
 mod workitems_links;
 mod workitems_rpc;
+mod workspace_rpc;
 pub(super) use workitems_links::plan as store_plan;
 
 pub(super) const DEADLINE: Duration = Duration::from_secs(20);
@@ -275,7 +280,8 @@ impl Host {
             client_kind: kind.into(),
             ..Default::default()
         };
-        client.hello(hello).await.unwrap();
+        let answer = client.hello(hello).await.unwrap();
+        assert_eq!((answer.api_version.as_str(), answer.host_version.as_str()), ("v1", crate::state::HOST_VERSION));
         client
     }
 

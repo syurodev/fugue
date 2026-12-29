@@ -1,5 +1,6 @@
 //! Tests of the projection: the parity vectors written by the Go tests, and hostile input.
 
+mod chips;
 mod delta;
 mod items;
 mod limits;

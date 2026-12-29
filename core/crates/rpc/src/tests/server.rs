@@ -10,6 +10,8 @@ use crate::stream::BoxEventStream;
 
 const SMALL_BYTES: usize = 100;
 
+/// The bounds on what a peer sends and on what it leaves unread.
+mod limits;
 /// What one connection, and all of them together, may hold at shutdown and under load.
 mod transport;
 
@@ -79,7 +81,7 @@ impl Server {
         let block = Arc::new(AtomicU64::new(0));
         let entered = Arc::clone(&block);
         let waiting = Arc::new(AtomicU64::new(0));
-        let (pending, short) = (Arc::clone(&waiting), Arc::clone(&waiting));
+        let (pending, short, flood) = (Arc::clone(&waiting), Arc::clone(&waiting), Arc::clone(&waiting));
         let (unblock, released) = std::sync::mpsc::channel::<()>();
         let released = Arc::new(Mutex::new(released));
         let router =
@@ -113,6 +115,13 @@ impl Server {
                     let message = BytesValue { value: vec![255; 300], ..Default::default() };
                     let stream: BoxEventStream<BytesValue> = Box::pin(futures::stream::iter([Ok(message)]));
                     Ok(stream)
+                })
+                .route_unary("p.S", "Large", |_, r: StringValue| async move { Ok(r) })
+                .with_message_limit("p.S", "Large", 8 << 20)
+                .unwrap()
+                .route_server_stream("p.S", "Flood", 128 << 10, move |_, _: StringValue| {
+                    let produced = Arc::clone(&flood);
+                    async move { Ok(limits::flood(produced)) }
                 })
                 .route_unary("p.S", "Block", move |_, r: StringValue| {
                     let entered = Arc::clone(&entered);

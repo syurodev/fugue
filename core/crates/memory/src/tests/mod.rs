@@ -29,6 +29,7 @@ mod masked;
 mod render;
 mod replay;
 mod rules;
+mod tools;
 mod turns;
 mod unicode;
 mod updated;

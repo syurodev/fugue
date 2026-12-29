@@ -4,7 +4,7 @@
 
 use std::future::Future;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 use tokio::net::UnixStream;
 
 use super::whole;
@@ -171,13 +171,13 @@ pub(super) async fn ask(host: &Host, kind: Option<&str>, procedure: &str, conten
     exchange(&mut stream, procedure, content_type, body).await
 }
 
-/// The whole answer to one request, after which the host closes the connection.
+/// The whole answer to one request, after which the host closes the connection. It is read by
+/// its own length and not to the end of the connection: a host that refuses a body closes with
+/// the rest of it unread, which Linux tells the reader as a reset in place of the end. An answer
+/// that is cut fails.
 pub(super) async fn exchange(stream: &mut UnixStream, procedure: &str, content_type: &str, body: &[u8]) -> String {
     send(stream, procedure, content_type, "connection: close\r\n", body).await;
-    let mut answer = Vec::new();
-    let read = tokio::time::timeout(DEADLINE, stream.read_to_end(&mut answer)).await;
-    assert!(matches!(read, Ok(Ok(_))), "{procedure} was not answered");
-    String::from_utf8_lossy(&answer).into_owned()
+    whole::answer(stream).await
 }
 
 pub(super) async fn send(stream: &mut UnixStream, procedure: &str, content_type: &str, extra: &str, body: &[u8]) {

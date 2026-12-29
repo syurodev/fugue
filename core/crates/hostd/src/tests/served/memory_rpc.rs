@@ -1,6 +1,7 @@
 //! The memory service over the socket: what a list filters by, and which writes are refused
 //! and in which words.
 
+use base64::Engine as _;
 use serde_json::{json, Value};
 
 use super::callers::answered;
@@ -12,6 +13,10 @@ const CLI: &str = "CLIENT_KIND_CLI";
 const TUI: &str = "CLIENT_KIND_TUI";
 const MEMORY: &str = "fugue.memory.v1.MemoryService/";
 const WORKSPACES: &str = "fugue.workspace.v1.WorkspaceService/";
+
+pub(super) fn base64(bytes: impl AsRef<[u8]>) -> String {
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
 
 /// The body of an accepted call.
 pub(super) async fn accepted(host: &Host, service: &str, method: &str, request: &Value) -> Value {
