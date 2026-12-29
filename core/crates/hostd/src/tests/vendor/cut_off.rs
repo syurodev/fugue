@@ -72,6 +72,47 @@ async fn a_cli_that_exits_leaves_what_the_adapter_settled() {
     host.stop().await;
 }
 
+/// The CLI speaks with no turn running, as after a background task: the answer is stored once,
+/// in a turn of the vendor's own that is opened and ended once, also when the CLI then exits.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_cli_says_by_itself_is_one_vendor_turn_opened_and_ended_once() {
+    let own = "vendor-01a2b54b-a10d-7703-a1a5-1f9bd3e7263b";
+    for exits in [false, true] {
+        let host = Host::start().await;
+        let session = host.session().await;
+        host.send("send-1", &session, "hello").await.unwrap();
+        host.vendor.emit(completed("turn-1"));
+        host.until(&session, of("VendorTurnEnded")).await;
+        let mut said = part(&session, own, "late");
+        if exits {
+            host.vendor.emit(said);
+            host.vendor.crash();
+            host.until(&session, of("VendorSessionClosed")).await;
+            // No turn of the host's was running: the notice of the exit is stored all the same.
+            let items = host.transcripts.records().transcript(&session, 0, 100).await.unwrap();
+            let notice = items.iter().find(|item| item.kind == "notice").unwrap();
+            let content = host.transcripts.records().open_payload(&session, &notice.payload_id).await.unwrap();
+            let text = String::from_utf8_lossy(content.reveal()).into_owned();
+            assert!(text.contains("The vendor process exited by itself with exit code 7."), "{text}");
+        } else {
+            said.records[0].metadata = Some(Metadata::AssistantMessage(AssistantMessageMetadata::default()));
+            host.vendor.emit(said);
+            host.vendor.emit(completed(own));
+            host.until(&session, |event| event.kind == "VendorTurnEnded" && event.metadata.turn_id == own).await;
+        }
+        let status = if exits { "cut_off" } else { "" };
+        assert_eq!(answers(&host, &session).await, [format!("late {status}")], "exits: {exits}");
+        let items = host.transcripts.records().transcript(&session, 0, 100).await.unwrap();
+        let said = items.iter().find(|item| item.id == "late").unwrap();
+        assert_eq!(said.turn_origin, "vendor", "exits: {exits}");
+        let journal = host.journal(&session).await;
+        let of_own = |kind: &'static str| journal.iter().filter(move |event| event.kind == kind && event.metadata.turn_id == own);
+        let origins: Vec<&str> = of_own("VendorTurnStarted").map(|event| event.metadata.turn_origin.as_str()).collect();
+        assert_eq!((origins, of_own("VendorTurnEnded").count()), (vec!["vendor"], 1), "exits: {exits}");
+        host.stop().await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_is_told_to_hold_no_text_while_the_vault_is_locked() {
     let host = Host::start().await;

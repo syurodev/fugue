@@ -4,8 +4,12 @@
 use fugue_proto::generated::fugue::ssh::v1 as pb;
 use fugue_rpc::CallError;
 use futures::FutureExt;
+use russh::keys::ssh_key::LineEnding;
+use serde_json::{json, Value};
+use std::os::unix::fs::PermissionsExt as _;
 
 use super::*;
+use crate::services::ssh::tests::server::{ed25519, Fake, Options};
 
 const SECRET: &str = "canary-ssh-passphrase";
 
@@ -115,5 +119,87 @@ async fn only_the_app_client_manages_configurations() {
         save(&app, pb::SshConfig { host: "-o".to_owned(), ..config("db", pb::SshSaveMode::SSH_SAVE_MODE_NEVER) }, "").await.unwrap_err();
     assert_eq!(refused.code, "invalid_argument");
     assert_eq!(refused.host_message.as_deref(), Some("save ssh configuration"));
+    host.stop().await;
+}
+
+/// The messages of a test of the configuration `id`, in the order they were streamed.
+async fn tested(host: &Host, id: &str) -> Vec<Value> {
+    let request = super::callers::envelope(&format!(r#"{{"id":"{id}"}}"#));
+    let procedure = "fugue.ssh.v1.SshConfigService/Test";
+    let answer = super::callers::ask(host, Some("CLIENT_KIND_APP"), procedure, "application/connect+json", &request).await;
+    assert!(!answer.contains(SECRET), "{answer}");
+    let starts = |start| answer.match_indices(start).map(|(at, _)| at);
+    let mut starts: Vec<usize> = starts(r#"{"step":{"#).chain(starts(r#"{"result":"#)).collect();
+    starts.sort_unstable();
+    let message = |at| serde_json::Deserializer::from_str(&answer[at..]).into_iter::<Value>().next().unwrap().unwrap();
+    starts.into_iter().map(message).collect()
+}
+
+/// `STEP status` of every step before the result, which is last.
+fn steps(messages: &[Value]) -> (Vec<String>, &Value) {
+    let (last, before) = messages.split_last().unwrap();
+    let word = |value: &Value, prefix: &str| value.as_str().unwrap().trim_start_matches(prefix).to_owned();
+    let step = |message: &Value| {
+        let step = &message["step"];
+        assert_eq!(step["hop"], "SSH_HOP_TARGET", "{message}");
+        format!("{} {}", word(&step["step"], "SSH_STEP_"), word(&step["status"], "SSH_STEP_STATUS_"))
+    };
+    (before.iter().map(step).collect(), &last["result"])
+}
+
+/// A test of a connection is a stream: each step as it ends, and the result last. What the owner
+/// trusts is the fingerprint the stream gave.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_test_streams_the_host_key_the_owner_then_trusts_and_the_result() {
+    let client_key = ed25519(7);
+    let options = Options { authorized: Some(client_key.public_key().clone()), ..Options::default() };
+    let server = Fake::start(options).await;
+    let host = Host::start(Setup { keyring: true, ..Setup::default() }).await;
+    let app = host.app().await;
+    host.unlock(&app).await;
+    // A key file others may read, which the result warns of, sealed with a saved passphrase.
+    let sealed = client_key.encrypt(&mut russh::keys::key::safe_rng(), SECRET).unwrap();
+    let ssh = host.dir.join("home/.ssh");
+    fs::create_dir_all(&ssh).unwrap();
+    fs::write(ssh.join("id"), sealed.to_openssh(LineEnding::LF).unwrap().as_bytes()).unwrap();
+    fs::set_permissions(ssh.join("id"), fs::Permissions::from_mode(0o644)).unwrap();
+    let keyed = pb::SshConfig {
+        host: "127.0.0.1".to_owned(),
+        port: u32::from(server.port),
+        auth: pb::SshAuth::SSH_AUTH_KEY_FILE.into(),
+        key_path: "~/.ssh/id".to_owned(),
+        ..config("db", pb::SshSaveMode::SSH_SAVE_MODE_FOREVER)
+    };
+    let id = save(&app, keyed, SECRET).await.unwrap().id;
+    let trust = async |fingerprint: &str| {
+        let request = pb::TrustHostKeyRequest { id: id.clone(), fingerprint: fingerprint.to_owned(), ..Default::default() };
+        app.ssh_trust(request).await.unwrap().config.into_option().unwrap().trusted_host_keys
+    };
+
+    let unknown = tested(&host, &id).await;
+    let (before, result) = steps(&unknown);
+    let reached = ["DNS RUNNING", "DNS OK", "TCP RUNNING", "TCP OK", "HANDSHAKE RUNNING", "HANDSHAKE OK", "HOST_KEY RUNNING"];
+    assert_eq!(before, [&reached[..], &["HOST_KEY FAILED"]].concat());
+    let failed = &result["failed"];
+    assert_eq!((&failed["errorCode"], &result["ok"]), (&json!("ssh.host_key_unknown"), &Value::Null), "{result}");
+    assert_eq!(failed, &unknown[unknown.len() - 2]["step"]);
+    let fingerprint = failed["fingerprint"].as_str().unwrap().to_owned();
+    assert_eq!(fingerprint, server.fingerprint());
+
+    let other = format!("SHA256:{}", "a".repeat(43));
+    assert_eq!(trust(&other).await, std::slice::from_ref(&other));
+    let changed = tested(&host, &id).await;
+    let failed = &steps(&changed).1["failed"];
+    assert_eq!(failed["errorCode"], "ssh.host_key_changed");
+    assert_eq!((&failed["fingerprint"], &failed["knownFingerprints"]), (&json!(fingerprint), &json!([other])));
+
+    assert_eq!(trust(&fingerprint).await.last(), Some(&fingerprint));
+    let passed = tested(&host, &id).await;
+    let (before, result) = steps(&passed);
+    let after = ["HOST_KEY OK", "AUTH RUNNING", "AUTH OK", "CHANNEL RUNNING", "CHANNEL OK"];
+    assert_eq!(before, [&reached[..], &after[..]].concat());
+    assert_eq!(result["ok"], true, "{result}");
+    assert_eq!(result["failed"], Value::Null);
+    assert_eq!(result["warnings"], json!(["key_file_mode_wider_than_0600"]), "{result}");
     host.stop().await;
 }

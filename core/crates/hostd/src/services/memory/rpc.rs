@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use fugue_memory::{
     AddInput, AnchorInput, ApplyInput, Author, Failure, InvalidateInput, ListFilter, Preview, Provenance, RestoreInput, SearchInput,
-    UpdateInput, Validity, VerifyInput, EXPORT_MAX_BYTES,
+    UpdateInput, VerifyInput, EXPORT_MAX_BYTES,
 };
 use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::host::v1::ErrorDetail;
@@ -94,7 +94,7 @@ async fn search(host: Arc<MemoryHost>, _: ClientKind, req: pb::SearchEntriesRequ
         kind: wire::kind(req.kind.as_known())?,
         author: wire::author(req.author.as_known())?,
         validity,
-        include_invalid: req.include_invalid || matches!(validity, Some(Validity::Invalid | Validity::Superseded)),
+        include_invalid: req.include_invalid,
         limit: usize::try_from(req.limit).unwrap_or_default(),
         verified: req.verified,
         workspace_id: req.workspace_id,

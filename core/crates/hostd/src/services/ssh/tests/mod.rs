@@ -12,7 +12,7 @@ mod links;
 mod operations;
 pub(super) mod refusing;
 mod secrets;
-mod server;
+pub(in crate::services) mod server;
 mod tunnel;
 
 use std::borrow::Cow;

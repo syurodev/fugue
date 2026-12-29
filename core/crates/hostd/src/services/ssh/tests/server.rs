@@ -19,7 +19,7 @@ use super::super::client::fingerprint;
 pub(super) const USER: &str = "deploy";
 pub(super) const PASSWORD: &str = "remote-password";
 
-pub(super) fn ed25519(seed: u8) -> PrivateKey {
+pub(in crate::services) fn ed25519(seed: u8) -> PrivateKey {
     let pair = Ed25519Keypair::from_seed(&[seed; 32]);
     PrivateKey::new(KeypairData::Ed25519(pair), "").unwrap()
 }
@@ -109,11 +109,11 @@ impl server::Handler for Connection {
 }
 
 /// What a fake server is made of.
-pub(super) struct Options {
-    pub(super) keys: Vec<PrivateKey>,
+pub(in crate::services) struct Options {
+    pub(in crate::services) keys: Vec<PrivateKey>,
     /// The host key algorithms it has, when not the library's default.
-    pub(super) algorithms: Option<Vec<Algorithm>>,
-    pub(super) authorized: Option<PublicKey>,
+    pub(in crate::services) algorithms: Option<Vec<Algorithm>>,
+    pub(in crate::services) authorized: Option<PublicKey>,
 }
 
 impl Default for Options {
@@ -122,8 +122,8 @@ impl Default for Options {
     }
 }
 
-pub(super) struct Fake {
-    pub(super) port: u16,
+pub(in crate::services) struct Fake {
+    pub(in crate::services) port: u16,
     pub(super) seen: Arc<Seen>,
     keys: Vec<PrivateKey>,
     accepting: JoinHandle<()>,
@@ -136,7 +136,7 @@ impl Drop for Fake {
 }
 
 impl Fake {
-    pub(super) async fn start(options: Options) -> Self {
+    pub(in crate::services) async fn start(options: Options) -> Self {
         let Options { keys, algorithms, authorized } = options;
         let mut preferred = Preferred::default();
         if let Some(algorithms) = algorithms {
@@ -172,7 +172,7 @@ impl Fake {
     }
 
     /// The fingerprint of the first host key.
-    pub(super) fn fingerprint(&self) -> String {
+    pub(in crate::services) fn fingerprint(&self) -> String {
         fingerprint(self.keys[0].public_key())
     }
 

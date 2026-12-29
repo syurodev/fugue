@@ -27,6 +27,31 @@ async fn a_command_id_is_delivered_once_also_after_a_restart() {
     host.stop().await;
 }
 
+/// A start that is asked again starts no second CLI, a live session is resumed by nothing, and
+/// the `vendor-sessions` topic lists the one session as it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_asked_again_is_the_same_session_and_the_topic_lists_it() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    let again = host.service.start_command("start-1", "claude", host.target()).await.unwrap();
+    assert_eq!((again.session_id.as_str(), host.vendor.specs.lock().unwrap().len()), (session.as_str(), 1));
+    let refused = host.service.resume_command("resume-0", &session, host.target()).await.unwrap_err();
+    assert_eq!((refused.code, refused.message()), (Code::VendorSessionState, "vendor session operation failed"));
+    assert_eq!(host.vendor.specs.lock().unwrap().len(), 1);
+    let rows = async || {
+        let mut topic = host.hub.subscribe("vendor-sessions", None).await.unwrap();
+        let (snapshot, _) = topic.take_snapshot().unwrap();
+        let snapshot: serde_json::Value = serde_json::from_slice(&snapshot).unwrap();
+        let of = |row: &serde_json::Value| ["session_id", "vendor", "state", "workspace_id"].map(|key| row[key].clone());
+        snapshot["sessions"].as_array().unwrap().iter().map(of).collect::<Vec<_>>()
+    };
+    let listed = |state: &str| [[session.as_str(), "claude", state, host.data.workspace.as_str()].map(serde_json::Value::from)];
+    assert_eq!(rows().await, listed("ready"));
+    host.service.close_command("close-1", &session).await.unwrap();
+    assert_eq!(rows().await, listed("closed"));
+    host.stop().await;
+}
+
 /// Timers fire on whole milliseconds, rounded up.
 const TICK: Duration = Duration::from_millis(2);
 
