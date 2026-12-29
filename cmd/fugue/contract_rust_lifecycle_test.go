@@ -73,6 +73,17 @@ func hostdBackups(step string, more ...contractGap) []contractGap {
 	}, more...)
 }
 
+// hostdLog is the gap of the write-ahead log and its shared memory, which
+// fugue-hostd has beside its database while it runs and leaves when it is made
+// to exit at once. A clean stop leaves neither, which the other cases hold it
+// to.
+func hostdLog(step string) []contractGap {
+	return []contractGap{
+		{step: step, field: "fugue.db-shm", goWant: absent, rustWant: privateFile},
+		{step: step, field: "fugue.db-wal", goWant: absent, rustWant: privateFile},
+	}
+}
+
 const privateDir, privateFile = `"drwx------"`, `"-rw-------"`
 
 // The step of a Shutdown call and the command id of a drain.
@@ -82,7 +93,7 @@ func lifecycleCases() []contractCase {
 	return append([]contractCase{
 		{name: "shutdown drains", hostConfig: oneHeavySlot, run: runShutdownDrain, gaps: hostdBackups(stepExitFiles)},
 		{name: "forced shutdown", run: runShutdownForce, gaps: hostdBackups(stepExitFiles)},
-		{name: "discovery files of a running host", run: runDiscovery, gaps: hostdBackups("files")},
+		{name: "discovery files of a running host", run: runDiscovery, gaps: hostdBackups("files", hostdLog("files")...)},
 		// Each host names the socket it moves out of a deep data directory by
 		// a hash of its own: Go by SHA-256, fugue-hostd by FNV-1a.
 		{name: "socket of a data directory too deep for sun_path", deepDataDir: true, run: runDeepDataDir, gaps: []contractGap{

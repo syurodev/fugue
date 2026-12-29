@@ -4,9 +4,13 @@
 //! `storage_probe <data_dir>` opens the store, prints `generation <n>`, then runs one command per
 //! line of stdin until it closes: `put <label> <body>` adds a workspace memory entry, `find
 //! <word>` prints `found <label>` for each full-text match.
+//!
+//! `storage_probe <data_dir> mode <session> <mode> <at>` sets the approval mode of a session
+//! beside a running host: without its lock, and without setting a journal mode, which the Go
+//! store does as it opens and which a database with a write-ahead log in use refuses.
 
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,7 +19,7 @@ use fugue_platform::clock::SystemClock;
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::ids::{OsRandom, UuidV7};
 use fugue_storage::rusqlite::Connection;
-use fugue_storage::{db_error, Store};
+use fugue_storage::{db_error, Store, DB_FILE_NAME};
 
 const CLOSE_DEADLINE: Duration = Duration::from_secs(10);
 
@@ -91,13 +95,32 @@ async fn run(data_dir: PathBuf) -> Result<(), Error> {
     store.close(CLOSE_DEADLINE).await
 }
 
+// Beside the host that holds the store and its lock, so not through `Store` (`clippy.toml`).
+#[allow(clippy::disallowed_methods)]
+fn set_mode(data_dir: &Path, session: &str, mode: &str, at: &str) -> Result<(), Error> {
+    let failed = |err| db_error("set the approval mode", err);
+    let conn = Connection::open(data_dir.join(DB_FILE_NAME)).map_err(failed)?;
+    conn.busy_timeout(CLOSE_DEADLINE).map_err(failed)?;
+    let update = "UPDATE vendor_sessions SET approval_mode=?2, policy_revision=policy_revision+1, updated_at=?3
+                  WHERE session_id=?1 AND state <> 'closed'";
+    match conn.execute(update, [session, mode, at]).map_err(failed)? {
+        1 => Ok(()),
+        _ => Err(Error::new(Code::FailedPrecondition, "no open session has that id")),
+    }
+}
+
 fn main() -> ExitCode {
     fugue_platform::panics::install();
-    let Some(data_dir) = std::env::args_os().nth(1) else { return ExitCode::from(2) };
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build();
-    let outcome = match runtime {
-        Ok(runtime) => runtime.block_on(run(PathBuf::from(data_dir))),
-        Err(err) => Err(Error::wrap(Code::Internal, "start the runtime", err)),
+    let mut args = std::env::args_os().skip(1);
+    let Some(data_dir) = args.next().map(PathBuf::from) else { return ExitCode::from(2) };
+    let rest: Vec<String> = args.filter_map(|arg| arg.into_string().ok()).collect();
+    let outcome = match rest.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => match tokio::runtime::Builder::new_current_thread().enable_time().build() {
+            Ok(runtime) => runtime.block_on(run(data_dir)),
+            Err(err) => Err(Error::wrap(Code::Internal, "start the runtime", err)),
+        },
+        ["mode", session, mode, at] => set_mode(&data_dir, session, mode, at),
+        _ => return ExitCode::from(2),
     };
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
