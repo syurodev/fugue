@@ -117,7 +117,8 @@ fn took_effect(name: &str, asked: &str, held: &str) -> bool {
 /// Sets the pragmas asked for, fails when one did not take, and returns the journal settings.
 async fn configure(fixture: &Fixture, pragmas: &str) -> String {
     for asked in pragmas.split(';').map(str::trim).filter(|asked| !asked.is_empty()) {
-        let (name, value) = asked.split_once('=').expect("a pragma is name=value");
+        // One without a value does not read back as nothing, so it fails below.
+        let (name, value) = asked.split_once('=').unwrap_or((asked, ""));
         let statement: &'static str = Box::leak(format!("PRAGMA {asked}").into_boxed_str());
         assert!(fixture.execute(statement).await, "{statement}");
         let held = setting(fixture, name.trim().to_owned()).await;
