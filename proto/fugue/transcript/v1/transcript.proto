@@ -364,6 +364,195 @@ message TranscriptSubagentWording {
   string jump_to_latest_label = 15;
 }
 
+// TranscriptRowItem is the presentation of one item at one revision. A client whose copy of the item is
+// older than revision fetches it again.
+message TranscriptRowItem {
+  string item_id = 1;
+  uint64 revision = 2;
+  TranscriptRowSpec spec = 3;
+  // sequence is the item's place in the session: the value a client sends as from_sequence.
+  uint64 sequence = 4;
+  // message is the text of a user message, an assistant message or a thought and the wording around it
+  // (FUG-410, FUG-546); unset on every other item and on a hidden one. It belongs to the item revision above.
+  TranscriptMessageText message = 5;
+}
+// TranscriptMessageText is the bounded text of one message as the window carries it, so a client draws a
+// message without reading it. The host bounds each text to its first 64 KiB, and a response to 8 MiB of text
+// altogether, newest items first: from the first item the budget cannot hold, that item and every older one of
+// the window carry no text and are flagged text_deferred (truncated, omitted_bytes and the wording still
+// describe the cut the text would have).
+// The annotations of the item's spec are read from this text, never from more.
+//
+// A reasoning item carries it too: the same cap, deferral, locked placeholder and streaming flag, and its
+// transcript-delta:<id> deltas apply like a message's. Messages take the response budget first and thoughts
+// what is left. A thought has no time and no copy labels, and a redacted one carries no text.
+//
+// A client keeps one rule for the live stream: while streaming is set the text is the host's latest delta
+// view, and a delta of the same revision that the client already holds is newer than it.
+message TranscriptMessageText {
+  // text is the redacted text, cut at the cap; empty when text_deferred or locked.
+  string text = 1;
+  // truncated is true when the text is cut: the host's own display cut or the cap of the window.
+  bool truncated = 2;
+  // omitted_bytes is how many bytes of the message the text leaves out.
+  uint64 omitted_bytes = 3;
+  // text_deferred is true when the response budget left the text out: the client reads the item when it is near
+  // the viewport.
+  bool text_deferred = 4;
+  // locked is true when the vault is locked: no text goes out, placeholder says so.
+  bool locked = 5;
+  // streaming is true while the text is a live delta view, not a durable one.
+  bool streaming = 6;
+  // note is the wording under a cut text; show_more_label is the control that reads the rest.
+  string note = 7;
+  string show_more_label = 8;
+  // placeholder is what a row says while its text is not here: "loading" on every unlocked message or thought with text (a client that
+  // dropped or deferred the text draws it while it reads again), the locked sentence when locked.
+  string placeholder = 9;
+  // time_label is the clock time of the message in the host's local zone at projection time, "14:32"
+  // (24-hour); time_full is its date and time for a tooltip, "Dec 6, 2026, 14:32". Both are empty when the
+  // item has no known time. FUG-545.
+  string time_label = 10;
+  string time_full = 11;
+  // copy_label and copied_label are the wording of the copy-markdown action and its confirmation; empty
+  // when there is no text to copy (locked, streaming or empty; a deferred text is fetched later and stays copyable).
+  string copy_label = 12;
+  string copied_label = 13;
+}
+// TranscriptRowSpec is how one item reads as a row, computed from the item alone.
+message TranscriptRowSpec {
+  // verb is read, edited, created, deleted, searched, listed, ran, fetched, web, subagent, plan,
+  // approval, question, hook or called; label is its wording ("Reading" while it runs, "Read" after).
+  string verb = 1;
+  string label = 2;
+  string path = 3;
+  string lines = 4;
+  string query = 5;
+  string dir = 6;
+  string command = 7;
+  string url = 8;
+  string tool = 9;
+  int64 added = 10;
+  int64 removed = 11;
+  // warning: the row waits for the user; action is "Open inbox" or "Answer" on such a row.
+  bool warning = 12;
+  string action = 13;
+  // object is the step's object as a header reads it: path, query, command, url, folder, tool or title.
+  string object = 14;
+  // result is the right-hand cell; result_danger gives it the danger tone.
+  string result = 15;
+  bool result_danger = 16;
+  bool running = 17;
+  // opens is true when the row has something to open.
+  bool opens = 18;
+  // status_line replaces the right-hand cell of a subagent row that left the foreground or ended.
+  string status_line = 19;
+  // tally is the step badge of a subagent row that has none of the status line; 0 for none.
+  int64 tally = 20;
+  // hidden items draw nothing and break nothing (an empty thought, token usage, a quota frame, a turn
+  // diff of a turn that changed no files).
+  bool hidden = 21;
+  oneof detail {
+    TranscriptHookRow hook = 22;
+    TranscriptCompactedRow compacted = 23;
+    TranscriptVendorExitRow vendor_exit = 24;
+    TranscriptCodeChangeRow code_change = 25;
+    TranscriptTurnDiffRow turn_diff = 26;
+    TranscriptReasoningRow reasoning = 27;
+    // plan is the steps of a plan row (FUG-550); notice is a plain host or vendor notice: not a hook, a
+    // compaction, a vendor exit or a published code change.
+    TranscriptPlanRow plan = 31;
+    TranscriptNoticeRow notice = 32;
+    // report is what another agent sent to the session: the report a subagent handed back, or a message.
+    TranscriptSubagentReportRow report = 40;
+  }
+  // annotations is what the host read in the text of a user or assistant message (GPUI G.8, FUG-395); unset
+  // on every other item and on a message with nothing to say. They belong to the item revision they were
+  // computed at: a client uses them only with the text of that same revision, and a newer revision brings
+  // its own. They are computed from the text the window already holds and stay as bounded as the item.
+  TranscriptTextAnnotations annotations = 28;
+  // detail_loading_label and detail_failed_label are the host's wording of the two states of opening the row
+  // (TranscriptItemDetail is a call): set only when opens is true, so the client has them before it asks.
+  string detail_loading_label = 29;
+  string detail_failed_label = 30;
+  // origin_label is the header of a user message that came from the team lead ("From lead") or from the app
+  // ("Fugue"); empty on every other item and on a message the user wrote (FUG-550).
+  string origin_label = 33;
+  // chips are the read-only tags of the row: an agy worker on a tool row, "Quota heavy" on a user message
+  // that starts an agy multi-agent command. Empty when none apply.
+  repeated TranscriptRowChip chips = 34;
+  // task_id, can_stop and can_background are the control facts of a running tool or subagent (FUG-548); empty
+  // or false on every other row. task_id is the vendor task the row belongs to. can_stop is set when the row
+  // has a task_id to stop; can_background when the row may be sent to the background (not a subagent already
+  // there). Neither is set on a row that waits for the user. A client shows Stop or Background only when the
+  // session's ComposerSession.background_task_control is also set, and answers with StopSessionTask (task_id)
+  // or BackgroundSessionTask (item_id).
+  string task_id = 35;
+  bool can_stop = 36;
+  bool can_background = 37;
+  // resumed_run_id is set on the row of a SendMessage that brought an ended subagent back: the item id of that
+  // run in this session, for TranscriptSubagentRows. label, object and status_line of the row name the run and
+  // its state now. Empty on every other row (FUG-592).
+  string resumed_run_id = 38;
+  // attachments are the files sent with a user message, in the order the user gave them, at most the 10 a message
+  // can have; empty on every other item, while the vault is locked, and on a message stored before they were kept.
+  repeated TranscriptMessageAttachment attachments = 39;
+}
+// TranscriptMessageAttachment is one file sent with a user message. The name is the user's own and untrusted.
+message TranscriptMessageAttachment {
+  // index names the file in ReadMessageAttachment.
+  uint32 index = 1;
+  string name = 2;
+  // kind is image, pdf or text.
+  string kind = 3;
+  // size_label is the host's wording of the size: "12 B", "4 KB", "3.1 MB".
+  string size_label = 4;
+  // readable is true for an image whose bytes the host kept: ReadMessageAttachment answers them.
+  bool readable = 5;
+}
+// TranscriptRowChip is one small read-only tag on a row; the wording is the host's.
+message TranscriptRowChip {
+  // kind is worker, quota_heavy, waiting, not_delivered (also a message that may not have been
+  // delivered) or cut_off.
+  string kind = 1;
+  string label = 2;
+  // tooltip is the longer explanation a pointer or keyboard focus shows.
+  string tooltip = 3;
+}
+// TranscriptPlanRow is a plan as a row: its steps in the vendor's order, at most 100. Step text is content: a
+// locked vault sends none (locked is set, steps is empty).
+message TranscriptPlanRow {
+  string title = 1;
+  repeated TranscriptPlanStep steps = 2;
+  // omitted is how many steps the 100-step cap left out; note says so, and both are empty when none were.
+  int64 omitted = 3;
+  string note = 4;
+  bool locked = 5;
+  // locked_label is the pill of a locked row; empty when not locked.
+  string locked_label = 6;
+}
+message TranscriptPlanStep {
+  string text = 1;
+  // state is pending, in_progress or completed; state_label is its wording ("pending", "in progress", "done").
+  string state = 2;
+  string state_label = 3;
+}
+// TranscriptNoticeRow is a notice as a row. text is content: a locked vault sends none.
+message TranscriptNoticeRow {
+  // level is info, warning or danger.
+  string level = 1;
+  string text = 2;
+  // count is how many times an unsupported event repeated, with count_label ("×3") its pill; 0 and empty when
+  // it did not repeat.
+  int64 count = 3;
+  string count_label = 4;
+  // stop is true when the row carries a Stop control; the client calls the session's Interrupt. stop_label is
+  // its wording.
+  bool stop = 5;
+  string stop_label = 6;
+  bool locked = 7;
+  string locked_label = 8;
+}
 // TranscriptSubagentReportRow is what another agent sent to the session, a subagent's report or a message. Its
 // words are the agent's, never the user's. The row carries no text: it is read with TranscriptItemDetail when the
 // row is opened (TranscriptRowSpec.opens). A locked vault sends no sender.
