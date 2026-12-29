@@ -11,6 +11,8 @@ mod cache;
 mod content;
 mod encode;
 mod gather;
+#[cfg(test)]
+mod go_written;
 mod live;
 mod mask;
 mod plan;

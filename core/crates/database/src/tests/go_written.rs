@@ -14,10 +14,68 @@ use fugue_vault::{SqlKeyringStore, Vault};
 
 use super::{draft_of, secret, Recorder};
 use crate::memory::Slot;
-use crate::{Database, Listed, Listing, Parts, SaveInput, Secrets};
+use crate::{Auth, Database, Engine, Listed, Listing, Parts, SaveInput, SaveMode, Scope, ScopeKind, Secrets, Settings, SslMode};
 
 const DATABASE: &[u8] = include_bytes!("../../../storage/testdata/go_written/database.fixture");
 const WORKSPACE: &str = "contract-ws-1";
+
+/// What was typed into each connection on the Go host, in the order of the list.
+fn expected() -> [Want; 4] {
+    let settings = |name: &str| Settings {
+        name: name.into(),
+        host: "db.example".into(),
+        user: "app".into(),
+        env_label: "uat".into(),
+        ..Settings::default()
+    };
+    let global = Scope { kind: ScopeKind::Global, workspace_id: String::new() };
+    let plain = |name: &str| Want {
+        settings: settings(name),
+        engine: Engine::Postgres,
+        port: 5432,
+        auth: Auth::UserPassword,
+        save_mode: SaveMode::Forever,
+        ssl_mode: SslMode::Require,
+        scope: global.clone(),
+        has_password: true,
+        has_key_password: false,
+    };
+    let full = Want {
+        settings: Settings {
+            database: "orders".into(),
+            ssl_ca_path: "/etc/go-fixture/ca.pem".into(),
+            ssl_cert_path: "/etc/go-fixture/client.pem".into(),
+            ssl_key_path: "/etc/go-fixture/client.key".into(),
+            env_label: "prod".into(),
+            color: "#aa3355".into(),
+            comment: "made on go <&>".into(),
+            schema_filter: vec!["public".into(), "audit".into()],
+            sensitive_columns: vec!["users.email".into()],
+            warn_before_prod_writes: false,
+            ..settings("go-full")
+        },
+        engine: Engine::MySql,
+        port: 6543,
+        ssl_mode: SslMode::VerifyFull,
+        has_key_password: true,
+        ..plain("go-full")
+    };
+    let never = Want { save_mode: SaveMode::Never, has_password: false, ..plain("go-never") };
+    let scoped = Want { scope: Scope { kind: ScopeKind::Workspace, workspace_id: WORKSPACE.into() }, ..plain("go-scoped") };
+    [full, never, plain("go-password"), scoped]
+}
+
+struct Want {
+    settings: Settings,
+    engine: Engine,
+    port: u16,
+    auth: Auth,
+    save_mode: SaveMode,
+    ssl_mode: SslMode,
+    scope: Scope,
+    has_password: bool,
+    has_key_password: bool,
+}
 
 async fn records(store: &Store, connection: &str) -> Vec<String> {
     let like = format!("database.{connection}.%");
@@ -63,17 +121,30 @@ async fn what_the_go_host_saved_is_read_and_its_password_record_taken_over() {
             Listed::Damaged(row) => panic!("a row of the Go host does not open: {}", row.name),
         })
         .collect();
-    let stored: Vec<_> = open.iter().map(|c| (c.settings.name.as_str(), c.has_password)).collect();
-    assert_eq!(stored, [("go-never", false), ("go-password", true), ("go-scoped", true)]);
-    for (connection, password) in [(&open[1], "go-db-password-2"), (&open[2], "go-db-password-3")] {
-        let read = db.secret(connection, Slot::Password).await.unwrap().unwrap();
-        assert_eq!(read.as_slice(), password.as_bytes(), "{}", connection.settings.name);
+    assert_eq!(open.len(), 4);
+    for (read, want) in open.iter().zip(expected()) {
+        assert_eq!(read.settings, want.settings);
+        assert_eq!(
+            (read.engine, read.port, read.auth, read.save_mode, read.ssl_mode, &read.scope, read.has_password, read.has_key_password),
+            (want.engine, want.port, want.auth, want.save_mode, want.ssl_mode, &want.scope, want.has_password, want.has_key_password),
+            "{}",
+            want.settings.name
+        );
+    }
+    for (connection, slot, kept) in [
+        (&open[0], Slot::Password, "go-db-password-4"),
+        (&open[0], Slot::KeyPassword, "go-db-key-password"),
+        (&open[2], Slot::Password, "go-db-password-2"),
+        (&open[3], Slot::Password, "go-db-password-3"),
+    ] {
+        let read = db.secret(connection, slot).await.unwrap().unwrap();
+        assert_eq!(read.as_slice(), kept.as_bytes(), "{}", connection.settings.name);
     }
 
-    let [first, second] = Slot::Password.secret_names(&open[1].id);
-    assert_eq!(records(&store, &open[1].id).await, [first]);
+    let [first, second] = Slot::Password.secret_names(&open[2].id);
+    assert_eq!(records(&store, &open[2].id).await, [first]);
     let secrets = Secrets { password: secret("rust-db-password"), ..Secrets::default() };
-    let saved = db.save(SaveInput { draft: draft_of(&open[1]), secrets, ..SaveInput::default() }).await.unwrap();
+    let saved = db.save(SaveInput { draft: draft_of(&open[2]), secrets, ..SaveInput::default() }).await.unwrap();
     assert_eq!(records(&store, &saved.id).await, [second]);
     let read = db.secret(&saved, Slot::Password).await.unwrap().unwrap();
     assert_eq!(read.as_slice(), b"rust-db-password");

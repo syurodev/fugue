@@ -2,6 +2,8 @@
 //! rows, the jump, the host key the owner trusted and the secret a configuration keeps.
 
 use super::server::{ed25519, Fake, Options};
+use fugue_secretstore::Owner;
+
 use super::*;
 
 const DATABASE: &[u8] = include_bytes!("../../../../../storage/testdata/go_written/database.fixture");
@@ -21,6 +23,13 @@ async fn what_the_go_host_saved_is_read_trusted_and_edited() {
     assert_eq!((target.host.as_str(), target.port, target.key_path.as_str()), ("::1", 2222, "~/.ssh/id"));
     assert_eq!(target.proxy_jump_id, bastion.id);
     assert_eq!((private.auth, private.scope.workspace_id.as_str()), (Auth::Agent, WORKSPACE));
+
+    // The password and the key passphrase the Go host kept.
+    for (config, kept) in [(bastion, "remote-login-7c1a"), (target, "go-key-passphrase")] {
+        let (_, body) = fx.ssh.load_any(config.id.clone()).await.unwrap();
+        let value = fx.ssh.secrets.open(Owner::Ssh, &body.secret_ref).await.unwrap();
+        assert_eq!(value.reveal().as_slice(), kept.as_bytes(), "{}", config.name);
+    }
 
     // The key the owner trusted on the Go host, in the form this host compares.
     let server = Fake::start(Options { keys: vec![ed25519(0)], ..Options::default() }).await;

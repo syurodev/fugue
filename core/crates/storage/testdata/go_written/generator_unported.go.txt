@@ -1,0 +1,143 @@
+// Run once by hand to make core/crates/storage/testdata/go_written/unported.fixture: what
+// the Go host writes for the modules that are not ported yet. Every value is made
+// up; the keyring is the cheap one of the tests ("master-pw"). README.md beside it
+// says what each table holds.
+//
+// Ran on the Go code of commit 0bdbc5a3, from cmd/fugue of that tree as
+// zz_go_unported_test.go: TestMakeGoUnportedFixture. It is not part of the build.
+
+package main
+
+import (
+	"connectrpc.com/connect"
+
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/syurodev/fugue/internal/credentials"
+	"github.com/syurodev/fugue/internal/platform/clock"
+	"github.com/syurodev/fugue/internal/platform/ids"
+	"github.com/syurodev/fugue/internal/platform/redact"
+	"github.com/syurodev/fugue/internal/vendorstore"
+	apiclientv1 "github.com/syurodev/fugue/pkg/pb/fugue/apiclient/v1"
+	"github.com/syurodev/fugue/pkg/pb/fugue/apiclient/v1/apiclientv1connect"
+	argocdv1 "github.com/syurodev/fugue/pkg/pb/fugue/argocd/v1"
+	"github.com/syurodev/fugue/pkg/pb/fugue/argocd/v1/argocdv1connect"
+)
+
+func TestMakeGoUnportedFixture(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if _, err := w.Write([]byte(`{"ok":true}`)); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(server.Close)
+	runContractCase(t, probeGoHost, &contractCase{
+		name: "go unported fixture", seed: seedVendor,
+		run: func(h *contractHost) {
+			conn, _ := h.vendorClient()
+			h.unlock(conn)
+			argo := argocdv1connect.NewArgoCdServiceClient(conn.hc, probeBaseURL)
+			sshCall(h.t, argo.SaveProfile, &argocdv1.SaveProfileRequest{
+				Profile: &argocdv1.ArgoProfile{
+					Name: "go-argo", BaseUrl: "https://argo.example", AuthMode: argocdv1.ArgoAuthMode_ARGO_AUTH_MODE_API_TOKEN,
+					EnvLabel: "uat", Group: "team", SaveMode: argocdv1.ArgoSaveMode_ARGO_SAVE_MODE_FOREVER,
+					AgentAccess: argocdv1.ArgoAgentAccess_ARGO_AGENT_ACCESS_READ, DefaultProjects: []string{"default"},
+					ScopeKind: argocdv1.ArgoScopeKind_ARGO_SCOPE_KIND_GLOBAL,
+				},
+				Secret: []byte("go-argo-token"),
+			})
+			api := apiclientv1connect.NewApiClientServiceClient(conn.hc, probeBaseURL)
+			sshCall(h.t, api.SaveEnvironment, &apiclientv1.SaveEnvironmentRequest{
+				WorkspaceId: contractWorkspace, RootName: rootRepo, Name: "local",
+				Environment: &apiclientv1.ApiEnvironment{Schema: 1, Name: "local", EnvLabel: "uat"},
+			})
+			sshCall(h.t, api.SetActiveEnvironment, &apiclientv1.SetActiveEnvironmentRequest{
+				WorkspaceId: contractWorkspace, EnvironmentName: "local",
+			})
+			sshCall(h.t, api.ApproveSecretBinding, &apiclientv1.ApproveSecretBindingRequest{
+				WorkspaceId: contractWorkspace, RootName: rootRepo, EnvironmentName: "local",
+				VariableName: "token", SecretRef: "go-api-token", SecretScope: "global",
+			})
+			stream, err := api.Send(h.context(), connect.NewRequest(&apiclientv1.SendRequest{
+				WorkspaceId: contractWorkspace, RootName: rootRepo,
+				InlineRequest: &apiclientv1.ApiRequest{
+					Schema: 1, Name: "ping", Protocol: "http",
+					Target: &apiclientv1.ApiRequest_Http{Http: &apiclientv1.ApiHttpTarget{Method: "GET", Url: server.URL + "/ping"}},
+				},
+			}))
+			if err != nil {
+				h.t.Fatalf("send: %v", err)
+			}
+			for stream.Receive() {
+				h.t.Log(stream.Msg())
+			}
+			if err := stream.Err(); err != nil {
+				h.t.Logf("send ended: %v", err)
+			}
+			if err := stream.Close(); err != nil {
+				h.t.Fatal(err)
+			}
+		},
+		stored: func(t *testing.T, dataDir string) any {
+			t.Helper()
+			fixtureStores(t, dataDir)
+			for _, name := range []string{"fugue.db-wal", "fugue.db-journal"} {
+				if info, err := os.Stat(filepath.Join(dataDir, name)); err == nil && info.Size() > 0 {
+					t.Fatalf("%s holds rows the database file does not", name)
+				}
+			}
+			out := filepath.Join("..", "..", "core", "crates", "storage", "testdata", "go_written")
+			if err := os.WriteFile(filepath.Join(out, "unported.fixture"), readScratchFile(t, dataDir, "fugue.db"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return nil
+		},
+	})
+}
+
+// fixtureStores writes, after the host stopped, what no client call makes without a
+// vendor: provider accounts and a team.
+func fixtureStores(t *testing.T, dataDir string) {
+	t.Helper()
+	store := openGoStore(t, dataDir)
+	defer closeGoStore(t, store)
+	keys := unlockedGo(t, store)
+	now := clock.NewFake(time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC))
+	book := credentials.NewBook(store.DB(), keys, now, ids.NewSequence("account"))
+	key, err := book.AddAPIKey(t.Context(), credentials.ProviderAnthropic, "go-key", redact.NewSecret("go-api-key-value"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := book.SaveUsage(t.Context(), key.ID, []credentials.LimitWindow{{Label: "5h", UsedPercent: 41.5, ResetsAt: 1800000000}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := book.AddChatGPT(t.Context(), "go-chatgpt", &credentials.ChatGPTTokens{
+		ClientID: "go-client", Access: redact.NewSecret("go-access"), Refresh: redact.NewSecret("go-refresh"),
+		ID: redact.NewSecret("go-id"), ExpiresAt: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), Scopes: []string{"openid"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	teams, err := vendorstore.New(t.Context(), store.DB(), keys, now, ids.CryptoRandom{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := teams.CreateTeam(t.Context(), &vendorstore.NewTeamInput{
+		TeamID: "go-team", WorkspaceID: contractWorkspace, ProposedEventID: "go-proposed",
+		ProposedPayload: []byte(`{"title":"go plan","brief":"Build the widget."}`),
+		Tasks: []vendorstore.NewTaskInput{{
+			TaskID: "go-lead", HierarchyRole: vendorstore.RoleLead, CatalogRole: "research",
+			Deliverable: vendorstore.DeliverableReport, CreatedEventID: "go-created", ProtectedSpec: []byte(`{"goal":"lead"}`),
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := teams.EnqueueDirectMailbox(t.Context(), "go-team", "go-lead", "send", "go-mail", []byte(`{"text":"hello"}`)); err != nil {
+		t.Fatal(err)
+	}
+}

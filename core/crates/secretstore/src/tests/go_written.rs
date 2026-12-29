@@ -39,7 +39,16 @@ async fn what_the_go_host_stored_is_listed_opened_and_replaced() {
     let known = secrets.known_values().await.unwrap();
     assert!(known.failed.is_none());
     let values: BTreeSet<&[u8]> = known.values.iter().map(|known| known.value.reveal().as_slice()).collect();
-    let stored: [&[u8]; 5] = [b"go-global-value-2", b"go-workspace-value", b"go-db-password-2", b"go-db-password-3", b"remote-login-7c1a"];
+    let stored: [&[u8]; 8] = [
+        b"go-global-value-2",
+        b"go-workspace-value",
+        b"go-db-password-2",
+        b"go-db-password-3",
+        b"go-db-password-4",
+        b"go-db-key-password",
+        b"remote-login-7c1a",
+        b"go-key-passphrase",
+    ];
     assert_eq!(values, BTreeSet::from(stored));
 
     let journal = secrets.changes_since(0).await.unwrap();
