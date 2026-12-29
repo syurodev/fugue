@@ -333,6 +333,9 @@ async fn probe_and_listing_run_the_cli_and_stop_it() {
     let models = adapter.list_models(&home).await.unwrap();
     assert_eq!(models.len(), 1);
     assert!(dir.read("listing/argv.txt").contains("--strict-mcp-config"));
+    // The neutral directory is made for the owner alone.
+    let listing = std::fs::metadata(dir.0.join("listing")).unwrap();
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&listing.permissions()) & 0o777, 0o700);
 }
 
 /// The status command runs in the directory given, so that what a project's settings give the CLI
