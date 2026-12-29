@@ -42,6 +42,7 @@ mod attachment_rpc;
 mod callers;
 mod database_rpc;
 mod principal;
+mod refusals;
 mod secrets_rpc;
 mod send_now_rpc;
 mod session_tools;

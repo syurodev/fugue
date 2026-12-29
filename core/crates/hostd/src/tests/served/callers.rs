@@ -86,6 +86,28 @@ async fn each_kind_of_client_reaches_its_own_methods_and_no_other() {
 
 /// The error code `procedure` answers an empty request with, `ok` for none, on a connection of a
 /// client of `kind`.
+/// The code and the message `procedure` refuses `request` with, `ok` for none, on a connection of
+/// a client of `kind`.
+pub(super) async fn answered(host: &Host, kind: &str, procedure: &str, request: &str) -> (String, String) {
+    let answer = ask(host, Some(kind), procedure, "application/json", request.as_bytes()).await;
+    let after = |name: &str| answer.split(name).nth(1).map(str::to_owned);
+    match code_in(&answer) {
+        Some(code) => (code, after(r#""message":""#).map(|rest| until_quote(&rest)).unwrap_or_default()),
+        None => ("ok".to_owned(), after("\r\n\r\n").unwrap_or_default()),
+    }
+}
+
+/// A JSON string's content, up to the quote that ends it.
+fn until_quote(rest: &str) -> String {
+    let mut escaped = false;
+    let end = rest.find(|c| {
+        let ends = c == '"' && !escaped;
+        escaped = c == '\\' && !escaped;
+        ends
+    });
+    rest[..end.unwrap_or(rest.len())].to_owned()
+}
+
 async fn called(host: &Host, kind: Option<&str>, procedure: &str) -> String {
     let mut answer = ask(host, kind, procedure, "application/json", b"{}").await;
     // A streaming method is not found under a unary content type: asked again as a stream.
