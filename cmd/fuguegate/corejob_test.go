@@ -44,18 +44,7 @@ func TestCoreJobRunsForWhatTheCoreReads(t *testing.T) {
 		}
 		for _, target := range readOutsideCore(file, coreFile(t, repo, file)) {
 			found[target] = true
-			info, statErr := fs.Stat(repo, target)
-			if statErr != nil {
-				return fmt.Errorf("%s reads %s: %w", file, target, statErr)
-			}
-			// A file, or a directory with one in it.
-			input := target
-			if info.IsDir() {
-				input += "/a.proto"
-			}
-			if !isCoreInput(input) {
-				t.Errorf("%s reads %s, whose change does not run the core job", file, target)
-			}
+			requireCoreInput(t, repo, file, target)
 		}
 		return nil
 	})
@@ -77,6 +66,24 @@ func TestCoreJobRunsForWhatTheCoreReads(t *testing.T) {
 		if !found[known] {
 			t.Errorf("the read of %s was not found", known)
 		}
+	}
+}
+
+// requireCoreInput reports a target whose change does not run the core job.
+func requireCoreInput(t *testing.T, repo fs.FS, file, target string) {
+	t.Helper()
+	info, err := fs.Stat(repo, target)
+	if err != nil {
+		t.Errorf("%s reads %s: %v", file, target, err)
+		return
+	}
+	// A file, or a directory with one in it.
+	input := target
+	if info.IsDir() {
+		input += "/a.proto"
+	}
+	if !isCoreInput(input) {
+		t.Errorf("%s reads %s, whose change does not run the core job", file, target)
 	}
 }
 
