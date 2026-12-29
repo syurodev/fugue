@@ -118,12 +118,12 @@ async fn called(host: &Host, kind: Option<&str>, procedure: &str) -> String {
     code_in(&answer).unwrap_or_else(|| "ok".to_owned())
 }
 
-fn code_in(answer: &str) -> Option<String> {
+pub(super) fn code_in(answer: &str) -> Option<String> {
     answer.split(r#""code":""#).nth(1).and_then(|rest| rest.split('"').next()).map(str::to_owned)
 }
 
 /// A connection, whose `Hello` as `kind` was answered.
-async fn hello(host: &Host, kind: Option<&str>) -> UnixStream {
+pub(super) async fn hello(host: &Host, kind: Option<&str>) -> UnixStream {
     let mut stream = UnixStream::connect(&host.socket).await.unwrap();
     if let Some(kind) = kind {
         let message = format!(r#"{{"clientName":"t","supportedApiVersions":["v1"],"clientKind":"{kind}"}}"#);
@@ -139,7 +139,7 @@ async fn hello(host: &Host, kind: Option<&str>) -> UnixStream {
     stream
 }
 
-async fn ask(host: &Host, kind: Option<&str>, procedure: &str, content_type: &str, body: &[u8]) -> String {
+pub(super) async fn ask(host: &Host, kind: Option<&str>, procedure: &str, content_type: &str, body: &[u8]) -> String {
     let mut stream = hello(host, kind).await;
     send(&mut stream, procedure, content_type, "connection: close\r\n", body).await;
     let mut answer = Vec::new();
@@ -148,7 +148,7 @@ async fn ask(host: &Host, kind: Option<&str>, procedure: &str, content_type: &st
     String::from_utf8_lossy(&answer).into_owned()
 }
 
-async fn send(stream: &mut UnixStream, procedure: &str, content_type: &str, extra: &str, body: &[u8]) {
+pub(super) async fn send(stream: &mut UnixStream, procedure: &str, content_type: &str, extra: &str, body: &[u8]) {
     let head = format!(
         "POST /{procedure} HTTP/1.1\r\nhost: fugue\r\n{extra}content-type: {content_type}\r\ncontent-length: {}\r\n\r\n",
         body.len()
@@ -171,7 +171,7 @@ async fn subscribers_that_are_not_the_app_are_refused_its_topics() {
 }
 
 /// The code a subscription ends with, `None` for one that is open with its snapshot.
-async fn subscribed(host: &Host, kind: &str, topic: &str) -> Option<String> {
+pub(super) async fn subscribed(host: &Host, kind: &str, topic: &str) -> Option<String> {
     let mut stream = hello(host, Some(kind)).await;
     let message = format!(r#"{{"topic":"{topic}"}}"#);
     let mut envelope = vec![0];
