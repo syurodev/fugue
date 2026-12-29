@@ -125,17 +125,19 @@ fn images(group: &resvg::usvg::Group) -> usize {
         .sum()
 }
 
-/// The library writes a `style` value into the SVG as it is, so a source can put elements there.
+/// The library writes a `style` value into the SVG as it is, so a source can put elements there: here one that
+/// names a real picture on the disk, which the reader of the SVG would load by itself.
 #[test]
 fn a_diagram_cannot_bring_an_image_in() {
-    let data = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-    for href in [data, "/etc/hostname", "http://evil.example/a.png"] {
-        let source =
-            format!("flowchart LR\n  A --> B\n  style A fill:#fff\"/><image href=\"{href}\" width=\"9\" height=\"9\"/><rect x=\"0");
-        if let Ok(tree) = tree(&request(&source), Fonts(&[])) {
-            assert_eq!(images(tree.root()), 0, "{href}");
-        }
-    }
+    let file = std::env::temp_dir().join(format!("fugue-diagram-{}.png", std::process::id()));
+    let Some(pixel) = resvg::tiny_skia::Pixmap::new(1, 1) else { panic!("no pixmap") };
+    assert!(pixel.save_png(&file).is_ok());
+    let source =
+        format!("flowchart LR\n  A --> B\n  style A fill:#fff\"/><image href=\"{}\" width=\"9\" height=\"9\"/><rect x=\"0", file.display());
+    let drawn = tree(&request(&source), Fonts(&[]));
+    let _ = std::fs::remove_file(&file);
+    // Drawn, so that the test says something: the injected element is in the SVG and nothing came of it.
+    assert_eq!(drawn.map(|tree| images(tree.root())), Ok(0));
     let evil = "%%{init: {\"securityLevel\":\"loose\",\"themeCSS\":\"@import url(http://evil.example/x.css);\"}}%%\nflowchart LR\n  A[\"<img src='http://evil.example/a.png'>\"] --> B[\"<script>alert(1)</script>\"]\n  C@{ img: \"http://evil.example/c.png\", label: \"i\", w: 60, h: 60 } --> A\n  click B href \"http://evil.example/z\"\n";
     if let Ok(tree) = tree(&request(evil), Fonts(&[])) {
         assert_eq!(images(tree.root()), 0);
