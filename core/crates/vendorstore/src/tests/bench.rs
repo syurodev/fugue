@@ -8,20 +8,27 @@
 //! of five and as the event's payload in the others.
 //!
 //! `FUGUE_BENCH_PRAGMAS` (as `journal_mode=WAL;synchronous=NORMAL;wal_autocheckpoint=1000`) is set
-//! on the open store of this harness only. `FUGUE_BENCH_DIR` names the directory for the scratch
+//! on the open store of this harness only, and read back. `FUGUE_BENCH_DIR` names the directory for the scratch
 //! databases, by default `core/target/store-bench`; on a memory file system no byte counts.
+//!
+//! `bytes/event` is `write_bytes` of this process. It leaves out what the file system writes for its
+//! own journal, which the `DELETE` journal mode causes more of than `WAL` (a file is made and
+//! removed for each commit): it understates that difference. `device bytes/event` is what was written
+//! to the whole device of the scratch directory, the file system's journal included and everything
+//! else the machine wrote meanwhile: a noisy second figure, on Linux only.
 //!
 //! The numbers belong to the disk and the file system they were taken on, and a shared virtual
 //! disk adds its own noise: compare only a before and an after on one machine.
 
 use std::fs::{self, File};
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
 use fugue_platform::redact::Secret;
+use fugue_storage::rusqlite::types::Value;
 use fugue_storage::DB_FILE_NAME;
 
 use super::*;
@@ -48,6 +55,9 @@ const SCENARIOS: [Scenario; 4] = [
 struct Run {
     /// None where the system does not count them.
     bytes_per_event: Option<f64>,
+    device_bytes_per_event: Option<f64>,
+    /// What the connection said its journal settings are.
+    settings: String,
     commits_per_event: f64,
     p50_us: f64,
     p95_us: f64,
@@ -72,6 +82,52 @@ fn mixed(n: usize) -> Event {
 fn written_bytes() -> Option<u64> {
     let io = fs::read_to_string("/proc/self/io").ok()?;
     io.lines().find_map(|line| line.strip_prefix("write_bytes: "))?.trim().parse().ok()
+}
+
+/// The bytes written to the device that holds `dir`, by anyone.
+fn device_bytes(dir: &Path) -> Option<u64> {
+    let device = fs::metadata(dir).ok()?.dev();
+    let major = ((device >> 8) & 0xfff) | ((device >> 32) & !0xfff);
+    let minor = (device & 0xff) | ((device >> 12) & !0xff);
+    let stat = fs::read_to_string(format!("/sys/dev/block/{major}:{minor}/stat")).ok()?;
+    // The seventh number is the sectors written, of 512 bytes whatever the device's are.
+    Some(stat.split_whitespace().nth(6)?.parse::<u64>().ok()? * 512)
+}
+
+/// What the connection says the setting is; empty for a name SQLite does not know.
+async fn setting(fixture: &Fixture, name: String) -> String {
+    let read = move |conn: &mut Connection| {
+        Ok(match conn.query_row(&format!("PRAGMA {name}"), [], |row| row.get::<_, Value>(0)) {
+            Ok(Value::Integer(number)) => number.to_string(),
+            Ok(Value::Text(text)) => text,
+            _ => String::new(),
+        })
+    };
+    fixture.store.call(read).await.unwrap()
+}
+
+/// Whether `held`, as SQLite reads it back, is the `asked` value.
+fn took_effect(name: &str, asked: &str, held: &str) -> bool {
+    let levels = ["off", "normal", "full", "extra"];
+    let level = levels.iter().position(|level| level.eq_ignore_ascii_case(asked));
+    let level = level.filter(|_| name.eq_ignore_ascii_case("synchronous"));
+    held.eq_ignore_ascii_case(&level.map_or_else(|| asked.to_owned(), |level| level.to_string()))
+}
+
+/// Sets the pragmas asked for, fails when one did not take, and returns the journal settings.
+async fn configure(fixture: &Fixture, pragmas: &str) -> String {
+    for asked in pragmas.split(';').map(str::trim).filter(|asked| !asked.is_empty()) {
+        let (name, value) = asked.split_once('=').expect("a pragma is name=value");
+        let statement: &'static str = Box::leak(format!("PRAGMA {asked}").into_boxed_str());
+        assert!(fixture.execute(statement).await, "{statement}");
+        let held = setting(fixture, name.trim().to_owned()).await;
+        assert!(took_effect(name.trim(), value.trim(), &held), "{asked} did not take: {held:?}");
+    }
+    let mut settings = Vec::new();
+    for name in ["journal_mode", "synchronous", "wal_autocheckpoint"] {
+        settings.push(format!("{name}={}", setting(fixture, name.to_owned()).await));
+    }
+    settings.join(" ")
 }
 
 fn scratch() -> PathBuf {
@@ -123,16 +179,13 @@ fn median(mut values: Vec<f64>) -> f64 {
 async fn run(scenario: &Scenario, pragmas: &str) -> Run {
     let dir = scratch();
     let fixture = open(&dir, Config::default()).await;
-    for statement in pragmas.split(';').map(str::trim).filter(|statement| !statement.is_empty()) {
-        let statement: &'static str = Box::leak(format!("PRAGMA {statement}").into_boxed_str());
-        assert!(fixture.execute(statement).await, "{statement}");
-    }
+    let settings = configure(&fixture, pragmas).await;
     let sessions: Vec<String> = (0..scenario.sessions).map(|at| format!("s{at}")).collect();
     for session in &sessions {
         fixture.session(session).await;
     }
     settle(&fixture, &dir).await;
-    let (bytes, commits) = (written_bytes(), fixture.vendor.context.probe.commits());
+    let (bytes, device, commits) = (written_bytes(), device_bytes(&dir), fixture.vendor.context.probe.commits());
 
     let each = EVENTS / scenario.sessions;
     let feeds: Vec<_> =
@@ -144,12 +197,21 @@ async fn run(scenario: &Scenario, pragmas: &str) -> Run {
     let commits = fixture.vendor.context.probe.commits() - commits;
     settle(&fixture, &dir).await;
     let events = (each * scenario.sessions) as f64;
-    let bytes_per_event = bytes.zip(written_bytes()).map(|(before, after)| (after - before) as f64 / events);
+    let per_event = |(before, after): (u64, u64)| (after - before) as f64 / events;
+    let bytes_per_event = bytes.zip(written_bytes()).map(per_event);
+    let device_bytes_per_event = device.zip(device_bytes(&dir)).map(per_event);
 
     fixture.shutdown().await;
     fs::remove_dir_all(&dir).unwrap();
     took.sort_by(f64::total_cmp);
-    Run { bytes_per_event, commits_per_event: commits as f64 / events, p50_us: percentile(&took, 50), p95_us: percentile(&took, 95) }
+    Run {
+        bytes_per_event,
+        device_bytes_per_event,
+        settings,
+        commits_per_event: commits as f64 / events,
+        p50_us: percentile(&took, 50),
+        p95_us: percentile(&took, 95),
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -164,10 +226,20 @@ async fn measure_store_writes() {
             runs.push(run(scenario, &pragmas).await);
         }
         let of = |pick: fn(&Run) -> f64| median(runs.iter().map(pick).collect());
-        let bytes: Vec<f64> = runs.iter().filter_map(|run| run.bytes_per_event).collect();
-        let bytes = if bytes.len() == RUNS { format!("{:.0}", median(bytes)) } else { "skipped (no /proc/self/io)".to_owned() };
+        // A figure some run could not read is not reported.
+        let counted = |pick: fn(&Run) -> Option<f64>, missing: &str| {
+            let values: Vec<f64> = runs.iter().filter_map(pick).collect();
+            if values.len() == RUNS {
+                format!("{:.0}", median(values))
+            } else {
+                format!("skipped (no {missing})")
+            }
+        };
+        let bytes = counted(|run| run.bytes_per_event, "/proc/self/io");
+        let device = counted(|run| run.device_bytes_per_event, "/sys/dev/block");
+        println!("{}", runs[0].settings);
         println!(
-            "{}: bytes/event={bytes} commits/event={:.3} append p50={:.0}us p95={:.0}us",
+            "{}: bytes/event={bytes} device bytes/event={device} commits/event={:.3} append p50={:.0}us p95={:.0}us",
             scenario.name,
             of(|run| run.commits_per_event),
             of(|run| run.p50_us),
