@@ -179,3 +179,40 @@ fn a_full_disk_loses_the_lines_and_nothing_else() {
     host.write(b"lost\n");
     assert_eq!(data.numbers(), [1]);
 }
+
+const VICTIM_DIR: &str = "FUGUE_LOG_VICTIM_DIR";
+
+/// A host whose stderr is its log, as the launcher starts it. It writes past the logger after the
+/// next file was started.
+#[test]
+#[ignore = "the child process of the redirection test"]
+fn redirected_victim() {
+    let Some(dir) = std::env::var_os(VICTIM_DIR).map(PathBuf::from) else { return };
+    let uid = std::fs::metadata(&dir).unwrap().uid();
+    let mut host = Rotating::adopt(&dir, uid, std::io::stderr().as_fd()).unwrap();
+    host.limit = 8;
+    host.write(b"first\n");
+    host.write(b"second\n");
+    // Not the print macros: the harness captures those.
+    std::io::stderr().write_all(b"on stderr\n").unwrap();
+    let mut stdout = std::io::stdout();
+    stdout.write_all(b"on stdout\n").unwrap();
+    stdout.flush().unwrap();
+}
+
+#[test]
+#[allow(clippy::disallowed_methods)]
+fn stdout_and_stderr_follow_the_next_file() {
+    let data = Data::new();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "log_file::tests::redirected_victim", "--ignored", "--nocapture", "--test-threads=1"])
+        .env(VICTIM_DIR, &data.0)
+        .stdout(std::process::Stdio::null())
+        .stderr(data.given(1))
+        .status()
+        .unwrap();
+    assert!(status.success(), "{status}");
+    assert_eq!(data.read(1), "first\n");
+    let next = data.read(2);
+    assert!(next.starts_with("second\non stderr\non stdout\n"), "{next:?}");
+}
