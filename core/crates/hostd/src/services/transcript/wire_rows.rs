@@ -200,6 +200,21 @@ fn detail(out: &Out<'_>, detail: &RowDetail) -> Option<Wire> {
             }
         );
     }
+    if let Some(r) = &detail.report {
+        return boxed!(
+            Report,
+            TranscriptSubagentReportRow {
+                title: r.title.to_owned(),
+                sender: out.text(&r.sender),
+                text: out.text(&r.text),
+                note: r.note.to_owned(),
+                run_id: r.run_id.clone(),
+                open_label: r.open_label.to_owned(),
+                locked: r.locked,
+                locked_label: r.locked_label.to_owned(),
+            }
+        );
+    }
     if let Some(c) = &detail.compacted {
         return boxed!(
             Compacted,

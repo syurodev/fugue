@@ -598,13 +598,22 @@ Changed (the CLI's output is untrusted; each of these is stricter than Go or fix
   subagents report before the turn ends) is nothing. Go makes it an unsupported event.
 - A synthetic `user` message is a compaction summary only after a `compact_boundary` whose summary has not come yet, up to
   the end of its turn. The CLI writes other synthetic messages too: a real session had one ahead of each turn the CLI began
-  itself, ten in two hours. Very likely it is the message or `SubagentHandback` report of a background subagent
-  (`origin.kind` `peer`, seen in auto mode with CLI 2.1.358; in default mode the report comes as a task notification with no
-  `user` frame); this is not confirmed for that session. One that holds only text is not shown; the host logs its origin kind
-  and field names, once until a turn ends, never what it says. Go takes every one for a summary ("Context compacted") and
-  keeps the compaction past its turn; the first Rust port did the same, which gave the warnings `vendor item update skipped`
-  of kind notice. The vector and golden tests drop the Go row of frame `u3` and of the hand-written session
+  itself, ten in two hours. One that is no summary, no peer frame (below) and holds only text is not shown; the host logs
+  its origin kind and field names, once until a turn ends, never what it says. Go takes every one for a summary ("Context
+  compacted") and keeps the compaction past its turn; the first Rust port did the same, which gave the warnings `vendor item
+  update skipped` of kind notice. The vector and golden tests drop the Go row of frame `u3` and of the hand-written session
   `session3-reconstructed`, which have a summary with no boundary.
+- What another agent sends to the session is a notice of its own, never a user message, a summary or a send's echo
+  (FUG-677): a `user` frame with `origin.kind` `peer`, which CLI 2.1.358 writes in auto mode for a `SendMessage` to the
+  lead (code `agent_message`, text `origin.body`) and for a subagent's `SubagentHandback` report (code `subagent_report`,
+  text `origin.handbackReportText`, else `body`; the message's own content is the CLI's wrapping and is not used). The
+  notice keeps the sender's words for itself (`sender`) and, when `senderTaskId` is a run of the session, its item id
+  (metadata `resumes`). Text is at most 64 KiB, masked before it is cut, without control or format characters. In default
+  mode no such frame comes. Go has no such row.
+- The result of a subagent is `handback_report.text` of its `task_notification` when there is one, else `summary`, which
+  in auto mode only says that the report was delivered. In the conversation the report stands once, on its own row: the
+  run's row then says `report below` and does not open to the same text. The run's own Transcript view keeps it as its
+  final report.
 - Before the first send of a CLI process, output opens a vendor turn once the CLI has streamed a `message_start`: a turn it
   began by itself after a resume. Output never streamed stays startup output. Go drops everything before the first send.
 

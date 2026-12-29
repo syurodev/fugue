@@ -184,7 +184,7 @@ fn stored_metadata(metadata: &Metadata) -> ItemMetadata {
         }
         Metadata::Notice(v) => {
             (m.level, m.code, m.finding_count) = (v.level.clone(), v.code.clone(), v.findings);
-            (m.finding_files, m.scan_incomplete) = (v.files, v.scan_incomplete);
+            (m.finding_files, m.scan_incomplete, m.resumes) = (v.files, v.scan_incomplete, v.run.clone());
         }
         Metadata::TurnDiff(v) => {
             (m.status, m.files_added, m.files_modified) = (v.status.clone(), v.files_added, v.files_modified);

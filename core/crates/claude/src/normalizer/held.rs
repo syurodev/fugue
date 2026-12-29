@@ -39,7 +39,7 @@ pub(super) struct Held {
 
 fn size(item: &Item) -> usize {
     match &item.content {
-        Some(Content::Notice(c)) => c.text.len() + c.hook.len() + c.event.len() + c.outcome.len() + c.link.len(),
+        Some(Content::Notice(c)) => c.text.len() + c.hook.len() + c.event.len() + c.outcome.len() + c.link.len() + c.sender.len(),
         _ => 0,
     }
 }

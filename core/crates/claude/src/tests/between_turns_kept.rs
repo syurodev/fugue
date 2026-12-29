@@ -27,8 +27,7 @@ fn a_synthetic_frame_not_shown_is_named_in_one_line_a_turn() {
     assert_eq!(lines(&mut n, "Secret"), [line("other")]);
     assert_eq!(lines(&mut n, "task-notification"), [line("task-notification")]);
     assert!(lines(&mut n, "task-notification").is_empty(), "once");
-    // What a background subagent reports in auto mode, very likely.
-    assert_eq!(lines(&mut n, "peer"), [line("peer")]);
+    assert_eq!(lines(&mut n, "coordinator"), [line("coordinator")]);
     assert!(lines(&mut n, "SECRET words").is_empty(), "the same kind");
     assert_eq!(lines(&mut n, ""), [line("none")]);
     n.begin_turn("turn-2");

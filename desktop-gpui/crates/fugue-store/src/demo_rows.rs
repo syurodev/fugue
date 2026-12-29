@@ -198,6 +198,8 @@ impl Transcript {
         let mut this = Self::build(Vec::new(), Generator::for_key(session_id), Some(live), cx);
         if env_flag("FUGUE_DEMO_TOOLS", false) {
             this.seed_demo_tools(session_id, cx);
+        } else if env_flag("FUGUE_DEMO_REPORTS", false) {
+            this.seed(session_id, crate::demo_reports::window(), cx);
         } else if env_flag("FUGUE_DEMO_BACKGROUND", false) {
             this.seed(session_id, resumed_window(), cx);
             this.background = Some("1 subagent running in the background".into());

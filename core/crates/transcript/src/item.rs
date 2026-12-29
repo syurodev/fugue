@@ -126,9 +126,11 @@ records! {
     }
     QuotaContent {}
     /// The counts belong to a possible-secret notice; none of them carries content.
-    NoticeMetadata { level: String, code: String, findings: i64, files: i64, scan_incomplete: bool }
-    /// `link` is an untrusted https address; a client opens it only after its own check.
-    NoticeContent { text: String, hook: String, event: String, outcome: String, exit_code: Option<i64>, link: String }
+    /// `run` is the subagent item a report or a message came from; empty when it is not known.
+    NoticeMetadata { level: String, code: String, findings: i64, files: i64, scan_incomplete: bool, run: String }
+    /// `link` is an untrusted https address; a client opens it only after its own check. `sender` names the agent a
+    /// report or a message came from, in its own words.
+    NoticeContent { text: String, hook: String, event: String, outcome: String, exit_code: Option<i64>, link: String, sender: String }
     /// Both counts are -1 for a binary file.
     TurnDiffFile { path: String, change: String, added: i64, removed: i64 }
     TurnDiffMetadata {
@@ -219,12 +221,16 @@ plain_debug!(
     TaskLinkMetadata { task_id, agent_id, status }
     UsageMetadata { input_tokens, output_tokens, cache_tokens, cost }
     QuotaMetadata { account_id, window, used, resets_at }
-    NoticeMetadata { level, code, findings, files, scan_incomplete }
+    NoticeMetadata { level, code, findings, files, scan_incomplete, run }
     TurnDiffMetadata { status, files_added, files_modified, files_deleted, files_renamed, lines_added, lines_removed, overlapped }
 );
 
 /// The notice code of the end-of-turn secret scan.
 pub const NOTICE_POSSIBLE_SECRET: &str = "possible_secret";
+/// The notice code of the report a subagent handed back: text of the subagent, never of the user.
+pub const NOTICE_SUBAGENT_REPORT: &str = "subagent_report";
+/// The notice code of a message an agent sent to the session: text of the agent, never of the user.
+pub const NOTICE_AGENT_MESSAGE: &str = "agent_message";
 /// The notice code of a vendor hook run.
 pub const NOTICE_HOOK: &str = "hook";
 /// The outcome of a hook that started and never answered.

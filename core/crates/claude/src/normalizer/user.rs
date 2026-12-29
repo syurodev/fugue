@@ -126,6 +126,10 @@ fn file_change(item: &Item, is_error: bool) -> Option<Item> {
 impl Normalizer {
     pub(super) fn user(&mut self, frame: &Frame<'_>) -> Observation {
         let Ok(user) = read(&frame.body) else { return self.unsupported(&frame.env, &frame.env.label()) };
+        // What another agent sent: never the user's words, a summary or an echo, whatever else the frame says.
+        if let Some(origin) = frame.body.obj("origin").ok().filter(|origin| origin.str("kind").is_ok_and(|kind| kind == "peer")) {
+            return self.peer_message(&frame.env, &origin);
+        }
         // The CLI's own echoes are no replay: a message the user wrote in the same words is one.
         if !user.replay && is_interrupt_echo(user.content) {
             return Observation::default();

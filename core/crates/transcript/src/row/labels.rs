@@ -28,6 +28,9 @@ pub(crate) const LABEL_COMPACTING: &str = "Compacting context\u{2026}";
 pub(crate) const LABEL_COMPACT_FAILED: &str = "Compaction did not finish";
 pub(crate) const LABEL_LOCKED: &str = "locked";
 pub(crate) const LABEL_OPEN: &str = "Open";
+pub(crate) const LABEL_OPEN_RUN: &str = "Open subagent";
+/// The right-hand cell of a subagent row whose report stands on a row of its own.
+pub(crate) const LABEL_REPORT_BELOW: &str = "report below";
 pub(crate) const LABEL_PARTIAL: &str = "partial";
 pub(crate) const LABEL_OVERLAPPED: &str = "overlapped";
 pub(crate) const NOTE_FILES_SHORT: &str = "The list is shorter than the count: the snapshot left files out.";

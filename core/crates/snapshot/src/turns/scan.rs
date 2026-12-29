@@ -110,6 +110,7 @@ impl Collector {
             files: number(files),
             // What was not read was not covered either.
             scan_incomplete: incomplete || scan.binary > 0,
+            run: String::new(),
         };
         Some((metadata, NoticeContent { text, ..NoticeContent::default() }))
     }

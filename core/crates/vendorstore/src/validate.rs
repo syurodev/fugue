@@ -142,7 +142,7 @@ fn fields_of(kind: &str) -> Option<&'static [&'static str]> {
         "task_link" => &["task_id", "agent", "status"],
         "usage" => &["input_tokens", "output_tokens", "cache_tokens", "cost"],
         "quota" => &["account", "window", "used", "reset_at"],
-        "notice" => &["level", "code", "finding_count", "finding_files", "scan_incomplete"],
+        "notice" => &["level", "code", "finding_count", "finding_files", "scan_incomplete", "resumes"],
         "turn_diff" => {
             &["status", "files_added", "files_modified", "files_deleted", "files_renamed", "lines_added", "lines_removed", "overlapped"]
         }
