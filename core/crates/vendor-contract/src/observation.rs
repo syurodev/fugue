@@ -106,6 +106,8 @@ pub struct TurnEnd {
     pub failure: FailureClass,
     pub usage: UsageData,
     pub credential_expires_at: Option<SystemTime>,
+    /// The vendor dropped the message of this turn: it never got it.
+    pub undelivered: bool,
 }
 
 /// One quota window.
@@ -299,6 +301,8 @@ pub struct Observation {
     pub updates: Vec<Update>,
     pub partial: Option<Partial>,
     pub turn_end: Option<TurnEnd>,
+    /// A turn the vendor began by itself, told once, as soon as it is known. `Session::interrupt` takes its id.
+    pub own_turn: Option<String>,
     pub quota: Option<RateLimit>,
     pub server_request: Option<ServerRequest>,
     pub control_response: Option<ControlResponse>,

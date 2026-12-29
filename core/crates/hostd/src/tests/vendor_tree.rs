@@ -68,6 +68,14 @@ fn a_row_says_what_the_session_needs_newest_created_first() {
     assert_eq!(said, expected);
 }
 
+#[test]
+fn a_ready_session_whose_vendor_runs_a_turn_of_its_own_is_running() {
+    let mut own = view("o", "ready", "2026-12-26T11:59:30Z");
+    own.own_turn = true;
+    let said = lines(vec![own], &[]);
+    assert_eq!(said, [("o".to_owned(), "running".to_owned(), pb::SessionRowState::SESSION_ROW_STATE_RUNNING)]);
+}
+
 fn keys(nodes: &[pb::SessionTreeNode]) -> Vec<(String, u32)> {
     let below = |node: &pb::SessionTreeNode| std::iter::once((node.key.clone(), node.level)).chain(keys(&node.children));
     nodes.iter().flat_map(below).collect()

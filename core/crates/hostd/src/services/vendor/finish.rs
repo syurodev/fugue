@@ -42,6 +42,9 @@ pub(super) fn tail(text: &str, limit: usize) -> &str {
 
 impl Actor {
     pub(super) async fn vault_changed(&mut self) -> Result<(), Fault> {
+        if !self.unlocked() && self.fugue_turn().is_none() {
+            self.live.stop_own(self.host.relay.as_ref());
+        }
         let waiting = self.state.kind == SessionState::Waiting && self.state.reason == Some(WaitingReason::VaultLocked);
         if self.unlocked() {
             return if waiting { self.note_transition(FactKind::Unlocked, None).await } else { Ok(()) };
@@ -67,18 +70,27 @@ impl Actor {
         match signal {
             Signal::Closed { reason, proof } => self.closed(reason, proof).await,
             Signal::InterruptFailed { turn } => self.interrupt_failed(&turn).await,
+            Signal::StopMissed { turn } => {
+                self.stop_missed(&turn);
+                Ok(())
+            }
         }
     }
 
     /// A turn whose stop failed: what it did is unknown.
     async fn interrupt_failed(&mut self, turn: &str) -> Result<(), Fault> {
-        let user = {
+        let (user, own) = {
             let gate = self.live.gate();
-            if gate.turn.as_deref() != Some(turn) {
-                return Ok(());
+            if gate.turn.as_deref() == Some(turn) {
+                (gate.interrupted.as_deref() == Some(turn), None)
+            } else {
+                // The host's turn is over, and a turn of the vendor's own is what did not stop.
+                (false, gate.turn.is_none().then(|| gate.own.clone()).flatten())
             }
-            gate.interrupted.as_deref() == Some(turn)
         };
+        if let Some(own) = own {
+            return self.end_own_unstopped(&own).await;
+        }
         if self.vault_interrupt.as_deref() == Some(turn) {
             self.live.gate().turn = None;
             return self.end_vault_locked(turn, "unknown", FactKind::TurnUnknown, Some(WaitingReason::VaultLocked)).await;
@@ -110,7 +122,7 @@ impl Actor {
         self.append(ended).await?;
         self.state = next;
         self.close_turn(turn);
-        Ok(())
+        self.close_absorbed(outcome, "").await
     }
 
     pub(super) async fn end_vault_locked(
@@ -133,6 +145,7 @@ impl Actor {
         self.state = next;
         self.vault_interrupt = None;
         self.close_turn(turn);
+        self.close_absorbed(outcome, "").await?;
         // The vault may have been unlocked while the turn was still ending: that change found
         // nothing waiting, and no other one follows.
         if self.unlocked() {

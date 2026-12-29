@@ -66,6 +66,8 @@ impl VendorSessions {
         view.subagent_parent_item_id = activity.subagent_parent_item_id;
         view.subagent_events = activity.subagent_events;
         view.background_agents = activity.background_agents;
+        // Also while a message is on its way to the vendor, before the state says `running`.
+        view.own_turn = self.live(&info.id).is_some_and(|live| live.gate().own.is_some());
         view
     }
 

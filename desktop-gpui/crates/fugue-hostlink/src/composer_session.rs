@@ -72,6 +72,8 @@ pub struct SessionInfo {
     /// Host wording of "Send now" on a message that waits; empty while the vendor does not offer it (FUG-684).
     pub send_now_label: String,
     pub send_now_tooltip: String,
+    /// The vendor runs a turn it began by itself; `state` stays `ready`.
+    pub own_turn: bool,
 }
 
 impl From<pb::ComposerSession> for SessionInfo {
@@ -97,6 +99,7 @@ impl From<pb::ComposerSession> for SessionInfo {
             background_task_control: s.background_task_control,
             task_background_label: s.task_background_label,
             task_stop_label: s.task_stop_label,
+            own_turn: s.own_turn,
             send_now_label: s.send_now_label,
             send_now_tooltip: s.send_now_tooltip,
         }

@@ -103,12 +103,33 @@ impl Shared {
         lock(&self.normalizer).note_stop(turn, listed)
     }
 
-    /// The token that is cancelled when `turn` ends; an error when it is not the running one.
+    /// The token that is cancelled when the CLI's own turn ends, if one runs that is not `turn`.
+    fn own_beside(&self, turn: &str) -> Option<CancellationToken> {
+        let mut state = self.state();
+        let normalizer = lock(&self.normalizer);
+        if normalizer.own_turn().is_empty() || normalizer.own_turn() == turn {
+            return None;
+        }
+        if state.own_done.is_cancelled() {
+            state.own_done = CancellationToken::new();
+        }
+        Some(state.own_done.clone())
+    }
+
+    /// The token that is cancelled when `turn` ends; an error when it is not the running one. A turn of the CLI's own
+    /// counts only while no message of the host is sent: a Stop of it must not reach the turn of one.
     pub(super) fn running(&self, turn: &TurnRef) -> Result<CancellationToken, Error> {
-        let state = self.state();
+        let mut guard = self.state();
+        let state = &mut *guard;
         match state.phase {
             Phase::Closed => Err(state.closed_error()),
             Phase::Running if state.turn == turn.id => Ok(state.turn_done.clone()),
+            Phase::Ready if !turn.id.is_empty() && lock(&self.normalizer).own_turn() == turn.id => {
+                if state.own_done.is_cancelled() {
+                    state.own_done = CancellationToken::new();
+                }
+                Ok(state.own_done.clone())
+            }
             _ => Err(turn_not_running()),
         }
     }
@@ -129,6 +150,8 @@ async fn interrupt(shared: Arc<Shared>, turn: TurnRef) -> Result<(), Error> {
     // A stop stops everything: a message the CLI still holds is cancelled with it, by a CLI that can. Nothing else
     // goes on in the turn, also when the CLI took a waiting message for it.
     let cancels = shared.note_stop(&turn.id);
+    // Behind a turn of the CLI's own both have to end: a dropped message ends its turn first.
+    let own = shared.own_beside(&turn.id);
     let line = control_request(&format!("{INTERRUPT_ID_PREFIX}{}", turn.id), &ControlRequest::stop(cancels))?;
     let written = tokio::time::timeout_at(deadline, shared.process.write_line(&line)).await;
     drop(one);
@@ -141,7 +164,13 @@ async fn interrupt(shared: Arc<Shared>, turn: TurnRef) -> Result<(), Error> {
         }
         Ok(Ok(())) => {}
     }
-    match tokio::time::timeout_at(deadline, done.cancelled()).await {
+    let both = async {
+        done.cancelled().await;
+        if let Some(own) = own {
+            own.cancelled().await;
+        }
+    };
+    match tokio::time::timeout_at(deadline, both).await {
         Ok(()) => Ok(()),
         Err(_) => Err(escalate(&shared).await),
     }
@@ -225,6 +254,11 @@ impl Session for ClaudeSession {
     fn running_turn(&self) -> Option<TurnRef> {
         let state = self.shared.state();
         (state.phase == Phase::Running).then(|| TurnRef { id: state.turn.clone() })
+    }
+
+    fn own_turn(&self) -> Option<TurnRef> {
+        let turn = lock(&self.shared.normalizer).own_turn().to_owned();
+        (!turn.is_empty()).then_some(TurnRef { id: turn })
     }
 
     fn permission_mode(&self) -> String {

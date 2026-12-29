@@ -25,7 +25,9 @@ impl Normalizer {
             }
             "cancelled" | "discarded" => {
                 self.reset_activity();
-                return self.steer_dropped(&command);
+                let mut dropped = self.steer_dropped(&command);
+                dropped.turn_end = dropped.turn_end.or_else(|| self.send_dropped(&command));
+                return dropped;
             }
             "refused" => {
                 self.reset_activity();

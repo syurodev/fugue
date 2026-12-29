@@ -3,6 +3,7 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+use fugue_platform::errcode::{Code, Error};
 use fugue_transcript::Item;
 use fugue_vendor_contract::{Events, Observation};
 use futures::future::BoxFuture;
@@ -74,5 +75,32 @@ impl Events for FakeEvents {
             Some(observation)
         }
         .boxed()
+    }
+}
+
+impl Vendor {
+    pub(super) fn steered(&self) -> Vec<String> {
+        self.steered.lock().unwrap().clone()
+    }
+
+    pub(super) fn controls(&self) -> Vec<String> {
+        self.controls.lock().unwrap().clone()
+    }
+
+    /// One control request: recorded, held, then answered.
+    pub(super) async fn control(&self, request: String) -> Result<(), Error> {
+        self.controls.lock().unwrap().push(request);
+        self.control_gate.pass().await;
+        if let Some(error) = self.control_refused.lock().unwrap().take() {
+            return Err(error());
+        }
+        if self.control_fails.load(Ordering::SeqCst) {
+            return Err(Error::new(Code::VendorInvalidProfile, format!("the vendor wrote {}", super::SECRET)));
+        }
+        Ok(())
+    }
+
+    pub(super) fn sent(&self) -> Vec<String> {
+        self.sent.lock().unwrap().clone()
     }
 }

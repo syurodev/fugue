@@ -127,6 +127,7 @@ fn a_composer_state_keeps_the_hosts_action_reason_session_facts_and_queue() {
             background_agents_label: "1 subagent running in the background".into(),
             send_now_label: "Send now".into(),
             send_now_tooltip: "tip".into(),
+            own_turn: true,
         }),
         queue: vec![pb::QueuedPrompt { id: "q1".into(), preview: "next thing".into(), attachment_count: 0 }],
         queue_max: 10,
@@ -135,6 +136,7 @@ fn a_composer_state_keeps_the_hosts_action_reason_session_facts_and_queue() {
     };
     let state: SessionComposer = response.into();
     assert_eq!(state.enter, Enter::Queue);
+    assert!(state.session.own_turn);
     assert_eq!(
         (state.session.vendor, state.session.state.as_str(), state.session.activity.as_str()),
         (Some(VendorKind::Agy), "running", "requesting")

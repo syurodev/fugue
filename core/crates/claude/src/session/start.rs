@@ -286,6 +286,7 @@ pub(super) fn begin_stop(shared: &Arc<Shared>) {
         shared.closing.cancel();
         state.phase = super::shared::Phase::Closed;
         state.end_turn();
+        state.own_done.cancel();
         state.waiters.clear();
     }
     lock(&shared.normalizer).close();

@@ -1799,7 +1799,8 @@ The composer sends what the user typed and draws what the host says; the rules s
   `blocked_reason`), the session's facts (`session`: state, activity, model, vendor, workspace, mode: no `ListSessions` read),
   the stopped line, the mode options and chip, and the prompts the host holds (`queue`). The client acts on the action and
   words nothing itself: a blocked composer draws the host's sentence above the input and as the tooltip of the disabled
-  button. Stop calls `Interrupt` while a turn runs. While the vendor holds the prompt before it starts it (`activity` is
+  button. Stop calls `Interrupt` while a turn runs, one the vendor began by itself included: the state then still reads
+  `ready` and `session.own_turn` says that it runs, so a message can be sent meanwhile. While the vendor holds the prompt before it starts it (`activity` is
   `queued`, Claude) a line says so with a Cancel (`CancelSessionQueued`). The mode chip offers only the host's modes (and is
   inert when the host says read-only); the model chip offers only the rows of the host's menu for the session's
   vendor, read when the panel opens. The effort level of a running session is the host's too (`effort_options`,

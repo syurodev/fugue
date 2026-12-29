@@ -144,6 +144,8 @@ first=
 second=
 cuts=
 asked=
+own=
+behind=
 while IFS= read -r line; do
   printf '%s\n' "$line" >> stdin.jsonl
   # Only control lines are cut apart: a long user line would take for ever.
@@ -207,6 +209,18 @@ while IFS= read -r line; do
         first=$uuid
       else
         second=$uuid
+      fi ;;
+    # The turn ends, and the CLI begins one of its own, of which only the start of its message is out. A message sent
+    # during that one waits.
+    own-turn | own-turn-deaf)
+      if [ -z "$own" ]; then
+        own=1
+        init ',"capabilities":["interrupt_receipt_v1","interrupt_cancel_queued_v1"]'
+        result
+        say '{"type":"stream_event","uuid":"11111111-1111-4111-8111-111111111111","event":{"type":"message_start","message":{"id":"m-own","model":"opus"}}}'
+      else
+        behind=${line#*'"uuid":"'}
+        behind=${behind%%'"'*}
       fi ;;
     # A subagent in the background that asks once the lead's turn is over.
     subagent)
@@ -327,6 +341,15 @@ while IFS= read -r line; do
   *'"subtype":"interrupt"'*)
     case "$scenario" in
     hang | send-now-deaf) ;;
+    # As recorded: the message that waits is cancelled, then the answer, what there is of the text and the result.
+    own-turn)
+      [ -z "$behind" ] || lifecycle "$behind" cancelled
+      ok '{"still_queued":[]}'
+      cut_off "" ;;
+    # The message is cancelled and the CLI's own turn never ends.
+    own-turn-deaf)
+      lifecycle "$behind" cancelled
+      ok '{"still_queued":[]}' ;;
     send-now-stop-first)
       stop=$id
       id=$asked

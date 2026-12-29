@@ -67,6 +67,9 @@ pub(super) struct View {
     pub(super) subagent_events: u64,
     #[serde(skip_serializing_if = "is_zero_u64")]
     pub(super) background_agents: u64,
+    /// A turn the vendor began by itself runs, and no turn of Fugue's. The state does not say so: it stays `ready`.
+    #[serde(skip)]
+    pub(super) own_turn: bool,
     #[serde(skip_serializing_if = "is_false")]
     pub(super) last_turn_unknown: bool,
     #[serde(skip_serializing_if = "String::is_empty")]

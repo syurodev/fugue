@@ -1852,8 +1852,11 @@ type ComposerSession struct {
 	// process offers it; empty otherwise, and always empty for a vendor without it.
 	SendNowLabel   string `protobuf:"bytes,18,opt,name=send_now_label,json=sendNowLabel,proto3" json:"send_now_label,omitempty"`
 	SendNowTooltip string `protobuf:"bytes,19,opt,name=send_now_tooltip,json=sendNowTooltip,proto3" json:"send_now_tooltip,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// own_turn says that the vendor runs a turn it began by itself, such as its answer to a background task that
+	// ended. The state stays "ready", and a message can be sent; a client offers Stop, which reaches that turn.
+	OwnTurn       bool `protobuf:"varint,20,opt,name=own_turn,json=ownTurn,proto3" json:"own_turn,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ComposerSession) Reset() {
@@ -2017,6 +2020,13 @@ func (x *ComposerSession) GetSendNowTooltip() string {
 		return x.SendNowTooltip
 	}
 	return ""
+}
+
+func (x *ComposerSession) GetOwnTurn() bool {
+	if x != nil {
+		return x.OwnTurn
+	}
+	return false
 }
 
 type AttachmentCandidate struct {
@@ -2423,7 +2433,7 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x18\n" +
 	"\apending\x18\x02 \x01(\bR\apending\x12\x1b\n" +
 	"\tread_only\x18\x03 \x01(\bR\breadOnly\x12\x18\n" +
-	"\atooltip\x18\x04 \x01(\tR\atooltip\"\x88\x06\n" +
+	"\atooltip\x18\x04 \x01(\tR\atooltip\"\xa3\x06\n" +
 	"\x0fComposerSession\x120\n" +
 	"\x06vendor\x18\x01 \x01(\x0e2\x18.fugue.vendors.v1.VendorR\x06vendor\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1a\n" +
@@ -2444,7 +2454,8 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	"\x0ftask_stop_label\x18\x10 \x01(\tR\rtaskStopLabel\x126\n" +
 	"\x17background_agents_label\x18\x11 \x01(\tR\x15backgroundAgentsLabel\x12$\n" +
 	"\x0esend_now_label\x18\x12 \x01(\tR\fsendNowLabel\x12(\n" +
-	"\x10send_now_tooltip\x18\x13 \x01(\tR\x0esendNowTooltip\"\\\n" +
+	"\x10send_now_tooltip\x18\x13 \x01(\tR\x0esendNowTooltip\x12\x19\n" +
+	"\bown_turn\x18\x14 \x01(\bR\aownTurn\"\\\n" +
 	"\x13AttachmentCandidate\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +

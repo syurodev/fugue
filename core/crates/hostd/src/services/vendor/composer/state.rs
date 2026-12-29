@@ -149,6 +149,8 @@ impl VendorSessions {
         let turn_runs = matches!(view.state.as_str(), "running" | "awaiting_approval");
         let send_now = turn_runs && self.live(session).is_some_and(|live| live.offers_send_now());
         let hurried = |word: &str| if send_now { word.to_owned() } else { String::new() };
+        // Only where the state does not say already that a turn runs, or that the session takes nothing.
+        let own_turn = view.own_turn && view.state == "ready";
         let facts = pb::ComposerSession {
             vendor: vendor_wire(&view.vendor).into(),
             state: view.state.clone(),
@@ -166,7 +168,8 @@ impl VendorSessions {
             background_task_control: control,
             task_background_label: label(TASK_BACKGROUND_LABEL),
             task_stop_label: label(TASK_STOP_LABEL),
-            background_agents_label: background_agents_label(&view.state, view.background_agents),
+            background_agents_label: background_agents_label(&view.state, if own_turn { 0 } else { view.background_agents }),
+            own_turn,
             send_now_label: hurried(SEND_NOW_LABEL),
             send_now_tooltip: hurried(SEND_NOW_TOOLTIP),
             ..Default::default()

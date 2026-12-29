@@ -105,6 +105,7 @@ impl Actor {
             updates: _,
             partial: _,
             turn_end,
+            own_turn,
             quota,
             server_request,
             // Of the adapter's own waits.
@@ -123,6 +124,7 @@ impl Actor {
         let acts = init.is_some()
             || commands.is_some()
             || turn_end.is_some()
+            || own_turn.is_some()
             || quota.is_some()
             || *auth_failed
             || server_request.is_some()

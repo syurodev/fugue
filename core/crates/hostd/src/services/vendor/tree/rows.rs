@@ -72,6 +72,8 @@ fn status(view: &View, pending: u32) -> (Status, String) {
         "waiting" => (Status::Waiting, waiting_detail(&view.waiting_reason).to_owned()),
         // Idle, both: the user resumes either the same way, so the row says nothing of it.
         "closed" | "detached" => (Status::Ready, String::new()),
+        // The vendor works on a turn it began by itself.
+        "ready" if view.own_turn => (Status::Running, String::new()),
         // A session between turns still works while subagents run detached from it (FUG-238).
         _ if view.background_agents > 0 => (Status::Running, format!("{} in background", view.background_agents)),
         _ => (Status::Ready, String::new()),

@@ -86,13 +86,16 @@ impl AnswerGate for Live {
             return false;
         }
         let gate = self.gate();
-        let stops = |turn: &str| gate.interrupted.as_deref() == Some(turn) || gate.withdrawn.iter().any(|marked| marked == turn);
+        let stops = |turn: &str| {
+            let marked = [&gate.interrupted, &gate.own_stopped].into_iter().any(|marked| marked.as_deref() == Some(turn));
+            marked || gate.withdrawn.iter().any(|marked| marked == turn)
+        };
         let stopping = if turn_id.starts_with(SUBAGENT) {
             // Not of any turn: a turn that runs or ends changes nothing, a Stop under way does.
             if gate.asks.turn_of(turn_id).is_none() {
                 return false;
             }
-            gate.interrupted.is_some() || gate.turn.as_deref().is_some_and(stops)
+            gate.interrupted.is_some() || gate.own_stopped.is_some() || gate.turn.as_deref().is_some_and(stops)
         } else {
             stops(turn_id)
         };

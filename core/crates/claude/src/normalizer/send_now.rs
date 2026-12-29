@@ -14,7 +14,7 @@ use std::collections::HashSet;
 use super::Normalizer;
 use crate::wire::Obj;
 use crate::{send_now_answer, SEND_NOW_ID_PREFIX};
-use fugue_vendor_contract::SendNow;
+use fugue_vendor_contract::{SendNow, TurnEnd};
 
 const ABORTED: &str = "error_during_execution";
 /// What the CLI says of a call it did not let run to its end, in the user's name.
@@ -32,6 +32,8 @@ pub(super) struct Mark {
     stop_asked: String,
     /// The turn that goes on for messages the CLI has not started yet.
     going_on: String,
+    /// The turn whose message waited behind a turn of the CLI's own when it was stopped.
+    behind: String,
     /// That stop asked the CLI to cancel its queued messages.
     cancelling: bool,
     /// The steered messages of this turn that the CLI started.
@@ -44,13 +46,48 @@ impl Normalizer {
     pub fn note_stop(&mut self, turn: &str, listed: bool) -> bool {
         self.send_now.stopping.clear();
         turn.clone_into(&mut self.send_now.stop_asked);
-        self.send_now.cancelling = listed && self.steer_turns.len() > 0;
+        // Kept over a second Stop, when the own turn may be over: turn ids are not used twice.
+        if !self.vendor_turn.is_empty() && self.turn == turn {
+            turn.clone_into(&mut self.send_now.behind);
+        }
+        // Behind a turn of the CLI's own a sent message waits too, and a Stop is to take it along.
+        self.send_now.cancelling = listed && (self.steer_turns.len() > 0 || !self.vendor_turn.is_empty());
         self.send_now.cancelling
     }
 
     /// Whether the user asked to stop `turn`.
     pub fn stop_asked(&self, turn: &str) -> bool {
         self.send_now.stop_asked == turn
+    }
+
+    /// The turn the CLI runs that it began by itself; empty when there is none.
+    pub fn own_turn(&self) -> &str {
+        &self.vendor_turn
+    }
+
+    /// Whether the abort of the CLI's own turn `turn` is what a Stop asked for: a Stop of that turn, or of a message
+    /// that waits behind it.
+    pub(super) fn stopped_own(&self, turn: &str) -> bool {
+        // An unset mark equals an empty turn: with no message waiting only the CLI's turn counts.
+        let behind = !self.turn.is_empty() && self.stop_asked(&self.turn);
+        self.vendor_turn == turn && (behind || self.stop_asked(turn))
+    }
+
+    /// The CLI dropped the message `uuid`, sent while a turn of its own ran: the host's turn of it gets no result.
+    pub(super) fn send_dropped(&mut self, uuid: &str) -> Option<TurnEnd> {
+        // A Stop may cancel it also after the CLI's own turn ended by itself. A message that was not behind one is
+        // reported cancelled too when its turn is stopped, and the CLI has read it.
+        let waited = !self.vendor_turn.is_empty() || self.send_now.behind == self.turn;
+        if !waited || !self.send_turns.get_mut(uuid).is_some_and(|turn| *turn == self.turn) {
+            return None;
+        }
+        self.send_turns.take(uuid);
+        let turn = std::mem::take(&mut self.turn);
+        // The CLI's own turn is aborted by the same Stop, and its result follows.
+        if self.stop_asked(&turn) && !self.vendor_turn.is_empty() {
+            self.send_now.stop_asked.clone_from(&self.vendor_turn);
+        }
+        Some(TurnEnd { turn_id: turn, outcome: "interrupted".to_owned(), undelivered: true, ..TurnEnd::default() })
     }
 
     pub(super) fn note_send_now(&mut self, request_id: &str, payload: Option<&str>) {
