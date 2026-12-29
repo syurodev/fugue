@@ -4,13 +4,23 @@
 // says what each table holds.
 //
 // Ran on the Go code of commit 0bdbc5a3, from cmd/fugue of that tree as
-// zz_go_unported_test.go: TestMakeGoUnportedFixture. It is not part of the build.
+// zz_go_unported_test.go: TestMakeGoUnportedFixture. The mailbox item of the app is not
+// exported, so beside it internal/app/zz_go_fixture.go was there for the run:
+//
+//	package app
+//
+//	type FixtureDigest = mailboxDigestItem
+//
+//	const FixtureDigestState = mailboxStateMessage
+//
+// It is not part of the build.
 
 package main
 
 import (
 	"connectrpc.com/connect"
 
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,10 +28,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/syurodev/fugue/internal/app"
 	"github.com/syurodev/fugue/internal/credentials"
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/ids"
 	"github.com/syurodev/fugue/internal/platform/redact"
+	teamdomain "github.com/syurodev/fugue/internal/teams"
 	"github.com/syurodev/fugue/internal/vendorstore"
 	apiclientv1 "github.com/syurodev/fugue/pkg/pb/fugue/apiclient/v1"
 	"github.com/syurodev/fugue/pkg/pb/fugue/apiclient/v1/apiclientv1connect"
@@ -127,17 +139,38 @@ func fixtureStores(t *testing.T, dataDir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The plan, the spec and the message are the Go types, marshalled where the app marshals them
+	// (team_proposal.go, team_task_send.go).
+	proposal := &teamdomain.ProposalInput{
+		Title: "go plan", Brief: "Build the widget <&>.",
+		Tasks: []teamdomain.ProposedTask{{
+			ID: "lead", TeamRole: teamdomain.RoleLead, Role: "research", Goal: "lead the work", Context: "from the fixture",
+			WriteScope: []string{"docs/**"}, Deliverable: teamdomain.DeliverableReport, Checks: []string{"task test"},
+		}},
+	}
+	plan, err := json.Marshal(proposal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lead := proposal.Tasks[0].TaskSpec()
+	spec, err := json.Marshal(lead.ProtectedContent())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err := teams.CreateTeam(t.Context(), &vendorstore.NewTeamInput{
-		TeamID: "go-team", WorkspaceID: contractWorkspace, ProposedEventID: "go-proposed",
-		ProposedPayload: []byte(`{"title":"go plan","brief":"Build the widget."}`),
+		TeamID: "go-team", WorkspaceID: contractWorkspace, ProposedEventID: "go-proposed", ProposedPayload: plan,
 		Tasks: []vendorstore.NewTaskInput{{
-			TaskID: "go-lead", HierarchyRole: vendorstore.RoleLead, CatalogRole: "research",
-			Deliverable: vendorstore.DeliverableReport, CreatedEventID: "go-created", ProtectedSpec: []byte(`{"goal":"lead"}`),
+			TaskID: "go-team.lead", HierarchyRole: vendorstore.RoleLead, CatalogRole: "research",
+			Deliverable: vendorstore.DeliverableReport, CreatedEventID: "go-created", ProtectedSpec: spec,
 		}},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := teams.EnqueueDirectMailbox(t.Context(), "go-team", "go-lead", "send", "go-mail", []byte(`{"text":"hello"}`)); err != nil {
+	mail, err := json.Marshal(app.FixtureDigest{TaskID: "go-team.lead", State: app.FixtureDigestState, Summary: "hello <&>"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := teams.EnqueueDirectMailbox(t.Context(), "go-team", "go-team.lead", vendorstore.MailboxKindSend, "go-mail", mail); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -15,9 +15,9 @@ and its payload.
 | `apiclient_secret_bindings` | variable `token` of that environment approved for the global secret `go-api-token` |
 | `apiclient_history` | one GET of a local server answered 200, sealed |
 | `credential_accounts` | an Anthropic API key (`go-api-key-value`) with one usage window, and a ChatGPT sign-in |
-| `team_records`, `team_tasks` | a proposed team `go-team` with one lead task, sealed plan and spec |
+| `team_records`, `team_tasks` | a proposed team `go-team` with one lead task; the sealed plan and spec are the Go types marshalled as the app does |
 | `team_task_events` | its proposal and the creation of the task |
-| `team_mailbox_messages` | one direct message to the lead, pending |
+| `team_mailbox_messages` | one pending `send` digest item to the lead, the Go type marshalled as the app does |
 | `team_channel_messages` | the plan line of the channel |
 | `workspaces`, `vault_meta`, `schema_migrations`, `exec_host` | what every database has |
 
@@ -25,3 +25,6 @@ Not in either fixture, because no client call and no store call of the harness m
 sessions (the same `vendor_*` tables, with another `vendor` and their own resume handles and item metadata), the
 execution store (`exec_runs` and after), `work_items*`, pull request links, team runs past the proposal, team timers,
 database history, ArgoCD sign-in sessions.
+
+Transcript item kinds with no row written by the Go host in either fixture: `command`, `team_proposal`, `approval`,
+`task_link`. Codex and agy sessions can still be generated from commit 0bdbc5a3.
