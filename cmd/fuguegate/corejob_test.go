@@ -20,14 +20,21 @@ func TestCoreJobRunsEveryRustCrate(t *testing.T) {
 	if err != nil || len(manifests) == 0 {
 		t.Fatalf("no crate of core/ found: %v", err)
 	}
+	members := regexp.MustCompile(`(?ms)^members = \[$(.*?)^\]`).FindStringSubmatch(workspace)
+	if members == nil {
+		t.Fatal("core/Cargo.toml has no members list")
+	}
+	off := regexp.MustCompile(`(?m)^\s*((?:test|autotests|harness)\s*=\s*false|required-features\b.*)`)
 	for _, manifest := range manifests {
 		member := fmt.Sprintf("\n    %q,\n", strings.TrimPrefix(path.Dir(manifest), "core/"))
-		if !strings.Contains(workspace, member) {
+		if !strings.Contains(members[1], member) {
 			t.Errorf("%s is not a member of the core workspace", path.Dir(manifest))
 		}
-		for _, off := range []string{"\ntest = false", "\nautotests = false", "\nrequired-features"} {
-			if strings.Contains(coreFile(t, repo, manifest), off) {
-				t.Errorf("%s leaves tests out with %q", manifest, strings.TrimSpace(off))
+		for _, found := range off.FindAllStringSubmatch(coreFile(t, repo, manifest), -1) {
+			// A test binary with a main of its own, which cargo test still runs.
+			ownMain := path.Base(path.Dir(manifest)) == "claude" || path.Base(path.Dir(manifest)) == "snapshot"
+			if !ownMain || !strings.HasPrefix(found[1], "harness") {
+				t.Errorf("%s leaves tests out with %q", manifest, found[1])
 			}
 		}
 	}
@@ -88,11 +95,11 @@ func requireCoreInput(t *testing.T, repo fs.FS, file, target string) {
 }
 
 // readOutsideCore gives the paths, from the root of the repository, that the Rust file of a
-// crate names outside core/. A path that goes three or more directories up is resolved from
+// crate names outside core/. A path that goes three or more directories up, with a name after them or without one, is resolved from
 // the crate where it is joined to the manifest directory (a build script runs there), and from
 // the file otherwise, as include_str! and include_bytes! resolve it.
 func readOutsideCore(file, source string) []string {
-	up := regexp.MustCompile(`"(\$CARGO_MANIFEST_DIR/|/)?((?:\.\./){3,}[\w./-]*)"`)
+	up := regexp.MustCompile(`"(\$CARGO_MANIFEST_DIR/|/)?((?:\.\./){2,}\.\.(?:/[\w./-]*)?)"`)
 	crate := strings.Join(strings.Split(file, "/")[:3], "/")
 	var targets []string
 	for line := range strings.Lines(source) {

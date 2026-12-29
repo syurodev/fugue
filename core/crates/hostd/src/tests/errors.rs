@@ -4,7 +4,7 @@ use fugue_platform::errcode::Error;
 
 use super::*;
 
-/// Written and checked by `TestConnectCodesForTheRustPortAreCurrent` of `internal/hostapi`.
+/// The Connect codes of the Go host, recorded from `internal/hostapi`.
 const GO: &str = include_str!("../../testdata/connect_codes.json");
 
 /// The stable code a client reads in the detail of a refusal.

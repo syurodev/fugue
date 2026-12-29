@@ -1,5 +1,5 @@
-//! Error codes and what a client sees, against vectors produced by the Go host
-//! (`internal/platform/errcode`, `TestVectorsForTheRustPortAreCurrent`).
+//! Error codes and what a client sees, against vectors recorded from the Go host
+//! (`internal/platform/errcode`).
 
 use std::collections::BTreeMap;
 use std::error::Error as StdError;

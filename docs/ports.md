@@ -162,7 +162,7 @@ locations, Windows.
 ## The workspace and app state parts of `internal/app` to `core/crates/hostd` (FUG-625)
 
 `fugue.workspace.v1.WorkspaceService`, `fugue.appstate.v1.AppStateService` and the `workspaces`, `workspace_files` and
-`appstate` topics, with `internal/appstate` for the saved windows and preferences. The contract cases are
+`appstate` topics, with `internal/appstate` for the saved windows and preferences. The tests are
 `core/crates/hostd/src/services/workspace/tests`, `appstate/tests` and `tests/served/{workspace,appstate}_rpc.rs`.
 
 Not served: `CreateWorkspaceFile` answers `unimplemented` (it makes the query files of the database module).
@@ -1145,7 +1145,7 @@ Limits:
 ### What the GPUI desktop calls, from start to a working session (work list of FUG-629)
 
 Every Host API call and topic `desktop-gpui` uses (the descriptors of `fugue-hostlink`), against `fugue-hostd`. "Served" means
-the method is registered and has contract cases. The desktop's launcher has started `fugue-hostd` and found it by `host.json`
+the method is registered by `fugue-hostd` and tested in `core/crates/hostd`. The desktop's launcher has started `fugue-hostd` and found it by `host.json`
 and the socket, both written as the Go host writes them; no run of the app's window against it was made.
 
 | Step | Calls and topics | `fugue-hostd` |
@@ -1288,7 +1288,7 @@ Stricter than the Go host, or different:
 - What is ignored or hidden, what `partial` means and how damage is mended differ as
   [ADR 0014](adr/0014-core-turn-snapshots-stricter.md) says.
 - git is found in the standard directories when `PATH` has none. The Go host looks there too, but its probe
-  keeps the failed `PATH` lookup, so it takes no snapshot then. The contract cases put git on `PATH`.
+  keeps the failed `PATH` lookup, so it takes no snapshot then.
 
 As in the Go host, a file that git ignores is in no snapshot, so a turn's diff does not name it.
 
@@ -1620,11 +1620,10 @@ names, errors, sealing, the change journal, the store and the reading of a track
 `fugue-workitems` uses the Go host's tables with no schema change and seals under the same record types,
 record ids and key id `v1`: each host reads what the other wrote. The calls authorize nothing, as in Go.
 
-The vectors were recorded from `internal/workitems` for two inputs kept by hand: `testdata/inputs.json`
-(names, hosts, addresses, texts and tool outputs, answered in `testdata/go_text.json`) and
-`testdata/script.json` (a run of calls, answered in `testdata/go_store.json` with every answer, the rows
-with their plaintext, and the reads unlocked and locked). The Rust tests make the same calls and read
-Go's rows. What the Rust store writes is recorded in `testdata/rust_store.json`, which
+The vectors were recorded from `internal/workitems`: `testdata/go_text.json` (what it made of names,
+hosts, addresses, texts and tool outputs) and `testdata/go_store.json` (a run of calls with every answer,
+the rows with their plaintext, and the reads unlocked and locked). The Rust tests make the same calls and
+read Go's rows. What the Rust store writes is recorded in `testdata/rust_store.json`, which
 `UPDATE_RUST_VECTORS=1` rewrites.
 
 Stricter than the Go host, or different (ADR 0017). Each follows from the text being untrusted, a caller
@@ -1838,8 +1837,7 @@ Linux too, as Go does. A limit that cannot be raised is logged and not fatal.
 ## Starting, stopping and backing out of the host: `cmd/fugue` to `core/crates/hostd` (FUG-629)
 
 The originals are `cmd/fugue` (`main.go`, `serve.go`, `detach_unix.go`), the leases and the idle grace of
-`internal/app/host.go`, and the lock of `internal/storage`. The shared behaviour is compared on both hosts by
-The command line, the idle stop, the session of its own, one host per data directory and the copy of
+`internal/app/host.go`, and the lock of `internal/storage`. The command line, the idle stop, the session of its own, one host per data directory and the copy of
 the Go data before the first write are tested in `core/crates/hostd/tests/black_box`.
 
 - `serve` and `serve --app-idle-grace` are the command lines of the Go host; anything else exits 2 with the

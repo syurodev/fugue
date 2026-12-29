@@ -1,5 +1,5 @@
-//! The vectors `internal/process` writes (`TestParityVectorsForTheRustPortAreCurrent`): every
-//! expected value is what the Go package does.
+//! The vectors recorded from `internal/process`: every expected value is what the Go package
+//! does.
 
 use std::ffi::OsString;
 use std::path::Path;
