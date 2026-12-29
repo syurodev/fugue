@@ -134,7 +134,7 @@ fn a_second_host_leaves_and_touches_nothing_of_the_first() {
     assert_eq!(second.exit_code(), 8, "{}", second.stderr());
     assert!(second.stderr().contains("already locked"), "{}", second.stderr());
     assert_eq!(fs::read(home.data().join("host.json")).unwrap(), before.0);
-    assert_eq!(home.files().keys().collect::<Vec<_>>(), before.1.keys().collect::<Vec<_>>());
+    assert_eq!(home.files(), before.1);
     let _: hostpb::HostStatusResponse =
         host.cli().call("/fugue.host.v1.HostService/HostStatus", &hostpb::HostStatusRequest::default()).unwrap();
     host.stop();

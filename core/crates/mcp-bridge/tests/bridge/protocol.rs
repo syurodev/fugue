@@ -12,6 +12,9 @@ async fn speaks_the_mcp_subset_while_a_call_waits() {
     assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
     assert_eq!(init["result"]["capabilities"], json!({"tools": {}}));
     assert_eq!(init["result"]["serverInfo"]["name"], "fugue");
+    // The version of this build: cargo builds the bridge and this test with one environment.
+    let built = option_env!("FUGUE_BUILD_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"));
+    assert_eq!(init["result"]["serverInfo"]["version"], built);
     assert_eq!(init["result"]["instructions"], "pinned: repo rules");
 
     // Noise and notifications get no answer; the next reply is the list's.

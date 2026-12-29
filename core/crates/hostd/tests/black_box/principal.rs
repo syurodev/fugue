@@ -95,8 +95,9 @@ fn a_session_reaches_its_tools_and_one_shared_slot_and_nothing_of_a_client() {
     };
     let _: interactionpb::AnswerResponse = rig.app.call(&format!("{INTERACTIONS}Answer"), &answer).unwrap();
     let server = published(&home, "server");
-    let version = format!(r#""version":"{}""#, env!("CARGO_PKG_VERSION"));
-    assert!(server.contains(&version), "the bridge names another version: {server}");
+    // The bridge beside the host may be of another build, with another version: that it names
+    // the version of its own build is asked in its crate, of a binary cargo built for the test.
+    assert!(server.contains(r#""name":"fugue""#), "{server}");
     let written = published(&home, "allowed");
     assert!(written.contains(r#""id":2"#) && written.contains("revision=1"), "{written}");
     let second = card(&mut rig);
