@@ -12,6 +12,9 @@ dev-host = []
 
 [dependencies]
 fugue-hostlink.workspace = true
+# Mermaid diagrams (FUG-701), drawn in a child process. resvg is in the tree already through gpui.
+mermaid-svg = "=0.8.0"
+resvg = "=0.49.0"
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true

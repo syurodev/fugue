@@ -9,7 +9,7 @@ use std::f32::consts::PI;
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{div, Animation, AnimationExt as _, AnyElement, Context, Div, ElementId, FocusHandle, Hsla, Window};
+use gpui::{div, Animation, AnimationExt as _, AnyElement, Context, Div, ElementId, FocusHandle, Hsla, Pixels, Stateful, Window};
 
 use crate::px;
 
@@ -29,6 +29,12 @@ pub fn settle_fill(element: Div, id: impl Into<ElementId>, fill: Hsla, share: f3
 const ACTIVITY_DOT: f32 = 4.0;
 const ACTIVITY_GAP: f32 = 3.0;
 const ACTIVITY_LIFT: f32 = 3.0;
+/// `element` growing or shrinking from one height to another, once per `id`. What does not fit yet is clipped.
+pub fn change_height(element: Stateful<Div>, id: impl Into<ElementId>, from: Pixels, to: Pixels, length: Duration) -> AnyElement {
+    let grown = Animation::new(length);
+    element.overflow_hidden().with_animation(id, grown, move |element, at| element.h(from + (to - from) * at)).into_any_element()
+}
+
 /// One round of the three hops. A loop, not a transition, so it has no role in `timing.rs`.
 const ACTIVITY_PERIOD: Duration = Duration::from_millis(1200);
 /// The frames of one round: 20 a second. A hop lifts 3 px in 480 ms, at most 19.6 px/s, so at this rate no frame moves

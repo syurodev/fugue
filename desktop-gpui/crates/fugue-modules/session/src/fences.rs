@@ -75,6 +75,13 @@ pub fn content(block: &str) -> (Option<&str>, String) {
     (language, code)
 }
 
+/// Whether a block as `split` cuts it has its closing fence: until then it may still grow.
+pub fn closed(block: &str) -> bool {
+    let mut lines = block.lines();
+    let Some(fence) = lines.next().and_then(opener) else { return false };
+    lines.next_back().is_some_and(|last| closes(last, fence))
+}
+
 /// The parts of `source` in order; an unclosed fence runs to the end, as Markdown reads it.
 pub fn split(source: &str) -> Vec<Part<'_>> {
     let mut parts = Vec::new();
@@ -120,6 +127,15 @@ pub fn split(source: &str) -> Vec<Part<'_>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fence_is_closed_once_its_closing_line_is_there() {
+        assert!(closed("```mermaid\ngraph TD\n```\n"));
+        assert!(closed("~~~~\na\n~~~~"));
+        for open in ["```mermaid\n", "```mermaid", "```mermaid\ngraph TD\n", "```mermaid\ngraph TD\n``", "~~~~\n~~~\n"] {
+            assert!(!closed(open), "{open:?}");
+        }
+    }
 
     #[test]
     fn prose_and_fences_alternate() {

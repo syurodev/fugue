@@ -68,7 +68,7 @@ pub use controls::{
 pub use dialog::{open_dialog, DialogSpec};
 pub use dialog_rules::hidden as is_hidden_char;
 pub use dialogs::{pick_new_path, pick_paths, Dialog, PickKind, PickOptions};
-pub use fonts::load_fonts;
+pub use fonts::{load_fonts, FONT_FILES};
 pub use glide::{glide, Glide};
 /// The Kit's slider state, which the owner of a `step_slider` keeps.
 pub use gpui_base::slider::{SliderEvent, SliderState};
@@ -78,7 +78,7 @@ pub use list_model::{ListEvent, ListKey, ListModel, ListRow, Rows, Splice};
 pub use menu_model::{MenuEntry, MenuItem};
 pub use module_switch::{sliding_wash, Leaves, SlidingWash, Swap, SwapAt};
 pub use morph::{ease_in_out, morph_bounds, ramp, Flight, Morph};
-pub use motion::{activity_dots, after_layout, fade_in, settle_fill, ACTIVITY_W};
+pub use motion::{activity_dots, after_layout, change_height, fade_in, settle_fill, ACTIVITY_W};
 pub use overlays::{bar_overlays, dismiss_overlays};
 pub use panel::{
     filter_input, panel_row, panel_shadow, panel_tabs, ring_room, split_bar, text_action, PanelTab, PANEL_GAP, PANEL_INSET, PANEL_LABEL_H,
