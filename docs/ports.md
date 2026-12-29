@@ -2113,3 +2113,23 @@ Other differences of the client and the forwards:
   signature, because it did not say that it takes SHA-2; a key it refused is not said).
 - A forward is a port on 127.0.0.1, as on the Go host: every user of the machine can connect to it while it is
   open, not only processes of the user. What is behind it asks for its own credentials.
+
+## The host log of `fugue-hostd` (FUG-561)
+
+As the Go host, `fugue-hostd` writes each line to stderr as it comes, at the same levels. Unlike it,
+it bounds the file:
+
+- When its stderr is `<data_dir>/logs/host-<n>.log`, the host starts `host-<n+1>.log` (the next free
+  number, 0600, no link followed, in a directory that is its own with mode 0700) before a file would
+  pass 20 MiB less 64 KiB, and points stdout and stderr at it, so a panic line goes to the current
+  file. Nothing the host starts inherits its stderr. With stderr on anything else (a terminal, a
+  pipe, another file) there is no rotation.
+- A panic line is written past the logger. It counts at the next line the host logs: a host that
+  only panicked, and logged nothing, would pass the 64 KiB kept free.
+- A host holds a `flock` on the file it writes to. The host and the launcher remove the oldest logs
+  down to five and pass over a held one, so two hosts never write in one file or remove the other's.
+  An old host that starts a file while it drains takes the highest number. A host of an earlier
+  build holds no lock. A file an earlier build left over 20 MiB stays until it is the oldest.
+- A full disk loses lines. When a file is full and no other can be made (the directory was
+  replaced, or its mode changed), lines are dropped until one can; a panic line still reaches the
+  full file. A removed file or directory is made again.

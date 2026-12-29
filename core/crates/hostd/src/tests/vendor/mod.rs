@@ -30,6 +30,7 @@ mod group;
 mod group_guards;
 mod held;
 mod listings;
+mod log_load;
 mod once;
 mod order;
 mod peers;

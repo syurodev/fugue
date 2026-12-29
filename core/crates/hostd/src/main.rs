@@ -12,6 +12,7 @@ mod hooks;
 mod host_topic;
 mod idle;
 mod log;
+mod log_file;
 mod open_files;
 mod orphans;
 mod services;
@@ -175,7 +176,7 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
     verify_private_dir(&data_dir, euid, true).map_err(|e| format!("verify data directory: {e}"))?;
     // Locks the data directory until the process is gone or the store is closed.
     let ids = UuidV7::new(Arc::new(SystemClock), Arc::new(OsRandom));
-    let logger = Arc::new(HostLogger::stderr(cfg.log_level));
+    let logger = Arc::new(HostLogger::for_host(cfg.log_level, &data_dir, euid));
     open_files::log(&logger);
     // A copy of the database can take minutes: the log says that the host waits for it.
     let store = match Store::open_saying(&data_dir, &SystemClock, &ids, &|line| logger.log(LogLevel::Info, line)) {
