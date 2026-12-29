@@ -25,6 +25,8 @@ pub(super) async fn rust_start(dir: &Path, ids: &Sequence, sql: &'static str) {
 #[allow(clippy::disallowed_methods)]
 pub(super) fn go_start(dir: &Path, incarnation: &str, sql: &str) {
     let db = Connection::open(dir.join(DB_FILE_NAME)).unwrap();
+    // As the Go host opens it.
+    db.execute_batch("PRAGMA journal_mode=DELETE").unwrap();
     db.execute("UPDATE exec_host SET incarnation_id = ?1, lock_generation = lock_generation + 1", [incarnation]).unwrap();
     db.execute_batch(sql).unwrap();
 }

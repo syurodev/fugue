@@ -9,7 +9,7 @@ use crate::migrate::{built_in, run};
 use crate::{db, DirLock, DB_FILE_NAME};
 
 #[test]
-fn the_database_and_its_journal_are_private_and_there_is_no_wal() {
+fn the_database_and_what_lies_beside_it_are_private() {
     let dir = TempDir::new();
     let lock = DirLock::acquire(dir.path()).unwrap();
     let mut conn = db::open(lock.dir(), |_| Ok(())).unwrap();
@@ -18,11 +18,31 @@ fn the_database_and_its_journal_are_private_and_there_is_no_wal() {
 
     let tx = conn.transaction().unwrap();
     tx.execute("INSERT INTO vault_meta (id, data) VALUES ('k', x'00')", []).unwrap();
-    assert_eq!(mode(&dir.join("fugue.db-journal")), 0o600);
     tx.commit().unwrap();
-    for suffix in ["-wal", "-shm", "-journal"] {
-        assert!(!dir.join(&format!("{DB_FILE_NAME}{suffix}")).exists(), "{suffix}");
+    for side in ["-wal", "-shm"] {
+        assert_eq!(mode(&dir.join(&format!("{DB_FILE_NAME}{side}"))), 0o600, "{side}");
     }
+    drop(conn);
+    for side in ["-wal", "-shm", "-journal"] {
+        assert!(!dir.join(&format!("{DB_FILE_NAME}{side}")).exists(), "{side}");
+    }
+}
+
+/// What a host that died left beside the database is made private before SQLite takes it up.
+#[test]
+fn a_log_left_readable_by_others_is_restricted() {
+    let dir = TempDir::new();
+    let names = ["fugue.db-wal", "fugue.db-shm"];
+    for name in names {
+        fs::write(dir.join(name), b"").unwrap();
+        fs::set_permissions(dir.join(name), fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    let lock = DirLock::acquire(dir.path()).unwrap();
+    db::open(lock.dir(), |_| {
+        assert_eq!(names.map(|name| mode(&dir.join(name))), [0o600, 0o600]);
+        Ok(())
+    })
+    .unwrap();
 }
 
 #[test]
@@ -37,7 +57,7 @@ fn a_database_left_readable_by_others_is_restricted() {
 
 #[test]
 fn a_symlinked_database_or_journal_is_refused_and_its_target_left_alone() {
-    for name in [DB_FILE_NAME, "fugue.db-journal", "fugue.db-wal"] {
+    for name in [DB_FILE_NAME, "fugue.db-journal", "fugue.db-wal", "fugue.db-shm"] {
         let dir = TempDir::new();
         let outside = TempDir::new();
         let target = outside.join("target");
@@ -67,7 +87,8 @@ fn any_other_durability_setting_fails_closed() {
     let dir = TempDir::new();
     let lock = DirLock::acquire(dir.path()).unwrap();
     for (pragma, back) in [
-        ("PRAGMA journal_mode=MEMORY", "PRAGMA journal_mode=DELETE"),
+        ("PRAGMA journal_mode=MEMORY", "PRAGMA journal_mode=WAL"),
+        ("PRAGMA journal_mode=TRUNCATE", "PRAGMA journal_mode=DELETE"),
         ("PRAGMA synchronous=NORMAL", "PRAGMA synchronous=FULL"),
         ("PRAGMA foreign_keys=OFF", "PRAGMA foreign_keys=ON"),
         ("PRAGMA busy_timeout=1", "PRAGMA busy_timeout=5000"),
@@ -95,7 +116,7 @@ fn an_error_of_the_driver_keeps_only_the_result_code() {
 
 #[test]
 fn a_directory_in_the_place_of_a_file_is_refused() {
-    for name in [DB_FILE_NAME, "fugue.db-journal"] {
+    for name in [DB_FILE_NAME, "fugue.db-journal", "fugue.db-wal", "fugue.db-shm"] {
         let dir = TempDir::new();
         let lock = DirLock::acquire(dir.path()).unwrap();
         fs::create_dir(dir.join(name)).unwrap();

@@ -1,5 +1,5 @@
 //! The facts that already wait are stored together (FUG-668). What a commit is, is read from the
-//! database file itself: its change counter goes up by one for each write transaction.
+//! database's log itself: each write transaction ends in one commit frame.
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -14,14 +14,22 @@ use super::faults::run_sql;
 use super::*;
 use crate::services::vendor::start;
 
-/// The write transactions committed so far: SQLite's file change counter.
+/// The write transactions committed since the log last started over: its commit frames.
 fn commits(host: &Host) -> u32 {
     change_counter(&host.data.dir.join("data").join(fugue_storage::DB_FILE_NAME))
 }
 
 fn change_counter(database: &Path) -> u32 {
-    let header = fs::read(database).unwrap();
-    u32::from_be_bytes(header[24..28].try_into().unwrap())
+    let mut log = database.as_os_str().to_owned();
+    log.push("-wal");
+    let log = fs::read(log).unwrap_or_default();
+    if log.len() < 32 {
+        return 0;
+    }
+    let page = u32::from_be_bytes(log[8..12].try_into().unwrap()) as usize;
+    // The frames of the log as it is now carry its salts; the last one of a commit says the size.
+    let frames = log[32..].chunks_exact(24 + page).take_while(|frame| frame[8..16] == log[16..24]);
+    u32::try_from(frames.filter(|frame| frame[4..8] != [0; 4]).count()).unwrap()
 }
 
 pub(super) fn call(session: &str, id: &str, status: &str, revision: u64, input: &str) -> Item {

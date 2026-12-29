@@ -185,6 +185,12 @@ impl Held {
     }
 }
 
+/// Every byte the database of `dir` has on the disk: the file, and what lies beside it.
+pub(crate) fn on_disk(dir: &Path) -> Vec<u8> {
+    let name = fugue_storage::DB_FILE_NAME;
+    ["", "-wal", "-journal"].iter().filter_map(|side| fs::read(dir.join(format!("{name}{side}"))).ok()).flatten().collect()
+}
+
 pub(crate) fn column(conn: &Connection, query: &str) -> Vec<String> {
     let mut statement = conn.prepare(query).unwrap();
     let rows = statement.query_map([], |row| row.get(0)).unwrap();

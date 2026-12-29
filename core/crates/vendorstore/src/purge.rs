@@ -2,6 +2,7 @@
 //! Backups and filesystem snapshots are outside its scope.
 
 use fugue_platform::errcode::Error;
+use fugue_storage::erase_log;
 use fugue_storage::rusqlite::{Connection, TransactionBehavior};
 
 use crate::error::{invalid, sql};
@@ -35,7 +36,9 @@ fn remove(conn: &mut Connection, context: &Context, session: &str, committing: &
     #[cfg(test)]
     context.probe.before_commit()?;
     *committing = true;
-    tx.commit().map_err(&failed)
+    tx.commit().map_err(&failed)?;
+    // The wrapped key is shredded only once the log holds it no longer.
+    erase_log(conn)
 }
 
 impl VendorStore {

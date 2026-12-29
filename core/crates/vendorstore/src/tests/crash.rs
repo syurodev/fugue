@@ -73,6 +73,9 @@ async fn a_kill_before_commit_loses_only_what_was_not_acknowledged() {
     child.wait().unwrap();
     assert!(reached, "the victim ended before the commit");
     assert_eq!(acknowledged, ["a 2", "b 2", "c 2", "d 2"]);
+    // What was acknowledged is still only in the log: no checkpoint ran.
+    let log = dir.path().join(format!("{}-wal", fugue_storage::DB_FILE_NAME));
+    assert!(std::fs::metadata(log).unwrap().len() > 0);
 
     let fixture = fixture(&dir).await;
     for id in ["a", "b", "c", "d"] {

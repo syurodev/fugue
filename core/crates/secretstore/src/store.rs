@@ -10,7 +10,7 @@ use fugue_platform::ids::IdGenerator;
 use fugue_platform::redact::Secret;
 use fugue_secrets::{Kind, KnownValue};
 use fugue_storage::rusqlite::{OptionalExtension, Row};
-use fugue_storage::{db_error, Store};
+use fugue_storage::{db_error, erase_log, Store};
 use fugue_vault::{RecordBinding, State, Vault};
 
 use crate::name::{validate_name, validate_owned_name, validate_public_name, validate_scope, Owner, Scope};
@@ -235,6 +235,8 @@ impl SecretStore {
                     _ => 0,
                 };
                 vault.with_unlocked(&epoch, || tx.commit().map_err(|e| db_error("commit put secret", e)))?;
+                // The value this one overwrote leaves the log too, now or at a later call.
+                let _owed = erase_log(conn);
                 Ok((written, sequence))
             })
             .await
@@ -285,6 +287,8 @@ impl SecretStore {
                     _ => 0,
                 };
                 vault.with_unlocked(&epoch, || tx.commit().map_err(|e| db_error("commit delete secret", e)))?;
+                // What was removed leaves the log too, now or at a later call.
+                let _owed = erase_log(conn);
                 Ok((found, sequence))
             })
             .await
