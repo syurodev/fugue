@@ -61,6 +61,15 @@ async fn no_steer_reaches_the_vendor_without_a_turn_after_a_stop_or_with_a_locke
     host.stop().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn no_steer_reaches_a_closed_session() {
+    let (host, session) = running().await;
+    host.service.close_command("close-1", &session).await.unwrap();
+    assert_eq!(steer(&host, "steer-1", &session, "too late").await.unwrap_err().code, Code::VendorSessionState);
+    assert!(host.vendor.steered().is_empty());
+    host.stop().await;
+}
+
 // One thread: the second steer must be queued before the vault is locked.
 #[tokio::test]
 async fn a_steer_waiting_for_the_actor_asks_the_vault_again() {
