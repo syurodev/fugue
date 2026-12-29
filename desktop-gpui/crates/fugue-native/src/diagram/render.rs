@@ -97,7 +97,7 @@ fn options(fonts: Fonts, system_fonts: bool) -> usvg::Options<'static> {
 }
 
 /// Under this part of its own size a picture that the bounds shrink has no label anybody can read.
-const LEAST_FACTOR: f32 = 0.25;
+pub(super) const LEAST_FACTOR: f32 = 0.25;
 
 /// The factor a picture of this size is drawn at: within what was asked, never more than its own size at the
 /// display's scale, and within the bounds. `None` when the bounds alone would make it unreadable.
@@ -118,10 +118,12 @@ pub(super) fn tree(request: &Request, fonts: Fonts) -> Result<usvg::Tree, Failur
     let parse = |system_fonts| usvg::Tree::from_str(&svg, &options(fonts, system_fonts)).map_err(|_| Failure::Stopped);
     // Scanning the system's fonts costs most of the time there is: only for what the app's own do not have.
     let drawn = parse(false)?;
-    if lacks_a_glyph(drawn.root()) {
-        return parse(true);
+    if !lacks_a_glyph(drawn.root()) {
+        return Ok(drawn);
     }
-    Ok(drawn)
+    // Both would count against the child's memory.
+    drop(drawn);
+    parse(true)
 }
 
 /// From the drawing's pixels to the screen's: blue first, and the colour no longer multiplied by the opacity, which

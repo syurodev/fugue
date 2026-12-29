@@ -57,6 +57,18 @@ fn a_size_over_the_bounds_is_refused_before_anything_is_read_for_it() {
 }
 
 #[test]
+fn a_size_of_its_own_that_no_drawing_has_is_refused() {
+    let most = 4.0 * MAX_SIDE as f32;
+    for (own, kept) in [(most, true), (most + 1.0, false), (f32::MAX, false), (f32::INFINITY, false), (0.0, false), (f32::NAN, false)] {
+        for (own_width, own_height) in [(own, 1.0), (1.0, own)] {
+            let mut bytes = Vec::new();
+            assert!(write_answer(&mut bytes, &Ok(Picture { width: 1, height: 1, own_width, own_height, pixels: vec![0; 4] })).is_ok());
+            assert_eq!(read_answer(&mut Cursor::new(bytes)).is_ok(), kept, "{own_width}x{own_height}");
+        }
+    }
+}
+
+#[test]
 fn a_picture_is_within_what_was_asked_no_larger_than_its_size_and_readable() {
     let asked = |width, height| Request { width, height, ..request("") };
     assert_eq!(factor(1000.0, 100.0, &asked(500, 4096)), Some(0.5));

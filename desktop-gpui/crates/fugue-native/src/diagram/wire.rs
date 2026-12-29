@@ -3,6 +3,8 @@
 
 use std::io::{self, Read, Write};
 
+use super::render::LEAST_FACTOR;
+
 /// The first argument that makes the program draw a diagram and do nothing else.
 pub const CHILD_ARGUMENT: &str = "--draw-diagram";
 /// The longest source: the app sends no more and the child reads no more.
@@ -202,7 +204,9 @@ pub(super) fn read_answer(from: &mut impl Read) -> Result<Picture, Failure> {
             let bytes = pixel_bytes(width, height).ok_or(Failure::TooLarge)?;
             let own_width = f32::from_bits(number(from).map_err(lost)?);
             let own_height = f32::from_bits(number(from).map_err(lost)?);
-            let sized = |side: f32| side.is_finite() && side > 0.0;
+            // The largest side of its own that the bounds still draw (`render::factor`).
+            let most = MAX_SIDE as f32 / LEAST_FACTOR;
+            let sized = |side: f32| side > 0.0 && side <= most;
             if !sized(own_width) || !sized(own_height) {
                 return Err(Failure::Stopped);
             }
