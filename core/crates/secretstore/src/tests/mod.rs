@@ -18,6 +18,7 @@ use fugue_vault::{KeyringStore, Vault};
 
 use crate::{Scope, SecretStore};
 
+mod go_written;
 mod redactor;
 mod services;
 mod store;

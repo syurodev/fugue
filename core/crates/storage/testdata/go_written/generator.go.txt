@@ -1,0 +1,271 @@
+package main
+
+// Run once by hand to make core/crates/storage/testdata/go_written/database.fixture: the
+// database the Go host leaves after writing one of everything it stores. Every
+// value is made up; the keyring is the cheap one of the tests ("master-pw").
+//
+// Ran on the Go code of commit 0bdbc5a3. To run it again, copy it into cmd/fugue of
+// that tree as zz_go_fixture_test.go, let the scripted claude play its lines by
+// adding, before the switch of contractVendorLine,
+//
+//	if playFixtureLine(line) {
+//		return true
+//	}
+//
+// run TestMakeGoWrittenFixture. The database it takes from the data directory is
+// fugue.db; it is written here as database.fixture, because .gitignore
+// ignores *.db. It is not part of the build.
+
+import (
+	"crypto/ed25519"
+	"encoding/json"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/syurodev/fugue/internal/testutil"
+	appstatev1 "github.com/syurodev/fugue/pkg/pb/fugue/appstate/v1"
+	"github.com/syurodev/fugue/pkg/pb/fugue/appstate/v1/appstatev1connect"
+	databasev1 "github.com/syurodev/fugue/pkg/pb/fugue/database/v1"
+	"github.com/syurodev/fugue/pkg/pb/fugue/database/v1/databasev1connect"
+	hostv1 "github.com/syurodev/fugue/pkg/pb/fugue/host/v1"
+	interactionv1 "github.com/syurodev/fugue/pkg/pb/fugue/interaction/v1"
+	"github.com/syurodev/fugue/pkg/pb/fugue/interaction/v1/interactionv1connect"
+	memoryv1 "github.com/syurodev/fugue/pkg/pb/fugue/memory/v1"
+	"github.com/syurodev/fugue/pkg/pb/fugue/memory/v1/memoryv1connect"
+	secretsv1 "github.com/syurodev/fugue/pkg/pb/fugue/secrets/v1"
+	"github.com/syurodev/fugue/pkg/pb/fugue/secrets/v1/secretsv1connect"
+	sshv1 "github.com/syurodev/fugue/pkg/pb/fugue/ssh/v1"
+	"github.com/syurodev/fugue/pkg/pb/fugue/ssh/v1/sshv1connect"
+	vendorsv1 "github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1"
+)
+
+func TestMakeGoWrittenFixture(t *testing.T) {
+	port := startOneKeyRemote(t)
+	runContractCase(t, probeGoHost, &contractCase{
+		name: "go fixture", seed: seedTurnRepo,
+		run: func(h *contractHost) {
+			conn, vendors := h.vendorClient()
+			h.unlock(conn)
+			fixtureSecrets(h, secretsv1connect.NewSecretServiceClient(conn.hc, probeBaseURL))
+			fixtureSSH(h, sshHost{h: h, hc: conn.hc, client: sshv1connect.NewSshConfigServiceClient(conn.hc, probeBaseURL)}, port)
+			fixtureDatabases(h, databasev1connect.NewDatabaseServiceClient(conn.hc, probeBaseURL))
+			fixtureMemory(h, memoryv1connect.NewMemoryServiceClient(conn.hc, probeBaseURL))
+			windows := appstatev1connect.NewAppStateServiceClient(conn.hc, probeBaseURL)
+			sshCall(h.t, windows.PutWindow, &appstatev1.PutWindowRequest{
+				CommandId: "put-1", WindowId: windowOne, Layout: []byte(`{"schema_version":1}`),
+			})
+
+			started := sshCall(h.t, vendors.StartSession, startOf("start-1", vendorsv1.Vendor_VENDOR_CLAUDE, contractWorkspace))
+			id := started.GetSession().GetSessionId()
+			h.releaseInit(vendors)
+			sshCall(h.t, vendors.Send, &vendorsv1.SendRequest{CommandId: "send-1", SessionId: id, Text: fixtureHistory})
+			h.awaitState(vendors, "ready")
+			fixtureApproval(h, conn, vendors, id)
+			sshCall(h.t, vendors.Send, &vendorsv1.SendRequest{CommandId: "send-3", SessionId: id, Text: contractEdit})
+			h.awaitState(vendors, "ready")
+			sshCall(h.t, vendors.CloseSession, &vendorsv1.CloseSessionRequest{CommandId: "close-1", SessionId: id})
+			h.awaitState(vendors, "closed")
+		},
+		stored: func(t *testing.T, dataDir string) any {
+			t.Helper()
+			for _, name := range []string{"fugue.db-wal", "fugue.db-journal"} {
+				if info, err := os.Stat(filepath.Join(dataDir, name)); err == nil && info.Size() > 0 {
+					t.Fatalf("%s holds rows the database file does not", name)
+				}
+			}
+			out := filepath.Join("..", "..", "core", "crates", "storage", "testdata", "go_written")
+			if err := os.MkdirAll(out, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(out, "database.fixture"), readScratchFile(t, dataDir, "fugue.db"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return nil
+		},
+	})
+}
+
+func fixtureSecrets(h *contractHost, client secretsv1connect.SecretServiceClient) {
+	global := secretsv1.SecretScopeKind_SECRET_SCOPE_KIND_GLOBAL
+	put := func(command, name, value string, scope secretsv1.SecretScopeKind, workspace string) string {
+		res := sshCall(h.t, client.PutSecret, &secretsv1.PutSecretRequest{
+			CommandId: command, ScopeKind: scope, ScopeId: workspace, Name: name,
+			Description: "made on go <&>", Value: []byte(value),
+		})
+		return res.GetSecret().GetSecretId()
+	}
+	put("s1", "go-global", "go-global-value-1", global, "")
+	put("s2", "go-global", "go-global-value-2", global, "")
+	put("s3", "go-workspace", "go-workspace-value", secretsv1.SecretScopeKind_SECRET_SCOPE_KIND_WORKSPACE, contractWorkspace)
+	gone := put("s4", "go-gone", "go-gone-value", global, "")
+	sshCall(h.t, client.DeleteSecret, &secretsv1.DeleteSecretRequest{CommandId: "s5", SecretId: gone})
+}
+
+func fixtureSSH(h *contractHost, host sshHost, port uint32) {
+	save := func(req *sshv1.SaveRequest) string {
+		return sshCall(h.t, host.client.Save, req).GetConfig().GetId()
+	}
+	bastion := sshDraft(func(c *sshv1.SshConfig) {
+		c.Name, c.Host, c.Port, c.User = "bastion", "127.0.0.1", port, sshRemoteUser
+		c.SaveMode = sshv1.SshSaveMode_SSH_SAVE_MODE_FOREVER
+	})
+	bastion.Secret = []byte(sshRemoteLogin)
+	id := save(bastion)
+	target := sshDraft(func(c *sshv1.SshConfig) {
+		c.Name, c.ProxyJumpId = "target", id
+		c.Auth, c.KeyPath = sshv1.SshAuth_SSH_AUTH_KEY_FILE, "~/.ssh/id"
+		c.Host, c.Port = "::1", 2222
+		c.SaveMode = sshv1.SshSaveMode_SSH_SAVE_MODE_FOREVER
+	})
+	target.Secret = []byte("go-key-passphrase")
+	save(target)
+	save(sshDraft(func(c *sshv1.SshConfig) {
+		c.Name = "private"
+		c.ScopeKind, c.WorkspaceId = sshv1.SshScopeKind_SSH_SCOPE_KIND_WORKSPACE, contractWorkspace
+		c.Auth = sshv1.SshAuth_SSH_AUTH_AGENT
+	}))
+	tested := sshTest(h.t, host, id)
+	sshCall(h.t, host.client.TrustHostKey, &sshv1.TrustHostKeyRequest{
+		Id: id, Fingerprint: tested[len(tested)-1].GetResult().GetFailed().GetFingerprint(),
+	})
+}
+
+func fixtureDatabases(h *contractHost, client databasev1connect.DatabaseServiceClient) {
+	saved := savePassword(h.t, client, databaseDraft("go-password"), "go-db-password-1")
+	savePassword(h.t, client, saved, "go-db-password-2")
+	scoped := databaseDraft("go-scoped")
+	scoped.ScopeKind, scoped.WorkspaceId = databasev1.DbScopeKind_DB_SCOPE_KIND_WORKSPACE, contractWorkspace
+	savePassword(h.t, client, scoped, "go-db-password-3")
+	full := databaseDraft("go-full")
+	full.Engine, full.Port, full.Database = databasev1.DbEngine_DB_ENGINE_MYSQL, 6543, "orders"
+	full.Ssl = &databasev1.DbSsl{
+		Mode: databasev1.DbSslMode_DB_SSL_MODE_VERIFY_FULL, CaPath: "/etc/go-fixture/ca.pem",
+		CertPath: "/etc/go-fixture/client.pem", KeyPath: "/etc/go-fixture/client.key",
+	}
+	warn := false
+	full.EnvLabel, full.Color, full.Comment, full.WarnBeforeProdWrites = "prod", "#aa3355", "made on go <&>", &warn
+	full.SchemaFilter, full.SensitiveColumns = []string{"public", "audit"}, []string{"users.email"}
+	sshCall(h.t, client.SaveConnection, &databasev1.SaveConnectionRequest{
+		Connection: full, Password: []byte("go-db-password-4"), KeyPassword: []byte("go-db-key-password"),
+	})
+	never := databaseDraft("go-never")
+	never.SaveMode = databasev1.DbSaveMode_DB_SAVE_MODE_NEVER
+	sshCall(h.t, client.SaveConnection, &databasev1.SaveConnectionRequest{Connection: never})
+}
+
+func fixtureMemory(h *contractHost, client memoryv1connect.MemoryServiceClient) {
+	sshCall(h.t, client.WriteEntry, &memoryv1.WriteEntryRequest{
+		WorkspaceId: memoryWorkspace, Op: memoryv1.WriteEntryOp_WRITE_ENTRY_OP_ADD,
+		Kind: memoryv1.MemoryKind_MEMORY_KIND_HOWTO, Label: "run the tests",
+		Summary: "Run the task target of the tests before every push.", Body: "First the tests.\nThen the lint.\n",
+		Keywords: []string{"checks", "kiểm thử"},
+	})
+}
+
+const (
+	// The words of the prompt that has the scripted claude play one of everything.
+	fixtureHistory = "go written history of a session"
+	fixtureTitle   = "Go written title"
+)
+
+// playFixtureLine is the part of the scripted claude only this generator has.
+func playFixtureLine(line string) bool {
+	const session = `"session_id":"3f2504e0-4f89-41d3-9a0c-0305e82c3301"`
+	if isControlRequestLine(line) {
+		if !strings.Contains(line, `"subtype":"generate_session_title"`) {
+			return false
+		}
+		var asked struct {
+			RequestID string `json:"request_id"`
+		}
+		if json.Unmarshal([]byte(line), &asked) != nil {
+			os.Exit(exitFailure)
+		}
+		emitFailureUXLine(`{"type":"control_response","response":{"subtype":"success","request_id":"` + asked.RequestID +
+			`","response":{"title":"` + fixtureTitle + `"}}}`)
+		return true
+	}
+	if !strings.Contains(line, fixtureHistory) {
+		return false
+	}
+	say := func(block string) {
+		emitFailureUXLine(`{"type":"assistant","message":{"id":"msg-history","type":"message","role":"assistant",` +
+			`"model":"fake-model","content":[` + block + `]},` + session + `}`)
+	}
+	use := func(id, tool, input, result string) {
+		say(`{"type":"tool_use","id":"` + id + `","name":"` + tool + `","input":` + input + `}`)
+		emitFailureUXLine(`{"type":"user","message":{"role":"user","content":[{"type":"tool_result",` +
+			`"tool_use_id":"` + id + `","content":"` + result + `","is_error":false}]},` + session + `}`)
+	}
+	say(`{"type":"thinking","thinking":"weigh both ways"}`)
+	say(`{"type":"text","text":"Looking at the files."}`)
+	use("toolu_bash", "Bash", `{"command":"ls -la","description":"list the files"}`, "total 0")
+	use("toolu_edit", "Edit", `{"file_path":"notes.txt","old_string":"one","new_string":"uno"}`, "updated")
+	use("toolu_plan", "TodoWrite", `{"todos":[{"content":"read the code","status":"completed","activeForm":"reading"},`+
+		`{"content":"change it","status":"in_progress","activeForm":"changing"}]}`, "ok")
+	use("toolu_agent", "Agent", `{"subagent_type":"Explore","description":"look around","prompt":"find the callers"}`, "two callers")
+	emitFailureUXLine(`{"type":"system","subtype":"informational","level":"warning","content":"the disk is nearly full",` + session + `}`)
+	emitFailureUXLine(`{"type":"result","subtype":"success","is_error":false,"result":"done","stop_reason":"end_turn",` +
+		`"num_turns":1,` + session + `}`)
+	return true
+}
+
+// fixtureApproval has the vendor ask to run a command and allows it.
+func fixtureApproval(h *contractHost, conn *contractConn, vendors vendorServiceClient, session string) {
+	cards := interactionv1connect.NewInteractionServiceClient(conn.hc, probeBaseURL)
+	sshCall(h.t, vendors.Send, &vendorsv1.SendRequest{CommandId: "send-2", SessionId: session, Text: contractAsk + "cli-fixture"})
+	var request string
+	testutil.Poll(h.t, "the vendor to ask", func() bool {
+		h.bounded()
+		listed := sshCall(h.t, cards.ListPending, &interactionv1.ListPendingRequest{})
+		if len(listed.GetRequests()) != 1 {
+			return false
+		}
+		request = listed.GetRequests()[0].GetRequestId()
+		return true
+	})
+	status := sshCall(h.t, conn.host.HostStatus, &hostv1.HostStatusRequest{})
+	sshCall(h.t, cards.Answer, answerTo("answer-1", status.GetIncarnationId(), request, "answered", "allow"))
+	h.awaitState(vendors, "ready")
+}
+
+// startOneKeyRemote is a server with one fixed ed25519 key, the seed of zeroes, so that the
+// fingerprint the database keeps can be made again.
+func startOneKeyRemote(t *testing.T) uint32 {
+	t.Helper()
+	signer, err := ssh.NewSignerFromKey(ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := &ssh.ServerConfig{NoClientAuth: true}
+	config.AddHostKey(signer)
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var serving sync.WaitGroup
+	t.Cleanup(func() {
+		sshFake(t, listener.Close())
+		serving.Wait()
+	})
+	serving.Go(func() {
+		for {
+			conn, stopped := listener.Accept()
+			if stopped != nil {
+				return
+			}
+			serving.Go(func() { serveSSHRemote(t, conn, config) })
+		}
+	})
+	address, ok := listener.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatal("no port")
+	}
+	return uint32(address.Port)
+}

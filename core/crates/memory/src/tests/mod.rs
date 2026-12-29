@@ -21,6 +21,7 @@ mod carried;
 mod files;
 mod formats;
 mod framing;
+mod go_written;
 mod guards;
 mod import;
 mod limits;
