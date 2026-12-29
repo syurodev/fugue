@@ -67,6 +67,19 @@ async fn a_listing_is_refused_for_an_unknown_account_and_while_locked() {
     host.stop().await;
 }
 
+/// An account the user configured but did not accept is listed by nobody.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_models_of_an_account_that_was_not_accepted_are_not_listed() {
+    let host = configured().await;
+    host.vendor.configured.lock().unwrap().0 = false;
+    for refresh in [false, true] {
+        let refused = host.service.vendor_models(EXTRA, refresh).await.unwrap_err();
+        assert_eq!((refused.code, refused.message()), (Code::NotFound, "the vendor account is not registered"));
+    }
+    assert!(host.vendor.listed_homes.lock().unwrap().is_empty());
+    host.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_vault_locked_while_the_vendor_lists_names_no_model() {
     let host = configured().await;
