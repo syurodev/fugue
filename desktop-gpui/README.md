@@ -309,7 +309,7 @@ The app starts and watches its own host, as the Electron app does (`desktop/src/
   `fugue-mcp-bridge` beside it (`task run:gpui` and `task run:rust` are aliases). The binary and its directories must pass the same checks as the Electron
   app: real files, owned by you or root, not writable by others (a group-write bit counts only on your own private group).
 - `fugue-hostd serve --app-idle-grace` is run with no shell, its own process group, stdout and stderr in a new 0600
-  `logs/host-<n>.log` (five are kept), and an allowlisted environment (`HOME`, `PATH`, `XDG_RUNTIME_DIR`,
+  `logs/host-<n>.log` (five are kept; the Rust host starts the next one before one reaches 20 MiB), and an allowlisted environment (`HOME`, `PATH`, `XDG_RUNTIME_DIR`,
   `XDG_CONFIG_HOME`, `TMPDIR`, `LANG`, `SYNX_FUGUE_LOG_LEVEL`, and `SYNX_FUGUE_DATA_DIR`). The login shell is asked once for PATH
   (3 s, 1 MiB) and the answer is merged with the inherited PATH and well-known directories so the host finds `claude`,
   `codex`, `agy` and `gh`. PATH is never logged.
