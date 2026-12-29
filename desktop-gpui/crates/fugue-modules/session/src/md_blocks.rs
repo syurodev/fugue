@@ -142,7 +142,7 @@ impl RenderOnce for MdBlocks {
                 {
                     let header = code_copy::header(&self.copy, format!("{ix}:0"), language, code.clone(), cx);
                     let shown = links::markdown(id.clone(), source, self.spec.clone(), self.copy.clone(), ix)
-                        .style(code_copy::bare_block_style())
+                        .style(code_copy::headed_block_style())
                         .code_block_actions(|_, _, _| div());
                     let shown = h_scroll(id.clone(), div().w_full().whitespace_nowrap().child(shown)).into_any_element();
                     let block = SharedString::from(format!("diagram:{}:{ix}", self.copy.owner));
