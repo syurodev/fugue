@@ -16,6 +16,7 @@ use std::collections::{HashMap, HashSet};
 use crate::attach_model::Tray;
 pub use crate::composer_effect::{Effect, Handoff, Op};
 pub(crate) use crate::composer_effect::{Inflight, Retry};
+use crate::composer_stop::Delivery;
 use fugue_hostlink::{Choice, ComposerCommand, Draft, Enter, QueuedPrompt, RpcFailure, SessionComposer, SessionInfo};
 
 /// What the composer works on.
@@ -71,8 +72,8 @@ pub struct ComposerState {
     pub(crate) stops: HashSet<String>,
     /// Those of `stops` pressed while a Send was on its way and no turn ran yet.
     pub(crate) early_stops: HashSet<String>,
-    /// Sessions whose Send went unanswered and may still reach the vendor, with the id it left under.
-    pub(crate) lingering: HashMap<String, String>,
+    /// The last Send of each session that may still be on its way to the vendor (`composer_stop.rs`).
+    pub(crate) deliveries: HashMap<String, Delivery>,
     pub(crate) error: Option<(String, String)>,
     /// The failure of the stopped banner's Resume or Close, with its session: shown in the banner, not above the input.
     pub(crate) banner_error: Option<(String, String, Option<String>)>,
@@ -301,7 +302,7 @@ impl ComposerState {
             Ok(host) => {
                 // The turn runs, so the unanswered Send arrived: from here the state says when Stop is offered.
                 if is_working(&host.session.state) {
-                    self.lingering.remove(session_id);
+                    self.seen_running(session_id);
                 }
                 self.host = Some(host);
                 self.read_failed = false;

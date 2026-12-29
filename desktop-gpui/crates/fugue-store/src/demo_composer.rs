@@ -237,6 +237,13 @@ impl DemoComposer {
                 self.queue.retain(|(id, _)| !prompt_id.is_empty() && id.to_string() != prompt_id);
                 Self::written(Write::CancelPrompts, session_id)
             }
+            // The held Send ends as one the host held back: the text stays.
+            ComposerCommand::Interrupt { session_id, .. } if self.doing == Doing::Sending => {
+                let held = Err(RpcFailure { code: "canceled".into() });
+                let mut updates = vec![ComposerUpdate::Written { op: Write::Send, session_id: session_id.clone(), result: held }];
+                updates.extend(Self::written(Write::Interrupt, session_id));
+                updates
+            }
             ComposerCommand::Interrupt { session_id, .. } => {
                 self.doing = Doing::Idle;
                 self.queue.clear();
@@ -307,5 +314,25 @@ impl ComposerStore {
         if demo == Demo::Pending {
             self.resume(cx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stop_ends_the_held_send_with_a_failure() {
+        let mut demo = DemoComposer { doing: Doing::Sending, ..DemoComposer::from_env() };
+        let send = ComposerCommand::Send { command_id: "c1".into(), session_id: "s1".into(), text: "hi".into(), files: Vec::new() };
+        assert!(demo.answer(send).is_empty());
+        let updates = demo.answer(ComposerCommand::Interrupt { command_id: "c2".into(), session_id: "s1".into() });
+        assert!(matches!(
+            updates.as_slice(),
+            [
+                ComposerUpdate::Written { op: Write::Send, result: Err(_), .. },
+                ComposerUpdate::Written { op: Write::Interrupt, result: Ok(()), .. }
+            ]
+        ));
     }
 }

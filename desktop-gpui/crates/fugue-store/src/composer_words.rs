@@ -31,7 +31,8 @@ pub fn failure_text(code: &str) -> &'static str {
         }
         // A Stop or a vault lock held the message back.
         "canceled" => "The message was stopped before it reached Claude. Your text is kept.",
-        STOP_TOO_EARLY => "Nothing was stopped: your message is still on its way. Press Stop again.",
+        STOP_TOO_EARLY => "Nothing was stopped: the host could not take Stop yet. Press Stop again.",
+        STOP_CANCELED => "Stop was not carried out. Press it again if Claude is still working.",
         "vendor.turn_not_active" => "No turn is running in this session any more. Send the message as a new turn.",
         "vendor.unsupported" => "This vendor does not support that action. Wait for the turn to end, then send again.",
         "vendor.command_unavailable" => "That action is not available for this session right now.",
@@ -78,6 +79,9 @@ impl ComposerState {
 
 /// Not a host code: a Stop pressed during a Send that the host could not take yet.
 pub(crate) const STOP_TOO_EARLY: &str = "stop.too_early";
+
+/// Not a host code: `canceled` as the answer to a Stop.
+pub(crate) const STOP_CANCELED: &str = "stop.canceled";
 
 /// Not a host code: `deadline_exceeded` of a call that carries no message.
 pub(crate) const STILL_APPLYING: &str = "deadline_exceeded.apply";
