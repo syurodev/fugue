@@ -69,6 +69,8 @@ pub struct ComposerState {
     pub(crate) inflight: HashMap<String, Inflight>,
     /// Sessions with a Stop in flight. It is kept apart from the writes: a send that takes long must not hold it.
     pub(crate) stops: HashSet<String>,
+    /// Those of `stops` pressed while a Send was on its way and no turn ran yet.
+    pub(crate) early_stops: HashSet<String>,
     pub(crate) error: Option<(String, String)>,
     /// The failure of the stopped banner's Resume or Close, with its session: shown in the banner, not above the input.
     pub(crate) banner_error: Option<(String, String, Option<String>)>,
@@ -196,7 +198,7 @@ impl ComposerState {
         self.info().is_some_and(|i| is_working(&i.state) && i.activity == "queued")
     }
 
-    /// A turn runs: Stop is offered.
+    /// A turn runs.
     pub fn working(&self) -> bool {
         self.info().is_some_and(|i| is_working(&i.state))
     }

@@ -22,7 +22,10 @@ impl ComposerState {
         self.banner_error = None;
         self.pending_line = None;
         self.note = None;
-        self.inflight.insert(key, Inflight { op, text: text.to_owned(), files, call: None, resends: 0, held_back: false });
+        self.inflight.insert(
+            key,
+            Inflight { op, text: text.to_owned(), files, call: None, resends: 0, held_back: false, sent_as: String::new(), slow: false },
+        );
         Some(())
     }
 
@@ -361,6 +364,7 @@ impl ComposerState {
             restore = self.give_back(&key, text).or(restore);
         }
         self.stops.clear();
+        self.early_stops.clear();
         self.resuming.clear();
         self.pending_line = None;
         self.pending = 0;

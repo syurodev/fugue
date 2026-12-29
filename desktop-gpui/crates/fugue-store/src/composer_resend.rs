@@ -155,7 +155,8 @@ impl ComposerState {
         }
         let command = call.command()?;
         self.error = None;
-        let write = Inflight { op, text: typed.to_owned(), files, call: Some(call), resends: 1, held_back };
+        let write =
+            Inflight { op, text: typed.to_owned(), files, call: Some(call), resends: 1, held_back, sent_as: String::new(), slow: false };
         self.inflight.insert(session_id.to_owned(), write);
         Some(command)
     }
@@ -165,6 +166,7 @@ impl ComposerStore {
     /// Sends a command as it is. One that cannot leave the app (the link thread is gone) is answered with a lost
     /// connection, so no button stays disabled waiting for an answer.
     pub(crate) fn post(&mut self, command: ComposerCommand, cx: &mut Context<Self>) {
+        self.arm_stop(&command, cx);
         let Some(host) = self.host.clone() else {
             self.demo_answer(command, cx);
             return;

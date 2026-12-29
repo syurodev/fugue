@@ -104,8 +104,8 @@ impl Composer {
         let st = self.store.read(cx).state();
         // Files alone are something to send.
         let has_content = !text.trim().is_empty() || !st.attached().is_empty() || !st.pastes().is_empty();
-        let (stopping, working, can_send) = (st.stopping(), st.working(), st.can_submit(text));
-        let buttons = composer_buttons(working, has_content, st.action());
+        let (stopping, stoppable, can_send) = (st.stopping(), st.stoppable(), st.can_submit(text));
+        let buttons = composer_buttons(stoppable, has_content, st.action());
         let tip = Self::primary_tip(st, buttons.primary, can_send, has_content);
         let stop_u = self.motion.stop.value(if buttons.stop_beside { 1.0 } else { 0.0 }, window, cx);
         let second = (stop_u > 0.0).then(|| {

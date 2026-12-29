@@ -1,0 +1,165 @@
+//! Stop while a Send is on its way (FUG-696): when it is offered, what each answer leaves behind, and the sentences.
+
+use std::time::Duration;
+
+use fugue_hostlink::{ComposerCommand, SessionComposer};
+use gpui::{AppContext as _, Entity, TestAppContext};
+
+use crate::composer::ComposerStore;
+use crate::composer_model::{ComposerState, Op};
+use crate::composer_stop::STOP_AFTER;
+use crate::composer_tests::{failure, host_in, open, open_draft, open_with};
+use crate::composer_words::{failure_text, STOP_TOO_EARLY};
+
+/// A Send of `s1` that has been on its way long enough.
+fn sending() -> ComposerState {
+    let mut c = open("ready", "");
+    assert!(c.submit("hello", "send-1").is_some());
+    assert!(c.sent_as("s1", "send-1"));
+    c.send_is_slow("s1", "send-1");
+    c
+}
+
+#[test]
+fn stop_is_offered_for_a_slow_send_and_sends_one_interrupt() {
+    let mut c = sending();
+    assert!(c.stoppable() && !c.working());
+    assert!(!open("ready", "").stoppable(), "another window sent nothing");
+    assert!(matches!(c.interrupt("stop-1"), Some(ComposerCommand::Interrupt { session_id, .. }) if session_id == "s1"));
+    assert!(c.stopping());
+    assert!(c.interrupt("stop-2").is_none(), "one at a time");
+    c.on_written(Op::Interrupt, "s1", Ok(()));
+    assert!(!c.stopping() && c.error().is_none());
+    // The host held the message back: the text stays and the sentence says why.
+    c.on_written(Op::Send, "s1", Err(failure("canceled")));
+    assert!(!c.stoppable());
+    assert_eq!(c.error(), Some("canceled"));
+    assert!(failure_text("canceled").contains("stopped before it reached Claude"));
+}
+
+#[test]
+fn a_send_not_yet_slow_offers_nothing() {
+    let mut c = open("ready", "");
+    c.submit("hello", "send-1");
+    assert!(c.sent_as("s1", "send-1"));
+    assert!(!c.stoppable() && c.interrupt("stop-1").is_none());
+    // The wait of an earlier Send does not count for this one.
+    c.send_is_slow("s1", "send-0");
+    assert!(!c.stoppable());
+}
+
+#[test]
+fn a_send_that_ends_takes_its_stop_away() {
+    for result in [Ok(()), Err(failure("vendor.session_state"))] {
+        let mut c = sending();
+        c.on_written(Op::Send, "s1", result);
+        assert!(!c.stoppable() && c.interrupt("stop-1").is_none());
+    }
+}
+
+#[test]
+fn a_stop_the_host_could_not_take_says_so_and_never_covers_how_the_send_went() {
+    let mut c = sending();
+    c.interrupt("stop-1");
+    c.on_written(Op::Interrupt, "s1", Err(failure("vendor.turn_not_active")));
+    assert_eq!(c.error(), Some(STOP_TOO_EARLY));
+    assert!(c.stoppable(), "it can be pressed again");
+    c.on_written(Op::Send, "s1", Ok(()));
+    assert_eq!(c.error(), None);
+
+    // The Send fails while the Stop is on its way: its failure stays.
+    for send in ["vendor.delivery_unknown", "canceled"] {
+        let mut c = sending();
+        c.interrupt("stop-1");
+        c.on_written(Op::Send, "s1", Err(failure(send)));
+        c.on_written(Op::Interrupt, "s1", Err(failure("vendor.turn_not_active")));
+        assert_eq!(c.error(), Some(send));
+        assert!(!c.stopping());
+    }
+}
+
+#[test]
+fn a_repeat_of_a_slow_send_keeps_stop_offered() {
+    let mut c = open("ready", "");
+    let command = c.submit("hello", "send-1").unwrap();
+    c.remember(&command);
+    c.sent_as("s1", "send-1");
+    c.send_is_slow("s1", "send-1");
+    // The host answers that it still works: the same call goes out again under the same id.
+    let effect = c.on_written(Op::Send, "s1", Err(failure("deadline_exceeded")));
+    assert!(effect.resend.is_some());
+    assert!(c.sent_as("s1", "send-1") && c.stoppable());
+}
+
+#[test]
+fn a_draft_and_a_send_that_resumes_offer_no_stop() {
+    let mut draft = open_draft(false);
+    assert!(draft.submit("hello", "start-1").is_some());
+    assert!(!draft.sent_as("draft:w1", "start-1") && !draft.stoppable());
+
+    let mut stopped =
+        open_with(SessionComposer { stopped: true, send_resumes: true, enter: fugue_hostlink::Enter::Send, ..host_in("detached", "") });
+    assert!(stopped.submit("hello", "send-1").is_some());
+    stopped.sent_as("s1", "send-1");
+    stopped.send_is_slow("s1", "send-1");
+    assert!(!stopped.stoppable());
+}
+
+#[test]
+fn a_running_turn_is_stopped_as_before() {
+    let mut c = open("running", "");
+    assert!(c.stoppable());
+    assert!(c.interrupt("stop-1").is_some());
+    c.on_written(Op::Interrupt, "s1", Err(failure("vendor.turn_not_active")));
+    assert_eq!(c.error(), Some("vendor.turn_not_active"), "no Send was on its way");
+}
+
+#[test]
+fn a_reconnect_forgets_a_stop_pressed_early() {
+    let mut c = sending();
+    c.interrupt("stop-1");
+    c.reconnected();
+    assert!(!c.stopping() && !c.stoppable());
+    assert!(c.early_stops.is_empty());
+}
+
+#[test]
+fn an_unknown_delivery_is_worded_for_a_silent_claude_and_a_restarted_host() {
+    let text = failure_text("vendor.delivery_unknown");
+    assert!(text.starts_with("It is not known whether Claude got your message."), "{text}");
+    assert!(!text.contains("did not answer") && !text.contains("was stopped"));
+}
+
+fn store(cx: &mut TestAppContext) -> (Entity<ComposerStore>, ComposerCommand) {
+    let store = cx.new(|_| {
+        let mut store = ComposerStore::new(None);
+        store.state = open("ready", "");
+        store
+    });
+    let command = store.update(cx, |s, _| s.state.submit("hello", "send-1")).unwrap();
+    (store, command)
+}
+
+#[gpui::test]
+fn the_button_waits_before_it_shows(cx: &mut TestAppContext) {
+    let (store, command) = store(cx);
+    store.update(cx, |s, cx| s.arm_stop(&command, cx));
+    cx.run_until_parked();
+    cx.executor().advance_clock(STOP_AFTER - Duration::from_millis(1));
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| assert!(!s.state.stoppable()));
+    cx.executor().advance_clock(Duration::from_millis(2));
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| assert!(s.state.stoppable()));
+}
+
+#[gpui::test]
+fn a_quick_send_shows_no_button(cx: &mut TestAppContext) {
+    let (store, command) = store(cx);
+    store.update(cx, |s, cx| s.arm_stop(&command, cx));
+    cx.run_until_parked();
+    store.update(cx, |s, _| s.state.on_written(Op::Send, "s1", Ok(())));
+    cx.executor().advance_clock(STOP_AFTER * 2);
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| assert!(!s.state.stoppable()));
+}

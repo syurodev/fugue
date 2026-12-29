@@ -1,17 +1,57 @@
 //! The Stop button. It is tracked apart from the text writes of `composer_write.rs`: a send or steer the host is slow
 //! with, or repeats, must not take Stop away.
+//!
+//! It is offered while a turn runs, and also while a Send of the session is on its way (FUG-696): the host says
+//! `running` only once the vendor has the message, and takes a Stop before that. A Send answered within [`STOP_AFTER`]
+//! shows no button. Only the composer that sent knows of its Send, so another window offers Stop when the turn runs. A
+//! start has no session to name yet, and a Send that resumes a stopped session has none the host could stop.
+
+use std::time::Duration;
 
 use fugue_hostlink::{ComposerCommand, RpcFailure};
+use gpui::Context;
 
+use crate::composer::ComposerStore;
 use crate::composer_model::{ComposerState, Effect, Op, Target};
-use crate::composer_words::without_message;
+use crate::composer_words::{without_message, STOP_TOO_EARLY};
+
+/// How long a Send is on its way before Stop is offered for it, so that a quick one does not flash the button.
+pub(crate) const STOP_AFTER: Duration = Duration::from_millis(400);
 
 impl ComposerState {
-    /// The Stop button. `None` when no turn runs or a Stop is on its way.
+    /// Stop is offered: a turn runs, or a Send has been on its way for a while.
+    pub fn stoppable(&self) -> bool {
+        self.working() || self.sending_slowly()
+    }
+
+    fn sending_slowly(&self) -> bool {
+        let Target::Session(id) = &self.target else { return false };
+        // Only a live session: a stopped one the Send resumes takes no Stop yet.
+        self.info().is_some_and(|info| info.state == "ready") && self.inflight.get(id).is_some_and(|w| w.op == Op::Send && w.slow)
+    }
+
+    /// Notes the id the Send of `session` left under; `false` when none is in flight. A repeat keeps what is known.
+    pub(crate) fn sent_as(&mut self, session: &str, command_id: &str) -> bool {
+        let Some(write) = self.inflight.get_mut(session).filter(|w| w.op == Op::Send) else { return false };
+        command_id.clone_into(&mut write.sent_as);
+        true
+    }
+
+    /// [`STOP_AFTER`] passed since that call left. A later Send of the session is not the one.
+    pub(crate) fn send_is_slow(&mut self, session: &str, command_id: &str) {
+        if let Some(write) = self.inflight.get_mut(session).filter(|w| w.sent_as == command_id) {
+            write.slow = true;
+        }
+    }
+
+    /// The Stop button and Escape. `None` when there is nothing to stop or a Stop is on its way.
     pub fn interrupt(&mut self, fresh: &str) -> Option<ComposerCommand> {
         let Target::Session(id) = self.target.clone() else { return None };
-        if !self.working() || !self.stops.insert(id.clone()) {
+        if !self.stoppable() || !self.stops.insert(id.clone()) {
             return None;
+        }
+        if !self.working() {
+            self.early_stops.insert(id.clone());
         }
         self.error = None;
         self.note = None;
@@ -25,6 +65,7 @@ impl ComposerState {
 
     pub(crate) fn on_stopped(&mut self, session_id: &str, result: Result<(), RpcFailure>) -> Effect {
         let mut effect = Effect::default();
+        let early = self.early_stops.remove(session_id);
         if !self.stops.remove(session_id) {
             return effect;
         }
@@ -32,11 +73,39 @@ impl ComposerState {
             // What changed is read at once; the topic's signal would come anyway, a moment later.
             Ok(()) if self.target == Target::Session(session_id.to_owned()) => effect.commands = self.signal(),
             Ok(()) => {}
+            // Pressed during a Send, and the host had no turn and no message of it in hand yet. A Send that has
+            // ended meanwhile says for itself how it went.
+            Err(failure) if early && failure.code == "vendor.turn_not_active" => {
+                if self.inflight.get(session_id).is_some_and(|w| w.op == Op::Send) {
+                    self.said = None;
+                    self.error = Some((session_id.to_owned(), STOP_TOO_EARLY.to_owned()));
+                }
+            }
             Err(failure) => {
                 self.said = None;
                 self.error = Some((session_id.to_owned(), without_message(&failure.code).to_owned()));
             }
         }
         effect
+    }
+}
+
+impl ComposerStore {
+    /// Waits [`STOP_AFTER`] on a Send that leaves, then offers Stop if it is still on its way.
+    pub(crate) fn arm_stop(&mut self, command: &ComposerCommand, cx: &mut Context<Self>) {
+        let ComposerCommand::Send { command_id, session_id, .. } = command else { return };
+        if !self.state.sent_as(session_id, command_id) {
+            return;
+        }
+        let (session, sent) = (session_id.clone(), command_id.clone());
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(STOP_AFTER).await;
+            this.update(cx, |store, cx| {
+                store.state.send_is_slow(&session, &sent);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 }

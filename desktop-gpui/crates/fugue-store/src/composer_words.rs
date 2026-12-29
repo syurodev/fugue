@@ -24,9 +24,13 @@ pub fn failure_text(code: &str) -> &'static str {
         "deadline_exceeded" => "The host is still working on this. Send again to check.",
         // Anything but a message: there is nothing to send again.
         STILL_APPLYING => "The host is still working on this. It may still apply.",
+        // Claude did not answer, or the host stopped before it recorded the delivery.
         "vendor.delivery_unknown" => {
-            "The vendor did not answer, so the session was stopped. Your message may have been delivered. Sending again may repeat it."
+            "It is not known whether Claude got your message. Check what the session did before you send it again, or it may be repeated."
         }
+        // A Stop or a vault lock held the message back.
+        "canceled" => "The message was stopped before it reached Claude. Your text is kept.",
+        STOP_TOO_EARLY => "Nothing was stopped: your message is still on its way. Press Stop again.",
         "vendor.turn_not_active" => "No turn is running in this session any more. Send the message as a new turn.",
         "vendor.unsupported" => "This vendor does not support that action. Wait for the turn to end, then send again.",
         "vendor.command_unavailable" => "That action is not available for this session right now.",
@@ -70,6 +74,9 @@ impl ComposerState {
         Some(failure_text(code))
     }
 }
+
+/// Not a host code: a Stop pressed during a Send that the host could not take yet.
+pub(crate) const STOP_TOO_EARLY: &str = "stop.too_early";
 
 /// Not a host code: `deadline_exceeded` of a call that carries no message.
 pub(crate) const STILL_APPLYING: &str = "deadline_exceeded.apply";

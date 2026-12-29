@@ -62,6 +62,10 @@ pub(crate) struct Inflight {
     /// A first send repeated for a session whose input already holds other things: `text` goes back to it only if the
     /// send fails.
     pub(crate) held_back: bool,
+    /// The command id a Send left under, and whether it has been on its way long enough to offer Stop
+    /// (`composer_stop.rs`).
+    pub(crate) sent_as: String,
+    pub(crate) slow: bool,
 }
 
 /// The call a transient failure may repeat under the same command id.
