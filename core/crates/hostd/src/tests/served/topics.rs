@@ -12,9 +12,7 @@ const APP: &str = "CLIENT_KIND_APP";
 
 pub(super) async fn subscribe(host: &Host, request: &str) -> UnixStream {
     let mut stream = super::callers::hello(host, Some(APP)).await;
-    let mut envelope = vec![0];
-    envelope.extend(u32::try_from(request.len()).unwrap().to_be_bytes());
-    envelope.extend(request.as_bytes());
+    let envelope = super::callers::envelope(request);
     let procedure = "fugue.host.v1.HostService/Subscribe";
     super::callers::send(&mut stream, procedure, "application/connect+json", "", &envelope).await;
     stream
