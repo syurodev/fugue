@@ -395,6 +395,8 @@ task build && SYNX_FUGUE_HOST_IMPL=go task run  # the Go host
 | `gpui-base` (the Kit's base layer: the reduced-motion preference) | 1.0.0 | Apache-2.0 |
 | `ashpd` (XDG portal, Linux only) | 0.13.13 | MIT |
 | `futures-util` (the portal's change stream, Linux only) | 0.3.34 | MIT OR Apache-2.0 |
+| `mermaid-svg` (diagram source to SVG, FUG-701; in the child process only) | 0.8.0 | MIT |
+| `resvg` (SVG to pixels, FUG-701; in the child process only) | 0.49.0 | Apache-2.0 OR MIT |
 
 `gpui` and `gpui-component` are the two crates the spike is about. `gpui_platform` is required to start a
 GPUI `Application` (the Kit umbrella crate `gpui-kit` normally hides it). `gpui-kit-assets` supplies the
@@ -446,7 +448,9 @@ reversal goes on from where it is, and under reduced motion panels and lines onl
   timing is a rule of `fugue-store/src/row_motion.rs` (160 ms, linear, 60 ms apart);
 - is brief, cancellable, never the only carrier of meaning, and only where it helps on something not used constantly;
 - is never added to virtual-list rows' layout, the data grid, the log view, streaming text, keyboard-driven slot
-  focus, or the opening of the Command Palette and Quick Open.
+  focus, or the opening of the Command Palette and Quick Open. One exception (FUG-701): a diagram that took a skeleton's
+  place in a transcript row grows from the skeleton's height to its own in 220 ms (`Follow::RESIZE`), once, only in a
+  block in view and not under reduced motion.
 
 **Layout changes and module switches** (approved by the owner 2026-12-25 on a mock). A layout change made with the
 pointer (split, close, maximize, preset, move, sidebar) and a module switch may move; the same from the keyboard or the
@@ -557,6 +561,48 @@ and shimmer take no cap and draw at the screen's rate.
 ![the same rows with reduced motion, light](shots/motion-row-reduced-light.png)
 
 The Command Palette and Quick Open as they appear at once: `shots/motion-palette-*`, `shots/motion-quickopen-*`.
+
+## Diagrams (FUG-701)
+
+A closed ```` ```mermaid ```` fence is drawn. Its header holds a switch between the picture and the source; the choice
+holds per block while the app runs. A source that cannot be drawn shows its code and one reason.
+
+A diagram's source comes from a model, so it is parsed and drawn by a child of the app's own program
+(`--draw-diagram`), which gets an empty environment (but `HOME`), `/` as its directory, the request on its input and
+no error output. It opens no window, socket or log, and ends when its input closes. The library writes some values of
+a source (a `style` line) into its SVG as they are, so a source can put elements there: both of the SVG reader's image
+resolvers give nothing, no stylesheet is loaded, and a test draws such a source.
+
+| Limit | Value | Held by |
+| --- | --- | --- |
+| Source | 64 KiB | the app and the child |
+| Picture | 8192 px a side, 16 megapixels; inline at most 640 px high, the zoom view 3072 px a side | the child scales down, the app checks before it allocates |
+| Inline width | the block's, but not under 0.7 of the diagram's own size: a wider one scrolls sideways; a very high one is shrunk by the height | the child, the block |
+| Zoom view | opens fitted whole, a small diagram at up to twice its own size | the viewer |
+| Too large | under a quarter of its own size for the bounds: not drawn | the child |
+| Time | 2 s, then SIGKILL | the app |
+| Memory, Linux | 256 MiB (`RLIMIT_DATA`) | the kernel |
+| Memory, macOS | 256 MiB of resident size, looked at after 100 ms and then every 50 ms | the app, with `/bin/ps` |
+| CPU, files, descriptors, core | 3 s, none written, 32, none | the child's own limits |
+| At once | 2 children, one waiting job per block, blocks in view first | the app |
+| Pictures on screen | 96 MiB together; one more shows its code and says why | the app |
+| Pictures kept | 64 MiB with those on screen, least recently looked at first out | the app |
+
+A block asks for its picture when its source, colours, size or display changes, and only while it is in view or one
+window height from it. A vault lock drops every picture, waiting job, failure and remembered height.
+
+**Known limits of the sizes.** A diagram more than about 5850 px wide at its own size (twice that on a high-density
+display meets the 8192 px bound) has labels under 0.7 of their size inline. Three pictures of the largest shape may not
+all fit in the 96 MiB of the screen: the third shows its code. A wide diagram is scrolled with the wheel or the trackpad
+only, as long code lines are: there is no sideways scroll by keyboard.
+
+macOS does not enforce a memory limit of the process, so there it is a sampled bound: a child can pass it between two
+looks.
+
+**Known limit: the graphics driver's descriptors.** A child gets the app's descriptors that are not close-on-exec.
+Under software rendering (Xvfb, llvmpipe) these are `/dev/udmabuf` and `memfd:lp_dma_buf`, which may hold frame
+buffers of the app; every other program the app starts gets them too. No socket and no file of the app's is among them
+(a Linux test holds that for the files and sockets Rust opens). Hardware drivers were not looked at.
 
 ## Composer menus (FUG-579)
 
@@ -765,8 +811,8 @@ the hostlink. Where each old file went:
 | --- | --- |
 | `ui-kit` | `theme.rs` (tokens and `apply`), `fonts.rs` (split out of the old `theme.rs`), `widgets.rs` (plus `island`, from the old `main.rs`, and `pill`, from the old `sidebar.rs`) |
 | `fugue-hostlink` | `build.rs`, `src/{lib,allowlist,client,discovery,envelope,error,methods,model,pb,router,subscriptions,topics,transport,trust,wire,worker}.rs` (the old `src/hostlink/`) |
-| `fugue-store` | `env.rs` (`env_flag` and `perf_enabled`, from the old `main.rs` and `perf.rs`), `items.rs` (old `transcript/model.rs`, the demo's items), `live.rs` (FUG-409: sends the reads, keeps the scroller in step), `rows_model.rs` and `rows_apply.rs` (FUG-409: the row projection's contract, no GPUI), `generator.rs`, `stream.rs`, `transcript.rs` (the model half of the old `transcript/view.rs`), `message_actions.rs` (FUG-551: the rules of the action line and the compaction timer, no GPUI), `transcript_actions.rs` (FUG-551: the copy and its 2 s task), `elapsed_ticker.rs` (FUG-551: the once-a-second clock of one timer), `demo_rows.rs` (FUG-551: the host-shaped demo, `FUGUE_DEMO_ROWS=1`; `demo_reports.rs` (FUG-677) is its `FUGUE_DEMO_REPORTS=1` window; FUG-559: `FUGUE_DEMO_THOUGHT_TAIL=1` ends it on the streaming thought, so the tokens sit beside it), `live_turn.rs` and `row_motion.rs` (FUG-559: where the live line shows, the anchor and the fade-in rules, no GPUI), `session_tree_model.rs` and `session_tree_rows.rs` (FUG-406; they replaced `sessions.rs` and `age.rs`), `store.rs` (old `host_ui.rs` and the state of `AppFrame`) |
-| `fugue-modules/session` | `composer.rs`, `links.rs`, `row*.rs` (the demo's flat items), `alerts.rs` and `md_alert.rs` (FUG-559: alert and display-math blocks cut out of the prose, and the callout), `trow*.rs` (FUG-409: the host's rows; `trow_live.rs` is FUG-559: the live line and the token text; `trow_actions.rs` and `trow_elapsed.rs` are FUG-551: the action line and the timer label), `transcript_view.rs` (the render half of the old `transcript/view.rs` and the banner and message of `live.rs`), `session_tree_view.rs` and `tree_row.rs` (FUG-406; they replaced `session_list.rs`) |
+| `fugue-store` | `env.rs` (`env_flag` and `perf_enabled`, from the old `main.rs` and `perf.rs`), `items.rs` (old `transcript/model.rs`, the demo's items), `live.rs` (FUG-409: sends the reads, keeps the scroller in step), `rows_model.rs` and `rows_apply.rs` (FUG-409: the row projection's contract, no GPUI), `generator.rs`, `stream.rs`, `transcript.rs` (the model half of the old `transcript/view.rs`), `message_actions.rs` (FUG-551: the rules of the action line and the compaction timer, no GPUI), `transcript_actions.rs` (FUG-551: the copy and its 2 s task), `elapsed_ticker.rs` (FUG-551: the once-a-second clock of one timer), `demo_rows.rs` (FUG-551: the host-shaped demo, `FUGUE_DEMO_ROWS=1`; `demo_diagrams.rs` (FUG-701) is its `FUGUE_DEMO_DIAGRAMS=1` window, `FUGUE_DEMO_SKELETON=1` holds the drawings; `demo_reports.rs` (FUG-677) is its `FUGUE_DEMO_REPORTS=1` window; FUG-559: `FUGUE_DEMO_THOUGHT_TAIL=1` ends it on the streaming thought, so the tokens sit beside it), `diagram_model.rs` and `diagrams.rs` (FUG-701: what is drawn, waiting and kept), `live_turn.rs` and `row_motion.rs` (FUG-559: where the live line shows, the anchor and the fade-in rules, no GPUI), `session_tree_model.rs` and `session_tree_rows.rs` (FUG-406; they replaced `sessions.rs` and `age.rs`), `store.rs` (old `host_ui.rs` and the state of `AppFrame`) |
+| `fugue-modules/session` | `composer.rs`, `links.rs`, `row*.rs` (the demo's flat items), `alerts.rs` and `md_alert.rs` (FUG-559: alert and display-math blocks cut out of the prose, and the callout), `trow*.rs` (FUG-409: the host's rows; `trow_live.rs` is FUG-559: the live line and the token text; `trow_actions.rs` and `trow_elapsed.rs` are FUG-551: the action line and the timer label), `diagram_view.rs` and `diagram_viewer.rs` (FUG-701), `transcript_view.rs` (the render half of the old `transcript/view.rs` and the banner and message of `live.rs`), `session_tree_view.rs` and `tree_row.rs` (FUG-406; they replaced `session_list.rs`) |
 | `fugue-app` | `main.rs` (window, theme toggle, env), `frame.rs` (`AppFrame`, from the old `main.rs`), `title_bar.rs`, `rail.rs`, `sidebar.rs` (the chrome half of the old file), `slot.rs`, `link_view.rs`, `perf.rs`, `sample_data.rs` (plus the demo session list) |
 
 ## Controls (FUG-401)

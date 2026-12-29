@@ -33,15 +33,29 @@ pub struct TabItem<T> {
     pub label: SharedString,
     pub icon: Option<Lucide>,
     pub disabled: bool,
+    pub tooltip: Option<SharedString>,
+    /// The label is the accessible name alone: the item is drawn as its icon.
+    pub icon_only: bool,
 }
 
 impl<T> TabItem<T> {
     pub fn new(value: T, id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
-        Self { value, id: id.into(), label: label.into(), icon: None, disabled: false }
+        Self { value, id: id.into(), label: label.into(), icon: None, disabled: false, tooltip: None, icon_only: false }
     }
 
     pub fn icon(mut self, icon: Lucide) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// Shown on hover; on a disabled item it says why.
+    pub fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(tooltip.into());
+        self
+    }
+
+    pub fn icon_only(mut self) -> Self {
+        self.icon_only = true;
         self
     }
 
@@ -80,7 +94,9 @@ fn render_tab_strip<T: PartialEq + Clone + 'static>(
         if let Some(icon) = item.icon {
             content = content.child(Icon::new(icon).with_size(Size::Size(px(ICON_SM))).text_color(fg).flex_shrink_0());
         }
-        content = content.child(div().text_size(px(style.text_size)).font_weight(FontWeight::MEDIUM).text_color(fg).child(item.label));
+        if !item.icon_only {
+            content = content.child(div().text_size(px(style.text_size)).font_weight(FontWeight::MEDIUM).text_color(fg).child(item.label));
+        }
 
         let mut tab = Button::new(item.id)
             .ghost()
@@ -91,7 +107,15 @@ fn render_tab_strip<T: PartialEq + Clone + 'static>(
             .disabled(disabled)
             .child(content);
 
-        tab = if style.compact_px { tab.px_2p5() } else { tab.px_3p5() };
+        // An icon alone takes the square an icon button has.
+        tab = match (item.icon_only, style.compact_px) {
+            (true, _) => tab.w(px(style.item_h)),
+            (false, true) => tab.px_2p5(),
+            (false, false) => tab.px_3p5(),
+        };
+        if let Some(tooltip) = item.tooltip {
+            tab = tab.tooltip(tooltip);
+        }
 
         if active {
             if is_dark {

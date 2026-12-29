@@ -28,7 +28,7 @@ pub fn h_scroll(id: impl Into<ElementId>, content: impl IntoElement) -> HScroll 
 
 impl HScroll {
     /// Scrolls with the caller's handle, so that the caller can bring a part into view.
-    pub(crate) fn handle(mut self, handle: ScrollHandle) -> Self {
+    pub fn handle(mut self, handle: ScrollHandle) -> Self {
         self.handle = Some(handle);
         self
     }

@@ -61,6 +61,23 @@ pub const TEXT_DISPLAY: f32 = 22.0;
 
 const _: () = assert!(RADIUS_CONTROL < RADIUS_CARD && RADIUS_CARD <= RADIUS_ISLAND);
 
+/// The series colours of a diagram in the dark theme (FUG-701), as red, green and blue: the drawing library's are
+/// pastels, on which light labels cannot be read. The light theme keeps the library's.
+pub const DIAGRAM_SERIES: [[u8; 3]; 10] = [
+    [0x3f, 0x6f, 0xb5],
+    [0x4f, 0x7f, 0x3a],
+    [0x8a, 0x6a, 0x1f],
+    [0xa8, 0x4a, 0x4a],
+    [0x2f, 0x7a, 0x93],
+    [0x2f, 0x7a, 0x5f],
+    [0xa6, 0x5a, 0x36],
+    [0x6e, 0x4f, 0x9e],
+    [0x9e, 0x4f, 0x86],
+    [0x3d, 0x7d, 0x62],
+];
+/// The text of a diagram's tag, on its pale yellow box in either theme.
+pub const DIAGRAM_TAG_TEXT: [u8; 3] = [0x33, 0x33, 0x33];
+
 fn hex(value: u32) -> Hsla {
     rgb(value).into()
 }
@@ -281,6 +298,8 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
         theme.accent = wash(t.fg, 7.0);
         theme.accent_foreground = t.fg;
         theme.secondary = t.fill_soft;
+        // Seen on the canvas and on a card alike: the Kit's own is lost on a card in the light theme.
+        theme.skeleton = wash(t.fg, 10.0);
         theme.secondary_hover = wash(t.fg, 10.0);
         theme.secondary_active = wash(t.fg, 14.0);
         theme.secondary_foreground = t.fg;

@@ -9,14 +9,25 @@ use std::f32::consts::PI;
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{div, Animation, AnimationExt as _, AnyElement, Context, Div, ElementId, FocusHandle, Hsla, Window};
+use gpui::{div, Animation, AnimationExt as _, AnyElement, Context, Div, ElementId, FocusHandle, Hsla, Pixels, Stateful, Window};
 
 use crate::px;
+use crate::timing::Follow;
 
 /// Draws `element` once through `length`, with `opacity(t)` (`t` runs 0 to 1, linearly) as its opacity. The
 /// animation is kept per `id`: the same id with the same length continues, it does not start again.
 pub fn fade_in(element: Div, id: impl Into<ElementId>, length: Duration, opacity: impl Fn(f32) -> f32 + 'static) -> AnyElement {
     element.with_animation(id, Animation::new(length), move |el, t| el.opacity(opacity(t))).into_any_element()
+}
+
+/// How long [`change_height`] takes.
+pub const HEIGHT_TIME: Duration = Follow::RESIZE.length;
+
+/// `element` growing or shrinking from one height to another, once per `id`. What does not fit yet is clipped. The
+/// caller does not use it under reduced motion.
+pub fn change_height(element: Stateful<Div>, id: impl Into<ElementId>, from: Pixels, to: Pixels) -> AnyElement {
+    let grown = Animation::new(HEIGHT_TIME).with_easing(Follow::RESIZE.ease);
+    element.overflow_hidden().with_animation(id, grown, move |element, at| element.h(from + (to - from) * at)).into_any_element()
 }
 
 /// `element` filled with `fill`, rising there once from `share` of its strength: a surface that was drawn quieter

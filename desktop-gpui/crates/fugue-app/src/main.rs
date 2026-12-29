@@ -11,6 +11,7 @@ mod approval_motion_tests;
 mod composer_storage;
 #[cfg(test)]
 mod demo_turn_tests;
+mod diagram_draw;
 mod frame;
 mod frame_gate;
 mod grid_drag;
@@ -149,7 +150,16 @@ fn follow_background(background: Rc<RefCell<Option<Background>>>, cx: &mut App) 
     .detach();
 }
 
-fn main() {
+fn main() -> std::process::ExitCode {
+    // A child that draws one diagram (FUG-701): before anything else, so that it opens nothing.
+    if std::env::args().nth(1).as_deref() == Some(fugue_native::DIAGRAM_CHILD_ARGUMENT) {
+        return fugue_native::run_diagram_child(ui_kit::FONT_FILES);
+    }
+    run();
+    std::process::ExitCode::SUCCESS
+}
+
+fn run() {
     #[cfg(feature = "shots")]
     if let Some(dir) = std::env::var_os("FUGUE_SHOTS_DIR") {
         shots::run(dir.into());
@@ -177,6 +187,7 @@ fn main() {
     app.run(move |cx| {
         gpui_component::init(cx);
         ui_kit::load_fonts(cx);
+        diagram_draw::install(cx);
         theme::install(cx);
         reduce_motion::install(cx);
 

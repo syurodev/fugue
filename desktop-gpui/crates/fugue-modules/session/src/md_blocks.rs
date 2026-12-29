@@ -18,7 +18,8 @@ use gpui::{div, AnyElement, App, ElementId, SharedString, Window};
 
 use crate::alerts::{self, Block};
 use crate::code_copy::{self, CodeCopy};
-use crate::fences::{content, split, Part};
+use crate::diagram_view;
+use crate::fences::{closed, content, split, Part};
 use crate::links;
 use crate::md_alert;
 use crate::trow_images::{self, ImageContext, ImageOrProse};
@@ -136,6 +137,17 @@ impl RenderOnce for MdBlocks {
         let views = parts.into_iter().enumerate().map(|(ix, part)| {
             let id = self.id.clone();
             let view: AnyElement = match part {
+                View::Code { source, language, code }
+                    if language.as_deref() == Some("mermaid") && closed(&source) && diagram_view::drawn(cx) =>
+                {
+                    let header = code_copy::header(&self.copy, format!("{ix}:0"), language, code.clone(), cx);
+                    let shown = links::markdown(id.clone(), source, self.spec.clone(), self.copy.clone(), ix)
+                        .style(code_copy::headed_block_style())
+                        .code_block_actions(|_, _, _| div());
+                    let shown = h_scroll(id.clone(), div().w_full().whitespace_nowrap().child(shown)).into_any_element();
+                    let block = SharedString::from(format!("diagram:{}:{ix}", self.copy.owner));
+                    diagram_view::block(block, code, header, shown, self.copy.hold.clone(), window, cx)
+                }
                 View::Code { source, language, code } => {
                     // The block's own header would scroll away with a long line, so it is drawn over the scroll area.
                     let header = code_copy::header(&self.copy, format!("{ix}:0"), language, code, cx);

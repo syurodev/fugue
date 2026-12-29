@@ -123,6 +123,8 @@ mod tests {
         }
         let numbers = |dir: &Path| list_logs(&dir.join("logs")).iter().map(|l| l.0).collect::<Vec<_>>();
         assert_eq!(numbers(dir.path()), vec![8, 7, 6, 5, 1]);
+        // A process forked meanwhile holds a copy of the lock until its exec: unlocking frees it for every copy.
+        flock(&first, FlockOperation::Unlock).unwrap();
         drop(first);
         open_host_log(dir.path(), uid()).unwrap();
         assert_eq!(numbers(dir.path()), vec![9, 8, 7, 6, 5]);

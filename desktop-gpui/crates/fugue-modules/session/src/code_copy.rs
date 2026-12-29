@@ -55,6 +55,11 @@ pub fn bare_block_style() -> TextViewStyle {
     TextViewStyle::default().code_block(frameless().pt(px(HEADER_ROOM)))
 }
 
+/// The style of the code of a block whose header is a row of its own (a diagram's): no room is kept for it.
+pub fn headed_block_style() -> TextViewStyle {
+    TextViewStyle::default().code_block(frameless().pt(px(8.0)))
+}
+
 /// The frame of a code block, as the Kit draws it. It goes around the scroll area: on the scrolled block it would be as
 /// wide as the longest line, with its right side out of view (FUG-686).
 pub fn card(cx: &App) -> Div {
