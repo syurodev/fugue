@@ -3,7 +3,7 @@
 use std::process::Command;
 
 use fugue_proto::generated::fugue::workitems::v1 as workitemspb;
-use rustix::process::{kill_process, Signal};
+use rustix::process::{kill_process, Pid, Signal};
 
 use crate::support::Home;
 use crate::vendor::{alive, pid_of, until_gone, Rig};
@@ -42,18 +42,29 @@ fn refreshing(home: &Home, script: &str) -> Rig {
     rig
 }
 
+/// Ends what a failed run left of its own `gh`.
+struct Reap(Pid);
+
+impl Drop for Reap {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            let _ = kill_process(self.0, Signal::KILL);
+        }
+    }
+}
+
 #[test]
 fn a_stop_leaves_no_gh_and_nothing_it_waits_for() {
     let home = Home::new();
     let rig =
         refreshing(&home, "#!/bin/sh\nat=${0%/bin/gh}\nsleep 60 &\necho $! > \"$at/gh.tmp\" && mv \"$at/gh.tmp\" \"$at/gh.pid\"\nwait\n");
     let child = pid_of(&home, "gh.pid");
+    let _reap = Reap(child);
     rig.host.stop();
     until_gone("the child of gh", child);
 }
 
 #[test]
-#[cfg(target_os = "linux")]
 fn what_gh_detached_outlives_the_host() {
     let home = Home::new();
     let rig = refreshing(

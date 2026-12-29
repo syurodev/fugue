@@ -36,7 +36,6 @@ fn a_detached_child_of_the_vendor_ends_with_its_session() {
 }
 
 #[test]
-#[cfg(target_os = "linux")]
 fn a_child_nobody_can_place_in_a_session_ends_with_the_host() {
     let home = Home::new();
     let mut rig = Rig::new(&home);

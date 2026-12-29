@@ -59,13 +59,7 @@ fn a_data_directory_too_deep_for_a_socket_has_it_in_the_runtime_directory() {
 #[test]
 fn a_host_told_of_no_data_directory_makes_the_private_default_one() {
     let home = Home::new();
-    let data = if cfg!(target_os = "macos") {
-        // A real home has it; the host creates its own directory only.
-        fs::create_dir_all(home.path("home/Library/Application Support")).unwrap();
-        home.path("home/Library/Application Support/Fugue")
-    } else {
-        home.path("home/Fugue")
-    };
+    let data = home.path("home/Fugue");
     let mut command = home.command(&["serve"]);
     command.env_remove("SYNX_FUGUE_DATA_DIR");
     let host = home.serve_in(command, &data);

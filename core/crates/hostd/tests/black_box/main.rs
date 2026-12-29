@@ -2,7 +2,9 @@
 //! own, with a scratch home and a `PATH` that holds only what the test put there.
 
 #![allow(clippy::disallowed_methods)]
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+// Linux, where these cases were proven before: much of them is the adoption of orphans and the
+// kernel's word on a peer, which macOS has no part of.
+#![cfg(target_os = "linux")]
 // The whole binary is test code.
 #![allow(clippy::unwrap_used, clippy::panic)]
 
