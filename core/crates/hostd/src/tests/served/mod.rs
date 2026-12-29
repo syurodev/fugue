@@ -38,6 +38,7 @@ use crate::state::HostState;
 
 mod accounts_rpc;
 mod approvals_rpc;
+mod appstate_rpc;
 mod attachment_rpc;
 mod callers;
 mod database_rpc;

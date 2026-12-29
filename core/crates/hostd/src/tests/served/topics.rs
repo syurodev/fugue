@@ -10,7 +10,7 @@ use super::*;
 
 const APP: &str = "CLIENT_KIND_APP";
 
-async fn subscribe(host: &Host, request: &str) -> UnixStream {
+pub(super) async fn subscribe(host: &Host, request: &str) -> UnixStream {
     let mut stream = super::callers::hello(host, Some(APP)).await;
     let mut envelope = vec![0];
     envelope.extend(u32::try_from(request.len()).unwrap().to_be_bytes());
@@ -21,7 +21,7 @@ async fn subscribe(host: &Host, request: &str) -> UnixStream {
 }
 
 /// Every message of the stream, to the end the host gives it.
-async fn messages(mut stream: UnixStream) -> Vec<Value> {
+pub(super) async fn messages(mut stream: UnixStream) -> Vec<Value> {
     let mut all = Vec::new();
     let read = tokio::time::timeout(DEADLINE, stream.read_to_end(&mut all)).await;
     assert!(matches!(read, Ok(Ok(_))), "the stream did not end");
@@ -48,7 +48,7 @@ async fn messages(mut stream: UnixStream) -> Vec<Value> {
     found
 }
 
-fn decoded(field: &Value) -> Value {
+pub(super) fn decoded(field: &Value) -> Value {
     let bytes = base64::engine::general_purpose::STANDARD.decode(field.as_str().unwrap()).unwrap();
     serde_json::from_slice(&bytes).unwrap()
 }
@@ -81,7 +81,7 @@ async fn told(request: &str) -> Vec<Value> {
 }
 
 /// `sequence type payload` of each event.
-fn events(messages: &[Value]) -> Vec<(u64, String, Value)> {
+pub(super) fn events(messages: &[Value]) -> Vec<(u64, String, Value)> {
     let events = messages.iter().filter_map(|message| message.get("event"));
     let of = |event: &Value| {
         let sequence = event["sequence"].as_str().unwrap().parse().unwrap();
