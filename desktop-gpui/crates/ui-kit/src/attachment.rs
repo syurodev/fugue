@@ -21,8 +21,6 @@ pub const ATTACHMENT_CHIP_W: f32 = 232.0;
 pub const ATTACHMENT_GAP: f32 = 6.0;
 /// The tallest a strip of chips grows before it scrolls: three rows and a part of the fourth, so more is in sight.
 pub const ATTACHMENT_STRIP_MAX_H: f32 = 164.0;
-/// The most characters of a name on a chip.
-const NAME_CHARS: usize = 18;
 
 /// What a chip shows.
 pub struct ChipFace {
@@ -83,7 +81,8 @@ pub fn attachment_chip(id: impl Into<ElementId>, face: ChipFace, remove: Button)
         .media(media)
         .content(
             AttachmentContent::new()
-                .title(AttachmentTitle::new(middle(&face.name, NAME_CHARS)))
+                // Cut by the room there is, not by a count: the middle goes, the end with the extension stays.
+                .title(AttachmentTitle::new(face.name).text_ellipsis_middle())
                 .description(AttachmentDescription::new(face.detail)),
         )
         .actions(AttachmentActions::new().child(remove))

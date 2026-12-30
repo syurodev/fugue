@@ -87,24 +87,25 @@ impl RenderOnce for Attachments {
             let (list, item_id) = (self.list.clone(), self.item_id.to_string());
             window.defer(cx, move |_, cx| list.request_attachments(&item_id, &wanted, cx));
         }
-        let tiles = self.files.iter().map(|(file, state)| {
+        // Pictures in rows of their own, then the chips: a small chip beside a tall picture reads as its caption.
+        let (mut pictures, mut chips) = (Vec::new(), Vec::new());
+        for (file, state) in &self.files {
             let key = SharedString::from(format!("attachment:{}:{}", self.item_id, file.index));
             match tile(file, self.shape, state) {
-                Tile::Chip if file.path.is_empty() => chip(key.into(), file, cx),
-                Tile::Chip => named(key.into(), file, window, cx),
+                Tile::Chip if file.path.is_empty() => chips.push(chip(key.into(), file, cx)),
+                Tile::Chip => chips.push(named(key.into(), file, window, cx)),
                 Tile::Picture { width, height } => {
                     let opened = Opened::of(&self.list, &self.item_id, file, state);
-                    thumbnail(key, file, state, (width, height), opened, window, cx)
+                    pictures.push(thumbnail(key, file, state, (width, height), opened, window, cx));
                 }
             }
-        });
-        let tiles: Vec<AnyElement> = tiles.collect();
-        div()
-            .w_full()
-            .flex()
-            .justify_end()
-            .pb_1()
-            .child(div().max_w(gpui::relative(0.8)).flex().flex_wrap().justify_end().items_end().gap(px(GAP)).children(tiles))
+        }
+        let row = |tiles: Vec<AnyElement>| {
+            let row = div().max_w_full().flex().flex_wrap().justify_end().items_end().gap(px(GAP));
+            (!tiles.is_empty()).then(|| row.children(tiles))
+        };
+        let rows = div().max_w(gpui::relative(0.8)).flex().flex_col().items_end().gap(px(GAP));
+        div().w_full().flex().justify_end().pb_1().child(rows.children(row(pictures)).children(row(chips)))
     }
 }
 
