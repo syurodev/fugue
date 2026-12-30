@@ -3293,7 +3293,9 @@ type TranscriptMessageAttachment struct {
 	// size_label is the host's wording of the size: "12 B", "4 KB", "3.1 MB".
 	SizeLabel string `protobuf:"bytes,4,opt,name=size_label,json=sizeLabel,proto3" json:"size_label,omitempty"`
 	// readable is true for an image whose bytes the host kept: ReadMessageAttachment answers them.
-	Readable      bool `protobuf:"varint,5,opt,name=readable,proto3" json:"readable,omitempty"`
+	Readable bool `protobuf:"varint,5,opt,name=readable,proto3" json:"readable,omitempty"`
+	// path is set for a file or folder sent by path alone; kind is then "file" or "folder" and nothing is readable.
+	Path          string `protobuf:"bytes,6,opt,name=path,proto3" json:"path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3361,6 +3363,13 @@ func (x *TranscriptMessageAttachment) GetReadable() bool {
 		return x.Readable
 	}
 	return false
+}
+
+func (x *TranscriptMessageAttachment) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
 }
 
 // TranscriptRowChip is one small read-only tag on a row; the wording is the host's.
@@ -7490,14 +7499,15 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\x0ecan_background\x18% \x01(\bR\rcanBackground\x12$\n" +
 	"\x0eresumed_run_id\x18& \x01(\tR\fresumedRunId\x12R\n" +
 	"\vattachments\x18' \x03(\v20.fugue.transcript.v1.TranscriptMessageAttachmentR\vattachmentsB\b\n" +
-	"\x06detail\"\x96\x01\n" +
+	"\x06detail\"\xaf\x01\n" +
 	"\x1bTranscriptMessageAttachment\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\rR\x05index\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
 	"\x04kind\x18\x03 \x01(\tR\x04kind\x12\x1d\n" +
 	"\n" +
 	"size_label\x18\x04 \x01(\tR\tsizeLabel\x12\x1a\n" +
-	"\breadable\x18\x05 \x01(\bR\breadable\"W\n" +
+	"\breadable\x18\x05 \x01(\bR\breadable\x12\x17\n" +
+	"\x04path\x18\x06 \x01(\tB\x03\x80\x01\x01R\x04path\"W\n" +
 	"\x11TranscriptRowChip\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x18\n" +

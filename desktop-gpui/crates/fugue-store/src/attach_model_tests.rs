@@ -129,3 +129,18 @@ fn a_move_to_another_composer_keeps_only_what_is_read() {
     assert_eq!(moved.notice(), Some(NOT_CARRIED));
     assert_eq!(moved.held_bytes(), 4);
 }
+
+#[test]
+fn a_reference_is_never_asked_about_or_read() {
+    let reference = fugue_hostlink::PathRef { path: "/w/a".into(), line: "/w/a".into(), folder: false, size: 1 };
+    let named = Offered { name: "a".into(), media_type: String::new(), size: 1, source: FileSource::Named(reference) };
+    let mut tray = Tray::default();
+    tray.prepare();
+    tray.offered(vec![Ok(named), offered("b.png")]);
+    let (ticket, asked) = tray.check_due(VendorKind::Claude).unwrap();
+    assert_eq!(asked.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["b.png"]);
+    assert_eq!(tray.checked(ticket, Ok(vec![ok("b.png")])).len(), 1);
+    // Another vendor asks again, still about the image alone.
+    let (_, again) = tray.check_due(VendorKind::Codex).unwrap();
+    assert_eq!(again.len(), 1);
+}
