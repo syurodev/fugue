@@ -44,8 +44,8 @@ impl Laid<'_> {
         if at >= inner.items.len() || self.pieces.iter().any(|(held, _)| *held == at) {
             return;
         }
-        let mut element = (self.draw)(at, window, cx);
         cx.default_global::<Unread>().0 = false;
+        let mut element = (self.draw)(at, window, cx);
         let space = size(AvailableSpace::Definite(self.width), AvailableSpace::MinContent);
         let height = element.layout_as_root(space, window, cx).height;
         let (top, unread) = (inner.top, cx.default_global::<Unread>().0);

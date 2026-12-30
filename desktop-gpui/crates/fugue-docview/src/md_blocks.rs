@@ -81,7 +81,7 @@ fn given(text: &str, definitions: &Definitions) -> Option<SharedString> {
     (with.len() > text.len()).then(|| with.into())
 }
 
-#[cfg(test)]
+/// The texts the view is handed for a piece, each one read as a document of its own.
 pub(crate) fn parts_given(source: &str, definitions: &Definitions) -> Vec<SharedString> {
     parts(source).into_iter().map(|part| given(&part, definitions).unwrap_or(part)).collect()
 }
@@ -105,7 +105,7 @@ fn text_view(id: ElementId, source: SharedString, window: &mut Window, cx: &mut 
 }
 
 /// The texts the view reads one at a time for `source`.
-pub(crate) fn parts(source: &str) -> Vec<SharedString> {
+fn parts(source: &str) -> Vec<SharedString> {
     let text = |view| match view {
         View::Prose(text) => Some(text),
         View::Code { source, .. } => Some(source),

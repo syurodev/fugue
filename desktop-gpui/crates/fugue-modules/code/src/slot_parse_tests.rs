@@ -46,3 +46,69 @@ fn one_document_is_read_at_a_time_and_one_too_slow_is_shown_as_source(cx: &mut T
     bench.read("# A, shorter\n");
     bench.slot.read_with(bench.cx, |slot, _| assert!(slot.unreadable().is_none()));
 }
+
+#[gpui::test]
+fn a_second_answer_of_the_same_text_does_not_lose_the_first_parse(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.open("w1", "a.md", None);
+    let text = document();
+    let update = bench.slot.read_with(bench.cx, |slot, _| slot.reads.answer(Ok(file("a.md", &text))).unwrap());
+    let store = bench.slot.read_with(bench.cx, |slot, _| slot.store.clone());
+    // Twice, each in a text of its own, drawn in between, the parse still under way.
+    let again = bench.slot.read_with(bench.cx, |slot, _| slot.reads.answer(Ok(file("a.md", &text))));
+    for update in [Some(update), again].into_iter().flatten() {
+        bench.cx.update(|window, cx| {
+            store.update(cx, |_, cx| cx.emit(update));
+            window.draw(cx).clear(cx);
+        });
+    }
+    bench.frames();
+    let pieces = bench.slot.update(bench.cx, |slot, _| slot.reading_of_view().unwrap().pieces.len());
+    assert!(pieces >= 300, "{pieces}");
+}
+
+#[gpui::test]
+fn a_tab_left_and_come_back_to_during_the_parse_gets_its_pieces(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let text = document();
+    bench.open("w1", "a.md", None);
+    let answer = |bench: &mut Bench| {
+        let update = bench.slot.read_with(bench.cx, |slot, _| {
+            let (_, tab) = slot.code.active().unwrap();
+            slot.reads.answer(Ok(file(&tab.path, &text))).unwrap()
+        });
+        let store = bench.slot.read_with(bench.cx, |slot, _| slot.store.clone());
+        bench.cx.update(|window, cx| {
+            store.update(cx, |_, cx| cx.emit(update));
+            window.draw(cx).clear(cx);
+        });
+    };
+    answer(&mut bench);
+    for path in ["b.md", "a.md"] {
+        bench.state.open("w1", CodeTab { path: path.into(), ..CodeTab::default() });
+        let state = bench.state.clone();
+        bench.cx.update(|window, cx| {
+            bench.slot.update(cx, |slot, cx| slot.sync(true, false, &state, cx));
+            window.draw(cx).clear(cx);
+        });
+    }
+    answer(&mut bench);
+    bench.frames();
+    assert!(bench.slot.update(bench.cx, |slot, _| slot.reading_of_view().unwrap().pieces.len()) >= 300);
+}
+
+#[gpui::test]
+fn a_reread_keeps_the_place_by_piece_until_the_text_above_it_changes(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let text = document();
+    bench.open("w1", "a.md", None);
+    bench.read(&text);
+    bench.scroll_to(9, 30.0);
+    let (top, offset, line) = (bench.top_piece(), bench.offset(), bench.line());
+    bench.read(&format!("{text}\n## Added below\n\ntext\n"));
+    assert_eq!((bench.top_piece(), bench.offset()), (top, offset));
+    // Every piece another text, so that none is found again, and the added ones longer: the line read is kept.
+    let added: String = (0..8).map(|n| format!("## New {n}\n\na\n\nb\n\nc\n\n")).collect();
+    bench.read(&format!("{added}{}", text.replace("Words", "Other words")));
+    assert!(bench.line().abs_diff(line) <= 2, "{} {line}", bench.line());
+}

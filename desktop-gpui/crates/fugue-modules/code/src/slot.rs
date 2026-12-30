@@ -350,7 +350,6 @@ impl CodeSlot {
             self.parse_next(cx);
             return;
         }
-        // A page left for the source tints nothing when it is back.
         if let Some(page) = self.readings.get_mut(&key) {
             page.hold();
         }

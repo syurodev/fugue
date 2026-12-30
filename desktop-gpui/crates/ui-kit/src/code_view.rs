@@ -163,7 +163,7 @@ fn settle(state: gpui::WeakEntity<EditorState>, placing: Rc<Cell<Option<Placing>
 mod tests;
 
 #[cfg(test)]
-mod tests {
+mod grammar {
     use gpui::{Empty, Render, TestAppContext};
 
     use super::*;

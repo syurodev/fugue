@@ -7,11 +7,13 @@
 use markdown::mdast::Node;
 use markdown::ParseOptions;
 
-/// Nodes inside one another: room for some twenty lists or forty quotes.
-const DEPTH: usize = 40;
-/// Tags inside one another in one piece of HTML.
+// The caps come from a release build on a thread of 512 KiB, the smallest the Kit reads on (macOS; 2 MiB on Linux).
+// The first overflows there: 31 nested lists, 77 quotes, and in HTML 31 `ul`/`li` pairs, the lowest of the kinds
+// measured (`span` 101, `div` 375). Each cap is about half of that.
+/// Nodes inside one another: room for some fourteen lists or thirty quotes.
+const DEPTH: usize = 30;
+/// Tags that start in one piece of HTML.
 const TAGS: usize = 32;
-
 /// No HTML reader nests deeper than the tags that start in its text, comments and attributes counted with them.
 fn tags(html: &str) -> usize {
     html.split('<').skip(1).filter(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic())).count()

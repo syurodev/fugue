@@ -92,10 +92,11 @@ pub fn read_pieces(source: Arc<str>) -> Answered<Option<Vec<Piece>>> {
     answered
 }
 
-/// Whether the parts the view would make of a piece are as shallow as the piece: a part is read on its own.
-fn parts_are_shallow(text: &str) -> bool {
-    let parts = md_blocks::parts(text);
-    parts.len() < 2 || parts.iter().all(|part| depth::tree(part).map(depth::dismantle).is_some())
+/// Whether each text the view is handed for a piece is as shallow as the document: cut out and read on its own it
+/// need not read as it did in place.
+fn shallow_alone(piece: &Piece) -> bool {
+    let parts = md_blocks::parts_given(&piece.text, &piece.definitions);
+    parts.iter().all(|part| depth::tree(part).map(depth::dismantle).is_some())
 }
 
 fn cut(source: &str) -> Option<Vec<Piece>> {
@@ -146,7 +147,7 @@ fn cut(source: &str) -> Option<Vec<Piece>> {
         Piece { text: text.to_owned().into(), definitions: extra.into(), line, lines: end.saturating_sub(line).max(1) }
     });
     let pieces: Vec<Piece> = pieces.collect();
-    pieces.iter().all(|piece| parts_are_shallow(&piece.text)).then_some(pieces)
+    pieces.iter().all(shallow_alone).then_some(pieces)
 }
 
 #[cfg(test)]
