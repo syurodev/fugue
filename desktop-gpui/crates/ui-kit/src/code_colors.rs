@@ -1,0 +1,147 @@
+//! The colours of a fenced code block, in the place of the Kit's own highlighter of a `TextView`: that one parses on
+//! the UI thread with no bound, and some texts crash the grammar or hold the thread for seconds. Found in FUG-705.
+
+use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
+use std::ops::Range;
+use std::time::{Duration, Instant};
+
+use gpui::{App, HighlightStyle};
+use gpui_base::text::{CodeBlock, TextViewDefaults};
+use gpui_component::highlighter::{HighlightTheme, LanguageRegistry, SyntaxHighlighter};
+use gpui_component::{ActiveTheme as _, Rope};
+
+use crate::code_bounds::parsable;
+use crate::draw_end::DrawEnd;
+
+/// A parse that takes longer is given up and the block stays plain.
+const PARSE_BUDGET: Duration = Duration::from_millis(100);
+/// Colouring costs the square of the children of one node, and of the depth: a tree past either stays plain. A file
+/// of usual code is far under both.
+const MAX_CHILDREN: usize = 4096;
+const MAX_DEPTH: u32 = 500;
+/// A block past this that only grew keeps the colours it has, and its new end stays plain: parsing it whole at every
+/// piece of a streamed answer would take most of each frame.
+const REPARSE_BYTES: usize = 16 * 1024;
+/// What the blocks of one draw may take together. Past it a block over `SMALL_BYTES` stays plain, and past twice
+/// this every block does, so a message of many slow blocks costs no more than one.
+const DRAW_BUDGET: Duration = Duration::from_millis(150);
+const SMALL_BYTES: usize = 4 * 1024;
+/// How many blocks are remembered.
+const KEPT: usize = 32;
+
+type Highlights = Vec<(Range<usize>, HighlightStyle)>;
+
+/// Puts this highlighter in the place of the Kit's. The Kit writes its own back at every change of its theme, so this
+/// goes after the last one. A view keeps the colours of a block while it is handed the same highlighter.
+pub(crate) fn install_code_colors(cx: &mut App) {
+    let theme = cx.theme().highlight_theme.clone();
+    PAINTER.with(|painter| painter.borrow_mut().seen.clear());
+    let draw = DrawEnd::watch(cx, || PAINTER.with(|painter| painter.borrow_mut().spent = Duration::ZERO));
+    TextViewDefaults::global(cx)
+        .with_code_block_highlighter(move |block: &CodeBlock| {
+            let grammar = block.lang().and_then(|tag| LanguageRegistry::singleton().language(&tag));
+            let styles = grammar.map_or_else(Vec::new, |grammar| colours(&grammar.name, &block.code(), &theme));
+            draw.ask();
+            styles
+        })
+        .install(cx);
+}
+
+/// A text that was coloured, or given up (`None`).
+struct Seen {
+    grammar: String,
+    text: String,
+    styles: Option<Highlights>,
+}
+
+#[derive(Default)]
+struct Painter {
+    // Compiling a grammar's queries costs more than a parse of a usual block.
+    parsers: HashMap<String, SyntaxHighlighter>,
+    seen: VecDeque<Seen>,
+    /// The time parsing and colouring took in the current draw.
+    spent: Duration,
+}
+
+thread_local! {
+    static PAINTER: RefCell<Painter> = RefCell::default();
+}
+
+/// The styles of `code` read as `grammar`; none when it may not be parsed, is too slow to parse or of a shape too slow
+/// to colour. A block that was plain stays plain as it grows.
+fn colours(grammar: &str, code: &str, theme: &HighlightTheme) -> Highlights {
+    if !parsable(grammar, code) {
+        return Vec::new();
+    }
+    PAINTER.with(|painter| painter.borrow_mut().paint(grammar, code, theme))
+}
+
+impl Painter {
+    fn paint(&mut self, grammar: &str, code: &str, theme: &HighlightTheme) -> Highlights {
+        let older = |seen: &&Seen| seen.grammar == grammar && !seen.text.is_empty() && code.starts_with(&seen.text);
+        let longest = self.seen.iter().filter(older).max_by_key(|seen| seen.text.len());
+        let mut grown_from = None;
+        if let Some(seen) = longest {
+            match &seen.styles {
+                None => return Vec::new(),
+                Some(styles) if seen.text.len() == code.len() => return styles.clone(),
+                // Old colours for a text under twice as long: a longer one only happens to start the same.
+                Some(styles) if code.len() > REPARSE_BYTES && code.len() < 2 * seen.text.len() => return styles.clone(),
+                Some(styles) => grown_from = Some((seen.text.len(), styles.clone())),
+            }
+        }
+        if self.spent > 2 * DRAW_BUDGET || (self.spent > DRAW_BUDGET && code.len() > SMALL_BYTES) {
+            // The draw has had its share. A block that had colours keeps them.
+            return grown_from.map_or_else(Vec::new, |(_, styles)| styles);
+        }
+        // The same block, longer: the older one is not needed again.
+        if let Some((length, _)) = grown_from {
+            self.seen.retain(|seen| seen.grammar != grammar || seen.text.len() != length || !code.starts_with(&seen.text));
+        }
+        let styles = self.parse(grammar, code, theme);
+        self.seen.truncate(KEPT - 1);
+        self.seen.push_front(Seen { grammar: grammar.to_owned(), text: code.to_owned(), styles: styles.clone() });
+        styles.unwrap_or_default()
+    }
+
+    fn parse(&mut self, grammar: &str, code: &str, theme: &HighlightTheme) -> Option<Highlights> {
+        // Compiling is once for a grammar, so it is not the block's to pay.
+        let parser = self.parsers.entry(grammar.to_owned()).or_insert_with(|| SyntaxHighlighter::new(grammar));
+        let start = Instant::now();
+        let parsed = parser.update(None, &Rope::from_str(code), Some(PARSE_BUDGET));
+        let styles = (parsed && plain_shape(parser)).then(|| parser.styles(&(0..code.len()), theme));
+        self.spent += start.elapsed();
+        if !parsed {
+            // What is left of a parse given up belongs to another text.
+            self.parsers.remove(grammar);
+        }
+        styles
+    }
+}
+
+/// True if no node of the tree is too wide or too deep to colour.
+fn plain_shape(parser: &SyntaxHighlighter) -> bool {
+    let Some(tree) = parser.tree() else { return true };
+    let mut cursor = tree.walk();
+    let mut depth = 0;
+    loop {
+        if cursor.node().child_count() as usize > MAX_CHILDREN || depth > MAX_DEPTH {
+            return false;
+        }
+        if cursor.goto_first_child() {
+            depth += 1;
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return true;
+            }
+            depth -= 1;
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "code_colors_tests.rs"]
+mod tests;

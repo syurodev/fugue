@@ -1,17 +1,16 @@
 //! A document cut into pieces for the reading view (FUG-496), so that a line or a heading has a place to scroll to.
 //! It is cut only between the top-level blocks the Markdown parser of the view itself reports, so that a table, a fence,
 //! a list or a comment is never cut in two. A piece is read on its own, so it is given the definitions and footnotes it
-//! refers to. A document too deep to draw, or too slow to read, has no pieces: it is shown as its source, and nothing
+//! refers to. A document too deep to draw has no pieces: it is shown as its source, and nothing
 //! of it reaches the view. Call it off the UI thread.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::mpsc;
 use std::sync::Arc;
-use std::time::Duration;
 
 use gpui::SharedString;
 use markdown::mdast::Node;
 
+use crate::answer::{self, Answered};
 use crate::depth;
 use crate::md_blocks;
 
@@ -19,8 +18,6 @@ use crate::md_blocks;
 const PIECE: usize = 1024;
 /// Room for the parser, and for the drop of any tree it can make.
 const STACK: usize = 64 * 1024 * 1024;
-/// A document that takes longer to read than this is shown as its source.
-const LIMIT: Duration = Duration::from_secs(3);
 
 /// Each definition by its name, as written in the document.
 pub type Definitions = Arc<[(String, SharedString)]>;
@@ -85,24 +82,21 @@ fn links(block: &Node) -> Links {
     found
 }
 
-/// The pieces of `source`, or `None` when it is to be shown as its source. Read on a thread of its own; one still
-/// reading past the limit is left to end by itself.
-pub fn pieces(source: &str) -> Option<Vec<Piece>> {
-    pieces_within(source, LIMIT)
-}
-
-fn pieces_within(source: &str, limit: Duration) -> Option<Vec<Piece>> {
-    let (answer, answered) = mpsc::channel();
-    let text = source.to_owned();
+/// Reads the pieces of `source` on a thread of its own: `None` when it is to be shown as its source. A thread cannot
+/// be stopped, so whoever asks keeps one at a time and decides how long it waits.
+pub fn read_pieces(source: Arc<str>) -> Answered<Option<Vec<Piece>>> {
+    let (answer, answered) = answer::answer();
     let reader = std::thread::Builder::new().name("document".into()).stack_size(STACK);
-    reader.spawn(move || drop(answer.send(cut(&text)))).ok()?;
-    answered.recv_timeout(limit).ok()?
+    // A thread that cannot start drops the sender, which reads as no pieces.
+    drop(reader.spawn(move || answer.send(cut(&source))));
+    answered
 }
 
-/// Whether the parts the view would make of a piece are as shallow as the piece: a part is read on its own.
-fn parts_are_shallow(text: &str) -> bool {
-    let parts = md_blocks::parts(text);
-    parts.len() < 2 || parts.iter().all(|part| depth::tree(part).map(depth::dismantle).is_some())
+/// Whether each text the view is handed for a piece is as shallow as the document: cut out and read on its own it
+/// need not read as it did in place.
+fn shallow_alone(piece: &Piece) -> bool {
+    let parts = md_blocks::parts_given(&piece.text, &piece.definitions);
+    parts.iter().all(|part| depth::tree(part).map(depth::dismantle).is_some())
 }
 
 fn cut(source: &str) -> Option<Vec<Piece>> {
@@ -153,7 +147,7 @@ fn cut(source: &str) -> Option<Vec<Piece>> {
         Piece { text: text.to_owned().into(), definitions: extra.into(), line, lines: end.saturating_sub(line).max(1) }
     });
     let pieces: Vec<Piece> = pieces.collect();
-    pieces.iter().all(|piece| parts_are_shallow(&piece.text)).then_some(pieces)
+    pieces.iter().all(shallow_alone).then_some(pieces)
 }
 
 #[cfg(test)]

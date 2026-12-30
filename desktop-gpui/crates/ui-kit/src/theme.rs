@@ -7,6 +7,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::code_colors::install_code_colors;
 use crate::px;
 use gpui::{rgb, App, Global, Hsla};
 use gpui_component::input::CursorBlink;
@@ -330,5 +331,6 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
         highlight.style.editor_active_line = Some(Hsla::transparent_black());
         theme.highlight_theme = Arc::new(highlight);
     });
+    install_code_colors(cx);
     cx.set_global(t);
 }

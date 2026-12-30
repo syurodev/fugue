@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, ElementId, SharedString, Window};
+use gpui_component::text::{TextView, TextViewState};
 
 use crate::alerts::{self, Block};
 use crate::code_copy::{self, CodeCopy};
@@ -87,7 +88,9 @@ fn code(source: &str) -> View {
 fn given(text: &str, definitions: &Definitions) -> Option<SharedString> {
     let mut with = text.to_owned();
     for (name, definition) in definitions.iter() {
-        let used = || with.to_lowercase().contains(&format!("[{name}]"));
+        // A link's definition draws nothing, so every part takes it: its name may be wrapped over two lines here. A
+        // footnote's is drawn, and its mark cannot be wrapped.
+        let used = || !name.starts_with('^') || with.to_lowercase().contains(&format!("[{name}]"));
         if !text.contains(definition.as_ref()) && used() {
             with.push_str("\n\n");
             with.push_str(definition);
@@ -96,13 +99,31 @@ fn given(text: &str, definitions: &Definitions) -> Option<SharedString> {
     (with.len() > text.len()).then(|| with.into())
 }
 
-#[cfg(test)]
+/// The texts the view is handed for a piece, each one read as a document of its own.
 pub(crate) fn parts_given(source: &str, definitions: &Definitions) -> Vec<SharedString> {
     parts(source).into_iter().map(|part| given(&part, definitions).unwrap_or(part)).collect()
 }
 
+/// The Kit parses a longer text behind the screen.
+const AT_ONCE: usize = 4 * 1024;
+
+/// The view of one text. A long one has a state of ours, which says while it is not parsed: a column must not take
+/// its height for the height of the text.
+fn text_view(id: ElementId, source: SharedString, window: &mut Window, cx: &mut App) -> TextView {
+    if source.len() <= AT_ONCE {
+        return TextView::markdown(id, source);
+    }
+    let held = source.clone();
+    let state = window.use_keyed_state((id, "text"), cx, move |_, cx| TextViewState::markdown(&held, cx));
+    state.update(cx, |state, cx| state.set_text(&source, cx));
+    if state.read(cx).is_parsing() {
+        ui_kit::mark_unread(cx);
+    }
+    TextView::new(&state)
+}
+
 /// The texts the view reads one at a time for `source`.
-pub(crate) fn parts(source: &str) -> Vec<SharedString> {
+fn parts(source: &str) -> Vec<SharedString> {
     let text = |view| match view {
         View::Prose(text) => Some(text),
         View::Code { source, .. } => Some(source),
@@ -221,7 +242,7 @@ impl RenderOnce for MdBlocks {
         let state = window.use_keyed_state((self.id.clone(), "split"), cx, |_, _| Split::default());
         state.update(cx, |split, _| split.refresh(&self.source, &self.definitions));
         let Some(parts) = state.read(cx).parts.clone() else {
-            return links::markdown(self.id, self.source, self.spec, self.copy, 0, self.doors).into_any_element();
+            return links::markdown(text_view(self.id, self.source, window, cx), self.spec, self.copy, 0, self.doors).into_any_element();
         };
         let views = parts.into_iter().enumerate().map(|(ix, part)| {
             let id = self.id.clone();
@@ -230,9 +251,15 @@ impl RenderOnce for MdBlocks {
                     if language.as_deref() == Some("mermaid") && closed(&source) && diagram_view::drawn(cx) =>
                 {
                     let header = code_copy::header(&self.copy, format!("{ix}:0"), language, code.clone(), cx);
-                    let shown = links::markdown(id.clone(), source, self.spec.clone(), self.copy.clone(), ix, self.doors.clone())
-                        .style(code_copy::headed_block_style())
-                        .code_block_actions(|_, _, _| div());
+                    let shown = links::markdown(
+                        text_view(id.clone(), source, window, cx),
+                        self.spec.clone(),
+                        self.copy.clone(),
+                        ix,
+                        self.doors.clone(),
+                    )
+                    .style(code_copy::headed_block_style())
+                    .code_block_actions(|_, _, _| div());
                     let shown = h_scroll(id.clone(), div().w_full().whitespace_nowrap().child(shown)).into_any_element();
                     let block = SharedString::from(format!("diagram:{}:{ix}", self.copy.owner));
                     diagram_view::block(block, code, header, shown, self.copy.hold.clone(), window, cx)
@@ -240,9 +267,15 @@ impl RenderOnce for MdBlocks {
                 View::Code { source, language, code } => {
                     // The block's own header would scroll away with a long line, so it is drawn over the scroll area.
                     let header = code_copy::header(&self.copy, format!("{ix}:0"), language, code, cx);
-                    let view = links::markdown(id.clone(), source, self.spec.clone(), self.copy.clone(), ix, self.doors.clone())
-                        .style(code_copy::bare_block_style())
-                        .code_block_actions(|_, _, _| div());
+                    let view = links::markdown(
+                        text_view(id.clone(), source, window, cx),
+                        self.spec.clone(),
+                        self.copy.clone(),
+                        ix,
+                        self.doors.clone(),
+                    )
+                    .style(code_copy::bare_block_style())
+                    .code_block_actions(|_, _, _| div());
                     let scroll = h_scroll(id, div().w_full().whitespace_nowrap().child(view));
                     code_copy::card(cx)
                         .child(scroll)
@@ -251,11 +284,13 @@ impl RenderOnce for MdBlocks {
                         .into_any_element()
                 }
                 View::Prose(text) => {
-                    links::markdown(id, text, self.spec.clone(), self.copy.clone(), ix, self.doors.clone()).into_any_element()
+                    links::markdown(text_view(id, text, window, cx), self.spec.clone(), self.copy.clone(), ix, self.doors.clone())
+                        .into_any_element()
                 }
                 View::Alert { kind, title, body } => {
                     let body = (!body.trim().is_empty()).then(|| {
-                        links::markdown(id, body, self.spec.clone(), self.copy.clone(), ix, self.doors.clone()).into_any_element()
+                        links::markdown(text_view(id, body, window, cx), self.spec.clone(), self.copy.clone(), ix, self.doors.clone())
+                            .into_any_element()
                     });
                     md_alert::callout(kind, title, body, cx)
                 }

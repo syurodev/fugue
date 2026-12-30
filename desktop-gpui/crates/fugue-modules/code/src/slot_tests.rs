@@ -6,6 +6,20 @@ use gpui::{div, prelude::*, TestAppContext, VisualTestContext};
 
 use super::*;
 
+/// Reads a document before answering: the test scheduler takes no wake from a thread of its own.
+fn at_once(content: std::sync::Arc<str>) -> fugue_docview::Answered<Option<Vec<fugue_docview::Piece>>> {
+    let reading = fugue_docview::read_pieces(content);
+    let cut = loop {
+        match reading.taken() {
+            Some(cut) => break cut.flatten(),
+            None => std::thread::yield_now(),
+        }
+    };
+    let (sender, answered) = fugue_docview::answer();
+    sender.send(cut);
+    answered
+}
+
 /// The slot in a box of a slot's size.
 struct Host(Entity<CodeSlot>);
 
@@ -29,6 +43,7 @@ fn bench(cx: &mut TestAppContext) -> Bench<'_> {
     });
     let store = cx.new(|cx| SessionStore::demo(Vec::new(), "", cx));
     let slot = cx.new(|cx| CodeSlot::new("window", store, cx));
+    slot.update(cx, |slot, _| slot.read_pieces = at_once);
     let asked: Rc<RefCell<Vec<CodeAction>>> = Rc::default();
     let heard = asked.clone();
     cx.update(|cx| cx.subscribe(&slot, move |_, action: &CodeAction, _| heard.borrow_mut().push(action.clone())).detach());
@@ -312,26 +327,6 @@ fn an_answer_that_comes_after_the_slot_closed_or_the_vault_locked_leads_nowhere(
 }
 
 #[gpui::test]
-fn a_second_answer_of_the_same_text_does_not_lose_the_first_parse(cx: &mut TestAppContext) {
-    let mut bench = bench(cx);
-    bench.open("w1", "a.md", None);
-    let text = document();
-    let update = bench.slot.read_with(bench.cx, |slot, _| slot.reads.answer(Ok(file("a.md", &text))).unwrap());
-    let store = bench.slot.read_with(bench.cx, |slot, _| slot.store.clone());
-    // Twice, each in a text of its own, drawn in between, the parse still under way.
-    let again = bench.slot.read_with(bench.cx, |slot, _| slot.reads.answer(Ok(file("a.md", &text))));
-    for update in [Some(update), again].into_iter().flatten() {
-        bench.cx.update(|window, cx| {
-            store.update(cx, |_, cx| cx.emit(update));
-            window.draw(cx).clear(cx);
-        });
-    }
-    bench.frames();
-    let pieces = bench.slot.update(bench.cx, |slot, _| slot.reading_of_view().unwrap().pieces.len());
-    assert!(pieces >= 300, "{pieces}");
-}
-
-#[gpui::test]
 fn a_named_line_of_a_file_that_changed_is_found_in_the_new_text(cx: &mut TestAppContext) {
     let mut bench = bench(cx);
     let text = document();
@@ -369,32 +364,5 @@ fn a_document_nested_too_deeply_is_shown_as_source_at_the_named_line(cx: &mut Te
     bench.slot.read_with(bench.cx, |slot, _| assert!(slot.unreadable().is_none() && slot.reading()));
 }
 
-#[gpui::test]
-fn a_tab_left_and_come_back_to_during_the_parse_gets_its_pieces(cx: &mut TestAppContext) {
-    let mut bench = bench(cx);
-    let text = document();
-    bench.open("w1", "a.md", None);
-    let answer = |bench: &mut Bench| {
-        let update = bench.slot.read_with(bench.cx, |slot, _| {
-            let (_, tab) = slot.code.active().unwrap();
-            slot.reads.answer(Ok(file(&tab.path, &text))).unwrap()
-        });
-        let store = bench.slot.read_with(bench.cx, |slot, _| slot.store.clone());
-        bench.cx.update(|window, cx| {
-            store.update(cx, |_, cx| cx.emit(update));
-            window.draw(cx).clear(cx);
-        });
-    };
-    answer(&mut bench);
-    for path in ["b.md", "a.md"] {
-        bench.state.open("w1", CodeTab { path: path.into(), ..CodeTab::default() });
-        let state = bench.state.clone();
-        bench.cx.update(|window, cx| {
-            bench.slot.update(cx, |slot, cx| slot.sync(true, false, &state, cx));
-            window.draw(cx).clear(cx);
-        });
-    }
-    answer(&mut bench);
-    bench.frames();
-    assert!(bench.slot.update(bench.cx, |slot, _| slot.reading_of_view().unwrap().pieces.len()) >= 300);
-}
+#[path = "slot_parse_tests.rs"]
+mod parses;

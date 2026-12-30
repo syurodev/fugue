@@ -92,14 +92,7 @@ fn refuse_image(_: &SharedUri) -> ImageSource {
 /// A Markdown view with the host's link policy applied. `spec` is the item's presentation at the revision of the text;
 /// `None` (a streaming text, the synthetic demo) lists nothing, so every link is plain text. `part` tells the views of
 /// one message apart for the copy buttons of their code blocks.
-pub fn markdown(
-    id: impl Into<gpui::ElementId>,
-    source: SharedString,
-    spec: Option<Arc<TranscriptRowSpec>>,
-    copy: CodeCopy,
-    part: usize,
-    doors: Doors,
-) -> TextView {
+pub fn markdown(view: TextView, spec: Option<Arc<TranscriptRowSpec>>, copy: CodeCopy, part: usize, doors: Doors) -> TextView {
     let hold = copy.hold.clone();
     let (for_draw, for_click, for_tip) = (spec.clone(), spec.clone(), spec);
     let allowed = |spec: &Option<Arc<TranscriptRowSpec>>, url: &str| spec.as_deref().is_some_and(|s| is_openable(s, url));
@@ -108,8 +101,7 @@ pub fn markdown(
     let listed = files.is_some();
     // The file a link stands for, when files can be shown at all.
     let file = move |spec: &Option<Arc<TranscriptRowSpec>>, url: &str| spec.as_deref().and_then(|s| file_refs::target(s, url));
-    TextView::markdown(id, source)
-        .style(code_copy::block_style())
+    view.style(code_copy::block_style())
         .code_block_actions(move |block, _, cx| {
             let place = format!("{part}:{}", block.span.map_or(0, |span| span.start));
             code_copy::header(&copy, place, block.lang(), block.code(), cx)

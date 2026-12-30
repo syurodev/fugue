@@ -6,6 +6,7 @@
 //! Callers: `fugue-modules/session`.
 
 mod alerts;
+mod answer;
 mod code_copy;
 mod depth;
 mod diagram_block;
@@ -20,9 +21,10 @@ mod md_alert;
 mod md_blocks;
 mod pieces;
 
+pub use answer::{answer, Answer, Answered};
 pub use code_copy::{CodeCopy, HoldFn};
 pub use file_refs::{FileTarget, OpenFile};
 pub use images::ImageContext;
 pub use links::{is_public_https, open_public, open_web, Follow};
 pub use md_blocks::{markdown, MdBlocks};
-pub use pieces::{piece_of, pieces, Definitions, Piece};
+pub use pieces::{piece_of, read_pieces, Definitions, Piece};

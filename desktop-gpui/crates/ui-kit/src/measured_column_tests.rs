@@ -16,13 +16,19 @@ struct Host {
     frames: usize,
     /// The height of each piece that is not 100 px.
     own: Rc<Cell<(usize, f32)>>,
+    /// The piece that says it is not read.
+    unread: Rc<Cell<Option<usize>>>,
 }
 
 impl Render for Host {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         self.frames += 1;
         let (other, tall) = self.own.get();
-        let draw = Rc::new(move |at: usize, _: &mut Window, _: &mut gpui::App| {
+        let unread = self.unread.get();
+        let draw = Rc::new(move |at: usize, _: &mut Window, cx: &mut gpui::App| {
+            if unread == Some(at) {
+                mark_unread(cx);
+            }
             div().w_full().h(crate::screen_px(if at == other { tall } else { 100.0 })).into_any_element()
         });
         let column = measured_column(self.state.clone(), draw, Rc::new(|_: &mut gpui::App| {}));
@@ -32,9 +38,15 @@ impl Render for Host {
 
 fn open(cx: &mut TestAppContext) -> (gpui::Entity<Host>, ColumnState, &mut VisualTestContext) {
     let state = ColumnState::new(Duration::ZERO);
-    state.set_items((0..PIECES).map(|n| Item { key: n.to_string().into(), lines: 1, slow: false }).collect());
+    state.set_items((0..PIECES).map(|n| Item { key: n.to_string().into(), lines: 1 }).collect());
     let held = state.clone();
-    let (host, cx) = cx.add_window_view(|_, _| Host { state: held, width: 400.0, frames: 0, own: Rc::new(Cell::new((0, 100.0))) });
+    let (host, cx) = cx.add_window_view(|_, _| Host {
+        state: held,
+        width: 400.0,
+        frames: 0,
+        own: Rc::new(Cell::new((0, 100.0))),
+        unread: Rc::default(),
+    });
     (host, state, cx)
 }
 
@@ -162,17 +174,18 @@ fn a_change_of_height_in_the_top_piece_moves_nothing_above_it(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn a_slow_piece_drawn_again_keeps_its_height_until_it_is_read(cx: &mut TestAppContext) {
+fn a_piece_not_read_gives_no_height_and_takes_no_aim(cx: &mut TestAppContext) {
     let (host, state, cx) = open(cx);
-    state.set_items((0..PIECES).map(|n| Item { key: format!("s{n}").into(), lines: 1, slow: n == 20 }).collect());
-    set_height(&host, cx, 20, 900.0);
-    state.go_to(20, 0.5);
-    set_height(&host, cx, 20, 900.0);
     settle(cx, &state);
     let total = state.content_size().height;
-    state.go_to(40, 0.0);
-    set_height(&host, cx, 20, 90.0);
+    host.update(cx, |host, _| host.unread.set(Some(20)));
     state.go_to(20, 0.5);
-    set_height(&host, cx, 20, 90.0);
-    assert_eq!((state.content_size().height, state.top()), (total, (20, crate::screen_px(450.0))));
+    set_height(&host, cx, 20, 30.0);
+    assert_eq!((state.place(), state.content_size().height), (None, total), "no place and no height of it");
+    host.update(cx, |host, _| host.unread.set(None));
+    set_height(&host, cx, 20, 900.0);
+    assert_eq!(state.place(), Some((20, 0.5)));
+    // Read, every height counts, a shorter one too.
+    set_height(&host, cx, 20, 40.0);
+    assert_eq!(state.content_size().height, total - crate::screen_px(60.0));
 }
