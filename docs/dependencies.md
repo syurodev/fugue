@@ -109,6 +109,23 @@ Add a row in the same PR that adds a package; this needs the `gate-change-approv
 | --- | --- | --- | --- |
 | `github.com/golangci/golangci-lint/v2` | GPL-3.0 (run as a program, never linked) | `GOLANGCI_LINT_VERSION` in `Taskfile.yml` | Its module graph is large and moves with the Go release; it runs as a program through `go run <module>@<version>`. Running a GPL tool does not make this repository GPL. ADR 0001 names this pin; the license is outside the allowed list, so it needs the user's explicit approval in review of this file. |
 
+## GPUI client grammars (`desktop-gpui/Cargo.toml`, FUG-705)
+
+The tree-sitter grammars behind the colours of code, taken as features of `gpui-component`, which pins them, but for bash and YAML, whose releases there stop the process on some texts: those two are direct dependencies, registered in `ui-kit/src/languages.rs`. `desktop-gpui/Cargo.lock` locks the versions. All compile C through `cc` and run in the client's process, so a block is bounded in size and time (`ui-kit/src/code_colors.rs`). The four older features (go, python, rust, typescript) and `tree-sitter-json` are MIT too.
+
+| Crate | Version | License | Reason | Approver | Enters |
+| --- | --- | --- | --- | --- | --- |
+| `tree-sitter-bash` | `0.25.1` | MIT | Shell; newer than the Kit's 0.23.3, which overflows on here-documents | owner, FUG-705 | FUG-705 |
+| `tree-sitter-css` | `0.23.2` | MIT | CSS | owner, FUG-705 | FUG-705 |
+| `tree-sitter-html` | `0.23.2` | MIT | HTML | owner, FUG-705 | FUG-705 |
+| `tree-sitter-java` | `0.23.5` | MIT | Java | owner, FUG-705 | FUG-705 |
+| `tree-sitter-javascript` | `0.23.1` | MIT | JavaScript and JSX; TSX builds on it | owner, FUG-705 | FUG-705 |
+| `tree-sitter-lua` | `0.4.1` | MIT | Lua | owner, FUG-705 | FUG-705 |
+| `tree-sitter-md` | `0.5.4` | MIT | Markdown, block and inline | owner, FUG-705 | FUG-705 |
+| `tree-sitter-sequel` | `0.3.13` | MIT | SQL | owner, 2026-12-30 | FUG-705 |
+| `tree-sitter-toml-ng` | `0.7.0` | MIT | TOML | owner, FUG-705 | FUG-705 |
+| `tree-sitter-yaml` | `0.8.0` | MIT | YAML; newer than the Kit's 0.7.2, which aborts on deep nesting | owner, FUG-705 | FUG-705 |
+
 ## Core Rust (`core/Cargo.toml`, enters FUG-567)
 
 Rows for every direct crate declared in `core/Cargo.toml`. Every version is pinned with `=` and locked by `core/Cargo.lock`. Changing this table requires the `gate-change-approved` label.
