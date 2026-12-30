@@ -1320,7 +1320,8 @@ snapshot tests of `services/snapshots`.
 | The turn exists | `track` |
 | The turn ends | `end`, then the `turn_diff` item and the `possible_secret` notice, before the end is appended. While the host stops none is taken and the item says `unavailable`; the turns that end with their session share one cap |
 | The session ends | The priming is stopped, without waiting for it as the Go host does, and `release_session` drops what it held, baselines included |
-| `ReadTurnBaseline` | App only; the path is confined to the root like a read, also for a file that is gone, then looked up in memory by session |
+| `ReadTurnBaseline` | App only; the path is confined to the root like a read, also for a file that is gone, then looked up in memory by session. Unlike the Go host it answers only a session of the asking workspace, and `locked` with no text while the vault is locked |
+| Changed-line marks | `ReadLocalFile` with `marks` (FUG-496, not in the Go host): the text sent, compared with the baseline of the session named, or else of the latest-started turn, in both cases of a session of the asking workspace. No old text while the vault is locked. A turn drops its session's baselines of every file it changed, all of them when it could not record a directory, and those below a repository it did not record. Another session keeps its own of those for a tab of it, but is no longer picked when none is named |
 | Clean-up | `maintain` a minute after start and every 24 h; counts and the keys of oversized shadows are logged |
 | Host stop | The sessions end their turns, then the priming and the clean-up are stopped |
 

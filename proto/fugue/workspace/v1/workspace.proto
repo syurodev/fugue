@@ -230,6 +230,15 @@ message ReadLocalFileRequest {
   // link asks what a click on a link of the Markdown file at path may do, and nothing is read: it is
   // the destination as written. The answer has kind "link" and the verdict.
   string link = 7;
+  // marks asks which lines of a text file changed since the start of the last turn that changed it.
+  // The answer's stamp then also names the baseline they were compared with, so a client asks again
+  // when a turn ends: the file may be the same and the marks not.
+  bool marks = 8;
+  // marks_session_id is the session the file was opened from. Empty takes the latest-started turn of
+  // any session of the workspace that the host keeps a baseline of the file from.
+  string marks_session_id = 9;
+  // marks_full_old_line is the old_start_line of one change whose old text is wanted in full.
+  int64 marks_full_old_line = 10;
 }
 message ReadLocalFileResponse {
   // kind is "text", "binary", "too_large", "directory", "unchanged", "link", or "no_permission" for a file
@@ -255,6 +264,36 @@ message ReadLocalFileResponse {
   // root_name is the workspace root that holds resolved_path, for SetOpenFiles with root_relative_path;
   // empty outside every root.
   string root_name = 12;
+  // marks is set on a "text" answer to a request for the marks of the whole file. It belongs to the
+  // content and stamp of this answer.
+  LineMarks marks = 14;
+}
+// LineMarks says what differs from the file as a turn found it. It compares line by line, without
+// line endings, byte order mark or final newline. Whoever wrote since the turn started is in it: a
+// command, the user, another session.
+message LineMarks {
+  // status is "ready", "none" (no baseline is kept, which is not "nothing changed"), "too_large"
+  // (not compared) or "locked" (the vault is locked, so no old text is given).
+  string status = 1;
+  string session_id = 2;
+  string turn_id = 3;
+  bool file_existed = 4;
+  repeated LineChange changes = 5;
+  int64 added_lines = 6;
+  int64 removed_lines = 7;
+}
+message LineChange {
+  // kind is "added", "changed" or "deleted".
+  string kind = 1;
+  // start_line is the first line of the change in the file, from 1. For "deleted" it is the line the
+  // removed ones stood before, one past the last at the end.
+  int64 start_line = 2;
+  int64 line_count = 3;
+  int64 old_start_line = 4;
+  int64 old_line_count = 5;
+  // old_text is what stood there, joined by line feeds. old_text_cut says it is not all of it.
+  string old_text = 6 [debug_redact = true];
+  bool old_text_cut = 7;
 }
 // LocalFileLink is the host's verdict on one link of a Markdown file.
 message LocalFileLink {
@@ -334,8 +373,9 @@ message SetOpenFilesResponse {
 // endings, no BOM, no final newline; `file_existed` is false when the turn created the file and
 // the baseline is empty), "too_large" (the file was over 1 MiB at the start of the turn, so
 // no baseline is kept) or "none" (no turn of this session changed it, or the host no longer
-// holds it: the app falls back to the last version it saw). `turn_id` names the turn whose
-// start the baseline is.
+// holds it, or the session is not of the workspace: the app falls back to the last version it saw)
+// or "locked" (the vault is locked, so no text is given). `turn_id` names the turn whose start the
+// baseline is.
 message ReadTurnBaselineRequest {
   string session_id = 1;
   string workspace_id = 2;
