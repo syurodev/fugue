@@ -32,6 +32,8 @@ pub struct GridModel {
     payloads: HashMap<SlotId, Arc<SlotPayload>>,
     /// The open files of the Code module. They belong to the window, not to a slot: closing the slot keeps them.
     code: CodeState,
+    /// The slots in the order they were last made active, the latest last (`grid_focus.rs`).
+    recent: Vec<SlotId>,
 }
 
 impl Default for GridModel {
@@ -53,6 +55,7 @@ impl GridModel {
             sessions: HashMap::new(),
             left: HashMap::new(),
             payloads: HashMap::new(),
+            recent: Vec::new(),
         }
     }
 
@@ -96,22 +99,6 @@ impl GridModel {
         [Preset::OneUp, Preset::TwoUp, Preset::TwoByTwo]
             .into_iter()
             .find(|p| self.columns.len() == p.shape().0 && self.columns.iter().all(|c| c.rows.len() == p.shape().1))
-    }
-
-    /// Makes `id` active; while a slot is maximized the maximized one follows, so the active slot is always drawn.
-    fn activate(&mut self, id: SlotId) {
-        self.active = id;
-        if self.maximized.is_some() {
-            self.maximized = Some(id);
-        }
-    }
-
-    pub fn focus(&mut self, id: SlotId) -> bool {
-        if self.slot(id).is_none() {
-            return false;
-        }
-        self.activate(id);
-        true
     }
 
     /// Focuses the slot at `index` in reading order.
@@ -375,6 +362,9 @@ impl GridModel {
         changed
     }
 }
+
+#[path = "grid_focus.rs"]
+mod focus_ops;
 
 #[path = "grid_drop.rs"]
 mod drop_ops;

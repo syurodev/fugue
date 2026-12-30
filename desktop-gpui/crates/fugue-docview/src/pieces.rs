@@ -10,6 +10,7 @@ use std::sync::Arc;
 use gpui::SharedString;
 use markdown::mdast::Node;
 
+use crate::anchors;
 use crate::answer::{self, Answered};
 use crate::depth;
 use crate::parts::{self, Given, View};
@@ -17,7 +18,7 @@ use crate::parts::{self, Given, View};
 /// A new piece starts at the next block once one has this many bytes, and at every heading.
 const PIECE: usize = 1024;
 /// Room for the parser, and for the drop of any tree it can make.
-const STACK: usize = 64 * 1024 * 1024;
+pub(crate) const STACK: usize = 64 * 1024 * 1024;
 /// The most that definitions may add to the parts of one document, over all of them: each is copied into every part
 /// that refers to it, and each part is parsed.
 const EXPANSION: usize = 1024 * 1024;
@@ -37,6 +38,8 @@ pub enum Refusal {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Piece {
     pub text: SharedString,
+    /// The names a link finds in these lines, each with its line.
+    pub anchors: Arc<[(String, u32)]>,
     /// What the view is handed for the text.
     pub(crate) drawn: Arc<[View]>,
     pub line: u32,
@@ -147,13 +150,14 @@ fn cut(source: &str, given_up: &dyn Fn() -> bool) -> Read {
             _ => cut.push((from, to, first, last, found)),
         }
     }
+    let named = anchors::of(&root);
     depth::dismantle(root);
     let mut room = EXPANSION;
     if cut.is_empty() {
         let lines = u32::try_from(source.lines().count()).unwrap_or(u32::MAX);
         let text = SharedString::from(source.to_owned());
         let drawn = parts::drawn(&text, &Given::new(&[]), &mut room).ok_or(Refusal::Expands)?;
-        return Ok(vec![Piece { text, drawn, line: 0, lines }]);
+        return Ok(vec![Piece { text, drawn, anchors: named.into(), line: 0, lines }]);
     }
     let pieces = cut.into_iter().map(|(from, to, line, end, found)| {
         if given_up() {
@@ -170,8 +174,11 @@ fn cut(source: &str, given_up: &dyn Fn() -> bool) -> Read {
             wanted.extend(uses.iter().map(String::as_str));
             listed.push((name.to_owned(), definition.clone()));
         }
+        // Names are in the order of their lines, so each piece finds its own without reading them all.
+        let held = named.partition_point(|(_, at)| *at < line)..named.partition_point(|(_, at)| *at < end);
+        let within = named.get(held).unwrap_or_default().iter().cloned().collect();
         let drawn = parts::drawn(&text, &Given::new(&listed), &mut room).ok_or(Refusal::Expands)?;
-        Ok(Piece { text, drawn, line, lines: end.saturating_sub(line).max(1) })
+        Ok(Piece { text, drawn, anchors: within, line, lines: end.saturating_sub(line).max(1) })
     });
     pieces.collect()
 }

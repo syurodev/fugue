@@ -7,6 +7,7 @@ use fugue_store::{CodeReads, CodeState, CodeUpdate, FileBody, FileRead, Renamed,
 use gpui::{App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, SharedString, Subscription, Task, Window};
 use ui_kit::{CodeText, ContextMenu, Tween};
 
+use crate::follow::Aim;
 use crate::marks::Marks;
 use crate::reading::{ReadPieces, Reading};
 
@@ -87,6 +88,8 @@ pub struct CodeSlot {
     pub(crate) jumps: u64,
     /// The changed-line marks of the file in view.
     pub(crate) marks: Marks,
+    pub(crate) aim: Option<Aim>,
+    pub(crate) sought: u64,
     /// The last tab has just closed: the strip stays while it folds away.
     pub(crate) emptied: Option<Task<()>>,
     /// The width the slot was last laid out with, in design pixels; 0 before the first layout.
@@ -136,6 +139,8 @@ impl CodeSlot {
             pending: None,
             jumps: 0,
             marks: Marks::default(),
+            aim: None,
+            sought: 0,
             emptied: None,
             width: 0.0,
             open: false,
@@ -159,6 +164,7 @@ impl CodeSlot {
         let (was, had) = (self.active_key(), self.code.tabs().next().is_some());
         (self.open, self.locked, self.code) = (open, locked, code.clone());
         let now = self.active_key();
+        self.aim_after(was.as_ref(), now.as_ref());
         if was != now {
             self.notice = None;
             // The page that leaves the screen keeps its place, and tints nothing when it is back.
@@ -230,7 +236,7 @@ impl CodeSlot {
 
     /// The window closes: nothing of it stays watched.
     pub fn close(&mut self, cx: &mut Context<Self>) {
-        self.editor = None;
+        (self.editor, self.aim) = (None, None);
         self.marks.forget();
         let commands = self.reads.close();
         self.store.read(cx).send_code(commands);
@@ -246,6 +252,7 @@ impl CodeSlot {
         if let Some(reading) = self.readings.remove(&from) {
             self.readings.insert(to.clone(), reading);
         }
+        self.aim_renamed(&from, &to);
         if self.pending.as_ref() == Some(&from) {
             self.pending = Some(to);
         }

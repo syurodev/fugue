@@ -32,6 +32,9 @@ use ui_kit::px;
 /// Gap between a block and the prose next to it, the same as between paragraphs.
 const PART_GAP: f32 = 12.0;
 
+use crate::file_refs::OpenFile;
+use crate::linking::Linked;
+
 /// The parts of one text; `None` when it is drawn whole.
 #[derive(Default)]
 struct Split {
@@ -75,20 +78,26 @@ pub struct MdBlocks {
     spec: Option<Arc<TranscriptRowSpec>>,
     images: Option<ImageContext>,
     copy: CodeCopy,
-    follow: Option<links::Follow>,
+    doors: links::Doors,
     /// The parts of a piece of a document, made where it was read.
     ready: Option<Arc<[View]>>,
 }
 
 pub fn markdown(id: impl Into<ElementId>, source: SharedString, spec: Option<Arc<TranscriptRowSpec>>, copy: CodeCopy) -> MdBlocks {
-    MdBlocks { id: id.into(), source, spec, images: None, copy, follow: None, ready: None }
+    MdBlocks { id: id.into(), source, spec, images: None, copy, doors: links::Doors::default(), ready: None }
 }
 
 impl MdBlocks {
     /// Draws `piece` of a document, whose text this view was made with: its parts as they were read and asked about.
     /// Every link is clickable and hands its destination to `follow`: a file's links are judged one at a time.
     pub fn following(mut self, piece: &Piece, follow: links::Follow) -> Self {
-        (self.ready, self.follow) = (Some(piece.drawn.clone()), Some(follow));
+        (self.ready, self.doors.follow) = (Some(piece.drawn.clone()), Some(follow));
+        self
+    }
+
+    /// Makes the files the host listed in this text clickable.
+    pub fn with_files(mut self, open: OpenFile) -> Self {
+        self.doors.files = Some(open);
         self
     }
 
@@ -101,13 +110,18 @@ impl MdBlocks {
 }
 
 impl RenderOnce for MdBlocks {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         if let (Some(spec), Some(img_ctx)) = (self.spec.as_deref(), self.images.as_ref()) {
             let paths = images::idle_local_paths(spec, &img_ctx.local);
             if !paths.is_empty() {
                 let load = img_ctx.load_local.clone();
                 window.defer(cx, move |_, cx| load(paths, cx));
             }
+        }
+        if let Some(spec) = self.spec.as_ref().filter(|_| self.doors.files.is_some()) {
+            let linked = window.use_keyed_state((self.id.clone(), "files"), cx, |_, _| Linked::default());
+            linked.update(cx, |linked, cx| linked.refresh(&self.id, &self.source, spec, cx));
+            self.source = linked.read(cx).text.clone();
         }
         let mut source = self.source;
         let parts = match self.ready.as_deref() {
@@ -123,7 +137,7 @@ impl RenderOnce for MdBlocks {
             }
         };
         let Some(parts) = parts else {
-            return links::markdown(text_view(self.id, 0, source, window, cx), self.spec, self.copy, 0, self.follow).into_any_element();
+            return links::markdown(text_view(self.id, 0, source, window, cx), self.spec, self.copy, 0, self.doors).into_any_element();
         };
         let views = parts.into_iter().enumerate().map(|(ix, part)| {
             let id = self.id.clone();
@@ -137,7 +151,7 @@ impl RenderOnce for MdBlocks {
                         self.spec.clone(),
                         self.copy.clone(),
                         ix,
-                        self.follow.clone(),
+                        self.doors.clone(),
                     )
                     .style(code_copy::headed_block_style())
                     .code_block_actions(|_, _, _| div());
@@ -153,7 +167,7 @@ impl RenderOnce for MdBlocks {
                         self.spec.clone(),
                         self.copy.clone(),
                         ix,
-                        self.follow.clone(),
+                        self.doors.clone(),
                     )
                     .style(code_copy::bare_block_style())
                     .code_block_actions(|_, _, _| div());
@@ -165,12 +179,12 @@ impl RenderOnce for MdBlocks {
                         .into_any_element()
                 }
                 View::Prose(text) => {
-                    links::markdown(text_view(id, ix, text, window, cx), self.spec.clone(), self.copy.clone(), ix, self.follow.clone())
+                    links::markdown(text_view(id, ix, text, window, cx), self.spec.clone(), self.copy.clone(), ix, self.doors.clone())
                         .into_any_element()
                 }
                 View::Alert { kind, title, body } => {
                     let body = (!body.trim().is_empty()).then(|| {
-                        links::markdown(text_view(id, ix, body, window, cx), self.spec.clone(), self.copy.clone(), ix, self.follow.clone())
+                        links::markdown(text_view(id, ix, body, window, cx), self.spec.clone(), self.copy.clone(), ix, self.doors.clone())
                             .into_any_element()
                     });
                     md_alert::callout(kind, title, body, cx)

@@ -145,12 +145,15 @@ impl GridModel {
             sessions,
             left: HashMap::new(),
             payloads,
+            recent: Vec::new(),
             code: snapshot.code,
         };
         let slots = grid.slots();
         let maximized = snapshot.maximized.and_then(|i| slots.get(i)).map(|s| s.id);
         grid.active = maximized.or_else(|| slots.get(snapshot.active).map(|s| s.id)).unwrap_or(slots[0].id);
         grid.maximized = maximized;
+        // It was in use last: a file pressed later does not take it for the one left longest.
+        grid.recent.push(grid.active);
         grid.is_consistent().ok().map(|()| grid)
     }
 
