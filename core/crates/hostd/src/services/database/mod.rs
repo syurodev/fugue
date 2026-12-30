@@ -6,6 +6,7 @@
 //! Callers: `services::router` and `main`.
 
 use std::future::Future;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use fugue_database::{Answer, Database, Host, Parts, HISTORY_PRUNE_EVERY};
@@ -78,7 +79,17 @@ pub(crate) fn open(
     let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
     let secrets = SecretStore::new(Arc::clone(store), vault.clone(), Arc::clone(&clock), ids.clone());
     let host = Arc::new(Side { mask: Arc::clone(&mask), logger: Arc::clone(logger) });
-    let database = Database::new(Parts { store: Arc::clone(store), vault: vault.clone(), secrets, clock, ids, ssh: Some(ssh), host });
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let database = Database::new(Parts {
+        store: Arc::clone(store),
+        vault: vault.clone(),
+        secrets,
+        clock,
+        ids,
+        ssh: Some(ssh.for_database()),
+        host,
+        home,
+    });
     // Weak: the database holds the mask.
     let held = Arc::downgrade(&database);
     mask.keep_masked(Box::new(move |limit| held.upgrade().map(|database| database.held_secrets(limit)).unwrap_or_default()));
@@ -177,7 +188,16 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter
         .add("ProvidePassword", c::take_provided, c::provide_password)?
         .add("ListHistory", std::convert::identity::<pb::ListHistoryRequest>, c::list_history)?
         .add("ClearHistory", std::convert::identity::<pb::ClearHistoryRequest>, c::clear_history)?;
-    Ok(routes.router)
+    let (state, db) = (Arc::clone(&core.state), Arc::clone(&core.database));
+    let router =
+        routes.router.route_server_stream(SERVICE, "TestConnection", REQUEST_MAX_BYTES, move |ctx, req: pb::TestConnectionRequest| {
+            let (state, db, args) = (Arc::clone(&state), Arc::clone(&db), c::take_test(req));
+            async move {
+                admit(&state, &ctx)?;
+                c::test_connection(db, args).await
+            }
+        });
+    Ok(router)
 }
 
 #[cfg(test)]

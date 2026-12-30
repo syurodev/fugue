@@ -110,7 +110,7 @@ pub(crate) fn prepare_new(conn: &Sqlite, ids: &dyn IdGenerator, clock: &dyn Cloc
 
 /// A connection may name a configuration its scope sees, and a global one only a global one.
 /// Called inside the save's SQLite transactions so a concurrent SSH delete cannot slip past.
-fn check_ssh(ssh: Option<&dyn SshConfigs>, conn: &Sqlite, c: &Connection) -> Result<(), Error> {
+pub(crate) fn check_ssh(ssh: Option<&dyn SshConfigs>, conn: &Sqlite, c: &Connection) -> Result<(), Error> {
     let id = &c.settings.ssh_config_id;
     if id.is_empty() {
         return Ok(());
