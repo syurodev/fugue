@@ -5,8 +5,12 @@
 //! Callers: `fugue-app`.
 
 mod body;
+mod keys;
+mod reading;
 mod slot;
 mod tabs;
 mod words;
 
+pub use keys::{bind_keys, CloseTab, NextTab, PreviousTab, KEY_CONTEXT};
 pub use slot::{CodeAction, CodeSlot};
+pub use words::tab_key;

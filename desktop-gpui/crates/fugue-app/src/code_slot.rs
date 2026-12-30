@@ -1,10 +1,10 @@
 //! The window's Code slot and its grid: the grid owns the tabs, so that they are saved with the layout, and the slot
 //! is told of each change (FUG-496).
 
-use fugue_module_code::{CodeAction, CodeSlot};
-use fugue_store::{CodeTab, Renamed, SessionStore, SlotKind};
+use fugue_module_code::{tab_key, CloseTab, CodeAction, CodeSlot, NextTab, PreviousTab, KEY_CONTEXT};
+use fugue_store::{CodeState, CodeTab, Renamed, SessionStore, SlotKind};
 use gpui::prelude::*;
-use gpui::{Context, Entity, Window};
+use gpui::{Context, Div, Entity, SharedString, Stateful, Window};
 
 use crate::frame::AppFrame;
 
@@ -26,8 +26,11 @@ pub(crate) fn create(window_id: &str, store: &Entity<SessionStore>, window: &mut
 impl AppFrame {
     /// Keeps the line the person is at with its tab, then hands the slot the tabs.
     pub(crate) fn sync_code(&mut self, cx: &mut Context<Self>) {
-        if let Some(((root, path), line)) = self.code.read(cx).position(cx) {
-            let held = self.grid.code().active().is_some_and(|(_, tab)| tab.root == root && tab.path == path);
+        let code = self.grid.code();
+        if let Some(((workspace, root, path), line)) = self.code.read(cx).position(code.jumps(), cx) {
+            // The same path in another workspace is another file.
+            let held =
+                code.shown() == Some(workspace.as_str()) && code.active().is_some_and(|(_, tab)| tab.root == root && tab.path == path);
             if held {
                 self.grid.code_mut().set_scroll(line);
             }
@@ -56,10 +59,34 @@ impl AppFrame {
         }
         let code = self.grid.code_mut();
         let session = code.active().and_then(|(_, tab)| tab.session_id.clone());
+        let at = |code: &CodeState, key: &SharedString| code.tabs().position(|tab| tab_key(tab) == key.as_ref());
         match action {
-            CodeAction::Activate(at) => code.activate(*at),
-            CodeAction::Close(at) => code.close(*at),
-            CodeAction::Move { from, to } => code.move_tab(*from, *to),
+            CodeAction::Activate(key) => {
+                if let Some(at) = at(code, key) {
+                    code.activate(at);
+                }
+            }
+            CodeAction::Close(key) => {
+                if let Some(at) = at(code, key) {
+                    code.close(at);
+                }
+            }
+            CodeAction::CloseOthers(key) => {
+                let others: Vec<String> = code.tabs().map(tab_key).filter(|held| held != key.as_ref()).collect();
+                for other in others {
+                    if let Some(at) = at(code, &other.into()) {
+                        code.close(at);
+                    }
+                }
+                if let Some(at) = at(code, key) {
+                    code.activate(at);
+                }
+            }
+            CodeAction::Move { key, to } => {
+                if let Some(from) = at(code, key) {
+                    code.move_tab(from, *to);
+                }
+            }
             CodeAction::Source(source) => code.set_source(*source),
             CodeAction::Workspace(workspace) => code.show(workspace),
             CodeAction::Renamed(Renamed { from, to, spelled }) => {
@@ -76,4 +103,35 @@ impl AppFrame {
         };
         self.grid_changed(cx);
     }
+
+    /// Gives the slot `wrapper`, which shows the module with a file open, the keys of its tabs. On the slot and not on
+    /// its body, so that they are heard from its header too.
+    pub(crate) fn code_keys(&self, wrapper: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        if self.grid.code().active().is_none() {
+            return wrapper;
+        }
+        wrapper
+            .key_context(KEY_CONTEXT)
+            .on_action(cx.listener(|this, _: &CloseTab, _, cx| {
+                if let Some((_, tab)) = this.grid.code().active() {
+                    this.code_asked(&CodeAction::Close(tab_key(tab).into()), cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &NextTab, _, cx| this.step_tab(1, cx)))
+            .on_action(cx.listener(|this, _: &PreviousTab, _, cx| this.step_tab(-1, cx)))
+    }
+
+    fn step_tab(&mut self, by: isize, cx: &mut Context<Self>) {
+        let code = self.grid.code();
+        let (Some((at, _)), count) = (code.active(), code.tabs().count()) else { return };
+        let next = (at as isize + by).rem_euclid(count as isize) as usize;
+        let key = code.tabs().nth(next).map(tab_key);
+        if let Some(key) = key {
+            self.code_asked(&CodeAction::Activate(key.into()), cx);
+        }
+    }
 }
+
+#[cfg(test)]
+#[path = "code_slot_tests.rs"]
+mod tests;

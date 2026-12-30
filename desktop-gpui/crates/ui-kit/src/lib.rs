@@ -10,6 +10,7 @@ mod banner;
 mod brand;
 mod clipboard;
 mod closable_tabs;
+mod code_jump;
 mod code_view;
 mod composer;
 mod context_menu;
@@ -23,6 +24,7 @@ mod glide;
 mod h_scroll;
 mod lightbox;
 mod list_model;
+mod live_menu;
 mod measure;
 mod menu_model;
 mod module_switch;
@@ -83,7 +85,7 @@ pub use measure::{small_text_width, watch_width};
 pub use menu_model::{MenuEntry, MenuItem};
 pub use module_switch::{sliding_wash, Leaves, SlidingWash, Swap, SwapAt};
 pub use morph::{ease_in_out, morph_bounds, ramp, Flight, Morph};
-pub use motion::{activity_dots, after_layout, change_height, fade_in, settle_fill, ACTIVITY_W, HEIGHT_TIME};
+pub use motion::{activity_dots, after_layout, change_height, fade_in, flash, settle_fill, ACTIVITY_W, HEIGHT_TIME};
 pub use overlays::{bar_overlays, dismiss_overlays};
 pub use panel::{
     filter_input, panel_row, panel_shadow, panel_tabs, ring_room, split_bar, text_action, PanelTab, PANEL_GAP, PANEL_INSET, PANEL_LABEL_H,

@@ -101,7 +101,11 @@ impl ClosableTabs {
     /// The strip in a title bar (`tab_bar.rs`): as wide as its tabs, with no track and no scrollbar. Where they do not
     /// fit, their ends fade and a button after them, named `label`, opens the menu that `all` builds.
     pub fn in_title_bar(mut self, label: impl Into<SharedString>, all: MenuBuilder) -> Self {
-        self.bar = Some(AllTabs { label: label.into(), all });
+        let active = self.active.as_deref().unwrap_or_default();
+        let listed = self.tabs.iter().fold(active.to_owned(), |listed, tab| {
+            format!("{listed}\n{}\t{}\t{}", tab.key, tab.title, tab.detail.as_deref().unwrap_or_default())
+        });
+        self.bar = Some(AllTabs { label: label.into(), all, listed: listed.into() });
         self
     }
 }

@@ -73,6 +73,11 @@ The tabs, their scroll line and the Markdown view are kept per workspace (`CodeS
 slot is closed. A file is read only while its tab is in view, and read again when the window gets the focus back. The
 host resolves every path and link; the client opens with the default app only what the host's answer allows.
 
+The reading view is a list of pieces (`fugue-docview/src/chunks.rs`), so only the pieces in view are laid out and the
+place is held by piece. Selection copies what is drawn, and a footnote or a list that spans two pieces is drawn per piece.
+What nests deeper than the Markdown view can draw is shown as written (`nesting.rs`), in the transcript too. While the
+slot holds a file it takes Cmd/Ctrl+W (close the tab), Ctrl+Tab and Ctrl+Shift+Tab.
+
 ### Slot payloads (FUG-448)
 
 `SlotKind` stays a small `Copy` enum; what a Memory slot holds is beside it (`GridModel::payload_in`, `slot_payload.rs`,
@@ -780,7 +785,8 @@ its name, `fugue-desktop-gpui`, so `task run` and `measure.sh` work unchanged.
 | `fugue-modules/session` (package `fugue-module-session`) | views: transcript rows, composer, session tree view, transcript view | `fugue-store`, `ui-kit`, `fugue-docview` |
 | `fugue-modules/accounts` (package `fugue-module-accounts`) | views: account cards, quota rows, sign-in block; the pure presentation rules (login chip, window labels, URL boundary) | `fugue-store`, `ui-kit` |
 | `fugue-modules/settings` (package `fugue-module-settings`) | views: the Settings window's General, Workspaces and Host panes; the pure rules (Confirm, Save, editor sync, link pill) | `fugue-store`, `ui-kit` |
-| `fugue-modules/{files,file,tasks,workitems,memory,workspace,ssh,api,database,argocd}` | empty scaffolds (FUG-448); each `lib.rs` names the ticket that fills it | none yet |
+| `fugue-modules/code` (package `fugue-module-code`) | views: the Code slot (FUG-496): tabs, path line, the code and reading views | `fugue-store`, `ui-kit`, `fugue-docview` |
+| `fugue-modules/{files,tasks,workitems,memory,workspace,ssh,api,database,argocd}` | empty scaffolds (FUG-448); each `lib.rs` names the ticket that fills it | none yet |
 | `fugue-native` | the host process (FUG-398): executable checks, login-shell PATH, start and supervise `fugue serve`, exit-code refusals, background marker, lock and lease; no GPUI | `fugue-hostlink` |
 | `fugue-app` | frame (title bar, rail, sidebar, slot), windows, `main`, host start screens, perf, demo sample data | `fugue-modules/*`, `fugue-store`, `fugue-native`, `ui-kit` |
 

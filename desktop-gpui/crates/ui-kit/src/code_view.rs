@@ -1,10 +1,15 @@
 //! A file's text as code (FUG-496): the Kit's editor, read-only, with line numbers and no wrapping. Only the lines in
 //! view are laid out, and selecting and copying work as in any editor. Editing small things comes later, in this view.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::prelude::*;
-use gpui::{point, App, Context, Entity, IntoElement, Pixels, SharedString, Subscription, Window};
-use gpui_component::input::{Editor, EditorState};
+use gpui::{point, App, Context, Entity, FocusHandle, Focusable as _, IntoElement, Pixels, SharedString, Subscription, Window};
+use gpui_component::input::{Editor, EditorState, LineDecorationCollection};
 use gpui_component::ActiveTheme as _;
+
+use crate::code_jump::{Glide, Mark};
 
 /// The editor's row, in times its font size (the Kit's own, not exported).
 const LINE_HEIGHT: f32 = 1.5;
@@ -22,9 +27,27 @@ fn highlighted(language: &str) -> &'static str {
     }
 }
 
+/// The row height before the editor has been laid out, rounded to whole pixels as GPUI rounds a line height.
+fn guessed_row(cx: &App) -> Pixels {
+    gpui::px((cx.theme().mono_font_size.as_f32() * LINE_HEIGHT).round())
+}
+
+/// The line asked for, until the editor has drawn and said how tall its rows are.
+#[derive(Clone, Copy)]
+struct Placing {
+    line: u32,
+    /// The row height the view was put there with.
+    row: Pixels,
+}
+
 /// The text of one file and where the person is in it.
 pub struct CodeText {
     state: Entity<EditorState>,
+    placing: Rc<Cell<Option<Placing>>>,
+    band: Option<LineDecorationCollection>,
+    strength: Rc<Cell<f32>>,
+    /// The number of the newest jump; an older one stops.
+    newest: Rc<Cell<u64>>,
 }
 
 impl CodeText {
@@ -32,30 +55,34 @@ impl CodeText {
     pub fn new<V: 'static>(language: &str, text: &str, first_line: u32, window: &mut Window, cx: &mut Context<V>) -> Self {
         let language = highlighted(language);
         let state = cx.new(|cx| EditorState::new(window, cx).language(language).soft_wrap(false).searchable(true));
-        let this = Self { state };
+        let this = Self { state, placing: Rc::default(), band: None, strength: Rc::new(Cell::new(1.0)), newest: Rc::default() };
         this.set(text, first_line, window, cx);
         this
     }
 
-    /// Puts a new text in, with `first_line` at the top of the view.
+    /// Puts a new text in, with `first_line` at the top of the view and the sideways place kept.
     pub fn set(&self, text: &str, first_line: u32, window: &mut Window, cx: &mut App) {
         let text = SharedString::from(text.to_owned());
-        let line: Pixels = cx.theme().mono_font_size * LINE_HEIGHT;
-        self.state.update(cx, |state, cx| {
-            state.set_value(text, window, cx);
-            if first_line > 0 {
-                let top = -(line * first_line as f32);
-                state.set_scroll_offset(point(gpui::px(0.0), top), cx);
-            }
-        });
+        let x = self.state.read(cx).scroll_offset().x;
+        self.state.update(cx, |state, cx| state.set_value(text, window, cx));
+        let row = self.state.read(cx).line_height().unwrap_or_else(|| guessed_row(cx));
+        let top = point(x, -(row * first_line as f32));
+        self.state.update(cx, |state, cx| state.set_scroll_offset(top, cx));
+        self.placing.set(Some(Placing { line: first_line, row }));
+        settle(self.state.downgrade(), self.placing.clone(), window);
     }
 
-    /// The line at the top of the view, 0-based; `None` before the first layout.
+    /// The line at the top of the view, 0-based.
     pub fn first_line(&self, cx: &App) -> Option<u32> {
         let state = self.state.read(cx);
-        let line = f32::from(state.line_height()?);
-        let top = -f32::from(state.scroll_offset().y);
-        Some((top / line.max(1.0)).round().max(0.0) as u32)
+        match (self.placing.get(), state.line_height()) {
+            // Not yet put there with the editor's own rows: what was asked for is where it is going.
+            (Some(placing), row) if row.is_none_or(|row| row != placing.row) => Some(placing.line),
+            (_, row) => {
+                let top = -f32::from(state.scroll_offset().y);
+                Some((top / f32::from(row?).max(1.0)).round().max(0.0) as u32)
+            }
+        }
     }
 
     /// Calls `moved` whenever the editor changes, a scroll among the changes.
@@ -63,8 +90,56 @@ impl CodeText {
         cx.observe(&self.state, move |view, _, cx| moved(view, cx))
     }
 
+    /// Takes the view to `first_line` (0-based) and bands the lines `first..=last` (1-based) for a moment; at once
+    /// under reduced motion.
+    pub fn go_to(&mut self, first_line: u32, (first, last): (u32, u32), window: &mut Window, cx: &mut App) {
+        let number = self.newest.get().wrapping_add(1);
+        self.newest.set(number);
+        // An editor not yet laid out keeps its wanted line, so that it lands there with its own rows.
+        if self.state.read(cx).line_height().is_some() {
+            self.placing.set(None);
+        }
+        let rows = first.saturating_sub(1) as usize..last.max(first) as usize;
+        let band = Rc::new(Mark { rows, strength: self.strength.clone() });
+        let band = match &self.band {
+            Some(held) => {
+                held.set_provider(band, cx);
+                held.clone()
+            }
+            None => self.state.update(cx, |state, cx| state.create_line_decorations_collection(band, cx)),
+        };
+        self.band = Some(band.clone());
+        let row = self.state.read(cx).line_height().unwrap_or_else(|| guessed_row(cx));
+        let glide = Glide::new(self.state.downgrade(), row, first_line, band, self.strength.clone(), self.newest.clone(), number);
+        glide.start(window, cx);
+    }
+
+    /// What takes the keys when the code is to have them.
+    pub fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.state.read(cx).focus_handle(cx)
+    }
+
     /// Fills its parent. `name` is what a screen reader says.
     pub fn view(&self, name: impl Into<SharedString>) -> impl IntoElement {
         Editor::new(&self.state).readonly(true).appearance(false).bordered(false).h(gpui::relative(1.0)).aria_label(name.into())
     }
 }
+
+/// Puts the view on its line again once the editor knows how tall its rows are, which it does after its first layout.
+fn settle(state: gpui::WeakEntity<EditorState>, placing: Rc<Cell<Option<Placing>>>, window: &mut Window) {
+    window.on_next_frame(move |window, cx| {
+        let (Some(wanted), Some(state)) = (placing.get(), state.upgrade()) else { return };
+        let Some(row) = state.read(cx).line_height() else { return settle(state.downgrade(), placing, window) };
+        if row != wanted.row {
+            state.update(cx, |state, cx| {
+                let x = state.scroll_offset().x;
+                state.set_scroll_offset(point(x, -(row * wanted.line as f32)), cx);
+            });
+        }
+        placing.set(None);
+    });
+}
+
+#[cfg(test)]
+#[path = "code_view_tests.rs"]
+mod tests;

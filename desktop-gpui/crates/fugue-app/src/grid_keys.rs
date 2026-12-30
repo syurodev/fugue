@@ -10,6 +10,7 @@ actions!(fugue, [FocusSlot1, FocusSlot2, FocusSlot3, FocusSlot4, FocusSlot5, Foc
 pub(crate) const KEY_CONTEXT: &str = "AppFrame";
 
 pub(crate) fn install(cx: &mut App) {
+    fugue_module_code::bind_keys(cx);
     let ctx = Some(KEY_CONTEXT);
     #[cfg(target_os = "macos")]
     let keys = ["cmd-1", "cmd-2", "cmd-3", "cmd-4", "cmd-5", "cmd-6"];

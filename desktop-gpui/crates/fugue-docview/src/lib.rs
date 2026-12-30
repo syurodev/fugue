@@ -6,6 +6,7 @@
 //! Callers: `fugue-modules/session`.
 
 mod alerts;
+mod chunks;
 mod code_copy;
 mod diagram_block;
 mod diagram_size;
@@ -16,7 +17,9 @@ mod images;
 mod links;
 mod md_alert;
 mod md_blocks;
+mod nesting;
 
+pub use chunks::{chunk_of, chunks, Chunk};
 pub use code_copy::{CodeCopy, HoldFn};
 pub use images::ImageContext;
 pub use links::{is_public_https, open_public, open_web, Follow};

@@ -5,11 +5,12 @@
 //! frames while `App::reduce_motion` is set. A new helper keeps to that. How long Fugue's own morphs and tweens
 //! take is in `timing.rs`.
 
+use crate::code_jump::{MARK_GOES, MARK_STAYS};
 use std::f32::consts::PI;
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{div, Animation, AnimationExt as _, AnyElement, Context, Div, ElementId, FocusHandle, Hsla, Pixels, Stateful, Window};
+use gpui::{div, Animation, AnimationExt as _, AnyElement, App, Context, Div, ElementId, FocusHandle, Hsla, Pixels, Stateful, Window};
 
 use crate::px;
 use crate::timing::Follow;
@@ -18,6 +19,24 @@ use crate::timing::Follow;
 /// animation is kept per `id`: the same id with the same length continues, it does not start again.
 pub fn fade_in(element: Div, id: impl Into<ElementId>, length: Duration, opacity: impl Fn(f32) -> f32 + 'static) -> AnyElement {
     element.with_animation(id, Animation::new(length), move |el, t| el.opacity(opacity(t))).into_any_element()
+}
+
+/// A tint that stands for a moment over what a jump went to, then goes. Under reduced motion it stands as long and
+/// goes without fading.
+pub fn flash(id: impl Into<ElementId>, element: Div, cx: &App) -> AnyElement {
+    let (stays, goes) = (MARK_STAYS.as_secs_f32(), MARK_GOES.as_secs_f32());
+    let (length, held) = (MARK_STAYS + MARK_GOES, stays / (stays + goes));
+    let still = cx.reduce_motion();
+    element
+        .with_animation(id, Animation::new(length), move |el, t| {
+            let shown = match t {
+                t if t >= 1.0 => 0.0,
+                t if t <= held || still => 1.0,
+                t => 1.0 - (t - held) / (1.0 - held),
+            };
+            el.opacity(shown)
+        })
+        .into_any_element()
 }
 
 /// How long [`change_height`] takes.

@@ -6,12 +6,13 @@ use std::time::Instant;
 use gpui::prelude::*;
 use gpui::{div, linear_color_stop, linear_gradient, App, Context, ElementId, Entity, SharedString, Window};
 use gpui_component::h_flex;
-use gpui_component::menu::{DropdownMenu as _, PopupMenu};
+use gpui_component::menu::PopupMenu;
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::appear::fade_time;
 use crate::closable_tabs::Strip;
 use crate::controls::{icon_button, ButtonKind, ControlSize, CONTROL_H_COMPACT};
+use crate::live_menu::live_menu;
 use crate::measure::watch_width;
 use crate::morph::ease_in_out;
 use crate::px;
@@ -31,6 +32,8 @@ pub type MenuBuilder = Rc<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>
 pub(crate) struct AllTabs {
     pub label: SharedString,
     pub all: MenuBuilder,
+    /// Names the rows of that menu.
+    pub listed: SharedString,
 }
 
 /// `tabs`, `total` design pixels wide when there is room, with the fades and the button when there is not. `front`
@@ -74,8 +77,9 @@ pub(crate) fn title_bar(
         .children((overflows && offset > 0.5 - max).then(|| fade(270.0).right_0().w(px(after))));
     let more = overflows.then(|| {
         let build = all.all;
-        icon_button((id, "all"), ButtonKind::Ghost, Lucide::ChevronDown, all.label, ControlSize::Compact, cx, |_, _, _| {})
-            .dropdown_menu(move |menu, window, cx| build(menu, window, cx))
+        let button =
+            icon_button((id.clone(), "all"), ButtonKind::Ghost, Lucide::ChevronDown, all.label, ControlSize::Compact, cx, |_, _, _| {});
+        live_menu((id, "all-menu"), button, all.listed, build)
     });
     h_flex().min_w_0().items_center().gap(px(2.0)).child(strip).children(more)
 }

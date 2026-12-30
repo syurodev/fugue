@@ -188,6 +188,17 @@ fn left(
         let names = names(icon, title, subtitle, narrow, swap, cx);
         return row.child(grip(("slot-grip", key as usize), drag, frame).flex().flex_1().min_w_0().items_center().child(names));
     };
+    // A module switch comes into tabs as it does into names: they arrive while the old name leaves.
+    let tabs = match swap {
+        Some(swap) => {
+            let gone = swap.gone.map(|(icon, title, subtitle)| {
+                title_row(icon, title, subtitle, narrow, cx).absolute().left_0().right_0().opacity(swap.at.leaving)
+            });
+            let tabs = div().min_w_0().flex().opacity(swap.at.arriving).child(tabs);
+            div().relative().min_w_0().flex().children(gone).child(tabs).into_any_element()
+        }
+        None => tabs,
+    };
     // No icon of the module beside them: it would read as a tab with no name.
     let free = grip(("slot-grip-free", key as usize), drag, frame).flex_1().min_w(px(FREE_W)).h_full();
     row.h_full().child(tabs).child(free)

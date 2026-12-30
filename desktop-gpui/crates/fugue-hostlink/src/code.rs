@@ -35,7 +35,8 @@ impl FileAt {
 #[derive(Clone, PartialEq, Eq)]
 pub enum FileBody {
     Text {
-        content: String,
+        /// Shared, so that drawing a file copies none of it.
+        content: std::sync::Arc<str>,
         total_lines: u64,
         truncated: bool,
     },
@@ -86,7 +87,7 @@ impl FileRead {
         }
         let body = match answer.kind.as_str() {
             "text" => FileBody::Text {
-                content: answer.content,
+                content: answer.content.into(),
                 total_lines: u64::try_from(answer.total_lines).unwrap_or(0),
                 truncated: answer.truncated,
             },

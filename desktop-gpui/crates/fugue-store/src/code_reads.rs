@@ -4,6 +4,8 @@
 //! Purpose: the rules, with no GPUI and no link: each step answers the commands to send.
 //! Owner: the store layer. Callers: the Code module.
 
+#[cfg(any(test, feature = "test-support"))]
+use fugue_hostlink::RpcFailure;
 use fugue_hostlink::{CodeCommand, CodeUpdate, FileAt, FileBody, FileRead};
 
 use crate::code_tabs::{is_name, CodeState};
@@ -71,6 +73,13 @@ impl CodeReads {
 
     pub fn failure(&self) -> Option<&str> {
         self.failed.as_deref()
+    }
+
+    /// An answer to this window's read of the file in view, as the link would report it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn answer(&self, result: Result<FileRead, RpcFailure>) -> Option<CodeUpdate> {
+        let at = self.want.clone()?;
+        Some(CodeUpdate::Read { owner: self.owner, seq: self.seq + 1, at, result: result.map(Box::new) })
     }
 
     /// Takes in what the slot shows now: `open` when there is a Code slot, and the tabs.

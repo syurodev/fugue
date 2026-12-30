@@ -1,6 +1,7 @@
 //! The body: the path line over the file in view, or the one sentence that says why nothing is shown.
 
-use std::sync::Arc;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use fugue_docview::CodeCopy;
 use fugue_store::{FileBody, FileRead};
@@ -11,14 +12,16 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{
-    copy_text, fade_in, fade_time, icon_button, labeled_icon_button, px, reveal, scale, scrollbar_for, small_text_width, waiting_rows,
-    watch_width, ButtonKind, ControlSize, EmptyState, LocalPath, SegmentedTabs, TabItem, Tokens, TEXT_BODY, TEXT_SM,
+    copy_text, fade_in, fade_time, fold, icon_button, labeled_icon_button, px, reveal, scale, small_text_width, waiting_rows, watch_width,
+    ButtonKind, ControlSize, EmptyState, LocalPath, SegmentedTabs, TabItem, Tokens, TEXT_SM,
 };
 
-use crate::slot::{CodeAction, CodeSlot};
+use crate::slot::{CodeAction, CodeSlot, TabKey};
 use crate::words;
 
 const PATH_LINE_H: f32 = 44.0;
+/// The bar that says why a link or an open led nowhere.
+const NOTICE_H: f32 = 28.0;
 
 fn sentence(text: &'static str) -> AnyElement {
     div().size_full().flex().items_center().justify_center().child(EmptyState::new(Lucide::FileCode, text)).into_any_element()
@@ -43,16 +46,22 @@ fn text_width(text: &str, window: &Window, cx: &App) -> f32 {
     small_text_width(text, FontWeight::NORMAL, window, cx)
 }
 
-/// The longest cut of `path` that fits `room`.
+/// The longest cut of `path` that fits `room`. Halved to its answer: a long path is measured a dozen times, not once
+/// for each character.
 fn fit_path(path: &str, room: f32, window: &Window, cx: &App) -> String {
-    let mut max = path.chars().count();
-    loop {
-        let cut = words::cut_path(path, max);
-        if max <= 4 || text_width(&cut, window, cx) <= room {
-            return cut;
-        }
-        max -= 1;
+    let (mut least, mut most) = (4, path.chars().count());
+    if most <= least || text_width(path, window, cx) <= room {
+        return path.to_owned();
     }
+    while least < most {
+        let middle = (least + most).div_ceil(2);
+        if text_width(&words::cut_path(path, middle), window, cx) <= room {
+            least = middle;
+        } else {
+            most = middle - 1;
+        }
+    }
+    words::cut_path(path, least)
 }
 
 /// What may be done with the file in view.
@@ -118,14 +127,21 @@ fn actions_menu(actions: Vec<FileAction>, cx: &App) -> impl IntoElement {
     })
 }
 
-/// The block keys of a document: never a transcript item's id.
-fn code_copy(path: &str) -> CodeCopy {
+/// The block keys of one piece of a document: never a transcript item's id, and another for each file and piece.
+fn owner(key: &TabKey, piece: usize) -> SharedString {
+    SharedString::from(format!("code-doc:{}:{}:{}:{piece}", key.0, key.1, key.2))
+}
+
+fn code_copy(key: &TabKey, piece: usize, copied: Arc<Mutex<Option<String>>>, slot: WeakEntity<CodeSlot>) -> CodeCopy {
     CodeCopy {
-        copied: Arc::new(|_, _: &App| false),
-        copy: Arc::new(|_, code, cx: &mut App| copy_text(code, cx)),
-        group: SharedString::from(format!("code-doc:{path}")),
+        copied: Arc::new(move |block, _: &App| copied.lock().unwrap_or_else(PoisonError::into_inner).as_deref() == Some(block)),
+        copy: Arc::new(move |block, code, cx: &mut App| {
+            copy_text(code, cx);
+            slot.update(cx, |slot, cx| slot.was_copied(block, cx)).ok();
+        }),
+        group: owner(key, piece),
         hold: Arc::new(|_| {}),
-        owner: SharedString::from(format!("code-doc:{path}")),
+        owner: owner(key, piece),
         copied_label: SharedString::default(),
     }
 }
@@ -134,7 +150,7 @@ impl CodeSlot {
     fn workspace_name(&self, cx: &App) -> String {
         let shown = self.code.shown();
         let workspaces = self.store.read(cx).tree().workspaces();
-        workspaces.iter().find(|ws| Some(ws.id.as_str()) == shown).map(|ws| ws.name.clone()).unwrap_or_default()
+        workspaces.iter().find(|ws| Some(ws.id.as_str()) == shown).map(|ws| words::plain(&ws.name)).unwrap_or_default()
     }
 
     /// The name the workspace button shows.
@@ -150,7 +166,7 @@ impl CodeSlot {
     fn workspace_button(&self, icon_only: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let name = self.button_name(cx);
         let workspaces: Vec<(String, String)> =
-            self.store.read(cx).tree().workspaces().iter().map(|ws| (ws.id.clone(), ws.name.clone())).collect();
+            self.store.read(cx).tree().workspaces().iter().map(|ws| (ws.id.clone(), words::plain(&ws.name))).collect();
         let shown = self.code.shown().map(str::to_owned);
         let slot = cx.entity();
         let button = if icon_only {
@@ -174,7 +190,7 @@ impl CodeSlot {
         let tab = self.code.active().map(|(_, tab)| tab);
         // The resolved file, so that a link with another label is seen for what it is.
         let path = SharedString::from(words::full_path(read, tab).to_owned());
-        let shown = words::shown_path(read, tab, &std::env::var("HOME").unwrap_or_default());
+        let shown = words::plain(&words::shown_path(read, tab, &std::env::var("HOME").unwrap_or_default()));
         let switch = read.zip(tab).filter(|(read, _)| words::is_document(&read.language)).map(|(_, tab)| tab.source);
         let files = file_actions(&path, read, cx.weak_entity());
         let name_w = text_width(&self.button_name(cx), window, cx);
@@ -193,7 +209,7 @@ impl CodeSlot {
         }
         actions = if folded { actions.child(actions_menu(files, cx)) } else { actions.children(file_buttons(files, cx)) };
         let shown = if self.width > 0.0 { fit_path(&shown, room, window, cx) } else { shown };
-        let full = path.clone();
+        let full = SharedString::from(words::plain(&path));
         let label = div().id("code-path").whitespace_nowrap().text_size(px(TEXT_SM)).text_color(subtle).child(SharedString::from(shown));
         let label = label.when(!full.is_empty(), |el| el.tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx)));
         h_flex()
@@ -220,58 +236,78 @@ impl CodeSlot {
         if let Some(text) = words::body_sentence(&read.body) {
             return sentence(text);
         }
-        let FileBody::Text { content, .. } = &read.body else { return sentence("This file cannot be read.") };
-        let path = self.code.active().map(|(_, tab)| tab.path.clone()).unwrap_or_default();
+        if !matches!(read.body, FileBody::Text { .. }) {
+            return sentence("This file cannot be read.");
+        }
         if self.reading() {
-            let id = SharedString::from(format!("code-doc:{path}"));
             let slot = cx.weak_entity();
             let follow: fugue_docview::Follow = Arc::new(move |url, cx| {
                 slot.update(cx, |slot, cx| slot.follow(url, cx)).ok();
             });
-            let doc = fugue_docview::markdown(id.clone(), content.clone().into(), None, code_copy(&path)).following(follow);
-            let key = self.code.active().map(|(_, tab)| (tab.root.clone(), tab.path.clone())).unwrap_or_default();
-            let handle = self.scrolls.entry(key).or_default().clone();
-            let page =
-                div().id(id).size_full().overflow_y_scroll().track_scroll(&handle).child(div().p_4().text_size(px(TEXT_BODY)).child(doc));
-            return scrollbar_for(page, &handle).h_full().into_any_element();
+            let (copied, slot, focus) = (self.copied.clone(), cx.weak_entity(), self.focus.clone());
+            let Some(key) = self.active_key() else { return sentence("This file cannot be read.") };
+            let copy_key = key.clone();
+            let copy = Rc::new(move |piece| code_copy(&copy_key, piece, copied.clone(), slot.clone()));
+            let Some(page) = self.readings.get_mut(&key) else { return sentence("This file cannot be read.") };
+            return page.page(&key, copy, follow, &focus, cx);
         }
+        let name = self.code.active().map(|(_, tab)| words::plain(&tab.path)).unwrap_or_default();
         match &self.editor {
-            Some(shown) => div().size_full().child(shown.text.view(path)).into_any_element(),
+            Some(shown) => div().size_full().child(shown.text.view(name)).into_any_element(),
             None => waiting_rows("code-waiting", "Reading the file", cx).into_any_element(),
         }
+    }
+
+    /// Why the last link or open led nowhere. The bar unfolds and folds away, so the file under it glides.
+    fn notice_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if let Some(why) = &self.notice {
+            self.said = SharedString::from(words::plain(why));
+        }
+        let shown = self.notice.is_some();
+        let u = self.notice_fold.value(if shown { 1.0 } else { 0.0 }, window, cx);
+        if u <= 0.0 && !shown {
+            return None;
+        }
+        let t = Tokens::of(cx);
+        let said = self.said.clone();
+        let bar = div().id("code-notice").h(px(NOTICE_H)).px_3().flex().items_center().border_b_1().border_color(t.border_subtle);
+        let bar = bar.text_size(px(TEXT_SM)).text_color(t.fg_muted).child(div().truncate().child(said.clone()));
+        let bar = bar.tooltip(move |window, cx| Tooltip::new(said.clone()).build(window, cx));
+        Some(div().flex_shrink_0().child(fold(bar, u, &self.notice_h, cx)).into_any_element())
     }
 }
 
 impl Render for CodeSlot {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.refresh(window, cx);
+        let root = v_flex().relative().size_full().min_h_0().track_focus(&self.focus).child(self.menu.clone());
         if self.code.active().is_none() {
             let workspace = self.workspace_name(cx);
             let nothing = if workspace.is_empty() { "No file is open".to_owned() } else { format!("No file of {workspace} is open") };
-            return v_flex()
+            let empty = v_flex()
                 .size_full()
                 .items_center()
                 .justify_center()
                 .gap_2()
                 .child(EmptyState::new(Lucide::FileCode, nothing).description("Click a file named in a session to read it here."))
                 // With no workspace at all there is nothing to choose.
-                .children((!self.store.read(cx).tree().workspaces().is_empty()).then(|| self.workspace_button(false, cx)))
-                .into_any_element();
+                .children((!self.store.read(cx).tree().workspaces().is_empty()).then(|| self.workspace_button(false, cx)));
+            return root.child(fade_in(empty, "code-empty", fade_time(cx), |t| t)).into_any_element();
         }
+        // Its text is shared, so a clone copies none of it.
         let read = self.reads.shown().cloned();
         let line = self.path_line(read.as_ref(), window, cx).into_any_element();
+        let notice = self.notice_bar(window, cx);
         let file = self.file(cx);
         // Another file, or the other view of this one, fades in where the last stood. No slide.
-        let which = self.code.active().map(|(_, tab)| format!("code-view:{}:{}:{}", tab.root, tab.path, tab.source));
+        let which = self
+            .active_key()
+            .zip(self.code.active())
+            .map(|(key, (_, tab))| format!("code-view:{}:{}:{}:{}", key.0, key.1, key.2, tab.source));
         // The room round the file keeps the editor's own square marks out of the slot's round corners.
         let room = div().size_full().px(px(4.0)).pb(px(4.0)).child(file);
         let file = fade_in(room, SharedString::from(which.unwrap_or_default()), fade_time(cx), |t| t);
-        let t = Tokens::of(cx);
-        let notice = self.notice.clone().map(|why| {
-            let bar = div().flex_shrink_0().px_3().py_1().border_b_1().border_color(t.border_subtle);
-            bar.text_size(px(TEXT_SM)).text_color(t.fg_muted).child(why)
-        });
-        let page = v_flex().relative().size_full().min_h_0().child(keep_width(cx.entity())).child(line).children(notice);
+        let page = root.child(keep_width(cx.entity())).child(line).children(notice);
         page.child(div().flex_1().min_h_0().child(file)).into_any_element()
     }
 }
@@ -281,9 +317,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_keys_of_a_document_are_never_a_transcript_items_id() {
-        // Diagram and copy state are kept by owner, beside the transcript's, whose owners are item ids.
-        let copy = code_copy("0199c3f4-7a2b-7c11-9d5e-2f6a1b3c4d5e");
-        assert!(copy.owner.starts_with("code-doc:") && copy.group.starts_with("code-doc:"));
+    fn the_keys_of_a_document_are_its_own_and_no_transcript_items_id() {
+        let key = |workspace: &str, root: &str| (workspace.to_owned(), root.to_owned(), "docs/a.md".to_owned());
+        let owners = [owner(&key("w1", ""), 0), owner(&key("w2", ""), 0), owner(&key("w1", "web"), 0), owner(&key("w1", ""), 1)];
+        assert!(owners.iter().enumerate().all(|(at, one)| owners.iter().skip(at + 1).all(|other| one != other)));
+        // Diagram and copy state are kept by owner beside the transcript's, whose owners are item ids.
+        assert!(owners.iter().all(|owner| owner.starts_with("code-doc:")));
     }
 }

@@ -8,6 +8,22 @@ pub(crate) fn name(path: &str) -> &str {
     path.trim_end_matches('/').rsplit('/').next().filter(|name| !name.is_empty()).unwrap_or(path)
 }
 
+/// `text` as it may be shown: without the characters that would hide or reorder it, so that a name cannot pass for
+/// another. Copying and opening keep the real bytes.
+pub(crate) fn plain(text: &str) -> String {
+    text.chars().filter(|c| !ui_kit::is_hidden_char(*c)).collect()
+}
+
+/// What a tab says of its file: the whole path once read, else its root and the path under it.
+pub(crate) fn detail(tab: &CodeTab, resolved: Option<&str>, home: &str) -> String {
+    let full = match resolved {
+        Some(full) => at_home(full, home),
+        None if tab.root.is_empty() => at_home(&tab.path, home),
+        None => format!("{}/{}", tab.root, tab.path),
+    };
+    plain(&full)
+}
+
 /// The whole of the file in view: where the read found it, else the path the tab was opened by. Never a link's text.
 pub(crate) fn full_path<'a>(read: Option<&'a FileRead>, tab: Option<&'a CodeTab>) -> &'a str {
     let resolved = read.map(|read| read.resolved_path.as_str()).filter(|path| !path.is_empty());
@@ -47,8 +63,9 @@ pub(crate) enum AfterCheck<'a> {
 pub(crate) fn after_check(read: Option<&FileRead>) -> AfterCheck<'_> {
     match read {
         Some(read) if read.may_open => AfterCheck::Open(&read.resolved_path),
-        Some(read) => AfterCheck::Reveal(&read.resolved_path),
-        None => AfterCheck::Nothing,
+        Some(read) if !read.resolved_path.is_empty() => AfterCheck::Reveal(&read.resolved_path),
+        // No permission to reach it: there is no folder to show.
+        _ => AfterCheck::Nothing,
     }
 }
 
@@ -93,7 +110,7 @@ pub(crate) fn icon(path: &str) -> Lucide {
 }
 
 /// What tells one tab from another, stable while the tab lives.
-pub(crate) fn key(tab: &CodeTab) -> String {
+pub fn tab_key(tab: &CodeTab) -> String {
     format!("{}\0{}", tab.root, tab.path)
 }
 
@@ -134,7 +151,7 @@ mod tests {
             assert_eq!(name(path), want);
         }
         let tab = |root: &str| CodeTab { root: root.into(), path: "a".into(), ..CodeTab::default() };
-        assert_ne!(key(&tab("x")), key(&tab("y")));
+        assert_ne!(tab_key(&tab("x")), tab_key(&tab("y")));
     }
 
     #[test]
@@ -208,5 +225,30 @@ mod tests {
         }
         assert!(body_sentence(&FileBody::Unchanged).is_none());
         assert_ne!(failure_sentence("workspace.file_not_found"), failure_sentence("workspace.path_denied"));
+    }
+
+    #[test]
+    fn a_name_cannot_be_reordered_and_equal_names_are_told_apart() {
+        assert_eq!(plain("gpj.\u{202e}exe"), "gpj.exe");
+        let tab = |root: &str, path: &str| CodeTab { root: root.into(), path: path.into(), ..CodeTab::default() };
+        assert_eq!(detail(&tab("web", "src/a.rs"), None, "/home/u"), "web/src/a.rs");
+        assert_eq!(detail(&tab("web", "src/a.rs"), Some("/home/u/web/src/a.rs"), "/home/u"), "~/web/src/a.rs");
+        assert_ne!(detail(&tab("web", "src/a.rs"), None, ""), detail(&tab("api", "src/a.rs"), None, ""));
+    }
+
+    #[test]
+    fn a_file_with_no_place_of_its_own_is_neither_opened_nor_shown() {
+        let read = FileRead {
+            body: FileBody::NoPermission,
+            language: String::new(),
+            size: 0,
+            resolved_path: String::new(),
+            root_name: String::new(),
+            several_roots: false,
+            root_relative_path: String::new(),
+            stamp: String::new(),
+            may_open: false,
+        };
+        assert_eq!(after_check(Some(&read)), AfterCheck::Nothing);
     }
 }

@@ -13,5 +13,9 @@ gpui.workspace = true
 gpui-component.workspace = true
 gpui-kit-assets.workspace = true
 
+[dev-dependencies]
+fugue-store = { workspace = true, features = ["test-support"] }
+gpui = { workspace = true, features = ["test-support"] }
+
 [lints]
 workspace = true
