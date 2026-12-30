@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use fugue_module_session::FileTarget;
-use fugue_store::{SessionStore, SlotKind};
+use fugue_store::{SessionStore, SlotKind, Split};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use gpui_component::Root;
 
@@ -50,4 +50,102 @@ fn a_pressed_file_opens_the_code_slot_on_its_session_and_a_second_one_reuses_it(
     // A session the tree does not hold names no workspace, so nothing opens.
     frame.update(cx, |frame, cx| frame.open_file("no-such-session", &file("src/c.rs", 0), cx));
     frame.read_with(cx, |frame, _| assert_eq!(frame.grid.code().tabs().len(), 2));
+}
+
+const HERE: &str = sample_data::ACTIVE_SESSION_ID;
+const OTHERS: [&str; 5] = ["other-1", "other-2", "other-3", "other-4", "other-5"];
+
+/// Tells the frame what the host says of a session that has a pane.
+fn sits(frame: &Entity<AppFrame>, cx: &mut VisualTestContext, session: &str, workspace: &str, root: &str, state: &str) {
+    frame.update(cx, |frame, cx| {
+        let composer = frame.store.read(cx).pane(session).unwrap().composer.clone();
+        composer.update(cx, |composer, _| composer.sits(workspace, root, state));
+    });
+}
+
+fn press(frame: &Entity<AppFrame>, cx: &mut VisualTestContext, path: &str) {
+    frame.update(cx, |frame, cx| frame.open_file(HERE, &FileTarget::new(path, 0, 0), cx));
+    cx.run_until_parked();
+}
+
+/// Gives `session` the pane the frame makes for a session a slot shows.
+fn shown(frame: &Entity<AppFrame>, cx: &mut VisualTestContext, session: &str) {
+    frame.update(cx, |frame, cx| {
+        let slot = frame.grid.active();
+        frame.grid.set_session(slot, session);
+        frame.grid_changed(cx);
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_relative_path_is_read_below_the_root_the_session_works_in(cx: &mut TestAppContext) {
+    let (frame, cx) = demo(cx);
+    shown(&frame, cx, HERE);
+    // A workspace the sidebar does not list: the session's own word for it is enough.
+    sits(&frame, cx, HERE, "ws-two-roots", "web", "ready");
+    press(&frame, cx, "src/main.ts");
+    press(&frame, cx, "/abs/api/main.rs");
+    press(&frame, cx, "~/notes.md");
+    frame.read_with(cx, |frame, _| {
+        assert_eq!(frame.grid.code().shown(), Some("ws-two-roots"));
+        let roots: Vec<&str> = frame.grid.code().tabs().map(|tab| tab.root.as_str()).collect();
+        assert_eq!(roots, ["web", "", ""]);
+    });
+}
+
+#[gpui::test]
+fn the_vault_opens_no_file(cx: &mut TestAppContext) {
+    let (frame, cx) = demo(cx);
+    frame.update(cx, |frame, cx| frame.store.update(cx, |store, cx| store.gate_demo(cx)));
+    press(&frame, cx, "src/a.rs");
+    frame.read_with(cx, |frame, _| {
+        assert_eq!(frame.grid.code().tabs().len(), 0);
+        assert!(!frame.grid.is_open(SlotKind::Code));
+    });
+}
+
+/// Three columns of two: `HERE` in the first slot, pressed in, and another session in each of the rest.
+fn crowded(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) {
+    frame.update(cx, |frame, cx| {
+        let first = frame.grid.active();
+        for _ in 0..2 {
+            frame.grid.split(first, Split::Right);
+        }
+        for column in frame.grid.slots().iter().map(|slot| slot.id).collect::<Vec<_>>() {
+            frame.grid.split(column, Split::Down);
+        }
+        for (slot, session) in frame.grid.slots().into_iter().zip([HERE].into_iter().chain(OTHERS)) {
+            frame.grid.open_kind(slot.id, SlotKind::Session);
+            frame.grid.set_session(slot.id, session);
+        }
+        frame.grid.focus(first);
+        frame.grid_changed(cx);
+    });
+    cx.run_until_parked();
+}
+
+fn kinds(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> Vec<SlotKind> {
+    frame.read_with(cx, |frame, _| frame.grid.slots().iter().map(|slot| slot.kind).collect())
+}
+
+#[gpui::test]
+fn the_slot_pressed_is_never_replaced_nor_one_at_work(cx: &mut TestAppContext) {
+    let (frame, cx) = demo(cx);
+    // Words wait in the last one; its view takes them when it is made.
+    frame.update(cx, |frame, cx| frame.store.update(cx, |store, _| store.keep_session_text(OTHERS[4], "half a message".into())));
+    crowded(&frame, cx);
+    for session in OTHERS {
+        sits(&frame, cx, session, "ws-fugue", "", "running");
+    }
+    press(&frame, cx, "src/a.rs");
+    assert_eq!(kinds(&frame, cx), [SlotKind::Session; 6], "every turn runs");
+    sits(&frame, cx, OTHERS[4], "ws-fugue", "", "ready");
+    press(&frame, cx, "src/a.rs");
+    assert_eq!(kinds(&frame, cx), [SlotKind::Session; 6], "words not yet sent");
+    sits(&frame, cx, OTHERS[1], "ws-fugue", "", "ready");
+    press(&frame, cx, "src/a.rs");
+    let mut expected = [SlotKind::Session; 6];
+    expected[2] = SlotKind::Code;
+    assert_eq!(kinds(&frame, cx), expected);
 }

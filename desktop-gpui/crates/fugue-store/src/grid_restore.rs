@@ -145,6 +145,7 @@ impl GridModel {
             sessions,
             left: HashMap::new(),
             payloads,
+            recent: Vec::new(),
             code: snapshot.code,
         };
         let slots = grid.slots();

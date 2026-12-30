@@ -40,3 +40,14 @@ impl SessionStore {
         self.apply(Update::Vault(VaultUpdate::Status { seq, result: Ok(status) }), cx);
     }
 }
+
+impl crate::composer::ComposerStore {
+    /// The host's facts about the open session: where it sits and whether a turn runs.
+    pub fn sits(&mut self, workspace_id: &str, root_name: &str, state: &str) {
+        let mut host = fugue_hostlink::SessionComposer::default();
+        host.session.workspace_id = workspace_id.to_owned();
+        host.session.root_name = root_name.to_owned();
+        host.session.state = state.to_owned();
+        self.state.host = Some(host);
+    }
+}
