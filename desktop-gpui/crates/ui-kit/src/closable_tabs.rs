@@ -59,6 +59,8 @@ struct Strip {
     shown: Option<SharedString>,
     follow: bool,
     mounted: bool,
+    /// The tabs of a title bar did not fit when last drawn.
+    overflows: bool,
 }
 
 /// A tab of this frame: how far it is open, and its width when it is.
@@ -67,6 +69,7 @@ struct Drawn {
     present: bool,
     u: f32,
     full: f32,
+    chars: usize,
 }
 
 #[derive(IntoElement)]
@@ -75,6 +78,7 @@ pub struct ClosableTabs {
     tabs: Vec<ClosableTab>,
     active: Option<SharedString>,
     on_event: OnEvent,
+    bar: Option<AllTabs>,
 }
 
 pub fn closable_tabs(
@@ -83,7 +87,16 @@ pub fn closable_tabs(
     active: Option<SharedString>,
     on_event: impl Fn(&TabEvent, &mut Window, &mut App) + 'static,
 ) -> ClosableTabs {
-    ClosableTabs { id: id.into(), tabs, active, on_event: Rc::new(on_event) }
+    ClosableTabs { id: id.into(), tabs, active, on_event: Rc::new(on_event), bar: None }
+}
+
+impl ClosableTabs {
+    /// The strip in a title bar (`tab_bar.rs`): as wide as its tabs, with no track and no scrollbar. Where the tabs do
+    /// not fit, their ends fade and a button after them opens the menu `all` builds, named `label`.
+    pub fn in_title_bar(mut self, label: impl Into<SharedString>, all: MenuBuilder) -> Self {
+        self.bar = Some(AllTabs { label: label.into(), all });
+        self
+    }
 }
 
 impl RenderOnce for ClosableTabs {
@@ -93,10 +106,13 @@ impl RenderOnce for ClosableTabs {
             scroll: ScrollHandle::new(),
             focus: cx.focus_handle().tab_stop(true),
             shown: None,
+            overflows: false,
             follow: false,
             mounted: false,
         });
         let still = cx.reduce_motion();
+        let bar = self.bar;
+        let inset = if bar.is_some() { 0.0 } else { TRACK_PAD };
         let (active, tabs) = (self.active, self.tabs);
         let keys: Rc<Vec<SharedString>> = Rc::new(tabs.iter().map(|tab| tab.key.clone()).collect());
         let at = active.as_ref().and_then(|key| keys.iter().position(|k| k == key));
@@ -111,8 +127,17 @@ impl RenderOnce for ClosableTabs {
             }
             let drawn: Vec<(ClosableTab, bool, f32)> =
                 strip.tabs.sample(window, cx).into_iter().map(|(held, u)| (held.value.clone(), held.present, u)).collect();
-            let drawn: Vec<Drawn> =
-                drawn.into_iter().map(|(tab, present, u)| Drawn { full: tab_width(&tab, window, cx), tab, present, u }).collect();
+            // No tab of a title bar is wider than the room there is, so the tab in view is always whole.
+            let room = strip.scroll.bounds().size.width.as_f32() / crate::scale();
+            let drawn: Vec<Drawn> = drawn
+                .into_iter()
+                .map(|(tab, present, u)| {
+                    let natural = tab_width(&tab, window, cx);
+                    let full = if bar.is_some() && room > 0.0 { natural.min(room.max(TAB_LEAST)) } else { natural };
+                    let chars = if full < natural { ((full - TAB_CHROME) / CHAR_W).max(6.0) as usize } else { TITLE_MAX };
+                    Drawn { full, chars, tab, present, u }
+                })
+                .collect();
             if strip.shown != active {
                 strip.shown = active.clone();
                 strip.follow = true;
@@ -120,7 +145,7 @@ impl RenderOnce for ClosableTabs {
             if strip.follow {
                 let view = strip.scroll.bounds().size.width;
                 // Where the active tab stands, with the widths of this frame.
-                let mut left = TRACK_PAD;
+                let mut left = inset;
                 let mut settled = true;
                 let mut found = None;
                 for Drawn { tab, u, full, .. } in &drawn {
@@ -149,11 +174,11 @@ impl RenderOnce for ClosableTabs {
         let quiet = crate::overlays::menu_open(window, cx);
         let on_event = self.on_event;
         // Where the active tab starts once every tab is open, for the menu the keyboard asks for.
-        let start = drawn.iter().filter(|d| d.present).take(at.unwrap_or(0)).fold(TRACK_PAD, |left, d| left + d.full + TAB_GAP);
+        let start = drawn.iter().filter(|d| d.present).take(at.unwrap_or(0)).fold(inset, |left, d| left + d.full + TAB_GAP);
         let mut places = 0..;
         let items: Vec<_> = drawn
             .iter()
-            .map(|Drawn { tab, present, u, full }| {
+            .map(|Drawn { tab, present, u, full, chars }| {
                 let is_active = *present && Some(&tab.key) == active.as_ref();
                 let face = Face {
                     strip: self.id.clone(),
@@ -164,11 +189,28 @@ impl RenderOnce for ClosableTabs {
                     full: *full,
                     width: full * ease_in_out(shape_at(*u, cx)),
                     alpha: content_alpha(*u, cx),
+                    chars: *chars,
                     quiet,
                 };
                 one_tab(face, on_event.clone(), cx)
             })
             .collect();
+        let total: f32 = drawn.iter().map(|d| d.full * ease_in_out(shape_at(d.u, cx)) + TAB_GAP).sum();
+        if let Some(all) = bar {
+            let track = h_flex().flex_none().gap(px(TAB_GAP)).children(items);
+            let (keyed, menu_scroll) = (keys.clone(), scroll.clone());
+            let tabs = div()
+                .id((self.id.clone(), "strip"))
+                .role(gpui::accesskit::Role::TabList)
+                .min_w_0()
+                .w_full()
+                .track_focus(&focus)
+                .on_key_down(keys_of(keyed, at, preview, start, menu_scroll, on_event))
+                .child(h_scroll(self.id.clone(), track).handle(scroll.clone()).bare());
+            let overflows = strip.update(cx, |strip, _| &mut strip.overflows as *mut bool);
+            let _ = overflows;
+            return title_bar(self.id, tabs, total - TAB_GAP, &scroll, &strip_overflow(&strip), all, window, cx).into_any_element();
+        }
         let t = Tokens::of(cx);
         // The room under the tabs is the scrollbar's, so the bar never lies over one.
         let track = h_flex().flex_none().gap(px(TAB_GAP)).p(px(TRACK_PAD)).pb(px(H_SCROLL_BAR_H)).children(items);

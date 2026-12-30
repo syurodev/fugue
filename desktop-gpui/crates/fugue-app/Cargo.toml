@@ -21,6 +21,7 @@ shots = ["gpui_platform/test-support", "fugue-store/shots"]
 ui-kit.workspace = true
 fugue-store.workspace = true
 fugue-native.workspace = true
+fugue-module-code.workspace = true
 fugue-module-session.workspace = true
 fugue-module-accounts.workspace = true
 fugue-module-vault.workspace = true

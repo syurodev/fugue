@@ -1791,6 +1791,7 @@ version = "0.0.0"
 dependencies = [
  "ashpd 0.13.13",
  "fugue-module-accounts",
+ "fugue-module-code",
  "fugue-module-session",
  "fugue-module-settings",
  "fugue-module-vault",
@@ -1861,15 +1862,19 @@ name = "fugue-module-argocd"
 version = "0.0.0"
 
 [[package]]
+name = "fugue-module-code"
+version = "0.0.0"
+dependencies = [
+ "fugue-docview",
+ "fugue-store",
+ "gpui",
+ "gpui-component",
+ "gpui-kit-assets",
+ "ui-kit",
+]
+
+[[package]]
 name = "fugue-module-database"
-version = "0.0.0"
-
-[[package]]
-name = "fugue-module-file"
-version = "0.0.0"
-
-[[package]]
-name = "fugue-module-files"
 version = "0.0.0"
 
 [[package]]

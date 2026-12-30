@@ -8,16 +8,7 @@ use fugue_store::SlotKind;
 
 /// True for a kind this version can draw.
 pub(crate) fn has_view(kind: SlotKind) -> bool {
-    matches!(kind, SlotKind::Session | SlotKind::Inbox | SlotKind::Accounts | SlotKind::Vault | SlotKind::Subagents | SlotKind::Empty)
-}
-
-/// True for a rail item this version shows. Files is a sidebar section with no slot of its own, so it waits for the
-/// section and not for the Code slot, which files are opened in.
-pub(crate) fn in_rail(kind: SlotKind) -> bool {
-    match kind {
-        SlotKind::Code => Section::Files.has_view(),
-        _ => has_view(kind),
-    }
+    matches!(kind, SlotKind::Session | SlotKind::Inbox | SlotKind::Accounts | SlotKind::Vault | SlotKind::Subagents | SlotKind::Code | SlotKind::Empty)
 }
 
 /// What the sidebar shows. Inbox, Accounts, Vault, Teams and SSH have no sidebar of their own and leave it as it is.
@@ -25,7 +16,6 @@ pub(crate) fn in_rail(kind: SlotKind) -> bool {
 pub(crate) enum Section {
     #[default]
     Sessions,
-    Files,
     Workitems,
     Api,
     Database,
@@ -37,7 +27,6 @@ impl Section {
     pub(crate) fn of(kind: SlotKind) -> Option<Self> {
         match kind {
             SlotKind::Session => Some(Self::Sessions),
-            SlotKind::Code => Some(Self::Files),
             SlotKind::Workitems => Some(Self::Workitems),
             SlotKind::Api => Some(Self::Api),
             SlotKind::Database => Some(Self::Database),
@@ -62,14 +51,13 @@ pub(crate) struct Press {
     pub(crate) open_slot: bool,
 }
 
-/// The press of the rail item of `kind` (the palette's "Open" commands press it too). As in Electron, Sessions and Files
-/// switch the sidebar and hide it when pressed again; Sessions also brings its slot forward, so it hides the sidebar only
-/// when a Session slot is already the active one. Files has no slot of its own.
+/// The press of the rail item of `kind` (the palette's "Open" commands press it too). As in Electron, Sessions switches
+/// the sidebar and hides it when pressed again; it also brings its slot forward, so it hides the sidebar only when a
+/// Session slot is already the active one.
 pub(crate) fn press(kind: SlotKind, section: Section, sidebar_open: bool, active: SlotKind) -> Press {
     let own = Section::of(kind);
     let same = own == Some(section) && sidebar_open;
     match own {
-        Some(Section::Files) => Press { section: Section::Files, sidebar_open: !same, open_slot: false },
         Some(Section::Sessions) => {
             let hide = same && active == SlotKind::Session;
             Press { section: Section::Sessions, sidebar_open: !hide, open_slot: !hide }

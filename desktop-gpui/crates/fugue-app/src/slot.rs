@@ -4,7 +4,7 @@
 
 use fugue_store::{Direction, GridModel, SlotId, SlotKind, Split};
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, Context, Div, FontWeight, SharedString, WeakEntity};
+use gpui::{div, AnyElement, App, Context, Div, FontWeight, SharedString, Stateful, WeakEntity};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
@@ -37,6 +37,8 @@ pub struct SlotHeader {
     pub subtitle: SharedString,
     /// A module's own header buttons, drawn before the slot's (Accounts puts Refresh here).
     pub extra: Option<AnyElement>,
+    /// A module's tabs, which take the place of the title and the subtitle.
+    pub tabs: Option<AnyElement>,
     /// Set when the header may start a slot drag (not while maximized, not for a lone slot).
     pub drag: Option<SlotDrag>,
     /// A narrow header gives its title the room: Split and Maximize go to the More menu (Close too beside `extra`),
@@ -82,7 +84,7 @@ pub fn kind_icon(kind: SlotKind) -> Lucide {
         SlotKind::Accounts => Lucide::CircleUser,
         SlotKind::Vault => Lucide::KeyRound,
         SlotKind::Subagents => Lucide::Bot,
-        SlotKind::Code => Lucide::FileText,
+        SlotKind::Code => Lucide::FileCode,
         SlotKind::Tasks => Lucide::Users,
         SlotKind::Workitems => Lucide::ListTodo,
         SlotKind::Memory => Lucide::Brain,
@@ -149,6 +151,46 @@ fn names(icon: Lucide, title: SharedString, subtitle: SharedString, narrow: bool
         .gone
         .map(|(icon, title, subtitle)| title_row(icon, title, subtitle, narrow, cx).absolute().left_0().right_0().opacity(swap.at.leaving));
     room.children(gone).child(new)
+}
+
+/// The part of a header that the slot is dragged by.
+fn grip(id: (&'static str, usize), drag: Option<SlotDrag>, frame: &WeakEntity<AppFrame>) -> Stateful<Div> {
+    let frame = frame.clone();
+    div().id(id).when_some(drag, |el, drag| {
+        el.cursor_grab().on_drag(drag, move |drag, grab, _, cx| {
+            // A new drag starts with no highlight left from the last one.
+            act(&frame, cx, |this, _| this.slot_drop = None);
+            cx.new(|_| SlotGhost::new(drag, grab))
+        })
+    })
+}
+
+/// The least of the header that drags the slot when tabs stand in it.
+const FREE_W: f32 = 48.0;
+
+/// The left of a header: its names, or a module's tabs between the slot's icon and a free stretch, so that the slot
+/// can still be dragged and a press on a tab never drags it.
+#[allow(clippy::too_many_arguments)]
+fn left(
+    key: u64,
+    icon: Lucide,
+    title: SharedString,
+    subtitle: SharedString,
+    tabs: Option<AnyElement>,
+    drag: Option<SlotDrag>,
+    swap: Option<HeaderSwap>,
+    narrow: bool,
+    frame: &WeakEntity<AppFrame>,
+    cx: &App,
+) -> Div {
+    let row = h_flex().gap_2().items_center().flex_1().min_w_0().overflow_hidden();
+    let Some(tabs) = tabs else {
+        let names = names(icon, title, subtitle, narrow, swap, cx);
+        return row.child(grip(("slot-grip", key as usize), drag, frame).flex().flex_1().min_w_0().items_center().child(names));
+    };
+    let mark = grip(("slot-grip", key as usize), drag.clone(), frame).flex_shrink_0().child(lucide(icon, ICON_SM, cx));
+    let free = grip(("slot-grip-free", key as usize), drag, frame).flex_1().min_w(px(FREE_W)).h_full();
+    row.h_full().child(mark).child(tabs).child(free)
 }
 
 /// The header's four actions, then what stands on the slot's island: the header and `body`.
@@ -240,24 +282,7 @@ pub fn slot(id: SlotId, header: SlotHeader, caps: SlotCaps, body: AnyElement, fr
         .justify_between()
         .border_b_1()
         .border_color(border)
-        .child(
-            h_flex()
-                .id(("slot-grip", key as usize))
-                .gap_2()
-                .items_center()
-                .flex_1()
-                .min_w_0()
-                .overflow_hidden()
-                .when_some(header.drag, |el, drag| {
-                    let frame = frame.clone();
-                    el.cursor_grab().on_drag(drag, move |drag, grab, _, cx| {
-                        // A new drag starts with no highlight left from the last one.
-                        act(&frame, cx, |this, _| this.slot_drop = None);
-                        cx.new(|_| SlotGhost::new(drag, grab))
-                    })
-                })
-                .child(names(header.icon, header.title, header.subtitle, narrow, header.swap, cx)),
-        )
+        .child(left(key, header.icon, header.title, header.subtitle, header.tabs, header.drag, header.swap, narrow, frame, cx))
         .child(
             h_flex()
                 .flex_shrink_0()

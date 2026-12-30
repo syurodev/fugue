@@ -23,7 +23,7 @@ const PAD_LEFT: f32 = 10.0;
 const PAD_RIGHT: f32 = 4.0;
 const GAP: f32 = 6.0;
 /// Characters of a title before it is cut in its middle.
-const TITLE_MAX: usize = 23;
+pub(crate) const TITLE_MAX: usize = 23;
 /// The square the close button and the unsaved dot share.
 const MARK: f32 = 20.0;
 const DOT: f32 = 8.0;
@@ -96,6 +96,8 @@ pub(crate) struct Face<'a> {
     pub full: f32,
     pub width: f32,
     pub alpha: f32,
+    /// The most characters of the title that are drawn.
+    pub chars: usize,
     /// A context menu is open: the tab's hover label stays away.
     pub quiet: bool,
 }
@@ -156,7 +158,7 @@ pub(crate) fn one_tab(face: Face, on_event: OnEvent, cx: &App) -> impl IntoEleme
     };
     let edge = if face.ring { t.row_cursor() } else { edge };
     let (hover, landing, landing_edge) = (t.fill_soft, t.selected_wash, t.row_cursor());
-    let mut spoken = tab.title.to_string();
+    let mut spoken = tab.detail.as_ref().unwrap_or(&tab.title).to_string();
     for (on, words) in [(tab.preview, ", preview"), (tab.modified, ", unsaved changes")] {
         if on {
             spoken.push_str(words);
@@ -183,7 +185,7 @@ pub(crate) fn one_tab(face: Face, on_event: OnEvent, cx: &App) -> impl IntoEleme
                 .text_size(px(TEXT_SM))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(ink)
-                .child(middle(&tab.title, TITLE_MAX)),
+                .child(middle(&tab.title, face.chars)),
         )
         .child(close_button(&face, group.clone(), on_event.clone(), cx));
     div()

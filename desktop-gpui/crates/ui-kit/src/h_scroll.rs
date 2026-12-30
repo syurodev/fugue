@@ -18,15 +18,22 @@ pub struct HScroll {
     id: ElementId,
     content: AnyElement,
     handle: Option<ScrollHandle>,
+    bar: bool,
 }
 
 /// Wraps `content` (lines that do not wrap) in a horizontal scroll area. `id` must be unique among the areas drawn together:
 /// the scroll position is kept under it.
 pub fn h_scroll(id: impl Into<ElementId>, content: impl IntoElement) -> HScroll {
-    HScroll { id: id.into(), content: content.into_any_element(), handle: None }
+    HScroll { id: id.into(), content: content.into_any_element(), handle: None, bar: true }
 }
 
 impl HScroll {
+    /// Draws no scrollbar: for a strip that shows in another way that it goes on.
+    pub(crate) fn bare(mut self) -> Self {
+        self.bar = false;
+        self
+    }
+
     /// Scrolls with the caller's handle, so that the caller can bring a part into view.
     pub fn handle(mut self, handle: ScrollHandle) -> Self {
         self.handle = Some(handle);
@@ -78,6 +85,6 @@ impl RenderOnce for HScroll {
                     .child(div().flex_none().min_w_full().child(self.content)),
             )
             .child(ScrollableMask::new(Axis::Horizontal, &handle).id(self.id.clone()))
-            .child(div().absolute().inset_0().child(Scrollbar::horizontal(&handle)))
+            .children(self.bar.then(|| div().absolute().inset_0().child(Scrollbar::horizontal(&handle))))
     }
 }

@@ -10,7 +10,7 @@ use ui_kit::{icon_button, presence, sliding_wash, ButtonKind, ControlSize, Token
 use fugue_store::SlotKind;
 
 use crate::frame::AppFrame;
-use crate::modules::{in_rail, press, Section};
+use crate::modules::{has_view, press};
 use ui_kit::{px, screen_px};
 
 /// Wide enough for a compact icon button with a few pixels either side.
@@ -19,7 +19,7 @@ pub const RAIL_WIDTH: f32 = 40.0;
 /// Rail items in the Electron order; the string is the tooltip and the flag marks the one that carries the pending dot.
 const ITEMS: [(&str, Lucide, &str, bool); 11] = [
     ("rail-sessions", Lucide::MessageSquare, "Workspaces & Sessions", false),
-    ("rail-files", Lucide::FolderTree, "Files", false),
+    ("rail-code", Lucide::FileCode, "Code", false),
     ("rail-tasks", Lucide::ListTodo, "Tasks", false),
     ("rail-inbox", Lucide::Inbox, "Inbox & Approvals", true),
     ("rail-teams", Lucide::Users, "Teams", false),
@@ -31,13 +31,13 @@ const ITEMS: [(&str, Lucide, &str, bool); 11] = [
     ("rail-argocd", Lucide::Ship, "ArgoCD", false),
 ];
 
-/// The module of each rail item; one with no view yet is not drawn (`modules::in_rail`). A module opens in the active
-/// slot, and the rail marks the kind the active slot shows. Files is a sidebar section, marked while it is shown.
+/// The module of each rail item; one with no view yet is not drawn (`modules::has_view`). A module opens in the active
+/// slot, and the rail marks the kind the active slot shows.
 /// Naming trap: the "Tasks" item is the task hub (`Workitems`), the "Teams" item is `Tasks`.
 fn target(id: &str) -> Option<SlotKind> {
     match id {
         "rail-sessions" => Some(SlotKind::Session),
-        "rail-files" => Some(SlotKind::Code),
+        "rail-code" => Some(SlotKind::Code),
         "rail-tasks" => Some(SlotKind::Workitems),
         "rail-inbox" => Some(SlotKind::Inbox),
         "rail-teams" => Some(SlotKind::Tasks),
@@ -53,13 +53,13 @@ fn target(id: &str) -> Option<SlotKind> {
 
 /// Where the item of `kind` stands in the rail, counted from the top; none for a kind with no item.
 pub(crate) fn rail_place(kind: SlotKind) -> Option<usize> {
-    ITEMS.into_iter().filter_map(|item| target(item.0).filter(|m| in_rail(*m))).position(|module| module == kind)
+    ITEMS.into_iter().filter_map(|item| target(item.0).filter(|m| has_view(*m))).position(|module| module == kind)
 }
 
 impl AppFrame {
     /// A rail item, or the palette command that stands for it (`modules::press` says what happens).
     pub(crate) fn rail_pressed(&mut self, kind: SlotKind, cx: &mut Context<Self>) {
-        if self.gated(cx) || !in_rail(kind) {
+        if self.gated(cx) || !has_view(kind) {
             return;
         }
         let next = press(kind, self.section, self.sidebar_open, self.grid.active_kind());
@@ -82,12 +82,11 @@ impl AppFrame {
         let pending = self.store.read(cx).approvals().read(cx).pending_count();
 
         // An item with no module is left out until it has one (FUG-573).
-        let modules = ITEMS.into_iter().filter_map(|item| target(item.0).filter(|m| in_rail(*m)).map(|module| (item, module)));
-        let files = self.sidebar_open && self.section == Section::Files;
-        // The wash of the slot's module slides between the items; the Files item marks a sidebar section and keeps its own.
+        let modules = ITEMS.into_iter().filter_map(|item| target(item.0).filter(|m| has_view(*m)).map(|module| (item, module)));
+        // The wash of the slot's module slides between the items.
         let side = px(ControlSize::Compact.height());
         let pitch = side + screen_px(f32::from(window.rem_size()) / 4.0);
-        let wash = rail_place(current).filter(|_| current != SlotKind::Code).map(|place| pitch * place as f32);
+        let wash = rail_place(current).map(|place| pitch * place as f32);
         let wash = sliding_wash("rail-wash", wash, self.wash_slides.take(), (side, px(RADIUS_CONTROL)), selected);
         let top = v_flex().relative().items_center().gap_1().child(wash).children(modules.map(|((id, icon, label, counts), module)| {
             // The Inbox's dot and its tooltip count are the host's real pending count.
@@ -102,12 +101,10 @@ impl AppFrame {
                 cx,
                 cx.listener(move |this, _, window, cx| this.travel_press(window, cx, |this, cx| this.rail_pressed(module, cx))),
             );
-            let marked = module == SlotKind::Code && files;
             div()
                 .relative()
                 .rounded(px(RADIUS_CONTROL))
                 .debug_selector(move || id.into())
-                .when(marked, |el| el.bg(selected))
                 .child(button)
                 .when(counts, |el| {
                     // `ring-2 ring-app-bg` in Electron: a 6px dot with a 2px app-bg halo.

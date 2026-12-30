@@ -8,6 +8,7 @@ use std::time::Instant;
 use std::collections::HashMap;
 
 use fugue_module_accounts::AccountsView;
+use fugue_module_code::{CodeAction, CodeSlot};
 use fugue_module_session::{Arrival, Composer, InboxSlotView, SessionTreeView};
 use fugue_module_vault::{VaultGateView, VaultSlotView};
 use fugue_store::{
@@ -90,6 +91,8 @@ pub struct AppFrame {
     pub(crate) vault_gate: Entity<VaultGateView>,
     pub(crate) vault_slot: Entity<VaultSlotView>,
     pub(crate) inbox: Entity<InboxSlotView>,
+    /// The Code slot of this window (`code_slot.rs`).
+    pub(crate) code: Entity<CodeSlot>,
     /// The pending count the rail last drew.
     pending_seen: usize,
     pub(crate) tree: Entity<SessionTreeView>,
@@ -151,6 +154,7 @@ impl AppFrame {
             this.adopt_first_session(cx);
             this.try_restore(cx);
             this.sync_sessions(cx);
+            this.sync_code(cx);
             this.sync_session_views(window, cx);
             this.mirror_filter(window, cx);
             cx.notify();
@@ -186,6 +190,15 @@ impl AppFrame {
         })
         .detach();
         let inbox = cx.new(|cx| InboxSlotView::new(store.clone(), window, cx));
+        let code = cx.new(|cx| CodeSlot::new(window_id, store.clone(), cx));
+        cx.subscribe(&code, |this, _, action: &CodeAction, cx| this.code_asked(action, cx)).detach();
+        // A file may have changed while the window was away; unchanged, nothing is sent back.
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.code.update(cx, |code, cx| code.reread(cx));
+            }
+        })
+        .detach();
         let draft_store = window_state.read(cx).draft_composer().clone();
         let draft_composer = cx.new(|cx| Composer::new(draft_store, None, window, cx));
         draft_composer.update(cx, |composer, cx| composer.set_accounts(accounts_store, cx));
@@ -213,6 +226,7 @@ impl AppFrame {
             vault_gate,
             vault_slot,
             inbox,
+            code,
             pending_seen: 0,
             draft_slot: None,
             shown_pushed: Vec::new(),
@@ -300,6 +314,7 @@ impl AppFrame {
                 });
             }
             SlotKind::Inbox => self.inbox.update(cx, |view, cx| view.opened(focus, cx)),
+            SlotKind::Code => self.code_opened(cx),
             _ => {}
         }
         if take_focus {
@@ -315,7 +330,7 @@ impl AppFrame {
     }
 
     /// The workspace a new secret can be scoped to: the active slot's session's, else the first one that has an id.
-    fn vault_workspace(&self, cx: &App) -> Option<(String, String)> {
+    pub(crate) fn vault_workspace(&self, cx: &App) -> Option<(String, String)> {
         let store = self.store.read(cx);
         let tree = store.tree();
         let own = self.window_state.read(cx).highlighted().and_then(|id| tree.find_session(id)).map(|(ws, _)| ws);

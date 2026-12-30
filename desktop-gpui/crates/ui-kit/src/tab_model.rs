@@ -14,15 +14,22 @@ pub struct ClosableTab {
     pub modified: bool,
     /// Only looked at so far: the next preview takes its place.
     pub preview: bool,
+    /// Said in the tooltip and to a screen reader in place of the title, such as a file's full path.
+    pub detail: Option<SharedString>,
 }
 
 impl ClosableTab {
     pub fn new(key: impl Into<SharedString>, title: impl Into<SharedString>) -> Self {
-        Self { key: key.into(), title: title.into(), icon: None, modified: false, preview: false }
+        Self { key: key.into(), title: title.into(), icon: None, modified: false, preview: false, detail: None }
     }
 
     pub fn icon(mut self, icon: Lucide) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
+        self.detail = Some(detail.into());
         self
     }
 

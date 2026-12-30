@@ -10,6 +10,7 @@ mod banner;
 mod brand;
 mod clipboard;
 mod closable_tabs;
+mod code_view;
 mod composer;
 mod context_menu;
 mod controls;
@@ -38,6 +39,7 @@ mod section;
 mod state_change;
 mod step_slider;
 mod system_open;
+mod tab_bar;
 mod tab_face;
 mod tab_model;
 mod tabs;
@@ -56,6 +58,8 @@ pub use banner::{Banner, BannerTone};
 pub use brand::brand_mark;
 pub use clipboard::{clipboard_text, copy_text};
 pub use closable_tabs::{closable_tabs, ClosableTabs, TabEvent};
+pub use tab_bar::MenuBuilder;
+pub use code_view::CodeText;
 pub use composer::{
     composer_button, composer_primary, quiet_chip, quiet_chip_hover, COMPOSER_BELOW_GAP, COMPOSER_BELOW_H, COMPOSER_BUTTON,
     COMPOSER_CHIP_H, COMPOSER_DOCK_PAD, COMPOSER_PAD, RADIUS_COMPOSER,
