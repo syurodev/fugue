@@ -245,3 +245,43 @@ fn a_name_waited_for_is_dropped_on_lock_close_workspace_and_the_way_back(cx: &mu
     bench.open("w1", "a.md", None);
     assert!(!held(&mut bench), "back where it was pressed");
 }
+
+#[gpui::test]
+fn a_read_that_names_the_file_another_way_takes_the_name_waited_for_along(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.slot.update(bench.cx, |slot, _| slot.read_pieces = held);
+    bench.open("w1", "a.md", None);
+    bench.slot.update(bench.cx, |slot, cx| slot.go_to(Some("no-such-part".to_owned()), cx));
+    // As the grid does: it takes the name as soon as the slot tells it, before anything is drawn again.
+    let mut grid = bench.state.clone();
+    let slot = bench.slot.clone();
+    bench.cx.update(|_, cx| {
+        cx.subscribe(&slot, move |slot, action: &CodeAction, cx| {
+            if let CodeAction::Renamed(Renamed { from, to, spelled }) = action {
+                grid.name(&from.workspace_id, &from.root, &from.path, (&to.root, &to.path), *spelled);
+                slot.update(cx, |slot, cx| slot.sync(true, false, &grid, cx));
+            }
+        })
+        .detach();
+    });
+    let update = bench.slot.read_with(bench.cx, |slot, _| {
+        let named = FileRead { root_name: "r".into(), root_relative_path: "a.md".into(), ..file("a.md", "# Part\n") };
+        slot.reads.answer(Ok(named)).unwrap()
+    });
+    let store = bench.slot.read_with(bench.cx, |slot, _| slot.store.clone());
+    store.update(bench.cx, |_, cx| cx.emit(update));
+    bench.frames();
+    let parsed = ASKED.with_borrow_mut(|asked| asked.remove(0));
+    let reading = fugue_docview::read_pieces("# Part\n".into());
+    let cut = loop {
+        match reading.taken() {
+            Some(cut) => break cut.unwrap_or(Err(fugue_docview::Refusal::Slow)),
+            None => std::thread::yield_now(),
+        }
+    };
+    parsed.send(cut);
+    bench.frames();
+    // Looked for under the new name, and said to be missing. Left under the old one it would be dropped in silence.
+    let said = bench.slot.read_with(bench.cx, |slot, _| slot.notice.clone());
+    assert_eq!(said, Some("This heading was not found.".into()));
+}

@@ -7,6 +7,9 @@ use super::*;
 use crate::code_copy::CodeCopy;
 use crate::depth::PARSES;
 
+#[path = "linking_bounds_tests.rs"]
+mod bounds;
+
 type Read = (crate::answer::Answer<Option<String>>, Arc<Job>);
 
 thread_local!(static ASKED: RefCell<Vec<Read>> = const { RefCell::new(Vec::new()) });
@@ -108,8 +111,9 @@ fn a_text_that_takes_too_long_stays_plain_and_leaves_the_ui_free(cx: &mut TestAp
     assert_eq!(PARSES.get(), 0);
     one.read_with(cx, |row, _| assert!(!row.waiting, "it is not waited for any more"));
     // Its thread still counts: one more may start beside it, not two.
-    for words in ["b\n", "c\n"] {
-        refresh(&row(cx), words, &message(&words.repeat(2000)), cx);
+    let shown = [row(cx), row(cx)];
+    for (one, words) in shown.iter().zip(["b\n", "c\n"]) {
+        refresh(one, words, &message(&words.repeat(2000)), cx);
     }
     assert_eq!(asked(), 2);
     answer_one(cx);

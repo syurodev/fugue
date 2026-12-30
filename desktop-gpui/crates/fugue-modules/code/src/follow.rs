@@ -15,6 +15,8 @@ pub(crate) struct Aim {
     name: String,
     /// The tab the link was pressed in.
     from: TabKey,
+    /// What that tab was called before the host spelled its file another way.
+    called: Option<TabKey>,
     /// The file it leads to; `None` for the one it stands in.
     path: Option<String>,
 }
@@ -31,7 +33,7 @@ impl CodeSlot {
     /// still waited for is dropped: the last press is the one that counts.
     pub fn go_to(&mut self, name: Option<String>, cx: &mut Context<Self>) {
         self.notice = None;
-        self.aim = name.zip(self.active_key()).map(|(name, from)| Aim { name, from, path: None });
+        self.aim = name.zip(self.active_key()).map(|(name, from)| Aim { name, from, called: None, path: None });
         cx.notify();
     }
 
@@ -44,7 +46,8 @@ impl CodeSlot {
     /// back at the tab the link was pressed in before its file was read.
     pub(crate) fn aim_after(&mut self, was: Option<&TabKey>, now: Option<&TabKey>) {
         let Some(aim) = &self.aim else { return };
-        let back = was.is_some_and(|was| *was != aim.from) && now == Some(&aim.from);
+        // The tab taking its new name is not a way back to it.
+        let back = was.is_some_and(|was| *was != aim.from && aim.called.as_ref() != Some(was)) && now == Some(&aim.from);
         if !self.open || self.locked || back || now.is_none_or(|now| now.0 != aim.from.0) {
             self.aim = None;
         }
@@ -54,7 +57,7 @@ impl CodeSlot {
     pub(crate) fn aim_renamed(&mut self, from: &TabKey, to: &TabKey) {
         let Some(aim) = &mut self.aim else { return };
         if aim.from == *from {
-            aim.from.clone_from(to);
+            aim.called = Some(std::mem::replace(&mut aim.from, to.clone()));
         }
         if aim.path.as_ref() == Some(&from.2) {
             aim.path = Some(to.2.clone());
@@ -99,7 +102,7 @@ impl CodeSlot {
             Ok(LinkVerdict::Web(url)) => fugue_docview::open_web(url, cx),
             Ok(LinkVerdict::File { path, line, line_end }) => {
                 if line.is_none() {
-                    self.aim = name.map(|name| Aim { name, from: asked, path: Some(path.clone()) });
+                    self.aim = name.map(|name| Aim { name, from: asked, called: None, path: Some(path.clone()) });
                 }
                 cx.emit(CodeAction::Open { path: path.clone(), line: *line, line_end: *line_end });
                 // A heading is found in the document as it is read, so a tab left in its source is turned back.
@@ -107,7 +110,7 @@ impl CodeSlot {
                     cx.emit(CodeAction::Source(false));
                 }
             }
-            Ok(LinkVerdict::Anchor) => self.aim = name.map(|name| Aim { name, from: asked, path: None }),
+            Ok(LinkVerdict::Anchor) => self.aim = name.map(|name| Aim { name, from: asked, called: None, path: None }),
             Ok(LinkVerdict::Refused(why)) => self.notice = Some(why.clone().into()),
             Err(_) => self.notice = Some("This link cannot be opened now.".into()),
         }
