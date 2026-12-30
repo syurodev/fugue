@@ -182,3 +182,25 @@ fn a_press_that_narrows_a_transcript_at_its_end_leaves_it_there(cx: &mut TestApp
         assert!(at_end(&transcript, cx), "left the end at {width}");
     }
 }
+
+#[gpui::test]
+fn a_narrower_transcript_scrolled_up_keeps_its_place_in_a_long_message(cx: &mut TestAppContext) {
+    let (transcript, cx) = open(cx, 420.0);
+    let long = "A sentence of a long answer that wraps again in a narrow view. ".repeat(240);
+    transcript.update(cx, |t, cx| t.demo_write(LAST_REPLY, long, cx));
+    draw(cx);
+    narrow(900.0, cx);
+    // Some way up from the end, inside the long message.
+    to_end(&transcript, cx);
+    let (row, end) = top(&transcript, cx);
+    assert!(end > screen_px(400.0), "the message is not taller than the view: {row} {end:?}");
+    let middle = ListOffset { item_ix: row, offset_in_item: end - screen_px(200.0) };
+    let scroller = transcript.read_with(cx, |t, _| t.scroller().clone());
+    scroller.update(cx, |s, cx| assert!(s.scroll_to_offset(middle, cx)));
+    draw(cx);
+    assert!(!at_end(&transcript, cx));
+    narrow(450.0, cx);
+    let (ix, offset) = top(&transcript, cx);
+    let kept = middle.offset_in_item + screen_px(30.0);
+    assert!(ix == row && offset > kept, "the pixel offset was kept, not the place: {ix} {offset:?}");
+}

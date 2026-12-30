@@ -112,3 +112,54 @@ fn a_file_named_in_a_drawn_message_of_a_run_is_opened_by_a_press(cx: &mut TestAp
     }
     assert_eq!(*pressed.lock().unwrap(), ["src/a.rs"]);
 }
+
+/// One long message of a run, at its end after a press and then in its middle, as the slot narrows (a slot opened
+/// beside it, a drag).
+#[gpui::test]
+fn a_narrower_slot_keeps_the_readers_place_in_a_runs_rows(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        ui_kit::apply(gpui_component::ThemeMode::Dark, cx);
+    });
+    let text = "A sentence of a long answer that wraps again in a narrow view. ".repeat(120);
+    let page = SubagentRowsPage {
+        rows: vec![TranscriptRowRecord { key: "m1".into(), item_id: "m1".into(), r#type: "assistant".into(), ..Default::default() }],
+        items: vec![TranscriptRowItem {
+            item_id: "m1".into(),
+            sequence: 1,
+            revision: 1,
+            spec: Some(TranscriptRowSpec::default()),
+            message: Some(TranscriptMessageText { text, ..Default::default() }),
+        }],
+        ..Default::default()
+    };
+    let mut shown = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let transcript = cx.new(|cx| Transcript::demo_host_rows(SESSION, cx));
+        let store = cx.new(|cx| SubagentsStore::demo(SESSION.into(), cx));
+        store.update(cx, |store, cx| store.seed_detail("demo-sub-1", page, cx));
+        shown = Some(store.clone());
+        Root::new(cx.new(|cx| SubagentsSlotView::new(store, transcript, |_, _| {}, Arc::new(|_, _| {}), cx)), window, cx)
+    });
+    let narrow = |width: f32, cx: &mut VisualTestContext| {
+        cx.simulate_resize(gpui::size(screen_px(width), screen_px(400.0)));
+        draw(cx);
+    };
+    narrow(900.0, cx);
+    let store = shown.unwrap();
+    let scroller = store.read_with(cx, |store, _| store.scroller().clone());
+    scroller.update(cx, |s, cx| s.scroll_to_end(cx));
+    draw(cx);
+    store.update(cx, |store, cx| store.hold_view(cx));
+    draw(cx);
+    narrow(500.0, cx);
+    assert!(scroller.read_with(cx, |s, _| !s.is_scrolled_up()), "left the end");
+
+    let middle = gpui::ListOffset { item_ix: 0, offset_in_item: screen_px(100.0) };
+    narrow(900.0, cx);
+    scroller.update(cx, |s, cx| assert!(s.scroll_to_offset(middle, cx)));
+    draw(cx);
+    narrow(500.0, cx);
+    let top = scroller.read_with(cx, |s, _| s.logical_scroll_top().offset_in_item);
+    assert!(top > screen_px(130.0), "the pixel offset was kept, not the place: {top:?}");
+}
