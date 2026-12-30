@@ -43,6 +43,9 @@ mod inbox_inputs;
 mod inbox_question;
 mod inbox_secret;
 mod inbox_slot;
+mod keep_place;
+#[cfg(test)]
+mod keep_place_tests;
 mod md_bridge;
 mod popout;
 mod pull_card;

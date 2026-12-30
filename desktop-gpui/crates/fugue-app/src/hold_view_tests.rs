@@ -149,3 +149,36 @@ fn a_press_that_selects_nothing_does_not_hold(cx: &mut TestAppContext) {
     write(&transcript, 24, cx);
     assert!(following(&transcript, cx));
 }
+
+/// The window at `width`, as when a slot opens beside the transcript or is dragged.
+fn narrow(width: f32, cx: &mut VisualTestContext) {
+    cx.simulate_resize(gpui::size(screen_px(width), screen_px(420.0)));
+    draw(cx);
+}
+
+fn at_end(transcript: &Entity<Transcript>, cx: &mut VisualTestContext) -> bool {
+    transcript.read_with(cx, |t, cx| !t.scroller().read(cx).is_scrolled_up())
+}
+
+/// The list itself keeps following when its width changes: only a press, which stops the follow, could lose the end.
+#[gpui::test]
+fn a_following_view_still_follows_at_another_width(cx: &mut TestAppContext) {
+    let (transcript, cx) = open(cx, 420.0);
+    narrow(450.0, cx);
+    assert!(following(&transcript, cx));
+}
+
+#[gpui::test]
+fn a_press_that_narrows_a_transcript_at_its_end_leaves_it_there(cx: &mut TestAppContext) {
+    let (transcript, cx) = open(cx, 420.0);
+    let long = "A sentence of a long answer that wraps again in a narrow view. ".repeat(60);
+    transcript.update(cx, |t, cx| t.demo_write(LAST_REPLY, long, cx));
+    draw(cx);
+    // A link, as a file reference is: the view is held where it is.
+    transcript.update(cx, |t, cx| t.hold_view(cx));
+    draw(cx);
+    for width in [450.0, 700.0, 900.0] {
+        narrow(width, cx);
+        assert!(at_end(&transcript, cx), "left the end at {width}");
+    }
+}

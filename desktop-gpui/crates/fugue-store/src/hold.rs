@@ -119,6 +119,12 @@ impl Transcript {
         at_message
     }
 
+    /// The width changed under a view at its end: it stays there, whatever a press held before.
+    pub fn stay_at_end(&mut self, cx: &mut Context<Self>) {
+        self.hold.release();
+        self.scroller.update(cx, |scroller, cx| scroller.scroll_to_end(cx));
+    }
+
     /// A press changed the height of the row at `ix`.
     pub(crate) fn toggled(&mut self, ix: usize, opened: bool, cx: &mut Context<Self>) {
         let following = self.scroller.read(cx).is_following_tail();

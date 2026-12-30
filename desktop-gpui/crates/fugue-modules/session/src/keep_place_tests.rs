@@ -1,0 +1,211 @@
+//! One long message, wide to narrow and back. Its words are boxes of one size in a wrapping row, so which word stands
+//! where is exact.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use gpui::prelude::*;
+use gpui::{canvas, div, Bounds, Context, Entity, ListOffset, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext, Window};
+use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
+use ui_kit::screen_px;
+
+use crate::keep_place::KeepPlace;
+
+const WORDS: usize = 1200;
+const WORD: (f32, f32) = (50.0, 20.0);
+const VIEW: f32 = 400.0;
+const WIDE: f32 = 800.0;
+const NARROW: f32 = 400.0;
+const PAD: f32 = 12.0;
+
+/// Where each word of the long message was last drawn.
+type Drawn = Rc<RefCell<Vec<Option<Bounds<Pixels>>>>>;
+
+struct Harness {
+    state: Entity<MessageScrollerState>,
+    keep: KeepPlace,
+    width: Rc<Cell<f32>>,
+    drawn: Drawn,
+    ended: Rc<Cell<usize>>,
+}
+
+impl Render for Harness {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let (keep, state, drawn) = (self.keep.clone(), self.state.clone(), self.drawn.clone());
+        let (ending, ended) = (state.clone(), self.ended.clone());
+        let before = keep.before(state.clone(), move |cx| {
+            ended.set(ended.get() + 1);
+            ending.update(cx, |s, cx| s.scroll_to_end(cx));
+        });
+        let after = keep.after(state.clone());
+        let (pressed, pressed_list, list) = (keep.clone(), state.clone(), state.clone());
+        let scroller = MessageScroller::new("kept", state, move |ix, _, _| {
+            // A short row, then the long message.
+            let row = if ix == 0 {
+                div().h(screen_px(100.0)).into_any_element()
+            } else {
+                let words = (0..WORDS).map(|word| {
+                    let drawn = drawn.clone();
+                    let tell = move |bounds, _: &mut Window, _: &mut gpui::App| drawn.borrow_mut()[word] = Some(bounds);
+                    div().w(screen_px(WORD.0)).h(screen_px(WORD.1)).child(canvas(tell, |_, _, _, _| {}).size_full())
+                });
+                div().flex().flex_wrap().w_full().children(words).into_any_element()
+            };
+            keep.row(ix, row, list.clone())
+        })
+        .with_list_style(gpui::StyleRefinement::default().pb(screen_px(PAD)).px(screen_px(0.0)))
+        .with_row_style(gpui::StyleRefinement::default().pb(screen_px(0.0)))
+        .scrollbar(false)
+        .jump_button(false);
+        div()
+            .relative()
+            .w(screen_px(self.width.get()))
+            .h(screen_px(VIEW))
+            .capture_any_mouse_down(move |event, _, cx| pressed.press(event.position.y, &pressed_list, cx))
+            .child(before)
+            .child(scroller)
+            .child(after)
+    }
+}
+
+struct Kept<'a> {
+    view: Entity<Harness>,
+    state: Entity<MessageScrollerState>,
+    drawn: Drawn,
+    ended: Rc<Cell<usize>>,
+    cx: &'a mut VisualTestContext,
+}
+
+fn open(cx: &mut TestAppContext) -> Kept<'_> {
+    cx.update(gpui_component::init);
+    let state = cx.update(|cx| cx.new(|cx| MessageScrollerState::new(2, cx)));
+    let drawn: Drawn = Rc::new(RefCell::new(vec![None; WORDS]));
+    let ended = Rc::new(Cell::new(0));
+    let (held, told, count) = (state.clone(), drawn.clone(), ended.clone());
+    let (view, cx) = cx.add_window_view(move |_, _| Harness {
+        state: held,
+        keep: KeepPlace::default(),
+        width: Rc::new(Cell::new(WIDE)),
+        drawn: told,
+        ended: count,
+    });
+    cx.simulate_resize(gpui::size(screen_px(WIDE), screen_px(VIEW)));
+    let mut kept = Kept { view, state, drawn, ended, cx };
+    kept.draw();
+    kept
+}
+
+impl Kept<'_> {
+    /// One frame.
+    fn draw(&mut self) {
+        self.drawn.borrow_mut().iter_mut().for_each(|word| *word = None);
+        self.cx.run_until_parked();
+        self.cx.update(|window, _| window.refresh());
+        self.cx.run_until_parked();
+    }
+
+    fn width(&mut self, width: f32) {
+        self.view.update(self.cx, |view, cx| {
+            view.width.set(width);
+            cx.notify();
+        });
+        self.draw();
+    }
+
+    fn scroll(&mut self, item_ix: usize, offset: f32) {
+        let offset = ListOffset { item_ix, offset_in_item: screen_px(offset) };
+        self.state.update(self.cx, |s, cx| assert!(s.scroll_to_offset(offset, cx)));
+        self.draw();
+    }
+
+    /// Where the word is drawn, if it is in the view.
+    fn word(&self, word: usize) -> Option<(f32, f32)> {
+        let bounds = self.drawn.borrow()[word]?;
+        let y = f32::from(bounds.top());
+        (y > -WORD.1 && y < VIEW).then(|| (f32::from(bounds.left()), y))
+    }
+
+    /// The word whose line is at `y`, the first of that line.
+    fn word_at(&self, y: f32) -> usize {
+        (0..WORDS).find(|&w| self.word(w).is_some_and(|(_, top)| top <= y && y < top + WORD.1)).unwrap_or_else(|| panic!("no word at {y}"))
+    }
+
+    fn at_end(&self) -> bool {
+        self.state.read_with(self.cx, |s, _| !s.is_scrolled_up())
+    }
+
+    fn press(&mut self, y: f32) {
+        let at = gpui::point(screen_px(10.0), screen_px(y));
+        self.cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+        self.cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+        self.draw();
+    }
+}
+
+#[gpui::test]
+fn a_view_at_its_end_stays_there_at_every_width(cx: &mut TestAppContext) {
+    let mut kept = open(cx);
+    assert!(kept.at_end() && kept.word(WORDS - 1).is_some());
+    // What a press does first (FUG-644): the list stops following, at the same place.
+    let top = kept.state.read_with(kept.cx, |s, _| s.logical_scroll_top());
+    kept.state.update(kept.cx, |s, cx| assert!(s.scroll_to_offset(top, cx)));
+    for width in [700.0, 550.0, NARROW, 600.0, WIDE] {
+        kept.width(width);
+        assert!(kept.at_end(), "left the end at {width}");
+        assert!(kept.word(WORDS - 1).is_some(), "the last line is out of view at {width}");
+    }
+    assert_eq!(kept.ended.get(), 5);
+}
+
+#[gpui::test]
+fn the_top_of_a_view_keeps_its_place_in_the_row(cx: &mut TestAppContext) {
+    let mut kept = open(cx);
+    // Halfway down the message: word 320 opens the line at the top of the view.
+    kept.scroll(1, 400.0);
+    let first = kept.word_at(1.0);
+    assert_eq!(first, 320);
+    kept.width(NARROW);
+    let now = kept.word_at(1.0);
+    assert!(now.abs_diff(first) < 16, "the top went from word {first} to {now}");
+    kept.width(WIDE);
+    let back = kept.word_at(1.0);
+    assert!(back.abs_diff(first) < 16, "and came back as {back}");
+    assert_eq!(kept.ended.get(), 0);
+}
+
+#[gpui::test]
+fn a_pressed_line_keeps_its_height_on_screen(cx: &mut TestAppContext) {
+    let mut kept = open(cx);
+    kept.scroll(1, 400.0);
+    // Just under the top of a line, so the point is the line's own start in every layout.
+    let y = 321.0;
+    let pressed = kept.word_at(y);
+    kept.press(y);
+    for width in [600.0, NARROW, WIDE] {
+        kept.width(width);
+        let (_, top) = kept.word(pressed).unwrap_or_else(|| panic!("word {pressed} is out of view at {width}"));
+        assert!((top - y).abs() <= WORD.1, "word {pressed} is at {top} at {width}, pressed at {y}");
+    }
+}
+
+#[gpui::test]
+fn a_press_the_reader_scrolled_away_from_is_not_kept(cx: &mut TestAppContext) {
+    let mut kept = open(cx);
+    kept.scroll(1, 400.0);
+    kept.press(330.0);
+    kept.scroll(1, 300.0);
+    let first = kept.word_at(1.0);
+    kept.width(NARROW);
+    assert!(kept.word_at(1.0).abs_diff(first) < 16, "the old press moved the view");
+}
+
+#[gpui::test]
+fn a_frame_at_the_same_width_moves_nothing(cx: &mut TestAppContext) {
+    let mut kept = open(cx);
+    kept.scroll(1, 400.0);
+    kept.press(330.0);
+    let top = kept.state.read_with(kept.cx, |s, _| s.logical_scroll_top().offset_in_item);
+    kept.draw();
+    kept.draw();
+    assert_eq!(kept.state.read_with(kept.cx, |s, _| s.logical_scroll_top().offset_in_item), top);
+}

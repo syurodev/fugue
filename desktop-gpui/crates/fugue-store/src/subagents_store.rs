@@ -154,6 +154,12 @@ impl SubagentsStore {
         self.hold.press_on(&self.scroller, cx);
     }
 
+    /// As `Transcript::stay_at_end`, for this list.
+    pub fn stay_at_end(&mut self, cx: &mut Context<Self>) {
+        self.hold.release();
+        self.scroller.update(cx, |s, cx| s.scroll_to_end(cx));
+    }
+
     /// As `Transcript::keep_view`, for this list.
     pub fn keep_view(&mut self, cx: &mut Context<Self>) {
         self.hold.pin(&self.scroller, cx);

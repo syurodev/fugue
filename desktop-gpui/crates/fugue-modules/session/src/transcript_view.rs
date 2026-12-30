@@ -17,6 +17,7 @@ use gpui_component::message_scroller::MessageScroller;
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::approval_tail::ApprovalTail;
+use crate::keep_place::KeepPlace;
 use crate::row;
 use crate::sent_room;
 use crate::trow::{self, Ctx};
@@ -51,6 +52,7 @@ pub struct TranscriptView {
     pane_h: Rc<Cell<f32>>,
     /// The approval cards as drawn, the departing ones included.
     tail: ApprovalTail,
+    keep: KeepPlace,
 }
 
 impl TranscriptView {
@@ -73,7 +75,7 @@ impl TranscriptView {
         .detach();
         let mut tail = ApprovalTail::default();
         tail.follow(approvals.read(cx));
-        Self { transcript, approvals, seen: None, pane_h: Rc::new(Cell::new(0.0)), tail }
+        Self { transcript, approvals, seen: None, pane_h: Rc::new(Cell::new(0.0)), tail, keep: KeepPlace::default() }
     }
 
     /// Tells the model the first row in view, when it or the number of rows changed. Called once the list is laid out:
@@ -172,6 +174,13 @@ impl Render for TranscriptView {
             file_view.update(cx, |_, cx| cx.emit(TranscriptEvent::OpenFile(file))).ok();
         });
         let row_hold = hold.clone();
+        let (keep, list) = (self.keep.clone(), scroll_state.clone());
+        let ended = self.transcript.downgrade();
+        let before = keep.before(list.clone(), move |cx| {
+            ended.update(cx, |t, cx| t.stay_at_end(cx)).ok();
+        });
+        let after = keep.after(list.clone());
+        let (pressed, pressed_list) = (self.keep.clone(), list.clone());
         let scroller = MessageScroller::new("transcript", scroll_state, move |ix, _, cx| {
             // A live session draws the host's rows; the synthetic demo draws its flat items.
             let live = this
@@ -203,7 +212,8 @@ impl Render for TranscriptView {
                 .ok()
                 .flatten();
             if let Some(drawn) = live {
-                return drawn.unwrap_or_else(|| gpui::div().into_any_element());
+                let drawn = drawn.unwrap_or_else(|| gpui::div().into_any_element());
+                return keep.row(ix, drawn, list.clone());
             }
             let Some((item, expanded)) =
                 this.read_with(cx, |t, _| t.items().get(ix).map(|item| (item.clone(), t.is_expanded(item.id)))).ok().flatten()
@@ -216,7 +226,7 @@ impl Render for TranscriptView {
                     this.update(cx, |t, cx| t.toggle(id, cx)).ok();
                 }
             };
-            row::render(&item, expanded, &this, on_toggle, cx)
+            keep.row(ix, row::render(&item, expanded, &this, on_toggle, cx), list.clone())
         })
         .with_list_style(gpui::StyleRefinement::default().pb(px(reserve)).px(px(GUTTER)))
         .with_row_style(gpui::StyleRefinement::default().pb(px(0.0)))
@@ -262,7 +272,14 @@ impl Render for TranscriptView {
             .flex()
             .flex_col()
             .when(locked, |el| el.child(locked_banner(cx)))
-            .child(while_selecting(gpui::div().relative().flex_1().min_h_0(), move |cx| hold(cx)).children(port).child(body))
+            .child(
+                while_selecting(gpui::div().relative().flex_1().min_h_0(), move |cx| hold(cx))
+                    .capture_any_mouse_down(move |event, _, cx| pressed.press(event.position.y, &pressed_list, cx))
+                    .children(port)
+                    .child(before)
+                    .child(body)
+                    .child(after),
+            )
             .children(live_line)
             .children(background)
             .children(tail)

@@ -30,6 +30,7 @@ pub struct SubagentsSlotView {
     transcript: Entity<Transcript>,
     on_open_inbox: OpenInboxFn,
     on_open_file: fugue_docview::OpenFile,
+    keep: crate::keep_place::KeepPlace,
 }
 
 impl SubagentsSlotView {
@@ -42,7 +43,7 @@ impl SubagentsSlotView {
     ) -> Self {
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
         cx.observe(&transcript, |_, _, cx| cx.notify()).detach();
-        Self { store, transcript, on_open_inbox: Rc::new(on_open_inbox), on_open_file }
+        Self { store, transcript, on_open_inbox: Rc::new(on_open_inbox), on_open_file, keep: Default::default() }
     }
 
     /// What a file pressed in a run's rows is handed to.
@@ -284,9 +285,16 @@ impl SubagentsSlotView {
             held.update(cx, |s, cx| s.hold_view(cx)).ok();
         });
         let row_hold = hold.clone();
+        let (keep, list) = (self.keep.clone(), scroll_state.clone());
+        let ended = self.store.downgrade();
+        let before = keep.before(list.clone(), move |cx| {
+            ended.update(cx, |s, cx| s.stay_at_end(cx)).ok();
+        });
+        let after = keep.after(list.clone());
+        let (pressed, pressed_list) = (self.keep.clone(), list.clone());
         let scroller = MessageScroller::new("subagent-transcript", scroll_state, move |ix, _, cx| {
             let Ok(tr) = tr_weak.upgrade().ok_or(()) else { return div().into_any_element() };
-            sub_weak
+            let drawn = sub_weak
                 .read_with(cx, |sub, cx| {
                     let detail = sub.state().detail_rows();
                     let row = detail.rows().get(ix)?;
@@ -306,7 +314,8 @@ impl SubagentsSlotView {
                 })
                 .ok()
                 .flatten()
-                .unwrap_or_else(|| div().into_any_element())
+                .unwrap_or_else(|| div().into_any_element());
+            keep.row(ix, drawn, list.clone())
         })
         .with_list_style(gpui::StyleRefinement::default().pb(px(16.0)).px(px(GUTTER)))
         .with_row_style(gpui::StyleRefinement::default().pb(px(0.0)))
@@ -342,22 +351,26 @@ impl SubagentsSlotView {
             .children(now)
             .children(load_more)
             .child(
-                while_selecting(div().flex_1().min_h_0(), move |cx| hold(cx)).child(match state.detail_phase() {
-                    SubagentsPhase::Loading if row_count == 0 => {
-                        let id = SharedString::from(format!("subagent-wait:{}", run.id));
-                        waiting(id, "Loading the transcript\u{2026}", cx).into_any_element()
-                    }
-                    SubagentsPhase::Failed if row_count == 0 => div()
-                        .size_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(px(TEXT_SM))
-                        .text_color(t.fg_muted)
-                        .child("Could not load this subagent's transcript.")
-                        .into_any_element(),
-                    _ => scroller.into_any_element(),
-                }),
+                while_selecting(div().relative().flex_1().min_h_0(), move |cx| hold(cx))
+                    .capture_any_mouse_down(move |event, _, cx| pressed.press(event.position.y, &pressed_list, cx))
+                    .child(before)
+                    .child(match state.detail_phase() {
+                        SubagentsPhase::Loading if row_count == 0 => {
+                            let id = SharedString::from(format!("subagent-wait:{}", run.id));
+                            waiting(id, "Loading the transcript\u{2026}", cx).into_any_element()
+                        }
+                        SubagentsPhase::Failed if row_count == 0 => div()
+                            .size_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(TEXT_SM))
+                            .text_color(t.fg_muted)
+                            .child("Could not load this subagent's transcript.")
+                            .into_any_element(),
+                        _ => scroller.into_any_element(),
+                    })
+                    .child(after),
             )
             .children(jump)
             .into_any_element()
