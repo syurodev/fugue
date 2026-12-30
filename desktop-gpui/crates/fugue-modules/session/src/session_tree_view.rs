@@ -345,13 +345,13 @@ impl Render for SessionTreeView {
                         RowKind::Note(LOADING_NOTE) => delayed(SharedString::from(row.key.clone()), div().child(el)).into_any_element(),
                         _ => el,
                     };
-                    Some((el, ix + 1 == rows.len()))
+                    Some((el, row.key.clone(), ix + 1 == rows.len()))
                 })
                 .ok()
                 .flatten();
-            let Some((el, last)) = item else { return div().into_any_element() };
+            let Some((el, key, last)) = item else { return div().into_any_element() };
             // The wrapper is always there, so a row is the same element during and after its fade.
-            let wrapper = div().w_full().when(!last, |el| el.pb(px(ROW_GAP))).child(el);
+            let wrapper = div().debug_selector(move || format!("tree-row:{key}")).w_full().when(!last, |el| el.pb(px(ROW_GAP))).child(el);
             let wrapper = match fade {
                 Some(fade) => {
                     let (age, delay, rise) = (fade.age_ms, fade.delay_ms, ENTER_MS);
@@ -385,11 +385,7 @@ impl Render for SessionTreeView {
                 None => el.child(list_el),
             })
             .child(follow);
-        v_flex()
-            .flex_1()
-            .min_h_0()
-            .child(tree)
-            .child(div().absolute().child(self.card.clone()))
-            .child(div().absolute().child(self.pulls.clone()))
+        // The frame caches this view (FUG-706): as the root of its own layout it takes its height from `size_full`.
+        v_flex().size_full().child(tree).child(div().absolute().child(self.card.clone())).child(div().absolute().child(self.pulls.clone()))
     }
 }
