@@ -96,7 +96,8 @@ async fn a_stop_while_the_images_are_scaled_down_keeps_the_message_back() {
         })
     };
     // The decode place stays taken: only the Stop can end the send.
-    let (sent, ()) = tokio::time::timeout(Duration::from_secs(5), both).await.expect("the send did not end");
+    let ended = tokio::time::timeout(Duration::from_secs(5), both).await;
+    let Ok((sent, ())) = ended else { panic!("the send did not end") };
     drop(place);
     assert_eq!(sent.unwrap_err().code, Code::Canceled);
     assert!(host.vendor.sent().is_empty());
