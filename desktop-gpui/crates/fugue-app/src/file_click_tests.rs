@@ -233,3 +233,17 @@ fn a_slot_without_the_session_is_not_replaced_by_the_file_pressed_in_it(cx: &mut
     assert_eq!(kinds(&frame, cx), expected);
     frame.read_with(cx, |frame, _| assert_eq!(frame.grid.code().tabs().len(), 0));
 }
+
+#[gpui::test]
+fn a_lock_drops_the_texts_read_for_their_links(cx: &mut TestAppContext) {
+    let (frame, cx) = demo(cx);
+    let before = cx.update(|_, cx| fugue_module_session::linked_locks(cx));
+    frame.update(cx, |frame, cx| {
+        frame.store.update(cx, |store, cx| {
+            store.gate_demo(cx);
+            store.report_vault("locked", cx);
+        })
+    });
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| fugue_module_session::linked_locks(cx)) > before);
+}

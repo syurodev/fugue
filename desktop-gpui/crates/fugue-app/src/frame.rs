@@ -149,6 +149,8 @@ impl AppFrame {
                 this.switches.clear();
                 // No leave event comes for a sidebar the gate replaces: its holds end here.
                 this.tree.update(cx, |tree, cx| tree.dismiss_card(cx));
+                // Nor the texts of messages read for their file links.
+                fugue_module_session::forget_linked(cx);
             }
             this.adopt_first_session(cx);
             this.try_restore(cx);

@@ -18,7 +18,7 @@ use crate::parts::{self, Given, View};
 /// A new piece starts at the next block once one has this many bytes, and at every heading.
 const PIECE: usize = 1024;
 /// Room for the parser, and for the drop of any tree it can make.
-const STACK: usize = 64 * 1024 * 1024;
+pub(crate) const STACK: usize = 64 * 1024 * 1024;
 /// The most that definitions may add to the parts of one document, over all of them: each is copied into every part
 /// that refers to it, and each part is parsed.
 const EXPANSION: usize = 1024 * 1024;

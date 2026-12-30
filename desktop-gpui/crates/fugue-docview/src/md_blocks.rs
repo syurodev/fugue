@@ -32,23 +32,8 @@ use ui_kit::px;
 /// Gap between a block and the prose next to it, the same as between paragraphs.
 const PART_GAP: f32 = 12.0;
 
-use crate::file_refs::{self, OpenFile};
-
-/// The text of a message with its listed files made links, kept while the text and the verdicts are the same.
-#[derive(Default)]
-struct Linked {
-    of: Option<(SharedString, Arc<TranscriptRowSpec>)>,
-    text: SharedString,
-}
-
-impl Linked {
-    fn refresh(&mut self, source: &SharedString, spec: &Arc<TranscriptRowSpec>) {
-        if !self.of.as_ref().is_some_and(|(held, of)| held == source && Arc::ptr_eq(of, spec)) {
-            self.text = file_refs::linked(source, spec).map_or_else(|| source.clone(), SharedString::from);
-            self.of = Some((source.clone(), spec.clone()));
-        }
-    }
-}
+use crate::file_refs::OpenFile;
+use crate::linking::Linked;
 
 /// The parts of one text; `None` when it is drawn whole.
 #[derive(Default)]
@@ -135,7 +120,7 @@ impl RenderOnce for MdBlocks {
         }
         if let Some(spec) = self.spec.as_ref().filter(|_| self.doors.files.is_some()) {
             let linked = window.use_keyed_state((self.id.clone(), "files"), cx, |_, _| Linked::default());
-            linked.update(cx, |linked, _| linked.refresh(&self.source, spec));
+            linked.update(cx, |linked, cx| linked.refresh(&self.id, &self.source, spec, cx));
             self.source = linked.read(cx).text.clone();
         }
         let mut source = self.source;

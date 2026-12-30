@@ -5,8 +5,7 @@
 //! scheme that holds only its number in the host's list. The scheme is new at each start of the client, so that a
 //! message cannot write such a link itself, however it encodes it.
 
-use std::cell::RefCell;
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::sync::{Arc, LazyLock};
 
@@ -79,29 +78,6 @@ fn span(source: &str, start: usize, end: usize) -> Option<(usize, usize)> {
     (ticks > 0 && ticks == closing).then(|| (open.len(), source.len() - after.len() + ticks))
 }
 
-/// The parser runs on the UI thread, so only a text that costs little to read has its spans made links: each byte
-/// counts one, a backtick `TICK` more, and each line and each mark the parser has to pair `HEAVY` more. At `COST` the
-/// worst texts measured take about 10 ms in a release build.
-const COST: usize = 10_000;
-const HEAVY: usize = 12;
-const TICK: usize = 3;
-
-fn cheap(source: &str) -> bool {
-    let weight = |byte: u8| match byte {
-        b'\n' | b'\r' | b'*' | b'_' | b'[' | b'|' => HEAVY,
-        b'`' => TICK,
-        _ => 0,
-    };
-    source.len() <= COST && source.len() + source.bytes().map(weight).sum::<usize>() <= COST
-}
-
-/// The texts read last, each with what was listed for it: a row that comes back into view is not parsed again.
-const KEPT: usize = 64;
-
-type Read = (String, Vec<TranscriptFileRefAnnotation>, Option<String>);
-
-thread_local!(static READ: RefCell<VecDeque<Read>> = const { RefCell::new(VecDeque::new()) });
-
 /// Where each code span of `source` starts, by the view's own parser: one in a code block is none, and one in the words
 /// of a link or an image cannot hold another link.
 fn open_spans(source: &str) -> HashSet<usize> {
@@ -121,24 +97,20 @@ fn open_spans(source: &str) -> HashSet<usize> {
     found
 }
 
-/// `source` with every code span the host listed as a file made a link; `None` when there is none.
-pub fn linked(source: &str, spec: &TranscriptRowSpec) -> Option<String> {
+/// The files the host listed for a text, when a code span of it is one.
+pub(crate) fn listed(spec: &TranscriptRowSpec) -> Option<&[TranscriptFileRefAnnotation]> {
     let listed = &notes(spec)?.file_refs;
-    if !listed.iter().any(|file| file.kind == "code") || !cheap(source) {
-        return None;
-    }
-    READ.with_borrow_mut(|read| {
-        if let Some((.., out)) = read.iter().find(|(text, files, _)| text == source && files == listed) {
-            return out.clone();
-        }
-        let out = rewritten(source, listed);
-        read.truncate(KEPT - 1);
-        read.push_front((source.to_owned(), listed.clone(), out.clone()));
-        out
-    })
+    listed.iter().any(|file| file.kind == "code").then_some(listed)
 }
 
-fn rewritten(source: &str, listed: &[TranscriptFileRefAnnotation]) -> Option<String> {
+/// `source` with every code span the host listed as a file made a link; `None` when there is none.
+#[cfg(test)]
+pub(crate) fn linked(source: &str, spec: &TranscriptRowSpec) -> Option<String> {
+    rewritten(source, listed(spec)?)
+}
+
+/// [`linked`], for the files already taken out of the spec.
+pub(crate) fn rewritten(source: &str, listed: &[TranscriptFileRefAnnotation]) -> Option<String> {
     let open_spans = open_spans(source);
     let mut out = String::new();
     let mut done = 0;
