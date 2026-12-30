@@ -1,7 +1,7 @@
 //! The transcript view: draws a `Transcript` model (the host's rows, or the demo's items) by handing each visible row to the Kit
 //! `MessageScroller`, which does the virtualisation, tail following and the jump-to-latest button.
 
-use fugue_store::{ApprovalsStore, Transcript, TranscriptPhase};
+use fugue_store::{ApprovalsStore, Shimmer, Transcript, TranscriptPhase};
 use gpui::SharedString;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -117,6 +117,8 @@ impl Render for TranscriptView {
         let (message, locked, scroll_state) = (model.message(), model.locked(), model.scroller().clone());
         let session = model.open_session().map(str::to_owned);
         let (live_turn, turn_runs) = (model.live_placement().line, model.turn_runs());
+        let pending = session.as_deref().is_some_and(|id| self.approvals.read(cx).state().for_session(id).next().is_some());
+        let shimmer = model.shimmer(pending);
         let retry = model.rows().is_some_and(|s| s.phase() == TranscriptPhase::Failed && s.rows().is_empty());
         let loading = model.rows().is_some_and(|s| s.phase() == TranscriptPhase::Loading && s.rows().is_empty());
         // Where the reader is comes from the scroller, not from the rows it paints: a row painted near the top says
@@ -137,7 +139,7 @@ impl Render for TranscriptView {
         // Until the first layout has been measured, the window less the chrome around the transcript stands in for it.
         let measured = self.pane_h.get();
         let pane_h = if measured > 0.0 { measured } else { f32::from(window.viewport_size().height - px(CHROME_ESTIMATE)).max(0.0) };
-        let live_line = live_turn.map(|turn| crate::trow_live::line(&turn, cx));
+        let live_line = live_turn.map(|turn| crate::trow_live::line(&turn, shimmer == Shimmer::LiveLine, cx));
         let background = self.transcript.read(cx).background_line().map(str::to_owned);
         let list_view = view.clone();
         let background = background.map(|label| {
@@ -176,6 +178,7 @@ impl Render for TranscriptView {
                                     open_run: Some(Rc::clone(&open_run)),
                                     run: None,
                                     hold: row_hold.clone(),
+                                    shimmer: &shimmer,
                                 },
                                 cx,
                             );

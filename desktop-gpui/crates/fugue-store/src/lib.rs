@@ -141,6 +141,7 @@ mod session_tree_shown;
 mod session_tree_team;
 mod session_tree_view_state;
 mod settings_errors;
+mod shimmer;
 #[cfg(feature = "shots")]
 mod shots;
 #[cfg(feature = "shots")]
@@ -255,6 +256,7 @@ pub use session_panes::SessionPane;
 pub use session_tree_model::{Read, Signal, TreeState, WorkspaceTree, SETTLE};
 pub use session_tree_quick::{QuickEntry, QuickTarget};
 pub use session_tree_rows::{Nav, Row, RowKind, LOADING_NOTE};
+pub use shimmer::Shimmer;
 #[cfg(feature = "shots")]
 pub use shots::{settings_scene, SettingsScene};
 #[cfg(feature = "shots")]

@@ -15,7 +15,7 @@ use gpui::{Context, Entity};
 use crate::composer::ComposerStore;
 use crate::composer_drafts::keep_handed;
 use crate::composer_model::{is_working, Handoff, Target};
-use crate::live_turn::{background_line, LiveTurn};
+use crate::live_turn::{awaits_user, background_line, LiveTurn};
 use crate::send_now::forget_settled;
 use crate::store::SessionStore;
 use crate::subagents_store::SubagentsStore;
@@ -50,10 +50,15 @@ pub(crate) struct Panes {
     kept: Vec<(String, String)>,
     /// Rises each time the set of panes changes, so a view of them is rebuilt only then.
     epoch: u64,
+    /// The link to the host is down; a new pane is told so too.
+    offline: bool,
 }
 
 #[path = "session_panes_files.rs"]
 mod files;
+
+#[path = "session_panes_hush.rs"]
+mod hush;
 
 /// The most composers that wait for an answer after their pane was dropped.
 const MAX_RETIRING: usize = 12;
@@ -64,11 +69,16 @@ use lists::{distinct, put, take};
 
 impl Panes {
     pub(crate) fn live(host: Handle) -> Self {
-        Self { source: Source::Host(host), shown: Vec::new(), retiring: Vec::new(), handoffs: Vec::new(), kept: Vec::new(), epoch: 0 }
+        Self::of(Source::Host(host))
     }
 
     pub(crate) fn demo() -> Self {
-        Self { source: Source::Demo, shown: Vec::new(), retiring: Vec::new(), handoffs: Vec::new(), kept: Vec::new(), epoch: 0 }
+        Self::of(Source::Demo)
+    }
+
+    fn of(source: Source) -> Self {
+        let (shown, retiring, handoffs, kept) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        Self { source, shown, retiring, handoffs, kept, epoch: 0, offline: false }
     }
 
     pub(crate) fn get(&self, id: &str) -> Option<&SessionPane> {
@@ -160,6 +170,7 @@ impl Panes {
                 SessionPane { transcript, composer, subagents }
             }
         };
+        pane.transcript.update(cx, |t, cx| t.set_offline(self.offline, cx));
         let handoff = take(&mut self.handoffs, id);
         let kept = take(&mut self.kept, id);
         pane.composer.update(cx, |composer, cx| {
@@ -279,6 +290,7 @@ impl Panes {
                     pane.composer.update(cx, |c, cx| c.forget_send_now_failure(cx));
                 }
                 let background = info.as_ref().and_then(background_line);
+                let awaiting = info.as_ref().is_some_and(awaits_user);
                 pane.transcript.update(cx, |t, cx| {
                     if let Some(info) = info {
                         pane.subagents.update(cx, |s, _| s.set_image_scope(info.workspace_id.clone(), info.root_name.clone()));
@@ -294,6 +306,7 @@ impl Panes {
                         t.set_send_now(words, cx);
                     }
                     t.set_live_turn(turn, cx);
+                    t.set_awaiting_user(awaiting, cx);
                     t.set_background_line(background, cx);
                 });
             }
@@ -346,19 +359,6 @@ impl Panes {
     pub(crate) fn signal(&self, cx: &mut Context<SessionStore>) {
         for (_, pane) in self.distinct_panes() {
             pane.composer.update(cx, |c, cx| c.signal(cx));
-        }
-    }
-
-    /// The vault locked or unlocked: wipe cached images and subagents on lock, read what was held back on unlock.
-    pub(crate) fn set_vault_locked(&self, locked: bool, cx: &mut Context<SessionStore>) {
-        for (_, pane) in self.distinct_panes() {
-            pane.transcript.update(cx, |t, cx| t.set_vault_locked(locked, cx));
-            pane.subagents.update(cx, |s, cx| s.set_vault_locked(locked, cx));
-            pane.composer.update(cx, |c, cx| c.set_vault_locked(locked, cx));
-        }
-        // A composer let go mid-write still holds what was read and any sign-in.
-        for (_, composer) in &self.retiring {
-            composer.update(cx, |c, cx| c.set_vault_locked(locked, cx));
         }
     }
 

@@ -22,7 +22,8 @@ pub(crate) fn run(cx: &mut VisualTestAppContext, dir: &Path, suffix: &str) {
 fn capture_header_and_list(cx: &mut VisualTestAppContext, path: &Path) {
     let opened = cx.open_offscreen_window(size(px(760.0), px(420.0)), |window, cx| {
         let (store, tr) = subagents_store_scene(SubagentsScene::List, cx);
-        let list_view = cx.new(|cx| SubagentsSlotView::new(store.clone(), tr, |_, _| {}, cx));
+        let list_view =
+            cx.new(|cx| SubagentsSlotView::new(store.clone(), tr, cx.new(|_| fugue_store::ApprovalsStore::new(None)), |_, _| {}, cx));
         let sessions = cx.new(|cx| SessionStore::demo(Vec::new(), "", cx));
         let card = cx.new(|cx| SubagentCard::new(store, sessions, "shot-subagents".into(), |_| {}, cx.focus_handle(), window, cx));
         let wrapper = cx.new(|_| HeaderAndList { card, list_view });
@@ -62,7 +63,7 @@ impl Render for HeaderAndList {
 fn capture_detail(cx: &mut VisualTestAppContext, path: &Path) {
     let opened = cx.open_offscreen_window(size(px(760.0), px(480.0)), |window, cx| {
         let (store, tr) = subagents_store_scene(SubagentsScene::Detail, cx);
-        let view = cx.new(|cx| SubagentsSlotView::new(store, tr, |_, _| {}, cx));
+        let view = cx.new(|cx| SubagentsSlotView::new(store, tr, cx.new(|_| fugue_store::ApprovalsStore::new(None)), |_, _| {}, cx));
         cx.new(|cx| Root::new(view, window, cx))
     });
     save(cx, opened, path, "subagents-detail");
@@ -74,7 +75,7 @@ fn capture_jump(cx: &mut VisualTestAppContext, path: &Path) {
         let (store, tr) = subagents_store_scene(SubagentsScene::Detail, cx);
         let scroller = store.read(cx).scroller().clone();
         scroller.update(cx, |s, cx| s.scroll_to_item(0, cx));
-        let view = cx.new(|cx| SubagentsSlotView::new(store, tr, |_, _| {}, cx));
+        let view = cx.new(|cx| SubagentsSlotView::new(store, tr, cx.new(|_| fugue_store::ApprovalsStore::new(None)), |_, _| {}, cx));
         cx.new(|cx| Root::new(view, window, cx))
     });
     // How far the rows reach is known after the first draw, and the button shows in the next.
@@ -100,8 +101,10 @@ fn capture_empty_locked(cx: &mut VisualTestAppContext, path: &Path) {
     let opened = cx.open_offscreen_window(size(px(760.0), px(440.0)), |window, cx| {
         let (empty_store, tr) = subagents_store_scene(SubagentsScene::Empty, cx);
         let (locked_store, _) = subagents_store_scene(SubagentsScene::Locked, cx);
-        let empty = cx.new(|cx| SubagentsSlotView::new(empty_store, tr.clone(), |_, _| {}, cx));
-        let locked = cx.new(|cx| SubagentsSlotView::new(locked_store, tr, |_, _| {}, cx));
+        let empty =
+            cx.new(|cx| SubagentsSlotView::new(empty_store, tr.clone(), cx.new(|_| fugue_store::ApprovalsStore::new(None)), |_, _| {}, cx));
+        let locked =
+            cx.new(|cx| SubagentsSlotView::new(locked_store, tr, cx.new(|_| fugue_store::ApprovalsStore::new(None)), |_, _| {}, cx));
         let view = cx.new(|_| StackedPair { top: empty, bottom: locked });
         cx.new(|cx| Root::new(view, window, cx))
     });

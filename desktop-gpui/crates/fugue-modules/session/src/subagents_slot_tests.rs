@@ -35,7 +35,11 @@ fn dot_of_a_run(id: &str, cx: &mut TestAppContext) -> bool {
         let store = cx.new(|cx| SubagentsStore::demo(SESSION.into(), cx));
         store.update(cx, |store, cx| store.seed_detail(id, page, cx));
         shown = Some(store.clone());
-        Root::new(cx.new(|cx| SubagentsSlotView::new(store, transcript, |_, _| {}, cx)), window, cx)
+        Root::new(
+            cx.new(|cx| SubagentsSlotView::new(store, transcript, cx.new(|_| fugue_store::ApprovalsStore::new(None)), |_, _| {}, cx)),
+            window,
+            cx,
+        )
     });
     cx.simulate_resize(gpui::size(screen_px(700.0), screen_px(400.0)));
     draw(cx);

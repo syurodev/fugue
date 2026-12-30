@@ -54,6 +54,8 @@ mod sent_message_tests;
 mod session_slots;
 mod session_views;
 mod settings_window;
+#[cfg(test)]
+mod shimmer_frame_tests;
 mod shortcuts;
 #[cfg(feature = "shots")]
 mod shots;

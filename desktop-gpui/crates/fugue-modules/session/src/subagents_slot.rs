@@ -5,7 +5,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use fugue_store::{SubagentRun, SubagentsPhase, SubagentsStore, Transcript};
+use fugue_store::{ApprovalsStore, SubagentRun, SubagentsPhase, SubagentsStore, Transcript};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context, ElementId, Entity, FontWeight, IntoElement, Render, SharedString, Window};
 use gpui_component::message_scroller::MessageScroller;
@@ -28,6 +28,8 @@ const HEADER_GAP: f32 = 8.0;
 pub struct SubagentsSlotView {
     store: Entity<SubagentsStore>,
     transcript: Entity<Transcript>,
+    /// A pending request of the session keeps a run's live line still (FUG-706).
+    approvals: Entity<ApprovalsStore>,
     on_open_inbox: OpenInboxFn,
 }
 
@@ -35,12 +37,14 @@ impl SubagentsSlotView {
     pub fn new(
         store: Entity<SubagentsStore>,
         transcript: Entity<Transcript>,
+        approvals: Entity<ApprovalsStore>,
         on_open_inbox: impl Fn(String, &mut App) + 'static,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
         cx.observe(&transcript, |_, _, cx| cx.notify()).detach();
-        Self { store, transcript, on_open_inbox: Rc::new(on_open_inbox) }
+        cx.observe(&approvals, |_, _, cx| cx.notify()).detach();
+        Self { store, transcript, approvals, on_open_inbox: Rc::new(on_open_inbox) }
     }
 
     fn phase_icon(phase: &str, cx: &App) -> AnyElement {
@@ -276,6 +280,9 @@ impl SubagentsSlotView {
             held.update(cx, |s, cx| s.hold_view(cx)).ok();
         });
         let row_hold = hold.clone();
+        let session = self.store.read(cx).state().session();
+        let pending = session.is_some_and(|id| self.approvals.read(cx).state().for_session(id).next().is_some());
+        let shimmer = self.transcript.read(cx).run_shimmer(self.store.read(cx).state().detail_rows(), pending);
         let scroller = MessageScroller::new("subagent-transcript", scroll_state, move |ix, _, cx| {
             let Ok(tr) = tr_weak.upgrade().ok_or(()) else { return div().into_any_element() };
             sub_weak
@@ -292,6 +299,7 @@ impl SubagentsSlotView {
                         open_run: None,
                         run: Some(&sub_weak),
                         hold: row_hold.clone(),
+                        shimmer: &shimmer,
                     };
                     Some(trow_subagent::render(row, &row_wording, &ctx, cx))
                 })

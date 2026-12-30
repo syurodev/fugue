@@ -2,13 +2,15 @@
 //! wording (`SubagentWording`), and delegates all other row types to `trow::render` so T.U1-T.U4
 //! and T.U6 renderers work identically inside the subagent detail view (FUG-555).
 
-use fugue_store::{SubagentWording, TranscriptRowRecord};
+use fugue_store::{Shimmer, SubagentWording, TranscriptRowRecord};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, FontWeight, SharedString};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 
-use ui_kit::{running_dot, EmptyState, Tokens, COLUMN, GAP_MESSAGE, GAP_QUIET, RADIUS_CARD, TEXT_BODY, TEXT_CAPTION, TEXT_SM};
+use ui_kit::{
+    running_dot, working_text, EmptyState, Tokens, COLUMN, GAP_MESSAGE, GAP_QUIET, RADIUS_CARD, TEXT_BODY, TEXT_CAPTION, TEXT_SM,
+};
 
 use crate::trow::{self, Ctx};
 use ui_kit::px;
@@ -74,6 +76,7 @@ pub fn render(row: &TranscriptRowRecord, wording: &SubagentWording, ctx: &Ctx, c
             }
             column(text_card(&wording.final_report_label, &row.text, false, cx), GAP_MESSAGE)
         }
+        // The host words it; it is the run's live line.
         "live" => {
             let label = if row.active && !wording.running_label.is_empty() { Some(wording.running_label.clone()) } else { None };
             let line = h_flex()
@@ -82,7 +85,7 @@ pub fn render(row: &TranscriptRowRecord, wording: &SubagentWording, ctx: &Ctx, c
                 .text_size(px(TEXT_SM))
                 .text_color(t.fg_muted)
                 .child(running_dot(cx))
-                .when_some(label, |el, l| el.child(SharedString::from(l)));
+                .when_some(label, |el, l| el.child(working_text("run-live-shimmer", l, *ctx.shimmer == Shimmer::LiveLine)));
             column(line.into_any_element(), GAP_QUIET)
         }
         "empty" => {

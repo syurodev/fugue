@@ -74,6 +74,7 @@ impl AppFrame {
                 SubagentsSlotView::new(
                     pane.subagents.clone(),
                     pane.transcript.clone(),
+                    approvals.clone(),
                     move |request_id, cx| {
                         frame_weak.update(cx, |this, cx| this.open_inbox(Some(request_id), cx)).ok();
                     },

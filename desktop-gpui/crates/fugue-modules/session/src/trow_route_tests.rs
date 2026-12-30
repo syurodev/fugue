@@ -48,6 +48,7 @@ fn a_runs_rows_ask_the_runs_store(cx: &mut TestAppContext) {
             open_run: None,
             run: Some(&run),
             hold: std::sync::Arc::new(|_| {}),
+            shimmer: &fugue_store::Shimmer::None,
         };
         let (local, remote) = (ctx.list(), ctx.list());
         let boxed: [Act; 6] = [
