@@ -13,6 +13,7 @@ use gpui::{div, App, Div, ElementId, Hsla, SharedString, Stateful, Window};
 use gpui_component::input::{LineDecoration, LineDecorationProvider};
 
 use crate::px;
+use crate::rows::keep_activation;
 use crate::theme::Tokens;
 
 /// The height of the red line of a deleted place, and of the area that takes its press.
@@ -41,8 +42,6 @@ pub fn deleted_line(
     let (rest, strong, ring) = (t.status_danger.opacity(0.75), t.status_danger, t.row_cursor());
     let id: ElementId = id.into();
     let group = SharedString::from(format!("deleted:{id}"));
-    let on_press = Rc::new(on_press);
-    let on_key = Rc::clone(&on_press);
     let line = div()
         .absolute()
         .left_0()
@@ -54,6 +53,7 @@ pub fn deleted_line(
         .group_hover(group.clone(), |line| line.bg(strong));
     div()
         .id(id)
+        .debug_selector(|| "deleted-line".into())
         .group(group)
         .relative()
         .w(gpui::px(width))
@@ -66,13 +66,7 @@ pub fn deleted_line(
         .aria_label(label.into())
         .focus_visible(|area| area.border_1().border_color(ring).rounded(px(DELETED_HIT_H / 2.0)))
         .on_click(move |_, window, cx| on_press(window, cx))
-        .on_key_down(move |event, window, cx| {
-            let ks = &event.keystroke;
-            if !ks.modifiers.modified() && matches!(ks.key.as_str(), "enter" | "space") {
-                cx.stop_propagation();
-                on_key(window, cx);
-            }
-        })
+        .on_key_down(keep_activation)
         .child(line)
 }
 
