@@ -183,7 +183,7 @@ mod tests {
         for (written, want) in [("a.md", "/w/docs/a.md"), ("../src/a.rs", "/w/src/a.rs"), ("./s/b", "/w/docs/s/b")] {
             assert_eq!(beside(folder, written), want);
         }
-        assert_eq!(beside(folder, "../../../../etc/x"), "/etc/x", "no further than the top");
+        assert_eq!(beside(folder, &format!("{}etc/x", "../".repeat(4))), "/etc/x", "no further than the top");
         assert_eq!(beside(folder, "/a/../b"), "/a/../b", "the read refuses it");
     }
 }

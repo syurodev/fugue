@@ -297,7 +297,7 @@ async fn a_local_file_is_not_sent_twice_and_its_links_are_judged_at_a_click() {
     let link = found.link.as_option().unwrap();
     assert_eq!((found.kind.as_str(), found.content.len(), link.kind.as_str(), link.line), ("link", 0, "file", 1));
     assert_eq!(link.path, root.join("LICENSE").to_str().unwrap());
-    let verdict = |link: &'static str| {
+    let verdict = |link: &str| {
         let asked = read(ask("", link));
         async move {
             let found = asked.await.unwrap();
@@ -308,6 +308,7 @@ async fn a_local_file_is_not_sent_twice_and_its_links_are_judged_at_a_click() {
     let refused = |why: &str| ("refused".to_owned(), why.to_owned());
     assert_eq!(verdict("b.md").await, refused("The file does not exist."));
     // Out of the root and up to the top: judged as the absolute path it names.
-    assert_eq!(verdict("../../../../../../../../no/such").await, refused("The file does not exist."));
+    let up = format!("{}no/such", "../".repeat(64));
+    assert_eq!(verdict(&up).await, refused("The file does not exist."));
     assert_eq!(verdict("/a/../b").await, refused("This link cannot be opened."));
 }
