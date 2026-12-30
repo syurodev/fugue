@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use fugue_docview::{piece_of, Piece};
+use fugue_docview::Piece;
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, SharedString};
 use gpui_component::ActiveTheme as _;
@@ -41,12 +41,12 @@ pub(crate) struct PageMarks {
 }
 
 /// The piece a place stands by, and whether after it: the nearer end of the piece its line is in.
-pub(crate) fn beside(pieces: &[Piece], row: u32) -> (usize, bool) {
-    let at = piece_of(pieces, row);
-    let Some(piece) = pieces.get(at) else { return (0, false) };
-    let into = row.saturating_sub(piece.line);
-    match into * 2 > piece.lines {
-        true if at + 1 < pieces.len() => (at + 1, false),
+/// `spans` are the first line and the number of lines of each piece.
+pub(crate) fn beside(spans: &[(u32, u32)], row: u32) -> (usize, bool) {
+    let at = spans.partition_point(|span| span.0 <= row).saturating_sub(1);
+    let Some(&(line, lines)) = spans.get(at) else { return (0, false) };
+    match row.saturating_sub(line) * 2 > lines {
+        true if at + 1 < spans.len() => (at + 1, false),
         true => (at, true),
         false => (at, false),
     }
@@ -65,8 +65,9 @@ impl PageMarks {
         let mut blocks = blocks;
         let tones = pieces.iter().enumerate().filter_map(|(at, piece)| Some((at, tone(bars, piece.line, piece.lines)?))).collect();
         let mut by_piece: HashMap<usize, Vec<PagePlace>> = HashMap::new();
+        let spans: Vec<(u32, u32)> = pieces.iter().map(|piece| (piece.line, piece.lines)).collect();
         for place in places {
-            let (at, after) = beside(pieces, u32::try_from(place.row).unwrap_or(u32::MAX));
+            let (at, after) = beside(&spans, u32::try_from(place.row).unwrap_or(u32::MAX));
             let block = blocks.remove(&place.id).filter(|(shown, _)| shown.rows > 0);
             by_piece.entry(at).or_default().push(PagePlace { id: place.id, after, open: place.open, block });
         }
@@ -137,5 +138,17 @@ mod tests {
         assert_eq!(tone(&bars, 0, 3), Some(BarTone::Added));
         assert_eq!(tone(&bars, 3, 6), Some(BarTone::Changed));
         assert_eq!(tone(&bars, 4, 4), None);
+    }
+
+    #[test]
+    fn removed_lines_stand_by_the_nearer_end_of_their_piece() {
+        let spans = [(0, 4), (4, 8), (12, 2)];
+        assert_eq!(
+            [0, 2, 3, 4, 8, 9].map(|row| beside(&spans, row)),
+            [(0, false), (0, false), (1, false), (1, false), (1, false), (2, false)]
+        );
+        // Removed below the last line.
+        assert_eq!(beside(&spans, 14), (2, true));
+        assert_eq!(beside(&[], 3), (0, false));
     }
 }

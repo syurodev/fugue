@@ -161,7 +161,9 @@ fn lay(
     };
     let height = f32::from(bounds.size.height);
     let width = f32::from(bounds.size.width);
-    let gutter = f32::from(held.line_number_width());
+    // The editor keeps a margin left of its gutter.
+    let left = f32::from(held.input_bounds().origin.x - bounds.origin.x);
+    let gutter = left + f32::from(held.line_number_width());
     let (family, mono) = (cx.theme().mono_font_family.clone(), cx.theme().mono_font_size);
     let scroll_x = f32::from(held.scroll_offset().x);
     let digits = held.text().lines_len().to_string().len().max(DIGITS);
@@ -178,8 +180,8 @@ fn lay(
     let from = marked.bars.partition_point(|bar| bar.rows.end + 1 < first.0);
     let to = marked.bars.partition_point(|bar| bar.rows.start <= last.0 + 1);
     let opened: Vec<usize> = places.iter().filter(|place| place.rows > 0).map(|place| place.row).collect();
-    for bar in code_bar_layer(&marked.bars[from..to.max(from)], &opened, bar_left, row_h, top, cx) {
-        drawn.push((bar.into_any_element(), 0.0, 0.0, width));
+    for (bar, at) in code_bar_layer(&marked.bars[from..to.max(from)], &opened, row_h, top, cx) {
+        drawn.push((bar.into_any_element(), bar_left, at, width));
     }
     for place in places.iter() {
         // The top of the block, which is where the red line stays.

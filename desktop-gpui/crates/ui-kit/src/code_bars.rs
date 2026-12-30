@@ -17,12 +17,12 @@ use crate::theme::Tokens;
 
 /// The height of the red line of a deleted place, and of the area that takes its press.
 const LINE_H: f32 = 2.0;
-pub const DELETED_HIT_H: f32 = 8.0;
+pub(crate) const DELETED_HIT_H: f32 = 8.0;
 
 /// Where the pressed area of a mark at `boundary` stands in a view `height` high, and where the line
 /// is inside it. At the top and at the bottom of the view the area stays inside and the line on the
 /// edge. All in screen pixels, `hit` and `line` being the two heights.
-pub fn deleted_place(boundary: f32, height: f32, hit: f32, line: f32) -> (f32, f32) {
+pub(crate) fn deleted_place(boundary: f32, height: f32, hit: f32, line: f32) -> (f32, f32) {
     let top = (boundary - hit / 2.0).min(height - hit).max(0.0);
     (top, (boundary - line / 2.0 - top).clamp(0.0, hit - line))
 }
@@ -98,7 +98,7 @@ fn colors(tone: BarTone, cx: &App) -> (Hsla, Hsla) {
 }
 
 /// The tint behind the marked rows.
-pub struct CodeTints(pub Rc<[CodeBar]>);
+pub(crate) struct CodeTints(pub Rc<[CodeBar]>);
 
 impl LineDecorationProvider for CodeTints {
     fn line_decorations(&self, rows: Range<usize>, cx: &App) -> Vec<LineDecoration> {
@@ -121,7 +121,7 @@ const BAR_SHORT: f32 = 1.0;
 
 /// One bar as drawn: where it starts in the view and how high it is, in screen pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BarSegment {
+pub(crate) struct BarSegment {
     pub top: f32,
     pub height: f32,
     pub tone: BarTone,
@@ -131,7 +131,13 @@ pub struct BarSegment {
 /// bar, cut in two where removed lines are opened before a row of `split_before` (in order).
 /// `top` says where a row starts in the view, `short` is taken off each end. A bar that leaves the
 /// view keeps its whole length, so what the view cuts has no round end there.
-pub fn bar_segments(bars: &[CodeBar], split_before: &[usize], row_height: f32, short: f32, top: impl Fn(usize) -> f32) -> Vec<BarSegment> {
+pub(crate) fn bar_segments(
+    bars: &[CodeBar],
+    split_before: &[usize],
+    row_height: f32,
+    short: f32,
+    top: impl Fn(usize) -> f32,
+) -> Vec<BarSegment> {
     let mut runs: Vec<(Range<usize>, BarTone)> = Vec::new();
     for bar in bars.iter().filter(|bar| !bar.rows.is_empty()) {
         match runs.last_mut().filter(|(rows, tone)| rows.end == bar.rows.start && *tone == bar.tone) {
@@ -153,20 +159,20 @@ pub fn bar_segments(bars: &[CodeBar], split_before: &[usize], row_height: f32, s
     segments
 }
 
-/// The bars, drawn in the layer the red lines are in, `left` from the edge of the view.
-pub fn code_bar_layer(
+/// The bars, each with where its top stands in the view. The layer places them: an element that is
+/// the root of its own layout cannot place itself.
+pub(crate) fn code_bar_layer(
     bars: &[CodeBar],
     split_before: &[usize],
-    left: f32,
     row_height: f32,
     top: impl Fn(usize) -> f32,
     cx: &App,
-) -> Vec<Div> {
+) -> Vec<(Div, f32)> {
     let segments = bar_segments(bars, split_before, row_height, f32::from(px(BAR_SHORT)), top);
     let drawn = segments.into_iter().map(|bar| {
-        let at = div().absolute().left(gpui::px(left)).top(gpui::px(bar.top));
         // Fully round: the radius is half the width.
-        at.w(px(BAR_W)).h(gpui::px(bar.height)).rounded_full().bg(colors(bar.tone, cx).0)
+        let drawn = div().w(px(BAR_W)).h(gpui::px(bar.height)).rounded_full().bg(colors(bar.tone, cx).0);
+        (drawn, bar.top)
     });
     drawn.collect()
 }
