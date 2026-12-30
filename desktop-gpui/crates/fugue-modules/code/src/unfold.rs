@@ -32,6 +32,10 @@ impl OldBlock {
         if more > 0 {
             drawn.push(format!("… {more} more lines: Copy has them").into());
         }
+        // Said in the block: only one change at a time is asked for whole, so another may be cut again.
+        if cut {
+            drawn.push("… cut here: only a part of the old text was sent".into());
+        }
         Self { lines: drawn.into(), cut }
     }
 

@@ -8,70 +8,94 @@ use std::rc::Rc;
 
 use fugue_docview::Piece;
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, SharedString};
+use gpui::{div, AnyElement, App, SharedString, Window};
 use gpui_component::ActiveTheme as _;
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{copy_text, deleted_line, px, row_icon_button, screen_px, BarTone, CodeBar, Place, Tokens, RADIUS_SM};
+use ui_kit::{copy_text, deleted_line, h_scroll, px, row_icon_button, screen_px, BarTone, CodeBar, Place, Tokens, RADIUS_SM};
 
+use crate::old_block::old_row;
 use crate::unfold::Shown;
 
 const BAR_W: f32 = 3.0;
+/// The strip under the removed lines that the scrollbar lies over.
+const BAR_ROOM: f32 = 8.0;
 /// The bar and the red line stand in the page's left margin.
 const MARGIN_LEFT: f32 = 4.0;
 const LINE_W: f32 = 10.0;
 /// A row of removed text, in times the mono font's size.
 const ROW: f32 = 1.5;
 
-/// What a press on a red line does.
+type Blocks = HashMap<u32, (Shown, SharedString)>;
+
+/// What a press on a red line does to one change: shows its old lines, or hides them.
 pub(crate) type Press = Rc<dyn Fn(u32, &mut App)>;
 
-/// A place by one piece: before it, or after it when the lines were removed below it.
-#[derive(Clone)]
+/// The one place at a boundary of the page: all the old lines there, in the order of the file.
+#[derive(Clone, Default)]
 pub(crate) struct PagePlace {
-    pub id: u32,
-    pub after: bool,
-    pub open: bool,
-    pub block: Option<(Shown, SharedString)>,
+    /// The changes whose lines stand here.
+    pub ids: Vec<u32>,
+    pub open: Vec<u32>,
+    pub blocks: Vec<(Shown, SharedString)>,
+}
+
+impl PagePlace {
+    /// The changes a press is to turn: what is open closes, else all open.
+    pub(crate) fn turns(&self) -> Vec<u32> {
+        if self.open.is_empty() {
+            self.ids.clone()
+        } else {
+            self.open.clone()
+        }
+    }
 }
 
 #[derive(Default)]
 pub(crate) struct PageMarks {
     tones: HashMap<usize, BarTone>,
-    places: HashMap<usize, Vec<PagePlace>>,
+    /// Lines removed at the very top of the document.
+    top: PagePlace,
+    /// By the piece each stands under.
+    under: HashMap<usize, PagePlace>,
 }
 
-/// The piece a place stands by, and whether after it: the nearer end of the piece its line is in.
-/// `spans` are the first line and the number of lines of each piece.
-pub(crate) fn beside(spans: &[(u32, u32)], row: u32) -> (usize, bool) {
-    let at = spans.partition_point(|span| span.0 <= row).saturating_sub(1);
-    let Some(&(line, lines)) = spans.get(at) else { return (0, false) };
-    match row.saturating_sub(line) * 2 > lines {
-        true if at + 1 < spans.len() => (at + 1, false),
-        true => (at, true),
-        false => (at, false),
+/// The piece the old lines shown above line `row` stand under: the one that holds the line before.
+/// `None` when nothing is before it. `spans` are the first line and the number of lines of each piece.
+pub(crate) fn under(spans: &[(u32, u32)], row: u32) -> Option<usize> {
+    spans.partition_point(|span| span.0 < row).checked_sub(1)
+}
+
+/// The places of the page by boundary: the top, and under each piece.
+fn boundaries(spans: &[(u32, u32)], places: &[Place], mut blocks: Blocks) -> (PagePlace, HashMap<usize, PagePlace>) {
+    let (mut top, mut by_piece) = (PagePlace::default(), HashMap::<usize, PagePlace>::new());
+    for place in places {
+        let held = match under(spans, u32::try_from(place.row).unwrap_or(u32::MAX)) {
+            Some(at) => by_piece.entry(at).or_default(),
+            None => &mut top,
+        };
+        held.ids.push(place.id);
+        held.open.extend(place.open.then_some(place.id));
+        held.blocks.extend(blocks.remove(&place.id).filter(|(shown, _)| shown.rows > 0));
     }
+    (top, by_piece)
 }
 
 /// The colour of a piece: changed if any line of it is, else added.
 pub(crate) fn tone(bars: &[CodeBar], line: u32, lines: u32) -> Option<BarTone> {
     let (from, to) = (line as usize, (line + lines.max(1)) as usize);
-    let mut held = bars.iter().filter(|bar| bar.rows.start < to && bar.rows.end > from).map(|bar| bar.tone);
+    // The bars are in the order of the file.
+    let first = bars.partition_point(|bar| bar.rows.end <= from);
+    let mut held = bars[first..].iter().take_while(|bar| bar.rows.start < to).map(|bar| bar.tone);
     let first = held.next()?;
     Some(if first == BarTone::Changed || held.any(|tone| tone == BarTone::Changed) { BarTone::Changed } else { BarTone::Added })
 }
 
 impl PageMarks {
-    pub(crate) fn new(pieces: &[Piece], bars: &[CodeBar], places: &[Place], blocks: HashMap<u32, (Shown, SharedString)>) -> Self {
-        let mut blocks = blocks;
+    pub(crate) fn new(pieces: &[Piece], bars: &[CodeBar], places: &[Place], blocks: Blocks) -> Self {
         let tones = pieces.iter().enumerate().filter_map(|(at, piece)| Some((at, tone(bars, piece.line, piece.lines)?))).collect();
-        let mut by_piece: HashMap<usize, Vec<PagePlace>> = HashMap::new();
         let spans: Vec<(u32, u32)> = pieces.iter().map(|piece| (piece.line, piece.lines)).collect();
-        for place in places {
-            let (at, after) = beside(&spans, u32::try_from(place.row).unwrap_or(u32::MAX));
-            let block = blocks.remove(&place.id).filter(|(shown, _)| shown.rows > 0);
-            by_piece.entry(at).or_default().push(PagePlace { id: place.id, after, open: place.open, block });
-        }
-        Self { tones, places: by_piece }
+        let (top, under) = boundaries(&spans, places, blocks);
+        Self { tones, top, under }
     }
 
     /// Puts the marks of piece `at` round `body`. `press` hears a red line.
@@ -84,34 +108,48 @@ impl PageMarks {
         let bar =
             tone.map(|color| div().absolute().left(px(MARGIN_LEFT)).top(px(2.0)).bottom(px(2.0)).w(px(BAR_W)).rounded_full().bg(color));
         let body = div().relative().w_full().child(body).children(bar);
-        let Some(places) = self.places.get(&at) else { return body.into_any_element() };
-        let drawn = |place: &PagePlace| {
-            let label = if place.open { "Hide removed lines" } else { "Show removed lines" };
-            let (press, id) = (press.clone(), place.id);
-            let line = deleted_line(("page-deleted", id), label, f32::from(px(LINE_W)), f32::from(px(3.0)), move |_, cx| press(id, cx), cx);
-            // On the boundary: half above the block or the piece's end.
-            let line = div().absolute().left(px(MARGIN_LEFT)).top(px(-4.0)).child(line);
-            let block = place.block.as_ref().map(|(shown, text)| removed(shown, text.clone(), cx));
-            div().relative().w_full().min_h(screen_px(0.0)).children(block).child(line)
-        };
-        let before = places.iter().filter(|place| !place.after).map(drawn);
-        let after = places.iter().filter(|place| place.after).map(drawn);
-        div().w_full().children(before).child(body).children(after).into_any_element()
+        let above = (at == 0 && !self.top.ids.is_empty()).then(|| boundary(&self.top, press.clone(), cx));
+        let below = self.under.get(&at).map(|place| boundary(place, press, cx));
+        if above.is_none() && below.is_none() {
+            return body.into_any_element();
+        }
+        div().w_full().children(above).child(body).children(below).into_any_element()
     }
 }
 
+/// The red line of a place, with its old lines when they are shown.
+fn boundary(place: &PagePlace, press: Press, cx: &App) -> AnyElement {
+    let label = if place.open.is_empty() { "Show removed lines" } else { "Hide removed lines" };
+    let (turns, id) = (place.turns(), place.ids.first().copied().unwrap_or_default());
+    let pressed = move |_: &mut Window, cx: &mut App| turns.iter().for_each(|id| press(*id, cx));
+    let line = deleted_line(("page-deleted", id), label, f32::from(px(LINE_W)), f32::from(px(3.0)), pressed, cx);
+    // On the boundary: half above the block or the piece's end.
+    let line = div().absolute().left(px(MARGIN_LEFT)).top(px(-4.0)).child(line);
+    let block = (!place.blocks.is_empty()).then(|| removed(&place.blocks, cx));
+    div().relative().w_full().min_h(screen_px(0.0)).children(block).child(line).into_any_element()
+}
+
 /// The removed lines in the page: a red bar, the text as it was written, and Copy.
-fn removed(shown: &Shown, old_text: SharedString, cx: &App) -> AnyElement {
+fn removed(blocks: &[(Shown, SharedString)], cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let row = screen_px((f32::from(cx.theme().mono_font_size) * ROW).round());
-    let rows = shown.block.lines.iter().take(shown.rows as usize);
-    let rows = rows.map(|line| div().h(row).flex().items_center().whitespace_nowrap().child(line.clone()));
-    let text = div().pl_4().pr_8().opacity(shown.alpha).children(rows);
-    let id = SharedString::from(format!("page-old-copy:{}", shown.old_start_line));
-    let label = if shown.block.cut { "Copy the removed lines (only part of them was sent)" } else { "Copy the removed lines" };
-    let copy = row_icon_button(id, Lucide::Copy, label, cx, move |_, _, cx| copy_text(old_text.to_string(), cx));
+    let mut rows = Vec::new();
+    for (shown, _) in blocks {
+        let lines = shown.block.lines.iter().take(shown.rows as usize);
+        rows.extend(lines.map(|line| old_row(line.clone()).h(row).pl_4().opacity(shown.alpha)));
+    }
+    let first = blocks.first().map(|(shown, _)| (shown.old_start_line, shown.alpha));
+    let (start, alpha) = first.unwrap_or_default();
+    let texts: Vec<&str> = blocks.iter().map(|(_, text)| text.as_ref()).collect();
+    let all = SharedString::from(texts.join("\n"));
+    let cut = blocks.iter().any(|(shown, _)| shown.block.cut);
+    let text = h_scroll(SharedString::from(format!("page-old-scroll:{start}")), div().flex().flex_col().pb(px(BAR_ROOM)).children(rows));
+    let id = SharedString::from(format!("page-old-copy:{start}"));
+    let label = if cut { "Copy the removed lines (only part of them was sent)" } else { "Copy the removed lines" };
+    let copy = row_icon_button(id, Lucide::Copy, label, cx, move |_, _, cx| copy_text(all.to_string(), cx));
     let bar = div().absolute().left(px(MARGIN_LEFT)).top(px(1.0)).bottom(px(1.0)).w(px(BAR_W)).rounded_full().bg(t.status_danger);
     div()
+        .debug_selector(|| "old-block".into())
         .relative()
         .w_full()
         .overflow_hidden()
@@ -122,7 +160,7 @@ fn removed(shown: &Shown, old_text: SharedString, cx: &App) -> AnyElement {
         .text_size(cx.theme().mono_font_size)
         .child(text)
         .child(bar)
-        .child(div().absolute().right_3().top_0().opacity(shown.alpha).child(copy))
+        .child(div().absolute().right_3().top_0().opacity(alpha).child(copy))
         .into_any_element()
 }
 
@@ -141,14 +179,23 @@ mod tests {
     }
 
     #[test]
-    fn removed_lines_stand_by_the_nearer_end_of_their_piece() {
+    fn old_lines_stand_under_the_piece_that_holds_the_line_before_them() {
         let spans = [(0, 4), (4, 8), (12, 2)];
-        assert_eq!(
-            [0, 2, 3, 4, 8, 9].map(|row| beside(&spans, row)),
-            [(0, false), (0, false), (1, false), (1, false), (1, false), (2, false)]
-        );
-        // Removed below the last line.
-        assert_eq!(beside(&spans, 14), (2, true));
-        assert_eq!(beside(&[], 3), (0, false));
+        assert_eq!([0, 1, 4, 5, 12, 13, 14].map(|row| under(&spans, row)), [None, Some(0), Some(0), Some(1), Some(1), Some(2), Some(2)]);
+        assert_eq!(under(&[], 3), None);
+    }
+
+    #[test]
+    fn a_boundary_is_one_place_with_the_old_lines_in_the_order_of_the_file() {
+        let place = |id, row, open| Place { id, row, rows: 0, open };
+        // Removed at the very top; a changed line inside the first piece and lines removed at its end.
+        let places = [place(1, 0, false), place(3, 2, true), place(5, 4, false)];
+        let (top, under) = boundaries(&[(0, 4), (4, 4)], &places, HashMap::new());
+        assert_eq!(top.ids, [1]);
+        assert_eq!(under.len(), 1);
+        assert_eq!(under[&0].ids, [3, 5]);
+        // A press closes what is open, and opens all when nothing is.
+        assert_eq!(under[&0].turns(), [3]);
+        assert_eq!(top.turns(), [1]);
     }
 }

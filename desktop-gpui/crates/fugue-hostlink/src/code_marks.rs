@@ -96,7 +96,10 @@ impl LineMarks {
                 let count = wire.changes.len();
                 let changes: Vec<LineChange> = wire.changes.into_iter().filter_map(change).collect();
                 // In the order of the file, which every look-up counts on.
-                let ordered = changes.windows(2).all(|pair| pair[0].start_line < pair[1].start_line);
+                // A change is known by where it began in the old file, so no two share that.
+                let ordered = changes
+                    .windows(2)
+                    .all(|pair| pair[0].start_line < pair[1].start_line && pair[0].old_start_line < pair[1].old_start_line);
                 if changes.len() != count || !ordered {
                     return Self::NoBaseline;
                 }

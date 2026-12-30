@@ -369,3 +369,28 @@ fn a_closed_window_holds_no_marks() {
     reads.close();
     assert!(reads.marks().is_none() && reads.shown().is_none());
 }
+
+#[test]
+fn no_marks_stay_from_another_file_session_or_refused_read() {
+    let marked = |reads: &mut CodeReads, seq: u64| {
+        let mut update = reads.answer_marked(read("s1", text("one"))).unwrap();
+        if let CodeUpdate::Read { seq: held, .. } = &mut update {
+            *held = seq;
+        }
+        reads.apply(&update);
+        assert!(reads.marks().is_some());
+    };
+    let (mut reads, mut state) = reading();
+    marked(&mut reads, 2);
+    // Clicked in a session: asked whole, and nothing of the other turn stands meanwhile.
+    state.open("w", CodeTab { root: "r".into(), path: "a".into(), session_id: Some("s1".into()), ..CodeTab::default() });
+    assert_eq!(words(&reads.sync(true, &state)), ["read a "]);
+    assert!(reads.marks().is_none() && reads.shown().is_some());
+    marked(&mut reads, 3);
+    assert!(answer(&mut reads, 4, Err("fs.not_found")).is_empty());
+    assert!(reads.marks().is_none());
+    marked(&mut reads, 5);
+    open(&mut state, "/r/b");
+    reads.sync(true, &state);
+    assert!(reads.marks().is_none());
+}

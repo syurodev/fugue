@@ -125,6 +125,28 @@ impl CodeReads {
             old_text_cut: false,
         };
         let marks = fugue_hostlink::LineMarks::Ready { turn_id: "turn".into(), changes: vec![gone].into(), added: 0, removed: 1 };
+        self.answer_with(read, marks)
+    }
+
+    /// The same, with marks that hold one added line at each of `lines`, counted from 1.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn answer_added(&self, read: FileRead, lines: &[u32]) -> Option<CodeUpdate> {
+        let added = |&line: &u32| fugue_hostlink::LineChange {
+            kind: fugue_hostlink::ChangeKind::Added,
+            start_line: line,
+            line_count: 1,
+            old_start_line: line,
+            old_line_count: 0,
+            old_text: "".into(),
+            old_text_cut: false,
+        };
+        let changes: Vec<_> = lines.iter().map(added).collect();
+        let marks = fugue_hostlink::LineMarks::Ready { turn_id: "turn".into(), changes: changes.into(), added: 0, removed: 0 };
+        self.answer_with(read, marks)
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    fn answer_with(&self, read: FileRead, marks: LineMarks) -> Option<CodeUpdate> {
         let mut update = self.answer(Ok(read))?;
         if let CodeUpdate::Read { marks: held, .. } = &mut update {
             *held = Some(marks);
@@ -148,9 +170,11 @@ impl CodeReads {
             self.ask = MarksAsk { session_id: session, full_old_line: 0 };
             commands.extend(self.reread());
         } else if session != self.ask.session_id {
-            // Opened from another session: the marks are of its turn now.
+            // Opened from another session: the marks are of its turn now. Those shown are of the old one, and the
+            // answer is asked whole, as "unchanged" would bring none.
+            self.marks = None;
             self.ask = MarksAsk { session_id: session, full_old_line: 0 };
-            commands.extend(self.reread());
+            commands.extend(self.read(String::new()));
         }
         commands.extend(self.watch());
         commands
@@ -170,8 +194,11 @@ impl CodeReads {
     /// Reads the tab in view again: unchanged, the host does not send it. For a window that comes into focus, which is
     /// also how a file outside every root, that cannot be watched, is seen to have changed.
     pub fn reread(&self) -> Option<CodeCommand> {
+        self.read(self.shown.as_ref().map(|read| read.stamp.clone()).unwrap_or_default())
+    }
+
+    fn read(&self, stamp: String) -> Option<CodeCommand> {
         let at = self.want.clone()?;
-        let stamp = self.shown.as_ref().map(|read| read.stamp.clone()).unwrap_or_default();
         Some(CodeCommand::Read { owner: self.owner, at, stamp, ask: self.ask.clone() })
     }
 

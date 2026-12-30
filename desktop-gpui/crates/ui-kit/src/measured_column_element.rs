@@ -172,6 +172,10 @@ impl Element for MeasuredColumn {
             }
         }
 
+        if inner.landing && inner.aim.is_none() {
+            (inner.landing, inner.landed) = (false, Some((inner.top, inner.within)));
+        }
+
         // In document order: it is the order a selection over them is copied in.
         laid.pieces.sort_unstable_by_key(|piece| piece.0);
         // Where each laid piece starts, summed once: a selection can hold many.

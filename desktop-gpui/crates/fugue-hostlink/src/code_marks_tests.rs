@@ -36,6 +36,7 @@ fn what_is_no_place_in_a_file_is_no_marks_at_all() {
         vec![wire("added", 0, "")],
         vec![wire("added", 3, ""), wire("added", 2, "")],
         vec![wire("changed", 1, &too_long)],
+        vec![wire("added", 2, ""), WireChange { old_start_line: 2, ..wire("added", 3, "") }],
         many,
     ];
     for changes in odd {

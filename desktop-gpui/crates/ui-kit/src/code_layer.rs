@@ -13,7 +13,8 @@ use gpui_component::input::{EditorState, RopeExt as _, Spacer, SpacerProvider};
 use gpui_component::ActiveTheme as _;
 
 use crate::code_bars::{code_bar_layer, deleted_line, deleted_place, CodeBar, CodeTints, DELETED_HIT_H};
-use crate::code_rows::{held_scroll, line_at, rows_before, Place};
+use crate::code_jump::Rest;
+use crate::code_rows::{held_scroll, line_at, rows_before, sums, Place};
 use crate::code_view::CodeText;
 use crate::px;
 use crate::theme::Tokens;
@@ -56,6 +57,8 @@ pub struct MarkHandlers {
 pub(crate) struct Marked {
     pub(crate) bars: Rc<[CodeBar]>,
     pub(crate) places: Rc<[Place]>,
+    /// `code_rows::sums` of the places.
+    sums: Rc<[u32]>,
 }
 
 struct Blank(Vec<(usize, bool, usize)>, gpui::Hsla);
@@ -84,9 +87,11 @@ impl CodeText {
         if *self.marked.places == *places {
             return;
         }
+        self.marked.sums = sums(&places).into();
         let was = std::mem::replace(&mut self.marked.places, places.into());
         let places = self.marked.places.clone();
         let tint = Tokens::of(cx).tone_danger.bg;
+        let rest = self.rest.clone();
         self.state.update(cx, |state, cx| {
             let lines = state.text().lines_len();
             if let Some(row) = state.line_height().map(f32::from) {
@@ -94,6 +99,10 @@ impl CodeText {
                 let y = held_scroll(f32::from(scroll.y), row, &was, &places);
                 if y != f32::from(scroll.y) {
                     state.set_scroll_offset(point(scroll.x, gpui::px(y)), cx);
+                    // What is looked at is where it was: not a scroll by the person.
+                    if rest.get() == Rest::At(scroll.y) {
+                        rest.set(Rest::At(gpui::px(y)));
+                    }
                 }
             }
             let open = places.iter().filter(|place| place.rows > 0);
@@ -109,10 +118,14 @@ impl CodeText {
     pub fn marks_layer(&self, handlers: MarkHandlers) -> impl IntoElement {
         let (state, marked) = (self.state.clone(), self.marked.clone());
         let prepaint = move |bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
-            window.with_content_mask(Some(ContentMask { bounds }), |window| lay(&state, &marked, &handlers, bounds, window, cx))
+            // Under the text area only: the editor's find bar stands above it in the same box.
+            let area = bounds.intersect(&state.read(cx).input_bounds());
+            let laid =
+                window.with_content_mask(Some(ContentMask { bounds: area }), |window| lay(&state, &marked, &handlers, bounds, window, cx));
+            (area, laid)
         };
-        let paint = |bounds: Bounds<Pixels>, mut laid: Vec<AnyElement>, window: &mut Window, cx: &mut App| {
-            window.with_content_mask(Some(ContentMask { bounds }), |window| {
+        let paint = |_, (area, mut laid): (Bounds<Pixels>, Vec<AnyElement>), window: &mut Window, cx: &mut App| {
+            window.with_content_mask(Some(ContentMask { bounds: area }), |window| {
                 for element in &mut laid {
                     element.paint(window, cx);
                 }
@@ -128,7 +141,7 @@ impl CodeText {
 
     /// The content row of buffer line `line`.
     pub(crate) fn row_of_line(&self, line: u32) -> u32 {
-        line.saturating_add(rows_before(&self.marked.places, line as usize))
+        line.saturating_add(rows_before(&self.marked.places, &self.marked.sums, line as usize))
     }
 }
 
@@ -150,7 +163,7 @@ fn lay(
         range.filter_map(|row| held.row_bounds(row).map(|at| (row, f32::from(at.origin.y - bounds.origin.y)))).collect();
     let (Some(&first), Some(&last)) = (seen.first(), seen.last()) else { return Vec::new() };
     let places = &marked.places;
-    let before = |row: usize| rows_before(places, row) as f32;
+    let before = |row: usize| rows_before(places, &marked.sums, row) as f32;
     // Where a row starts in the view. A row out of view is counted from the nearest in it; a folded
     // one has no height.
     let top = |row: usize| match seen.binary_search_by_key(&row, |at| at.0) {
@@ -161,6 +174,8 @@ fn lay(
     };
     let height = f32::from(bounds.size.height);
     let width = f32::from(bounds.size.width);
+    // Where the text area starts in the view.
+    let head = f32::from(held.input_bounds().origin.y - bounds.origin.y).max(0.0);
     // The editor keeps a margin left of its gutter.
     let left = f32::from(held.input_bounds().origin.x - bounds.origin.x);
     let gutter = left + f32::from(held.line_number_width());
@@ -179,6 +194,10 @@ fn lay(
     let mut drawn: Vec<(AnyElement, f32, f32, f32)> = Vec::new();
     let from = marked.bars.partition_point(|bar| bar.rows.end + 1 < first.0);
     let to = marked.bars.partition_point(|bar| bar.rows.start <= last.0 + 1);
+    // Only the places at the rows in view: a block stands by the line before or after it.
+    let seen_from = places.partition_point(|place| place.row < first.0);
+    let seen_to = places.partition_point(|place| place.row <= last.0 + 2);
+    let places = &places[seen_from..seen_to.max(seen_from)];
     let opened: Vec<usize> = places.iter().filter(|place| place.rows > 0).map(|place| place.row).collect();
     for (bar, at) in code_bar_layer(&marked.bars[from..to.max(from)], &opened, row_h, top, cx) {
         drawn.push((bar.into_any_element(), bar_left, at, width));
@@ -187,15 +206,16 @@ fn lay(
         // The top of the block, which is where the red line stays.
         let at = top(place.row) - place.rows as f32 * row_h;
         let bottom = at + place.rows as f32 * row_h;
-        if place.rows > 0 && bottom > 0.0 && at < height {
+        if place.rows > 0 && bottom > head && at < height {
             let from = (-at / row_h).floor().max(0.0) as u32;
             let to = (((height - at) / row_h).ceil().max(0.0) as u32).min(place.rows);
             let block =
                 BlockAt { id: place.id, from, to, row_height: row_h, number_right, bar_left, text_left: gutter + scroll_x, gutter, width };
             drawn.push(((handlers.block)(&block, window, cx), 0.0, at, width));
         }
-        if at >= 0.0 && at <= height {
-            let (area_top, inset) = deleted_place(at, height, f32::from(px(DELETED_HIT_H)), f32::from(px(2.0)));
+        if at >= head && at <= height {
+            let (area_top, inset) = deleted_place(at - head, height - head, f32::from(px(DELETED_HIT_H)), f32::from(px(2.0)));
+            let area_top = head + area_top;
             let label = if place.open { "Hide removed lines" } else { "Show removed lines" };
             let (press, id) = (handlers.press.clone(), place.id);
             let line = deleted_line(("code-deleted", id), label, number_w, inset, move |window, cx| press(id, window, cx), cx);

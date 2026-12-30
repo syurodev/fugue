@@ -6,7 +6,7 @@
 //! depend on whether it overflows (the transcript measures row heights once). Callers leave a strip at the bottom of the
 //! content for the bar.
 //!
-//! Owner: the Kit layer. Callers: `fugue-module-session`.
+//! Owner: the Kit layer. Callers: `fugue-module-session`, `fugue-module-code`.
 
 use crate::px;
 use gpui::prelude::*;
@@ -29,7 +29,7 @@ pub fn h_scroll(id: impl Into<ElementId>, content: impl IntoElement) -> HScroll 
 
 impl HScroll {
     /// Draws no scrollbar: for a strip that shows in another way that it goes on.
-    pub(crate) fn bare(mut self) -> Self {
+    pub fn bare(mut self) -> Self {
         self.bar = false;
         self
     }

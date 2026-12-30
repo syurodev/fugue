@@ -55,6 +55,10 @@ struct Inner {
     within: Pixels,
     /// A piece to go to and the part of its height to stand at; held until the piece is measured.
     aim: Option<(usize, f32)>,
+    /// How many times `go_to` was asked; where the last one came to stand, `None` once scrolled from there.
+    jumps: u64,
+    landing: bool,
+    landed: Option<(usize, Pixels)>,
     /// Where a selection was pressed, the pieces it has run over, and whether the button is still down.
     press: Option<usize>,
     held: Option<(usize, usize)>,
@@ -90,7 +94,7 @@ impl Inner {
             rest -= self.height(at);
             at += 1;
         }
-        (self.top, self.within, self.aim) = (at, rest, None);
+        (self.top, self.within, self.aim, self.landing) = (at, rest, None, false);
     }
 
     fn pending(&self) -> usize {
@@ -161,7 +165,21 @@ impl ColumnState {
 
     /// Goes to piece `at`, `part` of its height in.
     pub fn go_to(&self, at: usize, part: f32) {
-        self.write().aim = Some((at, part.clamp(0.0, 1.0)));
+        let mut inner = self.write();
+        (inner.aim, inner.landing, inner.landed) = (Some((at, part.clamp(0.0, 1.0))), true, None);
+        inner.jumps += 1;
+    }
+
+    /// How many times `go_to` was asked.
+    pub fn jumps(&self) -> u64 {
+        self.read().jumps
+    }
+
+    /// Whether the column still stands where `go_to` number `jump` took it, or is on its way: no other
+    /// since, and nothing has scrolled it.
+    pub fn stayed(&self, jump: u64) -> bool {
+        let inner = self.read();
+        jump == inner.jumps && (inner.landing || inner.landed == Some((inner.top, inner.within)))
     }
 
     /// The top piece and the part of it above the view; `None` while there is somewhere to go or nothing to show.
@@ -181,19 +199,19 @@ impl ColumnState {
 
     pub fn scroll_by(&self, down: Pixels) {
         let mut inner = self.write();
-        (inner.within, inner.aim) = (inner.within + down, None);
+        (inner.within, inner.aim, inner.landing, inner.landed) = (inner.within + down, None, false, None);
     }
 
     pub fn to_start(&self) {
         let mut inner = self.write();
-        (inner.top, inner.within, inner.aim) = (0, Pixels::ZERO, None);
+        (inner.top, inner.within, inner.aim, inner.landing) = (0, Pixels::ZERO, None, false);
     }
 
     pub fn to_end(&self) {
         let mut inner = self.write();
         let last = inner.items.len().saturating_sub(1);
         // Past the end: the next layout brings it back to the last screen.
-        (inner.top, inner.within, inner.aim) = (last, inner.height(last), None);
+        (inner.top, inner.within, inner.aim, inner.landing) = (last, inner.height(last), None, false);
     }
 
     /// Pieces whose height is still to be measured.

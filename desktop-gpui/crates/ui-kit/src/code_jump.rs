@@ -34,6 +34,18 @@ impl LineDecorationProvider for Mark {
     }
 }
 
+/// Where the newest jump has left the view, so that "has it been moved since" can be asked.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Rest {
+    /// No jump, or the person has scrolled.
+    #[default]
+    Moved,
+    /// On its way there.
+    Gliding,
+    /// Where it came to stand.
+    At(Pixels),
+}
+
 /// One move to a line.
 pub(crate) struct Glide {
     state: WeakEntity<EditorState>,
@@ -50,6 +62,7 @@ pub(crate) struct Glide {
     /// of the end of the file.
     put: Option<(Pixels, Pixels)>,
     held: bool,
+    rest: Rc<Cell<Rest>>,
 }
 
 impl Glide {
@@ -61,9 +74,10 @@ impl Glide {
         strength: Rc<Cell<f32>>,
         newest: Rc<Cell<u64>>,
         number: u64,
+        rest: Rc<Cell<Rest>>,
     ) -> Self {
         let (from, started, put, held) = (gpui::px(0.0), Instant::now(), None, false);
-        Self { state, row, line, from, started, band, strength, newest, number, put, held }
+        Self { state, row, line, from, started, band, strength, newest, number, put, held, rest }
     }
 
     fn end(&self) -> Pixels {
@@ -96,7 +110,13 @@ impl Glide {
         self.strength.set(share);
         let now = state.read(cx).scroll_offset().y;
         let off = |at: Pixels| (now - at).abs() > gpui::px(1.0);
-        self.held |= self.put.is_some_and(|(asked, read)| off(asked) && off(read));
+        let strayed = self.put.filter(|&(asked, read)| off(asked) && off(read));
+        self.held |= strayed.is_some();
+        // Short of what was asked is the end of the file holding the view; anywhere else is the person.
+        let between = |(asked, read): (Pixels, Pixels)| (now - asked).as_f32() * (now - read).as_f32() <= 0.0;
+        if strayed.is_some_and(|put| !between(put)) {
+            self.rest.set(Rest::Moved);
+        }
         let y = self.from + (self.end() - self.from) * (Follow::RESIZE.ease)(share);
         let held = self.held;
         state.update(cx, |state, cx| {
@@ -116,6 +136,12 @@ impl Glide {
 
     /// The band stands for a moment, asking for nothing, then goes.
     fn wait(mut self, window: &mut Window, cx: &mut App) {
+        // A frame on, the editor has drawn what was asked, short of it at the end of a file.
+        let (state, rest, newest, number) = (self.state.clone(), self.rest.clone(), self.newest.clone(), self.number);
+        window.on_next_frame(move |_, cx| {
+            let Some(state) = state.upgrade().filter(|_| newest.get() == number && rest.get() == Rest::Gliding) else { return };
+            rest.set(Rest::At(state.read(cx).scroll_offset().y));
+        });
         let timer = cx.background_executor().timer(MARK_STAYS);
         window
             .spawn(cx, async move |cx| {

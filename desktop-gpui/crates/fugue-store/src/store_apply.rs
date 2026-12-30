@@ -49,6 +49,23 @@ impl SessionStore {
         }
     }
 
+    /// Puts a link under the store; what comes back gives the Code slot's commands sent since it was
+    /// last asked.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn watch_code(&mut self) -> impl FnMut() -> Vec<CodeCommand> {
+        let (handle, mut sent) = fugue_hostlink::Handle::watched();
+        self.host = Some(handle);
+        move || {
+            let mut code = Vec::new();
+            while let Ok(command) = sent.try_recv() {
+                if let Command::Code(command) = command {
+                    code.push(command);
+                }
+            }
+            code
+        }
+    }
+
     /// The Code slot's reads, links and watched files (FUG-496).
     pub fn send_code(&self, commands: impl IntoIterator<Item = CodeCommand>) {
         let Some(host) = &self.host else { return };

@@ -69,6 +69,11 @@ impl Reading {
         (self.stale, self.refused) = (true, None);
     }
 
+    /// The pieces, when they are those of the text last taken.
+    pub(crate) fn current(&self) -> Option<Rc<Vec<Piece>>> {
+        (!self.stale).then(|| self.pieces.clone())
+    }
+
     /// A view that leaves the screen tints nothing when it is back; its column keeps the place.
     pub(crate) fn hold(&mut self) {
         self.lit = None;

@@ -49,7 +49,7 @@ pub enum CodeAction {
 /// The editor and the read it was filled from.
 pub(crate) struct Shown {
     key: TabKey,
-    stamp: String,
+    content: Arc<str>,
     pub(crate) text: CodeText,
     /// The line last told of, so that a scroll is told once per line.
     line: u32,
@@ -286,7 +286,7 @@ impl CodeSlot {
         if !read.resolved_path.is_empty() {
             self.resolved.insert(key.clone(), read.resolved_path.clone());
         }
-        let FileRead { body: FileBody::Text { content, .. }, language, stamp, .. } = read else {
+        let FileRead { body: FileBody::Text { content, .. }, language, .. } = read else {
             self.editor = None;
             return;
         };
@@ -313,12 +313,14 @@ impl CodeSlot {
             page.hold();
         }
         match &mut self.editor {
-            Some(shown) if shown.key == key && shown.stamp == *stamp => {}
+            // The stamp also names what the marks were made from: the text is put in again only when it differs, so
+            // that a selection and the caret stay through a change of marks alone.
+            Some(shown) if shown.key == key && shown.content == *content => {}
             Some(shown) if shown.key == key => {
                 // The file changed on disk: the person stays where they were.
                 let line = shown.text.first_line(cx).unwrap_or(tab.scroll);
                 shown.text.set(content, line, window, cx);
-                shown.stamp.clone_from(stamp);
+                shown.content.clone_from(content);
             }
             _ => {
                 let text = CodeText::new(ui_kit::grammar_of_file(&tab.path).unwrap_or(language), content, tab.scroll, window, cx);
@@ -327,7 +329,7 @@ impl CodeSlot {
                     window.focus(&text.focus_handle(cx), cx);
                 }
                 let _moved = text.on_change(cx, Self::moved);
-                self.editor = Some(Shown { key, stamp: stamp.clone(), text, line: tab.scroll, _moved });
+                self.editor = Some(Shown { key, content: content.clone(), text, line: tab.scroll, _moved });
             }
         }
         if let (Some(lines), Some(shown)) = (lines, &mut self.editor) {

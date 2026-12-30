@@ -10,7 +10,7 @@ use gpui_component::input::{Editor, EditorState, LineDecorationCollection};
 use gpui_component::ActiveTheme as _;
 
 use crate::code_bounds::parsable;
-use crate::code_jump::{Glide, Mark};
+use crate::code_jump::{Glide, Mark, Rest};
 use crate::code_layer::Marked;
 use crate::grammars::{parser_name, register_grammars};
 use crate::languages::grammar_of_tag;
@@ -44,6 +44,8 @@ pub struct CodeText {
     strength: Rc<Cell<f32>>,
     /// The number of the newest jump; an older one stops.
     newest: Rc<Cell<u64>>,
+    /// Where it left the view.
+    pub(crate) rest: Rc<Cell<Rest>>,
 }
 
 impl CodeText {
@@ -62,6 +64,7 @@ impl CodeText {
             band: None,
             strength: Rc::new(Cell::new(1.0)),
             newest: Rc::default(),
+            rest: Rc::default(),
         };
         this.set(text, first_line, window, cx);
         this
@@ -109,8 +112,8 @@ impl CodeText {
     }
 
     /// Takes the view to `first_line` (0-based) and bands the lines `first..=last` (1-based) for a moment; at once
-    /// under reduced motion.
-    pub fn go_to(&mut self, first_line: u32, (first, last): (u32, u32), window: &mut Window, cx: &mut App) {
+    /// under reduced motion. The number of the jump comes back, for `stayed`.
+    pub fn go_to(&mut self, first_line: u32, (first, last): (u32, u32), window: &mut Window, cx: &mut App) -> u64 {
         let number = self.newest.get().wrapping_add(1);
         self.newest.set(number);
         // An editor not yet laid out keeps its wanted line, so that it lands there with its own rows.
@@ -129,8 +132,22 @@ impl CodeText {
         self.band = Some(band.clone());
         let row = self.state.read(cx).line_height().unwrap_or_else(|| guessed_row(cx));
         let first_row = self.row_of_line(first_line);
-        let glide = Glide::new(self.state.downgrade(), row, first_row, band, self.strength.clone(), self.newest.clone(), number);
+        self.rest.set(Rest::Gliding);
+        let (strength, newest, rest) = (self.strength.clone(), self.newest.clone(), self.rest.clone());
+        let glide = Glide::new(self.state.downgrade(), row, first_row, band, strength, newest, number, rest);
         glide.start(window, cx);
+        number
+    }
+
+    /// Whether the view still stands where jump `number` took it, or is on its way: no jump since, and
+    /// nothing has scrolled it.
+    pub fn stayed(&self, number: u64, cx: &App) -> bool {
+        number == self.newest.get()
+            && match self.rest.get() {
+                Rest::Moved => false,
+                Rest::Gliding => true,
+                Rest::At(at) => (self.state.read(cx).scroll_offset().y - at).abs() <= gpui::px(1.0),
+            }
     }
 
     pub fn select_all(&self, window: &mut Window, cx: &mut App) {

@@ -23,8 +23,14 @@ type Blocks = HashMap<u32, (Shown, SharedString)>;
 const SCREEN_ROWS: u32 = 40;
 /// The rows left above a change that was stepped to.
 const LEAD: u32 = 3;
-/// How far below the top of the view a stepped-to line is still where the person is.
-const NEAR: u32 = 20;
+
+/// The last step: the line it went to, counted from 1, and the jump that took the view there.
+#[derive(Clone, Copy)]
+struct Stepped {
+    line: u32,
+    reading: bool,
+    jump: u64,
+}
 
 #[derive(Default)]
 pub(crate) struct Marks {
@@ -32,8 +38,7 @@ pub(crate) struct Marks {
     of: Option<(TabKey, FileMarks)>,
     bars: Rc<[CodeBar]>,
     pub(crate) unfolding: Unfolding,
-    /// The line last stepped to, counted from 1.
-    stepped: Option<u32>,
+    stepped: Option<Stepped>,
     steps: u64,
 }
 
@@ -80,7 +85,7 @@ pub(crate) fn target(lines: &ChangedLines, from: u32, step: Step) -> Option<(u32
         Step::Previous => lines.previous(from),
     }?;
     let change = lines.changes().iter().find(|change| change.start_line == line)?;
-    Some((line, line + change.line_count.saturating_sub(1)))
+    Some((line, line.saturating_add(change.line_count.saturating_sub(1))))
 }
 
 impl Marks {
@@ -166,7 +171,8 @@ impl CodeSlot {
     /// The marks of the page in view, and what a press on one of its red lines does.
     pub(crate) fn page_marks(&mut self, window: &mut Window, cx: &mut Context<Self>) -> (Rc<PageMarks>, Press) {
         let frame = self.frame(window, cx);
-        let pieces = self.active_key().and_then(|key| self.readings.get(&key)).map(|page| page.pieces.clone());
+        // Pieces of an older text are not where the marks say: none are drawn until the new text is read.
+        let pieces = self.active_key().and_then(|key| self.readings.get(&key)).and_then(crate::reading::Reading::current);
         let marks = match (frame, pieces) {
             (Some((places, blocks)), Some(pieces)) => PageMarks::new(&pieces, &self.marks.bars, &places, blocks),
             _ => PageMarks::default(),
@@ -180,7 +186,7 @@ impl CodeSlot {
             Some(FileMarks::Ready(lines)) => lines,
             _ => return SharedString::default(),
         };
-        lines.change(old_start_line).map(|change| SharedString::from(change.old_text.to_string())).unwrap_or_default()
+        lines.change(old_start_line).map(|change| SharedString::from(change.old_text.clone())).unwrap_or_default()
     }
 
     /// Shows the removed lines of a place, or hides them again.
@@ -202,26 +208,38 @@ impl CodeSlot {
     /// Goes to the next or the previous change, round from the last to the first.
     pub fn step_change(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
         let Some((key, FileMarks::Ready(lines))) = &self.marks.of else { return };
-        let top = match &self.editor {
-            Some(editor) => editor.text.first_line(cx),
-            None => self.readings.get(key).and_then(crate::reading::Reading::line),
+        let reading = self.reading();
+        let page = self.readings.get(key).filter(|_| reading);
+        let editor = self.editor.as_ref().filter(|_| !reading);
+        // From the line stepped to while the view has not moved from there: near the end of a file the
+        // view stops short of it.
+        let stayed = |stepped: &Stepped| {
+            let stayed = match editor {
+                Some(editor) => editor.text.stayed(stepped.jump, cx),
+                None => page.is_some_and(|page| page.column.stayed(stepped.jump)),
+            };
+            stepped.reading == reading && stayed
         };
-        let top = top.unwrap_or(0);
-        // From the line stepped to while it is still in sight: the view may not reach it at the end of a file.
-        let stepped = self.marks.stepped.filter(|line| (top + 1..=top + NEAR).contains(line));
-        let from = stepped.unwrap_or(top + if step == Step::Next { 0 } else { 1 });
+        let from = self.marks.stepped.filter(stayed).map(|stepped| stepped.line).unwrap_or_else(|| {
+            let top = match editor {
+                Some(editor) => editor.text.first_line(cx),
+                None => page.and_then(crate::reading::Reading::line),
+            };
+            top.unwrap_or(0) + if step == Step::Next { 0 } else { 1 }
+        });
         let Some((line, last)) = target(lines, from, step) else { return };
         let key = key.clone();
-        self.marks.stepped = Some(line);
         self.marks.steps += 1;
         let first = line.saturating_sub(1 + LEAD);
-        if self.reading() {
-            if let Some(page) = self.readings.get_mut(&key) {
+        let jump = if reading {
+            self.readings.get_mut(&key).map(|page| {
                 page.go_to(line, u64::MAX - self.marks.steps);
-            }
-        } else if let Some(editor) = &mut self.editor {
-            editor.text.go_to(first, (line, last), window, cx);
-        }
+                page.column.jumps()
+            })
+        } else {
+            self.editor.as_mut().map(|editor| editor.text.go_to(first, (line, last), window, cx))
+        };
+        self.marks.stepped = jump.map(|jump| Stepped { line, reading, jump });
         cx.notify();
     }
 }
