@@ -15,7 +15,8 @@ use super::check::{Progress, Tested};
 use super::client::{Hop, Status, Step, StepEvent};
 use super::import::Imported;
 use super::model::{Auth, Config, Draft, SaveMode, Scope, ScopeKind};
-use super::remove::Deleted;
+use super::remove::{Deleted, User};
+use super::save::Saved;
 use super::{Listing, SshConfigs};
 use crate::errors::rpc_error;
 use crate::services::Core;
@@ -77,9 +78,17 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, ssh: &Arc<SshConfigs>)
         let secret = Secret::new(req.secret);
         let config = req.config.into_option().ok_or_else(|| rpc_error(&Error::new(Code::InvalidArgument, "config is required")))?;
         let draft = draft(config).map_err(|e| rpc_error(&e))?;
-        let saved = ssh.save(draft, secret, req.clear_secret).await.map_err(refused("save ssh configuration"))?;
+        let out =
+            ssh.save(draft, secret, req.clear_secret, req.confirm, req.workspace_id).await.map_err(refused("save ssh configuration"))?;
         let mut response = pb::SaveResponse::default();
-        *response.config.get_or_insert_default() = wire(saved);
+        match out {
+            Saved::Done(saved) => *response.config.get_or_insert_default() = wire(*saved),
+            Saved::Confirm { users, hidden } => {
+                response.confirmation_required = true;
+                response.users = wire_users(users);
+                response.hidden_users = hidden;
+            }
+        }
         Ok(response)
     });
     method!(router, core, ssh, "Delete", |ssh, req: pb::DeleteRequest| {
@@ -249,10 +258,15 @@ pub(super) fn wire(config: Config) -> pb::SshConfig {
     out
 }
 
+fn wire_users(users: Vec<User>) -> Vec<pb::SshConfigUser> {
+    users
+        .into_iter()
+        .map(|user| pb::SshConfigUser { kind: user.kind.to_owned(), id: user.id, name: user.name, ..Default::default() })
+        .collect()
+}
+
 fn deleted(out: Deleted) -> pb::DeleteResponse {
-    let users = out.users.into_iter();
-    let users = users.map(|user| pb::SshConfigUser { kind: user.kind.to_owned(), id: user.id, name: user.name, ..Default::default() });
-    pb::DeleteResponse { deleted: out.deleted, users: users.collect(), hidden_users: out.hidden, ..Default::default() }
+    pb::DeleteResponse { deleted: out.deleted, users: wire_users(out.users), hidden_users: out.hidden, ..Default::default() }
 }
 
 fn imported(found: Imported) -> pb::ImportCandidatesResponse {

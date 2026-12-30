@@ -714,7 +714,15 @@ type SaveRequest struct {
 	// handled by save_mode and never returned.
 	Secret []byte `protobuf:"bytes,2,opt,name=secret,proto3" json:"secret,omitempty"`
 	// clear_secret removes a stored secret without changing save_mode.
-	ClearSecret   bool `protobuf:"varint,3,opt,name=clear_secret,json=clearSecret,proto3" json:"clear_secret,omitempty"`
+	ClearSecret bool `protobuf:"varint,3,opt,name=clear_secret,json=clearSecret,proto3" json:"clear_secret,omitempty"`
+	// confirm saves even when changing host, port, user or proxy_jump_id would
+	// redirect database connections that tunnel through this configuration
+	// (directly or via a jump). Without it, nothing is saved and the affected
+	// connections are returned.
+	Confirm bool `protobuf:"varint,4,opt,name=confirm,proto3" json:"confirm,omitempty"`
+	// workspace_id is the caller's workspace for listing affected connections
+	// when updating a global configuration. Empty sees global connections only.
+	WorkspaceId   string `protobuf:"bytes,5,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -770,9 +778,31 @@ func (x *SaveRequest) GetClearSecret() bool {
 	return false
 }
 
+func (x *SaveRequest) GetConfirm() bool {
+	if x != nil {
+		return x.Confirm
+	}
+	return false
+}
+
+func (x *SaveRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
 type SaveResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Config        *SshConfig             `protobuf:"bytes,1,opt,name=config,proto3" json:"config,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Config *SshConfig             `protobuf:"bytes,1,opt,name=config,proto3" json:"config,omitempty"`
+	// confirmation_required is true when nothing was saved because the change
+	// would redirect database connections and confirm was false.
+	ConfirmationRequired bool `protobuf:"varint,2,opt,name=confirmation_required,json=confirmationRequired,proto3" json:"confirmation_required,omitempty"`
+	// users are the affected database connections the caller may see.
+	Users []*SshConfigUser `protobuf:"bytes,3,rep,name=users,proto3" json:"users,omitempty"`
+	// hidden_users counts affected database connections in other workspaces;
+	// they are never named but still require confirm.
+	HiddenUsers   uint32 `protobuf:"varint,4,opt,name=hidden_users,json=hiddenUsers,proto3" json:"hidden_users,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -812,6 +842,27 @@ func (x *SaveResponse) GetConfig() *SshConfig {
 		return x.Config
 	}
 	return nil
+}
+
+func (x *SaveResponse) GetConfirmationRequired() bool {
+	if x != nil {
+		return x.ConfirmationRequired
+	}
+	return false
+}
+
+func (x *SaveResponse) GetUsers() []*SshConfigUser {
+	if x != nil {
+		return x.Users
+	}
+	return nil
+}
+
+func (x *SaveResponse) GetHiddenUsers() uint32 {
+	if x != nil {
+		return x.HiddenUsers
+	}
+	return 0
 }
 
 type DeleteRequest struct {
@@ -1879,13 +1930,18 @@ const file_fugue_ssh_v1_ssh_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\">\n" +
 	"\vGetResponse\x12/\n" +
-	"\x06config\x18\x01 \x01(\v2\x17.fugue.ssh.v1.SshConfigR\x06config\"~\n" +
+	"\x06config\x18\x01 \x01(\v2\x17.fugue.ssh.v1.SshConfigR\x06config\"\xbb\x01\n" +
 	"\vSaveRequest\x12/\n" +
 	"\x06config\x18\x01 \x01(\v2\x17.fugue.ssh.v1.SshConfigR\x06config\x12\x1b\n" +
 	"\x06secret\x18\x02 \x01(\fB\x03\x80\x01\x01R\x06secret\x12!\n" +
-	"\fclear_secret\x18\x03 \x01(\bR\vclearSecret\"?\n" +
+	"\fclear_secret\x18\x03 \x01(\bR\vclearSecret\x12\x18\n" +
+	"\aconfirm\x18\x04 \x01(\bR\aconfirm\x12!\n" +
+	"\fworkspace_id\x18\x05 \x01(\tR\vworkspaceId\"\xca\x01\n" +
 	"\fSaveResponse\x12/\n" +
-	"\x06config\x18\x01 \x01(\v2\x17.fugue.ssh.v1.SshConfigR\x06config\"\\\n" +
+	"\x06config\x18\x01 \x01(\v2\x17.fugue.ssh.v1.SshConfigR\x06config\x123\n" +
+	"\x15confirmation_required\x18\x02 \x01(\bR\x14confirmationRequired\x121\n" +
+	"\x05users\x18\x03 \x03(\v2\x1b.fugue.ssh.v1.SshConfigUserR\x05users\x12!\n" +
+	"\fhidden_users\x18\x04 \x01(\rR\vhiddenUsers\"\\\n" +
 	"\rDeleteRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x18\n" +
@@ -2053,40 +2109,41 @@ var file_fugue_ssh_v1_ssh_proto_depIdxs = []int32{
 	6,  // 6: fugue.ssh.v1.GetResponse.config:type_name -> fugue.ssh.v1.SshConfig
 	6,  // 7: fugue.ssh.v1.SaveRequest.config:type_name -> fugue.ssh.v1.SshConfig
 	6,  // 8: fugue.ssh.v1.SaveResponse.config:type_name -> fugue.ssh.v1.SshConfig
-	14, // 9: fugue.ssh.v1.DeleteResponse.users:type_name -> fugue.ssh.v1.SshConfigUser
-	6,  // 10: fugue.ssh.v1.DuplicateResponse.config:type_name -> fugue.ssh.v1.SshConfig
-	18, // 11: fugue.ssh.v1.ImportCandidatesResponse.candidates:type_name -> fugue.ssh.v1.SshImportCandidate
-	19, // 12: fugue.ssh.v1.ImportCandidatesResponse.issues:type_name -> fugue.ssh.v1.SshImportIssue
-	3,  // 13: fugue.ssh.v1.SshTestStep.step:type_name -> fugue.ssh.v1.SshStep
-	4,  // 14: fugue.ssh.v1.SshTestStep.hop:type_name -> fugue.ssh.v1.SshHop
-	5,  // 15: fugue.ssh.v1.SshTestStep.status:type_name -> fugue.ssh.v1.SshStepStatus
-	23, // 16: fugue.ssh.v1.SshTestResult.failed:type_name -> fugue.ssh.v1.SshTestStep
-	23, // 17: fugue.ssh.v1.TestResponse.step:type_name -> fugue.ssh.v1.SshTestStep
-	24, // 18: fugue.ssh.v1.TestResponse.result:type_name -> fugue.ssh.v1.SshTestResult
-	6,  // 19: fugue.ssh.v1.TrustHostKeyResponse.config:type_name -> fugue.ssh.v1.SshConfig
-	7,  // 20: fugue.ssh.v1.SshConfigService.List:input_type -> fugue.ssh.v1.ListRequest
-	9,  // 21: fugue.ssh.v1.SshConfigService.Get:input_type -> fugue.ssh.v1.GetRequest
-	11, // 22: fugue.ssh.v1.SshConfigService.Save:input_type -> fugue.ssh.v1.SaveRequest
-	13, // 23: fugue.ssh.v1.SshConfigService.Delete:input_type -> fugue.ssh.v1.DeleteRequest
-	16, // 24: fugue.ssh.v1.SshConfigService.Duplicate:input_type -> fugue.ssh.v1.DuplicateRequest
-	20, // 25: fugue.ssh.v1.SshConfigService.ImportCandidates:input_type -> fugue.ssh.v1.ImportCandidatesRequest
-	22, // 26: fugue.ssh.v1.SshConfigService.Test:input_type -> fugue.ssh.v1.TestRequest
-	26, // 27: fugue.ssh.v1.SshConfigService.TrustHostKey:input_type -> fugue.ssh.v1.TrustHostKeyRequest
-	28, // 28: fugue.ssh.v1.SshConfigService.ProvideSecret:input_type -> fugue.ssh.v1.ProvideSecretRequest
-	8,  // 29: fugue.ssh.v1.SshConfigService.List:output_type -> fugue.ssh.v1.ListResponse
-	10, // 30: fugue.ssh.v1.SshConfigService.Get:output_type -> fugue.ssh.v1.GetResponse
-	12, // 31: fugue.ssh.v1.SshConfigService.Save:output_type -> fugue.ssh.v1.SaveResponse
-	15, // 32: fugue.ssh.v1.SshConfigService.Delete:output_type -> fugue.ssh.v1.DeleteResponse
-	17, // 33: fugue.ssh.v1.SshConfigService.Duplicate:output_type -> fugue.ssh.v1.DuplicateResponse
-	21, // 34: fugue.ssh.v1.SshConfigService.ImportCandidates:output_type -> fugue.ssh.v1.ImportCandidatesResponse
-	25, // 35: fugue.ssh.v1.SshConfigService.Test:output_type -> fugue.ssh.v1.TestResponse
-	27, // 36: fugue.ssh.v1.SshConfigService.TrustHostKey:output_type -> fugue.ssh.v1.TrustHostKeyResponse
-	29, // 37: fugue.ssh.v1.SshConfigService.ProvideSecret:output_type -> fugue.ssh.v1.ProvideSecretResponse
-	29, // [29:38] is the sub-list for method output_type
-	20, // [20:29] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	14, // 9: fugue.ssh.v1.SaveResponse.users:type_name -> fugue.ssh.v1.SshConfigUser
+	14, // 10: fugue.ssh.v1.DeleteResponse.users:type_name -> fugue.ssh.v1.SshConfigUser
+	6,  // 11: fugue.ssh.v1.DuplicateResponse.config:type_name -> fugue.ssh.v1.SshConfig
+	18, // 12: fugue.ssh.v1.ImportCandidatesResponse.candidates:type_name -> fugue.ssh.v1.SshImportCandidate
+	19, // 13: fugue.ssh.v1.ImportCandidatesResponse.issues:type_name -> fugue.ssh.v1.SshImportIssue
+	3,  // 14: fugue.ssh.v1.SshTestStep.step:type_name -> fugue.ssh.v1.SshStep
+	4,  // 15: fugue.ssh.v1.SshTestStep.hop:type_name -> fugue.ssh.v1.SshHop
+	5,  // 16: fugue.ssh.v1.SshTestStep.status:type_name -> fugue.ssh.v1.SshStepStatus
+	23, // 17: fugue.ssh.v1.SshTestResult.failed:type_name -> fugue.ssh.v1.SshTestStep
+	23, // 18: fugue.ssh.v1.TestResponse.step:type_name -> fugue.ssh.v1.SshTestStep
+	24, // 19: fugue.ssh.v1.TestResponse.result:type_name -> fugue.ssh.v1.SshTestResult
+	6,  // 20: fugue.ssh.v1.TrustHostKeyResponse.config:type_name -> fugue.ssh.v1.SshConfig
+	7,  // 21: fugue.ssh.v1.SshConfigService.List:input_type -> fugue.ssh.v1.ListRequest
+	9,  // 22: fugue.ssh.v1.SshConfigService.Get:input_type -> fugue.ssh.v1.GetRequest
+	11, // 23: fugue.ssh.v1.SshConfigService.Save:input_type -> fugue.ssh.v1.SaveRequest
+	13, // 24: fugue.ssh.v1.SshConfigService.Delete:input_type -> fugue.ssh.v1.DeleteRequest
+	16, // 25: fugue.ssh.v1.SshConfigService.Duplicate:input_type -> fugue.ssh.v1.DuplicateRequest
+	20, // 26: fugue.ssh.v1.SshConfigService.ImportCandidates:input_type -> fugue.ssh.v1.ImportCandidatesRequest
+	22, // 27: fugue.ssh.v1.SshConfigService.Test:input_type -> fugue.ssh.v1.TestRequest
+	26, // 28: fugue.ssh.v1.SshConfigService.TrustHostKey:input_type -> fugue.ssh.v1.TrustHostKeyRequest
+	28, // 29: fugue.ssh.v1.SshConfigService.ProvideSecret:input_type -> fugue.ssh.v1.ProvideSecretRequest
+	8,  // 30: fugue.ssh.v1.SshConfigService.List:output_type -> fugue.ssh.v1.ListResponse
+	10, // 31: fugue.ssh.v1.SshConfigService.Get:output_type -> fugue.ssh.v1.GetResponse
+	12, // 32: fugue.ssh.v1.SshConfigService.Save:output_type -> fugue.ssh.v1.SaveResponse
+	15, // 33: fugue.ssh.v1.SshConfigService.Delete:output_type -> fugue.ssh.v1.DeleteResponse
+	17, // 34: fugue.ssh.v1.SshConfigService.Duplicate:output_type -> fugue.ssh.v1.DuplicateResponse
+	21, // 35: fugue.ssh.v1.SshConfigService.ImportCandidates:output_type -> fugue.ssh.v1.ImportCandidatesResponse
+	25, // 36: fugue.ssh.v1.SshConfigService.Test:output_type -> fugue.ssh.v1.TestResponse
+	27, // 37: fugue.ssh.v1.SshConfigService.TrustHostKey:output_type -> fugue.ssh.v1.TrustHostKeyResponse
+	29, // 38: fugue.ssh.v1.SshConfigService.ProvideSecret:output_type -> fugue.ssh.v1.ProvideSecretResponse
+	30, // [30:39] is the sub-list for method output_type
+	21, // [21:30] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_fugue_ssh_v1_ssh_proto_init() }
