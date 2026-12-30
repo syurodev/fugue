@@ -62,7 +62,7 @@ async fn a_delivery_that_was_not_recorded_answers_unknown_after_a_restart() {
     host.vendor.send_gate.hold();
     let (service, id) = (Arc::clone(&host.service), session.clone());
     let sending = tokio::spawn(async move {
-        let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new() };
+        let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new(), files: Vec::new() };
         service.send_command("send-1", message).await
     });
     host.vendor.send_gate.entered.notified().await;
@@ -85,7 +85,7 @@ async fn a_slow_start_snapshot_is_not_a_timeout() {
     host.snapshots.gate.hold();
     let (service, id) = (Arc::clone(&host.service), session.clone());
     let sending = tokio::spawn(async move {
-        let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new() };
+        let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new(), files: Vec::new() };
         service.send_command("send-1", message).await
     });
     host.snapshots.gate.entered.notified().await;
@@ -109,7 +109,7 @@ async fn a_vendor_that_never_answers_ends_as_unknown_and_nothing_is_resent() {
     host.vendor.send_gate.hold();
     let (service, id) = (Arc::clone(&host.service), session.clone());
     let sending = tokio::spawn(async move {
-        let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new() };
+        let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new(), files: Vec::new() };
         service.send_command("send-1", message).await
     });
     host.vendor.send_gate.entered.notified().await;
@@ -135,7 +135,7 @@ async fn a_delivery_is_given_up_after_two_minutes_and_not_before() {
     host.vendor.send_gate.hold();
     let (service, id) = (Arc::clone(&host.service), session.clone());
     let sending = tokio::spawn(async move {
-        let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new() };
+        let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new(), files: Vec::new() };
         service.send_command("send-1", message).await
     });
     host.vendor.send_gate.entered.notified().await;
@@ -158,7 +158,7 @@ async fn a_vault_locked_after_the_message_was_accepted_keeps_it_from_the_vendor(
     host.snapshots.gate.hold();
     let (service, id) = (Arc::clone(&host.service), session.clone());
     let sending = tokio::spawn(async move {
-        let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new() };
+        let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new(), files: Vec::new() };
         service.send_command("send-1", message).await
     });
     host.snapshots.gate.entered.notified().await;
@@ -177,7 +177,7 @@ async fn a_caller_that_goes_away_does_not_stop_the_delivery() {
     host.vendor.send_gate.hold();
     let (service, id) = (Arc::clone(&host.service), session.clone());
     let sending = tokio::spawn(async move {
-        let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new() };
+        let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new(), files: Vec::new() };
         service.send_command("send-1", message).await
     });
     host.vendor.send_gate.entered.notified().await;

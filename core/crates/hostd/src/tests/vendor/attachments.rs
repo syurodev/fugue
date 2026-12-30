@@ -22,11 +22,11 @@ fn png(len: usize) -> Vec<u8> {
 }
 
 fn file(name: &str, media_type: &str, data: Vec<u8>) -> Attachment {
-    Attachment { name: name.to_owned(), media_type: media_type.to_owned(), data: Arc::new(data) }
+    Attachment { name: name.to_owned(), media_type: media_type.to_owned(), data: Arc::new(data), note: String::new() }
 }
 
 fn message(session: &str, text: &str, attachments: Vec<Attachment>) -> ops::Message {
-    ops::Message { session_id: session.to_owned(), text: text.to_owned(), attachments }
+    ops::Message { session_id: session.to_owned(), text: text.to_owned(), attachments, files: Vec::new() }
 }
 
 /// The user messages of the transcript: each id with its stored content, as text.

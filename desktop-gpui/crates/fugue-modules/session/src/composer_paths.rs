@@ -1,12 +1,12 @@
-//! Files added to the composer (FUG-689). Images and PDFs become chips (`composer_files.rs`); the path of anything
-//! else goes into the prompt, at the cursor, as one edit that one undo takes back. An answer that comes when the
-//! composer no longer shows the draft it was meant for adds nothing there, and the window says so.
+//! Files added to the composer (FUG-689, FUG-704): all of them become chips (`composer_files.rs`). A choice of the
+//! file dialog that comes when the composer no longer shows the draft it was meant for adds nothing there, and the
+//! window says so.
 
-use gpui::{App, Context, Entity, EntityInputHandler as _, Window};
+use gpui::{App, Context, Entity, Window};
 use gpui_component::notification::Notification;
 use gpui_component::WindowExt as _;
 
-use fugue_store::{spaced_paths, Added, ComposerStore, Picked};
+use fugue_store::{Added, ComposerStore, Picked};
 
 use crate::composer::Composer;
 
@@ -50,42 +50,14 @@ impl Composer {
 
     fn add_to(&mut self, key: String, picked: Vec<Picked>, window: &mut Window, cx: &mut Context<Self>) {
         let store = self.store.clone();
-        let added = store.update(cx, |store, cx| store.add_files_to(key.clone(), picked, cx));
-        cx.spawn_in(window, async move |this, cx| {
-            let Added { named, mut lost } = added.await;
-            if let Some(named) = named {
-                let placed = this.update_in(cx, |this, window, cx| {
-                    let shows = this.shows(&key, cx);
-                    if shows {
-                        this.insert_paths(&named.text, window, cx);
-                    }
-                    shows
-                });
-                if !placed.unwrap_or(false) {
-                    lost += named.count;
-                }
-            }
+        let added = store.update(cx, |store, cx| store.add_files_to(key, picked, cx));
+        cx.spawn_in(window, async move |_, cx| {
+            let Added { lost } = added.await;
             if lost > 0 {
                 cx.update(|window, cx| say_not_added(lost, &store, window, cx)).ok();
             }
         })
         .detach();
-    }
-
-    /// Replaces the selection with `paths`, as typing would, without opening a caret menu.
-    fn insert_paths(&mut self, paths: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.input.update(cx, |input, cx| {
-            // A composition would be replaced by the edit: it is committed first.
-            if input.is_composing() {
-                input.unmark_text(window, cx);
-            }
-            let text = spaced_paths(&input.value(), input.selected_range(), paths);
-            input.replace(text, window, cx);
-        });
-        self.report_typed(cx);
-        self.sync_menu(window, cx);
-        self.menu.state.dismiss();
-        cx.notify();
     }
 }
 

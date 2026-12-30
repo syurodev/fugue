@@ -197,6 +197,8 @@ impl ComposerState {
             _ => true,
         });
         self.note = None;
+        // At once: the repeat may leave before the Stop is answered.
+        self.stop_repeats(&id);
         Some(ComposerCommand::Interrupt { command_id: fresh.to_owned(), session_id: id })
     }
 

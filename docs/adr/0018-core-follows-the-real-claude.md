@@ -137,6 +137,12 @@ trial unless it says otherwise.
   `TranscriptService.ReadMessageAttachment` reads one image back, only through an item of the session asked
   about and only to the app client; `TranscriptRowSpec.attachments` names the files. The Go host ignores the new
   field. A PNG too large for the app to decode (192 MiB decoded) is kept without bytes.
+- **A file or folder can go by its path alone** (FUG-704). `files` of Send, Steer and QueuePrompt carry a full path
+  each, at most 32. The host opens none of them: it refuses a path with hidden or control characters or with an `@` the
+  CLI could read as a mention, writes each one quoted on a line of its own after the user's text, under words that say
+  it is data, and keeps it with the sealed message. It grants no access to the file. A later native harness reads the
+  same references. The host says `takes_file_references` in the composer state; to a host that does not, the client
+  writes the paths into the text.
 
 ## Consequences
 

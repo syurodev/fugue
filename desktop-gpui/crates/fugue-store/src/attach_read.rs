@@ -123,6 +123,8 @@ pub(crate) fn read(job: ReadJob) -> Result<ReadFile, String> {
     }
     let data = match job.source {
         FileSource::Memory(bytes) => bytes,
+        // Never asked for: it has no bytes.
+        FileSource::Named(_) => return Err(format!("\"{name}\" is sent by its path.")),
         FileSource::File(file) => {
             let mut buffer = Vec::with_capacity(usize::try_from(job.size).unwrap_or(0) + 1);
             (&*file).take(job.size + 1).read_to_end(&mut buffer).map_err(|_| format!("\"{name}\" could not be read."))?;

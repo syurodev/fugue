@@ -1,7 +1,9 @@
 //! The answers a composer command gets when it cannot leave the app (FUG-413), and the sentence of a refusal by the host. A continuation of `composer_link.rs`.
 
-use super::{next_seq, reply, ComposerCommand, ComposerUpdate, Write};
+use super::{next_seq, reply, ComposerCommand, ComposerUpdate, Started, Write};
 use crate::accounts::RpcFailure;
+use crate::client::HostClient;
+use crate::composer_files::Upload;
 use crate::error::LinkError;
 use crate::worker::Updates;
 
@@ -70,4 +72,11 @@ pub(crate) fn refusal_line<T>(updates: &Updates, session_id: &str, result: &Resu
 pub(super) fn refusal_text<T>(result: &Result<T, LinkError>) -> Option<String> {
     let Err(LinkError::Refused(host)) = result else { return None };
     host.user_message().map(str::to_owned)
+}
+
+/// The first send of a session a draft just started, with the host's sentence if it refused it.
+pub(super) async fn first_send(client: &HostClient, session_id: String, send_id: String, text: String, files: Vec<Upload>) -> Started {
+    let sent = client.send(&send_id, &session_id, text, files).await;
+    let said = refusal_text(&sent);
+    Started { session_id, send_id, sent: sent.map_err(RpcFailure::from), said }
 }

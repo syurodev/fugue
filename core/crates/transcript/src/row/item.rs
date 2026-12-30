@@ -43,8 +43,8 @@ records! {
     /// The redacted name, event and result of one hook run.
     RowHook { name: String, event: String, outcome: String, exit_code: i64, answered: bool }
     /// One file of a user message as its row names it: `kind` is image, pdf or text, `readable` that its bytes
-    /// can be read.
-    RowAttachment { name: String, kind: String, size_label: String, readable: bool }
+    /// can be read. One sent by its path has `path`, and its kind is file or folder.
+    RowAttachment { name: String, kind: String, size_label: String, readable: bool, path: String }
     /// The display view the projection reads; `truncated` and `omitted_bytes` are the cut the view
     /// already made of its text.
     RowView {

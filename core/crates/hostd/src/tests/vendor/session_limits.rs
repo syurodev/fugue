@@ -23,7 +23,7 @@ fn leak(label: &str) -> Value {
 }
 
 async fn say(rig: &Rig, command: &str, steer: bool) {
-    let message = Message { session_id: rig.session.clone(), text: "go on".to_owned(), attachments: Vec::new() };
+    let message = Message { session_id: rig.session.clone(), text: "go on".to_owned(), attachments: Vec::new(), files: Vec::new() };
     match steer {
         true => rig.host.service.steer_command(command, message).await.unwrap(),
         false => rig.host.service.send_command(command, message).await.unwrap(),

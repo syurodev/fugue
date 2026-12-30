@@ -59,6 +59,11 @@ impl Builder<'_> {
 
     /// Shows the tool's input above its result.
     fn add_input(&mut self) {
+        self.named_input(LABEL_INPUT);
+    }
+
+    /// The input block above the result, under `label`.
+    pub(super) fn named_input(&mut self, label: &'static str) {
         if self.input.is_empty() {
             return;
         }
@@ -67,7 +72,7 @@ impl Builder<'_> {
         let shown = self.preview(&text);
         drop(text);
         self.input = input;
-        self.d.input = Some(DetailText { label: LABEL_INPUT, text: shown });
+        self.d.input = Some(DetailText { label, text: shown });
     }
 
     fn mcp_error(&mut self, tool: &str) -> bool {

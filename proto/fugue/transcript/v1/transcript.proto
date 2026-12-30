@@ -509,6 +509,8 @@ message TranscriptMessageAttachment {
   string size_label = 4;
   // readable is true for an image whose bytes the host kept: ReadMessageAttachment answers them.
   bool readable = 5;
+  // path is set for a file or folder sent by path alone; kind is then "file" or "folder" and nothing is readable.
+  string path = 6 [debug_redact = true];
 }
 // TranscriptRowChip is one small read-only tag on a row; the wording is the host's.
 message TranscriptRowChip {

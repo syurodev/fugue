@@ -9,7 +9,7 @@ use super::*;
 fn sending(host: &Host, session: &str) -> tokio::task::JoinHandle<Result<(), failure::Failed>> {
     let (service, id) = (Arc::clone(&host.service), session.to_owned());
     tokio::spawn(async move {
-        let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new() };
+        let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new(), files: Vec::new() };
         service.send_command("send-1", message).await
     })
 }

@@ -18,10 +18,21 @@ fn a_prompt_over_the_cap_or_empty_does_not_fit() {
 #[test]
 fn the_largest_prompt_with_its_ids_fits_the_queue_row_and_prints_no_text() {
     let text = "é".repeat(MAX_PROMPT_BYTES / 2);
-    let queue = pb::QueuePromptRequest { command_id: "c".repeat(36), session_id: "s".repeat(256), text, attachments: Vec::new() };
+    let queue = pb::QueuePromptRequest {
+        command_id: "c".repeat(36),
+        session_id: "s".repeat(256),
+        text,
+        attachments: Vec::new(),
+        files: Vec::new(),
+    };
     assert!(check(QUEUE_PROMPT, CallKind::Unary, queue.encode_to_vec().len()).is_ok());
-    let small =
-        pb::QueuePromptRequest { command_id: "c".into(), session_id: "s".into(), text: "my secret prompt".into(), attachments: vec![] };
+    let small = pb::QueuePromptRequest {
+        command_id: "c".into(),
+        session_id: "s".into(),
+        text: "my secret prompt".into(),
+        attachments: vec![],
+        files: vec![],
+    };
     assert!(!format!("{small:?}").contains("secret"));
 }
 
@@ -34,8 +45,10 @@ fn the_largest_prompt_with_its_ids_fits_the_send_and_steer_rows() {
         text: text.clone(),
         attachments: Vec::new(),
         compaction: false,
+        files: Vec::new(),
     };
-    let steer = pb::SteerRequest { command_id: "c".repeat(36), session_id: "s".repeat(256), text, attachments: Vec::new() };
+    let steer =
+        pb::SteerRequest { command_id: "c".repeat(36), session_id: "s".repeat(256), text, attachments: Vec::new(), files: Vec::new() };
     assert!(check(SEND, CallKind::Unary, send.encode_to_vec().len()).is_ok());
     assert!(check(STEER, CallKind::Unary, steer.encode_to_vec().len()).is_ok());
 }
@@ -48,8 +61,15 @@ fn a_prompt_is_not_in_the_debug_text_of_its_request() {
         text: "my secret prompt".into(),
         attachments: vec![],
         compaction: false,
+        files: Vec::new(),
     };
-    let steer = pb::SteerRequest { command_id: "c2".into(), session_id: "s2".into(), text: "my secret prompt".into(), attachments: vec![] };
+    let steer = pb::SteerRequest {
+        command_id: "c2".into(),
+        session_id: "s2".into(),
+        text: "my secret prompt".into(),
+        attachments: vec![],
+        files: vec![],
+    };
     for text in [format!("{send:?}"), format!("{steer:?}")] {
         assert!(!text.contains("secret"), "{text}");
         assert!(text.contains("text_bytes: 16"), "{text}");

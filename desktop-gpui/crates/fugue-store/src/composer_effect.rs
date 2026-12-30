@@ -63,6 +63,9 @@ pub(crate) struct Inflight {
     /// A first send repeated for a session whose input already holds other things: `text` goes back to it only if the
     /// send fails.
     pub(crate) held_back: bool,
+    /// Whether its host took files by their path, as it was when the write left: the answer may come when another
+    /// target is shown, and a repeat must compose the same text.
+    pub(crate) references: bool,
 }
 
 /// The call a transient failure may repeat under the same command id.

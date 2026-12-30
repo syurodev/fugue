@@ -8,6 +8,16 @@ use fugue_platform::errcode::{Code, Error};
 use crate::port::Capability;
 use crate::text::is_format;
 
+/// The length of `bytes` bytes in base64.
+pub fn base64_len(bytes: usize) -> usize {
+    bytes.div_ceil(3).saturating_mul(4)
+}
+
+/// The most bytes that take at most `room` in base64.
+pub fn bytes_in(room: usize) -> usize {
+    room / 4 * 3
+}
+
 /// The limit of one file.
 pub const MAX_ATTACHMENT_BYTES: usize = 20 << 20;
 /// The files of one turn.
@@ -27,6 +37,9 @@ pub struct Attachment {
     pub media_type: String,
     /// Shared, so that the host can hold on to an image after the adapter took its copy.
     pub data: Arc<Vec<u8>>,
+    /// Words of the host that go to the model right after the file, as a text block of their own;
+    /// empty for none. Never a file's words.
+    pub note: String,
 }
 
 impl fmt::Debug for Attachment {

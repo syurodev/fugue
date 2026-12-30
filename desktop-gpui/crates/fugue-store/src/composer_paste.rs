@@ -10,7 +10,7 @@ use gpui::Context;
 
 use crate::attach_model::{next_id, Tray};
 use crate::composer::ComposerStore;
-use crate::composer_model::ComposerState;
+use crate::composer_model::{ComposerState, Target};
 
 pub const LONG_PASTE_MIN_CHARS: usize = 2000;
 pub const LONG_PASTE_MIN_LINES: usize = 25;
@@ -68,8 +68,30 @@ impl ComposerState {
 
     /// The prompt for `typed` with the chips whose ids are in `ids`, from the draft `key`.
     pub(crate) fn composed(&self, key: &str, typed: &str, ids: &[u64]) -> String {
-        let pastes = self.files.get(key).map_or(&[][..], Tray::pastes);
-        compose(typed, pastes.iter().filter(|p| ids.contains(&p.id)))
+        self.composed_for(key, typed, ids, self.takes_references())
+    }
+
+    /// As `composed`, for a host that takes files by their path or not.
+    pub(crate) fn composed_for(&self, key: &str, typed: &str, ids: &[u64], references: bool) -> String {
+        let tray = self.files.get(key);
+        let pastes = tray.map_or(&[][..], Tray::pastes);
+        let text = compose(typed.trim_end(), pastes.iter().filter(|p| ids.contains(&p.id)));
+        // The paths come last, after the long pastes too.
+        let named = tray.filter(|_| !references).map_or_else(String::new, |t| t.lines(ids));
+        if named.is_empty() {
+            return text;
+        }
+        let gap = if text.is_empty() { "" } else { "\n" };
+        format!("{text}{gap}{named}")
+    }
+
+    /// Whether the host of the shown target takes files by their path. Without it they go as text.
+    pub(crate) fn takes_references(&self) -> bool {
+        match self.target() {
+            Target::None => false,
+            Target::Draft(_) => self.draft().is_some_and(|d| d.takes_file_references),
+            Target::Session(_) => self.host.as_ref().is_some_and(|h| h.takes_file_references),
+        }
     }
 
     pub(crate) fn add_paste(&mut self, text: &str) -> bool {

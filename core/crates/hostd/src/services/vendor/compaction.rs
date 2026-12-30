@@ -63,7 +63,7 @@ impl VendorSessions {
 
     /// `Send` marked as the panel's Compact: only the vendor's command, alone.
     pub(super) async fn compact_command(self: &Arc<Self>, command_id: &str, message: Message) -> Result<(), Failed> {
-        if message.text != format!("/{COMMAND}") || !message.attachments.is_empty() {
+        if message.text != format!("/{COMMAND}") || !message.attachments.is_empty() || !message.files.is_empty() {
             return Err(Failed::new(Code::InvalidArgument, "a compaction is the vendor's compact command alone"));
         }
         self.send_as(command_id, message, true).await

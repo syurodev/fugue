@@ -221,3 +221,15 @@ async fn what_streams_is_not_of_the_turn_a_late_decision_stands_in() {
     assert_eq!(live.iter().map(|item| item.turn_id.as_str()).collect::<Vec<_>>(), ["u"]);
     host.stop().await;
 }
+
+#[test]
+fn a_protected_value_in_a_sent_path_is_masked() {
+    let stored =
+        format!(r#"{{"Text":"","Attachments":["a"],"Files":[{{"Name":"a","Type":"","Size":0,"Pieces":null,"Path":"/w/{VALUE}/a"}}]}}"#);
+    let mut content = content::decode(Kind::UserMessage, stored.as_bytes()).unwrap().unwrap();
+    let redactor = Changing::default();
+    redactor.change();
+    content::redact(&mut content, &redactor);
+    let fugue_transcript::Content::UserMessage(message) = content else { panic!("a user message") };
+    assert!(!message.files[0].path.contains(VALUE) && message.files[0].path.ends_with("/a"));
+}

@@ -246,5 +246,5 @@ fn a_canceled_write_that_carries_no_message_speaks_of_none() {
 }
 
 fn inflight(op: Op) -> Inflight {
-    Inflight { op, text: String::new(), files: Vec::new(), call: None, resends: 0, held_back: false }
+    Inflight { op, text: String::new(), files: Vec::new(), call: None, resends: 0, held_back: false, references: false }
 }

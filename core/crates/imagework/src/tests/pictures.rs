@@ -202,3 +202,14 @@ fn memory_of_the_real_case() {
     let (region, _) = decoded.region(0, 0, 1800, 2576, KEEP, ROOM).unwrap();
     println!("region {} bytes: {}", region.data.len(), peak());
 }
+
+#[test]
+fn a_picture_nobody_waits_for_is_given_up_between_the_steps() {
+    let mut decoded = decode(&png(3000, 4000)).unwrap();
+    for steps in 0..3 {
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        decoded.stop_when(move || asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= steps);
+        // Too few bytes for a PNG: resize, PNG and JPEG are each a step.
+        assert_eq!(decoded.overview(KEEP, 100), Err(Fault::Stopped), "after {steps} steps");
+    }
+}

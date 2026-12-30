@@ -8,10 +8,10 @@ use std::sync::Arc;
 use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::vendors::v1 as pb;
 use fugue_rpc::{CallContext, RpcError, RpcResult, RpcRouter};
-use fugue_vendor_contract::{Attachment, MAX_ATTACHMENT_TOTAL_BYTES};
+use fugue_vendor_contract::MAX_ATTACHMENT_TOTAL_BYTES;
 
 use super::failure::Failed;
-use super::ops::{Message, Target};
+use super::ops::Target;
 use super::start::Profile;
 use super::view::View;
 use super::{composer, rpc_controls, rpc_listing, tree, VendorSessions};
@@ -116,12 +116,7 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, service: &Arc<VendorSe
         }
     );
     let router = unary!(core, service, router, "Send", pb::SendRequest, |s, req| "send", logged("session_id", &req.session_id), {
-        let attachments = req.attachments.into_iter();
-        let message = Message {
-            session_id: req.session_id,
-            text: req.text,
-            attachments: attachments.map(|a| Attachment { name: a.name, media_type: a.media_type, data: a.data.into() }).collect(),
-        };
+        let message = rpc_controls::message(req.session_id, req.text, req.attachments, req.files);
         match req.compaction {
             true => s.compact_command(&req.command_id, message).await?,
             false => s.send_command(&req.command_id, message).await?,

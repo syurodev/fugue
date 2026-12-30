@@ -171,16 +171,37 @@ struct UserMessage<'a> {
     message: Payload<'a>,
 }
 
-/// The user line of a send or a steer: the text, then each image and PDF in base64.
+/// The user line of a send or a steer: the text, then each image and PDF in base64, each with
+/// its note after it.
 pub fn user_message(uuid: &str, text: &str, attachments: &[Attachment]) -> Result<Vec<u8>, Error> {
     let mut content = Vec::with_capacity(1 + attachments.len());
     if !text.is_empty() {
         content.push(Block { kind: "text", text, source: None });
     }
-    content.extend(attachments.iter().map(|a| {
+    for a in attachments {
         let kind = if a.kind() == AttachmentKind::Pdf { "document" } else { "image" };
         let data = base64::engine::general_purpose::STANDARD.encode(a.data.as_slice());
-        Block { kind, text: "", source: Some(Source { kind: "base64", media_type: &a.media_type, data }) }
-    }));
+        content.push(Block { kind, text: "", source: Some(Source { kind: "base64", media_type: &a.media_type, data }) });
+        if !a.note.is_empty() {
+            content.push(Block { kind: "text", text: &a.note, source: None });
+        }
+    }
     encode(&UserMessage { kind: "user", uuid, message: Payload { role: "user", content } })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_note_is_a_text_block_right_after_its_file() {
+        let file =
+            |note: &str| Attachment { name: "a.png".into(), media_type: "image/png".into(), data: vec![0, 1, 2].into(), note: note.into() };
+        let line = user_message("u", "look", &[file("the first"), file("")]).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&line).unwrap();
+        let blocks = value["message"]["content"].as_array().unwrap();
+        let kinds: Vec<_> = blocks.iter().map(|block| block["type"].as_str().unwrap()).collect();
+        assert_eq!(kinds, ["text", "image", "text", "image"]);
+        assert_eq!(blocks[2]["text"], "the first");
+    }
 }

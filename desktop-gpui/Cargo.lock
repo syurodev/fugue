@@ -2576,8 +2576,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_linux"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "661f1ddbc3dd778f083f4bdffc931dfc13ad02c6d4c1b6b434c4b85dbcf12f51"
+source = "git+https://github.com/syurodev/gpui?rev=c5ecf37701f4c2457c9c493d1fa0f1cf8ef7a367#c5ecf37701f4c2457c9c493d1fa0f1cf8ef7a367"
 dependencies = [
  "accesskit",
  "accesskit_unix",

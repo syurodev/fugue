@@ -11,3 +11,6 @@ expect_used = "deny"
 todo = "deny"
 unimplemented = "deny"
 dbg_macro = "deny"
+
+[patch.crates-io]
+used = { git = "https://example.com/fork", rev = "0123456789abcdef0123456789abcdef01234567" }

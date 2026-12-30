@@ -1,0 +1,26 @@
+version = 4
+
+[[package]]
+name = "stale"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+
+[[package]]
+name = "copied"
+version = "0.1.0"
+source = "git+https://example.com/fork?rev=0123456789abcdef0123456789abcdef01234567#0123456789abcdef0123456789abcdef01234567"
+
+[[package]]
+name = "copied"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+
+[[package]]
+name = "branch"
+version = "0.1.0"
+source = "git+https://example.com/fork?branch=main#0123456789abcdef0123456789abcdef01234567"
+
+[[patch.unused]]
+name = "stale"
+version = "0.1.0"
+source = "git+https://example.com/fork?rev=0123456789abcdef0123456789abcdef01234567#0123456789abcdef0123456789abcdef01234567"

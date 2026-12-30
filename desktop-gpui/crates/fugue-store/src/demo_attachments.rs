@@ -15,7 +15,7 @@ const IMAGE_MS: u64 = 400;
 
 /// The items with files: their id and each file's name, kind, size as the host words it and, for a picture, its size in
 /// pixels and hue.
-const SENT: [(&str, &str, &[File]); 3] = [
+const SENT: [(&str, &str, &[File]); 4] = [
     ("one", "The end of the list jumps here. Can you see why?", &[image("scroll-jump.png", "212 KB", (1280, 720), 0)]),
     (
         "three",
@@ -30,8 +30,23 @@ const SENT: [(&str, &str, &[File]); 3] = [
         "file",
         "",
         &[
-            File { name: "quarterly-rendering-budget-review-final.pdf", kind: "pdf", size_label: "1.4 MB", picture: None },
-            File { name: "trace.log", kind: "text", size_label: "18 KB", picture: None },
+            File { name: "quarterly-rendering-budget-review-final.pdf", kind: "pdf", size_label: "1.4 MB", picture: None, path: "" },
+            File { name: "trace.log", kind: "text", size_label: "18 KB", picture: None, path: "" },
+        ],
+    ),
+    (
+        "paths",
+        "Compare these with the portal notes.",
+        &[
+            named("/srv/docs/CoreBS developer portal.md", "CoreBS developer portal.md", "file", "4 KB"),
+            image("portal-home.png", "88 KB", (900, 600), 1),
+            named("/srv/docs/portal-assets", "portal-assets", "folder", "Folder"),
+            named(
+                "/srv/docs/quarterly-developer-portal-migration-checklist-final.yaml",
+                "quarterly-developer-portal-migration-checklist-final.yaml",
+                "file",
+                "12 KB",
+            ),
         ],
     ),
 ];
@@ -41,10 +56,16 @@ struct File {
     kind: &'static str,
     size_label: &'static str,
     picture: Option<((u32, u32), u8)>,
+    /// Set for a file or folder sent by its path.
+    path: &'static str,
+}
+
+const fn named(path: &'static str, name: &'static str, kind: &'static str, size_label: &'static str) -> File {
+    File { name, kind, size_label, picture: None, path }
 }
 
 const fn image(name: &'static str, size_label: &'static str, side: (u32, u32), hue: u8) -> File {
-    File { name, kind: "image", size_label, picture: Some((side, hue)) }
+    File { name, kind: "image", size_label, picture: Some((side, hue)), path: "" }
 }
 
 fn spec(files: &[File]) -> TranscriptRowSpec {
@@ -54,6 +75,7 @@ fn spec(files: &[File]) -> TranscriptRowSpec {
         kind: file.kind.into(),
         size_label: file.size_label.into(),
         readable: file.picture.is_some(),
+        path: file.path.into(),
     });
     TranscriptRowSpec { verb: "message".into(), attachments: files.collect(), ..Default::default() }
 }

@@ -14,7 +14,7 @@ use crate::attach_model::{Attached, Offered, ReadJob, Tray, TOO_MANY};
 use crate::attach_read::{read, Picked};
 use crate::composer::ComposerStore;
 use crate::composer_model::{ComposerState, Effect, Target};
-use crate::dropped_paths::{look, Looked, Named};
+use crate::dropped_paths::{look, Looked};
 
 const DIALOG_FAILED: &str = "The file dialog could not be opened.";
 pub(crate) const NOT_LOOKED: &str = "The files could not be looked at, so they were not added. Check that their drive answers.";
@@ -33,9 +33,7 @@ impl Global for Looking {}
 /// What a gesture leaves for the view that made it.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Added {
-    /// The paths for the prompt.
-    pub named: Option<Named>,
-    /// Images and PDFs whose draft has no tray to take them any more.
+    /// Files and folders whose draft has no tray to take them any more.
     pub lost: usize,
 }
 
@@ -81,13 +79,10 @@ impl ComposerState {
         tray.checked(ticket, result.map_err(drop))
     }
 
-    /// A gesture's files are open, with the first path it left out. False when the tray `prepare` made is gone: its
+    /// A gesture's files are open. False when the tray `prepare` made is gone: its
     /// session closed, or it moved on.
-    pub(crate) fn offer(&mut self, key: &str, files: Vec<Result<Offered, String>>, over: bool, refused: Option<String>) -> bool {
+    pub(crate) fn offer(&mut self, key: &str, files: Vec<Result<Offered, String>>, over: bool) -> bool {
         let Some(tray) = self.files.get_mut(key).filter(|t| t.pending()) else { return false };
-        if let Some(why) = refused {
-            tray.say(why);
-        }
         tray.offered(files);
         if over {
             tray.say(TOO_MANY.to_owned());
@@ -120,8 +115,7 @@ impl ComposerState {
 }
 
 impl ComposerStore {
-    /// Files the user added to the draft `key`: images and PDFs become its files, and the paths of the rest are
-    /// returned for its prompt. Nothing can be sent while they are looked at, for `LOOK_DEADLINE` at most.
+    /// Files the user added to the draft `key`: images and PDFs are attached, the rest goes by its path. Nothing can be sent while they are looked at, for `LOOK_DEADLINE` at most.
     pub fn add_files_to(&mut self, key: String, picked: Vec<Picked>, cx: &mut Context<Self>) -> Task<Added> {
         if picked.is_empty() {
             return Task::ready(Added::default());
@@ -161,10 +155,10 @@ impl ComposerStore {
                 // Not cancelled: a blocked call cannot be, and the look keeps its slot until it returns.
                 looking.detach();
             }
-            let Looked { files, over, named, refused } = looked.unwrap_or_default();
+            let Looked { files, over } = looked.unwrap_or_default();
             let chips = files.len();
             let kept = this.update(cx, |store, cx| {
-                let kept = store.state.offer(&key, files, over, refused);
+                let kept = store.state.offer(&key, files, over);
                 if given_up && kept {
                     store.state.tray_mut(&key).warn(NOT_LOOKED);
                 }
@@ -173,7 +167,7 @@ impl ComposerStore {
                 cx.notify();
                 kept
             });
-            Added { named, lost: if kept.unwrap_or(false) { 0 } else { chips } }
+            Added { lost: if kept.unwrap_or(false) { 0 } else { chips } }
         })
     }
 

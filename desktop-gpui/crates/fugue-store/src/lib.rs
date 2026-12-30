@@ -213,7 +213,6 @@ pub use diagram_model::{DiagramKey, Drawing};
 pub use diagrams::{
     diagrams, install_diagrams, DiagramLook, DiagramPicture, DiagramRoom, Diagrams, DrawDiagram, DrawError, DrawnDiagram, INLINE_LEAST,
 };
-pub use dropped_paths::{spaced_paths, Named};
 pub use elapsed_ticker::ElapsedTicker;
 pub use env::{
     env_flag, env_switch, full_load, perf_enabled, LOAD_DIFF_LINES, LOAD_DIFF_SESSION, LOAD_QUIET_HISTORY, LOAD_STREAMING_SESSION,

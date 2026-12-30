@@ -406,6 +406,10 @@
    "public": true
   },
   {
+   "code": "vendor.attachment_too_large",
+   "public": true
+  },
+  {
    "code": "vendor.session_not_found",
    "public": true
   },

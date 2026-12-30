@@ -8,6 +8,7 @@ mod item;
 mod kinds;
 mod labels;
 mod message;
+mod own;
 mod phase;
 mod project;
 mod report;
@@ -34,6 +35,7 @@ pub(crate) use item::{first, first_non_empty, one_line};
 pub(crate) use labels::{
     LABEL_THINKING, TEXT_RUNNING, VERB_CREATED, VERB_EDITED, VERB_FETCHED, VERB_LISTED, VERB_RAN, VERB_SEARCHED, VERB_SUBAGENT,
 };
+pub(crate) use own::own_tool;
 pub(crate) use phase::{plural, subagent_status_line};
 pub(crate) use project::{ROW_ASSISTANT, ROW_EMPTY, ROW_LIVE, ROW_MODEL, ROW_PROMPT, ROW_REPORT};
 pub(crate) use resume::MAX_HEADLINE;

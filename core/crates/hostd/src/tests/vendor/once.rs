@@ -23,7 +23,7 @@ async fn claiming(host: &Host, session: &str) -> (std::sync::mpsc::Sender<()>, t
     host.snapshots.gate.hold();
     let (service, id) = (Arc::clone(&host.service), session.to_owned());
     let sending = tokio::spawn(async move {
-        let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new() };
+        let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new(), files: Vec::new() };
         service.send_command("send-1", message).await
     });
     host.snapshots.gate.entered.notified().await;
@@ -104,8 +104,9 @@ async fn a_command_id_covers_the_attachments_and_the_permission_mode() {
     let host = Host::start().await;
     let session = host.session().await;
     let send = |text: &'static str| {
-        let file = Attachment { name: "a.txt".to_owned(), media_type: "text/plain".to_owned(), data: Arc::new(text.into()) };
-        let message = ops::Message { session_id: session.clone(), text: "read it".to_owned(), attachments: vec![file] };
+        let file =
+            Attachment { name: "a.txt".to_owned(), media_type: "text/plain".to_owned(), data: Arc::new(text.into()), note: String::new() };
+        let message = ops::Message { session_id: session.clone(), text: "read it".to_owned(), attachments: vec![file], files: Vec::new() };
         host.service.send_command("send-1", message)
     };
     send("one").await.unwrap();
