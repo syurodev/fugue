@@ -1976,7 +1976,10 @@ Part 2a (`TestConnection` for PostgreSQL, direct and SSH-tunnelled):
   authentication, simple queries (`SELECT 1`, `SHOW server_version`), `ErrorResponse`, and `Terminate`.
 - Cleartext, GSS, SSPI, Kerberos, SCM and unknown auth requests are refused without sending password bytes.
   With a password, `AuthenticationOk` without an exchange is refused; without a password, only
-  `AuthenticationOk` is accepted. SCRAM's server signature is verified before success.
+  `AuthenticationOk` is accepted. SCRAM's server signature is verified before success. `ReadyForQuery` is
+  accepted only after `AuthenticationOk`, with or without a password.
+- `postgres-protocol` refuses SCRAM iteration counts above 100,000 (the Go host's pgx has no cap) and
+  keeps an internal copy of the password that is not zeroized.
 - Every backend message length is bounded to 1 MiB before body allocation.
 - `SSLRequest` never falls back to plaintext when SSL is not disabled; any bytes buffered after the
   server's `S` before the TLS handshake end the connection immediately with `database.tls_failed`.

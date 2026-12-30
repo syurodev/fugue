@@ -12,7 +12,7 @@ use postgres_protocol::authentication::sasl::{ChannelBinding, ScramSha256};
 use postgres_protocol::message::backend::Message;
 use postgres_protocol::message::frontend;
 use rustls::ClientConfig;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream;
 use tokio_rustls::TlsConnector;
@@ -106,6 +106,7 @@ pub(crate) async fn startup_and_auth(stream: &mut PgStream, c: &Connection, pass
     stream.write_buf(&buf, TestStep::Auth).await?;
 
     let mut authed = false;
+    let mut saw_auth_ok = false;
     loop {
         let (msg, raw) = stream.read_msg(&mut buf, TestStep::Auth).await?;
         match msg {
@@ -113,6 +114,7 @@ pub(crate) async fn startup_and_auth(stream: &mut PgStream, c: &Connection, pass
                 if c.auth == Auth::UserPassword && !authed {
                     return Err(PgErr::new(TestStep::Auth, Code::DatabaseAuthFailed));
                 }
+                saw_auth_ok = true;
             }
             Message::AuthenticationMd5Password(body) => {
                 if c.auth == Auth::None || authed {
@@ -133,7 +135,7 @@ pub(crate) async fn startup_and_auth(stream: &mut PgStream, c: &Connection, pass
                 authed = true;
             }
             Message::ReadyForQuery(_) => {
-                if c.auth == Auth::UserPassword && !authed {
+                if !saw_auth_ok || (c.auth == Auth::UserPassword && !authed) {
                     return Err(PgErr::new(TestStep::Auth, Code::DatabaseAuthFailed));
                 }
                 return Ok(());
@@ -245,6 +247,3 @@ async fn simple_query_first_col(stream: &mut PgStream, sql: &str, password: &[u8
     }
     Ok(first_value)
 }
-
-#[allow(dead_code)]
-fn _assert_stream_bounds<S: AsyncRead + AsyncWrite + Unpin>() {}

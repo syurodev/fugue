@@ -27,6 +27,7 @@ pub(crate) enum SslBehavior {
 #[derive(Clone)]
 pub(crate) enum AuthBehavior {
     AuthOkOnly,
+    ReadyWithoutAuthOk,
     Cleartext,
     Gss,
     Sspi,
@@ -219,6 +220,9 @@ async fn run_session<S: AsyncRead + AsyncWrite + Unpin>(
     match &cfg.auth {
         AuthBehavior::AuthOkOnly => {
             write_frame(s, b'R', &0i32.to_be_bytes()).await?;
+        }
+        AuthBehavior::ReadyWithoutAuthOk => {
+            // Send ReadyForQuery directly without AuthenticationOk.
         }
         AuthBehavior::Cleartext => {
             write_frame(s, b'R', &3i32.to_be_bytes()).await?;

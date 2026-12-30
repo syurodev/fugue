@@ -259,3 +259,30 @@ async fn rule7_startup_parameters_are_fixed_and_ignore_env() {
         ]
     );
 }
+
+#[tokio::test]
+async fn ready_for_query_without_auth_ok_is_refused() {
+    let f = Fixture::new().await;
+    let srv = FakePg::start(FakePgConfig { auth: AuthBehavior::ReadyWithoutAuthOk, ..Default::default() }).await;
+
+    let res_none = run_test(&f, test_draft(srv.addr.port(), SslMode::Disable, Auth::None), "").await.unwrap();
+    assert!(!res_none.ok);
+    assert_eq!(res_none.failed.as_ref().unwrap().step, TestStep::Auth);
+    assert_eq!(res_none.failed.as_ref().unwrap().error_code, Some(Code::DatabaseAuthFailed));
+
+    let res_pw = run_test(&f, test_draft(srv.addr.port(), SslMode::Disable, Auth::UserPassword), CANARY).await.unwrap();
+    assert!(!res_pw.ok);
+    assert_eq!(res_pw.failed.as_ref().unwrap().step, TestStep::Auth);
+    assert_eq!(res_pw.failed.as_ref().unwrap().error_code, Some(Code::DatabaseAuthFailed));
+}
+
+#[tokio::test(start_paused = true)]
+async fn auth_timeout_reports_auth_step() {
+    let f = Fixture::new().await;
+    let srv = FakePg::start(FakePgConfig { hang_before_auth: true, ..Default::default() }).await;
+    let res = run_test(&f, test_draft(srv.addr.port(), SslMode::Disable, Auth::None), "").await.unwrap();
+    assert!(!res.ok);
+    let failed = res.failed.as_ref().unwrap();
+    assert_eq!(failed.step, TestStep::Auth);
+    assert_eq!(failed.error_code, Some(Code::DatabaseTimeout));
+}

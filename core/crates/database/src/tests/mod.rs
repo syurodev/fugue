@@ -22,6 +22,7 @@ use crate::{
 };
 
 mod certs;
+mod certs_verify;
 mod epoch;
 mod fake_pg;
 mod fake_pg_scram;

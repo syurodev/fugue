@@ -74,12 +74,12 @@ pub(crate) fn open(
     logger: &Arc<HostLogger>,
     mask: Arc<dyn Masker>,
     ssh: Arc<crate::services::ssh::SshConfigs>,
+    home: PathBuf,
 ) -> Arc<Database> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
     let secrets = SecretStore::new(Arc::clone(store), vault.clone(), Arc::clone(&clock), ids.clone());
     let host = Arc::new(Side { mask: Arc::clone(&mask), logger: Arc::clone(logger) });
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     let database = Database::new(Parts {
         store: Arc::clone(store),
         vault: vault.clone(),
@@ -298,7 +298,7 @@ mod tests {
         let hub = crate::events::EventHub::new("test-incarnation".to_owned());
         let ssh =
             crate::services::ssh::open(crate::services::ssh::Ports::host(&store, &vault, &hub, &logger, Arc::clone(&mask), &[])).unwrap();
-        let database = open(&store, &vault, &logger, Arc::clone(&mask), ssh);
+        let database = open(&store, &vault, &logger, Arc::clone(&mask), ssh, dir.clone());
         database.parse_url("postgres://app:zq7-held-value-4471@db.example/shop").await.unwrap();
         // As many other values as there are places.
         for i in 0..256 {

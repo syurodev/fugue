@@ -96,6 +96,7 @@ fn prepare_test(input: &TestInput) -> Result<Connection, Error> {
     }
     let c = normalize(&draft)?;
     if c.engine == Engine::MySql {
+        // TODO(FUG-672): implement MySQL/MariaDB connection testing (part 2b).
         return Err(Error::new(Code::Unavailable, "mysql connection test is not implemented yet"));
     }
     Ok(c)
@@ -285,7 +286,7 @@ impl Database {
                 return fail_with(StepEvent::failed(TestStep::Database, code), server_message, emit);
             }
             Ok(Err(err)) => return fail_with(StepEvent::failed(err.step, err.code), err.server_message, emit),
-            Err(_) => return fail_with(StepEvent::failed(TestStep::Tcp, Code::DatabaseTimeout), String::new(), emit),
+            Err(_) => return fail_with(StepEvent::failed(TestStep::Auth, Code::DatabaseTimeout), String::new(), emit),
         }
 
         // Query step (`SELECT 1` + `SHOW server_version`).
