@@ -52,3 +52,18 @@ fn a_link_that_names_a_file_opens_it_and_a_written_private_scheme_does_not() {
     assert!(target(&spec, "fugue-file:0").is_none(), "the message wrote that link itself");
     assert!(target(&spec, "other.md").is_none() && target(&TranscriptRowSpec::default(), "docs/a.md").is_none());
 }
+
+#[test]
+fn a_span_in_a_code_block_of_any_shape_is_left_alone() {
+    for source in ["- item\n\n    ```\n    cat `a.rs`\n    ```\n", "Text.\n\n    cat `a.rs`\n", "> ```\n> cat `a.rs`\n> ```\n"] {
+        assert_eq!(linked(source, &spec(vec![code(source, "a.rs", 0)], &[])), None, "{source}");
+    }
+}
+
+#[test]
+fn a_bang_stays_a_bang_and_a_link_over_two_lines_holds_no_other() {
+    let source = "careful!`a.rs`";
+    assert_eq!(linked(source, &spec(vec![code(source, "a.rs", 0)], &[])).unwrap(), "careful\\![`a.rs`](fugue-file:0)");
+    let source = "[see the\n`a.rs` file](https://a.test)";
+    assert_eq!(linked(source, &spec(vec![code(source, "a.rs", 0)], &["https://a.test"])), None);
+}

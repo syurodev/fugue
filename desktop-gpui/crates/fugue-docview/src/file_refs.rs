@@ -5,11 +5,15 @@
 //! scheme that holds only its number in the host's list. A link written with that scheme in the message itself is one
 //! the host listed as a link, and is refused.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use gpui::App;
+use markdown::mdast::Node;
 
 use fugue_store::{TranscriptRowSpec, TranscriptTextAnnotations};
+
+use crate::nesting::{self, Tree};
 
 const SCHEME: &str = "fugue-file:";
 
@@ -67,20 +71,32 @@ fn span(source: &str, start: usize, end: usize) -> Option<(usize, usize)> {
     (ticks > 0 && ticks == closing).then(|| (open.len(), source.len() - after.len() + ticks))
 }
 
-/// True when `at` stands in the words of a link or an image, which cannot hold another link.
-fn in_link(source: &str, at: usize) -> bool {
-    let line = source.get(..at).and_then(|before| before.rsplit('\n').next()).unwrap_or_default();
-    let open = line.chars().fold(0_i32, |open, c| match c {
-        '[' => open + 1,
-        ']' => (open - 1).max(0),
-        _ => open,
-    });
-    open > 0
+/// Where each code span of `source` starts, by the view's own parser: one in a code block is none, and one in the words
+/// of a link or an image cannot hold another link.
+fn open_spans(source: &str) -> HashSet<usize> {
+    let mut found = HashSet::new();
+    let Tree::Read(root) = nesting::read(source) else { return found };
+    let mut stack = vec![&root];
+    while let Some(node) = stack.pop() {
+        if matches!(node, Node::Link(_) | Node::LinkReference(_) | Node::Image(_) | Node::ImageReference(_)) {
+            continue;
+        }
+        if let (Node::InlineCode(_), Some(at)) = (node, node.position()) {
+            found.insert(at.start.offset);
+        }
+        stack.extend(node.children().into_iter().flatten());
+    }
+    nesting::dismantle(root);
+    found
 }
 
 /// `source` with every code span the host listed as a file made a link; `None` when there is none.
 pub fn linked(source: &str, spec: &TranscriptRowSpec) -> Option<String> {
     let notes = notes(spec)?;
+    if !notes.file_refs.iter().any(|file| file.kind == "code") {
+        return None;
+    }
+    let open_spans = open_spans(source);
     let mut out = String::new();
     let mut done = 0;
     // The host lists them in order of their start.
@@ -90,10 +106,18 @@ pub fn linked(source: &str, spec: &TranscriptRowSpec) -> Option<String> {
         if source.get(start..end) != Some(file.text.as_str()) {
             continue;
         }
-        let Some((open, close)) = span(source, start, end).filter(|(open, _)| *open >= done && !in_link(source, *open)) else {
+        let Some((open, close)) = span(source, start, end).filter(|(open, _)| *open >= done && open_spans.contains(open)) else {
             continue;
         };
-        out.push_str(source.get(done..open)?);
+        let before = source.get(done..open)?;
+        // A `!` before a link would make it an image, which is not drawn.
+        match before.strip_suffix('!').filter(|head| !head.ends_with('\\')) {
+            Some(head) => {
+                out.push_str(head);
+                out.push_str("\\!");
+            }
+            None => out.push_str(before),
+        }
         out.push('[');
         out.push_str(source.get(open..close)?);
         out.push_str(&format!("]({SCHEME}{number})"));

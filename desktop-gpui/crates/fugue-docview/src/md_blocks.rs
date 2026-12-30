@@ -58,16 +58,15 @@ use crate::file_refs::{self, OpenFile};
 /// The text of a message with its listed files made links, kept while the text and the verdicts are the same.
 #[derive(Default)]
 struct Linked {
-    of: Option<(SharedString, usize)>,
+    of: Option<(SharedString, Arc<TranscriptRowSpec>)>,
     text: SharedString,
 }
 
 impl Linked {
     fn refresh(&mut self, source: &SharedString, spec: &Arc<TranscriptRowSpec>) {
-        let of = (source.clone(), Arc::as_ptr(spec) as usize);
-        if self.of.as_ref() != Some(&of) {
+        if !self.of.as_ref().is_some_and(|(held, of)| held == source && Arc::ptr_eq(of, spec)) {
             self.text = file_refs::linked(source, spec).map_or_else(|| source.clone(), SharedString::from);
-            self.of = Some(of);
+            self.of = Some((source.clone(), spec.clone()));
         }
     }
 }
