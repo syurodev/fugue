@@ -8,6 +8,7 @@ use fugue_vendor_contract::{sanitize_attachment_name, Attachment, AttachmentKind
 
 use super::actor::Actor;
 use crate::config::LogLevel;
+use crate::services::images;
 
 /// Images are kept while the session's stored payloads stay within this: half of the session's limit, so that
 /// pictures do not take the room of what is said after them.
@@ -33,6 +34,8 @@ struct SentFile {
     size: usize,
     /// The bytes of a file that is a readable image; nothing else is kept.
     image: Option<Arc<Vec<u8>>>,
+    /// Empty for a file that is no image.
+    image_id: String,
 }
 
 /// A message as the person gave it.
@@ -60,14 +63,23 @@ impl Sent {
     pub(super) fn new(text: String, attachments: Vec<Attachment>) -> Self {
         let file = |file: Attachment| {
             let readable = file.kind() == AttachmentKind::Image && drawable(&file.data);
-            SentFile {
-                name: sanitize_attachment_name(&file.name),
-                media_type: kept_type(&file.media_type),
-                size: file.data.len(),
-                image: readable.then_some(file.data),
-            }
+            let size = file.data.len();
+            // Also of an image that is not kept, so that a look at it can say so.
+            let image_id = match file.kind() {
+                AttachmentKind::Image => images::image_id(&file.data),
+                _ => String::new(),
+            };
+            let media_type = kept_type(&file.media_type);
+            let name = sanitize_attachment_name(&file.name);
+            let image = readable.then_some(file.data);
+            SentFile { image_id, name, media_type, size, image }
         };
         Self { text, files: attachments.into_iter().map(file).collect() }
+    }
+
+    /// Each readable image with its id, as the transcript will name it.
+    pub(super) fn originals(&self) -> impl Iterator<Item = (&str, &Arc<Vec<u8>>)> {
+        self.files.iter().filter_map(|file| file.image.as_ref().map(|data| (file.image_id.as_str(), data)))
     }
 }
 
@@ -90,6 +102,7 @@ impl Actor {
             .into_iter()
             .map(|file| MessageFile {
                 pieces: file.image.and_then(|_| pieces.next()).unwrap_or_default(),
+                image_id: file.image_id,
                 name: file.name,
                 media_type: file.media_type.to_owned(),
                 size: i64::try_from(file.size).unwrap_or(i64::MAX),

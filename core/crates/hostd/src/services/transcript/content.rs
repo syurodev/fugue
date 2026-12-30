@@ -137,6 +137,7 @@ pub(super) fn decode(kind: Kind, data: &[u8]) -> Result<Option<Content>, Error> 
                     media_type: f.text("Type")?,
                     size: f.number("Size")?.unwrap_or(0),
                     pieces: f.texts("Pieces")?,
+                    image_id: f.text("ImageId")?,
                 })
             };
             let files = f.list("Files")?.into_iter().map(file).collect::<Result<_, _>>()?;

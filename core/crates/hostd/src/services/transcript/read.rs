@@ -125,7 +125,10 @@ impl Transcripts {
                         content::redact(&mut content, self.mask.as_ref());
                         // The ids of the payloads that hold an attachment are the host's own.
                         if let Content::UserMessage(message) = &mut content {
-                            message.files.iter_mut().for_each(|file| file.pieces.clear());
+                            message.files.iter_mut().for_each(|file| {
+                                file.pieces.clear();
+                                file.image_id.clear();
+                            });
                         }
                         (view, encode(&content).into_bytes())
                     });

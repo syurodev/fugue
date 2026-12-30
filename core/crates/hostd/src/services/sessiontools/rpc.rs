@@ -3,7 +3,7 @@
 //! Who may call: `Attach` a connection that has not said hello, from a process of the tree of the
 //! very session its token names; every other call an attached connection, while its token works.
 //! All of them need an unlocked vault. A token or a peer is refused in one set of words, which do
-//! not tell why. The tools are the four of workspace memory; `AcquireHeavySlot` hands out a slot of
+//! not tell why. The tools are the four of workspace memory and the one that looks at an attached image (`views`); `AcquireHeavySlot` hands out a slot of
 //! the host's (`heavy`). Calls that reach the database, and heavy commands, are limited per run
 //! (`run`).
 

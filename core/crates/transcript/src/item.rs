@@ -72,8 +72,9 @@ records! {
     /// more of each, in the same order.
     UserMessageContent { text: String, attachments: Vec<String>, files: Vec<MessageFile> }
     /// One file of a message. `pieces` are the sealed payloads that hold its bytes, in order; none when they
-    /// were not kept.
-    MessageFile { name: String, media_type: String, size: i64, pieces: Vec<String> }
+    /// were not kept. `image_id` names a readable image to the tool that looks at it; it is a digest of the
+    /// bytes and so lives in sealed content alone.
+    MessageFile { name: String, media_type: String, size: i64, pieces: Vec<String>, image_id: String }
     /// `task_id` links a subagent's child item to its subagent item, here and below.
     /// `cut_off`: the answer ended before it was finished, here and on a thought.
     AssistantMessageMetadata { model_id: String, task_id: String, cut_off: bool }

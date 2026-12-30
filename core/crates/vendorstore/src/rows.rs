@@ -99,6 +99,15 @@ pub(crate) const WAITING_MESSAGES: &str = concat!(
     "WHERE i.session_id=?1 AND i.sequence>?2 AND i.kind='user_message' AND json_extract(i.metadata,'$.status')='awaiting_vendor'",
     " ORDER BY i.sequence"
 );
+/// The messages of the person, the lead and Fugue, newest first: where the originals of the images
+/// of a session are named.
+const USER_MESSAGES: &str = concat!(
+    "SELECT ",
+    item_columns!(),
+    " FROM vendor_transcript_items i",
+    turn_join!(),
+    "WHERE i.session_id=?1 AND i.kind='user_message' ORDER BY i.sequence DESC LIMIT ?2"
+);
 /// The newest reply, reasoning or tool call of the conversation itself, or the newest end of one (a finished compaction
 /// or a reset): true when it is not an end. A subagent's work and the CLI's own answers (a model named in angle
 /// brackets) are nothing a compaction shortens.
@@ -191,6 +200,12 @@ impl VendorStore {
         let limit = page(limit, MAX_SUBAGENT_ITEMS)?;
         let (session, run) = (session_id.to_owned(), run_id.to_owned());
         self.run(move |conn, _| subagent_run(conn, &session, &run, before, limit)).await
+    }
+
+    /// The newest `limit` user messages, newest first.
+    pub async fn user_messages(&self, session_id: &str, limit: usize) -> Result<Vec<StoredItem>, Error> {
+        let (session, limit) = (session_id.to_owned(), page(limit, MAX_PAGE)? as i64);
+        self.run(move |conn, _| items(conn, USER_MESSAGES, params![session, limit])).await
     }
 
     /// The newest `limit` subagent items, oldest first, for a resume that must reopen them.

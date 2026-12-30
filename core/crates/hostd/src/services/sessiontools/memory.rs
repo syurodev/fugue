@@ -17,6 +17,7 @@ use super::confirm::{Approval, Arguments, Asked, Judged};
 use super::rpc::{denied, ended, refused, SessionTools};
 use super::run::held;
 use super::tokens::SessionBinding;
+use super::views;
 
 /// The most the arguments of a call may be, before they are read. A write of this size is shown in
 /// full on its card, whatever it holds.
@@ -58,7 +59,7 @@ impl Drop for Caller {
     }
 }
 
-fn arguments_of(sent: Vec<u8>) -> RpcResult<Arguments> {
+pub(super) fn arguments_of(sent: Vec<u8>) -> RpcResult<Arguments> {
     if sent.len() > ARGUMENTS_MAX_BYTES {
         return Err(denied(Code::InvalidArgument, "the tool arguments are too large"));
     }
@@ -75,7 +76,7 @@ fn arguments_of(sent: Vec<u8>) -> RpcResult<Arguments> {
 }
 
 impl SessionTools {
-    /// The four tools, by name, whatever the approval mode of the session.
+    /// The memory tools by name and the image tool, whatever the approval mode of the session.
     pub(crate) fn list_tools(&self, ctx: CallContext) -> RpcResult<pb::ListToolsResponse> {
         self.attached(ctx)?;
         let mut names = ToolName::ALL;
@@ -85,11 +86,18 @@ impl SessionTools {
             let input_schema = tool.input_schema.as_bytes().to_vec();
             pb::Tool { name: tool.name.to_owned(), description: tool.description, input_schema, ..Default::default() }
         });
-        Ok(pb::ListToolsResponse { tools: tools.collect(), ..Default::default() })
+        let mut tools: Vec<pb::Tool> = tools.collect();
+        if self.vendors.image_limits().is_some() {
+            tools.push(views::tool());
+        }
+        Ok(pb::ListToolsResponse { tools, ..Default::default() })
     }
 
     pub(crate) async fn call_tool(self: &Arc<Self>, ctx: CallContext, req: pb::CallToolRequest) -> RpcResult<pb::CallToolResponse> {
         let binding = self.tool_caller(ctx)?;
+        if req.name == views::VIEW_IMAGE {
+            return self.view_image(ctx, binding, req.arguments).await;
+        }
         let tool = ToolName::parse(&req.name).ok_or_else(not_available)?;
         let arguments = arguments_of(req.arguments)?;
         let plan = tool.plan(&arguments.text).map_err(|_| denied(Code::InvalidArgument, NOT_VALID))?;

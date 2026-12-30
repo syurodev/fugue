@@ -4,6 +4,8 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
+use base64::Engine;
+use fugue_proto::generated::fugue::sessiontools::v1::ToolImage;
 use fugue_rpc::CallError;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, InitializeRequestParams, InitializeResult,
@@ -74,11 +76,16 @@ fn refusal(message: impl Into<String>) -> CallToolResponse {
     CallToolResult::error(vec![ContentBlock::text(message.into())]).into()
 }
 
-/// The MCP hints of the host's memory tools, by name: the protocol of the host carries none.
+/// A picture of the host as MCP carries it, in base64.
+fn picture(image: ToolImage) -> ContentBlock {
+    ContentBlock::image(base64::engine::general_purpose::STANDARD.encode(image.data), image.mime_type)
+}
+
+/// The MCP hints of the host's tools, by name: the protocol of the host carries none.
 fn annotated(tool: Tool) -> Tool {
     let reads = ToolAnnotations::new().read_only(true);
     match tool.name.as_ref() {
-        "fugue_memory_overview" | "fugue_memory_search" | "fugue_memory_get" => tool.annotate(reads),
+        "fugue_memory_overview" | "fugue_memory_search" | "fugue_memory_get" | "fugue_view_image" => tool.annotate(reads),
         // An update replaces an entry and an invalidation retires one.
         "fugue_memory_write" => tool.annotate(ToolAnnotations::new().read_only(false).destructive(true)),
         _ => tool,
@@ -164,7 +171,8 @@ impl ServerHandler for Bridge {
         let call = self.session.call_tool(request.name.into_owned(), arguments);
         Ok(match self.until_cancelled(&context, call).await {
             Some(Ok(answer)) => {
-                let content = vec![ContentBlock::text(answer.text)];
+                let mut content = vec![ContentBlock::text(answer.text)];
+                content.extend(answer.images.into_iter().map(picture));
                 if answer.is_error {
                     CallToolResult::error(content).into()
                 } else {
@@ -188,11 +196,18 @@ mod tests {
             let annotations = annotated(Tool::new_with_raw(name, None, schema_of(b"{}"))).annotations;
             annotations.map(|a| (a.read_only_hint, a.destructive_hint))
         };
-        for name in ["fugue_memory_overview", "fugue_memory_search", "fugue_memory_get"] {
+        for name in ["fugue_memory_overview", "fugue_memory_search", "fugue_memory_get", "fugue_view_image"] {
             assert_eq!(hints(name), Some((Some(true), None)), "{name}");
         }
         assert_eq!(hints("fugue_memory_write"), Some((Some(false), Some(true))));
         assert_eq!(hints("fugue_other"), None);
+    }
+
+    #[test]
+    fn a_picture_goes_out_as_base64_with_its_type() {
+        let image = ToolImage { data: vec![0, 1, 2], mime_type: "image/png".to_owned(), ..Default::default() };
+        let block = serde_json::to_value(picture(image)).unwrap();
+        assert_eq!(block, serde_json::json!({"type":"image","data":"AAEC","mimeType":"image/png"}));
     }
 
     #[test]

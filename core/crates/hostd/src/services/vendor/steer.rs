@@ -127,6 +127,8 @@ impl Actor {
         if input.origin == InputOrigin::User {
             self.live.user_spoke();
         }
+        // As for a send: held until the turn ends.
+        self.host.transcripts.originals().put(&self.info.id, sent.originals());
         let session = Arc::clone(&self.live.session);
         let id = TurnRef { id: turn };
         let origin = deliver::origin_of(&input);

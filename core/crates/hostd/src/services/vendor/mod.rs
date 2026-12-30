@@ -79,7 +79,7 @@ use fugue_platform::errcode::Error;
 use fugue_platform::ids::{IdGenerator, OsRandom};
 use fugue_process::ProcessHost;
 use fugue_vault::{State as VaultState, Vault};
-use fugue_vendor_contract::{Accounts, Adapter, CloseReason, PeerOwner};
+use fugue_vendor_contract::{Accounts, Adapter, CloseReason, ImageLimits, PeerOwner};
 use fugue_vendorstore::Session as Record;
 
 pub(crate) use account::{AccountSettings, Configured, Homes};
@@ -331,6 +331,18 @@ impl VendorSessions {
     /// one still starting, refused or followed by another.
     pub(crate) fn runs(&self, binding: &SessionBinding) -> bool {
         self.live(&binding.session_id).is_some_and(|live| live.minted(binding))
+    }
+
+    /// What the adapter's models keep of an image.
+    pub(crate) fn image_limits(&self) -> Option<ImageLimits> {
+        self.adapter.capability().images
+    }
+
+    /// The turn `session` is in, also one the vendor began by itself; empty when there is none.
+    pub(crate) fn current_turn(&self, session: &str) -> String {
+        let Some(live) = self.live(session) else { return String::new() };
+        let gate = live.gate();
+        gate.turn.clone().or_else(|| gate.own.clone()).unwrap_or_default()
     }
 
     /// Why the session cannot be resumed; empty when it can.

@@ -48,6 +48,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::events::EventHub;
 use crate::log::HostLogger;
+use crate::services::images::Originals;
 
 pub(crate) use batch::{Prepared, Unstored};
 pub(crate) use mask::{Masker, Protected};
@@ -83,6 +84,8 @@ pub(crate) struct Transcripts {
     supervisor: Supervisor,
     stop: CancellationToken,
     observer: OnceLock<Weak<dyn Committed>>,
+    /// The images of running turns, until their rows name them.
+    originals: Originals,
     /// Run once after the bytes of an attachment are read and before they are answered: a test locks the vault there.
     #[cfg(test)]
     before_answer: Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -125,6 +128,7 @@ impl Transcripts {
             supervisor,
             stop,
             observer: OnceLock::new(),
+            originals: Originals::default(),
             #[cfg(test)]
             before_answer: Mutex::default(),
         });
@@ -243,6 +247,7 @@ impl Transcripts {
         self.locks.fetch_add(1, Ordering::Release);
         // Decrypted views never outlive the unlock that read them.
         self.views.clear();
+        self.originals.forget();
         for (session, live) in self.sessions().iter() {
             live.drop_content();
             self.hub.clear_ring(&topics::delta_topic(session));

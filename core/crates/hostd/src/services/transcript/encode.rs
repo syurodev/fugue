@@ -76,7 +76,7 @@ impl Object {
         }
         let file = |f: &MessageFile| {
             let o = Object::new().text("Name", &f.name).text("Type", &f.media_type).raw("Size", &f.size.to_string());
-            o.texts("Pieces", &f.pieces).end()
+            o.texts("Pieces", &f.pieces).optional("ImageId", &f.image_id).end()
         };
         let list = format!("[{}]", files.iter().map(file).collect::<Vec<_>>().join(","));
         self.raw("Files", &list)

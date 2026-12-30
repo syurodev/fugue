@@ -1,5 +1,5 @@
 //! Purpose: the session principal: the tokens a vendor session is started with, the bridge that
-//! carries one, the service that takes it back and the workspace memory tools it serves, a write
+//! carries one, the service that takes it back, the image tool and the workspace memory tools it serves, a write
 //! confirmed by a client where the session's approval mode asks (the port of `session_tokens.go`,
 //! `session_handler.go`, `session_tools.go` and `memory_tools.go`).
 //! Owner: Fugue core maintainers (FUG-657).
@@ -13,6 +13,7 @@ mod rpc;
 mod run;
 mod shown;
 mod tokens;
+mod views;
 
 pub(crate) use bridge::Bridge;
 #[cfg(test)]
@@ -22,5 +23,9 @@ pub(crate) use rpc::routes;
 pub(crate) use rpc::{Ports, SessionTools};
 pub(crate) use run::HEAVY;
 #[cfg(test)]
+pub(crate) use run::VIEWS;
+#[cfg(test)]
 pub(crate) use run::{RunLimits, RUNNING, WAITING};
 pub(crate) use tokens::{SessionBinding, SessionTokens, TokenGrant};
+#[cfg(test)]
+pub(crate) use views::VIEW_IMAGE;

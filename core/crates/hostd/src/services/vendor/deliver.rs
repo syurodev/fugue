@@ -105,9 +105,12 @@ impl Actor {
         // The baseline precedes the input, so the diff holds only what the turn changed.
         let baseline = self.baseline().await;
         let origin = origin_of(&input);
+        // Before the vendor has the message: it may ask for an image before the row is written.
+        self.host.transcripts.originals().put(&self.info.id, sent.originals());
         let turn = match self.hand_over(input, &claim).await {
             Ok(Ok(turn)) => turn,
             refused => {
+                self.host.transcripts.originals().clear(&self.info.id);
                 self.host.snapshots.discard(&self.info.id, baseline).await;
                 return refused.map(|turn| turn.map(drop));
             }

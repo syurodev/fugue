@@ -115,10 +115,13 @@ async fn a_start_hands_the_bridge_a_token_that_reaches_no_argv_log_journal_or_fi
     let spec = spec(&host);
     assert_eq!(token.reveal().len(), 64);
     assert_eq!((spec.bridge_binary.as_str(), spec.bridge_socket.as_str()), ("/fugue/fugue-mcp-bridge", "/fugue/host.sock"));
-    assert!(spec.bridge_pre_approved.is_empty(), "no tool is pre-approved");
+    assert_eq!(spec.bridge_pre_approved, ["fugue_view_image"], "one tool is pre-approved, no memory tool");
     let argv = fugue_claude::session_argv(Path::new("claude"), &spec).unwrap();
     let argv: Vec<_> = argv.iter().map(|arg| arg.to_string_lossy()).collect();
     let argv = argv.join(" ");
+    // By its exact name: the memory tools are asked for as before.
+    assert!(argv.contains("--allowedTools mcp__fugue__fugue_view_image --mcp-config"), "{argv}");
+    assert!(!argv.contains("fugue_memory"), "{argv}");
     assert!(argv.contains("${FUGUE_SESSION_TOKEN}") && !argv.contains(token.reveal()), "{}", argv.len());
 
     let served = Served::over(&host);

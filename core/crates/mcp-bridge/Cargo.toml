@@ -12,6 +12,7 @@ path = "src/main.rs"
 fugue-platform.workspace = true
 fugue-proto.workspace = true
 fugue-rpc.workspace = true
+base64.workspace = true
 rmcp.workspace = true
 # `raw_value` hands a call's arguments to the host as written; `preserve_order` keeps the author's order of
 # a tool schema. Both unify across `core/`: nothing else there reads a JSON map.

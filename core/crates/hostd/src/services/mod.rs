@@ -20,6 +20,7 @@ mod dedup;
 mod gojson;
 pub(crate) mod heavy;
 pub(crate) mod host;
+pub(crate) mod images;
 pub(crate) mod interaction;
 pub(crate) mod memory;
 pub(crate) mod secrets;

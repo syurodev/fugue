@@ -50,6 +50,7 @@ mod session_memory;
 mod session_memory_refused;
 mod session_reads;
 mod session_tools;
+mod session_views;
 mod snapshots;
 mod spaces;
 mod steer;
