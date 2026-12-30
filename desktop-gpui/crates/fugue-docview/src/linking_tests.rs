@@ -21,18 +21,18 @@ fn held(job: Arc<Job>) -> Answered<Option<String>> {
     answered
 }
 
-fn asked() -> usize {
+pub(crate) fn asked() -> usize {
     ASKED.with_borrow(Vec::len)
 }
 
 /// The thread's work on the oldest read asked for.
-fn answer_one(cx: &mut TestAppContext) {
+pub(crate) fn answer_one(cx: &mut TestAppContext) {
     let (answer, job) = ASKED.with_borrow_mut(|asked| asked.remove(0));
-    answer.send(file_refs::rewritten(&job.source, &job.listed));
+    answer.send(job.read());
     cx.run_until_parked();
 }
 
-fn holding(cx: &mut TestAppContext) {
+pub(crate) fn holding(cx: &mut TestAppContext) {
     cx.update(|cx| linker(cx).update(cx, |linker, _| linker.read = held));
 }
 
@@ -174,7 +174,7 @@ fn a_lock_drops_every_text_and_what_was_being_read(cx: &mut TestAppContext) {
 #[test]
 fn a_thread_reads_what_the_row_would() {
     let (source, spec) = message("Done.");
-    let listed = file_refs::listed(&spec).unwrap_or_default().to_vec();
+    let listed = file_refs::listed(&spec).map(<[_]>::to_vec);
     let out = block_on(on_a_thread(Arc::new(Job { source, listed })));
     assert!(out.flatten().is_some_and(|out| linked(&out)));
 }
@@ -222,7 +222,7 @@ fn a_message_does_not_move_when_its_spans_become_links(cx: &mut TestAppContext) 
     assert_eq!(asked(), 1);
     let drawn = host.read_with(cx, |host, _| host.draws);
     let (answer, job) = ASKED.with_borrow_mut(|asked| asked.remove(0));
-    answer.send(file_refs::rewritten(&job.source, &job.listed));
+    answer.send(job.read());
     cx.run_until_parked();
     assert!(host.read_with(cx, |host, _| host.draws) > drawn, "the answer draws the row again, with its links");
     assert_eq!(cx.debug_bounds("message"), before);

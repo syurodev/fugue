@@ -1,18 +1,19 @@
-//! When the spans of a message are made links (FUG-496). The text is parsed for that, so only one that costs little is
-//! read where it is drawn. A larger one is drawn with plain spans, read once on a thread of its own, and drawn again
-//! with its links. What was read is kept per text, and dropped when the vault is locked.
+//! The reader of the texts of messages (FUG-496), which answers two questions that take a parse: where the spans of a
+//! message are made links, and whether a doubtful text may be drawn (`judged`). Only a text that costs little is read
+//! where it is drawn. A larger one is read once on a thread of its own, and its row is drawn again with the answer.
+//! What was read is kept per text, and dropped when the vault is locked.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::{select, Either};
-use gpui::{App, AppContext as _, Context, ElementId, Entity, Global, SharedString, WeakEntity};
+use gpui::{AnyWeakEntity, App, AppContext as _, Context, ElementId, Entity, Global, SharedString};
 
 use fugue_store::{TranscriptFileRefAnnotation, TranscriptRowSpec};
 
 use crate::answer::{answer, Answered};
-use crate::{file_refs, pieces};
+use crate::{depth, file_refs, pieces};
 
 /// A text is read where it is drawn up to this weight, which is under 1 ms in a release build for the worst text
 /// measured: each byte counts one, a backtick `TICK` more, and each line and each mark the parser has to pair `HEAVY`
@@ -28,14 +29,25 @@ const KEPT: usize = 64;
 const KEPT_BYTES: usize = 4 << 20;
 /// Threads that read at one time. One that is past the limit cannot be stopped, and counts until it ends.
 const READERS: usize = 2;
-/// A text that takes longer to read than this keeps its plain spans.
+/// A text that takes longer to read than this keeps its plain spans, and one asked about is shown as written.
 const LIMIT: Duration = Duration::from_secs(3);
 
-/// A text and what the host listed in it.
+/// A text and what is asked of it: with the files the host listed, where its links are; with none, whether it may be
+/// drawn.
 #[derive(PartialEq)]
 struct Job {
     source: SharedString,
-    listed: Vec<TranscriptFileRefAnnotation>,
+    listed: Option<Vec<TranscriptFileRefAnnotation>>,
+}
+
+impl Job {
+    /// The text with its links, `None` for none. Of a text asked about, something (nothing in it) when it may be drawn.
+    fn read(&self) -> Option<String> {
+        match &self.listed {
+            Some(listed) => file_refs::rewritten(&self.source, listed),
+            None => depth::drawable(&self.source).then(String::new),
+        }
+    }
 }
 
 fn small(source: &str) -> bool {
@@ -47,15 +59,15 @@ fn small(source: &str) -> bool {
     source.len() <= INLINE && source.len() + source.bytes().map(weight).sum::<usize>() <= INLINE
 }
 
-/// Reads a job: the text with its links, `None` for none.
+/// Reads a job.
 type Reader = fn(Arc<Job>) -> Answered<Option<String>>;
 
 /// On a thread with the room the document reader has.
 fn on_a_thread(job: Arc<Job>) -> Answered<Option<String>> {
     let (answer, answered) = answer();
-    let reader = std::thread::Builder::new().name("links".into()).stack_size(pieces::STACK);
-    // A thread that cannot start drops the sender, which reads as no links.
-    drop(reader.spawn(move || answer.send(file_refs::rewritten(&job.source, &job.listed))));
+    let reader = std::thread::Builder::new().name("texts".into()).stack_size(pieces::STACK);
+    // A thread that cannot start drops the sender, which reads as no links, or as not to be drawn.
+    drop(reader.spawn(move || answer.send(job.read())));
     answered
 }
 
@@ -63,7 +75,7 @@ fn on_a_thread(job: Arc<Job>) -> Answered<Option<String>> {
 struct Linker {
     kept: VecDeque<(Arc<Job>, Option<SharedString>)>,
     /// The newest text each row waits for. The handle is gone once the row is no longer drawn.
-    waiting: VecDeque<(ElementId, WeakEntity<Linked>, Arc<Job>)>,
+    waiting: VecDeque<(ElementId, AnyWeakEntity, Arc<Job>)>,
     running: Vec<Arc<Job>>,
     /// Goes up at each lock: what was asked before it is not kept.
     locks: u64,
@@ -76,7 +88,7 @@ impl Linker {
     }
 
     /// What `job` came to, when it is known; else it is read in its turn, in place of what `row` waited for before.
-    fn ask(&mut self, row: &ElementId, holder: WeakEntity<Linked>, job: Arc<Job>, cx: &mut Context<Self>) -> Option<Option<SharedString>> {
+    fn ask(&mut self, row: &ElementId, holder: AnyWeakEntity, job: Arc<Job>, cx: &mut Context<Self>) -> Option<Option<SharedString>> {
         // Asked again at each draw: a row that waits for the same text keeps its turn.
         if let Some(entry) = self.waiting.iter_mut().find(|(held, _, queued)| held == row && *queued == job) {
             entry.1 = holder;
@@ -87,7 +99,7 @@ impl Linker {
             return Some(out);
         }
         if small(&job.source) {
-            let out = file_refs::rewritten(&job.source, &job.listed).map(SharedString::from);
+            let out = job.read().map(SharedString::from);
             self.keep(self.locks, job, out.clone());
             return Some(out);
         }
@@ -162,6 +174,20 @@ fn linker(cx: &mut App) -> Entity<Linker> {
     linker
 }
 
+/// Whether a view may draw `source`, when that is known; else it is read in its turn, in place of what `key` waited
+/// for before. It is read while `holder`, the state of the row, is there.
+pub(crate) fn may_draw(key: &ElementId, holder: AnyWeakEntity, source: &SharedString, cx: &mut App) -> Option<bool> {
+    let job = Arc::new(Job { source: source.clone(), listed: None });
+    linker(cx).update(cx, |linker, cx| linker.ask(key, holder, job, cx)).map(|out| out.is_some())
+}
+
+/// The longest text asked about that `source` grew from, and whether it may be drawn.
+pub(crate) fn grown_from(source: &str, cx: &mut App) -> Option<(SharedString, bool)> {
+    let kept = &linker(cx).read(cx).kept;
+    let grown = kept.iter().filter(|(job, _)| job.listed.is_none() && source.starts_with(job.source.as_ref()));
+    grown.max_by_key(|(job, _)| job.source.len()).map(|(job, out)| (job.source.clone(), out.is_some()))
+}
+
 /// Drops every text held here: the vault is locked.
 pub fn forget_linked(cx: &mut App) {
     linker(cx).update(cx, |linker, _| {
@@ -199,13 +225,13 @@ impl Linked {
         let asked = self.asked.take().filter(|_| same);
         let job = asked.or_else(|| {
             let listed = file_refs::listed(spec).filter(|_| source.len() <= LONGEST)?;
-            Some(Arc::new(Job { source: source.clone(), listed: listed.to_vec() }))
+            Some(Arc::new(Job { source: source.clone(), listed: Some(listed.to_vec()) }))
         });
         let Some(job) = job else {
             (self.text, self.waiting) = (source.clone(), false);
             return;
         };
-        let holder = cx.weak_entity();
+        let holder = cx.weak_entity().into();
         let found = linker(cx).update(cx, |linker, cx| linker.ask(row, holder, job.clone(), cx));
         self.waiting = found.is_none();
         match found {
@@ -226,7 +252,8 @@ impl Linked {
     /// While a grown text is being read, the part read before keeps its links: what was added is put behind it, so no
     /// link goes and comes as the text grows. A link's number is its place in the host's list, which must still hold.
     fn grown(&self, job: &Job) -> SharedString {
-        let kept = self.done.as_ref().filter(|(done, _)| job.listed.starts_with(&done.listed));
+        let still = |done: &Job| job.listed.as_deref().zip(done.listed.as_deref()).is_some_and(|(now, then)| now.starts_with(then));
+        let kept = self.done.as_ref().filter(|(done, _)| still(done));
         let added = kept.and_then(|(done, out)| Some((done, job.source.strip_prefix(done.source.as_ref())?, out)));
         let Some((done, added, out)) = added else { return job.source.clone() };
         let block = last_block(&done.source);
@@ -288,4 +315,4 @@ fn unclosed(line: &str) -> bool {
 
 #[cfg(test)]
 #[path = "linking_tests.rs"]
-mod tests;
+pub(crate) mod tests;

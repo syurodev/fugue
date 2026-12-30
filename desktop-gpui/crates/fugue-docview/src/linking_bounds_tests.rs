@@ -92,7 +92,7 @@ fn what_is_kept_is_bounded_by_count_and_by_bytes(cx: &mut TestAppContext) {
                 linker.kept.clear();
                 for number in 0..count {
                     let source = format!("{number:08}{}", "x".repeat(bytes - 8)).into();
-                    linker.keep(linker.locks, Arc::new(Job { source, listed: Vec::new() }), None);
+                    linker.keep(linker.locks, Arc::new(Job { source, listed: Some(Vec::new()) }), None);
                 }
                 linker.kept.len()
             })

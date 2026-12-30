@@ -15,7 +15,7 @@ use markdown::ParseOptions;
 /// Nodes inside one another: room for some fourteen lists or thirty quotes.
 const DEPTH: usize = 30;
 /// Tags that start in one block of HTML, or in one run of text.
-const TAGS: usize = 32;
+pub(crate) const TAGS: usize = 32;
 /// Quotes and list items opened on one line. The parser takes time that grows with their square: 53 s for a line of
 /// 32 KiB of them, so such a text is refused before it is read.
 const CONTAINERS: usize = 100;
@@ -32,7 +32,7 @@ const VOID: [&str; 14] = ["area", "base", "br", "col", "embed", "hr", "img", "in
 
 /// No HTML reader nests deeper than the tags that start in its text, comments and attributes counted with them. Those
 /// that hold nothing are left out, unless the text holds `svg` or `math`, inside which they can.
-fn tags(html: &str) -> usize {
+pub(crate) fn tags(html: &str) -> usize {
     let foreign = html.to_ascii_lowercase();
     let foreign = foreign.contains("<svg") || foreign.contains("<math");
     let started = html.split('<').skip(1).filter(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic()));

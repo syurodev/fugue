@@ -19,6 +19,7 @@ mod file_refs;
 #[cfg(test)]
 mod gate_tests;
 mod images;
+mod judged;
 mod linking;
 mod links;
 mod md_alert;

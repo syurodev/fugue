@@ -14,16 +14,17 @@
 use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, ElementId, Entity, SharedString, Window};
+use gpui::{div, AnyElement, App, Context, ElementId, Entity, SharedString, Window};
 use gpui_component::text::{TextView, TextViewState};
 
 use crate::code_copy::{self, CodeCopy};
 use crate::diagram_view;
 use crate::fences::closed;
 use crate::images::{self, ImageContext};
+use crate::judged::{self, Judged};
 use crate::links;
 use crate::md_alert;
-use crate::parts::{self, View};
+use crate::parts::View;
 use crate::pieces::Piece;
 use fugue_store::TranscriptRowSpec;
 use ui_kit::h_scroll;
@@ -39,17 +40,20 @@ use crate::linking::Linked;
 #[derive(Default)]
 struct Split {
     source: Option<SharedString>,
+    settled: bool,
     parts: Option<Vec<View>>,
-    judged: parts::Judged,
+    judged: Judged,
 }
 
 impl Split {
-    fn refresh(&mut self, source: &SharedString) {
-        if self.source.as_ref() == Some(source) {
+    /// `source` is `raw` with its links; `settled` says the message grows no more.
+    fn refresh(&mut self, id: &ElementId, raw: &SharedString, source: &SharedString, settled: bool, cx: &mut Context<Self>) {
+        if self.source.as_ref() == Some(source) && self.settled == settled && !self.judged.waiting {
             return;
         }
-        self.parts = parts::of_message(source, &mut self.judged);
-        self.source = Some(source.clone());
+        let row = judged::Row { id, holder: cx.weak_entity().into() };
+        self.parts = self.judged.parts(&row, raw, source, settled, cx);
+        (self.source, self.settled) = (Some(source.clone()), settled);
     }
 }
 
@@ -119,6 +123,7 @@ impl RenderOnce for MdBlocks {
                 window.defer(cx, move |_, cx| load(paths, cx));
             }
         }
+        let raw = self.source.clone();
         if let Some(spec) = self.spec.as_ref().filter(|_| self.doors.files.is_some()) {
             let linked = window.use_keyed_state((self.id.clone(), "files"), cx, |_, _| Linked::default());
             linked.update(cx, |linked, cx| linked.refresh(&self.id, &self.source, spec, cx));
@@ -133,7 +138,9 @@ impl RenderOnce for MdBlocks {
             Some(parts) => Some(parts.to_vec()),
             None => {
                 let state = window.use_keyed_state((self.id.clone(), "split"), cx, |_, _| Split::default());
-                state.update(cx, |split, _| split.refresh(&source));
+                // The host annotates a message once it is whole.
+                let settled = self.spec.is_some();
+                state.update(cx, |split, cx| split.refresh(&self.id, &raw, &source, settled, cx));
                 state.read(cx).parts.clone()
             }
         };
