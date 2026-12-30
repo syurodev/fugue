@@ -97,11 +97,18 @@ pub fn parse_file_ref(code: &str) -> Option<FileRef> {
     Some(file)
 }
 
-/// A link target as its path and the lines it points at, written `:12`, `:12-20`, `#L12` or `#L12-L20`; 0 is
-/// none. Another `#part` is cut off.
+/// A link target as its path and the lines it points at, written `:12`, `:12-20`, `:12:5` (a line and a column),
+/// `#L12` or `#L12-L20`; 0 is none. Another `#part` is cut off.
 pub fn split_link(target: &str) -> (&str, i64, i64) {
     let (path, fragment) = target.split_once('#').unwrap_or((target, ""));
-    let (path, suffix) = split_line(path);
+    let (mut path, mut suffix) = split_line(path);
+    // A number after the line is a column, which nothing here uses.
+    if !suffix.is_empty() && !suffix.contains('-') {
+        let (before, lines) = split_line(path);
+        if !lines.is_empty() {
+            (path, suffix) = (before, lines);
+        }
+    }
     let anchor = fragment.strip_prefix('L').map(|lines| lines.replace("-L", "-")).unwrap_or_default();
     let (line, line_end) = line_spec(if line_spec(&anchor).0 != 0 { &anchor } else { suffix });
     (path, line, line_end)

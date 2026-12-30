@@ -106,7 +106,8 @@ impl OpenFiles {
             };
             match service.target(workspace, &file.root_name, &file.path) {
                 Ok(_) => {}
-                Err(err) if err.kind == Kind::PathOutsideRoot => continue,
+                // One file the user may not reach does not stop the others from being watched.
+                Err(err) if matches!(err.kind, Kind::PathOutsideRoot | Kind::PermissionDenied) => continue,
                 Err(err) if err.kind == Kind::FileNotFound => {
                     // Not there yet: it is watched so that its creation shows.
                     if matches!(fsys::walk(root.path.as_ref(), names.clone()), Err(Walk::Outside)) {

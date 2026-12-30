@@ -101,10 +101,31 @@ fn a_loop_a_fifo_a_socket_and_a_directory_are_not_files() {
         assert!(fx.service.write_file(&ws, "", path, "x", "y").is_err(), "{path}");
         assert!(fx.service.read_local_image(&ws, "", path).is_err(), "{path}");
     }
-    for path in ["fifo", "sock", "a"] {
+    for path in ["fifo", "sock", "a", "zero"] {
         let local = repo.join(path);
-        assert!(fx.service.read_local_file(&ws, "", local.to_str().unwrap(), 0, 0).is_err(), "{path}");
+        let local = local.to_str().unwrap();
+        assert!(fx.service.read_local_file(&ws, "", local, 0, 0).is_err(), "{path}");
+        // A look reads nothing, so only the kind of the file refuses it.
+        assert!(fx.service.look_local_file(&ws, "", local).is_err(), "{path}");
     }
+}
+
+#[test]
+fn a_locked_file_does_not_stop_the_others_from_being_watched() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = Fixture::new();
+    let (repo, ws) = fx.workspace();
+    std::fs::create_dir(repo.join("locked")).unwrap();
+    std::fs::write(repo.join("locked/a.md"), "x").unwrap();
+    std::fs::write(repo.join("good.md"), "x").unwrap();
+    let mode = |mode| std::fs::set_permissions(repo.join("locked"), std::fs::Permissions::from_mode(mode)).unwrap();
+    mode(0);
+    let named = |path: &str| crate::files::OpenFileRef { workspace_id: ws.id.clone(), root_name: String::new(), path: path.to_owned() };
+    let mut open = crate::files::OpenFiles::new();
+    let watched = open.set(&fx.service, std::slice::from_ref(&ws), "c", "w", &[named("locked/a.md"), named("good.md")]);
+    mode(0o755);
+    // A superuser watches both.
+    assert!(matches!(watched, Ok(1 | 2)));
 }
 
 #[test]

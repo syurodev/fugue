@@ -2,7 +2,7 @@
 
 use crate::annotate::{annotate_counted, annotate_text, FILE_REF_LINK};
 use crate::detail::*;
-use crate::fileref::{find_mentions, parse_file_ref};
+use crate::fileref::{find_mentions, parse_file_ref, parse_link_file, split_link};
 use crate::item::{Item, Kind};
 use crate::row::*;
 use crate::subagent::{extract_subagents, SubagentPage};
@@ -319,4 +319,24 @@ fn a_file_right_in_the_home_folder_is_named_and_prose_with_a_tilde_is_not() {
     for code in ["~/", "~5.2", "~n.md", "~ /a.md", "~/.bashrc"] {
         assert!(parse_file_ref(code).is_none(), "{code}");
     }
+}
+
+#[test]
+fn a_link_target_is_split_into_its_path_and_lines() {
+    for (target, want) in [
+        ("a.rs", ("a.rs", 0, 0)),
+        ("a.rs:12", ("a.rs", 12, 0)),
+        ("a.rs:12-20", ("a.rs", 12, 20)),
+        ("a.rs:12:5", ("a.rs", 12, 0)),
+        ("src/a.rs:12:5", ("src/a.rs", 12, 0)),
+        ("a.rs:12-20:5", ("a.rs", 12, 20)),
+        ("a.rs#L3", ("a.rs", 3, 0)),
+        ("a.rs#L3-L9", ("a.rs", 3, 9)),
+        ("a.rs:12:5#L3", ("a.rs", 3, 0)),
+        ("a.md#setup", ("a.md", 0, 0)),
+    ] {
+        assert_eq!(split_link(target), want, "{target}");
+    }
+    let listed = parse_link_file("src/a.rs:12:5").map(|file| (file.path, file.line));
+    assert_eq!(listed, Some(("src/a.rs".to_owned(), 12)));
 }

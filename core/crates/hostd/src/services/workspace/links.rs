@@ -142,6 +142,8 @@ mod tests {
             ("demo.mp4", file("demo.mp4", 0, 0)),
             ("notes.markdown:2", file("notes.markdown", 2, 0)),
             ("a.rs#L3-L9", file("a.rs", 3, 9)),
+            ("a.rs:12:5", file("a.rs", 12, 0)),
+            ("src/a.rs:12:5", file("src/a.rs", 12, 0)),
             ("a.md#setup", file("a.md", 0, 0)),
             ("~/a.md", file("~/a.md", 0, 0)),
             ("/a.md", file("/a.md", 0, 0)),
