@@ -115,3 +115,18 @@ fn a_reread_keeps_the_place_by_piece_until_the_text_above_it_changes(cx: &mut Te
     bench.read(&format!("{added}{}", text.replace("Words", "Other words")));
     assert!(bench.line().abs_diff(line) <= 2, "{} {line}", bench.line());
 }
+
+#[gpui::test]
+fn a_page_behind_that_is_refused_leaves_the_jump_of_the_one_in_view(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.slot.update(bench.cx, |slot, _| slot.read_pieces = held);
+    bench.open("w1", "a.md", Some(3));
+    bench.read("# A\n\ntext\n");
+    bench.open("w1", "b.rs", Some(700));
+    bench.cx.executor().advance_clock(LIMIT);
+    bench.frames();
+    bench.slot.read_with(bench.cx, |slot, _| {
+        assert_eq!(slot.pending, slot.active_key());
+        assert!(slot.pending.as_ref().is_some_and(|key| key.2 == "b.rs"));
+    });
+}

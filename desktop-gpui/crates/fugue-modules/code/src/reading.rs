@@ -278,12 +278,14 @@ impl CodeSlot {
     /// Hands the pieces to the page that still holds `content` and waits for them.
     fn parsed(&mut self, content: &Arc<str>, cut: Read, cx: &mut Context<Self>) {
         let holds = |page: &Reading| page.stale && Arc::ptr_eq(&page.content, content);
+        let in_view = self.active_key();
         let Some((key, page)) = self.readings.iter_mut().find(|(_, page)| holds(page)) else { return };
         match cut {
             Ok(cut) => page.set_pieces(cut),
-            // The source view goes to the line that was named.
+            // The source view goes to the line that was named. A page behind does not take the place of the jump
+            // the one in view waits for: its tab holds its line.
             Err(why) => {
-                if page.refuse(why) {
+                if page.refuse(why) && in_view.as_ref() == Some(key) {
                     self.pending = Some(key.clone());
                 }
             }

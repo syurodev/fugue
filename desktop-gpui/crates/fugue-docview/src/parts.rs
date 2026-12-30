@@ -104,9 +104,12 @@ fn held(text: &str) -> HashSet<String> {
     held
 }
 
-/// The footnotes `text` marks, as their definitions are named.
+/// The footnotes `text` marks, as their definitions are named: the parser folds case both ways, so `ß` is `ss`.
 fn marked(text: &str) -> impl Iterator<Item = String> + '_ {
-    text.split("[^").skip(1).filter_map(|after| after.split_once(']')).map(|(name, _)| format!("^{}", name.to_lowercase()))
+    text.split("[^")
+        .skip(1)
+        .filter_map(|after| after.split_once(']'))
+        .map(|(name, _)| format!("^{}", name.to_lowercase().to_uppercase().to_lowercase()))
 }
 
 /// The definitions of a piece by their name, ready to be given to its parts.

@@ -115,16 +115,58 @@ fn containers(line: &str) -> usize {
     opened
 }
 
-/// Whether HTML of the text has too many tags, read with its math or as prose.
+/// The tree of `source` as the view draws it: no one here claims math, so the view reads each span of it again, alone,
+/// as prose, and puts what it finds in the span's place. `None` when a parse is refused.
+fn as_drawn(source: &str) -> Option<Node> {
+    let mut root = parse(source, true)?;
+    let mut refused = false;
+    let mut stack = vec![&mut root];
+    while let Some(node) = stack.pop() {
+        let Some(children) = node.children_mut() else { continue };
+        let mut at = 0;
+        while at < children.len() {
+            let span = match children.get(at) {
+                Some(Node::InlineMath(math)) => math.position.as_ref().and_then(|p| source.get(p.start.offset..p.end.offset)),
+                _ => None,
+            };
+            let Some(span) = span else {
+                at += 1;
+                continue;
+            };
+            let Some(mut alone) = parse(span, false) else {
+                refused = true;
+                break;
+            };
+            match alone.children_mut().map(Vec::as_mut_slice) {
+                Some([Node::Paragraph(paragraph)]) => {
+                    let found = std::mem::take(&mut paragraph.children);
+                    let count = found.len();
+                    children.splice(at..=at, found);
+                    at += count;
+                }
+                _ => at += 1,
+            }
+            dismantle(alone);
+        }
+        stack.extend(children.iter_mut());
+    }
+    if refused {
+        dismantle(root);
+        return None;
+    }
+    Some(root)
+}
+
+/// Whether HTML of the text has too many tags, as it is drawn or read as prose throughout.
 pub(crate) fn crowded_text(source: &str) -> bool {
-    let read = |math| {
-        parse(source, math).is_some_and(|root| {
+    let found = |root: Option<Node>| {
+        root.is_some_and(|root| {
             let found = crowded(&root);
             dismantle(root);
             found
         })
     };
-    tags(source) > TAGS && (read(true) || source.contains('$') && read(false))
+    tags(source) > TAGS && (found(as_drawn(source)) || source.contains('$') && found(parse(source, false)))
 }
 
 /// Whether the view can draw `source`, read alone.
@@ -162,10 +204,10 @@ pub(crate) fn parse(source: &str, math: bool) -> Option<Node> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| markdown::to_mdast(source, &options))).ok()?.ok()
 }
 
-/// The tree of a text the view can draw. What no one claims of the math is read again as prose, so that reading must
-/// be shallow too.
+/// The tree of a text the view can draw, as the view draws it. A block of math is shown as code, and yet a text with
+/// math must be shallow read as prose too: not every part of it is sure to be read with math.
 pub(crate) fn tree(source: &str) -> Option<Node> {
-    let root = parse(source, true)?;
+    let root = as_drawn(source)?;
     let prose_deep = || {
         parse(source, false).is_some_and(|root| {
             let found = deep(&root);
@@ -190,6 +232,8 @@ mod tests {
             assert!(!drawable(&format!("{start}{}x{}{end}", "<b>".repeat(40), "</b>".repeat(40))), "{start}");
         }
         assert!(drawable(&"- runs <file> here\n".repeat(40)));
+        // A span of math no one claims is read again as prose, and its tags come out of the code span in it.
+        assert!(!drawable(&format!("a $`{}x{}$`", "<b>".repeat(40), "</b>".repeat(40))));
     }
 
     #[test]

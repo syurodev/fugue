@@ -126,7 +126,8 @@ fn only_the_html_too_crowded_to_draw_is_shown_as_written() {
     // A table of contributors is read: what holds nothing is not counted.
     let row = "<td><a href=\"#\"><img src=\"a.png\"><br><sub><b>Name</b></sub></a><br><a href=\"#\">x</a></td>\n";
     let contributors = format!("<table>\n<tbody>\n<tr>\n{}</tr>\n</tbody>\n</table>\n", row.repeat(5));
-    assert!(cut_of(&contributors).iter().all(|piece| crate::depth::drawable(&piece.text)));
+    let table = cut_of(&contributors);
+    assert!(!table.is_empty() && table.iter().all(|piece| crate::depth::drawable(&piece.text)));
 }
 
 /// The parts of the piece that holds `word`, joined.
@@ -167,4 +168,10 @@ fn definitions_repeated_past_their_room_refuse_the_document() {
 #[test]
 fn a_read_given_up_stops_between_pieces() {
     assert_eq!(cut("# A\n\n# B\n", &|| true), Err(Refusal::Slow));
+}
+
+#[test]
+fn a_footnote_name_is_folded_as_the_parser_folds_it() {
+    let source = "See note[^Straße].\n\n```\ncode\n```\n\n## Other\n\n[^Straße]: A note.\n";
+    assert!(part_with(source, "See note").contains("[^Straße]: A note."));
 }
