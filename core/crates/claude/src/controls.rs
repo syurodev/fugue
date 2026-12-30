@@ -63,7 +63,7 @@ pub fn mode_capability() -> ModeCapability {
 /// tool result twice in one line, stays under the line limit of the host.
 /// The line stays short of the 8 MiB of the host's reader: the CLI replays it with more around it.
 const IMAGE_LIMITS: ImageLimits =
-    ImageLimits { long_edge: 2576, patches: 4784, line_bytes: MAX_FRAME_SIZE - (256 << 10), region_bytes: 5 << 19 };
+    ImageLimits { long_edge: 2576, patches: 4784, line_bytes: MAX_FRAME_SIZE - (256 << 10), region_bytes: 5 << 19, max_side: 8000 };
 
 /// What a Claude Code session offers.
 pub fn capability() -> Capability {

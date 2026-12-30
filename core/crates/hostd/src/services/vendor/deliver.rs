@@ -93,7 +93,11 @@ impl Actor {
         }
         // The actor hears of a lock only after this: a turn of the vendor's own is stopped at once.
         let lock = self.stop_own_on_lock();
-        let outcome = beside(lock, Box::pin(self.start_turn(input, sent, claim))).await;
+        // Asked once a Stop finds `sending`, so that one of the two sees it.
+        let outcome = match sent.given_up() {
+            true => Ok(Err(stopped().untouched())),
+            false => beside(lock, Box::pin(self.start_turn(input, sent, claim))).await,
+        };
         {
             let mut gate = self.live.gate();
             (gate.sending, gate.stop_requested) = (false, false);

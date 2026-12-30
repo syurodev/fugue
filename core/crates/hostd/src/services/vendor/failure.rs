@@ -88,7 +88,12 @@ impl Failed {
         if self.code == Code::VendorAttachmentTooLarge {
             detail.user_message.clone_from(&self.message);
         }
-        let err = if self.for_user { Error::user(self.code, leak(&self.message)) } else { Error::new(self.code, self.message.clone()) };
+        let err = match (self.for_user, self.code) {
+            (true, _) => Error::user(self.code, leak(&self.message)),
+            // The sentence names a file: it goes to the user only, not where an error's words may be logged.
+            (false, Code::VendorAttachmentTooLarge) => Error::new(self.code, "an attached file is too large to send"),
+            (false, _) => Error::new(self.code, self.message.clone()),
+        };
         refusal(&err, detail)
     }
 }

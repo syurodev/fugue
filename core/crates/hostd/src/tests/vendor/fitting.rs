@@ -3,6 +3,7 @@
 
 use std::io::Cursor;
 use std::sync::Arc;
+use std::time::Duration;
 
 use fugue_platform::errcode::Code;
 use fugue_vendor_contract::Attachment;
@@ -72,8 +73,57 @@ async fn a_refused_message_leaves_no_turn_and_no_row() {
     assert!(host.vendor.sent().is_empty());
     assert_eq!(host.journal(&session).await.len(), before, "a turn was started");
     assert!(host.transcripts.records().transcript(&session, 0, 100).await.unwrap().is_empty());
-    assert!(!host.log().contains("large.pdf"), "{}", host.log());
+    let answer = failed.rpc();
+    assert!(!answer.message().contains("large.pdf"), "{}", answer.message());
     // The command id is free for the message without the file.
     host.send("send-1", &session, "look").await.unwrap();
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_while_the_images_are_scaled_down_keeps_the_message_back() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    let before = host.journal(&session).await.len();
+    let place = images::place().await.unwrap();
+    let large = message(&session, "design.png", "image/png", design());
+    let both = async {
+        tokio::join!(host.service.send_command("send-1", large), async {
+            while !host.service.preparing.busy(&session) {
+                tokio::task::yield_now().await;
+            }
+            host.service.interrupt_command("stop-1", &session).await.unwrap();
+        })
+    };
+    // The decode place stays taken: only the Stop can end the send.
+    let (sent, ()) = tokio::time::timeout(Duration::from_secs(5), both).await.expect("the send did not end");
+    drop(place);
+    assert_eq!(sent.unwrap_err().code, Code::Canceled);
+    assert!(host.vendor.sent().is_empty());
+    assert_eq!(host.journal(&session).await.len(), before, "a turn was started");
+    assert!(host.transcripts.records().transcript(&session, 0, 100).await.unwrap().is_empty());
+    // Nothing was claimed: the same command sends it.
+    host.service.send_command("send-1", message(&session, "design.png", "image/png", design())).await.unwrap();
+    assert_eq!(host.vendor.sent().len(), 1);
+    host.stop().await;
+}
+
+/// Between the scaling and the turn the session may be starting again, with no run to stop.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_while_the_session_resumes_keeps_the_scaled_message_back() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    host.report_handle(&session).await;
+    host.service.close_command("close-1", &session).await.unwrap();
+    host.vendor.start_gate.hold();
+    let large = message(&session, "design.png", "image/png", design());
+    let (sent, ()) = tokio::join!(host.service.send_command("send-1", large), async {
+        host.vendor.start_gate.entered.notified().await;
+        host.service.interrupt_command("stop-1", &session).await.unwrap();
+        host.vendor.start_gate.release();
+    });
+    assert_eq!(sent.unwrap_err().code, Code::Canceled);
+    assert!(host.vendor.sent().is_empty());
+    assert!(host.transcripts.records().transcript(&session, 0, 100).await.unwrap().is_empty());
     host.stop().await;
 }

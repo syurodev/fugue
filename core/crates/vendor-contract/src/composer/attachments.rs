@@ -2,8 +2,8 @@
 //! send-time check enforces.
 
 use crate::attachment::{
-    kind_of_media_type, sanitize_attachment_name, AttachmentKind, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_TOTAL_BYTES,
-    MAX_INLINE_TEXT_BYTES,
+    base64_len, bytes_in, kind_of_media_type, sanitize_attachment_name, AttachmentKind, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES,
+    MAX_ATTACHMENT_TOTAL_BYTES, MAX_INLINE_TEXT_BYTES,
 };
 use crate::port::Capability;
 
@@ -66,6 +66,10 @@ fn limit(bytes: usize) -> String {
     format_attachment_size(i64::try_from(bytes).unwrap_or(i64::MAX))
 }
 
+fn encoded(size: i64) -> usize {
+    base64_len(usize::try_from(size).unwrap_or(0))
+}
+
 fn verdict(candidate: &AttachmentCandidate) -> AttachmentVerdict {
     let name = sanitize_attachment_name(&candidate.name);
     let media_type = normalize_media_type(&name, &candidate.media_type);
@@ -73,15 +77,14 @@ fn verdict(candidate: &AttachmentCandidate) -> AttachmentVerdict {
     AttachmentVerdict { name, media_type, kind, error: String::new() }
 }
 
-/// The PDFs a line can carry, all together: each takes a third more in base64. The host checks
-/// the whole message again when it is sent.
-fn pdf_room(capability: &Capability) -> Option<i64> {
-    let line = capability.images?.line_bytes.saturating_sub(64 << 10);
-    i64::try_from(line / 4 * 3).ok()
+/// The base64 bytes the PDFs of a message of `files` files may take together. The host checks the
+/// whole message again when it is sent, with its text.
+fn pdf_room(capability: &Capability, files: usize) -> Option<usize> {
+    capability.images.map(|limits| limits.files_room(0, files).unwrap_or(0))
 }
 
-fn refusal(v: &AttachmentVerdict, size: i64, accepted: usize, total: i64, pdf_total: i64, capability: &Capability) -> String {
-    let pdfs = pdf_room(capability);
+fn refusal(v: &AttachmentVerdict, size: i64, accepted: usize, total: i64, pdf_total: usize, capability: &Capability) -> String {
+    let pdfs = pdf_room(capability, accepted + 1);
     let name = &v.name;
     let over = |bytes: usize| u64::try_from(size).is_ok_and(|s| s > bytes as u64);
     if accepted >= MAX_ATTACHMENTS {
@@ -98,8 +101,8 @@ fn refusal(v: &AttachmentVerdict, size: i64, accepted: usize, total: i64, pdf_to
         format!("\"{name}\" exceeds the {} text attachment limit.", limit(MAX_INLINE_TEXT_BYTES))
     } else if over(MAX_ATTACHMENT_BYTES) {
         format!("\"{name}\" exceeds the {} file size limit.", limit(MAX_ATTACHMENT_BYTES))
-    } else if v.kind == AttachmentKind::Pdf && pdfs.is_some_and(|most| pdf_total.saturating_add(size) > most) {
-        let most = format_attachment_size(pdfs.unwrap_or_default());
+    } else if v.kind == AttachmentKind::Pdf && pdfs.is_some_and(|room| pdf_total.saturating_add(encoded(size)) > room) {
+        let most = limit(bytes_in(pdfs.unwrap_or_default()));
         format!("\"{name}\" is too large to send: the PDFs of one message can be at most {most} together.")
     } else if total.saturating_add(size) > MAX_ATTACHMENT_TOTAL_BYTES as i64 {
         format!("Total attachments exceed the {} turn limit.", limit(MAX_ATTACHMENT_TOTAL_BYTES))
@@ -110,7 +113,7 @@ fn refusal(v: &AttachmentVerdict, size: i64, accepted: usize, total: i64, pdf_to
 
 /// Judges the files in order; an accepted one counts against the limits of the later ones.
 pub fn check_candidates(files: &[AttachmentCandidate], capability: &Capability) -> Vec<AttachmentVerdict> {
-    let (mut accepted, mut total, mut pdf_total) = (0, 0_i64, 0_i64);
+    let (mut accepted, mut total, mut pdf_total) = (0, 0_i64, 0_usize);
     files
         .iter()
         .map(|file| {
@@ -120,7 +123,7 @@ pub fn check_candidates(files: &[AttachmentCandidate], capability: &Capability) 
                 accepted += 1;
                 total = total.saturating_add(file.size);
                 if v.kind == AttachmentKind::Pdf {
-                    pdf_total = pdf_total.saturating_add(file.size);
+                    pdf_total = pdf_total.saturating_add(encoded(file.size));
                 }
             }
             v
@@ -149,7 +152,7 @@ mod tests {
 
     #[test]
     fn pdfs_that_cannot_go_in_one_line_are_said_at_attach_time() {
-        let limits = Some(ImageLimits { long_edge: 2576, patches: 4784, line_bytes: 8 << 20, region_bytes: 1 << 20 });
+        let limits = Some(ImageLimits { long_edge: 2576, patches: 4784, line_bytes: 8 << 20, region_bytes: 1 << 20, max_side: 8000 });
         let errors = check(&[("a.pdf", 4 << 20), ("b.pdf", 3 << 20), ("c.png", 9 << 20)], limits);
         assert_eq!(errors[0], "");
         assert_eq!(errors[1], "\"b.pdf\" is too large to send: the PDFs of one message can be at most 6.0 MB together.");

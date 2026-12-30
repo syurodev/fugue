@@ -24,8 +24,6 @@ use super::start::{stopped, Profile, CLAUDE, SPAWN_LIMIT};
 use super::view::View;
 use super::VendorSessions;
 use crate::config::LogLevel;
-use crate::services::images;
-use crate::services::sessiontools::VIEW_IMAGE;
 
 const CLOSE_LIMIT: Duration = Duration::from_secs(30);
 const INTERRUPT_LIMIT: Duration = Duration::from_secs(12);
@@ -127,21 +125,6 @@ impl VendorSessions {
         require_native(&input.attachments, &self.adapter.capability()).map_err(|err| public(&err))
     }
 
-    /// Makes the files of `input` fit what goes to the vendor, or refuses the message: before
-    /// anything is claimed or started, so a refused message leaves no turn and no row. The
-    /// transcript keeps the originals.
-    pub(super) async fn fit_input(&self, input: &mut Input) -> Result<(), Failed> {
-        let Some(limits) = self.image_limits() else { return Ok(()) };
-        if input.attachments.is_empty() && input.text.len() < limits.line_bytes / 6 {
-            return Ok(());
-        }
-        let tool = self.bridge.is_some().then_some(VIEW_IMAGE);
-        let files = std::mem::take(&mut input.attachments);
-        let fitted = images::fit_message(input.text.clone(), files, limits, tool).await;
-        input.attachments = fitted.map_err(|err| public(&err))?.map_err(Failed::too_large)?;
-        Ok(())
-    }
-
     pub(super) fn refused(&self, operation: &str, ids: &str, failed: &Failed) {
         let line = format!("vendor rpc refused operation={operation} error_code={}{ids}", failed.code);
         self.log(LogLevel::Warn, &line);
@@ -208,7 +191,14 @@ impl VendorSessions {
     }
 
     /// One delivery: the durable claim first, a resume if the session is stopped, then the actor.
-    async fn deliver(self: &Arc<Self>, session: &str, mut input: Input, sent: Sent, claim: Claim, compaction: bool) -> Result<(), Failed> {
+    async fn deliver(
+        self: &Arc<Self>,
+        session: &str,
+        mut input: Input,
+        mut sent: Sent,
+        claim: Claim,
+        compaction: bool,
+    ) -> Result<(), Failed> {
         if !self.unlocked() {
             return Err(failure::vault_locked());
         }
@@ -220,7 +210,8 @@ impl VendorSessions {
         if claim.delivered(records, session).await? {
             return Ok(());
         }
-        self.fit_input(&mut input).await?;
+        // Held until the actor answers, so that a Stop finds the message all the way there.
+        let _preparing = self.fit_input(session, &mut input, &mut sent).await?;
         let started = Instant::now();
         // A Compact is for the session the user saw live: it starts no stopped one.
         if compaction {
@@ -279,8 +270,13 @@ impl VendorSessions {
     pub(super) async fn interrupt_command(self: &Arc<Self>, command_id: &str, session: &str) -> Result<bool, Failed> {
         let (service, id) = (Arc::clone(self), session.to_owned());
         let work = async move {
-            let live = service.live(&id).ok_or_else(failure::not_live)?;
-            live.interrupt(service.relay.as_ref()).map(|()| Done::Nothing)
+            // A message being scaled down has no turn yet; a Stop keeps it back.
+            let preparing = service.preparing.stop(&id);
+            let stopped = match service.live(&id) {
+                Some(live) => live.interrupt(service.relay.as_ref()),
+                None => Err(failure::not_live()),
+            };
+            stopped.or_else(|failed| if preparing { Ok(()) } else { Err(failed) }).map(|()| Done::Nothing)
         };
         let done = self.commands.run(command_id, &["interrupt", session], INTERRUPT_LIMIT, work).await?;
         Ok(done.is_some())

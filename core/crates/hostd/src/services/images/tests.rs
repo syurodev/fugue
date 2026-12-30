@@ -9,7 +9,8 @@ use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
 use super::fit::{all_as_they_are, fit};
 use super::image_id;
 
-const LIMITS: ImageLimits = ImageLimits { long_edge: 2576, patches: 4784, line_bytes: (8 << 20) - (256 << 10), region_bytes: 5 << 19 };
+const LIMITS: ImageLimits =
+    ImageLimits { long_edge: 2576, patches: 4784, line_bytes: (8 << 20) - (256 << 10), region_bytes: 5 << 19, max_side: 8000 };
 const TOOL: Option<&str> = Some("fugue_view_image");
 
 fn png(width: u32, height: u32) -> Vec<u8> {
@@ -112,11 +113,20 @@ fn a_prompt_that_fills_the_line_is_refused() {
     assert!(fit(&text, Vec::new(), LIMITS, TOOL).unwrap_err().contains("too large"));
 }
 
+fn crc32(data: &[u8]) -> u32 {
+    !data
+        .iter()
+        .fold(u32::MAX, |crc, &byte| (0..8).fold(crc ^ u32::from(byte), |crc, _| (crc >> 1) ^ (0xEDB8_8320 & 0u32.wrapping_sub(crc & 1))))
+}
+
 #[test]
 fn what_the_api_is_sure_to_refuse_and_cannot_be_scaled_is_refused() {
     // Over the caps by its header, small in bytes.
     let mut huge = png(2, 2);
     huge[16..20].copy_from_slice(&20_000_u32.to_be_bytes());
+    // The header is only read with its checksum right.
+    let crc = crc32(&huge[12..29]);
+    huge[29..33].copy_from_slice(&crc.to_be_bytes());
     let refused = fit("", vec![file("huge.png", "image/png", huge)], LIMITS, TOOL).unwrap_err();
     assert!(refused.contains("\"huge.png\"") && refused.contains("16384"), "{refused}");
     // Readable header, data that does not decode, a side over 8000.
@@ -138,4 +148,18 @@ fn what_cannot_be_decoded_and_may_still_be_taken_goes_as_it_is() {
         let fitted = fit("", vec![file("a.png", "image/png", data.clone())], LIMITS, TOOL).unwrap();
         assert_eq!((&*fitted[0].data, fitted[0].note.as_str()), (&data, ""));
     }
+}
+
+/// A sentence over 256 bytes is not passed on, and with it would go the file and the limit.
+#[test]
+fn a_long_name_is_cut_and_the_limit_stays() {
+    let name = format!("{}.png", "\u{8a2d}".repeat(80));
+    let mut broken = png(9000, 10);
+    broken.truncate(100);
+    let refused = fit("", vec![file(&name, "image/png", broken)], LIMITS, TOOL).unwrap_err();
+    assert!(refused.len() <= 256, "{} bytes", refused.len());
+    assert!(refused.starts_with("\"\u{8a2d}") && refused.contains("...\"") && refused.contains("8000"), "{refused}");
+    let pdf = vec![file(&name.replace("png", "pdf"), "application/pdf", vec![b'x'; 7 << 20])];
+    let refused = fit("", pdf, LIMITS, TOOL).unwrap_err();
+    assert!(refused.len() <= 256 && refused.contains("MB"), "{refused}");
 }

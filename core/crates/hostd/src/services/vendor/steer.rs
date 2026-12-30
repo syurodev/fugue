@@ -36,7 +36,7 @@ impl VendorSessions {
         done.map(drop).ok_or_else(still_running)
     }
 
-    async fn deliver_steer(&self, session: &str, mut input: Input, sent: Sent, claim: Claim, seen: Seen) -> Result<(), Failed> {
+    async fn deliver_steer(&self, session: &str, mut input: Input, mut sent: Sent, claim: Claim, seen: Seen) -> Result<(), Failed> {
         if !self.unlocked() {
             return Err(failure::vault_locked());
         }
@@ -47,7 +47,7 @@ impl VendorSessions {
         }
         self.account_still_served(session).await?;
         self.check_input(&input)?;
-        self.fit_input(&mut input).await?;
+        let _preparing = self.fit_input(session, &mut input, &mut sent).await?;
         let outcome = match self.live(session) {
             Some(live) => {
                 let asked = claim.clone();

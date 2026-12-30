@@ -7,16 +7,12 @@ use std::sync::Arc;
 use fugue_imagehdr::Refusal;
 use fugue_imagework::{Keep, MAX_DECODE_BYTES};
 use fugue_vendor_contract::composer::format_attachment_size;
-use fugue_vendor_contract::{sanitize_attachment_name, Attachment, AttachmentKind, ImageLimits};
+use fugue_vendor_contract::{base64_len, bytes_in, sanitize_attachment_name, Attachment, AttachmentKind, ImageLimits};
 
 use super::image_id;
 
-/// The room of the line around one file, its note included.
-const PER_FILE: usize = 1024;
-/// The room around the text and the files.
-const ENVELOPE: usize = 1024;
-/// A side over this is refused by the API, so an image that cannot be scaled down must not have one.
-const API_MAX_SIDE: u32 = 8000;
+/// The most bytes of a file's name in a refusal, which must stay short enough to be passed on whole.
+const NAME_BYTES: usize = 96;
 
 /// The bytes a text takes in the line, escaped as the adapters write JSON.
 fn wire_len(text: &str) -> usize {
@@ -30,18 +26,15 @@ fn wire_len(text: &str) -> usize {
         .sum()
 }
 
-/// The length of `bytes` bytes in base64.
-fn base64_len(bytes: usize) -> usize {
-    bytes.div_ceil(3).saturating_mul(4)
-}
-
-/// The most bytes that take at most `room` in base64.
-fn bytes_in(room: usize) -> usize {
-    room / 4 * 3
-}
-
+/// The name as a refusal says it, cut between two characters.
 fn name(file: &Attachment) -> String {
-    sanitize_attachment_name(&file.name)
+    let mut name = sanitize_attachment_name(&file.name);
+    if name.len() > NAME_BYTES {
+        let end = (0..=NAME_BYTES).rev().find(|&at| name.is_char_boundary(at)).unwrap_or(0);
+        name.truncate(end);
+        name.push_str("...");
+    }
+    name
 }
 
 fn size_words(bytes: usize) -> String {
@@ -54,8 +47,8 @@ fn keep(limits: ImageLimits) -> Keep {
 
 /// The room the images share, or why there is none: the text and the PDFs cannot be made smaller.
 fn image_room(text: &str, files: &[Attachment], limits: ImageLimits) -> Result<usize, String> {
-    let used = ENVELOPE + wire_len(text) + files.len() * PER_FILE;
-    let left = limits.line_bytes.checked_sub(used).ok_or("This message is too large to send. Shorten it or attach fewer files.")?;
+    let left =
+        limits.files_room(wire_len(text), files.len()).ok_or("This message is too large to send. Shorten it or attach fewer files.")?;
     let pdfs = files.iter().filter(|file| file.kind() == AttachmentKind::Pdf);
     let total: usize = pdfs.clone().map(|file| base64_len(file.data.len())).sum();
     left.checked_sub(total).ok_or_else(|| {
@@ -108,11 +101,13 @@ fn overview(file: &Attachment, room: usize, limits: ImageLimits, tool: Option<&s
     let named = name(file);
     let size = fugue_imagehdr::inspect(&file.data);
     if size == Err(Refusal::TooLarge) {
-        return Err(format!("\"{named}\" is too large: an image can be at most 16384 pixels a side and 50 megapixels."));
+        let megapixels = fugue_imagehdr::MAX_PIXELS / 1_000_000;
+        let side = fugue_imagehdr::MAX_SIDE;
+        return Err(format!("\"{named}\" is too large: an image can be at most {side} pixels a side and {megapixels} megapixels."));
     }
     // What cannot be scaled down goes as it is when the API may still take it.
     let unchanged = |why: String| {
-        let sides_fit = size.is_ok_and(|info| info.width.max(info.height) <= API_MAX_SIDE);
+        let sides_fit = size.is_ok_and(|info| info.width.max(info.height) <= limits.max_side);
         match sides_fit && base64_len(file.data.len()) <= room {
             true => Ok(file.clone()),
             false => Err(why),
@@ -120,8 +115,9 @@ fn overview(file: &Attachment, room: usize, limits: ImageLimits, tool: Option<&s
     };
     let unreadable = || {
         format!(
-            "\"{named}\" cannot be scaled down to fit. An image that cannot be read here can be at most {API_MAX_SIDE} \
+            "\"{named}\" cannot be scaled down to fit. An image that cannot be read here can be at most {} \
              pixels a side and {}.",
+            limits.max_side,
             size_words(bytes_in(room))
         )
     };

@@ -50,6 +50,21 @@ pub struct ImageLimits {
     pub line_bytes: usize,
     /// The most bytes of one region answered to a tool call.
     pub region_bytes: usize,
+    /// The longest side the API takes: an image over it must be scaled down.
+    pub max_side: u32,
+}
+
+/// The room of a line around one file, its note included.
+const PER_FILE: usize = 1024;
+/// The room around the text and the files.
+const ENVELOPE: usize = 1024;
+
+impl ImageLimits {
+    /// The base64 bytes that `files` files may take of a line, beside a text of `text` bytes as
+    /// written there. The check at attach time and the one at send share it.
+    pub fn files_room(&self, text: usize, files: usize) -> Option<usize> {
+        self.line_bytes.checked_sub(ENVELOPE.saturating_add(text).saturating_add(files.saturating_mul(PER_FILE)))
+    }
 }
 
 /// The adapter's declared contract: UI and policy rely only on what is declared here.

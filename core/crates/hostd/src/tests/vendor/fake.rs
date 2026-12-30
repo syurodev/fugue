@@ -337,6 +337,7 @@ impl Session for FakeSession {
             let token = {
                 let mut steered = self.vendor.steered.lock().unwrap();
                 steered.push(format!("{}:{}", turn.id, input.text));
+                self.vendor.files.lock().unwrap().push(input.attachments);
                 format!("steer-{}", steered.len())
             };
             tokio::select! {

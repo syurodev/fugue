@@ -5,6 +5,7 @@ use std::io::Cursor;
 use std::sync::Arc;
 use std::time::Duration;
 
+use fugue_platform::errcode::Code;
 use fugue_platform::redact::Secret;
 use fugue_proto::generated::fugue::sessiontools::v1 as pb;
 use fugue_rpc::CallContext;
@@ -279,12 +280,41 @@ async fn a_refused_steer_drops_its_originals() {
     let (session, _) = started(&host, "start-1", PID).await;
     send_design(&host, &session).await;
     let other = Arc::new(png_of(64, 64));
-    let file =
-        |data: &Arc<Vec<u8>>| Attachment { name: "other.png".to_owned(), media_type: "image/png".to_owned(), data: Arc::clone(data) };
+    let file = |data: &Arc<Vec<u8>>| Attachment {
+        name: "other.png".to_owned(),
+        media_type: "image/png".to_owned(),
+        data: Arc::clone(data),
+        note: String::new(),
+    };
     let message = ops::Message { session_id: session.clone(), text: "and".to_owned(), attachments: vec![file(&other)] };
     *host.vendor.steer_refused.lock().unwrap() = Some(fugue_vendor_contract::turn_not_running);
     host.service.steer_command("steer-1", message).await.unwrap_err();
     assert!(host.transcripts.originals().get(&session, &images::image_id(&other)).is_none(), "held after the refusal");
     assert!(host.transcripts.originals().get(&session, &id()).is_some(), "the running turn's image went");
+    host.stop().await;
+}
+
+/// Deeper than the app draws, and not too large to scale down: the note offers the tool, so the
+/// original is kept for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_overviewed_image_the_app_cannot_draw_can_still_be_looked_at() {
+    let host = Host::start().await;
+    let (session, token) = started(&host, "start-1", PID).await;
+    let mut out = Cursor::new(Vec::new());
+    DynamicImage::ImageLuma16(image::ImageBuffer::new(6000, 4300)).write_to(&mut out, ImageFormat::Png).unwrap();
+    let deep = out.into_inner();
+    let file =
+        Attachment { name: "deep.png".to_owned(), media_type: "image/png".to_owned(), data: Arc::new(deep.clone()), note: String::new() };
+    let message = ops::Message { session_id: session.clone(), text: "look".to_owned(), attachments: vec![file] };
+    host.service.send_command("send-1", message).await.unwrap();
+    assert!(host.vendor.files.lock().unwrap().last().unwrap()[0].note.contains(VIEW_IMAGE));
+    end_turn(&host, &session).await;
+    let (served, ctx) = attached(&host, &token, 1).await;
+    let answer = call(&served, ctx, &region(&images::image_id(&deep), 0, 0, 100, 100)).await;
+    assert!(!answer.is_error, "{}", answer.text);
+    let items = host.transcripts.records().transcript(&session, 0, 100).await.unwrap();
+    let item = items.iter().find(|item| item.kind == "user_message").unwrap();
+    let read = host.transcripts.message_attachment(&session, &item.id, 0).await;
+    assert_eq!(read.map(drop).map_err(|err| err.code()), Err(Code::TranscriptItemNotOpenable));
     host.stop().await;
 }

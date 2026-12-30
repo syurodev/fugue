@@ -51,6 +51,8 @@ pub(crate) async fn decoding<T: Send + 'static>(work: impl FnOnce() -> T + Send 
     run(place().await?, work).await
 }
 
+pub(crate) use fit::all_as_they_are;
+
 /// `files` as they go to a model with `text`: an image over `limits` as an overview with a note
 /// that names it, the rest as they are. An `Err` of the inner result is the sentence for the user
 /// about what cannot go; `tool` is the name a model looks at regions with, when the session has it.
@@ -60,9 +62,6 @@ pub(crate) async fn fit_message(
     limits: ImageLimits,
     tool: Option<&'static str>,
 ) -> Result<Result<Vec<Attachment>, String>, Error> {
-    if fit::all_as_they_are(&text, &files, limits) {
-        return Ok(Ok(files));
-    }
     decoding(move || fit::fit(&text, files, limits, tool)).await
 }
 
