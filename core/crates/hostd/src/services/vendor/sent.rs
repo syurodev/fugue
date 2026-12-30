@@ -85,9 +85,10 @@ impl Sent {
         self.stop.as_ref().is_some_and(CancellationToken::is_cancelled)
     }
 
-    /// Each kept image with its id, as the transcript will name it.
-    pub(super) fn originals(&self) -> impl Iterator<Item = (&str, &Arc<Vec<u8>>)> {
-        self.files.iter().filter(|file| file.keep).filter_map(|file| file.image.as_ref().map(|data| (file.image_id.as_str(), data)))
+    /// Each kept image with its id and name, as the transcript will name it.
+    pub(super) fn originals(&self) -> impl Iterator<Item = (&str, &str, &Arc<Vec<u8>>)> {
+        let kept = self.files.iter().filter(|file| file.keep);
+        kept.filter_map(|file| file.image.as_ref().map(|data| (file.image_id.as_str(), file.name.as_str(), data)))
     }
 }
 

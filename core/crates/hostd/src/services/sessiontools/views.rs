@@ -38,9 +38,10 @@ fn area(fields: &serde_json::Map<String, Value>) -> Option<(&str, [i64; 4])> {
 }
 
 fn words(id: &str, viewed: &Viewed) -> String {
-    let Viewed { picture, rect, width, height } = viewed;
+    let Viewed { name, picture, rect, width, height } = viewed;
+    // The first line is what the row of the call names (`fugue-transcript`).
     let mut text = format!(
-        "Image {id}, {width}x{height} pixels. The region x={} y={} width={} height={}, shown at {}x{}.",
+        "File: {name}\nImage {id}, {width}x{height} pixels. The region x={} y={} width={} height={}, shown at {}x{}.",
         rect.x, rect.y, rect.width, rect.height, picture.width, picture.height
     );
     if (picture.width, picture.height) != (rect.width, rect.height) {

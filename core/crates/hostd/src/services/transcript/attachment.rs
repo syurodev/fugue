@@ -56,14 +56,14 @@ impl Transcripts {
         &self.originals
     }
 
-    /// The bytes of the image `id` of a message of `session`, and the unlock they were read in: ask
+    /// The name and bytes of the image `id` of a message of `session`, and the unlock they were read in: ask
     /// [`Transcripts::unchanged`] before anything made of them leaves. `None`: the session has
     /// such an image and its original was not kept.
-    pub(in crate::services) async fn original(&self, session: &str, id: &str) -> Result<(Option<Arc<Vec<u8>>>, Snapshot), Error> {
+    pub(in crate::services) async fn original(&self, session: &str, id: &str) -> Result<(Option<(String, Arc<Vec<u8>>)>, Snapshot), Error> {
         let epoch = self.read_epoch().await?.ok_or_else(locked)?;
         // The held one first: it goes only after its row is written, so one of the two answers.
-        if let Some(data) = self.originals.get(session, id) {
-            return Ok((Some(data), epoch));
+        if let Some(held) = self.originals.get(session, id) {
+            return Ok((Some(held), epoch));
         }
         let mut named = false;
         for stored in self.store.user_messages(session, MAX_MESSAGES).await? {
@@ -72,7 +72,7 @@ impl Transcripts {
             named = true;
             if !file.pieces.is_empty() {
                 let data = self.pieces(session, &file.pieces, file.size).await?;
-                return Ok((Some(Arc::new(data)), epoch));
+                return Ok((Some((file.name, Arc::new(data))), epoch));
             }
         }
         match named {

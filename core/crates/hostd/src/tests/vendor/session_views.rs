@@ -61,7 +61,7 @@ async fn attached(host: &Host, token: &Secret<String>, conn: u64) -> (Served, Ca
 async fn assert_shows_the_region(served: &Served, ctx: CallContext) {
     let answer = call(served, ctx, &region(&id(), 2000, 50, 100, 40)).await;
     assert!(!answer.is_error, "{}", answer.text);
-    let told = format!("Image {}, 3000x200 pixels. The region x=2000 y=50 width=100 height=40, shown at 100x40.", id());
+    let told = format!("File: design.png\nImage {}, 3000x200 pixels. The region x=2000 y=50 width=100 height=40, shown at 100x40.", id());
     assert_eq!(answer.text, told);
     let [shown] = answer.images.as_slice() else { panic!("one image") };
     assert_eq!(shown.mime_type, "image/png");
@@ -97,7 +97,7 @@ async fn the_held_original_answers_before_any_row_names_it() {
     let (session, token) = started(&host, "start-1", PID).await;
     let (served, ctx) = attached(&host, &token, 1).await;
     let data = Arc::new(design());
-    host.transcripts.originals().put(&session, [(id().as_str(), &data)].into_iter());
+    host.transcripts.originals().put(&session, [(id().as_str(), "design.png", &data)].into_iter());
     assert_shows_the_region(&served, ctx).await;
     host.transcripts.originals().clear(&session);
     let answer = call(&served, ctx, &region(&id(), 0, 0, 10, 10)).await;
@@ -261,7 +261,7 @@ async fn a_look_that_waits_has_read_nothing() {
     let host = Host::start().await;
     let (session, _) = started(&host, "start-1", PID).await;
     let data = Arc::new(design());
-    host.transcripts.originals().put(&session, [(id().as_str(), &data)].into_iter());
+    host.transcripts.originals().put(&session, [(id().as_str(), "design.png", &data)].into_iter());
     let limits = host.service.image_limits().unwrap();
     let place = images::place().await.unwrap();
     let wanted = id();

@@ -80,6 +80,8 @@ pub(crate) async fn fit_message(
 
 /// A region of an image, and the size of the whole original.
 pub(crate) struct Viewed {
+    /// The name of the file the image was.
+    pub(crate) name: String,
     pub(crate) picture: Picture,
     pub(crate) rect: Rect,
     pub(crate) width: u32,
@@ -110,7 +112,7 @@ pub(crate) async fn view(
     // The place first: a call that waits holds no copy of an original.
     let place = place().await.map_err(|err| refusal(&err).to_owned())?;
     let (data, epoch) = transcripts.original(session, id).await.map_err(|err| refusal(&err).to_owned())?;
-    let data = data.ok_or(NOT_KEPT)?;
+    let (name, data) = data.ok_or(NOT_KEPT)?;
     let keep = Keep { long_edge: limits.long_edge, patches: limits.patches };
     let work = move |gone: CancellationToken| {
         let mut decoded = fugue_imagework::decode(&data).map_err(|_| UNREADABLE.to_owned())?;
@@ -119,7 +121,7 @@ pub(crate) async fn view(
         let [x, y, w, h] = area;
         decoded.stop_when(move || gone.is_cancelled());
         match decoded.region(x, y, w, h, keep, limits.region_bytes) {
-            Ok((picture, rect)) => Ok(Viewed { picture, rect, width, height }),
+            Ok((picture, rect)) => Ok(Viewed { name, picture, rect, width, height }),
             Err(Fault::Outside) => Err(format!(
                 "the region has no pixel of the image, which is {width}x{height}: x goes from 0 to {}, y from 0 to {}, \
                  and width and height are at least 1",
@@ -175,19 +177,20 @@ mod unit {
         static STARTED: AtomicUsize = AtomicUsize::new(0);
         let runtime = tokio::runtime::Builder::new_current_thread().max_blocking_threads(1).build().unwrap();
         runtime.block_on(async {
+            // A place of its own: other tests hold the host's one.
+            let slot = Arc::new(Semaphore::new(1));
+            let place = Arc::clone(&slot).acquire_owned().await.unwrap();
             let (release, held) = std::sync::mpsc::channel::<()>();
             let busy = tokio::task::spawn_blocking(move || held.recv());
-            let mut queued = Box::pin(decoding(|_| STARTED.fetch_add(1, Ordering::SeqCst)));
-            // Polled until it has taken the place and waits for a thread.
-            while DECODE.available_permits() > 0 || futures::poll!(&mut queued).is_ready() {
-                assert!(futures::poll!(&mut queued).is_pending());
-                tokio::task::yield_now().await;
-            }
+            let mut queued = Box::pin(run(place, |_| STARTED.fetch_add(1, Ordering::SeqCst)));
+            // One poll hands the work to the pool, whose only thread is busy.
             assert!(futures::poll!(&mut queued).is_pending());
             drop(queued);
+            assert_eq!(slot.available_permits(), 0, "the work was not queued with its place");
             release.send(()).unwrap();
             busy.await.unwrap().unwrap();
-            decoding(|_| ()).await.unwrap();
+            // Given back once the queued work was reached.
+            drop(slot.acquire().await.unwrap());
         });
         assert_eq!(STARTED.load(Ordering::SeqCst), 0);
     }

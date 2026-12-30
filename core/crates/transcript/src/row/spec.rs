@@ -163,6 +163,9 @@ fn inspect_file_change(item: &RowItem, input: &ToolInput, running: bool) -> RowS
 }
 
 fn inspect_tool(item: &RowItem, input: &ToolInput, running: bool) -> RowSpec {
+    if let Some(own) = super::own::own_tool(item) {
+        return RowSpec { label: own.label.to_string(), query: own.object, ..with_verb(VERB_CALLED, running) };
+    }
     let verb = classify_tool(&item.meta.tool);
     let mut spec = with_verb(verb, running);
     match verb {
