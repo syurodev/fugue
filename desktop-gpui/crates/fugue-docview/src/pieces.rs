@@ -12,7 +12,6 @@ use markdown::mdast::Node;
 
 use crate::answer::{self, Answered};
 use crate::depth;
-use crate::md_blocks;
 
 /// A new piece starts at the next block once one has this many bytes, and at every heading.
 const PIECE: usize = 1024;
@@ -92,25 +91,11 @@ pub fn read_pieces(source: Arc<str>) -> Answered<Option<Vec<Piece>>> {
     answered
 }
 
-/// Whether each text the view is handed for a piece is as shallow as the document: cut out and read on its own it
-/// need not read as it did in place.
-fn shallow_alone(piece: &Piece) -> bool {
-    let parts = md_blocks::parts_given(&piece.text, &piece.definitions);
-    parts.iter().all(|part| depth::tree(part).map(depth::dismantle).is_some())
-}
-
-/// A block whose HTML the view could not draw, as a code block of what is written, with why above it.
-fn written(block: &str) -> String {
-    let longest = block.split(|c| c != '`').map(str::len).max().unwrap_or(0);
-    let fence = "`".repeat(longest.max(2) + 1);
-    format!("*This HTML is nested too deeply to draw: shown as written.*\n\n{fence}\n{block}\n{fence}")
-}
-
 fn cut(source: &str) -> Option<Vec<Piece>> {
     let root = depth::tree(source)?;
     // The bytes and lines of each piece, and what its blocks define and use.
     let mut cut: Vec<(usize, usize, u32, u32, Links)> = Vec::new();
-    // The bytes at which the pieces start that are shown as written: each is one block.
+    // The bytes at which a piece of too crowded HTML starts: alone, so that only it is shown as written.
     let mut plain: HashSet<usize> = HashSet::new();
     // Each definition with its bytes and what it refers to in turn.
     let mut definitions: HashMap<String, (usize, usize, Vec<String>)> = HashMap::new();
@@ -123,7 +108,7 @@ fn cut(source: &str) -> Option<Vec<Piece>> {
         for (name, start, end, uses) in &found.defines {
             definitions.entry(name.clone()).or_insert((*start, *end, uses.clone()));
         }
-        let crowded = depth::crowded_block(source.get(from..to).unwrap_or_default());
+        let crowded = depth::crowded_text(source.get(from..to).unwrap_or_default());
         if crowded {
             plain.insert(from);
         }
@@ -160,11 +145,9 @@ fn cut(source: &str) -> Option<Vec<Piece>> {
             wanted.extend(uses.iter().map(String::as_str));
             extra.push((name.to_owned(), SharedString::from(source.get(*start..*stop).unwrap_or_default().to_owned())));
         }
-        let text = if plain.contains(&from) { written(text) } else { text.to_owned() };
-        Piece { text: text.into(), definitions: extra.into(), line, lines: end.saturating_sub(line).max(1) }
+        Piece { text: text.to_owned().into(), definitions: extra.into(), line, lines: end.saturating_sub(line).max(1) }
     });
-    let pieces: Vec<Piece> = pieces.collect();
-    pieces.iter().all(shallow_alone).then_some(pieces)
+    Some(pieces.collect())
 }
 
 #[cfg(test)]

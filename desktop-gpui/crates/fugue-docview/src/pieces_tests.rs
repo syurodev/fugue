@@ -110,11 +110,14 @@ fn only_the_html_too_crowded_to_draw_is_shown_as_written() {
     let tagged = format!("<div>\n{}", "<span><div></span>\n".repeat(300));
     let source = format!("# Title\n\n{tagged}\nAfter ``` it.\n");
     let cut: Vec<String> = cut_of(&source).iter().map(|piece| piece.text.to_string()).collect();
-    let plain = cut.iter().find(|piece| piece.contains("shown as written")).map(String::as_str).unwrap_or_default();
-    assert!(plain.contains("\n````\n<div>") || plain.contains("\n```\n<div>"), "{plain:.80}");
+    let refused: Vec<&String> = cut.iter().filter(|piece| !crate::depth::drawable(piece)).collect();
+    assert!(refused.len() == 1 && refused[0].starts_with("<div>"), "{}", refused.len());
+    let written = crate::depth::written("```\n<div>");
+    assert!(written.contains("shown as written") && written.ends_with("\n````\n```\n<div>\n````"), "{written}");
+    assert!(crate::depth::drawable(&written));
     assert!(cut.iter().any(|piece| piece.starts_with("# Title")) && cut.iter().any(|piece| piece.starts_with("After")));
     // A table of contributors is read: what holds nothing is not counted.
     let row = "<td><a href=\"#\"><img src=\"a.png\"><br><sub><b>Name</b></sub></a><br><a href=\"#\">x</a></td>\n";
     let contributors = format!("<table>\n<tbody>\n<tr>\n{}</tr>\n</tbody>\n</table>\n", row.repeat(5));
-    assert!(cut_of(&contributors).iter().all(|piece| !piece.text.contains("shown as written")));
+    assert!(cut_of(&contributors).iter().all(|piece| crate::depth::drawable(&piece.text)));
 }

@@ -2,7 +2,9 @@
 //! a document nested deeper than anything a person writes is shown as its source. The depth is read from the tree of
 //! the parser the view uses, and from the tags of each piece of HTML, which the view reads one at a time.
 //!
-//! Only for documents, on a thread of their own (`pieces`): messages have their own cap.
+//! Only for documents: messages have their own cap. A whole document is read on a thread of its own (`pieces`); each
+//! text of it is asked about again (`drawable`) where it is handed to a view, since cut out and read alone it need not
+//! read as it did in place.
 
 use markdown::mdast::Node;
 use markdown::ParseOptions;
@@ -54,8 +56,8 @@ fn crowded(root: &Node) -> bool {
     false
 }
 
-/// Whether a block is to be shown as written: HTML of it has too many tags, read with its math or as prose.
-pub(crate) fn crowded_block(source: &str) -> bool {
+/// Whether HTML of the text has too many tags, read with its math or as prose.
+pub(crate) fn crowded_text(source: &str) -> bool {
     let read = |math| {
         parse(source, math).is_some_and(|root| {
             let found = crowded(&root);
@@ -64,6 +66,18 @@ pub(crate) fn crowded_block(source: &str) -> bool {
         })
     };
     tags(source) > TAGS && (read(true) || source.contains('$') && read(false))
+}
+
+/// Whether the view can draw `source`, read alone.
+pub(crate) fn drawable(source: &str) -> bool {
+    !crowded_text(source) && tree(source).map(dismantle).is_some()
+}
+
+/// A text the view cannot draw, as a code block of what is written, with why above it.
+pub(crate) fn written(source: &str) -> String {
+    let longest = source.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest.max(2) + 1);
+    format!("*This HTML is nested too deeply to draw: shown as written.*\n\n{fence}\n{source}\n{fence}")
 }
 
 /// Takes a tree apart without calling itself, as a deep one would be dropped.
