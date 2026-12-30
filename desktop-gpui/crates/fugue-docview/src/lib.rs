@@ -16,6 +16,7 @@ mod images;
 mod links;
 mod md_alert;
 mod md_blocks;
+mod nesting;
 
 pub use code_copy::{CodeCopy, HoldFn};
 pub use images::ImageContext;

@@ -23,9 +23,10 @@ use crate::fences::{closed, content, split, Part};
 use crate::images::{self, ImageContext, ImageOrProse};
 use crate::links;
 use crate::md_alert;
+use crate::nesting;
 use fugue_store::TranscriptRowSpec;
-use ui_kit::h_scroll;
 use ui_kit::px;
+use ui_kit::{h_scroll, plain_text};
 
 /// Gap between a block and the prose next to it, the same as between paragraphs.
 const PART_GAP: f32 = 12.0;
@@ -56,6 +57,8 @@ enum View {
 struct Split {
     source: Option<SharedString>,
     parts: Option<Vec<View>>,
+    /// Nested further than the view can draw: the text is shown as written.
+    deep: bool,
 }
 
 fn code(source: &str) -> View {
@@ -92,8 +95,8 @@ impl Split {
         if self.source.as_ref() == Some(source) {
             return;
         }
-        let parts = views(source);
-        self.parts = (!matches!(parts.as_slice(), [View::Prose(_)])).then_some(parts);
+        self.deep = nesting::too_deep(source);
+        self.parts = (!self.deep).then(|| views(source)).filter(|parts| !matches!(parts.as_slice(), [View::Prose(_)]));
         self.source = Some(source.clone());
     }
 }
@@ -131,6 +134,9 @@ impl RenderOnce for MdBlocks {
         }
         let state = window.use_keyed_state((self.id.clone(), "split"), cx, |_, _| Split::default());
         state.update(cx, |split, _| split.refresh(&self.source));
+        if state.read(cx).deep {
+            return plain_text(self.id, self.source).into_any_element();
+        }
         let Some(parts) = state.read(cx).parts.clone() else {
             return links::markdown(self.id, self.source, self.spec, self.copy, 0).into_any_element();
         };
