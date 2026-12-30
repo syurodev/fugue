@@ -124,3 +124,18 @@ fn nothing_below_the_sent_message_moves_a_reader_parked_at_it(cx: &mut TestAppCo
     assert_eq!(rows, ALL_ROWS);
     assert_eq!(moved_after("reader at the sent message", &moves), Vec::<&str>::new());
 }
+
+#[gpui::test]
+fn a_pane_that_grows_to_the_oldest_row_reads_the_older_page(cx: &mut TestAppContext) {
+    let (transcript, cx) = open(DemoReader::Tail, cx);
+    let len = |cx: &mut VisualTestContext| transcript.read_with(cx, |t, _| t.rows().map_or(0, |rows| rows.rows().len()));
+    cx.executor().advance_clock(Duration::from_millis(700));
+    cx.run_until_parked();
+    assert_eq!(len(cx), 12);
+    // Tall enough for every row: the list learns that in its layout. The script's next step is later than what follows.
+    cx.simulate_resize(gpui::size(screen_px(900.0), screen_px(4.0 * HEIGHT)));
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_millis(600));
+    cx.run_until_parked();
+    assert!(len(cx) >= 24, "{}", len(cx));
+}
