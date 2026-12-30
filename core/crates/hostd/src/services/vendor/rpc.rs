@@ -120,7 +120,9 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, service: &Arc<VendorSe
         let message = Message {
             session_id: req.session_id,
             text: req.text,
-            attachments: attachments.map(|a| Attachment { name: a.name, media_type: a.media_type, data: a.data.into() }).collect(),
+            attachments: attachments
+                .map(|a| Attachment { name: a.name, media_type: a.media_type, data: a.data.into(), ..Attachment::default() })
+                .collect(),
         };
         match req.compaction {
             true => s.compact_command(&req.command_id, message).await?,

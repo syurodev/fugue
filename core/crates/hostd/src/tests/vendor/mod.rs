@@ -25,6 +25,7 @@ mod fake;
 mod fake_controls;
 mod fake_events;
 mod faults;
+mod fitting;
 mod gate;
 mod group;
 mod group_guards;

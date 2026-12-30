@@ -253,7 +253,7 @@ async fn what_the_vendor_cannot_take_is_refused_before_the_command_is_claimed() 
     host.vendor.no_images.store(true, Ordering::SeqCst);
     let image = || {
         let data = b"\x89PNG\r\n\x1a\n".to_vec();
-        let file = Attachment { name: "a.png".to_owned(), media_type: "image/png".to_owned(), data: data.into() };
+        let file = Attachment { name: "a.png".to_owned(), media_type: "image/png".to_owned(), data: data.into(), note: String::new() };
         ops::Message { session_id: session.clone(), text: "look".to_owned(), attachments: vec![file] }
     };
     let steered = host.service.steer_command("steer-1", image()).await.unwrap_err();

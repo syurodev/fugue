@@ -27,6 +27,9 @@ pub struct Attachment {
     pub media_type: String,
     /// Shared, so that the host can hold on to an image after the adapter took its copy.
     pub data: Arc<Vec<u8>>,
+    /// Words of the host that go to the model right after the file, as a text block of their own;
+    /// empty for none. Never a file's words.
+    pub note: String,
 }
 
 impl fmt::Debug for Attachment {

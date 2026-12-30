@@ -35,6 +35,8 @@ pub fn failure_text(code: &str) -> &'static str {
         STOP_FAILED => "Stop was not carried out. Press it again if Claude is still working.",
         REQUEST_CANCELED => "The request was canceled. Try again.",
         "vendor.turn_not_active" => "No turn is running in this session any more. Send the message as a new turn.",
+        "vendor.attachment_too_large" => "An attached file is too large to send. Attach a smaller one, then send again.",
+        "frame_too_large" => "This message is too large to send. Attach fewer or smaller files, then send again.",
         "vendor.unsupported" => "This vendor does not support that action. Wait for the turn to end, then send again.",
         "vendor.command_unavailable" => "That action is not available for this session right now.",
         "vendor.unknown_command" => "The host did not recognise that action. Update Fugue and try again.",
@@ -61,7 +63,7 @@ impl ComposerState {
         let code = self.error()?;
         let key = self.key()?;
         // The host's own sentence says what does help, which the code alone cannot.
-        let says = code == "vendor.session_state" || code == SEND_NOW_SAID;
+        let says = code == "vendor.session_state" || code == "vendor.attachment_too_large" || code == SEND_NOW_SAID;
         let said = self.said.as_ref().filter(|(k, _)| says && *k == key);
         if let Some((_, line)) = said {
             return Some(line);
@@ -117,6 +119,13 @@ mod tests {
         assert!(failure_text("unavailable").contains("not reachable"));
         assert!(failure_text("something.new").contains("refused this request"));
         assert!(failure_text(PROMPT_TOO_LONG).contains("too long"));
+    }
+
+    #[test]
+    fn a_message_too_large_never_blames_the_settings() {
+        for code in ["vendor.attachment_too_large", "frame_too_large"] {
+            assert!(failure_text(code).contains("too large"), "{code}");
+        }
     }
 
     #[test]

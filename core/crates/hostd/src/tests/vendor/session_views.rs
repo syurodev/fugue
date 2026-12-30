@@ -33,7 +33,8 @@ fn id() -> String {
 }
 
 async fn send_design(host: &Host, session: &str) {
-    let file = Attachment { name: "design.png".to_owned(), media_type: "image/png".to_owned(), data: Arc::new(design()) };
+    let file =
+        Attachment { name: "design.png".to_owned(), media_type: "image/png".to_owned(), data: Arc::new(design()), note: String::new() };
     let message = ops::Message { session_id: session.to_owned(), text: "look".to_owned(), attachments: vec![file] };
     host.service.send_command("send-image", message).await.unwrap();
 }

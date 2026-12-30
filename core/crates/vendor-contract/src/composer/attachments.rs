@@ -73,7 +73,15 @@ fn verdict(candidate: &AttachmentCandidate) -> AttachmentVerdict {
     AttachmentVerdict { name, media_type, kind, error: String::new() }
 }
 
-fn refusal(v: &AttachmentVerdict, size: i64, accepted: usize, total: i64, capability: &Capability) -> String {
+/// The PDFs a line can carry, all together: each takes a third more in base64. The host checks
+/// the whole message again when it is sent.
+fn pdf_room(capability: &Capability) -> Option<i64> {
+    let line = capability.images?.line_bytes.saturating_sub(64 << 10);
+    i64::try_from(line / 4 * 3).ok()
+}
+
+fn refusal(v: &AttachmentVerdict, size: i64, accepted: usize, total: i64, pdf_total: i64, capability: &Capability) -> String {
+    let pdfs = pdf_room(capability);
     let name = &v.name;
     let over = |bytes: usize| u64::try_from(size).is_ok_and(|s| s > bytes as u64);
     if accepted >= MAX_ATTACHMENTS {
@@ -90,6 +98,9 @@ fn refusal(v: &AttachmentVerdict, size: i64, accepted: usize, total: i64, capabi
         format!("\"{name}\" exceeds the {} text attachment limit.", limit(MAX_INLINE_TEXT_BYTES))
     } else if over(MAX_ATTACHMENT_BYTES) {
         format!("\"{name}\" exceeds the {} file size limit.", limit(MAX_ATTACHMENT_BYTES))
+    } else if v.kind == AttachmentKind::Pdf && pdfs.is_some_and(|most| pdf_total.saturating_add(size) > most) {
+        let most = format_attachment_size(pdfs.unwrap_or_default());
+        format!("\"{name}\" is too large to send: the PDFs of one message can be at most {most} together.")
     } else if total.saturating_add(size) > MAX_ATTACHMENT_TOTAL_BYTES as i64 {
         format!("Total attachments exceed the {} turn limit.", limit(MAX_ATTACHMENT_TOTAL_BYTES))
     } else {
@@ -99,15 +110,18 @@ fn refusal(v: &AttachmentVerdict, size: i64, accepted: usize, total: i64, capabi
 
 /// Judges the files in order; an accepted one counts against the limits of the later ones.
 pub fn check_candidates(files: &[AttachmentCandidate], capability: &Capability) -> Vec<AttachmentVerdict> {
-    let (mut accepted, mut total) = (0, 0_i64);
+    let (mut accepted, mut total, mut pdf_total) = (0, 0_i64, 0_i64);
     files
         .iter()
         .map(|file| {
             let mut v = verdict(file);
-            v.error = refusal(&v, file.size, accepted, total, capability);
+            v.error = refusal(&v, file.size, accepted, total, pdf_total, capability);
             if v.error.is_empty() {
                 accepted += 1;
                 total = total.saturating_add(file.size);
+                if v.kind == AttachmentKind::Pdf {
+                    pdf_total = pdf_total.saturating_add(file.size);
+                }
             }
             v
         })
@@ -117,4 +131,29 @@ pub fn check_candidates(files: &[AttachmentCandidate], capability: &Capability) 
 /// Refuses every file with [`ATTACHMENT_UNAVAILABLE`].
 pub fn unavailable_verdicts(files: &[AttachmentCandidate]) -> Vec<AttachmentVerdict> {
     files.iter().map(|file| AttachmentVerdict { error: ATTACHMENT_UNAVAILABLE.to_owned(), ..verdict(file) }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::port::ImageLimits;
+
+    fn check(files: &[(&str, i64)], images: Option<ImageLimits>) -> Vec<String> {
+        let capability = Capability { image_input: true, file_input: true, images, ..Capability::default() };
+        let candidate = |&(name, size): &(&str, i64)| {
+            let media_type = if name.ends_with(".pdf") { "application/pdf" } else { "image/png" };
+            AttachmentCandidate { name: name.to_owned(), media_type: media_type.to_owned(), size }
+        };
+        check_candidates(&files.iter().map(candidate).collect::<Vec<_>>(), &capability).into_iter().map(|v| v.error).collect()
+    }
+
+    #[test]
+    fn pdfs_that_cannot_go_in_one_line_are_said_at_attach_time() {
+        let limits = Some(ImageLimits { long_edge: 2576, patches: 4784, line_bytes: 8 << 20, region_bytes: 1 << 20 });
+        let errors = check(&[("a.pdf", 4 << 20), ("b.pdf", 3 << 20), ("c.png", 9 << 20)], limits);
+        assert_eq!(errors[0], "");
+        assert_eq!(errors[1], "\"b.pdf\" is too large to send: the PDFs of one message can be at most 6.0 MB together.");
+        assert_eq!(errors[2], "", "an image over the line is scaled down");
+        assert_eq!(check(&[("a.pdf", 7 << 20)], None), [""]);
+    }
 }

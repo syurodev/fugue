@@ -11,8 +11,8 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
 use fugue_process::{Identity, Reason, StopProof, StopStatus};
 use fugue_vendor_contract::{
-    turn_not_running, AccountHome, Adapter, Admit, Capability, CloseReason, Controls, Decision, Events, ExitStatus, Input, LoginState,
-    Model, Observation, PeerOwner, Probe, Session, SlashCommand, Spawning, StartSpec, TurnRef,
+    turn_not_running, AccountHome, Adapter, Admit, Attachment, Capability, CloseReason, Controls, Decision, Events, ExitStatus, Input,
+    LoginState, Model, Observation, PeerOwner, Probe, Session, SlashCommand, Spawning, StartSpec, TurnRef,
 };
 use futures::future::BoxFuture;
 use futures::FutureExt;
@@ -27,6 +27,8 @@ pub(super) use super::gate::Gate;
 pub(super) struct Vendor {
     pub(super) script: Mutex<super::fake_events::Script>,
     pub(super) sent: Mutex<Vec<String>>,
+    /// The files of each send and steer, as the adapter got them.
+    pub(super) files: Mutex<Vec<Vec<Attachment>>>,
     pub(super) specs: Mutex<Vec<StartSpec>>,
     pub(super) decisions: Mutex<Vec<(String, bool, bool)>>,
     /// The same answers, whole.
@@ -293,6 +295,7 @@ impl Session for FakeSession {
     fn send(&self, input: Input) -> BoxFuture<'_, Result<TurnRef, Error>> {
         async move {
             self.vendor.sent.lock().unwrap().push(input.text);
+            self.vendor.files.lock().unwrap().push(input.attachments);
             assert!(!self.vendor.send_panics.swap(false, Ordering::SeqCst), "a send that panics");
             if let Some(text) = self.vendor.send_error.lock().unwrap().clone() {
                 return Err(Error::new(Code::Internal, text));

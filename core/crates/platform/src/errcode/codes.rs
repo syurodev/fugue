@@ -64,6 +64,7 @@ codes! {
     ImageTooLarge = "image.too_large",
     ImageUnsupportedType = "image.unsupported_type",
     VendorUnsupported = "vendor.unsupported",
+    VendorAttachmentTooLarge = "vendor.attachment_too_large",
     VendorSessionNotFound = "vendor.session_not_found",
     VendorSessionState = "vendor.session_state",
     VendorTurnNotActive = "vendor.turn_not_active",

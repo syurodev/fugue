@@ -24,6 +24,8 @@ use super::start::{stopped, Profile, CLAUDE, SPAWN_LIMIT};
 use super::view::View;
 use super::VendorSessions;
 use crate::config::LogLevel;
+use crate::services::images;
+use crate::services::sessiontools::VIEW_IMAGE;
 
 const CLOSE_LIMIT: Duration = Duration::from_secs(30);
 const INTERRUPT_LIMIT: Duration = Duration::from_secs(12);
@@ -125,6 +127,21 @@ impl VendorSessions {
         require_native(&input.attachments, &self.adapter.capability()).map_err(|err| public(&err))
     }
 
+    /// Makes the files of `input` fit what goes to the vendor, or refuses the message: before
+    /// anything is claimed or started, so a refused message leaves no turn and no row. The
+    /// transcript keeps the originals.
+    pub(super) async fn fit_input(&self, input: &mut Input) -> Result<(), Failed> {
+        let Some(limits) = self.image_limits() else { return Ok(()) };
+        if input.attachments.is_empty() && input.text.len() < limits.line_bytes / 6 {
+            return Ok(());
+        }
+        let tool = self.bridge.is_some().then_some(VIEW_IMAGE);
+        let files = std::mem::take(&mut input.attachments);
+        let fitted = images::fit_message(input.text.clone(), files, limits, tool).await;
+        input.attachments = fitted.map_err(|err| public(&err))?.map_err(Failed::too_large)?;
+        Ok(())
+    }
+
     pub(super) fn refused(&self, operation: &str, ids: &str, failed: &Failed) {
         let line = format!("vendor rpc refused operation={operation} error_code={}{ids}", failed.code);
         self.log(LogLevel::Warn, &line);
@@ -191,7 +208,7 @@ impl VendorSessions {
     }
 
     /// One delivery: the durable claim first, a resume if the session is stopped, then the actor.
-    async fn deliver(self: &Arc<Self>, session: &str, input: Input, sent: Sent, claim: Claim, compaction: bool) -> Result<(), Failed> {
+    async fn deliver(self: &Arc<Self>, session: &str, mut input: Input, sent: Sent, claim: Claim, compaction: bool) -> Result<(), Failed> {
         if !self.unlocked() {
             return Err(failure::vault_locked());
         }
@@ -203,6 +220,7 @@ impl VendorSessions {
         if claim.delivered(records, session).await? {
             return Ok(());
         }
+        self.fit_input(&mut input).await?;
         let started = Instant::now();
         // A Compact is for the session the user saw live: it starts no stopped one.
         if compaction {

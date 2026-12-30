@@ -104,7 +104,8 @@ async fn a_command_id_covers_the_attachments_and_the_permission_mode() {
     let host = Host::start().await;
     let session = host.session().await;
     let send = |text: &'static str| {
-        let file = Attachment { name: "a.txt".to_owned(), media_type: "text/plain".to_owned(), data: Arc::new(text.into()) };
+        let file =
+            Attachment { name: "a.txt".to_owned(), media_type: "text/plain".to_owned(), data: Arc::new(text.into()), note: String::new() };
         let message = ops::Message { session_id: session.clone(), text: "read it".to_owned(), attachments: vec![file] };
         host.service.send_command("send-1", message)
     };

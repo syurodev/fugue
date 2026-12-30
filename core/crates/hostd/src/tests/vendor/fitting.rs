@@ -1,0 +1,78 @@
+//! A large image on its way to the vendor: what the adapter gets, what the transcript keeps and
+//! what a refusal leaves behind.
+
+use std::io::Cursor;
+use std::sync::Arc;
+
+use fugue_platform::errcode::Code;
+use fugue_vendor_contract::Attachment;
+use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
+
+use super::*;
+use crate::services::images;
+
+fn design() -> Vec<u8> {
+    let image = RgbImage::from_fn(3544, 2000, |x, y| Rgb([(x % 251) as u8, (y % 241) as u8, 7]));
+    let mut out = Cursor::new(Vec::new());
+    DynamicImage::ImageRgb8(image).write_to(&mut out, ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+fn message(session: &str, name: &str, media_type: &str, data: Vec<u8>) -> ops::Message {
+    let file = Attachment { name: name.to_owned(), media_type: media_type.to_owned(), data: Arc::new(data), note: String::new() };
+    ops::Message { session_id: session.to_owned(), text: "look".to_owned(), attachments: vec![file] }
+}
+
+fn last_files(host: &Host) -> Vec<Attachment> {
+    host.vendor.files.lock().unwrap().last().unwrap().clone()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_vendor_gets_the_overview_and_the_transcript_keeps_the_original() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    let original = design();
+    host.service.send_command("send-1", message(&session, "design.png", "image/png", original.clone())).await.unwrap();
+    let [shown] = last_files(&host).try_into().map_err(drop).unwrap();
+    assert!(fugue_imagehdr::inspect(&shown.data).unwrap().width < 3544);
+    assert!(shown.note.contains(&images::image_id(&original)) && shown.note.contains("fugue_view_image"), "{}", shown.note);
+    let line = fugue_claude::user_message("u", "look", std::slice::from_ref(&shown)).unwrap();
+    assert!(line.len() < fugue_process::MAX_FRAME_SIZE);
+    let records = host.transcripts.records();
+    let items = records.transcript(&session, 0, 100).await.unwrap();
+    let item = items.iter().find(|item| item.kind == "user_message").unwrap();
+    let read = host.transcripts.message_attachment(&session, &item.id, 0).await.unwrap();
+    assert_eq!((read.data, read.width), (original.clone(), 3544));
+    // The same command again is answered and sends nothing.
+    host.service.send_command("send-1", message(&session, "design.png", "image/png", original)).await.unwrap();
+    assert_eq!(host.vendor.sent().len(), 1);
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_steer_is_fitted_as_a_send_is() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    host.send("send-1", &session, "hello").await.unwrap();
+    host.service.steer_command("steer-1", message(&session, "design.png", "image/png", design())).await.unwrap();
+    assert!(!last_files(&host)[0].note.is_empty());
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_message_leaves_no_turn_and_no_row() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    let before = host.journal(&session).await.len();
+    let large = message(&session, "large.pdf", "application/pdf", vec![b'x'; 7 << 20]);
+    let failed = host.service.send_command("send-1", large).await.unwrap_err();
+    assert_eq!(failed.code, Code::VendorAttachmentTooLarge);
+    assert!(failed.message().starts_with("\"large.pdf\" is too large to send"), "{}", failed.message());
+    assert!(host.vendor.sent().is_empty());
+    assert_eq!(host.journal(&session).await.len(), before, "a turn was started");
+    assert!(host.transcripts.records().transcript(&session, 0, 100).await.unwrap().is_empty());
+    assert!(!host.log().contains("large.pdf"), "{}", host.log());
+    // The command id is free for the message without the file.
+    host.send("send-1", &session, "look").await.unwrap();
+    host.stop().await;
+}

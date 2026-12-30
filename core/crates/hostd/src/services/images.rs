@@ -2,11 +2,15 @@
 //! for a model. It knows no vendor and no protocol: the session
 //! tools call [`view`] today, and a harness of Fugue's own would call the same.
 
+mod fit;
+#[cfg(test)]
+mod tests;
+
 use std::sync::{Arc, LazyLock};
 
 use fugue_imagework::{Fault, Keep, Picture, Rect};
 use fugue_platform::errcode::{Code, Error};
-use fugue_vendor_contract::ImageLimits;
+use fugue_vendor_contract::{Attachment, ImageLimits};
 use sha2::{Digest, Sha256};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -43,9 +47,23 @@ async fn run<T: Send + 'static>(place: OwnedSemaphorePermit, work: impl FnOnce()
 }
 
 /// Runs `work` once no other decode runs.
-#[cfg(test)]
 pub(crate) async fn decoding<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, Error> {
     run(place().await?, work).await
+}
+
+/// `files` as they go to a model with `text`: an image over `limits` as an overview with a note
+/// that names it, the rest as they are. An `Err` of the inner result is the sentence for the user
+/// about what cannot go; `tool` is the name a model looks at regions with, when the session has it.
+pub(crate) async fn fit_message(
+    text: String,
+    files: Vec<Attachment>,
+    limits: ImageLimits,
+    tool: Option<&'static str>,
+) -> Result<Result<Vec<Attachment>, String>, Error> {
+    if fit::all_as_they_are(&text, &files, limits) {
+        return Ok(Ok(files));
+    }
+    decoding(move || fit::fit(&text, files, limits, tool)).await
 }
 
 /// A region of an image, and the size of the whole original.
@@ -109,7 +127,7 @@ pub(crate) async fn view(
 }
 
 #[cfg(test)]
-mod tests {
+mod unit {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;

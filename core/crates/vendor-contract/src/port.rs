@@ -46,6 +46,8 @@ pub struct ImageLimits {
     pub long_edge: u32,
     /// The most visual tokens a model keeps of one image, squares of 28 pixels.
     pub patches: u32,
+    /// The most bytes of one line to the vendor, attachments in base64 included.
+    pub line_bytes: usize,
     /// The most bytes of one region answered to a tool call.
     pub region_bytes: usize,
 }

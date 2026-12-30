@@ -99,6 +99,8 @@ async fn build(chain: &[Link]) -> Cause {
     err.unwrap()
 }
 
+/// The vectors are fixed files now. `vendor.attachment_too_large` is a row of the Rust host alone
+/// (FUG-703), which the Go host never had.
 #[test]
 fn every_go_code_has_the_same_wire_value_and_visibility() {
     let go: BTreeMap<String, bool> = vectors().codes.into_iter().map(|c| (c.code, c.public)).collect();

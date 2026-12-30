@@ -55,6 +55,12 @@ impl Failed {
         Self { capacity: Some(capacity), ..failed }
     }
 
+    /// A message with a file that cannot go, refused before anything started. The sentence is
+    /// the host's own and names the file, so it is not one of the fixed set.
+    pub(super) fn too_large(sentence: String) -> Self {
+        Self { code: Code::VendorAttachmentTooLarge, message: sentence, for_user: false, capacity: None, unsent: true }
+    }
+
     /// The same refusal, of a call that reached nothing.
     pub(super) fn untouched(self) -> Self {
         Self { unsent: true, ..self }
@@ -78,6 +84,9 @@ impl Failed {
             detail.running_sessions = capacity.running;
             detail.session_limit = capacity.limit;
             detail.session_limit_scope = capacity.scope.to_owned();
+        }
+        if self.code == Code::VendorAttachmentTooLarge {
+            detail.user_message.clone_from(&self.message);
         }
         let err = if self.for_user { Error::user(self.code, leak(&self.message)) } else { Error::new(self.code, self.message.clone()) };
         refusal(&err, detail)
