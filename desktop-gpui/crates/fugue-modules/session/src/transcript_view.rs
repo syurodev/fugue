@@ -237,8 +237,10 @@ impl Render for TranscriptView {
                 }
                 weak.update(cx, |this, cx| {
                     this.tell_viewport(cx);
+                    // Once the frame is done: GPUI asks for no frame for a notify made while one is drawn.
                     if grew {
-                        cx.notify();
+                        let id = cx.entity_id();
+                        cx.defer(move |cx| cx.notify(id));
                     }
                 })
                 .ok();
