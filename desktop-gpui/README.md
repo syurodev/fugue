@@ -419,15 +419,21 @@ The branch is the 0.3.0 release commit (`531fd5df`) plus:
 
 1. upstream PR [zed-industries/gpui#1028](https://github.com/zed-industries/gpui/pull/1028) (scroll momentum), with its
    author kept;
-2. our fixes to it: rested or slowing fingers do not jump into a fling, boosted speed has a limit, a non-finite velocity
-   starts nothing;
+2. our fixes to it: the release speed ignores a single odd event and drops when the fingers slow down; rested fingers
+   start no fling; only a quick flick adds to the speed of the last one, with a limit; a fling waits until every moving
+   axis has stopped and ends when a modifier changes; the crate's licence file is a file, so the packages carry it;
 3. a build change: the crate asks for the other gpui crates by version, so the lock file keeps one copy of each. The
    fork's root `Cargo.toml` points them back at its own sources.
 
-To update: commit on the branch, run `cargo test -p gpui_platform_linux --features wayland,x11` in the fork, push, put
-the new commit id in `rev` and run `cargo metadata` here to rewrite the lock entry. To move to a newer GPUI: make a
-branch from its release commit and apply the three changes again. **Drop the fork** (the patch table and this section)
-when a GPUI release contains #1028; check then whether our fixes are still needed.
+To update: commit on the branch (never rewrite it), run `cargo test -p gpui_platform_linux --features wayland,x11` in
+the fork, tag the new commit `fugue-0.3.0-<n>` and push both, so the pinned commit stays reachable. Put the commit id in
+`rev` and run `cargo metadata` here to rewrite the lock entry. Check that `cargo tree -d` shows no second gpui crate and
+that the lock diff changes only this crate's source; `internal/arch` fails a patch the lock does not use. To move to a
+newer GPUI: make a branch from its release commit and apply the three changes again. **Drop the fork** (the patch table,
+this section and nothing else) when a GPUI release contains #1028; check then whether our fixes are still needed.
+
+A compositor without the hold gesture (`zwp_pointer_gestures_v1` below version 3) does not report fingers that only rest
+on the touchpad: there a fling stops on movement, a click or a key.
 
 ## Motion
 

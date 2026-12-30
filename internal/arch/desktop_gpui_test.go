@@ -586,6 +586,12 @@ func gpuiManifestRules() []gpuiRule {
 			"the root manifest has a [dependencies] section",
 			"desktop-gpui/src/main.rs: a source file outside desktop-gpui/crates/",
 		}},
+		{"patched crates are in use", gpuiPatchViolations, "gpui-patch-bad", []string{
+			"desktop-gpui/Cargo.lock: a [[patch.unused]] entry",
+			"desktop-gpui/Cargo.lock: copied must come from the patch alone",
+			"desktop-gpui/Cargo.lock: stale must come from the patch alone",
+			"desktop-gpui/Cargo.toml: the patch of branch must name a git repository and a full commit id",
+		}},
 		{"no gpui in hostlink", gpuiNoGPUIViolations, "gpui-nogpui-bad", []string{
 			"fugue-hostlink depends on gpui;",
 			"fugue-hostlink depends on gpui-component;",

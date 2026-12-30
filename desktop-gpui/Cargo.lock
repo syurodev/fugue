@@ -2558,7 +2558,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_linux"
 version = "0.3.0"
-source = "git+https://github.com/syurodev/gpui?rev=adae6d57707eb5e790a2bfcd8c89e186e86b8a5a#adae6d57707eb5e790a2bfcd8c89e186e86b8a5a"
+source = "git+https://github.com/syurodev/gpui?rev=00cc8b71e8ffe463db50992f68c8adbcf5ffa248#00cc8b71e8ffe463db50992f68c8adbcf5ffa248"
 dependencies = [
  "accesskit",
  "accesskit_unix",
