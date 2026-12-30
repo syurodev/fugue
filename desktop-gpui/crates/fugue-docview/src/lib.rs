@@ -14,10 +14,12 @@ mod diagram_size;
 mod diagram_view;
 mod diagram_viewer;
 mod fences;
+mod gate;
 mod images;
 mod links;
 mod md_alert;
 mod md_blocks;
+mod nesting;
 mod pieces;
 
 pub use answer::{answer, Answer, Answered};

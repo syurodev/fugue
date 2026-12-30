@@ -22,20 +22,21 @@ use crate::code_copy::{self, CodeCopy};
 use crate::depth;
 use crate::diagram_view;
 use crate::fences::{closed, content, split, Part};
+use crate::gate::{Gate, Shown};
 use crate::images::{self, ImageContext, ImageOrProse};
 use crate::links;
 use crate::md_alert;
 use crate::pieces::Definitions;
 use fugue_store::TranscriptRowSpec;
-use ui_kit::h_scroll;
 use ui_kit::px;
+use ui_kit::{h_scroll, plain_text, PlainText};
 
 /// Gap between a block and the prose next to it, the same as between paragraphs.
 const PART_GAP: f32 = 12.0;
 
 /// One part of a text, ready to draw.
 #[derive(Clone)]
-enum View {
+pub(crate) enum View {
     Prose(SharedString),
     /// A fenced block as written, with its language and its code for the header's caption and copy button.
     Code {
@@ -52,6 +53,18 @@ enum View {
         alt: SharedString,
         src: SharedString,
     },
+}
+
+impl View {
+    /// What of this part a view reads as a document of its own.
+    pub(crate) fn text(&self) -> Option<&SharedString> {
+        match self {
+            View::Prose(text) => Some(text),
+            View::Code { source, .. } => Some(source),
+            View::Alert { body, .. } => Some(body),
+            View::Image { .. } => None,
+        }
+    }
 }
 
 /// The parts of one text; `None` when the text is plain prose, with no fence, alert or display math.
@@ -123,16 +136,10 @@ fn text_view(id: ElementId, part: usize, source: SharedString, gated: bool, wind
 /// The texts the view reads one at a time for `source`.
 #[cfg(test)]
 fn parts(source: &str) -> Vec<SharedString> {
-    let text = |view| match view {
-        View::Prose(text) => Some(text),
-        View::Code { source, .. } => Some(source),
-        View::Alert { body, .. } => Some(body),
-        View::Image { .. } => None,
-    };
-    views(source).into_iter().filter_map(text).collect()
+    views(source).iter().filter_map(View::text).cloned().collect()
 }
 
-fn views(source: &str) -> Vec<View> {
+pub(crate) fn views(source: &str) -> Vec<View> {
     let owned = |text: &str| SharedString::from(text.to_owned());
     let mut out = Vec::new();
     for part in split(source) {
@@ -179,6 +186,10 @@ impl Split {
         self.source = Some(source.clone());
         self.definitions = definitions.clone();
     }
+}
+
+fn source_text(id: ElementId, source: SharedString) -> PlainText {
+    plain_text(ElementId::NamedChild(Arc::new(id), "source".into()), source)
 }
 
 #[derive(IntoElement)]
@@ -228,12 +239,30 @@ impl RenderOnce for MdBlocks {
                 window.defer(cx, move |_, cx| load(paths, cx));
             }
         }
-        // A document: its links are followed one at a time, and its texts pass the gate (`handed`).
+        // A document: its links are followed one at a time, and its texts pass the gate (`handed`). A message is
+        // approved whole before any of it is handed over (`gate`).
         let gated = self.follow.is_some();
-        let state = window.use_keyed_state((self.id.clone(), "split"), cx, |_, _| Split::default());
-        state.update(cx, |split, _| split.refresh(&self.source, &self.definitions));
-        let Some(parts) = state.read(cx).parts.clone() else {
-            return links::markdown(text_view(self.id, 0, self.source, gated, window, cx), self.spec, self.copy, 0, self.follow)
+        let (source, parts) = if gated {
+            let state = window.use_keyed_state((self.id.clone(), "split"), cx, |_, _| Split::default());
+            state.update(cx, |split, _| split.refresh(&self.source, &self.definitions));
+            (self.source.clone(), state.read(cx).parts.clone())
+        } else {
+            let gate = window.use_keyed_state((self.id.clone(), "gate"), cx, |_, _| Gate::default());
+            match gate.update(cx, |gate, cx| gate.show(&self.source, cx)) {
+                Shown::Parts(of, parts) => match parts.as_slice() {
+                    [View::Prose(text)] => (text.clone(), None),
+                    _ => (of, Some(parts)),
+                },
+                Shown::Plain => return source_text(self.id, self.source).into_any_element(),
+                // The source's own room, unseen: near the height that is coming.
+                Shown::Held => {
+                    ui_kit::mark_unread(cx);
+                    return div().invisible().child(source_text(self.id, self.source)).into_any_element();
+                }
+            }
+        };
+        let Some(parts) = parts else {
+            return links::markdown(text_view(self.id, 0, source, gated, window, cx), self.spec, self.copy, 0, self.follow)
                 .into_any_element();
         };
         let views = parts.into_iter().enumerate().map(|(ix, part)| {

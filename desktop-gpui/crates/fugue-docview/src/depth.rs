@@ -14,7 +14,7 @@ use markdown::ParseOptions;
 // measured (`span` 101, `div` 375). Each cap is about half of that.
 /// Nodes inside one another: room for some fourteen lists or thirty quotes.
 const DEPTH: usize = 30;
-/// Tags that start in one piece of HTML.
+/// Tags that start in one block of HTML, or in one run of text.
 const TAGS: usize = 32;
 /// Elements that hold nothing, in HTML.
 const VOID: [&str; 14] = ["area", "base", "br", "col", "embed", "hr", "img", "input", "keygen", "link", "meta", "source", "track", "wbr"];
@@ -44,16 +44,36 @@ pub(crate) fn deep(root: &Node) -> bool {
     false
 }
 
-/// Whether one piece of HTML in the tree has more tags than the view can draw. The view reads each on its own.
+/// Whether HTML in the tree has more tags than the view can draw where it reads them together: a block of HTML on its
+/// own, and all the tags of one run of text, since it pairs an opening tag with its close and draws one inside another.
 fn crowded(root: &Node) -> bool {
     let mut stack = vec![root];
     while let Some(node) = stack.pop() {
-        if matches!(node, Node::Html(html) if tags(&html.value) > TAGS) {
+        let found = match node {
+            Node::Html(html) => tags(&html.value),
+            Node::Paragraph(_) | Node::Heading(_) | Node::TableCell(_) => inline_tags(node),
+            _ => {
+                stack.extend(node.children().into_iter().flatten());
+                0
+            }
+        };
+        if found > TAGS {
             return true;
+        }
+    }
+    false
+}
+
+/// The tags of all the HTML in one run of text.
+fn inline_tags(run: &Node) -> usize {
+    let (mut stack, mut found) = (vec![run], 0);
+    while let Some(node) = stack.pop() {
+        if let Node::Html(html) = node {
+            found += tags(&html.value);
         }
         stack.extend(node.children().into_iter().flatten());
     }
-    false
+    found
 }
 
 /// Whether HTML of the text has too many tags, read with its math or as prose.
@@ -115,7 +135,15 @@ pub(crate) fn tree(source: &str) -> Option<Node> {
 
 #[cfg(test)]
 mod tests {
-    use super::tags;
+    use super::{drawable, tags};
+
+    #[test]
+    fn tags_of_one_run_of_text_count_together() {
+        for (start, end) in [("a ", ""), ("# a ", ""), ("| ", " |\n|---|\n"), ("*a ", "*")] {
+            assert!(!drawable(&format!("{start}{}x{}{end}", "<b>".repeat(40), "</b>".repeat(40))), "{start}");
+        }
+        assert!(drawable(&"- runs <file> here\n".repeat(40)));
+    }
 
     #[test]
     fn every_tag_that_starts_counts_wherever_it_stands() {
