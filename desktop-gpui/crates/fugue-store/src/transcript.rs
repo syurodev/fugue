@@ -42,6 +42,8 @@ pub struct Transcript {
     pub(crate) hold: Hold,
     /// The key of the row the view was sent to and that has not been drawn there yet (FUG-645).
     pub(crate) landing: Option<String>,
+    /// The view the app is moving stood where the app had left it.
+    pub(crate) unscrolled: bool,
     /// The empty room under a message that was just sent (FUG-656).
     pub(crate) room: Option<std::rc::Rc<crate::room::Room>>,
     /// What the host says about the running turn, for the live line.
@@ -108,6 +110,7 @@ impl Transcript {
             enter: RowEnter::default(),
             hold: Hold::default(),
             landing: None,
+            unscrolled: false,
             room: None,
             turn: None,
             background: None,

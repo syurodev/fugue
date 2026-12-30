@@ -164,4 +164,16 @@ fn a_narrower_slot_keeps_the_readers_place_in_a_runs_rows(cx: &mut TestAppContex
     // About twice as far down a row about twice as tall.
     assert!(top > screen_px(130.0) && top < screen_px(250.0), "not the same place: {top:?}");
     assert!(scroller.read_with(cx, |s, _| s.is_scrolled_up()), "the view went to the end");
+
+    // A press high in a view at its end: the end would lose the line, so the line stays and the button shows.
+    narrow(900.0, cx);
+    scroller.update(cx, |s, cx| s.scroll_to_end(cx));
+    draw(cx);
+    assert!(cx.debug_bounds("running-below").is_none());
+    let high = point(screen_px(20.0), screen_px(150.0));
+    cx.simulate_click(high, Modifiers::none());
+    draw(cx);
+    narrow(500.0, cx);
+    assert!(scroller.read_with(cx, |s, _| s.is_scrolled_up()), "the pressed line left the view");
+    assert!(cx.debug_bounds("running-below").is_some(), "no button to the end");
 }

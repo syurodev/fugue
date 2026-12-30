@@ -175,9 +175,9 @@ impl Render for TranscriptView {
         });
         let row_hold = hold.clone();
         let (keep, list) = (self.keep.clone(), scroll_state.clone());
-        let ended = self.transcript.downgrade();
-        let before = keep.before(list.clone(), move |cx| {
-            ended.update(cx, |t, cx| t.stay_at_end(cx)).ok();
+        let moved = self.transcript.downgrade();
+        let before = keep.before(list.clone(), at_message, move |step, cx| {
+            moved.update(cx, |t, cx| t.app_moves(step, cx)).ok();
         });
         let after = keep.after(list.clone());
         let (pressed, pressed_list) = (self.keep.clone(), list.clone());

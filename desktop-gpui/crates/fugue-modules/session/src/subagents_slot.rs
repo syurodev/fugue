@@ -287,8 +287,8 @@ impl SubagentsSlotView {
         let row_hold = hold.clone();
         let (keep, list) = (self.keep.clone(), scroll_state.clone());
         let ended = self.store.downgrade();
-        let before = keep.before(list.clone(), move |cx| {
-            ended.update(cx, |s, cx| s.stay_at_end(cx)).ok();
+        let before = keep.before(list.clone(), false, move |step, cx| {
+            ended.update(cx, |s, cx| s.app_moves(step, cx)).ok();
         });
         let after = keep.after(list.clone());
         let (pressed, pressed_list) = (self.keep.clone(), list.clone());

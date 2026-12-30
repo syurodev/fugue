@@ -104,6 +104,7 @@ mod generator;
 mod grid_model;
 mod grid_types;
 mod hold;
+pub use hold::AppMove;
 mod image_cache;
 mod items;
 mod landing;

@@ -4,6 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use fugue_store::AppMove;
 use gpui::prelude::*;
 use gpui::{canvas, div, Bounds, Context, Entity, ListOffset, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext, Window};
 use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
@@ -11,17 +12,18 @@ use ui_kit::screen_px;
 
 use crate::keep_place::KeepPlace;
 
-const WORDS: usize = 1200;
-const WORD: (f32, f32) = (50.0, 20.0);
-const VIEW: f32 = 400.0;
-const WIDE: f32 = 800.0;
-const NARROW: f32 = 400.0;
+pub(crate) const WORDS: usize = 1200;
+pub(crate) const WORD: (f32, f32) = (50.0, 20.0);
+pub(crate) const VIEW: f32 = 400.0;
+pub(crate) const WIDE: f32 = 800.0;
+pub(crate) const NARROW: f32 = 400.0;
 const PAD: f32 = 12.0;
 
 /// Where each word of the long message was last drawn.
 type Drawn = Rc<RefCell<Vec<Option<Bounds<Pixels>>>>>;
+type Moves = Rc<RefCell<Vec<AppMove>>>;
 
-struct Harness {
+pub(crate) struct Harness {
     state: Entity<MessageScrollerState>,
     keep: KeepPlace,
     width: Rc<Cell<f32>>,
@@ -29,21 +31,33 @@ struct Harness {
     ended: Rc<Cell<usize>>,
     /// The number of the long message's row.
     long: Rc<Cell<usize>>,
+    /// The view stands at a message that was just sent.
+    room: Rc<Cell<bool>>,
+    /// What the list's store was told.
+    moves: Moves,
 }
 
 impl Render for Harness {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (keep, state, drawn) = (self.keep.clone(), self.state.clone(), self.drawn.clone());
-        let (ending, ended, long) = (state.clone(), self.ended.clone(), self.long.clone());
-        let before = keep.before(state.clone(), move |cx| {
-            ended.set(ended.get() + 1);
-            ending.update(cx, |s, cx| s.scroll_to_end(cx));
+        let (ending, ended, long, moves) = (state.clone(), self.ended.clone(), self.long.clone(), self.moves.clone());
+        // The room's hold (`Transcript::keep_view`): a view at a sent message does not start to follow by itself.
+        if self.room.get() && state.read(cx).is_following_tail() {
+            let top = state.read(cx).logical_scroll_top();
+            state.update(cx, |s, cx| s.scroll_to_offset(top, cx));
+        }
+        let before = keep.before(state.clone(), self.room.get(), move |step, cx| {
+            moves.borrow_mut().push(step);
+            if step == AppMove::End {
+                ended.set(ended.get() + 1);
+                ending.update(cx, |s, cx| s.scroll_to_end(cx));
+            }
         });
         let after = keep.after(state.clone());
         let (pressed, pressed_list, list) = (keep.clone(), state.clone(), state.clone());
         let scroller = MessageScroller::new("kept", state, move |ix, _, _| {
             // Short rows, then the long message.
-            let row = if ix < long.get() {
+            let row = if ix != long.get() {
                 div().h(screen_px(100.0)).into_any_element()
             } else {
                 let words = (0..WORDS).map(|word| {
@@ -70,21 +84,41 @@ impl Render for Harness {
     }
 }
 
-struct Kept<'a> {
-    view: Entity<Harness>,
-    state: Entity<MessageScrollerState>,
-    drawn: Drawn,
-    ended: Rc<Cell<usize>>,
-    long: Rc<Cell<usize>>,
-    cx: &'a mut VisualTestContext,
+pub(crate) struct Kept<'a> {
+    pub(crate) view: Entity<Harness>,
+    pub(crate) state: Entity<MessageScrollerState>,
+    pub(crate) drawn: Drawn,
+    pub(crate) ended: Rc<Cell<usize>>,
+    pub(crate) long: Rc<Cell<usize>>,
+    pub(crate) room: Rc<Cell<bool>>,
+    pub(crate) moves: Moves,
+    pub(crate) cx: &'a mut VisualTestContext,
 }
 
-fn open(cx: &mut TestAppContext) -> Kept<'_> {
+/// What the first frame at a new width showed.
+pub(crate) struct Frame {
+    pub(crate) words: Vec<Option<Bounds<Pixels>>>,
+    pub(crate) at_end: bool,
+    pub(crate) top: ListOffset,
+}
+
+impl Frame {
+    /// Where the word is, if it is in the view.
+    pub(crate) fn y(&self, word: usize) -> Option<f32> {
+        self.words[word].map(|b| f32::from(b.top())).filter(|y| *y > -WORD.1 && *y < VIEW)
+    }
+}
+
+pub(crate) fn open(cx: &mut TestAppContext) -> Kept<'_> {
     cx.update(gpui_component::init);
     let state = cx.update(|cx| cx.new(|cx| MessageScrollerState::new(2, cx)));
     let drawn: Drawn = Rc::new(RefCell::new(vec![None; WORDS]));
     let (ended, long) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(1)));
     let row = long.clone();
+    let room = Rc::new(Cell::new(false));
+    let roomed = room.clone();
+    let moves = Moves::default();
+    let told_moves = moves.clone();
     let (held, told, count) = (state.clone(), drawn.clone(), ended.clone());
     let (view, cx) = cx.add_window_view(move |_, _| Harness {
         state: held,
@@ -93,53 +127,71 @@ fn open(cx: &mut TestAppContext) -> Kept<'_> {
         drawn: told,
         ended: count,
         long: row,
+        room: roomed,
+        moves: told_moves,
     });
     cx.simulate_resize(gpui::size(screen_px(WIDE), screen_px(VIEW)));
-    let mut kept = Kept { view, state, drawn, ended, long, cx };
+    let mut kept = Kept { view, state, drawn, ended, long, room, moves, cx };
     kept.draw();
     kept
 }
 
 impl Kept<'_> {
     /// One frame.
-    fn draw(&mut self) {
+    pub(crate) fn draw(&mut self) {
         self.drawn.borrow_mut().iter_mut().for_each(|word| *word = None);
         self.cx.run_until_parked();
         self.cx.update(|window, _| window.refresh());
         self.cx.run_until_parked();
     }
 
-    fn width(&mut self, width: f32) {
-        self.view.update(self.cx, |view, cx| {
-            view.width.set(width);
-            cx.notify();
+    /// Takes the new width, says what its first frame showed, and lets the rest settle.
+    pub(crate) fn width(&mut self, width: f32) -> Frame {
+        let (view, state, drawn) = (self.view.clone(), self.state.clone(), self.drawn.clone());
+        let frame = self.cx.update(|window, cx| {
+            view.read(cx).width.set(width);
+            drawn.borrow_mut().iter_mut().for_each(|word| *word = None);
+            window.refresh();
+            window.draw(cx).clear(cx);
+            let state = state.read(cx);
+            Frame { words: drawn.borrow().clone(), at_end: !state.is_scrolled_up(), top: state.logical_scroll_top() }
         });
         self.draw();
+        frame
     }
 
-    fn scroll(&mut self, item_ix: usize, offset: f32) {
+    pub(crate) fn scroll(&mut self, item_ix: usize, offset: f32) {
         let offset = ListOffset { item_ix, offset_in_item: screen_px(offset) };
         self.state.update(self.cx, |s, cx| assert!(s.scroll_to_offset(offset, cx)));
         self.draw();
     }
 
     /// Where the word is drawn, if it is in the view.
-    fn word(&self, word: usize) -> Option<(f32, f32)> {
+    pub(crate) fn word(&self, word: usize) -> Option<(f32, f32)> {
         let bounds = self.drawn.borrow()[word]?;
         let y = f32::from(bounds.top());
         (y > -WORD.1 && y < VIEW).then(|| (f32::from(bounds.left()), y))
     }
 
     /// The word whose line is at `y`, the first of that line.
-    fn word_at(&self, y: f32) -> usize {
+    pub(crate) fn word_at(&self, y: f32) -> usize {
         (0..WORDS).find(|&w| self.word(w).is_some_and(|(_, top)| top <= y && y < top + WORD.1)).unwrap_or_else(|| panic!("no word at {y}"))
     }
 
-    fn at_end(&self) -> bool {
+    /// A running reply adds rows under the message, one at a time, each drawn.
+    pub(crate) fn reply(&mut self, rows: usize) {
+        for _ in 0..rows {
+            let state = self.state.clone();
+            state.update(self.cx, |s, cx| assert!(s.append(1, cx)));
+            self.draw();
+        }
+    }
+
+    pub(crate) fn at_end(&self) -> bool {
         self.state.read_with(self.cx, |s, _| !s.is_scrolled_up())
     }
 
-    fn press(&mut self, y: f32) {
+    pub(crate) fn press(&mut self, y: f32) {
         let at = gpui::point(screen_px(10.0), screen_px(y));
         self.cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
         self.cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());

@@ -45,6 +45,8 @@ mod inbox_secret;
 mod inbox_slot;
 mod keep_place;
 #[cfg(test)]
+mod keep_place_motion_tests;
+#[cfg(test)]
 mod keep_place_tests;
 mod md_bridge;
 mod popout;

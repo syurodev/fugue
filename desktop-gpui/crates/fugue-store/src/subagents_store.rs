@@ -6,7 +6,7 @@ use gpui::prelude::*;
 use gpui::{px, Context, Entity};
 use gpui_component::message_scroller::MessageScrollerState;
 
-use crate::hold::{scroll_to, view_of, Hold};
+use crate::hold::{scroll_to, view_of, AppMove, Hold};
 use crate::row_motion::Top;
 use crate::rows_model::Change;
 use crate::subagents_model::{SubagentsRead, SubagentsState};
@@ -154,10 +154,13 @@ impl SubagentsStore {
         self.hold.press_on(&self.scroller, cx);
     }
 
-    /// As `Transcript::stay_at_end`, for this list.
-    pub fn stay_at_end(&mut self, cx: &mut Context<Self>) {
-        self.hold.release();
-        self.scroller.update(cx, |s, cx| s.scroll_to_end(cx));
+    /// As `Transcript::app_moves`, for this list.
+    pub fn app_moves(&mut self, step: AppMove, cx: &mut Context<Self>) {
+        if step == AppMove::End {
+            self.hold.release();
+            self.scroller.update(cx, |s, cx| s.scroll_to_end(cx));
+        }
+        self.hold.app_moves(step, &self.scroller, cx);
     }
 
     /// As `Transcript::keep_view`, for this list.

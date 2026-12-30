@@ -13,9 +13,22 @@ use gpui_component::message_scroller::MessageScrollerState;
 use crate::row_motion::{Top, View};
 use crate::transcript::Transcript;
 
+/// The app itself moves a view, for a new width: what remembers a place learns it, so it is not taken for the reader.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppMove {
+    /// The view is about to leave the place it is at.
+    From,
+    /// It is laid out at its new place.
+    To,
+    /// It goes back to its end.
+    End,
+}
+
 #[derive(Default)]
 pub struct Hold {
     at: Option<Top>,
+    /// The view the app is moving was held where it was.
+    carried: bool,
 }
 
 impl Hold {
@@ -66,6 +79,16 @@ impl Hold {
     pub(crate) fn press_on<T: 'static>(&mut self, scroller: &Entity<MessageScrollerState>, cx: &Context<T>) {
         let state = scroller.read(cx);
         self.press(view_of(state), state.item_count());
+    }
+
+    /// The hold goes with a view the app moves.
+    pub(crate) fn app_moves<T: 'static>(&mut self, step: AppMove, scroller: &Entity<MessageScrollerState>, cx: &Context<T>) {
+        let top = view_of(scroller.read(cx)).top;
+        match step {
+            AppMove::From => self.carried = self.stands(top),
+            AppMove::To if std::mem::take(&mut self.carried) => self.keep(top),
+            AppMove::To | AppMove::End => {}
+        }
     }
 
     /// Call before a change of the rows or their heights. True when the place is held: call `moved` after it.
@@ -119,10 +142,20 @@ impl Transcript {
         at_message
     }
 
-    /// The width changed under a view at its end: it stays there, whatever a press held before.
-    pub fn stay_at_end(&mut self, cx: &mut Context<Self>) {
-        self.hold.release();
-        self.scroller.update(cx, |scroller, cx| scroller.scroll_to_end(cx));
+    /// A view the reader had not scrolled stays unscrolled where the app puts it, so a message they send from there is
+    /// still where the view goes. At its end it stays there, whatever a press held before.
+    pub fn app_moves(&mut self, step: AppMove, cx: &mut Context<Self>) {
+        let view = view_of(self.scroller.read(cx));
+        match step {
+            AppMove::From => self.unscrolled = !self.anchor.scrolled_up(view),
+            AppMove::To if std::mem::take(&mut self.unscrolled) => self.anchor.parked(view.top),
+            AppMove::To => {}
+            AppMove::End => {
+                self.hold.release();
+                self.scroller.update(cx, |scroller, cx| scroller.scroll_to_end(cx));
+            }
+        }
+        self.hold.app_moves(step, &self.scroller, cx);
     }
 
     /// A press changed the height of the row at `ix`.
@@ -172,5 +205,25 @@ mod tests {
         hold.press(at(3, 20.0, true), 8);
         hold.press(at(3, 20.0, false), 8);
         assert!(hold.stands(Top { item_ix: 3, offset: 20.0 }));
+    }
+
+    #[gpui::test]
+    fn a_hold_goes_with_a_view_the_app_moves(cx: &mut gpui::TestAppContext) {
+        let transcript = gpui::AppContext::new(cx, |cx| Transcript::demo_host_rows("s", cx));
+        transcript.update(cx, |t, cx| {
+            let place = |offset| Top { item_ix: 2, offset };
+            scroll_to(place(5.0), &t.scroller, cx);
+            t.hold.keep(place(5.0));
+            t.app_moves(AppMove::From, cx);
+            scroll_to(place(40.0), &t.scroller, cx);
+            t.app_moves(AppMove::To, cx);
+            assert!(t.hold.stands(place(40.0)));
+            // A view that had left its hold carries none.
+            scroll_to(place(90.0), &t.scroller, cx);
+            t.app_moves(AppMove::From, cx);
+            scroll_to(place(120.0), &t.scroller, cx);
+            t.app_moves(AppMove::To, cx);
+            assert!(!t.hold.stands(place(120.0)));
+        });
     }
 }
