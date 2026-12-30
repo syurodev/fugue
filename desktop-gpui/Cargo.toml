@@ -103,4 +103,4 @@ strip = true
 # zed-industries/gpui#1028 and our fixes, from a public fork. Only this crate comes from it; see README.md
 # "Patched GPUI crate" for how to update it and when to drop it.
 [patch.crates-io]
-gpui_platform_linux = { git = "https://github.com/syurodev/gpui", rev = "00cc8b71e8ffe463db50992f68c8adbcf5ffa248" }
+gpui_platform_linux = { git = "https://github.com/syurodev/gpui", rev = "c5ecf37701f4c2457c9c493d1fa0f1cf8ef7a367" }
