@@ -476,9 +476,11 @@ func (x *CallToolRequest) GetArguments() []byte {
 // CallToolResponse is the tool's answer. A refused or denied call is an
 // answer with is_error set, not an RPC error, so the vendor model reads it.
 type CallToolResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
-	IsError       bool                   `protobuf:"varint,2,opt,name=is_error,json=isError,proto3" json:"is_error,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Text    string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	IsError bool                   `protobuf:"varint,2,opt,name=is_error,json=isError,proto3" json:"is_error,omitempty"`
+	// images follow the text in the answer the model reads.
+	Images        []*ToolImage `protobuf:"bytes,3,rep,name=images,proto3" json:"images,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -527,6 +529,67 @@ func (x *CallToolResponse) GetIsError() bool {
 	return false
 }
 
+func (x *CallToolResponse) GetImages() []*ToolImage {
+	if x != nil {
+		return x.Images
+	}
+	return nil
+}
+
+// ToolImage is a picture a tool answers with.
+type ToolImage struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Data  []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	// mime_type is image/png or image/jpeg.
+	MimeType      string `protobuf:"bytes,2,opt,name=mime_type,json=mimeType,proto3" json:"mime_type,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ToolImage) Reset() {
+	*x = ToolImage{}
+	mi := &file_fugue_sessiontools_v1_sessiontools_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ToolImage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ToolImage) ProtoMessage() {}
+
+func (x *ToolImage) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_sessiontools_v1_sessiontools_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ToolImage.ProtoReflect.Descriptor instead.
+func (*ToolImage) Descriptor() ([]byte, []int) {
+	return file_fugue_sessiontools_v1_sessiontools_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ToolImage) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+func (x *ToolImage) GetMimeType() string {
+	if x != nil {
+		return x.MimeType
+	}
+	return ""
+}
+
 var File_fugue_sessiontools_v1_sessiontools_proto protoreflect.FileDescriptor
 
 const file_fugue_sessiontools_v1_sessiontools_proto_rawDesc = "" +
@@ -553,10 +616,14 @@ const file_fugue_sessiontools_v1_sessiontools_proto_rawDesc = "" +
 	"\x05tools\x18\x01 \x03(\v2\x1b.fugue.sessiontools.v1.ToolR\x05tools\"C\n" +
 	"\x0fCallToolRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
-	"\targuments\x18\x02 \x01(\fR\targuments\"A\n" +
+	"\targuments\x18\x02 \x01(\fR\targuments\"{\n" +
 	"\x10CallToolResponse\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x19\n" +
-	"\bis_error\x18\x02 \x01(\bR\aisError2\x91\x04\n" +
+	"\bis_error\x18\x02 \x01(\bR\aisError\x128\n" +
+	"\x06images\x18\x03 \x03(\v2 .fugue.sessiontools.v1.ToolImageR\x06images\"<\n" +
+	"\tToolImage\x12\x12\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\x12\x1b\n" +
+	"\tmime_type\x18\x02 \x01(\tR\bmimeType2\x91\x04\n" +
 	"\x12SessionToolService\x12U\n" +
 	"\x06Attach\x12$.fugue.sessiontools.v1.AttachRequest\x1a%.fugue.sessiontools.v1.AttachResponse\x12^\n" +
 	"\tListTools\x12'.fugue.sessiontools.v1.ListToolsRequest\x1a(.fugue.sessiontools.v1.ListToolsResponse\x12[\n" +
@@ -577,7 +644,7 @@ func file_fugue_sessiontools_v1_sessiontools_proto_rawDescGZIP() []byte {
 	return file_fugue_sessiontools_v1_sessiontools_proto_rawDescData
 }
 
-var file_fugue_sessiontools_v1_sessiontools_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_fugue_sessiontools_v1_sessiontools_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_fugue_sessiontools_v1_sessiontools_proto_goTypes = []any{
 	(*GetInstructionsRequest)(nil),   // 0: fugue.sessiontools.v1.GetInstructionsRequest
 	(*GetInstructionsResponse)(nil),  // 1: fugue.sessiontools.v1.GetInstructionsResponse
@@ -590,24 +657,26 @@ var file_fugue_sessiontools_v1_sessiontools_proto_goTypes = []any{
 	(*ListToolsResponse)(nil),        // 8: fugue.sessiontools.v1.ListToolsResponse
 	(*CallToolRequest)(nil),          // 9: fugue.sessiontools.v1.CallToolRequest
 	(*CallToolResponse)(nil),         // 10: fugue.sessiontools.v1.CallToolResponse
+	(*ToolImage)(nil),                // 11: fugue.sessiontools.v1.ToolImage
 }
 var file_fugue_sessiontools_v1_sessiontools_proto_depIdxs = []int32{
 	6,  // 0: fugue.sessiontools.v1.ListToolsResponse.tools:type_name -> fugue.sessiontools.v1.Tool
-	4,  // 1: fugue.sessiontools.v1.SessionToolService.Attach:input_type -> fugue.sessiontools.v1.AttachRequest
-	7,  // 2: fugue.sessiontools.v1.SessionToolService.ListTools:input_type -> fugue.sessiontools.v1.ListToolsRequest
-	9,  // 3: fugue.sessiontools.v1.SessionToolService.CallTool:input_type -> fugue.sessiontools.v1.CallToolRequest
-	2,  // 4: fugue.sessiontools.v1.SessionToolService.AcquireHeavySlot:input_type -> fugue.sessiontools.v1.AcquireHeavySlotRequest
-	0,  // 5: fugue.sessiontools.v1.SessionToolService.GetInstructions:input_type -> fugue.sessiontools.v1.GetInstructionsRequest
-	5,  // 6: fugue.sessiontools.v1.SessionToolService.Attach:output_type -> fugue.sessiontools.v1.AttachResponse
-	8,  // 7: fugue.sessiontools.v1.SessionToolService.ListTools:output_type -> fugue.sessiontools.v1.ListToolsResponse
-	10, // 8: fugue.sessiontools.v1.SessionToolService.CallTool:output_type -> fugue.sessiontools.v1.CallToolResponse
-	3,  // 9: fugue.sessiontools.v1.SessionToolService.AcquireHeavySlot:output_type -> fugue.sessiontools.v1.AcquireHeavySlotResponse
-	1,  // 10: fugue.sessiontools.v1.SessionToolService.GetInstructions:output_type -> fugue.sessiontools.v1.GetInstructionsResponse
-	6,  // [6:11] is the sub-list for method output_type
-	1,  // [1:6] is the sub-list for method input_type
-	1,  // [1:1] is the sub-list for extension type_name
-	1,  // [1:1] is the sub-list for extension extendee
-	0,  // [0:1] is the sub-list for field type_name
+	11, // 1: fugue.sessiontools.v1.CallToolResponse.images:type_name -> fugue.sessiontools.v1.ToolImage
+	4,  // 2: fugue.sessiontools.v1.SessionToolService.Attach:input_type -> fugue.sessiontools.v1.AttachRequest
+	7,  // 3: fugue.sessiontools.v1.SessionToolService.ListTools:input_type -> fugue.sessiontools.v1.ListToolsRequest
+	9,  // 4: fugue.sessiontools.v1.SessionToolService.CallTool:input_type -> fugue.sessiontools.v1.CallToolRequest
+	2,  // 5: fugue.sessiontools.v1.SessionToolService.AcquireHeavySlot:input_type -> fugue.sessiontools.v1.AcquireHeavySlotRequest
+	0,  // 6: fugue.sessiontools.v1.SessionToolService.GetInstructions:input_type -> fugue.sessiontools.v1.GetInstructionsRequest
+	5,  // 7: fugue.sessiontools.v1.SessionToolService.Attach:output_type -> fugue.sessiontools.v1.AttachResponse
+	8,  // 8: fugue.sessiontools.v1.SessionToolService.ListTools:output_type -> fugue.sessiontools.v1.ListToolsResponse
+	10, // 9: fugue.sessiontools.v1.SessionToolService.CallTool:output_type -> fugue.sessiontools.v1.CallToolResponse
+	3,  // 10: fugue.sessiontools.v1.SessionToolService.AcquireHeavySlot:output_type -> fugue.sessiontools.v1.AcquireHeavySlotResponse
+	1,  // 11: fugue.sessiontools.v1.SessionToolService.GetInstructions:output_type -> fugue.sessiontools.v1.GetInstructionsResponse
+	7,  // [7:12] is the sub-list for method output_type
+	2,  // [2:7] is the sub-list for method input_type
+	2,  // [2:2] is the sub-list for extension type_name
+	2,  // [2:2] is the sub-list for extension extendee
+	0,  // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_fugue_sessiontools_v1_sessiontools_proto_init() }
@@ -621,7 +690,7 @@ func file_fugue_sessiontools_v1_sessiontools_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fugue_sessiontools_v1_sessiontools_proto_rawDesc), len(file_fugue_sessiontools_v1_sessiontools_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
