@@ -1,13 +1,14 @@
 //! The transcript view: draws a `Transcript` model (the host's rows, or the demo's items) by handing each visible row to the Kit
 //! `MessageScroller`, which does the virtualisation, tail following and the jump-to-latest button.
 
-use fugue_store::{ApprovalsStore, Shimmer, Transcript, TranscriptPhase};
+use fugue_store::{ApprovalsStore, Lit, Shimmer, Transcript, TranscriptPhase};
 use gpui::SharedString;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 use ui_kit::{
-    button, copy_exactly, lucide, waiting, while_selecting, ButtonKind, ControlSize, Tokens, GUTTER, ICON_SM, RADIUS_MD, TEXT_BODY,
+    button, copy_exactly, lucide, waiting, while_selecting, ButtonKind, ControlSize, SweepClock, Tokens, GUTTER, ICON_SM, RADIUS_MD,
+    TEXT_BODY,
 };
 
 use gpui::prelude::*;
@@ -49,6 +50,8 @@ pub struct TranscriptView {
     pane_h: Rc<Cell<f32>>,
     /// The approval cards as drawn, the departing ones included.
     tail: ApprovalTail,
+    /// When the place that shimmers sweeps (FUG-706).
+    sweep: SweepClock<Shimmer>,
 }
 
 impl TranscriptView {
@@ -71,7 +74,7 @@ impl TranscriptView {
         .detach();
         let mut tail = ApprovalTail::default();
         tail.follow(approvals.read(cx));
-        Self { transcript, approvals, seen: None, pane_h: Rc::new(Cell::new(0.0)), tail }
+        Self { transcript, approvals, seen: None, pane_h: Rc::new(Cell::new(0.0)), tail, sweep: SweepClock::default() }
     }
 }
 
@@ -118,7 +121,7 @@ impl Render for TranscriptView {
         let session = model.open_session().map(str::to_owned);
         let (live_turn, turn_runs) = (model.live_placement().line, model.turn_runs());
         let pending = session.as_deref().is_some_and(|id| self.approvals.read(cx).state().for_session(id).next().is_some());
-        let shimmer = model.shimmer(pending);
+        let place = model.shimmer(pending);
         let retry = model.rows().is_some_and(|s| s.phase() == TranscriptPhase::Failed && s.rows().is_empty());
         let loading = model.rows().is_some_and(|s| s.phase() == TranscriptPhase::Loading && s.rows().is_empty());
         // Where the reader is comes from the scroller, not from the rows it paints: a row painted near the top says
@@ -131,6 +134,8 @@ impl Render for TranscriptView {
                 transcript.update(cx, |t, cx| t.viewport(key.0, cx));
             });
         }
+        let shimmers = (place != Shimmer::None && !cx.reduce_motion()).then(|| place.clone());
+        let lit = Lit::new(place, self.sweep.follow(shimmers, |this: &mut Self| &mut this.sweep, cx));
         let held = self.transcript.downgrade();
         let hold: trow::HoldFn = Arc::new(move |cx| {
             held.update(cx, |t, cx| t.hold_view(cx)).ok();
@@ -139,7 +144,7 @@ impl Render for TranscriptView {
         // Until the first layout has been measured, the window less the chrome around the transcript stands in for it.
         let measured = self.pane_h.get();
         let pane_h = if measured > 0.0 { measured } else { f32::from(window.viewport_size().height - px(CHROME_ESTIMATE)).max(0.0) };
-        let live_line = live_turn.map(|turn| crate::trow_live::line(&turn, shimmer == Shimmer::LiveLine, cx));
+        let live_line = live_turn.map(|turn| crate::trow_live::line(&turn, lit.live_line(), cx));
         let background = self.transcript.read(cx).background_line().map(str::to_owned);
         let list_view = view.clone();
         let background = background.map(|label| {
@@ -178,7 +183,7 @@ impl Render for TranscriptView {
                                     open_run: Some(Rc::clone(&open_run)),
                                     run: None,
                                     hold: row_hold.clone(),
-                                    shimmer: &shimmer,
+                                    shimmer: &lit,
                                 },
                                 cx,
                             );

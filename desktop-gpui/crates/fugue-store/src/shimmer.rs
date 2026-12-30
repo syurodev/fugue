@@ -24,6 +24,27 @@ impl Shimmer {
     }
 }
 
+/// What sweeps in this frame: the shimmering place while its sweep runs, nothing in the rest between two.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Lit {
+    at: Shimmer,
+    sweep: u64,
+}
+
+impl Lit {
+    pub fn new(at: Shimmer, sweep: Option<u64>) -> Self {
+        sweep.map_or_else(Self::default, |sweep| Self { at, sweep })
+    }
+
+    pub fn row(&self, key: &str) -> Option<u64> {
+        self.at.is_row(key).then_some(self.sweep)
+    }
+
+    pub fn live_line(&self) -> Option<u64> {
+        (self.at == Shimmer::LiveLine).then_some(self.sweep)
+    }
+}
+
 /// Why nothing shimmers: the agent does nothing, or "running" may be stale.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Hush {

@@ -9,7 +9,7 @@ use std::time::Duration;
 use gpui::{canvas, div, point, AnyElement, App, Bounds, Pixels, SharedString, WeakEntity, Window};
 use ui_kit::px;
 
-use fugue_store::{RowsState, Shimmer, SubagentsStore, Transcript, TranscriptRowRecord};
+use fugue_store::{Lit, RowsState, SubagentsStore, Transcript, TranscriptRowRecord};
 use ui_kit::{fade_in, COLUMN, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT};
 
 use crate::{trow_message, trow_quiet, trow_work};
@@ -71,8 +71,8 @@ pub struct Ctx<'a> {
     pub run: Option<&'a WeakEntity<SubagentsStore>>,
     /// Holds the list this row is in; a link press calls it.
     pub hold: HoldFn,
-    /// The one place of this list that shimmers while the agent works (FUG-706).
-    pub shimmer: &'a Shimmer,
+    /// What of this list sweeps in this frame while the agent works (FUG-706).
+    pub shimmer: &'a Lit,
 }
 
 impl Ctx<'_> {

@@ -256,7 +256,7 @@ pub use session_panes::SessionPane;
 pub use session_tree_model::{Read, Signal, TreeState, WorkspaceTree, SETTLE};
 pub use session_tree_quick::{QuickEntry, QuickTarget};
 pub use session_tree_rows::{Nav, Row, RowKind, LOADING_NOTE};
-pub use shimmer::Shimmer;
+pub use shimmer::{Lit, Shimmer};
 #[cfg(feature = "shots")]
 pub use shots::{settings_scene, SettingsScene};
 #[cfg(feature = "shots")]

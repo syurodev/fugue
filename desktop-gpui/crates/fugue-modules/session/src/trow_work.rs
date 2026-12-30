@@ -16,14 +16,14 @@ use ui_kit::px;
 fn trigger(
     id: impl Into<ElementId>,
     (open, press): (bool, Option<Press>),
-    (running, shimmer): (bool, bool),
+    (running, sweep): (bool, Option<u64>),
     title: SharedString,
     on_toggle: impl Fn(&mut App) + 'static,
     cx: &App,
 ) -> Stateful<Div> {
     let t = Tokens::of(cx);
     let id = id.into();
-    let words = working_text("work-shimmer", title, shimmer);
+    let words = working_text("work-sweep", title, sweep);
     let head = h_flex().id(id).min_h(px(LINE_QUIET)).px_1().gap_2().items_center().child(chevron_slot(open, press)).child(
         div()
             .min_w_0()
@@ -46,7 +46,7 @@ fn fold(group_key: &str, entry: &TranscriptGroupEntry, ctx: &Ctx, cx: &App) -> A
     let head = trigger(
         SharedString::from(format!("fold:{key}")),
         (open, press),
-        (false, false),
+        (false, None),
         entry.label.clone().into(),
         ctx.toggler(&key, default),
         cx,
@@ -66,7 +66,7 @@ pub fn group(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
     let mut head = trigger(
         SharedString::from(format!("work:{}", row.key)),
         (open, press),
-        (group.running, ctx.shimmer.is_row(&row.key)),
+        (group.running, ctx.shimmer.row(&row.key)),
         group.header.clone().into(),
         ctx.toggler(&row.key, group.open_by_default),
         cx,

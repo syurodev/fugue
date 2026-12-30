@@ -41,8 +41,8 @@ struct Quiet<'a> {
     trailing: Vec<Trail>,
     tone: Tone,
     running: bool,
-    /// This row's title is the place that shimmers (FUG-706).
-    shimmer: bool,
+    /// The sweep that crosses this row's title now (FUG-706).
+    sweep: Option<u64>,
     /// A running compaction's elapsed time, after its title.
     elapsed: Option<ElapsedLabel>,
     head: Option<&'a str>,
@@ -67,7 +67,7 @@ impl<'a> Quiet<'a> {
             trailing: Vec::new(),
             tone: Tone::Quiet,
             running: false,
-            shimmer: false,
+            sweep: None,
             elapsed: None,
             head: None,
             body: None,
@@ -106,9 +106,9 @@ fn draw(mut q: Quiet, ctx: &Ctx, cx: &App) -> AnyElement {
     let mut line = h_flex().min_h(px(LINE_QUIET)).px_1().gap_2().items_center().child(lead);
     line = line.child(
         div().flex_shrink_0().text_size(px(TEXT_SM)).font_weight(gpui::FontWeight::MEDIUM).text_color(t.fg_muted).child(working_text(
-            SharedString::from(format!("shimmer:{}", q.key.as_deref().unwrap_or_default())),
+            "quiet-sweep",
             q.title,
-            q.shimmer,
+            q.sweep,
         )),
     );
     if q.key.is_some() && q.running {
@@ -193,7 +193,7 @@ pub fn reasoning(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
     };
     let mut q = Quiet::new(Lucide::Brain, label);
     q.running = spec.running;
-    q.shimmer = ctx.shimmer.is_row(&row.key);
+    q.sweep = ctx.shimmer.row(&row.key);
     q.chips = crate::trow_plan::chips(&spec.chips, &row.item_id, cx);
     if q.title.is_empty() {
         return None;
@@ -238,7 +238,7 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
             let icon = if c.phase == "failed" { Lucide::TriangleAlert } else { Lucide::Shrink };
             let mut q = Quiet::new(icon, first_text([c.label.as_str(), c.title.as_str(), spec.label.as_str()]));
             q.running = c.phase == "running";
-            q.shimmer = ctx.shimmer.is_row(&row.key);
+            q.sweep = ctx.shimmer.row(&row.key);
             if q.running {
                 q.elapsed = ElapsedLabel::new(&row.item_id, c.started_unix_millis, c.updated_unix_millis);
             }

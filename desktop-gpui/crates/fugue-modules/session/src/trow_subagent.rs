@@ -2,7 +2,7 @@
 //! wording (`SubagentWording`), and delegates all other row types to `trow::render` so T.U1-T.U4
 //! and T.U6 renderers work identically inside the subagent detail view (FUG-555).
 
-use fugue_store::{Shimmer, SubagentWording, TranscriptRowRecord};
+use fugue_store::{SubagentWording, TranscriptRowRecord};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, FontWeight, SharedString};
 use gpui_component::{h_flex, v_flex};
@@ -85,7 +85,7 @@ pub fn render(row: &TranscriptRowRecord, wording: &SubagentWording, ctx: &Ctx, c
                 .text_size(px(TEXT_SM))
                 .text_color(t.fg_muted)
                 .child(running_dot(cx))
-                .when_some(label, |el, l| el.child(working_text("run-live-shimmer", l, *ctx.shimmer == Shimmer::LiveLine)));
+                .when_some(label, |el, l| el.child(working_text("run-live-sweep", l, ctx.shimmer.live_line())));
             column(line.into_any_element(), GAP_QUIET)
         }
         "empty" => {

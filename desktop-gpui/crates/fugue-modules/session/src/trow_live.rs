@@ -1,6 +1,6 @@
 //! The live line of a running turn (FUG-559): the host's "Requesting…" and its thinking tokens, under the last row. The
 //! words are the host's (`ComposerSession`); this only draws them, in the quiet line's own type, with the token count in
-//! tabular digits so it does not shiver as it grows. The label shimmers while the agent works (FUG-706); the token
+//! tabular digits so it does not shiver as it grows. A sweep crosses the label now and then while the agent works (FUG-706); the token
 //! count stays still.
 
 use gpui::prelude::*;
@@ -24,7 +24,7 @@ pub fn tokens(text: &str, cx: &App) -> AnyElement {
 }
 
 /// The line at the tail of the transcript, in the column the rows use.
-pub fn line(turn: &LiveTurn, shimmer: bool, cx: &App) -> AnyElement {
+pub fn line(turn: &LiveTurn, sweep: Option<u64>, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let label = (!turn.label.is_empty()).then(|| {
         div()
@@ -35,7 +35,7 @@ pub fn line(turn: &LiveTurn, shimmer: bool, cx: &App) -> AnyElement {
             .text_size(px(TEXT_SM))
             .font_weight(gpui::FontWeight::MEDIUM)
             .text_color(t.fg_muted)
-            .child(working_text("live-turn-shimmer", turn.label.clone(), shimmer))
+            .child(working_text("live-turn-shimmer", turn.label.clone(), sweep))
     });
     let counted = (!turn.tokens.is_empty()).then(|| tokens(&turn.tokens, cx));
     let row = h_flex()
