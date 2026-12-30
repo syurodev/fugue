@@ -194,7 +194,7 @@ pub use arrivals::{Arrivals, TreeArrivals};
 pub use attach_model::{Attached, FileState, Tray};
 pub use attach_read::Picked;
 pub use clock::{parse_rfc3339_ms, Clock};
-pub use code_marks::{ChangedLines, CodeRow, FileMarks, LineMark};
+pub use code_marks::{ChangedLines, FileMarks};
 pub use code_reads::{CodeReads, Renamed};
 pub use code_tabs::{CodeState, CodeTab, MAX_CODE_TABS};
 pub use command_menu::{

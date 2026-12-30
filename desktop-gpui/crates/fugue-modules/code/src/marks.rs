@@ -58,7 +58,7 @@ pub(crate) fn places(lines: &ChangedLines, shown: &[Shown]) -> Vec<Place> {
     let places = with_old.map(|change| {
         let id = change.old_start_line;
         let rows = shown.iter().find(|shown| shown.old_start_line == id).map_or(0, |shown| shown.rows);
-        Place { id, row: change.start_line.saturating_sub(1) as usize, rows, open: lines.is_open(id) }
+        Place { id, row: ChangedLines::old_above(change) as usize, rows, open: lines.is_open(id) }
     });
     places.collect()
 }

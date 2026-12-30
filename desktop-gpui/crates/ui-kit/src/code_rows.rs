@@ -8,7 +8,7 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place {
     pub id: u32,
-    /// The buffer line the old ones stood before; the number of lines for those removed at the end.
+    /// The buffer line the blank rows are made above; the number of lines for those below the last.
     pub row: usize,
     /// The blank rows made for them this frame.
     pub rows: u32,

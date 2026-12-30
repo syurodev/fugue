@@ -1,3 +1,5 @@
+use fugue_hostlink::ChangeKind;
+
 use super::*;
 
 fn change(kind: ChangeKind, start_line: u32, line_count: u32, old_start_line: u32, old: &str, old_line_count: u32) -> LineChange {
@@ -25,35 +27,22 @@ fn lines(marks: &LineMarks, before: Option<&FileMarks>) -> ChangedLines {
     lines
 }
 
-fn all_rows(of: &ChangedLines, lines: u32) -> Vec<String> {
-    let word = |row| match row {
-        CodeRow::Line(line) => line.to_string(),
-        CodeRow::Old { old_start_line, at } => format!("old {old_start_line}+{at}"),
-    };
-    (0..of.rows(lines)).map(|index| word(of.row(index))).collect()
-}
-
 #[test]
-fn each_line_has_its_mark_and_each_deleted_place_its_line() {
+fn the_old_lines_of_a_change_stand_under_the_lines_that_took_their_place() {
     let marks = lines(&example(), None);
-    let marked: Vec<_> = (1..=7).map(|line| marks.mark(line)).collect();
-    let (added, changed) = (Some(LineMark::Added), Some(LineMark::Changed));
-    assert_eq!(marked, [None, added, added, None, changed, None, None]);
-    let places: Vec<u32> = (1..=8).filter(|line| marks.place(*line).is_some()).collect();
-    // Added lines have nothing old to show; lines deleted at the end stand one past the last.
-    assert_eq!(places, [5, 7]);
+    let above: Vec<u32> = marks.changes().iter().map(ChangedLines::old_above).collect();
+    // Added 2 and 3; changed 5, so under it; removed before 7, so there.
+    assert_eq!(above, [3, 5, 6]);
+    assert_eq!(ChangedLines::old_above(&change(ChangeKind::Deleted, 1, 0, 1, "x", 1)), 0);
 }
 
 #[test]
 fn old_lines_are_hidden_until_pressed_and_hidden_again_by_a_second_press() {
     let mut marks = lines(&example(), None);
-    assert_eq!(all_rows(&marks, 6), ["1", "2", "3", "4", "5", "6"]);
+    assert!(!marks.is_open(3) && !marks.is_open(5));
     assert!(marks.toggle(3) && marks.toggle(5));
-    assert_eq!(all_rows(&marks, 6), ["1", "2", "3", "4", "old 3+0", "5", "6", "old 5+0", "old 5+1"]);
     assert_eq!(marks.old_lines(5).collect::<Vec<_>>(), ["x", ""]);
-    assert_eq!([marks.row_of(4), marks.row_of(5), marks.row_of(6)], [3, 5, 6]);
-    assert!(!marks.toggle(3));
-    assert_eq!(all_rows(&marks, 6)[4], "5");
+    assert!(!marks.toggle(3) && !marks.is_open(3) && marks.is_open(5));
     // Nothing to open where nothing stood, or where there is no change.
     assert!(!marks.toggle(2) && !marks.toggle(99));
 }

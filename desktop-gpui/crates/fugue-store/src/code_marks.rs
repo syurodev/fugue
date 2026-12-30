@@ -1,5 +1,5 @@
-//! The changed lines of the file in view (FUG-496), as the slot draws them: the mark of a line, the
-//! places old lines can be shown, which of them are open, and the rows that makes.
+//! The changed lines of the file in view (FUG-496), as the slot draws them: where old lines can be
+//! shown, which of those places are open, and the steps from change to change.
 //!
 //! Purpose: plain values and rules, with no GPUI. The words for them are the module's: the marks are
 //! "changed since the start of the last turn", whoever wrote.
@@ -8,25 +8,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use fugue_hostlink::{ChangeKind, LineChange, LineMarks};
-
-/// What a line of the file is marked as.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LineMark {
-    Added,
-    Changed,
-}
-
-/// One row of a file with its open places: lines of the file count from 1.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CodeRow {
-    Line(u32),
-    /// The line `at`, from 0, of the old text of the change that began at `old_start_line`.
-    Old {
-        old_start_line: u32,
-        at: u32,
-    },
-}
+use fugue_hostlink::{LineChange, LineMarks};
 
 /// What is known of the changes of the file in view.
 #[derive(Clone, PartialEq, Eq)]
@@ -54,10 +36,6 @@ fn old_lines(change: &LineChange) -> impl Iterator<Item = &str> {
     change.old_text.split('\n').take(if change.old_line_count == 0 { 0 } else { usize::MAX })
 }
 
-fn count(of: usize) -> u32 {
-    u32::try_from(of).unwrap_or(u32::MAX)
-}
-
 impl ChangedLines {
     pub fn changes(&self) -> &[LineChange] {
         &self.changes
@@ -76,27 +54,6 @@ impl ChangedLines {
         (!self.changes.is_empty()).then(|| format!("+{} \u{2212}{}", self.added, self.removed))
     }
 
-    /// The change that holds or stands before `line`: the last to start at or before it.
-    fn upto(&self, line: u32) -> Option<&LineChange> {
-        let after = self.changes.partition_point(|change| change.start_line <= line);
-        self.changes.get(after.checked_sub(1)?)
-    }
-
-    pub fn mark(&self, line: u32) -> Option<LineMark> {
-        let change = self.upto(line).filter(|change| line - change.start_line < change.line_count)?;
-        match change.kind {
-            ChangeKind::Added => Some(LineMark::Added),
-            ChangeKind::Changed => Some(LineMark::Changed),
-            ChangeKind::Deleted => None,
-        }
-    }
-
-    /// The change whose old lines stand before `line`, open or not: where the mark is pressed.
-    /// `line` is one past the last for lines deleted at the end.
-    pub fn place(&self, line: u32) -> Option<&LineChange> {
-        self.upto(line).filter(|change| change.start_line == line && change.old_line_count > 0)
-    }
-
     /// The change that began at `old_start_line`, for its old text.
     pub fn change(&self, old_start_line: u32) -> Option<&LineChange> {
         self.changes.iter().find(|change| change.old_start_line == old_start_line)
@@ -109,6 +66,12 @@ impl ChangedLines {
 
     pub fn is_open(&self, old_start_line: u32) -> bool {
         self.open.contains(&old_start_line)
+    }
+
+    /// The line of the file, from 0, that the old lines of `change` are shown above: under the
+    /// last line that took their place, and where they were when nothing did.
+    pub fn old_above(change: &LineChange) -> u32 {
+        change.start_line.saturating_sub(1).saturating_add(change.line_count)
     }
 
     /// Shows the old lines of a change, or hides them again. True when they are shown now.
@@ -130,39 +93,6 @@ impl ChangedLines {
     pub fn previous(&self, line: u32) -> Option<u32> {
         let before = self.changes.iter().rev().find(|change| change.start_line < line);
         before.or_else(|| self.changes.last()).map(|change| change.start_line)
-    }
-
-    fn opened(&self) -> impl Iterator<Item = (&LineChange, u32)> {
-        let open = self.changes.iter().filter(|change| self.is_open(change.old_start_line));
-        open.map(|change| (change, count(old_lines(change).count())))
-    }
-
-    /// How many rows a file of `lines` lines has with what is open.
-    pub fn rows(&self, lines: u32) -> u32 {
-        self.opened().fold(lines, |rows, (_, old)| rows.saturating_add(old))
-    }
-
-    /// The row at `index`, from 0. It does not look at the end of the file: ask below [`Self::rows`].
-    pub fn row(&self, index: u32) -> CodeRow {
-        // The old rows above the change that is looked at.
-        let mut above = 0;
-        for (change, old) in self.opened() {
-            let first = change.start_line - 1 + above;
-            if index < first {
-                break;
-            }
-            if index < first + old {
-                return CodeRow::Old { old_start_line: change.old_start_line, at: index - first };
-            }
-            above += old;
-        }
-        CodeRow::Line(index - above + 1)
-    }
-
-    /// The index of the row of `line`, for a jump to it.
-    pub fn row_of(&self, line: u32) -> u32 {
-        let above = self.opened().take_while(|(change, _)| change.start_line <= line).fold(0, |all, (_, old)| all + old);
-        line.saturating_sub(1).saturating_add(above)
     }
 }
 
