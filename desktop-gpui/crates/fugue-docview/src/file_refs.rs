@@ -2,20 +2,21 @@
 //! annotations); the client opens only those and never reads a path out of the text itself.
 //!
 //! A code span has no click of its own in the Markdown view, so a listed one is wrapped in a link with a private
-//! scheme that holds only its number in the host's list. A link written with that scheme in the message itself is one
-//! the host listed as a link, and is refused.
+//! scheme that holds only its number in the host's list. The scheme is new at each start of the client, so that a
+//! message cannot write such a link itself, however it encodes it.
 
 use std::collections::HashSet;
-use std::sync::Arc;
+use std::hash::{BuildHasher, Hasher, RandomState};
+use std::sync::{Arc, LazyLock};
 
 use gpui::App;
 use markdown::mdast::Node;
 
 use fugue_store::{TranscriptRowSpec, TranscriptTextAnnotations};
 
-use crate::depth;
+use crate::{depth, images};
 
-const SCHEME: &str = "fugue-file:";
+static SCHEME: LazyLock<String> = LazyLock::new(|| format!("fugue-file-{:016x}:", RandomState::new().build_hasher().finish()));
 
 /// A file to show, with the lines to mark, 1-based.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,10 +53,8 @@ fn notes(spec: &TranscriptRowSpec) -> Option<&TranscriptTextAnnotations> {
 /// The file behind a link's destination, if the host listed it as one.
 pub fn target(spec: &TranscriptRowSpec, url: &str) -> Option<FileTarget> {
     let notes = notes(spec)?;
-    let written = notes.links.iter().any(|link| link.url == url);
-    let file = match url.strip_prefix(SCHEME) {
-        Some(number) if !written => notes.file_refs.get(number.parse::<usize>().ok()?).filter(|file| file.kind == "code"),
-        Some(_) => None,
+    let file = match url.strip_prefix(SCHEME.as_str()) {
+        Some(number) => notes.file_refs.get(number.parse::<usize>().ok()?).filter(|file| file.kind == "code"),
         None => notes.file_refs.iter().find(|file| file.kind == "link" && file.text == url),
     }?;
     (!file.path.is_empty()).then(|| FileTarget::new(&file.path, file.line, file.line_end))
@@ -115,7 +114,7 @@ pub fn linked(source: &str, spec: &TranscriptRowSpec) -> Option<String> {
         };
         let before = source.get(done..open)?;
         // A `!` before a link would make it an image, which is not drawn.
-        match before.strip_suffix('!').filter(|head| !head.ends_with('\\')) {
+        match before.strip_suffix('!').filter(|head| !images::escaped(head)) {
             Some(head) => {
                 out.push_str(head);
                 out.push_str("\\!");
@@ -124,7 +123,7 @@ pub fn linked(source: &str, spec: &TranscriptRowSpec) -> Option<String> {
         }
         out.push('[');
         out.push_str(source.get(open..close)?);
-        out.push_str(&format!("]({SCHEME}{number})"));
+        out.push_str(&format!("]({}{number})", *SCHEME));
         done = close;
     }
     if done == 0 {

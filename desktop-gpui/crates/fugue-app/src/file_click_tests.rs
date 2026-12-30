@@ -159,6 +159,26 @@ fn the_slot_pressed_is_never_replaced_nor_one_at_work(cx: &mut TestAppContext) {
     }
     press(&frame, cx, "src/a.rs");
     assert_eq!(kinds(&frame, cx), [SlotKind::Session; 6], "every turn runs");
+    frame.read_with(cx, |frame, _| assert_eq!(frame.grid.code().tabs().len(), 0, "no slot shows it, so no tab"));
+    // A turn of the vendor's own, and the draft of a new session, are kept too.
+    sits(&frame, cx, OTHERS[1], "ws-fugue", "", "ready");
+    frame.update(cx, |frame, cx| {
+        let composer = frame.store.read(cx).pane(OTHERS[1]).unwrap().composer.clone();
+        composer.update(cx, |composer, _| composer.runs_on_its_own());
+    });
+    press(&frame, cx, "src/a.rs");
+    assert_eq!(kinds(&frame, cx), [SlotKind::Session; 6], "the vendor's own turn");
+    // The one slot nothing else keeps.
+    sits(&frame, cx, OTHERS[1], "ws-fugue", "", "ready");
+    let draft = frame.read_with(cx, |frame, _| {
+        let slots = frame.grid.slots();
+        slots.iter().find(|slot| frame.grid.session_in(slot.id) == Some(OTHERS[1])).unwrap().id
+    });
+    frame.update(cx, |frame, _| frame.draft_slot = Some(draft));
+    press(&frame, cx, "src/a.rs");
+    assert_eq!(kinds(&frame, cx), [SlotKind::Session; 6], "the draft");
+    frame.update(cx, |frame, _| frame.draft_slot = None);
+    sits(&frame, cx, OTHERS[1], "ws-fugue", "", "running");
     sits(&frame, cx, OTHERS[4], "ws-fugue", "", "ready");
     press(&frame, cx, "src/a.rs");
     assert_eq!(kinds(&frame, cx), [SlotKind::Session; 6], "words not yet sent");

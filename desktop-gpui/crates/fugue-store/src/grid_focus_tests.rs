@@ -60,3 +60,17 @@ fn a_full_grid_of_kept_slots_changes_nothing() {
     assert_eq!(grid.open_for_file(ids[0], |_| true), None);
     assert_eq!(kinds(&grid), before);
 }
+
+#[test]
+fn the_slot_that_was_active_before_a_restart_is_not_the_one_left_longest() {
+    let (mut grid, ids) = full();
+    // Without a session a Session slot comes back empty.
+    for (id, session) in ids.iter().zip(["a", "b", "c", "d", "e", "f"]) {
+        grid.set_session(*id, session);
+    }
+    grid.focus(ids[0]);
+    let Some(mut back) = GridModel::restore(grid.snapshot()) else { panic!("the grid is not restored") };
+    let ids: Vec<SlotId> = back.slots().iter().map(|slot| slot.id).collect();
+    back.focus(ids[5]);
+    assert_eq!(back.open_for_file(ids[5], |_| false), Some(ids[1]));
+}

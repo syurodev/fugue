@@ -139,6 +139,7 @@ fn a_link_with_a_name_goes_to_that_heading_or_says_there_is_none(cx: &mut TestAp
     assert_eq!(bench.slot.read_with(bench.cx, |slot, _| slot.notice.clone()), Some("This heading was not found.".into()));
     // In another file: it waits for that file to be opened and read.
     followed(&mut bench, "b.md#part-100", LinkVerdict::File { path: "b.md".into(), line: None, line_end: None });
+    assert!(bench.asked.borrow().contains(&CodeAction::Source(false)), "a tab left in its source is turned back");
     bench.open("w1", "b.md", None);
     bench.read(&document());
     assert!(bench.line().abs_diff(400) <= 4, "{}", bench.line());
@@ -157,4 +158,23 @@ fn a_page_behind_that_is_refused_leaves_the_jump_of_the_one_in_view(cx: &mut Tes
         assert_eq!(slot.pending, slot.active_key());
         assert!(slot.pending.as_ref().is_some_and(|key| key.2 == "b.rs"));
     });
+}
+
+#[gpui::test]
+fn a_name_not_gone_to_yet_is_dropped_with_its_tab(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    // The link is pressed while its document has no pieces yet.
+    bench.slot.update(bench.cx, |slot, _| slot.read_pieces = held);
+    bench.open("w1", "a.md", None);
+    bench.read(&document());
+    followed(&mut bench, "#part-200", LinkVerdict::Anchor);
+    assert!(bench.slot.read_with(bench.cx, |slot, _| slot.aim.is_some()), "not gone to yet");
+    bench.open("w1", "b.md", None);
+    bench.slot.update(bench.cx, |slot, _| slot.read_pieces = at_once);
+    bench.read(&document());
+    // The reading that never answered is given up, and the next one starts.
+    bench.cx.executor().advance_clock(LIMIT);
+    bench.frames();
+    assert!(bench.slot.read_with(bench.cx, |slot, _| slot.aim.is_none()));
+    assert_eq!((bench.top_piece(), bench.slot.read_with(bench.cx, |slot, _| slot.notice.clone())), (0, None));
 }

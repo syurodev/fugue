@@ -50,4 +50,11 @@ impl crate::composer::ComposerStore {
         host.session.state = state.to_owned();
         self.state.host = Some(host);
     }
+
+    /// The vendor runs a turn of its own in the session the host has said to be at rest.
+    pub fn runs_on_its_own(&mut self) {
+        if let Some(host) = &mut self.state.host {
+            host.session.own_turn = true;
+        }
+    }
 }

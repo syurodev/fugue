@@ -68,6 +68,10 @@ impl CodeSlot {
                     self.aim = name.map(|name| Aim { name, from: asked, path: Some(path.clone()) });
                 }
                 cx.emit(CodeAction::Open { path: path.clone(), line: *line, line_end: *line_end });
+                // A heading is found in the document as it is read, so a tab left in its source is turned back.
+                if self.aim.is_some() {
+                    cx.emit(CodeAction::Source(false));
+                }
             }
             Ok(LinkVerdict::Anchor) => self.aim = name.map(|name| Aim { name, from: asked, path: None }),
             Ok(LinkVerdict::Refused(why)) => self.notice = Some(why.clone().into()),
@@ -80,7 +84,11 @@ impl CodeSlot {
     pub(crate) fn seek(&mut self, key: &TabKey, cx: &mut Context<Self>) {
         let Some(aim) = &self.aim else { return };
         let shown = self.reads.shown().map(|read| read.resolved_path.as_str());
-        if aim.path.as_deref().is_some_and(|path| shown != Some(path) && key.2 != path) {
+        let elsewhere = match aim.path.as_deref() {
+            Some(path) => shown != Some(path) && key.2 != path,
+            None => *key != aim.from,
+        };
+        if elsewhere {
             // Still where the link was pressed: the other file is on its way.
             if *key != aim.from {
                 self.aim = None;

@@ -1,14 +1,15 @@
 //! The places a link's `#name` can lead to in a document (FUG-496): its headings, named as GitHub names them, and its
 //! `<a id>` and `<a name>` tags. Read off the parser's tree.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use markdown::mdast::Node;
 
 /// Each name below `root` with its line, 0-based, in the order of the document. A heading named as one before it gets
-/// `-1`, `-2` and so on.
+/// `-1`, `-2` and so on, past any name a heading already has.
 pub(crate) fn of(root: &Node) -> Vec<(String, u32)> {
     let (mut found, mut seen) = (Vec::new(), HashMap::<String, u32>::new());
+    let mut taken = HashSet::new();
     // With each node the line of the one it is in: what was read again from a span of math counts its lines from it.
     let mut stack = vec![(root, 0)];
     while let Some((node, above)) = stack.pop() {
@@ -17,10 +18,24 @@ pub(crate) fn of(root: &Node) -> Vec<(String, u32)> {
             Node::Heading(_) => {
                 let name = slug(&words(node));
                 let times = seen.entry(name.clone()).or_insert(0);
-                found.push((if *times == 0 { name } else { format!("{name}-{times}") }, line));
-                *times += 1;
+                loop {
+                    let unique = if *times == 0 { name.clone() } else { format!("{name}-{times}") };
+                    *times += 1;
+                    if taken.insert(unique.clone()) {
+                        found.push((unique, line));
+                        break;
+                    }
+                }
             }
-            Node::Html(html) => found.extend(tags(&html.value).map(|name| (name.to_lowercase(), line))),
+            Node::Html(html) => {
+                // Counted on from tag to tag: a block of many is read once.
+                let (mut counted, mut down) = (0, 0);
+                for (at, name) in tags(&html.value) {
+                    down += html.value.get(counted..at).map_or(0, |text| text.matches('\n').count() as u32);
+                    counted = at;
+                    found.push((name.to_lowercase(), line + down));
+                }
+            }
             _ => {}
         }
         stack.extend(node.children().into_iter().flatten().rev().map(|child| (child, line)));
@@ -47,12 +62,37 @@ fn slug(text: &str) -> String {
     text.trim().to_lowercase().chars().filter(kept).map(|c| if c == ' ' { '-' } else { c }).collect()
 }
 
-/// The values of `id` and `name` of the `a` tags of a piece of HTML.
-fn tags(html: &str) -> impl Iterator<Item = &str> {
-    let opened = html.split("<a ").skip(1).filter_map(|rest| rest.split('>').next());
-    opened.flat_map(|tag| {
-        let value = |key| tag.split_once(key).and_then(|(_, rest)| rest.split_once('"')).map(|(value, _)| value);
-        [value("id=\""), value("name=\"")].into_iter().flatten()
+/// The values of `id` and `name` of the `a` tags of a piece of HTML, each with the byte its tag starts at.
+fn tags(html: &str) -> impl Iterator<Item = (usize, &str)> {
+    html.match_indices('<').flat_map(move |(at, _)| {
+        let rest = html.get(at + 1..).unwrap_or_default();
+        let after = rest.strip_prefix(['a', 'A']).filter(|after| after.starts_with(|c: char| c.is_ascii_whitespace()));
+        // A tag ends before the next one starts, closed or not.
+        let tag = after.and_then(|after| after.split(['<', '>']).next()).unwrap_or_default();
+        attributes(tag).filter(|(key, _)| key.eq_ignore_ascii_case("id") || key.eq_ignore_ascii_case("name")).map(move |(_, v)| (at, v))
+    })
+}
+
+/// The attributes written in a tag, with their values.
+fn attributes(mut tag: &str) -> impl Iterator<Item = (&str, &str)> {
+    let space = |c: char| c.is_ascii_whitespace() || c == '/';
+    std::iter::from_fn(move || {
+        tag = tag.trim_start_matches(space);
+        let end = tag.find(|c: char| space(c) || c == '=').unwrap_or(tag.len());
+        let (key, rest) = tag.split_at_checked(end.max(usize::from(!tag.is_empty())))?;
+        if key.is_empty() {
+            return None;
+        }
+        let Some(value) = rest.trim_start().strip_prefix('=').map(str::trim_start) else {
+            tag = rest;
+            return Some((key, ""));
+        };
+        let (value, rest) = match value.chars().next() {
+            Some(quote @ ('"' | '\'')) => value.get(1..)?.split_once(quote)?,
+            _ => value.split_at(value.find(|c: char| c.is_ascii_whitespace()).unwrap_or(value.len())),
+        };
+        tag = rest;
+        Some((key, value))
     })
 }
 
@@ -87,6 +127,14 @@ mod tests {
     fn a_tag_in_a_span_read_again_stands_at_its_own_paragraph() {
         let root = crate::depth::tree("# A\n\nb $<a id=\"x\"></a>$").unwrap_or_else(|| unreachable!());
         assert_eq!(of(&root), [("a".to_owned(), 0), ("x".to_owned(), 2)]);
+    }
+
+    #[test]
+    fn a_heading_takes_no_name_another_has_and_a_tag_is_read_as_html_writes_it() {
+        let source = "# A\n\n# A-1\n\n# A\n\n<div>\ntext\n<a data-id=\"no\" id='one'></a>\n<a\n  NAME=two></a>\n</div>\n";
+        let root = crate::depth::tree(source).unwrap_or_else(|| unreachable!());
+        let want = [("a", 0), ("a-1", 2), ("a-2", 4), ("one", 8), ("two", 9)];
+        assert_eq!(of(&root), want.map(|(name, line)| (name.to_owned(), line)));
     }
 
     #[test]

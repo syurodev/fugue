@@ -30,18 +30,23 @@ impl AppFrame {
         // A session starts in its root and never moves: that is what its relative paths are relative to.
         let root = if path.starts_with(['/', '~']) { String::new() } else { root };
         let tab = CodeTab { root, path, line, line_end, session_id: Some(session.to_owned()), ..CodeTab::default() };
+        let before = self.grid.code().clone();
         if !self.grid.code_mut().open(&workspace, tab) {
             return;
         }
         if self.show_code_beside(session, cx) {
             self.focus_request = true;
-        } else if let Some(window) = cx.active_window() {
+            return self.grid_changed(cx);
+        }
+        // No slot can show it: the tabs stay as they were.
+        *self.grid.code_mut() = before;
+        if let Some(window) = cx.active_window() {
             cx.defer(move |cx| drop(window.update(cx, |_, window, cx| window.push_notification(Notification::warning(NO_ROOM), cx))));
         }
-        self.grid_changed(cx);
     }
 
-    /// Never in place of the slot pressed, nor of one with this session, a running turn or words not yet sent.
+    /// Never in place of the slot pressed, of the draft's, nor of one with this session, a running turn or words not yet
+    /// sent.
     fn show_code_beside(&mut self, session: &str, cx: &mut Context<Self>) -> bool {
         let clicked = self.grid.active();
         let own = match self.grid.session_in(clicked) == Some(session) {
@@ -54,7 +59,7 @@ impl AppFrame {
             .iter()
             .filter(|slot| {
                 let held = (slot.kind == SlotKind::Session).then(|| self.grid.session_in(slot.id)).flatten();
-                slot.id == clicked || held.is_some_and(|held| held == session || self.busy(held, cx))
+                slot.id == clicked || self.draft_slot == Some(slot.id) || held.is_some_and(|held| held == session || self.busy(held, cx))
             })
             .map(|slot| slot.id)
             .collect();
@@ -62,7 +67,7 @@ impl AppFrame {
     }
 
     fn busy(&self, session: &str, cx: &Context<Self>) -> bool {
-        let running = self.store.read(cx).pane(session).is_some_and(|pane| pane.composer.read(cx).state().is_running());
+        let running = self.store.read(cx).pane(session).is_some_and(|pane| pane.composer.read(cx).state().working());
         running || self.session_views.get(session).is_some_and(|views| !views.composer.read(cx).text(cx).trim().is_empty())
     }
 }
