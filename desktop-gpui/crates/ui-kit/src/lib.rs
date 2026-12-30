@@ -58,7 +58,6 @@ pub use banner::{Banner, BannerTone};
 pub use brand::brand_mark;
 pub use clipboard::{clipboard_text, copy_text};
 pub use closable_tabs::{closable_tabs, ClosableTabs, TabEvent};
-pub use tab_bar::MenuBuilder;
 pub use code_view::CodeText;
 pub use composer::{
     composer_button, composer_primary, quiet_chip, quiet_chip_hover, COMPOSER_BELOW_GAP, COMPOSER_BELOW_H, COMPOSER_BUTTON,
@@ -101,6 +100,7 @@ pub use section::{EmptyState, SectionCard, SettingRow};
 pub use state_change::{chevron_slot, presence, state_dot, unfold, Chevron, Press};
 pub use step_slider::{step_slider, Steps, STEP_SLIDER_H};
 pub use system_open::{open_approved, reveal, HostApproval, LocalPath};
+pub use tab_bar::MenuBuilder;
 pub use tab_model::{ClosableTab, TabHistory};
 pub use tabs::{SegmentedTabs, TabItem, ToolbarTabs, TOOLBAR_TAB_MIN_H};
 pub use text_lines::wrapped_lines;

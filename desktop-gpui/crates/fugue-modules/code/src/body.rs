@@ -10,8 +10,8 @@ use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{
-    copy_text, icon_button, labeled_icon_button, open_approved, px, reveal, scrollbar_for, waiting_rows, ButtonKind, ControlSize, EmptyState,
-    HostApproval, LocalPath, SegmentedTabs, TabItem, Tokens, TEXT_BODY, TEXT_SM,
+    copy_text, icon_button, labeled_icon_button, open_approved, px, reveal, scrollbar_for, waiting_rows, ButtonKind, ControlSize,
+    EmptyState, HostApproval, LocalPath, SegmentedTabs, TabItem, Tokens, TEXT_BODY, TEXT_SM,
 };
 
 use crate::slot::{CodeAction, CodeSlot};
@@ -146,7 +146,8 @@ impl CodeSlot {
             let doc = fugue_docview::markdown(id.clone(), content.clone().into(), None, code_copy(&path));
             let key = self.code.active().map(|(_, tab)| (tab.root.clone(), tab.path.clone())).unwrap_or_default();
             let handle = self.scrolls.entry(key).or_default().clone();
-            let page = div().id(id).size_full().overflow_y_scroll().track_scroll(&handle).child(div().p_4().text_size(px(TEXT_BODY)).child(doc));
+            let page =
+                div().id(id).size_full().overflow_y_scroll().track_scroll(&handle).child(div().p_4().text_size(px(TEXT_BODY)).child(doc));
             return scrollbar_for(page, &handle).h_full().into_any_element();
         }
         match &self.editor {

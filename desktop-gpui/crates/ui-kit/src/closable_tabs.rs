@@ -21,7 +21,8 @@ use crate::controls::CONTROL_H_COMPACT;
 use crate::h_scroll::h_scroll;
 use crate::morph::ease_in_out;
 use crate::reveal::{content_alpha, shape_at, Retained};
-use crate::tab_face::{one_tab, tab_width, Face};
+use crate::tab_bar::{title_bar, AllTabs, MenuBuilder, CHAR_W, TAB_CHROME, TAB_LEAST};
+use crate::tab_face::{one_tab, tab_width, Face, TITLE_MAX};
 use crate::tab_model::{rove, scroll_to_show, shift_to, ClosableTab};
 use crate::theme::{Tokens, H_SCROLL_BAR_H, RADIUS_MD};
 use crate::{is_menu_key, px};
@@ -51,16 +52,16 @@ pub enum TabEvent {
 
 pub(crate) type OnEvent = Rc<dyn Fn(&TabEvent, &mut Window, &mut App)>;
 
-struct Strip {
+pub(crate) struct Strip {
     tabs: Retained<SharedString, ClosableTab>,
-    scroll: ScrollHandle,
+    pub(crate) scroll: ScrollHandle,
     focus: FocusHandle,
     /// The active tab the strip last scrolled to show, and whether it still has to.
     shown: Option<SharedString>,
     follow: bool,
     mounted: bool,
-    /// The tabs of a title bar did not fit when last drawn.
-    overflows: bool,
+    /// The tabs of a title bar did not all fit when last drawn.
+    pub(crate) overflows: bool,
 }
 
 /// A tab of this frame: how far it is open, and its width when it is.
@@ -91,8 +92,8 @@ pub fn closable_tabs(
 }
 
 impl ClosableTabs {
-    /// The strip in a title bar (`tab_bar.rs`): as wide as its tabs, with no track and no scrollbar. Where the tabs do
-    /// not fit, their ends fade and a button after them opens the menu `all` builds, named `label`.
+    /// The strip in a title bar (`tab_bar.rs`): as wide as its tabs, with no track and no scrollbar. Where they do not
+    /// fit, their ends fade and a button after them, named `label`, opens the menu that `all` builds.
     pub fn in_title_bar(mut self, label: impl Into<SharedString>, all: MenuBuilder) -> Self {
         self.bar = Some(AllTabs { label: label.into(), all });
         self
@@ -112,7 +113,8 @@ impl RenderOnce for ClosableTabs {
         });
         let still = cx.reduce_motion();
         let bar = self.bar;
-        let inset = if bar.is_some() { 0.0 } else { TRACK_PAD };
+        let titled = bar.is_some();
+        let inset = if titled { 0.0 } else { TRACK_PAD };
         let (active, tabs) = (self.active, self.tabs);
         let keys: Rc<Vec<SharedString>> = Rc::new(tabs.iter().map(|tab| tab.key.clone()).collect());
         let at = active.as_ref().and_then(|key| keys.iter().position(|k| k == key));
@@ -133,7 +135,7 @@ impl RenderOnce for ClosableTabs {
                 .into_iter()
                 .map(|(tab, present, u)| {
                     let natural = tab_width(&tab, window, cx);
-                    let full = if bar.is_some() && room > 0.0 { natural.min(room.max(TAB_LEAST)) } else { natural };
+                    let full = if titled && room > 0.0 { natural.min(room.max(TAB_LEAST)) } else { natural };
                     let chars = if full < natural { ((full - TAB_CHROME) / CHAR_W).max(6.0) as usize } else { TITLE_MAX };
                     Drawn { full, chars, tab, present, u }
                 })
@@ -189,32 +191,51 @@ impl RenderOnce for ClosableTabs {
                     full: *full,
                     width: full * ease_in_out(shape_at(*u, cx)),
                     alpha: content_alpha(*u, cx),
-                    chars: *chars,
                     quiet,
+                    chars: *chars,
                 };
                 one_tab(face, on_event.clone(), cx)
             })
             .collect();
-        let total: f32 = drawn.iter().map(|d| d.full * ease_in_out(shape_at(d.u, cx)) + TAB_GAP).sum();
+        let (keyed, menu_scroll) = (keys.clone(), scroll.clone());
+        let on_key = move |event: &KeyDownEvent, window: &mut Window, cx: &mut App| {
+            let Some(at) = at else { return };
+            let key = keyed[at].clone();
+            let what = if is_menu_key(event) {
+                let view = menu_scroll.bounds();
+                let left = px(start) + menu_scroll.offset().x;
+                TabEvent::Menu { key, at: point(view.left() + left, view.top() + px(TRACK_PAD + CONTROL_H_COMPACT)) }
+            } else if let Some(to) = shift_to(&event.keystroke, at, keyed.len()) {
+                TabEvent::Move { key, to }
+            } else if event.keystroke.modifiers.modified() {
+                return;
+            } else if event.keystroke.key == "enter" && preview {
+                TabEvent::Keep(key)
+            } else if matches!(event.keystroke.key.as_str(), "delete" | "backspace") {
+                TabEvent::Close(key)
+            } else {
+                let Some(to) = rove(&event.keystroke.key, at, keyed.len()) else { return };
+                TabEvent::Select(keyed[to].clone())
+            };
+            cx.stop_propagation();
+            on_event(&what, window, cx);
+        };
         if let Some(all) = bar {
+            let total = drawn.iter().map(|d: &Drawn| d.full * ease_in_out(shape_at(d.u, cx)) + TAB_GAP).sum::<f32>() - TAB_GAP;
             let track = h_flex().flex_none().gap(px(TAB_GAP)).children(items);
-            let (keyed, menu_scroll) = (keys.clone(), scroll.clone());
             let tabs = div()
                 .id((self.id.clone(), "strip"))
                 .role(gpui::accesskit::Role::TabList)
                 .min_w_0()
                 .w_full()
                 .track_focus(&focus)
-                .on_key_down(keys_of(keyed, at, preview, start, menu_scroll, on_event))
-                .child(h_scroll(self.id.clone(), track).handle(scroll.clone()).bare());
-            let overflows = strip.update(cx, |strip, _| &mut strip.overflows as *mut bool);
-            let _ = overflows;
-            return title_bar(self.id, tabs, total - TAB_GAP, &scroll, &strip_overflow(&strip), all, window, cx).into_any_element();
+                .on_key_down(on_key)
+                .child(h_scroll(self.id.clone(), track).handle(scroll).bare());
+            return title_bar(self.id, tabs, total, strip, all, window, cx).into_any_element();
         }
         let t = Tokens::of(cx);
         // The room under the tabs is the scrollbar's, so the bar never lies over one.
         let track = h_flex().flex_none().gap(px(TAB_GAP)).p(px(TRACK_PAD)).pb(px(H_SCROLL_BAR_H)).children(items);
-        let (keyed, menu_scroll) = (keys.clone(), scroll.clone());
         div()
             .id((self.id.clone(), "strip"))
             .role(gpui::accesskit::Role::TabList)
@@ -223,28 +244,8 @@ impl RenderOnce for ClosableTabs {
             .rounded(px(RADIUS_MD))
             .bg(t.fill_soft)
             .track_focus(&focus)
-            .on_key_down(move |event: &KeyDownEvent, window, cx| {
-                let Some(at) = at else { return };
-                let key = keyed[at].clone();
-                let what = if is_menu_key(event) {
-                    let view = menu_scroll.bounds();
-                    let left = px(start) + menu_scroll.offset().x;
-                    TabEvent::Menu { key, at: point(view.left() + left, view.top() + px(TRACK_PAD + CONTROL_H_COMPACT)) }
-                } else if let Some(to) = shift_to(&event.keystroke, at, keyed.len()) {
-                    TabEvent::Move { key, to }
-                } else if event.keystroke.modifiers.modified() {
-                    return;
-                } else if event.keystroke.key == "enter" && preview {
-                    TabEvent::Keep(key)
-                } else if matches!(event.keystroke.key.as_str(), "delete" | "backspace") {
-                    TabEvent::Close(key)
-                } else {
-                    let Some(to) = rove(&event.keystroke.key, at, keyed.len()) else { return };
-                    TabEvent::Select(keyed[to].clone())
-                };
-                cx.stop_propagation();
-                on_event(&what, window, cx);
-            })
+            .on_key_down(on_key)
             .child(h_scroll(self.id, track).handle(scroll))
+            .into_any_element()
     }
 }

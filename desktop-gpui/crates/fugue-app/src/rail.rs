@@ -101,23 +101,18 @@ impl AppFrame {
                 cx,
                 cx.listener(move |this, _, window, cx| this.travel_press(window, cx, |this, cx| this.rail_pressed(module, cx))),
             );
-            div()
-                .relative()
-                .rounded(px(RADIUS_CONTROL))
-                .debug_selector(move || id.into())
-                .child(button)
-                .when(counts, |el| {
-                    // `ring-2 ring-app-bg` in Electron: a 6px dot with a 2px app-bg halo.
-                    let mark = div()
-                        .absolute()
-                        .top_0()
-                        .right_0()
-                        .size(px(10.0))
-                        .rounded_full()
-                        .bg(app_bg)
-                        .child(div().m(px(2.0)).size(px(6.0)).rounded_full().bg(warning));
-                    el.child(presence("rail-pending-dot", pending > 0, mark))
-                })
+            div().relative().rounded(px(RADIUS_CONTROL)).debug_selector(move || id.into()).child(button).when(counts, |el| {
+                // `ring-2 ring-app-bg` in Electron: a 6px dot with a 2px app-bg halo.
+                let mark = div()
+                    .absolute()
+                    .top_0()
+                    .right_0()
+                    .size(px(10.0))
+                    .rounded_full()
+                    .bg(app_bg)
+                    .child(div().m(px(2.0)).size(px(6.0)).rounded_full().bg(warning));
+                el.child(presence("rail-pending-dot", pending > 0, mark))
+            })
         }));
 
         // Settings opens only on a live host with the vault unlocked; the window refuses otherwise, and the button

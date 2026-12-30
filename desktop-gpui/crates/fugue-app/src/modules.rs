@@ -8,7 +8,10 @@ use fugue_store::SlotKind;
 
 /// True for a kind this version can draw.
 pub(crate) fn has_view(kind: SlotKind) -> bool {
-    matches!(kind, SlotKind::Session | SlotKind::Inbox | SlotKind::Accounts | SlotKind::Vault | SlotKind::Subagents | SlotKind::Code | SlotKind::Empty)
+    matches!(
+        kind,
+        SlotKind::Session | SlotKind::Inbox | SlotKind::Accounts | SlotKind::Vault | SlotKind::Subagents | SlotKind::Code | SlotKind::Empty
+    )
 }
 
 /// What the sidebar shows. Inbox, Accounts, Vault, Teams and SSH have no sidebar of their own and leave it as it is.

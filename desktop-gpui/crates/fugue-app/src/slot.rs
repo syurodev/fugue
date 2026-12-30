@@ -172,7 +172,7 @@ const FREE_W: f32 = 48.0;
 /// can still be dragged and a press on a tab never drags it.
 #[allow(clippy::too_many_arguments)]
 fn left(
-    key: u64,
+    key: u32,
     icon: Lucide,
     title: SharedString,
     subtitle: SharedString,
