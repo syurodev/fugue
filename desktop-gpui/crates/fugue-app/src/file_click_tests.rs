@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use fugue_module_session::FileTarget;
+use fugue_module_session::{FileTarget, TranscriptEvent};
 use fugue_store::{SessionStore, SlotKind, Split};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use gpui_component::Root;
@@ -91,6 +91,25 @@ fn a_relative_path_is_read_below_the_root_the_session_works_in(cx: &mut TestAppC
         assert_eq!(frame.grid.code().shown(), Some("ws-two-roots"));
         let roots: Vec<&str> = frame.grid.code().tabs().map(|tab| tab.root.as_str()).collect();
         assert_eq!(roots, ["web", "", ""]);
+    });
+}
+
+#[gpui::test]
+fn a_file_named_in_either_list_of_a_session_opens(cx: &mut TestAppContext) {
+    let (frame, cx) = demo(cx);
+    shown(&frame, cx, HERE);
+    let (transcript, subagents) = frame.read_with(cx, |frame, _| {
+        let views = &frame.session_views[HERE];
+        (views.transcript.clone(), views.subagents.clone())
+    });
+    transcript.update(cx, |_, cx| cx.emit(TranscriptEvent::OpenFile(FileTarget::new("src/a.rs", 0, 0))));
+    cx.run_until_parked();
+    let open = subagents.read_with(cx, |view, _| view.opener());
+    cx.update(|_, cx| open(FileTarget::new("src/b.rs", 0, 0), cx));
+    cx.run_until_parked();
+    frame.read_with(cx, |frame, _| {
+        let paths: Vec<&str> = frame.grid.code().tabs().map(|tab| tab.path.as_str()).collect();
+        assert_eq!(paths, ["src/a.rs", "src/b.rs"]);
     });
 }
 

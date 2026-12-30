@@ -45,6 +45,11 @@ impl SubagentsSlotView {
         Self { store, transcript, on_open_inbox: Rc::new(on_open_inbox), on_open_file }
     }
 
+    /// What a file pressed in a run's rows is handed to.
+    pub fn opener(&self) -> fugue_docview::OpenFile {
+        self.on_open_file.clone()
+    }
+
     fn phase_icon(phase: &str, cx: &App) -> AnyElement {
         let t = Tokens::of(cx);
         match phase {
@@ -272,7 +277,7 @@ impl SubagentsSlotView {
         let sub_weak = self.store.downgrade();
         let tr_weak = self.transcript.downgrade();
         let open_inbox = Rc::clone(&self.on_open_inbox);
-        let open_file = self.on_open_file.clone();
+        let open_file = self.opener();
         let row_wording = wording.clone();
         let held = self.store.downgrade();
         let hold: HoldFn = Arc::new(move |cx| {

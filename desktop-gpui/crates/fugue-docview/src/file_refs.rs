@@ -18,7 +18,7 @@ use crate::depth;
 const SCHEME: &str = "fugue-file:";
 
 /// A file to show, with the lines to mark, 1-based.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileTarget {
     pub path: String,
     pub line: Option<u32>,

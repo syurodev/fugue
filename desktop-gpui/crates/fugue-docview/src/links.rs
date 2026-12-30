@@ -13,7 +13,7 @@ use gpui_component::tooltip::Tooltip;
 use fugue_store::TranscriptRowSpec;
 
 use crate::code_copy::{self, CodeCopy};
-use crate::file_refs::{self, OpenFile};
+use crate::file_refs::{self, FileTarget, OpenFile};
 
 const EXTERNAL_SCHEMES: [&str; 3] = ["http", "https", "mailto"];
 
@@ -50,6 +50,24 @@ pub type Follow = Arc<dyn Fn(&SharedString, &mut App) + Send + Sync>;
 pub struct Doors {
     pub follow: Option<Follow>,
     pub files: Option<OpenFile>,
+}
+
+/// What a click on a link does.
+#[derive(Debug, PartialEq, Eq)]
+enum Door {
+    Follow,
+    File(FileTarget),
+    Web,
+}
+
+/// The one answer to whether a destination is a link and where it goes. A file's text is followed one link at a time
+/// (`follows`); a message opens only what the host listed, its files only where files can be shown (`files`).
+fn door(follows: bool, files: bool, spec: Option<&TranscriptRowSpec>, url: &str) -> Option<Door> {
+    if follows {
+        return Some(Door::Follow);
+    }
+    let file = spec.filter(|_| files).and_then(|spec| file_refs::target(spec, url));
+    file.map(Door::File).or_else(|| spec.is_some_and(|spec| is_openable(spec, url)).then_some(Door::Web))
 }
 
 fn primary(event: &ClickEvent) -> bool {
@@ -95,39 +113,36 @@ fn refuse_image(_: &SharedUri) -> ImageSource {
 pub fn markdown(view: TextView, spec: Option<Arc<TranscriptRowSpec>>, copy: CodeCopy, part: usize, doors: Doors) -> TextView {
     let hold = copy.hold.clone();
     let (for_draw, for_click, for_tip) = (spec.clone(), spec.clone(), spec);
-    let allowed = |spec: &Option<Arc<TranscriptRowSpec>>, url: &str| spec.as_deref().is_some_and(|s| is_openable(s, url));
     let Doors { follow, files } = doors;
-    let followed = follow.is_some();
-    let listed = files.is_some();
-    // The file a link stands for, when files can be shown at all.
-    let file = move |spec: &Option<Arc<TranscriptRowSpec>>, url: &str| spec.as_deref().and_then(|s| file_refs::target(s, url));
+    let (follows, listed) = (follow.is_some(), files.is_some());
     view.style(code_copy::block_style())
         .code_block_actions(move |block, _, cx| {
             let place = format!("{part}:{}", block.span.map_or(0, |span| span.start));
             code_copy::header(&copy, place, block.lang(), block.code(), cx)
         })
-        .link(move |link, _| {
-            let shown = followed || allowed(&for_draw, &link.url) || (listed && file(&for_draw, &link.url).is_some());
-            shown.then(|| link.clone())
-        })
-        .on_link_click(move |url, event, _, cx| {
-            if let Some(follow) = &follow {
-                if primary(event) {
+        .link(move |link, _| door(follows, listed, for_draw.as_deref(), &link.url).map(|_| link.clone()))
+        .on_link_click(move |url, event, _, cx| match door(follows, listed, for_click.as_deref(), url) {
+            Some(Door::Follow) => {
+                if let Some(follow) = follow.as_ref().filter(|_| primary(event)) {
                     follow(url, cx);
                 }
-            } else if let Some((open_file, target)) = files.as_ref().zip(file(&for_click, url)) {
-                if primary(event) {
+            }
+            Some(Door::File(target)) => {
+                if let Some(open_file) = files.as_ref().filter(|_| primary(event)) {
                     hold(cx);
                     open_file(target, cx);
                 }
-            } else if allowed(&for_click, url) {
+            }
+            Some(Door::Web) => {
                 hold(cx);
                 open(url, event, cx);
             }
+            None => {}
         })
         .link_tooltip(move |url, window, cx| -> AnyView {
             // A file's private address says nothing to a person: its path does.
-            let words = file(&for_tip, url).map_or_else(|| url.clone(), |target| target.label().into());
+            let target = for_tip.as_deref().and_then(|spec| file_refs::target(spec, url));
+            let words = target.map_or_else(|| url.clone(), |target| target.label().into());
             Tooltip::new(words).build(window, cx)
         })
         .image_source(refuse_image)
@@ -136,7 +151,7 @@ pub fn markdown(view: TextView, spec: Option<Arc<TranscriptRowSpec>>, copy: Code
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fugue_store::{TranscriptLinkAnnotation, TranscriptTextAnnotations};
+    use fugue_store::{TranscriptFileRefAnnotation, TranscriptLinkAnnotation, TranscriptTextAnnotations};
 
     fn spec(links: &[(&str, bool)]) -> TranscriptRowSpec {
         TranscriptRowSpec {
@@ -149,6 +164,21 @@ mod tests {
             }),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_link_leads_where_its_view_and_the_host_say() {
+        let mut s = spec(&[("https://a.test", true)]);
+        let file =
+            TranscriptFileRefAnnotation { kind: "link".into(), text: "src/a.rs".into(), path: "src/a.rs".into(), ..Default::default() };
+        s.annotations.as_mut().unwrap().file_refs = vec![file];
+        let shown = Some(Door::File(FileTarget::new("src/a.rs", 0, 0)));
+        assert_eq!(door(false, true, Some(&s), "src/a.rs"), shown);
+        assert_eq!(door(false, false, Some(&s), "src/a.rs"), None, "nothing here shows files");
+        assert_eq!(door(false, true, Some(&s), "https://a.test"), Some(Door::Web));
+        assert_eq!(door(false, true, Some(&s), "other.rs"), None, "not listed");
+        assert_eq!(door(false, true, None, "src/a.rs"), None);
+        assert_eq!(door(true, false, None, "other.rs"), Some(Door::Follow), "a file's links are asked about at the click");
     }
 
     #[test]
