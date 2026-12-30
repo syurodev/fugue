@@ -6,6 +6,7 @@
 //! Callers: `fugue-modules/session`.
 
 mod alerts;
+mod anchors;
 mod answer;
 mod code_copy;
 mod depth;
@@ -14,18 +15,23 @@ mod diagram_size;
 mod diagram_view;
 mod diagram_viewer;
 mod fences;
+mod file_refs;
 #[cfg(test)]
 mod gate_tests;
 mod images;
+mod linking;
 mod links;
 mod md_alert;
 mod md_blocks;
 mod parts;
 mod pieces;
 
+pub use anchors::fragment;
 pub use answer::{answer, Answer, Answered};
 pub use code_copy::{CodeCopy, HoldFn};
+pub use file_refs::{FileTarget, OpenFile};
 pub use images::ImageContext;
+pub use linking::{forget_linked, linked_locks};
 pub use links::{is_public_https, open_public, open_web, Follow};
 pub use md_blocks::{markdown, MdBlocks};
 pub use pieces::{piece_of, read_pieces, Piece, Read, Refusal};

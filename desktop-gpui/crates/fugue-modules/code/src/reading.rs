@@ -87,6 +87,18 @@ impl Reading {
         self.arrive();
     }
 
+    /// Goes to the place named `name`; `None` while the document is not read, else whether it has one.
+    pub(crate) fn seek(&mut self, name: &str, jump: u64) -> Option<bool> {
+        if self.pieces.is_empty() || self.stale {
+            return None;
+        }
+        let line = self.pieces.iter().flat_map(|piece| piece.anchors.iter()).find(|(is, _)| is == name).map(|(_, line)| *line);
+        if let Some(line) = line {
+            self.go_to(line + 1, jump);
+        }
+        Some(line.is_some())
+    }
+
     /// Sends the column to the wanted line, once there are pieces.
     fn arrive(&mut self) {
         let Some((line, jump)) = self.wanted.filter(|_| !self.stale) else { return };
