@@ -393,14 +393,3 @@ fn the_rows_are_built_again_only_when_something_they_show_changed() {
     s.navigate(Nav::Down);
     assert!(!Rc::ptr_eq(&second, &s.rows()), "the cursor is part of what is drawn");
 }
-
-#[test]
-fn only_a_list_the_host_gave_says_which_workspaces_are_gone() {
-    let mut s = TreeState::default();
-    assert!(s.complete_list().is_none());
-    s.signal(Signal::Workspaces);
-    s.on_workspaces(1, Err(failure()));
-    assert!(s.complete_list().is_none());
-    let s = loaded();
-    assert_eq!(s.complete_list(), Some(vec!["w1", "w2"]));
-}

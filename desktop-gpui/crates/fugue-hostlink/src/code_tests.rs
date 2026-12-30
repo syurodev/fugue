@@ -44,3 +44,9 @@ fn no_path_is_printed() {
     let file = LinkVerdict::File { path: "secret".into(), line: None, line_end: None };
     assert!(!format!("{at:?}{file:?}").contains("secret"));
 }
+
+#[test]
+fn a_set_the_host_took_only_part_of_is_not_in_place() {
+    assert!(all_watched(1, 1).is_ok() && all_watched(0, 0).is_ok());
+    assert!(all_watched(1, 0).is_err() && all_watched(0, -1).is_err());
+}

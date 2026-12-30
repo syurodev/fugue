@@ -117,7 +117,7 @@ fn a_click_that_names_a_line_puts_it_a_little_under_the_top() {
     let mut state = CodeState::default();
     let at = |line| CodeTab { line, ..tab("a") };
     state.open("w1", at(Some(40)));
-    assert_eq!(state.active().unwrap().1.scroll, 36);
+    assert_eq!(state.active().unwrap().1.scroll, 35);
     // A click with no line leaves the person where they were.
     state.set_scroll(90);
     state.open("w1", at(None));
@@ -197,6 +197,14 @@ fn a_read_that_names_a_tab_joins_it_to_the_tab_of_that_file() {
     // The next click by that name opens the tab at once.
     state.activate(1);
     state.open("w1", tab("./a"));
+    assert_eq!(paths(&state), ["a", "b"]);
+    // A link's own name is asked about again: where it leads may have changed.
+    state.open("w1", tab("link"));
+    state.name("w1", "", "link", ("app", "a"));
+    state.open("w1", tab("link"));
+    assert_eq!((paths(&state), in_view(&state)), (vec!["a", "b", "link"], "link"));
+    state.close(2);
+    state.activate(0);
     assert_eq!((paths(&state), in_view(&state)), (vec!["a", "b"], "a"));
 }
 

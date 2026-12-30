@@ -156,14 +156,24 @@ impl HostClient {
 
     /// Replaces the files this window wants to hear changes of. Files past the limit are not watched.
     pub async fn watch_files(&self, window_id: &str, files: &[FileAt]) -> Result<(), LinkError> {
-        let files = files
+        let files: Vec<OpenFile> = files
             .iter()
             .filter(|at| at.is_sendable())
             .take(MAX_WATCHED_FILES)
             .map(|at| OpenFile { workspace_id: at.workspace_id.clone(), root_name: at.root.clone(), path: at.path.clone() })
             .collect();
         let request = SetOpenFilesRequest { window_id: window_id.to_owned(), files };
-        self.unary(&SET_OPEN_FILES_RPC, &request).await.map(drop)
+        let asked = request.files.len();
+        let answer = self.unary(&SET_OPEN_FILES_RPC, &request).await?;
+        all_watched(asked, answer.watched)
+    }
+}
+
+/// The host may take only part of a set, when a workspace is slow: that is not the set being in place.
+fn all_watched(asked: usize, watched: i32) -> Result<(), LinkError> {
+    match usize::try_from(watched) {
+        Ok(watched) if watched >= asked => Ok(()),
+        _ => Err(LinkError::Protocol("not every file is watched")),
     }
 }
 

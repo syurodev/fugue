@@ -12,6 +12,11 @@ use crate::layout_doc::is_session_id;
 /// How many lines stand above the line a click named.
 const SEEN_ABOVE: u32 = 4;
 
+/// The line at the top (0-based) that shows `line` (1-based) a little under it.
+fn top_for(line: u32) -> u32 {
+    line.saturating_sub(1).saturating_sub(SEEN_ABOVE)
+}
+
 /// The most tabs a workspace keeps; the one unused longest goes first.
 pub const MAX_CODE_TABS: usize = 20;
 /// The most workspaces whose tabs are kept.
@@ -156,7 +161,7 @@ impl CodeState {
             if let Some((held, used)) = shelf.tabs.get_mut(index) {
                 // A click that names no line leaves the place where the person was.
                 if let Some(line) = tab.line {
-                    (held.line, held.line_end, held.scroll) = (tab.line, tab.line_end, line.saturating_sub(SEEN_ABOVE));
+                    (held.line, held.line_end, held.scroll) = (tab.line, tab.line_end, top_for(line));
                 }
                 held.session_id = tab.session_id.or(held.session_id.take());
                 *used = tick;
@@ -166,7 +171,7 @@ impl CodeState {
             return true;
         }
         if let Some(line) = tab.line {
-            tab.scroll = line.saturating_sub(SEEN_ABOVE);
+            tab.scroll = top_for(line);
         }
         shelf.tabs.push((tab, tick));
         shelf.active = shelf.tabs.len() - 1;
@@ -190,10 +195,14 @@ impl CodeState {
         }
         let Some(shelf) = self.shelves.get_mut(workspace) else { return };
         let Some(from) = shelf.tabs.iter().position(|(tab, _)| tab.is_file(root, path)) else { return };
-        if self.aliases.len() >= MAX_ALIASES {
-            self.aliases.clear();
+        // Only another way of writing the same path is remembered. A link to a file has a name of its own, and where it
+        // leads may change: the next click on it asks again.
+        if path == to_path || path.strip_suffix(to_path).is_some_and(|head| head.ends_with('/')) {
+            if self.aliases.len() >= MAX_ALIASES {
+                self.aliases.clear();
+            }
+            self.aliases.insert((workspace.to_owned(), root.to_owned(), path.to_owned()), (to_root.to_owned(), to_path.to_owned()));
         }
-        self.aliases.insert((workspace.to_owned(), root.to_owned(), path.to_owned()), (to_root.to_owned(), to_path.to_owned()));
         let Some(into) = shelf.tabs.iter().position(|(tab, _)| tab.is_file(to_root, to_path)) else {
             if let Some((tab, _)) = shelf.tabs.get_mut(from) {
                 (tab.root, tab.path) = (to_root.to_owned(), to_path.to_owned());
