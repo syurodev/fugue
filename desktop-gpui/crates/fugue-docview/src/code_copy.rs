@@ -3,13 +3,14 @@
 //! button of a message. The frame of a block that scrolls sideways is here too (`card`).
 
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, Div, ElementId, SharedString, StyleRefinement, WeakEntity};
+use std::sync::Arc;
+
+use gpui::{div, AnyElement, App, Div, ElementId, SharedString, StyleRefinement};
 use gpui_component::live_region::LiveRegion;
 use gpui_component::text::TextViewStyle;
 use gpui_component::{h_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_store::Transcript;
 use ui_kit::{
     frameless, is_hidden_char, px, swap_icon_button, ButtonKind, ControlSize, Tokens, ACTION_REST_OPACITY, LINE_CAPTION, TEXT_CAPTION,
 };
@@ -26,23 +27,29 @@ const HEADER_ROOM: f32 = 38.0;
 const LANGUAGE_CHARS: usize = 24;
 const LANGUAGE_W: f32 = 96.0;
 
-/// What the code blocks of one message need to copy: where the "Copied" state lives and how the blocks are told apart.
+/// Keeps the view where it is while the reader uses what they pressed (FUG-644).
+pub type HoldFn = Arc<dyn Fn(&mut App) + Send + Sync>;
+
+/// Says whether the block of a key was just copied.
+pub type CopiedFn = Arc<dyn Fn(&str, &App) -> bool + Send + Sync>;
+/// Puts the code of the block of a key on the clipboard.
+pub type CopyFn = Arc<dyn Fn(&str, String, &mut App) + Send + Sync>;
+
+/// What the code blocks of one text need to copy: where the "Copied" state lives and how the blocks are told apart.
 #[derive(Clone)]
 pub struct CodeCopy {
-    pub transcript: WeakEntity<Transcript>,
-    /// Holds the list the message is in when one of its links is pressed.
-    pub hold: crate::trow::HoldFn,
-    /// The message the blocks are in; with the block's place in it, the key of its "Copied" state.
+    /// Whether the block of this key was just copied.
+    pub copied: CopiedFn,
+    /// Puts the code on the clipboard and notes the key as copied.
+    pub copy: CopyFn,
+    /// The hover group of the text: its code buttons go full with its own copy button.
+    pub group: SharedString,
+    /// Holds the list the text is in when one of its links is pressed.
+    pub hold: HoldFn,
+    /// The text the blocks are in; with the block's place in it, the key of its "Copied" state.
     pub owner: SharedString,
     /// The host's "Copied", when it sent one.
     pub copied_label: SharedString,
-}
-
-impl CodeCopy {
-    /// The hover group of the message: its code buttons go full with its own copy button.
-    fn group(&self) -> SharedString {
-        crate::trow_actions::group_name(&self.owner)
-    }
 }
 
 /// The style that leaves room for the header in a code block.
@@ -76,7 +83,7 @@ fn shown_language(language: &str) -> String {
 pub fn header(copy: &CodeCopy, place: String, language: Option<SharedString>, code: SharedString, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let key = SharedString::from(format!("code-copy:{}:{place}", copy.owner));
-    let copied = copy.transcript.upgrade().is_some_and(|transcript| transcript.read(cx).is_copied(&key));
+    let copied = (copy.copied)(&key, cx);
     let name = match (copied, copy.copied_label.is_empty()) {
         (false, _) => SharedString::from(COPY_NAME),
         (true, true) => SharedString::from(COPIED_NAME),
@@ -94,7 +101,7 @@ pub fn header(copy: &CodeCopy, place: String, language: Option<SharedString>, co
         let caption = div().min_w_0().max_w(px(LANGUAGE_W)).truncate();
         caption.text_size(px(TEXT_CAPTION)).line_height(px(LINE_CAPTION)).text_color(t.fg_muted).child(SharedString::from(lang))
     });
-    let (transcript, copy_key) = (copy.transcript.clone(), key.clone());
+    let (put, copy_key) = (copy.copy.clone(), key.clone());
     let button = swap_icon_button(
         ElementId::from(key),
         ButtonKind::Ghost,
@@ -103,11 +110,11 @@ pub fn header(copy: &CodeCopy, place: String, language: Option<SharedString>, co
         ControlSize::Compact,
         cx,
         move |_, _, cx| {
-            transcript.update(cx, |t, cx| t.copy_text(&copy_key, code.to_string(), cx)).ok();
+            put(&copy_key, code.to_string(), cx);
         },
     )
     .opacity(if copied { 1.0 } else { ACTION_REST_OPACITY })
-    .group_hover(copy.group(), |s| s.opacity(1.0))
+    .group_hover(copy.group.clone(), |s| s.opacity(1.0))
     .focus_visible(|s| s.opacity(1.0));
     h_flex().min_w_0().max_w_full().gap_1().items_center().children(caption).children(confirmation).child(button).into_any_element()
 }

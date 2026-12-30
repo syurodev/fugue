@@ -3,7 +3,6 @@
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, WeakEntity};
 
-use crate::code_copy::CodeCopy;
 use crate::{row_diff, row_markdown, row_plain, row_tool, row_user};
 use fugue_store::{Item, Kind, Transcript};
 use ui_kit::px;
@@ -23,12 +22,7 @@ pub fn render(
     let hold: crate::trow::HoldFn = std::sync::Arc::new(move |cx| {
         held.update(cx, |t, cx| t.hold_view(cx)).ok();
     });
-    let copy = |id: u64| CodeCopy {
-        transcript: transcript.clone(),
-        hold: hold.clone(),
-        owner: format!("item-{id}").into(),
-        copied_label: "".into(),
-    };
+    let copy = |id: u64| crate::md_bridge::code_copy(transcript, hold.clone(), format!("item-{id}").into(), "".into());
     let body = match &item.kind {
         Kind::User(text) => row_user::render(item.id, text, cx).into_any_element(),
         Kind::Assistant(text) => row_markdown::render(("assistant", item.id), text, copy(item.id), cx).into_any_element(),

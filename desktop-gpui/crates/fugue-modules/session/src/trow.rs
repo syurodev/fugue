@@ -23,8 +23,7 @@ pub type OpenInboxFn = Rc<dyn Fn(String, &mut App)>;
 /// Callback that opens the subagent list on one run (FUG-592).
 pub type OpenRunFn = Rc<dyn Fn(String, &mut App)>;
 
-/// Keeps the view where it is while the reader uses what they pressed (FUG-644).
-pub type HoldFn = Arc<dyn Fn(&mut App) + Send + Sync>;
+pub use fugue_docview::HoldFn;
 
 /// The list a row is in, for what draws below the row and outlives its `Ctx`.
 #[derive(Clone)]
@@ -162,7 +161,7 @@ impl Ctx<'_> {
         let hold = Arc::clone(&self.hold);
         move |cx: &mut App| {
             hold(cx);
-            crate::links::open_public(&link, cx);
+            fugue_docview::open_public(&link, cx);
         }
     }
 

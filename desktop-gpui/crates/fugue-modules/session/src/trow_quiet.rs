@@ -307,7 +307,7 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
 fn code_change(c: &fugue_store::TranscriptCodeChangeRow, ctx: &Ctx, cx: &App) -> AnyElement {
     let mut q = Quiet::new(Lucide::GitPullRequest, c.text.clone());
     let link = c.link.clone();
-    let openable = crate::links::is_public_https(&link);
+    let openable = fugue_docview::is_public_https(&link);
     if openable && !c.open_label.is_empty() {
         q.trail(c.open_label.clone(), Tone::Quiet);
     }

@@ -4,6 +4,7 @@
 resolver = "2"
 members = [
     "crates/ui-kit",
+    "crates/fugue-docview",
     "crates/fugue-hostlink",
     "crates/fugue-store",
     "crates/fugue-native",
@@ -34,6 +35,7 @@ ui-kit = { path = "crates/ui-kit" }
 fugue-hostlink = { path = "crates/fugue-hostlink" }
 fugue-store = { path = "crates/fugue-store" }
 fugue-native = { path = "crates/fugue-native" }
+fugue-docview = { path = "crates/fugue-docview" }
 fugue-module-session = { path = "crates/fugue-modules/session" }
 fugue-module-accounts = { path = "crates/fugue-modules/accounts" }
 fugue-module-vault = { path = "crates/fugue-modules/vault" }

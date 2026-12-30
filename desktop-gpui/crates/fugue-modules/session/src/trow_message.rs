@@ -10,7 +10,6 @@ use gpui::{div, relative, AnyElement, App, ElementId, SharedString};
 use fugue_store::{TranscriptRowRecord, TranscriptRowSpec};
 use ui_kit::{plain_text, pressable, Tokens, LINE_BODY, LINE_CAPTION, RADIUS_MD, TEXT_BODY, TEXT_CAPTION};
 
-use crate::code_copy::CodeCopy;
 use crate::trow::Ctx;
 use crate::{trow_actions, trow_bubble, trow_delivery};
 use ui_kit::px;
@@ -131,14 +130,10 @@ pub fn assistant(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
         div().child(shown.text.clone()).text_color(t.fg_subtle).into_any_element()
     } else {
         let copied_label = ctx.state.item(&row.item_id).and_then(|i| i.message.as_ref()).map(|m| m.copied_label.clone());
-        let copy = CodeCopy {
-            transcript: ctx.this.clone(),
-            hold: ctx.hold.clone(),
-            owner: SharedString::from(row.item_id.clone()),
-            copied_label: copied_label.unwrap_or_default().into(),
-        };
+        let owner = SharedString::from(row.item_id.clone());
+        let copy = crate::md_bridge::code_copy(ctx.this, ctx.hold.clone(), owner, copied_label.unwrap_or_default().into());
         let id = SharedString::from(format!("assistant:{}", row.item_id));
-        let mut md = crate::md_blocks::markdown(id, shown.text.clone(), shown.spec.clone(), copy);
+        let mut md = fugue_docview::markdown(id, shown.text.clone(), shown.spec.clone(), copy);
         if let Some(notes) = shown.spec.as_ref().and_then(|s| s.annotations.as_ref()) {
             let local = notes
                 .images
@@ -152,12 +147,7 @@ pub fn assistant(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
                 .filter(|n| n.kind == "remote" && n.allowed)
                 .map(|n| (n.src.clone(), ctx.state.image_state_remote(&n.src)))
                 .collect();
-            md = md.with_images(crate::trow_images::ImageContext {
-                item_id: SharedString::from(row.item_id.clone()),
-                list: ctx.list(),
-                local,
-                remote,
-            });
+            md = md.with_images(crate::md_bridge::images(row.item_id.clone(), ctx.list(), local, remote));
         }
         md.into_any_element()
     };

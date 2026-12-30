@@ -26,6 +26,7 @@ const (
 	gpuiApp        = "fugue-app"
 	gpuiHostlink   = "fugue-hostlink"
 	gpuiNative     = "fugue-native"
+	gpuiDocview    = "fugue-docview"
 	gpuiModules    = "fugue-modules/*"
 	gpuiModulesDir = "fugue-modules/"
 	gpuiFileLimit  = 400
@@ -43,7 +44,8 @@ func gpuiCrateTable() map[string][]string {
 		gpuiHostlink: {},
 		gpuiStore:    {gpuiHostlink},
 		gpuiNative:   {gpuiHostlink},
-		gpuiModules:  {gpuiStore, gpuiKit},
+		gpuiDocview:  {gpuiStore, gpuiKit},
+		gpuiModules:  {gpuiStore, gpuiKit, gpuiDocview},
 		gpuiApp:      {gpuiModules, gpuiStore, gpuiNative, gpuiKit},
 	}
 }

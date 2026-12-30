@@ -226,7 +226,7 @@ pub fn fetched(item_id: &str, body: &FetchedBody, labels: &DetailLabels, ctx: &C
     let mut out = v_flex().w_full().min_w_0().gap_2();
     if !body.url.is_empty() {
         let url_text = div().font_family(mono).text_size(px(TEXT_SM)).text_color(t.fg).child(SharedString::from(body.url.clone()));
-        if crate::links::is_public_https(&body.url) {
+        if fugue_docview::is_public_https(&body.url) {
             let link = body.url.clone();
             let id = SharedString::from(format!("fetched-url:{item_id}"));
             out = out.child(pressable(div().id(id).child(url_text.text_color(t.status_info)), ctx.open_public(link), cx));

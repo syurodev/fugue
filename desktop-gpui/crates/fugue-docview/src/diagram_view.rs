@@ -19,7 +19,7 @@ use crate::code_copy;
 use crate::diagram_block::{Block, Place};
 use crate::diagram_size::shown_size;
 use crate::diagram_viewer;
-use crate::trow::HoldFn;
+use crate::HoldFn;
 
 /// The height of the skeleton: what the code block had, within these (design pixels).
 const SKELETON_MIN: f32 = 80.0;
