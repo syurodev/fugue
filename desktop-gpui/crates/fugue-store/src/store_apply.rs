@@ -3,14 +3,17 @@
 
 use std::time::Duration;
 
-use fugue_hostlink::{CodeCommand, Command, ComposerUpdate, LayoutUpdate, LinkState, TreeCommand, TreeUpdate, Update};
-use gpui::{Context, Task};
+use fugue_hostlink::{CodeCommand, CodeUpdate, Command, ComposerUpdate, LayoutUpdate, LinkState, TreeCommand, TreeUpdate, Update};
+use gpui::{Context, EventEmitter, Task};
 use tokio::sync::mpsc::Receiver;
 
 use crate::session_tree_model::{Read, Signal, SETTLE};
 use crate::store::SessionStore;
 
 const AGE_REFRESH: Duration = Duration::from_secs(60);
+
+/// What the host answers the Code slots; each takes what is its own.
+impl EventEmitter<CodeUpdate> for SessionStore {}
 
 impl SessionStore {
     /// Applies the link's updates on the UI thread, for as long as the link lives.

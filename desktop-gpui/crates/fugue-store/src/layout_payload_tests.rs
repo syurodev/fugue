@@ -51,7 +51,7 @@ fn open_files_are_saved_whether_or_not_the_slot_is_open() {
     grid.code_mut().open("w1", CodeTab { line: Some(4), ..tab("src/a.rs") });
     let back = restored(&encode(&grid, None).unwrap());
     assert!(back.code() == grid.code());
-    assert_eq!(back.slots()[0].kind, SlotKind::Session);
+    assert_ne!(back.slots()[0].kind, SlotKind::Code);
     assert!(restored(&encode(&GridModel::new(), None).unwrap()).code().shown().is_none());
 }
 

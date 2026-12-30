@@ -30,3 +30,7 @@ pub(crate) fn write(slot: &mut Map<String, Value>, payload: &SlotPayload) -> boo
     };
     true
 }
+
+#[cfg(test)]
+#[path = "layout_payload_tests.rs"]
+mod tests;
