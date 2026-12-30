@@ -112,6 +112,26 @@ impl CodeReads {
         Some(CodeUpdate::Read { owner: self.owner, seq: self.seq + 1, at, result: result.map(Box::new), marks: None })
     }
 
+    /// The same, with marks that hold one removed line.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn answer_marked(&self, read: FileRead) -> Option<CodeUpdate> {
+        let gone = fugue_hostlink::LineChange {
+            kind: fugue_hostlink::ChangeKind::Deleted,
+            start_line: 1,
+            line_count: 0,
+            old_start_line: 1,
+            old_line_count: 1,
+            old_text: "removed".into(),
+            old_text_cut: false,
+        };
+        let marks = fugue_hostlink::LineMarks::Ready { turn_id: "turn".into(), changes: vec![gone].into(), added: 0, removed: 1 };
+        let mut update = self.answer(Ok(read))?;
+        if let CodeUpdate::Read { marks: held, .. } = &mut update {
+            *held = Some(marks);
+        }
+        Some(update)
+    }
+
     /// Takes in what the slot shows now: `open` when there is a Code slot, and the tabs.
     pub fn sync(&mut self, open: bool, code: &CodeState) -> Vec<CodeCommand> {
         let workspace = code.shown().filter(|_| open && !self.locked);

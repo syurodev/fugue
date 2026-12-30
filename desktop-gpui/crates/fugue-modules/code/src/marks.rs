@@ -83,6 +83,16 @@ pub(crate) fn target(lines: &ChangedLines, from: u32, step: Step) -> Option<(u32
     Some((line, line + change.line_count.saturating_sub(1)))
 }
 
+impl Marks {
+    /// Nothing is held of a file that is no longer read: the old text goes with it.
+    pub(crate) fn forget(&mut self) {
+        self.of = None;
+        self.bars = Rc::default();
+        self.unfolding.clear();
+        self.stepped = None;
+    }
+}
+
 impl CodeSlot {
     /// Takes the marks of the read in view into what is drawn. True when the file has them.
     fn follow_marks(&mut self) -> bool {
@@ -215,3 +225,7 @@ impl CodeSlot {
         cx.notify();
     }
 }
+
+#[cfg(test)]
+#[path = "marks_tests.rs"]
+mod tests;

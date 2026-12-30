@@ -180,6 +180,7 @@ impl CodeSlot {
         self.store.read(cx).send_code(commands);
         if !open || locked {
             self.editor = None;
+            self.marks.forget();
         }
         // Nothing of a file is held behind the vault gate; its tab keeps the line.
         if locked {
@@ -230,6 +231,7 @@ impl CodeSlot {
     /// The window closes: nothing of it stays watched.
     pub fn close(&mut self, cx: &mut Context<Self>) {
         self.editor = None;
+        self.marks.forget();
         let commands = self.reads.close();
         self.store.read(cx).send_code(commands);
     }

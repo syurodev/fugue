@@ -78,6 +78,11 @@ impl Unfolding {
         self.blocks.clear();
     }
 
+    #[cfg(test)]
+    pub fn is_empty(&self) -> bool {
+        self.blocks.keys().next().is_none()
+    }
+
     pub fn sample(&mut self, screen: u32, window: &mut Window, cx: &mut App) -> Vec<Shown> {
         let still = cx.reduce_motion();
         let held = self.blocks.sample(window, cx);
