@@ -75,6 +75,23 @@ impl TranscriptView {
         tail.follow(approvals.read(cx));
         Self { transcript, approvals, seen: None, pane_h: Rc::new(Cell::new(0.0)), tail }
     }
+
+    /// Tells the model the first row in view, when it or the number of rows changed. Called once the list is laid out:
+    /// the layout itself moves the view (a row asks to be scrolled to, the pane grows), and no draw follows that.
+    fn tell_viewport(&mut self, cx: &mut Context<Self>) {
+        // Where the reader is comes from the scroller, not from the rows it paints: a row painted near the top says
+        // nothing about a view at rest.
+        let model = self.transcript.read(cx);
+        let Some(rows) = model.rows() else { return };
+        let key = (model.scroller().read(cx).logical_scroll_top().item_ix, rows.rows().len());
+        if self.seen != Some(key) {
+            self.seen = Some(key);
+            let transcript = self.transcript.clone();
+            cx.defer(move |cx| {
+                transcript.update(cx, |t, cx| t.viewport(key.0, cx));
+            });
+        }
+    }
 }
 
 fn note(text: &'static str, cx: &gpui::App) -> Div {
@@ -121,16 +138,6 @@ impl Render for TranscriptView {
         let (live_turn, turn_runs) = (model.live_placement().line, model.turn_runs());
         let retry = model.rows().is_some_and(|s| s.phase() == TranscriptPhase::Failed && s.rows().is_empty());
         let loading = model.rows().is_some_and(|s| s.phase() == TranscriptPhase::Loading && s.rows().is_empty());
-        // Where the reader is comes from the scroller, not from the rows it paints: a row painted near the top says
-        // nothing about a view at rest.
-        let key = (scroll_state.read(cx).logical_scroll_top().item_ix, model.rows().map_or(0, |s| s.rows().len()));
-        if model.rows().is_some() && self.seen != Some(key) {
-            self.seen = Some(key);
-            let transcript = self.transcript.clone();
-            cx.defer(move |cx| {
-                transcript.update(cx, |t, cx| t.viewport(key.0, cx));
-            });
-        }
         let held = self.transcript.downgrade();
         let hold: trow::HoldFn = Arc::new(move |cx| {
             held.update(cx, |t, cx| t.hold_view(cx)).ok();
@@ -231,10 +238,19 @@ impl Render for TranscriptView {
         let measure = gpui::canvas(
             move |bounds, _, cx| {
                 let h = f32::from(bounds.size.height);
-                if (pane_h.get() - h).abs() > 0.5 {
+                let grew = (pane_h.get() - h).abs() > 0.5;
+                if grew {
                     pane_h.set(h);
-                    weak.update(cx, |_, cx| cx.notify()).ok();
                 }
+                weak.update(cx, |this, cx| {
+                    this.tell_viewport(cx);
+                    // Once the frame is done: GPUI asks for no frame for a notify made while one is drawn.
+                    if grew {
+                        let id = cx.entity_id();
+                        cx.defer(move |cx| cx.notify(id));
+                    }
+                })
+                .ok();
             },
             |_, _, _, _| {},
         )
