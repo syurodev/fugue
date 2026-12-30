@@ -12,6 +12,7 @@ members = [
     "crates/crypto",
     "crates/vault",
     "crates/imagehdr",
+    "crates/imagework",
     "crates/remoteimage",
     "crates/storage",
     "crates/vendorstore",
@@ -69,6 +70,10 @@ fugue-memory = { path = "crates/memory" }
 fugue-sqlclassify = { path = "crates/sqlclassify" }
 fugue-environments = { path = "crates/environments" }
 fugue-database = { path = "crates/database" }
+
+# Image work (`crates/imagework`): decode, scale, crop and encode of attached images. The version
+# `desktop-gpui` locks, without the default formats.
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 
 # The character classes an approval card decides by and a prefilled value is cleaned by
 # (crates/approvalcard, crates/uiactions; general-category and normalization are also in the

@@ -1,0 +1,12 @@
+[package]
+name = "fugue-imagework"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+fugue-imagehdr.workspace = true
+image.workspace = true
+
+[lints]
+workspace = true
