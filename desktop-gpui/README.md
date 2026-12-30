@@ -83,6 +83,10 @@ than the view can draw, or takes over 3 s to read, is read in its source only (`
 view before that is known. While the slot holds a file it takes Cmd/Ctrl+W (close
 the tab), Ctrl+Tab and Ctrl+Shift+Tab.
 
+The text of a message has no such thread, since it is drawn while it grows. It is counted first (`depth.rs`): many
+containers on a line, more than 4096 `[`, or more than 400 emphasis marks that can open inside brackets are shown as
+written. Only a text with more than 32 tags in one block is read with the check of a document, once per text.
+
 ### Slot payloads (FUG-448)
 
 `SlotKind` stays a small `Copy` enum; what a Memory slot holds is beside it (`GridModel::payload_in`, `slot_payload.rs`,
