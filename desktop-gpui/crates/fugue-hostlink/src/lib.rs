@@ -82,7 +82,9 @@ pub use client::HostClient;
 pub use code::{FileAt, FileBody, FileRead, LinkVerdict, MAX_CODE_PATH_BYTES, MAX_CODE_TEXT_BYTES, MAX_WATCHED_FILES};
 pub use code_link::{CodeCommand, CodeUpdate};
 pub use composer::{prompt_fits, Choice, Draft, EffortChip, Level, Mode, ModeChip, ModelGroup, ModelRow, StartSpec, MAX_PROMPT_BYTES};
-pub use composer_files::{FileCandidate, FileKind, FileVerdict, PathRef, Upload, MAX_CHECK_FILES, MAX_FILE_BYTES, MAX_FILE_FIELD_BYTES};
+pub use composer_files::{
+    FileCandidate, FileKind, FileVerdict, PathRef, Upload, MAX_CHECK_FILES, MAX_FILE_BYTES, MAX_FILE_FIELD_BYTES, MAX_REFERENCE_TOTAL_BYTES,
+};
 pub use composer_link::{refused as composer_refused, start_send_id, ComposerCommand, ComposerUpdate, Started, Write};
 pub use composer_menu::{
     CommandGroup, CommandMenu, CommandQuery, CommandRow, DirItem, Found, FoundPath, MenuAnswer, MenuRead, MAX_MENU_QUERY_BYTES,

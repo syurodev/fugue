@@ -145,3 +145,21 @@ fn a_reference_is_never_asked_about_or_read() {
     let (_, again) = tray.check_due(VendorKind::Codex).unwrap();
     assert_eq!(again.len(), 1);
 }
+
+/// A file named by a path of `bytes` bytes, its name "n".
+fn named_of(bytes: usize) -> Result<Offered, String> {
+    let reference = fugue_hostlink::PathRef { path: "p".repeat(bytes), line: String::new(), folder: false, size: 0 };
+    Ok(Offered { name: "n".into(), media_type: String::new(), size: 0, source: FileSource::Named(reference) })
+}
+
+#[test]
+fn paths_too_long_together_are_refused_at_the_drop_by_name() {
+    let mut tray = Tray::default();
+    tray.prepare();
+    let half = fugue_hostlink::MAX_REFERENCE_TOTAL_BYTES / 2 - 1;
+    tray.offered(vec![named_of(half), named_of(half)]);
+    assert_eq!((tray.items().len(), tray.notice()), (2, None), "at the limit");
+    tray.offered(vec![named_of(1)]);
+    assert_eq!(tray.items().len(), 2);
+    assert!(tray.notice().is_some_and(|why| why.starts_with("\"n\" was not added")));
+}

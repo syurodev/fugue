@@ -9,6 +9,7 @@
 //! and checks it. Keep one row per line, in the form `row(PATH_CONSTANT, CallKind::..., bytes)`, so that
 //! test can read it.
 
+use super::composer_files::MAX_REFERENCE_TOTAL_BYTES;
 use super::error::LinkError;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -118,6 +119,10 @@ const fn row(path: &'static str, kind: CallKind, max_request_bytes: usize) -> Ro
     Row { path, kind, max_request_bytes }
 }
 
+/// Send, Steer and QueuePrompt: 25 MiB of attachments, 256 KiB of text and 8 KiB of framing, then the references with
+/// their own framing. Under the host's 26 MiB cap.
+const WRITE_MAX: usize = 25 * 1024 * 1024 + 264 * 1024 + MAX_REFERENCE_TOTAL_BYTES + 4 * 1024;
+
 /// The handshake. The Electron hostlink sends `Hello` itself and never lets a renderer call it, so it
 /// has no row in the Electron table; here it is the client's own first call and has no row either.
 pub(crate) const HANDSHAKE: Row = row(HELLO, CallKind::Unary, 1024);
@@ -132,13 +137,12 @@ pub const ROWS: &[Row] = &[
     // The pull requests of one session (FUG-685): a session id and a flag.
     row(LIST_SESSION_PULLS, CallKind::Unary, 1024),
     // The composer (FUG-413, FUG-580). Send, Steer and QueuePrompt carry the prompt text, at most `MAX_PROMPT_BYTES` (256 KiB,
-    // checked before the request is built), and the attachments, at most 25 MiB together (the host's limit): 25 MiB + 256 KiB
-    // plus 8 KiB for ids, ten names and media types and framing, which is under the host's own 26 MiB cap. Every other request
-    // is a few ids, a model or effort name and a draft choice.
+    // checked before the request is built), the attachments and the references (`WRITE_MAX`). Every other request is a few
+    // ids, a model or effort name and a draft choice.
     row(START_SESSION, CallKind::Unary, 2048),
-    row(SEND, CallKind::Unary, 25 * 1024 * 1024 + 264 * 1024),
-    row(STEER, CallKind::Unary, 25 * 1024 * 1024 + 264 * 1024),
-    row(QUEUE_PROMPT, CallKind::Unary, 25 * 1024 * 1024 + 264 * 1024),
+    row(SEND, CallKind::Unary, WRITE_MAX),
+    row(STEER, CallKind::Unary, WRITE_MAX),
+    row(QUEUE_PROMPT, CallKind::Unary, WRITE_MAX),
     // Names, media types and sizes only, never a byte of a file: at most 32 files of two 512 byte fields each.
     row(CHECK_ATTACHMENTS, CallKind::Unary, 34 * 1024),
     row(CANCEL_QUEUED_PROMPTS, CallKind::Unary, 512),

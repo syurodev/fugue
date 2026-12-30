@@ -23,6 +23,11 @@ fn the_most_the_host_takes_fits_the_send_row_and_one_more_mebibyte_does_not() {
     };
     assert!(check(SEND, CallKind::Unary, request.encoded_len()).is_ok());
     assert!(check(SEND, CallKind::Unary, request.encoded_len() + mib).is_err());
+    // With as many references as a message takes, their names and paths at the most.
+    let path = "p".repeat(MAX_REFERENCE_TOTAL_BYTES / MAX_CHECK_FILES - 255);
+    let reference = pb::FileReference { name: "n".repeat(255), path, kind: pb::FileReferenceKind::File as i32, size: i64::MAX };
+    let request = pb::SendRequest { files: vec![reference; MAX_CHECK_FILES], ..request };
+    assert!(check(SEND, CallKind::Unary, request.encoded_len()).is_ok(), "{}", request.encoded_len());
 }
 
 #[test]

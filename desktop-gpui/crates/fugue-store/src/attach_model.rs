@@ -202,7 +202,10 @@ impl Tray {
             match file {
                 Err(why) => self.say(why),
                 Ok(_) if self.items.len() >= MAX_CHECK_FILES => self.say(TOO_MANY.to_owned()),
-                Ok(o) => self.push(o),
+                Ok(o) => match self.too_long(&o) {
+                    Some(why) => self.say(why),
+                    None => self.push(o),
+                },
             }
         }
     }

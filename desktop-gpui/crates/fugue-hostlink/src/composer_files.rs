@@ -20,6 +20,8 @@ pub const MAX_FILE_FIELD_BYTES: usize = 512;
 /// The most files one check names: those attached and those being added. The host takes ten and words the refusal of
 /// the rest; this only bounds the request.
 pub const MAX_CHECK_FILES: usize = 32;
+/// The names and paths of one message's references together: the host refuses more.
+pub const MAX_REFERENCE_TOTAL_BYTES: usize = 64 * 1024;
 
 /// The largest file the client ever reads, whatever the host answers: the host's per-file limit.
 pub const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;

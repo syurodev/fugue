@@ -109,7 +109,7 @@ fn a_path_is_quoted_only_when_it_could_be_read_as_more_than_one() {
 fn a_path_that_would_not_show_as_itself_is_refused_and_the_others_still_go() {
     let scratch = Scratch::new();
     let ok = scratch.file("ok.txt", b"x");
-    for bad in ["/w/a\nb.txt", "/w/a\tb", "/w/a\u{202e}gpj.txt", "/w/a\u{200b}b", "/w/a\u{feff}", "/d\u{2066}/x.txt", "/w/a\u{200d}b"] {
+    for bad in ["/w/a\nb.txt", "/w/a\tb", "/w/a\u{202e}gpj.txt", "/w/a\u{200b}b", "/w/a\u{feff}", "/d\u{2066}/x.txt"] {
         let sorted = sort(vec![Picked::Path(bad.into()), Picked::Path(ok.clone())]);
         assert_eq!(lines(&sorted), [as_written(ok.clone())], "{bad:?}");
         let why = sorted.refused.unwrap();
@@ -118,8 +118,10 @@ fn a_path_that_would_not_show_as_itself_is_refused_and_the_others_still_go() {
     let raw = PathBuf::from(OsStr::from_bytes(b"/w/\xff.txt"));
     let sorted = sort(vec![Picked::Path(raw)]);
     assert!(sorted.refs.is_empty() && sorted.refused.unwrap().contains("not valid UTF-8"));
-    // An emoji keeps its own selector.
-    assert_eq!(sort(scratch.picked(&["\u{2764}\u{fe0f}.txt"])).refused, None);
+    // An emoji keeps its own selector, and a Persian name or a joined emoji its joiner.
+    let kept = ["\u{2764}\u{fe0f}.txt", "می\u{200c}خواهم.txt", "\u{1f468}\u{200d}\u{1f4bb}.md"];
+    let sorted = sort(scratch.picked(&kept));
+    assert_eq!((sorted.refs.len(), sorted.refused), (3, None));
 }
 
 #[test]

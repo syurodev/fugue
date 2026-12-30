@@ -74,14 +74,15 @@ impl ComposerState {
     /// As `composed`, for a host that takes files by their path or not.
     pub(crate) fn composed_for(&self, key: &str, typed: &str, ids: &[u64], references: bool) -> String {
         let tray = self.files.get(key);
-        let mut typed = typed.trim_end().to_owned();
-        let named = tray.filter(|_| !references).map_or_else(String::new, |t| t.lines(ids));
-        if !named.is_empty() {
-            let gap = if typed.is_empty() { "" } else { "\n" };
-            typed = format!("{typed}{gap}{named}");
-        }
         let pastes = tray.map_or(&[][..], Tray::pastes);
-        compose(&typed, pastes.iter().filter(|p| ids.contains(&p.id)))
+        let text = compose(typed.trim_end(), pastes.iter().filter(|p| ids.contains(&p.id)));
+        // The paths come last, after the long pastes too.
+        let named = tray.filter(|_| !references).map_or_else(String::new, |t| t.lines(ids));
+        if named.is_empty() {
+            return text;
+        }
+        let gap = if text.is_empty() { "" } else { "\n" };
+        format!("{text}{gap}{named}")
     }
 
     /// Whether the host of the shown target takes files by their path. Without it they go as text.

@@ -712,11 +712,12 @@ on a line, and keeps it with the message. A path typed by hand stays text. A mes
 images they are not kept across a restart. The sent message shows the same chips; a press copies the path
 (`open_reference`, where the Code module will open it). Which paths go is `fugue-store/src/dropped_paths.rs`:
 
-- At most 32 chips. A host that says nothing of `takes_file_references` (the Go host) would drop the references: the
+- At most 32 chips, and 64 KiB of names and paths together. A host that says nothing of `takes_file_references` (the Go host) would drop the references: the
   paths then go at the end of the text, one on a line.
 - In that text a path with a space, a quote or other ASCII punctuation than `/ . _ - + , % = : @ ~` is in single quotes; one with a
   single quote is in double quotes with a backslash before `" \ $` and the backtick.
-- A path that is not UTF-8, or has a control, bidi or zero-width character, is left out and the composer says so.
+- A path that is not UTF-8, or has a control, bidi or zero-width character other than the two joiners (U+200C, U+200D),
+  is left out and the composer says so.
 - A plain path, not an `@` mention: a mention makes the CLI put the content in. The CLI reads mentions inside quotes too,
   so a path with `@"`, or with an `@` after anything but a letter, a digit or `/ . _ - + =`, is left out and said
   (`node_modules/@types` and `icon@2x.txt` go in).

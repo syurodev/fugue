@@ -100,6 +100,21 @@ fn a_new_session_sends_its_chip_and_hands_it_on_when_the_first_send_fails() {
     assert_ne!(text_of(&retry).0, "c2", "the first send's own id repeats");
 }
 
+/// For a host that takes no references the paths are text: after what was typed and after the long pastes.
+#[test]
+fn fallback_paths_stand_after_the_long_pastes() {
+    let scratch = crate::attach_read::tests::Scratch::new();
+    let mut state = open("ready", "");
+    state.add_paste(&long("log"));
+    state.tray_mut("s1").prepare();
+    state.tray_mut("s1").offered(crate::dropped_paths::look(scratch.picked(&["a.txt"])).files);
+    let path = scratch.0.join("a.txt").display().to_string();
+    let command = state.submit("first", "c1").expect_command();
+    let text = text_of(&command).1;
+    assert!(text.starts_with(&format!("first\n\n{}\n", long("log"))) && text.contains(&path), "{text}");
+    assert!(text.ends_with("a.txt") || text.ends_with("a.txt'"), "{text}");
+}
+
 trait Expect {
     fn expect_command(self) -> ComposerCommand;
 }

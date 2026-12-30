@@ -94,3 +94,19 @@ async fn a_compaction_takes_no_files() {
     assert!(host.vendor.sent().is_empty());
     host.stop().await;
 }
+
+/// The longest names and paths that are taken, of the characters that grow most when written: the message is still kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_largest_set_of_paths_that_is_sent_is_also_kept() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    let long = reference(&format!("/{}", "<".repeat(2040)), false);
+    host.service.send_command("send-1", message(&session, "", vec![long.clone(); 16])).await.unwrap();
+    let records = host.transcripts.records();
+    let item = records.transcript(&session, 0, 100).await.unwrap().into_iter().find(|i| i.kind == "user_message").unwrap();
+    assert!(records.read_item(&session, &item.id).await.unwrap().1.is_some());
+    let refused = host.service.send_command("send-2", message(&session, "", vec![long; 17])).await.unwrap_err();
+    assert_eq!(refused.code, Code::InvalidArgument);
+    assert_eq!(host.vendor.sent().len(), 1);
+    host.stop().await;
+}

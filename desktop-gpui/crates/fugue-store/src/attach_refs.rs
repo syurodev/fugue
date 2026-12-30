@@ -1,7 +1,7 @@
 //! What a tray puts into a write: the files with their bytes, and the files and folders that go by their path alone
 //! (FUG-704). A continuation of `attach_model.rs`.
 
-use fugue_hostlink::Upload;
+use fugue_hostlink::{Upload, MAX_REFERENCE_TOTAL_BYTES};
 
 use fugue_hostlink::FileKind;
 
@@ -27,6 +27,15 @@ impl Tray {
             thumb: None,
             refusal: None,
         });
+    }
+
+    /// Why `offered` cannot join: the host takes only so many bytes of names and paths in one message.
+    pub(super) fn too_long(&self, offered: &Offered) -> Option<String> {
+        let FileSource::Named(new) = &offered.source else { return None };
+        let held = self.items.iter().filter_map(|i| i.reference.as_ref().map(|r| i.name.len() + r.path.len()));
+        let total = held.sum::<usize>() + offered.name.len() + new.path.len();
+        (total > MAX_REFERENCE_TOTAL_BYTES)
+            .then(|| format!("\"{}\" was not added: the paths of the files are too long together.", offered.name))
     }
 
     /// The files of a write, in the order added, sharing their bytes. `references` is false for a host that takes

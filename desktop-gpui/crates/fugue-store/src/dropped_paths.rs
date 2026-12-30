@@ -74,7 +74,8 @@ fn written(path: &Path) -> Result<String, String> {
     if !path.is_absolute() {
         return left_out("it has no full path.");
     }
-    if text.chars().any(hidden) {
+    // The two joiners are part of Persian names and of joined emoji; the host takes them too.
+    if text.chars().any(|c| hidden(c) && !matches!(c, '\u{200c}' | '\u{200d}')) {
         return left_out("its path has hidden or control characters. Rename the file or its folder.");
     }
     let line = quoted(text);

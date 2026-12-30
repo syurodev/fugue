@@ -11,6 +11,9 @@ use crate::attachment::is_invisible;
 pub const MAX_FILE_REFERENCES: usize = 32;
 /// The bytes of one path, the longest Linux takes.
 pub const MAX_REFERENCE_PATH_BYTES: usize = 4096;
+/// The names and paths of one turn together. A sealed message holds each name twice and each path once, and JSON writes
+/// a character as six bytes at most: under this they fit in one transcript payload, so none is sent and then lost.
+pub const MAX_REFERENCE_TOTAL_BYTES: usize = 64 * 1024;
 const END_FENCE: &str = "--- end of attached paths ---";
 
 /// One file or folder of a prompt.
@@ -54,6 +57,9 @@ fn mentions(path: &str) -> bool {
 pub fn check_references(references: &[FileReference]) -> Result<(), Error> {
     if references.len() > MAX_FILE_REFERENCES {
         return Err(refused("too many files by path"));
+    }
+    if references.iter().map(|r| r.name.len() + r.path.len()).sum::<usize>() > MAX_REFERENCE_TOTAL_BYTES {
+        return Err(refused("the file paths are too long together"));
     }
     for reference in references {
         let path = reference.path.as_str();
@@ -151,6 +157,22 @@ mod tests {
         assert!(check(FileReference { size: -1, ..at("/w/a.txt") }).is_err());
         assert!(check_references(&vec![at("/w/a"); MAX_FILE_REFERENCES]).is_ok());
         assert!(check_references(&vec![at("/w/a"); MAX_FILE_REFERENCES + 1]).is_err());
+    }
+
+    #[test]
+    fn the_names_and_paths_of_a_turn_are_bounded_together() {
+        // Each takes 4081 bytes with its name, so sixteen fit and seventeen do not.
+        let long = at(&format!("/{}", "a".repeat(2040)));
+        assert!(check_references(&vec![long.clone(); 16]).is_ok());
+        assert!(check_references(&vec![long; 17]).is_err());
+    }
+
+    /// Persian names and joined emoji are file names.
+    #[test]
+    fn the_two_joiners_are_part_of_a_name() {
+        for path in ["/w/می\u{200c}خواهم.txt", "/w/\u{1f468}\u{200d}\u{1f4bb}.md"] {
+            assert!(check(at(path)).is_ok(), "{path}");
+        }
     }
 
     #[test]
