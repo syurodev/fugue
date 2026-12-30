@@ -189,3 +189,15 @@ fn a_piece_not_read_gives_no_height_and_takes_no_aim(cx: &mut TestAppContext) {
     set_height(&host, cx, 20, 40.0);
     assert_eq!(state.content_size().height, total - crate::screen_px(60.0));
 }
+
+#[gpui::test]
+fn a_new_text_of_the_piece_read_keeps_the_offset_in_it(cx: &mut TestAppContext) {
+    let (host, state, cx) = open(cx);
+    settle(cx, &state);
+    state.go_to(20, 0.5);
+    host.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    state.set_items((0..PIECES).map(|n| Item { key: if n == 20 { "longer".into() } else { n.to_string().into() }, lines: 1 }).collect());
+    set_height(&host, cx, 20, 800.0);
+    assert_eq!(state.top(), (20, crate::screen_px(50.0)));
+}

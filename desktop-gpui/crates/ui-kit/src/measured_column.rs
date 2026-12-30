@@ -132,7 +132,8 @@ impl ColumnState {
     pub fn set_items(&self, items: Vec<Item>) {
         let mut inner = self.write();
         let old = std::mem::take(&mut inner.items);
-        // The text being read may have changed while what is above it has not: it stands at its old height until laid.
+        // The text being read may have changed while what is above it has not: it stands at its old height until laid, and
+        // the offset in it stands too, unlike after a change of width.
         let top = old.get(inner.top).and_then(|held| held.height);
         let kept: HashMap<&SharedString, (Pixels, bool)> =
             old.iter().filter_map(|held| Some((&held.item.key, (held.height?, held.stale)))).collect();
@@ -141,7 +142,7 @@ impl ColumnState {
             .into_iter()
             .enumerate()
             .map(|(at, item)| {
-                let known = kept.get(&item.key).copied().or_else(|| top.filter(|_| at == at_top).map(|height| (height, true)));
+                let known = kept.get(&item.key).copied().or_else(|| top.filter(|_| at == at_top).map(|height| (height, false)));
                 Held { height: known.map(|known| known.0), stale: known.is_some_and(|known| known.1), unread: false, item }
             })
             .collect();

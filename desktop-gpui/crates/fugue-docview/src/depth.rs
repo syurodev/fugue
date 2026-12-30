@@ -14,21 +14,56 @@ use markdown::ParseOptions;
 const DEPTH: usize = 30;
 /// Tags that start in one piece of HTML.
 const TAGS: usize = 32;
-/// No HTML reader nests deeper than the tags that start in its text, comments and attributes counted with them.
+/// Elements that hold nothing, in HTML.
+const VOID: [&str; 14] = ["area", "base", "br", "col", "embed", "hr", "img", "input", "keygen", "link", "meta", "source", "track", "wbr"];
+
+/// No HTML reader nests deeper than the tags that start in its text, comments and attributes counted with them. Those
+/// that hold nothing are left out, unless the text holds `svg` or `math`, inside which they can.
 fn tags(html: &str) -> usize {
-    html.split('<').skip(1).filter(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic())).count()
+    let foreign = html.to_ascii_lowercase();
+    let foreign = foreign.contains("<svg") || foreign.contains("<math");
+    let started = html.split('<').skip(1).filter(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic()));
+    let holds = |rest: &str| {
+        let name = rest.split([' ', '\t', '\n', '\r', '\x0c', '/', '>']).next().unwrap_or_default();
+        foreign || !VOID.iter().any(|void| name.eq_ignore_ascii_case(void))
+    };
+    started.filter(|rest| holds(rest)).count()
 }
 
 /// Whether a tree is deeper than the view can draw. Walked by a list of its own, never by calling itself.
 pub(crate) fn deep(root: &Node) -> bool {
     let mut stack = vec![(root, 0_usize)];
     while let Some((node, depth)) = stack.pop() {
-        if depth > DEPTH || matches!(node, Node::Html(html) if tags(&html.value) > TAGS) {
+        if depth > DEPTH {
             return true;
         }
         stack.extend(node.children().into_iter().flatten().map(|child| (child, depth + 1)));
     }
     false
+}
+
+/// Whether one piece of HTML in the tree has more tags than the view can draw. The view reads each on its own.
+fn crowded(root: &Node) -> bool {
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        if matches!(node, Node::Html(html) if tags(&html.value) > TAGS) {
+            return true;
+        }
+        stack.extend(node.children().into_iter().flatten());
+    }
+    false
+}
+
+/// Whether a block is to be shown as written: HTML of it has too many tags, read with its math or as prose.
+pub(crate) fn crowded_block(source: &str) -> bool {
+    let read = |math| {
+        parse(source, math).is_some_and(|root| {
+            let found = crowded(&root);
+            dismantle(root);
+            found
+        })
+    };
+    tags(source) > TAGS && (read(true) || source.contains('$') && read(false))
 }
 
 /// Takes a tree apart without calling itself, as a deep one would be dropped.
@@ -71,9 +106,10 @@ mod tests {
     #[test]
     fn every_tag_that_starts_counts_wherever_it_stands() {
         // Texts a reader nests although a close, a comment or a quote seems to say otherwise.
-        for unit in ["<div =\">", "<!-- a --!><div>", "<select><iframe></select><div>", "<x_></x><div>", "<div/>"] {
+        for unit in ["<div =\">", "<!-- a --!><div>", "<select><iframe></select><div>", "<x_></x><div>", "<div/>", "<br-x>"] {
             assert!(tags(&unit.repeat(40)) >= 40, "{unit}");
         }
-        assert_eq!(tags("a < b, 1<2, </p> and <br>"), 1);
+        assert_eq!(tags("a < b, 1<2, </p> and <br><IMG src=x/> <brx>"), 1);
+        assert_eq!(tags("<svg><br><img>"), 3);
     }
 }

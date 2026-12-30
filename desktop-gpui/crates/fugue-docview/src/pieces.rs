@@ -99,10 +99,19 @@ fn shallow_alone(piece: &Piece) -> bool {
     parts.iter().all(|part| depth::tree(part).map(depth::dismantle).is_some())
 }
 
+/// A block whose HTML the view could not draw, as a code block of what is written, with why above it.
+fn written(block: &str) -> String {
+    let longest = block.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest.max(2) + 1);
+    format!("*This HTML is nested too deeply to draw: shown as written.*\n\n{fence}\n{block}\n{fence}")
+}
+
 fn cut(source: &str) -> Option<Vec<Piece>> {
     let root = depth::tree(source)?;
     // The bytes and lines of each piece, and what its blocks define and use.
     let mut cut: Vec<(usize, usize, u32, u32, Links)> = Vec::new();
+    // The bytes at which the pieces start that are shown as written: each is one block.
+    let mut plain: HashSet<usize> = HashSet::new();
     // Each definition with its bytes and what it refers to in turn.
     let mut definitions: HashMap<String, (usize, usize, Vec<String>)> = HashMap::new();
     for block in root.children().into_iter().flatten() {
@@ -114,9 +123,16 @@ fn cut(source: &str) -> Option<Vec<Piece>> {
         for (name, start, end, uses) in &found.defines {
             definitions.entry(name.clone()).or_insert((*start, *end, uses.clone()));
         }
+        let crowded = depth::crowded_block(source.get(from..to).unwrap_or_default());
+        if crowded {
+            plain.insert(from);
+        }
         // A definition draws nothing, so it never starts a piece.
         let starts = cut.last().is_none_or(|(begun, end, ..)| {
-            matches!(block, Node::Heading(_)) || end - begun >= PIECE && !matches!(block, Node::Definition(_))
+            crowded
+                || plain.contains(begun)
+                || matches!(block, Node::Heading(_))
+                || end - begun >= PIECE && !matches!(block, Node::Definition(_))
         });
         match cut.last_mut() {
             Some((_, end, _, ends, held)) if !starts => {
@@ -144,7 +160,8 @@ fn cut(source: &str) -> Option<Vec<Piece>> {
             wanted.extend(uses.iter().map(String::as_str));
             extra.push((name.to_owned(), SharedString::from(source.get(*start..*stop).unwrap_or_default().to_owned())));
         }
-        Piece { text: text.to_owned().into(), definitions: extra.into(), line, lines: end.saturating_sub(line).max(1) }
+        let text = if plain.contains(&from) { written(text) } else { text.to_owned() };
+        Piece { text: text.into(), definitions: extra.into(), line, lines: end.saturating_sub(line).max(1) }
     });
     let pieces: Vec<Piece> = pieces.collect();
     pieces.iter().all(shallow_alone).then_some(pieces)
