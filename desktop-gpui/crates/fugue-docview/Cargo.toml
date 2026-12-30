@@ -11,6 +11,7 @@ fugue-store.workspace = true
 gpui.workspace = true
 gpui-component.workspace = true
 markdown.workspace = true
+futures-util.workspace = true
 gpui-kit-assets.workspace = true
 url.workspace = true
 

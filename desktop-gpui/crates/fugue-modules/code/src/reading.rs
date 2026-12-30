@@ -6,10 +6,12 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
-use fugue_docview::{piece_of, pieces, CodeCopy, Follow, Piece};
+use fugue_docview::{piece_of, Answered, CodeCopy, Follow, Piece};
+use futures_util::future::{select, Either};
 use gpui::prelude::*;
-use gpui::{div, Context, FocusHandle, KeyDownEvent, SharedString, Task};
+use gpui::{div, Context, FocusHandle, KeyDownEvent, SharedString};
 use gpui_component::input::SelectAll;
 use ui_kit::{flash, measured_column, px, scrollbar_for, waiting_rows, ColumnItem, ColumnState, Tokens, MEASURE_BUDGET, TEXT_BODY};
 
@@ -24,8 +26,11 @@ pub(crate) const READING_MAX: usize = 256 * 1024;
 const LINE: f32 = 40.0;
 /// A named line this many lines into its piece is scrolled to inside it.
 const NEAR: u32 = 8;
-/// The Kit reads a text longer than this behind the screen.
-const SLOW: usize = 4 * 1024;
+/// A document that takes longer to read than this is shown as its source.
+pub(crate) const LIMIT: Duration = Duration::from_secs(3);
+
+/// What reads a document: `fugue_docview::read_pieces`.
+pub(crate) type ReadPieces = fn(Arc<str>) -> Answered<Option<Vec<Piece>>>;
 
 /// The reading view of one file: kept while its tab is, so that it is found as it was left.
 pub(crate) struct Reading {
@@ -42,28 +47,25 @@ pub(crate) struct Reading {
     pub(crate) lit: Option<(usize, u64)>,
     /// The line last told of, so that a scroll is told once per line.
     told: u32,
-    _parsing: Option<Task<()>>,
 }
 
 impl Reading {
     /// A page of `content` with `line` (0-based) at its top.
-    pub(crate) fn new(content: &Arc<str>, line: u32, cx: &mut Context<CodeSlot>) -> Self {
+    pub(crate) fn new(content: &Arc<str>, line: u32) -> Self {
         let wanted = (line > 0).then_some((line, None));
-        let parsing = Some(parse(content.clone(), cx));
         let column = ColumnState::new(MEASURE_BUDGET);
         let content = content.clone();
-        Self { column, pieces: Rc::default(), content, stale: true, refused: false, wanted, lit: None, told: line, _parsing: parsing }
+        Self { column, pieces: Rc::default(), content, stale: true, refused: false, wanted, lit: None, told: line }
     }
 
     /// Takes the text of another read of the same file; the person stays at their line.
-    pub(crate) fn take(&mut self, content: &Arc<str>, cx: &mut Context<CodeSlot>) {
+    pub(crate) fn take(&mut self, content: &Arc<str>) {
         // The text held stays the same one, so that the parse under way still finds its page.
         if Arc::ptr_eq(&self.content, content) || self.content == *content {
             return;
         }
         self.content = content.clone();
         (self.stale, self.refused) = (true, false);
-        self._parsing = Some(parse(content.clone(), cx));
     }
 
     /// A view that leaves the screen tints nothing when it is back; its column keeps the place.
@@ -95,13 +97,15 @@ impl Reading {
     }
 
     fn set_pieces(&mut self, cut: Vec<Piece>) {
-        let item = |piece: &Piece| ColumnItem {
-            key: piece.text.clone(),
-            lines: piece.lines,
-            slow: piece.text.len() > SLOW || piece.text.contains("```mermaid"),
-        };
-        // The line read now, however far the person has gone while the new text was parsed.
-        self.wanted = self.wanted.or_else(|| Some((self.line()?, None)));
+        let item = |piece: &Piece| ColumnItem { key: piece.text.clone(), lines: piece.lines };
+        // With the text above the view unchanged the place stands as it is, piece and offset. Otherwise it is the line
+        // read now, however far the person has gone while the new text was parsed.
+        let top = self.column.top().0;
+        let above = |cut_of: &[Piece]| cut_of.get(..top).map(|above| above.iter().map(|piece| piece.text.clone()).collect::<Vec<_>>());
+        let kept = !self.pieces.is_empty() && top < cut.len() && above(&self.pieces) == above(&cut);
+        if !kept {
+            self.wanted = self.wanted.or_else(|| Some((self.line()?, None)));
+        }
         self.column.set_items(cut.iter().map(item).collect());
         (self.pieces, self.stale, self.lit) = (Rc::new(cut), false, None);
         self.arrive();
@@ -230,6 +234,51 @@ impl CodeSlot {
         page.refused(content).then_some("Nested too deeply to read here: it is shown as source")
     }
 
+    /// Has the next text read that waits for it, the one in view first. One thread at a time for the slot: one past the
+    /// limit is waited for, as it cannot be stopped.
+    pub(crate) fn parse_next(&mut self, cx: &mut Context<Self>) {
+        if self.parsing.is_some() {
+            return;
+        }
+        let waits = |page: &&Reading| page.stale && !page.refused;
+        let in_view = self.active_key().and_then(|key| self.readings.get(&key)).filter(waits);
+        let Some(content) = in_view.or_else(|| self.readings.values().find(waits)).map(|page| page.content.clone()) else { return };
+        let answered = (self.read_pieces)(content.clone());
+        self.parsing = Some(cx.spawn(async move |slot, cx| {
+            let limit = cx.background_executor().timer(LIMIT);
+            let cut = match select(answered, limit).await {
+                Either::Left((cut, _)) => cut.flatten(),
+                Either::Right((_, late)) => {
+                    slot.update(cx, |slot, cx| slot.parsed(&content, None, cx)).ok();
+                    drop(late.await);
+                    None
+                }
+            };
+            slot.update(cx, |slot, cx| {
+                slot.parsed(&content, cut, cx);
+                slot.parsing = None;
+                slot.parse_next(cx);
+            })
+            .ok();
+        }));
+    }
+
+    /// Hands the pieces to the page that still holds `content` and waits for them.
+    fn parsed(&mut self, content: &Arc<str>, cut: Option<Vec<Piece>>, cx: &mut Context<Self>) {
+        let holds = |page: &Reading| page.stale && Arc::ptr_eq(&page.content, content);
+        let Some((key, page)) = self.readings.iter_mut().find(|(_, page)| holds(page)) else { return };
+        match cut {
+            Some(cut) => page.set_pieces(cut),
+            // The source view goes to the line that was named.
+            None => {
+                if page.refuse() {
+                    self.pending = Some(key.clone());
+                }
+            }
+        }
+        cx.notify();
+    }
+
     pub(crate) fn select_all_in_source(&mut self, cx: &mut Context<Self>) {
         self.select_all = true;
         cx.emit(CodeAction::Source(true));
@@ -239,26 +288,4 @@ impl CodeSlot {
         let key = self.active_key()?;
         self.readings.get_mut(&key)
     }
-}
-
-/// Cuts `content` off the UI thread and hands the pieces to the page that asked.
-fn parse(content: Arc<str>, cx: &mut Context<CodeSlot>) -> Task<()> {
-    cx.spawn(async move |slot, cx| {
-        let text = content.clone();
-        let cut = cx.background_spawn(async move { pieces(&text) }).await;
-        slot.update(cx, |slot, cx| {
-            let Some((key, page)) = slot.readings.iter_mut().find(|(_, page)| Arc::ptr_eq(&page.content, &content)) else { return };
-            match cut {
-                Some(cut) => page.set_pieces(cut),
-                // The source view goes to the line that was named.
-                None => {
-                    if page.refuse() {
-                        slot.pending = Some(key.clone());
-                    }
-                }
-            }
-            cx.notify();
-        })
-        .ok();
-    })
 }

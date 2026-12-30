@@ -1812,6 +1812,7 @@ name = "fugue-docview"
 version = "0.0.0"
 dependencies = [
  "fugue-store",
+ "futures-util",
  "gpui",
  "gpui-component",
  "gpui-kit-assets",
@@ -1868,6 +1869,7 @@ version = "0.0.0"
 dependencies = [
  "fugue-docview",
  "fugue-store",
+ "futures-util",
  "gpui",
  "gpui-component",
  "gpui-kit-assets",

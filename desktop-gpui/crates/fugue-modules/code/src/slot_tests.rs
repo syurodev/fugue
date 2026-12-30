@@ -398,3 +398,6 @@ fn a_tab_left_and_come_back_to_during_the_parse_gets_its_pieces(cx: &mut TestApp
     bench.frames();
     assert!(bench.slot.update(bench.cx, |slot, _| slot.reading_of_view().unwrap().pieces.len()) >= 300);
 }
+
+#[path = "slot_parse_tests.rs"]
+mod parses;

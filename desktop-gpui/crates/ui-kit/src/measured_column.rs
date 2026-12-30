@@ -2,6 +2,8 @@
 //!
 //! - The place is a piece and how far into it, so that heights learnt above never move what is read.
 //! - Heights not yet known are measured a few each frame, within a budget, nearest first; then nothing more is asked for.
+//! - A piece is not read while something in it says so (`mark_unread`): until then no height of it is kept, no aim is
+//!   spent on it and no place in it is told.
 //! - The pieces a selection runs over stay drawn, so that nothing selected is lost.
 //!
 //! Owner: the Kit layer. Callers: `fugue-module-code`.
@@ -11,13 +13,11 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui::{point, size, Bounds, Pixels, Point, SharedString, Size};
+use gpui::{point, size, App, Bounds, Pixels, Point, SharedString, Size};
 use gpui_component::scroll::ScrollbarHandle;
 
 /// Measuring done in one frame beyond what is on screen.
 pub const MEASURE_BUDGET: Duration = Duration::from_millis(4);
-/// A slow piece shorter than this is one the Kit has not read yet.
-const UNREAD: f32 = 48.0;
 /// What a piece not yet measured is taken to be: so much a line, and so much around them.
 const GUESSED_LINE: f32 = 21.0;
 const GUESSED_PADDING: f32 = 28.0;
@@ -26,8 +26,17 @@ const GUESSED_PADDING: f32 = 28.0;
 pub struct Item {
     pub key: SharedString,
     pub lines: u32,
-    /// Read behind the screen (a long block, a diagram): short until it has been.
-    pub slow: bool,
+}
+
+/// Set while a piece is laid out, by what in it is not read yet.
+#[derive(Default)]
+struct Unread(bool);
+
+impl gpui::Global for Unread {}
+
+/// Says that the piece being laid out is not at its height yet. What says so draws again once it is.
+pub fn mark_unread(cx: &mut App) {
+    cx.default_global::<Unread>().0 = true;
 }
 
 struct Held {
@@ -35,8 +44,8 @@ struct Held {
     height: Option<Pixels>,
     /// Measured at another width or text size: kept until it is measured again.
     stale: bool,
-    /// Pressed while on screen: it may become shorter at the same width, as a diagram shown as code does.
-    free: bool,
+    /// Said so when it was last laid out.
+    unread: bool,
 }
 
 #[derive(Default)]
@@ -123,13 +132,17 @@ impl ColumnState {
     pub fn set_items(&self, items: Vec<Item>) {
         let mut inner = self.write();
         let old = std::mem::take(&mut inner.items);
+        // The text being read may have changed while what is above it has not: it stands at its old height until laid.
+        let top = old.get(inner.top).and_then(|held| held.height);
         let kept: HashMap<&SharedString, (Pixels, bool)> =
             old.iter().filter_map(|held| Some((&held.item.key, (held.height?, held.stale)))).collect();
+        let at_top = inner.top;
         inner.items = items
             .into_iter()
-            .map(|item| {
-                let known = kept.get(&item.key);
-                Held { height: known.map(|known| known.0), stale: known.is_some_and(|known| known.1), free: false, item }
+            .enumerate()
+            .map(|(at, item)| {
+                let known = kept.get(&item.key).copied().or_else(|| top.filter(|_| at == at_top).map(|height| (height, true)));
+                Held { height: known.map(|known| known.0), stale: known.is_some_and(|known| known.1), unread: false, item }
             })
             .collect();
         inner.top = inner.top.min(inner.items.len().saturating_sub(1));
@@ -145,7 +158,7 @@ impl ColumnState {
     /// The top piece and the part of it above the view; `None` while there is somewhere to go or nothing to show.
     pub fn place(&self) -> Option<(usize, f32)> {
         let inner = self.read();
-        if inner.aim.is_some() || inner.items.is_empty() {
+        if inner.aim.is_some() || inner.items.get(inner.top).is_none_or(|held| held.unread) {
             return None;
         }
         let height = inner.height(inner.top);

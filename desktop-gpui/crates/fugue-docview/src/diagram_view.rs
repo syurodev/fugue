@@ -179,6 +179,11 @@ fn picture_or_wait(
     let step = block.step();
     let growing = block.growing.filter(|(_, since)| since.elapsed() < HEIGHT_TIME);
     let (ring, soft) = (Tokens::of(cx).row_cursor(), cx.theme().skeleton);
+    let drawn = picture.is_some() && width.is_some();
+    // Not at its height while a picture is coming: a column keeps none of what stands in for it.
+    if !drawn && (picture.is_some() || block.answer == Drawing::Pending) {
+        ui_kit::mark_unread(cx);
+    }
     if let (Some((picture, scale)), Some(room)) = (picture, width) {
         let (width, height) = shown_size(&picture.image, room, scale);
         // In design pixels, as `px` takes them.

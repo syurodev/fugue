@@ -10,7 +10,7 @@ use gpui::{
     Style, Window,
 };
 
-use super::{ColumnState, Inner, UNREAD};
+use super::{ColumnState, Inner, Unread};
 
 /// Drawn beyond the screen on either side, so that a scroll shows no gap.
 const OVERDRAW: f32 = 120.0;
@@ -45,23 +45,21 @@ impl Laid<'_> {
             return;
         }
         let mut element = (self.draw)(at, window, cx);
+        cx.default_global::<Unread>().0 = false;
         let space = size(AvailableSpace::Definite(self.width), AvailableSpace::MinContent);
         let height = element.layout_as_root(space, window, cx).height;
-        let (top, before) = (inner.top, inner.items.get(at).and_then(|held| held.height));
+        let (top, unread) = (inner.top, cx.default_global::<Unread>().0);
+        let before = inner.items.get(at).and_then(|held| held.height);
         let was_stale = inner.items.get(at).is_some_and(|held| held.stale);
-        let shown = inner.drawn.iter().any(|piece| piece.0 == at);
         if let Some(held) = inner.items.get_mut(at) {
-            held.free &= shown;
-            // Drawn again, a slow piece is short until the Kit has read it: its height is not less than it was.
-            let unread = held.item.slow
-                && (height <= crate::screen_px(UNREAD) || !held.stale && !held.free && held.height.is_some_and(|known| height < known));
+            held.unread = unread;
             if !unread {
                 (held.height, held.stale) = (Some(height), false);
             }
         }
-        if let Some(before) = before.filter(|before| at == top && *before > Pixels::ZERO) {
+        if let Some(before) = before.filter(|before| !unread && at == top && *before > Pixels::ZERO) {
             let now = inner.height(at);
-            if was_stale {
+            if was_stale && now != before {
                 // Another width or text size: the same part stays above the view.
                 inner.within *= now / before;
             } else if now < before && inner.within <= before {
@@ -112,7 +110,7 @@ impl Element for MeasuredColumn {
         // While a slot is dragged or grows, only what is drawn is measured.
         let resized = inner.width != width || inner.rem != rem;
         if resized {
-            inner.items.iter_mut().for_each(|held| held.stale = true);
+            inner.items.iter_mut().for_each(|held| (held.stale, held.unread) = (true, false));
             (inner.width, inner.rem) = (width, rem);
         }
         inner.view = bounds;
@@ -128,7 +126,7 @@ impl Element for MeasuredColumn {
             (inner.top, inner.within) = (at, Pixels::ZERO);
             laid.lay(inner, at, window, cx);
             inner.within = inner.height(at) * part;
-            if inner.items.get(at).is_some_and(|held| held.height.is_some()) {
+            if inner.items.get(at).is_some_and(|held| held.height.is_some() && !held.unread) {
                 inner.aim = None;
             }
         }
@@ -210,7 +208,7 @@ impl Element for MeasuredColumn {
             let top = inner.top;
             let nearest = (1..count).flat_map(|far| [top.checked_add(far), top.checked_sub(far)]).flatten();
             for at in nearest.filter(|at| *at < count) {
-                let wanted = inner.items.get(at).is_some_and(|held| held.height.is_none() || held.stale);
+                let wanted = inner.items.get(at).is_some_and(|held| (held.height.is_none() || held.stale) && !held.unread);
                 if wanted && !painted.contains(&at) {
                     measured.lay(inner, at, window, cx);
                     if started.elapsed() >= inner.budget {
@@ -219,12 +217,12 @@ impl Element for MeasuredColumn {
                 }
             }
         }
-        // A slow piece still unread tells of itself when the Kit has read it: it asks for no frames.
+        // A piece not read tells of itself once it is: it asks for no frames.
         let more = inner
             .items
             .iter()
             .enumerate()
-            .any(|(at, held)| (held.height.is_none() || held.stale) && !held.item.slow && !painted.contains(&at));
+            .any(|(at, held)| (held.height.is_none() || held.stale) && !held.unread && !painted.contains(&at));
         if more || resized {
             window.request_animation_frame();
         }
@@ -267,9 +265,6 @@ impl Element for MeasuredColumn {
             if phase == DispatchPhase::Capture && event.button == MouseButton::Left && words {
                 let mut inner = state.write();
                 let Some(at) = inner.piece_under(event.position.y) else { return };
-                if let Some(held) = inner.items.get_mut(at) {
-                    held.free = true;
-                }
                 if !(event.modifiers.shift && inner.press.is_some()) {
                     (inner.press, inner.held) = (Some(at), None);
                 }

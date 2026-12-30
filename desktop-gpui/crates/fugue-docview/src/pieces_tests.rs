@@ -1,6 +1,16 @@
 use super::*;
 use crate::md_blocks;
 
+fn pieces(source: &str) -> Option<Vec<Piece>> {
+    let answered = read_pieces(source.into());
+    loop {
+        match answered.taken() {
+            Some(cut) => return cut.flatten(),
+            None => std::thread::yield_now(),
+        }
+    }
+}
+
 fn cut_of(source: &str) -> Vec<Piece> {
     pieces(source).unwrap_or_default()
 }
@@ -77,11 +87,6 @@ fn a_document_nested_without_end_has_no_pieces() {
     let table = format!("| a |\n|---|\n{}", "| runs <file> here |\n".repeat(60));
     let data = format!("```json\n{}```\n", "{\"a_b\": [1]},\n".repeat(3000));
     assert!(pieces(&table).is_some() && pieces(&data).is_some());
-}
-
-#[test]
-fn a_document_that_takes_too_long_has_no_pieces() {
-    assert_eq!(pieces_within(&"Words.\n\n".repeat(100_000), Duration::ZERO), None);
 }
 
 #[test]

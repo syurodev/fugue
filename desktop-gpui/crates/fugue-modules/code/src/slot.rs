@@ -7,7 +7,7 @@ use fugue_store::{CodeReads, CodeState, CodeUpdate, FileBody, FileRead, LinkVerd
 use gpui::{App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, SharedString, Subscription, Task, Window};
 use ui_kit::{open_approved, reveal, CodeText, ContextMenu, HostApproval, LocalPath, Tween};
 
-use crate::reading::Reading;
+use crate::reading::{ReadPieces, Reading};
 use crate::words;
 
 /// A tab among those of every workspace: its workspace, root and path.
@@ -63,6 +63,9 @@ pub struct CodeSlot {
     pub(crate) editor: Option<Shown>,
     /// The reading view of each document read.
     pub(crate) readings: HashMap<TabKey, Reading>,
+    /// The one document being read, and what reads it.
+    pub(crate) parsing: Option<Task<()>>,
+    pub(crate) read_pieces: ReadPieces,
     /// The whole path of each file read, so that tabs of one name are told apart.
     pub(crate) resolved: HashMap<TabKey, String>,
     /// Why the link just clicked led nowhere, until another tab is in view.
@@ -116,6 +119,8 @@ impl CodeSlot {
             code,
             editor: None,
             readings: HashMap::new(),
+            parsing: None,
+            read_pieces: fugue_docview::read_pieces,
             resolved: HashMap::new(),
             notice: None,
             said: SharedString::default(),
@@ -337,12 +342,17 @@ impl CodeSlot {
         }
         if reading {
             self.editor = None;
-            let page = self.readings.entry(key).or_insert_with(|| Reading::new(content, tab.scroll, cx));
-            page.take(content, cx);
+            let page = self.readings.entry(key).or_insert_with(|| Reading::new(content, tab.scroll));
+            page.take(content);
             if let Some((line, _)) = lines {
                 page.go_to(line, self.jumps);
             }
+            self.parse_next(cx);
             return;
+        }
+        // A page left for the source tints nothing when it is back.
+        if let Some(page) = self.readings.get_mut(&key) {
+            page.hold();
         }
         match &mut self.editor {
             Some(shown) if shown.key == key && shown.stamp == *stamp => {}
