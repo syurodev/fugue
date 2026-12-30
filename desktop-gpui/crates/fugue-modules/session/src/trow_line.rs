@@ -92,7 +92,13 @@ pub fn line(item_id: &str, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
     if spec.opens && spec.running {
         row = row.child(running_dot(cx));
     }
-    row = row.child(object.child(spec.object.clone())).children(right_cell(spec, item_id, cx));
+    let words = SharedString::from(spec.object.clone());
+    let object = match crate::trow_file::target(spec) {
+        // As wide as its words: a press beside the name is the row's, which folds the detail.
+        Some(file) => object.flex().child(crate::trow_file::link(item_id, words, file, ctx.open_file.clone(), cx)),
+        None => object.child(words),
+    };
+    row = row.child(object).children(right_cell(spec, item_id, cx));
     let controls = crate::trow_tasks::row_controls(spec, item_id, ctx, cx);
     if !spec.opens {
         if let Some(controls) = controls {

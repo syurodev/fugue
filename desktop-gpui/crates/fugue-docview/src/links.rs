@@ -13,6 +13,7 @@ use gpui_component::tooltip::Tooltip;
 use fugue_store::TranscriptRowSpec;
 
 use crate::code_copy::{self, CodeCopy};
+use crate::file_refs::{self, FileTarget, OpenFile};
 
 const EXTERNAL_SCHEMES: [&str; 3] = ["http", "https", "mailto"];
 
@@ -43,6 +44,37 @@ pub fn is_public_https(link: &str) -> bool {
 
 /// Where a click on a link of a file goes: the host is asked what each destination means.
 pub type Follow = Arc<dyn Fn(&SharedString, &mut App) + Send + Sync>;
+
+/// What a click on a link may lead to besides the web.
+#[derive(Clone, Default)]
+pub struct Doors {
+    pub follow: Option<Follow>,
+    pub files: Option<OpenFile>,
+}
+
+/// What a click on a link does.
+#[derive(Debug, PartialEq, Eq)]
+enum Door {
+    Follow,
+    File(FileTarget),
+    Web,
+}
+
+/// The one answer to whether a destination is a link and where it goes. A file's text is followed one link at a time
+/// (`follows`); a message opens only what the host listed, its files only where files can be shown (`files`).
+fn door(follows: bool, files: bool, spec: Option<&TranscriptRowSpec>, url: &str) -> Option<Door> {
+    if follows {
+        return Some(Door::Follow);
+    }
+    let file = spec.filter(|_| files).and_then(|spec| file_refs::target(spec, url));
+    file.map(Door::File).or_else(|| spec.is_some_and(|spec| is_openable(spec, url)).then_some(Door::Web))
+}
+
+/// What the tooltip of a link says. A file's private address says nothing to a person: its path does.
+fn tip(spec: Option<&TranscriptRowSpec>, url: &SharedString) -> SharedString {
+    let target = spec.and_then(|spec| file_refs::target(spec, url));
+    target.map_or_else(|| url.clone(), |target| target.label().into())
+}
 
 fn primary(event: &ClickEvent) -> bool {
     match event {
@@ -77,10 +109,6 @@ pub fn open_public(link: &str, cx: &mut App) {
     }
 }
 
-fn tooltip(url: &SharedString, window: &mut Window, cx: &mut App) -> AnyView {
-    Tooltip::new(url.clone()).build(window, cx)
-}
-
 fn refuse_image(_: &SharedUri) -> ImageSource {
     ImageSource::from(|_: &mut Window, _: &mut App| Some(Err(gpui::ImageCacheError::Asset("images are not loaded".into()))))
 }
@@ -88,35 +116,43 @@ fn refuse_image(_: &SharedUri) -> ImageSource {
 /// A Markdown view with the host's link policy applied. `spec` is the item's presentation at the revision of the text;
 /// `None` (a streaming text, the synthetic demo) lists nothing, so every link is plain text. `part` tells the views of
 /// one message apart for the copy buttons of their code blocks.
-pub fn markdown(view: TextView, spec: Option<Arc<TranscriptRowSpec>>, copy: CodeCopy, part: usize, follow: Option<Follow>) -> TextView {
+pub fn markdown(view: TextView, spec: Option<Arc<TranscriptRowSpec>>, copy: CodeCopy, part: usize, doors: Doors) -> TextView {
     let hold = copy.hold.clone();
-    let (for_draw, for_click) = (spec.clone(), spec);
-    let allowed = |spec: &Option<Arc<TranscriptRowSpec>>, url: &str| spec.as_deref().is_some_and(|s| is_openable(s, url));
-    let followed = follow.is_some();
+    let (for_draw, for_click, for_tip) = (spec.clone(), spec.clone(), spec);
+    let Doors { follow, files } = doors;
+    let (follows, listed) = (follow.is_some(), files.is_some());
     view.style(code_copy::block_style())
         .code_block_actions(move |block, _, cx| {
             let place = format!("{part}:{}", block.span.map_or(0, |span| span.start));
             code_copy::header(&copy, place, block.lang(), block.code(), cx)
         })
-        .link(move |link, _| (followed || allowed(&for_draw, &link.url)).then(|| link.clone()))
-        .on_link_click(move |url, event, _, cx| {
-            if let Some(follow) = &follow {
-                if primary(event) {
+        .link(move |link, _| door(follows, listed, for_draw.as_deref(), &link.url).map(|_| link.clone()))
+        .on_link_click(move |url, event, _, cx| match door(follows, listed, for_click.as_deref(), url) {
+            Some(Door::Follow) => {
+                if let Some(follow) = follow.as_ref().filter(|_| primary(event)) {
                     follow(url, cx);
                 }
-            } else if allowed(&for_click, url) {
+            }
+            Some(Door::File(target)) => {
+                if let Some(open_file) = files.as_ref().filter(|_| primary(event)) {
+                    hold(cx);
+                    open_file(target, cx);
+                }
+            }
+            Some(Door::Web) => {
                 hold(cx);
                 open(url, event, cx);
             }
+            None => {}
         })
-        .link_tooltip(tooltip)
+        .link_tooltip(move |url, window, cx| -> AnyView { Tooltip::new(tip(for_tip.as_deref(), url)).build(window, cx) })
         .image_source(refuse_image)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fugue_store::{TranscriptLinkAnnotation, TranscriptTextAnnotations};
+    use fugue_store::{TranscriptFileRefAnnotation, TranscriptLinkAnnotation, TranscriptTextAnnotations};
 
     fn spec(links: &[(&str, bool)]) -> TranscriptRowSpec {
         TranscriptRowSpec {
@@ -129,6 +165,31 @@ mod tests {
             }),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_link_leads_where_its_view_and_the_host_say() {
+        let mut s = spec(&[("https://a.test", true)]);
+        let file =
+            TranscriptFileRefAnnotation { kind: "link".into(), text: "src/a.rs".into(), path: "src/a.rs".into(), ..Default::default() };
+        s.annotations.as_mut().unwrap().file_refs = vec![file];
+        let shown = Some(Door::File(FileTarget::new("src/a.rs", 0, 0)));
+        assert_eq!(door(false, true, Some(&s), "src/a.rs"), shown);
+        assert_eq!(door(false, false, Some(&s), "src/a.rs"), None, "nothing here shows files");
+        assert_eq!(door(false, true, Some(&s), "https://a.test"), Some(Door::Web));
+        assert_eq!(door(false, true, Some(&s), "other.rs"), None, "not listed");
+        assert_eq!(door(false, true, None, "src/a.rs"), None);
+        assert_eq!(door(true, false, None, "other.rs"), Some(Door::Follow), "a file's links are asked about at the click");
+    }
+
+    #[test]
+    fn the_tooltip_of_a_file_says_its_path() {
+        let mut s = spec(&[]);
+        let file =
+            TranscriptFileRefAnnotation { kind: "link".into(), text: "a".into(), path: "src/a.rs".into(), line: 3, ..Default::default() };
+        s.annotations.as_mut().unwrap().file_refs = vec![file];
+        assert_eq!(tip(Some(&s), &"a".into()), "src/a.rs:3");
+        assert_eq!(tip(Some(&s), &"https://a.test".into()), "https://a.test");
     }
 
     #[test]

@@ -152,7 +152,9 @@ fn inspect_waiting(item: &RowItem, input: &ToolInput) -> RowSpec {
 }
 
 fn inspect_file_change(item: &RowItem, input: &ToolInput, running: bool) -> RowSpec {
+    // A large diff is summed up under its `diff --git` line, which is no path.
     let header = item.view.files.first().map_or("", |file| file.header.as_str());
+    let header = if header.starts_with("diff --git ") { "" } else { header };
     let path = first(&[header, &input.file_path, &item.view.title]);
     let (verb, added, removed) = match crate::text::lower(&item.meta.change_kind).as_str() {
         "add" | "create" | "created" => (VERB_CREATED, item.meta.lines_added, 0),

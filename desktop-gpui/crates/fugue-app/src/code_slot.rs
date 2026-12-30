@@ -137,3 +137,10 @@ impl AppFrame {
 #[cfg(test)]
 #[path = "code_slot_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "file_click_tests.rs"]
+mod click_tests;
+
+#[path = "code_open.rs"]
+mod open;

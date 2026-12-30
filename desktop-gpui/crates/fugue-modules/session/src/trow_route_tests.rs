@@ -46,6 +46,7 @@ fn a_runs_rows_ask_the_runs_store(cx: &mut TestAppContext) {
             model: transcript.read(cx),
             open_inbox: std::rc::Rc::new(|_, _| {}),
             open_run: None,
+            open_file: std::sync::Arc::new(|_, _| {}),
             run: Some(&run),
             hold: std::sync::Arc::new(|_| {}),
         };

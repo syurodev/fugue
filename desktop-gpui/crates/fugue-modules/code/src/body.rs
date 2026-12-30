@@ -250,6 +250,7 @@ impl CodeSlot {
             let Some(key) = self.active_key() else { return sentence("This file cannot be read.") };
             let copy_key = key.clone();
             let copy = Rc::new(move |piece| code_copy(&copy_key, piece, copied.clone(), slot.clone()));
+            self.seek(&key, cx);
             let Some(page) = self.readings.get_mut(&key) else { return sentence("This file cannot be read.") };
             return page.page(&key, copy, follow, &focus, cx);
         }
