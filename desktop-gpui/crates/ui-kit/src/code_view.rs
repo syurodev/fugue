@@ -2,7 +2,7 @@
 //! view are laid out, and selecting and copying work as in any editor. Editing small things comes later, in this view.
 
 use gpui::prelude::*;
-use gpui::{point, App, Context, Entity, IntoElement, Pixels, SharedString, Window};
+use gpui::{point, App, Context, Entity, IntoElement, Pixels, SharedString, Subscription, Window};
 use gpui_component::input::{Editor, EditorState};
 use gpui_component::ActiveTheme as _;
 
@@ -56,6 +56,11 @@ impl CodeText {
         let line = f32::from(state.line_height()?);
         let top = -f32::from(state.scroll_offset().y);
         Some((top / line.max(1.0)).round().max(0.0) as u32)
+    }
+
+    /// Calls `moved` whenever the editor changes, a scroll among the changes.
+    pub fn on_change<V: 'static>(&self, cx: &mut Context<V>, moved: impl Fn(&mut V, &mut Context<V>) + 'static) -> Subscription {
+        cx.observe(&self.state, move |view, _, cx| moved(view, cx))
     }
 
     /// Fills its parent. `name` is what a screen reader says.

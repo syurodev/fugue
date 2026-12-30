@@ -50,6 +50,10 @@ impl AppFrame {
     pub(crate) fn code_asked(&mut self, action: &CodeAction, cx: &mut Context<Self>) {
         // The line of the tab being left is kept before another takes its place.
         self.sync_code(cx);
+        // A scroll changes nothing drawn elsewhere: it is only saved, at the store's own pace.
+        if *action == CodeAction::Scrolled {
+            return self.save_layout(cx);
+        }
         let code = self.grid.code_mut();
         match action {
             CodeAction::Activate(at) => code.activate(*at),
@@ -57,7 +61,11 @@ impl AppFrame {
             CodeAction::Move { from, to } => code.move_tab(*from, *to),
             CodeAction::Source(source) => code.set_source(*source),
             CodeAction::Workspace(workspace) => code.show(workspace),
-            CodeAction::Renamed(Renamed { from, to }) => code.name(&from.workspace_id, &from.root, &from.path, (&to.root, &to.path)),
+            CodeAction::Renamed(Renamed { from, to, spelled }) => {
+                code.name(&from.workspace_id, &from.root, &from.path, (&to.root, &to.path), *spelled)
+            }
+            CodeAction::Gone(workspace) => code.forget(workspace),
+            CodeAction::Scrolled => {}
         };
         self.grid_changed(cx);
     }

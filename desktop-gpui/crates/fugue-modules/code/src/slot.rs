@@ -9,7 +9,7 @@ use ui_kit::CodeText;
 use crate::words;
 
 /// What the person asked of the tabs; the window's grid owns them, so it carries these out and syncs the slot again.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum CodeAction {
     Activate(usize),
     Close(usize),
@@ -23,6 +23,10 @@ pub enum CodeAction {
     Workspace(String),
     /// A read has given the tab in view another name.
     Renamed(Renamed),
+    /// A read says this workspace does not exist.
+    Gone(String),
+    /// Another line is at the top of the file in view: the place is to be saved.
+    Scrolled,
 }
 
 /// The editor and the read it was filled from.
@@ -30,6 +34,9 @@ pub(crate) struct Shown {
     key: (String, String),
     stamp: String,
     pub(crate) text: CodeText,
+    /// The line last told of, so that a scroll is told once per line.
+    line: u32,
+    _moved: Subscription,
 }
 
 pub struct CodeSlot {
@@ -53,6 +60,9 @@ impl CodeSlot {
             this.store.read(cx).send_code(commands);
             if let Some(renamed) = this.reads.take_named() {
                 this.rename(renamed, cx);
+            }
+            if let Some(workspace) = this.reads.take_gone() {
+                cx.emit(CodeAction::Gone(workspace));
             }
             cx.notify();
         });
@@ -79,8 +89,9 @@ impl CodeSlot {
 
     /// The window closes: nothing of it stays watched.
     pub fn close(&mut self, cx: &mut Context<Self>) {
-        let code = self.code.clone();
-        self.sync(false, self.locked, &code, cx);
+        self.editor = None;
+        let commands = self.reads.close();
+        self.store.read(cx).send_code(commands);
     }
 
     /// The tab in view takes another name: what is drawn of it moves along, and the grid is told.
@@ -132,8 +143,16 @@ impl CodeSlot {
             }
             _ => {
                 let text = CodeText::new(language, content, tab.scroll, window, cx);
-                self.editor = Some(Shown { key, stamp: stamp.clone(), text });
+                let _moved = text.on_change(cx, Self::moved);
+                self.editor = Some(Shown { key, stamp: stamp.clone(), text, line: tab.scroll, _moved });
             }
         }
+    }
+
+    fn moved(&mut self, cx: &mut Context<Self>) {
+        let Some(shown) = &mut self.editor else { return };
+        let Some(line) = shown.text.first_line(cx).filter(|line| *line != shown.line) else { return };
+        shown.line = line;
+        cx.emit(CodeAction::Scrolled);
     }
 }
