@@ -4,7 +4,7 @@
 
 use fugue_store::{SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN};
 use gpui::prelude::*;
-use gpui::{div, ClickEvent, Context, Div, DragMoveEvent, FontWeight, IntoElement, Pixels, Stateful, StyleRefinement, Window};
+use gpui::{div, ClickEvent, Context, Div, DragMoveEvent, FontWeight, IntoElement, Pixels, Stateful, Window};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{icon_button, island, no_click, search_input, ButtonKind, ControlSize, Tokens};
@@ -114,12 +114,7 @@ impl AppFrame {
                 new_session,
             ));
 
-        let content = v_flex()
-            .size_full()
-            .min_h_0()
-            .child(header)
-            .child(toolbar)
-            .child(self.tree.clone().cached(StyleRefinement::default().flex_1().min_h_0().w_full()));
+        let content = v_flex().size_full().min_h_0().child(header).child(toolbar).child(self.tree.clone());
         island(cx)
             .w(self.sidebar_width(window))
             .flex_shrink_0()

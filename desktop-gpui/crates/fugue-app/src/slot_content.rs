@@ -6,7 +6,7 @@ use fugue_module_accounts::refresh_action;
 use fugue_module_session::{centered, docked, drop_zone, header_resume, stopped_banner, Composer, TranscriptView};
 use fugue_store::{Slot, SlotId, SlotKind};
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, Context, Div, Entity, IntoElement, Render, SharedString, StyleRefinement, Window};
+use gpui::{div, AnyElement, App, Context, Div, Entity, IntoElement, SharedString, Window};
 use gpui_component::h_flex;
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{labeled_icon_button, Banner, BannerTone, ButtonKind, ControlSize, EmptyState};
@@ -34,13 +34,6 @@ const OFFERS: [(SlotKind, &str); 11] = [
     (SlotKind::Api, "API client"),
     (SlotKind::ArgoCd, "ArgoCD"),
 ];
-
-/// A view that fills the box it is put in, drawn again only when it or a view inside it is notified or the window is
-/// refreshed (FUG-706): a shimmer elsewhere redraws the frame at the display's rate. For views of a set size only, and
-/// only ones that observe everything they read.
-fn kept<V: Render>(view: &Entity<V>) -> impl IntoElement {
-    view.clone().cached(StyleRefinement::default().size_full())
-}
 
 impl AppFrame {
     pub(crate) fn slot_header(&self, slot: Slot, cx: &App) -> SlotHeader {
@@ -132,9 +125,9 @@ impl AppFrame {
             }
         }
         match slot.kind {
-            SlotKind::Accounts => div().flex_1().min_h_0().child(kept(&self.accounts)).into_any_element(),
-            SlotKind::Vault => div().flex_1().min_h_0().child(kept(&self.vault_slot)).into_any_element(),
-            SlotKind::Inbox => div().flex_1().min_h_0().child(kept(&self.inbox)).into_any_element(),
+            SlotKind::Accounts => div().flex_1().min_h_0().child(self.accounts.clone()).into_any_element(),
+            SlotKind::Vault => div().flex_1().min_h_0().child(self.vault_slot.clone()).into_any_element(),
+            SlotKind::Inbox => div().flex_1().min_h_0().child(self.inbox.clone()).into_any_element(),
             SlotKind::Subagents => self.subagents_body(),
             SlotKind::Code => div().flex_1().min_h_0().child(self.code.clone()).into_any_element(),
             SlotKind::Session => self.session_body(slot.id, window, cx),
@@ -213,7 +206,7 @@ impl AppFrame {
             .flex_1()
             .min_h_0()
             .children(self.follow_refused_banner(slot, cx))
-            .child(div().flex_1().min_h_0().child(kept(&transcript)))
+            .child(div().flex_1().min_h_0().child(transcript))
             .children(banner)
             .child(docked(composer))
     }
@@ -230,7 +223,7 @@ impl AppFrame {
                 .into_any_element();
         };
         if let Some(views) = self.session_views.get(sid) {
-            return div().flex_1().min_h_0().child(kept(&views.subagents)).into_any_element();
+            return div().flex_1().min_h_0().child(views.subagents.clone()).into_any_element();
         }
         div()
             .flex()
