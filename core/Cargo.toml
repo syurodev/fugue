@@ -202,6 +202,9 @@ yaml-rust2 = { version = "=0.13.2", default-features = false }
 postgres-protocol = "=0.6.13"
 tokio-rustls = { version = "=0.26.4", default-features = false, features = ["tls12"] }
 rustls-native-certs = "=0.8.5"
+mysql_common = { version = "=0.38.2", default-features = false, features = ["client_ed25519"] }
+# `mysql_common` depends on `flate2` with no default backend; select its pure-Rust backend here.
+flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

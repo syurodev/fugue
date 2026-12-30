@@ -13,6 +13,9 @@ fugue-sqlclassify.workspace = true
 fugue-storage.workspace = true
 fugue-urlpolicy.workspace = true
 fugue-vault.workspace = true
+# Enables flate2's pure-Rust backend for mysql_common (which disables defaults).
+flate2.workspace = true
+mysql_common.workspace = true
 postgres-protocol.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 rustls.workspace = true
