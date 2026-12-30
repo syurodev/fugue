@@ -20,7 +20,7 @@ const EXTERNAL_SCHEMES: [&str; 3] = ["http", "https", "mailto"];
 /// The lookup is exact, as the markdown parser yields the destination; a miss is blocked.
 pub fn is_openable(spec: &TranscriptRowSpec, url: &str) -> bool {
     let listed = spec.annotations.as_ref().and_then(|notes| notes.links.iter().find(|link| link.url == url));
-    listed.is_some_and(|link| link.openable) && url::Url::parse(url).is_ok_and(|parsed| EXTERNAL_SCHEMES.contains(&parsed.scheme()))
+    listed.is_some_and(|link| link.openable) && is_web(url)
 }
 
 /// The vendor's address of a code change: opened only when it is an https URL to a public host, as the host
@@ -41,14 +41,31 @@ pub fn is_public_https(link: &str) -> bool {
     }
 }
 
-/// Hands a URL to the system browser or mail client on a primary click.
-fn open(url: &SharedString, event: &ClickEvent, cx: &mut App) {
-    let primary = match event {
+/// Where a click on a link of a file goes: the host is asked what each destination means.
+pub type Follow = Arc<dyn Fn(&SharedString, &mut App) + Send + Sync>;
+
+fn primary(event: &ClickEvent) -> bool {
+    match event {
         ClickEvent::Mouse(click) => matches!(click.up.button, MouseButton::Left | MouseButton::Middle),
         ClickEvent::Keyboard(_) => true,
         ClickEvent::Touch(click) => !click.long_press,
-    };
-    if primary {
+    }
+}
+
+/// Hands a URL to the system browser or mail client on a primary click.
+fn open(url: &SharedString, event: &ClickEvent, cx: &mut App) {
+    if primary(event) {
+        cx.open_url(url);
+    }
+}
+
+fn is_web(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|parsed| EXTERNAL_SCHEMES.contains(&parsed.scheme()))
+}
+
+/// Opens an address the host called a web address, after the client's own check of its scheme.
+pub fn open_web(url: &str, cx: &mut App) {
+    if is_web(url) {
         cx.open_url(url);
     }
 }
@@ -77,19 +94,25 @@ pub fn markdown(
     spec: Option<Arc<TranscriptRowSpec>>,
     copy: CodeCopy,
     part: usize,
+    follow: Option<Follow>,
 ) -> TextView {
     let hold = copy.hold.clone();
     let (for_draw, for_click) = (spec.clone(), spec);
     let allowed = |spec: &Option<Arc<TranscriptRowSpec>>, url: &str| spec.as_deref().is_some_and(|s| is_openable(s, url));
+    let followed = follow.is_some();
     TextView::markdown(id, source)
         .style(code_copy::block_style())
         .code_block_actions(move |block, _, cx| {
             let place = format!("{part}:{}", block.span.map_or(0, |span| span.start));
             code_copy::header(&copy, place, block.lang(), block.code(), cx)
         })
-        .link(move |link, _| allowed(&for_draw, &link.url).then(|| link.clone()))
+        .link(move |link, _| (followed || allowed(&for_draw, &link.url)).then(|| link.clone()))
         .on_link_click(move |url, event, _, cx| {
-            if allowed(&for_click, url) {
+            if let Some(follow) = &follow {
+                if primary(event) {
+                    follow(url, cx);
+                }
+            } else if allowed(&for_click, url) {
                 hold(cx);
                 open(url, event, cx);
             }
@@ -155,6 +178,14 @@ mod tests {
             "",
         ] {
             assert!(!is_public_https(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn only_a_web_or_mail_address_is_handed_to_the_system() {
+        assert!(is_web("https://example.com/a") && is_web("mailto:a@example.com"));
+        for url in ["file:///etc/passwd", "javascript:alert(1)", "vscode://x", "notes.md", ""] {
+            assert!(!is_web(url), "{url}");
         }
     }
 }

@@ -2,7 +2,7 @@
 //! is told of each change (FUG-496).
 
 use fugue_module_code::{CodeAction, CodeSlot};
-use fugue_store::{Renamed, SessionStore, SlotKind};
+use fugue_store::{CodeTab, Renamed, SessionStore, SlotKind};
 use gpui::prelude::*;
 use gpui::{Context, Entity, Window};
 
@@ -55,6 +55,7 @@ impl AppFrame {
             return self.save_layout(cx);
         }
         let code = self.grid.code_mut();
+        let session = code.active().and_then(|(_, tab)| tab.session_id.clone());
         match action {
             CodeAction::Activate(at) => code.activate(*at),
             CodeAction::Close(at) => code.close(*at),
@@ -66,6 +67,12 @@ impl AppFrame {
             }
             CodeAction::Gone(workspace) => code.forget(workspace),
             CodeAction::Scrolled => {}
+            CodeAction::Open { path, line, line_end } => {
+                if let Some(workspace) = code.shown().map(str::to_owned) {
+                    let (path, line, line_end) = (path.clone(), *line, *line_end);
+                    code.open(&workspace, CodeTab { path, line, line_end, session_id: session, ..CodeTab::default() });
+                }
+            }
         };
         self.grid_changed(cx);
     }

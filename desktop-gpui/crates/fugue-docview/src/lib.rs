@@ -19,5 +19,5 @@ mod md_blocks;
 
 pub use code_copy::{CodeCopy, HoldFn};
 pub use images::ImageContext;
-pub use links::{is_public_https, open_public};
+pub use links::{is_public_https, open_public, open_web, Follow};
 pub use md_blocks::{markdown, MdBlocks};

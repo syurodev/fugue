@@ -105,13 +105,21 @@ pub struct MdBlocks {
     spec: Option<Arc<TranscriptRowSpec>>,
     images: Option<ImageContext>,
     copy: CodeCopy,
+    follow: Option<links::Follow>,
 }
 
 pub fn markdown(id: impl Into<ElementId>, source: SharedString, spec: Option<Arc<TranscriptRowSpec>>, copy: CodeCopy) -> MdBlocks {
-    MdBlocks { id: id.into(), source, spec, images: None, copy }
+    MdBlocks { id: id.into(), source, spec, images: None, copy, follow: None }
 }
 
 impl MdBlocks {
+    /// Makes every link clickable and hands its destination to `follow`: for a file, whose links the host has not
+    /// listed beforehand and judges one at a time.
+    pub fn following(mut self, follow: links::Follow) -> Self {
+        self.follow = Some(follow);
+        self
+    }
+
     /// Attaches live transcript image state so annotated local images auto-load and remote allowed
     /// images render as click-to-load placeholders (FUG-554).
     pub fn with_images(mut self, images: ImageContext) -> Self {
@@ -132,7 +140,7 @@ impl RenderOnce for MdBlocks {
         let state = window.use_keyed_state((self.id.clone(), "split"), cx, |_, _| Split::default());
         state.update(cx, |split, _| split.refresh(&self.source));
         let Some(parts) = state.read(cx).parts.clone() else {
-            return links::markdown(self.id, self.source, self.spec, self.copy, 0).into_any_element();
+            return links::markdown(self.id, self.source, self.spec, self.copy, 0, self.follow).into_any_element();
         };
         let views = parts.into_iter().enumerate().map(|(ix, part)| {
             let id = self.id.clone();
@@ -141,7 +149,7 @@ impl RenderOnce for MdBlocks {
                     if language.as_deref() == Some("mermaid") && closed(&source) && diagram_view::drawn(cx) =>
                 {
                     let header = code_copy::header(&self.copy, format!("{ix}:0"), language, code.clone(), cx);
-                    let shown = links::markdown(id.clone(), source, self.spec.clone(), self.copy.clone(), ix)
+                    let shown = links::markdown(id.clone(), source, self.spec.clone(), self.copy.clone(), ix, self.follow.clone())
                         .style(code_copy::headed_block_style())
                         .code_block_actions(|_, _, _| div());
                     let shown = h_scroll(id.clone(), div().w_full().whitespace_nowrap().child(shown)).into_any_element();
@@ -151,7 +159,7 @@ impl RenderOnce for MdBlocks {
                 View::Code { source, language, code } => {
                     // The block's own header would scroll away with a long line, so it is drawn over the scroll area.
                     let header = code_copy::header(&self.copy, format!("{ix}:0"), language, code, cx);
-                    let view = links::markdown(id.clone(), source, self.spec.clone(), self.copy.clone(), ix)
+                    let view = links::markdown(id.clone(), source, self.spec.clone(), self.copy.clone(), ix, self.follow.clone())
                         .style(code_copy::bare_block_style())
                         .code_block_actions(|_, _, _| div());
                     let scroll = h_scroll(id, div().w_full().whitespace_nowrap().child(view));
@@ -161,10 +169,13 @@ impl RenderOnce for MdBlocks {
                         .child(div().absolute().top_2().left_2().right_2().flex().justify_end().child(header))
                         .into_any_element()
                 }
-                View::Prose(text) => links::markdown(id, text, self.spec.clone(), self.copy.clone(), ix).into_any_element(),
+                View::Prose(text) => {
+                    links::markdown(id, text, self.spec.clone(), self.copy.clone(), ix, self.follow.clone()).into_any_element()
+                }
                 View::Alert { kind, title, body } => {
-                    let body = (!body.trim().is_empty())
-                        .then(|| links::markdown(id, body, self.spec.clone(), self.copy.clone(), ix).into_any_element());
+                    let body = (!body.trim().is_empty()).then(|| {
+                        links::markdown(id, body, self.spec.clone(), self.copy.clone(), ix, self.follow.clone()).into_any_element()
+                    });
                     md_alert::callout(kind, title, body, cx)
                 }
                 View::Image { alt, src } => {

@@ -129,7 +129,7 @@ impl CodeSlot {
             .child(actions)
     }
 
-    fn file(&mut self, cx: &App) -> AnyElement {
+    fn file(&mut self, cx: &mut Context<Self>) -> AnyElement {
         if let Some(code) = self.reads.failure().filter(|_| self.reads.shown().is_none()) {
             return sentence(words::failure_sentence(code));
         }
@@ -143,7 +143,11 @@ impl CodeSlot {
         let path = self.code.active().map(|(_, tab)| tab.path.clone()).unwrap_or_default();
         if self.reading() {
             let id = SharedString::from(format!("code-doc:{path}"));
-            let doc = fugue_docview::markdown(id.clone(), content.clone().into(), None, code_copy(&path));
+            let slot = cx.weak_entity();
+            let follow: fugue_docview::Follow = Arc::new(move |url, cx| {
+                slot.update(cx, |slot, cx| slot.follow(url, cx)).ok();
+            });
+            let doc = fugue_docview::markdown(id.clone(), content.clone().into(), None, code_copy(&path)).following(follow);
             let key = self.code.active().map(|(_, tab)| (tab.root.clone(), tab.path.clone())).unwrap_or_default();
             let handle = self.scrolls.entry(key).or_default().clone();
             let page =
@@ -180,6 +184,11 @@ impl Render for CodeSlot {
         // The room round the file keeps the editor's own square marks out of the slot's round corners.
         let room = div().size_full().px(px(4.0)).pb(px(4.0)).child(file);
         let file = fade_in(room, SharedString::from(which.unwrap_or_default()), fade_time(cx), |t| t);
-        v_flex().size_full().min_h_0().child(line).child(div().flex_1().min_h_0().child(file)).into_any_element()
+        let t = Tokens::of(cx);
+        let notice = self.notice.clone().map(|why| {
+            let bar = div().flex_shrink_0().px_3().py_1().border_b_1().border_color(t.border_subtle);
+            bar.text_size(px(TEXT_SM)).text_color(t.fg_muted).child(why)
+        });
+        v_flex().size_full().min_h_0().child(line).children(notice).child(div().flex_1().min_h_0().child(file)).into_any_element()
     }
 }

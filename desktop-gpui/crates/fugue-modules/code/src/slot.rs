@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 
-use fugue_store::{CodeReads, CodeState, CodeUpdate, FileBody, FileRead, Renamed, SessionStore};
-use gpui::{Context, Entity, EventEmitter, ScrollHandle, Subscription, Window};
+use fugue_store::{CodeReads, CodeState, CodeUpdate, FileBody, FileRead, LinkVerdict, Renamed, SessionStore};
+use gpui::{Context, Entity, EventEmitter, ScrollHandle, SharedString, Subscription, Window};
 use ui_kit::CodeText;
 
 use crate::words;
@@ -27,6 +27,12 @@ pub enum CodeAction {
     Gone(String),
     /// Another line is at the top of the file in view: the place is to be saved.
     Scrolled,
+    /// A link of the file in view leads to another file, at these lines.
+    Open {
+        path: String,
+        line: Option<u32>,
+        line_end: Option<u32>,
+    },
 }
 
 /// The editor and the read it was filled from.
@@ -46,6 +52,8 @@ pub struct CodeSlot {
     pub(crate) editor: Option<Shown>,
     /// Where the person is in each document read, by root and path.
     pub(crate) scrolls: HashMap<(String, String), ScrollHandle>,
+    /// Why the link just clicked led nowhere, until another tab is in view.
+    pub(crate) notice: Option<SharedString>,
     open: bool,
     locked: bool,
     _store: Subscription,
@@ -64,10 +72,13 @@ impl CodeSlot {
             if let Some(workspace) = this.reads.take_gone() {
                 cx.emit(CodeAction::Gone(workspace));
             }
+            if this.reads.owns(update) {
+                this.followed(update, cx);
+            }
             cx.notify();
         });
         let (reads, code) = (CodeReads::new(window_id), CodeState::default());
-        Self { store, reads, code, editor: None, scrolls: HashMap::new(), open: false, locked: false, _store }
+        Self { store, reads, code, editor: None, scrolls: HashMap::new(), notice: None, open: false, locked: false, _store }
     }
 
     /// Takes in the grid's state: `open` when a slot shows the module, `locked` behind the vault gate. Called after
@@ -75,6 +86,9 @@ impl CodeSlot {
     pub fn sync(&mut self, open: bool, locked: bool, code: &CodeState, cx: &mut Context<Self>) {
         if (open, locked) == (self.open, self.locked) && *code == self.code {
             return;
+        }
+        if code.active().map(|(_, tab)| &tab.path) != self.code.active().map(|(_, tab)| &tab.path) {
+            self.notice = None;
         }
         (self.open, self.locked, self.code) = (open, locked, code.clone());
         let mut commands = self.reads.set_locked(locked);
@@ -85,6 +99,30 @@ impl CodeSlot {
         }
         self.scrolls.retain(|(root, path), _| code.tabs().any(|tab| tab.root == *root && tab.path == *path));
         cx.notify();
+    }
+
+    /// Asks the host what a link written in the file in view means.
+    pub(crate) fn follow(&mut self, destination: &str, cx: &mut Context<Self>) {
+        self.notice = None;
+        self.store.read(cx).send_code(self.reads.follow(destination));
+        cx.notify();
+    }
+
+    /// The host's word on a link, taken only while the file it stands in is still in view.
+    fn followed(&mut self, update: &CodeUpdate, cx: &mut Context<Self>) {
+        let CodeUpdate::Followed { at, result, .. } = update else { return };
+        if !self.code.active().is_some_and(|(_, tab)| tab.root == at.root && tab.path == at.path) {
+            return;
+        }
+        match result {
+            Ok(LinkVerdict::Web(url)) => fugue_docview::open_web(url, cx),
+            Ok(LinkVerdict::File { path, line, line_end }) => {
+                cx.emit(CodeAction::Open { path: path.clone(), line: *line, line_end: *line_end });
+            }
+            Ok(LinkVerdict::Anchor) => self.notice = Some("Jumping inside a document is not supported yet.".into()),
+            Ok(LinkVerdict::Refused(why)) => self.notice = Some(why.clone().into()),
+            Err(_) => self.notice = Some("This link cannot be opened now.".into()),
+        }
     }
 
     /// The window closes: nothing of it stays watched.
