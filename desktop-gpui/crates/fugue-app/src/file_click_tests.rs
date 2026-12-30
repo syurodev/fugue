@@ -208,3 +208,28 @@ fn a_name_behind_a_pressed_link_waits_in_the_slot_for_its_file(cx: &mut TestAppC
     frame.read_with(cx, |frame, _| assert!(!frame.grid.code().active().unwrap().1.source));
     assert_eq!(open(cx, None), None, "the last press is the one that counts");
 }
+
+#[gpui::test]
+fn a_slot_without_the_session_is_not_replaced_by_the_file_pressed_in_it(cx: &mut TestAppContext) {
+    let (frame, cx) = demo(cx);
+    crowded(&frame, cx);
+    for session in OTHERS {
+        sits(&frame, cx, session, "ws-fugue", "", "running");
+    }
+    // A run's rows are pressed in a Subagents slot, and every other slot is at work.
+    frame.update(cx, |frame, cx| {
+        let first = frame.grid.active();
+        frame.grid.open_kind(first, SlotKind::Subagents);
+        // The session itself is in another slot: only the press keeps the one pressed in.
+        let next = frame.grid.slots()[1].id;
+        frame.grid.set_session(next, HERE);
+        frame.grid.focus(first);
+        frame.grid_changed(cx);
+    });
+    cx.run_until_parked();
+    press(&frame, cx, "src/a.rs");
+    let mut expected = [SlotKind::Session; 6];
+    expected[0] = SlotKind::Subagents;
+    assert_eq!(kinds(&frame, cx), expected);
+    frame.read_with(cx, |frame, _| assert_eq!(frame.grid.code().tabs().len(), 0));
+}

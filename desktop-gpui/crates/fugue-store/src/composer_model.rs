@@ -116,11 +116,6 @@ impl ComposerState {
         self.host.as_ref().map(|h| &h.session)
     }
 
-    /// Whether a turn of the open session runs.
-    pub fn is_running(&self) -> bool {
-        self.info().is_some_and(|info| is_working(&info.state))
-    }
-
     pub fn host(&self) -> Option<&SessionComposer> {
         self.host.as_ref()
     }

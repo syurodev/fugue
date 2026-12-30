@@ -160,6 +160,7 @@ impl CodeSlot {
         let (was, had) = (self.active_key(), self.code.tabs().next().is_some());
         (self.open, self.locked, self.code) = (open, locked, code.clone());
         let now = self.active_key();
+        self.aim_after(was.as_ref(), now.as_ref());
         if was != now {
             self.notice = None;
             // The page that leaves the screen keeps its place, and tints nothing when it is back.
@@ -230,7 +231,7 @@ impl CodeSlot {
 
     /// The window closes: nothing of it stays watched.
     pub fn close(&mut self, cx: &mut Context<Self>) {
-        self.editor = None;
+        (self.editor, self.aim) = (None, None);
         let commands = self.reads.close();
         self.store.read(cx).send_code(commands);
     }

@@ -211,3 +211,37 @@ fn a_name_waited_for_moves_with_a_file_the_host_spells_another_way(cx: &mut Test
         assert_eq!(slot.seeking(), Some("part"), "still waited for under its new name");
     });
 }
+
+#[gpui::test]
+fn a_name_waited_for_is_dropped_on_lock_close_workspace_and_the_way_back(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let wait = |bench: &mut Bench| {
+        bench.open("w1", "a.md", None);
+        bench.slot.update(bench.cx, |slot, cx| slot.go_to(Some("part".to_owned()), cx));
+    };
+    let held = |bench: &mut Bench| bench.slot.read_with(bench.cx, |slot, _| slot.seeking().is_some());
+    let sync = |bench: &mut Bench, open: bool, locked: bool| {
+        let state = bench.state.clone();
+        bench.slot.update(bench.cx, |slot, cx| slot.sync(open, locked, &state, cx));
+    };
+    for (open, locked) in [(true, true), (false, false)] {
+        wait(&mut bench);
+        sync(&mut bench, open, locked);
+        assert!(!held(&mut bench), "open {open}, locked {locked}");
+        sync(&mut bench, true, false);
+    }
+    wait(&mut bench);
+    bench.slot.update(bench.cx, |slot, cx| slot.close(cx));
+    assert!(!held(&mut bench), "the window closes");
+    wait(&mut bench);
+    bench.open("w2", "a.md", None);
+    assert!(!held(&mut bench), "another workspace");
+    // A link to another file, left for the first tab before that file was read.
+    bench.open("w1", "a.md", None);
+    bench.read(&document());
+    followed(&mut bench, "b.md#part-100", LinkVerdict::File { path: "b.md".into(), line: None, line_end: None });
+    bench.open("w1", "b.md", None);
+    assert!(held(&mut bench), "on its way");
+    bench.open("w1", "a.md", None);
+    assert!(!held(&mut bench), "back where it was pressed");
+}

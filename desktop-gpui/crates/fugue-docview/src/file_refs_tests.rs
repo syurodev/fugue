@@ -104,3 +104,21 @@ fn a_name_behind_a_link_goes_with_its_file_unless_a_line_does() {
     let spec = self::spec(vec![span], &[]);
     assert_eq!(target(&spec, &private(0)).unwrap().anchor, None);
 }
+
+#[test]
+fn a_text_that_would_hold_the_ui_keeps_its_plain_spans_and_one_read_is_read_once() {
+    let listed = |source: &str| spec(vec![code(source, "a.rs", 0)], &[]);
+    let long = format!("`a.rs` {}", "w".repeat(COST));
+    assert_eq!(linked(&long, &listed(&long)), None, "too long");
+    for unit in ["a\n", "*a", "[", "|a"] {
+        let heavy = format!("`a.rs` {}", unit.repeat(COST / HEAVY));
+        assert_eq!(linked(&heavy, &listed(&heavy)), None, "{unit:?}");
+    }
+    let plain = format!("`a.rs` {}", "w".repeat(COST / 2));
+    let spec = listed(&plain);
+    crate::depth::PARSES.set(0);
+    let first = linked(&plain, &spec);
+    assert!(first.is_some());
+    assert_eq!(linked(&plain, &spec), first);
+    assert_eq!(crate::depth::PARSES.get(), 1);
+}

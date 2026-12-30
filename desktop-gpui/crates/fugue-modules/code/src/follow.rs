@@ -40,6 +40,16 @@ impl CodeSlot {
         self.aim.as_ref().map(|aim| aim.name.as_str())
     }
 
+    /// A name is no longer waited for once the slot is shut or locked, another workspace is shown, or the person is
+    /// back at the tab the link was pressed in before its file was read.
+    pub(crate) fn aim_after(&mut self, was: Option<&TabKey>, now: Option<&TabKey>) {
+        let Some(aim) = &self.aim else { return };
+        let back = was.is_some_and(|was| *was != aim.from) && now == Some(&aim.from);
+        if !self.open || self.locked || back || now.is_none_or(|now| now.0 != aim.from.0) {
+            self.aim = None;
+        }
+    }
+
     /// The host spells the file of `from` another way: a name waited for there is waited for under it.
     pub(crate) fn aim_renamed(&mut self, from: &TabKey, to: &TabKey) {
         let Some(aim) = &mut self.aim else { return };

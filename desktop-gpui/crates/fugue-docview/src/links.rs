@@ -70,6 +70,12 @@ fn door(follows: bool, files: bool, spec: Option<&TranscriptRowSpec>, url: &str)
     file.map(Door::File).or_else(|| spec.is_some_and(|spec| is_openable(spec, url)).then_some(Door::Web))
 }
 
+/// What the tooltip of a link says. A file's private address says nothing to a person: its path does.
+fn tip(spec: Option<&TranscriptRowSpec>, url: &SharedString) -> SharedString {
+    let target = spec.and_then(|spec| file_refs::target(spec, url));
+    target.map_or_else(|| url.clone(), |target| target.label().into())
+}
+
 fn primary(event: &ClickEvent) -> bool {
     match event {
         ClickEvent::Mouse(click) => matches!(click.up.button, MouseButton::Left | MouseButton::Middle),
@@ -139,12 +145,7 @@ pub fn markdown(view: TextView, spec: Option<Arc<TranscriptRowSpec>>, copy: Code
             }
             None => {}
         })
-        .link_tooltip(move |url, window, cx| -> AnyView {
-            // A file's private address says nothing to a person: its path does.
-            let target = for_tip.as_deref().and_then(|spec| file_refs::target(spec, url));
-            let words = target.map_or_else(|| url.clone(), |target| target.label().into());
-            Tooltip::new(words).build(window, cx)
-        })
+        .link_tooltip(move |url, window, cx| -> AnyView { Tooltip::new(tip(for_tip.as_deref(), url)).build(window, cx) })
         .image_source(refuse_image)
 }
 
@@ -179,6 +180,16 @@ mod tests {
         assert_eq!(door(false, true, Some(&s), "other.rs"), None, "not listed");
         assert_eq!(door(false, true, None, "src/a.rs"), None);
         assert_eq!(door(true, false, None, "other.rs"), Some(Door::Follow), "a file's links are asked about at the click");
+    }
+
+    #[test]
+    fn the_tooltip_of_a_file_says_its_path() {
+        let mut s = spec(&[]);
+        let file =
+            TranscriptFileRefAnnotation { kind: "link".into(), text: "a".into(), path: "src/a.rs".into(), line: 3, ..Default::default() };
+        s.annotations.as_mut().unwrap().file_refs = vec![file];
+        assert_eq!(tip(Some(&s), &"a".into()), "src/a.rs:3");
+        assert_eq!(tip(Some(&s), &"https://a.test".into()), "https://a.test");
     }
 
     #[test]

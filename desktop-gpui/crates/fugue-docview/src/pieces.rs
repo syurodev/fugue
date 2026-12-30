@@ -174,7 +174,9 @@ fn cut(source: &str, given_up: &dyn Fn() -> bool) -> Read {
             wanted.extend(uses.iter().map(String::as_str));
             listed.push((name.to_owned(), definition.clone()));
         }
-        let within = named.iter().filter(|(_, at)| (line..end).contains(at)).cloned().collect();
+        // Names are in the order of their lines, so each piece finds its own without reading them all.
+        let held = named.partition_point(|(_, at)| *at < line)..named.partition_point(|(_, at)| *at < end);
+        let within = named.get(held).unwrap_or_default().iter().cloned().collect();
         let drawn = parts::drawn(&text, &Given::new(&listed), &mut room).ok_or(Refusal::Expands)?;
         Ok(Piece { text, drawn, anchors: within, line, lines: end.saturating_sub(line).max(1) })
     });
