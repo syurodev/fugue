@@ -3,6 +3,7 @@
 
 use std::io::Cursor;
 use std::sync::Arc;
+use std::time::Duration;
 
 use fugue_platform::redact::Secret;
 use fugue_proto::generated::fugue::sessiontools::v1 as pb;
@@ -17,7 +18,11 @@ use crate::services::sessiontools::{VIEWS, VIEW_IMAGE};
 
 /// Each pixel says where it is.
 fn design() -> Vec<u8> {
-    let image = RgbImage::from_fn(3000, 200, |x, y| Rgb([(x % 251) as u8, y as u8, 7]));
+    png_of(3000, 200)
+}
+
+fn png_of(width: u32, height: u32) -> Vec<u8> {
+    let image = RgbImage::from_fn(width, height, |x, y| Rgb([(x % 251) as u8, y as u8, 7]));
     let mut out = Cursor::new(Vec::new());
     DynamicImage::ImageRgb8(image).write_to(&mut out, ImageFormat::Png).unwrap();
     out.into_inner()
@@ -190,5 +195,94 @@ async fn the_looks_of_a_turn_are_bounded_and_the_next_turn_starts_anew() {
     assert_eq!(answer.text, "too many image views in this turn; answer from what you have seen");
     end_turn(&host, &session).await;
     assert_shows_the_region(&served, ctx).await;
+    host.stop().await;
+}
+
+/// Holds the one decode place, so that a look waits in it, and runs `act` while it does.
+async fn during_a_look(served: &Served, ctx: CallContext, act: impl FnOnce()) -> pb::CallToolResponse {
+    let place = images::place().await.unwrap();
+    let arguments = region(&id(), 0, 0, 10, 10);
+    let looked =
+        tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(call(served, ctx, &arguments), async { act() }).0 }).await;
+    drop(place);
+    looked.expect("the look did not end")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_look_ends_when_the_turn_is_stopped() {
+    let host = Host::start().await;
+    let (session, token) = started(&host, "start-1", PID).await;
+    send_design(&host, &session).await;
+    let (served, ctx) = attached(&host, &token, 1).await;
+    let live = host.service.clone();
+    let of = session.clone();
+    let stop = move || {
+        tokio::spawn(async move { live.interrupt_command("stop-1", &of).await.unwrap() });
+    };
+    let answer = during_a_look(&served, ctx, stop).await;
+    assert_eq!((answer.is_error, answer.text.as_str()), (true, "the turn was stopped"));
+    assert!(answer.images.is_empty());
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_look_ends_when_the_vault_locks() {
+    let host = Host::start().await;
+    let (session, token) = started(&host, "start-1", PID).await;
+    send_design(&host, &session).await;
+    let (served, ctx) = attached(&host, &token, 1).await;
+    let vault = host.data.vault.clone();
+    let answer = during_a_look(&served, ctx, move || vault.lock()).await;
+    assert_eq!((answer.is_error, answer.text.as_str()), (true, "the vault is locked"));
+    host.data.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_vault_locked_during_the_decode_shows_nothing() {
+    let host = Host::start().await;
+    let (session, _) = started(&host, "start-1", PID).await;
+    send_design(&host, &session).await;
+    let limits = host.service.image_limits().unwrap();
+    let vault = host.data.vault.clone();
+    host.transcripts.before_attachment_answer(move || vault.lock());
+    let refused = images::view(&host.transcripts, &session, &id(), [0, 0, 10, 10], limits).await;
+    assert_eq!(refused.err().as_deref(), Some("the vault is locked"));
+    host.data.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
+    host.stop().await;
+}
+
+/// The original is read once the place is free: a look that waits holds no copy of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_look_that_waits_has_read_nothing() {
+    let host = Host::start().await;
+    let (session, _) = started(&host, "start-1", PID).await;
+    let data = Arc::new(design());
+    host.transcripts.originals().put(&session, [(id().as_str(), &data)].into_iter());
+    let limits = host.service.image_limits().unwrap();
+    let place = images::place().await.unwrap();
+    let wanted = id();
+    let (refused, ()) = tokio::join!(images::view(&host.transcripts, &session, &wanted, [0, 0, 10, 10], limits), async {
+        host.transcripts.originals().clear(&session);
+        drop(place);
+    });
+    assert_eq!(refused.err().as_deref(), Some("there is no image with that id in this session"));
+    host.stop().await;
+}
+
+/// An image the running turn did not have leaves again with the steer the vendor refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_steer_drops_its_originals() {
+    let host = Host::start().await;
+    let (session, _) = started(&host, "start-1", PID).await;
+    send_design(&host, &session).await;
+    let other = Arc::new(png_of(64, 64));
+    let file =
+        |data: &Arc<Vec<u8>>| Attachment { name: "other.png".to_owned(), media_type: "image/png".to_owned(), data: Arc::clone(data) };
+    let message = ops::Message { session_id: session.clone(), text: "and".to_owned(), attachments: vec![file(&other)] };
+    *host.vendor.steer_refused.lock().unwrap() = Some(fugue_vendor_contract::turn_not_running);
+    host.service.steer_command("steer-1", message).await.unwrap_err();
+    assert!(host.transcripts.originals().get(&session, &images::image_id(&other)).is_none(), "held after the refusal");
+    assert!(host.transcripts.originals().get(&session, &id()).is_some(), "the running turn's image went");
     host.stop().await;
 }

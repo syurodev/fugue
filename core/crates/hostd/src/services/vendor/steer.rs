@@ -128,7 +128,7 @@ impl Actor {
             self.live.user_spoke();
         }
         // As for a send: held until the turn ends.
-        self.host.transcripts.originals().put(&self.info.id, sent.originals());
+        let held = self.host.transcripts.originals().put(&self.info.id, sent.originals());
         let session = Arc::clone(&self.live.session);
         let id = TurnRef { id: turn };
         let origin = deliver::origin_of(&input);
@@ -136,6 +136,8 @@ impl Actor {
             Ok(token) => token,
             Err(err) => {
                 self.log(LogLevel::Warn, &format!("vendor steer failed error_code={}", err.code()));
+                // A refused message has no row to answer for its images, and they take room of the turn's.
+                self.host.transcripts.originals().remove(&self.info.id, &held);
                 let told = err.to_string();
                 // The two refusals that say nothing was written.
                 if told == turn_not_running().to_string() {

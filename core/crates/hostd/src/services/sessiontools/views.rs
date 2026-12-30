@@ -55,13 +55,21 @@ impl SessionTools {
         let arguments = arguments_of(sent)?;
         let Some((id, area)) = area(&arguments.fields) else { return Ok(answer(NOT_VALID.to_owned(), true)) };
         let run = self.vendors.tokens().limits(&binding).ok_or_else(ended)?;
-        if !run.view(&self.vendors.current_turn(&binding.session_id)) {
+        let turn = self.vendors.current_turn(&binding.session_id);
+        if !run.view(&turn) {
             return Ok(answer(TOO_MANY.to_owned(), true));
         }
+        // Before any wait, so that a Stop or a lock from here on ends the answer.
+        let given_up = self.vendors.view_given_up(&binding.session_id, turn);
         let _slot = run.slot().await?;
         // It may have waited for its turn.
         self.tool_caller(ctx)?;
-        let viewed = images::view(&self.transcripts, &binding.session_id, id, area, limits).await;
+        // A decode under way ends by itself and its picture is dropped.
+        let viewed = tokio::select! {
+            biased;
+            why = given_up => return Ok(answer(why.to_owned(), true)),
+            viewed = images::view(&self.transcripts, &binding.session_id, id, area, limits) => viewed,
+        };
         // A call the session no longer waits for gets nothing.
         self.tool_caller(ctx)?;
         Ok(match viewed {

@@ -19,6 +19,8 @@ use super::send_now::Hurry;
 use super::sent::Sent;
 use crate::services::sessiontools::{SessionBinding, TokenGrant};
 
+mod given_up;
+
 /// Commands queued for a session's actor; a caller beyond them waits.
 const COMMANDS: usize = 16;
 /// Stop results queued for the actor.
@@ -255,6 +257,7 @@ impl Live {
             match self.running_in(&gate) {
                 Some(turn) => {
                     gate.interrupted = Some(turn.clone());
+                    self.cut.notify_waiters();
                     (turn, gate.asks.take(), false)
                 }
                 // Not at the vendor yet: the actor does not hand it over, or stops it once it has.
@@ -271,6 +274,7 @@ impl Live {
                 None => {
                     let turn = gate.own.clone().ok_or_else(turn_not_active)?;
                     gate.own_stopped = Some(turn.clone());
+                    self.cut.notify_waiters();
                     (turn, gate.asks.take(), true)
                 }
             }
@@ -361,30 +365,6 @@ impl Live {
 
     pub(super) fn close_requested(&self) -> Option<CloseReason> {
         *self.close.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Ends once `holds` is true, which is asked again at every stop and close.
-    async fn until(&self, holds: impl Fn(&Self) -> bool) {
-        loop {
-            let told = self.cut.notified();
-            tokio::pin!(told);
-            // Listening before it asks, so that nothing is told between the two.
-            told.as_mut().enable();
-            if holds(self) {
-                return;
-            }
-            told.await;
-        }
-    }
-
-    /// Ends once the message being prepared will not be sent: a stop or a close.
-    pub(super) async fn send_given_up(&self) {
-        self.until(|live| live.gate().stop_requested || live.close_requested().is_some()).await;
-    }
-
-    /// Ends once the host is stopping.
-    pub(super) async fn host_stops(&self) {
-        self.until(|live| live.host_stop.load(Ordering::Acquire)).await;
     }
 
     pub(super) fn finished(&self) {

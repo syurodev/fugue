@@ -16,6 +16,7 @@ mod gather;
 mod go_written;
 mod live;
 mod mask;
+mod originals;
 mod plan;
 mod read;
 mod rows;
@@ -48,7 +49,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::events::EventHub;
 use crate::log::HostLogger;
-use crate::services::images::Originals;
+use originals::Originals;
 
 pub(crate) use batch::{Prepared, Unstored};
 pub(crate) use mask::{Masker, Protected};
@@ -84,7 +85,7 @@ pub(crate) struct Transcripts {
     supervisor: Supervisor,
     stop: CancellationToken,
     observer: OnceLock<Weak<dyn Committed>>,
-    /// The images of running turns, until their rows name them.
+    /// The images of running turns, until the turn ends or the vault locks.
     originals: Originals,
     /// Run once after the bytes of an attachment are read and before they are answered: a test locks the vault there.
     #[cfg(test)]

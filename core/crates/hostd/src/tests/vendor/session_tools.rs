@@ -139,7 +139,7 @@ async fn a_start_hands_the_bridge_a_token_that_reaches_no_argv_log_journal_or_fi
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_attached_session_gets_the_memory_tools_and_no_other() {
+async fn an_attached_session_gets_the_memory_tools_the_image_tool_and_no_other() {
     let host = Host::start().await;
     let (session, token) = started(&host, "start-1", PID).await;
     let served = Served::over(&host);
@@ -147,7 +147,7 @@ async fn an_attached_session_gets_the_memory_tools_and_no_other() {
     assert_eq!((attached.session_id, attached.role.as_str()), (session, "assistant"));
     let ctx = served.connection(1, Some(PID));
     let names: Vec<String> = served.tools.list_tools(ctx).unwrap().tools.into_iter().map(|tool| tool.name).collect();
-    assert_eq!(names, ["fugue_memory_get", "fugue_memory_overview", "fugue_memory_search", "fugue_memory_write"]);
+    assert_eq!(names, ["fugue_memory_get", "fugue_memory_overview", "fugue_memory_search", "fugue_memory_write", "fugue_view_image"]);
     for name in ["fugue_db_query", "fugue_task_start", "Bash", ""] {
         let call = pb::CallToolRequest { name: name.to_owned(), ..Default::default() };
         let missing = served.tools.call_tool(ctx, call).await.unwrap_err();

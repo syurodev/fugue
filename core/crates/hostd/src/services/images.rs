@@ -1,24 +1,19 @@
-//! The pixel work of the host on attached images: the id an image goes by, the originals of the
-//! running turns and a region of one for a model. It knows no vendor and no protocol: the session
+//! The pixel work of the host on attached images: the id an image goes by, and a region of one
+//! for a model. It knows no vendor and no protocol: the session
 //! tools call [`view`] today, and a harness of Fugue's own would call the same.
 
-use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, LazyLock};
 
 use fugue_imagework::{Fault, Keep, Picture, Rect};
 use fugue_platform::errcode::{Code, Error};
 use fugue_vendor_contract::ImageLimits;
 use sha2::{Digest, Sha256};
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::services::transcript::Transcripts;
 
 /// One decode at a time in the host: one may take some hundred MB.
 static DECODE: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(1)));
-
-/// The images held for one session: those of a turn and of the messages steered into it.
-const HELD: usize = 20;
-const HELD_BYTES: usize = 50 << 20;
 
 /// The id of an image: a digest of its bytes, so that sending it again names it the same. It says
 /// something about the file: it goes into sealed content and to the model, never into a log.
@@ -28,11 +23,18 @@ pub(crate) fn image_id(data: &[u8]) -> String {
     format!("img-{short}")
 }
 
-/// Runs `work` on a thread of its own once no other decode runs. The place is held until the work
-/// ends, also when the caller stops waiting.
-pub(crate) async fn decoding<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, Error> {
-    let failed = || Error::new(Code::Internal, "the image work failed");
-    let place = Arc::clone(&DECODE).acquire_owned().await.map_err(|_| failed())?;
+/// The one place to decode in. A caller that stops waiting for it takes nothing.
+pub(crate) async fn place() -> Result<OwnedSemaphorePermit, Error> {
+    Arc::clone(&DECODE).acquire_owned().await.map_err(|_| failed())
+}
+
+fn failed() -> Error {
+    Error::new(Code::Internal, "the image work failed")
+}
+
+/// Runs `work` on a thread of its own in `place`, which is held until the work ends, also when the
+/// caller stops waiting.
+async fn run<T: Send + 'static>(place: OwnedSemaphorePermit, work: impl FnOnce() -> T + Send + 'static) -> Result<T, Error> {
     let task = tokio::task::spawn_blocking(move || {
         let _place = place;
         work()
@@ -40,42 +42,10 @@ pub(crate) async fn decoding<T: Send + 'static>(work: impl FnOnce() -> T + Send 
     task.await.map_err(|_| failed())
 }
 
-type Held = VecDeque<(String, Arc<Vec<u8>>)>;
-
-/// The originals of running turns, by session: they answer until the message's row is written.
-#[derive(Default)]
-pub(crate) struct Originals(Mutex<HashMap<String, Held>>);
-
-impl Originals {
-    fn held(&self) -> MutexGuard<'_, HashMap<String, Held>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Holds `images` for `session`; past the bound the oldest go.
-    pub(crate) fn put<'a>(&self, session: &str, images: impl Iterator<Item = (&'a str, &'a Arc<Vec<u8>>)>) {
-        let mut all = self.held();
-        for (id, data) in images {
-            let held = all.entry(session.to_owned()).or_default();
-            held.retain(|(of, _)| of != id);
-            held.push_back((id.to_owned(), Arc::clone(data)));
-            while held.len() > HELD || held.iter().map(|(_, data)| data.len()).sum::<usize>() > HELD_BYTES {
-                held.pop_front();
-            }
-        }
-    }
-
-    pub(crate) fn get(&self, session: &str, id: &str) -> Option<Arc<Vec<u8>>> {
-        self.held().get(session)?.iter().find(|(of, _)| of == id).map(|(_, data)| Arc::clone(data))
-    }
-
-    pub(crate) fn clear(&self, session: &str) {
-        self.held().remove(session);
-    }
-
-    /// Everything goes: the vault locked.
-    pub(crate) fn forget(&self) {
-        self.held().clear();
-    }
+/// Runs `work` once no other decode runs.
+#[cfg(test)]
+pub(crate) async fn decoding<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, Error> {
+    run(place().await?, work).await
 }
 
 /// A region of an image, and the size of the whole original.
@@ -107,6 +77,8 @@ pub(crate) async fn view(
     area: [i64; 4],
     limits: ImageLimits,
 ) -> Result<Viewed, String> {
+    // The place first: a call that waits holds no copy of an original.
+    let place = place().await.map_err(|err| refusal(&err).to_owned())?;
     let (data, epoch) = transcripts.original(session, id).await.map_err(|err| refusal(&err).to_owned())?;
     let data = data.ok_or(NOT_KEPT)?;
     let keep = Keep { long_edge: limits.long_edge, patches: limits.patches };
@@ -126,7 +98,9 @@ pub(crate) async fn view(
             Err(_) => Err(UNREADABLE.to_owned()),
         }
     };
-    let viewed = decoding(work).await.map_err(|err| refusal(&err).to_owned())??;
+    let viewed = run(place, work).await.map_err(|err| refusal(&err).to_owned())??;
+    #[cfg(test)]
+    transcripts.answering();
     // Looked at again before the pixels go out.
     match transcripts.unchanged(&epoch) {
         true => Ok(viewed),
@@ -155,28 +129,10 @@ mod tests {
         // The caller stops waiting; the work goes on and keeps its place.
         first.abort();
         assert!(first.await.is_err());
-        let mut second = tokio::spawn(decoding(|| RUNNING.load(Ordering::SeqCst)));
-        for _ in 0..1000 {
-            tokio::task::yield_now().await;
-        }
-        assert!(!second.is_finished(), "a second decode ran beside the first");
+        assert_eq!(DECODE.available_permits(), 0, "the place was given back under the running work");
+        let second = tokio::spawn(decoding(|| RUNNING.load(Ordering::SeqCst)));
         release.send(()).unwrap();
-        assert_eq!((&mut second).await.unwrap().unwrap(), 0);
-    }
-
-    #[test]
-    fn what_is_held_is_bounded_and_goes_with_the_turn() {
-        let held = Originals::default();
-        let ids: Vec<String> = (0..HELD + 1).map(|at| format!("img-{at}")).collect();
-        let data = Arc::new(vec![0_u8; 8]);
-        held.put("s", ids.iter().map(|id| (id.as_str(), &data)));
-        assert!(held.get("s", "img-0").is_none() && held.get("s", "img-1").is_some());
-        let large = Arc::new(vec![0_u8; HELD_BYTES]);
-        held.put("s", [("img-large", &large)].into_iter());
-        assert!(held.get("s", "img-1").is_none() && held.get("s", "img-large").is_some());
-        assert!(held.get("other", "img-large").is_none());
-        held.clear("s");
-        assert!(held.get("s", "img-large").is_none());
+        assert_eq!(second.await.unwrap().unwrap(), 0);
     }
 
     #[test]

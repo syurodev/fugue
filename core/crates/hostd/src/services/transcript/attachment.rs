@@ -9,8 +9,8 @@ use fugue_transcript::Content;
 use fugue_vault::Snapshot;
 use fugue_vendor_contract::{MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES};
 
+use super::originals::Originals;
 use super::{no_item, session_error, Transcripts};
-use crate::services::images::Originals;
 
 /// The most messages looked through for an image, newest first.
 const MAX_MESSAGES: usize = 1000;
@@ -30,6 +30,14 @@ impl Transcripts {
     #[cfg(test)]
     pub(in crate::services) fn before_attachment_answer(&self, run: impl FnOnce() + Send + 'static) {
         *self.before_answer.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(run));
+    }
+
+    /// Runs what a test set to happen between a read and its answer.
+    #[cfg(test)]
+    pub(in crate::services) fn answering(&self) {
+        if let Some(run) = self.before_answer.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
+            run();
+        }
     }
 
     pub(in crate::services) fn originals(&self) -> &Originals {
@@ -116,9 +124,7 @@ impl Transcripts {
         let data = self.pieces(session, &file.pieces, file.size).await?;
         let info = fugue_imagehdr::inspect(&data).map_err(|_| missing())?;
         #[cfg(test)]
-        if let Some(run) = self.before_answer.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
-            run();
-        }
+        self.answering();
         // Looked at again before the bytes go out.
         if !self.still(&epoch) {
             return Err(locked());
