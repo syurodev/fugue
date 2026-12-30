@@ -128,6 +128,21 @@ fn a_card_takes_its_full_room_at_once_whether_it_was_pending_or_arrives(cx: &mut
 }
 
 #[gpui::test]
+fn the_cards_take_the_cap_of_a_resized_pane_with_no_other_draw(cx: &mut TestAppContext) {
+    let (_, cx) = open(cx, &[1, 2, 3], false);
+    let resize = |height: f32, cx: &mut VisualTestContext| cx.simulate_resize(gpui::size(screen_px(900.0), screen_px(height)));
+    resize(1080.0, cx);
+    draw(cx);
+    pass(400, cx);
+    resize(420.0, cx);
+    // Not `draw`: its refresh would show the new cap whether or not the view asks for the frame.
+    cx.run_until_parked();
+    let at_rest = bounds(FIRST, cx);
+    draw(cx);
+    assert_eq!(at_rest, bounds(FIRST, cx), "the cards stayed where the old pane's cap had put them");
+}
+
+#[gpui::test]
 fn an_answered_card_folds_away_in_its_time(cx: &mut TestAppContext) {
     let (shown, cx) = open(cx, &[1], false);
     let full = height(FIRST, cx);

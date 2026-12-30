@@ -853,6 +853,8 @@ cargo; `task arch`):
    `open_dialog`, `ContextMenu` and `closable_tabs` of `ui-kit`. `ui-kit` and `fugue-app` are exempt.
 10. `fugue-modules/*` and `fugue-app` never call gpui's file dialogs, reveal, open or clipboard: the `ui-kit` helpers hold
     the path checks and ask for the host's approval before a file opens (`desktop_gpui_os_test.go`).
+11. No closure given to `canvas` calls `notify` while the window is drawn: GPUI asks for no frame for it. It defers
+    the call, or makes it from an event handler (`desktop_gpui_canvas_test.go`).
 
 If the view layer needs a type from the hostlink, `fugue-store` re-exports it (`LinkState`); modules never see
 the hostlink. Where each old file went:
