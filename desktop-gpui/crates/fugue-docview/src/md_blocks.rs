@@ -14,15 +14,17 @@
 use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, ElementId, SharedString, Window};
+use gpui::{div, AnyElement, App, ElementId, Entity, SharedString, Window};
+use gpui_component::text::{TextView, TextViewState};
 
-use crate::alerts::{self, Block};
 use crate::code_copy::{self, CodeCopy};
 use crate::diagram_view;
-use crate::fences::{closed, content, split, Part};
-use crate::images::{self, ImageContext, ImageOrProse};
+use crate::fences::closed;
+use crate::images::{self, ImageContext};
 use crate::links;
 use crate::md_alert;
+use crate::parts::{self, View};
+use crate::pieces::Piece;
 use fugue_store::TranscriptRowSpec;
 use ui_kit::h_scroll;
 use ui_kit::px;
@@ -30,61 +32,11 @@ use ui_kit::px;
 /// Gap between a block and the prose next to it, the same as between paragraphs.
 const PART_GAP: f32 = 12.0;
 
-/// One part of a text, ready to draw.
-#[derive(Clone)]
-enum View {
-    Prose(SharedString),
-    /// A fenced block as written, with its language and its code for the header's caption and copy button.
-    Code {
-        source: SharedString,
-        language: Option<SharedString>,
-        code: SharedString,
-    },
-    Alert {
-        kind: alerts::Kind,
-        title: SharedString,
-        body: SharedString,
-    },
-    Image {
-        alt: SharedString,
-        src: SharedString,
-    },
-}
-
-/// The parts of one text; `None` when the text is plain prose, with no fence, alert or display math.
+/// The parts of one text; `None` when it is drawn whole.
 #[derive(Default)]
 struct Split {
     source: Option<SharedString>,
     parts: Option<Vec<View>>,
-}
-
-fn code(source: &str) -> View {
-    let (language, code) = content(source);
-    View::Code { source: source.to_owned().into(), language: language.map(|l| l.to_owned().into()), code: code.into() }
-}
-
-fn views(source: &str) -> Vec<View> {
-    let owned = |text: &str| SharedString::from(text.to_owned());
-    let mut out = Vec::new();
-    for part in split(source) {
-        match part {
-            Part::Code(text) => out.push(code(text)),
-            Part::Prose(text) => out.extend(alerts::split(text).into_iter().flat_map(|block| {
-                match block {
-                    Block::Prose(text) => images::split_images(&text)
-                        .into_iter()
-                        .map(|piece| match piece {
-                            ImageOrProse::Prose(p) => View::Prose(owned(p)),
-                            ImageOrProse::Image { alt, src } => View::Image { alt: owned(alt), src: owned(src) },
-                        })
-                        .collect::<Vec<_>>(),
-                    Block::Math(text) => vec![code(&text)],
-                    Block::Alert { kind, title, body } => vec![View::Alert { kind, title: owned(&title), body: owned(&body) }],
-                }
-            })),
-        }
-    }
-    out
 }
 
 impl Split {
@@ -92,10 +44,28 @@ impl Split {
         if self.source.as_ref() == Some(source) {
             return;
         }
-        let parts = views(source);
-        self.parts = (!matches!(parts.as_slice(), [View::Prose(_)])).then_some(parts);
+        self.parts = parts::of(source);
         self.source = Some(source.clone());
     }
+}
+
+/// The state of one part's view, our own at every length: the Kit parses a long text behind the screen, and a column
+/// must not take its height for the height of the text. Each part has its own, told apart by its place.
+fn part_state(id: ElementId, part: usize, source: &str, window: &mut Window, cx: &mut App) -> Entity<TextViewState> {
+    let key = ElementId::NamedChild(Arc::new(id), format!("text:{part}").into());
+    let held = source.to_owned();
+    let state = window.use_keyed_state(key, cx, move |_, cx| TextViewState::markdown(&held, cx));
+    state.update(cx, |state, cx| state.set_text(source, cx));
+    state
+}
+
+/// The one way a text of `MdBlocks` reaches a view.
+fn text_view(id: ElementId, part: usize, source: SharedString, window: &mut Window, cx: &mut App) -> TextView {
+    let state = part_state(id, part, &source, window, cx);
+    if state.read(cx).is_parsing() {
+        ui_kit::mark_unread(cx);
+    }
+    TextView::new(&state)
 }
 
 #[derive(IntoElement)]
@@ -105,13 +75,23 @@ pub struct MdBlocks {
     spec: Option<Arc<TranscriptRowSpec>>,
     images: Option<ImageContext>,
     copy: CodeCopy,
+    follow: Option<links::Follow>,
+    /// The parts of a piece of a document, made where it was read.
+    ready: Option<Arc<[View]>>,
 }
 
 pub fn markdown(id: impl Into<ElementId>, source: SharedString, spec: Option<Arc<TranscriptRowSpec>>, copy: CodeCopy) -> MdBlocks {
-    MdBlocks { id: id.into(), source, spec, images: None, copy }
+    MdBlocks { id: id.into(), source, spec, images: None, copy, follow: None, ready: None }
 }
 
 impl MdBlocks {
+    /// Draws `piece` of a document, whose text this view was made with: its parts as they were read and asked about.
+    /// Every link is clickable and hands its destination to `follow`: a file's links are judged one at a time.
+    pub fn following(mut self, piece: &Piece, follow: links::Follow) -> Self {
+        (self.ready, self.follow) = (Some(piece.drawn.clone()), Some(follow));
+        self
+    }
+
     /// Attaches live transcript image state so annotated local images auto-load and remote allowed
     /// images render as click-to-load placeholders (FUG-554).
     pub fn with_images(mut self, images: ImageContext) -> Self {
@@ -129,10 +109,21 @@ impl RenderOnce for MdBlocks {
                 window.defer(cx, move |_, cx| load(paths, cx));
             }
         }
-        let state = window.use_keyed_state((self.id.clone(), "split"), cx, |_, _| Split::default());
-        state.update(cx, |split, _| split.refresh(&self.source));
-        let Some(parts) = state.read(cx).parts.clone() else {
-            return links::markdown(self.id, self.source, self.spec, self.copy, 0).into_any_element();
+        let mut source = self.source;
+        let parts = match self.ready.as_deref() {
+            Some([View::Prose(whole)]) => {
+                source = whole.clone();
+                None
+            }
+            Some(parts) => Some(parts.to_vec()),
+            None => {
+                let state = window.use_keyed_state((self.id.clone(), "split"), cx, |_, _| Split::default());
+                state.update(cx, |split, _| split.refresh(&source));
+                state.read(cx).parts.clone()
+            }
+        };
+        let Some(parts) = parts else {
+            return links::markdown(text_view(self.id, 0, source, window, cx), self.spec, self.copy, 0, self.follow).into_any_element();
         };
         let views = parts.into_iter().enumerate().map(|(ix, part)| {
             let id = self.id.clone();
@@ -141,9 +132,15 @@ impl RenderOnce for MdBlocks {
                     if language.as_deref() == Some("mermaid") && closed(&source) && diagram_view::drawn(cx) =>
                 {
                     let header = code_copy::header(&self.copy, format!("{ix}:0"), language, code.clone(), cx);
-                    let shown = links::markdown(id.clone(), source, self.spec.clone(), self.copy.clone(), ix)
-                        .style(code_copy::headed_block_style())
-                        .code_block_actions(|_, _, _| div());
+                    let shown = links::markdown(
+                        text_view(id.clone(), ix, source, window, cx),
+                        self.spec.clone(),
+                        self.copy.clone(),
+                        ix,
+                        self.follow.clone(),
+                    )
+                    .style(code_copy::headed_block_style())
+                    .code_block_actions(|_, _, _| div());
                     let shown = h_scroll(id.clone(), div().w_full().whitespace_nowrap().child(shown)).into_any_element();
                     let block = SharedString::from(format!("diagram:{}:{ix}", self.copy.owner));
                     diagram_view::block(block, code, header, shown, self.copy.hold.clone(), window, cx)
@@ -151,9 +148,15 @@ impl RenderOnce for MdBlocks {
                 View::Code { source, language, code } => {
                     // The block's own header would scroll away with a long line, so it is drawn over the scroll area.
                     let header = code_copy::header(&self.copy, format!("{ix}:0"), language, code, cx);
-                    let view = links::markdown(id.clone(), source, self.spec.clone(), self.copy.clone(), ix)
-                        .style(code_copy::bare_block_style())
-                        .code_block_actions(|_, _, _| div());
+                    let view = links::markdown(
+                        text_view(id.clone(), ix, source, window, cx),
+                        self.spec.clone(),
+                        self.copy.clone(),
+                        ix,
+                        self.follow.clone(),
+                    )
+                    .style(code_copy::bare_block_style())
+                    .code_block_actions(|_, _, _| div());
                     let scroll = h_scroll(id, div().w_full().whitespace_nowrap().child(view));
                     code_copy::card(cx)
                         .child(scroll)
@@ -161,10 +164,15 @@ impl RenderOnce for MdBlocks {
                         .child(div().absolute().top_2().left_2().right_2().flex().justify_end().child(header))
                         .into_any_element()
                 }
-                View::Prose(text) => links::markdown(id, text, self.spec.clone(), self.copy.clone(), ix).into_any_element(),
+                View::Prose(text) => {
+                    links::markdown(text_view(id, ix, text, window, cx), self.spec.clone(), self.copy.clone(), ix, self.follow.clone())
+                        .into_any_element()
+                }
                 View::Alert { kind, title, body } => {
-                    let body = (!body.trim().is_empty())
-                        .then(|| links::markdown(id, body, self.spec.clone(), self.copy.clone(), ix).into_any_element());
+                    let body = (!body.trim().is_empty()).then(|| {
+                        links::markdown(text_view(id, ix, body, window, cx), self.spec.clone(), self.copy.clone(), ix, self.follow.clone())
+                            .into_any_element()
+                    });
                     md_alert::callout(kind, title, body, cx)
                 }
                 View::Image { alt, src } => {
@@ -182,3 +190,7 @@ impl RenderOnce for MdBlocks {
         div().w_full().min_w_0().flex().flex_col().gap(px(PART_GAP)).children(views).into_any_element()
     }
 }
+
+#[cfg(test)]
+#[path = "part_tests.rs"]
+mod tests;

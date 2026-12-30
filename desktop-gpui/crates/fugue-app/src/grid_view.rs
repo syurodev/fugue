@@ -5,7 +5,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use fugue_store::{Slot, SlotId};
+use fugue_store::{Slot, SlotId, SlotKind};
 use gpui::prelude::*;
 use gpui::{
     canvas, div, AnyElement, Bounds, Context, Decorations, DragMoveEvent, Edges, ElementId, Empty, Hsla, IntoElement, MouseDownEvent,
@@ -165,6 +165,7 @@ impl AppFrame {
             .on_drop(cx.listener(move |this, drag: &SlotDrag, window, cx| this.drop_on(drag.id, id, window, cx)))
             .child(island)
             .children(highlight);
+        let wrapped = if slot.kind == SlotKind::Code { self.code_keys(wrapped, cx) } else { wrapped };
         wrapped.into_any_element()
     }
 

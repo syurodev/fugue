@@ -21,8 +21,9 @@ pub(crate) const DRAFT_TITLE: &str = "What should the agent do?";
 
 /// The kinds an Empty slot offers, in the order of the rail; those with no view are left out. A Memory slot
 /// needs an owner, so it is opened from where the owner is.
-const OFFERS: [(SlotKind, &str); 10] = [
+const OFFERS: [(SlotKind, &str); 11] = [
     (SlotKind::Session, "Session"),
+    (SlotKind::Code, "Code"),
     (SlotKind::Workitems, "Tasks"),
     (SlotKind::Inbox, "Inbox"),
     (SlotKind::Tasks, "Teams"),
@@ -42,6 +43,7 @@ impl AppFrame {
             title: title.to_string().into(),
             subtitle: SharedString::default(),
             extra: None,
+            tabs: None,
             drag: None,
             narrow: false,
             swap: None,
@@ -63,7 +65,10 @@ impl AppFrame {
                 SlotHeader { subtitle: subtitle.into(), ..plain(&title) }
             }
             SlotKind::Empty => plain("Empty slot"),
-            SlotKind::Code => plain("Code"),
+            SlotKind::Code => {
+                let tabs = fugue_module_code::CodeSlot::header(&self.code, cx);
+                SlotHeader { tabs, ..plain("Code") }
+            }
             SlotKind::Tasks => plain("Teams"),
             SlotKind::Workitems => plain("Tasks"),
             SlotKind::Memory => plain("Memory"),
@@ -124,6 +129,7 @@ impl AppFrame {
             SlotKind::Vault => div().flex_1().min_h_0().child(self.vault_slot.clone()).into_any_element(),
             SlotKind::Inbox => div().flex_1().min_h_0().child(self.inbox.clone()).into_any_element(),
             SlotKind::Subagents => self.subagents_body(),
+            SlotKind::Code => div().flex_1().min_h_0().child(self.code.clone()).into_any_element(),
             SlotKind::Session => self.session_body(slot.id, window, cx),
             _ => self.unavailable_body(slot, cx),
         }

@@ -2535,6 +2535,9 @@ type ReadLocalFileResponse struct {
 	// root_name is the workspace root that holds resolved_path, for SetOpenFiles with root_relative_path;
 	// empty outside every root.
 	RootName string `protobuf:"bytes,12,opt,name=root_name,json=rootName,proto3" json:"root_name,omitempty"`
+	// several_roots is true when the workspace has more than one root, so that a path shown relative to its root
+	// needs the root's name.
+	SeveralRoots bool `protobuf:"varint,13,opt,name=several_roots,json=severalRoots,proto3" json:"several_roots,omitempty"`
 	// marks is set on a "text" answer to a request for the marks of the whole file. It belongs to the
 	// content and stamp of this answer.
 	Marks         *LineMarks `protobuf:"bytes,14,opt,name=marks,proto3" json:"marks,omitempty"`
@@ -2654,6 +2657,13 @@ func (x *ReadLocalFileResponse) GetRootName() string {
 		return x.RootName
 	}
 	return ""
+}
+
+func (x *ReadLocalFileResponse) GetSeveralRoots() bool {
+	if x != nil {
+		return x.SeveralRoots
+	}
+	return false
 }
 
 func (x *ReadLocalFileResponse) GetMarks() *LineMarks {
@@ -3895,7 +3905,7 @@ const file_fugue_workspace_v1_workspace_proto_rawDesc = "" +
 	"\x05marks\x18\b \x01(\bR\x05marks\x12(\n" +
 	"\x10marks_session_id\x18\t \x01(\tR\x0emarksSessionId\x12-\n" +
 	"\x13marks_full_old_line\x18\n" +
-	" \x01(\x03R\x10marksFullOldLine\"\xd2\x03\n" +
+	" \x01(\x03R\x10marksFullOldLine\"\xf7\x03\n" +
 	"\x15ReadLocalFileResponse\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x18\n" +
 	"\acontent\x18\x02 \x01(\tR\acontent\x12\x1f\n" +
@@ -3912,7 +3922,8 @@ const file_fugue_workspace_v1_workspace_proto_rawDesc = "" +
 	" \x01(\tR\n" +
 	"openAction\x125\n" +
 	"\x04link\x18\v \x01(\v2!.fugue.workspace.v1.LocalFileLinkR\x04link\x12\x1b\n" +
-	"\troot_name\x18\f \x01(\tR\brootName\x123\n" +
+	"\troot_name\x18\f \x01(\tR\brootName\x12#\n" +
+	"\rseveral_roots\x18\r \x01(\bR\fseveralRoots\x123\n" +
 	"\x05marks\x18\x0e \x01(\v2\x1d.fugue.workspace.v1.LineMarksR\x05marks\"\xfe\x01\n" +
 	"\tLineMarks\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12\x1d\n" +

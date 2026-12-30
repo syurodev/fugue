@@ -12,6 +12,8 @@ mod clipboard;
 mod closable_tabs;
 mod code_bounds;
 mod code_colors;
+mod code_jump;
+mod code_view;
 mod composer;
 mod context_menu;
 mod controls;
@@ -27,6 +29,9 @@ mod h_scroll;
 mod languages;
 mod lightbox;
 mod list_model;
+mod live_menu;
+mod measure;
+mod measured_column;
 mod menu_model;
 mod module_switch;
 mod morph;
@@ -43,6 +48,7 @@ mod section;
 mod state_change;
 mod step_slider;
 mod system_open;
+mod tab_bar;
 mod tab_face;
 mod tab_model;
 mod tabs;
@@ -64,6 +70,7 @@ pub use brand::brand_mark;
 pub use clipboard::{clipboard_text, copy_text};
 pub use closable_tabs::{closable_tabs, ClosableTabs, TabEvent};
 pub use code_bounds::parsable;
+pub use code_view::CodeText;
 pub use composer::{
     composer_button, composer_primary, quiet_chip, quiet_chip_hover, COMPOSER_BELOW_GAP, COMPOSER_BELOW_H, COMPOSER_BUTTON,
     COMPOSER_CHIP_H, COMPOSER_DOCK_PAD, COMPOSER_PAD, RADIUS_COMPOSER,
@@ -84,10 +91,12 @@ pub use h_scroll::{h_scroll, HScroll};
 pub use languages::{grammar_of_file, grammar_of_tag};
 pub use lightbox::{open_lightbox, Lightbox};
 pub use list_model::{ListEvent, ListKey, ListModel, ListRow, Rows, Splice};
+pub use measure::{small_text_width, watch_width};
+pub use measured_column::{mark_unread, measured_column, ColumnState, Item as ColumnItem, MeasuredColumn, MEASURE_BUDGET};
 pub use menu_model::{MenuEntry, MenuItem};
 pub use module_switch::{sliding_wash, Leaves, SlidingWash, Swap, SwapAt};
 pub use morph::{ease_in_out, morph_bounds, ramp, Flight, Morph};
-pub use motion::{activity_dots, after_layout, change_height, fade_in, settle_fill, ACTIVITY_W, HEIGHT_TIME};
+pub use motion::{activity_dots, after_layout, change_height, fade_in, flash, settle_fill, ACTIVITY_W, HEIGHT_TIME};
 pub use overlays::{bar_overlays, dismiss_overlays};
 pub use panel::{
     filter_input, panel_row, panel_shadow, panel_tabs, ring_room, split_bar, text_action, PanelTab, PANEL_GAP, PANEL_INSET, PANEL_LABEL_H,
@@ -106,6 +115,7 @@ pub use section::{EmptyState, SectionCard, SettingRow};
 pub use state_change::{chevron_slot, presence, state_dot, unfold, Chevron, Press};
 pub use step_slider::{step_slider, Steps, STEP_SLIDER_H};
 pub use system_open::{open_approved, reveal, HostApproval, LocalPath};
+pub use tab_bar::MenuBuilder;
 pub use tab_model::{ClosableTab, TabHistory};
 pub use tabs::{SegmentedTabs, TabItem, ToolbarTabs, TOOLBAR_TAB_MIN_H};
 pub use text_lines::wrapped_lines;

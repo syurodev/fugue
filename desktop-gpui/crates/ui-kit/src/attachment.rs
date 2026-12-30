@@ -57,6 +57,8 @@ pub fn middle(name: &str, max: usize) -> String {
     let extension = name.rfind('.').map_or(0, |at| name[at..].chars().count());
     // At least three characters before the extension, never more than the room less a start.
     let tail = (extension + 3).max(max / 3).min(max.saturating_sub(3));
+    // In a very short cut the extension still stands.
+    let tail = tail.max(extension.min(max.saturating_sub(2)));
     let head = max.saturating_sub(tail + 1);
     let start: String = name.chars().take(head).collect();
     let end: String = name.chars().skip(count - tail).collect();

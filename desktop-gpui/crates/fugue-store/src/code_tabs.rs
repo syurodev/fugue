@@ -40,6 +40,16 @@ pub(crate) fn is_name(root: &str, path: &str) -> bool {
     !path.is_empty() && is_text(path, MAX_PATH_BYTES) && is_text(root, MAX_ROOT_NAME_BYTES)
 }
 
+/// A count of this run only: two states that differ by nothing else hold the same files.
+#[derive(Clone, Copy, Default, Eq)]
+struct Jumps(u64);
+
+impl PartialEq for Jumps {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
 /// One open file. Its identity in a workspace is the root and the path; never its content.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct CodeTab {
@@ -101,6 +111,8 @@ pub struct CodeState {
     shelves: BTreeMap<String, Shelf>,
     shown: Option<String>,
     tick: u64,
+    /// How many opens have named a line: the view goes there on each new one. Not saved.
+    jumps: Jumps,
     /// The other names a click has used for an open file, by workspace, root and path: learned from reads, not saved.
     aliases: BTreeMap<(String, String, String), (String, String)>,
     /// The tab the last open pushed out, until the file it opened has a name.
@@ -121,6 +133,15 @@ impl CodeState {
     /// The workspace the slot shows.
     pub fn shown(&self) -> Option<&str> {
         self.shown.as_deref()
+    }
+
+    pub fn jumps(&self) -> u64 {
+        self.jumps.0
+    }
+
+    /// Every open file of every workspace, with its workspace.
+    pub fn every_tab(&self) -> impl Iterator<Item = (&str, &CodeTab)> {
+        self.shelves.iter().flat_map(|(workspace, shelf)| shelf.tabs.iter().map(move |(tab, _)| (workspace.as_str(), tab)))
     }
 
     pub fn tabs(&self) -> impl ExactSizeIterator<Item = &CodeTab> {
@@ -169,6 +190,7 @@ impl CodeState {
             return false;
         }
         self.show(workspace);
+        self.jumps.0 += u64::from(tab.line.is_some());
         let tick = self.next_tick();
         let shelf = self.shelves.entry(workspace.to_owned()).or_default();
         if let Some(index) = shelf.tabs.iter().position(|(held, _)| held.is_file(&tab.root, &tab.path)) {

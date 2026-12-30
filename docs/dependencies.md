@@ -109,6 +109,14 @@ Add a row in the same PR that adds a package; this needs the `gate-change-approv
 | --- | --- | --- | --- |
 | `github.com/golangci/golangci-lint/v2` | GPL-3.0 (run as a program, never linked) | `GOLANGCI_LINT_VERSION` in `Taskfile.yml` | Its module graph is large and moves with the Go release; it runs as a program through `go run <module>@<version>`. Running a GPL tool does not make this repository GPL. ADR 0001 names this pin; the license is outside the allowed list, so it needs the user's explicit approval in review of this file. |
 
+## Desktop GPUI (`desktop-gpui/Cargo.toml`)
+
+Only the crates added for a ticket that names them here; the rest of that workspace is not listed yet. Changing this table requires the `gate-change-approved` label.
+
+| Crate | Version | License | Reason | Approver | Enters |
+| --- | --- | --- | --- | --- | --- |
+| `markdown` | `=1.0.0` | MIT | The parser the Kit's Markdown view builds: `crates/fugue-docview` asks it how deep a document nests and where its top-level blocks are; already locked by `gpui-component` | owner, 2026-12-30 | FUG-496 |
+
 ## GPUI client grammars (`desktop-gpui/Cargo.toml`, FUG-705)
 
 The tree-sitter grammars behind the colours of code, taken as features of `gpui-component`, which asks for a compatible version of each (`desktop-gpui/Cargo.lock` holds the other eight at theirs), but for bash and YAML, whose releases there stop the process on some texts: those two are direct dependencies pinned with `=`, registered in `ui-kit/src/grammars.rs`. All compile C through `cc` and run in the client's process, so a block is bounded in size and time (`ui-kit/src/code_colors.rs`). The four older features (go, python, rust, typescript) and `tree-sitter-json` are MIT too.

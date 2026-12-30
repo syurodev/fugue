@@ -47,7 +47,8 @@ pub fn split_images(source: &str) -> Vec<ImageOrProse<'_>> {
             }
             continue;
         }
-        if bytes[i] == b'!' && bytes.get(i + 1) == Some(&b'[') {
+        // A picture that is the words of a link stays in its link: cut out, it would leave the link's brackets bare.
+        if bytes[i] == b'!' && bytes.get(i + 1) == Some(&b'[') && !source[..i].ends_with('[') {
             if let Some((alt, src, end)) = parse_image(&source[i..]) {
                 let before = &source[start..i];
                 if !before.trim().is_empty() {
@@ -296,5 +297,16 @@ mod tests {
         assert!(find_annotation(&spec, "https://example.com/a.png").is_some());
         assert!(find_annotation(&spec, "https://example.com/b.png").is_none());
         assert!(find_annotation(&spec, "https://EXAMPLE.com/a.png").is_none());
+    }
+}
+
+#[cfg(test)]
+mod badge_tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_inside_a_link_is_left_to_the_link() {
+        let badge = "[![CI](https://a.test/b.png)](https://a.test)";
+        assert_eq!(split_images(badge), [ImageOrProse::Prose(badge)]);
     }
 }
