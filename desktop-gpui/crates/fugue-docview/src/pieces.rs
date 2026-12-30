@@ -13,7 +13,6 @@ use markdown::mdast::Node;
 use crate::anchors;
 use crate::answer::{self, Answered};
 use crate::depth;
-use crate::md_blocks;
 
 /// A new piece starts at the next block once one has this many bytes, and at every heading.
 const PIECE: usize = 1024;
@@ -95,17 +94,12 @@ pub fn read_pieces(source: Arc<str>) -> Answered<Option<Vec<Piece>>> {
     answered
 }
 
-/// Whether each text the view is handed for a piece is as shallow as the document: cut out and read on its own it
-/// need not read as it did in place.
-fn shallow_alone(piece: &Piece) -> bool {
-    let parts = md_blocks::parts_given(&piece.text, &piece.definitions);
-    parts.iter().all(|part| depth::tree(part).map(depth::dismantle).is_some())
-}
-
 fn cut(source: &str) -> Option<Vec<Piece>> {
     let root = depth::tree(source)?;
     // The bytes and lines of each piece, and what its blocks define and use.
     let mut cut: Vec<(usize, usize, u32, u32, Links)> = Vec::new();
+    // The bytes at which a piece of too crowded HTML starts: alone, so that only it is shown as written.
+    let mut plain: HashSet<usize> = HashSet::new();
     // Each definition with its bytes and what it refers to in turn.
     let mut definitions: HashMap<String, (usize, usize, Vec<String>)> = HashMap::new();
     for block in root.children().into_iter().flatten() {
@@ -117,9 +111,16 @@ fn cut(source: &str) -> Option<Vec<Piece>> {
         for (name, start, end, uses) in &found.defines {
             definitions.entry(name.clone()).or_insert((*start, *end, uses.clone()));
         }
+        let crowded = depth::crowded_text(source.get(from..to).unwrap_or_default());
+        if crowded {
+            plain.insert(from);
+        }
         // A definition draws nothing, so it never starts a piece.
         let starts = cut.last().is_none_or(|(begun, end, ..)| {
-            matches!(block, Node::Heading(_)) || end - begun >= PIECE && !matches!(block, Node::Definition(_))
+            crowded
+                || plain.contains(begun)
+                || matches!(block, Node::Heading(_))
+                || end - begun >= PIECE && !matches!(block, Node::Definition(_))
         });
         match cut.last_mut() {
             Some((_, end, _, ends, held)) if !starts => {
@@ -151,8 +152,7 @@ fn cut(source: &str) -> Option<Vec<Piece>> {
         let within = named.iter().filter(|(_, at)| (line..end).contains(at)).cloned().collect();
         Piece { text: text.to_owned().into(), definitions: extra.into(), anchors: within, line, lines: end.saturating_sub(line).max(1) }
     });
-    let pieces: Vec<Piece> = pieces.collect();
-    pieces.iter().all(shallow_alone).then_some(pieces)
+    Some(pieces.collect())
 }
 
 #[cfg(test)]

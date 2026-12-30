@@ -78,8 +78,7 @@ fn a_piece_is_given_what_it_refers_to_and_nothing_else() {
 fn a_document_nested_without_end_has_no_pieces() {
     // Deeper a column at a time, after a quote mark each.
     let quoted: String = (0..300).map(|n| format!("> {}- x\n", "  ".repeat(n))).collect();
-    let tagged = format!("<div>\n{}", "<span><div></span>\n".repeat(300));
-    for source in [quoted, tagged, ">".repeat(3000), format!("{}x", "- ".repeat(1000)), format!("$$\n{} x\n$$\n", ">".repeat(3000))] {
+    for source in [quoted, ">".repeat(3000), format!("{}x", "- ".repeat(1000)), format!("$$\n{} x\n$$\n", ">".repeat(3000))] {
         assert_eq!(pieces(&source), None, "{}", source.get(..40).unwrap_or(&source));
     }
     // What a person writes is read: placeholders in a table, a large block of data.
@@ -104,4 +103,21 @@ fn a_link_definition_reaches_a_part_that_wraps_its_name() {
     let cut = cut_of(source);
     let parts = md_blocks::parts_given(&cut[0].text, &cut[0].definitions);
     assert!(parts[0].contains("[a long name]: https://a.test"), "{parts:?}");
+}
+
+#[test]
+fn only_the_html_too_crowded_to_draw_is_shown_as_written() {
+    let tagged = format!("<div>\n{}", "<span><div></span>\n".repeat(300));
+    let source = format!("# Title\n\n{tagged}\nAfter ``` it.\n");
+    let cut: Vec<String> = cut_of(&source).iter().map(|piece| piece.text.to_string()).collect();
+    let refused: Vec<&String> = cut.iter().filter(|piece| !crate::depth::drawable(piece)).collect();
+    assert!(refused.len() == 1 && refused[0].starts_with("<div>"), "{}", refused.len());
+    let written = crate::depth::written("```\n<div>");
+    assert!(written.contains("shown as written") && written.ends_with("\n````\n```\n<div>\n````"), "{written}");
+    assert!(crate::depth::drawable(&written));
+    assert!(cut.iter().any(|piece| piece.starts_with("# Title")) && cut.iter().any(|piece| piece.starts_with("After")));
+    // A table of contributors is read: what holds nothing is not counted.
+    let row = "<td><a href=\"#\"><img src=\"a.png\"><br><sub><b>Name</b></sub></a><br><a href=\"#\">x</a></td>\n";
+    let contributors = format!("<table>\n<tbody>\n<tr>\n{}</tr>\n</tbody>\n</table>\n", row.repeat(5));
+    assert!(cut_of(&contributors).iter().all(|piece| crate::depth::drawable(&piece.text)));
 }

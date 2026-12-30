@@ -75,7 +75,10 @@ pub(crate) fn attachments(item_id: &str, files: &[TranscriptMessageAttachment], 
     };
     let files: Vec<_> = files.iter().map(|file| (file.clone(), state(file))).collect();
     let shape = image_shape(&files.iter().map(|(file, _)| file.clone()).collect::<Vec<_>>());
-    Some(Attachments { item_id: SharedString::from(item_id), files, shape, list: ctx.list(), open: ctx.open_file.clone() }.into_any_element())
+    Some(
+        Attachments { item_id: SharedString::from(item_id), files, shape, list: ctx.list(), open: ctx.open_file.clone() }
+            .into_any_element(),
+    )
 }
 
 impl RenderOnce for Attachments {
