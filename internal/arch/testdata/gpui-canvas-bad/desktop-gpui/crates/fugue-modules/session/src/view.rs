@@ -57,3 +57,9 @@ fn deferred_by_name() {
         |_, _, _, _| {},
     );
 }
+
+fn both_named() {
+    let layout = |_, _, _| {};
+    let paint = move |_, _, _, cx| cx.notify(ID);
+    canvas(layout, paint);
+}

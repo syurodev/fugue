@@ -155,7 +155,7 @@ func gpuiCanvasViolations(r repo) ([]string, error) {
 
 // gpuiCanvasFixtureLines are the lines of the gpui-canvas-bad fixture that are flagged.
 func gpuiCanvasFixtureLines() []int {
-	return []int{6, 10, 18, 44}
+	return []int{6, 10, 18, 44, 63}
 }
 
 func gpuiCanvasWant(file string) []string {
