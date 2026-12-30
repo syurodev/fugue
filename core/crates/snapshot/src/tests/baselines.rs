@@ -151,3 +151,53 @@ async fn a_repository_the_turn_did_not_record_keeps_no_older_baseline() {
     assert_eq!(turns.baseline("b", &x).status, BaselineStatus::None);
     assert!(turns.baseline_holders(&x).is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_directory_that_failed_at_the_start_keeps_no_older_baseline_of_another_session() {
+    // The second turn's directory is gone, or holds more files than a snapshot takes: once as
+    // its only directory, once as one of two.
+    for (alone, too_big) in [(true, false), (false, false), (true, true), (false, true)] {
+        let fx = Fixture::new();
+        let (lost, aside) = (fx.temp.0.join("lost"), fx.temp.0.join("aside"));
+        write(&lost, "x", "1\n");
+        write(&fx.tree, "y", "1\n");
+        let (turns, _) = fx.turns_with(fx.config(Limits { max_files: 4, ..Limits::default() }).await).await;
+        let both = [Root::single(&fx.tree), Root { label: "lost".to_owned(), path: lost.clone() }];
+        turn_of(&turns, "a", &both, || {
+            write(&lost, "x", "2\n");
+            write(&fx.tree, "y", "2\n");
+        })
+        .await;
+        if too_big {
+            (0..8).for_each(|n| write(&lost, &format!("more{n}"), "1\n"));
+        } else {
+            std::fs::rename(&lost, &aside).unwrap();
+        }
+        let roots = if alone { &both[1..] } else { &both[..] };
+        let id = turns.begin("b", roots).await;
+        assert_eq!(id.is_err(), alone, "too big: {too_big}");
+        if !too_big {
+            std::fs::rename(&aside, &lost).unwrap();
+        }
+        write(&lost, "x", "3\n");
+        turns.end("b", "t", id.ok().as_deref()).await;
+        assert!(turns.baseline_holders(&lost.join("x")).is_empty(), "alone: {alone}, too big: {too_big}");
+        assert_eq!(turns.baseline_holders(&fx.tree.join("y")), ["a"]);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_lost_one_directory_at_its_start_and_the_other_at_its_end_overtakes_both() {
+    let fx = Fixture::new();
+    let (lost, aside) = (fx.temp.0.join("lost"), fx.temp.0.join("aside"));
+    write(&lost, "x", "1\n");
+    let (turns, _) = fx.turns().await;
+    let both = [Root::single(&fx.tree), Root { label: "lost".to_owned(), path: lost.clone() }];
+    turn_of(&turns, "a", &both, || write(&lost, "x", "2\n")).await;
+    std::fs::rename(&lost, &aside).unwrap();
+    let id = turns.begin("b", &both).await.unwrap();
+    std::fs::rename(&aside, &lost).unwrap();
+    std::fs::remove_dir_all(&fx.tree).unwrap();
+    turns.end("b", "t", Some(&id)).await;
+    assert!(turns.baseline_holders(&lost.join("x")).is_empty());
+}

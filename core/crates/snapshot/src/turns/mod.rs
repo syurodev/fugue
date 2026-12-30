@@ -86,6 +86,8 @@ struct Pin {
     roots: Vec<Started>,
     /// The directories whose start could not be recorded.
     missing: Vec<LeftOut>,
+    /// Their paths, for the baselines below them. Never logged.
+    lost: Vec<PathBuf>,
     /// Every repository that may hold a ref of this id, also one whose capture was cut off.
     holders: Vec<Arc<Repo>>,
     started: u64,
@@ -179,6 +181,7 @@ impl Turns {
             created: self.clock.now(),
             roots: Vec::new(),
             missing: Vec::new(),
+            lost: Vec::new(),
             holders: Vec::new(),
             started: 0,
         }
@@ -229,6 +232,9 @@ impl Turns {
         pin.started = self.starts.fetch_add(1, Ordering::Relaxed);
         let failure = self.capture_all(&context, roots, &mut pin, How::Turn(deadline)).await;
         if pin.roots.is_empty() {
+            // The turn goes on and may write anywhere in them.
+            let lost: Vec<PathBuf> = roots.iter().map(|root| root.path.clone()).collect();
+            self.baselines.stale(session, pin.started, &[], &lost);
             return Err(failure.unwrap_or_else(|| error::unavailable("no directory was recorded")));
         }
         // What a rule came to cover since the last turn is pruned before this one goes on.

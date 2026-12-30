@@ -122,7 +122,8 @@ impl Turns {
         // What this turn changed is not known, so nothing kept of an earlier one can be trusted.
         if out.metadata.status == TURN_DIFF_UNAVAILABLE {
             if let Some((pin, _)) = &taken {
-                let roots: Vec<PathBuf> = pin.roots.iter().map(|started| started.repo.work_tree.clone()).collect();
+                let recorded = pin.roots.iter().map(|started| started.repo.work_tree.clone());
+                let roots: Vec<PathBuf> = recorded.chain(pin.lost.iter().cloned()).collect();
                 self.baselines.stale(session, pin.started, &[], &roots);
             }
             self.baselines.drop_session(session);
@@ -172,7 +173,9 @@ impl Turns {
             self.baselines.drop_session(session);
         }
         // What could not be seen may hold changes: the repositories no directory of this turn
-        // records (a capture does not list those that have one), and the directories the end missed.
+        // records (a capture does not list those that have one), and the directories the start or
+        // the end missed.
+        missed.extend(pin.lost.iter().cloned());
         missed.extend(roots.iter().flat_map(|root| root.unseen.iter().cloned()));
         self.baselines.stale(session, pin.started, &[], &missed);
         self.keep_baselines(context, session, turn, pin.started, &roots, deadline).await;
