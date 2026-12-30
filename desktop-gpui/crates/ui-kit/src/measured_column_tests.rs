@@ -201,3 +201,14 @@ fn a_new_text_of_the_piece_read_keeps_the_offset_in_it(cx: &mut TestAppContext) 
     set_height(&host, cx, 20, 800.0);
     assert_eq!(state.top(), (20, crate::screen_px(50.0)));
 }
+
+#[gpui::test]
+fn another_text_at_the_top_stands_at_the_old_height_though_one_like_it_was_shorter(cx: &mut TestAppContext) {
+    let (host, state, cx) = open(cx);
+    host.update(cx, |host, _| host.own.set((20, 400.0)));
+    settle(cx, &state);
+    state.go_to(20, 0.75);
+    set_height(&host, cx, 20, 400.0);
+    state.set_items((0..PIECES).map(|n| Item { key: if n == 20 { "1".into() } else { n.to_string().into() }, lines: 1 }).collect());
+    assert_eq!(state.read().height(20), crate::screen_px(400.0));
+}

@@ -85,7 +85,7 @@ impl Render for Document {
                 copied_label: "".into(),
             };
             let body = markdown(SharedString::from(format!("doc:{at}")), piece.text.clone(), None, copy);
-            body.defining(piece.definitions.clone()).passed(piece.passed.clone()).following(Arc::new(|_, _| {}))
+            body.following(piece, Arc::new(|_, _| {}))
         }))
     }
 }
@@ -103,7 +103,7 @@ fn read(source: String) -> Vec<crate::pieces::Piece> {
     let answered = read_pieces(source.into());
     loop {
         match answered.taken() {
-            Some(cut) => return cut.flatten().unwrap_or_default(),
+            Some(cut) => return cut.and_then(Result::ok).unwrap_or_default(),
             None => std::thread::yield_now(),
         }
     }
@@ -137,7 +137,8 @@ fn a_part_too_crowded_to_draw_is_not_handed_to_the_view() {
 #[gpui::test]
 fn drawing_a_document_parses_none_of_it(cx: &mut TestAppContext) {
     let pieces = read(format!("> [!NOTE]\n> {}x\n", "2. ".repeat(60)));
-    assert!(!pieces.is_empty() && pieces.iter().all(|piece| piece.passed.is_empty()), "refused");
+    let texts = || pieces.iter().flat_map(|piece| piece.drawn.iter().filter_map(crate::parts::View::text));
+    assert!(texts().count() > 0 && texts().all(|text| text.contains("shown as written")), "refused");
     crate::depth::PARSES.set(0);
     draw(pieces, cx);
     assert_eq!(crate::depth::PARSES.get(), 0);

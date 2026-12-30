@@ -3,12 +3,11 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use fugue_store::{CodeReads, CodeState, CodeUpdate, FileBody, FileRead, LinkVerdict, Renamed, SessionStore};
+use fugue_store::{CodeReads, CodeState, CodeUpdate, FileBody, FileRead, Renamed, SessionStore};
 use gpui::{App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, SharedString, Subscription, Task, Window};
-use ui_kit::{open_approved, reveal, CodeText, ContextMenu, HostApproval, LocalPath, Tween};
+use ui_kit::{CodeText, ContextMenu, Tween};
 
 use crate::reading::{ReadPieces, Reading};
-use crate::words;
 
 /// A tab among those of every workspace: its workspace, root and path.
 pub(crate) type TabKey = (String, String, String);
@@ -89,8 +88,8 @@ pub struct CodeSlot {
     pub(crate) emptied: Option<Task<()>>,
     /// The width the slot was last laid out with, in design pixels; 0 before the first layout.
     pub(crate) width: f32,
-    open: bool,
-    locked: bool,
+    pub(crate) open: bool,
+    pub(crate) locked: bool,
     _store: Subscription,
 }
 
@@ -224,57 +223,6 @@ impl CodeSlot {
         })
     }
 
-    /// Asks the host what a link written in the file in view means.
-    pub(crate) fn follow(&mut self, destination: &str, cx: &mut Context<Self>) {
-        self.notice = None;
-        self.store.read(cx).send_code(self.reads.follow(destination));
-        cx.notify();
-    }
-
-    /// Asks the host again before the file in view is handed to the system.
-    pub(crate) fn open_file(&mut self, cx: &mut Context<Self>) {
-        self.notice = None;
-        self.store.read(cx).send_code(self.reads.check());
-        cx.notify();
-    }
-
-    /// The host's word on a link or on an open, taken only while the file it stands in is still in view.
-    fn followed(&mut self, update: &CodeUpdate, cx: &mut Context<Self>) {
-        let (CodeUpdate::Followed { at, .. } | CodeUpdate::Checked { at, .. }) = update else { return };
-        // A late answer for a slot that was closed or locked since leads nowhere.
-        let asked = (at.workspace_id.clone(), at.root.clone(), at.path.clone());
-        if !self.open || self.locked || self.active_key() != Some(asked) {
-            return;
-        }
-        if let CodeUpdate::Checked { result, .. } = update {
-            match words::after_check(result.as_ref().ok().map(|read| &**read)) {
-                words::AfterCheck::Open(path) => {
-                    if let Some(local) = LocalPath::new(path) {
-                        open_approved(HostApproval::host_said_open(local), cx);
-                    }
-                }
-                words::AfterCheck::Reveal(path) => {
-                    if let Some(local) = LocalPath::new(path) {
-                        reveal(&local, cx);
-                    }
-                }
-                words::AfterCheck::Nothing => self.notice = Some("This file cannot be opened now.".into()),
-            }
-            cx.notify();
-            return;
-        }
-        let CodeUpdate::Followed { result, .. } = update else { return };
-        match result {
-            Ok(LinkVerdict::Web(url)) => fugue_docview::open_web(url, cx),
-            Ok(LinkVerdict::File { path, line, line_end }) => {
-                cx.emit(CodeAction::Open { path: path.clone(), line: *line, line_end: *line_end });
-            }
-            Ok(LinkVerdict::Anchor) => self.notice = Some("Jumping inside a document is not supported yet.".into()),
-            Ok(LinkVerdict::Refused(why)) => self.notice = Some(why.clone().into()),
-            Err(_) => self.notice = Some("This link cannot be opened now.".into()),
-        }
-    }
-
     /// The window closes: nothing of it stays watched.
     pub fn close(&mut self, cx: &mut Context<Self>) {
         self.editor = None;
@@ -341,9 +289,14 @@ impl CodeSlot {
             self.pending = None;
         }
         if reading {
-            self.editor = None;
+            // Back from the source of the same file: the line read there is where the page goes.
+            let source = self.editor.take().filter(|shown| shown.key == key);
+            let line = source.map(|shown| shown.text.first_line(cx).unwrap_or(shown.line));
             let page = self.readings.entry(key).or_insert_with(|| Reading::new(content, tab.scroll));
             page.take(content);
+            if let Some(line) = line {
+                page.stand_at(line);
+            }
             if let Some((line, _)) = lines {
                 page.go_to(line, self.jumps);
             }

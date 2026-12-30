@@ -23,20 +23,42 @@ pub fn fade_in(element: Div, id: impl Into<ElementId>, length: Duration, opacity
 
 /// A tint that stands for a moment over what a jump went to, then goes. Under reduced motion it stands as long and
 /// goes without fading.
-pub fn flash(id: impl Into<ElementId>, element: Div, cx: &App) -> AnyElement {
+pub fn flash(id: impl Into<ElementId>, element: Div, window: &mut Window, cx: &mut App) -> AnyElement {
+    let id = id.into();
+    if cx.reduce_motion() {
+        let shown = still_tint(id, window, cx);
+        return element.opacity(if shown { 1.0 } else { 0.0 }).into_any_element();
+    }
     let (stays, goes) = (MARK_STAYS.as_secs_f32(), MARK_GOES.as_secs_f32());
     let (length, held) = (MARK_STAYS + MARK_GOES, stays / (stays + goes));
-    let still = cx.reduce_motion();
     element
         .with_animation(id, Animation::new(length), move |el, t| {
             let shown = match t {
                 t if t >= 1.0 => 0.0,
-                t if t <= held || still => 1.0,
+                t if t <= held => 1.0,
                 t => 1.0 - (t - held) / (1.0 - held),
             };
             el.opacity(shown)
         })
         .into_any_element()
+}
+
+/// Whether a tint that stands still is to be drawn. GPUI draws a one-shot animation at its end under reduced motion,
+/// so a timer takes the tint off.
+fn still_tint(id: ElementId, window: &mut Window, cx: &mut App) -> bool {
+    let over = window.use_keyed_state(id, cx, |_, cx| {
+        cx.spawn(async move |over, cx| {
+            cx.background_executor().timer(MARK_STAYS + MARK_GOES).await;
+            over.update(cx, |over: &mut bool, cx| {
+                *over = true;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        false
+    });
+    !*over.read(cx)
 }
 
 /// How long [`change_height`] takes.
@@ -136,5 +158,27 @@ mod tests {
             let peak = ix as f32 * ACTIVITY_STAGGER + ACTIVITY_AIR / 2.0;
             assert!((hop(peak, ix) - 1.0).abs() < 1e-6, "dot {ix} has no hop");
         }
+    }
+
+    struct Tinted(std::rc::Rc<std::cell::Cell<bool>>);
+
+    impl gpui::Render for Tinted {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            self.0.set(still_tint("tint".into(), window, cx));
+            div()
+        }
+    }
+
+    #[gpui::test]
+    fn a_tint_that_stands_still_is_taken_off_in_time(cx: &mut gpui::TestAppContext) {
+        let shown = std::rc::Rc::new(std::cell::Cell::new(false));
+        let held = shown.clone();
+        let (_, cx) = cx.add_window_view(|_, _| Tinted(held));
+        cx.run_until_parked();
+        assert!(shown.get());
+        cx.executor().advance_clock(MARK_STAYS + MARK_GOES);
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(!shown.get());
     }
 }

@@ -3,8 +3,8 @@
 //! the parser the view uses, and from the tags of each piece of HTML, which the view reads one at a time.
 //!
 //! Only for documents: messages have their own cap. A whole document is read on a thread of its own (`pieces`); each
-//! text of it is asked about again (`drawable`) where it is handed to a view, since cut out and read alone it need not
-//! read as it did in place.
+//! part of it is asked about again (`drawable`, from `parts`), since cut out and read alone it need not read as it did
+//! in place.
 
 use markdown::mdast::Node;
 use markdown::ParseOptions;
@@ -79,6 +79,16 @@ fn inline_tags(run: &Node) -> usize {
     found
 }
 
+/// The lines of `source`, a bare carriage return ending one as the parser has it. A CRLF leaves an empty one between.
+fn lines(source: &str) -> impl Iterator<Item = &str> {
+    source.split(['\n', '\r'])
+}
+
+/// Where the line that holds the byte `at` starts.
+pub(crate) fn line_start(source: &str, at: usize) -> usize {
+    source.get(..at).and_then(|before| before.rfind(['\n', '\r'])).map_or(0, |end| end + 1)
+}
+
 /// How many quotes and list items the start of `line` opens, as far as `CONTAINERS` matters.
 fn containers(line: &str) -> usize {
     let mut rest = line.trim_start_matches([' ', '\t']);
@@ -142,7 +152,7 @@ thread_local!(pub(crate) static PARSES: std::cell::Cell<usize> = const { std::ce
 
 /// The tree of `source` as the view reads it, with its math or as prose; `None` when the parser refuses it.
 pub(crate) fn parse(source: &str, math: bool) -> Option<Node> {
-    if source.split(['\n', '\r']).any(|line| containers(line) > CONTAINERS) {
+    if lines(source).any(|line| containers(line) > CONTAINERS) {
         return None;
     }
     #[cfg(test)]
