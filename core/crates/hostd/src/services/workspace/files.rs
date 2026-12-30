@@ -140,7 +140,7 @@ impl WorkspaceHost {
             true => Some(self.marks_basis(&req.workspace_id, &req.root_name, &req.path, &req.marks_session_id).await?),
             false => None,
         };
-        let file = self
+        let (file, several_roots) = self
             .with_workspace(req.workspace_id, Lane::Files, move |host, ws| {
                 let known = match &basis {
                     Some(basis) => basis.known(&req.known_stamp, req.marks_full_old_line),
@@ -149,14 +149,14 @@ impl WorkspaceHost {
                 let mut file = match host.model.read_local_file_since(ws, &req.root_name, &req.path, (req.start_line, req.end_line), known)
                 {
                     // An answer, not an error: a client is told apart from a path it may not name.
-                    Err(err) if err.kind == Kind::PermissionDenied => return Ok(None),
+                    Err(err) if err.kind == Kind::PermissionDenied => return Ok((None, ws.roots.len() > 1)),
                     read => read?,
                 };
                 let mut marks = None;
                 if let Some(basis) = basis {
                     (marks, file.stamp) = basis.marks(&file, req.marks_full_old_line, marks::BUDGET);
                 }
-                Ok(Some((file, marks)))
+                Ok((Some((file, marks)), ws.roots.len() > 1))
             })
             .await?;
         let Some((file, marks)) = file else {
@@ -180,6 +180,7 @@ impl WorkspaceHost {
             root_relative_path: file.root_relative_path,
             stamp: file.stamp,
             root_name: file.root_name,
+            several_roots,
             open_action: match file.open_action {
                 OpenAction::Open => "open",
                 OpenAction::Reveal => "reveal",

@@ -13,19 +13,19 @@ fn a_section_is_only_reached_by_its_own_item() {
 }
 
 #[test]
-fn files_selects_then_hides_and_opens_no_slot() {
-    let shown = press(SlotKind::Code, Section::Sessions, true, SlotKind::Session);
-    assert_eq!(shown, Press { section: Section::Files, sidebar_open: true, open_slot: false });
-    let hidden = press(SlotKind::Code, Section::Files, true, SlotKind::Session);
-    assert_eq!(hidden, Press { section: Section::Files, sidebar_open: false, open_slot: false });
-    assert!(press(SlotKind::Code, Section::Files, false, SlotKind::Session).sidebar_open);
+fn code_is_a_slot_that_leaves_the_sidebar_as_it_is() {
+    for open in [true, false] {
+        let got = press(SlotKind::Code, Section::Sessions, open, SlotKind::Session);
+        assert_eq!(got, Press { section: Section::Sessions, sidebar_open: open, open_slot: true });
+    }
+    assert!(Section::of(SlotKind::Code).is_none() && has_view(SlotKind::Code));
 }
 
 #[test]
 fn sessions_brings_its_slot_forward_and_hides_only_when_there_is_nothing_else_to_do() {
     let forward = Press { section: Section::Sessions, sidebar_open: true, open_slot: true };
     assert_eq!(press(SlotKind::Session, Section::Sessions, true, SlotKind::Inbox), forward);
-    assert_eq!(press(SlotKind::Session, Section::Files, true, SlotKind::Session), forward);
+    assert_eq!(press(SlotKind::Session, Section::Database, true, SlotKind::Session), forward);
     assert_eq!(press(SlotKind::Session, Section::Sessions, false, SlotKind::Session), forward);
     let hidden = Press { section: Section::Sessions, sidebar_open: false, open_slot: false };
     assert_eq!(press(SlotKind::Session, Section::Sessions, true, SlotKind::Session), hidden);
@@ -33,13 +33,7 @@ fn sessions_brings_its_slot_forward_and_hides_only_when_there_is_nothing_else_to
 
 #[test]
 fn the_modules_with_a_view_are_the_ones_built() {
-    let built = [SlotKind::Session, SlotKind::Inbox, SlotKind::Accounts, SlotKind::Vault];
+    let built = [SlotKind::Session, SlotKind::Inbox, SlotKind::Accounts, SlotKind::Vault, SlotKind::Code];
     assert!(built.into_iter().all(has_view));
-    assert!(![SlotKind::Code, SlotKind::Memory].into_iter().any(has_view));
-}
-
-#[test]
-fn the_files_item_waits_for_its_section_and_not_for_the_file_slot() {
-    assert_eq!(in_rail(SlotKind::Code), Section::Files.has_view());
-    assert!(in_rail(SlotKind::Session) && in_rail(SlotKind::Vault) && !in_rail(SlotKind::Database));
+    assert!(![SlotKind::Database, SlotKind::Memory].into_iter().any(has_view));
 }

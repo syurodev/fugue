@@ -1,0 +1,22 @@
+[package]
+name = "fugue-module-code"
+description = "Code module: the files of a workspace, read in tabs (FUG-496)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+ui-kit.workspace = true
+fugue-docview.workspace = true
+fugue-store.workspace = true
+gpui.workspace = true
+gpui-component.workspace = true
+gpui-kit-assets.workspace = true
+futures-util.workspace = true
+
+[dev-dependencies]
+fugue-store = { workspace = true, features = ["test-support"] }
+gpui = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

@@ -12,8 +12,7 @@ members = [
     "crates/fugue-modules/accounts",
     "crates/fugue-modules/vault",
     "crates/fugue-modules/settings",
-    "crates/fugue-modules/files",
-    "crates/fugue-modules/file",
+    "crates/fugue-modules/code",
     "crates/fugue-modules/tasks",
     "crates/fugue-modules/workitems",
     "crates/fugue-modules/memory",
@@ -31,11 +30,14 @@ edition = "2021"
 publish = false
 
 [workspace.dependencies]
+# The parser of the Markdown view, at the version the Kit builds: asked how deep a text nests (FUG-496).
+markdown = "=1.0.0"
 ui-kit = { path = "crates/ui-kit" }
 fugue-hostlink = { path = "crates/fugue-hostlink" }
 fugue-store = { path = "crates/fugue-store" }
 fugue-native = { path = "crates/fugue-native" }
 fugue-docview = { path = "crates/fugue-docview" }
+fugue-module-code = { path = "crates/fugue-modules/code" }
 fugue-module-session = { path = "crates/fugue-modules/session" }
 fugue-module-accounts = { path = "crates/fugue-modules/accounts" }
 fugue-module-vault = { path = "crates/fugue-modules/vault" }

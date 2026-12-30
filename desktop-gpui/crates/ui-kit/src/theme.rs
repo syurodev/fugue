@@ -4,6 +4,7 @@
 //! (island surface, soft tones, the two-tier app background) live in [`Tokens`], a global the
 //! frame modules read through [`Tokens::of`].
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::code_colors::install_code_colors;
@@ -321,6 +322,14 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
         theme.list_hover = wash(t.fg, 7.0);
         theme.list_active = t.selected_wash;
         theme.overlay = t.scrim;
+
+        // The code view lies on the slot itself. A gutter or a current line in another fill is a square block inside
+        // the slot's round corners.
+        let mut highlight = (*theme.highlight_theme).clone();
+        highlight.style.editor_background = Some(t.canvas_bg);
+        highlight.style.editor_gutter_background = Some(t.canvas_bg);
+        highlight.style.editor_active_line = Some(Hsla::transparent_black());
+        theme.highlight_theme = Arc::new(highlight);
     });
     install_code_colors(cx);
     cx.set_global(t);

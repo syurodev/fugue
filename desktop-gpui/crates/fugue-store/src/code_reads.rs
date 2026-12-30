@@ -4,6 +4,8 @@
 //! Purpose: the rules, with no GPUI and no link: each step answers the commands to send.
 //! Owner: the store layer. Callers: the Code module.
 
+#[cfg(any(test, feature = "test-support"))]
+use fugue_hostlink::RpcFailure;
 use fugue_hostlink::{CodeCommand, CodeUpdate, FileAt, FileBody, FileRead};
 
 use crate::code_tabs::{is_name, CodeState};
@@ -13,6 +15,9 @@ use crate::requester::next_token;
 pub struct CodeReads {
     /// This window's token: the answers of another's calls are not taken.
     owner: u64,
+    /// The token of the links and checks asked while one file is in view: what was asked before the slot closed,
+    /// locked or showed another file is not taken.
+    asker: u64,
     window_id: String,
     /// The tab in view while the slot is open.
     want: Option<FileAt>,
@@ -38,7 +43,7 @@ pub struct CodeReads {
 }
 
 /// The tab `from` is the file `to`: by its root and the path below it, or by its real path outside every root.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Renamed {
     pub from: FileAt,
     pub to: FileAt,
@@ -50,6 +55,7 @@ impl CodeReads {
     pub fn new(window_id: &str) -> Self {
         Self {
             owner: next_token(),
+            asker: next_token(),
             window_id: window_id.to_owned(),
             want: None,
             shown: None,
@@ -73,6 +79,13 @@ impl CodeReads {
         self.failed.as_deref()
     }
 
+    /// An answer to this window's read of the file in view, as the link would report it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn answer(&self, result: Result<FileRead, RpcFailure>) -> Option<CodeUpdate> {
+        let at = self.want.clone()?;
+        Some(CodeUpdate::Read { owner: self.owner, seq: self.seq + 1, at, result: result.map(Box::new) })
+    }
+
     /// Takes in what the slot shows now: `open` when there is a Code slot, and the tabs.
     pub fn sync(&mut self, open: bool, code: &CodeState) -> Vec<CodeCommand> {
         let workspace = code.shown().filter(|_| open && !self.locked);
@@ -84,6 +97,7 @@ impl CodeReads {
         let mut commands = Vec::new();
         if want != self.want {
             (self.want, self.shown, self.failed) = (want, None, None);
+            self.asker = next_token();
             commands.extend(self.reread());
         }
         commands.extend(self.watch());
@@ -97,6 +111,7 @@ impl CodeReads {
             return Vec::new();
         }
         (self.want, self.shown, self.failed, self.named) = (None, None, None, None);
+        self.asker = next_token();
         self.watch().into_iter().collect()
     }
 
@@ -111,18 +126,26 @@ impl CodeReads {
     /// Asks where a link written in the tab in view leads.
     pub fn follow(&self, destination: &str) -> Option<CodeCommand> {
         let at = self.want.clone()?;
-        Some(CodeCommand::Follow { owner: self.owner, at, destination: destination.to_owned() })
+        Some(CodeCommand::Follow { owner: self.asker, at, destination: destination.to_owned() })
     }
 
-    /// True for an answer to a link this window asked about.
+    /// Asks again about the file in view, at the click that would open it.
+    pub fn check(&self) -> Option<CodeCommand> {
+        let at = self.want.clone()?;
+        let stamp = self.shown.as_ref().map(|read| read.stamp.clone()).unwrap_or_default();
+        Some(CodeCommand::Check { owner: self.asker, at, stamp })
+    }
+
+    /// True for an answer to a link or a check this window asked for.
     pub fn owns(&self, update: &CodeUpdate) -> bool {
-        matches!(update, CodeUpdate::Followed { owner, .. } if *owner == self.owner)
+        matches!(update, CodeUpdate::Followed { owner, .. } | CodeUpdate::Checked { owner, .. } if *owner == self.asker)
     }
 
     /// The window closes: it holds no file any more. Sent even with a set on its way, since no later call will be; the
     /// link sends one window's sets in turn, so it reaches the host last.
     pub fn close(&mut self) -> Vec<CodeCommand> {
         (self.want, self.shown, self.failed, self.named) = (None, None, None, None);
+        self.asker = next_token();
         self.sending = Some(Vec::new());
         vec![CodeCommand::Watch { owner: self.owner, window_id: self.window_id.clone(), files: Vec::new() }]
     }
@@ -192,7 +215,7 @@ impl CodeReads {
                 self.held = if self.stale { None } else { Some(Vec::new()) };
                 self.reread().into_iter().chain(self.watch()).collect()
             }
-            CodeUpdate::Followed { .. } => Vec::new(),
+            CodeUpdate::Followed { .. } | CodeUpdate::Checked { .. } => Vec::new(),
         }
     }
 

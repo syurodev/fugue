@@ -1,11 +1,11 @@
 //! What one diagram block knows and asks for (FUG-701). How it is drawn: `diagram_view`.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gpui::{Context, Entity, Pixels, ScrollHandle, SharedString, Subscription};
 
 use fugue_store::{DiagramKey, DiagramLook, DiagramPicture, DiagramRoom, Diagrams, Drawing, INLINE_LEAST};
-use ui_kit::{px, screen_px};
+use ui_kit::{px, screen_px, HEIGHT_TIME};
 
 /// A picture that comes sooner than this replaces the code with no skeleton between.
 const SKELETON_AFTER: Duration = Duration::from_millis(100);
@@ -54,7 +54,8 @@ pub(crate) struct Block {
     timer: bool,
     /// The height of the skeleton that was shown, until the picture has grown out of it.
     pub(crate) skeleton: Option<f32>,
-    pub(crate) growing: Option<(f32, Instant)>,
+    /// The height the picture is growing from, until it has grown.
+    pub(crate) growing: Option<f32>,
     _observe: Subscription,
 }
 
@@ -82,6 +83,19 @@ impl Block {
             cx.background_executor().timer(SKELETON_AFTER).await;
             this.update(cx, |block, cx| {
                 block.waited = true;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Lays the block out once more when the picture has grown: until then its height is not the one to keep.
+    fn grown(cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(HEIGHT_TIME).await;
+            this.update(cx, |block, cx| {
+                block.growing = None;
                 cx.notify();
             })
             .ok();
@@ -126,7 +140,10 @@ impl Block {
             Drawing::Ready(picture) => {
                 // Only a picture that takes a skeleton's place moves, and only where it is seen.
                 let from = self.skeleton.take().filter(|_| self.place.seen && !cx.reduce_motion());
-                self.growing = from.map(|from| (from, Instant::now()));
+                self.growing = from;
+                if self.growing.is_some() {
+                    Self::grown(cx);
+                }
                 (self.picture, self.failure) = (Some((picture, scale)), None);
                 Drawing::Ready(())
             }

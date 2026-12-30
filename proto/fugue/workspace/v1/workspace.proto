@@ -264,6 +264,9 @@ message ReadLocalFileResponse {
   // root_name is the workspace root that holds resolved_path, for SetOpenFiles with root_relative_path;
   // empty outside every root.
   string root_name = 12;
+  // several_roots is true when the workspace has more than one root, so that a path shown relative to its root
+  // needs the root's name.
+  bool several_roots = 13;
   // marks is set on a "text" answer to a request for the marks of the whole file. It belongs to the
   // content and stamp of this answer.
   LineMarks marks = 14;

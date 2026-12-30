@@ -1,0 +1,214 @@
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use gpui::prelude::*;
+use gpui::{div, point, Context, Modifiers, MouseButton, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, Window};
+
+use super::*;
+
+const PIECES: usize = 60;
+
+/// Sixty boxes of 100 px, far from what their lines would have them guessed at.
+struct Host {
+    state: ColumnState,
+    width: f32,
+    frames: usize,
+    /// The height of each piece that is not 100 px.
+    own: Rc<Cell<(usize, f32)>>,
+    /// The piece that says it is not read.
+    unread: Rc<Cell<Option<usize>>>,
+}
+
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.frames += 1;
+        let (other, tall) = self.own.get();
+        let unread = self.unread.get();
+        let draw = Rc::new(move |at: usize, _: &mut Window, cx: &mut gpui::App| {
+            if unread == Some(at) {
+                mark_unread(cx);
+            }
+            div().w_full().h(crate::screen_px(if at == other { tall } else { 100.0 })).into_any_element()
+        });
+        let column = measured_column(self.state.clone(), draw, Rc::new(|_: &mut gpui::App| {}));
+        div().w(crate::screen_px(self.width)).h(crate::screen_px(300.0)).child(column)
+    }
+}
+
+fn open(cx: &mut TestAppContext) -> (gpui::Entity<Host>, ColumnState, &mut VisualTestContext) {
+    let state = ColumnState::new(Duration::ZERO);
+    state.set_items((0..PIECES).map(|n| Item { key: n.to_string().into(), lines: 1 }).collect());
+    let held = state.clone();
+    let (host, cx) = cx.add_window_view(|_, _| Host {
+        state: held,
+        width: 400.0,
+        frames: 0,
+        own: Rc::new(Cell::new((0, 100.0))),
+        unread: Rc::default(),
+    });
+    (host, state, cx)
+}
+
+/// One frame more, and whatever it asked for.
+fn frame(cx: &mut VisualTestContext) {
+    cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        window.simulate_next_frame(cx);
+    });
+    cx.run_until_parked();
+}
+
+fn settle(cx: &mut VisualTestContext, state: &ColumnState) {
+    for _ in 0..200 {
+        if state.pending() == 0 {
+            break;
+        }
+        frame(cx);
+    }
+    assert_eq!(state.pending(), 0);
+}
+
+fn screen_top(state: &ColumnState, at: usize) -> Pixels {
+    state.drawn().into_iter().find(|piece| piece.0 == at).map(|piece| piece.1).unwrap()
+}
+
+#[gpui::test]
+fn only_what_is_near_the_screen_is_drawn_and_the_rest_is_measured_slowly(cx: &mut TestAppContext) {
+    let (_, state, cx) = open(cx);
+    assert!(state.drawn().len() < 8, "{}", state.drawn().len());
+    assert!(state.pending() > PIECES / 2, "not all at once");
+    settle(cx, &state);
+    assert_eq!(state.content_size().height, crate::screen_px(100.0 * PIECES as f32));
+}
+
+#[gpui::test]
+fn the_piece_read_stays_put_while_those_above_get_their_height(cx: &mut TestAppContext) {
+    let (host, state, cx) = open(cx);
+    state.go_to(30, 0.5);
+    host.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    let at = screen_top(&state, 30);
+    assert_eq!(state.place(), Some((30, 0.5)));
+    settle(cx, &state);
+    assert_eq!((screen_top(&state, 30), state.place()), (at, Some((30, 0.5))));
+}
+
+#[gpui::test]
+fn once_measured_no_more_frames_are_asked_for(cx: &mut TestAppContext) {
+    let (host, state, cx) = open(cx);
+    settle(cx, &state);
+    frame(cx);
+    let frames = host.read_with(cx, |host, _| host.frames);
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    cx.run_until_parked();
+    assert_eq!(host.read_with(cx, |host, _| host.frames), frames);
+}
+
+#[gpui::test]
+fn another_width_keeps_the_heights_until_they_are_measured_again(cx: &mut TestAppContext) {
+    let (host, state, cx) = open(cx);
+    settle(cx, &state);
+    state.go_to(20, 0.0);
+    host.update(cx, |host, cx| {
+        host.width = 300.0;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // Only what is drawn is measured in the frame of the change.
+    assert_eq!(state.pending(), PIECES - state.drawn().len());
+    assert_eq!(state.content_size().height, crate::screen_px(100.0 * PIECES as f32));
+    settle(cx, &state);
+    assert_eq!(state.top().0, 20);
+}
+
+#[gpui::test]
+fn the_pieces_a_selection_runs_over_stay_drawn(cx: &mut TestAppContext) {
+    let (_, state, cx) = open(cx);
+    let at = point(crate::screen_px(10.0), screen_top(&state, 1) + crate::screen_px(5.0));
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    let wheel = |cx: &mut VisualTestContext, by: f32| {
+        let delta = ScrollDelta::Pixels(point(Pixels::ZERO, crate::screen_px(by)));
+        cx.simulate_event(ScrollEvent { position: at, delta, ..Default::default() });
+    };
+    wheel(cx, -2000.0);
+    assert_eq!(state.top().0, 20);
+    assert!(state.drawn().iter().any(|piece| piece.0 == 1), "where the press was");
+    assert!(!state.drawn().iter().any(|piece| piece.0 == 10), "{:?}", state.drawn().iter().map(|piece| piece.0).collect::<Vec<_>>());
+    let to = point(crate::screen_px(10.0), screen_top(&state, 22) + crate::screen_px(5.0));
+    cx.simulate_mouse_down(to, MouseButton::Left, Modifiers::shift());
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::shift());
+    wheel(cx, -100.0);
+    let drawn: Vec<usize> = state.drawn().iter().map(|piece| piece.0).collect();
+    assert!((1..=22).all(|at| drawn.contains(&at)), "{drawn:?}");
+    // A press outside the column drops them.
+    cx.simulate_click(point(crate::screen_px(10.0), crate::screen_px(500.0)), Modifiers::default());
+    wheel(cx, -100.0);
+    assert!(state.drawn().len() < 8, "{}", state.drawn().len());
+    cx.simulate_mouse_down(to, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_down(to, MouseButton::Left, Modifiers::shift());
+    // A new press elsewhere lets them go.
+    let elsewhere = point(crate::screen_px(10.0), crate::screen_px(150.0));
+    cx.simulate_click(elsewhere, Modifiers::default());
+    wheel(cx, -100.0);
+    assert!(state.drawn().len() < 8, "{}", state.drawn().len());
+}
+
+fn set_height(host: &gpui::Entity<Host>, cx: &mut VisualTestContext, at: usize, height: f32) {
+    host.update(cx, |host, cx| {
+        host.own.set((at, height));
+        cx.notify();
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_change_of_height_in_the_top_piece_moves_nothing_above_it(cx: &mut TestAppContext) {
+    let (host, state, cx) = open(cx);
+    settle(cx, &state);
+    state.go_to(20, 0.5);
+    set_height(&host, cx, 20, 100.0);
+    set_height(&host, cx, 20, 300.0);
+    assert_eq!(state.top(), (20, crate::screen_px(50.0)));
+}
+
+#[gpui::test]
+fn a_piece_not_read_gives_no_height_and_takes_no_aim(cx: &mut TestAppContext) {
+    let (host, state, cx) = open(cx);
+    settle(cx, &state);
+    let total = state.content_size().height;
+    host.update(cx, |host, _| host.unread.set(Some(20)));
+    state.go_to(20, 0.5);
+    set_height(&host, cx, 20, 30.0);
+    assert_eq!((state.place(), state.content_size().height), (None, total), "no place and no height of it");
+    host.update(cx, |host, _| host.unread.set(None));
+    set_height(&host, cx, 20, 900.0);
+    assert_eq!(state.place(), Some((20, 0.5)));
+    // Read, every height counts, a shorter one too.
+    set_height(&host, cx, 20, 40.0);
+    assert_eq!(state.content_size().height, total - crate::screen_px(60.0));
+}
+
+#[gpui::test]
+fn a_new_text_of_the_piece_read_keeps_the_offset_in_it(cx: &mut TestAppContext) {
+    let (host, state, cx) = open(cx);
+    settle(cx, &state);
+    state.go_to(20, 0.5);
+    host.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    state.set_items((0..PIECES).map(|n| Item { key: if n == 20 { "longer".into() } else { n.to_string().into() }, lines: 1 }).collect());
+    set_height(&host, cx, 20, 800.0);
+    assert_eq!(state.top(), (20, crate::screen_px(50.0)));
+}
+
+#[gpui::test]
+fn another_text_at_the_top_stands_at_the_old_height_though_one_like_it_was_shorter(cx: &mut TestAppContext) {
+    let (host, state, cx) = open(cx);
+    host.update(cx, |host, _| host.own.set((20, 400.0)));
+    settle(cx, &state);
+    state.go_to(20, 0.75);
+    set_height(&host, cx, 20, 400.0);
+    state.set_items((0..PIECES).map(|n| Item { key: if n == 20 { "1".into() } else { n.to_string().into() }, lines: 1 }).collect());
+    assert_eq!(state.read().height(20), crate::screen_px(400.0));
+}

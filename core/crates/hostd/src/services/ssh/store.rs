@@ -251,11 +251,14 @@ pub(crate) fn check_jump(conn: &Connection, id: &str, scope: &Scope, jump: &str)
     Ok(())
 }
 
-/// The database connections that tunnel through `id` (`database.ConfigUsers`): the ones the
-/// caller sees, and how many it does not. Their identity and scope are not sealed.
+/// The database connections that tunnel through `id` (`database.ConfigUsers`), directly or
+/// through a configuration whose jump is `id`: the ones the caller sees, and how many it does not.
+/// Their identity and scope are not sealed.
 pub(crate) fn database_users(conn: &Connection, id: &str, workspace_id: &str) -> Result<(Vec<(String, String)>, u32), Error> {
     let fail = |e| db_error("list database connection users", e);
-    let sql = "SELECT scope_kind, scope_id, connection_id, name FROM database_connections WHERE ssh_config_id = ? \
+    let sql = "SELECT scope_kind, scope_id, connection_id, name FROM database_connections \
+               WHERE ssh_config_id = ?1 \
+                  OR ssh_config_id IN (SELECT config_id FROM ssh_configs WHERE proxy_jump_id = ?1) \
                ORDER BY name, connection_id";
     let mut statement = conn.prepare(sql).map_err(fail)?;
     let found = statement

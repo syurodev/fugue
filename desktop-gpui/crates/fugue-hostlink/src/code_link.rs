@@ -34,6 +34,12 @@ pub enum CodeCommand {
         at: FileAt,
         destination: String,
     },
+    /// A read at the click on "open with the default app": the host decides again on the file as it is now.
+    Check {
+        owner: u64,
+        at: FileAt,
+        stamp: String,
+    },
     /// Every file the window wants to hear of, relative to its root.
     Watch {
         owner: u64,
@@ -56,6 +62,12 @@ pub enum CodeUpdate {
         at: FileAt,
         destination: String,
         result: Result<LinkVerdict, RpcFailure>,
+    },
+    /// The answer of a `Check`.
+    Checked {
+        owner: u64,
+        at: FileAt,
+        result: Result<Box<FileRead>, RpcFailure>,
     },
     /// Whether the host took the set of watched files.
     Watched {
@@ -168,6 +180,10 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: CodeCommand) {
                 let result = client.follow_code_link(&at, &destination).await.map_err(RpcFailure::from);
                 CodeUpdate::Followed { owner, seq, at, destination, result }
             }
+            CodeCommand::Check { owner, at, stamp } => {
+                let result = client.read_code_file(&at, &stamp).await.map(Box::new).map_err(RpcFailure::from);
+                CodeUpdate::Checked { owner, at, result }
+            }
             CodeCommand::Watch { owner, window_id, files } => {
                 let result = client.watch_files(&window_id, &files).await.map(drop).map_err(RpcFailure::from);
                 CodeUpdate::Watched { owner, files, result }
@@ -184,6 +200,7 @@ pub fn refuse(updates: &Updates, command: CodeCommand) {
     let update = match command {
         CodeCommand::Read { owner, at, .. } => CodeUpdate::Read { owner, seq, at, result: Err(failure()) },
         CodeCommand::Follow { owner, at, destination } => CodeUpdate::Followed { owner, seq, at, destination, result: Err(failure()) },
+        CodeCommand::Check { owner, at, .. } => CodeUpdate::Checked { owner, at, result: Err(failure()) },
         CodeCommand::Watch { owner, files, .. } => CodeUpdate::Watched { owner, files, result: Err(failure()) },
     };
     updates.send(Update::Code(update));

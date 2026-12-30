@@ -242,3 +242,6 @@ async fn every_field_of_a_connection_survives_the_wire() {
     assert_ne!(copy.id, stored.id);
     host.stop().await;
 }
+
+#[path = "database_rpc_ssh.rs"]
+mod ssh;

@@ -10,6 +10,7 @@
 mod approval_motion_tests;
 #[cfg(test)]
 mod cached_view_tests;
+mod code_slot;
 mod composer_storage;
 #[cfg(test)]
 mod demo_turn_tests;

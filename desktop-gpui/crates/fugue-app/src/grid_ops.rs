@@ -73,6 +73,7 @@ impl AppFrame {
             SlotKind::Session if !self.link_screen_shown(cx) => {
                 self.slot_composer(active).map(|composer| composer.read(cx).input_focus(cx))
             }
+            SlotKind::Code => self.code.read(cx).focus_target(cx),
             _ => None,
         };
         if let Some(handle) = primary.or_else(|| self.slot_focus.get(&active).map(|f| f.handle.clone())) {

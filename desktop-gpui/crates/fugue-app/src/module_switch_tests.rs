@@ -230,7 +230,7 @@ fn the_picture_takes_no_focus_and_the_wash_stands_on_its_items(cx: &mut TestAppC
     let top =
         |selector, cx: &mut VisualTestContext| f32::from(cx.debug_bounds(selector).unwrap_or_else(|| panic!("no {selector}")).origin.y);
     let first = top("rail-sessions", cx);
-    for (place, selector) in [(1, "rail-inbox"), (2, "rail-accounts"), (3, "rail-vault")] {
+    for (place, selector) in [(1, "rail-code"), (2, "rail-inbox"), (3, "rail-accounts"), (4, "rail-vault")] {
         assert!((top(selector, cx) - first - pitch * place as f32).abs() <= 1.0, "{selector}");
     }
     let composer = frame.read_with(cx, |frame, cx| frame.slot_composer(slot).unwrap().read(cx).input_focus(cx));

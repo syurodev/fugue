@@ -28,6 +28,7 @@ mod parity;
 mod review;
 mod secrets;
 mod service;
+mod ssh;
 
 /// The minimum-cost keyring of the Go host's tests, so that an unlock does not take long.
 const KEYRING: &str = include_str!("../../../../../internal/vault/testdata/keyring-cheap.json");
@@ -151,15 +152,13 @@ impl IdGenerator for Trap {
 struct FakeSsh;
 
 impl SshConfigs for FakeSsh {
-    fn scope<'a>(&'a self, config_id: &'a str, workspace_id: &'a str) -> Answer<'a, Result<Scope, Error>> {
-        Box::pin(async move {
-            match config_id {
-                "ssh-global" => Ok(global()),
-                "ssh-w1" if workspace_id == "w1" => Ok(workspace("w1")),
-                "ssh-broken" => Err(Error::new(Code::Unavailable, "the ssh service said something about a host")),
-                _ => Err(Error::new(Code::SSHNotFound, "no such configuration")),
-            }
-        })
+    fn scope(&self, _conn: &fugue_storage::rusqlite::Connection, config_id: &str, workspace_id: &str) -> Result<Scope, Error> {
+        match config_id {
+            "ssh-global" => Ok(global()),
+            "ssh-w1" if workspace_id == "w1" => Ok(workspace("w1")),
+            "ssh-broken" => Err(Error::new(Code::Unavailable, "the ssh service said something about a host")),
+            _ => Err(Error::new(Code::SSHNotFound, "no such configuration")),
+        }
     }
 }
 

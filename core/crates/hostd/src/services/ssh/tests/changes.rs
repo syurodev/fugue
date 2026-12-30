@@ -154,7 +154,7 @@ async fn a_change_is_announced_though_its_caller_left() {
     events.take_snapshot();
     // Each change is begun, waits for this, and loses its caller.
     let hold = fx.ssh.writes.lock().await;
-    assert!(fx.ssh.save(draft("other"), Secret::new(Vec::new()), false).now_or_never().is_none());
+    assert!(fx.ssh.save(draft("other"), Secret::new(Vec::new()), false, false, String::new()).now_or_never().is_none());
     assert!(fx.ssh.duplicate(saved.id.clone(), String::new(), String::new()).now_or_never().is_none());
     let fingerprint = format!("SHA256:{}", "a".repeat(43));
     assert!(fx.ssh.trust_host_key(saved.id.clone(), String::new(), fingerprint).now_or_never().is_none());

@@ -259,6 +259,7 @@ impl AppFrame {
             subtitle: kept.subtitle.clone(),
             extra,
             drag: None,
+            tabs: None,
             narrow: is_narrow(kept.laid.w),
             swap: None,
         };
