@@ -183,3 +183,29 @@ async fn a_file_other_than_the_one_looked_up_is_not_marked_by_its_baseline() {
     assert_eq!(marks.unwrap().status, "none");
     assert!(stamp.ends_with("#marks:none"), "{stamp}");
 }
+
+#[tokio::test]
+async fn a_turn_baseline_is_given_to_its_workspace_and_only_while_unlocked() {
+    let case = case("baseline-checks").await;
+    case.held.keep("theirs", "another", "t9", "secret");
+    case.held.keep("s", &case.workspace.id, "t1", "one");
+    let ask = |session: &str| {
+        let request = pb::ReadTurnBaselineRequest {
+            session_id: session.to_owned(),
+            workspace_id: case.workspace.id.clone(),
+            root_name: "repo".to_owned(),
+            path: "a".to_owned(),
+            ..Default::default()
+        };
+        Arc::clone(&case.fx.host).turn_baseline(case.caller, request)
+    };
+    let answer = |of: pb::ReadTurnBaselineResponse| (of.status, of.content);
+    assert_eq!(answer(ask("s").await.unwrap()), says("available", "one"));
+    assert_eq!(answer(ask("theirs").await.unwrap()), says("none", ""));
+    assert_eq!(answer(ask("unknown").await.unwrap()), says("none", ""));
+    for switch in [&case.held.locked, &case.held.locks_meanwhile] {
+        switch.store(true, Ordering::Relaxed);
+        assert_eq!(answer(ask("s").await.unwrap()), says("locked", ""));
+        switch.store(false, Ordering::Relaxed);
+    }
+}

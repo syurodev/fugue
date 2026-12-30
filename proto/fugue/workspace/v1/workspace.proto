@@ -373,8 +373,9 @@ message SetOpenFilesResponse {
 // endings, no BOM, no final newline; `file_existed` is false when the turn created the file and
 // the baseline is empty), "too_large" (the file was over 1 MiB at the start of the turn, so
 // no baseline is kept) or "none" (no turn of this session changed it, or the host no longer
-// holds it: the app falls back to the last version it saw). `turn_id` names the turn whose
-// start the baseline is.
+// holds it, or the session is not of the workspace: the app falls back to the last version it saw)
+// or "locked" (the vault is locked, so no text is given). `turn_id` names the turn whose start the
+// baseline is.
 message ReadTurnBaselineRequest {
   string session_id = 1;
   string workspace_id = 2;

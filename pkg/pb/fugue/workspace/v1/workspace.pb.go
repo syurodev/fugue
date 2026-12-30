@@ -3397,8 +3397,9 @@ func (x *SetOpenFilesResponse) GetWatched() int32 {
 // endings, no BOM, no final newline; `file_existed` is false when the turn created the file and
 // the baseline is empty), "too_large" (the file was over 1 MiB at the start of the turn, so
 // no baseline is kept) or "none" (no turn of this session changed it, or the host no longer
-// holds it: the app falls back to the last version it saw). `turn_id` names the turn whose
-// start the baseline is.
+// holds it, or the session is not of the workspace: the app falls back to the last version it saw)
+// or "locked" (the vault is locked, so no text is given). `turn_id` names the turn whose start the
+// baseline is.
 type ReadTurnBaselineRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`

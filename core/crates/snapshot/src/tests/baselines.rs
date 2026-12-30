@@ -69,3 +69,85 @@ async fn the_sessions_that_keep_a_file_are_listed_by_the_start_of_their_turns() 
     assert_eq!(turns.baseline_holders(&fx.tree.join("a")), ["second", "first"]);
     assert!(turns.baseline_holders(&fx.tree.join("b")).is_empty());
 }
+
+/// A turn of `session` on `roots`, `write` run while it is open.
+async fn turn_of(turns: &Turns, session: &str, roots: &[Root], write: impl FnOnce()) {
+    let id = turns.begin(session, roots).await.unwrap();
+    write();
+    turns.end(session, "t", Some(&id)).await;
+}
+
+/// `a` changed it first; then `b` does, and either keeps nothing of it or is closed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_later_change_by_another_session_takes_an_older_baseline_off_the_list() {
+    for keeps_it in [false, true] {
+        let fx = Fixture::new();
+        write(&fx.tree, "x", "1\n");
+        write(&fx.tree, "other", "1\n");
+        let (turns, _) = fx.turns().await;
+        turn_of(&turns, "a", &fx.roots(), || {
+            write(&fx.tree, "x", "2\n");
+            write(&fx.tree, "other", "2\n");
+        })
+        .await;
+        turn_of(&turns, "b", &fx.roots(), || {
+            // Sixteen files sort before it, so it is past what one turn keeps.
+            for n in 0..if keeps_it { 0 } else { 16 } {
+                write(&fx.tree, &format!("a{n:02}"), "new\n");
+            }
+            write(&fx.tree, "x", "3\n");
+        })
+        .await;
+        let x = fx.tree.join("x");
+        assert_eq!(turns.baseline_holders(&x), if keeps_it { vec!["b".to_owned()] } else { Vec::new() });
+        turns.release_session("b");
+        assert!(turns.baseline_holders(&x).is_empty(), "keeps it: {keeps_it}");
+        // A tab of the older session is still answered, and a file b left alone is still listed.
+        assert_eq!(turns.baseline("a", &x).status, BaselineStatus::Available);
+        assert_eq!(turns.baseline_holders(&fx.tree.join("other")), ["a"]);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_could_not_record_a_directory_overtakes_what_is_below_it() {
+    // The second turn's directory is gone at its end: once all of them, once one of two.
+    for alone in [true, false] {
+        let fx = Fixture::new();
+        let gone = fx.temp.0.join("gone");
+        write(&gone, "x", "1\n");
+        write(&fx.tree, "y", "1\n");
+        let (turns, _) = fx.turns().await;
+        let both = [Root::single(&fx.tree), Root { label: "gone".to_owned(), path: gone.clone() }];
+        turn_of(&turns, "a", &both, || {
+            write(&gone, "x", "2\n");
+            write(&fx.tree, "y", "2\n");
+        })
+        .await;
+        let roots = if alone { &both[1..] } else { &both[..] };
+        turn_of(&turns, "b", roots, || std::fs::remove_dir_all(&gone).unwrap()).await;
+        assert!(turns.baseline_holders(&gone.join("x")).is_empty(), "alone: {alone}");
+        assert_eq!(turns.baseline_holders(&fx.tree.join("y")), ["a"]);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repository_the_turn_did_not_record_keeps_no_older_baseline() {
+    let fx = Fixture::new();
+    let inner = fx.tree.join("inner");
+    write(&inner, "x", "1\n");
+    git(&inner, &["init", "-q"]);
+    write(&fx.tree, "y", "1\n");
+    let (turns, _) = fx.turns().await;
+    let both = [Root::single(&fx.tree), Root { label: "inner".to_owned(), path: inner.clone() }];
+    let x = inner.join("x");
+    for session in ["a", "b"] {
+        turn_of(&turns, session, &both, || write(&inner, "x", format!("{session}\n"))).await;
+    }
+    // Recorded as a directory of its own and left alone: its baseline stands.
+    turn_of(&turns, "b", &both, || write(&fx.tree, "y", "2\n")).await;
+    assert_eq!(turns.baseline("b", &x).status, BaselineStatus::Available);
+    // The search for it came too late: the turn may have changed anything in it.
+    turn_of(&turns, "b", &fx.roots(), || write(&inner, "x", "3\n")).await;
+    assert_eq!(turns.baseline("b", &x).status, BaselineStatus::None);
+    assert!(turns.baseline_holders(&x).is_empty());
+}

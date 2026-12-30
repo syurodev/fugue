@@ -1,5 +1,5 @@
-//! The changed-line marks of `ReadLocalFile`: which baseline a read is compared with, who may have
-//! it, and what the answer says of it.
+//! What is answered from the turn baselines: the changed-line marks of `ReadLocalFile`, and
+//! `ReadTurnBaseline`.
 //!
 //! A baseline holds text that may be gone from the disk, so it is given only to the workspace of
 //! its session and only while the vault is unlocked.
@@ -8,16 +8,18 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use fugue_platform::errcode::Code;
 use fugue_proto::generated::fugue::workspace::v1 as pb;
 use fugue_rpc::RpcResult;
 use fugue_snapshot::{BaselineStatus, BaselineView};
 use fugue_workspace::files::{LocalContent, LocalFile};
 use futures::future::BoxFuture;
 
+use super::errors::said;
 use super::files::wire;
 use super::line_diff::differences;
 use super::work::Lane;
-use super::WorkspaceHost;
+use super::{Caller, WorkspaceHost};
 
 /// How long one comparison may take.
 pub(super) const BUDGET: Duration = Duration::from_millis(500);
@@ -128,5 +130,40 @@ impl WorkspaceHost {
             return Ok(Basis::Kept { still, session, view, path });
         }
         Ok(Basis::None)
+    }
+
+    /// What a file held when the turn of this session that last changed it started, from the copy
+    /// the turn snapshots keep in memory. It is looked up by name, so that a file that is gone is
+    /// not refused: one a turn was seen to delete answers `none`. The path is confined to the root
+    /// like that of a read. As for the marks, only a session of the workspace is answered, and no
+    /// text while the vault is locked.
+    pub(super) async fn turn_baseline(
+        self: Arc<Self>,
+        _: Caller,
+        req: pb::ReadTurnBaselineRequest,
+    ) -> RpcResult<pb::ReadTurnBaselineResponse> {
+        if req.session_id.is_empty() {
+            return Err(said(Code::InvalidArgument, "session_id is required"));
+        }
+        let (id, root, path) = (req.workspace_id.clone(), req.root_name, req.path);
+        let path =
+            self.with_workspace(req.workspace_id, Lane::Files, move |host, ws| host.model.resolve_path_or_gone(ws, &root, &path)).await?;
+        let status = |status: &str| pb::ReadTurnBaselineResponse { status: status.to_owned(), ..Default::default() };
+        let (Some(source), Some(baselines)) = (self.marks.get(), self.baselines.get()) else { return Ok(status("none")) };
+        let Some(still) = (source.unlocked)() else { return Ok(status("locked")) };
+        if (source.workspace_of)(req.session_id.clone()).await.as_deref() != Some(id.as_str()) {
+            return Ok(status("none"));
+        }
+        let view = baselines(&req.session_id, &path);
+        if !still() {
+            return Ok(status("locked"));
+        }
+        Ok(pb::ReadTurnBaselineResponse {
+            status: view.status.as_str().to_owned(),
+            turn_id: view.turn_id,
+            content: view.content,
+            file_existed: view.file_existed,
+            ..Default::default()
+        })
     }
 }

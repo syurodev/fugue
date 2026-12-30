@@ -2,7 +2,7 @@
 //! the baselines of the changed files; then the pair is released.
 
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -19,6 +19,7 @@ use super::{candidates, How, Overlaps, Pin, Root, Started, Turns, BASELINE_FILE_
 use crate::added::AddedScan;
 use crate::diff::{Change, ChangeKind};
 use crate::error::{self, Result};
+use crate::limits::SkipReason;
 use crate::repo::{Context, Repo, Slot};
 use crate::text::go_lossy;
 use tokio::sync::Semaphore;
@@ -52,6 +53,8 @@ struct Ended {
     left: Uncovered,
     /// How often a rule had come to cover a recorded file when the end was taken.
     drops: u64,
+    /// The repositories inside this directory that a snapshot of the turn did not record.
+    unseen: Vec<PathBuf>,
 }
 
 fn prefixed(label: &str, path: &[u8]) -> Vec<u8> {
@@ -73,8 +76,13 @@ impl Turns {
         // A clock that went back cannot say which file times came before the start.
         let taken: Option<SystemTime> = (self.clock.now() >= started.taken).then_some(started.taken);
         let (changes, left) = honest(changes, &started.start, &end, taken);
+        let skipped = [&started.start, &end].into_iter().flat_map(|capture| {
+            let nested = capture.skipped.iter().filter(|skip| skip.reason == SkipReason::NestedRepo).map(|skip| &skip.path);
+            nested.chain(capture.nested.iter())
+        });
+        let unseen = skipped.map(|dir| repo.work_tree.join(std::ffi::OsStr::from_bytes(dir))).collect();
         let (label, before) = (started.label.clone(), started.start.tree.clone());
-        Ok(Ended { label, repo, before, after: end.tree, changes, left, drops: end.drops })
+        Ok(Ended { label, repo, before, after: end.tree, changes, left, drops: end.drops, unseen })
     }
 }
 
@@ -113,6 +121,10 @@ impl Turns {
         };
         // What this turn changed is not known, so nothing kept of an earlier one can be trusted.
         if out.metadata.status == TURN_DIFF_UNAVAILABLE {
+            if let Some((pin, _)) = &taken {
+                let roots: Vec<PathBuf> = pin.roots.iter().map(|started| started.repo.work_tree.clone()).collect();
+                self.baselines.stale(session, pin.started, &[], &roots);
+            }
             self.baselines.drop_session(session);
         }
         // Read after the end snapshot: a turn that started meanwhile met this one.
@@ -136,12 +148,14 @@ impl Turns {
             pin.roots.iter().map(|started| timeout_at(deadline, self.end_root(context, id, started, deadline, own))).collect();
         let mut left = Uncovered { directories_missed_at_start: pin.missing.len(), ..Uncovered::default() };
         let mut roots = Vec::with_capacity(pin.roots.len());
-        for root in join_all(jobs).await {
+        let mut missed = Vec::new();
+        for (root, started) in join_all(jobs).await.into_iter().zip(&pin.roots) {
             match root {
                 Ok(Ok(root)) => roots.push(root),
-                _ => left.directories_missed_at_end += 1,
+                _ => missed.push(started.repo.work_tree.clone()),
             }
         }
+        left.directories_missed_at_end = missed.len();
         if roots.is_empty() {
             return TurnEnd::unavailable();
         }
@@ -157,6 +171,10 @@ impl Turns {
         if left.directories_missed_at_start + left.directories_missed_at_end > 0 {
             self.baselines.drop_session(session);
         }
+        // What could not be seen may hold changes: the repositories no directory of this turn
+        // records (a capture does not list those that have one), and the directories the end missed.
+        missed.extend(roots.iter().flat_map(|root| root.unseen.iter().cloned()));
+        self.baselines.stale(session, pin.started, &[], &missed);
         self.keep_baselines(context, session, turn, pin.started, &roots, deadline).await;
         TurnEnd { metadata, content, notice, scan_incomplete: !finished || skipped > 0, left }
     }
@@ -210,7 +228,7 @@ impl Turns {
         let changed = roots
             .iter()
             .flat_map(|root| root.changes.iter().map(|change| root.repo.work_tree.join(std::ffi::OsStr::from_bytes(&change.path))));
-        self.baselines.stale(session, &changed.collect::<Vec<_>>());
+        self.baselines.stale(session, started, &changed.collect::<Vec<_>>(), &[]);
         let work = async {
             let mut entries = Vec::new();
             let counts: Vec<usize> = roots.iter().map(|root| candidates(&root.changes).count()).collect();

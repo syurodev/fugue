@@ -249,32 +249,4 @@ impl WorkspaceHost {
             .collect();
         Ok(pb::FindWorkspaceFilesResponse { files, truncated: found.truncated, ..Default::default() })
     }
-
-    /// What a file held when the turn of this session that last changed it started, from the copy
-    /// the turn snapshots keep in memory. It is looked up by name, so that a file that is gone is
-    /// not refused: one a turn was seen to delete answers `none`. The path is confined to the root
-    /// like that of a read.
-    pub(super) async fn turn_baseline(
-        self: Arc<Self>,
-        _: Caller,
-        req: pb::ReadTurnBaselineRequest,
-    ) -> RpcResult<pb::ReadTurnBaselineResponse> {
-        if req.session_id.is_empty() {
-            return Err(said(Code::InvalidArgument, "session_id is required"));
-        }
-        let path = self
-            .with_workspace(req.workspace_id, Lane::Files, move |host, ws| host.model.resolve_path_or_gone(ws, &req.root_name, &req.path))
-            .await?;
-        let Some(baselines) = self.baselines.get() else {
-            return Ok(pb::ReadTurnBaselineResponse { status: "none".to_owned(), ..Default::default() });
-        };
-        let view = baselines(&req.session_id, &path);
-        Ok(pb::ReadTurnBaselineResponse {
-            status: view.status.as_str().to_owned(),
-            turn_id: view.turn_id,
-            content: view.content,
-            file_existed: view.file_existed,
-            ..Default::default()
-        })
-    }
 }
