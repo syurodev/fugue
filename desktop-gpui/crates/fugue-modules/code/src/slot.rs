@@ -9,7 +9,6 @@ use ui_kit::{CodeText, ContextMenu, Tween};
 
 use crate::follow::Aim;
 use crate::reading::{ReadPieces, Reading};
-use crate::words;
 
 /// A tab among those of every workspace: its workspace, root and path.
 pub(crate) type TabKey = (String, String, String);
