@@ -87,6 +87,47 @@ pub(crate) fn of(source: &str) -> Option<Vec<View>> {
     (!matches!(parts.as_slice(), [View::Prose(_)])).then_some(parts)
 }
 
+/// What was found of the texts of a message that plain counts did not pass, so that each is read once.
+#[derive(Default)]
+pub(crate) struct Judged(Vec<(SharedString, bool)>);
+
+impl Judged {
+    fn passes(&mut self, text: &SharedString, before: &[(SharedString, bool)]) -> bool {
+        // A refused text that has grown is not asked about again: a long hostile one would be read at every token.
+        let known = before.iter().find(|(held, passed)| held == text || !passed && text.starts_with(held.as_str()));
+        let passed = match known {
+            Some(&(_, passed)) => passed,
+            None => match depth::counted(text) {
+                Some(true) => return true,
+                Some(false) => false,
+                None => depth::drawable(text),
+            },
+        };
+        self.0.push((text.clone(), passed));
+        passed
+    }
+}
+
+/// The parts of the text of a message as they are drawn, one the view cannot draw as it is written; `None` when the
+/// text is drawn whole.
+pub(crate) fn of_message(source: &SharedString, judged: &mut Judged) -> Option<Vec<View>> {
+    let mut parts = views(source);
+    let before = std::mem::take(&mut judged.0);
+    let mut refused = false;
+    for part in &mut parts {
+        // A fenced block read alone is code to its end, unless a bare carriage return ends a line in it.
+        if matches!(part, View::Code { source, .. } if source.replace("\r\n", "").find('\r').is_none()) {
+            continue;
+        }
+        let Some(text) = part.text_mut() else { continue };
+        if !judged.passes(text, &before) {
+            *text = depth::written(text).into();
+            refused = true;
+        }
+    }
+    (refused || !matches!(parts.as_slice(), [View::Prose(_)])).then_some(parts)
+}
+
 /// The definitions and footnotes `text` holds itself, by the view's own parser: one quoted in a code span is none.
 fn held(text: &str) -> HashSet<String> {
     let mut held = HashSet::new();

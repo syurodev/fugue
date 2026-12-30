@@ -14,6 +14,8 @@ mod diagram_size;
 mod diagram_view;
 mod diagram_viewer;
 mod fences;
+#[cfg(test)]
+mod gate_tests;
 mod images;
 mod links;
 mod md_alert;

@@ -37,6 +37,7 @@ const PART_GAP: f32 = 12.0;
 struct Split {
     source: Option<SharedString>,
     parts: Option<Vec<View>>,
+    judged: parts::Judged,
 }
 
 impl Split {
@@ -44,7 +45,7 @@ impl Split {
         if self.source.as_ref() == Some(source) {
             return;
         }
-        self.parts = parts::of(source);
+        self.parts = parts::of_message(source, &mut self.judged);
         self.source = Some(source.clone());
     }
 }
