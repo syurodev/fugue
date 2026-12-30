@@ -14,9 +14,12 @@ import (
 var (
 	gpuiCanvasCall = regexp.MustCompile(`\bcanvas\s*\(`)
 	// Calls whose closure runs after the draw.
-	gpuiAfterDraw    = regexp.MustCompile(`\b(defer|defer_in|on_next_frame|on_mouse_event|spawn|spawn_in|listener)\s*\(`)
-	gpuiNotifyCall   = regexp.MustCompile(`\bnotify\s*\(`)
-	gpuiBareArgument = regexp.MustCompile(`(?:\(|,)\s*([a-z_]\w*)\s*[,)]`)
+	gpuiAfterDraw  = regexp.MustCompile(`\b(defer|defer_in|on_next_frame|on_mouse_event|spawn|spawn_in|listener)\s*\(`)
+	gpuiNotifyCall = regexp.MustCompile(`\bnotify\s*\(`)
+	// A bare name between commas; the comma after it is left for the next one.
+	gpuiBareArgument = regexp.MustCompile(`[(,]\s*([a-z_]\w*)\s*`)
+	gpuiClosureHead  = regexp.MustCompile(`\|[^|]*\|`)
+	gpuiCharLiteral  = regexp.MustCompile(`'(?:\\.|[^'\\])'`)
 )
 
 // gpuiCloses is the index of the parenthesis that closes the one at open, or the end of src.
@@ -53,12 +56,49 @@ func gpuiStatement(src string, from int) int {
 	return len(src)
 }
 
+// gpuiBlank writes spaces over what re finds, so that every offset stays.
+func gpuiBlank(re *regexp.Regexp, src string) string {
+	return re.ReplaceAllStringFunc(src, func(found string) string { return strings.Repeat(" ", len(found)) })
+}
+
+// gpuiNamed are the names given as a whole argument in the call src[open:end], not those of a closure's head.
+func gpuiNamed(src string, open, end int) []string {
+	call := gpuiBlank(gpuiClosureHead, src[open:end])
+	var out []string
+	for _, at := range gpuiBareArgument.FindAllStringSubmatchIndex(call, -1) {
+		if rest := call[at[1]:]; strings.HasPrefix(rest, ",") || strings.HasPrefix(rest, ")") {
+			out = append(out, call[at[2]:at[3]])
+		}
+	}
+	return out
+}
+
+// gpuiBound is the statement of the last `let name =` in src before the offset, from its value on.
+func gpuiBound(src, name string, before int) (from, to int, ok bool) {
+	bound := regexp.MustCompile(`\blet\s+(?:mut\s+)?`+name+`\s*=`).FindAllStringIndex(src[:before], -1)
+	if len(bound) == 0 {
+		return 0, 0, false
+	}
+	from = bound[len(bound)-1][1]
+	return from, gpuiStatement(src, from), true
+}
+
 // gpuiNotifiesDrawn are the offsets in src[from:to] of a notify that runs during the draw.
 func gpuiNotifiesDrawn(src string, from, to int) []int {
-	body := []byte(src[from:to])
-	for _, call := range gpuiAfterDraw.FindAllStringIndex(src[from:to], -1) {
-		for i := call[1]; i < gpuiCloses(src[from:to], call[1]-1); i++ {
+	part := src[from:to]
+	body := []byte(part)
+	blank := func(from, to int) {
+		for i := from; i < to; i++ {
 			body[i] = ' '
+		}
+	}
+	for _, call := range gpuiAfterDraw.FindAllStringIndex(part, -1) {
+		end := gpuiCloses(part, call[1]-1)
+		blank(call[1], end)
+		for _, name := range gpuiNamed(part, call[1]-1, end+1) {
+			if first, last, ok := gpuiBound(part, name, call[0]); ok {
+				blank(first, last)
+			}
 		}
 	}
 	calls := gpuiNotifyCall.FindAllIndex(body, -1)
@@ -76,16 +116,14 @@ func gpuiCanvasLines(src string) []int {
 	for i := range lines {
 		lines[i] = gpuiCodeOnly(lines[i])
 	}
-	code := strings.Join(lines, "\n")
+	code := gpuiBlank(gpuiCharLiteral, strings.Join(lines, "\n"))
 	var found []int
 	for _, call := range gpuiCanvasCall.FindAllStringIndex(code, -1) {
 		end := gpuiCloses(code, call[1]-1) + 1
 		found = append(found, gpuiNotifiesDrawn(code, call[0], end)...)
-		for _, arg := range gpuiBareArgument.FindAllStringSubmatch(code[call[1]-1:end], -1) {
-			bound := regexp.MustCompile(`\blet\s+`+arg[1]+`\s*=`).FindAllStringIndex(code[:call[0]], -1)
-			if len(bound) > 0 {
-				from := bound[len(bound)-1][1]
-				found = append(found, gpuiNotifiesDrawn(code, from, gpuiStatement(code, from))...)
+		for _, name := range gpuiNamed(code, call[1]-1, end) {
+			if from, to, ok := gpuiBound(code, name, call[0]); ok {
+				found = append(found, gpuiNotifiesDrawn(code, from, to)...)
 			}
 		}
 	}
@@ -117,7 +155,7 @@ func gpuiCanvasViolations(r repo) ([]string, error) {
 
 // gpuiCanvasFixtureLines are the lines of the gpui-canvas-bad fixture that are flagged.
 func gpuiCanvasFixtureLines() []int {
-	return []int{6, 10, 18}
+	return []int{6, 10, 18, 44}
 }
 
 func gpuiCanvasWant(file string) []string {

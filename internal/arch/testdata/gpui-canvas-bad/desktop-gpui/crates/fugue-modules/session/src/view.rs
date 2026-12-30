@@ -35,3 +35,25 @@ fn allowed(this: WeakEntity<View>) {
     );
     button().on_click(move |_, _, cx| cx.notify(ID));
 }
+
+fn literal() {
+    canvas(
+        |_, _, cx| {
+            let end = ')';
+            let quote = '\'';
+            cx.notify(ID);
+        },
+        |_, _, _, _| {},
+    );
+}
+
+fn deferred_by_name() {
+    let window = cx.notify(ID);
+    canvas(
+        |_, window, cx| {
+            let later = move |cx: &mut App| cx.notify(ID);
+            cx.defer(later);
+        },
+        |_, _, _, _| {},
+    );
+}
