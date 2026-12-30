@@ -36,6 +36,8 @@ pub enum Fault {
     Outside,
     /// No size of the picture fits in the bytes allowed.
     NoRoom,
+    /// The caller said to stop, by [`Decoded::stop_when`].
+    Stopped,
 }
 
 /// An encoded picture, a PNG or a JPEG.

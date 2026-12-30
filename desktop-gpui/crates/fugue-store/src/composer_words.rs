@@ -112,6 +112,8 @@ pub const PROMPT_TOO_LONG: &str = "prompt.too_long";
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::composer_model::{Op, Target};
+    use crate::composer_tests::{failure, open, open_draft, started};
 
     #[test]
     fn a_code_picks_a_fixed_sentence_and_an_unknown_one_blames_the_request() {
@@ -131,5 +133,27 @@ mod tests {
     #[test]
     fn a_timeout_says_the_host_is_still_working() {
         assert!(failure_text("deadline_exceeded").contains("still working"));
+    }
+
+    /// The sentence names the file and the limit; the fixed words for the code cannot.
+    #[test]
+    fn the_hosts_sentence_about_a_file_is_what_is_shown() {
+        const SAID: &str = "\"a.png\" is too large";
+        let refused = || failure("vendor.attachment_too_large");
+        let mut c = open("ready", "");
+        assert!(c.submit("hello", "id1").is_some());
+        c.on_line("s1", SAID.into());
+        c.on_written(Op::Send, "s1", Err(refused()));
+        assert_eq!(c.failure_line(None), Some(SAID));
+        // The first send of a new session: the sentence goes with the answer and moves with the text.
+        let mut draft = open_draft(false);
+        assert!(draft.submit("hello", "a").is_some());
+        let mut first = started("new", "a", Err(refused()));
+        first.said = Some(SAID.into());
+        let Some(handoff) = draft.on_started("draft:w1", Ok(first)).handoff else { panic!("no handoff") };
+        let mut own = ComposerState::default();
+        own.adopt(handoff);
+        own.show(Target::Session("new".into()), None, "");
+        assert_eq!(own.failure_line(None), Some(SAID));
     }
 }

@@ -147,6 +147,7 @@ mod debug;
 
 #[path = "composer_link_refused.rs"]
 mod refusals;
+use refusals::first_send;
 pub(crate) use refusals::refusal_line;
 use refusals::refusal_text;
 pub use refusals::{refuse, refused};
@@ -191,6 +192,8 @@ pub struct Started {
     /// The id the first send went under: a retry of that send attaches to the original.
     pub send_id: String,
     pub sent: Result<(), RpcFailure>,
+    /// The host's sentence for a refused first send: a `Line` would find no composer of the new session.
+    pub said: Option<String>,
 }
 
 /// The command id of the first send of a start made under `start_id`.
@@ -300,11 +303,7 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
             ComposerCommand::Start { command_id, send_id, spec, text, files, requester } => {
                 let workspace_id = spec.workspace_id.clone();
                 let result = match client.start_session(&command_id, spec).await {
-                    Ok(session_id) => {
-                        // The send is its own call under its own id; a retry of the start does not repeat it.
-                        let sent = client.send(&send_id, &session_id, text, files).await.map_err(failed);
-                        Ok(Started { session_id, send_id, sent })
-                    }
+                    Ok(session_id) => Ok(first_send(&client, session_id, send_id, text, files).await),
                     Err(err) => Err(failed(err)),
                 };
                 reply(&updates, ComposerUpdate::Started { workspace_id, result, requester });

@@ -101,3 +101,14 @@ async fn every_refused_write_sends_the_hosts_sentence_before_its_answer() {
         assert_eq!((written, result.map_err(|failure| failure.code)), (op, Err("vendor.session_state".to_owned())));
     }
 }
+
+/// A new session has no composer for a `Line` yet: the sentence goes with the start's answer.
+#[tokio::test]
+async fn a_refused_first_send_carries_the_hosts_sentence() {
+    let (_dir, client) = refusing_host().await;
+    let started = first_send(&client, "s".into(), "c".into(), "text".into(), vec![]).await;
+    assert_eq!(
+        (started.said.as_deref(), started.sent.map_err(|failure| failure.code)),
+        (Some(SENTENCE), Err("vendor.session_state".into()))
+    );
+}

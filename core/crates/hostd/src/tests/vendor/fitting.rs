@@ -5,7 +5,9 @@ use std::io::Cursor;
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::Engine;
 use fugue_platform::errcode::Code;
+use fugue_proto::generated::fugue::host::v1::ErrorDetail;
 use fugue_vendor_contract::Attachment;
 use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
 
@@ -75,6 +77,11 @@ async fn a_refused_message_leaves_no_turn_and_no_row() {
     assert!(host.transcripts.records().transcript(&session, 0, 100).await.unwrap().is_empty());
     let answer = failed.rpc();
     assert!(!answer.message().contains("large.pdf"), "{}", answer.message());
+    // The sentence with the file reaches the user all the same.
+    let base64 = base64::engine::general_purpose::STANDARD_NO_PAD;
+    let detail = base64.decode(&answer.proto_detail().unwrap().encoded).unwrap();
+    let detail = fugue_rpc::decode_message::<ErrorDetail>(&detail).unwrap();
+    assert!(detail.user_message.starts_with("\"large.pdf\" is too large to send"), "{}", detail.user_message);
     // The command id is free for the message without the file.
     host.send("send-1", &session, "look").await.unwrap();
     host.stop().await;
@@ -126,5 +133,27 @@ async fn a_stop_while_the_session_resumes_keeps_the_scaled_message_back() {
     assert_eq!(sent.unwrap_err().code, Code::Canceled);
     assert!(host.vendor.sent().is_empty());
     assert!(host.transcripts.records().transcript(&session, 0, 100).await.unwrap().is_empty());
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_close_while_the_images_are_scaled_down_ends_the_send() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    let place = images::place().await.unwrap();
+    let large = message(&session, "design.png", "image/png", design());
+    let both = async {
+        tokio::join!(host.service.send_command("send-1", large), async {
+            while !host.service.preparing.busy(&session) {
+                tokio::task::yield_now().await;
+            }
+            host.service.close_command("close-1", &session).await.unwrap();
+        })
+    };
+    let ended = tokio::time::timeout(Duration::from_secs(5), both).await;
+    let Ok((sent, ())) = ended else { panic!("the send did not end") };
+    drop(place);
+    assert!(sent.is_err());
+    assert!(host.vendor.sent().is_empty());
     host.stop().await;
 }

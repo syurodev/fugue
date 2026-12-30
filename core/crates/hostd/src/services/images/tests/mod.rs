@@ -6,12 +6,18 @@ use std::sync::Arc;
 use fugue_vendor_contract::{Attachment, ImageLimits};
 use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
 
-use super::fit::{all_as_they_are, fit};
+use super::fit::all_as_they_are;
 use super::image_id;
+use tokio_util::sync::CancellationToken;
 
 const LIMITS: ImageLimits =
     ImageLimits { long_edge: 2576, patches: 4784, line_bytes: (8 << 20) - (256 << 10), region_bytes: 5 << 19, max_side: 8000 };
 const TOOL: Option<&str> = Some("fugue_view_image");
+
+/// As the host calls it, with a caller that waits.
+fn fit(text: &str, files: Vec<Attachment>, limits: ImageLimits, tool: Option<&str>) -> Result<Vec<Attachment>, String> {
+    super::fit::fit(text, files, limits, tool, &CancellationToken::new())
+}
 
 fn png(width: u32, height: u32) -> Vec<u8> {
     let image = RgbImage::from_fn(width, height, |x, y| Rgb([(x % 251) as u8, (y % 241) as u8, 7]));
@@ -86,9 +92,9 @@ fn a_session_without_the_tool_is_not_told_of_it() {
 fn several_images_and_a_pdf_share_one_line() {
     let small = png(100, 100);
     let files = vec![
-        file("one.png", "image/png", noise(1500, 1500)),
+        file("one.png", "image/png", noise(1500, 700)),
         file("small.png", "image/png", small.clone()),
-        file("two.png", "image/png", noise(1500, 1500)),
+        file("two.png", "image/png", noise(1500, 700)),
         file("paper.pdf", "application/pdf", vec![b'x'; 1 << 20]),
     ];
     let fitted = fit("look", files, LIMITS, TOOL).unwrap();
@@ -162,4 +168,27 @@ fn a_long_name_is_cut_and_the_limit_stays() {
     let pdf = vec![file(&name.replace("png", "pdf"), "application/pdf", vec![b'x'; 7 << 20])];
     let refused = fit("", pdf, LIMITS, TOOL).unwrap_err();
     assert!(refused.len() <= 256 && refused.contains("MB"), "{refused}");
+}
+
+#[test]
+fn an_overview_too_small_to_read_is_refused() {
+    let filler = || file("paper.pdf", "application/pdf", vec![b'x'; 5_900_000]);
+    // Noise does not compress: in what the PDF leaves, only a thumbnail fits.
+    for (width, height) in [(1200, 1600), (500, 500)] {
+        let files = vec![filler(), file("shot.png", "image/png", noise(width, height))];
+        let refused = fit("", files, LIMITS, TOOL).unwrap_err();
+        assert!(refused.starts_with("\"shot.png\" would be too small to read") && refused.contains("Remove"), "{refused}");
+    }
+    // What compresses keeps its size in the same room.
+    let fitted = fit("", vec![filler(), file("flat.png", "image/png", png(1500, 3000))], LIMITS, TOOL).unwrap();
+    let shown = fugue_imagehdr::inspect(&fitted[1].data).unwrap();
+    assert!(shown.height >= 1000, "{}x{}", shown.width, shown.height);
+}
+
+#[test]
+fn a_message_nobody_waits_for_is_not_worked_on() {
+    let gone = CancellationToken::new();
+    gone.cancel();
+    let files = vec![file("design.png", "image/png", png(3544, 100))];
+    assert_eq!(super::fit::fit("", files, LIMITS, TOOL, &gone).map(drop), Err(String::new()));
 }

@@ -102,7 +102,8 @@ async fn a_steer_never_lands_in_a_turn_the_user_did_not_see() {
     host.send("send-2", &session, "next").await.unwrap();
     let live = host.service.live(&session).unwrap();
     // What a call taken while `turn-1` ran, or before any turn, hands the actor now.
-    for (at, seen) in [Seen::Turn("turn-1".to_owned()), Seen::Nothing].into_iter().enumerate() {
+    // The last is what a steer saw while the first send was starting, and then spent scaling.
+    for (at, seen) in [Seen::Turn("turn-1".to_owned()), Seen::Nothing, Seen::Starting(1)].into_iter().enumerate() {
         let claim = deliver::Claim::new(&format!("late-{at}"), [0; 32]);
         let input = fugue_vendor_contract::Input { text: "late".to_owned(), ..Default::default() };
         let sent = super::sent::Sent::new("late".to_owned(), Vec::new());

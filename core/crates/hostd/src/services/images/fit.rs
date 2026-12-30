@@ -8,9 +8,12 @@ use fugue_imagehdr::Refusal;
 use fugue_imagework::{Keep, MAX_DECODE_BYTES};
 use fugue_vendor_contract::composer::format_attachment_size;
 use fugue_vendor_contract::{base64_len, bytes_in, sanitize_attachment_name, Attachment, AttachmentKind, ImageLimits};
+use tokio_util::sync::CancellationToken;
 
 use super::image_id;
 
+/// An overview with a long edge under this, or under the image's own, cannot be read.
+const MIN_EDGE: u32 = 1000;
 /// The most bytes of a file's name in a refusal, which must stay short enough to be passed on whole.
 const NAME_BYTES: usize = 96;
 
@@ -97,7 +100,13 @@ fn note(id: &str, shown: (u32, u32), original: (u32, u32), tool: Option<&str>) -
 }
 
 /// `file` as an overview of at most `room` in base64.
-fn overview(file: &Attachment, room: usize, limits: ImageLimits, tool: Option<&str>) -> Result<Attachment, String> {
+fn overview(
+    file: &Attachment,
+    room: usize,
+    limits: ImageLimits,
+    tool: Option<&str>,
+    gone: &CancellationToken,
+) -> Result<Attachment, String> {
     let named = name(file);
     let size = fugue_imagehdr::inspect(&file.data);
     if size == Err(Refusal::TooLarge) {
@@ -121,7 +130,7 @@ fn overview(file: &Attachment, room: usize, limits: ImageLimits, tool: Option<&s
             size_words(bytes_in(room))
         )
     };
-    let decoded = match fugue_imagework::decode(&file.data) {
+    let mut decoded = match fugue_imagework::decode(&file.data) {
         Ok(decoded) => decoded,
         Err(fugue_imagework::Fault::TooLarge) => {
             return unchanged(format!(
@@ -132,9 +141,14 @@ fn overview(file: &Attachment, room: usize, limits: ImageLimits, tool: Option<&s
         Err(_) => return unchanged(unreadable()),
     };
     let original = decoded.size();
-    let picture = decoded
-        .overview(keep(limits), bytes_in(room))
-        .map_err(|_| format!("\"{named}\" is too large to send with the other files of this message. Send it on its own."))?;
+    let token = gone.clone();
+    decoded.stop_when(move || token.is_cancelled());
+    // PNG first, then JPEG, at each size; a size too small to read is not sent.
+    let crowded = || format!("\"{named}\" would be too small to read beside the other files. Remove some, or send it on its own.");
+    let picture = decoded.overview(keep(limits), bytes_in(room)).map_err(|_| crowded())?;
+    if picture.width.max(picture.height) < original.0.max(original.1).min(MIN_EDGE) {
+        return Err(crowded());
+    }
     let note = note(&image_id(&file.data), (picture.width, picture.height), original, tool);
     let media_type = picture.media.as_str().to_owned();
     Ok(Attachment { name: file.name.clone(), media_type, data: Arc::new(picture.data), note })
@@ -143,16 +157,26 @@ fn overview(file: &Attachment, room: usize, limits: ImageLimits, tool: Option<&s
 /// `files` as they go into the line with `text`, in their order. The images share the room left,
 /// the smallest first, so that what a small one does not use goes to the larger ones. An `Err` is
 /// the sentence for the user. Blocking: it decodes, one image at a time.
-pub(crate) fn fit(text: &str, mut files: Vec<Attachment>, limits: ImageLimits, tool: Option<&str>) -> Result<Vec<Attachment>, String> {
+pub(crate) fn fit(
+    text: &str,
+    mut files: Vec<Attachment>,
+    limits: ImageLimits,
+    tool: Option<&str>,
+    gone: &CancellationToken,
+) -> Result<Vec<Attachment>, String> {
     let mut room = image_room(text, &files, limits)?;
     let mut images: Vec<usize> = (0..files.len()).filter(|&at| files[at].kind() == AttachmentKind::Image).collect();
     images.sort_by_key(|&at| files[at].data.len());
     let mut left = images.len();
     for at in images {
+        // Nobody reads what comes of it.
+        if gone.is_cancelled() {
+            return Err(String::new());
+        }
         let share = room / left.max(1);
         left -= 1;
         if !as_it_is(&files[at], share, limits) {
-            files[at] = overview(&files[at], share, limits, tool)?;
+            files[at] = overview(&files[at], share, limits, tool, gone)?;
         }
         room = room.saturating_sub(base64_len(files[at].data.len()));
     }

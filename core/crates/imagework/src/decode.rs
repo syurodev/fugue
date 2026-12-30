@@ -11,7 +11,10 @@ use crate::{Fault, Media, Picture, Rect, MAX_DECODE_BYTES};
 
 /// A decoded image, oriented and of 8 bits a channel. It is as large as the image: drop it as
 /// soon as the picture is made.
-pub struct Decoded(DynamicImage);
+pub struct Decoded {
+    image: DynamicImage,
+    stopped: Box<dyn Fn() -> bool + Send>,
+}
 
 /// Decodes `raw`; of an animation the first frame.
 pub fn decode(raw: &[u8]) -> Result<Decoded, Fault> {
@@ -40,7 +43,7 @@ pub fn decode(raw: &[u8]) -> Result<Decoded, Fault> {
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
     let mut image = eight_bits(DynamicImage::from_decoder(decoder).map_err(fault)?);
     image.apply_orientation(orientation);
-    Ok(Decoded(image))
+    Ok(Decoded { image, stopped: Box::new(|| false) })
 }
 
 fn fault(error: image::ImageError) -> Fault {
@@ -62,15 +65,20 @@ fn eight_bits(image: DynamicImage) -> DynamicImage {
 }
 
 impl Decoded {
+    /// Has [`Decoded::overview`] and [`Decoded::region`] give up once `stopped` says so.
+    pub fn stop_when(&mut self, stopped: impl Fn() -> bool + Send + 'static) {
+        self.stopped = Box::new(stopped);
+    }
+
     /// The width and height as shown.
     pub fn size(&self) -> (u32, u32) {
-        (self.0.width(), self.0.height())
+        (self.image.width(), self.image.height())
     }
 
     /// The whole image, no larger than `keep` and `max_bytes` allow.
     pub fn overview(&self, keep: Keep, max_bytes: usize) -> Result<Picture, Fault> {
         let (width, height) = self.size();
-        encode_within(&self.0, Rect { x: 0, y: 0, width, height }, keep, max_bytes)
+        encode_within(&self.image, Rect { x: 0, y: 0, width, height }, keep, max_bytes, &self.stopped)
     }
 
     /// The part of `x`, `y`, `width`, `height` that is on the image, at the original resolution
@@ -80,7 +88,7 @@ impl Decoded {
         let (x, width) = clip(x, width, of_width)?;
         let (y, height) = clip(y, height, of_height)?;
         let rect = Rect { x, y, width, height };
-        encode_within(&self.0, rect, keep, max_bytes).map(|picture| (picture, rect))
+        encode_within(&self.image, rect, keep, max_bytes, &self.stopped).map(|picture| (picture, rect))
     }
 }
 

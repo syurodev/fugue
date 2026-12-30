@@ -90,6 +90,7 @@ impl Actor {
         {
             let mut gate = self.live.gate();
             (gate.sending, gate.stop_requested) = (true, false);
+            gate.sends += 1;
         }
         // The actor hears of a lock only after this: a turn of the vendor's own is stopped at once.
         let lock = self.stop_own_on_lock();

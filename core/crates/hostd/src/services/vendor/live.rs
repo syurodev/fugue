@@ -84,8 +84,8 @@ pub(super) enum Change {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Seen {
     Turn(String),
-    /// A message is on its way to the vendor and its turn has no name yet.
-    Starting,
+    /// A message is on its way to the vendor and its turn has no name yet; which send it is.
+    Starting(u64),
     Nothing,
 }
 
@@ -118,6 +118,8 @@ pub(super) struct Gate {
     pub(super) sending: bool,
     /// The user stopped the message before its turn was known.
     pub(super) stop_requested: bool,
+    /// The sends the actor began, to tell one from the next.
+    pub(super) sends: u64,
     /// The turn the user asked to stop: its end is recorded as interrupted.
     pub(super) interrupted: Option<String>,
     /// The turn of each cancel of queued messages that has not failed: that turn is being
@@ -192,7 +194,7 @@ impl Live {
         }
         match gate.sending.then(|| self.session.running_turn()) {
             Some(Some(turn)) => Seen::Turn(turn.id),
-            Some(None) => Seen::Starting,
+            Some(None) => Seen::Starting(gate.sends),
             None => Seen::Nothing,
         }
     }

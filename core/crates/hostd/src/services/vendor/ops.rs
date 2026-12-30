@@ -293,6 +293,8 @@ impl VendorSessions {
         // A resume under way has no actor to ask: it is told here, and its token ends at once.
         self.note_close(session);
         self.tokens.revoke_session(session);
+        // A message being scaled down goes with it.
+        self.preparing.stop(session);
         if let Some(live) = self.live(session) {
             live.request_close(CloseReason::UserRequest);
             live.wait().await;

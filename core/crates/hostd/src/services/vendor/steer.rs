@@ -99,10 +99,12 @@ impl Actor {
             return Ok(Err(turn_not_active()));
         }
         let Some(turn) = self.fugue_turn() else { return Ok(Err(turn_not_active())) };
-        // Commands are taken in order, so a turn that was starting is the one running now.
+        // A steer is enqueued after its images are scaled, and other sends may have gone by: a turn
+        // that was starting is the one running now only if no send began since.
+        let sends = self.live.gate().sends;
         let same = match seen {
             Seen::Turn(saw) => saw == turn,
-            Seen::Starting => true,
+            Seen::Starting(send) => send == sends,
             Seen::Nothing => false,
         };
         if !same {
