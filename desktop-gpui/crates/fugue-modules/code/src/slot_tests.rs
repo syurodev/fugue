@@ -318,7 +318,7 @@ fn a_second_answer_of_the_same_text_does_not_lose_the_first_parse(cx: &mut TestA
     let text = document();
     let update = bench.slot.read_with(bench.cx, |slot, _| slot.reads.answer(Ok(file("a.md", &text))).unwrap());
     let store = bench.slot.read_with(bench.cx, |slot, _| slot.store.clone());
-    // The same file twice, each in a text of its own, drawn in between and with the parse still under way.
+    // Twice, each in a text of its own, drawn in between, the parse still under way.
     let again = bench.slot.read_with(bench.cx, |slot, _| slot.reads.answer(Ok(file("a.md", &text))));
     for update in [Some(update), again].into_iter().flatten() {
         bench.cx.update(|window, cx| {
@@ -374,7 +374,6 @@ fn a_tab_left_and_come_back_to_during_the_parse_gets_its_pieces(cx: &mut TestApp
     let mut bench = bench(cx);
     let text = document();
     bench.open("w1", "a.md", None);
-    // Answered and drawn, the parse not yet run.
     let answer = |bench: &mut Bench| {
         let update = bench.slot.read_with(bench.cx, |slot, _| {
             let (_, tab) = slot.code.active().unwrap();
@@ -397,6 +396,5 @@ fn a_tab_left_and_come_back_to_during_the_parse_gets_its_pieces(cx: &mut TestApp
     }
     answer(&mut bench);
     bench.frames();
-    let pieces = bench.slot.update(bench.cx, |slot, _| slot.reading_of_view().unwrap().pieces.len());
-    assert!(pieces >= 300, "{pieces}");
+    assert!(bench.slot.update(bench.cx, |slot, _| slot.reading_of_view().unwrap().pieces.len()) >= 300);
 }
