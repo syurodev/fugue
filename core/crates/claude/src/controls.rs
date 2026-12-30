@@ -6,7 +6,7 @@ use fugue_platform::redact::Secret;
 use fugue_transcript::Redactor;
 use fugue_vendor_contract::{
     invalid_mode, normalize_efforts, sanitize_title_masked, Capability, CommandResult, ContextCategory, ContextUsage, EffortSwitch,
-    InterruptReceipt, LoginState, McpAuth, McpServerStatus, ModeCapability, ModeInfo, ModeSwitch, Model, SendNow,
+    ImageLimits, InterruptReceipt, LoginState, McpAuth, McpServerStatus, ModeCapability, ModeInfo, ModeSwitch, Model, SendNow,
 };
 
 use crate::limits::{safe_id, MAX_COMMANDS, MAX_ID_BYTES};
@@ -57,6 +57,11 @@ pub fn mode_capability() -> ModeCapability {
     }
 }
 
+/// The high resolution tier of the models. An older model scales down further by itself, and
+/// coordinates are always of the original. A region is small enough that the CLI, which echoes a
+/// tool result twice in one line, stays under the line limit of the host.
+const IMAGE_LIMITS: ImageLimits = ImageLimits { long_edge: 2576, patches: 4784, region_bytes: 5 << 19 };
+
 /// What a Claude Code session offers.
 pub fn capability() -> Capability {
     Capability {
@@ -69,6 +74,7 @@ pub fn capability() -> Capability {
         direct_quota: true,
         effort: true,
         image_input: true,
+        images: Some(IMAGE_LIMITS),
         file_input: true,
         model_list: true,
         mode: mode_capability(),

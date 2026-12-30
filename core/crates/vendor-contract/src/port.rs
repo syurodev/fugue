@@ -38,6 +38,18 @@ impl LoginState {
     }
 }
 
+/// What the models of an adapter keep of an image, and what one of its lines may carry. An image
+/// over it goes as a smaller overview, and its original can be looked at in regions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImageLimits {
+    /// The longest side a model keeps.
+    pub long_edge: u32,
+    /// The most visual tokens a model keeps of one image, squares of 28 pixels.
+    pub patches: u32,
+    /// The most bytes of one region answered to a tool call.
+    pub region_bytes: usize,
+}
+
 /// The adapter's declared contract: UI and policy rely only on what is declared here.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[allow(missing_docs)]
@@ -53,6 +65,8 @@ pub struct Capability {
     pub model_list: bool,
     pub effort: bool,
     pub image_input: bool,
+    /// `None`: images go as they are and no tool looks at them.
+    pub images: Option<ImageLimits>,
     pub file_input: bool,
     pub mode: ModeCapability,
     pub effort_switch: Option<EffortSwitch>,

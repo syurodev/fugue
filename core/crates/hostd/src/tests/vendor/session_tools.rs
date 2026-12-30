@@ -115,10 +115,13 @@ async fn a_start_hands_the_bridge_a_token_that_reaches_no_argv_log_journal_or_fi
     let spec = spec(&host);
     assert_eq!(token.reveal().len(), 64);
     assert_eq!((spec.bridge_binary.as_str(), spec.bridge_socket.as_str()), ("/fugue/fugue-mcp-bridge", "/fugue/host.sock"));
-    assert!(spec.bridge_pre_approved.is_empty(), "no tool is pre-approved");
+    assert_eq!(spec.bridge_pre_approved, ["fugue_view_image"], "one tool is pre-approved, no memory tool");
     let argv = fugue_claude::session_argv(Path::new("claude"), &spec).unwrap();
     let argv: Vec<_> = argv.iter().map(|arg| arg.to_string_lossy()).collect();
     let argv = argv.join(" ");
+    // By its exact name: the memory tools are asked for as before.
+    assert!(argv.contains("--allowedTools mcp__fugue__fugue_view_image --mcp-config"), "{argv}");
+    assert!(!argv.contains("fugue_memory"), "{argv}");
     assert!(argv.contains("${FUGUE_SESSION_TOKEN}") && !argv.contains(token.reveal()), "{}", argv.len());
 
     let served = Served::over(&host);
@@ -136,7 +139,7 @@ async fn a_start_hands_the_bridge_a_token_that_reaches_no_argv_log_journal_or_fi
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_attached_session_gets_the_memory_tools_and_no_other() {
+async fn an_attached_session_gets_the_memory_tools_the_image_tool_and_no_other() {
     let host = Host::start().await;
     let (session, token) = started(&host, "start-1", PID).await;
     let served = Served::over(&host);
@@ -144,7 +147,7 @@ async fn an_attached_session_gets_the_memory_tools_and_no_other() {
     assert_eq!((attached.session_id, attached.role.as_str()), (session, "assistant"));
     let ctx = served.connection(1, Some(PID));
     let names: Vec<String> = served.tools.list_tools(ctx).unwrap().tools.into_iter().map(|tool| tool.name).collect();
-    assert_eq!(names, ["fugue_memory_get", "fugue_memory_overview", "fugue_memory_search", "fugue_memory_write"]);
+    assert_eq!(names, ["fugue_memory_get", "fugue_memory_overview", "fugue_memory_search", "fugue_memory_write", "fugue_view_image"]);
     for name in ["fugue_db_query", "fugue_task_start", "Bash", ""] {
         let call = pb::CallToolRequest { name: name.to_owned(), ..Default::default() };
         let missing = served.tools.call_tool(ctx, call).await.unwrap_err();

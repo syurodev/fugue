@@ -9,6 +9,7 @@ use fugue_platform::errcode::Error;
 use fugue_vendor_contract::StartSpec;
 
 use super::tokens::{SessionTokens, TokenGrant};
+use super::views::VIEW_IMAGE;
 
 const BINARY: &str = "fugue-mcp-bridge";
 
@@ -37,7 +38,8 @@ impl Bridge {
         Self::beside(&std::env::current_exe().ok()?, socket)
     }
 
-    /// Gives the start of `spec` a token of its own and this bridge. No tool is pre-approved.
+    /// Gives the start of `spec` a token of its own and this bridge. One tool is pre-approved, by
+    /// its exact name: it only reads an image the user attached to this very session.
     pub(crate) fn equip(
         &self,
         tokens: &Arc<SessionTokens>,
@@ -49,6 +51,7 @@ impl Bridge {
         spec.session_token = token;
         spec.bridge_binary.clone_from(&self.binary);
         spec.bridge_socket.clone_from(&self.socket);
+        spec.bridge_pre_approved = vec![VIEW_IMAGE.to_owned()];
         Ok(grant)
     }
 }

@@ -64,6 +64,7 @@ fugue-secretstore = { path = "crates/secretstore" }
 fugue-login = { path = "crates/login" }
 fugue-claude = { path = "crates/claude" }
 fugue-imagehdr = { path = "crates/imagehdr" }
+fugue-imagework = { path = "crates/imagework" }
 fugue-remoteimage = { path = "crates/remoteimage" }
 fugue-vendorstore = { path = "crates/vendorstore" }
 fugue-memory = { path = "crates/memory" }

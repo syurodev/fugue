@@ -1137,6 +1137,7 @@ dependencies = [
  "fugue-claude",
  "fugue-database",
  "fugue-imagehdr",
+ "fugue-imagework",
  "fugue-interaction",
  "fugue-login",
  "fugue-memory",
@@ -1157,6 +1158,7 @@ dependencies = [
  "fugue-workspace",
  "futures",
  "hmac",
+ "image",
  "jiff 1.1.1",
  "notify",
  "russh",
@@ -1214,6 +1216,7 @@ dependencies = [
 name = "fugue-mcp-bridge"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
  "fugue-platform",
  "fugue-proto",
  "fugue-rpc",

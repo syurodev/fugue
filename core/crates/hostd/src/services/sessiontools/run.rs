@@ -3,7 +3,7 @@
 
 use std::future::Future;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use fugue_platform::errcode::Code;
 use fugue_rpc::{RpcError, RpcResult};
@@ -23,6 +23,9 @@ pub(crate) const HEAVY: usize = 8;
 const DENIALS: u32 = 3;
 /// Writes holding a protected value before the run writes no more.
 const PROTECTED: u32 = 3;
+/// The looks at images in one turn: a model that keeps asking is told to stop, and the next turn
+/// starts anew.
+pub(crate) const VIEWS: u32 = 100;
 
 /// A place among the running calls of a run; a clone of it is the same place.
 pub(super) type Slot = Arc<OwnedSemaphorePermit>;
@@ -33,13 +36,15 @@ pub(crate) struct RunLimits {
     denials: AtomicU32,
     protected: AtomicU32,
     heavy: AtomicUsize,
+    /// The turn of the last look at an image, and the looks in it.
+    views: Mutex<(String, u32)>,
 }
 
 impl Default for RunLimits {
     fn default() -> Self {
         let slots = Arc::new(Semaphore::new(RUNNING));
         let (waiting, denials, protected, heavy) = Default::default();
-        Self { slots, waiting, denials, protected, heavy }
+        Self { slots, waiting, denials, protected, heavy, views: Mutex::default() }
     }
 }
 
@@ -82,6 +87,16 @@ impl RunLimits {
         let _place = Place::take(&self.waiting)?;
         let permit = Arc::clone(&self.slots).acquire_owned().await.map_err(|_| busy())?;
         Ok(Arc::new(permit))
+    }
+
+    /// Counts one look at an image in `turn`; `false` past the bound of the turn.
+    pub(crate) fn view(&self, turn: &str) -> bool {
+        let mut views = self.views.lock().unwrap_or_else(PoisonError::into_inner);
+        if views.0 != turn {
+            *views = (turn.to_owned(), 0);
+        }
+        views.1 = views.1.saturating_add(1);
+        views.1 <= VIEWS
     }
 
     /// A place for a heavy command, which is none of the call places above: it may be held for as

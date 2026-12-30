@@ -75,4 +75,13 @@ message CallToolRequest {
 message CallToolResponse {
   string text = 1;
   bool is_error = 2;
+  // images follow the text in the answer the model reads.
+  repeated ToolImage images = 3;
+}
+
+// ToolImage is a picture a tool answers with.
+message ToolImage {
+  bytes data = 1;
+  // mime_type is image/png or image/jpeg.
+  string mime_type = 2;
 }

@@ -27,6 +27,8 @@ impl Actor {
             // Nothing of the turn stays live except the subagents detached from it.
             self.activity = Activity { background_agents: self.activity.background_agents, ..Activity::default() };
             self.host.activity.set(&self.info.id, self.activity.clone());
+            // The rows of the turn's messages are written: they answer from here on.
+            self.host.transcripts.originals().clear(&self.info.id);
         }
         let notify = !event.state.is_empty() || event.kind == SESSION_CLOSED;
         let kind = event.kind.clone();
