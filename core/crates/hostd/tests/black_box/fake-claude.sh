@@ -58,6 +58,8 @@ while IFS= read -r line; do
     turns=$((turns + 1))
     say '{"type":"system","subtype":"init","session_id":"'"$handle"'","model":"opus","permissionMode":"default","slash_commands":[]}'
     case "$line" in
+    # What the vendor was given, for a test to read.
+    *'keep the line'*) publish line "$line"; reply done ;;
     # A child in a session of its own, whose parent is gone at once.
     *'start detached'*)
       setsid sh -c 'sleep 60 </dev/null >/dev/null 2>&1 & echo $! > "$0.tmp" && mv "$0.tmp" "$0"' "$at/detached.pid"

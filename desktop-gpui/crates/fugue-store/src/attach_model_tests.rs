@@ -96,6 +96,7 @@ fn a_question_names_at_most_the_bound() {
     tray.offered((0..MAX_CHECK_FILES + 3).map(|i| offered(&format!("{i}.txt"))).collect());
     assert_eq!(tray.items().len(), MAX_CHECK_FILES);
     assert_eq!(tray.notice(), Some(TOO_MANY));
+    assert!(TOO_MANY.contains(&fugue_hostlink::MAX_CHECK_FILES.to_string()), "the notice names the limit");
 }
 
 #[test]

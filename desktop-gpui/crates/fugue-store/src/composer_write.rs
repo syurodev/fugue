@@ -23,7 +23,9 @@ impl ComposerState {
         self.pending_line = None;
         self.note = None;
         self.write_starts(&key, command_id);
-        self.inflight.insert(key, Inflight { op, text: text.to_owned(), files, call: None, resends: 0, held_back: false });
+        let references = self.takes_references();
+        let write = Inflight { op, text: text.to_owned(), files, call: None, resends: 0, held_back: false, references };
+        self.inflight.insert(key, write);
         Some(())
     }
 
@@ -304,7 +306,7 @@ impl ComposerState {
                 self.retry = is_transient(&failure.code).then(|| Retry {
                     key: session_id.clone(),
                     op: Op::Send,
-                    text: self.composed(draft_key, &held.text, &held.files),
+                    text: self.composed_for(draft_key, &held.text, &held.files, held.references),
                     files: held.files,
                     command_id: send_id,
                     send_id: String::new(),

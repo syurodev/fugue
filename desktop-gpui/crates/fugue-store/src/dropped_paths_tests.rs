@@ -139,3 +139,14 @@ fn a_path_that_is_not_absolute_is_refused() {
     let sorted = sort(vec![Picked::Path("notes.md".into())]);
     assert!(sorted.refs.is_empty() && sorted.refused.unwrap().contains("no full path"));
 }
+
+#[test]
+fn a_name_the_host_would_refuse_is_left_out_at_the_drop_and_a_name_of_spaces_goes_as_it_is() {
+    let scratch = Scratch::new();
+    let sorted = sort(scratch.picked(&["build@"]));
+    assert!(sorted.refs.is_empty());
+    assert!(sorted.refused.unwrap().starts_with("\"build@\" was not added"));
+    scratch.file("   ", b"x");
+    let looked = look(vec![Picked::Path(scratch.0.join("   "))]).files.remove(0).unwrap();
+    assert_eq!(looked.name, "   ");
+}

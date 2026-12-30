@@ -56,7 +56,7 @@ impl View {
         let files: usize = self.files.iter().map(|file| 48 + file.header.len()).sum();
         let steps: usize = self.steps.iter().map(|step| 16 + step.len()).sum();
         let hook = self.hook.as_ref().map_or(0, |hook| 64 + hook.name.len() + hook.event.len() + hook.outcome.len());
-        let sent: usize = self.attachments.iter().map(|file| 64 + file.name.len() + file.size_label.len()).sum();
+        let sent: usize = self.attachments.iter().map(|file| 64 + file.name.len() + file.size_label.len() + file.path.len()).sum();
         192 + self.text.len() + self.title.len() + self.input.len() + self.link.len() + files + steps + hook + sent
     }
 }
@@ -355,5 +355,16 @@ pub(super) fn detail_fields(mut content: Content) -> (String, String) {
         Content::Command(v) => (untab(format!("{} {}", v.name, v.args.join(" ")).trim()), String::new()),
         Content::Plan(v) => (untab(&v.steps.join("\n")), String::new()),
         _ => (largest(large_fields(&mut content)).map(|text| untab(text)).unwrap_or_default(), String::new()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cache_bound_counts_the_path_of_a_file() {
+        let size = |path: String| View { attachments: vec![RowAttachment { path, ..Default::default() }], ..View::default() }.size();
+        assert_eq!(size("p".repeat(4096)) - size(String::new()), 4096);
     }
 }

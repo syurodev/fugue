@@ -119,7 +119,7 @@ pub(super) fn prepare(operation: &str, command_id: &str, message: Message) -> Re
     // Added only when there are some, so that a message without them keeps the digest it had.
     for file in &files {
         let kind = if file.folder { "folder" } else { "file" };
-        canonical.extend(["reference".to_owned(), kind.to_owned(), file.name.clone(), file.path.clone()]);
+        canonical.extend(["reference".to_owned(), kind.to_owned(), file.name.clone(), file.path.clone(), file.size.to_string()]);
     }
     let meaning: Vec<&str> = canonical.iter().map(String::as_str).collect();
     let claim = Claim::new(command_id, digest(&meaning));

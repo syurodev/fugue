@@ -68,9 +68,14 @@ impl ComposerState {
 
     /// The prompt for `typed` with the chips whose ids are in `ids`, from the draft `key`.
     pub(crate) fn composed(&self, key: &str, typed: &str, ids: &[u64]) -> String {
+        self.composed_for(key, typed, ids, self.takes_references())
+    }
+
+    /// As `composed`, for a host that takes files by their path or not.
+    pub(crate) fn composed_for(&self, key: &str, typed: &str, ids: &[u64], references: bool) -> String {
         let tray = self.files.get(key);
         let mut typed = typed.trim_end().to_owned();
-        let named = tray.filter(|_| !self.takes_references()).map_or_else(String::new, |t| t.lines(ids));
+        let named = tray.filter(|_| !references).map_or_else(String::new, |t| t.lines(ids));
         if !named.is_empty() {
             let gap = if typed.is_empty() { "" } else { "\n" };
             typed = format!("{typed}{gap}{named}");

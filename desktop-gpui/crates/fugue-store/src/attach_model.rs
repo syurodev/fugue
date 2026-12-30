@@ -13,7 +13,7 @@ use gpui::RenderImage;
 
 use crate::composer_paste::Paste;
 
-pub(crate) const TOO_MANY: &str = "Too many files at once. Add them a few at a time.";
+pub(crate) const TOO_MANY: &str = "A message takes at most 32 files.";
 pub(crate) const CHECK_FAILED: &str = "Could not check the files with the host. Add them again.";
 pub(crate) const NOT_CARRIED: &str = "A file was not attached. Add it again.";
 pub(crate) const LET_GO: &str = "The attached files were let go to save memory. Add them again.";

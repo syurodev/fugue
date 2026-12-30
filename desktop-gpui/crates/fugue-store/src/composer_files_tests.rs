@@ -4,8 +4,10 @@ use fugue_hostlink::{ComposerCommand, VendorKind};
 
 use crate::attach_model::tests::{bytes, offered, ok};
 use crate::attach_model::NOT_CARRIED;
+use crate::attach_read::tests::Scratch;
 use crate::composer_model::{ComposerState, Op, Target};
-use crate::composer_tests::{failure, open, open_draft, started};
+use crate::composer_tests::{failure, host_in, open, open_draft, started};
+use crate::dropped_paths::look;
 
 /// Adds `names` to the shown composer, accepted and read.
 fn attach(c: &mut ComposerState, names: &[&str]) {
@@ -154,4 +156,27 @@ fn what_is_handed_on_joins_the_files_already_on_the_session() {
     attach(&mut session, &["second.txt"]);
     session.adopt(effect.handoff.unwrap());
     assert_eq!(names(&session), ["first.txt", "second.txt"]);
+}
+
+#[test]
+fn the_retry_of_a_first_send_is_the_text_that_went_whatever_is_shown_when_it_fails() {
+    let scratch = Scratch::new();
+    let mut c = open_draft(false);
+    c.draft.as_mut().unwrap().takes_file_references = true;
+    let key = c.key().unwrap();
+    c.tray_mut(&key).prepare();
+    c.tray_mut(&key).offered(look(scratch.picked(&["a.txt"])).files);
+    c.submit("go", "id1").unwrap();
+    // A target that has not said what its host takes.
+    c.show(Target::Session("other".into()), None, "");
+    let effect = c.on_started("draft:w1", Ok(started("new", "id1", Err(failure("unavailable")))));
+    let mut session = ComposerState::default();
+    session.show(Target::Session("new".into()), None, "");
+    let mut host = host_in("ready", "");
+    host.takes_file_references = true;
+    session.on_state(1, "new", Ok(host));
+    session.adopt(effect.handoff.unwrap());
+    let again = session.submit("go", "id2").unwrap();
+    let held = fugue_hostlink::start_send_id("id1");
+    assert!(matches!(&again, ComposerCommand::Send { command_id, .. } if *command_id == held), "the same id");
 }

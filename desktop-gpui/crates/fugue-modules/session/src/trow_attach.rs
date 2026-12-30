@@ -190,7 +190,7 @@ fn named(id: ElementId, file: &TranscriptMessageAttachment, window: &mut Window,
         // Deferred: the window is handling the press now.
         cx.defer(move |cx| drop(handle.update(cx, |_, window, cx| open_reference(&path, window, cx))));
     };
-    let label = SharedString::from(format!("Copy the path of {}", file.name));
+    let label = SharedString::from(copy_label(file));
     let tip = SharedString::from(file.path.clone());
     let chip = chip_face(id, file, icon, cx).role(Role::Button).aria_label(label);
     pressable(chip, open, cx)
@@ -198,6 +198,12 @@ fn named(id: ElementId, file: &TranscriptMessageAttachment, window: &mut Window,
         .border_color(Tokens::of(cx).border_subtle)
         .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
         .into_any_element()
+}
+
+/// The whole path: two files of one name differ only by their folder.
+fn copy_label(file: &TranscriptMessageAttachment) -> String {
+    let kind = if file.kind == "folder" { "folder" } else { "file" };
+    format!("Copy the path of {kind} {}", file.path)
 }
 
 /// What a press on a sent file or folder does. The Code module (FUG-496) opens it from here once it can; until then
@@ -233,6 +239,13 @@ mod tests {
 
     fn file(kind: &str, readable: bool) -> TranscriptMessageAttachment {
         TranscriptMessageAttachment { kind: kind.into(), readable, ..Default::default() }
+    }
+
+    #[test]
+    fn two_files_of_one_name_are_named_apart_by_their_folder() {
+        let at = |kind: &str, path: &str| TranscriptMessageAttachment { path: path.into(), ..file(kind, false) };
+        assert_eq!(copy_label(&at("file", "/a/index.ts")), "Copy the path of file /a/index.ts");
+        assert_eq!(copy_label(&at("folder", "/b/index.ts")), "Copy the path of folder /b/index.ts");
     }
 
     #[test]

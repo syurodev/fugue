@@ -88,6 +88,7 @@ async fn a_check_that_hangs_holds_no_composer_read_past_the_wait() {
     let check = Check { hangs: true, ..Check::default() };
 
     let draft = after_the_wait(host.service.draft_composer(&check, draft_of(&host)), &check.asked).await.unwrap();
+    assert!(draft.takes_file_references);
     let claude = &draft.groups[0];
     assert!(claude.loading && claude.reason.is_empty(), "{claude:?}");
     let unserved = draft.groups[1..].iter().map(|group| (group.reason.as_str(), group.rows.len())).collect::<Vec<_>>();
@@ -95,6 +96,7 @@ async fn a_check_that_hangs_holds_no_composer_read_past_the_wait() {
 
     // The others answer as after a failed check.
     let state = after_the_wait(host.service.composer_state(&check, &session, None), &check.asked).await.unwrap();
+    assert!(state.takes_file_references);
     assert!(state.effort_options.is_empty() && state.permission_options.is_empty(), "{state:?}");
     let image = AttachmentCandidate { name: "a.png".to_owned(), media_type: "image/png".to_owned(), size: 1 };
     let checked = after_the_wait(host.service.attachments(&check, "claude", vec![image]), &check.asked).await.unwrap();

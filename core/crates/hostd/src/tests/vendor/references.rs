@@ -74,6 +74,9 @@ async fn another_path_under_the_same_command_is_not_a_repeat() {
     let session = host.session().await;
     host.service.send_command("send-1", message(&session, "look", vec![reference(PATH, false)])).await.unwrap();
     host.service.send_command("send-1", message(&session, "look", vec![reference(PATH, false)])).await.unwrap();
+    let resized = message(&session, "look", vec![FileReference { size: 1, ..reference(PATH, false) }]);
+    let refused = host.service.send_command("send-1", resized).await.unwrap_err();
+    assert_eq!(refused.code, Code::VendorCommandConflict);
     let other = message(&session, "look", vec![reference("/nowhere/other.md", false)]);
     let refused = host.service.send_command("send-1", other).await.unwrap_err();
     assert_eq!(refused.code, Code::VendorCommandConflict);

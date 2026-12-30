@@ -35,7 +35,11 @@ fn named(path: &Path) -> Result<Offered, String> {
     let folder = meta.as_ref().is_some_and(std::fs::Metadata::is_dir);
     let size = meta.filter(|m| m.is_file()).map_or(0, |m| m.len());
     let reference = PathRef { path: path.to_string_lossy().into_owned(), line, folder, size };
-    Ok(Offered { name: clean_name(&file_name(path)), media_type: String::new(), size, source: FileSource::Named(reference) })
+    // The host takes the last part of the path as it is, a name of only spaces too.
+    let text = &reference.path;
+    let last = text.trim_end_matches('/').rsplit('/').next().unwrap_or_default();
+    let name = if last.is_empty() { text } else { last }.to_owned();
+    Ok(Offered { name, media_type: String::new(), size, source: FileSource::Named(reference) })
 }
 
 fn file_name(path: &Path) -> String {
@@ -48,7 +52,8 @@ fn attaches(path: &Path) -> bool {
 }
 
 /// Whether the CLI could read an `@` of `path` as a mention of another file, whose content it would then put in the
-/// prompt: quotes do not stop it. An `@` is let through only inside a word, as in `node_modules/@types`.
+/// prompt: quotes do not stop it. An `@` is let through only inside a word, as in `node_modules/@types`, and not at
+/// the end, where a closing quote would follow it. The host has the same rule.
 fn mentions(path: &str) -> bool {
     let inside = |c: char| c.is_alphanumeric() || "/._-+=".contains(c);
     let mut before = None;
@@ -56,7 +61,8 @@ fn mentions(path: &str) -> bool {
         let opens = c == '@' && !before.is_some_and(inside);
         before = Some(c);
         opens
-    }) || path.contains("@\"")
+    }) || path.ends_with('@')
+        || path.contains("@\"")
 }
 
 /// The path as it goes into a text, or why it cannot go at all. It is never changed, only quoted.
@@ -72,7 +78,7 @@ fn written(path: &Path) -> Result<String, String> {
         return left_out("its path has hidden or control characters. Rename the file or its folder.");
     }
     let line = quoted(text);
-    // The closing quote of a path that ends in `@` makes a mention too.
+    // Quoting can put a quote right after an `@`.
     if mentions(text) || line.contains("@\"") {
         return left_out("the CLI could read the \"@\" in its path as another file to include. Rename the file or its folder.");
     }

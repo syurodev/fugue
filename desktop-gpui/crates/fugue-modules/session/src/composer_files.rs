@@ -158,7 +158,7 @@ impl Composer {
             ("composer-file-remove", id as usize),
             ButtonKind::Ghost,
             Lucide::X,
-            format!("Remove {}", chip.name),
+            remove_label(&chip.name, chip.path.as_ref()),
             ControlSize::Compact,
             cx,
             move |_, window, cx| {
@@ -349,9 +349,20 @@ pub fn drop_zone(composer: &Entity<Composer>, content: impl IntoElement, window:
     composer.update(cx, |composer, cx| composer.drop_target(content, window, cx))
 }
 
+/// A file sent by its path is named by all of it: two of one name differ only by their folder.
+fn remove_label(name: &str, path: Option<&(String, bool)>) -> String {
+    format!("Remove {}", path.map_or(name, |(path, _)| path))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{route, Route};
+    use super::{remove_label, route, Route};
+
+    #[test]
+    fn a_file_by_its_path_is_named_by_all_of_it() {
+        assert_eq!(remove_label("index.ts", Some(&("/a/index.ts".to_owned(), false))), "Remove /a/index.ts");
+        assert_eq!(remove_label("shot.png", None), "Remove shot.png");
+    }
 
     #[test]
     fn a_demo_send_with_files_still_shows_its_words() {
