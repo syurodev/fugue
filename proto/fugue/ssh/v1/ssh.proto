@@ -83,10 +83,26 @@ message SaveRequest {
   bytes secret = 2 [debug_redact = true];
   // clear_secret removes a stored secret without changing save_mode.
   bool clear_secret = 3;
+  // confirm saves even when changing host, port, user or proxy_jump_id would
+  // redirect database connections that tunnel through this configuration
+  // (directly or via a jump). Without it, nothing is saved and the affected
+  // connections are returned.
+  bool confirm = 4;
+  // workspace_id is the caller's workspace for listing affected connections
+  // when updating a global configuration. Empty sees global connections only.
+  string workspace_id = 5;
 }
 
 message SaveResponse {
   SshConfig config = 1;
+  // confirmation_required is true when nothing was saved because the change
+  // would redirect database connections and confirm was false.
+  bool confirmation_required = 2;
+  // users are the affected database connections the caller may see.
+  repeated SshConfigUser users = 3;
+  // hidden_users counts affected database connections in other workspaces;
+  // they are never named but still require confirm.
+  uint32 hidden_users = 4;
 }
 
 message DeleteRequest {

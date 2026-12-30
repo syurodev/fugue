@@ -30,7 +30,8 @@ pub type Answer<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// The SSH configurations of the host, as far as a connection needs them.
 pub trait SshConfigs: Send + Sync {
     /// The scope of a configuration read on the caller's open SQLite transaction, or
-    /// `ssh.not_found` when `workspace_id` does not see it.
+    /// `ssh.not_found` when `workspace_id` does not see it. `Code::FailedPrecondition` means the
+    /// vault is locked, which `check_ssh` relies on to answer "vault is locked".
     fn scope(&self, conn: &Sqlite, config_id: &str, workspace_id: &str) -> Result<Scope, Error>;
 }
 

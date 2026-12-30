@@ -1999,8 +1999,8 @@ Stricter than the Go host, or different:
   deleted after. So a save that fails leaves the old value; the Go host writes over it first. When the Go host
   saves a connection whose record names the second one, it writes the first and leaves the second unused until
   the sweep. A scope that holds 512 secrets of connections refuses a new value until one is cleared.
-- A save that passes its checks drops what was provided for the next attempt; a refused one leaves it. A
-  provided password waits for a save under way.
+- A save drops what was provided for the next attempt only when the save commits or the record moves; a
+  refused one leaves it. A provided password waits for a save under way.
 - Of two saves with the same pending id, one gets the password.
 - A password held in memory only (`UNTIL_RESTART`, provided or of a parsed URL) is given to the mask of
   transcripts and other shown text, which keeps it until the vault locks. The Go host masks only the stored ones.
@@ -2077,8 +2077,15 @@ Differences:
 - A change runs to its end when its caller goes away, so that it cannot stop between the secret store and the row,
   or before the redactor has learnt a new secret. The Go host cancels it with the request.
 - `Delete` reads the database connections that use a configuration in its own transaction, from their unsealed
-  columns. The Go host asks its Database service first. It also drops a provided secret, which the Go host keeps
-  for the rest of its two minutes.
+  columns, including connections that reach through a configuration whose jump is the deleted one. The Go host
+  asks its Database service first. It also drops a provided secret, which the Go host keeps for the rest of
+  its two minutes.
+- `Save` of an existing configuration whose `host`, `port`, `user` or `proxy_jump_id` changes while database
+  connections reach their server through it (directly or via a configuration whose jump is this one) saves
+  nothing unless `confirm` is true, returning `confirmation_required`, the visible affected connections in
+  `users` and a count of those in other workspaces in `hidden_users`. The check runs inside the commit
+  transaction as well, so a connection saved meanwhile cannot slip past. A confirmed save leaves database
+  passwords untouched. The Go host does not ask.
 - The importer reads inside `~/.ssh` as Go's `os.Root` does. An included directory with more than 16,384 entries
   counts as a spent glob budget (`include_match_limit`); the Go host reads all of them. A keyword is lowercased as
   ASCII only, and a `HOME` that is not UTF-8 is "the home directory is unknown".

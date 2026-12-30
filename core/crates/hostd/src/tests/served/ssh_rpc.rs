@@ -223,3 +223,6 @@ async fn the_hosts_of_the_users_ssh_config_are_offered_with_what_was_left_out() 
     assert_eq!(found, want);
     host.stop().await;
 }
+
+#[path = "ssh_rpc_confirm.rs"]
+mod confirm;
