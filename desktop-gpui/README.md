@@ -402,10 +402,10 @@ task build && SYNX_FUGUE_HOST_IMPL=go task run  # the Go host
 | Crate | Version | License |
 | --- | --- | --- |
 | `gpui` (Zed's standalone GPUI) | 0.3.0 | Apache-2.0 |
-| `gpui-component` (GPUI Kit, longbridge/gpui-kit) | 1.0.0 | Apache-2.0 |
-| `gpui-kit-assets` (Kit icon set, Lucide) | 1.0.0 | Apache-2.0, icons ISC |
+| `gpui-component` (GPUI Kit, longbridge/gpui-kit) | 1.2.0 | Apache-2.0 |
+| `gpui-kit-assets` (Kit icon set, Lucide) | 1.2.0 | Apache-2.0, icons ISC |
 | `gpui_platform` (window-system backend: Wayland, X11) | 0.3.0 | Apache-2.0 |
-| `gpui-base` (the Kit's base layer: the reduced-motion preference) | 1.0.0 | Apache-2.0 |
+| `gpui-base` (the Kit's base layer: the reduced-motion preference) | 1.2.0 | Apache-2.0 |
 | `ashpd` (XDG portal, Linux only) | 0.13.13 | MIT |
 | `futures-util` (the portal's change stream, Linux only) | 0.3.34 | MIT OR Apache-2.0 |
 | `mermaid-svg` (diagram source to SVG, FUG-701; in the child process only) | 0.8.0 | MIT |
@@ -1110,7 +1110,7 @@ Used from the Kit as is:
 
 - `MessageScroller` / `MessageScrollerState` (`gpui_component::message_scroller`): variable-height virtual
   list, tail following, scrollbar, jump-to-latest button, bottom fade. This is the part that makes the
-  spike cheap; it exists in 1.0.0 but is not in the crates.io docs.
+  spike cheap; it is not in the crates.io docs.
 - `TextView::markdown`: Markdown parse on a background task, cached per element id, incremental append for
   streamed text, tables, lists, inline code, links and tree-sitter code highlighting (the grammars are Cargo
   features of `gpui-component`, but for bash and YAML; `ui-kit` puts its own bounded highlighter in the Kit's place, FUG-705).
@@ -1242,7 +1242,7 @@ cd desktop-gpui && cargo build --release && (cd .. && go build -o bin/fugue ./cm
 
 I cannot drive a real IME on GNOME Wayland; the results in the checklist below are the owner's, tested by hand.
 What the source says (gpui 0.3.0,
-`gpui-base` 1.0.0, `gpui_platform_linux` 0.3.0):
+`gpui-base` 1.2.0, `gpui_platform_linux` 0.3.0):
 
 - The Kit input is wired to the platform IME path. `InputBaseState` implements `EntityInputHandler`
   (`marked_text_range`, `replace_and_mark_text_in_range`, `bounds_for_range`, `unmark_text`, ...), and the
