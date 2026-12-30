@@ -10,6 +10,20 @@ const NO_INJECTIONS: [&str; 5] = ["html", "javascript", "rust", "tsx", "typescri
 /// Markdown keeps this one: emphasis, links and code spans are read by its inline grammar. A fence stays uncoloured.
 const MARKDOWN_INLINE: &str = "((inline) @injection.content (#set! injection.language \"markdown_inline\") (#set! injection.combined))";
 
+/// Rust alone keeps its injection, for small texts, under a second name: without it the calls inside `println!`, `vec!`
+/// and `assert!` are not coloured. A hostile text of this size takes about 100 ms, at twice it more.
+const RUST_WITH_MACROS: &str = "rust_with_macros";
+const MAX_MACRO_BYTES: usize = 8 * 1024;
+
+/// The name `text_len` bytes of `grammar` are parsed under.
+pub(crate) fn parser_name(grammar: &str, text_len: usize) -> &str {
+    if grammar == "rust" && text_len <= MAX_MACRO_BYTES {
+        RUST_WITH_MACROS
+    } else {
+        grammar
+    }
+}
+
 /// Registers the grammars as the client uses them. Bash and YAML are newer releases than the Kit's: the shell scanner
 /// of tree-sitter-bash 0.23.3 and the YAML scanner of tree-sitter-yaml 0.7.2 overflow their state and stop the process.
 pub(crate) fn register_grammars() {
@@ -22,6 +36,9 @@ pub(crate) fn register_grammars() {
         ];
         for (name, language, highlights) in newer {
             registry.register(name, &GrammarConfig::new(name, language.into(), Vec::new(), highlights, "", ""));
+        }
+        if let Some(whole) = registry.language("rust") {
+            registry.register(RUST_WITH_MACROS, &whole);
         }
         for name in NO_INJECTIONS {
             change(registry, name, |config| {

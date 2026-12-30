@@ -13,7 +13,7 @@ use gpui_component::{ActiveTheme as _, Rope};
 
 use crate::code_bounds::parsable;
 use crate::draw_end::DrawEnd;
-use crate::grammars::register_grammars;
+use crate::grammars::{parser_name, register_grammars};
 use crate::languages::grammar_of_tag;
 
 /// A parse that takes longer is given up and the block stays plain.
@@ -112,8 +112,9 @@ impl Painter {
     }
 
     fn parse(&mut self, grammar: &str, code: &str, theme: &HighlightTheme) -> Option<Highlights> {
+        let name = parser_name(grammar, code.len());
         // Compiling is once for a grammar, so it is not the block's to pay.
-        let parser = self.parsers.entry(grammar.to_owned()).or_insert_with(|| SyntaxHighlighter::new(grammar));
+        let parser = self.parsers.entry(name.to_owned()).or_insert_with(|| SyntaxHighlighter::new(name));
         let start = Instant::now();
         let parsed = parser.update(None, &Rope::from_str(code), self.parse_budget);
         let styles = (parsed && plain_shape(parser)).then(|| parser.styles(&(0..code.len()), theme));
@@ -122,7 +123,7 @@ impl Painter {
         }
         if !parsed {
             // What is left of a parse given up belongs to another text.
-            self.parsers.remove(grammar);
+            self.parsers.remove(name);
         }
         styles
     }

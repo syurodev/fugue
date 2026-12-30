@@ -87,7 +87,19 @@ fn numbers_strings_keywords_and_comments_are_told_apart() {
     assert_ne!(colour_of("java", java, "MAX_VALUE"), colour_of("java", java, "other"));
 }
 
-/// The Kit colours what a grammar hands on with no look at its shape, so only Markdown's inline text is handed on.
+#[test]
+fn a_small_rust_text_colours_the_calls_inside_its_macros() {
+    register_grammars();
+    let call = colour_of("rust", "fn f() { a.len(); }", "len");
+    let small = "fn f() { println!(\"{}\", a.len()); }";
+    let large = format!("{small}\n{}", "// a\n".repeat(2000));
+    assert!(call.is_some());
+    assert_eq!(colour_of("rust", small, "len"), call);
+    assert_ne!(colour_of("rust", &large, "len"), call);
+}
+
+/// The Kit colours what a grammar hands on with no look at its shape, so only Markdown's inline text and the macros of a
+/// small Rust text are handed on.
 #[test]
 fn no_grammar_hands_a_fence_or_a_script_to_another() {
     register_grammars();
