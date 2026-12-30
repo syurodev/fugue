@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use fugue_store::{CodeReads, CodeState, CodeUpdate, FileBody, FileRead, LinkVerdict, Renamed, SessionStore};
 use gpui::{Context, Entity, EventEmitter, ScrollHandle, SharedString, Subscription, Window};
-use ui_kit::CodeText;
+use ui_kit::{open_approved, reveal, CodeText, HostApproval, LocalPath};
 
 use crate::words;
 
@@ -110,12 +110,37 @@ impl CodeSlot {
         cx.notify();
     }
 
-    /// The host's word on a link, taken only while the file it stands in is still in view.
+    /// Asks the host again before the file in view is handed to the system.
+    pub(crate) fn open_file(&mut self, cx: &mut Context<Self>) {
+        self.notice = None;
+        self.store.read(cx).send_code(self.reads.check());
+        cx.notify();
+    }
+
+    /// The host's word on a link or on an open, taken only while the file it stands in is still in view.
     fn followed(&mut self, update: &CodeUpdate, cx: &mut Context<Self>) {
-        let CodeUpdate::Followed { at, result, .. } = update else { return };
+        let (CodeUpdate::Followed { at, .. } | CodeUpdate::Checked { at, .. }) = update else { return };
         if !self.code.active().is_some_and(|(_, tab)| tab.root == at.root && tab.path == at.path) {
             return;
         }
+        if let CodeUpdate::Checked { result, .. } = update {
+            match words::after_check(result.as_ref().ok().map(|read| &**read)) {
+                words::AfterCheck::Open(path) => {
+                    if let Some(local) = LocalPath::new(path) {
+                        open_approved(HostApproval::host_said_open(local), cx);
+                    }
+                }
+                words::AfterCheck::Reveal(path) => {
+                    if let Some(local) = LocalPath::new(path) {
+                        reveal(&local, cx);
+                    }
+                }
+                words::AfterCheck::Nothing => self.notice = Some("This file cannot be opened now.".into()),
+            }
+            cx.notify();
+            return;
+        }
+        let CodeUpdate::Followed { result, .. } = update else { return };
         match result {
             Ok(LinkVerdict::Web(url)) => fugue_docview::open_web(url, cx),
             Ok(LinkVerdict::File { path, line, line_end }) => {

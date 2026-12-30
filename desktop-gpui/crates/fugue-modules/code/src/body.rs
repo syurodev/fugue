@@ -5,15 +5,14 @@ use std::sync::Arc;
 use fugue_docview::CodeCopy;
 use fugue_store::{FileBody, FileRead};
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, Context, Entity, FontWeight, IntoElement, SharedString, Window};
+use gpui::{div, AnyElement, App, Context, Entity, FontWeight, IntoElement, SharedString, WeakEntity, Window};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{
-    copy_text, fade_in, fade_time, icon_button, labeled_icon_button, open_approved, px, reveal, scale, scrollbar_for, small_text_width,
-    waiting_rows, watch_width, ButtonKind, ControlSize, EmptyState, HostApproval, LocalPath, SegmentedTabs, TabItem, Tokens, TEXT_BODY,
-    TEXT_SM,
+    copy_text, fade_in, fade_time, icon_button, labeled_icon_button, px, reveal, scale, scrollbar_for, small_text_width, waiting_rows,
+    watch_width, ButtonKind, ControlSize, EmptyState, LocalPath, SegmentedTabs, TabItem, Tokens, TEXT_BODY, TEXT_SM,
 };
 
 use crate::slot::{CodeAction, CodeSlot};
@@ -60,7 +59,7 @@ fn fit_path(path: &str, room: f32, window: &Window, cx: &App) -> String {
 #[derive(Clone)]
 enum FileAction {
     Copy(SharedString),
-    Open(String),
+    Open(WeakEntity<CodeSlot>),
     Reveal(LocalPath),
 }
 
@@ -76,10 +75,9 @@ impl FileAction {
     fn run(&self, cx: &mut App) {
         match self {
             Self::Copy(path) => copy_text(path.to_string(), cx),
-            Self::Open(path) => {
-                if let Some(local) = LocalPath::new(path) {
-                    open_approved(HostApproval::host_said_open(local), cx);
-                }
+            // The host is asked again: the file may have changed since it was read.
+            Self::Open(slot) => {
+                slot.update(cx, |slot, cx| slot.open_file(cx)).ok();
             }
             Self::Reveal(local) => reveal(local, cx),
         }
@@ -87,14 +85,14 @@ impl FileAction {
 }
 
 /// "Open" only when the host said so for this read.
-fn file_actions(path: &SharedString, read: Option<&FileRead>) -> Vec<FileAction> {
+fn file_actions(path: &SharedString, read: Option<&FileRead>, slot: WeakEntity<CodeSlot>) -> Vec<FileAction> {
     let mut actions = Vec::new();
     if !path.is_empty() {
         actions.push(FileAction::Copy(path.clone()));
     }
     if let Some((local, read)) = read.and_then(|read| Some((LocalPath::new(&read.resolved_path)?, read))) {
         if read.may_open {
-            actions.push(FileAction::Open(read.resolved_path.clone()));
+            actions.push(FileAction::Open(slot));
         }
         actions.push(FileAction::Reveal(local));
     }
@@ -178,7 +176,7 @@ impl CodeSlot {
         let path = SharedString::from(words::full_path(read, tab).to_owned());
         let shown = words::shown_path(read, tab, &std::env::var("HOME").unwrap_or_default());
         let switch = read.zip(tab).filter(|(read, _)| words::is_document(&read.language)).map(|(_, tab)| tab.source);
-        let files = file_actions(&path, read);
+        let files = file_actions(&path, read, cx.weak_entity());
         let name_w = text_width(&self.button_name(cx), window, cx);
         let (folded, icon_only, room) = words::fold(self.width, name_w, switch.is_some(), files.len());
         let mut actions = h_flex().flex_shrink_0().items_center().gap(px(2.0));

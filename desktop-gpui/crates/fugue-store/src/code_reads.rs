@@ -114,9 +114,16 @@ impl CodeReads {
         Some(CodeCommand::Follow { owner: self.owner, at, destination: destination.to_owned() })
     }
 
-    /// True for an answer to a link this window asked about.
+    /// Asks again about the file in view, at the click that would open it.
+    pub fn check(&self) -> Option<CodeCommand> {
+        let at = self.want.clone()?;
+        let stamp = self.shown.as_ref().map(|read| read.stamp.clone()).unwrap_or_default();
+        Some(CodeCommand::Check { owner: self.owner, at, stamp })
+    }
+
+    /// True for an answer to a link or a check this window asked for.
     pub fn owns(&self, update: &CodeUpdate) -> bool {
-        matches!(update, CodeUpdate::Followed { owner, .. } if *owner == self.owner)
+        matches!(update, CodeUpdate::Followed { owner, .. } | CodeUpdate::Checked { owner, .. } if *owner == self.owner)
     }
 
     /// The window closes: it holds no file any more. Sent even with a set on its way, since no later call will be; the
@@ -192,7 +199,7 @@ impl CodeReads {
                 self.held = if self.stale { None } else { Some(Vec::new()) };
                 self.reread().into_iter().chain(self.watch()).collect()
             }
-            CodeUpdate::Followed { .. } => Vec::new(),
+            CodeUpdate::Followed { .. } | CodeUpdate::Checked { .. } => Vec::new(),
         }
     }
 

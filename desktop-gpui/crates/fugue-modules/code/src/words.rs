@@ -35,6 +35,23 @@ pub(crate) fn at_home(full: &str, home: &str) -> String {
     }
 }
 
+/// What the answer of the check at the click leads to.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum AfterCheck<'a> {
+    Open(&'a str),
+    /// The file may not be handed to the system any more: it is shown in its folder.
+    Reveal(&'a str),
+    Nothing,
+}
+
+pub(crate) fn after_check(read: Option<&FileRead>) -> AfterCheck<'_> {
+    match read {
+        Some(read) if read.may_open => AfterCheck::Open(&read.resolved_path),
+        Some(read) => AfterCheck::Reveal(&read.resolved_path),
+        None => AfterCheck::Nothing,
+    }
+}
+
 /// The least room the path is left, in design pixels, before the path line gives something else up.
 const PATH_LEAST: f32 = 120.0;
 
@@ -163,6 +180,25 @@ mod tests {
         assert_eq!(cut_path("very/long/folders/a.md", 12), "very/l\u{2026}/a.md");
         assert!(cut_path("docs/a_very_long_file_name_indeed.rs", 12).ends_with(".rs"));
         assert!(cut_path("docs/a_very_long_file_name_indeed.rs", 12).chars().count() <= 12);
+    }
+
+    #[test]
+    fn only_a_fresh_answer_saying_open_opens() {
+        let mut read = FileRead {
+            body: FileBody::Unchanged,
+            language: String::new(),
+            size: 0,
+            resolved_path: "/a".into(),
+            root_name: String::new(),
+            several_roots: false,
+            root_relative_path: String::new(),
+            stamp: String::new(),
+            may_open: true,
+        };
+        assert_eq!(after_check(Some(&read)), AfterCheck::Open("/a"));
+        read.may_open = false;
+        assert_eq!(after_check(Some(&read)), AfterCheck::Reveal("/a"));
+        assert_eq!(after_check(None), AfterCheck::Nothing);
     }
 
     #[test]

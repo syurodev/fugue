@@ -34,6 +34,7 @@ fn words(commands: &[CodeCommand]) -> Vec<String> {
             format!("watch {}", files.join(" "))
         }
         CodeCommand::Follow { .. } => "follow".to_owned(),
+        CodeCommand::Check { .. } => "check".to_owned(),
     };
     commands.iter().map(word).collect()
 }
@@ -207,6 +208,11 @@ fn an_answer_of_another_window_is_not_taken() {
     assert!(second.owns(&link(second.owner)) && !second.owns(&link(first.owner)));
     let Some(CodeCommand::Follow { owner, destination, .. }) = second.follow("b.md") else { panic!("no follow") };
     assert_eq!((owner, destination.as_str()), (second.owner, "b.md"));
+    // The click on "open" asks again, with the stamp of what is shown, and only its own window takes the answer.
+    let Some(CodeCommand::Check { owner, stamp, .. }) = second.check() else { panic!("no check") };
+    assert_eq!((owner, stamp.as_str()), (second.owner, "s"));
+    let checked = |owner| CodeUpdate::Checked { owner, at: at("", "a"), result: Ok(Box::new(read("s", FileBody::Unchanged))) };
+    assert!(second.owns(&checked(second.owner)) && !second.owns(&checked(first.owner)));
 }
 
 #[test]
