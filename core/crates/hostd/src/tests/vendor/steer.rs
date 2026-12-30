@@ -300,7 +300,7 @@ async fn a_steer_that_saw_a_send_of_an_earlier_run_never_lands_in_the_next() {
     let live = host.service.live(&session).unwrap();
     let claim = deliver::Claim::new("late", [0; 32]);
     let input = fugue_vendor_contract::Input { text: "late".to_owned(), ..Default::default() };
-    let sent = super::sent::Sent::new("late".to_owned(), Vec::new());
+    let sent = super::sent::Sent::new("late".to_owned(), Vec::new(), Vec::new());
     let answer = live.call(|reply| Command::Steer { input, sent, claim, seen: Seen::Starting(saw), reply }).await.unwrap();
     assert_eq!(answer.unwrap_err().code, Code::VendorTurnNotActive);
     assert!(host.vendor.steered().is_empty());
