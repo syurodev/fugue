@@ -46,6 +46,13 @@ pub(crate) enum Rest {
     At(Pixels),
 }
 
+/// What says whether a jump is still the newest, and where it has left the view.
+pub(crate) struct Jump {
+    pub newest: Rc<Cell<u64>>,
+    pub number: u64,
+    pub rest: Rc<Cell<Rest>>,
+}
+
 /// One move to a line.
 pub(crate) struct Glide {
     state: WeakEntity<EditorState>,
@@ -72,11 +79,10 @@ impl Glide {
         line: u32,
         band: LineDecorationCollection,
         strength: Rc<Cell<f32>>,
-        newest: Rc<Cell<u64>>,
-        number: u64,
-        rest: Rc<Cell<Rest>>,
+        jump: Jump,
     ) -> Self {
         let (from, started, put, held) = (gpui::px(0.0), Instant::now(), None, false);
+        let Jump { newest, number, rest } = jump;
         Self { state, row, line, from, started, band, strength, newest, number, put, held, rest }
     }
 

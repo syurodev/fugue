@@ -10,7 +10,7 @@ use gpui_component::input::{Editor, EditorState, LineDecorationCollection};
 use gpui_component::ActiveTheme as _;
 
 use crate::code_bounds::parsable;
-use crate::code_jump::{Glide, Mark, Rest};
+use crate::code_jump::{Glide, Jump, Mark, Rest};
 use crate::code_layer::Marked;
 use crate::grammars::{parser_name, register_grammars};
 use crate::languages::grammar_of_tag;
@@ -133,8 +133,8 @@ impl CodeText {
         let row = self.state.read(cx).line_height().unwrap_or_else(|| guessed_row(cx));
         let first_row = self.row_of_line(first_line);
         self.rest.set(Rest::Gliding);
-        let (strength, newest, rest) = (self.strength.clone(), self.newest.clone(), self.rest.clone());
-        let glide = Glide::new(self.state.downgrade(), row, first_row, band, strength, newest, number, rest);
+        let jump = Jump { newest: self.newest.clone(), number, rest: self.rest.clone() };
+        let glide = Glide::new(self.state.downgrade(), row, first_row, band, self.strength.clone(), jump);
         glide.start(window, cx);
         number
     }

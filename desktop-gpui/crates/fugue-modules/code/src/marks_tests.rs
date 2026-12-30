@@ -172,7 +172,7 @@ impl Open<'_> {
     }
 
     fn press_red_line(&mut self) {
-        let line = self.cx.debug_bounds("deleted-line").expect("a red line");
+        let Some(line) = self.cx.debug_bounds("deleted-line") else { panic!("no red line") };
         self.cx.simulate_click(line.center(), Modifiers::default());
         frames(self.cx);
     }
@@ -218,7 +218,7 @@ fn a_change_of_marks_alone_keeps_the_selection(cx: &mut TestAppContext) {
     frames(open.cx);
     open.added("s2", "end", &[11]);
     open.cx.simulate_keystrokes("ctrl-c");
-    let copied = open.cx.read_from_clipboard().and_then(|item| item.text()).unwrap_or_default();
+    let copied = open.cx.update(|_, cx| ui_kit::clipboard_text(cx)).unwrap_or_default();
     assert!(copied.starts_with("line 1\n") && copied.ends_with("end\n"), "{}", copied.len());
 }
 
@@ -231,11 +231,13 @@ fn nothing_is_drawn_over_the_find_bar(cx: &mut TestAppContext) {
         let shown = slot.read(cx).editor.as_ref().map(|shown| shown.text.focus_handle(cx)).unwrap();
         window.focus(&shown, cx);
     });
+    let top = |cx: &mut VisualTestContext| cx.debug_bounds("deleted-line").map(|line| line.top());
+    let before = top(open.cx);
     open.cx.simulate_keystrokes("ctrl-f");
     frames(open.cx);
-    assert!(open.cx.debug_bounds("deleted-line").is_some(), "at the top of the text");
+    assert!(top(open.cx) > before && before.is_some(), "the bar stands above the text: {before:?} {:?}", top(open.cx));
     // The line it stands above has just left the text area, under the bar.
-    open.wheel(30.0);
+    open.wheel(8.0);
     assert!(open.cx.debug_bounds("deleted-line").is_none());
 }
 
