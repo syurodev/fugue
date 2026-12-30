@@ -18,7 +18,7 @@ use fugue_vault::Snapshot;
 use crate::memory::Slot;
 use crate::model::{Auth, Connection, SaveInput, SaveMode, ScopeKind, MAX_CONNECTIONS, MAX_SECRET_BYTES};
 use crate::records::{self, commit_under, Body};
-use crate::service::Database;
+use crate::service::{Database, SshConfigs};
 use crate::time::{from_millis, millis};
 use crate::validate::{invalid, normalize};
 
@@ -108,6 +108,25 @@ pub(crate) fn prepare_new(conn: &Sqlite, ids: &dyn IdGenerator, clock: &dyn Cloc
     Ok(())
 }
 
+/// A connection may name a configuration its scope sees, and a global one only a global one.
+/// Called inside the save's SQLite transactions so a concurrent SSH delete cannot slip past.
+fn check_ssh(ssh: Option<&dyn SshConfigs>, conn: &Sqlite, c: &Connection) -> Result<(), Error> {
+    let id = &c.settings.ssh_config_id;
+    if id.is_empty() {
+        return Ok(());
+    }
+    let Some(ssh) = ssh else { return Err(invalid("ssh configurations are unavailable")) };
+    let scope = match ssh.scope(conn, id, &c.scope.workspace_id) {
+        Ok(scope) => scope,
+        Err(e) if e.code() == Code::SSHNotFound => return Err(invalid("the ssh configuration does not exist in this scope")),
+        Err(e) => return Err(Error::new(e.code(), "check ssh configuration failed")),
+    };
+    if c.scope.kind == ScopeKind::Global && scope.kind != ScopeKind::Global {
+        return Err(invalid("a global connection may use only a global ssh configuration"));
+    }
+    Ok(())
+}
+
 impl Database {
     /// Runs a write to its end, also when the caller stops waiting.
     pub(crate) async fn write<T: Send + 'static>(&self, work: impl Future<Output = Result<T, Error>> + Send + 'static) -> Result<T, Error> {
@@ -141,24 +160,6 @@ impl Database {
         self.save_checked(c, secrets.password, secrets.key_password, [clear_password, clear_key_password], epoch).await
     }
 
-    /// A connection may name a configuration its scope sees, and a global one only a global one.
-    async fn check_ssh(&self, c: &Connection) -> Result<(), Error> {
-        let id = &c.settings.ssh_config_id;
-        if id.is_empty() {
-            return Ok(());
-        }
-        let Some(ssh) = &self.parts.ssh else { return Err(invalid("ssh configurations are unavailable")) };
-        let scope = match ssh.scope(id, &c.scope.workspace_id).await {
-            Ok(scope) => scope,
-            Err(e) if e.code() == Code::SSHNotFound => return Err(invalid("the ssh configuration does not exist in this scope")),
-            Err(e) => return Err(Error::new(e.code(), "check ssh configuration failed")),
-        };
-        if c.scope.kind == ScopeKind::Global && scope.kind != ScopeKind::Global {
-            return Err(invalid("a global connection may use only a global ssh configuration"));
-        }
-        Ok(())
-    }
-
     async fn save_checked(
         &self,
         c: Connection,
@@ -170,7 +171,6 @@ impl Database {
         let _one = self.writes.lock().await;
         // A save that waited across a lock changes nothing, not even for a moment.
         self.parts.vault.with_unlocked(&epoch, || Ok(()))?;
-        self.check_ssh(&c).await?;
         let is_new = c.id.is_empty();
         let (c, previous) = self.prepare(c).await?;
         let no_auth = c.auth == Auth::None;
@@ -193,10 +193,11 @@ impl Database {
             return Err(error);
         }
         let body = Body::of(&c, plans[0].reference.clone(), plans[1].reference.clone());
-        let (vault, accepted) = (self.parts.vault.clone(), epoch.clone());
+        let (vault, accepted, ssh) = (self.parts.vault.clone(), epoch.clone(), self.parts.ssh.clone());
         let written = self
             .db(move |conn| {
                 let tx = conn.transaction().map_err(|e| db_error("begin write database connection", e))?;
+                check_ssh(ssh.as_deref(), &tx, &c)?;
                 if is_new {
                     records::insert(&tx, &vault, &c, &body)?;
                 } else {
@@ -229,9 +230,10 @@ impl Database {
             return Ok(());
         }
         let (vault, row, body) = (self.parts.vault.clone(), c.clone(), Body::of(c, String::new(), String::new()));
-        let epoch = epoch.clone();
+        let (epoch, ssh) = (epoch.clone(), self.parts.ssh.clone());
         self.db(move |conn| {
             let tx = conn.transaction().map_err(|e| db_error("begin part database connection", e))?;
+            check_ssh(ssh.as_deref(), &tx, &row)?;
             records::update(&tx, &vault, &row, &body)?;
             commit_under(tx, &vault, &epoch, "commit part database connection")?;
             // The sealed references this overwrote leave the log too, now or at a later call.
@@ -249,8 +251,10 @@ impl Database {
     /// record named before.
     async fn prepare(&self, mut c: Connection) -> Result<(Connection, Previous), Error> {
         let (vault, ids, clock) = (self.parts.vault.clone(), Arc::clone(&self.parts.ids), Arc::clone(&self.parts.clock));
+        let ssh = self.parts.ssh.clone();
         self.db(move |conn| {
             let tx = conn.transaction().map_err(|e| db_error("begin save database connection", e))?;
+            check_ssh(ssh.as_deref(), &tx, &c)?;
             let mut previous = Previous::default();
             if c.id.is_empty() {
                 prepare_new(&tx, ids.as_ref(), clock.as_ref(), &mut c)?;

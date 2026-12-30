@@ -1962,15 +1962,17 @@ Not there yet:
 
 - The other methods of the service answer `unimplemented` (test, databases, schema, sessions, queries,
   export, agent tools).
-- SSH configurations: the database service does not look one up in the host's SSH service yet, so a
-  connection that names one cannot be saved (`database.invalid_connection`). One the Go host saved is listed
-  and read.
+- Opening SSH forwards for database connections waits on the drivers; saving a connection that names an
+  SSH configuration is wired through the host's SSH service.
 - `Database::record` writes a history entry; nothing calls it until queries run here.
 - `Database::config_users` names the connections that use a configuration; the SSH service reads the rows
   itself.
 
 Stricter than the Go host, or different:
 
+- A save checks its SSH configuration synchronously inside its SQLite write transaction(s) (prepare, detach
+  and final commit), so an unconfirmed SSH delete landing between the initial check and commit causes the
+  save to fail rather than committing an uncounted reference.
 - The names of a URL's TLS parameters are compared by ASCII letters only. Go also folds the long s and the
   Kelvin sign, and turns SSL off for such a spelling; the port does not read it, and refuses it where it still
   holds a TLS word.

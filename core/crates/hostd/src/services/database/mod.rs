@@ -66,14 +66,19 @@ impl Host for Side {
     }
 }
 
-/// The module over the host's store and vault. SSH configurations are not served yet, so a
-/// connection that names one is refused.
-pub(crate) fn open(store: &Arc<Store>, vault: &Vault, logger: &Arc<HostLogger>, mask: Arc<dyn Masker>) -> Arc<Database> {
+/// The module over the host's store, vault and SSH configurations.
+pub(crate) fn open(
+    store: &Arc<Store>,
+    vault: &Vault,
+    logger: &Arc<HostLogger>,
+    mask: Arc<dyn Masker>,
+    ssh: Arc<crate::services::ssh::SshConfigs>,
+) -> Arc<Database> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
     let secrets = SecretStore::new(Arc::clone(store), vault.clone(), Arc::clone(&clock), ids.clone());
     let host = Arc::new(Side { mask: Arc::clone(&mask), logger: Arc::clone(logger) });
-    let database = Database::new(Parts { store: Arc::clone(store), vault: vault.clone(), secrets, clock, ids, ssh: None, host });
+    let database = Database::new(Parts { store: Arc::clone(store), vault: vault.clone(), secrets, clock, ids, ssh: Some(ssh), host });
     // Weak: the database holds the mask.
     let held = Arc::downgrade(&database);
     mask.keep_masked(Box::new(move |limit| held.upgrade().map(|database| database.held_secrets(limit)).unwrap_or_default()));
@@ -270,7 +275,10 @@ mod tests {
         let (dir, store, vault, mask) = unlocked("held").await;
         let mask: Arc<dyn Masker> = mask;
         let logger = Arc::new(HostLogger::open(&dir, fugue_rpc::current_euid().unwrap(), LogLevel::Error).unwrap());
-        let database = open(&store, &vault, &logger, Arc::clone(&mask));
+        let hub = crate::events::EventHub::new("test-incarnation".to_owned());
+        let ssh =
+            crate::services::ssh::open(crate::services::ssh::Ports::host(&store, &vault, &hub, &logger, Arc::clone(&mask), &[])).unwrap();
+        let database = open(&store, &vault, &logger, Arc::clone(&mask), ssh);
         database.parse_url("postgres://app:zq7-held-value-4471@db.example/shop").await.unwrap();
         // As many other values as there are places.
         for i in 0..256 {
