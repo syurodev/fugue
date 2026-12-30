@@ -19,7 +19,7 @@ var (
 	gpuiRawPxImport = regexp.MustCompile(`^` + gpuiVisibility + `use\s+(::)?gpui::(px\b|\*|\{(.*[,{\s])?(px\b|\*))`)
 )
 
-// gpuiScaledSizeViolations is rule 10: the crates that draw views (the modules and the app) never use gpui's px.
+// gpuiScaledSizeViolations is rule 10: the crates that draw views (the modules, the shared Markdown view and the app) never use gpui's px.
 func gpuiScaledSizeViolations(r repo) ([]string, error) {
 	files, err := gpuiRustFiles(r)
 	if err != nil {
@@ -27,7 +27,7 @@ func gpuiScaledSizeViolations(r repo) ([]string, error) {
 	}
 	var out []string
 	for _, f := range files {
-		if !strings.HasPrefix(f, gpuiCratesDir+gpuiModulesDir) && !strings.HasPrefix(f, gpuiCratesDir+gpuiApp+"/") {
+		if !gpuiInModules(f) && !strings.HasPrefix(f, gpuiCratesDir+gpuiApp+"/") {
 			continue
 		}
 		src, err := r.read(f)
@@ -56,5 +56,6 @@ func TestGPUIScaledSizes(t *testing.T) {
 		module + "14" + message,
 		module + "15" + message,
 		module + "16" + message,
+		gpuiDocviewFixture + "1" + message,
 	}})
 }

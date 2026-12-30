@@ -1,9 +1,9 @@
 //! How a text from a model, a tool or a file is drawn: Markdown with its code blocks, callouts and Mermaid
 //! diagrams, under the host's verdicts on links and images.
 //!
-//! Purpose: one look and one policy for the transcript and the File slot.
+//! Purpose: one look and one policy for every view that draws such text.
 //! Owner: shared by the modules (FUG-496).
-//! Callers: `fugue-modules/session` and the Code module.
+//! Callers: `fugue-modules/session`.
 
 mod alerts;
 mod code_copy;
@@ -19,5 +19,5 @@ mod md_blocks;
 
 pub use code_copy::{CodeCopy, HoldFn};
 pub use images::ImageContext;
-pub use links::{is_openable, is_public_https, markdown as text_view, open_public};
+pub use links::{is_public_https, open_public};
 pub use md_blocks::{markdown, MdBlocks};

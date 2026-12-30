@@ -16,7 +16,7 @@ var gpuiOSCall = regexp.MustCompile(`(\.|\bApp::)(prompt_for_paths|prompt_for_ne
 func gpuiOSViolations(r repo) ([]string, error) {
 	return gpuiLineRule(r,
 		func(f string) bool {
-			return !strings.HasPrefix(f, gpuiCratesDir+gpuiModulesDir) && !strings.HasPrefix(f, gpuiCratesDir+gpuiApp+"/")
+			return !gpuiInModules(f) && !strings.HasPrefix(f, gpuiCratesDir+gpuiApp+"/")
 		},
 		func(line string) bool { return gpuiOSCall.MatchString(gpuiCodeOnly(line)) },
 		"a gpui file dialog, reveal, open or clipboard call; use the ui-kit helpers")
@@ -31,6 +31,6 @@ func TestGPUIOSCalls(t *testing.T) {
 	for line := 1; line <= 3; line++ {
 		want = append(want, module+strconv.Itoa(line)+message)
 	}
-	want = append(want, app+"1"+message)
+	want = append(want, app+"1"+message, gpuiDocviewFixture+"1"+message)
 	runGPUIRule(t, gpuiRule{"OS calls go through ui-kit", gpuiOSViolations, "gpui-os-bad", want})
 }
