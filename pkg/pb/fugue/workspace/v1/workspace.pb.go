@@ -2391,10 +2391,12 @@ type ReadLocalFileRequest struct {
 	Path        string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
 	StartLine   int64                  `protobuf:"varint,4,opt,name=start_line,json=startLine,proto3" json:"start_line,omitempty"`
 	EndLine     int64                  `protobuf:"varint,5,opt,name=end_line,json=endLine,proto3" json:"end_line,omitempty"`
-	// known_size and known_mtime_ns are those of an earlier answer for this path. When mtime_ns is set
-	// and the file still has both, kind is "unchanged" and the file is not opened: content and links are empty.
-	KnownSize     int64 `protobuf:"varint,6,opt,name=known_size,json=knownSize,proto3" json:"known_size,omitempty"`
-	KnownMtimeNs  int64 `protobuf:"varint,7,opt,name=known_mtime_ns,json=knownMtimeNs,proto3" json:"known_mtime_ns,omitempty"`
+	// known_stamp is the stamp of an earlier answer. When the file at path still is what that answer
+	// read, for the same lines, kind is "unchanged" and it is not read: content is empty.
+	KnownStamp string `protobuf:"bytes,6,opt,name=known_stamp,json=knownStamp,proto3" json:"known_stamp,omitempty"`
+	// link asks what a click on a link of the Markdown file at path may do, and nothing is read: it is
+	// the destination as written. The answer has kind "link" and the verdict.
+	Link          string `protobuf:"bytes,7,opt,name=link,proto3" json:"link,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2464,18 +2466,18 @@ func (x *ReadLocalFileRequest) GetEndLine() int64 {
 	return 0
 }
 
-func (x *ReadLocalFileRequest) GetKnownSize() int64 {
+func (x *ReadLocalFileRequest) GetKnownStamp() string {
 	if x != nil {
-		return x.KnownSize
+		return x.KnownStamp
 	}
-	return 0
+	return ""
 }
 
-func (x *ReadLocalFileRequest) GetKnownMtimeNs() int64 {
+func (x *ReadLocalFileRequest) GetLink() string {
 	if x != nil {
-		return x.KnownMtimeNs
+		return x.Link
 	}
-	return 0
+	return ""
 }
 
 type ReadLocalFileResponse struct {
@@ -2489,14 +2491,15 @@ type ReadLocalFileResponse struct {
 	ResolvedPath string                 `protobuf:"bytes,7,opt,name=resolved_path,json=resolvedPath,proto3" json:"resolved_path,omitempty"`
 	// resolved_path relative to the workspace root that holds it; empty outside every root.
 	RootRelativePath string `protobuf:"bytes,8,opt,name=root_relative_path,json=rootRelativePath,proto3" json:"root_relative_path,omitempty"`
-	MtimeNs          int64  `protobuf:"varint,9,opt,name=mtime_ns,json=mtimeNs,proto3" json:"mtime_ns,omitempty"`
+	// stamp names what was read, for known_stamp; a client does not look inside.
+	Stamp string `protobuf:"bytes,9,opt,name=stamp,proto3" json:"stamp,omitempty"`
 	// open_action is what "open with the default app" may do with resolved_path now: "open", or "reveal"
 	// for anything the system might run (a type not known to be harmless, an execute bit, a bundle folder).
-	// A client asks again at the click and hands the system only the resolved_path of that answer.
+	// A client asks again at the click and hands the system only the resolved_path of that answer. Anything
+	// but "open" means reveal.
 	OpenAction string `protobuf:"bytes,10,opt,name=open_action,json=openAction,proto3" json:"open_action,omitempty"`
-	// links are what a click in a Markdown file may do, set for a text answer of one only. A client looks
-	// a link or a code span up by its exact text; what is not listed does nothing.
-	Links         []*LocalFileLink `protobuf:"bytes,11,rep,name=links,proto3" json:"links,omitempty"`
+	// link is set when the request asked about one.
+	Link          *LocalFileLink `protobuf:"bytes,11,opt,name=link,proto3" json:"link,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2587,11 +2590,11 @@ func (x *ReadLocalFileResponse) GetRootRelativePath() string {
 	return ""
 }
 
-func (x *ReadLocalFileResponse) GetMtimeNs() int64 {
+func (x *ReadLocalFileResponse) GetStamp() string {
 	if x != nil {
-		return x.MtimeNs
+		return x.Stamp
 	}
-	return 0
+	return ""
 }
 
 func (x *ReadLocalFileResponse) GetOpenAction() string {
@@ -2601,27 +2604,28 @@ func (x *ReadLocalFileResponse) GetOpenAction() string {
 	return ""
 }
 
-func (x *ReadLocalFileResponse) GetLinks() []*LocalFileLink {
+func (x *ReadLocalFileResponse) GetLink() *LocalFileLink {
 	if x != nil {
-		return x.Links
+		return x.Link
 	}
 	return nil
 }
 
-// LocalFileLink is the host's verdict on one link target or code span of a Markdown file.
+// LocalFileLink is the host's verdict on one link of a Markdown file.
 type LocalFileLink struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// kind is "web" (opened by the system browser or mail client if openable), "file" (path is read with
-	// ReadLocalFile) or "code" (the same, for an inline code span).
+	// kind is "web" (url is opened by the system browser or mail client), "file" (path is read with
+	// ReadLocalFile), "anchor" (a place in the file the link stands in) or "refused".
 	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
-	// text is the link target or the content of the code span, as written.
-	Text     string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
-	Openable bool   `protobuf:"varint,3,opt,name=openable,proto3" json:"openable,omitempty"`
-	// path is absolute or starts with "~/": a relative one is resolved against the folder of the file.
-	Path string `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
+	Url  string `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
+	// path is the canonical absolute path of the target; a relative destination is resolved against the
+	// folder of the file.
+	Path string `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
 	// line and line_end are 1-based; 0 is none.
-	Line          uint64 `protobuf:"varint,5,opt,name=line,proto3" json:"line,omitempty"`
-	LineEnd       uint64 `protobuf:"varint,6,opt,name=line_end,json=lineEnd,proto3" json:"line_end,omitempty"`
+	Line    uint64 `protobuf:"varint,4,opt,name=line,proto3" json:"line,omitempty"`
+	LineEnd uint64 `protobuf:"varint,5,opt,name=line_end,json=lineEnd,proto3" json:"line_end,omitempty"`
+	// refusal is a sentence that says why, for a refused link.
+	Refusal       string `protobuf:"bytes,6,opt,name=refusal,proto3" json:"refusal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2663,18 +2667,11 @@ func (x *LocalFileLink) GetKind() string {
 	return ""
 }
 
-func (x *LocalFileLink) GetText() string {
+func (x *LocalFileLink) GetUrl() string {
 	if x != nil {
-		return x.Text
+		return x.Url
 	}
 	return ""
-}
-
-func (x *LocalFileLink) GetOpenable() bool {
-	if x != nil {
-		return x.Openable
-	}
-	return false
 }
 
 func (x *LocalFileLink) GetPath() string {
@@ -2696,6 +2693,13 @@ func (x *LocalFileLink) GetLineEnd() uint64 {
 		return x.LineEnd
 	}
 	return 0
+}
+
+func (x *LocalFileLink) GetRefusal() string {
+	if x != nil {
+		return x.Refusal
+	}
+	return ""
 }
 
 // WriteWorkspaceFile saves the editor's whole buffer (FUG-264, file editor §5.1). The host writes
@@ -3631,17 +3635,17 @@ const file_fugue_workspace_v1_workspace_proto_rawDesc = "" +
 	"\n" +
 	"media_type\x18\x02 \x01(\tR\tmediaType\x12\x14\n" +
 	"\x05width\x18\x03 \x01(\x05R\x05width\x12\x16\n" +
-	"\x06height\x18\x04 \x01(\x05R\x06height\"\xe9\x01\n" +
+	"\x06height\x18\x04 \x01(\x05R\x06height\"\xd9\x01\n" +
 	"\x14ReadLocalFileRequest\x12!\n" +
 	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x1b\n" +
 	"\troot_name\x18\x02 \x01(\tR\brootName\x12\x12\n" +
 	"\x04path\x18\x03 \x01(\tR\x04path\x12\x1d\n" +
 	"\n" +
 	"start_line\x18\x04 \x01(\x03R\tstartLine\x12\x19\n" +
-	"\bend_line\x18\x05 \x01(\x03R\aendLine\x12\x1d\n" +
-	"\n" +
-	"known_size\x18\x06 \x01(\x03R\tknownSize\x12$\n" +
-	"\x0eknown_mtime_ns\x18\a \x01(\x03R\fknownMtimeNs\"\x87\x03\n" +
+	"\bend_line\x18\x05 \x01(\x03R\aendLine\x12\x1f\n" +
+	"\vknown_stamp\x18\x06 \x01(\tR\n" +
+	"knownStamp\x12\x12\n" +
+	"\x04link\x18\a \x01(\tR\x04link\"\x80\x03\n" +
 	"\x15ReadLocalFileResponse\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x18\n" +
 	"\acontent\x18\x02 \x01(\tR\acontent\x12\x1f\n" +
@@ -3652,19 +3656,19 @@ const file_fugue_workspace_v1_workspace_proto_rawDesc = "" +
 	"\n" +
 	"size_bytes\x18\x06 \x01(\x03R\tsizeBytes\x12#\n" +
 	"\rresolved_path\x18\a \x01(\tR\fresolvedPath\x12,\n" +
-	"\x12root_relative_path\x18\b \x01(\tR\x10rootRelativePath\x12\x19\n" +
-	"\bmtime_ns\x18\t \x01(\x03R\amtimeNs\x12\x1f\n" +
+	"\x12root_relative_path\x18\b \x01(\tR\x10rootRelativePath\x12\x14\n" +
+	"\x05stamp\x18\t \x01(\tR\x05stamp\x12\x1f\n" +
 	"\vopen_action\x18\n" +
 	" \x01(\tR\n" +
-	"openAction\x127\n" +
-	"\x05links\x18\v \x03(\v2!.fugue.workspace.v1.LocalFileLinkR\x05links\"\x96\x01\n" +
+	"openAction\x125\n" +
+	"\x04link\x18\v \x01(\v2!.fugue.workspace.v1.LocalFileLinkR\x04link\"\x92\x01\n" +
 	"\rLocalFileLink\x12\x12\n" +
-	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1a\n" +
-	"\bopenable\x18\x03 \x01(\bR\bopenable\x12\x12\n" +
-	"\x04path\x18\x04 \x01(\tR\x04path\x12\x12\n" +
-	"\x04line\x18\x05 \x01(\x04R\x04line\x12\x19\n" +
-	"\bline_end\x18\x06 \x01(\x04R\alineEnd\"\xcb\x01\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x10\n" +
+	"\x03url\x18\x02 \x01(\tR\x03url\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12\x12\n" +
+	"\x04line\x18\x04 \x01(\x04R\x04line\x12\x19\n" +
+	"\bline_end\x18\x05 \x01(\x04R\alineEnd\x12\x18\n" +
+	"\arefusal\x18\x06 \x01(\tR\arefusal\"\xcb\x01\n" +
 	"\x19WriteWorkspaceFileRequest\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12!\n" +
@@ -3841,7 +3845,7 @@ var file_fugue_workspace_v1_workspace_proto_depIdxs = []int32{
 	4,  // 16: fugue.workspace.v1.RemoveRootResponse.workspace:type_name -> fugue.workspace.v1.Workspace
 	4,  // 17: fugue.workspace.v1.UpdateRootResponse.workspace:type_name -> fugue.workspace.v1.Workspace
 	36, // 18: fugue.workspace.v1.ListWorkspaceDirResponse.entries:type_name -> fugue.workspace.v1.DirEntry
-	42, // 19: fugue.workspace.v1.ReadLocalFileResponse.links:type_name -> fugue.workspace.v1.LocalFileLink
+	42, // 19: fugue.workspace.v1.ReadLocalFileResponse.link:type_name -> fugue.workspace.v1.LocalFileLink
 	47, // 20: fugue.workspace.v1.SetOpenFilesRequest.files:type_name -> fugue.workspace.v1.OpenFile
 	53, // 21: fugue.workspace.v1.FindWorkspaceFilesResponse.files:type_name -> fugue.workspace.v1.FoundFile
 	6,  // 22: fugue.workspace.v1.WorkspaceService.CreateWorkspace:input_type -> fugue.workspace.v1.CreateWorkspaceRequest

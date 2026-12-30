@@ -2,7 +2,7 @@
 
 use crate::annotate::{annotate_counted, annotate_text, FILE_REF_LINK};
 use crate::detail::*;
-use crate::fileref::find_mentions;
+use crate::fileref::{find_mentions, parse_file_ref};
 use crate::item::{Item, Kind};
 use crate::row::*;
 use crate::subagent::{extract_subagents, SubagentPage};
@@ -309,4 +309,14 @@ fn a_link_to_a_file_is_listed_by_its_target() {
     let files: Vec<_> =
         found.file_refs.iter().map(|f| (f.kind, f.text.as_str(), f.file.path.as_str(), f.file.line, f.start, f.end)).collect();
     assert_eq!(files, [(FILE_REF_LINK, "src/a.rs#L4", "src/a.rs", 4, 0, 0), (FILE_REF_LINK, "notes.md:2", "notes.md", 2, 0, 0)]);
+}
+
+#[test]
+fn a_file_right_in_the_home_folder_is_named_and_prose_with_a_tilde_is_not() {
+    for (code, path) in [("~/n.md", "~/n.md"), ("~/notes.toml:4", "~/notes.toml")] {
+        assert_eq!(parse_file_ref(code).map(|f| f.path), Some(path.to_owned()), "{code}");
+    }
+    for code in ["~/", "~5.2", "~n.md", "~ /a.md", "~/.bashrc"] {
+        assert!(parse_file_ref(code).is_none(), "{code}");
+    }
 }

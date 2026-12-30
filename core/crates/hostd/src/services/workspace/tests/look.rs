@@ -275,20 +275,39 @@ async fn no_directory_is_watched_for_a_missing_file_where_nothing_is_read() {
 }
 
 #[tokio::test]
-async fn a_local_file_comes_with_its_links_and_is_not_sent_twice() {
+async fn a_local_file_is_not_sent_twice_and_its_links_are_judged_at_a_click() {
     let (fx, caller, workspace, _) = stopped("localfile").await;
     fs::write(fx.repo().join("a.md"), "[b](b.md)").unwrap();
-    let ask = |known_size, known_mtime_ns| pb::ReadLocalFileRequest {
+    fs::write(fx.repo().join("LICENSE"), "x").unwrap();
+    let ask = |known_stamp: &str, link: &str| pb::ReadLocalFileRequest {
         workspace_id: workspace.id.clone(),
         path: "a.md".to_owned(),
-        known_size,
-        known_mtime_ns,
+        known_stamp: known_stamp.to_owned(),
+        link: link.to_owned(),
         ..Default::default()
     };
-    let first = Arc::clone(&fx.host).read_local_file(caller, ask(0, 0)).await.unwrap();
-    assert_eq!((first.kind.as_str(), first.open_action.as_str(), first.links.len()), ("text", "open", 1));
-    let beside = fx.repo().canonicalize().unwrap().join("b.md");
-    assert_eq!(first.links[0].path, beside.to_str().unwrap());
-    let again = Arc::clone(&fx.host).read_local_file(caller, ask(first.size_bytes, first.mtime_ns)).await.unwrap();
-    assert_eq!((again.kind.as_str(), again.content.len(), again.links.len()), ("unchanged", 0, 0));
+    let read = |request| Arc::clone(&fx.host).read_local_file(caller, request);
+    let first = read(ask("", "")).await.unwrap();
+    assert_eq!((first.kind.as_str(), first.open_action.as_str(), first.link.is_set()), ("text", "open", false));
+    let again = read(ask(&first.stamp, "")).await.unwrap();
+    assert_eq!((again.kind.as_str(), again.content.len()), ("unchanged", 0));
+
+    let root = fx.repo().canonicalize().unwrap();
+    let found = read(ask("", "LICENSE#L1")).await.unwrap();
+    let link = found.link.as_option().unwrap();
+    assert_eq!((found.kind.as_str(), found.content.len(), link.kind.as_str(), link.line), ("link", 0, "file", 1));
+    assert_eq!(link.path, root.join("LICENSE").to_str().unwrap());
+    let verdict = |link: &'static str| {
+        let asked = read(ask("", link));
+        async move {
+            let found = asked.await.unwrap();
+            let link = found.link.as_option().unwrap();
+            (link.kind.clone(), link.refusal.clone())
+        }
+    };
+    let refused = |why: &str| ("refused".to_owned(), why.to_owned());
+    assert_eq!(verdict("b.md").await, refused("The file does not exist."));
+    // Out of the root and up to the top: judged as the absolute path it names.
+    assert_eq!(verdict("../../../../../../../../no/such").await, refused("The file does not exist."));
+    assert_eq!(verdict("/a/../b").await, refused("This link cannot be opened."));
 }

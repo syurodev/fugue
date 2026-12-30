@@ -25,7 +25,7 @@ pub use annotate::{
 };
 pub use delta::{Delta, DeltaCoalescer, DeltaSink};
 pub use detail::*;
-pub use fileref::{find_mentions, parse_file_ref, parse_link_file, FileRef, Mention};
+pub use fileref::{find_mentions, parse_file_ref, parse_link_file, split_link, FileRef, Mention};
 pub use item::*;
 pub use row::*;
 pub use subagent::*;

@@ -128,14 +128,18 @@ impl WorkspaceHost {
 
     pub(super) async fn read_local_file(self: Arc<Self>, _: Caller, req: pb::ReadLocalFileRequest) -> RpcResult<pb::ReadLocalFileResponse> {
         bounds(req.start_line, req.end_line)?;
-        let (file, links) = self
+        if !req.link.is_empty() {
+            let link = self
+                .with_workspace(req.workspace_id, Lane::Files, move |host, ws| {
+                    links::follow(&host.model, ws, &req.root_name, &req.path, &req.link)
+                })
+                .await?;
+            return Ok(pb::ReadLocalFileResponse { kind: "link".to_owned(), link: Some(link).into(), ..Default::default() });
+        }
+        let file = self
             .with_workspace(req.workspace_id, Lane::Files, move |host, ws| {
-                let known = (req.known_mtime_ns != 0).then(|| (u64::try_from(req.known_size).unwrap_or(u64::MAX), req.known_mtime_ns));
-                let lines = (req.start_line, req.end_line);
-                let file = host.model.read_local_file_since(ws, &req.root_name, &req.path, lines, known)?;
-                // In the lane with the read, so that reading the text for links holds up no other call.
-                let links = links::of(&file);
-                Ok((file, links))
+                let known = Some(req.known_stamp.as_str()).filter(|known| !known.is_empty());
+                host.model.read_local_file_since(ws, &req.root_name, &req.path, (req.start_line, req.end_line), known)
             })
             .await?;
         let (kind, content, total_lines, truncated) = match file.content {
@@ -154,13 +158,12 @@ impl WorkspaceHost {
             size_bytes: wire(file.size),
             resolved_path: file.resolved_path,
             root_relative_path: file.root_relative_path,
-            mtime_ns: file.mtime_ns,
+            stamp: file.stamp,
             open_action: match file.open_action {
                 OpenAction::Open => "open",
                 OpenAction::Reveal => "reveal",
             }
             .to_owned(),
-            links,
             ..Default::default()
         })
     }

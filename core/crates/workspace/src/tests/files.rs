@@ -175,7 +175,9 @@ fn only_a_harmless_file_is_opened_with_its_application() {
         assert_eq!(at("/a/b.md", false, 0o100_644 | bit), OpenAction::Reveal, "an execute bit");
     }
     assert_eq!(at("/a/docs", true, 0o040_755), OpenAction::Open, "a folder is not run");
-    for bundle in ["/a/X.app", "/a/x.Bundle", "/a/x.workflow", "/a/x.action"] {
+    for bundle in
+        ["/a/X.app", "/a/x.Bundle", "/a/x.workflow", "/a/x.action", "/a/x.prefPane", "/a/x.saver", "/a/x.pkg", "/a/x.mpkg", "/a/x.plugin"]
+    {
         assert_eq!(at(bundle, true, 0o040_755), OpenAction::Reveal, "{bundle}");
     }
 }
@@ -191,37 +193,49 @@ fn the_open_rule_is_applied_to_where_a_link_leads() {
 }
 
 #[test]
-fn a_file_the_caller_already_has_is_not_opened_again() {
+fn a_file_the_caller_already_has_is_not_read_again() {
     let fx = Fixture::new();
     let (_, ws) = fx.workspace();
     let note = fx.tmp.file("home/a.md", "one");
-    let read = |known| fx.service.read_local_file_since(&ws, "", "~/a.md", (0, 0), known).unwrap();
-    let first = read(None);
-    let known = Some((first.size, first.mtime_ns));
-    let again = read(known);
+    let read = |lines, known: Option<&str>| fx.service.read_local_file_since(&ws, "", "~/a.md", lines, known).unwrap();
+    let first = read((0, 0), None);
+    let again = read((0, 0), Some(&first.stamp));
     assert!(matches!(again.content, LocalContent::Unchanged));
-    assert_eq!((again.size, again.open_action, &again.resolved_path), (3, OpenAction::Open, &first.resolved_path));
-    std::fs::write(&note, "three").unwrap();
-    assert!(matches!(read(known).content, LocalContent::Text { .. }));
+    assert_eq!((again.size, again.open_action, &again.stamp), (3, OpenAction::Open, &first.stamp));
+    assert!(matches!(read((1, 1), Some(&first.stamp)).content, LocalContent::Text { .. }), "other lines");
+    // Another file of the same size and time is put in its place, as `cp -p` and a rename do.
+    let modified = std::fs::metadata(&note).unwrap().modified().unwrap();
+    let other = fx.tmp.file("home/other", "two");
+    std::fs::File::options().write(true).open(&other).unwrap().set_modified(modified).unwrap();
+    std::fs::rename(&other, &note).unwrap();
+    let after = read((0, 0), Some(&first.stamp));
+    assert!(matches!(&after.content, LocalContent::Text { content, .. } if content == "two"));
 }
 
 #[test]
 fn a_file_with_no_permission_is_not_called_missing() {
     let fx = Fixture::new();
-    let (_, ws) = fx.workspace();
+    let (repo, ws) = fx.workspace();
     let file = fx.tmp.file("home/locked/a.md", "x");
+    let inside = repo.join("locked");
+    std::fs::create_dir(&inside).unwrap();
+    std::fs::write(inside.join("a.md"), "x").unwrap();
     let mode = |path: &std::path::Path, mode| std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
     mode(&file, 0);
     // A superuser reads it anyway: there is nothing to see then.
     if std::fs::read(&file).is_err() {
-        let kind = |path: &str| fx.service.read_local_file(&ws, "", path, 0, 0).err().unwrap().kind;
-        assert_eq!(kind("~/locked/a.md"), Kind::PathDenied);
+        let kind = |root: &str, path: &str| fx.service.read_local_file(&ws, root, path, 0, 0).err().unwrap().kind;
+        assert_eq!(kind("", "~/locked/a.md"), Kind::PermissionDenied);
         mode(&file, 0o644);
         let folder = file.parent().unwrap();
         mode(folder, 0);
-        assert_eq!(kind("~/locked/a.md"), Kind::PathDenied);
+        mode(&inside, 0);
+        assert_eq!(kind("", "~/locked/a.md"), Kind::PermissionDenied);
+        assert_eq!(kind("", "locked/a.md"), Kind::PermissionDenied, "a path below a root");
         mode(folder, 0o755);
-        assert_eq!(kind("~/locked/none.md"), Kind::FileNotFound);
+        mode(&inside, 0o755);
+        assert_eq!(kind("", "~/locked/none.md"), Kind::FileNotFound);
+        assert_eq!(kind("", "locked/none.md"), Kind::FileNotFound);
     }
 }
 

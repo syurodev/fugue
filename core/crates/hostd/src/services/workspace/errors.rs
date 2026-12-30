@@ -23,6 +23,7 @@ fn public(kind: Kind) -> (Code, &'static str) {
         Kind::RootMissing => (Code::WorkspaceRootMissing, "workspace root is missing"),
         Kind::RootInvalid => (Code::WorkspaceRootInvalid, "workspace root is invalid"),
         Kind::PathDenied => (Code::WorkspacePathDenied, "workspace path is not allowed"),
+        Kind::PermissionDenied => (Code::WorkspacePathDenied, "there is no permission to read the file"),
         Kind::OwnershipInvalid => (Code::WorkspaceOwnershipInvalid, "workspace ownership or permissions are invalid"),
         Kind::PathOutsideRoot => (Code::WorkspacePathOutsideRoot, "the path is outside the workspace root"),
         Kind::FileNotFound => (Code::WorkspaceFileNotFound, "the file was not found in the workspace root"),

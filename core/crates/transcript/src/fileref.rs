@@ -15,7 +15,9 @@ static FILE_REF: LazyLock<Option<Regex>> = LazyLock::new(|| {
     // A path with a directory part (relative, `./`, `../`, `~/` or absolute) ending in a file with
     // an extension, or a bare file name.
     let segment = r"[0-9A-Za-z_.@+()\[\]-]+";
-    let directory = format!(r"(?:(?:~|\.{{1,2}})?/)?(?:{segment}/)+{segment}\.[A-Za-z0-9]{{1,10}}");
+    let file = format!(r"{segment}\.[A-Za-z0-9]{{1,10}}");
+    // A file right in the home folder has no other directory part.
+    let directory = format!(r"(?:(?:~|\.{{1,2}})?/)?(?:{segment}/)+{file}|~/{file}");
     let bare = r"[0-9A-Za-z_-][0-9A-Za-z_.-]{0,59}\.[A-Za-z]{1,6}";
     Regex::new(&format!(r"^({directory}|{bare})(?::([0-9]+)(?:-([0-9]+)|:[0-9]+)?)?$")).ok()
 });
@@ -95,18 +97,20 @@ pub fn parse_file_ref(code: &str) -> Option<FileRef> {
     Some(file)
 }
 
-/// Reads a markdown link target that names a file, as [`parse_file_ref`] does a code span, with an
-/// optional `#heading` or `#L12-L20`; `None` for any other target.
-pub fn parse_link_file(target: &str) -> Option<FileRef> {
+/// A link target as its path and the lines it points at, written `:12`, `:12-20`, `#L12` or `#L12-L20`; 0 is
+/// none. Another `#part` is cut off.
+pub fn split_link(target: &str) -> (&str, i64, i64) {
     let (path, fragment) = target.split_once('#').unwrap_or((target, ""));
-    let mut file = parse_file_ref(path)?;
-    if let Some(lines) = fragment.strip_prefix('L') {
-        let (line, line_end) = line_spec(&lines.replace("-L", "-"));
-        if line != 0 {
-            (file.line, file.line_end) = (line, line_end);
-        }
-    }
-    Some(file)
+    let (path, suffix) = split_line(path);
+    let anchor = fragment.strip_prefix('L').map(|lines| lines.replace("-L", "-")).unwrap_or_default();
+    let (line, line_end) = line_spec(if line_spec(&anchor).0 != 0 { &anchor } else { suffix });
+    (path, line, line_end)
+}
+
+/// Reads a markdown link target that names a file, as [`parse_file_ref`] does a code span.
+pub fn parse_link_file(target: &str) -> Option<FileRef> {
+    let (path, line, line_end) = split_link(target);
+    Some(FileRef { line, line_end, ..parse_file_ref(path)? })
 }
 
 /// The punctuation that ends a sentence, not a mention.

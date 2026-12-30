@@ -9,6 +9,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Kind {
     OwnershipInvalid,
     PathDenied,
+    /// The permissions of the user forbid it.
+    PermissionDenied,
     RootMissing,
     RootInvalid,
     NotFound,
@@ -39,7 +41,7 @@ impl Kind {
     pub fn code(self) -> Code {
         match self {
             Self::OwnershipInvalid | Self::DeleteFailed => Code::WorkspaceOwnershipInvalid,
-            Self::PathDenied => Code::WorkspacePathDenied,
+            Self::PathDenied | Self::PermissionDenied => Code::WorkspacePathDenied,
             Self::RootMissing => Code::WorkspaceRootMissing,
             Self::RootInvalid => Code::WorkspaceRootInvalid,
             Self::NotFound | Self::IdInvalid => Code::WorkspaceNotFound,

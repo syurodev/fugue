@@ -3,12 +3,12 @@
 
 use std::path::{Path, PathBuf};
 
-use rustix::fs::FileType;
+use rustix::fs::{FileType, Stat};
 
 use super::format::language_hint;
 use super::read::{apply_line_range, text, total_lines, FILE_READ_MAX_BYTES};
-use super::target::{not_found, outside};
-use crate::fsys::{self, Place};
+use super::target::{no_permission, not_found, outside};
+use crate::fsys::{self, Place, Walk};
 use crate::paths::expand_home;
 use crate::root::is_below;
 use crate::service::{Workspace, Workspaces};
@@ -24,7 +24,7 @@ pub enum LocalContent {
     Binary,
     TooLarge,
     Directory,
-    /// The size and time are those the caller already has.
+    /// Not read: the caller has it, or asked only what is there.
     Unchanged,
 }
 
@@ -45,8 +45,9 @@ const OPENABLE: &[&str] = &[
     "xlsx", "pptx", "odt", "ods", "odp", "mp3", "mp4", "mov", "wav", "go", "ts", "tsx", "rs", "java", "kt", "c", "h", "cpp", "hpp", "css",
     "sql", "proto",
 ];
-/// Folders the system starts as a program.
-const BUNDLES: &[&str] = &["app", "bundle", "workflow", "action"];
+/// Folders the system starts or installs when they are opened. The old desktop app named the first four; the
+/// others are the macOS kinds that open an installer.
+const BUNDLES: &[&str] = &["app", "bundle", "workflow", "action", "prefpane", "saver", "pkg", "mpkg", "plugin"];
 const EXECUTE_BITS: u32 = 0o111;
 
 /// The rule, on a path with its links resolved and the mode of what is there.
@@ -64,7 +65,8 @@ pub fn open_action(resolved: &Path, directory: bool, mode: u32) -> OpenAction {
 
 pub struct LocalFile {
     pub content: LocalContent,
-    pub mtime_ns: i64,
+    /// What was read: the file, its size and times, and the lines asked for. Empty for a directory.
+    pub stamp: String,
     pub open_action: OpenAction,
     pub size: u64,
     pub language: &'static str,
@@ -74,8 +76,32 @@ pub struct LocalFile {
     pub root_relative_path: String,
 }
 
-fn denied() -> Error {
-    Error::new(Kind::PathDenied, "there is no permission to read the file")
+/// How much of a file the caller wants.
+#[derive(Clone, Copy)]
+enum Want<'a> {
+    /// The lines of a range, unless the file is what the stamp names.
+    Lines(i64, i64, Option<&'a str>),
+    /// Only what is there.
+    Look,
+}
+
+/// Two reads with one stamp read the same bytes of the same file, as far as the system tells: a file put in its
+/// place has another inode or change time, whatever its size and modification time.
+fn stamp(stat: &Stat, start_line: i64, end_line: i64) -> String {
+    // The fields differ in type between the platforms.
+    #[allow(clippy::unnecessary_cast)]
+    let of = [
+        stat.st_dev as i128,
+        stat.st_ino as i128,
+        stat.st_size as i128,
+        stat.st_mtime as i128,
+        stat.st_mtime_nsec as i128,
+        stat.st_ctime as i128,
+        stat.st_ctime_nsec as i128,
+        i128::from(start_line),
+        i128::from(end_line),
+    ];
+    of.map(|part| part.to_string()).join(":")
 }
 
 /// The walk from `/` to the canonical form of an absolute path without `..`.
@@ -94,7 +120,7 @@ impl Workspaces {
             }
             let expanded = expand_home(path, &self.home);
             return absolute(&expanded).ok_or_else(|| match std::fs::metadata(&expanded) {
-                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => denied(),
+                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => no_permission(),
                 _ => not_found(),
             });
         }
@@ -103,18 +129,27 @@ impl Workspaces {
 
     /// Reads one file, or says that it is a directory. A relative path is confined to the root.
     pub fn read_local_file(&self, workspace: &Workspace, root: &str, path: &str, start_line: i64, end_line: i64) -> Result<LocalFile> {
-        self.read_local_file_since(workspace, root, path, (start_line, end_line), None)
+        self.local_file(workspace, root, path, Want::Lines(start_line, end_line, None))
     }
 
-    /// The same, but a file that still has the `known` size and time is not opened.
+    /// The same, but a file that still is what the `known` stamp names is not read.
     pub fn read_local_file_since(
         &self,
         workspace: &Workspace,
         root: &str,
         path: &str,
         (start_line, end_line): (i64, i64),
-        known: Option<(u64, i64)>,
+        known: Option<&str>,
     ) -> Result<LocalFile> {
+        self.local_file(workspace, root, path, Want::Lines(start_line, end_line, known))
+    }
+
+    /// What is at `path`, under the same rules, without reading it.
+    pub fn look_local_file(&self, workspace: &Workspace, root: &str, path: &str) -> Result<LocalFile> {
+        self.local_file(workspace, root, path, Want::Look)
+    }
+
+    fn local_file(&self, workspace: &Workspace, root: &str, path: &str, want: Want<'_>) -> Result<LocalFile> {
         if path.is_empty() || path.contains('\0') {
             return Err(outside());
         }
@@ -136,14 +171,14 @@ impl Workspaces {
             .map(|root| resolved_path[root.path.len()..].trim_start_matches('/').to_owned())
             .unwrap_or_default();
         let stat = place.stat.as_ref().ok_or_else(not_found)?;
-        let directory = fsys::kind_of(stat) == FileType::Directory;
-        let stamp = super::format::FileStamp::of(stat);
+        let kind = fsys::kind_of(stat);
+        let directory = kind == FileType::Directory;
         // The type of the mode differs between the platforms.
         #[allow(clippy::unnecessary_cast)]
         let mode = stat.st_mode as u32;
         let mut out = LocalFile {
             content: LocalContent::Directory,
-            mtime_ns: stamp.mtime_ns,
+            stamp: String::new(),
             open_action: open_action(Path::new(&resolved_path), directory, mode),
             size: 0,
             language: "",
@@ -153,19 +188,24 @@ impl Workspaces {
         if directory {
             return Ok(out);
         }
+        // A device, a pipe or a socket is no file to read or open.
+        if kind != FileType::RegularFile {
+            return Err(not_found());
+        }
         out.language = language_hint(&out.resolved_path);
-        out.size = stamp.size;
-        if known == Some((stamp.size, stamp.mtime_ns)) && stamp.mtime_ns != 0 {
-            out.content = LocalContent::Unchanged;
+        out.size = super::format::FileStamp::of(stat).size;
+        out.content = LocalContent::Unchanged;
+        let Want::Lines(start_line, end_line, known) = want else { return Ok(out) };
+        if known == Some(stamp(stat, start_line, end_line).as_str()) {
+            out.stamp = stamp(stat, start_line, end_line);
             return Ok(out);
         }
-        let (mut file, stat) = place.open_regular().map_err(|_| match fsys::kind_of(stat) {
-            // It is there and is a file: what refused the open is its permissions.
-            FileType::RegularFile => denied(),
+        let (mut file, stat) = place.open_regular().map_err(|err| match err {
+            Walk::Denied => no_permission(),
             _ => not_found(),
         })?;
-        let stamp = super::format::FileStamp::of(&stat);
-        (out.size, out.mtime_ns) = (stamp.size, stamp.mtime_ns);
+        out.stamp = stamp(&stat, start_line, end_line);
+        out.size = super::format::FileStamp::of(&stat).size;
         out.content = LocalContent::TooLarge;
         if out.size > FILE_READ_MAX_BYTES as u64 {
             return Ok(out);
