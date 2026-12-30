@@ -1,7 +1,7 @@
 //! How one closable tab is drawn and what it hears (`closable_tabs.rs` lays them out).
 
 use gpui::prelude::*;
-use gpui::{div, font, px as raw_px, App, Context, ElementId, FontWeight, Hsla, MouseButton, SharedString, TextRun, Window};
+use gpui::{div, px as raw_px, App, Context, ElementId, FontWeight, Hsla, MouseButton, SharedString, Window};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, ActiveTheme as _, Icon, Sizable as _, Size};
@@ -10,11 +10,12 @@ use gpui_kit_assets::IconName as Lucide;
 use crate::attachment::middle;
 use crate::closable_tabs::{OnEvent, TabEvent};
 use crate::controls::CONTROL_H_COMPACT;
+use crate::measure::small_text_width;
+use crate::px;
 use crate::tab_model::ClosableTab;
 use crate::tabs::DARK_ACTIVE_BORDER_ALPHA;
 use crate::theme::{Tokens, RADIUS_CONTROL, RADIUS_SM, TEXT_SM};
 use crate::widgets::ICON_SM;
-use crate::{px, scale};
 
 /// The narrowest and the widest a tab gets; between them it is as wide as its title.
 const TAB_MIN_W: f32 = 88.0;
@@ -55,18 +56,7 @@ fn chrome(tab: &ClosableTab, titled: bool) -> f32 {
 }
 
 fn title_width(title: &str, window: &Window, cx: &App) -> f32 {
-    let mut face = font(cx.theme().font_family.clone());
-    face.weight = FontWeight::MEDIUM;
-    let title = SharedString::from(title.replace(['\n', '\r'], " "));
-    let run = TextRun {
-        len: title.len(),
-        font: face,
-        color: cx.theme().foreground,
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
-    window.text_system().shape_line(title, px(TEXT_SM), &[run], None).width.as_f32() / scale()
+    small_text_width(title, FontWeight::MEDIUM, window, cx)
 }
 
 /// The width of `tab` when it is open, in design pixels. `titled` is for a strip in a title bar.

@@ -5,15 +5,15 @@ use std::sync::Arc;
 use fugue_docview::CodeCopy;
 use fugue_store::{FileBody, FileRead};
 use gpui::prelude::*;
-use gpui::{canvas, div, font, AnyElement, App, Bounds, Context, Entity, IntoElement, Pixels, SharedString, TextRun, Window};
-use gpui_component::button::Button;
+use gpui::{div, AnyElement, App, Context, Entity, FontWeight, IntoElement, SharedString, Window};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{h_flex, v_flex, ActiveTheme as _};
+use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{
-    copy_text, fade_in, fade_time, icon_button, labeled_icon_button, open_approved, px, reveal, scale, scrollbar_for, waiting_rows,
-    ButtonKind, ControlSize, EmptyState, HostApproval, LocalPath, SegmentedTabs, TabItem, Tokens, TEXT_BODY, TEXT_SM,
+    copy_text, fade_in, fade_time, icon_button, labeled_icon_button, open_approved, px, reveal, scale, scrollbar_for, small_text_width,
+    waiting_rows, watch_width, ButtonKind, ControlSize, EmptyState, HostApproval, LocalPath, SegmentedTabs, TabItem, Tokens, TEXT_BODY,
+    TEXT_SM,
 };
 
 use crate::slot::{CodeAction, CodeSlot};
@@ -25,27 +25,23 @@ fn sentence(text: &'static str) -> AnyElement {
     div().size_full().flex().items_center().justify_center().child(EmptyState::new(Lucide::FileCode, text)).into_any_element()
 }
 
-/// Draws nothing: it tells the slot how wide it was laid out, which a render does not know.
-fn watch_width(slot: Entity<CodeSlot>) -> impl IntoElement {
-    let measure = move |bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
-        let width = bounds.size.width.as_f32() / scale();
-        if (slot.read(cx).width - width).abs() > 0.5 {
+/// Tells the slot how wide it was laid out.
+fn keep_width(slot: Entity<CodeSlot>) -> impl IntoElement {
+    watch_width(move |width, cx| {
+        let width = width.as_f32() / scale();
+        let changed = (slot.read(cx).width - width).abs() > 0.5;
+        if changed {
             slot.update(cx, |slot, cx| {
                 slot.width = width;
                 cx.notify();
             });
-            window.request_animation_frame();
         }
-    };
-    canvas(measure, |_, _, _, _| {}).absolute().inset_0()
+        changed
+    })
 }
 
 fn text_width(text: &str, window: &Window, cx: &App) -> f32 {
-    let line = SharedString::from(text.replace(['\n', '\r'], " "));
-    let face = font(cx.theme().font_family.clone());
-    let run =
-        TextRun { len: line.len(), font: face, color: cx.theme().foreground, background_color: None, underline: None, strikethrough: None };
-    window.text_system().shape_line(line, px(TEXT_SM), &[run], None).width.as_f32() / scale()
+    small_text_width(text, FontWeight::NORMAL, window, cx)
 }
 
 /// The longest cut of `path` that fits `room`.
@@ -105,10 +101,10 @@ fn file_actions(path: &SharedString, read: Option<&FileRead>) -> Vec<FileAction>
     actions
 }
 
-fn file_buttons(actions: Vec<FileAction>, cx: &App) -> Vec<Button> {
+fn file_buttons(actions: Vec<FileAction>, cx: &App) -> Vec<AnyElement> {
     let button = |action: FileAction| {
         let (id, icon, label) = action.face();
-        icon_button(id, ButtonKind::Ghost, icon, label, ControlSize::Compact, cx, move |_, _, cx| action.run(cx))
+        icon_button(id, ButtonKind::Ghost, icon, label, ControlSize::Compact, cx, move |_, _, cx| action.run(cx)).into_any_element()
     };
     actions.into_iter().map(button).collect()
 }
@@ -277,7 +273,7 @@ impl Render for CodeSlot {
             let bar = div().flex_shrink_0().px_3().py_1().border_b_1().border_color(t.border_subtle);
             bar.text_size(px(TEXT_SM)).text_color(t.fg_muted).child(why)
         });
-        let page = v_flex().relative().size_full().min_h_0().child(watch_width(cx.entity())).child(line).children(notice);
+        let page = v_flex().relative().size_full().min_h_0().child(keep_width(cx.entity())).child(line).children(notice);
         page.child(div().flex_1().min_h_0().child(file)).into_any_element()
     }
 }

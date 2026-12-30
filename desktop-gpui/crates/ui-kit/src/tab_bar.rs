@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::prelude::*;
-use gpui::{canvas, div, linear_color_stop, linear_gradient, App, Bounds, Context, ElementId, Entity, Pixels, SharedString, Window};
+use gpui::{div, linear_color_stop, linear_gradient, App, Context, ElementId, Entity, SharedString, Window};
 use gpui_component::h_flex;
 use gpui_component::menu::{DropdownMenu as _, PopupMenu};
 use gpui_kit_assets::IconName as Lucide;
@@ -12,6 +12,7 @@ use gpui_kit_assets::IconName as Lucide;
 use crate::appear::fade_time;
 use crate::closable_tabs::Strip;
 use crate::controls::{icon_button, ButtonKind, ControlSize, CONTROL_H_COMPACT};
+use crate::measure::watch_width;
 use crate::morph::ease_in_out;
 use crate::px;
 use crate::tab_face::active_edge;
@@ -68,7 +69,7 @@ pub(crate) fn title_bar(
         .flex_initial()
         .w(px(total + if overflows { 0.0 } else { 0.5 }))
         .child(tabs)
-        .child(watch_width(seen))
+        .child(keep_in_view(seen))
         .children((overflows && offset < -0.5).then(|| fade(90.0).left_0().w(px(before))))
         .children((overflows && offset > 0.5 - max).then(|| fade(270.0).right_0().w(px(after))));
     let more = overflows.then(|| {
@@ -79,16 +80,16 @@ pub(crate) fn title_bar(
     h_flex().min_w_0().items_center().gap(px(2.0)).child(strip).children(more)
 }
 
-/// Draws nothing: it sees the width laid out for the strip. A render only knows the width of the frame before, so when
-/// the slot grows or shrinks one more render brings the tab in view back.
-fn watch_width(strip: Entity<Strip>) -> impl IntoElement {
-    let measure = move |bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
-        if strip.read(cx).laid != bounds.size.width {
-            strip.update(cx, |strip, _| (strip.laid, strip.recheck) = (bounds.size.width, 2));
-            window.request_animation_frame();
+/// A render only knows the width of the frame before, so when the slot grows or shrinks one more render brings the tab
+/// in view back.
+fn keep_in_view(strip: Entity<Strip>) -> impl IntoElement {
+    watch_width(move |width, cx| {
+        let changed = strip.read(cx).laid != width;
+        if changed {
+            strip.update(cx, |strip, _| (strip.laid, strip.recheck) = (width, 2));
         }
-    };
-    canvas(measure, |_, _, _, _| {}).absolute().inset_0()
+        changed
+    })
 }
 
 /// Where the wash under the tab in view is on its way from and to, as left edge and width.
