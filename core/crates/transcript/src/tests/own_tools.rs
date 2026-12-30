@@ -1,6 +1,6 @@
 //! The tools Fugue gives a session read as words, and the opened row still names the tool.
 
-use crate::detail::{build_detail, DetailSource};
+use crate::detail::{build_detail, Detail, DetailSource};
 use crate::item::Kind;
 use crate::row::{inspect_row, RowItem, RowMeta, RowView};
 
@@ -40,11 +40,9 @@ fn the_row_says_what_was_done_and_never_the_tool_name() {
     assert_eq!(row(&call("mcp__other__fugue_view_image", "succeeded", area, shown)).0, "Called");
 }
 
-#[test]
-fn the_opened_row_names_the_tool_over_its_arguments() {
-    let item = call(VIEW, "succeeded", r#"{"id":"img-1"}"#, "File: design.png");
+fn opened(item: &RowItem) -> Detail {
     let source = DetailSource {
-        item: &item,
+        item,
         vendor: "claude",
         text: item.view.text.as_bytes(),
         input: item.view.input.as_bytes(),
@@ -54,8 +52,22 @@ fn the_opened_row_names_the_tool_over_its_arguments() {
         budget: 0,
     };
     let Some(detail) = build_detail(&source) else { panic!("no detail") };
+    detail
+}
+
+#[test]
+fn the_opened_row_names_the_tool_over_its_arguments() {
+    let detail = opened(&call(VIEW, "succeeded", r#"{"id":"img-1"}"#, "File: design.png"));
     let Some(input) = detail.input else { panic!("no input block") };
     assert_eq!(input.label, VIEW);
     assert!(input.text.contains("img-1"), "{}", input.text);
     assert_eq!(detail.text.map(|text| text.text), Some("File: design.png".to_owned()));
+}
+
+#[test]
+fn a_running_call_has_its_arguments_and_no_empty_output() {
+    let detail = opened(&call(VIEW, "running", r#"{"id":"img-1"}"#, ""));
+    assert!(detail.input.is_none());
+    let body: Vec<_> = [detail.text, detail.json].into_iter().flatten().map(|body| (body.label, body.text.contains("img-1"))).collect();
+    assert_eq!(body, [(VIEW, true)]);
 }

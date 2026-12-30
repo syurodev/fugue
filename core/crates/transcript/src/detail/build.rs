@@ -201,7 +201,12 @@ impl Builder<'_> {
         // The row of a tool of Fugue says words, so the opened row names it, over its arguments.
         if let Some(own) = own_tool(&self.item) {
             self.named_input(own.name);
-            self.set_full_text();
+            // Without a result yet the arguments are the body: an empty output card says nothing.
+            if self.text.is_empty() {
+                self.d.text = self.d.input.take();
+            } else {
+                self.set_full_text();
+            }
             return;
         }
         if self.by_verb() {

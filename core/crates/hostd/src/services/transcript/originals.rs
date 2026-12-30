@@ -20,18 +20,18 @@ impl Originals {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Holds `images` for `session`; past the bound the oldest go. Answers the ids that were not
-    /// held before, which are the ones to remove if the message is refused.
+    /// Holds `images` for `session`; past the bound the oldest go. One held already stays as it is,
+    /// name and place: a message that may yet be refused does not rename it. Answers the ids that
+    /// were added, which are the ones to remove if the message is refused.
     pub(crate) fn put<'a>(&self, session: &str, images: impl Iterator<Item = (&'a str, &'a str, &'a Arc<Vec<u8>>)>) -> Vec<String> {
         let mut added = Vec::new();
         let mut all = self.held();
         for (id, name, data) in images {
             let held = all.entry(session.to_owned()).or_default();
-            let before = held.len();
-            held.retain(|(of, ..)| of != id);
-            if held.len() == before {
-                added.push(id.to_owned());
+            if held.iter().any(|(of, ..)| of == id) {
+                continue;
             }
+            added.push(id.to_owned());
             held.push_back((id.to_owned(), name.to_owned(), Arc::clone(data)));
             while held.len() > HELD || held.iter().map(|(.., data)| data.len()).sum::<usize>() > HELD_BYTES {
                 held.pop_front();
@@ -71,6 +71,10 @@ mod tests {
         let ids: Vec<String> = (0..HELD + 1).map(|at| format!("img-{at}")).collect();
         let data = Arc::new(vec![0_u8; 8]);
         held.put("s", ids.iter().map(|id| (id.as_str(), "a.png", &data)));
+        // The same bytes under another name, as of a steer that is then refused.
+        let added = held.put("s", [(ids[HELD].as_str(), "other.png", &data)].into_iter());
+        assert!(added.is_empty());
+        assert_eq!(held.get("s", &ids[HELD]).map(|(name, _)| name).as_deref(), Some("a.png"));
         assert!(held.get("s", "img-0").is_none() && held.get("s", "img-1").is_some());
         let large = Arc::new(vec![0_u8; HELD_BYTES]);
         held.put("s", [("img-large", "b.png", &large)].into_iter());
