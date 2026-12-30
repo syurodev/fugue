@@ -11,13 +11,6 @@ fn a_block_grows_row_by_row_and_a_long_one_only_over_a_screen() {
 }
 
 #[test]
-fn the_view_follows_a_block_that_is_above_it_and_no_other() {
-    assert_eq!(held_scroll(-400.0, 20.0, true, 1, 3), -440.0);
-    assert_eq!(held_scroll(-440.0, 20.0, true, 3, 0), -380.0);
-    assert_eq!(held_scroll(-400.0, 20.0, false, 1, 3), -400.0);
-}
-
-#[test]
 fn a_block_draws_a_bounded_number_of_lines_and_says_how_many_it_left() {
     let text = "a\u{202e}b\n".repeat(MAX_DRAWN + 7);
     let block = OldBlock::new(text.lines(), false);

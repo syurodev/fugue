@@ -3,13 +3,13 @@
 //! place on the boundary of two rows, are drawn over the gutter: the editor's bars are square and
 //! join where colours meet.
 //!
-//! Owner: the Kit layer. Callers: the Code module, once wired.
+//! Owner: the Kit layer. Callers: `code_layer` and the Code module.
 
 use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{div, App, Div, ElementId, Hsla, SharedString, Stateful};
+use gpui::{div, App, Div, ElementId, Hsla, SharedString, Stateful, Window};
 use gpui_component::input::{LineDecoration, LineDecorationProvider};
 
 use crate::px;
@@ -34,7 +34,7 @@ pub fn deleted_line(
     label: impl Into<SharedString>,
     width: f32,
     inset: f32,
-    on_press: impl Fn(&mut App) + 'static,
+    on_press: impl Fn(&mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Stateful<Div> {
     let t = Tokens::of(cx);
@@ -59,16 +59,18 @@ pub fn deleted_line(
         .w(gpui::px(width))
         .h(px(DELETED_HIT_H))
         .cursor_pointer()
+        // The press is the line's alone; the wheel still scrolls the code.
+        .block_mouse_except_scroll()
         .tab_index(0)
         .role(gpui::accesskit::Role::Button)
         .aria_label(label.into())
         .focus_visible(|area| area.border_1().border_color(ring).rounded(px(DELETED_HIT_H / 2.0)))
-        .on_click(move |_, _, cx| on_press(cx))
-        .on_key_down(move |event, _, cx| {
+        .on_click(move |_, window, cx| on_press(window, cx))
+        .on_key_down(move |event, window, cx| {
             let ks = &event.keystroke;
             if !ks.modifiers.modified() && matches!(ks.key.as_str(), "enter" | "space") {
                 cx.stop_propagation();
-                on_key(cx);
+                on_key(window, cx);
             }
         })
         .child(line)

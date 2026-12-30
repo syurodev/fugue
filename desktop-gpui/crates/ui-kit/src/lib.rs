@@ -14,6 +14,8 @@ mod code_bars;
 mod code_bounds;
 mod code_colors;
 mod code_jump;
+mod code_layer;
+mod code_rows;
 mod code_view;
 mod composer;
 mod context_menu;
@@ -70,8 +72,10 @@ pub use banner::{Banner, BannerTone};
 pub use brand::brand_mark;
 pub use clipboard::{clipboard_text, copy_text};
 pub use closable_tabs::{closable_tabs, ClosableTabs, TabEvent};
-pub use code_bars::{bar_segments, code_bar_layer, deleted_line, deleted_place, BarSegment, BarTone, CodeBar, CodeTints, DELETED_HIT_H};
+pub use code_bars::{BarTone, CodeBar};
 pub use code_bounds::parsable;
+pub use code_layer::{BlockAt, MarkHandlers};
+pub use code_rows::Place;
 pub use code_view::CodeText;
 pub use composer::{
     composer_button, composer_primary, quiet_chip, quiet_chip_hover, COMPOSER_BELOW_GAP, COMPOSER_BELOW_H, COMPOSER_BUTTON,

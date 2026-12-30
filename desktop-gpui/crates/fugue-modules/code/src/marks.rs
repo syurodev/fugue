@@ -1,0 +1,195 @@
+//! The changed-line marks of the file in view (FUG-496): what is handed to the code view, the
+//! press on a red line, and the steps from one change to the next. The marks are "changed since the
+//! start of the last turn", whoever wrote.
+//!
+//! Owner: the code module (FUG-496). Callers: the slot, as it draws.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use fugue_store::{ChangeKind, ChangedLines, FileMarks};
+use gpui::{App, Context, SharedString, Window};
+use ui_kit::{BarTone, CodeBar, MarkHandlers, Place};
+
+use crate::changes_bar::Step;
+use crate::old_block::old_block;
+use crate::slot::{CodeSlot, TabKey};
+use crate::unfold::{OldBlock, Shown, Unfolding};
+
+/// The rows of a tall view: the most a block opens one by one.
+const SCREEN_ROWS: u32 = 40;
+/// The rows left above a change that was stepped to.
+const LEAD: u32 = 3;
+/// How far below the top of the view a stepped-to line is still where the person is.
+const NEAR: u32 = 20;
+
+#[derive(Default)]
+pub(crate) struct Marks {
+    /// The file and the marks the rest was made from.
+    of: Option<(TabKey, FileMarks)>,
+    bars: Rc<[CodeBar]>,
+    pub(crate) unfolding: Unfolding,
+    /// The line last stepped to, counted from 1.
+    stepped: Option<u32>,
+    steps: u64,
+}
+
+/// The rows of the file that have a colour, from 0 and in order.
+pub(crate) fn bars(lines: &ChangedLines) -> Vec<CodeBar> {
+    let coloured = lines.changes().iter().filter(|change| change.line_count > 0);
+    let bars = coloured.filter_map(|change| {
+        let tone = match change.kind {
+            ChangeKind::Added => BarTone::Added,
+            ChangeKind::Changed => BarTone::Changed,
+            ChangeKind::Deleted => return None,
+        };
+        let from = change.start_line.saturating_sub(1) as usize;
+        Some(CodeBar { rows: from..from + change.line_count as usize, tone })
+    });
+    bars.collect()
+}
+
+/// The places old lines can be shown, each with the blank rows it has this frame.
+pub(crate) fn places(lines: &ChangedLines, shown: &[Shown]) -> Vec<Place> {
+    let with_old = lines.changes().iter().filter(|change| change.old_line_count > 0);
+    let places = with_old.map(|change| {
+        let id = change.old_start_line;
+        let rows = shown.iter().find(|shown| shown.old_start_line == id).map_or(0, |shown| shown.rows);
+        Place { id, row: change.start_line.saturating_sub(1) as usize, rows, open: lines.is_open(id) }
+    });
+    places.collect()
+}
+
+/// The blocks that are to be open.
+fn open_blocks(lines: &ChangedLines) -> Vec<(u32, OldBlock)> {
+    let open = lines.changes().iter().filter(|change| lines.is_open(change.old_start_line));
+    let blocks = open.map(|change| {
+        let id = change.old_start_line;
+        (id, OldBlock::new(lines.old_lines(id), change.old_text_cut))
+    });
+    blocks.collect()
+}
+
+/// The line a step goes to from `from`, and the last line of that change.
+pub(crate) fn target(lines: &ChangedLines, from: u32, step: Step) -> Option<(u32, u32)> {
+    let line = match step {
+        Step::Next => lines.next(from),
+        Step::Previous => lines.previous(from),
+    }?;
+    let change = lines.changes().iter().find(|change| change.start_line == line)?;
+    Some((line, line + change.line_count.saturating_sub(1)))
+}
+
+impl CodeSlot {
+    /// Takes the marks of the read in view into what is drawn. True when the file has them.
+    fn follow_marks(&mut self) -> bool {
+        let now = self.active_key().zip(self.reads.marks());
+        let same = match (&self.marks.of, &now) {
+            (Some((key, marks)), Some((now_key, now_marks))) => key == now_key && marks == *now_marks,
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            let other_file = self.marks.of.as_ref().map(|of| &of.0) != now.as_ref().map(|now| &now.0);
+            if other_file {
+                self.marks.unfolding.clear();
+                self.marks.stepped = None;
+            }
+            let now = now.map(|(key, marks)| (key, marks.clone()));
+            let ready = now.as_ref().and_then(|(_, marks)| match marks {
+                FileMarks::Ready(lines) => Some(lines),
+                _ => None,
+            });
+            self.marks.bars = ready.map(bars).unwrap_or_default().into();
+            self.marks.unfolding.set(ready.map(open_blocks).unwrap_or_default());
+            self.marks.of = now;
+        }
+        matches!(self.marks.of, Some((_, FileMarks::Ready(_))))
+    }
+
+    /// Hands the editor the marks as they stand this frame. What is drawn over it comes back, for a
+    /// file that has any.
+    pub(crate) fn show_marks(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<MarkHandlers> {
+        let ready = self.follow_marks();
+        if self.editor.is_none() || self.reading() {
+            return None;
+        }
+        let shown = if ready { self.marks.unfolding.sample(SCREEN_ROWS, window, cx) } else { Vec::new() };
+        let places = match &self.marks.of {
+            Some((_, FileMarks::Ready(lines))) => places(lines, &shown),
+            _ => Vec::new(),
+        };
+        let old: HashMap<u32, (Shown, SharedString)> = shown
+            .into_iter()
+            .map(|shown| {
+                let text = self.old_text(shown.old_start_line);
+                (shown.old_start_line, (shown, text))
+            })
+            .collect();
+        let editor = self.editor.as_mut()?;
+        editor.text.set_marks(self.marks.bars.clone(), places, cx);
+        ready.then(|| {
+            let slot = cx.weak_entity();
+            MarkHandlers {
+                block: Rc::new(move |at, _, cx| match old.get(&at.id) {
+                    Some((shown, text)) => old_block(shown, at, text.clone(), cx),
+                    None => gpui::IntoElement::into_any_element(gpui::Empty),
+                }),
+                press: Rc::new(move |id, _, cx: &mut App| {
+                    slot.update(cx, |slot, cx| slot.toggle_old(id, cx)).ok();
+                }),
+            }
+        })
+    }
+
+    /// The old text of a change, as Copy takes it.
+    fn old_text(&self, old_start_line: u32) -> SharedString {
+        let lines = match self.reads.marks() {
+            Some(FileMarks::Ready(lines)) => lines,
+            _ => return SharedString::default(),
+        };
+        lines.change(old_start_line).map(|change| SharedString::from(change.old_text.to_string())).unwrap_or_default()
+    }
+
+    /// Shows the removed lines of a place, or hides them again.
+    pub(crate) fn toggle_old(&mut self, old_start_line: u32, cx: &mut Context<Self>) {
+        if self.reads.toggle_old(old_start_line) {
+            let cut = match self.reads.marks() {
+                Some(FileMarks::Ready(lines)) => lines.change(old_start_line).is_some_and(|change| change.old_text_cut),
+                _ => false,
+            };
+            // Only a part of a long old text comes with the marks: the whole is asked for once it is looked at.
+            if cut {
+                let command = self.reads.show_all(old_start_line);
+                self.store.read(cx).send_code(command);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Goes to the next or the previous change, round from the last to the first.
+    pub fn step_change(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((key, FileMarks::Ready(lines))) = &self.marks.of else { return };
+        let top = match &self.editor {
+            Some(editor) => editor.text.first_line(cx),
+            None => self.readings.get(key).and_then(crate::reading::Reading::line),
+        };
+        let top = top.unwrap_or(0);
+        // From the line stepped to while it is still in sight: the view may not reach it at the end of a file.
+        let stepped = self.marks.stepped.filter(|line| (top + 1..=top + NEAR).contains(line));
+        let from = stepped.unwrap_or(top + if step == Step::Next { 0 } else { 1 });
+        let Some((line, last)) = target(lines, from, step) else { return };
+        let key = key.clone();
+        self.marks.stepped = Some(line);
+        self.marks.steps += 1;
+        let first = line.saturating_sub(1 + LEAD);
+        if self.reading() {
+            if let Some(page) = self.readings.get_mut(&key) {
+                page.go_to(line, u64::MAX - self.marks.steps);
+            }
+        } else if let Some(editor) = &mut self.editor {
+            editor.text.go_to(first, (line, last), window, cx);
+        }
+        cx.notify();
+    }
+}

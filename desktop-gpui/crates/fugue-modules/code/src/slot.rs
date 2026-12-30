@@ -7,6 +7,7 @@ use fugue_store::{CodeReads, CodeState, CodeUpdate, FileBody, FileRead, Renamed,
 use gpui::{App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, SharedString, Subscription, Task, Window};
 use ui_kit::{CodeText, ContextMenu, Tween};
 
+use crate::marks::Marks;
 use crate::reading::{ReadPieces, Reading};
 
 /// A tab among those of every workspace: its workspace, root and path.
@@ -83,7 +84,9 @@ pub struct CodeSlot {
     copied_end: Option<Task<()>>,
     /// The tab whose named lines the view has not gone to yet.
     pub(crate) pending: Option<TabKey>,
-    jumps: u64,
+    pub(crate) jumps: u64,
+    /// The changed-line marks of the file in view.
+    pub(crate) marks: Marks,
     /// The last tab has just closed: the strip stays while it folds away.
     pub(crate) emptied: Option<Task<()>>,
     /// The width the slot was last laid out with, in design pixels; 0 before the first layout.
@@ -132,6 +135,7 @@ impl CodeSlot {
             copied_end: None,
             pending: None,
             jumps: 0,
+            marks: Marks::default(),
             emptied: None,
             width: 0.0,
             open: false,

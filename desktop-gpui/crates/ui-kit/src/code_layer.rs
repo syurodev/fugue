@@ -1,0 +1,210 @@
+//! The changed-line marks on the code view (FUG-496): the tint of the rows, the blank rows the
+//! editor makes for removed lines, and the layer drawn over it with the side bars, the red lines
+//! and the old lines. The layer is laid out after the editor in the same frame, so it never lags a
+//! scroll.
+//!
+//! Owner: the Kit layer. Callers: the Code module.
+
+use std::rc::Rc;
+
+use gpui::prelude::*;
+use gpui::{canvas, point, size, AnyElement, App, AvailableSpace, Bounds, ContentMask, Entity, Pixels, Window};
+use gpui_component::input::{EditorState, RopeExt as _, Spacer, SpacerProvider};
+use gpui_component::ActiveTheme as _;
+
+use crate::code_bars::{code_bar_layer, deleted_line, deleted_place, CodeBar, CodeTints, DELETED_HIT_H};
+use crate::code_rows::{held_scroll, line_at, rows_before, Place};
+use crate::code_view::CodeText;
+use crate::px;
+use crate::theme::Tokens;
+
+/// The Kit's gutter right of the line numbers: the margin and the column of the fold marks.
+const NUMBER_TO_TEXT: f32 = 24.0;
+/// The side bar, right of the numbers.
+const NUMBER_TO_BAR: f32 = 10.0;
+/// The fewest digits the gutter has room for.
+const DIGITS: usize = 3;
+
+/// The part of an open block that is in view, in screen pixels from the block's own corner.
+pub struct BlockAt {
+    pub id: u32,
+    /// The old rows to draw, the first of them `from` rows below the top of the block.
+    pub from: u32,
+    pub to: u32,
+    pub row_height: f32,
+    pub number_right: f32,
+    pub bar_left: f32,
+    /// Where the code's text starts, scrolled sideways as the code is.
+    pub text_left: f32,
+    /// Where the text area starts: old text scrolled past it is cut off there.
+    pub gutter: f32,
+    pub width: f32,
+}
+
+type DrawBlock = dyn Fn(&BlockAt, &mut Window, &mut App) -> AnyElement;
+type Press = dyn Fn(u32, &mut Window, &mut App);
+
+/// What draws an open block, and what hears a press on a red line.
+#[derive(Clone)]
+pub struct MarkHandlers {
+    pub block: Rc<DrawBlock>,
+    pub press: Rc<Press>,
+}
+
+/// The marks of the text in the editor.
+#[derive(Clone, Default)]
+pub(crate) struct Marked {
+    pub(crate) bars: Rc<[CodeBar]>,
+    pub(crate) places: Rc<[Place]>,
+}
+
+struct Blank(Vec<(usize, bool, usize)>, gpui::Hsla);
+
+impl SpacerProvider for Blank {
+    fn spacers(&self, lines: std::ops::Range<usize>, _: &App) -> Vec<Spacer> {
+        let held = self.0.iter().filter(|(line, ..)| lines.contains(line));
+        let spacers = held.map(|&(line, above, rows)| if above { Spacer::above(line, rows) } else { Spacer::below(line, rows) });
+        spacers.map(|spacer| spacer.with_background(self.1)).collect()
+    }
+}
+
+impl CodeText {
+    /// Takes the marks of the text now in the editor, as they stand this frame. Call each time the
+    /// view is drawn: what has not changed costs a comparison. What is looked at stays still while a
+    /// block above it grows or shrinks.
+    pub fn set_marks(&mut self, bars: Rc<[CodeBar]>, places: Vec<Place>, cx: &mut App) {
+        if !Rc::ptr_eq(&self.marked.bars, &bars) {
+            let tints = Rc::new(CodeTints(bars.clone()));
+            match &self.tints {
+                Some(held) => held.set_provider(tints, cx),
+                None => self.tints = Some(self.state.update(cx, |state, cx| state.create_line_decorations_collection(tints, cx))),
+            }
+            self.marked.bars = bars;
+        }
+        if *self.marked.places == *places {
+            return;
+        }
+        let was = std::mem::replace(&mut self.marked.places, places.into());
+        let places = self.marked.places.clone();
+        let tint = Tokens::of(cx).tone_danger.bg;
+        self.state.update(cx, |state, cx| {
+            let lines = state.text().lines_len();
+            if let Some(row) = state.line_height().map(f32::from) {
+                let scroll = state.scroll_offset();
+                let y = held_scroll(f32::from(scroll.y), row, &was, &places);
+                if y != f32::from(scroll.y) {
+                    state.set_scroll_offset(point(scroll.x, gpui::px(y)), cx);
+                }
+            }
+            let open = places.iter().filter(|place| place.rows > 0);
+            let spacers = open.map(|place| match place.row {
+                0 => (0, true, place.rows as usize),
+                row => (row.min(lines) - 1, false, place.rows as usize),
+            });
+            state.set_spacer_provider(Some(Rc::new(Blank(spacers.collect(), tint))), cx);
+        });
+    }
+
+    /// The layer over the editor. It is to be a later child of the box that holds `view`.
+    pub fn marks_layer(&self, handlers: MarkHandlers) -> impl IntoElement {
+        let (state, marked) = (self.state.clone(), self.marked.clone());
+        let prepaint = move |bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
+            window.with_content_mask(Some(ContentMask { bounds }), |window| lay(&state, &marked, &handlers, bounds, window, cx))
+        };
+        let paint = |bounds: Bounds<Pixels>, mut laid: Vec<AnyElement>, window: &mut Window, cx: &mut App| {
+            window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                for element in &mut laid {
+                    element.paint(window, cx);
+                }
+            });
+        };
+        canvas(prepaint, paint).absolute().top_0().left_0().size_full()
+    }
+
+    /// The buffer line at content row `row`, which counts the blank rows too.
+    pub(crate) fn line_of_row(&self, row: u32) -> u32 {
+        line_at(&self.marked.places, row)
+    }
+
+    /// The content row of buffer line `line`.
+    pub(crate) fn row_of_line(&self, line: u32) -> u32 {
+        line.saturating_add(rows_before(&self.marked.places, line as usize))
+    }
+}
+
+/// Builds and places what the layer draws, from the editor's layout of this frame.
+fn lay(
+    state: &Entity<EditorState>,
+    marked: &Marked,
+    handlers: &MarkHandlers,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Vec<AnyElement> {
+    if marked.bars.is_empty() && marked.places.is_empty() {
+        return Vec::new();
+    }
+    let held = state.read(cx);
+    let (Some(row_h), Some(range)) = (held.line_height().map(f32::from), held.visible_row_range()) else { return Vec::new() };
+    let seen: Vec<(usize, f32)> =
+        range.filter_map(|row| held.row_bounds(row).map(|at| (row, f32::from(at.origin.y - bounds.origin.y)))).collect();
+    let (Some(&first), Some(&last)) = (seen.first(), seen.last()) else { return Vec::new() };
+    let places = &marked.places;
+    let before = |row: usize| rows_before(places, row) as f32;
+    // Where a row starts in the view. A row out of view is counted from the nearest in it; a folded
+    // one has no height.
+    let top = |row: usize| match seen.binary_search_by_key(&row, |at| at.0) {
+        Ok(at) => seen[at].1,
+        Err(0) => first.1 - ((first.0 - row) as f32 + before(first.0) - before(row)) * row_h,
+        Err(at) if at == seen.len() => last.1 + ((row - last.0) as f32 + before(row) - before(last.0)) * row_h,
+        Err(at) => seen[at - 1].1 + row_h,
+    };
+    let height = f32::from(bounds.size.height);
+    let width = f32::from(bounds.size.width);
+    let gutter = f32::from(held.line_number_width());
+    let (family, mono) = (cx.theme().mono_font_family.clone(), cx.theme().mono_font_size);
+    let scroll_x = f32::from(held.scroll_offset().x);
+    let digits = held.text().lines_len().to_string().len().max(DIGITS);
+    let advance = {
+        let font = window.text_system().resolve_font(&gpui::font(family));
+        let advance = window.text_system().advance(font, mono, '0');
+        advance.map_or(0.0, |advance| f32::from(advance.width))
+    };
+    let number_right = (gutter - NUMBER_TO_TEXT).max(0.0);
+    let bar_left = number_right + f32::from(px(NUMBER_TO_BAR));
+    let number_w = advance * digits as f32;
+
+    let mut drawn: Vec<(AnyElement, f32, f32, f32)> = Vec::new();
+    let from = marked.bars.partition_point(|bar| bar.rows.end + 1 < first.0);
+    let to = marked.bars.partition_point(|bar| bar.rows.start <= last.0 + 1);
+    let opened: Vec<usize> = places.iter().filter(|place| place.rows > 0).map(|place| place.row).collect();
+    for bar in code_bar_layer(&marked.bars[from..to.max(from)], &opened, bar_left, row_h, top, cx) {
+        drawn.push((bar.into_any_element(), 0.0, 0.0, width));
+    }
+    for place in places.iter() {
+        // The top of the block, which is where the red line stays.
+        let at = top(place.row) - place.rows as f32 * row_h;
+        let bottom = at + place.rows as f32 * row_h;
+        if place.rows > 0 && bottom > 0.0 && at < height {
+            let from = (-at / row_h).floor().max(0.0) as u32;
+            let to = (((height - at) / row_h).ceil().max(0.0) as u32).min(place.rows);
+            let block =
+                BlockAt { id: place.id, from, to, row_height: row_h, number_right, bar_left, text_left: gutter + scroll_x, gutter, width };
+            drawn.push(((handlers.block)(&block, window, cx), 0.0, at, width));
+        }
+        if at >= 0.0 && at <= height {
+            let (area_top, inset) = deleted_place(at, height, f32::from(px(DELETED_HIT_H)), f32::from(px(2.0)));
+            let label = if place.open { "Hide removed lines" } else { "Show removed lines" };
+            let (press, id) = (handlers.press.clone(), place.id);
+            let line = deleted_line(("code-deleted", id), label, number_w, inset, move |window, cx| press(id, window, cx), cx);
+            drawn.push((line.into_any_element(), number_right - number_w, area_top, number_w));
+        }
+    }
+    let laid = drawn.into_iter().map(|(mut element, x, y, w)| {
+        let origin = bounds.origin + point(gpui::px(x), gpui::px(y));
+        let room = size(AvailableSpace::Definite(gpui::px(w)), AvailableSpace::MinContent);
+        element.prepaint_as_root(origin, room, window, cx);
+        element
+    });
+    laid.collect()
+}

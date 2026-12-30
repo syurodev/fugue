@@ -5,7 +5,7 @@
 //! Purpose: one motion per place. A second press turns it round from where it is, a closing block
 //! keeps its lines until it is gone, reduced motion does it at once, and at rest no frame is asked
 //! for: all of that is `Retained`.
-//! Owner: the code module (FUG-496). Callers: the views of the file, once wired.
+//! Owner: the code module (FUG-496). Callers: `marks`.
 
 use std::rc::Rc;
 
@@ -48,16 +48,6 @@ pub(crate) fn rows_at(total: u32, screen: u32, share: f32) -> u32 {
     }
     let steps = total.min(screen.max(1));
     total - steps + (steps as f32 * share.min(1.0)).round() as u32
-}
-
-/// The scroll offset (negative downwards, as the editor's) that keeps what is looked at still while
-/// a block that starts above the top of the view goes from `before` rows to `after`.
-pub(crate) fn held_scroll(scroll_y: f32, row_height: f32, above_view: bool, before: u32, after: u32) -> f32 {
-    if above_view {
-        scroll_y - (after as f32 - before as f32) * row_height
-    } else {
-        scroll_y
-    }
 }
 
 /// One block this frame.

@@ -16,6 +16,7 @@ use ui_kit::{
     ButtonKind, ControlSize, EmptyState, LocalPath, SegmentedTabs, TabItem, Tokens, TEXT_SM,
 };
 
+use crate::changes_bar::{bar_text, changes_bar};
 use crate::slot::{CodeAction, CodeSlot, TabKey};
 use crate::words;
 
@@ -194,8 +195,15 @@ impl CodeSlot {
         let switch = read.zip(tab).filter(|(read, _)| words::is_document(&read.language)).map(|(_, tab)| tab.source);
         let files = file_actions(&path, read, cx.weak_entity());
         let name_w = text_width(&self.button_name(cx), window, cx);
-        let (folded, icon_only, room) = words::fold(self.width, name_w, switch.is_some(), files.len());
+        let changes = self.reads.marks().and_then(bar_text);
+        let changes_w = changes.map_or(0.0, |(text, beside)| text_width(&text, window, cx) + beside);
+        let (folded, icon_only, room) = words::fold(self.width, name_w, switch.is_some(), files.len(), changes_w);
         let mut actions = h_flex().flex_shrink_0().items_center().gap(px(2.0));
+        let slot = cx.weak_entity();
+        let step = move |step, window: &mut Window, cx: &mut gpui::App| {
+            slot.update(cx, |slot, cx| slot.step_change(step, window, cx)).ok();
+        };
+        actions = actions.children(self.reads.marks().and_then(|marks| changes_bar(marks, cx, step)));
         if let Some(source) = switch {
             let slot = cx.entity();
             let unreadable = self.unreadable();
@@ -228,7 +236,7 @@ impl CodeSlot {
             .child(actions)
     }
 
-    fn file(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn file(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if let Some(code) = self.reads.failure().filter(|_| self.reads.shown().is_none()) {
             return sentence(words::failure_sentence(code));
         }
@@ -254,8 +262,12 @@ impl CodeSlot {
             return page.page(&key, copy, follow, &focus, cx);
         }
         let name = self.code.active().map(|(_, tab)| words::plain(&tab.path)).unwrap_or_default();
+        let marks = self.show_marks(window, cx);
         match &self.editor {
-            Some(shown) => div().size_full().child(shown.text.view(name)).into_any_element(),
+            Some(shown) => {
+                let layer = marks.map(|marks| shown.text.marks_layer(marks));
+                div().relative().size_full().child(shown.text.view(name)).children(layer).into_any_element()
+            }
             None => waiting_rows("code-waiting", "Reading the file", cx).into_any_element(),
         }
     }
@@ -300,7 +312,7 @@ impl Render for CodeSlot {
         let read = self.reads.shown().cloned();
         let line = self.path_line(read.as_ref(), window, cx).into_any_element();
         let notice = self.notice_bar(window, cx);
-        let file = self.file(cx);
+        let file = self.file(window, cx);
         // Another file, or the other view of this one, fades in where the last stood. No slide.
         let which = self
             .active_key()

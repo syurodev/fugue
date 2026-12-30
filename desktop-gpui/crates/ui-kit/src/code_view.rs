@@ -11,6 +11,7 @@ use gpui_component::ActiveTheme as _;
 
 use crate::code_bounds::parsable;
 use crate::code_jump::{Glide, Mark};
+use crate::code_layer::Marked;
 use crate::grammars::{parser_name, register_grammars};
 use crate::languages::grammar_of_tag;
 
@@ -32,7 +33,10 @@ struct Placing {
 
 /// The text of one file and where the person is in it.
 pub struct CodeText {
-    state: Entity<EditorState>,
+    pub(crate) state: Entity<EditorState>,
+    /// The changed-line marks of the text (`code_layer`).
+    pub(crate) marked: Marked,
+    pub(crate) tints: Option<LineDecorationCollection>,
     /// The grammar of the file, for the texts that may be handed to it.
     grammar: &'static str,
     placing: Rc<Cell<Option<Placing>>>,
@@ -49,7 +53,16 @@ impl CodeText {
         let grammar = grammar_of_tag(language).unwrap_or("text");
         // Plain until a text has been asked about (`set`).
         let state = cx.new(|cx| EditorState::new(window, cx).language("text").soft_wrap(false).searchable(true));
-        let this = Self { state, grammar, placing: Rc::default(), band: None, strength: Rc::new(Cell::new(1.0)), newest: Rc::default() };
+        let this = Self {
+            state,
+            marked: Marked::default(),
+            tints: None,
+            grammar,
+            placing: Rc::default(),
+            band: None,
+            strength: Rc::new(Cell::new(1.0)),
+            newest: Rc::default(),
+        };
         this.set(text, first_line, window, cx);
         this
     }
@@ -71,7 +84,7 @@ impl CodeText {
             self.state.update(cx, |state, cx| state.set_highlighter(grammar, cx));
         }
         let row = self.state.read(cx).line_height().unwrap_or_else(|| guessed_row(cx));
-        let top = point(x, -(row * first_line as f32));
+        let top = point(x, -(row * self.row_of_line(first_line) as f32));
         self.state.update(cx, |state, cx| state.set_scroll_offset(top, cx));
         self.placing.set(Some(Placing { line: first_line, row }));
         settle(self.state.downgrade(), self.placing.clone(), window);
@@ -85,7 +98,7 @@ impl CodeText {
             (Some(placing), row) if row.is_none_or(|row| row != placing.row) => Some(placing.line),
             (_, row) => {
                 let top = -f32::from(state.scroll_offset().y);
-                Some((top / f32::from(row?).max(1.0)).round().max(0.0) as u32)
+                Some(self.line_of_row((top / f32::from(row?).max(1.0)).round().max(0.0) as u32))
             }
         }
     }
@@ -115,7 +128,8 @@ impl CodeText {
         };
         self.band = Some(band.clone());
         let row = self.state.read(cx).line_height().unwrap_or_else(|| guessed_row(cx));
-        let glide = Glide::new(self.state.downgrade(), row, first_line, band, self.strength.clone(), self.newest.clone(), number);
+        let first_row = self.row_of_line(first_line);
+        let glide = Glide::new(self.state.downgrade(), row, first_row, band, self.strength.clone(), self.newest.clone(), number);
         glide.start(window, cx);
     }
 

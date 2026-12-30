@@ -1,7 +1,7 @@
 //! The window's Code slot and its grid: the grid owns the tabs, so that they are saved with the layout, and the slot
 //! is told of each change (FUG-496).
 
-use fugue_module_code::{tab_key, CloseTab, CodeAction, CodeSlot, NextTab, PreviousTab, KEY_CONTEXT};
+use fugue_module_code::{tab_key, CloseTab, CodeAction, CodeSlot, NextChange, NextTab, PreviousChange, PreviousTab, Step, KEY_CONTEXT};
 use fugue_store::{CodeState, CodeTab, Renamed, SessionStore, SlotKind, TurnsEnded};
 use gpui::prelude::*;
 use gpui::{Context, Div, Entity, SharedString, Stateful, Window};
@@ -128,6 +128,12 @@ impl AppFrame {
             }))
             .on_action(cx.listener(|this, _: &NextTab, _, cx| this.step_tab(1, cx)))
             .on_action(cx.listener(|this, _: &PreviousTab, _, cx| this.step_tab(-1, cx)))
+            .on_action(cx.listener(|this, _: &NextChange, window, cx| {
+                this.code.update(cx, |code, cx| code.step_change(Step::Next, window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &PreviousChange, window, cx| {
+                this.code.update(cx, |code, cx| code.step_change(Step::Previous, window, cx));
+            }))
     }
 
     fn step_tab(&mut self, by: isize, cx: &mut Context<Self>) {

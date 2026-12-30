@@ -74,13 +74,13 @@ const PATH_LEAST: f32 = 120.0;
 
 /// What a path line `width` wide gives up, as (the file buttons fold into one menu, the workspace keeps its icon
 /// only), and the room that leaves the path. `name` is the width of the workspace's name, `switch` whether the
-/// reading|source switch stands there, `buttons` how many file buttons.
-pub(crate) fn fold(width: f32, name: f32, switch: bool, buttons: usize) -> (bool, bool, f32) {
+/// reading|source switch stands there, `buttons` how many file buttons, `changes` the width of the changes bar.
+pub(crate) fn fold(width: f32, name: f32, switch: bool, buttons: usize, changes: f32) -> (bool, bool, f32) {
     // A button is 28 wide and 2 apart; the line has 8 at each end and between its three parts; the switch is 66.
     let room = |folded: bool, icon_only: bool| {
         let workspace = if icon_only { 28.0 } else { 36.0 + name };
         let buttons = if folded { 1 } else { buttons };
-        width - 32.0 - workspace - if switch { 68.0 } else { 0.0 } - 30.0 * buttons as f32
+        width - 32.0 - workspace - if switch { 68.0 } else { 0.0 } - 30.0 * buttons as f32 - changes
     };
     let folded = width > 0.0 && buttons > 1 && room(false, false) < PATH_LEAST;
     let icon_only = width > 0.0 && room(folded, false) < PATH_LEAST;
@@ -181,7 +181,7 @@ mod tests {
     #[test]
     fn a_narrow_path_line_folds_the_buttons_first_then_the_workspace_name() {
         let shape = |width| {
-            let (folded, icon_only, _) = fold(width, 40.0, true, 3);
+            let (folded, icon_only, _) = fold(width, 40.0, true, 3, 0.0);
             (folded, icon_only)
         };
         assert_eq!(shape(600.0), (false, false));
