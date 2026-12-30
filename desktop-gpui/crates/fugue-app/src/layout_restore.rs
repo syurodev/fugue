@@ -17,7 +17,6 @@ impl AppFrame {
     pub(crate) fn watch_layout(&mut self, cx: &mut Context<Self>) {
         cx.subscribe(&self.layout.clone(), |this, _, _: &LayoutEvent, cx| {
             this.try_restore(cx);
-            this.forget_deleted_workspaces(cx);
             this.sync_sessions(cx);
             cx.notify();
         })
@@ -34,16 +33,6 @@ impl AppFrame {
     pub(crate) fn save_layout(&mut self, cx: &mut Context<Self>) {
         let grid = &self.grid;
         self.layout.update(cx, |layout, cx| layout.changed(grid, cx));
-    }
-
-    /// The open files of a workspace the host no longer lists go; a list not read on this connection says nothing.
-    pub(crate) fn forget_deleted_workspaces(&mut self, cx: &mut Context<Self>) {
-        let listed = self.store.read(cx).tree().complete_list().map(|ids| ids.into_iter().map(str::to_owned).collect::<Vec<_>>());
-        let Some(listed) = listed else { return };
-        let known: Vec<&str> = listed.iter().map(String::as_str).collect();
-        if self.grid.code_mut().retain_workspaces(&known) {
-            self.grid_changed(cx);
-        }
     }
 
     /// Takes the stored layout, once, when it is ready and the vault gate is open.
@@ -95,14 +84,14 @@ impl AppFrame {
     pub(crate) fn flush_layout_on_exit(&mut self, cx: &mut Context<Self>) {
         // The quit hook lives as long as the app, so it holds the store weakly: a closed window's store is freed with it.
         let layout = self.layout.downgrade();
-        cx.on_app_quit(move |_, cx| {
-            layout.update(cx, |layout, cx| layout.flush(cx)).ok();
+        cx.on_app_quit(move |this, cx| {
+            layout.update(cx, |layout, cx| layout.flush(&this.grid, cx)).ok();
             async {}
         })
         .detach();
         let layout = self.layout.downgrade();
-        cx.on_release(move |_, cx| {
-            layout.update(cx, |layout, cx| layout.flush(cx)).ok();
+        cx.on_release(move |this, cx| {
+            layout.update(cx, |layout, cx| layout.flush(&this.grid, cx)).ok();
         })
         .detach();
     }

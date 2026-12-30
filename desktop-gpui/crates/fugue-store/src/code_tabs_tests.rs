@@ -186,12 +186,12 @@ fn a_shown_workspace_over_the_budget_is_written_without_its_oldest_tabs() {
 fn a_read_that_names_a_tab_joins_it_to_the_tab_of_that_file() {
     let mut state = CodeState::default();
     state.open("w1", tab("/repo/a"));
-    state.name("w1", "", "/repo/a", ("app", "a"));
+    state.name("w1", "", "/repo/a", ("app", "a"), true);
     assert_eq!(state.tabs().map(|tab| (tab.root.as_str(), tab.path.as_str())).collect::<Vec<_>>(), [("app", "a")]);
     state.open("w1", tab("b"));
     // The same file by another name, with a line: one tab, the newer line, in view.
     state.open("w1", CodeTab { line: Some(9), ..tab("./a") });
-    state.name("w1", "", "./a", ("app", "a"));
+    state.name("w1", "", "./a", ("app", "a"), true);
     assert_eq!(paths(&state), ["a", "b"]);
     assert_eq!((in_view(&state), state.active().unwrap().1.line), ("a", Some(9)));
     // The next click by that name opens the tab at once.
@@ -200,7 +200,7 @@ fn a_read_that_names_a_tab_joins_it_to_the_tab_of_that_file() {
     assert_eq!(paths(&state), ["a", "b"]);
     // A link's own name is asked about again: where it leads may have changed.
     state.open("w1", tab("link"));
-    state.name("w1", "", "link", ("app", "a"));
+    state.name("w1", "", "link", ("app", "a"), false);
     state.open("w1", tab("link"));
     assert_eq!((paths(&state), in_view(&state)), (vec!["a", "b", "link"], "link"));
     state.close(2);
@@ -209,11 +209,21 @@ fn a_read_that_names_a_tab_joins_it_to_the_tab_of_that_file() {
 }
 
 #[test]
-fn a_workspace_that_is_no_longer_listed_takes_its_tabs() {
+fn a_tab_pushed_out_comes_back_when_the_file_that_pushed_it_was_open() {
     let mut state = CodeState::default();
-    state.open("w1", tab("a"));
-    state.open("w2", tab("b"));
-    assert!(!state.retain_workspaces(&["w1", "w2", "w3"]));
-    assert!(state.retain_workspaces(&["w1"]));
-    assert_eq!((state.shown(), paths(&state)), (Some("w1"), vec!["a"]));
+    for index in 0..MAX_CODE_TABS {
+        state.open("w1", CodeTab { root: "app".to_owned(), ..tab(&format!("{index}")) });
+    }
+    // Another spelling of the second file, and of the first, which is the one that would give way.
+    for (spelling, file) in [("/r/1", "1"), ("/r/0", "0")] {
+        state.open("w1", tab(spelling));
+        state.name("w1", "", spelling, ("app", file), true);
+        assert_eq!((state.tabs().len(), in_view(&state)), (MAX_CODE_TABS, file));
+        let all: Vec<&str> = paths(&state);
+        assert!((0..MAX_CODE_TABS).all(|index| all.contains(&index.to_string().as_str())), "{all:?}");
+    }
+    // A file that was not open takes its place.
+    state.open("w1", tab("/r/new"));
+    state.name("w1", "", "/r/new", ("app", "new"), true);
+    assert_eq!(state.tabs().len(), MAX_CODE_TABS);
 }

@@ -35,6 +35,11 @@ fn is_text(text: &str, max: usize) -> bool {
     text.len() <= max && !text.chars().any(char::is_control)
 }
 
+/// True for a name a tab can take.
+pub(crate) fn is_name(root: &str, path: &str) -> bool {
+    !path.is_empty() && is_text(path, MAX_PATH_BYTES) && is_text(root, MAX_ROOT_NAME_BYTES)
+}
+
 /// One open file. Its identity in a workspace is the root and the path; never its content.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct CodeTab {
@@ -54,10 +59,7 @@ pub struct CodeTab {
 
 impl CodeTab {
     fn is_usable(&self) -> bool {
-        !self.path.is_empty()
-            && is_text(&self.path, MAX_PATH_BYTES)
-            && is_text(&self.root, MAX_ROOT_NAME_BYTES)
-            && self.session_id.as_deref().is_none_or(is_session_id)
+        is_name(&self.root, &self.path) && self.session_id.as_deref().is_none_or(is_session_id)
     }
 
     fn is_file(&self, root: &str, path: &str) -> bool {
@@ -101,6 +103,18 @@ pub struct CodeState {
     tick: u64,
     /// The other names a click has used for an open file, by workspace, root and path: learned from reads, not saved.
     aliases: BTreeMap<(String, String, String), (String, String)>,
+    /// The tab the last open pushed out, until the file it opened has a name.
+    bumped: Option<Bumped>,
+}
+
+/// A tab that gave way to one that may turn out to be a file already open: it comes back then.
+#[derive(Clone, PartialEq, Eq)]
+struct Bumped {
+    workspace: String,
+    /// The root and path of the tab that was opened.
+    cause: (String, String),
+    index: usize,
+    tab: (CodeTab, u64),
 }
 
 impl CodeState {
@@ -173,11 +187,14 @@ impl CodeState {
         if let Some(line) = tab.line {
             tab.scroll = top_for(line);
         }
+        let cause = (tab.root.clone(), tab.path.clone());
         shelf.tabs.push((tab, tick));
         shelf.active = shelf.tabs.len() - 1;
+        self.bumped = None;
         if shelf.tabs.len() > MAX_CODE_TABS {
-            if let Some(index) = shelf.oldest_inactive() {
+            if let Some((index, tab)) = shelf.oldest_inactive().and_then(|at| Some((at, shelf.tabs.get(at)?.clone()))) {
                 shelf.remove(index);
+                self.bumped = Some(Bumped { workspace: workspace.to_owned(), cause, index, tab });
             }
         }
         self.fit();
@@ -186,18 +203,25 @@ impl CodeState {
 
     /// Takes in what a read says the tab (`root`, `path`) is: the file `named` by its root and its path below it, or
     /// by its real path outside every root. The tab takes that name; where a tab of that name is open already, the two
-    /// become one, with the newer click's lines, and the one in view stays in view.
-    pub fn name(&mut self, workspace: &str, root: &str, path: &str, named: (&str, &str)) {
+    /// become one, with the newer click's lines, and the one in view stays in view. `spelled` is true when the tab's
+    /// path is only another way of writing the file's, not a link to it: a click on it opens the file at once.
+    pub fn name(&mut self, workspace: &str, root: &str, path: &str, named: (&str, &str), spelled: bool) {
         let (to_root, to_path) = named;
-        let fine = !to_path.is_empty() && is_text(to_path, MAX_PATH_BYTES) && is_text(to_root, MAX_ROOT_NAME_BYTES);
-        if !fine || (root == to_root && path == to_path) {
+        if !is_name(to_root, to_path) || (root == to_root && path == to_path) {
             return;
         }
+        let bumped = self.bumped.take_if(|b| b.workspace == workspace && b.cause.0 == root && b.cause.1 == path);
         let Some(shelf) = self.shelves.get_mut(workspace) else { return };
-        let Some(from) = shelf.tabs.iter().position(|(tab, _)| tab.is_file(root, path)) else { return };
-        // Only another way of writing the same path is remembered. A link to a file has a name of its own, and where it
-        // leads may change: the next click on it asks again.
-        if path == to_path || path.strip_suffix(to_path).is_some_and(|head| head.ends_with('/')) {
+        let Some(mut from) = shelf.tabs.iter().position(|(tab, _)| tab.is_file(root, path)) else { return };
+        // The file was open all along: the tab its new spelling pushed out comes back.
+        let open = shelf.tabs.iter().any(|(tab, _)| tab.is_file(to_root, to_path));
+        if let Some(bumped) = bumped.filter(|b| open || b.tab.0.is_file(to_root, to_path)) {
+            let at = bumped.index.min(shelf.tabs.len());
+            shelf.tabs.insert(at, bumped.tab);
+            from += usize::from(at <= from);
+            shelf.active += usize::from(at <= shelf.active);
+        }
+        if spelled {
             if self.aliases.len() >= MAX_ALIASES {
                 self.aliases.clear();
             }
@@ -224,13 +248,6 @@ impl CodeState {
         if was_active {
             shelf.active = if from < into { into - 1 } else { into };
         }
-    }
-
-    /// Keeps only the workspaces in `known`, the complete list of them. True when one was dropped.
-    pub fn retain_workspaces(&mut self, known: &[&str]) -> bool {
-        let gone: Vec<String> = self.shelves.keys().filter(|id| !known.contains(&id.as_str())).cloned().collect();
-        gone.iter().for_each(|id| self.forget(id));
-        !gone.is_empty()
     }
 
     /// Holds the tabs inside `CODE_BYTES`: what goes is the tab used longest ago of a workspace that is not shown,

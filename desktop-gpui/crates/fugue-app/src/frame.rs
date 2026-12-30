@@ -150,7 +150,6 @@ impl AppFrame {
             }
             this.adopt_first_session(cx);
             this.try_restore(cx);
-            this.forget_deleted_workspaces(cx);
             this.sync_sessions(cx);
             this.sync_session_views(window, cx);
             this.mirror_filter(window, cx);

@@ -8,7 +8,7 @@ use gpui::TestAppContext;
 
 use super::*;
 use crate::session_panes_tests::{apply, linked, Linked};
-use crate::session_tree_model::tests::{failure, loaded, node, row, ws};
+use crate::session_tree_model::tests::{loaded, node, row, ws};
 use crate::session_tree_model::{Signal, SETTLE};
 use crate::sidebar_view_store::{KEY_HOLD, POINTER_HOLD};
 
@@ -298,15 +298,4 @@ fn today_is_read_again_at_the_persons_midnight_and_only_today(cx: &mut TestAppCo
     choose(Recency::Week, 4, &mut l, cx);
     wait(a_day, cx);
     assert!(views_read(&mut l, cx).is_empty(), "another filter has no day that ends");
-}
-
-#[test]
-fn only_a_list_the_host_gave_says_which_workspaces_are_gone() {
-    let mut s = TreeState::default();
-    assert!(s.complete_list().is_none());
-    s.signal(Signal::Workspaces);
-    s.on_workspaces(1, Err(failure()));
-    assert!(s.complete_list().is_none());
-    let s = loaded();
-    assert_eq!(s.complete_list(), Some(vec!["w1", "w2"]));
 }

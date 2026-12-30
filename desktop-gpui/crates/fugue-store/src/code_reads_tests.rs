@@ -67,7 +67,7 @@ fn reading() -> (CodeReads, CodeState) {
     assert_eq!(answer(&mut reads, 1, Ok(read("s1", text("one")))), ["watch r:a"]);
     let named = reads.take_named().unwrap();
     assert!(named.from == at("", "/r/a") && named.to == at("r", "a"));
-    state.name("w", &named.from.root, &named.from.path, (&named.to.root, &named.to.path));
+    state.name("w", &named.from.root, &named.from.path, (&named.to.root, &named.to.path), named.spelled);
     // The new name is the tab that is read already: nothing is read again.
     assert!(words(&reads.sync(true, &state)).is_empty() && reads.shown().is_some());
     (reads, state)
@@ -115,10 +115,77 @@ fn one_set_is_on_its_way_at_a_time_and_the_latest_waits() {
 }
 
 #[test]
-fn a_refused_set_is_sent_again_at_the_next_read_and_not_in_a_loop() {
-    let (mut reads, _state) = reading();
+fn a_refused_set_waits_for_the_next_read_however_often_the_slot_syncs() {
+    let (mut reads, state) = reading();
     assert!(watched(&mut reads, false).is_empty());
+    for _ in 0..3 {
+        assert!(words(&reads.sync(true, &state)).is_empty());
+    }
     assert_eq!(answer(&mut reads, 2, Ok(read("s1", FileBody::Unchanged))), ["watch r:a"]);
+    watched(&mut reads, false);
+    assert_eq!(words(&reads.apply(&CodeUpdate::Resync)), ["read a s1", "watch r:a"]);
+}
+
+#[test]
+fn with_no_host_the_refusals_end() {
+    let (mut reads, mut state) = (CodeReads::new("win"), CodeState::default());
+    state.open("w", CodeTab { root: "r".into(), path: "a".into(), ..CodeTab::default() });
+    assert_eq!(words(&reads.sync(true, &state)), ["read a ", "watch r:a"]);
+    // Every command is refused at once.
+    assert!(watched(&mut reads, false).is_empty());
+    assert_eq!(answer(&mut reads, 1, Err("unavailable")), ["watch r:a"]);
+    assert!(watched(&mut reads, false).is_empty());
+    assert!(words(&reads.sync(true, &state)).is_empty());
+}
+
+#[test]
+fn a_deleted_file_stays_watched_and_is_read_when_it_comes_back() {
+    let (mut reads, state) = reading();
+    watched(&mut reads, true);
+    assert!(answer(&mut reads, 2, Err("workspace.file_not_found")).is_empty(), "the watch is not dropped");
+    assert!(words(&reads.sync(true, &state)).is_empty() && reads.take_gone().is_none());
+    assert_eq!(words(&reads.apply(&changed("r", "a"))), ["read a "]);
+}
+
+#[test]
+fn only_a_read_that_finds_no_workspace_says_it_is_gone() {
+    let (mut reads, _state) = reading();
+    for (seq, code) in [(2, "unavailable"), (3, "workspace.file_not_found"), (4, "workspace.root_missing")] {
+        answer(&mut reads, seq, Err(code));
+        assert!(reads.take_gone().is_none(), "{code}");
+    }
+    answer(&mut reads, 5, Err("workspace.not_found"));
+    assert_eq!(reads.take_gone().as_deref(), Some("w"));
+}
+
+#[test]
+fn a_new_connection_waits_for_the_set_on_its_way() {
+    let (mut reads, mut state) = reading();
+    // The set of `a` is on its way, and the slot closes: nothing more is sent before its answer.
+    assert!(words(&reads.sync(false, &state)).is_empty());
+    assert!(words(&reads.apply(&CodeUpdate::Resync)).is_empty());
+    // Which of the two the host took last is not known: the empty set goes out after it.
+    assert_eq!(watched(&mut reads, true), ["watch "]);
+    open(&mut state, "c");
+}
+
+#[test]
+fn a_closing_window_lets_go_of_its_files_even_with_a_set_on_its_way() {
+    let (mut reads, _state) = reading();
+    assert_eq!(words(&reads.close()), ["watch "]);
+    assert!(reads.shown().is_none());
+}
+
+#[test]
+fn a_name_the_grid_would_not_take_is_not_asked_for_again() {
+    let (mut reads, mut state) = (CodeReads::new("win"), CodeState::default());
+    open(&mut state, "link");
+    reads.sync(true, &state);
+    let odd = FileRead { root_relative_path: "a\nb".into(), ..read("s", text("x")) };
+    answer(&mut reads, 1, Ok(odd));
+    assert!(reads.take_named().is_none());
+    assert!(words(&reads.sync(true, &state)).iter().all(|word| !word.starts_with("read")));
+    assert!(reads.shown().is_some());
 }
 
 #[test]
@@ -139,6 +206,15 @@ fn an_answer_of_another_window_is_not_taken() {
     assert!(second.owns(&link(second.owner)) && !second.owns(&link(first.owner)));
     let Some(CodeCommand::Follow { owner, destination, .. }) = second.follow("b.md") else { panic!("no follow") };
     assert_eq!((owner, destination.as_str()), (second.owner, "b.md"));
+}
+
+#[test]
+fn the_answer_to_another_windows_set_is_not_taken() {
+    let (mut reads, state) = reading();
+    let files = reads.sending.clone().unwrap();
+    let other = CodeReads::new("2").owner;
+    assert!(words(&reads.apply(&CodeUpdate::Watched { owner: other, files, result: Ok(()) })).is_empty());
+    assert!(reads.sending.is_some() && words(&reads.sync(true, &state)).is_empty());
 }
 
 #[test]
@@ -176,4 +252,15 @@ fn a_late_answer_is_dropped_and_a_lost_connection_keeps_what_is_shown() {
     assert!(reads.shown().is_some() && reads.failure() == Some("unavailable"));
     answer(&mut reads, 8, Err("workspace.file_not_found"));
     assert!(reads.shown().is_none() && reads.failure() == Some("workspace.file_not_found"));
+}
+
+#[test]
+fn a_link_that_ends_like_its_target_is_not_a_spelling_of_it() {
+    for (path, spelled) in [("/r/docs/a", false), ("docs/a", false), ("/r/a", true), ("./a", true)] {
+        let (mut reads, mut state) = (CodeReads::new("win"), CodeState::default());
+        open(&mut state, path);
+        reads.sync(true, &state);
+        answer(&mut reads, 1, Ok(read("s", text("x"))));
+        assert_eq!(reads.take_named().unwrap().spelled, spelled, "{path}");
+    }
 }

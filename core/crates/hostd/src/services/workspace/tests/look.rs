@@ -1,9 +1,9 @@
 //! The task's steps over real directories: what is watched, what is read again and when.
 
-use std::os::unix::fs::PermissionsExt;
 use std::collections::HashSet;
 use std::fs;
 use std::os::unix::fs::symlink;
+use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 use fugue_proto::generated::fugue::workspace::v1 as pb;

@@ -6,7 +6,7 @@
 
 use fugue_hostlink::{CodeCommand, CodeUpdate, FileAt, FileBody, FileRead};
 
-use crate::code_tabs::CodeState;
+use crate::code_tabs::{is_name, CodeState};
 use crate::requester::next_token;
 
 /// Reads and watches of one window.
@@ -26,6 +26,12 @@ pub struct CodeReads {
     sending: Option<Vec<FileAt>>,
     /// The set the host holds for this window; `None` when that is not known.
     held: Option<Vec<FileAt>>,
+    /// A set the host did not take: not sent again until a read is answered or the connection is new.
+    refused: Option<Vec<FileAt>>,
+    /// The connection was renewed while a set was on its way: its answer says nothing of what the host holds.
+    stale: bool,
+    /// A workspace a read says does not exist, for the grid to forget.
+    gone: Option<String>,
     /// A tab a read has given another name, for the grid to take.
     named: Option<Renamed>,
     locked: bool,
@@ -36,6 +42,8 @@ pub struct CodeReads {
 pub struct Renamed {
     pub from: FileAt,
     pub to: FileAt,
+    /// The old path is only another way of writing the file, not a link to it.
+    pub spelled: bool,
 }
 
 impl CodeReads {
@@ -49,6 +57,9 @@ impl CodeReads {
             seq: 0,
             sending: None,
             held: Some(Vec::new()),
+            refused: None,
+            stale: false,
+            gone: None,
             named: None,
             locked: false,
         }
@@ -108,9 +119,21 @@ impl CodeReads {
         matches!(update, CodeUpdate::Followed { owner, .. } if *owner == self.owner)
     }
 
+    /// The window closes: it holds no file any more. Sent even with a set on its way, since no later call will be.
+    pub fn close(&mut self) -> Vec<CodeCommand> {
+        (self.want, self.shown, self.failed, self.named) = (None, None, None, None);
+        self.sending = Some(Vec::new());
+        vec![CodeCommand::Watch { owner: self.owner, window_id: self.window_id.clone(), files: Vec::new() }]
+    }
+
     /// The new name of a tab, to give to `CodeState::name` before the next sync.
     pub fn take_named(&mut self) -> Option<Renamed> {
         self.named.take()
+    }
+
+    /// A workspace to give to `CodeState::forget`: a read said it does not exist.
+    pub fn take_gone(&mut self) -> Option<String> {
+        self.gone.take()
     }
 
     pub fn apply(&mut self, update: &CodeUpdate) -> Vec<CodeCommand> {
@@ -121,12 +144,16 @@ impl CodeReads {
                     return Vec::new();
                 }
                 self.seq = *seq;
+                self.refused = None;
                 match result {
                     Ok(read) => self.take(at, read),
                     Err(failure) => {
                         // What is shown stays through a lost connection.
                         if failure.code != "unavailable" {
                             self.shown = None;
+                        }
+                        if failure.code == "workspace.not_found" {
+                            self.gone = Some(at.workspace_id.clone());
                         }
                         self.failed = Some(failure.code.clone());
                     }
@@ -138,11 +165,13 @@ impl CodeReads {
                     return Vec::new();
                 }
                 self.sending = None;
+                if std::mem::take(&mut self.stale) {
+                    return self.watch().into_iter().collect();
+                }
                 if result.is_err() {
-                    // What the host holds is not known. A newer set goes now; the same one waits for the next read
-                    // or a new connection, so a refused set is not sent in a loop.
-                    self.held = None;
-                    return if self.wanted() == *files { Vec::new() } else { self.watch().into_iter().collect() };
+                    // What the host holds is not known. A newer set goes now; the same one waits.
+                    (self.held, self.refused) = (None, Some(files.clone()));
+                    return self.watch().into_iter().collect();
                 }
                 self.held = Some(files.clone());
                 // A write between the read and the registration would never be told: read once more.
@@ -155,8 +184,11 @@ impl CodeReads {
                 self.reread().filter(|_| ours).into_iter().collect()
             }
             CodeUpdate::Resync => {
-                // The host of a new connection holds no set of this window.
-                (self.sending, self.held) = (None, Some(Vec::new()));
+                // The host of a new connection holds no set of this window. A call on its way is still answered, so
+                // the next one waits for it.
+                self.refused = None;
+                self.stale = self.sending.is_some();
+                self.held = if self.stale { None } else { Some(Vec::new()) };
                 self.reread().into_iter().chain(self.watch()).collect()
             }
             CodeUpdate::Followed { .. } => Vec::new(),
@@ -172,29 +204,30 @@ impl CodeReads {
             "" => (String::new(), read.resolved_path.clone()),
             root => (root.to_owned(), read.root_relative_path.clone()),
         };
+        // A name the grid would not take would be read again for ever.
+        if !is_name(&root, &path) {
+            return;
+        }
         let to = FileAt { root, path, ..at.clone() };
-        if !to.path.is_empty() && to != *at {
+        if to != *at {
+            let spelled = at.path == read.resolved_path || at.path.trim_start_matches("./") == to.path;
             self.want = Some(to.clone());
-            self.named = Some(Renamed { from: at.clone(), to });
+            self.named = Some(Renamed { from: at.clone(), to, spelled });
         }
     }
 
-    /// The files to hear of: the one in view, once a read has named its root. A file outside every root cannot be
+    /// The file to hear of: the one in view, once it is named by a root and a path below it, whether or not it can be
+    /// read now, so that a file that is written again comes back by itself. A file outside every root cannot be
     /// watched, and a tab not in view is read again when it comes into view.
     fn wanted(&self) -> Vec<FileAt> {
-        let named = self.shown.as_ref().filter(|read| !read.root_name.is_empty());
-        let file = named.zip(self.want.as_ref()).map(|(read, want)| FileAt {
-            root: read.root_name.clone(),
-            path: read.root_relative_path.clone(),
-            ..want.clone()
-        });
-        file.into_iter().collect()
+        let named = |at: &&FileAt| !at.root.is_empty() && !at.path.starts_with(['/', '~']);
+        self.want.iter().filter(named).cloned().collect()
     }
 
     /// The command that brings the host's set to what it should be, when it is not that and none is on its way.
     fn watch(&mut self) -> Option<CodeCommand> {
         let files = self.wanted();
-        if self.sending.is_some() || self.held.as_ref() == Some(&files) {
+        if self.sending.is_some() || self.held.as_ref() == Some(&files) || self.refused.as_ref() == Some(&files) {
             return None;
         }
         self.sending = Some(files.clone());
