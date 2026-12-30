@@ -14,3 +14,19 @@ fn the_hosts_word_of_a_changed_file_is_read_with_its_keys() {
     assert!(changed(&event("other", payload)).is_none());
     assert!(changed(&event(EVENT_FILE_CHANGED, "{")).is_none());
 }
+
+#[tokio::test]
+async fn the_watch_calls_of_a_window_go_one_after_the_other() {
+    let mut turns = Turns::default();
+    let (first, mut second, mut other) = (turns.take("w"), turns.take("w"), turns.take("x"));
+    // Another window does not wait.
+    other.wait().await;
+    let second = tokio::spawn(async move {
+        second.wait().await;
+        second
+    });
+    tokio::task::yield_now().await;
+    assert!(!second.is_finished(), "the second call waits for the first");
+    drop(first);
+    assert!(second.await.is_ok());
+}

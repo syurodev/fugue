@@ -40,6 +40,13 @@ fn plain_id(id: &str) -> Result<()> {
     plain.then_some(()).ok_or_else(|| Error::new(Kind::NotFound, "workspace not found"))
 }
 
+/// The bytes of `fugue.toml`. It was there a moment ago (`permissions::check`), so its absence means the workspace
+/// cannot be read now, as while an editor saves it, and not that there is no workspace: a client forgets one that is
+/// not found.
+fn disk_config(dir: &std::os::fd::OwnedFd) -> Result<Vec<u8>> {
+    config::read_optional(dir, "fugue.toml")?.ok_or_else(|| Error::new(Kind::OwnershipInvalid, "fugue.toml is gone"))
+}
+
 impl Workspaces {
     fn global_layer(&self) -> Result<Option<Layer>> {
         let dir: OwnedFd = match fsys::open_dir(&self.paths.fugue_home) {
@@ -149,7 +156,7 @@ impl Workspaces {
         let dir = permissions::check(&self.paths, id)?;
         let (accepted_bytes, accepted) = self.accepted_copy(id, &record.accepted_hash)?;
         let global = self.global_layer()?;
-        let disk = config::read_optional(&dir, "fugue.toml")?.ok_or_else(|| Error::new(Kind::NotFound, "fugue.toml is gone"))?;
+        let disk = disk_config(&dir)?;
         Ok(Inputs { record, disk, accepted, accepted_bytes, global })
     }
 
@@ -283,5 +290,17 @@ impl Workspaces {
             config_error: active.error,
             created_at: record.created_at,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_configuration_that_vanished_is_not_a_workspace_that_does_not_exist() {
+        let dir = crate::tests::TempDir::new();
+        let open = crate::fsys::open_dir(&dir.0).unwrap();
+        assert_eq!(disk_config(&open).unwrap_err().kind, Kind::OwnershipInvalid);
     }
 }

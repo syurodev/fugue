@@ -119,7 +119,8 @@ impl CodeReads {
         matches!(update, CodeUpdate::Followed { owner, .. } if *owner == self.owner)
     }
 
-    /// The window closes: it holds no file any more. Sent even with a set on its way, since no later call will be.
+    /// The window closes: it holds no file any more. Sent even with a set on its way, since no later call will be; the
+    /// link sends one window's sets in turn, so it reaches the host last.
     pub fn close(&mut self) -> Vec<CodeCommand> {
         (self.want, self.shown, self.failed, self.named) = (None, None, None, None);
         self.sending = Some(Vec::new());

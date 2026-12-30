@@ -3,9 +3,12 @@
 //!
 //! Owner: hostlink. Callers: `worker.rs`; the store sends the commands.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 use serde::Deserialize;
+use tokio::sync::oneshot;
 
 use super::accounts::RpcFailure;
 use super::client::HostClient;
@@ -113,12 +116,49 @@ fn next_seq() -> u64 {
     CALL_SEQ.fetch_add(1, Ordering::Relaxed) + 1
 }
 
-/// Runs a command on its own task and reports its answer. One window keeps one `Watch` in flight (`code_reads.rs`),
-/// so the sets reach the host in the order they were made.
+/// The turns of each window's `Watch` calls: the next one starts when the last has been answered, so the sets reach
+/// the host in the order they were made. The store keeps one in flight itself, but not for a window that closes.
+#[derive(Default)]
+struct Turns(HashMap<String, oneshot::Receiver<()>>);
+
+/// One call's turn: `before` ends when the call ahead of it has, and dropping `_done` lets the next one go.
+struct Turn {
+    before: Option<oneshot::Receiver<()>>,
+    _done: oneshot::Sender<()>,
+}
+
+impl Turns {
+    fn take(&mut self, window_id: &str) -> Turn {
+        let (done, next) = oneshot::channel();
+        Turn { before: self.0.insert(window_id.to_owned(), next), _done: done }
+    }
+}
+
+impl Turn {
+    async fn wait(&mut self) {
+        if let Some(before) = self.before.take() {
+            // It ends with an error when the call ahead drops its end: that is its signal.
+            let _ = before.await;
+        }
+    }
+}
+
+static TURNS: LazyLock<Mutex<Turns>> = LazyLock::new(Mutex::default);
+
+/// Runs a command on its own task and reports its answer.
 pub fn dispatch(client: &HostClient, updates: &Updates, command: CodeCommand) {
     let (client, updates) = (client.clone(), updates.clone());
     let seq = next_seq();
+    // Taken here, in the order of the commands, not in the order the tasks first run.
+    let turn = match &command {
+        CodeCommand::Watch { window_id, .. } => Some(TURNS.lock().unwrap_or_else(PoisonError::into_inner).take(window_id)),
+        _ => None,
+    };
     tokio::spawn(async move {
+        let mut turn = turn;
+        if let Some(turn) = &mut turn {
+            turn.wait().await;
+        }
         let update = match command {
             CodeCommand::Read { owner, at, stamp } => {
                 let result = client.read_code_file(&at, &stamp).await.map(Box::new).map_err(RpcFailure::from);
