@@ -205,7 +205,8 @@ async fn during_a_look(served: &Served, ctx: CallContext, act: impl FnOnce()) ->
     let looked =
         tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(call(served, ctx, &arguments), async { act() }).0 }).await;
     drop(place);
-    looked.expect("the look did not end")
+    let Ok(answer) = looked else { panic!("the look did not end") };
+    answer
 }
 
 #[tokio::test(flavor = "multi_thread")]
