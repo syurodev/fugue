@@ -9,6 +9,7 @@ use gpui::{point, App, Context, Entity, FocusHandle, Focusable as _, IntoElement
 use gpui_component::input::{Editor, EditorState, LineDecorationCollection};
 use gpui_component::ActiveTheme as _;
 
+use crate::code_bounds::parsable;
 use crate::code_jump::{Glide, Mark};
 
 /// The editor's row, in times its font size (the Kit's own, not exported).
@@ -43,6 +44,8 @@ struct Placing {
 /// The text of one file and where the person is in it.
 pub struct CodeText {
     state: Entity<EditorState>,
+    /// The grammar of the file, for the texts that may be handed to it.
+    grammar: &'static str,
     placing: Rc<Cell<Option<Placing>>>,
     band: Option<LineDecorationCollection>,
     strength: Rc<Cell<f32>>,
@@ -53,9 +56,10 @@ pub struct CodeText {
 impl CodeText {
     /// `text` is drawn in the colours of `language`; `first_line` is the line in view, 0-based.
     pub fn new<V: 'static>(language: &str, text: &str, first_line: u32, window: &mut Window, cx: &mut Context<V>) -> Self {
-        let language = highlighted(language);
-        let state = cx.new(|cx| EditorState::new(window, cx).language(language).soft_wrap(false).searchable(true));
-        let this = Self { state, placing: Rc::default(), band: None, strength: Rc::new(Cell::new(1.0)), newest: Rc::default() };
+        let grammar = highlighted(language);
+        // Plain until a text has been asked about (`set`).
+        let state = cx.new(|cx| EditorState::new(window, cx).language("text").soft_wrap(false).searchable(true));
+        let this = Self { state, grammar, placing: Rc::default(), band: None, strength: Rc::new(Cell::new(1.0)), newest: Rc::default() };
         this.set(text, first_line, window, cx);
         this
     }
@@ -64,7 +68,17 @@ impl CodeText {
     pub fn set(&self, text: &str, first_line: u32, window: &mut Window, cx: &mut App) {
         let text = SharedString::from(text.to_owned());
         let x = self.state.read(cx).scroll_offset().x;
+        // The editor is a way to the grammars too (`parsable`): one is taken off before a text it may not have comes, and
+        // put on only after the text it may.
+        let grammar = if parsable(self.grammar, &text) { self.grammar } else { "text" };
+        let change = self.state.read(cx).language_name() != grammar;
+        if change && grammar == "text" {
+            self.state.update(cx, |state, cx| state.set_highlighter(grammar, cx));
+        }
         self.state.update(cx, |state, cx| state.set_value(text, window, cx));
+        if change && grammar != "text" {
+            self.state.update(cx, |state, cx| state.set_highlighter(grammar, cx));
+        }
         let row = self.state.read(cx).line_height().unwrap_or_else(|| guessed_row(cx));
         let top = point(x, -(row * first_line as f32));
         self.state.update(cx, |state, cx| state.set_scroll_offset(top, cx));
@@ -147,3 +161,38 @@ fn settle(state: gpui::WeakEntity<EditorState>, placing: Rc<Cell<Option<Placing>
 #[cfg(test)]
 #[path = "code_view_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod tests {
+    use gpui::{Empty, Render, TestAppContext};
+
+    use super::*;
+
+    struct Host;
+
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            Empty
+        }
+    }
+
+    #[gpui::test]
+    fn a_text_no_grammar_may_have_reaches_none(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let (host, cx) = cx.add_window_view(|_, _| Host);
+        let large = "let a = 1;\n".repeat(100 * 1024 / 11 + 1);
+        cx.update(|window, cx| {
+            host.update(cx, |_, cx| {
+                let grammar = |text: &CodeText, cx: &App| text.state.read(cx).language_name();
+                assert_eq!(grammar(&CodeText::new("sh", "cat <<EOF\n", 0, window, cx), cx), "text");
+                assert_eq!(grammar(&CodeText::new("rust", &large, 0, window, cx), cx), "text");
+                let shell = CodeText::new("bash", "echo a\n", 0, window, cx);
+                assert_eq!(grammar(&shell, cx), "bash");
+                shell.set("cat <<EOF\n", 0, window, cx);
+                assert_eq!(grammar(&shell, cx), "text");
+                shell.set("echo b\n", 0, window, cx);
+                assert_eq!(grammar(&shell, cx), "bash");
+            });
+        });
+    }
+}
