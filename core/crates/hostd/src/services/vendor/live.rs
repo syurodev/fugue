@@ -118,7 +118,7 @@ pub(super) struct Gate {
     pub(super) sending: bool,
     /// The user stopped the message before its turn was known.
     pub(super) stop_requested: bool,
-    /// The sends the actor began, to tell one from the next.
+    /// The number of the last send this run began; no two sends of the host share one.
     pub(super) sends: u64,
     /// The turn the user asked to stop: its end is recorded as interrupted.
     pub(super) interrupted: Option<String>,

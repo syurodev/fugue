@@ -120,6 +120,14 @@ impl ComposerState {
         }
     }
 
+    /// A Stop was pressed: no write of `key` that carries a message goes again by itself. The host forgets one the
+    /// Stop cancels, so a repeat would deliver what was stopped. The repeat by hand stays.
+    pub(crate) fn stop_repeats(&mut self, key: &str) {
+        if let Some(write) = self.inflight.get_mut(key).filter(|w| of_the_input(w.op)) {
+            write.call = None;
+        }
+    }
+
     /// The text of the write in flight under `key` that is kept out of its input.
     pub(crate) fn held_text(&self, key: &str) -> Option<&str> {
         self.inflight.get(key).filter(|w| w.held_back).map(|w| w.text.as_str())
