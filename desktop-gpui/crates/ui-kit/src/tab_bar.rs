@@ -106,13 +106,15 @@ pub(crate) struct TabWash {
     pub id: ElementId,
     /// Left edge and width of the tab in view, in design pixels.
     pub at: (f32, f32),
+    /// A tab is folding away: the wash holds to its tab, which slides, and does not glide after it from behind.
+    pub held: bool,
 }
 
 impl RenderOnce for TabWash {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let wash = window.use_keyed_state(self.id, cx, |_, _| Wash::default());
         let (now, length, still) = (cx.background_executor().now(), fade_time(cx), cx.reduce_motion());
-        let at = self.at;
+        let (at, held) = (self.at, self.held);
         let ((left, width), moving) = wash.update(cx, |wash, _| {
             let shown = |wash: &Wash| {
                 let to = wash.to.unwrap_or(at);
@@ -122,7 +124,7 @@ impl RenderOnce for TabWash {
             };
             if wash.to != Some(at) {
                 // It leaves from where it is now, so a second pick on the way turns it round without a jump.
-                let travels = wash.to.is_some() && !still;
+                let travels = wash.to.is_some() && !still && !held;
                 (wash.from, wash.since) = if travels { (shown(wash).0, Some(now)) } else { (at, None) };
                 wash.to = Some(at);
             }

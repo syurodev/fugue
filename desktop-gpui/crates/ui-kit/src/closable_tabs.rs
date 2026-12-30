@@ -249,7 +249,8 @@ impl RenderOnce for ClosableTabs {
             let left = before.map(|d| d.full * ease_in_out(shape_at(d.u, cx)) + TAB_GAP).sum::<f32>();
             let in_view = drawn.iter().find(|d| d.present && Some(&d.tab.key) == active.as_ref());
             let width = in_view.map(|d| d.full * ease_in_out(shape_at(d.u, cx)));
-            let wash = width.map(|width| TabWash { id: (self.id.clone(), "wash").into(), at: (left, width) });
+            let held = drawn.iter().any(|d| !d.present);
+            let wash = width.map(|width| TabWash { id: (self.id.clone(), "wash").into(), at: (left, width), held });
             let track = h_flex().relative().flex_none().gap(px(TAB_GAP)).children(wash).children(items);
             let tabs = div()
                 .id((self.id.clone(), "strip"))
