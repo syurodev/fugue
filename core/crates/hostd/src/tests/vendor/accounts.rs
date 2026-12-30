@@ -52,7 +52,7 @@ pub(super) async fn resume(host: &Host, command: &str, session: &str) -> Result<
 }
 
 fn steering() -> ops::Message {
-    ops::Message { session_id: "s-work".to_owned(), text: "steer".to_owned(), attachments: Vec::new() }
+    ops::Message { session_id: "s-work".to_owned(), text: "steer".to_owned(), attachments: Vec::new(), files: Vec::new() }
 }
 
 pub(super) fn home_of(host: &Host, account: &str) -> String {

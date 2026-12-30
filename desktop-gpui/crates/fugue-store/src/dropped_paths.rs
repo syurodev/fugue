@@ -1,66 +1,41 @@
-//! A dropped, picked or pasted file that is not an image or a PDF goes into the prompt as its path (FUG-689): what is
-//! attached and what is named, how a path is written, and where it lands in the typed text. No content is read.
+//! A dropped, picked or pasted file that is not an image or a PDF goes by its path alone (FUG-689, FUG-704): what is
+//! attached and what is named, which paths are refused, and how one is written into a text. No content is read.
 
-use std::ops::Range;
 use std::path::Path;
 
-use fugue_hostlink::MAX_CHECK_FILES;
+use fugue_hostlink::{PathRef, MAX_CHECK_FILES};
 
-use crate::attach_model::Offered;
+use crate::attach_model::{FileSource, Offered};
 use crate::attach_read::{clean_name, hidden, inspect, media_type_of, Picked};
 
-/// One gesture, split.
-pub(crate) struct Sorted {
-    /// Images and PDFs, which are attached.
-    pub(crate) chips: Vec<Picked>,
-    /// The other paths.
-    pub(crate) named: Option<Named>,
-    /// The first path left out, and why.
-    pub(crate) refused: Option<String>,
-}
-
-/// The paths of one gesture that go into the prompt.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Named {
-    /// As they are written there, one on a line, in the order given.
-    pub text: String,
-    pub count: usize,
-}
-
-/// One gesture, looked at: the images and PDFs opened, as many as one prompt can take.
+/// One gesture, looked at, in the order given: the images and PDFs opened and the rest named by its path, as many as
+/// one prompt can take.
 #[derive(Default)]
 pub(crate) struct Looked {
     pub(crate) files: Vec<Result<Offered, String>>,
     /// There were more.
     pub(crate) over: bool,
-    pub(crate) named: Option<Named>,
-    pub(crate) refused: Option<String>,
 }
 
 /// Looks at the file system, so never on the UI thread.
-pub(crate) fn look(picked: Vec<Picked>) -> Looked {
-    let Sorted { mut chips, named, refused } = sort(picked);
-    let over = chips.len() > MAX_CHECK_FILES;
-    chips.truncate(MAX_CHECK_FILES);
-    Looked { files: chips.into_iter().map(inspect).collect(), over, named, refused }
+pub(crate) fn look(mut picked: Vec<Picked>) -> Looked {
+    let over = picked.len() > MAX_CHECK_FILES;
+    picked.truncate(MAX_CHECK_FILES);
+    let files = picked.into_iter().map(|picked| match picked {
+        Picked::Path(path) if !attaches(&path) => named(&path),
+        attached => inspect(attached),
+    });
+    Looked { files: files.collect(), over }
 }
 
-/// Looks at the file system, so never on the UI thread.
-pub(crate) fn sort(picked: Vec<Picked>) -> Sorted {
-    let (mut chips, mut lines, mut refused) = (Vec::new(), Vec::new(), None);
-    for picked in picked {
-        match picked {
-            Picked::Path(path) if !attaches(&path) => match written(&path) {
-                Ok(line) => lines.push(line),
-                Err(why) => {
-                    refused.get_or_insert(why);
-                }
-            },
-            chip => chips.push(chip),
-        }
-    }
-    let named = (!lines.is_empty()).then(|| Named { text: lines.join("\n"), count: lines.len() });
-    Sorted { chips, named, refused }
+/// A file or folder that goes by its path: nothing of it is opened.
+fn named(path: &Path) -> Result<Offered, String> {
+    let line = written(path)?;
+    let meta = std::fs::metadata(path).ok();
+    let folder = meta.as_ref().is_some_and(std::fs::Metadata::is_dir);
+    let size = meta.filter(|m| m.is_file()).map_or(0, |m| m.len());
+    let reference = PathRef { path: path.to_string_lossy().into_owned(), line, folder, size };
+    Ok(Offered { name: clean_name(&file_name(path)), media_type: String::new(), size, source: FileSource::Named(reference) })
 }
 
 fn file_name(path: &Path) -> String {
@@ -84,12 +59,15 @@ fn mentions(path: &str) -> bool {
     }) || path.contains("@\"")
 }
 
-/// The path as it goes into the prompt, or why it cannot. It is never changed, only quoted.
+/// The path as it goes into a text, or why it cannot go at all. It is never changed, only quoted.
 fn written(path: &Path) -> Result<String, String> {
     let left_out = |why: &str| Err(format!("\"{}\" was not added: {why}", clean_name(&file_name(path))));
     let Some(text) = path.to_str() else {
         return left_out("its path is not valid UTF-8 text. Rename the file or its folder.");
     };
+    if !path.is_absolute() {
+        return left_out("it has no full path.");
+    }
     if text.chars().any(hidden) {
         return left_out("its path has hidden or control characters. Rename the file or its folder.");
     }
@@ -124,16 +102,6 @@ fn quoted(path: &str) -> String {
     }
     out.push('"');
     out
-}
-
-/// What replaces `selection` of `value` to put `paths` there: apart from the words around them, with a space after them
-/// at the end of the text, so the next word can be typed at once.
-pub fn spaced_paths(value: &str, selection: Range<usize>, paths: &str) -> String {
-    let before = value.get(..selection.start).and_then(|before| before.chars().next_back());
-    let after = value.get(selection.end..).and_then(|after| after.chars().next());
-    let lead = if before.is_some_and(|c| !c.is_whitespace()) { " " } else { "" };
-    let trail = if after.is_some_and(char::is_whitespace) { "" } else { " " };
-    format!("{lead}{paths}{trail}")
 }
 
 #[cfg(test)]

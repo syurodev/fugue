@@ -382,6 +382,10 @@ fn content_is_written_as_go_writes_it() {
     let files = r#"{"Text":"t","Attachments":["a.png"],"Files":[{"Name":"a.png","Type":"image/png","Size":3,"Pieces":["ab"]}]}"#;
     let content = content::decode(Kind::UserMessage, files.as_bytes()).unwrap().unwrap();
     assert_eq!(encode(&content), files);
+    let named =
+        r#"{"Text":"","Attachments":["a b"],"Files":[{"Name":"a b","Type":"inode/directory","Size":0,"Pieces":null,"Path":"/w/a b"}]}"#;
+    let content = content::decode(Kind::UserMessage, named.as_bytes()).unwrap().unwrap();
+    assert!(matches!(&content, fugue_transcript::Content::UserMessage(v) if v.files[0].path == "/w/a b"));
     assert!(content::decode(Kind::UserMessage, br#"{"Text":1}"#).is_err());
 }
 

@@ -32,6 +32,20 @@ pub struct ChipFace {
     pub thumb: Option<Arc<RenderImage>>,
     pub busy: bool,
     pub refused: bool,
+    /// What the tooltip says; `None` for the name.
+    pub tip: Option<SharedString>,
+}
+
+/// The icon of a file or folder that goes by its path, by what its name says it is.
+pub fn path_icon(name: &str, folder: bool) -> Lucide {
+    let extension = name.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_ascii_lowercase());
+    match extension.as_str() {
+        _ if folder => Lucide::Folder,
+        "md" | "markdown" | "txt" | "rst" | "log" | "csv" => Lucide::FileText,
+        "rs" | "go" | "ts" | "tsx" | "js" | "jsx" | "java" | "kt" | "py" | "lua" | "sh" | "c" | "h" | "cpp" | "css" | "html" | "sql"
+        | "json" | "toml" | "yaml" | "yml" | "xml" | "proto" => Lucide::FileCode,
+        _ => Lucide::File,
+    }
 }
 
 /// `name` cut in the middle to at most `max` characters: the extension, and what stands before it, stay.
@@ -65,7 +79,7 @@ pub fn attachment_chip(id: impl Into<ElementId>, face: ChipFace, remove: Button)
         .id(id)
         .with_size(Size::Small)
         .status(status)
-        .tooltip(face.name.clone())
+        .tooltip(face.tip.unwrap_or_else(|| face.name.clone()))
         .media(media)
         .content(
             AttachmentContent::new()

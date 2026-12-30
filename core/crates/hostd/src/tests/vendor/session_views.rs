@@ -36,7 +36,7 @@ fn id() -> String {
 async fn send_design(host: &Host, session: &str) {
     let file =
         Attachment { name: "design.png".to_owned(), media_type: "image/png".to_owned(), data: Arc::new(design()), note: String::new() };
-    let message = ops::Message { session_id: session.to_owned(), text: "look".to_owned(), attachments: vec![file] };
+    let message = ops::Message { session_id: session.to_owned(), text: "look".to_owned(), attachments: vec![file], files: Vec::new() };
     host.service.send_command("send-image", message).await.unwrap();
 }
 
@@ -286,7 +286,7 @@ async fn a_refused_steer_drops_its_originals() {
         data: Arc::clone(data),
         note: String::new(),
     };
-    let message = ops::Message { session_id: session.clone(), text: "and".to_owned(), attachments: vec![file(&other)] };
+    let message = ops::Message { session_id: session.clone(), text: "and".to_owned(), attachments: vec![file(&other)], files: Vec::new() };
     *host.vendor.steer_refused.lock().unwrap() = Some(fugue_vendor_contract::turn_not_running);
     host.service.steer_command("steer-1", message).await.unwrap_err();
     assert!(host.transcripts.originals().get(&session, &images::image_id(&other)).is_none(), "held after the refusal");
@@ -305,7 +305,7 @@ async fn an_overviewed_image_the_app_cannot_draw_can_still_be_looked_at() {
     let deep = out.into_inner();
     let file =
         Attachment { name: "deep.png".to_owned(), media_type: "image/png".to_owned(), data: Arc::new(deep.clone()), note: String::new() };
-    let message = ops::Message { session_id: session.clone(), text: "look".to_owned(), attachments: vec![file] };
+    let message = ops::Message { session_id: session.clone(), text: "look".to_owned(), attachments: vec![file], files: Vec::new() };
     host.service.send_command("send-1", message).await.unwrap();
     assert!(host.vendor.files.lock().unwrap().last().unwrap()[0].note.contains(VIEW_IMAGE));
     end_turn(&host, &session).await;

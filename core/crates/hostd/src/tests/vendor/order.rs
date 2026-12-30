@@ -25,7 +25,7 @@ async fn busy(host: &Host, session: &str, command: &str) -> tokio::task::JoinHan
     host.vendor.steer_gate.hold();
     let (service, id, command) = (Arc::clone(&host.service), session.to_owned(), command.to_owned());
     let steering = tokio::spawn(async move {
-        let message = ops::Message { session_id: id, text: "more".to_owned(), attachments: Vec::new() };
+        let message = ops::Message { session_id: id, text: "more".to_owned(), attachments: Vec::new(), files: Vec::new() };
         service.steer_command(&command, message).await
     });
     host.vendor.steer_gate.entered.notified().await;

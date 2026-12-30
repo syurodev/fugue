@@ -1,6 +1,6 @@
 //! Attachments as the composer draws them (FUG-580): the chips above the text, a paste of an image
-//! or of files, and the drop of files anywhere over the slot. The files and their rules are the store's; what goes into the prompt
-//! as a path is `composer_paths.rs`.
+//! or of files, and the drop of files anywhere over the slot. The files and their rules are the store's; adding them is
+//! `composer_paths.rs`.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -17,9 +17,9 @@ use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{Attached, FileKind, FileState, Paste, Picked};
 use ui_kit::{
-    attachment_chip, content_alpha, ease_in_out, fold, icon_button, lucide, px, scrollbar_for, shape_at, size_label, ButtonKind, ChipFace,
-    ControlSize, Morph, Opening, Retained, Tokens, ATTACHMENT_CHIP_W, ATTACHMENT_GAP, ATTACHMENT_STRIP_MAX_H, ICON_MD, RADIUS_ISLAND,
-    RADIUS_MD, TEXT_BODY,
+    attachment_chip, content_alpha, ease_in_out, fold, icon_button, lucide, path_icon, px, scrollbar_for, shape_at, size_label, ButtonKind,
+    ChipFace, ControlSize, Morph, Opening, Retained, Tokens, ATTACHMENT_CHIP_W, ATTACHMENT_GAP, ATTACHMENT_STRIP_MAX_H, ICON_MD,
+    RADIUS_ISLAND, RADIUS_MD, TEXT_BODY,
 };
 
 use crate::composer::Composer;
@@ -51,23 +51,29 @@ pub(crate) struct Chip {
     kind: FileKind,
     state: FileState,
     thumb: Option<Arc<RenderImage>>,
+    /// The full path and whether it is a folder, for one that goes by its path.
+    path: Option<(String, bool)>,
 }
 
 impl Chip {
     fn of(file: &Attached) -> Self {
+        let path = file.reference.as_ref().map(|r| (r.path.clone(), r.folder));
         let detail = match file.state() {
+            _ if path.as_ref().is_some_and(|(_, folder)| *folder) => "Folder".to_owned(),
             FileState::Checking => "Checking\u{2026}".to_owned(),
             FileState::Reading => "Reading\u{2026}".to_owned(),
             FileState::Refused => "Not accepted".to_owned(),
             FileState::Ready => size_label(file.size),
         };
-        Self { id: file.id, name: file.name.clone(), detail, kind: file.kind, state: file.state(), thumb: file.thumb.clone() }
+        let (state, thumb) = (file.state(), file.thumb.clone());
+        Self { id: file.id, name: file.name.clone(), detail, kind: file.kind, state, thumb, path }
     }
 
     /// The chip of a long paste (FUG-581): text that goes with the prompt.
     fn pasted(paste: &Paste) -> Self {
         let detail = format!("{} lines \u{b7} {}", paste.lines(), size_label(paste.text.len() as u64));
-        Self { id: paste.id, name: "Pasted text".to_owned(), detail, kind: FileKind::Text, state: FileState::Ready, thumb: None }
+        let (kind, state) = (FileKind::Text, FileState::Ready);
+        Self { id: paste.id, name: "Pasted text".to_owned(), detail, kind, state, thumb: None, path: None }
     }
 }
 
@@ -163,10 +169,11 @@ impl Composer {
         )
         // A chip folding away is gone, and a file of a write in flight stays until the host answers.
         .disabled(!present || busy);
-        let icon = match chip.kind {
-            FileKind::Image => Lucide::Image,
-            FileKind::Pdf | FileKind::Text => Lucide::FileText,
-            FileKind::Other => Lucide::File,
+        let icon = match (&chip.path, chip.kind) {
+            (Some((_, folder)), _) => path_icon(&chip.name, *folder),
+            (None, FileKind::Image) => Lucide::Image,
+            (None, FileKind::Pdf | FileKind::Text) => Lucide::FileText,
+            (None, FileKind::Other) => Lucide::File,
         };
         let face = ChipFace {
             name: chip.name.clone().into(),
@@ -175,6 +182,7 @@ impl Composer {
             thumb: chip.thumb.clone(),
             busy: matches!(chip.state, FileState::Checking | FileState::Reading),
             refused: chip.state == FileState::Refused,
+            tip: chip.path.as_ref().map(|(path, _)| path.clone().into()),
         };
         // In the box, a fill sets the chip apart, not an edge.
         attachment_chip(("composer-file", id as usize), face, remove).border_0().bg(Tokens::of(cx).composer_hover)

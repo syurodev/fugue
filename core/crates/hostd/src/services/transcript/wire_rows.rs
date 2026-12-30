@@ -315,6 +315,7 @@ fn spec(out: &Out<'_>, spec: &RowSpec) -> pb::TranscriptRowSpec {
         kind: file.kind.clone(),
         size_label: file.size_label.clone(),
         readable: file.readable,
+        path: out.text(&file.path),
         ..Default::default()
     });
     pb::TranscriptRowSpec {

@@ -705,12 +705,16 @@ the new-session view. Images and PDFs (by their name, and an image on the clipbo
 draft key, like the typed text, and go with Send, Steer, Queue and the first prompt of a draft. They leave only when the
 host accepts the write; a queued prompt's files go with its text, so cancelling the prompt drops them.
 
-Anything else with a path, a folder included, is not attached and not read: its absolute path goes into the prompt at the
-cursor, replacing a selection, as one edit that one undo takes back (FUG-689). There is no size or type limit; only the
-prompt's own limit holds, when it is sent. The rules are `fugue-store/src/dropped_paths.rs`:
+Anything else with a path, a folder included, is a chip too (FUG-704): an icon by its name, the name cut in the
+middle, the size or "Folder", a remove button and the full path as its tooltip, in the same row and the same order as
+the images. Only the path is sent, never the content, whatever the size: the host writes it into the prompt, quoted, one
+on a line, and keeps it with the message. A path typed by hand stays text. A message of files alone can be sent. Like
+images they are not kept across a restart. The sent message shows the same chips; a press copies the path
+(`open_reference`, where the Code module will open it). Which paths go is `fugue-store/src/dropped_paths.rs`:
 
-- Several paths keep their order, one on a line, apart from the words around them.
-- A path with a space, a quote or other ASCII punctuation than `/ . _ - + , % = : @ ~` is in single quotes; one with a
+- At most 32 chips. A host that says nothing of `takes_file_references` (the Go host) would drop the references: the
+  paths then go at the end of the text, one on a line.
+- In that text a path with a space, a quote or other ASCII punctuation than `/ . _ - + , % = : @ ~` is in single quotes; one with a
   single quote is in double quotes with a backslash before `" \ $` and the backtick.
 - A path that is not UTF-8, or has a control, bidi or zero-width character, is left out and the composer says so.
 - A plain path, not an `@` mention: a mention makes the CLI put the content in. The CLI reads mentions inside quotes too,
@@ -724,16 +728,15 @@ prompt's own limit holds, when it is sent. The rules are `fugue-store/src/droppe
   thread until the system gives up, so at most 2 are out at once; a further gesture with a path is refused and says to
   check the drive or restart. Image bytes off the clipboard touch no drive and are never refused.
 - Naming a file gives no access to it: the vendor may still ask before it reads outside the workspace.
-- When the answer of a drop or of the file dialog comes and its composer no longer shows that draft (switched, released,
-  vault locked), no path is added and the window says why, and how many items to add again. Images and PDFs already being checked
-  stay with their draft while it has a tray; a dialog choice answered that late adds nothing.
+- Files looked at stay with the draft they were added to while it has a tray. A dialog choice answered when its
+  composer no longer shows that draft (switched, released, vault locked) adds nothing, and the window says so.
 
 - The host decides what is accepted (`ComposerService.CheckAttachments`, from names and sizes); a file is read only
   after that. A change of the draft's vendor asks again, and a refused file blocks Send until it is removed.
 - A file is opened without blocking and only a regular file is read, up to the size the host judged
   (`fugue-store/src/attach_read.rs`). An image's thumbnail is decoded only after its header is within bounds.
 - Linux: GPUI 0.3.0 does not read a file list from the clipboard, so files copied in a file manager cannot be pasted
-  (drop or pick them). An image on the clipboard can. The dialog picks files only; a folder is named by dropping it.
+  (drop or pick them). An image on the clipboard can. The dialog picks files only; a folder is added by dropping it.
 
 ## History, templates, Escape and drafts (FUG-581)
 

@@ -45,10 +45,10 @@ fn nothing_is_read_until_the_host_accepts_and_sending_waits_for_both() {
     assert_eq!(jobs.len(), 1, "only the accepted file is read");
     assert_eq!(tray.notice(), Some("\"b.bin\" has an unsupported file type."));
     assert_eq!(tray.block().as_deref(), Some("Reading files\u{2026}"));
-    assert!(tray.uploads().is_empty() && tray.pending());
+    assert!(tray.uploads(true).is_empty() && tray.pending());
     tray.read(jobs[0].id, Ok(bytes()));
     assert!(tray.block().is_none() && !tray.pending());
-    assert_eq!(tray.uploads().len(), 1);
+    assert_eq!(tray.uploads(true).len(), 1);
 }
 
 #[test]

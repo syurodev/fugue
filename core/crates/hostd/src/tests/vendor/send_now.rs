@@ -23,7 +23,7 @@ async fn waiting() -> (Host, String, String) {
 }
 
 async fn steer(host: &Host, command: &str, session: &str, said: &str) {
-    let message = ops::Message { session_id: session.to_owned(), text: said.to_owned(), attachments: Vec::new() };
+    let message = ops::Message { session_id: session.to_owned(), text: said.to_owned(), attachments: Vec::new(), files: Vec::new() };
     host.service.steer_command(command, message).await.unwrap();
 }
 
@@ -108,7 +108,7 @@ async fn a_second_press_while_the_first_is_out_asks_nothing_more() {
 async fn it_does_not_wait_behind_a_message_the_actor_is_handing_over() {
     let (host, session, item) = waiting().await;
     host.vendor.steer_gate.hold();
-    let message = ops::Message { session_id: session.clone(), text: "slow".to_owned(), attachments: Vec::new() };
+    let message = ops::Message { session_id: session.clone(), text: "slow".to_owned(), attachments: Vec::new(), files: Vec::new() };
     let service = Arc::clone(&host.service);
     let steering = tokio::spawn(async move { service.steer_command("steer-2", message).await });
     host.vendor.steer_gate.entered.notified().await;
@@ -372,7 +372,7 @@ async fn compact_waits_until_the_turn_that_goes_on_has_ended() {
     read(&host, &session, &item).await;
     let state = host.service.composer_state(&Check::default(), &session, None).await.unwrap();
     assert_eq!(state.compaction.as_option().map(|c| c.disabled_reason.as_str()), Some("Wait for the turn to finish."));
-    let message = ops::Message { session_id: session.clone(), text: "/compact".to_owned(), attachments: Vec::new() };
+    let message = ops::Message { session_id: session.clone(), text: "/compact".to_owned(), attachments: Vec::new(), files: Vec::new() };
     assert_eq!(host.service.compact_command("c-1", message).await.unwrap_err().code, Code::VendorSessionState);
     assert_eq!(host.vendor.sent(), ["hello"]);
     host.stop().await;

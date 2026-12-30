@@ -216,6 +216,23 @@ message Attachment {
   bytes data = 3;
 }
 
+enum FileReferenceKind {
+  FILE_REFERENCE_KIND_UNSPECIFIED = 0;
+  FILE_REFERENCE_KIND_FILE = 1;
+  FILE_REFERENCE_KIND_FOLDER = 2;
+}
+
+// FileReference is a file or folder on this machine that goes with a prompt by its path alone: the host writes the path
+// into the prompt and keeps it with the sealed message, and never opens it. name is the last part of path. Served by the
+// Rust host only: send it only while the composer state says takes_file_references.
+message FileReference {
+  string name = 1 [debug_redact = true];
+  string path = 2 [debug_redact = true];
+  FileReferenceKind kind = 3;
+  // size is the file's size as the client saw it, shown on the sent message; 0 for a folder.
+  int64 size = 4;
+}
+
 message SendRequest {
   string command_id = 1;
   string session_id = 2;
@@ -226,6 +243,7 @@ message SendRequest {
   // a stopped session for it, and refuses while a turn or a compaction runs or nothing is there to compact. A typed
   // "/compact" leaves it unset and is any other message. Served by the Rust host only.
   bool compaction = 5;
+  repeated FileReference files = 6;
 }
 message SendResponse {}
 
@@ -234,6 +252,7 @@ message SteerRequest {
   string session_id = 2;
   string text = 3;
   repeated Attachment attachments = 4;
+  repeated FileReference files = 5;
 }
 message SteerResponse {}
 
@@ -748,6 +767,7 @@ message QueuePromptRequest {
   string session_id = 2;
   string text = 3;
   repeated Attachment attachments = 4;
+  repeated FileReference files = 5;
 }
 message QueuePromptResponse {
   QueuedPrompt prompt = 1;

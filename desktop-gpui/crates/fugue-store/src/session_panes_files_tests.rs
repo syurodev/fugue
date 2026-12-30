@@ -35,7 +35,7 @@ fn giving_up_files_never_gives_up_a_long_paste() {
     session.drop_files("old");
     assert_eq!(session.pastes().len(), 1);
     let late = session.tray().map(Tray::ids);
-    session.offer("old", vec![offered("late.txt")], false, None);
+    session.offer("old", vec![offered("late.txt")], false);
     assert_eq!(session.tray().map(Tray::ids), late, "files opened before the drop do not come back");
 }
 

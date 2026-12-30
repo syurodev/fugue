@@ -90,7 +90,8 @@ impl ComposerState {
                 (op, fresh.to_owned())
             }
         };
-        let uploads: Vec<Upload> = self.files.get(&key).map_or_else(Vec::new, |t| t.uploads());
+        let references = self.takes_references();
+        let uploads: Vec<Upload> = self.files.get(&key).map_or_else(Vec::new, |t| t.uploads(references));
         if !prompt_fits(&text, !uploads.is_empty()) {
             self.error = Some((key, PROMPT_TOO_LONG.to_owned()));
             return None;

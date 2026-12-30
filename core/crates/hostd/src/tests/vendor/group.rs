@@ -334,7 +334,7 @@ async fn a_user_action_goes_through_while_the_vendor_floods() {
     }
     // Sent once the flood is under way.
     reaches(&host, &session, at + 1).await;
-    let message = ops::Message { session_id: session.clone(), text: "and this".to_owned(), attachments: Vec::new() };
+    let message = ops::Message { session_id: session.clone(), text: "and this".to_owned(), attachments: Vec::new(), files: Vec::new() };
     host.service.steer_command("steer-1", message).await.unwrap();
     reaches(&host, &session, at + 1501).await;
     let early = host.transcripts.records().events_since(&session, at, 1000).await.unwrap();

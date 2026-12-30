@@ -141,7 +141,7 @@ async fn a_stop_before_a_turn_has_a_name_takes_back_what_a_subagent_asked() {
         host.ask(asked("ask-1")).await;
         host.snapshots.gate.hold();
         let (service, id) = (Arc::clone(&host.service), session.clone());
-        let message = ops::Message { session_id: id, text: "again".to_owned(), attachments: Vec::new() };
+        let message = ops::Message { session_id: id, text: "again".to_owned(), attachments: Vec::new(), files: Vec::new() };
         let send = tokio::spawn(async move { service.send_command("send-1", message).await });
         host.snapshots.gate.entered.notified().await;
         if cancel_queued {

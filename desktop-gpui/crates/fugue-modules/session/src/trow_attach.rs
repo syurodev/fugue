@@ -2,14 +2,16 @@
 //! chips. The names and the size words are the host's. A thumbnail opens its image over the window (`trow_viewer.rs`).
 
 use gpui::prelude::*;
-use gpui::{div, img, AnyElement, AnyView, App, ElementId, Empty, ImageSource, ObjectFit, Role, SharedString, Window};
+use gpui::{div, img, AnyElement, AnyView, App, Div, ElementId, Empty, ImageSource, ObjectFit, Role, SharedString, Stateful, Window};
+use gpui_component::notification::Notification;
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, WindowExt as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{image_shape, is_picture, ImageShape, ImageState, TranscriptMessageAttachment};
 use ui_kit::{
-    lucide, middle, pressable, px, screen_px, spinner, Tokens, CONTROL_H, ICON_MD, ICON_SM, LINE_CAPTION, RADIUS_MD, TEXT_CAPTION,
+    copy_text, lucide, middle, path_icon, pressable, px, screen_px, spinner, Tokens, CONTROL_H, ICON_MD, ICON_SM, LINE_CAPTION, RADIUS_MD,
+    TEXT_CAPTION,
 };
 
 use crate::trow::{Ctx, RowList};
@@ -88,7 +90,8 @@ impl RenderOnce for Attachments {
         let tiles = self.files.iter().map(|(file, state)| {
             let key = SharedString::from(format!("attachment:{}:{}", self.item_id, file.index));
             match tile(file, self.shape, state) {
-                Tile::Chip => chip(key.into(), file, cx),
+                Tile::Chip if file.path.is_empty() => chip(key.into(), file, cx),
+                Tile::Chip => named(key.into(), file, window, cx),
                 Tile::Picture { width, height } => {
                     let opened = Opened::of(&self.list, &self.item_id, file, state);
                     thumbnail(key, file, state, (width, height), opened, window, cx)
@@ -163,7 +166,6 @@ fn thumbnail(
 }
 
 fn chip(id: ElementId, file: &TranscriptMessageAttachment, cx: &App) -> AnyElement {
-    let t = Tokens::of(cx);
     let icon = match file.kind.as_str() {
         "image" => Lucide::Image,
         "text" => Lucide::FileText,
@@ -171,6 +173,41 @@ fn chip(id: ElementId, file: &TranscriptMessageAttachment, cx: &App) -> AnyEleme
     };
     let name = SharedString::from(file.name.clone());
     let tip = name.clone();
+    chip_face(id, file, icon, cx)
+        .role(Role::Label)
+        .aria_label(name)
+        .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+        .into_any_element()
+}
+
+/// A file or folder sent by its path: the same chip, which can be pressed.
+fn named(id: ElementId, file: &TranscriptMessageAttachment, window: &mut Window, cx: &App) -> AnyElement {
+    let icon = path_icon(&file.name, file.kind == "folder");
+    let (handle, path) = (window.window_handle(), file.path.clone());
+    let open = move |cx: &mut App| {
+        let path = path.clone();
+        // Deferred: the window is handling the press now.
+        cx.defer(move |cx| drop(handle.update(cx, |_, window, cx| open_reference(&path, window, cx))));
+    };
+    let label = SharedString::from(format!("Copy the path of {}", file.name));
+    let tip = SharedString::from(file.path.clone());
+    let chip = chip_face(id, file, icon, cx).role(Role::Button).aria_label(label);
+    pressable(chip, open, cx)
+        .rounded(px(RADIUS_MD))
+        .border_color(Tokens::of(cx).border_subtle)
+        .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+        .into_any_element()
+}
+
+/// What a press on a sent file or folder does. The Code module (FUG-496) opens it from here once it can; until then
+/// the path is copied.
+pub(crate) fn open_reference(path: &str, window: &mut Window, cx: &mut App) {
+    copy_text(path, cx);
+    window.push_notification(Notification::success("Path copied"), cx);
+}
+
+fn chip_face(id: ElementId, file: &TranscriptMessageAttachment, icon: Lucide, cx: &App) -> Stateful<Div> {
+    let t = Tokens::of(cx);
     h_flex()
         .id(id)
         .flex_none()
@@ -184,13 +221,9 @@ fn chip(id: ElementId, file: &TranscriptMessageAttachment, cx: &App) -> AnyEleme
         .border_color(t.border_subtle)
         .text_size(px(TEXT_CAPTION))
         .line_height(px(LINE_CAPTION))
-        .role(Role::Label)
-        .aria_label(name)
-        .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
         .child(lucide(icon, ICON_SM, cx))
         .child(div().text_color(t.fg).child(SharedString::from(middle(&file.name, NAME_CHARS))))
         .child(div().text_color(t.fg_subtle).child(SharedString::from(file.size_label.clone())))
-        .into_any_element()
 }
 
 #[cfg(test)]
