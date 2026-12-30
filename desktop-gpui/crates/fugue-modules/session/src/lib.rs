@@ -58,6 +58,8 @@ mod row_user;
 mod sent_room;
 mod session_tree_hold;
 mod session_tree_view;
+#[cfg(test)]
+mod shimmer_view_tests;
 mod stopped_banner;
 mod subagent_card;
 mod subagent_card_parts;

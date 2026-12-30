@@ -142,6 +142,8 @@ mod session_tree_team;
 mod session_tree_view_state;
 mod settings_errors;
 mod shimmer;
+#[cfg(test)]
+mod shimmer_store_tests;
 #[cfg(feature = "shots")]
 mod shots;
 #[cfg(feature = "shots")]

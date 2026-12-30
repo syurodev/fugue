@@ -9,7 +9,7 @@ use fugue_store::{
     ApprovalsStore, LiveTurn, SessionStore, SubagentRowsPage, SubagentWording, SubagentsStore, Transcript, TranscriptRowRecord,
 };
 use gpui::prelude::*;
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Context, Entity, TestAppContext, VisualTestContext};
 use gpui_component::Root;
 use ui_kit::screen_px;
 
@@ -77,7 +77,8 @@ fn frames_are_asked_during_a_sweep_and_not_in_the_rest_after_it(cx: &mut TestApp
 #[gpui::test]
 fn no_frame_is_asked_while_the_turn_waits_or_the_host_is_away(cx: &mut TestAppContext) {
     let (transcript, cx) = open(false, cx);
-    for hush in [Transcript::set_awaiting_user, Transcript::set_offline] {
+    let waiting: fn(&mut Transcript, bool, &mut Context<Transcript>) = |t, waits, cx| t.set_turn(waits, false, cx);
+    for hush in [waiting, Transcript::set_offline] {
         assert!(frames(cx) > 0, "no sweep at once");
         transcript.update(cx, |t, cx| hush(t, true, cx));
         frames(cx);

@@ -9,9 +9,9 @@ use gpui::{div, AnyElement, Context, SharedString, Task};
 use gpui_component::shimmer::ShimmerText;
 
 /// How long one sweep runs.
-pub const SWEEP: Duration = Duration::from_millis(1200);
+const SWEEP: Duration = Duration::from_millis(1200);
 /// From the start of one sweep to the start of the next.
-pub const CYCLE: Duration = Duration::from_millis(4000);
+const CYCLE: Duration = Duration::from_millis(4000);
 
 /// `text` in the parent's type, sweeping while `sweep` names the sweep that runs. A new number starts a new sweep; a
 /// change of the words does not.
@@ -63,7 +63,8 @@ impl<P: PartialEq + 'static> SweepClock<P> {
     }
 
     /// Whether a timer is held.
-    pub fn is_running(&self) -> bool {
+    #[cfg(test)]
+    fn is_running(&self) -> bool {
         self.running.is_some()
     }
 

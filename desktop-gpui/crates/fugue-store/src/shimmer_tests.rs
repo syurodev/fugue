@@ -107,7 +107,7 @@ fn the_transcript_hushes_for_a_pending_request_a_lost_host_and_a_locked_vault(cx
         t.hush_vault(true, cx);
         assert_eq!(t.shimmer(false), Shimmer::None);
         t.hush_vault(false, cx);
-        t.set_awaiting_user(true, cx);
+        t.set_turn(true, false, cx);
         assert_eq!(t.shimmer(false), Shimmer::None);
     });
 }

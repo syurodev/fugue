@@ -15,8 +15,9 @@ use gpui::{Context, Entity};
 use crate::composer::ComposerStore;
 use crate::composer_drafts::keep_handed;
 use crate::composer_model::{is_working, Handoff, Target};
-use crate::live_turn::{awaits_user, background_line, LiveTurn};
+use crate::live_turn::{background_line, LiveTurn};
 use crate::send_now::forget_settled;
+use crate::shimmer::Hush;
 use crate::store::SessionStore;
 use crate::subagents_store::SubagentsStore;
 use crate::transcript::Transcript;
@@ -290,7 +291,7 @@ impl Panes {
                     pane.composer.update(cx, |c, cx| c.forget_send_now_failure(cx));
                 }
                 let background = info.as_ref().and_then(background_line);
-                let awaiting = info.as_ref().is_some_and(awaits_user);
+                let quiet = info.as_ref().map(Hush::of_turn).unwrap_or_default();
                 pane.transcript.update(cx, |t, cx| {
                     if let Some(info) = info {
                         pane.subagents.update(cx, |s, _| s.set_image_scope(info.workspace_id.clone(), info.root_name.clone()));
@@ -306,7 +307,7 @@ impl Panes {
                         t.set_send_now(words, cx);
                     }
                     t.set_live_turn(turn, cx);
-                    t.set_awaiting_user(awaiting, cx);
+                    t.set_turn(quiet.awaiting_user, quiet.idle, cx);
                     t.set_background_line(background, cx);
                 });
             }

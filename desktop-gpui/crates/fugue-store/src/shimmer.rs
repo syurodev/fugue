@@ -1,8 +1,11 @@
 //! Which words of a transcript shimmer while the agent works (FUG-706, ui-kit §3.7), with no GPUI: at most one place,
 //! the live line if it is drawn, else the lowest running row, and none while what says "running" may be untrue.
 
+use fugue_hostlink::SessionInfo;
 use gpui::Context;
 
+use crate::composer_model::is_working;
+use crate::live_turn::awaits_user;
 use crate::rows_model::RowsState;
 use crate::transcript::Transcript;
 use crate::{RowDetail, TranscriptRowRecord};
@@ -50,13 +53,21 @@ impl Lit {
 pub struct Hush {
     /// The turn waits for the user: an approval or a question.
     pub awaiting_user: bool,
+    /// The session runs no turn. A row can still say "running": a subagent left in the background after its turn.
+    pub idle: bool,
     pub offline: bool,
     pub vault_locked: bool,
 }
 
 impl Hush {
     pub fn any(self) -> bool {
-        self.awaiting_user || self.offline || self.vault_locked
+        self.awaiting_user || self.idle || self.offline || self.vault_locked
+    }
+
+    /// What the session's facts say about its turn; the link and the vault are told apart from them.
+    pub(crate) fn of_turn(info: &SessionInfo) -> Self {
+        let idle = !(is_working(&info.state) || info.own_turn);
+        Self { awaiting_user: awaits_user(info), idle, ..Self::default() }
     }
 }
 
@@ -88,10 +99,10 @@ fn is_working_row(rows: &RowsState, row: &TranscriptRowRecord) -> bool {
 }
 
 impl Transcript {
-    /// The host says the turn waits for the user. Only a change redraws.
-    pub fn set_awaiting_user(&mut self, awaiting: bool, cx: &mut Context<Self>) {
-        if self.hush.awaiting_user != awaiting {
-            self.hush.awaiting_user = awaiting;
+    /// What the host says about the turn: whether one runs and whether it waits for the user. Only a change redraws.
+    pub fn set_turn(&mut self, awaiting_user: bool, idle: bool, cx: &mut Context<Self>) {
+        if (self.hush.awaiting_user, self.hush.idle) != (awaiting_user, idle) {
+            (self.hush.awaiting_user, self.hush.idle) = (awaiting_user, idle);
             cx.notify();
         }
     }
@@ -115,10 +126,11 @@ impl Transcript {
         }
     }
 
-    /// Where a subagent run of this session shimmers; its live line is one of its rows.
+    /// Where a subagent run of this session shimmers; its live line is one of its rows. A run goes on after the
+    /// session's turn has ended, so an idle session does not silence it.
     pub fn run_shimmer(&self, run: &RowsState, request_pending: bool) -> Shimmer {
         let line = run.rows().iter().any(|row| row.r#type == "live" && row.active);
-        pick(run, line, self.hush(request_pending))
+        pick(run, line, Hush { idle: false, ..self.hush(request_pending) })
     }
 
     fn hush(&self, request_pending: bool) -> Hush {
