@@ -10,8 +10,8 @@ use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{image_shape, is_picture, ImageShape, ImageState, TranscriptMessageAttachment};
 use ui_kit::{
-    copy_text, lucide, middle, path_icon, pressable, px, screen_px, spinner, Tokens, CONTROL_H, ICON_MD, ICON_SM, LINE_CAPTION, RADIUS_MD,
-    TEXT_CAPTION,
+    copy_text, lucide, middle, path_icon, pressable, px, screen_px, shown_name, spinner, Tokens, CONTROL_H, ICON_MD, ICON_SM, LINE_CAPTION,
+    RADIUS_MD, TEXT_CAPTION,
 };
 
 use crate::trow::{Ctx, RowList};
@@ -229,7 +229,7 @@ fn chip_face(id: ElementId, file: &TranscriptMessageAttachment, icon: Lucide, cx
         .text_size(px(TEXT_CAPTION))
         .line_height(px(LINE_CAPTION))
         .child(lucide(icon, ICON_SM, cx))
-        .child(div().text_color(t.fg).child(SharedString::from(middle(&file.name, NAME_CHARS))))
+        .child(div().text_color(t.fg).child(SharedString::from(middle(&shown_name(&file.name), NAME_CHARS))))
         .child(div().text_color(t.fg_subtle).child(SharedString::from(file.size_label.clone())))
 }
 

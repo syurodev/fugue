@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{ElementId, ImageSource, RenderImage, SharedString};
+use gpui::{div, ElementId, FontWeight, ImageSource, RenderImage, SharedString};
 use gpui_component::attachment::{
     Attachment, AttachmentActions, AttachmentContent, AttachmentDescription, AttachmentMedia, AttachmentStatus, AttachmentTitle,
 };
@@ -61,6 +61,38 @@ pub fn middle(name: &str, max: usize) -> String {
     format!("{start}\u{2026}{end}")
 }
 
+/// An extension longer than this may not fit in the end a cut in the middle keeps, which is a third of the room.
+const SHORT_EXTENSION: usize = 6;
+/// Past this the text after the last dot is not an extension.
+const LONGEST_EXTENSION: usize = 16;
+
+/// A name as a chip shows it: one of only spaces in quotes, so that the chip is not blank.
+pub fn shown_name(name: &str) -> String {
+    if name.trim().is_empty() {
+        format!("\"{name}\"")
+    } else {
+        name.to_owned()
+    }
+}
+
+/// The stem and the extension of a name whose extension has to stand on its own to stay whole.
+fn long_extension(name: &str) -> Option<(&str, &str)> {
+    let (stem, extension) = name.split_at(name.rfind('.')?);
+    let length = extension.chars().count();
+    (!stem.is_empty() && length > SHORT_EXTENSION && length <= LONGEST_EXTENSION).then_some((stem, extension))
+}
+
+/// The name line, cut by the room there is, not by a count: the middle goes and the extension stays.
+fn name_line(content: AttachmentContent, name: &str) -> AttachmentContent {
+    let name = shown_name(name);
+    let Some((stem, extension)) = long_extension(&name) else {
+        return content.title(AttachmentTitle::new(name).text_ellipsis_middle());
+    };
+    let stem = div().min_w_0().truncate().text_ellipsis_middle().child(stem.to_owned());
+    let extension = div().flex_none().child(extension.to_owned());
+    content.child(div().flex().max_w_full().min_w_0().font_weight(FontWeight::MEDIUM).child(stem).child(extension))
+}
+
 /// The chip. `id` names the file; `remove` is the caller's button.
 pub fn attachment_chip(id: impl Into<ElementId>, face: ChipFace, remove: Button) -> Attachment {
     let media = match face.thumb {
@@ -79,12 +111,7 @@ pub fn attachment_chip(id: impl Into<ElementId>, face: ChipFace, remove: Button)
         .status(status)
         .tooltip(face.tip.unwrap_or_else(|| face.name.clone()))
         .media(media)
-        .content(
-            AttachmentContent::new()
-                // Cut by the room there is, not by a count: the middle goes, the end with the extension stays.
-                .title(AttachmentTitle::new(face.name).text_ellipsis_middle())
-                .description(AttachmentDescription::new(face.detail)),
-        )
+        .content(name_line(AttachmentContent::new(), &face.name).description(AttachmentDescription::new(face.detail)))
         .actions(AttachmentActions::new().child(remove))
         .w(px(ATTACHMENT_CHIP_W))
 }
@@ -112,6 +139,21 @@ mod tests {
         assert!(cut.starts_with("quar") && cut.ends_with("v2.pdf") && cut.contains('\u{2026}'), "{cut}");
         let wide = middle(&format!("{}.markdown", "é".repeat(40)), 18);
         assert!(wide.ends_with(".markdown") && wide.chars().count() <= 18, "{wide}");
+    }
+
+    #[test]
+    fn a_long_extension_stands_on_its_own() {
+        assert_eq!(long_extension("application-production-config.properties"), Some(("application-production-config", ".properties")));
+        assert_eq!(long_extension("a.markdown"), Some(("a", ".markdown")));
+        for whole in ["notes.md", "report.final.yaml", ".gitignore-like-name", "Makefile", "a.not an extension at all"] {
+            assert_eq!(long_extension(whole), None, "{whole}");
+        }
+    }
+
+    #[test]
+    fn a_name_of_only_spaces_is_shown_in_quotes() {
+        assert_eq!(shown_name("   "), "\"   \"");
+        assert_eq!(shown_name(" a "), " a ");
     }
 
     #[test]
