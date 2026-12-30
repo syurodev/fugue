@@ -74,7 +74,11 @@ fn frames(cx: &mut VisualTestContext) {
 }
 
 fn step(slot: &Entity<CodeSlot>, step: Step, cx: &mut VisualTestContext) -> u32 {
-    cx.update(|window, cx| slot.update(cx, |slot, cx| slot.step_change(step, window, cx)));
+    // As on a real window: the frame asked for by the press runs before the screen is drawn again.
+    cx.update(|window, cx| {
+        slot.update(cx, |slot, cx| slot.step_change(step, window, cx));
+        window.simulate_next_frame(cx);
+    });
     frames(cx);
     slot.read_with(cx, |slot, _| slot.marks.stepped.map_or(0, |stepped| stepped.line))
 }
@@ -278,3 +282,20 @@ fn every_change_is_reached_in_a_tall_view_and_a_scroll_by_hand_is_followed(cx: &
         assert_eq!(step(&slot, Step::Next, open.cx), 10, "{path}");
     }
 }
+
+#[gpui::test]
+fn every_press_goes_one_change_on_with_and_without_motion(cx: &mut TestAppContext) {
+    for (path, reduced) in [("a.rs", false), ("a.rs", true), ("a.md", false), ("a.md", true)] {
+        let mut open = shown(path, cx);
+        open.cx.update(|_, cx| cx.set_reduce_motion(reduced));
+        open.added("s1", "end", &[11, 101, 201, 301]);
+        let mut press = |to| step(&open.slot, to, open.cx);
+        let down: Vec<u32> = (0..5).map(|_| press(Step::Next)).collect();
+        assert_eq!(down, [11, 101, 201, 301, 11], "{path}, reduced: {reduced}");
+        let up: Vec<u32> = (0..4).map(|_| press(Step::Previous)).collect();
+        assert_eq!(up, [301, 201, 101, 11], "{path}, reduced: {reduced}");
+    }
+}
+
+#[path = "marks_move_tests.rs"]
+mod moves;

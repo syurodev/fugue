@@ -20,6 +20,13 @@ fn a_block_draws_a_bounded_number_of_lines_and_says_how_many_it_left() {
     assert_eq!(&*block.lines[MAX_DRAWN], "… 7 more lines: Copy has them");
 }
 
+#[test]
+fn a_block_the_host_cut_says_so_in_its_last_row() {
+    let cut = OldBlock::new("a\nb".lines(), true);
+    assert_eq!((cut.rows(), &*cut.lines[2]), (3, "… cut here: only a part of the old text was sent"));
+    assert_eq!(OldBlock::new("a\nb".lines(), false).rows(), 2);
+}
+
 /// Samples while it is drawn, the only time a motion may be asked.
 #[derive(Default)]
 struct Host {

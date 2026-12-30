@@ -115,23 +115,23 @@ impl CodeReads {
     /// The same, with marks that hold one removed line.
     #[cfg(any(test, feature = "test-support"))]
     pub fn answer_marked(&self, read: FileRead) -> Option<CodeUpdate> {
-        let gone = fugue_hostlink::LineChange {
-            kind: fugue_hostlink::ChangeKind::Deleted,
-            start_line: 1,
-            line_count: 0,
-            old_start_line: 1,
-            old_line_count: 1,
-            old_text: "removed".into(),
-            old_text_cut: false,
-        };
-        let marks = fugue_hostlink::LineMarks::Ready { turn_id: "turn".into(), changes: vec![gone].into(), added: 0, removed: 1 };
-        self.answer_with(read, marks)
+        self.answer_changed(read, &[(1, "removed", false)], &[])
     }
 
-    /// The same, with marks that hold one added line at each of `lines`, counted from 1.
+    /// The same, with removed lines `gone`, each as the line it stood above, its old text and whether
+    /// that was cut, and one added line at each of `added`. Lines are counted from 1.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn answer_added(&self, read: FileRead, lines: &[u32]) -> Option<CodeUpdate> {
-        let added = |&line: &u32| fugue_hostlink::LineChange {
+    pub fn answer_changed(&self, read: FileRead, gone: &[(u32, &str, bool)], added: &[u32]) -> Option<CodeUpdate> {
+        let gone = gone.iter().map(|&(line, text, cut)| fugue_hostlink::LineChange {
+            kind: fugue_hostlink::ChangeKind::Deleted,
+            start_line: line,
+            line_count: 0,
+            old_start_line: line,
+            old_line_count: 1,
+            old_text: text.into(),
+            old_text_cut: cut,
+        });
+        let added = added.iter().map(|&line| fugue_hostlink::LineChange {
             kind: fugue_hostlink::ChangeKind::Added,
             start_line: line,
             line_count: 1,
@@ -139,10 +139,16 @@ impl CodeReads {
             old_line_count: 0,
             old_text: "".into(),
             old_text_cut: false,
-        };
-        let changes: Vec<_> = lines.iter().map(added).collect();
+        });
+        let changes: Vec<_> = gone.chain(added).collect();
         let marks = fugue_hostlink::LineMarks::Ready { turn_id: "turn".into(), changes: changes.into(), added: 0, removed: 0 };
         self.answer_with(read, marks)
+    }
+
+    /// The same, with marks that hold one added line at each of `lines`, counted from 1.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn answer_added(&self, read: FileRead, lines: &[u32]) -> Option<CodeUpdate> {
+        self.answer_changed(read, &[], lines)
     }
 
     #[cfg(any(test, feature = "test-support"))]

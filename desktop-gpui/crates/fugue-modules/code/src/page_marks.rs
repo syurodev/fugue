@@ -129,6 +129,12 @@ fn boundary(place: &PagePlace, press: Press, cx: &App) -> AnyElement {
     div().relative().w_full().min_h(screen_px(0.0)).children(block).child(line).into_any_element()
 }
 
+/// What Copy takes of a place, and whether any of it was cut.
+fn joined(blocks: &[(Shown, SharedString)]) -> (SharedString, bool) {
+    let texts: Vec<&str> = blocks.iter().map(|(_, text)| text.as_ref()).collect();
+    (texts.join("\n").into(), blocks.iter().any(|(shown, _)| shown.block.cut))
+}
+
 /// The removed lines in the page: a red bar, the text as it was written, and Copy.
 fn removed(blocks: &[(Shown, SharedString)], cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
@@ -140,9 +146,7 @@ fn removed(blocks: &[(Shown, SharedString)], cx: &App) -> AnyElement {
     }
     let first = blocks.first().map(|(shown, _)| (shown.old_start_line, shown.alpha));
     let (start, alpha) = first.unwrap_or_default();
-    let texts: Vec<&str> = blocks.iter().map(|(_, text)| text.as_ref()).collect();
-    let all = SharedString::from(texts.join("\n"));
-    let cut = blocks.iter().any(|(shown, _)| shown.block.cut);
+    let (all, cut) = joined(blocks);
     let text = h_scroll(SharedString::from(format!("page-old-scroll:{start}")), div().flex().flex_col().pb(px(BAR_ROOM)).children(rows));
     let id = SharedString::from(format!("page-old-copy:{start}"));
     let label = if cut { "Copy the removed lines (only part of them was sent)" } else { "Copy the removed lines" };
@@ -183,6 +187,16 @@ mod tests {
         let spans = [(0, 4), (4, 8), (12, 2)];
         assert_eq!([0, 1, 4, 5, 12, 13, 14].map(|row| under(&spans, row)), [None, Some(0), Some(0), Some(1), Some(1), Some(2), Some(2)]);
         assert_eq!(under(&[], 3), None);
+    }
+
+    #[test]
+    fn copy_takes_every_block_of_a_place_and_says_when_any_was_cut() {
+        let block = |text: &'static str, cut| {
+            let block = crate::unfold::OldBlock::new(std::iter::once(text), cut);
+            (Shown { old_start_line: 1, rows: block.rows(), block, alpha: 1.0 }, SharedString::from(text))
+        };
+        assert_eq!(joined(&[block("a", false), block("b", true)]), ("a\nb".into(), true));
+        assert_eq!(joined(&[block("a", false), block("b", false)]), ("a\nb".into(), false));
     }
 
     #[test]

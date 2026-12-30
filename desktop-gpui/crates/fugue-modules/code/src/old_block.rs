@@ -21,7 +21,9 @@ const AFTER: f32 = 40.0;
 
 /// One old line, never wrapped.
 pub(crate) fn old_row(line: SharedString) -> Div {
-    div().flex_none().flex().items_center().pr(px(AFTER)).whitespace_nowrap().child(line)
+    let row = div().flex_none().flex().items_center().pr(px(AFTER)).whitespace_nowrap();
+    let name = line.clone();
+    row.debug_selector(move || format!("old-row:{name}")).child(line)
 }
 
 /// `shown` as it stands this frame, laid out as `at` says; only the rows in view are built.

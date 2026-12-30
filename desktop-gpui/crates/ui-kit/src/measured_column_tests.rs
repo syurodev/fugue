@@ -212,3 +212,20 @@ fn another_text_at_the_top_stands_at_the_old_height_though_one_like_it_was_short
     state.set_items((0..PIECES).map(|n| Item { key: if n == 20 { "1".into() } else { n.to_string().into() }, lines: 1 }).collect());
     assert_eq!(state.read().height(20), crate::screen_px(400.0));
 }
+
+#[gpui::test]
+fn a_column_taken_elsewhere_has_not_stayed_where_it_went(cx: &mut TestAppContext) {
+    let (host, state, cx) = open(cx);
+    settle(cx, &state);
+    state.go_to(20, 0.5);
+    let jump = state.jumps();
+    assert!(state.stayed(jump), "on its way");
+    host.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert!(state.stayed(jump), "there");
+    // Not a wheel, which forgets the place: the keys to an end, or the scrollbar.
+    state.to_start();
+    host.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert!(!state.stayed(jump));
+}
