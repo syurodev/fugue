@@ -1,79 +1,123 @@
-//! A document shown for reading: its pieces in a list, so that only those in view are laid out, and so that the place
-//! is held by piece and not by pixels. The Kit forgets what is not drawn, and reads a long text behind the screen; a
-//! scroll kept in pixels would be cut short by the empty first frame and lost.
+//! A document shown for reading: its pieces in one column, of which only those near the screen are drawn
+//! (`ui_kit::measured_column`). A document over `READING_MAX` is read in its source instead.
+//!
+//! The pieces come from the parser, off the UI thread (`fugue_docview::pieces`).
 
-use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use fugue_docview::{chunk_of, chunks, Chunk, CodeCopy, Follow};
+use fugue_docview::{head, piece_of, pieces, CodeCopy, Follow, Piece};
 use gpui::prelude::*;
-use gpui::{canvas, div, list, Context, FocusHandle, KeyDownEvent, ListAlignment, ListOffset, ListState, Pixels, SharedString};
-use ui_kit::{flash, px, scrollbar_for, Tokens, TEXT_BODY};
+use gpui::{div, Context, FocusHandle, KeyDownEvent, SharedString, Task};
+use gpui_component::input::SelectAll;
+use ui_kit::{flash, measured_column, px, scrollbar_for, ColumnItem, ColumnState, Tokens, MEASURE_BUDGET, TEXT_BODY};
 
-use crate::slot::{CodeSlot, TabKey};
+use fugue_store::{FileBody, FileRead};
 
-/// How far past the view pieces are laid out, so that a short scroll meets drawn ones.
-const OVERDRAW: f32 = 300.0;
+use crate::slot::{CodeAction, CodeSlot, TabKey};
+use crate::words;
+
+/// The largest document drawn for reading: the limit measured for opening and scrolling it.
+pub(crate) const READING_MAX: usize = 256 * 1024;
 /// How far an arrow key moves.
 const LINE: f32 = 40.0;
-/// A piece this long, or with a diagram, is drawn a frame after it is laid out: it holds the height it had.
-const LATE: usize = 4 * 1024;
+/// A named line this many lines into its piece is scrolled to inside it.
+const NEAR: u32 = 8;
+/// The Kit reads a text longer than this behind the screen.
+const SLOW: usize = 4 * 1024;
 
 /// The reading view of one file: kept while its tab is, so that it is found as it was left.
 pub(crate) struct Reading {
-    pub(crate) list: ListState,
-    pub(crate) chunks: Rc<Vec<Chunk>>,
+    pub(crate) column: ColumnState,
+    pub(crate) pieces: Rc<Vec<Piece>>,
     content: Arc<str>,
-    heights: Rc<Vec<Cell<Pixels>>>,
-    width: Pixels,
+    /// A line to go to once the pieces are there, 0-based, and the number of the jump that named it.
+    wanted: Option<(u32, Option<u64>)>,
     /// The piece a jump went to, and the number of the jump: it is tinted for a moment.
     pub(crate) lit: Option<(usize, u64)>,
-}
-
-fn blank(count: usize) -> Rc<Vec<Cell<Pixels>>> {
-    Rc::new((0..count).map(|_| Cell::new(Pixels::ZERO)).collect())
+    /// The line last told of, so that a scroll is told once per line.
+    told: u32,
+    _parsing: Option<Task<()>>,
 }
 
 impl Reading {
-    pub(crate) fn new(content: &Arc<str>) -> Self {
-        let chunks = Rc::new(chunks(content));
-        let list = ListState::new(chunks.len(), ListAlignment::Top, px(OVERDRAW));
-        let heights = blank(chunks.len());
-        Self { list, chunks, content: content.clone(), heights, width: Pixels::ZERO, lit: None }
+    /// A page of `content` with `line` (0-based) at its top.
+    pub(crate) fn new(content: &Arc<str>, line: u32, cx: &mut Context<CodeSlot>) -> Self {
+        let wanted = (line > 0).then_some((line, None));
+        let parsing = Some(parse(content.clone(), cx));
+        let column = ColumnState::new(MEASURE_BUDGET);
+        Self { column, pieces: Rc::default(), content: content.clone(), wanted, lit: None, told: line, _parsing: parsing }
     }
 
-    /// Takes the text of another read of the same file; the person stays at their piece.
-    pub(crate) fn take(&mut self, content: &Arc<str>) {
-        if Arc::ptr_eq(&self.content, content) || self.content == *content {
-            self.content = content.clone();
+    /// Takes the text of another read of the same file; the person stays at their line.
+    pub(crate) fn take(&mut self, content: &Arc<str>, cx: &mut Context<CodeSlot>) {
+        let same = Arc::ptr_eq(&self.content, content) || self.content == *content;
+        self.content = content.clone();
+        if same {
             return;
         }
-        let top = self.list.logical_scroll_top();
-        self.chunks = Rc::new(chunks(content));
-        self.content = content.clone();
-        self.heights = blank(self.chunks.len());
+        self.wanted = self.wanted.or_else(|| Some((self.line()?, None)));
+        self._parsing = Some(parse(content.clone(), cx));
+    }
+
+    /// A view that leaves the screen tints nothing when it is back; its column keeps the place.
+    pub(crate) fn hold(&mut self) {
         self.lit = None;
-        self.list.reset(self.chunks.len());
-        self.list.scroll_to(top);
     }
 
-    /// Takes the view to the piece that holds `line`, 1-based.
+    /// Takes the view to `line`, 1-based.
     pub(crate) fn go_to(&mut self, line: u32, jump: u64) {
-        let at = chunk_of(&self.chunks, line.saturating_sub(1));
-        self.list.scroll_to(ListOffset { item_ix: at, offset_in_item: Pixels::ZERO });
-        self.lit = Some((at, jump));
+        self.wanted = Some((line.saturating_sub(1), Some(jump)));
+        self.arrive();
     }
 
-    fn key(&self, key: &str) -> bool {
-        let page = self.list.viewport_bounds().size.height * 0.9;
+    /// Sends the column to the wanted line, once there are pieces.
+    fn arrive(&mut self) {
+        let Some((line, jump)) = self.wanted.filter(|_| !self.pieces.is_empty()) else { return };
+        self.wanted = None;
+        let at = piece_of(&self.pieces, line);
+        let Some(piece) = self.pieces.get(at) else { return };
+        let into = line.saturating_sub(piece.line);
+        // A line a jump named is left a little below the top.
+        let into = match jump {
+            Some(_) if into <= NEAR => 0,
+            Some(_) => into - NEAR / 2,
+            None => into,
+        };
+        self.column.go_to(at, into as f32 / piece.lines as f32);
+        self.lit = jump.map(|jump| (at, jump));
+    }
+
+    fn set_pieces(&mut self, cut: Vec<Piece>) {
+        let item = |piece: &Piece| ColumnItem {
+            key: piece.text.clone(),
+            lines: piece.lines,
+            slow: piece.text.len() > SLOW || piece.text.contains("```mermaid"),
+        };
+        self.column.set_items(cut.iter().map(item).collect());
+        self.pieces = Rc::new(cut);
+        self.arrive();
+    }
+
+    /// The line at the top of the view, 0-based; `None` while the view has somewhere to go.
+    pub(crate) fn line(&self) -> Option<u32> {
+        if self.wanted.is_some() {
+            return None;
+        }
+        let (at, part) = self.column.place()?;
+        let piece = self.pieces.get(at)?;
+        Some(piece.line + (part * piece.lines as f32) as u32)
+    }
+
+    fn key(&mut self, key: &str) -> bool {
+        let page = self.column.view_height() * 0.9;
         match key {
-            "up" => self.list.scroll_by(-px(LINE)),
-            "down" => self.list.scroll_by(px(LINE)),
-            "pageup" => self.list.scroll_by(-page),
-            "pagedown" | "space" => self.list.scroll_by(page),
-            "home" => self.list.scroll_to(ListOffset::default()),
-            "end" => self.list.scroll_to(ListOffset { item_ix: self.chunks.len(), offset_in_item: Pixels::ZERO }),
+            "up" => self.column.scroll_by(-px(LINE)),
+            "down" => self.column.scroll_by(px(LINE)),
+            "pageup" => self.column.scroll_by(-page),
+            "pagedown" | "space" => self.column.scroll_by(page),
+            "home" => self.column.to_start(),
+            "end" => self.column.to_end(),
             _ => return false,
         }
         true
@@ -88,33 +132,14 @@ impl Reading {
         focus: &FocusHandle,
         cx: &mut Context<CodeSlot>,
     ) -> gpui::AnyElement {
-        // Another width wraps the text otherwise: no held height is true any more.
-        let width = self.list.viewport_bounds().size.width;
-        if width != self.width {
-            self.width = width;
-            self.heights.iter().for_each(|height| height.set(Pixels::ZERO));
-        }
-        let (chunks, heights, lit) = (self.chunks.clone(), self.heights.clone(), self.lit);
         let id = SharedString::from(format!("code-doc:{}:{}:{}", key.0, key.1, key.2));
-        let doc = id.clone();
-        let pieces = list(self.list.clone(), move |at, _, cx| {
-            let Some(chunk) = chunks.get(at) else { return div().into_any_element() };
-            let text = chunk.text.clone();
-            let late = text.len() > LATE || text.contains("```mermaid");
-            let body = fugue_docview::markdown(SharedString::from(format!("{doc}:{at}")), text, None, copy(at)).following(follow.clone());
-            let held = heights.get(at).map(Cell::get).unwrap_or_default();
-            let cell = heights.clone();
-            let measure = canvas(
-                move |bounds, _, _| {
-                    if let Some(cell) = cell.get(at) {
-                        cell.set(bounds.size.height);
-                    }
-                },
-                |_, _, _, _| {},
-            );
-            let mark = lit.filter(|(piece, _)| *piece == at).map(|(_, jump)| {
+        let (pieces, lit, name) = (self.pieces.clone(), self.lit, id.clone());
+        let draw = Rc::new(move |at: usize, _: &mut gpui::Window, cx: &mut gpui::App| {
+            let Some(piece) = pieces.get(at) else { return gpui::Empty.into_any_element() };
+            let body = fugue_docview::markdown(SharedString::from(format!("{name}:{at}")), piece.text.clone(), None, copy(at));
+            let mark = lit.filter(|(held, _)| *held == at).map(|(_, jump)| {
                 let fill = Tokens::of(cx).tone_info.bg;
-                flash(SharedString::from(format!("{doc}:lit:{jump}")), div().size_full().bg(fill), cx)
+                flash(SharedString::from(format!("{name}:lit:{jump}")), div().size_full().bg(fill), cx)
             });
             div()
                 .w_full()
@@ -122,20 +147,31 @@ impl Reading {
                 .pt(px(if at == 0 { 16.0 } else { 14.0 }))
                 .pb(px(14.0))
                 .relative()
-                .when(late, |el| el.min_h(held))
                 .text_size(px(TEXT_BODY))
                 .children(mark.map(|mark| div().absolute().inset_0().child(mark)))
-                .child(body)
-                .child(measure.absolute().inset_0())
+                .child(body.following(follow.clone()))
                 .into_any_element()
-        })
-        .size_full();
-        let state = self.list.clone();
-        let focus = focus.clone();
+        });
+        let slot = cx.entity();
+        let of = key.clone();
+        let settled = Rc::new(move |cx: &mut gpui::App| {
+            slot.update(cx, |slot, cx| {
+                let Some(page) = slot.readings.get_mut(&of) else { return };
+                if let Some(line) = page.line().filter(|line| *line != page.told) {
+                    page.told = line;
+                    cx.emit(CodeAction::Scrolled);
+                }
+            })
+        });
         let page = div()
             .id(id)
             .size_full()
-            .track_focus(&focus)
+            .track_focus(focus)
+            // A page of many views selects one of them only; all of a document is selected in its source.
+            .capture_action(cx.listener(|this, _: &SelectAll, _, cx| {
+                cx.stop_propagation();
+                this.select_all_in_source(cx);
+            }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 let bare = !event.keystroke.modifiers.modified();
                 if bare && this.reading_of_view().is_some_and(|reading| reading.key(&event.keystroke.key)) {
@@ -143,7 +179,57 @@ impl Reading {
                     cx.notify();
                 }
             }))
-            .child(pieces);
-        scrollbar_for(page, &state).h_full().into_any_element()
+            .child(measured_column(self.column.clone(), draw, settled));
+        scrollbar_for(div().size_full().child(page), &self.column).h_full().into_any_element()
     }
+}
+
+impl CodeSlot {
+    /// True when the file in view is a document shown for reading.
+    pub(crate) fn reading(&self) -> bool {
+        let source = self.code.active().is_some_and(|(_, tab)| tab.source);
+        !source && !self.too_long() && self.reads.shown().is_some_and(|read| words::is_document(&read.language))
+    }
+
+    /// True for a file too long to be drawn for reading.
+    pub(crate) fn too_long(&self) -> bool {
+        matches!(self.reads.shown(), Some(FileRead { body: FileBody::Text { content, .. }, .. }) if content.len() > READING_MAX)
+    }
+
+    pub(crate) fn select_all_in_source(&mut self, cx: &mut Context<Self>) {
+        self.select_all = true;
+        cx.emit(CodeAction::Source(true));
+    }
+
+    pub(crate) fn reading_of_view(&mut self) -> Option<&mut Reading> {
+        let key = self.active_key()?;
+        self.readings.get_mut(&key)
+    }
+}
+
+/// Cuts `content` off the UI thread and hands the pieces to the page that asked: the first screens of a long one
+/// ahead of the rest.
+fn parse(content: Arc<str>, cx: &mut Context<CodeSlot>) -> Task<()> {
+    cx.spawn(async move |slot, cx| {
+        let hand = |cut: Vec<Piece>, whole: bool, cx: &mut gpui::AsyncApp| {
+            slot.update(cx, |slot, cx| {
+                if let Some(page) = slot.readings.values_mut().find(|page| Arc::ptr_eq(&page.content, &content)) {
+                    // A head never takes the place of a whole page, nor stands in for a line further down.
+                    let reaches = |line: u32| cut.last().is_some_and(|piece| line < piece.line + piece.lines);
+                    if whole || page.pieces.is_empty() && page.wanted.is_none_or(|(line, _)| reaches(line)) {
+                        page.set_pieces(cut);
+                        cx.notify();
+                    }
+                }
+            })
+            .ok();
+        };
+        let text = content.clone();
+        if let Some(first) = cx.background_spawn(async move { head(&text) }).await {
+            hand(first, false, cx);
+        }
+        let text = content.clone();
+        let cut = cx.background_spawn(async move { pieces(&text) }).await;
+        hand(cut, true, cx);
+    })
 }

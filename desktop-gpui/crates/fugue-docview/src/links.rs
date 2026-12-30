@@ -4,7 +4,6 @@
 //! set, and is checked again at the click; one that is not listed is drawn as plain text. No image is fetched: the
 //! client has no HTTP client and no `ReadLocalImage`, so every image source is refused here.
 
-use std::borrow::Cow;
 use std::sync::Arc;
 
 use gpui::{AnyView, App, ClickEvent, ImageSource, MouseButton, SharedString, SharedUri, Window};
@@ -15,7 +14,6 @@ use fugue_store::TranscriptRowSpec;
 
 use crate::code_copy::{self, CodeCopy};
 use crate::file_refs::{self, OpenFile};
-use crate::nesting;
 
 const EXTERNAL_SCHEMES: [&str; 3] = ["http", "https", "mailto"];
 
@@ -110,11 +108,6 @@ pub fn markdown(
     let listed = files.is_some();
     // The file a link stands for, when files can be shown at all.
     let file = move |spec: &Option<Arc<TranscriptRowSpec>>, url: &str| spec.as_deref().and_then(|s| file_refs::target(s, url));
-    // Nothing nested deeper than the view can draw reaches it: see `nesting`.
-    let source = match nesting::tame(&source) {
-        Cow::Borrowed(_) => source,
-        Cow::Owned(tamed) => tamed.into(),
-    };
     TextView::markdown(id, source)
         .style(code_copy::block_style())
         .code_block_actions(move |block, _, cx| {

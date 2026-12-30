@@ -109,6 +109,14 @@ Add a row in the same PR that adds a package; this needs the `gate-change-approv
 | --- | --- | --- | --- |
 | `github.com/golangci/golangci-lint/v2` | GPL-3.0 (run as a program, never linked) | `GOLANGCI_LINT_VERSION` in `Taskfile.yml` | Its module graph is large and moves with the Go release; it runs as a program through `go run <module>@<version>`. Running a GPL tool does not make this repository GPL. ADR 0001 names this pin; the license is outside the allowed list, so it needs the user's explicit approval in review of this file. |
 
+## Desktop GPUI (`desktop-gpui/Cargo.toml`)
+
+Only the crates added for a ticket that names them here; the rest of that workspace is not listed yet. Changing this table requires the `gate-change-approved` label.
+
+| Crate | Version | License | Reason | Approver | Enters |
+| --- | --- | --- | --- | --- | --- |
+| `markdown` | `=1.0.0` | MIT | The parser the Kit's Markdown view builds: `crates/fugue-docview` asks it how deep a text nests and where its top-level blocks are; already locked by `gpui-component` | pending (`gate-change-approved`) | FUG-496 |
+
 ## Core Rust (`core/Cargo.toml`, enters FUG-567)
 
 Rows for every direct crate declared in `core/Cargo.toml`. Every version is pinned with `=` and locked by `core/Cargo.lock`. Changing this table requires the `gate-change-approved` label.

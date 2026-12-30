@@ -114,6 +114,10 @@ impl CodeText {
         glide.start(window, cx);
     }
 
+    pub fn select_all(&self, window: &mut Window, cx: &mut App) {
+        self.state.update(cx, |state, cx| state.select_all(window, cx));
+    }
+
     /// What takes the keys when the code is to have them.
     pub fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.state.read(cx).focus_handle(cx)

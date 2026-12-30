@@ -26,16 +26,6 @@ fn opener(line: &str) -> Option<(char, usize)> {
     (len >= 3 && !(mark == '`' && line[len..].contains('`'))).then_some((mark, len))
 }
 
-/// The fence `line` opens, for a reader that goes line by line.
-pub(crate) fn opens(line: &str) -> Option<(char, usize)> {
-    opener(line)
-}
-
-/// Whether `line` closes `fence`.
-pub(crate) fn shuts(line: &str, fence: (char, usize)) -> bool {
-    closes(line, fence)
-}
-
 /// True for a list item line: up to three spaces, then a bullet or a number with `.` or `)`, then a space or the end.
 fn list_item(line: &str) -> bool {
     let Some(rest) = unindent(line) else { return false };

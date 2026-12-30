@@ -74,6 +74,8 @@ pub struct CodeSlot {
     /// The menu of a tab.
     pub(crate) menu: Entity<ContextMenu>,
     pub(crate) focus: FocusHandle,
+    /// Ctrl/Cmd+A was pressed on a page: its source takes everything once it is drawn.
+    pub(crate) select_all: bool,
     /// The code block just copied.
     pub(crate) copied: Arc<Mutex<Option<String>>>,
     copied_end: Option<Task<()>>,
@@ -121,6 +123,7 @@ impl CodeSlot {
             notice_h: Default::default(),
             menu: cx.new(ContextMenu::new),
             focus: cx.focus_handle(),
+            select_all: false,
             copied: Arc::default(),
             copied_end: None,
             pending: None,
@@ -150,6 +153,10 @@ impl CodeSlot {
         let now = self.active_key();
         if was != now {
             self.notice = None;
+            // The page that leaves the screen keeps its place, and tints nothing when it is back.
+            if let Some(page) = was.as_ref().and_then(|key| self.readings.get_mut(key)) {
+                page.hold();
+            }
         }
         if code.jumps() != self.jumps {
             self.jumps = code.jumps();
@@ -165,6 +172,10 @@ impl CodeSlot {
         self.store.read(cx).send_code(commands);
         if !open || locked {
             self.editor = None;
+        }
+        // Nothing of a file is held behind the vault gate; its tab keeps the line.
+        if locked {
+            self.readings.clear();
         }
         let held = |key: &TabKey| code.every_tab().any(|(ws, tab)| ws == key.0 && tab.root == key.1 && tab.path == key.2);
         self.readings.retain(|key, _| held(key));
@@ -290,22 +301,18 @@ impl CodeSlot {
     /// The file in the editor and the line at its top, for its tab to keep. `None` while the grid has named lines the
     /// view has not gone to (`jumps` is the grid's count): the old line would take their place.
     pub fn position(&self, jumps: u64, cx: &App) -> Option<(TabKey, u32)> {
-        let shown = self.editor.as_ref()?;
-        if jumps != self.jumps || self.pending.as_ref() == Some(&shown.key) {
+        let key = match &self.editor {
+            Some(shown) => shown.key.clone(),
+            None => self.active_key()?,
+        };
+        if jumps != self.jumps || self.pending.as_ref() == Some(&key) {
             return None;
         }
-        Some((shown.key.clone(), shown.text.first_line(cx)?))
-    }
-
-    /// True when the file in view is a document shown for reading.
-    pub(crate) fn reading(&self) -> bool {
-        let source = self.code.active().is_some_and(|(_, tab)| tab.source);
-        !source && self.reads.shown().is_some_and(|read| words::is_document(&read.language))
-    }
-
-    pub(crate) fn reading_of_view(&mut self) -> Option<&mut Reading> {
-        let key = self.active_key()?;
-        self.readings.get_mut(&key)
+        let line = match &self.editor {
+            Some(shown) => shown.text.first_line(cx),
+            None => self.readings.get(&key).filter(|_| self.reading()).and_then(Reading::line),
+        };
+        Some((key, line?))
     }
 
     /// Fills the editor or the reading view of the file in view, and goes to the lines just named for it.
@@ -330,8 +337,8 @@ impl CodeSlot {
         }
         if reading {
             self.editor = None;
-            let page = self.readings.entry(key).or_insert_with(|| Reading::new(content));
-            page.take(content);
+            let page = self.readings.entry(key).or_insert_with(|| Reading::new(content, tab.scroll, cx));
+            page.take(content, cx);
             if let Some((line, _)) = lines {
                 page.go_to(line, self.jumps);
             }
@@ -347,6 +354,10 @@ impl CodeSlot {
             }
             _ => {
                 let text = CodeText::new(language, content, tab.scroll, window, cx);
+                // Keys go on working after a tab is changed by them.
+                if self.focus.is_focused(window) {
+                    window.focus(&text.focus_handle(cx), cx);
+                }
                 let _moved = text.on_change(cx, Self::moved);
                 self.editor = Some(Shown { key, stamp: stamp.clone(), text, line: tab.scroll, _moved });
             }
@@ -354,6 +365,11 @@ impl CodeSlot {
         if let (Some(lines), Some(shown)) = (lines, &mut self.editor) {
             shown.line = tab.scroll;
             shown.text.go_to(tab.scroll, lines, window, cx);
+        }
+        if let Some(shown) = self.editor.as_ref().filter(|_| self.select_all) {
+            self.select_all = false;
+            window.focus(&shown.text.focus_handle(cx), cx);
+            shown.text.select_all(window, cx);
         }
     }
 

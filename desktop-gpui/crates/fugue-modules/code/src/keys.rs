@@ -2,6 +2,7 @@
 //! window's own Cmd+W is untouched everywhere else.
 
 use gpui::{actions, App, KeyBinding};
+use gpui_component::input::SelectAll;
 
 actions!(code_slot, [CloseTab, NextTab, PreviousTab]);
 
@@ -14,6 +15,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(if cfg!(target_os = "macos") { "cmd-w" } else { "ctrl-w" }, CloseTab, at),
         KeyBinding::new("ctrl-tab", NextTab, at),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, at),
+        // Heard by a page that has the focus itself; its text and the editor bind their own, deeper.
+        KeyBinding::new(if cfg!(target_os = "macos") { "cmd-a" } else { "ctrl-a" }, SelectAll, at),
     ]);
     if cfg!(target_os = "macos") {
         cx.bind_keys([KeyBinding::new("cmd-shift-]", NextTab, at), KeyBinding::new("cmd-shift-[", PreviousTab, at)]);

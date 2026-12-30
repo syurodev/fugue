@@ -11,6 +11,7 @@
 //! The first part keeps the view id a whole-text view has, so a text that gains its first fence mid-stream keeps its parsed
 //! state and selection. The split is kept per item, so an unchanged text reuses the same part strings.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use gpui::prelude::*;
@@ -23,6 +24,7 @@ use crate::fences::{closed, content, split, Part};
 use crate::images::{self, ImageContext, ImageOrProse};
 use crate::links;
 use crate::md_alert;
+use crate::nesting;
 use fugue_store::TranscriptRowSpec;
 use ui_kit::h_scroll;
 use ui_kit::px;
@@ -111,8 +113,14 @@ impl Split {
         if self.source.as_ref() == Some(source) {
             return;
         }
-        let parts = views(source);
-        self.parts = (!matches!(parts.as_slice(), [View::Prose(_)])).then_some(parts);
+        // Nothing nested deeper than the view can draw reaches it: such a text is one block, shown as it is written.
+        self.parts = match nesting::tame(source) {
+            Cow::Owned(plain) => Some(vec![code(&plain)]),
+            Cow::Borrowed(source) => {
+                let parts = views(source);
+                (!matches!(parts.as_slice(), [View::Prose(_)])).then_some(parts)
+            }
+        };
         self.source = Some(source.clone());
     }
 }
