@@ -1,37 +1,115 @@
 use std::process::Command;
 
-use gpui::{div, prelude::*, Context, TestAppContext, Window};
+use gpui::{div, prelude::*, Context, Hsla, TestAppContext, Window};
+use gpui_component::highlighter::LanguageRegistry;
 use gpui_component::text::TextView;
 use gpui_component::ThemeMode;
 
 use super::*;
 use crate::px;
 
-/// Set for the child process of the crash test: which of `CRASHES` it hands to the grammar.
-const CHILD: &str = "FUGUE_TEST_CRASH_TEXT";
+/// Set for the child process of the drawing test.
+const CHILD: &str = "FUGUE_TEST_DRAW";
 
-/// Shell texts that stop the process inside tree-sitter-bash.
-fn crashes() -> [String; 2] {
-    ["cat <<E $(\n".repeat(200), (0..200).map(|n| format!("cat <<E{n} $(\n")).collect()]
+fn styles_of(grammar: &str, code: &str) -> Highlights {
+    PAINTER.with(|painter| painter.borrow_mut().parse_budget = None);
+    colours(grammar, code, &HighlightTheme::default_dark())
 }
 
+/// True if some run has a colour: a grammar that is missing, or a query that captures nothing, gives one plain run.
 fn coloured(grammar: &str, code: &str) -> bool {
-    !colours(grammar, code, &HighlightTheme::default_dark()).is_empty()
+    styles_of(grammar, code).iter().any(|(_, style)| style.color.is_some())
+}
+
+/// The colour of the first byte of `token` in `code`.
+fn colour_of(grammar: &str, code: &str, token: &str) -> Option<Hsla> {
+    let at = code.find(token).unwrap_or(code.len());
+    styles_of(grammar, code).iter().find(|(range, _)| range.contains(&at)).and_then(|(_, style)| style.color)
 }
 
 #[test]
 fn every_grammar_colours_its_own_code() {
+    register_grammars();
     let samples = [
         ("bash", "echo \"a\" # b"),
+        ("css", "a { color: \"b\"; } /* c */"),
         ("go", "var a = \"b\" // c"),
+        ("html", "<a href=\"b\">c</a>"),
+        ("java", "class A { String b = \"c\"; }"),
+        ("javascript", "const a = <b c=\"d\"/>;"),
         ("json", "{\"a\": 1}"),
+        ("lua", "local a = \"b\" -- c"),
+        ("markdown", "- a `b` [c](d)"),
         ("python", "a = \"b\"  # c"),
         ("rust", "let a = \"b\"; // c"),
+        ("sql", "SELECT a FROM b WHERE c = 'd';"),
+        ("toml", "a = \"b\" # c"),
+        ("tsx", "const a: string = <b/>;"),
         ("typescript", "const a: string = \"b\";"),
+        ("yaml", "a: \"b\" # c"),
     ];
     for (grammar, code) in samples {
         assert!(coloured(grammar, code), "{grammar}");
     }
+}
+
+/// A number, a string, a keyword and a comment each get the colour the others of their kind have.
+#[test]
+fn numbers_strings_keywords_and_comments_are_told_apart() {
+    register_grammars();
+    let rust = "let a = 42; let b = \"s\"; // c";
+    let [keyword, number, string, comment] = ["let", "42", "\"s", "// c"].map(|token| colour_of("rust", rust, token));
+    assert!(number.is_some() && number != string && keyword.is_some() && comment.is_some());
+    let sql = "SELECT CASE WHEN a = 42 THEN 'x' ELSE 1.5 END FROM t; -- c";
+    for token in ["SELECT", "CASE", "WHEN", "THEN", "ELSE", "END"] {
+        assert_eq!(colour_of("sql", sql, token), keyword, "{token}");
+    }
+    let cases = [
+        ("sql", sql, "42", number),
+        ("sql", sql, "1.5", number),
+        ("sql", sql, "'x'", string),
+        ("sql", sql, "-- c", comment),
+        ("java", "class A { int b = 42; String s = \"s\"; } // c", "42", number),
+        ("java", "class A { int b = 42; String s = \"s\"; } // c", "\"s", string),
+        ("lua", "local a = 42 -- c\nlocal b = \"s\"", "42", number),
+        ("lua", "local a = 42 -- c\nlocal b = \"s\"", "\"s", string),
+        ("toml", "a = 42 # c\nb = \"s\"", "42", number),
+        ("toml", "a = 42 # c\nb = \"s\"", "\"s", string),
+        ("css", "a { margin: 42px; content: \"s\"; } /* c */", "42", number),
+        ("css", "a { margin: 42px; content: \"s\"; } /* c */", "\"s", string),
+        ("yaml", "a: 42 # c\nb: \"s\"", "42", number),
+        ("yaml", "a: 42 # c\nb: \"s\"", "\"s", string),
+    ];
+    for (grammar, code, token, expected) in cases {
+        assert_eq!(colour_of(grammar, code, token), expected, "{grammar} {token}");
+    }
+    let java = "class A { void f() { int b = MAX_VALUE + other; } }";
+    assert_ne!(colour_of("java", java, "MAX_VALUE"), colour_of("java", java, "other"));
+}
+
+#[test]
+fn a_small_rust_text_colours_the_calls_inside_its_macros() {
+    register_grammars();
+    let call = colour_of("rust", "fn f() { a.len(); }", "len");
+    let small = "fn f() { println!(\"{}\", a.len()); }";
+    let large = format!("{small}\n{}", "// a\n".repeat(2000));
+    assert!(call.is_some());
+    assert_eq!(colour_of("rust", small, "len"), call);
+    assert_ne!(colour_of("rust", &large, "len"), call);
+}
+
+/// The Kit colours what a grammar hands on with no look at its shape, so only Markdown's inline text and the macros of a
+/// small Rust text are handed on.
+#[test]
+fn no_grammar_hands_a_fence_or_a_script_to_another() {
+    register_grammars();
+    let registry = LanguageRegistry::singleton();
+    for name in ["html", "javascript", "rust", "tsx", "typescript"] {
+        assert!(registry.language(name).is_some_and(|config| config.injections.is_empty()), "{name}");
+    }
+    let fence = "```rust\nlet a = 1;\n```\n";
+    assert_eq!(colour_of("markdown", fence, "let"), colour_of("markdown", fence, "a ="));
+    assert!(coloured("markdown", "a **b** `c` [d](e)"));
 }
 
 /// A parser is used again for the next block: what it held before must not show in the colours.
@@ -101,70 +179,66 @@ fn a_tree_too_wide_or_too_deep_stays_plain() {
     assert!(coloured("python", &"a = 1\n".repeat(1000)));
 }
 
+/// Texts that stop the process inside tree-sitter-bash 0.23.3 and tree-sitter-yaml 0.7.2. The releases in the client
+/// read them to the end: with an older one this test binary dies here.
 #[test]
-#[ignore = "the child process of the test below: it is meant to die"]
-fn crash_in_child() {
-    let Some(which) = std::env::var(CHILD).ok().and_then(|which| which.parse::<usize>().ok()) else { return };
-    let text = &crashes()[which];
-    SyntaxHighlighter::new("bash").update(None, &Rope::from_str(text), None);
-}
-
-/// Each text stops a process that hands it to the grammar, and none reaches the grammar here.
-#[test]
-fn a_text_that_crashes_the_grammar_stays_plain() {
-    let Ok(this) = std::env::current_exe() else { panic!("no test binary") };
-    for (which, text) in crashes().iter().enumerate() {
-        let child =
-            Command::new(&this).args(["--exact", "code_colors::tests::crash_in_child", "--ignored"]).env(CHILD, which.to_string()).output();
-        let Ok(child) = child else { panic!("the child did not start") };
-        assert!(!child.status.success(), "text {which} did not crash the grammar");
-        assert!(!coloured("bash", text));
+fn the_grammars_survive_texts_that_stopped_older_releases() {
+    register_grammars();
+    let deep: String = (0..700).map(|n| format!("{}k:\n", " ".repeat(n))).collect();
+    let texts = [
+        ("bash", "cat <<E $(\n".repeat(200)),
+        ("bash", (0..200).map(|n| format!("cat <<E{n} $(\n")).collect()),
+        ("yaml", "- ".repeat(1000)),
+        ("yaml", deep),
+    ];
+    for (grammar, text) in texts {
+        let mut parser = SyntaxHighlighter::new(grammar);
+        parser.update(None, &Rope::from_str(&text), None);
+        assert!(parser.tree().is_some(), "{grammar}");
     }
 }
 
 struct Shown(String);
 
 impl Render for Shown {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().w(px(600.0)).h(px(600.0)).child(TextView::markdown("block", self.0.clone()))
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The text colour of the theme, as the window's root sets it: under another one the view takes the surface
+        // for an inverted one and highlights nothing.
+        let text = cx.theme().foreground;
+        div().w(px(600.0)).h(px(600.0)).text_color(text).child(TextView::markdown("block", self.0.clone()))
     }
 }
 
+/// The highlighter here is in the place of the Kit's in both themes, and a draw ends its budget. It runs alone, in the
+/// child process of the test below: no other test has registered the grammars for it.
 #[gpui::test]
-#[ignore = "the child process of the test below: without the guard it dies"]
+#[ignore = "the child process of the test below"]
 fn draw_in_child(cx: &mut TestAppContext) {
     if std::env::var(CHILD).is_err() {
         return;
     }
     cx.update(gpui_component::init);
-    let (shown, cx) = cx.add_window_view(|_, _| Shown(String::new()));
+    PAINTER.with(|painter| painter.borrow_mut().parse_budget = None);
     for (round, mode) in [ThemeMode::Dark, ThemeMode::Light].into_iter().enumerate() {
-        cx.update(|_, cx| crate::theme::apply(mode, cx));
-        shown.update(cx, |shown, cx| {
-            shown.0 = format!("{round}\n\n```bash\n{}```\n", crashes()[0]);
-            cx.notify();
+        cx.update(|cx| crate::theme::apply(mode, cx));
+        PAINTER.with(|painter| painter.borrow_mut().spent = DRAW_BUDGET);
+        let (_, cx) = cx.add_window_view(|_, _| Shown(format!("```shell\necho {round}\n```\n")));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+        PAINTER.with(|painter| {
+            let painter = painter.borrow();
+            let coloured = |seen: &Seen| seen.styles.iter().flatten().any(|(_, style)| style.color.is_some());
+            assert!(painter.seen.iter().any(|seen| seen.grammar == "bash" && coloured(seen)), "{round}");
+            assert_eq!(painter.spent, Duration::ZERO);
         });
-        for _ in 0..3 {
-            cx.run_until_parked();
-            cx.update(|window, cx| window.draw(cx).clear(cx));
-        }
     }
-    PAINTER.with(|painter| painter.borrow_mut().spent = DRAW_BUDGET * 3);
-    shown.update(cx, |shown, cx| {
-        shown.0 = "```rust\nlet a = 1;\n```\n".to_owned();
-        cx.notify();
-    });
-    cx.run_until_parked();
-    cx.update(|window, cx| window.draw(cx).clear(cx));
-    cx.run_until_parked();
-    assert_eq!(PAINTER.with(|painter| painter.borrow().spent), Duration::ZERO);
 }
 
-/// The guard is in the place of the Kit's highlighter in both themes: a message holding a crash text is drawn.
 #[test]
-fn a_drawn_block_that_would_crash_leaves_the_client_alive() {
+fn a_drawn_block_is_coloured_here_with_the_grammars_registered_by_the_theme() {
     let Ok(this) = std::env::current_exe() else { panic!("no test binary") };
-    let child = Command::new(this).args(["--exact", "code_colors::tests::draw_in_child", "--ignored"]).env(CHILD, "draw").output();
+    let child = Command::new(this).args(["--exact", "code_colors::tests::draw_in_child", "--ignored"]).env(CHILD, "1").output();
     let Ok(child) = child else { panic!("the child did not start") };
     assert!(child.status.success(), "{}", String::from_utf8_lossy(&child.stderr));
     assert!(String::from_utf8_lossy(&child.stdout).contains("1 passed"));
