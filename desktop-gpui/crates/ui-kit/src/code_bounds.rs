@@ -3,12 +3,12 @@
 
 /// A text over this stays plain: a block is parsed on the UI thread.
 const MAX_BYTES: usize = 96 * 1024;
-/// The same for a grammar that hands parts of its text to other grammars, whose trees cannot be looked at.
+/// The same for Markdown, which hands its inline text to another grammar, whose tree cannot be looked at.
 const MAX_HOST_BYTES: usize = 16 * 1024;
 
 /// True if `text` may be handed to `grammar`, the Kit's name of one.
 pub fn parsable(grammar: &str, text: &str) -> bool {
-    let limit = if matches!(grammar, "markdown" | "html") { MAX_HOST_BYTES } else { MAX_BYTES };
+    let limit = if grammar == "markdown" { MAX_HOST_BYTES } else { MAX_BYTES };
     text.len() <= limit
 }
 
@@ -20,8 +20,6 @@ mod tests {
     fn a_text_over_its_limit_is_not_parsed() {
         assert!(parsable("rust", &"a".repeat(MAX_BYTES)));
         assert!(!parsable("rust", &"a".repeat(MAX_BYTES + 1)));
-        for host in ["markdown", "html"] {
-            assert!(!parsable(host, &"a".repeat(MAX_HOST_BYTES + 1)), "{host}");
-        }
+        assert!(!parsable("markdown", &"a".repeat(MAX_HOST_BYTES + 1)));
     }
 }

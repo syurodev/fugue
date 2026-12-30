@@ -13,7 +13,8 @@ use gpui_component::{ActiveTheme as _, Rope};
 
 use crate::code_bounds::parsable;
 use crate::draw_end::DrawEnd;
-use crate::languages::{grammar_of_tag, register_newer_grammars};
+use crate::grammars::register_grammars;
+use crate::languages::grammar_of_tag;
 
 /// A parse that takes longer is given up and the block stays plain.
 const PARSE_BUDGET: Duration = Duration::from_millis(100);
@@ -36,7 +37,7 @@ type Highlights = Vec<(Range<usize>, HighlightStyle)>;
 /// Puts this highlighter in the place of the Kit's. The Kit writes its own back at every change of its theme, so this
 /// goes after the last one. A view keeps the colours of a block while it is handed the same highlighter.
 pub(crate) fn install_code_colors(cx: &mut App) {
-    register_newer_grammars();
+    register_grammars();
     let theme = cx.theme().highlight_theme.clone();
     PAINTER.with(|painter| painter.borrow_mut().seen.clear());
     let draw = DrawEnd::watch(cx, || PAINTER.with(|painter| painter.borrow_mut().spent = Duration::ZERO));

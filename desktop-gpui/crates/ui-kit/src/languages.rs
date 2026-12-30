@@ -1,10 +1,6 @@
 //! Which grammar colours a piece of code (FUG-705): by the tag of a fenced block, or by the name of a file.
 //! One table for the transcript and the Code slot. What is not in it is drawn plain.
 
-use std::sync::Once;
-
-use gpui_component::highlighter::{GrammarConfig, LanguageRegistry};
-
 /// One grammar of the Kit: its name there, the tags that ask for it, the extensions and the whole file names.
 struct Grammar {
     name: &'static str,
@@ -26,7 +22,8 @@ const GRAMMARS: [Grammar; 17] = [
     grammar("bash", &["bash", "sh", "shell", "zsh"], &["sh", "bash", "zsh"], &[".bashrc", ".bash_profile", ".profile", ".zshrc"]),
     grammar("css", &["css"], &["css"], &[]),
     grammar("go", &["go", "golang"], &["go"], &[]),
-    grammar("html", &["html", "htm", "xhtml"], &["html", "htm", "xhtml"], &[]),
+    // XML is read as HTML: tags, attributes, values and comments come out right.
+    grammar("html", &["html", "htm", "xhtml", "xml", "svg", "xsd"], &["html", "htm", "xhtml", "xml", "svg", "xsd"], &[]),
     grammar("java", &["java"], &["java"], &[]),
     grammar("javascript", &["javascript", "js", "jsx", "mjs", "cjs", "node"], &["js", "jsx", "mjs", "cjs"], &[]),
     grammar("json", &["json", "jsonc"], &["json", "jsonc"], &[".babelrc", ".eslintrc"]),
@@ -34,29 +31,13 @@ const GRAMMARS: [Grammar; 17] = [
     grammar("markdown", &["markdown", "md", "mdx"], &["md", "markdown", "mdx"], &[]),
     grammar("python", &["python", "python3", "py", "pyi"], &["py", "pyi"], &[]),
     grammar("rust", &["rust", "rs"], &["rs"], &[]),
-    grammar("sql", &["sql", "mysql", "postgresql", "postgres", "plpgsql", "sqlite"], &["sql"], &[]),
+    grammar("sql", &["sql", "mysql", "mariadb", "postgresql", "postgres", "pgsql", "plpgsql", "plsql", "tsql", "sqlite"], &["sql"], &[]),
     grammar("toml", &["toml"], &["toml"], &["cargo.lock", "poetry.lock"]),
     grammar("tsx", &["tsx"], &["tsx"], &[]),
     grammar("typescript", &["typescript", "ts", "mts", "cts"], &["ts", "mts", "cts"], &[]),
     grammar("yaml", &["yaml", "yml"], &["yaml", "yml"], &[]),
     grammar("text", &["text", "plain", "plaintext", "txt"], &["txt"], &[]),
 ];
-
-/// Registers the grammars that are ours and not the Kit's, newer releases of the same libraries: the shell scanner of
-/// tree-sitter-bash 0.23.3 and the YAML scanner of tree-sitter-yaml 0.7.2 overflow their state and stop the process.
-pub(crate) fn register_newer_grammars() {
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        let registry = LanguageRegistry::singleton();
-        let newer = [
-            ("bash", tree_sitter_bash::LANGUAGE, tree_sitter_bash::HIGHLIGHT_QUERY),
-            ("yaml", tree_sitter_yaml::LANGUAGE, tree_sitter_yaml::HIGHLIGHTS_QUERY),
-        ];
-        for (name, language, highlights) in newer {
-            registry.register(name, &GrammarConfig::new(name, language.into(), Vec::new(), highlights, "", ""));
-        }
-    });
-}
 
 /// The grammar of a fenced block's tag, whatever its case and whatever follows a comma or a brace
 /// (`rust,ignore`, `ts{1-3}`). `None`: the block is plain.
@@ -76,7 +57,10 @@ pub fn grammar_of_file(path: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    use gpui_component::highlighter::LanguageRegistry;
+
     use super::*;
+    use crate::grammars::register_grammars;
 
     #[test]
     fn a_tag_names_its_grammar_and_an_unknown_one_is_plain() {
@@ -110,7 +94,7 @@ mod tests {
             all.dedup();
             assert_eq!(all.len(), count);
         }
-        register_newer_grammars();
+        register_grammars();
         for g in &GRAMMARS {
             let built = LanguageRegistry::singleton().language(g.name).map(|config| config.name);
             assert_eq!(built.as_deref(), Some(g.name), "{}", g.name);

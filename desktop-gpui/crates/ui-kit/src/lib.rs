@@ -22,6 +22,7 @@ mod dialogs;
 mod draw_end;
 mod fonts;
 mod glide;
+mod grammars;
 mod h_scroll;
 mod languages;
 mod lightbox;
