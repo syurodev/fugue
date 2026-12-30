@@ -188,3 +188,23 @@ fn the_slot_pressed_is_never_replaced_nor_one_at_work(cx: &mut TestAppContext) {
     expected[2] = SlotKind::Code;
     assert_eq!(kinds(&frame, cx), expected);
 }
+
+#[gpui::test]
+fn a_name_behind_a_pressed_link_waits_in_the_slot_for_its_file(cx: &mut TestAppContext) {
+    let (frame, cx) = demo(cx);
+    let open = |cx: &mut VisualTestContext, anchor: Option<&str>| {
+        let file = FileTarget { anchor: anchor.map(str::to_owned), ..FileTarget::new("docs/guide.md", 0, 0) };
+        frame.update(cx, |frame, cx| frame.open_file(HERE, &file, cx));
+        cx.run_until_parked();
+        frame.read_with(cx, |frame, cx| frame.code.read(cx).seeking().map(str::to_owned))
+    };
+    assert_eq!(open(cx, Some("the-cache")).as_deref(), Some("the-cache"));
+    // A tab left in its source is turned back for a name.
+    frame.update(cx, |frame, cx| {
+        frame.grid.code_mut().set_source(true);
+        frame.grid_changed(cx);
+    });
+    assert_eq!(open(cx, Some("the-cache")).as_deref(), Some("the-cache"));
+    frame.read_with(cx, |frame, _| assert!(!frame.grid.code().active().unwrap().1.source));
+    assert_eq!(open(cx, None), None, "the last press is the one that counts");
+}

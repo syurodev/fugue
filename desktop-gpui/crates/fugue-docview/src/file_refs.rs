@@ -14,7 +14,7 @@ use markdown::mdast::Node;
 
 use fugue_store::{TranscriptRowSpec, TranscriptTextAnnotations};
 
-use crate::{depth, images};
+use crate::{anchors, depth, images};
 
 static SCHEME: LazyLock<String> = LazyLock::new(|| format!("fugue-file-{:016x}:", RandomState::new().build_hasher().finish()));
 
@@ -24,13 +24,15 @@ pub struct FileTarget {
     pub path: String,
     pub line: Option<u32>,
     pub line_end: Option<u32>,
+    /// The `#name` behind a link to the file, to be gone to in it; none when a line is named.
+    pub anchor: Option<String>,
 }
 
 impl FileTarget {
     /// `line` and `line_end` as the host sends them, where 0 is none.
     pub fn new(path: &str, line: u64, line_end: u64) -> Self {
         let kept = |line: u64| u32::try_from(line).ok().filter(|line| *line > 0);
-        Self { path: path.to_owned(), line: kept(line), line_end: kept(line_end) }
+        Self { path: path.to_owned(), line: kept(line), line_end: kept(line_end), anchor: None }
     }
 
     /// The path with its lines, as a tooltip says it.
@@ -50,6 +52,9 @@ fn notes(spec: &TranscriptRowSpec) -> Option<&TranscriptTextAnnotations> {
     spec.annotations.as_ref()
 }
 
+/// The longest link destination whose `#name` is read.
+const NAMED: usize = 1024;
+
 /// The file behind a link's destination, if the host listed it as one.
 pub fn target(spec: &TranscriptRowSpec, url: &str) -> Option<FileTarget> {
     let notes = notes(spec)?;
@@ -57,7 +62,10 @@ pub fn target(spec: &TranscriptRowSpec, url: &str) -> Option<FileTarget> {
         Some(number) => notes.file_refs.get(number.parse::<usize>().ok()?).filter(|file| file.kind == "code"),
         None => notes.file_refs.iter().find(|file| file.kind == "link" && file.text == url),
     }?;
-    (!file.path.is_empty()).then(|| FileTarget::new(&file.path, file.line, file.line_end))
+    // The host's path has no `#part`. A code span names a file and lines only.
+    let named = file.kind == "link" && file.line == 0 && file.text.len() <= NAMED;
+    let anchor = named.then(|| anchors::fragment(&file.text)).flatten();
+    (!file.path.is_empty()).then(|| FileTarget { anchor, ..FileTarget::new(&file.path, file.line, file.line_end) })
 }
 
 /// The bytes of the whole code span around the content at `start..end`, backticks included.

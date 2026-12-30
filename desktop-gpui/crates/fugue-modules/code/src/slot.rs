@@ -245,6 +245,7 @@ impl CodeSlot {
         if let Some(reading) = self.readings.remove(&from) {
             self.readings.insert(to.clone(), reading);
         }
+        self.aim_renamed(&from, &to);
         if self.pending.as_ref() == Some(&from) {
             self.pending = Some(to);
         }

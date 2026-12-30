@@ -178,3 +178,36 @@ fn a_name_not_gone_to_yet_is_dropped_with_its_tab(cx: &mut TestAppContext) {
     assert!(bench.slot.read_with(bench.cx, |slot, _| slot.aim.is_none()));
     assert_eq!((bench.top_piece(), bench.slot.read_with(bench.cx, |slot, _| slot.notice.clone())), (0, None));
 }
+
+#[gpui::test]
+fn a_name_from_outside_the_slot_is_gone_to_once_its_file_is_read(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let go = |bench: &mut Bench, name: &str| {
+        bench.slot.update(bench.cx, |slot, cx| slot.go_to(Some(name.to_owned()), cx));
+        bench.frames();
+    };
+    bench.open("w1", "a.md", None);
+    go(&mut bench, "part-200");
+    bench.read(&document());
+    assert!(bench.line().abs_diff(800) <= 4, "{}", bench.line());
+    assert!(bench.slot.read_with(bench.cx, |slot, _| slot.notice.is_none()));
+    bench.open("w1", "b.md", None);
+    go(&mut bench, "no-such-part");
+    bench.read(&document());
+    assert_eq!(bench.top_piece(), 0);
+    assert_eq!(bench.slot.read_with(bench.cx, |slot, _| slot.notice.clone()), Some("This heading was not found.".into()));
+}
+
+#[gpui::test]
+fn a_name_waited_for_moves_with_a_file_the_host_spells_another_way(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.open("w1", "a.md", None);
+    bench.slot.update(bench.cx, |slot, cx| {
+        slot.go_to(Some("part".to_owned()), cx);
+        let from = slot.active_key().unwrap();
+        let to = (from.0.clone(), from.1.clone(), "A.md".to_owned());
+        slot.aim_renamed(&from, &to);
+        slot.seek(&to, cx);
+        assert_eq!(slot.seeking(), Some("part"), "still waited for under its new name");
+    });
+}

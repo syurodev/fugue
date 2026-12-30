@@ -26,7 +26,7 @@ impl AppFrame {
         };
         // The line of the tab being left is kept before another takes its place.
         self.sync_code(cx);
-        let FileTarget { path, line, line_end } = file.clone();
+        let FileTarget { path, line, line_end, anchor } = file.clone();
         // A session starts in its root and never moves: that is what its relative paths are relative to.
         let root = if path.starts_with(['/', '~']) { String::new() } else { root };
         let tab = CodeTab { root, path, line, line_end, session_id: Some(session.to_owned()), ..CodeTab::default() };
@@ -34,9 +34,15 @@ impl AppFrame {
         if !self.grid.code_mut().open(&workspace, tab) {
             return;
         }
+        // A heading is found in the document as it is read, not in its source.
+        if anchor.is_some() {
+            self.grid.code_mut().set_source(false);
+        }
         if self.show_code_beside(session, cx) {
             self.focus_request = true;
-            return self.grid_changed(cx);
+            self.grid_changed(cx);
+            // After the slot has the tab: the name is for the file it then has in view.
+            return self.code.update(cx, |code, cx| code.go_to(anchor, cx));
         }
         // No slot can show it: the tabs stay as they were.
         *self.grid.code_mut() = before;

@@ -79,3 +79,28 @@ fn a_bang_before_a_listed_span_draws_no_image() {
         assert!(crate::parts::of(&linked).is_none(), "{linked}");
     }
 }
+
+#[test]
+fn a_name_behind_a_link_goes_with_its_file_unless_a_line_does() {
+    let link = |text: &str, line| TranscriptFileRefAnnotation {
+        kind: "link".into(),
+        text: text.into(),
+        path: "docs/guide.md".into(),
+        line,
+        ..Default::default()
+    };
+    let long = format!("docs/guide.md#{}", "a".repeat(NAMED));
+    let files =
+        vec![link("docs/guide.md#The%20Cache", 0), link("docs/guide.md:12#the-cache", 12), link(&long, 0), link("docs/guide.md", 0)];
+    let spec = spec(files, &[]);
+    let anchor = |url: &str| target(&spec, url).unwrap().anchor;
+    assert_eq!(anchor("docs/guide.md#The%20Cache").as_deref(), Some("the cache"));
+    assert_eq!(anchor("docs/guide.md:12#the-cache"), None);
+    assert_eq!(anchor(&long), None);
+    assert_eq!(anchor("docs/guide.md"), None);
+    // A code span is read as a file and lines: a `#` in its text is none of a name.
+    let mut span = code("`a#b.md`", "a#b.md", 0);
+    span.path = "a#b.md".into();
+    let spec = self::spec(vec![span], &[]);
+    assert_eq!(target(&spec, &private(0)).unwrap().anchor, None);
+}

@@ -27,6 +27,30 @@ impl CodeSlot {
         cx.notify();
     }
 
+    /// Goes to the `#name` in the file in view once it is read, for a link pressed outside the slot. Without one, a name
+    /// still waited for is dropped: the last press is the one that counts.
+    pub fn go_to(&mut self, name: Option<String>, cx: &mut Context<Self>) {
+        self.notice = None;
+        self.aim = name.zip(self.active_key()).map(|(name, from)| Aim { name, from, path: None });
+        cx.notify();
+    }
+
+    /// The name not gone to yet.
+    pub fn seeking(&self) -> Option<&str> {
+        self.aim.as_ref().map(|aim| aim.name.as_str())
+    }
+
+    /// The host spells the file of `from` another way: a name waited for there is waited for under it.
+    pub(crate) fn aim_renamed(&mut self, from: &TabKey, to: &TabKey) {
+        let Some(aim) = &mut self.aim else { return };
+        if aim.from == *from {
+            aim.from.clone_from(to);
+        }
+        if aim.path.as_ref() == Some(&from.2) {
+            aim.path = Some(to.2.clone());
+        }
+    }
+
     /// Asks the host again before the file in view is handed to the system.
     pub(crate) fn open_file(&mut self, cx: &mut Context<Self>) {
         self.notice = None;
