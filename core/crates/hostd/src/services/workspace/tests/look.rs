@@ -1,5 +1,6 @@
 //! The task's steps over real directories: what is watched, what is read again and when.
 
+use std::os::unix::fs::PermissionsExt;
 use std::collections::HashSet;
 use std::fs;
 use std::os::unix::fs::symlink;
@@ -289,8 +290,16 @@ async fn a_local_file_is_not_sent_twice_and_its_links_are_judged_at_a_click() {
     let read = |request| Arc::clone(&fx.host).read_local_file(caller, request);
     let first = read(ask("", "")).await.unwrap();
     assert_eq!((first.kind.as_str(), first.open_action.as_str(), first.link.is_set()), ("text", "open", false));
+    // The root that holds the file is named, so the client can watch it and tell its tabs apart.
+    assert_eq!((first.root_name.is_empty(), first.root_relative_path.as_str()), (false, "a.md"));
     let again = read(ask(&first.stamp, "")).await.unwrap();
     assert_eq!((again.kind.as_str(), again.content.len()), ("unchanged", 0));
+
+    // A file the host may not read is an answer of its own, not the error of a path that may not be named.
+    fs::write(fx.repo().join("locked"), "x").unwrap();
+    fs::set_permissions(fx.repo().join("locked"), fs::Permissions::from_mode(0o000)).unwrap();
+    let locked = read(pb::ReadLocalFileRequest { path: "locked".to_owned(), ..ask("", "") }).await.unwrap();
+    assert_eq!((locked.kind.as_str(), locked.content.as_str()), ("no_permission", ""));
 
     let root = fx.repo().canonicalize().unwrap();
     let found = read(ask("", "LICENSE#L1")).await.unwrap();

@@ -1,4 +1,4 @@
-use fugue_hostlink::RpcFailure;
+use fugue_hostlink::{LinkVerdict, RpcFailure};
 
 use super::*;
 use crate::code_tabs::CodeTab;
@@ -27,7 +27,7 @@ fn text(content: &str) -> FileBody {
 /// The commands as words: `read <path> <stamp>`, `watch <root>:<path>..`.
 fn words(commands: &[CodeCommand]) -> Vec<String> {
     let word = |command: &CodeCommand| match command {
-        CodeCommand::Read { at, stamp } => format!("read {} {stamp}", at.path),
+        CodeCommand::Read { at, stamp, .. } => format!("read {} {stamp}", at.path),
         CodeCommand::Watch { files, .. } => {
             let files: Vec<String> = files.iter().map(|at| format!("{}:{}", at.root, at.path)).collect();
             format!("watch {}", files.join(" "))
@@ -37,53 +37,143 @@ fn words(commands: &[CodeCommand]) -> Vec<String> {
     commands.iter().map(word).collect()
 }
 
-fn answer(reads: &mut CodeReads, seq: u64, path: &str, result: Result<FileRead, &str>) -> Vec<String> {
-    let at = FileAt { workspace_id: "w".into(), root: String::new(), path: path.into() };
+fn at(root: &str, path: &str) -> FileAt {
+    FileAt { workspace_id: "w".into(), root: root.into(), path: path.into() }
+}
+
+/// The host's answer to the read of the tab in view, as this window's.
+fn answer(reads: &mut CodeReads, seq: u64, result: Result<FileRead, &str>) -> Vec<String> {
+    let at = reads.want.clone().unwrap();
     let result = result.map(Box::new).map_err(|code| RpcFailure { code: code.into() });
-    words(&reads.apply(&CodeUpdate::Read { seq, at, result }))
+    words(&reads.apply(&CodeUpdate::Read { owner: reads.owner, seq, at, result }))
+}
+
+/// The host's answer to the set on its way.
+fn watched(reads: &mut CodeReads, fine: bool) -> Vec<String> {
+    let files = reads.sending.clone().unwrap();
+    let result = if fine { Ok(()) } else { Err(RpcFailure { code: "workspace.not_found".into() }) };
+    words(&reads.apply(&CodeUpdate::Watched { owner: reads.owner, files, result }))
+}
+
+fn changed(root: &str, path: &str) -> CodeUpdate {
+    CodeUpdate::Changed { at: at(root, path), deleted: false }
+}
+
+/// A window with `/r/a` in view, read as `r:a` with stamp `s1`.
+fn reading() -> (CodeReads, CodeState) {
+    let (mut reads, mut state) = (CodeReads::new("win"), CodeState::default());
+    open(&mut state, "/r/a");
+    assert_eq!(words(&reads.sync(true, &state)), ["read /r/a "]);
+    assert_eq!(answer(&mut reads, 1, Ok(read("s1", text("one")))), ["watch r:a"]);
+    let named = reads.take_named().unwrap();
+    assert!(named.from == at("", "/r/a") && named.to == at("r", "a"));
+    state.name("w", &named.from.root, &named.from.path, (&named.to.root, &named.to.path));
+    // The new name is the tab that is read already: nothing is read again.
+    assert!(words(&reads.sync(true, &state)).is_empty() && reads.shown().is_some());
+    (reads, state)
 }
 
 #[test]
-fn only_the_tab_in_view_is_read_and_nothing_while_the_slot_is_closed() {
+fn only_the_tab_in_view_is_read_and_watched_and_nothing_while_the_slot_is_closed() {
     let (mut reads, mut state) = (CodeReads::new("win"), CodeState::default());
     open(&mut state, "a");
-    open(&mut state, "/abs/b");
+    open(&mut state, "b");
     assert!(words(&reads.sync(false, &state)).is_empty());
-    assert_eq!(words(&reads.sync(true, &state)), ["read /abs/b ", "watch :a"]);
+    // No root is named yet: nothing is watched, so no unusable root can refuse the set.
+    assert_eq!(words(&reads.sync(true, &state)), ["read b "]);
     assert!(words(&reads.sync(true, &state)).is_empty());
     state.activate(0);
     assert_eq!(words(&reads.sync(true, &state)), ["read a "]);
-    assert_eq!(words(&reads.sync(false, &state)), ["watch "]);
+    assert!(words(&reads.sync(false, &state)).is_empty());
     assert!(reads.shown().is_none() && words(&reads.apply(&CodeUpdate::Resync)).is_empty());
 }
 
 #[test]
 fn a_change_of_the_watched_file_reads_it_again_with_its_stamp() {
-    let (mut reads, mut state) = (CodeReads::new("win"), CodeState::default());
-    open(&mut state, "/r/a");
-    reads.sync(true, &state);
-    // The read says where the file is below a root, which is then watched.
-    assert_eq!(answer(&mut reads, 1, "/r/a", Ok(read("s1", text("one")))), ["watch r:a"]);
-    let changed =
-        |path: &str| CodeUpdate::Changed { at: FileAt { workspace_id: "w".into(), root: "r".into(), path: path.into() }, deleted: false };
-    assert!(words(&reads.apply(&changed("other"))).is_empty());
-    assert_eq!(words(&reads.apply(&changed("a"))), ["read /r/a s1"]);
-    answer(&mut reads, 2, "/r/a", Ok(read("s1", FileBody::Unchanged)));
+    let (mut reads, state) = reading();
+    // Once the set is in place the file is read once more, so no write falls between.
+    assert_eq!(watched(&mut reads, true), ["read a s1"]);
+    assert!(words(&reads.apply(&changed("r", "other"))).is_empty());
+    assert_eq!(words(&reads.apply(&changed("r", "a"))), ["read a s1"]);
+    answer(&mut reads, 2, Ok(read("s1", FileBody::Unchanged)));
     assert!(reads.shown().unwrap().body == text("one"), "what is shown stays");
-    assert_eq!(words(&reads.apply(&CodeUpdate::Resync)), ["read /r/a s1", "watch r:a"]);
+    assert_eq!(words(&reads.apply(&CodeUpdate::Resync)), ["read a s1", "watch r:a"]);
+    watched(&mut reads, true);
+    assert_eq!(words(&reads.sync(false, &state)), ["watch "]);
+}
+
+#[test]
+fn one_set_is_on_its_way_at_a_time_and_the_latest_waits() {
+    let (mut reads, mut state) = reading();
+    open(&mut state, "c");
+    // The set of `a` has no answer yet: nothing else is sent.
+    assert_eq!(words(&reads.sync(true, &state)), ["read c "]);
+    let second = FileRead { root_relative_path: "c".into(), ..read("s2", text("c")) };
+    assert!(answer(&mut reads, 2, Ok(second)).is_empty());
+    assert_eq!(watched(&mut reads, true), ["watch r:c"]);
+    assert_eq!(watched(&mut reads, true), ["read c s2"]);
+}
+
+#[test]
+fn a_refused_set_is_sent_again_at_the_next_read_and_not_in_a_loop() {
+    let (mut reads, _state) = reading();
+    assert!(watched(&mut reads, false).is_empty());
+    assert_eq!(answer(&mut reads, 2, Ok(read("s1", FileBody::Unchanged))), ["watch r:a"]);
+}
+
+#[test]
+fn an_answer_of_another_window_is_not_taken() {
+    let (mut state, mut first, mut second) = (CodeState::default(), CodeReads::new("1"), CodeReads::new("2"));
+    open(&mut state, "a");
+    first.sync(true, &state);
+    second.sync(true, &state);
+    let of = |owner, seq, result| CodeUpdate::Read { owner, seq, at: at("", "a"), result };
+    // The other window's quicker "unchanged", then its error, cross this one's read.
+    let unchanged = of(first.owner, 10, Ok(Box::new(read("s", FileBody::Unchanged))));
+    let failed = of(first.owner, 11, Err(RpcFailure { code: "workspace.file_not_found".into() }));
+    assert!(words(&second.apply(&unchanged)).is_empty() && words(&second.apply(&failed)).is_empty());
+    second.apply(&of(second.owner, 9, Ok(Box::new(read("s", text("mine"))))));
+    assert!(second.shown().unwrap().body == text("mine") && second.failure().is_none());
+    let link =
+        |owner| CodeUpdate::Followed { owner, seq: 12, at: at("", "a"), destination: "b.md".into(), result: Ok(LinkVerdict::Anchor) };
+    assert!(second.owns(&link(second.owner)) && !second.owns(&link(first.owner)));
+    let Some(CodeCommand::Follow { owner, destination, .. }) = second.follow("b.md") else { panic!("no follow") };
+    assert_eq!((owner, destination.as_str()), (second.owner, "b.md"));
+}
+
+#[test]
+fn a_locked_vault_releases_the_content_and_the_watch_and_reads_nothing() {
+    let (mut reads, state) = reading();
+    watched(&mut reads, true);
+    assert_eq!(words(&reads.set_locked(true)), ["watch "]);
+    assert!(reads.shown().is_none() && reads.reread().is_none());
+    assert!(words(&reads.apply(&changed("r", "a"))).is_empty());
+    assert!(words(&reads.apply(&CodeUpdate::Resync)).iter().all(|word| !word.starts_with("read")));
+    assert!(words(&reads.sync(true, &state)).iter().all(|word| !word.starts_with("read")));
+    assert!(reads.set_locked(false).is_empty());
+    assert_eq!(words(&reads.sync(true, &state)).first().map(String::as_str), Some("read a "));
+}
+
+#[test]
+fn a_file_outside_every_root_is_not_watched_and_is_read_again_with_its_stamp() {
+    let (mut reads, mut state) = (CodeReads::new("win"), CodeState::default());
+    open(&mut state, "~/x");
+    reads.sync(true, &state);
+    let outside = FileRead { root_name: String::new(), resolved_path: "/h/x".into(), ..read("s", text("x")) };
+    assert!(answer(&mut reads, 1, Ok(outside)).is_empty());
+    assert!(reads.take_named().unwrap().to == at("", "/h/x"));
+    // What a window that comes into focus sends.
+    assert_eq!(words(reads.reread().as_slice()), ["read /h/x s"]);
 }
 
 #[test]
 fn a_late_answer_is_dropped_and_a_lost_connection_keeps_what_is_shown() {
-    let (mut reads, mut state) = (CodeReads::new("win"), CodeState::default());
-    open(&mut state, "a");
-    reads.sync(true, &state);
-    answer(&mut reads, 5, "a", Ok(read("s", text("new"))));
-    answer(&mut reads, 4, "a", Ok(read("s", text("old"))));
-    assert!(answer(&mut reads, 6, "b", Ok(read("s", text("b")))).is_empty());
+    let (mut reads, _state) = reading();
+    answer(&mut reads, 5, Ok(read("s", text("new"))));
+    answer(&mut reads, 4, Ok(read("s", text("old"))));
     assert!(reads.shown().unwrap().body == text("new"));
-    answer(&mut reads, 7, "a", Err("unavailable"));
+    answer(&mut reads, 7, Err("unavailable"));
     assert!(reads.shown().is_some() && reads.failure() == Some("unavailable"));
-    answer(&mut reads, 8, "a", Err("workspace.file_not_found"));
+    answer(&mut reads, 8, Err("workspace.file_not_found"));
     assert!(reads.shown().is_none() && reads.failure() == Some("workspace.file_not_found"));
 }

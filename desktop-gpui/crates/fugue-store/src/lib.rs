@@ -192,7 +192,7 @@ pub use arrivals::{Arrivals, TreeArrivals};
 pub use attach_model::{Attached, FileState, Tray};
 pub use attach_read::Picked;
 pub use clock::{parse_rfc3339_ms, Clock};
-pub use code_reads::CodeReads;
+pub use code_reads::{CodeReads, Renamed};
 pub use code_tabs::{CodeState, CodeTab, MAX_CODE_TABS};
 pub use command_menu::{
     Decision as MenuDecision, Item as MenuItem, MenuContext, MenuKey, MenuState, MenuView, Pick as MenuPick, Section as MenuSection,

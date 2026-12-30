@@ -173,6 +173,11 @@ impl TreeState {
         &self.workspaces
     }
 
+    /// The ids of every workspace, only when the host has listed them on this connection: what it does not hold is gone.
+    pub fn complete_list(&self) -> Option<Vec<&str>> {
+        (self.listed && !self.offline).then(|| self.workspaces.iter().map(|w| w.id.as_str()).collect())
+    }
+
     pub fn selected(&self) -> Option<&str> {
         self.selected.as_deref()
     }

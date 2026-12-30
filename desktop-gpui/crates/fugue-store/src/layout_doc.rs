@@ -4,8 +4,8 @@
 //! (`desktop/src/renderer/frame/layoutDocument.ts`), so a layout saved by either is read by this one.
 //!
 //! Writing: `encode` turns a grid into the document. A new-session draft is saved as an empty slot, a session id that is
-//! not well formed is left out. A document over `MAX_LAYOUT_WRITE_BYTES` loses open files until it fits (`code_tabs.rs`),
-//! so the grid itself is always saved.
+//! not well formed is left out. The open files hold themselves inside their share of `MAX_LAYOUT_WRITE_BYTES`
+//! (`code_tabs.rs`), so the grid itself is always saved.
 //! Reading is forgiving and defensive: the text comes from disk through the host and may be stale or hand-edited. A
 //! document that is not JSON, is not an object, has no readable schema, or lists no slot gives the default layout; a
 //! newer schema is reported so it is left alone; everything else is clamped by `GridModel::restore`.
@@ -50,8 +50,6 @@ const KEY_MAXIMIZED: &str = "maximized";
 const KEY_PANE: &str = "settings_pane";
 const KEY_SIDEBAR: &str = "sidebar_width";
 const KEY_CODE: &str = "code";
-/// More than one tab takes in the document: a path of the longest length, escaped.
-const LONGEST_TAB_BYTES: usize = 9 * 1024;
 
 /// A grid and the Settings pane read from a document.
 #[derive(Debug)]
@@ -140,21 +138,13 @@ pub fn encode(grid: &GridModel, settings_pane: Option<&str>) -> Option<Vec<u8>> 
 
 /// `encode` for a grid already taken as data. A write replaces the whole stored document, so a key only another client wrote
 /// (the Electron client's `sidebar` and a Session slot's `workspace_id`) is not kept; Electron is frozen.
-/// Open files of the Code module are given up, the least missed first, until the document fits the write limit; None only when
-/// the grid alone would not fit, which its few short slots cannot reach.
+/// The Code module's state holds itself inside its share of the limit (`code_tabs.rs`), so the document is built once;
+/// None only when it would not fit without that state, which the few short slots cannot reach.
 pub(crate) fn encode_snapshot(snapshot: &GridSnapshot, settings_pane: Option<&str>, sidebar_width: Option<f32>) -> Option<Vec<u8>> {
-    let mut code = snapshot.code.clone();
-    loop {
-        let bytes = document(snapshot, &code, settings_pane, sidebar_width)?;
-        let Some(over) = bytes.len().checked_sub(MAX_LAYOUT_WRITE_BYTES + 1) else { return Some(bytes) };
-        // No tab is longer than this, so a batch never gives up more than it has to by much.
-        for _ in 0..=over / LONGEST_TAB_BYTES {
-            if !code.shrink() {
-                return Some(document(snapshot, &CodeState::default(), settings_pane, sidebar_width)?)
-                    .filter(|bytes| bytes.len() <= MAX_LAYOUT_WRITE_BYTES);
-            }
-        }
-    }
+    let fits = |bytes: &Vec<u8>| bytes.len() <= MAX_LAYOUT_WRITE_BYTES;
+    document(snapshot, &snapshot.code, settings_pane, sidebar_width)
+        .filter(fits)
+        .or_else(|| document(snapshot, &CodeState::default(), settings_pane, sidebar_width).filter(fits))
 }
 
 fn document(snapshot: &GridSnapshot, code: &CodeState, settings_pane: Option<&str>, sidebar_width: Option<f32>) -> Option<Vec<u8>> {

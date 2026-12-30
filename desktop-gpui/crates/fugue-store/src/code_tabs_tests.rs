@@ -1,4 +1,5 @@
 use super::*;
+use serde_json::json;
 
 fn tab(path: &str) -> CodeTab {
     CodeTab { path: path.to_owned(), ..CodeTab::default() }
@@ -71,23 +72,6 @@ fn the_tab_unused_longest_goes_when_a_workspace_is_full() {
 }
 
 #[test]
-fn a_document_too_large_loses_the_workspaces_used_longest_ago_first() {
-    let mut state = CodeState::default();
-    for (workspace, path) in [("old", "a"), ("old", "b"), ("new", "c"), ("shown", "d"), ("shown", "e")] {
-        state.open(workspace, tab(path));
-    }
-    let mut left = Vec::new();
-    while state.shrink() {
-        let count = |id: &str| state.shelves.get(id).map(|shelf| shelf.tabs.len());
-        left.push((count("old"), count("new"), count("shown")));
-    }
-    assert_eq!(
-        left,
-        [(Some(1), Some(1), Some(2)), (None, Some(1), Some(2)), (None, None, Some(2)), (None, None, Some(1)), (None, None, Some(0)),]
-    );
-}
-
-#[test]
 fn a_stored_state_is_read_back_and_what_is_out_of_bounds_is_left_out() {
     let mut state = CodeState::default();
     state.open("w1", CodeTab { root: "r".to_owned(), line: Some(2), line_end: Some(4), source: true, ..tab("a.md") });
@@ -140,4 +124,88 @@ fn a_click_that_names_a_line_puts_it_a_little_under_the_top() {
     assert_eq!(state.active().unwrap().1.scroll, 90);
     state.open("w1", at(Some(2)));
     assert_eq!(state.active().unwrap().1.scroll, 0);
+}
+
+#[test]
+fn what_is_out_of_bounds_is_not_kept() {
+    let mut state = CodeState::default();
+    for bad in [
+        CodeTab { path: String::new(), ..tab("a") },
+        CodeTab { path: "a".repeat(4097), ..tab("a") },
+        CodeTab { path: "a\nb".into(), ..tab("a") },
+        CodeTab { root: "r".repeat(257), ..tab("a") },
+        CodeTab { session_id: Some("../x".into()), ..tab("a") },
+    ] {
+        assert!(!state.open("w1", bad));
+    }
+    assert!(!state.open("bad id", tab("a")) && state.shown().is_none());
+    for index in 0..25 {
+        assert!(state.open("w1", tab(&index.to_string())));
+    }
+    assert_eq!(state.tabs().len(), MAX_CODE_TABS);
+    for index in 0..70 {
+        state.show(&format!("x{index}"));
+    }
+    assert!(state.shelves.len() <= MAX_CODE_WORKSPACES);
+}
+
+#[test]
+fn the_whole_state_stays_inside_its_share_of_the_document() {
+    let long = |index: usize| tab(&format!("/{}/{index}", "p".repeat(300)));
+    let mut state = CodeState::default();
+    for workspace in ["w1", "w2", "w3"] {
+        for index in 0..MAX_CODE_TABS {
+            state.open(workspace, long(index));
+        }
+    }
+    assert!(state.bytes() <= CODE_BYTES);
+    // The workspace in view keeps every tab; the one used longest ago paid first.
+    assert_eq!(state.tabs().len(), MAX_CODE_TABS);
+    assert!(state.shelves.get("w1").is_none_or(|w1| w1.tabs.len() < state.shelves["w2"].tabs.len()));
+    let written = state.to_value().unwrap().to_string();
+    assert!(written.len() <= CODE_BYTES + 256, "{}", written.len());
+}
+
+#[test]
+fn a_shown_workspace_over_the_budget_is_written_without_its_oldest_tabs() {
+    let long = |index: usize| tab(&format!("/{}/{index}", "p".repeat(4000)));
+    let mut state = CodeState::default();
+    for index in 0..MAX_CODE_TABS {
+        state.open("w1", long(index));
+    }
+    state.activate(0);
+    // Memory keeps them all; the document takes what fits, the one in view among it.
+    assert_eq!(state.tabs().len(), MAX_CODE_TABS);
+    let value = state.to_value().unwrap();
+    assert!(value.to_string().len() <= CODE_BYTES + 256);
+    let read = CodeState::from_value(&value);
+    assert!(read.tabs().len() < MAX_CODE_TABS && read.active().unwrap().1.path == long(0).path);
+}
+
+#[test]
+fn a_read_that_names_a_tab_joins_it_to_the_tab_of_that_file() {
+    let mut state = CodeState::default();
+    state.open("w1", tab("/repo/a"));
+    state.name("w1", "", "/repo/a", ("app", "a"));
+    assert_eq!(state.tabs().map(|tab| (tab.root.as_str(), tab.path.as_str())).collect::<Vec<_>>(), [("app", "a")]);
+    state.open("w1", tab("b"));
+    // The same file by another name, with a line: one tab, the newer line, in view.
+    state.open("w1", CodeTab { line: Some(9), ..tab("./a") });
+    state.name("w1", "", "./a", ("app", "a"));
+    assert_eq!(paths(&state), ["a", "b"]);
+    assert_eq!((in_view(&state), state.active().unwrap().1.line), ("a", Some(9)));
+    // The next click by that name opens the tab at once.
+    state.activate(1);
+    state.open("w1", tab("./a"));
+    assert_eq!((paths(&state), in_view(&state)), (vec!["a", "b"], "a"));
+}
+
+#[test]
+fn a_workspace_that_is_no_longer_listed_takes_its_tabs() {
+    let mut state = CodeState::default();
+    state.open("w1", tab("a"));
+    state.open("w2", tab("b"));
+    assert!(!state.retain_workspaces(&["w1", "w2", "w3"]));
+    assert!(state.retain_workspaces(&["w1"]));
+    assert_eq!((state.shown(), paths(&state)), (Some("w1"), vec!["a"]));
 }

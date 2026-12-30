@@ -19,33 +19,46 @@ use super::Update;
 const TOPIC_WORKSPACE_FILES: &str = "workspace_files";
 const EVENT_FILE_CHANGED: &str = "file_changed";
 
+/// `owner` is the asker's token: every window hears every answer, and takes only its own.
 pub enum CodeCommand {
     Read {
+        owner: u64,
         at: FileAt,
         stamp: String,
     },
     Follow {
+        owner: u64,
         at: FileAt,
         destination: String,
     },
     /// Every file the window wants to hear of, relative to its root.
     Watch {
+        owner: u64,
         window_id: String,
         files: Vec<FileAt>,
     },
 }
 
-/// Each answer carries the number of its call, rising across calls, so a late one can be dropped.
+/// The answers to reads and links carry the number of their call, rising across calls, so a late one can be dropped.
 pub enum CodeUpdate {
     Read {
+        owner: u64,
         seq: u64,
         at: FileAt,
         result: Result<Box<FileRead>, RpcFailure>,
     },
     Followed {
+        owner: u64,
         seq: u64,
         at: FileAt,
+        destination: String,
         result: Result<LinkVerdict, RpcFailure>,
+    },
+    /// Whether the host took the set of watched files.
+    Watched {
+        owner: u64,
+        files: Vec<FileAt>,
+        result: Result<(), RpcFailure>,
     },
     /// The watched file at `at`, relative to its root, changed or went away.
     Changed {
@@ -100,24 +113,24 @@ fn next_seq() -> u64 {
     CALL_SEQ.fetch_add(1, Ordering::Relaxed) + 1
 }
 
-/// Runs a command on its own task and reports its answer.
+/// Runs a command on its own task and reports its answer. One window keeps one `Watch` in flight (`code_reads.rs`),
+/// so the sets reach the host in the order they were made.
 pub fn dispatch(client: &HostClient, updates: &Updates, command: CodeCommand) {
     let (client, updates) = (client.clone(), updates.clone());
     let seq = next_seq();
     tokio::spawn(async move {
         let update = match command {
-            CodeCommand::Read { at, stamp } => {
+            CodeCommand::Read { owner, at, stamp } => {
                 let result = client.read_code_file(&at, &stamp).await.map(Box::new).map_err(RpcFailure::from);
-                CodeUpdate::Read { seq, at, result }
+                CodeUpdate::Read { owner, seq, at, result }
             }
-            CodeCommand::Follow { at, destination } => {
+            CodeCommand::Follow { owner, at, destination } => {
                 let result = client.follow_code_link(&at, &destination).await.map_err(RpcFailure::from);
-                CodeUpdate::Followed { seq, at, result }
+                CodeUpdate::Followed { owner, seq, at, destination, result }
             }
-            CodeCommand::Watch { window_id, files } => {
-                // A set that is refused leaves the files to be read when they are shown.
-                client.watch_files(&window_id, &files).await.ok();
-                return;
+            CodeCommand::Watch { owner, window_id, files } => {
+                let result = client.watch_files(&window_id, &files).await.map(drop).map_err(RpcFailure::from);
+                CodeUpdate::Watched { owner, files, result }
             }
         };
         updates.send(Update::Code(update));
@@ -129,9 +142,13 @@ pub fn refuse(updates: &Updates, command: CodeCommand) {
     let failure = || RpcFailure { code: "unavailable".into() };
     let seq = next_seq();
     let update = match command {
-        CodeCommand::Read { at, .. } => CodeUpdate::Read { seq, at, result: Err(failure()) },
-        CodeCommand::Follow { at, .. } => CodeUpdate::Followed { seq, at, result: Err(failure()) },
-        CodeCommand::Watch { .. } => return,
+        CodeCommand::Read { owner, at, .. } => CodeUpdate::Read { owner, seq, at, result: Err(failure()) },
+        CodeCommand::Follow { owner, at, destination } => CodeUpdate::Followed { owner, seq, at, destination, result: Err(failure()) },
+        CodeCommand::Watch { owner, files, .. } => CodeUpdate::Watched { owner, files, result: Err(failure()) },
     };
     updates.send(Update::Code(update));
 }
+
+#[cfg(test)]
+#[path = "code_link_tests.rs"]
+mod tests;
