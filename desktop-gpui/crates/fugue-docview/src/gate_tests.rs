@@ -1,43 +1,12 @@
-use std::process::Command;
+//! What a message is judged to be, by the counts and by the read behind them.
 
-use gpui::{div, prelude::*, Context, ElementId, Entity, Render, SharedString, TestAppContext, Window};
+use gpui::{prelude::*, ElementId, Entity, SharedString, TestAppContext};
 
-use crate::depth::{counted, PARSES};
+use crate::depth::{self, counted, EMPHASIS, PARSES};
+use crate::gate_draw_tests::{around, nested, overflowing, slow, WRITTEN};
 use crate::judged::{self, Judged};
 use crate::linking::tests::{answer_one, asked, holding};
 use crate::parts::View;
-
-/// Set for the child process: which text it draws.
-const CHILD: &str = "FUGUE_DRAW_MESSAGE";
-const WRITTEN: &str = "shown as written";
-
-fn around(open: &str, close: &str, deep: usize) -> String {
-    format!("{}x{}", open.repeat(deep), close.repeat(deep))
-}
-
-/// Texts whose draw overflows the stack of the bare Kit 1.2.0.
-fn overflowing() -> Vec<String> {
-    let label = around("*a ", " a*", 5000);
-    vec![
-        around("<div>", "</div>", 2400),
-        around("<ul><li>", "</li></ul>", 600),
-        format!("<div>\n{}", "<span><div></span>".repeat(600)),
-        "<div></x>".repeat(2400),
-        format!("<pre>\n\n{}", "<span>\n\n".repeat(600)),
-        "<div =\">".repeat(600),
-        "<!-- a --!><span>".repeat(600),
-        format!("[{label}](u)"),
-        format!("[![{label}](u)](v)"),
-        format!("<div>\n{}x", "<div>".repeat(13_000)),
-        format!("{}x", "<div>".repeat(13_000)),
-        format!("<table><tr><td>\n{}x", "<b>".repeat(20_000)),
-    ]
-}
-
-/// Texts the parser of the bare Kit holds for more than half a minute in a debug build.
-fn slow() -> Vec<String> {
-    vec![format!("{}x", "2. ".repeat(10_900)), format!("{}x", "> ".repeat(32_000)), "[".repeat(64 * 1024), "[^a]: - - - ".repeat(2_700)]
-}
 
 fn drawn(parts: Option<Vec<View>>, source: &str) -> String {
     match parts {
@@ -76,8 +45,18 @@ fn refused(text: &str, cx: &mut TestAppContext) -> bool {
     shown.contains(WRITTEN)
 }
 
+/// Shown as a block of what is written, with no word of why: its answer is still to come.
+fn waits(shown: &str) -> bool {
+    shown.starts_with("```")
+}
+
+/// Drawn as Markdown.
+fn formatted(shown: &str) -> bool {
+    !waits(shown) && !shown.contains(WRITTEN)
+}
+
 /// Some 3 KiB that the counts cannot pass, too much to read where it is drawn.
-fn generics() -> String {
+pub(crate) fn generics() -> String {
     format!("{}\n", "- a `Vec<T>` of the list\n".repeat(120))
 }
 
@@ -101,21 +80,26 @@ fn an_ordinary_answer_is_not_read_to_be_judged(cx: &mut TestAppContext) {
     let answer = format!("{}```rust\nfn f(v: Vec<u8>) {{ a[0] = [1]; }}\n```\n", block.repeat(300));
     PARSES.set(0);
     let shown = Row::default().growing(&answer, cx);
-    assert!(!shown.contains(WRITTEN));
+    assert!(formatted(&shown));
     // Only the split at the fence: no part of it is asked about.
     assert_eq!((PARSES.get(), asked()), (0, 0));
     assert_eq!(counted(block), Some(true));
-    // Emphasis counts inside brackets only, so a long list of bold links is ordinary.
-    assert_eq!(counted(&"- [**name**](a.rs): **what** it does\n".repeat(400)), Some(true));
-    let bold = "**a** ".repeat(250);
-    assert_eq!(counted(&format!("[{bold}](u)")), Some(false));
-    // A `]` in a code span, an escape or a tag closes nothing, and neither does the end of a line.
-    for hidden in ["`]`", "\\]", "<a b=\"]\">"] {
-        let half = "**a** ".repeat(120);
-        assert_eq!(counted(&format!("[{half}{hidden}\r\n{half}](u)")), Some(false), "{hidden}");
-    }
-    let half = "**a** ".repeat(150);
-    assert_eq!(counted(&format!("[x {half}\n\n[y {half}")), Some(true), "an empty line ends a block");
+    // Marks count where there is a bracket, wherever they stand, and an empty line ends the count.
+    let many = "a*b ".repeat(EMPHASIS + 1);
+    assert_eq!(counted(&many), Some(true));
+    assert_eq!(counted(&format!("{many}[")), None);
+    assert_eq!(counted(&format!("[\r\n{many}")), None);
+    assert_eq!(counted(&format!("[\n\n{many}")), Some(true));
+    assert_eq!(counted(&format!("[{}", "a*b ".repeat(EMPHASIS))), Some(true));
+}
+
+#[gpui::test]
+fn a_long_list_of_bold_links_is_read_and_drawn(cx: &mut TestAppContext) {
+    holding(cx);
+    let list = "- [**name**](a.rs): **what** it does\n".repeat(400);
+    assert_eq!(counted(&list), None);
+    assert!(!refused(&list, cx));
+    assert!(!refused(&format!("![{}](u)", nested(EMPHASIS / 2)), cx), "an image of few marks");
 }
 
 #[gpui::test]
@@ -125,10 +109,10 @@ fn a_small_doubtful_text_is_read_at_once_and_once(cx: &mut TestAppContext) {
     assert_eq!(counted(&text), None);
     let mut row = Row::default();
     PARSES.set(0);
-    assert!(!row.growing(&text, cx).contains(WRITTEN));
+    assert!(formatted(&row.growing(&text, cx)));
     let read = PARSES.get();
     assert!(read > 0);
-    assert!(!row.growing(&text, cx).contains(WRITTEN));
+    assert!(formatted(&row.growing(&text, cx)));
     assert_eq!((PARSES.get(), asked()), (read, 0), "the same text is not read again");
 }
 
@@ -137,12 +121,12 @@ fn a_larger_doubtful_text_is_written_until_it_is_read_behind(cx: &mut TestAppCon
     holding(cx);
     let (text, mut row) = (generics(), Row::default());
     PARSES.set(0);
-    assert!(row.shown(&text, &text, true, cx).contains(WRITTEN));
-    assert!(row.shown(&text, &text, true, cx).contains(WRITTEN));
+    assert!(waits(&row.shown(&text, &text, true, cx)));
+    assert!(waits(&row.shown(&text, &text, true, cx)));
     assert_eq!((PARSES.get(), asked()), (0, 1), "not read here, and asked once");
     assert!(row.0.waiting);
     answer_one(cx);
-    assert!(!row.shown(&text, &text, true, cx).contains(WRITTEN));
+    assert!(formatted(&row.shown(&text, &text, true, cx)));
     assert!(!row.0.waiting);
 }
 
@@ -152,21 +136,81 @@ fn a_text_that_grows_keeps_its_verdict_while_it_is_read(cx: &mut TestAppContext)
     let (mut text, mut row) = (generics(), Row::default());
     row.growing(&text, cx);
     answer_one(cx);
-    assert!(!row.growing(&text, cx).contains(WRITTEN));
+    assert!(formatted(&row.growing(&text, cx)));
     for _ in 0..3 {
         text.push_str("- one more `Vec<T>`\n");
-        assert!(!row.growing(&text, cx).contains(WRITTEN), "no flicker");
+        assert!(formatted(&row.growing(&text, cx)), "no flicker");
     }
     // The first of them is read; the row has grown past the next before it was.
     answer_one(cx);
-    assert!(!row.growing(&text, cx).contains(WRITTEN));
+    assert!(formatted(&row.growing(&text, cx)));
     // Only its links changed: what was said of it stands.
     let links = text.replacen("`Vec<T>`", "[`Vec<T>`](x:0)", 1);
-    assert!(!row.shown(&text, &links, true, cx).contains(WRITTEN));
+    assert!(formatted(&row.shown(&text, &links, true, cx)));
     // Much new HTML is not drawn on an old word.
     let deep = format!("{text}{}", "<div>".repeat(20));
     assert_eq!(counted(&deep), None);
-    assert!(row.growing(&deep, cx).contains(WRITTEN));
+    assert!(waits(&row.growing(&deep, cx)));
+    // Nor on much new emphasis: a few levels stand, many do not.
+    let few = format!("{text}{}", nested(EMPHASIS / 8));
+    assert!(formatted(&row.growing(&few, cx)));
+    let many = format!("{text}{}", nested(EMPHASIS / 8 + 1));
+    assert!(waits(&row.growing(&many, cx)));
+}
+
+#[gpui::test]
+fn one_chunk_does_not_carry_a_deep_text_in_on_an_old_verdict(cx: &mut TestAppContext) {
+    let deep = [format!("[{}](u)", nested(3000)), "[".repeat(EMPHASIS / 4 + 1), format!("{}x", "- ".repeat(12))];
+    for chunk in deep {
+        holding(cx);
+        let (text, mut row) = (generics(), Row::default());
+        row.growing(&text, cx);
+        answer_one(cx);
+        assert!(formatted(&row.growing(&text, cx)));
+        let shown = row.growing(&format!("{text}\n{chunk}"), cx);
+        assert!(!formatted(&shown), "{}", &chunk[..8]);
+    }
+}
+
+#[gpui::test]
+fn html_is_judged_by_its_depth_and_not_by_its_tags(cx: &mut TestAppContext) {
+    holding(cx);
+    let table = |rows, cells| format!("<table>\n{}</table>", format!("<tr>{}</tr>\n", "<td>a</td>".repeat(cells)).repeat(rows));
+    let keys = "press <kbd>a</kbd>+<kbd>b</kbd> ".repeat(20);
+    for text in [table(7, 3), table(40, 10), keys] {
+        assert!(depth::drawable(&text), "as a document: {}", &text[..12]);
+        assert!(!refused(&text, cx), "as a message: {}", &text[..12]);
+    }
+    let deep = [
+        around("<table><tr><td>", "</td></tr></table>", 12),
+        around("<ul><li>", "</li></ul>", 17),
+        around("<div><span>", "</span></div>", 17),
+        format!("a {}", around("<span>", "</span>", 40)),
+    ];
+    for text in deep {
+        assert!(!depth::drawable(&text), "as a document: {}", &text[..12]);
+        assert!(refused(&text, cx), "as a message: {}", &text[..12]);
+    }
+}
+
+#[gpui::test]
+fn a_tight_list_after_a_bracket_that_closes_nothing_stays_formatted(cx: &mut TestAppContext) {
+    holding(cx);
+    for start in ["\\[x\\]", "[`a[0]`](a.rs)"] {
+        let text = format!("{start}\n{}", "- **name** of it\n".repeat(150));
+        assert!(!refused(&text, cx), "{start}");
+    }
+}
+
+#[test]
+fn only_html_that_starts_a_line_joins_the_blocks_after_it() {
+    let generics = "A `Vec<T>` here.\n\n".repeat(40);
+    for harmless in ["List<?> and `<!-- a -->`", "of `<?xml`"] {
+        assert_eq!(counted(&format!("{harmless}\n\n{generics}")), Some(true), "{harmless}");
+    }
+    for start in ["<!-- a", "  <?x", "> - <pre>", "1. <script", "[^a]: <style>"] {
+        assert_eq!(counted(&format!("{start}\n\n{generics}")), None, "{start}");
+    }
 }
 
 #[gpui::test]
@@ -184,11 +228,11 @@ fn a_text_the_counts_refuse_is_written_whatever_was_said_before(cx: &mut TestApp
 fn a_verdict_read_late_is_taken_by_the_row_that_has_grown(cx: &mut TestAppContext) {
     holding(cx);
     let (mut text, mut row) = (generics(), Row::default());
-    assert!(row.growing(&text, cx).contains(WRITTEN));
+    assert!(waits(&row.growing(&text, cx)));
     text.push_str("- more\n");
-    assert!(row.growing(&text, cx).contains(WRITTEN));
+    assert!(waits(&row.growing(&text, cx)));
     answer_one(cx);
-    assert!(!row.growing(&text, cx).contains(WRITTEN), "from the text it grew from");
+    assert!(formatted(&row.growing(&text, cx)), "from the text it grew from");
 }
 
 #[gpui::test]
@@ -229,65 +273,4 @@ fn a_text_queued_for_a_row_that_is_gone_is_not_read(cx: &mut TestAppContext) {
 fn a_bare_return_does_not_hide_a_text_in_a_fence(cx: &mut TestAppContext) {
     holding(cx);
     assert!(refused(&format!("```\r```\r\r{}", around("<div>", "</div>", 2400)), cx));
-}
-
-/// A message, and how often it was drawn.
-struct Message(SharedString, usize);
-
-impl Render for Message {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        self.1 += 1;
-        let copy = crate::CodeCopy {
-            copied: std::sync::Arc::new(|_, _| false),
-            copy: std::sync::Arc::new(|_, _, _| {}),
-            group: "test".into(),
-            hold: std::sync::Arc::new(|_| {}),
-            owner: "test".into(),
-            copied_label: "".into(),
-        };
-        div().child(crate::markdown("message", self.0.clone(), None, copy))
-    }
-}
-
-/// What a message needs to be drawn, with no thread: a text that waits for one is drawn as written.
-fn prepare(cx: &mut TestAppContext) {
-    cx.update(|cx| {
-        gpui_component::init(cx);
-        ui_kit::apply(gpui_component::ThemeMode::Dark, cx);
-    });
-    holding(cx);
-}
-
-#[gpui::test]
-fn a_verdict_that_arrives_draws_the_message_again(cx: &mut TestAppContext) {
-    prepare(cx);
-    let (message, cx) = cx.add_window_view(|_, _| Message(generics().into(), 0));
-    cx.run_until_parked();
-    assert_eq!(asked(), 1);
-    let before = message.read_with(cx, |message, _| message.1);
-    answer_one(cx);
-    assert!(message.read_with(cx, |message, _| message.1) > before);
-}
-
-#[gpui::test]
-#[ignore = "the child process of the test below: without the gate it dies"]
-fn draw_in_child(cx: &mut TestAppContext) {
-    let Some(at) = std::env::var(CHILD).ok().and_then(|at| at.parse::<usize>().ok()) else { return };
-    let Some(text) = overflowing().into_iter().nth(at) else { return };
-    prepare(cx);
-    let (_, cx) = cx.add_window_view(|_, _| Message(text.into(), 0));
-    cx.run_until_parked();
-    cx.update(|window, cx| window.draw(cx).clear(cx));
-    cx.run_until_parked();
-}
-
-#[test]
-fn a_hostile_message_is_drawn() {
-    let Ok(this) = std::env::current_exe() else { panic!("no test binary") };
-    for at in 0..overflowing().len() {
-        let mut child = Command::new(&this);
-        child.args(["--exact", "gate_tests::draw_in_child", "--ignored"]).env(CHILD, at.to_string());
-        let Ok(child) = child.output() else { panic!("no child process") };
-        assert!(child.status.success() && String::from_utf8_lossy(&child.stdout).contains("1 passed"), "{at}: {}", child.status);
-    }
 }

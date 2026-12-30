@@ -28,7 +28,8 @@ pub(crate) fn asked() -> usize {
 /// The thread's work on the oldest read asked for.
 pub(crate) fn answer_one(cx: &mut TestAppContext) {
     let (answer, job) = ASKED.with_borrow_mut(|asked| asked.remove(0));
-    answer.send(job.read());
+    // On a thread as in the client: the room a test has is too small for what is read there.
+    answer.send(block_on(on_a_thread(job)).flatten());
     cx.run_until_parked();
 }
 

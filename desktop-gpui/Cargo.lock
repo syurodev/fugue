@@ -1816,7 +1816,9 @@ dependencies = [
  "gpui",
  "gpui-component",
  "gpui-kit-assets",
+ "html5ever",
  "markdown",
+ "markup5ever_rcdom",
  "ui-kit",
  "url",
 ]

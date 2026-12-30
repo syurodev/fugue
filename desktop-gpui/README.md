@@ -83,12 +83,15 @@ than the view can draw, or takes over 3 s to read, is read in its source only (`
 view before that is known. While the slot holds a file it takes Cmd/Ctrl+W (close
 the tab), Ctrl+Tab and Ctrl+Shift+Tab.
 
-The text of a message is drawn while it grows, so it is counted first (`depth.rs`): many containers on a line, more
-than 4096 `[`, or more than 400 emphasis marks that can open inside brackets are shown as written. Only a text with
-more than 32 tags in one block is read with the check of a document (`judged.rs`), by the reader that also finds the
-file links (`linking.rs`): a small text where it is drawn, a larger one on a thread of its own, shown as written until
-the answer is there. A text that grows keeps the last verdict while it gains no more than 16 tags, and one refused
-while it grows is read again when it is whole.
+The text of a message is drawn while it grows, so it is counted first (`depth.rs`). The counts only say "harmless" or
+"ask": more than 100 containers on a line or more than 4096 `[` are shown as written, too slow to read; a text with
+more than 32 tags in one block, or a block that has a `[` and more than 400 emphasis marks, is read with the check of a
+document (`judged.rs`, up to 64 KiB), by the reader that also finds the file links (`linking.rs`): a small text where it
+is drawn, a larger one on a thread of its own, shown as written, with no word of why, until the answer is there. A text
+that grows keeps the last verdict while it gains little, and one refused while it grows is read again when it is whole.
+
+The check reads the depth of the Markdown tree, the marks inside each image, and how deep the elements of its HTML nest
+(`html.rs`, at most 32, by the parser the Kit reads HTML with), so a table of many cells stays a table.
 
 ### Slot payloads (FUG-448)
 
