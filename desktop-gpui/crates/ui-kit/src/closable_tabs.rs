@@ -22,7 +22,7 @@ use crate::h_scroll::h_scroll;
 use crate::morph::ease_in_out;
 use crate::reveal::{content_alpha, shape_at, Retained};
 use crate::tab_bar::{title_bar, AllTabs, MenuBuilder, TabWash, FADE_W, TAB_LEAST};
-use crate::tab_face::{one_tab, tab_width, title_chars, Face, TITLE_MAX};
+use crate::tab_face::{may_be_cut, one_tab, tab_width, title_chars, Face, TITLE_MAX};
 use crate::tab_model::{clear_of_fades, rove, scroll_to_show, shift_to, ClosableTab};
 use crate::theme::{Tokens, H_SCROLL_BAR_H, RADIUS_MD};
 use crate::{is_menu_key, px};
@@ -149,7 +149,7 @@ impl RenderOnce for ClosableTabs {
                 .map(|(tab, present, u)| {
                     let natural = tab_width(&tab, titled, window, cx);
                     let full = if titled && room > 0.0 { natural.min(room.max(TAB_LEAST)) } else { natural };
-                    let chars = if full < natural { title_chars(&tab, titled, full, window, cx) } else { TITLE_MAX };
+                    let chars = if may_be_cut(full, natural) { title_chars(&tab, titled, full, window, cx) } else { TITLE_MAX };
                     Drawn { full, chars, tab, present, u }
                 })
                 .collect();

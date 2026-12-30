@@ -60,6 +60,9 @@ fn a_close_asked_twice_closes_one_file_and_never_its_neighbour(cx: &mut TestAppC
         frame.update(cx, |frame, cx| frame.code_asked(&CodeAction::Close(key("a.rs")), cx));
     }
     assert_eq!(open(&frame, cx).0, ["b.rs", "c.rs"]);
+    // The menu of the tab that is gone closes no other either.
+    frame.update(cx, |frame, cx| frame.code_asked(&CodeAction::CloseOthers(key("a.rs")), cx));
+    assert_eq!(open(&frame, cx).0, ["b.rs", "c.rs"]);
     frame.update(cx, |frame, cx| frame.code_asked(&CodeAction::CloseOthers(key("b.rs")), cx));
     assert_eq!(open(&frame, cx), (vec!["b.rs".to_owned()], Some("b.rs".to_owned())));
 }

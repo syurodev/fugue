@@ -17,42 +17,20 @@ use gpui::prelude::*;
 use gpui::{div, AnyElement, App, ElementId, Entity, SharedString, Window};
 use gpui_component::text::{TextView, TextViewState};
 
-use crate::alerts::{self, Block};
 use crate::code_copy::{self, CodeCopy};
-use crate::depth;
 use crate::diagram_view;
-use crate::fences::{closed, content, split, Part};
-use crate::images::{self, ImageContext, ImageOrProse};
+use crate::fences::closed;
+use crate::images::{self, ImageContext};
 use crate::links;
 use crate::md_alert;
-use crate::pieces::{Definitions, Passed};
+use crate::parts::{self, View};
+use crate::pieces::Piece;
 use fugue_store::TranscriptRowSpec;
 use ui_kit::h_scroll;
 use ui_kit::px;
 
 /// Gap between a block and the prose next to it, the same as between paragraphs.
 const PART_GAP: f32 = 12.0;
-
-/// One part of a text, ready to draw.
-#[derive(Clone)]
-enum View {
-    Prose(SharedString),
-    /// A fenced block as written, with its language and its code for the header's caption and copy button.
-    Code {
-        source: SharedString,
-        language: Option<SharedString>,
-        code: SharedString,
-    },
-    Alert {
-        kind: alerts::Kind,
-        title: SharedString,
-        body: SharedString,
-    },
-    Image {
-        alt: SharedString,
-        src: SharedString,
-    },
-}
 
 use crate::file_refs::{self, OpenFile};
 
@@ -72,32 +50,21 @@ impl Linked {
     }
 }
 
-/// The parts of one text; `None` when the text is plain prose, with no fence, alert or display math.
+/// The parts of one text; `None` when it is drawn whole.
 #[derive(Default)]
 struct Split {
     source: Option<SharedString>,
-    definitions: Definitions,
     parts: Option<Vec<View>>,
 }
 
-fn code(source: &str) -> View {
-    let (language, code) = content(source);
-    View::Code { source: source.to_owned().into(), language: language.map(|l| l.to_owned().into()), code: code.into() }
-}
-
-/// `text` with the definitions it refers to behind it; `None` when it needs none. One may refer to the next.
-fn given(text: &str, definitions: &Definitions) -> Option<SharedString> {
-    let mut with = text.to_owned();
-    for (name, definition) in definitions.iter() {
-        // A link's definition draws nothing, so every part takes it: its name may be wrapped over two lines here. A
-        // footnote's is drawn, and its mark cannot be wrapped.
-        let used = || !name.starts_with('^') || with.to_lowercase().contains(&format!("[{name}]"));
-        if !text.contains(definition.as_ref()) && used() {
-            with.push_str("\n\n");
-            with.push_str(definition);
+impl Split {
+    fn refresh(&mut self, source: &SharedString) {
+        if self.source.as_ref() == Some(source) {
+            return;
         }
+        self.parts = parts::of(source);
+        self.source = Some(source.clone());
     }
-    (with.len() > text.len()).then(|| with.into())
 }
 
 /// The state of one part's view, our own at every length: the Kit parses a long text behind the screen, and a column
@@ -110,101 +77,13 @@ fn part_state(id: ElementId, part: usize, source: &str, window: &mut Window, cx:
     state
 }
 
-/// What a view is handed for `source` of a document: itself when the reading thread found it drawable (`passed`),
-/// else what is written. Nothing is parsed here.
-fn handed(passed: &[SharedString], source: SharedString) -> SharedString {
-    if passed.contains(&source) {
-        return source;
-    }
-    depth::written(&source).into()
-}
-
-/// The one way a text of `MdBlocks` reaches a view. `passed` is a document's.
-fn text_view(
-    id: ElementId,
-    part: usize,
-    source: SharedString,
-    passed: Option<&[SharedString]>,
-    window: &mut Window,
-    cx: &mut App,
-) -> TextView {
-    let source = match passed {
-        Some(passed) => handed(passed, source),
-        None => source,
-    };
+/// The one way a text of `MdBlocks` reaches a view.
+fn text_view(id: ElementId, part: usize, source: SharedString, window: &mut Window, cx: &mut App) -> TextView {
     let state = part_state(id, part, &source, window, cx);
     if state.read(cx).is_parsing() {
         ui_kit::mark_unread(cx);
     }
     TextView::new(&state)
-}
-
-fn views(source: &str) -> Vec<View> {
-    let owned = |text: &str| SharedString::from(text.to_owned());
-    let mut out = Vec::new();
-    for part in split(source) {
-        match part {
-            Part::Code(text) => out.push(code(text)),
-            Part::Prose(text) => out.extend(alerts::split(text).into_iter().flat_map(|block| {
-                match block {
-                    Block::Prose(text) => images::split_images(&text)
-                        .into_iter()
-                        .map(|piece| match piece {
-                            ImageOrProse::Prose(p) => View::Prose(owned(p)),
-                            ImageOrProse::Image { alt, src } => View::Image { alt: owned(alt), src: owned(src) },
-                        })
-                        .collect::<Vec<_>>(),
-                    Block::Math(text) => vec![code(&text)],
-                    Block::Alert { kind, title, body } => vec![View::Alert { kind, title: owned(&title), body: owned(&body) }],
-                }
-            })),
-        }
-    }
-    out
-}
-
-/// The parts of a text as they are drawn; `None` when it is drawn whole. Each part is read on its own, so each is
-/// given the definitions it refers to and does not hold.
-fn arranged(source: &str, definitions: &Definitions) -> Option<Vec<View>> {
-    let mut parts = views(source);
-    let plain = matches!(parts.as_slice(), [View::Prose(_)]);
-    let mut added = false;
-    for part in &mut parts {
-        let text = match part {
-            View::Prose(text) => text,
-            View::Alert { body, .. } => body,
-            View::Code { .. } | View::Image { .. } => continue,
-        };
-        if let Some(with) = given(text, definitions) {
-            (*text, added) = (with, true);
-        }
-    }
-    (!plain || added).then_some(parts)
-}
-
-/// Every text `MdBlocks` hands a view for `source`.
-pub(crate) fn texts(source: &SharedString, definitions: &Definitions) -> Vec<SharedString> {
-    let text = |view| match view {
-        View::Prose(text) => Some(text),
-        View::Code { source, .. } => Some(source),
-        View::Alert { body, .. } => Some(body),
-        View::Image { .. } => None,
-    };
-    match arranged(source, definitions) {
-        Some(parts) => parts.into_iter().filter_map(text).collect(),
-        None => vec![source.clone()],
-    }
-}
-
-impl Split {
-    fn refresh(&mut self, source: &SharedString, definitions: &Definitions) {
-        if self.source.as_ref() == Some(source) && self.definitions == *definitions {
-            return;
-        }
-        self.parts = arranged(source, definitions);
-        self.source = Some(source.clone());
-        self.definitions = definitions.clone();
-    }
 }
 
 #[derive(IntoElement)]
@@ -215,41 +94,19 @@ pub struct MdBlocks {
     images: Option<ImageContext>,
     copy: CodeCopy,
     doors: links::Doors,
-    definitions: Definitions,
-    passed: Passed,
+    /// The parts of a piece of a document, made where it was read.
+    ready: Option<Arc<[View]>>,
 }
 
 pub fn markdown(id: impl Into<ElementId>, source: SharedString, spec: Option<Arc<TranscriptRowSpec>>, copy: CodeCopy) -> MdBlocks {
-    MdBlocks {
-        id: id.into(),
-        source,
-        spec,
-        images: None,
-        copy,
-        doors: links::Doors::default(),
-        definitions: Definitions::default(),
-        passed: Passed::default(),
-    }
+    MdBlocks { id: id.into(), source, spec, images: None, copy, doors: links::Doors::default(), ready: None }
 }
 
 impl MdBlocks {
-    /// What the text refers to and does not hold, for a piece of a document.
-    pub fn defining(mut self, definitions: Definitions) -> Self {
-        self.definitions = definitions;
-        self
-    }
-
-    /// Which texts of a document a view may draw, from its piece. A text not among them is shown as written.
-    pub fn passed(mut self, passed: Passed) -> Self {
-        self.passed = passed;
-        self
-    }
-
-    /// Makes every link clickable and hands its destination to `follow`: for a file, whose links the host has not
-    /// listed beforehand and judges one at a time. A file is untrusted: what the view cannot draw of it is shown as
-    /// written.
-    pub fn following(mut self, follow: links::Follow) -> Self {
-        self.doors.follow = Some(follow);
+    /// Draws `piece` of a document, whose text this view was made with: its parts as they were read and asked about.
+    /// Every link is clickable and hands its destination to `follow`: a file's links are judged one at a time.
+    pub fn following(mut self, piece: &Piece, follow: links::Follow) -> Self {
+        (self.ready, self.doors.follow) = (Some(piece.drawn.clone()), Some(follow));
         self
     }
 
@@ -281,14 +138,21 @@ impl RenderOnce for MdBlocks {
             linked.update(cx, |linked, _| linked.refresh(&self.source, spec));
             self.source = linked.read(cx).text.clone();
         }
-        // A document: its links are followed one at a time, and its texts pass the gate (`handed`).
-        let passed = self.doors.follow.is_some().then(|| self.passed.clone());
-        let passed = passed.as_deref();
-        let state = window.use_keyed_state((self.id.clone(), "split"), cx, |_, _| Split::default());
-        state.update(cx, |split, _| split.refresh(&self.source, &self.definitions));
-        let Some(parts) = state.read(cx).parts.clone() else {
-            return links::markdown(text_view(self.id, 0, self.source, passed, window, cx), self.spec, self.copy, 0, self.doors)
-                .into_any_element();
+        let mut source = self.source;
+        let parts = match self.ready.as_deref() {
+            Some([View::Prose(whole)]) => {
+                source = whole.clone();
+                None
+            }
+            Some(parts) => Some(parts.to_vec()),
+            None => {
+                let state = window.use_keyed_state((self.id.clone(), "split"), cx, |_, _| Split::default());
+                state.update(cx, |split, _| split.refresh(&source));
+                state.read(cx).parts.clone()
+            }
+        };
+        let Some(parts) = parts else {
+            return links::markdown(text_view(self.id, 0, source, window, cx), self.spec, self.copy, 0, self.doors).into_any_element();
         };
         let views = parts.into_iter().enumerate().map(|(ix, part)| {
             let id = self.id.clone();
@@ -298,7 +162,7 @@ impl RenderOnce for MdBlocks {
                 {
                     let header = code_copy::header(&self.copy, format!("{ix}:0"), language, code.clone(), cx);
                     let shown = links::markdown(
-                        text_view(id.clone(), ix, source, passed, window, cx),
+                        text_view(id.clone(), ix, source, window, cx),
                         self.spec.clone(),
                         self.copy.clone(),
                         ix,
@@ -314,7 +178,7 @@ impl RenderOnce for MdBlocks {
                     // The block's own header would scroll away with a long line, so it is drawn over the scroll area.
                     let header = code_copy::header(&self.copy, format!("{ix}:0"), language, code, cx);
                     let view = links::markdown(
-                        text_view(id.clone(), ix, source, passed, window, cx),
+                        text_view(id.clone(), ix, source, window, cx),
                         self.spec.clone(),
                         self.copy.clone(),
                         ix,
@@ -329,24 +193,14 @@ impl RenderOnce for MdBlocks {
                         .child(div().absolute().top_2().left_2().right_2().flex().justify_end().child(header))
                         .into_any_element()
                 }
-                View::Prose(text) => links::markdown(
-                    text_view(id, ix, text, passed, window, cx),
-                    self.spec.clone(),
-                    self.copy.clone(),
-                    ix,
-                    self.doors.clone(),
-                )
-                .into_any_element(),
+                View::Prose(text) => {
+                    links::markdown(text_view(id, ix, text, window, cx), self.spec.clone(), self.copy.clone(), ix, self.doors.clone())
+                        .into_any_element()
+                }
                 View::Alert { kind, title, body } => {
                     let body = (!body.trim().is_empty()).then(|| {
-                        links::markdown(
-                            text_view(id, ix, body, passed, window, cx),
-                            self.spec.clone(),
-                            self.copy.clone(),
-                            ix,
-                            self.doors.clone(),
-                        )
-                        .into_any_element()
+                        links::markdown(text_view(id, ix, body, window, cx), self.spec.clone(), self.copy.clone(), ix, self.doors.clone())
+                            .into_any_element()
                     });
                     md_alert::callout(kind, title, body, cx)
                 }

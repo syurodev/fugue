@@ -71,7 +71,8 @@ impl AppFrame {
                     code.close(at);
                 }
             }
-            CodeAction::CloseOthers(key) => {
+            // A key of a tab that is gone, or has taken another name since its menu was made, closes nothing.
+            CodeAction::CloseOthers(key) if at(code, key).is_some() => {
                 let others: Vec<String> = code.tabs().map(tab_key).filter(|held| held != key.as_ref()).collect();
                 for other in others {
                     if let Some(at) = at(code, &other.into()) {
@@ -82,6 +83,7 @@ impl AppFrame {
                     code.activate(at);
                 }
             }
+            CodeAction::CloseOthers(_) => {}
             CodeAction::Move { key, to } => {
                 if let Some(from) = at(code, key) {
                     code.move_tab(from, *to);

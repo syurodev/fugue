@@ -11,8 +11,8 @@ use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{diagrams, DiagramLook, Diagrams, Drawing};
 use ui_kit::{
-    change_height, h_scroll, px, screen_px, SegmentedTabs, TabItem, Tokens, DIAGRAM_SERIES, DIAGRAM_TAG_TEXT, HEIGHT_TIME, LINE_CAPTION,
-    RADIUS_SM, TEXT_CAPTION,
+    change_height, h_scroll, px, screen_px, SegmentedTabs, TabItem, Tokens, DIAGRAM_SERIES, DIAGRAM_TAG_TEXT, LINE_CAPTION, RADIUS_SM,
+    TEXT_CAPTION,
 };
 
 use crate::code_copy;
@@ -177,11 +177,11 @@ fn picture_or_wait(
     let coming = block.place.near && block.answer == Drawing::Pending;
     let scrolled = block.scroll.clone();
     let step = block.step();
-    let growing = block.growing.filter(|(_, since)| since.elapsed() < HEIGHT_TIME);
+    let growing = block.growing;
     let (ring, soft) = (Tokens::of(cx).row_cursor(), cx.theme().skeleton);
     let drawn = picture.is_some() && width.is_some();
     // Not at its height while a picture is coming: a column keeps none of what stands in for it.
-    if !drawn && (picture.is_some() || block.place.near && block.answer == Drawing::Pending) {
+    if !drawn && (picture.is_some() || block.place.near && block.answer == Drawing::Pending) || growing.is_some() {
         ui_kit::mark_unread(cx);
     }
     if let (Some((picture, scale)), Some(room)) = (picture, width) {
@@ -218,7 +218,7 @@ fn picture_or_wait(
         let scroll = h_scroll(SharedString::from(format!("{id}:scroll")), line).handle(scrolled);
         let area = div().id(SharedString::from(format!("{id}:picture"))).w_full().min_w_0().child(scroll);
         return match growing {
-            Some((from, _)) => {
+            Some(from) => {
                 let to = height + ui_kit::px(2.0 * PAD);
                 change_height(area, SharedString::from(format!("{id}:grow")), screen_px(from), to)
             }

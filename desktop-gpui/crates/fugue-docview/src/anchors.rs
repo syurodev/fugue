@@ -9,9 +9,10 @@ use markdown::mdast::Node;
 /// `-1`, `-2` and so on.
 pub(crate) fn of(root: &Node) -> Vec<(String, u32)> {
     let (mut found, mut seen) = (Vec::new(), HashMap::<String, u32>::new());
-    let mut stack = vec![root];
-    while let Some(node) = stack.pop() {
-        let line = node.position().map_or(0, |at| at.start.line.saturating_sub(1) as u32);
+    // With each node the line of the one it is in: what was read again from a span of math counts its lines from it.
+    let mut stack = vec![(root, 0)];
+    while let Some((node, above)) = stack.pop() {
+        let line = node.position().map_or(0, |at| at.start.line.saturating_sub(1) as u32).max(above);
         match node {
             Node::Heading(_) => {
                 let name = slug(&words(node));
@@ -22,7 +23,7 @@ pub(crate) fn of(root: &Node) -> Vec<(String, u32)> {
             Node::Html(html) => found.extend(tags(&html.value).map(|name| (name.to_lowercase(), line))),
             _ => {}
         }
-        stack.extend(node.children().into_iter().flatten().rev());
+        stack.extend(node.children().into_iter().flatten().rev().map(|child| (child, line)));
     }
     found
 }
@@ -80,6 +81,12 @@ mod tests {
         let found: Vec<(String, u32)> = of(&root);
         let want = [("the-fugue-guide-part-1", 0), ("cài-đặt", 2), ("setup", 4), ("old-name", 6), ("setup-1", 8)];
         assert_eq!(found, want.map(|(name, line)| (name.to_owned(), line)));
+    }
+
+    #[test]
+    fn a_tag_in_a_span_read_again_stands_at_its_own_paragraph() {
+        let root = crate::depth::tree("# A\n\nb $<a id=\"x\"></a>$").unwrap_or_else(|| unreachable!());
+        assert_eq!(of(&root), [("a".to_owned(), 0), ("x".to_owned(), 2)]);
     }
 
     #[test]

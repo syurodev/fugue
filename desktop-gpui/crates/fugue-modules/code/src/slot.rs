@@ -294,9 +294,14 @@ impl CodeSlot {
             self.pending = None;
         }
         if reading {
-            self.editor = None;
+            // Back from the source of the same file: the line read there is where the page goes.
+            let source = self.editor.take().filter(|shown| shown.key == key);
+            let line = source.map(|shown| shown.text.first_line(cx).unwrap_or(shown.line));
             let page = self.readings.entry(key).or_insert_with(|| Reading::new(content, tab.scroll));
             page.take(content);
+            if let Some(line) = line {
+                page.stand_at(line);
+            }
             if let Some((line, _)) = lines {
                 page.go_to(line, self.jumps);
             }
