@@ -219,6 +219,23 @@ impl Memory {
         }
     }
 
+    /// Checks whether `pending` matches `c` using the same rules as `take_pending`.
+    fn pending_matches(pending: &Pending, c: &Connection) -> bool {
+        let weaker = pending.ssl_mode.is_some_and(|asked| c.ssl_mode < asked);
+        let other_ca = !pending.ssl_ca_path.is_empty() && pending.ssl_ca_path != c.settings.ssl_ca_path;
+        let elsewhere = (&pending.host, pending.port) != (&c.settings.host, c.port) || other_ca;
+        !(elsewhere || !c.settings.ssh_config_id.is_empty() || weaker)
+    }
+
+    /// Returns a copy of the pending password behind `handle` without consuming it, or `None`
+    /// when unknown, expired, or for a different endpoint.
+    pub(crate) fn peek_pending(&self, handle: &str, c: &Connection, clock: &dyn Clock) -> Option<Value> {
+        let mut held = self.held();
+        held.purge(clock.now());
+        let (pending, _) = held.pending.get(handle)?;
+        Self::pending_matches(pending, c).then(|| pending.password.clone())
+    }
+
     /// Takes the password behind `handle`, or `None` when it is unknown or expired: one save gets
     /// it. It is refused, and stays, for another host or port than the URL named, without the CA
     /// file it named, for a weaker SSL mode than it asked for, and for a tunnel it did not name.
@@ -226,10 +243,7 @@ impl Memory {
         let mut held = self.held();
         held.purge(clock.now());
         let Some((pending, _)) = held.pending.get(handle) else { return Ok(None) };
-        let weaker = pending.ssl_mode.is_some_and(|asked| c.ssl_mode < asked);
-        let other_ca = !pending.ssl_ca_path.is_empty() && pending.ssl_ca_path != c.settings.ssl_ca_path;
-        let elsewhere = (&pending.host, pending.port) != (&c.settings.host, c.port) || other_ca;
-        if elsewhere || !c.settings.ssh_config_id.is_empty() || weaker {
+        if !Self::pending_matches(pending, c) {
             return Err(invalid(
                 "the password of the parsed URL belongs to another endpoint, a weaker SSL mode or a tunnel it did not name",
             ));

@@ -8,7 +8,7 @@ use fugue_storage::rusqlite::Connection as Sqlite;
 
 use super::guards::{password_of, stored};
 use super::{code, draft, draft_of, global, secret, Fixture, CANARY};
-use crate::{Draft, SaveInput, SaveMode, Scope, Secrets, SshConfigs};
+use crate::{Answer, Draft, SaveInput, SaveMode, Scope, Secrets, SshConfigs, TunnelForward};
 
 struct ScriptedSsh {
     answers: Mutex<VecDeque<Result<Scope, Error>>>,
@@ -27,6 +27,16 @@ impl ScriptedSsh {
 impl SshConfigs for ScriptedSsh {
     fn scope(&self, _conn: &Sqlite, _config_id: &str, _workspace_id: &str) -> Result<Scope, Error> {
         self.answers.lock().unwrap_or_else(PoisonError::into_inner).pop_front().unwrap_or_else(|| Ok(global()))
+    }
+
+    fn forward<'a>(
+        &'a self,
+        _config_id: &'a str,
+        _workspace_id: &'a str,
+        _host: &'a str,
+        _port: u16,
+    ) -> Answer<'a, Result<TunnelForward, Error>> {
+        Box::pin(async { Err(Error::new(Code::SSHConnectFailed, "scripted ssh has no tunnel")) })
     }
 }
 

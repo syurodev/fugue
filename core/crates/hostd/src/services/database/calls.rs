@@ -3,11 +3,14 @@
 
 use std::sync::Arc;
 
-use fugue_database::{Database, Listing, SaveInput, Secrets};
+use fugue_database::{Database, Listing, SaveInput, Secrets, StepEvent, TestInput, TestResult};
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
 use fugue_proto::generated::fugue::database::v1 as pb;
-use fugue_rpc::RpcResult;
+use fugue_rpc::{BoxEventStream, RpcResult};
+use futures::stream;
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 use super::{refused, wire};
 use crate::errors::rpc_error;
@@ -106,6 +109,63 @@ pub(super) async fn list_history(db: Arc<Database>, req: pb::ListHistoryRequest)
     let found = db.list_history(&req.connection_id, &req.workspace_id, &req.search, limit).await;
     let entries = found.map_err(refused("list database history"))?.into_iter().map(wire::entry).collect();
     Ok(pb::ListHistoryResponse { entries, ..Default::default() })
+}
+
+pub(super) struct TestArgs {
+    connection: Option<pb::DbConnection>,
+    workspace_id: String,
+    secrets: Secrets,
+    pending_id: String,
+}
+
+pub(super) fn take_test(req: pb::TestConnectionRequest) -> TestArgs {
+    TestArgs {
+        connection: req.connection.into_option(),
+        workspace_id: req.workspace_id,
+        secrets: Secrets { password: Secret::new(req.password), key_password: Secret::new(req.key_password) },
+        pending_id: req.pending_id,
+    }
+}
+
+enum TestStreamItem {
+    Step(StepEvent),
+    Done(TestResult),
+    Failed(Error),
+}
+
+pub(super) async fn test_connection(db: Arc<Database>, args: TestArgs) -> RpcResult<BoxEventStream<pb::TestConnectionResponse>> {
+    let given = args.connection.ok_or_else(|| rpc_error(&Error::new(Code::InvalidArgument, "connection is required")))?;
+    let input =
+        TestInput { draft: wire::draft(given)?, workspace_id: args.workspace_id, secrets: args.secrets, pending_id: args.pending_id };
+    let (tx, rx) = mpsc::channel(16);
+    let cancel = CancellationToken::new();
+    let task_cancel = cancel.clone();
+    tokio::spawn(async move {
+        let tx_step = tx.clone();
+        let res = db
+            .test_connection(input, task_cancel, move |step| {
+                let _ = tx_step.try_send(TestStreamItem::Step(step));
+            })
+            .await;
+        match res {
+            Ok(result) => {
+                let _ = tx.send(TestStreamItem::Done(result)).await;
+            }
+            Err(err) => {
+                let _ = tx.send(TestStreamItem::Failed(err)).await;
+            }
+        }
+    });
+    let drop_guard = cancel.drop_guard();
+    Ok(Box::pin(stream::unfold((rx, Some(drop_guard)), |(mut rx, guard)| async move {
+        let item = rx.recv().await?;
+        let (msg, next_guard) = match item {
+            TestStreamItem::Step(step) => (Ok(wire::test_step_response(&step)), guard),
+            TestStreamItem::Done(result) => (Ok(wire::test_result_response(result)), None),
+            TestStreamItem::Failed(err) => (Err(refused("test database connection")(err)), None),
+        };
+        Some((msg, (rx, next_guard)))
+    })))
 }
 
 pub(super) async fn clear_history(db: Arc<Database>, req: pb::ClearHistoryRequest) -> RpcResult<pb::ClearHistoryResponse> {
