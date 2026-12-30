@@ -132,11 +132,11 @@ fn a_part_too_crowded_to_draw_is_not_handed_to_the_view() {
     }
 }
 
-/// Line two is prose in the document and thousands of lists as the body of the alert: asking about it takes
+/// Line two is prose in the document and more lists than the view draws as the body of the alert: asking about it takes
 /// long, so it is asked where the document is read and never while it is drawn.
 #[gpui::test]
 fn drawing_a_document_parses_none_of_it(cx: &mut TestAppContext) {
-    let pieces = read(format!("> [!NOTE]\n> {}x\n", "2. ".repeat(3000)));
+    let pieces = read(format!("> [!NOTE]\n> {}x\n", "2. ".repeat(60)));
     assert!(!pieces.is_empty() && pieces.iter().all(|piece| piece.passed.is_empty()), "refused");
     crate::depth::PARSES.set(0);
     draw(pieces, cx);

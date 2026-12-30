@@ -14,8 +14,11 @@ use markdown::ParseOptions;
 // measured (`span` 101, `div` 375). Each cap is about half of that.
 /// Nodes inside one another: room for some fourteen lists or thirty quotes.
 const DEPTH: usize = 30;
-/// Tags that start in one piece of HTML.
+/// Tags that start in one block of HTML, or in one run of text.
 const TAGS: usize = 32;
+/// Quotes and list items opened on one line. The parser takes time that grows with their square: 53 s for a line of
+/// 32 KiB of them, so such a text is refused before it is read.
+const CONTAINERS: usize = 100;
 /// Elements that hold nothing, in HTML.
 const VOID: [&str; 14] = ["area", "base", "br", "col", "embed", "hr", "img", "input", "keygen", "link", "meta", "source", "track", "wbr"];
 
@@ -44,16 +47,62 @@ pub(crate) fn deep(root: &Node) -> bool {
     false
 }
 
-/// Whether one piece of HTML in the tree has more tags than the view can draw. The view reads each on its own.
+/// Whether HTML in the tree has more tags than the view can draw where it reads them together: a block of HTML on its
+/// own, and all the tags of one run of text, since it pairs an opening tag with its close and draws one inside another.
 fn crowded(root: &Node) -> bool {
     let mut stack = vec![root];
     while let Some(node) = stack.pop() {
-        if matches!(node, Node::Html(html) if tags(&html.value) > TAGS) {
+        let found = match node {
+            Node::Html(html) => tags(&html.value),
+            Node::Paragraph(_) | Node::Heading(_) | Node::TableCell(_) => inline_tags(node),
+            _ => {
+                stack.extend(node.children().into_iter().flatten());
+                0
+            }
+        };
+        if found > TAGS {
             return true;
+        }
+    }
+    false
+}
+
+/// The tags of all the HTML in one run of text.
+fn inline_tags(run: &Node) -> usize {
+    let (mut stack, mut found) = (vec![run], 0);
+    while let Some(node) = stack.pop() {
+        if let Node::Html(html) = node {
+            found += tags(&html.value);
         }
         stack.extend(node.children().into_iter().flatten());
     }
-    false
+    found
+}
+
+/// How many quotes and list items the start of `line` opens, as far as `CONTAINERS` matters.
+fn containers(line: &str) -> usize {
+    let mut rest = line.trim_start_matches([' ', '\t']);
+    let mut opened = 0;
+    while opened <= CONTAINERS {
+        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        let after = if let Some(after) = rest.strip_prefix('>') {
+            after
+        } else {
+            let marker = match digits {
+                0 => rest.strip_prefix(['-', '*', '+']),
+                1..=9 => rest.get(digits..).and_then(|rest| rest.strip_prefix(['.', ')'])),
+                _ => None,
+            };
+            let footnote = || rest.strip_prefix("[^").and_then(|rest| rest.split_once("]:")).map(|(_, after)| after);
+            match marker.filter(|after| after.is_empty() || after.starts_with([' ', '\t'])).or_else(footnote) {
+                Some(after) => after,
+                None => break,
+            }
+        };
+        opened += 1;
+        rest = after.trim_start_matches([' ', '\t']);
+    }
+    opened
 }
 
 /// Whether HTML of the text has too many tags, read with its math or as prose.
@@ -93,6 +142,9 @@ thread_local!(pub(crate) static PARSES: std::cell::Cell<usize> = const { std::ce
 
 /// The tree of `source` as the view reads it, with its math or as prose; `None` when the parser refuses it.
 pub(crate) fn parse(source: &str, math: bool) -> Option<Node> {
+    if source.split(['\n', '\r']).any(|line| containers(line) > CONTAINERS) {
+        return None;
+    }
     #[cfg(test)]
     PARSES.set(PARSES.get() + 1);
     let mut options = ParseOptions::gfm();
@@ -120,7 +172,27 @@ pub(crate) fn tree(source: &str) -> Option<Node> {
 
 #[cfg(test)]
 mod tests {
-    use super::tags;
+    use super::{containers, drawable, parse, tags, CONTAINERS, PARSES};
+
+    #[test]
+    fn tags_of_one_run_of_text_count_together() {
+        for (start, end) in [("a ", ""), ("# a ", ""), ("| ", " |\n|---|\n"), ("*a ", "*")] {
+            assert!(!drawable(&format!("{start}{}x{}{end}", "<b>".repeat(40), "</b>".repeat(40))), "{start}");
+        }
+        assert!(drawable(&"- runs <file> here\n".repeat(40)));
+    }
+
+    #[test]
+    fn a_line_that_opens_too_many_containers_is_not_parsed() {
+        for unit in ["> ", ">", "2. ", "- ", "1) ", "[^a]: "] {
+            PARSES.set(0);
+            assert!(parse(&format!("a\n\n{}x\n", unit.repeat(CONTAINERS + 1)), true).is_none(), "{unit}");
+            assert_eq!(PARSES.get(), 0, "{unit}");
+            assert_eq!(containers(&format!("{}x", unit.repeat(CONTAINERS))), CONTAINERS, "{unit}");
+        }
+        assert_eq!(containers("2026. was a year, 3.5 > 2"), 1);
+        assert_eq!(containers("**bold** -1"), 0);
+    }
 
     #[test]
     fn every_tag_that_starts_counts_wherever_it_stands() {

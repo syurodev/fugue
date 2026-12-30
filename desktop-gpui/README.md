@@ -418,8 +418,9 @@ licence is `desktop/src/kit/fonts/JetBrainsMono-OFL.txt`), so the two frames can
 else in `Cargo.lock` is transitive.
 
 The lock includes weak-copyleft MPL-2.0 packages (`cbindgen`, `dwrote`, `option-ext`) and no GPL-only packages.
-It has 765 packages. Eight of them are tree-sitter crates: they are MIT, they compile C through `cc`, and
-`tree-sitter-json` comes in through the Kit's `tree-sitter` feature (the five grammars above are ours).
+The tree-sitter crates are MIT and compile C through `cc`; `tree-sitter-json` comes in
+through the Kit's `tree-sitter` feature. The other grammars are ours, listed in `docs/dependencies.md`, and
+`crates/ui-kit/src/languages.rs` says which tag or file name asks for which.
 
 ## Patched GPUI crate
 
@@ -1112,7 +1113,7 @@ Used from the Kit as is:
   spike cheap; it exists in 1.0.0 but is not in the crates.io docs.
 - `TextView::markdown`: Markdown parse on a background task, cached per element id, incremental append for
   streamed text, tables, lists, inline code, links and tree-sitter code highlighting (the grammars are Cargo
-  features of `gpui-component`: `tree-sitter-{bash,go,python,rust,typescript}`).
+  features of `gpui-component`, but for bash and YAML; `ui-kit` puts its own bounded highlighter in the Kit's place, FUG-705).
 - `Textarea` + `TextareaState` (`auto_grow(1, 8)`, `submit_on_enter(true)`): the multi-line input.
 - `Button`, `Icon`, `Theme`, the FUG-379 theme.
 

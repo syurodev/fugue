@@ -78,7 +78,7 @@ fn a_piece_is_given_what_it_refers_to_and_nothing_else() {
 fn a_document_nested_without_end_has_no_pieces() {
     // Deeper a column at a time, after a quote mark each.
     let quoted: String = (0..300).map(|n| format!("> {}- x\n", "  ".repeat(n))).collect();
-    for source in [quoted, ">".repeat(3000), format!("{}x", "- ".repeat(1000)), format!("$$\n{} x\n$$\n", ">".repeat(3000))] {
+    for source in [quoted, ">".repeat(90), format!("{}x", "- ".repeat(90)), format!("$$\n{} x\n$$\n", ">".repeat(90))] {
         assert_eq!(pieces(&source), None, "{}", source.get(..40).unwrap_or(&source));
     }
     // What a person writes is read: placeholders in a table, a large block of data.

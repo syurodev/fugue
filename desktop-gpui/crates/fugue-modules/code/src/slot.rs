@@ -362,7 +362,7 @@ impl CodeSlot {
                 shown.stamp.clone_from(stamp);
             }
             _ => {
-                let text = CodeText::new(language, content, tab.scroll, window, cx);
+                let text = CodeText::new(ui_kit::grammar_of_file(&tab.path).unwrap_or(language), content, tab.scroll, window, cx);
                 // Keys go on working after a tab is changed by them.
                 if self.focus.is_focused(window) {
                     window.focus(&text.focus_handle(cx), cx);

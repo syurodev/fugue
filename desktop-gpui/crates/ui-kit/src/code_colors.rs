@@ -1,5 +1,5 @@
 //! The colours of a fenced code block, in the place of the Kit's own highlighter of a `TextView`: that one parses on
-//! the UI thread with no bound, and some texts crash the grammar or hold the thread for seconds. Found in FUG-705.
+//! the UI thread with no bound, and some texts hold the thread for seconds. It also knows fewer tags. Found in FUG-705.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
@@ -8,11 +8,13 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, HighlightStyle};
 use gpui_base::text::{CodeBlock, TextViewDefaults};
-use gpui_component::highlighter::{HighlightTheme, LanguageRegistry, SyntaxHighlighter};
+use gpui_component::highlighter::{HighlightTheme, SyntaxHighlighter};
 use gpui_component::{ActiveTheme as _, Rope};
 
 use crate::code_bounds::parsable;
 use crate::draw_end::DrawEnd;
+use crate::grammars::{parser_name, register_grammars};
+use crate::languages::grammar_of_tag;
 
 /// A parse that takes longer is given up and the block stays plain.
 const PARSE_BUDGET: Duration = Duration::from_millis(100);
@@ -35,13 +37,14 @@ type Highlights = Vec<(Range<usize>, HighlightStyle)>;
 /// Puts this highlighter in the place of the Kit's. The Kit writes its own back at every change of its theme, so this
 /// goes after the last one. A view keeps the colours of a block while it is handed the same highlighter.
 pub(crate) fn install_code_colors(cx: &mut App) {
+    register_grammars();
     let theme = cx.theme().highlight_theme.clone();
     PAINTER.with(|painter| painter.borrow_mut().seen.clear());
     let draw = DrawEnd::watch(cx, || PAINTER.with(|painter| painter.borrow_mut().spent = Duration::ZERO));
     TextViewDefaults::global(cx)
         .with_code_block_highlighter(move |block: &CodeBlock| {
-            let grammar = block.lang().and_then(|tag| LanguageRegistry::singleton().language(&tag));
-            let styles = grammar.map_or_else(Vec::new, |grammar| colours(&grammar.name, &block.code(), &theme));
+            let grammar = block.lang().and_then(|tag| grammar_of_tag(&tag));
+            let styles = grammar.map_or_else(Vec::new, |grammar| colours(grammar, &block.code(), &theme));
             draw.ask();
             styles
         })
@@ -55,8 +58,11 @@ struct Seen {
     styles: Option<Highlights>,
 }
 
+/// The painter of the app; a test makes its own with `default`, which reads no clock.
 #[derive(Default)]
 struct Painter {
+    /// What a parse may take. Without one no time is measured, so no draw uses up its share either.
+    parse_budget: Option<Duration>,
     // Compiling a grammar's queries costs more than a parse of a usual block.
     parsers: HashMap<String, SyntaxHighlighter>,
     seen: VecDeque<Seen>,
@@ -65,7 +71,7 @@ struct Painter {
 }
 
 thread_local! {
-    static PAINTER: RefCell<Painter> = RefCell::default();
+    static PAINTER: RefCell<Painter> = RefCell::new(Painter { parse_budget: Some(PARSE_BUDGET), ..Painter::default() });
 }
 
 /// The styles of `code` read as `grammar`; none when it may not be parsed, is too slow to parse or of a shape too slow
@@ -106,15 +112,18 @@ impl Painter {
     }
 
     fn parse(&mut self, grammar: &str, code: &str, theme: &HighlightTheme) -> Option<Highlights> {
+        let name = parser_name(grammar, code.len());
         // Compiling is once for a grammar, so it is not the block's to pay.
-        let parser = self.parsers.entry(grammar.to_owned()).or_insert_with(|| SyntaxHighlighter::new(grammar));
+        let parser = self.parsers.entry(name.to_owned()).or_insert_with(|| SyntaxHighlighter::new(name));
         let start = Instant::now();
-        let parsed = parser.update(None, &Rope::from_str(code), Some(PARSE_BUDGET));
+        let parsed = parser.update(None, &Rope::from_str(code), self.parse_budget);
         let styles = (parsed && plain_shape(parser)).then(|| parser.styles(&(0..code.len()), theme));
-        self.spent += start.elapsed();
+        if self.parse_budget.is_some() {
+            self.spent += start.elapsed();
+        }
         if !parsed {
             // What is left of a parse given up belongs to another text.
-            self.parsers.remove(grammar);
+            self.parsers.remove(name);
         }
         styles
     }
