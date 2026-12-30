@@ -100,3 +100,9 @@ dbg_macro = "deny"
 lto = "thin"
 codegen-units = 16
 strip = true
+
+# Touchpad scroll momentum on Wayland (FUG-702): gpui_platform_linux 0.3.0 plus upstream PR
+# zed-industries/gpui#1028 and our fixes, from a public fork. Only this crate comes from it; see README.md
+# "Patched GPUI crate" for how to update it and when to drop it.
+[patch.crates-io]
+gpui_platform_linux = { git = "https://github.com/syurodev/gpui", rev = "c5ecf37701f4c2457c9c493d1fa0f1cf8ef7a367" }

@@ -1,0 +1,7 @@
+[workspace]
+members = ["crates/*"]
+
+[patch.crates-io]
+stale = { git = "https://example.com/fork", rev = "0123456789abcdef0123456789abcdef01234567" }
+copied = { git = "https://example.com/fork", rev = "0123456789abcdef0123456789abcdef01234567" }
+branch = { git = "https://example.com/fork", branch = "main" }
