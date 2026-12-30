@@ -202,8 +202,9 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
     let (transcripts, redactor) = open_transcripts(&store, &vault, &hub, &logger).await?;
     let secrets = secrets::open(&store, &vault, &hub, &logger, transcripts.mask()).map_err(|e| format!("open the secrets: {e}"))?;
     let approvals = open_approvals(&store, &vault, &hub, &logger, &secrets, redactor)?;
-    let database = database::open(&store, &vault, &logger, transcripts.mask());
     let env: Vec<_> = std::env::vars_os().collect();
+    let ssh = ssh::open(ssh::Ports::host(&store, &vault, &hub, &logger, transcripts.mask(), &env)).map_err(|e| format!("open ssh: {e}"))?;
+    let database = database::open(&store, &vault, &logger, transcripts.mask(), Arc::clone(&ssh));
     let ports = accounts::Ports {
         state: Arc::clone(&state),
         hub: Arc::clone(&hub),
@@ -238,7 +239,6 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
     .await?;
     let memory =
         memory::open(&store, Arc::clone(&workspaces), &hub, &logger).await.map_err(|e| format!("open the workspace memory: {e}"))?;
-    let ssh = ssh::open(ssh::Ports::host(&store, &vault, &hub, &logger, transcripts.mask(), &env)).map_err(|e| format!("open ssh: {e}"))?;
     let hf = HostFile {
         pid: std::process::id(),
         started_at: state.started_at_rfc3339.clone(),

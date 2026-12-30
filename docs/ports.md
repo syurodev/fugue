@@ -1962,15 +1962,17 @@ Not there yet:
 
 - The other methods of the service answer `unimplemented` (test, databases, schema, sessions, queries,
   export, agent tools).
-- SSH configurations: the database service does not look one up in the host's SSH service yet, so a
-  connection that names one cannot be saved (`database.invalid_connection`). One the Go host saved is listed
-  and read.
+- Opening SSH forwards for database connections waits on the drivers; saving a connection that names an
+  SSH configuration is wired through the host's SSH service.
 - `Database::record` writes a history entry; nothing calls it until queries run here.
 - `Database::config_users` names the connections that use a configuration; the SSH service reads the rows
   itself.
 
 Stricter than the Go host, or different:
 
+- A save checks its SSH configuration synchronously inside its SQLite write transaction(s) (prepare, detach
+  and final commit), so an unconfirmed SSH delete landing between the initial check and commit causes the
+  save to fail rather than committing an uncounted reference.
 - The names of a URL's TLS parameters are compared by ASCII letters only. Go also folds the long s and the
   Kelvin sign, and turns SSL off for such a spelling; the port does not read it, and refuses it where it still
   holds a TLS word.
@@ -2048,8 +2050,8 @@ Stricter than the Go host, or different:
   taken before that, after the lengths of the request's secrets are checked: a save that is refused later has
   used it up.
 - After a real failure past the drop of the old secrets (disk, vault lock) the record has already moved,
-  without a password. Where it had no stored secret, it still names the old endpoint, and what was held in
-  memory for it is gone.
+  without a password. Where it had no stored secret, a failure before the write commits leaves the old
+  endpoint and what was held in memory for it intact.
 - A closed service takes no write and no new secret.
 - A damaged record is listed with `prod_like` true. The contract has no field that marks it as damaged.
 - The expiry timer counts monotonic time, which stands still while the machine sleeps, so a secret nobody
