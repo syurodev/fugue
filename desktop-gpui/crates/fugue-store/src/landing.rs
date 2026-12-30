@@ -28,15 +28,12 @@ impl Transcript {
         self.landing.as_deref() == Some(key)
     }
 
-    /// The row asked for the room above it and the list has moved: the view is parked where it stands now. The list
-    /// moved inside a draw, which tells no one, so another draw is asked for: it reads the place again (an older page
-    /// is loaded from there).
-    pub fn landed(&mut self, cx: &mut Context<Self>) {
+    /// The row asked for the room above it and the list has moved: the view is parked where it stands now.
+    pub fn landed(&mut self, cx: &Context<Self>) {
         if let Some(key) = self.landing.take() {
             let top = view_of(self.scroller.read(cx)).top;
             self.anchor.parked(top);
             self.rest_at_message(&key, top);
-            cx.notify();
         }
     }
 }
