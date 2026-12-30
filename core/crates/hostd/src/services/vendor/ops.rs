@@ -191,7 +191,14 @@ impl VendorSessions {
     }
 
     /// One delivery: the durable claim first, a resume if the session is stopped, then the actor.
-    async fn deliver(self: &Arc<Self>, session: &str, input: Input, sent: Sent, claim: Claim, compaction: bool) -> Result<(), Failed> {
+    async fn deliver(
+        self: &Arc<Self>,
+        session: &str,
+        mut input: Input,
+        mut sent: Sent,
+        claim: Claim,
+        compaction: bool,
+    ) -> Result<(), Failed> {
         if !self.unlocked() {
             return Err(failure::vault_locked());
         }
@@ -203,6 +210,8 @@ impl VendorSessions {
         if claim.delivered(records, session).await? {
             return Ok(());
         }
+        // Held until the actor answers, so that a Stop finds the message all the way there.
+        let _preparing = self.fit_input(session, &mut input, &mut sent).await?;
         let started = Instant::now();
         // A Compact is for the session the user saw live: it starts no stopped one.
         if compaction {
@@ -261,8 +270,13 @@ impl VendorSessions {
     pub(super) async fn interrupt_command(self: &Arc<Self>, command_id: &str, session: &str) -> Result<bool, Failed> {
         let (service, id) = (Arc::clone(self), session.to_owned());
         let work = async move {
-            let live = service.live(&id).ok_or_else(failure::not_live)?;
-            live.interrupt(service.relay.as_ref()).map(|()| Done::Nothing)
+            // A message being scaled down has no turn yet; a Stop keeps it back.
+            let preparing = service.preparing.stop(&id);
+            let stopped = match service.live(&id) {
+                Some(live) => live.interrupt(service.relay.as_ref()),
+                None => Err(failure::not_live()),
+            };
+            stopped.or_else(|failed| if preparing { Ok(()) } else { Err(failed) }).map(|()| Done::Nothing)
         };
         let done = self.commands.run(command_id, &["interrupt", session], INTERRUPT_LIMIT, work).await?;
         Ok(done.is_some())
@@ -279,6 +293,8 @@ impl VendorSessions {
         // A resume under way has no actor to ask: it is told here, and its token ends at once.
         self.note_close(session);
         self.tokens.revoke_session(session);
+        // A message being scaled down goes with it.
+        self.preparing.stop(session);
         if let Some(live) = self.live(session) {
             live.request_close(CloseReason::UserRequest);
             live.wait().await;

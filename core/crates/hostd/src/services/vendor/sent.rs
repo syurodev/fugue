@@ -5,10 +5,12 @@ use std::sync::Arc;
 
 use fugue_transcript::{MessageFile, UserMessageContent};
 use fugue_vendor_contract::{sanitize_attachment_name, Attachment, AttachmentKind};
+use tokio_util::sync::CancellationToken;
 
 use super::actor::Actor;
 use crate::config::LogLevel;
 use crate::services::images;
+use crate::services::transcript::attachment::drawable;
 
 /// Images are kept while the session's stored payloads stay within this: half of the session's limit, so that
 /// pictures do not take the room of what is said after them.
@@ -16,24 +18,15 @@ pub(crate) const KEPT_BYTES_BUDGET: u64 = 512 << 20;
 /// The payload kind of the pieces.
 const PIECE_KIND: &str = "message_attachment";
 
-/// The most memory the app decodes one image with: bytes it could not draw would be downloaded for nothing.
-const MAX_DECODED_BYTES: u64 = 192 << 20;
-
-/// A readable image within what the app decodes. A PNG of 16 bits a channel takes twice the room per pixel.
-fn drawable(data: &[u8]) -> bool {
-    let Ok(info) = fugue_imagehdr::inspect(data) else { return false };
-    // The bit depth is the ninth byte of the IHDR, which `inspect` has found at its place.
-    let deep = info.media.as_str() == "image/png" && data.get(24) == Some(&16);
-    let per_pixel = if deep { 8 } else { 4 };
-    u64::from(info.width) * u64::from(info.height) * per_pixel <= MAX_DECODED_BYTES
-}
-
 struct SentFile {
     name: String,
     media_type: &'static str,
     size: usize,
-    /// The bytes of a file that is a readable image; nothing else is kept.
+    /// The bytes of a file that is a readable image.
     image: Option<Arc<Vec<u8>>>,
+    /// Whether they are held and stored: the app can draw the image, or a model was given an
+    /// overview of it and may ask for the original.
+    keep: bool,
     /// Empty for a file that is no image.
     image_id: String,
 }
@@ -42,6 +35,8 @@ struct SentFile {
 pub(super) struct Sent {
     text: String,
     files: Vec<SentFile>,
+    /// Set by a Stop that came while the images were scaled down.
+    pub(super) stop: Option<CancellationToken>,
 }
 
 /// The type a file is kept and served under. The declared one is the client's word, and its subtype and parameters
@@ -62,7 +57,8 @@ fn kept_type(media_type: &str) -> &'static str {
 impl Sent {
     pub(super) fn new(text: String, attachments: Vec<Attachment>) -> Self {
         let file = |file: Attachment| {
-            let readable = file.kind() == AttachmentKind::Image && drawable(&file.data);
+            let readable = file.kind() == AttachmentKind::Image && fugue_imagehdr::inspect(&file.data).is_ok();
+            let keep = readable && drawable(&file.data);
             let size = file.data.len();
             // Also of an image that is not kept, so that a look at it can say so.
             let image_id = match file.kind() {
@@ -72,14 +68,27 @@ impl Sent {
             let media_type = kept_type(&file.media_type);
             let name = sanitize_attachment_name(&file.name);
             let image = readable.then_some(file.data);
-            SentFile { image_id, name, media_type, size, image }
+            SentFile { image_id, name, media_type, size, image, keep }
         };
-        Self { text, files: attachments.into_iter().map(file).collect() }
+        Self { text, files: attachments.into_iter().map(file).collect(), stop: None }
     }
 
-    /// Each readable image with its id, as the transcript will name it.
-    pub(super) fn originals(&self) -> impl Iterator<Item = (&str, &Arc<Vec<u8>>)> {
-        self.files.iter().filter_map(|file| file.image.as_ref().map(|data| (file.image_id.as_str(), data)))
+    /// Takes note of what `went` to the vendor: an image that did not go as it is was overviewed.
+    pub(super) fn fitted(&mut self, went: &[Attachment]) {
+        for file in &mut self.files {
+            let Some(image) = &file.image else { continue };
+            file.keep |= !went.iter().any(|sent| Arc::ptr_eq(&sent.data, image));
+        }
+    }
+
+    pub(super) fn given_up(&self) -> bool {
+        self.stop.as_ref().is_some_and(CancellationToken::is_cancelled)
+    }
+
+    /// Each kept image with its id and name, as the transcript will name it.
+    pub(super) fn originals(&self) -> impl Iterator<Item = (&str, &str, &Arc<Vec<u8>>)> {
+        let kept = self.files.iter().filter(|file| file.keep);
+        kept.filter_map(|file| file.image.as_ref().map(|data| (file.image_id.as_str(), file.name.as_str(), data)))
     }
 }
 
@@ -87,7 +96,7 @@ impl Actor {
     /// The content of the message the vendor has. Storing the bytes of its images is best effort: whatever keeps
     /// them from being stored, the message is recorded with their names and sizes and nothing is sent again.
     pub(super) async fn keep(&self, sent: Sent) -> UserMessageContent {
-        let images: Vec<Arc<Vec<u8>>> = sent.files.iter().filter_map(|file| file.image.clone()).collect();
+        let images: Vec<Arc<Vec<u8>>> = sent.files.iter().filter(|file| file.keep).filter_map(|file| file.image.clone()).collect();
         let mut pieces = Vec::new();
         if !images.is_empty() {
             let records = self.host.transcripts.records();
@@ -101,7 +110,7 @@ impl Actor {
             .files
             .into_iter()
             .map(|file| MessageFile {
-                pieces: file.image.and_then(|_| pieces.next()).unwrap_or_default(),
+                pieces: file.image.filter(|_| file.keep).and_then(|_| pieces.next()).unwrap_or_default(),
                 image_id: file.image_id,
                 name: file.name,
                 media_type: file.media_type.to_owned(),

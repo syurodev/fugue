@@ -5,7 +5,7 @@
 //! Protected content is read only while the vault is unlocked, the lock is looked at again before
 //! an answer leaves, and every text goes through the [`Masker`].
 
-mod attachment;
+pub(in crate::services) mod attachment;
 mod batch;
 mod cache;
 mod content;

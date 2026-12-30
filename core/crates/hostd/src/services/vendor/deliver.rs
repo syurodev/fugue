@@ -1,6 +1,7 @@
 //! Handing one message to the vendor: the checks right before it, the durable claim of its
 //! command (FUG-612), the delivery limit and what is recorded once the vendor took it.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,6 +19,9 @@ use super::live::Live;
 use super::own::beside;
 use super::sent::Sent;
 use crate::config::LogLevel;
+
+/// The sends the host began.
+static SENDS: AtomicU64 = AtomicU64::new(0);
 
 /// How long the vendor may take over one delivery. Nothing else ends a call it never answers.
 pub(super) const DELIVERY_LIMIT: Duration = Duration::from_secs(120);
@@ -90,10 +94,16 @@ impl Actor {
         {
             let mut gate = self.live.gate();
             (gate.sending, gate.stop_requested) = (true, false);
+            // Of the host, not of this run: a resumed session must not count from the start again.
+            gate.sends = SENDS.fetch_add(1, Ordering::Relaxed) + 1;
         }
         // The actor hears of a lock only after this: a turn of the vendor's own is stopped at once.
         let lock = self.stop_own_on_lock();
-        let outcome = beside(lock, Box::pin(self.start_turn(input, sent, claim))).await;
+        // Asked once a Stop finds `sending`, so that one of the two sees it.
+        let outcome = match sent.given_up() {
+            true => Ok(Err(stopped().untouched())),
+            false => beside(lock, Box::pin(self.start_turn(input, sent, claim))).await,
+        };
         {
             let mut gate = self.live.gate();
             (gate.sending, gate.stop_requested) = (false, false);

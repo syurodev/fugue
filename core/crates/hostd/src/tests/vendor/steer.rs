@@ -101,8 +101,10 @@ async fn a_steer_never_lands_in_a_turn_the_user_did_not_see() {
     host.until(&session, of("VendorTurnEnded")).await;
     host.send("send-2", &session, "next").await.unwrap();
     let live = host.service.live(&session).unwrap();
+    let earlier = live.gate().sends - 1;
     // What a call taken while `turn-1` ran, or before any turn, hands the actor now.
-    for (at, seen) in [Seen::Turn("turn-1".to_owned()), Seen::Nothing].into_iter().enumerate() {
+    // The last is what a steer saw while the first send was starting, and then spent scaling.
+    for (at, seen) in [Seen::Turn("turn-1".to_owned()), Seen::Nothing, Seen::Starting(earlier)].into_iter().enumerate() {
         let claim = deliver::Claim::new(&format!("late-{at}"), [0; 32]);
         let input = fugue_vendor_contract::Input { text: "late".to_owned(), ..Default::default() };
         let sent = super::sent::Sent::new("late".to_owned(), Vec::new());
@@ -253,7 +255,7 @@ async fn what_the_vendor_cannot_take_is_refused_before_the_command_is_claimed() 
     host.vendor.no_images.store(true, Ordering::SeqCst);
     let image = || {
         let data = b"\x89PNG\r\n\x1a\n".to_vec();
-        let file = Attachment { name: "a.png".to_owned(), media_type: "image/png".to_owned(), data: data.into() };
+        let file = Attachment { name: "a.png".to_owned(), media_type: "image/png".to_owned(), data: data.into(), note: String::new() };
         ops::Message { session_id: session.clone(), text: "look".to_owned(), attachments: vec![file] }
     };
     let steered = host.service.steer_command("steer-1", image()).await.unwrap_err();
@@ -286,3 +288,21 @@ async fn a_cancel_that_may_have_reached_the_vendor_keeps_steers_out_of_its_turn(
 
 #[path = "steer_placed.rs"]
 mod placed;
+
+/// A steer scales for long enough that its session may end and be resumed meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_steer_that_saw_a_send_of_an_earlier_run_never_lands_in_the_next() {
+    let (host, session) = running().await;
+    let saw = host.service.live(&session).unwrap().gate().sends;
+    host.report_handle(&session).await;
+    host.service.close_command("close-1", &session).await.unwrap();
+    host.send("send-2", &session, "next").await.unwrap();
+    let live = host.service.live(&session).unwrap();
+    let claim = deliver::Claim::new("late", [0; 32]);
+    let input = fugue_vendor_contract::Input { text: "late".to_owned(), ..Default::default() };
+    let sent = super::sent::Sent::new("late".to_owned(), Vec::new());
+    let answer = live.call(|reply| Command::Steer { input, sent, claim, seen: Seen::Starting(saw), reply }).await.unwrap();
+    assert_eq!(answer.unwrap_err().code, Code::VendorTurnNotActive);
+    assert!(host.vendor.steered().is_empty());
+    host.stop().await;
+}

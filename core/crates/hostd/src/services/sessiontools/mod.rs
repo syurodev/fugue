@@ -27,5 +27,4 @@ pub(crate) use run::VIEWS;
 #[cfg(test)]
 pub(crate) use run::{RunLimits, RUNNING, WAITING};
 pub(crate) use tokens::{SessionBinding, SessionTokens, TokenGrant};
-#[cfg(test)]
 pub(crate) use views::VIEW_IMAGE;

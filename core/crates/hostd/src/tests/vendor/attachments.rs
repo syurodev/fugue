@@ -22,7 +22,7 @@ fn png(len: usize) -> Vec<u8> {
 }
 
 fn file(name: &str, media_type: &str, data: Vec<u8>) -> Attachment {
-    Attachment { name: name.to_owned(), media_type: media_type.to_owned(), data: Arc::new(data) }
+    Attachment { name: name.to_owned(), media_type: media_type.to_owned(), data: Arc::new(data), note: String::new() }
 }
 
 fn message(session: &str, text: &str, attachments: Vec<Attachment>) -> ops::Message {

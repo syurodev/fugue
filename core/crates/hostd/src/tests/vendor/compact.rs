@@ -209,7 +209,12 @@ async fn a_refusal_of_the_cli_and_a_subagents_work_are_nothing_to_compact_and_a_
 #[tokio::test(flavor = "multi_thread")]
 async fn a_compaction_takes_no_attachment() {
     let (host, session) = answered().await;
-    let file = Attachment { name: "a.txt".to_owned(), media_type: "text/plain".to_owned(), data: std::sync::Arc::new(b"x".to_vec()) };
+    let file = Attachment {
+        name: "a.txt".to_owned(),
+        media_type: "text/plain".to_owned(),
+        data: std::sync::Arc::new(b"x".to_vec()),
+        note: String::new(),
+    };
     let message = ops::Message { session_id: session.clone(), text: "/compact".to_owned(), attachments: vec![file] };
     assert_eq!(host.service.compact_command("c-1", message).await.unwrap_err().code, Code::InvalidArgument);
     assert_eq!(host.vendor.sent(), ["hello"]);

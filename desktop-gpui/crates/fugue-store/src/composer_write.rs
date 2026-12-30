@@ -294,7 +294,7 @@ impl ComposerState {
                 effect.clear = Some((draft_key.to_owned(), held.text));
                 effect.select = shown.then_some(session_id);
             }
-            Ok(Started { session_id, send_id, sent: Err(failure) }) => {
+            Ok(Started { session_id, send_id, sent: Err(failure), said }) => {
                 self.error = Some((session_id.clone(), failure.code.clone()));
                 // The start is done; what may repeat is its first send, under the id the link gave it. The host may still
                 // be doing it: the session's composer then repeats it at once, unless the draft or its files changed.
@@ -313,11 +313,12 @@ impl ComposerState {
                 effect.clear = Some((draft_key.to_owned(), held.text.clone()));
                 effect.select = shown.then(|| session_id.clone());
                 let files = self.files.remove(draft_key).unwrap_or_default().settled();
+                let said = said.map(|line| (session_id.clone(), line));
                 effect.handoff = Some(Handoff {
                     session_id,
                     text: held.text,
                     error: self.error.take(),
-                    said: None,
+                    said,
                     retry: self.retry.take(),
                     files,
                     delivery: None,
