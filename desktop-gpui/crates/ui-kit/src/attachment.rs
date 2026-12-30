@@ -5,7 +5,9 @@
 use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{div, ElementId, FontWeight, ImageSource, RenderImage, SharedString};
+use gpui::{
+    canvas, div, App, ElementId, FontWeight, ImageSource, Pixels, RenderImage, SharedString, TextAlign, TextStyle, TruncateFrom, Window,
+};
 use gpui_component::attachment::{
     Attachment, AttachmentActions, AttachmentContent, AttachmentDescription, AttachmentMedia, AttachmentStatus, AttachmentTitle,
 };
@@ -61,8 +63,6 @@ pub fn middle(name: &str, max: usize) -> String {
     format!("{start}\u{2026}{end}")
 }
 
-/// An extension longer than this may not fit in the end a cut in the middle keeps, which is a third of the room.
-const SHORT_EXTENSION: usize = 6;
 /// Past this the text after the last dot is not an extension.
 const LONGEST_EXTENSION: usize = 16;
 
@@ -75,22 +75,47 @@ pub fn shown_name(name: &str) -> String {
     }
 }
 
-/// The stem and the extension of a name whose extension has to stand on its own to stay whole.
-fn long_extension(name: &str) -> Option<(&str, &str)> {
-    let (stem, extension) = name.split_at(name.rfind('.')?);
-    let length = extension.chars().count();
-    (!stem.is_empty() && length > SHORT_EXTENSION && length <= LONGEST_EXTENSION).then_some((stem, extension))
+/// The stem, and the extension that is never cut (empty when there is none).
+fn stem_and_extension(name: &str) -> (&str, &str) {
+    let (stem, extension) = name.split_at(name.rfind('.').unwrap_or(name.len()));
+    if stem.is_empty() || extension.chars().count() > LONGEST_EXTENSION {
+        (name, "")
+    } else {
+        (stem, extension)
+    }
 }
 
-/// The name line, cut by the room there is, not by a count: the middle goes and the extension stays.
-fn name_line(content: AttachmentContent, name: &str) -> AttachmentContent {
-    let name = shown_name(name);
-    let Some((stem, extension)) = long_extension(&name) else {
-        return content.title(AttachmentTitle::new(name).text_ellipsis_middle());
-    };
-    let stem = div().min_w_0().truncate().text_ellipsis_middle().child(stem.to_owned());
-    let extension = div().flex_none().child(extension.to_owned());
-    content.child(div().flex().max_w_full().min_w_0().font_weight(FontWeight::MEDIUM).child(stem).child(extension))
+/// `name` as it fits in `width`: the stem loses its middle, the extension stays whole.
+fn fitted(name: &str, width: Pixels, style: &TextStyle, window: &mut Window, cx: &mut App) -> SharedString {
+    let size = style.font_size.to_pixels(window.rem_size());
+    let measure = |text: &str| window.text_system().shape_line(text.to_owned().into(), size, &[style.to_run(text.len())], None).width;
+    if measure(name) <= width {
+        return name.to_owned().into();
+    }
+    let (stem, extension) = stem_and_extension(name);
+    let room = width - measure(extension);
+    let mut wrapper = cx.text_system().line_wrapper(style.font(), size);
+    let (stem, _) = wrapper.truncate_line(stem.to_owned().into(), room, "\u{2026}", &[style.to_run(stem.len())], TruncateFrom::Middle);
+    format!("{stem}{extension}").into()
+}
+
+/// The name line, cut by the room it is laid out in. Painted here: GPUI's own middle cut keeps a third of the room for
+/// the end, which loses the start of a long extension.
+fn name_line(name: String) -> impl IntoElement {
+    let line = canvas(
+        move |bounds, window, cx| {
+            let style = window.text_style();
+            let text = fitted(&name, bounds.size.width, &style, window, cx);
+            let size = style.font_size.to_pixels(window.rem_size());
+            window.text_system().shape_line(text.clone(), size, &[style.to_run(text.len())], None)
+        },
+        |bounds, line, window, cx| {
+            // A line that cannot be painted is left out; the tooltip still has the name.
+            line.paint(bounds.origin, bounds.size.height, TextAlign::Left, None, window, cx).ok();
+        },
+    );
+    // The space gives the line its height.
+    div().relative().w_full().font_weight(FontWeight::MEDIUM).child("\u{a0}").child(line.absolute().top_0().left_0().size_full())
 }
 
 /// The chip. `id` names the file; `remove` is the caller's button.
@@ -104,6 +129,13 @@ pub fn attachment_chip(id: impl Into<ElementId>, face: ChipFace, remove: Button)
         (false, true) => AttachmentStatus::Processing,
         (false, false) => AttachmentStatus::Complete,
     };
+    let name = shown_name(&face.name);
+    // While it is busy the Kit's title, which shimmers, draws it.
+    let content = if face.busy {
+        AttachmentContent::new().title(AttachmentTitle::new(name).text_ellipsis_middle())
+    } else {
+        AttachmentContent::new().child(name_line(name))
+    };
     // A failed chip with a thumbnail would cover it with the Kit's scrim, which is the point: it cannot be sent.
     Attachment::new()
         .id(id)
@@ -111,7 +143,7 @@ pub fn attachment_chip(id: impl Into<ElementId>, face: ChipFace, remove: Button)
         .status(status)
         .tooltip(face.tip.unwrap_or_else(|| face.name.clone()))
         .media(media)
-        .content(name_line(AttachmentContent::new(), &face.name).description(AttachmentDescription::new(face.detail)))
+        .content(content.description(AttachmentDescription::new(face.detail)))
         .actions(AttachmentActions::new().child(remove))
         .w(px(ATTACHMENT_CHIP_W))
 }
@@ -142,11 +174,11 @@ mod tests {
     }
 
     #[test]
-    fn a_long_extension_stands_on_its_own() {
-        assert_eq!(long_extension("application-production-config.properties"), Some(("application-production-config", ".properties")));
-        assert_eq!(long_extension("a.markdown"), Some(("a", ".markdown")));
-        for whole in ["notes.md", "report.final.yaml", ".gitignore-like-name", "Makefile", "a.not an extension at all"] {
-            assert_eq!(long_extension(whole), None, "{whole}");
+    fn the_extension_is_apart_from_the_stem_that_is_cut() {
+        assert_eq!(stem_and_extension("application-production-config.properties"), ("application-production-config", ".properties"));
+        assert_eq!(stem_and_extension("report.final.yaml"), ("report.final", ".yaml"));
+        for whole in [".properties", "Makefile", "a.not an extension at all"] {
+            assert_eq!(stem_and_extension(whole), (whole, ""), "{whole}");
         }
     }
 
