@@ -6,6 +6,7 @@
 //! Callers: `fugue-modules/session`.
 
 mod alerts;
+mod anchors;
 mod answer;
 mod code_copy;
 mod depth;
@@ -21,6 +22,7 @@ mod md_alert;
 mod md_blocks;
 mod pieces;
 
+pub use anchors::fragment;
 pub use answer::{answer, Answer, Answered};
 pub use code_copy::{CodeCopy, HoldFn};
 pub use file_refs::{FileTarget, OpenFile};

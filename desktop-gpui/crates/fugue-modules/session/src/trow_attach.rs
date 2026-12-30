@@ -1,5 +1,6 @@
 //! What a user message was sent with, above its text (FUG-683): images as thumbnails, everything else as quiet file
-//! chips. The names and the size words are the host's. A thumbnail opens its image over the window (`trow_viewer.rs`).
+//! chips. The names and the size words are the host's. A thumbnail opens its image over the window (`trow_viewer.rs`),
+//! a file sent by its path opens in the Code slot.
 
 use gpui::prelude::*;
 use gpui::{div, img, AnyElement, AnyView, App, Div, ElementId, Empty, ImageSource, ObjectFit, Role, SharedString, Stateful, Window};
@@ -8,6 +9,7 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, WindowExt as _};
 use gpui_kit_assets::IconName as Lucide;
 
+use fugue_docview::{FileTarget, OpenFile};
 use fugue_store::{image_shape, is_picture, ImageShape, ImageState, TranscriptMessageAttachment};
 use ui_kit::{
     copy_text, lucide, middle, path_icon, pressable, px, screen_px, shown_name, spinner, Tokens, CONTROL_H, ICON_MD, ICON_SM, LINE_CAPTION,
@@ -59,6 +61,7 @@ struct Attachments {
     files: Vec<(TranscriptMessageAttachment, ImageState)>,
     shape: ImageShape,
     list: RowList,
+    open: OpenFile,
 }
 
 /// The files of the message of `item_id`, or nothing. A run's rows ask for no picture, so theirs are all chips.
@@ -72,7 +75,7 @@ pub(crate) fn attachments(item_id: &str, files: &[TranscriptMessageAttachment], 
     };
     let files: Vec<_> = files.iter().map(|file| (file.clone(), state(file))).collect();
     let shape = image_shape(&files.iter().map(|(file, _)| file.clone()).collect::<Vec<_>>());
-    Some(Attachments { item_id: SharedString::from(item_id), files, shape, list: ctx.list() }.into_any_element())
+    Some(Attachments { item_id: SharedString::from(item_id), files, shape, list: ctx.list(), open: ctx.open_file.clone() }.into_any_element())
 }
 
 impl RenderOnce for Attachments {
@@ -93,7 +96,7 @@ impl RenderOnce for Attachments {
             let key = SharedString::from(format!("attachment:{}:{}", self.item_id, file.index));
             match tile(file, self.shape, state) {
                 Tile::Chip if file.path.is_empty() => chips.push(chip(key.into(), file, cx)),
-                Tile::Chip => chips.push(named(key.into(), file, window, cx)),
+                Tile::Chip => chips.push(named(key.into(), file, &self.open, window, cx)),
                 Tile::Picture { width, height } => {
                     let opened = Opened::of(&self.list, &self.item_id, file, state);
                     pictures.push(thumbnail(key, file, state, (width, height), opened, window, cx));
@@ -181,34 +184,36 @@ fn chip(id: ElementId, file: &TranscriptMessageAttachment, cx: &App) -> AnyEleme
         .into_any_element()
 }
 
-/// A file or folder sent by its path: the same chip, which can be pressed.
-fn named(id: ElementId, file: &TranscriptMessageAttachment, window: &mut Window, cx: &App) -> AnyElement {
-    let icon = path_icon(&file.name, file.kind == "folder");
-    let (handle, path) = (window.window_handle(), file.path.clone());
-    let open = move |cx: &mut App| {
+/// A file or folder sent by its path: the same chip, which can be pressed. A file opens; a folder's path is copied.
+fn named(id: ElementId, file: &TranscriptMessageAttachment, open: &OpenFile, window: &mut Window, cx: &App) -> AnyElement {
+    let folder = file.kind == "folder";
+    let icon = path_icon(&file.name, folder);
+    let (handle, path, open) = (window.window_handle(), file.path.clone(), open.clone());
+    let press = move |cx: &mut App| {
+        if !folder {
+            return open(FileTarget::new(&path, 0, 0), cx);
+        }
         let path = path.clone();
         // Deferred: the window is handling the press now.
-        cx.defer(move |cx| drop(handle.update(cx, |_, window, cx| open_reference(&path, window, cx))));
+        cx.defer(move |cx| drop(handle.update(cx, |_, window, cx| copy_path(&path, window, cx))));
     };
-    let label = SharedString::from(copy_label(file));
+    let label = SharedString::from(press_label(file));
     let tip = SharedString::from(file.path.clone());
     let chip = chip_face(id, file, icon, cx).role(Role::Button).aria_label(label);
-    pressable(chip, open, cx)
+    pressable(chip, press, cx)
         .rounded(px(RADIUS_MD))
         .border_color(Tokens::of(cx).border_subtle)
         .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
         .into_any_element()
 }
 
-/// The whole path: two files of one name differ only by their folder.
-fn copy_label(file: &TranscriptMessageAttachment) -> String {
-    let kind = if file.kind == "folder" { "folder" } else { "file" };
-    format!("Copy the path of {kind} {}", file.path)
+/// What a press does, with the whole path: two files of one name differ only by their folder.
+fn press_label(file: &TranscriptMessageAttachment) -> String {
+    let what = if file.kind == "folder" { "Copy the path of folder" } else { "Open" };
+    format!("{what} {}", file.path)
 }
 
-/// What a press on a sent file or folder does. The Code module (FUG-496) opens it from here once it can; until then
-/// the path is copied.
-pub(crate) fn open_reference(path: &str, window: &mut Window, cx: &mut App) {
+fn copy_path(path: &str, window: &mut Window, cx: &mut App) {
     copy_text(path, cx);
     window.push_notification(Notification::success("Path copied"), cx);
 }
@@ -244,8 +249,8 @@ mod tests {
     #[test]
     fn two_files_of_one_name_are_named_apart_by_their_folder() {
         let at = |kind: &str, path: &str| TranscriptMessageAttachment { path: path.into(), ..file(kind, false) };
-        assert_eq!(copy_label(&at("file", "/a/index.ts")), "Copy the path of file /a/index.ts");
-        assert_eq!(copy_label(&at("folder", "/b/index.ts")), "Copy the path of folder /b/index.ts");
+        assert_eq!(press_label(&at("file", "/a/index.ts")), "Open /a/index.ts");
+        assert_eq!(press_label(&at("folder", "/b/index.ts")), "Copy the path of folder /b/index.ts");
     }
 
     #[test]

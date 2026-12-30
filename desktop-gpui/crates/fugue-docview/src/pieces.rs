@@ -10,6 +10,7 @@ use std::sync::Arc;
 use gpui::SharedString;
 use markdown::mdast::Node;
 
+use crate::anchors;
 use crate::answer::{self, Answered};
 use crate::depth;
 use crate::md_blocks;
@@ -28,6 +29,8 @@ pub struct Piece {
     pub text: SharedString,
     /// The definitions and footnotes the text refers to, for whichever part of it the view reads alone.
     pub definitions: Definitions,
+    /// The names a link finds in these lines, each with its line.
+    pub anchors: Arc<[(String, u32)]>,
     pub line: u32,
     pub lines: u32,
 }
@@ -127,10 +130,11 @@ fn cut(source: &str) -> Option<Vec<Piece>> {
             _ => cut.push((from, to, first, last, found)),
         }
     }
+    let named = anchors::of(&root);
     depth::dismantle(root);
     if cut.is_empty() {
         let lines = u32::try_from(source.lines().count()).unwrap_or(u32::MAX);
-        return Some(vec![Piece { text: source.to_owned().into(), definitions: Arc::from([]), line: 0, lines }]);
+        return Some(vec![Piece { text: source.to_owned().into(), definitions: Arc::from([]), anchors: named.into(), line: 0, lines }]);
     }
     let pieces = cut.into_iter().map(|(from, to, line, end, found)| {
         let text = source.get(from..to).unwrap_or_default();
@@ -144,7 +148,8 @@ fn cut(source: &str) -> Option<Vec<Piece>> {
             wanted.extend(uses.iter().map(String::as_str));
             extra.push((name.to_owned(), SharedString::from(source.get(*start..*stop).unwrap_or_default().to_owned())));
         }
-        Piece { text: text.to_owned().into(), definitions: extra.into(), line, lines: end.saturating_sub(line).max(1) }
+        let within = named.iter().filter(|(_, at)| (line..end).contains(at)).cloned().collect();
+        Piece { text: text.to_owned().into(), definitions: extra.into(), anchors: within, line, lines: end.saturating_sub(line).max(1) }
     });
     let pieces: Vec<Piece> = pieces.collect();
     pieces.iter().all(shallow_alone).then_some(pieces)

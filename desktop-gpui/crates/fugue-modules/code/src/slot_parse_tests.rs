@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 
 use fugue_docview::{answer, Answer, Answered, Piece};
+use fugue_store::{CodeCommand, LinkVerdict};
 
 use super::*;
 use crate::reading::LIMIT;
@@ -111,4 +112,31 @@ fn a_reread_keeps_the_place_by_piece_until_the_text_above_it_changes(cx: &mut Te
     let added: String = (0..8).map(|n| format!("## New {n}\n\na\n\nb\n\nc\n\n")).collect();
     bench.read(&format!("{added}{}", text.replace("Words", "Other words")));
     assert!(bench.line().abs_diff(line) <= 2, "{} {line}", bench.line());
+}
+
+/// The host's verdict on a link pressed in the file in view.
+fn followed(bench: &mut Bench, destination: &str, verdict: LinkVerdict) {
+    let commands = bench.slot.update(bench.cx, |slot, _| slot.reads.follow(destination));
+    let Some(CodeCommand::Follow { owner, at, destination }) = commands.into_iter().next() else { panic!("no follow") };
+    let store = bench.slot.read_with(bench.cx, |slot, _| slot.store.clone());
+    let update = CodeUpdate::Followed { owner, seq: 1, at, destination, result: Ok(verdict) };
+    store.update(bench.cx, |_, cx| cx.emit(update));
+    bench.frames();
+}
+
+#[gpui::test]
+fn a_link_with_a_name_goes_to_that_heading_or_says_there_is_none(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.open("w1", "a.md", None);
+    bench.read(&document());
+    followed(&mut bench, "#part-200", LinkVerdict::Anchor);
+    assert!(bench.line().abs_diff(800) <= 4, "{}", bench.line());
+    assert!(bench.slot.read_with(bench.cx, |slot, _| slot.notice.is_none()));
+    followed(&mut bench, "#no-such-part", LinkVerdict::Anchor);
+    assert_eq!(bench.slot.read_with(bench.cx, |slot, _| slot.notice.clone()), Some("This heading was not found.".into()));
+    // In another file: it waits for that file to be opened and read.
+    followed(&mut bench, "b.md#part-100", LinkVerdict::File { path: "b.md".into(), line: None, line_end: None });
+    bench.open("w1", "b.md", None);
+    bench.read(&document());
+    assert!(bench.line().abs_diff(400) <= 4, "{}", bench.line());
 }
