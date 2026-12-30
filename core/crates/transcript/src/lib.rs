@@ -20,10 +20,12 @@ mod tests;
 mod time;
 mod view;
 
-pub use annotate::{annotate_text, FileRefAnnotation, ImageAnnotation, LinkAnnotation, TextAnnotations, FILE_REF_CODE, FILE_REF_MENTION};
+pub use annotate::{
+    annotate_text, FileRefAnnotation, ImageAnnotation, LinkAnnotation, TextAnnotations, FILE_REF_CODE, FILE_REF_LINK, FILE_REF_MENTION,
+};
 pub use delta::{Delta, DeltaCoalescer, DeltaSink};
 pub use detail::*;
-pub use fileref::{find_mentions, parse_file_ref, FileRef, Mention};
+pub use fileref::{find_mentions, parse_file_ref, parse_link_file, FileRef, Mention};
 pub use item::*;
 pub use row::*;
 pub use subagent::*;

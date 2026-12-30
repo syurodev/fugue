@@ -1,6 +1,6 @@
 //! Hostile and huge input: nothing panics, the work stays linear, and no `Debug` shows content.
 
-use crate::annotate::{annotate_counted, annotate_text};
+use crate::annotate::{annotate_counted, annotate_text, FILE_REF_LINK};
 use crate::detail::*;
 use crate::fileref::find_mentions;
 use crate::item::{Item, Kind};
@@ -301,4 +301,12 @@ fn oversized_counts_and_loose_times_are_not_read() {
     assert!(!format_duration(i64::MAX).starts_with('-'));
     assert!(parse_row_time("2026-01-02T03:04:05Z").is_some());
     assert!(parse_row_time("2026-01-02T3:04:05Z").is_none());
+}
+
+#[test]
+fn a_link_to_a_file_is_listed_by_its_target() {
+    let found = annotate_text("[a](src/a.rs#L4) [b](notes.md:2) [c](https://a.test/b.md) [d](javascript:x.md) [e](#a.md)", false).unwrap();
+    let files: Vec<_> =
+        found.file_refs.iter().map(|f| (f.kind, f.text.as_str(), f.file.path.as_str(), f.file.line, f.start, f.end)).collect();
+    assert_eq!(files, [(FILE_REF_LINK, "src/a.rs#L4", "src/a.rs", 4, 0, 0), (FILE_REF_LINK, "notes.md:2", "notes.md", 2, 0, 0)]);
 }

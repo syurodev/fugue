@@ -95,6 +95,20 @@ pub fn parse_file_ref(code: &str) -> Option<FileRef> {
     Some(file)
 }
 
+/// Reads a markdown link target that names a file, as [`parse_file_ref`] does a code span, with an
+/// optional `#heading` or `#L12-L20`; `None` for any other target.
+pub fn parse_link_file(target: &str) -> Option<FileRef> {
+    let (path, fragment) = target.split_once('#').unwrap_or((target, ""));
+    let mut file = parse_file_ref(path)?;
+    if let Some(lines) = fragment.strip_prefix('L') {
+        let (line, line_end) = line_spec(&lines.replace("-L", "-"));
+        if line != 0 {
+            (file.line, file.line_end) = (line, line_end);
+        }
+    }
+    Some(file)
+}
+
 /// The punctuation that ends a sentence, not a mention.
 fn without_punctuation(word: &str) -> &str {
     word.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}', '\'', '"'])

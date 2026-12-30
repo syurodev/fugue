@@ -4061,10 +4061,12 @@ func (x *TranscriptImageAnnotation) GetLoadTooltip() string {
 
 // TranscriptFileRefAnnotation names a file in the text, listed in order of start. start and end are the byte
 // range of text in the message: the content of an inline code span, or an "@mention" including the "@". A
-// client checks that the message text at [start, end) equals text before it uses the range.
+// client checks that the message text at [start, end) equals text before it uses the range. A link has no
+// range (start and end are 0): text is the link's target, and a client looks it up by that.
 type TranscriptFileRefAnnotation struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// kind is code (an inline code span) or mention (an @path in a user's message).
+	// kind is code (an inline code span), mention (an @path in a user's message) or link (a markdown link
+	// whose target names a file).
 	Kind  string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
 	Start uint32 `protobuf:"varint,2,opt,name=start,proto3" json:"start,omitempty"`
 	End   uint32 `protobuf:"varint,3,opt,name=end,proto3" json:"end,omitempty"`

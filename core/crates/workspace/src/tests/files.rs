@@ -1,7 +1,7 @@
 use std::os::unix::fs::PermissionsExt;
 
 use super::{spec, Fixture};
-use crate::files::{FileIndex, LineEnding, LocalContent, OpenFileRef, OpenFiles, ReadOnly};
+use crate::files::{open_action, FileIndex, LineEnding, LocalContent, OpenAction, OpenFileRef, OpenFiles, ReadOnly};
 use crate::Kind;
 
 #[test]
@@ -160,6 +160,69 @@ fn a_local_file_may_be_anywhere_but_in_fugue() {
     std::os::unix::fs::symlink(fx.tmp.path("data/secret"), fx.tmp.path("home/alias")).unwrap();
     assert_eq!(fx.service.read_local_file(&ws, "", "~/alias", 0, 0).err().unwrap().kind, Kind::PathDenied);
     assert_eq!(fx.service.read_local_file(&ws, "", "~/notes/../a", 0, 0).err().unwrap().kind, Kind::PathOutsideRoot);
+}
+
+#[test]
+fn only_a_harmless_file_is_opened_with_its_application() {
+    let at = |path: &str, directory, mode| open_action(std::path::Path::new(path), directory, mode);
+    for harmless in ["/a/b.md", "/a/B.PDF", "/a/c.rs", "/a/d.json"] {
+        assert_eq!(at(harmless, false, 0o100_644), OpenAction::Open, "{harmless}");
+    }
+    for runnable in ["/a/b.sh", "/a/b.desktop", "/a/b.html", "/a/b.svg", "/a/b.exe", "/a/Makefile", "/a/.md", "/a/b.md.run"] {
+        assert_eq!(at(runnable, false, 0o100_644), OpenAction::Reveal, "{runnable}");
+    }
+    for bit in [0o100, 0o010, 0o001] {
+        assert_eq!(at("/a/b.md", false, 0o100_644 | bit), OpenAction::Reveal, "an execute bit");
+    }
+    assert_eq!(at("/a/docs", true, 0o040_755), OpenAction::Open, "a folder is not run");
+    for bundle in ["/a/X.app", "/a/x.Bundle", "/a/x.workflow", "/a/x.action"] {
+        assert_eq!(at(bundle, true, 0o040_755), OpenAction::Reveal, "{bundle}");
+    }
+}
+
+#[test]
+fn the_open_rule_is_applied_to_where_a_link_leads() {
+    let fx = Fixture::new();
+    let (_, ws) = fx.workspace();
+    let script = fx.tmp.file("home/run.sh", "#!/bin/sh\n");
+    std::os::unix::fs::symlink(&script, fx.tmp.path("home/notes.md")).unwrap();
+    let read = fx.service.read_local_file(&ws, "", "~/notes.md", 0, 0).unwrap();
+    assert_eq!(read.open_action, OpenAction::Reveal);
+}
+
+#[test]
+fn a_file_the_caller_already_has_is_not_opened_again() {
+    let fx = Fixture::new();
+    let (_, ws) = fx.workspace();
+    let note = fx.tmp.file("home/a.md", "one");
+    let read = |known| fx.service.read_local_file_since(&ws, "", "~/a.md", (0, 0), known).unwrap();
+    let first = read(None);
+    let known = Some((first.size, first.mtime_ns));
+    let again = read(known);
+    assert!(matches!(again.content, LocalContent::Unchanged));
+    assert_eq!((again.size, again.open_action, &again.resolved_path), (3, OpenAction::Open, &first.resolved_path));
+    std::fs::write(&note, "three").unwrap();
+    assert!(matches!(read(known).content, LocalContent::Text { .. }));
+}
+
+#[test]
+fn a_file_with_no_permission_is_not_called_missing() {
+    let fx = Fixture::new();
+    let (_, ws) = fx.workspace();
+    let file = fx.tmp.file("home/locked/a.md", "x");
+    let mode = |path: &std::path::Path, mode| std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    mode(&file, 0);
+    // A superuser reads it anyway: there is nothing to see then.
+    if std::fs::read(&file).is_err() {
+        let kind = |path: &str| fx.service.read_local_file(&ws, "", path, 0, 0).err().unwrap().kind;
+        assert_eq!(kind("~/locked/a.md"), Kind::PathDenied);
+        mode(&file, 0o644);
+        let folder = file.parent().unwrap();
+        mode(folder, 0);
+        assert_eq!(kind("~/locked/a.md"), Kind::PathDenied);
+        mode(folder, 0o755);
+        assert_eq!(kind("~/locked/none.md"), Kind::FileNotFound);
+    }
 }
 
 /// A PNG header that says `width` by `height`.

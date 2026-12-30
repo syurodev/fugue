@@ -2385,12 +2385,16 @@ func (x *ReadLocalImageResponse) GetHeight() int32 {
 // "text", "binary", "too_large" or "directory"; content is set for "text" only. resolved_path is
 // the canonical absolute path, which the app's shell actions (open, reveal, copy) use.
 type ReadLocalFileRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	WorkspaceId   string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
-	RootName      string                 `protobuf:"bytes,2,opt,name=root_name,json=rootName,proto3" json:"root_name,omitempty"`
-	Path          string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
-	StartLine     int64                  `protobuf:"varint,4,opt,name=start_line,json=startLine,proto3" json:"start_line,omitempty"`
-	EndLine       int64                  `protobuf:"varint,5,opt,name=end_line,json=endLine,proto3" json:"end_line,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	WorkspaceId string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	RootName    string                 `protobuf:"bytes,2,opt,name=root_name,json=rootName,proto3" json:"root_name,omitempty"`
+	Path        string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	StartLine   int64                  `protobuf:"varint,4,opt,name=start_line,json=startLine,proto3" json:"start_line,omitempty"`
+	EndLine     int64                  `protobuf:"varint,5,opt,name=end_line,json=endLine,proto3" json:"end_line,omitempty"`
+	// known_size and known_mtime_ns are those of an earlier answer for this path. When mtime_ns is set
+	// and the file still has both, kind is "unchanged" and the file is not opened: content and links are empty.
+	KnownSize     int64 `protobuf:"varint,6,opt,name=known_size,json=knownSize,proto3" json:"known_size,omitempty"`
+	KnownMtimeNs  int64 `protobuf:"varint,7,opt,name=known_mtime_ns,json=knownMtimeNs,proto3" json:"known_mtime_ns,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2460,6 +2464,20 @@ func (x *ReadLocalFileRequest) GetEndLine() int64 {
 	return 0
 }
 
+func (x *ReadLocalFileRequest) GetKnownSize() int64 {
+	if x != nil {
+		return x.KnownSize
+	}
+	return 0
+}
+
+func (x *ReadLocalFileRequest) GetKnownMtimeNs() int64 {
+	if x != nil {
+		return x.KnownMtimeNs
+	}
+	return 0
+}
+
 type ReadLocalFileResponse struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	Kind         string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
@@ -2471,8 +2489,16 @@ type ReadLocalFileResponse struct {
 	ResolvedPath string                 `protobuf:"bytes,7,opt,name=resolved_path,json=resolvedPath,proto3" json:"resolved_path,omitempty"`
 	// resolved_path relative to the workspace root that holds it; empty outside every root.
 	RootRelativePath string `protobuf:"bytes,8,opt,name=root_relative_path,json=rootRelativePath,proto3" json:"root_relative_path,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	MtimeNs          int64  `protobuf:"varint,9,opt,name=mtime_ns,json=mtimeNs,proto3" json:"mtime_ns,omitempty"`
+	// open_action is what "open with the default app" may do with resolved_path now: "open", or "reveal"
+	// for anything the system might run (a type not known to be harmless, an execute bit, a bundle folder).
+	// A client asks again at the click and hands the system only the resolved_path of that answer.
+	OpenAction string `protobuf:"bytes,10,opt,name=open_action,json=openAction,proto3" json:"open_action,omitempty"`
+	// links are what a click in a Markdown file may do, set for a text answer of one only. A client looks
+	// a link or a code span up by its exact text; what is not listed does nothing.
+	Links         []*LocalFileLink `protobuf:"bytes,11,rep,name=links,proto3" json:"links,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReadLocalFileResponse) Reset() {
@@ -2561,6 +2587,117 @@ func (x *ReadLocalFileResponse) GetRootRelativePath() string {
 	return ""
 }
 
+func (x *ReadLocalFileResponse) GetMtimeNs() int64 {
+	if x != nil {
+		return x.MtimeNs
+	}
+	return 0
+}
+
+func (x *ReadLocalFileResponse) GetOpenAction() string {
+	if x != nil {
+		return x.OpenAction
+	}
+	return ""
+}
+
+func (x *ReadLocalFileResponse) GetLinks() []*LocalFileLink {
+	if x != nil {
+		return x.Links
+	}
+	return nil
+}
+
+// LocalFileLink is the host's verdict on one link target or code span of a Markdown file.
+type LocalFileLink struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// kind is "web" (opened by the system browser or mail client if openable), "file" (path is read with
+	// ReadLocalFile) or "code" (the same, for an inline code span).
+	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	// text is the link target or the content of the code span, as written.
+	Text     string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	Openable bool   `protobuf:"varint,3,opt,name=openable,proto3" json:"openable,omitempty"`
+	// path is absolute or starts with "~/": a relative one is resolved against the folder of the file.
+	Path string `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
+	// line and line_end are 1-based; 0 is none.
+	Line          uint64 `protobuf:"varint,5,opt,name=line,proto3" json:"line,omitempty"`
+	LineEnd       uint64 `protobuf:"varint,6,opt,name=line_end,json=lineEnd,proto3" json:"line_end,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LocalFileLink) Reset() {
+	*x = LocalFileLink{}
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LocalFileLink) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LocalFileLink) ProtoMessage() {}
+
+func (x *LocalFileLink) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LocalFileLink.ProtoReflect.Descriptor instead.
+func (*LocalFileLink) Descriptor() ([]byte, []int) {
+	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *LocalFileLink) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *LocalFileLink) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *LocalFileLink) GetOpenable() bool {
+	if x != nil {
+		return x.Openable
+	}
+	return false
+}
+
+func (x *LocalFileLink) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *LocalFileLink) GetLine() uint64 {
+	if x != nil {
+		return x.Line
+	}
+	return 0
+}
+
+func (x *LocalFileLink) GetLineEnd() uint64 {
+	if x != nil {
+		return x.LineEnd
+	}
+	return 0
+}
+
 // WriteWorkspaceFile saves the editor's whole buffer (FUG-264, file editor §5.1). The host writes
 // only if the bytes on disk still hash to base_version; otherwise it writes nothing and answers
 // workspace.file_changed with the current version in the error detail. The same command_id
@@ -2580,7 +2717,7 @@ type WriteWorkspaceFileRequest struct {
 
 func (x *WriteWorkspaceFileRequest) Reset() {
 	*x = WriteWorkspaceFileRequest{}
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[41]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2592,7 +2729,7 @@ func (x *WriteWorkspaceFileRequest) String() string {
 func (*WriteWorkspaceFileRequest) ProtoMessage() {}
 
 func (x *WriteWorkspaceFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[41]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2605,7 +2742,7 @@ func (x *WriteWorkspaceFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteWorkspaceFileRequest.ProtoReflect.Descriptor instead.
 func (*WriteWorkspaceFileRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{41}
+	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *WriteWorkspaceFileRequest) GetCommandId() string {
@@ -2661,7 +2798,7 @@ type WriteWorkspaceFileResponse struct {
 
 func (x *WriteWorkspaceFileResponse) Reset() {
 	*x = WriteWorkspaceFileResponse{}
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[42]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2673,7 +2810,7 @@ func (x *WriteWorkspaceFileResponse) String() string {
 func (*WriteWorkspaceFileResponse) ProtoMessage() {}
 
 func (x *WriteWorkspaceFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[42]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2686,7 +2823,7 @@ func (x *WriteWorkspaceFileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteWorkspaceFileResponse.ProtoReflect.Descriptor instead.
 func (*WriteWorkspaceFileResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{42}
+	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *WriteWorkspaceFileResponse) GetVersion() string {
@@ -2726,7 +2863,7 @@ type CreateWorkspaceFileRequest struct {
 
 func (x *CreateWorkspaceFileRequest) Reset() {
 	*x = CreateWorkspaceFileRequest{}
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[43]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2738,7 +2875,7 @@ func (x *CreateWorkspaceFileRequest) String() string {
 func (*CreateWorkspaceFileRequest) ProtoMessage() {}
 
 func (x *CreateWorkspaceFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[43]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2751,7 +2888,7 @@ func (x *CreateWorkspaceFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateWorkspaceFileRequest.ProtoReflect.Descriptor instead.
 func (*CreateWorkspaceFileRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{43}
+	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *CreateWorkspaceFileRequest) GetWorkspaceId() string {
@@ -2793,7 +2930,7 @@ type CreateWorkspaceFileResponse struct {
 
 func (x *CreateWorkspaceFileResponse) Reset() {
 	*x = CreateWorkspaceFileResponse{}
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[44]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2805,7 +2942,7 @@ func (x *CreateWorkspaceFileResponse) String() string {
 func (*CreateWorkspaceFileResponse) ProtoMessage() {}
 
 func (x *CreateWorkspaceFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[44]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2818,7 +2955,7 @@ func (x *CreateWorkspaceFileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateWorkspaceFileResponse.ProtoReflect.Descriptor instead.
 func (*CreateWorkspaceFileResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{44}
+	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *CreateWorkspaceFileResponse) GetVersion() string {
@@ -2854,7 +2991,7 @@ type OpenFile struct {
 
 func (x *OpenFile) Reset() {
 	*x = OpenFile{}
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[45]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2866,7 +3003,7 @@ func (x *OpenFile) String() string {
 func (*OpenFile) ProtoMessage() {}
 
 func (x *OpenFile) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[45]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2879,7 +3016,7 @@ func (x *OpenFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenFile.ProtoReflect.Descriptor instead.
 func (*OpenFile) Descriptor() ([]byte, []int) {
-	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{45}
+	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *OpenFile) GetWorkspaceId() string {
@@ -2916,7 +3053,7 @@ type SetOpenFilesRequest struct {
 
 func (x *SetOpenFilesRequest) Reset() {
 	*x = SetOpenFilesRequest{}
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[46]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2928,7 +3065,7 @@ func (x *SetOpenFilesRequest) String() string {
 func (*SetOpenFilesRequest) ProtoMessage() {}
 
 func (x *SetOpenFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[46]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2941,7 +3078,7 @@ func (x *SetOpenFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetOpenFilesRequest.ProtoReflect.Descriptor instead.
 func (*SetOpenFilesRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{46}
+	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *SetOpenFilesRequest) GetWindowId() string {
@@ -2968,7 +3105,7 @@ type SetOpenFilesResponse struct {
 
 func (x *SetOpenFilesResponse) Reset() {
 	*x = SetOpenFilesResponse{}
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[47]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2980,7 +3117,7 @@ func (x *SetOpenFilesResponse) String() string {
 func (*SetOpenFilesResponse) ProtoMessage() {}
 
 func (x *SetOpenFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[47]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2993,7 +3130,7 @@ func (x *SetOpenFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetOpenFilesResponse.ProtoReflect.Descriptor instead.
 func (*SetOpenFilesResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{47}
+	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *SetOpenFilesResponse) GetWatched() int32 {
@@ -3025,7 +3162,7 @@ type ReadTurnBaselineRequest struct {
 
 func (x *ReadTurnBaselineRequest) Reset() {
 	*x = ReadTurnBaselineRequest{}
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[48]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3037,7 +3174,7 @@ func (x *ReadTurnBaselineRequest) String() string {
 func (*ReadTurnBaselineRequest) ProtoMessage() {}
 
 func (x *ReadTurnBaselineRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[48]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3050,7 +3187,7 @@ func (x *ReadTurnBaselineRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadTurnBaselineRequest.ProtoReflect.Descriptor instead.
 func (*ReadTurnBaselineRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{48}
+	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *ReadTurnBaselineRequest) GetSessionId() string {
@@ -3093,7 +3230,7 @@ type ReadTurnBaselineResponse struct {
 
 func (x *ReadTurnBaselineResponse) Reset() {
 	*x = ReadTurnBaselineResponse{}
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[49]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3105,7 +3242,7 @@ func (x *ReadTurnBaselineResponse) String() string {
 func (*ReadTurnBaselineResponse) ProtoMessage() {}
 
 func (x *ReadTurnBaselineResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[49]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3118,7 +3255,7 @@ func (x *ReadTurnBaselineResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadTurnBaselineResponse.ProtoReflect.Descriptor instead.
 func (*ReadTurnBaselineResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{49}
+	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *ReadTurnBaselineResponse) GetStatus() string {
@@ -3165,7 +3302,7 @@ type FindWorkspaceFilesRequest struct {
 
 func (x *FindWorkspaceFilesRequest) Reset() {
 	*x = FindWorkspaceFilesRequest{}
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[50]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3177,7 +3314,7 @@ func (x *FindWorkspaceFilesRequest) String() string {
 func (*FindWorkspaceFilesRequest) ProtoMessage() {}
 
 func (x *FindWorkspaceFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[50]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3190,7 +3327,7 @@ func (x *FindWorkspaceFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FindWorkspaceFilesRequest.ProtoReflect.Descriptor instead.
 func (*FindWorkspaceFilesRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{50}
+	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *FindWorkspaceFilesRequest) GetWorkspaceId() string {
@@ -3225,7 +3362,7 @@ type FoundFile struct {
 
 func (x *FoundFile) Reset() {
 	*x = FoundFile{}
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[51]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3237,7 +3374,7 @@ func (x *FoundFile) String() string {
 func (*FoundFile) ProtoMessage() {}
 
 func (x *FoundFile) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[51]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3250,7 +3387,7 @@ func (x *FoundFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FoundFile.ProtoReflect.Descriptor instead.
 func (*FoundFile) Descriptor() ([]byte, []int) {
-	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{51}
+	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *FoundFile) GetRootName() string {
@@ -3279,7 +3416,7 @@ type FindWorkspaceFilesResponse struct {
 
 func (x *FindWorkspaceFilesResponse) Reset() {
 	*x = FindWorkspaceFilesResponse{}
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[52]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3291,7 +3428,7 @@ func (x *FindWorkspaceFilesResponse) String() string {
 func (*FindWorkspaceFilesResponse) ProtoMessage() {}
 
 func (x *FindWorkspaceFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[52]
+	mi := &file_fugue_workspace_v1_workspace_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3304,7 +3441,7 @@ func (x *FindWorkspaceFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FindWorkspaceFilesResponse.ProtoReflect.Descriptor instead.
 func (*FindWorkspaceFilesResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{52}
+	return file_fugue_workspace_v1_workspace_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *FindWorkspaceFilesResponse) GetFiles() []*FoundFile {
@@ -3494,14 +3631,17 @@ const file_fugue_workspace_v1_workspace_proto_rawDesc = "" +
 	"\n" +
 	"media_type\x18\x02 \x01(\tR\tmediaType\x12\x14\n" +
 	"\x05width\x18\x03 \x01(\x05R\x05width\x12\x16\n" +
-	"\x06height\x18\x04 \x01(\x05R\x06height\"\xa4\x01\n" +
+	"\x06height\x18\x04 \x01(\x05R\x06height\"\xe9\x01\n" +
 	"\x14ReadLocalFileRequest\x12!\n" +
 	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x1b\n" +
 	"\troot_name\x18\x02 \x01(\tR\brootName\x12\x12\n" +
 	"\x04path\x18\x03 \x01(\tR\x04path\x12\x1d\n" +
 	"\n" +
 	"start_line\x18\x04 \x01(\x03R\tstartLine\x12\x19\n" +
-	"\bend_line\x18\x05 \x01(\x03R\aendLine\"\x92\x02\n" +
+	"\bend_line\x18\x05 \x01(\x03R\aendLine\x12\x1d\n" +
+	"\n" +
+	"known_size\x18\x06 \x01(\x03R\tknownSize\x12$\n" +
+	"\x0eknown_mtime_ns\x18\a \x01(\x03R\fknownMtimeNs\"\x87\x03\n" +
 	"\x15ReadLocalFileResponse\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x18\n" +
 	"\acontent\x18\x02 \x01(\tR\acontent\x12\x1f\n" +
@@ -3512,7 +3652,19 @@ const file_fugue_workspace_v1_workspace_proto_rawDesc = "" +
 	"\n" +
 	"size_bytes\x18\x06 \x01(\x03R\tsizeBytes\x12#\n" +
 	"\rresolved_path\x18\a \x01(\tR\fresolvedPath\x12,\n" +
-	"\x12root_relative_path\x18\b \x01(\tR\x10rootRelativePath\"\xcb\x01\n" +
+	"\x12root_relative_path\x18\b \x01(\tR\x10rootRelativePath\x12\x19\n" +
+	"\bmtime_ns\x18\t \x01(\x03R\amtimeNs\x12\x1f\n" +
+	"\vopen_action\x18\n" +
+	" \x01(\tR\n" +
+	"openAction\x127\n" +
+	"\x05links\x18\v \x03(\v2!.fugue.workspace.v1.LocalFileLinkR\x05links\"\x96\x01\n" +
+	"\rLocalFileLink\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1a\n" +
+	"\bopenable\x18\x03 \x01(\bR\bopenable\x12\x12\n" +
+	"\x04path\x18\x04 \x01(\tR\x04path\x12\x12\n" +
+	"\x04line\x18\x05 \x01(\x04R\x04line\x12\x19\n" +
+	"\bline_end\x18\x06 \x01(\x04R\alineEnd\"\xcb\x01\n" +
 	"\x19WriteWorkspaceFileRequest\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12!\n" +
@@ -3608,7 +3760,7 @@ func file_fugue_workspace_v1_workspace_proto_rawDescGZIP() []byte {
 }
 
 var file_fugue_workspace_v1_workspace_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_fugue_workspace_v1_workspace_proto_msgTypes = make([]protoimpl.MessageInfo, 54)
+var file_fugue_workspace_v1_workspace_proto_msgTypes = make([]protoimpl.MessageInfo, 55)
 var file_fugue_workspace_v1_workspace_proto_goTypes = []any{
 	(ConfigPatchOp)(0),                     // 0: fugue.workspace.v1.ConfigPatchOp
 	(*Root)(nil),                           // 1: fugue.workspace.v1.Root
@@ -3652,21 +3804,22 @@ var file_fugue_workspace_v1_workspace_proto_goTypes = []any{
 	(*ReadLocalImageResponse)(nil),         // 39: fugue.workspace.v1.ReadLocalImageResponse
 	(*ReadLocalFileRequest)(nil),           // 40: fugue.workspace.v1.ReadLocalFileRequest
 	(*ReadLocalFileResponse)(nil),          // 41: fugue.workspace.v1.ReadLocalFileResponse
-	(*WriteWorkspaceFileRequest)(nil),      // 42: fugue.workspace.v1.WriteWorkspaceFileRequest
-	(*WriteWorkspaceFileResponse)(nil),     // 43: fugue.workspace.v1.WriteWorkspaceFileResponse
-	(*CreateWorkspaceFileRequest)(nil),     // 44: fugue.workspace.v1.CreateWorkspaceFileRequest
-	(*CreateWorkspaceFileResponse)(nil),    // 45: fugue.workspace.v1.CreateWorkspaceFileResponse
-	(*OpenFile)(nil),                       // 46: fugue.workspace.v1.OpenFile
-	(*SetOpenFilesRequest)(nil),            // 47: fugue.workspace.v1.SetOpenFilesRequest
-	(*SetOpenFilesResponse)(nil),           // 48: fugue.workspace.v1.SetOpenFilesResponse
-	(*ReadTurnBaselineRequest)(nil),        // 49: fugue.workspace.v1.ReadTurnBaselineRequest
-	(*ReadTurnBaselineResponse)(nil),       // 50: fugue.workspace.v1.ReadTurnBaselineResponse
-	(*FindWorkspaceFilesRequest)(nil),      // 51: fugue.workspace.v1.FindWorkspaceFilesRequest
-	(*FoundFile)(nil),                      // 52: fugue.workspace.v1.FoundFile
-	(*FindWorkspaceFilesResponse)(nil),     // 53: fugue.workspace.v1.FindWorkspaceFilesResponse
-	nil,                                    // 54: fugue.workspace.v1.GetEffectiveConfigResponse.ProvenanceEntry
-	(*structpb.Struct)(nil),                // 55: google.protobuf.Struct
-	(*structpb.Value)(nil),                 // 56: google.protobuf.Value
+	(*LocalFileLink)(nil),                  // 42: fugue.workspace.v1.LocalFileLink
+	(*WriteWorkspaceFileRequest)(nil),      // 43: fugue.workspace.v1.WriteWorkspaceFileRequest
+	(*WriteWorkspaceFileResponse)(nil),     // 44: fugue.workspace.v1.WriteWorkspaceFileResponse
+	(*CreateWorkspaceFileRequest)(nil),     // 45: fugue.workspace.v1.CreateWorkspaceFileRequest
+	(*CreateWorkspaceFileResponse)(nil),    // 46: fugue.workspace.v1.CreateWorkspaceFileResponse
+	(*OpenFile)(nil),                       // 47: fugue.workspace.v1.OpenFile
+	(*SetOpenFilesRequest)(nil),            // 48: fugue.workspace.v1.SetOpenFilesRequest
+	(*SetOpenFilesResponse)(nil),           // 49: fugue.workspace.v1.SetOpenFilesResponse
+	(*ReadTurnBaselineRequest)(nil),        // 50: fugue.workspace.v1.ReadTurnBaselineRequest
+	(*ReadTurnBaselineResponse)(nil),       // 51: fugue.workspace.v1.ReadTurnBaselineResponse
+	(*FindWorkspaceFilesRequest)(nil),      // 52: fugue.workspace.v1.FindWorkspaceFilesRequest
+	(*FoundFile)(nil),                      // 53: fugue.workspace.v1.FoundFile
+	(*FindWorkspaceFilesResponse)(nil),     // 54: fugue.workspace.v1.FindWorkspaceFilesResponse
+	nil,                                    // 55: fugue.workspace.v1.GetEffectiveConfigResponse.ProvenanceEntry
+	(*structpb.Struct)(nil),                // 56: google.protobuf.Struct
+	(*structpb.Value)(nil),                 // 57: google.protobuf.Value
 }
 var file_fugue_workspace_v1_workspace_proto_depIdxs = []int32{
 	1,  // 0: fugue.workspace.v1.Workspace.roots:type_name -> fugue.workspace.v1.Root
@@ -3674,12 +3827,12 @@ var file_fugue_workspace_v1_workspace_proto_depIdxs = []int32{
 	4,  // 2: fugue.workspace.v1.CreateWorkspaceResponse.workspace:type_name -> fugue.workspace.v1.Workspace
 	3,  // 3: fugue.workspace.v1.ListWorkspacesResponse.workspaces:type_name -> fugue.workspace.v1.WorkspaceSummary
 	4,  // 4: fugue.workspace.v1.GetWorkspaceResponse.workspace:type_name -> fugue.workspace.v1.Workspace
-	55, // 5: fugue.workspace.v1.GetEffectiveConfigResponse.values:type_name -> google.protobuf.Struct
-	54, // 6: fugue.workspace.v1.GetEffectiveConfigResponse.provenance:type_name -> fugue.workspace.v1.GetEffectiveConfigResponse.ProvenanceEntry
+	56, // 5: fugue.workspace.v1.GetEffectiveConfigResponse.values:type_name -> google.protobuf.Struct
+	55, // 6: fugue.workspace.v1.GetEffectiveConfigResponse.provenance:type_name -> fugue.workspace.v1.GetEffectiveConfigResponse.ProvenanceEntry
 	5,  // 7: fugue.workspace.v1.ValidateConfigResponse.issues:type_name -> fugue.workspace.v1.ConfigIssue
 	4,  // 8: fugue.workspace.v1.UpdateWorkspaceConfigResponse.workspace:type_name -> fugue.workspace.v1.Workspace
 	0,  // 9: fugue.workspace.v1.ConfigPatch.op:type_name -> fugue.workspace.v1.ConfigPatchOp
-	56, // 10: fugue.workspace.v1.ConfigPatch.value:type_name -> google.protobuf.Value
+	57, // 10: fugue.workspace.v1.ConfigPatch.value:type_name -> google.protobuf.Value
 	18, // 11: fugue.workspace.v1.PatchWorkspaceConfigRequest.patches:type_name -> fugue.workspace.v1.ConfigPatch
 	4,  // 12: fugue.workspace.v1.PatchWorkspaceConfigResponse.workspace:type_name -> fugue.workspace.v1.Workspace
 	4,  // 13: fugue.workspace.v1.ConfirmWorkspaceConfigResponse.workspace:type_name -> fugue.workspace.v1.Workspace
@@ -3688,57 +3841,58 @@ var file_fugue_workspace_v1_workspace_proto_depIdxs = []int32{
 	4,  // 16: fugue.workspace.v1.RemoveRootResponse.workspace:type_name -> fugue.workspace.v1.Workspace
 	4,  // 17: fugue.workspace.v1.UpdateRootResponse.workspace:type_name -> fugue.workspace.v1.Workspace
 	36, // 18: fugue.workspace.v1.ListWorkspaceDirResponse.entries:type_name -> fugue.workspace.v1.DirEntry
-	46, // 19: fugue.workspace.v1.SetOpenFilesRequest.files:type_name -> fugue.workspace.v1.OpenFile
-	52, // 20: fugue.workspace.v1.FindWorkspaceFilesResponse.files:type_name -> fugue.workspace.v1.FoundFile
-	6,  // 21: fugue.workspace.v1.WorkspaceService.CreateWorkspace:input_type -> fugue.workspace.v1.CreateWorkspaceRequest
-	8,  // 22: fugue.workspace.v1.WorkspaceService.ListWorkspaces:input_type -> fugue.workspace.v1.ListWorkspacesRequest
-	10, // 23: fugue.workspace.v1.WorkspaceService.GetWorkspace:input_type -> fugue.workspace.v1.GetWorkspaceRequest
-	12, // 24: fugue.workspace.v1.WorkspaceService.GetEffectiveConfig:input_type -> fugue.workspace.v1.GetEffectiveConfigRequest
-	14, // 25: fugue.workspace.v1.WorkspaceService.ValidateConfig:input_type -> fugue.workspace.v1.ValidateConfigRequest
-	16, // 26: fugue.workspace.v1.WorkspaceService.UpdateWorkspaceConfig:input_type -> fugue.workspace.v1.UpdateWorkspaceConfigRequest
-	19, // 27: fugue.workspace.v1.WorkspaceService.PatchWorkspaceConfig:input_type -> fugue.workspace.v1.PatchWorkspaceConfigRequest
-	21, // 28: fugue.workspace.v1.WorkspaceService.ConfirmWorkspaceConfig:input_type -> fugue.workspace.v1.ConfirmWorkspaceConfigRequest
-	23, // 29: fugue.workspace.v1.WorkspaceService.RejectWorkspaceConfig:input_type -> fugue.workspace.v1.RejectWorkspaceConfigRequest
-	25, // 30: fugue.workspace.v1.WorkspaceService.AddRoot:input_type -> fugue.workspace.v1.AddRootRequest
-	27, // 31: fugue.workspace.v1.WorkspaceService.RemoveRoot:input_type -> fugue.workspace.v1.RemoveRootRequest
-	29, // 32: fugue.workspace.v1.WorkspaceService.UpdateRoot:input_type -> fugue.workspace.v1.UpdateRootRequest
-	31, // 33: fugue.workspace.v1.WorkspaceService.DeleteWorkspace:input_type -> fugue.workspace.v1.DeleteWorkspaceRequest
-	33, // 34: fugue.workspace.v1.WorkspaceService.ReadWorkspaceFile:input_type -> fugue.workspace.v1.ReadWorkspaceFileRequest
-	35, // 35: fugue.workspace.v1.WorkspaceService.ListWorkspaceDir:input_type -> fugue.workspace.v1.ListWorkspaceDirRequest
-	38, // 36: fugue.workspace.v1.WorkspaceService.ReadLocalImage:input_type -> fugue.workspace.v1.ReadLocalImageRequest
-	40, // 37: fugue.workspace.v1.WorkspaceService.ReadLocalFile:input_type -> fugue.workspace.v1.ReadLocalFileRequest
-	42, // 38: fugue.workspace.v1.WorkspaceService.WriteWorkspaceFile:input_type -> fugue.workspace.v1.WriteWorkspaceFileRequest
-	44, // 39: fugue.workspace.v1.WorkspaceService.CreateWorkspaceFile:input_type -> fugue.workspace.v1.CreateWorkspaceFileRequest
-	47, // 40: fugue.workspace.v1.WorkspaceService.SetOpenFiles:input_type -> fugue.workspace.v1.SetOpenFilesRequest
-	51, // 41: fugue.workspace.v1.WorkspaceService.FindWorkspaceFiles:input_type -> fugue.workspace.v1.FindWorkspaceFilesRequest
-	49, // 42: fugue.workspace.v1.WorkspaceService.ReadTurnBaseline:input_type -> fugue.workspace.v1.ReadTurnBaselineRequest
-	7,  // 43: fugue.workspace.v1.WorkspaceService.CreateWorkspace:output_type -> fugue.workspace.v1.CreateWorkspaceResponse
-	9,  // 44: fugue.workspace.v1.WorkspaceService.ListWorkspaces:output_type -> fugue.workspace.v1.ListWorkspacesResponse
-	11, // 45: fugue.workspace.v1.WorkspaceService.GetWorkspace:output_type -> fugue.workspace.v1.GetWorkspaceResponse
-	13, // 46: fugue.workspace.v1.WorkspaceService.GetEffectiveConfig:output_type -> fugue.workspace.v1.GetEffectiveConfigResponse
-	15, // 47: fugue.workspace.v1.WorkspaceService.ValidateConfig:output_type -> fugue.workspace.v1.ValidateConfigResponse
-	17, // 48: fugue.workspace.v1.WorkspaceService.UpdateWorkspaceConfig:output_type -> fugue.workspace.v1.UpdateWorkspaceConfigResponse
-	20, // 49: fugue.workspace.v1.WorkspaceService.PatchWorkspaceConfig:output_type -> fugue.workspace.v1.PatchWorkspaceConfigResponse
-	22, // 50: fugue.workspace.v1.WorkspaceService.ConfirmWorkspaceConfig:output_type -> fugue.workspace.v1.ConfirmWorkspaceConfigResponse
-	24, // 51: fugue.workspace.v1.WorkspaceService.RejectWorkspaceConfig:output_type -> fugue.workspace.v1.RejectWorkspaceConfigResponse
-	26, // 52: fugue.workspace.v1.WorkspaceService.AddRoot:output_type -> fugue.workspace.v1.AddRootResponse
-	28, // 53: fugue.workspace.v1.WorkspaceService.RemoveRoot:output_type -> fugue.workspace.v1.RemoveRootResponse
-	30, // 54: fugue.workspace.v1.WorkspaceService.UpdateRoot:output_type -> fugue.workspace.v1.UpdateRootResponse
-	32, // 55: fugue.workspace.v1.WorkspaceService.DeleteWorkspace:output_type -> fugue.workspace.v1.DeleteWorkspaceResponse
-	34, // 56: fugue.workspace.v1.WorkspaceService.ReadWorkspaceFile:output_type -> fugue.workspace.v1.ReadWorkspaceFileResponse
-	37, // 57: fugue.workspace.v1.WorkspaceService.ListWorkspaceDir:output_type -> fugue.workspace.v1.ListWorkspaceDirResponse
-	39, // 58: fugue.workspace.v1.WorkspaceService.ReadLocalImage:output_type -> fugue.workspace.v1.ReadLocalImageResponse
-	41, // 59: fugue.workspace.v1.WorkspaceService.ReadLocalFile:output_type -> fugue.workspace.v1.ReadLocalFileResponse
-	43, // 60: fugue.workspace.v1.WorkspaceService.WriteWorkspaceFile:output_type -> fugue.workspace.v1.WriteWorkspaceFileResponse
-	45, // 61: fugue.workspace.v1.WorkspaceService.CreateWorkspaceFile:output_type -> fugue.workspace.v1.CreateWorkspaceFileResponse
-	48, // 62: fugue.workspace.v1.WorkspaceService.SetOpenFiles:output_type -> fugue.workspace.v1.SetOpenFilesResponse
-	53, // 63: fugue.workspace.v1.WorkspaceService.FindWorkspaceFiles:output_type -> fugue.workspace.v1.FindWorkspaceFilesResponse
-	50, // 64: fugue.workspace.v1.WorkspaceService.ReadTurnBaseline:output_type -> fugue.workspace.v1.ReadTurnBaselineResponse
-	43, // [43:65] is the sub-list for method output_type
-	21, // [21:43] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	42, // 19: fugue.workspace.v1.ReadLocalFileResponse.links:type_name -> fugue.workspace.v1.LocalFileLink
+	47, // 20: fugue.workspace.v1.SetOpenFilesRequest.files:type_name -> fugue.workspace.v1.OpenFile
+	53, // 21: fugue.workspace.v1.FindWorkspaceFilesResponse.files:type_name -> fugue.workspace.v1.FoundFile
+	6,  // 22: fugue.workspace.v1.WorkspaceService.CreateWorkspace:input_type -> fugue.workspace.v1.CreateWorkspaceRequest
+	8,  // 23: fugue.workspace.v1.WorkspaceService.ListWorkspaces:input_type -> fugue.workspace.v1.ListWorkspacesRequest
+	10, // 24: fugue.workspace.v1.WorkspaceService.GetWorkspace:input_type -> fugue.workspace.v1.GetWorkspaceRequest
+	12, // 25: fugue.workspace.v1.WorkspaceService.GetEffectiveConfig:input_type -> fugue.workspace.v1.GetEffectiveConfigRequest
+	14, // 26: fugue.workspace.v1.WorkspaceService.ValidateConfig:input_type -> fugue.workspace.v1.ValidateConfigRequest
+	16, // 27: fugue.workspace.v1.WorkspaceService.UpdateWorkspaceConfig:input_type -> fugue.workspace.v1.UpdateWorkspaceConfigRequest
+	19, // 28: fugue.workspace.v1.WorkspaceService.PatchWorkspaceConfig:input_type -> fugue.workspace.v1.PatchWorkspaceConfigRequest
+	21, // 29: fugue.workspace.v1.WorkspaceService.ConfirmWorkspaceConfig:input_type -> fugue.workspace.v1.ConfirmWorkspaceConfigRequest
+	23, // 30: fugue.workspace.v1.WorkspaceService.RejectWorkspaceConfig:input_type -> fugue.workspace.v1.RejectWorkspaceConfigRequest
+	25, // 31: fugue.workspace.v1.WorkspaceService.AddRoot:input_type -> fugue.workspace.v1.AddRootRequest
+	27, // 32: fugue.workspace.v1.WorkspaceService.RemoveRoot:input_type -> fugue.workspace.v1.RemoveRootRequest
+	29, // 33: fugue.workspace.v1.WorkspaceService.UpdateRoot:input_type -> fugue.workspace.v1.UpdateRootRequest
+	31, // 34: fugue.workspace.v1.WorkspaceService.DeleteWorkspace:input_type -> fugue.workspace.v1.DeleteWorkspaceRequest
+	33, // 35: fugue.workspace.v1.WorkspaceService.ReadWorkspaceFile:input_type -> fugue.workspace.v1.ReadWorkspaceFileRequest
+	35, // 36: fugue.workspace.v1.WorkspaceService.ListWorkspaceDir:input_type -> fugue.workspace.v1.ListWorkspaceDirRequest
+	38, // 37: fugue.workspace.v1.WorkspaceService.ReadLocalImage:input_type -> fugue.workspace.v1.ReadLocalImageRequest
+	40, // 38: fugue.workspace.v1.WorkspaceService.ReadLocalFile:input_type -> fugue.workspace.v1.ReadLocalFileRequest
+	43, // 39: fugue.workspace.v1.WorkspaceService.WriteWorkspaceFile:input_type -> fugue.workspace.v1.WriteWorkspaceFileRequest
+	45, // 40: fugue.workspace.v1.WorkspaceService.CreateWorkspaceFile:input_type -> fugue.workspace.v1.CreateWorkspaceFileRequest
+	48, // 41: fugue.workspace.v1.WorkspaceService.SetOpenFiles:input_type -> fugue.workspace.v1.SetOpenFilesRequest
+	52, // 42: fugue.workspace.v1.WorkspaceService.FindWorkspaceFiles:input_type -> fugue.workspace.v1.FindWorkspaceFilesRequest
+	50, // 43: fugue.workspace.v1.WorkspaceService.ReadTurnBaseline:input_type -> fugue.workspace.v1.ReadTurnBaselineRequest
+	7,  // 44: fugue.workspace.v1.WorkspaceService.CreateWorkspace:output_type -> fugue.workspace.v1.CreateWorkspaceResponse
+	9,  // 45: fugue.workspace.v1.WorkspaceService.ListWorkspaces:output_type -> fugue.workspace.v1.ListWorkspacesResponse
+	11, // 46: fugue.workspace.v1.WorkspaceService.GetWorkspace:output_type -> fugue.workspace.v1.GetWorkspaceResponse
+	13, // 47: fugue.workspace.v1.WorkspaceService.GetEffectiveConfig:output_type -> fugue.workspace.v1.GetEffectiveConfigResponse
+	15, // 48: fugue.workspace.v1.WorkspaceService.ValidateConfig:output_type -> fugue.workspace.v1.ValidateConfigResponse
+	17, // 49: fugue.workspace.v1.WorkspaceService.UpdateWorkspaceConfig:output_type -> fugue.workspace.v1.UpdateWorkspaceConfigResponse
+	20, // 50: fugue.workspace.v1.WorkspaceService.PatchWorkspaceConfig:output_type -> fugue.workspace.v1.PatchWorkspaceConfigResponse
+	22, // 51: fugue.workspace.v1.WorkspaceService.ConfirmWorkspaceConfig:output_type -> fugue.workspace.v1.ConfirmWorkspaceConfigResponse
+	24, // 52: fugue.workspace.v1.WorkspaceService.RejectWorkspaceConfig:output_type -> fugue.workspace.v1.RejectWorkspaceConfigResponse
+	26, // 53: fugue.workspace.v1.WorkspaceService.AddRoot:output_type -> fugue.workspace.v1.AddRootResponse
+	28, // 54: fugue.workspace.v1.WorkspaceService.RemoveRoot:output_type -> fugue.workspace.v1.RemoveRootResponse
+	30, // 55: fugue.workspace.v1.WorkspaceService.UpdateRoot:output_type -> fugue.workspace.v1.UpdateRootResponse
+	32, // 56: fugue.workspace.v1.WorkspaceService.DeleteWorkspace:output_type -> fugue.workspace.v1.DeleteWorkspaceResponse
+	34, // 57: fugue.workspace.v1.WorkspaceService.ReadWorkspaceFile:output_type -> fugue.workspace.v1.ReadWorkspaceFileResponse
+	37, // 58: fugue.workspace.v1.WorkspaceService.ListWorkspaceDir:output_type -> fugue.workspace.v1.ListWorkspaceDirResponse
+	39, // 59: fugue.workspace.v1.WorkspaceService.ReadLocalImage:output_type -> fugue.workspace.v1.ReadLocalImageResponse
+	41, // 60: fugue.workspace.v1.WorkspaceService.ReadLocalFile:output_type -> fugue.workspace.v1.ReadLocalFileResponse
+	44, // 61: fugue.workspace.v1.WorkspaceService.WriteWorkspaceFile:output_type -> fugue.workspace.v1.WriteWorkspaceFileResponse
+	46, // 62: fugue.workspace.v1.WorkspaceService.CreateWorkspaceFile:output_type -> fugue.workspace.v1.CreateWorkspaceFileResponse
+	49, // 63: fugue.workspace.v1.WorkspaceService.SetOpenFiles:output_type -> fugue.workspace.v1.SetOpenFilesResponse
+	54, // 64: fugue.workspace.v1.WorkspaceService.FindWorkspaceFiles:output_type -> fugue.workspace.v1.FindWorkspaceFilesResponse
+	51, // 65: fugue.workspace.v1.WorkspaceService.ReadTurnBaseline:output_type -> fugue.workspace.v1.ReadTurnBaselineResponse
+	44, // [44:66] is the sub-list for method output_type
+	22, // [22:44] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_fugue_workspace_v1_workspace_proto_init() }
@@ -3752,7 +3906,7 @@ func file_fugue_workspace_v1_workspace_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fugue_workspace_v1_workspace_proto_rawDesc), len(file_fugue_workspace_v1_workspace_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   54,
+			NumMessages:   55,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

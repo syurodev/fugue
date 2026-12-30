@@ -224,6 +224,10 @@ message ReadLocalFileRequest {
   string path = 3;
   int64 start_line = 4;
   int64 end_line = 5;
+  // known_size and known_mtime_ns are those of an earlier answer for this path. When mtime_ns is set
+  // and the file still has both, kind is "unchanged" and the file is not opened: content and links are empty.
+  int64 known_size = 6;
+  int64 known_mtime_ns = 7;
 }
 message ReadLocalFileResponse {
   string kind = 1;
@@ -235,6 +239,28 @@ message ReadLocalFileResponse {
   string resolved_path = 7;
   // resolved_path relative to the workspace root that holds it; empty outside every root.
   string root_relative_path = 8;
+  int64 mtime_ns = 9;
+  // open_action is what "open with the default app" may do with resolved_path now: "open", or "reveal"
+  // for anything the system might run (a type not known to be harmless, an execute bit, a bundle folder).
+  // A client asks again at the click and hands the system only the resolved_path of that answer.
+  string open_action = 10;
+  // links are what a click in a Markdown file may do, set for a text answer of one only. A client looks
+  // a link or a code span up by its exact text; what is not listed does nothing.
+  repeated LocalFileLink links = 11;
+}
+// LocalFileLink is the host's verdict on one link target or code span of a Markdown file.
+message LocalFileLink {
+  // kind is "web" (opened by the system browser or mail client if openable), "file" (path is read with
+  // ReadLocalFile) or "code" (the same, for an inline code span).
+  string kind = 1;
+  // text is the link target or the content of the code span, as written.
+  string text = 2;
+  bool openable = 3;
+  // path is absolute or starts with "~/": a relative one is resolved against the folder of the file.
+  string path = 4;
+  // line and line_end are 1-based; 0 is none.
+  uint64 line = 5;
+  uint64 line_end = 6;
 }
 
 // WriteWorkspaceFile saves the editor's whole buffer (FUG-264, file editor §5.1). The host writes

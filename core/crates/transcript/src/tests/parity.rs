@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::support::{difference, go_time, rust_input, whole};
-use crate::annotate::annotate_text;
+use crate::annotate::{annotate_text, FILE_REF_LINK};
 use crate::detail::*;
 use crate::fileref::{find_mentions, parse_file_ref};
 use crate::row::*;
@@ -58,13 +58,26 @@ fn masked_url(case: &Value) -> Value {
     want
 }
 
+/// This host also names a link to a file (FUG-496), which the Go host did not.
+fn without_link_refs(mut got: Value) -> Value {
+    match &mut got {
+        Value::Array(list) => {
+            list.retain(|one| one["kind"] != FILE_REF_LINK);
+            list.iter_mut().for_each(|one| *one = without_link_refs(one.take()));
+        }
+        Value::Object(fields) => fields.values_mut().for_each(|one| *one = without_link_refs(one.take())),
+        _ => {}
+    }
+    got
+}
+
 /// Runs every case of a vector file and reports the first cases that differ.
 fn check(file: &str, expected: impl Fn(&Value) -> Value, run: impl Fn(&Value) -> Value) {
     let cases: Vec<Value> = serde_json::from_str(file).unwrap();
     let mut failures = Vec::new();
     for (index, case) in cases.iter().enumerate() {
         let want = expected(case);
-        let got = whole(&run(&rust_input(&case["in"])));
+        let got = whole(&without_link_refs(run(&rust_input(&case["in"]))));
         if let Some(at) = difference(&want, &got, "want") {
             failures.push(format!("case {index} ({}): {at}", case["in"]["reader"]));
         }
