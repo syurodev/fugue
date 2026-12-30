@@ -113,6 +113,7 @@ fn draft_of(choice: Choice) -> Draft {
         workspace_name: "fugue".into(),
         folder_name: folder,
         usable_roots: vec!["desktop-gpui".into(), "internal".into(), "(root)".into()],
+        takes_file_references: true,
         choice,
     }
 }
@@ -191,6 +192,7 @@ impl DemoComposer {
             },
             multi_agent_commands: if self.vendor == VendorKind::Agy { demo_multi_agent() } else { Vec::new() },
             compaction: effort.then(|| if working { "Wait for the turn to finish.".into() } else { String::new() }),
+            takes_file_references: true,
             ..SessionComposer::default()
         }
     }

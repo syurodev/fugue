@@ -117,6 +117,9 @@ message GetDraftComposerResponse {
   // workspace is not known or that root is not usable; the user then picks one
   // of usable_root_names (send_hint says so).
   string folder_name = 17;
+  // takes_file_references is set by a host that takes SendRequest.files (and the same on steer and queue). Without
+  // it the client writes the paths into the text. Served by the Rust host only.
+  bool takes_file_references = 18;
 }
 
 message GetCommandMenuRequest {
@@ -289,6 +292,9 @@ message GetComposerStateResponse {
   // compaction is set while the session is live and its vendor lists the compact command: the client offers Compact
   // only then, and sends it with SendRequest.compaction. Served by the Rust host only.
   ComposerCompaction compaction = 17;
+  // takes_file_references is set by a host that takes SendRequest.files (and the same on steer and queue). Without
+  // it the client writes the paths into the text. Served by the Rust host only.
+  bool takes_file_references = 18;
 }
 
 // ComposerCompaction says whether Compact can be pressed now.

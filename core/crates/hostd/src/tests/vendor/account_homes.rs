@@ -122,7 +122,7 @@ async fn a_running_session_whose_account_now_shares_a_home_takes_no_message() {
     host.vendor.configured.lock().unwrap().1.push("Work".to_owned());
     let refused = host.send("send-2", "s-work", "second").await.unwrap_err();
     assert_eq!(refused.message(), failure::ACCOUNT_CASE);
-    let message = ops::Message { session_id: "s-work".to_owned(), text: "steer".to_owned(), attachments: Vec::new() };
+    let message = ops::Message { session_id: "s-work".to_owned(), text: "steer".to_owned(), attachments: Vec::new(), files: Vec::new() };
     assert_eq!(host.service.steer_command("steer-1", message).await.unwrap_err().message(), failure::ACCOUNT_CASE);
     assert_eq!((host.vendor.sent(), host.vendor.steered()), (vec!["first".to_owned()], Vec::new()));
     host.stop().await;

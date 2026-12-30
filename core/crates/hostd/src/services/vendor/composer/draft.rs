@@ -206,6 +206,7 @@ impl VendorSessions {
             }
         }
         let mut out = pb::GetDraftComposerResponse {
+            takes_file_references: true,
             send_blocked: hint.is_some(),
             send_hint: hint.unwrap_or_default().to_owned(),
             groups: composer::model_menu(&inputs, &marked, &request.query).into_iter().map(group).collect(),

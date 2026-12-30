@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use fugue_transcript::{MessageFile, UserMessageContent};
-use fugue_vendor_contract::{sanitize_attachment_name, Attachment, AttachmentKind};
+use fugue_vendor_contract::{sanitize_attachment_name, Attachment, AttachmentKind, FileReference};
 use tokio_util::sync::CancellationToken;
 
 use super::actor::Actor;
@@ -15,6 +15,8 @@ use crate::services::transcript::attachment::drawable;
 /// Images are kept while the session's stored payloads stay within this: half of the session's limit, so that
 /// pictures do not take the room of what is said after them.
 pub(crate) const KEPT_BYTES_BUDGET: u64 = 512 << 20;
+/// The type a folder sent by its path is kept under.
+pub(crate) const FOLDER_TYPE: &str = "inode/directory";
 /// The payload kind of the pieces.
 const PIECE_KIND: &str = "message_attachment";
 
@@ -29,6 +31,8 @@ struct SentFile {
     keep: bool,
     /// Empty for a file that is no image.
     image_id: String,
+    /// The path of a file or folder sent by it; empty for one sent with its bytes.
+    path: String,
 }
 
 /// A message as the person gave it.
@@ -55,7 +59,7 @@ fn kept_type(media_type: &str) -> &'static str {
 }
 
 impl Sent {
-    pub(super) fn new(text: String, attachments: Vec<Attachment>) -> Self {
+    pub(super) fn new(text: String, attachments: Vec<Attachment>, references: Vec<FileReference>) -> Self {
         let file = |file: Attachment| {
             let readable = file.kind() == AttachmentKind::Image && fugue_imagehdr::inspect(&file.data).is_ok();
             let keep = readable && drawable(&file.data);
@@ -68,9 +72,19 @@ impl Sent {
             let media_type = kept_type(&file.media_type);
             let name = sanitize_attachment_name(&file.name);
             let image = readable.then_some(file.data);
-            SentFile { image_id, name, media_type, size, image, keep }
+            SentFile { image_id, name, media_type, size, image, keep, path: String::new() }
         };
-        Self { text, files: attachments.into_iter().map(file).collect(), stop: None }
+        let named = |reference: FileReference| SentFile {
+            name: reference.name,
+            media_type: if reference.folder { FOLDER_TYPE } else { "application/octet-stream" },
+            size: usize::try_from(reference.size).unwrap_or_default(),
+            image: None,
+            keep: false,
+            image_id: String::new(),
+            path: reference.path,
+        };
+        let files = attachments.into_iter().map(file).chain(references.into_iter().map(named)).collect();
+        Self { text, files, stop: None }
     }
 
     /// Takes note of what `went` to the vendor: an image that did not go as it is was overviewed.
@@ -115,6 +129,7 @@ impl Actor {
                 name: file.name,
                 media_type: file.media_type.to_owned(),
                 size: i64::try_from(file.size).unwrap_or(i64::MAX),
+                path: file.path,
             })
             .collect();
         let attachments = files.iter().map(|file| file.name.clone()).collect();

@@ -23,7 +23,7 @@ fn design() -> Vec<u8> {
 
 fn message(session: &str, name: &str, media_type: &str, data: Vec<u8>) -> ops::Message {
     let file = Attachment { name: name.to_owned(), media_type: media_type.to_owned(), data: Arc::new(data), note: String::new() };
-    ops::Message { session_id: session.to_owned(), text: "look".to_owned(), attachments: vec![file] }
+    ops::Message { session_id: session.to_owned(), text: "look".to_owned(), attachments: vec![file], files: Vec::new() }
 }
 
 fn last_files(host: &Host) -> Vec<Attachment> {

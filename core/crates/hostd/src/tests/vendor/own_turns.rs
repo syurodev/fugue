@@ -59,7 +59,7 @@ async fn held_in_preparation(host: &Host, session: &str) -> tokio::task::JoinHan
     host.snapshots.gate.hold();
     let (service, id) = (Arc::clone(&host.service), session.to_owned());
     let sending = tokio::spawn(async move {
-        let message = ops::Message { session_id: id, text: "and this".to_owned(), attachments: Vec::new() };
+        let message = ops::Message { session_id: id, text: "and this".to_owned(), attachments: Vec::new(), files: Vec::new() };
         service.send_command("send-2", message).await.map_err(|err| err.code)
     });
     host.snapshots.gate.entered.notified().await;
@@ -160,7 +160,7 @@ async fn an_own_turn_is_still_said_to_run_while_a_message_is_on_its_way() {
     host.vendor.send_gate.hold();
     let (service, id) = (Arc::clone(&host.service), session.clone());
     let sending = tokio::spawn(async move {
-        let message = ops::Message { session_id: id, text: "and this".to_owned(), attachments: Vec::new() };
+        let message = ops::Message { session_id: id, text: "and this".to_owned(), attachments: Vec::new(), files: Vec::new() };
         service.send_command("send-2", message).await
     });
     host.vendor.send_gate.entered.notified().await;

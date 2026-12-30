@@ -163,7 +163,7 @@ impl ComposerState {
         }
         let command = call.command()?;
         self.error = None;
-        let write = Inflight { op, text: typed.to_owned(), files, call: Some(call), resends: 1, held_back };
+        let write = Inflight { op, text: typed.to_owned(), files, call: Some(call), resends: 1, held_back, references: false };
         self.inflight.insert(session_id.to_owned(), write);
         Some(command)
     }

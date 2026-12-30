@@ -2,21 +2,35 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::PathBuf;
 
+use fugue_hostlink::PathRef;
 use gpui::ImageFormat;
 
 use super::*;
 use crate::attach_read::tests::Scratch;
 
-fn chip_names(sorted: &Sorted) -> Vec<String> {
-    let name = |p: &Picked| match p {
-        Picked::Path(path) => file_name(path),
-        Picked::Image { .. } => "clipboard".to_owned(),
-    };
-    sorted.chips.iter().map(name).collect()
+/// One gesture as it was looked at: what is attached, the references and the first path left out.
+struct Sorted {
+    chips: Vec<String>,
+    refs: Vec<PathRef>,
+    refused: Option<String>,
+}
+
+fn sort(picked: Vec<Picked>) -> Sorted {
+    let mut sorted = Sorted { chips: Vec::new(), refs: Vec::new(), refused: None };
+    for file in look(picked).files {
+        match file {
+            Ok(Offered { source: FileSource::Named(r), .. }) => sorted.refs.push(r),
+            Ok(o) => sorted.chips.push(o.name),
+            Err(why) => {
+                sorted.refused.get_or_insert(why);
+            }
+        }
+    }
+    sorted
 }
 
 fn lines(sorted: &Sorted) -> Vec<String> {
-    sorted.named.iter().flat_map(|n| n.text.lines().map(str::to_owned)).collect()
+    sorted.refs.iter().map(|r| r.line.clone()).collect()
 }
 
 /// A path as it goes into the prompt: quoted when the temporary directory itself asks for it.
@@ -32,7 +46,7 @@ fn images_and_pdfs_are_attached_and_the_rest_is_named_in_order() {
     let sorted = sort(picked);
     let want: Vec<String> = ["page.html", "notes", "b.svg", "big.log"].iter().map(|n| as_written(scratch.0.join(n))).collect();
     assert_eq!(lines(&sorted), want);
-    assert_eq!(chip_names(&sorted), ["shot.PNG", "a.pdf", "clipboard"]);
+    assert_eq!(sorted.chips, ["shot.PNG", "a.pdf", "image.png"]);
     assert_eq!(sorted.refused, None);
 }
 
@@ -44,6 +58,7 @@ fn a_folder_is_named_even_when_it_is_called_like_an_image() {
     let sorted = sort(vec![Picked::Path(dir.clone())]);
     assert!(sorted.chips.is_empty());
     assert_eq!(lines(&sorted), [as_written(dir)]);
+    assert!(sorted.refs[0].folder && sorted.refs[0].size == 0);
 }
 
 #[test]
@@ -94,7 +109,7 @@ fn a_path_is_quoted_only_when_it_could_be_read_as_more_than_one() {
 fn a_path_that_would_not_show_as_itself_is_refused_and_the_others_still_go() {
     let scratch = Scratch::new();
     let ok = scratch.file("ok.txt", b"x");
-    for bad in ["/w/a\nb.txt", "/w/a\tb", "/w/a\u{202e}gpj.txt", "/w/a\u{200b}b", "/w/a\u{feff}", "/d\u{2066}/x.txt", "/w/a\u{200d}b"] {
+    for bad in ["/w/a\nb.txt", "/w/a\tb", "/w/a\u{202e}gpj.txt", "/w/a\u{200b}b", "/w/a\u{feff}", "/d\u{2066}/x.txt"] {
         let sorted = sort(vec![Picked::Path(bad.into()), Picked::Path(ok.clone())]);
         assert_eq!(lines(&sorted), [as_written(ok.clone())], "{bad:?}");
         let why = sorted.refused.unwrap();
@@ -102,20 +117,38 @@ fn a_path_that_would_not_show_as_itself_is_refused_and_the_others_still_go() {
     }
     let raw = PathBuf::from(OsStr::from_bytes(b"/w/\xff.txt"));
     let sorted = sort(vec![Picked::Path(raw)]);
-    assert!(sorted.named.is_none() && sorted.refused.unwrap().contains("not valid UTF-8"));
-    // An emoji keeps its own selector.
-    assert_eq!(sort(scratch.picked(&["\u{2764}\u{fe0f}.txt"])).refused, None);
+    assert!(sorted.refs.is_empty() && sorted.refused.unwrap().contains("not valid UTF-8"));
+    // An emoji keeps its own selector, and a Persian name or a joined emoji its joiner.
+    let kept = ["\u{2764}\u{fe0f}.txt", "می\u{200c}خواهم.txt", "\u{1f468}\u{200d}\u{1f4bb}.md"];
+    let sorted = sort(scratch.picked(&kept));
+    assert_eq!((sorted.refs.len(), sorted.refused), (3, None));
 }
 
 #[test]
-fn paths_stand_apart_from_the_words_around_them() {
-    let at = |value: &str, from, to| spaced_paths(value, from..to, "/p");
-    assert_eq!(at("", 0, 0), "/p ");
-    assert_eq!(at("read", 4, 4), " /p ");
-    assert_eq!(at("read ", 5, 5), "/p ");
-    assert_eq!(at("read\nthen", 4, 4), " /p");
-    assert_eq!(at("readthis", 4, 4), " /p ");
-    // A selection is replaced, so its neighbours are what counts.
-    assert_eq!(at("see XX now", 4, 6), "/p");
-    assert_eq!(at("xem chỗ", 3, 3), " /p");
+fn a_reference_has_the_path_as_it_is_the_size_of_a_file_and_no_content() {
+    let scratch = Scratch::new();
+    let file = scratch.file("CoreBS developer portal.md", b"12345");
+    let looked = look(vec![Picked::Path(file.clone())]);
+    let Some(Ok(Offered { name, size, source: FileSource::Named(r), .. })) = looked.files.into_iter().next() else {
+        panic!("not named");
+    };
+    assert_eq!((name.as_str(), size, r.size, r.folder), ("CoreBS developer portal.md", 5, 5, false));
+    assert_eq!(r.path, file.display().to_string());
+}
+
+#[test]
+fn a_path_that_is_not_absolute_is_refused() {
+    let sorted = sort(vec![Picked::Path("notes.md".into())]);
+    assert!(sorted.refs.is_empty() && sorted.refused.unwrap().contains("no full path"));
+}
+
+#[test]
+fn a_name_the_host_would_refuse_is_left_out_at_the_drop_and_a_name_of_spaces_goes_as_it_is() {
+    let scratch = Scratch::new();
+    let sorted = sort(scratch.picked(&["build@"]));
+    assert!(sorted.refs.is_empty());
+    assert!(sorted.refused.unwrap().starts_with("\"build@\" was not added"));
+    scratch.file("   ", b"x");
+    let looked = look(vec![Picked::Path(scratch.0.join("   "))]).files.remove(0).unwrap();
+    assert_eq!(looked.name, "   ");
 }

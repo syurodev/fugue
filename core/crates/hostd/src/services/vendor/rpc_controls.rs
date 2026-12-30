@@ -6,7 +6,7 @@ use fugue_platform::errcode::Code;
 use fugue_platform::redact::Secret;
 use fugue_proto::generated::fugue::vendors::v1 as pb;
 use fugue_rpc::{RpcResult, RpcRouter};
-use fugue_vendor_contract::{Attachment, Capability, CheckOutcome, EffortSwitch, ModeSwitch};
+use fugue_vendor_contract::{Attachment, Capability, CheckOutcome, EffortSwitch, FileReference, ModeSwitch};
 
 use super::controls::Action;
 use super::failure::Failed;
@@ -38,12 +38,19 @@ const SMALL: [&str; 15] = [
     "SendWaitingNow",
 ];
 
-fn message(session_id: String, text: String, attachments: Vec<pb::Attachment>) -> Message {
+pub(super) fn message(session_id: String, text: String, attachments: Vec<pb::Attachment>, files: Vec<pb::FileReference>) -> Message {
+    let files = files
+        .into_iter()
+        .map(|f| {
+            let folder = f.kind == pb::FileReferenceKind::FILE_REFERENCE_KIND_FOLDER;
+            FileReference { name: f.name, path: f.path, folder, size: f.size }
+        })
+        .collect();
     let attachments = attachments
         .into_iter()
         .map(|a| Attachment { name: a.name, media_type: a.media_type, data: a.data.into(), ..Attachment::default() })
         .collect();
-    Message { session_id, text, attachments }
+    Message { session_id, text, attachments, files }
 }
 
 fn capability(caps: &Capability) -> pb::Capability {
@@ -133,12 +140,12 @@ fn probe_route(router: RpcRouter, core: &Arc<Core>, service: &Arc<VendorSessions
 pub(super) fn routes(router: RpcRouter, core: &Arc<Core>, service: &Arc<VendorSessions>) -> RpcResult<RpcRouter> {
     let router = probe_route(router, core, service);
     let router = unary!(core, service, router, "Steer", pb::SteerRequest, |s, req| "steer", logged("session_id", &req.session_id), {
-        s.steer_command(&req.command_id, message(req.session_id, req.text, req.attachments)).await?;
+        s.steer_command(&req.command_id, message(req.session_id, req.text, req.attachments, req.files)).await?;
         Ok(pb::SteerResponse::default())
     });
     let router =
         unary!(core, service, router, "QueuePrompt", pb::QueuePromptRequest, |s, req| "queue", logged("session_id", &req.session_id), {
-            s.queue_command(message(req.session_id, req.text, req.attachments)).await?;
+            s.queue_command(message(req.session_id, req.text, req.attachments, req.files)).await?;
             Ok(pb::QueuePromptResponse::default())
         });
     let router = unary!(

@@ -191,6 +191,8 @@ pub struct Draft {
     pub workspace_name: String,
     pub folder_name: String,
     pub usable_roots: Vec<String>,
+    /// The host takes files and folders by their path (`PathRef`).
+    pub takes_file_references: bool,
 }
 
 impl From<pb::GetDraftComposerResponse> for Draft {
@@ -220,6 +222,7 @@ impl From<pb::GetDraftComposerResponse> for Draft {
             workspace_name: r.workspace_name,
             folder_name: r.folder_name,
             usable_roots: r.usable_root_names,
+            takes_file_references: r.takes_file_references,
         }
     }
 }

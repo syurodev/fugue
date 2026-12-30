@@ -65,7 +65,7 @@ async fn a_mode_change_and_a_steer_leave_an_open_request_to_the_user() {
     let ticket = host.ask(permission("ask-1", "turn-1")).await;
     let view = host.service.set_mode_command("mode-1", &session, "plan").await.unwrap();
     assert_eq!(view.permission_mode, "plan");
-    let message = ops::Message { session_id: session.clone(), text: "more".to_owned(), attachments: Vec::new() };
+    let message = ops::Message { session_id: session.clone(), text: "more".to_owned(), attachments: Vec::new(), files: Vec::new() };
     host.service.steer_command("steer-1", message).await.unwrap();
     assert_eq!(host.vendor.steered(), ["turn-1:more"]);
     assert_eq!(host.approvals().pending()[0].request_id, ticket.request_id);

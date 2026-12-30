@@ -654,9 +654,12 @@ type GetDraftComposerResponse struct {
 	// choice's root when it is one of usable_root_names. It is empty when the
 	// workspace is not known or that root is not usable; the user then picks one
 	// of usable_root_names (send_hint says so).
-	FolderName    string `protobuf:"bytes,17,opt,name=folder_name,json=folderName,proto3" json:"folder_name,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	FolderName string `protobuf:"bytes,17,opt,name=folder_name,json=folderName,proto3" json:"folder_name,omitempty"`
+	// takes_file_references is set by a host that takes SendRequest.files (and the same on steer and queue). Without
+	// it the client writes the paths into the text. Served by the Rust host only.
+	TakesFileReferences bool `protobuf:"varint,18,opt,name=takes_file_references,json=takesFileReferences,proto3" json:"takes_file_references,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *GetDraftComposerResponse) Reset() {
@@ -806,6 +809,13 @@ func (x *GetDraftComposerResponse) GetFolderName() string {
 		return x.FolderName
 	}
 	return ""
+}
+
+func (x *GetDraftComposerResponse) GetTakesFileReferences() bool {
+	if x != nil {
+		return x.TakesFileReferences
+	}
+	return false
 }
 
 type GetCommandMenuRequest struct {
@@ -1527,9 +1537,12 @@ type GetComposerStateResponse struct {
 	EffortResetNote string `protobuf:"bytes,16,opt,name=effort_reset_note,json=effortResetNote,proto3" json:"effort_reset_note,omitempty"`
 	// compaction is set while the session is live and its vendor lists the compact command: the client offers Compact
 	// only then, and sends it with SendRequest.compaction. Served by the Rust host only.
-	Compaction    *ComposerCompaction `protobuf:"bytes,17,opt,name=compaction,proto3" json:"compaction,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Compaction *ComposerCompaction `protobuf:"bytes,17,opt,name=compaction,proto3" json:"compaction,omitempty"`
+	// takes_file_references is set by a host that takes SendRequest.files (and the same on steer and queue). Without
+	// it the client writes the paths into the text. Served by the Rust host only.
+	TakesFileReferences bool `protobuf:"varint,18,opt,name=takes_file_references,json=takesFileReferences,proto3" json:"takes_file_references,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *GetComposerStateResponse) Reset() {
@@ -1679,6 +1692,13 @@ func (x *GetComposerStateResponse) GetCompaction() *ComposerCompaction {
 		return x.Compaction
 	}
 	return nil
+}
+
+func (x *GetComposerStateResponse) GetTakesFileReferences() bool {
+	if x != nil {
+		return x.TakesFileReferences
+	}
+	return false
 }
 
 // ComposerCompaction says whether Compact can be pressed now.
@@ -2326,7 +2346,7 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	"\aloading\x18\x06 \x01(\bR\aloading\"4\n" +
 	"\fEffortOption\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
-	"\x05label\x18\x02 \x01(\tR\x05label\"\xbc\x06\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\"\xf0\x06\n" +
 	"\x18GetDraftComposerResponse\x129\n" +
 	"\bdefaults\x18\x01 \x01(\v2\x1d.fugue.vendors.v1.DraftChoiceR\bdefaults\x125\n" +
 	"\x06choice\x18\x02 \x01(\v2\x1d.fugue.vendors.v1.DraftChoiceR\x06choice\x12*\n" +
@@ -2348,7 +2368,8 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	"\fworkspace_id\x18\x0f \x01(\tR\vworkspaceId\x12%\n" +
 	"\x0eworkspace_name\x18\x10 \x01(\tR\rworkspaceName\x12\x1f\n" +
 	"\vfolder_name\x18\x11 \x01(\tR\n" +
-	"folderName\"\xdd\x01\n" +
+	"folderName\x122\n" +
+	"\x15takes_file_references\x18\x12 \x01(\bR\x13takesFileReferences\"\xdd\x01\n" +
 	"\x15GetCommandMenuRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x120\n" +
@@ -2403,7 +2424,7 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	"\rauto_approves\x18\x02 \x01(\bR\fautoApproves\x12\x18\n" +
 	"\apending\x18\x03 \x01(\bR\apending\x12\x1b\n" +
 	"\tread_only\x18\x04 \x01(\bR\breadOnly\x12\x18\n" +
-	"\atooltip\x18\x05 \x01(\tR\atooltip\"\xc6\a\n" +
+	"\atooltip\x18\x05 \x01(\tR\atooltip\"\xfa\a\n" +
 	"\x18GetComposerStateResponse\x12\x18\n" +
 	"\astopped\x18\x01 \x01(\bR\astopped\x12!\n" +
 	"\fsend_resumes\x18\x02 \x01(\bR\vsendResumes\x127\n" +
@@ -2425,7 +2446,8 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	"\x11effort_reset_note\x18\x10 \x01(\tR\x0feffortResetNote\x12D\n" +
 	"\n" +
 	"compaction\x18\x11 \x01(\v2$.fugue.vendors.v1.ComposerCompactionR\n" +
-	"compaction\"=\n" +
+	"compaction\x122\n" +
+	"\x15takes_file_references\x18\x12 \x01(\bR\x13takesFileReferences\"=\n" +
 	"\x12ComposerCompaction\x12'\n" +
 	"\x0fdisabled_reason\x18\x01 \x01(\tR\x0edisabledReason\"s\n" +
 	"\n" +

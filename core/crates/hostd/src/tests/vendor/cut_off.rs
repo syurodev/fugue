@@ -142,7 +142,7 @@ async fn a_lock_the_actor_missed_while_busy_still_drops_the_held_text() {
     host.vendor.steer_gate.hold();
     let (service, id) = (Arc::clone(&host.service), session.clone());
     let steering = tokio::spawn(async move {
-        let message = ops::Message { session_id: id, text: "more".to_owned(), attachments: Vec::new() };
+        let message = ops::Message { session_id: id, text: "more".to_owned(), attachments: Vec::new(), files: Vec::new() };
         service.steer_command("steer-1", message).await
     });
     host.vendor.steer_gate.entered.notified().await;

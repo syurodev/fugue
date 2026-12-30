@@ -32,7 +32,7 @@ async fn a_failed_actor_revokes_before_it_stops_the_vendor() {
     host.vendor.send_panics.store(true, Ordering::SeqCst);
     let (service, id) = (Arc::clone(&host.service), session.clone());
     let send = tokio::spawn(async move {
-        let message = ops::Message { session_id: id, text: "x".to_owned(), attachments: Vec::new() };
+        let message = ops::Message { session_id: id, text: "x".to_owned(), attachments: Vec::new(), files: Vec::new() };
         service.send_command("send-1", message).await
     });
     assert_dead_during_the_stop(&host, &token).await;
@@ -59,7 +59,7 @@ async fn a_delivery_past_its_limit_revokes_before_it_stops_the_vendor() {
     host.vendor.close_gate.hold();
     let (service, id) = (Arc::clone(&host.service), session.clone());
     let send = tokio::spawn(async move {
-        let message = ops::Message { session_id: id, text: "x".to_owned(), attachments: Vec::new() };
+        let message = ops::Message { session_id: id, text: "x".to_owned(), attachments: Vec::new(), files: Vec::new() };
         service.send_command("send-1", message).await
     });
     host.vendor.send_gate.entered.notified().await;
@@ -217,7 +217,7 @@ async fn a_close_before_the_resume_minted_its_token_is_honoured() {
         let asked = if by_send {
             let (service, id) = (Arc::clone(&host.service), session.clone());
             tokio::spawn(async move {
-                let message = ops::Message { session_id: id, text: "x".to_owned(), attachments: Vec::new() };
+                let message = ops::Message { session_id: id, text: "x".to_owned(), attachments: Vec::new(), files: Vec::new() };
                 service.send_command("send-1", message).await
             })
         } else {
