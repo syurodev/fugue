@@ -19,6 +19,7 @@ mod dialog;
 mod dialog_rules;
 mod dialog_view;
 mod dialogs;
+mod draw_end;
 mod fonts;
 mod glide;
 mod h_scroll;

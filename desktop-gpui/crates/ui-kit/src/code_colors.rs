@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{App, HighlightStyle};
 use gpui_base::text::{CodeBlock, TextViewDefaults};
@@ -12,6 +12,7 @@ use gpui_component::highlighter::{HighlightTheme, LanguageRegistry, SyntaxHighli
 use gpui_component::{ActiveTheme as _, Rope};
 
 use crate::code_bounds::parsable;
+use crate::draw_end::DrawEnd;
 
 /// A parse that takes longer is given up and the block stays plain.
 const PARSE_BUDGET: Duration = Duration::from_millis(100);
@@ -22,6 +23,10 @@ const MAX_DEPTH: u32 = 500;
 /// A block past this that only grew keeps the colours it has, and its new end stays plain: parsing it whole at every
 /// piece of a streamed answer would take most of each frame.
 const REPARSE_BYTES: usize = 16 * 1024;
+/// What the blocks of one draw may take together. Past it a block over `SMALL_BYTES` stays plain, and past twice
+/// this every block does, so a message of many slow blocks costs no more than one.
+const DRAW_BUDGET: Duration = Duration::from_millis(150);
+const SMALL_BYTES: usize = 4 * 1024;
 /// How many blocks are remembered.
 const KEPT: usize = 32;
 
@@ -32,10 +37,13 @@ type Highlights = Vec<(Range<usize>, HighlightStyle)>;
 pub(crate) fn install_code_colors(cx: &mut App) {
     let theme = cx.theme().highlight_theme.clone();
     PAINTER.with(|painter| painter.borrow_mut().seen.clear());
+    let draw = DrawEnd::watch(cx, || PAINTER.with(|painter| painter.borrow_mut().spent = Duration::ZERO));
     TextViewDefaults::global(cx)
         .with_code_block_highlighter(move |block: &CodeBlock| {
             let grammar = block.lang().and_then(|tag| LanguageRegistry::singleton().language(&tag));
-            grammar.map_or_else(Vec::new, |grammar| colours(&grammar.name, &block.code(), &theme))
+            let styles = grammar.map_or_else(Vec::new, |grammar| colours(&grammar.name, &block.code(), &theme));
+            draw.ask();
+            styles
         })
         .install(cx);
 }
@@ -52,6 +60,8 @@ struct Painter {
     // Compiling a grammar's queries costs more than a parse of a usual block.
     parsers: HashMap<String, SyntaxHighlighter>,
     seen: VecDeque<Seen>,
+    /// The time parsing and colouring took in the current draw.
+    spent: Duration,
 }
 
 thread_local! {
@@ -69,16 +79,25 @@ fn colours(grammar: &str, code: &str, theme: &HighlightTheme) -> Highlights {
 
 impl Painter {
     fn paint(&mut self, grammar: &str, code: &str, theme: &HighlightTheme) -> Highlights {
-        let older = |seen: &Seen| seen.grammar == grammar && !seen.text.is_empty() && code.starts_with(&seen.text);
-        if let Some(at) = self.seen.iter().position(older) {
-            let seen = &self.seen[at];
-            let grew = seen.text.len() < code.len();
+        let older = |seen: &&Seen| seen.grammar == grammar && !seen.text.is_empty() && code.starts_with(&seen.text);
+        let longest = self.seen.iter().filter(older).max_by_key(|seen| seen.text.len());
+        let mut grown_from = None;
+        if let Some(seen) = longest {
             match &seen.styles {
                 None => return Vec::new(),
-                Some(styles) if !grew || code.len() > REPARSE_BYTES => return styles.clone(),
-                // The same block, longer: the older one is not needed again.
-                Some(_) => drop(self.seen.remove(at)),
+                Some(styles) if seen.text.len() == code.len() => return styles.clone(),
+                // Old colours for a text under twice as long: a longer one only happens to start the same.
+                Some(styles) if code.len() > REPARSE_BYTES && code.len() < 2 * seen.text.len() => return styles.clone(),
+                Some(styles) => grown_from = Some((seen.text.len(), styles.clone())),
             }
+        }
+        if self.spent > 2 * DRAW_BUDGET || (self.spent > DRAW_BUDGET && code.len() > SMALL_BYTES) {
+            // The draw has had its share. A block that had colours keeps them.
+            return grown_from.map_or_else(Vec::new, |(_, styles)| styles);
+        }
+        // The same block, longer: the older one is not needed again.
+        if let Some((length, _)) = grown_from {
+            self.seen.retain(|seen| seen.grammar != grammar || seen.text.len() != length || !code.starts_with(&seen.text));
         }
         let styles = self.parse(grammar, code, theme);
         self.seen.truncate(KEPT - 1);
@@ -87,13 +106,17 @@ impl Painter {
     }
 
     fn parse(&mut self, grammar: &str, code: &str, theme: &HighlightTheme) -> Option<Highlights> {
+        // Compiling is once for a grammar, so it is not the block's to pay.
         let parser = self.parsers.entry(grammar.to_owned()).or_insert_with(|| SyntaxHighlighter::new(grammar));
-        if !parser.update(None, &Rope::from_str(code), Some(PARSE_BUDGET)) {
+        let start = Instant::now();
+        let parsed = parser.update(None, &Rope::from_str(code), Some(PARSE_BUDGET));
+        let styles = (parsed && plain_shape(parser)).then(|| parser.styles(&(0..code.len()), theme));
+        self.spent += start.elapsed();
+        if !parsed {
             // What is left of a parse given up belongs to another text.
             self.parsers.remove(grammar);
-            return None;
         }
-        plain_shape(parser).then(|| parser.styles(&(0..code.len()), theme))
+        styles
     }
 }
 

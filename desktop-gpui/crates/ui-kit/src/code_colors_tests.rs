@@ -1,6 +1,11 @@
 use std::process::Command;
 
+use gpui::{div, prelude::*, Context, TestAppContext, Window};
+use gpui_component::text::TextView;
+use gpui_component::ThemeMode;
+
 use super::*;
+use crate::px;
 
 /// Set for the child process of the crash test: which of `CRASHES` it hands to the grammar.
 const CHILD: &str = "FUGUE_TEST_CRASH_TEXT";
@@ -54,6 +59,31 @@ fn a_block_that_grows_is_coloured_as_a_whole_one_and_past_the_bound_keeps_its_co
     assert!(!near.is_empty());
 }
 
+/// A long block that only happens to start as a short one did is not that block grown.
+#[test]
+fn a_block_far_longer_than_a_remembered_one_is_parsed_whole() {
+    let theme = HighlightTheme::default_dark();
+    let line = "use std::collections::HashMap;\n";
+    let file = format!("{line}{}", "let a = \"b\"; // c\n".repeat(REPARSE_BYTES / 10));
+    let mut painter = Painter::default();
+    painter.paint("rust", line, &theme);
+    assert_eq!(painter.paint("rust", &file, &theme), Painter::default().paint("rust", &file, &theme));
+}
+
+#[test]
+fn a_draw_that_has_had_its_share_leaves_further_blocks_plain() {
+    let theme = HighlightTheme::default_dark();
+    let large = "let a = \"b\"; // c\n".repeat(SMALL_BYTES / 10);
+    let mut painter = Painter { spent: DRAW_BUDGET * 3 / 2, ..Painter::default() };
+    assert!(painter.paint("rust", &large, &theme).is_empty());
+    assert!(!painter.paint("rust", "let a = 1;", &theme).is_empty());
+    painter.spent = DRAW_BUDGET * 3;
+    assert!(painter.paint("rust", "let b = 2;", &theme).is_empty());
+    // The next draw colours them: none was remembered as given up.
+    painter.spent = Duration::ZERO;
+    assert!(!painter.paint("rust", &large, &theme).is_empty());
+}
+
 #[test]
 fn a_block_that_was_given_up_stays_plain_as_it_grows() {
     let theme = HighlightTheme::default_dark();
@@ -90,4 +120,52 @@ fn a_text_that_crashes_the_grammar_stays_plain() {
         assert!(!child.status.success(), "text {which} did not crash the grammar");
         assert!(!coloured("bash", text));
     }
+}
+
+struct Shown(String);
+
+impl Render for Shown {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().w(px(600.0)).h(px(600.0)).child(TextView::markdown("block", self.0.clone()))
+    }
+}
+
+#[gpui::test]
+#[ignore = "the child process of the test below: without the guard it dies"]
+fn draw_in_child(cx: &mut TestAppContext) {
+    if std::env::var(CHILD).is_err() {
+        return;
+    }
+    cx.update(gpui_component::init);
+    let (shown, cx) = cx.add_window_view(|_, _| Shown(String::new()));
+    for (round, mode) in [ThemeMode::Dark, ThemeMode::Light].into_iter().enumerate() {
+        cx.update(|_, cx| crate::theme::apply(mode, cx));
+        shown.update(cx, |shown, cx| {
+            shown.0 = format!("{round}\n\n```bash\n{}```\n", crashes()[0]);
+            cx.notify();
+        });
+        for _ in 0..3 {
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+    }
+    PAINTER.with(|painter| painter.borrow_mut().spent = DRAW_BUDGET * 3);
+    shown.update(cx, |shown, cx| {
+        shown.0 = "```rust\nlet a = 1;\n```\n".to_owned();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+    assert_eq!(PAINTER.with(|painter| painter.borrow().spent), Duration::ZERO);
+}
+
+/// The guard is in the place of the Kit's highlighter in both themes: a message holding a crash text is drawn.
+#[test]
+fn a_drawn_block_that_would_crash_leaves_the_client_alive() {
+    let Ok(this) = std::env::current_exe() else { panic!("no test binary") };
+    let child = Command::new(this).args(["--exact", "code_colors::tests::draw_in_child", "--ignored"]).env(CHILD, "draw").output();
+    let Ok(child) = child else { panic!("the child did not start") };
+    assert!(child.status.success(), "{}", String::from_utf8_lossy(&child.stderr));
+    assert!(String::from_utf8_lossy(&child.stdout).contains("1 passed"));
 }
