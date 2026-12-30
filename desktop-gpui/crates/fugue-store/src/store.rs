@@ -5,6 +5,7 @@
 use crate::env::env_flag;
 use std::collections::HashMap;
 
+use fugue_hostlink::CodeUpdate;
 use fugue_hostlink::{spawn, Command, FollowRefused, Handle, LinkState, SessionPulls, SessionTree, Update, Workspace};
 use gpui::prelude::*;
 use gpui::{Context, Entity, EventEmitter, Task};
@@ -53,6 +54,7 @@ pub struct SessionsGone {
 }
 
 impl EventEmitter<SessionsGone> for SessionStore {}
+impl EventEmitter<CodeUpdate> for SessionStore {}
 
 /// The app-wide store: the link, the vault gate, the session tree, the panes of the followed sessions, preferences, accounts and
 /// approvals. What belongs to one window (its layout, draft and highlight) is in `WindowState`.

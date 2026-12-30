@@ -25,6 +25,7 @@ mod arrivals_tests;
 mod attach_model;
 mod attach_read;
 mod clock;
+mod code_reads;
 mod code_tabs;
 mod command_menu;
 mod command_rows;
@@ -191,6 +192,7 @@ pub use arrivals::{Arrivals, TreeArrivals};
 pub use attach_model::{Attached, FileState, Tray};
 pub use attach_read::Picked;
 pub use clock::{parse_rfc3339_ms, Clock};
+pub use code_reads::CodeReads;
 pub use code_tabs::{CodeState, CodeTab, MAX_CODE_TABS};
 pub use command_menu::{
     Decision as MenuDecision, Item as MenuItem, MenuContext, MenuKey, MenuState, MenuView, Pick as MenuPick, Section as MenuSection,
@@ -217,6 +219,7 @@ pub use env::{
     env_flag, env_switch, full_load, perf_enabled, LOAD_DIFF_LINES, LOAD_DIFF_SESSION, LOAD_QUIET_HISTORY, LOAD_STREAMING_SESSION,
 };
 pub use failure::{classify_host_error, classify_link_error, Failure, FailureAction, FailureCode, Tone};
+pub use fugue_hostlink::{CodeCommand, CodeUpdate, FileAt, FileBody, FileRead, LinkVerdict};
 pub use fugue_hostlink::{ContextCategory, ContextUsage, McpServer, McpState, MAX_CALLBACK_URL_BYTES};
 pub use grid_model::GridModel;
 pub use grid_types::{

@@ -77,6 +77,8 @@ pub struct LocalFile {
     pub resolved_path: String,
     /// `resolved_path` relative to the root that holds it, empty outside every root.
     pub root_relative_path: String,
+    /// The name of that root, empty outside every root.
+    pub root_name: String,
 }
 
 /// How much of a file the caller wants.
@@ -166,12 +168,12 @@ impl Workspaces {
             false => PathBuf::from(&self.usable_root(workspace, root)?.path),
         };
         let resolved_path = base.join(place.relative()).into_os_string().into_string().map_err(|_| not_found())?;
-        let root_relative_path = workspace
+        let (root_name, root_relative_path) = workspace
             .roots
             .iter()
             .filter(|root| !workspace.invalid_roots.contains_key(&root.name) && !crate::root::is_missing(root))
             .find(|root| is_below(&resolved_path, &root.path))
-            .map(|root| resolved_path[root.path.len()..].trim_start_matches('/').to_owned())
+            .map(|root| (root.name.clone(), resolved_path[root.path.len()..].trim_start_matches('/').to_owned()))
             .unwrap_or_default();
         let stat = place.stat.as_ref().ok_or_else(not_found)?;
         let kind = fsys::kind_of(stat);
@@ -187,6 +189,7 @@ impl Workspaces {
             language: "",
             resolved_path,
             root_relative_path,
+            root_name,
         };
         if directory {
             return Ok(out);

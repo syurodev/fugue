@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use fugue_hostlink::{Command, ComposerUpdate, LayoutUpdate, LinkState, TreeCommand, TreeUpdate, Update};
+use fugue_hostlink::{CodeCommand, Command, ComposerUpdate, LayoutUpdate, LinkState, TreeCommand, TreeUpdate, Update};
 use gpui::{Context, Task};
 use tokio::sync::mpsc::Receiver;
 
@@ -43,6 +43,14 @@ impl SessionStore {
                 Read::Search(request) => TreeCommand::Search(request),
             };
             host.send(Command::SessionTree(command));
+        }
+    }
+
+    /// The Code slot's reads, links and watched files (FUG-496).
+    pub fn send_code(&self, commands: impl IntoIterator<Item = CodeCommand>) {
+        let Some(host) = &self.host else { return };
+        for command in commands {
+            host.send(Command::Code(command));
         }
     }
 
@@ -175,6 +183,8 @@ impl SessionStore {
                 }
             }
             Update::FollowRefused(refused) => self.link_refused = Some(refused),
+            // Each window's Code slot takes what is its own.
+            Update::Code(update) => cx.emit(update),
             Update::Approvals(update) => self.approvals.update(cx, |a, cx| a.apply(update, cx)),
             Update::Preferences(update) => {
                 self.preferences.update(cx, |p, cx| p.apply(update, cx));

@@ -2481,14 +2481,16 @@ func (x *ReadLocalFileRequest) GetLink() string {
 }
 
 type ReadLocalFileResponse struct {
-	state        protoimpl.MessageState `protogen:"open.v1"`
-	Kind         string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
-	Content      string                 `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
-	TotalLines   int64                  `protobuf:"varint,3,opt,name=total_lines,json=totalLines,proto3" json:"total_lines,omitempty"`
-	Language     string                 `protobuf:"bytes,4,opt,name=language,proto3" json:"language,omitempty"`
-	Truncated    bool                   `protobuf:"varint,5,opt,name=truncated,proto3" json:"truncated,omitempty"`
-	SizeBytes    int64                  `protobuf:"varint,6,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
-	ResolvedPath string                 `protobuf:"bytes,7,opt,name=resolved_path,json=resolvedPath,proto3" json:"resolved_path,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// kind is "text", "binary", "too_large", "directory", "unchanged", "link", or "no_permission" for a file
+	// the permissions of the user do not let the host read.
+	Kind         string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	Content      string `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
+	TotalLines   int64  `protobuf:"varint,3,opt,name=total_lines,json=totalLines,proto3" json:"total_lines,omitempty"`
+	Language     string `protobuf:"bytes,4,opt,name=language,proto3" json:"language,omitempty"`
+	Truncated    bool   `protobuf:"varint,5,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	SizeBytes    int64  `protobuf:"varint,6,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	ResolvedPath string `protobuf:"bytes,7,opt,name=resolved_path,json=resolvedPath,proto3" json:"resolved_path,omitempty"`
 	// resolved_path relative to the workspace root that holds it; empty outside every root.
 	RootRelativePath string `protobuf:"bytes,8,opt,name=root_relative_path,json=rootRelativePath,proto3" json:"root_relative_path,omitempty"`
 	// stamp names what was read, for known_stamp; a client does not look inside.
@@ -2499,7 +2501,10 @@ type ReadLocalFileResponse struct {
 	// but "open" means reveal.
 	OpenAction string `protobuf:"bytes,10,opt,name=open_action,json=openAction,proto3" json:"open_action,omitempty"`
 	// link is set when the request asked about one.
-	Link          *LocalFileLink `protobuf:"bytes,11,opt,name=link,proto3" json:"link,omitempty"`
+	Link *LocalFileLink `protobuf:"bytes,11,opt,name=link,proto3" json:"link,omitempty"`
+	// root_name is the workspace root that holds resolved_path, for SetOpenFiles with root_relative_path;
+	// empty outside every root.
+	RootName      string `protobuf:"bytes,12,opt,name=root_name,json=rootName,proto3" json:"root_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2609,6 +2614,13 @@ func (x *ReadLocalFileResponse) GetLink() *LocalFileLink {
 		return x.Link
 	}
 	return nil
+}
+
+func (x *ReadLocalFileResponse) GetRootName() string {
+	if x != nil {
+		return x.RootName
+	}
+	return ""
 }
 
 // LocalFileLink is the host's verdict on one link of a Markdown file.
@@ -3645,7 +3657,7 @@ const file_fugue_workspace_v1_workspace_proto_rawDesc = "" +
 	"\bend_line\x18\x05 \x01(\x03R\aendLine\x12\x1f\n" +
 	"\vknown_stamp\x18\x06 \x01(\tR\n" +
 	"knownStamp\x12\x12\n" +
-	"\x04link\x18\a \x01(\tR\x04link\"\x80\x03\n" +
+	"\x04link\x18\a \x01(\tR\x04link\"\x9d\x03\n" +
 	"\x15ReadLocalFileResponse\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x18\n" +
 	"\acontent\x18\x02 \x01(\tR\acontent\x12\x1f\n" +
@@ -3661,7 +3673,8 @@ const file_fugue_workspace_v1_workspace_proto_rawDesc = "" +
 	"\vopen_action\x18\n" +
 	" \x01(\tR\n" +
 	"openAction\x125\n" +
-	"\x04link\x18\v \x01(\v2!.fugue.workspace.v1.LocalFileLinkR\x04link\"\x92\x01\n" +
+	"\x04link\x18\v \x01(\v2!.fugue.workspace.v1.LocalFileLinkR\x04link\x12\x1b\n" +
+	"\troot_name\x18\f \x01(\tR\brootName\"\x92\x01\n" +
 	"\rLocalFileLink\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x12\n" +

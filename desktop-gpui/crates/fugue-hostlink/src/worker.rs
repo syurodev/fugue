@@ -19,8 +19,8 @@ use super::recovery::Recovery;
 use super::router::Router;
 use super::subscriptions::{Flow, Subscriptions};
 use super::{
-    accounts_link, approvals_link, composer_link, controls_link, follow, layout_link, preferences_link, rows_link, session_tree_link,
-    subagents_link, vault_link, workspace_config_link,
+    accounts_link, approvals_link, code_link, composer_link, controls_link, follow, layout_link, preferences_link, rows_link,
+    session_tree_link, subagents_link, vault_link, workspace_config_link,
 };
 use super::{Command, Update};
 
@@ -163,6 +163,7 @@ where
                     Some(Command::Preferences(command)) => preferences_link::refuse(&updates, command),
                     Some(Command::WorkspaceConfig(command)) => workspace_config_link::refuse(&updates, command),
                     Some(Command::Layout(command)) => layout_link::refuse(&updates, command),
+                    Some(Command::Code(command)) => code_link::refuse(&updates, command),
                 },
             }
         }
@@ -197,6 +198,7 @@ async fn serve(
     accounts_link::follow_topics(&mut subs, client, updates);
     vault_link::follow_topics(&mut subs, client, updates);
     session_tree_link::follow_topics(&mut subs, updates);
+    code_link::follow_topics(&mut subs, updates);
     follow::resume(&mut subs, updates, followed);
 
     loop {
@@ -217,6 +219,7 @@ async fn serve(
                 Some(Command::Preferences(command)) => preferences_link::dispatch(client, updates, command),
                 Some(Command::WorkspaceConfig(command)) => workspace_config_link::dispatch(client, updates, command),
                 Some(Command::Layout(command)) => layout_link::dispatch(client, updates, command),
+                Some(Command::Code(command)) => code_link::dispatch(client, updates, command),
             },
             message = internal_rx.recv() => match message {
                 Some(Internal::Lost) | None => return Exit::Lost,

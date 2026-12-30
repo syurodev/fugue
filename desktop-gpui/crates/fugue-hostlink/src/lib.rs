@@ -15,6 +15,8 @@ mod approvals;
 mod approvals_form;
 mod approvals_link;
 mod client;
+mod code;
+mod code_link;
 mod composer;
 mod composer_files;
 mod composer_link;
@@ -77,6 +79,8 @@ pub use approvals_form::{
 };
 pub use approvals_link::{refused as approvals_refused, ApprovalsCommand, ApprovalsUpdate};
 pub use client::HostClient;
+pub use code::{FileAt, FileBody, FileRead, LinkVerdict, MAX_CODE_PATH_BYTES, MAX_CODE_TEXT_BYTES, MAX_WATCHED_FILES};
+pub use code_link::{CodeCommand, CodeUpdate};
 pub use composer::{prompt_fits, Choice, Draft, EffortChip, Level, Mode, ModeChip, ModelGroup, ModelRow, StartSpec, MAX_PROMPT_BYTES};
 pub use composer_files::{FileCandidate, FileKind, FileVerdict, Upload, MAX_CHECK_FILES, MAX_FILE_BYTES, MAX_FILE_FIELD_BYTES};
 pub use composer_link::{refused as composer_refused, start_send_id, ComposerCommand, ComposerUpdate, Started, Write};
@@ -168,11 +172,15 @@ pub enum Command {
     WorkspaceConfig(WorkspaceConfigCommand),
     /// The window's saved slot layout: its read and its write (FUG-436).
     Layout(LayoutCommand),
+    /// The Code module's reads and the files it watches (FUG-496).
+    Code(CodeCommand),
 }
 
 /// What the link tells the UI.
 pub enum Update {
     Link(LinkState),
+    /// The answer to a read of the Code module, or a watched file that changed (FUG-496).
+    Code(CodeUpdate),
     /// The set of sessions to follow was refused as too large; the followed set did not change.
     FollowRefused(FollowRefused),
     /// The answer to a transcript read.
