@@ -11,6 +11,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::code_tabs::CodeState;
 use crate::grid_types::{
     clamp_pair, normalize_columns, normalize_rows, Cell, Column, Direction, Opened, Preset, Slot, SlotId, SlotKind, Split, MAX_COLUMNS,
     MAX_ROWS,
@@ -29,6 +30,8 @@ pub struct GridModel {
     left: HashMap<SlotId, String>,
     /// What each File and Memory slot holds; shared, so a copy of the grid copies no tab (`grid_payload.rs`).
     payloads: HashMap<SlotId, Arc<SlotPayload>>,
+    /// The open files of the Code module. They belong to the window, not to a slot: closing the slot keeps them.
+    code: CodeState,
 }
 
 impl Default for GridModel {
@@ -46,6 +49,7 @@ impl GridModel {
             active: slot.id,
             maximized: None,
             next_id: 2,
+            code: CodeState::default(),
             sessions: HashMap::new(),
             left: HashMap::new(),
             payloads: HashMap::new(),

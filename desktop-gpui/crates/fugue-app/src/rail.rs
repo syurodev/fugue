@@ -37,7 +37,7 @@ const ITEMS: [(&str, Lucide, &str, bool); 11] = [
 fn target(id: &str) -> Option<SlotKind> {
     match id {
         "rail-sessions" => Some(SlotKind::Session),
-        "rail-files" => Some(SlotKind::File),
+        "rail-files" => Some(SlotKind::Code),
         "rail-tasks" => Some(SlotKind::Workitems),
         "rail-inbox" => Some(SlotKind::Inbox),
         "rail-teams" => Some(SlotKind::Tasks),
@@ -87,7 +87,7 @@ impl AppFrame {
         // The wash of the slot's module slides between the items; the Files item marks a sidebar section and keeps its own.
         let side = px(ControlSize::Compact.height());
         let pitch = side + screen_px(f32::from(window.rem_size()) / 4.0);
-        let wash = rail_place(current).filter(|_| current != SlotKind::File).map(|place| pitch * place as f32);
+        let wash = rail_place(current).filter(|_| current != SlotKind::Code).map(|place| pitch * place as f32);
         let wash = sliding_wash("rail-wash", wash, self.wash_slides.take(), (side, px(RADIUS_CONTROL)), selected);
         let top = v_flex().relative().items_center().gap_1().child(wash).children(modules.map(|((id, icon, label, counts), module)| {
             // The Inbox's dot and its tooltip count are the host's real pending count.
@@ -102,7 +102,7 @@ impl AppFrame {
                 cx,
                 cx.listener(move |this, _, window, cx| this.travel_press(window, cx, |this, cx| this.rail_pressed(module, cx))),
             );
-            let marked = module == SlotKind::File && files;
+            let marked = module == SlotKind::Code && files;
             div()
                 .relative()
                 .rounded(px(RADIUS_CONTROL))

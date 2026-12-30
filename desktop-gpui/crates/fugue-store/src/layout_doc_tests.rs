@@ -207,7 +207,7 @@ fn the_largest_grid_fits_the_write_limit() {
         ]
     };
     let columns = (0..3).map(|i| ColumnSnapshot { weight: 0.9876543 + i as f32 * 0.0123, rows: rows(i * 2) }).collect();
-    let grid = GridModel::restore(GridSnapshot { columns, active: 5, maximized: Some(5) }).unwrap();
+    let grid = GridModel::restore(GridSnapshot { columns, active: 5, maximized: Some(5), code: Default::default() }).unwrap();
     assert_eq!(grid.shown_sessions().len(), 6);
     let bytes = encode(&grid, Some(&"p".repeat(MAX_PANE_KEY_BYTES))).unwrap();
     assert!(bytes.len() <= MAX_LAYOUT_WRITE_BYTES, "{}", bytes.len());

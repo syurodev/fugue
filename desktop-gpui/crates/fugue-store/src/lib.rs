@@ -25,6 +25,7 @@ mod arrivals_tests;
 mod attach_model;
 mod attach_read;
 mod clock;
+mod code_tabs;
 mod command_menu;
 mod command_rows;
 mod command_text;
@@ -190,6 +191,7 @@ pub use arrivals::{Arrivals, TreeArrivals};
 pub use attach_model::{Attached, FileState, Tray};
 pub use attach_read::Picked;
 pub use clock::{parse_rfc3339_ms, Clock};
+pub use code_tabs::{CodeState, CodeTab, MAX_CODE_TABS};
 pub use command_menu::{
     Decision as MenuDecision, Item as MenuItem, MenuContext, MenuKey, MenuState, MenuView, Pick as MenuPick, Section as MenuSection,
 };
@@ -264,7 +266,7 @@ pub use shots_subagents::{subagents_fold_transcript, subagents_store_scene, Suba
 #[cfg(feature = "shots")]
 pub use shots_tasks::{tasks_transcript, TasksScene};
 pub use shown_union::WindowKey;
-pub use slot_payload::{FileSlot, FileTab, SlotPayload, SqlChoice, MAX_FILE_TABS};
+pub use slot_payload::SlotPayload;
 pub use store::{NewSessionAsked, SessionRowOpened, SessionStartedByDraft, SessionStore, SessionsGone};
 pub use subagents_model::{SubagentsPhase, SubagentsRead, SubagentsState};
 pub use subagents_store::SubagentsStore;

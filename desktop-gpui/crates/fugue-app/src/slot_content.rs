@@ -19,7 +19,7 @@ use ui_kit::centered_scroll;
 /// What stands over the composer of a new session.
 pub(crate) const DRAFT_TITLE: &str = "What should the agent do?";
 
-/// The kinds an Empty slot offers, in the order of the rail; those with no view are left out. A File or Memory slot
+/// The kinds an Empty slot offers, in the order of the rail; those with no view are left out. A Memory slot
 /// needs an owner, so it is opened from where the owner is.
 const OFFERS: [(SlotKind, &str); 10] = [
     (SlotKind::Session, "Session"),
@@ -63,7 +63,7 @@ impl AppFrame {
                 SlotHeader { subtitle: subtitle.into(), ..plain(&title) }
             }
             SlotKind::Empty => plain("Empty slot"),
-            SlotKind::File => plain("File"),
+            SlotKind::Code => plain("Code"),
             SlotKind::Tasks => plain("Teams"),
             SlotKind::Workitems => plain("Tasks"),
             SlotKind::Memory => plain("Memory"),

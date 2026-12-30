@@ -12,10 +12,10 @@ pub(crate) fn has_view(kind: SlotKind) -> bool {
 }
 
 /// True for a rail item this version shows. Files is a sidebar section with no slot of its own, so it waits for the
-/// section and not for the File slot, which files are opened in.
+/// section and not for the Code slot, which files are opened in.
 pub(crate) fn in_rail(kind: SlotKind) -> bool {
     match kind {
-        SlotKind::File => Section::Files.has_view(),
+        SlotKind::Code => Section::Files.has_view(),
         _ => has_view(kind),
     }
 }
@@ -37,7 +37,7 @@ impl Section {
     pub(crate) fn of(kind: SlotKind) -> Option<Self> {
         match kind {
             SlotKind::Session => Some(Self::Sessions),
-            SlotKind::File => Some(Self::Files),
+            SlotKind::Code => Some(Self::Files),
             SlotKind::Workitems => Some(Self::Workitems),
             SlotKind::Api => Some(Self::Api),
             SlotKind::Database => Some(Self::Database),
