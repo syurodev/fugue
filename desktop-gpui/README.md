@@ -73,10 +73,14 @@ The tabs, their scroll line and the Markdown view are kept per workspace (`CodeS
 slot is closed. A file is read only while its tab is in view, and read again when the window gets the focus back. The
 host resolves every path and link; the client opens with the default app only what the host's answer allows.
 
-The reading view is a list of pieces (`fugue-docview/src/chunks.rs`), so only the pieces in view are laid out and the
-place is held by piece. Selection copies what is drawn, and a footnote or a list that spans two pieces is drawn per piece.
-What nests deeper than the Markdown view can draw is shown as written (`nesting.rs`), in the transcript too. While the
-slot holds a file it takes Cmd/Ctrl+W (close the tab), Ctrl+Tab and Ctrl+Shift+Tab.
+A Markdown file opens for reading as one column of pieces, cut only between the blocks the Markdown parser reports
+(`fugue-docview/src/pieces.rs`, off the UI thread; the first screens of a long file come first). Only the pieces near the
+screen are drawn (`ui-kit/src/measured_column.rs`): the place is a piece and how far into it, heights not yet known are
+measured a few ms a frame and then no frame is asked for, and the pieces a selection runs over stay drawn. Ctrl/Cmd+A
+goes to the source, which has the whole text. A file over 256 KiB is read in its source only: scrolling (p95 under 8 ms)
+and a slot drag (under 10 ms) were measured up to that size in release. What nests deeper than the Markdown view can
+draw is shown as written (`nesting.rs`), in the transcript too. While the slot holds a file it takes Cmd/Ctrl+W (close
+the tab), Ctrl+Tab and Ctrl+Shift+Tab.
 
 ### Slot payloads (FUG-448)
 

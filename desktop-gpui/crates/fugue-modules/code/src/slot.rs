@@ -7,7 +7,7 @@ use fugue_store::{CodeReads, CodeState, CodeUpdate, FileBody, FileRead, LinkVerd
 use gpui::{App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, SharedString, Subscription, Task, Window};
 use ui_kit::{open_approved, reveal, CodeText, ContextMenu, HostApproval, LocalPath, Tween};
 
-use crate::reading::{Reading, READING_MAX};
+use crate::reading::Reading;
 use crate::words;
 
 /// A tab among those of every workspace: its workspace, root and path.
@@ -75,7 +75,7 @@ pub struct CodeSlot {
     pub(crate) menu: Entity<ContextMenu>,
     pub(crate) focus: FocusHandle,
     /// Ctrl/Cmd+A was pressed on a page: its source takes everything once it is drawn.
-    select_all: bool,
+    pub(crate) select_all: bool,
     /// The code block just copied.
     pub(crate) copied: Arc<Mutex<Option<String>>>,
     copied_end: Option<Task<()>>,
@@ -313,27 +313,6 @@ impl CodeSlot {
             None => self.readings.get(&key).filter(|_| self.reading()).and_then(Reading::line),
         };
         Some((key, line?))
-    }
-
-    /// True when the file in view is a document shown for reading.
-    pub(crate) fn reading(&self) -> bool {
-        let source = self.code.active().is_some_and(|(_, tab)| tab.source);
-        !source && !self.too_long() && self.reads.shown().is_some_and(|read| words::is_document(&read.language))
-    }
-
-    /// True for a file too long to be drawn for reading.
-    pub(crate) fn too_long(&self) -> bool {
-        matches!(self.reads.shown(), Some(FileRead { body: FileBody::Text { content, .. }, .. }) if content.len() > READING_MAX)
-    }
-
-    pub(crate) fn select_all_in_source(&mut self, cx: &mut Context<Self>) {
-        self.select_all = true;
-        cx.emit(CodeAction::Source(true));
-    }
-
-    pub(crate) fn reading_of_view(&mut self) -> Option<&mut Reading> {
-        let key = self.active_key()?;
-        self.readings.get_mut(&key)
     }
 
     /// Fills the editor or the reading view of the file in view, and goes to the lines just named for it.

@@ -23,4 +23,4 @@ pub use code_copy::{CodeCopy, HoldFn};
 pub use images::ImageContext;
 pub use links::{is_public_https, open_public, open_web, Follow};
 pub use md_blocks::{markdown, MdBlocks};
-pub use pieces::{piece_of, pieces, Piece};
+pub use pieces::{head, piece_of, pieces, Piece};

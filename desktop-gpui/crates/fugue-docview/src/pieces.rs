@@ -7,9 +7,8 @@ use std::collections::{HashMap, HashSet};
 
 use gpui::SharedString;
 use markdown::mdast::Node;
-use markdown::ParseOptions;
 
-use crate::nesting;
+use crate::nesting::{self, Tree};
 
 /// A new piece starts at the next block once one has this many bytes, and at every heading.
 const PIECE: usize = 1024;
@@ -25,13 +24,6 @@ pub struct Piece {
 /// The piece that holds `line`, 0-based.
 pub fn piece_of(pieces: &[Piece], line: u32) -> usize {
     pieces.partition_point(|piece| piece.line <= line).saturating_sub(1)
-}
-
-fn options() -> ParseOptions {
-    let mut options = ParseOptions::gfm();
-    (options.constructs.math_text, options.constructs.math_flow) = (true, true);
-    options.constructs.frontmatter = true;
-    options
 }
 
 /// What one top-level block says about definitions.
@@ -60,12 +52,21 @@ fn links(block: &Node) -> Links {
     found
 }
 
-/// Takes a tree apart without calling itself, as a deep one would be dropped.
-fn dismantle(mut root: Node) {
-    let mut stack: Vec<Node> = root.children_mut().map(std::mem::take).unwrap_or_default();
-    while let Some(mut node) = stack.pop() {
-        stack.extend(node.children_mut().map(std::mem::take).unwrap_or_default());
+/// The bytes parsed ahead of a long document, a few screens of it.
+const HEAD: usize = 8 * 1024;
+
+/// The first screens of a long document, to show while the whole is parsed: the pieces of its head but the last one,
+/// whose last block the rest may go on with. What comes before a block is all that decides it, so these are the first
+/// pieces of the whole, short of a definition that comes later.
+pub fn head(source: &str) -> Option<Vec<Piece>> {
+    if source.len() <= 2 * HEAD {
+        return None;
     }
+    let at = (0..=HEAD).rev().find(|at| source.is_char_boundary(*at))?;
+    let end = source.get(..at)?.rfind('\n')? + 1;
+    let mut cut = pieces(source.get(..end)?);
+    cut.pop();
+    (!cut.is_empty()).then_some(cut)
 }
 
 fn whole(source: &str, text: SharedString) -> Vec<Piece> {
@@ -75,12 +76,11 @@ fn whole(source: &str, text: SharedString) -> Vec<Piece> {
 
 /// The pieces of `source`. A document nested too deep to draw, or one the parser refuses, is one piece.
 pub fn pieces(source: &str) -> Vec<Piece> {
-    if let std::borrow::Cow::Owned(plain) = nesting::tame(source) {
-        return whole(source, plain.into());
-    }
-    let options = options();
-    let parsed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| markdown::to_mdast(source, &options)));
-    let Ok(Ok(root)) = parsed else { return whole(source, source.to_owned().into()) };
+    let root = match nesting::read(source) {
+        Tree::Read(root) => root,
+        // Refused or too deep: the view shows the whole of it as written (`nesting::tame`).
+        Tree::Refused | Tree::Deep => return whole(source, source.to_owned().into()),
+    };
 
     // The bytes and lines of each piece, and what its blocks define and use.
     let mut cut: Vec<(usize, usize, u32, u32, Links)> = Vec::new();
@@ -107,7 +107,7 @@ pub fn pieces(source: &str) -> Vec<Piece> {
             _ => cut.push((from, to, first, last, found)),
         }
     }
-    dismantle(root);
+    nesting::dismantle(root);
     if cut.is_empty() {
         return whole(source, source.to_owned().into());
     }

@@ -93,42 +93,71 @@ fn tags(html: &str, open: &mut Vec<String>) -> usize {
     most
 }
 
-/// Whether the tree of `source` is deeper than the view can draw.
-fn too_deep(source: &str, options: &ParseOptions) -> bool {
-    let parsed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| markdown::to_mdast(source, options)));
-    // The view shows as written what its parser refuses.
-    let Ok(Ok(mut root)) = parsed else { return false };
-    let mut deep = false;
-    // A tree is walked and taken apart by a list of its own: a deep one must not be dropped by calling itself.
-    let mut stack: Vec<(Node, usize)> = Vec::new();
-    let mut blocks: Vec<Node> = root.children_mut().map(std::mem::take).unwrap_or_default();
-    blocks.reverse();
-    while let Some(block) = blocks.pop() {
+/// Whether a tree is deeper than the view can draw. Walked by a list of its own, never by calling itself.
+fn deep(root: &Node) -> bool {
+    let mut stack: Vec<(&Node, usize)> = Vec::new();
+    for block in root.children().into_iter().flatten() {
         let mut open = Vec::new();
         stack.push((block, 1));
-        while let Some((mut node, depth)) = stack.pop() {
-            deep |= depth > DEPTH;
-            if let Node::Html(html) = &node {
-                deep |= tags(&html.value, &mut open) > TAGS;
+        while let Some((node, depth)) = stack.pop() {
+            let tagged = matches!(node, Node::Html(html) if tags(&html.value, &mut open) > TAGS);
+            if depth > DEPTH || tagged {
+                return true;
             }
-            if let Some(children) = node.children_mut() {
-                // In order, so that a close follows its open.
-                stack.extend(std::mem::take(children).into_iter().rev().map(|child| (child, depth + 1)));
-            }
+            // In order, so that a close follows its open.
+            stack.extend(node.children().into_iter().flatten().rev().map(|child| (child, depth + 1)));
         }
     }
-    deep
+    false
 }
 
-fn measure(source: &str) -> bool {
+/// Takes a tree apart without calling itself, as a deep one would be dropped.
+pub fn dismantle(mut root: Node) {
+    let mut stack: Vec<Node> = root.children_mut().map(std::mem::take).unwrap_or_default();
+    while let Some(mut node) = stack.pop() {
+        stack.extend(node.children_mut().map(std::mem::take).unwrap_or_default());
+    }
+}
+
+fn parse(source: &str, math: bool) -> Option<Node> {
+    let mut options = ParseOptions::gfm();
+    (options.constructs.math_text, options.constructs.math_flow) = (math, math);
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| markdown::to_mdast(source, &options))).ok()?.ok()
+}
+
+/// What the view's parser makes of a text.
+pub enum Tree {
+    /// Nested deeper than the view can draw.
+    Deep,
+    /// Refused by the parser: the view shows it as written.
+    Refused,
+    /// To be taken apart with [`dismantle`].
+    Read(Node),
+}
+
+/// Reads `source` once, and once more only where math can change what nests.
+pub fn read(source: &str) -> Tree {
     let (line, block) = bounds(source);
     if line > HOSTILE_LINE || block > HOSTILE_BLOCK {
-        return true;
+        return Tree::Deep;
     }
-    // The view reads math, and reads again as prose what no one claims of it: both readings must be shallow.
-    let mut math = ParseOptions::gfm();
-    (math.constructs.math_text, math.constructs.math_flow) = (true, true);
-    too_deep(source, &ParseOptions::gfm()) || too_deep(source, &math)
+    // The view reads math.
+    let Some(root) = parse(source, true) else { return Tree::Refused };
+    // No deeper than the view can draw, whatever the parser makes of it.
+    let near = line > DEPTH / 4 || block > TAGS / 2;
+    // What no one claims of the math is read again as prose: that reading must be shallow too.
+    let prose_deep = |source: &str| {
+        parse(source, false).is_some_and(|root| {
+            let found = deep(&root);
+            dismantle(root);
+            found
+        })
+    };
+    if near && (deep(&root) || source.contains('$') && prose_deep(source)) {
+        dismantle(root);
+        return Tree::Deep;
+    }
+    Tree::Read(root)
 }
 
 /// `source` as a block of code: its own fences cannot end it.
@@ -147,9 +176,16 @@ fn as_written(source: &str) -> String {
 /// (`md_blocks`, `pieces`), never once a frame.
 pub fn tame(source: &str) -> Cow<'_, str> {
     let (line, block) = bounds(source);
-    // No deeper than the view can draw, whatever the parser makes of it.
-    let deep = (line > DEPTH / 4 || block > TAGS / 2) && measure(source);
-    match deep {
+    let near = line > DEPTH / 4 || block > TAGS / 2;
+    let found = match near.then(|| read(source)) {
+        Some(Tree::Deep) => true,
+        Some(Tree::Read(root)) => {
+            dismantle(root);
+            false
+        }
+        Some(Tree::Refused) | None => false,
+    };
+    match found {
         true => Cow::Owned(as_written(source)),
         false => Cow::Borrowed(source),
     }

@@ -59,5 +59,19 @@ fn a_document_nested_without_end_is_one_piece_shown_as_written() {
     let source = format!("# T\n\n{}x\n", ">".repeat(2000));
     let cut = pieces(&source);
     assert_eq!(cut.len(), 1);
-    assert!(cut[0].text.starts_with("```text\n# T"));
+    assert_eq!(cut[0].text.as_ref(), source);
+    assert!(crate::nesting::tame(&cut[0].text).starts_with("```text\n# T"));
+}
+
+#[test]
+fn the_head_of_a_long_document_is_the_first_pieces_of_it() {
+    let section = |n: usize| format!("## Part {n}\n\n{}\n\n", filler());
+    let source: String = (0..40).map(section).collect();
+    let (first, all) = (head(&source).unwrap_or_default(), pieces(&source));
+    assert!(first.len() > 2 && first.len() < all.len());
+    assert_eq!(first, all[..first.len()]);
+    // A block the head is cut inside is left to the whole.
+    let fence = format!("# T\n\nText.\n\n## Code\n\n```\n{}```\n", "# not a heading\n\n".repeat(3000));
+    assert!(head(&fence).unwrap_or_default().iter().all(|piece| !piece.text.contains("not a heading")));
+    assert_eq!(head("# short\n"), None);
 }

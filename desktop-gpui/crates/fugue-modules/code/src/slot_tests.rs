@@ -88,22 +88,25 @@ impl Bench<'_> {
         self.frames();
     }
 
+    fn column(&mut self) -> ui_kit::ColumnState {
+        self.slot.update(self.cx, |slot, _| slot.reading_of_view().unwrap().column.clone())
+    }
+
     fn top_piece(&mut self) -> usize {
-        self.slot.update(self.cx, |slot, _| slot.reading_of_view().unwrap().scroll.top_item())
+        self.column().top().0
     }
 
     fn offset(&mut self) -> gpui::Pixels {
-        self.slot.update(self.cx, |slot, _| slot.reading_of_view().unwrap().scroll.offset().y)
+        self.column().top().1
     }
 
     /// Scrolls the page so that `within` of piece `at` is above the view.
     fn scroll_to(&mut self, at: usize, within: f32) {
-        self.slot.update(self.cx, |slot, cx| {
-            let page = slot.reading_of_view().unwrap();
-            let top = page.scroll.bounds_for_item(at).unwrap().top() - page.scroll.bounds().top();
-            page.scroll.set_offset(gpui::point(gpui::Pixels::ZERO, -(top + ui_kit::screen_px(within))));
-            cx.notify();
-        });
+        self.column().go_to(at, 0.0);
+        self.slot.update(self.cx, |_, cx| cx.notify());
+        self.frames();
+        self.column().scroll_by(ui_kit::screen_px(within));
+        self.slot.update(self.cx, |_, cx| cx.notify());
         self.frames();
     }
 
@@ -148,9 +151,10 @@ fn a_document_is_found_again_from_the_line_its_tab_kept(cx: &mut TestAppContext)
     let text = document();
     bench.open("w1", "a.md", None);
     bench.read(&text);
-    bench.scroll_to(40, 0.0);
+    // Further down than the head that is shown ahead of the whole.
+    bench.scroll_to(250, 0.0);
     let line = bench.line();
-    assert_eq!(line, 160, "the line of the piece at the top");
+    assert_eq!(line, 1000, "the line of the piece at the top");
     // As after a restart: the tab has its line and the slot has nothing drawn.
     let mut state = CodeState::default();
     state.open("w1", CodeTab { path: "a.md".into(), ..CodeTab::default() });
@@ -162,7 +166,7 @@ fn a_document_is_found_again_from_the_line_its_tab_kept(cx: &mut TestAppContext)
     bench.state = state;
     bench.sync();
     bench.read(&text);
-    assert_eq!((bench.top_piece(), bench.line()), (40, 160));
+    assert_eq!((bench.top_piece(), bench.line()), (250, 1000));
 }
 
 #[gpui::test]
@@ -191,16 +195,20 @@ fn a_document_too_long_to_read_is_shown_as_source(cx: &mut TestAppContext) {
 fn copied(bench: &mut Bench<'_>) -> String {
     bench.cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-c" } else { "ctrl-c" });
     bench.cx.run_until_parked();
-    bench.cx.read_from_clipboard().and_then(|item| item.text()).unwrap_or_default()
+    bench.cx.update(|_, cx| ui_kit::clipboard_text(cx)).unwrap_or_default()
 }
 
-/// A point on the words of piece `at`.
+/// A point on the words of piece `at`, which is drawn.
 fn on_words(bench: &mut Bench<'_>, at: usize, x: f32) -> gpui::Point<gpui::Pixels> {
-    bench.slot.update(bench.cx, |slot, _| {
-        let page = slot.reading_of_view().unwrap();
-        let bounds = page.scroll.bounds_for_item(at).unwrap();
-        gpui::point(bounds.left() + ui_kit::screen_px(x), bounds.bottom() - ui_kit::screen_px(24.0) + page.scroll.offset().y)
-    })
+    let column = bench.column();
+    let (_, top, height) = column.drawn().into_iter().find(|piece| piece.0 == at).unwrap();
+    let left = ui_kit::screen_px(x);
+    gpui::point(column_left(&column) + left, top + height - ui_kit::screen_px(24.0))
+}
+
+fn column_left(column: &ui_kit::ColumnState) -> gpui::Pixels {
+    use gpui_component::scroll::ScrollbarHandle as _;
+    column.viewport_bounds().left()
 }
 
 #[gpui::test]
