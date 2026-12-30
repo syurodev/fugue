@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use fugue_transcript::{NoticeContent, NoticeMetadata, TurnDiffContent, TurnDiffMetadata};
+use fugue_transcript::{NoticeContent, NoticeMetadata, TurnDiffContent, TurnDiffMetadata, TURN_DIFF_UNAVAILABLE};
 use futures::future::join_all;
 use tokio::time::{timeout_at, Instant};
 
@@ -111,6 +111,10 @@ impl Turns {
             (Some((pin, _)), Some(context)) => self.changes(context, session, turn, pin, deadline).await,
             _ => TurnEnd::unavailable(),
         };
+        // What this turn changed is not known, so nothing kept of an earlier one can be trusted.
+        if out.metadata.status == TURN_DIFF_UNAVAILABLE {
+            self.baselines.drop_session(session);
+        }
         // Read after the end snapshot: a turn that started meanwhile met this one.
         out.metadata.overlapped = closing.0.end(session, turn);
         let holders = taken.as_ref().map(|(pin, _)| pin.holders.clone()).unwrap_or_default();
@@ -149,7 +153,11 @@ impl Turns {
             .collect();
         let (metadata, content) = turn_diff_item(&shared_fairly(groups), skipped);
         let (notice, finished) = self.scan(context, &roots, deadline, &mut left).await;
-        self.keep_baselines(context, session, turn, &roots, deadline).await;
+        // A directory that was not recorded may hold changes of this turn.
+        if left.directories_missed_at_start + left.directories_missed_at_end > 0 {
+            self.baselines.drop_session(session);
+        }
+        self.keep_baselines(context, session, turn, pin.started, &roots, deadline).await;
         TurnEnd { metadata, content, notice, scan_incomplete: !finished || skipped > 0, left }
     }
 
@@ -196,13 +204,13 @@ impl Turns {
 
     /// Copies the start-of-turn content of the changed files out of the trees before they are
     /// released. A read that fails or is late keeps nothing.
-    async fn keep_baselines(&self, context: &Context, session: &str, turn: &str, roots: &[Ended], deadline: Instant) {
-        // A deleted file gets no baseline, and what an earlier turn kept of it is not this turn's.
-        let deleted = roots.iter().flat_map(|root| {
-            let gone = root.changes.iter().filter(|change| change.kind == ChangeKind::Deleted);
-            gone.map(|change| root.repo.work_tree.join(std::ffi::OsStr::from_bytes(&change.path)))
-        });
-        self.baselines.deleted(session, &deleted.collect::<Vec<_>>());
+    async fn keep_baselines(&self, context: &Context, session: &str, turn: &str, started: u64, roots: &[Ended], deadline: Instant) {
+        // Every changed file first: one that gets no new baseline (deleted, binary, past the count,
+        // a failed or late read) must not keep the one of an earlier turn.
+        let changed = roots
+            .iter()
+            .flat_map(|root| root.changes.iter().map(|change| root.repo.work_tree.join(std::ffi::OsStr::from_bytes(&change.path))));
+        self.baselines.stale(session, &changed.collect::<Vec<_>>());
         let work = async {
             let mut entries = Vec::new();
             let counts: Vec<usize> = roots.iter().map(|root| candidates(&root.changes).count()).collect();
@@ -226,7 +234,7 @@ impl Turns {
                 let holds = roots.iter().filter(|root| path.starts_with(&root.repo.work_tree));
                 holds.into_iter().all(|root| root.repo.drops.load(Ordering::Acquire) == root.drops)
             };
-            self.baselines.put(session, entries, fresh);
+            self.baselines.put(session, started, entries, fresh);
         }
     }
 }

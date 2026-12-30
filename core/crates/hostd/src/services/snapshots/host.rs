@@ -6,11 +6,14 @@ use std::sync::Arc;
 use fugue_platform::clock::{Clock, SystemClock};
 use fugue_platform::ids::{OsRandom, UuidV7};
 use fugue_snapshot::HostEnv;
+use fugue_vault::{State, Vault};
+use futures::FutureExt;
 
 use super::{Setup, Snapshots, TURN_CAP};
 use crate::config::Config;
 use crate::log::HostLogger;
-use crate::services::workspace::WorkspaceHost;
+use crate::services::transcript::Transcripts;
+use crate::services::workspace::{MarkSource, Still, WorkspaceHost};
 use crate::state::HostState;
 
 impl Snapshots {
@@ -18,6 +21,24 @@ impl Snapshots {
     pub(crate) fn serve_baselines(self: &Arc<Self>, workspaces: &WorkspaceHost) {
         let held = Arc::clone(self);
         workspaces.serve_baselines(Arc::new(move |session, path| held.baseline(session, path)));
+    }
+
+    /// Has the workspaces mark changed lines by the baselines, for the sessions `records` knows
+    /// and while `vault` is unlocked.
+    pub(crate) fn serve_marks(self: &Arc<Self>, workspaces: &WorkspaceHost, records: Arc<Transcripts>, vault: Vault) {
+        let held = Arc::clone(self);
+        workspaces.serve_marks(MarkSource {
+            holders: Box::new(move |path| held.baseline_holders(path)),
+            workspace_of: Box::new(move |session| {
+                let records = Arc::clone(&records);
+                async move { records.records().snapshot(&session).await.ok().map(|found| found.workspace_id) }.boxed()
+            }),
+            unlocked: Box::new(move || {
+                let epoch = vault.snapshot();
+                let vault = vault.clone();
+                (epoch.state == State::Unlocked).then(|| Box::new(move || vault.snapshot() == epoch) as Still)
+            }),
+        });
     }
 }
 
