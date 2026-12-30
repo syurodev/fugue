@@ -256,7 +256,7 @@ fn baselines_are_the_go_hosts() {
                 })
                 .collect();
             let entries = records(&step.turn, &kept, &blobs);
-            held.put("s", entries.into_iter().map(|(path, entry)| (Path::new("/w").join(go_lossy(&path)), entry)).collect(), |_| true);
+            held.put("s", 0, entries.into_iter().map(|(path, entry)| (Path::new("/w").join(go_lossy(&path)), entry)).collect(), |_| true);
         }
         for want in &scenario.views {
             let got = held.view("s", &Path::new("/w").join(&want.path));

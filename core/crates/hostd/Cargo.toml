@@ -34,6 +34,8 @@ fugue-workitems.workspace = true
 fugue-workspace.workspace = true
 notify.workspace = true
 sha2.workspace = true
+# The changed-line marks of an open file (services/workspace).
+similar.workspace = true
 # SSH (services/ssh): the client, the base64 and HMAC-SHA1 of `known_hosts`, wiped key bytes.
 russh.workspace = true
 base64.workspace = true
