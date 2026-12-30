@@ -6,6 +6,7 @@
 
 use std::time::Duration;
 
+use crate::code_colors::install_code_colors;
 use crate::px;
 use gpui::{rgb, App, Global, Hsla};
 use gpui_component::input::CursorBlink;
@@ -321,5 +322,6 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
         theme.list_active = t.selected_wash;
         theme.overlay = t.scrim;
     });
+    install_code_colors(cx);
     cx.set_global(t);
 }
