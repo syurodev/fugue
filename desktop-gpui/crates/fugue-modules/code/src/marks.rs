@@ -233,7 +233,8 @@ impl CodeSlot {
         let first = line.saturating_sub(1 + LEAD);
         let jump = if reading {
             self.readings.get_mut(&key).map(|page| {
-                page.go_to(line, u64::MAX - self.marks.steps);
+                // Counted apart from the jumps the grid and the links number, so each lights its lines anew.
+                page.go_to(line, u64::MAX / 2 - self.marks.steps);
                 page.column.jumps()
             })
         } else {

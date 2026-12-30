@@ -29,11 +29,18 @@ fn a_scroll_by_hand_ends_a_glide_and_what_it_remembered(cx: &mut TestAppContext)
         let slot = open.slot.clone();
         assert_eq!([step(&slot, Step::Next, open.cx), step(&slot, Step::Next, open.cx)], [11, 101]);
         assert_eq!(press(&slot, Step::Next, open.cx), 201);
-        // One frame of the glide, then the wheel.
-        open.cx.executor().advance_clock(std::time::Duration::from_millis(40));
-        open.cx.update(|window, cx| window.simulate_next_frame(cx));
-        open.wheel(by);
-        assert_eq!(step(&slot, Step::Next, open.cx), 201, "{by}: from what is in view, not from the line bound for");
+        // One frame of the glide, then the wheel, then the frame that sees it: the next press comes while the
+        // glide would still have run.
+        let frame = |cx: &mut VisualTestContext| {
+            cx.executor().advance_clock(std::time::Duration::from_millis(40));
+            cx.update(|window, cx| window.simulate_next_frame(cx));
+        };
+        frame(open.cx);
+        let position = gpui::point(ui_kit::screen_px(300.0), ui_kit::screen_px(500.0));
+        let delta = ScrollDelta::Pixels(gpui::point(ui_kit::screen_px(0.0), ui_kit::screen_px(-by)));
+        open.cx.simulate_event(ScrollEvent { position, delta, ..ScrollEvent::default() });
+        frame(open.cx);
+        assert_eq!(press(&slot, Step::Next, open.cx), 201, "{by}: from what is in view, not from the line bound for");
     }
 }
 

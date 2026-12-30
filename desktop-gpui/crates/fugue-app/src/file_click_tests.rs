@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use fugue_module_session::{FileTarget, TranscriptEvent};
-use fugue_store::{SessionStore, SlotKind, Split};
+use fugue_store::{CodeCommand, SessionStore, SlotKind, Split};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use gpui_component::Root;
 
@@ -111,6 +111,19 @@ fn a_file_named_in_either_list_of_a_session_opens(cx: &mut TestAppContext) {
         let paths: Vec<&str> = frame.grid.code().tabs().map(|tab| tab.path.as_str()).collect();
         assert_eq!(paths, ["src/a.rs", "src/b.rs"]);
     });
+}
+
+#[gpui::test]
+fn a_pressed_file_is_read_with_the_marks_of_its_session(cx: &mut TestAppContext) {
+    let (frame, cx) = demo(cx);
+    let mut sent = frame.update(cx, |frame, cx| frame.store.update(cx, |store, _| store.watch_code()));
+    press(&frame, cx, "src/a.rs");
+    let asked = |command| match command {
+        CodeCommand::Read { at, ask, .. } => Some((at.path, ask.session_id)),
+        _ => None,
+    };
+    let reads: Vec<(String, String)> = sent().into_iter().filter_map(asked).collect();
+    assert_eq!(reads, [("src/a.rs".to_owned(), HERE.to_owned())]);
 }
 
 #[gpui::test]
