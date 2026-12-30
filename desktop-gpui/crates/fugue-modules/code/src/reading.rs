@@ -17,6 +17,7 @@ use ui_kit::{flash, measured_column, px, scrollbar_for, waiting_rows, ColumnItem
 
 use fugue_store::{FileBody, FileRead};
 
+use crate::page_marks::{PageMarks, Press};
 use crate::slot::{CodeAction, CodeSlot, TabKey};
 use crate::words;
 
@@ -161,6 +162,7 @@ impl Reading {
         key: &TabKey,
         copy: Rc<dyn Fn(usize) -> CodeCopy>,
         follow: Follow,
+        (marks, press): (Rc<PageMarks>, Press),
         focus: &FocusHandle,
         cx: &mut Context<CodeSlot>,
     ) -> gpui::AnyElement {
@@ -177,7 +179,7 @@ impl Reading {
                 let fill = Tokens::of(cx).tone_info.bg;
                 flash(SharedString::from(format!("{name}:lit:{jump}")), div().size_full().bg(fill), window, cx)
             });
-            div()
+            let page = div()
                 .w_full()
                 .px_4()
                 .pt(px(if at == 0 { 16.0 } else { 14.0 }))
@@ -186,7 +188,8 @@ impl Reading {
                 .text_size(px(TEXT_BODY))
                 .children(mark.map(|mark| div().absolute().inset_0().child(mark)))
                 .child(body.following(piece, follow.clone()))
-                .into_any_element()
+                .into_any_element();
+            marks.around(at, page, press.clone(), cx)
         });
         let slot = cx.entity();
         let of = key.clone();

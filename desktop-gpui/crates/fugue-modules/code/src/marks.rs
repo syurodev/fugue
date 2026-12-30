@@ -13,8 +13,11 @@ use ui_kit::{BarTone, CodeBar, MarkHandlers, Place};
 
 use crate::changes_bar::Step;
 use crate::old_block::old_block;
+use crate::page_marks::{PageMarks, Press};
 use crate::slot::{CodeSlot, TabKey};
 use crate::unfold::{OldBlock, Shown, Unfolding};
+
+type Blocks = HashMap<u32, (Shown, SharedString)>;
 
 /// The rows of a tall view: the most a block opens one by one.
 const SCREEN_ROWS: u32 = 40;
@@ -107,39 +110,58 @@ impl CodeSlot {
         matches!(self.marks.of, Some((_, FileMarks::Ready(_))))
     }
 
-    /// Hands the editor the marks as they stand this frame. What is drawn over it comes back, for a
-    /// file that has any.
-    pub(crate) fn show_marks(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<MarkHandlers> {
-        let ready = self.follow_marks();
-        if self.editor.is_none() || self.reading() {
+    /// The places and the open blocks as they stand this frame; `None` for a file with no marks.
+    fn frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<(Vec<Place>, Blocks)> {
+        if !self.follow_marks() {
             return None;
         }
-        let shown = if ready { self.marks.unfolding.sample(SCREEN_ROWS, window, cx) } else { Vec::new() };
+        let shown = self.marks.unfolding.sample(SCREEN_ROWS, window, cx);
         let places = match &self.marks.of {
             Some((_, FileMarks::Ready(lines))) => places(lines, &shown),
             _ => Vec::new(),
         };
-        let old: HashMap<u32, (Shown, SharedString)> = shown
-            .into_iter()
-            .map(|shown| {
-                let text = self.old_text(shown.old_start_line);
-                (shown.old_start_line, (shown, text))
-            })
-            .collect();
+        let blocks = shown.into_iter().map(|shown| {
+            let text = self.old_text(shown.old_start_line);
+            (shown.old_start_line, (shown, text))
+        });
+        Some((places, blocks.collect()))
+    }
+
+    /// What a press on a red line does.
+    fn presses(cx: &Context<Self>) -> Press {
+        let slot = cx.weak_entity();
+        Rc::new(move |id, cx| {
+            slot.update(cx, |slot, cx| slot.toggle_old(id, cx)).ok();
+        })
+    }
+
+    /// Hands the editor the marks as they stand this frame. What is drawn over it comes back, for a
+    /// file that has any.
+    pub(crate) fn code_marks(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<MarkHandlers> {
+        let frame = self.frame(window, cx);
+        let ready = frame.is_some();
+        let (places, old) = frame.unwrap_or_default();
         let editor = self.editor.as_mut()?;
         editor.text.set_marks(self.marks.bars.clone(), places, cx);
-        ready.then(|| {
-            let slot = cx.weak_entity();
-            MarkHandlers {
-                block: Rc::new(move |at, _, cx| match old.get(&at.id) {
-                    Some((shown, text)) => old_block(shown, at, text.clone(), cx),
-                    None => gpui::IntoElement::into_any_element(gpui::Empty),
-                }),
-                press: Rc::new(move |id, _, cx: &mut App| {
-                    slot.update(cx, |slot, cx| slot.toggle_old(id, cx)).ok();
-                }),
-            }
+        let press = Self::presses(cx);
+        ready.then(|| MarkHandlers {
+            block: Rc::new(move |at, _, cx| match old.get(&at.id) {
+                Some((shown, text)) => old_block(shown, at, text.clone(), cx),
+                None => gpui::IntoElement::into_any_element(gpui::Empty),
+            }),
+            press: Rc::new(move |id, _, cx: &mut App| press(id, cx)),
         })
+    }
+
+    /// The marks of the page in view, and what a press on one of its red lines does.
+    pub(crate) fn page_marks(&mut self, window: &mut Window, cx: &mut Context<Self>) -> (Rc<PageMarks>, Press) {
+        let frame = self.frame(window, cx);
+        let pieces = self.active_key().and_then(|key| self.readings.get(&key)).map(|page| page.pieces.clone());
+        let marks = match (frame, pieces) {
+            (Some((places, blocks)), Some(pieces)) => PageMarks::new(&pieces, &self.marks.bars, &places, blocks),
+            _ => PageMarks::default(),
+        };
+        (Rc::new(marks), Self::presses(cx))
     }
 
     /// The old text of a change, as Copy takes it.

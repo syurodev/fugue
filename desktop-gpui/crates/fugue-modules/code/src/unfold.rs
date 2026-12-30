@@ -51,6 +51,7 @@ pub(crate) fn rows_at(total: u32, screen: u32, share: f32) -> u32 {
 }
 
 /// One block this frame.
+#[derive(Clone)]
 pub(crate) struct Shown {
     /// The change the block is of, by where it began in the old file.
     pub old_start_line: u32,

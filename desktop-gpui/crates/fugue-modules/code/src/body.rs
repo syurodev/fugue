@@ -258,11 +258,12 @@ impl CodeSlot {
             let Some(key) = self.active_key() else { return sentence("This file cannot be read.") };
             let copy_key = key.clone();
             let copy = Rc::new(move |piece| code_copy(&copy_key, piece, copied.clone(), slot.clone()));
+            let marks = self.page_marks(window, cx);
             let Some(page) = self.readings.get_mut(&key) else { return sentence("This file cannot be read.") };
-            return page.page(&key, copy, follow, &focus, cx);
+            return page.page(&key, copy, follow, marks, &focus, cx);
         }
         let name = self.code.active().map(|(_, tab)| words::plain(&tab.path)).unwrap_or_default();
-        let marks = self.show_marks(window, cx);
+        let marks = self.code_marks(window, cx);
         match &self.editor {
             Some(shown) => {
                 let layer = marks.map(|marks| shown.text.marks_layer(marks));

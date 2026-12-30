@@ -10,6 +10,7 @@ mod follow;
 mod keys;
 mod marks;
 mod old_block;
+mod page_marks;
 mod reading;
 mod slot;
 mod tabs;
