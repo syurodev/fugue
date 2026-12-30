@@ -42,6 +42,7 @@ impl CodeSlot {
 
     fn workspace_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let name = self.workspace_name(cx);
+        let name = if name.is_empty() { "Choose a workspace".to_owned() } else { name };
         let workspaces: Vec<(String, String)> =
             self.store.read(cx).tree().workspaces().iter().map(|ws| (ws.id.clone(), ws.name.clone())).collect();
         let shown = self.code.shown().map(str::to_owned);
@@ -173,7 +174,8 @@ impl Render for CodeSlot {
                 .justify_center()
                 .gap_2()
                 .child(EmptyState::new(Lucide::FileCode, nothing).description("Click a file named in a session to read it here."))
-                .child(self.workspace_button(cx))
+                // With no workspace at all there is nothing to choose.
+                .children((!self.store.read(cx).tree().workspaces().is_empty()).then(|| self.workspace_button(cx)))
                 .into_any_element();
         }
         let read = self.reads.shown().cloned();
@@ -190,5 +192,17 @@ impl Render for CodeSlot {
             bar.text_size(px(TEXT_SM)).text_color(t.fg_muted).child(why)
         });
         v_flex().size_full().min_h_0().child(line).children(notice).child(div().flex_1().min_h_0().child(file)).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_keys_of_a_document_are_never_a_transcript_items_id() {
+        // Diagram and copy state are kept by owner, beside the transcript's, whose owners are item ids.
+        let copy = code_copy("0199c3f4-7a2b-7c11-9d5e-2f6a1b3c4d5e");
+        assert!(copy.owner.starts_with("code-doc:") && copy.group.starts_with("code-doc:"));
     }
 }

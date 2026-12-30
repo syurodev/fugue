@@ -1,7 +1,7 @@
 //! How one closable tab is drawn and what it hears (`closable_tabs.rs` lays them out).
 
 use gpui::prelude::*;
-use gpui::{div, font, px as raw_px, App, Context, ElementId, FontWeight, MouseButton, SharedString, TextRun, Window};
+use gpui::{div, font, px as raw_px, App, Context, ElementId, FontWeight, Hsla, MouseButton, SharedString, TextRun, Window};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, ActiveTheme as _, Icon, Sizable as _, Size};
@@ -148,6 +148,16 @@ fn close_button(face: &Face, group: SharedString, on_event: OnEvent, cx: &App) -
     div().id(mark.clone()).group(mark).relative().size(px(MARK)).flex_shrink_0().child(button.child(close)).children(dot)
 }
 
+/// The outline of the tab in view.
+pub(crate) fn active_edge(cx: &App) -> Hsla {
+    let t = Tokens::of(cx);
+    if cx.theme().mode.is_dark() {
+        t.fg.opacity(DARK_ACTIVE_BORDER_ALPHA)
+    } else {
+        t.border_subtle
+    }
+}
+
 pub(crate) fn one_tab(face: Face, on_event: OnEvent, cx: &App) -> impl IntoElement {
     let t = Tokens::of(cx);
     let tab = face.tab;
@@ -155,9 +165,12 @@ pub(crate) fn one_tab(face: Face, on_event: OnEvent, cx: &App) -> impl IntoEleme
     let ink = if face.active { t.fg } else { t.fg_muted };
     let (bg, edge) = match (face.active, cx.theme().mode.is_dark()) {
         (false, _) => (t.pill_border, t.pill_border),
-        (true, true) => (t.fill_soft, t.fg.opacity(DARK_ACTIVE_BORDER_ALPHA)),
-        (true, false) => (t.canvas_bg, t.border_subtle),
+        (true, true) => (t.fill_soft, active_edge(cx)),
+        (true, false) => (t.canvas_bg, active_edge(cx)),
     };
+    // Where the fill glides under the strip, the outline glides with it.
+    let glides = face.washed && face.active;
+    let (bg, edge) = if glides { (gpui::transparent_black(), gpui::transparent_black()) } else { (bg, edge) };
     let edge = if face.ring { t.row_cursor() } else { edge };
     let (hover, landing, landing_edge) = (t.fill_soft, t.selected_wash, t.row_cursor());
     let mut spoken = tab.detail.as_ref().unwrap_or(&tab.title).to_string();
@@ -200,7 +213,7 @@ pub(crate) fn one_tab(face: Face, on_event: OnEvent, cx: &App) -> impl IntoEleme
         .rounded(px(RADIUS_CONTROL))
         .border_1()
         .border_color(edge)
-        .bg(if face.washed && face.active { gpui::transparent_black() } else { bg })
+        .bg(bg)
         .role(gpui::accesskit::Role::Tab)
         .aria_label(spoken)
         .aria_selected(face.active)

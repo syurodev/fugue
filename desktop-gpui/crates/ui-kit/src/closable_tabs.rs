@@ -59,6 +59,12 @@ pub(crate) struct Strip {
     /// The active tab the strip last scrolled to show, and whether it still has to.
     shown: Option<SharedString>,
     follow: bool,
+    /// The room of the strip when last drawn, and the frames still to look at it again after it changed: the room is
+    /// that of the frame before, and the button of a title bar takes some of it.
+    view: Pixels,
+    pub(crate) recheck: u8,
+    /// The width last laid out for the strip of a title bar (`tab_bar.rs`).
+    pub(crate) laid: Pixels,
     mounted: bool,
     /// The tabs of a title bar did not all fit when last drawn.
     pub(crate) overflows: bool,
@@ -109,6 +115,9 @@ impl RenderOnce for ClosableTabs {
             shown: None,
             overflows: false,
             follow: false,
+            view: px(0.0),
+            recheck: 0,
+            laid: px(0.0),
             mounted: false,
         });
         let still = cx.reduce_motion();
@@ -144,8 +153,17 @@ impl RenderOnce for ClosableTabs {
                 strip.shown = active.clone();
                 strip.follow = true;
             }
+            let view = strip.scroll.bounds().size.width;
+            if strip.view != view {
+                strip.view = view;
+                strip.recheck = 2;
+            }
+            if strip.recheck > 0 {
+                strip.recheck -= 1;
+                strip.follow = true;
+                window.request_animation_frame();
+            }
             if strip.follow {
-                let view = strip.scroll.bounds().size.width;
                 // Where the active tab stands, with the widths of this frame.
                 let mut left = inset;
                 let mut settled = true;

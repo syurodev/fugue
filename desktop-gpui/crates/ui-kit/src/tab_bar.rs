@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::prelude::*;
-use gpui::{div, linear_color_stop, linear_gradient, App, Context, ElementId, Entity, SharedString, Window};
+use gpui::{canvas, div, linear_color_stop, linear_gradient, App, Bounds, Context, ElementId, Entity, Pixels, SharedString, Window};
 use gpui_component::h_flex;
 use gpui_component::menu::{DropdownMenu as _, PopupMenu};
 use gpui_kit_assets::IconName as Lucide;
@@ -14,6 +14,7 @@ use crate::closable_tabs::Strip;
 use crate::controls::{icon_button, ButtonKind, ControlSize, CONTROL_H_COMPACT};
 use crate::morph::ease_in_out;
 use crate::px;
+use crate::tab_face::active_edge;
 use crate::theme::{Tokens, RADIUS_CONTROL};
 
 /// The narrowest a tab of a title bar gets, when its name is cut to fit.
@@ -50,7 +51,7 @@ pub(crate) fn title_bar(
     let room = if was { view + button_w } else { view };
     let overflows = view > 0.0 && total > room + 0.5;
     if overflows != was {
-        strip.update(cx, |strip, _| strip.overflows = overflows);
+        strip.update(cx, |strip, _| (strip.overflows, strip.recheck) = (overflows, 2));
         window.request_animation_frame();
     }
     let (offset, max) = (scroll.offset().x.as_f32(), scroll.max_offset().x.as_f32());
@@ -59,12 +60,14 @@ pub(crate) fn title_bar(
         let ramp = linear_gradient(angle, linear_color_stop(bg, 0.0), linear_color_stop(bg.opacity(0.0), 1.0));
         div().absolute().top_0().bottom_0().w(px(FADE_W)).bg(ramp)
     };
+    let seen = strip.clone();
     let strip = div()
         .relative()
         .min_w_0()
         .flex_initial()
         .w(px(total + if overflows { 0.0 } else { 0.5 }))
         .child(tabs)
+        .child(watch_width(seen))
         .children((overflows && offset < -0.5).then(|| fade(90.0).left_0()))
         .children((overflows && offset > 0.5 - max).then(|| fade(270.0).right_0()));
     let more = overflows.then(|| {
@@ -73,6 +76,18 @@ pub(crate) fn title_bar(
             .dropdown_menu(move |menu, window, cx| build(menu, window, cx))
     });
     h_flex().min_w_0().items_center().gap(px(2.0)).child(strip).children(more)
+}
+
+/// Draws nothing: it sees the width laid out for the strip. A render only knows the width of the frame before, so when
+/// the slot grows or shrinks one more render brings the tab in view back.
+fn watch_width(strip: Entity<Strip>) -> impl IntoElement {
+    let measure = move |bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
+        if strip.read(cx).laid != bounds.size.width {
+            strip.update(cx, |strip, _| (strip.laid, strip.recheck) = (bounds.size.width, 2));
+            window.request_animation_frame();
+        }
+    };
+    canvas(measure, |_, _, _, _| {}).absolute().inset_0()
 }
 
 /// Where the wash under the tab in view is on its way from and to, as left edge and width.
@@ -115,7 +130,8 @@ impl RenderOnce for TabWash {
         if moving {
             window.request_animation_frame();
         }
-        let t = Tokens::of(cx);
-        div().absolute().top_0().bottom_0().left(px(left)).w(px(width)).rounded(px(RADIUS_CONTROL)).bg(t.selected_wash)
+        let (t, edge) = (Tokens::of(cx), active_edge(cx));
+        let wash = div().absolute().top_0().bottom_0().left(px(left)).w(px(width)).rounded(px(RADIUS_CONTROL));
+        wash.border_1().border_color(edge).bg(t.selected_wash)
     }
 }
