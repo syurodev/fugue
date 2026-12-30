@@ -161,5 +161,7 @@ fn a_narrower_slot_keeps_the_readers_place_in_a_runs_rows(cx: &mut TestAppContex
     draw(cx);
     narrow(500.0, cx);
     let top = scroller.read_with(cx, |s, _| s.logical_scroll_top().offset_in_item);
-    assert!(top > screen_px(130.0), "the pixel offset was kept, not the place: {top:?}");
+    // About twice as far down a row about twice as tall.
+    assert!(top > screen_px(130.0) && top < screen_px(250.0), "not the same place: {top:?}");
+    assert!(scroller.read_with(cx, |s, _| s.is_scrolled_up()), "the view went to the end");
 }

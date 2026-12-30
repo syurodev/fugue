@@ -23,6 +23,7 @@ struct Seen {
     width: f32,
     at_end: bool,
     top: Option<ListOffset>,
+    count: usize,
     rows: Vec<Row>,
     press: Option<Press>,
     wanted: Option<Wanted>,
@@ -35,7 +36,7 @@ struct Row {
     height: f32,
 }
 
-/// Where the pointer went down, and the view's top then: a view that moved since has left the point.
+/// Where the pointer went down, and the view's top then: once a frame shows another top, the point is dropped.
 #[derive(Clone, Copy)]
 struct Press {
     y: f32,
@@ -63,12 +64,27 @@ impl Seen {
     fn point(&self, bounds: Bounds<Pixels>) -> Option<Wanted> {
         let (top, height) = (f32::from(bounds.top()), f32::from(bounds.size.height));
         let at = |y: f32| self.rows.iter().find(|r| r.height > 0.0 && r.top <= y && y < r.top + r.height);
-        let still = self.press.filter(|p| self.top.is_some_and(|now| same(now, p.top)));
-        let (y, row, pressed) = match still.and_then(|p| at(p.y).map(|row| (p.y, row))) {
+        let (y, row, pressed) = match self.press.and_then(|p| at(p.y).map(|row| (p.y, row))) {
             Some((y, row)) => (y, row, true),
             None => (top, at(top)?, false),
         };
         Some(Wanted { ix: row.ix, share: (y - row.top) / row.height, below: y - top, top, height, pressed })
+    }
+
+    /// The top of a list that moved since the last draw, by a scroll or by rows put in above: `now` says where the view
+    /// is, and the last draw only how tall that row was.
+    fn moved_to(&self, now: ListOffset, count: usize, bounds: Bounds<Pixels>) -> Option<Wanted> {
+        let then = self.top?;
+        // Rows put in above give the row at the top another number and leave its offset.
+        let drawn_as = match count == self.count {
+            true => now.item_ix,
+            false if then.offset_in_item == now.offset_in_item => then.item_ix,
+            false => return None,
+        };
+        let row = self.rows.iter().find(|r| r.ix == drawn_as && r.height > 0.0)?;
+        let share = (f32::from(now.offset_in_item) / row.height).min(1.0);
+        let (top, height) = (f32::from(bounds.top()), f32::from(bounds.size.height));
+        Some(Wanted { ix: now.item_ix, share, below: 0.0, top, height, pressed: false })
     }
 }
 
@@ -88,11 +104,21 @@ impl KeepPlace {
             let (at_end, wanted) = {
                 let mut seen = seen.borrow_mut();
                 let list = Some(scroller.entity_id());
-                let changed = seen.list == list && seen.width > 0.0 && (seen.width - width).abs() > 0.5;
-                let wanted = if changed && !seen.at_end { seen.point(bounds) } else { None };
+                let state = scroller.read(cx);
+                let (now, count) = (state.logical_scroll_top(), state.item_count());
+                // The list lays out again at any other width, however little it differs.
+                let changed = seen.list == list && seen.width > 0.0 && seen.width != width;
+                // A scroll since the last draw: what that draw showed is not where the reader is.
+                let moved = !state.is_following_tail() && !seen.top.is_some_and(|then| same(then, now));
+                let at_end = seen.at_end && !moved;
+                let wanted = match (changed && !at_end, moved) {
+                    (false, _) => None,
+                    (true, false) => seen.point(bounds),
+                    (true, true) => seen.moved_to(now, count, bounds),
+                };
                 (seen.list, seen.width, seen.wanted) = (list, width, wanted);
                 seen.rows.clear();
-                (changed && seen.at_end, wanted)
+                (changed && at_end, wanted)
             };
             if at_end {
                 end(cx);
@@ -160,16 +186,15 @@ impl KeepPlace {
         let seen = self.0.clone();
         let tell = move |_: Bounds<Pixels>, _: &mut Window, cx: &mut App| {
             let state = scroller.read(cx);
-            let (at_end, top) = (!state.is_scrolled_up(), state.logical_scroll_top());
+            let (at_end, top, count) = (!state.is_scrolled_up(), state.logical_scroll_top(), state.item_count());
             let mut seen = seen.borrow_mut();
-            seen.at_end = at_end;
-            // A press put back by a new width has no place yet: it takes this one.
-            if seen.top.is_none() {
-                if let Some(press) = seen.press.as_mut() {
-                    press.top = top;
-                }
-            }
-            seen.top = Some(top);
+            // A press put back by a new width has no place yet and takes this one; any other goes when the view moved.
+            let placed = seen.top.is_some();
+            seen.press = seen.press.and_then(|press| match placed {
+                false => Some(Press { top, ..press }),
+                true => same(press.top, top).then_some(press),
+            });
+            (seen.at_end, seen.top, seen.count) = (at_end, Some(top), count);
         };
         canvas(tell, |_, _, _, _| {}).absolute().top_0().left_0().size_full()
     }

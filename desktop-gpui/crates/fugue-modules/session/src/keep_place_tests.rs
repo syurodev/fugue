@@ -27,12 +27,14 @@ struct Harness {
     width: Rc<Cell<f32>>,
     drawn: Drawn,
     ended: Rc<Cell<usize>>,
+    /// The number of the long message's row.
+    long: Rc<Cell<usize>>,
 }
 
 impl Render for Harness {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let (keep, state, drawn) = (self.keep.clone(), self.state.clone(), self.drawn.clone());
-        let (ending, ended) = (state.clone(), self.ended.clone());
+        let (ending, ended, long) = (state.clone(), self.ended.clone(), self.long.clone());
         let before = keep.before(state.clone(), move |cx| {
             ended.set(ended.get() + 1);
             ending.update(cx, |s, cx| s.scroll_to_end(cx));
@@ -40,8 +42,8 @@ impl Render for Harness {
         let after = keep.after(state.clone());
         let (pressed, pressed_list, list) = (keep.clone(), state.clone(), state.clone());
         let scroller = MessageScroller::new("kept", state, move |ix, _, _| {
-            // A short row, then the long message.
-            let row = if ix == 0 {
+            // Short rows, then the long message.
+            let row = if ix < long.get() {
                 div().h(screen_px(100.0)).into_any_element()
             } else {
                 let words = (0..WORDS).map(|word| {
@@ -73,6 +75,7 @@ struct Kept<'a> {
     state: Entity<MessageScrollerState>,
     drawn: Drawn,
     ended: Rc<Cell<usize>>,
+    long: Rc<Cell<usize>>,
     cx: &'a mut VisualTestContext,
 }
 
@@ -80,7 +83,8 @@ fn open(cx: &mut TestAppContext) -> Kept<'_> {
     cx.update(gpui_component::init);
     let state = cx.update(|cx| cx.new(|cx| MessageScrollerState::new(2, cx)));
     let drawn: Drawn = Rc::new(RefCell::new(vec![None; WORDS]));
-    let ended = Rc::new(Cell::new(0));
+    let (ended, long) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(1)));
+    let row = long.clone();
     let (held, told, count) = (state.clone(), drawn.clone(), ended.clone());
     let (view, cx) = cx.add_window_view(move |_, _| Harness {
         state: held,
@@ -88,9 +92,10 @@ fn open(cx: &mut TestAppContext) -> Kept<'_> {
         width: Rc::new(Cell::new(WIDE)),
         drawn: told,
         ended: count,
+        long: row,
     });
     cx.simulate_resize(gpui::size(screen_px(WIDE), screen_px(VIEW)));
-    let mut kept = Kept { view, state, drawn, ended, cx };
+    let mut kept = Kept { view, state, drawn, ended, long, cx };
     kept.draw();
     kept
 }
@@ -208,4 +213,61 @@ fn a_frame_at_the_same_width_moves_nothing(cx: &mut TestAppContext) {
     kept.draw();
     kept.draw();
     assert_eq!(kept.state.read_with(kept.cx, |s, _| s.logical_scroll_top().offset_in_item), top);
+}
+
+#[gpui::test]
+fn a_press_left_and_come_back_to_is_not_kept(cx: &mut TestAppContext) {
+    let mut kept = open(cx);
+    kept.scroll(1, 400.0);
+    kept.press(321.0);
+    kept.scroll(1, 300.0);
+    kept.scroll(1, 400.0);
+    let first = kept.word_at(1.0);
+    kept.width(NARROW);
+    assert!(kept.word_at(1.0).abs_diff(first) < 16, "the old press moved the view");
+}
+
+#[gpui::test]
+fn a_change_of_half_a_pixel_wraps_again_and_keeps_the_place(cx: &mut TestAppContext) {
+    let mut kept = open(cx);
+    kept.scroll(1, 400.0);
+    let first = kept.word_at(1.0);
+    // One word fewer fits in a line.
+    kept.width(WIDE - 0.5);
+    assert!(kept.word_at(1.0).abs_diff(first) < 16, "the top went from word {first} to {}", kept.word_at(1.0));
+}
+
+#[gpui::test]
+fn a_scroll_in_the_same_frame_as_a_new_width_is_the_place_kept(cx: &mut TestAppContext) {
+    let mut kept = open(cx);
+    assert!(kept.at_end());
+    let offset = ListOffset { item_ix: 1, offset_in_item: screen_px(400.0) };
+    let (state, view) = (kept.state.clone(), kept.view.clone());
+    kept.cx.update(|_, cx| {
+        state.update(cx, |s, cx| assert!(s.scroll_to_offset(offset, cx)));
+        view.update(cx, |view, cx| {
+            view.width.set(NARROW);
+            cx.notify();
+        });
+    });
+    kept.draw();
+    assert!(!kept.at_end(), "the scroll was undone");
+    assert!(kept.word_at(1.0).abs_diff(320) < 16, "the top is word {}", kept.word_at(1.0));
+}
+
+#[gpui::test]
+fn rows_put_in_above_in_the_same_frame_as_a_new_width_do_not_change_the_row_kept(cx: &mut TestAppContext) {
+    let mut kept = open(cx);
+    kept.scroll(1, 400.0);
+    let (state, view, long) = (kept.state.clone(), kept.view.clone(), kept.long.clone());
+    kept.cx.update(|_, cx| {
+        long.set(3);
+        state.update(cx, |s, cx| assert!(s.prepend(2, cx)));
+        view.update(cx, |view, cx| {
+            view.width.set(NARROW);
+            cx.notify();
+        });
+    });
+    kept.draw();
+    assert!(kept.word_at(1.0).abs_diff(320) < 16, "the top is word {}", kept.word_at(1.0));
 }

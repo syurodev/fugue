@@ -201,6 +201,8 @@ fn a_narrower_transcript_scrolled_up_keeps_its_place_in_a_long_message(cx: &mut 
     assert!(!at_end(&transcript, cx));
     narrow(450.0, cx);
     let (ix, offset) = top(&transcript, cx);
-    let kept = middle.offset_in_item + screen_px(30.0);
-    assert!(ix == row && offset > kept, "the pixel offset was kept, not the place: {ix} {offset:?}");
+    // About twice as far down a row about twice as tall.
+    let (least, most) = (middle.offset_in_item * 1.3, middle.offset_in_item * 2.3);
+    assert!(ix == row && offset > least && offset < most, "not the same place: {ix} {offset:?} of {:?}", middle.offset_in_item);
+    assert!(!at_end(&transcript, cx), "the view went to the end");
 }
