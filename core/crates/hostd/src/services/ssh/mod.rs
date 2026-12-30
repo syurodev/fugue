@@ -171,6 +171,23 @@ pub(crate) fn open(ports: Ports) -> Result<Arc<SshConfigs>, Error> {
     }))
 }
 
+impl fugue_database::SshConfigs for SshConfigs {
+    fn scope(
+        &self,
+        conn: &fugue_storage::rusqlite::Connection,
+        config_id: &str,
+        workspace_id: &str,
+    ) -> Result<fugue_database::Scope, Error> {
+        self.unlocked()?;
+        let scope = store::load_visible(conn, config_id, workspace_id)?.scope()?;
+        let kind = match scope.kind {
+            model::ScopeKind::Global => fugue_database::ScopeKind::Global,
+            model::ScopeKind::Workspace => fugue_database::ScopeKind::Workspace,
+        };
+        Ok(fugue_database::Scope { kind, workspace_id: scope.workspace_id })
+    }
+}
+
 /// Runs a change to its end even when its caller stops waiting: it must not stop between the
 /// secret store and the row, or before the redactor has learnt the secret.
 pub(crate) async fn finish<T: Send + 'static>(change: impl Future<Output = Result<T, Error>> + Send + 'static) -> Result<T, Error> {

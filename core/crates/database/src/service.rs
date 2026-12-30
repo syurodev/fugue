@@ -29,8 +29,9 @@ pub type Answer<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// The SSH configurations of the host, as far as a connection needs them.
 pub trait SshConfigs: Send + Sync {
-    /// The scope of a configuration, or `ssh.not_found` when `workspace_id` does not see it.
-    fn scope<'a>(&'a self, config_id: &'a str, workspace_id: &'a str) -> Answer<'a, Result<Scope, Error>>;
+    /// The scope of a configuration read on the caller's open SQLite transaction, or
+    /// `ssh.not_found` when `workspace_id` does not see it.
+    fn scope(&self, conn: &Sqlite, config_id: &str, workspace_id: &str) -> Result<Scope, Error>;
 }
 
 /// What the host does for the service.
