@@ -29,6 +29,7 @@ pub struct SubagentsSlotView {
     store: Entity<SubagentsStore>,
     transcript: Entity<Transcript>,
     on_open_inbox: OpenInboxFn,
+    on_open_file: fugue_docview::OpenFile,
 }
 
 impl SubagentsSlotView {
@@ -36,11 +37,12 @@ impl SubagentsSlotView {
         store: Entity<SubagentsStore>,
         transcript: Entity<Transcript>,
         on_open_inbox: impl Fn(String, &mut App) + 'static,
+        on_open_file: fugue_docview::OpenFile,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
         cx.observe(&transcript, |_, _, cx| cx.notify()).detach();
-        Self { store, transcript, on_open_inbox: Rc::new(on_open_inbox) }
+        Self { store, transcript, on_open_inbox: Rc::new(on_open_inbox), on_open_file }
     }
 
     fn phase_icon(phase: &str, cx: &App) -> AnyElement {
@@ -270,6 +272,7 @@ impl SubagentsSlotView {
         let sub_weak = self.store.downgrade();
         let tr_weak = self.transcript.downgrade();
         let open_inbox = Rc::clone(&self.on_open_inbox);
+        let open_file = self.on_open_file.clone();
         let row_wording = wording.clone();
         let held = self.store.downgrade();
         let hold: HoldFn = Arc::new(move |cx| {
@@ -290,6 +293,7 @@ impl SubagentsSlotView {
                         model,
                         open_inbox: Rc::clone(&open_inbox),
                         open_run: None,
+                        open_file: open_file.clone(),
                         run: Some(&sub_weak),
                         hold: row_hold.clone(),
                     };

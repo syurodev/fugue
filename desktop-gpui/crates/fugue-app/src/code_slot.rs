@@ -2,6 +2,7 @@
 //! is told of each change (FUG-496).
 
 use fugue_module_code::{tab_key, CloseTab, CodeAction, CodeSlot, NextTab, PreviousTab, KEY_CONTEXT};
+use fugue_module_session::FileTarget;
 use fugue_store::{CodeState, CodeTab, Renamed, SessionStore, SlotKind};
 use gpui::prelude::*;
 use gpui::{Context, Div, Entity, SharedString, Stateful, Window};
@@ -48,6 +49,27 @@ impl AppFrame {
                 self.grid.code_mut().show(&workspace);
             }
         }
+    }
+
+    /// A file named in the transcript of `session` was pressed: the Code slot opens or comes into focus, on the
+    /// session's workspace, with that file in view. The host reads it then, so it says what is there now.
+    pub(crate) fn open_file(&mut self, session: &str, file: &FileTarget, cx: &mut Context<Self>) {
+        if self.gated(cx) {
+            return;
+        }
+        let Some(workspace) = self.store.read(cx).tree().find_session(session).map(|(ws, _)| ws.id.clone()) else {
+            return;
+        };
+        // The line of the tab being left is kept before another takes its place.
+        self.sync_code(cx);
+        let FileTarget { path, line, line_end } = file.clone();
+        let tab = CodeTab { path, line, line_end, session_id: Some(session.to_owned()), ..CodeTab::default() };
+        if !self.grid.code_mut().open(&workspace, tab) {
+            return;
+        }
+        self.grid.open_beside_active(SlotKind::Code);
+        self.focus_request = true;
+        self.grid_changed(cx);
     }
 
     pub(crate) fn code_asked(&mut self, action: &CodeAction, cx: &mut Context<Self>) {
@@ -135,3 +157,7 @@ impl AppFrame {
 #[cfg(test)]
 #[path = "code_slot_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "file_click_tests.rs"]
+mod click_tests;

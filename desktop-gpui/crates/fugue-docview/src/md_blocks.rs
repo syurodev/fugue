@@ -51,6 +51,25 @@ enum View {
     },
 }
 
+use crate::file_refs::{self, OpenFile};
+
+/// The text of a message with its listed files made links, kept while the text and the verdicts are the same.
+#[derive(Default)]
+struct Linked {
+    of: Option<(SharedString, usize)>,
+    text: SharedString,
+}
+
+impl Linked {
+    fn refresh(&mut self, source: &SharedString, spec: &Arc<TranscriptRowSpec>) {
+        let of = (source.clone(), Arc::as_ptr(spec) as usize);
+        if self.of.as_ref() != Some(&of) {
+            self.text = file_refs::linked(source, spec).map_or_else(|| source.clone(), SharedString::from);
+            self.of = Some(of);
+        }
+    }
+}
+
 /// The parts of one text; `None` when the text is plain prose, with no fence, alert or display math.
 #[derive(Default)]
 struct Split {
@@ -105,18 +124,24 @@ pub struct MdBlocks {
     spec: Option<Arc<TranscriptRowSpec>>,
     images: Option<ImageContext>,
     copy: CodeCopy,
-    follow: Option<links::Follow>,
+    doors: links::Doors,
 }
 
 pub fn markdown(id: impl Into<ElementId>, source: SharedString, spec: Option<Arc<TranscriptRowSpec>>, copy: CodeCopy) -> MdBlocks {
-    MdBlocks { id: id.into(), source, spec, images: None, copy, follow: None }
+    MdBlocks { id: id.into(), source, spec, images: None, copy, doors: links::Doors::default() }
 }
 
 impl MdBlocks {
     /// Makes every link clickable and hands its destination to `follow`: for a file, whose links the host has not
     /// listed beforehand and judges one at a time.
     pub fn following(mut self, follow: links::Follow) -> Self {
-        self.follow = Some(follow);
+        self.doors.follow = Some(follow);
+        self
+    }
+
+    /// Makes the files the host listed in this text clickable.
+    pub fn with_files(mut self, open: OpenFile) -> Self {
+        self.doors.files = Some(open);
         self
     }
 
@@ -129,7 +154,7 @@ impl MdBlocks {
 }
 
 impl RenderOnce for MdBlocks {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         if let (Some(spec), Some(img_ctx)) = (self.spec.as_deref(), self.images.as_ref()) {
             let paths = images::idle_local_paths(spec, &img_ctx.local);
             if !paths.is_empty() {
@@ -137,10 +162,15 @@ impl RenderOnce for MdBlocks {
                 window.defer(cx, move |_, cx| load(paths, cx));
             }
         }
+        if let Some(spec) = self.spec.as_ref().filter(|_| self.doors.files.is_some()) {
+            let linked = window.use_keyed_state((self.id.clone(), "files"), cx, |_, _| Linked::default());
+            linked.update(cx, |linked, _| linked.refresh(&self.source, spec));
+            self.source = linked.read(cx).text.clone();
+        }
         let state = window.use_keyed_state((self.id.clone(), "split"), cx, |_, _| Split::default());
         state.update(cx, |split, _| split.refresh(&self.source));
         let Some(parts) = state.read(cx).parts.clone() else {
-            return links::markdown(self.id, self.source, self.spec, self.copy, 0, self.follow).into_any_element();
+            return links::markdown(self.id, self.source, self.spec, self.copy, 0, self.doors).into_any_element();
         };
         let views = parts.into_iter().enumerate().map(|(ix, part)| {
             let id = self.id.clone();
@@ -149,7 +179,7 @@ impl RenderOnce for MdBlocks {
                     if language.as_deref() == Some("mermaid") && closed(&source) && diagram_view::drawn(cx) =>
                 {
                     let header = code_copy::header(&self.copy, format!("{ix}:0"), language, code.clone(), cx);
-                    let shown = links::markdown(id.clone(), source, self.spec.clone(), self.copy.clone(), ix, self.follow.clone())
+                    let shown = links::markdown(id.clone(), source, self.spec.clone(), self.copy.clone(), ix, self.doors.clone())
                         .style(code_copy::headed_block_style())
                         .code_block_actions(|_, _, _| div());
                     let shown = h_scroll(id.clone(), div().w_full().whitespace_nowrap().child(shown)).into_any_element();
@@ -159,7 +189,7 @@ impl RenderOnce for MdBlocks {
                 View::Code { source, language, code } => {
                     // The block's own header would scroll away with a long line, so it is drawn over the scroll area.
                     let header = code_copy::header(&self.copy, format!("{ix}:0"), language, code, cx);
-                    let view = links::markdown(id.clone(), source, self.spec.clone(), self.copy.clone(), ix, self.follow.clone())
+                    let view = links::markdown(id.clone(), source, self.spec.clone(), self.copy.clone(), ix, self.doors.clone())
                         .style(code_copy::bare_block_style())
                         .code_block_actions(|_, _, _| div());
                     let scroll = h_scroll(id, div().w_full().whitespace_nowrap().child(view));
@@ -170,11 +200,11 @@ impl RenderOnce for MdBlocks {
                         .into_any_element()
                 }
                 View::Prose(text) => {
-                    links::markdown(id, text, self.spec.clone(), self.copy.clone(), ix, self.follow.clone()).into_any_element()
+                    links::markdown(id, text, self.spec.clone(), self.copy.clone(), ix, self.doors.clone()).into_any_element()
                 }
                 View::Alert { kind, title, body } => {
                     let body = (!body.trim().is_empty()).then(|| {
-                        links::markdown(id, body, self.spec.clone(), self.copy.clone(), ix, self.follow.clone()).into_any_element()
+                        links::markdown(id, body, self.spec.clone(), self.copy.clone(), ix, self.doors.clone()).into_any_element()
                     });
                     md_alert::callout(kind, title, body, cx)
                 }

@@ -13,6 +13,7 @@ mod diagram_size;
 mod diagram_view;
 mod diagram_viewer;
 mod fences;
+mod file_refs;
 mod images;
 mod links;
 mod md_alert;
@@ -21,6 +22,7 @@ mod nesting;
 
 pub use chunks::{chunk_of, chunks, Chunk};
 pub use code_copy::{CodeCopy, HoldFn};
+pub use file_refs::{FileTarget, OpenFile};
 pub use images::ImageContext;
 pub use links::{is_public_https, open_public, open_web, Follow};
 pub use md_blocks::{markdown, MdBlocks};

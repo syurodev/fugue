@@ -34,6 +34,8 @@ pub enum TranscriptEvent {
     OpenInbox(String),
     /// The background line (`None`: the list) or a resumed SendMessage row (the run): open the subagents slot (FUG-592).
     OpenSubagents(Option<String>),
+    /// A file named in the transcript was pressed: show it in the Code slot (FUG-496).
+    OpenFile(fugue_docview::FileTarget),
 }
 
 impl gpui::EventEmitter<TranscriptEvent> for TranscriptView {}
@@ -158,6 +160,10 @@ impl Render for TranscriptView {
         let open_run: trow::OpenRunFn = Rc::new(move |id, cx| {
             run_view.update(cx, |_, cx| cx.emit(TranscriptEvent::OpenSubagents(Some(id)))).ok();
         });
+        let file_view = view.clone();
+        let open_file: fugue_docview::OpenFile = Arc::new(move |file, cx| {
+            file_view.update(cx, |_, cx| cx.emit(TranscriptEvent::OpenFile(file))).ok();
+        });
         let row_hold = hold.clone();
         let scroller = MessageScroller::new("transcript", scroll_state, move |ix, _, cx| {
             // A live session draws the host's rows; the synthetic demo draws its flat items.
@@ -174,6 +180,7 @@ impl Render for TranscriptView {
                                     model: t,
                                     open_inbox: Rc::clone(&open_inbox),
                                     open_run: Some(Rc::clone(&open_run)),
+                                    open_file: open_file.clone(),
                                     run: None,
                                     hold: row_hold.clone(),
                                 },

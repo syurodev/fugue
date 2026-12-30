@@ -1,0 +1,54 @@
+use fugue_store::{TranscriptFileRefAnnotation, TranscriptLinkAnnotation, TranscriptRowSpec, TranscriptTextAnnotations};
+
+use super::*;
+
+fn code(source: &str, text: &str, line: u64) -> TranscriptFileRefAnnotation {
+    let start = source.find(text).unwrap_or_default();
+    TranscriptFileRefAnnotation {
+        kind: "code".into(),
+        start: start as u32,
+        end: (start + text.len()) as u32,
+        text: text.into(),
+        path: text.split(':').next().unwrap_or_default().into(),
+        line,
+        ..Default::default()
+    }
+}
+
+fn spec(file_refs: Vec<TranscriptFileRefAnnotation>, links: &[&str]) -> TranscriptRowSpec {
+    let links = links.iter().map(|url| TranscriptLinkAnnotation { url: (*url).into(), ..Default::default() }).collect();
+    TranscriptRowSpec { annotations: Some(TranscriptTextAnnotations { file_refs, links, ..Default::default() }), ..Default::default() }
+}
+
+#[test]
+fn a_listed_code_span_becomes_a_link_and_leads_to_its_file() {
+    let source = "See `src/a.rs:12` and `` b.md `` but not `c.rs`.";
+    let spec = spec(vec![code(source, "src/a.rs:12", 12), code(source, "b.md", 0)], &[]);
+    let linked = linked(source, &spec).unwrap();
+    assert_eq!(linked, "See [`src/a.rs:12`](fugue-file:0) and [`` b.md ``](fugue-file:1) but not `c.rs`.");
+    let first = target(&spec, "fugue-file:0").unwrap();
+    assert_eq!(first.label(), "src/a.rs:12");
+    assert!(target(&spec, "fugue-file:1").unwrap().line.is_none());
+    assert!(target(&spec, "fugue-file:2").is_none() && target(&spec, "c.rs").is_none());
+}
+
+#[test]
+fn a_range_of_another_text_and_a_span_inside_a_link_stay_as_they_are() {
+    let source = "[see `a.rs`](https://a.test) here";
+    let in_words = spec(vec![code(source, "a.rs", 0)], &["https://a.test"]);
+    assert!(linked(source, &in_words).is_none());
+    let stale = spec(vec![code("see `b.rs`", "b.rs", 0)], &[]);
+    assert!(linked("see `z.rs`", &stale).is_none());
+    // Not a code span at all: the range is right but nothing closes it.
+    assert!(linked("see `b.rs", &stale).is_none());
+}
+
+#[test]
+fn a_link_that_names_a_file_opens_it_and_a_written_private_scheme_does_not() {
+    let link =
+        TranscriptFileRefAnnotation { kind: "link".into(), text: "docs/a.md".into(), path: "docs/a.md".into(), ..Default::default() };
+    let spec = spec(vec![code("`x.rs`", "x.rs", 0), link], &["docs/a.md", "fugue-file:0"]);
+    assert_eq!(target(&spec, "docs/a.md").unwrap().path, "docs/a.md");
+    assert!(target(&spec, "fugue-file:0").is_none(), "the message wrote that link itself");
+    assert!(target(&spec, "other.md").is_none() && target(&TranscriptRowSpec::default(), "docs/a.md").is_none());
+}

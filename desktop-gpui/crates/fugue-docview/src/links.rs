@@ -14,6 +14,7 @@ use gpui_component::tooltip::Tooltip;
 use fugue_store::TranscriptRowSpec;
 
 use crate::code_copy::{self, CodeCopy};
+use crate::file_refs::{self, OpenFile};
 use crate::nesting;
 
 const EXTERNAL_SCHEMES: [&str; 3] = ["http", "https", "mailto"];
@@ -45,6 +46,13 @@ pub fn is_public_https(link: &str) -> bool {
 
 /// Where a click on a link of a file goes: the host is asked what each destination means.
 pub type Follow = Arc<dyn Fn(&SharedString, &mut App) + Send + Sync>;
+
+/// What a click on a link may lead to besides the web.
+#[derive(Clone, Default)]
+pub struct Doors {
+    pub follow: Option<Follow>,
+    pub files: Option<OpenFile>,
+}
 
 fn primary(event: &ClickEvent) -> bool {
     match event {
@@ -79,10 +87,6 @@ pub fn open_public(link: &str, cx: &mut App) {
     }
 }
 
-fn tooltip(url: &SharedString, window: &mut Window, cx: &mut App) -> AnyView {
-    Tooltip::new(url.clone()).build(window, cx)
-}
-
 fn refuse_image(_: &SharedUri) -> ImageSource {
     ImageSource::from(|_: &mut Window, _: &mut App| Some(Err(gpui::ImageCacheError::Asset("images are not loaded".into()))))
 }
@@ -96,12 +100,16 @@ pub fn markdown(
     spec: Option<Arc<TranscriptRowSpec>>,
     copy: CodeCopy,
     part: usize,
-    follow: Option<Follow>,
+    doors: Doors,
 ) -> TextView {
     let hold = copy.hold.clone();
-    let (for_draw, for_click) = (spec.clone(), spec);
+    let (for_draw, for_click, for_tip) = (spec.clone(), spec.clone(), spec);
     let allowed = |spec: &Option<Arc<TranscriptRowSpec>>, url: &str| spec.as_deref().is_some_and(|s| is_openable(s, url));
+    let Doors { follow, files } = doors;
     let followed = follow.is_some();
+    let listed = files.is_some();
+    // The file a link stands for, when files can be shown at all.
+    let file = move |spec: &Option<Arc<TranscriptRowSpec>>, url: &str| spec.as_deref().and_then(|s| file_refs::target(s, url));
     // Nothing nested deeper than the view can draw reaches it: see `nesting`.
     let source = match nesting::tame(&source) {
         Cow::Borrowed(_) => source,
@@ -113,18 +121,30 @@ pub fn markdown(
             let place = format!("{part}:{}", block.span.map_or(0, |span| span.start));
             code_copy::header(&copy, place, block.lang(), block.code(), cx)
         })
-        .link(move |link, _| (followed || allowed(&for_draw, &link.url)).then(|| link.clone()))
+        .link(move |link, _| {
+            let shown = followed || allowed(&for_draw, &link.url) || (listed && file(&for_draw, &link.url).is_some());
+            shown.then(|| link.clone())
+        })
         .on_link_click(move |url, event, _, cx| {
             if let Some(follow) = &follow {
                 if primary(event) {
                     follow(url, cx);
+                }
+            } else if let Some((open_file, target)) = files.as_ref().zip(file(&for_click, url)) {
+                if primary(event) {
+                    hold(cx);
+                    open_file(target, cx);
                 }
             } else if allowed(&for_click, url) {
                 hold(cx);
                 open(url, event, cx);
             }
         })
-        .link_tooltip(tooltip)
+        .link_tooltip(move |url, window, cx| -> AnyView {
+            // A file's private address says nothing to a person: its path does.
+            let words = file(&for_tip, url).map_or_else(|| url.clone(), |target| target.label().into());
+            Tooltip::new(words).build(window, cx)
+        })
         .image_source(refuse_image)
 }
 
