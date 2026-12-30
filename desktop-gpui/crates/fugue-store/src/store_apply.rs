@@ -3,14 +3,17 @@
 
 use std::time::Duration;
 
-use fugue_hostlink::{Command, ComposerUpdate, LayoutUpdate, LinkState, TreeCommand, TreeUpdate, Update};
-use gpui::{Context, Task};
+use fugue_hostlink::{CodeCommand, CodeUpdate, Command, ComposerUpdate, LayoutUpdate, LinkState, TreeCommand, TreeUpdate, Update};
+use gpui::{Context, EventEmitter, Task};
 use tokio::sync::mpsc::Receiver;
 
 use crate::session_tree_model::{Read, Signal, SETTLE};
 use crate::store::SessionStore;
 
 const AGE_REFRESH: Duration = Duration::from_secs(60);
+
+/// What the host answers the Code slots; each takes what is its own.
+impl EventEmitter<CodeUpdate> for SessionStore {}
 
 impl SessionStore {
     /// Applies the link's updates on the UI thread, for as long as the link lives.
@@ -43,6 +46,14 @@ impl SessionStore {
                 Read::Search(request) => TreeCommand::Search(request),
             };
             host.send(Command::SessionTree(command));
+        }
+    }
+
+    /// The Code slot's reads, links and watched files (FUG-496).
+    pub fn send_code(&self, commands: impl IntoIterator<Item = CodeCommand>) {
+        let Some(host) = &self.host else { return };
+        for command in commands {
+            host.send(Command::Code(command));
         }
     }
 
@@ -175,6 +186,8 @@ impl SessionStore {
                 }
             }
             Update::FollowRefused(refused) => self.link_refused = Some(refused),
+            // Each window's Code slot takes what is its own.
+            Update::Code(update) => cx.emit(update),
             Update::Approvals(update) => self.approvals.update(cx, |a, cx| a.apply(update, cx)),
             Update::Preferences(update) => {
                 self.preferences.update(cx, |p, cx| p.apply(update, cx));

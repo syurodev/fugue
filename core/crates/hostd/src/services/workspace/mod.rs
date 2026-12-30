@@ -41,7 +41,7 @@ use fugue_snapshot::BaselineView;
 use fugue_storage::Store;
 use fugue_workspace::config::PolicyDiff;
 use fugue_workspace::files::FileStamp;
-use fugue_workspace::{Kind, Paths, Probe, Workspace, Workspaces};
+use fugue_workspace::{Paths, Probe, Workspace, Workspaces};
 use tokio_util::sync::CancellationToken;
 
 use self::work::{Commands, Lane, Table, Work};
@@ -251,8 +251,8 @@ impl WorkspaceHost {
         for (id, load) in ids.iter().zip(loads) {
             match load.map_err(|_| fugue_workspace::Error::unreached())? {
                 Some(Ok(workspace)) => all.push(Arc::new(workspace)),
-                // Deleted since the IDs were read.
-                Some(Err(err)) if err.kind == Kind::NotFound && !self.ids().await?.contains(id) => {}
+                // Deleted since the IDs were read: whatever its files answered on the way.
+                Some(Err(_)) if !self.ids().await?.contains(id) => {}
                 Some(Err(err)) => return Err(err),
                 None => all.extend(self.watch.seen(id)),
             }

@@ -11,6 +11,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::*;
+use crate::code_tabs::CodeState;
 use crate::grid_types::MIN_SHARE;
 
 /// One cell of a snapshot.
@@ -20,7 +21,7 @@ pub(crate) struct RowSnapshot {
     pub kind: SlotKind,
     /// The session of a Session slot; a Session slot with none is not saved as one.
     pub session: Option<String>,
-    /// The payload of a File or Memory slot; one of those with none is not saved as one.
+    /// The payload of a Memory slot; one of those with none is not saved as one.
     pub payload: Option<Arc<SlotPayload>>,
 }
 
@@ -43,9 +44,20 @@ pub(crate) struct GridSnapshot {
     pub columns: Vec<ColumnSnapshot>,
     pub active: usize,
     pub maximized: Option<usize>,
+    /// The open files of the Code module, kept whether or not a slot shows them.
+    pub code: CodeState,
 }
 
 impl GridModel {
+    pub fn code(&self) -> &CodeState {
+        &self.code
+    }
+
+    /// A change is saved with the layout.
+    pub fn code_mut(&mut self) -> &mut CodeState {
+        &mut self.code
+    }
+
     /// The grid as data. A Session slot that shows no session (a new-session draft) is an Empty slot in it.
     pub(crate) fn snapshot(&self) -> GridSnapshot {
         let columns = self
@@ -66,11 +78,16 @@ impl GridModel {
             })
             .collect();
         let index = |id: SlotId| self.slots().iter().position(|s| s.id == id);
-        GridSnapshot { columns, active: index(self.active).unwrap_or(0), maximized: self.maximized.and_then(index) }
+        GridSnapshot {
+            code: self.code.clone(),
+            columns,
+            active: index(self.active).unwrap_or(0),
+            maximized: self.maximized.and_then(index),
+        }
     }
 
     /// A grid from data that may be stale or hand-edited. Past the limits, columns and rows are cut; a column with no row is
-    /// dropped; a kind that is already open, a Session slot whose session is empty or shown already, and a File or Memory slot
+    /// dropped; a kind that is already open, a Session slot whose session is empty or shown already, and a Memory slot
     /// with no usable payload or an owner another slot has, become Empty; weights
     /// that are unusable become equal and every share is lifted to the minimum; an `active` out of range is the first slot,
     /// a `maximized` out of range is none, and a maximized slot is the active one. None when no slot is left or the result
@@ -120,7 +137,16 @@ impl GridModel {
             return None;
         }
         normalize_columns(&mut columns);
-        let mut grid = Self { columns, active: SlotId(1), maximized: None, next_id: next, sessions, left: HashMap::new(), payloads };
+        let mut grid = Self {
+            columns,
+            active: SlotId(1),
+            maximized: None,
+            next_id: next,
+            sessions,
+            left: HashMap::new(),
+            payloads,
+            code: snapshot.code,
+        };
         let slots = grid.slots();
         let maximized = snapshot.maximized.and_then(|i| slots.get(i)).map(|s| s.id);
         grid.active = maximized.or_else(|| slots.get(snapshot.active).map(|s| s.id)).unwrap_or(slots[0].id);

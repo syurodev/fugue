@@ -84,14 +84,14 @@ impl AppFrame {
     pub(crate) fn flush_layout_on_exit(&mut self, cx: &mut Context<Self>) {
         // The quit hook lives as long as the app, so it holds the store weakly: a closed window's store is freed with it.
         let layout = self.layout.downgrade();
-        cx.on_app_quit(move |_, cx| {
-            layout.update(cx, |layout, cx| layout.flush(cx)).ok();
+        cx.on_app_quit(move |this, cx| {
+            layout.update(cx, |layout, cx| layout.flush(&this.grid, cx)).ok();
             async {}
         })
         .detach();
         let layout = self.layout.downgrade();
-        cx.on_release(move |_, cx| {
-            layout.update(cx, |layout, cx| layout.flush(cx)).ok();
+        cx.on_release(move |this, cx| {
+            layout.update(cx, |layout, cx| layout.flush(&this.grid, cx)).ok();
         })
         .detach();
     }

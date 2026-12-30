@@ -196,9 +196,11 @@ impl LayoutStore {
         }));
     }
 
-    /// Sends a waiting write now, for the app quitting or the window closing. Best effort: it does not wait for the answer, and a
-    /// quit may exit before the link thread has written it.
-    pub fn flush(&mut self, cx: &mut Context<Self>) {
+    /// Takes in `grid` and sends a waiting write now, for the app quitting or the window closing: what changed with no
+    /// gesture to save it, such as a scroll, goes too. Best effort: it does not wait for the answer, and a quit may
+    /// exit before the link thread has written it.
+    pub fn flush(&mut self, grid: &GridModel, cx: &mut Context<Self>) {
+        self.changed(grid, cx);
         self.debounce = None;
         let next = self.sync.take_write();
         self.send(next, cx);

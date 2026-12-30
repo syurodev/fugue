@@ -1,25 +1,26 @@
-//! The window's layout as the document the host stores (FUG-436): versioned JSON that holds kinds, object ids and, for a
-//! File slot, the paths of its tabs with their line, caret and scroll (FUG-448). Never a title, a transcript, a composer text,
+//! The window's layout as the document the host stores (FUG-436): versioned JSON that holds kinds, object ids and, for the
+//! Code module, the paths of the files open in each workspace with their lines and scroll (FUG-496). Never a title, a transcript, a composer text,
 //! a file's content or a secret. The document and the paths are never printed. The shape follows the one the Electron client wrote
 //! (`desktop/src/renderer/frame/layoutDocument.ts`), so a layout saved by either is read by this one.
 //!
 //! Writing: `encode` turns a grid into the document. A new-session draft is saved as an empty slot, a session id that is
-//! not well formed is left out. A document over `MAX_LAYOUT_WRITE_BYTES` loses File tabs until it fits (`layout_payload.rs`),
-//! so the grid itself is always saved.
+//! not well formed is left out. The open files hold themselves inside their share of `MAX_LAYOUT_WRITE_BYTES`
+//! (`code_tabs.rs`), so the grid itself is always saved.
 //! Reading is forgiving and defensive: the text comes from disk through the host and may be stale or hand-edited. A
 //! document that is not JSON, is not an object, has no readable schema, or lists no slot gives the default layout; a
 //! newer schema is reported so it is left alone; everything else is clamped by `GridModel::restore`.
 //! A column whose `slots` list is empty is dropped by `GridModel::restore`, which shifts the flat `active` and `maximized` indexes of the slots
 //! after it (a document this client wrote never has one; a hand-edited one gets the nearest valid slot).
-//! What a File or Memory slot holds is read and written by `layout_payload.rs`; a path read here is only text, never opened.
+//! What a Memory slot holds is read and written by `layout_payload.rs`, the Code module's state by `code_tabs.rs`; a path read
+//! here is only text, never opened.
 //! Owner: the store layer. Callers: `layout.rs`.
 
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use fugue_hostlink::MAX_LAYOUT_WRITE_BYTES;
 use serde_json::{json, Map, Value};
 
+use crate::code_tabs::CodeState;
 use crate::grid_model::{ColumnSnapshot, GridSnapshot, RowSnapshot};
 use crate::grid_types::{SlotKind, MAX_COLUMNS, MAX_ROWS};
 use crate::layout_payload;
@@ -48,6 +49,7 @@ const KEY_ACTIVE: &str = "active";
 const KEY_MAXIMIZED: &str = "maximized";
 const KEY_PANE: &str = "settings_pane";
 const KEY_SIDEBAR: &str = "sidebar_width";
+const KEY_CODE: &str = "code";
 
 /// A grid and the Settings pane read from a document.
 #[derive(Debug)]
@@ -88,7 +90,7 @@ fn kind_name(kind: SlotKind) -> &'static str {
         SlotKind::Vault => "vault",
         // Subagents slot is intentionally NOT persisted in the layout (matches Electron, FUG-555).
         SlotKind::Subagents | SlotKind::Empty => "empty",
-        SlotKind::File => "file",
+        SlotKind::Code => "code",
         SlotKind::Tasks => "tasks",
         SlotKind::Workitems => "workitems",
         SlotKind::Memory => "memory",
@@ -102,12 +104,14 @@ fn kind_name(kind: SlotKind) -> &'static str {
 /// A kind this client saves; every other name (the Electron client's `settings` and `subagents` included) reads as an
 /// empty slot. A kind with no view in this version is kept, so it survives a save.
 fn kind_of(name: &str) -> SlotKind {
+    // What this slot was called when it held one session's files (FUG-448). Their tabs are not read.
+    let name = if name == "file" { "code" } else { name };
     [
         SlotKind::Session,
         SlotKind::Inbox,
         SlotKind::Accounts,
         SlotKind::Vault,
-        SlotKind::File,
+        SlotKind::Code,
         SlotKind::Tasks,
         SlotKind::Workitems,
         SlotKind::Memory,
@@ -134,23 +138,16 @@ pub fn encode(grid: &GridModel, settings_pane: Option<&str>) -> Option<Vec<u8>> 
 
 /// `encode` for a grid already taken as data. A write replaces the whole stored document, so a key only another client wrote
 /// (the Electron client's `sidebar` and a Session slot's `workspace_id`) is not kept; Electron is frozen.
-/// File tabs are left out, the least wanted first, until the document fits the write limit; None only when the grid alone
-/// would not fit, which its few short slots cannot reach.
+/// The Code module's state holds itself inside its share of the limit (`code_tabs.rs`), so the document is built once;
+/// None only when it would not fit without that state, which the few short slots cannot reach.
 pub(crate) fn encode_snapshot(snapshot: &GridSnapshot, settings_pane: Option<&str>, sidebar_width: Option<f32>) -> Option<Vec<u8>> {
-    let order = layout_payload::tab_priority(snapshot);
-    layout_payload::largest_fit(order.len(), MAX_LAYOUT_WRITE_BYTES, |kept| {
-        document(snapshot, settings_pane, sidebar_width, &order[..kept].iter().copied().collect())
-    })
+    let fits = |bytes: &Vec<u8>| bytes.len() <= MAX_LAYOUT_WRITE_BYTES;
+    document(snapshot, &snapshot.code, settings_pane, sidebar_width)
+        .filter(fits)
+        .or_else(|| document(snapshot, &CodeState::default(), settings_pane, sidebar_width).filter(fits))
 }
 
-/// The document with the tabs named in `kept` as (slot in reading order, tab).
-fn document(
-    snapshot: &GridSnapshot,
-    settings_pane: Option<&str>,
-    sidebar_width: Option<f32>,
-    kept: &HashSet<(usize, usize)>,
-) -> Option<Vec<u8>> {
-    let mut flat = 0;
+fn document(snapshot: &GridSnapshot, code: &CodeState, settings_pane: Option<&str>, sidebar_width: Option<f32>) -> Option<Vec<u8>> {
     let columns: Vec<Value> = snapshot
         .columns
         .iter()
@@ -160,17 +157,15 @@ fn document(
                 .iter()
                 .map(|row| {
                     let mut slot = Map::new();
-                    let at = flat;
-                    flat += 1;
                     let session = row.session.as_deref().filter(|id| is_session_id(id));
                     // A session that cannot be saved leaves an empty slot, not a Session slot with nothing in it.
                     let kind = if row.kind == SlotKind::Session && session.is_none() { SlotKind::Empty } else { row.kind };
                     if let (SlotKind::Session, Some(id)) = (kind, session) {
                         slot.insert(KEY_SESSION.into(), json!(id));
                     }
-                    // A File slot with no tab left, like one with no payload, is an empty slot.
+                    // A slot that needs a payload and has none is an empty slot.
                     let written = row.payload.as_deref().filter(|p| p.kind() == kind);
-                    let written = written.is_some_and(|p| layout_payload::write(&mut slot, p, |tab| kept.contains(&(at, tab))));
+                    let written = written.is_some_and(|p| layout_payload::write(&mut slot, p));
                     let kind = if kind.needs_payload() && !written { SlotKind::Empty } else { kind };
                     slot.insert(KEY_KIND.into(), json!(kind_name(kind)));
                     // Rows weigh 1 each when equal; a lone row has no height to split.
@@ -195,6 +190,9 @@ fn document(
     if let Some(width) = sidebar_width {
         // Whole pixels, as the Electron client wrote it.
         doc.insert(KEY_SIDEBAR.into(), json!(width.clamp(SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX).round() as u32));
+    }
+    if let Some(code) = code.to_value() {
+        doc.insert(KEY_CODE.into(), code);
     }
     serde_json::to_vec(&Value::Object(doc)).ok()
 }
@@ -228,7 +226,8 @@ fn read_snapshot(doc: &Map<String, Value>) -> Option<GridSnapshot> {
         let rows = raw_slots.iter().take(MAX_ROWS).map(|slot| read_slot(slot, kept)).collect::<Option<Vec<_>>>()?;
         columns.push(ColumnSnapshot { weight: share(column.get(KEY_WEIGHT)), rows });
     }
-    Some(GridSnapshot { columns, active: index(doc.get(KEY_ACTIVE)).unwrap_or(0), maximized: index(doc.get(KEY_MAXIMIZED)) })
+    let code = doc.get(KEY_CODE).map(CodeState::from_value).unwrap_or_default();
+    Some(GridSnapshot { code, columns, active: index(doc.get(KEY_ACTIVE)).unwrap_or(0), maximized: index(doc.get(KEY_MAXIMIZED)) })
 }
 
 /// What the stored `bytes` say. Never fails: whatever cannot be used is the default.

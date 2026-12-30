@@ -10,12 +10,12 @@ use super::allowlist::{
     CHECK_ATTACHMENTS, CLOSE_SESSION, CONFIRM_WORKSPACE_CONFIG, DELETE_SECRET, FIND_WORKSPACE_FILES, GET_COMMAND_MENU, GET_COMPOSER_STATE,
     GET_CONTEXT_USAGE, GET_DRAFT_COMPOSER, GET_EFFECTIVE_CONFIG, GET_PREFERENCES, GET_SESSION_MCP_STATUS, GET_WORKSPACE, HELLO,
     HOST_STATUS, INTERRUPT, LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS, LIST_SESSION_PULLS, LIST_SESSION_TREE, LIST_WINDOWS,
-    LIST_WORKSPACES, LIST_WORKSPACE_DIR, PUT_PREFERENCES, PUT_SECRET, PUT_WINDOW, QUEUE_PROMPT, READ_LOCAL_IMAGE, READ_MESSAGE_ATTACHMENT,
-    READ_REMOTE_IMAGE, RECONNECT_SESSION_MCP, REJECT_WORKSPACE_CONFIG, RESUME_SESSION, SEND, SEND_WAITING_NOW, SET_SESSION_EFFORT,
-    SET_SESSION_MODE, SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, STOP_SESSION_TASK, SUBMIT_LOGIN_CODE,
-    SUBMIT_SESSION_MCP_OAUTH_CALLBACK, SUBSCRIBE, TOGGLE_SESSION_MCP, TRANSCRIPT_ITEM, TRANSCRIPT_ITEM_DETAIL, TRANSCRIPT_ROWS,
-    TRANSCRIPT_SUBAGENTS, TRANSCRIPT_SUBAGENT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG, VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP,
-    VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
+    LIST_WORKSPACES, LIST_WORKSPACE_DIR, PUT_PREFERENCES, PUT_SECRET, PUT_WINDOW, QUEUE_PROMPT, READ_LOCAL_FILE, READ_LOCAL_IMAGE,
+    READ_MESSAGE_ATTACHMENT, READ_REMOTE_IMAGE, RECONNECT_SESSION_MCP, REJECT_WORKSPACE_CONFIG, RESUME_SESSION, SEND, SEND_WAITING_NOW,
+    SET_OPEN_FILES, SET_SESSION_EFFORT, SET_SESSION_MODE, SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, STOP_SESSION_TASK,
+    SUBMIT_LOGIN_CODE, SUBMIT_SESSION_MCP_OAUTH_CALLBACK, SUBSCRIBE, TOGGLE_SESSION_MCP, TRANSCRIPT_ITEM, TRANSCRIPT_ITEM_DETAIL,
+    TRANSCRIPT_ROWS, TRANSCRIPT_SUBAGENTS, TRANSCRIPT_SUBAGENT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG, VAULT_GET_STATUS,
+    VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
 };
 use super::pb::accounts::{
     CancelLoginRequest, CancelLoginResponse, CheckAccountsRequest, CheckAccountsResponse, ListAccountsRequest, ListAccountsResponse,
@@ -57,9 +57,9 @@ use super::pb::vendors::{
 use super::pb::workspace::{
     ConfirmWorkspaceConfigRequest, ConfirmWorkspaceConfigResponse, FindWorkspaceFilesRequest, FindWorkspaceFilesResponse,
     GetEffectiveConfigRequest, GetEffectiveConfigResponse, GetWorkspaceRequest, GetWorkspaceResponse, ListWorkspaceDirRequest,
-    ListWorkspaceDirResponse, ListWorkspacesRequest, ListWorkspacesResponse, ReadLocalImageRequest, ReadLocalImageResponse,
-    RejectWorkspaceConfigRequest, RejectWorkspaceConfigResponse, UpdateWorkspaceConfigRequest, UpdateWorkspaceConfigResponse,
-    ValidateConfigRequest, ValidateConfigResponse,
+    ListWorkspaceDirResponse, ListWorkspacesRequest, ListWorkspacesResponse, ReadLocalFileRequest, ReadLocalFileResponse,
+    ReadLocalImageRequest, ReadLocalImageResponse, RejectWorkspaceConfigRequest, RejectWorkspaceConfigResponse, SetOpenFilesRequest,
+    SetOpenFilesResponse, UpdateWorkspaceConfigRequest, UpdateWorkspaceConfigResponse, ValidateConfigRequest, ValidateConfigResponse,
 };
 
 /// A unary method.
@@ -128,6 +128,8 @@ pub const TRANSCRIPT_ITEM_DETAIL_RPC: Unary<TranscriptItemDetailRequest, Transcr
 pub const TRANSCRIPT_SUBAGENTS_RPC: Unary<TranscriptSubagentsRequest, TranscriptSubagentsResponse> = Unary::new(TRANSCRIPT_SUBAGENTS);
 pub const TRANSCRIPT_SUBAGENT_ROWS_RPC: Unary<TranscriptSubagentRowsRequest, TranscriptSubagentRowsResponse> =
     Unary::new(TRANSCRIPT_SUBAGENT_ROWS);
+pub const READ_LOCAL_FILE_RPC: Unary<ReadLocalFileRequest, ReadLocalFileResponse> = Unary::new(READ_LOCAL_FILE);
+pub const SET_OPEN_FILES_RPC: Unary<SetOpenFilesRequest, SetOpenFilesResponse> = Unary::new(SET_OPEN_FILES);
 pub const READ_LOCAL_IMAGE_RPC: Unary<ReadLocalImageRequest, ReadLocalImageResponse> = Unary::new(READ_LOCAL_IMAGE);
 pub const READ_REMOTE_IMAGE_RPC: Unary<ReadRemoteImageRequest, ReadRemoteImageResponse> = Unary::new(READ_REMOTE_IMAGE);
 pub const READ_MESSAGE_ATTACHMENT_RPC: Unary<ReadMessageAttachmentRequest, ReadMessageAttachmentResponse> =
@@ -208,6 +210,8 @@ mod tests {
             TRANSCRIPT_ITEM_DETAIL_RPC.path,
             TRANSCRIPT_SUBAGENTS_RPC.path,
             TRANSCRIPT_SUBAGENT_ROWS_RPC.path,
+            READ_LOCAL_FILE_RPC.path,
+            SET_OPEN_FILES_RPC.path,
             READ_LOCAL_IMAGE_RPC.path,
             READ_REMOTE_IMAGE_RPC.path,
             READ_MESSAGE_ATTACHMENT_RPC.path,

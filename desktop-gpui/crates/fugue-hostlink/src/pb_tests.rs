@@ -57,6 +57,10 @@ fn a_message_that_carries_a_secret_or_content_has_no_debug() {
     no_debug!(memory::SearchEntriesRequest);
     no_debug!(tasks::ChannelLine);
     no_debug!(tasks::PostChannelMessageRequest);
+    no_debug!(workspace::ReadLocalFileRequest);
+    no_debug!(workspace::ReadLocalFileResponse);
+    no_debug!(workspace::LocalFileLink);
+    no_debug!(workspace::OpenFile);
 }
 
 #[test]

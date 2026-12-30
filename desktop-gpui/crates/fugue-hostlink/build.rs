@@ -73,6 +73,11 @@ const SENSITIVE: &[&str] = &[
     ".fugue.tasks.v1.ChannelLine",
     ".fugue.tasks.v1.PostChannelMessageRequest",
     ".fugue.lang.v1.SyncDocumentRequest",
+    // The user's files, their paths and the destinations written in them (FUG-496).
+    ".fugue.workspace.v1.ReadLocalFileRequest",
+    ".fugue.workspace.v1.ReadLocalFileResponse",
+    ".fugue.workspace.v1.LocalFileLink",
+    ".fugue.workspace.v1.OpenFile",
 ];
 
 /// Every message of these files is SQL text, a result or an export grant.

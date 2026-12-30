@@ -9,7 +9,7 @@ use fugue_platform::errcode::Code;
 use fugue_proto::generated::fugue::workspace::v1 as pb;
 use fugue_rpc::{RpcError, RpcResult};
 use fugue_workspace::files::{LocalContent, OpenAction, OpenFileRef};
-use fugue_workspace::Workspace;
+use fugue_workspace::{Kind, Workspace};
 
 use super::errors::{refused, said};
 use super::work::{Begun, Lane};
@@ -139,9 +139,16 @@ impl WorkspaceHost {
         let file = self
             .with_workspace(req.workspace_id, Lane::Files, move |host, ws| {
                 let known = Some(req.known_stamp.as_str()).filter(|known| !known.is_empty());
-                host.model.read_local_file_since(ws, &req.root_name, &req.path, (req.start_line, req.end_line), known)
+                match host.model.read_local_file_since(ws, &req.root_name, &req.path, (req.start_line, req.end_line), known) {
+                    // An answer, not an error: a client is told apart from a path it may not name.
+                    Err(err) if err.kind == Kind::PermissionDenied => Ok(None),
+                    read => read.map(Some),
+                }
             })
             .await?;
+        let Some(file) = file else {
+            return Ok(pb::ReadLocalFileResponse { kind: "no_permission".to_owned(), ..Default::default() });
+        };
         let (kind, content, total_lines, truncated) = match file.content {
             LocalContent::Text { content, total_lines, truncated } => ("text", content, total_lines, truncated),
             LocalContent::Binary => ("binary", String::new(), 0, false),
@@ -159,6 +166,7 @@ impl WorkspaceHost {
             resolved_path: file.resolved_path,
             root_relative_path: file.root_relative_path,
             stamp: file.stamp,
+            root_name: file.root_name,
             open_action: match file.open_action {
                 OpenAction::Open => "open",
                 OpenAction::Reveal => "reveal",

@@ -238,8 +238,26 @@ fn a_waiting_write_goes_out_at_once_when_the_app_flushes(cx: &mut TestAppContext
     connect(&mut rig, cx);
     apply(&rig.store, loaded(1, 4, b""), cx);
     changed(&rig.store, &grid_with("last"), true, cx);
-    cx.update(|cx| rig.store.update(cx, |s, cx| s.flush(cx)));
+    cx.update(|cx| rig.store.update(cx, |s, cx| s.flush(&grid_with("last"), cx)));
     assert!(matches!(next(&mut rig.sent), Some(LayoutCommand::Put { expected_revision: 4, .. })));
+}
+
+#[gpui::test]
+fn a_flush_takes_in_what_changed_with_no_gesture(cx: &mut TestAppContext) {
+    let mut rig = rig(cx);
+    connect(&mut rig, cx);
+    apply(&rig.store, loaded(1, 4, b""), cx);
+    let mut grid = GridModel::new();
+    grid.code_mut().open("w", crate::CodeTab { path: "a".into(), ..Default::default() });
+    changed(&rig.store, &grid, true, cx);
+    cx.update(|cx| rig.store.update(cx, |s, cx| s.flush(&grid, cx)));
+    assert!(matches!(next(&mut rig.sent), Some(LayoutCommand::Put { .. })));
+    apply(&rig.store, saved(Ok(5)), cx);
+    // Scrolled, and then quit: nobody has told the store.
+    grid.code_mut().set_scroll(40);
+    cx.update(|cx| rig.store.update(cx, |s, cx| s.flush(&grid, cx)));
+    let Some(LayoutCommand::Put { document, .. }) = next(&mut rig.sent) else { panic!("the scroll was not sent") };
+    assert!(String::from_utf8_lossy(&document).contains("40"));
 }
 
 #[gpui::test]

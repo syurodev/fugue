@@ -3,6 +3,7 @@
 use super::super::work::Lane;
 use super::*;
 use crate::services::vendor::{SessionWorkspaces, Unread};
+use fugue_workspace::Kind;
 
 impl Fixture {
     /// The revision, the hash last seen and the accepted one, as stored.

@@ -232,6 +232,8 @@ message ReadLocalFileRequest {
   string link = 7;
 }
 message ReadLocalFileResponse {
+  // kind is "text", "binary", "too_large", "directory", "unchanged", "link", or "no_permission" for a file
+  // the permissions of the user do not let the host read.
   string kind = 1;
   string content = 2;
   int64 total_lines = 3;
@@ -250,6 +252,9 @@ message ReadLocalFileResponse {
   string open_action = 10;
   // link is set when the request asked about one.
   LocalFileLink link = 11;
+  // root_name is the workspace root that holds resolved_path, for SetOpenFiles with root_relative_path;
+  // empty outside every root.
+  string root_name = 12;
 }
 // LocalFileLink is the host's verdict on one link of a Markdown file.
 message LocalFileLink {
