@@ -18,7 +18,7 @@ use fugue_vault::Snapshot;
 use crate::memory::Slot;
 use crate::model::{Auth, Connection, SaveInput, SaveMode, ScopeKind, MAX_CONNECTIONS, MAX_SECRET_BYTES};
 use crate::records::{self, commit_under, Body};
-use crate::service::{Database, SshConfigs};
+use crate::service::{locked, Database, SshConfigs};
 use crate::time::{from_millis, millis};
 use crate::validate::{invalid, normalize};
 
@@ -119,6 +119,7 @@ fn check_ssh(ssh: Option<&dyn SshConfigs>, conn: &Sqlite, c: &Connection) -> Res
     let scope = match ssh.scope(conn, id, &c.scope.workspace_id) {
         Ok(scope) => scope,
         Err(e) if e.code() == Code::SSHNotFound => return Err(invalid("the ssh configuration does not exist in this scope")),
+        Err(e) if e.code() == Code::FailedPrecondition => return Err(locked()),
         Err(e) => return Err(Error::new(e.code(), "check ssh configuration failed")),
     };
     if c.scope.kind == ScopeKind::Global && scope.kind != ScopeKind::Global {
@@ -181,10 +182,6 @@ impl Database {
             plan(Slot::Password, c.save_mode, password, clear[0], no_auth, previous_password)?,
             plan(Slot::KeyPassword, c.save_mode, key_password, clear[1], no_auth || c.settings.ssl_key_path.is_empty(), previous_key)?,
         ];
-        if !is_new {
-            // What was handed over for one attempt was handed over for the record as it was.
-            self.memory.drop_provided(&c.id);
-        }
         if previous.moved {
             self.detach(&c, previous.references, &epoch).await?;
         }
@@ -211,6 +208,12 @@ impl Database {
             .await;
         match written {
             Ok((c, body)) => {
+                if previous.moved {
+                    self.memory.forget_connection(&c.id);
+                } else if !is_new {
+                    // What was handed over for one attempt was handed over for the record as it was.
+                    self.memory.drop_provided(&c.id);
+                }
                 self.apply(&c.id, plans, &epoch).await;
                 Ok(Self::with_secrets(&self.memory, c, &body))
             }
@@ -225,7 +228,6 @@ impl Database {
     /// new one is stored: the record first, so that a failure leaves no password rather than one
     /// beside the wrong endpoint.
     async fn detach(&self, c: &Connection, references: [String; 2], epoch: &Snapshot) -> Result<(), Error> {
-        self.memory.forget_connection(&c.id);
         if references.iter().all(String::is_empty) {
             return Ok(());
         }
@@ -241,6 +243,7 @@ impl Database {
             Ok(())
         })
         .await?;
+        self.memory.forget_connection(&c.id);
         for reference in &references {
             self.delete_secret(reference).await;
         }

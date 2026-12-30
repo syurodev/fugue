@@ -28,6 +28,7 @@ mod parity;
 mod review;
 mod secrets;
 mod service;
+mod ssh;
 
 /// The minimum-cost keyring of the Go host's tests, so that an unlock does not take long.
 const KEYRING: &str = include_str!("../../../../../internal/vault/testdata/keyring-cheap.json");

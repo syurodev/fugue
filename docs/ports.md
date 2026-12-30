@@ -2050,8 +2050,8 @@ Stricter than the Go host, or different:
   taken before that, after the lengths of the request's secrets are checked: a save that is refused later has
   used it up.
 - After a real failure past the drop of the old secrets (disk, vault lock) the record has already moved,
-  without a password. Where it had no stored secret, it still names the old endpoint, and what was held in
-  memory for it is gone.
+  without a password. Where it had no stored secret, a failure before the write commits leaves the old
+  endpoint and what was held in memory for it intact.
 - A closed service takes no write and no new secret.
 - A damaged record is listed with `prod_like` true. The contract has no field that marks it as damaged.
 - The expiry timer counts monotonic time, which stands still while the machine sleeps, so a secret nobody
