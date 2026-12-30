@@ -26,6 +26,7 @@ const (
 	gpuiApp        = "fugue-app"
 	gpuiHostlink   = "fugue-hostlink"
 	gpuiNative     = "fugue-native"
+	gpuiDocview    = "fugue-docview"
 	gpuiModules    = "fugue-modules/*"
 	gpuiModulesDir = "fugue-modules/"
 	gpuiFileLimit  = 400
@@ -43,7 +44,8 @@ func gpuiCrateTable() map[string][]string {
 		gpuiHostlink: {},
 		gpuiStore:    {gpuiHostlink},
 		gpuiNative:   {gpuiHostlink},
-		gpuiModules:  {gpuiStore, gpuiKit},
+		gpuiDocview:  {gpuiStore, gpuiKit},
+		gpuiModules:  {gpuiStore, gpuiKit, gpuiDocview},
 		gpuiApp:      {gpuiModules, gpuiStore, gpuiNative, gpuiKit},
 	}
 }
@@ -374,6 +376,12 @@ func gpuiCodeOnly(line string) string {
 	return line
 }
 
+// gpuiInModules says whether f belongs to a crate that draws for a module: a module, or the Markdown view the
+// modules share. A rule for the views of the modules holds for both.
+func gpuiInModules(f string) bool {
+	return strings.HasPrefix(f, gpuiCratesDir+gpuiModulesDir) || strings.HasPrefix(f, gpuiCratesDir+gpuiDocview+"/")
+}
+
 // gpuiControlViolations is rule 9: the modules draw controls through the ui-kit helpers (FUG-401), so
 // every control has the same height, radius and padding, and take radii from tokens. The Kit and fugue-app
 // are exempt.
@@ -384,7 +392,7 @@ func gpuiControlViolations(r repo) ([]string, error) {
 	}
 	var out []string
 	for _, f := range files {
-		if !strings.HasPrefix(f, gpuiCratesDir+"fugue-modules/") {
+		if !gpuiInModules(f) {
 			continue
 		}
 		src, err := r.read(f)
@@ -402,6 +410,8 @@ func gpuiControlViolations(r repo) ([]string, error) {
 const (
 	gpuiAppFixture  = "crates/fugue-app/src/main.rs:"
 	gpuiViewFixture = "crates/fugue-modules/session/src/view.rs:"
+	// The Markdown view the modules share is held to the same rules.
+	gpuiDocviewFixture = "crates/fugue-docview/src/view.rs:"
 )
 
 // gpuiVisibility is what may stand before `use`: nothing, pub, or pub(crate), pub(super), pub(in path).
@@ -628,7 +638,7 @@ func gpuiSourceRules() []gpuiRule {
 			main + "5:", main + "6:", main + "7:", main + "8:", main + "9:", main + "10:",
 			main + "11:", main + "12:", main + "13:", main + "14:", main + "15:", main + "16:", main + "17:", main + "18:",
 		}},
-		{"controls through the kit helpers", gpuiControlViolations, "gpui-controls-bad", gpuiControlWant(mod)},
+		{"controls through the kit helpers", gpuiControlViolations, "gpui-controls-bad", append(gpuiControlWant(mod), gpuiDocviewFixture+"1: a control built or sized by hand")},
 		{"animations only in the kit", gpuiMotionViolations, "gpui-motion-bad", gpuiMotionWant(mod)},
 		{"every file is a declared module", gpuiModuleViolations, "gpui-modules-bad", gpuiModuleWant()},
 		{"todos name an issue", gpuiTodoViolations, "gpui-todo-bad", []string{

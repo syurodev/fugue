@@ -20,12 +20,12 @@ use ui_kit::{
     ease_in_out, panel_row, panel_shadow, px, scrollbar_for, Morph, Opening, Tokens, PANEL_PAD, RADIUS_PANEL, TEXT_BODY, TEXT_CAPTION,
 };
 
-use crate::links::open_public;
 use crate::pull_face;
 use crate::pull_intent::{Intent, Step};
 use crate::pull_shown::{middle_cut, says_something, Shown};
 use crate::team_card::TeamCard;
 use crate::tree_row::place_line;
+use fugue_docview::open_public;
 
 /// The pointer rests this long on a row before its card opens: long enough that moving down the list opens nothing.
 const OPEN_DELAY: Duration = Duration::from_millis(400);

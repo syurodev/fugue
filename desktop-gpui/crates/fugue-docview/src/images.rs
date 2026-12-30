@@ -18,7 +18,6 @@ use gpui_component::h_flex;
 use gpui_component::tooltip::Tooltip;
 use gpui_kit_assets::IconName as Lucide;
 
-use crate::trow::RowList;
 use fugue_store::{ImageState, TranscriptImageAnnotation, TranscriptRowSpec};
 use ui_kit::px;
 use ui_kit::{lucide, pressable, Tokens, COLUMN, CONTROL_H, ICON_SM, LINE_CAPTION, RADIUS_MD, TEXT_CAPTION, TEXT_SM};
@@ -101,11 +100,16 @@ pub fn find_annotation<'a>(spec: &'a TranscriptRowSpec, src: &str) -> Option<&'a
     spec.annotations.as_ref()?.images.iter().find(|img| img.src == src)
 }
 
+pub type LoadLocalFn = Arc<dyn Fn(Vec<String>, &mut App)>;
+pub type LoadRemoteFn = Arc<dyn Fn(&str, &mut App)>;
+
 /// What `md_blocks` passes to render a single image node with live store state.
 #[derive(Clone)]
 pub struct ImageContext {
-    pub item_id: SharedString,
-    pub list: RowList,
+    /// Asks for the local images of these paths.
+    pub load_local: LoadLocalFn,
+    /// Asks for the remote image of this source; only a click does.
+    pub load_remote: LoadRemoteFn,
     pub local: Vec<(String, ImageState)>,
     pub remote: Vec<(String, ImageState)>,
 }
@@ -190,8 +194,8 @@ fn click_to_load(id: ElementId, note: &TranscriptImageAnnotation, ctx: &ImageCon
     let t = Tokens::of(cx);
     let label = SharedString::from(note.load_label.clone());
     let tip = SharedString::from(note.load_tooltip.clone());
-    let (list, item_id, src) = (ctx.list.clone(), ctx.item_id.to_string(), note.src.clone());
-    let on_press = move |cx: &mut App| list.request_remote_image(&item_id, &src, cx);
+    let (load, src) = (ctx.load_remote.clone(), note.src.clone());
+    let on_press = move |cx: &mut App| load(&src, cx);
     let inner = div()
         .id(id)
         .min_h(px(CONTROL_H))

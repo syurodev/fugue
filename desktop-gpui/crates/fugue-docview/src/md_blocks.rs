@@ -20,9 +20,9 @@ use crate::alerts::{self, Block};
 use crate::code_copy::{self, CodeCopy};
 use crate::diagram_view;
 use crate::fences::{closed, content, split, Part};
+use crate::images::{self, ImageContext, ImageOrProse};
 use crate::links;
 use crate::md_alert;
-use crate::trow_images::{self, ImageContext, ImageOrProse};
 use fugue_store::TranscriptRowSpec;
 use ui_kit::h_scroll;
 use ui_kit::px;
@@ -71,7 +71,7 @@ fn views(source: &str) -> Vec<View> {
             Part::Code(text) => out.push(code(text)),
             Part::Prose(text) => out.extend(alerts::split(text).into_iter().flat_map(|block| {
                 match block {
-                    Block::Prose(text) => trow_images::split_images(&text)
+                    Block::Prose(text) => images::split_images(&text)
                         .into_iter()
                         .map(|piece| match piece {
                             ImageOrProse::Prose(p) => View::Prose(owned(p)),
@@ -123,10 +123,10 @@ impl MdBlocks {
 impl RenderOnce for MdBlocks {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         if let (Some(spec), Some(img_ctx)) = (self.spec.as_deref(), self.images.as_ref()) {
-            let paths = trow_images::idle_local_paths(spec, &img_ctx.local);
+            let paths = images::idle_local_paths(spec, &img_ctx.local);
             if !paths.is_empty() {
-                let (list, item_id) = (img_ctx.list.clone(), img_ctx.item_id.to_string());
-                window.defer(cx, move |_, cx| list.request_local_images(&item_id, paths, cx));
+                let load = img_ctx.load_local.clone();
+                window.defer(cx, move |_, cx| load(paths, cx));
             }
         }
         let state = window.use_keyed_state((self.id.clone(), "split"), cx, |_, _| Split::default());
@@ -169,7 +169,7 @@ impl RenderOnce for MdBlocks {
                 }
                 View::Image { alt, src } => {
                     let img_id = ElementId::from(SharedString::from(format!("{id}:img:{ix}")));
-                    trow_images::render_image(img_id, alt, src, self.spec.as_deref(), self.images.as_ref(), cx)
+                    images::render_image(img_id, alt, src, self.spec.as_deref(), self.images.as_ref(), cx)
                 }
             };
             // Part 0 sits at the path a whole-text view has; the others are told apart by their position.
