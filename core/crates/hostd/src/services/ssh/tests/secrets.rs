@@ -31,7 +31,10 @@ async fn a_saved_secret_is_sealed_and_never_shown() {
     assert!(renamed.has_secret);
     assert_eq!(fx.records().await.len(), 1);
 
-    let cleared = fx.ssh.save(edit(&renamed), Secret::new(Vec::new()), true).await.unwrap();
+    let cleared = match fx.ssh.save(edit(&renamed), Secret::new(Vec::new()), true, false, String::new()).await.unwrap() {
+        super::super::save::Saved::Done(config) => *config,
+        super::super::save::Saved::Confirm { .. } => panic!("unexpected confirmation required"),
+    };
     assert!(!cleared.has_secret);
     assert!(fx.records().await.is_empty());
 }
@@ -66,7 +69,7 @@ async fn a_secret_is_refused_where_none_belongs() {
     let fx = Fixture::new().await;
     let agent = Draft { auth: Some(Auth::Agent), ..draft("agent") };
     refused(fx.save_with(agent, SECRET).await, Code::SSHInvalidConfig, "ssh-agent authentication takes no secret");
-    let both = fx.ssh.save(draft("both"), Secret::new(SECRET.into()), true).await;
+    let both = fx.ssh.save(draft("both"), Secret::new(SECRET.into()), true, false, String::new()).await;
     refused(both, Code::SSHInvalidConfig, "secret and clear_secret cannot be combined");
     let long = "x".repeat(4097);
     refused(fx.save_with(draft("long"), &long).await, Code::SSHInvalidConfig, "secret must be at most 4096 bytes");

@@ -24,7 +24,9 @@ mod dialogs;
 mod draw_end;
 mod fonts;
 mod glide;
+mod grammars;
 mod h_scroll;
+mod languages;
 mod lightbox;
 mod list_model;
 mod live_menu;
@@ -86,6 +88,7 @@ pub use glide::{glide, Glide};
 /// The Kit's slider state, which the owner of a `step_slider` keeps.
 pub use gpui_base::slider::{SliderEvent, SliderState};
 pub use h_scroll::{h_scroll, HScroll};
+pub use languages::{grammar_of_file, grammar_of_tag};
 pub use lightbox::{open_lightbox, Lightbox};
 pub use list_model::{ListEvent, ListKey, ListModel, ListRow, Rows, Splice};
 pub use measure::{small_text_width, watch_width};

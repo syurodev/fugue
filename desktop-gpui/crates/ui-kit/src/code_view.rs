@@ -11,22 +11,11 @@ use gpui_component::ActiveTheme as _;
 
 use crate::code_bounds::parsable;
 use crate::code_jump::{Glide, Mark};
+use crate::grammars::{parser_name, register_grammars};
+use crate::languages::grammar_of_tag;
 
 /// The editor's row, in times its font size (the Kit's own, not exported).
 const LINE_HEIGHT: f32 = 1.5;
-
-/// The languages the build highlights; another is drawn plain.
-fn highlighted(language: &str) -> &'static str {
-    match language {
-        "bash" | "sh" | "shell" => "bash",
-        "go" => "go",
-        "python" => "python",
-        "rust" => "rust",
-        "typescript" | "javascript" | "tsx" | "jsx" => "typescript",
-        "json" => "json",
-        _ => "text",
-    }
-}
 
 /// The row height before the editor has been laid out, rounded to whole pixels as GPUI rounds a line height.
 fn guessed_row(cx: &App) -> Pixels {
@@ -56,7 +45,8 @@ pub struct CodeText {
 impl CodeText {
     /// `text` is drawn in the colours of `language`; `first_line` is the line in view, 0-based.
     pub fn new<V: 'static>(language: &str, text: &str, first_line: u32, window: &mut Window, cx: &mut Context<V>) -> Self {
-        let grammar = highlighted(language);
+        register_grammars();
+        let grammar = grammar_of_tag(language).unwrap_or("text");
         // Plain until a text has been asked about (`set`).
         let state = cx.new(|cx| EditorState::new(window, cx).language("text").soft_wrap(false).searchable(true));
         let this = Self { state, grammar, placing: Rc::default(), band: None, strength: Rc::new(Cell::new(1.0)), newest: Rc::default() };
@@ -70,10 +60,11 @@ impl CodeText {
         let x = self.state.read(cx).scroll_offset().x;
         // The editor is a way to the grammars too (`parsable`): one is taken off before a text it may not have comes, and
         // put on only after the text it may.
-        let grammar = if parsable(self.grammar, &text) { self.grammar } else { "text" };
+        let grammar = if parsable(self.grammar, &text) { parser_name(self.grammar, text.len()) } else { "text" };
         let change = self.state.read(cx).language_name() != grammar;
-        if change && grammar == "text" {
-            self.state.update(cx, |state, cx| state.set_highlighter(grammar, cx));
+        // Whatever comes next, the one held is taken off first: it may not have the new text.
+        if change {
+            self.state.update(cx, |state, cx| state.set_highlighter("text", cx));
         }
         self.state.update(cx, |state, cx| state.set_value(text, window, cx));
         if change && grammar != "text" {
@@ -184,14 +175,16 @@ mod grammar {
         cx.update(|window, cx| {
             host.update(cx, |_, cx| {
                 let grammar = |text: &CodeText, cx: &App| text.state.read(cx).language_name();
-                assert_eq!(grammar(&CodeText::new("sh", "cat <<EOF\n", 0, window, cx), cx), "text");
+                let dollars = "$".repeat(200);
+                assert_eq!(grammar(&CodeText::new("sql", &dollars, 0, window, cx), cx), "text");
                 assert_eq!(grammar(&CodeText::new("rust", &large, 0, window, cx), cx), "text");
-                let shell = CodeText::new("bash", "echo a\n", 0, window, cx);
-                assert_eq!(grammar(&shell, cx), "bash");
-                shell.set("cat <<EOF\n", 0, window, cx);
-                assert_eq!(grammar(&shell, cx), "text");
-                shell.set("echo b\n", 0, window, cx);
-                assert_eq!(grammar(&shell, cx), "bash");
+                assert_eq!(grammar(&CodeText::new("jsx", "let a;\n", 0, window, cx), cx), "javascript");
+                let query = CodeText::new("sql", "select 1;\n", 0, window, cx);
+                assert_eq!(grammar(&query, cx), "sql");
+                query.set(&dollars, 0, window, cx);
+                assert_eq!(grammar(&query, cx), "text");
+                query.set("select 2;\n", 0, window, cx);
+                assert_eq!(grammar(&query, cx), "sql");
             });
         });
     }

@@ -136,6 +136,7 @@ struct Places<'a> {
 /// as the Go host does.
 fn open_workspaces(
     places: Places<'_>,
+    user_home: std::path::PathBuf,
     store: &Arc<Store>,
     hub: &Arc<EventHub>,
     state: &Arc<HostState>,
@@ -143,9 +144,6 @@ fn open_workspaces(
     approvals: &Arc<interaction::Approvals>,
 ) -> Result<Arc<WorkspaceHost>, String> {
     let Places { cfg, data_dir, socket_path } = places;
-    let user_home = parse_abs_path("HOME", std::env::var_os("HOME"))
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "cannot determine the home directory; set HOME".to_string())?;
     let runtime_dir = cfg.runtime_dir_or_temp()?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
@@ -202,8 +200,12 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
     let (transcripts, redactor) = open_transcripts(&store, &vault, &hub, &logger).await?;
     let secrets = secrets::open(&store, &vault, &hub, &logger, transcripts.mask()).map_err(|e| format!("open the secrets: {e}"))?;
     let approvals = open_approvals(&store, &vault, &hub, &logger, &secrets, redactor)?;
-    let database = database::open(&store, &vault, &logger, transcripts.mask());
     let env: Vec<_> = std::env::vars_os().collect();
+    let user_home = parse_abs_path("HOME", std::env::var_os("HOME"))
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "cannot determine the home directory; set HOME".to_string())?;
+    let ssh = ssh::open(ssh::Ports::host(&store, &vault, &hub, &logger, transcripts.mask(), &env)).map_err(|e| format!("open ssh: {e}"))?;
+    let database = database::open(&store, &vault, &logger, transcripts.mask(), Arc::clone(&ssh), user_home.clone());
     let ports = accounts::Ports {
         state: Arc::clone(&state),
         hub: Arc::clone(&hub),
@@ -213,9 +215,10 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
     };
     let accounts = accounts::open(ports).map_err(|e| format!("open the vendor accounts: {e}"))?;
     let snapshots = snapshots::for_host(&cfg, &data_dir, &socket_path, &logger, &state).await?;
-    let workspaces =
-        open_workspaces(Places { cfg: &cfg, data_dir: &data_dir, socket_path: &socket_path }, &store, &hub, &state, &logger, &approvals)?;
+    let places = Places { cfg: &cfg, data_dir: &data_dir, socket_path: &socket_path };
+    let workspaces = open_workspaces(places, user_home, &store, &hub, &state, &logger, &approvals)?;
     snapshots.serve_baselines(&workspaces);
+    snapshots.serve_marks(&workspaces, Arc::clone(&transcripts), vault.clone());
     let app_state = AppState::open(Arc::clone(&store), Arc::clone(&hub), Arc::new(SystemClock))
         .map_err(|e| format!("register the app state topic: {e}"))?;
     let vendors = vendor::open(vendor::Host {
@@ -237,7 +240,6 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
     .await?;
     let memory =
         memory::open(&store, Arc::clone(&workspaces), &hub, &logger).await.map_err(|e| format!("open the workspace memory: {e}"))?;
-    let ssh = ssh::open(ssh::Ports::host(&store, &vault, &hub, &logger, transcripts.mask(), &env)).map_err(|e| format!("open ssh: {e}"))?;
     let hf = HostFile {
         pid: std::process::id(),
         started_at: state.started_at_rfc3339.clone(),

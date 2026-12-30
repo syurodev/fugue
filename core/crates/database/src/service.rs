@@ -1,7 +1,6 @@
 //! The service: what it is built from, the reads and the secrets held in memory.
 
-use std::future::Future;
-use std::pin::Pin;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use fugue_platform::clock::Clock;
@@ -17,31 +16,14 @@ use tokio_util::task::TaskTracker;
 use zeroize::Zeroizing;
 
 use crate::memory::{Memory, Pending, Slot};
-use crate::model::{Auth, Connection, Draft, Listed, Listing, SaveMode, Scope, Secrets, Settings, SslChoice, MAX_SECRET_BYTES};
+use crate::model::{Auth, Connection, Draft, Listed, Listing, SaveMode, Secrets, Settings, SslChoice, MAX_SECRET_BYTES};
+pub use crate::ports::{Host, SshConfigs};
 use crate::purge::Purger;
 use crate::records::{self, Body, Row, COLUMNS};
+use crate::running::RunningTests;
 use crate::save::same_endpoint;
 use crate::url;
 use crate::validate::invalid;
-
-/// A future the host's ports answer with.
-pub type Answer<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
-
-/// The SSH configurations of the host, as far as a connection needs them.
-pub trait SshConfigs: Send + Sync {
-    /// The scope of a configuration, or `ssh.not_found` when `workspace_id` does not see it.
-    fn scope<'a>(&'a self, config_id: &'a str, workspace_id: &'a str) -> Answer<'a, Result<Scope, Error>>;
-}
-
-/// What the host does for the service.
-pub trait Host: Send + Sync {
-    /// The stored secrets changed: whatever masks them reads them again.
-    fn secrets_changed(&self) -> Answer<'_, ()>;
-    /// Secrets that are about to be held in memory only: whatever masks text learns them.
-    fn secrets_held(&self, values: Vec<Secret<Vec<u8>>>) -> Answer<'_, ()>;
-    /// A failure that does not fail the call. It is given no value of a connection.
-    fn warn(&self, what: &'static str, code: Code);
-}
 
 /// What [`Database::new`] is built from.
 pub struct Parts {
@@ -54,6 +36,8 @@ pub struct Parts {
     /// `None` while the host serves no SSH configuration: a connection that names one is refused.
     pub ssh: Option<Arc<dyn SshConfigs>>,
     pub host: Arc<dyn Host>,
+    /// The user's home directory, for expanding `~/` in TLS certificate and key paths.
+    pub home: PathBuf,
 }
 
 /// The fields a parsed URL gave, without its password, and the handle of that password.
@@ -82,6 +66,7 @@ pub struct Database {
     /// One change at a time.
     pub(crate) writes: tokio::sync::Mutex<()>,
     pub(crate) tasks: TaskTracker,
+    pub(crate) running_tests: Arc<RunningTests>,
     purger: Purger,
     guard: LockGuardId,
     /// Runs once, between the admission of a write and its start.
@@ -93,10 +78,12 @@ impl Database {
     /// Registers the vault lock guard, which drops the secrets held in memory.
     pub fn new(parts: Parts) -> Arc<Self> {
         let memory = Arc::new(Memory::default());
-        let guarded = Arc::clone(&memory);
+        let running_tests = Arc::new(RunningTests::default());
+        let (guarded, cancelling) = (Arc::clone(&memory), Arc::clone(&running_tests));
         let guard = parts.vault.register_lock_guard(move |snapshot| {
             if snapshot.state != State::Unlocked {
                 guarded.clear();
+                cancelling.cancel_all();
             }
         });
         let (writes, tasks, purger) = (tokio::sync::Mutex::default(), TaskTracker::new(), Purger::default());
@@ -105,6 +92,7 @@ impl Database {
             memory,
             writes,
             tasks,
+            running_tests,
             purger,
             guard,
             #[cfg(test)]
@@ -115,6 +103,7 @@ impl Database {
     /// Waits for the writes under way and drops the secrets held in memory. No write and no new
     /// secret is taken after.
     pub async fn close(&self) {
+        self.running_tests.cancel_all();
         self.tasks.close();
         self.tasks.wait().await;
         self.memory.close();

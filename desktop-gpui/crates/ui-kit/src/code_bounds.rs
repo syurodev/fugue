@@ -3,14 +3,16 @@
 
 /// A text over this stays plain: a block is parsed on the UI thread.
 const MAX_BYTES: usize = 96 * 1024;
+/// The same for Markdown, which hands its inline text to another grammar, whose tree cannot be looked at.
+const MAX_HOST_BYTES: usize = 16 * 1024;
+/// The most `$` of a SQL text. tree-sitter-sequel 0.3.13 leaks a kilobyte where a `$$` or `$tag$` stands inside a text
+/// of the same tag, and a streamed text is parsed again and again. Room for a migration of some thirty functions.
+const MAX_SQL_DOLLARS: usize = 128;
 
 /// True if `text` may be handed to `grammar`, the Kit's name of one.
-///
-/// A shell text with `<<` is never parsed. The shell scanner of tree-sitter-bash 0.23.3 saves its open here-documents
-/// in 1024 bytes and checks four bytes short. Its list grows when the parser reads one `<<` again, and nothing but the
-/// end of a here-document shortens it, so no count of the `<<` in a text bounds it. Without `<<` the list stays empty.
 pub fn parsable(grammar: &str, text: &str) -> bool {
-    text.len() <= MAX_BYTES && (grammar != "bash" || !text.contains("<<"))
+    let limit = if grammar == "markdown" { MAX_HOST_BYTES } else { MAX_BYTES };
+    text.len() <= limit && (grammar != "sql" || text.bytes().filter(|&byte| byte == b'$').count() <= MAX_SQL_DOLLARS)
 }
 
 #[cfg(test)]
@@ -21,14 +23,14 @@ mod tests {
     fn a_text_over_its_limit_is_not_parsed() {
         assert!(parsable("rust", &"a".repeat(MAX_BYTES)));
         assert!(!parsable("rust", &"a".repeat(MAX_BYTES + 1)));
+        assert!(!parsable("markdown", &"a".repeat(MAX_HOST_BYTES + 1)));
     }
 
     #[test]
-    fn a_shell_text_that_could_open_a_here_document_is_not_parsed() {
-        assert!(parsable("bash", "cat < a > b; echo $((1 < 2))"));
-        for text in ["cat <<EOF", "cat <<-'END'", "x=$(cat <<\"E\")", "`cat <<\\E`", "cat <<\n E", "cat <<< a", "echo $((1<<2))"] {
-            assert!(!parsable("bash", text), "{text}");
-        }
-        assert!(parsable("rust", "let a = 1 << 2;"));
+    fn a_sql_text_with_more_dollars_than_a_migration_has_is_not_parsed() {
+        let function = "create function f() returns int as $$ select 1 $$ language sql;\n";
+        assert!(parsable("sql", &function.repeat(32)));
+        assert!(!parsable("sql", &format!("{}$", function.repeat(32))));
+        assert!(parsable("bash", &"$".repeat(1000)));
     }
 }

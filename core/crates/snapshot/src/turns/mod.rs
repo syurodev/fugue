@@ -12,7 +12,7 @@ mod scan;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -86,8 +86,11 @@ struct Pin {
     roots: Vec<Started>,
     /// The directories whose start could not be recorded.
     missing: Vec<LeftOut>,
+    /// Their paths, for the baselines below them. Never logged.
+    lost: Vec<PathBuf>,
     /// Every repository that may hold a ref of this id, also one whose capture was cut off.
     holders: Vec<Arc<Repo>>,
+    started: u64,
 }
 
 impl Drop for Pin {
@@ -121,6 +124,8 @@ pub struct Turns {
     pending: Pending,
     overlaps: Overlaps,
     baselines: Arc<Baselines>,
+    /// How many turn starts were taken: the order of the baselines.
+    starts: AtomicU64,
     /// The directories worked on at once, over all calls.
     slots: Semaphore,
     /// Of those, the ones the priming of directories may have together: it never takes them all,
@@ -144,6 +149,7 @@ impl Turns {
             pending: Pending::default(),
             overlaps: Overlaps::default(),
             baselines: Arc::default(),
+            starts: AtomicU64::new(0),
         }
     }
 
@@ -169,7 +175,16 @@ impl Turns {
     }
 
     fn pin(&self, id: String, session: &str) -> Pin {
-        Pin { id, session: session.to_owned(), created: self.clock.now(), roots: Vec::new(), missing: Vec::new(), holders: Vec::new() }
+        Pin {
+            id,
+            session: session.to_owned(),
+            created: self.clock.now(),
+            roots: Vec::new(),
+            missing: Vec::new(),
+            lost: Vec::new(),
+            holders: Vec::new(),
+            started: 0,
+        }
     }
 
     /// What the commands of one call on `roots` are given.
@@ -214,8 +229,12 @@ impl Turns {
         let context = timeout_at(deadline, self.context(&paths)).await.map_err(|_| error::timed_out("the turn snapshot"))??;
         let (id, _pending) = self.new_id()?;
         let mut pin = self.pin(id.clone(), session);
+        pin.started = self.starts.fetch_add(1, Ordering::Relaxed);
         let failure = self.capture_all(&context, roots, &mut pin, How::Turn(deadline)).await;
         if pin.roots.is_empty() {
+            // The turn goes on and may write anywhere in them.
+            let lost: Vec<PathBuf> = roots.iter().map(|root| root.path.clone()).collect();
+            self.baselines.stale(session, pin.started, &[], &lost);
             return Err(failure.unwrap_or_else(|| error::unavailable("no directory was recorded")));
         }
         // What a rule came to cover since the last turn is pruned before this one goes on.
@@ -256,6 +275,12 @@ impl Turns {
     /// last changed it started, or why there is none.
     pub fn baseline(&self, session: &str, path: &Path) -> BaselineView {
         self.baselines.view(session, path)
+    }
+
+    /// The sessions that keep a baseline of the file at `path` (canonical, absolute), the
+    /// latest-started turn first.
+    pub fn baseline_holders(&self, path: &Path) -> Vec<String> {
+        self.baselines.holders(path)
     }
 
     #[cfg(test)]

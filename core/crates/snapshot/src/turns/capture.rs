@@ -2,7 +2,7 @@
 //! every place, each by its deadline. And the prune a snapshot leaves to do.
 
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fugue_platform::errcode::{Code, Error};
@@ -66,7 +66,8 @@ impl Turns {
     pub(super) async fn capture_all(&self, context: &Context, roots: &[Root], pin: &mut Pin, how: How) -> Option<Error> {
         let mut jobs = Vec::with_capacity(roots.len());
         let mut failure = None;
-        let note = |label: String, err: Error, pin: &mut Pin, failure: &mut Option<Error>| {
+        let note = |label: String, path: PathBuf, err: Error, pin: &mut Pin, failure: &mut Option<Error>| {
+            pin.lost.push(path);
             pin.missing.push(LeftOut { label, reason: err.to_string() });
             failure.get_or_insert(err);
         };
@@ -79,7 +80,7 @@ impl Turns {
                     pin.holders.push(Arc::clone(&repo));
                     jobs.push((root.label.clone(), repo));
                 }
-                Err(err) => note(root.label.clone(), err, pin, &mut failure),
+                Err(err) => note(root.label.clone(), root.path.clone(), err, pin, &mut failure),
             }
         }
         let id = pin.id.as_str();
@@ -103,7 +104,7 @@ impl Turns {
         for (label, repo, below, taken, captured) in join_all(captures).await {
             match captured {
                 Ok(start) => pin.roots.push(Started { label, repo, start, taken, below }),
-                Err(err) => note(label, err, pin, &mut failure),
+                Err(err) => note(label, repo.work_tree.clone(), err, pin, &mut failure),
             }
         }
         failure

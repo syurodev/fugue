@@ -1,16 +1,16 @@
 use std::cell::RefCell;
 
-use fugue_docview::{answer, Answer, Answered, Piece};
+use fugue_docview::{answer, Answer, Answered, Read};
 
 use super::*;
 use crate::reading::LIMIT;
 
-type Asked = Vec<Answer<Option<Vec<Piece>>>>;
+type Asked = Vec<Answer<Read>>;
 
 thread_local!(static ASKED: RefCell<Asked> = RefCell::default());
 
 /// A reader that answers when the test does.
-fn held(_: std::sync::Arc<str>) -> Answered<Option<Vec<Piece>>> {
+fn held(_: std::sync::Arc<str>) -> Answered<Read> {
     let (sender, answered) = answer();
     ASKED.with_borrow_mut(|asked| asked.push(sender));
     answered
@@ -35,6 +35,9 @@ fn one_document_is_read_at_a_time_and_one_too_slow_is_shown_as_source(cx: &mut T
     bench.open("w1", "a.md", None);
     bench.read("# A\n");
     bench.slot.read_with(bench.cx, |slot, _| assert!(slot.unreadable().is_some() && slot.editor.is_some()));
+    // It was told to stop, and the reason says time, not nesting.
+    assert!(ASKED.with_borrow(|asked| asked[0].given_up()));
+    bench.slot.read_with(bench.cx, |slot, _| assert!(slot.unreadable().is_some_and(|why| why.starts_with("Takes too long"))));
     // It ends at last: the one that waits has its turn.
     drop(ASKED.with_borrow_mut(|asked| asked.remove(0)));
     bench.open("w1", "b.md", None);
@@ -111,4 +114,19 @@ fn a_reread_keeps_the_place_by_piece_until_the_text_above_it_changes(cx: &mut Te
     let added: String = (0..8).map(|n| format!("## New {n}\n\na\n\nb\n\nc\n\n")).collect();
     bench.read(&format!("{added}{}", text.replace("Words", "Other words")));
     assert!(bench.line().abs_diff(line) <= 2, "{} {line}", bench.line());
+}
+
+#[gpui::test]
+fn a_page_behind_that_is_refused_leaves_the_jump_of_the_one_in_view(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.slot.update(bench.cx, |slot, _| slot.read_pieces = held);
+    bench.open("w1", "a.md", Some(3));
+    bench.read("# A\n\ntext\n");
+    bench.open("w1", "b.rs", Some(700));
+    bench.cx.executor().advance_clock(LIMIT);
+    bench.frames();
+    bench.slot.read_with(bench.cx, |slot, _| {
+        assert_eq!(slot.pending, slot.active_key());
+        assert!(slot.pending.as_ref().is_some_and(|key| key.2 == "b.rs"));
+    });
 }

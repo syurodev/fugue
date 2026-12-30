@@ -12,13 +12,19 @@
 mod history;
 mod memory;
 mod model;
+mod pg;
+mod ports;
 mod purge;
 mod records;
 mod remove;
+mod running;
 mod save;
+mod scrub;
 mod service;
 mod sweep;
+mod testconn;
 mod time;
+mod tls;
 mod url;
 mod validate;
 
@@ -27,7 +33,9 @@ pub use model::{
     prod_like, Auth, Connection, Draft, Engine, Listed, Listing, SaveInput, SaveMode, Scope, ScopeKind, Secrets, Settings, SslChoice,
     SslMode, Summary, MAX_CONNECTIONS, MAX_SECRET_BYTES, MAX_URL_BYTES,
 };
-pub use service::{Answer, ConfigUser, Database, Host, ParsedUrl, Parts, SshConfigs};
+pub use ports::{Answer, Host, SshConfigs, TunnelForward};
+pub use service::{ConfigUser, Database, ParsedUrl, Parts};
+pub use testconn::{StepEvent, TestInput, TestResult, TestStep, TestStepStatus, CONNECT_TIMEOUT};
 pub use validate::validate_name;
 
 #[cfg(test)]

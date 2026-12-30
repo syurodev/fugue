@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use fugue_docview::{piece_of, Answered, CodeCopy, Follow, Piece};
+use fugue_docview::{piece_of, Answered, CodeCopy, Follow, Piece, Read, Refusal};
 use futures_util::future::{select, Either};
 use gpui::prelude::*;
 use gpui::{div, Context, FocusHandle, KeyDownEvent, SharedString};
@@ -30,7 +30,7 @@ const NEAR: u32 = 8;
 pub(crate) const LIMIT: Duration = Duration::from_secs(3);
 
 /// What reads a document: `fugue_docview::read_pieces`.
-pub(crate) type ReadPieces = fn(Arc<str>) -> Answered<Option<Vec<Piece>>>;
+pub(crate) type ReadPieces = fn(Arc<str>) -> Answered<Read>;
 
 /// The reading view of one file: kept while its tab is, so that it is found as it was left.
 pub(crate) struct Reading {
@@ -39,8 +39,8 @@ pub(crate) struct Reading {
     content: Arc<str>,
     /// The pieces are not yet of `content`.
     stale: bool,
-    /// `content` is to be shown as its source.
-    refused: bool,
+    /// Why `content` is to be shown as its source.
+    refused: Option<Refusal>,
     /// A line to go to once the pieces are there, 0-based, and the number of the jump that named it.
     wanted: Option<(u32, Option<u64>)>,
     /// The piece a jump went to, and the number of the jump: it is tinted for a moment.
@@ -55,7 +55,7 @@ impl Reading {
         let wanted = (line > 0).then_some((line, None));
         let column = ColumnState::new(MEASURE_BUDGET);
         let content = content.clone();
-        Self { column, pieces: Rc::default(), content, stale: true, refused: false, wanted, lit: None, told: line }
+        Self { column, pieces: Rc::default(), content, stale: true, refused: None, wanted, lit: None, told: line }
     }
 
     /// Takes the text of another read of the same file; the person stays at their line.
@@ -65,12 +65,20 @@ impl Reading {
             return;
         }
         self.content = content.clone();
-        (self.stale, self.refused) = (true, false);
+        (self.stale, self.refused) = (true, None);
     }
 
     /// A view that leaves the screen tints nothing when it is back; its column keeps the place.
     pub(crate) fn hold(&mut self) {
         self.lit = None;
+    }
+
+    /// Puts `line` (0-based) at the top, unless the page already stands there, piece and offset.
+    pub(crate) fn stand_at(&mut self, line: u32) {
+        if self.line() != Some(line) {
+            self.wanted = Some((line, None));
+            self.arrive();
+        }
     }
 
     /// Takes the view to `line`, 1-based.
@@ -111,16 +119,16 @@ impl Reading {
         self.arrive();
     }
 
-    /// The parser would not have this text. True when a jump named a line of it.
-    fn refuse(&mut self) -> bool {
+    /// This text is not read into pieces. True when a jump named a line of it.
+    fn refuse(&mut self, why: Refusal) -> bool {
         self.column.set_items(Vec::new());
-        (self.pieces, self.refused, self.stale) = (Rc::default(), true, false);
+        (self.pieces, self.refused, self.stale) = (Rc::default(), Some(why), false);
         self.wanted.take().is_some_and(|(_, jump)| jump.is_some())
     }
 
     /// Whether `content` is a text this page was refused for.
-    fn refused(&self, content: &Arc<str>) -> bool {
-        self.refused && (Arc::ptr_eq(&self.content, content) || self.content == *content)
+    fn refused(&self, content: &Arc<str>) -> Option<Refusal> {
+        self.refused.filter(|_| Arc::ptr_eq(&self.content, content) || self.content == *content)
     }
 
     /// The line at the top of the view, 0-based; `None` while the view has somewhere to go.
@@ -162,13 +170,12 @@ impl Reading {
         }
         let id = SharedString::from(format!("code-doc:{}:{}:{}", key.0, key.1, key.2));
         let (pieces, lit, name) = (self.pieces.clone(), self.lit, id.clone());
-        let draw = Rc::new(move |at: usize, _: &mut gpui::Window, cx: &mut gpui::App| {
+        let draw = Rc::new(move |at: usize, window: &mut gpui::Window, cx: &mut gpui::App| {
             let Some(piece) = pieces.get(at) else { return gpui::Empty.into_any_element() };
             let body = fugue_docview::markdown(SharedString::from(format!("{name}:{at}")), piece.text.clone(), None, copy(at));
-            let body = body.defining(piece.definitions.clone());
             let mark = lit.filter(|(held, _)| *held == at).map(|(_, jump)| {
                 let fill = Tokens::of(cx).tone_info.bg;
-                flash(SharedString::from(format!("{name}:lit:{jump}")), div().size_full().bg(fill), cx)
+                flash(SharedString::from(format!("{name}:lit:{jump}")), div().size_full().bg(fill), window, cx)
             });
             div()
                 .w_full()
@@ -178,7 +185,7 @@ impl Reading {
                 .relative()
                 .text_size(px(TEXT_BODY))
                 .children(mark.map(|mark| div().absolute().inset_0().child(mark)))
-                .child(body.following(follow.clone()))
+                .child(body.following(piece, follow.clone()))
                 .into_any_element()
         });
         let slot = cx.entity();
@@ -231,7 +238,11 @@ impl CodeSlot {
             return Some("Too large to read here: it is shown as source");
         }
         let page = self.readings.get(&self.active_key()?)?;
-        page.refused(content).then_some("Nested too deeply to read here: it is shown as source")
+        page.refused(content).map(|why| match why {
+            Refusal::Nested => "Nested too deeply to read here: it is shown as source",
+            Refusal::Expands => "Its repeated footnotes and references are too much to read here: it is shown as source",
+            Refusal::Slow => "Takes too long to read here: it is shown as source",
+        })
     }
 
     /// Has the next text read that waits for it, the one in view first. One thread at a time for the slot: one past the
@@ -240,18 +251,19 @@ impl CodeSlot {
         if self.parsing.is_some() {
             return;
         }
-        let waits = |page: &&Reading| page.stale && !page.refused;
+        let waits = |page: &&Reading| page.stale && page.refused.is_none();
         let in_view = self.active_key().and_then(|key| self.readings.get(&key)).filter(waits);
         let Some(content) = in_view.or_else(|| self.readings.values().find(waits)).map(|page| page.content.clone()) else { return };
         let answered = (self.read_pieces)(content.clone());
         self.parsing = Some(cx.spawn(async move |slot, cx| {
             let limit = cx.background_executor().timer(LIMIT);
             let cut = match select(answered, limit).await {
-                Either::Left((cut, _)) => cut.flatten(),
+                Either::Left((cut, _)) => cut.unwrap_or(Err(Refusal::Slow)),
                 Either::Right((_, late)) => {
-                    slot.update(cx, |slot, cx| slot.parsed(&content, None, cx)).ok();
+                    late.give_up();
+                    slot.update(cx, |slot, cx| slot.parsed(&content, Err(Refusal::Slow), cx)).ok();
                     drop(late.await);
-                    None
+                    Err(Refusal::Slow)
                 }
             };
             slot.update(cx, |slot, cx| {
@@ -264,14 +276,16 @@ impl CodeSlot {
     }
 
     /// Hands the pieces to the page that still holds `content` and waits for them.
-    fn parsed(&mut self, content: &Arc<str>, cut: Option<Vec<Piece>>, cx: &mut Context<Self>) {
+    fn parsed(&mut self, content: &Arc<str>, cut: Read, cx: &mut Context<Self>) {
         let holds = |page: &Reading| page.stale && Arc::ptr_eq(&page.content, content);
+        let in_view = self.active_key();
         let Some((key, page)) = self.readings.iter_mut().find(|(_, page)| holds(page)) else { return };
         match cut {
-            Some(cut) => page.set_pieces(cut),
-            // The source view goes to the line that was named.
-            None => {
-                if page.refuse() {
+            Ok(cut) => page.set_pieces(cut),
+            // The source view goes to the line that was named. A page behind does not take the place of the jump
+            // the one in view waits for: its tab holds its line.
+            Err(why) => {
+                if page.refuse(why) && in_view.as_ref() == Some(key) {
                     self.pending = Some(key.clone());
                 }
             }

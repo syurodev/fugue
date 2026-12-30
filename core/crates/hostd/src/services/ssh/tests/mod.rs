@@ -4,6 +4,7 @@
 mod binding;
 mod bounds;
 mod changes;
+mod confirm;
 mod connect;
 mod go_written;
 mod hostkeys;
@@ -134,11 +135,14 @@ impl Fixture {
     }
 
     async fn save(&self, draft: Draft) -> Result<Config, Error> {
-        self.ssh.save(draft, Secret::new(Vec::new()), false).await
+        self.save_with(draft, "").await
     }
 
     async fn save_with(&self, draft: Draft, secret: &str) -> Result<Config, Error> {
-        self.ssh.save(draft, Secret::new(secret.into()), false).await
+        match self.ssh.save(draft, Secret::new(secret.into()), false, false, String::new()).await? {
+            super::save::Saved::Done(config) => Ok(*config),
+            super::save::Saved::Confirm { .. } => panic!("unexpected confirmation required"),
+        }
     }
 
     /// Runs one statement on the database behind the service.

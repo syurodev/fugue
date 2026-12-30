@@ -205,14 +205,14 @@ fn an_answer_of_another_window_is_not_taken() {
     assert!(second.shown().unwrap().body == text("mine") && second.failure().is_none());
     let link =
         |owner| CodeUpdate::Followed { owner, seq: 12, at: at("", "a"), destination: "b.md".into(), result: Ok(LinkVerdict::Anchor) };
-    assert!(second.owns(&link(second.owner)) && !second.owns(&link(first.owner)));
+    assert!(second.owns(&link(second.asker)) && !second.owns(&link(first.asker)));
     let Some(CodeCommand::Follow { owner, destination, .. }) = second.follow("b.md") else { panic!("no follow") };
-    assert_eq!((owner, destination.as_str()), (second.owner, "b.md"));
+    assert_eq!((owner, destination.as_str()), (second.asker, "b.md"));
     // The click on "open" asks again, with the stamp of what is shown, and only its own window takes the answer.
     let Some(CodeCommand::Check { owner, stamp, .. }) = second.check() else { panic!("no check") };
-    assert_eq!((owner, stamp.as_str()), (second.owner, "s"));
+    assert_eq!((owner, stamp.as_str()), (second.asker, "s"));
     let checked = |owner| CodeUpdate::Checked { owner, at: at("", "a"), result: Ok(Box::new(read("s", FileBody::Unchanged))) };
-    assert!(second.owns(&checked(second.owner)) && !second.owns(&checked(first.owner)));
+    assert!(second.owns(&checked(second.asker)) && !second.owns(&checked(first.asker)));
 }
 
 #[test]
@@ -270,4 +270,27 @@ fn a_link_that_ends_like_its_target_is_not_a_spelling_of_it() {
         answer(&mut reads, 1, Ok(read("s", text("x"))));
         assert_eq!(reads.take_named().unwrap().spelled, spelled, "{path}");
     }
+}
+
+#[test]
+fn an_answer_to_what_was_asked_before_the_slot_closed_or_locked_is_not_taken() {
+    let (mut reads, mut state) = (CodeReads::new("w"), CodeState::default());
+    open(&mut state, "a.md");
+    let ask = |reads: &CodeReads| match reads.follow("b.md") {
+        Some(CodeCommand::Follow { owner, at, destination }) => {
+            CodeUpdate::Followed { owner, seq: 1, at, destination, result: Ok(LinkVerdict::Anchor) }
+        }
+        _ => panic!("nothing asked"),
+    };
+    reads.sync(true, &state);
+    let before = ask(&reads);
+    assert!(reads.owns(&before));
+    reads.sync(false, &state);
+    reads.sync(true, &state);
+    assert!(!reads.owns(&before), "closed since");
+    let before = ask(&reads);
+    reads.set_locked(true);
+    reads.set_locked(false);
+    reads.sync(true, &state);
+    assert!(!reads.owns(&before), "locked since");
 }

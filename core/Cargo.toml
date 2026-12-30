@@ -72,6 +72,10 @@ fugue-sqlclassify = { path = "crates/sqlclassify" }
 fugue-environments = { path = "crates/environments" }
 fugue-database = { path = "crates/database" }
 
+# The line diff of the changed-line marks (`crates/hostd`), the version `desktop-gpui` locks,
+# without its text helpers.
+similar = { version = "=2.7.0", default-features = false }
+
 # Image work (`crates/imagework`): decode, scale, crop and encode of attached images. The version
 # `desktop-gpui` locks, without the default formats.
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
@@ -192,6 +196,12 @@ hmac = "=0.13.0"
 # Memory crate (`crates/memory`): the YAML events of an import file. Its own encoder writes what
 # Go's `go.yaml.in/yaml/v3` writes (docs/dependencies.md).
 yaml-rust2 = { version = "=0.13.2", default-features = false }
+
+# Database crate (`crates/database`, FUG-672 part 2a): PostgreSQL protocol messages and SCRAM/MD5
+# helpers, async TLS over rustls (aws-lc-rs, no ring), and system root certificates.
+postgres-protocol = "=0.6.13"
+tokio-rustls = { version = "=0.26.4", default-features = false, features = ["tls12"] }
+rustls-native-certs = "=0.8.5"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

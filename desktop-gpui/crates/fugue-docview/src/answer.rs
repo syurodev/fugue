@@ -2,6 +2,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 
@@ -11,6 +12,8 @@ struct Shared<T> {
     /// Set once: the value, or `None` for a sender that went without one.
     value: Mutex<Option<Option<T>>>,
     waker: AtomicWaker,
+    /// The waiting side wants no answer any more.
+    given_up: AtomicBool,
 }
 
 /// The sending side. Dropped without `send`, it answers `None`.
@@ -20,11 +23,16 @@ pub struct Answer<T>(Arc<Shared<T>>);
 pub struct Answered<T>(Arc<Shared<T>>);
 
 pub fn answer<T>() -> (Answer<T>, Answered<T>) {
-    let shared = Arc::new(Shared { value: Mutex::new(None), waker: AtomicWaker::new() });
+    let shared = Arc::new(Shared { value: Mutex::new(None), waker: AtomicWaker::new(), given_up: AtomicBool::new(false) });
     (Answer(shared.clone()), Answered(shared))
 }
 
 impl<T> Answer<T> {
+    /// Whether the waiting side has given up, for work to stop between its steps.
+    pub fn given_up(&self) -> bool {
+        self.0.given_up.load(Ordering::Relaxed)
+    }
+
     pub fn send(self, value: T) {
         *self.0.value.lock().unwrap_or_else(PoisonError::into_inner) = Some(Some(value));
     }
@@ -38,6 +46,11 @@ impl<T> Drop for Answer<T> {
 }
 
 impl<T> Answered<T> {
+    /// Says that the answer is waited for no longer. One still comes, so that its thread is seen to end.
+    pub fn give_up(&self) {
+        self.0.given_up.store(true, Ordering::Relaxed);
+    }
+
     /// The answer, when it is there.
     pub fn taken(&self) -> Option<Option<T>> {
         self.0.value.lock().unwrap_or_else(PoisonError::into_inner).take()

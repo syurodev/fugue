@@ -7,11 +7,11 @@ use gpui::{div, prelude::*, TestAppContext, VisualTestContext};
 use super::*;
 
 /// Reads a document before answering: the test scheduler takes no wake from a thread of its own.
-fn at_once(content: std::sync::Arc<str>) -> fugue_docview::Answered<Option<Vec<fugue_docview::Piece>>> {
+fn at_once(content: std::sync::Arc<str>) -> fugue_docview::Answered<fugue_docview::Read> {
     let reading = fugue_docview::read_pieces(content);
     let cut = loop {
         match reading.taken() {
-            Some(cut) => break cut.flatten(),
+            Some(cut) => break cut.unwrap_or(Err(fugue_docview::Refusal::Slow)),
             None => std::thread::yield_now(),
         }
     };
@@ -362,6 +362,33 @@ fn a_document_nested_too_deeply_is_shown_as_source_at_the_named_line(cx: &mut Te
     // A text that can be read is read again.
     bench.read("# Short\n");
     bench.slot.read_with(bench.cx, |slot, _| assert!(slot.unreadable().is_none() && slot.reading()));
+}
+
+#[gpui::test]
+fn coming_back_from_the_source_goes_to_the_line_read_there(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let text = document();
+    bench.open("w1", "a.md", None);
+    bench.read(&text);
+    bench.state.set_source(true);
+    bench.sync();
+    // Scrolled far down in the source.
+    bench.cx.update(|window, cx| {
+        bench.slot.update(cx, |slot, cx| {
+            if let Some(shown) = &mut slot.editor {
+                shown.text.go_to(600, (601, 601), window, cx);
+            }
+        })
+    });
+    for _ in 0..8 {
+        bench.cx.executor().advance_clock(std::time::Duration::from_millis(100));
+        bench.frames();
+    }
+    let there = bench.line();
+    assert!(there > 500, "{there}");
+    bench.state.set_source(false);
+    bench.sync();
+    assert!(bench.line().abs_diff(there) <= 2, "{} {there}", bench.line());
 }
 
 #[path = "slot_parse_tests.rs"]

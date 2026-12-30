@@ -139,7 +139,6 @@ impl SshConfigs {
     /// Opens a port on 127.0.0.1 that forwards to `host`:`port` through the client of
     /// configuration `id`, shared with its other forwards. It is for code of the host: it asks no
     /// principal. The workspace decides which configurations the caller may use.
-    #[cfg_attr(not(test), expect(dead_code, reason = "Database (FUG-672) is its first user"))]
     pub(crate) async fn forward(self: &Arc<Self>, id: &str, workspace_id: &str, host: &str, port: u32) -> Result<Forward, Error> {
         let forwarded = async {
             validate_host(host)?;
