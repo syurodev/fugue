@@ -13,7 +13,7 @@ use markdown::mdast::Node;
 
 use fugue_store::{TranscriptRowSpec, TranscriptTextAnnotations};
 
-use crate::nesting::{self, Tree};
+use crate::depth;
 
 const SCHEME: &str = "fugue-file:";
 
@@ -71,11 +71,14 @@ fn span(source: &str, start: usize, end: usize) -> Option<(usize, usize)> {
     (ticks > 0 && ticks == closing).then(|| (open.len(), source.len() - after.len() + ticks))
 }
 
+/// The longest text whose code spans are made links.
+const LINKED: usize = 32 * 1024;
+
 /// Where each code span of `source` starts, by the view's own parser: one in a code block is none, and one in the words
 /// of a link or an image cannot hold another link.
 fn open_spans(source: &str) -> HashSet<usize> {
     let mut found = HashSet::new();
-    let Tree::Read(root) = nesting::read(source) else { return found };
+    let Some(root) = depth::parse(source, true) else { return found };
     let mut stack = vec![&root];
     while let Some(node) = stack.pop() {
         if matches!(node, Node::Link(_) | Node::LinkReference(_) | Node::Image(_) | Node::ImageReference(_)) {
@@ -86,14 +89,15 @@ fn open_spans(source: &str) -> HashSet<usize> {
         }
         stack.extend(node.children().into_iter().flatten());
     }
-    nesting::dismantle(root);
+    depth::dismantle(root);
     found
 }
 
 /// `source` with every code span the host listed as a file made a link; `None` when there is none.
 pub fn linked(source: &str, spec: &TranscriptRowSpec) -> Option<String> {
     let notes = notes(spec)?;
-    if !notes.file_refs.iter().any(|file| file.kind == "code") {
+    // The parser runs here, on the UI thread, at each change of a streamed text: a very long one keeps its plain spans.
+    if source.len() > LINKED || !notes.file_refs.iter().any(|file| file.kind == "code") {
         return None;
     }
     let open_spans = open_spans(source);

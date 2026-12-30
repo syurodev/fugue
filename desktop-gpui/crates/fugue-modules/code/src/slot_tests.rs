@@ -186,7 +186,7 @@ fn a_document_too_long_to_read_is_shown_as_source(cx: &mut TestAppContext) {
     bench.open("w1", "a.md", None);
     bench.read(&"Words on a line of their own.\n\n".repeat(crate::reading::READING_MAX / 20));
     bench.slot.read_with(bench.cx, |slot, _| {
-        assert!(slot.too_long() && !slot.reading());
+        assert!(slot.unreadable().is_some() && !slot.reading());
         assert!(slot.editor.is_some() && slot.readings.is_empty());
     });
 }
@@ -309,4 +309,92 @@ fn an_answer_that_comes_after_the_slot_closed_or_the_vault_locked_leads_nowhere(
     assert!(!answer(&mut bench), "closed");
     bench.slot.update(bench.cx, |slot, cx| slot.sync(true, true, &state, cx));
     assert!(!answer(&mut bench), "locked");
+}
+
+#[gpui::test]
+fn a_second_answer_of_the_same_text_does_not_lose_the_first_parse(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.open("w1", "a.md", None);
+    let text = document();
+    let update = bench.slot.read_with(bench.cx, |slot, _| slot.reads.answer(Ok(file("a.md", &text))).unwrap());
+    let store = bench.slot.read_with(bench.cx, |slot, _| slot.store.clone());
+    // Twice, each in a text of its own, drawn in between, the parse still under way.
+    let again = bench.slot.read_with(bench.cx, |slot, _| slot.reads.answer(Ok(file("a.md", &text))));
+    for update in [Some(update), again].into_iter().flatten() {
+        bench.cx.update(|window, cx| {
+            store.update(cx, |_, cx| cx.emit(update));
+            window.draw(cx).clear(cx);
+        });
+    }
+    bench.frames();
+    let pieces = bench.slot.update(bench.cx, |slot, _| slot.reading_of_view().unwrap().pieces.len());
+    assert!(pieces >= 300, "{pieces}");
+}
+
+#[gpui::test]
+fn a_named_line_of_a_file_that_changed_is_found_in_the_new_text(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let text = document();
+    bench.open("w1", "a.md", None);
+    bench.read(&text);
+    bench.open("w1", "b.md", None);
+    bench.read(&text);
+    // A part of forty more lines comes in above the named one.
+    let grown = format!("{}{text}", "## New\n\nWords.\n\n".repeat(10));
+    bench.state.open("w1", CodeTab { path: "a.md".into(), line: Some(841), ..CodeTab::default() });
+    bench.sync();
+    bench.read(&grown);
+    let lit = bench.slot.update(bench.cx, |slot, _| slot.reading_of_view().unwrap().lit.map(|(piece, _)| piece));
+    assert_eq!((lit, bench.top_piece()), (Some(210), 210));
+    // Its tint is over once it has left the screen.
+    bench.scroll_to(20, 0.0);
+    assert_eq!(bench.slot.update(bench.cx, |slot, _| slot.reading_of_view().unwrap().lit), None);
+}
+
+#[gpui::test]
+fn a_document_nested_too_deeply_is_shown_as_source_at_the_named_line(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let deep = format!("{}{} x\n", "Words.\n\n".repeat(400), ">".repeat(3000));
+    bench.open("w1", "a.md", Some(700));
+    bench.read(&deep);
+    bench.slot.read_with(bench.cx, |slot, _| assert!(slot.unreadable().is_some() && !slot.reading() && slot.editor.is_some()));
+    for _ in 0..4 {
+        bench.cx.executor().advance_clock(std::time::Duration::from_millis(100));
+        bench.frames();
+    }
+    let line = bench.line();
+    assert!((690..700).contains(&line), "{line}");
+    // A text that can be read is read again.
+    bench.read("# Short\n");
+    bench.slot.read_with(bench.cx, |slot, _| assert!(slot.unreadable().is_none() && slot.reading()));
+}
+
+#[gpui::test]
+fn a_tab_left_and_come_back_to_during_the_parse_gets_its_pieces(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let text = document();
+    bench.open("w1", "a.md", None);
+    let answer = |bench: &mut Bench| {
+        let update = bench.slot.read_with(bench.cx, |slot, _| {
+            let (_, tab) = slot.code.active().unwrap();
+            slot.reads.answer(Ok(file(&tab.path, &text))).unwrap()
+        });
+        let store = bench.slot.read_with(bench.cx, |slot, _| slot.store.clone());
+        bench.cx.update(|window, cx| {
+            store.update(cx, |_, cx| cx.emit(update));
+            window.draw(cx).clear(cx);
+        });
+    };
+    answer(&mut bench);
+    for path in ["b.md", "a.md"] {
+        bench.state.open("w1", CodeTab { path: path.into(), ..CodeTab::default() });
+        let state = bench.state.clone();
+        bench.cx.update(|window, cx| {
+            bench.slot.update(cx, |slot, cx| slot.sync(true, false, &state, cx));
+            window.draw(cx).clear(cx);
+        });
+    }
+    answer(&mut bench);
+    bench.frames();
+    assert!(bench.slot.update(bench.cx, |slot, _| slot.reading_of_view().unwrap().pieces.len()) >= 300);
 }

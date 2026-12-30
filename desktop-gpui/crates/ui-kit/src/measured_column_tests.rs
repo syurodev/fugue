@@ -1,3 +1,5 @@
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::prelude::*;
@@ -12,12 +14,17 @@ struct Host {
     state: ColumnState,
     width: f32,
     frames: usize,
+    /// The height of each piece that is not 100 px.
+    own: Rc<Cell<(usize, f32)>>,
 }
 
 impl Render for Host {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         self.frames += 1;
-        let draw = Rc::new(|_: usize, _: &mut Window, _: &mut gpui::App| div().w_full().h(crate::screen_px(100.0)).into_any_element());
+        let (other, tall) = self.own.get();
+        let draw = Rc::new(move |at: usize, _: &mut Window, _: &mut gpui::App| {
+            div().w_full().h(crate::screen_px(if at == other { tall } else { 100.0 })).into_any_element()
+        });
         let column = measured_column(self.state.clone(), draw, Rc::new(|_: &mut gpui::App| {}));
         div().w(crate::screen_px(self.width)).h(crate::screen_px(300.0)).child(column)
     }
@@ -27,7 +34,7 @@ fn open(cx: &mut TestAppContext) -> (gpui::Entity<Host>, ColumnState, &mut Visua
     let state = ColumnState::new(Duration::ZERO);
     state.set_items((0..PIECES).map(|n| Item { key: n.to_string().into(), lines: 1, slow: false }).collect());
     let held = state.clone();
-    let (host, cx) = cx.add_window_view(|_, _| Host { state: held, width: 400.0, frames: 0 });
+    let (host, cx) = cx.add_window_view(|_, _| Host { state: held, width: 400.0, frames: 0, own: Rc::new(Cell::new((0, 100.0))) });
     (host, state, cx)
 }
 
@@ -123,9 +130,49 @@ fn the_pieces_a_selection_runs_over_stay_drawn(cx: &mut TestAppContext) {
     wheel(cx, -100.0);
     let drawn: Vec<usize> = state.drawn().iter().map(|piece| piece.0).collect();
     assert!((1..=22).all(|at| drawn.contains(&at)), "{drawn:?}");
+    // A press outside the column drops them.
+    cx.simulate_click(point(crate::screen_px(10.0), crate::screen_px(500.0)), Modifiers::default());
+    wheel(cx, -100.0);
+    assert!(state.drawn().len() < 8, "{}", state.drawn().len());
+    cx.simulate_mouse_down(to, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_down(to, MouseButton::Left, Modifiers::shift());
     // A new press elsewhere lets them go.
     let elsewhere = point(crate::screen_px(10.0), crate::screen_px(150.0));
     cx.simulate_click(elsewhere, Modifiers::default());
     wheel(cx, -100.0);
     assert!(state.drawn().len() < 8, "{}", state.drawn().len());
+}
+
+fn set_height(host: &gpui::Entity<Host>, cx: &mut VisualTestContext, at: usize, height: f32) {
+    host.update(cx, |host, cx| {
+        host.own.set((at, height));
+        cx.notify();
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_change_of_height_in_the_top_piece_moves_nothing_above_it(cx: &mut TestAppContext) {
+    let (host, state, cx) = open(cx);
+    settle(cx, &state);
+    state.go_to(20, 0.5);
+    set_height(&host, cx, 20, 100.0);
+    set_height(&host, cx, 20, 300.0);
+    assert_eq!(state.top(), (20, crate::screen_px(50.0)));
+}
+
+#[gpui::test]
+fn a_slow_piece_drawn_again_keeps_its_height_until_it_is_read(cx: &mut TestAppContext) {
+    let (host, state, cx) = open(cx);
+    state.set_items((0..PIECES).map(|n| Item { key: format!("s{n}").into(), lines: 1, slow: n == 20 }).collect());
+    set_height(&host, cx, 20, 900.0);
+    state.go_to(20, 0.5);
+    set_height(&host, cx, 20, 900.0);
+    settle(cx, &state);
+    let total = state.content_size().height;
+    state.go_to(40, 0.0);
+    set_height(&host, cx, 20, 90.0);
+    state.go_to(20, 0.5);
+    set_height(&host, cx, 20, 90.0);
+    assert_eq!((state.content_size().height, state.top()), (total, (20, crate::screen_px(450.0))));
 }

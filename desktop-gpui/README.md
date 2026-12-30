@@ -74,12 +74,13 @@ slot is closed. A file is read only while its tab is in view, and read again whe
 host resolves every path and link; the client opens with the default app only what the host's answer allows.
 
 A Markdown file opens for reading as one column of pieces, cut only between the blocks the Markdown parser reports
-(`fugue-docview/src/pieces.rs`, off the UI thread; the first screens of a long file come first). Only the pieces near the
+(`fugue-docview/src/pieces.rs`, on a thread of its own, off the UI thread). Only the pieces near the
 screen are drawn (`ui-kit/src/measured_column.rs`): the place is a piece and how far into it, heights not yet known are
 measured a few ms a frame and then no frame is asked for, and the pieces a selection runs over stay drawn. Ctrl/Cmd+A
 goes to the source, which has the whole text. A file over 256 KiB is read in its source only: scrolling (p95 under 8 ms)
-and a slot drag (under 10 ms) were measured up to that size in release. What nests deeper than the Markdown view can
-draw is shown as written (`nesting.rs`), in the transcript too. While the slot holds a file it takes Cmd/Ctrl+W (close
+and a slot drag (under 10 ms) were measured up to that size in release. A document that nests deeper
+than the view can draw, or takes over 3 s to read, is read in its source only (`depth.rs`); nothing of it reaches the
+view before that is known. While the slot holds a file it takes Cmd/Ctrl+W (close
 the tab), Ctrl+Tab and Ctrl+Shift+Tab.
 
 ### Slot payloads (FUG-448)

@@ -80,7 +80,7 @@ pub struct CodeSlot {
     pub(crate) copied: Arc<Mutex<Option<String>>>,
     copied_end: Option<Task<()>>,
     /// The tab whose named lines the view has not gone to yet.
-    pending: Option<TabKey>,
+    pub(crate) pending: Option<TabKey>,
     jumps: u64,
     /// The last tab has just closed: the strip stays while it folds away.
     pub(crate) emptied: Option<Task<()>>,

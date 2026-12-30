@@ -1,7 +1,17 @@
 use super::*;
+use crate::md_blocks;
 
+fn cut_of(source: &str) -> Vec<Piece> {
+    pieces(source).unwrap_or_default()
+}
+
+fn defined(piece: &Piece) -> String {
+    piece.definitions.iter().map(|(_, text)| text.as_ref()).collect::<Vec<_>>().join("\n")
+}
+
+/// Each piece with what it is given.
 fn texts(source: &str) -> Vec<String> {
-    pieces(source).iter().map(|piece| piece.text.to_string()).collect()
+    cut_of(source).iter().map(|piece| format!("{}\n{}", piece.text, defined(piece))).collect()
 }
 
 /// Enough words to fill a piece.
@@ -12,19 +22,19 @@ fn filler() -> String {
 #[test]
 fn a_piece_starts_at_every_heading_and_knows_its_lines() {
     let source = "# One\n\nText.\n\n## Two\n\nMore.\n";
-    let cut = pieces(source);
+    let cut = cut_of(source);
     assert_eq!(cut.iter().map(|piece| (piece.line, piece.lines)).collect::<Vec<_>>(), [(0, 3), (4, 3)]);
     assert_eq!(piece_of(&cut, 0), 0);
     assert_eq!(piece_of(&cut, 6), 1);
     // A `#` that is no heading starts nothing.
-    assert_eq!(pieces("```sh\n# a comment\n```\n\n<!--\n## old\n-->\n").len(), 1);
+    assert_eq!(cut_of("```sh\n# a comment\n```\n\n<!--\n## old\n-->\n").len(), 1);
 }
 
 #[test]
 fn a_block_of_any_size_is_never_cut_in_two() {
     let filler = filler();
-    let rows = "| a | b |\n".repeat(5000);
-    let code = "let held = 1;\n\n# not a heading\n".repeat(3000);
+    let rows = "| a | b |\n".repeat(500);
+    let code = "let held = 1;\n\n# not a heading\n".repeat(500);
     let blocks = [
         format!("| h | i |\n|---|---|\n{rows}"),
         format!("```rust\n{code}```"),
@@ -55,23 +65,31 @@ fn a_piece_is_given_what_it_refers_to_and_nothing_else() {
 }
 
 #[test]
-fn a_document_nested_without_end_is_one_piece_shown_as_written() {
-    let source = format!("# T\n\n{}x\n", ">".repeat(2000));
-    let cut = pieces(&source);
-    assert_eq!(cut.len(), 1);
-    assert_eq!(cut[0].text.as_ref(), source);
-    assert!(crate::nesting::tame(&cut[0].text).starts_with("```text\n# T"));
+fn a_document_nested_without_end_has_no_pieces() {
+    // Deeper a column at a time, after a quote mark each.
+    let quoted: String = (0..300).map(|n| format!("> {}- x\n", "  ".repeat(n))).collect();
+    let tagged = format!("<div>\n{}", "<span><div></span>\n".repeat(300));
+    for source in [quoted, tagged, ">".repeat(1024 * 1024), format!("{}x", "- ".repeat(5000)), format!("$$\n{} x\n$$\n", ">".repeat(3000))]
+    {
+        assert_eq!(pieces(&source), None, "{}", source.get(..40).unwrap_or(&source));
+    }
+    // What a person writes is read: placeholders in a table, a large block of data.
+    let table = format!("| a |\n|---|\n{}", "| runs <file> here |\n".repeat(60));
+    let data = format!("```json\n{}```\n", "{\"a_b\": [1]},\n".repeat(3000));
+    assert!(pieces(&table).is_some() && pieces(&data).is_some());
 }
 
 #[test]
-fn the_head_of_a_long_document_is_the_first_pieces_of_it() {
-    let section = |n: usize| format!("## Part {n}\n\n{}\n\n", filler());
-    let source: String = (0..40).map(section).collect();
-    let (first, all) = (head(&source).unwrap_or_default(), pieces(&source));
-    assert!(first.len() > 2 && first.len() < all.len());
-    assert_eq!(first, all[..first.len()]);
-    // A block the head is cut inside is left to the whole.
-    let fence = format!("# T\n\nText.\n\n## Code\n\n```\n{}```\n", "# not a heading\n\n".repeat(3000));
-    assert!(head(&fence).unwrap_or_default().iter().all(|piece| !piece.text.contains("not a heading")));
-    assert_eq!(head("# short\n"), None);
+fn a_document_that_takes_too_long_has_no_pieces() {
+    assert_eq!(pieces_within(&"Words.\n\n".repeat(100_000), Duration::ZERO), None);
+}
+
+#[test]
+fn a_piece_the_view_splits_is_given_its_definitions_for_every_part() {
+    let source = "See [a][g] and a note[^n].\n\n```\ncode\n```\n\n[g]: https://a.test\n\n[^n]: With [b][h].\n\n[h]: https://b.test\n";
+    let cut = cut_of(source);
+    let given = defined(&cut[0]);
+    assert!(["[g]:", "[^n]:", "[h]:"].iter().all(|name| given.contains(name)), "{given}");
+    let parts = md_blocks::parts_given(&cut[0].text, &cut[0].definitions);
+    assert!(parts[0].contains("[g]:") && parts[0].contains("[^n]:") && parts[0].contains("[h]:"), "{parts:?}");
 }

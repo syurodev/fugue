@@ -1,22 +1,36 @@
 //! A document cut into pieces for the reading view (FUG-496), so that a line or a heading has a place to scroll to.
 //! It is cut only between the top-level blocks the Markdown parser of the view itself reports, so that a table, a fence,
 //! a list or a comment is never cut in two. A piece is read on its own, so it is given the definitions and footnotes it
-//! refers to. Parsing a long document takes a while: call it off the UI thread.
+//! refers to. A document too deep to draw, or too slow to read, has no pieces: it is shown as its source, and nothing
+//! of it reaches the view. Call it off the UI thread.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::mpsc;
+use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::SharedString;
 use markdown::mdast::Node;
 
-use crate::nesting::{self, Tree};
+use crate::depth;
+use crate::md_blocks;
 
 /// A new piece starts at the next block once one has this many bytes, and at every heading.
 const PIECE: usize = 1024;
+/// Room for the parser, and for the drop of any tree it can make.
+const STACK: usize = 64 * 1024 * 1024;
+/// A document that takes longer to read than this is shown as its source.
+const LIMIT: Duration = Duration::from_secs(3);
+
+/// Each definition by its name, as written in the document.
+pub type Definitions = Arc<[(String, SharedString)]>;
 
 /// One piece of a document and the lines it covers, 0-based.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Piece {
     pub text: SharedString,
+    /// The definitions and footnotes the text refers to, for whichever part of it the view reads alone.
+    pub definitions: Definitions,
     pub line: u32,
     pub lines: u32,
 }
@@ -29,70 +43,82 @@ pub fn piece_of(pieces: &[Piece], line: u32) -> usize {
 /// What one top-level block says about definitions.
 #[derive(Default)]
 struct Links {
-    defines: Vec<(String, usize, usize)>,
+    /// Name, bytes, and the names the definition itself refers to.
+    defines: Vec<(String, usize, usize, Vec<String>)>,
     uses: Vec<String>,
 }
 
-/// Walks a block by a list of its own, never by calling itself.
-fn links(block: &Node) -> Links {
-    let mut found = Links::default();
-    let mut stack = vec![block];
+fn used(node: &Node) -> Option<String> {
+    match node {
+        Node::LinkReference(n) => Some(n.identifier.clone()),
+        Node::ImageReference(n) => Some(n.identifier.clone()),
+        Node::FootnoteReference(n) => Some(format!("^{}", n.identifier)),
+        _ => None,
+    }
+}
+
+/// Walks a node and all below it by a list of its own, never by calling itself.
+fn walk<'a>(node: &'a Node, mut each: impl FnMut(&'a Node)) {
+    let mut stack = vec![node];
     while let Some(node) = stack.pop() {
-        let at = node.position().map(|at| (at.start.offset, at.end.offset));
-        match (node, at) {
-            (Node::Definition(n), Some((from, to))) => found.defines.push((n.identifier.clone(), from, to)),
-            (Node::FootnoteDefinition(n), Some((from, to))) => found.defines.push((format!("^{}", n.identifier), from, to)),
-            (Node::LinkReference(n), _) => found.uses.push(n.identifier.clone()),
-            (Node::ImageReference(n), _) => found.uses.push(n.identifier.clone()),
-            (Node::FootnoteReference(n), _) => found.uses.push(format!("^{}", n.identifier)),
-            _ => {}
-        }
+        each(node);
         stack.extend(node.children().into_iter().flatten().rev());
     }
+}
+
+fn links(block: &Node) -> Links {
+    let mut found = Links::default();
+    walk(block, |node| {
+        let at = node.position().map(|at| (at.start.offset, at.end.offset));
+        let name = match node {
+            Node::Definition(n) => Some(n.identifier.clone()),
+            Node::FootnoteDefinition(n) => Some(format!("^{}", n.identifier)),
+            _ => None,
+        };
+        if let (Some(name), Some((from, to))) = (name, at) {
+            let mut uses = Vec::new();
+            walk(node, |inner| uses.extend(used(inner)));
+            found.defines.push((name, from, to, uses));
+        }
+        found.uses.extend(used(node));
+    });
     found
 }
 
-/// The bytes parsed ahead of a long document, a few screens of it.
-const HEAD: usize = 8 * 1024;
-
-/// The first screens of a long document, to show while the whole is parsed: the pieces of its head but the last one,
-/// whose last block the rest may go on with. What comes before a block is all that decides it, so these are the first
-/// pieces of the whole, short of a definition that comes later.
-pub fn head(source: &str) -> Option<Vec<Piece>> {
-    if source.len() <= 2 * HEAD {
-        return None;
-    }
-    let at = (0..=HEAD).rev().find(|at| source.is_char_boundary(*at))?;
-    let end = source.get(..at)?.rfind('\n')? + 1;
-    let mut cut = pieces(source.get(..end)?);
-    cut.pop();
-    (!cut.is_empty()).then_some(cut)
+/// The pieces of `source`, or `None` when it is to be shown as its source. Read on a thread of its own; one still
+/// reading past the limit is left to end by itself.
+pub fn pieces(source: &str) -> Option<Vec<Piece>> {
+    pieces_within(source, LIMIT)
 }
 
-fn whole(source: &str, text: SharedString) -> Vec<Piece> {
-    let lines = u32::try_from(source.lines().count()).unwrap_or(u32::MAX);
-    vec![Piece { text, line: 0, lines }]
+fn pieces_within(source: &str, limit: Duration) -> Option<Vec<Piece>> {
+    let (answer, answered) = mpsc::channel();
+    let text = source.to_owned();
+    let reader = std::thread::Builder::new().name("document".into()).stack_size(STACK);
+    reader.spawn(move || drop(answer.send(cut(&text)))).ok()?;
+    answered.recv_timeout(limit).ok()?
 }
 
-/// The pieces of `source`. A document nested too deep to draw, or one the parser refuses, is one piece.
-pub fn pieces(source: &str) -> Vec<Piece> {
-    let root = match nesting::read(source) {
-        Tree::Read(root) => root,
-        // Refused or too deep: the view shows the whole of it as written (`nesting::tame`).
-        Tree::Refused | Tree::Deep => return whole(source, source.to_owned().into()),
-    };
+/// Whether the parts the view would make of a piece are as shallow as the piece: a part is read on its own.
+fn parts_are_shallow(text: &str) -> bool {
+    let parts = md_blocks::parts(text);
+    parts.len() < 2 || parts.iter().all(|part| depth::tree(part).map(depth::dismantle).is_some())
+}
 
+fn cut(source: &str) -> Option<Vec<Piece>> {
+    let root = depth::tree(source)?;
     // The bytes and lines of each piece, and what its blocks define and use.
     let mut cut: Vec<(usize, usize, u32, u32, Links)> = Vec::new();
-    let mut definitions: HashMap<String, (usize, usize)> = HashMap::new();
+    // Each definition with its bytes and what it refers to in turn.
+    let mut definitions: HashMap<String, (usize, usize, Vec<String>)> = HashMap::new();
     for block in root.children().into_iter().flatten() {
         let Some(at) = block.position() else { continue };
         // From the start of its first line: the indent of an indented block is part of it.
         let from = source.get(..at.start.offset).and_then(|before| before.rfind('\n')).map_or(0, |n| n + 1);
         let (to, first, last) = (at.end.offset, at.start.line.saturating_sub(1) as u32, at.end.line as u32);
         let found = links(block);
-        for (name, start, end) in &found.defines {
-            definitions.entry(name.clone()).or_insert((*start, *end));
+        for (name, start, end, uses) in &found.defines {
+            definitions.entry(name.clone()).or_insert((*start, *end, uses.clone()));
         }
         // A definition draws nothing, so it never starts a piece.
         let starts = cut.last().is_none_or(|(begun, end, ..)| {
@@ -107,23 +133,27 @@ pub fn pieces(source: &str) -> Vec<Piece> {
             _ => cut.push((from, to, first, last, found)),
         }
     }
-    nesting::dismantle(root);
+    depth::dismantle(root);
     if cut.is_empty() {
-        return whole(source, source.to_owned().into());
+        let lines = u32::try_from(source.lines().count()).unwrap_or(u32::MAX);
+        return Some(vec![Piece { text: source.to_owned().into(), definitions: Arc::from([]), line: 0, lines }]);
     }
-    cut.into_iter()
-        .map(|(from, to, line, end, found)| {
-            let mut text = source.get(from..to).unwrap_or_default().to_owned();
-            let mut given: HashSet<&str> = found.defines.iter().map(|(name, ..)| name.as_str()).collect();
-            for name in &found.uses {
-                if let Some((start, stop)) = definitions.get(name).filter(|_| given.insert(name)) {
-                    text.push_str("\n\n");
-                    text.push_str(source.get(*start..*stop).unwrap_or_default());
-                }
-            }
-            Piece { text: text.into(), line, lines: end.saturating_sub(line).max(1) }
-        })
-        .collect()
+    let pieces = cut.into_iter().map(|(from, to, line, end, found)| {
+        let text = source.get(from..to).unwrap_or_default();
+        // Also those the piece holds itself: a part of the piece may not.
+        let mut wanted: Vec<&str> = found.uses.iter().map(String::as_str).collect();
+        wanted.extend(found.defines.iter().map(|(name, ..)| name.as_str()));
+        let (mut given, mut extra, mut at) = (HashSet::new(), Vec::new(), 0);
+        while let Some(name) = wanted.get(at).copied() {
+            at += 1;
+            let Some((start, stop, uses)) = definitions.get(name).filter(|_| given.insert(name)) else { continue };
+            wanted.extend(uses.iter().map(String::as_str));
+            extra.push((name.to_owned(), SharedString::from(source.get(*start..*stop).unwrap_or_default().to_owned())));
+        }
+        Piece { text: text.to_owned().into(), definitions: extra.into(), line, lines: end.saturating_sub(line).max(1) }
+    });
+    let pieces: Vec<Piece> = pieces.collect();
+    pieces.iter().all(|piece| parts_are_shallow(&piece.text)).then_some(pieces)
 }
 
 #[cfg(test)]
