@@ -37,6 +37,7 @@ mod ops;
 mod own;
 mod owners;
 mod ports;
+mod preparing;
 mod recover;
 mod rpc;
 mod rpc_controls;
@@ -89,6 +90,7 @@ pub(crate) use ports::{AnswerGate, Asking, Decided, RequestRelay, TurnSnapshots}
 #[cfg(test)]
 pub(crate) use ports::{NoSnapshots, RefuseAll};
 pub(crate) use rpc::routes;
+pub(crate) use sent::FOLDER_TYPE;
 pub(crate) use tree::{pull_state_wire, PendingRequests};
 pub(crate) use view::go_json;
 
@@ -167,6 +169,8 @@ pub(crate) struct VendorSessions {
     commands: Commands<Done>,
     activity: Arc<Activities>,
     listings: Listings,
+    /// The messages whose images are being scaled down.
+    preparing: preparing::Preparing,
     /// The command lists a draft pane shows before it has a session.
     seen: composer::Seen,
     rereads: tree::Rereads,
@@ -215,6 +219,7 @@ impl VendorSessions {
             commands: Commands::new(),
             activity: Arc::default(),
             listings: Listings::default(),
+            preparing: Default::default(),
             seen: composer::Seen::default(),
             rereads: tree::Rereads::default(),
             topic: OnceLock::new(),

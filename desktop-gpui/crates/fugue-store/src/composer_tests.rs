@@ -30,7 +30,7 @@ pub(crate) fn info(state: &str, activity: &str) -> SessionInfo {
 
 /// A started session whose first send went under the id `start_id` gives it.
 pub(crate) fn started(session: &str, start_id: &str, sent: Result<(), RpcFailure>) -> Started {
-    Started { session_id: session.into(), send_id: fugue_hostlink::start_send_id(start_id), sent }
+    Started { session_id: session.into(), send_id: fugue_hostlink::start_send_id(start_id), sent, said: None }
 }
 
 pub(crate) fn host() -> SessionComposer {

@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use fugue_platform::errcode::Code;
 use fugue_vendor_contract::{
-    check_attachments, inline_text, native_attachments, require_native, validate_input, Attachment, CloseReason, Input, InputOrigin,
-    InterruptReceipt, McpAuth,
+    check_attachments, check_references, inline_text, native_attachments, reference_text, require_native, validate_input, Attachment,
+    CloseReason, FileReference, Input, InputOrigin, InterruptReceipt, McpAuth,
 };
 use fugue_vendorstore::Session as Record;
 use tokio::time::Instant;
@@ -53,6 +53,8 @@ pub(super) struct Message {
     pub(super) session_id: String,
     pub(super) text: String,
     pub(super) attachments: Vec<Attachment>,
+    /// Files and folders that go by their path.
+    pub(super) files: Vec<FileReference>,
 }
 
 /// What a finished command answers its retries with.
@@ -100,22 +102,28 @@ pub(super) struct Prepared {
 
 /// The rules of every message, by `send` and by `steer`.
 pub(super) fn prepare(operation: &str, command_id: &str, message: Message) -> Result<Prepared, Failed> {
-    let Message { session_id, text, attachments } = message;
+    let Message { session_id, text, attachments, files } = message;
     refuse_host_command(&text)?;
     check_attachments(&attachments).map_err(|err| Failed::keep(&err))?;
-    let input = Input {
-        text: format!("{text}{}", inline_text(&attachments)),
-        origin: InputOrigin::User,
-        attachments: native_attachments(&attachments),
-    };
+    check_references(&files).map_err(|err| Failed::keep(&err))?;
+    let mut sent_text = format!("{text}{}{}", inline_text(&attachments), reference_text(&files));
+    if text.is_empty() {
+        sent_text = sent_text.trim_start().to_owned();
+    }
+    let input = Input { text: sent_text, origin: InputOrigin::User, attachments: native_attachments(&attachments) };
     let mut canonical = vec![operation.to_owned(), session_id.clone(), text.clone()];
     for file in &attachments {
         let data = hex(&sha256(file.data.as_slice()));
         canonical.extend([file.name.clone(), file.media_type.clone(), data]);
     }
+    // Added only when there are some, so that a message without them keeps the digest it had.
+    for file in &files {
+        let kind = if file.folder { "folder" } else { "file" };
+        canonical.extend(["reference".to_owned(), kind.to_owned(), file.name.clone(), file.path.clone(), file.size.to_string()]);
+    }
     let meaning: Vec<&str> = canonical.iter().map(String::as_str).collect();
     let claim = Claim::new(command_id, digest(&meaning));
-    Ok(Prepared { session_id, input, sent: Sent::new(text, attachments), claim, canonical })
+    Ok(Prepared { session_id, input, sent: Sent::new(text, attachments, files), claim, canonical })
 }
 
 impl VendorSessions {
@@ -191,7 +199,14 @@ impl VendorSessions {
     }
 
     /// One delivery: the durable claim first, a resume if the session is stopped, then the actor.
-    async fn deliver(self: &Arc<Self>, session: &str, input: Input, sent: Sent, claim: Claim, compaction: bool) -> Result<(), Failed> {
+    async fn deliver(
+        self: &Arc<Self>,
+        session: &str,
+        mut input: Input,
+        mut sent: Sent,
+        claim: Claim,
+        compaction: bool,
+    ) -> Result<(), Failed> {
         if !self.unlocked() {
             return Err(failure::vault_locked());
         }
@@ -203,6 +218,8 @@ impl VendorSessions {
         if claim.delivered(records, session).await? {
             return Ok(());
         }
+        // Held until the actor answers, so that a Stop finds the message all the way there.
+        let _preparing = self.fit_input(session, &mut input, &mut sent).await?;
         let started = Instant::now();
         // A Compact is for the session the user saw live: it starts no stopped one.
         if compaction {
@@ -261,8 +278,13 @@ impl VendorSessions {
     pub(super) async fn interrupt_command(self: &Arc<Self>, command_id: &str, session: &str) -> Result<bool, Failed> {
         let (service, id) = (Arc::clone(self), session.to_owned());
         let work = async move {
-            let live = service.live(&id).ok_or_else(failure::not_live)?;
-            live.interrupt(service.relay.as_ref()).map(|()| Done::Nothing)
+            // A message being scaled down has no turn yet; a Stop keeps it back.
+            let preparing = service.preparing.stop(&id);
+            let stopped = match service.live(&id) {
+                Some(live) => live.interrupt(service.relay.as_ref()),
+                None => Err(failure::not_live()),
+            };
+            stopped.or_else(|failed| if preparing { Ok(()) } else { Err(failed) }).map(|()| Done::Nothing)
         };
         let done = self.commands.run(command_id, &["interrupt", session], INTERRUPT_LIMIT, work).await?;
         Ok(done.is_some())
@@ -279,6 +301,8 @@ impl VendorSessions {
         // A resume under way has no actor to ask: it is told here, and its token ends at once.
         self.note_close(session);
         self.tokens.revoke_session(session);
+        // A message being scaled down goes with it.
+        self.preparing.stop(session);
         if let Some(live) = self.live(session) {
             live.request_close(CloseReason::UserRequest);
             live.wait().await;

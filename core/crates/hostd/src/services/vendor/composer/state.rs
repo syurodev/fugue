@@ -210,6 +210,7 @@ impl VendorSessions {
             }
             .into();
         }
+        out.takes_file_references = true;
         self.session_effort(&mut out, &view, &capability).await;
         let compaction = self.compaction(&view);
         out.compaction =

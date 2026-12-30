@@ -20,6 +20,8 @@ pub const MAX_FILE_FIELD_BYTES: usize = 512;
 /// The most files one check names: those attached and those being added. The host takes ten and words the refusal of
 /// the rest; this only bounds the request.
 pub const MAX_CHECK_FILES: usize = 32;
+/// The names and paths of one message's references together: the host refuses more.
+pub const MAX_REFERENCE_TOTAL_BYTES: usize = 64 * 1024;
 
 /// The largest file the client ever reads, whatever the host answers: the host's per-file limit.
 pub const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;
@@ -63,12 +65,31 @@ impl std::fmt::Debug for FileVerdict {
     }
 }
 
-/// One file of a write: the host's name and media type, and the bytes, shared rather than copied.
+/// A file or folder of this machine that goes by its path alone (FUG-704).
 #[derive(Clone, PartialEq, Eq)]
+pub struct PathRef {
+    pub path: String,
+    /// The path quoted as it is written into the text for a host that takes no file references.
+    pub line: String,
+    pub folder: bool,
+    /// As seen when it was added; 0 for a folder.
+    pub size: u64,
+}
+
+impl std::fmt::Debug for PathRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PathRef").field("folder", &self.folder).finish_non_exhaustive()
+    }
+}
+
+/// One file of a write: the host's name and media type, and the bytes, shared rather than copied; or a `reference`,
+/// which has a name and a path and no bytes.
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Upload {
     pub name: String,
     pub media_type: String,
     pub data: Bytes,
+    pub reference: Option<PathRef>,
 }
 
 impl std::fmt::Debug for Upload {
@@ -77,8 +98,20 @@ impl std::fmt::Debug for Upload {
     }
 }
 
-fn wire(files: Vec<Upload>) -> Vec<pb::Attachment> {
-    files.into_iter().map(|f| pb::Attachment { name: f.name, media_type: f.media_type, data: f.data }).collect()
+/// The files with bytes, and the references, each in the order given.
+fn wire(files: Vec<Upload>) -> (Vec<pb::Attachment>, Vec<pb::FileReference>) {
+    let (mut attachments, mut references) = (Vec::new(), Vec::new());
+    for f in files {
+        match f.reference {
+            None => attachments.push(pb::Attachment { name: f.name, media_type: f.media_type, data: f.data }),
+            Some(r) => {
+                let kind = if r.folder { pb::FileReferenceKind::Folder } else { pb::FileReferenceKind::File };
+                let size = i64::try_from(r.size).unwrap_or(i64::MAX);
+                references.push(pb::FileReference { name: f.name, path: r.path, kind: kind as i32, size });
+            }
+        }
+    }
+    (attachments, references)
 }
 
 fn verdict(v: pb::AttachmentVerdict) -> FileVerdict {
@@ -127,12 +160,14 @@ impl HostClient {
 
     pub async fn send(&self, command_id: &str, session_id: &str, text: String, files: Vec<Upload>) -> Result<(), LinkError> {
         input(&text, &files)?;
+        let (attachments, files) = wire(files);
         let request = pb::SendRequest {
             command_id: command_id.to_owned(),
             session_id: session_id.to_owned(),
             text,
-            attachments: wire(files),
+            attachments,
             compaction: false,
+            files,
         };
         self.unary(&SEND_RPC, &request).await.map(drop)
     }
@@ -144,16 +179,17 @@ impl HostClient {
 
     pub async fn steer(&self, command_id: &str, session_id: &str, text: String, files: Vec<Upload>) -> Result<(), LinkError> {
         input(&text, &files)?;
-        let request =
-            pb::SteerRequest { command_id: command_id.to_owned(), session_id: session_id.to_owned(), text, attachments: wire(files) };
+        let (attachments, files) = wire(files);
+        let request = pb::SteerRequest { command_id: command_id.to_owned(), session_id: session_id.to_owned(), text, attachments, files };
         self.unary(&STEER_RPC, &request).await.map(drop)
     }
 
     /// Holds a prompt on the host while the turn runs (the host said Enter queues).
     pub async fn queue_prompt(&self, command_id: &str, session_id: &str, text: String, files: Vec<Upload>) -> Result<(), LinkError> {
         input(&text, &files)?;
+        let (attachments, files) = wire(files);
         let request =
-            pb::QueuePromptRequest { command_id: command_id.to_owned(), session_id: session_id.to_owned(), text, attachments: wire(files) };
+            pb::QueuePromptRequest { command_id: command_id.to_owned(), session_id: session_id.to_owned(), text, attachments, files };
         self.unary(&QUEUE_PROMPT_RPC, &request).await.map(drop)
     }
 }
@@ -165,6 +201,7 @@ fn compaction_request(command_id: &str, session_id: &str) -> pb::SendRequest {
         text: "/compact".to_owned(),
         attachments: Vec::new(),
         compaction: true,
+        files: Vec::new(),
     }
 }
 

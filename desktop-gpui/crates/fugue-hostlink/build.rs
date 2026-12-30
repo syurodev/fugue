@@ -147,6 +147,7 @@ fn main() {
         ".fugue.vendors.v1.AuthenticateSessionMcpResponse",
         // A file's name and bytes are the user's own data.
         ".fugue.vendors.v1.Attachment",
+        ".fugue.vendors.v1.FileReference",
         ".fugue.vendors.v1.AttachmentCandidate",
         ".fugue.vendors.v1.AttachmentVerdict",
         ".fugue.vendors.v1.CheckAttachmentsRequest",

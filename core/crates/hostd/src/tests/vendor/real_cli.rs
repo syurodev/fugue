@@ -108,7 +108,8 @@ async fn said(host: &Host, session: &str) -> Vec<String> {
 async fn a_steered_message_is_a_row_once_and_only_when_the_vendor_took_it() {
     let host = Host::start().await;
     let session = host.session().await;
-    let message = |text: &str| ops::Message { session_id: session.clone(), text: text.to_owned(), attachments: Vec::new() };
+    let message =
+        |text: &str| ops::Message { session_id: session.clone(), text: text.to_owned(), attachments: Vec::new(), files: Vec::new() };
     host.send("send-1", &session, "first words").await.unwrap();
     host.vendor.emit(call(&session, "toolu_1", "running"));
     host.until(&session, |event| event.kind == "TranscriptItemRecorded" && event.metadata.item_id == "toolu_1").await;

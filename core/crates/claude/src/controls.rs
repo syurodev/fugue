@@ -3,6 +3,7 @@
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
+use fugue_process::MAX_FRAME_SIZE;
 use fugue_transcript::Redactor;
 use fugue_vendor_contract::{
     invalid_mode, normalize_efforts, sanitize_title_masked, Capability, CommandResult, ContextCategory, ContextUsage, EffortSwitch,
@@ -60,7 +61,9 @@ pub fn mode_capability() -> ModeCapability {
 /// The high resolution tier of the models. An older model scales down further by itself, and
 /// coordinates are always of the original. A region is small enough that the CLI, which echoes a
 /// tool result twice in one line, stays under the line limit of the host.
-const IMAGE_LIMITS: ImageLimits = ImageLimits { long_edge: 2576, patches: 4784, region_bytes: 5 << 19 };
+/// The line stays short of the 8 MiB of the host's reader: the CLI replays it with more around it.
+const IMAGE_LIMITS: ImageLimits =
+    ImageLimits { long_edge: 2576, patches: 4784, line_bytes: MAX_FRAME_SIZE - (256 << 10), region_bytes: 5 << 19, max_side: 8000 };
 
 /// What a Claude Code session offers.
 pub fn capability() -> Capability {

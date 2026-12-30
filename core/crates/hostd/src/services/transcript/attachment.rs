@@ -12,6 +12,18 @@ use fugue_vendor_contract::{MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES};
 use super::originals::Originals;
 use super::{no_item, session_error, Transcripts};
 
+/// The most memory the app decodes one image with: bytes it could not draw would be downloaded for nothing.
+const MAX_DECODED_BYTES: u64 = 192 << 20;
+
+/// A readable image within what the app decodes. A PNG of 16 bits a channel takes twice the room per pixel.
+pub(in crate::services) fn drawable(data: &[u8]) -> bool {
+    let Ok(info) = fugue_imagehdr::inspect(data) else { return false };
+    // The bit depth is the ninth byte of the IHDR, which `inspect` has found at its place.
+    let deep = info.media.as_str() == "image/png" && data.get(24) == Some(&16);
+    let per_pixel = if deep { 8 } else { 4 };
+    u64::from(info.width) * u64::from(info.height) * per_pixel <= MAX_DECODED_BYTES
+}
+
 /// The most messages looked through for an image, newest first.
 const MAX_MESSAGES: usize = 1000;
 
@@ -44,14 +56,14 @@ impl Transcripts {
         &self.originals
     }
 
-    /// The bytes of the image `id` of a message of `session`, and the unlock they were read in: ask
+    /// The name and bytes of the image `id` of a message of `session`, and the unlock they were read in: ask
     /// [`Transcripts::unchanged`] before anything made of them leaves. `None`: the session has
     /// such an image and its original was not kept.
-    pub(in crate::services) async fn original(&self, session: &str, id: &str) -> Result<(Option<Arc<Vec<u8>>>, Snapshot), Error> {
+    pub(in crate::services) async fn original(&self, session: &str, id: &str) -> Result<(Option<(String, Arc<Vec<u8>>)>, Snapshot), Error> {
         let epoch = self.read_epoch().await?.ok_or_else(locked)?;
         // The held one first: it goes only after its row is written, so one of the two answers.
-        if let Some(data) = self.originals.get(session, id) {
-            return Ok((Some(data), epoch));
+        if let Some(held) = self.originals.get(session, id) {
+            return Ok((Some(held), epoch));
         }
         let mut named = false;
         for stored in self.store.user_messages(session, MAX_MESSAGES).await? {
@@ -60,7 +72,7 @@ impl Transcripts {
             named = true;
             if !file.pieces.is_empty() {
                 let data = self.pieces(session, &file.pieces, file.size).await?;
-                return Ok((Some(Arc::new(data)), epoch));
+                return Ok((Some((file.name, Arc::new(data))), epoch));
             }
         }
         match named {
@@ -123,6 +135,10 @@ impl Transcripts {
         let file = message.files.into_iter().nth(index).ok_or_else(missing)?;
         let data = self.pieces(session, &file.pieces, file.size).await?;
         let info = fugue_imagehdr::inspect(&data).map_err(|_| missing())?;
+        // Kept for a model that was given an overview; the app is not sent what it cannot draw.
+        if !drawable(&data) {
+            return Err(missing());
+        }
         #[cfg(test)]
         self.answering();
         // Looked at again before the bytes go out.

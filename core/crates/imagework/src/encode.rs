@@ -13,14 +13,27 @@ use crate::{Fault, Media, Picture, Rect};
 const JPEG_QUALITY: u8 = 90;
 
 /// `rect` of `image` at the size `keep` allows, encoded in at most `max_bytes`.
-pub(crate) fn encode_within(image: &DynamicImage, rect: Rect, keep: Keep, max_bytes: usize) -> Result<Picture, Fault> {
+pub(crate) fn encode_within(
+    image: &DynamicImage,
+    rect: Rect,
+    keep: Keep,
+    max_bytes: usize,
+    stopped: &dyn Fn() -> bool,
+) -> Result<Picture, Fault> {
+    // Asked before each long step: a picture nobody waits for is not worked on.
+    let going = || if stopped() { Err(Fault::Stopped) } else { Ok(()) };
     let (mut width, mut height) = keep.fit(rect.width, rect.height);
     loop {
+        going()?;
         let pixels = resized(image, rect, width, height);
+        going()?;
         let png = png(&pixels)?;
         let (data, media) = match png.len() <= max_bytes {
             true => (png, Media::Png),
-            false => (jpeg(&pixels)?, Media::Jpeg),
+            false => {
+                going()?;
+                (jpeg(&pixels)?, Media::Jpeg)
+            }
         };
         if data.len() <= max_bytes {
             return Ok(Picture { data, media, width, height });

@@ -247,3 +247,29 @@ fn a_send_that_leaves_arms_stop_until_the_offer_limit(cx: &mut TestAppContext) {
     cx.run_until_parked();
     store.read_with(cx, |s, _| assert!(!s.state.stoppable()));
 }
+
+/// The host forgets a message a Stop cancels: a repeat under the same id would deliver it.
+#[test]
+fn a_send_or_steer_is_not_repeated_after_a_stop() {
+    for state in ["ready", "running"] {
+        let mut c = open(state, "");
+        let Some(command) = c.submit("hello", "id1") else { panic!("no write") };
+        c.remember(&command);
+        let op = if let ComposerCommand::Steer { command_id, .. } | ComposerCommand::Send { command_id, .. } = &command {
+            c.departed("s1", command_id);
+            c.send_is_slow("s1", command_id);
+            if state == "ready" {
+                Op::Send
+            } else {
+                Op::Steer
+            }
+        } else {
+            panic!("neither a send nor a steer: {command:?}")
+        };
+        assert!(c.interrupt("stop").is_some(), "{state}");
+        let effect = c.on_written(op, "s1", Err(failure("deadline_exceeded")));
+        assert!(effect.resend.is_none(), "{state}: the stopped message goes again");
+        // By hand it goes again, under the same id.
+        assert_eq!(c.retry_of("s1", "hello"), Some((op, "id1".to_owned())), "{state}");
+    }
+}

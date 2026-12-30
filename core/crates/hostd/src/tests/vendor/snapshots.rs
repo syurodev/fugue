@@ -99,7 +99,7 @@ async fn a_message_that_is_not_sent_releases_its_baseline() {
     host.snapshots.gate.hold();
     let (service, id) = (Arc::clone(&host.service), session.clone());
     let sending = tokio::spawn(async move {
-        let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new() };
+        let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new(), files: Vec::new() };
         service.send_command("send-1", message).await
     });
     host.snapshots.gate.entered.notified().await;
@@ -132,7 +132,7 @@ async fn a_stop_or_a_close_ends_the_wait_for_the_baseline() {
         host.snapshots.gate.hold();
         let (service, id) = (Arc::clone(&host.service), session.clone());
         let sending = tokio::spawn(async move {
-            let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new() };
+            let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new(), files: Vec::new() };
             service.send_command("send-1", message).await
         });
         host.snapshots.gate.entered.notified().await;

@@ -8,12 +8,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use bytes::Bytes;
-use fugue_hostlink::{FileCandidate, FileKind, FileVerdict, Upload, VendorKind, MAX_CHECK_FILES};
+use fugue_hostlink::{FileCandidate, FileKind, FileVerdict, PathRef, VendorKind, MAX_CHECK_FILES};
 use gpui::RenderImage;
 
 use crate::composer_paste::Paste;
 
-pub(crate) const TOO_MANY: &str = "Too many files at once. Add them a few at a time.";
+pub(crate) const TOO_MANY: &str = "A message takes at most 32 files.";
 pub(crate) const CHECK_FAILED: &str = "Could not check the files with the host. Add them again.";
 pub(crate) const NOT_CARRIED: &str = "A file was not attached. Add it again.";
 pub(crate) const LET_GO: &str = "The attached files were let go to save memory. Add them again.";
@@ -30,6 +30,8 @@ pub(crate) fn next_id() -> u64 {
 pub enum FileSource {
     File(Arc<std::fs::File>),
     Memory(Bytes),
+    /// Not a source of bytes: the file or folder goes by its path (FUG-704).
+    Named(PathRef),
 }
 
 /// What is known of one file the user added, before the host is asked.
@@ -49,6 +51,8 @@ pub struct Attached {
     pub media_type: String,
     pub kind: FileKind,
     pub size: u64,
+    /// Set for a file or folder that goes by its path: there is nothing to ask the host or to read.
+    pub reference: Option<PathRef>,
     accepted: bool,
     source: Option<FileSource>,
     data: Option<Bytes>,
@@ -68,6 +72,9 @@ pub enum FileState {
 
 impl Attached {
     pub fn state(&self) -> FileState {
+        if self.reference.is_some() {
+            return FileState::Ready;
+        }
         match (&self.refusal, self.accepted, &self.data) {
             (Some(_), _, _) => FileState::Refused,
             (None, false, _) => FileState::Checking,
@@ -195,18 +202,10 @@ impl Tray {
             match file {
                 Err(why) => self.say(why),
                 Ok(_) if self.items.len() >= MAX_CHECK_FILES => self.say(TOO_MANY.to_owned()),
-                Ok(o) => self.items.push(Attached {
-                    id: next_id(),
-                    kind: FileKind::Other,
-                    name: o.name,
-                    media_type: o.media_type,
-                    size: o.size,
-                    accepted: false,
-                    source: Some(o.source),
-                    data: None,
-                    thumb: None,
-                    refusal: None,
-                }),
+                Ok(o) => match self.too_long(&o) {
+                    Some(why) => self.say(why),
+                    None => self.push(o),
+                },
             }
         }
     }
@@ -229,10 +228,12 @@ impl Tray {
     /// question at a time; files already accepted come first. `None` while one is out.
     pub fn check_due(&mut self, vendor: VendorKind) -> Option<(u64, Vec<FileCandidate>)> {
         let new = self.items.iter().any(|i| !i.accepted);
-        if self.check.is_some() || self.items.is_empty() || (!new && self.vendor == Some(vendor)) {
+        let bytes = |i: &&Attached| i.reference.is_none();
+        if self.check.is_some() || !self.items.iter().any(|i| bytes(&i)) || (!new && self.vendor == Some(vendor)) {
             return None;
         }
-        let ordered = self.items.iter().filter(|i| i.accepted).chain(self.items.iter().filter(|i| !i.accepted));
+        let accepted = self.items.iter().filter(bytes).filter(|i| i.accepted);
+        let ordered = accepted.chain(self.items.iter().filter(|i| !i.accepted));
         let (ids, files) =
             ordered.map(|i| (i.id, FileCandidate { name: i.name.clone(), media_type: i.media_type.clone(), size: i.size })).unzip();
         let ticket = next_id();
@@ -314,14 +315,6 @@ impl Tray {
         self.notice = None;
     }
 
-    /// The files of a write, sharing their bytes. Only call with nothing blocking.
-    pub fn uploads(&self) -> Vec<Upload> {
-        self.items
-            .iter()
-            .filter_map(|i| i.data.clone().map(|data| Upload { name: i.name.clone(), media_type: i.media_type.clone(), data }))
-            .collect()
-    }
-
     /// The host took these: they leave. Files added since stay.
     pub fn sent(&mut self, ids: &[u64]) {
         self.items.retain(|i| !ids.contains(&i.id));
@@ -335,7 +328,7 @@ impl Tray {
     /// is said.
     pub fn settled(mut self) -> Self {
         let added = self.items.len();
-        self.items.retain(|i| i.data.is_some());
+        self.items.retain(|i| i.data.is_some() || i.reference.is_some());
         if self.preparing > 0 || self.items.len() < added {
             self.notice = Some(NOT_CARRIED.to_owned());
         }
@@ -390,6 +383,9 @@ impl Tray {
         }
     }
 }
+
+#[path = "attach_refs.rs"]
+mod refs;
 
 #[cfg(test)]
 #[path = "attach_model_tests.rs"]

@@ -4,7 +4,7 @@
 use std::future::Future;
 use std::time::Duration;
 
-use fugue_hostlink::MAX_CHECK_FILES;
+use fugue_hostlink::{ComposerCommand, SessionComposer, Upload, MAX_CHECK_FILES};
 use gpui::{AppContext as _, Entity, ImageFormat, TestAppContext};
 use tokio::sync::oneshot;
 
@@ -13,7 +13,7 @@ use crate::attach_read::tests::Scratch;
 use crate::attach_read::Picked;
 use crate::composer::ComposerStore;
 use crate::composer_files::{Added, LOOK_DEADLINE, NOT_LOOKED, STILL_WAITING};
-use crate::composer_tests::open;
+use crate::composer_tests::{host_in, open, open_with};
 use crate::dropped_paths::{look, Looked};
 
 fn store(cx: &mut TestAppContext) -> Entity<ComposerStore> {
@@ -36,38 +36,42 @@ fn tray(store: &Entity<ComposerStore>, cx: &mut TestAppContext) -> (usize, Optio
     store.read_with(cx, |s, _| s.state.tray().map_or((0, None), |t| (t.items().len(), t.notice().map(str::to_owned))))
 }
 
-#[gpui::test]
-async fn paths_alone_come_back_and_attach_nothing(cx: &mut TestAppContext) {
-    let (scratch, store) = (Scratch::new(), store(cx));
-    let count = MAX_CHECK_FILES + 8;
-    let names: Vec<String> = (0..count).map(|n| format!("{n}.txt")).collect();
-    let named = add(&store, scratch.picked(&names.iter().map(String::as_str).collect::<Vec<_>>()), cx).await.named.unwrap();
-    assert_eq!((named.count, named.text.lines().count()), (count, count));
-    assert_eq!(tray(&store, cx), (0, None));
-    store.read_with(cx, |s, _| assert_eq!(s.state.files_block(), None));
+fn names(count: usize, extension: &str) -> Vec<String> {
+    (0..count).map(|n| format!("{n}.{extension}")).collect()
+}
+
+fn picked(scratch: &Scratch, names: &[String]) -> Vec<Picked> {
+    scratch.picked(&names.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
 #[gpui::test]
-async fn a_mix_attaches_the_images_and_paths_do_not_count_against_the_limit(cx: &mut TestAppContext) {
+async fn paths_are_chips_that_wait_for_nothing(cx: &mut TestAppContext) {
     let (scratch, store) = (Scratch::new(), store(cx));
-    let names: Vec<String> = (0..10).map(|n| format!("{n}.png")).chain((0..MAX_CHECK_FILES).map(|n| format!("{n}.txt"))).collect();
-    let named = add(&store, scratch.picked(&names.iter().map(String::as_str).collect::<Vec<_>>()), cx).await.named.unwrap();
-    assert_eq!(named.count, MAX_CHECK_FILES);
-    assert_eq!(tray(&store, cx), (10, None));
+    let added = add(&store, picked(&scratch, &names(MAX_CHECK_FILES + 8, "txt")), cx).await;
+    assert_eq!((added, tray(&store, cx)), (Added::default(), (MAX_CHECK_FILES, Some(TOO_MANY.to_owned()))));
+    store.update(cx, |s, _| {
+        assert_eq!(s.state.files_block(), None);
+        assert!(s.state.check_due().is_none(), "nothing of a reference is asked about");
+    });
+}
 
-    let (store, more) = (self::store(cx), Scratch::new());
-    let names: Vec<String> = (0..=MAX_CHECK_FILES).map(|n| format!("{n}.png")).collect();
-    let none = add(&store, more.picked(&names.iter().map(String::as_str).collect::<Vec<_>>()), cx).await;
-    assert_eq!((none, tray(&store, cx)), (Added::default(), (10, Some(TOO_MANY.to_owned()))));
+#[gpui::test]
+async fn a_mix_stays_in_the_order_given_and_only_the_images_are_asked_about(cx: &mut TestAppContext) {
+    let (scratch, store) = (Scratch::new(), store(cx));
+    let added = store.update(cx, |s, cx| s.add_files_to("s1".into(), scratch.picked(&["a.txt", "b.png", "c.md"]), cx));
+    added.await;
+    store.read_with(cx, |s, _| {
+        let order: Vec<_> = s.state.attached().iter().map(|f| (f.name.as_str(), f.reference.is_some())).collect();
+        assert_eq!(order, [("a.txt", true), ("b.png", false), ("c.md", true)]);
+    });
 }
 
 #[gpui::test]
 async fn a_refused_path_is_said_and_the_rest_goes_on(cx: &mut TestAppContext) {
     let (scratch, store) = (Scratch::new(), store(cx));
-    let named = add(&store, scratch.picked(&["a @b.txt", "ok.txt"]), cx).await.named.unwrap();
-    assert!(named.count == 1 && named.text.contains(&scratch.0.join("ok.txt").display().to_string()));
+    add(&store, scratch.picked(&["a @b.txt", "ok.txt"]), cx).await;
     let (files, notice) = tray(&store, cx);
-    assert!(files == 0 && notice.unwrap().starts_with("\"a @b.txt\" was not added"));
+    assert!(files == 1 && notice.unwrap().starts_with("\"a @b.txt\" was not added"));
 }
 
 /// A look that answers only after `seconds`, with what is there.
@@ -125,7 +129,8 @@ async fn a_hung_look_keeps_its_slot_past_the_deadline(cx: &mut TestAppContext) {
         answer.send(()).unwrap();
     }
     cx.run_until_parked();
-    assert!(add(&store, scratch.picked(&["c.txt"]), cx).await.named.is_some());
+    add(&store, scratch.picked(&["c.txt"]), cx).await;
+    assert_eq!(tray(&store, cx).0, 2);
 }
 
 #[gpui::test]
@@ -133,6 +138,51 @@ async fn chips_whose_draft_has_no_tray_any_more_are_counted(cx: &mut TestAppCont
     let (scratch, store) = (Scratch::new(), store(cx));
     let added = store.update(cx, |s, cx| s.add_files_to("s1".into(), scratch.picked(&["a.png", "b.txt"]), cx));
     store.update(cx, |s, cx| s.drop_files("s1", cx));
-    let added = added.await;
-    assert_eq!((added.lost, added.named.map(|n| n.count)), (1, Some(1)));
+    assert_eq!(added.await.lost, 2);
+}
+
+/// A composer of session `s1` with `a b.txt` added, on a host that takes references or not.
+async fn with_a_file(takes: bool, cx: &mut TestAppContext) -> (Scratch, Entity<ComposerStore>) {
+    let (scratch, store) = (Scratch::new(), store(cx));
+    store.update(cx, |s, _| s.state = open_with(SessionComposer { takes_file_references: takes, ..host_in("ready", "") }));
+    add(&store, scratch.picked(&["a b.txt"]), cx).await;
+    (scratch, store)
+}
+
+/// The text and files of the Send of `typed`.
+fn sent(store: &Entity<ComposerStore>, typed: &str, cx: &mut TestAppContext) -> (String, Vec<Upload>) {
+    store.update(cx, |s, _| {
+        assert!(s.state.can_submit(typed), "files alone are a message");
+        let Some(ComposerCommand::Send { text, files, .. }) = s.state.submit(typed, "c1") else { panic!("no send") };
+        (text, files)
+    })
+}
+
+#[gpui::test]
+async fn a_host_that_takes_references_gets_the_path_apart_from_the_text(cx: &mut TestAppContext) {
+    for typed in ["read it", ""] {
+        let (scratch, store) = with_a_file(true, cx).await;
+        let (text, files) = sent(&store, typed, cx);
+        let path = scratch.0.join("a b.txt").display().to_string();
+        assert_eq!(text, typed);
+        assert_eq!(files.iter().filter_map(|f| f.reference.as_ref()).map(|r| r.path.clone()).collect::<Vec<_>>(), [path]);
+    }
+}
+
+#[gpui::test]
+async fn a_host_that_takes_none_gets_the_quoted_path_in_the_text(cx: &mut TestAppContext) {
+    for typed in ["read it", ""] {
+        let (scratch, store) = with_a_file(false, cx).await;
+        let (text, files) = sent(&store, typed, cx);
+        let line = format!("'{}'", scratch.0.join("a b.txt").display());
+        let want = if typed.is_empty() { line } else { format!("{typed}\n{line}") };
+        assert_eq!((text, files.len()), (want, 0));
+    }
+}
+
+#[gpui::test]
+async fn a_reference_moves_to_another_composer_with_its_draft(cx: &mut TestAppContext) {
+    let (_scratch, store) = with_a_file(true, cx).await;
+    let tray = store.update(cx, |s, _| std::mem::take(s.state.tray_mut("s1")).settled());
+    assert_eq!((tray.items().len(), tray.notice()), (1, None));
 }

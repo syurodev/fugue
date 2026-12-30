@@ -2,6 +2,7 @@
 //! the display view. The port of the content half of `internal/app/transcript_items.go` and of the
 //! view types of `transcript_topics.go`.
 
+use crate::services::vendor::FOLDER_TYPE;
 use fugue_platform::errcode::{Code, Error};
 use fugue_transcript::{
     build_view, fit_storage, ApprovalContent, AssistantMessageContent, CommandContent, Content, FileChangeContent, FileSummary, Kind,
@@ -9,7 +10,7 @@ use fugue_transcript::{
     TeamProposalContent, ToolCallContent, TurnDiffContent, TurnDiffFile, UserMessageContent, View as Shown, ViewKind, HOOK_OUTCOME_UNKNOWN,
 };
 use fugue_vendor_contract::composer::format_attachment_size;
-use fugue_vendor_contract::{kind_of_media_type, AttachmentKind, MAX_ATTACHMENTS};
+use fugue_vendor_contract::{kind_of_media_type, AttachmentKind, MAX_ATTACHMENTS, MAX_FILE_REFERENCES};
 use serde_json::{Map, Value};
 
 /// The bytes a title, an input or a step of a view may have.
@@ -55,7 +56,7 @@ impl View {
         let files: usize = self.files.iter().map(|file| 48 + file.header.len()).sum();
         let steps: usize = self.steps.iter().map(|step| 16 + step.len()).sum();
         let hook = self.hook.as_ref().map_or(0, |hook| 64 + hook.name.len() + hook.event.len() + hook.outcome.len());
-        let sent: usize = self.attachments.iter().map(|file| 64 + file.name.len() + file.size_label.len()).sum();
+        let sent: usize = self.attachments.iter().map(|file| 64 + file.name.len() + file.size_label.len() + file.path.len()).sum();
         192 + self.text.len() + self.title.len() + self.input.len() + self.link.len() + files + steps + hook + sent
     }
 }
@@ -138,6 +139,7 @@ pub(super) fn decode(kind: Kind, data: &[u8]) -> Result<Option<Content>, Error> 
                     size: f.number("Size")?.unwrap_or(0),
                     pieces: f.texts("Pieces")?,
                     image_id: f.text("ImageId")?,
+                    path: f.text("Path")?,
                 })
             };
             let files = f.list("Files")?.into_iter().map(file).collect::<Result<_, _>>()?;
@@ -227,7 +229,10 @@ pub(super) fn redact(content: &mut Content, redactor: &dyn Redactor) {
     match content {
         Content::UserMessage(v) => {
             v.attachments.iter_mut().for_each(|a| mask_in(a, redactor));
-            v.files.iter_mut().for_each(|f| mask_in(&mut f.name, redactor));
+            v.files.iter_mut().for_each(|f| {
+                mask_in(&mut f.name, redactor);
+                mask_in(&mut f.path, redactor);
+            });
         }
         Content::Plan(v) => v.steps.iter_mut().for_each(|s| mask_in(s, redactor)),
         Content::TurnDiff(v) => v.files.iter_mut().for_each(|f| mask_in(&mut f.path, redactor)),
@@ -320,18 +325,17 @@ pub(super) fn item_view(mut content: Content, kind: Kind, redactor: &dyn Redacto
 fn attachments_of(files: Vec<MessageFile>) -> Vec<RowAttachment> {
     let row = |file: MessageFile| {
         let kind = match kind_of_media_type(&file.media_type) {
+            _ if !file.path.is_empty() && file.media_type == FOLDER_TYPE => "folder",
+            _ if !file.path.is_empty() => "file",
             AttachmentKind::Image => "image",
             AttachmentKind::Pdf => "pdf",
             _ => "text",
         };
-        RowAttachment {
-            name: file.name,
-            kind: kind.to_owned(),
-            size_label: format_attachment_size(file.size),
-            readable: kind == "image" && !file.pieces.is_empty(),
-        }
+        let size_label = if kind == "folder" { "Folder".to_owned() } else { format_attachment_size(file.size) };
+        let readable = kind == "image" && !file.pieces.is_empty();
+        RowAttachment { name: file.name, kind: kind.to_owned(), size_label, readable, path: file.path }
     };
-    files.into_iter().take(MAX_ATTACHMENTS).map(row).collect()
+    files.into_iter().take(MAX_ATTACHMENTS + MAX_FILE_REFERENCES).map(row).collect()
 }
 
 impl View {
@@ -351,5 +355,16 @@ pub(super) fn detail_fields(mut content: Content) -> (String, String) {
         Content::Command(v) => (untab(format!("{} {}", v.name, v.args.join(" ")).trim()), String::new()),
         Content::Plan(v) => (untab(&v.steps.join("\n")), String::new()),
         _ => (largest(large_fields(&mut content)).map(|text| untab(text)).unwrap_or_default(), String::new()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cache_bound_counts_the_path_of_a_file() {
+        let size = |path: String| View { attachments: vec![RowAttachment { path, ..Default::default() }], ..View::default() }.size();
+        assert_eq!(size("p".repeat(4096)) - size(String::new()), 4096);
     }
 }

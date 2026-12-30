@@ -23,7 +23,9 @@ impl ComposerState {
         self.pending_line = None;
         self.note = None;
         self.write_starts(&key, command_id);
-        self.inflight.insert(key, Inflight { op, text: text.to_owned(), files, call: None, resends: 0, held_back: false });
+        let references = self.takes_references();
+        let write = Inflight { op, text: text.to_owned(), files, call: None, resends: 0, held_back: false, references };
+        self.inflight.insert(key, write);
         Some(())
     }
 
@@ -90,7 +92,8 @@ impl ComposerState {
                 (op, fresh.to_owned())
             }
         };
-        let uploads: Vec<Upload> = self.files.get(&key).map_or_else(Vec::new, |t| t.uploads());
+        let references = self.takes_references();
+        let uploads: Vec<Upload> = self.files.get(&key).map_or_else(Vec::new, |t| t.uploads(references));
         if !prompt_fits(&text, !uploads.is_empty()) {
             self.error = Some((key, PROMPT_TOO_LONG.to_owned()));
             return None;
@@ -294,7 +297,7 @@ impl ComposerState {
                 effect.clear = Some((draft_key.to_owned(), held.text));
                 effect.select = shown.then_some(session_id);
             }
-            Ok(Started { session_id, send_id, sent: Err(failure) }) => {
+            Ok(Started { session_id, send_id, sent: Err(failure), said }) => {
                 self.error = Some((session_id.clone(), failure.code.clone()));
                 // The start is done; what may repeat is its first send, under the id the link gave it. The host may still
                 // be doing it: the session's composer then repeats it at once, unless the draft or its files changed.
@@ -303,7 +306,7 @@ impl ComposerState {
                 self.retry = is_transient(&failure.code).then(|| Retry {
                     key: session_id.clone(),
                     op: Op::Send,
-                    text: self.composed(draft_key, &held.text, &held.files),
+                    text: self.composed_for(draft_key, &held.text, &held.files, held.references),
                     files: held.files,
                     command_id: send_id,
                     send_id: String::new(),
@@ -313,11 +316,12 @@ impl ComposerState {
                 effect.clear = Some((draft_key.to_owned(), held.text.clone()));
                 effect.select = shown.then(|| session_id.clone());
                 let files = self.files.remove(draft_key).unwrap_or_default().settled();
+                let said = said.map(|line| (session_id.clone(), line));
                 effect.handoff = Some(Handoff {
                     session_id,
                     text: held.text,
                     error: self.error.take(),
-                    said: None,
+                    said,
                     retry: self.retry.take(),
                     files,
                     delivery: None,

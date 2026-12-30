@@ -71,7 +71,7 @@ async fn a_message_sent_during_a_flood_is_not_stored_behind_it() {
     host.vendor.script.lock().unwrap().flood = Some((5000, call(&session, "flood", "running", 0, "ls")));
     host.vendor.emit(started(&session, "first"));
     reaches(&host, &session, at + 1).await;
-    let message = ops::Message { session_id: session.clone(), text: "and this".to_owned(), attachments: Vec::new() };
+    let message = ops::Message { session_id: session.clone(), text: "and this".to_owned(), attachments: Vec::new(), files: Vec::new() };
     host.service.steer_command("steer-1", message).await.unwrap();
     let early = host.transcripts.records().events_since(&session, at, 1000).await.unwrap();
     let steered = early.iter().any(|event| event.metadata.item_kind == "user_message");

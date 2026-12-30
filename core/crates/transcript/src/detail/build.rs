@@ -8,6 +8,7 @@ use super::guard::{reason_line, redact_detail, MAX_RESPONSE_BYTES};
 use super::{strip_ansi, Detail, DetailCut, DetailLabels, DetailSource, DetailText, TerminalBody};
 use super::{FULL_BYTES, PREVIEW_BYTES, PREVIEW_LINES};
 use crate::item::Kind;
+use crate::row::own_tool;
 use crate::row::{first, inspect_row, RowItem, RowSpec};
 use crate::text::{prefix, valid_utf8};
 
@@ -197,6 +198,17 @@ impl Builder<'_> {
     }
 
     fn tool(&mut self) {
+        // The row of a tool of Fugue says words, so the opened row names it, over its arguments.
+        if let Some(own) = own_tool(&self.item) {
+            self.named_input(own.name);
+            // Without a result yet the arguments are the body: an empty output card says nothing.
+            if self.text.is_empty() {
+                self.d.text = self.d.input.take();
+            } else {
+                self.set_full_text();
+            }
+            return;
+        }
         if self.by_verb() {
             return;
         }

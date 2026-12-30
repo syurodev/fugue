@@ -56,9 +56,10 @@ fn the_transcript_caps_are_pinned() {
 #[test]
 fn the_composer_caps_are_pinned_and_a_max_prompt_fits_its_row() {
     let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
-    // The three writes that carry attachments: 25 MiB of files, 256 KiB of text and framing, under the host's 26 MiB.
+    // The three writes that carry attachments: 25 MiB of files, 256 KiB of text, 64 KiB of references and framing,
+    // under the host's 26 MiB.
     for path in [SEND, STEER, QUEUE_PROMPT] {
-        assert_eq!(cap(path), Some((25 * 1024 + 256 + 8) * 1024), "{path}");
+        assert_eq!(cap(path), Some((25 * 1024 + 256 + 8 + 64 + 4) * 1024), "{path}");
         assert!(cap(path).is_some_and(|c| c < 26 * 1024 * 1024), "{path}");
     }
     // The check carries names and sizes, never bytes.

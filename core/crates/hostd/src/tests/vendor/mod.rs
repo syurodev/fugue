@@ -25,6 +25,7 @@ mod fake;
 mod fake_controls;
 mod fake_events;
 mod faults;
+mod fitting;
 mod gate;
 mod group;
 mod group_guards;
@@ -36,6 +37,7 @@ mod order;
 mod own_turns;
 mod peers;
 mod real_cli;
+mod references;
 mod resume;
 mod send_now;
 mod served;
@@ -276,7 +278,7 @@ impl Host {
     }
 
     async fn send(&self, command: &str, session: &str, text: &str) -> Result<(), failure::Failed> {
-        let message = ops::Message { session_id: session.to_owned(), text: text.to_owned(), attachments: Vec::new() };
+        let message = ops::Message { session_id: session.to_owned(), text: text.to_owned(), attachments: Vec::new(), files: Vec::new() };
         self.service.send_command(command, message).await
     }
 

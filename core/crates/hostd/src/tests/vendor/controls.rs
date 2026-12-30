@@ -148,7 +148,7 @@ async fn the_queued_messages_of_the_vendor_are_withdrawn_beside_the_actor() {
     host.vendor.steer_gate.hold();
     let (service, id) = (Arc::clone(&host.service), session.clone());
     let steering = tokio::spawn(async move {
-        let message = ops::Message { session_id: id, text: "more".to_owned(), attachments: Vec::new() };
+        let message = ops::Message { session_id: id, text: "more".to_owned(), attachments: Vec::new(), files: Vec::new() };
         service.steer_command("steer-1", message).await
     });
     host.vendor.steer_gate.entered.notified().await;
@@ -214,7 +214,7 @@ async fn queued_messages_are_cancelled_also_while_a_message_is_on_its_way() {
     let send = |command: &'static str| {
         let (service, id) = (Arc::clone(&host.service), session.clone());
         tokio::spawn(async move {
-            let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new() };
+            let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new(), files: Vec::new() };
             service.send_command(command, message).await
         })
     };

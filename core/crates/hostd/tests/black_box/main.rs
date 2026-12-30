@@ -14,6 +14,7 @@ mod child;
 mod limits;
 mod parent;
 mod principal;
+mod references;
 mod sessions;
 mod support;
 mod vendor;

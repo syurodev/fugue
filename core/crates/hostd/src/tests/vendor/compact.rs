@@ -17,7 +17,7 @@ async fn offer(host: &Host, session: &str) -> Option<String> {
 }
 
 async fn press(host: &Host, command: &str, session: &str) -> Result<(), failure::Failed> {
-    let message = ops::Message { session_id: session.to_owned(), text: "/compact".to_owned(), attachments: Vec::new() };
+    let message = ops::Message { session_id: session.to_owned(), text: "/compact".to_owned(), attachments: Vec::new(), files: Vec::new() };
     host.service.compact_command(command, message).await
 }
 
@@ -123,7 +123,7 @@ async fn a_press_never_resumes_a_stopped_session_as_a_typed_command_does() {
 #[tokio::test(flavor = "multi_thread")]
 async fn only_the_command_alone_is_a_compaction() {
     let (host, session) = answered().await;
-    let message = ops::Message { session_id: session.clone(), text: "/compact now".to_owned(), attachments: Vec::new() };
+    let message = ops::Message { session_id: session.clone(), text: "/compact now".to_owned(), attachments: Vec::new(), files: Vec::new() };
     let refused = host.service.compact_command("c-1", message).await.unwrap_err();
     assert_eq!(refused.code, Code::InvalidArgument);
     assert_eq!(host.vendor.sent(), ["hello"]);
@@ -174,7 +174,7 @@ async fn a_compaction_the_vendor_runs_itself_holds_compact_back_in_any_state() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_actor_refuses_a_compact_that_meets_an_open_turn() {
     let (host, session) = in_a_vendor_turn().await;
-    let message = ops::Message { session_id: session.clone(), text: "/compact".to_owned(), attachments: Vec::new() };
+    let message = ops::Message { session_id: session.clone(), text: "/compact".to_owned(), attachments: Vec::new(), files: Vec::new() };
     let ops::Prepared { input, sent, claim, .. } = ops::prepare("send", "c-1", message).unwrap();
     let live = host.service.live(&session).unwrap();
     let asked = live.call(|reply| Command::Send { input, sent, claim, compaction: true, reply }).await.unwrap();
@@ -209,8 +209,13 @@ async fn a_refusal_of_the_cli_and_a_subagents_work_are_nothing_to_compact_and_a_
 #[tokio::test(flavor = "multi_thread")]
 async fn a_compaction_takes_no_attachment() {
     let (host, session) = answered().await;
-    let file = Attachment { name: "a.txt".to_owned(), media_type: "text/plain".to_owned(), data: std::sync::Arc::new(b"x".to_vec()) };
-    let message = ops::Message { session_id: session.clone(), text: "/compact".to_owned(), attachments: vec![file] };
+    let file = Attachment {
+        name: "a.txt".to_owned(),
+        media_type: "text/plain".to_owned(),
+        data: std::sync::Arc::new(b"x".to_vec()),
+        note: String::new(),
+    };
+    let message = ops::Message { session_id: session.clone(), text: "/compact".to_owned(), attachments: vec![file], files: Vec::new() };
     assert_eq!(host.service.compact_command("c-1", message).await.unwrap_err().code, Code::InvalidArgument);
     assert_eq!(host.vendor.sent(), ["hello"]);
     host.stop().await;
