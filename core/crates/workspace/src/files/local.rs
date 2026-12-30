@@ -53,8 +53,11 @@ const EXECUTE_BITS: u32 = 0o111;
 /// The rule, on a path with its links resolved and the mode of what is there.
 pub fn open_action(resolved: &Path, directory: bool, mode: u32) -> OpenAction {
     let extension = resolved.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+    // A folder named exactly `.app` is a bundle too, though such a name has no extension.
+    let after_dot = resolved.file_name().and_then(|name| name.to_str()).and_then(|name| name.rsplit_once('.'));
+    let suffix = after_dot.map(|(_, suffix)| suffix.to_ascii_lowercase()).unwrap_or_default();
     let runnable = match directory {
-        true => BUNDLES.contains(&extension.as_str()),
+        true => BUNDLES.contains(&suffix.as_str()),
         false => !OPENABLE.contains(&extension.as_str()) || mode & EXECUTE_BITS != 0,
     };
     match runnable {

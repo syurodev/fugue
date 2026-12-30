@@ -175,9 +175,21 @@ fn only_a_harmless_file_is_opened_with_its_application() {
         assert_eq!(at("/a/b.md", false, 0o100_644 | bit), OpenAction::Reveal, "an execute bit");
     }
     assert_eq!(at("/a/docs", true, 0o040_755), OpenAction::Open, "a folder is not run");
-    for bundle in
-        ["/a/X.app", "/a/x.Bundle", "/a/x.workflow", "/a/x.action", "/a/x.prefPane", "/a/x.saver", "/a/x.pkg", "/a/x.mpkg", "/a/x.plugin"]
-    {
+    for bundle in [
+        "/a/X.app",
+        "/a/x.Bundle",
+        "/a/x.workflow",
+        "/a/x.action",
+        "/a/x.prefPane",
+        "/a/x.saver",
+        "/a/x.pkg",
+        "/a/x.mpkg",
+        "/a/x.plugin",
+        "/a/.app",
+        "/a/.Bundle",
+        "/a/.workflow",
+        "/a/.action",
+    ] {
         assert_eq!(at(bundle, true, 0o040_755), OpenAction::Reveal, "{bundle}");
     }
 }

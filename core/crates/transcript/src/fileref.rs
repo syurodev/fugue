@@ -117,7 +117,14 @@ pub fn split_link(target: &str) -> (&str, i64, i64) {
 /// Reads a markdown link target that names a file, as [`parse_file_ref`] does a code span.
 pub fn parse_link_file(target: &str) -> Option<FileRef> {
     let (path, line, line_end) = split_link(target);
-    Some(FileRef { line, line_end, ..parse_file_ref(path)? })
+    // `/notes.md` has no directory to make it a path in code, where `/help` is a command; a link target says
+    // that it is one.
+    let at_the_top = path.strip_prefix('/').filter(|name| !name.contains('/') && parse_file_ref(name).is_some());
+    let path = match at_the_top {
+        Some(_) => path.to_owned(),
+        None => parse_file_ref(path)?.path,
+    };
+    Some(FileRef { path, line, line_end, folder: false })
 }
 
 /// The punctuation that ends a sentence, not a mention.

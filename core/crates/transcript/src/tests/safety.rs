@@ -340,3 +340,14 @@ fn a_link_target_is_split_into_its_path_and_lines() {
     let listed = parse_link_file("src/a.rs:12:5").map(|file| (file.path, file.line));
     assert_eq!(listed, Some(("src/a.rs".to_owned(), 12)));
 }
+
+#[test]
+fn a_link_to_a_file_right_below_the_top_or_home_is_listed_and_the_same_word_in_code_is_not() {
+    for target in ["/notes.md", "~/notes.md", "/notes.md#L2"] {
+        assert!(parse_link_file(target).is_some(), "{target}");
+    }
+    for target in ["/help", "/help.", "//host.md", "/", "/.md"] {
+        assert!(parse_link_file(target).is_none(), "{target}");
+    }
+    assert!(parse_file_ref("/notes.md").is_none());
+}
