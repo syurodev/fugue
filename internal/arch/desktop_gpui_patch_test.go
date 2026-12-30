@@ -13,6 +13,22 @@ import (
 
 var gpuiFullCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
+// gpuiLockSources lists the sources of each package name in a parsed Cargo.lock.
+func gpuiLockSources(lock map[string]any) map[string][]string {
+	sources := map[string][]string{}
+	packages, ok := lock["package"].([]any)
+	if !ok {
+		return sources
+	}
+	for _, p := range packages {
+		if pkg, ok := p.(map[string]any); ok {
+			name := tomlString(pkg, "name")
+			sources[name] = append(sources[name], tomlString(pkg, "source"))
+		}
+	}
+	return sources
+}
+
 func gpuiPatchViolations(r repo) ([]string, error) {
 	const lockFile = gpuiRoot + "/Cargo.lock"
 	manifest, err := parseToml(r, gpuiRoot+"/Cargo.toml")
@@ -32,13 +48,7 @@ func gpuiPatchViolations(r repo) ([]string, error) {
 	if _, unused := tomlTable(lock, "patch")["unused"]; unused {
 		out = append(out, lockFile+": a [[patch.unused]] entry, so a patch of Cargo.toml is not used")
 	}
-	sources := map[string][]string{}
-	packages, _ := lock["package"].([]any)
-	for _, p := range packages {
-		pkg, _ := p.(map[string]any)
-		name := tomlString(pkg, "name")
-		sources[name] = append(sources[name], tomlString(pkg, "source"))
-	}
+	sources := gpuiLockSources(lock)
 	for name := range patches {
 		patch := tomlTable(patches, name)
 		git, rev := tomlString(patch, "git"), tomlString(patch, "rev")
