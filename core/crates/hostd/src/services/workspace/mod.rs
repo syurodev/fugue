@@ -16,8 +16,10 @@ mod errors;
 mod files;
 mod items;
 mod lifecycle;
+mod line_diff;
 mod links;
 mod look;
+mod marks;
 mod notice;
 mod reader;
 mod routes;
@@ -50,6 +52,7 @@ use crate::state::{ClientKind, HostState};
 
 #[cfg(test)]
 pub(crate) use accounts::account_settings;
+pub(crate) use marks::{MarkSource, Still};
 pub(crate) use reader::Reader;
 pub(crate) use routes::routes;
 #[cfg(test)]
@@ -110,6 +113,7 @@ pub(crate) struct WorkspaceHost {
     wait: Duration,
     probe: Probe,
     baselines: OnceLock<TurnBaselines>,
+    marks: OnceLock<marks::MarkSource>,
     watch: watch::Watch,
     supervisor: Supervisor,
 }
@@ -148,6 +152,7 @@ impl WorkspaceHost {
             wait: setup.wait,
             probe: setup.probe,
             baselines: OnceLock::new(),
+            marks: OnceLock::new(),
             watch: watch::Watch::new(),
             supervisor: Supervisor::new(&CancellationToken::new(), tasks, report),
         });
@@ -162,6 +167,12 @@ impl WorkspaceHost {
     pub(crate) fn serve_baselines(&self, baselines: TurnBaselines) {
         // Set once, before the routes are made.
         let _ = self.baselines.set(baselines);
+    }
+
+    /// Has `ReadLocalFile` mark changed lines. Without this it keeps no baseline to mark them by.
+    pub(crate) fn serve_marks(&self, source: marks::MarkSource) {
+        // Set once, before the routes are made.
+        let _ = self.marks.set(source);
     }
 
     fn register_topics(self: &Arc<Self>) -> Result<(), Error> {

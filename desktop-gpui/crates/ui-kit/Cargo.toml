@@ -10,6 +10,8 @@ gpui.workspace = true
 gpui-base.workspace = true
 gpui-component.workspace = true
 gpui-kit-assets.workspace = true
+tree-sitter-bash.workspace = true
+tree-sitter-yaml.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

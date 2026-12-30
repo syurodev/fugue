@@ -13,14 +13,14 @@ use fugue_workspace::{Kind, Workspace};
 
 use super::errors::{refused, said};
 use super::work::{Begun, Lane};
-use super::{links, watch, Caller, WorkspaceHost};
+use super::{links, marks, watch, Caller, WorkspaceHost};
 use crate::errors::rpc_error;
 use crate::services::dedup::fingerprint;
 
 const QUERY_MAX_BYTES: usize = 256;
 
 /// A count as the API carries it. Files are capped far below the limit.
-fn wire(n: impl TryInto<i64>) -> i64 {
+pub(super) fn wire(n: impl TryInto<i64>) -> i64 {
     n.try_into().unwrap_or(i64::MAX)
 }
 
@@ -42,7 +42,7 @@ fn bounds(start_line: i64, end_line: i64) -> RpcResult<()> {
 
 impl WorkspaceHost {
     /// The workspace as it is now.
-    async fn current(self: &Arc<Self>, id: String) -> RpcResult<Workspace> {
+    pub(super) async fn current(self: &Arc<Self>, id: String) -> RpcResult<Workspace> {
         self.on_workspace(id, |host, db, id| {
             let workspace = host.model.get(db, id).map_err(refused)?;
             host.watch.note(&workspace);
@@ -52,7 +52,7 @@ impl WorkspaceHost {
     }
 
     /// Runs `work` on the workspace `id` in `lane`.
-    async fn with_workspace<T: Send + 'static>(
+    pub(super) async fn with_workspace<T: Send + 'static>(
         self: &Arc<Self>,
         id: String,
         lane: Lane,
@@ -136,18 +136,30 @@ impl WorkspaceHost {
                 .await?;
             return Ok(pb::ReadLocalFileResponse { kind: "link".to_owned(), link: Some(link).into(), ..Default::default() });
         }
+        let basis = match req.marks {
+            true => Some(self.marks_basis(&req.workspace_id, &req.root_name, &req.path, &req.marks_session_id).await?),
+            false => None,
+        };
         let (file, several_roots) = self
             .with_workspace(req.workspace_id, Lane::Files, move |host, ws| {
-                let known = Some(req.known_stamp.as_str()).filter(|known| !known.is_empty());
-                match host.model.read_local_file_since(ws, &req.root_name, &req.path, (req.start_line, req.end_line), known) {
+                let known = match &basis {
+                    Some(basis) => basis.known(&req.known_stamp, req.marks_full_old_line),
+                    None => Some(req.known_stamp.as_str()).filter(|known| !known.is_empty()),
+                };
+                let mut file = match host.model.read_local_file_since(ws, &req.root_name, &req.path, (req.start_line, req.end_line), known)
+                {
                     // An answer, not an error: a client is told apart from a path it may not name.
-                    Err(err) if err.kind == Kind::PermissionDenied => Ok(None),
-                    read => read.map(Some),
+                    Err(err) if err.kind == Kind::PermissionDenied => return Ok((None, ws.roots.len() > 1)),
+                    read => read?,
+                };
+                let mut marks = None;
+                if let Some(basis) = basis {
+                    (marks, file.stamp) = basis.marks(&file, req.marks_full_old_line, marks::BUDGET);
                 }
-                .map(|file| (file, ws.roots.len() > 1))
+                Ok((Some((file, marks)), ws.roots.len() > 1))
             })
             .await?;
-        let Some(file) = file else {
+        let Some((file, marks)) = file else {
             return Ok(pb::ReadLocalFileResponse { kind: "no_permission".to_owned(), ..Default::default() });
         };
         let (kind, content, total_lines, truncated) = match file.content {
@@ -174,6 +186,7 @@ impl WorkspaceHost {
                 OpenAction::Reveal => "reveal",
             }
             .to_owned(),
+            marks: marks.into(),
             ..Default::default()
         })
     }
@@ -236,33 +249,5 @@ impl WorkspaceHost {
             .map(|file| pb::FoundFile { root_name: file.root_name, path: file.path, ..Default::default() })
             .collect();
         Ok(pb::FindWorkspaceFilesResponse { files, truncated: found.truncated, ..Default::default() })
-    }
-
-    /// What a file held when the turn of this session that last changed it started, from the copy
-    /// the turn snapshots keep in memory. It is looked up by name, so that a file that is gone is
-    /// not refused: one a turn was seen to delete answers `none`. The path is confined to the root
-    /// like that of a read.
-    pub(super) async fn turn_baseline(
-        self: Arc<Self>,
-        _: Caller,
-        req: pb::ReadTurnBaselineRequest,
-    ) -> RpcResult<pb::ReadTurnBaselineResponse> {
-        if req.session_id.is_empty() {
-            return Err(said(Code::InvalidArgument, "session_id is required"));
-        }
-        let path = self
-            .with_workspace(req.workspace_id, Lane::Files, move |host, ws| host.model.resolve_path_or_gone(ws, &req.root_name, &req.path))
-            .await?;
-        let Some(baselines) = self.baselines.get() else {
-            return Ok(pb::ReadTurnBaselineResponse { status: "none".to_owned(), ..Default::default() });
-        };
-        let view = baselines(&req.session_id, &path);
-        Ok(pb::ReadTurnBaselineResponse {
-            status: view.status.as_str().to_owned(),
-            turn_id: view.turn_id,
-            content: view.content,
-            file_existed: view.file_existed,
-            ..Default::default()
-        })
     }
 }

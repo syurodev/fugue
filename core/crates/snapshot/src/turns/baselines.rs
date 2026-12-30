@@ -56,6 +56,10 @@ pub(crate) struct Entry {
     pub(crate) text: Zeroizing<String>,
     pub(crate) existed: bool,
     pub(crate) too_large: bool,
+    /// Where the start of the turn stands among all turns started; set when it is stored.
+    pub(crate) started: u64,
+    /// A later turn of another session changed the file, or may have: no longer the latest start.
+    pub(crate) overtaken: bool,
 }
 
 /// The files of a turn worth keeping, in the order of the diff: text files that were modified
@@ -66,12 +70,13 @@ pub(crate) fn candidates(changes: &[Change]) -> impl Iterator<Item = &Change> {
 
 /// The entry of a file the turn created: its baseline is empty.
 pub(crate) fn added(turn: &str) -> Entry {
-    Entry { turn: turn.to_owned(), text: Zeroizing::default(), existed: false, too_large: false }
+    Entry { turn: turn.to_owned(), text: Zeroizing::default(), existed: false, too_large: false, started: 0, overtaken: false }
 }
 
 /// The entry of a modified file from what the start tree holds; none for a file that is not text.
 pub(crate) fn modified(turn: &str, blob: Option<&Blob>) -> Option<Entry> {
-    let mut entry = Entry { turn: turn.to_owned(), text: Zeroizing::default(), existed: true, too_large: false };
+    let mut entry =
+        Entry { turn: turn.to_owned(), text: Zeroizing::default(), existed: true, too_large: false, started: 0, overtaken: false };
     match blob? {
         Blob::TooLarge => entry.too_large = true,
         Blob::Missing => return None,
@@ -107,10 +112,11 @@ impl Baselines {
     /// Records what one turn started with; a file changed again replaces its older entry, and the
     /// oldest go when the session is over its bounds. An entry that `still` says no to is left out:
     /// it is asked under the lock, so that nothing comes back after [`Baselines::forget`].
-    pub(crate) fn put(&self, session: &str, entries: Vec<(PathBuf, Entry)>, still: impl Fn(&Path) -> bool) {
+    pub(crate) fn put(&self, session: &str, started: u64, entries: Vec<(PathBuf, Entry)>, still: impl Fn(&Path) -> bool) {
         let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let held = all.entry(session.to_owned()).or_default();
-        for (path, entry) in entries.into_iter().filter(|(path, _)| still(path)) {
+        for (path, mut entry) in entries.into_iter().filter(|(path, _)| still(path)) {
+            entry.started = started;
             if let Some(old) = held.files.remove(&path) {
                 held.bytes -= old.text.len();
                 held.order.retain(|key| key != &path);
@@ -125,15 +131,28 @@ impl Baselines {
         }
     }
 
-    /// Drops what the session holds of files a turn deleted.
-    pub(crate) fn deleted(&self, session: &str, paths: &[PathBuf]) {
+    /// What a turn of the session that `started` at this place in the order means for what is kept:
+    /// it changed the files `changed` and could not see into the directories `unseen`. An entry of
+    /// an earlier turn of those is not the start of the last one, also when this turn keeps nothing
+    /// of the file. The session's own are dropped; another session keeps its own, for a tab of it,
+    /// but [`Baselines::holders`] no longer lists them.
+    pub(crate) fn stale(&self, session: &str, started: u64, changed: &[PathBuf], unseen: &[PathBuf]) {
+        let changed: std::collections::HashSet<&Path> = changed.iter().map(PathBuf::as_path).collect();
+        let hit = |path: &Path| changed.contains(path) || unseen.iter().any(|dir| path.starts_with(dir));
         let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(held) = all.get_mut(session) else { return };
-        for path in paths {
-            if let Some(old) = held.files.remove(path) {
-                held.bytes -= old.text.len();
-                held.order.retain(|key| key != path);
+        for (name, held) in all.iter_mut() {
+            if name != session {
+                for (path, entry) in &mut held.files {
+                    entry.overtaken |= entry.started < started && hit(path);
+                }
+                continue;
             }
+            held.files.retain(|path, entry| {
+                let keep = !hit(path);
+                held.bytes -= if keep { 0 } else { entry.text.len() };
+                keep
+            });
+            held.order.retain(|path| !hit(path));
         }
     }
 
@@ -150,6 +169,16 @@ impl Baselines {
             view.content = entry.text.to_string();
         }
         view
+    }
+
+    /// The sessions whose baseline of the file is still of its latest change, the latest-started
+    /// turn first.
+    pub(crate) fn holders(&self, path: &Path) -> Vec<String> {
+        let all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let current = |held: &Session| held.files.get(path).filter(|entry| !entry.overtaken).map(|entry| entry.started);
+        let mut held: Vec<(u64, &String)> = all.iter().filter_map(|(session, held)| Some((current(held)?, session))).collect();
+        held.sort_unstable_by_key(|(started, _)| std::cmp::Reverse(*started));
+        held.into_iter().map(|(_, session)| session.clone()).collect()
     }
 
     /// Drops what every session holds of the files at `paths`.

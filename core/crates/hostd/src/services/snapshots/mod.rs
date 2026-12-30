@@ -123,6 +123,11 @@ impl Snapshots {
         self.turns.baseline(session, path)
     }
 
+    /// The sessions that keep a baseline of the file, the latest-started turn first.
+    pub(crate) fn baseline_holders(&self, path: &Path) -> Vec<String> {
+        self.turns.baseline_holders(path)
+    }
+
     /// How much work a stop would cut is under way.
     pub(crate) fn at_work(&self) -> watch::Receiver<usize> {
         self.at_work.subscribe()

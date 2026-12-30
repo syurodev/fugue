@@ -2,12 +2,12 @@
 //! the baselines of the changed files; then the pair is released.
 
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use fugue_transcript::{NoticeContent, NoticeMetadata, TurnDiffContent, TurnDiffMetadata};
+use fugue_transcript::{NoticeContent, NoticeMetadata, TurnDiffContent, TurnDiffMetadata, TURN_DIFF_UNAVAILABLE};
 use futures::future::join_all;
 use tokio::time::{timeout_at, Instant};
 
@@ -19,6 +19,7 @@ use super::{candidates, How, Overlaps, Pin, Root, Started, Turns, BASELINE_FILE_
 use crate::added::AddedScan;
 use crate::diff::{Change, ChangeKind};
 use crate::error::{self, Result};
+use crate::limits::SkipReason;
 use crate::repo::{Context, Repo, Slot};
 use crate::text::go_lossy;
 use tokio::sync::Semaphore;
@@ -52,6 +53,8 @@ struct Ended {
     left: Uncovered,
     /// How often a rule had come to cover a recorded file when the end was taken.
     drops: u64,
+    /// The repositories inside this directory that a snapshot of the turn did not record.
+    unseen: Vec<PathBuf>,
 }
 
 fn prefixed(label: &str, path: &[u8]) -> Vec<u8> {
@@ -73,8 +76,13 @@ impl Turns {
         // A clock that went back cannot say which file times came before the start.
         let taken: Option<SystemTime> = (self.clock.now() >= started.taken).then_some(started.taken);
         let (changes, left) = honest(changes, &started.start, &end, taken);
+        let skipped = [&started.start, &end].into_iter().flat_map(|capture| {
+            let nested = capture.skipped.iter().filter(|skip| skip.reason == SkipReason::NestedRepo).map(|skip| &skip.path);
+            nested.chain(capture.nested.iter())
+        });
+        let unseen = skipped.map(|dir| repo.work_tree.join(std::ffi::OsStr::from_bytes(dir))).collect();
         let (label, before) = (started.label.clone(), started.start.tree.clone());
-        Ok(Ended { label, repo, before, after: end.tree, changes, left, drops: end.drops })
+        Ok(Ended { label, repo, before, after: end.tree, changes, left, drops: end.drops, unseen })
     }
 }
 
@@ -111,6 +119,15 @@ impl Turns {
             (Some((pin, _)), Some(context)) => self.changes(context, session, turn, pin, deadline).await,
             _ => TurnEnd::unavailable(),
         };
+        // What this turn changed is not known, so nothing kept of an earlier one can be trusted.
+        if out.metadata.status == TURN_DIFF_UNAVAILABLE {
+            if let Some((pin, _)) = &taken {
+                let recorded = pin.roots.iter().map(|started| started.repo.work_tree.clone());
+                let roots: Vec<PathBuf> = recorded.chain(pin.lost.iter().cloned()).collect();
+                self.baselines.stale(session, pin.started, &[], &roots);
+            }
+            self.baselines.drop_session(session);
+        }
         // Read after the end snapshot: a turn that started meanwhile met this one.
         out.metadata.overlapped = closing.0.end(session, turn);
         let holders = taken.as_ref().map(|(pin, _)| pin.holders.clone()).unwrap_or_default();
@@ -132,12 +149,14 @@ impl Turns {
             pin.roots.iter().map(|started| timeout_at(deadline, self.end_root(context, id, started, deadline, own))).collect();
         let mut left = Uncovered { directories_missed_at_start: pin.missing.len(), ..Uncovered::default() };
         let mut roots = Vec::with_capacity(pin.roots.len());
-        for root in join_all(jobs).await {
+        let mut missed = Vec::new();
+        for (root, started) in join_all(jobs).await.into_iter().zip(&pin.roots) {
             match root {
                 Ok(Ok(root)) => roots.push(root),
-                _ => left.directories_missed_at_end += 1,
+                _ => missed.push(started.repo.work_tree.clone()),
             }
         }
+        left.directories_missed_at_end = missed.len();
         if roots.is_empty() {
             return TurnEnd::unavailable();
         }
@@ -149,7 +168,17 @@ impl Turns {
             .collect();
         let (metadata, content) = turn_diff_item(&shared_fairly(groups), skipped);
         let (notice, finished) = self.scan(context, &roots, deadline, &mut left).await;
-        self.keep_baselines(context, session, turn, &roots, deadline).await;
+        // A directory that was not recorded may hold changes of this turn.
+        if left.directories_missed_at_start + left.directories_missed_at_end > 0 {
+            self.baselines.drop_session(session);
+        }
+        // What could not be seen may hold changes: the repositories no directory of this turn
+        // records (a capture does not list those that have one), and the directories the start or
+        // the end missed.
+        missed.extend(pin.lost.iter().cloned());
+        missed.extend(roots.iter().flat_map(|root| root.unseen.iter().cloned()));
+        self.baselines.stale(session, pin.started, &[], &missed);
+        self.keep_baselines(context, session, turn, pin.started, &roots, deadline).await;
         TurnEnd { metadata, content, notice, scan_incomplete: !finished || skipped > 0, left }
     }
 
@@ -196,13 +225,13 @@ impl Turns {
 
     /// Copies the start-of-turn content of the changed files out of the trees before they are
     /// released. A read that fails or is late keeps nothing.
-    async fn keep_baselines(&self, context: &Context, session: &str, turn: &str, roots: &[Ended], deadline: Instant) {
-        // A deleted file gets no baseline, and what an earlier turn kept of it is not this turn's.
-        let deleted = roots.iter().flat_map(|root| {
-            let gone = root.changes.iter().filter(|change| change.kind == ChangeKind::Deleted);
-            gone.map(|change| root.repo.work_tree.join(std::ffi::OsStr::from_bytes(&change.path)))
-        });
-        self.baselines.deleted(session, &deleted.collect::<Vec<_>>());
+    async fn keep_baselines(&self, context: &Context, session: &str, turn: &str, started: u64, roots: &[Ended], deadline: Instant) {
+        // Every changed file first: one that gets no new baseline (deleted, binary, past the count,
+        // a failed or late read) must not keep the one of an earlier turn.
+        let changed = roots
+            .iter()
+            .flat_map(|root| root.changes.iter().map(|change| root.repo.work_tree.join(std::ffi::OsStr::from_bytes(&change.path))));
+        self.baselines.stale(session, started, &changed.collect::<Vec<_>>(), &[]);
         let work = async {
             let mut entries = Vec::new();
             let counts: Vec<usize> = roots.iter().map(|root| candidates(&root.changes).count()).collect();
@@ -226,7 +255,7 @@ impl Turns {
                 let holds = roots.iter().filter(|root| path.starts_with(&root.repo.work_tree));
                 holds.into_iter().all(|root| root.repo.drops.load(Ordering::Acquire) == root.drops)
             };
-            self.baselines.put(session, entries, fresh);
+            self.baselines.put(session, started, entries, fresh);
         }
     }
 }

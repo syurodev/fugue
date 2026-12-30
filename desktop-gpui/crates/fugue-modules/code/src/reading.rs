@@ -176,6 +176,7 @@ impl Reading {
         let (pieces, lit, name) = (self.pieces.clone(), self.lit, id.clone());
         let draw = Rc::new(move |at: usize, _: &mut gpui::Window, cx: &mut gpui::App| {
             let Some(piece) = pieces.get(at) else { return gpui::Empty.into_any_element() };
+            let passed = piece.passed.clone();
             let body = fugue_docview::markdown(SharedString::from(format!("{name}:{at}")), piece.text.clone(), None, copy(at));
             let body = body.defining(piece.definitions.clone());
             let mark = lit.filter(|(held, _)| *held == at).map(|(_, jump)| {
@@ -190,7 +191,7 @@ impl Reading {
                 .relative()
                 .text_size(px(TEXT_BODY))
                 .children(mark.map(|mark| div().absolute().inset_0().child(mark)))
-                .child(body.following(follow.clone()))
+                .child(body.passed(passed).following(follow.clone()))
                 .into_any_element()
         });
         let slot = cx.entity();

@@ -21,6 +21,8 @@ use crate::state::ClientKind;
 mod effective_keys;
 mod gate;
 mod hang;
+mod line_diff;
+mod marks;
 mod memory;
 mod retry;
 mod sessions;

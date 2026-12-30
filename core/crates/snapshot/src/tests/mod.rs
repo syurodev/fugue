@@ -3,6 +3,7 @@
 
 #![allow(clippy::disallowed_methods)]
 
+mod baselines;
 mod bounds;
 mod damage;
 mod edges;

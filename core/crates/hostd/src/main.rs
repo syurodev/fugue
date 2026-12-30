@@ -216,6 +216,7 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
     let workspaces =
         open_workspaces(Places { cfg: &cfg, data_dir: &data_dir, socket_path: &socket_path }, &store, &hub, &state, &logger, &approvals)?;
     snapshots.serve_baselines(&workspaces);
+    snapshots.serve_marks(&workspaces, Arc::clone(&transcripts), vault.clone());
     let app_state = AppState::open(Arc::clone(&store), Arc::clone(&hub), Arc::new(SystemClock))
         .map_err(|e| format!("register the app state topic: {e}"))?;
     let vendors = vendor::open(vendor::Host {

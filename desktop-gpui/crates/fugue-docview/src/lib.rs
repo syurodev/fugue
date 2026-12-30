@@ -29,4 +29,4 @@ pub use file_refs::{FileTarget, OpenFile};
 pub use images::ImageContext;
 pub use links::{is_public_https, open_public, open_web, Follow};
 pub use md_blocks::{markdown, MdBlocks};
-pub use pieces::{piece_of, read_pieces, Definitions, Piece};
+pub use pieces::{piece_of, read_pieces, Definitions, Passed, Piece};

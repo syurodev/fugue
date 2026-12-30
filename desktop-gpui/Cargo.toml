@@ -44,16 +44,28 @@ fugue-module-vault = { path = "crates/fugue-modules/vault" }
 fugue-module-settings = { path = "crates/fugue-modules/settings" }
 
 gpui = "=0.3.0"
-# The tree-sitter grammars colour fenced code in the transcript; only the languages the synthetic
-# generator emits are enabled, because every grammar is a C library added to the build.
+# The tree-sitter grammars colour code in the transcript and the Code slot. Every grammar is a C library
+# added to the build: one more needs the owner's yes, and a row in `ui-kit/src/languages.rs`.
+# Bash and YAML are not taken from the Kit: its releases of the two can stop the process on some texts.
 gpui-component = { version = "=1.0.0", features = [
-    "tree-sitter-bash",
+    "tree-sitter-css",
     "tree-sitter-go",
+    "tree-sitter-html",
+    "tree-sitter-java",
+    "tree-sitter-javascript",
+    "tree-sitter-lua",
+    "tree-sitter-markdown",
+    "tree-sitter-markdown-inline",
     "tree-sitter-python",
     "tree-sitter-rust",
+    "tree-sitter-sql",
+    "tree-sitter-toml",
+    "tree-sitter-tsx",
     "tree-sitter-typescript",
 ] }
 gpui-kit-assets = "=1.0.0"
+tree-sitter-bash = "=0.25.1"
+tree-sitter-yaml = "=0.8.0"
 # The Kit's base layer owns the reduced-motion preference; the app sets and re-reads it (FUG-571).
 gpui-base = { version = "=1.0.0", default-features = false }
 # GNOME's animations switch over the XDG portal (Linux only). Already in the tree through gpui and the Kit.
