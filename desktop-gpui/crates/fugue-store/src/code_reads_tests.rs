@@ -40,7 +40,7 @@ fn words(commands: &[CodeCommand]) -> Vec<String> {
 fn answer(reads: &mut CodeReads, seq: u64, path: &str, result: Result<FileRead, &str>) -> Vec<String> {
     let at = FileAt { workspace_id: "w".into(), root: String::new(), path: path.into() };
     let result = result.map(Box::new).map_err(|code| RpcFailure { code: code.into() });
-    words(&reads.apply(CodeUpdate::Read { seq, at, result }))
+    words(&reads.apply(&CodeUpdate::Read { seq, at, result }))
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn only_the_tab_in_view_is_read_and_nothing_while_the_slot_is_closed() {
     state.activate(0);
     assert_eq!(words(&reads.sync(true, &state)), ["read a "]);
     assert_eq!(words(&reads.sync(false, &state)), ["watch "]);
-    assert!(reads.shown().is_none() && words(&reads.apply(CodeUpdate::Resync)).is_empty());
+    assert!(reads.shown().is_none() && words(&reads.apply(&CodeUpdate::Resync)).is_empty());
 }
 
 #[test]
@@ -66,11 +66,11 @@ fn a_change_of_the_watched_file_reads_it_again_with_its_stamp() {
     assert_eq!(answer(&mut reads, 1, "/r/a", Ok(read("s1", text("one")))), ["watch r:a"]);
     let changed =
         |path: &str| CodeUpdate::Changed { at: FileAt { workspace_id: "w".into(), root: "r".into(), path: path.into() }, deleted: false };
-    assert!(words(&reads.apply(changed("other"))).is_empty());
-    assert_eq!(words(&reads.apply(changed("a"))), ["read /r/a s1"]);
+    assert!(words(&reads.apply(&changed("other"))).is_empty());
+    assert_eq!(words(&reads.apply(&changed("a"))), ["read /r/a s1"]);
     answer(&mut reads, 2, "/r/a", Ok(read("s1", FileBody::Unchanged)));
     assert!(reads.shown().unwrap().body == text("one"), "what is shown stays");
-    assert_eq!(words(&reads.apply(CodeUpdate::Resync)), ["read /r/a s1", "watch r:a"]);
+    assert_eq!(words(&reads.apply(&CodeUpdate::Resync)), ["read /r/a s1", "watch r:a"]);
 }
 
 #[test]

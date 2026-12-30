@@ -80,28 +80,28 @@ impl CodeReads {
         Some(CodeCommand::Read { at, stamp })
     }
 
-    pub fn apply(&mut self, update: CodeUpdate) -> Vec<CodeCommand> {
+    pub fn apply(&mut self, update: &CodeUpdate) -> Vec<CodeCommand> {
         match update {
             CodeUpdate::Read { seq, at, result } => {
                 // An answer for a tab no longer in view, or older than one taken, says nothing now.
-                if self.want.as_ref() != Some(&at) || seq < self.seq {
+                if self.want.as_ref() != Some(at) || *seq < self.seq {
                     return Vec::new();
                 }
-                self.seq = seq;
+                self.seq = *seq;
                 match result {
-                    Ok(read) => self.take(at, *read),
+                    Ok(read) => self.take(at.clone(), read.as_ref().clone()),
                     Err(failure) => {
                         // What is shown stays through a lost connection.
                         if failure.code != "unavailable" {
                             self.shown = None;
                         }
-                        self.failed = Some(failure.code);
+                        self.failed = Some(failure.code.clone());
                     }
                 }
                 self.watch().into_iter().collect()
             }
             CodeUpdate::Changed { at, .. } => {
-                let ours = self.want.as_ref().is_some_and(|want| self.named.get(want).unwrap_or(want) == &at);
+                let ours = self.want.as_ref().is_some_and(|want| self.named.get(want).unwrap_or(want) == at);
                 self.reread().filter(|_| ours).into_iter().collect()
             }
             CodeUpdate::Resync => {

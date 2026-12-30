@@ -114,3 +114,30 @@ fn a_value_out_of_bounds_is_not_opened_and_no_path_is_printed() {
     assert!(state.open("w1", tab("secret-name")));
     assert!(!format!("{state:?} {:?}", state.active()).contains("secret"));
 }
+
+#[test]
+fn a_moved_tab_leaves_the_tab_in_view_in_view() {
+    let mut state = CodeState::default();
+    for path in ["a", "b", "c"] {
+        state.open("w1", tab(path));
+    }
+    state.activate(1);
+    for (from, to, want) in [(0, 2, ["b", "c", "a"]), (2, 0, ["a", "b", "c"]), (1, 2, ["a", "c", "b"]), (9, 0, ["a", "c", "b"])] {
+        state.move_tab(from, to);
+        assert_eq!((paths(&state), in_view(&state)), (want.to_vec(), "b"));
+    }
+}
+
+#[test]
+fn a_click_that_names_a_line_puts_it_a_little_under_the_top() {
+    let mut state = CodeState::default();
+    let at = |line| CodeTab { line, ..tab("a") };
+    state.open("w1", at(Some(40)));
+    assert_eq!(state.active().unwrap().1.scroll, 36);
+    // A click with no line leaves the person where they were.
+    state.set_scroll(90);
+    state.open("w1", at(None));
+    assert_eq!(state.active().unwrap().1.scroll, 90);
+    state.open("w1", at(Some(2)));
+    assert_eq!(state.active().unwrap().1.scroll, 0);
+}

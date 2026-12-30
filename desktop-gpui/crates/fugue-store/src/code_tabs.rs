@@ -12,6 +12,9 @@ use serde_json::{json, Map, Value};
 use crate::layout_doc::is_session_id;
 
 /// The most tabs a workspace keeps; the one unused longest goes first.
+/// How many lines stand above the line a click named.
+const SEEN_ABOVE: u32 = 4;
+
 pub const MAX_CODE_TABS: usize = 20;
 /// The most workspaces whose tabs are kept.
 const MAX_CODE_WORKSPACES: usize = 64;
@@ -140,14 +143,18 @@ impl CodeState {
         if let Some(index) = shelf.tabs.iter().position(|(held, _)| held.is_file(&tab.root, &tab.path)) {
             if let Some((held, used)) = shelf.tabs.get_mut(index) {
                 // A click that names no line leaves the place where the person was.
-                if tab.line.is_some() {
-                    (held.line, held.line_end) = (tab.line, tab.line_end);
+                if let Some(line) = tab.line {
+                    (held.line, held.line_end, held.scroll) = (tab.line, tab.line_end, line.saturating_sub(SEEN_ABOVE));
                 }
                 held.session_id = tab.session_id.or(held.session_id.take());
                 *used = tick;
             }
             shelf.active = index;
             return true;
+        }
+        let mut tab = tab;
+        if let Some(line) = tab.line {
+            tab.scroll = line.saturating_sub(SEEN_ABOVE);
         }
         shelf.tabs.push((tab, tick));
         shelf.active = shelf.tabs.len() - 1;
@@ -178,6 +185,22 @@ impl CodeState {
     /// Closes a tab of the workspace shown; closing the last leaves the workspace shown and empty.
     pub fn close(&mut self, index: usize) {
         self.edit(|shelf| shelf.remove(index));
+    }
+
+    /// Puts the tab at `from` where `to` is; the tab in view stays in view.
+    pub fn move_tab(&mut self, from: usize, to: usize) {
+        self.edit(|shelf| {
+            if from < shelf.tabs.len() && to < shelf.tabs.len() {
+                let tab = shelf.tabs.remove(from);
+                shelf.tabs.insert(to, tab);
+                shelf.active = match shelf.active {
+                    at if at == from => to,
+                    at if from < at && at <= to => at - 1,
+                    at if to <= at && at < from => at + 1,
+                    at => at,
+                };
+            }
+        });
     }
 
     /// Keeps where the person is in the tab in view.
