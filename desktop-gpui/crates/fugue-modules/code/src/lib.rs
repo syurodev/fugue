@@ -5,6 +5,7 @@
 //! Callers: `fugue-app`.
 
 mod body;
+mod follow;
 mod keys;
 mod reading;
 mod slot;

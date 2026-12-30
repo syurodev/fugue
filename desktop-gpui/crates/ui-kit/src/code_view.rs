@@ -62,8 +62,9 @@ impl CodeText {
         // put on only after the text it may.
         let grammar = if parsable(self.grammar, &text) { parser_name(self.grammar, text.len()) } else { "text" };
         let change = self.state.read(cx).language_name() != grammar;
-        if change && grammar == "text" {
-            self.state.update(cx, |state, cx| state.set_highlighter(grammar, cx));
+        // Whatever comes next, the one held is taken off first: it may not have the new text.
+        if change {
+            self.state.update(cx, |state, cx| state.set_highlighter("text", cx));
         }
         self.state.update(cx, |state, cx| state.set_value(text, window, cx));
         if change && grammar != "text" {

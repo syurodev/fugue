@@ -135,6 +135,7 @@ impl ColumnState {
         // The text being read may have changed while what is above it has not: it stands at its old height until laid, and
         // the offset in it stands too, unlike after a change of width.
         let top = old.get(inner.top).and_then(|held| held.height);
+        let top_key = old.get(inner.top).map(|held| held.item.key.clone());
         let kept: HashMap<&SharedString, (Pixels, bool)> =
             old.iter().filter_map(|held| Some((&held.item.key, (held.height?, held.stale)))).collect();
         let at_top = inner.top;
@@ -142,7 +143,14 @@ impl ColumnState {
             .into_iter()
             .enumerate()
             .map(|(at, item)| {
-                let known = kept.get(&item.key).copied().or_else(|| top.filter(|_| at == at_top).map(|height| (height, false)));
+                // Another text at the top keeps the old height even when a piece elsewhere had the same one: a shorter
+                // height taken before layout would throw the offset over several pieces.
+                let held = top.filter(|_| at == at_top).map(|height| (height, false));
+                let same = kept.get(&item.key).copied();
+                let known = match at == at_top && top_key.as_ref() != Some(&item.key) {
+                    true => held.or(same),
+                    false => same.or(held),
+                };
                 Held { height: known.map(|known| known.0), stale: known.is_some_and(|known| known.1), unread: false, item }
             })
             .collect();

@@ -73,6 +73,12 @@ pub(crate) fn title_chars(tab: &ClosableTab, titled: bool, width: f32, window: &
     (TITLE_LEAST..=TITLE_MAX).rev().find(fits).unwrap_or(TITLE_LEAST)
 }
 
+/// Whether the title of a tab `full` wide has to be measured: it has less than its natural width, or its natural width
+/// stops at the widest a tab gets.
+pub(crate) fn may_be_cut(full: f32, natural: f32) -> bool {
+    full < natural || natural >= TAB_MAX_W
+}
+
 /// A tab on its way to another place in its strip. It holds the strip, so that a tab of another one is not taken.
 pub(crate) struct DraggedTab {
     strip: ElementId,
@@ -282,4 +288,15 @@ pub(crate) fn one_tab(face: Face, on_event: OnEvent, cx: &App) -> impl IntoEleme
             })
         })
         .child(row)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{may_be_cut, TAB_MAX_W};
+
+    #[test]
+    fn a_title_that_stops_at_the_widest_tab_is_cut_in_its_middle() {
+        assert!(may_be_cut(TAB_MAX_W, TAB_MAX_W) && may_be_cut(100.0, 120.0));
+        assert!(!may_be_cut(120.0, 120.0));
+    }
 }

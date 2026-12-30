@@ -178,3 +178,27 @@ fn room_freed_while_blocks_are_drawn_is_told(cx: &mut TestAppContext) {
     draw(cx);
     assert_eq!(told.get(), 1);
 }
+
+#[gpui::test]
+fn a_picture_that_has_grown_is_laid_out_once_more(cx: &mut TestAppContext) {
+    start(cx);
+    let Some(store) = cx.update(|cx| diagrams(cx)) else { panic!("nothing draws diagrams") };
+    let block = cx.update(|cx| cx.new(|cx| Block::new(&store, cx)));
+    let ask = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let look = super::look(cx);
+            block.update(cx, |block, cx| {
+                (block.width, block.place.near, block.place.seen) = (Some(screen_px(400.0)), true, true);
+                block.skeleton = Some(80.0);
+                block.ask(&"flowchart LR".into(), look, 1.0, &store, cx);
+            });
+        });
+        cx.run_until_parked();
+    };
+    ask(cx);
+    ask(cx);
+    assert!(cx.update(|cx| block.read(cx).growing.is_some()), "it grows out of its skeleton");
+    cx.executor().advance_clock(ui_kit::HEIGHT_TIME);
+    cx.run_until_parked();
+    assert!(cx.update(|cx| block.read(cx).growing.is_none()));
+}
