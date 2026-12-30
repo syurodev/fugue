@@ -61,8 +61,9 @@ func gpuiNotifiesDrawn(src string, from, to int) []int {
 			body[i] = ' '
 		}
 	}
-	var out []int
-	for _, found := range gpuiNotifyCall.FindAllIndex(body, -1) {
+	calls := gpuiNotifyCall.FindAllIndex(body, -1)
+	out := make([]int, 0, len(calls))
+	for _, found := range calls {
 		out = append(out, from+found[0])
 	}
 	return out
@@ -81,14 +82,14 @@ func gpuiCanvasLines(src string) []int {
 		end := gpuiCloses(code, call[1]-1) + 1
 		found = append(found, gpuiNotifiesDrawn(code, call[0], end)...)
 		for _, arg := range gpuiBareArgument.FindAllStringSubmatch(code[call[1]-1:end], -1) {
-			bound := regexp.MustCompile(`\blet\s+` + arg[1] + `\s*=`).FindAllStringIndex(code[:call[0]], -1)
+			bound := regexp.MustCompile(`\blet\s+`+arg[1]+`\s*=`).FindAllStringIndex(code[:call[0]], -1)
 			if len(bound) > 0 {
 				from := bound[len(bound)-1][1]
 				found = append(found, gpuiNotifiesDrawn(code, from, gpuiStatement(code, from))...)
 			}
 		}
 	}
-	var out []int
+	out := make([]int, 0, len(found))
 	for _, at := range found {
 		out = append(out, strings.Count(code[:at], "\n")+1)
 	}
