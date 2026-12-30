@@ -77,3 +77,59 @@ fn an_answer_is_bounded_in_old_text_and_in_places() {
     assert_eq!(differences(&file(MAX_CHANGES, "a"), &file(MAX_CHANGES, "b"), 0, AMPLE).unwrap().changes.len(), MAX_CHANGES);
     assert!(differences(&file(MAX_CHANGES + 1, "a"), &file(MAX_CHANGES + 1, "b"), 0, AMPLE).is_none());
 }
+
+#[test]
+fn a_change_stands_on_the_line_where_it_is() {
+    // The comparison library gave both of these the second line.
+    let found = found("b\na", "a\na", 0);
+    assert_eq!(shown(&found), [("deleted", 1, 0, 1, 1, "b"), ("added", 2, 1, 3, 0, "")]);
+}
+
+/// The next of a fixed run of numbers below `bound` (xorshift), the same every time.
+fn next(state: &mut u64, bound: usize) -> usize {
+    *state ^= *state << 13;
+    *state ^= *state >> 7;
+    *state ^= *state << 17;
+    (*state % bound as u64) as usize
+}
+
+#[test]
+fn the_changes_of_many_small_edits_make_the_new_text_from_the_old() {
+    // Lines that repeat, as blank lines and braces do in real files.
+    const LINES: [&str; 6] = ["a", "b", "c", "", "{", "}"];
+    let mut state = 0x9E37_79B9_7F4A_7C15;
+    for _ in 0..4_000 {
+        let old: Vec<&str> = (0..next(&mut state, 14)).map(|_| LINES[next(&mut state, LINES.len())]).collect();
+        let mut new = old.clone();
+        for _ in 0..=next(&mut state, 4) {
+            let at = next(&mut state, new.len() + 1);
+            let line = LINES[next(&mut state, LINES.len())];
+            match next(&mut state, 3) {
+                0 => new.insert(at, line),
+                1 if at < new.len() => drop(new.remove(at)),
+                _ if at < new.len() => new[at] = line,
+                _ => new.push(line),
+            }
+        }
+        // One empty line and no line are the same text, and a last empty one is its newline.
+        if old.last() == Some(&"") || new.last() == Some(&"") {
+            continue;
+        }
+        let (before, after) = (old.join("\n"), new.join("\n"));
+        let found = found(&before, &after, 0);
+        let (mut made, mut from) = (Vec::new(), 0);
+        for (at, change) in found.changes.iter().enumerate() {
+            let (start, len) = (change.start_line as usize - 1, change.line_count as usize);
+            let (old_start, old_len) = (change.old_start_line as usize - 1, change.old_line_count as usize);
+            // Ascending with an unchanged line between two, on both sides.
+            assert!(at == 0 || old_start > from, "{before:?} {after:?}: {:?}", shown(&found));
+            made.extend_from_slice(&old[from..old_start]);
+            assert_eq!(made.len(), start, "{before:?} {after:?}: {:?}", shown(&found));
+            assert_eq!(change.old_text, old[old_start..old_start + old_len].join("\n"));
+            made.extend_from_slice(&new[start..start + len]);
+            from = old_start + old_len;
+        }
+        made.extend_from_slice(&old[from..]);
+        assert_eq!(made, new, "{before:?}: {:?}", shown(&found));
+    }
+}
