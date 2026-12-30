@@ -25,6 +25,7 @@ mod arrivals_tests;
 mod attach_model;
 mod attach_read;
 mod clock;
+mod code_marks;
 mod code_reads;
 mod code_tabs;
 mod command_menu;
@@ -192,6 +193,7 @@ pub use arrivals::{Arrivals, TreeArrivals};
 pub use attach_model::{Attached, FileState, Tray};
 pub use attach_read::Picked;
 pub use clock::{parse_rfc3339_ms, Clock};
+pub use code_marks::{ChangedLines, CodeRow, FileMarks, LineMark};
 pub use code_reads::{CodeReads, Renamed};
 pub use code_tabs::{CodeState, CodeTab, MAX_CODE_TABS};
 pub use command_menu::{

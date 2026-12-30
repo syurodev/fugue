@@ -13,6 +13,7 @@ use tokio::sync::oneshot;
 use super::accounts::RpcFailure;
 use super::client::HostClient;
 use super::code::{FileAt, FileRead, LinkVerdict};
+use super::code_marks::{LineMarks, MarksAsk};
 use super::pb::host::subscribe_response::Kind;
 use super::pb::host::SubscribeResponse;
 use super::subscriptions::{Flow, Handler, Subscriptions};
@@ -28,6 +29,7 @@ pub enum CodeCommand {
         owner: u64,
         at: FileAt,
         stamp: String,
+        ask: MarksAsk,
     },
     Follow {
         owner: u64,
@@ -39,6 +41,8 @@ pub enum CodeCommand {
         owner: u64,
         at: FileAt,
         stamp: String,
+        /// That of the shown read, so that its stamp still says "unchanged".
+        ask: MarksAsk,
     },
     /// Every file the window wants to hear of, relative to its root.
     Watch {
@@ -55,6 +59,7 @@ pub enum CodeUpdate {
         seq: u64,
         at: FileAt,
         result: Result<Box<FileRead>, RpcFailure>,
+        marks: Option<LineMarks>,
     },
     Followed {
         owner: u64,
@@ -172,16 +177,19 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: CodeCommand) {
             turn.wait().await;
         }
         let update = match command {
-            CodeCommand::Read { owner, at, stamp } => {
-                let result = client.read_code_file(&at, &stamp).await.map(Box::new).map_err(RpcFailure::from);
-                CodeUpdate::Read { owner, seq, at, result }
+            CodeCommand::Read { owner, at, stamp, ask } => {
+                let (result, marks) = match client.read_code_file(&at, &stamp, &ask).await {
+                    Ok((read, marks)) => (Ok(Box::new(read)), marks),
+                    Err(err) => (Err(RpcFailure::from(err)), None),
+                };
+                CodeUpdate::Read { owner, seq, at, result, marks }
             }
             CodeCommand::Follow { owner, at, destination } => {
                 let result = client.follow_code_link(&at, &destination).await.map_err(RpcFailure::from);
                 CodeUpdate::Followed { owner, seq, at, destination, result }
             }
-            CodeCommand::Check { owner, at, stamp } => {
-                let result = client.read_code_file(&at, &stamp).await.map(Box::new).map_err(RpcFailure::from);
+            CodeCommand::Check { owner, at, stamp, ask } => {
+                let result = client.read_code_file(&at, &stamp, &ask).await.map(|(read, _)| Box::new(read)).map_err(RpcFailure::from);
                 CodeUpdate::Checked { owner, at, result }
             }
             CodeCommand::Watch { owner, window_id, files } => {
@@ -198,7 +206,7 @@ pub fn refuse(updates: &Updates, command: CodeCommand) {
     let failure = || RpcFailure { code: "unavailable".into() };
     let seq = next_seq();
     let update = match command {
-        CodeCommand::Read { owner, at, .. } => CodeUpdate::Read { owner, seq, at, result: Err(failure()) },
+        CodeCommand::Read { owner, at, .. } => CodeUpdate::Read { owner, seq, at, result: Err(failure()), marks: None },
         CodeCommand::Follow { owner, at, destination } => CodeUpdate::Followed { owner, seq, at, destination, result: Err(failure()) },
         CodeCommand::Check { owner, at, .. } => CodeUpdate::Checked { owner, at, result: Err(failure()) },
         CodeCommand::Watch { owner, files, .. } => CodeUpdate::Watched { owner, files, result: Err(failure()) },

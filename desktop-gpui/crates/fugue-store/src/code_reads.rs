@@ -6,8 +6,9 @@
 
 #[cfg(any(test, feature = "test-support"))]
 use fugue_hostlink::RpcFailure;
-use fugue_hostlink::{CodeCommand, CodeUpdate, FileAt, FileBody, FileRead};
+use fugue_hostlink::{CodeCommand, CodeUpdate, FileAt, FileBody, FileRead, LineMarks, MarksAsk};
 
+use crate::code_marks::FileMarks;
 use crate::code_tabs::{is_name, CodeState};
 use crate::requester::next_token;
 
@@ -23,6 +24,10 @@ pub struct CodeReads {
     want: Option<FileAt>,
     /// The content of that tab, once read.
     shown: Option<FileRead>,
+    /// The changed lines of that content.
+    marks: Option<FileMarks>,
+    /// What the reads of it ask beside the file.
+    ask: MarksAsk,
     /// The code of the failure of its last read.
     failed: Option<String>,
     /// The number of the newest answer taken.
@@ -59,6 +64,8 @@ impl CodeReads {
             window_id: window_id.to_owned(),
             want: None,
             shown: None,
+            marks: None,
+            ask: MarksAsk::default(),
             failed: None,
             seq: 0,
             sending: None,
@@ -75,6 +82,31 @@ impl CodeReads {
         self.shown.as_ref()
     }
 
+    pub fn marks(&self) -> Option<&FileMarks> {
+        self.marks.as_ref()
+    }
+
+    /// Shows the old lines of a change of the file in view, or hides them again.
+    pub fn toggle_old(&mut self, old_start_line: u32) -> bool {
+        match &mut self.marks {
+            Some(FileMarks::Ready(lines)) => lines.toggle(old_start_line),
+            _ => false,
+        }
+    }
+
+    /// Asks for the whole old text of a change that was cut. Later reads keep asking for it, so that
+    /// it is not cut again.
+    pub fn show_all(&mut self, old_start_line: u32) -> Option<CodeCommand> {
+        self.ask.full_old_line = old_start_line;
+        self.reread()
+    }
+
+    /// A turn of a session of `workspace_id` ended: the file may be the same and its marks not, and
+    /// nothing else tells.
+    pub fn turn_ended(&self, workspace_id: &str) -> Option<CodeCommand> {
+        self.reread().filter(|_| self.want.as_ref().is_some_and(|at| at.workspace_id == workspace_id))
+    }
+
     pub fn failure(&self) -> Option<&str> {
         self.failed.as_deref()
     }
@@ -83,7 +115,7 @@ impl CodeReads {
     #[cfg(any(test, feature = "test-support"))]
     pub fn answer(&self, result: Result<FileRead, RpcFailure>) -> Option<CodeUpdate> {
         let at = self.want.clone()?;
-        Some(CodeUpdate::Read { owner: self.owner, seq: self.seq + 1, at, result: result.map(Box::new) })
+        Some(CodeUpdate::Read { owner: self.owner, seq: self.seq + 1, at, result: result.map(Box::new), marks: None })
     }
 
     /// Takes in what the slot shows now: `open` when there is a Code slot, and the tabs.
@@ -94,10 +126,16 @@ impl CodeReads {
             root: tab.root.clone(),
             path: tab.path.clone(),
         });
+        let session = code.active().filter(|_| want.is_some()).and_then(|(_, tab)| tab.session_id.clone()).unwrap_or_default();
         let mut commands = Vec::new();
         if want != self.want {
-            (self.want, self.shown, self.failed) = (want, None, None);
+            (self.want, self.shown, self.marks, self.failed) = (want, None, None, None);
             self.asker = next_token();
+            self.ask = MarksAsk { session_id: session, full_old_line: 0 };
+            commands.extend(self.reread());
+        } else if session != self.ask.session_id {
+            // Opened from another session: the marks are of its turn now.
+            self.ask = MarksAsk { session_id: session, full_old_line: 0 };
             commands.extend(self.reread());
         }
         commands.extend(self.watch());
@@ -110,7 +148,7 @@ impl CodeReads {
         if std::mem::replace(&mut self.locked, locked) == locked || !locked {
             return Vec::new();
         }
-        (self.want, self.shown, self.failed, self.named) = (None, None, None, None);
+        (self.want, self.shown, self.marks, self.failed, self.named) = (None, None, None, None, None);
         self.asker = next_token();
         self.watch().into_iter().collect()
     }
@@ -120,7 +158,7 @@ impl CodeReads {
     pub fn reread(&self) -> Option<CodeCommand> {
         let at = self.want.clone()?;
         let stamp = self.shown.as_ref().map(|read| read.stamp.clone()).unwrap_or_default();
-        Some(CodeCommand::Read { owner: self.owner, at, stamp })
+        Some(CodeCommand::Read { owner: self.owner, at, stamp, ask: self.ask.clone() })
     }
 
     /// Asks where a link written in the tab in view leads.
@@ -133,7 +171,7 @@ impl CodeReads {
     pub fn check(&self) -> Option<CodeCommand> {
         let at = self.want.clone()?;
         let stamp = self.shown.as_ref().map(|read| read.stamp.clone()).unwrap_or_default();
-        Some(CodeCommand::Check { owner: self.asker, at, stamp })
+        Some(CodeCommand::Check { owner: self.asker, at, stamp, ask: self.ask.clone() })
     }
 
     /// True for an answer to a link or a check this window asked for.
@@ -144,7 +182,7 @@ impl CodeReads {
     /// The window closes: it holds no file any more. Sent even with a set on its way, since no later call will be; the
     /// link sends one window's sets in turn, so it reaches the host last.
     pub fn close(&mut self) -> Vec<CodeCommand> {
-        (self.want, self.shown, self.failed, self.named) = (None, None, None, None);
+        (self.want, self.shown, self.marks, self.failed, self.named) = (None, None, None, None, None);
         self.asker = next_token();
         self.sending = Some(Vec::new());
         vec![CodeCommand::Watch { owner: self.owner, window_id: self.window_id.clone(), files: Vec::new() }]
@@ -162,7 +200,7 @@ impl CodeReads {
 
     pub fn apply(&mut self, update: &CodeUpdate) -> Vec<CodeCommand> {
         match update {
-            CodeUpdate::Read { owner, seq, at, result } => {
+            CodeUpdate::Read { owner, seq, at, result, marks } => {
                 // An answer of another window, for a tab no longer in view, or older than one taken, says nothing.
                 if *owner != self.owner || self.want.as_ref() != Some(at) || *seq < self.seq {
                     return Vec::new();
@@ -170,11 +208,11 @@ impl CodeReads {
                 self.seq = *seq;
                 self.refused = None;
                 match result {
-                    Ok(read) => self.take(at, read),
+                    Ok(read) => self.take(at, read, marks.as_ref()),
                     Err(failure) => {
                         // What is shown stays through a lost connection.
                         if failure.code != "unavailable" {
-                            self.shown = None;
+                            (self.shown, self.marks) = (None, None);
                         }
                         if failure.code == "workspace.not_found" {
                             self.gone = Some(at.workspace_id.clone());
@@ -219,9 +257,11 @@ impl CodeReads {
         }
     }
 
-    fn take(&mut self, at: &FileAt, read: &FileRead) {
+    fn take(&mut self, at: &FileAt, read: &FileRead, marks: Option<&LineMarks>) {
         self.failed = None;
+        // "Unchanged" carries no marks: those shown are still of this content.
         if read.body != FileBody::Unchanged {
+            self.marks = marks.map(|marks| FileMarks::read(marks, self.marks.as_ref()));
             self.shown = Some(read.clone());
         }
         let (root, path) = match read.root_name.as_str() {
