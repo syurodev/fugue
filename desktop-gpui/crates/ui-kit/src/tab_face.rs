@@ -19,6 +19,7 @@ use crate::{px, scale};
 /// The narrowest and the widest a tab gets; between them it is as wide as its title.
 const TAB_MIN_W: f32 = 88.0;
 const TAB_MAX_W: f32 = 240.0;
+const TAB_SWAP_MIN_W: f32 = 56.0;
 const PAD_LEFT: f32 = 10.0;
 const PAD_RIGHT: f32 = 4.0;
 const GAP: f32 = 6.0;
@@ -37,8 +38,14 @@ fn sign(tab: &ClosableTab) -> Option<Lucide> {
     }
 }
 
-/// The width of `tab` when it is open, in design pixels.
-pub(crate) fn tab_width(tab: &ClosableTab, window: &Window, cx: &App) -> f32 {
+/// In a title bar the close button takes the place of the tab's sign, on the tab in view and under the pointer: no
+/// room is kept for it beside the title, and no width changes.
+fn swaps(tab: &ClosableTab, titled: bool) -> bool {
+    titled && sign(tab).is_some() && !tab.modified
+}
+
+/// The width of `tab` when it is open, in design pixels. `titled` is for a strip in a title bar.
+pub(crate) fn tab_width(tab: &ClosableTab, titled: bool, window: &Window, cx: &App) -> f32 {
     let title = SharedString::from(middle(&tab.title, TITLE_MAX).replace(['\n', '\r'], " "));
     let mut face = font(cx.theme().font_family.clone());
     face.weight = FontWeight::MEDIUM;
@@ -53,7 +60,8 @@ pub(crate) fn tab_width(tab: &ClosableTab, window: &Window, cx: &App) -> f32 {
     let text = window.text_system().shape_line(title, px(TEXT_SM), &[run], None).width.as_f32() / scale();
     let icon = if sign(tab).is_some() { ICON_SM + GAP } else { 0.0 };
     // The borders, and one pixel so that rounding never cuts a title that fits.
-    (PAD_LEFT + icon + text + GAP + MARK + PAD_RIGHT + 3.0).ceil().clamp(TAB_MIN_W, TAB_MAX_W)
+    let (close, least) = if swaps(tab, titled) { (PAD_LEFT - PAD_RIGHT, TAB_SWAP_MIN_W) } else { (GAP + MARK, TAB_MIN_W) };
+    (PAD_LEFT + icon + text + close + PAD_RIGHT + 3.0).ceil().clamp(least, TAB_MAX_W)
 }
 
 /// A tab on its way to another place in its strip. It holds the strip, so that a tab of another one is not taken.
@@ -181,6 +189,7 @@ pub(crate) fn one_tab(face: Face, on_event: OnEvent, cx: &App) -> impl IntoEleme
     }
     let spoken = SharedString::from(spoken);
     let label = spoken.clone();
+    let swap = swaps(tab, face.washed);
     let row = h_flex()
         // The room inside the borders.
         .w(px(face.full) - raw_px(2.0))
@@ -189,9 +198,21 @@ pub(crate) fn one_tab(face: Face, on_event: OnEvent, cx: &App) -> impl IntoEleme
         .items_center()
         .gap(px(GAP))
         .pl(px(PAD_LEFT))
-        .pr(px(PAD_RIGHT))
+        .pr(px(if swap { PAD_LEFT } else { PAD_RIGHT }))
         .opacity(face.alpha)
-        .when_some(sign(tab), |el, icon| el.child(Icon::new(icon).with_size(Size::Size(px(ICON_SM))).text_color(ink).flex_shrink_0()))
+        .when_some(sign(tab), |el, icon| {
+            let mark = Icon::new(icon).with_size(Size::Size(px(ICON_SM))).text_color(ink);
+            if !swap {
+                return el.child(mark.flex_shrink_0());
+            }
+            // The button is larger than the sign, and lies centred over it.
+            let out = (ICON_SM - MARK) / 2.0;
+            let close = close_button(&face, group.clone(), on_event.clone(), cx).absolute().top(px(out)).left(px(out));
+            let icon =
+                div().when(face.active, |el| el.invisible()).when(!face.active, |el| el.group_hover(group.clone(), |s| s.invisible()));
+            let icon = icon.child(mark);
+            el.child(div().relative().size(px(ICON_SM)).flex_shrink_0().child(icon).child(close))
+        })
         .child(
             div()
                 .flex_1()
@@ -202,7 +223,7 @@ pub(crate) fn one_tab(face: Face, on_event: OnEvent, cx: &App) -> impl IntoEleme
                 .text_color(ink)
                 .child(middle(&tab.title, face.chars)),
         )
-        .child(close_button(&face, group.clone(), on_event.clone(), cx));
+        .when(!swap, |el| el.child(close_button(&face, group.clone(), on_event.clone(), cx)));
     div()
         .id(ElementId::Name(tab.key.clone()))
         .group(group)

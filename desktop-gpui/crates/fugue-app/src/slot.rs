@@ -168,7 +168,7 @@ fn grip(id: (&'static str, usize), drag: Option<SlotDrag>, frame: &WeakEntity<Ap
 /// The least of the header that drags the slot when tabs stand in it.
 const FREE_W: f32 = 48.0;
 
-/// The left of a header: its names, or a module's tabs between the slot's icon and a free stretch, so that the slot
+/// The left of a header: its names, or a module's tabs and a free stretch after them, so that the slot
 /// can still be dragged and a press on a tab never drags it.
 #[allow(clippy::too_many_arguments)]
 fn left(
@@ -188,9 +188,9 @@ fn left(
         let names = names(icon, title, subtitle, narrow, swap, cx);
         return row.child(grip(("slot-grip", key as usize), drag, frame).flex().flex_1().min_w_0().items_center().child(names));
     };
-    let mark = grip(("slot-grip", key as usize), drag.clone(), frame).flex_shrink_0().child(lucide(icon, ICON_SM, cx));
+    // No icon of the module beside them: it would read as a tab with no name.
     let free = grip(("slot-grip-free", key as usize), drag, frame).flex_1().min_w(px(FREE_W)).h_full();
-    row.h_full().child(mark).child(tabs).child(free)
+    row.h_full().child(tabs).child(free)
 }
 
 /// The header's four actions, then what stands on the slot's island: the header and `body`.

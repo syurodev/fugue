@@ -136,7 +136,7 @@ impl WorkspaceHost {
                 .await?;
             return Ok(pb::ReadLocalFileResponse { kind: "link".to_owned(), link: Some(link).into(), ..Default::default() });
         }
-        let file = self
+        let (file, several_roots) = self
             .with_workspace(req.workspace_id, Lane::Files, move |host, ws| {
                 let known = Some(req.known_stamp.as_str()).filter(|known| !known.is_empty());
                 match host.model.read_local_file_since(ws, &req.root_name, &req.path, (req.start_line, req.end_line), known) {
@@ -144,6 +144,7 @@ impl WorkspaceHost {
                     Err(err) if err.kind == Kind::PermissionDenied => Ok(None),
                     read => read.map(Some),
                 }
+                .map(|file| (file, ws.roots.len() > 1))
             })
             .await?;
         let Some(file) = file else {
@@ -167,6 +168,7 @@ impl WorkspaceHost {
             root_relative_path: file.root_relative_path,
             stamp: file.stamp,
             root_name: file.root_name,
+            several_roots,
             open_action: match file.open_action {
                 OpenAction::Open => "open",
                 OpenAction::Reveal => "reveal",

@@ -34,7 +34,12 @@ impl CodeSlot {
         }
         let keys: Vec<SharedString> = tabs.iter().map(|tab| tab.key.clone()).collect();
         let at = this.code.active().map(|(at, _)| at);
-        let all = all_tabs(slot, tabs.iter().map(|tab| (tab.title.clone(), tab.detail.clone().unwrap_or_default())).collect(), at);
+        let home = std::env::var("HOME").unwrap_or_default();
+        let rows = tabs.iter().map(|tab| {
+            let path = tab.detail.as_deref().map(|path| words::at_home(path, &home)).unwrap_or_default();
+            (tab.title.clone(), SharedString::from(path))
+        });
+        let all = all_tabs(slot, rows.collect(), at);
         let active = at.and_then(|at| keys.get(at).cloned());
         let slot = slot.clone();
         let strip = closable_tabs("code-tabs", tabs, active, move |event, _, cx| {

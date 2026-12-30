@@ -14,6 +14,7 @@ fn read(stamp: &str, body: FileBody) -> FileRead {
         size: 1,
         resolved_path: "/r/a".into(),
         root_name: "r".into(),
+        several_roots: false,
         root_relative_path: "a".into(),
         stamp: stamp.into(),
         may_open: false,

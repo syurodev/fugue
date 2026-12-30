@@ -2504,7 +2504,10 @@ type ReadLocalFileResponse struct {
 	Link *LocalFileLink `protobuf:"bytes,11,opt,name=link,proto3" json:"link,omitempty"`
 	// root_name is the workspace root that holds resolved_path, for SetOpenFiles with root_relative_path;
 	// empty outside every root.
-	RootName      string `protobuf:"bytes,12,opt,name=root_name,json=rootName,proto3" json:"root_name,omitempty"`
+	RootName string `protobuf:"bytes,12,opt,name=root_name,json=rootName,proto3" json:"root_name,omitempty"`
+	// several_roots is true when the workspace has more than one root, so that a path shown relative to its root
+	// needs the root's name.
+	SeveralRoots  bool `protobuf:"varint,13,opt,name=several_roots,json=severalRoots,proto3" json:"several_roots,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2621,6 +2624,13 @@ func (x *ReadLocalFileResponse) GetRootName() string {
 		return x.RootName
 	}
 	return ""
+}
+
+func (x *ReadLocalFileResponse) GetSeveralRoots() bool {
+	if x != nil {
+		return x.SeveralRoots
+	}
+	return false
 }
 
 // LocalFileLink is the host's verdict on one link of a Markdown file.
@@ -3657,7 +3667,7 @@ const file_fugue_workspace_v1_workspace_proto_rawDesc = "" +
 	"\bend_line\x18\x05 \x01(\x03R\aendLine\x12\x1f\n" +
 	"\vknown_stamp\x18\x06 \x01(\tR\n" +
 	"knownStamp\x12\x12\n" +
-	"\x04link\x18\a \x01(\tR\x04link\"\x9d\x03\n" +
+	"\x04link\x18\a \x01(\tR\x04link\"\xc2\x03\n" +
 	"\x15ReadLocalFileResponse\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x18\n" +
 	"\acontent\x18\x02 \x01(\tR\acontent\x12\x1f\n" +
@@ -3674,7 +3684,8 @@ const file_fugue_workspace_v1_workspace_proto_rawDesc = "" +
 	" \x01(\tR\n" +
 	"openAction\x125\n" +
 	"\x04link\x18\v \x01(\v2!.fugue.workspace.v1.LocalFileLinkR\x04link\x12\x1b\n" +
-	"\troot_name\x18\f \x01(\tR\brootName\"\x92\x01\n" +
+	"\troot_name\x18\f \x01(\tR\brootName\x12#\n" +
+	"\rseveral_roots\x18\r \x01(\bR\fseveralRoots\"\x92\x01\n" +
 	"\rLocalFileLink\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x12\n" +

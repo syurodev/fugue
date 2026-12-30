@@ -7,6 +7,7 @@ use fugue_store::{FileBody, FileRead};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context, IntoElement, SharedString, Window};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{
@@ -16,6 +17,8 @@ use ui_kit::{
 
 use crate::slot::{CodeAction, CodeSlot};
 use crate::words;
+
+const PATH_LINE_H: f32 = 44.0;
 
 fn sentence(text: &'static str) -> AnyElement {
     div().size_full().flex().items_center().justify_center().child(EmptyState::new(Lucide::FileCode, text)).into_any_element()
@@ -61,9 +64,9 @@ impl CodeSlot {
         let t = Tokens::of(cx);
         let (subtle, border) = (t.fg_subtle, t.border_subtle);
         let tab = self.code.active().map(|(_, tab)| tab);
-        // The real path, so that a link with another label is seen for what it is.
-        let path = read.map(|read| read.resolved_path.clone()).filter(|path| !path.is_empty()).or_else(|| tab.map(|tab| tab.path.clone()));
-        let path = SharedString::from(path.unwrap_or_default());
+        // The resolved file, so that a link with another label is seen for what it is.
+        let path = SharedString::from(words::full_path(read, tab).to_owned());
+        let shown = SharedString::from(words::shown_path(read, tab, &std::env::var("HOME").unwrap_or_default()));
         let mut actions = h_flex().flex_shrink_0().items_center().gap(px(2.0));
         if let (Some(read), Some(tab)) = (read, tab) {
             if words::is_document(&read.language) {
@@ -117,16 +120,20 @@ impl CodeSlot {
                 move |_, _, cx| reveal(&local, cx),
             ));
         }
+        let full = path.clone();
+        let label = div().id("code-path").min_w_0().truncate().text_size(px(TEXT_SM)).text_color(subtle).child(shown);
+        let label = label.when(!full.is_empty(), |el| el.tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx)));
         h_flex()
             .flex_shrink_0()
+            // One height for every state, with the switch or without, so that nothing below it jumps.
+            .h(px(PATH_LINE_H))
             .px_2()
-            .py(px(4.0))
             .gap_2()
             .items_center()
             .border_b_1()
             .border_color(border)
             .child(self.workspace_button(cx))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(TEXT_SM)).text_color(subtle).child(path))
+            .child(div().flex_1().min_w_0().flex().child(label))
             .child(actions)
     }
 

@@ -15,15 +15,16 @@ use crate::controls::{icon_button, ButtonKind, ControlSize, CONTROL_H_COMPACT};
 use crate::morph::ease_in_out;
 use crate::px;
 use crate::tab_face::active_edge;
+use crate::tab_model::fade_widths;
 use crate::theme::{Tokens, RADIUS_CONTROL};
 
-/// The narrowest a tab of a title bar gets, when its name is cut to fit.
-pub(crate) const TAB_LEAST: f32 = 88.0;
+/// The narrowest a tab of a title bar gets, when its name is cut to fit: the close button and the ends of the name.
+pub(crate) const TAB_LEAST: f32 = 56.0;
 /// What a tab takes beside its title, and about what one character of it takes: what a cut name is measured by.
-pub(crate) const TAB_CHROME: f32 = 60.0;
+pub(crate) const TAB_CHROME: f32 = 44.0;
 pub(crate) const CHAR_W: f32 = 7.0;
 /// How far an end of the strip fades where it goes on.
-const FADE_W: f32 = 20.0;
+pub(crate) const FADE_W: f32 = 20.0;
 
 /// Builds the menu of every tab.
 pub type MenuBuilder = Rc<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>;
@@ -34,11 +35,12 @@ pub(crate) struct AllTabs {
     pub all: MenuBuilder,
 }
 
-/// `tabs`, `total` design pixels wide when there is room, with the fades and the button when there is not.
+/// `tabs`, `total` design pixels wide when there is room, with the fades and the button when there is not. `front`
+/// is where the tab in view starts and ends among them: no fade lies on it while it is whole.
 pub(crate) fn title_bar(
     id: ElementId,
     tabs: impl IntoElement,
-    total: f32,
+    (total, front): (f32, Option<(f32, f32)>),
     strip: Entity<Strip>,
     all: AllTabs,
     window: &mut Window,
@@ -56,9 +58,11 @@ pub(crate) fn title_bar(
     }
     let (offset, max) = (scroll.offset().x.as_f32(), scroll.max_offset().x.as_f32());
     let bg = Tokens::of(cx).canvas_bg;
+    let scrolled = -offset / crate::scale();
+    let (before, after) = fade_widths(front, scrolled, view, FADE_W);
     let fade = |angle: f32| {
         let ramp = linear_gradient(angle, linear_color_stop(bg, 0.0), linear_color_stop(bg.opacity(0.0), 1.0));
-        div().absolute().top_0().bottom_0().w(px(FADE_W)).bg(ramp)
+        div().absolute().top_0().bottom_0().bg(ramp)
     };
     let seen = strip.clone();
     let strip = div()
@@ -68,8 +72,8 @@ pub(crate) fn title_bar(
         .w(px(total + if overflows { 0.0 } else { 0.5 }))
         .child(tabs)
         .child(watch_width(seen))
-        .children((overflows && offset < -0.5).then(|| fade(90.0).left_0()))
-        .children((overflows && offset > 0.5 - max).then(|| fade(270.0).right_0()));
+        .children((overflows && offset < -0.5).then(|| fade(90.0).left_0().w(px(before))))
+        .children((overflows && offset > 0.5 - max).then(|| fade(270.0).right_0().w(px(after))));
     let more = overflows.then(|| {
         let build = all.all;
         icon_button((id, "all"), ButtonKind::Ghost, Lucide::ChevronDown, all.label, ControlSize::Compact, cx, |_, _, _| {})

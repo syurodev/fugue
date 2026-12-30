@@ -56,6 +56,8 @@ pub struct FileRead {
     pub resolved_path: String,
     /// The root that holds it and the path below it, empty outside every root: what is watched.
     pub root_name: String,
+    /// The workspace has more than one root.
+    pub several_roots: bool,
     pub root_relative_path: String,
     pub stamp: String,
     /// The system may open it with its application; else it is only shown in its folder.
@@ -101,6 +103,7 @@ impl FileRead {
             size: u64::try_from(answer.size_bytes).unwrap_or(0),
             resolved_path: answer.resolved_path,
             root_name: answer.root_name,
+            several_roots: answer.several_roots,
             root_relative_path: answer.root_relative_path,
             stamp: answer.stamp,
             may_open: answer.open_action == "open",

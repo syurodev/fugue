@@ -103,12 +103,51 @@ pub(crate) fn scroll_to_show(scrolled: f32, left: f32, width: f32, view: f32) ->
     scrolled.max(left + width - view).min(left)
 }
 
+/// The stretch to bring into view for a tab, so that the fade over a neighbour does not lie on the tab itself.
+/// A side with no neighbour has no fade, and a tab as wide as the view gets none either.
+pub(crate) fn clear_of_fades(left: f32, width: f32, view: f32, fade: f32, neighbours: (bool, bool)) -> (f32, f32) {
+    let fade = fade.min((view - width).max(0.0) / 2.0);
+    let (before, after) = (if neighbours.0 { fade } else { 0.0 }, if neighbours.1 { fade } else { 0.0 });
+    (left - before, width + before + after)
+}
+
+/// How wide the fade at each end of a scrolled strip is, `view` wide and `scrolled` along: `fade`, or what is free
+/// between that end and the tab in view (`front`, its start and end) while the whole of it is on screen.
+pub(crate) fn fade_widths(front: Option<(f32, f32)>, scrolled: f32, view: f32, fade: f32) -> (f32, f32) {
+    match front {
+        Some((from, to)) if from >= scrolled - 0.5 && to <= scrolled + view + 0.5 => {
+            ((from - scrolled).clamp(0.0, fade), (scrolled + view - to).clamp(0.0, fade))
+        }
+        // As wide as the view or wider: any fade would lie on it.
+        Some((from, to)) if from <= scrolled && to >= scrolled + view => (0.0, 0.0),
+        _ => (fade, fade),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn keys(names: &[&'static str]) -> Vec<SharedString> {
         names.iter().map(|name| SharedString::from(*name)).collect()
+    }
+
+    #[test]
+    fn a_tab_brought_into_view_stays_clear_of_the_fades_over_its_neighbours() {
+        assert_eq!(clear_of_fades(100.0, 50.0, 300.0, 20.0, (true, true)), (80.0, 90.0));
+        assert_eq!(clear_of_fades(100.0, 50.0, 300.0, 20.0, (true, false)), (80.0, 70.0));
+        assert_eq!(clear_of_fades(0.0, 50.0, 60.0, 20.0, (false, true)), (0.0, 55.0));
+        assert_eq!(clear_of_fades(100.0, 300.0, 300.0, 20.0, (true, true)), (100.0, 300.0));
+    }
+
+    #[test]
+    fn no_fade_lies_on_a_tab_in_view_that_is_on_screen() {
+        assert_eq!(fade_widths(Some((50.0, 100.0)), 0.0, 300.0, 20.0), (20.0, 20.0));
+        assert_eq!(fade_widths(Some((100.0, 200.0)), 95.0, 110.0, 20.0), (5.0, 5.0));
+        assert_eq!(fade_widths(Some((100.0, 300.0)), 100.0, 200.0, 20.0), (0.0, 0.0));
+        assert_eq!(fade_widths(Some((0.0, 90.0)), 10.0, 70.0, 20.0), (0.0, 0.0));
+        // Scrolled away by hand, it fades like any other.
+        assert_eq!(fade_widths(Some((10.0, 60.0)), 40.0, 200.0, 20.0), (20.0, 20.0));
     }
 
     #[test]

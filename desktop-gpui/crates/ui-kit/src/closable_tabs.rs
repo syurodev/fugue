@@ -21,9 +21,9 @@ use crate::controls::CONTROL_H_COMPACT;
 use crate::h_scroll::h_scroll;
 use crate::morph::ease_in_out;
 use crate::reveal::{content_alpha, shape_at, Retained};
-use crate::tab_bar::{title_bar, AllTabs, MenuBuilder, TabWash, CHAR_W, TAB_CHROME, TAB_LEAST};
+use crate::tab_bar::{title_bar, AllTabs, MenuBuilder, TabWash, CHAR_W, FADE_W, TAB_CHROME, TAB_LEAST};
 use crate::tab_face::{one_tab, tab_width, Face, TITLE_MAX};
-use crate::tab_model::{rove, scroll_to_show, shift_to, ClosableTab};
+use crate::tab_model::{clear_of_fades, rove, scroll_to_show, shift_to, ClosableTab};
 use crate::theme::{Tokens, H_SCROLL_BAR_H, RADIUS_MD};
 use crate::{is_menu_key, px};
 
@@ -143,9 +143,9 @@ impl RenderOnce for ClosableTabs {
             let drawn: Vec<Drawn> = drawn
                 .into_iter()
                 .map(|(tab, present, u)| {
-                    let natural = tab_width(&tab, window, cx);
+                    let natural = tab_width(&tab, titled, window, cx);
                     let full = if titled && room > 0.0 { natural.min(room.max(TAB_LEAST)) } else { natural };
-                    let chars = if full < natural { ((full - TAB_CHROME) / CHAR_W).max(6.0) as usize } else { TITLE_MAX };
+                    let chars = if full < natural { ((full - TAB_CHROME) / CHAR_W).max(5.0) as usize } else { TITLE_MAX };
                     Drawn { full, chars, tab, present, u }
                 })
                 .collect();
@@ -172,15 +172,19 @@ impl RenderOnce for ClosableTabs {
                     let width = full * ease_in_out(shape_at(*u, cx));
                     settled &= *u >= 1.0;
                     if Some(&tab.key) == active.as_ref() {
-                        found = Some((left, *full));
+                        found = Some((left, *full, left > inset));
                     }
                     left += width + TAB_GAP;
                 }
                 if view <= px(0.0) {
                     window.request_animation_frame();
-                } else if let Some((left, width)) = found {
+                } else if let Some((start, width, after_one)) = found {
                     let offset = strip.scroll.offset();
-                    let next = scroll_to_show(-offset.x.as_f32(), px(left).as_f32(), px(width).as_f32(), view.as_f32());
+                    // `left` has passed every tab by now: one stands after the active one when it went further.
+                    let neighbours = (after_one, start + width + TAB_GAP < left);
+                    let (from, span) =
+                        clear_of_fades(px(start).as_f32(), px(width).as_f32(), view.as_f32(), px(FADE_W).as_f32(), neighbours);
+                    let next = scroll_to_show(-offset.x.as_f32(), from, span, view.as_f32());
                     if next != -offset.x.as_f32() {
                         strip.scroll.set_offset(point(crate::screen_px(-next), offset.y));
                         window.request_animation_frame();
@@ -255,7 +259,8 @@ impl RenderOnce for ClosableTabs {
                 .track_focus(&focus)
                 .on_key_down(on_key)
                 .child(h_scroll(self.id.clone(), track).handle(scroll).bare());
-            return title_bar(self.id, tabs, total, strip, all, window, cx).into_any_element();
+            let front = width.map(|width| (left, left + width));
+            return title_bar(self.id, tabs, (total, front), strip, all, window, cx).into_any_element();
         }
         let t = Tokens::of(cx);
         // The room under the tabs is the scrollbar's, so the bar never lies over one.
