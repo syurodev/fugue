@@ -25,6 +25,8 @@ const PAD_RIGHT: f32 = 4.0;
 const GAP: f32 = 6.0;
 /// Characters of a title before it is cut in its middle.
 pub(crate) const TITLE_MAX: usize = 23;
+/// The fewest a cut title keeps.
+const TITLE_LEAST: usize = 4;
 /// The square the close button and the unsaved dot share.
 const MARK: f32 = 20.0;
 const DOT: f32 = 8.0;
@@ -44,11 +46,18 @@ fn swaps(tab: &ClosableTab, titled: bool) -> bool {
     titled && sign(tab).is_some() && !tab.modified
 }
 
-/// The width of `tab` when it is open, in design pixels. `titled` is for a strip in a title bar.
-pub(crate) fn tab_width(tab: &ClosableTab, titled: bool, window: &Window, cx: &App) -> f32 {
-    let title = SharedString::from(middle(&tab.title, TITLE_MAX).replace(['\n', '\r'], " "));
+/// What a tab takes beside its title.
+fn chrome(tab: &ClosableTab, titled: bool) -> f32 {
+    let icon = if sign(tab).is_some() { ICON_SM + GAP } else { 0.0 };
+    let close = if swaps(tab, titled) { PAD_LEFT - PAD_RIGHT } else { GAP + MARK };
+    // The borders, and one pixel so that rounding never cuts a title that fits.
+    PAD_LEFT + icon + close + PAD_RIGHT + 3.0
+}
+
+fn title_width(title: &str, window: &Window, cx: &App) -> f32 {
     let mut face = font(cx.theme().font_family.clone());
     face.weight = FontWeight::MEDIUM;
+    let title = SharedString::from(title.replace(['\n', '\r'], " "));
     let run = TextRun {
         len: title.len(),
         font: face,
@@ -57,11 +66,21 @@ pub(crate) fn tab_width(tab: &ClosableTab, titled: bool, window: &Window, cx: &A
         underline: None,
         strikethrough: None,
     };
-    let text = window.text_system().shape_line(title, px(TEXT_SM), &[run], None).width.as_f32() / scale();
-    let icon = if sign(tab).is_some() { ICON_SM + GAP } else { 0.0 };
-    // The borders, and one pixel so that rounding never cuts a title that fits.
-    let (close, least) = if swaps(tab, titled) { (PAD_LEFT - PAD_RIGHT, TAB_SWAP_MIN_W) } else { (GAP + MARK, TAB_MIN_W) };
-    (PAD_LEFT + icon + text + close + PAD_RIGHT + 3.0).ceil().clamp(least, TAB_MAX_W)
+    window.text_system().shape_line(title, px(TEXT_SM), &[run], None).width.as_f32() / scale()
+}
+
+/// The width of `tab` when it is open, in design pixels. `titled` is for a strip in a title bar.
+pub(crate) fn tab_width(tab: &ClosableTab, titled: bool, window: &Window, cx: &App) -> f32 {
+    let text = title_width(&middle(&tab.title, TITLE_MAX), window, cx);
+    let least = if swaps(tab, titled) { TAB_SWAP_MIN_W } else { TAB_MIN_W };
+    (chrome(tab, titled) + text).ceil().clamp(least, TAB_MAX_W)
+}
+
+/// The most characters of the title of `tab` that fit a tab `width` wide, the cut in the middle counted.
+pub(crate) fn title_chars(tab: &ClosableTab, titled: bool, width: f32, window: &Window, cx: &App) -> usize {
+    let room = width - chrome(tab, titled);
+    let fits = |chars: &usize| title_width(&middle(&tab.title, *chars), window, cx) <= room;
+    (TITLE_LEAST..=TITLE_MAX).rev().find(fits).unwrap_or(TITLE_LEAST)
 }
 
 /// A tab on its way to another place in its strip. It holds the strip, so that a tab of another one is not taken.
@@ -217,7 +236,9 @@ pub(crate) fn one_tab(face: Face, on_event: OnEvent, cx: &App) -> impl IntoEleme
             div()
                 .flex_1()
                 .min_w_0()
-                .truncate()
+                // Cut once, in its middle: a second cut at the end would add a second ellipsis.
+                .overflow_hidden()
+                .whitespace_nowrap()
                 .text_size(px(TEXT_SM))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(ink)

@@ -66,8 +66,7 @@ impl AppFrame {
             }
             SlotKind::Empty => plain("Empty slot"),
             SlotKind::Code => {
-                // The narrowness is known only where the header is placed: a narrow slot draws the strip again there.
-                let tabs = fugue_module_code::CodeSlot::header(&self.code, false, cx);
+                let tabs = fugue_module_code::CodeSlot::header(&self.code, cx);
                 SlotHeader { tabs, ..plain("Code") }
             }
             SlotKind::Tasks => plain("Teams"),

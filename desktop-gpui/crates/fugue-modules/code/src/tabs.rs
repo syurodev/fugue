@@ -14,19 +14,14 @@ use crate::words;
 
 impl CodeSlot {
     /// The strip of the workspace's tabs, for the slot's title bar; `None` with no tab, when the slot's own title
-    /// stands. A narrow header leaves the file icons out.
-    pub fn header(slot: &Entity<Self>, narrow: bool, cx: &App) -> Option<gpui::AnyElement> {
+    /// stands. Every tab keeps its icon, narrow or not: it is where the close button goes, so that it never moves.
+    pub fn header(slot: &Entity<Self>, cx: &App) -> Option<gpui::AnyElement> {
         let this = slot.read(cx);
         let tabs: Vec<ClosableTab> = this
             .code
             .tabs()
             .map(|tab| {
-                let held = ClosableTab::new(words::key(tab), words::name(&tab.path).to_owned()).detail(tab.path.clone());
-                if narrow {
-                    held
-                } else {
-                    held.icon(words::icon(&tab.path))
-                }
+                ClosableTab::new(words::key(tab), words::name(&tab.path).to_owned()).detail(tab.path.clone()).icon(words::icon(&tab.path))
             })
             .collect();
         if tabs.is_empty() {
@@ -91,7 +86,10 @@ fn all_tabs(slot: &Entity<CodeSlot>, tabs: Vec<(SharedString, SharedString)>, ac
                             .flex_1()
                             .min_w_0()
                             .child(div().truncate().text_size(px(TEXT_SM)).text_color(fg).child(name.clone()))
-                            .child(div().truncate().text_size(px(TEXT_CAPTION)).text_color(subtle).child(path.clone())),
+                            // A file at the top of its root has no path beyond its name.
+                            .children(
+                                (path != name).then(|| div().truncate().text_size(px(TEXT_CAPTION)).text_color(subtle).child(path.clone())),
+                            ),
                     )
                     .child(close)
             });

@@ -20,9 +20,6 @@ use crate::theme::{Tokens, RADIUS_CONTROL};
 
 /// The narrowest a tab of a title bar gets, when its name is cut to fit: the close button and the ends of the name.
 pub(crate) const TAB_LEAST: f32 = 56.0;
-/// What a tab takes beside its title, and about what one character of it takes: what a cut name is measured by.
-pub(crate) const TAB_CHROME: f32 = 44.0;
-pub(crate) const CHAR_W: f32 = 7.0;
 /// How far an end of the strip fades where it goes on.
 pub(crate) const FADE_W: f32 = 20.0;
 

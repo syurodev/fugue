@@ -54,6 +54,8 @@ pub struct CodeSlot {
     pub(crate) scrolls: HashMap<(String, String), ScrollHandle>,
     /// Why the link just clicked led nowhere, until another tab is in view.
     pub(crate) notice: Option<SharedString>,
+    /// The width the slot was last laid out with, in design pixels; 0 before the first layout.
+    pub(crate) width: f32,
     open: bool,
     locked: bool,
     _store: Subscription,
@@ -78,7 +80,7 @@ impl CodeSlot {
             cx.notify();
         });
         let (reads, code) = (CodeReads::new(window_id), CodeState::default());
-        Self { store, reads, code, editor: None, scrolls: HashMap::new(), notice: None, open: false, locked: false, _store }
+        Self { store, reads, code, editor: None, scrolls: HashMap::new(), notice: None, width: 0.0, open: false, locked: false, _store }
     }
 
     /// Takes in the grid's state: `open` when a slot shows the module, `locked` behind the vault gate. Called after

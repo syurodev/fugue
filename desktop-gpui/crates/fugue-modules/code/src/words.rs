@@ -35,6 +35,37 @@ pub(crate) fn at_home(full: &str, home: &str) -> String {
     }
 }
 
+/// The least room the path is left, in design pixels, before the path line gives something else up.
+const PATH_LEAST: f32 = 120.0;
+
+/// What a path line `width` wide gives up, as (the file buttons fold into one menu, the workspace keeps its icon
+/// only), and the room that leaves the path. `name` is the width of the workspace's name, `switch` whether the
+/// reading|source switch stands there, `buttons` how many file buttons.
+pub(crate) fn fold(width: f32, name: f32, switch: bool, buttons: usize) -> (bool, bool, f32) {
+    // A button is 28 wide and 2 apart; the line has 8 at each end and between its three parts; the switch is 66.
+    let room = |folded: bool, icon_only: bool| {
+        let workspace = if icon_only { 28.0 } else { 36.0 + name };
+        let buttons = if folded { 1 } else { buttons };
+        width - 32.0 - workspace - if switch { 68.0 } else { 0.0 } - 30.0 * buttons as f32
+    };
+    let folded = width > 0.0 && buttons > 1 && room(false, false) < PATH_LEAST;
+    let icon_only = width > 0.0 && room(folded, false) < PATH_LEAST;
+    (folded, icon_only, room(folded, icon_only))
+}
+
+/// `path` in at most `max` characters, cut in its middle so that the file's name is kept; a name that is itself too
+/// long is cut in its own middle.
+pub(crate) fn cut_path(path: &str, max: usize) -> String {
+    if path.chars().count() <= max {
+        return path.to_owned();
+    }
+    let file = name(path);
+    match max.checked_sub(file.chars().count() + 2) {
+        Some(head) if file.len() < path.len() => format!("{}\u{2026}/{file}", path.chars().take(head).collect::<String>()),
+        _ => ui_kit::middle(file, max.max(4)),
+    }
+}
+
 /// The mark of a file's tab: a document to read, or code.
 pub(crate) fn icon(path: &str) -> Lucide {
     let extension = name(path).rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase());
@@ -111,6 +142,27 @@ mod tests {
         let tab = CodeTab { path: "/home/user2/x".into(), ..CodeTab::default() };
         assert_eq!(shown_path(None, Some(&tab), "/home/u"), "/home/user2/x");
         assert_eq!(full_path(Some(&read("app", "docs/a.md", false)), Some(&tab)), "/home/u/repo/docs/a.md");
+    }
+
+    #[test]
+    fn a_narrow_path_line_folds_the_buttons_first_then_the_workspace_name() {
+        let shape = |width| {
+            let (folded, icon_only, _) = fold(width, 40.0, true, 3);
+            (folded, icon_only)
+        };
+        assert_eq!(shape(600.0), (false, false));
+        assert_eq!(shape(380.0), (true, false));
+        assert_eq!(shape(280.0), (true, true));
+        // Not laid out yet: nothing is given up.
+        assert_eq!(shape(0.0), (false, false));
+    }
+
+    #[test]
+    fn a_cut_path_keeps_the_files_name() {
+        assert_eq!(cut_path("docs/a.md", 20), "docs/a.md");
+        assert_eq!(cut_path("very/long/folders/a.md", 12), "very/l\u{2026}/a.md");
+        assert!(cut_path("docs/a_very_long_file_name_indeed.rs", 12).ends_with(".rs"));
+        assert!(cut_path("docs/a_very_long_file_name_indeed.rs", 12).chars().count() <= 12);
     }
 
     #[test]

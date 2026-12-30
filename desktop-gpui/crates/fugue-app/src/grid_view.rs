@@ -5,7 +5,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use fugue_store::{Slot, SlotId, SlotKind};
+use fugue_store::{Slot, SlotId};
 use gpui::prelude::*;
 use gpui::{
     canvas, div, AnyElement, Bounds, Context, Decorations, DragMoveEvent, Edges, ElementId, Empty, Hsla, IntoElement, MouseDownEvent,
@@ -137,9 +137,6 @@ impl AppFrame {
         let caps = SlotCaps::of(&self.grid, id);
         let mut header = self.slot_header(slot, cx);
         header.narrow = slot::is_narrow(fit.as_ref().map_or_else(|| self.resting_width(id, window), Fit::laid_width));
-        if header.narrow && slot.kind == SlotKind::Code {
-            header.tabs = fugue_module_code::CodeSlot::header(&self.code, true, cx);
-        }
         header.drag = caps.draggable.then(|| SlotDrag { id, icon: header.icon, title: header.title.clone() });
         let body = self.slot_body(slot, window, cx);
         let body = self.switched(id, &mut header.swap, body, window, cx);
