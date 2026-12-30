@@ -408,6 +408,27 @@ The lock includes weak-copyleft MPL-2.0 packages (`cbindgen`, `dwrote`, `option-
 It has 765 packages. Eight of them are tree-sitter crates: they are MIT, they compile C through `cc`, and
 `tree-sitter-json` comes in through the Kit's `tree-sitter` feature (the five grammars above are ours).
 
+## Patched GPUI crate
+
+`gpui_platform_linux` comes from the public fork [`syurodev/gpui`](https://github.com/syurodev/gpui), branch
+`fugue/0.3.0`, pinned by full commit in the `[patch.crates-io]` table of `Cargo.toml` (FUG-702). Version 0.3.0 ignores
+`wl_pointer.axis_stop`, so touchpad scrolling on Wayland stopped dead when the fingers lifted. Every other gpui crate is
+the published one.
+
+The branch is the 0.3.0 release commit (`531fd5df`) plus:
+
+1. upstream PR [zed-industries/gpui#1028](https://github.com/zed-industries/gpui/pull/1028) (scroll momentum), with its
+   author kept;
+2. our fixes to it: rested or slowing fingers do not jump into a fling, boosted speed has a limit, a non-finite velocity
+   starts nothing;
+3. a build change: the crate asks for the other gpui crates by version, so the lock file keeps one copy of each. The
+   fork's root `Cargo.toml` points them back at its own sources.
+
+To update: commit on the branch, run `cargo test -p gpui_platform_linux --features wayland,x11` in the fork, push, put
+the new commit id in `rev` and run `cargo metadata` here to rewrite the lock entry. To move to a newer GPUI: make a
+branch from its release commit and apply the three changes again. **Drop the fork** (the patch table and this section)
+when a GPUI release contains #1028; check then whether our fixes are still needed.
+
 ## Motion
 
 **Reduced motion** is `App::reduce_motion`, one flag for all windows; changing it redraws them. In order:
@@ -422,6 +443,9 @@ It has 765 packages. Eight of them are tree-sitter crates: they are MIT, they co
      active. The system's change notification has no safe binding (the workspace forbids `unsafe`), so a change made while
      Fugue stays frontmost applies at the next activation. Not compiled or run for macOS yet.
 3. Otherwise motion is on: no portal, no key, or a value of another type changes nothing, and nothing waits for the portal.
+
+Scroll momentum after the fingers leave a touchpad is ordinary scrolling, as on every desktop, and stays on under reduced
+motion. On Linux it comes from the patched `gpui_platform_linux` (above), on macOS from the system.
 
 The Kit does the portal's `reduced-motion` and the macOS read itself (`gpui_base`); `fugue-app/src/reduce_motion.rs` adds
 the override, the activation re-read and the GNOME switch.
