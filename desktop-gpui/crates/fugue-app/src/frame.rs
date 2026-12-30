@@ -8,7 +8,7 @@ use std::time::Instant;
 use std::collections::HashMap;
 
 use fugue_module_accounts::AccountsView;
-use fugue_module_code::{CodeAction, CodeSlot};
+use fugue_module_code::CodeSlot;
 use fugue_module_session::{Arrival, Composer, InboxSlotView, SessionTreeView};
 use fugue_module_vault::{VaultGateView, VaultSlotView};
 use fugue_store::{
@@ -16,7 +16,7 @@ use fugue_store::{
     SessionsGone, SlotId, SlotKind, WindowState,
 };
 use gpui::prelude::*;
-use gpui::{div, App, Context, Div, Entity, FocusHandle, IntoElement, Render, Subscription, Window};
+use gpui::{div, Context, Div, Entity, FocusHandle, IntoElement, Render, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{h_flex, v_flex};
 use ui_kit::{Reveal, Tokens};
@@ -91,7 +91,6 @@ pub struct AppFrame {
     pub(crate) vault_gate: Entity<VaultGateView>,
     pub(crate) vault_slot: Entity<VaultSlotView>,
     pub(crate) inbox: Entity<InboxSlotView>,
-    /// The Code slot of this window (`code_slot.rs`).
     pub(crate) code: Entity<CodeSlot>,
     /// The pending count the rail last drew.
     pending_seen: usize,
@@ -190,15 +189,7 @@ impl AppFrame {
         })
         .detach();
         let inbox = cx.new(|cx| InboxSlotView::new(store.clone(), window, cx));
-        let code = cx.new(|cx| CodeSlot::new(window_id, store.clone(), cx));
-        cx.subscribe(&code, |this, _, action: &CodeAction, cx| this.code_asked(action, cx)).detach();
-        // A file may have changed while the window was away; unchanged, nothing is sent back.
-        cx.observe_window_activation(window, |this, window, cx| {
-            if window.is_window_active() {
-                this.code.update(cx, |code, cx| code.reread(cx));
-            }
-        })
-        .detach();
+        let code = crate::code_slot::create(window_id, &store, window, cx);
         let draft_store = window_state.read(cx).draft_composer().clone();
         let draft_composer = cx.new(|cx| Composer::new(draft_store, None, window, cx));
         draft_composer.update(cx, |composer, cx| composer.set_accounts(accounts_store, cx));
@@ -327,16 +318,6 @@ impl AppFrame {
     /// request when the link names one. The conversation stays on screen unless the grid is full.
     pub(crate) fn open_inbox(&mut self, focus: Option<String>, cx: &mut Context<Self>) {
         self.open_with(Place::Beside, SlotKind::Inbox, focus, true, cx);
-    }
-
-    /// The workspace a new secret can be scoped to: the active slot's session's, else the first one that has an id.
-    pub(crate) fn vault_workspace(&self, cx: &App) -> Option<(String, String)> {
-        let store = self.store.read(cx);
-        let tree = store.tree();
-        let own = self.window_state.read(cx).highlighted().and_then(|id| tree.find_session(id)).map(|(ws, _)| ws);
-        own.filter(|ws| !ws.id.is_empty())
-            .or_else(|| tree.workspaces().iter().find(|ws| !ws.id.is_empty()))
-            .map(|ws| (ws.id.clone(), ws.name.clone()))
     }
 
     /// Cmd/Ctrl+Shift+M: the agent panel of the active slot's composer.

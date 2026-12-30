@@ -12,6 +12,16 @@ use crate::frame::AppFrame;
 use crate::session_views::SessionViews;
 
 impl AppFrame {
+    /// The workspace a new secret can be scoped to: the active slot's session's, else the first one that has an id.
+    pub(crate) fn vault_workspace(&self, cx: &App) -> Option<(String, String)> {
+        let store = self.store.read(cx);
+        let tree = store.tree();
+        let own = self.window_state.read(cx).highlighted().and_then(|id| tree.find_session(id)).map(|(ws, _)| ws);
+        own.filter(|ws| !ws.id.is_empty())
+            .or_else(|| tree.workspaces().iter().find(|ws| !ws.id.is_empty()))
+            .map(|ws| (ws.id.clone(), ws.name.clone()))
+    }
+
     /// The views of the session `slot` shows.
     pub(crate) fn slot_views(&self, slot: SlotId) -> Option<&SessionViews> {
         self.session_views.get(self.grid.session_in(slot)?)

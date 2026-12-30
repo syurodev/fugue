@@ -21,7 +21,7 @@ use crate::controls::CONTROL_H_COMPACT;
 use crate::h_scroll::h_scroll;
 use crate::morph::ease_in_out;
 use crate::reveal::{content_alpha, shape_at, Retained};
-use crate::tab_bar::{title_bar, AllTabs, MenuBuilder, CHAR_W, TAB_CHROME, TAB_LEAST};
+use crate::tab_bar::{title_bar, AllTabs, MenuBuilder, TabWash, CHAR_W, TAB_CHROME, TAB_LEAST};
 use crate::tab_face::{one_tab, tab_width, Face, TITLE_MAX};
 use crate::tab_model::{rove, scroll_to_show, shift_to, ClosableTab};
 use crate::theme::{Tokens, H_SCROLL_BAR_H, RADIUS_MD};
@@ -193,6 +193,7 @@ impl RenderOnce for ClosableTabs {
                     alpha: content_alpha(*u, cx),
                     quiet,
                     chars: *chars,
+                    washed: titled,
                 };
                 one_tab(face, on_event.clone(), cx)
             })
@@ -222,7 +223,12 @@ impl RenderOnce for ClosableTabs {
         };
         if let Some(all) = bar {
             let total = drawn.iter().map(|d: &Drawn| d.full * ease_in_out(shape_at(d.u, cx)) + TAB_GAP).sum::<f32>() - TAB_GAP;
-            let track = h_flex().flex_none().gap(px(TAB_GAP)).children(items);
+            let before = drawn.iter().take_while(|d| !(d.present && Some(&d.tab.key) == active.as_ref()));
+            let left = before.map(|d| d.full * ease_in_out(shape_at(d.u, cx)) + TAB_GAP).sum::<f32>();
+            let in_view = drawn.iter().find(|d| d.present && Some(&d.tab.key) == active.as_ref());
+            let width = in_view.map(|d| d.full * ease_in_out(shape_at(d.u, cx)));
+            let wash = width.map(|width| TabWash { id: (self.id.clone(), "wash").into(), at: (left, width) });
+            let track = h_flex().relative().flex_none().gap(px(TAB_GAP)).children(wash).children(items);
             let tabs = div()
                 .id((self.id.clone(), "strip"))
                 .role(gpui::accesskit::Role::TabList)

@@ -96,6 +96,8 @@ pub(crate) struct Face<'a> {
     pub full: f32,
     pub width: f32,
     pub alpha: f32,
+    /// The fill of the tab in view is drawn under the strip, so that it can glide (`tab_bar.rs`).
+    pub washed: bool,
     /// The most characters of the title that are drawn.
     pub chars: usize,
     /// A context menu is open: the tab's hover label stays away.
@@ -198,7 +200,7 @@ pub(crate) fn one_tab(face: Face, on_event: OnEvent, cx: &App) -> impl IntoEleme
         .rounded(px(RADIUS_CONTROL))
         .border_1()
         .border_color(edge)
-        .bg(bg)
+        .bg(if face.washed && face.active { gpui::transparent_black() } else { bg })
         .role(gpui::accesskit::Role::Tab)
         .aria_label(spoken)
         .aria_selected(face.active)

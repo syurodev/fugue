@@ -1,11 +1,27 @@
 //! The window's Code slot and its grid: the grid owns the tabs, so that they are saved with the layout, and the slot
 //! is told of each change (FUG-496).
 
-use fugue_module_code::CodeAction;
-use fugue_store::SlotKind;
-use gpui::Context;
+use fugue_module_code::{CodeAction, CodeSlot};
+use fugue_store::{Renamed, SessionStore, SlotKind};
+use gpui::prelude::*;
+use gpui::{Context, Entity, Window};
 
 use crate::frame::AppFrame;
+
+/// The Code slot of the window `window_id`, heard by its frame.
+pub(crate) fn create(window_id: &str, store: &Entity<SessionStore>, window: &mut Window, cx: &mut Context<AppFrame>) -> Entity<CodeSlot> {
+    let code = cx.new(|cx| CodeSlot::new(window_id, store.clone(), cx));
+    cx.subscribe(&code, |this, _, action: &CodeAction, cx| this.code_asked(action, cx)).detach();
+    // A file may have changed while the window was away; unchanged, nothing is sent back.
+    cx.observe_window_activation(window, |this, window, cx| {
+        if window.is_window_active() {
+            this.code.update(cx, |code, cx| code.reread(cx));
+        }
+    })
+    .detach();
+    cx.on_release(|this, cx| this.code.update(cx, |code, cx| code.close(cx))).detach();
+    code
+}
 
 impl AppFrame {
     /// Keeps the line the person is at with its tab, then hands the slot the tabs.
@@ -17,9 +33,9 @@ impl AppFrame {
             }
         }
         // Behind the vault gate nothing is read.
-        let open = !self.gated(cx) && self.grid.is_open(SlotKind::Code);
+        let (locked, open) = (self.gated(cx), self.grid.is_open(SlotKind::Code));
         let code = self.grid.code();
-        self.code.update(cx, |slot, cx| slot.sync(open, code, cx));
+        self.code.update(cx, |slot, cx| slot.sync(open, locked, code, cx));
     }
 
     /// Opened from the rail or the palette with no workspace yet: the active session's, else the first one.
@@ -41,6 +57,7 @@ impl AppFrame {
             CodeAction::Move { from, to } => code.move_tab(*from, *to),
             CodeAction::Source(source) => code.set_source(*source),
             CodeAction::Workspace(workspace) => code.show(workspace),
+            CodeAction::Renamed(Renamed { from, to }) => code.name(&from.workspace_id, &from.root, &from.path, (&to.root, &to.path)),
         };
         self.grid_changed(cx);
     }

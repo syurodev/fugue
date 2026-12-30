@@ -1,17 +1,20 @@
 //! Closable tabs in a title bar (FUG-496): what stands around the strip when it shares a row with other things.
 
 use std::rc::Rc;
+use std::time::Instant;
 
 use gpui::prelude::*;
-use gpui::{div, linear_color_stop, linear_gradient, Context, ElementId, Entity, SharedString, Window};
+use gpui::{div, linear_color_stop, linear_gradient, App, Context, ElementId, Entity, SharedString, Window};
 use gpui_component::h_flex;
 use gpui_component::menu::{DropdownMenu as _, PopupMenu};
 use gpui_kit_assets::IconName as Lucide;
 
+use crate::appear::fade_time;
 use crate::closable_tabs::Strip;
 use crate::controls::{icon_button, ButtonKind, ControlSize, CONTROL_H_COMPACT};
+use crate::morph::ease_in_out;
 use crate::px;
-use crate::theme::Tokens;
+use crate::theme::{Tokens, RADIUS_CONTROL};
 
 /// The narrowest a tab of a title bar gets, when its name is cut to fit.
 pub(crate) const TAB_LEAST: f32 = 88.0;
@@ -70,4 +73,49 @@ pub(crate) fn title_bar(
             .dropdown_menu(move |menu, window, cx| build(menu, window, cx))
     });
     h_flex().min_w_0().items_center().gap(px(2.0)).child(strip).children(more)
+}
+
+/// Where the wash under the tab in view is on its way from and to, as left edge and width.
+#[derive(Default)]
+struct Wash {
+    from: (f32, f32),
+    to: Option<(f32, f32)>,
+    since: Option<Instant>,
+}
+
+/// The fill of the tab in view, gliding to it from the tab that had it. Under reduced motion it is there at once, and
+/// it asks for no frame once it has arrived.
+#[derive(IntoElement)]
+pub(crate) struct TabWash {
+    pub id: ElementId,
+    /// Left edge and width of the tab in view, in design pixels.
+    pub at: (f32, f32),
+}
+
+impl RenderOnce for TabWash {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let wash = window.use_keyed_state(self.id, cx, |_, _| Wash::default());
+        let (now, length, still) = (cx.background_executor().now(), fade_time(cx), cx.reduce_motion());
+        let at = self.at;
+        let ((left, width), moving) = wash.update(cx, |wash, _| {
+            let shown = |wash: &Wash| {
+                let to = wash.to.unwrap_or(at);
+                let u = wash.since.map_or(1.0, |since| (now.duration_since(since).as_secs_f32() / length.as_secs_f32()).min(1.0));
+                let u = ease_in_out(u);
+                ((wash.from.0 + (to.0 - wash.from.0) * u, wash.from.1 + (to.1 - wash.from.1) * u), u < 1.0)
+            };
+            if wash.to != Some(at) {
+                // It leaves from where it is now, so a second pick on the way turns it round without a jump.
+                let travels = wash.to.is_some() && !still;
+                (wash.from, wash.since) = if travels { (shown(wash).0, Some(now)) } else { (at, None) };
+                wash.to = Some(at);
+            }
+            shown(wash)
+        });
+        if moving {
+            window.request_animation_frame();
+        }
+        let t = Tokens::of(cx);
+        div().absolute().top_0().bottom_0().left(px(left)).w(px(width)).rounded(px(RADIUS_CONTROL)).bg(t.selected_wash)
+    }
 }

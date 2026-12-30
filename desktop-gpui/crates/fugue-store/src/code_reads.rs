@@ -38,7 +38,7 @@ pub struct CodeReads {
 }
 
 /// The tab `from` is the file `to`: by its root and the path below it, or by its real path outside every root.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Renamed {
     pub from: FileAt,
     pub to: FileAt,

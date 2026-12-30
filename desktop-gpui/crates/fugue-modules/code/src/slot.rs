@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use fugue_store::{CodeReads, CodeState, CodeUpdate, FileBody, FileRead, SessionStore};
+use fugue_store::{CodeReads, CodeState, CodeUpdate, FileBody, FileRead, Renamed, SessionStore};
 use gpui::{Context, Entity, EventEmitter, ScrollHandle, Subscription, Window};
 use ui_kit::CodeText;
 
@@ -21,6 +21,8 @@ pub enum CodeAction {
     Source(bool),
     /// Show the tabs of another workspace.
     Workspace(String),
+    /// A read has given the tab in view another name.
+    Renamed(Renamed),
 }
 
 /// The editor and the read it was filled from.
@@ -38,6 +40,7 @@ pub struct CodeSlot {
     /// Where the person is in each document read, by root and path.
     pub(crate) scrolls: HashMap<(String, String), ScrollHandle>,
     open: bool,
+    locked: bool,
     _store: Subscription,
 }
 
@@ -48,25 +51,49 @@ impl CodeSlot {
         let _store = cx.subscribe(&store, |this: &mut Self, _, update: &CodeUpdate, cx| {
             let commands = this.reads.apply(update);
             this.store.read(cx).send_code(commands);
+            if let Some(renamed) = this.reads.take_named() {
+                this.rename(renamed, cx);
+            }
             cx.notify();
         });
         let (reads, code) = (CodeReads::new(window_id), CodeState::default());
-        Self { store, reads, code, editor: None, scrolls: HashMap::new(), open: false, _store }
+        Self { store, reads, code, editor: None, scrolls: HashMap::new(), open: false, locked: false, _store }
     }
 
-    /// Takes in the grid's state: `open` when a slot shows the module. Called after each change of either.
-    pub fn sync(&mut self, open: bool, code: &CodeState, cx: &mut Context<Self>) {
-        if open == self.open && *code == self.code {
+    /// Takes in the grid's state: `open` when a slot shows the module, `locked` behind the vault gate. Called after
+    /// each change of any of them.
+    pub fn sync(&mut self, open: bool, locked: bool, code: &CodeState, cx: &mut Context<Self>) {
+        if (open, locked) == (self.open, self.locked) && *code == self.code {
             return;
         }
-        (self.open, self.code) = (open, code.clone());
-        let commands = self.reads.sync(open, code);
+        (self.open, self.locked, self.code) = (open, locked, code.clone());
+        let mut commands = self.reads.set_locked(locked);
+        commands.extend(self.reads.sync(open, code));
         self.store.read(cx).send_code(commands);
-        if !open {
+        if !open || locked {
             self.editor = None;
         }
         self.scrolls.retain(|(root, path), _| code.tabs().any(|tab| tab.root == *root && tab.path == *path));
         cx.notify();
+    }
+
+    /// The window closes: nothing of it stays watched.
+    pub fn close(&mut self, cx: &mut Context<Self>) {
+        let code = self.code.clone();
+        self.sync(false, self.locked, &code, cx);
+    }
+
+    /// The tab in view takes another name: what is drawn of it moves along, and the grid is told.
+    fn rename(&mut self, renamed: Renamed, cx: &mut Context<Self>) {
+        let from = (renamed.from.root.clone(), renamed.from.path.clone());
+        let to = (renamed.to.root.clone(), renamed.to.path.clone());
+        if let Some(shown) = self.editor.as_mut().filter(|shown| shown.key == from) {
+            shown.key = to.clone();
+        }
+        if let Some(scroll) = self.scrolls.remove(&from) {
+            self.scrolls.insert(to, scroll);
+        }
+        cx.emit(CodeAction::Renamed(renamed));
     }
 
     /// Reads the file in view again, for a window that comes into focus; unchanged, nothing is sent back.

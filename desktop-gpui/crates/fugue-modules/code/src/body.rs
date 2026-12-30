@@ -10,8 +10,8 @@ use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{
-    copy_text, icon_button, labeled_icon_button, open_approved, px, reveal, scrollbar_for, waiting_rows, ButtonKind, ControlSize,
-    EmptyState, HostApproval, LocalPath, SegmentedTabs, TabItem, Tokens, TEXT_BODY, TEXT_SM,
+    copy_text, fade_in, fade_time, icon_button, labeled_icon_button, open_approved, px, reveal, scrollbar_for, waiting_rows, ButtonKind,
+    ControlSize, EmptyState, HostApproval, LocalPath, SegmentedTabs, TabItem, Tokens, TEXT_BODY, TEXT_SM,
 };
 
 use crate::slot::{CodeAction, CodeSlot};
@@ -175,6 +175,11 @@ impl Render for CodeSlot {
         let read = self.reads.shown().cloned();
         let line = self.path_line(read.as_ref(), cx).into_any_element();
         let file = self.file(cx);
+        // Another file, or the other view of this one, fades in where the last stood. No slide.
+        let which = self.code.active().map(|(_, tab)| format!("code-view:{}:{}:{}", tab.root, tab.path, tab.source));
+        // The room round the file keeps the editor's own square marks out of the slot's round corners.
+        let room = div().size_full().px(px(4.0)).pb(px(4.0)).child(file);
+        let file = fade_in(room, SharedString::from(which.unwrap_or_default()), fade_time(cx), |t| t);
         v_flex().size_full().min_h_0().child(line).child(div().flex_1().min_h_0().child(file)).into_any_element()
     }
 }
