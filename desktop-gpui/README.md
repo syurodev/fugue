@@ -60,25 +60,27 @@ in `slot_body`) and they follow; until then none of them shows (FUG-573). A layo
 with no view: its slot keeps its title, says the view is not in this version and offers the other modules, and the slot
 and its payload are saved again as they were.
 
-The sidebar shows the selected rail section (`Section`: Sessions, Files, Tasks, API client, Database, ArgoCD); only
-Sessions has content today (`Section::has_view`), and a section with no view cannot be selected. The Files rail item
-waits for its section, not for the File slot. Sessions and Files hide the sidebar when
-pressed again, as in Electron (Sessions only when a Session slot is already active, else it focuses one first). Inbox,
-Accounts, Vault, Teams and SSH have no sidebar and leave the section as it is. Naming trap: the rail's "Tasks" is
+The sidebar shows the selected rail section (`Section`: Sessions, Tasks, API client, Database, ArgoCD); only
+Sessions has content today (`Section::has_view`), and a section with no view cannot be selected. Sessions hides the
+sidebar when pressed again, as in Electron (only when a Session slot is already active, else it focuses one first).
+Inbox, Accounts, Vault, Teams, SSH and Code have no section and leave it as it is. Naming trap: the rail's "Tasks" is
 `SlotKind::Workitems` (the task hub) and "Teams" is `SlotKind::Tasks` (the team board).
+
+### Code slot (FUG-496)
+
+One slot per window (`SlotKind::Code`, `fugue-modules/code`) shows files read only, in tabs, for one workspace at a time.
+The tabs, their scroll line and the Markdown view are kept per workspace (`CodeState` in `fugue-store`), also while the
+slot is closed. A file is read only while its tab is in view, and read again when the window gets the focus back. The
+host resolves every path and link; the client opens with the default app only what the host's answer allows.
 
 ### Slot payloads (FUG-448)
 
-`SlotKind` stays a small `Copy` enum; what a File or Memory slot holds is beside it (`GridModel::payload_in`,
-`slot_payload.rs`, tests `grid_payload_tests.rs`). A File slot belongs to a session, or with none to a workspace root,
-and has up to 20 tabs (path, line, caret, scroll, the `.sql` choice); a Memory slot belongs to a workspace. There is one
-slot per owner (`open_payload` focuses it), and a payload follows its slot through moves and goes when the slot closes or
-changes kind. Nothing opens either of them yet (FUG-490, FUG-508). Paths are only text here, never opened or printed.
+`SlotKind` stays a small `Copy` enum; what a Memory slot holds is beside it (`GridModel::payload_in`, `slot_payload.rs`,
+tests `grid_payload_tests.rs`). A Memory slot belongs to a workspace, one slot per workspace (`open_payload` focuses it),
+and the payload follows its slot through moves and goes when the slot closes or changes kind.
 
-The layout document uses Electron's key names (`session_id`, `workspace_id`, `root_name`, `files`, `active_file`). Every
-id is checked and every string and number bounded on read; a bad tab is dropped, and a File slot with no owner or tab, or
-a Memory slot with no workspace, is an empty slot. A write is at most 16 KiB (the host allows 64 KiB): over it, File tabs
-are left out (the oldest inactive ones first, the active ones last), so the grid is always saved.
+The layout document uses Electron's key names (`session_id`, `workspace_id`). Every id is checked and bounded on read; a
+Memory slot with no workspace is an empty slot.
 
 ### Several Session slots (FUG-435)
 
@@ -207,7 +209,8 @@ the tabs, their order and the active key, and answers every event:
 - `Keep`: the tab was a `preview` and is to stay. A module that opens files on a single click shows them in one preview
   tab (marked with an eye) that the next one replaces; a double click, Enter, a first edit or a move keeps it.
 - A tab is as wide as its title (88 to 240 px, then the title is cut in its middle) and the strip scrolls sideways; a
-  change of the active tab scrolls it into view.
+  change of the active tab scrolls it into view. In a slot's title bar (`in_title_bar`) the close button takes the place
+  of the tab's icon, a button lists every tab when they do not fit, and no fade lies on the active tab.
 - An unsaved tab shows a dot, which turns into the close button only under the pointer, and says "unsaved changes" in its
   tooltip and accessible name. Close: the button, a middle click, or Delete / Backspace on the focused strip. **Asking
   before unsaved text is lost, and Ctrl/Cmd+W, are the caller's.**
