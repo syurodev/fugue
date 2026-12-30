@@ -48,15 +48,26 @@ impl Laid<'_> {
         let space = size(AvailableSpace::Definite(self.width), AvailableSpace::MinContent);
         let height = element.layout_as_root(space, window, cx).height;
         let (top, before) = (inner.top, inner.items.get(at).and_then(|held| held.height));
+        let was_stale = inner.items.get(at).is_some_and(|held| held.stale);
+        let shown = inner.drawn.iter().any(|piece| piece.0 == at);
         if let Some(held) = inner.items.get_mut(at) {
-            if !held.item.slow || height > crate::screen_px(UNREAD) {
+            held.free &= shown;
+            // Drawn again, a slow piece is short until the Kit has read it: its height is not less than it was.
+            let unread = held.item.slow
+                && (height <= crate::screen_px(UNREAD) || !held.stale && !held.free && held.height.is_some_and(|known| height < known));
+            if !unread {
                 (held.height, held.stale) = (Some(height), false);
             }
         }
-        // The piece read keeps its part above the view when its own height changes.
-        if let Some(before) = before.filter(|before| at == top && *before > Pixels::ZERO && *before != height) {
+        if let Some(before) = before.filter(|before| at == top && *before > Pixels::ZERO) {
             let now = inner.height(at);
-            inner.within *= now / before;
+            if was_stale {
+                // Another width or text size: the same part stays above the view.
+                inner.within *= now / before;
+            } else if now < before && inner.within <= before {
+                // A change at one place moves nothing above it.
+                inner.within = inner.within.min(now);
+            }
         }
         self.pieces.push((at, element));
     }
@@ -165,19 +176,29 @@ impl Element for MeasuredColumn {
 
         // In document order: it is the order a selection over them is copied in.
         laid.pieces.sort_unstable_by_key(|piece| piece.0);
-        let start = bounds.top() - inner.within - inner.above(inner.top);
+        // Where each laid piece starts, summed once: a selection can hold many.
+        let origin = bounds.top() - inner.within - inner.above(inner.top);
+        let mut summed = (0, origin);
+        let tops: Vec<Pixels> = laid
+            .pieces
+            .iter()
+            .map(|(at, _)| {
+                summed = (*at, (summed.0..*at).fold(summed.1, |sum, between| sum + inner.height(between)));
+                summed.1
+            })
+            .collect();
         // Pieces only walked past on the way are measured and not painted.
         let (from, to) = (bounds.top() - over, bounds.bottom() + over);
-        laid.pieces.retain(|(at, _)| {
-            let top = start + inner.above(*at);
-            top < to && top + inner.height(*at) > from || inner.held.is_some_and(|(first, last)| (first..=last).contains(at))
+        let mut kept: Vec<(Pixels, (usize, AnyElement))> = tops.into_iter().zip(laid.pieces.drain(..)).collect();
+        kept.retain(|(top, (at, _))| {
+            *top < to && *top + inner.height(*at) > from || inner.held.is_some_and(|(first, last)| (first..=last).contains(at))
         });
-        inner.drawn = laid.pieces.iter().map(|(at, _)| (*at, start + inner.above(*at), inner.height(*at))).collect();
-        let painted: Vec<usize> = laid.pieces.iter().map(|(at, _)| *at).collect();
-        let mut pieces = Vec::with_capacity(laid.pieces.len());
+        inner.drawn = kept.iter().map(|(top, (at, _))| (*at, *top, inner.height(*at))).collect();
+        let painted: Vec<usize> = kept.iter().map(|(_, (at, _))| *at).collect();
+        let mut pieces = Vec::with_capacity(kept.len());
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            for (at, mut element) in laid.pieces.drain(..) {
-                element.prepaint_at(point(bounds.left(), start + inner.above(at)), window, cx);
+            for (top, (_, mut element)) in kept {
+                element.prepaint_at(point(bounds.left(), top), window, cx);
                 pieces.push(element);
             }
         });
@@ -237,10 +258,18 @@ impl Element for MeasuredColumn {
         });
         let state = self.state.clone();
         window.on_mouse_event(move |event: &MouseDownEvent, phase, _, _| {
+            // A press anywhere else drops the selection, and its pieces need not be drawn any more.
+            if phase == DispatchPhase::Capture && !bounds.contains(&event.position) {
+                let mut inner = state.write();
+                (inner.press, inner.held, inner.dragging) = (None, None, false);
+            }
             let words = bounds.contains(&event.position) && event.position.x < bounds.right() - crate::screen_px(BAR);
             if phase == DispatchPhase::Capture && event.button == MouseButton::Left && words {
                 let mut inner = state.write();
                 let Some(at) = inner.piece_under(event.position.y) else { return };
+                if let Some(held) = inner.items.get_mut(at) {
+                    held.free = true;
+                }
                 if !(event.modifiers.shift && inner.press.is_some()) {
                     (inner.press, inner.held) = (Some(at), None);
                 }

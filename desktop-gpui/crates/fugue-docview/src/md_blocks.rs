@@ -11,7 +11,6 @@
 //! The first part keeps the view id a whole-text view has, so a text that gains its first fence mid-stream keeps its parsed
 //! state and selection. The split is kept per item, so an unchanged text reuses the same part strings.
 
-use std::borrow::Cow;
 use std::sync::Arc;
 
 use gpui::prelude::*;
@@ -24,7 +23,7 @@ use crate::fences::{closed, content, split, Part};
 use crate::images::{self, ImageContext, ImageOrProse};
 use crate::links;
 use crate::md_alert;
-use crate::nesting;
+use crate::pieces::Definitions;
 use fugue_store::TranscriptRowSpec;
 use ui_kit::h_scroll;
 use ui_kit::px;
@@ -57,12 +56,42 @@ enum View {
 #[derive(Default)]
 struct Split {
     source: Option<SharedString>,
+    definitions: Definitions,
     parts: Option<Vec<View>>,
 }
 
 fn code(source: &str) -> View {
     let (language, code) = content(source);
     View::Code { source: source.to_owned().into(), language: language.map(|l| l.to_owned().into()), code: code.into() }
+}
+
+/// `text` with the definitions it refers to behind it; `None` when it needs none. One may refer to the next.
+fn given(text: &str, definitions: &Definitions) -> Option<SharedString> {
+    let mut with = text.to_owned();
+    for (name, definition) in definitions.iter() {
+        let used = || with.to_lowercase().contains(&format!("[{name}]"));
+        if !text.contains(definition.as_ref()) && used() {
+            with.push_str("\n\n");
+            with.push_str(definition);
+        }
+    }
+    (with.len() > text.len()).then(|| with.into())
+}
+
+#[cfg(test)]
+pub(crate) fn parts_given(source: &str, definitions: &Definitions) -> Vec<SharedString> {
+    parts(source).into_iter().map(|part| given(&part, definitions).unwrap_or(part)).collect()
+}
+
+/// The texts the view reads one at a time for `source`.
+pub(crate) fn parts(source: &str) -> Vec<SharedString> {
+    let text = |view| match view {
+        View::Prose(text) => Some(text),
+        View::Code { source, .. } => Some(source),
+        View::Alert { body, .. } => Some(body),
+        View::Image { .. } => None,
+    };
+    views(source).into_iter().filter_map(text).collect()
 }
 
 fn views(source: &str) -> Vec<View> {
@@ -90,19 +119,27 @@ fn views(source: &str) -> Vec<View> {
 }
 
 impl Split {
-    fn refresh(&mut self, source: &SharedString) {
-        if self.source.as_ref() == Some(source) {
+    fn refresh(&mut self, source: &SharedString, definitions: &Definitions) {
+        if self.source.as_ref() == Some(source) && self.definitions == *definitions {
             return;
         }
-        // Nothing nested deeper than the view can draw reaches it: such a text is one block, shown as it is written.
-        self.parts = match nesting::tame(source) {
-            Cow::Owned(plain) => Some(vec![code(&plain)]),
-            Cow::Borrowed(source) => {
-                let parts = views(source);
-                (!matches!(parts.as_slice(), [View::Prose(_)])).then_some(parts)
+        let mut parts = views(source);
+        let plain = matches!(parts.as_slice(), [View::Prose(_)]);
+        // Each part is read on its own, so each is given the definitions it refers to and does not hold.
+        let mut added = false;
+        for part in &mut parts {
+            let text = match part {
+                View::Prose(text) => text,
+                View::Alert { body, .. } => body,
+                View::Code { .. } | View::Image { .. } => continue,
+            };
+            if let Some(with) = given(text, definitions) {
+                (*text, added) = (with, true);
             }
-        };
+        }
+        self.parts = (!plain || added).then_some(parts);
         self.source = Some(source.clone());
+        self.definitions = definitions.clone();
     }
 }
 
@@ -114,13 +151,20 @@ pub struct MdBlocks {
     images: Option<ImageContext>,
     copy: CodeCopy,
     follow: Option<links::Follow>,
+    definitions: Definitions,
 }
 
 pub fn markdown(id: impl Into<ElementId>, source: SharedString, spec: Option<Arc<TranscriptRowSpec>>, copy: CodeCopy) -> MdBlocks {
-    MdBlocks { id: id.into(), source, spec, images: None, copy, follow: None }
+    MdBlocks { id: id.into(), source, spec, images: None, copy, follow: None, definitions: Definitions::default() }
 }
 
 impl MdBlocks {
+    /// What the text refers to and does not hold, for a piece of a document.
+    pub fn defining(mut self, definitions: Definitions) -> Self {
+        self.definitions = definitions;
+        self
+    }
+
     /// Makes every link clickable and hands its destination to `follow`: for a file, whose links the host has not
     /// listed beforehand and judges one at a time.
     pub fn following(mut self, follow: links::Follow) -> Self {
@@ -146,7 +190,7 @@ impl RenderOnce for MdBlocks {
             }
         }
         let state = window.use_keyed_state((self.id.clone(), "split"), cx, |_, _| Split::default());
-        state.update(cx, |split, _| split.refresh(&self.source));
+        state.update(cx, |split, _| split.refresh(&self.source, &self.definitions));
         let Some(parts) = state.read(cx).parts.clone() else {
             return links::markdown(self.id, self.source, self.spec, self.copy, 0, self.follow).into_any_element();
         };

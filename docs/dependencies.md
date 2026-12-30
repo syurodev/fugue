@@ -115,7 +115,7 @@ Only the crates added for a ticket that names them here; the rest of that worksp
 
 | Crate | Version | License | Reason | Approver | Enters |
 | --- | --- | --- | --- | --- | --- |
-| `markdown` | `=1.0.0` | MIT | The parser the Kit's Markdown view builds: `crates/fugue-docview` asks it how deep a text nests and where its top-level blocks are; already locked by `gpui-component` | pending (`gate-change-approved`) | FUG-496 |
+| `markdown` | `=1.0.0` | MIT | The parser the Kit's Markdown view builds: `crates/fugue-docview` asks it how deep a document nests and where its top-level blocks are; already locked by `gpui-component` | owner, 2026-12-30 | FUG-496 |
 
 ## Core Rust (`core/Cargo.toml`, enters FUG-567)
 

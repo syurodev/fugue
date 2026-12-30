@@ -35,6 +35,8 @@ struct Held {
     height: Option<Pixels>,
     /// Measured at another width or text size: kept until it is measured again.
     stale: bool,
+    /// Pressed while on screen: it may become shorter at the same width, as a diagram shown as code does.
+    free: bool,
 }
 
 #[derive(Default)]
@@ -127,7 +129,7 @@ impl ColumnState {
             .into_iter()
             .map(|item| {
                 let known = kept.get(&item.key);
-                Held { height: known.map(|known| known.0), stale: known.is_some_and(|known| known.1), item }
+                Held { height: known.map(|known| known.0), stale: known.is_some_and(|known| known.1), free: false, item }
             })
             .collect();
         inner.top = inner.top.min(inner.items.len().saturating_sub(1));
@@ -170,11 +172,6 @@ impl ColumnState {
         let last = inner.items.len().saturating_sub(1);
         // Past the end: the next layout brings it back to the last screen.
         (inner.top, inner.within, inner.aim) = (last, inner.height(last), None);
-    }
-
-    /// Stops going to a place: the person has taken over.
-    pub fn taken(&self) {
-        self.write().aim = None;
     }
 
     /// Pieces whose height is still to be measured.
