@@ -13,15 +13,22 @@ fugue-sqlclassify.workspace = true
 fugue-storage.workspace = true
 fugue-urlpolicy.workspace = true
 fugue-vault.workspace = true
+postgres-protocol.workspace = true
+rustix = { workspace = true, features = ["fs"] }
+rustls.workspace = true
+rustls-native-certs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio.workspace = true
+tokio-rustls.workspace = true
 tokio-util.workspace = true
 unicode-general-category.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
 base64.workspace = true
+rcgen.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
 
 [lints]

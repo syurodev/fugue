@@ -22,7 +22,6 @@ use crate::log::HostLogger;
 /// An open forward. Dropping it closes the listener and its connections.
 pub(crate) struct Forward {
     /// Always on 127.0.0.1.
-    #[cfg_attr(not(test), expect(dead_code, reason = "Database (FUG-672) is its first user"))]
     pub(crate) address: SocketAddr,
     _release: DropGuard,
 }

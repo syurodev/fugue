@@ -18,13 +18,20 @@ use fugue_vault::{KeyringStore, Vault};
 
 use crate::{
     Answer, Auth, Connection, Database, Draft, Engine, Host, Parts, SaveInput, SaveMode, Scope, ScopeKind, Secrets, Settings, SshConfigs,
+    TunnelForward,
 };
 
+mod certs;
+mod certs_verify;
 mod epoch;
+mod fake_pg;
+mod fake_pg_scram;
 mod go_written;
 mod guards;
 mod history;
 mod parity;
+mod pg_docker;
+mod pg_security;
 mod review;
 mod secrets;
 mod service;
@@ -160,6 +167,16 @@ impl SshConfigs for FakeSsh {
             _ => Err(Error::new(Code::SSHNotFound, "no such configuration")),
         }
     }
+
+    fn forward<'a>(
+        &'a self,
+        _config_id: &'a str,
+        _workspace_id: &'a str,
+        _host: &'a str,
+        _port: u16,
+    ) -> Answer<'a, Result<TunnelForward, Error>> {
+        Box::pin(async { Err(Error::new(Code::SSHConnectFailed, "fake ssh has no tunnel")) })
+    }
 }
 
 static DIRS: AtomicU64 = AtomicU64::new(0);
@@ -208,6 +225,7 @@ impl Fixture {
             ids: trap.clone(),
             ssh,
             host: host.clone(),
+            home: PathBuf::new(),
         });
         Self { dir, store, vault, clock, secrets, host, trap, db }
     }

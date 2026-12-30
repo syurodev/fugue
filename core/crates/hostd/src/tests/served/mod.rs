@@ -234,7 +234,8 @@ impl Host {
         let memory = memory::open(&store, Arc::clone(&workspaces), &hub, &logger).await.unwrap();
         let ssh = ssh::Ports::host(&store, &vault_of_host, &hub, &logger, transcripts.mask(), &env);
         let ssh = ssh::open(ssh::Ports { clock: Arc::clone(&clock), ids: Arc::new(Sequence::new("ssh")), ..ssh }).unwrap();
-        let database = crate::services::database::open(&store, &vault_of_host, &logger, transcripts.mask(), Arc::clone(&ssh));
+        let database =
+            crate::services::database::open(&store, &vault_of_host, &logger, transcripts.mask(), Arc::clone(&ssh), dir.join("home"));
         let app_state = appstate::AppState::open(Arc::clone(&store), Arc::clone(&hub), Arc::clone(&clock)).unwrap();
         let core = Arc::new(Core {
             state: Arc::clone(&state),

@@ -1960,13 +1960,55 @@ and hold what Go made of each URL and draft, both as recorded in `core/crates/da
 
 Not there yet:
 
-- The other methods of the service answer `unimplemented` (test, databases, schema, sessions, queries,
-  export, agent tools).
-- Opening SSH forwards for database connections waits on the drivers; saving a connection that names an
-  SSH configuration is wired through the host's SSH service.
+- The other methods of the service answer `unimplemented` (databases, schema, sessions, queries,
+  export, agent tools). `TestConnection` is served for PostgreSQL (direct and through an SSH tunnel);
+  MySQL/MariaDB is part 2b and answers `unavailable`.
 - `Database::record` writes a history entry; nothing calls it until queries run here.
 - `Database::config_users` names the connections that use a configuration; the SSH service reads the rows
   itself.
+
+Part 2a (`TestConnection` for PostgreSQL, direct and SSH-tunnelled):
+
+- Our own PostgreSQL v3 connection loop (`core/crates/database/src/pg/`) over `postgres-protocol` 0.6.13:
+  no `tokio-postgres` or `sqlx`. Only `SSLRequest`, TLS upgrade, `StartupMessage` (protocol 3.0, fixed
+  `user`, optional `database`, `application_name=fugue`, `client_encoding=UTF8`; ignores `PG*` env vars),
+  `SCRAM-SHA-256-PLUS` (RFC 5929 `tls-server-end-point` when offered over TLS) / `SCRAM-SHA-256` / `MD5`
+  authentication, simple queries (`SELECT 1`, `SHOW server_version`), `ErrorResponse`, and `Terminate`.
+- Cleartext, GSS, SSPI, Kerberos, SCM and unknown auth requests are refused without sending password bytes.
+  With a password, `AuthenticationOk` without an exchange is refused; without a password, only
+  `AuthenticationOk` is accepted. SCRAM's server signature is verified before success. `ReadyForQuery` is
+  accepted only after `AuthenticationOk`, with or without a password.
+- `postgres-protocol` refuses SCRAM iteration counts above 100,000 (the Go host's pgx has no cap) and
+  keeps an internal copy of the password that is not zeroized.
+- Every backend message length is bounded to 1 MiB before body allocation.
+- `SSLRequest` never falls back to plaintext when SSL is not disabled; any bytes buffered after the
+  server's `S` before the TLS handshake end the connection immediately with `database.tls_failed`.
+- Unlike Go (which probes TCP first and dials again inside pgx), `TestConnection` opens a single TCP
+  connection (direct or to the SSH forward's loopback port), reuses it for SSL/startup/queries, and emits
+  `SSL OK` separately (including when SSL is disabled).
+- TLS (`core/crates/database/src/tls/`) uses `rustls` with `aws-lc-rs`, TLS 1.2 minimum, and
+  `WebPkiServerVerifier` over either the CA file or the system trust store loaded fresh per test on a
+  blocking thread (`rustls-native-certs`, no trust-store cache). If no system root certificate loads,
+  verification fails closed with `database.tls_failed`; partial load errors with at least one loaded
+  certificate continue. `require` without a CA file skips chain/name checks while still verifying TLS
+  handshake signatures; `require` with a CA file behaves like `verify-ca`; `verify-ca` accepts only
+  `NotValidForName` and `NotValidForNameContext` from `WebPkiServerVerifier`; `verify-full` checks chain
+  and the real database host name even through an SSH tunnel (never `127.0.0.1`).
+- TLS differences from Go / libpq:
+  - No revocation check (CRL/OCSP).
+  - No AIA fetching of intermediate certificates.
+  - `SSL_CERT_FILE` / `SSL_CERT_DIR` replace the system trust store (via `rustls-native-certs`).
+  - Observed `rustls-webpki` 0.103.17 edge cases (tested in `certs.rs`): a leaf with no SAN (CN only) is
+    refused under `verify-full` and accepted under `verify-ca`; an IP host with a DNS-only SAN (no IP SAN)
+    is refused under `verify-full`; a self-signed leaf with matching IP SAN loaded as the CA file
+    (`openssl req -x509` style) is accepted under `verify-full`.
+  - Encrypted client private keys are refused with `database.file_invalid` (`TODO(FUG-672): decrypt
+    password-protected client private keys.`).
+- A vault lock cancels running tests immediately, releases any open tunnel forward, and answers
+  `failed_precondition` (`"vault is locked"`).
+- Stored secrets for `TestConnection` follow Go's `testSecrets` precedence: request secret, then matching
+  pending URL password (peeked without consuming), then stored secret only when `same_endpoint` holds
+  (a lower SSL mode does not).
 
 Stricter than the Go host, or different:
 
@@ -1999,8 +2041,8 @@ Stricter than the Go host, or different:
   deleted after. So a save that fails leaves the old value; the Go host writes over it first. When the Go host
   saves a connection whose record names the second one, it writes the first and leaves the second unused until
   the sweep. A scope that holds 512 secrets of connections refuses a new value until one is cleared.
-- A save that passes its checks drops what was provided for the next attempt; a refused one leaves it. A
-  provided password waits for a save under way.
+- A save drops what was provided for the next attempt only when the save commits or the record moves; a
+  refused one leaves it. A provided password waits for a save under way.
 - Of two saves with the same pending id, one gets the password.
 - A password held in memory only (`UNTIL_RESTART`, provided or of a parsed URL) is given to the mask of
   transcripts and other shown text, which keeps it until the vault locks. The Go host masks only the stored ones.
@@ -2077,8 +2119,15 @@ Differences:
 - A change runs to its end when its caller goes away, so that it cannot stop between the secret store and the row,
   or before the redactor has learnt a new secret. The Go host cancels it with the request.
 - `Delete` reads the database connections that use a configuration in its own transaction, from their unsealed
-  columns. The Go host asks its Database service first. It also drops a provided secret, which the Go host keeps
-  for the rest of its two minutes.
+  columns, including connections that reach through a configuration whose jump is the deleted one. The Go host
+  asks its Database service first. It also drops a provided secret, which the Go host keeps for the rest of
+  its two minutes.
+- `Save` of an existing configuration whose `host`, `port`, `user` or `proxy_jump_id` changes while database
+  connections reach their server through it (directly or via a configuration whose jump is this one) saves
+  nothing unless `confirm` is true, returning `confirmation_required`, the visible affected connections in
+  `users` and a count of those in other workspaces in `hidden_users`. The check runs inside the commit
+  transaction as well, so a connection saved meanwhile cannot slip past. A confirmed save leaves database
+  passwords untouched. The Go host does not ask.
 - The importer reads inside `~/.ssh` as Go's `os.Root` does. An included directory with more than 16,384 entries
   counts as a spent glob budget (`include_match_limit`); the Go host reads all of them. A keyword is lowercased as
   ASCII only, and a `HOME` that is not UTF-8 is "the home directory is unknown".

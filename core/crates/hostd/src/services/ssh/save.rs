@@ -12,8 +12,49 @@ use fugue_vault::Snapshot;
 
 use super::held::Purpose;
 use super::model::{invalid, normalize, Auth, Config, Draft, SaveMode, ScopeKind, MAX_CONFIGS, MAX_SECRET_BYTES};
+use super::remove::User;
 use super::store::{self, Body};
 use super::SshConfigs;
+
+/// What `Save` returns: either the written configuration or the database connections that require
+/// confirmation before redirecting them.
+#[derive(Debug)]
+pub(crate) enum Saved {
+    Done(Box<Config>),
+    Confirm { users: Vec<User>, hidden: u32 },
+}
+
+/// Whether `new` changes where `old` connects: a database tunnel through it could reach another
+/// server while keeping its label and stored password.
+fn redirects(old: &Body, new: &Config) -> bool {
+    (&old.host, old.port, &old.user, &old.proxy_jump_id) != (&new.host, new.port, &new.user, &new.proxy_jump_id)
+}
+
+struct PendingConfirm {
+    users: Vec<User>,
+    hidden: u32,
+}
+
+enum Commit {
+    Written,
+    Confirm(PendingConfirm),
+}
+
+fn db_users_confirm(
+    conn: &fugue_storage::rusqlite::Connection,
+    vault: &fugue_vault::Vault,
+    epoch: &Snapshot,
+    id: &str,
+    viewer: &str,
+) -> Result<Option<PendingConfirm>, Error> {
+    let (databases, hidden) = store::database_users(conn, id, viewer)?;
+    if databases.is_empty() && hidden == 0 {
+        return Ok(None);
+    }
+    vault.with_unlocked(epoch, || Ok(()))?;
+    let users = databases.into_iter().map(|(id, name)| User { kind: "database_connection", id, name }).collect();
+    Ok(Some(PendingConfirm { users, hidden }))
+}
 
 /// The note of the records in the secret store.
 const RECORD_NOTE: &str = "Used by an SSH configuration";
@@ -87,21 +128,42 @@ impl SshConfigs {
         self.clock.now().duration_since(UNIX_EPOCH).unwrap_or_default()
     }
 
-    /// Creates a configuration, when its id is empty, or updates one.
-    pub(crate) async fn save(self: &Arc<Self>, draft: Draft, secret: Secret<Vec<u8>>, clear: bool) -> Result<Config, Error> {
+    /// Creates a configuration, when its id is empty, or updates one. When an update would
+    /// redirect database connections and `confirm` is false, nothing is changed and the affected
+    /// connections are returned.
+    pub(crate) async fn save(
+        self: &Arc<Self>,
+        draft: Draft,
+        secret: Secret<Vec<u8>>,
+        clear: bool,
+        confirm: bool,
+        caller_workspace: String,
+    ) -> Result<Saved, Error> {
         let config = normalize(draft)?;
         let epoch = self.unlocked()?;
         let this = Arc::clone(self);
-        super::finish(async move { this.save_checked(config, secret, clear, epoch).await }).await
+        super::finish(async move { this.save_checked(config, secret, clear, confirm, caller_workspace, epoch).await }).await
     }
 
-    async fn save_checked(&self, config: Config, secret: Secret<Vec<u8>>, clear: bool, epoch: Snapshot) -> Result<Config, Error> {
+    async fn save_checked(
+        &self,
+        config: Config,
+        secret: Secret<Vec<u8>>,
+        clear: bool,
+        confirm: bool,
+        caller_workspace: String,
+        epoch: Snapshot,
+    ) -> Result<Saved, Error> {
         let _one = self.writes.lock().await;
         let is_new = config.id.is_empty();
-        let (mut config, previous) = self.prepare(config).await?;
+        let viewer = if config.scope.kind == ScopeKind::Workspace { config.scope.workspace_id.clone() } else { caller_workspace };
+        let (mut config, previous, held_confirm) = self.prepare(config, confirm, &viewer, &epoch).await?;
         let previous_ref = previous.as_ref().map(|body| body.secret_ref.clone()).unwrap_or_default();
         let secret_changed = !secret.is_empty() || clear;
         let mut plan = plan(&config, secret, clear, previous.as_ref())?;
+        if let Some(PendingConfirm { users, hidden }) = held_confirm {
+            return Ok(Saved::Confirm { users, hidden });
+        }
         // Only what the host trusted for this address stays.
         let same_address = |body: &&Body| body.host == config.host && body.port == config.port;
         config.trusted_host_keys = previous.as_ref().filter(same_address).map(|body| body.trusted_host_keys.clone()).unwrap_or_default();
@@ -113,12 +175,23 @@ impl SshConfigs {
         }
         let mut body = Body::of(&config);
         body.secret_ref.clone_from(&plan.secret_ref);
-        if let Err(error) = self.commit(is_new, config.clone(), body.clone(), epoch.clone()).await {
-            // The record of this save only: the row still names the one before.
+        let check_confirm =
+            (!is_new && !confirm && previous.as_ref().is_some_and(|old| redirects(old, &config))).then(|| (config.id.clone(), viewer));
+        let outcome = match self.commit(is_new, config.clone(), body.clone(), epoch.clone(), check_confirm).await {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                // The record of this save only: the row still names the one before.
+                if written && plan.secret_ref != previous_ref {
+                    self.delete_secret(&plan.secret_ref).await;
+                }
+                return Err(error);
+            }
+        };
+        if let Commit::Confirm(PendingConfirm { users, hidden }) = outcome {
             if written && plan.secret_ref != previous_ref {
                 self.delete_secret(&plan.secret_ref).await;
             }
-            return Err(error);
+            return Ok(Saved::Confirm { users, hidden });
         }
 
         // What was provided was for the configuration as it was.
@@ -147,13 +220,20 @@ impl SshConfigs {
         config = self.with_secret(config, &body);
         // Here, and not by the caller, who may have gone.
         self.publish("config_saved", &config.id, &config.scope.workspace_id);
-        Ok(config)
+        Ok(Saved::Done(Box::new(config)))
     }
 
-    /// Loads or numbers the configuration and checks its name and jump. The body is that of the
-    /// stored one, for an update.
-    async fn prepare(&self, mut config: Config) -> Result<(Config, Option<Body>), Error> {
+    /// Loads or numbers the configuration and checks its name, jump and affected database
+    /// connections. The body is that of the stored one, for an update.
+    async fn prepare(
+        &self,
+        mut config: Config,
+        confirm: bool,
+        viewer: &str,
+        epoch: &Snapshot,
+    ) -> Result<(Config, Option<Body>, Option<PendingConfirm>), Error> {
         let (vault, ids, now) = (self.vault.clone(), Arc::clone(&self.ids), self.now());
+        let (viewer, epoch) = (viewer.to_owned(), epoch.clone());
         self.store
             .call(move |conn| {
                 let tx = conn.transaction().map_err(|e| db_error("begin save ssh configuration", e))?;
@@ -179,22 +259,39 @@ impl SshConfigs {
                     return Err(name_taken());
                 }
                 store::check_jump(&tx, &config.id, &config.scope, &config.proxy_jump_id)?;
-                Ok((config, previous))
+                let held_confirm = if !confirm && previous.as_ref().is_some_and(|old| redirects(old, &config)) {
+                    db_users_confirm(&tx, &vault, &epoch, &config.id, &viewer)?
+                } else {
+                    None
+                };
+                Ok((config, previous, held_confirm))
             })
             .await
     }
 
-    async fn commit(&self, is_new: bool, config: Config, body: Body, epoch: Snapshot) -> Result<(), Error> {
+    async fn commit(
+        &self,
+        is_new: bool,
+        config: Config,
+        body: Body,
+        epoch: Snapshot,
+        check_confirm: Option<(String, String)>,
+    ) -> Result<Commit, Error> {
         let vault = self.vault.clone();
         self.store
             .call(move |conn| {
                 let tx = conn.transaction().map_err(|e| db_error("begin write ssh configuration", e))?;
+                if let Some((id, viewer)) = check_confirm {
+                    if let Some(pending) = db_users_confirm(&tx, &vault, &epoch, &id, &viewer)? {
+                        return Ok(Commit::Confirm(pending));
+                    }
+                }
                 let write = if is_new { store::insert } else { store::update };
                 write(&tx, &vault, &config, &body)?;
                 vault.with_unlocked(&epoch, || tx.commit().map_err(|e| db_error("commit save ssh configuration", e)))?;
                 // What this overwrote leaves the log too, now or at a later call.
                 let _owed = erase_log(conn);
-                Ok(())
+                Ok(Commit::Written)
             })
             .await
     }

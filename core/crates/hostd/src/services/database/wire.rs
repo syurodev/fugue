@@ -4,7 +4,8 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fugue_database::{
-    prod_like, Auth, Connection, Draft, Engine, HistoryEntry, Listed, SaveMode, Scope, ScopeKind, Settings, SslChoice, SslMode, Summary,
+    prod_like, Auth, Connection, Draft, Engine, HistoryEntry, Listed, SaveMode, Scope, ScopeKind, Settings, SslChoice, SslMode, StepEvent,
+    Summary, TestResult, TestStep, TestStepStatus,
 };
 use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::database::v1 as pb;
@@ -197,6 +198,41 @@ pub(super) fn draft(given: pb::DbConnection) -> RpcResult<Draft> {
         warn_before_prod_writes: given.warn_before_prod_writes.unwrap_or(true),
     };
     Ok(Draft { id: given.id, settings, engine, port: given.port, auth, save_mode, ssl_mode, scope_kind, workspace_id: given.workspace_id })
+}
+
+pub(super) fn test_step(ev: &StepEvent) -> pb::DbTestStep {
+    let step = match ev.step {
+        TestStep::Tunnel => pb::DbStep::DB_STEP_TUNNEL,
+        TestStep::Tcp => pb::DbStep::DB_STEP_TCP,
+        TestStep::Ssl => pb::DbStep::DB_STEP_SSL,
+        TestStep::Auth => pb::DbStep::DB_STEP_AUTH,
+        TestStep::Database => pb::DbStep::DB_STEP_DATABASE,
+        TestStep::Query => pb::DbStep::DB_STEP_QUERY,
+    };
+    let status = match ev.status {
+        TestStepStatus::Ok => pb::DbStepStatus::DB_STEP_STATUS_OK,
+        TestStepStatus::Failed => pb::DbStepStatus::DB_STEP_STATUS_FAILED,
+    };
+    pb::DbTestStep {
+        step: step.into(),
+        status: status.into(),
+        error_code: ev.error_code.map(|c| c.to_string()).unwrap_or_default(),
+        tunnel_error_code: ev.tunnel_error_code.map(|c| c.to_string()).unwrap_or_default(),
+        ..Default::default()
+    }
+}
+
+pub(super) fn test_step_response(ev: &StepEvent) -> pb::TestConnectionResponse {
+    pb::TestConnectionResponse { event: Some(pb::test_connection_response::Event::Step(Box::new(test_step(ev)))), ..Default::default() }
+}
+
+pub(super) fn test_result_response(res: TestResult) -> pb::TestConnectionResponse {
+    let mut out =
+        pb::DbTestResult { ok: res.ok, server_version: res.server_version, server_message: res.server_message, ..Default::default() };
+    if let Some(failed) = res.failed {
+        *out.failed.get_or_insert_default() = test_step(&failed);
+    }
+    pb::TestConnectionResponse { event: Some(pb::test_connection_response::Event::Result(Box::new(out))), ..Default::default() }
 }
 
 pub(super) fn entry(e: HistoryEntry) -> pb::DbHistoryEntry {

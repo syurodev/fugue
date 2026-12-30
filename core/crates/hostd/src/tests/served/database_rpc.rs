@@ -245,3 +245,5 @@ async fn every_field_of_a_connection_survives_the_wire() {
 
 #[path = "database_rpc_ssh.rs"]
 mod ssh;
+#[path = "database_rpc_testconn.rs"]
+mod testconn;

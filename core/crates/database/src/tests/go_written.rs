@@ -113,6 +113,7 @@ async fn what_the_go_host_saved_is_read_and_its_password_record_taken_over() {
         ids: Arc::new(Sequence::new("rust-conn")),
         ssh: None,
         host: Arc::new(Recorder::default()),
+        home: std::path::PathBuf::new(),
     });
 
     let Listing::Full(listed) = db.list(WORKSPACE).await.unwrap() else { panic!("the vault is unlocked") };
