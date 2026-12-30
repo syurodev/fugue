@@ -266,7 +266,7 @@ message ReadLocalFileResponse {
   string root_name = 12;
   // marks is set on a "text" answer to a request for the marks of the whole file. It belongs to the
   // content and stamp of this answer.
-  LineMarks marks = 13;
+  LineMarks marks = 14;
 }
 // LineMarks says what differs from the file as a turn found it. It compares line by line, without
 // line endings, byte order mark or final newline. Whoever wrote since the turn started is in it: a

@@ -2537,7 +2537,7 @@ type ReadLocalFileResponse struct {
 	RootName string `protobuf:"bytes,12,opt,name=root_name,json=rootName,proto3" json:"root_name,omitempty"`
 	// marks is set on a "text" answer to a request for the marks of the whole file. It belongs to the
 	// content and stamp of this answer.
-	Marks         *LineMarks `protobuf:"bytes,13,opt,name=marks,proto3" json:"marks,omitempty"`
+	Marks         *LineMarks `protobuf:"bytes,14,opt,name=marks,proto3" json:"marks,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3913,7 +3913,7 @@ const file_fugue_workspace_v1_workspace_proto_rawDesc = "" +
 	"openAction\x125\n" +
 	"\x04link\x18\v \x01(\v2!.fugue.workspace.v1.LocalFileLinkR\x04link\x12\x1b\n" +
 	"\troot_name\x18\f \x01(\tR\brootName\x123\n" +
-	"\x05marks\x18\r \x01(\v2\x1d.fugue.workspace.v1.LineMarksR\x05marks\"\xfe\x01\n" +
+	"\x05marks\x18\x0e \x01(\v2\x1d.fugue.workspace.v1.LineMarksR\x05marks\"\xfe\x01\n" +
 	"\tLineMarks\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12\x1d\n" +
 	"\n" +
