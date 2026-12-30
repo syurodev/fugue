@@ -77,7 +77,7 @@ pub(crate) fn drawable(source: &str) -> bool {
 pub(crate) fn written(source: &str) -> String {
     let longest = source.split(|c| c != '`').map(str::len).max().unwrap_or(0);
     let fence = "`".repeat(longest.max(2) + 1);
-    format!("*This HTML is nested too deeply to draw: shown as written.*\n\n{fence}\n{source}\n{fence}")
+    format!("*This is nested too deeply to draw: shown as written.*\n\n{fence}\n{source}\n{fence}")
 }
 
 /// Takes a tree apart without calling itself, as a deep one would be dropped.
@@ -88,8 +88,13 @@ pub(crate) fn dismantle(mut root: Node) {
     }
 }
 
+#[cfg(test)]
+thread_local!(pub(crate) static PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+
 /// The tree of `source` as the view reads it, with its math or as prose; `None` when the parser refuses it.
 pub(crate) fn parse(source: &str, math: bool) -> Option<Node> {
+    #[cfg(test)]
+    PARSES.set(PARSES.get() + 1);
     let mut options = ParseOptions::gfm();
     (options.constructs.math_text, options.constructs.math_flow) = (math, math);
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| markdown::to_mdast(source, &options))).ok()?.ok()

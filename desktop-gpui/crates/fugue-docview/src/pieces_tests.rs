@@ -93,7 +93,7 @@ fn a_piece_the_view_splits_is_given_its_definitions_for_every_part() {
     let cut = cut_of(source);
     let given = defined(&cut[0]);
     assert!(["[g]:", "[^n]:", "[h]:"].iter().all(|name| given.contains(name)), "{given}");
-    let parts = md_blocks::parts_given(&cut[0].text, &cut[0].definitions);
+    let parts = md_blocks::texts(&cut[0].text, &cut[0].definitions);
     assert!(parts[0].contains("[g]:") && parts[0].contains("[^n]:") && parts[0].contains("[h]:"), "{parts:?}");
 }
 
@@ -101,7 +101,7 @@ fn a_piece_the_view_splits_is_given_its_definitions_for_every_part() {
 fn a_link_definition_reaches_a_part_that_wraps_its_name() {
     let source = "See [the guide][a long\nname].\n\n```\ncode\n```\n\n[a long name]: https://a.test\n";
     let cut = cut_of(source);
-    let parts = md_blocks::parts_given(&cut[0].text, &cut[0].definitions);
+    let parts = md_blocks::texts(&cut[0].text, &cut[0].definitions);
     assert!(parts[0].contains("[a long name]: https://a.test"), "{parts:?}");
 }
 

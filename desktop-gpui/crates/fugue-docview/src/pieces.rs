@@ -12,6 +12,7 @@ use markdown::mdast::Node;
 
 use crate::answer::{self, Answered};
 use crate::depth;
+use crate::md_blocks;
 
 /// A new piece starts at the next block once one has this many bytes, and at every heading.
 const PIECE: usize = 1024;
@@ -21,12 +22,17 @@ const STACK: usize = 64 * 1024 * 1024;
 /// Each definition by its name, as written in the document.
 pub type Definitions = Arc<[(String, SharedString)]>;
 
+/// The texts of a piece a view may draw.
+pub type Passed = Arc<[SharedString]>;
+
 /// One piece of a document and the lines it covers, 0-based.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Piece {
     pub text: SharedString,
     /// The definitions and footnotes the text refers to, for whichever part of it the view reads alone.
     pub definitions: Definitions,
+    /// Of the texts the view is handed for this piece, those it can draw: asked here, on the reading thread.
+    pub passed: Passed,
     pub line: u32,
     pub lines: u32,
 }
@@ -91,6 +97,12 @@ pub fn read_pieces(source: Arc<str>) -> Answered<Option<Vec<Piece>>> {
     answered
 }
 
+/// The gate: each text the view would be handed, cut out and read on its own, since it need not read as it did in
+/// place.
+fn passed(text: &SharedString, definitions: &Definitions) -> Passed {
+    md_blocks::texts(text, definitions).into_iter().filter(|text| depth::drawable(text)).collect()
+}
+
 fn cut(source: &str) -> Option<Vec<Piece>> {
     let root = depth::tree(source)?;
     // The bytes and lines of each piece, and what its blocks define and use.
@@ -131,7 +143,10 @@ fn cut(source: &str) -> Option<Vec<Piece>> {
     depth::dismantle(root);
     if cut.is_empty() {
         let lines = u32::try_from(source.lines().count()).unwrap_or(u32::MAX);
-        return Some(vec![Piece { text: source.to_owned().into(), definitions: Arc::from([]), line: 0, lines }]);
+        let text = SharedString::from(source.to_owned());
+        let definitions = Definitions::from([]);
+        let passed = passed(&text, &definitions);
+        return Some(vec![Piece { text, definitions, passed, line: 0, lines }]);
     }
     let pieces = cut.into_iter().map(|(from, to, line, end, found)| {
         let text = source.get(from..to).unwrap_or_default();
@@ -145,7 +160,9 @@ fn cut(source: &str) -> Option<Vec<Piece>> {
             wanted.extend(uses.iter().map(String::as_str));
             extra.push((name.to_owned(), SharedString::from(source.get(*start..*stop).unwrap_or_default().to_owned())));
         }
-        Piece { text: text.to_owned().into(), definitions: extra.into(), line, lines: end.saturating_sub(line).max(1) }
+        let (text, definitions) = (SharedString::from(text.to_owned()), Definitions::from(extra));
+        let passed = passed(&text, &definitions);
+        Piece { text, definitions, passed, line, lines: end.saturating_sub(line).max(1) }
     });
     Some(pieces.collect())
 }
