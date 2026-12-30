@@ -10,6 +10,7 @@ mod banner;
 mod brand;
 mod clipboard;
 mod closable_tabs;
+mod code_bars;
 mod code_bounds;
 mod code_colors;
 mod code_jump;
@@ -69,6 +70,7 @@ pub use banner::{Banner, BannerTone};
 pub use brand::brand_mark;
 pub use clipboard::{clipboard_text, copy_text};
 pub use closable_tabs::{closable_tabs, ClosableTabs, TabEvent};
+pub use code_bars::{bar_segments, code_bar_layer, deleted_line, deleted_place, BarSegment, BarTone, CodeBar, CodeTints, DELETED_HIT_H};
 pub use code_bounds::parsable;
 pub use code_view::CodeText;
 pub use composer::{

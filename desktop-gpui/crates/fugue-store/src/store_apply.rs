@@ -132,6 +132,11 @@ impl SessionStore {
                 cx.notify();
             }
             Update::Tree(update) => {
+                if let TreeUpdate::Tree { workspace_id, result: Ok(tree), .. } = &update {
+                    if self.tree.turns.answered(workspace_id, tree) {
+                        cx.emit(crate::turn_watch::TurnsEnded { workspace_id: workspace_id.clone() });
+                    }
+                }
                 if let TreeUpdate::Signal { workspaces, interaction } = &update {
                     if *interaction {
                         self.approvals.update(cx, |a, cx| a.signal(cx));

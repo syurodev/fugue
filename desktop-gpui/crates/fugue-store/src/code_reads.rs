@@ -101,12 +101,6 @@ impl CodeReads {
         self.reread()
     }
 
-    /// A turn of a session of `workspace_id` ended: the file may be the same and its marks not, and
-    /// nothing else tells.
-    pub fn turn_ended(&self, workspace_id: &str) -> Option<CodeCommand> {
-        self.reread().filter(|_| self.want.as_ref().is_some_and(|at| at.workspace_id == workspace_id))
-    }
-
     pub fn failure(&self) -> Option<&str> {
         self.failed.as_deref()
     }

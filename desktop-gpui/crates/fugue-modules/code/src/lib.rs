@@ -5,11 +5,20 @@
 //! Callers: `fugue-app`.
 
 mod body;
+// The four allowed to be unused are called by the views of the file.
+#[allow(dead_code)]
+mod changes_bar;
 mod follow;
 mod keys;
+#[allow(dead_code)]
+mod mark_column;
+#[allow(dead_code)]
+mod old_block;
 mod reading;
 mod slot;
 mod tabs;
+#[allow(dead_code)]
+mod unfold;
 mod words;
 
 pub use keys::{bind_keys, CloseTab, NextTab, PreviousTab, KEY_CONTEXT};

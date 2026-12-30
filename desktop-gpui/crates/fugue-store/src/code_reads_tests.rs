@@ -345,8 +345,8 @@ fn a_read_asks_for_the_session_of_the_tab_and_for_the_change_to_be_whole() {
     let (mut reads, mut state) = reading();
     assert_eq!(asked(reads.reread()), (String::new(), 0));
     assert_eq!(asked(reads.show_all(7)), (String::new(), 7));
-    assert_eq!(asked(reads.turn_ended("w")), (String::new(), 7));
-    assert!(reads.turn_ended("another").is_none());
+    // Later reads keep asking for it, so that it is not cut again.
+    assert_eq!(asked(reads.reread()), (String::new(), 7));
     // The same file, clicked in a session: read again for that session's turn.
     state.open("w", CodeTab { root: "r".into(), path: "a".into(), session_id: Some("s1".into()), ..CodeTab::default() });
     let commands = reads.sync(true, &state);

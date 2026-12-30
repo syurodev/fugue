@@ -2,7 +2,7 @@
 //! is told of each change (FUG-496).
 
 use fugue_module_code::{tab_key, CloseTab, CodeAction, CodeSlot, NextTab, PreviousTab, KEY_CONTEXT};
-use fugue_store::{CodeState, CodeTab, Renamed, SessionStore, SlotKind};
+use fugue_store::{CodeState, CodeTab, Renamed, SessionStore, SlotKind, TurnsEnded};
 use gpui::prelude::*;
 use gpui::{Context, Div, Entity, SharedString, Stateful, Window};
 
@@ -12,6 +12,13 @@ use crate::frame::AppFrame;
 pub(crate) fn create(window_id: &str, store: &Entity<SessionStore>, window: &mut Window, cx: &mut Context<AppFrame>) -> Entity<CodeSlot> {
     let code = cx.new(|cx| CodeSlot::new(window_id, store.clone(), cx));
     cx.subscribe(&code, |this, _, action: &CodeAction, cx| this.code_asked(action, cx)).detach();
+    // What changed is counted from the start of the last turn: a turn that ends moves that.
+    cx.subscribe(store, |this, _, ended: &TurnsEnded, cx| {
+        if this.grid.code().shown() == Some(ended.workspace_id.as_str()) {
+            this.code.update(cx, |code, cx| code.reread(cx));
+        }
+    })
+    .detach();
     // A file may have changed while the window was away; unchanged, nothing is sent back.
     cx.observe_window_activation(window, |this, window, cx| {
         if window.is_window_active() {
