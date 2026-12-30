@@ -33,7 +33,11 @@ fn bench(cx: &mut TestAppContext) -> Bench<'_> {
     let heard = asked.clone();
     cx.update(|cx| cx.subscribe(&slot, move |_, action: &CodeAction, _| heard.borrow_mut().push(action.clone())).detach());
     let shown = slot.clone();
-    let (_, cx) = cx.add_window_view(|_, _| Host(shown));
+    // Under the Kit's root, as in the app: it is what copies a selection.
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let host = cx.new(|_| Host(shown));
+        gpui_component::Root::new(host, window, cx)
+    });
     Bench { slot, state: CodeState::default(), asked, cx }
 }
 
@@ -85,11 +89,31 @@ impl Bench<'_> {
     }
 
     fn top_piece(&mut self) -> usize {
-        self.slot.update(self.cx, |slot, _| slot.reading_of_view().unwrap().list.logical_scroll_top().item_ix)
+        self.slot.update(self.cx, |slot, _| slot.reading_of_view().unwrap().scroll.top_item())
+    }
+
+    fn offset(&mut self) -> gpui::Pixels {
+        self.slot.update(self.cx, |slot, _| slot.reading_of_view().unwrap().scroll.offset().y)
+    }
+
+    /// Scrolls the page so that `within` of piece `at` is above the view.
+    fn scroll_to(&mut self, at: usize, within: f32) {
+        self.slot.update(self.cx, |slot, cx| {
+            let page = slot.reading_of_view().unwrap();
+            let top = page.scroll.bounds_for_item(at).unwrap().top() - page.scroll.bounds().top();
+            page.scroll.set_offset(gpui::point(gpui::Pixels::ZERO, -(top + ui_kit::screen_px(within))));
+            cx.notify();
+        });
+        self.frames();
+    }
+
+    fn line(&mut self) -> u32 {
+        let jumps = self.state.jumps();
+        self.slot.read_with(self.cx, |slot, cx| slot.position(jumps, cx)).unwrap().1
     }
 }
 
-/// Over 4 KiB, which the Kit reads behind the screen, and many pieces.
+/// Many pieces, one a part.
 fn document() -> String {
     (0..300).map(|n| format!("## Part {n}\n\nWords of part {n}, enough of them to fill a line of the page.\n\n")).collect()
 }
@@ -100,30 +124,120 @@ fn a_document_is_found_where_it_was_left(cx: &mut TestAppContext) {
     let text = document();
     bench.open("w1", "a.md", None);
     bench.read(&text);
-    bench.slot.update(bench.cx, |slot, cx| {
-        slot.reading_of_view().unwrap().list.scroll_to(gpui::ListOffset { item_ix: 9, offset_in_item: ui_kit::screen_px(7.0) });
-        cx.notify();
-    });
-    bench.frames();
+    bench.scroll_to(9, 7.0);
+    let left = bench.offset();
     assert_eq!(bench.top_piece(), 9);
     // Another file, another workspace, and back. The second file is one the other workspace has not.
     bench.open("w1", "b.md", None);
     bench.read(&text);
-    bench.slot.update(bench.cx, |slot, cx| {
-        slot.reading_of_view().unwrap().list.scroll_to(gpui::ListOffset { item_ix: 5, offset_in_item: ui_kit::screen_px(0.0) });
-        cx.notify();
-    });
-    bench.frames();
+    bench.scroll_to(5, 0.0);
     bench.open("w2", "a.md", None);
     bench.read(&text);
     assert_eq!(bench.top_piece(), 0, "the same path in another workspace is another file");
     bench.open("w1", "a.md", None);
     bench.read(&text);
-    let top = bench.slot.update(bench.cx, |slot, _| slot.reading_of_view().unwrap().list.logical_scroll_top());
-    assert_eq!((top.item_ix, top.offset_in_item), (9, ui_kit::screen_px(7.0)));
+    assert_eq!((bench.top_piece(), bench.offset()), (9, left));
     bench.open("w1", "b.md", None);
     bench.read(&text);
     assert_eq!(bench.top_piece(), 5, "kept while another workspace was shown");
+}
+
+#[gpui::test]
+fn a_document_is_found_again_from_the_line_its_tab_kept(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let text = document();
+    bench.open("w1", "a.md", None);
+    bench.read(&text);
+    bench.scroll_to(40, 0.0);
+    let line = bench.line();
+    assert_eq!(line, 160, "the line of the piece at the top");
+    // As after a restart: the tab has its line and the slot has nothing drawn.
+    let mut state = CodeState::default();
+    state.open("w1", CodeTab { path: "a.md".into(), ..CodeTab::default() });
+    state.set_scroll(line);
+    bench.slot.update(bench.cx, |slot, cx| {
+        slot.readings.clear();
+        slot.sync(false, false, &CodeState::default(), cx);
+    });
+    bench.state = state;
+    bench.sync();
+    bench.read(&text);
+    assert_eq!((bench.top_piece(), bench.line()), (40, 160));
+}
+
+#[gpui::test]
+fn the_vault_keeps_no_page_and_the_place_comes_back(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.open("w1", "a.md", None);
+    bench.read(&document());
+    let state = bench.state.clone();
+    bench.slot.update(bench.cx, |slot, cx| slot.sync(true, true, &state, cx));
+    bench.frames();
+    assert!(bench.slot.read_with(bench.cx, |slot, _| slot.readings.is_empty()));
+}
+
+#[gpui::test]
+fn a_document_too_long_to_read_is_shown_as_source(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.open("w1", "a.md", None);
+    bench.read(&"Words on a line of their own.\n\n".repeat(crate::reading::READING_MAX / 20));
+    bench.slot.read_with(bench.cx, |slot, _| {
+        assert!(slot.too_long() && !slot.reading());
+        assert!(slot.editor.is_some() && slot.readings.is_empty());
+    });
+}
+
+/// The text of the pieces between two presses, as copied.
+fn copied(bench: &mut Bench<'_>) -> String {
+    bench.cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-c" } else { "ctrl-c" });
+    bench.cx.run_until_parked();
+    bench.cx.read_from_clipboard().and_then(|item| item.text()).unwrap_or_default()
+}
+
+/// A point on the words of piece `at`.
+fn on_words(bench: &mut Bench<'_>, at: usize, x: f32) -> gpui::Point<gpui::Pixels> {
+    bench.slot.update(bench.cx, |slot, _| {
+        let page = slot.reading_of_view().unwrap();
+        let bounds = page.scroll.bounds_for_item(at).unwrap();
+        gpui::point(bounds.left() + ui_kit::screen_px(x), bounds.bottom() - ui_kit::screen_px(24.0) + page.scroll.offset().y)
+    })
+}
+
+#[gpui::test]
+fn a_selection_over_pieces_copies_all_of_it_also_from_off_screen(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    bench.open("w1", "a.md", None);
+    bench.read(&document());
+    let from = on_words(&mut bench, 0, 17.0);
+    bench.cx.simulate_mouse_down(from, gpui::MouseButton::Left, gpui::Modifiers::default());
+    bench.cx.simulate_mouse_up(from, gpui::MouseButton::Left, gpui::Modifiers::default());
+    // Far enough that the first piece has left the screen.
+    bench.scroll_to(20, 0.0);
+    let to = on_words(&mut bench, 22, 300.0);
+    bench.cx.simulate_mouse_down(to, gpui::MouseButton::Left, gpui::Modifiers::shift());
+    bench.cx.simulate_mouse_up(to, gpui::MouseButton::Left, gpui::Modifiers::shift());
+    bench.frames();
+    let text = copied(&mut bench);
+    let at: Vec<usize> = (0..=22).map(|n| text.find(&format!("of part {n},")).unwrap_or_else(|| panic!("part {n} of {text:?}"))).collect();
+    assert!(at.windows(2).all(|pair| pair[0] < pair[1]), "out of order");
+}
+
+#[gpui::test]
+fn select_all_on_a_page_selects_the_whole_source(cx: &mut TestAppContext) {
+    cx.update(crate::bind_keys);
+    let mut bench = bench(cx);
+    let text = document();
+    bench.open("w1", "a.md", None);
+    bench.read(&text);
+    let at = on_words(&mut bench, 1, 40.0);
+    bench.cx.simulate_click(at, gpui::Modifiers::default());
+    bench.cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-a" } else { "ctrl-a" });
+    bench.cx.run_until_parked();
+    assert_eq!(bench.asked.borrow().last(), Some(&CodeAction::Source(true)));
+    bench.state.set_source(true);
+    bench.sync();
+    bench.read(&text);
+    assert_eq!(copied(&mut bench), text);
 }
 
 #[gpui::test]
@@ -155,12 +269,16 @@ fn a_named_line_of_a_document_opens_its_piece(cx: &mut TestAppContext) {
     bench.open("w1", "a.md", None);
     bench.read(&text);
     bench.open("w1", "a.md", Some(801));
-    let (at, line, next) = bench.slot.update(bench.cx, |slot, _| {
-        let reading = slot.reading_of_view().unwrap();
-        let at = reading.list.logical_scroll_top().item_ix;
-        (at, reading.chunks[at].line, reading.chunks[at + 1].line)
-    });
-    assert!(at > 0 && line <= 800 && next > 800, "{at}: {line}..{next}");
+    assert_eq!(bench.top_piece(), 200);
+    let lit = bench.slot.update(bench.cx, |slot, _| slot.reading_of_view().unwrap().lit.map(|(piece, _)| piece));
+    assert_eq!(lit, Some(200));
+    // It tints once: a tab left and come back to is found as it is.
+    bench.open("w1", "b.md", None);
+    bench.read(&text);
+    bench.open("w1", "a.md", None);
+    bench.read(&text);
+    let lit = bench.slot.update(bench.cx, |slot, _| slot.reading_of_view().unwrap().lit);
+    assert_eq!((lit, bench.top_piece()), (None, 200));
 }
 
 #[gpui::test]

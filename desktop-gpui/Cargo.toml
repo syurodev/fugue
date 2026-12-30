@@ -30,6 +30,8 @@ edition = "2021"
 publish = false
 
 [workspace.dependencies]
+# The parser of the Markdown view, at the version the Kit builds: asked how deep a text nests (FUG-496).
+markdown = "=1.0.0"
 ui-kit = { path = "crates/ui-kit" }
 fugue-hostlink = { path = "crates/fugue-hostlink" }
 fugue-store = { path = "crates/fugue-store" }

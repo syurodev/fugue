@@ -4,7 +4,6 @@
 //! set, and is checked again at the click; one that is not listed is drawn as plain text. No image is fetched: the
 //! client has no HTTP client and no `ReadLocalImage`, so every image source is refused here.
 
-use std::borrow::Cow;
 use std::sync::Arc;
 
 use gpui::{AnyView, App, ClickEvent, ImageSource, MouseButton, SharedString, SharedUri, Window};
@@ -14,7 +13,6 @@ use gpui_component::tooltip::Tooltip;
 use fugue_store::TranscriptRowSpec;
 
 use crate::code_copy::{self, CodeCopy};
-use crate::nesting;
 
 const EXTERNAL_SCHEMES: [&str; 3] = ["http", "https", "mailto"];
 
@@ -102,11 +100,6 @@ pub fn markdown(
     let (for_draw, for_click) = (spec.clone(), spec);
     let allowed = |spec: &Option<Arc<TranscriptRowSpec>>, url: &str| spec.as_deref().is_some_and(|s| is_openable(s, url));
     let followed = follow.is_some();
-    // Nothing nested deeper than the view can draw reaches it: see `nesting`.
-    let source = match nesting::tame(&source) {
-        Cow::Borrowed(_) => source,
-        Cow::Owned(tamed) => tamed.into(),
-    };
     TextView::markdown(id, source)
         .style(code_copy::block_style())
         .code_block_actions(move |block, _, cx| {

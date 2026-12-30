@@ -1815,6 +1815,7 @@ dependencies = [
  "gpui",
  "gpui-component",
  "gpui-kit-assets",
+ "markdown",
  "ui-kit",
  "url",
 ]

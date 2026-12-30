@@ -198,10 +198,12 @@ impl CodeSlot {
         let mut actions = h_flex().flex_shrink_0().items_center().gap(px(2.0));
         if let Some(source) = switch {
             let slot = cx.entity();
-            let items = [
-                TabItem::new(false, "code-reading", "Reading").icon(Lucide::BookOpen).icon_only().tooltip("Reading"),
-                TabItem::new(true, "code-source", "Source").icon(Lucide::Code).icon_only().tooltip("Source"),
-            ];
+            let long = self.too_long();
+            let why = if long { "Too large to read here: it is shown as source" } else { "Reading" };
+            let mut reading = TabItem::new(false, "code-reading", "Reading").icon(Lucide::BookOpen).icon_only().tooltip(why);
+            reading.disabled = long;
+            let items = [reading, TabItem::new(true, "code-source", "Source").icon(Lucide::Code).icon_only().tooltip("Source")];
+            let source = source || long;
             actions = actions.child(SegmentedTabs::new("code-view", items, source, move |source, _, cx| {
                 let source = *source;
                 slot.update(cx, |_, cx| cx.emit(CodeAction::Source(source)));
