@@ -33,10 +33,11 @@ async fn the_vendor_gets_the_overview_and_the_transcript_keeps_the_original() {
     let session = host.session().await;
     let original = design();
     host.service.send_command("send-1", message(&session, "design.png", "image/png", original.clone())).await.unwrap();
-    let [shown] = last_files(&host).try_into().map_err(drop).unwrap();
+    let files = last_files(&host);
+    let [shown] = files.as_slice() else { panic!("one file") };
     assert!(fugue_imagehdr::inspect(&shown.data).unwrap().width < 3544);
     assert!(shown.note.contains(&images::image_id(&original)) && shown.note.contains("fugue_view_image"), "{}", shown.note);
-    let line = fugue_claude::user_message("u", "look", std::slice::from_ref(&shown)).unwrap();
+    let line = fugue_claude::user_message("u", "look", std::slice::from_ref(shown)).unwrap();
     assert!(line.len() < fugue_process::MAX_FRAME_SIZE);
     let records = host.transcripts.records();
     let items = records.transcript(&session, 0, 100).await.unwrap();
