@@ -224,6 +224,12 @@ message ReadLocalFileRequest {
   string path = 3;
   int64 start_line = 4;
   int64 end_line = 5;
+  // known_stamp is the stamp of an earlier answer. When the file at path still is what that answer
+  // read, for the same lines, kind is "unchanged" and it is not read: content is empty.
+  string known_stamp = 6;
+  // link asks what a click on a link of the Markdown file at path may do, and nothing is read: it is
+  // the destination as written. The answer has kind "link" and the verdict.
+  string link = 7;
 }
 message ReadLocalFileResponse {
   string kind = 1;
@@ -235,6 +241,30 @@ message ReadLocalFileResponse {
   string resolved_path = 7;
   // resolved_path relative to the workspace root that holds it; empty outside every root.
   string root_relative_path = 8;
+  // stamp names what was read, for known_stamp; a client does not look inside.
+  string stamp = 9;
+  // open_action is what "open with the default app" may do with resolved_path now: "open", or "reveal"
+  // for anything the system might run (a type not known to be harmless, an execute bit, a bundle folder).
+  // A client asks again at the click and hands the system only the resolved_path of that answer. Anything
+  // but "open" means reveal.
+  string open_action = 10;
+  // link is set when the request asked about one.
+  LocalFileLink link = 11;
+}
+// LocalFileLink is the host's verdict on one link of a Markdown file.
+message LocalFileLink {
+  // kind is "web" (url is opened by the system browser or mail client), "file" (path is read with
+  // ReadLocalFile), "anchor" (a place in the file the link stands in) or "refused".
+  string kind = 1;
+  string url = 2;
+  // path is the canonical absolute path of the target; a relative destination is resolved against the
+  // folder of the file.
+  string path = 3;
+  // line and line_end are 1-based; 0 is none.
+  uint64 line = 4;
+  uint64 line_end = 5;
+  // refusal is a sentence that says why, for a refused link.
+  string refusal = 6;
 }
 
 // WriteWorkspaceFile saves the editor's whole buffer (FUG-264, file editor §5.1). The host writes

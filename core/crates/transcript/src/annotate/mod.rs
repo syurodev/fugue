@@ -13,9 +13,9 @@ mod scan;
 use std::borrow::Cow;
 use std::collections::HashSet;
 
-use fugue_urlpolicy::{classify_badge, classify_image_src, classify_link};
+use fugue_urlpolicy::{classify_badge, classify_image_src, classify_link, Kind};
 
-use crate::fileref::{find_mentions, FileRef};
+use crate::fileref::{find_mentions, parse_link_file, FileRef};
 use crate::text::{opaque_debug, prefix};
 
 /// How many bytes of one message the scan reads.
@@ -32,6 +32,8 @@ const BUDGET_PER_BYTE: i64 = 4;
 pub const FILE_REF_CODE: &str = "code";
 /// An `@path` in a user's message.
 pub const FILE_REF_MENTION: &str = "mention";
+/// A markdown link whose target names a file. It is looked up by its text, the target: it has no range.
+pub const FILE_REF_LINK: &str = "link";
 
 /// The verdict on one link target, listed once, in order of first appearance. A client looks its link
 /// up by the exact target.
@@ -160,6 +162,11 @@ impl Collected {
         }
         self.seen_links.insert(target.to_string());
         let class = classify_link(target);
+        if class.kind == Kind::Blocked {
+            if let Some(file) = parse_link_file(target) {
+                self.add_file_ref(FILE_REF_LINK, 0, 0, target.to_string(), file);
+            }
+        }
         let badge = classify_badge(target).filter(|_| class.openable);
         self.out.links.push(LinkAnnotation {
             url: target.to_string(),

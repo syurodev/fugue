@@ -8,12 +8,12 @@ use std::sync::Arc;
 use fugue_platform::errcode::Code;
 use fugue_proto::generated::fugue::workspace::v1 as pb;
 use fugue_rpc::{RpcError, RpcResult};
-use fugue_workspace::files::{LocalContent, OpenFileRef};
+use fugue_workspace::files::{LocalContent, OpenAction, OpenFileRef};
 use fugue_workspace::Workspace;
 
 use super::errors::{refused, said};
 use super::work::{Begun, Lane};
-use super::{watch, Caller, WorkspaceHost};
+use super::{links, watch, Caller, WorkspaceHost};
 use crate::errors::rpc_error;
 use crate::services::dedup::fingerprint;
 
@@ -128,9 +128,18 @@ impl WorkspaceHost {
 
     pub(super) async fn read_local_file(self: Arc<Self>, _: Caller, req: pb::ReadLocalFileRequest) -> RpcResult<pb::ReadLocalFileResponse> {
         bounds(req.start_line, req.end_line)?;
+        if !req.link.is_empty() {
+            let link = self
+                .with_workspace(req.workspace_id, Lane::Files, move |host, ws| {
+                    links::follow(&host.model, ws, &req.root_name, &req.path, &req.link)
+                })
+                .await?;
+            return Ok(pb::ReadLocalFileResponse { kind: "link".to_owned(), link: Some(link).into(), ..Default::default() });
+        }
         let file = self
             .with_workspace(req.workspace_id, Lane::Files, move |host, ws| {
-                host.model.read_local_file(ws, &req.root_name, &req.path, req.start_line, req.end_line)
+                let known = Some(req.known_stamp.as_str()).filter(|known| !known.is_empty());
+                host.model.read_local_file_since(ws, &req.root_name, &req.path, (req.start_line, req.end_line), known)
             })
             .await?;
         let (kind, content, total_lines, truncated) = match file.content {
@@ -138,6 +147,7 @@ impl WorkspaceHost {
             LocalContent::Binary => ("binary", String::new(), 0, false),
             LocalContent::TooLarge => ("too_large", String::new(), 0, false),
             LocalContent::Directory => ("directory", String::new(), 0, false),
+            LocalContent::Unchanged => ("unchanged", String::new(), 0, false),
         };
         Ok(pb::ReadLocalFileResponse {
             kind: kind.to_owned(),
@@ -148,6 +158,12 @@ impl WorkspaceHost {
             size_bytes: wire(file.size),
             resolved_path: file.resolved_path,
             root_relative_path: file.root_relative_path,
+            stamp: file.stamp,
+            open_action: match file.open_action {
+                OpenAction::Open => "open",
+                OpenAction::Reveal => "reveal",
+            }
+            .to_owned(),
             ..Default::default()
         })
     }

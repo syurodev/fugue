@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 pub use format::{editable_text, language_hint, FileFormat, FileStamp, LineEnding};
 pub use image::{Image, ImageInfo, IMAGE_MAX_BYTES};
 pub use list::{DirEntry, DIR_LIST_MAX};
-pub use local::{LocalContent, LocalFile};
+pub use local::{open_action, LocalContent, LocalFile, OpenAction};
 pub use look::{Look, Looked, Plan};
 pub use read::{FileRead, ReadOnly, FILE_HASH_MAX_BYTES, FILE_READ_MAX_BYTES};
 pub use search::{FileIndex, FileMatch, FindResult};

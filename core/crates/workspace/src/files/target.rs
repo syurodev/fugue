@@ -14,6 +14,10 @@ pub(super) fn not_found() -> Error {
     Error::new(Kind::FileNotFound, "the file does not exist in the workspace root or cannot be read")
 }
 
+pub(super) fn no_permission() -> Error {
+    Error::new(Kind::PermissionDenied, "there is no permission to read the file")
+}
+
 fn has_git(relative: &Path) -> bool {
     relative.components().any(|part| part.as_os_str().to_str().is_some_and(|part| part.eq_ignore_ascii_case(".git")))
 }
@@ -99,6 +103,7 @@ impl Workspaces {
         let root = self.usable_root(workspace, root_name)?;
         let place = fsys::walk(Path::new(&root.path), names).map_err(|err| match err {
             Walk::Outside => outside(),
+            Walk::Denied => no_permission(),
             Walk::Missing | Walk::Failed => not_found(),
         })?;
         self.readable(&place)?;

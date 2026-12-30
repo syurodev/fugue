@@ -16,6 +16,7 @@ mod errors;
 mod files;
 mod items;
 mod lifecycle;
+mod links;
 mod look;
 mod notice;
 mod reader;

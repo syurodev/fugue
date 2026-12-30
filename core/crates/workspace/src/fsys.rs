@@ -14,6 +14,8 @@ use rustix::fs::{AtFlags, FileType, Mode, OFlags, Stat};
 use rustix::io::Errno;
 
 use crate::pass::PASS_FLAGS;
+use crate::walk::stopped;
+pub(crate) use crate::walk::Walk;
 
 const MAX_LINKS: usize = 40;
 const MAX_DEPTH: usize = 256;
@@ -79,17 +81,6 @@ pub(crate) fn open_canonical_dir(path: &Path) -> io::Result<Vec<OwnedFd>> {
     Ok(chain)
 }
 
-/// Why a walk stopped.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Walk {
-    /// It would leave the directory.
-    Outside,
-    /// An element does not exist or is not what a path needs.
-    Missing,
-    /// The system refused.
-    Failed,
-}
-
 /// Where a walk ended.
 pub(crate) struct Place {
     /// The directories from `/` to the parent of the leaf.
@@ -144,7 +135,7 @@ impl Place {
 }
 
 pub(crate) fn open_regular_at(dir: BorrowedFd<'_>, name: &OsStr) -> Result<(File, Stat), Walk> {
-    let fd = rustix::fs::openat(dir, name, READ_FLAGS, Mode::empty()).map_err(|_| Walk::Missing)?;
+    let fd = rustix::fs::openat(dir, name, READ_FLAGS, Mode::empty()).map_err(|err| stopped(err, Walk::Missing))?;
     let stat = rustix::fs::fstat(&fd).map_err(|_| Walk::Failed)?;
     if kind_of(&stat) != FileType::RegularFile {
         return Err(Walk::Missing);
@@ -173,7 +164,7 @@ pub(crate) fn clean_relative(path: &str) -> Option<Vec<OsString>> {
 
 /// Walks `names` below the canonical directory `root`, following symlinks that stay inside it.
 pub(crate) fn walk(root: &Path, names: Vec<OsString>) -> Result<Place, Walk> {
-    let dirs = open_canonical_dir(root).map_err(|_| Walk::Missing)?;
+    let dirs = open_canonical_dir(root).map_err(|err| stopped(err, Walk::Missing))?;
     let root_len = dirs.len();
     let mut place = Place { dirs, root_len, names: Vec::new(), stat: None, missing: Vec::new() };
     let mut queue: VecDeque<OsString> = names.into();
@@ -202,7 +193,7 @@ pub(crate) fn walk(root: &Path, names: Vec<OsString>) -> Result<Place, Walk> {
                 place.names.extend(place.missing.iter().cloned());
                 return Ok(place);
             }
-            Err(_) => return Err(Walk::Failed),
+            Err(err) => return Err(stopped(err, Walk::Failed)),
         };
         match kind_of(&stat) {
             FileType::Symlink => {
@@ -216,7 +207,7 @@ pub(crate) fn walk(root: &Path, names: Vec<OsString>) -> Result<Place, Walk> {
                 if place.dirs.len() - place.root_len >= MAX_DEPTH {
                     return Err(Walk::Failed);
                 }
-                let dir = pass_at(place.parent(), &name).map_err(|_| Walk::Missing)?;
+                let dir = pass_at(place.parent(), &name).map_err(|err| stopped(err, Walk::Missing))?;
                 place.dirs.push(dir);
                 place.names.push(name);
             }

@@ -27,6 +27,7 @@ mod paths;
 mod root;
 mod service;
 mod shell;
+mod walk;
 mod workspacemd;
 
 pub use checkout::{read_git_branch, read_git_checkout, Checkout};

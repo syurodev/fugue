@@ -114,7 +114,7 @@ impl Workspaces {
             let names = fsys::clean_relative(path).ok_or_else(not_allowed)?;
             let place = fsys::walk(root.path.as_ref(), names).map_err(|err| match err {
                 Walk::Outside => not_allowed(),
-                Walk::Missing | Walk::Failed => missing(),
+                Walk::Missing | Walk::Failed | Walk::Denied => missing(),
             })?;
             return Ok((place, false));
         }
