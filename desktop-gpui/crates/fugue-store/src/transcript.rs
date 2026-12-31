@@ -15,6 +15,7 @@ use crate::items::Item;
 use crate::live::LiveState;
 use crate::live_turn::{place, LiveTurn, Placement};
 use crate::row_motion::{Anchor, Fade, RowEnter};
+use crate::shimmer::Hush;
 use crate::stream::{Growing, StreamConfig};
 use crate::transcript_actions::ActionState;
 
@@ -48,6 +49,8 @@ pub struct Transcript {
     pub(crate) turn: Option<LiveTurn>,
     /// What the host says about subagents still running between turns (FUG-592).
     pub(crate) background: Option<String>,
+    /// What makes "running" untrue or idle, so nothing shimmers (FUG-706).
+    pub(crate) hush: Hush,
     /// The step the scripted turn played last (FUG-643); `None` outside that demo.
     pub(crate) demo_step: Option<&'static str>,
 }
@@ -111,6 +114,7 @@ impl Transcript {
             room: None,
             turn: None,
             background: None,
+            hush: Hush::default(),
             demo_step: None,
         }
     }

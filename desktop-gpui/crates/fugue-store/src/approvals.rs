@@ -24,6 +24,20 @@ impl ApprovalsStore {
     }
 
     /// Reads the list again after a failed first read.
+    /// One request waiting in this session, for a view test: the host's wire types are not a view crate's to build.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn seed_pending(&mut self, session_id: &str, cx: &mut Context<Self>) {
+        let request = fugue_hostlink::pb::interaction::PendingRequest {
+            request_id: "seeded".into(),
+            session_id: session_id.into(),
+            card: Some(Default::default()),
+            ..Default::default()
+        };
+        self.signal(cx);
+        let result = Ok(Box::new(fugue_hostlink::Pending { requests: vec![request.into()] }));
+        self.apply(ApprovalsUpdate::Pending { seq: 1, result }, cx);
+    }
+
     pub fn retry(&mut self, cx: &mut Context<Self>) {
         let commands = self.state.retry();
         self.send_all(commands, cx);
