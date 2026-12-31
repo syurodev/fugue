@@ -1,5 +1,6 @@
 //! What a hand or a second press does to a move on its way, and the old lines sideways (FUG-496).
 
+use fugue_store::{FileBody, FileRead};
 use gpui::{ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext};
 
 use super::*;
@@ -118,4 +119,63 @@ fn one_press_in_the_reading_view_opens_every_change_of_a_place(cx: &mut TestAppC
     for name in ["old-row:first gone", "old-row:second gone", "old-row:… cut here: only a part of the old text was sent"] {
         assert!(open.cx.debug_bounds(name).is_some(), "{name}");
     }
+}
+
+thread_local!(static WAITING: std::cell::RefCell<Vec<(std::sync::Arc<str>, fugue_docview::Answer<fugue_docview::Read>)>> = Default::default());
+
+/// Answers when the test does.
+fn later(content: std::sync::Arc<str>) -> fugue_docview::Answered<fugue_docview::Read> {
+    let (sender, answered) = fugue_docview::answer();
+    WAITING.with_borrow_mut(|waiting| waiting.push((content, sender)));
+    answered
+}
+
+#[gpui::test]
+fn a_press_while_a_document_is_parsed_goes_on_from_where_it_is_bound(cx: &mut TestAppContext) {
+    let changes = [10, 385, 392, 399];
+    let mut open = shown("a.md", cx);
+    open.added("s1", "end", &changes);
+    let slot = open.slot.clone();
+    assert_eq!([step(&slot, Step::Next, open.cx), step(&slot, Step::Next, open.cx)], [10, 385]);
+    slot.update(open.cx, |slot, _| slot.read_pieces = later);
+    open.added("s2", "another end", &changes);
+    // No frames here: the parse is not to run out of its time.
+    assert_eq!(press(&slot, Step::Next, open.cx), 392, "pressed with the pieces still to come");
+    for (content, sender) in WAITING.take() {
+        let reading = fugue_docview::read_pieces(content);
+        let cut = loop {
+            match reading.taken() {
+                Some(cut) => break cut.unwrap_or(Err(fugue_docview::Refusal::Slow)),
+                None => std::thread::yield_now(),
+            }
+        };
+        sender.send(cut);
+    }
+    frames(open.cx);
+    assert_eq!(step(&slot, Step::Next, open.cx), 399);
+}
+
+#[gpui::test]
+fn a_step_in_a_document_lands_on_its_line_with_a_block_open_under_the_piece(cx: &mut TestAppContext) {
+    // One piece of two hundred lines, and forty removed lines after it.
+    let mut open = shown("a.md", cx);
+    let content: String =
+        ["```\n".to_owned()].into_iter().chain((0..200).map(|n| format!("row {n}\n"))).chain(["```\n".to_owned()]).collect();
+    let body = FileBody::Text { total_lines: 202, content: content.as_str().into(), truncated: false };
+    let read = FileRead { size: content.len() as u64, body, ..open.read("s1", "") };
+    let gone: String = (0..40).map(|n| format!("gone {n}\n")).collect();
+    let update = open.slot.read_with(open.cx, |slot, _| slot.reads.answer_changed(read, &[(203, &gone, false)], &[60]).unwrap());
+    open.answer(update);
+    let slot = open.slot.clone();
+    // Back from the top, which goes round to the added line.
+    let landed = |open: &mut Open<'_>| {
+        assert_eq!(step(&slot, Step::Previous, open.cx), 60);
+        let Some(text) = open.cx.debug_bounds("page-text") else { panic!("no text") };
+        text.top()
+    };
+    let shut = landed(&mut open);
+    slot.update(open.cx, |slot, cx| slot.toggle_old(203, cx));
+    frames(open.cx);
+    open.wheel(-100_000.0);
+    assert_eq!(landed(&mut open), shut);
 }

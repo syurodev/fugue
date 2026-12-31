@@ -5,10 +5,11 @@
 //!
 //! Owner: the Kit layer. Callers: the Code module.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{canvas, point, size, AnyElement, App, AvailableSpace, Bounds, ContentMask, Entity, Pixels, Window};
+use gpui::{canvas, point, size, AnyElement, App, AvailableSpace, Bounds, ContentMask, Entity, Hsla, Pixels, Window};
 use gpui_component::input::{EditorState, RopeExt as _, Spacer, SpacerProvider};
 use gpui_component::ActiveTheme as _;
 
@@ -60,15 +61,20 @@ pub(crate) struct Marked {
     pub(crate) places: Rc<[Place]>,
     /// `code_rows::sums` of the places.
     sums: Rc<[u32]>,
+    /// The colour the editor was last given for the blank rows: it keeps what it was told until it is
+    /// told to ask again, as after a change of theme.
+    blank: Rc<Cell<Option<Hsla>>>,
 }
 
-struct Blank(Vec<(usize, bool, usize)>, gpui::Hsla);
+struct Blank(Vec<(usize, bool, usize)>, Rc<Cell<Option<Hsla>>>);
 
 impl SpacerProvider for Blank {
-    fn spacers(&self, lines: std::ops::Range<usize>, _: &App) -> Vec<Spacer> {
+    fn spacers(&self, lines: std::ops::Range<usize>, cx: &App) -> Vec<Spacer> {
+        let tint = Tokens::of(cx).tone_danger.bg;
+        self.1.set(Some(tint));
         let held = self.0.iter().filter(|(line, ..)| lines.contains(line));
         let spacers = held.map(|&(line, above, rows)| if above { Spacer::above(line, rows) } else { Spacer::below(line, rows) });
-        spacers.map(|spacer| spacer.with_background(self.1)).collect()
+        spacers.map(|spacer| spacer.with_background(tint)).collect()
     }
 }
 
@@ -86,12 +92,18 @@ impl CodeText {
             self.marked.bars = bars;
         }
         if *self.marked.places == *places {
+            if self.marked.blank.get().is_some_and(|given| given != Tokens::of(cx).tone_danger.bg) {
+                self.state.update(cx, |state, cx| state.refresh_spacers(cx));
+            }
             return;
         }
         self.marked.sums = sums(&places).into();
         let was = std::mem::replace(&mut self.marked.places, places.into());
+        // Where a jump under way is bound stands lower or higher with the blank rows above it.
+        let (bound, _) = self.goal.get();
+        self.goal.set((bound, self.row_of_line(bound)));
         let places = self.marked.places.clone();
-        let tint = Tokens::of(cx).tone_danger.bg;
+        let blank = self.marked.blank.clone();
         let (rest, shifted) = (self.rest.clone(), self.shifted.clone());
         // A text just put in is not laid out yet: the editor's offset is still the old one, and where the view is
         // going is known by its line, which the new places may have moved.
@@ -122,8 +134,13 @@ impl CodeText {
                 0 => (0, true, place.rows as usize),
                 row => (row.min(lines) - 1, false, place.rows as usize),
             });
-            state.set_spacer_provider(Some(Rc::new(Blank(spacers.collect(), tint))), cx);
+            state.set_spacer_provider(Some(Rc::new(Blank(spacers.collect(), blank))), cx);
         });
+    }
+
+    #[cfg(test)]
+    pub(crate) fn blank_colour(&self) -> Option<Hsla> {
+        self.marked.blank.get()
     }
 
     /// The layer over the editor. It is to be a later child of the box that holds `view`.
@@ -211,12 +228,27 @@ fn lay(
     let seen_to = places.partition_point(|place| place.row <= last.0 + 2);
     let places = &places[seen_from..seen_to.max(seen_from)];
     let opened: Vec<usize> = places.iter().filter(|place| place.rows > 0).map(|place| place.row).collect();
-    for (bar, at) in code_bar_layer(&marked.bars[from..to.max(from)], &opened, row_h, top, cx) {
-        drawn.push((bar.into_any_element(), bar_left, at, width));
-    }
     // A fold keeps its first and last line: what stands by a line between them is hidden with it.
     let folds = held.display_map().folded_ranges().to_vec();
-    let hidden = |row: usize| folds.iter().any(|fold| row > fold.start_line && row < fold.end_line);
+    let fold_over = |row: usize| folds.iter().find(|fold| row > fold.start_line && row < fold.end_line);
+    let hidden = |row: usize| fold_over(row).is_some();
+    // A hidden row stands where the next row in view does: a bar must not start or end on one.
+    let shown: Vec<CodeBar> = marked.bars[from..to.max(from)]
+        .iter()
+        .map(|bar| {
+            let mut rows = bar.rows.clone();
+            while let Some(fold) = fold_over(rows.start).filter(|_| !rows.is_empty()) {
+                rows.start = fold.end_line;
+            }
+            while let Some(fold) = rows.end.checked_sub(1).filter(|_| !rows.is_empty()).and_then(fold_over) {
+                rows.end = fold.start_line + 1;
+            }
+            CodeBar { rows, tone: bar.tone }
+        })
+        .collect();
+    for (bar, at) in code_bar_layer(&shown, &opened, row_h, top, cx) {
+        drawn.push((bar.into_any_element(), bar_left, at, width));
+    }
     let lines = held.text().lines_len();
     for place in places.iter() {
         // The line the blank rows stand under, or above at the start of the file.

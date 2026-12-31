@@ -283,3 +283,35 @@ fn a_part_that_is_no_number_is_the_start_of_the_piece(cx: &mut TestAppContext) {
     frame(cx);
     assert_eq!(state.top(), (3, Pixels::ZERO));
 }
+
+/// One piece: 200 px above its body of 400 px, and 600 px under it.
+struct Framed(ColumnState);
+
+impl Render for Framed {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let draw = Rc::new(|_: usize, _: &mut Window, _: &mut gpui::App| {
+            let of = |height: f32| div().w_full().h(crate::screen_px(height));
+            let body = of(400.0).debug_selector(|| "body".into()).into_any_element();
+            div().w_full().child(of(200.0)).child(column_body(body)).child(of(600.0)).into_any_element()
+        });
+        let column = measured_column(self.0.clone(), draw, Rc::new(|_: &mut gpui::App| {}));
+        div().w(crate::screen_px(400.0)).h(crate::screen_px(300.0)).child(column)
+    }
+}
+
+#[gpui::test]
+fn a_part_of_a_piece_is_a_part_of_its_body(cx: &mut TestAppContext) {
+    let state = ColumnState::new(Duration::ZERO);
+    state.set_items(vec![Item { key: "a".into(), lines: 1 }]);
+    let held = state.clone();
+    let (_, cx) = cx.add_window_view(|_, _| Framed(held));
+    for (part, above_the_view) in [(0.5, 400.0), (0.25, 300.0), (0.0, 0.0)] {
+        state.go_to(0, part);
+        frame(cx);
+        frame(cx);
+        assert_eq!(state.top().1, crate::screen_px(above_the_view), "{part}");
+        let Some(body) = cx.debug_bounds("body") else { panic!("no body") };
+        assert_eq!(body.top(), crate::screen_px(200.0 - above_the_view), "{part}");
+        assert_eq!(state.place(), Some((0, part)));
+    }
+}

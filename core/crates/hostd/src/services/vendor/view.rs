@@ -71,6 +71,7 @@ pub(super) struct View {
     #[serde(skip)]
     pub(super) own_turn: bool,
     /// One is over and its end snapshot is being taken.
+    #[serde(skip)]
     pub(super) own_ending: bool,
     #[serde(skip_serializing_if = "is_false")]
     pub(super) last_turn_unknown: bool,
@@ -155,4 +156,26 @@ pub(crate) fn go_json(value: &impl Serialize) -> Vec<u8> {
         }
     }
     out.into_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_only_the_host_uses_stays_out_of_the_payload() {
+        let view = View {
+            account_id: "a".to_owned(),
+            model_id: "m".to_owned(),
+            resume_only: true,
+            compactable: Some(true),
+            own_turn: true,
+            own_ending: true,
+            ..View::default()
+        };
+        assert_eq!(
+            String::from_utf8(go_json(&view)).unwrap(),
+            r#"{"session_id":"","vendor":"","state":"","created_at":"","updated_at":""}"#
+        );
+    }
 }

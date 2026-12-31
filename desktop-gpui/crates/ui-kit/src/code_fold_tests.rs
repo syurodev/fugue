@@ -11,6 +11,9 @@ struct Folding {
     text: Option<CodeText>,
 }
 
+/// Lets a test name the bars it wants drawn.
+type Bars = Vec<crate::CodeBar>;
+
 impl Render for Folding {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let marked = self.text.as_ref().map(|text| {
@@ -28,6 +31,12 @@ fn red_line(row: usize, cx: &mut TestAppContext) -> Option<gpui::Pixels> {
 
 /// The red line's area, and where the editor's number column starts and ends.
 fn folded_at(row: usize, cx: &mut TestAppContext) -> (Option<Bounds<Pixels>>, (Pixels, Pixels)) {
+    let (cx, column) = folded(row, Vec::new(), cx);
+    (cx.debug_bounds("deleted-line"), column)
+}
+
+/// A function of five lines folded to its first and last, with a place above buffer line `row` and `bars`.
+fn folded(row: usize, bars: Bars, cx: &mut TestAppContext) -> (&mut VisualTestContext, (Pixels, Pixels)) {
     cx.update(|cx| {
         gpui_component::init(cx);
         crate::apply(gpui_component::ThemeMode::Dark, cx);
@@ -43,7 +52,7 @@ fn folded_at(row: usize, cx: &mut TestAppContext) -> (Option<Bounds<Pixels>>, (P
     drawn(cx);
     let folded = host.update(cx, |host, cx| {
         let text = host.text.as_mut().unwrap();
-        text.set_marks(Rc::from([]), vec![Place { id: 1, row, rows: 2, open: true }], cx);
+        text.set_marks(Rc::from(bars), vec![Place { id: 1, row, rows: 2, open: true }], cx);
         text.state.update(cx, |state, cx| state.set_folded(0, true, cx))
     });
     assert!(folded, "nothing to fold");
@@ -53,7 +62,21 @@ fn folded_at(row: usize, cx: &mut TestAppContext) -> (Option<Bounds<Pixels>>, (P
         let left = state.input_bounds().origin.x;
         (left, left + state.line_number_width() - gpui::px(24.0))
     });
-    (cx.debug_bounds("deleted-line"), column)
+    (cx, column)
+}
+
+/// The height of the bar drawn for rows `rows` of the folded function.
+fn bar_of(rows: std::ops::Range<usize>, cx: &mut TestAppContext) -> Option<f32> {
+    let bar = crate::CodeBar { rows, tone: crate::BarTone::Added };
+    folded(0, vec![bar], cx).0.debug_bounds("code-bar").map(|bar| f32::from(bar.size.height))
+}
+
+#[gpui::test]
+fn a_bar_inside_a_fold_is_not_drawn_beside_the_row_after_it(cx: &mut TestAppContext) {
+    assert_eq!(bar_of(2..3, cx), None, "wholly inside");
+    let one = bar_of(0..1, cx);
+    assert!(one.is_some());
+    assert_eq!(bar_of(0..3, cx), one, "what ends inside stops at the head of the fold");
 }
 
 #[gpui::test]

@@ -50,6 +50,8 @@ pub struct CodeText {
     pub(crate) shifted: Rc<Cell<f32>>,
     /// Where it left the view.
     pub(crate) rest: Rc<Cell<Rest>>,
+    /// The buffer line the newest jump is bound for, and its row.
+    pub(crate) goal: Rc<Cell<(u32, u32)>>,
 }
 
 impl CodeText {
@@ -70,6 +72,7 @@ impl CodeText {
             newest: Rc::default(),
             shifted: Rc::default(),
             rest: Rc::default(),
+            goal: Rc::default(),
         };
         this.set(text, first_line, window, cx);
         this
@@ -137,10 +140,11 @@ impl CodeText {
         };
         self.band = Some(band.clone());
         let row = self.state.read(cx).line_height().unwrap_or_else(|| guessed_row(cx));
-        let first_row = self.row_of_line(first_line);
+        self.goal.set((first_line, self.row_of_line(first_line)));
         self.rest.set(Rest::Gliding);
-        let jump = Jump { newest: self.newest.clone(), number, shifted: self.shifted.clone(), rest: self.rest.clone() };
-        let glide = Glide::new(self.state.downgrade(), row, first_row, band, self.strength.clone(), jump);
+        let jump =
+            Jump { newest: self.newest.clone(), number, shifted: self.shifted.clone(), rest: self.rest.clone(), goal: self.goal.clone() };
+        let glide = Glide::new(self.state.downgrade(), row, band, self.strength.clone(), jump);
         glide.start(window, cx);
         number
     }

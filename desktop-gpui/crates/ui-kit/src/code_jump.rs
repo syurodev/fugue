@@ -53,6 +53,8 @@ pub(crate) struct Jump {
     /// How far the view has been moved to keep what is looked at, in all (`code_layer`).
     pub shifted: Rc<Cell<f32>>,
     pub rest: Rc<Cell<Rest>>,
+    /// The buffer line gone to and its row now, which `code_layer` keeps right.
+    pub goal: Rc<Cell<(u32, u32)>>,
 }
 
 /// Where the editor puts the view when `y` is asked: held short at the end of the file, by the heights of its
@@ -69,7 +71,7 @@ fn held_to(state: &EditorState, y: Pixels) -> Pixels {
 pub(crate) struct Glide {
     state: WeakEntity<EditorState>,
     row: Pixels,
-    line: u32,
+    goal: Rc<Cell<(u32, u32)>>,
     from: Pixels,
     started: Instant,
     band: LineDecorationCollection,
@@ -83,8 +85,6 @@ pub(crate) struct Glide {
     shifted: Rc<Cell<f32>>,
     /// What of it this move has taken in.
     taken: f32,
-    /// What the line it goes to has moved by.
-    moved: f32,
     rest: Rc<Cell<Rest>>,
 }
 
@@ -92,28 +92,27 @@ impl Glide {
     pub(crate) fn new(
         state: WeakEntity<EditorState>,
         row: Pixels,
-        line: u32,
         band: LineDecorationCollection,
         strength: Rc<Cell<f32>>,
         jump: Jump,
     ) -> Self {
         let (from, started, put, held) = (gpui::px(0.0), Instant::now(), None, false);
-        let Jump { newest, number, shifted, rest } = jump;
+        let Jump { newest, number, shifted, rest, goal } = jump;
         let taken = shifted.get();
-        Self { state, row, line, from, started, band, strength, newest, number, put, held, shifted, taken, moved: 0.0, rest }
+        Self { state, row, goal, from, started, band, strength, newest, number, put, held, shifted, taken, rest }
     }
 
     fn end(&self) -> Pixels {
-        -(self.row * self.line as f32) + gpui::px(self.moved)
+        -(self.row * self.goal.get().1 as f32)
     }
 
     /// Takes in what the view was moved by since the last step, for a block above it that grew or shrank: where it
-    /// was, where it is from and where it goes move with it, and it is no scroll by the person.
+    /// was and where it is from move with it, and it is no scroll by the person. Where it goes is read from the row of
+    /// its line, which counts every block above that line.
     fn follow(&mut self) {
         let by = self.shifted.get() - self.taken;
         if by != 0.0 {
             self.taken += by;
-            self.moved += by;
             let by = gpui::px(by);
             self.from += by;
             self.put = self.put.map(|(asked, read)| (asked + by, read + by));

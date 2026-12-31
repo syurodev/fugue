@@ -99,7 +99,7 @@ pub use languages::{grammar_of_file, grammar_of_tag};
 pub use lightbox::{open_lightbox, Lightbox};
 pub use list_model::{ListEvent, ListKey, ListModel, ListRow, Rows, Splice};
 pub use measure::{small_text_width, watch_width};
-pub use measured_column::{mark_unread, measured_column, ColumnState, Item as ColumnItem, MeasuredColumn, MEASURE_BUDGET};
+pub use measured_column::{column_body, mark_unread, measured_column, ColumnState, Item as ColumnItem, MeasuredColumn, MEASURE_BUDGET};
 pub use menu_model::{MenuEntry, MenuItem};
 pub use module_switch::{sliding_wash, Leaves, SlidingWash, Swap, SwapAt};
 pub use morph::{ease_in_out, morph_bounds, ramp, Flight, Morph};

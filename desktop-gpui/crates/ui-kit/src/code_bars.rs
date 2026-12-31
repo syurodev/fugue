@@ -176,7 +176,7 @@ pub(crate) fn code_bar_layer(
     let drawn = segments.into_iter().map(|bar| {
         // Fully round: the radius is half the width.
         let drawn = div().w(px(BAR_W)).h(gpui::px(bar.height)).rounded_full().bg(colors(bar.tone, cx).0);
-        (drawn, bar.top)
+        (drawn.debug_selector(|| "code-bar".into()), bar.top)
     });
     drawn.collect()
 }

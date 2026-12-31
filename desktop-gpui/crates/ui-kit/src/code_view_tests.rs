@@ -154,6 +154,38 @@ fn old_lines_above_are_counted_also_when_the_rows_prove_taller_than_guessed(cx: 
     assert_eq!((first(&host, cx), top(&host, cx)), (100, 105));
 }
 
+#[gpui::test]
+fn a_jump_lands_on_its_line_though_a_block_grows_between_the_view_and_it(cx: &mut TestAppContext) {
+    let (host, cx) = open(13.0, 470, cx);
+    host.update(cx, |host, cx| places(host, 480, 1, cx));
+    frame(cx);
+    host.update_in(cx, |host, window, cx| host.text.as_mut().unwrap().go_to(500, (505, 505), window, cx));
+    frame(cx);
+    host.update(cx, |host, cx| places(host, 480, 41, cx));
+    for _ in 0..4 {
+        cx.executor().advance_clock(std::time::Duration::from_millis(200));
+        frame(cx);
+    }
+    assert_eq!((first(&host, cx), top(&host, cx)), (500, 541));
+}
+
+#[gpui::test]
+fn the_blank_rows_take_the_colour_of_another_theme(cx: &mut TestAppContext) {
+    let (host, cx) = open(13.0, 0, cx);
+    let given = |cx: &mut VisualTestContext| {
+        host.update(cx, |host, cx| places(host, 10, 5, cx));
+        frame(cx);
+        let tint = cx.update(|_, cx| crate::theme::Tokens::of(cx).tone_danger.bg);
+        (host.read_with(cx, |host, _| host.text.as_ref().unwrap().blank_colour()), tint)
+    };
+    let (was, dark) = given(cx);
+    assert_eq!(was, Some(dark));
+    cx.update(|_, cx| crate::apply(gpui_component::ThemeMode::Light, cx));
+    let (is, light) = given(cx);
+    assert_ne!(dark, light);
+    assert_eq!(is, Some(light));
+}
+
 /// Where a glide to line 500 stands a moment after it began, with the block above `rows` tall from then on.
 fn under_way(rows: u32, cx: &mut TestAppContext) -> f32 {
     let (host, cx) = open(13.0, 100, cx);

@@ -221,7 +221,7 @@ impl CodeSlot {
         let stayed = |stepped: &Stepped| {
             let stayed = match editor {
                 Some(editor) => editor.text.stayed(stepped.jump, cx),
-                None => page.is_some_and(|page| page.column.stayed(stepped.jump)),
+                None => page.is_some_and(|page| page.stayed(stepped.jump)),
             };
             stepped.reading == reading && stayed
         };
@@ -239,8 +239,9 @@ impl CodeSlot {
         let jump = if reading {
             self.readings.get_mut(&key).map(|page| {
                 // Counted apart from the jumps the grid and the links number, so each lights its lines anew.
-                page.go_to(line, u64::MAX / 2 - self.marks.steps);
-                page.column.jumps()
+                let jump = u64::MAX / 2 - self.marks.steps;
+                page.go_to(line, jump);
+                jump
             })
         } else {
             self.editor.as_mut().map(|editor| editor.text.go_to(first, (line, last), window, cx))

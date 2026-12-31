@@ -5,6 +5,8 @@
 //! Owner: the store layer. Callers: the Code module.
 
 #[cfg(any(test, feature = "test-support"))]
+use std::collections::BTreeSet;
+
 use fugue_hostlink::RpcFailure;
 use fugue_hostlink::{CodeCommand, CodeUpdate, FileAt, FileBody, FileRead, LineMarks, MarksAsk};
 
@@ -28,6 +30,9 @@ pub struct CodeReads {
     marks: Option<FileMarks>,
     /// What the reads of it ask beside the file.
     ask: MarksAsk,
+    /// The old texts asked for again since they were opened: once each, so that one the host never gives whole
+    /// is not asked for without end.
+    asked_again: BTreeSet<u32>,
     /// The code of the failure of its last read.
     failed: Option<String>,
     /// The number of the newest answer taken.
@@ -66,6 +71,7 @@ impl CodeReads {
             shown: None,
             marks: None,
             ask: MarksAsk::default(),
+            asked_again: BTreeSet::new(),
             failed: None,
             seq: 0,
             sending: None,
@@ -98,6 +104,7 @@ impl CodeReads {
     /// it is not cut again.
     pub fn show_all(&mut self, old_start_line: u32) -> Option<CodeCommand> {
         self.ask.full_old_line = old_start_line;
+        self.asked_again.remove(&old_start_line);
         self.reread()
     }
 
@@ -280,7 +287,8 @@ impl CodeReads {
                         self.failed = Some(failure.code.clone());
                     }
                 }
-                self.watch().into_iter().collect()
+                let again = self.ask_again();
+                again.into_iter().chain(self.watch()).collect()
             }
             CodeUpdate::Watched { owner, files, result } => {
                 if *owner != self.owner || self.sending.as_ref() != Some(files) {
@@ -315,6 +323,17 @@ impl CodeReads {
             }
             CodeUpdate::Followed { .. } | CodeUpdate::Checked { .. } => Vec::new(),
         }
+    }
+
+    /// Two long old texts can be opened before the first is answered, and the older answer is not taken: what is
+    /// open and still cut is asked for. The one this answer was asked for is left.
+    fn ask_again(&mut self) -> Option<CodeCommand> {
+        let Some(FileMarks::Ready(lines)) = &self.marks else { return None };
+        let asked = &self.asked_again;
+        let line = lines.open_cut(|at| at == self.ask.full_old_line || asked.contains(&at))?;
+        self.asked_again.insert(line);
+        self.ask.full_old_line = line;
+        self.reread()
     }
 
     fn take(&mut self, at: &FileAt, read: &FileRead, marks: Option<&LineMarks>) {

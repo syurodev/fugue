@@ -39,9 +39,14 @@ pub fn mark_unread(cx: &mut App) {
     cx.default_global::<Unread>().0 = true;
 }
 
+/// What is known of the height of a piece: the height, whether it is stale, and its body.
+type Known = (Pixels, bool, Option<(Pixels, Pixels)>);
+
 struct Held {
     item: Item,
     height: Option<Pixels>,
+    /// Where its body starts in it and how high that is, when it said so (`column_body`).
+    body: Option<(Pixels, Pixels)>,
     /// Measured at another width or text size: kept until it is measured again.
     stale: bool,
     /// Said so when it was last laid out.
@@ -76,6 +81,12 @@ impl Inner {
         let Some(held) = self.items.get(at) else { return Pixels::ZERO };
         let guess = || (GUESSED_PADDING + GUESSED_LINE * held.item.lines as f32) * f32::from(self.rem.max(crate::screen_px(16.0))) / 16.0;
         held.height.unwrap_or_else(|| crate::screen_px(guess()))
+    }
+
+    /// The offset of the body of piece `at` in it, and its height: all of the piece when it named none.
+    fn body(&self, at: usize) -> (Pixels, Pixels) {
+        let held = self.items.get(at).and_then(|held| held.body);
+        held.unwrap_or_else(|| (Pixels::ZERO, self.height(at)))
     }
 
     fn above(&self, at: usize) -> Pixels {
@@ -140,8 +151,8 @@ impl ColumnState {
         // the offset in it stands too, unlike after a change of width.
         let top = old.get(inner.top).and_then(|held| held.height);
         let top_key = old.get(inner.top).map(|held| held.item.key.clone());
-        let kept: HashMap<&SharedString, (Pixels, bool)> =
-            old.iter().filter_map(|held| Some((&held.item.key, (held.height?, held.stale)))).collect();
+        let kept: HashMap<&SharedString, Known> =
+            old.iter().filter_map(|held| Some((&held.item.key, (held.height?, held.stale, held.body)))).collect();
         let at_top = inner.top;
         inner.items = items
             .into_iter()
@@ -149,13 +160,14 @@ impl ColumnState {
             .map(|(at, item)| {
                 // Another text at the top keeps the old height even when a piece elsewhere had the same one: a shorter
                 // height taken before layout would throw the offset over several pieces.
-                let held = top.filter(|_| at == at_top).map(|height| (height, false));
+                let held = top.filter(|_| at == at_top).map(|height| (height, false, None));
                 let same = kept.get(&item.key).copied();
                 let known = match at == at_top && top_key.as_ref() != Some(&item.key) {
                     true => held.or(same),
                     false => same.or(held),
                 };
-                Held { height: known.map(|known| known.0), stale: known.is_some_and(|known| known.1), unread: false, item }
+                let (height, body) = (known.map(|known| known.0), known.and_then(|known| known.2));
+                Held { height, body, stale: known.is_some_and(|known| known.1), unread: false, item }
             })
             .collect();
         inner.top = inner.top.min(inner.items.len().saturating_sub(1));
@@ -190,8 +202,9 @@ impl ColumnState {
         if inner.aim.is_some() || inner.items.get(inner.top).is_none_or(|held| held.unread) {
             return None;
         }
-        let height = inner.height(inner.top);
-        Some((inner.top, if height > Pixels::ZERO { inner.within / height } else { 0.0 }))
+        let (above, body) = inner.body(inner.top);
+        let part = if body > Pixels::ZERO { ((inner.within - above) / body).clamp(0.0, 1.0) } else { 0.0 };
+        Some((inner.top, part))
     }
 
     pub fn top(&self) -> (usize, Pixels) {
@@ -255,8 +268,11 @@ impl ScrollbarHandle for ColumnState {
     }
 }
 
+#[path = "measured_column_body.rs"]
+mod body;
 #[path = "measured_column_element.rs"]
 mod element;
+pub use body::column_body;
 pub use element::{measured_column, MeasuredColumn};
 
 #[cfg(test)]

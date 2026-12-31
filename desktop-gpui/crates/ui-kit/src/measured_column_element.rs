@@ -10,6 +10,7 @@ use gpui::{
     Style, Window,
 };
 
+use super::body::Body;
 use super::{ColumnState, Inner, Unread};
 
 /// Drawn beyond the screen on either side, so that a scroll shows no gap.
@@ -45,16 +46,21 @@ impl Laid<'_> {
             return;
         }
         cx.default_global::<Unread>().0 = false;
+        cx.default_global::<Body>().0 = None;
         let mut element = (self.draw)(at, window, cx);
         let space = size(AvailableSpace::Definite(self.width), AvailableSpace::MinContent);
         let height = element.layout_as_root(space, window, cx).height;
+        let body = cx.default_global::<Body>().0.take().map(|id| {
+            let bounds = window.layout_bounds(id);
+            (bounds.origin.y - window.element_offset().y, bounds.size.height)
+        });
         let (top, unread) = (inner.top, cx.default_global::<Unread>().0);
         let before = inner.items.get(at).and_then(|held| held.height);
         let was_stale = inner.items.get(at).is_some_and(|held| held.stale);
         if let Some(held) = inner.items.get_mut(at) {
             held.unread = unread;
             if !unread {
-                (held.height, held.stale) = (Some(height), false);
+                (held.height, held.body, held.stale) = (Some(height), body, false);
             }
         }
         if let Some(before) = before.filter(|before| !unread && at == top && *before > Pixels::ZERO) {
@@ -125,7 +131,9 @@ impl Element for MeasuredColumn {
             let at = at.min(count - 1);
             (inner.top, inner.within) = (at, Pixels::ZERO);
             laid.lay(inner, at, window, cx);
-            inner.within = inner.height(at) * part;
+            // The top of a piece is the top of all of it, with what stands above its body.
+            let (above, body) = inner.body(at);
+            inner.within = if part > 0.0 { above + body * part } else { Pixels::ZERO };
             if inner.items.get(at).is_some_and(|held| held.height.is_some() && !held.unread) {
                 inner.aim = None;
             }

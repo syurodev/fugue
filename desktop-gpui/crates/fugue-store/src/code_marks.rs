@@ -37,6 +37,24 @@ fn old_lines(change: &LineChange) -> impl Iterator<Item = &str> {
 }
 
 impl ChangedLines {
+    /// `changes` with the old text already had whole: a read asks for one long old text only, and the start of a
+    /// turn holds what it held.
+    fn keep_whole(&self, changes: &Arc<[LineChange]>) -> Arc<[LineChange]> {
+        if !changes.iter().any(|change| change.old_text_cut) {
+            return Arc::clone(changes);
+        }
+        let whole = |change: &LineChange| {
+            let was = self.change(change.old_start_line).filter(|was| !was.old_text_cut)?;
+            let same = was.old_line_count == change.old_line_count && was.old_text.starts_with(&*change.old_text);
+            (change.old_text_cut && same).then(|| was.old_text.clone())
+        };
+        let kept = changes.iter().map(|change| match whole(change) {
+            Some(old_text) => LineChange { old_text, old_text_cut: false, ..change.clone() },
+            None => change.clone(),
+        });
+        kept.collect()
+    }
+
     /// The turn the marks are counted from the start of.
     pub fn turn_id(&self) -> &str {
         &self.turn_id
@@ -67,6 +85,12 @@ impl ChangedLines {
     /// The old lines shown for a change.
     pub fn old_lines(&self, old_start_line: u32) -> impl Iterator<Item = &str> {
         self.change(old_start_line).into_iter().flat_map(old_lines)
+    }
+
+    /// The first open change whose old text is still only a part, `but` aside.
+    pub(crate) fn open_cut(&self, mut but: impl FnMut(u32) -> bool) -> Option<u32> {
+        let cut = |at: &u32| self.change(*at).is_some_and(|change| change.old_text_cut);
+        self.open.iter().copied().find(|at| cut(at) && !but(*at))
     }
 
     pub fn is_open(&self, old_start_line: u32) -> bool {
@@ -109,14 +133,15 @@ impl FileMarks {
             LineMarks::TooLarge => Self::TooLarge,
             LineMarks::Locked => Self::Locked,
             LineMarks::Ready { turn_id, changes, added, removed } => {
-                let open = match before {
-                    Some(Self::Ready(was)) if was.turn_id == *turn_id => {
-                        let still = |at: &u32| changes.iter().any(|change| change.old_start_line == *at && change.old_line_count > 0);
-                        was.open.iter().copied().filter(still).collect()
-                    }
-                    _ => BTreeSet::new(),
+                let was = match before {
+                    Some(Self::Ready(was)) if was.turn_id == *turn_id => Some(was),
+                    _ => None,
                 };
-                let (turn_id, changes) = (turn_id.clone(), Arc::clone(changes));
+                let open = was.map_or_else(BTreeSet::new, |was| {
+                    let still = |at: &u32| changes.iter().any(|change| change.old_start_line == *at && change.old_line_count > 0);
+                    was.open.iter().copied().filter(still).collect()
+                });
+                let (turn_id, changes) = (turn_id.clone(), was.map_or_else(|| Arc::clone(changes), |was| was.keep_whole(changes)));
                 Self::Ready(ChangedLines { turn_id, changes, added: *added, removed: *removed, open })
             }
         }

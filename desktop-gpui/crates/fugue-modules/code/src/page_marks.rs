@@ -11,7 +11,9 @@ use gpui::prelude::*;
 use gpui::{div, AnyElement, App, SharedString, Window};
 use gpui_component::ActiveTheme as _;
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{copy_text, deleted_line, h_scroll, px, row_icon_button, screen_px, BarTone, CodeBar, MarkArea, Place, Tokens, RADIUS_SM};
+use ui_kit::{
+    column_body, copy_text, deleted_line, h_scroll, px, row_icon_button, screen_px, BarTone, CodeBar, MarkArea, Place, Tokens, RADIUS_SM,
+};
 
 use crate::old_block::old_row;
 use crate::unfold::Shown;
@@ -125,6 +127,8 @@ impl PageMarks {
         }
         // Nothing follows the last piece: a red line at the end of the document needs its own room.
         let end = (at == self.last && below.is_some()).then_some(px(PRESS_H));
+        // A line of the piece is a part of the text, not of what stands above and below it.
+        let body = column_body(body.into_any_element());
         let held = div().w_full().children(above).child(body).children(below);
         held.when_some(end, |held, room| held.pb(room)).into_any_element()
     }
