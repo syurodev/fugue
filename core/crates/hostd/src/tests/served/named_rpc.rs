@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use super::callers::answered;
 use super::memory_rpc::{accepted, workspace};
 use super::*;
+use crate::services::transcript::Scan;
 
 const WORKSPACES: &str = "fugue.workspace.v1.WorkspaceService/";
 const NAME: &str = "2026-12-31-example.md";
@@ -87,6 +88,16 @@ async fn a_named_file_is_found_by_what_the_session_says_of_it() {
     assert_eq!(found("changed.md").await, ["kept/changed/changed.md"]);
     assert_eq!(found("shell.md").await, ["kept/shell/shell.md"]);
     assert!(found("missing.md").await.is_empty());
+    // A scan that stops with older items unread says so: the four records above, newest first.
+    let scan = async |reach: (usize, usize)| {
+        let until = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+        let (paths, scan) = host.core.transcripts.named_scan("s", "read.md", until, reach).await.unwrap();
+        (paths.len(), scan)
+    };
+    assert_eq!(scan((1, 2)).await, (0, Scan::Older));
+    assert_eq!(scan((1, 3)).await, (1, Scan::Older));
+    assert_eq!(scan((1, 4)).await, (1, Scan::Whole));
+    assert_eq!(scan((8, 500)).await, (1, Scan::Whole));
     // Only a reply's words name folders, a subagent's among them: its rows are items of the session.
     std::fs::create_dir_all(repo.join("kept/deep/er")).unwrap();
     std::fs::write(repo.join("kept/deep/er/nested.md"), "x").unwrap();

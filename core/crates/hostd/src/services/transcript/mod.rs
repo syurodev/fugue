@@ -54,6 +54,7 @@ use originals::Originals;
 
 pub(crate) use batch::{Prepared, Unstored};
 pub(crate) use mask::{Masker, Protected};
+pub(crate) use named::Scan;
 pub(crate) use plan::Plan;
 pub(crate) use read::routes;
 pub(crate) use shell::Shell;

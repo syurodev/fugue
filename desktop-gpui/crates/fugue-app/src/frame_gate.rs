@@ -24,6 +24,8 @@ impl AppFrame {
         let (app_bg, fg) = (t.app_bg, t.fg);
         // A focus request made just before the lock must not fire after the unlock.
         self.focus_request = false;
+        // Nor is a file found before it offered after it.
+        self.finder.kept = None;
         self.slot_motion = None;
         self.switches.clear();
         self.reveal.cover();

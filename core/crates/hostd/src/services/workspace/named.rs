@@ -18,7 +18,7 @@ use super::files::{Abandoned, QUERY_MAX_BYTES};
 use super::work::Lane;
 use super::WorkspaceHost;
 use crate::errors::rpc_error;
-use crate::services::transcript::Transcripts;
+use crate::services::transcript::{Scan, Transcripts};
 
 /// How long each step may take once it runs: the wait for its turn is not counted.
 const BUDGET: Duration = Duration::from_secs(3);
@@ -35,8 +35,8 @@ pub(crate) trait NamedRecords: Send + Sync {
     /// `None` while the vault is locked.
     fn begin(&self, session: String) -> BoxFuture<'static, RpcResult<Option<Begun>>>;
     fn folders(&self, session: String, item: String) -> BoxFuture<'static, RpcResult<Vec<String>>>;
-    /// The paths worked on that end with `name`, and whether `until` cut the scan.
-    fn touched(&self, session: String, name: String, until: Instant) -> BoxFuture<'static, RpcResult<(Vec<String>, bool)>>;
+    /// The paths worked on that end with `name`, and how much `until` and the scan's reach let it see.
+    fn touched(&self, session: String, name: String, until: Instant) -> BoxFuture<'static, RpcResult<(Vec<String>, Scan)>>;
 }
 
 impl NamedRecords for Arc<Transcripts> {
@@ -54,7 +54,7 @@ impl NamedRecords for Arc<Transcripts> {
         async move { records.named_folders(&session, &item).await.map_err(|error| rpc_error(&error)) }.boxed()
     }
 
-    fn touched(&self, session: String, name: String, until: Instant) -> BoxFuture<'static, RpcResult<(Vec<String>, bool)>> {
+    fn touched(&self, session: String, name: String, until: Instant) -> BoxFuture<'static, RpcResult<(Vec<String>, Scan)>> {
         let records = Arc::clone(self);
         async move { records.named_touched(&session, &name, until).await.map_err(|error| rpc_error(&error)) }.boxed()
     }
@@ -96,6 +96,8 @@ impl WorkspaceHost {
             .with_workspace(workspace_id.clone(), Lane::Named, move |host, ws| Ok(host.model.named_as_written(ws, &root, &text)))
             .await?;
         let mut hits = NamedHits { files: written.into_iter().collect(), ..NamedHits::default() };
+        // Older items left unread may hold the file: told when nothing is found.
+        let mut older = false;
         if hits.files.is_empty() {
             let folders = records.folders(asked.session_id.clone(), asked.item_id).await?;
             let (root, text, named_folders) = (asked.root_name.clone(), name.clone(), folders.clone());
@@ -108,8 +110,9 @@ impl WorkspaceHost {
                 })
                 .await?;
             if hits.files.is_empty() {
-                let (touched, cut) = records.touched(asked.session_id, name.clone(), Instant::now() + BUDGET).await?;
-                let before = hits.unfinished || cut;
+                let (touched, scan) = records.touched(asked.session_id, name.clone(), Instant::now() + BUDGET).await?;
+                older = scan == Scan::Older;
+                let before = hits.unfinished || scan == Scan::Late;
                 let stop = Arc::clone(&abandoned.0);
                 hits = self
                     .with_workspace(workspace_id, Lane::Named, move |host, ws| {
@@ -130,7 +133,7 @@ impl WorkspaceHost {
         Ok(pb::FindWorkspaceFilesResponse {
             files: files.collect(),
             truncated: hits.cut,
-            unfinished: !found && hits.unfinished,
+            unfinished: !found && (hits.unfinished || older),
             confirm: found && (hits.unsure || hits.unfinished),
             named: true,
             ..Default::default()

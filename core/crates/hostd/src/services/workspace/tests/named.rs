@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 use futures::future::BoxFuture;
 use futures::FutureExt;
@@ -9,6 +10,7 @@ use tokio::time::Instant;
 
 use super::super::named::{Begun, NamedRecords};
 use super::*;
+use crate::services::transcript::Scan;
 
 #[derive(Default)]
 struct Said {
@@ -16,6 +18,8 @@ struct Said {
     /// Set by a lock that comes while the search runs.
     locks: Arc<AtomicBool>,
     reads: Arc<AtomicUsize>,
+    /// How much the scan of the session is said to have seen.
+    scan: Arc<Mutex<Option<Scan>>>,
 }
 
 impl NamedRecords for Said {
@@ -30,9 +34,10 @@ impl NamedRecords for Said {
         async { Ok(Vec::new()) }.boxed()
     }
 
-    fn touched(&self, _: String, _: String, _: Instant) -> BoxFuture<'static, RpcResult<(Vec<String>, bool)>> {
+    fn touched(&self, _: String, _: String, _: Instant) -> BoxFuture<'static, RpcResult<(Vec<String>, Scan)>> {
         self.reads.fetch_add(1, Ordering::AcqRel);
-        async { Ok((Vec::new(), false)) }.boxed()
+        let scan = self.scan.lock().unwrap().unwrap_or(Scan::Whole);
+        async move { Ok((Vec::new(), scan)) }.boxed()
     }
 }
 
@@ -42,6 +47,7 @@ struct Searched {
     workspace: String,
     locks: Arc<AtomicBool>,
     reads: Arc<AtomicUsize>,
+    scan: Arc<Mutex<Option<Scan>>>,
 }
 
 impl Searched {
@@ -50,9 +56,9 @@ impl Searched {
         let caller = fx.connect(1);
         let workspace = fx.with_repo(caller).await.id;
         let said = Said { workspace: workspace.clone(), ..Said::default() };
-        let (locks, reads) = (Arc::clone(&said.locks), Arc::clone(&said.reads));
+        let (locks, reads, scan) = (Arc::clone(&said.locks), Arc::clone(&said.reads), Arc::clone(&said.scan));
         fx.host.serve_named_from(Box::new(said));
-        Self { fx, caller, workspace, locks, reads }
+        Self { fx, caller, workspace, locks, reads, scan }
     }
 
     fn find(&self, name: &str) -> impl std::future::Future<Output = RpcResult<pb::FindWorkspaceFilesResponse>> {
@@ -113,4 +119,24 @@ async fn a_name_over_the_limit_is_refused() {
     let on = Searched::new("named-long").await;
     let refused = on.find(&"n".repeat(257)).await.unwrap_err();
     assert_eq!(refused.code().as_str(), "invalid_argument");
+}
+
+#[tokio::test]
+async fn a_scan_that_did_not_see_everything_is_told_apart_from_a_file_that_is_not_there() {
+    let on = Searched::new("named-scan").await;
+    fs::create_dir_all(on.fx.repo().join("sub")).unwrap();
+    fs::write(on.fx.repo().join("sub/deep.md"), "1").unwrap();
+    let said = async |scan: Scan| {
+        *on.scan.lock().unwrap() = Some(scan);
+        let none = on.find("missing.md").await.unwrap();
+        let one = on.find("deep.md").await.unwrap();
+        assert_eq!((none.files.len(), one.files.len()), (0, 1));
+        assert!(!none.confirm && !one.unfinished);
+        (none.unfinished, one.confirm)
+    };
+    assert_eq!(said(Scan::Whole).await, (false, false));
+    // Out of time: what else was found is picked, not opened.
+    assert_eq!(said(Scan::Late).await, (true, true));
+    // A long session reaches further back than the scan: that alone does not hold back a file.
+    assert_eq!(said(Scan::Older).await, (true, false));
 }

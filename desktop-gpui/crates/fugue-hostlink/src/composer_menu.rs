@@ -158,11 +158,11 @@ impl HostClient {
                 Ok(MenuAnswer::Found(Found { files, truncated: response.truncated, ..Default::default() }))
             }
             MenuRead::Named { asker, session_id, workspace_id, root_name, item_id, name } => {
-                let named = Some(NamedInSession { session_id, item_id, root_name });
+                let named = Some(NamedInSession { session_id, item_id, root_name: root_name.clone() });
                 let request = FindWorkspaceFilesRequest { workspace_id, query: name.clone(), limit: 0, named };
                 let asked = self.unary(&FIND_WORKSPACE_FILES_RPC, &request);
                 let response = unless_asked_again(asker, asked).await.ok_or(LinkError::Unavailable)??;
-                Ok(MenuAnswer::Found(named_found(&name, response)))
+                Ok(MenuAnswer::Found(named_found(&root_name, &name, response)))
             }
         }
     }
@@ -183,20 +183,19 @@ async fn unless_asked_again<T>(asker: u64, call: impl Future<Output = T>) -> Opt
 }
 
 /// The answer of a named search. A host that did not read `named` has ranked the name as typed words: only the
-/// files whose path ends with it on whole parts count.
-fn named_found(name: &str, response: FindWorkspaceFilesResponse) -> Found {
-    let mut name = name;
+/// files whose path ends with it on whole parts count, and with none left the path as written is opened.
+fn named_found(root_name: &str, asked: &str, response: FindWorkspaceFilesResponse) -> Found {
+    let mut name = asked;
     while let Some(rest) = name.strip_prefix("./") {
         name = rest;
     }
     let ends = |path: &str| path.strip_suffix(name).is_some_and(|head| head.is_empty() || head.ends_with('/'));
     let files = response.files.into_iter().filter(|file| response.named || ends(&file.path));
-    Found {
-        files: files.map(|file| FoundPath { root_name: file.root_name, path: file.path }).collect(),
-        truncated: response.named && response.truncated,
-        unfinished: response.unfinished,
-        confirm: response.confirm,
+    let mut files: Vec<FoundPath> = files.map(|file| FoundPath { root_name: file.root_name, path: file.path }).collect();
+    if !response.named && files.is_empty() {
+        files.push(FoundPath { root_name: root_name.to_owned(), path: asked.to_owned() });
     }
+    Found { files, truncated: response.named && response.truncated, unfinished: response.unfinished, confirm: response.confirm }
 }
 
 #[cfg(test)]

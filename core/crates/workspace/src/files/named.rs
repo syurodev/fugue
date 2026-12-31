@@ -4,9 +4,11 @@
 //! a search gives none outside the roots. The host asks step by step: each only when the ones before found nothing.
 
 use std::cell::OnceCell;
+use std::cmp::Reverse;
 use std::os::unix::fs::MetadataExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use super::list::DIR_LIST_MAX;
 use super::local::LocalContent;
 use super::rank::{ends_with_parts, plain, Folders};
 use super::search::{FileIndex, FileMatch};
@@ -18,7 +20,7 @@ pub const NAMED_FOLDERS: usize = 16;
 pub const NAMED_FOUND: usize = 20;
 /// The paths the session worked on that are looked at.
 pub const NAMED_TOUCHED: usize = 100;
-/// The folders right below the root that are looked at for being a repository.
+/// The repositories right below a root that are looked into.
 const REPOSITORIES: usize = 200;
 
 /// A file named in a session.
@@ -101,7 +103,8 @@ impl Workspaces {
         file.then(|| FileMatch { root_name: root.to_owned(), path: name.to_owned() })
     }
 
-    /// Below a folder the message names; else below that folder in a repository right below the root.
+    /// Below a folder the message names; else below that folder in a repository right below the root. The session's
+    /// root is looked under first; the other roots when it has none.
     pub fn named_in_folders(
         &self,
         workspace: &Workspace,
@@ -112,28 +115,43 @@ impl Workspaces {
         let mut found = Found::new(self, workspace, expired, stop);
         let Some(name) = plain(named.name) else { return found.hits };
         let folders = || named.folders.iter().take(NAMED_FOLDERS).map(|folder| folder.trim_end_matches('/'));
-        for folder in folders() {
-            if found.late() {
-                return found.hits;
-            }
-            found.look(named.root, &format!("{folder}/{name}"));
-        }
-        if found.any() || folders().next().is_none() {
+        if folders().next().is_none() {
             return found.hits;
         }
-        for repository in self.repositories(workspace, named.root, expired) {
-            for folder in folders().filter_map(plain) {
-                if found.late() {
-                    return found.hits;
+        for roots in roots_in_turn(workspace, named.root) {
+            for folder in folders() {
+                for root in &roots {
+                    if found.late() {
+                        return found.hits;
+                    }
+                    found.look(root, &format!("{folder}/{name}"));
                 }
-                found.look(named.root, &format!("{repository}/{folder}/{name}"));
+            }
+            if found.any() {
+                break;
+            }
+            for root in &roots {
+                let (repositories, dropped) = self.repositories(workspace, root, expired);
+                found.hits.unfinished |= dropped;
+                for repository in repositories {
+                    for folder in folders().filter_map(plain) {
+                        if found.late() {
+                            return found.hits;
+                        }
+                        found.look(root, &format!("{repository}/{folder}/{name}"));
+                    }
+                }
+            }
+            if found.any() {
+                break;
             }
         }
         found.hits
     }
 
-    /// Among the files the session worked on (`touched`, newest first); else in the file index; else below a
-    /// repository right below the root. Those in a folder the message names come first.
+    /// Among the files the session worked on (`touched`, newest first); in the file index when there is none, or the
+    /// message names folders and none lies in one; else below a repository right below a root. Those in or beside a
+    /// folder the message names come first.
     pub fn named_elsewhere(
         &self,
         workspace: &Workspace,
@@ -146,66 +164,98 @@ impl Workspaces {
         let mut found = Found::new(self, workspace, expired, stop);
         let Some(name) = plain(named.name) else { return found.hits };
         let folders = Folders::new(named.folders.iter().take(NAMED_FOLDERS), name, &self.home);
+        let rank = |file: &FileMatch| {
+            let root = workspace.roots.iter().find(|root| root.name == file.root_name);
+            let whole = root.map(|root| format!("{}/{}", root.path, file.path)).unwrap_or_default();
+            folders.rank(&format!("{}/{}", file.root_name, file.path), &whole)
+        };
+        let outside = |file: &FileMatch| rank(file).0 == 0;
         let repositories = OnceCell::new();
         let repositories = || repositories.get_or_init(|| self.repositories(workspace, named.root, expired));
 
         let mut paths: Vec<&String> = touched.iter().take(NAMED_TOUCHED).filter(|path| ends_with_parts(path, name)).collect();
-        paths.sort_by_key(|path| std::cmp::Reverse(folders.rank(path, path)));
+        paths.sort_by_key(|path| Reverse(folders.rank(path, path)));
         for path in paths {
             if found.late() {
                 break;
             }
             // A relative path of a turn's record counts from the repository it was taken in.
             if !found.look(named.root, path) && !path.starts_with(['/', '~']) {
-                for repository in repositories() {
+                let (repositories, dropped) = repositories();
+                found.hits.unfinished |= *dropped;
+                for repository in repositories {
                     found.look(named.root, &format!("{repository}/{path}"));
                 }
             }
         }
-        if !found.any() {
+        if !found.any() || (!folders.is_empty() && found.hits.files.iter().all(outside)) {
+            // What the session worked on does not keep the index from a file in a named folder: both are offered.
+            let earlier = std::mem::take(&mut found.hits.files);
+            let cut = std::mem::take(&mut found.hits.cut);
             // No time limit: the walk has its own, and what it found is there.
             let (mut matches, truncated) = index.ending_in(self, workspace, name, stop);
-            let whole = |file: &FileMatch| {
-                let root = workspace.roots.iter().find(|root| root.name == file.root_name);
-                root.map(|root| format!("{}/{}", root.path, file.path)).unwrap_or_default()
-            };
-            matches.sort_by_cached_key(|file| {
-                let rank = folders.rank(&format!("{}/{}", file.root_name, file.path), &whole(file));
-                (std::cmp::Reverse(rank), file.path.matches('/').count(), file.path.len())
-            });
+            matches.sort_by_cached_key(|file| (Reverse(rank(file)), file.path.matches('/').count(), file.path.len()));
             for file in matches {
                 if found.hits.cut {
                     break;
                 }
                 found.look(&file.root_name, &file.path);
             }
+            let more = std::mem::replace(&mut found.hits.files, earlier);
+            found.hits.files.extend(more);
+            found.hits.files.sort_by_cached_key(|file| Reverse(rank(file)));
+            found.hits.cut |= cut || found.hits.files.len() > NAMED_FOUND;
+            found.hits.files.truncate(NAMED_FOUND);
             found.hits.unfinished |= truncated;
         }
         if !found.any() {
-            // The session may have worked in one of the repositories below its root, and that one may ignore it.
-            for repository in repositories() {
-                if found.late() {
+            // The session may have worked in one of the repositories below a root, and that one may ignore it.
+            for roots in roots_in_turn(workspace, named.root) {
+                for root in roots {
+                    let (repositories, dropped) = self.repositories(workspace, root, expired);
+                    found.hits.unfinished |= dropped;
+                    for repository in repositories {
+                        if found.late() {
+                            break;
+                        }
+                        found.look(root, &format!("{repository}/{name}"));
+                    }
+                }
+                if found.any() {
                     break;
                 }
-                found.look(named.root, &format!("{repository}/{name}"));
             }
         }
-        let outside = |file: &FileMatch| {
-            let root = workspace.roots.iter().find(|root| root.name == file.root_name);
-            let whole = root.map(|root| format!("{}/{}", root.path, file.path)).unwrap_or_default();
-            folders.rank(&format!("{}/{}", file.root_name, file.path), &whole) == 0
-        };
         found.hits.unsure = !folders.is_empty() && found.any() && found.hits.files.iter().all(outside);
         found.hits
     }
 
-    /// The folders right below the root that are repositories of their own.
-    fn repositories(&self, workspace: &Workspace, root: &str, expired: &dyn Fn() -> bool) -> Vec<String> {
+    /// The folders right below `root` that are repositories of their own, and whether some were left out.
+    fn repositories(&self, workspace: &Workspace, root: &str, expired: &dyn Fn() -> bool) -> (Vec<String>, bool) {
         let entries = self.list_dir(workspace, root, "").unwrap_or_default();
-        let folders = entries.into_iter().filter(|entry| entry.is_dir && entry.name != ".git").take(REPOSITORIES);
-        let is_repository = |name: &String| !expired() && self.look_local_file(workspace, root, &format!("{name}/.git")).is_ok();
-        folders.map(|entry| entry.name).filter(is_repository).collect()
+        // The listing itself is cut at this many names.
+        let dropped = entries.len() >= DIR_LIST_MAX;
+        let mut repositories = Vec::new();
+        for entry in entries.into_iter().filter(|entry| entry.is_dir && entry.name != ".git") {
+            if expired() {
+                return (repositories, true);
+            }
+            if self.look_local_file(workspace, root, &format!("{}/.git", entry.name)).is_err() {
+                continue;
+            }
+            if repositories.len() == REPOSITORIES {
+                return (repositories, true);
+            }
+            repositories.push(entry.name);
+        }
+        (repositories, dropped)
     }
+}
+
+/// The session's root, then the others.
+fn roots_in_turn<'a>(workspace: &'a Workspace, first: &'a str) -> [Vec<&'a str>; 2] {
+    let others = workspace.roots.iter().map(|root| root.name.as_str()).filter(|name| *name != first);
+    [vec![first], others.collect()]
 }
 
 #[cfg(test)]

@@ -22,6 +22,8 @@ const LABEL: usize = 26;
 const SAID: usize = 120;
 /// An answer later than this does not take the keyboard with a menu.
 const PROMPT: Duration = Duration::from_secs(1);
+/// How long a late answer is kept for the press that asks again.
+const KEPT: Duration = Duration::from_secs(30);
 
 /// What the user has done in the window.
 #[derive(Default)]
@@ -48,9 +50,23 @@ struct Place {
     open: bool,
 }
 
+/// A late answer, for the press that asks for the same name again: the search would be as slow a second time.
+pub(crate) struct Kept {
+    session: String,
+    item: String,
+    path: String,
+    place: Place,
+    /// A turn that starts or ends may change the files.
+    running: bool,
+    time: Instant,
+    files: Vec<FoundPath>,
+    more: bool,
+}
+
 /// The press an answer is for.
 struct Press {
     session: String,
+    item: String,
     file: FileTarget,
     moves: u64,
     at: Point<Pixels>,
@@ -66,6 +82,8 @@ pub(crate) struct Finder {
     /// The frame's own window: the menu and the notices go there, whichever window is in use when the host answers.
     window: AnyWindowHandle,
     input: Rc<Input>,
+    /// Dropped at a lock.
+    pub(crate) kept: Option<Kept>,
     _keys: Subscription,
     /// The notices said, for a test to read.
     #[cfg(test)]
@@ -87,6 +105,7 @@ impl Finder {
             waiting: None,
             window: window.window_handle(),
             input,
+            kept: None,
             _keys: keys,
             #[cfg(test)]
             said: Vec::new(),
@@ -181,6 +200,19 @@ pub(crate) fn labels(files: &[FoundPath]) -> Vec<String> {
 }
 
 impl AppFrame {
+    fn turn_runs(&self, session: &str, cx: &Context<Self>) -> bool {
+        self.store.read(cx).pane(session).is_some_and(|pane| pane.transcript.read(cx).turn_runs())
+    }
+
+    /// The files of an answer that came too late for a menu, when `press` asks for them again.
+    fn kept(&self, press: &Press, cx: &Context<Self>) -> Option<(Vec<FoundPath>, bool)> {
+        let kept = self.finder.kept.as_ref()?;
+        let same = kept.session == press.session && kept.item == press.item && kept.path == press.file.path;
+        let fresh = press.time.saturating_duration_since(kept.time) < KEPT;
+        let unchanged = kept.place == press.place && kept.running == self.turn_runs(&press.session, cx);
+        (same && fresh && unchanged).then(|| (kept.files.clone(), kept.more))
+    }
+
     fn place(&self, session: &str, cx: &Context<Self>) -> Place {
         let slot = self.grid.active();
         Place {
@@ -195,6 +227,10 @@ impl AppFrame {
     /// Asks the host what `file`, named by `item` of the session, may be; false when there is no one to ask.
     pub(crate) fn find_file(&mut self, session: &str, item: &str, file: &FileTarget, cx: &mut Context<Self>) -> bool {
         let Some(composer) = self.store.read(cx).pane(session).map(|pane| pane.composer.clone()) else { return false };
+        // Before the session's facts are read an answer would reach no one: the path opens as written.
+        if composer.read(cx).menu_context().is_none() {
+            return false;
+        }
         let Some((workspace_id, root_name)) = self.session_place(session, cx) else { return false };
         if file.path.len() > MAX_MENU_QUERY_BYTES {
             self.warn(format!("The file name is too long to look for: …{}", tail(&file.path, SAID)), cx);
@@ -203,12 +239,17 @@ impl AppFrame {
         let ticket = ComposerStore::menu_ticket();
         let press = Press {
             session: session.to_owned(),
+            item: item.to_owned(),
             file: file.clone(),
             moves: self.finder.input.moves.get(),
             at: self.finder.input.pressed.get(),
             time: cx.background_executor().now(),
             place: self.place(session, cx),
         };
+        if let Some((files, more)) = self.kept(&press, cx) {
+            self.offer(&press, files, more, cx);
+            return true;
+        }
         let watch = cx.subscribe(&composer, move |this, _, event: &ComposerEvent, cx| {
             let ComposerEvent::Menu { ticket: of, answer } = event else { return };
             if *of != ticket {
@@ -241,7 +282,19 @@ impl AppFrame {
             [] => self.warn(format!("No file named {name} was found"), cx),
             [only] if !found.confirm && !found.truncated => self.show_found(&press.session, &press.file, only, cx),
             // A menu takes the keyboard: not from a user who has waited and may be about to type.
-            _ if late => self.warn(format!("Press {name} again to choose its file"), cx),
+            _ if late => {
+                self.finder.kept = Some(Kept {
+                    session: press.session.clone(),
+                    item: press.item.clone(),
+                    path: press.file.path.clone(),
+                    place: press.place.clone(),
+                    running: self.turn_runs(&press.session, cx),
+                    time: cx.background_executor().now(),
+                    files: found.files.clone(),
+                    more: found.truncated,
+                });
+                self.warn(format!("Press {name} again to choose its file"), cx);
+            }
             _ => self.offer(press, found.files, found.truncated, cx),
         }
     }

@@ -208,9 +208,91 @@ fn a_late_answer_takes_the_keyboard_for_no_menu(cx: &mut TestAppContext) {
     assert!(tabs.is_empty() && !menu);
     assert_eq!(said, ["Press slow.md again to choose its file"]);
     // One file needs no menu: late or not, it opens for a user who did nothing since.
+    cx.executor().advance_clock(Duration::from_secs(31));
     ask(&frame, cx, "slow.md");
     let ticket = waiting(&frame, cx).unwrap();
     cx.executor().advance_clock(Duration::from_secs(2));
     answer(&asking(&frame, cx), cx, ticket, &["a/slow.md"]);
     assert_eq!(led(&frame, cx).0.len(), 1);
+}
+
+/// Presses `slow.md` and answers it only after the user has waited.
+fn late(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) {
+    ask(frame, cx, "slow.md");
+    let ticket = waiting(frame, cx).unwrap();
+    cx.executor().advance_clock(Duration::from_secs(2));
+    answer(&asking(frame, cx), cx, ticket, &["a/slow.md", "b/slow.md"]);
+}
+
+#[gpui::test]
+fn the_press_that_asks_again_is_offered_the_late_answer_without_a_second_search(cx: &mut TestAppContext) {
+    let (frame, cx) = named(cx);
+    late(&frame, cx);
+    ask(&frame, cx, "slow.md");
+    let (tabs, menu, said) = led(&frame, cx);
+    assert!(menu && tabs.is_empty() && said.len() == 1, "{menu} {tabs:?} {said:?}");
+    assert_eq!(waiting(&frame, cx), None);
+}
+
+/// After a late answer and `between`, the name is looked for again.
+fn looked_for_again(cx: &mut TestAppContext, between: impl FnOnce(&Entity<AppFrame>, &mut VisualTestContext)) {
+    let (frame, cx) = named(cx);
+    late(&frame, cx);
+    between(&frame, cx);
+    cx.run_until_parked();
+    ask(&frame, cx, "slow.md");
+    assert!(waiting(&frame, cx).is_some() && !led(&frame, cx).1);
+}
+
+#[gpui::test]
+fn a_late_answer_is_not_kept_long(cx: &mut TestAppContext) {
+    looked_for_again(cx, |_, cx| cx.executor().advance_clock(Duration::from_secs(31)));
+}
+
+#[gpui::test]
+fn a_late_answer_is_not_kept_over_a_turn_that_starts(cx: &mut TestAppContext) {
+    looked_for_again(cx, |frame, cx| {
+        frame.update(cx, |frame, cx| {
+            let transcript = frame.store.read(cx).pane(HERE).unwrap().transcript.clone();
+            transcript.update(cx, |transcript, cx| {
+                let turn = (!transcript.turn_runs()).then(fugue_store::LiveTurn::default);
+                transcript.set_live_turn(turn, cx);
+            });
+        });
+    });
+}
+
+#[gpui::test]
+fn a_late_answer_is_not_kept_over_a_lock(cx: &mut TestAppContext) {
+    let (frame, cx) = named(cx);
+    late(&frame, cx);
+    frame.update(cx, |frame, cx| frame.store.update(cx, |store, cx| store.gate_demo(cx)));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(frame.read_with(cx, |frame, _| frame.finder.kept.is_none()));
+}
+
+#[gpui::test]
+fn a_press_before_the_sessions_facts_are_read_opens_the_path_as_written(cx: &mut TestAppContext) {
+    let (frame, cx) = named(cx);
+    let composer = asking(&frame, cx);
+    composer.update(cx, |composer, _| composer.unread());
+    ask(&frame, cx, "slow.md");
+    let (tabs, _, _) = led(&frame, cx);
+    assert_eq!((tabs.len(), waiting(&frame, cx)), (1, None));
+}
+
+#[gpui::test]
+fn a_late_answer_is_for_its_own_name_only(cx: &mut TestAppContext) {
+    let (frame, cx) = named(cx);
+    late(&frame, cx);
+    ask(&frame, cx, "two.md");
+    let (tabs, menu, _) = led(&frame, cx);
+    assert!(!menu && tabs == [("other-root".to_owned(), "two.md".to_owned())], "{menu} {tabs:?}");
+}
+
+#[gpui::test]
+fn a_late_answer_is_not_kept_for_a_session_that_moved(cx: &mut TestAppContext) {
+    looked_for_again(cx, |frame, cx| sits(frame, cx, HERE, "ws-other", "desktop-gpui", "ready"));
 }

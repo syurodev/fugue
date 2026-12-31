@@ -3559,9 +3559,9 @@ type FindWorkspaceFilesRequest struct {
 	// Set when `query` is a file name a transcript shows (FUG-710): then nothing is ranked. The answer is the
 	// files the name may mean, from the first of these that has one: the path below `root_name`; below a folder
 	// the message names; a file the session worked on; a file of the roots whose path ends with it on whole
-	// parts; below a repository that stands right below the root. A file outside every root has no root_name
-	// and an absolute path. Only the path as written may lie outside every root. failed_precondition while the
-	// vault is locked.
+	// parts; below a repository that stands right below a root. A search gives only files inside the roots. The
+	// path as written alone may lie outside them, and is answered as written, under `root_name`.
+	// failed_precondition while the vault is locked.
 	Named         *NamedInSession `protobuf:"bytes,4,opt,name=named,proto3" json:"named,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -35,10 +35,21 @@ fn a_host_that_did_not_read_the_name_gives_only_files_that_end_with_it() {
     let files = ["a/docs/plan.md", "plan.md", "old-plan.md", "docs/plan.md.bak"];
     let files = files.map(|path| FoundFile { path: path.into(), ..Default::default() });
     let ranked = FindWorkspaceFilesResponse { files: files.to_vec(), truncated: true, ..Default::default() };
-    let found = named_found("./plan.md", ranked.clone());
+    let found = named_found("repo", "./plan.md", ranked.clone());
     assert_eq!(found.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), ["a/docs/plan.md", "plan.md"]);
     assert!(!found.truncated, "the cap of the index is not a list that was cut");
     let read = FindWorkspaceFilesResponse { named: true, ..ranked };
-    let found = named_found("plan.md", read);
+    let found = named_found("repo", "plan.md", read);
     assert_eq!((found.files.len(), found.truncated), (4, true), "a host that read it is taken at its word");
+}
+
+#[test]
+fn an_older_host_that_has_no_such_file_leaves_the_path_as_written() {
+    let other = FoundFile { path: "docs/plans.md".into(), ..Default::default() };
+    let ranked = FindWorkspaceFilesResponse { files: vec![other], truncated: true, ..Default::default() };
+    let found = named_found("repo", "./plan.md", ranked);
+    assert_eq!(found.files, [FoundPath { root_name: "repo".into(), path: "./plan.md".into() }]);
+    assert!(!found.truncated && !found.confirm && !found.unfinished);
+    let none = FindWorkspaceFilesResponse { named: true, ..Default::default() };
+    assert!(named_found("repo", "plan.md", none).files.is_empty());
 }

@@ -15,6 +15,16 @@ use super::{session_error, Transcripts};
 const PAGE: usize = 500;
 const PAGES: usize = 8;
 
+/// How much of the session a scan for touched files saw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Scan {
+    Whole,
+    /// Older items than the scan goes back to are left.
+    Older,
+    /// Its time ran out.
+    Late,
+}
+
 /// The files an item says it worked on.
 fn worked_on(content: Content) -> Vec<String> {
     match content {
@@ -54,17 +64,28 @@ impl Transcripts {
         Ok(folders_named(&content::item_view(content, kind, self.mask.as_ref()).text, NAMED_FOLDERS))
     }
 
-    /// The paths the session worked on that end with `name`, newest first, and whether `until` cut the scan.
-    pub(crate) async fn named_touched(&self, session: &str, name: &str, until: Instant) -> Result<(Vec<String>, bool), Error> {
+    /// The paths the session worked on that end with `name`, newest first, and how much was scanned.
+    pub(crate) async fn named_touched(&self, session: &str, name: &str, until: Instant) -> Result<(Vec<String>, Scan), Error> {
+        self.named_scan(session, name, until, (PAGES, PAGE)).await
+    }
+
+    /// `named_touched` over at most `pages` reads of `page` items.
+    pub(crate) async fn named_scan(
+        &self,
+        session: &str,
+        name: &str,
+        until: Instant,
+        (pages, page): (usize, usize),
+    ) -> Result<(Vec<String>, Scan), Error> {
         let name = name.trim_start_matches("./");
         let mut touched = Vec::new();
         let mut before = 0;
-        for _ in 0..PAGES {
+        for _ in 0..pages {
             if Instant::now() >= until {
-                return Ok((touched, true));
+                return Ok((touched, Scan::Late));
             }
-            let items = self.store.transcript(session, before, PAGE).await.map_err(session_error)?;
-            let Some(oldest) = items.first() else { break };
+            let items = self.store.transcript(session, before, page).await.map_err(session_error)?;
+            let Some(oldest) = items.first() else { return Ok((touched, Scan::Whole)) };
             before = oldest.sequence;
             let worked: Vec<&StoredItem> = items
                 .iter()
@@ -75,7 +96,7 @@ impl Transcripts {
             let mut rest = worked.as_slice();
             while !rest.is_empty() {
                 if Instant::now() >= until {
-                    return Ok((touched, true));
+                    return Ok((touched, Scan::Late));
                 }
                 let ids = rest.iter().map(|item| item.payload_id.clone()).collect();
                 let opened = self.store.open_payloads(session, ids).await?;
@@ -94,11 +115,12 @@ impl Transcripts {
                     }
                 }
                 if touched.len() >= NAMED_TOUCHED {
-                    return Ok((touched, false));
+                    return Ok((touched, Scan::Older));
                 }
                 rest = later;
             }
         }
-        Ok((touched, false))
+        let left = self.store.transcript(session, before, 1).await.map_err(session_error)?;
+        Ok((touched, if left.is_empty() { Scan::Whole } else { Scan::Older }))
     }
 }

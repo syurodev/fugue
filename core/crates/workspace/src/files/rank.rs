@@ -54,9 +54,29 @@ impl Folders {
         self.folders.is_empty()
     }
 
-    /// 2: right in a named folder; 1: somewhere below one; 0: in none. `shown` starts with the root's name or is
-    /// the path as recorded, `whole` is absolute.
-    pub(super) fn rank(&self, shown: &str, whole: &str) -> u8 {
+    /// The greater, the nearer. First 2: right in a named folder; 1: somewhere below one; 0: in none. Then the
+    /// folders its path and a named folder start alike with, so that a file beside the named folder leads the
+    /// namesakes of other places and is not the one a cut list leaves out. `shown` starts with the root's name or
+    /// is the path as recorded, `whole` is absolute.
+    pub(super) fn rank(&self, shown: &str, whole: &str) -> (u8, usize) {
+        (self.within(shown, whole), self.alike(shown, whole))
+    }
+
+    fn alike(&self, shown: &str, whole: &str) -> usize {
+        let (shown, whole) = (composed(shown), composed(whole));
+        let shared = |path: &str, folder: &str| {
+            let parts = path.rsplit_once('/').map_or("", |(folders, _)| folders).split('/');
+            parts.zip(folder.split('/')).take_while(|(a, b)| a == b).count()
+        };
+        let of = |(absolute, folder): &(bool, String)| match absolute {
+            true => shared(&whole, folder),
+            // A folder is counted from the root as often as from above it.
+            false => shared(&shown, folder).max(shown.split_once('/').map_or(0, |(_, below)| shared(below, folder))),
+        };
+        self.folders.iter().map(of).max().unwrap_or(0)
+    }
+
+    fn within(&self, shown: &str, whole: &str) -> u8 {
         let (shown, whole) = (format!("/{}", composed(shown)), composed(whole));
         let of = |(absolute, folder): &(bool, String)| {
             let (path, folder) = match absolute {
