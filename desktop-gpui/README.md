@@ -95,11 +95,11 @@ when the answer is there, with no line moved (`ui-kit/src/code_file.rs`); the an
 (`code_cut.rs`: fonts and images held as base64), up to 512 KiB of what is left. A block of the chat is still parsed on
 the UI thread; a TypeScript or TSX one only up to 8 KiB.
 
-In a page, `<style>` is coloured as CSS and `<script>` as JavaScript, JSON or TypeScript by its `type` and `lang`, in
-the Code slot and in an `html` block of the chat (`code_html.rs`); the first 64 such elements, closed ones only, under
-the deadline of the page; in a chat block all the TypeScript of a page has the 8 KiB together. The Kit hands no line
-over 10,000 bytes to a highlighter: one that is that long only because
-of its base64 gets its colours as decorations (`code_long.rs`).
+In a page (not in an XML or XSD file or an `xml` block), `<style>` is coloured as CSS and `<script>` as JavaScript,
+JSON or TypeScript by its `type` and `lang`, in the Code slot and in an `html` block of the chat (`code_html.rs`); the
+first 64 such elements, closed ones only, under the deadline of the page; in a chat block all the TypeScript of a page
+has the 8 KiB together. The Kit hands no line over 10,000 bytes to a highlighter: one that is that long only because of
+its base64 gets its colours as decorations (`code_long.rs`).
 
 The text of a message is drawn while it grows, so it is counted first (`depth.rs`), at every length. The counts only say
 "harmless" or "ask": more than 100 containers on a line or more than 4096 `[` are shown as written, too slow to read. A

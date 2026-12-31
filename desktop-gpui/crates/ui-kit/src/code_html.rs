@@ -55,18 +55,24 @@ fn part(element: Node<'_>, text: &str) -> Option<Part> {
         match child.kind() {
             "start_tag" => tag = Some(child),
             "raw_text" => held = Some(child.range()).filter(|range| range.start_byte < range.end_byte),
-            "end_tag" => closed = !child.is_missing(),
+            // `</style` with no `>` closes nothing yet.
+            "end_tag" => closed = !child.has_error(),
             _ => {}
         }
     }
     let (tag, place) = (tag?, held.filter(|_| closed)?);
+    // XML written in a page (SVG): the mark is no part of the language, and the query colours wrongly around it.
+    if text.get(place.start_byte..place.end_byte)?.trim_start().starts_with("<![CDATA[") {
+        return None;
+    }
     let kind = value(tag, "type", text).unwrap_or_default();
     let lang = value(tag, "lang", text).unwrap_or_default();
     let grammar = if element.kind() == "style_element" {
         (matches!(kind.as_str(), "" | "text/css") && matches!(lang.as_str(), "" | "css")).then_some("css")
     } else {
         match (kind.as_str(), lang.as_str()) {
-            ("application/json" | "importmap", _) => Some("json"),
+            ("application/json" | "importmap" | "speculationrules", _) => Some("json"),
+            (other, _) if other.ends_with("+json") => Some("json"),
             ("" | "module" | "text/javascript" | "application/javascript", "" | "js") => Some("javascript"),
             ("" | "module" | "text/javascript" | "application/javascript", "ts" | "typescript") => Some("typescript"),
             _ => None,

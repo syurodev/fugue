@@ -48,6 +48,9 @@ fn each_type_is_read_as_its_language_and_any_other_stays_plain() {
         ("<script type=importmap>", &["json"]),
         ("<script lang=\"ts\">", &["typescript"]),
         ("<script setup lang=\"ts\">", &["typescript"]),
+        ("<script type=\"application/ld+json\">", &["json"]),
+        ("<script type=\"application/geo+json\">", &["json"]),
+        ("<script type=speculationrules>", &["json"]),
         ("<script type=\"text/x-template\">", &[]),
         ("<script type=\"x-shader/x-fragment\">", &[]),
     ] {
@@ -71,7 +74,7 @@ fn the_parts_of_a_page_are_coloured_and_its_tags_still_are() {
 /// Without an end tag an element has no part: the page is left to the Kit, which colours its tags.
 #[test]
 fn an_element_left_open_has_no_part() {
-    for text in ["<style>a { margin: 4px }", "<script>const a = \"</scr", "<p></p><script>", "<style></style>"] {
+    for text in ["<style>a { margin: 4px }", "<script>const a = \"</scr", "<p></p><script>", "<style></style>", "<style>a { }</style"] {
         assert!(of(text).is_empty(), "{text}");
     }
     assert_eq!(of("<script>a()</script><style>b { }"), ["javascript"]);
@@ -124,4 +127,32 @@ fn a_name_has_one_place_however_many_parts_have_it() {
     colour_parts(&mut spans, &parts(&page(&text), &text), &text, 4096, ample());
     let names = spans.parts().1;
     assert!(!names.is_empty() && names.iter().all(|name| names.iter().filter(|other| *other == name).count() == 1));
+}
+
+/// As SVG has it: the mark is not CSS, and reading around it gave wrong colours.
+#[test]
+fn a_part_held_in_a_cdata_mark_stays_plain() {
+    assert!(of("<svg><style><![CDATA[ a { fill: red } ]]></style></svg>").is_empty());
+    assert!(of("<script>\n  <![CDATA[ a() ]]>\n</script>").is_empty());
+    // Written as a comment of the language, the mark is read with it.
+    assert_eq!(of("<style>/*<![CDATA[*/ a {} /*]]>*/</style>"), ["css"]);
+}
+
+/// A file that says it is XML has no parts: a `<style>` there is a tag like any other.
+#[test]
+fn xml_is_not_read_as_a_page() {
+    register_grammars();
+    let code = "<style name=\"A\">margin: 4px</style>";
+    let colour = |grammar: &str, token: &str| {
+        let at = code.find(token).unwrap_or_default();
+        let Ok(parsed) = crate::code_parse::parse(grammar, code, Duration::from_secs(60)) else { panic!("{grammar}: plain") };
+        let styles = parsed.spans.styles(0..code.len(), &*HighlightTheme::default_dark());
+        styles.into_iter().find(|(part, _)| part.contains(&at)).and_then(|(_, style)| style.color)
+    };
+    assert_eq!(colour("xml", "margin"), None);
+    assert!(colour("html", "margin").is_some() && colour("xml", "style name").is_some());
+    for (path, grammar) in [("res/values/styles.xml", "xml"), ("a.xsd", "xml"), ("icon.svg", "html"), ("a.xhtml", "html")] {
+        assert_eq!(crate::grammar_of_file(path), Some(grammar), "{path}");
+    }
+    assert_eq!(crate::grammar_of_tag("xml"), Some("xml"));
 }

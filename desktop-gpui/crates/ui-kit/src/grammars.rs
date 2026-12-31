@@ -48,6 +48,10 @@ pub(crate) fn register_grammars() {
                 config.injection_languages.clear();
             });
         }
+        if let Some(mut xml) = registry.language("html") {
+            xml.name = "xml".into();
+            registry.register("xml", &xml);
+        }
         change(registry, "markdown", |config| {
             config.injections = MARKDOWN_INLINE.into();
             config.injection_languages = vec!["markdown_inline".into()];
