@@ -310,6 +310,8 @@ tasks:
     desc: cargo clippy on every target of the desktop-gpui/ workspace, warnings are errors
     cmds:
       - "{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} sh -c '{{.GPUI_PKG_CONFIG}} cd desktop-gpui && cargo clippy {{.CARGO_JOBS}} --locked --workspace --all-targets --features fugue-store/shots -- -D warnings'"
+      # The client as it ships: with the test targets, the test support of the crates is on everywhere.
+      - "{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} sh -c '{{.GPUI_PKG_CONFIG}} cd desktop-gpui && cargo clippy {{.CARGO_JOBS}} --locked -p fugue-app -- -D warnings'"
 
   gpui:test:
     desc: cargo test on the desktop-gpui/ workspace (no display needed)
