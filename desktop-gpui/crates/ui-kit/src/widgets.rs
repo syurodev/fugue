@@ -46,7 +46,12 @@ pub fn island(cx: &App) -> Div {
 
 /// A small rounded label: a count or an environment badge, tinted by the caller's tone.
 pub fn pill(label: impl Into<SharedString>, bg: Hsla, fg: Hsla, cx: &App) -> Tag {
-    Tag::custom(bg, fg, Tokens::of(cx).pill_border).rounded_full().xsmall().px(px(6.0)).text_size(px(11.0)).child(label.into())
+    pill_of(label.into(), bg, fg, cx)
+}
+
+/// `pill` around something else than a whole word: one that may be cut, or an icon.
+pub fn pill_of(child: impl IntoElement, bg: Hsla, fg: Hsla, cx: &App) -> Tag {
+    Tag::custom(bg, fg, Tokens::of(cx).pill_border).rounded_full().xsmall().px(px(6.0)).text_size(px(11.0)).child(child)
 }
 
 /// A card inside a slot: `rounded-xl border border-border-subtle bg-surface-base p-4`.

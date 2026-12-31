@@ -26,10 +26,14 @@ async fn mysql8_caching_sha2_full_tls() {
     let ca = std::env::var("FUGUE_TEST_MYSQL_CA").unwrap();
     let f = Fixture::new().await;
     let d = mysql_draft("real-mysql8-tls", port, "root", SslMode::VerifyFull, ca);
-    let input = TestInput { draft: d, secrets: Secrets { password: secret(&pw), ..Secrets::default() }, ..TestInput::default() };
+    let input = TestInput { draft: d.clone(), secrets: Secrets { password: secret(&pw), ..Secrets::default() }, ..TestInput::default() };
     let res = f.db.test_connection(input, CancellationToken::new(), |_| {}).await.unwrap();
     assert!(res.ok, "expected ok, got: {:?}", res.failed);
     assert!(res.server_version.starts_with('8'), "unexpected version: {}", res.server_version);
+
+    let saved = f.save(d, &pw).await.unwrap();
+    let dbs = f.db.list_databases(&saved.id, "").await.unwrap();
+    assert!(dbs.iter().any(|n| n == "information_schema"), "expected information_schema in {dbs:?}");
 }
 
 #[tokio::test]
@@ -39,10 +43,14 @@ async fn mysql8_caching_sha2_rsa_loopback() {
     let pw = std::env::var("FUGUE_TEST_MYSQL_PASSWORD").unwrap_or_else(|_| "testpw".to_owned());
     let f = Fixture::new().await;
     let d = mysql_draft("real-mysql8-rsa", port, "root", SslMode::Disable, String::new());
-    let input = TestInput { draft: d, secrets: Secrets { password: secret(&pw), ..Secrets::default() }, ..TestInput::default() };
+    let input = TestInput { draft: d.clone(), secrets: Secrets { password: secret(&pw), ..Secrets::default() }, ..TestInput::default() };
     let res = f.db.test_connection(input, CancellationToken::new(), |_| {}).await.unwrap();
     assert!(res.ok, "expected ok, got: {:?}", res.failed);
     assert!(res.server_version.starts_with('8'), "unexpected version: {}", res.server_version);
+
+    let saved = f.save(d, &pw).await.unwrap();
+    let dbs = f.db.list_databases(&saved.id, "").await.unwrap();
+    assert!(dbs.iter().any(|n| n == "information_schema"), "expected information_schema in {dbs:?}");
 }
 
 #[tokio::test]

@@ -219,3 +219,56 @@ fn a_narrower_slot_keeps_the_readers_place_in_a_runs_rows(cx: &mut TestAppContex
     assert!(scroller.read_with(cx, |s, _| s.is_scrolled_up()), "the pressed line left the view");
     assert!(cx.debug_bounds("running-below").is_some(), "no button to the end");
 }
+
+/// The running row says what the run does: no strip over the rows says it again, so they do not move as tools start
+/// and end. A step that waits for the user is still said, in the header.
+#[gpui::test]
+fn an_open_run_has_no_strip_over_its_rows_and_says_a_waiting_step_in_its_header(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        ui_kit::apply(gpui_component::ThemeMode::Dark, cx);
+    });
+    let page = SubagentRowsPage {
+        rows: vec![TranscriptRowRecord { key: "m1".into(), item_id: "m1".into(), r#type: "assistant".into(), ..Default::default() }],
+        items: vec![TranscriptRowItem {
+            item_id: "m1".into(),
+            sequence: 1,
+            revision: 1,
+            spec: Some(TranscriptRowSpec::default()),
+            message: Some(TranscriptMessageText { text: "A line of the run.".into(), ..Default::default() }),
+        }],
+        ..Default::default()
+    };
+    let mut shown = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let transcript = cx.new(|cx| Transcript::demo_host_rows(SESSION, cx));
+        let store = cx.new(|cx| SubagentsStore::demo(SESSION.into(), cx));
+        store.update(cx, |store, cx| store.seed_detail("demo-sub-1", page, cx));
+        shown = Some(store.clone());
+        let approvals = cx.new(|_| fugue_store::ApprovalsStore::new(None));
+        Root::new(
+            cx.new(|cx| SubagentsSlotView::new(store, transcript, approvals, |_, _| {}, Arc::new(|_, _| {}), |_, _, _| {}, cx)),
+            window,
+            cx,
+        )
+    });
+    cx.simulate_resize(gpui::size(screen_px(700.0), screen_px(400.0)));
+    draw(cx);
+    let store = shown.unwrap();
+    let step = store.read_with(cx, |store, _| store.state().list().runs[0].now.clone().unwrap());
+    assert!(!step.label.is_empty() && !step.warning, "a tool runs");
+    let seen = |now: Option<fugue_store::SubagentNowBar>, cx: &mut VisualTestContext| {
+        let mut list = store.read_with(cx, |store, _| store.state().list().clone());
+        list.runs[0].now = now;
+        store.update(cx, |store, cx| store.seed(SESSION, list, false, Default::default(), cx));
+        draw(cx);
+        assert!(cx.debug_bounds("subagent-now-bar").is_none(), "a strip stands over the rows");
+        let row = cx.debug_bounds("transcript-row:m1").unwrap_or_else(|| panic!("the row is not drawn"));
+        (row.origin.y, cx.debug_bounds("subagent-waiting").is_some())
+    };
+    let (top, waits) = seen(Some(step.clone()), cx);
+    assert!(!waits);
+    assert_eq!(seen(None, cx), (top, false), "the rows moved when the tool ended");
+    let ask = fugue_store::SubagentNowBar { warning: true, label: "Waiting for approval".into(), ..step };
+    assert_eq!(seen(Some(ask), cx), (top, true));
+}

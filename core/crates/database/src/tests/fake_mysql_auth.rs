@@ -162,6 +162,31 @@ pub(super) async fn handle_queries(
                     conn.write_pkt((i + 1) as u8, &p).await?;
                 }
             }
+            MyQuery::List { databases } => {
+                let mut seq = 1u8;
+                conn.write_pkt(seq, &[1]).await?;
+                seq = seq.wrapping_add(1);
+                let col = vec![3, b'd', b'e', b'f', 0, 0, 0, 1, b'v', 0, 0x0c, 45, 0, 128, 0, 0, 0, 0xFD, 0, 0, 0, 0, 0];
+                conn.write_pkt(seq, &col).await?;
+                seq = seq.wrapping_add(1);
+                if !deprecate_eof {
+                    conn.write_pkt(seq, &[0xFE, 0, 0, 2, 0]).await?;
+                    seq = seq.wrapping_add(1);
+                }
+                for db in databases {
+                    let mut row = Vec::with_capacity(3 + db.len());
+                    if db.len() < 0xFB {
+                        row.push(db.len() as u8);
+                    } else {
+                        row.push(0xFC);
+                        row.extend_from_slice(&(db.len() as u16).to_le_bytes());
+                    }
+                    row.extend_from_slice(db);
+                    conn.write_pkt(seq, &row).await?;
+                    seq = seq.wrapping_add(1);
+                }
+                conn.write_pkt(seq, &[0xFE, 0, 0, 2, 0]).await?;
+            }
             MyQuery::LocalInfile => {
                 conn.write_pkt(1, b"\xFB/etc/passwd").await?;
                 obs.lock().unwrap().got_packet_after_local_infile = conn.read_pkt().await.is_ok();

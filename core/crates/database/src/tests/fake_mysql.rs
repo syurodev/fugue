@@ -44,6 +44,7 @@ pub(crate) enum MyAuth {
 pub(crate) enum MyQuery {
     Normal { version: String },
     LongDeprecateEof { version: String },
+    List { databases: Vec<Vec<u8>> },
     LocalInfile,
     Err { errno: u16, msg: String },
     Oversized,
@@ -100,6 +101,7 @@ pub(crate) struct MyObserved {
 pub(crate) struct FakeMySql {
     pub(crate) addr: SocketAddr,
     observed: Arc<Mutex<MyObserved>>,
+    pub(crate) connects: Arc<std::sync::atomic::AtomicUsize>,
     done: Arc<Notify>,
     task: JoinHandle<()>,
 }
@@ -115,10 +117,12 @@ impl FakeMySql {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let observed = Arc::new(Mutex::new(MyObserved::default()));
+        let connects = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let done = Arc::new(Notify::new());
-        let (obs_clone, done_clone) = (Arc::clone(&observed), Arc::clone(&done));
+        let (obs_clone, done_clone, c_cnt) = (Arc::clone(&observed), Arc::clone(&done), Arc::clone(&connects));
         let task = tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
+                c_cnt.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let (c, o, d) = (cfg.clone(), Arc::clone(&obs_clone), Arc::clone(&done_clone));
                 tokio::spawn(async move {
                     let _ = handle_conn(stream, c, o).await;
@@ -126,7 +130,7 @@ impl FakeMySql {
                 });
             }
         });
-        Self { addr, observed, done, task }
+        Self { addr, observed, connects, done, task }
     }
 
     pub(crate) async fn wait_observed(&self) -> MyObserved {

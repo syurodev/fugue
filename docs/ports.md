@@ -1960,9 +1960,10 @@ and hold what Go made of each URL and draft, both as recorded in `core/crates/da
 
 Not there yet:
 
-- The other methods of the service answer `unimplemented` (databases, schema, sessions, queries,
-  export, agent tools). `TestConnection` is served for PostgreSQL and MySQL/MariaDB (direct and
-  through an SSH tunnel).
+- The other methods of the service answer `unimplemented` (schema, sessions, queries, export, agent
+  tools). `TestConnection` and `ListDatabases` are served for PostgreSQL and MySQL/MariaDB (direct
+  and through an SSH tunnel). Extra pools for other databases and the 30 s name cache (DB-22) are
+  not yet implemented.
 - `Database::record` writes a history entry; nothing calls it until queries run here.
 - `Database::config_users` names the connections that use a configuration; the SSH service reads the rows
   itself.
@@ -2053,6 +2054,48 @@ Part 2b (`TestConnection` for MySQL/MariaDB, direct and SSH-tunnelled):
     `TestConnection` until encrypted client key decryption is implemented.
   - `TestConnection` reads a `ProvidePassword` secret without consuming it or extending its expiry, so a
     connect after a test still finds it (Go consumes it).
+
+Part 2c (connection pools and `ListDatabases`, PostgreSQL and MySQL/MariaDB):
+
+- One connection pool per connection (`core/crates/database/src/pool/`), owned by a single actor task,
+  opened on first use, at most 4 live connections per pool, with a `Lease` guard that sessions and
+  queries (part 3) will hold. Shares one connect path (`core/crates/database/src/connect.rs`: tunnel,
+  TCP, TLS, authentication) with `TestConnection`.
+- Every call (`acquire`, `list_databases`) checks that the vault is unlocked and that the caller's
+  workspace sees the connection, not only the call that opens the pool.
+- The vault lock guard only signals (zero I/O): it advances a lock generation, cancels the epoch token,
+  clears passwords held by pools, and posts a non-blocking `Lock` message. A connection opened under an
+  earlier unlock is never handed out, even if lock then unlock happened before the pool actor ran.
+- Every path that changes or removes a connection record (`save`, `delete`, `detach` of a moved
+  endpoint) closes its open or opening pool. `open_pool` reads secrets through `Database::secret` and
+  re-checks the record (`updated_at`, endpoint, `save_mode`, `database`, `password_ref`) under the
+  write lock after connecting, so a save racing an open neither leaks the new secret nor publishes a
+  stale pool.
+- Each pooled connection owns its own `TunnelForward`, opened in the connection's own workspace scope
+  (never the caller's). A forward's address is never dialled twice; `forward` retries up to 3 attempts
+  with exponential backoff only on `ssh.connect_failed` and `unavailable` (matching Go `connect.go`).
+- A connection returns to the pool only when the protocol is ready for the next command; cancelled,
+  timed-out, failed, or row-capped calls drop it.
+- Passwords held by an open pool stay visible to `held_secrets` (covering the gap after
+  `take_provided` removes a `NEVER` password from `Memory`) and are zeroized when the pool closes or
+  the vault locks.
+- Bounds: at most 4 live connections per pool; waiting for a slot and the listing once the pool is
+  open are each bounded by `CONNECT_TIMEOUT` (15 s), while opening the pool has its own per-step
+  bounds, matching Go; at most 10,000 rows read (at the cap, the connection is dropped instead of
+  drained); names at most 256 bytes; 1 MiB message and packet limits stay.
+- An unleased pool closes after 10 minutes on the injected `Clock`; a leased pool never closes for
+  idle (DB-E28). `Database::close` stops the actor, closes every pool, and waits for all pool tasks.
+- Differences from the Go host:
+  - `ListDatabases` drops any name that cleaning (control, format/bidi, or U+FFFD characters), UTF-8
+    decoding, or cutting at 256 bytes would change, because the client cannot connect to an altered
+    name; Go returns the cleaned or cut name.
+  - Because `ListDatabases` is a catalog read, a reused connection that fails for any reason (except
+    the outer timeout — including server errors such as PostgreSQL `57P01` or MySQL `4031`) is
+    dropped and retried once on a fresh connection; a failure on a fresh connection (including the
+    one `open_pool` just dialed) is returned directly with the module code and a fixed sentence (no
+    server text).
+  - A connection with `user_password` auth and no password available fails with
+    `database.password_required`.
 
 Stricter than the Go host, or different:
 

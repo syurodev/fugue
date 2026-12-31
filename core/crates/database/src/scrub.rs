@@ -9,6 +9,11 @@ pub(crate) const MAX_VERSION_BYTES: usize = 256;
 /// Replaces each occurrence of the password in server text.
 pub(crate) const PASSWORD_MARKER: &str = "\u{2039}password\u{203a}";
 
+/// Returns whether `text` contains any control, Unicode format (bidi) or U+FFFD character.
+pub(crate) fn has_hidden(text: &str) -> bool {
+    text.chars().any(|c| c.is_control() || get_general_category(c) == GeneralCategory::Format || c == char::REPLACEMENT_CHARACTER)
+}
+
 /// Drops control characters, Unicode format (bidi) characters and U+FFFD replacement characters.
 fn strip_hidden(text: &str) -> String {
     text.chars()
