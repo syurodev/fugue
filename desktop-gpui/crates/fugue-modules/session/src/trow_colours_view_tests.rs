@@ -69,7 +69,7 @@ fn rows() -> (Vec<TranscriptRowRecord>, Vec<TranscriptRowItem>) {
 }
 
 /// The transcript with the three rows open and their details still on the way.
-fn open<'a>(cx: &'a mut TestAppContext) -> (Entity<Transcript>, &'a mut VisualTestContext) {
+fn open(cx: &mut TestAppContext) -> (Entity<Transcript>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
         cx.set_reduce_motion(true);
