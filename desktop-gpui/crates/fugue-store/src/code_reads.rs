@@ -4,9 +4,9 @@
 //! Purpose: the rules, with no GPUI and no link: each step answers the commands to send.
 //! Owner: the store layer. Callers: the Code module.
 
-#[cfg(any(test, feature = "test-support"))]
 use std::collections::BTreeSet;
 
+#[cfg(any(test, feature = "test-support"))]
 use fugue_hostlink::RpcFailure;
 use fugue_hostlink::{CodeCommand, CodeUpdate, FileAt, FileBody, FileRead, LineMarks, MarksAsk};
 
