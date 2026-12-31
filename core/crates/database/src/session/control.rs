@@ -50,6 +50,13 @@ impl CancelTarget {
     }
 }
 
+/// Controls whether `caller_cancel` triggers a wire `CancelRequest`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum CancelPolicy {
+    WireCancel,
+    IgnoreCallerCancel,
+}
+
 pub(super) struct RunControl<'a> {
     caller_cancel: &'a CancellationToken,
     pub(super) canceled: bool,
@@ -87,7 +94,13 @@ impl<'a> RunControl<'a> {
         while let Ok(cmd) = actor.cmd_rx.try_recv() {
             match cmd {
                 SessionCmd::RunQuery { reply, .. } => {
-                    let _ = reply.send(Err(Error::new(Code::DatabaseSessionBusy, "the session is running a statement")));
+                    let _ = reply.send(Err(busy_err()));
+                }
+                SessionCmd::FetchPage { reply, .. } => {
+                    let _ = reply.send(Err(busy_err()));
+                }
+                SessionCmd::Commit { reply } | SessionCmd::Rollback { reply } => {
+                    let _ = reply.send(Err(busy_err()));
                 }
                 SessionCmd::CancelQuery { reply } => {
                     self.canceled = true;
@@ -114,6 +127,10 @@ impl<'a> RunControl<'a> {
     }
 }
 
+fn busy_err() -> Error {
+    Error::new(Code::DatabaseSessionBusy, "the session is running a statement")
+}
+
 /// Drives one protocol future to completion inside the session actor while reacting to cancel,
 /// close, lease cancellation, busy calls, and the 30s post-cancel stop deadline.
 /// When `abort_before_poll` is `true`, a cancel/close arriving before the future's first poll
@@ -128,6 +145,7 @@ pub(super) async fn drive_io<F, T>(
     ctrl: &mut RunControl<'_>,
     fut: F,
     abort_before_poll: bool,
+    policy: CancelPolicy,
 ) -> DriveOutcome<T>
 where
     F: Future<Output = T>,
@@ -135,6 +153,7 @@ where
     let started = AtomicBool::new(!abort_before_poll);
     let mut cmd_closed = false;
     let mut pinned = std::pin::pin!(fut);
+    let watch_caller = policy == CancelPolicy::WireCancel;
     let cancel_or_abort = |ctrl: &mut RunControl<'_>| -> bool {
         if !started.load(Ordering::Relaxed) {
             ctrl.canceled = true;
@@ -152,7 +171,13 @@ where
             }
             cmd = cmd_rx.recv(), if !cmd_closed => match cmd {
                 Some(SessionCmd::RunQuery { reply, .. }) => {
-                    let _ = reply.send(Err(Error::new(Code::DatabaseSessionBusy, "the session is running a statement")));
+                    let _ = reply.send(Err(busy_err()));
+                }
+                Some(SessionCmd::FetchPage { reply, .. }) => {
+                    let _ = reply.send(Err(busy_err()));
+                }
+                Some(SessionCmd::Commit { reply } | SessionCmd::Rollback { reply }) => {
+                    let _ = reply.send(Err(busy_err()));
                 }
                 Some(SessionCmd::CancelQuery { reply }) => {
                     let _ = reply.send(Ok(true));
@@ -177,7 +202,7 @@ where
                     }
                 }
             },
-            () = ctrl.caller_cancel.cancelled(), if !ctrl.canceled => {
+            () = ctrl.caller_cancel.cancelled(), if watch_caller && !ctrl.canceled => {
                 if cancel_or_abort(ctrl) {
                     return DriveOutcome::CanceledBeforeStart;
                 }

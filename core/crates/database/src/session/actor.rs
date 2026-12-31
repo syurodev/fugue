@@ -1,7 +1,7 @@
-//! Dedicated per-session actor task owning the socket, `TunnelForward`, `Lease`, and idle timer.
+//! Dedicated per-session actor task owning the socket, `TunnelForward`, `Lease`, cursor, and idle timers.
 
-use std::sync::{Arc, Weak};
-use std::time::SystemTime;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::{Duration, SystemTime};
 
 use fugue_platform::clock::Clock;
 use tokio::sync::{mpsc, oneshot};
@@ -10,8 +10,11 @@ use crate::pg::{self, PgSessionState};
 use crate::pool::{DedicatedSpec, Lease};
 use crate::ports::TunnelForward;
 use crate::service::Database;
+use crate::session::cells::CellStore;
+use crate::session::cursor::{close_cursor, OpenCursor};
 use crate::session::run::{run_statements, ActiveRun};
-use crate::session::{session_not_found, SessionCmd, Sessions, SESSION_IDLE_POLL, SESSION_IDLE_TIMEOUT};
+use crate::session::tx::{fetch_page_from_cursor, run_tx_verb};
+use crate::session::{session_not_found, SessionCmd, Sessions, TxAtomic, CURSOR_IDLE_TIMEOUT, SESSION_IDLE_POLL, SESSION_IDLE_TIMEOUT};
 use crate::transport::DbStream;
 
 pub(super) struct SessionActor {
@@ -30,6 +33,9 @@ pub(super) struct SessionActor {
     pub(super) closing: bool,
     pub(super) socket_dead: bool,
     pub(super) close_acks: Vec<oneshot::Sender<()>>,
+    pub(super) cursor: Option<OpenCursor>,
+    pub(super) cells: Arc<Mutex<CellStore>>,
+    pub(super) tx_state: Arc<TxAtomic>,
 }
 
 impl SessionActor {
@@ -44,6 +50,8 @@ impl SessionActor {
         lease: Lease,
         spec: DedicatedSpec,
         cmd_rx: mpsc::UnboundedReceiver<SessionCmd>,
+        cells: Arc<Mutex<CellStore>>,
+        tx_state: Arc<TxAtomic>,
     ) -> Self {
         let clock = Arc::clone(&db.parts.clock);
         let sessions = Arc::clone(&db.sessions);
@@ -64,17 +72,29 @@ impl SessionActor {
             closing: false,
             socket_dead: false,
             close_acks: Vec::new(),
+            cursor: None,
+            cells,
+            tx_state,
         }
     }
 
     pub(super) async fn run(mut self) {
         while !self.closing {
             let now = self.clock.now();
-            let deadline = self.last_active + SESSION_IDLE_TIMEOUT;
-            if now >= deadline {
+            let sess_deadline = self.last_active + SESSION_IDLE_TIMEOUT;
+            if now >= sess_deadline {
                 break;
             }
-            let wait = deadline.duration_since(now).unwrap_or_default().min(SESSION_IDLE_POLL);
+            let mut wait = sess_deadline.duration_since(now).unwrap_or_default().min(SESSION_IDLE_POLL);
+            if let Some(cur) = &self.cursor {
+                let cur_deadline = cur.last_used + CURSOR_IDLE_TIMEOUT;
+                if now >= cur_deadline {
+                    let pw = self.lease.handle().password().unwrap_or_default();
+                    close_cursor(&mut self, &pw).await;
+                    continue;
+                }
+                wait = wait.min(cur_deadline.duration_since(now).unwrap_or(Duration::ZERO));
+            }
             tokio::select! {
                 cmd = self.cmd_rx.recv() => {
                     match cmd {
@@ -84,9 +104,48 @@ impl SessionActor {
                                 self.closing = true;
                                 break;
                             };
-                            let active = ActiveRun { conn: *conn, page_rows, acknowledged_warning, sql, caller_cancel, reply };
-                            run_statements(&mut self, &db, active).await;
+                            self.tx_state.set_running(true);
+                            // Rule 4 & 7: close cursor (observing ParameterStatus) and clear cells
+                            // BEFORE trust and warning checks.
+                            let pw = self.lease.handle().password().unwrap_or_default();
+                            close_cursor(&mut self, &pw).await;
+                            self.cells.lock().unwrap_or_else(PoisonError::into_inner).clear();
+                            if !self.socket_dead {
+                                let active = ActiveRun { conn: *conn, page_rows, acknowledged_warning, sql, caller_cancel, reply };
+                                run_statements(&mut self, &db, active).await;
+                            } else {
+                                let _ = reply.send(Err(fugue_platform::errcode::Error::new(
+                                    fugue_platform::errcode::Code::DatabaseUnreachable,
+                                    "the database connection was lost",
+                                )));
+                            }
+                            self.tx_state.update_status(self.state.tx_status);
+                            self.tx_state.set_running(false);
                             self.last_active = self.clock.now();
+                        }
+                        Some(SessionCmd::FetchPage { query_id, page_rows, caller_cancel, reply }) => {
+                            self.tx_state.set_running(true);
+                            let out = fetch_page_from_cursor(&mut self, &query_id, page_rows, caller_cancel).await;
+                            self.tx_state.update_status(self.state.tx_status);
+                            self.tx_state.set_running(false);
+                            self.last_active = self.clock.now();
+                            let _ = reply.send(out);
+                        }
+                        Some(SessionCmd::Commit { reply }) => {
+                            self.tx_state.set_running(true);
+                            let out = run_tx_verb(&mut self, "COMMIT").await;
+                            self.tx_state.update_status(self.state.tx_status);
+                            self.tx_state.set_running(false);
+                            self.last_active = self.clock.now();
+                            let _ = reply.send(out);
+                        }
+                        Some(SessionCmd::Rollback { reply }) => {
+                            self.tx_state.set_running(true);
+                            let out = run_tx_verb(&mut self, "ROLLBACK").await;
+                            self.tx_state.update_status(self.state.tx_status);
+                            self.tx_state.set_running(false);
+                            self.last_active = self.clock.now();
+                            let _ = reply.send(out);
                         }
                         Some(SessionCmd::CancelQuery { reply }) => {
                             let _ = reply.send(Ok(false));
@@ -109,14 +168,22 @@ impl SessionActor {
             }
         }
 
+        // Rule 10: drop any cursor/held rows without Sync so an open transaction rolls back.
+        drop(self.cursor.take());
+        self.cells.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.sessions.finish_session(&self.session_id, &self.conn_id);
         if !self.socket_dead {
             pg::terminate_conn(&mut self.stream).await;
         }
-        // Drain any pending commands queued just as the actor closed.
         while let Ok(cmd) = self.cmd_rx.try_recv() {
             match cmd {
                 SessionCmd::RunQuery { reply, .. } => {
+                    let _ = reply.send(Err(session_not_found()));
+                }
+                SessionCmd::FetchPage { reply, .. } => {
+                    let _ = reply.send(Err(session_not_found()));
+                }
+                SessionCmd::Commit { reply } | SessionCmd::Rollback { reply } => {
                     let _ = reply.send(Err(session_not_found()));
                 }
                 SessionCmd::CancelQuery { reply } => {

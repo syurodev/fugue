@@ -1,7 +1,7 @@
 //! Public `Database` methods for query sessions: `open_session`, `close_session`, `run_query`,
-//! and `cancel_query`.
+//! `fetch_page`, `fetch_cell`, `cancel_query`, `transaction_state`, `commit`, and `rollback`.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_sqlclassify::{split, Dialect};
@@ -12,8 +12,10 @@ use crate::connect::RawConn;
 use crate::model::{Connection, Engine};
 use crate::service::{locked, Database};
 use crate::session::actor::SessionActor;
+use crate::session::cells::{CellKey, CellStore};
 use crate::session::{
-    session_not_found, session_unimplemented, RunInput, RunOutput, SessionCmd, SessionHandle, SessionInfo, MAX_SQL_BYTES, MAX_STATEMENTS,
+    cursor_expired, session_not_found, session_unimplemented, CellData, QueryResult, RunInput, RunOutput, SessionCmd, SessionHandle,
+    SessionInfo, TxAtomic, TxState, MAX_SQL_BYTES, MAX_STATEMENTS,
 };
 
 impl Database {
@@ -56,7 +58,15 @@ impl Database {
 
         let session_id = self.new_id("create a session id")?;
         let (tx, rx) = mpsc::unbounded_channel();
-        let handle = SessionHandle { conn_id: conn_id.to_owned(), workspace_id: workspace_id.to_owned(), tx };
+        let cells = Arc::new(Mutex::new(CellStore::new()));
+        let tx_state = TxAtomic::new(state.tx_status);
+        let handle = SessionHandle {
+            conn_id: conn_id.to_owned(),
+            workspace_id: workspace_id.to_owned(),
+            tx,
+            cells: Arc::clone(&cells),
+            tx_state: Arc::clone(&tx_state),
+        };
         // Hold a tracker token across commit_open and spawn so Database::close cannot return before
         // the actor task exists.
         let spawn_token = self.sessions.tasks.token();
@@ -64,7 +74,8 @@ impl Database {
             return Err(locked_or_closed(&self.parts.vault, &epoch));
         }
 
-        let actor = SessionActor::new(self, session_id.clone(), conn_id.to_owned(), stream, state, forward, lease, spec, rx);
+        let actor =
+            SessionActor::new(self, session_id.clone(), conn_id.to_owned(), stream, state, forward, lease, spec, rx, cells, tx_state);
         self.sessions.tasks.spawn(actor.run());
         drop(spawn_token);
         Ok(SessionInfo { session_id, connection_id: conn_id.to_owned() })
@@ -113,6 +124,65 @@ impl Database {
             caller_cancel,
             reply: reply_tx,
         };
+        if handle.tx.send(cmd).is_err() {
+            return Err(session_not_found());
+        }
+        reply_rx.await.map_err(|_| session_not_found())?
+    }
+
+    /// Reads the next page from the session's active cursor (Rules 3–6).
+    pub async fn fetch_page(&self, session_id: &str, workspace_id: &str, query_id: &str, page_rows: usize) -> Result<QueryResult, Error> {
+        let _epoch = self.require_unlocked()?;
+        let (handle, _) = self.resolve_session(session_id, workspace_id).await?;
+        let caller_cancel = CancellationToken::new();
+        let _drop_guard = caller_cancel.clone().drop_guard();
+        let (reply_tx, reply_rx) = oneshot::channel();
+        let cmd = SessionCmd::FetchPage { query_id: query_id.to_owned(), page_rows, caller_cancel, reply: reply_tx };
+        if handle.tx.send(cmd).is_err() {
+            return Err(session_not_found());
+        }
+        reply_rx.await.map_err(|_| session_not_found())?
+    }
+
+    /// Reads a retained truncated cell from the latest run. Answers while a statement runs (Rule 7).
+    pub async fn fetch_cell(
+        &self,
+        session_id: &str,
+        workspace_id: &str,
+        query_id: &str,
+        result_index: u32,
+        row: u64,
+        column: u32,
+    ) -> Result<CellData, Error> {
+        let _epoch = self.require_unlocked()?;
+        let (handle, _) = self.resolve_session(session_id, workspace_id).await?;
+        let key = CellKey { query_id: query_id.to_owned(), result_index, row, column };
+        let out = handle.cells.lock().unwrap_or_else(PoisonError::into_inner).get(&key).ok_or_else(cursor_expired);
+        out
+    }
+
+    /// Returns the session's transaction state immediately, even while a statement runs (Rule 8).
+    pub async fn transaction_state(&self, session_id: &str, workspace_id: &str) -> Result<TxState, Error> {
+        let _epoch = self.require_unlocked()?;
+        let (handle, _) = self.resolve_session(session_id, workspace_id).await?;
+        Ok(handle.tx_state.snapshot())
+    }
+
+    /// Closes any open cursor and commits the session's transaction (Rule 9).
+    pub async fn commit(&self, session_id: &str, workspace_id: &str) -> Result<TxState, Error> {
+        self.end_tx(session_id, workspace_id, true).await
+    }
+
+    /// Closes any open cursor and rolls back the session's transaction (Rule 9).
+    pub async fn rollback(&self, session_id: &str, workspace_id: &str) -> Result<TxState, Error> {
+        self.end_tx(session_id, workspace_id, false).await
+    }
+
+    async fn end_tx(&self, session_id: &str, workspace_id: &str, commit: bool) -> Result<TxState, Error> {
+        let _epoch = self.require_unlocked()?;
+        let (handle, _) = self.resolve_session(session_id, workspace_id).await?;
+        let (reply_tx, reply_rx) = oneshot::channel();
+        let cmd = if commit { SessionCmd::Commit { reply: reply_tx } } else { SessionCmd::Rollback { reply: reply_tx } };
         if handle.tx.send(cmd).is_err() {
             return Err(session_not_found());
         }

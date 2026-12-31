@@ -4,18 +4,20 @@
 //! exactly one Sync once replies show whether COPY began — never the simple Query message.
 
 use std::fmt;
+use std::sync::Arc;
 
 use fugue_platform::errcode::Code;
 use postgres_protocol::message::backend::Message;
 use postgres_protocol::message::frontend;
 use tokio_util::bytes::BytesMut;
 
-use crate::pg::stream::{read_query_frame, QueryFrame};
+use crate::pg::stream::{read_query_frame, QueryFrame, StreamedRow};
 use crate::pg::types::type_name;
-use crate::pg::value::{DbValue, ResultColumn};
+use crate::pg::value::ResultColumn;
 use crate::pg::wire::{parse_command_tag_rows_affected, parse_error_fields, parse_notice, parse_row_description};
 use crate::pg::PgSessionState;
 use crate::scrub::scrub;
+use crate::session::cells::CellBudget;
 use crate::testconn::TestStep;
 use crate::transport::{DbStream, WireErr};
 
@@ -60,32 +62,34 @@ impl StatementError {
     }
 }
 
-/// Result of reading one row from [`PgRowReader::next_row`].
+/// Result of reading one row from [`PgRowReader::next_row`] or [`PgRowReader::next_batch_row`].
 pub(crate) enum NextRow {
-    Row(Vec<DbValue>),
+    Row(StreamedRow),
     Oversized,
+    Suspended,
     End,
 }
 
-/// Resumable reader for one extended-protocol PostgreSQL statement.
-/// Part 3b can stop between `next_row` calls and resume later as a cursor.
+/// Resumable reader for one extended-protocol PostgreSQL statement or portal cursor.
 pub(crate) struct PgRowReader {
     pub(crate) columns: Vec<ResultColumn>,
-    col_oids: Vec<u32>,
+    pub(super) col_oids: Vec<u32>,
     pub(crate) notices: Vec<String>,
     pub(crate) rows_affected: i64,
     pub(crate) has_rows_affected: bool,
     pub(crate) error: Option<StatementError>,
     /// True once `ReadyForQuery` has been read (or a transport failure ended the stream).
     pub(crate) done: bool,
-    sync_sent: bool,
-    copy_refused: bool,
-    copy_out_active: bool,
-    buf: BytesMut,
+    /// True once `CommandComplete` or `ErrorResponse` ended portal row emission.
+    pub(crate) portal_exhausted: bool,
+    pub(super) sync_sent: bool,
+    pub(super) copy_refused: bool,
+    pub(super) copy_out_active: bool,
+    pub(super) buf: BytesMut,
 }
 
 impl PgRowReader {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             columns: Vec::new(),
             col_oids: Vec::new(),
@@ -94,6 +98,7 @@ impl PgRowReader {
             has_rows_affected: false,
             error: None,
             done: false,
+            portal_exhausted: false,
             sync_sent: false,
             copy_refused: false,
             copy_out_active: false,
@@ -101,13 +106,13 @@ impl PgRowReader {
         }
     }
 
-    fn push_notice(&mut self, raw: &[u8], password: &[u8]) {
+    pub(super) fn push_notice(&mut self, raw: &[u8], password: &[u8]) {
         if self.notices.len() < MAX_NOTICES {
             self.notices.push(parse_notice(raw, password));
         }
     }
 
-    fn record_error(&mut self, raw: &[u8], password: &[u8]) {
+    pub(super) fn record_error(&mut self, raw: &[u8], password: &[u8]) {
         let fields = parse_error_fields(raw);
         let code = if self.copy_refused {
             Code::DatabaseQueryFailed
@@ -126,14 +131,14 @@ impl PgRowReader {
         }
     }
 
-    fn record_command_complete(&mut self, tag: &str) {
+    pub(super) fn record_command_complete(&mut self, tag: &str) {
         if let Some(count) = parse_command_tag_rows_affected(tag) {
             self.rows_affected = count;
             self.has_rows_affected = self.columns.is_empty();
         }
     }
 
-    async fn send_sync_once(&mut self, stream: &mut DbStream) -> Result<(), WireErr> {
+    pub(super) async fn send_sync_once(&mut self, stream: &mut DbStream) -> Result<(), WireErr> {
         if self.sync_sent {
             return Ok(());
         }
@@ -166,7 +171,7 @@ impl PgRowReader {
 
         let mut reader = Self::new();
         while !reader.done {
-            let frame = match read_query_frame(stream, &reader.col_oids, &mut reader.buf, None).await {
+            let frame = match read_query_frame(stream, &reader.col_oids, &mut reader.buf, None, None).await {
                 Ok(frame) => frame,
                 Err(err) => return Err((reader.error.take(), err)),
             };
@@ -194,7 +199,7 @@ impl PgRowReader {
         Ok(reader)
     }
 
-    async fn refuse_copy_in(&mut self, stream: &mut DbStream, msg: &str) -> Result<(), WireErr> {
+    pub(super) async fn refuse_copy_in(&mut self, stream: &mut DbStream, msg: &str) -> Result<(), WireErr> {
         self.copy_refused = true;
         if self.error.is_none() {
             self.error = Some(StatementError::query_failed(msg));
@@ -208,7 +213,7 @@ impl PgRowReader {
         stream.write_all_flush(&out).await.map_err(|_| WireErr::new(TestStep::Query, Code::DatabaseUnreachable))
     }
 
-    async fn handle_start_msg(
+    pub(super) async fn handle_start_msg(
         &mut self,
         stream: &mut DbStream,
         state: &mut PgSessionState,
@@ -273,19 +278,19 @@ impl PgRowReader {
 
     /// Reads the next row, returning [`NextRow::End`] once `ReadyForQuery` ends the stream,
     /// or [`NextRow::Oversized`] when the row exceeded `max_row_bytes` (or was drained with `None`).
-    /// Wait-free between rows for future cursor paging.
     pub(crate) async fn next_row(
         &mut self,
         stream: &mut DbStream,
         state: &mut PgSessionState,
         password: &[u8],
         max_row_bytes: Option<usize>,
+        cell_budget: Option<&Arc<CellBudget>>,
     ) -> Result<NextRow, WireErr> {
         if self.done {
             return Ok(NextRow::End);
         }
         loop {
-            match read_query_frame(stream, &self.col_oids, &mut self.buf, max_row_bytes).await? {
+            match read_query_frame(stream, &self.col_oids, &mut self.buf, max_row_bytes, cell_budget).await? {
                 QueryFrame::DataRow(Some(row)) => return Ok(NextRow::Row(row)),
                 QueryFrame::DataRow(None) => return Ok(NextRow::Oversized),
                 QueryFrame::CopyData => {
@@ -329,7 +334,7 @@ impl PgRowReader {
         password: &[u8],
     ) -> Result<(), WireErr> {
         while !self.done {
-            let _ = self.next_row(stream, state, password, None).await?;
+            let _ = self.next_row(stream, state, password, None, None).await?;
         }
         Ok(())
     }

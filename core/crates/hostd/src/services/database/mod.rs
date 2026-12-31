@@ -195,7 +195,12 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter
         .add("OpenSession", std::convert::identity::<pb::OpenSessionRequest>, q::open_session)?
         .add("CloseSession", std::convert::identity::<pb::CloseSessionRequest>, q::close_session)?
         .add("RunQuery", std::convert::identity::<pb::RunQueryRequest>, q::run_query)?
-        .add("CancelQuery", std::convert::identity::<pb::CancelQueryRequest>, q::cancel_query)?;
+        .add("FetchPage", std::convert::identity::<pb::FetchPageRequest>, q::fetch_page)?
+        .add("FetchCell", std::convert::identity::<pb::FetchCellRequest>, q::fetch_cell)?
+        .add("CancelQuery", std::convert::identity::<pb::CancelQueryRequest>, q::cancel_query)?
+        .add("TransactionState", std::convert::identity::<pb::TransactionStateRequest>, q::transaction_state)?
+        .add("Commit", std::convert::identity::<pb::CommitRequest>, q::commit)?
+        .add("Rollback", std::convert::identity::<pb::RollbackRequest>, q::rollback)?;
     let (state, db) = (Arc::clone(&core.state), Arc::clone(&core.database));
     let router =
         routes.router.route_server_stream(SERVICE, "TestConnection", REQUEST_MAX_BYTES, move |ctx, req: pb::TestConnectionRequest| {

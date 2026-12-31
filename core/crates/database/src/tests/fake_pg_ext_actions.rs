@@ -1,4 +1,4 @@
-//! Action execution helpers for `fake_pg_ext`.
+//! Action execution and portal batch helpers for `fake_pg_ext`.
 
 use std::sync::{Arc, Mutex};
 
@@ -45,7 +45,7 @@ pub(super) async fn send_error<S: AsyncWrite + Unpin>(s: &mut S, sqlstate: &str,
     write_frame(s, b'E', &body).await
 }
 
-async fn send_notice<S: AsyncWrite + Unpin>(s: &mut S, sev: &str, msg: &str) -> std::io::Result<()> {
+pub(super) async fn send_notice<S: AsyncWrite + Unpin>(s: &mut S, sev: &str, msg: &str) -> std::io::Result<()> {
     let mut body = Vec::new();
     body.push(b'S');
     body.extend_from_slice(sev.as_bytes());
@@ -68,7 +68,7 @@ pub(super) async fn read_msg<S: AsyncRead + Unpin>(s: &mut S) -> std::io::Result
     Ok((hdr[0], body))
 }
 
-async fn send_row_desc<S: AsyncWrite + Unpin>(s: &mut S, cols: &[ExtCol]) -> std::io::Result<()> {
+pub(super) async fn send_row_desc<S: AsyncWrite + Unpin>(s: &mut S, cols: &[ExtCol]) -> std::io::Result<()> {
     let mut body = Vec::new();
     body.extend_from_slice(&i16::try_from(cols.len()).unwrap().to_be_bytes());
     for col in cols {
@@ -84,35 +84,43 @@ async fn send_row_desc<S: AsyncWrite + Unpin>(s: &mut S, cols: &[ExtCol]) -> std
     write_frame(s, b'T', &body).await
 }
 
+pub(super) async fn send_data_row<S: AsyncWrite + Unpin>(s: &mut S, row: &[Option<Vec<u8>>]) -> std::io::Result<()> {
+    let mut body = Vec::new();
+    body.extend_from_slice(&i16::try_from(row.len()).unwrap().to_be_bytes());
+    for cell in row {
+        match cell {
+            None => body.extend_from_slice(&(-1i32).to_be_bytes()),
+            Some(bytes) => {
+                body.extend_from_slice(&i32::try_from(bytes.len()).unwrap().to_be_bytes());
+                body.extend_from_slice(bytes);
+            }
+        }
+    }
+    write_frame(s, b'D', &body).await
+}
+
 pub(super) async fn run_action<S: AsyncRead + AsyncWrite + Unpin>(
     s: &mut S,
     action: ExtAction,
     obs: &Arc<Mutex<ExtObserved>>,
     cn: &Arc<Notify>,
     tx_status: &mut u8,
+    skip_nodata: bool,
 ) -> std::io::Result<()> {
+    let maybe_nodata = |skip: bool| if skip { None } else { Some(()) };
     match action {
         ExtAction::Rows { cols, rows, notices, tag } => {
             for (sev, msg) in notices {
                 send_notice(s, &sev, &msg).await?;
             }
             if cols.is_empty() {
-                write_frame(s, b'n', &[]).await?;
+                if maybe_nodata(skip_nodata).is_some() {
+                    write_frame(s, b'n', &[]).await?;
+                }
             } else {
                 send_row_desc(s, &cols).await?;
                 for row in rows {
-                    let mut body = Vec::new();
-                    body.extend_from_slice(&i16::try_from(row.len()).unwrap().to_be_bytes());
-                    for cell in row {
-                        match cell {
-                            None => body.extend_from_slice(&(-1i32).to_be_bytes()),
-                            Some(bytes) => {
-                                body.extend_from_slice(&i32::try_from(bytes.len()).unwrap().to_be_bytes());
-                                body.extend_from_slice(&bytes);
-                            }
-                        }
-                    }
-                    write_frame(s, b'D', &body).await?;
+                    send_data_row(s, &row).await?;
                 }
             }
             let mut cbody = tag.into_bytes();
@@ -139,25 +147,17 @@ pub(super) async fn run_action<S: AsyncRead + AsyncWrite + Unpin>(
             s.flush().await?;
             write_frame(s, b'C', b"SELECT 1\0").await?;
         }
-        ExtAction::ManyRows { oid, count, cell_len, fill } => {
-            send_row_desc(s, &[ExtCol { name: "v".to_owned(), oid }]).await?;
-            let data = vec![fill; cell_len];
-            let mut row = Vec::with_capacity(6 + cell_len);
-            row.extend_from_slice(&1i16.to_be_bytes());
-            row.extend_from_slice(&i32::try_from(cell_len).unwrap().to_be_bytes());
-            row.extend_from_slice(&data);
-            for _ in 0..count {
-                write_frame(s, b'D', &row).await?;
-            }
-            write_frame(s, b'C', format!("SELECT {count}\0").as_bytes()).await?;
-        }
         ExtAction::SetParam { name, value } => {
-            write_frame(s, b'n', &[]).await?;
+            if maybe_nodata(skip_nodata).is_some() {
+                write_frame(s, b'n', &[]).await?;
+            }
             send_param(s, &name, &value).await?;
             write_frame(s, b'C', b"SET\0").await?;
         }
         ExtAction::CopyIn => {
-            write_frame(s, b'n', &[]).await?;
+            if maybe_nodata(skip_nodata).is_some() {
+                write_frame(s, b'n', &[]).await?;
+            }
             write_frame(s, b'G', &[0u8, 0, 0]).await?;
             if read_msg(s).await?.0 == b'f' {
                 obs.lock().unwrap().saw_copy_fail = true;
@@ -166,15 +166,17 @@ pub(super) async fn run_action<S: AsyncRead + AsyncWrite + Unpin>(
             *tx_status = b'I';
         }
         ExtAction::CopyInEarlyError => {
-            write_frame(s, b'n', &[]).await?;
+            if maybe_nodata(skip_nodata).is_some() {
+                write_frame(s, b'n', &[]).await?;
+            }
             write_frame(s, b'G', &[0u8, 0, 0]).await?;
-            // Model server erroring immediately without reading CopyFail: outer loop ignores b'f'
-            // and answers the single b'S' with ReadyForQuery.
             send_error(s, "42809", "cannot copy to view", 0).await?;
             *tx_status = b'I';
         }
         ExtAction::CopyOut { data_bytes } => {
-            write_frame(s, b'n', &[]).await?;
+            if maybe_nodata(skip_nodata).is_some() {
+                write_frame(s, b'n', &[]).await?;
+            }
             write_frame(s, b'H', &[0u8, 0, 0]).await?;
             let body_len = u32::try_from(4 + data_bytes).unwrap();
             let mut hdr = [0u8; 5];
@@ -193,7 +195,9 @@ pub(super) async fn run_action<S: AsyncRead + AsyncWrite + Unpin>(
             write_frame(s, b'C', b"COPY 1\0").await?;
         }
         ExtAction::CopyBoth => {
-            write_frame(s, b'n', &[]).await?;
+            if maybe_nodata(skip_nodata).is_some() {
+                write_frame(s, b'n', &[]).await?;
+            }
             write_frame(s, b'W', &[0u8, 0, 0]).await?;
             if read_msg(s).await?.0 == b'f' {
                 obs.lock().unwrap().saw_copy_fail = true;
@@ -201,13 +205,16 @@ pub(super) async fn run_action<S: AsyncRead + AsyncWrite + Unpin>(
             send_error(s, "57014", "COPY both failed", 0).await?;
         }
         ExtAction::Error { sqlstate, message, position } => {
-            write_frame(s, b'n', &[]).await?;
+            if maybe_nodata(skip_nodata).is_some() {
+                write_frame(s, b'n', &[]).await?;
+            }
             send_error(s, &sqlstate, &message, position).await?;
         }
         ExtAction::FatalErrorDrop { sqlstate, message } => {
-            write_frame(s, b'n', &[]).await?;
+            if maybe_nodata(skip_nodata).is_some() {
+                write_frame(s, b'n', &[]).await?;
+            }
             send_error(s, &sqlstate, &message, 0).await?;
-            // Clean FIN shutdown so loopback delivers ErrorResponse before EOF (as PG FATAL does).
             let _ = s.shutdown().await;
             return Err(std::io::Error::new(std::io::ErrorKind::ConnectionReset, "fatal drop"));
         }
@@ -218,11 +225,7 @@ pub(super) async fn run_action<S: AsyncRead + AsyncWrite + Unpin>(
         ExtAction::WaitCancelThenOk => {
             cn.notified().await;
             send_row_desc(s, &[ExtCol { name: "r".to_owned(), oid: 25 }]).await?;
-            let mut row = Vec::with_capacity(8);
-            row.extend_from_slice(&1i16.to_be_bytes());
-            row.extend_from_slice(&2i32.to_be_bytes());
-            row.extend_from_slice(b"ok");
-            write_frame(s, b'D', &row).await?;
+            send_data_row(s, &[Some(b"ok".to_vec())]).await?;
             write_frame(s, b'C', b"SELECT 1\0").await?;
         }
         ExtAction::HangForever => std::future::pending::<()>().await,
@@ -234,6 +237,7 @@ pub(super) async fn run_action<S: AsyncRead + AsyncWrite + Unpin>(
             s.write_all(&hdr).await?;
             s.flush().await?;
         }
+        ExtAction::Portal { .. } | ExtAction::ManyRows { .. } => unreachable!(),
     }
     Ok(())
 }

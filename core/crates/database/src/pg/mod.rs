@@ -2,6 +2,7 @@
 //! Covers SSLRequest, TLS upgrade, StartupMessage, SCRAM-SHA-256[-PLUS] / MD5 authentication,
 //! simple queries (`SELECT 1`, `SHOW server_version`), ErrorResponse and Terminate.
 
+pub(crate) mod portal;
 pub(crate) mod query;
 pub(crate) mod stream;
 pub(crate) mod types;

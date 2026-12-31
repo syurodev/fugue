@@ -2149,6 +2149,53 @@ Part 3a (PostgreSQL query sessions: `OpenSession`, `CloseSession`, `RunQuery`, `
   - Limitation over SSH: on vault lock, SSH may close the underlying tunnel before the session's
     `CancelRequest` can open a new `TunnelForward` over it.
 
+Part 3b (PostgreSQL result paging, full cells, and transactions: `FetchPage`, `FetchCell`,
+`TransactionState`, `Commit`, `Rollback`):
+
+- A portal cursor is kept only for the **last** statement of a run when it returns rows, is
+  classified `Read`, and is not mutating (after `distrust()`), and more rows exist (`has_more =
+  true`, `cut = false`). It runs `Parse`, `Bind`, `Describe('P', "")`, `Flush`, then fetches batches
+  with `Execute(n) + Flush` (no `Sync`), draining each batch completely to `PortalSuspended` or
+  `CommandComplete` so no unread rows remain on the socket (avoiding the SSH forward's 20 s reader
+  stall timeout). Closing a cursor sends `Close('P', "") + Sync` and reads to `ReadyForQuery` (no
+  `CancelRequest`, no drain), committing implicit autocommit transactions while preserving `BEGIN`
+  (`'T'`).
+- Held-row bound: each `Execute(n)` batch requests at most `safe_batch_rows(ncols) = clamp(16 MiB /
+  (ncols * 65560 + 16), 1, 64)` rows (at most 64 rows, or 1 row when a single row's worst-case
+  width exceeds half a page), holding unread extra rows in memory so a cursor never drops a row.
+  The first row of a page is kept even above 16 MiB up to the 24 MiB response budget; a row larger
+  than the response budget ends the result with `cut = true, has_more = false`.
+- Differences from the Go host:
+  - Mutating statements (including `DELETE ... RETURNING`), `Unknown` statements, and non-last
+    statements do **not** keep a cursor: they run to `ReadyForQuery` immediately so changes are
+    committed before the reply arrives. (Go keeps a cursor on `DELETE ... RETURNING`, which leaves
+    the change uncommitted until `Sync`.)
+  - An admitted `RunQuery` closes any open cursor **before** its trust and `warning_required` check
+    so a `ParameterStatus` change from the cursor's statement (e.g., `set_config`) is observed at
+    `ReadyForQuery`; therefore a run refused with `database.warning_required` has already closed
+    the previous cursor. Runs refused as busy, too large, or empty keep the cursor.
+  - A `FetchPage` whose caller drops inside a user transaction (`tx_status != 'I'`) sends **no**
+    `CancelRequest`: it stops at the next batch boundary, holds what was read for the next
+    `FetchPage`, and keeps the cursor open. In autocommit it cancels like `RunQuery`.
+- Idle cursors close after 5 minutes on the injected clock (never while fetching, and closing an
+  idle cursor does not extend the 30-minute session idle deadline). `FetchPage` extends session
+  idle and writes no history entry. Suspended cursors are not "running": `CancelQuery` returns
+  `false`. Unknown, closed, or replaced `query_id` returns `database.cursor_expired`.
+- `FetchCell` keeps every truncated cell of the latest run with incremental byte reservation
+  (never allocating from declared server lengths): 16 MiB per cell, 64 MiB per session (FIFO
+  eviction), 256 MiB across all sessions. Undelivered/dropped/cut rows automatically return their
+  reserved budget via `Drop`. Cleared on an admitted `RunQuery` and when the session ends (including
+  vault lock). Answers while a statement runs. `data` holds raw bytes (`bytea` decoded), `length`
+  the full length, and `truncated` when `data` is shorter.
+- `TransactionState` reads an atomic snapshot of the last `ReadyForQuery` status (`open` for `T` or
+  `E`, `failed` for `E`) and answers immediately with `running = true` while a statement runs.
+  `Commit` and `Rollback` close any open cursor first, run via the extended protocol without
+  caller-drop cancellation, never retry, report `database.unreachable` (closing the session) on lost
+  connection, and report `database.query_failed` with no server text on server error. `COMMIT` of a
+  failed transaction rolls back without error and returns `open = false`. Closing the session,
+  30-minute idle, vault lock, save, or delete drops the connection without `Sync` so the server
+  rolls back any open transaction.
+
 Stricter than the Go host, or different:
 
 - A save checks its SSH configuration synchronously inside its SQLite write transaction(s) (prepare, detach

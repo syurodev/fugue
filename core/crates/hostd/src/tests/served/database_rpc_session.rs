@@ -108,7 +108,20 @@ impl ExtPg {
                                 write_frame(&mut s, b'1', &[]).await;
                             }
                             b'B' => write_frame(&mut s, b'2', &[]).await,
-                            b'D' => {}
+                            b'D' => {
+                                if sql.contains("SLEEP") {
+                                    write_frame(&mut s, b'n', &[]).await;
+                                } else {
+                                    let mut desc = vec![0, 1];
+                                    desc.extend_from_slice(b"v\0");
+                                    desc.extend_from_slice(&[0; 6]);
+                                    desc.extend_from_slice(&23u32.to_be_bytes());
+                                    desc.extend_from_slice(&[0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0, 0]);
+                                    write_frame(&mut s, b'T', &desc).await;
+                                }
+                            }
+                            b'H' => {}
+                            b'C' => write_frame(&mut s, b'3', &[]).await,
                             b'E' if sql.contains("SLEEP") => {
                                 let wait = cn.notified();
                                 tokio::pin!(wait);
@@ -118,12 +131,6 @@ impl ExtPg {
                                 write_frame(&mut s, b'E', b"SERROR\0C57014\0Mquery canceled\0\0").await;
                             }
                             b'E' => {
-                                let mut desc = vec![0, 1];
-                                desc.extend_from_slice(b"v\0");
-                                desc.extend_from_slice(&[0; 6]);
-                                desc.extend_from_slice(&23u32.to_be_bytes());
-                                desc.extend_from_slice(&[0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0, 0]);
-                                write_frame(&mut s, b'T', &desc).await;
                                 let mut row = vec![0, 1, 0, 0, 0, 2];
                                 row.extend_from_slice(b"42");
                                 write_frame(&mut s, b'D', &row).await;

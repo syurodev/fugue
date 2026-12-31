@@ -1,5 +1,5 @@
-//! RPC handlers for PostgreSQL query sessions: `OpenSession`, `CloseSession`, `RunQuery`, and
-//! `CancelQuery`.
+//! RPC handlers for PostgreSQL query sessions: `OpenSession`, `CloseSession`, `RunQuery`,
+//! `FetchPage`, `FetchCell`, `CancelQuery`, `TransactionState`, `Commit`, and `Rollback`.
 
 use std::sync::Arc;
 
@@ -50,7 +50,36 @@ pub(super) async fn run_query(db: Arc<Database>, req: pb::RunQueryRequest) -> Rp
     }
 }
 
+pub(super) async fn fetch_page(db: Arc<Database>, req: pb::FetchPageRequest) -> RpcResult<pb::FetchPageResponse> {
+    let page_rows = usize::try_from(req.page_rows).unwrap_or(usize::MAX);
+    let result = db.fetch_page(&req.session_id, &req.workspace_id, &req.query_id, page_rows).await.map_err(refused("fetch query page"))?;
+    Ok(query_wire::fetch_page_output(result))
+}
+
+pub(super) async fn fetch_cell(db: Arc<Database>, req: pb::FetchCellRequest) -> RpcResult<pb::FetchCellResponse> {
+    let cell = db
+        .fetch_cell(&req.session_id, &req.workspace_id, &req.query_id, req.result_index, req.row, req.column)
+        .await
+        .map_err(refused("fetch query cell"))?;
+    Ok(query_wire::fetch_cell_output(cell))
+}
+
 pub(super) async fn cancel_query(db: Arc<Database>, req: pb::CancelQueryRequest) -> RpcResult<pb::CancelQueryResponse> {
     let canceled = db.cancel_query(&req.session_id, &req.workspace_id).await.map_err(refused("cancel database query"))?;
     Ok(pb::CancelQueryResponse { canceled, ..Default::default() })
+}
+
+pub(super) async fn transaction_state(db: Arc<Database>, req: pb::TransactionStateRequest) -> RpcResult<pb::TransactionStateResponse> {
+    let st = db.transaction_state(&req.session_id, &req.workspace_id).await.map_err(refused("read transaction state"))?;
+    Ok(pb::TransactionStateResponse { state: query_wire::tx_state(st).into(), ..Default::default() })
+}
+
+pub(super) async fn commit(db: Arc<Database>, req: pb::CommitRequest) -> RpcResult<pb::CommitResponse> {
+    let st = db.commit(&req.session_id, &req.workspace_id).await.map_err(refused("commit database transaction"))?;
+    Ok(pb::CommitResponse { state: query_wire::tx_state(st).into(), ..Default::default() })
+}
+
+pub(super) async fn rollback(db: Arc<Database>, req: pb::RollbackRequest) -> RpcResult<pb::RollbackResponse> {
+    let st = db.rollback(&req.session_id, &req.workspace_id).await.map_err(refused("roll back database transaction"))?;
+    Ok(pb::RollbackResponse { state: query_wire::tx_state(st).into(), ..Default::default() })
 }

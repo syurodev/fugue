@@ -166,7 +166,7 @@ async fn rule11_multi_statement_run_stays_under_24mb_with_all_outcomes() {
     let out = f.db.run_query(run_in(&sess.session_id, "SELECT 1; SELECT 2; SELECT 3")).await.unwrap();
     assert_eq!(out.results.len(), 3, "every statement that ran must keep its outcome");
     assert!(out.results.iter().all(|r| r.error.is_none()));
-    assert!(out.results[2].cut, "last statement rows must be cut to stay under 24 MiB");
+    assert!(out.results[2].has_more && !out.results[2].cut, "last Read statement pages cleanly under 24 MiB");
     let total_text: usize = out.results.iter().flat_map(|r| &r.rows).flat_map(|r| r.iter()).map(|v| v.text.len()).sum();
     assert!(total_text < 24 * 1024 * 1024);
     f.db.close().await;

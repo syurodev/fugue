@@ -28,6 +28,10 @@ pub const MAX_PAGE_ROWS: usize = 5000;
 pub const MAX_PAGE_BYTES: usize = 16 << 20;
 /// Maximum budget for one `RunQuery` response (< 24 MiB, Rule 11).
 pub const MAX_RUN_RESPONSE_BYTES: usize = 24 << 20;
+/// Idle timeout for a suspended result cursor (Rule 4, DB-12).
+pub const CURSOR_IDLE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+/// Maximum number of rows requested in one portal `Execute(n)` batch (Rule 3).
+pub const CURSOR_BATCH_MAX_ROWS: usize = 64;
 /// How long a session waits after sending `CancelRequest` before dropping the socket (Rule 5).
 pub const CANCEL_STOP_WAIT: Duration = Duration::from_secs(30);
 
@@ -77,6 +81,38 @@ pub fn is_session_unimplemented(err: &Error) -> bool {
 
 pub(crate) fn session_not_found() -> Error {
     Error::new(Code::DatabaseSessionNotFound, "the session does not exist")
+}
+
+pub(crate) fn cursor_expired() -> Error {
+    Error::new(Code::DatabaseCursorExpired, "the result cursor is closed")
+}
+
+/// Full value returned by `Database::fetch_cell`. `Debug` omits `data` (Rule 11).
+#[derive(Clone, PartialEq, Eq)]
+pub struct CellData {
+    pub kind: DbValueKind,
+    pub data: Vec<u8>,
+    pub length: i64,
+    pub truncated: bool,
+}
+
+impl fmt::Debug for CellData {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CellData")
+            .field("kind", &self.kind)
+            .field("data_len", &self.data.len())
+            .field("length", &self.length)
+            .field("truncated", &self.truncated)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Transaction state of a query session (Rule 8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TxState {
+    pub open: bool,
+    pub failed: bool,
+    pub running: bool,
 }
 
 /// Returned by `Database::open_session`.
