@@ -209,6 +209,8 @@ fn a_full_grid_shows_a_notice_and_replaces_nothing(cx: &mut TestAppContext) {
         frame.grid_changed(cx);
     });
     cx.run_until_parked();
+    // With no window in front the notice still stands in this one.
+    cx.deactivate_window();
     for ask in [Ask::Plain, Ask::Apart] {
         show(&frame, cx, HERE, Some(ONE), ask);
         assert!(shown(&frame, cx).is_empty(), "nothing opened");

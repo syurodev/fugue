@@ -8,14 +8,14 @@ use std::sync::Arc;
 
 use fugue_store::{ApprovalsStore, Lit, Shimmer, SubagentRun, SubagentsStore, Transcript};
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, Context, Entity, FocusHandle, FontWeight, IntoElement, Render, SharedString, Window};
+use gpui::{div, AnyElement, App, Context, Entity, FocusHandle, IntoElement, Render, Window};
 use gpui_component::message_scroller::MessageScroller;
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 
 use ui_kit::{
     button, labeled_icon_button, lucide, pill, running_dot, while_selecting, ButtonKind, ControlSize, EmptyState, SweepClock, Tokens,
-    COLUMN, GUTTER, ICON_SM, TEXT_SM,
+    COLUMN, GUTTER, ICON_SM,
 };
 
 use crate::subagents_now_bar::now_bar;
@@ -170,23 +170,8 @@ impl SubagentsSlotView {
                 .justify_between()
                 .border_b_1()
                 .border_color(t.border_subtle)
-                .child(
-                    h_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_1()
-                        .items_center()
-                        .child(back_btn)
-                        .child(div().flex_shrink_0().text_color(t.fg_subtle).text_size(px(TEXT_SM)).child("/"))
-                        .child(
-                            div()
-                                .truncate()
-                                .text_size(px(TEXT_SM))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(t.fg)
-                                .child(SharedString::from(run.title.clone())),
-                        ),
-                )
+                // The slot's title names the subagent: it is not said again here.
+                .child(back_btn)
                 .child(h_flex().flex_shrink_0().gap_2().items_center().children(Self::phase_badge(run, cx)).children(stop_btn)),
         );
 

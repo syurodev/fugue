@@ -107,6 +107,8 @@ fn a_list_row_shows_its_button_only_while_the_keyboard_is_on_it(cx: &mut TestApp
     let lit = cx.debug_bounds("new-slot-lit").unwrap_or_else(|| panic!("not on the row the keyboard is on"));
     let button = cx.debug_bounds("subagent-new-slot-0").unwrap_or_else(|| panic!("no button"));
     assert!(button.contains(&lit.center()));
+    press("tab", cx);
+    assert!(cx.debug_bounds("new-slot-lit").is_some(), "the button is part of its row");
 }
 
 /// A drawn card and what was asked of it.

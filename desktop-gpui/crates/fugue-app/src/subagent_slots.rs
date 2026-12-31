@@ -199,10 +199,12 @@ impl AppFrame {
 
 const GAVE_WAY: &str = "A subagent slot closed to make room for a session.";
 
+/// Says it in the frame's own window, in front or not.
 fn warn(words: &'static str, cx: &mut Context<AppFrame>) {
-    if let Some(window) = cx.active_window() {
-        cx.defer(move |cx| drop(window.update(cx, |_, window, cx| window.push_notification(Notification::warning(words), cx))));
-    }
+    let frame = cx.entity_id();
+    cx.defer(move |cx| {
+        let _ = cx.with_window(frame, |window, cx| window.push_notification(Notification::warning(words), cx));
+    });
 }
 
 #[cfg(test)]
