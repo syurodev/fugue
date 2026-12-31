@@ -51,3 +51,36 @@ pub fn follow_vault(store: &Entity<SessionStore>, cx: &mut App) {
     })
     .detach();
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::*;
+
+    static STOPS: AtomicUsize = AtomicUsize::new(0);
+
+    struct Counted;
+
+    impl ColourProcess for Counted {
+        fn ask(&self, _: ColourJob) {}
+
+        fn stop(&self) {
+            STOPS.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[gpui::test]
+    fn each_lock_of_the_vault_ends_the_reading_of_files_once(cx: &mut TestAppContext) {
+        ui_kit::install_colour_process(Arc::new(Counted));
+        let store = cx.new(SessionStore::unconnected);
+        cx.update(|cx| follow_vault(&store, cx));
+        for (state, stops) in [("unlocked", 0), ("locked", 1), ("locked", 1), ("unlocked", 1), ("locked", 2)] {
+            store.update(cx, |store, cx| store.report_vault(state, cx));
+            cx.run_until_parked();
+            assert_eq!(STOPS.load(Ordering::SeqCst), stops, "{state}");
+        }
+    }
+}

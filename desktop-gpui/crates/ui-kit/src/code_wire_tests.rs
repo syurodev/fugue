@@ -52,3 +52,17 @@ fn an_answer_that_cannot_be_right_is_refused() {
     }
     assert!(read_answer(&good, TEXT).is_some());
 }
+
+/// Also when every name it counts is there: what the app holds for one answer is bounded.
+#[test]
+fn an_answer_with_more_names_than_allowed_is_refused() {
+    let of = |names: usize| {
+        let mut bytes = vec![0];
+        bytes.extend_from_slice(&(names as u32).to_le_bytes());
+        // Each name empty, then no runs and no folds.
+        bytes.resize(bytes.len() + names + 8, 0);
+        read_answer(&bytes, "text").is_some()
+    };
+    assert!(of(MAX_NAMES));
+    assert!(!of(MAX_NAMES + 1));
+}

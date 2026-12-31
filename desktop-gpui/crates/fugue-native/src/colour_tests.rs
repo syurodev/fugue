@@ -80,7 +80,8 @@ fn a_child_at_rest_is_ended_and_the_next_file_gets_a_new_one() {
 fn an_answer_that_cannot_be_right_ends_the_child() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("pids");
-    let colourer = colourer(&echo(&file), AMPLE, 1 << 30, AMPLE);
+    // A rest longer than `gone` waits, so that the rest is not what ends it.
+    let colourer = colourer(&echo(&file), AMPLE, 1 << 30, AMPLE * 10);
     assert!(ask(&colourer, b"one".to_vec(), false).recv_timeout(AMPLE).is_ok());
     assert!(pids(&file).first().is_some_and(|child| gone(*child)));
     assert!(answer(&colourer, b"two").is_ok());
