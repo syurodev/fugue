@@ -22,7 +22,7 @@ const BAR_ROOM: f32 = 8.0;
 /// The bar and the red line stand in the page's left margin.
 const MARGIN_LEFT: f32 = 8.0;
 /// The room a document keeps at the slot's left edge inside its pieces; the slot keeps the same round a file.
-const EDGE: f32 = 4.0;
+pub(crate) const EDGE: f32 = 4.0;
 const LINE_W: f32 = 10.0;
 /// What takes the press of a red line: from the slot's left edge, lying in the room a piece has above
 /// its text, so that no press meant for text is taken.
@@ -117,8 +117,10 @@ impl PageMarks {
             BarTone::Added => t.status_success,
             BarTone::Changed => t.status_warning,
         });
-        let bar =
-            tone.map(|color| div().absolute().left(px(MARGIN_LEFT)).top(px(2.0)).bottom(px(2.0)).w(px(BAR_W)).rounded_full().bg(color));
+        let bar = tone.map(|color| {
+            let bar = div().absolute().left(px(MARGIN_LEFT)).top(px(2.0)).bottom(px(2.0)).w(px(BAR_W)).rounded_full().bg(color);
+            bar.debug_selector(|| "piece-bar".into())
+        });
         let body = div().relative().w_full().child(body).children(bar);
         let above = (at == 0 && !self.top.ids.is_empty()).then(|| boundary(&self.top, true, press.clone(), cx));
         let below = self.under.get(&at).map(|place| boundary(place, false, press, cx));
@@ -180,7 +182,9 @@ fn removed(blocks: &[(Shown, SharedString)], cx: &App) -> AnyElement {
     let id = SharedString::from(format!("page-old-copy:{start}"));
     let label = if cut { "Copy the removed lines (only part of them was sent)" } else { "Copy the removed lines" };
     let copy = row_icon_button(id, Lucide::Copy, label, cx, move |_, _, cx| copy_text(all.to_string(), cx));
-    let bar = div().absolute().left(px(MARGIN_LEFT)).top(px(1.0)).bottom(px(1.0)).w(px(BAR_W)).rounded_full().bg(t.status_danger);
+    // The block stands `EDGE` in already: the bar is in line with those of the pieces.
+    let bar = div().absolute().left(px(MARGIN_LEFT - EDGE)).top(px(1.0)).bottom(px(1.0)).w(px(BAR_W)).rounded_full();
+    let bar = bar.bg(t.status_danger).debug_selector(|| "old-bar".into());
     div()
         .debug_selector(|| "old-block".into())
         .relative()

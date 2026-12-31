@@ -17,6 +17,7 @@ use ui_kit::{flash, measured_column, px, scrollbar_for, waiting_rows, ColumnItem
 
 use fugue_store::{FileBody, FileRead};
 
+use crate::page_marks::EDGE;
 use crate::page_marks::{PageMarks, Press};
 use crate::slot::{CodeAction, CodeSlot, TabKey};
 use crate::words;
@@ -198,17 +199,17 @@ impl Reading {
             });
             let page = div()
                 .w_full()
-                // The 4 px the slot keeps round a file are here on the left, so that a red line can be pressed from
-                // the slot's edge (`page_marks`).
-                .pl_5()
-                .pr_4()
+                .px_4()
                 .pt(px(if at == 0 { 16.0 } else { 14.0 }))
                 .pb(px(14.0))
                 .relative()
                 .text_size(px(TEXT_BODY))
-                .children(mark.map(|mark| div().absolute().inset_0().left(px(4.0)).child(mark)))
-                .child(body.following(piece, follow.clone()))
+                .children(mark.map(|mark| div().absolute().inset_0().child(mark)))
+                .child(div().debug_selector(|| "page-text".into()).child(body.following(piece, follow.clone())))
                 .into_any_element();
+            // The room the slot keeps round a file is here on the left, so that a red line can be pressed from the
+            // slot's edge.
+            let page = div().w_full().pl(px(EDGE)).child(page).into_any_element();
             marks.around(at, page, press.clone(), cx)
         });
         let slot = cx.entity();

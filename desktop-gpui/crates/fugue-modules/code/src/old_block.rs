@@ -23,7 +23,9 @@ const AFTER: f32 = 40.0;
 pub(crate) fn old_row(line: SharedString) -> Div {
     let row = div().flex_none().flex().items_center().pr(px(AFTER)).whitespace_nowrap();
     let name = line.clone();
-    row.debug_selector(move || format!("old-row:{name}")).child(line)
+    let text = name.clone();
+    let text = div().debug_selector(move || format!("old-text:{text}")).child(line);
+    row.debug_selector(move || format!("old-row:{name}")).child(text)
 }
 
 /// `shown` as it stands this frame, laid out as `at` says; only the rows in view are built.

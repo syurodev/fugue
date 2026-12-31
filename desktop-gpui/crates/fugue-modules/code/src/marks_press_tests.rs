@@ -104,3 +104,21 @@ fn the_code_view_takes_a_press_in_the_whole_number_column(cx: &mut TestAppContex
     assert!(!copied.is_empty() && "line 4".ends_with(&copied), "{copied:?}");
     assert!(open.cx.debug_bounds("old-block").is_none());
 }
+
+#[gpui::test]
+fn the_old_lines_and_their_bar_stand_in_line_with_the_page(cx: &mut TestAppContext) {
+    let mut open = shown("a.md", cx);
+    let text = "# One\n\nfirst words\n\n# Two\n\nsecond words\n";
+    let mut read = open.read("s1", "end");
+    read.body = FileBody::Text { total_lines: 7, content: text.into(), truncated: false };
+    read.size = text.len() as u64;
+    let update = open.slot.read_with(open.cx, |slot, _| slot.reads.answer_changed(read, &[(5, "gone", false)], &[1]).unwrap());
+    open.answer(update);
+    open.press_red_line();
+    let mut left = |name: &'static str| {
+        let Some(at) = open.cx.debug_bounds(name) else { panic!("no {name}") };
+        at.left()
+    };
+    assert_eq!(left("old-bar"), left("piece-bar"));
+    assert_eq!(left("old-text:gone"), left("page-text"));
+}
