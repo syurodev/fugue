@@ -16,7 +16,7 @@ use super::phase::subagent_phase;
 use super::report::refer_to_reports;
 use super::resume::apply_resumed_runs;
 use super::spec::{inspect_row, RowSpec};
-use super::turn::mark_turn;
+use super::turn::{mark_preamble, mark_turn};
 use crate::item::Kind;
 use crate::text::opaque_debug;
 use crate::time::Zone;
@@ -53,7 +53,7 @@ pub struct Row {
     pub footer: String,
     /// The group of a work row.
     pub group: Option<Group>,
-    /// Of the newest turn. The Go host has none of these three.
+    /// Of the newest turn. The Go host has none of this, nor of the two below.
     #[cfg_attr(test, serde(skip))]
     pub current_turn: bool,
     /// Holds only hook runs: nothing the vendor answered.
@@ -198,8 +198,9 @@ pub fn project(items: &[RowItem], options: &ProjectOptions) -> Projection {
         finish_group(group, &by_id, &mut specs);
     }
     refer_to_reports(items, &mut specs);
+    mark_preamble(&mut rows, &by_id);
     if options.tail {
-        mark_turn(&mut rows, items, &by_id);
+        mark_turn(&mut rows, items, &options.older, &by_id);
     }
     let order = items.iter().map(|item| ItemRef { id: item.id.clone(), sequence: item.sequence, revision: item.revision }).collect();
     Projection { rows, order, specs, messages }

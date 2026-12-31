@@ -259,3 +259,29 @@ fn the_avatars_open_the_list_of_runs_from_the_keyboard(cx: &mut TestAppContext) 
     press("enter", cx);
     assert_eq!((opened.get(), cx.read(|cx| card.read(cx).shell.open)), (1, false));
 }
+
+/// The gap above a thought says whether it is the first answer to a message: a row of hooks between does not count.
+#[gpui::test]
+fn a_thought_under_hooks_takes_the_gap_of_a_first_answer(cx: &mut TestAppContext) {
+    setup(cx);
+    let mut shown = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let transcript = cx.new(|cx| Transcript::demo_host_rows("another", cx));
+        let approvals = cx.new(|_| ApprovalsStore::new(None));
+        shown = Some(transcript.clone());
+        Root::new(cx.new(|cx| TranscriptView::new(transcript, approvals, cx)), window, cx)
+    });
+    cx.simulate_resize(gpui::size(screen_px(900.0), screen_px(700.0)));
+    let transcript: Entity<Transcript> = shown.unwrap_or_else(|| panic!("not drawn or not built"));
+    let thought = |preamble: bool, cx: &mut VisualTestContext| {
+        let hooks = TranscriptRowRecord { preamble, ..work("h") };
+        let spec = TranscriptRowSpec { label: "Thinking".into(), ..Default::default() };
+        let item = TranscriptRowItem { item_id: "r".into(), revision: 1, sequence: 9, spec: Some(spec), message: None };
+        let items = message().into_iter().chain([item]).collect();
+        transcript.update(cx, |t, cx| t.report_rows(SESSION, vec![row("u", "user"), hooks, row("r", "reasoning")], items, cx));
+        place("transcript-row:r", cx).unwrap_or_else(|| panic!("not drawn or not built")).size.height
+    };
+    let first = thought(true, cx);
+    let later = thought(false, cx);
+    assert_ne!(first, later);
+}

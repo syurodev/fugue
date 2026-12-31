@@ -56,6 +56,8 @@ pub struct Transcript {
     pub(crate) words: String,
     /// The session was last told as working: false until it has said so.
     pub(crate) seen_working: bool,
+    /// The key of the last row held while no turn ran: it and what stands above are of turns that have ended.
+    pub(crate) rested: Option<String>,
     /// What makes "running" untrue or idle, so nothing shimmers (FUG-706).
     pub(crate) hush: Hush,
     /// The step the scripted turn played last (FUG-643); `None` outside that demo.
@@ -123,6 +125,7 @@ impl Transcript {
             turn: None,
             words: String::new(),
             seen_working: false,
+            rested: None,
             hush: Hush::default(),
             demo_step: None,
         }

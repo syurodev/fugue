@@ -165,3 +165,34 @@ fn the_tokens_stand_only_beside_a_thought_at_the_end(cx: &mut TestAppContext) {
     report(&t, &[ASKED[0], ("r", "reasoning"), ("w", "work")], cx);
     assert_eq!(t.read_with(cx, |t, _| t.thinking_tokens()), None);
 }
+
+#[gpui::test]
+fn a_row_of_an_older_turn_under_the_message_keeps_the_words(cx: &mut TestAppContext) {
+    let t = idle(cx);
+    work(&t, cx);
+    report(&t, &[ASKED[0], ASKED[1], ("late", "old")], cx);
+    assert!(gap(&t, cx).is_some());
+}
+
+fn worked(key: &str) -> TranscriptRowRecord {
+    let group = TranscriptWorkGroup { header: "Worked".into(), ..Default::default() };
+    TranscriptRowRecord { group: Some(group), ..row(key, "work") }
+}
+
+#[gpui::test]
+fn a_new_turn_told_before_its_rows_leaves_the_last_turns_row_still(cx: &mut TestAppContext) {
+    let t = idle(cx);
+    give(&t, vec![row("u1", "user"), worked("w1")], cx);
+    work(&t, cx);
+    assert_eq!(t.read_with(cx, |t, _| t.shimmer(false)), Shimmer::None);
+    give(&t, vec![row("u1", "user"), worked("w1"), row("u2", "user"), worked("w2")], cx);
+    assert_eq!(t.read_with(cx, |t, _| t.shimmer(false)), Shimmer::Row("w2".into()));
+}
+
+#[gpui::test]
+fn a_pane_first_opened_in_a_turn_lets_its_last_row_wait(cx: &mut TestAppContext) {
+    let t = cx.new(|cx| Transcript::live(Handle::closed(), cx));
+    work(&t, cx);
+    give(&t, vec![row("u1", "user"), worked("w1")], cx);
+    assert_eq!(t.read_with(cx, |t, _| t.shimmer(false)), Shimmer::Row("w1".into()));
+}

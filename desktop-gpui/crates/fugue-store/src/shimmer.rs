@@ -141,11 +141,28 @@ impl Transcript {
             (self.hush.awaiting_user, self.hush.idle) = (awaiting_user, idle);
             cx.notify();
         }
+        self.keep_rest();
+    }
+
+    /// While no turn runs, the rows held are of turns that have ended. A turn is told to run before its rows are here,
+    /// and the last row must not wait for the next one then. A pane first opened in the middle of a turn rested nowhere.
+    fn keep_rest(&mut self) {
+        if self.hush.idle {
+            self.rested = self.rows().and_then(|rows| rows.rows().last()).map(|row| row.key.clone());
+        }
+    }
+
+    /// Whether the last row would wait for a next one though its turn has ended. A row that says it runs is left alone.
+    fn waits_after_its_turn(&self, rows: &RowsState, key: &str) -> bool {
+        let at = |key: &str| rows.rows().iter().position(|row| row.key == key);
+        let (Some(rested), Some(own)) = (self.rested.as_deref().and_then(at), at(key)) else { return false };
+        own <= rested && !rows.rows().get(own).is_some_and(|row| is_working_row(rows, row))
     }
 
     /// The first row of a turn takes the place of the words that waited for it, with no fade: from nothing it would
     /// blink.
     pub(crate) fn take_words_place(&mut self) {
+        self.keep_rest();
         let rows = self.live.as_ref().map_or(&[][..], |live| live.rows.rows());
         let first = last_user_row(rows).and_then(|message| rows.iter().skip(message + 1).find(|row| !row.preamble));
         if let Some(row) = first.filter(|_| !self.hush.idle) {
@@ -164,7 +181,11 @@ impl Transcript {
     /// Where the transcript shimmers. `request_pending` says a request of this session waits for an answer.
     pub fn shimmer(&self, request_pending: bool) -> Shimmer {
         let words = self.gap_words().is_some();
-        self.rows().map_or(Shimmer::None, |rows| pick(rows, words, self.hush(request_pending), self.seen_working))
+        let Some(rows) = self.rows() else { return Shimmer::None };
+        match pick(rows, words, self.hush(request_pending), self.seen_working) {
+            Shimmer::Row(key) if self.waits_after_its_turn(rows, &key) => Shimmer::None,
+            place => place,
+        }
     }
 
     /// Where a subagent run of this session shimmers; a run with no step yet shows words in its `empty` row. A run goes

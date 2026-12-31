@@ -2,7 +2,10 @@
 //! of `internal/app/transcript_rows_window.go`.
 
 use fugue_platform::errcode::{Code, Error};
+use fugue_transcript::turn_that_runs;
 use fugue_vendorstore::{Reading, StoredItem};
+
+use super::wire_rows;
 
 const DEFAULT_LIMIT: usize = 200;
 const LIMIT_MAX: usize = 500;
@@ -26,6 +29,9 @@ pub(super) struct Window {
     pub(super) has_more: bool,
     /// Nothing is newer than the window: the live items belong to it.
     pub(super) at_tail: bool,
+    /// The window holds the turn that runs, if one does: its rows are marked (FUG-711). A turn read of it need not
+    /// reach the tail, as a subagent of an older turn may have written since.
+    pub(super) newest: bool,
     /// The window starts inside a turn, whose earlier items are `older`.
     pub(super) partial: bool,
     pub(super) older: Vec<StoredItem>,
@@ -84,7 +90,7 @@ fn frame_older(reads: &Reading<'_>, session: &str, window: &mut Window, start: O
 /// is returned when the window reaches it.
 fn read_tail(reads: &Reading<'_>, session: &str, cursor: Cursor) -> Result<(Window, Option<i64>), Error> {
     let before = if cursor.from > 0 { 0 } else { cursor.before };
-    let mut window = Window { at_tail: before == 0, ..Window::default() };
+    let mut window = Window { at_tail: before == 0, newest: before == 0, ..Window::default() };
     let (pick, newest) = if cursor.from > 0 {
         let after = i64::try_from(cursor.from.min(1 << 62)).unwrap_or(1 << 62) + 1;
         (reads.transcript(session, after, 1)?.into_iter().next(), Vec::new())
@@ -138,7 +144,22 @@ fn read_turn(reads: &Reading<'_>, session: &str, sequence: u64) -> Result<(Windo
             break;
         }
     }
+    window.newest = window.at_tail || !a_newer_turn(reads, session, &window, &turn)?;
     Ok((window, Some(start)))
+}
+
+/// Whether the lead of another turn wrote after the window. What comes late to an older turn does not end this one.
+fn a_newer_turn(reads: &Reading<'_>, session: &str, window: &Window, turn: &str) -> Result<bool, Error> {
+    let mut after = window.items.last().map_or(0, |item| item.sequence);
+    loop {
+        let newer = reads.transcript_after(session, after, CHUNK)?;
+        let Some(last) = newer.last() else { return Ok(false) };
+        after = last.sequence;
+        let rows = newer.iter().map(|item| wire_rows::row_item(item, None, false)).collect::<Result<Vec<_>, _>>()?;
+        if turn_that_runs(&rows).is_some_and(|lead| lead != turn) {
+            return Ok(true);
+        }
+    }
 }
 
 fn start_of_turn(reads: &Reading<'_>, session: &str, turn: &str) -> Result<i64, Error> {
