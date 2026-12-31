@@ -40,10 +40,16 @@ impl AppFrame {
         }
         let slot = match self.showing(session, run, cx) {
             // A run never opens twice. A list is only gone to, not doubled, by a plain press.
-            Some(shown) if run.is_some() || ask != Ask::Apart => shown,
+            Some(shown) if run.is_some() || ask != Ask::Apart => {
+                // A run that did not load is asked for again; one that did keeps its rows.
+                if run.is_some() {
+                    self.fill_run_slot(shown, session, run, cx);
+                }
+                shown
+            }
             _ => {
                 let Some(slot) = self.run_target(session, ask) else {
-                    return warn_no_room(cx);
+                    return warn(NO_ROOM, cx);
                 };
                 if !self.fill_run_slot(slot, session, run, cx) {
                     return;
@@ -141,16 +147,43 @@ impl AppFrame {
         self.run_slots.retain(|slot, _| grid.slot(*slot).is_some_and(|slot| slot.kind == SlotKind::Subagents));
     }
 
-    /// The sessions of the runs on screen: followed like those of the Session slots, so their runs stay live.
-    pub(crate) fn run_sessions(&self) -> impl Iterator<Item = String> + '_ {
-        self.run_slots.values().map(|held| held.session.clone())
+    /// The sessions of the runs on screen: followed while there is room, and never a reason to refuse a session.
+    pub(crate) fn run_sessions(&self) -> Vec<String> {
+        let shows = |slot: &SlotId| self.grid.slot(*slot).is_some_and(|slot| slot.kind == SlotKind::Subagents);
+        let mut sessions: Vec<String> =
+            self.run_slots.iter().filter(|(slot, _)| shows(slot)).map(|(_, held)| held.session.clone()).collect();
+        sessions.sort();
+        sessions.dedup();
+        sessions
     }
 
-    /// The host lists these sessions no longer: their slots empty.
+    /// Closes the slots of runs whose session is one of `gone`.
+    fn close_runs(&mut self, gone: impl Fn(&str) -> bool) -> bool {
+        let slots: Vec<SlotId> = self.run_slots.iter().filter(|(_, held)| gone(&held.session)).map(|(slot, _)| *slot).collect();
+        for slot in &slots {
+            self.run_slots.remove(slot);
+            self.grid.close(*slot);
+            self.slot_focus.remove(slot);
+        }
+        !slots.is_empty()
+    }
+
+    /// The host lists these sessions no longer: their slots close.
     pub(crate) fn forget_runs(&mut self, sessions: &[String]) -> bool {
-        let held = self.run_slots.len();
-        self.run_slots.retain(|_, held| !sessions.contains(&held.session));
-        held != self.run_slots.len()
+        self.close_runs(|session| sessions.iter().any(|gone| gone == session))
+    }
+
+    /// A session held only by a run gave its place to one a window shows, here or in another window.
+    pub(crate) fn give_way(&mut self, cx: &mut Context<Self>) -> bool {
+        let store = self.store.read(cx);
+        let gone: Vec<String> = self.run_sessions().into_iter().filter(|session| store.pane(session).is_none()).collect();
+        let closed = self.close_runs(|session| gone.iter().any(|left| left == session));
+        if closed {
+            warn(GAVE_WAY, cx);
+            self.touch_layout(cx);
+            cx.notify();
+        }
+        closed
     }
 
     /// The title of a Subagents slot, naming its subagent, and the session under it.
@@ -164,9 +197,11 @@ impl AppFrame {
     }
 }
 
-fn warn_no_room(cx: &mut Context<AppFrame>) {
+const GAVE_WAY: &str = "A subagent slot closed to make room for a session.";
+
+fn warn(words: &'static str, cx: &mut Context<AppFrame>) {
     if let Some(window) = cx.active_window() {
-        cx.defer(move |cx| drop(window.update(cx, |_, window, cx| window.push_notification(Notification::warning(NO_ROOM), cx))));
+        cx.defer(move |cx| drop(window.update(cx, |_, window, cx| window.push_notification(Notification::warning(words), cx))));
     }
 }
 

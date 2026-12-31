@@ -248,10 +248,11 @@ fn a_run_keeps_its_session_followed_and_a_session_gone_empties_its_slot(cx: &mut
     cx.run_until_parked();
     assert!(frame.read_with(cx, |frame, cx| frame.store.read(cx).pane(HERE).is_some()));
     assert_eq!(followers(&frame, cx), 1);
+    assert!(frame.read_with(cx, |frame, _| !frame.session_views.contains_key(HERE)), "views nobody sees");
     frame.update(cx, |frame, cx| frame.sessions_gone(&[HERE.to_owned()], cx));
     cx.run_until_parked();
     assert!(shown(&frame, cx).is_empty());
-    assert!(frame.read_with(cx, |frame, _| frame.grid.slots().iter().any(|slot| slot.kind == SlotKind::Subagents)));
+    assert!(frame.read_with(cx, |frame, _| frame.grid.slots().iter().all(|slot| slot.kind != SlotKind::Subagents)));
 }
 
 #[gpui::test]
@@ -286,3 +287,6 @@ fn the_title_of_a_slot_names_its_subagent(cx: &mut TestAppContext) {
     let title = frame.read_with(cx, |frame, cx| frame.run_names(slot, cx).0);
     assert_eq!(title, "Audit hostlink allowlist caps");
 }
+
+#[path = "subagent_slots_rules_tests.rs"]
+mod rules;

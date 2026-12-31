@@ -734,12 +734,21 @@ The row keeps its height.
 
 A press on a run, in the card or in a slot's list, shows it in a Subagents slot as before. Ctrl+press (Cmd on macOS), or
 the button on the row, shown while the row is hovered or has the keyboard, opens it in a slot of its own. A run that is
-on screen is never opened twice in a window: every way of opening goes to its slot. A plain press with several Subagents
-slots takes the last active one, of the same session first. A new slot replaces no session, draft, run or the active
-slot; when the grid has no room a notice says so. Each slot has its own run, scroll and folds; the list of runs is read
-once per session however many slots show it. A closed slot stops reading its run, a run's slot is not kept over a
-restart, and two windows may each show the same run. The code is `fugue-app/src/subagent_slots.rs`,
-`fugue-store/src/{grid_runs.rs,subagents_followers.rs}` and `ui-kit/src/new_slot.rs`.
+on screen is never opened twice in a window: every way of opening goes to its slot, and reads it again if it did not
+load. A plain press with several Subagents slots takes the last active one, of the same session first. A new slot
+replaces no session, draft, run or the active slot; when the grid has no room a notice says so. Each slot has its own
+run, scroll and folds; the list of runs is read once per session however many slots show it.
+
+Two windows may each show the same run, as they may each show the same session: a window is its own view, and "never
+twice" is a rule of one grid.
+
+A run slot closes when its session is deleted. Its session is followed while the cap has room (`show_with_runs`) and is
+never why a session is refused: when a window shows one more session than fits, the run slot closes and says so. A
+session that only a run slot holds has no views; its pane's stores stay, as the slot draws through them. A closed slot
+stops reading its run. Run slots are not saved: a restart brings the layout back as if they were closed.
+
+The code is `fugue-app/src/subagent_slots.rs`, `fugue-store/src/{grid_runs.rs,subagents_followers.rs,shown_union.rs}`
+and `ui-kit/src/new_slot.rs`.
 
 ## Attachments (FUG-580)
 

@@ -100,6 +100,7 @@ pub struct AppFrame {
     pub(crate) draft_slot: Option<SlotId>,
     /// The set of sessions the store was last told to show.
     pub(crate) shown_pushed: Vec<String>,
+    pub(crate) runs_pushed: Vec<String>,
     /// Set once the first session was shown in the first Session slot.
     pub(crate) first_adopted: bool,
     /// The views of the session panes the store holds, by session id (`session_views.rs`).
@@ -224,6 +225,7 @@ impl AppFrame {
             pending_seen: 0,
             draft_slot: None,
             shown_pushed: Vec::new(),
+            runs_pushed: Vec::new(),
             // Only the main window opens on the first session; another one starts with an empty Session slot.
             first_adopted: !is_main_window(window_id),
             session_views: HashMap::new(),

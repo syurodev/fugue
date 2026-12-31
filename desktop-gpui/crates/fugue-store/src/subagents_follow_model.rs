@@ -27,6 +27,8 @@ impl SubagentsState {
     pub(crate) fn take_list(&mut self, source: &Self) -> Vec<SubagentsRead> {
         self.list = source.list.clone();
         self.list_phase = source.list_phase;
+        // A run that is at work again gets a last read when it ends again.
+        self.settled &= self.run_over();
         if self.selected_id.is_none() || !self.run_over() || self.settled {
             return Vec::new();
         }

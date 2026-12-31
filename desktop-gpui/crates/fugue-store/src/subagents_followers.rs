@@ -70,6 +70,15 @@ impl SubagentsStore {
         self.held_followers().len()
     }
 
+    /// Answers the last read of rows with a failure, as a host that could not serve it does.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn fail_rows(&mut self, cx: &mut Context<Self>) {
+        use crate::subagents_model::SubagentsRead;
+        let Some(SubagentsRead::Rows { session_id, subagent_item_id, before_sequence, tag }) = self.sent.pop() else { return };
+        let result = Err(Default::default());
+        self.apply(fugue_hostlink::SubagentsUpdate::Rows { session_id, subagent_item_id, before_sequence, tag, result }, cx);
+    }
+
     /// What was sent since the last call.
     #[cfg(any(test, feature = "test-support"))]
     pub fn take_sent(&mut self) -> Vec<crate::subagents_model::SubagentsRead> {

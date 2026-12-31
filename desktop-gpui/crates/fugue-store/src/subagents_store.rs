@@ -163,7 +163,6 @@ impl SubagentsStore {
         }
         self.send(reads);
         self.each_follower(cx, |store, cx| store.set_vault_locked(locked, cx));
-        self.hand_on_list(cx);
         cx.notify();
     }
 

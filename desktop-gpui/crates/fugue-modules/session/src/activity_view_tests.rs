@@ -163,7 +163,7 @@ fn a_runs_first_thought_takes_the_place_of_its_words(cx: &mut TestAppContext) {
         let approvals = cx.new(|_| ApprovalsStore::new(None));
         shown = Some(store.clone());
         let view = |cx: &mut gpui::Context<SubagentsSlotView>| {
-            SubagentsSlotView::new(store, transcript, approvals, |_, _| {}, std::sync::Arc::new(|_, _| {}), cx)
+            SubagentsSlotView::new(store, transcript, approvals, |_, _| {}, std::sync::Arc::new(|_, _| {}), |_, _, _| {}, cx)
         };
         Root::new(cx.new(view), window, cx)
     });

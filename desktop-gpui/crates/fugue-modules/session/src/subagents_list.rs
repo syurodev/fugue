@@ -62,7 +62,8 @@ impl SubagentsSlotView {
                 let group = SharedString::from(format!("subagent-group:{}", run.id));
                 let apart = new_slot_button(
                     ElementId::from(SharedString::from(format!("subagent-new-slot:{}", run.id))),
-                    (group.clone(), self.rows.get(ix).is_some_and(|row| row.is_focused(window))),
+                    (group.clone(), self.rows.get(&run.id).is_some_and(|row| row.contains_focused(window, cx))),
+                    &run.title,
                     move |cx| pick_apart(apart_id.clone(), true, cx),
                     cx,
                 )
@@ -71,7 +72,7 @@ impl SubagentsSlotView {
                 let row = h_flex()
                     .id(ElementId::from(SharedString::from(format!("subagent-row:{}", run.id))))
                     .group(group)
-                    .when_some(self.rows.get(ix), |el, row| el.track_focus(row))
+                    .when_some(self.rows.get(&run.id), |el, row| el.track_focus(row))
                     .debug_selector(move || format!("subagent-row-{ix}"))
                     .w_full()
                     .min_h(px(LIST_ROW_MIN_H))

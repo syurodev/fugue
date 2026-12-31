@@ -18,6 +18,8 @@ impl WindowKey {
 pub(crate) struct ShownUnion {
     /// Each window's last accepted set, in the order windows first reported.
     windows: Vec<(WindowKey, Vec<String>)>,
+    /// Each window's sessions of subagent runs: followed while there is room.
+    runs: Vec<(WindowKey, Vec<String>)>,
 }
 
 /// The ids without empty ones and without repeats, in the order given.
@@ -44,7 +46,17 @@ fn merged<'a>(sets: impl Iterator<Item = &'a Vec<String>>) -> Vec<String> {
 impl ShownUnion {
     /// The sessions shown anywhere, once each, in the order they were first shown.
     pub(crate) fn union(&self) -> Vec<String> {
-        merged(self.windows.iter().map(|(_, set)| set))
+        let mut union = merged(self.windows.iter().map(|(_, set)| set));
+        for id in merged(self.runs.iter().map(|(_, set)| set)) {
+            if union.len() < MAX_FOLLOWED && !union.contains(&id) {
+                union.push(id);
+            }
+        }
+        union
+    }
+
+    pub(crate) fn runs(&self, window: WindowKey) -> Vec<String> {
+        self.runs.iter().find(|(key, _)| *key == window).map(|(_, set)| set.clone()).unwrap_or_default()
     }
 
     /// True when a window other than `window` shows `id`.
@@ -66,7 +78,7 @@ impl ShownUnion {
 
     /// Takes `ids` as what `window` shows. Refused whole, with nothing changed, when the union with the other windows'
     /// sets would exceed `MAX_FOLLOWED`.
-    pub(crate) fn set(&mut self, window: WindowKey, ids: &[String]) -> Result<(), FollowRefused> {
+    pub(crate) fn set(&mut self, window: WindowKey, ids: &[String], runs: &[String]) -> Result<(), FollowRefused> {
         let wanted = distinct(ids);
         let others = self.windows.iter().filter(|(key, _)| *key != window).map(|(_, set)| set);
         let union = merged(others.chain(std::iter::once(&wanted)));
@@ -77,12 +89,15 @@ impl ShownUnion {
             Some((_, set)) => *set = wanted,
             None => self.windows.push((window, wanted)),
         }
+        self.runs.retain(|(key, _)| *key != window);
+        self.runs.push((window, distinct(runs)));
         Ok(())
     }
 
     /// The window is gone: what only it showed is no longer shown.
     pub(crate) fn release(&mut self, window: WindowKey) {
         self.windows.retain(|(key, _)| *key != window);
+        self.runs.retain(|(key, _)| *key != window);
     }
 }
 

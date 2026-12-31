@@ -51,25 +51,27 @@ impl AppFrame {
         // placeholder (`sessions_gone`).
         self.store.update(cx, |store, cx| store.reap_gone_sessions(cx));
         // The slots' set of sessions, not their order: a swap, a drag or a preset that only reorders tells nothing.
-        self.prune_run_slots();
         let mut shown = self.grid.shown_sessions();
-        shown.extend(self.run_sessions());
         shown.sort();
-        shown.dedup();
-        if shown != self.shown_pushed {
+        let runs = self.run_sessions();
+        if shown != self.shown_pushed || runs != self.runs_pushed {
             let key = self.window_state.read(cx).key();
-            let taken = self.store.update(cx, |store, cx| store.show_sessions(key, &shown, cx));
+            let taken = self.store.update(cx, |store, cx| store.show_with_runs(key, &shown, &runs, cx));
             if taken.is_err() {
                 // The union of every window's sessions would pass the cap: the store changed nothing and shows the banner, and
                 // this window's grid goes back to the last one the store took, so no slot shows a session nobody follows.
                 self.grid = self.grid_accepted.clone();
                 self.slot_focus.retain(|id, _| self.grid.slot(*id).is_some());
-                self.prune_run_slots();
                 self.draft_slot = self.draft_slot.filter(|slot| self.grid.slot(*slot).is_some());
                 cx.notify();
                 return;
             }
-            self.shown_pushed = shown;
+            (self.shown_pushed, self.runs_pushed) = (shown, runs);
+        }
+        // Only now: a refused set puts the grid back, and the runs it holds with it.
+        self.prune_run_slots();
+        if self.give_way(cx) {
+            return self.sync_sessions(cx);
         }
         self.grid_accepted = self.grid.clone();
         let lit = self.grid.active_session().map(str::to_owned);

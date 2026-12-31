@@ -2,6 +2,7 @@
 //! first, then newest) and drills into a run's paged transcript with Now bar, Stop button, tail
 //! following, and Jump to latest. All fixed text comes from `TranscriptSubagentWording`.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -49,7 +50,7 @@ pub struct SubagentsSlotView {
     on_pick: PickFn,
     on_open_file: fugue_docview::OpenFile,
     /// One for each row of the list, to know which the keyboard is on.
-    rows: Vec<FocusHandle>,
+    rows: HashMap<String, FocusHandle>,
     keep: crate::keep_place::KeepPlace,
 }
 
@@ -72,7 +73,7 @@ impl SubagentsSlotView {
             approvals,
             sweep: SweepClock::default(),
             lit: Lit::default(),
-            rows: Vec::new(),
+            rows: HashMap::new(),
             on_open_inbox: Rc::new(on_open_inbox),
             on_open_file,
             on_pick: Rc::new(on_pick),
@@ -286,7 +287,9 @@ impl SubagentsSlotView {
             .children(load_more)
             .child({
                 let column = while_selecting(div().relative().flex_1().min_h_0(), move |cx| hold(cx));
-                let body = run_body(state.detail_phase(), row_count, &run.id, scroller.into_any_element(), cx);
+                let (again, run_id) = (self.store.clone(), run.id.clone());
+                let retry = move |cx: &mut App| again.update(cx, |s, cx| s.open_run(run_id.clone(), cx));
+                let body = run_body(state.detail_phase(), row_count, &run.id, scroller.into_any_element(), retry, cx);
                 self.keep.around(column, &kept, false, told, body)
             })
             .children(jump)
@@ -305,8 +308,12 @@ impl Render for SubagentsSlotView {
             self.store.update(cx, |s, cx| s.keep_view(cx));
             return self.render_detail(&run, cx);
         }
-        let runs = self.store.read(cx).state().list().runs.len();
-        self.rows.resize_with(runs, || cx.focus_handle().tab_stop(true).tab_index(0));
+        // The focus stays with its run: a new one arrives above the others.
+        let runs: Vec<String> = self.store.read(cx).state().list().runs.iter().map(|run| run.id.clone()).collect();
+        self.rows.retain(|id, _| runs.contains(id));
+        for id in runs {
+            self.rows.entry(id).or_insert_with(|| cx.focus_handle().tab_stop(true).tab_index(0));
+        }
         self.render_list(window, cx)
     }
 }

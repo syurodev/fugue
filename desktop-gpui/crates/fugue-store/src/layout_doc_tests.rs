@@ -56,13 +56,13 @@ fn a_grid_round_trips_through_its_document() {
 }
 
 #[test]
-fn a_subagents_slot_is_not_persisted_and_reads_as_empty() {
+fn a_subagents_slot_is_not_persisted_and_an_old_one_reads_as_empty() {
     let mut grid = grid_with(&["sess-a"]);
     grid.open_beside_active(SlotKind::Subagents);
     let bytes = encode(&grid, None).unwrap();
     let doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["columns"][1]["slots"][0], json!({"kind": "empty"}));
-    assert_eq!(restored(&bytes).grid.slots()[1].kind, SlotKind::Empty);
+    assert_eq!(doc["columns"].as_array().map(Vec::len), Some(1));
+    assert_eq!(restored(&bytes).grid.slots().len(), 1);
     let raw = br#"{"schema_version":1,"columns":[{"slots":[{"kind":"subagents"}]}]}"#;
     assert_eq!(restored(raw).grid.slots()[0].kind, SlotKind::Empty);
 }

@@ -213,3 +213,92 @@ fn each_of_two_slots_on_one_run_takes_one_of_the_two_answers(cx: &mut TestAppCon
     }
     assert!(source.update(cx, |source, cx| source.claim_rows(answer(), cx)).is_some(), "a third is the transcript's");
 }
+
+/// The list as read now, with each run of `phases` in that phase.
+fn list_has(source: &Entity<SubagentsStore>, phases: &[(&str, &str)], cx: &mut TestAppContext) {
+    let mut list = source.read_with(cx, |source, _| source.state().list().clone());
+    for run in &mut list.runs {
+        if let Some((_, phase)) = phases.iter().find(|(id, _)| run.id == *id) {
+            run.phase = (*phase).into();
+        }
+    }
+    source.update(cx, |source, cx| source.seed("s", list, false, Default::default(), cx));
+}
+
+/// One slot store on the first run, with nothing on its way.
+fn one(cx: &mut TestAppContext) -> (Entity<SubagentsStore>, Entity<SubagentsStore>) {
+    let (source, mut slots) = three(cx);
+    let slot = slots.remove(0);
+    let first = sent(&slot, cx).remove(0);
+    answer(&source, first, Ok(page("a")), cx);
+    (source, slot)
+}
+
+#[gpui::test]
+fn a_run_resumed_after_its_end_is_read_once_more_when_it_ends_again(cx: &mut TestAppContext) {
+    let (source, slot) = one(cx);
+    for round in 0..2 {
+        list_has(&source, &[(RUNS[0], "finished")], cx);
+        let last = sent(&slot, cx);
+        assert_eq!(last.len(), 1, "round {round}");
+        answer(&source, last[0].clone(), Ok(page("end")), cx);
+        list_has(&source, &[(RUNS[0], "running")], cx);
+        sent(&slot, cx);
+    }
+}
+
+#[gpui::test]
+fn a_read_sent_before_the_run_ended_is_followed_by_another(cx: &mut TestAppContext) {
+    let (source, slot) = one(cx);
+    slot.update(cx, |slot, cx| slot.on_transcript_event(cx));
+    let waited = sent(&slot, cx).remove(0);
+    list_has(&source, &[(RUNS[0], "finished")], cx);
+    assert!(sent(&slot, cx).is_empty(), "one read at a time");
+    answer(&source, waited, Ok(page("half")), cx);
+    assert_eq!(sent(&slot, cx).len(), 1, "its last rows may be missing");
+}
+
+#[gpui::test]
+fn another_run_opened_in_a_settled_slot_is_not_taken_for_settled(cx: &mut TestAppContext) {
+    let (source, slot) = one(cx);
+    list_has(&source, &[(RUNS[0], "finished"), (RUNS[1], "finished")], cx);
+    let last = sent(&slot, cx).remove(0);
+    answer(&source, last, Ok(page("end")), cx);
+    slot.update(cx, |slot, cx| slot.open_run(RUNS[1].into(), cx));
+    let first = sent(&slot, cx).remove(0);
+    answer(&source, first, Err(()), cx);
+    list_has(&source, &[], cx);
+    assert_eq!(sent(&slot, cx).len(), 1, "it has no rows yet");
+}
+
+#[gpui::test]
+fn what_the_session_learns_reaches_every_slot(cx: &mut TestAppContext) {
+    use crate::task_controls::TaskControls;
+    use fugue_hostlink::Write;
+
+    let (source, slot) = one(cx);
+    let mut list = source.read_with(cx, |source, _| source.state().list().clone());
+    list.runs.iter_mut().for_each(|run| run.task_id = "task".into());
+    source.update(cx, |source, cx| source.seed("s", list, false, Default::default(), cx));
+    source.update(cx, |source, cx| {
+        source.set_image_scope("w".into(), "root".into(), cx);
+        source.set_task_controls(TaskControls { enabled: true, ..Default::default() }, cx);
+    });
+    slot.update(cx, |slot, _| {
+        assert_eq!(slot.scope, ("w".to_owned(), "root".to_owned()));
+        let asked = slot.state.request_stop_selected("c".into());
+        assert!(asked.is_some(), "the slot knows the session can stop a task");
+        assert!(!slot.state.can_stop_selected(), "one stop at a time");
+    });
+    source.update(cx, |source, cx| source.on_task_control_written(Write::StopTask, cx));
+    assert!(slot.read_with(cx, |slot, _| slot.state.can_stop_selected()), "the answer came");
+}
+
+#[gpui::test]
+fn a_slots_retry_asks_the_session_for_the_list(cx: &mut TestAppContext) {
+    let (source, slot) = one(cx);
+    sent(&source, cx);
+    slot.update(cx, |slot, cx| slot.retry_list(cx));
+    assert!(matches!(&sent(&source, cx)[..], [SubagentsRead::List { .. }]));
+    assert!(sent(&slot, cx).is_empty());
+}

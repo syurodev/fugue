@@ -300,6 +300,7 @@ fn row<T: CardHost>(
     let slide = px(-SLIDE * (1.0 - shown));
     let t = Tokens::of(cx);
     let (fg, muted, danger) = (t.fg, t.fg_muted, t.status_danger);
+    let name = line.title.clone();
     let title = div().truncate().text_size(px(TEXT_SM)).font_weight(FontWeight::MEDIUM).text_color(fg).map(|el| {
         if line.shimmer {
             el.child(ShimmerText::new(line.title).id(("card-shimmer", ix)))
@@ -318,7 +319,7 @@ fn row<T: CardHost>(
         let open = move |cx: &mut App| {
             this.update(cx, |this, cx| on_row(this, ix, true, cx)).ok();
         };
-        new_slot_button(("card-new-slot", ix), (group.clone(), shell.lit == Some(ix)), open, cx)
+        new_slot_button(("card-new-slot", ix), (group.clone(), shell.lit == Some(ix)), &name, open, cx)
             .debug_selector(move || format!("card-new-slot-{ix}"))
     });
     let content = div()

@@ -109,8 +109,8 @@ fn a_list_row_shows_its_button_only_while_the_keyboard_is_on_it(cx: &mut TestApp
     assert!(button.contains(&lit.center()));
 }
 
-#[gpui::test]
-fn a_row_of_the_card_opens_in_its_slot_or_apart(cx: &mut TestAppContext) {
+/// A drawn card and what was asked of it.
+fn card(cx: &mut TestAppContext) -> (Asked, gpui::Entity<SubagentCard>, &mut VisualTestContext) {
     setup(cx);
     cx.update(|cx| cx.set_reduce_motion(true));
     let asked = Asked::default();
@@ -124,23 +124,29 @@ fn a_row_of_the_card_opens_in_its_slot_or_apart(cx: &mut TestAppContext) {
         Root::new(card, window, cx)
     });
     cx.simulate_resize(gpui::size(screen_px(700.0), screen_px(600.0)));
-    let card = shown.unwrap_or_else(|| panic!("no card"));
-    // The card closes as a row is taken: it is opened for each press.
-    let open = |cx: &mut VisualTestContext| {
-        draw(cx);
-        cx.update(|window, cx| {
-            window.focus(&card.read(cx).shell.anchor_focus().clone(), cx);
-        });
-        draw(cx);
-        press("enter", cx);
-    };
+    (asked, shown.unwrap_or_else(|| panic!("no card")), cx)
+}
+
+/// The card closes as a row is taken: it is opened for each press.
+fn open(card: &gpui::Entity<SubagentCard>, cx: &mut VisualTestContext) {
+    draw(cx);
+    cx.update(|window, cx| {
+        window.focus(&card.read(cx).shell.anchor_focus().clone(), cx);
+    });
+    draw(cx);
+    press("enter", cx);
+}
+
+#[gpui::test]
+fn a_row_of_the_card_opens_in_its_slot_or_apart(cx: &mut TestAppContext) {
+    let (asked, card, cx) = card(cx);
     // The button is at the row's end: the row is pressed well left of it.
     let held = secondary(cx);
     for (left, modifiers) in [(100.0, Modifiers::default()), (100.0, held), (0.0, Modifiers::default())] {
-        open(cx);
+        open(&card, cx);
         click("card-new-slot-0", left, modifiers, cx);
     }
-    open(cx);
+    open(&card, cx);
     assert!(cx.debug_bounds("new-slot-lit").is_none(), "the card has the focus, no row has");
     press("down", cx);
     assert!(cx.debug_bounds("new-slot-lit").is_some());
@@ -150,4 +156,103 @@ fn a_row_of_the_card_opens_in_its_slot_or_apart(cx: &mut TestAppContext) {
     let apart: Vec<bool> = asked.iter().map(|(_, apart)| *apart).collect();
     assert_eq!(apart, [false, true, true, true], "{asked:?}");
     assert!(asked.iter().all(|(run, _)| *run == asked[0].0 && run.is_some()), "{asked:?}");
+}
+
+/// The focus of a list row stays with its run when a new one arrives above it.
+#[gpui::test]
+fn the_keyboard_stays_on_its_run_when_a_new_one_arrives(cx: &mut TestAppContext) {
+    setup(cx);
+    let asked = Asked::default();
+    let (told, mut shown) = (asked.clone(), None);
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let transcript = cx.new(|cx| Transcript::demo_host_rows(SESSION, cx));
+        let store = cx.new(|cx| SubagentsStore::demo(SESSION.into(), cx));
+        shown = Some(store.clone());
+        let approvals = cx.new(|_| ApprovalsStore::new(None));
+        let pick = move |run: String, apart: bool, _: &mut gpui::App| told.borrow_mut().push((Some(run), apart));
+        let open = std::sync::Arc::new(|_, _: &mut gpui::App| {});
+        Root::new(cx.new(|cx| SubagentsSlotView::new(store, transcript, approvals, |_, _| {}, open, pick, cx)), window, cx)
+    });
+    cx.simulate_resize(gpui::size(screen_px(700.0), screen_px(600.0)));
+    draw(cx);
+    let store = shown.unwrap_or_else(|| panic!("no store"));
+    cx.update(|window, cx| window.focus_next(cx));
+    draw(cx);
+    press("enter", cx);
+    let mut list = store.read_with(cx, |store, _| store.state().list().clone());
+    let mut newer = list.runs[0].clone();
+    newer.id = "newer".into();
+    list.runs.insert(0, newer);
+    store.update(cx, |store, cx| store.seed(SESSION, list, false, Default::default(), cx));
+    draw(cx);
+    press("enter", cx);
+    let asked = asked.borrow();
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert_eq!(asked[0], asked[1]);
+}
+
+/// The button of a card's row is part of the row: the arrows go on from it, and the row stays lit.
+#[gpui::test]
+fn the_arrows_go_on_from_the_button_of_a_card_row(cx: &mut TestAppContext) {
+    let (asked, card, cx) = card(cx);
+    open(&card, cx);
+    press("down", cx);
+    press("tab", cx);
+    assert!(cx.debug_bounds("new-slot-lit").is_some(), "the row is still the one");
+    press("down", cx);
+    press("enter", cx);
+    let second = asked.borrow().last().cloned();
+    open(&card, cx);
+    press("down", cx);
+    press("enter", cx);
+    assert_ne!(second, asked.borrow().last().cloned(), "down from the first row's button is the second row");
+}
+
+/// The line that stands for the rest of the runs opens the list, and offers no slot of its own.
+#[gpui::test]
+fn the_more_line_of_the_card_offers_no_new_slot(cx: &mut TestAppContext) {
+    let (_, card, cx) = card(cx);
+    let store = card.read_with(cx, |card, _| card.store.clone());
+    let mut list = store.read_with(cx, |store, _| store.state().list().clone());
+    let one = list.runs[0].clone();
+    let named = |n: usize| {
+        let mut run = one.clone();
+        run.id = format!("r{n}");
+        run
+    };
+    list.runs = (0..60).map(named).collect();
+    list.total = 60;
+    store.update(cx, |store, cx| store.seed(SESSION, list, false, Default::default(), cx));
+    open(&card, cx);
+    press("down", cx);
+    press("end", cx);
+    assert!(cx.debug_bounds("card-new-slot-49").is_some(), "the last run is in view");
+    assert!(cx.debug_bounds("card-new-slot-50").is_none());
+    assert!(cx.debug_bounds("new-slot-lit").is_none(), "the line has no button to light");
+}
+
+#[gpui::test]
+fn a_run_that_did_not_load_has_a_retry(cx: &mut TestAppContext) {
+    setup(cx);
+    let mut shown = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let transcript = cx.new(|cx| Transcript::demo_host_rows(SESSION, cx));
+        let store = cx.new(|cx| SubagentsStore::demo(SESSION.into(), cx));
+        shown = Some(store.clone());
+        let approvals = cx.new(|_| ApprovalsStore::new(None));
+        let open = std::sync::Arc::new(|_, _: &mut gpui::App| {});
+        let view = |cx: &mut gpui::Context<SubagentsSlotView>| {
+            SubagentsSlotView::new(store, transcript, approvals, |_, _| {}, open, |_, _, _| {}, cx)
+        };
+        Root::new(cx.new(view), window, cx)
+    });
+    cx.simulate_resize(gpui::size(screen_px(700.0), screen_px(600.0)));
+    let store = shown.unwrap_or_else(|| panic!("no store"));
+    store.update(cx, |store, cx| {
+        store.open_run("demo-sub-1".into(), cx);
+        store.fail_rows(cx);
+    });
+    draw(cx);
+    click("subagent-retry", 0.0, Modifiers::default(), cx);
+    assert_eq!(store.update(cx, |store, _| store.take_sent()).len(), 1);
 }
