@@ -43,6 +43,7 @@ impl Database {
             })
             .await?;
             this.memory.forget_connection(&id);
+            this.pools.close_conn(&id).await;
             match body {
                 Some(body) => {
                     this.delete_secret(&body.password_ref).await;

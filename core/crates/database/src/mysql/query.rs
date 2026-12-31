@@ -2,6 +2,7 @@
 
 use fugue_platform::errcode::Code;
 
+use crate::databases::{accept_database_name, ListErr, MAX_DATABASE_NAMES, MYSQL_LIST_DATABASES_SQL};
 use crate::mysql::packet::{classify_err_packet, PacketIo};
 use crate::scrub::clean_version;
 use crate::testconn::TestStep;
@@ -21,6 +22,66 @@ pub(crate) async fn ping_and_quit(io: &mut PacketIo, deprecate_eof: bool, passwo
     io.reset_seq();
     let _ = io.write_packet(&[COM_QUIT], TestStep::Query).await;
     Ok(clean_version(&version_raw))
+}
+
+/// Lists databases (schemas) accessible to the user. Returns `(names, ready)` where `ready` is
+/// `false` when the row cap was reached before EOF (caller must drop the connection).
+pub(crate) async fn list_databases(io: &mut PacketIo, deprecate_eof: bool, password: &[u8]) -> Result<(Vec<String>, bool), ListErr> {
+    io.reset_seq();
+    let mut cmd = Vec::with_capacity(1 + MYSQL_LIST_DATABASES_SQL.len());
+    cmd.push(COM_QUERY);
+    cmd.extend_from_slice(MYSQL_LIST_DATABASES_SQL.as_bytes());
+    io.write_packet(&cmd, TestStep::Query).await.map_err(ListErr::BeforeReply)?;
+
+    let first = io.read_packet_tagged(TestStep::Query).await?;
+    match first.first().copied() {
+        Some(0xFF) => return Err(ListErr::AfterReply(classify_err_packet(&first, TestStep::Query, password))),
+        // LOCAL INFILE request (0xFB): refuse immediately, open no file, send nothing.
+        Some(0xFB) => return Err(ListErr::AfterReply(WireErr::new(TestStep::Query, Code::DatabaseUnreachable))),
+        Some(0x00) => return Ok((Vec::new(), true)),
+        Some(_) => {}
+        None => return Err(ListErr::AfterReply(WireErr::new(TestStep::Query, Code::DatabaseUnreachable))),
+    }
+    let (col_count, _) =
+        read_lenenc_int(&first).ok_or_else(|| ListErr::AfterReply(WireErr::new(TestStep::Query, Code::DatabaseUnreachable)))?;
+    if col_count == 0 {
+        return Ok((Vec::new(), true));
+    }
+    for _ in 0..col_count {
+        let pkt = io.read_packet(TestStep::Query).await.map_err(ListErr::AfterReply)?;
+        if pkt.first() == Some(&0xFF) {
+            return Err(ListErr::AfterReply(classify_err_packet(&pkt, TestStep::Query, password)));
+        }
+    }
+    if !deprecate_eof {
+        let eof = io.read_packet(TestStep::Query).await.map_err(ListErr::AfterReply)?;
+        if eof.first() != Some(&0xFE) || eof.len() >= 9 {
+            return Err(ListErr::AfterReply(WireErr::new(TestStep::Query, Code::DatabaseUnreachable)));
+        }
+    }
+
+    let mut names = Vec::new();
+    let mut rows_seen = 0usize;
+    loop {
+        let row = io.read_packet(TestStep::Query).await.map_err(ListErr::AfterReply)?;
+        match row.first().copied() {
+            Some(0xFF) => return Err(ListErr::AfterReply(classify_err_packet(&row, TestStep::Query, password))),
+            Some(0xFE) if deprecate_eof || row.len() < 9 => return Ok((names, true)),
+            Some(_) => {
+                rows_seen += 1;
+                if let Some(bytes) = parse_first_text_col(&row).map_err(ListErr::AfterReply)? {
+                    if let Some(name) = accept_database_name(&bytes) {
+                        names.push(name);
+                    }
+                }
+                if rows_seen >= MAX_DATABASE_NAMES {
+                    // Stop without draining remaining rows; caller drops the connection.
+                    return Ok((names, false));
+                }
+            }
+            None => return Err(ListErr::AfterReply(WireErr::new(TestStep::Query, Code::DatabaseUnreachable))),
+        }
+    }
 }
 
 async fn query_first_col(io: &mut PacketIo, deprecate_eof: bool, sql: &str, password: &[u8]) -> Result<Option<Vec<u8>>, WireErr> {

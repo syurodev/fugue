@@ -17,8 +17,9 @@ use tokio::net::TcpStream;
 use tokio_util::bytes::BytesMut;
 use zeroize::Zeroizing;
 
+use crate::databases::{accept_database_name, ListErr, MAX_DATABASE_NAMES, PG_LIST_DATABASES_SQL};
 use crate::model::{Auth, Connection};
-use crate::pg::wire::{classify_error_response, parse_first_column, parse_sasl_mechanisms, read_message};
+use crate::pg::wire::{classify_error_response, parse_first_column, parse_sasl_mechanisms, read_message, read_message_tagged};
 use crate::scrub::clean_version;
 use crate::testconn::TestStep;
 use crate::tls::cert_hash::tls_server_end_point;
@@ -194,6 +195,64 @@ pub(crate) async fn ping_and_terminate(stream: &mut DbStream, password: &[u8]) -
     let version_raw = version_bytes.map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
     terminate(stream).await;
     Ok(clean_version(&version_raw))
+}
+
+async fn read_msg_tagged(stream: &mut DbStream, buf: &mut BytesMut, step: TestStep) -> Result<(Message, Vec<u8>), ListErr> {
+    match stream {
+        DbStream::Plain(s) => read_message_tagged(s, buf, step).await,
+        DbStream::Tls(s) => read_message_tagged(s.as_mut(), buf, step).await,
+    }
+}
+
+/// Lists databases accessible to the user. Returns `(names, ready)` where `ready` is `false`
+/// when the row cap was reached before `ReadyForQuery` (caller must drop the connection).
+pub(crate) async fn list_databases(stream: &mut DbStream, password: &[u8]) -> Result<(Vec<String>, bool), ListErr> {
+    let mut out = BytesMut::new();
+    frontend::query(PG_LIST_DATABASES_SQL, &mut out)
+        .map_err(|_| ListErr::BeforeReply(WireErr::new(TestStep::Query, Code::DatabaseUnreachable)))?;
+    write_buf(stream, &out, TestStep::Query).await.map_err(ListErr::BeforeReply)?;
+
+    let mut in_buf = BytesMut::new();
+    let mut names = Vec::new();
+    let mut rows_seen = 0usize;
+    let mut query_err: Option<WireErr> = None;
+    let mut first = true;
+    loop {
+        let (msg, raw) = if first {
+            first = false;
+            read_msg_tagged(stream, &mut in_buf, TestStep::Query).await?
+        } else {
+            read_msg(stream, &mut in_buf, TestStep::Query).await.map_err(ListErr::AfterReply)?
+        };
+        match msg {
+            Message::DataRow(_) => {
+                rows_seen += 1;
+                if let Some(bytes) = parse_first_column(&raw) {
+                    if let Some(name) = accept_database_name(&bytes) {
+                        names.push(name);
+                    }
+                }
+                if rows_seen >= MAX_DATABASE_NAMES {
+                    // Stop without draining remaining rows; caller drops the connection.
+                    return Ok((names, false));
+                }
+            }
+            Message::ErrorResponse(_) => {
+                query_err = Some(classify_error_response(&raw, TestStep::Query, password));
+            }
+            Message::ReadyForQuery(_) => break,
+            Message::RowDescription(_)
+            | Message::CommandComplete(_)
+            | Message::EmptyQueryResponse
+            | Message::ParameterStatus(_)
+            | Message::NoticeResponse(_) => {}
+            _ => return Err(ListErr::AfterReply(WireErr::new(TestStep::Query, Code::DatabaseUnreachable))),
+        }
+    }
+    if let Some(err) = query_err {
+        return Err(ListErr::AfterReply(err));
+    }
+    Ok((names, true))
 }
 
 async fn simple_query_first_col(stream: &mut DbStream, sql: &str, password: &[u8]) -> Result<Option<Vec<u8>>, WireErr> {

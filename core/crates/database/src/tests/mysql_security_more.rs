@@ -42,6 +42,7 @@ async fn item1_hostile_server_rsa_keys_are_refused_without_panicking() {
     let valid_key = TestRsaKey::generate();
     let cases = [
         ("empty", Vec::new(), CANARY.to_owned()),
+        ("empty_pem_body", b"-----BEGIN PUBLIC KEY-----\n-----END PUBLIC KEY-----\n".to_vec(), CANARY.to_owned()),
         ("malformed", b"-----BEGIN PUBLIC KEY-----\nnot-base64!!\n-----END PUBLIC KEY-----\n".to_vec(), CANARY.to_owned()),
         ("over_4kib", vec![b'A'; 4 * 1024 + 1], CANARY.to_owned()),
         ("modulus_1024", synthetic_rsa_pem(128, &[0x01, 0x00, 0x01]), CANARY.to_owned()),

@@ -5,6 +5,7 @@ use postgres_protocol::message::backend::Message;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio_util::bytes::BytesMut;
 
+use crate::databases::ListErr;
 use crate::scrub::scrub;
 use crate::testconn::TestStep;
 use crate::transport::WireErr;
@@ -20,11 +21,21 @@ pub(crate) async fn read_message<S: AsyncRead + Unpin>(
     buf: &mut BytesMut,
     step: TestStep,
 ) -> Result<(Message, Vec<u8>), WireErr> {
+    read_message_tagged(stream, buf, step).await.map_err(ListErr::into_wire)
+}
+
+/// Reads the first backend message of a query, reporting an I/O failure on the 5-byte header as
+/// [`ListErr::BeforeReply`] so a dead reused connection can be retried once.
+pub(crate) async fn read_message_tagged<S: AsyncRead + Unpin>(
+    stream: &mut S,
+    buf: &mut BytesMut,
+    step: TestStep,
+) -> Result<(Message, Vec<u8>), ListErr> {
     let mut header = [0u8; 5];
-    stream.read_exact(&mut header).await.map_err(|_| WireErr::new(step, Code::DatabaseUnreachable))?;
+    stream.read_exact(&mut header).await.map_err(|_| ListErr::BeforeReply(WireErr::new(step, Code::DatabaseUnreachable)))?;
     let len = u32::from_be_bytes([header[1], header[2], header[3], header[4]]) as usize;
     if !(4..=MAX_PG_MESSAGE_BYTES).contains(&len) {
-        return Err(WireErr::new(step, Code::DatabaseUnreachable));
+        return Err(ListErr::AfterReply(WireErr::new(step, Code::DatabaseUnreachable)));
     }
     let body_len = len - 4;
     buf.clear();
@@ -32,13 +43,13 @@ pub(crate) async fn read_message<S: AsyncRead + Unpin>(
     buf.extend_from_slice(&header);
     buf.resize(5 + body_len, 0);
     if body_len > 0 {
-        stream.read_exact(&mut buf[5..]).await.map_err(|_| WireErr::new(step, Code::DatabaseUnreachable))?;
+        stream.read_exact(&mut buf[5..]).await.map_err(|_| ListErr::AfterReply(WireErr::new(step, Code::DatabaseUnreachable)))?;
     }
     let raw = if matches!(header[0], b'E' | b'R' | b'D') { buf[5..].to_vec() } else { Vec::new() };
     let parse_err = if step == TestStep::Auth { Code::DatabaseAuthFailed } else { Code::DatabaseUnreachable };
     match Message::parse(buf) {
         Ok(Some(msg)) => Ok((msg, raw)),
-        Ok(None) | Err(_) => Err(WireErr::new(step, parse_err)),
+        Ok(None) | Err(_) => Err(ListErr::AfterReply(WireErr::new(step, parse_err))),
     }
 }
 

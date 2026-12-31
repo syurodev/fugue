@@ -3,20 +3,16 @@
 use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
-use tokio::net::TcpStream;
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
+use crate::connect::{connect_once, RawConn};
 use crate::memory::Slot;
-use crate::model::{Auth, Connection, Draft, Engine, SaveMode, ScopeKind, Secrets, SslMode, MAX_SECRET_BYTES};
+use crate::model::{Auth, Connection, Draft, SaveMode, ScopeKind, Secrets, MAX_SECRET_BYTES};
 use crate::mysql;
 use crate::pg;
-use crate::ports::TunnelForward;
-use crate::records;
 use crate::save::{check_ssh, same_endpoint};
 use crate::service::{locked, Database};
-use crate::tls;
-use crate::transport::WireErr;
 use crate::validate::{invalid, normalize};
 
 /// Bounds one connection attempt (tunnel, TCP, TLS, auth, query).
@@ -130,7 +126,12 @@ impl Database {
         Ok(password)
     }
 
-    async fn read_stored_secret(&self, stored: &Connection, body: &records::Body, slot: Slot) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
+    async fn read_stored_secret(
+        &self,
+        stored: &Connection,
+        body: &crate::records::Body,
+        slot: Slot,
+    ) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
         let value = match stored.save_mode {
             SaveMode::Forever => {
                 let reference = match slot {
@@ -186,110 +187,23 @@ impl Database {
     }
 
     async fn run_test_steps(&self, c: &Connection, workspace_id: &str, password: &[u8], emit: &mut impl FnMut(StepEvent)) -> TestResult {
-        // Tunnel step (holds forward until end of this function, dropped on every path).
-        let _forward: Option<TunnelForward> = if !c.settings.ssh_config_id.is_empty() {
-            let Some(ssh) = &self.parts.ssh else {
-                return fail_with(StepEvent::failed(TestStep::Tunnel, Code::DatabaseTunnelFailed), String::new(), emit);
-            };
-            match tokio::time::timeout(CONNECT_TIMEOUT, ssh.forward(&c.settings.ssh_config_id, workspace_id, &c.settings.host, c.port))
-                .await
-            {
-                Ok(Ok(fwd)) => {
-                    emit(StepEvent::ok(TestStep::Tunnel));
-                    Some(fwd)
-                }
-                Ok(Err(err)) => {
-                    let ev = StepEvent {
-                        step: TestStep::Tunnel,
-                        status: TestStepStatus::Failed,
-                        error_code: Some(Code::DatabaseTunnelFailed),
-                        tunnel_error_code: Some(err.code()),
-                    };
-                    return fail_with(ev, String::new(), emit);
-                }
-                Err(_) => return fail_with(StepEvent::failed(TestStep::Tunnel, Code::DatabaseTunnelFailed), String::new(), emit),
-            }
-        } else {
-            None
+        let conn = match connect_once(self.parts.ssh.as_deref(), c, workspace_id, password, &self.parts.home, 1, emit).await {
+            Ok(conn) => conn,
+            Err(fail) => return fail_with(fail.step_event(), fail.server_message, emit),
         };
-
-        // TCP step.
-        let tcp_res = match &_forward {
-            Some(fwd) => tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(fwd.address())).await,
-            None => tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((c.settings.host.as_str(), c.port))).await,
-        };
-        let stream = match tcp_res {
-            Ok(Ok(s)) => {
-                emit(StepEvent::ok(TestStep::Tcp));
-                s
-            }
-            Ok(Err(_)) => return fail_with(StepEvent::failed(TestStep::Tcp, Code::DatabaseUnreachable), String::new(), emit),
-            Err(_) => return fail_with(StepEvent::failed(TestStep::Tcp, Code::DatabaseTimeout), String::new(), emit),
-        };
-
-        // Shared TLS config build when SSL is enabled.
-        let tls_cfg = if c.ssl_mode == SslMode::Disable {
-            None
-        } else {
-            let (conn_clone, home) = (c.clone(), self.parts.home.clone());
-            match tokio::task::spawn_blocking(move || tls::build_config_blocking(&conn_clone, &home)).await {
-                Ok(Ok(cfg)) => Some(cfg),
-                Ok(Err(err)) => {
-                    let code = if err.code() == Code::DatabaseFileInvalid { Code::DatabaseFileInvalid } else { Code::DatabaseTLSFailed };
-                    return fail_with(StepEvent::failed(TestStep::Ssl, code), String::new(), emit);
-                }
-                Err(_) => return fail_with(StepEvent::failed(TestStep::Ssl, Code::DatabaseTLSFailed), String::new(), emit),
+        let ping_res = match conn.raw {
+            RawConn::Postgres { mut stream } => tokio::time::timeout(CONNECT_TIMEOUT, pg::ping_and_terminate(&mut stream, password)).await,
+            RawConn::MySql { mut io, deprecate_eof } => {
+                tokio::time::timeout(CONNECT_TIMEOUT, mysql::query::ping_and_quit(&mut io, deprecate_eof, password)).await
             }
         };
-
-        match c.engine {
-            Engine::Postgres => run_postgres(stream, c, password, tls_cfg, emit).await,
-            Engine::MySql => mysql::run_test(stream, c, password, tls_cfg, emit).await,
-        }
-    }
-}
-
-async fn run_postgres(
-    stream: TcpStream,
-    c: &Connection,
-    password: &[u8],
-    tls_cfg: Option<std::sync::Arc<rustls::ClientConfig>>,
-    emit: &mut impl FnMut(StepEvent),
-) -> TestResult {
-    let (mut pg_stream, leaf_der) = if let Some(cfg) = tls_cfg {
-        match tokio::time::timeout(CONNECT_TIMEOUT, pg::upgrade_tls(stream, &c.settings.host, cfg)).await {
-            Ok(Ok(upgraded)) => {
-                emit(StepEvent::ok(TestStep::Ssl));
-                upgraded
+        match ping_res {
+            Ok(Ok(server_version)) => {
+                emit(StepEvent::ok(TestStep::Query));
+                TestResult { ok: true, failed: None, server_version, server_message: String::new() }
             }
-            Ok(Err(err)) => return fail_with(StepEvent::failed(err.step, err.code), err.server_message, emit),
-            Err(_) => return fail_with(StepEvent::failed(TestStep::Ssl, Code::DatabaseTimeout), String::new(), emit),
+            Ok(Err(err)) => fail_with(StepEvent::failed(err.step, err.code), err.server_message, emit),
+            Err(_) => fail_with(StepEvent::failed(TestStep::Query, Code::DatabaseTimeout), String::new(), emit),
         }
-    } else {
-        emit(StepEvent::ok(TestStep::Ssl));
-        (crate::transport::DbStream::Plain(stream), None)
-    };
-
-    let auth_res = tokio::time::timeout(CONNECT_TIMEOUT, pg::startup_and_auth(&mut pg_stream, c, password, leaf_der.as_deref())).await;
-    match auth_res {
-        Ok(Ok(())) => {
-            emit(StepEvent::ok(TestStep::Auth));
-            emit(StepEvent::ok(TestStep::Database));
-        }
-        Ok(Err(WireErr { step: TestStep::Database, code, server_message })) => {
-            emit(StepEvent::ok(TestStep::Auth));
-            return fail_with(StepEvent::failed(TestStep::Database, code), server_message, emit);
-        }
-        Ok(Err(err)) => return fail_with(StepEvent::failed(err.step, err.code), err.server_message, emit),
-        Err(_) => return fail_with(StepEvent::failed(TestStep::Auth, Code::DatabaseTimeout), String::new(), emit),
-    }
-
-    match tokio::time::timeout(CONNECT_TIMEOUT, pg::ping_and_terminate(&mut pg_stream, password)).await {
-        Ok(Ok(server_version)) => {
-            emit(StepEvent::ok(TestStep::Query));
-            TestResult { ok: true, failed: None, server_version, server_message: String::new() }
-        }
-        Ok(Err(err)) => fail_with(StepEvent::failed(err.step, err.code), err.server_message, emit),
-        Err(_) => fail_with(StepEvent::failed(TestStep::Query, Code::DatabaseTimeout), String::new(), emit),
     }
 }
