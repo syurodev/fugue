@@ -89,7 +89,7 @@ pub use controls::{
     switch, text_input, textarea, ButtonKind, ControlSize, CONTROL_H, CONTROL_H_COMPACT,
 };
 pub use dialog::{open_dialog, DialogSpec};
-pub use dialog_rules::{hidden as is_hidden_char, shown_name as written_out};
+pub use dialog_rules::{hidden as is_hidden_char, reorders as reorders_text, shown_file_name};
 pub use dialogs::{pick_new_path, pick_paths, Dialog, PickKind, PickOptions};
 pub use fonts::{load_fonts, FONT_FILES};
 pub use glide::{glide, Glide};

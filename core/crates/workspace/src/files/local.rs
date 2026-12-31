@@ -172,7 +172,8 @@ impl Workspaces {
             .roots
             .iter()
             .filter(|root| !workspace.invalid_roots.contains_key(&root.name) && !crate::root::is_missing(root))
-            .find(|root| is_below(&resolved_path, &root.path))
+            // The root itself is in its own root, with nothing below it.
+            .find(|root| resolved_path == root.path || is_below(&resolved_path, &root.path))
             .map(|root| (root.name.clone(), resolved_path[root.path.len()..].trim_start_matches('/').to_owned()))
             .unwrap_or_default();
         let stat = place.stat.as_ref().ok_or_else(not_found)?;

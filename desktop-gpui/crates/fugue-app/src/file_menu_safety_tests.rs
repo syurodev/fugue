@@ -10,7 +10,7 @@ fn heading(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> String {
 }
 
 fn hidden(words: &str) -> bool {
-    words.chars().any(|c| c != ' ' && ui_kit::is_hidden_char(c))
+    words.chars().any(ui_kit::reorders_text)
 }
 
 #[gpui::test]
@@ -143,4 +143,26 @@ fn a_press_from_before_a_lock_opens_nothing_after_the_unlock(cx: &mut TestAppCon
         frame.file_checked(&CodeUpdate::Checked { owner, at, result: read("/work/repo/a.pdf", true) }, cx);
     });
     assert!(handed(&frame, cx).is_empty());
+}
+
+/// Names as systems and people make them: a narrow space in a screenshot's, a joined emoji, odd spaces.
+#[gpui::test]
+fn an_ordinary_name_is_copied_as_it_is(cx: &mut TestAppContext) {
+    let (frame, cx) = opened(cx);
+    let names = [
+        "Screenshot 2026-12-31 at 9.41.00\u{202f}PM.png",
+        "\u{2764}\u{fe0f} \u{1f468}\u{200d}\u{1f4bb}.md",
+        "a\u{a0}b.md",
+        "c\u{3000}d.md",
+    ];
+    for name in names {
+        let path = format!("/work/repo/{name}");
+        menu_of(&frame, cx, &path, 0);
+        assert_eq!(heading(&frame, cx), FileTarget::new(&path, 0, 0).label());
+        cx.simulate_keystrokes("escape");
+        pick(&frame, cx, &path, 0, FileDo::CopyPath);
+        let press = question(&frame, cx, false).unwrap();
+        answer(&frame, cx, press, read(&path, false));
+        assert_eq!(clipboard(cx).as_deref(), Some(path.as_str()));
+    }
 }

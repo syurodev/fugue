@@ -163,6 +163,16 @@ fn a_local_file_may_be_anywhere_but_in_fugue() {
 }
 
 #[test]
+fn a_root_itself_is_in_that_root() {
+    let fx = Fixture::new();
+    let (repo, ws) = fx.workspace();
+    for (root, path) in [("", repo.to_str().unwrap()), ("repo", ".")] {
+        let read = fx.service.look_local_file(&ws, root, path).unwrap();
+        assert_eq!((read.root_name.as_str(), read.root_relative_path.as_str()), ("repo", ""), "{path}");
+    }
+}
+
+#[test]
 fn only_a_harmless_file_is_opened_with_its_application() {
     let at = |path: &str, directory, mode| open_action(std::path::Path::new(path), directory, mode);
     for harmless in ["/a/b.md", "/a/B.PDF", "/a/c.rs", "/a/d.json"] {

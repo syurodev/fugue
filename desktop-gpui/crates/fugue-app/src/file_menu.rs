@@ -8,7 +8,7 @@ use gpui::{Context, SharedString, Window};
 use gpui_component::notification::Notification;
 use gpui_component::WindowExt as _;
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{copy_text, is_hidden_char, open_approved, reveal, written_out, HostApproval, LocalPath, MenuEntry, MenuItem};
+use ui_kit::{copy_text, open_approved, reorders_text, reveal, shown_file_name, HostApproval, LocalPath, MenuEntry, MenuItem};
 use ui_kit::{COPY_PATH, OPEN_WITH_DEFAULT, SHOW_IN_FILES};
 
 use crate::file_find::{in_own_window, tail, Place, SAID};
@@ -79,6 +79,10 @@ fn relative(read: &FileRead, file: &FileTarget) -> Option<String> {
         "" => ".",
         below => below,
     };
+    // Where there are several roots, the root itself is its name.
+    if below == "." && read.several_roots {
+        return Some(FileTarget { path: read.root_name.clone(), ..file.clone() }.label());
+    }
     let root = Some(read.root_name.as_str()).filter(|root| read.several_roots && !root.is_empty());
     let path = root.map_or_else(|| below.to_owned(), |root| format!("{root}/{below}"));
     Some(FileTarget { path, ..file.clone() }.label())
@@ -119,14 +123,14 @@ pub(crate) type Handed = (Hand, std::path::PathBuf);
 
 /// Whether `text` may be put on the clipboard: a paste of a line break into a terminal runs what is before it.
 fn copyable(text: &str) -> bool {
-    !text.chars().any(is_hidden_char)
+    !text.chars().any(reorders_text)
 }
 
 /// A name as a notice says it.
 fn said(name: &str) -> String {
     let end = tail(name, SAID);
     let cut = if end.len() < name.len() { "…" } else { "" };
-    format!("{cut}{}", written_out(end))
+    format!("{cut}{}", shown_file_name(end))
 }
 
 impl AppFrame {
@@ -293,7 +297,7 @@ impl AppFrame {
 
     fn copied(&mut self, text: String, name: &str, cx: &mut Context<Self>) {
         if !copyable(&text) {
-            return self.warn(format!("The path of {name} has hidden characters, so it is not copied."), cx);
+            return self.warn(format!("The path of {name} has control or direction characters, so it is not copied."), cx);
         }
         copy_text(text, cx);
         in_own_window(cx, |window, cx| window.push_notification(Notification::success("Path copied"), cx));

@@ -6,7 +6,7 @@
 //! Enter and Escape drive it; a press outside closes it and goes no further; the keyboard goes back where it was.
 //! Do not draw it inside a dialog's body.
 
-use crate::dialog_rules::shown_name;
+use crate::dialog_rules::shown_file_name;
 use std::rc::Rc;
 
 use gpui::prelude::*;
@@ -128,7 +128,7 @@ impl ContextMenu {
         };
         // A heading is a name from outside: nothing hidden in it may lay it over rows or turn it round.
         let plain = |entry| match entry {
-            MenuEntry::Heading(words) => MenuEntry::Heading(shown_name(&words).into()),
+            MenuEntry::Heading(words) => MenuEntry::Heading(shown_file_name(&words).into()),
             other => other,
         };
         let entries: Vec<MenuEntry> = entries.into_iter().map(plain).collect();

@@ -3,7 +3,6 @@
 //! it. A source that cannot be drawn shows its code and one reason. The drawing and what is kept of it:
 //! `fugue_store::Diagrams`.
 
-use crate::file_menu::not_a_name;
 use gpui::prelude::*;
 use gpui::{canvas, div, img, AnyElement, App, Entity, ImageSource, ObjectFit, Role, SharedString, Window};
 use gpui_component::skeleton::Skeleton;
@@ -211,7 +210,6 @@ fn picture_or_wait(
         let line = div().flex().justify_center().p(ui_kit::px(PAD - 2.0)).child(button);
         let scroll = h_scroll(SharedString::from(format!("{id}:scroll")), line).handle(scrolled);
         let area = div().id(SharedString::from(format!("{id}:picture"))).w_full().min_w_0().child(scroll);
-        let area = not_a_name(area);
         return match growing {
             Some(from) => {
                 let to = height + ui_kit::px(2.0 * PAD);
