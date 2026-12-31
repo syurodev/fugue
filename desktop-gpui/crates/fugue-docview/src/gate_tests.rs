@@ -234,6 +234,16 @@ fn an_opener_of_a_long_block_counts_wherever_it_stands() {
     assert_eq!(counted(&"A `Vec<T>` or a Vec<T> here.\n\n".repeat(200)), Some(true));
 }
 
+/// Each of them beside another tag is asked about; alone it is not.
+#[test]
+fn an_element_read_in_a_way_of_its_own_beside_another_tag_is_asked_about() {
+    let names = ["script", "style", "xmp", "iframe", "noembed", "noframes", "noscript", "plaintext", "textarea", "title", "svg", "math"];
+    for name in names.into_iter().chain(["template"]) {
+        assert_eq!(counted(&format!("a <br> and <{}>", name.to_uppercase())), None, "{name}");
+        assert_eq!(counted(&format!("a <{name}>")), Some(true), "{name}");
+    }
+}
+
 /// A byte order mark or an odd footnote label hides no container.
 #[test]
 fn containers_are_counted_behind_a_mark_and_a_label() {
