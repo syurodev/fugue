@@ -136,5 +136,7 @@ pub use theme::{
 pub use timing::{Follow, Opening};
 pub use travel::{Travel, TravelAt};
 pub use virtual_list::{RenderRow, RowState, VirtualList};
-pub use widgets::{button_glyph, gauge, island, lucide, no_click, panel_card, pill, pill_with_icon, ring, spinner, ICON_MD, ICON_SM};
+pub use widgets::{
+    button_glyph, gauge, island, lucide, no_click, panel_card, pill, pill_of, pill_with_icon, ring, spinner, ICON_MD, ICON_SM,
+};
 pub use working_text::{working_text, SweepClock};

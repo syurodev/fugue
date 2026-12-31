@@ -1,5 +1,5 @@
 //! Master-detail Subagents slot view (FUG-555): lists all subagent runs for a session (active
-//! first, then newest) and drills into a run's paged transcript with Now bar, Stop button, tail
+//! first, then newest) and drills into a run's paged transcript with Stop button, tail
 //! following, and Jump to latest. All fixed text comes from `TranscriptSubagentWording`.
 
 use std::collections::HashMap;
@@ -8,17 +8,16 @@ use std::sync::Arc;
 
 use fugue_store::{ApprovalsStore, Lit, Shimmer, SubagentRun, SubagentsStore, Transcript};
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, Context, Entity, FocusHandle, IntoElement, Render, Window};
+use gpui::{div, AnyElement, App, Context, Entity, FocusHandle, IntoElement, Render, WeakEntity, Window};
 use gpui_component::message_scroller::MessageScroller;
-use gpui_component::{h_flex, v_flex};
+use gpui_component::v_flex;
 use gpui_kit_assets::IconName as Lucide;
 
 use ui_kit::{
-    button, labeled_icon_button, lucide, pill, running_dot, while_selecting, ButtonKind, ControlSize, EmptyState, SweepClock, Tokens,
-    COLUMN, GUTTER, ICON_SM,
+    button, labeled_icon_button, lucide, running_dot, while_selecting, ButtonKind, ControlSize, EmptyState, SweepClock, Tokens, GUTTER,
+    ICON_SM,
 };
 
-use crate::subagents_now_bar::now_bar;
 use crate::trow::{Ctx, HoldFn, OpenInboxFn};
 use crate::trow_subagent;
 use ui_kit::px;
@@ -28,10 +27,10 @@ use body::run_body;
 /// A run pressed in a slot's list, and whether it was asked for in a new slot.
 type PickFn = Rc<dyn Fn(String, bool, &mut App)>;
 
-const HEADER_GAP: f32 = 8.0;
-
 #[path = "subagents_body.rs"]
 mod body;
+#[path = "subagents_run_header.rs"]
+mod header;
 #[path = "subagents_light.rs"]
 mod light;
 #[path = "subagents_list.rs"]
@@ -52,6 +51,8 @@ pub struct SubagentsSlotView {
     /// One for each row of the list, to know which the keyboard is on.
     rows: HashMap<String, FocusHandle>,
     keep: crate::keep_place::KeepPlace,
+    /// How wide the header over an open run was last laid out, in design pixels; 0 before that.
+    header_w: f32,
 }
 
 impl SubagentsSlotView {
@@ -78,6 +79,7 @@ impl SubagentsSlotView {
             on_open_file,
             on_pick: Rc::new(on_pick),
             keep: Default::default(),
+            header_w: 0.0,
         }
     }
 
@@ -102,19 +104,6 @@ impl SubagentsSlotView {
         }
     }
 
-    fn phase_badge(run: &SubagentRun, cx: &App) -> Option<AnyElement> {
-        if run.is_active() || run.phase_label.is_empty() {
-            return None;
-        }
-        let t = Tokens::of(cx);
-        let (bg, fg) = match run.phase.as_str() {
-            "finished" => (t.tone_success.bg, t.tone_success.fg),
-            "failed" => (t.tone_danger.bg, t.tone_danger.fg),
-            _ => (t.tone_neutral.bg, t.tone_neutral.fg),
-        };
-        Some(pill(run.phase_label.clone(), bg, fg, cx).into_any_element())
-    }
-
     fn render_locked() -> AnyElement {
         div()
             .size_full()
@@ -126,7 +115,7 @@ impl SubagentsSlotView {
             .into_any_element()
     }
 
-    fn render_detail(&self, run: &SubagentRun, cx: &App) -> AnyElement {
+    fn render_detail(&self, run: &SubagentRun, view: WeakEntity<Self>, window: &Window, cx: &App) -> AnyElement {
         let t = Tokens::of(cx);
         let store = self.store.read(cx);
         let state = store.state();
@@ -136,55 +125,7 @@ impl SubagentsSlotView {
         let row_count = state.detail_rows().rows().len();
         let has_more = state.detail_has_more();
 
-        let back_store = self.store.clone();
-        let back_btn = labeled_icon_button(
-            "subagent-back-button",
-            wording.back_label.clone(),
-            ButtonKind::Ghost,
-            Lucide::ArrowLeft,
-            ControlSize::Compact,
-            cx,
-        )
-        .on_click(move |_, _, cx| back_store.update(cx, |s, cx| s.back_to_list(cx)));
-
-        let stop_btn = (state.can_stop_selected() && !wording.stop_label.is_empty()).then(|| {
-            let stop_store = self.store.clone();
-            labeled_icon_button(
-                "subagent-stop-button",
-                wording.stop_label.clone(),
-                ButtonKind::Secondary,
-                Lucide::Square,
-                ControlSize::Compact,
-                cx,
-            )
-            .on_click(move |_, _, cx| stop_store.update(cx, |s, cx| s.stop_selected(cx)))
-        });
-
-        let header = div().flex_shrink_0().w_full().px(px(GUTTER)).pt_3().flex().justify_center().child(
-            h_flex()
-                .w_full()
-                .max_w(px(COLUMN))
-                .pb_2()
-                .gap(px(HEADER_GAP))
-                .items_center()
-                .justify_between()
-                .border_b_1()
-                .border_color(t.border_subtle)
-                // The slot's title names the subagent: it is not said again here.
-                .child(back_btn)
-                .child(h_flex().flex_shrink_0().gap_2().items_center().children(Self::phase_badge(run, cx)).children(stop_btn)),
-        );
-
-        let now = run.now.as_ref().filter(|_| run.is_active() && !state.locked()).map(|model| {
-            div()
-                .flex_shrink_0()
-                .w_full()
-                .px(px(GUTTER))
-                .pt_2()
-                .flex()
-                .justify_center()
-                .child(div().w_full().max_w(px(COLUMN)).child(now_bar(model, cx)))
-        });
+        let header = self.header(run, view, window, cx);
 
         let load_more = has_more.then(|| {
             let more_store = self.store.clone();
@@ -268,7 +209,6 @@ impl SubagentsSlotView {
             .relative()
             .size_full()
             .child(header)
-            .children(now)
             .children(load_more)
             .child({
                 let column = while_selecting(div().relative().flex_1().min_h_0(), move |cx| hold(cx));
@@ -291,7 +231,7 @@ impl Render for SubagentsSlotView {
         }
         if let Some(run) = state.selected_run().cloned() {
             self.store.update(cx, |s, cx| s.keep_view(cx));
-            return self.render_detail(&run, cx);
+            return self.render_detail(&run, cx.entity().downgrade(), window, cx);
         }
         // The focus stays with its run: a new one arrives above the others.
         let runs: Vec<String> = self.store.read(cx).state().list().runs.iter().map(|run| run.id.clone()).collect();

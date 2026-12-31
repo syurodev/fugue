@@ -11,7 +11,7 @@ use ui_kit::{lucide, spinner, Tokens, ICON_SM};
 use crate::card_parts::{body, mark_slot, one_line, Body, Head, Layout, Line};
 use crate::subagent_card::SubagentCard;
 use crate::subagents_header::{Face, Status, PILL_RUNS};
-use crate::subagents_now_bar::now_bar_box;
+use crate::subagents_now_bar::now_bar;
 use crate::tree_row::mark_letter;
 
 /// The rows built at most; the rest are behind the slot's list.
@@ -181,7 +181,7 @@ impl SubagentCard {
         let parts = Body {
             head: Head { title: card.title.clone(), sub: card.leads.clone(), working: card.working, lead: card.faces.first().cloned() },
             lines,
-            footer: card.now.as_ref().map(|now| now_bar_box(now, true, cx)),
+            footer: card.now.as_ref().map(|now| now_bar(now, cx)),
             flying: card.faces.len(),
             on_title: Self::open_list,
             on_row: Self::open_row,
