@@ -49,16 +49,16 @@ fn at(key: &str) -> Shimmer {
 
 #[test]
 fn the_waiting_words_win_over_every_running_row() {
-    assert_eq!(pick(&running(), true, Hush::default(), &HashSet::new()), Shimmer::Words);
+    assert_eq!(pick(&running(), true, Hush::default(), &HashSet::new(), true), Shimmer::Words);
 }
 
 #[test]
 fn without_words_the_lowest_running_row_shimmers() {
-    assert_eq!(pick(&running(), false, Hush::default(), &HashSet::new()), at("c"));
+    assert_eq!(pick(&running(), false, Hush::default(), &HashSet::new(), true), at("c"));
     let older = state(vec![work("g", true), row("t", "reasoning")], vec![thought("t", true)]);
-    assert_eq!(pick(&older, false, Hush::default(), &HashSet::new()), at("t"));
+    assert_eq!(pick(&older, false, Hush::default(), &HashSet::new(), true), at("t"));
     let group = state(vec![work("g", true), row("t", "reasoning")], vec![thought("t", false)]);
-    assert_eq!(pick(&group, false, Hush::default(), &HashSet::new()), at("g"));
+    assert_eq!(pick(&group, false, Hush::default(), &HashSet::new(), true), at("g"));
 }
 
 /// A subagent left in the background keeps its group "running" after its turn: a later turn must not light it.
@@ -66,14 +66,41 @@ fn without_words_the_lowest_running_row_shimmers() {
 fn an_older_turns_running_row_does_not_shimmer_in_a_later_turn() {
     let footed = TranscriptRowRecord { footer: "12s".into(), ..row("a1", "assistant") };
     let rows = state(vec![row("u1", "user"), work("old", true), footed, row("u2", "user"), row("a2", "assistant")], Vec::new());
-    assert_eq!(pick(&rows, false, Hush::default(), &HashSet::new()), Shimmer::None);
+    assert_eq!(pick(&rows, false, Hush::default(), &HashSet::new(), true), Shimmer::None);
     // With no footer, what was there when the turn began and stands above its message is older.
     let rows = state(vec![row("u1", "user"), work("old", true), row("u2", "user"), row("a2", "assistant")], Vec::new());
     let before = HashSet::from(["u1".to_owned(), "old".to_owned()]);
-    assert_eq!(pick(&rows, false, Hush::default(), &before), Shimmer::None);
+    assert_eq!(pick(&rows, false, Hush::default(), &before, true), Shimmer::None);
     // A message sent into the turn does not make the turn's own group older.
     let rows = state(vec![row("u1", "user"), work("now", true), row("u2", "user")], Vec::new());
-    assert_eq!(pick(&rows, false, Hush::default(), &HashSet::from(["u1".to_owned()])), at("now"));
+    assert_eq!(pick(&rows, false, Hush::default(), &HashSet::from(["u1".to_owned()]), true), at("now"));
+}
+
+#[test]
+fn between_two_tools_the_last_row_of_the_turn_goes_on() {
+    let shimmer = |rows: &RowsState, goes_on| pick(rows, false, Hush::default(), &HashSet::new(), goes_on);
+    let asked = || row("u", "user");
+    let done = state(vec![asked(), work("g", false)], Vec::new());
+    assert_eq!(shimmer(&done, true), at("g"));
+    assert_eq!(shimmer(&done, false), Shimmer::None, "a run that is over");
+    let thinking = state(vec![asked(), row("t", "reasoning")], vec![thought("t", false)]);
+    assert_eq!(shimmer(&thinking, true), at("t"));
+    let compacted = state(vec![asked(), row("c", "compaction")], vec![compaction("c", "done")]);
+    assert_eq!(shimmer(&compacted, true), at("c"));
+    let failed = state(vec![asked(), row("c", "compaction")], vec![compaction("c", "failed")]);
+    assert_eq!(shimmer(&failed, true), Shimmer::None);
+    // Prose or a banner at the end: nothing above it is lit in its stead.
+    for kind in ["assistant", "other"] {
+        let rows = state(vec![asked(), work("g", false), row("x", kind)], Vec::new());
+        assert_eq!(shimmer(&rows, true), Shimmer::None, "{kind}");
+    }
+    let run = state(vec![work("g", false), row("live", "live")], Vec::new());
+    assert_eq!(shimmer(&run, true), at("g"), "a run's live row draws nothing");
+    let older = TranscriptRowRecord { footer: "12s".into(), ..row("a", "assistant") };
+    let over = state(vec![asked(), older, asked()], Vec::new());
+    assert_eq!(shimmer(&over, true), Shimmer::None);
+    let older_group = state(vec![work("g", false), row("u", "user")], Vec::new());
+    assert_eq!(shimmer(&older_group, true), Shimmer::None);
 }
 
 #[test]
@@ -84,7 +111,7 @@ fn finished_rows_tool_rows_and_hidden_rows_never_shimmer() {
         vec![work("g", false), row("t", "reasoning"), row("c", "compaction"), row("tool", "tool"), row("h", "reasoning")],
         vec![thought("t", false), compaction("c", "done"), item("tool", true, None), hidden],
     );
-    assert_eq!(pick(&rows, false, Hush::default(), &HashSet::new()), Shimmer::None);
+    assert_eq!(pick(&rows, false, Hush::default(), &HashSet::new(), true), Shimmer::None);
 }
 
 #[test]
@@ -96,7 +123,7 @@ fn waiting_offline_and_a_locked_vault_each_silence_the_shimmer() {
     ];
     for hush in hushes {
         for words in [true, false] {
-            assert_eq!(pick(&running(), words, hush, &HashSet::new()), Shimmer::None, "{hush:?} {words}");
+            assert_eq!(pick(&running(), words, hush, &HashSet::new(), true), Shimmer::None, "{hush:?} {words}");
         }
     }
 }
@@ -105,7 +132,7 @@ fn waiting_offline_and_a_locked_vault_each_silence_the_shimmer() {
 fn rows_the_host_holds_back_for_a_locked_vault_do_not_shimmer() {
     let mut rows = running();
     rows.set_locked(true);
-    assert_eq!(pick(&rows, false, Hush::default(), &HashSet::new()), Shimmer::None);
+    assert_eq!(pick(&rows, false, Hush::default(), &HashSet::new(), true), Shimmer::None);
 }
 
 #[gpui::test]

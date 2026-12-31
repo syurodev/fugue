@@ -1849,7 +1849,8 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
     until the turn has a row, the host's `ComposerSession.activity_label` ("Requesting…", a vendor status) stands where
     that row will come, as part of the sent message's row. A thought or a work group takes their place with no fade and no
     jump; prose takes it with the larger gap of a message. They do not come back later in the turn. Only a row of the
-    running turn shimmers: not an older group whose subagent still runs. A subagent run with no step yet shows the host's words the same way, and no dot ends a run.
+    running turn shimmers: not an older group whose subagent still runs. Between two tools, when no row says it runs, the
+    last row goes on shimmering if it is a work group, a thought or a compaction. A subagent run with no step yet shows the host's words the same way, and no dot ends a run.
     `activity_thinking_tokens_label` shows only beside the title of a thought that ends the transcript. The host fields are
     unchanged; `background_agents_label` is not drawn, and the Rust host leaves it empty.
   - Anchoring: opening a session lands on the newest user message (the end when there is none), as Electron does; a message

@@ -1,6 +1,6 @@
 //! Which words of a transcript shimmer while the agent works (FUG-706, ui-kit §3.7), with no GPUI: at most one place,
-//! the words that wait for a turn's first row if they are drawn, else the lowest running row, and none while what says
-//! "running" may be untrue.
+//! the words that wait for a turn's first row if they are drawn, else the lowest running row, else the last row while it
+//! waits for the next one, and none while what says "running" may be untrue.
 
 use std::collections::HashSet;
 
@@ -76,8 +76,9 @@ impl Hush {
 }
 
 /// Picks the shimmering place among `rows`. `words` says the words that wait for a first row are drawn under them.
-/// `before_turn` holds the rows there were when the running turn began.
-pub fn pick(rows: &RowsState, words: bool, hush: Hush, before_turn: &HashSet<String>) -> Shimmer {
+/// `before_turn` holds the rows there were when the running turn began; `goes_on` says the turn or the run these rows are
+/// of has not ended.
+pub fn pick(rows: &RowsState, words: bool, hush: Hush, before_turn: &HashSet<String>, goes_on: bool) -> Shimmer {
     if hush.any() || rows.locked() {
         return Shimmer::None;
     }
@@ -91,7 +92,25 @@ pub fn pick(rows: &RowsState, words: bool, hush: Hush, before_turn: &HashSet<Str
     let message = last_user_row(list);
     let older = |at: usize, key: &str| over.is_some_and(|end| at <= end) || message.is_some_and(|m| at < m) && before_turn.contains(key);
     let lowest = list.iter().enumerate().rev().find(|(at, row)| !older(*at, &row.key) && is_working_row(rows, row));
-    lowest.map_or(Shimmer::None, |(_, row)| Shimmer::Row(row.key.clone()))
+    // Between two tools nothing says "running": the last row goes on until the next one comes. A run's `live` row draws
+    // nothing.
+    let last = || list.iter().enumerate().rev().find(|(_, row)| row.r#type != "live");
+    let waiting = || last().filter(|(at, row)| goes_on && !older(*at, &row.key) && draws_a_sweep(rows, row));
+    lowest.or_else(waiting).map_or(Shimmer::None, |(_, row)| Shimmer::Row(row.key.clone()))
+}
+
+/// Whether the row's title is one a sweep crosses, done or not: a work group, a thought or a compaction. Never prose or
+/// a banner.
+fn draws_a_sweep(rows: &RowsState, row: &TranscriptRowRecord) -> bool {
+    if row.r#type == "work" {
+        return row.group.as_ref().is_some_and(|group| !group.header.is_empty());
+    }
+    let Some(spec) = rows.item(&row.item_id).map(|item| &item.spec).filter(|spec| !spec.hidden) else { return false };
+    match &spec.detail {
+        Some(RowDetail::Compacted(c)) => c.phase != "failed" && [&c.label, &c.title, &spec.label].iter().any(|word| !word.is_empty()),
+        Some(RowDetail::Reasoning(thought)) => !thought.label.is_empty() || !spec.label.is_empty(),
+        _ => row.r#type == "reasoning" && !spec.label.is_empty(),
+    }
 }
 
 /// Whether the row draws a title for work still going on: a work group, a thought being written, a compaction or any
@@ -144,14 +163,16 @@ impl Transcript {
     /// Where the transcript shimmers. `request_pending` says a request of this session waits for an answer.
     pub fn shimmer(&self, request_pending: bool) -> Shimmer {
         let words = self.gap_words().is_some();
-        self.rows().map_or(Shimmer::None, |rows| pick(rows, words, self.hush(request_pending), &self.before_turn))
+        self.rows().map_or(Shimmer::None, |rows| pick(rows, words, self.hush(request_pending), &self.before_turn, true))
     }
 
     /// Where a subagent run of this session shimmers; a run with no step yet shows words in its `empty` row. A run goes
     /// on after the session's turn has ended, so an idle session does not silence it.
     pub fn run_shimmer(&self, run: &RowsState, request_pending: bool) -> Shimmer {
         let words = run.rows().iter().any(|row| row.r#type == "empty" && row.active);
-        pick(run, words, Hush { idle: false, ..self.hush(request_pending) }, &HashSet::new())
+        // The host ends a run that goes on in its `live` row.
+        let goes_on = run.rows().iter().any(|row| row.r#type == "live");
+        pick(run, words, Hush { idle: false, ..self.hush(request_pending) }, &HashSet::new(), goes_on)
     }
 
     fn hush(&self, request_pending: bool) -> Hush {
