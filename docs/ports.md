@@ -2097,6 +2097,56 @@ Part 2c (connection pools and `ListDatabases`, PostgreSQL and MySQL/MariaDB):
   - A connection with `user_password` auth and no password available fails with
     `database.password_required`.
 
+Part 3a (PostgreSQL query sessions: `OpenSession`, `CloseSession`, `RunQuery`, `CancelQuery`):
+
+- Each session is one dedicated PostgreSQL connection outside the pool's 4-connection semaphore,
+  opened from the pool's captured record and password with its own `TunnelForward`, holding a pool
+  `Lease` for its entire life. The socket is owned exclusively by the session's actor task
+  (`core/crates/database/src/session/`), so a dropped request future cannot leave the protocol
+  half-read.
+- Startup captures `BackendKeyData`, `ParameterStatus` (`client_encoding`,
+  `standard_conforming_strings`), and `ReadyForQuery` status. User SQL is split and classified by
+  `fugue-sqlclassify` and executed one statement at a time with the extended protocol (`Parse`,
+  `Bind` with text result format, `Describe(Portal)`, `Execute`, `Flush`), sending exactly one `Sync`
+  once the replies show whether COPY began (`RowDescription`, `CommandComplete`,
+  `EmptyQueryResponse`, `CopyOutResponse`, or an early `ErrorResponse` sends `Sync`; `NoData` waits
+  for the next non-notice reply; `CopyInResponse` / `CopyBothResponse` sends `CopyFail` then
+  `Sync`). Simple `Query` is never used for user SQL.
+- First page only (`page_rows` 0 means 500, at most 5,000); remaining rows are drained and `cut` is
+  set (`TODO(FUG-672)` marks the part 3b cursor seam on `PgRowReader`). History records one entry per
+  statement that ran through `Database::record`.
+- Served to the app client only. MySQL connections and `OpenSession` with a `database` other than
+  the connection's own answer `unimplemented`.
+- Bounds enforced: 16 sessions per connection (counted while opening), 1 MiB SQL and 1,000
+  statements, 64 KiB cell text cut at a UTF-8 char boundary with `truncated` and `length`, 64-byte
+  binary hex preview, 16 MiB page, 20 notices of 1 KiB, and `< 24 MiB` total `RunQuery` response.
+- `DataRow` and `CopyData` are streamed in 8 KiB chunks without the 1 MiB frame cap so a 16 MiB
+  cell neither fails nor is buffered whole; every other backend message keeps the 1 MiB cap.
+- `CancelRequest` goes on its own connection with the session's TLS mode and its own
+  `TunnelForward`; the session waits (bounded by `CANCEL_TIMEOUT` = 5 s) for the server to close
+  that connection before accepting another statement, and drops the session if the statement does not
+  end within 30 s of the cancel.
+- Prod warning (`database.warning_required`) returns `ErrorDetail.warning_reasons` in fixed order
+  (`write`, `ddl`, `unknown`, `no_where`, `untrusted`) before anything runs, and re-checks session
+  trust before each statement inside the run.
+- Differences from the Go host:
+  - The socket is owned by a dedicated session actor task, so dropping a caller future sends
+    `CancelRequest` without risking a half-read stream.
+  - `DataRow` and `CopyData` stream in 8 KiB chunks rather than buffering whole messages inside the
+    Go host's 256 MiB `pgMaxMessageBytes` limit.
+  - Notices scrub the connection password and cut on a UTF-8 char boundary at 1 KiB without
+    splitting the password marker (Go scrubs notices with `nil` password and byte-slices at 1 KiB).
+  - `timetz` (1266) and `_timetz` (1270) are included in the built-in pgx type-name table.
+  - Refused `COPY FROM STDIN` / `COPY BOTH` sends `Flush` after `Execute` (never batching `Sync`
+    with `Execute`, because an early error such as copying into a view or raising `BEFORE STATEMENT`
+    trigger answers the batched `Sync` and ignores `CopyFail`, desyncing the next statement), then
+    sends `CopyFail` followed by a single `Sync`, and reports `database.query_failed` instead of
+    `canceled` even when PostgreSQL replies with SQLSTATE `57014`.
+  - One `RunQuery` response is capped strictly under 24 MiB (trimming trailing rows and setting `cut`
+    if protobuf framing would push it over).
+  - Limitation over SSH: on vault lock, SSH may close the underlying tunnel before the session's
+    `CancelRequest` can open a new `TunnelForward` over it.
+
 Stricter than the Go host, or different:
 
 - A save checks its SSH configuration synchronously inside its SQLite write transaction(s) (prepare, detach

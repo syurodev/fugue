@@ -1,0 +1,322 @@
+//! Fake PostgreSQL v3 extended-protocol server for query session tests (Rules 1–11).
+
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use rustls::ServerConfig;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Notify;
+use tokio::task::JoinHandle;
+use tokio_rustls::TlsAcceptor;
+
+use super::fake_pg_ext_actions::{read_msg, run_action, send_param, write_frame};
+
+pub(crate) const CANCEL_CODE: u32 = 80877102;
+pub(crate) const SSL_CODE: u32 = 80877103;
+
+#[derive(Clone)]
+pub(crate) enum ExtSsl {
+    Plain,
+    Accept { config: Arc<ServerConfig> },
+}
+
+#[derive(Clone)]
+pub(crate) struct ExtCol {
+    pub(crate) name: String,
+    pub(crate) oid: u32,
+}
+
+#[derive(Clone)]
+pub(crate) enum ExtAction {
+    Rows { cols: Vec<ExtCol>, rows: Vec<Vec<Option<Vec<u8>>>>, notices: Vec<(String, String)>, tag: String },
+    HugeCell { oid: u32, prefix: Vec<u8>, total_bytes: usize, fill: u8 },
+    ManyRows { oid: u32, count: usize, cell_len: usize, fill: u8 },
+    SetParam { name: String, value: String },
+    CopyIn,
+    CopyInEarlyError,
+    CopyOut { data_bytes: usize },
+    CopyBoth,
+    Error { sqlstate: String, message: String, position: u32 },
+    FatalErrorDrop { sqlstate: String, message: String },
+    WaitCancel,
+    WaitCancelThenOk,
+    HangForever,
+    DropSocket,
+    OversizedNotice,
+}
+
+#[derive(Default)]
+pub(crate) struct ExtObserved {
+    pub(crate) saw_simple_query: bool,
+    pub(crate) queries: Vec<String>,
+    pub(crate) result_formats: Vec<Vec<i16>>,
+    pub(crate) cancels: Vec<(i32, i32)>,
+    pub(crate) cancel_was_tls: Vec<bool>,
+    pub(crate) saw_copy_fail: bool,
+    pub(crate) saw_terminate: bool,
+}
+
+type Handler = Arc<dyn Fn(&str) -> ExtAction + Send + Sync>;
+
+pub(crate) struct ExtConfig {
+    pub(crate) ssl: ExtSsl,
+    pub(crate) md5_auth: Option<(String, String)>,
+    pub(crate) client_encoding: String,
+    pub(crate) standard_conforming_strings: String,
+    pub(crate) cancel_hold: Duration,
+    pub(crate) handler: Handler,
+    pub(crate) query_started: Option<Arc<Notify>>,
+    pub(crate) cancel_seen: Option<Arc<Notify>>,
+    pub(crate) cancel_closed: Option<Arc<AtomicBool>>,
+    pub(crate) hang_after_n_conns: Option<usize>,
+    pub(crate) startup_seen: Option<Arc<Notify>>,
+    pub(crate) release_startup: Option<Arc<Notify>>,
+}
+
+impl ExtConfig {
+    pub(crate) fn new(handler: impl Fn(&str) -> ExtAction + Send + Sync + 'static) -> Self {
+        Self {
+            ssl: ExtSsl::Plain,
+            md5_auth: None,
+            client_encoding: "UTF8".to_owned(),
+            standard_conforming_strings: "on".to_owned(),
+            cancel_hold: Duration::ZERO,
+            handler: Arc::new(handler),
+            query_started: None,
+            cancel_seen: None,
+            cancel_closed: None,
+            hang_after_n_conns: None,
+            startup_seen: None,
+            release_startup: None,
+        }
+    }
+}
+
+pub(crate) struct FakePgExt {
+    pub(crate) addr: SocketAddr,
+    pub(crate) obs: Arc<Mutex<ExtObserved>>,
+    pub(crate) connects: Arc<AtomicUsize>,
+    task: JoinHandle<()>,
+}
+
+impl Drop for FakePgExt {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+impl FakePgExt {
+    pub(crate) async fn start(cfg: ExtConfig) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let obs = Arc::new(Mutex::new(ExtObserved::default()));
+        let connects = Arc::new(AtomicUsize::new(0));
+        let cancel_notify = Arc::new(Notify::new());
+        let cfg = Arc::new(cfg);
+        let (o, c_cnt, cn) = (Arc::clone(&obs), Arc::clone(&connects), Arc::clone(&cancel_notify));
+        let pid_seq = Arc::new(AtomicUsize::new(100));
+        let task = tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let conn_idx = c_cnt.fetch_add(1, Ordering::SeqCst) + 1;
+                let pid = i32::try_from(pid_seq.fetch_add(1, Ordering::SeqCst)).unwrap();
+                let (cfg, o, cn) = (Arc::clone(&cfg), Arc::clone(&o), Arc::clone(&cn));
+                tokio::spawn(async move {
+                    let _ = handle_conn(stream, cfg, o, cn, pid, conn_idx).await;
+                });
+            }
+        });
+        Self { addr, obs, connects, task }
+    }
+
+    pub(crate) fn queries(&self) -> Vec<String> {
+        self.obs.lock().unwrap().queries.clone()
+    }
+
+    pub(crate) fn cancels(&self) -> Vec<(i32, i32)> {
+        self.obs.lock().unwrap().cancels.clone()
+    }
+}
+
+async fn handle_conn(
+    mut tcp: TcpStream,
+    cfg: Arc<ExtConfig>,
+    obs: Arc<Mutex<ExtObserved>>,
+    cn: Arc<Notify>,
+    pid: i32,
+    conn_idx: usize,
+) -> std::io::Result<()> {
+    let mut hdr = [0u8; 8];
+    tcp.read_exact(&mut hdr).await?;
+    let mut len = u32::from_be_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]) as usize;
+    let mut code = u32::from_be_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]);
+
+    if code == SSL_CODE {
+        match &cfg.ssl {
+            ExtSsl::Plain => {
+                tcp.write_all(b"N").await?;
+                tcp.flush().await?;
+                tcp.read_exact(&mut hdr).await?;
+                len = u32::from_be_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]) as usize;
+                code = u32::from_be_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]);
+            }
+            ExtSsl::Accept { config } => {
+                tcp.write_all(b"S").await?;
+                tcp.flush().await?;
+                let mut tls = TlsAcceptor::from(Arc::clone(config)).accept(tcp).await?;
+                tls.read_exact(&mut hdr).await?;
+                len = u32::from_be_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]) as usize;
+                code = u32::from_be_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]);
+                return handle_startup_and_loop(&mut tls, len, code, true, cfg, obs, cn, pid, conn_idx).await;
+            }
+        }
+    }
+    handle_startup_and_loop(&mut tcp, len, code, false, cfg, obs, cn, pid, conn_idx).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn handle_startup_and_loop<S: AsyncRead + AsyncWrite + Unpin>(
+    s: &mut S,
+    len: usize,
+    code: u32,
+    used_tls: bool,
+    cfg: Arc<ExtConfig>,
+    obs: Arc<Mutex<ExtObserved>>,
+    cn: Arc<Notify>,
+    pid: i32,
+    conn_idx: usize,
+) -> std::io::Result<()> {
+    if code == CANCEL_CODE {
+        let mut rest = [0u8; 8];
+        s.read_exact(&mut rest).await?;
+        let c_pid = i32::from_be_bytes([rest[0], rest[1], rest[2], rest[3]]);
+        let c_key = i32::from_be_bytes([rest[4], rest[5], rest[6], rest[7]]);
+        {
+            let mut g = obs.lock().unwrap();
+            g.cancels.push((c_pid, c_key));
+            g.cancel_was_tls.push(used_tls);
+        }
+        if let Some(n) = &cfg.cancel_seen {
+            n.notify_waiters();
+        }
+        cn.notify_waiters();
+        if !cfg.cancel_hold.is_zero() {
+            tokio::time::sleep(cfg.cancel_hold).await;
+        }
+        if let Some(closed) = &cfg.cancel_closed {
+            closed.store(true, Ordering::SeqCst);
+        }
+        return Ok(());
+    }
+    if len > 8 {
+        let mut rest = vec![0u8; len - 8];
+        s.read_exact(&mut rest).await?;
+    }
+    if cfg.hang_after_n_conns.is_some_and(|n| conn_idx > n) {
+        if let Some(seen) = &cfg.startup_seen {
+            seen.notify_waiters();
+        }
+        if let Some(rel) = &cfg.release_startup {
+            rel.notified().await;
+        }
+    }
+    let key = pid * 17 + 42;
+    if let Some((user, pw)) = &cfg.md5_auth {
+        let salt = [0x11u8, 0x22, 0x33, 0x44];
+        let mut body = 5i32.to_be_bytes().to_vec();
+        body.extend_from_slice(&salt);
+        write_frame(s, b'R', &body).await?;
+        let (tag, pw_body) = read_msg(s).await?;
+        if tag != b'p' {
+            return Ok(());
+        }
+        let got = String::from_utf8_lossy(pw_body.split(|&b| b == 0).next().unwrap_or(&[]));
+        let want = postgres_protocol::authentication::md5_hash(user.as_bytes(), pw.as_bytes(), salt);
+        if got != want {
+            return Ok(());
+        }
+    }
+    write_frame(s, b'R', &0i32.to_be_bytes()).await?;
+    send_param(s, "client_encoding", &cfg.client_encoding).await?;
+    send_param(s, "standard_conforming_strings", &cfg.standard_conforming_strings).await?;
+    let mut bkd = [0u8; 8];
+    bkd[..4].copy_from_slice(&pid.to_be_bytes());
+    bkd[4..].copy_from_slice(&key.to_be_bytes());
+    write_frame(s, b'K', &bkd).await?;
+    write_frame(s, b'Z', b"I").await?;
+
+    let mut cur_sql = String::new();
+    let mut tx_status = b'I';
+    while let Ok((tag, body)) = read_msg(s).await {
+        match tag {
+            b'X' => {
+                obs.lock().unwrap().saw_terminate = true;
+                break;
+            }
+            b'Q' => {
+                obs.lock().unwrap().saw_simple_query = true;
+                break;
+            }
+            b'P' => {
+                let first_nul = body.iter().position(|&b| b == 0).unwrap_or(0);
+                let after = &body[first_nul + 1..];
+                let q_nul = after.iter().position(|&b| b == 0).unwrap_or(after.len());
+                cur_sql = String::from_utf8_lossy(&after[..q_nul]).into_owned();
+                write_frame(s, b'1', &[]).await?;
+            }
+            b'B' => {
+                let mut rest = &body[..];
+                for _ in 0..2 {
+                    let n = rest.iter().position(|&b| b == 0).unwrap_or(rest.len());
+                    rest = rest.get(n + 1..).unwrap_or(&[]);
+                }
+                obs.lock().unwrap().result_formats.push(parse_bind_result_formats(rest));
+                write_frame(s, b'2', &[]).await?;
+            }
+            b'D' | b'H' => {}
+            b'f' => obs.lock().unwrap().saw_copy_fail = true,
+            b'E' => {
+                let sql = cur_sql.clone();
+                obs.lock().unwrap().queries.push(sql.clone());
+                if let Some(n) = &cfg.query_started {
+                    n.notify_waiters();
+                }
+                run_action(s, (cfg.handler)(&sql), &obs, &cn, &mut tx_status).await?;
+            }
+            b'S' => write_frame(s, b'Z', &[tx_status]).await?,
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn parse_bind_result_formats(mut rest: &[u8]) -> Vec<i16> {
+    if rest.len() < 2 {
+        return Vec::new();
+    }
+    let nf = u16::from_be_bytes([rest[0], rest[1]]) as usize;
+    rest = rest.get(2 + nf * 2..).unwrap_or(&[]);
+    if rest.len() < 2 {
+        return Vec::new();
+    }
+    let np = u16::from_be_bytes([rest[0], rest[1]]) as usize;
+    rest = &rest[2..];
+    for _ in 0..np {
+        if rest.len() < 4 {
+            return Vec::new();
+        }
+        let plen = i32::from_be_bytes([rest[0], rest[1], rest[2], rest[3]]);
+        rest = &rest[4..];
+        if plen > 0 {
+            rest = rest.get(plen as usize..).unwrap_or(&[]);
+        }
+    }
+    if rest.len() < 2 {
+        return Vec::new();
+    }
+    let nr = u16::from_be_bytes([rest[0], rest[1]]) as usize;
+    rest = &rest[2..];
+    (0..nr).filter_map(|i| rest.get(i * 2..i * 2 + 2).map(|b| i16::from_be_bytes([b[0], b[1]]))).collect()
+}

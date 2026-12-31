@@ -1,0 +1,133 @@
+//! Wire conversions for `OpenSession`, `CloseSession`, `RunQuery`, and `CancelQuery`.
+
+use fugue_database::{DbValue, DbValueKind, QueryResult, ResultColumn, RunOutput, StatementError, StatementKind, MAX_RUN_RESPONSE_BYTES};
+use fugue_proto::generated::fugue::database::v1 as pb;
+use fugue_rpc::encode_message;
+
+fn value_kind(kind: DbValueKind) -> pb::DbValueKind {
+    match kind {
+        DbValueKind::Null => pb::DbValueKind::DB_VALUE_KIND_NULL,
+        DbValueKind::Bool => pb::DbValueKind::DB_VALUE_KIND_BOOL,
+        DbValueKind::Int => pb::DbValueKind::DB_VALUE_KIND_INT,
+        DbValueKind::BigInt => pb::DbValueKind::DB_VALUE_KIND_BIG_INT,
+        DbValueKind::Decimal => pb::DbValueKind::DB_VALUE_KIND_DECIMAL,
+        DbValueKind::Float => pb::DbValueKind::DB_VALUE_KIND_FLOAT,
+        DbValueKind::Text => pb::DbValueKind::DB_VALUE_KIND_TEXT,
+        DbValueKind::Binary => pb::DbValueKind::DB_VALUE_KIND_BINARY,
+        DbValueKind::Date => pb::DbValueKind::DB_VALUE_KIND_DATE,
+        DbValueKind::Time => pb::DbValueKind::DB_VALUE_KIND_TIME,
+        DbValueKind::Timestamp => pb::DbValueKind::DB_VALUE_KIND_TIMESTAMP,
+        DbValueKind::Json => pb::DbValueKind::DB_VALUE_KIND_JSON,
+        DbValueKind::Other => pb::DbValueKind::DB_VALUE_KIND_OTHER,
+    }
+}
+
+fn statement_kind(kind: StatementKind) -> pb::DbStatementKind {
+    match kind {
+        StatementKind::Read => pb::DbStatementKind::DB_STATEMENT_KIND_READ,
+        StatementKind::Write => pb::DbStatementKind::DB_STATEMENT_KIND_WRITE,
+        StatementKind::Ddl => pb::DbStatementKind::DB_STATEMENT_KIND_DDL,
+        StatementKind::Unknown => pb::DbStatementKind::DB_STATEMENT_KIND_UNKNOWN,
+    }
+}
+
+fn db_value(v: DbValue) -> pb::DbValue {
+    pb::DbValue {
+        kind: value_kind(v.kind).into(),
+        bool_value: v.bool_value,
+        int_value: v.int_value,
+        text: v.text,
+        length: v.length,
+        truncated: v.truncated,
+        ..Default::default()
+    }
+}
+
+fn result_column(c: ResultColumn) -> pb::DbResultColumn {
+    pb::DbResultColumn { name: c.name, type_name: c.type_name, ..Default::default() }
+}
+
+fn statement_error(e: StatementError) -> pb::DbStatementError {
+    pb::DbStatementError {
+        error_code: e.error_code.as_str().to_owned(),
+        sql_state: e.sql_state,
+        message: e.message,
+        position: e.position,
+        ..Default::default()
+    }
+}
+
+fn db_result(r: QueryResult) -> pb::DbResult {
+    let mut out = pb::DbResult {
+        index: r.index,
+        kind: statement_kind(r.kind).into(),
+        start_offset: r.start_offset,
+        end_offset: r.end_offset,
+        warnings: r.warnings,
+        columns: r.columns.into_iter().map(result_column).collect(),
+        rows: r
+            .rows
+            .into_iter()
+            .map(|cells| pb::DbRow { cells: cells.into_iter().map(db_value).collect(), ..Default::default() })
+            .collect(),
+        has_more: r.has_more,
+        cut: r.cut,
+        rows_affected: r.rows_affected,
+        has_rows_affected: r.has_rows_affected,
+        duration_ms: r.duration_ms,
+        notices: r.notices,
+        ..Default::default()
+    };
+    if let Some(err) = r.error {
+        *out.error.get_or_insert_default() = statement_error(err);
+    }
+    out
+}
+
+fn upper_bound_bytes(resp: &pb::RunQueryResponse) -> usize {
+    let mut total = resp.query_id.len() + 64;
+    for r in &resp.results {
+        total = total.saturating_add(128);
+        for c in &r.columns {
+            total = total.saturating_add(c.name.len() + c.type_name.len() + 32);
+        }
+        for n in &r.notices {
+            total = total.saturating_add(n.len() + 16);
+        }
+        for row in &r.rows {
+            total = total.saturating_add(16);
+            for cell in &row.cells {
+                total = total.saturating_add(cell.text.len() + 48);
+            }
+        }
+        if let Some(err) = r.error.as_option() {
+            total = total.saturating_add(err.error_code.len() + err.sql_state.len() + err.message.len() + 48);
+        }
+    }
+    total
+}
+
+/// Converts a `RunOutput` to protobuf and guarantees the encoded response stays strictly under
+/// `24 MiB` (Rule 11), cutting trailing rows first, then columns and notices if needed.
+pub(super) fn run_output(out: RunOutput) -> pb::RunQueryResponse {
+    let mut resp =
+        pb::RunQueryResponse { query_id: out.query_id, results: out.results.into_iter().map(db_result).collect(), ..Default::default() };
+    if upper_bound_bytes(&resp) < MAX_RUN_RESPONSE_BYTES {
+        return resp;
+    }
+    while encode_message(&resp).len() >= MAX_RUN_RESPONSE_BYTES {
+        if let Some(res) = resp.results.iter_mut().rev().find(|r| !r.rows.is_empty()) {
+            res.rows.pop();
+            res.cut = true;
+            continue;
+        }
+        if let Some(res) = resp.results.iter_mut().rev().find(|r| !r.columns.is_empty() || !r.notices.is_empty()) {
+            res.columns.clear();
+            res.notices.clear();
+            res.cut = true;
+            continue;
+        }
+        break;
+    }
+    resp
+}

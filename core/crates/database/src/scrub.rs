@@ -4,6 +4,8 @@ use unicode_general_category::{get_general_category, GeneralCategory};
 
 /// Maximum length of a scrubbed server error message that leaves the host.
 pub(crate) const MAX_SERVER_MESSAGE_BYTES: usize = 2 * 1024;
+/// Maximum length of a cleaned notice string that leaves the host.
+pub(crate) const MAX_NOTICE_BYTES: usize = 1024;
 /// Maximum length of a cleaned server version string.
 pub(crate) const MAX_VERSION_BYTES: usize = 256;
 /// Replaces each occurrence of the password in server text.
@@ -128,4 +130,23 @@ pub(crate) fn clean_version(version: &str) -> String {
         cut -= 1;
     }
     cleaned[..cut].to_owned()
+}
+
+/// Cleans an untrusted column or type name (drops hidden/control/bidi chars).
+pub(crate) fn clean_name(name: &str) -> String {
+    strip_hidden(name)
+}
+
+/// Cleans an untrusted server notice: strips hidden/control/bidi chars, masks `password`,
+/// and caps at 1 KiB on a UTF-8 char boundary without splitting a password marker.
+pub(crate) fn clean_notice(text: &str, password: &[u8]) -> String {
+    let cleaned = strip_hidden(text);
+    let pw_lossy = String::from_utf8_lossy(password);
+    let pw_clean = strip_hidden(&pw_lossy);
+    let masked = mask_password(&cleaned, &pw_clean);
+    if masked.len() <= MAX_NOTICE_BYTES {
+        return masked;
+    }
+    let cut = cut_at(&masked, MAX_NOTICE_BYTES);
+    masked[..cut].to_owned()
 }
