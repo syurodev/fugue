@@ -46,13 +46,13 @@ struct Split {
 }
 
 impl Split {
-    /// `source` is `raw` with its links; `settled` says the message grows no more.
-    fn refresh(&mut self, id: &ElementId, raw: &SharedString, source: &SharedString, settled: bool, cx: &mut Context<Self>) {
+    /// `settled` says that the message is whole.
+    fn refresh(&mut self, id: &ElementId, source: &SharedString, settled: bool, cx: &mut Context<Self>) {
         if self.source.as_ref() == Some(source) && self.settled == settled && !self.judged.waiting {
             return;
         }
         let row = judged::Row { id, holder: cx.weak_entity().into() };
-        self.parts = self.judged.parts(&row, raw, source, settled, cx);
+        self.parts = self.judged.parts(&row, source, settled, cx);
         (self.source, self.settled) = (Some(source.clone()), settled);
     }
 }
@@ -123,7 +123,6 @@ impl RenderOnce for MdBlocks {
                 window.defer(cx, move |_, cx| load(paths, cx));
             }
         }
-        let raw = self.source.clone();
         if let Some(spec) = self.spec.as_ref().filter(|_| self.doors.files.is_some()) {
             let linked = window.use_keyed_state((self.id.clone(), "files"), cx, |_, _| Linked::default());
             linked.update(cx, |linked, cx| linked.refresh(&self.id, &self.source, spec, cx));
@@ -140,7 +139,7 @@ impl RenderOnce for MdBlocks {
                 let state = window.use_keyed_state((self.id.clone(), "split"), cx, |_, _| Split::default());
                 // The host annotates a message once it is whole.
                 let settled = self.spec.is_some();
-                state.update(cx, |split, cx| split.refresh(&self.id, &raw, &source, settled, cx));
+                state.update(cx, |split, cx| split.refresh(&self.id, &source, settled, cx));
                 state.read(cx).parts.clone()
             }
         };

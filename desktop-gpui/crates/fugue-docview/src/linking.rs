@@ -181,13 +181,6 @@ pub(crate) fn may_draw(key: &ElementId, holder: AnyWeakEntity, source: &SharedSt
     linker(cx).update(cx, |linker, cx| linker.ask(key, holder, job, cx)).map(|out| out.is_some())
 }
 
-/// The longest text asked about that `source` grew from, and whether it may be drawn.
-pub(crate) fn grown_from(source: &str, cx: &mut App) -> Option<(SharedString, bool)> {
-    let kept = &linker(cx).read(cx).kept;
-    let grown = kept.iter().filter(|(job, _)| job.listed.is_none() && source.starts_with(job.source.as_ref()));
-    grown.max_by_key(|(job, _)| job.source.len()).map(|(job, out)| (job.source.clone(), out.is_some()))
-}
-
 /// Drops every text held here: the vault is locked.
 pub fn forget_linked(cx: &mut App) {
     linker(cx).update(cx, |linker, _| {

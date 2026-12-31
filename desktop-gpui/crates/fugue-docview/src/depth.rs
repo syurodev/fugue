@@ -9,15 +9,13 @@
 use markdown::mdast::Node;
 use markdown::ParseOptions;
 
-use crate::html::{crowded, tags, HTML_DEPTH};
+use crate::html::{crowded, plain, TAGS};
 
 // The caps come from a release build on a thread of 512 KiB, the smallest the Kit reads on (macOS; 2 MiB on Linux).
 // The first overflows there: 31 nested lists, 77 quotes, and in HTML 31 `ul`/`li` pairs, the lowest of the kinds
 // measured (`span` 101, `div` 375). Each cap is about half of that.
 /// Nodes inside one another: room for some fourteen lists or thirty quotes.
 const DEPTH: usize = 30;
-/// Tags that start in one block of text, over which it is asked about.
-const TAGS: usize = 32;
 /// Quotes and list items opened on one line. The parser takes time that grows with their square: 53 s for a line of
 /// 32 KiB of them, so such a text is refused before it is read.
 const CONTAINERS: usize = 100;
@@ -26,10 +24,13 @@ const CONTAINERS: usize = 100;
 const BRACKETS: usize = 4096;
 /// Emphasis marks (`*`, `_`, `~`) in a block that has a `[`, over which the text is asked about, and the most an image
 /// may hold. The view draws emphasis in the words of a link or an image by calling itself: a debug build on 512 KiB of
-/// stack draws 800 levels and not 1600. A level takes two marks, so this many make 200 at most.
-pub(crate) const EMPHASIS: usize = 400;
-/// The longest text of a message that is read to be asked about: the worst of this size take the parser 1 to 3 s.
+/// stack draws 1000 levels and not 1100. A level takes two marks, so this many make 800 at most.
+pub(crate) const EMPHASIS: usize = 1600;
+/// The longest text of a message that is read to be asked about.
 const ASKED: usize = 64 * 1024;
+/// The most emphasis marks of one block of a text that is read: the parser takes time that grows with the square of
+/// them, 11 s for the 20,000 that fit in `ASKED`, and under 2 s for blocks at this limit that fill it.
+pub(crate) const MARKS_READ: usize = 8000;
 /// Whether a tree is deeper than the view can draw. Walked by a list of its own, never by calling itself.
 pub(crate) fn deep(root: &Node) -> bool {
     let mut stack = vec![(root, 0_usize)];
@@ -83,22 +84,38 @@ pub(crate) fn most_containers(source: &str) -> usize {
     lines(source).map(containers).max().unwrap_or(0)
 }
 
-/// Whether an HTML block that goes on over empty lines starts on `line`. Each starts a line, behind the marks of the
-/// containers it is in at most.
-fn long_html(line: &str) -> bool {
+/// What stands on `line` behind the marks of the containers it can be in: where a block of HTML starts.
+fn behind_marks(line: &str) -> &str {
     let mut rest = line.trim_start_matches([' ', '\t']);
     loop {
         let footnote = rest.strip_prefix("[^").and_then(|rest| rest.split_once("]:")).map(|(_, after)| after);
         let marks = |c: char| matches!(c, ' ' | '\t' | '>' | '-' | '*' | '+' | '.' | ')') || c.is_ascii_digit();
         let after = footnote.unwrap_or(rest).trim_start_matches(marks);
         if after == rest {
-            break;
+            return rest;
         }
         rest = after;
     }
-    let Some(rest) = rest.strip_prefix('<').map(str::as_bytes) else { return false };
+}
+
+/// Whether an HTML block that goes on over empty lines starts on `line`.
+fn long_html(line: &str) -> bool {
+    let Some(rest) = behind_marks(line).strip_prefix('<').map(str::as_bytes) else { return false };
     let named = |name: &str| rest.get(..name.len()).is_some_and(|start| start.eq_ignore_ascii_case(name.as_bytes()));
     ["pre", "script", "style", "textarea", "!", "?"].into_iter().any(named)
+}
+
+/// Whether a block of HTML can start at a `<` of `line`: only the marks of containers stand before it, or the label of a
+/// footnote, which can hold anything.
+fn may_open(line: &str) -> bool {
+    let marks = |c: char| matches!(c, ' ' | '\t' | '\u{feff}' | '>' | '-' | '*' | '+' | '.' | ')') || c.is_ascii_digit();
+    line.split_once('<').is_some_and(|(before, _)| line.contains("]:") || before.chars().all(marks))
+}
+
+/// Whether HTML of `source` could be one the view may not be given, which only reading it says: it has a tag that is not
+/// a plain one, in what may be a block of HTML or beside a comment or the like.
+fn doubtful_html(source: &str) -> bool {
+    !plain(source) && (source.contains("<!") || source.contains("<?") || lines(source).any(may_open))
 }
 
 /// What plain counts say about the text of a message: `Some(false)` it is not given to the view, `Some(true)` it is,
@@ -108,12 +125,12 @@ pub(crate) fn counted(source: &str) -> Option<bool> {
     if most > CONTAINERS || source.bytes().filter(|&byte| byte == b'[').count() > BRACKETS {
         return Some(false);
     }
-    let (tagged, marked) = crowding(source);
-    if tagged <= TAGS && !marked {
+    let (tagged, marked, emphasis) = crowding(source);
+    if tagged <= TAGS && !marked && !doubtful_html(source) {
         return Some(true);
     }
     // So many containers on a line are deeper than the view draws as lists, and the parser is slow on them.
-    (most > DEPTH / 2 || source.len() > ASKED).then_some(false)
+    (most > DEPTH / 2 || source.len() > ASKED || emphasis > MARKS_READ).then_some(false)
 }
 
 /// The emphasis marks of `text`, wherever they stand.
@@ -121,10 +138,11 @@ pub(crate) fn marks(text: &str) -> usize {
     text.bytes().filter(|byte| matches!(byte, b'*' | b'_' | b'~')).count()
 }
 
-/// The most tags of one block, all of them from where a long HTML block starts, and whether a block has a `[` and more than `EMPHASIS` marks. A block ends at an empty
-/// line only, which no run of text crosses: nothing here says what a bracket or a mark is to the parser.
-fn crowding(source: &str) -> (usize, bool) {
-    let (mut long, mut tags, mut most, mut emphasis, mut bracket, mut marked) = (false, 0, 0, 0, false, false);
+/// The most tags of one block, all of them from where a long HTML block starts, whether a block has a `[` and more than
+/// `EMPHASIS` marks, and the most marks of one block. A block ends at an empty line only, which no run of text crosses:
+/// nothing here says what a bracket or a mark is to the parser.
+fn crowding(source: &str) -> (usize, bool, usize) {
+    let (mut long, mut tags, mut most, mut emphasis, mut bracket, mut marked, mut heaviest) = (false, 0, 0, 0, false, false, 0);
     // A CRLF is one end of a line here: read as two, it would end every block.
     for line in source.split('\n').flat_map(|line| line.strip_suffix('\r').unwrap_or(line).split('\r')) {
         if line.trim_matches([' ', '\t']).is_empty() {
@@ -139,8 +157,9 @@ fn crowding(source: &str) -> (usize, bool) {
         bracket |= line.contains('[');
         emphasis += marks(line);
         marked |= bracket && emphasis > EMPHASIS;
+        heaviest = heaviest.max(emphasis);
     }
-    (most, marked)
+    (most, marked, heaviest)
 }
 
 /// Whether an image in the tree of `source` holds more emphasis than the view can draw. Its words are one string in the
@@ -203,7 +222,7 @@ fn as_drawn(source: &str) -> Option<Node> {
     Some(root)
 }
 
-/// Whether HTML of the text has too many tags, as it is drawn or read as prose throughout.
+/// Whether HTML of the text is one the view may not be given, as it is drawn or read as prose throughout.
 pub(crate) fn crowded_text(source: &str) -> bool {
     let found = |root: Option<Node>| {
         root.is_some_and(|root| {
@@ -212,7 +231,7 @@ pub(crate) fn crowded_text(source: &str) -> bool {
             found
         })
     };
-    tags(source) > HTML_DEPTH / 3 && (found(as_drawn(source)) || source.contains('$') && found(parse(source, false)))
+    source.contains('<') && (found(as_drawn(source)) || source.contains('$') && found(parse(source, false)))
 }
 
 /// Whether the view can draw `source`, read alone.
@@ -279,13 +298,13 @@ mod tests {
     use crate::html::tags;
 
     #[test]
-    fn tags_of_one_run_of_text_count_together() {
+    fn a_block_of_html_is_judged_and_a_line_of_tags_is_left_to_the_view() {
+        let pairs = format!("{}x{}", "<b>".repeat(40), "</b>".repeat(40));
+        assert!(!drawable(&format!("<div>{pairs}</div>")));
         for (start, end) in [("a ", ""), ("# a ", ""), ("| ", " |\n|---|\n"), ("*a ", "*")] {
-            assert!(!drawable(&format!("{start}{}x{}{end}", "<b>".repeat(40), "</b>".repeat(40))), "{start}");
+            assert!(drawable(&format!("{start}{pairs}{end}")), "{start}");
         }
         assert!(drawable(&"- runs <file> here\n".repeat(40)));
-        // A span of math no one claims is read again as prose, and its tags come out of the code span in it.
-        assert!(!drawable(&format!("a $`{}x{}$`", "<b>".repeat(40), "</b>".repeat(40))));
     }
 
     #[test]

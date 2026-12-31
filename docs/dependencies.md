@@ -116,7 +116,6 @@ Only the crates added for a ticket that names them here; the rest of that worksp
 | Crate | Version | License | Reason | Approver | Enters |
 | --- | --- | --- | --- | --- | --- |
 | `markdown` | `=1.0.0` | MIT | The parser the Kit's Markdown view builds: `crates/fugue-docview` asks it how deep a document nests and where its top-level blocks are; already locked by `gpui-component` | owner, 2026-12-30 | FUG-496 |
-| `html5ever`, `markup5ever_rcdom` | `=0.27.0`, `=0.3.0` | MIT OR Apache-2.0 | The parser of HTML the Kit's Markdown view reads with: `crates/fugue-docview` asks it how deep the HTML of a text nests; both already locked by `gpui-component` | owner approval pending | FUG-496 |
 
 ## GPUI client grammars (`desktop-gpui/Cargo.toml`, FUG-705)
 

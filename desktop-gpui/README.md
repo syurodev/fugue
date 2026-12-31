@@ -83,15 +83,21 @@ than the view can draw, or takes over 3 s to read, is read in its source only (`
 view before that is known. While the slot holds a file it takes Cmd/Ctrl+W (close
 the tab), Ctrl+Tab and Ctrl+Shift+Tab.
 
-The text of a message is drawn while it grows, so it is counted first (`depth.rs`). The counts only say "harmless" or
-"ask": more than 100 containers on a line or more than 4096 `[` are shown as written, too slow to read; a text with
-more than 32 tags in one block, or a block that has a `[` and more than 400 emphasis marks, is read with the check of a
-document (`judged.rs`, up to 64 KiB), by the reader that also finds the file links (`linking.rs`): a small text where it
-is drawn, a larger one on a thread of its own, shown as written, with no word of why, until the answer is there. A text
-that grows keeps the last verdict while it gains little, and one refused while it grows is read again when it is whole.
+The text of a message is drawn while it grows, so it is counted first (`depth.rs`), at every length. The counts only say
+"harmless" or "ask": more than 100 containers on a line or more than 4096 `[` are shown as written, too slow to read; a
+text with more than 32 tags in one block, a block that has a `[` and more than 1600 emphasis marks, or HTML that may
+hold another than a plain element is doubtful. A doubtful text is shown as written, with no word of why, until the
+message is whole; then it is read with the check of a document (`judged.rs`) by the reader that also finds the file
+links (`linking.rs`): a small text where it is drawn, a larger one on a thread of its own. No verdict is kept for a
+text that has grown: a later line can make a link of what was code. Over 64 KiB, with more than 15 containers on a
+line, or with more than 8000 marks in one block, a doubtful text is not read.
 
-The check reads the depth of the Markdown tree, the marks inside each image, and how deep the elements of its HTML nest
-(`html.rs`, at most 32, by the parser the Kit reads HTML with), so a table of many cells stays a table.
+The check reads the depth of the Markdown tree and the marks inside each image. Of HTML (`html.rs`) a block of more than
+32 tags is shown as written, and so is a piece of several tags with another than a plain element: the view writes the
+text of `script` and `style` out as it is, where it can come back as elements.
+
+Known limits, all shown as written: an HTML table of more than 32 tags (a table written in Markdown is not counted); a
+doubtful answer while it is written; a doubtful text over the limits of a read.
 
 ### Slot payloads (FUG-448)
 
