@@ -51,9 +51,10 @@ pub(crate) fn still_open(block: &CodeBlock) -> bool {
 fn holds(slice: &str, code: &str) -> bool {
     let blank = |line: &str| line.trim_start_matches([' ', '\t', '>']).is_empty();
     let mut body: Vec<&str> = slice.lines().skip(1).map(str::trim_end).collect();
-    while body.last().is_some_and(|line| blank(line)) {
+    let code: Vec<&str> = code.trim_end().lines().map(str::trim_end).collect();
+    // Only what the code does not have: a last line of a lone `>` is code that reads as a quote mark.
+    while body.len() > code.len() && body.last().is_some_and(|line| blank(line)) {
         body.pop();
     }
-    let code: Vec<&str> = code.trim_end().lines().map(str::trim_end).collect();
     body.len() == code.len() && body.iter().zip(code).all(|(line, code)| if code.is_empty() { blank(line) } else { line.ends_with(code) })
 }

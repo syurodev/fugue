@@ -216,3 +216,13 @@ fn a_note_that_outlived_its_view_does_not_hold_back_another_block(cx: &mut TestA
     ui_kit::note_writing("gone:0".into(), Some((gone.into(), crate::fences::left_open)));
     assert!(asked_of(Message("```\ngit status\n```".into(), true), cx));
 }
+
+#[gpui::test]
+fn an_open_fence_whose_last_line_is_a_lone_angle_is_held(cx: &mut TestAppContext) {
+    assert!(!asked_of(Message("```\n<a\n>".into(), false), cx));
+}
+
+#[gpui::test]
+fn so_is_one_in_a_quote_that_ends_the_same_way(cx: &mut TestAppContext) {
+    assert!(!asked_of(Message("> ```\n> <a\n> >".into(), false), cx));
+}
