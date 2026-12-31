@@ -166,3 +166,14 @@ fn an_ordinary_name_is_copied_as_it_is(cx: &mut TestAppContext) {
         assert_eq!(clipboard(cx).as_deref(), Some(path.as_str()));
     }
 }
+
+#[gpui::test]
+fn a_missing_file_whose_path_climbs_is_not_copied(cx: &mut TestAppContext) {
+    let (frame, cx) = opened(cx);
+    // Nothing in it to write out: only the check of the path itself refuses it.
+    pick(&frame, cx, "/nowhere/../etc/passwd", 0, FileDo::CopyPath);
+    let press = question(&frame, cx, false).unwrap();
+    answer(&frame, cx, press, gone());
+    assert_eq!(clipboard(cx), None);
+    assert_eq!(said(&frame, cx).len(), 1);
+}

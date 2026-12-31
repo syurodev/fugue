@@ -89,7 +89,7 @@ fn the_menu_key_asks_for_a_files_menu_and_opens_no_address(cx: &mut TestAppConte
     }
 }
 
-const WITH_CONTROLS: &str = "See [the file](src/a.rs).\n\n```mermaid\nflowchart LR\n```\n\n![pic](https://a.test/p.png)";
+const WITH_CONTROLS: &str = "See [the file](src/a.rs).\n\n```mermaid\nflowchart LR\n```\n\n![pic](https://a.test/p.png)\n\n- in a list, so its header is in the text view:\n\n  ```sh\n  ls\n  ```";
 
 #[gpui::test]
 fn the_menu_key_presses_no_control_of_a_message_and_still_asks_for_a_name(cx: &mut TestAppContext) {
@@ -113,26 +113,61 @@ fn the_menu_key_presses_no_control_of_a_message_and_still_asks_for_a_name(cx: &m
     };
     draw(cx);
     // Every tab stop in turn: the link, the diagram's switch and open button, its Copy, the image's load.
-    for _ in 0..12 {
+    let (mut code_side, mut viewer) = (false, false);
+    for _ in 0..16 {
         cx.update(|window, cx| window.focus_next(cx));
         draw(cx);
         cx.simulate_keystrokes("shift-f10");
         draw(cx);
+        code_side |= cx.update(|_, cx| fugue_store::diagrams(cx).unwrap().read(cx).shows_code("diagram:test:1"));
+        viewer |= cx.update(|window, cx| window.has_active_dialog(cx));
+        cx.update(|window, cx| window.close_all_dialogs(cx));
     }
-    let code_side = cx.update(|_, cx| fugue_store::diagrams(cx).unwrap().read(cx).shows_code("diagram:test:1"));
-    let viewer = cx.update(|window, cx| window.has_active_dialog(cx));
     assert_eq!((*copies.lock().unwrap(), *loads.lock().unwrap(), code_side, viewer), (0, 0, false, false));
     assert!(!asked.lock().unwrap().is_empty(), "the name still has its menu");
     assert!(asked.lock().unwrap().iter().all(|file| file.menu.is_some()));
     // And those controls are among the stops: Enter presses them.
-    for _ in 0..12 {
+    let (mut flipped, mut opened) = (false, false);
+    for _ in 0..16 {
         cx.update(|window, cx| window.focus_next(cx));
         draw(cx);
         cx.simulate_keystrokes("enter");
         cx.simulate_event(KeyUpEvent { keystroke: Keystroke::parse("enter").unwrap() });
         draw(cx);
+        let code_now = cx.update(|_, cx| fugue_store::diagrams(cx).unwrap().read(cx).shows_code("diagram:test:1"));
+        if code_now {
+            // Back to the picture, or its open button is gone before its turn.
+            let store = cx.update(|_, cx| fugue_store::diagrams(cx).unwrap());
+            store.update(cx, |d, cx| d.show_code("diagram:test:1", false, cx));
+        }
+        flipped |= code_now;
+        opened |= cx.update(|window, cx| window.has_active_dialog(cx));
         cx.update(|window, cx| window.close_all_dialogs(cx));
         draw(cx);
     }
-    assert!(*copies.lock().unwrap() > 0 && *loads.lock().unwrap() > 0);
+    assert_eq!((*copies.lock().unwrap() > 0, *loads.lock().unwrap() > 0, flipped, opened), (true, true, true, true));
+}
+
+#[gpui::test]
+fn the_menu_key_on_a_marked_control_leaves_the_names_after_it_their_menu(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        ui_kit::apply(gpui_component::ThemeMode::Dark, cx);
+    });
+    let asked: Arc<Mutex<Vec<FileTarget>>> = Arc::default();
+    let seen = Arc::clone(&asked);
+    let open: OpenFile = Arc::new(move |file, _| seen.lock().unwrap().push(file));
+    let copies = Copies::default();
+    let held = Arc::clone(&copies);
+    let words = "- a block:\n\n  ```sh\n  ls\n  ```\n\nThen [the file](src/a.rs).";
+    let (_, cx) = cx.add_window_view(|_, _| Message(open, words, held, Copies::default()));
+    cx.run_until_parked();
+    // The Copy button in the text view, then the name below it.
+    for _ in 0..2 {
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("shift-f10");
+        cx.run_until_parked();
+    }
+    assert_eq!((asked.lock().unwrap().len(), *copies.lock().unwrap()), (1, 0));
 }
