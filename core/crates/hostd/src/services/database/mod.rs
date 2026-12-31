@@ -186,6 +186,7 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter
         .add("DuplicateConnection", std::convert::identity::<pb::DuplicateConnectionRequest>, c::duplicate)?
         .add("ParseConnectionURL", c::take_url, c::parse_url)?
         .add("ProvidePassword", c::take_provided, c::provide_password)?
+        .add("ListDatabases", std::convert::identity::<pb::ListDatabasesRequest>, c::list_databases)?
         .add("ListHistory", std::convert::identity::<pb::ListHistoryRequest>, c::list_history)?
         .add("ClearHistory", std::convert::identity::<pb::ClearHistoryRequest>, c::clear_history)?;
     let (state, db) = (Arc::clone(&core.state), Arc::clone(&core.database));

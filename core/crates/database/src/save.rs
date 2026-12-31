@@ -215,6 +215,9 @@ impl Database {
                     self.memory.drop_provided(&c.id);
                 }
                 self.apply(&c.id, plans, &epoch).await;
+                if !is_new {
+                    self.pools.close_conn(&c.id).await;
+                }
                 Ok(Self::with_secrets(&self.memory, c, &body))
             }
             Err(e) => {
@@ -244,6 +247,7 @@ impl Database {
         })
         .await?;
         self.memory.forget_connection(&c.id);
+        self.pools.close_conn(&c.id).await;
         for reference in &references {
             self.delete_secret(reference).await;
         }

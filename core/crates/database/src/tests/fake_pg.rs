@@ -1,7 +1,9 @@
 //! In-process fake PostgreSQL v3 server for hostile protocol, auth and TLS tests.
 
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use postgres_protocol::authentication;
 use rustls::ServerConfig;
@@ -44,6 +46,10 @@ pub(crate) struct FakePgConfig {
     pub(crate) server_version: String,
     pub(crate) oversized_after_auth: bool,
     pub(crate) hang_before_auth: bool,
+    pub(crate) databases: Vec<Vec<u8>>,
+    pub(crate) drop_on_first_query: bool,
+    pub(crate) query_delay: Option<Duration>,
+    pub(crate) raw_query_err: Option<(String, String)>,
 }
 
 impl Default for FakePgConfig {
@@ -54,6 +60,10 @@ impl Default for FakePgConfig {
             server_version: "17.2 (fake)".to_owned(),
             oversized_after_auth: false,
             hang_before_auth: false,
+            databases: vec![b"postgres".to_vec()],
+            drop_on_first_query: false,
+            query_delay: None,
+            raw_query_err: None,
         }
     }
 }
@@ -71,6 +81,9 @@ pub(crate) struct Observed {
 pub(crate) struct FakePg {
     pub(crate) addr: SocketAddr,
     pub(crate) observed: Arc<Mutex<Observed>>,
+    pub(crate) connects: Arc<AtomicUsize>,
+    pub(crate) max_active_queries: Arc<AtomicUsize>,
+    pub(crate) drop_armed: Arc<AtomicBool>,
     task: JoinHandle<()>,
 }
 
@@ -85,16 +98,28 @@ impl FakePg {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let observed = Arc::new(Mutex::new(Observed::default()));
-        let obs = Arc::clone(&observed);
+        let connects = Arc::new(AtomicUsize::new(0));
+        let active_queries = Arc::new(AtomicUsize::new(0));
+        let max_active_queries = Arc::new(AtomicUsize::new(0));
+        let drop_armed = Arc::new(AtomicBool::new(cfg.drop_on_first_query));
+        let (obs, c_cnt, act, max_act, armed) = (
+            Arc::clone(&observed),
+            Arc::clone(&connects),
+            Arc::clone(&active_queries),
+            Arc::clone(&max_active_queries),
+            Arc::clone(&drop_armed),
+        );
         let task = tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
-                let (cfg, obs) = (cfg.clone(), Arc::clone(&obs));
+                c_cnt.fetch_add(1, Ordering::SeqCst);
+                let (cfg, obs, act, max_act, armed) =
+                    (cfg.clone(), Arc::clone(&obs), Arc::clone(&act), Arc::clone(&max_act), Arc::clone(&armed));
                 tokio::spawn(async move {
-                    let _ = handle_conn(stream, cfg, obs).await;
+                    let _ = handle_conn(stream, cfg, obs, act, max_act, armed).await;
                 });
             }
         });
-        Self { addr, observed, task }
+        Self { addr, observed, connects, max_active_queries, drop_armed, task }
     }
 
     pub(crate) fn observed(&self) -> Observed {
@@ -140,7 +165,14 @@ async fn read_startup<S: AsyncRead + Unpin>(s: &mut S) -> std::io::Result<(i32, 
     Ok((code, params))
 }
 
-async fn handle_conn(mut stream: TcpStream, cfg: FakePgConfig, obs: Arc<Mutex<Observed>>) -> std::io::Result<()> {
+async fn handle_conn(
+    mut stream: TcpStream,
+    cfg: FakePgConfig,
+    obs: Arc<Mutex<Observed>>,
+    active: Arc<AtomicUsize>,
+    max_active: Arc<AtomicUsize>,
+    drop_armed: Arc<AtomicBool>,
+) -> std::io::Result<()> {
     let (code, first_params) = read_startup(&mut stream).await?;
     if code == 80_877_103 {
         obs.lock().unwrap().ssl_requested = true;
@@ -168,12 +200,12 @@ async fn handle_conn(mut stream: TcpStream, cfg: FakePgConfig, obs: Arc<Mutex<Ob
                 let acceptor = TlsAcceptor::from(Arc::clone(config));
                 let mut tls = acceptor.accept(stream).await?;
                 let (_, params) = read_startup(&mut tls).await?;
-                return run_session(&mut tls, params, &cfg, &obs, Some(leaf_der)).await;
+                return run_session(&mut tls, params, &cfg, &obs, Some(leaf_der), &active, &max_active, &drop_armed).await;
             }
             SslBehavior::Plain => return Ok(()),
         }
     }
-    run_session(&mut stream, first_params, &cfg, &obs, None).await
+    run_session(&mut stream, first_params, &cfg, &obs, None, &active, &max_active, &drop_armed).await
 }
 
 pub(super) async fn send_error<S: AsyncWrite + Unpin>(s: &mut S, sqlstate: &str, message: &str) -> std::io::Result<()> {
@@ -205,12 +237,16 @@ pub(super) async fn read_frontend_msg<S: AsyncRead + Unpin>(s: &mut S) -> std::i
     Ok((hdr[0], body))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_session<S: AsyncRead + AsyncWrite + Unpin>(
     s: &mut S,
     params: Vec<(String, String)>,
     cfg: &FakePgConfig,
     obs: &Arc<Mutex<Observed>>,
     leaf_der: Option<&[u8]>,
+    active: &AtomicUsize,
+    max_active: &AtomicUsize,
+    drop_armed: &AtomicBool,
 ) -> std::io::Result<()> {
     obs.lock().unwrap().startup_params = params;
     if cfg.hang_before_auth {
@@ -297,21 +333,41 @@ async fn run_session<S: AsyncRead + AsyncWrite + Unpin>(
         }
         if tag == b'Q' {
             let sql = String::from_utf8_lossy(body.split(|&b| b == 0).next().unwrap_or(&[])).into_owned();
-            let val = if sql.eq_ignore_ascii_case("SELECT 1") { "1" } else { &cfg.server_version };
-            obs.lock().unwrap().queries.push(sql);
-            send_single_text_row(s, val).await?;
-            send_ready(s).await?;
+            obs.lock().unwrap().queries.push(sql.clone());
+            if drop_armed.swap(false, Ordering::SeqCst) {
+                return Ok(());
+            }
+            let cur = active.fetch_add(1, Ordering::SeqCst) + 1;
+            max_active.fetch_max(cur, Ordering::SeqCst);
+            if let Some(delay) = cfg.query_delay {
+                tokio::time::sleep(delay).await;
+            }
+            if let Some((sqlstate, msg)) = &cfg.raw_query_err {
+                send_error(s, sqlstate, msg).await?;
+                send_ready(s).await?;
+            } else if sql.contains("pg_database") {
+                for db in &cfg.databases {
+                    send_bytes_row(s, db).await?;
+                }
+                write_frame(s, b'C', b"SELECT\0").await?;
+                send_ready(s).await?;
+            } else {
+                let val = if sql.eq_ignore_ascii_case("SELECT 1") { "1" } else { &cfg.server_version };
+                send_bytes_row(s, val.as_bytes()).await?;
+                write_frame(s, b'C', b"SELECT 1\0").await?;
+                send_ready(s).await?;
+            }
+            active.fetch_sub(1, Ordering::SeqCst);
         }
     }
     Ok(())
 }
 
-async fn send_single_text_row<S: AsyncWrite + Unpin>(s: &mut S, value: &str) -> std::io::Result<()> {
-    let mut row = Vec::new();
+async fn send_bytes_row<S: AsyncWrite + Unpin>(s: &mut S, value: &[u8]) -> std::io::Result<()> {
+    let mut row = Vec::with_capacity(6 + value.len());
     row.extend_from_slice(&1i16.to_be_bytes());
     let len = i32::try_from(value.len()).unwrap();
     row.extend_from_slice(&len.to_be_bytes());
-    row.extend_from_slice(value.as_bytes());
-    write_frame(s, b'D', &row).await?;
-    write_frame(s, b'C', b"SELECT 1\0").await
+    row.extend_from_slice(value);
+    write_frame(s, b'D', &row).await
 }

@@ -17,6 +17,7 @@ use zeroize::Zeroizing;
 
 use crate::memory::{Memory, Pending, Slot};
 use crate::model::{Auth, Connection, Draft, Listed, Listing, SaveMode, Secrets, Settings, SslChoice, MAX_SECRET_BYTES};
+use crate::pool::Pools;
 pub use crate::ports::{Host, SshConfigs};
 use crate::purge::Purger;
 use crate::records::{self, Body, Row, COLUMNS};
@@ -67,11 +68,15 @@ pub struct Database {
     pub(crate) writes: tokio::sync::Mutex<()>,
     pub(crate) tasks: TaskTracker,
     pub(crate) running_tests: Arc<RunningTests>,
+    pub(crate) pools: Arc<Pools>,
     purger: Purger,
     guard: LockGuardId,
     /// Runs once, between the admission of a write and its start.
     #[cfg(test)]
     pub(crate) admitted: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// Runs once inside `open_pool`, after `secret()` and before `connect_once`.
+    #[cfg(test)]
+    pub(crate) pool_open_hook: tokio::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Database {
@@ -79,11 +84,13 @@ impl Database {
     pub fn new(parts: Parts) -> Arc<Self> {
         let memory = Arc::new(Memory::default());
         let running_tests = Arc::new(RunningTests::default());
-        let (guarded, cancelling) = (Arc::clone(&memory), Arc::clone(&running_tests));
+        let pools = Pools::new();
+        let (guarded, cancelling, closing_pools) = (Arc::clone(&memory), Arc::clone(&running_tests), Arc::clone(&pools));
         let guard = parts.vault.register_lock_guard(move |snapshot| {
             if snapshot.state != State::Unlocked {
                 guarded.clear();
                 cancelling.cancel_all();
+                closing_pools.on_vault_lock();
             }
         });
         let (writes, tasks, purger) = (tokio::sync::Mutex::default(), TaskTracker::new(), Purger::default());
@@ -93,21 +100,33 @@ impl Database {
             writes,
             tasks,
             running_tests,
+            pools,
             purger,
             guard,
             #[cfg(test)]
             admitted: std::sync::Mutex::default(),
+            #[cfg(test)]
+            pool_open_hook: tokio::sync::Mutex::default(),
         })
     }
 
-    /// Waits for the writes under way and drops the secrets held in memory. No write and no new
-    /// secret is taken after.
+    /// Waits for the writes under way, closes every pool and drops the secrets held in memory. No
+    /// write, pool open or new secret is taken after.
     pub async fn close(&self) {
         self.running_tests.cancel_all();
+        self.pools.stop().await;
         self.tasks.close();
         self.tasks.wait().await;
         self.memory.close();
         self.purger.stop();
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn run_pool_open_hook(&self) {
+        let hook = self.pool_open_hook.lock().await.take();
+        if let Some(hook) = hook {
+            hook();
+        }
     }
 
     pub(crate) fn require_open(&self) -> Result<(), Error> {
@@ -304,8 +323,6 @@ impl Database {
 
     /// One secret of the stored connection `c`, from where its save mode keeps it. A provided one
     /// is given once. It is refused when the record no longer names the endpoint `c` names.
-    // The drivers connect with it (FUG-672, part 2).
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) async fn secret(&self, c: &Connection, slot: Slot) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
         // No save may move the connection between the look at its record and the secret.
         let _one = self.writes.lock().await;
@@ -335,7 +352,11 @@ impl Database {
 
     /// At most `limit` of the secrets held in memory only, so that the host's mask can keep them.
     pub fn held_secrets(&self, limit: usize) -> Vec<Secret<Vec<u8>>> {
-        self.memory.values(limit)
+        let mut out = self.memory.values(limit);
+        if out.len() < limit {
+            out.extend(self.pools.held_secrets(limit - out.len()));
+        }
+        out
     }
 
     pub(crate) fn new_id(&self, what: &'static str) -> Result<String, Error> {
@@ -345,6 +366,7 @@ impl Database {
 
 impl Drop for Database {
     fn drop(&mut self) {
+        self.pools.abort();
         self.purger.stop();
         self.parts.vault.remove_lock_guard(self.guard);
     }

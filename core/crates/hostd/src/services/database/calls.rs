@@ -104,6 +104,11 @@ pub(super) async fn provide_password(db: Arc<Database>, args: ProvideArgs) -> Rp
     Ok(pb::ProvidePasswordResponse::default())
 }
 
+pub(super) async fn list_databases(db: Arc<Database>, req: pb::ListDatabasesRequest) -> RpcResult<pb::ListDatabasesResponse> {
+    let databases = db.list_databases(&req.id, &req.workspace_id).await.map_err(refused("list databases"))?;
+    Ok(pb::ListDatabasesResponse { databases, ..Default::default() })
+}
+
 pub(super) async fn list_history(db: Arc<Database>, req: pb::ListHistoryRequest) -> RpcResult<pb::ListHistoryResponse> {
     let limit = usize::try_from(req.limit).unwrap_or(usize::MAX);
     let found = db.list_history(&req.connection_id, &req.workspace_id, &req.search, limit).await;
