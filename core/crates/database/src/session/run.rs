@@ -18,7 +18,7 @@ use crate::pg::query::{NextRow, PgRowReader, StatementError};
 use crate::pg::PgSessionState;
 use crate::service::Database;
 use crate::session::actor::SessionActor;
-use crate::session::control::{drive_io, drive_start, CancelTarget, RunControl, StartOutcome};
+use crate::session::control::{drive_io, CancelTarget, DriveOutcome, RunControl};
 use crate::session::{
     warning_required, DbValue, QueryResult, RunOutput, DEFAULT_PAGE_ROWS, MAX_PAGE_BYTES, MAX_PAGE_ROWS, MAX_RUN_RESPONSE_BYTES,
 };
@@ -255,7 +255,7 @@ async fn start_and_read(
     over_budget: &mut bool,
 ) -> Result<PgRowReader, (StatementError, bool)> {
     let target = CancelTarget::from_actor(actor);
-    let mut reader = match drive_start(
+    let mut reader = match drive_io(
         &target,
         &mut actor.cmd_rx,
         &actor.lease,
@@ -263,13 +263,14 @@ async fn start_and_read(
         &mut actor.closing,
         ctrl,
         PgRowReader::start(&mut actor.stream, &mut actor.state, sql, password),
+        true,
     )
     .await
     {
-        StartOutcome::Done(Ok(r)) => r,
-        StartOutcome::Done(Err((saved_err, _))) => return Err((saved_err.unwrap_or_else(StatementError::unreachable), true)),
-        StartOutcome::CanceledBeforeStart => return Err((StatementError::canceled(), false)),
-        StartOutcome::TimedOut => return Err((StatementError::canceled(), true)),
+        DriveOutcome::Done(Ok(r)) => r,
+        DriveOutcome::Done(Err((saved_err, _))) => return Err((saved_err.unwrap_or_else(StatementError::unreachable), true)),
+        DriveOutcome::CanceledBeforeStart => return Err((StatementError::canceled(), false)),
+        DriveOutcome::TimedOut => return Err((StatementError::canceled(), true)),
     };
 
     let col_bytes: usize = reader.columns.iter().map(|c| c.name.len() + c.type_name.len() + 16).sum();
@@ -288,44 +289,44 @@ async fn start_and_read(
         while res.rows.len() < page_rows && page_bytes < MAX_PAGE_BYTES {
             let page_rem = MAX_PAGE_BYTES.saturating_sub(page_bytes);
             let run_rem = max_run_bytes.saturating_sub(*run_bytes);
-            let row_budget = page_rem.min(run_rem);
+            let row_budget = if res.rows.is_empty() { run_rem } else { page_rem.min(run_rem) };
             let fut = reader.next_row(&mut actor.stream, &mut actor.state, password, Some(row_budget));
-            match drive_io(&target, &mut actor.cmd_rx, &actor.lease, &mut actor.close_acks, &mut actor.closing, ctrl, fut).await {
-                Some(Ok(NextRow::Row(row))) => {
+            match drive_io(&target, &mut actor.cmd_rx, &actor.lease, &mut actor.close_acks, &mut actor.closing, ctrl, fut, false).await {
+                DriveOutcome::Done(Ok(NextRow::Row(row))) => {
                     let row_est: usize = row.iter().map(DbValue::est_bytes).sum::<usize>() + 16;
                     page_bytes = page_bytes.saturating_add(row_est);
                     *run_bytes = run_bytes.saturating_add(row_est);
                     res.rows.push(row);
                 }
-                Some(Ok(NextRow::Oversized)) => {
-                    if run_rem <= page_rem {
+                DriveOutcome::Done(Ok(NextRow::Oversized)) => {
+                    if res.rows.is_empty() || run_rem <= page_rem {
                         *over_budget = true;
                     }
                     res.cut = true;
                     break;
                 }
-                Some(Ok(NextRow::End)) => break,
-                Some(Err(_)) => return Err((reader.error.take().unwrap_or_else(StatementError::unreachable), true)),
-                None => return Err((StatementError::canceled(), true)),
+                DriveOutcome::Done(Ok(NextRow::End)) => break,
+                DriveOutcome::Done(Err(_)) => return Err((reader.error.take().unwrap_or_else(StatementError::unreachable), true)),
+                DriveOutcome::CanceledBeforeStart | DriveOutcome::TimedOut => return Err((StatementError::canceled(), true)),
             }
         }
         if !reader.done && !res.cut {
             let fut = reader.next_row(&mut actor.stream, &mut actor.state, password, None);
-            match drive_io(&target, &mut actor.cmd_rx, &actor.lease, &mut actor.close_acks, &mut actor.closing, ctrl, fut).await {
-                Some(Ok(NextRow::Row(_) | NextRow::Oversized)) => res.cut = true,
-                Some(Ok(NextRow::End)) => {}
-                Some(Err(_)) => return Err((reader.error.take().unwrap_or_else(StatementError::unreachable), true)),
-                None => return Err((StatementError::canceled(), true)),
+            match drive_io(&target, &mut actor.cmd_rx, &actor.lease, &mut actor.close_acks, &mut actor.closing, ctrl, fut, false).await {
+                DriveOutcome::Done(Ok(NextRow::Row(_) | NextRow::Oversized)) => res.cut = true,
+                DriveOutcome::Done(Ok(NextRow::End)) => {}
+                DriveOutcome::Done(Err(_)) => return Err((reader.error.take().unwrap_or_else(StatementError::unreachable), true)),
+                DriveOutcome::CanceledBeforeStart | DriveOutcome::TimedOut => return Err((StatementError::canceled(), true)),
             }
         }
     }
     if !reader.done {
         // TODO(FUG-672): part 3b keeps the reader open as a cursor on the last statement instead of draining.
         let fut = reader.drain_to_ready(&mut actor.stream, &mut actor.state, password);
-        match drive_io(&target, &mut actor.cmd_rx, &actor.lease, &mut actor.close_acks, &mut actor.closing, ctrl, fut).await {
-            Some(Ok(())) => {}
-            Some(Err(_)) => return Err((reader.error.take().unwrap_or_else(StatementError::unreachable), true)),
-            None => return Err((StatementError::canceled(), true)),
+        match drive_io(&target, &mut actor.cmd_rx, &actor.lease, &mut actor.close_acks, &mut actor.closing, ctrl, fut, false).await {
+            DriveOutcome::Done(Ok(())) => {}
+            DriveOutcome::Done(Err(_)) => return Err((reader.error.take().unwrap_or_else(StatementError::unreachable), true)),
+            DriveOutcome::CanceledBeforeStart | DriveOutcome::TimedOut => return Err((StatementError::canceled(), true)),
         }
     }
     Ok(reader)

@@ -2125,7 +2125,8 @@ Part 3a (PostgreSQL query sessions: `OpenSession`, `CloseSession`, `RunQuery`, `
 - `CancelRequest` goes on its own connection with the session's TLS mode and its own
   `TunnelForward`; the session waits (bounded by `CANCEL_TIMEOUT` = 5 s) for the server to close
   that connection before accepting another statement, and drops the session if the statement does not
-  end within 30 s of the cancel.
+  end within 30 s of the cancel. If the cancel connection never reaches EOF (timeout or error), the
+  session is closed so a late cancel cannot hit the next statement (any open transaction is lost).
 - Prod warning (`database.warning_required`) returns `ErrorDetail.warning_reasons` in fixed order
   (`write`, `ddl`, `unknown`, `no_where`, `untrusted`) before anything runs, and re-checks session
   trust before each statement inside the run.
@@ -2142,8 +2143,9 @@ Part 3a (PostgreSQL query sessions: `OpenSession`, `CloseSession`, `RunQuery`, `
     trigger answers the batched `Sync` and ignores `CopyFail`, desyncing the next statement), then
     sends `CopyFail` followed by a single `Sync`, and reports `database.query_failed` instead of
     `canceled` even when PostgreSQL replies with SQLSTATE `57014`.
-  - One `RunQuery` response is capped strictly under 24 MiB (trimming trailing rows and setting `cut`
-    if protobuf framing would push it over).
+  - One `RunQuery` response is capped strictly under 24 MiB (trimming trailing rows first, then
+    dropping columns and notices on later/over-budget statements with `cut = true`, keeping every
+    statement's outcome).
   - Limitation over SSH: on vault lock, SSH may close the underlying tunnel before the session's
     `CancelRequest` can open a new `TunnelForward` over it.
 

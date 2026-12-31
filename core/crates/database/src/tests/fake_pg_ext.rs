@@ -57,6 +57,7 @@ pub(crate) struct ExtObserved {
     pub(crate) cancel_was_tls: Vec<bool>,
     pub(crate) saw_copy_fail: bool,
     pub(crate) saw_terminate: bool,
+    pub(crate) terminated_conns: Vec<usize>,
 }
 
 type Handler = Arc<dyn Fn(&str) -> ExtAction + Send + Sync>;
@@ -71,6 +72,7 @@ pub(crate) struct ExtConfig {
     pub(crate) query_started: Option<Arc<Notify>>,
     pub(crate) cancel_seen: Option<Arc<Notify>>,
     pub(crate) cancel_closed: Option<Arc<AtomicBool>>,
+    pub(crate) terminate_seen: Option<Arc<Notify>>,
     pub(crate) hang_after_n_conns: Option<usize>,
     pub(crate) startup_seen: Option<Arc<Notify>>,
     pub(crate) release_startup: Option<Arc<Notify>>,
@@ -88,6 +90,7 @@ impl ExtConfig {
             query_started: None,
             cancel_seen: None,
             cancel_closed: None,
+            terminate_seen: None,
             hang_after_n_conns: None,
             startup_seen: None,
             release_startup: None,
@@ -252,7 +255,13 @@ async fn handle_startup_and_loop<S: AsyncRead + AsyncWrite + Unpin>(
     while let Ok((tag, body)) = read_msg(s).await {
         match tag {
             b'X' => {
-                obs.lock().unwrap().saw_terminate = true;
+                let mut g = obs.lock().unwrap();
+                g.saw_terminate = true;
+                g.terminated_conns.push(conn_idx);
+                drop(g);
+                if let Some(n) = &cfg.terminate_seen {
+                    n.notify_waiters();
+                }
                 break;
             }
             b'Q' => {

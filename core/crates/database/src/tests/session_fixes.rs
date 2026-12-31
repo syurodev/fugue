@@ -43,12 +43,17 @@ fn lossy_utf8_expansion_clamps_to_max_cell_bytes() {
 }
 
 #[tokio::test]
-async fn single_row_over_page_budget_is_cut_without_desync() {
+async fn first_row_over_page_budget_is_kept_and_over_response_budget_is_cut() {
     let pg = FakePgExt::start(ExtConfig::new(|sql| {
-        if sql.starts_with("WIDE") {
+        if sql.starts_with("OVER_PAGE") {
             let cols: Vec<ExtCol> = (0..300).map(|i| ExtCol { name: format!("c{i}"), oid: 25 }).collect();
             let cell = vec![b'x'; MAX_CELL_BYTES];
             let row: Vec<Option<Vec<u8>>> = (0..300).map(|_| Some(cell.clone())).collect();
+            ExtAction::Rows { cols, rows: vec![row], notices: Vec::new(), tag: "SELECT 1".to_owned() }
+        } else if sql.starts_with("OVER_RESP") {
+            let cols: Vec<ExtCol> = (0..400).map(|i| ExtCol { name: format!("c{i}"), oid: 25 }).collect();
+            let cell = vec![b'y'; MAX_CELL_BYTES];
+            let row: Vec<Option<Vec<u8>>> = (0..400).map(|_| Some(cell.clone())).collect();
             ExtAction::Rows { cols, rows: vec![row], notices: Vec::new(), tag: "SELECT 1".to_owned() }
         } else {
             ExtAction::Rows {
@@ -65,10 +70,17 @@ async fn single_row_over_page_budget_is_cut_without_desync() {
     let c = f.save(pg_draft("wide-page", pg.addr.port()), "").await.unwrap();
     let sess = f.db.open_session(&c.id, "", "").await.unwrap();
 
-    let out = f.db.run_query(run_in(&sess.session_id, "WIDE")).await.unwrap();
-    assert!(out.results[0].error.is_none());
-    assert!(out.results[0].rows.is_empty(), "oversized row must not be appended");
-    assert!(out.results[0].cut, "oversized row must set cut");
+    // 300 × 64 KiB (~18.75 MiB): exceeds 16 MiB page cap, fits in 24 MiB response cap -> kept.
+    let over_page = f.db.run_query(run_in(&sess.session_id, "OVER_PAGE")).await.unwrap();
+    assert!(over_page.results[0].error.is_none());
+    assert_eq!(over_page.results[0].rows.len(), 1, "first row over 16 MiB must be kept up to response budget");
+    assert!(!over_page.results[0].cut);
+
+    // 400 × 64 KiB (~25 MiB): exceeds 24 MiB response cap -> cut, has_more = false, session synced.
+    let over_resp = f.db.run_query(run_in(&sess.session_id, "OVER_RESP")).await.unwrap();
+    assert!(over_resp.results[0].error.is_none());
+    assert!(over_resp.results[0].rows.is_empty(), "row over 24 MiB response budget must not be appended");
+    assert!(over_resp.results[0].cut && !over_resp.results[0].has_more);
 
     let next = f.db.run_query(run_in(&sess.session_id, "SELECT 7")).await.unwrap();
     assert!(next.results[0].error.is_none());

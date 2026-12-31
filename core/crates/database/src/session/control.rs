@@ -17,7 +17,7 @@ use crate::pool::{DedicatedSpec, Lease};
 use crate::session::actor::SessionActor;
 use crate::session::{SessionCmd, CANCEL_STOP_WAIT};
 
-pub(super) enum StartOutcome<T> {
+pub(super) enum DriveOutcome<T> {
     Done(T),
     CanceledBeforeStart,
     TimedOut,
@@ -114,94 +114,11 @@ impl<'a> RunControl<'a> {
     }
 }
 
-/// Drives `PgRowReader::start` inside the session actor. If a cancel or close arrives before the
-/// future's first poll, returns [`StartOutcome::CanceledBeforeStart`] without sending any SQL.
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn drive_start<F, T>(
-    target: &CancelTarget,
-    cmd_rx: &mut mpsc::UnboundedReceiver<SessionCmd>,
-    lease: &Lease,
-    close_acks: &mut Vec<oneshot::Sender<()>>,
-    closing: &mut bool,
-    ctrl: &mut RunControl<'_>,
-    fut: F,
-) -> StartOutcome<T>
-where
-    F: Future<Output = T>,
-{
-    let started = AtomicBool::new(false);
-    let mut cmd_closed = false;
-    let mut pinned = std::pin::pin!(fut);
-    loop {
-        let mut guard = StartedFut { fut: pinned.as_mut(), started: &started };
-        tokio::select! {
-            out = &mut guard, if !ctrl.canceled || started.load(Ordering::Relaxed) => return StartOutcome::Done(out),
-            cmd = cmd_rx.recv(), if !cmd_closed => {
-                let Some(cmd) = cmd else {
-                    cmd_closed = true;
-                    *closing = true;
-                    if !started.load(Ordering::Relaxed) {
-                        ctrl.canceled = true;
-                        return StartOutcome::CanceledBeforeStart;
-                    }
-                    ctrl.trigger_wire_cancel(target);
-                    continue;
-                };
-                match cmd {
-                    SessionCmd::RunQuery { reply, .. } => {
-                        let _ = reply.send(Err(Error::new(Code::DatabaseSessionBusy, "the session is running a statement")));
-                    }
-                    SessionCmd::CancelQuery { reply } => {
-                        let _ = reply.send(Ok(true));
-                        if !started.load(Ordering::Relaxed) {
-                            ctrl.canceled = true;
-                            return StartOutcome::CanceledBeforeStart;
-                        }
-                        ctrl.trigger_wire_cancel(target);
-                    }
-                    SessionCmd::Close { ack } => {
-                        if let Some(ack) = ack {
-                            close_acks.push(ack);
-                        }
-                        *closing = true;
-                        if !started.load(Ordering::Relaxed) {
-                            ctrl.canceled = true;
-                            return StartOutcome::CanceledBeforeStart;
-                        }
-                        ctrl.trigger_wire_cancel(target);
-                    }
-                }
-            }
-            () = ctrl.caller_cancel.cancelled(), if !ctrl.canceled => {
-                if !started.load(Ordering::Relaxed) {
-                    ctrl.canceled = true;
-                    return StartOutcome::CanceledBeforeStart;
-                }
-                ctrl.trigger_wire_cancel(target);
-            }
-            () = lease.cancelled(), if !*closing => {
-                *closing = true;
-                if !started.load(Ordering::Relaxed) {
-                    ctrl.canceled = true;
-                    return StartOutcome::CanceledBeforeStart;
-                }
-                ctrl.trigger_wire_cancel(target);
-            }
-            () = async {
-                match &mut ctrl.cancel_deadline {
-                    Some(sleep) => sleep.as_mut().await,
-                    None => std::future::pending::<()>().await,
-                }
-            } => {
-                *closing = true;
-                return StartOutcome::TimedOut;
-            }
-        }
-    }
-}
-
 /// Drives one protocol future to completion inside the session actor while reacting to cancel,
-/// close, lease cancellation, busy `RunQuery` calls, and the 30s post-cancel stop deadline.
+/// close, lease cancellation, busy calls, and the 30s post-cancel stop deadline.
+/// When `abort_before_poll` is `true`, a cancel/close arriving before the future's first poll
+/// returns [`DriveOutcome::CanceledBeforeStart`] without polling `fut` or sending `CancelRequest`.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn drive_io<F, T>(
     target: &CancelTarget,
     cmd_rx: &mut mpsc::UnboundedReceiver<SessionCmd>,
@@ -210,42 +127,66 @@ pub(super) async fn drive_io<F, T>(
     closing: &mut bool,
     ctrl: &mut RunControl<'_>,
     fut: F,
-) -> Option<T>
+    abort_before_poll: bool,
+) -> DriveOutcome<T>
 where
     F: Future<Output = T>,
 {
+    let started = AtomicBool::new(!abort_before_poll);
     let mut cmd_closed = false;
     let mut pinned = std::pin::pin!(fut);
+    let cancel_or_abort = |ctrl: &mut RunControl<'_>| -> bool {
+        if !started.load(Ordering::Relaxed) {
+            ctrl.canceled = true;
+            true
+        } else {
+            ctrl.trigger_wire_cancel(target);
+            false
+        }
+    };
     loop {
+        let mut guard = StartedFut { fut: pinned.as_mut(), started: &started };
         tokio::select! {
-            out = &mut pinned => return Some(out),
+            out = &mut guard, if !abort_before_poll || !ctrl.canceled || started.load(Ordering::Relaxed) => {
+                return DriveOutcome::Done(out);
+            }
             cmd = cmd_rx.recv(), if !cmd_closed => match cmd {
                 Some(SessionCmd::RunQuery { reply, .. }) => {
                     let _ = reply.send(Err(Error::new(Code::DatabaseSessionBusy, "the session is running a statement")));
                 }
                 Some(SessionCmd::CancelQuery { reply }) => {
-                    ctrl.trigger_wire_cancel(target);
                     let _ = reply.send(Ok(true));
+                    if cancel_or_abort(ctrl) {
+                        return DriveOutcome::CanceledBeforeStart;
+                    }
                 }
                 Some(SessionCmd::Close { ack }) => {
                     if let Some(ack) = ack {
                         close_acks.push(ack);
                     }
                     *closing = true;
-                    ctrl.trigger_wire_cancel(target);
+                    if cancel_or_abort(ctrl) {
+                        return DriveOutcome::CanceledBeforeStart;
+                    }
                 }
                 None => {
                     cmd_closed = true;
                     *closing = true;
-                    ctrl.trigger_wire_cancel(target);
+                    if cancel_or_abort(ctrl) {
+                        return DriveOutcome::CanceledBeforeStart;
+                    }
                 }
             },
             () = ctrl.caller_cancel.cancelled(), if !ctrl.canceled => {
-                ctrl.trigger_wire_cancel(target);
+                if cancel_or_abort(ctrl) {
+                    return DriveOutcome::CanceledBeforeStart;
+                }
             }
             () = lease.cancelled(), if !*closing => {
                 *closing = true;
-                ctrl.trigger_wire_cancel(target);
+                if cancel_or_abort(ctrl) {
+                    return DriveOutcome::CanceledBeforeStart;
+                }
             }
             () = async {
                 match &mut ctrl.cancel_deadline {
@@ -254,7 +195,7 @@ where
                 }
             } => {
                 *closing = true;
-                return None;
+                return DriveOutcome::TimedOut;
             }
         }
     }
