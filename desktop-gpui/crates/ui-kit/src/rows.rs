@@ -69,8 +69,6 @@ pub fn panel_pressable(el: Stateful<Div>, on_press: impl Fn(&mut App) + 'static,
 
 fn washed(el: Stateful<Div>, wash: Hsla, on_press: impl Fn(&mut App) + 'static, cx: &App) -> Stateful<Div> {
     let t = Tokens::of(cx);
-    let on_click = std::rc::Rc::new(on_press);
-    let on_key = std::rc::Rc::clone(&on_click);
     el.cursor_pointer()
         .rounded(px(RADIUS_SM))
         .border_1()
@@ -78,17 +76,18 @@ fn washed(el: Stateful<Div>, wash: Hsla, on_press: impl Fn(&mut App) + 'static, 
         .hover(|s| s.bg(wash))
         .tab_index(0)
         .focus_visible(|s| s.bg(wash).border_color(t.row_cursor()))
-        .on_click(move |_, _, cx| on_click(cx))
-        .on_key_down(move |event, _, cx| {
-            let ks = &event.keystroke;
-            if ks.modifiers.modified() {
-                return;
-            }
-            if matches!(ks.key.as_str(), "enter" | "space") {
-                cx.stop_propagation();
-                on_key(cx);
-            }
-        })
+        // GPUI clicks on the key's release for Enter and Space: the click is the one press.
+        .on_click(move |_, _, cx| on_press(cx))
+        .on_key_down(keep_activation)
+}
+
+/// Keeps the Enter or Space that presses a focused element from what is around it. It presses nothing
+/// itself: GPUI makes the click.
+pub fn keep_activation(event: &gpui::KeyDownEvent, _: &mut gpui::Window, cx: &mut App) {
+    let ks = &event.keystroke;
+    if !ks.modifiers.modified() && matches!(ks.key.as_str(), "enter" | "space") {
+        cx.stop_propagation();
+    }
 }
 
 /// Digits of one width ("tnum"), so a clock or a ticking timer does not shift the text beside it.
@@ -102,3 +101,7 @@ pub fn hover_caption(el: Stateful<Div>, group: impl Into<gpui::SharedString>, cx
     let t = Tokens::of(cx);
     el.text_color(t.fg_subtle).group_hover(group, |s| s.text_color(t.fg_muted))
 }
+
+#[cfg(test)]
+#[path = "rows_tests.rs"]
+mod tests;

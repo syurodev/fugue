@@ -192,7 +192,6 @@ fn picture_or_wait(
         let source = code.clone();
         let open =
             std::rc::Rc::new(move |window: &mut Window, cx: &mut App| diagram_viewer::open(source.clone(), picture.clone(), window, cx));
-        let on_key = open.clone();
         let button = div()
             .id(SharedString::from(format!("{id}:open")))
             .role(Role::Button)
@@ -205,13 +204,7 @@ fn picture_or_wait(
             .border_color(ring.opacity(0.0))
             .focus_visible(move |s| s.border_color(ring))
             .on_click(move |_, window, cx| open(window, cx))
-            .on_key_down(move |event, window, cx| {
-                let stroke = &event.keystroke;
-                if !stroke.modifiers.modified() && matches!(stroke.key.as_str(), "enter" | "space") {
-                    cx.stop_propagation();
-                    on_key(window, cx);
-                }
-            })
+            .on_key_down(ui_kit::keep_activation)
             .child(image);
         // In the middle when it fits; scrolled sideways, as long code lines are, when it does not.
         let line = div().flex().justify_center().p(ui_kit::px(PAD - 2.0)).child(button);

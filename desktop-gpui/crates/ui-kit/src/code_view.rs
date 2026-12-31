@@ -10,7 +10,8 @@ use gpui_component::input::{Editor, EditorState, LineDecorationCollection};
 use gpui_component::ActiveTheme as _;
 
 use crate::code_bounds::parsable;
-use crate::code_jump::{Glide, Mark};
+use crate::code_jump::{Glide, Jump, Mark, Rest};
+use crate::code_layer::Marked;
 use crate::grammars::{parser_name, register_grammars};
 use crate::languages::grammar_of_tag;
 
@@ -24,22 +25,33 @@ fn guessed_row(cx: &App) -> Pixels {
 
 /// The line asked for, until the editor has drawn and said how tall its rows are.
 #[derive(Clone, Copy)]
-struct Placing {
-    line: u32,
+pub(crate) struct Placing {
+    pub(crate) line: u32,
+    /// Its content row, which counts the blank rows above it.
+    pub(crate) at: u32,
     /// The row height the view was put there with.
-    row: Pixels,
+    pub(crate) row: Pixels,
 }
 
 /// The text of one file and where the person is in it.
 pub struct CodeText {
-    state: Entity<EditorState>,
+    pub(crate) state: Entity<EditorState>,
+    /// The changed-line marks of the text (`code_layer`).
+    pub(crate) marked: Marked,
+    pub(crate) tints: Option<LineDecorationCollection>,
     /// The grammar of the file, for the texts that may be handed to it.
     grammar: &'static str,
-    placing: Rc<Cell<Option<Placing>>>,
+    pub(crate) placing: Rc<Cell<Option<Placing>>>,
     band: Option<LineDecorationCollection>,
     strength: Rc<Cell<f32>>,
     /// The number of the newest jump; an older one stops.
     newest: Rc<Cell<u64>>,
+    /// How far `set_marks` has moved the view to keep what is looked at, in all.
+    pub(crate) shifted: Rc<Cell<f32>>,
+    /// Where it left the view.
+    pub(crate) rest: Rc<Cell<Rest>>,
+    /// The buffer line the newest jump is bound for, and its row.
+    pub(crate) goal: Rc<Cell<(u32, u32)>>,
 }
 
 impl CodeText {
@@ -49,7 +61,19 @@ impl CodeText {
         let grammar = grammar_of_tag(language).unwrap_or("text");
         // Plain until a text has been asked about (`set`).
         let state = cx.new(|cx| EditorState::new(window, cx).language("text").soft_wrap(false).searchable(true));
-        let this = Self { state, grammar, placing: Rc::default(), band: None, strength: Rc::new(Cell::new(1.0)), newest: Rc::default() };
+        let this = Self {
+            state,
+            marked: Marked::default(),
+            tints: None,
+            grammar,
+            placing: Rc::default(),
+            band: None,
+            strength: Rc::new(Cell::new(1.0)),
+            newest: Rc::default(),
+            shifted: Rc::default(),
+            rest: Rc::default(),
+            goal: Rc::default(),
+        };
         this.set(text, first_line, window, cx);
         this
     }
@@ -71,9 +95,10 @@ impl CodeText {
             self.state.update(cx, |state, cx| state.set_highlighter(grammar, cx));
         }
         let row = self.state.read(cx).line_height().unwrap_or_else(|| guessed_row(cx));
-        let top = point(x, -(row * first_line as f32));
+        let at = self.row_of_line(first_line);
+        let top = point(x, -(row * at as f32));
         self.state.update(cx, |state, cx| state.set_scroll_offset(top, cx));
-        self.placing.set(Some(Placing { line: first_line, row }));
+        self.placing.set(Some(Placing { line: first_line, at, row }));
         settle(self.state.downgrade(), self.placing.clone(), window);
     }
 
@@ -85,7 +110,7 @@ impl CodeText {
             (Some(placing), row) if row.is_none_or(|row| row != placing.row) => Some(placing.line),
             (_, row) => {
                 let top = -f32::from(state.scroll_offset().y);
-                Some((top / f32::from(row?).max(1.0)).round().max(0.0) as u32)
+                Some(self.line_of_row((top / f32::from(row?).max(1.0)).round().max(0.0) as u32))
             }
         }
     }
@@ -96,8 +121,8 @@ impl CodeText {
     }
 
     /// Takes the view to `first_line` (0-based) and bands the lines `first..=last` (1-based) for a moment; at once
-    /// under reduced motion.
-    pub fn go_to(&mut self, first_line: u32, (first, last): (u32, u32), window: &mut Window, cx: &mut App) {
+    /// under reduced motion. The number of the jump comes back, for `stayed`.
+    pub fn go_to(&mut self, first_line: u32, (first, last): (u32, u32), window: &mut Window, cx: &mut App) -> u64 {
         let number = self.newest.get().wrapping_add(1);
         self.newest.set(number);
         // An editor not yet laid out keeps its wanted line, so that it lands there with its own rows.
@@ -115,8 +140,24 @@ impl CodeText {
         };
         self.band = Some(band.clone());
         let row = self.state.read(cx).line_height().unwrap_or_else(|| guessed_row(cx));
-        let glide = Glide::new(self.state.downgrade(), row, first_line, band, self.strength.clone(), self.newest.clone(), number);
+        self.goal.set((first_line, self.row_of_line(first_line)));
+        self.rest.set(Rest::Gliding);
+        let jump =
+            Jump { newest: self.newest.clone(), number, shifted: self.shifted.clone(), rest: self.rest.clone(), goal: self.goal.clone() };
+        let glide = Glide::new(self.state.downgrade(), row, band, self.strength.clone(), jump);
         glide.start(window, cx);
+        number
+    }
+
+    /// Whether the view still stands where jump `number` took it, or is on its way: no jump since, and
+    /// nothing has scrolled it.
+    pub fn stayed(&self, number: u64, cx: &App) -> bool {
+        number == self.newest.get()
+            && match self.rest.get() {
+                Rest::Moved => false,
+                Rest::Gliding => true,
+                Rest::At(at) => (self.state.read(cx).scroll_offset().y - at).abs() <= gpui::px(1.0),
+            }
     }
 
     pub fn select_all(&self, window: &mut Window, cx: &mut App) {
@@ -142,7 +183,7 @@ fn settle(state: gpui::WeakEntity<EditorState>, placing: Rc<Cell<Option<Placing>
         if row != wanted.row {
             state.update(cx, |state, cx| {
                 let x = state.scroll_offset().x;
-                state.set_scroll_offset(point(x, -(row * wanted.line as f32)), cx);
+                state.set_scroll_offset(point(x, -(row * wanted.at as f32)), cx);
             });
         }
         placing.set(None);

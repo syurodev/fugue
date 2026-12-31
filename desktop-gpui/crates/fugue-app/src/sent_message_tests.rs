@@ -1,12 +1,14 @@
 //! A message that was just sent stays near the top while its reply grows under it (FUG-656): the scripted turn (FUG-643)
 //! in a real layout.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use fugue_module_session::TranscriptView;
 use fugue_store::{DemoReader, SessionStore, Transcript};
 use gpui::prelude::*;
-use gpui::{Entity, ListOffset, TestAppContext, VisualTestContext};
+use gpui::{div, Context, Entity, ListOffset, TestAppContext, VisualTestContext, Window};
 use gpui_component::Root;
 use ui_kit::screen_px;
 
@@ -118,5 +120,59 @@ fn a_reader_who_scrolls_up_after_sending_is_not_moved(cx: &mut TestAppContext) {
             let now = top(&transcript, cx);
             assert_eq!((now.item_ix, now.offset_in_item), (place.item_ix, place.offset_in_item), "{rows_up} up, {step}");
         }
+    }
+}
+
+/// The view in a column of a width the test sets, as a slot's motion does it.
+struct Column {
+    view: Entity<TranscriptView>,
+    width: Rc<Cell<f32>>,
+}
+
+impl Render for Column {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().w(screen_px(self.width.get())).h_full().child(self.view.clone())
+    }
+}
+
+#[gpui::test]
+fn no_frame_of_a_slot_motion_takes_the_sent_message_from_its_place(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        cx.set_reduce_motion(true);
+        ui_kit::apply(gpui_component::ThemeMode::Dark, cx);
+        fugue_module_session::install_composer(cx);
+    });
+    let width = Rc::new(Cell::new(900.0));
+    let mut shown = None;
+    let column = width.clone();
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let store = cx.new(|cx| SessionStore::demo(Vec::new(), "", cx));
+        let transcript = cx.new(|cx| Transcript::demo_turn("sent-message", DemoReader::Sent, cx));
+        let approvals = store.read(cx).approvals().clone();
+        shown = Some(transcript.clone());
+        let view = cx.new(|cx| TranscriptView::new(transcript, approvals, cx));
+        Root::new(cx.new(|_| Column { view, width: column }), window, cx)
+    });
+    resize(900.0, 700.0, cx);
+    let transcript = shown.unwrap();
+    play_to("one line arrives", &transcript, cx);
+    assert_eq!(message(cx), PLACE);
+    let scroller = transcript.read_with(cx, |t, _| t.scroller().clone());
+    for next in [820.0, 700.0, 560.0, 460.0, 600.0, 760.0, 900.0] {
+        // A new width may wrap the row above the message, and the room then puts the message back (`keep_message_place`).
+        let was = top(&transcript, cx);
+        width.set(next);
+        // The first frame at the new width, read before anything it asked for has run.
+        let first = cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+            let scroller = scroller.read(cx);
+            (scroller.logical_scroll_top(), scroller.is_following_tail())
+        });
+        assert!(!first.1, "the first frame at {next} follows the end");
+        assert_eq!((first.0.item_ix, first.0.offset_in_item), (was.item_ix, was.offset_in_item), "the first frame at {next}");
+        cx.run_until_parked();
+        assert_eq!(message(cx), PLACE, "after {next}");
     }
 }

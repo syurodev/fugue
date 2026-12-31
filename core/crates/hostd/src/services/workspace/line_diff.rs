@@ -24,19 +24,32 @@ pub(super) struct Hunk {
     pub(super) new_len: usize,
 }
 
-/// The places where `new` differs from `old`, in order; `None` when `deadline` passed first.
+/// The places where `new` differs from `old`, in order and apart; `None` when `deadline` passed first.
 fn compare(old: &[&str], new: &[&str], deadline: Instant) -> Option<Vec<Hunk>> {
     let ops = capture_diff_slices_deadline(Algorithm::Myers, old, new, Some(deadline));
     // Out of time the library gives a rough answer and not none.
     if Instant::now() >= deadline {
         return None;
     }
-    let changed = ops.iter().filter(|op| op.tag() != DiffTag::Equal);
-    let hunk = changed.map(|op| {
-        let (old, new) = (op.old_range(), op.new_range());
-        Hunk { old_start: old.start, old_len: old.len(), new_start: new.start, new_len: new.len() }
-    });
-    Some(hunk.collect())
+    // Both sides are counted from the lengths: where the library has one side of an op that
+    // only removes or only adds, the start of the other side can be wrong.
+    let (mut old_at, mut new_at) = (0, 0);
+    let (mut hunks, mut open) = (Vec::new(), None::<Hunk>);
+    for op in ops {
+        let (old_len, new_len) = (op.old_range().len(), op.new_range().len());
+        if op.tag() != DiffTag::Equal {
+            // Ops with no equal line between them are one place.
+            let hunk = open.get_or_insert(Hunk { old_start: old_at, old_len: 0, new_start: new_at, new_len: 0 });
+            hunk.old_len += old_len;
+            hunk.new_len += new_len;
+        } else if old_len > 0 {
+            hunks.extend(open.take());
+        }
+        old_at += old_len;
+        new_at += new_len;
+    }
+    hunks.extend(open);
+    Some(hunks)
 }
 
 /// The lines of a text whose one final newline is already taken off.

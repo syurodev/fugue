@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use fugue_platform::errcode::Code;
+use fugue_proto::generated::fugue::vendors::v1 as vendorpb;
 use fugue_transcript::MESSAGE_NOT_DELIVERED;
 use fugue_vendor_contract::{Observation, TurnEnd};
 
@@ -279,5 +280,65 @@ async fn an_own_turn_that_does_not_stop_ends_unknown_and_the_session_says_so() {
     assert_eq!(ended(&host, &session, OWN).await, "unknown");
     assert_eq!(host.state(&session).await, "detached");
     assert!(!says_own_turn(&host, &session).await);
+    host.stop().await;
+}
+
+/// What the sidebar's row of the session says it does.
+async fn listed(host: &Host, session: &str) -> String {
+    let request = vendorpb::ListSessionTreeRequest { workspace_id: host.data.workspace.clone(), ..Default::default() };
+    let tree = host.service.session_tree(host.approvals().as_ref(), request).await.unwrap();
+    let mut rows = tree.open.iter().filter_map(|node| node.session.as_option());
+    let row = rows.find(|row| row.session_id == session).unwrap();
+    format!("{:?}", row.row_state)
+}
+
+/// Whether the subscribers are told of the session within `limit`.
+async fn told(topic: &mut crate::events::Subscription, session: &str, limit: Duration) -> bool {
+    let next = async {
+        loop {
+            let Some(event) = topic.next().await else { return false };
+            if event.kind == "vendor_session.activity" && String::from_utf8_lossy(&event.payload).contains(session) {
+                return true;
+            }
+        }
+    };
+    tokio::time::timeout(limit, next).await.unwrap_or(false)
+}
+
+/// The end snapshot keeps what the files held at the start of the turn, and a reader asks for that as soon as the
+/// turn is said to be over.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_own_turn_is_said_to_be_over_only_once_its_end_snapshot_is_taken() {
+    // A host with approvals, which the list is read with.
+    let (host, session) = own_turn_of(Host::asking().await).await;
+    let running = listed(&host, &session).await;
+    let mut topic = host.hub.subscribe("vendor-sessions", None).await.unwrap();
+    host.snapshots.end_gate.hold();
+    over(&host, OWN);
+    host.snapshots.end_gate.entered.notified().await;
+    assert!(!told(&mut topic, &session, Duration::from_millis(300)).await, "told before the diff was kept");
+    assert_eq!(listed(&host, &session).await, running, "another read of the list says the same");
+    host.snapshots.end_gate.release();
+    assert!(told(&mut topic, &session, Duration::from_secs(30)).await, "never told");
+    assert_ne!(listed(&host, &session).await, running);
+    ended(&host, &session, OWN).await;
+    host.stop().await;
+}
+
+/// A Stop takes every open ask, a detached subagent's too: it must find no turn once the vendor has ended it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_during_the_end_snapshot_of_an_own_turn_finds_no_turn_and_takes_no_ask() {
+    let (host, session) = own_turn_of(Host::asking().await).await;
+    host.ask(asked("ask-1")).await;
+    host.snapshots.end_gate.hold();
+    over(&host, OWN);
+    host.snapshots.end_gate.entered.notified().await;
+    assert!(!says_own_turn(&host, &session).await, "a Stop is still offered");
+    let refused = host.service.interrupt_command("stop-1", &session).await.unwrap_err();
+    assert_eq!(refused.code, Code::VendorTurnNotActive);
+    assert_eq!(host.approvals().pending().len(), 1);
+    host.snapshots.end_gate.release();
+    ended(&host, &session, OWN).await;
+    assert_eq!(host.approvals().pending().len(), 1);
     host.stop().await;
 }

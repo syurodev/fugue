@@ -260,7 +260,8 @@ and title edits, so applying a label reruns only those two. A `changes` job
 
 **Rust gates of `desktop-gpui/` (FUG-583).** The `gpui` job runs `task gpui:fmt`
 (`cargo fmt --check`), `task gpui:clippy` (`cargo clippy --locked --workspace --all-targets
---features fugue-store/shots -- -D warnings`) and `task gpui:test` (`cargo test --locked --workspace
+--features fugue-store/shots -- -D warnings`, then `cargo clippy --locked -p fugue-app -- -D warnings`:
+the client as it ships, since the test targets turn the test support of every crate on) and `task gpui:test` (`cargo test --locked --workspace
 --no-fail-fast`); `task gpui:check` runs the three locally, and `task check` runs it when `fuguegate
 changes` sees a Rust input in the diff against `origin/main`, uncommitted files included. The toolchain is pinned in
 `desktop-gpui/rust-toolchain.toml`; a runner installs the system libraries GPUI links
@@ -385,6 +386,7 @@ The guard also covers the other names the Rust tools read for the same settings:
 | 2026-12-29 | FUG-694: `quality/ci_test.go` allows one job condition in `build.yml`, that of the `release` job | That job alone may write, and runs for a pushed tag only; `TestOnlyTheReleaseJobWritesAndItNeedsEveryOtherJob` pins its text and that it needs every other job | user (label on the FUG-694 PR) |
 | 2026-12-29 | FUG-694: a tag runs the client's gates by `build.yml` calling `gpui.yml`, not by a tag trigger of its own; the two macOS jobs of `build.yml` are one; `packaging/**` is a gate file | The release waits for every test; GitHub often has no free macOS runner | user (label on the FUG-694 PR) |
 | 2026-12-30 | FUG-496: a new crate `fugue-docview` (the Markdown view the modules share) in the crate table of `TestGPUIWorkspaceStructure`: it may use the store and the kit, and `fugue-modules/*` may use it. Rule 9, `TestGPUIScaledSizes` and `TestGPUIOSCalls` now name it beside the modules, each with a bad fixture line | The view moves out of the session module for a second module to draw with; the three rules would no longer see the moved code | user (label on the FUG-496 PR) |
+| 2026-12-31 | `task gpui:clippy` also checks `fugue-app` without the test targets. No threshold moved and no existing gate was loosened | With `--all-targets` the `test-support` feature is on in every crate, so code that builds only with it passed every check while the release build failed (found by hand on #765 before the merge). Guard: `TestGPUITasksKeepTheGateFlags` | user (label `gate-change-approved` on the PR) |
 
 ### Known flaky tests
 

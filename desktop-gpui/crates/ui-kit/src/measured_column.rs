@@ -39,9 +39,14 @@ pub fn mark_unread(cx: &mut App) {
     cx.default_global::<Unread>().0 = true;
 }
 
+/// What is known of the height of a piece: the height, whether it is stale, and its body.
+type Known = (Pixels, bool, Option<(Pixels, Pixels)>);
+
 struct Held {
     item: Item,
     height: Option<Pixels>,
+    /// Where its body starts in it and how high that is, when it said so (`column_body`).
+    body: Option<(Pixels, Pixels)>,
     /// Measured at another width or text size: kept until it is measured again.
     stale: bool,
     /// Said so when it was last laid out.
@@ -55,6 +60,10 @@ struct Inner {
     within: Pixels,
     /// A piece to go to and the part of its height to stand at; held until the piece is measured.
     aim: Option<(usize, f32)>,
+    /// How many times `go_to` was asked; where the last one came to stand, `None` once scrolled from there.
+    jumps: u64,
+    landing: bool,
+    landed: Option<(usize, Pixels)>,
     /// Where a selection was pressed, the pieces it has run over, and whether the button is still down.
     press: Option<usize>,
     held: Option<(usize, usize)>,
@@ -74,6 +83,12 @@ impl Inner {
         held.height.unwrap_or_else(|| crate::screen_px(guess()))
     }
 
+    /// The offset of the body of piece `at` in it, and its height: all of the piece when it named none.
+    fn body(&self, at: usize) -> (Pixels, Pixels) {
+        let held = self.items.get(at).and_then(|held| held.body);
+        held.unwrap_or_else(|| (Pixels::ZERO, self.height(at)))
+    }
+
     fn above(&self, at: usize) -> Pixels {
         (0..at).fold(Pixels::ZERO, |sum, at| sum + self.height(at))
     }
@@ -90,7 +105,7 @@ impl Inner {
             rest -= self.height(at);
             at += 1;
         }
-        (self.top, self.within, self.aim) = (at, rest, None);
+        (self.top, self.within, self.aim, self.landing, self.landed) = (at, rest, None, false, None);
     }
 
     fn pending(&self) -> usize {
@@ -136,8 +151,8 @@ impl ColumnState {
         // the offset in it stands too, unlike after a change of width.
         let top = old.get(inner.top).and_then(|held| held.height);
         let top_key = old.get(inner.top).map(|held| held.item.key.clone());
-        let kept: HashMap<&SharedString, (Pixels, bool)> =
-            old.iter().filter_map(|held| Some((&held.item.key, (held.height?, held.stale)))).collect();
+        let kept: HashMap<&SharedString, Known> =
+            old.iter().filter_map(|held| Some((&held.item.key, (held.height?, held.stale, held.body)))).collect();
         let at_top = inner.top;
         inner.items = items
             .into_iter()
@@ -145,13 +160,14 @@ impl ColumnState {
             .map(|(at, item)| {
                 // Another text at the top keeps the old height even when a piece elsewhere had the same one: a shorter
                 // height taken before layout would throw the offset over several pieces.
-                let held = top.filter(|_| at == at_top).map(|height| (height, false));
+                let held = top.filter(|_| at == at_top).map(|height| (height, false, None));
                 let same = kept.get(&item.key).copied();
                 let known = match at == at_top && top_key.as_ref() != Some(&item.key) {
                     true => held.or(same),
                     false => same.or(held),
                 };
-                Held { height: known.map(|known| known.0), stale: known.is_some_and(|known| known.1), unread: false, item }
+                let (height, body) = (known.map(|known| known.0), known.and_then(|known| known.2));
+                Held { height, body, stale: known.is_some_and(|known| known.1), unread: false, item }
             })
             .collect();
         inner.top = inner.top.min(inner.items.len().saturating_sub(1));
@@ -161,7 +177,23 @@ impl ColumnState {
 
     /// Goes to piece `at`, `part` of its height in.
     pub fn go_to(&self, at: usize, part: f32) {
-        self.write().aim = Some((at, part.clamp(0.0, 1.0)));
+        let mut inner = self.write();
+        // The part of a piece of no lines is no number: on arm64 it would stay one in the offset.
+        let part = if part.is_nan() { 0.0 } else { part.clamp(0.0, 1.0) };
+        (inner.aim, inner.landing, inner.landed) = (Some((at, part)), true, None);
+        inner.jumps += 1;
+    }
+
+    /// How many times `go_to` was asked.
+    pub fn jumps(&self) -> u64 {
+        self.read().jumps
+    }
+
+    /// Whether the column still stands where `go_to` number `jump` took it, or is on its way: no other
+    /// since, and nothing has scrolled it.
+    pub fn stayed(&self, jump: u64) -> bool {
+        let inner = self.read();
+        jump == inner.jumps && (inner.landing || inner.landed == Some((inner.top, inner.within)))
     }
 
     /// The top piece and the part of it above the view; `None` while there is somewhere to go or nothing to show.
@@ -170,8 +202,9 @@ impl ColumnState {
         if inner.aim.is_some() || inner.items.get(inner.top).is_none_or(|held| held.unread) {
             return None;
         }
-        let height = inner.height(inner.top);
-        Some((inner.top, if height > Pixels::ZERO { inner.within / height } else { 0.0 }))
+        let (above, body) = inner.body(inner.top);
+        let part = if body > Pixels::ZERO { ((inner.within - above) / body).clamp(0.0, 1.0) } else { 0.0 };
+        Some((inner.top, part))
     }
 
     pub fn top(&self) -> (usize, Pixels) {
@@ -181,19 +214,19 @@ impl ColumnState {
 
     pub fn scroll_by(&self, down: Pixels) {
         let mut inner = self.write();
-        (inner.within, inner.aim) = (inner.within + down, None);
+        (inner.within, inner.aim, inner.landing, inner.landed) = (inner.within + down, None, false, None);
     }
 
     pub fn to_start(&self) {
         let mut inner = self.write();
-        (inner.top, inner.within, inner.aim) = (0, Pixels::ZERO, None);
+        (inner.top, inner.within, inner.aim, inner.landing, inner.landed) = (0, Pixels::ZERO, None, false, None);
     }
 
     pub fn to_end(&self) {
         let mut inner = self.write();
         let last = inner.items.len().saturating_sub(1);
         // Past the end: the next layout brings it back to the last screen.
-        (inner.top, inner.within, inner.aim) = (last, inner.height(last), None);
+        (inner.top, inner.within, inner.aim, inner.landing, inner.landed) = (last, inner.height(last), None, false, None);
     }
 
     /// Pieces whose height is still to be measured.
@@ -235,8 +268,11 @@ impl ScrollbarHandle for ColumnState {
     }
 }
 
+#[path = "measured_column_body.rs"]
+mod body;
 #[path = "measured_column_element.rs"]
 mod element;
+pub use body::column_body;
 pub use element::{measured_column, MeasuredColumn};
 
 #[cfg(test)]

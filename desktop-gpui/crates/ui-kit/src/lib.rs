@@ -10,9 +10,12 @@ mod banner;
 mod brand;
 mod clipboard;
 mod closable_tabs;
+mod code_bars;
 mod code_bounds;
 mod code_colors;
 mod code_jump;
+mod code_layer;
+mod code_rows;
 mod code_view;
 mod composer;
 mod context_menu;
@@ -70,7 +73,10 @@ pub use banner::{Banner, BannerTone};
 pub use brand::brand_mark;
 pub use clipboard::{clipboard_text, copy_text};
 pub use closable_tabs::{closable_tabs, ClosableTabs, TabEvent};
+pub use code_bars::{deleted_line, BarTone, CodeBar, MarkArea};
 pub use code_bounds::parsable;
+pub use code_layer::{BlockAt, MarkHandlers};
+pub use code_rows::Place;
 pub use code_view::CodeText;
 pub use composer::{
     composer_button, composer_primary, quiet_chip, quiet_chip_hover, COMPOSER_BELOW_GAP, COMPOSER_BELOW_H, COMPOSER_BUTTON,
@@ -93,7 +99,7 @@ pub use languages::{grammar_of_file, grammar_of_tag};
 pub use lightbox::{open_lightbox, Lightbox};
 pub use list_model::{ListEvent, ListKey, ListModel, ListRow, Rows, Splice};
 pub use measure::{small_text_width, watch_width};
-pub use measured_column::{mark_unread, measured_column, ColumnState, Item as ColumnItem, MeasuredColumn, MEASURE_BUDGET};
+pub use measured_column::{column_body, mark_unread, measured_column, ColumnState, Item as ColumnItem, MeasuredColumn, MEASURE_BUDGET};
 pub use menu_model::{MenuEntry, MenuItem};
 pub use module_switch::{sliding_wash, Leaves, SlidingWash, Swap, SwapAt};
 pub use morph::{ease_in_out, morph_bounds, ramp, Flight, Morph};
@@ -107,8 +113,8 @@ pub use path_field::{PathField, PathFieldEvent};
 pub use plain_text::{copy_exactly, frameless, plain_text, while_selecting, PlainText};
 pub use reveal::{content_alpha, fade_in_place, fold, fold_room, shape_at, surface_alpha, Held, Retained, Tween};
 pub use rows::{
-    hover_caption, icon_slot, panel_pressable, pressable, running_dot, status_dot, tabular_figures, ACTION_REST_OPACITY, COLUMN,
-    COMPOSER_GAP, COMPOSER_MAX_W, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT, GUTTER, LINE_BODY, LINE_CAPTION, LINE_QUIET, LINE_SM,
+    hover_caption, icon_slot, keep_activation, panel_pressable, pressable, running_dot, status_dot, tabular_figures, ACTION_REST_OPACITY,
+    COLUMN, COMPOSER_GAP, COMPOSER_MAX_W, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT, GUTTER, LINE_BODY, LINE_CAPTION, LINE_QUIET, LINE_SM,
 };
 pub use scale::{px, scale, screen_px, set_scale};
 pub use scroll::{centered_scroll, scroll_y, scrollbar_for};

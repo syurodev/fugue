@@ -2,6 +2,8 @@
 
 use fugue_hostlink::{Command, NodeKind, PreferencesUpdate, Recency, RowState, SessionOrder, SessionTree, TreeCommand, TreeUpdate, Update};
 use fugue_hostlink::{Preferences, SidebarView, VaultStatus, VaultUpdate, Workspace};
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::TestAppContext;
@@ -11,6 +13,7 @@ use crate::session_panes_tests::{apply, linked, Linked};
 use crate::session_tree_model::tests::{loaded, node, row, ws};
 use crate::session_tree_model::{Signal, SETTLE};
 use crate::sidebar_view_store::{KEY_HOLD, POINTER_HOLD};
+use crate::turn_watch::TurnsEnded;
 
 const ACTIVITY: SidebarView = SidebarView { order: SessionOrder::Activity, recency: Recency::All };
 const NAME: SidebarView = SidebarView { order: SessionOrder::Name, recency: Recency::All };
@@ -298,4 +301,20 @@ fn today_is_read_again_at_the_persons_midnight_and_only_today(cx: &mut TestAppCo
     choose(Recency::Week, 4, &mut l, cx);
     wait(a_day, cx);
     assert!(views_read(&mut l, cx).is_empty(), "another filter has no day that ends");
+}
+
+#[gpui::test]
+fn under_a_filter_every_tree_answer_says_that_a_turn_may_have_ended(cx: &mut TestAppContext) {
+    let l = with_a_tree(cx);
+    let heard = Rc::new(Cell::new(0));
+    let count = heard.clone();
+    let _held = cx.update(|cx| cx.subscribe(&l.store, move |_, _: &TurnsEnded, _| count.set(count.get() + 1)));
+    let answer = |seq| Update::Tree(TreeUpdate::Tree { asked: 0, seq, workspace_id: "w".into(), result: Ok(Box::default()) });
+    apply(&l, answer(3), cx);
+    cx.run_until_parked();
+    assert_eq!(heard.get(), 0, "no session was at work");
+    cx.update(|cx| l.store.update(cx, |s, cx| s.set_filter("x", cx)));
+    apply(&l, answer(4), cx);
+    cx.run_until_parked();
+    assert_eq!(heard.get(), 1);
 }

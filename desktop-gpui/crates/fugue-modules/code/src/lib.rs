@@ -5,13 +5,19 @@
 //! Callers: `fugue-app`.
 
 mod body;
+mod changes_bar;
 mod follow;
 mod keys;
+mod marks;
+mod old_block;
+mod page_marks;
 mod reading;
 mod slot;
 mod tabs;
+mod unfold;
 mod words;
 
-pub use keys::{bind_keys, CloseTab, NextTab, PreviousTab, KEY_CONTEXT};
+pub use changes_bar::Step;
+pub use keys::{bind_keys, CloseTab, NextChange, NextTab, PreviousChange, PreviousTab, KEY_CONTEXT};
 pub use slot::{CodeAction, CodeSlot};
 pub use words::tab_key;

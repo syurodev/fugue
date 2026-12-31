@@ -114,6 +114,9 @@ pub(super) struct Gate {
     pub(super) own: Option<String>,
     /// That turn once it was asked to stop: what it asked is answered no more.
     pub(super) own_stopped: Option<String>,
+    /// A turn of the vendor's own is over and its end snapshot is being taken: no Stop and no ask is its any
+    /// more, and the lists still say that it is at work.
+    pub(super) ending: bool,
     /// A message is being prepared or handed to the vendor.
     pub(super) sending: bool,
     /// The user stopped the message before its turn was known.

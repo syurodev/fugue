@@ -36,6 +36,12 @@ pub struct Top {
     pub offset: f32,
 }
 
+impl From<gpui::ListOffset> for Top {
+    fn from(at: gpui::ListOffset) -> Self {
+        Self { item_ix: at.item_ix, offset: f32::from(at.offset_in_item) }
+    }
+}
+
 /// What the view reports.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
@@ -77,7 +83,7 @@ impl Anchor {
     }
 
     /// The reader has left the tail on their own: the view is not following it and is not where the app parked it.
-    fn scrolled_up(&self, view: View) -> bool {
+    pub(crate) fn scrolled_up(&self, view: View) -> bool {
         let at_park = self.parked.is_some_and(|p| p.item_ix == view.top.item_ix && (p.offset - view.top.offset).abs() < 1.0);
         !view.following_tail && !at_park
     }

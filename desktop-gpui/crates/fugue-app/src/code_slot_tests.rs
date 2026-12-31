@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use fugue_module_code::{tab_key, CodeAction};
-use fugue_store::{CodeTab, SessionStore, SlotKind};
+use fugue_store::{CodeCommand, CodeTab, SessionStore, SlotKind, TurnsEnded};
 use gpui::prelude::*;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use gpui_component::Root;
@@ -76,4 +76,19 @@ fn the_tab_keys_work_the_tabs_of_the_code_slot(cx: &mut TestAppContext) {
     assert_eq!(open(&frame, cx).1.as_deref(), Some("c.rs"));
     cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-w" } else { "ctrl-w" });
     assert_eq!(open(&frame, cx).0, ["a.rs", "b.rs"]);
+}
+
+#[gpui::test]
+fn a_turn_that_ends_reads_the_file_in_view_again(cx: &mut TestAppContext) {
+    let (frame, cx) = code_slot(&["a.rs"], cx);
+    let store = frame.read_with(cx, |frame, _| frame.store.clone());
+    let mut sent = store.update(cx, |store, _| store.watch_code());
+    let ended = |workspace: &str, cx: &mut VisualTestContext| {
+        store.update(cx, |_, cx| cx.emit(TurnsEnded { workspace_id: workspace.into() }));
+        cx.run_until_parked();
+    };
+    ended("another", cx);
+    assert!(sent().is_empty());
+    ended("ws-fugue", cx);
+    assert!(matches!(&sent()[..], [CodeCommand::Read { at, .. }] if at.path == "a.rs"));
 }
