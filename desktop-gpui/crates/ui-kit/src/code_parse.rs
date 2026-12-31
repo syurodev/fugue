@@ -11,6 +11,7 @@ use tree_sitter::{ParseOptions, ParseState, Parser};
 use crate::code_bounds::{allowed, Plain, MAX_FILE_BYTES};
 use crate::code_colors::{shaped, MAX_CHILDREN};
 use crate::code_folds::folds;
+use crate::code_html::{colour_parts, parts};
 use crate::code_spans::{coloured, coloured_by_the_kit};
 use crate::code_wire::{answer, read_request, Parsed};
 use crate::grammars::{parser_name, RUST_WITH_MACROS};
@@ -60,7 +61,12 @@ pub(crate) fn parse(grammar: &str, text: &str, budget: Duration) -> Result<Parse
     if !shaped(&tree, usize::MAX) {
         return Err(Plain::Shape);
     }
-    Ok(Parsed { spans: coloured(name, &tree, text, deadline)?, folds: folds(&tree, text) })
+    let mut spans = coloured(name, &tree, text, deadline)?;
+    // Under the page's own deadline, and in this process: what cannot be stopped ends with it.
+    if name == "html" {
+        colour_parts(&mut spans, &parts(&tree, text), text, usize::MAX, deadline);
+    }
+    Ok(Parsed { spans, folds: folds(&tree, text) })
 }
 
 #[cfg(test)]

@@ -9,20 +9,22 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{Context, HighlightStyle, SharedString, Task, Window};
+use gpui::{App, Context, HighlightStyle, SharedString, Subscription, Task, Window};
 use gpui_base::input::{
     EditorState, FoldRange, HighlightStyleResolver, InputEdit, InputHighlighter, InputHighlighterFactory, SyntaxContext,
+    TextDecorationCollection,
 };
-use gpui_component::Rope;
+use gpui_component::{ActiveTheme as _, Rope, Theme};
 
 use crate::code_bounds::{allowed, Plain, MAX_FILE_BYTES};
 use crate::code_cut::{cut, Cut};
+use crate::code_long::{long_lines, marks};
 use crate::code_remote::{ask, ColourAnswer, ColourStop};
 use crate::code_spans::Spans;
 use crate::code_wire::{read_answer, request};
@@ -49,6 +51,8 @@ struct Done {
     folds: Vec<FoldRange>,
     /// The bytes of the text that was read.
     length: usize,
+    /// The lines that are coloured by decorations (`code_long`).
+    long: Vec<Range<usize>>,
 }
 
 /// A newer text, or the end of the editor, drops what is waited for: a read not yet started never starts, one that runs
@@ -81,12 +85,27 @@ pub(crate) struct Colours {
     held: RefCell<Held>,
     /// Why the file has no colours, for the line under it.
     why: Cell<Option<Plain>>,
+    /// The one set of decorations of the editor, for its long lines.
+    long: RefCell<Option<TextDecorationCollection>>,
+    /// Decorations hold colours, so they are made again when the theme changes.
+    themed: RefCell<Option<Subscription>>,
 }
 
 impl Colours {
     pub(crate) fn why(&self) -> Option<Plain> {
         self.why.get()
     }
+}
+
+/// Sets the decorations of the long lines to what was read of the text shown, in the theme of now. Not to be called
+/// while the editor is being updated.
+fn redraw(colours: &Weak<Colours>, cx: &mut App) {
+    let Some(colours) = colours.upgrade() else { return };
+    let Some(collection) = colours.long.borrow().clone() else { return };
+    let held = colours.held.borrow();
+    let theme = cx.theme().highlight_theme.clone();
+    let set = held.done.as_ref().map(|done| marks(&done.long, &done.spans, &done.cut, held.same, &*theme));
+    collection.set(set.unwrap_or_default(), cx);
 }
 
 struct FileColours {
@@ -144,7 +163,13 @@ fn read(grammar: SharedString, text: Arc<str>, dropped: Arc<AtomicBool>) -> Rece
                 Err(ColourStop::TooMuchMemory) => (Err(Plain::TooMuchMemory), true),
                 Err(ColourStop::Failed) => (Err(Plain::Failed), true),
             };
-            let done = read.map(|parsed| Done { spans: parsed.spans, cut, folds: parsed.folds, length: text.len() });
+            let done = read.map(|parsed| Done {
+                spans: parsed.spans,
+                long: long_lines(&text, &cut),
+                cut,
+                folds: parsed.folds,
+                length: text.len(),
+            });
             let _ = send.send(done);
             right
         });
@@ -169,6 +194,16 @@ impl InputHighlighter for FileColours {
         }
         held.same = if held.grammar == self.grammar { held.same.min(alike(&held.text, &text)) } else { 0 };
         (held.grammar, held.text, held.waiting) = (self.grammar.clone(), text.clone(), None);
+        // The editor is being updated here: what it draws of the old text's long lines is changed after it.
+        let weak = Rc::downgrade(&self.colours);
+        cx.defer(move |cx| redraw(&weak, cx));
+        let weak = Rc::downgrade(&self.colours);
+        self.colours.themed.borrow_mut().get_or_insert_with(|| {
+            cx.observe_global::<Theme>(move |_, cx| {
+                let weak = weak.clone();
+                cx.defer(move |cx| redraw(&weak, cx));
+            })
+        });
         let asked = key(&self.grammar, &text);
         if let Some(plain) = GIVEN_UP.with(|given_up| given_up.borrow().get(&asked).copied()) {
             (held.done, held.same) = (None, 0);
@@ -224,12 +259,18 @@ impl InputHighlighter for FileColours {
                     }
                 }
             };
+            let lines = colours.held.borrow().done.as_ref().is_some_and(|done| !done.long.is_empty());
             state
                 .update(cx, |state, cx| {
+                    if lines && colours.long.borrow().is_none() {
+                        *colours.long.borrow_mut() = Some(state.create_decorations_collection(Vec::new(), cx));
+                    }
                     state.apply_highlighter_fold_candidates(folds, cx);
                     cx.notify();
                 })
                 .ok();
+            let weak = Rc::downgrade(&colours);
+            cx.update(|_, cx| redraw(&weak, cx)).ok();
         });
         held.waiting = Some(Waiting { dropped, _task: task });
     }

@@ -14,6 +14,7 @@ use tree_sitter::Tree;
 
 use crate::code_bounds::{allowed, block_limit};
 use crate::code_cut::cut;
+use crate::code_html::block_styles;
 use crate::draw_end::DrawEnd;
 use crate::grammars::{parser_name, register_grammars};
 use crate::languages::grammar_of_tag;
@@ -24,6 +25,8 @@ const PARSE_BUDGET: Duration = Duration::from_millis(100);
 /// of usual code is far under both.
 pub(crate) const MAX_CHILDREN: usize = 4096;
 const MAX_DEPTH: u32 = 500;
+/// The deadline of a painter that measures no time.
+const NO_END: Duration = Duration::from_secs(3600);
 /// A block past this that only grew keeps the colours it has, and its new end stays plain: parsing it whole at every
 /// piece of a streamed answer would take most of each frame.
 const REPARSE_BYTES: usize = 16 * 1024;
@@ -121,7 +124,11 @@ impl Painter {
         let parser = self.parsers.entry(name.to_owned()).or_insert_with(|| SyntaxHighlighter::new(name));
         let start = Instant::now();
         let parsed = parser.update(None, &Rope::from_str(code), self.parse_budget);
-        let styles = (parsed && plain_shape(parser, MAX_CHILDREN)).then(|| parser.styles(&(0..code.len()), theme));
+        let deadline = start + self.parse_budget.unwrap_or(NO_END);
+        let styles = (parsed && plain_shape(parser, MAX_CHILDREN)).then(|| {
+            let page = parser.tree().and_then(|tree| block_styles(name, tree, code, theme, MAX_CHILDREN, deadline));
+            page.unwrap_or_else(|| parser.styles(&(0..code.len()), theme))
+        });
         if self.parse_budget.is_some() {
             self.spent += start.elapsed();
         }

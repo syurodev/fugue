@@ -171,3 +171,16 @@ fn a_lua_constant_has_the_colour_of_one() {
     assert!(colour("M =").is_some());
     assert_eq!(colour("M ="), colour("MAX"));
 }
+
+/// The page as the Code slot reads it: the parts have their colours, a long font inside `url(...)` cut or not.
+#[test]
+fn the_style_and_script_of_a_page_have_their_colours_past_a_long_font() {
+    register_grammars();
+    let tail = "b { margin: 4px }\n</style>\n<script>\nconst a = 1;\n</script>\n";
+    let text = format!("<style>\na {{ src: url(data:font/woff2;base64,{}) }}\n{tail}", blob(200_000));
+    let runs = end_of("html", &text, tail.len());
+    for token in ["margin", "4px", "const", "1;"] {
+        let Some(at) = tail.find(token) else { panic!("{token}") };
+        assert!(runs.iter().any(|(part, style)| part.contains(&at) && style.color.is_some()), "{token}");
+    }
+}
