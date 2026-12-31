@@ -1,5 +1,5 @@
 //! Master-detail Subagents slot view (FUG-555): lists all subagent runs for a session (active
-//! first, then newest) and drills into a run's paged transcript with Now bar, Stop button, tail
+//! first, then newest) and drills into a run's paged transcript with Stop button, tail
 //! following, and Jump to latest. All fixed text comes from `TranscriptSubagentWording`.
 
 use std::collections::HashMap;
@@ -8,8 +8,9 @@ use std::sync::Arc;
 
 use fugue_store::{ApprovalsStore, Lit, Shimmer, SubagentRun, SubagentsStore, Transcript};
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, Context, Entity, FocusHandle, IntoElement, Render, Window};
+use gpui::{div, AnyElement, App, Context, Entity, FocusHandle, IntoElement, Render, SharedString, Window};
 use gpui_component::message_scroller::MessageScroller;
+use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 
@@ -18,7 +19,6 @@ use ui_kit::{
     COLUMN, GUTTER, ICON_SM,
 };
 
-use crate::subagents_now_bar::now_bar;
 use crate::trow::{Ctx, HoldFn, OpenInboxFn};
 use crate::trow_subagent;
 use ui_kit::px;
@@ -102,11 +102,19 @@ impl SubagentsSlotView {
         }
     }
 
-    fn phase_badge(run: &SubagentRun, cx: &App) -> Option<AnyElement> {
-        if run.is_active() || run.phase_label.is_empty() {
+    /// Where the run stands, in the header. A step that waits for the user is said here too: its row may be folded
+    /// in a group, or out of view.
+    fn state_badge(run: &SubagentRun, cx: &App) -> Option<AnyElement> {
+        let t = Tokens::of(cx);
+        if let Some(now) = run.now.as_ref().filter(|now| run.is_active() && now.warning) {
+            let tip = SharedString::from(now.tooltip.clone());
+            let badge = pill(now.label.clone(), t.tone_warning.bg, t.tone_warning.fg, cx);
+            let badge = div().id("subagent-waiting").debug_selector(|| "subagent-waiting".into()).child(badge);
+            return Some(badge.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)).into_any_element());
+        }
+        if run.phase_label.is_empty() {
             return None;
         }
-        let t = Tokens::of(cx);
         let (bg, fg) = match run.phase.as_str() {
             "finished" => (t.tone_success.bg, t.tone_success.fg),
             "failed" => (t.tone_danger.bg, t.tone_danger.fg),
@@ -172,19 +180,8 @@ impl SubagentsSlotView {
                 .border_color(t.border_subtle)
                 // The slot's title names the subagent: it is not said again here.
                 .child(back_btn)
-                .child(h_flex().flex_shrink_0().gap_2().items_center().children(Self::phase_badge(run, cx)).children(stop_btn)),
+                .child(h_flex().flex_shrink_0().gap_2().items_center().children(Self::state_badge(run, cx)).children(stop_btn)),
         );
-
-        let now = run.now.as_ref().filter(|_| run.is_active() && !state.locked()).map(|model| {
-            div()
-                .flex_shrink_0()
-                .w_full()
-                .px(px(GUTTER))
-                .pt_2()
-                .flex()
-                .justify_center()
-                .child(div().w_full().max_w(px(COLUMN)).child(now_bar(model, cx)))
-        });
 
         let load_more = has_more.then(|| {
             let more_store = self.store.clone();
@@ -268,7 +265,6 @@ impl SubagentsSlotView {
             .relative()
             .size_full()
             .child(header)
-            .children(now)
             .children(load_more)
             .child({
                 let column = while_selecting(div().relative().flex_1().min_h_0(), move |cx| hold(cx));
