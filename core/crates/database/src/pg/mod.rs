@@ -2,9 +2,14 @@
 //! Covers SSLRequest, TLS upgrade, StartupMessage, SCRAM-SHA-256[-PLUS] / MD5 authentication,
 //! simple queries (`SELECT 1`, `SHOW server_version`), ErrorResponse and Terminate.
 
+pub(crate) mod query;
+pub(crate) mod stream;
+pub(crate) mod types;
+pub(crate) mod value;
 pub(crate) mod wire;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use fugue_platform::errcode::Code;
 use postgres_protocol::authentication;
@@ -17,9 +22,11 @@ use tokio::net::TcpStream;
 use tokio_util::bytes::BytesMut;
 use zeroize::Zeroizing;
 
+use crate::connect::{dial_tcp, open_tunnel};
 use crate::databases::{accept_database_name, MAX_DATABASE_NAMES, PG_LIST_DATABASES_SQL};
 use crate::model::{Auth, Connection};
 use crate::pg::wire::{classify_error_response, parse_first_column, parse_sasl_mechanisms, read_message};
+use crate::ports::SshConfigs;
 use crate::scrub::clean_version;
 use crate::testconn::TestStep;
 use crate::tls::cert_hash::tls_server_end_point;
@@ -27,6 +34,34 @@ use crate::transport::{upgrade_tls_stream, DbStream, WireErr};
 
 const SCRAM_SHA_256: &str = "SCRAM-SHA-256";
 const SCRAM_SHA_256_PLUS: &str = "SCRAM-SHA-256-PLUS";
+/// Bound for opening a cancel connection, sending `CancelRequest`, and waiting for server EOF.
+pub(crate) const CANCEL_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Session-level server state captured from `BackendKeyData`, `ParameterStatus`, and `ReadyForQuery`.
+#[derive(Clone, Default)]
+pub(crate) struct PgSessionState {
+    pub(crate) process_id: i32,
+    pub(crate) secret_key: i32,
+    pub(crate) has_backend_key: bool,
+    pub(crate) client_encoding: String,
+    pub(crate) standard_conforming_strings: String,
+    pub(crate) tx_status: u8,
+}
+
+impl PgSessionState {
+    pub(crate) fn apply_parameter_status(&mut self, name: &str, value: &str) {
+        match name {
+            "client_encoding" => self.client_encoding = value.to_owned(),
+            "standard_conforming_strings" => self.standard_conforming_strings = value.to_owned(),
+            _ => {}
+        }
+    }
+
+    /// True iff the server reads SQL with the encoding and quoting rules the classifier assumes.
+    pub(crate) fn is_trusted(&self) -> bool {
+        self.client_encoding == "UTF8" && self.standard_conforming_strings == "on"
+    }
+}
 
 async fn write_buf(stream: &mut DbStream, buf: &BytesMut, step: TestStep) -> Result<(), WireErr> {
     stream.write_all_flush(buf).await.map_err(|_| WireErr::new(step, Code::DatabaseUnreachable))
@@ -39,10 +74,52 @@ async fn read_msg(stream: &mut DbStream, buf: &mut BytesMut, step: TestStep) -> 
     }
 }
 
-async fn terminate(stream: &mut DbStream) {
+pub(crate) async fn terminate_conn(stream: &mut DbStream) {
     let mut buf = BytesMut::new();
     frontend::terminate(&mut buf);
     let _ = write_buf(stream, &buf, TestStep::Query).await;
+}
+
+/// Sends a PostgreSQL `CancelRequest` on a dedicated connection (with the session's TLS mode and
+/// its own `TunnelForward`) and waits up to [`CANCEL_TIMEOUT`] for the server to close it so a
+/// late cancel cannot hit the next statement (Rule 5).
+pub(crate) async fn send_cancel_request(
+    ssh: Option<&dyn SshConfigs>,
+    c: &Connection,
+    tls_cfg: Option<Arc<ClientConfig>>,
+    process_id: i32,
+    secret_key: i32,
+) {
+    let _ = tokio::time::timeout(CANCEL_TIMEOUT, async move {
+        let Ok(forward) = open_tunnel(ssh, c, &c.scope.workspace_id, 1).await else { return };
+        let Ok(tcp) = dial_tcp(c, forward.as_ref()).await else { return };
+        let mut stream = if let Some(cfg) = tls_cfg {
+            let Ok((upgraded, _)) = upgrade_tls(tcp, &c.settings.host, cfg).await else { return };
+            upgraded
+        } else {
+            DbStream::Plain(tcp)
+        };
+        let mut buf = BytesMut::new();
+        frontend::cancel_request(process_id, secret_key, &mut buf);
+        if write_buf(&mut stream, &buf, TestStep::Query).await.is_err() {
+            return;
+        }
+        // Wait until the server closes the cancel connection (bounded by outer timeout).
+        let mut drain = [0u8; 64];
+        loop {
+            let read = match &mut stream {
+                DbStream::Plain(s) => s.read(&mut drain).await,
+                DbStream::Tls(s) => s.read(&mut drain).await,
+            };
+            match read {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
+        }
+        drop(stream);
+        drop(forward);
+    })
+    .await;
 }
 
 /// Sends PostgreSQL `SSLRequest` and upgrades `stream` to TLS. Never falls back to plaintext:
@@ -73,7 +150,7 @@ pub(crate) async fn startup_and_auth(
     c: &Connection,
     password: &[u8],
     leaf_der: Option<&[u8]>,
-) -> Result<(), WireErr> {
+) -> Result<PgSessionState, WireErr> {
     let mut params: Vec<(&str, &str)> = Vec::with_capacity(4);
     params.push(("user", &c.settings.user));
     if !c.settings.database.is_empty() {
@@ -89,6 +166,7 @@ pub(crate) async fn startup_and_auth(
 
     let mut authed = false;
     let mut saw_auth_ok = false;
+    let mut state = PgSessionState::default();
     loop {
         let (msg, raw) = read_msg(stream, &mut buf, TestStep::Auth).await?;
         match msg {
@@ -116,14 +194,25 @@ pub(crate) async fn startup_and_auth(
                 run_scram(stream, &raw, password, leaf_der).await?;
                 authed = true;
             }
-            Message::ReadyForQuery(_) => {
+            Message::ReadyForQuery(rfq) => {
                 if !saw_auth_ok || (c.auth == Auth::UserPassword && !authed) {
                     return Err(WireErr::new(TestStep::Auth, Code::DatabaseAuthFailed));
                 }
-                return Ok(());
+                state.tx_status = rfq.status();
+                return Ok(state);
             }
             Message::ErrorResponse(_) => return Err(classify_error_response(&raw, TestStep::Auth, password)),
-            Message::ParameterStatus(_) | Message::BackendKeyData(_) | Message::NoticeResponse(_) => {}
+            Message::ParameterStatus(ps) => {
+                if let (Ok(name), Ok(val)) = (ps.name(), ps.value()) {
+                    state.apply_parameter_status(name, val);
+                }
+            }
+            Message::BackendKeyData(key) => {
+                state.process_id = key.process_id();
+                state.secret_key = key.secret_key();
+                state.has_backend_key = true;
+            }
+            Message::NoticeResponse(_) => {}
             // Cleartext, GSS, SSPI, Kerberos, SCM or any unknown auth request is refused without
             // sending a single password byte.
             _ => return Err(WireErr::new(TestStep::Auth, Code::DatabaseAuthFailed)),
@@ -193,7 +282,7 @@ pub(crate) async fn ping_and_terminate(stream: &mut DbStream, password: &[u8]) -
     }
     let version_bytes = simple_query_first_col(stream, "SHOW server_version", password).await?;
     let version_raw = version_bytes.map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    terminate(stream).await;
+    terminate_conn(stream).await;
     Ok(clean_version(&version_raw))
 }
 

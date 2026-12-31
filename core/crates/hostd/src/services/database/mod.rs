@@ -29,6 +29,8 @@ use crate::services::Core;
 use crate::state::{ClientKind, HostState};
 
 mod calls;
+mod query_calls;
+mod query_wire;
 mod wire;
 
 const SERVICE: &str = "fugue.database.v1.DatabaseService";
@@ -178,6 +180,7 @@ impl Routes<'_> {
 /// Adds the service to the router.
 pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter> {
     use calls as c;
+    use query_calls as q;
     let routes = Routes { router, core }
         .add("ListConnections", std::convert::identity::<pb::ListConnectionsRequest>, c::list)?
         .add("GetConnection", std::convert::identity::<pb::GetConnectionRequest>, c::get)?
@@ -188,7 +191,11 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter
         .add("ProvidePassword", c::take_provided, c::provide_password)?
         .add("ListDatabases", std::convert::identity::<pb::ListDatabasesRequest>, c::list_databases)?
         .add("ListHistory", std::convert::identity::<pb::ListHistoryRequest>, c::list_history)?
-        .add("ClearHistory", std::convert::identity::<pb::ClearHistoryRequest>, c::clear_history)?;
+        .add("ClearHistory", std::convert::identity::<pb::ClearHistoryRequest>, c::clear_history)?
+        .add("OpenSession", std::convert::identity::<pb::OpenSessionRequest>, q::open_session)?
+        .add("CloseSession", std::convert::identity::<pb::CloseSessionRequest>, q::close_session)?
+        .add("RunQuery", std::convert::identity::<pb::RunQueryRequest>, q::run_query)?
+        .add("CancelQuery", std::convert::identity::<pb::CancelQueryRequest>, q::cancel_query)?;
     let (state, db) = (Arc::clone(&core.state), Arc::clone(&core.database));
     let router =
         routes.router.route_server_stream(SERVICE, "TestConnection", REQUEST_MAX_BYTES, move |ctx, req: pb::TestConnectionRequest| {

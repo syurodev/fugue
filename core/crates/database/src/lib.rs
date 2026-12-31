@@ -25,6 +25,7 @@ mod running;
 mod save;
 mod scrub;
 mod service;
+mod session;
 mod sweep;
 mod testconn;
 mod time;
@@ -34,6 +35,7 @@ mod url;
 mod validate;
 
 pub use databases::{MAX_DATABASE_NAMES, MAX_DATABASE_NAME_BYTES};
+pub use fugue_sqlclassify::Kind as StatementKind;
 pub use history::{HistoryEntry, Run, HISTORY_MAX_AGE, HISTORY_MAX_ENTRIES, HISTORY_PRUNE_EVERY, MAX_HISTORY_LIST, MAX_HISTORY_SQL_BYTES};
 pub use model::{
     prod_like, Auth, Connection, Draft, Engine, Listed, Listing, SaveInput, SaveMode, Scope, ScopeKind, Secrets, Settings, SslChoice,
@@ -42,6 +44,11 @@ pub use model::{
 pub use pool::{Lease, POOL_IDLE_TIMEOUT};
 pub use ports::{Answer, Host, SshConfigs, TunnelForward};
 pub use service::{ConfigUser, Database, ParsedUrl, Parts};
+pub use session::{
+    is_session_unimplemented, warning_reasons_of, DbValue, DbValueKind, QueryResult, ResultColumn, RunInput, RunOutput, SessionInfo,
+    StatementError, WarningRequired, CANCEL_STOP_WAIT, DEFAULT_PAGE_ROWS, MAX_PAGE_BYTES, MAX_PAGE_ROWS, MAX_RUN_RESPONSE_BYTES,
+    MAX_SESSIONS_PER_CONNECTION, MAX_SQL_BYTES, MAX_STATEMENTS, SESSION_IDLE_TIMEOUT,
+};
 pub use testconn::{StepEvent, TestInput, TestResult, TestStep, TestStepStatus, CONNECT_TIMEOUT};
 pub use validate::validate_name;
 

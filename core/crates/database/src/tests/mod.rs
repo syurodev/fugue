@@ -28,6 +28,8 @@ mod fake_mysql;
 mod fake_mysql_auth;
 mod fake_mysql_rsa;
 mod fake_pg;
+mod fake_pg_ext;
+mod fake_pg_ext_actions;
 mod fake_pg_scram;
 mod go_written;
 mod guards;
@@ -44,6 +46,9 @@ mod pool_rules;
 mod review;
 mod secrets;
 mod service;
+mod session_query;
+mod session_rules;
+mod session_rules_more;
 mod ssh;
 
 /// The minimum-cost keyring of the Go host's tests, so that an unlock does not take long.

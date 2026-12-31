@@ -40,7 +40,7 @@ async fn run_list(checked: &mut CheckedOut, password: &[u8]) -> Result<(Vec<Stri
         return Err(WireErr::new(crate::testconn::TestStep::Query, Code::DatabaseUnreachable));
     };
     match &mut conn.raw {
-        RawConn::Postgres { stream } => pg::list_databases(stream, password).await,
+        RawConn::Postgres { stream, .. } => pg::list_databases(stream, password).await,
         RawConn::MySql { io, deprecate_eof } => mysql::query::list_databases(io, *deprecate_eof, password).await,
     }
 }

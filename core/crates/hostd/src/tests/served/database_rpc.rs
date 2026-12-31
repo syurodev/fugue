@@ -250,6 +250,8 @@ async fn every_field_of_a_connection_survives_the_wire() {
 mod list_databases;
 #[path = "database_rpc_mysql.rs"]
 mod mysql;
+#[path = "database_rpc_session.rs"]
+mod session;
 #[path = "database_rpc_ssh.rs"]
 mod ssh;
 #[path = "database_rpc_testconn.rs"]

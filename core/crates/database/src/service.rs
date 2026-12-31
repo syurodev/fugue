@@ -23,6 +23,7 @@ use crate::purge::Purger;
 use crate::records::{self, Body, Row, COLUMNS};
 use crate::running::RunningTests;
 use crate::save::same_endpoint;
+use crate::session::Sessions;
 use crate::url;
 use crate::validate::invalid;
 
@@ -69,6 +70,7 @@ pub struct Database {
     pub(crate) tasks: TaskTracker,
     pub(crate) running_tests: Arc<RunningTests>,
     pub(crate) pools: Arc<Pools>,
+    pub(crate) sessions: Arc<Sessions>,
     purger: Purger,
     guard: LockGuardId,
     /// Runs once, between the admission of a write and its start.
@@ -85,11 +87,14 @@ impl Database {
         let memory = Arc::new(Memory::default());
         let running_tests = Arc::new(RunningTests::default());
         let pools = Pools::new();
-        let (guarded, cancelling, closing_pools) = (Arc::clone(&memory), Arc::clone(&running_tests), Arc::clone(&pools));
+        let sessions = Sessions::new();
+        let (guarded, cancelling, closing_pools, closing_sessions) =
+            (Arc::clone(&memory), Arc::clone(&running_tests), Arc::clone(&pools), Arc::clone(&sessions));
         let guard = parts.vault.register_lock_guard(move |snapshot| {
             if snapshot.state != State::Unlocked {
                 guarded.clear();
                 cancelling.cancel_all();
+                closing_sessions.on_vault_lock();
                 closing_pools.on_vault_lock();
             }
         });
@@ -101,6 +106,7 @@ impl Database {
             tasks,
             running_tests,
             pools,
+            sessions,
             purger,
             guard,
             #[cfg(test)]
@@ -114,6 +120,7 @@ impl Database {
     /// write, pool open or new secret is taken after.
     pub async fn close(&self) {
         self.running_tests.cancel_all();
+        self.sessions.stop().await;
         self.pools.stop().await;
         self.tasks.close();
         self.tasks.wait().await;
@@ -366,6 +373,7 @@ impl Database {
 
 impl Drop for Database {
     fn drop(&mut self) {
+        self.sessions.abort();
         self.pools.abort();
         self.purger.stop();
         self.parts.vault.remove_lock_guard(self.guard);

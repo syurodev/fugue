@@ -192,7 +192,9 @@ impl Database {
             Err(fail) => return fail_with(fail.step_event(), fail.server_message, emit),
         };
         let ping_res = match conn.raw {
-            RawConn::Postgres { mut stream } => tokio::time::timeout(CONNECT_TIMEOUT, pg::ping_and_terminate(&mut stream, password)).await,
+            RawConn::Postgres { mut stream, .. } => {
+                tokio::time::timeout(CONNECT_TIMEOUT, pg::ping_and_terminate(&mut stream, password)).await
+            }
             RawConn::MySql { mut io, deprecate_eof } => {
                 tokio::time::timeout(CONNECT_TIMEOUT, mysql::query::ping_and_quit(&mut io, deprecate_eof, password)).await
             }

@@ -21,7 +21,7 @@ use tokio_util::task::TaskTracker;
 use actor::{Actor, ActorMsg};
 #[cfg(test)]
 pub(crate) use handle::MAX_POOL_CONNS;
-pub(crate) use handle::{CheckedOut, PoolHandle};
+pub(crate) use handle::{CheckedOut, DedicatedSpec, PoolHandle};
 
 use crate::service::Database;
 

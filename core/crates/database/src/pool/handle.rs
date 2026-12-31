@@ -6,11 +6,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_vault::{Snapshot, Vault};
+use rustls::ClientConfig;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
-use crate::connect::{connect_message, connect_once, DbConn, FORWARD_ATTEMPTS};
+use crate::connect::{connect_message, connect_once, connect_once_with_tls, DbConn, FORWARD_ATTEMPTS};
 use crate::memory::Slot;
 use crate::model::{Auth, Connection};
 use crate::pool::Pools;
@@ -21,6 +22,15 @@ use crate::testconn::CONNECT_TIMEOUT;
 
 /// Maximum live connections owned by a single pool.
 pub const MAX_POOL_CONNS: usize = 4;
+
+/// Immutable inputs captured so a session can send `CancelRequest` with the same TLS mode
+/// and its own `TunnelForward`.
+#[derive(Clone)]
+pub(crate) struct DedicatedSpec {
+    pub(crate) conn: Connection,
+    pub(crate) ssh: Option<Arc<dyn SshConfigs>>,
+    pub(crate) tls_cfg: Option<Arc<ClientConfig>>,
+}
 
 /// Immutable non-secret inputs captured when a pool opens.
 struct PoolSpec {
@@ -134,6 +144,39 @@ impl PoolHandle {
             return Err(self.closed_err());
         }
         Ok(CheckedOut { pool: Arc::clone(self), conn: Some(conn), _permit: permit, reused: false })
+    }
+
+    /// Opens a dedicated connection outside the pool's 4-connection semaphore, with its own
+    /// `TunnelForward`, from the pool's captured record and password.
+    pub(crate) async fn open_dedicated(&self, cancel: &CancellationToken) -> Result<(DbConn, DedicatedSpec), Error> {
+        if self.cancel.is_cancelled() || cancel.is_cancelled() {
+            return Err(self.closed_err());
+        }
+        self.vault.with_unlocked(&self.epoch, || Ok(())).map_err(|_| locked())?;
+        let password = self.password()?;
+
+        let mut sink = |_| {};
+        let dial = connect_once_with_tls(
+            self.spec.ssh.as_deref(),
+            &self.spec.conn,
+            &self.spec.conn.scope.workspace_id,
+            &password,
+            &self.spec.home,
+            FORWARD_ATTEMPTS,
+            &mut sink,
+        );
+        let (conn, tls_cfg) = tokio::select! {
+            res = dial => res.map_err(|fail| Error::new(fail.code, connect_message(fail.code)))?,
+            () = self.cancel.cancelled() => return Err(self.closed_err()),
+            () = cancel.cancelled() => return Err(Error::new(Code::Unavailable, "the session was closed")),
+        };
+
+        if self.cancel.is_cancelled() || cancel.is_cancelled() || self.vault.with_unlocked(&self.epoch, || Ok(())).is_err() {
+            drop(conn);
+            return Err(self.closed_err());
+        }
+        let spec = DedicatedSpec { conn: self.spec.conn.clone(), ssh: self.spec.ssh.clone(), tls_cfg };
+        Ok((conn, spec))
     }
 }
 
