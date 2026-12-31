@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use fugue_platform::errcode::Code;
 use fugue_proto::generated::fugue::workspace::v1 as pb;
 use fugue_rpc::{ConnectionId, RpcResult};
-use fugue_workspace::files::{FileIndex, FindResult, OpenFileRef, OpenFiles, Plan, OPEN_FILES_MAX};
+use fugue_workspace::files::{FileIndex, FindResult, NamedFile, NamedHits, OpenFileRef, OpenFiles, Plan, OPEN_FILES_MAX};
 use fugue_workspace::{Workspace, Workspaces};
 use tokio::time::Instant;
 
@@ -83,6 +83,22 @@ impl Watch {
         lock(&self.open).saved(&file);
         self.index.clear();
         self.signal.wake.notify_one();
+    }
+
+    /// Blocks. As [`Workspaces::named_elsewhere`], with the lists of [`Watch::find`].
+    pub(super) fn named_elsewhere(
+        &self,
+        model: &Workspaces,
+        workspace: &Workspace,
+        named: &NamedFile<'_>,
+        touched: &[String],
+        expired: &dyn Fn() -> bool,
+        stop: &AtomicBool,
+    ) -> NamedHits {
+        let found = model.named_elsewhere(workspace, &self.index, named, touched, expired, stop);
+        *lock(&self.searched) = Some(Instant::now());
+        self.signal.wake.notify_one();
+        found
     }
 
     /// Blocks.

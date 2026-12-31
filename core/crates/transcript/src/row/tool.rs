@@ -48,6 +48,11 @@ fn int_field(object: Value<'_>, key: &str) -> i64 {
     }
 }
 
+/// The file a tool call was asked to work on, under any of the names vendors give it; empty when it names none.
+pub fn tool_file(input: &str) -> String {
+    parse_tool_input(input).file_path
+}
+
 pub(crate) fn parse_tool_input(input: &str) -> ToolInput {
     if input.trim().is_empty() {
         return ToolInput::default();

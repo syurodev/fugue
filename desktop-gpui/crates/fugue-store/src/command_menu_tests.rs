@@ -195,7 +195,11 @@ fn a_bare_needle_searches_and_keeps_only_this_folders_files() {
     let found = |root: &str, path: &str| FoundPath { root_name: root.into(), path: path.into() };
     s.answer(
         reads[0].0,
-        Ok(MenuAnswer::Found(Found { files: vec![found("other", "x/main.go"), found("app", "src/main.rs")], truncated: false })),
+        Ok(MenuAnswer::Found(Found {
+            files: vec![found("other", "x/main.go"), found("app", "src/main.rs")],
+            truncated: false,
+            ..Default::default()
+        })),
     );
     assert_eq!(s.decide(MenuKey::Enter), Decision::Swallow, "the top folders are still out");
     s.answer(reads[1].0, Ok(dir(&[("manual", true, false), ("make.sh", false, false)])));
@@ -206,7 +210,7 @@ fn a_bare_needle_searches_and_keeps_only_this_folders_files() {
     // Nothing matches: a line of words, and Enter is the field's again.
     let reads = update(&mut s, &mut t, "@mazz");
     assert_eq!(reads.len(), 1, "the root is listed once");
-    s.answer(reads[0].0, Ok(MenuAnswer::Found(Found { files: Vec::new(), truncated: false })));
+    s.answer(reads[0].0, Ok(MenuAnswer::Found(Found { files: Vec::new(), truncated: false, ..Default::default() })));
     assert_eq!(s.view().map(|v| v.message.as_str()), Some("No matching files"));
     assert_eq!(s.view().map(|v| v.header.as_str()), Some("Files and folders"), "with no section it is the only heading");
     assert_eq!(s.decide(MenuKey::Enter), Decision::Pass);
@@ -224,7 +228,7 @@ fn a_mention_with_no_folder_to_search_does_not_open() {
 
 fn found(files: &[&str], truncated: bool) -> MenuAnswer {
     let files = files.iter().map(|path| FoundPath { root_name: "app".into(), path: (*path).into() }).collect();
-    MenuAnswer::Found(Found { files, truncated })
+    MenuAnswer::Found(Found { files, truncated, ..Default::default() })
 }
 
 fn said(s: &MenuState) -> &str {

@@ -178,6 +178,7 @@ impl Scanner<'_> {
             }
             if length == run {
                 let content = slice(line, open, start);
+                self.found.add_folder(content);
                 if let Some(file) = parse_file_ref(content) {
                     let text = content.trim();
                     let begin = base + open + (content.len() - content.trim_start().len());

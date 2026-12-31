@@ -33,7 +33,7 @@ mod pieces;
 pub use anchors::fragment;
 pub use answer::{answer, Answer, Answered};
 pub use code_copy::{CodeCopy, HoldFn};
-pub use file_refs::{FileTarget, OpenFile};
+pub use file_refs::{named_by, FileTarget, OpenFile};
 pub use images::ImageContext;
 pub use linking::{forget_linked, linked_locks};
 pub use links::{is_public_https, open_public, open_web, Follow};

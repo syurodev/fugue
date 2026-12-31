@@ -26,13 +26,15 @@ pub struct FileTarget {
     pub line_end: Option<u32>,
     /// The `#name` behind a link to the file, to be gone to in it; none when a line is named.
     pub anchor: Option<String>,
+    /// The transcript item that names the file: its session may know where a path as written does not lead.
+    pub item: Option<String>,
 }
 
 impl FileTarget {
     /// `line` and `line_end` as the host sends them, where 0 is none.
     pub fn new(path: &str, line: u64, line_end: u64) -> Self {
         let kept = |line: u64| u32::try_from(line).ok().filter(|line| *line > 0);
-        Self { path: path.to_owned(), line: kept(line), line_end: kept(line_end), anchor: None }
+        Self { path: path.to_owned(), line: kept(line), line_end: kept(line_end), anchor: None, item: None }
     }
 
     /// The path with its lines, as a tooltip says it.
@@ -47,6 +49,12 @@ impl FileTarget {
 
 /// Hands a file to whoever shows files.
 pub type OpenFile = Arc<dyn Fn(FileTarget, &mut App) + Send + Sync>;
+
+/// `open`, for the files the item `item` names.
+pub fn named_by(open: OpenFile, item: &str) -> OpenFile {
+    let item = item.to_owned();
+    Arc::new(move |file, cx| open(FileTarget { item: Some(item.clone()), ..file }, cx))
+}
 
 fn notes(spec: &TranscriptRowSpec) -> Option<&TranscriptTextAnnotations> {
     spec.annotations.as_ref()

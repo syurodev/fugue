@@ -258,3 +258,18 @@ async fn a_damaged_or_missing_payload_fails_the_read_as_reading_it_alone_does() 
         host.stop().await;
     }
 }
+
+/// A content the scan could not read is not one it saw (FUG-710).
+#[tokio::test]
+async fn a_scan_that_could_not_read_an_item_does_not_say_it_saw_all() {
+    let host = Host::start().await;
+    let at = host.turn().await;
+    host.item(at, "read", Kind::ToolCall, r#"{"Title":"Read","Input":"{}","Output":""}"#).await;
+    let until = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+    let scan = async || host.service.named_scan("s", "read.md", until, (8, 500)).await.unwrap().1;
+    assert_eq!(scan().await, crate::services::transcript::Scan::Whole);
+    let payload = host.service.store.stored_item("s", "read").await.unwrap().payload_id;
+    damaged(&host, "UPDATE vendor_payloads SET envelope=x'00' WHERE payload_id=?", payload).await;
+    assert_eq!(scan().await, crate::services::transcript::Scan::Older);
+    host.stop().await;
+}

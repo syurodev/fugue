@@ -209,6 +209,8 @@ impl Transcript {
         } else if env_flag("FUGUE_DEMO_PULLS", false) {
             this.seed(session_id, crate::demo_pulls::window(), cx);
             this.set_pulls(crate::demo_pulls::pulls(), cx);
+        } else if env_flag("FUGUE_DEMO_NAMES", false) {
+            this.demo_names(session_id, cx);
         } else if env_flag("FUGUE_DEMO_BACKGROUND", false) {
             this.seed(session_id, resumed_window(), cx);
         } else {

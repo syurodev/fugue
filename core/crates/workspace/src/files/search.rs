@@ -171,6 +171,26 @@ impl FileIndex {
         Ok(out)
     }
 
+    /// The files of every root whose path ends with `name` on whole parts, and whether a list was cut.
+    pub(super) fn ending_in(&self, service: &Workspaces, workspace: &Workspace, name: &str, stop: &AtomicBool) -> (Vec<FileMatch>, bool) {
+        let (mut found, mut truncated) = (Vec::new(), false);
+        for root in &workspace.roots {
+            if workspace.invalid_roots.contains_key(&root.name) || crate::root::is_missing(root) {
+                continue;
+            }
+            let Some(list) = self.list(service, &root.path, &workspace.config.files_exclude, stop) else { return (Vec::new(), true) };
+            truncated |= list.truncated;
+            let matching = list.files.iter().filter(|path| super::rank::ends_with_parts(path, name));
+            found.extend(matching.map(|path| FileMatch { root_name: root.name.clone(), path: path.clone() }));
+        }
+        (found, truncated)
+    }
+
+    /// The lists held now.
+    pub fn held(&self) -> usize {
+        self.entries().len()
+    }
+
     /// `None` when the walk was stopped.
     fn list(&self, service: &Workspaces, root: &str, exclude: &[String], stop: &AtomicBool) -> Option<Arc<List>> {
         let key = (root.to_owned(), exclude.to_vec());
@@ -239,7 +259,11 @@ struct Walker<'a> {
 impl Walker<'_> {
     /// Depth first in name order. A symlink is neither followed nor listed.
     fn dir(&mut self, dir: BorrowedFd<'_>, relative: &str, stack: &Stack, depth: usize) {
-        if depth > MAX_DEPTH || self.stop.load(Ordering::Relaxed) {
+        if self.stop.load(Ordering::Relaxed) {
+            return;
+        }
+        if depth > MAX_DEPTH {
+            self.list.truncated = true;
             return;
         }
         let mut names = Vec::new();
