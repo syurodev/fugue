@@ -123,7 +123,7 @@ pub use scroll::{centered_scroll, scroll_y, scrollbar_for};
 pub use section::{EmptyState, SectionCard, SettingRow};
 pub use state_change::{chevron_slot, presence, state_dot, unfold, Chevron, Press};
 pub use step_slider::{step_slider, Steps, STEP_SLIDER_H};
-pub use system_open::{open_approved, reveal, HostApproval, LocalPath};
+pub use system_open::{open_approved, reveal, HostApproval, LocalPath, COPY_PATH, OPEN_WITH_DEFAULT, SHOW_IN_FILES};
 pub use tab_bar::MenuBuilder;
 pub use tab_model::{ClosableTab, TabHistory};
 pub use tabs::{SegmentedTabs, TabItem, ToolbarTabs, TOOLBAR_TAB_MIN_H};

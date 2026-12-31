@@ -88,7 +88,7 @@ impl CodeSlot {
         let entries = vec![
             MenuItem::new(CLOSE, "Close").icon(Lucide::X).into(),
             others.into(),
-            MenuItem::new(COPY_PATH, "Copy path").icon(Lucide::Copy).into(),
+            MenuItem::new(COPY_PATH, ui_kit::COPY_PATH).icon(Lucide::Copy).into(),
         ];
         let slot = cx.entity();
         let pick = move |id: &SharedString, _: &mut Window, cx: &mut App| match id.as_ref() {

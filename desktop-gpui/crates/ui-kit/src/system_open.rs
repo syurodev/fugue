@@ -15,6 +15,11 @@ use std::path::{Component, Path, PathBuf};
 
 use gpui::App;
 
+/// The words of what can be done with a file, the same wherever it is offered.
+pub const COPY_PATH: &str = "Copy path";
+pub const OPEN_WITH_DEFAULT: &str = "Open with default app";
+pub const SHOW_IN_FILES: &str = if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in Files" };
+
 /// The most a path may be, as in the Electron app.
 const MAX_PATH_BYTES: usize = 4096;
 

@@ -9,6 +9,7 @@ use gpui_component::notification::Notification;
 use gpui_component::WindowExt as _;
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{copy_text, open_approved, reveal, HostApproval, LocalPath, MenuEntry, MenuItem};
+use ui_kit::{COPY_PATH, OPEN_WITH_DEFAULT, SHOW_IN_FILES};
 
 use crate::file_find::in_own_window;
 use crate::frame::AppFrame;
@@ -24,7 +25,6 @@ pub(crate) enum FileDo {
     Add,
 }
 
-const SHOW_IN: &str = if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in Files" };
 const CAN_RUN: &str = "This file can run, so it has no default app.";
 const GONE: &str = "This file does not exist.";
 const FOLDER: &str = "This is a folder.";
@@ -46,9 +46,9 @@ impl FileDo {
     fn face(self) -> (&'static str, Lucide) {
         match self {
             Self::Open => ("Open", Lucide::File),
-            Self::OpenApp => ("Open with default app", Lucide::ExternalLink),
-            Self::Reveal => (SHOW_IN, Lucide::FolderOpen),
-            Self::CopyPath => ("Copy path", Lucide::Copy),
+            Self::OpenApp => (OPEN_WITH_DEFAULT, Lucide::ExternalLink),
+            Self::Reveal => (SHOW_IN_FILES, Lucide::FolderOpen),
+            Self::CopyPath => (COPY_PATH, Lucide::Copy),
             Self::CopyRelative => ("Copy relative path", Lucide::ClipboardCopy),
             Self::Add => ("Add to message", Lucide::MessageSquarePlus),
         }
@@ -224,7 +224,7 @@ impl AppFrame {
         match act {
             FileDo::Open => {}
             FileDo::OpenApp if matches!(read.body, FileBody::Directory) => self.warn(format!("{name}: {FOLDER}"), cx),
-            FileDo::OpenApp if !read.may_open => self.warn(format!("{name}: {CAN_RUN} Use {SHOW_IN}."), cx),
+            FileDo::OpenApp if !read.may_open => self.warn(format!("{name}: {CAN_RUN} Use {SHOW_IN_FILES}."), cx),
             FileDo::OpenApp => self.hand(act, path, cx),
             FileDo::Reveal => self.hand(act, path, cx),
             FileDo::CopyPath => self.copied(read.resolved_path.clone(), cx),

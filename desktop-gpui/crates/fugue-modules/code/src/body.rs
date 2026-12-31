@@ -76,9 +76,9 @@ enum FileAction {
 impl FileAction {
     fn face(&self) -> (&'static str, Lucide, &'static str) {
         match self {
-            Self::Copy(_) => ("code-copy-path", Lucide::Copy, "Copy path"),
-            Self::Open(_) => ("code-open", Lucide::ExternalLink, "Open with default app"),
-            Self::Reveal(_) => ("code-reveal", Lucide::FolderOpen, "Show in folder"),
+            Self::Copy(_) => ("code-copy-path", Lucide::Copy, ui_kit::COPY_PATH),
+            Self::Open(_) => ("code-open", Lucide::ExternalLink, ui_kit::OPEN_WITH_DEFAULT),
+            Self::Reveal(_) => ("code-reveal", Lucide::FolderOpen, ui_kit::SHOW_IN_FILES),
         }
     }
 
