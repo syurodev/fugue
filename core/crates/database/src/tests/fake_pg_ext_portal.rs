@@ -70,6 +70,7 @@ pub(crate) struct ExtFaults {
     pub(crate) ignore_max_rows: bool,
     pub(crate) notice_on_first_batch: Option<String>,
     pub(crate) pause_before_execute: Option<(usize, Arc<Notify>, Arc<Notify>)>,
+    pub(crate) pause_on_close: Option<(Arc<Notify>, Arc<Notify>)>,
 }
 
 impl ExtConfig {

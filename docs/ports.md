@@ -2169,9 +2169,11 @@ Part 3b (PostgreSQL result paging, full cells, and transactions: `FetchPage`, `F
   the current page, that row and every subsequent row are held in order for the next page.
   The first row of a page is kept even above 16 MiB up to the 24 MiB response budget; a row larger
   than the response budget ends the result with `cut = true, has_more = false`.
-- Cursor close and errors: `close_portal` runs under a 5 s bound (`CURSOR_CLOSE_TIMEOUT`) and reacts
-  to `Close`, `CancelQuery`, and lease cancellation by dropping the socket; `pg::terminate_conn`
-  likewise caps its write at 2 s (`TERMINATE_TIMEOUT`). `read_cursor_page` inspects `reader.error`
+- Cursor close and errors: `close_portal` runs under a 5 s bound (`CURSOR_CLOSE_TIMEOUT`). A close
+  that runs ahead of `RunQuery`, `Commit`, `Rollback` or an idle expiry drops the socket only on
+  that bound, `Close`, or lease cancellation. A `CancelQuery` during it answers `false` and drops
+  nothing, so an open transaction survives (and a `RunQuery` waiting behind that close still starts).
+  `pg::terminate_conn` likewise caps its write at 2 s (`TERMINATE_TIMEOUT`). `read_cursor_page` inspects `reader.error`
   **after** `close_portal` finishes so implicit-commit errors (such as deferred foreign-key
   violations) are surfaced as `database.query_failed`. When `close_cursor` runs ahead of `Commit` or
   `Rollback`, a close error fails that RPC with `database.query_failed` (no server text). When
@@ -2192,8 +2194,12 @@ Part 3b (PostgreSQL result paging, full cells, and transactions: `FetchPage`, `F
     `ReadyForQuery`; therefore a run refused with `database.warning_required` has already closed
     the previous cursor. Runs refused as busy, too large, or empty keep the cursor.
   - A `FetchPage` whose caller drops inside a user transaction (`tx_status != 'I'`) sends **no**
-    `CancelRequest`: it stops at the next batch boundary, holds what was read for the next
-    `FetchPage`, and keeps the cursor open. In autocommit it cancels like `RunQuery`.
+    `CancelRequest`: it consumes no held row if it left before the page began, otherwise stops at
+    the next batch boundary and holds what was read for the next `FetchPage`, keeping the cursor
+    open. A row already dropped as too large stays recorded, so the later page still ends with `cut =
+    true`. A `CancelQuery` or close still cancels. In autocommit it cancels like `RunQuery`.
+    Limitation: there is no acknowledgement of a reply, so a caller that drops after the last check,
+    just before the reply is sent, loses that page inside a transaction.
 - Idle cursors close after 5 minutes on the injected clock (never while fetching, and closing an
   idle cursor does not extend the 30-minute session idle deadline). `FetchPage` extends session
   idle and writes no history entry. Suspended cursors are not "running": `CancelQuery` returns

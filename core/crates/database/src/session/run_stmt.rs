@@ -120,6 +120,7 @@ pub(super) async fn exec_portal(
         seen_rows: 0,
         seen_bytes: 0,
         last_batch: 0,
+        dropped_row: false,
     };
     let outcome =
         read_cursor_page(actor, &mut cur, ctrl, caller_cancel, password, page_rows, res, run_bytes, max_run_bytes, over_budget, false)

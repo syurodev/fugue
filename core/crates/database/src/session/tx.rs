@@ -26,7 +26,7 @@ fn busy_err() -> Error {
 }
 
 /// Closes any open portal using `Close('P', "") + Sync` (never `CancelRequest`), reacting to
-/// `Close`, `CancelQuery`, lease cancellation, and `CURSOR_CLOSE_TIMEOUT` (PR #780 item 3).
+/// `Close`, lease cancellation, and `CURSOR_CLOSE_TIMEOUT` (PR #780 item 3).
 pub(super) async fn close_cursor(actor: &mut SessionActor, password: &[u8]) -> CloseCursorOutcome {
     let Some(mut cur) = actor.cursor.take() else { return CloseCursorOutcome::Ok };
     cur.held.clear();
@@ -51,9 +51,10 @@ pub(super) async fn close_cursor(actor: &mut SessionActor, password: &[u8]) -> C
                     Some(SessionCmd::Commit { reply } | SessionCmd::Rollback { reply }) => {
                         let _ = reply.send(Err(busy_err()));
                     }
+                    // Closing a cursor is not cancellable: dropping the socket here would lose an
+                    // open transaction. The other arms still bound the wait.
                     Some(SessionCmd::CancelQuery { reply }) => {
-                        let _ = reply.send(Ok(true));
-                        break None;
+                        let _ = reply.send(Ok(false));
                     }
                     Some(SessionCmd::Close { ack }) => {
                         if let Some(ack) = ack {
@@ -221,5 +222,6 @@ pub(super) async fn run_tx_verb(actor: &mut SessionActor, verb: &str) -> Result<
         // Never include server text in RPC errors (Rule 9).
         return Err(Error::new(Code::DatabaseQueryFailed, "the transaction statement failed"));
     }
-    Ok(actor.tx_state.snapshot())
+    // The actor clears the running bit only after this returns; the reply describes the end state.
+    Ok(TxState { running: false, ..actor.tx_state.snapshot() })
 }

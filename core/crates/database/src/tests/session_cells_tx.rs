@@ -174,7 +174,14 @@ async fn rule8_and_rule9_tx_state_commit_rollback_and_errors_without_server_text
     let s3 = f3.db.open_session(&c3.id, "", "").await.unwrap();
     f3.db.run_query(run_in(&s3.session_id, "BEGIN", 10)).await.unwrap();
     assert_eq!(code(f3.db.commit(&s3.session_id, "").await), Code::DatabaseUnreachable);
-    let _ = f3.db.close_session(&s3.session_id, "").await;
+    // The actor must unregister the session by itself: no close_session here.
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while f3.db.transaction_state(&s3.session_id, "").await.is_ok() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap(); // times out if the session is still registered
     assert_eq!(code(f3.db.transaction_state(&s3.session_id, "").await), Code::DatabaseSessionNotFound);
     f3.db.close().await;
 }

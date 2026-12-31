@@ -4,8 +4,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use fugue_platform::errcode::Code;
+use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
 
 use super::Fixture;
+use crate::session::SessionCmd;
 use crate::{DbValueKind, RunInput};
 
 fn run_in(session_id: &str, sql: &str, page_rows: usize) -> RunInput {
@@ -154,6 +157,22 @@ pub(super) async fn run_paging_suite(f: &Fixture, s1: &str, s2: &str) {
     let nres = f.db.run_query(run_in(s1, "SELECT fugue_emit_notice(g) FROM generate_series(1, 10) g", 2)).await.unwrap();
     assert!(nres.results[0].has_more);
     assert!(nres.results[0].notices.iter().any(|n| n.contains("page1-notice")));
+
+    // 12. A FetchPage whose caller already left inside BEGIN consumes no row and keeps the cursor.
+    f.db.run_query(run_in(s1, "BEGIN", 0)).await.unwrap();
+    let kept = f.db.run_query(run_in(s1, "SELECT g FROM generate_series(1,100) g", 2)).await.unwrap();
+    for departed_rows in [1, 2] {
+        let caller_cancel = CancellationToken::new();
+        caller_cancel.cancel();
+        let (reply, done) = oneshot::channel();
+        let cmd = SessionCmd::FetchPage { query_id: kept.query_id.clone(), page_rows: departed_rows, caller_cancel, reply };
+        assert!(f.db.sessions.get(s1).unwrap().tx.send(cmd).is_ok());
+        let _ = done.await.unwrap();
+    }
+    let next = f.db.fetch_page(s1, "", &kept.query_id, 2).await.unwrap();
+    assert_eq!(next.rows.iter().map(|r| r[0].int_value).collect::<Vec<_>>(), vec![3, 4]);
+    let done = f.db.commit(s1, "").await.unwrap();
+    assert!(!done.open && !done.running);
 
     f.db.run_query(run_in(
         s1,

@@ -83,8 +83,8 @@ impl<'a> RunControl<'a> {
         }
     }
 
-    pub(super) fn poll_between_statements(&mut self, actor: &mut SessionActor) {
-        if self.caller_cancel.is_cancelled() {
+    pub(super) fn poll_between_statements(&mut self, actor: &mut SessionActor, policy: CancelPolicy) {
+        if policy == CancelPolicy::WireCancel && self.caller_cancel.is_cancelled() {
             self.canceled = true;
         }
         if actor.lease.handle().is_cancelled() {

@@ -288,6 +288,13 @@ async fn handle_startup_and_loop<S: AsyncRead + AsyncWrite + Unpin>(
                 if cfg.faults.hang_on_close {
                     std::future::pending::<()>().await;
                 }
+                if let Some((seen, rel)) = &cfg.faults.pause_on_close {
+                    let w = rel.notified();
+                    tokio::pin!(w);
+                    w.as_mut().enable();
+                    seen.notify_waiters();
+                    w.await;
+                }
                 saw_close_before_sync = true;
                 portal = None;
                 pending_action = None;

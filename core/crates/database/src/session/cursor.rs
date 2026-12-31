@@ -33,6 +33,8 @@ pub(super) struct OpenCursor {
     pub(super) seen_rows: u64,
     pub(super) seen_bytes: u64,
     pub(super) last_batch: usize,
+    /// A row too large to keep was discarded after the held rows; the result ends there.
+    pub(super) dropped_row: bool,
 }
 
 impl OpenCursor {
@@ -87,6 +89,14 @@ pub(super) async fn read_cursor_page(
     let mut page_bytes = 0usize;
     let mut oversized_stop = false;
 
+    // A caller that left before the page began consumes no held row (Rule 6).
+    if in_tx && caller_cancel.is_cancelled() {
+        ctrl.poll_between_statements(actor, policy);
+        if departed(actor, ctrl, caller_cancel, in_tx) {
+            return Ok(CursorPageOutcome::PausedInTx);
+        }
+    }
+
     // 1. Serve previously held rows first.
     while page_buf.len() < page_rows {
         let Some(front) = cur.held.front() else { break };
@@ -113,17 +123,18 @@ pub(super) async fn read_cursor_page(
 
     // 2. Pull batches from the portal until the page is filled (plus 1 lookahead) or exhausted.
     while !oversized_stop
+        && !cur.dropped_row
         && page_buf.len() < page_rows
         && page_bytes < MAX_PAGE_BYTES
         && cur.held.is_empty()
         && !cur.reader.portal_exhausted
         && !cur.reader.done
     {
-        ctrl.poll_between_statements(actor);
+        ctrl.poll_between_statements(actor, policy);
         if ctrl.canceled || actor.closing {
             break;
         }
-        if in_tx && caller_cancel.is_cancelled() {
+        if departed(actor, ctrl, caller_cancel, in_tx) {
             requeue_front(&mut cur.held, page_buf);
             return Ok(CursorPageOutcome::PausedInTx);
         }
@@ -154,7 +165,9 @@ pub(super) async fn read_cursor_page(
                 return Err(e);
             }
         };
-        if in_tx && caller_cancel.is_cancelled() {
+        // Recorded before any pause, so a later FetchPage still ends at the dropped row.
+        cur.dropped_row |= hit_oversized;
+        if departed(actor, ctrl, caller_cancel, in_tx) {
             requeue_front(&mut cur.held, rows);
             requeue_front(&mut cur.held, page_buf);
             return Ok(CursorPageOutcome::PausedInTx);
@@ -195,6 +208,7 @@ pub(super) async fn read_cursor_page(
 
     // 3. Exact has_more probe (only when no row is already held and portal is still open).
     if !oversized_stop
+        && !cur.dropped_row
         && cur.held.is_empty()
         && !cur.reader.portal_exhausted
         && !cur.reader.done
@@ -202,9 +216,9 @@ pub(super) async fn read_cursor_page(
         && !ctrl.canceled
         && !actor.closing
     {
-        ctrl.poll_between_statements(actor);
+        ctrl.poll_between_statements(actor, policy);
         if !ctrl.canceled && !actor.closing {
-            if in_tx && caller_cancel.is_cancelled() {
+            if departed(actor, ctrl, caller_cancel, in_tx) {
                 requeue_front(&mut cur.held, page_buf);
                 return Ok(CursorPageOutcome::PausedInTx);
             }
@@ -219,7 +233,8 @@ pub(super) async fn read_cursor_page(
                     return Err(e);
                 }
             };
-            if in_tx && caller_cancel.is_cancelled() {
+            cur.dropped_row |= hit_oversized;
+            if departed(actor, ctrl, caller_cancel, in_tx) {
                 requeue_front(&mut cur.held, rows);
                 requeue_front(&mut cur.held, page_buf);
                 return Ok(CursorPageOutcome::PausedInTx);
@@ -237,6 +252,11 @@ pub(super) async fn read_cursor_page(
     }
 
     // 4. Hand out rows and publish their staged cells.
+    if cur.dropped_row && cur.held.is_empty() {
+        oversized_stop = true;
+        *over_budget = true;
+        res.cut = true;
+    }
     res.rows.reserve(page_buf.len());
     for row in page_buf {
         cur.next_row_index = cur.next_row_index.saturating_add(1);
@@ -302,6 +322,12 @@ pub(super) async fn read_cursor_page(
     }
     actor.tx_state.update_status(actor.state.tx_status);
     Ok(CursorPageOutcome::Ready { keep_cursor })
+}
+
+/// Whether a page inside a user transaction must pause because its caller left. A real
+/// `CancelQuery` or close still cancels (Rule 6).
+fn departed(actor: &SessionActor, ctrl: &RunControl<'_>, caller_cancel: &CancellationToken, in_tx: bool) -> bool {
+    in_tx && caller_cancel.is_cancelled() && !ctrl.canceled && !actor.closing
 }
 
 fn requeue_front(held: &mut VecDeque<StreamedRow>, rows: Vec<StreamedRow>) {

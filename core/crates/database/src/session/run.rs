@@ -17,7 +17,7 @@ use crate::pg::query::StatementError;
 use crate::pg::PgSessionState;
 use crate::service::Database;
 use crate::session::actor::SessionActor;
-use crate::session::control::RunControl;
+use crate::session::control::{CancelPolicy, RunControl};
 use crate::session::cursor::RESPONSE_FIXED_RESERVE;
 use crate::session::cursor_batch::clamp_page_rows;
 use crate::session::run_stmt::{exec_portal, start_and_read};
@@ -111,7 +111,7 @@ pub(super) async fn run_statements(actor: &mut SessionActor, db: &Arc<Database>,
     let mut ctrl = RunControl::new(&active.caller_cancel);
 
     for idx in 0..stmts.len() {
-        ctrl.poll_between_statements(actor);
+        ctrl.poll_between_statements(actor, CancelPolicy::WireCancel);
         let index = u32::try_from(idx).unwrap_or(u32::MAX);
         if ctrl.canceled {
             let mut res = new_result(index, &stmts[idx]);
