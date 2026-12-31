@@ -1,4 +1,4 @@
-//! `Database::test_connection`: step-by-step connection test for PostgreSQL (FUG-672 part 2a).
+//! `Database::test_connection`: step-by-step connection test for PostgreSQL and MySQL/MariaDB.
 
 use std::time::Duration;
 
@@ -9,12 +9,14 @@ use zeroize::Zeroizing;
 
 use crate::memory::Slot;
 use crate::model::{Auth, Connection, Draft, Engine, SaveMode, ScopeKind, Secrets, SslMode, MAX_SECRET_BYTES};
-use crate::pg::{self, wire::PgErr, PgStream};
+use crate::mysql;
+use crate::pg;
 use crate::ports::TunnelForward;
 use crate::records;
 use crate::save::{check_ssh, same_endpoint};
 use crate::service::{locked, Database};
 use crate::tls;
+use crate::transport::WireErr;
 use crate::validate::{invalid, normalize};
 
 /// Bounds one connection attempt (tunnel, TCP, TLS, auth, query).
@@ -48,11 +50,11 @@ pub struct StepEvent {
 }
 
 impl StepEvent {
-    fn ok(step: TestStep) -> Self {
+    pub(crate) fn ok(step: TestStep) -> Self {
         Self { step, status: TestStepStatus::Ok, error_code: None, tunnel_error_code: None }
     }
 
-    fn failed(step: TestStep, code: Code) -> Self {
+    pub(crate) fn failed(step: TestStep, code: Code) -> Self {
         Self { step, status: TestStepStatus::Failed, error_code: Some(code), tunnel_error_code: None }
     }
 }
@@ -94,15 +96,10 @@ fn prepare_test(input: &TestInput) -> Result<Connection, Error> {
             draft.workspace_id = input.workspace_id.clone();
         }
     }
-    let c = normalize(&draft)?;
-    if c.engine == Engine::MySql {
-        // TODO(FUG-672): implement MySQL/MariaDB connection testing (part 2b).
-        return Err(Error::new(Code::Unavailable, "mysql connection test is not implemented yet"));
-    }
-    Ok(c)
+    normalize(&draft)
 }
 
-fn fail_with(ev: StepEvent, server_message: String, emit: &mut impl FnMut(StepEvent)) -> TestResult {
+pub(crate) fn fail_with(ev: StepEvent, server_message: String, emit: &mut impl FnMut(StepEvent)) -> TestResult {
     emit(ev.clone());
     TestResult { ok: false, failed: Some(ev), server_version: String::new(), server_message }
 }
@@ -110,35 +107,27 @@ fn fail_with(ev: StepEvent, server_message: String, emit: &mut impl FnMut(StepEv
 impl Database {
     /// Picks secrets for a test in strict precedence: request, then matching pending URL password
     /// (peeked, never consumed), then stored fallback only when `same_endpoint` holds.
-    async fn test_secrets(&self, input: &TestInput, c: &Connection) -> Result<(Zeroizing<Vec<u8>>, Zeroizing<Vec<u8>>), Error> {
+    async fn test_secrets(&self, input: &TestInput, c: &Connection) -> Result<Zeroizing<Vec<u8>>, Error> {
         let mut password = Zeroizing::new(input.secrets.password.reveal().clone());
-        let mut key_password = Zeroizing::new(input.secrets.key_password.reveal().clone());
         if password.is_empty() && !input.pending_id.is_empty() {
             if let Some(pending) = self.memory.peek_pending(&input.pending_id, c, self.parts.clock.as_ref()) {
                 *password = pending.reveal().clone();
             }
         }
+        // TODO(FUG-672): read stored key password once encrypted client keys are decrypted.
         let need_password = password.is_empty() && c.auth == Auth::UserPassword;
-        let need_key = key_password.is_empty() && !c.settings.ssl_key_path.is_empty();
-        if c.id.is_empty() || (!need_password && !need_key) {
-            return Ok((password, key_password));
+        if c.id.is_empty() || !need_password {
+            return Ok(password);
         }
         let _one = self.writes.lock().await;
         let (stored, body) = self.load(&c.id, &input.workspace_id).await?;
         if !same_endpoint(c, &stored) {
-            return Ok((password, key_password));
+            return Ok(password);
         }
-        if need_password {
-            if let Some(val) = self.read_stored_secret(&stored, &body, Slot::Password).await? {
-                *password = val.to_vec();
-            }
+        if let Some(val) = self.read_stored_secret(&stored, &body, Slot::Password).await? {
+            *password = val.to_vec();
         }
-        if need_key {
-            if let Some(val) = self.read_stored_secret(&stored, &body, Slot::KeyPassword).await? {
-                *key_password = val.to_vec();
-            }
-        }
-        Ok((password, key_password))
+        Ok(password)
     }
 
     async fn read_stored_secret(&self, stored: &Connection, body: &records::Body, slot: Slot) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
@@ -155,12 +144,12 @@ impl Database {
                 Some(read.map_err(|e| Error::new(e.code(), "read database secret failed"))?)
             }
             SaveMode::UntilRestart => self.memory.kept(&stored.id, slot),
-            SaveMode::Never => self.memory.take_provided(&stored.id, slot, self.parts.clock.as_ref()),
+            SaveMode::Never => self.memory.peek_provided(&stored.id, slot, self.parts.clock.as_ref()),
         };
         Ok(value.map(|v| Zeroizing::new(v.reveal().clone())))
     }
 
-    /// Connects step by step (tunnel, TCP, SSL, auth, database, `SELECT 1` + `SHOW server_version`).
+    /// Connects step by step (tunnel, TCP, SSL, auth, database, ping query).
     /// Never returns a password, DSN, host or user in errors or results.
     pub async fn test_connection(
         &self,
@@ -178,13 +167,13 @@ impl Database {
             let (ssh, check_conn) = (self.parts.ssh.clone(), c.clone());
             self.db(move |conn| check_ssh(ssh.as_deref(), conn, &check_conn)).await?;
         }
-        let (password, key_password) = self.test_secrets(&input, &c).await?;
+        let password = self.test_secrets(&input, &c).await?;
         if c.auth == Auth::UserPassword && password.is_empty() {
             let ev = StepEvent::failed(TestStep::Auth, Code::DatabasePasswordRequired);
             return Ok(fail_with(ev, String::new(), &mut emit));
         }
 
-        let work = self.run_test_steps(&c, &input.workspace_id, &password, &key_password, &mut emit);
+        let work = self.run_test_steps(&c, &input.workspace_id, &password, &mut emit);
         let outcome = tokio::select! {
             res = work => Ok(res),
             () = test_cancel.cancelled() => Err(locked()),
@@ -196,19 +185,11 @@ impl Database {
         outcome
     }
 
-    async fn run_test_steps(
-        &self,
-        c: &Connection,
-        workspace_id: &str,
-        password: &[u8],
-        key_password: &[u8],
-        emit: &mut impl FnMut(StepEvent),
-    ) -> TestResult {
+    async fn run_test_steps(&self, c: &Connection, workspace_id: &str, password: &[u8], emit: &mut impl FnMut(StepEvent)) -> TestResult {
         // Tunnel step (holds forward until end of this function, dropped on every path).
         let _forward: Option<TunnelForward> = if !c.settings.ssh_config_id.is_empty() {
             let Some(ssh) = &self.parts.ssh else {
-                let ev = StepEvent::failed(TestStep::Tunnel, Code::DatabaseTunnelFailed);
-                return fail_with(ev, String::new(), emit);
+                return fail_with(StepEvent::failed(TestStep::Tunnel, Code::DatabaseTunnelFailed), String::new(), emit);
             };
             match tokio::time::timeout(CONNECT_TIMEOUT, ssh.forward(&c.settings.ssh_config_id, workspace_id, &c.settings.host, c.port))
                 .await
@@ -226,10 +207,7 @@ impl Database {
                     };
                     return fail_with(ev, String::new(), emit);
                 }
-                Err(_) => {
-                    let ev = StepEvent::failed(TestStep::Tunnel, Code::DatabaseTunnelFailed);
-                    return fail_with(ev, String::new(), emit);
-                }
+                Err(_) => return fail_with(StepEvent::failed(TestStep::Tunnel, Code::DatabaseTunnelFailed), String::new(), emit),
             }
         } else {
             None
@@ -249,54 +227,69 @@ impl Database {
             Err(_) => return fail_with(StepEvent::failed(TestStep::Tcp, Code::DatabaseTimeout), String::new(), emit),
         };
 
-        // SSL step.
-        let (mut pg_stream, leaf_der) = if c.ssl_mode == SslMode::Disable {
-            emit(StepEvent::ok(TestStep::Ssl));
-            (PgStream::Plain(stream), None)
+        // Shared TLS config build when SSL is enabled.
+        let tls_cfg = if c.ssl_mode == SslMode::Disable {
+            None
         } else {
-            let (conn_clone, home, kp) = (c.clone(), self.parts.home.clone(), Zeroizing::new(key_password.to_vec()));
-            let cfg_res = tokio::task::spawn_blocking(move || tls::build_config_blocking(&conn_clone, &home, &kp)).await;
-            let tls_cfg = match cfg_res {
-                Ok(Ok(cfg)) => cfg,
+            let (conn_clone, home) = (c.clone(), self.parts.home.clone());
+            match tokio::task::spawn_blocking(move || tls::build_config_blocking(&conn_clone, &home)).await {
+                Ok(Ok(cfg)) => Some(cfg),
                 Ok(Err(err)) => {
                     let code = if err.code() == Code::DatabaseFileInvalid { Code::DatabaseFileInvalid } else { Code::DatabaseTLSFailed };
                     return fail_with(StepEvent::failed(TestStep::Ssl, code), String::new(), emit);
                 }
                 Err(_) => return fail_with(StepEvent::failed(TestStep::Ssl, Code::DatabaseTLSFailed), String::new(), emit),
-            };
-            match tokio::time::timeout(CONNECT_TIMEOUT, pg::upgrade_tls(stream, &c.settings.host, tls_cfg)).await {
-                Ok(Ok(upgraded)) => {
-                    emit(StepEvent::ok(TestStep::Ssl));
-                    upgraded
-                }
-                Ok(Err(err)) => return fail_with(StepEvent::failed(err.step, err.code), err.server_message, emit),
-                Err(_) => return fail_with(StepEvent::failed(TestStep::Ssl, Code::DatabaseTimeout), String::new(), emit),
             }
         };
 
-        // Auth + Database steps.
-        let auth_res = tokio::time::timeout(CONNECT_TIMEOUT, pg::startup_and_auth(&mut pg_stream, c, password, leaf_der.as_deref())).await;
-        match auth_res {
-            Ok(Ok(())) => {
-                emit(StepEvent::ok(TestStep::Auth));
-                emit(StepEvent::ok(TestStep::Database));
-            }
-            Ok(Err(PgErr { step: TestStep::Database, code, server_message })) => {
-                emit(StepEvent::ok(TestStep::Auth));
-                return fail_with(StepEvent::failed(TestStep::Database, code), server_message, emit);
+        match c.engine {
+            Engine::Postgres => run_postgres(stream, c, password, tls_cfg, emit).await,
+            Engine::MySql => mysql::run_test(stream, c, password, tls_cfg, emit).await,
+        }
+    }
+}
+
+async fn run_postgres(
+    stream: TcpStream,
+    c: &Connection,
+    password: &[u8],
+    tls_cfg: Option<std::sync::Arc<rustls::ClientConfig>>,
+    emit: &mut impl FnMut(StepEvent),
+) -> TestResult {
+    let (mut pg_stream, leaf_der) = if let Some(cfg) = tls_cfg {
+        match tokio::time::timeout(CONNECT_TIMEOUT, pg::upgrade_tls(stream, &c.settings.host, cfg)).await {
+            Ok(Ok(upgraded)) => {
+                emit(StepEvent::ok(TestStep::Ssl));
+                upgraded
             }
             Ok(Err(err)) => return fail_with(StepEvent::failed(err.step, err.code), err.server_message, emit),
-            Err(_) => return fail_with(StepEvent::failed(TestStep::Auth, Code::DatabaseTimeout), String::new(), emit),
+            Err(_) => return fail_with(StepEvent::failed(TestStep::Ssl, Code::DatabaseTimeout), String::new(), emit),
         }
+    } else {
+        emit(StepEvent::ok(TestStep::Ssl));
+        (crate::transport::DbStream::Plain(stream), None)
+    };
 
-        // Query step (`SELECT 1` + `SHOW server_version`).
-        match tokio::time::timeout(CONNECT_TIMEOUT, pg::ping_and_terminate(&mut pg_stream, password)).await {
-            Ok(Ok(server_version)) => {
-                emit(StepEvent::ok(TestStep::Query));
-                TestResult { ok: true, failed: None, server_version, server_message: String::new() }
-            }
-            Ok(Err(err)) => fail_with(StepEvent::failed(err.step, err.code), err.server_message, emit),
-            Err(_) => fail_with(StepEvent::failed(TestStep::Query, Code::DatabaseTimeout), String::new(), emit),
+    let auth_res = tokio::time::timeout(CONNECT_TIMEOUT, pg::startup_and_auth(&mut pg_stream, c, password, leaf_der.as_deref())).await;
+    match auth_res {
+        Ok(Ok(())) => {
+            emit(StepEvent::ok(TestStep::Auth));
+            emit(StepEvent::ok(TestStep::Database));
         }
+        Ok(Err(WireErr { step: TestStep::Database, code, server_message })) => {
+            emit(StepEvent::ok(TestStep::Auth));
+            return fail_with(StepEvent::failed(TestStep::Database, code), server_message, emit);
+        }
+        Ok(Err(err)) => return fail_with(StepEvent::failed(err.step, err.code), err.server_message, emit),
+        Err(_) => return fail_with(StepEvent::failed(TestStep::Auth, Code::DatabaseTimeout), String::new(), emit),
+    }
+
+    match tokio::time::timeout(CONNECT_TIMEOUT, pg::ping_and_terminate(&mut pg_stream, password)).await {
+        Ok(Ok(server_version)) => {
+            emit(StepEvent::ok(TestStep::Query));
+            TestResult { ok: true, failed: None, server_version, server_message: String::new() }
+        }
+        Ok(Err(err)) => fail_with(StepEvent::failed(err.step, err.code), err.server_message, emit),
+        Err(_) => fail_with(StepEvent::failed(TestStep::Query, Code::DatabaseTimeout), String::new(), emit),
     }
 }

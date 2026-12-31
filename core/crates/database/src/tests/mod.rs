@@ -24,11 +24,17 @@ use crate::{
 mod certs;
 mod certs_verify;
 mod epoch;
+mod fake_mysql;
+mod fake_mysql_auth;
+mod fake_mysql_rsa;
 mod fake_pg;
 mod fake_pg_scram;
 mod go_written;
 mod guards;
 mod history;
+mod mysql_docker;
+mod mysql_security;
+mod mysql_security_more;
 mod parity;
 mod pg_docker;
 mod pg_security;

@@ -1,0 +1,154 @@
+//! Which words of a transcript shimmer while the agent works (FUG-706, ui-kit §3.7), with no GPUI: at most one place,
+//! the live line if it is drawn, else the lowest running row, and none while what says "running" may be untrue.
+
+use fugue_hostlink::SessionInfo;
+use gpui::Context;
+
+use crate::composer_model::is_working;
+use crate::live_turn::awaits_user;
+use crate::rows_model::RowsState;
+use crate::transcript::Transcript;
+use crate::{RowDetail, TranscriptRowRecord};
+
+/// The one place that shimmers.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Shimmer {
+    #[default]
+    None,
+    /// The host's label on the line at the tail (the `live` row in a subagent run).
+    LiveLine,
+    /// The title of the row with this key.
+    Row(String),
+}
+
+impl Shimmer {
+    pub fn is_row(&self, key: &str) -> bool {
+        matches!(self, Self::Row(row) if row == key)
+    }
+}
+
+/// What sweeps in this frame: the shimmering place while its sweep runs, nothing in the rest between two.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Lit {
+    at: Shimmer,
+    sweep: u64,
+}
+
+impl Lit {
+    pub fn new(at: Shimmer, sweep: Option<u64>) -> Self {
+        sweep.map_or_else(Self::default, |sweep| Self { at, sweep })
+    }
+
+    pub fn row(&self, key: &str) -> Option<u64> {
+        self.at.is_row(key).then_some(self.sweep)
+    }
+
+    pub fn live_line(&self) -> Option<u64> {
+        (self.at == Shimmer::LiveLine).then_some(self.sweep)
+    }
+}
+
+/// Why nothing shimmers: the agent does nothing, or "running" may be stale.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Hush {
+    /// The turn waits for the user: an approval or a question.
+    pub awaiting_user: bool,
+    /// The session runs no turn. A row can still say "running": a subagent left in the background after its turn.
+    pub idle: bool,
+    pub offline: bool,
+    pub vault_locked: bool,
+}
+
+impl Hush {
+    pub fn any(self) -> bool {
+        self.awaiting_user || self.idle || self.offline || self.vault_locked
+    }
+
+    /// What the session's facts say about its turn; the link and the vault are told apart from them.
+    pub(crate) fn of_turn(info: &SessionInfo) -> Self {
+        let idle = !(is_working(&info.state) || info.own_turn);
+        Self { awaiting_user: awaits_user(info), idle, ..Self::default() }
+    }
+}
+
+/// Picks the shimmering place among `rows`. `live_line` says a live line is drawn under them.
+pub fn pick(rows: &RowsState, live_line: bool, hush: Hush) -> Shimmer {
+    if hush.any() || rows.locked() {
+        return Shimmer::None;
+    }
+    if live_line {
+        return Shimmer::LiveLine;
+    }
+    rows.rows().iter().rev().find(|row| is_working_row(rows, row)).map_or(Shimmer::None, |row| Shimmer::Row(row.key.clone()))
+}
+
+/// Whether the row draws a title for work still going on: a work group, a thought being written or a compaction.
+fn is_working_row(rows: &RowsState, row: &TranscriptRowRecord) -> bool {
+    if row.r#type == "work" {
+        return row.group.as_ref().is_some_and(|group| group.running && !group.header.is_empty());
+    }
+    let Some(spec) = rows.item(&row.item_id).map(|item| &item.spec).filter(|spec| !spec.hidden) else { return false };
+    let titled = |words: [&str; 2]| words.iter().any(|word| !word.is_empty()) || !spec.label.is_empty();
+    match (row.r#type.as_str(), &spec.detail) {
+        ("reasoning", Some(RowDetail::Reasoning(thought))) => spec.running && titled([&thought.label, ""]),
+        ("reasoning", _) => spec.running && titled(["", ""]),
+        ("user" | "assistant", _) => false,
+        (_, Some(RowDetail::Compacted(c))) => c.phase == "running" && titled([&c.label, &c.title]),
+        _ => false,
+    }
+}
+
+impl Transcript {
+    /// What the host says about the turn: whether one runs and whether it waits for the user. Only a change redraws.
+    pub fn set_turn(&mut self, awaiting_user: bool, idle: bool, cx: &mut Context<Self>) {
+        if (self.hush.awaiting_user, self.hush.idle) != (awaiting_user, idle) {
+            (self.hush.awaiting_user, self.hush.idle) = (awaiting_user, idle);
+            cx.notify();
+        }
+    }
+
+    /// The link to the host is down or back. Only a change redraws.
+    pub fn set_offline(&mut self, offline: bool, cx: &mut Context<Self>) {
+        if self.hush.offline != offline {
+            self.hush.offline = offline;
+            cx.notify();
+        }
+    }
+
+    /// Where the transcript shimmers. `request_pending` says a request of this session waits for an answer.
+    pub fn shimmer(&self, request_pending: bool) -> Shimmer {
+        let line = self.live_placement().line.is_some();
+        let hush = self.hush(request_pending);
+        match self.rows() {
+            Some(rows) => pick(rows, line, hush),
+            None if line && !hush.any() => Shimmer::LiveLine,
+            None => Shimmer::None,
+        }
+    }
+
+    /// Where a subagent run of this session shimmers; its live line is one of its rows. A run goes on after the
+    /// session's turn has ended, so an idle session does not silence it.
+    pub fn run_shimmer(&self, run: &RowsState, request_pending: bool) -> Shimmer {
+        let line = run.rows().iter().any(|row| row.r#type == "live" && row.active);
+        pick(run, line, Hush { idle: false, ..self.hush(request_pending) })
+    }
+
+    fn hush(&self, request_pending: bool) -> Hush {
+        let mut hush = self.hush;
+        hush.awaiting_user |= request_pending;
+        hush.vault_locked |= self.locked();
+        hush
+    }
+
+    /// The vault locked or unlocked: a pane behind a lock shows nothing as running.
+    pub(crate) fn hush_vault(&mut self, locked: bool, cx: &mut Context<Self>) {
+        if self.hush.vault_locked != locked {
+            self.hush.vault_locked = locked;
+            cx.notify();
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "shimmer_tests.rs"]
+mod tests;

@@ -31,7 +31,7 @@ pub(crate) fn server_name(host: &str) -> Result<ServerName<'static>, Error> {
 }
 
 /// Builds a `ClientConfig` for `c`. Must be run on a blocking thread (reads files and native certs).
-pub(crate) fn build_config_blocking(c: &Connection, home: &Path, key_password: &[u8]) -> Result<Arc<ClientConfig>, Error> {
+pub(crate) fn build_config_blocking(c: &Connection, home: &Path) -> Result<Arc<ClientConfig>, Error> {
     if c.ssl_mode == SslMode::Disable {
         return Err(Error::new(Code::InvalidArgument, "ssl mode disable takes no tls config"));
     }
@@ -46,7 +46,7 @@ pub(crate) fn build_config_blocking(c: &Connection, home: &Path, key_password: &
     let cfg = if c.settings.ssl_cert_path.is_empty() {
         builder.with_no_client_auth()
     } else {
-        let (chain, key) = load_client_auth(c, home, key_password)?;
+        let (chain, key) = load_client_auth(c, home)?;
         builder.with_client_auth_cert(chain, key).map_err(|_| file_invalid("the client certificate and key do not form a pair"))?
     };
     Ok(Arc::new(cfg))
@@ -109,17 +109,13 @@ fn is_encrypted_key_pem(pem: &[u8]) -> bool {
     text.contains("ENCRYPTED PRIVATE KEY") || text.contains("Proc-Type: 4,ENCRYPTED")
 }
 
-fn load_client_auth(
-    c: &Connection,
-    home: &Path,
-    key_password: &[u8],
-) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>), Error> {
+fn load_client_auth(c: &Connection, home: &Path) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>), Error> {
     let cert_path = expand_path(&c.settings.ssl_cert_path, home)?;
     let key_path = expand_path(&c.settings.ssl_key_path, home)?;
     let cert_pem = read_confined(&cert_path)?;
     let key_pem: Zeroizing<Vec<u8>> = read_confined(&key_path)?;
     // TODO(FUG-672): decrypt password-protected client private keys.
-    if !key_password.is_empty() || is_encrypted_key_pem(&key_pem) {
+    if is_encrypted_key_pem(&key_pem) {
         return Err(file_invalid("encrypted client private keys are not supported yet"));
     }
     let mut chain = Vec::new();

@@ -40,7 +40,20 @@ fn dot_of_a_run(id: &str, cx: &mut TestAppContext) -> bool {
         let store = cx.new(|cx| SubagentsStore::demo(SESSION.into(), cx));
         store.update(cx, |store, cx| store.seed_detail(id, page, cx));
         shown = Some(store.clone());
-        Root::new(cx.new(|cx| SubagentsSlotView::new(store, transcript, |_, _| {}, std::sync::Arc::new(|_, _| {}), cx)), window, cx)
+        Root::new(
+            cx.new(|cx| {
+                SubagentsSlotView::new(
+                    store,
+                    transcript,
+                    cx.new(|_| fugue_store::ApprovalsStore::new(None)),
+                    |_, _| {},
+                    std::sync::Arc::new(|_, _| {}),
+                    cx,
+                )
+            }),
+            window,
+            cx,
+        )
     });
     cx.simulate_resize(gpui::size(screen_px(700.0), screen_px(400.0)));
     draw(cx);
@@ -95,7 +108,11 @@ fn a_file_named_in_a_drawn_message_of_a_run_is_opened_by_a_press(cx: &mut TestAp
         let transcript = cx.new(|cx| Transcript::demo_host_rows(SESSION, cx));
         let store = cx.new(|cx| SubagentsStore::demo(SESSION.into(), cx));
         store.update(cx, |store, cx| store.seed_detail("demo-sub-1", page, cx));
-        Root::new(cx.new(|cx| SubagentsSlotView::new(store, transcript, |_, _| {}, open, cx)), window, cx)
+        Root::new(
+            cx.new(|cx| SubagentsSlotView::new(store, transcript, cx.new(|_| fugue_store::ApprovalsStore::new(None)), |_, _| {}, open, cx)),
+            window,
+            cx,
+        )
     });
     cx.simulate_resize(gpui::size(screen_px(700.0), screen_px(400.0)));
     draw(cx);

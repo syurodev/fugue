@@ -14,54 +14,34 @@ use postgres_protocol::message::frontend;
 use rustls::ClientConfig;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio_rustls::client::TlsStream;
-use tokio_rustls::TlsConnector;
 use tokio_util::bytes::BytesMut;
 use zeroize::Zeroizing;
 
 use crate::model::{Auth, Connection};
-use crate::pg::wire::{classify_error_response, parse_first_column, parse_sasl_mechanisms, read_message, PgErr};
+use crate::pg::wire::{classify_error_response, parse_first_column, parse_sasl_mechanisms, read_message};
 use crate::scrub::clean_version;
 use crate::testconn::TestStep;
 use crate::tls::cert_hash::tls_server_end_point;
-use crate::tls::server_name;
+use crate::transport::{upgrade_tls_stream, DbStream, WireErr};
 
 const SCRAM_SHA_256: &str = "SCRAM-SHA-256";
 const SCRAM_SHA_256_PLUS: &str = "SCRAM-SHA-256-PLUS";
 
-/// A connected PostgreSQL byte stream, either plaintext or upgraded to TLS.
-pub(crate) enum PgStream {
-    Plain(TcpStream),
-    Tls(Box<TlsStream<TcpStream>>),
+async fn write_buf(stream: &mut DbStream, buf: &BytesMut, step: TestStep) -> Result<(), WireErr> {
+    stream.write_all_flush(buf).await.map_err(|_| WireErr::new(step, Code::DatabaseUnreachable))
 }
 
-impl PgStream {
-    async fn write_buf(&mut self, buf: &BytesMut, step: TestStep) -> Result<(), PgErr> {
-        let map = |_| PgErr::new(step, Code::DatabaseUnreachable);
-        match self {
-            Self::Plain(s) => {
-                s.write_all(buf).await.map_err(map)?;
-                s.flush().await.map_err(map)
-            }
-            Self::Tls(s) => {
-                s.write_all(buf).await.map_err(map)?;
-                s.flush().await.map_err(map)
-            }
-        }
+async fn read_msg(stream: &mut DbStream, buf: &mut BytesMut, step: TestStep) -> Result<(Message, Vec<u8>), WireErr> {
+    match stream {
+        DbStream::Plain(s) => read_message(s, buf, step).await,
+        DbStream::Tls(s) => read_message(s.as_mut(), buf, step).await,
     }
+}
 
-    async fn read_msg(&mut self, buf: &mut BytesMut, step: TestStep) -> Result<(Message, Vec<u8>), PgErr> {
-        match self {
-            Self::Plain(s) => read_message(s, buf, step).await,
-            Self::Tls(s) => read_message(s.as_mut(), buf, step).await,
-        }
-    }
-
-    async fn terminate(&mut self) {
-        let mut buf = BytesMut::new();
-        frontend::terminate(&mut buf);
-        let _ = self.write_buf(&buf, TestStep::Query).await;
-    }
+async fn terminate(stream: &mut DbStream) {
+    let mut buf = BytesMut::new();
+    frontend::terminate(&mut buf);
+    let _ = write_buf(stream, &buf, TestStep::Query).await;
 }
 
 /// Sends PostgreSQL `SSLRequest` and upgrades `stream` to TLS. Never falls back to plaintext:
@@ -70,28 +50,29 @@ pub(crate) async fn upgrade_tls(
     mut stream: TcpStream,
     host: &str,
     tls_cfg: Arc<ClientConfig>,
-) -> Result<(PgStream, Option<Vec<u8>>), PgErr> {
+) -> Result<(DbStream, Option<Vec<u8>>), WireErr> {
     let mut buf = BytesMut::new();
     frontend::ssl_request(&mut buf);
-    stream.write_all(&buf).await.map_err(|_| PgErr::new(TestStep::Ssl, Code::DatabaseUnreachable))?;
-    stream.flush().await.map_err(|_| PgErr::new(TestStep::Ssl, Code::DatabaseUnreachable))?;
+    stream.write_all(&buf).await.map_err(|_| WireErr::new(TestStep::Ssl, Code::DatabaseUnreachable))?;
+    stream.flush().await.map_err(|_| WireErr::new(TestStep::Ssl, Code::DatabaseUnreachable))?;
 
     let mut reply = [0u8; 64];
-    let n = stream.read(&mut reply).await.map_err(|_| PgErr::new(TestStep::Ssl, Code::DatabaseTLSFailed))?;
+    let n = stream.read(&mut reply).await.map_err(|_| WireErr::new(TestStep::Ssl, Code::DatabaseTLSFailed))?;
     // Any extra bytes buffered after `S` could be injected plaintext ahead of the TLS handshake.
     if n != 1 || reply[0] != b'S' {
-        return Err(PgErr::new(TestStep::Ssl, Code::DatabaseTLSFailed));
+        return Err(WireErr::new(TestStep::Ssl, Code::DatabaseTLSFailed));
     }
 
-    let name = server_name(host).map_err(|_| PgErr::new(TestStep::Ssl, Code::DatabaseTLSFailed))?;
-    let connector = TlsConnector::from(tls_cfg);
-    let tls_stream = connector.connect(name, stream).await.map_err(|_| PgErr::new(TestStep::Ssl, Code::DatabaseTLSFailed))?;
-    let leaf_der = tls_stream.get_ref().1.peer_certificates().and_then(|certs| certs.first()).map(|cert| cert.as_ref().to_vec());
-    Ok((PgStream::Tls(Box::new(tls_stream)), leaf_der))
+    upgrade_tls_stream(stream, host, tls_cfg).await
 }
 
 /// Sends the fixed StartupMessage (protocol 3.0) and completes authentication up to `ReadyForQuery`.
-pub(crate) async fn startup_and_auth(stream: &mut PgStream, c: &Connection, password: &[u8], leaf_der: Option<&[u8]>) -> Result<(), PgErr> {
+pub(crate) async fn startup_and_auth(
+    stream: &mut DbStream,
+    c: &Connection,
+    password: &[u8],
+    leaf_der: Option<&[u8]>,
+) -> Result<(), WireErr> {
     let mut params: Vec<(&str, &str)> = Vec::with_capacity(4);
     params.push(("user", &c.settings.user));
     if !c.settings.database.is_empty() {
@@ -102,41 +83,41 @@ pub(crate) async fn startup_and_auth(stream: &mut PgStream, c: &Connection, pass
     params.push(("client_encoding", "UTF8"));
 
     let mut buf = BytesMut::new();
-    frontend::startup_message(params, &mut buf).map_err(|_| PgErr::new(TestStep::Auth, Code::DatabaseAuthFailed))?;
-    stream.write_buf(&buf, TestStep::Auth).await?;
+    frontend::startup_message(params, &mut buf).map_err(|_| WireErr::new(TestStep::Auth, Code::DatabaseAuthFailed))?;
+    write_buf(stream, &buf, TestStep::Auth).await?;
 
     let mut authed = false;
     let mut saw_auth_ok = false;
     loop {
-        let (msg, raw) = stream.read_msg(&mut buf, TestStep::Auth).await?;
+        let (msg, raw) = read_msg(stream, &mut buf, TestStep::Auth).await?;
         match msg {
             Message::AuthenticationOk => {
                 if c.auth == Auth::UserPassword && !authed {
-                    return Err(PgErr::new(TestStep::Auth, Code::DatabaseAuthFailed));
+                    return Err(WireErr::new(TestStep::Auth, Code::DatabaseAuthFailed));
                 }
                 saw_auth_ok = true;
             }
             Message::AuthenticationMd5Password(body) => {
                 if c.auth == Auth::None || authed {
-                    return Err(PgErr::new(TestStep::Auth, Code::DatabaseAuthFailed));
+                    return Err(WireErr::new(TestStep::Auth, Code::DatabaseAuthFailed));
                 }
                 let hashed = Zeroizing::new(authentication::md5_hash(c.settings.user.as_bytes(), password, body.salt()));
                 let mut out = BytesMut::new();
                 frontend::password_message(hashed.as_bytes(), &mut out)
-                    .map_err(|_| PgErr::new(TestStep::Auth, Code::DatabaseAuthFailed))?;
-                stream.write_buf(&out, TestStep::Auth).await?;
+                    .map_err(|_| WireErr::new(TestStep::Auth, Code::DatabaseAuthFailed))?;
+                write_buf(stream, &out, TestStep::Auth).await?;
                 authed = true;
             }
             Message::AuthenticationSasl(_) => {
                 if c.auth == Auth::None || authed {
-                    return Err(PgErr::new(TestStep::Auth, Code::DatabaseAuthFailed));
+                    return Err(WireErr::new(TestStep::Auth, Code::DatabaseAuthFailed));
                 }
                 run_scram(stream, &raw, password, leaf_der).await?;
                 authed = true;
             }
             Message::ReadyForQuery(_) => {
                 if !saw_auth_ok || (c.auth == Auth::UserPassword && !authed) {
-                    return Err(PgErr::new(TestStep::Auth, Code::DatabaseAuthFailed));
+                    return Err(WireErr::new(TestStep::Auth, Code::DatabaseAuthFailed));
                 }
                 return Ok(());
             }
@@ -144,7 +125,7 @@ pub(crate) async fn startup_and_auth(stream: &mut PgStream, c: &Connection, pass
             Message::ParameterStatus(_) | Message::BackendKeyData(_) | Message::NoticeResponse(_) => {}
             // Cleartext, GSS, SSPI, Kerberos, SCM or any unknown auth request is refused without
             // sending a single password byte.
-            _ => return Err(PgErr::new(TestStep::Auth, Code::DatabaseAuthFailed)),
+            _ => return Err(WireErr::new(TestStep::Auth, Code::DatabaseAuthFailed)),
         }
     }
 }
@@ -171,60 +152,60 @@ fn select_scram_mechanism(raw_body: &[u8], leaf_der: Option<&[u8]>) -> Option<(&
     None
 }
 
-async fn run_scram(stream: &mut PgStream, raw_body: &[u8], password: &[u8], leaf_der: Option<&[u8]>) -> Result<(), PgErr> {
+async fn run_scram(stream: &mut DbStream, raw_body: &[u8], password: &[u8], leaf_der: Option<&[u8]>) -> Result<(), WireErr> {
     let (mechanism, binding) =
-        select_scram_mechanism(raw_body, leaf_der).ok_or_else(|| PgErr::new(TestStep::Auth, Code::DatabaseAuthFailed))?;
+        select_scram_mechanism(raw_body, leaf_der).ok_or_else(|| WireErr::new(TestStep::Auth, Code::DatabaseAuthFailed))?;
     let mut scram = ScramSha256::new(password, binding);
     let mut out = BytesMut::new();
     frontend::sasl_initial_response(mechanism, scram.message(), &mut out)
-        .map_err(|_| PgErr::new(TestStep::Auth, Code::DatabaseAuthFailed))?;
-    stream.write_buf(&out, TestStep::Auth).await?;
+        .map_err(|_| WireErr::new(TestStep::Auth, Code::DatabaseAuthFailed))?;
+    write_buf(stream, &out, TestStep::Auth).await?;
 
     let mut in_buf = BytesMut::new();
-    let (msg, raw) = stream.read_msg(&mut in_buf, TestStep::Auth).await?;
+    let (msg, raw) = read_msg(stream, &mut in_buf, TestStep::Auth).await?;
     let cont = match msg {
         Message::AuthenticationSaslContinue(b) => b,
         Message::ErrorResponse(_) => return Err(classify_error_response(&raw, TestStep::Auth, password)),
-        _ => return Err(PgErr::new(TestStep::Auth, Code::DatabaseAuthFailed)),
+        _ => return Err(WireErr::new(TestStep::Auth, Code::DatabaseAuthFailed)),
     };
-    scram.update(cont.data()).map_err(|_| PgErr::new(TestStep::Auth, Code::DatabaseAuthFailed))?;
+    scram.update(cont.data()).map_err(|_| WireErr::new(TestStep::Auth, Code::DatabaseAuthFailed))?;
     out.clear();
-    frontend::sasl_response(scram.message(), &mut out).map_err(|_| PgErr::new(TestStep::Auth, Code::DatabaseAuthFailed))?;
-    stream.write_buf(&out, TestStep::Auth).await?;
+    frontend::sasl_response(scram.message(), &mut out).map_err(|_| WireErr::new(TestStep::Auth, Code::DatabaseAuthFailed))?;
+    write_buf(stream, &out, TestStep::Auth).await?;
 
-    let (msg, raw) = stream.read_msg(&mut in_buf, TestStep::Auth).await?;
+    let (msg, raw) = read_msg(stream, &mut in_buf, TestStep::Auth).await?;
     let final_msg = match msg {
         Message::AuthenticationSaslFinal(b) => b,
         Message::ErrorResponse(_) => return Err(classify_error_response(&raw, TestStep::Auth, password)),
-        _ => return Err(PgErr::new(TestStep::Auth, Code::DatabaseAuthFailed)),
+        _ => return Err(WireErr::new(TestStep::Auth, Code::DatabaseAuthFailed)),
     };
     // Verifies the server signature before accepting authentication.
-    scram.finish(final_msg.data()).map_err(|_| PgErr::new(TestStep::Auth, Code::DatabaseAuthFailed))?;
+    scram.finish(final_msg.data()).map_err(|_| WireErr::new(TestStep::Auth, Code::DatabaseAuthFailed))?;
     Ok(())
 }
 
 /// Runs `SELECT 1` and `SHOW server_version` using the simple query protocol, then terminates.
-pub(crate) async fn ping_and_terminate(stream: &mut PgStream, password: &[u8]) -> Result<String, PgErr> {
+pub(crate) async fn ping_and_terminate(stream: &mut DbStream, password: &[u8]) -> Result<String, WireErr> {
     let one = simple_query_first_col(stream, "SELECT 1", password).await?;
     if one.as_deref() != Some(b"1") {
-        return Err(PgErr::new(TestStep::Query, Code::DatabaseUnreachable));
+        return Err(WireErr::new(TestStep::Query, Code::DatabaseUnreachable));
     }
     let version_bytes = simple_query_first_col(stream, "SHOW server_version", password).await?;
     let version_raw = version_bytes.map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    stream.terminate().await;
+    terminate(stream).await;
     Ok(clean_version(&version_raw))
 }
 
-async fn simple_query_first_col(stream: &mut PgStream, sql: &str, password: &[u8]) -> Result<Option<Vec<u8>>, PgErr> {
+async fn simple_query_first_col(stream: &mut DbStream, sql: &str, password: &[u8]) -> Result<Option<Vec<u8>>, WireErr> {
     let mut out = BytesMut::new();
-    frontend::query(sql, &mut out).map_err(|_| PgErr::new(TestStep::Query, Code::DatabaseUnreachable))?;
-    stream.write_buf(&out, TestStep::Query).await?;
+    frontend::query(sql, &mut out).map_err(|_| WireErr::new(TestStep::Query, Code::DatabaseUnreachable))?;
+    write_buf(stream, &out, TestStep::Query).await?;
 
     let mut in_buf = BytesMut::new();
     let mut first_value: Option<Vec<u8>> = None;
-    let mut query_err: Option<PgErr> = None;
+    let mut query_err: Option<WireErr> = None;
     loop {
-        let (msg, raw) = stream.read_msg(&mut in_buf, TestStep::Query).await?;
+        let (msg, raw) = read_msg(stream, &mut in_buf, TestStep::Query).await?;
         match msg {
             Message::DataRow(_) if first_value.is_none() => {
                 first_value = parse_first_column(&raw);
@@ -239,7 +220,7 @@ async fn simple_query_first_col(stream: &mut PgStream, sql: &str, password: &[u8
             | Message::EmptyQueryResponse
             | Message::ParameterStatus(_)
             | Message::NoticeResponse(_) => {}
-            _ => return Err(PgErr::new(TestStep::Query, Code::DatabaseUnreachable)),
+            _ => return Err(WireErr::new(TestStep::Query, Code::DatabaseUnreachable)),
         }
     }
     if let Some(err) = query_err {

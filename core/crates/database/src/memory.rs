@@ -195,6 +195,14 @@ impl Memory {
         }
     }
 
+    /// Returns a copy of the provided secret without consuming it or extending its expiry,
+    /// unless it waited too long.
+    pub(crate) fn peek_provided(&self, id: &str, slot: Slot, clock: &dyn Clock) -> Option<Value> {
+        let mut held = self.held();
+        held.purge(clock.now());
+        held.provided.get(&(id.to_owned(), slot)).map(|(value, _)| value.clone())
+    }
+
     /// Takes the provided secret, unless it waited too long.
     pub(crate) fn take_provided(&self, id: &str, slot: Slot, clock: &dyn Clock) -> Option<Value> {
         let mut held = self.held();

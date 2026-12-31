@@ -276,11 +276,20 @@ async fn ready_for_query_without_auth_ok_is_refused() {
     assert_eq!(res_pw.failed.as_ref().unwrap().error_code, Some(Code::DatabaseAuthFailed));
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn auth_timeout_reports_auth_step() {
     let f = Fixture::new().await;
     let srv = FakePg::start(FakePgConfig { hang_before_auth: true, ..Default::default() }).await;
-    let res = run_test(&f, test_draft(srv.addr.port(), SslMode::Disable, Auth::None), "").await.unwrap();
+    let input = TestInput { draft: test_draft(srv.addr.port(), SslMode::Disable, Auth::None), ..TestInput::default() };
+    let res =
+        f.db.test_connection(input, CancellationToken::new(), |ev| {
+            if ev.step == TestStep::Tcp && ev.status == TestStepStatus::Ok {
+                tokio::time::pause();
+            }
+        })
+        .await
+        .unwrap();
+    tokio::time::resume();
     assert!(!res.ok);
     let failed = res.failed.as_ref().unwrap();
     assert_eq!(failed.step, TestStep::Auth);

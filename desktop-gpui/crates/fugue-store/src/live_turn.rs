@@ -7,6 +7,11 @@ use fugue_hostlink::SessionInfo;
 
 use crate::composer_model::is_working;
 
+/// Whether the host says the turn waits for the user to answer.
+pub fn awaits_user(info: &SessionInfo) -> bool {
+    info.state == "awaiting_approval"
+}
+
 /// The longest label the line draws, in characters; the host caps it too, so this only guards a host that does not.
 const LABEL_MAX: usize = 64;
 
