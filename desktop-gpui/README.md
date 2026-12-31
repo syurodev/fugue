@@ -881,9 +881,9 @@ the hostlink. Where each old file went:
 | --- | --- |
 | `ui-kit` | `theme.rs` (tokens and `apply`), `fonts.rs` (split out of the old `theme.rs`), `widgets.rs` (plus `island`, from the old `main.rs`, and `pill`, from the old `sidebar.rs`) |
 | `fugue-hostlink` | `build.rs`, `src/{lib,allowlist,client,discovery,envelope,error,methods,model,pb,router,subscriptions,topics,transport,trust,wire,worker}.rs` (the old `src/hostlink/`) |
-| `fugue-store` | `env.rs` (`env_flag` and `perf_enabled`, from the old `main.rs` and `perf.rs`), `items.rs` (old `transcript/model.rs`, the demo's items), `live.rs` (FUG-409: sends the reads, keeps the scroller in step), `rows_model.rs` and `rows_apply.rs` (FUG-409: the row projection's contract, no GPUI), `generator.rs`, `stream.rs`, `transcript.rs` (the model half of the old `transcript/view.rs`), `message_actions.rs` (FUG-551: the rules of the action line and the compaction timer, no GPUI), `transcript_actions.rs` (FUG-551: the copy and its 2 s task), `elapsed_ticker.rs` (FUG-551: the once-a-second clock of one timer), `demo_rows.rs` (FUG-551: the host-shaped demo, `FUGUE_DEMO_ROWS=1`; `demo_diagrams.rs` (FUG-701) is its `FUGUE_DEMO_DIAGRAMS=1` window, `FUGUE_DEMO_SKELETON=1` holds the drawings; `demo_reports.rs` (FUG-677) is its `FUGUE_DEMO_REPORTS=1` window; FUG-559: `FUGUE_DEMO_THOUGHT_TAIL=1` ends it on the streaming thought, so the tokens sit beside it), `diagram_model.rs` and `diagrams.rs` (FUG-701: what is drawn, waiting and kept), `live_turn.rs` and `row_motion.rs` (FUG-559: where the live line shows, the anchor and the fade-in rules, no GPUI), `session_tree_model.rs` and `session_tree_rows.rs` (FUG-406; they replaced `sessions.rs` and `age.rs`), `store.rs` (old `host_ui.rs` and the state of `AppFrame`) |
+| `fugue-store` | `env.rs` (`env_flag` and `perf_enabled`, from the old `main.rs` and `perf.rs`), `items.rs` (old `transcript/model.rs`, the demo's items), `live.rs` (FUG-409: sends the reads, keeps the scroller in step), `rows_model.rs` and `rows_apply.rs` (FUG-409: the row projection's contract, no GPUI), `generator.rs`, `stream.rs`, `transcript.rs` (the model half of the old `transcript/view.rs`), `message_actions.rs` (FUG-551: the rules of the action line and the compaction timer, no GPUI), `transcript_actions.rs` (FUG-551: the copy and its 2 s task), `elapsed_ticker.rs` (FUG-551: the once-a-second clock of one timer), `demo_rows.rs` (FUG-551: the host-shaped demo, `FUGUE_DEMO_ROWS=1`; `demo_diagrams.rs` (FUG-701) is its `FUGUE_DEMO_DIAGRAMS=1` window, `FUGUE_DEMO_SKELETON=1` holds the drawings; `demo_reports.rs` (FUG-677) is its `FUGUE_DEMO_REPORTS=1` window; FUG-559: `FUGUE_DEMO_THOUGHT_TAIL=1` ends it on the streaming thought, so the tokens sit beside it), `diagram_model.rs` and `diagrams.rs` (FUG-701: what is drawn, waiting and kept), `live_turn.rs` and `row_motion.rs` (FUG-559: what the host says about a running turn, the anchor and the fade-in rules, no GPUI), `session_tree_model.rs` and `session_tree_rows.rs` (FUG-406; they replaced `sessions.rs` and `age.rs`), `store.rs` (old `host_ui.rs` and the state of `AppFrame`) |
 | `fugue-docview` | `md_blocks.rs`, `fences.rs`, `code_copy.rs`, `links.rs`, `images.rs`, `alerts.rs` and `md_alert.rs` (FUG-559: alert and display-math blocks cut out of the prose, and the callout), `diagram_view.rs` and `diagram_viewer.rs` (FUG-701) |
-| `fugue-modules/session` | `composer.rs`, `row*.rs` (the demo's flat items), `md_bridge.rs` (what the shared Markdown view asks of a transcript), `trow*.rs` (FUG-409: the host's rows; `trow_live.rs` is FUG-559: the live line and the token text; `trow_actions.rs` and `trow_elapsed.rs` are FUG-551: the action line and the timer label), `transcript_view.rs` (the render half of the old `transcript/view.rs` and the banner and message of `live.rs`), `session_tree_view.rs` and `tree_row.rs` (FUG-406; they replaced `session_list.rs`) |
+| `fugue-modules/session` | `composer.rs`, `row*.rs` (the demo's flat items), `md_bridge.rs` (what the shared Markdown view asks of a transcript), `trow*.rs` (FUG-409: the host's rows; `trow_live.rs` is FUG-559: the words that wait for a turn's first row (FUG-711) and the token text; `trow_actions.rs` and `trow_elapsed.rs` are FUG-551: the action line and the timer label), `transcript_view.rs` (the render half of the old `transcript/view.rs` and the banner and message of `live.rs`), `session_tree_view.rs` and `tree_row.rs` (FUG-406; they replaced `session_list.rs`) |
 | `fugue-app` | `main.rs` (window, theme toggle, env), `frame.rs` (`AppFrame`, from the old `main.rs`), `title_bar.rs`, `rail.rs`, `sidebar.rs` (the chrome half of the old file), `slot.rs`, `link_view.rs`, `perf.rs`, `sample_data.rs` (plus the demo session list) |
 
 ## Controls (FUG-401)
@@ -1844,12 +1844,13 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
   deferred text is read only while the thought is open, so closed thoughts cost no reads. `FUGUE_DEMO_ROWS=1` has a
   finished, a streaming and a redacted thought.
 - Live turn, anchoring and row entry (FUG-559; rules in `fugue-store/src/live_turn.rs` and `row_motion.rs`, drawn by `trow_live.rs`):
-  - Live line: while a turn runs, a line under the last row (outside the scroller, so it never moves the view) shows the host's
-    `ComposerSession.activity_label` ("Requesting…", "Queued…", a vendor status) and `activity_thinking_tokens_label`
-    ("1,234 thinking tokens"). Both are new additive host fields (8 to 10 of `ComposerSession`, worded in Go
-    `internal/app/live_turn_words.go`); the client words nothing and the line is gone as soon as the host's state stops being
-    working. When the last row is a thought, the tokens sit beside that thought's title (tabular digits) and the line keeps only
-    the label. Text is `fg_muted`, 8.0:1 on Dark and 7.7:1 on Light, the dot is static.
+  - No activity line (FUG-711): nothing stands under the transcript. What runs says so on its own title, which shimmers
+    (FUG-706), and its static dot; subagents left running are the avatars at the composer. Right after a message is sent,
+    until the turn has a row, the host's `ComposerSession.activity_label` ("Requesting…", a vendor status) stands where
+    that row will come, as part of the sent message's row, so the first row takes its place and nothing jumps. It does not
+    come back later in the turn. A subagent run with no step yet shows the host's words the same way, and no dot ends a run.
+    `activity_thinking_tokens_label` shows only beside the title of a thought that ends the transcript. The host fields are
+    unchanged; `background_agents_label` is not drawn.
   - Anchoring: opening a session lands on the newest user message (the end when there is none), as Electron does; a message
     sent later becomes the anchor and the reply grows under it (`MessageScroller::scroll_to_item`, which the list clamps at its
     end). The row keeps 64 dp of the item before it in sight (FUG-645, `landing.rs`): it asks the list for that room when
@@ -1875,9 +1876,6 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
     burst shows at once). Rows present at open and rows an older page brings in front never move. Under reduced motion no row
     fades (see Motion).
 - Accepted limits (FUG-559):
-  - The live line sits outside the scroller. Its height (about 34 px) appears and disappears with the turn, which grows or
-    shrinks the viewport and can nudge a view that follows the tail. This is accepted, because it never moves a reader who has
-    scrolled up.
   - On open, if the last user message is taller than the view, the view lands on the top of that message and shows only its
     start and not the reply. This is accepted and is the same as Electron.
 - Markdown (FUG-559, `alerts.rs`, `md_alert.rs`): `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` and `[!CAUTION]` are callouts

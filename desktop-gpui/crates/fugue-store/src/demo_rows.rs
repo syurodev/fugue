@@ -208,7 +208,6 @@ impl Transcript {
             }
         } else if env_flag("FUGUE_DEMO_BACKGROUND", false) {
             this.seed(session_id, resumed_window(), cx);
-            this.background = Some("1 subagent running in the background".into());
         } else {
             this.seed(session_id, window(Clock::system().now_ms), cx);
             this.turn = Some(LiveTurn { label: "Requesting\u{2026}".into(), tokens: "1,234 thinking tokens".into() });

@@ -35,7 +35,7 @@ pub enum TranscriptEvent {
     /// A question's "Answer in Inbox" link: open the Inbox on this request.
     OpenInbox(String),
     /// The background line (`None`: the list) or a resumed SendMessage row (the run): open the subagents slot (FUG-592).
-    OpenSubagents(Option<String>),
+    OpenSubagents(String),
     /// A file named in the transcript was pressed: show it in the Code slot (FUG-496).
     OpenFile(fugue_docview::FileTarget),
 }
@@ -148,7 +148,7 @@ impl Render for TranscriptView {
         let model = self.transcript.read(cx);
         let (message, locked, scroll_state) = (model.message(), model.locked(), model.scroller().clone());
         let session = model.open_session().map(str::to_owned);
-        let (live_turn, turn_runs) = (model.live_placement().line, model.turn_runs());
+        let turn_runs = model.turn_runs();
         let pending = session.as_deref().is_some_and(|id| self.approvals.read(cx).state().for_session(id).next().is_some());
         let place = model.shimmer(pending);
         let retry = model.rows().is_some_and(|s| s.phase() == TranscriptPhase::Failed && s.rows().is_empty());
@@ -163,16 +163,6 @@ impl Render for TranscriptView {
         // Until the first layout has been measured, the window less the chrome around the transcript stands in for it.
         let measured = self.pane_h.get();
         let pane_h = if measured > 0.0 { measured } else { f32::from(window.viewport_size().height - px(CHROME_ESTIMATE)).max(0.0) };
-        let live_line = live_turn.map(|turn| crate::trow_live::line(&turn, lit.live_line(), cx));
-        let background = self.transcript.read(cx).background_line().map(str::to_owned);
-        let list_view = view.clone();
-        let background = background.map(|label| {
-            let view = list_view.clone();
-            let open = move |cx: &mut gpui::App| {
-                view.update(cx, |_, cx| cx.emit(TranscriptEvent::OpenSubagents(None))).ok();
-            };
-            crate::trow_live::background(&label, open, cx)
-        });
         let tail = self.tail.render(session.as_deref(), &self.approvals, &view, pane_h, window, cx);
         let reserve = LIST_BOTTOM_PAD;
         let this = self.transcript.downgrade();
@@ -182,7 +172,7 @@ impl Render for TranscriptView {
         });
         let run_view = view.clone();
         let open_run: trow::OpenRunFn = Rc::new(move |id, cx| {
-            run_view.update(cx, |_, cx| cx.emit(TranscriptEvent::OpenSubagents(Some(id)))).ok();
+            run_view.update(cx, |_, cx| cx.emit(TranscriptEvent::OpenSubagents(id))).ok();
         });
         let file_view = view.clone();
         let open_file: fugue_docview::OpenFile = Arc::new(move |file, cx| {
@@ -217,6 +207,14 @@ impl Render for TranscriptView {
                                 },
                                 cx,
                             );
+                            // Under the message that waits for an answer, and part of its row, so the room counts them.
+                            let drawn = match t.gap_words().filter(|_| ix + 1 == state.rows().len()) {
+                                Some(label) => {
+                                    let words = crate::trow_live::words(label, lit.words(), cx);
+                                    gpui::div().w_full().child(drawn).child(words).into_any_element()
+                                }
+                                None => drawn,
+                            };
                             match t.room_row(ix, sent_room::margins(reserve), at_message) {
                                 Some(place) => sent_room::row(drawn, row.key.clone(), place, reserve, this.clone()),
                                 None => drawn,
@@ -291,8 +289,6 @@ impl Render for TranscriptView {
                 let column = while_selecting(gpui::div().relative().flex_1().min_h_0(), move |cx| hold(cx)).children(port);
                 self.keep.around(column, &scroll_state_of_keep, at_message, told, body)
             })
-            .children(live_line)
-            .children(background)
             .children(tail)
             .child(measure)
     }

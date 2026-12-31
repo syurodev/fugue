@@ -200,7 +200,7 @@ pub fn reasoning(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
     }
     // The last row of the transcript carries the live thinking tokens while it is a thought and a turn runs.
     if ctx.ix + 1 == ctx.state.rows().len() {
-        q.tokens = ctx.model.live_placement().on_last_row;
+        q.tokens = ctx.model.thinking_tokens();
     }
     // A redacted thought has no body and no chevron; the text of one that opens is drawn under the line while open.
     if let Some(r) = thought.filter(|r| r.opens && !r.redacted) {
@@ -283,6 +283,7 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
             let mut q = Quiet::new(Lucide::Wrench, spec.label.clone());
             q.detail = spec.object.clone();
             q.running = spec.running;
+            q.sweep = ctx.shimmer.row(&row.key);
             q.chips = crate::trow_plan::chips(&spec.chips, &row.item_id, cx);
             if !spec.result.is_empty() {
                 q.trail(spec.result.clone(), if spec.result_danger { Tone::Danger } else { Tone::Quiet });

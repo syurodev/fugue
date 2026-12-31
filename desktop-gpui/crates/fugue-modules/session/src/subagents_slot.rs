@@ -35,7 +35,7 @@ mod light;
 pub struct SubagentsSlotView {
     store: Entity<SubagentsStore>,
     transcript: Entity<Transcript>,
-    /// A pending request of the session keeps a run's live line still (FUG-706).
+    /// A pending request of the session keeps what a run shimmers still (FUG-706).
     approvals: Entity<ApprovalsStore>,
     /// When the open run's shimmering place sweeps, and what of it sweeps in this frame.
     sweep: SweepClock<Shimmer>,

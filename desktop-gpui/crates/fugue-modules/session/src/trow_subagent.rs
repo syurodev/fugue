@@ -8,11 +8,10 @@ use gpui::{div, AnyElement, App, FontWeight, SharedString};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 
-use ui_kit::{
-    running_dot, working_text, EmptyState, Tokens, COLUMN, GAP_MESSAGE, GAP_QUIET, RADIUS_CARD, TEXT_BODY, TEXT_CAPTION, TEXT_SM,
-};
+use ui_kit::{EmptyState, Tokens, COLUMN, GAP_MESSAGE, GAP_QUIET, RADIUS_CARD, TEXT_BODY, TEXT_CAPTION, TEXT_SM};
 
 use crate::trow::{self, Ctx};
+use crate::trow_live;
 use ui_kit::px;
 
 fn column(body: AnyElement, top: f32) -> AnyElement {
@@ -76,27 +75,14 @@ pub fn render(row: &TranscriptRowRecord, wording: &SubagentWording, ctx: &Ctx, c
             }
             column(text_card(&wording.final_report_label, &row.text, false, cx), GAP_MESSAGE)
         }
-        // The host words it; it is the run's live line.
-        "live" => {
-            let label = if row.active && !wording.running_label.is_empty() { Some(wording.running_label.clone()) } else { None };
-            let line = h_flex()
-                .gap_2()
-                .items_center()
-                .text_size(px(TEXT_SM))
-                .text_color(t.fg_muted)
-                .child(running_dot(cx))
-                .when_some(label, |el, l| el.child(working_text("run-live-sweep", l, ctx.shimmer.live_line())));
-            column(line.into_any_element(), GAP_QUIET)
-        }
+        // The host's `live` row only says that the run goes on; its running rows and the dot beside them say it.
+        "live" => div().debug_selector(|| "run-live-row".into()).into_any_element(),
+        // A run with no step yet: the host's words stand where the first one will come.
+        "empty" if row.active => trow_live::words(&wording.empty_running_title, ctx.shimmer.words(), cx),
         "empty" => {
-            let (title, description) = if row.active {
-                (&wording.empty_running_title, &wording.empty_running_description)
-            } else {
-                (&wording.empty_idle_title, &wording.empty_idle_description)
-            };
-            let mut state = EmptyState::new(Lucide::Bot, title.clone());
-            if !description.is_empty() {
-                state = state.description(description.clone());
+            let mut state = EmptyState::new(Lucide::Bot, wording.empty_idle_title.clone());
+            if !wording.empty_idle_description.is_empty() {
+                state = state.description(wording.empty_idle_description.clone());
             }
             column(div().py_4().flex().justify_center().child(state).into_any_element(), GAP_MESSAGE)
         }

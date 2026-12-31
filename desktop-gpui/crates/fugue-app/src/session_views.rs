@@ -64,10 +64,7 @@ impl AppFrame {
                 TranscriptEvent::OpenFile(file) => this.open_file(&session, file, cx),
                 TranscriptEvent::OpenSubagents(run) => {
                     this.open_subagents(session.clone(), cx);
-                    subagents_store.update(cx, |store, cx| match run {
-                        Some(run) => store.open_run(run.clone(), cx),
-                        None => store.back_to_list(cx),
-                    });
+                    subagents_store.update(cx, |store, cx| store.open_run(run.clone(), cx));
                 }
             });
             let pane_id = pane.transcript.entity_id();

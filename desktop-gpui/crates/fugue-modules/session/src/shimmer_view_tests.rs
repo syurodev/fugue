@@ -94,10 +94,10 @@ fn a_running_work_header_sweeps(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_pending_request_keeps_a_runs_live_line_still(cx: &mut TestAppContext) {
+fn a_pending_request_keeps_a_runs_words_still(cx: &mut TestAppContext) {
     let (store, approvals, cx) = run_view(cx);
     approvals.update(cx, |approvals, cx| approvals.seed_pending(SESSION, cx));
-    show(&store, TranscriptRowRecord { active: true, ..row("live") }, Vec::new(), cx);
+    show(&store, TranscriptRowRecord { active: true, ..row("empty") }, Vec::new(), cx);
     frames(cx);
     assert_eq!(frames(cx), 0);
 }
@@ -115,8 +115,11 @@ fn a_pending_request_keeps_the_transcript_still(cx: &mut TestAppContext) {
     cx.simulate_resize(gpui::size(screen_px(900.0), screen_px(700.0)));
     let (transcript, approvals) = shown.unwrap();
     let turn = LiveTurn { label: "Requesting\u{2026}".into(), tokens: String::new() };
-    transcript.update(cx, |t, cx| t.set_live_turn(Some(turn), cx));
-    assert!(frames(cx) > 0, "the live line does not sweep");
+    transcript.update(cx, |t, cx| {
+        t.report_rows(SESSION, vec![row("user")], Vec::new(), cx);
+        t.set_live_turn(Some(turn), cx);
+    });
+    assert!(frames(cx) > 0, "the waiting words do not sweep");
     approvals.update(cx, |approvals, cx| approvals.seed_pending(SESSION, cx));
     // The request's card arrives with its own motion; past that and a whole cycle nothing is left to ask for a frame.
     frames(cx);

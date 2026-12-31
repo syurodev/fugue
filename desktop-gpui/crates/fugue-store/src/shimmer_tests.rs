@@ -1,4 +1,4 @@
-//! The one-shimmer choice (FUG-706): the live line, else the lowest running row, and none while "running" is idle or
+//! The one-shimmer choice (FUG-706): the words that wait for a first row, else the lowest running row, and none while "running" is idle or
 //! may be stale.
 
 use fugue_hostlink::pb::transcript::{TranscriptRowItem, TranscriptRowSpec, TranscriptWorkGroup};
@@ -46,12 +46,12 @@ fn at(key: &str) -> Shimmer {
 }
 
 #[test]
-fn the_live_line_wins_over_every_running_row() {
-    assert_eq!(pick(&running(), true, Hush::default()), Shimmer::LiveLine);
+fn the_waiting_words_win_over_every_running_row() {
+    assert_eq!(pick(&running(), true, Hush::default()), Shimmer::Words);
 }
 
 #[test]
-fn without_a_live_line_the_lowest_running_row_shimmers() {
+fn without_words_the_lowest_running_row_shimmers() {
     assert_eq!(pick(&running(), false, Hush::default()), at("c"));
     let older = state(vec![work("g", true), row("t", "reasoning")], vec![thought("t", true)]);
     assert_eq!(pick(&older, false, Hush::default()), at("t"));
@@ -71,6 +71,14 @@ fn finished_rows_tool_rows_and_hidden_rows_never_shimmer() {
 }
 
 #[test]
+fn a_running_line_of_its_own_shimmers() {
+    let rows = state(vec![row("o", "other")], vec![item("o", true, None)]);
+    assert_eq!(pick(&rows, false, Hush::default()), at("o"));
+    let done = state(vec![row("o", "other")], vec![item("o", false, None)]);
+    assert_eq!(pick(&done, false, Hush::default()), Shimmer::None);
+}
+
+#[test]
 fn waiting_offline_and_a_locked_vault_each_silence_the_shimmer() {
     let hushes = [
         Hush { awaiting_user: true, ..Hush::default() },
@@ -78,8 +86,8 @@ fn waiting_offline_and_a_locked_vault_each_silence_the_shimmer() {
         Hush { vault_locked: true, ..Hush::default() },
     ];
     for hush in hushes {
-        for live_line in [true, false] {
-            assert_eq!(pick(&running(), live_line, hush), Shimmer::None, "{hush:?} {live_line}");
+        for words in [true, false] {
+            assert_eq!(pick(&running(), words, hush), Shimmer::None, "{hush:?} {words}");
         }
     }
 }
@@ -95,11 +103,12 @@ fn rows_the_host_holds_back_for_a_locked_vault_do_not_shimmer() {
 fn the_transcript_hushes_for_a_pending_request_a_lost_host_and_a_locked_vault(cx: &mut gpui::TestAppContext) {
     use gpui::AppContext as _;
 
-    let transcript = cx.new(|cx| crate::Transcript::demo_host_rows("s", cx));
+    let transcript = cx.new(|cx| crate::Transcript::demo_host_rows("another", cx));
     transcript.update(cx, |t, cx| {
-        let turn = crate::LiveTurn { label: "Requesting\u{2026}".into(), tokens: String::new() };
-        t.set_live_turn(Some(turn), cx);
-        assert_eq!(t.shimmer(false), Shimmer::LiveLine);
+        let group = TranscriptWorkGroup { running: true, header: "Reading".into(), ..Default::default() };
+        let working = TranscriptRowRecord { group: Some(group), ..row("g", "work") };
+        t.report_rows("s", vec![working], Vec::new(), cx);
+        assert_eq!(t.shimmer(false), at("g"));
         assert_eq!(t.shimmer(true), Shimmer::None);
         t.set_offline(true, cx);
         assert_eq!(t.shimmer(false), Shimmer::None);
@@ -113,16 +122,17 @@ fn the_transcript_hushes_for_a_pending_request_a_lost_host_and_a_locked_vault(cx
 }
 
 #[gpui::test]
-fn a_runs_live_row_shimmers_and_without_one_its_lowest_running_row(cx: &mut gpui::TestAppContext) {
+fn a_run_with_no_step_shimmers_its_words_and_else_its_lowest_running_row(cx: &mut gpui::TestAppContext) {
     use gpui::AppContext as _;
 
     let transcript = cx.new(|cx| crate::Transcript::demo_host_rows("s", cx));
-    let live = TranscriptRowRecord { active: true, ..row("live", "live") };
-    let with_live = state(vec![row("t", "reasoning"), live], vec![thought("t", true)]);
-    let without = state(vec![row("t", "reasoning")], vec![thought("t", true)]);
+    let empty = state(vec![TranscriptRowRecord { active: true, ..row("e", "empty") }], Vec::new());
+    let ended = state(vec![row("e", "empty")], Vec::new());
+    let working = state(vec![row("t", "reasoning"), row("live", "live")], vec![thought("t", true)]);
     transcript.read_with(cx, |t, _| {
-        assert_eq!(t.run_shimmer(&with_live, false), Shimmer::LiveLine);
-        assert_eq!(t.run_shimmer(&without, false), at("t"));
-        assert_eq!(t.run_shimmer(&with_live, true), Shimmer::None);
+        assert_eq!(t.run_shimmer(&empty, false), Shimmer::Words);
+        assert_eq!(t.run_shimmer(&empty, true), Shimmer::None);
+        assert_eq!(t.run_shimmer(&ended, false), Shimmer::None);
+        assert_eq!(t.run_shimmer(&working, false), at("t"));
     });
 }
