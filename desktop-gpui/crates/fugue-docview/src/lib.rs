@@ -15,6 +15,7 @@ mod diagram_size;
 mod diagram_view;
 mod diagram_viewer;
 mod fences;
+mod file_menu;
 mod file_refs;
 #[cfg(test)]
 mod gate_draw_tests;
@@ -33,7 +34,8 @@ mod pieces;
 pub use anchors::fragment;
 pub use answer::{answer, Answer, Answered};
 pub use code_copy::{CodeCopy, HoldFn};
-pub use file_refs::{named_by, FileTarget, OpenFile};
+pub use file_menu::{file_tip, menu_on_key, menu_on_press};
+pub use file_refs::{named_by, FileTarget, MenuAsk, OpenFile};
 pub use images::ImageContext;
 pub use linking::{forget_linked, linked_locks};
 pub use links::{is_public_https, open_public, open_web, Follow};

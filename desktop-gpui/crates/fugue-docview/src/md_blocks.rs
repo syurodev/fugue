@@ -33,6 +33,7 @@ use ui_kit::px;
 /// Gap between a block and the prose next to it, the same as between paragraphs.
 const PART_GAP: f32 = 12.0;
 
+use crate::file_menu;
 use crate::file_refs::OpenFile;
 use crate::linking::Linked;
 
@@ -78,6 +79,11 @@ fn text_view(id: ElementId, part: usize, source: SharedString, window: &mut Wind
     TextView::new(&state)
 }
 
+/// A text view drawn as it is, in a box that says a file's name may hold the keyboard there.
+fn prose(view: TextView) -> AnyElement {
+    file_menu::may_name(div().w_full().min_w_0()).child(view).into_any_element()
+}
+
 #[derive(IntoElement)]
 pub struct MdBlocks {
     id: ElementId,
@@ -117,7 +123,18 @@ impl MdBlocks {
 }
 
 impl RenderOnce for MdBlocks {
-    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let asked = self.spec.clone().zip(self.doors.files.clone());
+        let drawn = self.blocks(window, cx);
+        match asked {
+            Some((spec, open)) => file_menu::area(div().w_full().min_w_0(), spec, open).child(drawn).into_any_element(),
+            None => drawn,
+        }
+    }
+}
+
+impl MdBlocks {
+    fn blocks(mut self, window: &mut Window, cx: &mut App) -> AnyElement {
         if let (Some(spec), Some(img_ctx)) = (self.spec.as_deref(), self.images.as_ref()) {
             let paths = images::idle_local_paths(spec, &img_ctx.local);
             if !paths.is_empty() {
@@ -146,7 +163,7 @@ impl RenderOnce for MdBlocks {
             }
         };
         let Some(parts) = parts else {
-            return links::markdown(text_view(self.id, 0, source, window, cx), self.spec, self.copy, 0, self.doors).into_any_element();
+            return prose(links::markdown(text_view(self.id, 0, source, window, cx), self.spec, self.copy, 0, self.doors));
         };
         let views = parts.into_iter().enumerate().map(|(ix, part)| {
             let id = self.id.clone();
@@ -164,7 +181,8 @@ impl RenderOnce for MdBlocks {
                     )
                     .style(code_copy::headed_block_style())
                     .code_block_actions(|_, _, _| div());
-                    let shown = h_scroll(id.clone(), div().w_full().whitespace_nowrap().child(shown)).into_any_element();
+                    let inner = file_menu::may_name(div().w_full().whitespace_nowrap()).child(shown);
+                    let shown = h_scroll(id.clone(), inner).into_any_element();
                     let block = SharedString::from(format!("diagram:{}:{ix}", self.copy.owner));
                     diagram_view::block(block, code, header, shown, self.copy.hold.clone(), window, cx)
                 }
@@ -180,21 +198,29 @@ impl RenderOnce for MdBlocks {
                     )
                     .style(code_copy::bare_block_style())
                     .code_block_actions(|_, _, _| div());
-                    let scroll = h_scroll(id, div().w_full().whitespace_nowrap().child(view));
+                    let scroll = h_scroll(id, file_menu::may_name(div().w_full().whitespace_nowrap()).child(view));
                     code_copy::card(cx)
                         .child(scroll)
                         // Held by both sides of the card, so the header is never wider than it.
                         .child(div().absolute().top_2().left_2().right_2().flex().justify_end().child(header))
                         .into_any_element()
                 }
-                View::Prose(text) => {
-                    links::markdown(text_view(id, ix, text, window, cx), self.spec.clone(), self.copy.clone(), ix, self.doors.clone())
-                        .into_any_element()
-                }
+                View::Prose(text) => prose(links::markdown(
+                    text_view(id, ix, text, window, cx),
+                    self.spec.clone(),
+                    self.copy.clone(),
+                    ix,
+                    self.doors.clone(),
+                )),
                 View::Alert { kind, title, body } => {
                     let body = (!body.trim().is_empty()).then(|| {
-                        links::markdown(text_view(id, ix, body, window, cx), self.spec.clone(), self.copy.clone(), ix, self.doors.clone())
-                            .into_any_element()
+                        prose(links::markdown(
+                            text_view(id, ix, body, window, cx),
+                            self.spec.clone(),
+                            self.copy.clone(),
+                            ix,
+                            self.doors.clone(),
+                        ))
                     });
                     md_alert::callout(kind, title, body, cx)
                 }

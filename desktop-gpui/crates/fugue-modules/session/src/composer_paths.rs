@@ -19,6 +19,11 @@ impl Composer {
         self.add_to(key, picked, window, cx);
     }
 
+    /// The file `path` of a transcript's menu (FUG-715) goes to this draft as a chip.
+    pub fn add_path(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.add_files(vec![Picked::Path(path.into())], window, cx);
+    }
+
     /// The "+" menu's file dialog. The choice goes to the draft it was opened for.
     pub(crate) fn pick_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let store = self.store.clone();

@@ -18,11 +18,26 @@ pub fn hidden(c: char) -> bool {
                 | '\u{1D173}'..='\u{1D17A}' | '\u{E0000}'..='\u{E0FFF}'))
 }
 
+/// Whether a character can change what a paste does or the order a line is read in: the narrow rule, for a file's
+/// name, where emoji joiners and the odd kinds of space are ordinary (a macOS screenshot has one).
+pub fn reorders(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
 /// `name` as it is shown and as it has to be typed.
-pub(crate) fn shown_name(name: &str) -> String {
+pub fn shown_name(name: &str) -> String {
+    write_out(name, hidden)
+}
+
+/// A file's name as it is shown: only what `reorders` is written out.
+pub fn shown_file_name(name: &str) -> String {
+    write_out(name, reorders)
+}
+
+fn write_out(name: &str, out_of_sight: fn(char) -> bool) -> String {
     let mut out = String::with_capacity(name.len());
     for c in name.chars() {
-        if hidden(c) {
+        if out_of_sight(c) {
             out.extend(c.escape_unicode());
         } else {
             out.push(c);

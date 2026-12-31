@@ -2,6 +2,7 @@
 //! button copies the code alone, shows a check and "Copied" for two seconds, and is dimmed at rest like the copy
 //! button of a message. The frame of a block that scrolls sideways is here too (`card`).
 
+use crate::file_menu::not_a_name;
 use gpui::prelude::*;
 use std::sync::Arc;
 
@@ -116,7 +117,8 @@ pub fn header(copy: &CodeCopy, place: String, language: Option<SharedString>, co
     .opacity(if copied { 1.0 } else { ACTION_REST_OPACITY })
     .group_hover(copy.group.clone(), |s| s.opacity(1.0))
     .focus_visible(|s| s.opacity(1.0));
-    h_flex().min_w_0().max_w_full().gap_1().items_center().children(caption).children(confirmation).child(button).into_any_element()
+    let header = h_flex().min_w_0().max_w_full().gap_1().items_center().children(caption).children(confirmation).child(button);
+    not_a_name(header).into_any_element()
 }
 
 #[cfg(test)]

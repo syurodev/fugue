@@ -4,6 +4,7 @@ use fugue_module_session::FileTarget;
 use fugue_store::{CodeTab, SlotId, SlotKind};
 use gpui::Context;
 
+use crate::file_menu::FileDo;
 use crate::frame::AppFrame;
 
 const NO_ROOM: &str = "No slot is free to show the file: close one first";
@@ -16,10 +17,13 @@ impl AppFrame {
             return;
         }
         // Any later press takes the place of a search that still looks.
-        self.finder.waiting = None;
+        (self.finder.waiting, self.finder.pressed) = (None, None);
+        if let Some(ask) = file.menu.clone() {
+            return self.file_menu(session, file, ask, cx);
+        }
         let relative = !file.path.starts_with(['/', '~']);
         match file.item.as_deref().filter(|_| relative) {
-            Some(item) if self.find_file(session, item, file, cx) => {}
+            Some(item) if self.find_file(session, item, file, FileDo::Open, cx) => {}
             _ => self.show_file(session, file, None, cx),
         }
     }

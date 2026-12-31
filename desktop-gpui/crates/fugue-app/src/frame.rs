@@ -203,6 +203,7 @@ impl AppFrame {
         let theme_subscriptions = crate::theme::follow(&preferences, window, cx);
         let mut frame = Self {
             filter,
+            finder: crate::file_find::Finder::new(&store, window, cx),
             store,
             window_state,
             starter,
@@ -223,7 +224,6 @@ impl AppFrame {
             vault_slot,
             inbox,
             code,
-            finder: crate::file_find::Finder::new(window, cx),
             pending_seen: 0,
             draft_slot: None,
             shown_pushed: Vec::new(),

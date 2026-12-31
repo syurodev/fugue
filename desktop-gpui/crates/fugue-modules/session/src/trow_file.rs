@@ -1,10 +1,9 @@
 //! The file a Read, Edit or Write row names, as a link in its line (FUG-496). The path is the host's, from the call.
 
-use fugue_docview::{FileTarget, OpenFile};
+use fugue_docview::{file_tip, menu_on_key, FileTarget, OpenFile};
 use fugue_store::TranscriptRowSpec;
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, ElementId, Role, SharedString};
-use gpui_component::tooltip::Tooltip;
 use ui_kit::pressable;
 
 /// The file of a row that reads or writes one that is still there.
@@ -27,6 +26,7 @@ pub(crate) fn link(item_id: &str, words: SharedString, target: FileTarget, open:
     let id = ElementId::from(SharedString::from(format!("file:{item_id}")));
     let tip = SharedString::from(target.label());
     let label = SharedString::from(format!("Open {}", target.path));
+    let (asked, menu) = (target.clone(), open.clone());
     let press = move |cx: &mut App| {
         cx.stop_propagation();
         open(target.clone(), cx);
@@ -38,8 +38,8 @@ pub(crate) fn link(item_id: &str, words: SharedString, target: FileTarget, open:
         Some(cut().flex_shrink_0().max_w_full().child(SharedString::from(name.to_owned()))),
     ];
     let link = div().id(id).debug_selector(|| "file-link".into()).role(Role::Button).aria_label(label).max_w_full().min_w_0().flex().px_1();
-    pressable(link, press, cx)
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+    menu_on_key(pressable(link, press, cx), asked, false, menu)
+        .tooltip(move |window, cx| file_tip(tip.clone(), window, cx))
         .children(shown.into_iter().flatten())
         .into_any_element()
 }

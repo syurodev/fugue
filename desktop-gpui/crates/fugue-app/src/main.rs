@@ -15,6 +15,7 @@ mod composer_storage;
 mod demo_turn_tests;
 mod diagram_draw;
 mod file_find;
+mod file_menu;
 mod frame;
 mod frame_gate;
 mod grid_drag;

@@ -97,7 +97,7 @@ pub use controls::{
     switch, text_input, textarea, ButtonKind, ControlSize, CONTROL_H, CONTROL_H_COMPACT,
 };
 pub use dialog::{open_dialog, DialogSpec};
-pub use dialog_rules::hidden as is_hidden_char;
+pub use dialog_rules::{hidden as is_hidden_char, reorders as reorders_text, shown_file_name};
 pub use dialogs::{pick_new_path, pick_paths, Dialog, PickKind, PickOptions};
 pub use fonts::{load_fonts, FONT_FILES};
 pub use glide::{glide, Glide};
@@ -131,7 +131,7 @@ pub use scroll::{centered_scroll, scroll_y, scrollbar_for};
 pub use section::{EmptyState, SectionCard, SettingRow};
 pub use state_change::{chevron_slot, presence, state_dot, unfold, Chevron, Press};
 pub use step_slider::{step_slider, Steps, STEP_SLIDER_H};
-pub use system_open::{open_approved, reveal, HostApproval, LocalPath};
+pub use system_open::{open_approved, reveal, HostApproval, LocalPath, COPY_PATH, OPEN_WITH_DEFAULT, SHOW_IN_FILES};
 pub use tab_bar::MenuBuilder;
 pub use tab_model::{ClosableTab, TabHistory};
 pub use tabs::{SegmentedTabs, TabItem, ToolbarTabs, TOOLBAR_TAB_MIN_H};

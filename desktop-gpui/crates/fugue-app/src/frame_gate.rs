@@ -27,6 +27,7 @@ impl AppFrame {
         // Nor is a file found or asked for before it offered or opened after it.
         self.finder.kept = None;
         self.finder.waiting = None;
+        (self.finder.pressed, self.finder.looked) = (None, None);
         self.slot_motion = None;
         self.switches.clear();
         self.reveal.cover();
