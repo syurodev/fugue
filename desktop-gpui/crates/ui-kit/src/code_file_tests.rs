@@ -245,6 +245,11 @@ fn a_line_of_a_long_font_is_coloured_by_one_set_of_decorations(cx: &mut TestAppC
     editing.frame();
     assert_eq!(editing.decorated(), first);
 
+    // The same text set again: the Kit stretches the decorations of the replaced buffer over all of it.
+    editing.put(&font);
+    assert_eq!(editing.decorated(), first);
+    assert!(held::take().is_empty());
+
     // Another text has none of them at once, before it is read.
     editing.put("b { margin: 0 }\n");
     assert!(editing.decorated().is_empty());

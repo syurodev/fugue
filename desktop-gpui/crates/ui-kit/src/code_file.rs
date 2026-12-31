@@ -189,14 +189,15 @@ impl InputHighlighter for FileColours {
     fn update(&mut self, _: Option<InputEdit>, text: &Rope, _: bool, window: &mut Window, cx: &mut Context<EditorState>) {
         let text: Arc<str> = text.to_string().into();
         let mut held = self.colours.held.borrow_mut();
+        // The editor is being updated here: what it draws of long lines is set after it. For the same text too: the Kit
+        // stretches the decorations of the buffer it replaced over all of the new one.
+        let weak = Rc::downgrade(&self.colours);
+        cx.defer(move |cx| redraw(&weak, cx));
         if held.grammar == self.grammar && held.text == text {
             return;
         }
         held.same = if held.grammar == self.grammar { held.same.min(alike(&held.text, &text)) } else { 0 };
         (held.grammar, held.text, held.waiting) = (self.grammar.clone(), text.clone(), None);
-        // The editor is being updated here: what it draws of the old text's long lines is changed after it.
-        let weak = Rc::downgrade(&self.colours);
-        cx.defer(move |cx| redraw(&weak, cx));
         let weak = Rc::downgrade(&self.colours);
         self.colours.themed.borrow_mut().get_or_insert_with(|| {
             cx.observe_global::<Theme>(move |_, cx| {
