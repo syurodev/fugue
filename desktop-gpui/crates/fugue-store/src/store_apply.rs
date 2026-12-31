@@ -150,7 +150,8 @@ impl SessionStore {
             }
             Update::Tree(update) => {
                 if let TreeUpdate::Tree { workspace_id, result: Ok(tree), .. } = &update {
-                    if self.tree.turns.answered(workspace_id, tree) {
+                    let filtered = !self.tree.query().is_empty();
+                    if self.tree.turns.answered(workspace_id, tree, filtered) {
                         cx.emit(crate::turn_watch::TurnsEnded { workspace_id: workspace_id.clone() });
                     }
                 }

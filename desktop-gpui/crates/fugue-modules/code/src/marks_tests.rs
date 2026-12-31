@@ -221,7 +221,7 @@ fn a_change_of_marks_alone_keeps_the_selection(cx: &mut TestAppContext) {
     });
     frames(open.cx);
     open.added("s2", "end", &[11]);
-    open.cx.simulate_keystrokes("ctrl-c");
+    open.cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-c" } else { "ctrl-c" });
     let copied = open.cx.update(|_, cx| ui_kit::clipboard_text(cx)).unwrap_or_default();
     assert!(copied.starts_with("line 1\n") && copied.ends_with("end\n"), "{}", copied.len());
 }
@@ -237,7 +237,7 @@ fn nothing_is_drawn_over_the_find_bar(cx: &mut TestAppContext) {
     });
     let top = |cx: &mut VisualTestContext| cx.debug_bounds("deleted-line").map(|line| line.top());
     let before = top(open.cx);
-    open.cx.simulate_keystrokes("ctrl-f");
+    open.cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-f" } else { "ctrl-f" });
     frames(open.cx);
     assert!(top(open.cx) > before && before.is_some(), "the bar stands above the text: {before:?} {:?}", top(open.cx));
     // The line it stands above has just left the text area, under the bar.
@@ -299,3 +299,9 @@ fn every_press_goes_one_change_on_with_and_without_motion(cx: &mut TestAppContex
 
 #[path = "marks_move_tests.rs"]
 mod moves;
+
+#[path = "marks_press_tests.rs"]
+mod presses;
+
+#[path = "marks_read_tests.rs"]
+mod reads;

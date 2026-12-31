@@ -37,6 +37,11 @@ fn old_lines(change: &LineChange) -> impl Iterator<Item = &str> {
 }
 
 impl ChangedLines {
+    /// The turn the marks are counted from the start of.
+    pub fn turn_id(&self) -> &str {
+        &self.turn_id
+    }
+
     pub fn changes(&self) -> &[LineChange] {
         &self.changes
     }

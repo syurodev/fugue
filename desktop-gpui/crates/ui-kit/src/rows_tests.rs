@@ -17,7 +17,10 @@ impl Render for Host {
         let (pressed, heard) = (self.pressed.clone(), self.heard.clone());
         let press = move || pressed.set(pressed.get() + 1);
         let held = match self.line {
-            true => crate::deleted_line("line", "Show", 40.0, 3.0, move |_, _| press(), cx),
+            true => {
+                let area = crate::MarkArea { width: 40.0, height: 12.0, line_left: 0.0, line_top: 3.0, line_width: 40.0 };
+                crate::deleted_line("line", "Show", area, move |_, _| press(), cx)
+            }
             false => pressable(div().id("row").w_full().h_8(), move |_| press(), cx),
         };
         div().on_key_down(move |_, _, _| heard.set(heard.get() + 1)).child(held)

@@ -31,13 +31,25 @@ fn tree(lead: RowState, member: RowState) -> SessionTree {
 fn a_turn_has_ended_when_a_session_is_no_longer_at_work() {
     use RowState::{NeedsApproval, Ready, Running};
     let mut watch = TurnWatch::default();
-    assert!(!watch.answered("w", &tree(Ready, Ready)));
-    assert!(!watch.answered("w", &tree(Ready, Running)));
+    assert!(!watch.answered("w", &tree(Ready, Ready), false));
+    assert!(!watch.answered("w", &tree(Ready, Running), false));
     // Asking for approval is the same turn.
-    assert!(!watch.answered("w", &tree(Ready, NeedsApproval)));
+    assert!(!watch.answered("w", &tree(Ready, NeedsApproval), false));
     // Another workspace has its own sessions.
-    assert!(!watch.answered("other", &tree(Ready, Ready)));
-    assert!(watch.answered("w", &tree(Running, Ready)));
-    assert!(watch.answered("w", &SessionTree::default()));
-    assert!(!watch.answered("w", &SessionTree::default()));
+    assert!(!watch.answered("other", &tree(Ready, Ready), false));
+    assert!(watch.answered("w", &tree(Running, Ready), false));
+    assert!(watch.answered("w", &SessionTree::default(), false));
+    assert!(!watch.answered("w", &SessionTree::default(), false));
+}
+
+#[test]
+fn a_filtered_list_counts_every_answer_and_keeps_what_was_known() {
+    use RowState::{Ready, Running};
+    let mut watch = TurnWatch::default();
+    assert!(!watch.answered("w", &tree(Ready, Running), false));
+    // The filter leaves out the session at work: its end could not be told from the list.
+    assert!(watch.answered("w", &SessionTree::default(), true));
+    assert!(watch.answered("w", &SessionTree::default(), true));
+    // With the filter gone, a turn that ended under it is still seen.
+    assert!(watch.answered("w", &tree(Ready, Ready), false));
 }

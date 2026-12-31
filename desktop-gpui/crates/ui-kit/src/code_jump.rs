@@ -50,6 +50,8 @@ pub(crate) enum Rest {
 pub(crate) struct Jump {
     pub newest: Rc<Cell<u64>>,
     pub number: u64,
+    /// How far the view has been moved to keep what is looked at, in all (`code_layer`).
+    pub shifted: Rc<Cell<f32>>,
     pub rest: Rc<Cell<Rest>>,
 }
 
@@ -78,6 +80,11 @@ pub(crate) struct Glide {
     /// layout, so it may be at either; anywhere else means the person has scrolled, and the move ends there.
     put: Option<(Pixels, Pixels)>,
     held: bool,
+    shifted: Rc<Cell<f32>>,
+    /// What of it this move has taken in.
+    taken: f32,
+    /// What the line it goes to has moved by.
+    moved: f32,
     rest: Rc<Cell<Rest>>,
 }
 
@@ -91,12 +98,26 @@ impl Glide {
         jump: Jump,
     ) -> Self {
         let (from, started, put, held) = (gpui::px(0.0), Instant::now(), None, false);
-        let Jump { newest, number, rest } = jump;
-        Self { state, row, line, from, started, band, strength, newest, number, put, held, rest }
+        let Jump { newest, number, shifted, rest } = jump;
+        let taken = shifted.get();
+        Self { state, row, line, from, started, band, strength, newest, number, put, held, shifted, taken, moved: 0.0, rest }
     }
 
     fn end(&self) -> Pixels {
-        -(self.row * self.line as f32)
+        -(self.row * self.line as f32) + gpui::px(self.moved)
+    }
+
+    /// Takes in what the view was moved by since the last step, for a block above it that grew or shrank: where it
+    /// was, where it is from and where it goes move with it, and it is no scroll by the person.
+    fn follow(&mut self) {
+        let by = self.shifted.get() - self.taken;
+        if by != 0.0 {
+            self.taken += by;
+            self.moved += by;
+            let by = gpui::px(by);
+            self.from += by;
+            self.put = self.put.map(|(asked, read)| (asked + by, read + by));
+        }
     }
 
     pub(crate) fn start(mut self, window: &mut Window, cx: &mut App) {
@@ -126,6 +147,7 @@ impl Glide {
         let at = cx.background_executor().now().saturating_duration_since(self.started);
         let share = (at.as_secs_f32() / Follow::RESIZE.length.as_secs_f32()).min(1.0);
         self.strength.set(share);
+        self.follow();
         let now = state.read(cx).scroll_offset().y;
         let off = |at: Pixels| (now - at).abs() > gpui::px(1.0);
         // Short of the line at the end of the file is where the view holds what was asked, so any other place is

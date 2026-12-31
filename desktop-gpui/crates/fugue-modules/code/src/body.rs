@@ -321,7 +321,9 @@ impl Render for CodeSlot {
             .zip(self.code.active())
             .map(|(key, (_, tab))| format!("code-view:{}:{}:{}:{}", key.0, key.1, key.2, tab.source));
         // The room round the file keeps the editor's own square marks out of the slot's round corners.
-        let room = div().size_full().px(px(4.0)).pb(px(4.0)).child(file);
+        // A document keeps the left one inside its pieces (`reading`).
+        let left = if self.reading() { 0.0 } else { 4.0 };
+        let room = div().size_full().pl(px(left)).pr(px(4.0)).pb(px(4.0)).child(file);
         let file = fade_in(room, SharedString::from(which.unwrap_or_default()), fade_time(cx), |t| t);
         let page = root.child(keep_width(cx.entity())).child(line).children(notice);
         page.child(div().flex_1().min_h_0().child(file)).into_any_element()

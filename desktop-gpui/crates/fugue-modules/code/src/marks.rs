@@ -109,7 +109,12 @@ impl CodeSlot {
         };
         if !same {
             let other_file = self.marks.of.as_ref().map(|of| &of.0) != now.as_ref().map(|now| &now.0);
-            if other_file {
+            // Another turn has another baseline: a block on its way shut holds text that is not of it.
+            let other_turn = matches!(
+                (&self.marks.of, &now),
+                (Some((_, FileMarks::Ready(was))), Some((_, FileMarks::Ready(is)))) if was.turn_id() != is.turn_id()
+            );
+            if other_file || other_turn {
                 self.marks.unfolding.clear();
                 self.marks.stepped = None;
             }

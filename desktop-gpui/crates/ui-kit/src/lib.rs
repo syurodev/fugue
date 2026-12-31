@@ -72,7 +72,7 @@ pub use banner::{Banner, BannerTone};
 pub use brand::brand_mark;
 pub use clipboard::{clipboard_text, copy_text};
 pub use closable_tabs::{closable_tabs, ClosableTabs, TabEvent};
-pub use code_bars::{deleted_line, BarTone, CodeBar};
+pub use code_bars::{deleted_line, BarTone, CodeBar, MarkArea};
 pub use code_bounds::parsable;
 pub use code_layer::{BlockAt, MarkHandlers};
 pub use code_rows::Place;

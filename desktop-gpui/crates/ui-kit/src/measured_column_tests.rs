@@ -18,6 +18,7 @@ struct Host {
     own: Rc<Cell<(usize, f32)>>,
     /// The piece that says it is not read.
     unread: Rc<Cell<Option<usize>>>,
+    height: f32,
 }
 
 impl Render for Host {
@@ -32,7 +33,7 @@ impl Render for Host {
             div().w_full().h(crate::screen_px(if at == other { tall } else { 100.0 })).into_any_element()
         });
         let column = measured_column(self.state.clone(), draw, Rc::new(|_: &mut gpui::App| {}));
-        div().w(crate::screen_px(self.width)).h(crate::screen_px(300.0)).child(column)
+        div().w(crate::screen_px(self.width)).h(crate::screen_px(self.height)).child(column)
     }
 }
 
@@ -46,6 +47,7 @@ fn open(cx: &mut TestAppContext) -> (gpui::Entity<Host>, ColumnState, &mut Visua
         frames: 0,
         own: Rc::new(Cell::new((0, 100.0))),
         unread: Rc::default(),
+        height: 300.0,
     });
     (host, state, cx)
 }
@@ -228,4 +230,56 @@ fn a_column_taken_elsewhere_has_not_stayed_where_it_went(cx: &mut TestAppContext
     host.update(cx, |_, cx| cx.notify());
     cx.run_until_parked();
     assert!(!state.stayed(jump));
+}
+
+#[gpui::test]
+fn a_jump_to_the_end_still_stands_after_the_view_grows(cx: &mut TestAppContext) {
+    let (host, state, cx) = open(cx);
+    state.go_to(PIECES - 1, 0.0);
+    settle(cx, &state);
+    frame(cx);
+    let jump = state.jumps();
+    assert!(state.stayed(jump));
+    let before = state.top();
+    host.update(cx, |host, cx| {
+        host.height = 550.0;
+        cx.notify();
+    });
+    frame(cx);
+    frame(cx);
+    assert_ne!(state.top(), before, "the foot of the view was filled");
+    assert!(state.stayed(jump));
+}
+
+/// The piece a jump goes to, and a move that leaves the view where the jump put it.
+type Kept = (usize, fn(&ColumnState));
+
+#[gpui::test]
+fn a_move_by_key_or_bar_forgets_where_a_jump_stood_even_to_the_same_place(cx: &mut TestAppContext) {
+    let (host, state, cx) = open(cx);
+    let moves: [Kept; 3] =
+        [(0, |state| state.to_start()), (PIECES - 1, |state| state.to_end()), (PIECES - 1, |state| state.set_offset(state.offset()))];
+    for (piece, by) in moves {
+        state.go_to(piece, 0.0);
+        host.update(cx, |_, cx| cx.notify());
+        settle(cx, &state);
+        frame(cx);
+        assert!(state.stayed(state.jumps()), "{piece}");
+        let stood = state.top();
+        by(&state);
+        frame(cx);
+        frame(cx);
+        assert_eq!(state.top(), stood, "{piece}: in the same place");
+        assert!(!state.stayed(state.jumps()), "{piece}");
+    }
+}
+
+#[gpui::test]
+fn a_part_that_is_no_number_is_the_start_of_the_piece(cx: &mut TestAppContext) {
+    let (host, state, cx) = open(cx);
+    state.go_to(3, f32::NAN);
+    host.update(cx, |_, cx| cx.notify());
+    settle(cx, &state);
+    frame(cx);
+    assert_eq!(state.top(), (3, Pixels::ZERO));
 }

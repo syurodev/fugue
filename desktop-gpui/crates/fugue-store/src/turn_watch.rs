@@ -36,7 +36,13 @@ fn collect(nodes: &[TreeNode], into: &mut HashSet<String>) {
 impl TurnWatch {
     /// Takes in a tree the host answered. True when a session that was at work no longer is. One the
     /// list no longer holds counts too: the cost is one read of a file.
-    pub(crate) fn answered(&mut self, workspace_id: &str, tree: &SessionTree) -> bool {
+    ///
+    /// A `filtered` list leaves out sessions at work, so nothing is told from it and every answer counts: the
+    /// host answers again when a turn ends. What was last known is kept for when the filter is gone.
+    pub(crate) fn answered(&mut self, workspace_id: &str, tree: &SessionTree, filtered: bool) -> bool {
+        if filtered {
+            return true;
+        }
         let mut now = HashSet::new();
         collect(&tree.open, &mut now);
         let ended = self.at_work.get(workspace_id).is_some_and(|before| !before.is_subset(&now));

@@ -109,13 +109,24 @@ impl CodeReads {
     #[cfg(any(test, feature = "test-support"))]
     pub fn answer(&self, result: Result<FileRead, RpcFailure>) -> Option<CodeUpdate> {
         let at = self.want.clone()?;
-        Some(CodeUpdate::Read { owner: self.owner, seq: self.seq + 1, at, result: result.map(Box::new), marks: None })
+        let session = self.ask.session_id.clone();
+        Some(CodeUpdate::Read { owner: self.owner, seq: self.seq + 1, at, session, result: result.map(Box::new), marks: None })
     }
 
     /// The same, with marks that hold one removed line.
     #[cfg(any(test, feature = "test-support"))]
     pub fn answer_marked(&self, read: FileRead) -> Option<CodeUpdate> {
         self.answer_changed(read, &[(1, "removed", false)], &[])
+    }
+
+    /// The same as `answer_changed`, counted from the start of turn `turn`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn answer_of_turn(&self, read: FileRead, turn: &str, gone: &[(u32, &str, bool)]) -> Option<CodeUpdate> {
+        let mut update = self.answer_changed(read, gone, &[])?;
+        if let CodeUpdate::Read { marks: Some(fugue_hostlink::LineMarks::Ready { turn_id, .. }), .. } = &mut update {
+            *turn_id = turn.into();
+        }
+        Some(update)
     }
 
     /// The same, with removed lines `gone`, each as the line it stood above, its old text and whether
@@ -247,9 +258,11 @@ impl CodeReads {
 
     pub fn apply(&mut self, update: &CodeUpdate) -> Vec<CodeCommand> {
         match update {
-            CodeUpdate::Read { owner, seq, at, result, marks } => {
-                // An answer of another window, for a tab no longer in view, or older than one taken, says nothing.
-                if *owner != self.owner || self.want.as_ref() != Some(at) || *seq < self.seq {
+            CodeUpdate::Read { owner, seq, at, session, result, marks } => {
+                // An answer of another window, for a tab no longer in view, older than one taken, or with the marks of
+                // a session the tab is no longer opened from, says nothing.
+                let other = *owner != self.owner || *session != self.ask.session_id;
+                if other || self.want.as_ref() != Some(at) || *seq < self.seq {
                     return Vec::new();
                 }
                 self.seq = *seq;

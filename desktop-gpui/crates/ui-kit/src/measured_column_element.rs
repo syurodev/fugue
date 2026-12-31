@@ -131,6 +131,8 @@ impl Element for MeasuredColumn {
             }
         }
         inner.top = inner.top.min(count - 1);
+        // Still where a jump left it: what layout moves it by from here is not a scroll by the person.
+        let stood = inner.landed == Some((inner.top, inner.within));
         laid.lay(inner, inner.top, window, cx);
         while inner.within < Pixels::ZERO && inner.top > 0 {
             inner.top -= 1;
@@ -174,6 +176,8 @@ impl Element for MeasuredColumn {
 
         if inner.landing && inner.aim.is_none() {
             (inner.landing, inner.landed) = (false, Some((inner.top, inner.within)));
+        } else if stood {
+            inner.landed = Some((inner.top, inner.within));
         }
 
         // In document order: it is the order a selection over them is copied in.

@@ -94,7 +94,7 @@ impl Inner {
             rest -= self.height(at);
             at += 1;
         }
-        (self.top, self.within, self.aim, self.landing) = (at, rest, None, false);
+        (self.top, self.within, self.aim, self.landing, self.landed) = (at, rest, None, false, None);
     }
 
     fn pending(&self) -> usize {
@@ -166,7 +166,9 @@ impl ColumnState {
     /// Goes to piece `at`, `part` of its height in.
     pub fn go_to(&self, at: usize, part: f32) {
         let mut inner = self.write();
-        (inner.aim, inner.landing, inner.landed) = (Some((at, part.clamp(0.0, 1.0))), true, None);
+        // The part of a piece of no lines is no number: on arm64 it would stay one in the offset.
+        let part = if part.is_nan() { 0.0 } else { part.clamp(0.0, 1.0) };
+        (inner.aim, inner.landing, inner.landed) = (Some((at, part)), true, None);
         inner.jumps += 1;
     }
 
@@ -204,14 +206,14 @@ impl ColumnState {
 
     pub fn to_start(&self) {
         let mut inner = self.write();
-        (inner.top, inner.within, inner.aim, inner.landing) = (0, Pixels::ZERO, None, false);
+        (inner.top, inner.within, inner.aim, inner.landing, inner.landed) = (0, Pixels::ZERO, None, false, None);
     }
 
     pub fn to_end(&self) {
         let mut inner = self.write();
         let last = inner.items.len().saturating_sub(1);
         // Past the end: the next layout brings it back to the last screen.
-        (inner.top, inner.within, inner.aim, inner.landing) = (last, inner.height(last), None, false);
+        (inner.top, inner.within, inner.aim, inner.landing, inner.landed) = (last, inner.height(last), None, false, None);
     }
 
     /// Pieces whose height is still to be measured.

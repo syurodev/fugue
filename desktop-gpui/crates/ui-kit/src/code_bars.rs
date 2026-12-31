@@ -16,9 +16,20 @@ use crate::px;
 use crate::rows::keep_activation;
 use crate::theme::Tokens;
 
-/// The height of the red line of a deleted place, and of the area that takes its press.
+/// The height of the red line of a deleted place, and in the code view of the area that takes its press.
 const LINE_H: f32 = 2.0;
-pub(crate) const DELETED_HIT_H: f32 = 8.0;
+pub(crate) const DELETED_HIT_H: f32 = 12.0;
+
+/// What of a red line can be pressed, and where the line lies in it, in screen pixels. The area is
+/// larger than the line so that the first press finds it.
+#[derive(Clone, Copy, Debug)]
+pub struct MarkArea {
+    pub width: f32,
+    pub height: f32,
+    pub line_left: f32,
+    pub line_top: f32,
+    pub line_width: f32,
+}
 
 /// Where the pressed area of a mark at `boundary` stands in a view `height` high, and where the line
 /// is inside it. At the top and at the bottom of the view the area stays inside and the line on the
@@ -28,13 +39,12 @@ pub(crate) fn deleted_place(boundary: f32, height: f32, hit: f32, line: f32) -> 
     (top, (boundary - line / 2.0 - top).clamp(0.0, hit - line))
 }
 
-/// The red line of a deleted place, `width` wide, with the line `inset` below the top of its area. A
-/// press, Enter or Space runs `on_press`. On hover the line gets stronger and nothing else moves.
+/// The red line of a deleted place and the area that takes its press, as `area` says. A press, Enter
+/// or Space runs `on_press`. While the pointer is in the area the line is stronger and nothing moves.
 pub fn deleted_line(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
-    width: f32,
-    inset: f32,
+    area: MarkArea,
     on_press: impl Fn(&mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Stateful<Div> {
@@ -44,9 +54,9 @@ pub fn deleted_line(
     let group = SharedString::from(format!("deleted:{id}"));
     let line = div()
         .absolute()
-        .left_0()
-        .top(gpui::px(inset))
-        .w_full()
+        .left(gpui::px(area.line_left))
+        .top(gpui::px(area.line_top))
+        .w(gpui::px(area.line_width))
         .h(px(LINE_H))
         .rounded_full()
         .bg(rest)
@@ -56,15 +66,15 @@ pub fn deleted_line(
         .debug_selector(|| "deleted-line".into())
         .group(group)
         .relative()
-        .w(gpui::px(width))
-        .h(px(DELETED_HIT_H))
+        .w(gpui::px(area.width))
+        .h(gpui::px(area.height))
         .cursor_pointer()
         // The press is the line's alone; the wheel still scrolls the code.
         .block_mouse_except_scroll()
         .tab_index(0)
         .role(gpui::accesskit::Role::Button)
         .aria_label(label.into())
-        .focus_visible(|area| area.border_1().border_color(ring).rounded(px(DELETED_HIT_H / 2.0)))
+        .focus_visible(move |held| held.border_1().border_color(ring).rounded(gpui::px(area.height / 2.0)))
         .on_click(move |_, window, cx| on_press(window, cx))
         .on_key_down(keep_activation)
         .child(line)

@@ -198,12 +198,15 @@ impl Reading {
             });
             let page = div()
                 .w_full()
-                .px_4()
+                // The 4 px the slot keeps round a file are here on the left, so that a red line can be pressed from
+                // the slot's edge (`page_marks`).
+                .pl_5()
+                .pr_4()
                 .pt(px(if at == 0 { 16.0 } else { 14.0 }))
                 .pb(px(14.0))
                 .relative()
                 .text_size(px(TEXT_BODY))
-                .children(mark.map(|mark| div().absolute().inset_0().child(mark)))
+                .children(mark.map(|mark| div().absolute().inset_0().left(px(4.0)).child(mark)))
                 .child(body.following(piece, follow.clone()))
                 .into_any_element();
             marks.around(at, page, press.clone(), cx)

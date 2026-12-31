@@ -12,10 +12,11 @@ use gpui::{canvas, point, size, AnyElement, App, AvailableSpace, Bounds, Content
 use gpui_component::input::{EditorState, RopeExt as _, Spacer, SpacerProvider};
 use gpui_component::ActiveTheme as _;
 
-use crate::code_bars::{code_bar_layer, deleted_line, deleted_place, CodeBar, CodeTints, DELETED_HIT_H};
+use crate::code_bars::{code_bar_layer, deleted_line, deleted_place, CodeBar, CodeTints, MarkArea, DELETED_HIT_H};
 use crate::code_jump::Rest;
 use crate::code_rows::{held_scroll, line_at, rows_before, sums, Place};
 use crate::code_view::CodeText;
+use crate::code_view::Placing;
 use crate::px;
 use crate::theme::Tokens;
 
@@ -91,14 +92,25 @@ impl CodeText {
         let was = std::mem::replace(&mut self.marked.places, places.into());
         let places = self.marked.places.clone();
         let tint = Tokens::of(cx).tone_danger.bg;
-        let rest = self.rest.clone();
+        let (rest, shifted) = (self.rest.clone(), self.shifted.clone());
+        // A text just put in is not laid out yet: the editor's offset is still the old one, and where the view is
+        // going is known by its line, which the new places may have moved.
+        let placing = self.placing.get().map(|placing| {
+            let at = self.row_of_line(placing.line);
+            self.placing.set(Some(Placing { at, ..placing }));
+            placing.row * at as f32
+        });
         self.state.update(cx, |state, cx| {
             let lines = state.text().lines_len();
-            if let Some(row) = state.line_height().map(f32::from) {
+            if let Some(y) = placing {
+                let x = state.scroll_offset().x;
+                state.set_scroll_offset(point(x, -y), cx);
+            } else if let Some(row) = state.line_height().map(f32::from) {
                 let scroll = state.scroll_offset();
                 let y = held_scroll(f32::from(scroll.y), row, &was, &places);
                 if y != f32::from(scroll.y) {
                     state.set_scroll_offset(point(scroll.x, gpui::px(y)), cx);
+                    shifted.set(shifted.get() + y - f32::from(scroll.y));
                     // What is looked at is where it was: not a scroll by the person.
                     if rest.get() == Rest::At(scroll.y) {
                         rest.set(Rest::At(gpui::px(y)));
@@ -202,9 +214,19 @@ fn lay(
     for (bar, at) in code_bar_layer(&marked.bars[from..to.max(from)], &opened, row_h, top, cx) {
         drawn.push((bar.into_any_element(), bar_left, at, width));
     }
+    // A fold keeps its first and last line: what stands by a line between them is hidden with it.
+    let folds = held.display_map().folded_ranges().to_vec();
+    let hidden = |row: usize| folds.iter().any(|fold| row > fold.start_line && row < fold.end_line);
+    let lines = held.text().lines_len();
     for place in places.iter() {
-        // The top of the block, which is where the red line stays.
-        let at = top(place.row) - place.rows as f32 * row_h;
+        // The line the blank rows stand under, or above at the start of the file.
+        let by = place.row.min(lines).saturating_sub(1);
+        if hidden(by) {
+            continue;
+        }
+        // The top of the block, which is where the red line stays. Under a line that heads a fold, the next row in
+        // view is far down: the block is right under its own line.
+        let at = if hidden(place.row) { top(by) + row_h } else { top(place.row) - place.rows as f32 * row_h };
         let bottom = at + place.rows as f32 * row_h;
         if place.rows > 0 && bottom > head && at < height {
             let from = (-at / row_h).floor().max(0.0) as u32;
@@ -218,7 +240,10 @@ fn lay(
             let area_top = head + area_top;
             let label = if place.open { "Hide removed lines" } else { "Show removed lines" };
             let (press, id) = (handlers.press.clone(), place.id);
-            let line = deleted_line(("code-deleted", id), label, number_w, inset, move |window, cx| press(id, window, cx), cx);
+            // The digits' width is the whole number column: the fold chevron and the text are right of it.
+            let area =
+                MarkArea { width: number_w, height: f32::from(px(DELETED_HIT_H)), line_left: 0.0, line_top: inset, line_width: number_w };
+            let line = deleted_line(("code-deleted", id), label, area, move |window, cx| press(id, window, cx), cx);
             drawn.push((line.into_any_element(), number_right - number_w, area_top, number_w));
         }
     }

@@ -58,6 +58,8 @@ pub enum CodeUpdate {
         owner: u64,
         seq: u64,
         at: FileAt,
+        /// The session the marks were asked of.
+        session: String,
         result: Result<Box<FileRead>, RpcFailure>,
         marks: Option<LineMarks>,
     },
@@ -182,7 +184,7 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: CodeCommand) {
                     Ok((read, marks)) => (Ok(Box::new(read)), marks),
                     Err(err) => (Err(RpcFailure::from(err)), None),
                 };
-                CodeUpdate::Read { owner, seq, at, result, marks }
+                CodeUpdate::Read { owner, seq, at, session: ask.session_id, result, marks }
             }
             CodeCommand::Follow { owner, at, destination } => {
                 let result = client.follow_code_link(&at, &destination).await.map_err(RpcFailure::from);
@@ -206,7 +208,9 @@ pub fn refuse(updates: &Updates, command: CodeCommand) {
     let failure = || RpcFailure { code: "unavailable".into() };
     let seq = next_seq();
     let update = match command {
-        CodeCommand::Read { owner, at, .. } => CodeUpdate::Read { owner, seq, at, result: Err(failure()), marks: None },
+        CodeCommand::Read { owner, at, ask, .. } => {
+            CodeUpdate::Read { owner, seq, at, session: ask.session_id, result: Err(failure()), marks: None }
+        }
         CodeCommand::Follow { owner, at, destination } => CodeUpdate::Followed { owner, seq, at, destination, result: Err(failure()) },
         CodeCommand::Check { owner, at, .. } => CodeUpdate::Checked { owner, at, result: Err(failure()) },
         CodeCommand::Watch { owner, files, .. } => CodeUpdate::Watched { owner, files, result: Err(failure()) },

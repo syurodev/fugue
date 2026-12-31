@@ -25,10 +25,12 @@ fn guessed_row(cx: &App) -> Pixels {
 
 /// The line asked for, until the editor has drawn and said how tall its rows are.
 #[derive(Clone, Copy)]
-struct Placing {
-    line: u32,
+pub(crate) struct Placing {
+    pub(crate) line: u32,
+    /// Its content row, which counts the blank rows above it.
+    pub(crate) at: u32,
     /// The row height the view was put there with.
-    row: Pixels,
+    pub(crate) row: Pixels,
 }
 
 /// The text of one file and where the person is in it.
@@ -39,11 +41,13 @@ pub struct CodeText {
     pub(crate) tints: Option<LineDecorationCollection>,
     /// The grammar of the file, for the texts that may be handed to it.
     grammar: &'static str,
-    placing: Rc<Cell<Option<Placing>>>,
+    pub(crate) placing: Rc<Cell<Option<Placing>>>,
     band: Option<LineDecorationCollection>,
     strength: Rc<Cell<f32>>,
     /// The number of the newest jump; an older one stops.
     newest: Rc<Cell<u64>>,
+    /// How far `set_marks` has moved the view to keep what is looked at, in all.
+    pub(crate) shifted: Rc<Cell<f32>>,
     /// Where it left the view.
     pub(crate) rest: Rc<Cell<Rest>>,
 }
@@ -64,6 +68,7 @@ impl CodeText {
             band: None,
             strength: Rc::new(Cell::new(1.0)),
             newest: Rc::default(),
+            shifted: Rc::default(),
             rest: Rc::default(),
         };
         this.set(text, first_line, window, cx);
@@ -87,9 +92,10 @@ impl CodeText {
             self.state.update(cx, |state, cx| state.set_highlighter(grammar, cx));
         }
         let row = self.state.read(cx).line_height().unwrap_or_else(|| guessed_row(cx));
-        let top = point(x, -(row * self.row_of_line(first_line) as f32));
+        let at = self.row_of_line(first_line);
+        let top = point(x, -(row * at as f32));
         self.state.update(cx, |state, cx| state.set_scroll_offset(top, cx));
-        self.placing.set(Some(Placing { line: first_line, row }));
+        self.placing.set(Some(Placing { line: first_line, at, row }));
         settle(self.state.downgrade(), self.placing.clone(), window);
     }
 
@@ -133,7 +139,7 @@ impl CodeText {
         let row = self.state.read(cx).line_height().unwrap_or_else(|| guessed_row(cx));
         let first_row = self.row_of_line(first_line);
         self.rest.set(Rest::Gliding);
-        let jump = Jump { newest: self.newest.clone(), number, rest: self.rest.clone() };
+        let jump = Jump { newest: self.newest.clone(), number, shifted: self.shifted.clone(), rest: self.rest.clone() };
         let glide = Glide::new(self.state.downgrade(), row, first_row, band, self.strength.clone(), jump);
         glide.start(window, cx);
         number
@@ -173,7 +179,7 @@ fn settle(state: gpui::WeakEntity<EditorState>, placing: Rc<Cell<Option<Placing>
         if row != wanted.row {
             state.update(cx, |state, cx| {
                 let x = state.scroll_offset().x;
-                state.set_scroll_offset(point(x, -(row * wanted.line as f32)), cx);
+                state.set_scroll_offset(point(x, -(row * wanted.at as f32)), cx);
             });
         }
         placing.set(None);

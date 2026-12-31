@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use gpui::{div, Context, Entity, TestAppContext, VisualTestContext};
 
 use super::*;
@@ -92,3 +94,66 @@ fn a_jump_bands_the_line_for_a_moment_and_then_asks_for_no_frame(cx: &mut TestAp
     assert_eq!(strength(cx), 0.0);
     assert_eq!(cx.update(|window, cx| window.simulate_next_frame(cx)), 0, "frames are asked for after the end");
 }
+
+/// Puts in the places of `rows` blank rows above buffer line `row`, as the slot does in the frame it draws.
+fn places(host: &mut Host, row: usize, rows: u32, cx: &mut Context<Host>) {
+    let place = crate::Place { id: 1, row, rows, open: rows > 0 };
+    host.text.as_mut().unwrap().set_marks(Rc::from([]), vec![place], cx);
+}
+
+fn first(host: &Entity<Host>, cx: &mut VisualTestContext) -> u32 {
+    host.read_with(cx, |host, cx| host.text.as_ref().unwrap().first_line(cx).unwrap())
+}
+
+#[gpui::test]
+fn a_block_that_moves_across_the_view_at_a_new_read_leaves_the_line_read(cx: &mut TestAppContext) {
+    let (host, cx) = open(13.0, 100, cx);
+    // Listed shut, then opened.
+    host.update(cx, |host, cx| places(host, 10, 0, cx));
+    frame(cx);
+    host.update(cx, |host, cx| places(host, 10, 5, cx));
+    frame(cx);
+    assert_eq!((first(&host, cx), top(&host, cx)), (100, 105));
+    // The same block stands far below now.
+    host.update_in(cx, |host, window, cx| {
+        host.text.as_ref().unwrap().set(&file(), 100, window, cx);
+        places(host, 200, 5, cx);
+    });
+    frame(cx);
+    assert_eq!((first(&host, cx), top(&host, cx)), (100, 100));
+}
+
+#[gpui::test]
+fn a_text_opened_with_old_lines_shown_above_starts_on_the_line_asked(cx: &mut TestAppContext) {
+    let (host, cx) = open(13.0, 0, cx);
+    host.update_in(cx, |host, window, cx| {
+        host.text = Some(CodeText::new("rust", &file(), 100, window, cx));
+        places(host, 10, 5, cx);
+    });
+    frame(cx);
+    frame(cx);
+    assert_eq!((first(&host, cx), top(&host, cx)), (100, 105));
+}
+
+#[gpui::test]
+fn a_block_that_grows_above_during_a_glide_does_not_stop_it_short(cx: &mut TestAppContext) {
+    let (host, cx) = open(13.0, 100, cx);
+    host.update(cx, |host, cx| places(host, 10, 0, cx));
+    frame(cx);
+    host.update(cx, |host, cx| places(host, 10, 1, cx));
+    frame(cx);
+    let jump = host.update_in(cx, |host, window, cx| host.text.as_mut().unwrap().go_to(500, (505, 505), window, cx));
+    cx.executor().advance_clock(std::time::Duration::from_millis(40));
+    frame(cx);
+    host.update(cx, |host, cx| places(host, 10, 6, cx));
+    for _ in 0..4 {
+        cx.executor().advance_clock(std::time::Duration::from_millis(200));
+        frame(cx);
+    }
+    assert_eq!((first(&host, cx), top(&host, cx)), (500, 506));
+    assert!(host.read_with(cx, |host, cx| host.text.as_ref().unwrap().stayed(jump, cx)));
+}
+
+#[cfg(test)]
+#[path = "code_fold_tests.rs"]
+mod folds;
