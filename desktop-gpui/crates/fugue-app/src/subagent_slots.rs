@@ -7,8 +7,6 @@ use fugue_module_session::{OpenFile, SubagentsSlotView};
 use fugue_store::{SlotId, SlotKind, SubagentsStore};
 use gpui::prelude::*;
 use gpui::{App, Context, Entity};
-use gpui_component::notification::Notification;
-use gpui_component::WindowExt as _;
 
 use crate::frame::AppFrame;
 
@@ -49,7 +47,7 @@ impl AppFrame {
             }
             _ => {
                 let Some(slot) = self.run_target(session, ask) else {
-                    return warn(NO_ROOM, cx);
+                    return self.warn(NO_ROOM, cx);
                 };
                 if !self.fill_run_slot(slot, session, run, cx) {
                     return;
@@ -179,7 +177,7 @@ impl AppFrame {
         let gone: Vec<String> = self.run_sessions().into_iter().filter(|session| store.pane(session).is_none()).collect();
         let closed = self.close_runs(|session| gone.iter().any(|left| left == session));
         if closed {
-            warn(GAVE_WAY, cx);
+            self.warn(GAVE_WAY, cx);
             self.touch_layout(cx);
             cx.notify();
         }
@@ -198,14 +196,6 @@ impl AppFrame {
 }
 
 const GAVE_WAY: &str = "A subagent slot closed to make room for a session.";
-
-/// Says it in the frame's own window, in front or not.
-fn warn(words: &'static str, cx: &mut Context<AppFrame>) {
-    let frame = cx.entity_id();
-    cx.defer(move |cx| {
-        let _ = cx.with_window(frame, |window, cx| window.push_notification(Notification::warning(words), cx));
-    });
-}
 
 #[cfg(test)]
 #[path = "subagent_slots_tests.rs"]

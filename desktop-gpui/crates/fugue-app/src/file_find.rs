@@ -8,9 +8,7 @@ use std::time::{Duration, Instant};
 use fugue_module_session::FileTarget;
 use fugue_store::{ComposerEvent, ComposerStore, FoundPath, MenuAnswer, MenuRead, SlotId, SlotKind, MAX_MENU_QUERY_BYTES};
 use gpui::prelude::*;
-use gpui::{
-    canvas, AnyElement, AnyWindowHandle, Context, Entity, MouseDownEvent, Pixels, Point, ScrollEvent, SharedString, Subscription, Window,
-};
+use gpui::{canvas, AnyElement, App, Context, Entity, MouseDownEvent, Pixels, Point, ScrollEvent, SharedString, Subscription, Window};
 use gpui_component::notification::Notification;
 use gpui_component::WindowExt as _;
 use ui_kit::{ContextMenu, MenuEntry, MenuItem};
@@ -79,8 +77,6 @@ pub(crate) struct Finder {
     pub(crate) menu: Entity<ContextMenu>,
     /// The ticket of the search and the watch for its answer.
     pub(crate) waiting: Option<(u64, Subscription)>,
-    /// The frame's own window: the menu and the notices go there, whichever window is in use when the host answers.
-    window: AnyWindowHandle,
     input: Rc<Input>,
     /// Dropped at a lock.
     pub(crate) kept: Option<Kept>,
@@ -103,7 +99,6 @@ impl Finder {
         Self {
             menu: cx.new(ContextMenu::new),
             waiting: None,
-            window: window.window_handle(),
             input,
             kept: None,
             _keys: keys,
@@ -306,7 +301,7 @@ impl AppFrame {
 
     /// The menu of the files, where the name was pressed.
     fn offer(&mut self, press: &Press, files: Vec<FoundPath>, more: bool, cx: &mut Context<Self>) {
-        let (window, at) = (self.finder.window, press.at);
+        let at = press.at;
         let labels = labels(&files).into_iter().enumerate();
         let mut entries: Vec<MenuEntry> = labels.map(|(at, label)| MenuItem::new(at.to_string(), label).into()).collect();
         if more {
@@ -314,20 +309,28 @@ impl AppFrame {
         }
         let (session, pressed, files) = (press.session.clone(), press.file.clone(), Rc::new(files));
         let (frame, menu) = (cx.entity().downgrade(), self.finder.menu.clone());
-        let pick = move |id: &SharedString, _: &mut Window, cx: &mut gpui::App| {
+        let pick = move |id: &SharedString, _: &mut Window, cx: &mut App| {
             let Some(file) = id.parse::<usize>().ok().and_then(|at| files.get(at)) else { return };
             frame.update(cx, |this, cx| this.show_found(&session, &pressed, file, cx)).ok();
         };
-        // The frame is being updated: the window is free after it.
-        cx.defer(move |cx| drop(window.update(cx, |_, window, cx| menu.update(cx, |menu, cx| menu.open(at, entries, pick, window, cx)))));
+        in_own_window(cx, move |window, cx| menu.update(cx, |menu, cx| menu.open(at, entries, pick, window, cx)));
     }
 
     pub(crate) fn warn(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
-        let (window, text) = (self.finder.window, text.into());
+        let text = text.into();
         #[cfg(test)]
         self.finder.said.push(text.to_string());
-        cx.defer(move |cx| drop(window.update(cx, |_, window, cx| window.push_notification(Notification::warning(text), cx))));
+        in_own_window(cx, move |window, cx| window.push_notification(Notification::warning(text), cx));
     }
+}
+
+/// Runs `then` in the frame's own window, in front or not, once the frame's update is over: whichever window is in use
+/// when the host answers, a menu or a notice goes there.
+fn in_own_window(cx: &mut Context<AppFrame>, then: impl FnOnce(&mut Window, &mut App) + 'static) {
+    let frame = cx.entity_id();
+    cx.defer(move |cx| {
+        let _ = cx.with_window(frame, then);
+    });
 }
 
 #[cfg(test)]

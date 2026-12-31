@@ -327,13 +327,6 @@ impl AppFrame {
         self.open_with(Place::Beside, SlotKind::Inbox, focus, true, cx);
     }
 
-    /// Cmd/Ctrl+Shift+M: the agent panel of the active slot's composer.
-    fn toggle_agent_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(composer) = self.slot_composer(self.grid.active()).cloned() {
-            composer.update(cx, |composer, cx| composer.toggle_agent_panel(window, cx));
-        }
-    }
-
     pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         // Behind the vault gate, no view state or layout toggles are permitted.
         if self.gated(cx) {
