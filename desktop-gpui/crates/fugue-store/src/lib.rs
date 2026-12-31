@@ -84,6 +84,7 @@ mod demo_diagrams;
 mod demo_files;
 mod demo_menu;
 mod demo_motion;
+mod demo_names;
 mod demo_reports;
 mod demo_rows;
 mod demo_states;
@@ -296,8 +297,8 @@ pub use workspace_config_model::{
     WorkspaceConfigState,
 };
 
-pub use fugue_hostlink::MenuAnswer;
 pub use fugue_hostlink::{FileKind, MAX_CHECK_FILES};
+pub use fugue_hostlink::{FoundPath, MenuAnswer, MenuRead};
 // The one hostlink type the views need; the store re-exports it so modules never depend on the hostlink.
 pub use fugue_hostlink::{
     pb::transcript::{

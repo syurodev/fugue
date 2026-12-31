@@ -7,8 +7,11 @@
 //! [`MAX_ANNOTATED_TEXT`] bytes, spends at most a few steps per byte and keeps at most the per-kind
 //! caps, and `truncated` says any limit was hit.
 
+mod folders;
 mod image;
 mod scan;
+
+pub use folders::folders_named;
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -126,7 +129,7 @@ pub(crate) fn annotate_counted(text: &str, user: bool) -> (Option<TextAnnotation
         collected.out.truncated = true;
     }
     let read = read.as_ref();
-    let budget = BUDGET_PER_BYTE * i64::try_from(text.len().min(MAX_ANNOTATED_TEXT)).unwrap_or(i64::MAX / 8) + 1024;
+    let budget = budget(text.len());
     let spent = if user {
         let (found, more) = find_mentions(read, MAX_FILE_REFS);
         for mention in found {
@@ -143,9 +146,16 @@ pub(crate) fn annotate_counted(text: &str, user: bool) -> (Option<TextAnnotation
     (out, spent)
 }
 
+/// The steps the scan of a message of `len` bytes may spend.
+fn budget(len: usize) -> i64 {
+    BUDGET_PER_BYTE * i64::try_from(len.min(MAX_ANNOTATED_TEXT)).unwrap_or(i64::MAX / 8) + 1024
+}
+
 #[derive(Default)]
 struct Collected {
     out: TextAnnotations,
+    /// The code spans and link targets written as folders.
+    folders: Vec<String>,
     seen_links: HashSet<String>,
     seen_images: HashSet<String>,
 }
@@ -161,6 +171,7 @@ impl Collected {
             return;
         }
         self.seen_links.insert(target.to_string());
+        self.folders.extend(folders::folder_of(target).map(str::to_owned));
         let class = classify_link(target);
         if class.kind == Kind::Blocked {
             if let Some(file) = parse_link_file(target) {

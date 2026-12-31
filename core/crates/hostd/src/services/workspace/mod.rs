@@ -20,6 +20,7 @@ mod line_diff;
 mod links;
 mod look;
 mod marks;
+mod named;
 mod notice;
 mod reader;
 mod routes;
@@ -114,6 +115,7 @@ pub(crate) struct WorkspaceHost {
     probe: Probe,
     baselines: OnceLock<TurnBaselines>,
     marks: OnceLock<marks::MarkSource>,
+    named: OnceLock<Box<named::NamedSource>>,
     watch: watch::Watch,
     supervisor: Supervisor,
 }
@@ -153,6 +155,7 @@ impl WorkspaceHost {
             probe: setup.probe,
             baselines: OnceLock::new(),
             marks: OnceLock::new(),
+            named: OnceLock::new(),
             watch: watch::Watch::new(),
             supervisor: Supervisor::new(&CancellationToken::new(), tasks, report),
         });

@@ -254,6 +254,8 @@ impl MenuState {
                 }));
                 self.build_mention();
             }
+            // The caret menus never ask it.
+            (MenuRead::Named { .. }, _) => return false,
         }
         true
     }

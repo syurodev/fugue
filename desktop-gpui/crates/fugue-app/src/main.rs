@@ -13,6 +13,7 @@ mod composer_storage;
 #[cfg(test)]
 mod demo_turn_tests;
 mod diagram_draw;
+mod file_find;
 mod frame;
 mod frame_gate;
 mod grid_drag;

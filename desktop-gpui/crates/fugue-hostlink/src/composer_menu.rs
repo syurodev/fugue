@@ -6,7 +6,7 @@ use super::client::HostClient;
 use super::error::LinkError;
 use super::methods::{FIND_WORKSPACE_FILES_RPC, GET_COMMAND_MENU_RPC, LIST_WORKSPACE_DIR_RPC};
 use super::pb::vendors as pb;
-use super::pb::workspace::{FindWorkspaceFilesRequest, ListWorkspaceDirRequest};
+use super::pb::workspace::{FindWorkspaceFilesRequest, ListWorkspaceDirRequest, NamedInSession};
 use super::session_tree::VendorKind;
 
 /// The longest slash query or file search the host takes, in bytes.
@@ -77,8 +77,23 @@ pub struct Found {
 #[derive(Clone, PartialEq, Eq)]
 pub enum MenuRead {
     Commands(CommandQuery),
-    Dir { workspace_id: String, root_name: String, path: String },
-    Find { workspace_id: String, query: String },
+    Dir {
+        workspace_id: String,
+        root_name: String,
+        path: String,
+    },
+    Find {
+        workspace_id: String,
+        query: String,
+    },
+    /// Not a caret menu: the files a name pressed in the transcript may mean (FUG-710).
+    Named {
+        session_id: String,
+        workspace_id: String,
+        root_name: String,
+        item_id: String,
+        name: String,
+    },
 }
 
 /// What it answers.
@@ -125,10 +140,17 @@ impl HostClient {
                 Ok(MenuAnswer::Dir(entries.into_iter().map(item).collect()))
             }
             MenuRead::Find { workspace_id, query } => {
-                let request = FindWorkspaceFilesRequest { workspace_id, query, limit: FIND_LIMIT };
+                let request = FindWorkspaceFilesRequest { workspace_id, query, limit: FIND_LIMIT, ..Default::default() };
                 let response = self.unary(&FIND_WORKSPACE_FILES_RPC, &request).await?;
                 let files = response.files.into_iter().map(|f| FoundPath { root_name: f.root_name, path: f.path }).collect();
                 Ok(MenuAnswer::Found(Found { files, truncated: response.truncated }))
+            }
+            MenuRead::Named { session_id, workspace_id, root_name, item_id, name } => {
+                let named = Some(NamedInSession { session_id, item_id, root_name });
+                let request = FindWorkspaceFilesRequest { workspace_id, query: name, limit: 0, named };
+                let response = self.unary(&FIND_WORKSPACE_FILES_RPC, &request).await?;
+                let files = response.files.into_iter().map(|f| FoundPath { root_name: f.root_name, path: f.path }).collect();
+                Ok(MenuAnswer::Found(Found { files, truncated: false }))
             }
         }
     }

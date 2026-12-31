@@ -3,32 +3,49 @@
 use fugue_module_session::FileTarget;
 use fugue_store::{CodeTab, SlotId, SlotKind};
 use gpui::Context;
-use gpui_component::notification::Notification;
-use gpui_component::WindowExt as _;
 
 use crate::frame::AppFrame;
 
 const NO_ROOM: &str = "No slot is free to show the file: close one first";
 
 impl AppFrame {
-    /// The Code slot opens or comes into focus beside the session, on the session's workspace, with the file in view.
-    /// A relative path is read below the root the session works in. The host reads it then, so it says what is there now.
+    /// A file pressed in a transcript. A relative name a transcript item gives is looked for by the host: the
+    /// session may have moved below its root, and a name alone says no folder.
     pub(crate) fn open_file(&mut self, session: &str, file: &FileTarget, cx: &mut Context<Self>) {
         if self.gated(cx) {
             return;
         }
-        // What the host says of the open session; the sidebar, which a filter may narrow, only when it has not yet.
+        let relative = !file.path.starts_with(['/', '~']);
+        match file.item.as_deref().filter(|_| relative) {
+            Some(item) if self.find_file(session, item, file, cx) => {}
+            _ => self.show_file(session, file, None, cx),
+        }
+    }
+
+    /// The session's workspace and the root it started in. From what the host says of the open session; the sidebar,
+    /// which a filter may narrow, only when it has not yet.
+    pub(crate) fn session_place(&self, session: &str, cx: &Context<Self>) -> Option<(String, String)> {
         let store = self.store.read(cx);
         let info = store.pane(session).and_then(|pane| pane.composer.read(cx).state().info()).filter(|info| !info.workspace_id.is_empty());
         let listed = || store.tree().find_session(session).map(|(workspace, _)| (workspace.id.clone(), String::new()));
-        let Some((workspace, root)) = info.map(|info| (info.workspace_id.clone(), info.root_name.clone())).or_else(listed) else {
+        info.map(|info| (info.workspace_id.clone(), info.root_name.clone())).or_else(listed)
+    }
+
+    /// The Code slot opens or comes into focus beside the session, on the session's workspace, with the file in view.
+    /// `found` is the root the host found the file in; a path as written is read below the root the session started
+    /// in. The host reads it then, so it says what is there now.
+    pub(crate) fn show_file(&mut self, session: &str, file: &FileTarget, found: Option<String>, cx: &mut Context<Self>) {
+        if self.gated(cx) {
             return;
-        };
+        }
+        let Some((workspace, root)) = self.session_place(session, cx) else { return };
         // The line of the tab being left is kept before another takes its place.
         self.sync_code(cx);
-        let FileTarget { path, line, line_end, anchor } = file.clone();
-        // A session starts in its root and never moves: that is what its relative paths are relative to.
-        let root = if path.starts_with(['/', '~']) { String::new() } else { root };
+        let FileTarget { path, line, line_end, anchor, .. } = file.clone();
+        let root = match path.starts_with(['/', '~']) {
+            true => String::new(),
+            false => found.unwrap_or(root),
+        };
         let tab = CodeTab { root, path, line, line_end, session_id: Some(session.to_owned()), ..CodeTab::default() };
         let before = self.grid.code().clone();
         if !self.grid.code_mut().open(&workspace, tab) {
@@ -46,9 +63,7 @@ impl AppFrame {
         }
         // No slot can show it: the tabs stay as they were.
         *self.grid.code_mut() = before;
-        if let Some(window) = cx.active_window() {
-            cx.defer(move |cx| drop(window.update(cx, |_, window, cx| window.push_notification(Notification::warning(NO_ROOM), cx))));
-        }
+        self.warn(NO_ROOM, cx);
     }
 
     /// Never in place of the slot pressed, of the draft's, nor of one with this session, a running turn or words not yet

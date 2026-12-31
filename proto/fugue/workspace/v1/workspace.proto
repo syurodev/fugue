@@ -401,6 +401,18 @@ message FindWorkspaceFilesRequest {
   string workspace_id = 1;
   string query = 2;
   int32 limit = 3;
+  // Set when `query` is a file name a transcript shows (FUG-710): then nothing is ranked. The answer is the
+  // files the name may mean, from the first of these that has one: the path below `root_name`; below a folder
+  // the message names; a file the session worked on; a file of the roots whose path ends with it on whole
+  // parts; below a repository that stands right below the root. A file outside every root has no root_name
+  // and an absolute path. failed_precondition while the vault is locked.
+  NamedInSession named = 4;
+}
+message NamedInSession {
+  string session_id = 1;
+  string item_id = 2;
+  // The root the session started in.
+  string root_name = 3;
 }
 message FoundFile {
   string root_name = 1;

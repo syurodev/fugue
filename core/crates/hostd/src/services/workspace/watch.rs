@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use fugue_platform::errcode::Code;
 use fugue_proto::generated::fugue::workspace::v1 as pb;
 use fugue_rpc::{ConnectionId, RpcResult};
-use fugue_workspace::files::{FileIndex, FindResult, OpenFileRef, OpenFiles, Plan, OPEN_FILES_MAX};
+use fugue_workspace::files::{FileIndex, FileMatch, FindResult, NamedFile, OpenFileRef, OpenFiles, Plan, OPEN_FILES_MAX};
 use fugue_workspace::{Workspace, Workspaces};
 use tokio::time::Instant;
 
@@ -83,6 +83,21 @@ impl Watch {
         lock(&self.open).saved(&file);
         self.index.clear();
         self.signal.wake.notify_one();
+    }
+
+    /// Blocks. As [`Workspaces::find_named`], with the lists of [`Watch::find`].
+    pub(super) fn find_named(
+        &self,
+        model: &Workspaces,
+        workspace: &Workspace,
+        named: &NamedFile<'_>,
+        expired: &dyn Fn() -> bool,
+        stop: &AtomicBool,
+    ) -> Vec<FileMatch> {
+        let found = model.find_named(workspace, &self.index, named, expired, stop);
+        *lock(&self.searched) = Some(Instant::now());
+        self.signal.wake.notify_one();
+        found
     }
 
     /// Blocks.

@@ -25,7 +25,7 @@ pub(super) fn wire(n: impl TryInto<i64>) -> i64 {
 }
 
 /// Tells the thread of a call that its caller is gone.
-struct Abandoned(Arc<AtomicBool>);
+pub(super) struct Abandoned(pub(super) Arc<AtomicBool>);
 
 impl Drop for Abandoned {
     fn drop(&mut self) {
@@ -233,6 +233,9 @@ impl WorkspaceHost {
         _: Caller,
         req: pb::FindWorkspaceFilesRequest,
     ) -> RpcResult<pb::FindWorkspaceFilesResponse> {
+        if let Some(named) = req.named.into_option() {
+            return self.find_named(req.workspace_id, req.query, named).await;
+        }
         let limit = usize::try_from(req.limit).ok().filter(|_| req.query.len() <= QUERY_MAX_BYTES);
         let Some(limit) = limit else {
             return Err(said(Code::InvalidArgument, "limit must not be negative and query is at most 256 bytes"));

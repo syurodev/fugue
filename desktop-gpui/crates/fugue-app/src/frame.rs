@@ -93,6 +93,7 @@ pub struct AppFrame {
     pub(crate) vault_slot: Entity<VaultSlotView>,
     pub(crate) inbox: Entity<InboxSlotView>,
     pub(crate) code: Entity<CodeSlot>,
+    pub(crate) finder: crate::file_find::Finder,
     /// The pending count the rail last drew.
     pending_seen: usize,
     pub(crate) tree: Entity<SessionTreeView>,
@@ -222,6 +223,7 @@ impl AppFrame {
             vault_slot,
             inbox,
             code,
+            finder: crate::file_find::Finder::new(window, cx),
             pending_seen: 0,
             draft_slot: None,
             shown_pushed: Vec::new(),
@@ -390,7 +392,8 @@ impl Render for AppFrame {
             .text_color(fg)
             .text_size(px(13.0))
             .child(self.render_title_bar(cx))
-            .child(body);
+            .child(body)
+            .child(self.finder.menu.clone());
         self.surface(frame)
     }
 }

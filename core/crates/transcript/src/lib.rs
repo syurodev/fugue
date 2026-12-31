@@ -21,7 +21,8 @@ mod time;
 mod view;
 
 pub use annotate::{
-    annotate_text, FileRefAnnotation, ImageAnnotation, LinkAnnotation, TextAnnotations, FILE_REF_CODE, FILE_REF_LINK, FILE_REF_MENTION,
+    annotate_text, folders_named, FileRefAnnotation, ImageAnnotation, LinkAnnotation, TextAnnotations, FILE_REF_CODE, FILE_REF_LINK,
+    FILE_REF_MENTION,
 };
 pub use delta::{Delta, DeltaCoalescer, DeltaSink};
 pub use detail::*;

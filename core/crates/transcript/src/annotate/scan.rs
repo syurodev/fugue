@@ -178,6 +178,9 @@ impl Scanner<'_> {
             }
             if length == run {
                 let content = slice(line, open, start);
+                if self.found.folders.len() < super::MAX_FILE_REFS {
+                    self.found.folders.extend(super::folders::folder_of(content).map(str::to_owned));
+                }
                 if let Some(file) = parse_file_ref(content) {
                     let text = content.trim();
                     let begin = base + open + (content.len() - content.trim_start().len());

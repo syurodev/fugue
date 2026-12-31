@@ -86,5 +86,11 @@ pub(crate) fn answer(read: &MenuRead) -> Result<MenuAnswer, ()> {
             let files = files.into_iter().map(|(_, path)| FoundPath { root_name: "desktop-gpui".into(), path: (*path).into() }).collect();
             Ok(MenuAnswer::Found(Found { files, truncated: false }))
         }
+        // The demo has no disk.
+        MenuRead::Named { root_name, name, .. } => {
+            let found = crate::demo_names::found(name).into_iter();
+            let files = found.map(|path| FoundPath { root_name: root_name.clone(), path }).collect();
+            Ok(MenuAnswer::Found(Found { files, truncated: false }))
+        }
     }
 }
