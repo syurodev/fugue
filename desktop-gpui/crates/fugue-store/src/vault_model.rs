@@ -135,6 +135,11 @@ impl VaultState {
         }
     }
 
+    /// Changes with every change of the vault's state the host told of, also a lock and an unlock drawn by no frame.
+    pub fn epoch(&self) -> (String, u64) {
+        (self.status_incarnation.clone(), self.status_revision)
+    }
+
     /// Secrets change only when the host said `unlocked`; every other phase fails closed.
     pub fn can_mutate_secrets(&self) -> bool {
         self.phase == Phase::Unlocked && self.status_error.is_none()

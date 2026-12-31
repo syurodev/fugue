@@ -401,6 +401,19 @@ message FindWorkspaceFilesRequest {
   string workspace_id = 1;
   string query = 2;
   int32 limit = 3;
+  // Set when `query` is a file name a transcript shows (FUG-710): then nothing is ranked. The answer is the
+  // files the name may mean, from the first of these that has one: the path below `root_name`; below a folder
+  // the message names; a file the session worked on; a file of the roots whose path ends with it on whole
+  // parts; below a repository that stands right below a root. A search gives only files inside the roots. The
+  // path as written alone may lie outside them, and is answered as written, under `root_name`.
+  // failed_precondition while the vault is locked.
+  NamedInSession named = 4;
+}
+message NamedInSession {
+  string session_id = 1;
+  string item_id = 2;
+  // The root the session started in.
+  string root_name = 3;
 }
 message FoundFile {
   string root_name = 1;
@@ -410,8 +423,14 @@ message FoundFile {
 message FindWorkspaceFilesResponse {
   repeated FoundFile files = 1;
   // True when some root has more files than the host indexes (50,000 per root); files past the cap
-  // cannot be found.
+  // cannot be found. For a named search: more files match than are given.
   bool truncated = 2;
+  // A named search ran out of time or of index before it could say that there is no file.
+  bool unfinished = 3;
+  // A named search is not sure enough of its files for one to open without being picked.
+  bool confirm = 4;
+  // Set by a host that read `named`: one that did not has ranked `query` as typed words.
+  bool named = 5;
 }
 
 service WorkspaceService {

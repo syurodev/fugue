@@ -30,7 +30,7 @@ pub use phase::{subagent_phase, Phase};
 pub use project::{project, Group, GroupEntry, ItemRef, ProjectOptions, Projection, Row};
 pub use report::ReportSummary;
 pub use spec::{inspect_row, RowSpec};
-pub use tool::command_title;
+pub use tool::{command_title, tool_file};
 
 pub(crate) use item::{first, first_non_empty, one_line};
 pub(crate) use labels::{

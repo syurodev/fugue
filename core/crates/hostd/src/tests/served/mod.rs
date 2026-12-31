@@ -47,6 +47,7 @@ mod marks_rpc;
 mod memory_events;
 mod memory_reads;
 mod memory_rpc;
+mod named_rpc;
 mod principal;
 mod refusals;
 mod secrets_rpc;

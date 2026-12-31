@@ -262,3 +262,6 @@ fn a_lock_drops_the_texts_read_for_their_links(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.update(|_, cx| fugue_module_session::linked_locks(cx)) > before);
 }
+
+#[path = "file_named_tests.rs"]
+mod named_files;

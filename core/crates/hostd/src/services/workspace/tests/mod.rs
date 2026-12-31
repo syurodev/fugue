@@ -24,6 +24,7 @@ mod hang;
 mod line_diff;
 mod marks;
 mod memory;
+mod named;
 mod retry;
 mod sessions;
 mod shutdown;

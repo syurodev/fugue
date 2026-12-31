@@ -95,7 +95,9 @@ pub fn line(item_id: &str, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
     let words = SharedString::from(spec.object.clone());
     let object = match crate::trow_file::target(spec) {
         // As wide as its words: a press beside the name is the row's, which folds the detail.
-        Some(file) => object.flex().child(crate::trow_file::link(item_id, words, file, ctx.open_file.clone(), cx)),
+        Some(file) => {
+            object.flex().child(crate::trow_file::link(item_id, words, file, fugue_docview::named_by(ctx.open_file.clone(), item_id), cx))
+        }
         None => object.child(words),
     };
     row = row.child(object).children(right_cell(spec, item_id, cx));

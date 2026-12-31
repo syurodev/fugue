@@ -6,7 +6,7 @@
 
 use fugue_module_session::{Arrival, Composer};
 use fugue_store::{Placed, SessionOpening, SlotId, SlotKind};
-use gpui::{App, Context, Entity, SharedString};
+use gpui::{App, Context, Entity, SharedString, Window};
 
 use crate::frame::AppFrame;
 use crate::session_views::SessionViews;
@@ -34,6 +34,13 @@ impl AppFrame {
             return Some(&self.draft_composer);
         }
         self.slot_views(slot).map(|views| &views.composer)
+    }
+
+    /// Cmd/Ctrl+Shift+M: the agent panel of the active slot's composer.
+    pub(crate) fn toggle_agent_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(composer) = self.slot_composer(self.grid.active()).cloned() {
+            composer.update(cx, |composer, cx| composer.toggle_agent_panel(window, cx));
+        }
     }
 
     /// Brings the store in step with the grid: the draft is dropped when its slot is gone or took a session, the set of

@@ -286,7 +286,8 @@ impl Render for TranscriptView {
             .flex_col()
             .when(locked, |el| el.child(locked_banner(cx)))
             .child({
-                let column = while_selecting(gpui::div().relative().flex_1().min_h_0(), move |cx| hold(cx)).children(port);
+                let column = gpui::div().relative().flex_1().min_h_0().debug_selector(|| "transcript-column".into());
+                let column = while_selecting(column, move |cx| hold(cx)).children(port);
                 self.keep.around(column, &scroll_state_of_keep, at_message, told, body)
             })
             .children(tail)
