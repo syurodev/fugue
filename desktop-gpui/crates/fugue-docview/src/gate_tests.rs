@@ -280,7 +280,14 @@ fn a_text_queued_for_a_row_that_is_gone_is_not_read(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_bare_return_does_not_hide_a_text_in_a_fence(cx: &mut TestAppContext) {
     holding(cx);
-    assert!(refused(&format!("```\r```\r\r{}", around("<div>", "</div>", 2400)), cx));
+    assert!(refused(&format!("~~~\r~~~\r\r{}", around("<div>", "</div>", 2400)), cx));
+}
+
+#[gpui::test]
+fn the_tags_of_a_line_are_not_counted(cx: &mut TestAppContext) {
+    holding(cx);
+    // One node with more tags than a block is read with: a comment in a line.
+    assert!(!refused(&format!("a <!-- {} -->", "<b>".repeat(33)), cx));
 }
 
 /// Long answers of the usual kinds, which keep their formatting while they are written.
