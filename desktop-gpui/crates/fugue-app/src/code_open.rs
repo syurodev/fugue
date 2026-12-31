@@ -15,6 +15,8 @@ impl AppFrame {
         if self.gated(cx) {
             return;
         }
+        // Any later press takes the place of a search that still looks.
+        self.finder.waiting = None;
         let relative = !file.path.starts_with(['/', '~']);
         match file.item.as_deref().filter(|_| relative) {
             Some(item) if self.find_file(session, item, file, cx) => {}

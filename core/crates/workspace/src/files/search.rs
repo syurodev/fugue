@@ -171,27 +171,24 @@ impl FileIndex {
         Ok(out)
     }
 
-    /// The files of every root whose path ends with `name` on whole parts, the shallowest first.
-    pub(super) fn ending_in(
-        &self,
-        service: &Workspaces,
-        workspace: &Workspace,
-        name: &str,
-        limit: usize,
-        stop: &AtomicBool,
-    ) -> Vec<FileMatch> {
-        let mut found = Vec::new();
+    /// The files of every root whose path ends with `name` on whole parts, and whether a list was cut.
+    pub(super) fn ending_in(&self, service: &Workspaces, workspace: &Workspace, name: &str, stop: &AtomicBool) -> (Vec<FileMatch>, bool) {
+        let (mut found, mut truncated) = (Vec::new(), false);
         for root in &workspace.roots {
             if workspace.invalid_roots.contains_key(&root.name) || crate::root::is_missing(root) {
                 continue;
             }
-            let Some(list) = self.list(service, &root.path, &workspace.config.files_exclude, stop) else { return Vec::new() };
-            let matching = list.files.iter().filter(|path| super::named::ends_with_parts(path, name));
+            let Some(list) = self.list(service, &root.path, &workspace.config.files_exclude, stop) else { return (Vec::new(), true) };
+            truncated |= list.truncated;
+            let matching = list.files.iter().filter(|path| super::rank::ends_with_parts(path, name));
             found.extend(matching.map(|path| FileMatch { root_name: root.name.clone(), path: path.clone() }));
         }
-        found.sort_by_key(|file| (file.path.matches('/').count(), file.path.len()));
-        found.truncate(limit);
-        found
+        (found, truncated)
+    }
+
+    /// The lists held now.
+    pub fn held(&self) -> usize {
+        self.entries().len()
     }
 
     /// `None` when the walk was stopped.

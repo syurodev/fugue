@@ -16,12 +16,16 @@ const NAME: &str = "2026-12-31-example.md";
 const APP: &str = "CLIENT_KIND_APP";
 
 async fn record(host: &Host, at: i64, id: &str, kind: &str, content: Value) -> i64 {
+    record_as(host, at, id, kind, content, ItemMetadata::default()).await
+}
+
+async fn record_as(host: &Host, at: i64, id: &str, kind: &str, content: Value, metadata: ItemMetadata) -> i64 {
     let item = Item {
         id: id.to_owned(),
         turn_id: "t".to_owned(),
         kind: kind.to_owned(),
         content: Some(Secret::new(content.to_string().into_bytes())),
-        metadata: ItemMetadata::default(),
+        metadata,
         ..Item::default()
     };
     let event = Event { item: Some(item), ..Event::new("TranscriptItemRecorded") };
@@ -83,9 +87,24 @@ async fn a_named_file_is_found_by_what_the_session_says_of_it() {
     assert_eq!(found("changed.md").await, ["kept/changed/changed.md"]);
     assert_eq!(found("shell.md").await, ["kept/shell/shell.md"]);
     assert!(found("missing.md").await.is_empty());
-    // A row the session does not store, as in a subagent's view: the path as written still opens.
+    // Only a reply's words name folders, a subagent's among them: its rows are items of the session.
+    std::fs::create_dir_all(repo.join("kept/deep/er")).unwrap();
+    std::fs::write(repo.join("kept/deep/er/nested.md"), "x").unwrap();
+    let said = json!({ "Text": "It is `nested.md` in `kept/deep/er/`." });
+    let at = host.core.transcripts.records().snapshot("s").await.unwrap().last_sequence;
+    let at = record(&host, at, "thought", "reasoning", said.clone()).await;
+    let run = ItemMetadata { task_id: "run".to_owned(), ..ItemMetadata::default() };
+    record_as(&host, at, "subagent-reply", "assistant_message", said, run).await;
+    let by = async |item: &str| {
+        let mut asked = ask("nested.md", &id);
+        asked["named"]["itemId"] = json!(item);
+        let answer = accepted(&host, WORKSPACES, "FindWorkspaceFiles", &asked).await;
+        answer["files"].as_array().map_or(0, Vec::len)
+    };
+    assert_eq!((by("thought").await, by("subagent-reply").await), (0, 1));
+    // A row the store does not hold names no folders: the path as written still opens.
     let mut unstored = ask("kept/read/read.md", &id);
-    unstored["named"]["itemId"] = json!("a-subagent-row");
+    unstored["named"]["itemId"] = json!("no-such-row");
     let answer = accepted(&host, WORKSPACES, "FindWorkspaceFiles", &unstored).await;
     assert_eq!(answer["files"][0]["path"], "kept/read/read.md");
 
@@ -93,7 +112,7 @@ async fn a_named_file_is_found_by_what_the_session_says_of_it() {
         let method = format!("{WORKSPACES}FindWorkspaceFiles");
         answered(&host, APP, &method, &request.to_string()).await.0
     };
-    assert_eq!(call(ask(&"n".repeat(513), &id)).await, "invalid_argument");
+    assert_eq!(call(ask(&"n".repeat(257), &id)).await, "invalid_argument");
     let other = accepted(&host, WORKSPACES, "CreateWorkspace", &json!({ "name": "other" })).await;
     let other = other["workspace"]["id"].as_str().unwrap().to_owned();
     assert_eq!(call(ask(NAME, &other)).await, "not_found", "another workspace was searched for this session");

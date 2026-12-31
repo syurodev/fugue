@@ -2,11 +2,17 @@
 //! search of its file names. Rows, order, groups and disabled reasons are the host's; nothing here derives a rule.
 //! Command and file names are untrusted text, drawn as plain text and never acted on by themselves.
 
+use std::collections::HashMap;
+use std::future::Future;
+use std::sync::{LazyLock, Mutex, PoisonError};
+
+use tokio::sync::oneshot;
+
 use super::client::HostClient;
 use super::error::LinkError;
 use super::methods::{FIND_WORKSPACE_FILES_RPC, GET_COMMAND_MENU_RPC, LIST_WORKSPACE_DIR_RPC};
 use super::pb::vendors as pb;
-use super::pb::workspace::{FindWorkspaceFilesRequest, ListWorkspaceDirRequest, NamedInSession};
+use super::pb::workspace::{FindWorkspaceFilesRequest, FindWorkspaceFilesResponse, ListWorkspaceDirRequest, NamedInSession};
 use super::session_tree::VendorKind;
 
 /// The longest slash query or file search the host takes, in bytes.
@@ -66,11 +72,15 @@ pub struct FoundPath {
     pub path: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Found {
     pub files: Vec<FoundPath>,
-    /// Some folder has more files than the host indexes.
+    /// Some folder has more files than the host indexes; for a named search, more files match than are given.
     pub truncated: bool,
+    /// A named search could not look everywhere and found nothing.
+    pub unfinished: bool,
+    /// A named search is not sure enough for its file to open without being picked.
+    pub confirm: bool,
 }
 
 /// What one menu read asks.
@@ -88,6 +98,8 @@ pub enum MenuRead {
     },
     /// Not a caret menu: the files a name pressed in the transcript may mean (FUG-710).
     Named {
+        /// The window that asks: its newer search drops the older call.
+        asker: u64,
         session_id: String,
         workspace_id: String,
         root_name: String,
@@ -143,15 +155,50 @@ impl HostClient {
                 let request = FindWorkspaceFilesRequest { workspace_id, query, limit: FIND_LIMIT, ..Default::default() };
                 let response = self.unary(&FIND_WORKSPACE_FILES_RPC, &request).await?;
                 let files = response.files.into_iter().map(|f| FoundPath { root_name: f.root_name, path: f.path }).collect();
-                Ok(MenuAnswer::Found(Found { files, truncated: response.truncated }))
+                Ok(MenuAnswer::Found(Found { files, truncated: response.truncated, ..Default::default() }))
             }
-            MenuRead::Named { session_id, workspace_id, root_name, item_id, name } => {
+            MenuRead::Named { asker, session_id, workspace_id, root_name, item_id, name } => {
                 let named = Some(NamedInSession { session_id, item_id, root_name });
-                let request = FindWorkspaceFilesRequest { workspace_id, query: name, limit: 0, named };
-                let response = self.unary(&FIND_WORKSPACE_FILES_RPC, &request).await?;
-                let files = response.files.into_iter().map(|f| FoundPath { root_name: f.root_name, path: f.path }).collect();
-                Ok(MenuAnswer::Found(Found { files, truncated: false }))
+                let request = FindWorkspaceFilesRequest { workspace_id, query: name.clone(), limit: 0, named };
+                let asked = self.unary(&FIND_WORKSPACE_FILES_RPC, &request);
+                let response = unless_asked_again(asker, asked).await.ok_or(LinkError::Unavailable)??;
+                Ok(MenuAnswer::Found(named_found(&name, response)))
             }
         }
     }
 }
+
+/// The named search each window waits for.
+static LOOKING: LazyLock<Mutex<HashMap<u64, oneshot::Sender<()>>>> = LazyLock::new(Default::default);
+
+/// `call`, dropped as soon as `asker` asks again: the host then stops looking. `None` when it was.
+async fn unless_asked_again<T>(asker: u64, call: impl Future<Output = T>) -> Option<T> {
+    let (newer, mut older) = oneshot::channel();
+    // The sender of the search before is dropped here, which ends it.
+    LOOKING.lock().unwrap_or_else(PoisonError::into_inner).insert(asker, newer);
+    tokio::select! {
+        answered = call => Some(answered),
+        _ = &mut older => None,
+    }
+}
+
+/// The answer of a named search. A host that did not read `named` has ranked the name as typed words: only the
+/// files whose path ends with it on whole parts count.
+fn named_found(name: &str, response: FindWorkspaceFilesResponse) -> Found {
+    let mut name = name;
+    while let Some(rest) = name.strip_prefix("./") {
+        name = rest;
+    }
+    let ends = |path: &str| path.strip_suffix(name).is_some_and(|head| head.is_empty() || head.ends_with('/'));
+    let files = response.files.into_iter().filter(|file| response.named || ends(&file.path));
+    Found {
+        files: files.map(|file| FoundPath { root_name: file.root_name, path: file.path }).collect(),
+        truncated: response.named && response.truncated,
+        unfinished: response.unfinished,
+        confirm: response.confirm,
+    }
+}
+
+#[cfg(test)]
+#[path = "composer_menu_tests.rs"]
+mod tests;

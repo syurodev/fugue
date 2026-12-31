@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use super::*;
+use crate::files::rank::{ends_with_parts, Folders};
 use crate::tests::Fixture;
 
 const NAME: &str = "2026-12-31-example.md";
@@ -17,6 +18,7 @@ struct Case {
     fx: Fixture,
     root: PathBuf,
     workspace: Workspace,
+    index: FileIndex,
     folders: Vec<String>,
     touched: Vec<String>,
 }
@@ -25,7 +27,7 @@ impl Case {
     fn new() -> Self {
         let fx = Fixture::new();
         let (root, workspace) = fx.workspace();
-        Self { fx, root, workspace, folders: Vec::new(), touched: Vec::new() }
+        Self { fx, root, workspace, index: FileIndex::new(), folders: Vec::new(), touched: Vec::new() }
     }
 
     /// An inner repository that ignores its `docs` in the given file.
@@ -36,14 +38,22 @@ impl Case {
         std::fs::write(file, "docs/\n").unwrap();
     }
 
-    fn find_until(&self, name: &str, expired: &dyn Fn() -> bool) -> Vec<String> {
-        let named = NamedFile { root: "repo", name, folders: &self.folders, touched: &self.touched };
-        let found = self.fx.service.find_named(&self.workspace, &FileIndex::new(), &named, expired, &AtomicBool::new(false));
-        found.into_iter().map(|file| file.path).collect()
+    /// The steps in the host's order.
+    fn hits(&self, name: &str, expired: &dyn Fn() -> bool) -> NamedHits {
+        if let Some(file) = self.fx.service.named_as_written(&self.workspace, "repo", name) {
+            return NamedHits { files: vec![file], ..NamedHits::default() };
+        }
+        let named = NamedFile { root: "repo", name, folders: &self.folders };
+        let stop = AtomicBool::new(false);
+        let hits = self.fx.service.named_in_folders(&self.workspace, &named, expired, &stop);
+        if !hits.files.is_empty() {
+            return hits;
+        }
+        self.fx.service.named_elsewhere(&self.workspace, &self.index, &named, &self.touched, expired, &stop)
     }
 
     fn find(&self, name: &str) -> Vec<String> {
-        self.find_until(name, &|| false)
+        self.hits(name, &|| false).files.into_iter().map(|file| file.path).collect()
     }
 }
 
@@ -124,19 +134,132 @@ fn no_more_folders_files_or_records_than_the_caps_are_looked_at() {
     case.touched = vec![format!("missing/{NAME}"); NAMED_TOUCHED];
     case.touched.push(format!("hidden0/{NAME}"));
     assert!(case.find(NAME).is_empty(), "a record past the cap was looked at");
-    case.touched = (0..=NAMED_FOUND).map(|n| format!("hidden{n}/{NAME}")).collect();
-    assert_eq!(case.find(NAME).len(), NAMED_FOUND);
+    case.touched = (0..NAMED_FOUND).map(|n| format!("hidden{n}/{NAME}")).collect();
+    let all = case.hits(NAME, &|| false);
+    assert_eq!((all.files.len(), all.cut), (NAMED_FOUND, false));
+    case.touched.push(format!("hidden{NAMED_FOUND}/{NAME}"));
+    let more = case.hits(NAME, &|| false);
+    assert_eq!((more.files.len(), more.cut), (NAMED_FOUND, true));
 }
 
 #[test]
-fn the_search_ends_when_its_time_is_over() {
+fn no_more_folders_of_the_root_than_the_cap_are_looked_at_for_a_repository() {
+    let case = Case::new();
+    for n in 0..=REPOSITORIES {
+        write(&case.root, &format!("r{n:03}/.git/HEAD"));
+    }
+    std::fs::write(case.root.join(".gitignore"), "kept/\n").unwrap();
+    write(&case.root, &format!("r{REPOSITORIES:03}/kept/{NAME}"));
+    assert!(case.find(&format!("kept/{NAME}")).is_empty());
+    write(&case.root, &format!("r000/kept/{NAME}"));
+    assert_eq!(case.find(&format!("kept/{NAME}")), [format!("r000/kept/{NAME}")]);
+}
+
+#[test]
+fn a_search_out_of_time_says_so_and_keeps_what_the_index_holds() {
     let mut case = Case::new();
     write(&case.root, &format!("docs/{NAME}"));
     case.folders = vec!["docs".to_owned()];
-    assert!(case.find_until(NAME, &|| true).is_empty());
+    // The folder was not looked in, but the index is not held back by the clock.
+    let hits = case.hits(NAME, &|| true);
+    assert_eq!(hits.files.len(), 1);
+    case.folders.clear();
+    std::fs::write(case.root.join(".gitignore"), "docs/\n").unwrap();
+    case.touched = vec![format!("docs/{NAME}")];
+    case.index.clear();
     let looks = Cell::new(0);
-    let after_one = || looks.replace(looks.get() + 1) > 0;
-    assert!(case.find_until(NAME, &after_one).is_empty());
+    let after_none = || looks.replace(looks.get() + 1) == usize::MAX;
+    assert_eq!(case.hits(NAME, &after_none).files.len(), 1);
+    let hits = case.hits(NAME, &|| true);
+    assert!(hits.files.is_empty() && hits.unfinished);
+    case.touched.clear();
+    assert!(!case.hits(NAME, &|| false).unfinished);
+}
+
+#[test]
+fn the_folder_the_message_names_comes_before_a_namesake_elsewhere() {
+    let mut case = Case::new();
+    case.repository("repo-a", ".gitignore");
+    case.repository("repo-b", ".gitignore");
+    write(&case.root, "repo-a/plan.md");
+    write(&case.root, "repo-b/docs/plan.md");
+    case.folders = vec!["docs".to_owned()];
+    case.touched = vec!["repo-a/plan.md".to_owned()];
+    assert_eq!(case.find("plan.md"), ["repo-b/docs/plan.md"]);
+}
+
+#[test]
+fn files_in_a_named_folder_lead_and_one_in_none_is_not_sure() {
+    let mut case = Case::new();
+    write(&case.root, "a/plan.md");
+    write(&case.root, "x/y/docs/sub/plan.md");
+    write(&case.root, "x/y/z/docs/plan.md");
+    // Not where the folder and name join, so the index is asked.
+    case.folders = vec!["docs".to_owned()];
+    assert_eq!(case.find("plan.md"), ["x/y/z/docs/plan.md", "x/y/docs/sub/plan.md", "a/plan.md"]);
+    assert!(!case.hits("plan.md", &|| false).unsure);
+    case.folders = vec!["nowhere".to_owned()];
+    case.touched = vec!["x/y/z/docs/plan.md".to_owned()];
+    let hits = case.hits("plan.md", &|| false);
+    assert_eq!((hits.files.len(), hits.unsure), (1, true));
+    case.folders.clear();
+    assert!(!case.hits("plan.md", &|| false).unsure);
+    // Recorded paths are ranked too.
+    case.folders = vec!["docs".to_owned()];
+    case.touched = vec!["a/plan.md".to_owned(), "x/y/z/docs/plan.md".to_owned()];
+    assert_eq!(case.find("plan.md"), ["x/y/z/docs/plan.md", "a/plan.md"]);
+}
+
+#[test]
+fn a_search_gives_nothing_outside_the_roots() {
+    let mut case = Case::new();
+    let outside = case.fx.tmp.dir("outside");
+    write(&outside, NAME);
+    let outside_text = outside.to_string_lossy().into_owned();
+    case.folders = vec![outside_text.clone()];
+    case.touched = vec![format!("{outside_text}/{NAME}")];
+    assert!(case.find(NAME).is_empty());
+    // A folder written whole that lies in a root is one.
+    write(&case.root, &format!("kept/{NAME}"));
+    std::fs::write(case.root.join(".gitignore"), "kept/\n").unwrap();
+    case.touched.clear();
+    case.folders = vec![case.root.join("kept").to_string_lossy().into_owned()];
+    assert_eq!(case.find(NAME), [format!("kept/{NAME}")]);
+}
+
+#[test]
+fn a_whole_path_is_not_joined_below_a_repository() {
+    let mut case = Case::new();
+    case.repository("some-service", ".gitignore");
+    let whole = case.fx.tmp.dir("elsewhere").to_string_lossy().into_owned();
+    // The same parts below a repository are another file.
+    write(&case.root, &format!("some-service{whole}/{NAME}"));
+    std::fs::write(case.root.join(".gitignore"), "some-service/\n").unwrap();
+    case.touched = vec![format!("{whole}/{NAME}")];
+    case.folders = vec![whole];
+    assert!(case.find(NAME).is_empty());
+}
+
+#[test]
+fn two_names_of_one_file_are_one_row() {
+    let mut case = Case::new();
+    write(&case.root, &format!("a/{NAME}"));
+    std::fs::create_dir_all(case.root.join("b")).unwrap();
+    std::fs::hard_link(case.root.join("a").join(NAME), case.root.join("b").join(NAME)).unwrap();
+    case.folders = vec!["a".to_owned(), "b".to_owned()];
+    assert_eq!(case.find(NAME), [format!("a/{NAME}")]);
+}
+
+#[test]
+fn a_name_composed_in_one_way_finds_one_composed_in_the_other() {
+    let case = Case::new();
+    let (nfc, nfd) = ("caf\u{e9}.md", "cafe\u{301}.md");
+    assert!(ends_with_parts(&format!("docs/{nfd}"), nfc) && ends_with_parts(&format!("docs/{nfc}"), nfd));
+    write(&case.root, &format!("docs/{nfd}"));
+    assert_eq!(case.find(nfc), [format!("docs/{nfd}")]);
+    let folders = ["e\u{301}te".to_owned()];
+    let ranked = Folders::new(folders.iter(), nfc, "");
+    assert_eq!(ranked.rank(&format!("repo/\u{e9}te/{nfd}"), ""), 2);
 }
 
 #[test]

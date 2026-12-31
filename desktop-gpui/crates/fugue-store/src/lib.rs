@@ -298,7 +298,7 @@ pub use workspace_config_model::{
 };
 
 pub use fugue_hostlink::{FileKind, MAX_CHECK_FILES};
-pub use fugue_hostlink::{FoundPath, MenuAnswer, MenuRead};
+pub use fugue_hostlink::{Found, FoundPath, MenuAnswer, MenuRead, MAX_MENU_QUERY_BYTES};
 // The one hostlink type the views need; the store re-exports it so modules never depend on the hostlink.
 pub use fugue_hostlink::{
     pb::transcript::{

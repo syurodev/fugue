@@ -204,6 +204,8 @@ impl DemoComposer {
     fn answer(&mut self, command: ComposerCommand) -> Vec<ComposerUpdate> {
         self.seq += 1;
         match command {
+            // A search that is still looking, for a test to answer itself.
+            ComposerCommand::Menu { read: fugue_hostlink::MenuRead::Named { name, .. }, .. } if name == "slow.md" => Vec::new(),
             ComposerCommand::Menu { ticket, session_id, requester, read } => {
                 let result = crate::demo_menu::answer(&read).map(Box::new).map_err(|()| RpcFailure { code: "not_found".into() });
                 vec![ComposerUpdate::Menu { ticket, session_id, requester, result }]

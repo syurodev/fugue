@@ -84,13 +84,9 @@ pub(crate) fn answer(read: &MenuRead) -> Result<MenuAnswer, ()> {
             let mut files: Vec<_> = FILES.iter().filter_map(|path| matching(path.rsplit('/').next()?, query).map(|t| (t, path))).collect();
             files.sort_by_key(|f| f.0);
             let files = files.into_iter().map(|(_, path)| FoundPath { root_name: "desktop-gpui".into(), path: (*path).into() }).collect();
-            Ok(MenuAnswer::Found(Found { files, truncated: false }))
+            Ok(MenuAnswer::Found(Found { files, ..Default::default() }))
         }
         // The demo has no disk.
-        MenuRead::Named { root_name, name, .. } => {
-            let found = crate::demo_names::found(name).into_iter();
-            let files = found.map(|path| FoundPath { root_name: root_name.clone(), path }).collect();
-            Ok(MenuAnswer::Found(Found { files, truncated: false }))
-        }
+        MenuRead::Named { root_name, name, .. } => Ok(MenuAnswer::Found(crate::demo_names::found(root_name, name))),
     }
 }

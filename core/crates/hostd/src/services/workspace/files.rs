@@ -17,7 +17,7 @@ use super::{links, marks, watch, Caller, WorkspaceHost};
 use crate::errors::rpc_error;
 use crate::services::dedup::fingerprint;
 
-const QUERY_MAX_BYTES: usize = 256;
+pub(super) const QUERY_MAX_BYTES: usize = 256;
 
 /// A count as the API carries it. Files are capped far below the limit.
 pub(super) fn wire(n: impl TryInto<i64>) -> i64 {

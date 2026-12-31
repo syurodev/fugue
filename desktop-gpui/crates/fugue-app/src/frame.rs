@@ -393,7 +393,7 @@ impl Render for AppFrame {
             .text_size(px(13.0))
             .child(self.render_title_bar(cx))
             .child(body)
-            .child(self.finder.menu.clone());
+            .children(self.finder.layers());
         self.surface(frame)
     }
 }

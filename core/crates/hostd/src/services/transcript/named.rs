@@ -3,26 +3,17 @@
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_transcript::{folders_named, tool_file, Content, Kind};
+use fugue_vault::Snapshot;
 use fugue_vendorstore::{refusal_of, Refusal, StoredItem};
 use fugue_workspace::files::{ends_with_parts, NAMED_FOLDERS, NAMED_TOUCHED};
 use tokio::time::Instant;
 
 use super::content;
-use super::read::hides_text;
 use super::{session_error, Transcripts};
 
 /// The items one read scans, and how far back the scan goes.
 const PAGE: usize = 500;
 const PAGES: usize = 8;
-
-/// What the search for a named file starts from.
-#[derive(Default)]
-pub(crate) struct Names {
-    pub(crate) workspace_id: String,
-    pub(crate) folders: Vec<String>,
-    /// Newest first.
-    pub(crate) touched: Vec<String>,
-}
 
 /// The files an item says it worked on.
 fn worked_on(content: Content) -> Vec<String> {
@@ -36,31 +27,41 @@ fn worked_on(content: Content) -> Vec<String> {
 }
 
 impl Transcripts {
-    /// `None` while the vault is locked. `name` picks the files that end with it; the scan stops at `until`.
-    pub(crate) async fn names(&self, session: &str, item: &str, name: &str, until: Instant) -> Result<Option<Names>, Error> {
+    /// The session's workspace and the unlock it is read in; `None` while the vault is locked.
+    pub(crate) async fn named_begin(&self, session: &str) -> Result<Option<(String, Snapshot)>, Error> {
         let row = self.store.snapshot(session).await.map_err(session_error)?;
-        let mut names = Names { workspace_id: row.workspace_id, ..Names::default() };
-        let Some(epoch) = self.read_epoch().await? else { return Ok(None) };
-        // A row of a subagent's own view is no item of the session: it names no folders, the other steps still do.
+        Ok(self.read_epoch().await?.map(|epoch| (row.workspace_id, epoch)))
+    }
+
+    /// Whether the vault is still in the unlock `epoch`.
+    pub(crate) fn named_still(&self, epoch: &Snapshot) -> bool {
+        self.still(epoch)
+    }
+
+    /// The folders the reply `item` names. A tool's or a thought's text names none, nor does a row the store does
+    /// not hold.
+    pub(crate) async fn named_folders(&self, session: &str, item: &str) -> Result<Vec<String>, Error> {
         let stored = match self.store.stored_item(session, item).await {
-            Ok(stored) => Some(stored),
-            Err(error) if refusal_of(&error) == Some(Refusal::ItemNotFound) => None,
+            Ok(stored) => stored,
+            Err(error) if refusal_of(&error) == Some(Refusal::ItemNotFound) => return Ok(Vec::new()),
             Err(error) => return Err(error),
         };
-        if let Some(stored) = stored {
-            let kind = Kind::parse(&stored.kind);
-            if matches!(kind, Kind::UserMessage | Kind::AssistantMessage) {
-                if let Some(content) = self.opened(session, &stored).await? {
-                    let view = content::item_view(content, kind, self.mask.as_ref());
-                    names.folders = folders_named(&view.text, kind == Kind::UserMessage, NAMED_FOLDERS);
-                }
-            }
+        let kind = Kind::parse(&stored.kind);
+        if kind != Kind::AssistantMessage {
+            return Ok(Vec::new());
         }
+        let Some(content) = self.opened(session, &stored).await? else { return Ok(Vec::new()) };
+        Ok(folders_named(&content::item_view(content, kind, self.mask.as_ref()).text, NAMED_FOLDERS))
+    }
+
+    /// The paths the session worked on that end with `name`, newest first, and whether `until` cut the scan.
+    pub(crate) async fn named_touched(&self, session: &str, name: &str, until: Instant) -> Result<(Vec<String>, bool), Error> {
         let name = name.trim_start_matches("./");
+        let mut touched = Vec::new();
         let mut before = 0;
         for _ in 0..PAGES {
-            if names.touched.len() >= NAMED_TOUCHED || Instant::now() >= until {
-                break;
+            if Instant::now() >= until {
+                return Ok((touched, true));
             }
             let items = self.store.transcript(session, before, PAGE).await.map_err(session_error)?;
             let Some(oldest) = items.first() else { break };
@@ -69,10 +70,13 @@ impl Transcripts {
                 .iter()
                 .rev()
                 .filter(|item| matches!(Kind::parse(&item.kind), Kind::ToolCall | Kind::FileChange | Kind::TurnDiff))
-                .filter(|item| !item.payload_id.is_empty() && !hides_text(item))
+                .filter(|item| !item.payload_id.is_empty())
                 .collect();
             let mut rest = worked.as_slice();
-            while !rest.is_empty() && names.touched.len() < NAMED_TOUCHED && Instant::now() < until {
+            while !rest.is_empty() {
+                if Instant::now() >= until {
+                    return Ok((touched, true));
+                }
                 let ids = rest.iter().map(|item| item.payload_id.clone()).collect();
                 let opened = self.store.open_payloads(session, ids).await?;
                 if opened.is_empty() {
@@ -84,14 +88,17 @@ impl Transcripts {
                     let Ok(plain) = plain else { continue };
                     let Ok(Some(content)) = content::decode(Kind::parse(&item.kind), plain.reveal()) else { continue };
                     for path in worked_on(content) {
-                        if ends_with_parts(&path, name) && !names.touched.contains(&path) {
-                            names.touched.push(path);
+                        if ends_with_parts(&path, name) && !touched.contains(&path) {
+                            touched.push(path);
                         }
                     }
+                }
+                if touched.len() >= NAMED_TOUCHED {
+                    return Ok((touched, false));
                 }
                 rest = later;
             }
         }
-        Ok(self.still(&epoch).then_some(names))
+        Ok((touched, false))
     }
 }

@@ -3560,7 +3560,8 @@ type FindWorkspaceFilesRequest struct {
 	// files the name may mean, from the first of these that has one: the path below `root_name`; below a folder
 	// the message names; a file the session worked on; a file of the roots whose path ends with it on whole
 	// parts; below a repository that stands right below the root. A file outside every root has no root_name
-	// and an absolute path. failed_precondition while the vault is locked.
+	// and an absolute path. Only the path as written may lie outside every root. failed_precondition while the
+	// vault is locked.
 	Named         *NamedInSession `protobuf:"bytes,4,opt,name=named,proto3" json:"named,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3742,8 +3743,14 @@ type FindWorkspaceFilesResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Files []*FoundFile           `protobuf:"bytes,1,rep,name=files,proto3" json:"files,omitempty"`
 	// True when some root has more files than the host indexes (50,000 per root); files past the cap
-	// cannot be found.
-	Truncated     bool `protobuf:"varint,2,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	// cannot be found. For a named search: more files match than are given.
+	Truncated bool `protobuf:"varint,2,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	// A named search ran out of time or of index before it could say that there is no file.
+	Unfinished bool `protobuf:"varint,3,opt,name=unfinished,proto3" json:"unfinished,omitempty"`
+	// A named search is not sure enough of its files for one to open without being picked.
+	Confirm bool `protobuf:"varint,4,opt,name=confirm,proto3" json:"confirm,omitempty"`
+	// Set by a host that read `named`: one that did not has ranked `query` as typed words.
+	Named         bool `protobuf:"varint,5,opt,name=named,proto3" json:"named,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3788,6 +3795,27 @@ func (x *FindWorkspaceFilesResponse) GetFiles() []*FoundFile {
 func (x *FindWorkspaceFilesResponse) GetTruncated() bool {
 	if x != nil {
 		return x.Truncated
+	}
+	return false
+}
+
+func (x *FindWorkspaceFilesResponse) GetUnfinished() bool {
+	if x != nil {
+		return x.Unfinished
+	}
+	return false
+}
+
+func (x *FindWorkspaceFilesResponse) GetConfirm() bool {
+	if x != nil {
+		return x.Confirm
+	}
+	return false
+}
+
+func (x *FindWorkspaceFilesResponse) GetNamed() bool {
+	if x != nil {
+		return x.Named
 	}
 	return false
 }
@@ -4081,10 +4109,15 @@ const file_fugue_workspace_v1_workspace_proto_rawDesc = "" +
 	"\troot_name\x18\x03 \x01(\tR\brootName\"<\n" +
 	"\tFoundFile\x12\x1b\n" +
 	"\troot_name\x18\x01 \x01(\tR\brootName\x12\x12\n" +
-	"\x04path\x18\x02 \x01(\tR\x04path\"o\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\"\xbf\x01\n" +
 	"\x1aFindWorkspaceFilesResponse\x123\n" +
 	"\x05files\x18\x01 \x03(\v2\x1d.fugue.workspace.v1.FoundFileR\x05files\x12\x1c\n" +
-	"\ttruncated\x18\x02 \x01(\bR\ttruncated*e\n" +
+	"\ttruncated\x18\x02 \x01(\bR\ttruncated\x12\x1e\n" +
+	"\n" +
+	"unfinished\x18\x03 \x01(\bR\n" +
+	"unfinished\x12\x18\n" +
+	"\aconfirm\x18\x04 \x01(\bR\aconfirm\x12\x14\n" +
+	"\x05named\x18\x05 \x01(\bR\x05named*e\n" +
 	"\rConfigPatchOp\x12\x1f\n" +
 	"\x1bCONFIG_PATCH_OP_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13CONFIG_PATCH_OP_SET\x10\x01\x12\x1a\n" +

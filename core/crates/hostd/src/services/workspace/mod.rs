@@ -115,7 +115,7 @@ pub(crate) struct WorkspaceHost {
     probe: Probe,
     baselines: OnceLock<TurnBaselines>,
     marks: OnceLock<marks::MarkSource>,
-    named: OnceLock<Box<named::NamedSource>>,
+    named: OnceLock<Box<dyn named::NamedRecords>>,
     watch: watch::Watch,
     supervisor: Supervisor,
 }

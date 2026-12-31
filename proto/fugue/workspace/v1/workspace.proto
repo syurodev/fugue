@@ -405,7 +405,8 @@ message FindWorkspaceFilesRequest {
   // files the name may mean, from the first of these that has one: the path below `root_name`; below a folder
   // the message names; a file the session worked on; a file of the roots whose path ends with it on whole
   // parts; below a repository that stands right below the root. A file outside every root has no root_name
-  // and an absolute path. failed_precondition while the vault is locked.
+  // and an absolute path. Only the path as written may lie outside every root. failed_precondition while the
+  // vault is locked.
   NamedInSession named = 4;
 }
 message NamedInSession {
@@ -422,8 +423,14 @@ message FoundFile {
 message FindWorkspaceFilesResponse {
   repeated FoundFile files = 1;
   // True when some root has more files than the host indexes (50,000 per root); files past the cap
-  // cannot be found.
+  // cannot be found. For a named search: more files match than are given.
   bool truncated = 2;
+  // A named search ran out of time or of index before it could say that there is no file.
+  bool unfinished = 3;
+  // A named search is not sure enough of its files for one to open without being picked.
+  bool confirm = 4;
+  // Set by a host that read `named`: one that did not has ranked `query` as typed words.
+  bool named = 5;
 }
 
 service WorkspaceService {

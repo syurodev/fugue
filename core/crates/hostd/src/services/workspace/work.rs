@@ -41,15 +41,17 @@ pub(super) enum Lane {
     Search,
     /// Looks at its open files.
     Look,
+    /// Looks for a file a transcript names: a lane of its own, so that Quick open never waits behind it.
+    Named,
 }
 
 struct Gate {
-    lanes: [Arc<Semaphore>; 4],
+    lanes: [Arc<Semaphore>; 5],
 }
 
 impl Default for Gate {
     fn default() -> Self {
-        Self { lanes: [1, FILE_CALLS, 1, 1].map(|at_once| Arc::new(Semaphore::new(at_once))) }
+        Self { lanes: [1, FILE_CALLS, 1, 1, 1].map(|at_once| Arc::new(Semaphore::new(at_once))) }
     }
 }
 
