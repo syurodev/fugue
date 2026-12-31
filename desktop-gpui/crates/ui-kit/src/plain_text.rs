@@ -97,12 +97,15 @@ fn highlighter(colors: Arc<Mutex<Colors>>) -> Arc<Highlighter> {
     Arc::new(move |block| {
         let colors = colors.lock().unwrap_or_else(PoisonError::into_inner);
         let code = block.code();
-        // The ranges index the text; a parser that changed a byte (a NUL, say) gets plain text, not shifted colours.
-        if code.trim_end_matches('\n') != colors.text.trim_end_matches('\n') {
+        // The ranges index the text; a parser that changed a byte (a NUL, say) gets plain text, not shifted colours. It
+        // drops the last line end, both bytes of a CRLF one.
+        let ends = |text: &str| text.trim_end_matches(['\n', '\r']).len();
+        if code.get(..ends(&code)) != colors.text.get(..ends(&colors.text)) {
             return Vec::new();
         }
+        let clipped = colors.highlights.iter().map(|(range, style)| (range.start..range.end.min(code.len()), *style));
         let fits = |r: &Range<usize>| r.start < r.end && code.is_char_boundary(r.start) && code.is_char_boundary(r.end);
-        colors.highlights.iter().filter(|(range, _)| fits(range)).cloned().collect()
+        clipped.filter(|(range, _)| fits(range)).collect()
     })
 }
 
@@ -169,10 +172,10 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
-    use gpui::{div, prelude::*, Context, TestAppContext, Window};
+    use gpui::{div, prelude::*, Context, HighlightStyle, TestAppContext, Window};
     use gpui_base::text::{CodeBlock, TextView, TextViewDefaults};
 
-    use super::{fenced, plain_text};
+    use super::{fenced, highlighter, plain_text, Colors, Highlights};
 
     struct Message;
 
@@ -202,22 +205,25 @@ mod tests {
         assert_eq!(asked.load(Ordering::Relaxed), 0);
     }
 
-    struct Code(Arc<Mutex<Vec<String>>>);
+    struct Code(Arc<Mutex<Vec<Highlights>>>);
 
     impl gpui::Render for Code {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let text = "a\r\nbb\r\n";
+            let highlights = [0..1, 3..5, 5..7].map(|range| (range, HighlightStyle::default())).to_vec();
+            let paint = highlighter(Arc::new(Mutex::new(Colors { text: text.into(), highlights })));
             let seen = self.0.clone();
-            let view = TextView::markdown("code", fenced("a\r\nbb\r\n"));
+            let view = TextView::markdown("code", fenced(text));
             div().child(view.shared_code_block_highlighter(Arc::new(move |block: &CodeBlock| {
-                seen.lock().unwrap().push(block.code().to_string());
+                seen.lock().unwrap().push(paint(block));
                 Vec::new()
             })))
         }
     }
 
-    /// The colours are dropped when the parser changes a byte, so it must leave the line ends of a CRLF file.
+    /// The parser drops the last line end of a CRLF text, both bytes: the colours must stay.
     #[gpui::test]
-    fn the_parser_leaves_crlf_line_ends_as_they_are(cx: &mut TestAppContext) {
+    fn a_crlf_text_keeps_its_colours(cx: &mut TestAppContext) {
         cx.update(|cx| {
             gpui_component::init(cx);
             crate::apply(gpui_component::ThemeMode::Dark, cx);
@@ -228,7 +234,8 @@ mod tests {
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let seen = seen.lock().unwrap();
-        assert_eq!(seen.first().map(|code| code.trim_end_matches('\n')), Some("a\r\nbb\r"));
+        let ranges: Vec<_> = seen.first().into_iter().flatten().map(|(range, _)| range.clone()).collect();
+        assert_eq!(ranges, [0..1, 3..5]);
     }
 
     #[test]
