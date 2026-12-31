@@ -6,7 +6,7 @@ use gpui::{div, AnyElement, App, Div, ElementId, SharedString, Stateful};
 use gpui_component::{h_flex, v_flex};
 
 use fugue_store::{TranscriptGroupEntry, TranscriptRowRecord};
-use ui_kit::{chevron_slot, pill, pressable, running_dot, unfold, Press, Tokens, LINE_QUIET, TEXT_SM};
+use ui_kit::{chevron_slot, pill, pressable, running_dot, unfold, working_text, Press, Tokens, LINE_QUIET, TEXT_SM};
 
 use crate::trow::Ctx;
 use crate::trow_line::{line, line_with_children};
@@ -16,12 +16,14 @@ use ui_kit::px;
 fn trigger(
     id: impl Into<ElementId>,
     (open, press): (bool, Option<Press>),
-    running: bool,
+    (running, sweep): (bool, Option<u64>),
     title: SharedString,
     on_toggle: impl Fn(&mut App) + 'static,
     cx: &App,
 ) -> Stateful<Div> {
     let t = Tokens::of(cx);
+    let id = id.into();
+    let words = working_text("work-sweep", title, sweep);
     let head = h_flex().id(id).min_h(px(LINE_QUIET)).px_1().gap_2().items_center().child(chevron_slot(open, press)).child(
         div()
             .min_w_0()
@@ -31,7 +33,7 @@ fn trigger(
             .text_size(px(TEXT_SM))
             .font_weight(gpui::FontWeight::MEDIUM)
             .text_color(if running { t.fg } else { t.fg_muted })
-            .child(title),
+            .child(words),
     );
     pressable(head, on_toggle, cx).children(running.then(|| running_dot(cx)))
 }
@@ -44,7 +46,7 @@ fn fold(group_key: &str, entry: &TranscriptGroupEntry, ctx: &Ctx, cx: &App) -> A
     let head = trigger(
         SharedString::from(format!("fold:{key}")),
         (open, press),
-        false,
+        (false, None),
         entry.label.clone().into(),
         ctx.toggler(&key, default),
         cx,
@@ -64,7 +66,7 @@ pub fn group(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
     let mut head = trigger(
         SharedString::from(format!("work:{}", row.key)),
         (open, press),
-        group.running,
+        (group.running, ctx.shimmer.row(&row.key)),
         group.header.clone().into(),
         ctx.toggler(&row.key, group.open_by_default),
         cx,

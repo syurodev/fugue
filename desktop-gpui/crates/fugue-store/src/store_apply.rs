@@ -111,6 +111,7 @@ impl SessionStore {
                 }
                 let came_back = matches!(state, LinkState::Connected { .. }) && !matches!(self.link, LinkState::Connected { .. });
                 self.link = state;
+                self.panes.set_offline(!matches!(self.link, LinkState::Connected { .. }), cx);
                 if came_back {
                     // A host that restarted may have locked; the old answer no longer counts.
                     self.vault.update(cx, |v, cx| v.reconnected(cx));

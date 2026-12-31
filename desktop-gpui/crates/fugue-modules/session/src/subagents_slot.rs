@@ -5,7 +5,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use fugue_store::{SubagentRun, SubagentsPhase, SubagentsStore, Transcript};
+use fugue_store::{ApprovalsStore, Lit, Shimmer, SubagentRun, SubagentsPhase, SubagentsStore, Transcript};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context, ElementId, Entity, FontWeight, IntoElement, Render, SharedString, Window};
 use gpui_component::message_scroller::MessageScroller;
@@ -14,7 +14,7 @@ use gpui_kit_assets::IconName as Lucide;
 
 use ui_kit::{
     button, labeled_icon_button, lucide, pill, pressable, running_dot, scroll_y, waiting, while_selecting, ButtonKind, ControlSize,
-    EmptyState, Tokens, COLUMN, GUTTER, ICON_SM, RADIUS_CARD, TEXT_CAPTION, TEXT_SM,
+    EmptyState, SweepClock, Tokens, COLUMN, GUTTER, ICON_SM, RADIUS_CARD, TEXT_CAPTION, TEXT_SM,
 };
 
 use crate::subagents_now_bar::now_bar;
@@ -25,9 +25,17 @@ use ui_kit::px;
 const LIST_ROW_MIN_H: f32 = 48.0;
 const HEADER_GAP: f32 = 8.0;
 
+#[path = "subagents_light.rs"]
+mod light;
+
 pub struct SubagentsSlotView {
     store: Entity<SubagentsStore>,
     transcript: Entity<Transcript>,
+    /// A pending request of the session keeps a run's live line still (FUG-706).
+    approvals: Entity<ApprovalsStore>,
+    /// When the open run's shimmering place sweeps, and what of it sweeps in this frame.
+    sweep: SweepClock<Shimmer>,
+    lit: Lit,
     on_open_inbox: OpenInboxFn,
     on_open_file: fugue_docview::OpenFile,
 }
@@ -36,13 +44,23 @@ impl SubagentsSlotView {
     pub fn new(
         store: Entity<SubagentsStore>,
         transcript: Entity<Transcript>,
+        approvals: Entity<ApprovalsStore>,
         on_open_inbox: impl Fn(String, &mut App) + 'static,
         on_open_file: fugue_docview::OpenFile,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
         cx.observe(&transcript, |_, _, cx| cx.notify()).detach();
-        Self { store, transcript, on_open_inbox: Rc::new(on_open_inbox), on_open_file }
+        cx.observe(&approvals, |_, _, cx| cx.notify()).detach();
+        Self {
+            store,
+            transcript,
+            approvals,
+            sweep: SweepClock::default(),
+            lit: Lit::default(),
+            on_open_inbox: Rc::new(on_open_inbox),
+            on_open_file,
+        }
     }
 
     /// What a file pressed in a run's rows is handed to.
@@ -284,6 +302,7 @@ impl SubagentsSlotView {
             held.update(cx, |s, cx| s.hold_view(cx)).ok();
         });
         let row_hold = hold.clone();
+        let lit = self.lit.clone();
         let scroller = MessageScroller::new("subagent-transcript", scroll_state, move |ix, _, cx| {
             let Ok(tr) = tr_weak.upgrade().ok_or(()) else { return div().into_any_element() };
             sub_weak
@@ -301,6 +320,7 @@ impl SubagentsSlotView {
                         open_file: open_file.clone(),
                         run: Some(&sub_weak),
                         hold: row_hold.clone(),
+                        shimmer: &lit,
                     };
                     Some(trow_subagent::render(row, &row_wording, &ctx, cx))
                 })
@@ -366,6 +386,7 @@ impl SubagentsSlotView {
 
 impl Render for SubagentsSlotView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.light(cx);
         let state = self.store.read(cx).state();
         if state.locked() {
             return Self::render_locked();
