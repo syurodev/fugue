@@ -7,16 +7,16 @@ use super::{listed, refresh, Rig, WAIT};
 use crate::services::served::until;
 use crate::services::workitems::gh::{Failed, Gh, Limits};
 
-const LIST: &str = "auth status --hostname=github.com";
-const TOKEN: &str = "auth token --hostname=github.com --user=second-user";
+pub(super) const LIST: &str = "auth status --hostname=github.com";
+pub(super) const TOKEN: &str = "auth token --hostname=github.com --user=second-user";
 /// The token of the second account of the fake `gh`, which alone sees the repository.
-const SECRET: &str = "made-up-token-of-the-second-user";
+pub(super) const SECRET: &str = "made-up-token-of-the-second-user";
 
-fn account(login: &str, state: &str, active: bool) -> String {
+pub(super) fn account(login: &str, state: &str, active: bool) -> String {
     format!(r#"{{"state":"{state}","active":{active},"login":"{login}"}}"#)
 }
 
-fn accounts(host: &str, others: &[&str]) -> String {
+pub(super) fn accounts(host: &str, others: &[&str]) -> String {
     let mut all = vec![account("first-user", "success", true)];
     all.extend(others.iter().map(|login| account(login, "success", false)));
     format!(r#"{{"hosts":{{"{host}":[{}]}}}}"#, all.join(","))
@@ -24,20 +24,20 @@ fn accounts(host: &str, others: &[&str]) -> String {
 
 impl Rig {
     /// Two accounts are signed in; the repository is the second's alone.
-    fn private(&self) {
+    pub(super) fn private(&self) {
         self.answers("private", SECRET);
         self.answers("accounts.json", &accounts("github.com", &["second-user"]));
         self.answers("token-second-user", &format!("{SECRET}\n"));
     }
 
     /// Nothing `gh` was told on its command line, and nothing the host logged, holds the token.
-    fn keeps_the_token(&self) {
+    pub(super) fn keeps_the_token(&self) {
         let calls = self.calls();
         assert!(!calls.iter().any(|call| call.contains(SECRET) || call.contains("auth switch")), "{calls:?}");
         assert!(!self.host.log().contains(SECRET), "the token is in the log");
     }
 
-    fn calls_since(&self, seen: usize) -> Vec<String> {
+    pub(super) fn calls_since(&self, seen: usize) -> Vec<String> {
         self.calls().split_off(seen)
     }
 }
@@ -91,7 +91,7 @@ async fn a_remembered_account_that_no_longer_sees_it_is_forgotten() {
     super::pulls::read(&work).await;
     // The repository is the active account's now.
     rig.forget("private");
-    rig.answers("token-second-user", "");
+    rig.forget("token-second-user");
     clock.advance(Duration::from_secs(60));
     let seen = rig.calls().len();
     work.pulls.list("s-1", true).await.unwrap();
@@ -235,7 +235,7 @@ async fn an_enterprise_host_takes_the_token_as_its_own_variable() {
     let until = tokio::time::Instant::now() + Duration::from_secs(600);
     // No other account before the runner knows the vault.
     assert_eq!(gh.of_repository(&rig.repo, until).await.err(), Some(Failed::NoRepository));
-    gh.unlocked_by(rig.host.core.vault.clone());
+    gh.unlocked_by(rig.host.core.vault.clone(), std::sync::Arc::new(fugue_platform::clock::SystemClock));
     assert_eq!(gh.of_repository(&rig.repo, until).await.map(|prs| prs.len()), Ok(1));
     let env = std::fs::read_to_string(rig.repo.join(".fake-gh/env")).unwrap();
     assert!(env.contains(&format!("GH_ENTERPRISE_TOKEN={SECRET}")) && !env.lines().any(|line| line.starts_with("GH_TOKEN=")));
@@ -249,7 +249,7 @@ async fn a_lock_stops_the_token_of_a_read_nothing_else_takes_back() {
     let env = [("PATH".into(), rig.host.path("bin").into_os_string())];
     let limits = Limits { wait: WAIT, hard: WAIT, refresh: Duration::from_secs(600) };
     let gh = std::sync::Arc::new(Gh::new(&env, rig.host.core.accounts.processes().clone(), limits));
-    gh.unlocked_by(rig.host.core.vault.clone());
+    gh.unlocked_by(rig.host.core.vault.clone(), std::sync::Arc::new(fugue_platform::clock::SystemClock));
     rig.hold("auth-token");
     // The list of a root, which the work items ask for whether or not the vault stays open.
     let (listing, repo) = (std::sync::Arc::clone(&gh), rig.repo.clone());

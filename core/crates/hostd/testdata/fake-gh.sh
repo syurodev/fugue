@@ -47,6 +47,15 @@ slow slow
 # A repository that only the holder of the token in `private` sees.
 case "$1 $2" in
   "pr view"|"pr list"|"repo view")
+    # The directory is of another host than the one GH_HOST names.
+    if [ -f "$d/other-host" ] && [ -n "${GH_HOST-}" ]; then
+      echo 'none of the git remotes configured for this repository correspond to the GH_HOST environment variable.' >&2
+      exit 1
+    fi
+    if [ -f "$d/missing-$3" ]; then
+      echo "GraphQL: Could not resolve to a Repository with the name 'acme/gone'. (repository)" >&2
+      exit 1
+    fi
     if [ -f "$d/private" ] && [ "${GH_TOKEN-}${GH_ENTERPRISE_TOKEN-}" != "$(/bin/cat "$d/private")" ]; then
       echo "GraphQL: Could not resolve to a Repository with the name 'acme/app'. (repository)" >&2
       exit 1
@@ -58,6 +67,7 @@ case "$1 $2" in
     if [ -f "$token" ]; then /bin/cat "$token"; else echo 'no oauth token found' >&2; exit 1; fi ;;
   "auth status")
     if [ "${3#--hostname=}" != "$3" ]; then
+      if [ -f "$d/list-broken" ]; then echo 'HTTP 502' >&2; exit 1; fi
       if [ -f "$d/old-gh" ]; then echo 'unknown flag: --json' >&2; exit 1; fi
       if [ -f "$d/accounts.json" ]; then /bin/cat "$d/accounts.json"; else echo '{"hosts":{}}'; fi
       exit 0
@@ -96,6 +106,10 @@ case "$1 $2" in
     if [ -f "$d/killed" ]; then kill -KILL $$; fi ;;
   "pr view")
     slow slow-view
+    if [ -f "$d/huge-view" ]; then
+      /usr/bin/head -c 2000000 /dev/zero | /usr/bin/tr '\0' x
+      exit 0
+    fi
     if [ -f "$d/broken" ]; then echo 'ghp_leaked_in_stderr' >&2; exit 1; fi
     if [ -f "$d/no-repository" ]; then echo "GraphQL: Could not resolve to a Repository with the name 'acme/app'. (repository)" >&2; exit 1; fi
     if [ -f "$d/view-$3.json" ]; then /bin/cat "$d/view-$3.json"

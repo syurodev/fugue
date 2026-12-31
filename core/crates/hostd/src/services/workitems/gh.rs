@@ -55,7 +55,7 @@ const BRANCH_LIMITS: [u32; 2] = [10, 3];
 const FIELDS: &str = "--json=number,title,url,state,isDraft,headRefName,reviewDecision,statusCheckRollup,updatedAt";
 
 /// `GHEnvAllowlist`: what `gh` needs to find its own configuration and login.
-const ALLOWED: [&str; 11] = [
+const ALLOWED: [&str; 12] = [
     "PATH",
     "HOME",
     "USER",
@@ -67,6 +67,7 @@ const ALLOWED: [&str; 11] = [
     "GH_TOKEN",
     "GITHUB_TOKEN",
     "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
 ];
 
 /// No prompt, pager, colour or update check, of `gh` or of the git it runs.
@@ -155,6 +156,7 @@ fn failure(stderr: &[u8]) -> Failed {
     let said = String::from_utf8_lossy(stderr).to_lowercase();
     let elsewhere = [
         "not a git repository",
+        "correspond to the gh_host environment variable",
         "none of the git remotes configured for this repository point to a known github host",
         "no git remotes",
         "could not determine base repository",
@@ -213,7 +215,8 @@ impl Gh {
         let value = |wanted: &str| base.iter().find(|(name, _)| name == wanted).map(|(_, value)| value.clone());
         let binary = resolve_binary("gh", Path::new("gh"), &value("PATH").unwrap_or_default()).ok();
         let host = value("GH_HOST").and_then(|host| host.into_string().ok()).filter(|host| !host.is_empty());
-        let named = |names: [&str; 2]| names.iter().any(|name| value(name).is_some_and(|token| !token.is_empty()));
+        // The first that is set, which is the one `gh` takes.
+        let named = |names: [&'static str; 2]| names.into_iter().find(|name| value(name).is_some_and(|token| !token.is_empty()));
         let own_token = (named(["GH_TOKEN", "GITHUB_TOKEN"]), named(["GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"]));
         let accounts = Accounts::of_host(own_token);
         let env = filter_env(base, &ALLOWED, [], QUIET);
@@ -312,7 +315,8 @@ impl Gh {
         let mut args: Vec<OsString> = vec!["pr".into(), "list".into(), "--state=all".into()];
         args.extend_from_slice(filter);
         args.push(FIELDS.into());
-        let stdout = self.ask(self.about_root(root), root, &args, until, ALWAYS).await?;
+        let about = self.about_root(root);
+        let stdout = self.ask((about.clone(), about, false), root, &args, until, ALWAYS).await?;
         parse_list(&stdout).ok_or(Failed::Malformed)
     }
 

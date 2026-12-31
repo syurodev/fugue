@@ -87,8 +87,16 @@ impl VendorStore {
     }
 
     /// Notes that the candidate was asked about and stays. One whose repository was `unresolved`
-    /// [`MAX_UNRESOLVED`] times is forgotten if its call is also `old`.
-    pub async fn tried(&self, under: &Snapshot, session: &str, repo: &str, number: i64, unresolved: bool, old: bool) -> Result<(), Error> {
+    /// [`MAX_UNRESOLVED`] times is forgotten if its call is also `old`; true when it was.
+    pub async fn tried(
+        &self,
+        under: &Snapshot,
+        session: &str,
+        repo: &str,
+        number: i64,
+        unresolved: bool,
+        old: bool,
+    ) -> Result<bool, Error> {
         let (session, repo, under) = (session.to_owned(), repo.to_owned(), under.clone());
         self.run(move |conn, context| {
             let failed = sql("note an ask about a pull request");
@@ -100,12 +108,14 @@ impl VendorStore {
                 params![session, repo, number, i64::from(unresolved)],
             )
             .map_err(&failed)?;
-            tx.execute(
-                "DELETE FROM vendor_session_pull_candidates WHERE session_id=?1 AND repo=?2 AND number=?3 AND unresolved>=?4 AND ?5",
-                params![session, repo, number, MAX_UNRESOLVED, unresolved && old],
-            )
-            .map_err(&failed)?;
-            commit_under(context, &under, tx, "note an ask about a pull request")
+            let forgotten = tx
+                .execute(
+                    "DELETE FROM vendor_session_pull_candidates WHERE session_id=?1 AND repo=?2 AND number=?3 AND unresolved>=?4 AND ?5",
+                    params![session, repo, number, MAX_UNRESOLVED, unresolved && old],
+                )
+                .map_err(&failed)?;
+            commit_under(context, &under, tx, "note an ask about a pull request")?;
+            Ok(forgotten > 0)
         })
         .await
     }

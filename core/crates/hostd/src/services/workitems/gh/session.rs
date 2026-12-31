@@ -100,9 +100,10 @@ impl Gh {
         }
         let owner = repo.split('/').next().unwrap_or_default().to_ascii_lowercase();
         let about: About = (GITHUB.to_owned(), owner);
+        let of: About = (GITHUB.to_owned(), repo.to_ascii_lowercase());
         let repo = format!("--repo=github.com/{repo}").into();
         let args = ["pr".into(), "view".into(), number.to_string().into(), repo, VIEW_FIELDS.into()];
-        let stdout = self.ask(about, root, &args, until, wanted).await?;
+        let stdout = self.ask((about, of, false), root, &args, until, wanted).await?;
         serde_json::from_slice(&stdout).ok().and_then(|mut said| seen(&mut said)).ok_or(Failed::Malformed)
     }
 
@@ -120,7 +121,9 @@ impl Gh {
         let head = format!("--head={branch}").into();
         let limit = format!("--limit={HEADS}").into();
         let args = ["pr".into(), "list".into(), "--state=all".into(), head, limit, "--author=@me".into(), HEAD_FIELDS.into()];
-        let stdout = self.ask(self.about_root(root), root, &args, until, wanted).await?;
+        let about = self.about_root(root);
+        // `@me` is whoever answers, so the active account first.
+        let stdout = self.ask((about.clone(), about, true), root, &args, until, wanted).await?;
         let listed: Vec<Said> = serde_json::from_slice(&stdout).map_err(|_| Failed::Malformed)?;
         let read = listed.into_iter().take(HEADS).filter_map(|mut said| {
             // With an author, `gh` searches, and a search does not promise the whole name.
@@ -146,7 +149,8 @@ impl Gh {
             default_branch_ref: Ref,
         }
         let args = ["repo".into(), "view".into(), "--json=defaultBranchRef".into()];
-        let stdout = self.ask(self.about_root(root), root, &args, until, wanted).await?;
+        let about = self.about_root(root);
+        let stdout = self.ask((about.clone(), about, false), root, &args, until, wanted).await?;
         let said: Said = serde_json::from_slice(&stdout).map_err(|_| Failed::Malformed)?;
         Ok(said.default_branch_ref.name)
     }

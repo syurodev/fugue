@@ -6,14 +6,24 @@
 //! log, error or store, and the active account stays as it is. Nothing of this is done while the
 //! vault is locked, or when the host's own environment names a token, which `gh` then uses.
 //!
+//! The `gh` with the token also has `GH_HOST` set to the host of that account: `gh` reads the host
+//! of a directory from its git remotes and would send `GH_TOKEN` to a `*.ghe.com` one too.
+//!
+//! The branch rule asks for the requests of `@me`, so it asks as the active account first, and as
+//! another only for a repository that one cannot see. Not covered: both see the repository and the
+//! other account opened the request.
+//!
 //! Callers: `gh`, `gh::session`, `sign_in` and `session_pulls`.
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, SystemTime};
 
+use fugue_platform::clock::Clock;
 use fugue_process::Env;
 use fugue_vault::{Snapshot, State, Vault};
 use serde::Deserialize;
@@ -26,6 +36,10 @@ pub(super) const GITHUB: &str = "github.com";
 /// The most other accounts one command is tried with.
 const TRIED: usize = 4;
 const MAX_LOGIN_BYTES: usize = 39;
+/// How long no other account is tried for a repository none of them saw, longer each time.
+const WAITS: [Duration; 3] = [Duration::from_secs(30), Duration::from_secs(5 * 60), Duration::from_secs(60 * 60)];
+/// The most repositories that are remembered as seen by none.
+const HELD: usize = 1024;
 
 /// Whose account is asked for: the owner of a repository that is named, else the root `gh` runs
 /// in, on one host.
@@ -34,20 +48,46 @@ pub(super) type About = (String, String);
 #[derive(Default)]
 pub(super) struct Accounts {
     /// Without one, no other account is used.
-    vault: OnceLock<Vault>,
+    vault: OnceLock<(Vault, Arc<dyn Clock>)>,
     /// Who answered, and the unlock it was in.
     answered: Mutex<HashMap<About, (Snapshot, String)>>,
-    /// The host's environment names a token for github.com, or for an enterprise host.
-    own_token: (bool, bool),
+    /// The repositories no account saw: the unlock, when the others are tried again, and how often
+    /// none did.
+    unseen: Mutex<HashMap<About, (Snapshot, SystemTime, usize)>>,
+    /// The variable of the host's environment that names a token for github.com, and for an
+    /// enterprise host.
+    own_token: (Option<&'static str>, Option<&'static str>),
+    /// `gh` could not list its accounts, for its age.
+    too_old: AtomicBool,
 }
 
 impl Accounts {
-    pub(super) fn of_host(own_token: (bool, bool)) -> Self {
+    pub(super) fn of_host(own_token: (Option<&'static str>, Option<&'static str>)) -> Self {
         Self { own_token, ..Self::default() }
     }
 
     fn answered(&self) -> MutexGuard<'_, HashMap<About, (Snapshot, String)>> {
         self.answered.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn unseen(&self) -> MutexGuard<'_, HashMap<About, (Snapshot, SystemTime, usize)>> {
+        self.unseen.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn waits(&self, of: &About, under: &Snapshot, now: SystemTime) -> bool {
+        self.unseen().get(of).is_some_and(|(at, again, _)| at == under && now < *again)
+    }
+
+    fn saw_none(&self, of: &About, under: &Snapshot, now: SystemTime) {
+        let mut unseen = self.unseen();
+        let times = unseen.get(of).filter(|(at, ..)| at == under).map_or(0, |(.., times)| *times);
+        if unseen.len() >= HELD {
+            unseen.clear();
+        }
+        let wait = WAITS[times.min(WAITS.len() - 1)];
+        if let Some(again) = now.checked_add(wait) {
+            unseen.insert(of.clone(), (under.clone(), again, times + 1));
+        }
     }
 }
 
@@ -108,7 +148,8 @@ fn others(stdout: &[u8], host: &str) -> Vec<String> {
 
 /// Whether `gh` sends a token of `GH_TOKEN` to `host`; another host takes `GH_ENTERPRISE_TOKEN`.
 fn dotcom(host: &str) -> bool {
-    host.eq_ignore_ascii_case(GITHUB) || host.ends_with(".ghe.com") || host == "github.localhost"
+    let host = host.to_ascii_lowercase();
+    host == GITHUB || host.ends_with(".ghe.com") || host == "github.localhost"
 }
 
 /// The environment variable the token for `host` goes in.
@@ -121,13 +162,19 @@ fn variable(host: &str) -> &'static str {
 }
 
 impl Gh {
-    /// Other accounts are used only while `vault` is unlocked.
-    pub(in super::super) fn unlocked_by(&self, vault: Vault) {
+    /// Other accounts are used only while `vault` is unlocked; `clock` times the waits.
+    pub(in super::super) fn unlocked_by(&self, vault: Vault, clock: Arc<dyn Clock>) {
         // Set once, where the runner is made.
-        let _ = self.accounts.vault.set(vault);
+        let _ = self.accounts.vault.set((vault, clock));
     }
 
-    fn has_own_token(&self, host: &str) -> bool {
+    /// Every account is tried again at the next look: who is signed in may have changed.
+    pub(in super::super) fn forget_unseen(&self) {
+        self.accounts.unseen().clear();
+    }
+
+    /// The variable of the host's environment that names the token `gh` sends to `host`.
+    fn own_token(&self, host: &str) -> Option<&'static str> {
         let (on_github, elsewhere) = self.accounts.own_token;
         if dotcom(host) {
             on_github
@@ -137,14 +184,21 @@ impl Gh {
     }
 
     /// What a card says when no account `gh` has can see a repository.
-    pub(in super::super) fn unseen_hint(&self) -> &'static str {
-        if self.has_own_token(GITHUB) {
-            "The GH_TOKEN of the Fugue host cannot see the repository of a pull request here. Give it access, or start \
-             Fugue without GH_TOKEN."
+    pub(in super::super) fn unseen_hint(&self) -> String {
+        if let Some(name) = self.own_token(GITHUB) {
+            return format!(
+                "The {name} of the Fugue host cannot see the repository of a pull request here. Give it access, or start \
+                 Fugue without {name}."
+            );
+        }
+        let hint = if self.accounts.too_old.load(Ordering::Relaxed) {
+            "The account of GitHub CLI cannot see the repository of a pull request here, and this 'gh' is too old to look at \
+             its other accounts. Update GitHub CLI."
         } else {
             "GitHub CLI cannot see the repository of a pull request here with its accounts. Run 'gh auth login' with an \
              account that can."
-        }
+        };
+        hint.to_owned()
     }
 
     /// The host `gh` uses for the repository of a root.
@@ -167,56 +221,88 @@ impl Gh {
     }
 
     /// What `gh` prints for `args`, as the account that answered `about` last, else as the active
-    /// one, else as the first other account that can see the repository.
+    /// one, else as the first other account that can see the repository `of`. With `active_first`,
+    /// for what differs by account, the active one is always asked before any other.
     pub(super) async fn ask(
         &self,
-        about: About,
+        (about, of, active_first): (About, About, bool),
         root: &Path,
         args: &[OsString],
         until: Instant,
         wanted: StillWanted<'_>,
     ) -> Result<Vec<u8>, Failed> {
-        let vault = self.accounts.vault.get().filter(|_| !self.has_own_token(&about.0));
-        let under = vault.map(Vault::snapshot).filter(|under| under.state == State::Unlocked);
-        let (Some(vault), Some(under)) = (vault, under) else {
+        let held = self.accounts.vault.get().filter(|_| self.own_token(&about.0).is_none());
+        let under = held.map(|(vault, _)| vault.snapshot()).filter(|under| under.state == State::Unlocked);
+        let (Some((vault, clock)), Some(under)) = (held, under) else {
             return self.output(self.env.clone(), root, args, until, wanted).await;
         };
         let still = || wanted() && vault.snapshot() == under;
+        // None saw it a moment ago: only the active one is asked, which may have been given access.
+        let waits = self.accounts.waits(&of, &under, clock.now());
         let kept = self.accounts.answered().get(&about).filter(|(at, _)| *at == under).map(|(_, login)| login.clone());
-        if let Some(login) = &kept {
-            match self.with_account(&about.0, login, root, args, until, &still).await {
-                // `gh` got as far as the repository, or was not asked.
-                said @ (Ok(_) | Err(Failed::NoRequest | Failed::TooLarge | Failed::TimedOut | Failed::Late | Failed::Withdrawn)) => {
-                    return said;
-                }
-                Err(_) => drop(self.accounts.answered().remove(&about)),
+        let kept = kept.filter(|_| !waits);
+        // What it says, unless it cannot see the repository. One repository it cannot see does not
+        // make it forgotten for the others.
+        let as_kept = || async {
+            match &kept {
+                Some(login) => Some(self.with_account(&about.0, login, root, args, until, &still).await)
+                    .filter(|said| *said != Err(Failed::NoRepository)),
+                None => None,
+            }
+        };
+        if !active_first {
+            if let Some(said) = as_kept().await {
+                return said;
             }
         }
         let said = self.output(self.env.clone(), root, args, until, wanted).await;
         if said != Err(Failed::NoRepository) {
+            if said.is_ok() {
+                self.accounts.unseen().remove(&of);
+            }
             return said;
+        }
+        if waits {
+            return said;
+        }
+        if active_first {
+            if let Some(said) = as_kept().await {
+                return said;
+            }
         }
         let list = ["auth".into(), "status".into(), format!("--hostname={}", about.0).into(), "--json=hosts".into()];
         let listed = self.run(root, &list, Some(until), &still).await?;
-        // A `gh` too old to list them has no other to try.
-        let logins = if listed.code == 0 { others(&listed.stdout, &about.0) } else { Vec::new() };
+        let old = listed.code != 0 && String::from_utf8_lossy(&listed.stderr).contains("unknown flag");
+        self.accounts.too_old.store(old, Ordering::Relaxed);
+        if listed.code != 0 && !old {
+            return Err(Failed::Unavailable);
+        }
+        let logins = if old { Vec::new() } else { others(&listed.stdout, &about.0) };
         let mut failed = Failed::NoRepository;
         for login in logins.into_iter().filter(|login| Some(login) != kept.as_ref()) {
             match self.with_account(&about.0, &login, root, args, until, &still).await {
-                said @ (Ok(_) | Err(Failed::NoRequest)) => {
+                // It got as far as the repository, or was not asked about it.
+                said @ (Ok(_) | Err(Failed::NoRequest | Failed::TooLarge)) => {
+                    self.accounts.unseen().remove(&of);
                     self.accounts.answered().insert(about, (under.clone(), login));
                     return said;
                 }
                 Err(stop @ (Failed::Late | Failed::Withdrawn)) => return Err(stop),
+                // The directory is not of this host, so no account of it is of use.
+                Err(Failed::NotGitHub) => break,
                 Err(Failed::NoRepository) => {}
                 // It could not say: not the same as not seeing it.
                 Err(other) => failed = other,
             }
         }
+        if failed == Failed::NoRepository {
+            self.accounts.saw_none(&of, &under, clock.now());
+        }
         Err(failed)
     }
 
-    /// One command as `login`.
+    /// One command as `login`. An account that is gone, or whose token GitHub refuses, is
+    /// forgotten and sees nothing.
     async fn with_account(
         &self,
         host: &str,
@@ -226,16 +312,30 @@ impl Gh {
         until: Instant,
         wanted: StillWanted<'_>,
     ) -> Result<Vec<u8>, Failed> {
+        let gone = || {
+            self.accounts.answered().retain(|_, (_, kept)| kept != login);
+            Err(Failed::NoRepository)
+        };
+        let said = |stderr: &[u8], what: &str| String::from_utf8_lossy(stderr).to_lowercase().contains(what);
         let token_of = ["auth".into(), "token".into(), format!("--hostname={host}").into(), format!("--user={login}").into()];
         let ran = self.run(root, &token_of, Some(until), wanted).await?;
         let printed = Zeroizing::new(ran.stdout);
+        if ran.code != 0 && said(&ran.stderr, "no oauth token") {
+            return gone();
+        }
         let token = printed.trim_ascii();
         if ran.code != 0 || token.is_empty() || !token.iter().all(u8::is_ascii_graphic) {
             return Err(Failed::Unavailable);
         }
         let mut env = self.env.clone();
+        env.set("GH_HOST", host);
         env.set(variable(host), OsStr::from_bytes(token));
-        self.output(env, root, args, until, wanted).await
+        let ran = self.run_in(env, root, args, Some(until), wanted).await?;
+        match ran.code {
+            0 => Ok(ran.stdout),
+            _ if said(&ran.stderr, "http 401") => gone(),
+            _ => Err(failure(&ran.stderr)),
+        }
     }
 
     async fn output(&self, env: Env, root: &Path, args: &[OsString], until: Instant, wanted: StillWanted<'_>) -> Result<Vec<u8>, Failed> {

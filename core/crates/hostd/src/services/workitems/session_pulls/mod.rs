@@ -195,7 +195,9 @@ impl SessionPulls {
         });
         let hinted = Arc::new(Mutex::new(HashSet::new()));
         let (told, vendors) = (Arc::clone(&hinted), Arc::clone(&core.vendors));
+        let runner = Arc::clone(&gh);
         signins.on_change(move || {
+            runner.forget_unseen();
             let sessions = std::mem::take(&mut *held(&told));
             sessions.iter().for_each(|session: &String| vendors.pulls_changed(session));
         });
@@ -318,9 +320,9 @@ impl SessionPulls {
         let hidden = u32::try_from(pulls.len() - shown.len()).unwrap_or_default();
         let hint = match reader.hint() {
             "" if shared.unseen(session) => shared.gh.unseen_hint(),
-            hint => hint,
+            hint => hint.to_owned(),
         };
-        Ok(pb::ListSessionPullsResponse { pulls: shown, reader_hint: hint.to_owned(), hidden, ..Default::default() })
+        Ok(pb::ListSessionPullsResponse { pulls: shown, reader_hint: hint, hidden, ..Default::default() })
     }
 
     /// Takes no more calls and finishes those that wait, for at most `deadline`; a read and the
