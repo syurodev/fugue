@@ -131,6 +131,7 @@ One owning package per table. Only `internal/vendorstore` reads and writes `vend
 | `vendor_session_pulls` | `internal/vendorstore` | FUG-685 |
 | `vendor_session_pull_scans` | `internal/vendorstore` | FUG-685 |
 | `vendor_session_pull_candidates` | `internal/vendorstore` | FUG-685 |
+| `vendor_pull_accounts` | `internal/vendorstore` | FUG-725 |
 | `team_records` | `internal/vendorstore` | F11.1 |
 | `team_tasks` | `internal/vendorstore` | F11.1 |
 | `team_task_events` | `internal/vendorstore` | F11.1 |

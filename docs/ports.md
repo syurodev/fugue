@@ -826,6 +826,9 @@ The Rust host also writes three tables the Go host has by migration and leaves e
 `vendor_session_pull_candidates` and `vendor_session_pull_scans`. The mark of a session looked through has a wall-clock
 time and appears at an unlock or at the end of the host.
 
+It also writes `vendor_pull_accounts` (FUG-725): which signed-in account sees the requests of an owner, or of the
+repository a root stands in. A login is kept and never a token; it is read once an unlock and checked before use.
+
 Not served yet: the idle detach. The Go host detaches idle team sessions only (`teams.idle_detach_seconds`, roles `team_manager` and `member`); a lone
 session stays ready. The Rust host detaches none: that belongs to the port of Teams.
 

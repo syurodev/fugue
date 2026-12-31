@@ -57,6 +57,11 @@ case "$1 $2" in
       echo 'HTTP 401: Bad credentials' >&2
       exit 1
     fi
+    # Another account that may not: a restriction of the organisation, or one that lost the repository.
+    if [ -n "${GH_TOKEN-}" ]; then
+      if [ -f "$d/forbidden" ]; then echo 'HTTP 403: Forbidden' >&2; exit 1; fi
+      if [ -f "$d/lost" ]; then echo "GraphQL: Could not resolve to a Repository with the name 'acme/app'. (repository)" >&2; exit 1; fi
+    fi
     if [ -f "$d/missing-$3" ]; then
       echo "GraphQL: Could not resolve to a Repository with the name 'acme/gone'. (repository)" >&2
       exit 1

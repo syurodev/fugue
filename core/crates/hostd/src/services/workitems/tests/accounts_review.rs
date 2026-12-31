@@ -5,14 +5,14 @@ use std::time::Duration;
 
 use fugue_platform::clock::SystemClock;
 
-use super::accounts::{account, accounts, LIST, SECRET, TOKEN};
+use super::accounts::{account, accounts, knows_vault, LIST, SECRET, TOKEN};
 use super::pulls::{head, numbers, view, view_at, AUTH, CREATE, URL_7, VIEW_7};
 use super::{Rig, WAIT};
 use crate::services::workitems::gh::{Gh, Limits, ALWAYS};
 use crate::services::workitems::WorkItemHost;
 
 const VIEW_8: &str = "pr view 8 --repo=github.com/acme/gone";
-const NOTHING: &str = "made-up-token-that-sees-nothing\n";
+pub(super) const NOTHING: &str = "made-up-token-that-sees-nothing\n";
 const MINUTE: Duration = Duration::from_secs(60);
 
 /// The calls of one more look at the session's card.
@@ -24,16 +24,16 @@ async fn look(rig: &Rig, work: &WorkItemHost) -> Vec<String> {
 }
 
 /// A runner of its own, which knows the vault.
-fn runner(rig: &Rig, more: &[(&str, &str)]) -> Gh {
+pub(super) fn runner(rig: &Rig, more: &[(&str, &str)]) -> Gh {
     let mut env = vec![("PATH".into(), rig.host.path("bin").into_os_string())];
     env.extend(more.iter().map(|(name, value)| (name.into(), value.into())));
     let limits = Limits { wait: WAIT, hard: WAIT, refresh: Duration::from_secs(600) };
     let gh = Gh::new(&env, rig.host.core.accounts.processes().clone(), limits);
-    gh.unlocked_by(rig.host.core.vault.clone(), std::sync::Arc::new(SystemClock));
+    knows_vault(&gh, rig, std::sync::Arc::new(SystemClock));
     gh
 }
 
-fn later() -> tokio::time::Instant {
+pub(super) fn later() -> tokio::time::Instant {
     tokio::time::Instant::now() + Duration::from_secs(600)
 }
 
@@ -72,7 +72,8 @@ async fn a_passing_failure_of_the_remembered_account_keeps_it() {
     look(&rig, &work).await;
     rig.forget("view-7.json");
     clock.advance(MINUTE);
-    assert_eq!(look(&rig, &work).await, [TOKEN, VIEW_7]);
+    // The active one is asked too, and cannot see it either.
+    assert_eq!(look(&rig, &work).await, [TOKEN, VIEW_7, VIEW_7]);
     assert_eq!(work.pulls.list("s-1", false).await.unwrap().reader_hint, "");
     rig.answers("view-7.json", &view("OPEN", "again"));
     clock.advance(MINUTE);
@@ -88,7 +89,8 @@ async fn a_repository_no_account_sees_is_scanned_for_less_and_less_often() {
     let (work, clock) = rig.service(WAIT, &[]);
     // The sign-in is asked about too, now and then.
     let asked = |calls: Vec<String>| calls.into_iter().filter(|call| call != AUTH).collect::<Vec<_>>();
-    let scan = [VIEW_7, LIST, TOKEN, VIEW_7];
+    // The account kept from the link is asked first, and no other is left to try.
+    let scan = [TOKEN, VIEW_7, VIEW_7, LIST];
     assert_eq!(asked(look(&rig, &work).await), scan);
     clock.advance(MINUTE);
     assert_eq!(asked(look(&rig, &work).await), scan, "30 s on");
