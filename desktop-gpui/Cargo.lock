@@ -1894,6 +1894,7 @@ dependencies = [
  "gpui-component",
  "gpui-kit-assets",
  "ui-kit",
+ "url",
 ]
 
 [[package]]

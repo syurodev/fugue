@@ -9,6 +9,7 @@ mod lock;
 mod observer;
 mod pulls;
 mod pulls_candidates;
+mod pulls_changed;
 mod pulls_epoch;
 mod pulls_review;
 mod pulls_rules;

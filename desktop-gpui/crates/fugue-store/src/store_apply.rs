@@ -3,7 +3,9 @@
 
 use std::time::Duration;
 
-use fugue_hostlink::{CodeCommand, CodeUpdate, Command, ComposerUpdate, LayoutUpdate, LinkState, TreeCommand, TreeUpdate, Update};
+use fugue_hostlink::{
+    CodeCommand, CodeUpdate, Command, ComposerUpdate, LayoutUpdate, LinkState, RowsUpdate, SubagentsUpdate, TreeCommand, TreeUpdate, Update,
+};
 use gpui::{Context, EventEmitter, Task};
 use tokio::sync::mpsc::Receiver;
 
@@ -131,11 +133,9 @@ impl SessionStore {
                 }
             }
             Update::Tree(TreeUpdate::Pulls { seq, session_id, result }) => {
-                for command in self.pulls.answered(seq, &session_id, result.map(|p| *p)) {
-                    self.send_tree(Some(command));
-                }
-                cx.notify();
+                self.pulls_answered(seq, &session_id, result.map(|p| *p), cx);
             }
+            Update::Tree(TreeUpdate::PullsChanged) => self.pulls_changed(),
             Update::Tree(TreeUpdate::Search { seq, workspace_id, result }) => {
                 if self.tree.on_search(seq, &workspace_id, result.map(|t| *t)) {
                     self._search_settle = Some(cx.spawn(async move |this, cx| {
@@ -182,14 +182,29 @@ impl SessionStore {
                         self.tree.answered(asked, seq, &workspace_id, result.map(|t| *t))
                     }
                     // Taken by the arms above.
-                    TreeUpdate::Pulls { .. } | TreeUpdate::Search { .. } => Vec::new(),
+                    TreeUpdate::Pulls { .. } | TreeUpdate::Search { .. } | TreeUpdate::PullsChanged => Vec::new(),
                 };
                 self.reads(reads, cx);
                 self.select_first_if_none(cx);
                 self.limit_first_wait(cx);
             }
-            Update::Rows(update) => self.panes.rows(update, cx),
-            Update::Subagents(update) => self.panes.subagents(update, cx),
+            Update::Rows(update) => {
+                // Only a window brings rows; the other answers fill in what a row already names.
+                let window = match &update {
+                    RowsUpdate::Window { session_id, .. } => Some(session_id.clone()),
+                    _ => None,
+                };
+                self.panes.rows(update, cx);
+                if let Some(session_id) = window {
+                    self.want_row_pulls(&session_id, cx);
+                }
+            }
+            Update::Subagents(update) => {
+                let (SubagentsUpdate::List { session_id, .. } | SubagentsUpdate::Rows { session_id, .. }) = &update;
+                let session_id = session_id.clone();
+                self.panes.subagents(update, cx);
+                self.want_row_pulls(&session_id, cx);
+            }
             Update::Controls(update) => self.panes.controls(update, cx),
             Update::Live { session_id, live } => self.panes.live_change(&session_id, live, cx),
             Update::Composer(update) => {
@@ -240,6 +255,7 @@ impl SessionStore {
                         }
                     }
                     crate::VaultPhase::Unlocked => {
+                        self.pulls_unlocked();
                         self.panes.set_vault_locked(false, cx);
                         self.live_drafts().iter().for_each(|d| d.update(cx, |c, cx| c.set_vault_locked(false, cx)));
                         if std::mem::take(&mut self.tree_behind_lock) {

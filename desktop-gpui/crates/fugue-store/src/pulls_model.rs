@@ -1,8 +1,14 @@
-//! What the store holds for the open pull request cards, one a window (FUG-685). No GPUI and no call: each transition
-//! returns the commands to send, so every rule is a plain test.
+//! What the store holds about pull requests: for the open cards, one a window (FUG-685), and for the shown sessions
+//! whose transcript names one (FUG-717). No GPUI and no call: each transition returns the commands to send, so every
+//! rule is a plain test.
 //!
-//! Nothing is read while no card is open. Opening asks with `refresh`, so the host reads what is old with `gh`; a
-//! topic signal then reads again without it, one call at a time for a card. A failed read keeps what was answered before.
+//! Nothing is read while no card is open and no shown transcript has such a row. Opening a card asks with `refresh`, so
+//! the host reads what is old with `gh`; a topic signal then reads again without it, one call at a time for a card. A
+//! failed read keeps what was answered before.
+//!
+//! A transcript is read for once, with `refresh`. It is read again, without it, when the host says the pull requests of a
+//! session changed, and it takes the answers a card gets for its session. That second read cannot start a `gh` run, so
+//! no answer of the host leads to another: there is no loop. A read that failed is made again at the next signal.
 
 use std::collections::HashMap;
 
@@ -28,11 +34,13 @@ pub struct PullsState {
     open: HashMap<WindowKey, OpenPulls>,
     /// The demo has no host: its answers are given.
     demo: Option<HashMap<String, SessionPulls>>,
+    /// The shown sessions whose transcript names a pull request.
+    rows: HashMap<String, OpenPulls>,
 }
 
 impl PullsState {
     pub(crate) fn demo(answers: HashMap<String, SessionPulls>) -> Self {
-        Self { open: HashMap::new(), demo: Some(answers) }
+        Self { open: HashMap::new(), demo: Some(answers), rows: HashMap::new() }
     }
 
     /// The card of `window`.
@@ -60,18 +68,72 @@ impl PullsState {
         self.open.remove(&window);
     }
 
-    /// Something about the sessions moved: what the open cards show may have.
+    /// Whether this session's transcript has been read for. One the locked vault answered has not.
+    pub(crate) fn has_rows(&self, session_id: &str) -> bool {
+        self.rows.get(session_id).is_some_and(|read| !read.answer.as_ref().is_some_and(|a| a.vault_locked))
+    }
+
+    /// A shown transcript names a pull request: the read to make, unless it was made. The demo makes none.
+    pub(crate) fn want_rows(&mut self, session_id: &str) -> Option<TreeCommand> {
+        if self.demo.is_some() || self.has_rows(session_id) {
+            return None;
+        }
+        let read = OpenPulls { session_id: session_id.to_owned(), in_flight: true, ..OpenPulls::default() };
+        self.rows.insert(session_id.to_owned(), read);
+        Some(TreeCommand::Pulls { session_id: session_id.to_owned(), refresh: true })
+    }
+
+    /// The host says the pull requests of a session changed. Every transcript is read again, not only that session's:
+    /// a request can be on several sessions, and the host names only the one it read for.
+    pub(crate) fn rows_changed(&mut self) -> Vec<TreeCommand> {
+        self.rows.values_mut().filter_map(read_again).collect()
+    }
+
+    /// The vault opened: a transcript answered while it was locked, with no states, is asked for again. One whose
+    /// call is on its way is asked again after it.
+    pub(crate) fn rows_unlocked(&mut self) -> Vec<TreeCommand> {
+        let mut commands = Vec::new();
+        for read in self.rows.values_mut() {
+            if read.in_flight {
+                read.dirty = true;
+            } else if read.answer.as_ref().is_some_and(|a| a.vault_locked) {
+                (read.answer, read.in_flight) = (None, true);
+                commands.push(TreeCommand::Pulls { session_id: read.session_id.clone(), refresh: true });
+            }
+        }
+        commands
+    }
+
+    /// What is known for a session's transcript.
+    pub(crate) fn rows_answer(&self, session_id: &str) -> Option<&SessionPulls> {
+        self.rows.get(session_id).and_then(|read| read.answer.as_ref())
+    }
+
+    /// The sessions no window shows any more are forgotten: showing one again reads it again.
+    pub(crate) fn keep_rows(&mut self, shown: &[String]) {
+        self.rows.retain(|id, _| shown.contains(id));
+    }
+
+    /// Something about the sessions moved: what the open cards show may have, and a transcript's failed read is made
+    /// again.
     pub(crate) fn signal(&mut self) -> Vec<TreeCommand> {
         if self.demo.is_some() {
             return Vec::new();
         }
-        self.open.values_mut().filter_map(read_again).collect()
+        let mut commands: Vec<TreeCommand> = self.open.values_mut().filter_map(read_again).collect();
+        for read in self.rows.values_mut().filter(|read| read.failed && !read.in_flight) {
+            read.in_flight = true;
+            // With nothing answered yet this is still the first read.
+            commands.push(TreeCommand::Pulls { session_id: read.session_id.clone(), refresh: read.answer.is_none() });
+        }
+        commands
     }
 
-    /// The answer goes to every card of its session; one older than the shown one is dropped.
+    /// The answer goes to every card and transcript of its session; one older than the shown one is dropped.
     pub(crate) fn answered(&mut self, seq: u64, session_id: &str, result: Result<SessionPulls, RpcFailure>) -> Vec<TreeCommand> {
         let mut commands = Vec::new();
-        for open in self.open.values_mut().filter(|open| open.session_id == session_id && seq > open.seq) {
+        let readers = self.open.values_mut().chain(self.rows.values_mut());
+        for open in readers.filter(|open| open.session_id == session_id && seq > open.seq) {
             open.seq = seq;
             open.in_flight = false;
             open.failed = result.is_err();
@@ -91,6 +153,8 @@ impl PullsState {
             open.in_flight = false;
             open.dirty = false;
         }
+        // The rows are read again when the transcripts are.
+        self.rows.clear();
     }
 }
 
@@ -167,6 +231,73 @@ mod tests {
         state.answered(7, "a", Err(RpcFailure { code: "unavailable".into() }));
         assert_eq!(numbers(&state), [1]);
         assert!(state.current(window(1)).is_some_and(|open| open.failed));
+    }
+
+    #[test]
+    fn a_transcript_is_read_for_once_and_again_without_a_refresh_when_the_host_says_so() {
+        let mut state = PullsState::default();
+        assert_eq!(refresh(state.want_rows("a")), Some(true));
+        assert_eq!(refresh(state.want_rows("a")), None);
+        assert_eq!(refresh(state.rows_changed()), None, "one call at a time");
+        assert_eq!(refresh(state.answered(1, "a", Ok(answer(1)))), Some(false));
+        assert_eq!(refresh(state.answered(2, "a", Ok(answer(1)))), None, "an answer asks for nothing");
+        assert_eq!(refresh(state.signal()), None, "a signal alone reads nothing");
+        assert_eq!(refresh(state.rows_changed()), Some(false), "never a refresh: no gh run, so no loop");
+        state.keep_rows(&[]);
+        assert!(state.rows_answer("a").is_none());
+        assert_eq!(refresh(state.want_rows("a")), Some(true));
+    }
+
+    #[test]
+    fn a_failed_read_is_made_again_at_the_next_signal() {
+        let mut state = PullsState::default();
+        state.want_rows("a");
+        state.answered(1, "a", Err(RpcFailure { code: "unavailable".into() }));
+        assert_eq!(refresh(state.signal()), Some(true));
+        assert_eq!(refresh(state.signal()), None);
+        state.answered(2, "a", Ok(answer(1)));
+        assert_eq!(refresh(state.signal()), None);
+        assert_eq!(refresh(state.rows_changed()), Some(false));
+        state.answered(3, "a", Err(RpcFailure { code: "unavailable".into() }));
+        assert_eq!(refresh(state.signal()), Some(false));
+    }
+
+    #[test]
+    fn a_cards_answer_reaches_the_transcript_and_a_locked_answer_is_asked_again() {
+        let mut state = PullsState::default();
+        state.want_rows("a");
+        state.open(window(1), "a");
+        state.answered(2, "a", Ok(answer(7)));
+        assert_eq!(state.rows_answer("a").map(|a| a.pulls.len()), Some(1));
+        state.answered(3, "a", Ok(SessionPulls { vault_locked: true, ..Default::default() }));
+        assert!(!state.has_rows("a"));
+        assert_eq!(refresh(state.want_rows("a")), Some(true));
+    }
+
+    #[test]
+    fn an_answer_made_while_locked_is_asked_for_again_at_the_unlock() {
+        let locked = || Ok(SessionPulls { vault_locked: true, ..Default::default() });
+        let mut state = PullsState::default();
+        state.want_rows("a");
+        state.answered(1, "a", Ok(answer(1)));
+        assert_eq!(refresh(state.rows_unlocked()), None, "it has its states");
+        state.rows_changed();
+        state.answered(2, "a", locked());
+        assert_eq!(refresh(state.rows_unlocked()), Some(true));
+        assert_eq!(refresh(state.rows_unlocked()), None);
+        assert_eq!(refresh(state.answered(3, "a", locked())), Some(false), "it was on its way at the unlock");
+    }
+
+    #[test]
+    fn the_demo_reads_nothing_and_a_new_connection_forgets_the_transcripts_reads() {
+        let mut demo = PullsState::demo(HashMap::new());
+        assert_eq!(refresh(demo.want_rows("a")), None);
+        let mut state = PullsState::default();
+        state.want_rows("a");
+        state.answered(1, "a", Ok(answer(1)));
+        state.reconnected();
+        assert!(state.rows_answer("a").is_none());
+        assert_eq!(refresh(state.want_rows("a")), Some(true));
     }
 
     #[test]

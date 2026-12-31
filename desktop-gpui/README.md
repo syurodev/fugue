@@ -848,6 +848,13 @@ images they are not kept across a restart. The sent message shows the same chips
   of the session, "Open subagent" beside the line opens it in the Subagents slot. The row of a run that sent its report
   this way says "report sent as a message" and opens the run when pressed. A report that the locked vault did not let
   keep is a line that says so. Demo: `FUGUE_DEMO=1 FUGUE_DEMO_ROWS=1 FUGUE_DEMO_REPORTS=1`.
+- **A pull request row** (FUG-717) takes the icon and colour of the request's present state from the sidebar's table,
+  matched by address (host, owner, name, number) against the session's pull requests, which are read once, with
+  `refresh`, for a shown session that has such a row, and again without it when the host says pull requests changed,
+  when the sessions' topic opens again, and, if its answer had no states because the vault was locked, at the unlock.
+  The host reads them again after a call of the session that may move one (`gh pr merge`, `close`, `reopen`, `ready`)
+  and after its notice of a code change.
+  Demo: `FUGUE_DEMO=1 FUGUE_DEMO_ROWS=1 FUGUE_DEMO_PULLS=1`.
 
 ## Layout of the code
 

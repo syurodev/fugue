@@ -3,11 +3,13 @@
 //! - the sign-in, asked once every [`AUTH_TTL`];
 //! - each request a call may have created, until `gh` says whether it was: it is then a link, or
 //!   forgotten;
-//! - when a card is opened, the branch rule: for a session with a linked worktree of its own, on
+//! - when a client asks with `refresh` (a card that opens, a transcript that shows such a row), the
+//!   branch rule: for a session with a linked worktree of its own, on
 //!   a branch that is not the default one, the requests of the signed-in user whose head is that
 //!   branch and that were opened after the session, once every [`BRANCH_TTL`];
 //! - each linked request: open and draft once every [`TTL`], merged and closed once every
-//!   [`SETTLED_TTL`], one that failed not for [`FAILED_TTL`].
+//!   [`SETTLED_TTL`], one that failed not for [`FAILED_TTL`]; one not merged also after a change
+//!   the session made (`changes`).
 //!
 //! A read that fails changes nothing: what was last known stays. No read starts while the vault
 //! is locked, nothing is answered or written under a later epoch than the one a read started in,
@@ -49,9 +51,11 @@ struct Known {
 
 /// What a session that is in line for `gh`, or being read, was asked for.
 #[derive(Default)]
-struct Asked {
+pub(super) struct Asked {
     /// The branch rule too: a card asked.
     branch: bool,
+    /// The session may have moved a request: those not merged are read however fresh.
+    pub(super) changed: bool,
     /// Asked again while it was read.
     again: bool,
 }
@@ -59,7 +63,7 @@ struct Asked {
 #[derive(Default)]
 pub(super) struct Cache {
     /// The sessions that wait for `gh` or are read.
-    busy: HashMap<String, Asked>,
+    pub(super) busy: HashMap<String, Asked>,
     /// By repository and number.
     known: HashMap<(String, i64), Known>,
     /// By session: when its branch was asked about, and whether that failed.
@@ -149,12 +153,18 @@ impl Shared {
     /// Puts the session in line for `gh`, once; one that is being read is read again after it.
     /// With `branch`, the branch rule runs too.
     pub(super) fn schedule(&self, session: &str, branch: bool) {
+        self.line_up(session, |asked| asked.branch |= branch);
+    }
+
+    pub(super) fn line_up(&self, session: &str, add: impl FnOnce(&mut Asked)) {
         let mut cache = held(&self.waiting.cache);
         if let Some(asked) = cache.busy.get_mut(session) {
-            asked.branch |= branch;
+            add(asked);
             asked.again = true;
         } else if self.waiting.reads.push(session.to_owned()).is_ok() {
-            cache.busy.insert(session.to_owned(), Asked { branch, again: false });
+            let mut asked = Asked::default();
+            add(&mut asked);
+            cache.busy.insert(session.to_owned(), asked);
         } else {
             self.logger.log(LogLevel::Warn, "session pull requests: too many reads wait; a session is read when its card opens");
         }
@@ -163,12 +173,9 @@ impl Shared {
     pub(super) async fn reads(&self) {
         while let Some(session) = self.waiting.reads.pop().await {
             loop {
-                let branch = held(&self.waiting.cache).busy.get_mut(&session).map(|asked| {
-                    asked.again = false;
-                    std::mem::take(&mut asked.branch)
-                });
-                let Some(branch) = branch else { break };
-                if self.read(&session, branch).await {
+                let asked = held(&self.waiting.cache).busy.get_mut(&session).map(std::mem::take);
+                let Some(Asked { branch, changed, .. }) = asked else { break };
+                if self.read(&session, branch, changed).await {
                     self.vendors.pulls_changed(&session);
                 }
                 let mut cache = held(&self.waiting.cache);
@@ -190,9 +197,10 @@ impl Shared {
     }
 
     /// Whether what a card or a row shows of the session changed.
-    async fn read(&self, session: &str, with_branch: bool) -> bool {
+    async fn read(&self, session: &str, with_branch: bool, moved: bool) -> bool {
         let under = self.vault.snapshot();
-        if !self.open(&under) {
+        // Not even the sign-in is asked for a change that can have moved nothing.
+        if !self.open(&under) || (moved && !with_branch && self.settled(session).await) {
             return false;
         }
         let Ok(record) = self.records().snapshot(session).await else { return false };
@@ -247,7 +255,7 @@ impl Shared {
             }
         };
         for pull in pulls {
-            if !self.stale(&pull, self.clock.now()) {
+            if !self.stale(&pull, self.clock.now()) && !(moved && self.may_have_moved(&pull)) {
                 continue;
             }
             if !self.open(&under) {

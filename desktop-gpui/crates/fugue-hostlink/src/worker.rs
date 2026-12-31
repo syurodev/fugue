@@ -70,6 +70,15 @@ impl Updates {
         }
     }
 
+    /// Pull requests changed: dropped when the queue is full, and the topic is read again, which says it again.
+    pub(crate) fn pulls_changed(&self) -> Flow {
+        match self.queue.try_send(Update::Tree(super::session_tree::TreeUpdate::PullsChanged)) {
+            Ok(()) => Flow::Continue,
+            Err(TrySendError::Full(_)) => Flow::Resync,
+            Err(TrySendError::Closed(_)) => Flow::Stop,
+        }
+    }
+
     pub(crate) fn live(&self, session_id: String, live: super::Live) -> Flow {
         match self.queue.try_send(Update::Live { session_id, live }) {
             Ok(()) => Flow::Continue,

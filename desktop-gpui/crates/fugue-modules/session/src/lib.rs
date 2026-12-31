@@ -99,6 +99,7 @@ mod trow_live;
 mod trow_message;
 mod trow_notice;
 mod trow_plan;
+mod trow_pull;
 mod trow_quiet;
 mod trow_report;
 mod trow_resumed;

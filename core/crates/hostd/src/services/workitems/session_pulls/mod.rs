@@ -2,7 +2,7 @@
 //!
 //! - `link` takes what a session ran from the transcript as it is committed, and once for every
 //!   session stored before. Both run beside the storing path, on their own tasks.
-//! - `read` asks `gh` when a card is opened or a request is first linked, with the TTLs of the
+//! - `read` asks `gh` when a client asks with `refresh` or a request is first linked, with the TTLs of the
 //!   work items. There is no timer: a host nobody looks at starts no `gh`.
 //!
 //! The store keeps repository, number, state and counts; a title is held in memory only. Who may
@@ -10,6 +10,7 @@
 //!
 //! Callers: `mod` and `rpc` of the work items.
 
+mod changes;
 mod decide;
 mod link;
 mod queue;
@@ -33,7 +34,7 @@ use fugue_vendorstore::VendorStore;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use super::created::{tail, CREATE, INPUT_BYTES, TOOLS};
+use super::created::{moves_state, tail, CREATE, INPUT_BYTES, TOOLS};
 use super::gh::Gh;
 use super::pr::Reader;
 use super::sign_in::SignIn;
@@ -234,6 +235,9 @@ impl SessionPulls {
     /// Runs on the path that stores a session's events: it only copies what may hold a new
     /// request and puts it in a bounded queue.
     pub(super) fn committed(&self, session: &str, item: &Item) {
+        if !session.is_empty() && moves_state(item) {
+            self.shared.changed(session);
+        }
         let (Kind::ToolCall, Some(Content::ToolCall(call)), Some(Metadata::ToolCall(meta))) = (item.kind, &item.content, &item.metadata)
         else {
             return;

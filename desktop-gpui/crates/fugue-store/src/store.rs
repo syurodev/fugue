@@ -5,7 +5,7 @@
 use crate::env::env_flag;
 use std::collections::HashMap;
 
-use fugue_hostlink::{spawn, Command, FollowRefused, Handle, LinkState, SessionPulls, SessionTree, Update, Workspace};
+use fugue_hostlink::{spawn, Command, FollowRefused, Handle, LinkState, SessionTree, Update, Workspace};
 use gpui::prelude::*;
 use gpui::{Context, Entity, EventEmitter, Task};
 use tokio::sync::mpsc::Receiver;
@@ -231,26 +231,6 @@ impl SessionStore {
     /// True when the store follows a real host (not the demo).
     pub fn is_live(&self) -> bool {
         self.host.is_some()
-    }
-
-    pub fn pulls(&self) -> &PullsState {
-        &self.pulls
-    }
-
-    /// The demo's pull requests, by session.
-    pub fn set_demo_pulls(&mut self, answers: HashMap<String, SessionPulls>) {
-        self.pulls = PullsState::demo(answers);
-    }
-
-    /// A session's card is opening: what the host holds is asked for, and old states are read again.
-    pub fn open_pulls(&mut self, window: WindowKey, session_id: &str, cx: &mut Context<Self>) {
-        let command = self.pulls.open(window, session_id);
-        self.send_tree(command);
-        cx.notify();
-    }
-
-    pub fn close_pulls(&mut self, window: WindowKey) {
-        self.pulls.close(window);
     }
 
     pub fn tree(&self) -> &TreeState {
