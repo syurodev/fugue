@@ -112,7 +112,7 @@ async fn when_no_account_sees_it_the_card_says_so_and_it_is_linked_once_one_does
     rig.session("s-1").await;
     rig.private();
     // Five more that are signed in, a login gh would read as a flag, and one that is not signed in.
-    let signed_out = account("u-0", "error", false);
+    let signed_out = account("u-0", "refresh_expired", false);
     let many = accounts("github.com", &["u-1", "--flag", "u-2", "u-3", "u-4", "u-5"]);
     let many = many.replacen('[', &format!("[{signed_out},"), 1);
     rig.answers("accounts.json", &many);

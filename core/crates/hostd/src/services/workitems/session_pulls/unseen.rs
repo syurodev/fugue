@@ -1,4 +1,4 @@
-//! The requests of a session that no account of `gh` could see (FUG-713), so that its card can
+//! The requests of a session that no account could see (FUG-713), so that its card can
 //! say so. Held in memory, and emptied at a lock with the rest.
 //!
 //! Callers: `read`, `decide` and `mod`.

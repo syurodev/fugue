@@ -37,7 +37,8 @@ pub(super) const GITHUB: &str = "github.com";
 const TRIED: usize = 4;
 const MAX_LOGIN_BYTES: usize = 39;
 /// How long no other account is tried for a repository none of them saw, longer each time.
-const WAITS: [Duration; 3] = [Duration::from_secs(30), Duration::from_secs(5 * 60), Duration::from_secs(60 * 60)];
+/// Short at its longest: an account that is added or given access is not told to the host.
+const WAITS: [Duration; 3] = [Duration::from_secs(30), Duration::from_secs(2 * 60), Duration::from_secs(5 * 60)];
 /// The most repositories that are remembered as seen by none.
 const HELD: usize = 1024;
 
@@ -132,18 +133,21 @@ fn judge(stdout: &[u8], host: Option<&str>) -> Option<Result<bool, Failed>> {
     }
 }
 
-/// The other accounts of `host` that are signed in, in the order `gh` gives them. A login is an
-/// argument of `gh`, so nothing that is not one is taken.
-fn others(stdout: &[u8], host: &str) -> Vec<String> {
-    let Ok(auth) = serde_json::from_slice::<Auth>(stdout) else { return Vec::new() };
+/// The other accounts of `host` that are signed in, in the order `gh` gives them, and whether `gh`
+/// could not check one, a slow network for one. A login is an argument of `gh`, so nothing that is
+/// not one is taken.
+fn others(stdout: &[u8], host: &str) -> (Vec<String>, bool) {
+    let Ok(auth) = serde_json::from_slice::<Auth>(stdout) else { return (Vec::new(), false) };
     let of_host = auth.hosts.into_iter().filter(|(name, _)| name.eq_ignore_ascii_case(host));
+    let accounts: Vec<Account> = of_host.flat_map(|(_, accounts)| accounts).collect();
+    let unchecked = accounts.iter().any(|account| !account.active && account.state != "success" && !account.refused());
     let usable = |account: &Account| {
         let login = &account.login;
         let plain = login.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b));
         let named = !login.is_empty() && !login.starts_with('-') && login.len() <= MAX_LOGIN_BYTES && plain;
         named && !account.active && account.state == "success"
     };
-    of_host.flat_map(|(_, accounts)| accounts).filter(usable).map(|account| account.login).take(TRIED).collect()
+    (accounts.into_iter().filter(usable).map(|account| account.login).take(TRIED).collect(), unchecked)
 }
 
 /// Whether `gh` sends a token of `GH_TOKEN` to `host`; another host takes `GH_ENTERPRISE_TOKEN`.
@@ -241,12 +245,12 @@ impl Gh {
         let waits = self.accounts.waits(&of, &under, clock.now());
         let kept = self.accounts.answered().get(&about).filter(|(at, _)| *at == under).map(|(_, login)| login.clone());
         let kept = kept.filter(|_| !waits);
-        // What it says, unless it cannot see the repository. One repository it cannot see does not
-        // make it forgotten for the others.
+        // What it says, unless it cannot see the repository, or the directory's remote moved to
+        // another host. One repository it cannot see does not make it forgotten for the others.
         let as_kept = || async {
             match &kept {
                 Some(login) => Some(self.with_account(&about.0, login, root, args, until, &still).await)
-                    .filter(|said| *said != Err(Failed::NoRepository)),
+                    .filter(|said| !matches!(said, Err(Failed::NoRepository | Failed::NotGitHub))),
                 None => None,
             }
         };
@@ -277,7 +281,7 @@ impl Gh {
         if listed.code != 0 && !old {
             return Err(Failed::Unavailable);
         }
-        let logins = if old { Vec::new() } else { others(&listed.stdout, &about.0) };
+        let (logins, unchecked) = if old { (Vec::new(), false) } else { others(&listed.stdout, &about.0) };
         let mut failed = Failed::NoRepository;
         for login in logins.into_iter().filter(|login| Some(login) != kept.as_ref()) {
             match self.with_account(&about.0, &login, root, args, until, &still).await {
@@ -294,6 +298,10 @@ impl Gh {
                 // It could not say: not the same as not seeing it.
                 Err(other) => failed = other,
             }
+        }
+        // One that was not checked may see it: nothing is known of the repository.
+        if failed == Failed::NoRepository && unchecked {
+            failed = Failed::Unavailable;
         }
         if failed == Failed::NoRepository {
             self.accounts.saw_none(&of, &under, clock.now());

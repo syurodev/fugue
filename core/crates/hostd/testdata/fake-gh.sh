@@ -52,6 +52,11 @@ case "$1 $2" in
       echo 'none of the git remotes configured for this repository correspond to the GH_HOST environment variable.' >&2
       exit 1
     fi
+    # The token of another account was taken back.
+    if [ -f "$d/revoked" ] && [ -n "${GH_TOKEN-}" ]; then
+      echo 'HTTP 401: Bad credentials' >&2
+      exit 1
+    fi
     if [ -f "$d/missing-$3" ]; then
       echo "GraphQL: Could not resolve to a Repository with the name 'acme/gone'. (repository)" >&2
       exit 1

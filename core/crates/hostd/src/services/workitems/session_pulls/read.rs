@@ -64,7 +64,7 @@ pub(super) struct Cache {
     known: HashMap<(String, i64), Known>,
     /// By session: when its branch was asked about, and whether that failed.
     branches: HashMap<String, (SystemTime, bool)>,
-    /// By session: the requests no account of `gh` could see.
+    /// By session: the requests no account could see.
     pub(super) unseen: HashMap<String, HashSet<(String, i64)>>,
 }
 

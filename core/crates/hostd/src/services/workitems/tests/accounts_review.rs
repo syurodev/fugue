@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use fugue_platform::clock::SystemClock;
 
-use super::accounts::{accounts, LIST, SECRET, TOKEN};
-use super::pulls::{head, view, view_at, AUTH, CREATE, URL_7, VIEW_7};
+use super::accounts::{account, accounts, LIST, SECRET, TOKEN};
+use super::pulls::{head, numbers, view, view_at, AUTH, CREATE, URL_7, VIEW_7};
 use super::{Rig, WAIT};
 use crate::services::workitems::gh::{Gh, Limits, ALWAYS};
 use crate::services::workitems::WorkItemHost;
@@ -93,11 +93,15 @@ async fn a_repository_no_account_sees_is_scanned_for_less_and_less_often() {
     clock.advance(MINUTE);
     assert_eq!(asked(look(&rig, &work).await), scan, "30 s on");
     clock.advance(MINUTE);
-    assert_eq!(asked(look(&rig, &work).await), [VIEW_7], "the next wait is 5 minutes");
-    clock.advance(5 * MINUTE);
+    assert_eq!(asked(look(&rig, &work).await), [VIEW_7], "the next wait is 2 minutes");
+    clock.advance(MINUTE);
     assert_eq!(asked(look(&rig, &work).await), scan);
-    clock.advance(30 * MINUTE);
-    assert_eq!(asked(look(&rig, &work).await), [VIEW_7], "then an hour");
+    for waited in ["5 minutes", "and no longer"] {
+        clock.advance(4 * MINUTE);
+        assert_eq!(asked(look(&rig, &work).await), [VIEW_7], "{waited}");
+        clock.advance(MINUTE);
+        assert_eq!(asked(look(&rig, &work).await), scan, "{waited}");
+    }
     // A lock ends the wait.
     rig.host.core.vault.lock();
     rig.host.unlock(&rig.app).await;
@@ -249,5 +253,92 @@ async fn the_hint_goes_when_the_candidate_is_given_up() {
     }
     assert_eq!(work.pulls.list("s-1", false).await.unwrap().reader_hint, "");
     work.close(WAIT).await;
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn an_account_that_could_not_be_checked_leaves_no_wait_behind() {
+    let rig = Rig::new().await;
+    rig.session("s-1").await;
+    rig.private();
+    rig.answers("view-7.json", &view("OPEN", "one"));
+    let listed = accounts("github.com", &["second-user"]);
+    let second = account("second-user", "success", false);
+    rig.answers("accounts.json", &listed.replace(&second, &account("second-user", "timeout", false)));
+    rig.ran("s-1", "a", "succeeded", CREATE, URL_7).await;
+    let (work, clock) = rig.service(WAIT, &[]);
+    clock.advance(MINUTE);
+    assert!(look(&rig, &work).await.iter().any(|call| call == LIST));
+    let card = work.pulls.list("s-1", false).await.unwrap();
+    assert!(card.pulls.is_empty() && card.reader_hint.is_empty(), "{}", card.reader_hint);
+    rig.answers("accounts.json", &listed);
+    clock.advance(MINUTE);
+    look(&rig, &work).await;
+    assert_eq!(numbers(&work.pulls.list("s-1", false).await.unwrap()), [7]);
+    work.close(WAIT).await;
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn an_account_whose_token_github_refuses_is_forgotten() {
+    let rig = Rig::new().await;
+    rig.private();
+    let gh = runner(&rig, &[]);
+    assert!(gh.default_branch(&rig.repo, later(), ALWAYS).await.is_ok());
+    rig.answers("revoked", "");
+    assert!(gh.default_branch(&rig.repo, later(), ALWAYS).await.is_err());
+    rig.forget("revoked");
+    gh.forget_unseen();
+    let seen = rig.calls().len();
+    assert!(gh.default_branch(&rig.repo, later(), ALWAYS).await.is_ok());
+    assert_eq!(rig.calls_since(seen), ["repo view", LIST, TOKEN, "repo view"]);
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn an_unlock_starts_the_count_of_failed_scans_again() {
+    let rig = linked().await;
+    rig.answers("token-second-user", NOTHING);
+    let (work, clock) = rig.service(WAIT, &[]);
+    for _ in 0..2 {
+        assert!(look(&rig, &work).await.iter().any(|call| call == LIST));
+        clock.advance(MINUTE);
+    }
+    rig.host.core.vault.lock();
+    rig.host.unlock(&rig.app).await;
+    // The first wait is 30 seconds again.
+    for _ in 0..2 {
+        clock.advance(MINUTE);
+        assert!(look(&rig, &work).await.iter().any(|call| call == LIST));
+    }
+    work.close(WAIT).await;
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn an_answer_of_the_active_account_ends_the_wait() {
+    let rig = Rig::new().await;
+    rig.private();
+    rig.answers("token-second-user", NOTHING);
+    let gh = runner(&rig, &[]);
+    assert!(gh.default_branch(&rig.repo, later(), ALWAYS).await.is_err());
+    rig.forget("private");
+    assert!(gh.default_branch(&rig.repo, later(), ALWAYS).await.is_ok());
+    rig.private();
+    assert!(gh.default_branch(&rig.repo, later(), ALWAYS).await.is_ok());
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn a_remembered_account_of_a_host_the_directory_left_gives_way_to_the_active_one() {
+    let rig = Rig::new().await;
+    rig.private();
+    let gh = runner(&rig, &[]);
+    assert!(gh.default_branch(&rig.repo, later(), ALWAYS).await.is_ok());
+    rig.forget("private");
+    rig.answers("other-host", "");
+    let seen = rig.calls().len();
+    assert!(gh.default_branch(&rig.repo, later(), ALWAYS).await.is_ok());
+    assert_eq!(rig.calls_since(seen), [TOKEN, "repo view", "repo view"]);
     rig.stop().await;
 }
