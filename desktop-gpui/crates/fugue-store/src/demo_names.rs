@@ -85,6 +85,9 @@ impl Transcript {
         // Over the demo's generated turns or an earlier window: a window is taken only by a list just asked for.
         let live = self.live.get_or_insert_with(|| LiveState::new(Handle::closed(), RowsState::default()));
         drop(live.rows.select(None));
+        // The generated stream stops: it would go on appending to this answer. Its 8 ms tick also counts real time,
+        // so a test that moves the clock on far draws a longer list at every tick and hardly ends.
+        self.timers.clear();
         self.seed(session_id, window(), cx);
     }
 }

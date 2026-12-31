@@ -10,6 +10,8 @@ use super::*;
 /// The demo's answer that names files, in the view of the open session.
 fn named(cx: &mut TestAppContext) -> (Entity<AppFrame>, &mut VisualTestContext) {
     let (frame, cx) = demo(cx);
+    // The demo's working marks would draw the frame 20 times a second of the test's clock.
+    cx.update(|_, cx| cx.set_reduce_motion(true));
     shown(&frame, cx, HERE);
     sits(&frame, cx, HERE, "ws-fugue", "desktop-gpui", "ready");
     frame.update(cx, |frame, cx| {
