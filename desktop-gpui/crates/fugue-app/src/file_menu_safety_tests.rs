@@ -127,3 +127,20 @@ fn a_relative_name_of_a_message_is_not_judged_at_the_opening(cx: &mut TestAppCon
     cx.run_until_parked();
     assert!(led(&frame, cx).1 && question(&frame, cx, true).is_none());
 }
+
+#[gpui::test]
+fn a_press_from_before_a_lock_opens_nothing_after_the_unlock(cx: &mut TestAppContext) {
+    let (frame, cx) = opened(cx);
+    pick(&frame, cx, "/work/repo/a.pdf", 0, FileDo::OpenApp);
+    let press = question(&frame, cx, false).unwrap();
+    // Locked and unlocked between two frames: nothing draws the gate, so only the lock's count tells.
+    frame.update(cx, |frame, cx| {
+        frame.store.update(cx, |store, cx| {
+            store.report_vault("locked", cx);
+            store.report_vault("unlocked", cx);
+        });
+        let (owner, at) = press;
+        frame.file_checked(&CodeUpdate::Checked { owner, at, result: read("/work/repo/a.pdf", true) }, cx);
+    });
+    assert!(handed(&frame, cx).is_empty());
+}
