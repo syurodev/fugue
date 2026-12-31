@@ -5,7 +5,7 @@ use std::process::Command;
 use gpui::{div, prelude::*, Context, Render, SharedString, TestAppContext, Window};
 use gpui_component::text::{TextView, TextViewState};
 
-use crate::depth::{self, counted, EMPHASIS};
+use crate::depth::{self, counted, EMPHASIS, PARSES};
 use crate::gate_tests::{generics, split_span};
 use crate::html::{tags, TAGS};
 use crate::linking::tests::{answer_one, asked, holding};
@@ -215,18 +215,49 @@ fn draw_in_child(cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
-/// A message with a span that a later line splits, drawn at every length it has as it grows.
+/// Messages the view would overflow on, or hold a verdict it must not, if one of them were drawn before it is whole:
+/// a span that a later line splits, and HTML behind a fence.
+fn walked() -> Vec<String> {
+    let entities = "&lt;div&gt;".repeat(2000);
+    let html = [
+        format!("<div><math><style>{entities}"),
+        format!("<div>{}", "<span><li></li></span><span><dd></dd></span>".repeat(200)),
+        format!("\u{feff}<pre>{}", "\n\n<div>".repeat(2000)),
+    ];
+    let behind_a_fence = html.map(|html| format!("```\n<b>\n```\n{html}"));
+    [split_span(3000).concat()].into_iter().chain(behind_a_fence).collect()
+}
+
+/// The lengths of `text` it is drawn at: those around its start, its end and the first and last lines and code marks,
+/// where what it means changes, and every 400th between.
+fn steps(text: &str) -> Vec<usize> {
+    let ends = |mark: char| {
+        let found: Vec<usize> = text.match_indices(mark).map(|(at, _)| at).collect();
+        let last = found.len().saturating_sub(4);
+        found.iter().take(4).chain(found.iter().skip(last)).copied().collect::<Vec<_>>()
+    };
+    let marks: Vec<usize> = [vec![0, text.len()], ends('\n'), ends('`')].concat();
+    let near = |end: usize| end.is_multiple_of(400) || marks.iter().any(|&mark| end.abs_diff(mark) <= 6);
+    (1..=text.len()).filter(|&end| near(end) && text.is_char_boundary(end)).collect()
+}
+
+/// Draws each of `walked` as it grows. Nothing of a message is read while it does.
 fn walk(cx: &mut TestAppContext) {
-    let text = split_span(900).concat();
     prepare(cx);
-    let (message, cx) = cx.add_window_view(|_, _| Message("".into(), 0, false));
-    for end in (1..=text.len()).filter(|end| text.is_char_boundary(*end)) {
-        message.update(cx, |message, cx| {
-            message.0 = text.get(..end).unwrap_or_default().to_owned().into();
-            cx.notify();
-        });
-        cx.run_until_parked();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+    for text in walked() {
+        // Each is one the view may not be given as it is, however the draws below go.
+        assert_ne!(counted(&text), Some(true), "{text:.40}");
+        let (message, cx) = cx.add_window_view(|_, _| Message("".into(), 0, false));
+        PARSES.set(0);
+        for end in steps(&text) {
+            message.update(cx, |message, cx| {
+                message.0 = text.get(..end).unwrap_or_default().to_owned().into();
+                cx.notify();
+            });
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+        assert_eq!((PARSES.get(), asked()), (0, 0), "{text:.40}");
     }
 }
 
@@ -282,9 +313,9 @@ fn a_list_nested_by_indentation_is_parsed_and_drawn() {
     }
 }
 
-/// On the 512 KiB of the smallest thread. A debug build of the bare Kit overflows that with 23 levels of plain
-/// emphasis, under the 32 at which it shows them as text, so it has four times as much.
+/// On the 512 KiB of the smallest thread. A debug build needs more than that to draw even a short text as written
+/// behind a fence, so it has four times as much.
 #[test]
-fn a_message_that_grows_is_drawn_at_every_length() {
+fn a_message_that_grows_is_drawn_as_it_grows() {
     drawn_alone(WALK, Some(if cfg!(debug_assertions) { 2 << 20 } else { 512 << 10 }));
 }
