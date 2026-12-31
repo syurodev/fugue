@@ -2,6 +2,7 @@
 //! takes the answer; the app installs who runs the child, as it does for diagrams. With none installed a file stays
 //! plain: it is never parsed in the app's own process.
 
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
 
 /// Why the child gave no answer.
@@ -14,8 +15,9 @@ pub enum ColourStop {
 
 /// Takes the answer; `false` for one that cannot be right, which ends the child.
 pub type ColourAnswer = Box<dyn FnOnce(Result<Vec<u8>, ColourStop>) -> bool + Send>;
-/// The request and what takes its answer, made when its turn has come; none when it is no longer wanted.
-pub type ColourJob = Box<dyn FnOnce() -> Option<(Vec<u8>, ColourAnswer)> + Send>;
+/// The request, what takes its answer and the flag that says it is no longer wanted, made when its turn has come; none
+/// when it already is not.
+pub type ColourJob = Box<dyn FnOnce() -> Option<(Vec<u8>, ColourAnswer, Arc<AtomicBool>)> + Send>;
 
 pub trait ColourProcess: Send + Sync {
     /// Does `job` in its turn, off the UI thread.
@@ -76,7 +78,7 @@ pub(crate) mod held {
     /// On a thread with the child's stack.
     pub(crate) fn run(job: ColourJob) {
         let thread = std::thread::Builder::new().stack_size(64 * 1024 * 1024).spawn(move || {
-            if let Some((request, answer)) = job() {
+            if let Some((request, answer, _)) = job() {
                 answer(Ok(crate::code_parse::answer_colour_request(&request)));
             }
         });

@@ -18,13 +18,18 @@ fn colourer(script: &str, time_limit: Duration, limit_kb: u64, rest: Duration) -
 
 /// Asks, and gives where the answer comes; `good` is what the taker says of it.
 fn ask(colourer: &Colourer, request: Vec<u8>, good: bool) -> Receiver<Result<Vec<u8>, ColourStop>> {
+    ask_until(colourer, request, good, Arc::default())
+}
+
+/// The same for a request that `dropped` says is no longer wanted.
+fn ask_until(colourer: &Colourer, request: Vec<u8>, good: bool, dropped: Arc<AtomicBool>) -> Receiver<Result<Vec<u8>, ColourStop>> {
     let (send, answered) = channel();
     colourer.ask(Box::new(move || {
         let take: ColourAnswer = Box::new(move |answer| {
             let _ = send.send(answer);
             good
         });
-        Some((request, take))
+        Some((request, take, dropped))
     }));
     answered
 }
@@ -88,9 +93,42 @@ fn an_answer_that_cannot_be_right_ends_the_child() {
 }
 
 #[test]
-fn a_child_that_crashes_is_said_to_have_failed() {
-    let colourer = colourer("exit 3", AMPLE, 1 << 30, AMPLE);
+fn a_child_that_crashes_is_said_to_have_failed_and_a_new_one_is_not_tried_twice() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("pids");
+    let colourer = colourer(&format!("echo $$ >> {}; exit 3", file.display()), AMPLE, 1 << 30, AMPLE);
     assert_eq!(answer(&colourer, b"one"), Err(ColourStop::Failed));
+    assert_eq!(pids(&file).len(), 1);
+}
+
+/// As one that was killed while it waited for the next file.
+#[test]
+fn a_kept_child_that_has_ended_is_replaced_and_the_file_asked_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("pids");
+    // Answers one frame of three bytes and ends.
+    let colourer = colourer(&format!("echo $$ >> {}; exec head -c 7", file.display()), AMPLE, 1 << 30, AMPLE);
+    assert_eq!(answer(&colourer, b"one"), Ok(b"one".to_vec()));
+    assert_eq!(answer(&colourer, b"two"), Ok(b"two".to_vec()));
+    assert_eq!(pids(&file).len(), 2);
+}
+
+#[test]
+fn a_request_no_longer_wanted_ends_the_child_that_reads_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("pids");
+    let script = format!("echo $$ >> {}; exec sleep 600", file.display());
+    let colourer = colourer(&script, Duration::from_secs(600), 1 << 30, AMPLE * 10);
+    let dropped = Arc::new(AtomicBool::new(false));
+    let answered = ask_until(&colourer, b"one".to_vec(), true, dropped.clone());
+    let started = Instant::now();
+    while pids(&file).is_empty() {
+        assert!(started.elapsed() < AMPLE);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    dropped.store(true, Ordering::Relaxed);
+    assert_eq!(answered.recv_timeout(AMPLE), Err(std::sync::mpsc::RecvTimeoutError::Disconnected));
+    assert!(pids(&file).first().is_some_and(|child| gone(*child)));
 }
 
 /// Also when it takes no input and the pipe to it is full.

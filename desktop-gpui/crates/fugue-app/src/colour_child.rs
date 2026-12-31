@@ -13,7 +13,7 @@ struct Child(Colourer);
 impl ColourProcess for Child {
     fn ask(&self, job: ColourJob) {
         self.0.ask(Box::new(move || {
-            let (request, answer) = job()?;
+            let (request, answer, dropped) = job()?;
             let take: ColourAnswer = Box::new(move |result| {
                 answer(result.map_err(|stop| match stop {
                     Stopped::TooSlow => ColourStop::TooSlow,
@@ -21,7 +21,7 @@ impl ColourProcess for Child {
                     Stopped::Failed => ColourStop::Failed,
                 }))
             });
-            Some((request, take))
+            Some((request, take, dropped))
         }));
     }
 

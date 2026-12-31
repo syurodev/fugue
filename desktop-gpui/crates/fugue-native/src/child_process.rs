@@ -4,7 +4,7 @@
 //! The pipes have threads of their own, so that the thread that waits can end the child at any moment: also when the
 //! child takes no more input or its answer fills the pipe. Dropping a [`Running`] kills and reaps the child.
 
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -119,8 +119,7 @@ impl<T: Send + 'static> Running<T> {
             }
             if let Some(watch) = watch.filter(|_| look_at.is_some_and(|at| started.elapsed() >= at)) {
                 look_at = Some(started.elapsed() + watch.next);
-                // A size that cannot be read ends the child too.
-                if resident_kb(self.child.id()).is_none_or(|kb| kb > watch.limit_kb) {
+                if too_much(resident_kb(self.child.id()), watch.limit_kb) {
                     // It may have answered and ended in the meantime.
                     return self.answers.try_recv().map_err(|_| Stop::TooMuchMemory);
                 }
@@ -137,12 +136,30 @@ impl<T> Drop for Running<T> {
     }
 }
 
+/// Whether a child of this size is past `limit_kb`. A size that cannot be read ends the child on macOS, where nothing
+/// else bounds its memory but the time; on Linux it is no proof of too much, and the child's own limits still hold.
+fn too_much(size_kb: Option<u64>, limit_kb: u64) -> bool {
+    size_kb.map_or(!cfg!(target_os = "linux"), |kb| kb > limit_kb)
+}
+
+/// The resident size of a process; `None` also when it cannot be read, as for one that has ended.
+#[cfg(target_os = "linux")]
+pub(crate) fn resident_kb(process: u32) -> Option<u64> {
+    let status = std::fs::read_to_string(format!("/proc/{process}/status")).ok()?;
+    let line = status.lines().find_map(|line| line.strip_prefix("VmRSS:"))?;
+    line.split_whitespace().next()?.parse().ok()
+}
+
 /// The longest `ps` is waited for.
+#[cfg(not(target_os = "linux"))]
 const PS_LIMIT: Duration = Duration::from_millis(200);
 
 /// The resident size of a process; `None` also when it cannot be read. On macOS it leaves out what is compressed or
 /// swapped out, so there the time limit is what bounds a child that grows.
+#[cfg(not(target_os = "linux"))]
 pub(crate) fn resident_kb(process: u32) -> Option<u64> {
+    use std::io::Read as _;
+
     let mut command = Command::new("/bin/ps");
     command.args(["-o", "rss=", "-p", &process.to_string()]).env_clear();
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -163,4 +180,15 @@ pub(crate) fn resident_kb(process: u32) -> Option<u64> {
     // One short line.
     ps.stdout.take()?.take(64).read_to_string(&mut answer).ok()?;
     ended.then(|| answer.trim().parse().ok()).flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_size_that_cannot_be_read_is_too_much_only_where_nothing_else_bounds_the_child() {
+        assert!(too_much(Some(2), 1) && !too_much(Some(1), 1));
+        assert_eq!(too_much(None, 1), !cfg!(target_os = "linux"));
+    }
 }

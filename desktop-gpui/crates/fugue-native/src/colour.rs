@@ -13,7 +13,7 @@ use std::io::{self, Read, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::process::{ChildStdout, ExitCode};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::Duration;
@@ -46,8 +46,9 @@ pub enum ColourStop {
 
 /// Takes the answer; `false` for one that cannot be right, which ends the child.
 pub type ColourAnswer = Box<dyn FnOnce(Result<Vec<u8>, ColourStop>) -> bool + Send>;
-/// The request and what takes its answer, made when its turn has come; none when it is no longer wanted.
-pub type ColourJob = Box<dyn FnOnce() -> Option<(Vec<u8>, ColourAnswer)> + Send>;
+/// The request, what takes its answer and the flag that says it is no longer wanted, made when its turn has come; none
+/// when it already is not.
+pub type ColourJob = Box<dyn FnOnce() -> Option<(Vec<u8>, ColourAnswer, Arc<AtomicBool>)> + Send>;
 
 enum Message {
     /// A job, and the number of the stops before it.
@@ -116,8 +117,9 @@ fn serve(program: &Program, jobs: &Receiver<Message>, stops: &AtomicU64) {
 }
 
 fn one(program: &Program, child: &mut Option<Running<Vec<u8>>>, job: ColourJob, cancelled: &dyn Fn() -> bool) {
-    let Some((request, answer)) = job() else { return };
-    let result = asked(program, child, &request, cancelled);
+    let Some((request, answer, dropped)) = job() else { return };
+    // The one that reads for a text nobody shows any more is ended, so that the next one does not wait for it.
+    let result = asked(program, child, &request, &|| cancelled() || dropped.load(Ordering::Relaxed));
     let stop = match result {
         Ok(bytes) => {
             if !answer(Ok(bytes)) {
@@ -145,6 +147,18 @@ fn answer_stop(stop: Stop, answer: ColourAnswer) {
 fn asked(program: &Program, child: &mut Option<Running<Vec<u8>>>, request: &[u8], cancelled: &dyn Fn() -> bool) -> Result<Vec<u8>, Stop> {
     let mut framed = Vec::with_capacity(request.len() + 4);
     write_frame(&mut framed, request).map_err(|_| Stop::Failed)?;
+    if child.is_some() {
+        match sent(program, child, framed.clone(), cancelled) {
+            // The child kept from an earlier file may have been ended while it was at rest: once more, with a new one.
+            Err(Stop::Failed) => *child = None,
+            result => return result,
+        }
+    }
+    sent(program, child, framed, cancelled)
+}
+
+/// Asks the child, which is started if there is none.
+fn sent(program: &Program, child: &mut Option<Running<Vec<u8>>>, framed: Vec<u8>, cancelled: &dyn Fn() -> bool) -> Result<Vec<u8>, Stop> {
     if child.is_none() {
         let read = |output: &mut ChildStdout| read_frame(output, MAX_ANSWER).ok();
         *child = Some(Running::start(&program.path, &program.arguments, &[], read).map_err(|_| Stop::Failed)?);

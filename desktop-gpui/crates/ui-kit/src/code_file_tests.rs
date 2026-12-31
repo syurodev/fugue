@@ -69,7 +69,7 @@ impl Editing<'_> {
 
     /// Answers each job with `answer`, and says what the taker said of it.
     fn answer(&mut self, answer: Result<Vec<u8>, ColourStop>) -> Vec<bool> {
-        let said = held::take().into_iter().filter_map(|job| job()).map(|(_, take)| take(answer.clone())).collect();
+        let said = held::take().into_iter().filter_map(|job| job()).map(|(_, take, _)| take(answer.clone())).collect();
         self.look();
         said
     }
@@ -151,6 +151,12 @@ fn an_answer_that_cannot_be_right_leaves_the_file_plain_and_is_said_so(cx: &mut 
     assert_eq!(editing.answer(Ok(vec![200])), [false]);
     assert_eq!(editing.colours.why(), Some(Plain::Failed));
     assert!(!editing.coloured(FIRST.len()));
+    // Not remembered: the text is asked again when it is put in again, here or in another slot.
+    editing.put(FIRST);
+    let jobs = held::take();
+    assert_eq!(jobs.len(), 1);
+    editing.read(jobs);
+    assert!(editing.coloured(FIRST.len()) && editing.colours.why().is_none());
 }
 
 /// As at the vault's lock.
@@ -162,4 +168,32 @@ fn a_job_dropped_unread_is_asked_again_when_the_text_is_put_in_again(cx: &mut Te
     assert_eq!(editing.colours.why(), None);
     editing.put(FIRST);
     assert_eq!(held::take().len(), 1);
+}
+
+/// The flag of the one job that waits, as what runs the child gets it.
+fn dropped_flag() -> Arc<AtomicBool> {
+    let Some((_, _, dropped)) = held::take().pop().and_then(|job| job()) else { panic!("no job") };
+    dropped
+}
+
+#[gpui::test]
+fn a_newer_text_and_the_end_of_the_slot_end_the_read(cx: &mut TestAppContext) {
+    let mut editing = Editing::open(FIRST, cx);
+    let first = dropped_flag();
+    assert!(!first.load(Ordering::Relaxed));
+    editing.put(SECOND);
+    assert!(first.load(Ordering::Relaxed));
+    let second = dropped_flag();
+    assert!(!second.load(Ordering::Relaxed));
+    let Editing { host, colours, cx } = editing;
+    drop(colours);
+    host.update(cx, |host, cx| {
+        host.0 = None;
+        cx.notify();
+    });
+    for _ in 0..2 {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+    }
+    assert!(second.load(Ordering::Relaxed));
 }

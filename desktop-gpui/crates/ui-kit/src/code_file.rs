@@ -38,7 +38,7 @@ const LONGEST_WAIT: Duration = Duration::from_millis(32);
 const REFUSED: usize = 256;
 
 thread_local! {
-    /// By grammar and text: a text that was given up is not tried again.
+    /// By grammar and text: a text that took too long or too much is not tried again.
     static GIVEN_UP: RefCell<HashMap<u64, Plain>> = RefCell::default();
 }
 
@@ -49,7 +49,8 @@ struct Done {
     folds: Vec<FoldRange>,
 }
 
-/// A newer text, or the end of the editor, drops what is waited for: a parse not yet started never does.
+/// A newer text, or the end of the editor, drops what is waited for: a read not yet started never starts, one that runs
+/// is ended.
 struct Waiting {
     dropped: Arc<AtomicBool>,
     _task: Task<()>,
@@ -143,7 +144,7 @@ fn read(grammar: SharedString, text: Arc<str>, dropped: Arc<AtomicBool>) -> Rece
             let _ = send.send(read.map(|parsed| Done { spans: parsed.spans, cut, folds: parsed.folds }));
             right
         });
-        Some((bytes, take))
+        Some((bytes, take, dropped))
     }));
     answered
 }
@@ -191,13 +192,20 @@ impl InputHighlighter for FileColours {
                         folds
                     }
                     Some(Err(plain)) => {
-                        GIVEN_UP.with(|given_up| {
-                            let mut given_up = given_up.borrow_mut();
-                            if given_up.len() >= REFUSED {
-                                given_up.clear();
-                            }
-                            given_up.insert(asked, plain);
-                        });
+                        // Only what the text itself did is remembered. A read that failed may work the next time the
+                        // text is put in.
+                        if matches!(plain, Plain::TooSlow | Plain::TooMuchMemory) {
+                            GIVEN_UP.with(|given_up| {
+                                let mut given_up = given_up.borrow_mut();
+                                if given_up.len() >= REFUSED {
+                                    given_up.clear();
+                                }
+                                given_up.insert(asked, plain);
+                            });
+                        }
+                        if plain == Plain::Failed {
+                            held.text = "".into();
+                        }
                         (held.done, held.same) = (None, 0);
                         colours.why.set(Some(plain));
                         Vec::new()
