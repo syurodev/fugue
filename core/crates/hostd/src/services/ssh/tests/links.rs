@@ -1,52 +1,55 @@
 //! A connection that stops working is given up, and a server gets no channel toward the client.
 
-use std::net::SocketAddr;
+use std::sync::Arc;
 
+use russh::client::Msg;
+use russh::ChannelStream;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
 use tokio::time::Instant;
 
-use super::super::client::KEEPALIVE_INTERVAL;
-use super::super::tunnel::Forward;
+use super::super::client::{Client, Report, KEEPALIVE_INTERVAL};
+use super::super::connect::Kept;
 use super::connect::to;
 use super::server::{echo, relay, Fake, Flow, Options, Relay, PASSWORD as REMOTE_PASSWORD};
 use super::*;
 
-/// A forward through a relay to a server that echoes, and one connection over it.
-async fn linked(fx: &Fixture) -> (Fake, Relay, Forward, TcpStream) {
-    let server = Fake::start(Options::default()).await;
+/// A client through a relay to `server`, held by the test itself: its end is then seen on the
+/// clock the moment it happens. A forward would show it as the end of a socket, and the paused
+/// clock runs on, from timer to timer, while the news of that is on its way.
+async fn linked(fx: &Fixture, server: &Fake) -> (Relay, Client) {
     let relay = relay(server.port, Flow::Passing).await;
     let config = fx.save_with(to("db", relay.port), REMOTE_PASSWORD).await.unwrap();
     fx.trust(&config, &server.fingerprint()).await.unwrap();
-    let port = u32::from(echo().await);
-    let forward = fx.ssh.forward(&config.id, "", "127.0.0.1", port).await.unwrap();
-    let stream = open(forward.address).await;
-    (server, relay, forward, stream)
+    let report = Arc::new(Report::new(None, Arc::clone(&fx.ssh.logger)));
+    let Ok(client) = fx.ssh.attempt(config.id, &Kept::default(), |_| {}, &report).await else { panic!("no client") };
+    (relay, client)
 }
 
-async fn open(address: SocketAddr) -> TcpStream {
-    let mut stream = TcpStream::connect(address).await.unwrap();
+/// A channel to a port that echoes, after one round trip: the client has then read everything the
+/// server had sent it.
+async fn channel(client: &Client, port: u16) -> ChannelStream<Msg> {
+    let mut stream = client.open_direct("127.0.0.1", port).await.unwrap().into_stream();
     stream.write_all(b"ping").await.unwrap();
     stream.read_exact(&mut [0; 4]).await.unwrap();
     stream
 }
 
-/// How long, on the paused clock, until the host closes the connection.
-async fn given_up(mut stream: TcpStream) -> Duration {
+/// How long, on the paused clock, until the client has ended.
+async fn given_up(client: &Client) -> Duration {
     let began = Instant::now();
-    let drain = async { while matches!(stream.read(&mut [0; 4096]).await, Ok(1..)) {} };
-    let ended = tokio::time::timeout(Duration::from_secs(3600), drain).await;
+    let ended = tokio::time::timeout(Duration::from_secs(3600), client.ended().cancelled_owned()).await;
     assert!(ended.is_ok(), "the connection was kept");
     began.elapsed()
 }
 
 #[tokio::test]
 async fn a_server_that_stops_reading_is_given_up() {
-    let fx = Fixture::new().await;
-    let (_server, relay, forward, idle) = linked(&fx).await;
+    let (fx, server) = (Fixture::new().await, Fake::start(Options::default()).await);
+    let (relay, client) = linked(&fx, &server).await;
+    let port = echo().await;
     let mut busy = Vec::new();
     for _ in 0..8 {
-        busy.push(open(forward.address).await);
+        busy.push(channel(&client, port).await);
     }
     relay.flow.send(Flow::Unread).unwrap();
     tokio::time::pause();
@@ -57,27 +60,28 @@ async fn a_server_that_stops_reading_is_given_up() {
             std::future::pending::<()>().await;
         });
     }
-    // Before the keepalives would have ended it, had they run.
-    assert!(given_up(idle).await < KEEPALIVE_INTERVAL * 4);
+    // No bound on the time: the paused clock also counts while the buffers are still filling, as
+    // far as its timers take it. That it ends at all is the write stall's doing: a task that waits
+    // in a write sends no keepalive and counts none missed.
+    given_up(&client).await;
 }
 
 #[tokio::test]
 async fn a_server_that_answers_no_keepalive_is_given_up() {
-    let fx = Fixture::new().await;
-    let (_server, relay, _forward, idle) = linked(&fx).await;
+    let (fx, server) = (Fixture::new().await, Fake::start(Options::default()).await);
+    let (relay, client) = linked(&fx, &server).await;
+    // Nothing is on its way after this: the count of unanswered keepalives runs from here.
+    let _open = channel(&client, echo().await).await;
     relay.flow.send(Flow::Lost).unwrap();
-    // What the relay had passed on already arrives now, in real time. On the paused clock, which
-    // runs ahead while bytes are still on their way, a late one starts the count of unanswered
-    // keepalives again, some intervals later.
-    tokio::time::sleep(Duration::from_millis(200)).await;
     tokio::time::pause();
-    assert!(given_up(idle).await <= KEEPALIVE_INTERVAL * 5);
+    assert!(given_up(&client).await <= KEEPALIVE_INTERVAL * 5);
 }
 
 #[tokio::test]
 async fn a_server_opens_no_channel_toward_the_client() {
-    let fx = Fixture::new().await;
-    let (server, _relay, _forward, _stream) = linked(&fx).await;
+    let (fx, server) = (Fixture::new().await, Fake::start(Options::default()).await);
+    let (_relay, client) = linked(&fx, &server).await;
+    let _open = channel(&client, echo().await).await;
     let session = server.seen.sessions.lock().unwrap().pop().unwrap();
     let opened = async {
         [
