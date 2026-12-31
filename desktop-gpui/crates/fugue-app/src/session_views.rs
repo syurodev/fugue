@@ -2,7 +2,9 @@
 //! holds, built when the pane appears and dropped with it, plus the one composer view of the new-session draft. The
 //! store owns the panes; this is only what draws them.
 
-use fugue_module_session::{Composer, SubagentCard, SubagentsSlotView, TeamCard, TranscriptEvent, TranscriptView};
+use std::sync::Arc;
+
+use fugue_module_session::{Composer, OpenFile, SubagentCard, SubagentsSlotView, TeamCard, TranscriptEvent, TranscriptView};
 use gpui::prelude::*;
 use gpui::{App, Context, Entity, EntityId, Subscription, Window};
 
@@ -59,6 +61,7 @@ impl AppFrame {
             let (session, subagents_store) = (id.clone(), pane.subagents.clone());
             let inbox = cx.subscribe(&transcript, move |this, _, event: &TranscriptEvent, cx| match event {
                 TranscriptEvent::OpenInbox(request_id) => this.open_inbox(Some(request_id.clone()), cx),
+                TranscriptEvent::OpenFile(file) => this.open_file(&session, file, cx),
                 TranscriptEvent::OpenSubagents(run) => {
                     this.open_subagents(session.clone(), cx);
                     subagents_store.update(cx, |store, cx| match run {
@@ -70,6 +73,11 @@ impl AppFrame {
             let pane_id = pane.transcript.entity_id();
             let composer = cx.new(|cx| Composer::new(pane.composer.clone(), Some(pane.transcript.clone()), window, cx));
             let frame_weak = cx.entity().downgrade();
+            let file_frame = frame_weak.clone();
+            let session = id.clone();
+            let open_file: OpenFile = Arc::new(move |file, cx| {
+                file_frame.update(cx, |this, cx| this.open_file(&session, &file, cx)).ok();
+            });
             let subagents = cx.new(|cx| {
                 SubagentsSlotView::new(
                     pane.subagents.clone(),
@@ -78,6 +86,7 @@ impl AppFrame {
                     move |request_id, cx| {
                         frame_weak.update(cx, |this, cx| this.open_inbox(Some(request_id), cx)).ok();
                     },
+                    open_file,
                     cx,
                 )
             });

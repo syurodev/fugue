@@ -239,3 +239,12 @@ fn a_compaction_that_was_never_closed_is_not_drawn_as_running() {
     vendors.turn_origin = "vendor".into();
     assert_eq!(phase(&[vendors], false).map(|c| c.0), Some("running"), "a turn of the vendor's own in a ready session");
 }
+
+#[test]
+fn a_large_change_names_its_file_and_not_the_diff_line() {
+    let [_, mut change] = edit("toolu_1", "/w/big.rs");
+    change.view.title = "/w/big.rs".into();
+    change.view.files = vec![FileSummary { header: "diff --git a//w/big.rs b//w/big.rs".into(), added: 2000, removed: 0 }];
+    let rows = printed(&[change]);
+    assert!(rows.contains("\"path\":\"/w/big.rs\"") && !rows.contains("diff --git a"), "{rows}");
+}

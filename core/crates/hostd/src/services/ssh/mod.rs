@@ -171,20 +171,45 @@ pub(crate) fn open(ports: Ports) -> Result<Arc<SshConfigs>, Error> {
     }))
 }
 
-impl fugue_database::SshConfigs for SshConfigs {
+/// Bridges `Arc<SshConfigs>` to `fugue_database::SshConfigs` (forwarding needs `Arc<Self>`).
+pub(crate) struct DatabaseSsh(Arc<SshConfigs>);
+
+impl fugue_database::SshConfigs for DatabaseSsh {
     fn scope(
         &self,
         conn: &fugue_storage::rusqlite::Connection,
         config_id: &str,
         workspace_id: &str,
     ) -> Result<fugue_database::Scope, Error> {
-        self.unlocked()?;
+        self.0.unlocked()?;
         let scope = store::load_visible(conn, config_id, workspace_id)?.scope()?;
         let kind = match scope.kind {
             model::ScopeKind::Global => fugue_database::ScopeKind::Global,
             model::ScopeKind::Workspace => fugue_database::ScopeKind::Workspace,
         };
         Ok(fugue_database::Scope { kind, workspace_id: scope.workspace_id })
+    }
+
+    fn forward<'a>(
+        &'a self,
+        config_id: &'a str,
+        workspace_id: &'a str,
+        host: &'a str,
+        port: u16,
+    ) -> fugue_database::Answer<'a, Result<fugue_database::TunnelForward, Error>> {
+        let ssh = Arc::clone(&self.0);
+        let (config_id, workspace_id, host) = (config_id.to_owned(), workspace_id.to_owned(), host.to_owned());
+        Box::pin(async move {
+            let fwd = ssh.forward(&config_id, &workspace_id, &host, u32::from(port)).await?;
+            Ok(fugue_database::TunnelForward::new(fwd.address, fwd))
+        })
+    }
+}
+
+impl SshConfigs {
+    /// Adapts this service for `fugue_database::Parts::ssh`.
+    pub(crate) fn for_database(self: &Arc<Self>) -> Arc<dyn fugue_database::SshConfigs> {
+        Arc::new(DatabaseSsh(Arc::clone(self)))
     }
 }
 

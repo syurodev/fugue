@@ -1,8 +1,13 @@
-//! "Jump to latest" over the rows of a subagent, in a real layout (FUG-646).
+//! The rows of a subagent in a real layout: "Jump to latest" (FUG-646) and a file pressed in them (FUG-496).
 
-use fugue_store::{SubagentRowsPage, SubagentsStore, Transcript, TranscriptRowRecord};
+use std::sync::{Arc, Mutex};
+
+use fugue_store::{
+    SubagentRowsPage, SubagentsStore, Transcript, TranscriptFileRefAnnotation, TranscriptMessageText, TranscriptRowItem,
+    TranscriptRowRecord, TranscriptRowSpec, TranscriptTextAnnotations,
+};
 use gpui::prelude::*;
-use gpui::{TestAppContext, VisualTestContext};
+use gpui::{point, Modifiers, TestAppContext, VisualTestContext};
 use gpui_component::Root;
 use ui_kit::screen_px;
 
@@ -36,7 +41,16 @@ fn dot_of_a_run(id: &str, cx: &mut TestAppContext) -> bool {
         store.update(cx, |store, cx| store.seed_detail(id, page, cx));
         shown = Some(store.clone());
         Root::new(
-            cx.new(|cx| SubagentsSlotView::new(store, transcript, cx.new(|_| fugue_store::ApprovalsStore::new(None)), |_, _| {}, cx)),
+            cx.new(|cx| {
+                SubagentsSlotView::new(
+                    store,
+                    transcript,
+                    cx.new(|_| fugue_store::ApprovalsStore::new(None)),
+                    |_, _| {},
+                    std::sync::Arc::new(|_, _| {}),
+                    cx,
+                )
+            }),
             window,
             cx,
         )
@@ -58,4 +72,60 @@ fn the_button_over_a_subagents_rows_has_a_dot_while_it_runs(cx: &mut TestAppCont
 #[gpui::test]
 fn the_button_over_a_finished_subagents_rows_has_no_dot(cx: &mut TestAppContext) {
     assert!(!dot_of_a_run("demo-sub-4", cx), "the run is over");
+}
+
+#[gpui::test]
+fn a_file_named_in_a_drawn_message_of_a_run_is_opened_by_a_press(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        ui_kit::apply(gpui_component::ThemeMode::Dark, cx);
+    });
+    let text = "`src/a.rs`";
+    let named = TranscriptFileRefAnnotation {
+        kind: "code".into(),
+        start: 1,
+        end: 9,
+        text: "src/a.rs".into(),
+        path: "src/a.rs".into(),
+        ..Default::default()
+    };
+    let annotations = Some(TranscriptTextAnnotations { file_refs: vec![named], ..Default::default() });
+    let page = SubagentRowsPage {
+        rows: vec![TranscriptRowRecord { key: "m1".into(), item_id: "m1".into(), r#type: "assistant".into(), ..Default::default() }],
+        items: vec![TranscriptRowItem {
+            item_id: "m1".into(),
+            sequence: 1,
+            revision: 1,
+            spec: Some(TranscriptRowSpec { annotations, ..Default::default() }),
+            message: Some(TranscriptMessageText { text: text.into(), ..Default::default() }),
+        }],
+        ..Default::default()
+    };
+    let pressed: Arc<Mutex<Vec<String>>> = Arc::default();
+    let heard = pressed.clone();
+    let open: fugue_docview::OpenFile = Arc::new(move |file, _| heard.lock().unwrap().push(file.path));
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let transcript = cx.new(|cx| Transcript::demo_host_rows(SESSION, cx));
+        let store = cx.new(|cx| SubagentsStore::demo(SESSION.into(), cx));
+        store.update(cx, |store, cx| store.seed_detail("demo-sub-1", page, cx));
+        Root::new(
+            cx.new(|cx| SubagentsSlotView::new(store, transcript, cx.new(|_| fugue_store::ApprovalsStore::new(None)), |_, _| {}, open, cx)),
+            window,
+            cx,
+        )
+    });
+    cx.simulate_resize(gpui::size(screen_px(700.0), screen_px(400.0)));
+    draw(cx);
+    let Some(row) = cx.debug_bounds("transcript-row:m1") else { panic!("the row is not drawn") };
+    // The span is the first thing of the message: pressed along its first lines until it answers.
+    let points = (1..12).flat_map(|y| (1..12).map(move |x| (x, y)));
+    for (x, y) in points {
+        if !pressed.lock().unwrap().is_empty() {
+            break;
+        }
+        let at = row.origin + point(screen_px(x as f32 * 8.0), screen_px(y as f32 * 4.0));
+        cx.simulate_click(at, Modifiers::default());
+        cx.run_until_parked();
+    }
+    assert_eq!(*pressed.lock().unwrap(), ["src/a.rs"]);
 }

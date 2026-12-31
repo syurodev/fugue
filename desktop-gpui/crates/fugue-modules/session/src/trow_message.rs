@@ -133,7 +133,7 @@ pub fn assistant(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
         let owner = SharedString::from(row.item_id.clone());
         let copy = crate::md_bridge::code_copy(ctx.this, ctx.hold.clone(), owner, copied_label.unwrap_or_default().into());
         let id = SharedString::from(format!("assistant:{}", row.item_id));
-        let mut md = fugue_docview::markdown(id, shown.text.clone(), shown.spec.clone(), copy);
+        let mut md = fugue_docview::markdown(id, shown.text.clone(), shown.spec.clone(), copy).with_files(ctx.open_file.clone());
         if let Some(notes) = shown.spec.as_ref().and_then(|s| s.annotations.as_ref()) {
             let local = notes
                 .images

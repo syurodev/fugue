@@ -48,7 +48,7 @@ pub fn split_images(source: &str) -> Vec<ImageOrProse<'_>> {
             continue;
         }
         // A picture that is the words of a link stays in its link: cut out, it would leave the link's brackets bare.
-        if bytes[i] == b'!' && bytes.get(i + 1) == Some(&b'[') && !source[..i].ends_with('[') {
+        if bytes[i] == b'!' && bytes.get(i + 1) == Some(&b'[') && !source[..i].ends_with('[') && !escaped(&source[..i]) {
             if let Some((alt, src, end)) = parse_image(&source[i..]) {
                 let before = &source[start..i];
                 if !before.trim().is_empty() {
@@ -67,6 +67,11 @@ pub fn split_images(source: &str) -> Vec<ImageOrProse<'_>> {
         out.push(ImageOrProse::Prose(rest));
     }
     out
+}
+
+/// Whether what follows `before` is taken as written: an odd number of backslashes stands in front of it.
+pub(crate) fn escaped(before: &str) -> bool {
+    (before.len() - before.trim_end_matches('\\').len()) % 2 == 1
 }
 
 fn parse_image(s: &str) -> Option<(&str, &str, usize)> {

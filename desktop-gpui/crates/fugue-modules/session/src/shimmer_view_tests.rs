@@ -43,7 +43,11 @@ fn run_view(cx: &mut TestAppContext) -> (Entity<SubagentsStore>, Entity<Approval
         let store = cx.new(|cx| SubagentsStore::demo(SESSION.into(), cx));
         let approvals = cx.new(|_| ApprovalsStore::new(None));
         shown = Some((store.clone(), approvals.clone()));
-        Root::new(cx.new(|cx| SubagentsSlotView::new(store, transcript, approvals, |_, _| {}, cx)), window, cx)
+        Root::new(
+            cx.new(|cx| SubagentsSlotView::new(store, transcript, approvals, |_, _| {}, std::sync::Arc::new(|_, _| {}), cx)),
+            window,
+            cx,
+        )
     });
     cx.simulate_resize(gpui::size(screen_px(700.0), screen_px(500.0)));
     let (store, approvals) = shown.unwrap();

@@ -25,6 +25,9 @@ use ui_kit::px;
 const LIST_ROW_MIN_H: f32 = 48.0;
 const HEADER_GAP: f32 = 8.0;
 
+#[path = "subagents_light.rs"]
+mod light;
+
 pub struct SubagentsSlotView {
     store: Entity<SubagentsStore>,
     transcript: Entity<Transcript>,
@@ -34,6 +37,7 @@ pub struct SubagentsSlotView {
     sweep: SweepClock<Shimmer>,
     lit: Lit,
     on_open_inbox: OpenInboxFn,
+    on_open_file: fugue_docview::OpenFile,
 }
 
 impl SubagentsSlotView {
@@ -42,22 +46,26 @@ impl SubagentsSlotView {
         transcript: Entity<Transcript>,
         approvals: Entity<ApprovalsStore>,
         on_open_inbox: impl Fn(String, &mut App) + 'static,
+        on_open_file: fugue_docview::OpenFile,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
         cx.observe(&transcript, |_, _, cx| cx.notify()).detach();
         cx.observe(&approvals, |_, _, cx| cx.notify()).detach();
-        Self { store, transcript, approvals, sweep: SweepClock::default(), lit: Lit::default(), on_open_inbox: Rc::new(on_open_inbox) }
+        Self {
+            store,
+            transcript,
+            approvals,
+            sweep: SweepClock::default(),
+            lit: Lit::default(),
+            on_open_inbox: Rc::new(on_open_inbox),
+            on_open_file,
+        }
     }
 
-    /// Where the open run sweeps in this frame; no list and no locked run shimmers.
-    fn light(&mut self, cx: &mut Context<Self>) {
-        let state = self.store.read(cx).state();
-        let open = !state.locked() && state.selected_run().is_some();
-        let pending = state.session().is_some_and(|id| self.approvals.read(cx).state().for_session(id).next().is_some());
-        let place = if open { self.transcript.read(cx).run_shimmer(state.detail_rows(), pending) } else { Shimmer::None };
-        let shimmers = (place != Shimmer::None && !cx.reduce_motion()).then(|| place.clone());
-        self.lit = Lit::new(place, self.sweep.follow(shimmers, |this: &mut Self| &mut this.sweep, cx));
+    /// What a file pressed in a run's rows is handed to.
+    pub fn opener(&self) -> fugue_docview::OpenFile {
+        self.on_open_file.clone()
     }
 
     fn phase_icon(phase: &str, cx: &App) -> AnyElement {
@@ -287,6 +295,7 @@ impl SubagentsSlotView {
         let sub_weak = self.store.downgrade();
         let tr_weak = self.transcript.downgrade();
         let open_inbox = Rc::clone(&self.on_open_inbox);
+        let open_file = self.opener();
         let row_wording = wording.clone();
         let held = self.store.downgrade();
         let hold: HoldFn = Arc::new(move |cx| {
@@ -308,6 +317,7 @@ impl SubagentsSlotView {
                         model,
                         open_inbox: Rc::clone(&open_inbox),
                         open_run: None,
+                        open_file: open_file.clone(),
                         run: Some(&sub_weak),
                         hold: row_hold.clone(),
                         shimmer: &lit,

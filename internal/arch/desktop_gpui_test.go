@@ -646,6 +646,7 @@ func gpuiSourceRules() []gpuiRule {
 		}},
 		{"controls through the kit helpers", gpuiControlViolations, "gpui-controls-bad", append(gpuiControlWant(mod), gpuiDocviewFixture+"1: a control built or sized by hand")},
 		{"animations only in the kit", gpuiMotionViolations, "gpui-motion-bad", gpuiMotionWant(mod)},
+		{"no notify while a canvas is drawn", gpuiCanvasViolations, "gpui-canvas-bad", gpuiCanvasWant(mod)},
 		{"every file is a declared module", gpuiModuleViolations, "gpui-modules-bad", gpuiModuleWant()},
 		{"todos name an issue", gpuiTodoViolations, "gpui-todo-bad", []string{
 			main + "2: a TODO without a FUG-<n> issue id",

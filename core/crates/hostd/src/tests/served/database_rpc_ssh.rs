@@ -145,8 +145,9 @@ async fn an_ssh_delete_racing_a_save_cannot_commit_an_uncounted_connection() {
         secrets,
         clock,
         ids,
-        ssh: Some(Arc::clone(&host.core.ssh) as _),
+        ssh: Some(host.core.ssh.for_database()),
         host: hook.clone(),
+        home: std::path::PathBuf::new(),
     });
     let input = SaveInput {
         draft: Draft {

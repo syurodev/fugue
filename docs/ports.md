@@ -1960,13 +1960,55 @@ and hold what Go made of each URL and draft, both as recorded in `core/crates/da
 
 Not there yet:
 
-- The other methods of the service answer `unimplemented` (test, databases, schema, sessions, queries,
-  export, agent tools).
-- Opening SSH forwards for database connections waits on the drivers; saving a connection that names an
-  SSH configuration is wired through the host's SSH service.
+- The other methods of the service answer `unimplemented` (databases, schema, sessions, queries,
+  export, agent tools). `TestConnection` is served for PostgreSQL (direct and through an SSH tunnel);
+  MySQL/MariaDB is part 2b and answers `unavailable`.
 - `Database::record` writes a history entry; nothing calls it until queries run here.
 - `Database::config_users` names the connections that use a configuration; the SSH service reads the rows
   itself.
+
+Part 2a (`TestConnection` for PostgreSQL, direct and SSH-tunnelled):
+
+- Our own PostgreSQL v3 connection loop (`core/crates/database/src/pg/`) over `postgres-protocol` 0.6.13:
+  no `tokio-postgres` or `sqlx`. Only `SSLRequest`, TLS upgrade, `StartupMessage` (protocol 3.0, fixed
+  `user`, optional `database`, `application_name=fugue`, `client_encoding=UTF8`; ignores `PG*` env vars),
+  `SCRAM-SHA-256-PLUS` (RFC 5929 `tls-server-end-point` when offered over TLS) / `SCRAM-SHA-256` / `MD5`
+  authentication, simple queries (`SELECT 1`, `SHOW server_version`), `ErrorResponse`, and `Terminate`.
+- Cleartext, GSS, SSPI, Kerberos, SCM and unknown auth requests are refused without sending password bytes.
+  With a password, `AuthenticationOk` without an exchange is refused; without a password, only
+  `AuthenticationOk` is accepted. SCRAM's server signature is verified before success. `ReadyForQuery` is
+  accepted only after `AuthenticationOk`, with or without a password.
+- `postgres-protocol` refuses SCRAM iteration counts above 100,000 (the Go host's pgx has no cap) and
+  keeps an internal copy of the password that is not zeroized.
+- Every backend message length is bounded to 1 MiB before body allocation.
+- `SSLRequest` never falls back to plaintext when SSL is not disabled; any bytes buffered after the
+  server's `S` before the TLS handshake end the connection immediately with `database.tls_failed`.
+- Unlike Go (which probes TCP first and dials again inside pgx), `TestConnection` opens a single TCP
+  connection (direct or to the SSH forward's loopback port), reuses it for SSL/startup/queries, and emits
+  `SSL OK` separately (including when SSL is disabled).
+- TLS (`core/crates/database/src/tls/`) uses `rustls` with `aws-lc-rs`, TLS 1.2 minimum, and
+  `WebPkiServerVerifier` over either the CA file or the system trust store loaded fresh per test on a
+  blocking thread (`rustls-native-certs`, no trust-store cache). If no system root certificate loads,
+  verification fails closed with `database.tls_failed`; partial load errors with at least one loaded
+  certificate continue. `require` without a CA file skips chain/name checks while still verifying TLS
+  handshake signatures; `require` with a CA file behaves like `verify-ca`; `verify-ca` accepts only
+  `NotValidForName` and `NotValidForNameContext` from `WebPkiServerVerifier`; `verify-full` checks chain
+  and the real database host name even through an SSH tunnel (never `127.0.0.1`).
+- TLS differences from Go / libpq:
+  - No revocation check (CRL/OCSP).
+  - No AIA fetching of intermediate certificates.
+  - `SSL_CERT_FILE` / `SSL_CERT_DIR` replace the system trust store (via `rustls-native-certs`).
+  - Observed `rustls-webpki` 0.103.17 edge cases (tested in `certs.rs`): a leaf with no SAN (CN only) is
+    refused under `verify-full` and accepted under `verify-ca`; an IP host with a DNS-only SAN (no IP SAN)
+    is refused under `verify-full`; a self-signed leaf with matching IP SAN loaded as the CA file
+    (`openssl req -x509` style) is accepted under `verify-full`.
+  - Encrypted client private keys are refused with `database.file_invalid` (`TODO(FUG-672): decrypt
+    password-protected client private keys.`).
+- A vault lock cancels running tests immediately, releases any open tunnel forward, and answers
+  `failed_precondition` (`"vault is locked"`).
+- Stored secrets for `TestConnection` follow Go's `testSecrets` precedence: request secret, then matching
+  pending URL password (peeked without consuming), then stored secret only when `same_endpoint` holds
+  (a lower SSL mode does not).
 
 Stricter than the Go host, or different:
 

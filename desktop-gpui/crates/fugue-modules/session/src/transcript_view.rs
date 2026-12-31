@@ -35,6 +35,8 @@ pub enum TranscriptEvent {
     OpenInbox(String),
     /// The background line (`None`: the list) or a resumed SendMessage row (the run): open the subagents slot (FUG-592).
     OpenSubagents(Option<String>),
+    /// A file named in the transcript was pressed: show it in the Code slot (FUG-496).
+    OpenFile(fugue_docview::FileTarget),
 }
 
 impl gpui::EventEmitter<TranscriptEvent> for TranscriptView {}
@@ -75,6 +77,23 @@ impl TranscriptView {
         let mut tail = ApprovalTail::default();
         tail.follow(approvals.read(cx));
         Self { transcript, approvals, seen: None, pane_h: Rc::new(Cell::new(0.0)), tail, sweep: SweepClock::default() }
+    }
+
+    /// Tells the model the first row in view, when it or the number of rows changed. Called once the list is laid out:
+    /// the layout itself moves the view (a row asks to be scrolled to, the pane grows), and no draw follows that.
+    fn tell_viewport(&mut self, cx: &mut Context<Self>) {
+        // Where the reader is comes from the scroller, not from the rows it paints: a row painted near the top says
+        // nothing about a view at rest.
+        let model = self.transcript.read(cx);
+        let Some(rows) = model.rows() else { return };
+        let key = (model.scroller().read(cx).logical_scroll_top().item_ix, rows.rows().len());
+        if self.seen != Some(key) {
+            self.seen = Some(key);
+            let transcript = self.transcript.clone();
+            cx.defer(move |cx| {
+                transcript.update(cx, |t, cx| t.viewport(key.0, cx));
+            });
+        }
     }
 }
 
@@ -124,16 +143,6 @@ impl Render for TranscriptView {
         let place = model.shimmer(pending);
         let retry = model.rows().is_some_and(|s| s.phase() == TranscriptPhase::Failed && s.rows().is_empty());
         let loading = model.rows().is_some_and(|s| s.phase() == TranscriptPhase::Loading && s.rows().is_empty());
-        // Where the reader is comes from the scroller, not from the rows it paints: a row painted near the top says
-        // nothing about a view at rest.
-        let key = (scroll_state.read(cx).logical_scroll_top().item_ix, model.rows().map_or(0, |s| s.rows().len()));
-        if model.rows().is_some() && self.seen != Some(key) {
-            self.seen = Some(key);
-            let transcript = self.transcript.clone();
-            cx.defer(move |cx| {
-                transcript.update(cx, |t, cx| t.viewport(key.0, cx));
-            });
-        }
         let shimmers = (place != Shimmer::None && !cx.reduce_motion()).then(|| place.clone());
         let lit = Lit::new(place, self.sweep.follow(shimmers, |this: &mut Self| &mut this.sweep, cx));
         let held = self.transcript.downgrade();
@@ -165,6 +174,10 @@ impl Render for TranscriptView {
         let open_run: trow::OpenRunFn = Rc::new(move |id, cx| {
             run_view.update(cx, |_, cx| cx.emit(TranscriptEvent::OpenSubagents(Some(id)))).ok();
         });
+        let file_view = view.clone();
+        let open_file: fugue_docview::OpenFile = Arc::new(move |file, cx| {
+            file_view.update(cx, |_, cx| cx.emit(TranscriptEvent::OpenFile(file))).ok();
+        });
         let row_hold = hold.clone();
         let scroller = MessageScroller::new("transcript", scroll_state, move |ix, _, cx| {
             // A live session draws the host's rows; the synthetic demo draws its flat items.
@@ -181,6 +194,7 @@ impl Render for TranscriptView {
                                     model: t,
                                     open_inbox: Rc::clone(&open_inbox),
                                     open_run: Some(Rc::clone(&open_run)),
+                                    open_file: open_file.clone(),
                                     run: None,
                                     hold: row_hold.clone(),
                                     shimmer: &lit,
@@ -232,10 +246,19 @@ impl Render for TranscriptView {
         let measure = gpui::canvas(
             move |bounds, _, cx| {
                 let h = f32::from(bounds.size.height);
-                if (pane_h.get() - h).abs() > 0.5 {
+                let grew = (pane_h.get() - h).abs() > 0.5;
+                if grew {
                     pane_h.set(h);
-                    weak.update(cx, |_, cx| cx.notify()).ok();
                 }
+                weak.update(cx, |this, cx| {
+                    this.tell_viewport(cx);
+                    // Once the frame is done: GPUI asks for no frame for a notify made while one is drawn.
+                    if grew {
+                        let id = cx.entity_id();
+                        cx.defer(move |cx| cx.notify(id));
+                    }
+                })
+                .ok();
             },
             |_, _, _, _| {},
         )

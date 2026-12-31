@@ -67,6 +67,8 @@ pub struct Ctx<'a> {
     pub open_inbox: OpenInboxFn,
     /// Opens the run a SendMessage row resumed; `None` inside a run's own transcript.
     pub open_run: Option<OpenRunFn>,
+    /// Shows a file the transcript names in the Code slot (FUG-496).
+    pub open_file: fugue_docview::OpenFile,
     /// The subagents list, when the row is in a run's transcript and not the session's (FUG-654).
     pub run: Option<&'a WeakEntity<SubagentsStore>>,
     /// Holds the list this row is in; a link press calls it.
