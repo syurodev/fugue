@@ -2,7 +2,6 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_storage::rusqlite::Connection as Sqlite;
@@ -67,7 +66,7 @@ async fn rule1_forbidden_caps_and_local_infile_refused() {
     let (_, res) = run_my(&f, my_draft(srv.addr.port(), SslMode::Disable, Auth::UserPassword), CANARY).await.unwrap();
     assert!(!res.ok);
     assert_eq!(res.failed.unwrap().step, TestStep::Query);
-    let obs = srv.observed();
+    let obs = srv.wait_observed().await;
     let forbidden = CapabilityFlags::CLIENT_LOCAL_FILES
         | CapabilityFlags::CLIENT_MULTI_STATEMENTS
         | CapabilityFlags::CLIENT_MULTI_RESULTS
@@ -86,13 +85,13 @@ async fn rule2_refuses_hostile_plugins_without_sending_password() {
         let (_, res) = run_my(&f, my_draft(srv.addr.port(), SslMode::Disable, Auth::UserPassword), CANARY).await.unwrap();
         assert!(!res.ok, "plugin {plugin} must be refused");
         assert_eq!(res.failed.unwrap().error_code, Some(Code::DatabaseAuthFailed));
-        assert!(!srv.observed().got_password_bytes, "sent password bytes for {plugin}");
+        assert!(!srv.wait_observed().await.saw_auth_payload, "sent password bytes for {plugin}");
 
         let sw = FakeMySql::start(FakeMyConfig { auth: MyAuth::HostilePlugin(plugin), ..Default::default() }).await;
         let (_, res) = run_my(&f, my_draft(sw.addr.port(), SslMode::Disable, Auth::None), "").await.unwrap();
         assert!(!res.ok, "switch to {plugin} must be refused");
         assert_eq!(res.failed.unwrap().error_code, Some(Code::DatabaseAuthFailed));
-        assert!(!sw.observed().got_password_bytes, "sent password bytes on switch to {plugin}");
+        assert!(!sw.wait_observed().await.saw_auth_payload, "sent password bytes on switch to {plugin}");
     }
 }
 
@@ -127,7 +126,7 @@ async fn rule3_no_cleartext_outside_tls_and_rsa_only_on_direct_loopback() {
     })
     .await;
     let _ = run_my(&f, my_draft(srv_sha2.addr.port(), SslMode::Disable, Auth::UserPassword), CANARY).await.unwrap();
-    assert!(srv_sha2.observed().got_rsa_key_request, "direct loopback should request RSA key");
+    assert!(srv_sha2.wait_observed().await.got_rsa_key_request, "direct loopback should request RSA key");
 
     // 2. Through an SSH tunnel without TLS, MUST refuse with needs-TLS message and NOT request RSA key.
     let srv_tun = FakeMySql::start(FakeMyConfig {
@@ -146,7 +145,7 @@ async fn rule3_no_cleartext_outside_tls_and_rsa_only_on_direct_loopback() {
     assert_eq!(failed.step, TestStep::Auth);
     assert_eq!(failed.error_code, Some(Code::DatabaseAuthFailed));
     assert_eq!(res.server_message, NEEDS_TLS_MSG);
-    assert!(!srv_tun.observed().got_rsa_key_request, "tunnelled connection must not request RSA key");
+    assert!(!srv_tun.wait_observed().await.got_rsa_key_request, "tunnelled connection must not request RSA key");
 
     // 3. sha256_password without TLS through tunnel also refuses without sending a byte.
     let srv_256 = FakeMySql::start(FakeMyConfig {
@@ -160,7 +159,7 @@ async fn rule3_no_cleartext_outside_tls_and_rsa_only_on_direct_loopback() {
     let (_, res256) = run_my(&ft, d256, CANARY).await.unwrap();
     assert!(!res256.ok);
     assert_eq!(res256.server_message, NEEDS_TLS_MSG);
-    assert!(!srv_256.observed().got_rsa_key_request);
+    assert!(!srv_256.wait_observed().await.got_rsa_key_request);
 
     // 4. Over TLS (require without CA), caching_sha2 full auth sends password inside TLS.
     let tls_srv = FakeMySql::start(FakeMyConfig {
@@ -172,8 +171,8 @@ async fn rule3_no_cleartext_outside_tls_and_rsa_only_on_direct_loopback() {
     .await;
     let (_, res_tls) = run_my(&f, my_draft(tls_srv.addr.port(), SslMode::Require, Auth::UserPassword), CANARY).await.unwrap();
     assert!(res_tls.ok, "expected ok over TLS: {:?}", res_tls.failed);
-    assert!(tls_srv.observed().got_ssl_request);
-    assert!(!tls_srv.observed().got_rsa_key_request);
+    assert!(tls_srv.wait_observed().await.got_ssl_request);
+    assert!(!tls_srv.wait_observed().await.got_rsa_key_request);
 }
 
 #[tokio::test]
@@ -185,7 +184,7 @@ async fn rule4_missing_client_ssl_fails_tls_and_sends_nothing() {
     let failed = res.failed.unwrap();
     assert_eq!(failed.step, TestStep::Ssl);
     assert_eq!(failed.error_code, Some(Code::DatabaseTLSFailed));
-    assert!(!srv.observed().got_auth_response_after_no_ssl, "sent data after missing CLIENT_SSL");
+    assert!(!srv.wait_observed().await.got_auth_response_after_no_ssl, "sent data after missing CLIENT_SSL");
 }
 
 #[tokio::test]
@@ -299,7 +298,7 @@ async fn leftover_unencrypted_key_ignores_key_password_and_test_keeps_provided_p
     assert!(res1.ok, "first test should use provided password: {:?}", res1.failed);
     let (_, res2) = run_my(&f, d, "").await.unwrap();
     assert!(res2.ok, "second test must still find provided password: {:?}", res2.failed);
-    assert!(srv.observed().got_com_quit);
+    assert!(srv.wait_observed().await.got_com_quit);
 
     // 2. Unencrypted client key with a non-empty key_password is accepted (key_password ignored).
     let dir = std::env::temp_dir().join(format!("fugue-db-key-leftover-{}", std::process::id()));
@@ -315,7 +314,7 @@ async fn leftover_unencrypted_key_ignores_key_password_and_test_keeps_provided_p
     let mut c = crate::validate::normalize(&my_draft(3306, SslMode::Require, Auth::UserPassword)).unwrap();
     c.settings.ssl_cert_path = cert_path.to_str().unwrap().to_owned();
     c.settings.ssl_key_path = key_path.to_str().unwrap().to_owned();
-    let built = crate::tls::build_config_blocking(&c, &dir, b"ignored-key-password");
+    let built = crate::tls::build_config_blocking(&c, &dir);
     let _ = std::fs::remove_dir_all(&dir);
     assert!(built.is_ok(), "unencrypted key should ignore key_password: {built:?}");
 }
@@ -327,12 +326,11 @@ async fn ed25519_fast_auth_and_legacy_eof_succeed() {
     let (_, res) = run_my(&f, my_draft(srv.addr.port(), SslMode::Disable, Auth::UserPassword), CANARY).await.unwrap();
     assert!(res.ok, "ed25519 + legacy EOF failed: {:?}", res.failed);
     assert_eq!(res.server_version, "8.4.0-fake");
-    assert!(srv.observed().got_password_bytes);
+    assert!(srv.wait_observed().await.saw_auth_payload);
 
     let fast =
         FakeMySql::start(FakeMyConfig { plugin: "caching_sha2_password".to_owned(), auth: MyAuth::CachingSha2Fast, ..Default::default() })
             .await;
     let (_, res_fast) = run_my(&f, my_draft(fast.addr.port(), SslMode::Disable, Auth::UserPassword), CANARY).await.unwrap();
     assert!(res_fast.ok, "caching_sha2 fast auth failed: {:?}", res_fast.failed);
-    let _ = Duration::from_secs(0);
 }

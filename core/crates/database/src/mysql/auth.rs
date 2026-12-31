@@ -6,11 +6,11 @@ use mysql_common::auth::plugins::client_ed25519::ClientEd25519;
 use mysql_common::auth::plugins::mysql_native_password::scramble_native;
 use mysql_common::auth::plugins::{ChallengeResponsePlugin, Context};
 use mysql_common::constants::{CapabilityFlags, UTF8MB4_GENERAL_CI};
-use mysql_common::crypto;
 use zeroize::Zeroizing;
 
 use crate::model::{Auth, Connection, SslMode};
 use crate::mysql::packet::{classify_err_packet, PacketIo};
+use crate::mysql::rsa::encrypt_with_rsa_key;
 use crate::testconn::TestStep;
 use crate::transport::WireErr;
 use crate::validate::is_loopback_host;
@@ -158,19 +158,6 @@ fn auth_needs_tls() -> WireErr {
     WireErr::with_server_message(TestStep::Auth, Code::DatabaseAuthFailed, AUTH_NEEDS_TLS_MSG.to_owned())
 }
 
-fn encrypt_with_rsa_key(password: &[u8], nonce: &[u8], key_pem: &[u8]) -> Result<Vec<u8>, WireErr> {
-    if nonce.is_empty() {
-        return Err(WireErr::new(TestStep::Auth, Code::DatabaseAuthFailed));
-    }
-    let mut plain = Zeroizing::new(Vec::with_capacity(password.len() + 1));
-    plain.extend_from_slice(password);
-    plain.push(0x00);
-    for (i, byte) in plain.iter_mut().enumerate() {
-        *byte ^= nonce[i % nonce.len()];
-    }
-    crypto::encrypt(&plain, key_pem).map_err(|_| WireErr::new(TestStep::Auth, Code::DatabaseAuthFailed))
-}
-
 struct Ed25519Ctx<'a> {
     password: &'a [u8],
     is_tls: bool,
@@ -263,7 +250,10 @@ async fn send_handshake_response(
     plugin: PluginKind,
     auth_resp: &[u8],
 ) -> Result<(), WireErr> {
-    let mut buf = Zeroizing::new(Vec::with_capacity(128 + auth_resp.len()));
+    let lenenc_hdr = if auth_resp.len() < 251 { 1 } else { 3 };
+    let db_len = if c.settings.database.is_empty() { 0 } else { c.settings.database.len() + 1 };
+    let exact_cap = 32 + c.settings.user.len() + 1 + lenenc_hdr + auth_resp.len() + db_len + plugin.as_str().len() + 1;
+    let mut buf = Zeroizing::new(Vec::with_capacity(exact_cap));
     buf.extend_from_slice(&caps.bits().to_le_bytes());
     buf.extend_from_slice(&MAX_PACKET_SIZE_FIELD.to_le_bytes());
     buf.push(UTF8MB4_GENERAL_CI as u8);
@@ -309,18 +299,21 @@ pub(crate) async fn handshake_and_auth(
     let (init_resp, mut state) = initial_response(plugin, &nonce, effective_pw, io.is_tls(), direct_loopback)?;
     send_handshake_response(io, caps, c, plugin, &init_resp).await?;
 
-    let mut switched = false;
+    let mut first_reply = true;
     loop {
         let pkt = io.read_packet(TestStep::Auth).await?;
         match pkt.first().copied() {
             Some(0x00) => return Ok(()),
             Some(0xFF) => return Err(classify_err_packet(&pkt, TestStep::Auth, effective_pw)),
             Some(0xFE) => {
-                if switched {
+                if !first_reply {
                     return Err(WireErr::new(TestStep::Auth, Code::DatabaseAuthFailed));
                 }
-                switched = true;
+                first_reply = false;
                 let (next_plugin, next_nonce) = parse_auth_switch(&pkt)?;
+                if next_plugin == PluginKind::Ed25519 && next_nonce.len() != 32 {
+                    return Err(WireErr::new(TestStep::Auth, Code::DatabaseAuthFailed));
+                }
                 plugin = next_plugin;
                 nonce = next_nonce.to_vec();
                 let (resp, next_state) = initial_response(plugin, &nonce, effective_pw, io.is_tls(), direct_loopback)?;
@@ -328,6 +321,7 @@ pub(crate) async fn handshake_and_auth(
                 io.write_packet(&resp, TestStep::Auth).await?;
             }
             Some(0x01) => {
+                first_reply = false;
                 let data = &pkt[1..];
                 state = handle_auth_more(io, plugin, state, data, &nonce, effective_pw, direct_loopback).await?;
             }
@@ -363,7 +357,7 @@ async fn handle_auth_more(
         }
         (PluginKind::CachingSha2 | PluginKind::Sha256, AuthState::AwaitingKey) => {
             let n = nonce_20(nonce)?;
-            let enc = encrypt_with_rsa_key(password, n, data)?;
+            let enc = Zeroizing::new(encrypt_with_rsa_key(password, n, data).await?);
             io.write_packet(&enc, TestStep::Auth).await?;
             Ok(AuthState::Done)
         }

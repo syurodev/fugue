@@ -160,6 +160,8 @@ ureq = { version = "=3.5.2", default-features = false, features = ["rustls-no-pr
 rustls = { version = "=0.23.49", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
 # Test certificates of `crates/remoteimage` (dev only).
 rcgen = { version = "=0.14.10", default-features = false, features = ["aws_lc_rs"] }
+# RSA key generation/decryption in `crates/database` tests (dev only; already locked by `rustls`).
+aws-lc-rs = "=1.20.0"
 
 # Property tests of `crates/vendorstore` (dev only): no forking, no timeouts.
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }

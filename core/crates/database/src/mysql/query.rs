@@ -62,7 +62,7 @@ async fn query_first_col(io: &mut PacketIo, deprecate_eof: bool, sql: &str, pass
         let row = io.read_packet(TestStep::Query).await?;
         match row.first().copied() {
             Some(0xFF) => return Err(classify_err_packet(&row, TestStep::Query, password)),
-            Some(0xFE) if row.len() < 9 => return Ok(first_val),
+            Some(0xFE) if deprecate_eof || row.len() < 9 => return Ok(first_val),
             Some(_) if first_val.is_none() => {
                 first_val = parse_first_text_col(&row)?;
             }

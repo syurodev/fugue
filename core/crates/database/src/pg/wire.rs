@@ -94,11 +94,14 @@ pub(crate) fn classify_error_response(mut body: &[u8], default_step: TestStep, p
         body = &rest[nul + 1..];
     }
     let scrubbed = scrub(&message, password);
+    let connecting = default_step != TestStep::Query;
     if sqlstate == "3D000" {
-        return WireErr::with_server_message(TestStep::Database, Code::DatabaseDBNotFound, scrubbed);
+        let step = if connecting { TestStep::Database } else { TestStep::Query };
+        return WireErr::with_server_message(step, Code::DatabaseDBNotFound, scrubbed);
     }
     if sqlstate.starts_with("28") {
-        return WireErr::with_server_message(TestStep::Auth, Code::DatabaseAuthFailed, scrubbed);
+        let step = if connecting { TestStep::Auth } else { TestStep::Query };
+        return WireErr::with_server_message(step, Code::DatabaseAuthFailed, scrubbed);
     }
     let code = if default_step == TestStep::Auth { Code::DatabaseAuthFailed } else { Code::DatabaseUnreachable };
     WireErr::with_server_message(default_step, code, scrubbed)

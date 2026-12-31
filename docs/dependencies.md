@@ -205,6 +205,7 @@ Not taken for `crates/shellrules` and `crates/workspace` (FUG-624):
 | `rustls-native-certs` | `=0.8.5` | Apache-2.0 OR ISC OR MIT | Loads the system trust store per test for `crates/database` TLS verification (no `rustls-platform-verifier`) | owner, FUG-672 (gate-change-approved pending) | FUG-672 |
 | `mysql_common` | `=0.38.2` | MIT OR Apache-2.0 | MySQL/MariaDB protocol primitives, capability flags, scramble helpers (`mysql_native_password`, `caching_sha2_password`, `client_ed25519`) and RSA-OAEP SHA-1 encryption for `crates/database` (`default-features = false`, `features = ["client_ed25519"]`; no `mysql`, `mysql_async` or `sqlx`). Adds `btoi` 0.5.0 and `saturating` 0.1.0 | owner, FUG-672 (gate-change-approved pending) | FUG-672 |
 | `flate2` | `=1.1.11` | MIT OR Apache-2.0 | Pure-Rust backend (`default-features = false`, `features = ["rust_backend"]`) selected for `mysql_common`, which depends on `flate2` with no default backend; already locked in `core/Cargo.lock` | owner, FUG-672 (gate-change-approved pending) | FUG-672 |
+| `aws-lc-rs` | `=1.20.0` | Apache-2.0 OR ISC | Dev only: generates RSA key pairs and decrypts OAEP SHA-1 payloads in `crates/database` tests (already locked by `rustls`, no private key committed) | owner, FUG-672 (gate-change-approved pending) | FUG-672 |
 
 `crates/snapshot` (FUG-622) declares no crate of its own: it uses the workspace's `tokio` (`process`
 for the git it runs), `rustix` (`fs`: no-follow opens and the walk of the work tree, the lock of a clean-up; `process`: process

@@ -2022,27 +2022,35 @@ Part 2b (`TestConnection` for MySQL/MariaDB, direct and SSH-tunnelled):
   is opened and nothing is sent for it.
 - Allowed plugins: `mysql_native_password`, `caching_sha2_password`, `sha256_password`, `client_ed25519`.
   Any other plugin (`mysql_clear_password`, `mysql_old_password`, `dialog`, `parsec`, unknown) is refused
-  without sending a password byte. At most one `AuthSwitchRequest` (`0xFE`) is accepted; a second switch,
-  a 1-byte old-auth-switch, or any out-of-order `AuthMoreData` (`0x01`) is refused.
+  without sending a password byte. At most one `AuthSwitchRequest` (`0xFE`) is accepted, only as the
+  server's first reply after the handshake response; a switch to `client_ed25519` without a 32-byte nonce,
+  a second switch, a 1-byte old-auth-switch, or any out-of-order `AuthMoreData` (`0x01`) is refused.
 - Cleartext passwords are sent only inside TLS. Without TLS, `caching_sha2_password` full authentication
   (`0x04`) and `sha256_password` request the server's RSA public key only on a direct connection (no SSH
   tunnel) to a loopback host; everywhere else they fail with `database.auth_failed` and
   `"this server's authentication needs SSL mode require or stronger"`.
+- Server RSA public keys (`core/crates/database/src/mysql/rsa.rs`) are capped at 4 KiB PEM, parsed and
+  encrypted on `spawn_blocking` (so any panic inside `mysql_common` becomes `database.auth_failed`), and
+  checked for a 2048–8192 bit modulus, an exponent of at most 32 bits, and a plaintext length of at most
+  `modulus_bytes - 42` before calling `encrypt_block`.
 - With `ssl_mode = require` and no CA file, `caching_sha2_password` full authentication still sends the
   password inside the unverified TLS channel, matching Go and the MySQL client.
 - When SSL is not disabled, a server greeting without `CLIENT_SSL` fails `Ssl` with `database.tls_failed`
   and nothing more is sent (no username or auth data before the TLS handshake completes).
 - Our own packet reader bounds payloads to 1 MiB (checked before allocation), refuses split packets
-  (`0xFFFFFF`), and verifies every sequence id.
-- Server error mapping: `1049` → `Database` step with `database.db_not_found` (after `Auth OK`);
-  `1044`, `1045`, `1130` → `Auth` step with `database.auth_failed` (`1130` may replace the greeting);
-  others → `database.unreachable`.
+  (`0xFFFFFF`), and verifies every sequence id. With `CLIENT_DEPRECATE_EOF`, any `0xFE` packet terminates
+  the result rows (including packets of 9 bytes or more).
+- Server error mapping: while connecting, `1049` → `Database` step with `database.db_not_found` (after
+  `Auth OK`), `1044`, `1045`, `1130` → `Auth` step with `database.auth_failed` (`1130` may replace the
+  greeting), others → `database.unreachable`. During `Query`, errors always report `Query` (never a step
+  that already answered OK); the same rule applies to PostgreSQL `28xxx` / `3D000`.
 - Differences from the Go host (including 2a leftovers fixed here):
   - An authentication timeout reports `Auth`, where Go reports `TCP`.
   - A failure reading the server greeting belongs to `Ssl` (when SSL is enabled) or `Auth` (when SSL is
     disabled), never to a step that already answered OK.
   - A key password supplied with an unencrypted client key is ignored (Go fails); only a key that is
-    actually encrypted is refused with `database.file_invalid`.
+    actually encrypted is refused with `database.file_invalid`. Stored key passwords are not read during
+    `TestConnection` until encrypted client key decryption is implemented.
   - `TestConnection` reads a `ProvidePassword` secret without consuming it or extending its expiry, so a
     connect after a test still finds it (Go consumes it).
 

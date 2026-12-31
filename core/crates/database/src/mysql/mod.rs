@@ -5,6 +5,7 @@
 pub(crate) mod auth;
 pub(crate) mod packet;
 pub(crate) mod query;
+pub(crate) mod rsa;
 
 use std::sync::Arc;
 

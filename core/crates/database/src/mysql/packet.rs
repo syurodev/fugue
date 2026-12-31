@@ -5,6 +5,7 @@ use std::sync::Arc;
 use fugue_platform::errcode::Code;
 use rustls::ClientConfig;
 use tokio::net::TcpStream;
+use zeroize::Zeroizing;
 
 use crate::scrub::scrub;
 use crate::testconn::TestStep;
@@ -78,7 +79,7 @@ impl PacketIo {
         if len >= SPLIT_PACKET_LEN {
             return Err(WireErr::new(step, Code::DatabaseUnreachable));
         }
-        let mut buf = Vec::with_capacity(4 + len);
+        let mut buf = Zeroizing::new(Vec::with_capacity(4 + len));
         buf.push((len & 0xFF) as u8);
         buf.push(((len >> 8) & 0xFF) as u8);
         buf.push(((len >> 16) & 0xFF) as u8);
@@ -102,10 +103,15 @@ pub(crate) fn classify_err_packet(payload: &[u8], default_step: TestStep, passwo
         None => &[],
     };
     let scrubbed = scrub(&String::from_utf8_lossy(msg_bytes), password);
+    let connecting = default_step != TestStep::Query;
     match errno {
-        ERR_UNKNOWN_DB => WireErr::with_server_message(TestStep::Database, Code::DatabaseDBNotFound, scrubbed),
+        ERR_UNKNOWN_DB => {
+            let step = if connecting { TestStep::Database } else { TestStep::Query };
+            WireErr::with_server_message(step, Code::DatabaseDBNotFound, scrubbed)
+        }
         ERR_ACCESS_DENIED_DB | ERR_ACCESS_DENIED | ERR_HOST_NOT_ALLOWED => {
-            WireErr::with_server_message(TestStep::Auth, Code::DatabaseAuthFailed, scrubbed)
+            let step = if connecting { TestStep::Auth } else { TestStep::Query };
+            WireErr::with_server_message(step, Code::DatabaseAuthFailed, scrubbed)
         }
         _ => WireErr::with_server_message(default_step, Code::DatabaseUnreachable, scrubbed),
     }

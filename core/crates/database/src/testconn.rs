@@ -107,35 +107,27 @@ pub(crate) fn fail_with(ev: StepEvent, server_message: String, emit: &mut impl F
 impl Database {
     /// Picks secrets for a test in strict precedence: request, then matching pending URL password
     /// (peeked, never consumed), then stored fallback only when `same_endpoint` holds.
-    async fn test_secrets(&self, input: &TestInput, c: &Connection) -> Result<(Zeroizing<Vec<u8>>, Zeroizing<Vec<u8>>), Error> {
+    async fn test_secrets(&self, input: &TestInput, c: &Connection) -> Result<Zeroizing<Vec<u8>>, Error> {
         let mut password = Zeroizing::new(input.secrets.password.reveal().clone());
-        let mut key_password = Zeroizing::new(input.secrets.key_password.reveal().clone());
         if password.is_empty() && !input.pending_id.is_empty() {
             if let Some(pending) = self.memory.peek_pending(&input.pending_id, c, self.parts.clock.as_ref()) {
                 *password = pending.reveal().clone();
             }
         }
+        // TODO(FUG-672): read stored key password once encrypted client keys are decrypted.
         let need_password = password.is_empty() && c.auth == Auth::UserPassword;
-        let need_key = key_password.is_empty() && !c.settings.ssl_key_path.is_empty();
-        if c.id.is_empty() || (!need_password && !need_key) {
-            return Ok((password, key_password));
+        if c.id.is_empty() || !need_password {
+            return Ok(password);
         }
         let _one = self.writes.lock().await;
         let (stored, body) = self.load(&c.id, &input.workspace_id).await?;
         if !same_endpoint(c, &stored) {
-            return Ok((password, key_password));
+            return Ok(password);
         }
-        if need_password {
-            if let Some(val) = self.read_stored_secret(&stored, &body, Slot::Password).await? {
-                *password = val.to_vec();
-            }
+        if let Some(val) = self.read_stored_secret(&stored, &body, Slot::Password).await? {
+            *password = val.to_vec();
         }
-        if need_key {
-            if let Some(val) = self.read_stored_secret(&stored, &body, Slot::KeyPassword).await? {
-                *key_password = val.to_vec();
-            }
-        }
-        Ok((password, key_password))
+        Ok(password)
     }
 
     async fn read_stored_secret(&self, stored: &Connection, body: &records::Body, slot: Slot) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
@@ -175,13 +167,13 @@ impl Database {
             let (ssh, check_conn) = (self.parts.ssh.clone(), c.clone());
             self.db(move |conn| check_ssh(ssh.as_deref(), conn, &check_conn)).await?;
         }
-        let (password, key_password) = self.test_secrets(&input, &c).await?;
+        let password = self.test_secrets(&input, &c).await?;
         if c.auth == Auth::UserPassword && password.is_empty() {
             let ev = StepEvent::failed(TestStep::Auth, Code::DatabasePasswordRequired);
             return Ok(fail_with(ev, String::new(), &mut emit));
         }
 
-        let work = self.run_test_steps(&c, &input.workspace_id, &password, &key_password, &mut emit);
+        let work = self.run_test_steps(&c, &input.workspace_id, &password, &mut emit);
         let outcome = tokio::select! {
             res = work => Ok(res),
             () = test_cancel.cancelled() => Err(locked()),
@@ -193,14 +185,7 @@ impl Database {
         outcome
     }
 
-    async fn run_test_steps(
-        &self,
-        c: &Connection,
-        workspace_id: &str,
-        password: &[u8],
-        key_password: &[u8],
-        emit: &mut impl FnMut(StepEvent),
-    ) -> TestResult {
+    async fn run_test_steps(&self, c: &Connection, workspace_id: &str, password: &[u8], emit: &mut impl FnMut(StepEvent)) -> TestResult {
         // Tunnel step (holds forward until end of this function, dropped on every path).
         let _forward: Option<TunnelForward> = if !c.settings.ssh_config_id.is_empty() {
             let Some(ssh) = &self.parts.ssh else {
@@ -246,8 +231,8 @@ impl Database {
         let tls_cfg = if c.ssl_mode == SslMode::Disable {
             None
         } else {
-            let (conn_clone, home, kp) = (c.clone(), self.parts.home.clone(), Zeroizing::new(key_password.to_vec()));
-            match tokio::task::spawn_blocking(move || tls::build_config_blocking(&conn_clone, &home, &kp)).await {
+            let (conn_clone, home) = (c.clone(), self.parts.home.clone());
+            match tokio::task::spawn_blocking(move || tls::build_config_blocking(&conn_clone, &home)).await {
                 Ok(Ok(cfg)) => Some(cfg),
                 Ok(Err(err)) => {
                     let code = if err.code() == Code::DatabaseFileInvalid { Code::DatabaseFileInvalid } else { Code::DatabaseTLSFailed };
