@@ -1,6 +1,8 @@
 //! The one-shimmer choice (FUG-706): the words that wait for a first row, else the lowest running row, and none while "running" is idle or
 //! may be stale.
 
+use std::collections::HashSet;
+
 use fugue_hostlink::pb::transcript::{TranscriptRowItem, TranscriptRowSpec, TranscriptWorkGroup};
 
 use super::*;
@@ -47,16 +49,31 @@ fn at(key: &str) -> Shimmer {
 
 #[test]
 fn the_waiting_words_win_over_every_running_row() {
-    assert_eq!(pick(&running(), true, Hush::default()), Shimmer::Words);
+    assert_eq!(pick(&running(), true, Hush::default(), &HashSet::new()), Shimmer::Words);
 }
 
 #[test]
 fn without_words_the_lowest_running_row_shimmers() {
-    assert_eq!(pick(&running(), false, Hush::default()), at("c"));
+    assert_eq!(pick(&running(), false, Hush::default(), &HashSet::new()), at("c"));
     let older = state(vec![work("g", true), row("t", "reasoning")], vec![thought("t", true)]);
-    assert_eq!(pick(&older, false, Hush::default()), at("t"));
+    assert_eq!(pick(&older, false, Hush::default(), &HashSet::new()), at("t"));
     let group = state(vec![work("g", true), row("t", "reasoning")], vec![thought("t", false)]);
-    assert_eq!(pick(&group, false, Hush::default()), at("g"));
+    assert_eq!(pick(&group, false, Hush::default(), &HashSet::new()), at("g"));
+}
+
+/// A subagent left in the background keeps its group "running" after its turn: a later turn must not light it.
+#[test]
+fn an_older_turns_running_row_does_not_shimmer_in_a_later_turn() {
+    let footed = TranscriptRowRecord { footer: "12s".into(), ..row("a1", "assistant") };
+    let rows = state(vec![row("u1", "user"), work("old", true), footed, row("u2", "user"), row("a2", "assistant")], Vec::new());
+    assert_eq!(pick(&rows, false, Hush::default(), &HashSet::new()), Shimmer::None);
+    // With no footer, what was there when the turn began and stands above its message is older.
+    let rows = state(vec![row("u1", "user"), work("old", true), row("u2", "user"), row("a2", "assistant")], Vec::new());
+    let before = HashSet::from(["u1".to_owned(), "old".to_owned()]);
+    assert_eq!(pick(&rows, false, Hush::default(), &before), Shimmer::None);
+    // A message sent into the turn does not make the turn's own group older.
+    let rows = state(vec![row("u1", "user"), work("now", true), row("u2", "user")], Vec::new());
+    assert_eq!(pick(&rows, false, Hush::default(), &HashSet::from(["u1".to_owned()])), at("now"));
 }
 
 #[test]
@@ -67,15 +84,7 @@ fn finished_rows_tool_rows_and_hidden_rows_never_shimmer() {
         vec![work("g", false), row("t", "reasoning"), row("c", "compaction"), row("tool", "tool"), row("h", "reasoning")],
         vec![thought("t", false), compaction("c", "done"), item("tool", true, None), hidden],
     );
-    assert_eq!(pick(&rows, false, Hush::default()), Shimmer::None);
-}
-
-#[test]
-fn a_running_line_of_its_own_shimmers() {
-    let rows = state(vec![row("o", "other")], vec![item("o", true, None)]);
-    assert_eq!(pick(&rows, false, Hush::default()), at("o"));
-    let done = state(vec![row("o", "other")], vec![item("o", false, None)]);
-    assert_eq!(pick(&done, false, Hush::default()), Shimmer::None);
+    assert_eq!(pick(&rows, false, Hush::default(), &HashSet::new()), Shimmer::None);
 }
 
 #[test]
@@ -87,7 +96,7 @@ fn waiting_offline_and_a_locked_vault_each_silence_the_shimmer() {
     ];
     for hush in hushes {
         for words in [true, false] {
-            assert_eq!(pick(&running(), words, hush), Shimmer::None, "{hush:?} {words}");
+            assert_eq!(pick(&running(), words, hush, &HashSet::new()), Shimmer::None, "{hush:?} {words}");
         }
     }
 }
@@ -96,7 +105,7 @@ fn waiting_offline_and_a_locked_vault_each_silence_the_shimmer() {
 fn rows_the_host_holds_back_for_a_locked_vault_do_not_shimmer() {
     let mut rows = running();
     rows.set_locked(true);
-    assert_eq!(pick(&rows, false, Hush::default()), Shimmer::None);
+    assert_eq!(pick(&rows, false, Hush::default(), &HashSet::new()), Shimmer::None);
 }
 
 #[gpui::test]

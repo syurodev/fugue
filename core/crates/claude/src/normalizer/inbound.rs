@@ -206,6 +206,8 @@ impl Normalizer {
             return self.unsupported(&frame.env, taken.label());
         }
         if request.subtype == "can_use_tool" {
+            // The person is asked: nothing is waited for from the model.
+            self.end_activity("requesting");
             return self.permission_request(frame, request);
         }
         // No other request has a form the person could answer: dialogs among them.

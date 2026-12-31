@@ -85,6 +85,71 @@ fn the_first_row_takes_the_place_of_the_words_and_nothing_jumps(cx: &mut TestApp
     assert_eq!((first.origin.y, first.size.height), (words.origin.y, words.size.height), "as tall as the row's line");
 }
 
+#[gpui::test]
+fn a_thought_that_answers_first_takes_the_place_of_the_words(cx: &mut TestAppContext) {
+    setup(cx);
+    let mut shown = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let transcript = cx.new(|cx| Transcript::demo_host_rows("another", cx));
+        let approvals = cx.new(|_| ApprovalsStore::new(None));
+        shown = Some(transcript.clone());
+        Root::new(cx.new(|cx| TranscriptView::new(transcript, approvals, cx)), window, cx)
+    });
+    cx.simulate_resize(gpui::size(screen_px(900.0), screen_px(700.0)));
+    let transcript: Entity<Transcript> = shown.unwrap_or_else(|| panic!("not drawn or not built"));
+    let turn = LiveTurn { label: "Requesting\u{2026}".into(), tokens: "9 thinking tokens".into() };
+    transcript.update(cx, |t, cx| {
+        t.report_rows(SESSION, vec![row("u", "user")], message(), cx);
+        t.set_turn(false, false, cx);
+        t.set_live_turn(Some(turn), cx);
+    });
+    let words = place("turn-words", cx).unwrap_or_else(|| panic!("no words for a turn with no row"));
+    transcript.update(cx, |t, cx| t.report_rows(SESSION, vec![row("u", "user"), row("w", "reasoning")], thought(), cx));
+    let first = place("transcript-row:w", cx).unwrap_or_else(|| panic!("not drawn or not built"));
+    assert_eq!((first.origin.y, first.size.height), (words.origin.y, words.size.height));
+    assert!(place("thought-tokens", cx).is_some(), "the lead's thought has the host's count");
+}
+
+/// The message and a thought being written.
+fn thought() -> Vec<TranscriptRowItem> {
+    let spec = TranscriptRowSpec { label: "Thinking".into(), running: true, ..Default::default() };
+    let mut items = message();
+    items.push(TranscriptRowItem { item_id: "w".into(), revision: 1, sequence: 2, spec: Some(spec), message: None });
+    items
+}
+
+#[gpui::test]
+fn a_runs_thought_has_no_token_count_of_the_lead(cx: &mut TestAppContext) {
+    setup(cx);
+    let mut shown = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let transcript = cx.new(|cx| Transcript::demo_host_rows(SESSION, cx));
+        let store = cx.new(|cx| SubagentsStore::demo(SESSION.into(), cx));
+        let approvals = cx.new(|_| ApprovalsStore::new(None));
+        shown = Some((transcript.clone(), store.clone()));
+        let view = |cx: &mut gpui::Context<SubagentsSlotView>| {
+            SubagentsSlotView::new(store, transcript, approvals, |_, _| {}, std::sync::Arc::new(|_, _| {}), cx)
+        };
+        Root::new(cx.new(view), window, cx)
+    });
+    cx.simulate_resize(gpui::size(screen_px(700.0), screen_px(500.0)));
+    let (transcript, store) = shown.unwrap_or_else(|| panic!("not drawn or not built"));
+    let mut page = run_page(vec![row("w", "reasoning")]);
+    page.items = thought();
+    store.update(cx, |store, cx| store.seed_detail("demo-sub-1", page, cx));
+    draw(cx);
+    // The lead's own rows end in a thought, so the store holds a count for it.
+    transcript.update(cx, |t, cx| {
+        // Read anew: the view has asked for this session already, and nothing answers it.
+        t.select(None, cx);
+        t.report_rows(SESSION, vec![row("u", "user"), row("w", "reasoning")], thought(), cx);
+        t.set_live_turn(Some(LiveTurn { label: String::new(), tokens: "9 thinking tokens".into() }), cx);
+    });
+    assert!(transcript.read_with(cx, |t, _| t.thinking_tokens()).is_some(), "the lead holds a count");
+    assert!(place("transcript-row:w", cx).is_some(), "the run's thought is drawn");
+    assert_eq!(place("thought-tokens", cx), None);
+}
+
 fn run_page(rows: Vec<TranscriptRowRecord>) -> SubagentRowsPage {
     let wording = SubagentWording { empty_running_title: "Subagent is running".into(), ..Default::default() };
     SubagentRowsPage { rows, items: Vec::new(), has_more: false, next_before_sequence: 0, wording }

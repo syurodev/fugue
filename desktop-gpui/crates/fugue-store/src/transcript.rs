@@ -192,12 +192,16 @@ impl Transcript {
 
     /// The host's words where the first row of the turn will come: a message is sent and nothing answers it yet. A
     /// message sent later in the turn has rows of the turn above it, so the words do not come back.
+    ///
+    /// The session is not always seen idle between two turns: a message sent while the vendor's own turn runs goes from
+    /// working to working, and two reads of the session can be one turn apart. So a row with a footer, which only a turn
+    /// that is over has, is older than the message too, whatever was noted when the turn began.
     pub fn gap_words(&self) -> Option<&str> {
         let label = self.turn.as_ref().map(|turn| turn.label.as_str()).filter(|label| !label.is_empty())?;
         let rows = self.rows()?.rows();
         rows.last().filter(|row| row.r#type == "user")?;
         let answer = rows.iter().rev().find(|row| row.r#type != "user");
-        answer.is_none_or(|row| self.before_turn.contains(&row.key)).then_some(label)
+        answer.is_none_or(|row| !row.footer.is_empty() || self.before_turn.contains(&row.key)).then_some(label)
     }
 
     /// The running turn's thinking tokens, for the title of the thought that ends the transcript.

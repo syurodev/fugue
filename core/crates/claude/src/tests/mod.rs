@@ -19,6 +19,7 @@ mod own_turn;
 mod parity;
 mod peer;
 mod real_cli;
+mod requesting;
 mod review;
 mod security;
 mod send_now;

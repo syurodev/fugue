@@ -1752,8 +1752,8 @@ are gone, and so is the `ListSessions` allowlist row: nothing calls it).
 ![the time's tooltip, light](shots/message-actions-tooltip-light.png)
 ![a long message the host cut, with Show more and a group with a failed call, dark](shots/rows-text-dark.png)
 ![a long message the host cut, with Show more and a group with a failed call, light](shots/rows-text-light.png)
-![live line with thinking tokens and alert callouts, dark](shots/live-turn-alerts-dark.png)
-![live line with thinking tokens and alert callouts, light](shots/live-turn-alerts-light.png)
+![the running turn with thinking tokens and alert callouts, dark](shots/live-turn-alerts-dark.png)
+![the running turn with thinking tokens and alert callouts, light](shots/live-turn-alerts-light.png)
 ![thinking tokens beside the thought at the tail, dark](shots/live-turn-thought-dark.png)
 ![thinking tokens beside the thought at the tail, light](shots/live-turn-thought-light.png)
 
@@ -1847,10 +1847,11 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
   - No activity line (FUG-711): nothing stands under the transcript. What runs says so on its own title, which shimmers
     (FUG-706), and its static dot; subagents left running are the avatars at the composer. Right after a message is sent,
     until the turn has a row, the host's `ComposerSession.activity_label` ("Requesting…", a vendor status) stands where
-    that row will come, as part of the sent message's row, so the first row takes its place and nothing jumps. It does not
-    come back later in the turn. A subagent run with no step yet shows the host's words the same way, and no dot ends a run.
+    that row will come, as part of the sent message's row. A thought or a work group takes their place with no fade and no
+    jump; prose takes it with the larger gap of a message. They do not come back later in the turn. Only a row of the
+    running turn shimmers: not an older group whose subagent still runs. A subagent run with no step yet shows the host's words the same way, and no dot ends a run.
     `activity_thinking_tokens_label` shows only beside the title of a thought that ends the transcript. The host fields are
-    unchanged; `background_agents_label` is not drawn.
+    unchanged; `background_agents_label` is not drawn, and the Rust host leaves it empty.
   - Anchoring: opening a session lands on the newest user message (the end when there is none), as Electron does; a message
     sent later becomes the anchor and the reply grows under it (`MessageScroller::scroll_to_item`, which the list clamps at its
     end). The row keeps 64 dp of the item before it in sight (FUG-645, `landing.rs`): it asks the list for that room when

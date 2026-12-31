@@ -142,7 +142,7 @@ pub(crate) fn script(reader: DemoReader) -> Vec<Step> {
     }
     let ended = vec![Put::Work { lines: 14, running: false }, Put::Reply { running: false, text: reply_text() }];
     step(500, "turn ends", Act::Host(ended));
-    step(300, "live line goes", Act::Line(None));
+    step(300, "words go", Act::Line(None));
     step(1_500, "older page", Act::Older);
     steps
 }

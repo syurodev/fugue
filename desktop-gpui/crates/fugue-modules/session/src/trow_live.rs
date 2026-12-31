@@ -13,6 +13,7 @@ use ui_kit::{icon_slot, tabular_figures, working_text, Tokens, COLUMN, GAP_QUIET
 /// The thinking tokens beside a thought's title: secondary text in tabular digits.
 pub fn tokens(text: &str, cx: &App) -> AnyElement {
     div()
+        .debug_selector(|| "thought-tokens".into())
         .flex_shrink_0()
         .text_size(px(TEXT_SM))
         .font_features(tabular_figures())
@@ -22,7 +23,7 @@ pub fn tokens(text: &str, cx: &App) -> AnyElement {
 }
 
 /// The words that wait for the first row, as tall as a row's line and with its gap above, so the row that takes their
-/// place does not move anything. A sweep crosses them now and then while the agent works (FUG-706).
+/// place does not move a thought or a work group; prose has a message's gap and steps down to it. A sweep crosses them now and then while the agent works (FUG-706).
 pub fn words(label: &str, sweep: Option<u64>, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let text = div()

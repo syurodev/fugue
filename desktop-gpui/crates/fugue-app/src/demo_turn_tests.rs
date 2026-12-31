@@ -107,7 +107,7 @@ fn the_turn_plays_to_its_end_for_a_reader_at_the_tail(cx: &mut TestAppContext) {
     let (moves, rows) = play(DemoReader::Tail, cx);
     assert_eq!(rows, ALL_ROWS);
     let steps: Vec<_> = moves.iter().map(|moved| moved.step).collect();
-    let end = ["reply starts", "reply streams", "turn ends", "live line goes", "older page"];
+    let end = ["reply starts", "reply streams", "turn ends", "words go", "older page"];
     assert!(steps.ends_with(&end), "{steps:?}");
 }
 

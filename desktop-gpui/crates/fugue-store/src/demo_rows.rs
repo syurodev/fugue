@@ -135,7 +135,7 @@ fn window(now_ms: i64) -> RowsWindow {
 }
 
 /// Between turns with a resumed subagent still running (`FUGUE_DEMO_BACKGROUND=1`, FUG-592): the SendMessage row that
-/// names it ends the transcript and the background line follows.
+/// names it ends the transcript.
 fn resumed_window() -> RowsWindow {
     let send = TranscriptRowItem {
         item_id: "s1".into(),

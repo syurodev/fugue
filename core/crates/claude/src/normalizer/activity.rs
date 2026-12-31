@@ -45,7 +45,7 @@ impl Normalizer {
         Observation::default()
     }
 
-    fn end_activity(&mut self, name: &str) {
+    pub(super) fn end_activity(&mut self, name: &str) {
         if self.activity.name == name {
             self.activity.name.clear();
         }
@@ -78,14 +78,19 @@ impl Normalizer {
         Observation::default()
     }
 
-    /// Output from the model ends a requesting or status activity; `queued` ends on `started`.
-    pub(super) fn clear_activity_on_output(&mut self, env: &Envelope) {
-        if matches!(env.kind.as_str(), "assistant" | "user" | "stream_event") {
-            self.forget_status();
-            if self.activity.name != "queued" {
-                self.activity.name.clear();
-            }
+    /// Output from the model ends a requesting or status activity; `queued` ends on `started`. `requesting` lasts longer,
+    /// until a frame that draws a row of the lead (`partial`: this frame made live text): the CLI sends the replay of the
+    /// send and `message_start` between its `requesting` and the first block, and the host publishes the last of them, so
+    /// the words that wait for the first row would never be seen (FUG-711).
+    pub(super) fn clear_activity_on_output(&mut self, frame: &Frame<'_>, partial: bool) {
+        if !matches!(frame.env.kind.as_str(), "assistant" | "user" | "stream_event") {
+            return;
         }
+        self.forget_status();
+        if self.activity.name == "queued" || self.activity.name == "requesting" && draws_no_row(frame, partial) {
+            return;
+        }
+        self.activity.name.clear();
     }
 
     /// A repeat of a status makes a new notice from here on. A compaction is open until the CLI, its turn or the
@@ -106,5 +111,18 @@ impl Normalizer {
         self.reset_activity();
         let content = NoticeContent { text: "Conversation reset".to_owned(), ..NoticeContent::default() };
         super::records(vec![self.notice(env, super::INFO, "conversation_reset", content)])
+    }
+}
+
+/// Whether the lead's transcript still waits for its row after this output frame: a subagent's frame, the replay of a
+/// send, or a part of the stream with no text of the lead in it. An error of the stream ends the wait.
+fn draws_no_row(frame: &Frame<'_>, partial: bool) -> bool {
+    if frame.body.str("parent_tool_use_id").is_ok_and(|parent| !parent.is_empty()) {
+        return true;
+    }
+    match frame.env.kind.as_str() {
+        "user" => frame.body.bool("isReplay").is_ok_and(|replay| replay),
+        "stream_event" => !partial && !frame.body.obj("event").and_then(|event| event.str("type")).is_ok_and(|kind| kind == "error"),
+        _ => false,
     }
 }

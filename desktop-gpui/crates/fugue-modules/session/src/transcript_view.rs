@@ -34,7 +34,7 @@ const CHROME_ESTIMATE: f32 = 260.0;
 pub enum TranscriptEvent {
     /// A question's "Answer in Inbox" link: open the Inbox on this request.
     OpenInbox(String),
-    /// The background line (`None`: the list) or a resumed SendMessage row (the run): open the subagents slot (FUG-592).
+    /// A resumed SendMessage row or a subagent report, with the run: open the subagents slot (FUG-592).
     OpenSubagents(String),
     /// A file named in the transcript was pressed: show it in the Code slot (FUG-496).
     OpenFile(fugue_docview::FileTarget),
