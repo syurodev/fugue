@@ -5,8 +5,8 @@ use super::*;
 /// `count` Session slots, the first on `HERE` and focused.
 fn sessions_in(frame: &Entity<AppFrame>, cx: &mut VisualTestContext, ids: &[&str]) {
     frame.update(cx, |frame, cx| {
-        let first = frame.grid.active();
-        frame.grid.set_session(first, HERE);
+        // The slot of the session, not the run's one: the run slot must not be kept only for being the active one.
+        let first = frame.grid.slot_showing(HERE).unwrap_or_else(|| panic!("no slot shows the session"));
         for id in ids {
             let held: Vec<SlotId> = frame.grid.slots().iter().map(|slot| slot.id).collect();
             let slot = held.iter().find_map(|at| frame.grid.split(*at, Split::Right).or_else(|| frame.grid.split(*at, Split::Down)));
