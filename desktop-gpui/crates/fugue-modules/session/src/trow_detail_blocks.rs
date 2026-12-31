@@ -10,8 +10,8 @@ use gpui_kit_assets::IconName as Lucide;
 use fugue_docview::{confirmation, HEADER_H};
 use fugue_store::{DetailLabels, EntriesBody, FetchedBody, TerminalBody, TerminalSpan};
 use ui_kit::{
-    h_scroll, header_copy_button, plain_text, pressable, scroll_y, toggle_icon_button, Tokens, H_SCROLL_BAR_H, LINE_CAPTION, RADIUS_MD,
-    RADIUS_SM, SCROLL_MAX_TEXT, TEXT_CAPTION, TEXT_SM,
+    h_scroll, header_copy_button, plain_text, pressable, scroll_y, toggle_icon_button, PlainText, Tokens, H_SCROLL_BAR_H, LINE_CAPTION,
+    RADIUS_MD, RADIUS_SM, SCROLL_MAX_TEXT, TEXT_CAPTION, TEXT_SM,
 };
 
 use crate::trow::Ctx;
@@ -84,11 +84,31 @@ pub(crate) fn tool_card(t: &Tokens) -> Div {
 
 /// Plain monospace block with header, copy, optional wrap, and bounded height.
 pub fn text_block(item_id: &str, label: &str, text: &str, labels: &DetailLabels, ctx: &Ctx, cx: &App) -> AnyElement {
-    coloured_block(item_id, label, text, Spans::new(), labels, ctx, cx)
+    shown_block(item_id, label, text, shown_text(item_id, text), labels, ctx, cx)
 }
 
-/// `text_block` with syntax colours over parts of its text.
-pub fn coloured_block(item_id: &str, label: &str, text: &str, spans: Spans, labels: &DetailLabels, ctx: &Ctx, cx: &App) -> AnyElement {
+fn shown_text(item_id: &str, text: &str) -> PlainText {
+    plain_text(SharedString::from(format!("text:{item_id}")), SharedString::from(text.to_owned()))
+}
+
+/// The output of a tool that answers in text. That of a read is the file, unless the read failed: it gets the file's
+/// colours.
+pub(crate) fn read_text(item_id: &str, verb: &str, path: &str, reason: &str, text: &str, cx: &App) -> PlainText {
+    let read = verb == "read" && reason.is_empty();
+    let spans = if read { trow_colours::file(item_id, path, text, cx) } else { Spans::new() };
+    shown_text(item_id, text).highlights(spans)
+}
+
+/// `text_block` around a `text` the caller has made ready to be shown.
+pub(crate) fn shown_block(
+    item_id: &str,
+    label: &str,
+    text: &str,
+    shown: PlainText,
+    labels: &DetailLabels,
+    ctx: &Ctx,
+    cx: &App,
+) -> AnyElement {
     let t = Tokens::of(cx);
     let mono = cx.theme().mono_font_family.clone();
     let wrapped = ctx.state.detail_cache().is_wrapped(item_id);
@@ -102,7 +122,7 @@ pub fn coloured_block(item_id: &str, label: &str, text: &str, spans: Spans, labe
         .line_height(px(LINE_CAPTION))
         .text_color(t.fg)
         .when(!wrapped, |el| el.whitespace_nowrap())
-        .child(plain_text(SharedString::from(format!("text:{item_id}")), SharedString::from(text.to_owned())).highlights(spans));
+        .child(shown);
     let body = if wrapped {
         scroll_y(SharedString::from(format!("text-y:{item_id}")), px(SCROLL_MAX_TEXT)).child(inner).into_any_element()
     } else {
@@ -124,14 +144,13 @@ pub fn terminal(item_id: &str, title: &str, body: &TerminalBody, labels: &Detail
     let mut content =
         v_flex().w_full().min_w_0().px_3().py_2().gap_2().font_family(mono).text_size(px(TEXT_SM)).line_height(px(LINE_CAPTION));
     if !body.command.is_empty() {
-        let cmd = format!("{}{}", body.command_prefix, body.command);
-        let spans = trow_colours::command(item_id, &body.command, body.command_prefix.len(), cx);
         content = content.child(
-            div()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(t.fg)
-                .when(!wrapped, |el| el.whitespace_nowrap())
-                .child(plain_text(SharedString::from(format!("command:{item_id}")), cmd).highlights(spans)),
+            div().font_weight(FontWeight::MEDIUM).text_color(t.fg).when(!wrapped, |el| el.whitespace_nowrap()).child(command_text(
+                item_id,
+                &body.command_prefix,
+                &body.command,
+                cx,
+            )),
         );
     }
     if !body.output.is_empty() {
@@ -149,6 +168,12 @@ pub fn terminal(item_id: &str, title: &str, body: &TerminalBody, labels: &Detail
     };
 
     tool_card(t).child(header).child(scrolled).into_any_element()
+}
+
+/// A command after its prompt, in its colours.
+fn command_text(item_id: &str, prompt: &str, command: &str, cx: &App) -> PlainText {
+    let spans = trow_colours::command(item_id, command, prompt.len(), cx);
+    plain_text(SharedString::from(format!("command:{item_id}")), format!("{prompt}{command}")).highlights(spans)
 }
 
 /// Converts host `TerminalSpan` byte ranges into highlights with strict bounds and UTF-8 boundary checks.
@@ -249,6 +274,20 @@ mod tests {
             ui_kit::apply(gpui_component::ThemeMode::Dark, cx);
             let mut card = tool_card(Tokens::of(cx));
             assert_eq!(card.style().overflow.y, None);
+        });
+    }
+
+    #[gpui::test]
+    fn a_command_and_a_read_file_are_shown_in_their_colours(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            ui_kit::apply(gpui_component::ThemeMode::Dark, cx);
+            let first = |shown: PlainText| shown.highlighted().first().map(|(range, _)| range.clone());
+            // After the prompt, not over it.
+            assert_eq!(first(command_text("c", "$ ", "echo \"a\"", cx)), Some(2..6));
+            assert_eq!(first(read_text("r", "read", "a.rs", "", "let a;", cx)), Some(0..3));
+            assert_eq!(first(read_text("run", "run", "a.rs", "", "let a;", cx)), None);
+            assert_eq!(first(read_text("failed", "read", "a.rs", "no such file", "let a;", cx)), None);
         });
     }
 

@@ -124,6 +124,16 @@ mod tests {
     }
 
     #[test]
+    fn a_line_that_lost_a_break_inside_it_takes_no_syntax_colours() {
+        let style = HighlightStyle { color: Some(Hsla { a: 1.0, ..Hsla::default() }), ..Default::default() };
+        let base = Hsla::default();
+        let row = DiffRow { gutter: "1".into(), text: "a\rlet", color: base, bold: false, tint: None, spans: vec![(2..5, style)] };
+        let (_, code) = columns(&[row], base);
+        let painted: Vec<_> = code.finish().1.iter().map(|(range, style)| (range.clone(), style.color)).collect();
+        assert_eq!(painted, [(0..4, Some(base))]);
+    }
+
+    #[test]
     fn every_row_is_one_line_of_each_column() {
         let color = Hsla::default();
         let row = |gutter: &str, text| DiffRow { gutter: gutter.into(), text, color, bold: false, tint: None, spans: Vec::new() };

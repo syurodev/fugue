@@ -74,6 +74,11 @@ impl PlainText {
         self.highlights = highlights;
         self
     }
+
+    /// The colours it was handed, for the tests of a caller.
+    pub fn highlighted(&self) -> &[(Range<usize>, HighlightStyle)] {
+        &self.highlights
+    }
 }
 
 /// The Markdown of one fenced block holding `text`: the fence is longer than any run of backticks inside. The block is
@@ -162,10 +167,10 @@ pub fn while_selecting<E: InteractiveElement>(element: E, on_select: impl Fn(&mu
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
 
     use gpui::{div, prelude::*, Context, TestAppContext, Window};
-    use gpui_base::text::{CodeBlock, TextViewDefaults};
+    use gpui_base::text::{CodeBlock, TextView, TextViewDefaults};
 
     use super::{fenced, plain_text};
 
@@ -195,6 +200,35 @@ mod tests {
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(asked.load(Ordering::Relaxed), 0);
+    }
+
+    struct Code(Arc<Mutex<Vec<String>>>);
+
+    impl gpui::Render for Code {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let seen = self.0.clone();
+            let view = TextView::markdown("code", fenced("a\r\nbb\r\n"));
+            div().child(view.shared_code_block_highlighter(Arc::new(move |block: &CodeBlock| {
+                seen.lock().unwrap().push(block.code().to_string());
+                Vec::new()
+            })))
+        }
+    }
+
+    /// The colours are dropped when the parser changes a byte, so it must leave the line ends of a CRLF file.
+    #[gpui::test]
+    fn the_parser_leaves_crlf_line_ends_as_they_are(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            crate::apply(gpui_component::ThemeMode::Dark, cx);
+        });
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let held = seen.clone();
+        let (_, cx) = cx.add_window_view(|_, _| Code(held));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.first().map(|code| code.trim_end_matches('\n')), Some("a\r\nbb\r"));
     }
 
     #[test]

@@ -38,6 +38,8 @@ const DRAW_BUDGET: Duration = Duration::from_millis(150);
 const SMALL_BYTES: usize = 4 * 1024;
 /// How many blocks are remembered.
 const KEPT: usize = 32;
+/// How often the text of a card that does not parse in time is tried.
+const CARD_PARSES: u8 = 3;
 
 type Highlights = Vec<(Range<usize>, HighlightStyle)>;
 
@@ -78,6 +80,8 @@ struct Seen {
     grammar: String,
     text: String,
     styles: Option<Highlights>,
+    /// The parses of this text that ran out of time.
+    late: u8,
 }
 
 /// The painter of the app; a test makes its own with `default`, which reads no clock.
@@ -107,7 +111,49 @@ pub(crate) fn colours(grammar: &str, code: &str, theme: &HighlightTheme) -> High
     cut.spread(styles, 0..code.len())
 }
 
+/// The colours of a text a caller draws itself. It is whole, so only the very same one is taken from the memory, not
+/// a shorter one it starts with. `None` while it is not coloured: to be asked again at a later draw.
+pub(crate) fn card_colours(grammar: &str, code: &str, theme: &HighlightTheme) -> Option<Highlights> {
+    let cut = cut(code);
+    if allowed(grammar, &cut.text, block_limit(grammar)).is_err() {
+        return Some(Vec::new());
+    }
+    let styles = PAINTER.with(|painter| painter.borrow_mut().card(grammar, &cut.text, theme))?;
+    Some(cut.spread(styles, 0..code.len()))
+}
+
 impl Painter {
+    fn card(&mut self, grammar: &str, code: &str, theme: &HighlightTheme) -> Option<Highlights> {
+        let mut late = 0;
+        if let Some(seen) = self.seen.iter().find(|seen| seen.grammar == grammar && seen.text == code) {
+            match &seen.styles {
+                Some(styles) => return Some(styles.clone()),
+                // Given up for its shape, or slow every time: plain for good.
+                None if seen.late == 0 || seen.late >= CARD_PARSES => return Some(Vec::new()),
+                None => late = seen.late,
+            }
+        }
+        if self.had_its_share(code) {
+            return None;
+        }
+        let (styles, timed_out) = self.parse(grammar, code, theme);
+        late += u8::from(timed_out);
+        let again = timed_out && late < CARD_PARSES;
+        self.remember(grammar, code, styles.clone(), late);
+        (!again).then(|| styles.unwrap_or_default())
+    }
+
+    /// True once the draw has spent what `code` may still be parsed in.
+    fn had_its_share(&self, code: &str) -> bool {
+        self.spent > 2 * DRAW_BUDGET || (self.spent > DRAW_BUDGET && code.len() > SMALL_BYTES)
+    }
+
+    fn remember(&mut self, grammar: &str, code: &str, styles: Option<Highlights>, late: u8) {
+        self.seen.retain(|seen| seen.grammar != grammar || seen.text != code);
+        self.seen.truncate(KEPT - 1);
+        self.seen.push_front(Seen { grammar: grammar.to_owned(), text: code.to_owned(), styles, late });
+    }
+
     fn paint(&mut self, grammar: &str, code: &str, theme: &HighlightTheme) -> Highlights {
         let older = |seen: &&Seen| seen.grammar == grammar && !seen.text.is_empty() && code.starts_with(&seen.text);
         let longest = self.seen.iter().filter(older).max_by_key(|seen| seen.text.len());
@@ -121,7 +167,7 @@ impl Painter {
                 Some(styles) => grown_from = Some((seen.text.len(), styles.clone())),
             }
         }
-        if self.spent > 2 * DRAW_BUDGET || (self.spent > DRAW_BUDGET && code.len() > SMALL_BYTES) {
+        if self.had_its_share(code) {
             // The draw has had its share. A block that had colours keeps them.
             return grown_from.map_or_else(Vec::new, |(_, styles)| styles);
         }
@@ -129,13 +175,13 @@ impl Painter {
         if let Some((length, _)) = grown_from {
             self.seen.retain(|seen| seen.grammar != grammar || seen.text.len() != length || !code.starts_with(&seen.text));
         }
-        let styles = self.parse(grammar, code, theme);
-        self.seen.truncate(KEPT - 1);
-        self.seen.push_front(Seen { grammar: grammar.to_owned(), text: code.to_owned(), styles: styles.clone() });
+        let (styles, timed_out) = self.parse(grammar, code, theme);
+        self.remember(grammar, code, styles.clone(), u8::from(timed_out));
         styles.unwrap_or_default()
     }
 
-    fn parse(&mut self, grammar: &str, code: &str, theme: &HighlightTheme) -> Option<Highlights> {
+    /// The styles, and whether the parse ran out of time.
+    fn parse(&mut self, grammar: &str, code: &str, theme: &HighlightTheme) -> (Option<Highlights>, bool) {
         let name = parser_name(grammar, code.len());
         // Compiling is once for a grammar, so it is not the block's to pay.
         let parser = self.parsers.entry(name.to_owned()).or_insert_with(|| SyntaxHighlighter::new(name));
@@ -153,7 +199,7 @@ impl Painter {
             // What is left of a parse given up belongs to another text.
             self.parsers.remove(name);
         }
-        styles
+        (styles, !parsed)
     }
 }
 

@@ -24,26 +24,63 @@ const MAX_SIDES: usize = 64;
 /// How many cards' colours are remembered.
 const KEPT: usize = 64;
 
+/// The colours of one card: of each of its pieces that was parsed, and of the whole once all were.
+struct Card {
+    key: String,
+    stamp: u64,
+    parts: Vec<Option<Spans>>,
+    done: Option<Rc<Vec<Spans>>>,
+}
+
 /// Colours by card and by what was coloured.
 #[derive(Default)]
 struct Kept {
     theme: Option<Arc<HighlightTheme>>,
-    entries: VecDeque<(String, u64, Rc<Vec<Spans>>)>,
+    entries: VecDeque<Card>,
 }
 
 impl Kept {
-    fn get(&mut self, key: &str, stamp: u64, theme: &Arc<HighlightTheme>, make: impl FnOnce() -> Vec<Spans>) -> Rc<Vec<Spans>> {
+    /// `make` asks for the colours of the card's pieces, in the same order at every call. A piece `paint` has none for
+    /// yet is plain in this draw and asked again at the next; the pieces it has are kept.
+    fn get(
+        &mut self,
+        key: &str,
+        stamp: u64,
+        theme: &Arc<HighlightTheme>,
+        mut paint: impl FnMut(&str, &str) -> Option<Spans>,
+        make: impl FnOnce(&mut dyn FnMut(&str, &str) -> Spans) -> Vec<Spans>,
+    ) -> Rc<Vec<Spans>> {
         if !self.theme.as_ref().is_some_and(|held| Arc::ptr_eq(held, theme)) {
             self.theme = Some(theme.clone());
             self.entries.clear();
         }
-        if let Some((_, _, spans)) = self.entries.iter().find(|(held, at, _)| held == key && *at == stamp) {
-            return spans.clone();
+        let at = self.entries.iter().position(|card| card.key == key && card.stamp == stamp);
+        if let Some(done) = at.and_then(|at| self.entries.get(at)).and_then(|card| card.done.clone()) {
+            return done;
         }
-        let spans = Rc::new(make());
-        self.entries.retain(|(held, _, _)| held != key);
+        let mut parts = at.and_then(|at| self.entries.remove(at)).map_or_else(Vec::new, |card| card.parts);
+        let (mut next, mut whole) = (0, true);
+        let spans = Rc::new(make(&mut |grammar, code| {
+            let at = next;
+            next += 1;
+            if let Some(Some(spans)) = parts.get(at) {
+                return spans.clone();
+            }
+            let painted = paint(grammar, code);
+            whole &= painted.is_some();
+            parts.resize(parts.len().max(next), None);
+            if let Some(slot) = parts.get_mut(at) {
+                slot.clone_from(&painted);
+            }
+            painted.unwrap_or_default()
+        }));
+        self.entries.retain(|card| card.key != key);
         self.entries.truncate(KEPT - 1);
-        self.entries.push_front((key.to_owned(), stamp, spans.clone()));
+        let done = whole.then(|| spans.clone());
+        if whole {
+            parts = Vec::new();
+        }
+        self.entries.push_front(Card { key: key.to_owned(), stamp, parts, done });
         spans
     }
 }
@@ -52,9 +89,10 @@ thread_local! {
     static CARDS: RefCell<Kept> = RefCell::default();
 }
 
-fn kept(key: &str, stamp: u64, cx: &App, make: impl FnOnce() -> Vec<Spans>) -> Rc<Vec<Spans>> {
+fn kept(key: &str, stamp: u64, cx: &App, make: impl FnOnce(&mut dyn FnMut(&str, &str) -> Spans) -> Vec<Spans>) -> Rc<Vec<Spans>> {
     let theme = cx.theme().highlight_theme.clone();
-    CARDS.with(|cards| cards.borrow_mut().get(key, stamp, &theme, make))
+    let paint = |grammar: &str, code: &str| code_highlights(grammar, code, cx);
+    CARDS.with(|cards| cards.borrow_mut().get(key, stamp, &theme, paint, make))
 }
 
 fn stamp(parts: impl Hash) -> u64 {
@@ -65,8 +103,8 @@ fn stamp(parts: impl Hash) -> u64 {
 
 /// The colours of a command shown after `prefix` bytes of prompt.
 pub(crate) fn command(item_id: &str, command: &str, prefix: usize, cx: &App) -> Spans {
-    let spans = kept(&format!("command:{item_id}"), stamp((command, prefix)), cx, || {
-        let spans = code_highlights("bash", command, cx);
+    let spans = kept(&format!("command:{item_id}"), stamp((command, prefix)), cx, |paint| {
+        let spans = paint("bash", command);
         vec![spans.into_iter().map(|(range, style)| (range.start + prefix..range.end + prefix, style)).collect()]
     });
     spans.first().cloned().unwrap_or_default()
@@ -75,8 +113,7 @@ pub(crate) fn command(item_id: &str, command: &str, prefix: usize, cx: &App) -> 
 /// The colours of the output of a read of the file at `path`; none for a file no grammar knows.
 pub(crate) fn file(item_id: &str, path: &str, text: &str, cx: &App) -> Spans {
     let Some(grammar) = grammar_of_file(path) else { return Spans::new() };
-    let spans =
-        kept(&format!("file:{item_id}"), stamp((path, text)), cx, || vec![file_spans(text, |code| code_highlights(grammar, code, cx))]);
+    let spans = kept(&format!("file:{item_id}"), stamp((path, text)), cx, |paint| vec![file_spans(text, |code| paint(grammar, code))]);
     spans.first().cloned().unwrap_or_default()
 }
 
@@ -91,7 +128,7 @@ pub(crate) fn diff(item_id: &str, files: &[DiffFile], cx: &App) -> Rc<Vec<Spans>
             }
         }
     }
-    kept(&format!("diff:{item_id}"), hasher.finish(), cx, || diff_spans(files, |grammar, code| code_highlights(grammar, code, cx)))
+    kept(&format!("diff:{item_id}"), hasher.finish(), cx, |paint| diff_spans(files, paint))
 }
 
 /// The bytes before the code in a line of a numbered listing (`  12\tcode` or with an arrow), when it is one.

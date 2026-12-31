@@ -75,14 +75,53 @@ fn a_later_draw_of_the_same_card_parses_nothing() {
     let (theme, other) = (HighlightTheme::default_dark(), HighlightTheme::default_light());
     let (mut kept, mut made) = (Kept::default(), 0);
     let mut get = |kept: &mut Kept, stamp, theme: &Arc<HighlightTheme>| {
-        kept.get("a", stamp, theme, || {
-            made += 1;
-            Vec::new()
-        });
+        kept.get(
+            "a",
+            stamp,
+            theme,
+            |_, _| Some(Spans::new()),
+            |_| {
+                made += 1;
+                Vec::new()
+            },
+        );
         made
     };
     assert_eq!(get(&mut kept, 1, &theme), 1);
     assert_eq!(get(&mut kept, 1, &theme), 1);
     assert_eq!(get(&mut kept, 2, &theme), 2);
     assert_eq!(get(&mut kept, 2, &other), 3);
+}
+
+#[test]
+fn a_piece_with_no_colours_yet_is_asked_again_and_the_others_are_kept() {
+    let theme = HighlightTheme::default_dark();
+    let mut kept = Kept::default();
+    let mut asked = Vec::new();
+    let mut draw = |kept: &mut Kept, ready: &str| {
+        let paint = |_: &str, code: &str| {
+            asked.push(code.to_owned());
+            ready.contains(code).then(|| marks(code))
+        };
+        let spans = kept.get("a", 1, &theme, paint, |paint| vec![paint("rust", "x"), paint("rust", " x")]);
+        (spans.iter().map(Vec::len).collect::<Vec<_>>(), std::mem::take(&mut asked))
+    };
+    assert_eq!(draw(&mut kept, "x"), (vec![1, 0], vec!["x".into(), " x".into()]));
+    assert_eq!(draw(&mut kept, ""), (vec![1, 0], vec![" x".into()]));
+    assert_eq!(draw(&mut kept, " x"), (vec![1, 1], vec![" x".into()]));
+    assert_eq!(draw(&mut kept, ""), (vec![1, 1], Vec::new()));
+}
+
+#[gpui::test]
+fn a_card_whose_text_changed_is_coloured_again(cx: &mut gpui::TestAppContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        ui_kit::apply(gpui_component::ThemeMode::Dark, cx);
+        let first = |spans: Spans| spans.into_iter().find(|(_, style)| style.color.is_some()).map(|(range, _)| range);
+        assert_eq!(first(file("stamp", "a.rs", "let a;", cx)), Some(0..3));
+        assert_eq!(first(file("stamp", "a.rs", "  let a;", cx)), Some(2..5));
+        let of = |text: &str| diff("stamp", &[file_of("a.rs", vec![hunk(&[(DiffLineKind::Add, text)])])], cx);
+        assert_eq!(of("let a;").first().cloned().and_then(first), Some(0..3));
+        assert_eq!(of("  let a;").first().cloned().and_then(first), Some(2..5));
+    });
 }
