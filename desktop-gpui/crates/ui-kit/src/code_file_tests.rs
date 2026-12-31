@@ -197,3 +197,25 @@ fn a_newer_text_and_the_end_of_the_slot_end_the_read(cx: &mut TestAppContext) {
     }
     assert!(second.load(Ordering::Relaxed));
 }
+
+#[gpui::test]
+fn a_file_cut_short_has_none_of_the_folds_of_the_longer_one(cx: &mut TestAppContext) {
+    let whole = "fn a() {\n    b();\n}\n\nfn c() {\n    d();\n}\n";
+    let mut editing = Editing::open(whole, cx);
+    editing.read(held::take());
+    assert_eq!(editing.highlighter().fold_ranges(&Rope::from_str(whole)).len(), 2);
+    let short = &whole[..whole.len() / 2];
+    editing.put(short);
+    assert!(editing.highlighter().fold_ranges(&Rope::from_str(short)).is_empty());
+    drop(held::take());
+}
+
+#[gpui::test]
+fn a_file_says_why_it_is_plain_when_nothing_can_read_it(cx: &mut TestAppContext) {
+    let mut editing = Editing::open(FIRST, cx);
+    drop(held::take());
+    held::refuse();
+    editing.put(SECOND);
+    editing.look();
+    assert_eq!(editing.colours.why(), Some(Plain::Failed));
+}

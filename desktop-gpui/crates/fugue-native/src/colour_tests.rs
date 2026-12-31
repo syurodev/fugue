@@ -3,17 +3,25 @@
 use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
+use rustix::process::{test_kill_process, Pid};
+
 use super::*;
-use crate::child_process::resident_kb;
 
 /// Longer than anything here takes: only a test that is about to fail waits so long.
 const AMPLE: Duration = Duration::from_secs(30);
 
-fn colourer(script: &str, time_limit: Duration, limit_kb: u64, rest: Duration) -> Colourer {
+fn program(script: &str, time_limit: Duration, limit_kb: u64, rest: Duration) -> Program {
     let arguments = vec!["-c".into(), script.into()];
-    let made = Colourer::of(Program { path: "/bin/sh".into(), arguments, time_limit, limit_kb, rest });
-    let Ok(colourer) = made else { panic!("no thread") };
+    Program { path: "/bin/sh".into(), arguments, time_limit, limit_kb, rest, grace: GRACE }
+}
+
+fn start(program: Program) -> Colourer {
+    let Ok(colourer) = Colourer::of(program) else { panic!("no thread") };
     colourer
+}
+
+fn colourer(script: &str, time_limit: Duration, limit_kb: u64, rest: Duration) -> Colourer {
+    start(program(script, time_limit, limit_kb, rest))
 }
 
 /// Asks, and gives where the answer comes; `good` is what the taker says of it.
@@ -41,16 +49,18 @@ fn answer(colourer: &Colourer, request: &[u8]) -> Result<Vec<u8>, ColourStop> {
 
 /// A child that says which process it is, then sends back what it gets.
 fn echo(pids: &std::path::Path) -> String {
-    format!("echo $$ >> {}; exec cat", pids.display())
+    format!("echo $$ >> '{}'; exec cat", pids.display())
 }
 
 fn pids(file: &std::path::Path) -> Vec<u32> {
     std::fs::read_to_string(file).unwrap_or_default().lines().filter_map(|line| line.parse().ok()).collect()
 }
 
+/// The process itself is no more: one that ended and was not reaped still counts.
 fn gone(process: u32) -> bool {
+    let Some(process) = i32::try_from(process).ok().and_then(Pid::from_raw) else { return false };
     let started = Instant::now();
-    while resident_kb(process).is_some() {
+    while test_kill_process(process).is_ok() {
         if started.elapsed() > AMPLE {
             return false;
         }
@@ -96,7 +106,7 @@ fn an_answer_that_cannot_be_right_ends_the_child() {
 fn a_child_that_crashes_is_said_to_have_failed_and_a_new_one_is_not_tried_twice() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("pids");
-    let colourer = colourer(&format!("echo $$ >> {}; exit 3", file.display()), AMPLE, 1 << 30, AMPLE);
+    let colourer = colourer(&format!("echo $$ >> '{}'; exit 3", file.display()), AMPLE, 1 << 30, AMPLE);
     assert_eq!(answer(&colourer, b"one"), Err(ColourStop::Failed));
     assert_eq!(pids(&file).len(), 1);
 }
@@ -107,7 +117,7 @@ fn a_kept_child_that_has_ended_is_replaced_and_the_file_asked_again() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("pids");
     // Answers one frame of three bytes and ends.
-    let colourer = colourer(&format!("echo $$ >> {}; exec head -c 7", file.display()), AMPLE, 1 << 30, AMPLE);
+    let colourer = colourer(&format!("echo $$ >> '{}'; exec head -c 7", file.display()), AMPLE, 1 << 30, AMPLE);
     assert_eq!(answer(&colourer, b"one"), Ok(b"one".to_vec()));
     assert_eq!(answer(&colourer, b"two"), Ok(b"two".to_vec()));
     assert_eq!(pids(&file).len(), 2);
@@ -117,7 +127,7 @@ fn a_kept_child_that_has_ended_is_replaced_and_the_file_asked_again() {
 fn a_request_no_longer_wanted_ends_the_child_that_reads_it() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("pids");
-    let script = format!("echo $$ >> {}; exec sleep 600", file.display());
+    let script = format!("echo $$ >> '{}'; exec sleep 600", file.display());
     let colourer = colourer(&script, Duration::from_secs(600), 1 << 30, AMPLE * 10);
     let dropped = Arc::new(AtomicBool::new(false));
     let answered = ask_until(&colourer, b"one".to_vec(), true, dropped.clone());
@@ -136,7 +146,7 @@ fn a_request_no_longer_wanted_ends_the_child_that_reads_it() {
 fn a_late_child_is_killed_and_the_next_file_gets_a_new_one() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("pids");
-    let script = format!("echo $$ >> {}; exec sleep 600", file.display());
+    let script = format!("echo $$ >> '{}'; exec sleep 600", file.display());
     let colourer = colourer(&script, Duration::from_millis(400), 1 << 30, AMPLE);
     assert_eq!(answer(&colourer, &vec![0; MAX_REQUEST]), Err(ColourStop::TooSlow));
     assert!(pids(&file).first().is_some_and(|child| gone(*child)));
@@ -154,7 +164,7 @@ fn a_child_that_grows_past_its_bound_is_killed() {
 fn a_stop_ends_the_child_and_drops_what_waits() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("pids");
-    let script = format!("echo $$ >> {}; exec sleep 600", file.display());
+    let script = format!("echo $$ >> '{}'; exec sleep 600", file.display());
     let colourer = colourer(&script, Duration::from_secs(600), 1 << 30, AMPLE);
     let running = ask(&colourer, b"one".to_vec(), true);
     let waiting = ask(&colourer, b"two".to_vec(), true);
@@ -186,4 +196,45 @@ fn a_job_that_panics_does_not_end_the_queue() {
     let colourer = colourer(&echo(&dir.path().join("pids")), AMPLE, 1 << 30, AMPLE);
     colourer.ask(Box::new(|| panic!("a job that goes wrong")));
     assert_eq!(answer(&colourer, b"one"), Ok(b"one".to_vec()));
+}
+
+/// As at the vault's lock: the child that waits for the next file still holds the last one.
+#[test]
+fn a_stop_ends_a_child_at_rest() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("pids");
+    let colourer = colourer(&echo(&file), AMPLE, 1 << 30, AMPLE * 10);
+    assert!(answer(&colourer, b"one").is_ok());
+    colourer.stop();
+    assert!(pids(&file).first().is_some_and(|child| gone(*child)));
+}
+
+/// Only a child that failed is replaced: a text that is too slow or too large would be so again.
+#[test]
+fn a_kept_child_that_is_too_slow_or_too_large_is_not_tried_twice() {
+    let cases = [
+        ("exec sleep 600", Duration::from_secs(2), ColourStop::TooSlow),
+        ("a=x; while :; do a=$a$a; done", AMPLE, ColourStop::TooMuchMemory),
+    ];
+    for (after, time_limit, stop) in cases {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pids");
+        // Answers one frame of three bytes, so that it is kept.
+        let script = format!("echo $$ >> '{}'; head -c 7; {after}", file.display());
+        let colourer = colourer(&script, time_limit, 64 * 1024, AMPLE);
+        assert_eq!(answer(&colourer, b"one"), Ok(b"one".to_vec()));
+        assert_eq!(answer(&colourer, b"two"), Err(stop));
+        assert_eq!(pids(&file).len(), 1);
+    }
+}
+
+#[test]
+fn a_read_that_ends_soon_is_not_ended_for_a_newer_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("pids");
+    let script = format!("echo $$ >> '{}'; sleep 0.1; exec cat", file.display());
+    let colourer = start(Program { grace: AMPLE, ..program(&script, AMPLE, 1 << 30, AMPLE) });
+    let dropped = Arc::new(AtomicBool::new(true));
+    let answered = ask_until(&colourer, b"one".to_vec(), true, dropped);
+    assert_eq!(answered.recv_timeout(AMPLE), Ok(Ok(b"one".to_vec())));
 }

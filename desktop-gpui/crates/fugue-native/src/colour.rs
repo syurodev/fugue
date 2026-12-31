@@ -16,7 +16,7 @@ use std::process::{ChildStdout, ExitCode};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustix::process::{setrlimit, Resource, Rlimit};
 
@@ -27,6 +27,9 @@ pub const COLOUR_CHILD_ARGUMENT: &str = "--colour-child";
 const TIME_LIMIT: Duration = Duration::from_secs(2);
 const REST: Duration = Duration::from_secs(60);
 const LOOK: Duration = Duration::from_millis(100);
+/// A read younger than this is not ended for a newer text: a file written several times a second would otherwise kill
+/// and start a child at each write, and have colours only once it rests. Most files are read sooner than this.
+const GRACE: Duration = Duration::from_millis(300);
 const RESIDENT_LIMIT_KB: u64 = 768 * 1024;
 /// Linux: all the child may have mapped, also what `ps` does not count. macOS would not enforce it.
 const ADDRESS_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -63,6 +66,7 @@ struct Program {
     time_limit: Duration,
     limit_kb: u64,
     rest: Duration,
+    grace: Duration,
 }
 
 pub struct Colourer {
@@ -74,7 +78,8 @@ impl Colourer {
     /// With the running program itself; to be made at the start, before an upgrade can replace the file.
     pub fn own_program() -> io::Result<Self> {
         let arguments = vec![COLOUR_CHILD_ARGUMENT.into()];
-        Self::of(Program { path: own_program()?, arguments, time_limit: TIME_LIMIT, limit_kb: RESIDENT_LIMIT_KB, rest: REST })
+        let path = own_program()?;
+        Self::of(Program { path, arguments, time_limit: TIME_LIMIT, limit_kb: RESIDENT_LIMIT_KB, rest: REST, grace: GRACE })
     }
 
     fn of(program: Program) -> io::Result<Self> {
@@ -118,8 +123,10 @@ fn serve(program: &Program, jobs: &Receiver<Message>, stops: &AtomicU64) {
 
 fn one(program: &Program, child: &mut Option<Running<Vec<u8>>>, job: ColourJob, cancelled: &dyn Fn() -> bool) {
     let Some((request, answer, dropped)) = job() else { return };
-    // The one that reads for a text nobody shows any more is ended, so that the next one does not wait for it.
-    let result = asked(program, child, &request, &|| cancelled() || dropped.load(Ordering::Relaxed));
+    // A long read for a text nobody shows any more is ended, so that the next one does not wait for it.
+    let since = Instant::now();
+    let unwanted = || dropped.load(Ordering::Relaxed) && since.elapsed() >= program.grace;
+    let result = asked(program, child, &request, &|| cancelled() || unwanted());
     let stop = match result {
         Ok(bytes) => {
             if !answer(Ok(bytes)) {

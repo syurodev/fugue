@@ -40,29 +40,33 @@ pub fn stop_colouring() {
     }
 }
 
+/// `false` when the app has nothing that reads files, and the job is dropped.
 #[cfg(not(test))]
-pub(crate) fn ask(job: ColourJob) {
-    if let Some(process) = PROCESS.get() {
-        process.ask(job);
-    }
+pub(crate) fn ask(job: ColourJob) -> bool {
+    PROCESS.get().map(|process| process.ask(job)).is_some()
 }
 
 /// In a test the child's part is done here, before `ask` returns, unless the test holds the job.
 #[cfg(test)]
-pub(crate) fn ask(job: ColourJob) {
+pub(crate) fn ask(job: ColourJob) -> bool {
+    if held::refused() {
+        return false;
+    }
     if let Some(job) = held::hold(job) {
         held::run(job);
     }
+    true
 }
 
 #[cfg(test)]
 pub(crate) mod held {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     use super::ColourJob;
 
     thread_local! {
         static HELD: RefCell<Option<Vec<ColourJob>>> = const { RefCell::new(None) };
+        static REFUSED: Cell<bool> = const { Cell::new(false) };
     }
 
     pub(super) fn hold(job: ColourJob) -> Option<ColourJob> {
@@ -83,6 +87,15 @@ pub(crate) mod held {
             }
         });
         drop(thread.map(std::thread::JoinHandle::join));
+    }
+
+    /// From now on nothing takes this test's jobs, as in an app that could not say what its own program is.
+    pub(crate) fn refuse() {
+        REFUSED.set(true);
+    }
+
+    pub(super) fn refused() -> bool {
+        REFUSED.get()
     }
 
     /// From now on the jobs of this test wait here.

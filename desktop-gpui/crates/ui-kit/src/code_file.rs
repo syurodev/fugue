@@ -47,6 +47,8 @@ struct Done {
     spans: Spans,
     cut: Cut<'static>,
     folds: Vec<FoldRange>,
+    /// The bytes of the text that was read.
+    length: usize,
 }
 
 /// A newer text, or the end of the editor, drops what is waited for: a read not yet started never starts, one that runs
@@ -123,7 +125,8 @@ fn key(grammar: &str, text: &str) -> u64 {
 fn read(grammar: SharedString, text: Arc<str>, dropped: Arc<AtomicBool>) -> Receiver<Result<Done, Plain>> {
     register_grammars();
     let (send, answered) = channel();
-    ask(Box::new(move || {
+    let none = send.clone();
+    let taken = ask(Box::new(move || {
         if dropped.load(Ordering::Relaxed) {
             return None;
         }
@@ -141,11 +144,15 @@ fn read(grammar: SharedString, text: Arc<str>, dropped: Arc<AtomicBool>) -> Rece
                 Err(ColourStop::TooMuchMemory) => (Err(Plain::TooMuchMemory), true),
                 Err(ColourStop::Failed) => (Err(Plain::Failed), true),
             };
-            let _ = send.send(read.map(|parsed| Done { spans: parsed.spans, cut, folds: parsed.folds }));
+            let done = read.map(|parsed| Done { spans: parsed.spans, cut, folds: parsed.folds, length: text.len() });
+            let _ = send.send(done);
             right
         });
         Some((bytes, take, dropped))
     }));
+    if !taken {
+        let _ = none.send(Err(Plain::Failed));
+    }
     answered
 }
 
@@ -246,7 +253,8 @@ impl InputHighlighter for FileColours {
 
     fn fold_ranges(&self, text: &Rope) -> Vec<FoldRange> {
         let held = self.colours.held.borrow();
-        let done = held.done.as_ref().filter(|_| held.same == text.len());
+        // The whole of what was read: a text cut short is its beginning, and has not its folds.
+        let done = held.done.as_ref().filter(|done| held.same == text.len() && done.length == text.len());
         done.map_or_else(Vec::new, |done| done.folds.clone())
     }
 
