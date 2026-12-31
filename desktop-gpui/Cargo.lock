@@ -7351,6 +7351,7 @@ dependencies = [
  "gpui-base",
  "gpui-component",
  "gpui-kit-assets",
+ "tree-sitter",
  "tree-sitter-bash",
  "tree-sitter-yaml",
 ]

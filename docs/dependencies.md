@@ -123,7 +123,7 @@ The tree-sitter grammars behind the colours of code, taken as features of `gpui-
 
 | Crate | Version | License | Reason | Approver | Enters |
 | --- | --- | --- | --- | --- | --- |
-| `tree-sitter` | `0.27.3` | MIT | The Kit's own runtime, named by `ui-kit` to run a highlight query that stops at a deadline; already in the build | FUG-714 brief, to confirm | FUG-714 |
+| `tree-sitter` | `0.27.3` | MIT | The Kit's own runtime, named by `ui-kit` to run a highlight query that stops at a deadline; already in the build | owner, 2026-12-31 | FUG-714 |
 | `tree-sitter-bash` | `0.25.1` | MIT | Shell; newer than the Kit's 0.23.3, which overflows on here-documents | owner, FUG-705 | FUG-705 |
 | `tree-sitter-css` | `0.23.2` | MIT | CSS | owner, FUG-705 | FUG-705 |
 | `tree-sitter-html` | `0.23.2` | MIT | HTML | owner, FUG-705 | FUG-705 |
