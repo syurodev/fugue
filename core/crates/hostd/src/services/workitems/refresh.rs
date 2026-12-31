@@ -254,6 +254,11 @@ impl Refresher {
         Ok(out)
     }
 
+    #[cfg(test)]
+    pub(super) fn gh_idle(&self) -> bool {
+        self.shared.gh.idle()
+    }
+
     /// How many wait for the turn of `gh`, which the session pulls share.
     #[cfg(test)]
     pub(super) fn gh_queued(&self) -> usize {

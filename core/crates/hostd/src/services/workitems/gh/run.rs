@@ -10,6 +10,7 @@ use std::time::Duration;
 use fugue_process::{LineReader, Options, OutputPipe, Process, ProcessHost, ReadError};
 use tokio::sync::{oneshot, Mutex, OwnedMutexGuard};
 use tokio_util::sync::CancellationToken;
+use zeroize::Zeroize;
 
 use super::{Failed, OUTPUT_LIMIT};
 
@@ -108,9 +109,12 @@ async fn collect(mut lines: LineReader<OutputPipe>) -> Result<Vec<u8>, Failed> {
     let mut out = Vec::new();
     loop {
         match lines.read_line().await {
-            Ok(line) if out.len() + line.len() < OUTPUT_LIMIT => {
+            Ok(mut line) if out.len() + line.len() < OUTPUT_LIMIT => {
+                // Room first, so that no copy of a token is left behind by growing.
+                out.reserve(line.len() + 1);
                 out.extend_from_slice(&line);
                 out.push(b'\n');
+                line.zeroize();
             }
             Ok(_) | Err(ReadError::TooLarge) => return Err(Failed::TooLarge),
             Err(ReadError::End) => return Ok(out),
