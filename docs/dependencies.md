@@ -119,10 +119,11 @@ Only the crates added for a ticket that names them here; the rest of that worksp
 
 ## GPUI client grammars (`desktop-gpui/Cargo.toml`, FUG-705)
 
-The tree-sitter grammars behind the colours of code, taken as features of `gpui-component`, which asks for a compatible version of each (`desktop-gpui/Cargo.lock` holds the other eight at theirs), but for bash and YAML, whose releases there stop the process on some texts: those two are direct dependencies pinned with `=`, registered in `ui-kit/src/grammars.rs`. All compile C through `cc` and run in the client's process, so a block is bounded in size and time (`ui-kit/src/code_colors.rs`). The four older features (go, python, rust, typescript) and `tree-sitter-json` are MIT too.
+The tree-sitter grammars behind the colours of code, taken as features of `gpui-component`, which asks for a compatible version of each (`desktop-gpui/Cargo.lock` holds the other eight at theirs), but for bash and YAML, whose releases there stop the process on some texts: those two are direct dependencies pinned with `=`, registered in `ui-kit/src/grammars.rs`. All compile C through `cc` and run in the client's process, so a block is bounded in size and time (`ui-kit/src/code_colors.rs`) and a file of the Code slot is parsed in a child process that is killed at its limits (`fugue-native/src/colour.rs`). The four older features (go, python, rust, typescript) and `tree-sitter-json` are MIT too.
 
 | Crate | Version | License | Reason | Approver | Enters |
 | --- | --- | --- | --- | --- | --- |
+| `tree-sitter` | `0.27.3` | MIT | The Kit's own runtime, named by `ui-kit` to run a highlight query that stops at a deadline; already in the build | owner, 2026-12-31 | FUG-714 |
 | `tree-sitter-bash` | `0.25.1` | MIT | Shell; newer than the Kit's 0.23.3, which overflows on here-documents | owner, FUG-705 | FUG-705 |
 | `tree-sitter-css` | `0.23.2` | MIT | CSS | owner, FUG-705 | FUG-705 |
 | `tree-sitter-html` | `0.23.2` | MIT | HTML | owner, FUG-705 | FUG-705 |

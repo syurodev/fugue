@@ -83,6 +83,18 @@ than the view can draw, or takes over 3 s to read, is read in its source only (`
 view before that is known. While the slot holds a file it takes Cmd/Ctrl+W (close
 the tab), Ctrl+Tab and Ctrl+Shift+Tab.
 
+The colours of a file come from a child process (FUG-714): the app's own program with `--colour-child`, started at the
+first file, kept for the next and ended after a minute of rest, at the vault's lock and with the app
+(`fugue-native/src/colour.rs`; it has no environment, no log and nothing but its input and output). A grammar is C code
+and one short text can take it gigabytes without asking the time, so the app never parses a file itself. A file not
+answered in 2 s, or that makes the child grow past 768 MiB resident (2 GiB of address space on Linux), ends the child,
+stays plain with its reason on a line under it and is not tried again. On macOS the resident size leaves out compressed
+and swapped memory, so there the 2 s are the bound. The text is drawn plain at once and the colours and folds come in
+when the answer is there, with no line moved (`ui-kit/src/code_file.rs`); the answer is checked as untrusted input
+(`code_wire.rs`). A grammar gets the file without the middles of the long runs of letters and digits in its long lines
+(`code_cut.rs`: fonts and images held as base64), up to 512 KiB of what is left. A block of the chat is still parsed on
+the UI thread; a TypeScript or TSX one only up to 8 KiB.
+
 The text of a message is drawn while it grows, so it is counted first (`depth.rs`), at every length. The counts only say
 "harmless" or "ask": more than 100 containers on a line or more than 4096 `[` are shown as written, too slow to read. A
 text is doubtful with more than 32 tags in one block, with a block that has a `[` and more than 1600 emphasis marks, or

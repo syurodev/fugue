@@ -1,9 +1,10 @@
 use std::io::Cursor;
 use std::time::{Duration, Instant};
 
-use super::parent::{resident_kb, Renderer};
+use super::parent::Renderer;
 use super::render::{factor, lacks_a_glyph, render, straight_bgra, tree, Fonts};
 use super::wire::*;
+use crate::child_process::resident_kb;
 
 fn palette(dark: bool) -> Palette {
     Palette {

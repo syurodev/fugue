@@ -119,6 +119,7 @@ fn a_used_parser_colours_as_a_new_one_does() {
     let theme = HighlightTheme::default_dark();
     let mut fresh = Painter::default();
     let expected = fresh.parse("rust", next, &theme);
+    assert!(expected.iter().flatten().any(|(_, style)| style.color.is_some()));
     let mut used = Painter::default();
     used.parse("rust", first, &theme);
     assert_eq!(used.parse("rust", next, &theme), expected);
@@ -131,7 +132,7 @@ fn a_block_that_grows_is_coloured_as_a_whole_one_and_past_the_bound_keeps_its_co
     let mut painter = Painter::default();
     let small = painter.paint("rust", &code[..100], &theme);
     assert_eq!(painter.paint("rust", &code[..200], &theme), Painter::default().paint("rust", &code[..200], &theme));
-    assert!(!small.is_empty() && painter.seen.len() == 1);
+    assert!(small.iter().any(|(_, style)| style.color.is_some()) && painter.seen.len() == 1);
     let near = painter.paint("rust", &code[..REPARSE_BYTES], &theme);
     assert_eq!(painter.paint("rust", &code[..REPARSE_BYTES + 500], &theme), near);
     assert!(!near.is_empty());
@@ -242,4 +243,15 @@ fn a_drawn_block_is_coloured_here_with_the_grammars_registered_by_the_theme() {
     let Ok(child) = child else { panic!("the child did not start") };
     assert!(child.status.success(), "{}", String::from_utf8_lossy(&child.stderr));
     assert!(String::from_utf8_lossy(&child.stdout).contains("1 passed"));
+}
+
+/// `a<a,` takes the TypeScript grammar memory with the square of its length, on the UI thread here.
+#[test]
+fn a_typescript_block_is_parsed_only_while_it_is_small() {
+    let code = "const a: number = 1;\n".repeat(1000);
+    for grammar in ["typescript", "tsx"] {
+        assert!(coloured(grammar, &code[..8 * 1024]), "{grammar}");
+        assert!(!coloured(grammar, &code[..8 * 1024 + 1]), "{grammar}");
+    }
+    assert!(coloured("javascript", &code));
 }

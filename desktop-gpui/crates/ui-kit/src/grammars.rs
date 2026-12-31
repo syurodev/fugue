@@ -12,11 +12,13 @@ const MARKDOWN_INLINE: &str = "((inline) @injection.content (#set! injection.lan
 
 /// Rust alone keeps its injection, for small texts, under a second name: without it the calls inside `println!`, `vec!`
 /// and `assert!` are not coloured. A hostile text of this size takes about 100 ms, at twice it more.
-const RUST_WITH_MACROS: &str = "rust_with_macros";
+pub(crate) const RUST_WITH_MACROS: &str = "rust_with_macros";
 const MAX_MACRO_BYTES: usize = 8 * 1024;
 
-/// The name `text_len` bytes of `grammar` are parsed under.
+/// The name `text_len` bytes of `grammar` are parsed under. Every parse asks here, so none can come before the grammars
+/// are registered: under a name not yet there a text is plain, which tests that run side by side met.
 pub(crate) fn parser_name(grammar: &str, text_len: usize) -> &str {
+    register_grammars();
     if grammar == "rust" && text_len <= MAX_MACRO_BYTES {
         RUST_WITH_MACROS
     } else {
@@ -50,7 +52,8 @@ pub(crate) fn register_grammars() {
             config.injections = MARKDOWN_INLINE.into();
             config.injection_languages = vec!["markdown_inline".into()];
         });
-        // The Kit keeps the first capture of a node; these two queries are written for the last one.
+        // The Kit keeps the first capture of a node; these queries are written for the last one.
+        change(registry, "lua", |config| config.highlights = last(&config.highlights, "(identifier) @variable\n").into());
         change(registry, "java", |config| config.highlights = last(&config.highlights, "(identifier) @variable\n").into());
         change(registry, "sql", |config| config.highlights = sql(&config.highlights).into());
     });
