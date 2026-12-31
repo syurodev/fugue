@@ -12,6 +12,7 @@
 mod history;
 mod memory;
 mod model;
+mod mysql;
 mod pg;
 mod ports;
 mod purge;
@@ -25,6 +26,7 @@ mod sweep;
 mod testconn;
 mod time;
 mod tls;
+mod transport;
 mod url;
 mod validate;
 

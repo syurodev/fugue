@@ -243,6 +243,8 @@ async fn every_field_of_a_connection_survives_the_wire() {
     host.stop().await;
 }
 
+#[path = "database_rpc_mysql.rs"]
+mod mysql;
 #[path = "database_rpc_ssh.rs"]
 mod ssh;
 #[path = "database_rpc_testconn.rs"]

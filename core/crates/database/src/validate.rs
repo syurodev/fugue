@@ -15,8 +15,8 @@ pub(crate) fn invalid(message: impl Into<String>) -> Error {
     Error::new(Code::DatabaseInvalidConnection, message)
 }
 
-/// `localhost` or a loopback address. It decides the default SSL mode.
-fn is_loopback_host(host: &str) -> bool {
+/// `localhost` or a loopback address. It decides the default SSL mode and MySQL RSA key fetch.
+pub(crate) fn is_loopback_host(host: &str) -> bool {
     host.eq_ignore_ascii_case("localhost")
         || host.parse::<IpAddr>().is_ok_and(|address| match address {
             IpAddr::V4(v4) => v4.is_loopback(),

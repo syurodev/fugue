@@ -160,6 +160,8 @@ ureq = { version = "=3.5.2", default-features = false, features = ["rustls-no-pr
 rustls = { version = "=0.23.49", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
 # Test certificates of `crates/remoteimage` (dev only).
 rcgen = { version = "=0.14.10", default-features = false, features = ["aws_lc_rs"] }
+# RSA key generation/decryption in `crates/database` tests (dev only; already locked by `rustls`).
+aws-lc-rs = "=1.20.0"
 
 # Property tests of `crates/vendorstore` (dev only): no forking, no timeouts.
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
@@ -202,6 +204,9 @@ yaml-rust2 = { version = "=0.13.2", default-features = false }
 postgres-protocol = "=0.6.13"
 tokio-rustls = { version = "=0.26.4", default-features = false, features = ["tls12"] }
 rustls-native-certs = "=0.8.5"
+mysql_common = { version = "=0.38.2", default-features = false, features = ["client_ed25519"] }
+# `mysql_common` depends on `flate2` with no default backend; select its pure-Rust backend here.
+flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
