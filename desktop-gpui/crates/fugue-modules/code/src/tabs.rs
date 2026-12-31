@@ -81,7 +81,7 @@ impl CodeSlot {
         }) else {
             return;
         };
-        let mut others = MenuItem::new(CLOSE_OTHERS, "Close others");
+        let mut others = MenuItem::new(CLOSE_OTHERS, "Close others").icon(Lucide::ListX);
         if self.code.tabs().count() < 2 {
             others = others.disabled("No other file is open");
         }

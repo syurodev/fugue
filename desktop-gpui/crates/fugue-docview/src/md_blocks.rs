@@ -33,6 +33,7 @@ use ui_kit::px;
 /// Gap between a block and the prose next to it, the same as between paragraphs.
 const PART_GAP: f32 = 12.0;
 
+use crate::file_menu;
 use crate::file_refs::OpenFile;
 use crate::linking::Linked;
 
@@ -117,7 +118,18 @@ impl MdBlocks {
 }
 
 impl RenderOnce for MdBlocks {
-    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let asked = self.spec.clone().zip(self.doors.files.clone());
+        let drawn = self.blocks(window, cx);
+        match asked {
+            Some((spec, open)) => file_menu::area(div().w_full().min_w_0(), spec, open).child(drawn).into_any_element(),
+            None => drawn,
+        }
+    }
+}
+
+impl MdBlocks {
+    fn blocks(mut self, window: &mut Window, cx: &mut App) -> AnyElement {
         if let (Some(spec), Some(img_ctx)) = (self.spec.as_deref(), self.images.as_ref()) {
             let paths = images::idle_local_paths(spec, &img_ctx.local);
             if !paths.is_empty() {

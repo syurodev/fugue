@@ -55,6 +55,8 @@ impl MenuItem {
 pub enum MenuEntry {
     Item(MenuItem),
     Separator,
+    /// What the rows below act on: said, never picked. The end of a long one is kept.
+    Heading(SharedString),
 }
 
 impl From<MenuItem> for MenuEntry {
@@ -67,6 +69,7 @@ impl MenuEntry {
     pub(crate) fn height(&self) -> f32 {
         match self {
             Self::Separator => SEPARATOR_H,
+            Self::Heading(_) => ROW_H,
             Self::Item(item) if item.disabled.is_some() => PANEL_ROW2_H,
             Self::Item(_) => ROW_H,
         }

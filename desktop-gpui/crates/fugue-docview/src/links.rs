@@ -13,6 +13,7 @@ use gpui_component::tooltip::Tooltip;
 use fugue_store::TranscriptRowSpec;
 
 use crate::code_copy::{self, CodeCopy};
+use crate::file_menu;
 use crate::file_refs::{self, FileTarget, OpenFile};
 
 const EXTERNAL_SCHEMES: [&str; 3] = ["http", "https", "mailto"];
@@ -127,6 +128,7 @@ pub fn markdown(view: TextView, spec: Option<Arc<TranscriptRowSpec>>, copy: Code
             code_copy::header(&copy, place, block.lang(), block.code(), cx)
         })
         .link(move |link, _| door(follows, listed, for_draw.as_deref(), &link.url).map(|_| link.clone()))
+        .on_link_hover(|url, _, cx| file_menu::hovered(url, cx))
         .on_link_click(move |url, event, _, cx| match door(follows, listed, for_click.as_deref(), url) {
             Some(Door::Follow) => {
                 if let Some(follow) = follow.as_ref().filter(|_| primary(event)) {
@@ -134,11 +136,24 @@ pub fn markdown(view: TextView, spec: Option<Arc<TranscriptRowSpec>>, copy: Code
                 }
             }
             Some(Door::File(target)) => {
+                let keyed = file_menu::keyed(cx);
                 if let Some(open_file) = files.as_ref().filter(|_| primary(event)) {
                     hold(cx);
-                    open_file(target, cx);
+                    let below = match event {
+                        ClickEvent::Keyboard(press) if keyed => Some(press.bounds.bottom_left()),
+                        _ => None,
+                    };
+                    open_file(
+                        match below {
+                            Some(at) => target.asking(at, false),
+                            None => target,
+                        },
+                        cx,
+                    );
                 }
             }
+            // The menu key opens no address.
+            Some(Door::Web) if file_menu::keyed(cx) => {}
             Some(Door::Web) => {
                 hold(cx);
                 open(url, event, cx);

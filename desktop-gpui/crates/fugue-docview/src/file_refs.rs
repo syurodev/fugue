@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::sync::{Arc, LazyLock};
 
-use gpui::App;
+use gpui::{App, Pixels, Point};
 use markdown::mdast::Node;
 
 use fugue_store::{TranscriptFileRefAnnotation, TranscriptRowSpec, TranscriptTextAnnotations};
@@ -28,13 +28,28 @@ pub struct FileTarget {
     pub anchor: Option<String>,
     /// The transcript item that names the file: its session may know where a path as written does not lead.
     pub item: Option<String>,
+    /// Set when the file's menu is asked for, not the file (FUG-715).
+    pub menu: Option<MenuAsk>,
+}
+
+/// Where a file's menu was asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MenuAsk {
+    pub at: Point<Pixels>,
+    /// The name is a folder's: nothing opens it here.
+    pub folder: bool,
 }
 
 impl FileTarget {
     /// `line` and `line_end` as the host sends them, where 0 is none.
     pub fn new(path: &str, line: u64, line_end: u64) -> Self {
         let kept = |line: u64| u32::try_from(line).ok().filter(|line| *line > 0);
-        Self { path: path.to_owned(), line: kept(line), line_end: kept(line_end), anchor: None, item: None }
+        Self { path: path.to_owned(), line: kept(line), line_end: kept(line_end), anchor: None, item: None, menu: None }
+    }
+
+    /// The same file, to have its menu at `at`.
+    pub fn asking(self, at: Point<Pixels>, folder: bool) -> Self {
+        Self { menu: Some(MenuAsk { at, folder }), ..self }
     }
 
     /// The path with its lines, as a tooltip says it.

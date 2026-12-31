@@ -117,7 +117,7 @@ pub use composer_arrival::Arrival;
 pub use composer_draft::centered;
 pub use composer_files::drop_zone;
 pub use composer_panels::install as install_composer;
-pub use fugue_docview::{forget_linked, linked_locks, FileTarget, OpenFile};
+pub use fugue_docview::{forget_linked, linked_locks, FileTarget, MenuAsk, OpenFile};
 pub use inbox_slot::InboxSlotView;
 pub use row::READING_COLUMN;
 pub use session_tree_view::SessionTreeView;

@@ -337,3 +337,5 @@ fn a_lock_screen_ends_the_search(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(waiting(&frame, cx), None);
 }
+#[path = "file_menu_tests.rs"]
+mod menu;

@@ -21,7 +21,7 @@ use crate::reveal::{content_alpha, shape_at, surface_alpha};
 use crate::theme::{Tokens, RADIUS_CONTROL, RADIUS_PANEL, TEXT_SM};
 use crate::timing::Opening;
 use crate::widgets::{lucide, ICON_MD};
-use crate::{overlays, panel_row, panel_shadow, px, screen_px, PANEL_GAP, PANEL_PAD};
+use crate::{overlays, panel_row, panel_shadow, px, screen_px, PANEL_GAP, PANEL_INSET, PANEL_PAD};
 
 /// Over the composer's panels and a dialog's layer.
 const PRIORITY: usize = 30;
@@ -39,6 +39,8 @@ struct Shown {
     entries: Rc<Vec<MenuEntry>>,
     on_pick: Pick,
     cursor: Option<usize>,
+    /// Rows taken out of use since the menu opened, each with why.
+    barred: Vec<(SharedString, SharedString)>,
     back: Option<FocusHandle>,
     epoch: u64,
 }
@@ -49,12 +51,47 @@ pub struct ContextMenu {
     morph: Morph,
     focus: FocusHandle,
     scroll: ScrollHandle,
+    /// Counts the openings.
+    opening: u64,
+}
+
+impl Shown {
+    fn why_barred(&self, id: &SharedString) -> Option<SharedString> {
+        self.barred.iter().find(|(barred, _)| barred == id).map(|(_, why)| why.clone())
+    }
+
+    fn pickable(&self) -> Vec<bool> {
+        let free = |entry: &MenuEntry| !matches!(entry, MenuEntry::Item(item) if self.why_barred(&item.id).is_some());
+        self.entries.iter().map(|entry| entry.pickable() && free(entry)).collect()
+    }
 }
 
 impl ContextMenu {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let (morph, focus) = (Morph::lasting(Opening::SURFACE), cx.focus_handle());
-        Self { shown: None, open: false, morph, focus, scroll: ScrollHandle::new() }
+        Self { shown: None, open: false, morph, focus, scroll: ScrollHandle::new(), opening: 0 }
+    }
+
+    /// The rows of the open menu that were taken out of use, each with why.
+    pub fn barred(&self) -> &[(SharedString, SharedString)] {
+        self.shown.as_ref().filter(|_| self.open).map_or(&[], |shown| &shown.barred)
+    }
+
+    /// Which opening is on screen, so that a late word about the rows of another one is dropped.
+    pub fn opening(&self) -> Option<u64> {
+        self.open.then_some(self.opening)
+    }
+
+    /// Takes the row `id` of the open menu out of use where it stands: it keeps its height, is drawn faint, and says
+    /// `why` in a tooltip.
+    pub fn bar(&mut self, id: impl Into<SharedString>, why: impl Into<SharedString>, cx: &mut Context<Self>) {
+        let Some(shown) = self.shown.as_mut().filter(|_| self.open) else { return };
+        let id = id.into();
+        shown.barred.push((id, why.into()));
+        if shown.cursor.is_some_and(|at| !shown.pickable().get(at).copied().unwrap_or(false)) {
+            shown.cursor = step(&shown.pickable(), shown.cursor, Step::Next);
+        }
+        cx.notify();
     }
 
     pub fn is_open(&self) -> bool {
@@ -85,7 +122,9 @@ impl ContextMenu {
         self.morph = Morph::lasting(Opening::SURFACE);
         self.scroll = ScrollHandle::new();
         let epoch = overlays::epoch(window, cx);
-        self.shown = Some(Shown { at, entries: Rc::new(entries), on_pick: Rc::new(on_pick), cursor, back, epoch });
+        let barred = Vec::new();
+        self.shown = Some(Shown { at, entries: Rc::new(entries), on_pick: Rc::new(on_pick), cursor, barred, back, epoch });
+        self.opening += 1;
         self.open = true;
         window.focus(&self.focus, cx);
         overlays::hold_menu(&self.focus, window, cx);
@@ -112,7 +151,7 @@ impl ContextMenu {
             return;
         }
         let Some(shown) = &self.shown else { return };
-        let Some(MenuEntry::Item(item)) = shown.entries.get(at).filter(|entry| entry.pickable()) else { return };
+        let Some(MenuEntry::Item(item)) = shown.entries.get(at).filter(|_| shown.pickable().get(at) == Some(&true)) else { return };
         let (id, on_pick) = (item.id.clone(), shown.on_pick.clone());
         self.close(window, cx);
         // Deferred: the caller's handler may update the view that draws this menu, or open a dialog.
@@ -140,7 +179,7 @@ impl ContextMenu {
             _ => return,
         };
         cx.stop_propagation();
-        let pickable: Vec<bool> = shown.entries.iter().map(MenuEntry::pickable).collect();
+        let pickable = shown.pickable();
         shown.cursor = step(&pickable, shown.cursor, way);
         if let Some(at) = shown.cursor {
             self.scroll.scroll_to_item(at);
@@ -153,7 +192,8 @@ impl ContextMenu {
         let muted = t.fg_muted;
         // The danger colour of a destructive row; its words and icon say what it does, not the colour alone.
         let (ink, icon_ink) = if item.destructive { (t.status_danger, t.status_danger) } else { (t.fg, t.icon_muted) };
-        let enabled = item.disabled.is_none();
+        let barred = self.shown.as_ref().and_then(|shown| shown.why_barred(&item.id));
+        let enabled = item.disabled.is_none() && barred.is_none();
         let words = div()
             .flex_1()
             .min_w_0()
@@ -171,11 +211,12 @@ impl ContextMenu {
             .child(words)
             .when_some(item.hint.clone(), |el, hint| el.child(div().flex_shrink_0().text_size(px(TEXT_SM)).text_color(muted).child(hint)));
         let mut spoken = item.label.to_string();
-        for part in item.disabled.iter().chain(item.hint.iter()) {
+        for part in item.disabled.iter().chain(item.hint.iter()).chain(barred.iter()) {
             spoken.push_str(", ");
             spoken.push_str(part);
         }
         panel_row(("context-menu", at), spoken, height, cursor, enabled, face, cx)
+            .when_some(barred, |row, why| row.tooltip(why))
             .tab_stop(false)
             .on_click(cx.listener(move |this, _, window, cx| this.pick(at, window, cx)))
             .into_any_element()
@@ -237,6 +278,16 @@ impl Render for ContextMenu {
                     .child(div().h(screen_px(1.0)).w_full().bg(line))
                     .into_any_element(),
                 MenuEntry::Item(item) => self.row(ix, item, cursor == Some(ix), entry.height(), cx),
+                MenuEntry::Heading(words) => div()
+                    .h(px(entry.height()))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .px(px(PANEL_INSET))
+                    .text_size(px(TEXT_SM))
+                    .text_color(Tokens::of(cx).fg_muted)
+                    .child(div().w_full().whitespace_nowrap().overflow_hidden().text_ellipsis_start().child(words.clone()))
+                    .into_any_element(),
             })
             .collect();
         let list = div()

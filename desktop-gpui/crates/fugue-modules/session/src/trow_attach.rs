@@ -9,7 +9,7 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, WindowExt as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_docview::{FileTarget, OpenFile};
+use fugue_docview::{menu_on_key, menu_on_press, FileTarget, OpenFile};
 use fugue_store::{image_shape, is_picture, ImageShape, ImageState, TranscriptMessageAttachment};
 use ui_kit::{
     copy_text, lucide, middle, path_icon, pressable, px, screen_px, shown_name, spinner, Tokens, CONTROL_H, ICON_MD, ICON_SM, LINE_CAPTION,
@@ -192,6 +192,7 @@ fn named(id: ElementId, file: &TranscriptMessageAttachment, open: &OpenFile, win
     let folder = file.kind == "folder";
     let icon = path_icon(&file.name, folder);
     let (handle, path, open) = (window.window_handle(), file.path.clone(), open.clone());
+    let menu = open.clone();
     let press = move |cx: &mut App| {
         if !folder {
             return open(FileTarget::new(&path, 0, 0), cx);
@@ -203,7 +204,9 @@ fn named(id: ElementId, file: &TranscriptMessageAttachment, open: &OpenFile, win
     let label = SharedString::from(press_label(file));
     let tip = SharedString::from(file.path.clone());
     let chip = chip_face(id, file, icon, cx).role(Role::Button).aria_label(label);
-    pressable(chip, press, cx)
+    let target = FileTarget::new(&file.path, 0, 0);
+    let chip = menu_on_press(pressable(chip, press, cx), target.clone(), folder, menu.clone());
+    menu_on_key(chip, target, folder, menu)
         .rounded(px(RADIUS_MD))
         .border_color(Tokens::of(cx).border_subtle)
         .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
