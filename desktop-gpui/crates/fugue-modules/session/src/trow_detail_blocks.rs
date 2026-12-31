@@ -15,6 +15,7 @@ use ui_kit::{
 };
 
 use crate::trow::Ctx;
+use crate::trow_colours::{self, Spans};
 use ui_kit::px;
 
 /// Shared small card header with label, optional wrap toggle, and optional copy button: as high as a code block's
@@ -83,6 +84,11 @@ pub(crate) fn tool_card(t: &Tokens) -> Div {
 
 /// Plain monospace block with header, copy, optional wrap, and bounded height.
 pub fn text_block(item_id: &str, label: &str, text: &str, labels: &DetailLabels, ctx: &Ctx, cx: &App) -> AnyElement {
+    coloured_block(item_id, label, text, Spans::new(), labels, ctx, cx)
+}
+
+/// `text_block` with syntax colours over parts of its text.
+pub fn coloured_block(item_id: &str, label: &str, text: &str, spans: Spans, labels: &DetailLabels, ctx: &Ctx, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let mono = cx.theme().mono_font_family.clone();
     let wrapped = ctx.state.detail_cache().is_wrapped(item_id);
@@ -96,7 +102,7 @@ pub fn text_block(item_id: &str, label: &str, text: &str, labels: &DetailLabels,
         .line_height(px(LINE_CAPTION))
         .text_color(t.fg)
         .when(!wrapped, |el| el.whitespace_nowrap())
-        .child(plain_text(SharedString::from(format!("text:{item_id}")), SharedString::from(text.to_owned())));
+        .child(plain_text(SharedString::from(format!("text:{item_id}")), SharedString::from(text.to_owned())).highlights(spans));
     let body = if wrapped {
         scroll_y(SharedString::from(format!("text-y:{item_id}")), px(SCROLL_MAX_TEXT)).child(inner).into_any_element()
     } else {
@@ -119,12 +125,13 @@ pub fn terminal(item_id: &str, title: &str, body: &TerminalBody, labels: &Detail
         v_flex().w_full().min_w_0().px_3().py_2().gap_2().font_family(mono).text_size(px(TEXT_SM)).line_height(px(LINE_CAPTION));
     if !body.command.is_empty() {
         let cmd = format!("{}{}", body.command_prefix, body.command);
+        let spans = trow_colours::command(item_id, &body.command, body.command_prefix.len(), cx);
         content = content.child(
             div()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(t.fg)
                 .when(!wrapped, |el| el.whitespace_nowrap())
-                .child(plain_text(SharedString::from(format!("command:{item_id}")), cmd)),
+                .child(plain_text(SharedString::from(format!("command:{item_id}")), cmd).highlights(spans)),
         );
     }
     if !body.output.is_empty() {

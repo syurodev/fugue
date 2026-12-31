@@ -1873,6 +1873,9 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
   message is written, a bare fence is neither coloured nor named until it closes (`code_open.rs`). The text of
   a message is never written to, so what is parsed and copied is what came in. Math and a text shown as written are
   fenced by the app as `as-written`: no name, no guess.
+- Colours in tool cards (FUG-718, `trow_colours.rs`): a command as bash (its output keeps only ANSI colours), a read
+  file by its name (without the line numbers of the listing), a diff's code by the file's name, each side of a hunk
+  parsed apart, at most 64 sides a card. A code block's bounds and budgets hold; a card's colours are kept.
 - Text selection and code copy (FUG-610): every stretch of transcript text is selected by dragging, across rows too, and
   Ctrl+C copies it. Replies use the Kit's `TextView`. Other text (user messages, reasoning, tool command and output,
   diffs, search entries) uses `ui_kit::plain_text`, a `TextView` of one unstyled code block, because a drag only crosses

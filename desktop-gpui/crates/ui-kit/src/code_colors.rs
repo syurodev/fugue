@@ -98,7 +98,7 @@ thread_local! {
 
 /// The styles of `code` read as `grammar`; none when it may not be parsed, is too slow to parse or of a shape too slow
 /// to colour. A block that was plain stays plain as it grows.
-fn colours(grammar: &str, code: &str, theme: &HighlightTheme) -> Highlights {
+pub(crate) fn colours(grammar: &str, code: &str, theme: &HighlightTheme) -> Highlights {
     let cut = cut(code);
     if allowed(grammar, &cut.text, block_limit(grammar)).is_err() {
         return Vec::new();

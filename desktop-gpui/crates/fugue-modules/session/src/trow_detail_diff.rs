@@ -12,19 +12,29 @@ use ui_kit::{h_scroll, scroll_y, tabular_figures, Tokens, LINE_CAPTION, SCROLL_M
 
 use crate::diff_text::{self, DiffRow};
 use crate::trow::Ctx;
+use crate::trow_colours::{self, Spans};
 use crate::trow_detail_blocks::{block_header, tool_card};
 use ui_kit::px;
 
 pub fn render(item_id: &str, diff: &DiffBody, labels: &DetailLabels, ctx: &Ctx, cx: &App) -> AnyElement {
     let mut out = v_flex().w_full().min_w_0().gap_2();
+    let colours = trow_colours::diff(item_id, &diff.files, cx);
+    let mut colours = colours.iter();
     for (idx, file) in diff.files.iter().enumerate() {
         let key = format!("{item_id}:diff:{idx}");
-        out = out.child(render_file(&key, file, labels, ctx, cx));
+        out = out.child(render_file(&key, file, &mut colours, labels, ctx, cx));
     }
     out.into_any_element()
 }
 
-fn render_file(key: &str, file: &DiffFile, labels: &DetailLabels, ctx: &Ctx, cx: &App) -> AnyElement {
+fn render_file<'a>(
+    key: &str,
+    file: &DiffFile,
+    colours: &mut impl Iterator<Item = &'a Spans>,
+    labels: &DetailLabels,
+    ctx: &Ctx,
+    cx: &App,
+) -> AnyElement {
     let t = Tokens::of(cx);
     let mono = cx.theme().mono_font_family.clone();
     let title = if !file.old_path.is_empty() && file.old_path != file.path {
@@ -61,12 +71,13 @@ fn render_file(key: &str, file: &DiffFile, labels: &DetailLabels, ctx: &Ctx, cx:
     for hunk in &file.hunks {
         if !hunk.header.is_empty() {
             let gutter = " ".repeat(2 * width + 3);
-            rows.push(DiffRow { gutter, text: &hunk.header, color: t.fg_subtle, bold: true, tint: Some(t.fill_soft) });
+            rows.push(DiffRow { gutter, text: &hunk.header, color: t.fg_subtle, bold: true, tint: Some(t.fill_soft), spans: Vec::new() });
         }
         for line in &hunk.lines {
             let (tint, color, sign) = tint(line.kind);
             let gutter = format!("{} {} {sign}", number(line.old_line), number(line.new_line));
-            rows.push(DiffRow { gutter, text: &line.text, color, bold: false, tint });
+            let spans = colours.next().cloned().unwrap_or_default();
+            rows.push(DiffRow { gutter, text: &line.text, color, bold: false, tint, spans });
         }
     }
     let lines =

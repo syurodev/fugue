@@ -11,6 +11,7 @@ use fugue_store::{DetailBody, DetailCut, DetailState, ItemDetail};
 use ui_kit::{plain_text, pressable, Tokens, RADIUS_SM, TEXT_CAPTION, TEXT_SM};
 
 use crate::trow::Ctx;
+use crate::trow_colours;
 use crate::{trow_detail_blocks, trow_detail_diff, trow_detail_table};
 use ui_kit::px;
 
@@ -71,7 +72,12 @@ fn loaded(item_id: &str, detail: &ItemDetail, ctx: &Ctx, cx: &App) -> AnyElement
             DetailBody::Table(table) => trow_detail_table::table(item_id, table, ctx, cx),
             DetailBody::Jira(jira) => trow_detail_table::jira(jira, cx),
             DetailBody::McpError(err) => trow_detail_table::mcp_error(item_id, err, ctx, cx),
-            DetailBody::Text(text) => trow_detail_blocks::text_block(item_id, &text.label, &text.text, &detail.labels, ctx, cx),
+            DetailBody::Text(text) => {
+                // The output of a read is the file, unless the read failed.
+                let read = ctx.state.item(item_id).filter(|item| item.spec.verb == "read" && detail.reason.is_empty());
+                let spans = read.map_or_else(Vec::new, |item| trow_colours::file(item_id, &item.spec.path, &text.text, cx));
+                trow_detail_blocks::coloured_block(item_id, &text.label, &text.text, spans, &detail.labels, ctx, cx)
+            }
         };
         out = out.child(el);
     }
