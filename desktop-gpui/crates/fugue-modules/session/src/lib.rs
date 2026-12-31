@@ -51,6 +51,8 @@ mod keep_place_motion_tests;
 #[cfg(test)]
 mod keep_place_tests;
 mod md_bridge;
+#[cfg(test)]
+mod new_slot_view_tests;
 mod popout;
 mod probed;
 mod pull_card;

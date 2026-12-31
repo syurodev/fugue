@@ -165,6 +165,7 @@ impl SubagentCard {
                     shimmer: run.phase == Phase::Running && !run.detail.is_empty(),
                     face: Some(run.face.clone()),
                     mark: Some(mark(run.phase, cx)),
+                    apart: true,
                 },
                 None => Line {
                     title: format!("{} more in the list", card.rest).into(),
@@ -173,6 +174,7 @@ impl SubagentCard {
                     shimmer: false,
                     face: None,
                     mark: None,
+                    apart: false,
                 },
             })
             .collect();

@@ -48,6 +48,7 @@ fn dot_of_a_run(id: &str, cx: &mut TestAppContext) -> bool {
                     cx.new(|_| fugue_store::ApprovalsStore::new(None)),
                     |_, _| {},
                     std::sync::Arc::new(|_, _| {}),
+                    |_, _, _| {},
                     cx,
                 )
             }),
@@ -109,7 +110,17 @@ fn a_file_named_in_a_drawn_message_of_a_run_is_opened_by_a_press(cx: &mut TestAp
         let store = cx.new(|cx| SubagentsStore::demo(SESSION.into(), cx));
         store.update(cx, |store, cx| store.seed_detail("demo-sub-1", page, cx));
         Root::new(
-            cx.new(|cx| SubagentsSlotView::new(store, transcript, cx.new(|_| fugue_store::ApprovalsStore::new(None)), |_, _| {}, open, cx)),
+            cx.new(|cx| {
+                SubagentsSlotView::new(
+                    store,
+                    transcript,
+                    cx.new(|_| fugue_store::ApprovalsStore::new(None)),
+                    |_, _| {},
+                    open,
+                    |_, _, _| {},
+                    cx,
+                )
+            }),
             window,
             cx,
         )
@@ -164,6 +175,7 @@ fn a_narrower_slot_keeps_the_readers_place_in_a_runs_rows(cx: &mut TestAppContex
                     cx.new(|_| fugue_store::ApprovalsStore::new(None)),
                     |_, _| {},
                     Arc::new(|_, _| {}),
+                    |_, _, _| {},
                     cx,
                 )
             }),

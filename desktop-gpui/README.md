@@ -730,6 +730,17 @@ In a narrow slot, this gives way, in order, as far as needed (`composer_pills.rs
 The model, the context ring and one avatar on a pill always stay, and so does the chip or pill whose panel or card is open.
 The row keeps its height.
 
+### A slot for each run (FUG-712)
+
+A press on a run, in the card or in a slot's list, shows it in a Subagents slot as before. Ctrl+press (Cmd on macOS), or
+the button on the row, shown while the row is hovered or has the keyboard, opens it in a slot of its own. A run that is
+on screen is never opened twice in a window: every way of opening goes to its slot. A plain press with several Subagents
+slots takes the last active one, of the same session first. A new slot replaces no session, draft, run or the active
+slot; when the grid has no room a notice says so. Each slot has its own run, scroll and folds; the list of runs is read
+once per session however many slots show it. A closed slot stops reading its run, a run's slot is not kept over a
+restart, and two windows may each show the same run. The code is `fugue-app/src/subagent_slots.rs`,
+`fugue-store/src/{grid_runs.rs,subagents_followers.rs}` and `ui-kit/src/new_slot.rs`.
+
 ## Attachments (FUG-580)
 
 Files are added with the composer's "+" menu ("Add files"), by pasting, or by dropping them anywhere on a session slot or

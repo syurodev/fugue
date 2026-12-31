@@ -51,7 +51,7 @@ pub enum SlotKind {
 impl SlotKind {
     /// True for the kinds more than one slot may hold at once.
     pub fn can_repeat(self) -> bool {
-        matches!(self, Self::Session | Self::Memory | Self::Empty)
+        matches!(self, Self::Session | Self::Subagents | Self::Memory | Self::Empty)
     }
 
     /// True for the kinds that are nothing without a payload: `open_kind` refuses them, `open_payload` opens them.

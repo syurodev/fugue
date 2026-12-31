@@ -74,6 +74,7 @@ mod sidebar;
 mod sidebar_menu;
 mod slot;
 mod slot_content;
+mod subagent_slots;
 mod theme;
 mod title_bar;
 #[cfg(test)]

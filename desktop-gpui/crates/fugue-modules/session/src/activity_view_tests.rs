@@ -130,7 +130,7 @@ fn a_runs_thought_has_no_token_count_of_the_lead(cx: &mut TestAppContext) {
         let approvals = cx.new(|_| ApprovalsStore::new(None));
         shown = Some((transcript.clone(), store.clone()));
         let view = |cx: &mut gpui::Context<SubagentsSlotView>| {
-            SubagentsSlotView::new(store, transcript, approvals, |_, _| {}, std::sync::Arc::new(|_, _| {}), cx)
+            SubagentsSlotView::new(store, transcript, approvals, |_, _| {}, std::sync::Arc::new(|_, _| {}), |_, _, _| {}, cx)
         };
         Root::new(cx.new(view), window, cx)
     });
@@ -200,7 +200,7 @@ fn a_run_ends_in_no_dot_and_its_words_give_their_place_to_the_first_step(cx: &mu
         let approvals = cx.new(|_| ApprovalsStore::new(None));
         shown = Some(store.clone());
         let view = |cx: &mut gpui::Context<SubagentsSlotView>| {
-            SubagentsSlotView::new(store, transcript, approvals, |_, _| {}, std::sync::Arc::new(|_, _| {}), cx)
+            SubagentsSlotView::new(store, transcript, approvals, |_, _| {}, std::sync::Arc::new(|_, _| {}), |_, _, _| {}, cx)
         };
         Root::new(cx.new(view), window, cx)
     });
@@ -242,7 +242,7 @@ fn the_avatars_open_the_list_of_runs_from_the_keyboard(cx: &mut TestAppContext) 
     let (_, cx) = cx.add_window_view(|window, cx| {
         let store = cx.new(|cx| SubagentsStore::demo(SESSION.into(), cx));
         let sessions = cx.new(|cx| SessionStore::demo(Vec::new(), "", cx));
-        let open = move |_: &mut gpui::App| count.set(count.get() + 1);
+        let open = move |_: Option<String>, _: bool, _: &mut gpui::App| count.set(count.get() + 1);
         let card = cx.new(|cx| SubagentCard::new(store, sessions, SESSION.into(), open, cx.focus_handle(), window, cx));
         shown = Some(card.clone());
         Root::new(card, window, cx)

@@ -55,14 +55,8 @@ impl AppFrame {
             SlotKind::Inbox => plain("Inbox & Approvals"),
             SlotKind::Vault => plain("Vault & Secrets"),
             SlotKind::Subagents => {
-                let Some(sid) = self.subagents_session.as_deref() else { return plain("Subagents") };
-                let title = store
-                    .pane(sid)
-                    .map(|p| p.subagents.read(cx).state().wording().title.clone())
-                    .filter(|t| !t.is_empty())
-                    .unwrap_or_else(|| "Subagents".to_owned());
-                let subtitle = store.tree().session_label(sid).map(|(t, _)| t).unwrap_or_default();
-                SlotHeader { subtitle: subtitle.into(), ..plain(&title) }
+                let (title, session) = self.run_names(slot.id, cx);
+                SlotHeader { subtitle: session.into(), ..plain(&title) }
             }
             SlotKind::Empty => plain("Empty slot"),
             SlotKind::Code => {
@@ -128,7 +122,7 @@ impl AppFrame {
             SlotKind::Accounts => div().flex_1().min_h_0().child(self.accounts.clone()).into_any_element(),
             SlotKind::Vault => div().flex_1().min_h_0().child(self.vault_slot.clone()).into_any_element(),
             SlotKind::Inbox => div().flex_1().min_h_0().child(self.inbox.clone()).into_any_element(),
-            SlotKind::Subagents => self.subagents_body(),
+            SlotKind::Subagents => self.subagents_body(slot.id),
             SlotKind::Code => div().flex_1().min_h_0().child(self.code.clone()).into_any_element(),
             SlotKind::Session => self.session_body(slot.id, window, cx),
             _ => self.unavailable_body(slot, cx),
@@ -211,28 +205,12 @@ impl AppFrame {
             .child(docked(composer))
     }
 
-    fn subagents_body(&self) -> AnyElement {
-        let Some(sid) = self.subagents_session.as_deref() else {
-            return div()
-                .flex()
-                .flex_1()
-                .min_h_0()
-                .items_center()
-                .justify_center()
-                .child(EmptyState::new(kind_icon(SlotKind::Subagents), "Subagents"))
-                .into_any_element();
-        };
-        if let Some(views) = self.session_views.get(sid) {
-            return div().flex_1().min_h_0().child(views.subagents.clone()).into_any_element();
+    fn subagents_body(&self, slot: SlotId) -> AnyElement {
+        if let Some(held) = self.run_slots.get(&slot) {
+            return div().flex_1().min_h_0().child(held.view.clone()).into_any_element();
         }
-        div()
-            .flex()
-            .flex_1()
-            .min_h_0()
-            .items_center()
-            .justify_center()
-            .child(EmptyState::new(kind_icon(SlotKind::Subagents), "Subagents"))
-            .into_any_element()
+        let empty = EmptyState::new(kind_icon(SlotKind::Subagents), "Subagents");
+        div().flex().flex_1().min_h_0().items_center().justify_center().child(empty).into_any_element()
     }
 
     /// The store refused a set of sessions as too many: the active slot says so, in plain words, until it is dismissed.

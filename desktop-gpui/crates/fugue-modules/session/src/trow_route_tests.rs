@@ -34,7 +34,7 @@ fn a_runs_rows_ask_the_runs_store(cx: &mut TestAppContext) {
     let store = cx.new(|cx| SubagentsStore::demo("s1".into(), cx));
     store.update(cx, |store, cx| {
         store.seed_detail("demo-sub-1", page(), cx);
-        store.set_image_scope("w".into(), "main".into());
+        store.set_image_scope("w".into(), "main".into(), cx);
     });
     let (session, run) = (transcript.downgrade(), store.downgrade());
     let actions: Vec<Act> = cx.update(|cx| {

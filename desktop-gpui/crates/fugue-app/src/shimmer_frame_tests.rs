@@ -120,7 +120,7 @@ fn a_run_with_no_step_sweeps_by_the_same_rhythm(cx: &mut TestAppContext) {
         shown = Some(store.clone());
         let approvals = cx.new(|_| ApprovalsStore::new(None));
         Root::new(
-            cx.new(|cx| SubagentsSlotView::new(store, transcript, approvals, |_, _| {}, std::sync::Arc::new(|_, _| {}), cx)),
+            cx.new(|cx| SubagentsSlotView::new(store, transcript, approvals, |_, _| {}, std::sync::Arc::new(|_, _| {}), |_, _, _| {}, cx)),
             window,
             cx,
         )
