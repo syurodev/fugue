@@ -68,6 +68,8 @@ pub const SETTLE: std::time::Duration = std::time::Duration::from_millis(200);
 pub struct TreeState {
     pub(crate) workspaces: Vec<WorkspaceTree>,
     workspaces_seq: u64,
+    /// Who was at work, to tell that a turn ended.
+    pub(crate) turns: crate::turn_watch::TurnWatch,
     /// The host has listed the workspaces on this connection; without it an empty tree is still being waited for.
     pub(crate) listed: bool,
     /// The first read of the list failed, so nothing is being waited for.

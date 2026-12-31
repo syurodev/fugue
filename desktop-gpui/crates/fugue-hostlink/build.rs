@@ -77,6 +77,8 @@ const SENSITIVE: &[&str] = &[
     ".fugue.workspace.v1.ReadLocalFileRequest",
     ".fugue.workspace.v1.ReadLocalFileResponse",
     ".fugue.workspace.v1.LocalFileLink",
+    ".fugue.workspace.v1.LineMarks",
+    ".fugue.workspace.v1.LineChange",
     ".fugue.workspace.v1.OpenFile",
 ];
 

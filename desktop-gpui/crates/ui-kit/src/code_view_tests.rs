@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use gpui::{div, Context, Entity, TestAppContext, VisualTestContext};
 
 use super::*;
@@ -92,3 +94,144 @@ fn a_jump_bands_the_line_for_a_moment_and_then_asks_for_no_frame(cx: &mut TestAp
     assert_eq!(strength(cx), 0.0);
     assert_eq!(cx.update(|window, cx| window.simulate_next_frame(cx)), 0, "frames are asked for after the end");
 }
+
+/// Puts in the places of `rows` blank rows above buffer line `row`, as the slot does in the frame it draws.
+fn places(host: &mut Host, row: usize, rows: u32, cx: &mut Context<Host>) {
+    let place = crate::Place { id: 1, row, rows, open: rows > 0 };
+    host.text.as_mut().unwrap().set_marks(Rc::from([]), vec![place], cx);
+}
+
+fn first(host: &Entity<Host>, cx: &mut VisualTestContext) -> u32 {
+    host.read_with(cx, |host, cx| host.text.as_ref().unwrap().first_line(cx).unwrap())
+}
+
+#[gpui::test]
+fn a_block_that_moves_across_the_view_at_a_new_read_leaves_the_line_read(cx: &mut TestAppContext) {
+    let (host, cx) = open(13.0, 100, cx);
+    // Listed shut, then opened.
+    host.update(cx, |host, cx| places(host, 10, 0, cx));
+    frame(cx);
+    host.update(cx, |host, cx| places(host, 10, 5, cx));
+    frame(cx);
+    assert_eq!((first(&host, cx), top(&host, cx)), (100, 105));
+    // The same block stands far below now.
+    host.update_in(cx, |host, window, cx| {
+        host.text.as_ref().unwrap().set(&file(), 100, window, cx);
+        places(host, 200, 5, cx);
+    });
+    frame(cx);
+    assert_eq!((first(&host, cx), top(&host, cx)), (100, 100));
+}
+
+#[gpui::test]
+fn a_text_opened_with_old_lines_shown_above_starts_on_the_line_asked(cx: &mut TestAppContext) {
+    let (host, cx) = open(13.0, 0, cx);
+    host.update_in(cx, |host, window, cx| {
+        host.text = Some(CodeText::new("rust", &file(), 100, window, cx));
+        places(host, 10, 5, cx);
+    });
+    frame(cx);
+    frame(cx);
+    assert_eq!((first(&host, cx), top(&host, cx)), (100, 105));
+    // A new text under the same old lines, which no call for marks moves again.
+    host.update_in(cx, |host, window, cx| host.text.as_ref().unwrap().set(&file(), 200, window, cx));
+    frame(cx);
+    assert_eq!((first(&host, cx), top(&host, cx)), (200, 205));
+}
+
+#[gpui::test]
+fn old_lines_above_are_counted_also_when_the_rows_prove_taller_than_guessed(cx: &mut TestAppContext) {
+    let (host, cx) = open(13.0, 0, cx);
+    host.update_in(cx, |host, window, cx| {
+        host.text = Some(CodeText::new("rust", &file(), 100, window, cx));
+        places(host, 10, 5, cx);
+        // The editor draws with taller rows than were guessed at.
+        gpui_component::Theme::global_mut(cx).mono_font_size = gpui::px(20.0);
+    });
+    for _ in 0..3 {
+        frame(cx);
+    }
+    assert_eq!((first(&host, cx), top(&host, cx)), (100, 105));
+}
+
+#[gpui::test]
+fn a_jump_lands_on_its_line_though_a_block_grows_between_the_view_and_it(cx: &mut TestAppContext) {
+    let (host, cx) = open(13.0, 470, cx);
+    host.update(cx, |host, cx| places(host, 480, 1, cx));
+    frame(cx);
+    host.update_in(cx, |host, window, cx| host.text.as_mut().unwrap().go_to(500, (505, 505), window, cx));
+    frame(cx);
+    host.update(cx, |host, cx| places(host, 480, 41, cx));
+    for _ in 0..4 {
+        cx.executor().advance_clock(std::time::Duration::from_millis(200));
+        frame(cx);
+    }
+    assert_eq!((first(&host, cx), top(&host, cx)), (500, 541));
+}
+
+#[gpui::test]
+fn the_blank_rows_take_the_colour_of_another_theme(cx: &mut TestAppContext) {
+    let (host, cx) = open(13.0, 0, cx);
+    let given = |cx: &mut VisualTestContext| {
+        host.update(cx, |host, cx| places(host, 10, 5, cx));
+        frame(cx);
+        let tint = cx.update(|_, cx| crate::theme::Tokens::of(cx).tone_danger.bg);
+        (host.read_with(cx, |host, _| host.text.as_ref().unwrap().blank_colour()), tint)
+    };
+    let (was, dark) = given(cx);
+    assert_eq!(was, Some(dark));
+    cx.update(|_, cx| crate::apply(gpui_component::ThemeMode::Light, cx));
+    let (is, light) = given(cx);
+    assert_ne!(dark, light);
+    assert_eq!(is, Some(light));
+}
+
+/// Where a glide to line 500 stands a moment after it began, with the block above `rows` tall from then on.
+fn under_way(rows: u32, cx: &mut TestAppContext) -> f32 {
+    let (host, cx) = open(13.0, 100, cx);
+    host.update(cx, |host, cx| places(host, 10, 0, cx));
+    frame(cx);
+    host.update(cx, |host, cx| places(host, 10, 1, cx));
+    frame(cx);
+    host.update_in(cx, |host, window, cx| host.text.as_mut().unwrap().go_to(500, (505, 505), window, cx));
+    cx.executor().advance_clock(std::time::Duration::from_millis(40));
+    frame(cx);
+    host.update(cx, |host, cx| places(host, 10, rows, cx));
+    cx.executor().advance_clock(std::time::Duration::from_millis(40));
+    frame(cx);
+    frame(cx);
+    host.read_with(cx, |host, cx| {
+        let state = host.text.as_ref().unwrap().state.read(cx);
+        -f32::from(state.scroll_offset().y) / f32::from(state.line_height().unwrap())
+    })
+}
+
+#[gpui::test]
+fn a_glide_on_its_way_moves_with_a_block_that_grows_above(cx: &mut TestAppContext, other: &mut TestAppContext) {
+    let (still, grown) = (under_way(1, cx), under_way(6, other));
+    assert!(still > 101.0 && still < 500.0, "not on its way: {still}");
+    assert!((grown - still - 5.0).abs() < 0.2, "{still} then {grown}");
+}
+
+#[gpui::test]
+fn a_block_that_grows_above_during_a_glide_does_not_stop_it_short(cx: &mut TestAppContext) {
+    let (host, cx) = open(13.0, 100, cx);
+    host.update(cx, |host, cx| places(host, 10, 0, cx));
+    frame(cx);
+    host.update(cx, |host, cx| places(host, 10, 1, cx));
+    frame(cx);
+    let jump = host.update_in(cx, |host, window, cx| host.text.as_mut().unwrap().go_to(500, (505, 505), window, cx));
+    cx.executor().advance_clock(std::time::Duration::from_millis(40));
+    frame(cx);
+    host.update(cx, |host, cx| places(host, 10, 6, cx));
+    for _ in 0..4 {
+        cx.executor().advance_clock(std::time::Duration::from_millis(200));
+        frame(cx);
+    }
+    assert_eq!((first(&host, cx), top(&host, cx)), (500, 506));
+    assert!(host.read_with(cx, |host, cx| host.text.as_ref().unwrap().stayed(jump, cx)));
+}
+
+#[cfg(test)]
+#[path = "code_fold_tests.rs"]
+mod folds;

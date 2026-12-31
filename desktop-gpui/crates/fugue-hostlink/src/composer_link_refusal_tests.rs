@@ -56,7 +56,7 @@ async fn refuse_all(mut stream: UnixStream, body: String) -> std::io::Result<()>
 }
 
 /// A client of a host that refuses everything, on a socket of the test's own.
-async fn refusing_host() -> (tempfile::TempDir, HostClient) {
+pub(crate) async fn refusing_host() -> (tempfile::TempDir, HostClient) {
     let dir = tempfile::tempdir().unwrap();
     fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
     let socket = dir.path().join("host.sock");

@@ -391,7 +391,7 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
 
 #[cfg(test)]
 #[path = "composer_link_refusal_tests.rs"]
-mod refusal_tests;
+pub(crate) mod refusal_tests;
 
 #[cfg(test)]
 #[path = "composer_link_tests.rs"]

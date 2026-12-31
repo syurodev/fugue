@@ -1,4 +1,4 @@
-use fugue_hostlink::{LinkVerdict, RpcFailure};
+use fugue_hostlink::{ChangeKind, LineChange, LineMarks, LinkVerdict, RpcFailure};
 
 use super::*;
 use crate::code_tabs::CodeTab;
@@ -47,7 +47,7 @@ fn at(root: &str, path: &str) -> FileAt {
 fn answer(reads: &mut CodeReads, seq: u64, result: Result<FileRead, &str>) -> Vec<String> {
     let at = reads.want.clone().unwrap();
     let result = result.map(Box::new).map_err(|code| RpcFailure { code: code.into() });
-    words(&reads.apply(&CodeUpdate::Read { owner: reads.owner, seq, at, result }))
+    words(&reads.apply(&CodeUpdate::Read { owner: reads.owner, seq, at, session: reads.ask.session_id.clone(), result, marks: None }))
 }
 
 /// The host's answer to the set on its way.
@@ -196,7 +196,7 @@ fn an_answer_of_another_window_is_not_taken() {
     open(&mut state, "a");
     first.sync(true, &state);
     second.sync(true, &state);
-    let of = |owner, seq, result| CodeUpdate::Read { owner, seq, at: at("", "a"), result };
+    let of = |owner, seq, result| CodeUpdate::Read { owner, seq, at: at("", "a"), session: String::new(), result, marks: None };
     // The other window's quicker "unchanged", then its error, cross this one's read.
     let unchanged = of(first.owner, 10, Ok(Box::new(read("s", FileBody::Unchanged))));
     let failed = of(first.owner, 11, Err(RpcFailure { code: "workspace.file_not_found".into() }));
@@ -294,3 +294,88 @@ fn an_answer_to_what_was_asked_before_the_slot_closed_or_locked_is_not_taken() {
     reads.sync(true, &state);
     assert!(!reads.owns(&before), "locked since");
 }
+
+fn marks(turn: &str) -> LineMarks {
+    let gone = LineChange {
+        kind: ChangeKind::Deleted,
+        start_line: 1,
+        line_count: 0,
+        old_start_line: 1,
+        old_line_count: 1,
+        old_text: "x".into(),
+        old_text_cut: false,
+    };
+    LineMarks::Ready { turn_id: turn.to_owned(), changes: vec![gone].into(), added: 0, removed: 1 }
+}
+
+/// The host's answer with marks to the read of the tab in view.
+fn marked(reads: &mut CodeReads, seq: u64, read: FileRead, marks: Option<LineMarks>) {
+    let at = reads.want.clone().unwrap();
+    reads.apply(&CodeUpdate::Read {
+        owner: reads.owner,
+        seq,
+        at,
+        session: reads.ask.session_id.clone(),
+        result: Ok(Box::new(read)),
+        marks,
+    });
+}
+
+/// The session and the change asked for in full by a read command.
+fn asked(command: Option<CodeCommand>) -> (String, u32) {
+    let Some(CodeCommand::Read { ask, .. }) = command else { panic!("no read") };
+    (ask.session_id, ask.full_old_line)
+}
+
+fn open_places(reads: &CodeReads) -> Option<bool> {
+    match reads.marks()? {
+        FileMarks::Ready(lines) => Some(lines.is_open(1)),
+        _ => None,
+    }
+}
+
+#[test]
+fn marks_stay_with_the_content_they_were_answered_with() {
+    let (mut reads, _) = reading();
+    assert!(reads.marks().is_none());
+    marked(&mut reads, 2, read("s2", text("two")), Some(marks("t")));
+    assert!(reads.toggle_old(1));
+    marked(&mut reads, 3, read("s2", FileBody::Unchanged), None);
+    assert_eq!(open_places(&reads), Some(true));
+    // New content without marks: a file that is no whole text has none.
+    marked(&mut reads, 4, read("s3", FileBody::Binary), None);
+    assert!(reads.marks().is_none() && !reads.toggle_old(1));
+}
+
+#[test]
+fn a_read_asks_for_the_session_of_the_tab_and_for_the_change_to_be_whole() {
+    let (mut reads, mut state) = reading();
+    assert_eq!(asked(reads.reread()), (String::new(), 0));
+    assert_eq!(asked(reads.show_all(7)), (String::new(), 7));
+    // Later reads keep asking for it, so that it is not cut again.
+    assert_eq!(asked(reads.reread()), (String::new(), 7));
+    // The same file, clicked in a session: read again for that session's turn.
+    state.open("w", CodeTab { root: "r".into(), path: "a".into(), session_id: Some("s1".into()), ..CodeTab::default() });
+    let commands = reads.sync(true, &state);
+    assert_eq!(commands.len(), 1);
+    assert_eq!(asked(commands.into_iter().next()), ("s1".to_owned(), 0));
+}
+
+#[test]
+fn a_locked_vault_takes_the_marks_and_their_old_text_away() {
+    let (mut reads, _) = reading();
+    marked(&mut reads, 2, read("s2", text("two")), Some(marks("t")));
+    reads.set_locked(true);
+    assert!(reads.marks().is_none());
+}
+
+#[test]
+fn a_closed_window_holds_no_marks() {
+    let (mut reads, _) = reading();
+    marked(&mut reads, 2, read("s2", text("two")), Some(marks("t")));
+    reads.close();
+    assert!(reads.marks().is_none() && reads.shown().is_none());
+}
+
+#[path = "code_reads_late_tests.rs"]
+mod late;

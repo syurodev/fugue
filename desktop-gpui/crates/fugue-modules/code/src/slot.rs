@@ -8,6 +8,7 @@ use gpui::{App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Sha
 use ui_kit::{CodeText, ContextMenu, Tween};
 
 use crate::follow::Aim;
+use crate::marks::Marks;
 use crate::reading::{ReadPieces, Reading};
 
 /// A tab among those of every workspace: its workspace, root and path.
@@ -49,7 +50,7 @@ pub enum CodeAction {
 /// The editor and the read it was filled from.
 pub(crate) struct Shown {
     key: TabKey,
-    stamp: String,
+    content: Arc<str>,
     pub(crate) text: CodeText,
     /// The line last told of, so that a scroll is told once per line.
     line: u32,
@@ -84,7 +85,9 @@ pub struct CodeSlot {
     copied_end: Option<Task<()>>,
     /// The tab whose named lines the view has not gone to yet.
     pub(crate) pending: Option<TabKey>,
-    jumps: u64,
+    pub(crate) jumps: u64,
+    /// The changed-line marks of the file in view.
+    pub(crate) marks: Marks,
     pub(crate) aim: Option<Aim>,
     pub(crate) sought: u64,
     /// The last tab has just closed: the strip stays while it folds away.
@@ -135,6 +138,7 @@ impl CodeSlot {
             copied_end: None,
             pending: None,
             jumps: 0,
+            marks: Marks::default(),
             aim: None,
             sought: 0,
             emptied: None,
@@ -182,6 +186,7 @@ impl CodeSlot {
         self.store.read(cx).send_code(commands);
         if !open || locked {
             self.editor = None;
+            self.marks.forget();
         }
         // Nothing of a file is held behind the vault gate; its tab keeps the line.
         if locked {
@@ -232,6 +237,7 @@ impl CodeSlot {
     /// The window closes: nothing of it stays watched.
     pub fn close(&mut self, cx: &mut Context<Self>) {
         (self.editor, self.aim) = (None, None);
+        self.marks.forget();
         let commands = self.reads.close();
         self.store.read(cx).send_code(commands);
     }
@@ -287,7 +293,7 @@ impl CodeSlot {
         if !read.resolved_path.is_empty() {
             self.resolved.insert(key.clone(), read.resolved_path.clone());
         }
-        let FileRead { body: FileBody::Text { content, .. }, language, stamp, .. } = read else {
+        let FileRead { body: FileBody::Text { content, .. }, language, .. } = read else {
             self.editor = None;
             return;
         };
@@ -314,12 +320,14 @@ impl CodeSlot {
             page.hold();
         }
         match &mut self.editor {
-            Some(shown) if shown.key == key && shown.stamp == *stamp => {}
+            // The stamp also names what the marks were made from: the text is put in again only when it differs, so
+            // that a selection and the caret stay through a change of marks alone.
+            Some(shown) if shown.key == key && shown.content == *content => {}
             Some(shown) if shown.key == key => {
                 // The file changed on disk: the person stays where they were.
                 let line = shown.text.first_line(cx).unwrap_or(tab.scroll);
                 shown.text.set(content, line, window, cx);
-                shown.stamp.clone_from(stamp);
+                shown.content.clone_from(content);
             }
             _ => {
                 let text = CodeText::new(ui_kit::grammar_of_file(&tab.path).unwrap_or(language), content, tab.scroll, window, cx);
@@ -328,7 +336,7 @@ impl CodeSlot {
                     window.focus(&text.focus_handle(cx), cx);
                 }
                 let _moved = text.on_change(cx, Self::moved);
-                self.editor = Some(Shown { key, stamp: stamp.clone(), text, line: tab.scroll, _moved });
+                self.editor = Some(Shown { key, content: content.clone(), text, line: tab.scroll, _moved });
             }
         }
         if let (Some(lines), Some(shown)) = (lines, &mut self.editor) {

@@ -3,6 +3,7 @@
 //!
 //! Paths, contents and destinations are the user's: no type here prints them.
 
+use super::code_marks::{LineMarks, MarksAsk};
 use super::error::LinkError;
 use super::methods::{READ_LOCAL_FILE_RPC, SET_OPEN_FILES_RPC};
 use super::pb::workspace::{OpenFile, ReadLocalFileRequest, ReadLocalFileResponse, SetOpenFilesRequest};
@@ -143,10 +144,19 @@ fn request(at: &FileAt) -> Result<ReadLocalFileRequest, LinkError> {
 }
 
 impl HostClient {
-    /// Reads the file at `at`; `stamp` is that of the read already shown, or empty.
-    pub async fn read_code_file(&self, at: &FileAt, stamp: &str) -> Result<FileRead, LinkError> {
-        let request = ReadLocalFileRequest { known_stamp: stamp.to_owned(), ..request(at)? };
-        FileRead::from_answer(self.unary(&READ_LOCAL_FILE_RPC, &request).await?)
+    /// Reads the file at `at` with its changed-line marks; `stamp` is that of the read already shown,
+    /// or empty. Marks come with text only, and not with "unchanged".
+    pub async fn read_code_file(&self, at: &FileAt, stamp: &str, ask: &MarksAsk) -> Result<(FileRead, Option<LineMarks>), LinkError> {
+        let request = ReadLocalFileRequest {
+            known_stamp: stamp.to_owned(),
+            marks: true,
+            marks_session_id: ask.session_id.clone(),
+            marks_full_old_line: i64::from(ask.full_old_line),
+            ..request(at)?
+        };
+        let mut answer = self.unary(&READ_LOCAL_FILE_RPC, &request).await?;
+        let marks = answer.marks.take().map(LineMarks::from_wire);
+        Ok((FileRead::from_answer(answer)?, marks))
     }
 
     /// What a click on `destination`, written in the file at `at`, may do.

@@ -49,6 +49,23 @@ impl SessionStore {
         }
     }
 
+    /// Puts a link under the store; what comes back gives the Code slot's commands sent since it was
+    /// last asked.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn watch_code(&mut self) -> impl FnMut() -> Vec<CodeCommand> {
+        let (handle, mut sent) = fugue_hostlink::Handle::watched();
+        self.host = Some(handle);
+        move || {
+            let mut code = Vec::new();
+            while let Ok(command) = sent.try_recv() {
+                if let Command::Code(command) = command {
+                    code.push(command);
+                }
+            }
+            code
+        }
+    }
+
     /// The Code slot's reads, links and watched files (FUG-496).
     pub fn send_code(&self, commands: impl IntoIterator<Item = CodeCommand>) {
         let Some(host) = &self.host else { return };
@@ -133,6 +150,12 @@ impl SessionStore {
                 cx.notify();
             }
             Update::Tree(update) => {
+                if let TreeUpdate::Tree { workspace_id, result: Ok(tree), .. } = &update {
+                    let filtered = !self.tree.query().is_empty();
+                    if self.tree.turns.answered(workspace_id, tree, filtered) {
+                        cx.emit(crate::turn_watch::TurnsEnded { workspace_id: workspace_id.clone() });
+                    }
+                }
                 if let TreeUpdate::Signal { workspaces, interaction } = &update {
                     if *interaction {
                         self.approvals.update(cx, |a, cx| a.signal(cx));

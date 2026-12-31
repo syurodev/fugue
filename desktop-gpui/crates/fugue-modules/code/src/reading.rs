@@ -17,6 +17,8 @@ use ui_kit::{flash, measured_column, px, scrollbar_for, waiting_rows, ColumnItem
 
 use fugue_store::{FileBody, FileRead};
 
+use crate::page_marks::EDGE;
+use crate::page_marks::{PageMarks, Press};
 use crate::slot::{CodeAction, CodeSlot, TabKey};
 use crate::words;
 
@@ -43,6 +45,8 @@ pub(crate) struct Reading {
     refused: Option<Refusal>,
     /// A line to go to once the pieces are there, 0-based, and the number of the jump that named it.
     wanted: Option<(u32, Option<u64>)>,
+    /// The last jump the column was sent on, and the number the column gave it.
+    sent: Option<(u64, u64)>,
     /// The piece a jump went to, and the number of the jump: it is tinted for a moment.
     pub(crate) lit: Option<(usize, u64)>,
     /// The line last told of, so that a scroll is told once per line.
@@ -55,7 +59,7 @@ impl Reading {
         let wanted = (line > 0).then_some((line, None));
         let column = ColumnState::new(MEASURE_BUDGET);
         let content = content.clone();
-        Self { column, pieces: Rc::default(), content, stale: true, refused: None, wanted, lit: None, told: line }
+        Self { column, pieces: Rc::default(), content, stale: true, refused: None, wanted, sent: None, lit: None, told: line }
     }
 
     /// Takes the text of another read of the same file; the person stays at their line.
@@ -66,6 +70,11 @@ impl Reading {
         }
         self.content = content.clone();
         (self.stale, self.refused) = (true, None);
+    }
+
+    /// The pieces, when they are those of the text last taken.
+    pub(crate) fn current(&self) -> Option<Rc<Vec<Piece>>> {
+        (!self.stale).then(|| self.pieces.clone())
     }
 
     /// A view that leaves the screen tints nothing when it is back; its column keeps the place.
@@ -85,6 +94,13 @@ impl Reading {
     pub(crate) fn go_to(&mut self, line: u32, jump: u64) {
         self.wanted = Some((line.saturating_sub(1), Some(jump)));
         self.arrive();
+    }
+
+    /// Whether the page still stands where jump `jump` took it, or is on its way: also while the pieces are
+    /// being read, when the column has not been told yet.
+    pub(crate) fn stayed(&self, jump: u64) -> bool {
+        let waits = self.wanted.is_some_and(|(_, wanted)| wanted == Some(jump));
+        waits || self.sent.is_some_and(|(sent, number)| sent == jump && self.column.stayed(number))
     }
 
     /// Goes to the place named `name`; `None` while the document is not read, else whether it has one.
@@ -113,6 +129,9 @@ impl Reading {
             None => into,
         };
         self.column.go_to(at, into as f32 / piece.lines as f32);
+        if let Some(jump) = jump {
+            self.sent = Some((jump, self.column.jumps()));
+        }
         self.lit = jump.map(|jump| (at, jump));
     }
 
@@ -173,6 +192,7 @@ impl Reading {
         key: &TabKey,
         copy: Rc<dyn Fn(usize) -> CodeCopy>,
         follow: Follow,
+        (marks, press): (Rc<PageMarks>, Press),
         focus: &FocusHandle,
         cx: &mut Context<CodeSlot>,
     ) -> gpui::AnyElement {
@@ -189,7 +209,7 @@ impl Reading {
                 let fill = Tokens::of(cx).tone_info.bg;
                 flash(SharedString::from(format!("{name}:lit:{jump}")), div().size_full().bg(fill), window, cx)
             });
-            div()
+            let page = div()
                 .w_full()
                 .px_4()
                 .pt(px(if at == 0 { 16.0 } else { 14.0 }))
@@ -197,8 +217,12 @@ impl Reading {
                 .relative()
                 .text_size(px(TEXT_BODY))
                 .children(mark.map(|mark| div().absolute().inset_0().child(mark)))
-                .child(body.following(piece, follow.clone()))
-                .into_any_element()
+                .child(div().debug_selector(|| "page-text".into()).child(body.following(piece, follow.clone())))
+                .into_any_element();
+            // The room the slot keeps round a file is here on the left, so that a red line can be pressed from the
+            // slot's edge.
+            let page = div().w_full().pl(px(EDGE)).child(page).into_any_element();
+            marks.around(at, page, press.clone(), cx)
         });
         let slot = cx.entity();
         let of = key.clone();
