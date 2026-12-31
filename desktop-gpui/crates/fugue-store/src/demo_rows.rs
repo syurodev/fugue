@@ -135,7 +135,7 @@ fn window(now_ms: i64) -> RowsWindow {
 }
 
 /// Between turns with a resumed subagent still running (`FUGUE_DEMO_BACKGROUND=1`, FUG-592): the SendMessage row that
-/// names it ends the transcript and the background line follows.
+/// names it ends the transcript.
 fn resumed_window() -> RowsWindow {
     let send = TranscriptRowItem {
         item_id: "s1".into(),
@@ -208,7 +208,6 @@ impl Transcript {
             }
         } else if env_flag("FUGUE_DEMO_BACKGROUND", false) {
             this.seed(session_id, resumed_window(), cx);
-            this.background = Some("1 subagent running in the background".into());
         } else {
             this.seed(session_id, window(Clock::system().now_ms), cx);
             this.turn = Some(LiveTurn { label: "Requesting\u{2026}".into(), tokens: "1,234 thinking tokens".into() });

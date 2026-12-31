@@ -25,7 +25,7 @@ fn open(reduced: bool, cx: &mut TestAppContext) -> (Entity<Transcript>, &mut Vis
     let mut shown = None;
     let (_, cx) = cx.add_window_view(|window, cx| {
         let store = cx.new(|cx| SessionStore::demo(Vec::new(), "", cx));
-        let transcript = cx.new(|cx| Transcript::demo_host_rows(sample_data::ACTIVE_SESSION_ID, cx));
+        let transcript = cx.new(|cx| Transcript::demo_host_rows("another", cx));
         let approvals = store.read(cx).approvals().clone();
         shown = Some(transcript.clone());
         Root::new(cx.new(|cx| TranscriptView::new(transcript, approvals, cx)), window, cx)
@@ -33,7 +33,12 @@ fn open(reduced: bool, cx: &mut TestAppContext) -> (Entity<Transcript>, &mut Vis
     cx.simulate_resize(gpui::size(screen_px(900.0), screen_px(700.0)));
     let transcript = shown.unwrap();
     let turn = LiveTurn { label: "Requesting\u{2026}".into(), tokens: String::new() };
-    transcript.update(cx, |t, cx| t.set_live_turn(Some(turn), cx));
+    // A message was sent and nothing answers it yet: the host's words stand under it.
+    let sent = TranscriptRowRecord { key: "u".into(), r#type: "user".into(), current_turn: true, unanswered: true, ..Default::default() };
+    transcript.update(cx, |t, cx| {
+        t.report_rows(sample_data::ACTIVE_SESSION_ID, vec![sent], Vec::new(), cx);
+        t.set_live_turn(Some(turn), cx);
+    });
     (transcript, cx)
 }
 
@@ -62,7 +67,7 @@ fn wait(millis: u64, cx: &mut VisualTestContext) {
 #[gpui::test]
 fn frames_are_asked_during_a_sweep_and_not_in_the_rest_after_it(cx: &mut TestAppContext) {
     let (transcript, cx) = open(false, cx);
-    assert!(frames(cx) > 0, "the live line does not sweep");
+    assert!(frames(cx) > 0, "the waiting words do not sweep");
     assert!(frames(cx) > 0, "the sweep stopped");
     wait(1300, cx);
     frames(cx);
@@ -102,7 +107,7 @@ fn reduced_motion_asks_for_no_frame(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_runs_live_row_sweeps_by_the_same_rhythm(cx: &mut TestAppContext) {
+fn a_run_with_no_step_sweeps_by_the_same_rhythm(cx: &mut TestAppContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
         cx.set_reduce_motion(false);
@@ -124,11 +129,11 @@ fn a_runs_live_row_sweeps_by_the_same_rhythm(cx: &mut TestAppContext) {
     let store = shown.unwrap();
     frames(cx);
     assert_eq!(frames(cx), 0, "the list of runs shimmers");
-    let row = TranscriptRowRecord { key: "live".into(), r#type: "live".into(), active: true, ..Default::default() };
-    let wording = SubagentWording { running_label: "Working\u{2026}".into(), ..Default::default() };
+    let row = TranscriptRowRecord { key: "e".into(), r#type: "empty".into(), active: true, ..Default::default() };
+    let wording = SubagentWording { empty_running_title: "Subagent is running".into(), ..Default::default() };
     let page = SubagentRowsPage { rows: vec![row], items: Vec::new(), has_more: false, next_before_sequence: 0, wording };
     store.update(cx, |store, cx| store.seed_detail("demo-sub-1", page, cx));
-    assert!(frames(cx) > 0, "the run's live row does not sweep");
+    assert!(frames(cx) > 0, "the run's words do not sweep");
     wait(1300, cx);
     frames(cx);
     assert_eq!(frames(cx), 0, "frames in the rest");

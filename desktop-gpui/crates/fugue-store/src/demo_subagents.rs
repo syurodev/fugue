@@ -1,6 +1,6 @@
 //! The subagent list of the demo, so the pill, its card and the slot can be tried without a host. By default it holds
 //! one run of each state (FUG-590). With `FUGUE_DEMO_BACKGROUND=1` it holds only the run the demo's SendMessage row
-//! resumed, so a press on the background line has something to list (FUG-592). The words are made up here and nothing
+//! resumed, so that row has a run to open (FUG-592). The words are made up here and nothing
 //! ticks.
 
 use fugue_hostlink::{SubagentAvatar, SubagentList, SubagentNowBar, SubagentRun, SubagentWording};

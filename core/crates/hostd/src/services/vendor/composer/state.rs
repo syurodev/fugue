@@ -12,16 +12,14 @@ use super::super::view::View;
 use super::super::VendorSessions;
 use super::{effort_option, permission_chip, permission_modes, vendor_wire, VendorChecks};
 
-/// The most characters of the live line's word for the activity.
+/// The most characters of the word for the activity.
 const MAX_ACTIVITY_LABEL: usize = 80;
-/// The count of background subagents the line spells out.
-const MAX_AGENTS_WORDED: u64 = 99;
 const TASK_BACKGROUND_LABEL: &str = "Background";
 const TASK_STOP_LABEL: &str = "Stop";
 const SEND_NOW_LABEL: &str = "Send now";
 const SEND_NOW_TOOLTIP: &str = "Claude stops what it is doing and takes your waiting messages now. A running command may be cut off.";
 
-/// The vendor's word for what a running turn does, for the line at its tail.
+/// The vendor's word for what a running turn does.
 fn activity_label(activity: &str) -> String {
     let name = activity.trim().replace('_', " ");
     let mut chars = name.chars();
@@ -44,17 +42,6 @@ fn thinking_tokens_label(tokens: i64) -> String {
     }
     let noun = if tokens == 1 { "thinking token" } else { "thinking tokens" };
     format!("{grouped} {noun}")
-}
-
-/// The subagents still running while no turn runs; a stopped session has none left.
-fn background_agents_label(state: &str, agents: u64) -> String {
-    match agents {
-        0 => String::new(),
-        _ if state != "ready" => String::new(),
-        1 => "1 subagent running in the background".to_owned(),
-        2..=MAX_AGENTS_WORDED => format!("{agents} subagents running in the background"),
-        _ => format!("{MAX_AGENTS_WORDED}+ subagents running in the background"),
-    }
 }
 
 fn context_refresh() -> pb::ContextRefreshPolicy {
@@ -168,7 +155,7 @@ impl VendorSessions {
             background_task_control: control,
             task_background_label: label(TASK_BACKGROUND_LABEL),
             task_stop_label: label(TASK_STOP_LABEL),
-            background_agents_label: background_agents_label(&view.state, if own_turn { 0 } else { view.background_agents }),
+            // `background_agents_label` stays empty: no client draws it since FUG-711.
             own_turn,
             send_now_label: hurried(SEND_NOW_LABEL),
             send_now_tooltip: hurried(SEND_NOW_TOOLTIP),
@@ -231,8 +218,5 @@ mod tests {
         assert_eq!(thinking_tokens_label(1), "1 thinking token");
         assert_eq!(thinking_tokens_label(1_234_567), "1,234,567 thinking tokens");
         assert_eq!(thinking_tokens_label(0), "");
-        assert_eq!(background_agents_label("ready", 2), "2 subagents running in the background");
-        assert_eq!(background_agents_label("ready", 100), "99+ subagents running in the background");
-        assert_eq!(background_agents_label("running", 2), "");
     }
 }

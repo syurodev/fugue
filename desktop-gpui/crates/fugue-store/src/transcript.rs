@@ -4,6 +4,8 @@
 
 use std::collections::HashSet;
 
+use fugue_hostlink::pb::transcript::TranscriptRowRecord;
+
 use gpui::prelude::*;
 use gpui::{px, Context, Entity, Task};
 use gpui_component::message_scroller::MessageScrollerState;
@@ -13,7 +15,7 @@ use crate::generator::Generator;
 use crate::hold::Hold;
 use crate::items::Item;
 use crate::live::LiveState;
-use crate::live_turn::{place, LiveTurn, Placement};
+use crate::live_turn::LiveTurn;
 use crate::row_motion::{Anchor, Fade, RowEnter};
 use crate::shimmer::Hush;
 use crate::stream::{Growing, StreamConfig};
@@ -47,10 +49,15 @@ pub struct Transcript {
     pub(crate) unscrolled: bool,
     /// The empty room under a message that was just sent (FUG-656).
     pub(crate) room: Option<std::rc::Rc<crate::room::Room>>,
-    /// What the host says about the running turn, for the live line.
+    /// What the host says about the running turn.
     pub(crate) turn: Option<LiveTurn>,
-    /// What the host says about subagents still running between turns (FUG-592).
-    pub(crate) background: Option<String>,
+    /// The host's last words about the running turn, kept until it ends: its label goes a moment before the row that
+    /// takes their place is here, and also when what it was said for is dropped again (FUG-711).
+    pub(crate) words: String,
+    /// The session was last told as working: false until it has said so.
+    pub(crate) seen_working: bool,
+    /// The key of the last row held while no turn ran: it and what stands above are of turns that have ended.
+    pub(crate) rested: Option<String>,
     /// What makes "running" untrue or idle, so nothing shimmers (FUG-706).
     pub(crate) hush: Hush,
     /// The step the scripted turn played last (FUG-643); `None` outside that demo.
@@ -116,7 +123,9 @@ impl Transcript {
             unscrolled: false,
             room: None,
             turn: None,
-            background: None,
+            words: String::new(),
+            seen_working: false,
+            rested: None,
             hush: Hush::default(),
             demo_step: None,
         }
@@ -179,6 +188,9 @@ impl Transcript {
 
     /// The host's words about the running turn changed (`None`: no turn runs). Only a change redraws.
     pub fn set_live_turn(&mut self, turn: Option<LiveTurn>, cx: &mut Context<Self>) {
+        if let Some(label) = turn.as_ref().map(|turn| &turn.label).filter(|label| !label.is_empty()) {
+            self.words.clone_from(label);
+        }
         if self.turn != turn {
             self.turn = turn;
             cx.notify();
@@ -190,22 +202,19 @@ impl Transcript {
         self.turn.is_some()
     }
 
-    /// The host's line about subagents running between turns changed. Only a change redraws.
-    pub fn set_background_line(&mut self, line: Option<String>, cx: &mut Context<Self>) {
-        if self.background != line {
-            self.background = line;
-            cx.notify();
-        }
+    /// The host's words where the first row of the turn will come: a message is sent and nothing answers it yet, as
+    /// the host marks it on the rows. Rows that came since the mark was read take it away again.
+    pub fn gap_words(&self) -> Option<&str> {
+        let rows = self.rows()?.rows();
+        let asked = rows.iter().rposition(|row| row.unanswered)?;
+        let waits = |row: &TranscriptRowRecord| row.preamble || row.r#type == "user" || !row.current_turn;
+        (!self.words.is_empty() && rows.iter().skip(asked + 1).all(waits)).then_some(self.words.as_str())
     }
 
-    pub fn background_line(&self) -> Option<&str> {
-        self.background.as_deref()
-    }
-
-    /// Where the live turn shows: a line at the tail, and the tokens beside the last row when it is a thought.
-    pub fn live_placement(&self) -> Placement {
-        let last_is_thought = self.rows().and_then(|state| state.rows().last()).is_some_and(|row| row.r#type == "reasoning");
-        place(self.turn.as_ref(), last_is_thought)
+    /// The running turn's thinking tokens, for the title of the thought that ends the transcript.
+    pub fn thinking_tokens(&self) -> Option<String> {
+        let thought = self.rows()?.rows().last().is_some_and(|row| row.r#type == "reasoning");
+        self.turn.as_ref().filter(|turn| thought && !turn.tokens.is_empty()).map(|turn| turn.tokens.clone())
     }
 
     /// The fade of the row `key` now, if it arrived live a moment ago. `reduced_motion` is the system's setting.
@@ -220,3 +229,7 @@ pub(crate) fn now_ms() -> u64 {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     u64::try_from(START.get_or_init(std::time::Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX)
 }
+
+#[cfg(test)]
+#[path = "gap_words_tests.rs"]
+mod gap_words_tests;

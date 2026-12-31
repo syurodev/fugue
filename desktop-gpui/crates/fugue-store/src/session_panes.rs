@@ -15,7 +15,7 @@ use gpui::{Context, Entity};
 use crate::composer::ComposerStore;
 use crate::composer_drafts::keep_handed;
 use crate::composer_model::{is_working, Handoff, Target};
-use crate::live_turn::{background_line, LiveTurn};
+use crate::live_turn::LiveTurn;
 use crate::send_now::forget_settled;
 use crate::shimmer::Hush;
 use crate::store::SessionStore;
@@ -290,7 +290,6 @@ impl Panes {
                 if info.as_ref().is_some_and(|info| !is_working(&info.state)) {
                     pane.composer.update(cx, |c, cx| c.forget_send_now_failure(cx));
                 }
-                let background = info.as_ref().and_then(background_line);
                 let quiet = info.as_ref().map(Hush::of_turn).unwrap_or_default();
                 pane.transcript.update(cx, |t, cx| {
                     if let Some(info) = info {
@@ -308,7 +307,6 @@ impl Panes {
                     }
                     t.set_live_turn(turn, cx);
                     t.set_turn(quiet.awaiting_user, quiet.idle, cx);
-                    t.set_background_line(background, cx);
                 });
             }
         } else if let Some(at) = self.retiring.iter().position(|(id, _)| *id == owner) {

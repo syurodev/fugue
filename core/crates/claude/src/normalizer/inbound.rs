@@ -206,6 +206,11 @@ impl Normalizer {
             return self.unsupported(&frame.env, taken.label());
         }
         if request.subtype == "can_use_tool" {
+            // The person is asked for the lead: nothing is waited for from the model. A background subagent asks
+            // while the lead's own request is out.
+            if request.agent_id.is_empty() {
+                self.end_activity("requesting");
+            }
             return self.permission_request(frame, request);
         }
         // No other request has a form the person could answer: dialogs among them.

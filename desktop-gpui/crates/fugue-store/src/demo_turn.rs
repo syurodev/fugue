@@ -65,6 +65,8 @@ impl Transcript {
     pub fn demo_turn(session_id: &str, reader: DemoReader, cx: &mut Context<Self>) -> Self {
         let (handle, mut commands) = Handle::watched();
         let mut this = Self::live(handle, cx);
+        // No turn runs until the script starts one.
+        this.hush.idle = true;
         let host = Rc::new(RefCell::new(DemoHost::new()));
         let answers = host.clone();
         this.timers.push(cx.spawn(async move |this, cx| {
@@ -120,7 +122,10 @@ impl Transcript {
                 let delta = Delta { item_id: id.into(), base_revision, kind, text, truncated: false };
                 self.apply_live(&session, Live::Deltas { items: vec![delta], content_locked: false }, cx);
             }
-            Act::Line(label) => self.set_live_turn(label.map(|label| LiveTurn { label: label.into(), tokens: String::new() }), cx),
+            Act::Line(label) => {
+                self.set_turn(false, label.is_none(), cx);
+                self.set_live_turn(label.map(|label| LiveTurn { label: label.into(), tokens: String::new() }), cx);
+            }
             Act::Open(id) => {
                 if let Some(ix) = self.demo_row_of(id) {
                     self.toggle_open(&crate::tool_toggle_key(id), false, ix, cx);

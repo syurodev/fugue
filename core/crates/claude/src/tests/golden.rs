@@ -258,6 +258,36 @@ fn with_one_row_for_the_compaction(want: &mut Value) {
     want["summary"]["notices"] = json!(want["summary"]["notices"].as_i64().unwrap() - 1);
 }
 
+/// The Go host ended `requesting` at the replay of the send or at `message_start`, so the words for it were never seen.
+/// Here it ends at the first block that draws a row (FUG-711): the report of the end moves from the first line to the
+/// second, and what is reported in between still says `requesting`.
+fn requesting_until_the_first_row(name: &str, want: &mut Value) {
+    let waits: &[(u64, u64)] = match name {
+        "claude-2.1.319-session1" => &[(11, 19), (26, 29), (59, 61)],
+        "claude-2.1.319-session2-interrupt" => &[(11, 14)],
+        "claude-2.1.319-session3-steer" => &[(13, 22), (32, 34)],
+        "claude-2.1.319-session4-late-steer" => &[(13, 16), (28, 31)],
+        "claude-2.1.331-session1-initialize" => &[(8, 11)],
+        "claude-2.1.335-session1-normal" => &[(14, 17)],
+        "claude-2.1.336-session1-compact" => &[(12, 15)],
+        "claude-2.1.336-session2-interrupt-echo" => &[(12, 16)],
+        _ => return,
+    };
+    let steps = want["steps"].as_array_mut().unwrap();
+    let line = |step: &Value| step["line"].as_u64().unwrap();
+    for &(from, to) in waits {
+        let was = |step: &Value| line(step) == from && step["op"] == "activity" && step["activity"]["Name"] == "";
+        let mut end = steps.remove(steps.iter().position(was).unwrap());
+        for step in steps.iter_mut().filter(|step| step["op"] == "activity" && line(step) > from && line(step) < to) {
+            step["activity"]["Name"] = json!("requesting");
+            end["activity"]["ThinkingTokens"] = step["activity"]["ThinkingTokens"].clone();
+        }
+        end["line"] = json!(to);
+        let at = steps.iter().position(|step| line(step) >= to).unwrap_or(steps.len());
+        steps.insert(at, end);
+    }
+}
+
 #[test]
 fn recorded_sessions_replay_to_the_go_goldens() {
     let mut names: Vec<String> = std::fs::read_dir(testdata("golden"))
@@ -277,6 +307,7 @@ fn recorded_sessions_replay_to_the_go_goldens() {
         if name.ends_with("session1-compact") {
             with_one_row_for_the_compaction(&mut want);
         }
+        requesting_until_the_first_row(name, &mut want);
         canonical("", &mut want);
         canonical("", &mut got);
         if want != got {

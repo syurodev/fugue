@@ -729,6 +729,12 @@ message TranscriptRowRecord {
   string text = 6;
   string label = 7;
   bool active = 8;
+  // current_turn says that the row is of the newest turn; preamble that it holds only what the vendor runs before it
+  // answers (hook runs); unanswered marks that turn's message while no other row of the turn answers it. They are set
+  // only by a read that reaches the newest item, and never in a subagent transcript.
+  bool current_turn = 9;
+  bool preamble = 10;
+  bool unanswered = 11;
 }
 // TranscriptWorkGroup is one "Worked for ..." group.
 message TranscriptWorkGroup {

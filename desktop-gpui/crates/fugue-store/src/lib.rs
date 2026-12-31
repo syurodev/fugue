@@ -115,6 +115,8 @@ mod layout_doc;
 mod layout_payload;
 mod layout_sync;
 mod live;
+#[cfg(any(test, feature = "test-support"))]
+mod live_report;
 mod live_turn;
 mod login_urls;
 mod message_actions;
@@ -241,7 +243,7 @@ pub use items::{Diff, DiffLine, DiffOp, Item, Kind, Tool, ToolIcon};
 pub use layout::{LayoutEvent, LayoutStore, MAIN_WINDOW_ID, WINDOW_IDS};
 pub use layout_doc::{is_session_id, Restored as RestoredLayout, MAX_SESSION_ID_BYTES, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN};
 pub use live::NEAR_TOP_ROWS;
-pub use live_turn::{background_line, place as place_live_turn, LiveTurn, Placement as LivePlacement};
+pub use live_turn::LiveTurn;
 pub use login_urls::{extract_login_urls, safe_https_target, LoginUrl, BLOCKED_HTTPS_URL_ERROR};
 pub use message_actions::{
     copy_source, elapsed_label, elapsed_ms, format_duration, has_actions, keeps_ticking, Copied, COPIED_MS, MAX_TICK_MS, TICK_MS,

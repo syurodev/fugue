@@ -1,5 +1,4 @@
-//! The transcript of a real host session (FUG-409): the rows the host projects, kept by `rows_model.rs`, and the glue
-//! that sends its reads to the link and keeps the scroller in step with what each answer changed.
+//! The transcript of a real host session (FUG-409): the host's rows (`rows_model.rs`) and the scroller kept in step.
 
 use fugue_hostlink::{Command, Handle, Live, RowsCommand, RowsUpdate};
 use gpui::{Context, Task};
@@ -354,7 +353,7 @@ impl Transcript {
         if change.touched.is_empty() {
             return;
         }
-        let Some(live) = self.live.as_ref() else { return };
+        let Some(live) = &self.live else { return };
         let touched = live.rows.rows_naming(&change.touched);
         self.forget_heights(touched.iter().copied(), cx);
         self.scroller.update(cx, |scroller, cx| {
@@ -383,6 +382,7 @@ impl Transcript {
             self.enter.arrive(keys(s.at..s.at + s.inserted), crate::transcript::now_ms());
         }
         let target = self.anchor.on_rows(rows, ready, view_of(self.scroller.read(cx)));
+        self.take_words_place();
         match target {
             AnchorTarget::Row(ix) => self.land_on(ix, cx),
             AnchorTarget::Sent(ix) => self.send_to(ix, cx),

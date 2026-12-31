@@ -16,6 +16,7 @@ use super::phase::subagent_phase;
 use super::report::refer_to_reports;
 use super::resume::apply_resumed_runs;
 use super::spec::{inspect_row, RowSpec};
+use super::turn::{mark_preamble, mark_turn};
 use crate::item::Kind;
 use crate::text::opaque_debug;
 use crate::time::Zone;
@@ -52,6 +53,15 @@ pub struct Row {
     pub footer: String,
     /// The group of a work row.
     pub group: Option<Group>,
+    /// Of the newest turn. The Go host has none of this, nor of the two below.
+    #[cfg_attr(test, serde(skip))]
+    pub current_turn: bool,
+    /// Holds only hook runs: nothing the vendor answered.
+    #[cfg_attr(test, serde(skip))]
+    pub preamble: bool,
+    /// The newest turn's message, while only preamble rows stand with it.
+    #[cfg_attr(test, serde(skip))]
+    pub unanswered: bool,
 }
 
 /// One "Worked for …" group.
@@ -129,6 +139,8 @@ pub struct ProjectOptions {
     /// The ids and task ids of subagent items outside the window, to the item's id: a child of one
     /// is not a row of its own.
     pub known_parents: HashMap<String, String>,
+    /// The window reaches the newest item: its rows say which are of the newest turn (FUG-711).
+    pub tail: bool,
     /// The window starts inside a turn: that turn has no footer, and its first group is keyed by the
     /// item that truly starts it.
     pub partial_turn: bool,
@@ -186,6 +198,10 @@ pub fn project(items: &[RowItem], options: &ProjectOptions) -> Projection {
         finish_group(group, &by_id, &mut specs);
     }
     refer_to_reports(items, &mut specs);
+    mark_preamble(&mut rows, &by_id);
+    if options.tail {
+        mark_turn(&mut rows, items, &options.older, &by_id);
+    }
     let order = items.iter().map(|item| ItemRef { id: item.id.clone(), sequence: item.sequence, revision: item.revision }).collect();
     Projection { rows, order, specs, messages }
 }
@@ -271,7 +287,7 @@ fn is_work_kind(kind: Kind) -> bool {
     matches!(kind, Kind::ToolCall | Kind::FileChange | Kind::Subagent | Kind::Command)
 }
 
-fn is_hook_notice(item: &RowItem) -> bool {
+pub(super) fn is_hook_notice(item: &RowItem) -> bool {
     item.kind == Kind::Notice && item.meta.code == CODE_HOOK
 }
 

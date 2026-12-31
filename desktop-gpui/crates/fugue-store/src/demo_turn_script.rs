@@ -142,7 +142,7 @@ pub(crate) fn script(reader: DemoReader) -> Vec<Step> {
     }
     let ended = vec![Put::Work { lines: 14, running: false }, Put::Reply { running: false, text: reply_text() }];
     step(500, "turn ends", Act::Host(ended));
-    step(300, "live line goes", Act::Line(None));
+    step(300, "words go", Act::Line(None));
     step(1_500, "older page", Act::Older);
     steps
 }
@@ -195,6 +195,17 @@ fn picture_spec() -> TranscriptRowSpec {
         annotations: Some(TranscriptTextAnnotations { images: vec![image], ..Default::default() }),
         ..Default::default()
     }
+}
+
+/// The marks the host puts on the newest turn's rows (FUG-711): it starts at its last message.
+fn marked(mut rows: Vec<TranscriptRowRecord>) -> Vec<TranscriptRowRecord> {
+    let Some(message) = rows.iter().rposition(|row| row.r#type == "user") else { return rows };
+    let waits = message + 1 == rows.len();
+    for (at, row) in rows.iter_mut().enumerate().skip(message) {
+        row.current_turn = true;
+        row.unanswered = waits && at == message;
+    }
+    rows
 }
 
 impl DemoHost {
@@ -287,7 +298,7 @@ impl DemoHost {
     pub(crate) fn window(&self, request: RowsRequest) -> RowsWindow {
         let older = request.before_sequence > 0;
         let start = if older { WINDOW_START - 2 * EXCHANGES } else { WINDOW_START };
-        let (rows, items) = if older { exchanges(start) } else { (self.rows.clone(), self.items.clone()) };
+        let (rows, items) = if older { exchanges(start) } else { (marked(self.rows.clone()), self.items.clone()) };
         RowsWindow {
             rows,
             items,

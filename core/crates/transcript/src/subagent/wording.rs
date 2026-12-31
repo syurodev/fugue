@@ -18,6 +18,7 @@ pub struct SubagentWording {
     pub empty_running_description: &'static str,
     pub empty_idle_title: &'static str,
     pub empty_idle_description: &'static str,
+    /// Neither this nor `empty_running_description` is drawn since FUG-711; both stay on the wire.
     pub running_label: &'static str,
     pub background_label: &'static str,
     pub stop_label: &'static str,

@@ -4705,9 +4705,15 @@ type TranscriptRowRecord struct {
 	Footer string               `protobuf:"bytes,4,opt,name=footer,proto3" json:"footer,omitempty"`
 	Group  *TranscriptWorkGroup `protobuf:"bytes,5,opt,name=group,proto3" json:"group,omitempty"`
 	// text is the prompt or the report; label the model line.
-	Text          string `protobuf:"bytes,6,opt,name=text,proto3" json:"text,omitempty"`
-	Label         string `protobuf:"bytes,7,opt,name=label,proto3" json:"label,omitempty"`
-	Active        bool   `protobuf:"varint,8,opt,name=active,proto3" json:"active,omitempty"`
+	Text   string `protobuf:"bytes,6,opt,name=text,proto3" json:"text,omitempty"`
+	Label  string `protobuf:"bytes,7,opt,name=label,proto3" json:"label,omitempty"`
+	Active bool   `protobuf:"varint,8,opt,name=active,proto3" json:"active,omitempty"`
+	// current_turn says that the row is of the newest turn; preamble that it holds only what the vendor runs before it
+	// answers (hook runs); unanswered marks that turn's message while no other row of the turn answers it. They are set
+	// only by a read that reaches the newest item, and never in a subagent transcript.
+	CurrentTurn   bool `protobuf:"varint,9,opt,name=current_turn,json=currentTurn,proto3" json:"current_turn,omitempty"`
+	Preamble      bool `protobuf:"varint,10,opt,name=preamble,proto3" json:"preamble,omitempty"`
+	Unanswered    bool `protobuf:"varint,11,opt,name=unanswered,proto3" json:"unanswered,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4794,6 +4800,27 @@ func (x *TranscriptRowRecord) GetLabel() string {
 func (x *TranscriptRowRecord) GetActive() bool {
 	if x != nil {
 		return x.Active
+	}
+	return false
+}
+
+func (x *TranscriptRowRecord) GetCurrentTurn() bool {
+	if x != nil {
+		return x.CurrentTurn
+	}
+	return false
+}
+
+func (x *TranscriptRowRecord) GetPreamble() bool {
+	if x != nil {
+		return x.Preamble
+	}
+	return false
+}
+
+func (x *TranscriptRowRecord) GetUnanswered() bool {
+	if x != nil {
+		return x.Unanswered
 	}
 	return false
 }
@@ -7623,7 +7650,7 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x14\n" +
 	"\x05opens\x18\x02 \x01(\bR\x05opens\x12\x1a\n" +
 	"\bredacted\x18\x03 \x01(\bR\bredacted\x12&\n" +
-	"\x0fopen_by_default\x18\x04 \x01(\bR\ropenByDefault\"\xee\x01\n" +
+	"\x0fopen_by_default\x18\x04 \x01(\bR\ropenByDefault\"\xcd\x02\n" +
 	"\x13TranscriptRowRecord\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x17\n" +
@@ -7632,7 +7659,13 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\x05group\x18\x05 \x01(\v2(.fugue.transcript.v1.TranscriptWorkGroupR\x05group\x12\x12\n" +
 	"\x04text\x18\x06 \x01(\tR\x04text\x12\x14\n" +
 	"\x05label\x18\a \x01(\tR\x05label\x12\x16\n" +
-	"\x06active\x18\b \x01(\bR\x06active\"\xb3\x02\n" +
+	"\x06active\x18\b \x01(\bR\x06active\x12!\n" +
+	"\fcurrent_turn\x18\t \x01(\bR\vcurrentTurn\x12\x1a\n" +
+	"\bpreamble\x18\n" +
+	" \x01(\bR\bpreamble\x12\x1e\n" +
+	"\n" +
+	"unanswered\x18\v \x01(\bR\n" +
+	"unanswered\"\xb3\x02\n" +
 	"\x13TranscriptWorkGroup\x12\x19\n" +
 	"\bitem_ids\x18\x01 \x03(\tR\aitemIds\x12\x16\n" +
 	"\x06header\x18\x02 \x01(\tR\x06header\x12\x18\n" +

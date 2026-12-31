@@ -2,7 +2,7 @@
 //! keeps both views still. A sweep shows as frames asked for.
 
 use fugue_store::{
-    ApprovalsStore, LiveTurn, RowDetail, SubagentRowsPage, SubagentWording, SubagentsStore, Transcript, TranscriptCompactedRow,
+    ApprovalsStore, LiveTurn, RowDetail, Shimmer, SubagentRowsPage, SubagentWording, SubagentsStore, Transcript, TranscriptCompactedRow,
     TranscriptRowItem, TranscriptRowRecord, TranscriptRowSpec, TranscriptWorkGroup,
 };
 use gpui::prelude::*;
@@ -94,10 +94,10 @@ fn a_running_work_header_sweeps(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_pending_request_keeps_a_runs_live_line_still(cx: &mut TestAppContext) {
+fn a_pending_request_keeps_a_runs_words_still(cx: &mut TestAppContext) {
     let (store, approvals, cx) = run_view(cx);
     approvals.update(cx, |approvals, cx| approvals.seed_pending(SESSION, cx));
-    show(&store, TranscriptRowRecord { active: true, ..row("live") }, Vec::new(), cx);
+    show(&store, TranscriptRowRecord { active: true, ..row("empty") }, Vec::new(), cx);
     frames(cx);
     assert_eq!(frames(cx), 0);
 }
@@ -107,7 +107,7 @@ fn a_pending_request_keeps_the_transcript_still(cx: &mut TestAppContext) {
     setup(cx);
     let mut shown = None;
     let (_, cx) = cx.add_window_view(|window, cx| {
-        let transcript = cx.new(|cx| Transcript::demo_host_rows(SESSION, cx));
+        let transcript = cx.new(|cx| Transcript::demo_host_rows("another", cx));
         let approvals = cx.new(|_| ApprovalsStore::new(None));
         shown = Some((transcript.clone(), approvals.clone()));
         Root::new(cx.new(|cx| TranscriptView::new(transcript, approvals, cx)), window, cx)
@@ -115,8 +115,12 @@ fn a_pending_request_keeps_the_transcript_still(cx: &mut TestAppContext) {
     cx.simulate_resize(gpui::size(screen_px(900.0), screen_px(700.0)));
     let (transcript, approvals) = shown.unwrap();
     let turn = LiveTurn { label: "Requesting\u{2026}".into(), tokens: String::new() };
-    transcript.update(cx, |t, cx| t.set_live_turn(Some(turn), cx));
-    assert!(frames(cx) > 0, "the live line does not sweep");
+    transcript.update(cx, |t, cx| {
+        t.report_rows(SESSION, vec![TranscriptRowRecord { unanswered: true, ..row("user") }], Vec::new(), cx);
+        t.set_live_turn(Some(turn), cx);
+    });
+    assert_eq!(transcript.read_with(cx, |t, _| t.shimmer(false)), Shimmer::Words);
+    assert!(frames(cx) > 0, "the waiting words do not sweep");
     approvals.update(cx, |approvals, cx| approvals.seed_pending(SESSION, cx));
     // The request's card arrives with its own motion; past that and a whole cycle nothing is left to ask for a frame.
     frames(cx);

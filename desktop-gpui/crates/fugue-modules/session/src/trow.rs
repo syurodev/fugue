@@ -216,11 +216,20 @@ fn room_above(transcript: WeakEntity<Transcript>) -> impl IntoElement {
     canvas(ask, |_, _, _, _| {}).absolute().top_0().left_0()
 }
 
+/// Whether this row is the first under a message: it stands where the words that waited for it stood, so a thought
+/// takes their gap. Prose keeps the gap of a message, and steps down to it.
+fn answers_first(ctx: &Ctx) -> bool {
+    let above = ctx.state.rows().get(..ctx.ix).unwrap_or_default();
+    // A run's first step stands under its prompt or its model line.
+    let above = above.iter().rev().find(|above| !above.preamble);
+    above.is_some_and(|above| matches!(above.r#type.as_str(), "user" | "prompt" | "model"))
+}
+
 pub fn render(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> AnyElement {
     let (body, top) = match row.r#type.as_str() {
         "user" => (trow_message::user(row, ctx, cx), GAP_MESSAGE),
         "assistant" => (trow_message::assistant(row, ctx, cx), GAP_MESSAGE),
-        "reasoning" => (trow_quiet::reasoning(row, ctx, cx), GAP_THOUGHT),
+        "reasoning" => (trow_quiet::reasoning(row, ctx, cx), if answers_first(ctx) { GAP_QUIET } else { GAP_THOUGHT }),
         "work" => (trow_work::group(row, ctx, cx), GAP_QUIET),
         _ => (trow_quiet::other(row, ctx, cx), GAP_QUIET),
     };

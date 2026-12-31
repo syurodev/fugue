@@ -200,7 +200,8 @@ pub fn reasoning(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
     }
     // The last row of the transcript carries the live thinking tokens while it is a thought and a turn runs.
     if ctx.ix + 1 == ctx.state.rows().len() {
-        q.tokens = ctx.model.live_placement().on_last_row;
+        // The host's count is of the lead's turn: a run's thought has none.
+        q.tokens = ctx.model.thinking_tokens().filter(|_| ctx.run.is_none());
     }
     // A redacted thought has no body and no chevron; the text of one that opens is drawn under the line while open.
     if let Some(r) = thought.filter(|r| r.opens && !r.redacted) {

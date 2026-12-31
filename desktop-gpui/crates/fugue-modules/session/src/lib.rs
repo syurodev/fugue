@@ -5,6 +5,8 @@
 //! Owner: the session module (FUG-389).
 //! Callers: `fugue-app`.
 
+#[cfg(test)]
+mod activity_view_tests;
 mod agent_rows;
 mod approval_card;
 mod approval_preview;

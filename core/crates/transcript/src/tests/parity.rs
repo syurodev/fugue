@@ -120,6 +120,7 @@ fn rows_case(input: &Value) -> Value {
         resumed: given.resumed,
         older: given.older,
         open_tail_turn: given.open_tail_turn,
+        tail: false,
         text_budget: given.text_budget,
         zone: zone.clone(),
     };

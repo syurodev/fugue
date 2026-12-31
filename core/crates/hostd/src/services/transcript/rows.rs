@@ -201,6 +201,7 @@ impl Transcripts {
         let (row, window) = (&gathered.row, &gathered.window);
         let (items, mut options) = self.input(gathered, locked).await?;
         options.running = window.at_tail && matches!(row.state.as_str(), "running" | "awaiting_approval");
+        options.tail = window.newest;
         options.multi_agent_commands = multi_agent_commands(&row.vendor);
         options.zone = Some(self.zone.clone());
         options.vendor.clone_from(&row.vendor);
