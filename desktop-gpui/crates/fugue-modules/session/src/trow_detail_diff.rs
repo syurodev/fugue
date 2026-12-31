@@ -8,11 +8,11 @@ use gpui::{div, AnyElement, App, Hsla, SharedString};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 
 use fugue_store::{DetailLabels, DiffBody, DiffFile, DiffLineKind};
-use ui_kit::{h_scroll, scroll_y, tabular_figures, Tokens, LINE_CAPTION, RADIUS_MD, SCROLL_MAX_TEXT, TEXT_CAPTION, TEXT_SM};
+use ui_kit::{h_scroll, scroll_y, tabular_figures, Tokens, LINE_CAPTION, SCROLL_MAX_TEXT, TEXT_CAPTION, TEXT_SM};
 
 use crate::diff_text::{self, DiffRow};
 use crate::trow::Ctx;
-use crate::trow_detail_blocks::block_header;
+use crate::trow_detail_blocks::{block_header, tool_card};
 use ui_kit::px;
 
 pub fn render(item_id: &str, diff: &DiffBody, labels: &DetailLabels, ctx: &Ctx, cx: &App) -> AnyElement {
@@ -80,18 +80,7 @@ fn render_file(key: &str, file: &DiffFile, labels: &DetailLabels, ctx: &Ctx, cx:
         SharedString::from(format!("diff-x:{key}")),
         scroll_y(SharedString::from(format!("diff-y:{key}")), px(SCROLL_MAX_TEXT)).child(lines),
     );
-    v_flex()
-        .w_full()
-        .min_w_0()
-        .overflow_hidden()
-        .rounded(px(RADIUS_MD))
-        .border_1()
-        .border_color(t.border_subtle)
-        .bg(t.surface_base)
-        .child(header_bar)
-        .when(file.added > 0 || file.removed > 0, |el| el.child(stats))
-        .child(scrolled)
-        .into_any_element()
+    tool_card(t).child(header_bar).when(file.added > 0 || file.removed > 0, |el| el.child(stats)).child(scrolled).into_any_element()
 }
 
 fn diff_text_without_line_numbers(file: &DiffFile) -> String {

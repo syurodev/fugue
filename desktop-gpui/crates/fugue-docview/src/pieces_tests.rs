@@ -120,7 +120,7 @@ fn only_the_html_too_crowded_to_draw_is_shown_as_written() {
     let refused: Vec<&String> = cut.iter().filter(|piece| !crate::depth::drawable(piece)).collect();
     assert!(refused.len() == 1 && refused[0].starts_with("<div>"), "{}", refused.len());
     let written = crate::depth::written("```\n<div>");
-    assert!(written.contains("shown as written") && written.ends_with("\n````\n```\n<div>\n````"), "{written}");
+    assert!(written.contains("shown as written") && written.ends_with("\n````as-written\n```\n<div>\n````"), "{written}");
     assert!(crate::depth::drawable(&written));
     assert!(cut.iter().any(|piece| piece.starts_with("# Title")) && cut.iter().any(|piece| piece.starts_with("After")));
     // A table of contributors is read: what holds nothing is not counted.

@@ -272,3 +272,18 @@ fn an_xml_block_is_not_read_as_a_page() {
     // The tags XML shares with HTML keep their colours.
     assert!(colour_of("xml", code, "style name").is_some());
 }
+
+#[test]
+fn a_bare_block_is_coloured_as_what_it_plainly_is_and_the_apps_own_fence_is_not() {
+    let theme = HighlightTheme::default_dark();
+    let code = "cd /tmp/demo\nif true; then echo \"hi\"; fi --now";
+    assert!(!super::block_colours(None, "git commit -m \"first\"", &theme).is_empty());
+    assert!(super::block_colours(Some(crate::NO_GUESS.into()), code, &theme).is_empty());
+    assert!(super::block_colours(None, "just some words", &theme).is_empty());
+}
+
+#[test]
+fn a_guessed_xml_block_is_read_by_the_grammar_of_that_name() {
+    let tag = crate::language_of(None, "<?xml version=\"1.0\"?>\n<a/>").unwrap_or_default();
+    assert_eq!(crate::languages::grammar_of_tag(&tag), Some("xml"));
+}

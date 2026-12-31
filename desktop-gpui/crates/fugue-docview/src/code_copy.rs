@@ -6,22 +6,25 @@ use crate::file_menu::not_a_name;
 use gpui::prelude::*;
 use std::sync::Arc;
 
-use gpui::{div, AnyElement, App, Div, ElementId, SharedString, StyleRefinement};
+use gpui::{div, AnyElement, App, Div, SharedString, StyleRefinement};
 use gpui_component::live_region::LiveRegion;
 use gpui_component::text::TextViewStyle;
 use gpui_component::{h_flex, ActiveTheme as _};
-use gpui_kit_assets::IconName as Lucide;
 
-use ui_kit::{
-    frameless, is_hidden_char, px, swap_icon_button, ButtonKind, ControlSize, Tokens, ACTION_REST_OPACITY, LINE_CAPTION, TEXT_CAPTION,
-};
+use ui_kit::{frameless, header_copy_button, is_hidden_char, px, Tokens, LINE_CAPTION, ROW_BUTTON, TEXT_BODY, TEXT_CAPTION};
 
 /// The host sends no wording of its own for copying a code block, so the button is named here.
 const COPY_NAME: &str = "Copy code";
 const COPIED_NAME: &str = "Copied";
 
-/// The room kept above the code for the header, so it never covers a line.
-const HEADER_ROOM: f32 = 38.0;
+/// The room kept above the code for the header, so it never covers a line. The header rows of tool cards are as high.
+pub const HEADER_H: f32 = 26.0;
+
+/// The Kit puts a block's actions this far from its top; our header starts this much higher, so that its button,
+/// `ROW_BUTTON` high, stands in the middle of the room.
+const KIT_ACTIONS_TOP: f32 = 0.5 * TEXT_BODY;
+pub(crate) const HEADER_TOP: f32 = (HEADER_H - ROW_BUTTON) / 2.0;
+pub(crate) const KIT_LIFT: f32 = KIT_ACTIONS_TOP - HEADER_TOP;
 
 /// The most of a fence's language that is shown, in characters and in design pixels. It is model output: nothing bounds
 /// it, and in a list or a quote the Kit places the header by its own width, so the header must bound itself.
@@ -55,12 +58,12 @@ pub struct CodeCopy {
 
 /// The style that leaves room for the header in a code block.
 pub fn block_style() -> TextViewStyle {
-    TextViewStyle::default().code_block(StyleRefinement::default().pt(px(HEADER_ROOM)))
+    TextViewStyle::default().code_block(StyleRefinement::default().pt(px(HEADER_H)))
 }
 
 /// The style of a block inside `card`, which has the frame: here only the code is left to scroll.
 pub fn bare_block_style() -> TextViewStyle {
-    TextViewStyle::default().code_block(frameless().pt(px(HEADER_ROOM)))
+    TextViewStyle::default().code_block(frameless().pt(px(HEADER_H)))
 }
 
 /// The style of the code of a block whose header is a row of its own (a diagram's): no room is kept for it.
@@ -72,7 +75,8 @@ pub fn headed_block_style() -> TextViewStyle {
 /// wide as the longest line, with its right side out of view (FUG-686).
 pub fn card(cx: &App) -> Div {
     let theme = cx.theme();
-    div().relative().w_full().min_w_0().overflow_hidden().rounded(theme.radius).border_1().border_color(theme.border).bg(theme.muted)
+    // Nothing is clipped here: the focus ring of the header's button reaches past the card's edge.
+    div().relative().w_full().min_w_0().rounded(theme.radius).border_1().border_color(theme.border).bg(theme.muted)
 }
 
 /// The language as the header shows it: without the characters that would hide or reorder text, and cut short.
@@ -90,35 +94,27 @@ pub fn header(copy: &CodeCopy, place: String, language: Option<SharedString>, co
         (true, true) => SharedString::from(COPIED_NAME),
         (true, false) => copy.copied_label.clone(),
     };
-    // A live region, so a screen reader announces "Copied" without moving the focus.
-    let confirmation = copied.then(|| {
-        LiveRegion::new(SharedString::from(format!("live:{key}")), name.clone())
-            .text_size(px(TEXT_CAPTION))
-            .line_height(px(LINE_CAPTION))
-            .text_color(t.fg_muted)
-    });
+    let confirmation = copied.then(|| confirmation(&key, name.clone(), cx));
     // "Copied" takes the language's place, so the button stays where it is.
     let caption = language.map(|lang| shown_language(&lang)).filter(|lang| !copied && !lang.is_empty()).map(|lang| {
-        let caption = div().min_w_0().max_w(px(LANGUAGE_W)).truncate();
+        let shown = lang.clone();
+        let caption = div().debug_selector(move || format!("lang:{shown}")).min_w_0().max_w(px(LANGUAGE_W)).truncate();
         caption.text_size(px(TEXT_CAPTION)).line_height(px(LINE_CAPTION)).text_color(t.fg_muted).child(SharedString::from(lang))
     });
     let (put, copy_key) = (copy.copy.clone(), key.clone());
-    let button = swap_icon_button(
-        ElementId::from(key),
-        ButtonKind::Ghost,
-        (Lucide::Copy, Lucide::Check, copied),
-        name,
-        ControlSize::Compact,
-        cx,
-        move |_, _, cx| {
-            put(&copy_key, code.to_string(), cx);
-        },
-    )
-    .opacity(if copied { 1.0 } else { ACTION_REST_OPACITY })
-    .group_hover(copy.group.clone(), |s| s.opacity(1.0))
-    .focus_visible(|s| s.opacity(1.0));
+    let button = header_copy_button(key, copied, name, copy.group.clone(), cx, move |_, _, cx| {
+        put(&copy_key, code.to_string(), cx);
+    });
     let header = h_flex().min_w_0().max_w_full().gap_1().items_center().children(caption).children(confirmation).child(button);
     not_a_name(header).into_any_element()
+}
+
+/// "Copied", in a live region, so a screen reader announces it without moving the focus.
+pub fn confirmation(key: &SharedString, name: SharedString, cx: &App) -> LiveRegion {
+    LiveRegion::new(SharedString::from(format!("live:{key}")), name)
+        .text_size(px(TEXT_CAPTION))
+        .line_height(px(LINE_CAPTION))
+        .text_color(Tokens::of(cx).fg_muted)
 }
 
 #[cfg(test)]
@@ -130,6 +126,17 @@ mod tests {
         assert_eq!(shown_language("rust"), "rust");
         assert_eq!(shown_language("r\u{202E}us\u{2066}t\u{7}\u{200B}"), "rust");
         assert_eq!(shown_language("\u{202E}\u{FEFF}"), "");
+    }
+
+    #[gpui::test]
+    fn the_kits_header_place_is_half_a_rem_down(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            ui_kit::apply(gpui_component::ThemeMode::Dark, cx);
+            assert_eq!(f32::from(cx.theme().font_size), KIT_ACTIONS_TOP * 2.0);
+            let mut card = card(cx);
+            assert_eq!(card.style().overflow.y, None, "a focus ring is not cut");
+        });
     }
 
     #[test]

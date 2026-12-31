@@ -1866,6 +1866,13 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
   host made in the client answers the reads, so rows, details (one fast, one slow), an image and an older page take the path
   real answers take. Add `FUGUE_PERF=1` for frame times. How far each step moves the line being read is measured in a real layout by
   `demo_turn_tests.rs`: `cargo test -p fugue-app demo_turn -- --nocapture --test-threads=1` prints the table.
+- Code block header (FUG-716): a 26 px row with the language and an icon button to copy; a tool's output card has the
+  same row, with a toggle for wrapping. A fence with no language is read by strict rules (`ui-kit/src/guess.rs`: diff,
+  JSON, `<?xml`, HTML elements, SQL, YAML, shell); no clear sign reads `text`, and a wrong name is worse than none. The guess is
+  made where the tag is read (the painter and the headers, `code_language.rs`) and kept by the block's text. While a
+  message is written, a bare fence is neither coloured nor named until it closes (`code_open.rs`). The text of
+  a message is never written to, so what is parsed and copied is what came in. Math and a text shown as written are
+  fenced by the app as `as-written`: no name, no guess.
 - Text selection and code copy (FUG-610): every stretch of transcript text is selected by dragging, across rows too, and
   Ctrl+C copies it. Replies use the Kit's `TextView`. Other text (user messages, reasoning, tool command and output,
   diffs, search entries) uses `ui_kit::plain_text`, a `TextView` of one unstyled code block, because a drag only crosses

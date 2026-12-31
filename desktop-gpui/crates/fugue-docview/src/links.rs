@@ -4,15 +4,19 @@
 //! set, and is checked again at the click; one that is not listed is drawn as plain text. No image is fetched: the
 //! client has no HTTP client and no `ReadLocalImage`, so every image source is refused here.
 
+use std::ops::Range;
 use std::sync::Arc;
 
-use gpui::{AnyView, App, ClickEvent, ImageSource, MouseButton, SharedString, SharedUri, Window};
+use gpui::prelude::*;
+use gpui::{div, AnyView, App, ClickEvent, ImageSource, MouseButton, SharedString, SharedUri, Window};
 use gpui_component::text::TextView;
 use gpui_component::tooltip::Tooltip;
 
 use fugue_store::TranscriptRowSpec;
+use ui_kit::{language_of, px};
 
 use crate::code_copy::{self, CodeCopy};
+use crate::fences::closed_within;
 use crate::file_menu;
 use crate::file_refs::{self, FileTarget, OpenFile};
 
@@ -114,10 +118,24 @@ fn refuse_image(_: &SharedUri) -> ImageSource {
     ImageSource::from(|_: &mut Window, _: &mut App| Some(Err(gpui::ImageCacheError::Asset("images are not loaded".into()))))
 }
 
-/// A Markdown view with the host's link policy applied. `spec` is the item's presentation at the revision of the text;
+/// What the header of a block in a list or a quote names: a bare fence is read once it is closed, as one at the margin
+/// is, so an open one has no name while it streams (FUG-716). `span` is the block's place in `written`.
+fn header_language(tag: Option<SharedString>, span: Option<Range<usize>>, written: &str, code: &str) -> Option<SharedString> {
+    let read = tag.is_some() || span.and_then(|span| written.get(span)).is_some_and(closed_within);
+    read.then(|| language_of(tag, code)).flatten()
+}
+
+/// A Markdown view with the host's link policy applied. `written` is the text the view was made with. `spec` is the item's presentation at the revision of the text;
 /// `None` (a streaming text, the synthetic demo) lists nothing, so every link is plain text. `part` tells the views of
 /// one message apart for the copy buttons of their code blocks.
-pub fn markdown(view: TextView, spec: Option<Arc<TranscriptRowSpec>>, copy: CodeCopy, part: usize, doors: Doors) -> TextView {
+pub fn markdown(
+    view: TextView,
+    written: SharedString,
+    spec: Option<Arc<TranscriptRowSpec>>,
+    copy: CodeCopy,
+    part: usize,
+    doors: Doors,
+) -> TextView {
     let hold = copy.hold.clone();
     let (for_draw, for_click, for_tip) = (spec.clone(), spec.clone(), spec);
     let Doors { follow, files } = doors;
@@ -125,7 +143,10 @@ pub fn markdown(view: TextView, spec: Option<Arc<TranscriptRowSpec>>, copy: Code
     view.style(code_copy::block_style())
         .code_block_actions(move |block, _, cx| {
             let place = format!("{part}:{}", block.span.map_or(0, |span| span.start));
-            code_copy::header(&copy, place, block.lang(), block.code(), cx)
+            let code = block.code();
+            let span = block.span.map(|span| span.start..span.end);
+            let header = code_copy::header(&copy, place, header_language(block.lang(), span, &written, &code), code, cx);
+            div().mt(px(-code_copy::KIT_LIFT)).child(header)
         })
         .link(move |link, _| door(follows, listed, for_draw.as_deref(), &link.url).map(|_| link.clone()))
         .on_link_hover(|url, _, cx| file_menu::hovered(url, cx))
@@ -255,5 +276,20 @@ mod tests {
         for url in ["file:///etc/passwd", "javascript:alert(1)", "vscode://x", "notes.md", ""] {
             assert!(!is_web(url), "{url}");
         }
+    }
+}
+
+#[cfg(test)]
+mod header_tests {
+    use super::header_language;
+
+    #[test]
+    fn an_open_bare_fence_has_no_name_in_a_list_or_a_quote_either() {
+        let named = |tag: Option<&str>, written: &str| {
+            header_language(tag.map(|tag| tag.to_owned().into()), Some(0..written.len()), written, "git status").map(|l| l.to_string())
+        };
+        assert_eq!(named(None, "```\n> git status\n> ```").as_deref(), Some("bash"));
+        assert_eq!(named(None, "```\n> git status"), None);
+        assert_eq!(named(Some("rust"), "```rust\n> git status").as_deref(), Some("rust"));
     }
 }

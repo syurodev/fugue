@@ -153,6 +153,11 @@ impl Transcript {
         cx.notify();
     }
 
+    /// Whether the text of the demo's item `id` is still being written.
+    pub fn is_growing(&self, id: u64) -> bool {
+        self.growing.as_ref().is_some_and(|growing| growing.id == id)
+    }
+
     pub fn toggle(&mut self, id: u64, cx: &mut Context<Self>) {
         let opened = !self.expanded.remove(&id);
         if opened {

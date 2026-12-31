@@ -28,12 +28,16 @@ mod linking;
 mod links;
 mod md_alert;
 mod md_blocks;
+#[cfg(test)]
+mod painter_tests;
 mod parts;
 mod pieces;
+#[cfg(test)]
+mod source_tests;
 
 pub use anchors::fragment;
 pub use answer::{answer, Answer, Answered};
-pub use code_copy::{CodeCopy, HoldFn};
+pub use code_copy::{confirmation, CodeCopy, HoldFn, HEADER_H};
 pub use file_menu::{file_tip, menu_on_key, menu_on_press};
 pub use file_refs::{named_by, FileTarget, MenuAsk, OpenFile};
 pub use images::ImageContext;

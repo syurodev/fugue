@@ -6,7 +6,7 @@ use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
-use gpui::{App, HighlightStyle};
+use gpui::{App, HighlightStyle, SharedString};
 use gpui_base::text::{CodeBlock, TextViewDefaults};
 use gpui_component::highlighter::{HighlightTheme, SyntaxHighlighter};
 use gpui_component::{ActiveTheme as _, Rope};
@@ -15,6 +15,8 @@ use tree_sitter::Tree;
 use crate::code_bounds::{allowed, block_limit};
 use crate::code_cut::cut;
 use crate::code_html::block_styles;
+use crate::code_language::language_of;
+use crate::code_open::still_open;
 use crate::draw_end::DrawEnd;
 use crate::grammars::{parser_name, register_grammars};
 use crate::languages::grammar_of_tag;
@@ -39,6 +41,17 @@ const KEPT: usize = 32;
 
 type Highlights = Vec<(Range<usize>, HighlightStyle)>;
 
+/// Makes `painter` what colours the blocks of every view that is handed none of its own. It is not asked about a bare
+/// fence that is still being written.
+pub fn set_code_painter(painter: impl Fn(&CodeBlock) -> Highlights + Send + Sync + 'static, cx: &mut App) {
+    TextViewDefaults::global(cx)
+        .with_code_block_highlighter(move |block: &CodeBlock| match still_open(block) {
+            true => Vec::new(),
+            false => painter(block),
+        })
+        .install(cx);
+}
+
 /// Puts this highlighter in the place of the Kit's. The Kit writes its own back at every change of its theme, so this
 /// goes after the last one. A view keeps the colours of a block while it is handed the same highlighter.
 pub(crate) fn install_code_colors(cx: &mut App) {
@@ -46,14 +59,18 @@ pub(crate) fn install_code_colors(cx: &mut App) {
     let theme = cx.theme().highlight_theme.clone();
     PAINTER.with(|painter| painter.borrow_mut().seen.clear());
     let draw = DrawEnd::watch(cx, || PAINTER.with(|painter| painter.borrow_mut().spent = Duration::ZERO));
-    TextViewDefaults::global(cx)
-        .with_code_block_highlighter(move |block: &CodeBlock| {
-            let grammar = block.lang().and_then(|tag| grammar_of_tag(&tag));
-            let styles = grammar.map_or_else(Vec::new, |grammar| colours(grammar, &block.code(), &theme));
-            draw.ask();
-            styles
-        })
-        .install(cx);
+    let painter = move |block: &CodeBlock| {
+        let styles = block_colours(block.lang(), &block.code(), &theme);
+        draw.ask();
+        styles
+    };
+    set_code_painter(painter, cx);
+}
+
+/// The colours of a block whose fence names `tag`; one that names none is read as what its code plainly is (FUG-716).
+fn block_colours(tag: Option<SharedString>, code: &str, theme: &HighlightTheme) -> Highlights {
+    let grammar = language_of(tag, code).and_then(|tag| grammar_of_tag(&tag));
+    grammar.map_or_else(Vec::new, |grammar| colours(grammar, code, theme))
 }
 
 /// A text that was coloured, or given up (`None`).
