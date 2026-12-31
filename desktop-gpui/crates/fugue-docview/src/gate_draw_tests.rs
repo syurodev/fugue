@@ -183,6 +183,32 @@ fn a_verdict_that_arrives_draws_the_message_again(cx: &mut TestAppContext) {
     assert!(message.read_with(cx, |message, _| message.1) > before);
 }
 
+/// More small doubtful parts than the reader keeps answers, before one that is read behind.
+#[gpui::test]
+fn a_message_of_many_doubtful_parts_settles(cx: &mut TestAppContext) {
+    prepare(cx);
+    let small: String = (0..64).map(|at| format!("{at} <br> <math>\n\n```\nx\n```\n\n")).collect();
+    PARSES.set(0);
+    let (message, cx) = cx.add_window_view(|_, _| Message(format!("{small}{}", generics()).into(), 0, true));
+    cx.run_until_parked();
+    assert_eq!(asked(), 1, "the large one");
+    assert!(PARSES.get() >= 64, "the small ones are read where they are drawn");
+    answer_one(cx);
+    assert_eq!(asked(), 0, "nothing is asked for again");
+    let (reads, draws) = (PARSES.get(), message.read_with(cx, |message, _| message.1));
+    cx.run_until_parked();
+    assert_eq!(message.read_with(cx, |message, _| message.1), draws, "no further frame is asked for");
+    message.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert_eq!((PARSES.get(), asked()), (reads, 0), "a later frame reads nothing");
+    message.update(cx, |message, cx| {
+        message.0 = "0 <br> <math> and more".into();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(PARSES.get() > reads, "a part of another text is read, whatever was said of the one at its place");
+}
+
 #[gpui::test]
 #[ignore = "the child process of the test below: without the gate it dies"]
 fn draw_in_child(cx: &mut TestAppContext) {

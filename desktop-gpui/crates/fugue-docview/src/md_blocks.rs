@@ -48,7 +48,9 @@ struct Split {
 impl Split {
     /// `settled` says that the message is whole.
     fn refresh(&mut self, id: &ElementId, source: &SharedString, settled: bool, cx: &mut Context<Self>) {
-        if self.source.as_ref() == Some(source) && self.settled == settled && !self.judged.waiting {
+        if self.source.as_ref() != Some(source) || self.settled != settled {
+            self.judged.forget();
+        } else if !self.judged.waiting {
             return;
         }
         let row = judged::Row { id, holder: cx.weak_entity().into() };

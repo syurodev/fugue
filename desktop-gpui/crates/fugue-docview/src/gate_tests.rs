@@ -17,11 +17,15 @@ fn drawn(parts: Option<Vec<View>>, source: &str) -> String {
 
 /// One row, as `MdBlocks` draws it, with a state of its own that stands for it while it is shown.
 #[derive(Default)]
-struct Row(Judged, Option<Entity<()>>);
+struct Row(Judged, Option<Entity<()>>, Option<(SharedString, bool)>);
 
 impl Row {
     fn shown(&mut self, text: &str, settled: bool, cx: &mut TestAppContext) -> String {
         let source = SharedString::from(text.to_owned());
+        // As `Split::refresh` does.
+        if self.2.replace((source.clone(), settled)) != Some((source.clone(), settled)) {
+            self.0.forget();
+        }
         let state = self.1.get_or_insert_with(|| cx.update(|cx| cx.new(|_| ()))).downgrade();
         let id = ElementId::from("row");
         let parts = cx.update(|cx| self.0.parts(&judged::Row { id: &id, holder: state.into() }, &source, settled, cx));
