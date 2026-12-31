@@ -1752,8 +1752,8 @@ are gone, and so is the `ListSessions` allowlist row: nothing calls it).
 ![the time's tooltip, light](shots/message-actions-tooltip-light.png)
 ![a long message the host cut, with Show more and a group with a failed call, dark](shots/rows-text-dark.png)
 ![a long message the host cut, with Show more and a group with a failed call, light](shots/rows-text-light.png)
-![the running turn with thinking tokens and alert callouts, dark](shots/live-turn-alerts-dark.png)
-![the running turn with thinking tokens and alert callouts, light](shots/live-turn-alerts-light.png)
+![a running compaction with no activity line, and alert callouts, dark](shots/live-turn-alerts-dark.png)
+![a running compaction with no activity line, and alert callouts, light](shots/live-turn-alerts-light.png)
 ![thinking tokens beside the thought at the tail, dark](shots/live-turn-thought-dark.png)
 ![thinking tokens beside the thought at the tail, light](shots/live-turn-thought-light.png)
 
