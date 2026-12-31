@@ -4,6 +4,7 @@ use fugue_store::AppMove;
 use gpui::prelude::*;
 use gpui::TestAppContext;
 use gpui_component::message_scroller::MessageScrollerState;
+use ui_kit::screen_px;
 
 use crate::keep_place_tests::{open, Kept, NARROW, VIEW, WIDE, WORD, WORDS};
 
@@ -248,15 +249,19 @@ fn another_list_is_not_put_back_where_the_last_one_was(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn a_view_at_its_end_stays_there_when_only_its_height_changes(cx: &mut TestAppContext) {
+fn a_held_view_is_not_moved_by_a_new_height_and_a_later_reply(cx: &mut TestAppContext) {
     let mut kept = open(cx);
-    // As a press leaves it (FUG-644): at the end, and held so that it does not start to follow.
+    // As a selection leaves it (FUG-644): at the end, and held so that it does not start to follow.
     kept.knobs.held.set(true);
     kept.draw();
-    for height in [300.0, 200.0, VIEW] {
-        kept.knobs.height.set(height);
-        assert!(kept.width(WIDE).at_end, "left the end at height {height}");
-    }
+    let top = kept.state.read_with(kept.cx, |s, _| s.logical_scroll_top());
+    // The composer grows a line, or a card comes in under the list.
+    kept.knobs.height.set(VIEW - 30.0);
+    kept.draw();
+    kept.reply(2);
+    let end = kept.state.read_with(kept.cx, |s, _| s.logical_scroll_top());
+    assert_eq!((end.item_ix, end.offset_in_item), (top.item_ix, top.offset_in_item), "the view was carried off");
+    assert_eq!(*kept.moves.borrow(), [], "the hold was let go");
 }
 
 #[gpui::test]
@@ -272,6 +277,7 @@ fn a_pressed_row_that_grown_rows_push_out_is_brought_back(cx: &mut TestAppContex
     kept.width(200.0);
     let top = kept.knobs.tops.borrow()[0].unwrap_or_else(|| panic!("the pressed row is out of view"));
     assert!(top > -100.0 && top < VIEW, "the pressed row is at {top}");
+    assert_eq!(kept.moves.borrow().last(), Some(&AppMove::To), "the store did not hear where the view came to be");
 }
 
 #[gpui::test]
@@ -297,4 +303,85 @@ fn a_jump_to_the_end_in_the_frame_of_a_new_width_is_not_undone(cx: &mut TestAppC
         !state.read(cx).is_scrolled_up()
     });
     assert!(at_end, "the view went back to where it was before the jump");
+}
+
+/// Small steps, wide to narrow and back, as a slot that opens and closes.
+fn there_and_back() -> impl Iterator<Item = f32> {
+    (1..=10).chain((0..10).rev()).map(|step| WIDE - 30.0 * step as f32)
+}
+
+/// A motion, from a view inside the long row `ix`: each first frame shows what stays, and the view ends where it was.
+fn comes_back(kept: &mut Kept<'_>, ix: usize, press: Option<f32>) {
+    let what = format!("row {ix}, pressed at {press:?}");
+    let start = kept.state.read_with(kept.cx, |s, _| s.logical_scroll_top());
+    if let Some(y) = press {
+        kept.press(y);
+    }
+    let word = kept.word_at(press.unwrap_or(1.0));
+    for round in 0..3 {
+        for width in there_and_back() {
+            let first = kept.width(width);
+            assert_eq!(first.y(word), kept.word(word).map(|at| at.1), "{what}: the first frame at {width} is not the settled one");
+        }
+        let end = kept.state.read_with(kept.cx, |s, _| s.logical_scroll_top());
+        let by = f32::from(end.offset_in_item - start.offset_in_item);
+        assert!(end.item_ix == start.item_ix && by.abs() <= 1.0, "{what}: {by} off after round {round}");
+    }
+}
+
+#[gpui::test]
+fn a_motion_brings_a_view_in_the_first_row_back(cx: &mut TestAppContext) {
+    for press in [None, Some(201.0)] {
+        let mut kept = open(cx);
+        kept.long.set(0);
+        kept.state.update(kept.cx, |s, cx| assert!(s.append(1, cx)));
+        kept.draw();
+        kept.scroll(0, 400.0);
+        comes_back(&mut kept, 0, press);
+    }
+}
+
+#[gpui::test]
+fn a_motion_brings_a_view_in_the_last_row_back(cx: &mut TestAppContext) {
+    for press in [None, Some(201.0)] {
+        let mut kept = open(cx);
+        kept.scroll(1, 400.0);
+        comes_back(&mut kept, 1, press);
+    }
+}
+
+#[gpui::test]
+fn a_scroll_in_the_first_row_in_the_frame_of_a_new_width_is_kept_to_the_pixel(cx: &mut TestAppContext) {
+    let mut kept = open(cx);
+    kept.long.set(0);
+    kept.state.update(kept.cx, |s, cx| assert!(s.append(1, cx)));
+    kept.draw();
+    kept.scroll(0, 400.0);
+    let (state, view) = (kept.state.clone(), kept.view.clone());
+    let top = kept.cx.update(|window, cx| {
+        let at = gpui::ListOffset { item_ix: 0, offset_in_item: screen_px(500.0) };
+        state.update(cx, |s, cx| assert!(s.scroll_to_offset(at, cx)));
+        // A width that wraps the words as before, so the same offset is the same line.
+        view.read(cx).width.set(WIDE + 1.0);
+        window.refresh();
+        window.draw(cx).clear(cx);
+        state.read(cx).logical_scroll_top()
+    });
+    kept.draw();
+    let end = kept.state.read_with(kept.cx, |s, _| s.logical_scroll_top().offset_in_item);
+    assert!((f32::from(end) / ui_kit::scale() - 500.0).abs() <= 1.0, "moved to {end:?} ({top:?} in the frame)");
+}
+
+#[gpui::test]
+fn a_pressed_line_is_still_kept_after_a_width_at_which_the_end_shows_it(cx: &mut TestAppContext) {
+    let mut kept = open(cx);
+    // A little above the end: 1200 words, 16 to a row, then the list's padding, less the view and 100.
+    kept.scroll(1, (WORDS / 16) as f32 * WORD.1 + 12.0 - VIEW - 100.0);
+    let pressed = kept.word_at(151.0);
+    kept.press(151.0);
+    // Wider, the view reaches its end; wider again, the end shows the line with nothing to move.
+    kept.width(1200.0);
+    kept.width(1600.0);
+    let first = kept.width(NARROW);
+    assert!(first.y(pressed).is_some(), "the pressed line is out of view");
 }
