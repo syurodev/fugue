@@ -5,7 +5,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use fugue_store::{SubagentRun, SubagentsPhase, SubagentsStore, Transcript};
+use fugue_store::{ApprovalsStore, Lit, Shimmer, SubagentRun, SubagentsPhase, SubagentsStore, Transcript};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context, ElementId, Entity, FontWeight, IntoElement, Render, SharedString, Window};
 use gpui_component::message_scroller::MessageScroller;
@@ -14,7 +14,7 @@ use gpui_kit_assets::IconName as Lucide;
 
 use ui_kit::{
     button, labeled_icon_button, lucide, pill, pressable, running_dot, scroll_y, waiting, while_selecting, ButtonKind, ControlSize,
-    EmptyState, Tokens, COLUMN, GUTTER, ICON_SM, RADIUS_CARD, TEXT_CAPTION, TEXT_SM,
+    EmptyState, SweepClock, Tokens, COLUMN, GUTTER, ICON_SM, RADIUS_CARD, TEXT_CAPTION, TEXT_SM,
 };
 
 use crate::subagents_now_bar::now_bar;
@@ -22,12 +22,24 @@ use crate::trow::{Ctx, HoldFn, OpenInboxFn};
 use crate::trow_subagent;
 use ui_kit::px;
 
+use body::run_body;
+
 const LIST_ROW_MIN_H: f32 = 48.0;
 const HEADER_GAP: f32 = 8.0;
+
+#[path = "subagents_body.rs"]
+mod body;
+#[path = "subagents_light.rs"]
+mod light;
 
 pub struct SubagentsSlotView {
     store: Entity<SubagentsStore>,
     transcript: Entity<Transcript>,
+    /// A pending request of the session keeps a run's live line still (FUG-706).
+    approvals: Entity<ApprovalsStore>,
+    /// When the open run's shimmering place sweeps, and what of it sweeps in this frame.
+    sweep: SweepClock<Shimmer>,
+    lit: Lit,
     on_open_inbox: OpenInboxFn,
     on_open_file: fugue_docview::OpenFile,
     keep: crate::keep_place::KeepPlace,
@@ -37,13 +49,24 @@ impl SubagentsSlotView {
     pub fn new(
         store: Entity<SubagentsStore>,
         transcript: Entity<Transcript>,
+        approvals: Entity<ApprovalsStore>,
         on_open_inbox: impl Fn(String, &mut App) + 'static,
         on_open_file: fugue_docview::OpenFile,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
         cx.observe(&transcript, |_, _, cx| cx.notify()).detach();
-        Self { store, transcript, on_open_inbox: Rc::new(on_open_inbox), on_open_file, keep: Default::default() }
+        cx.observe(&approvals, |_, _, cx| cx.notify()).detach();
+        Self {
+            store,
+            transcript,
+            approvals,
+            sweep: SweepClock::default(),
+            lit: Lit::default(),
+            on_open_inbox: Rc::new(on_open_inbox),
+            on_open_file,
+            keep: Default::default(),
+        }
     }
 
     /// What a file pressed in a run's rows is handed to.
@@ -287,11 +310,11 @@ impl SubagentsSlotView {
         let row_hold = hold.clone();
         let (keep, list) = (self.keep.clone(), scroll_state.clone());
         let ended = self.store.downgrade();
-        let before = keep.before(list.clone(), false, move |step, cx| {
+        let told = move |step, cx: &mut gpui::App| {
             ended.update(cx, |s, cx| s.app_moves(step, cx)).ok();
-        });
-        let after = keep.after(list.clone());
-        let (pressed, pressed_list) = (self.keep.clone(), list.clone());
+        };
+        let kept = scroll_state.clone();
+        let lit = self.lit.clone();
         let scroller = MessageScroller::new("subagent-transcript", scroll_state, move |ix, _, cx| {
             let Ok(tr) = tr_weak.upgrade().ok_or(()) else { return div().into_any_element() };
             let drawn = sub_weak
@@ -309,6 +332,7 @@ impl SubagentsSlotView {
                         open_file: open_file.clone(),
                         run: Some(&sub_weak),
                         hold: row_hold.clone(),
+                        shimmer: &lit,
                     };
                     Some(trow_subagent::render(row, &row_wording, &ctx, cx))
                 })
@@ -350,28 +374,11 @@ impl SubagentsSlotView {
             .child(header)
             .children(now)
             .children(load_more)
-            .child(
-                while_selecting(div().relative().flex_1().min_h_0(), move |cx| hold(cx))
-                    .capture_any_mouse_down(move |event, _, cx| pressed.press(event.position.y, &pressed_list, cx))
-                    .child(before)
-                    .child(match state.detail_phase() {
-                        SubagentsPhase::Loading if row_count == 0 => {
-                            let id = SharedString::from(format!("subagent-wait:{}", run.id));
-                            waiting(id, "Loading the transcript\u{2026}", cx).into_any_element()
-                        }
-                        SubagentsPhase::Failed if row_count == 0 => div()
-                            .size_full()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_size(px(TEXT_SM))
-                            .text_color(t.fg_muted)
-                            .child("Could not load this subagent's transcript.")
-                            .into_any_element(),
-                        _ => scroller.into_any_element(),
-                    })
-                    .child(after),
-            )
+            .child({
+                let column = while_selecting(div().relative().flex_1().min_h_0(), move |cx| hold(cx));
+                let body = run_body(state.detail_phase(), row_count, &run.id, scroller.into_any_element(), cx);
+                self.keep.around(column, &kept, false, told, body)
+            })
             .children(jump)
             .into_any_element()
     }
@@ -379,6 +386,7 @@ impl SubagentsSlotView {
 
 impl Render for SubagentsSlotView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.light(cx);
         let state = self.store.read(cx).state();
         if state.locked() {
             return Self::render_locked();

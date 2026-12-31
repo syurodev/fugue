@@ -183,8 +183,26 @@ impl Seen {
 }
 
 impl KeepPlace {
+    /// `column`, which holds a list that `list` draws, with the keeper around it: it hears the pointer go down, and
+    /// stands before and after the list. `room` and `told` as for `before`.
+    pub(crate) fn around<E: InteractiveElement + ParentElement>(
+        &self,
+        column: E,
+        list: &Entity<MessageScrollerState>,
+        room: bool,
+        told: impl Fn(AppMove, &mut App) + 'static,
+        body: impl IntoElement,
+    ) -> E {
+        let (pressed, pressed_list) = (self.clone(), list.clone());
+        column
+            .capture_any_mouse_down(move |event, _, cx| pressed.press(event.position.y, &pressed_list, cx))
+            .child(self.before(list.clone(), room, told))
+            .child(body)
+            .child(self.after(list.clone()))
+    }
+
     /// The pointer went down at `y` in the transcript.
-    pub(crate) fn press(&self, y: Pixels, scroller: &Entity<MessageScrollerState>, cx: &App) {
+    fn press(&self, y: Pixels, scroller: &Entity<MessageScrollerState>, cx: &App) {
         let state = scroller.read(cx);
         let (top, at_end) = (state.logical_scroll_top(), !state.is_scrolled_up());
         let (y, mut seen) = (f32::from(y), self.0.borrow_mut());
@@ -195,12 +213,7 @@ impl KeepPlace {
 
     /// Stands before the list, over the same bounds, so the list is laid out with what it set. `room`: the view stands
     /// at a message that was just sent.
-    pub(crate) fn before(
-        &self,
-        scroller: Entity<MessageScrollerState>,
-        room: bool,
-        told: impl Fn(AppMove, &mut App) + 'static,
-    ) -> impl IntoElement {
+    fn before(&self, scroller: Entity<MessageScrollerState>, room: bool, told: impl Fn(AppMove, &mut App) + 'static) -> impl IntoElement {
         let seen = self.0.clone();
         seen.borrow_mut().told = Some(Rc::new(told));
         let tell = move |bounds: Bounds<Pixels>, _: &mut Window, cx: &mut App| {
@@ -288,8 +301,7 @@ impl KeepPlace {
                 };
                 if needed {
                     let first = top <= list_top + 0.5;
-                    // Moved rows leave no hole: the row reaches past both edges of the view. Down, at the end, rows only
-                    // leave the view.
+                    // No hole: the moved row reaches past both edges. Down, at the end, rows only leave the view.
                     let covers = end || (offset >= -0.5 && top + height - by >= bottom - 0.5);
                     if first && covers {
                         up = if end { by.max(top - list_top) } else { by };
@@ -318,7 +330,7 @@ impl KeepPlace {
     }
 
     /// Stands after the list: what this frame showed is what the next width starts from.
-    pub(crate) fn after(&self, scroller: Entity<MessageScrollerState>) -> impl IntoElement {
+    fn after(&self, scroller: Entity<MessageScrollerState>) -> impl IntoElement {
         let seen = self.0.clone();
         let tell = move |bounds: Bounds<Pixels>, _: &mut Window, cx: &mut App| {
             let state = scroller.read(cx);

@@ -60,15 +60,14 @@ impl Render for Harness {
             let top = state.read(cx).logical_scroll_top();
             state.update(cx, |s, cx| s.scroll_to_offset(top, cx));
         }
-        let before = keep.before(state.clone(), self.room.get(), move |step, cx| {
+        let told = move |step, cx: &mut gpui::App| {
             moves.borrow_mut().push(step);
             if step == AppMove::End {
                 ended.set(ended.get() + 1);
                 ending.update(cx, |s, cx| s.scroll_to_end(cx));
             }
-        });
-        let after = keep.after(state.clone());
-        let (pressed, pressed_list, list) = (keep.clone(), state.clone(), state.clone());
+        };
+        let (around, list) = (state.clone(), state.clone());
         let knobs = self.knobs.clone();
         let scroller = MessageScroller::new("kept", state, move |ix, _, _| {
             // Short rows, then the long message.
@@ -93,14 +92,8 @@ impl Render for Harness {
         .with_row_style(gpui::StyleRefinement::default().pb(screen_px(0.0)))
         .scrollbar(false)
         .jump_button(false);
-        div()
-            .relative()
-            .w(screen_px(self.width.get()))
-            .h(screen_px(self.knobs.height.get()))
-            .capture_any_mouse_down(move |event, _, cx| pressed.press(event.position.y, &pressed_list, cx))
-            .child(before)
-            .child(scroller)
-            .child(after)
+        let column = div().relative().w(screen_px(self.width.get())).h(screen_px(self.knobs.height.get()));
+        self.keep.around(column, &around, self.room.get(), told, scroller)
     }
 }
 

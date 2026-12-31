@@ -169,6 +169,12 @@ fn the_store_hears_of_every_move_of_the_view(cx: &mut TestAppContext) {
     kept.scroll(1, 400.0);
     kept.width(600.0);
     assert_eq!(kept.moves.take(), [AppMove::From, AppMove::To]);
+    // A line pressed high in a view at its end is moved off the end, from where it stood.
+    kept.state.update(kept.cx, |s, cx| s.scroll_to_end(cx));
+    kept.draw();
+    kept.press(31.0);
+    kept.width(450.0);
+    assert_eq!(kept.moves.take(), [AppMove::From, AppMove::End, AppMove::To]);
 }
 
 /// A long row is laid out once a frame: a second layout costs as much as the first, on every frame of a motion.
@@ -233,8 +239,8 @@ fn a_row_added_in_the_frame_of_a_new_width_does_not_make_a_following_view_a_move
 
 #[gpui::test]
 fn another_list_is_not_put_back_where_the_last_one_was(cx: &mut TestAppContext) {
+    // At its end, so that the last list's end would be given to this one.
     let mut kept = open(cx);
-    kept.scroll(1, 400.0);
     let other = kept.cx.update(|_, cx| cx.new(|cx| MessageScrollerState::new(2, cx)));
     kept.view.update(kept.cx, |view, _| view.state = other);
     kept.width(NARROW);
