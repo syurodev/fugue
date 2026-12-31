@@ -70,6 +70,8 @@ pub(super) struct View {
     /// A turn the vendor began by itself runs, and no turn of Fugue's. The state does not say so: it stays `ready`.
     #[serde(skip)]
     pub(super) own_turn: bool,
+    /// One is over and its end snapshot is being taken.
+    pub(super) own_ending: bool,
     #[serde(skip_serializing_if = "is_false")]
     pub(super) last_turn_unknown: bool,
     #[serde(skip_serializing_if = "String::is_empty")]

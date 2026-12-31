@@ -28,10 +28,6 @@ const LINE_W: f32 = 10.0;
 /// its text, so that no press meant for text is taken.
 const PRESS_W: f32 = 28.0;
 const PRESS_H: f32 = 14.0;
-/// How far it reaches above a boundary between pieces: the upper half of the line.
-const PRESS_ABOVE: f32 = 1.0;
-/// The room under the last piece for a red line at the end of the document, which nothing follows.
-const END_ROOM: f32 = 13.0;
 /// A row of removed text, in times the mono font's size.
 const ROW: f32 = 1.5;
 
@@ -122,34 +118,33 @@ impl PageMarks {
             bar.debug_selector(|| "piece-bar".into())
         });
         let body = div().relative().w_full().child(body).children(bar);
-        let above = (at == 0 && !self.top.ids.is_empty()).then(|| boundary(&self.top, true, press.clone(), cx));
-        let below = self.under.get(&at).map(|place| boundary(place, false, press, cx));
+        let above = (at == 0 && !self.top.ids.is_empty()).then(|| boundary(&self.top, press.clone(), cx));
+        let below = self.under.get(&at).map(|place| boundary(place, press, cx));
         if above.is_none() && below.is_none() {
             return body.into_any_element();
         }
-        let end = (at == self.last && below.is_some()).then_some(px(END_ROOM));
+        // Nothing follows the last piece: a red line at the end of the document needs its own room.
+        let end = (at == self.last && below.is_some()).then_some(px(PRESS_H));
         let held = div().w_full().children(above).child(body).children(below);
         held.when_some(end, |held, room| held.pb(room)).into_any_element()
     }
 }
 
-/// The red line of a place, with its old lines when they are shown. `top` is the start of the document.
-fn boundary(place: &PagePlace, top: bool, press: Press, cx: &App) -> AnyElement {
+/// The red line of a place, with its old lines when they are shown.
+fn boundary(place: &PagePlace, press: Press, cx: &App) -> AnyElement {
     let label = if place.open.is_empty() { "Show removed lines" } else { "Hide removed lines" };
     let (turns, id) = (place.turns(), place.ids.first().copied().unwrap_or_default());
     let pressed = move |_: &mut Window, cx: &mut App| turns.iter().for_each(|id| press(*id, cx));
-    // The line lies on the boundary, half above the block or the piece's end. At the top of the document
-    // nothing is above to lie in, so the area starts on the boundary.
-    let above = if top { 0.0 } else { PRESS_ABOVE };
+    // The line lies on the boundary, half above the block or the piece's end; the area starts on it.
     let area = MarkArea {
         width: f32::from(px(PRESS_W)),
         height: f32::from(px(PRESS_H)),
         line_left: f32::from(px(MARGIN_LEFT)),
-        line_top: f32::from(px(above - 1.0)),
+        line_top: f32::from(px(-1.0)),
         line_width: f32::from(px(LINE_W)),
     };
     let line = deleted_line(("page-deleted", id), label, area, pressed, cx);
-    let line = div().absolute().left_0().top(px(-above)).child(line);
+    let line = div().absolute().left_0().top_0().child(line);
     let block = (!place.blocks.is_empty()).then(|| removed(&place.blocks, cx));
     div()
         .relative()

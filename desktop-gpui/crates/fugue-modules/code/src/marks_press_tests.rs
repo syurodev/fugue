@@ -122,3 +122,14 @@ fn the_old_lines_and_their_bar_stand_in_line_with_the_page(cx: &mut TestAppConte
     assert_eq!(left("old-bar"), left("piece-bar"));
     assert_eq!(left("old-text:gone"), left("page-text"));
 }
+
+#[gpui::test]
+fn a_red_line_after_the_end_of_a_long_document_can_be_pressed_whole(cx: &mut TestAppContext) {
+    let mut open = shown("a.md", cx);
+    let read = open.read("s1", "end");
+    let update = open.slot.read_with(open.cx, |slot, _| slot.reads.answer_changed(read, &[(401, "gone", false)], &[]).unwrap());
+    open.answer(update);
+    open.wheel(1_000_000.0);
+    let held = area(&mut open);
+    assert!(opens(&mut open, point(held.center().x, held.bottom() - ui_kit::screen_px(1.0))), "{held:?}");
+}

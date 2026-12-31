@@ -133,6 +133,52 @@ fn a_text_opened_with_old_lines_shown_above_starts_on_the_line_asked(cx: &mut Te
     frame(cx);
     frame(cx);
     assert_eq!((first(&host, cx), top(&host, cx)), (100, 105));
+    // A new text under the same old lines, which no call for marks moves again.
+    host.update_in(cx, |host, window, cx| host.text.as_ref().unwrap().set(&file(), 200, window, cx));
+    frame(cx);
+    assert_eq!((first(&host, cx), top(&host, cx)), (200, 205));
+}
+
+#[gpui::test]
+fn old_lines_above_are_counted_also_when_the_rows_prove_taller_than_guessed(cx: &mut TestAppContext) {
+    let (host, cx) = open(13.0, 0, cx);
+    host.update_in(cx, |host, window, cx| {
+        host.text = Some(CodeText::new("rust", &file(), 100, window, cx));
+        places(host, 10, 5, cx);
+        // The editor draws with taller rows than were guessed at.
+        gpui_component::Theme::global_mut(cx).mono_font_size = gpui::px(20.0);
+    });
+    for _ in 0..3 {
+        frame(cx);
+    }
+    assert_eq!((first(&host, cx), top(&host, cx)), (100, 105));
+}
+
+/// Where a glide to line 500 stands a moment after it began, with the block above `rows` tall from then on.
+fn under_way(rows: u32, cx: &mut TestAppContext) -> f32 {
+    let (host, cx) = open(13.0, 100, cx);
+    host.update(cx, |host, cx| places(host, 10, 0, cx));
+    frame(cx);
+    host.update(cx, |host, cx| places(host, 10, 1, cx));
+    frame(cx);
+    host.update_in(cx, |host, window, cx| host.text.as_mut().unwrap().go_to(500, (505, 505), window, cx));
+    cx.executor().advance_clock(std::time::Duration::from_millis(40));
+    frame(cx);
+    host.update(cx, |host, cx| places(host, 10, rows, cx));
+    cx.executor().advance_clock(std::time::Duration::from_millis(40));
+    frame(cx);
+    frame(cx);
+    host.read_with(cx, |host, cx| {
+        let state = host.text.as_ref().unwrap().state.read(cx);
+        -f32::from(state.scroll_offset().y) / f32::from(state.line_height().unwrap())
+    })
+}
+
+#[gpui::test]
+fn a_glide_on_its_way_moves_with_a_block_that_grows_above(cx: &mut TestAppContext, other: &mut TestAppContext) {
+    let (still, grown) = (under_way(1, cx), under_way(6, other));
+    assert!(still > 101.0 && still < 500.0, "not on its way: {still}");
+    assert!((grown - still - 5.0).abs() < 0.2, "{still} then {grown}");
 }
 
 #[gpui::test]

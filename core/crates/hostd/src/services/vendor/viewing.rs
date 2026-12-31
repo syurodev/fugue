@@ -67,7 +67,10 @@ impl VendorSessions {
         view.subagent_events = activity.subagent_events;
         view.background_agents = activity.background_agents;
         // Also while a message is on its way to the vendor, before the state says `running`.
-        view.own_turn = self.live(&info.id).is_some_and(|live| live.gate().own.is_some());
+        if let Some(live) = self.live(&info.id) {
+            let gate = live.gate();
+            (view.own_turn, view.own_ending) = (gate.own.is_some(), gate.ending);
+        }
         view
     }
 

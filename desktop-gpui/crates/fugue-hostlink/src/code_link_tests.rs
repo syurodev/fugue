@@ -30,3 +30,14 @@ async fn the_watch_calls_of_a_window_go_one_after_the_other() {
     drop(first);
     assert!(second.await.is_ok());
 }
+
+#[tokio::test]
+async fn a_read_answers_with_the_session_it_asked_the_marks_of() {
+    let (_dir, client) = crate::composer_link::refusal_tests::refusing_host().await;
+    let (queue, mut updates) = tokio::sync::mpsc::channel(4);
+    let at = FileAt { workspace_id: "w".into(), root: String::new(), path: "a".into() };
+    let ask = MarksAsk { session_id: "s1".into(), full_old_line: 0 };
+    dispatch(&client, &Updates::new(queue), CodeCommand::Read { owner: 1, at, stamp: String::new(), ask });
+    let Some(Update::Code(CodeUpdate::Read { session, .. })) = updates.recv().await else { panic!("no answer") };
+    assert_eq!(session, "s1");
+}
