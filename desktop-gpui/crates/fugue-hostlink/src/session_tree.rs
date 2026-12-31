@@ -284,6 +284,8 @@ pub enum TreeUpdate {
         workspaces: bool,
         interaction: bool,
     },
+    /// The host says the pull requests of a session changed, or a message that may have said so was lost.
+    PullsChanged,
     Workspaces {
         seq: u64,
         result: Result<Vec<Workspace>, RpcFailure>,

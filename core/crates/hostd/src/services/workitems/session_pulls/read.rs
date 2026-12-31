@@ -3,7 +3,7 @@
 //! - the sign-in, asked once every [`AUTH_TTL`];
 //! - each request a call may have created, until `gh` says whether it was: it is then a link, or
 //!   forgotten;
-//! - when a card is opened, the branch rule: for a session with a linked worktree of its own, on
+//! - when a client asks with `refresh` (a card that opens, a transcript that shows such a row), the branch rule: for a session with a linked worktree of its own, on
 //!   a branch that is not the default one, the requests of the signed-in user whose head is that
 //!   branch and that were opened after the session, once every [`BRANCH_TTL`];
 //! - each linked request: open and draft once every [`TTL`], merged and closed once every

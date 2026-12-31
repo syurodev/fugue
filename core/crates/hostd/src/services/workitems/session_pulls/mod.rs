@@ -2,7 +2,7 @@
 //!
 //! - `link` takes what a session ran from the transcript as it is committed, and once for every
 //!   session stored before. Both run beside the storing path, on their own tasks.
-//! - `read` asks `gh` when a card is opened or a request is first linked, with the TTLs of the
+//! - `read` asks `gh` when a client asks with `refresh` or a request is first linked, with the TTLs of the
 //!   work items. There is no timer: a host nobody looks at starts no `gh`.
 //!
 //! The store keeps repository, number, state and counts; a title is held in memory only. Who may

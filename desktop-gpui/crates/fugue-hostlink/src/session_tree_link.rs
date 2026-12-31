@@ -34,6 +34,11 @@ pub fn tree_signal(message: &SubscribeResponse) -> bool {
     matches!(message.kind, Some(Kind::Snapshot(_) | Kind::Event(_)))
 }
 
+/// True for the event that says the pull requests of a session changed. Its payload is not read.
+pub fn pulls_changed(message: &SubscribeResponse) -> bool {
+    matches!(&message.kind, Some(Kind::Event(event)) if event.r#type == "vendor_session.pulls_changed")
+}
+
 /// Rises with every read, across the whole process; taken before the call runs.
 static CALL_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -50,6 +55,7 @@ pub fn follow_topics(subs: &mut Subscriptions<HostClient>, updates: &Updates) {
         let workspaces = topic == TOPIC_WORKSPACES;
         // The `interaction` topic also moves the pending approvals (FUG-416): the store forwards the flag.
         let interaction = topic == TOPIC_INTERACTION;
+        let sessions = topic == TOPIC_VENDOR_SESSIONS;
         subs.add(
             topic,
             Handler::new(
@@ -57,9 +63,17 @@ pub fn follow_topics(subs: &mut Subscriptions<HostClient>, updates: &Updates) {
                     if !tree_signal(&message) {
                         return Flow::Continue;
                     }
-                    on_message.tree_signal(workspaces, interaction)
+                    match on_message.tree_signal(workspaces, interaction) {
+                        Flow::Continue if sessions && pulls_changed(&message) => on_message.pulls_changed(),
+                        flow => flow,
+                    }
                 },
-                move || on_resync.send(Update::Tree(TreeUpdate::Signal { workspaces, interaction })),
+                move || {
+                    on_resync.send(Update::Tree(TreeUpdate::Signal { workspaces, interaction }));
+                    if sessions {
+                        on_resync.send(Update::Tree(TreeUpdate::PullsChanged));
+                    }
+                },
             ),
         );
     }
@@ -115,6 +129,15 @@ mod tests {
     fn each_read_takes_a_higher_number_than_the_one_before() {
         let (a, b, c) = (next_seq(), next_seq(), next_seq());
         assert!(a < b && b < c);
+    }
+
+    #[test]
+    fn only_its_own_event_says_pull_requests_changed() {
+        let event =
+            |kind: &str| SubscribeResponse { kind: Some(Kind::Event(HostEvent { sequence: 1, r#type: kind.into(), payload: vec![] })) };
+        assert!(pulls_changed(&event("vendor_session.pulls_changed")));
+        assert!(!pulls_changed(&event("vendor_session.activity")));
+        assert!(!pulls_changed(&SubscribeResponse { kind: Some(Kind::Snapshot(SnapshotEvent::default())) }));
     }
 
     #[test]

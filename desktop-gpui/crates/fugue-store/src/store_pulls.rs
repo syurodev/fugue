@@ -8,9 +8,8 @@ use fugue_hostlink::{PullRequest, RpcFailure, SessionPulls};
 use gpui::Context;
 use url::Url;
 
-use crate::pulls_model::{PullsState, Summary};
+use crate::pulls_model::PullsState;
 use crate::rows_model::RowsState;
-use crate::session_tree_rows::{Row, RowKind};
 use crate::shown_union::WindowKey;
 use crate::store::SessionStore;
 use crate::transcript::Transcript;
@@ -47,43 +46,26 @@ impl SessionStore {
         cx.notify();
     }
 
-    /// Reads for each shown session whose rows, or whose run's rows, name a pull request and that was not read for.
-    pub(crate) fn want_row_pulls(&mut self, cx: &mut Context<Self>) {
-        for id in self.pane_ids() {
-            if self.pulls.has_rows(&id) {
-                continue;
-            }
-            let Some(pane) = self.pane(&id) else { continue };
-            let names =
-                pane.transcript.read(cx).rows().is_some_and(names_pull) || names_pull(pane.subagents.read(cx).state().detail_rows());
-            if names {
-                let command = self.pulls.want_rows(&id, self.pull_summary(&id));
-                self.send_tree(command);
-            }
+    /// Reads for a session whose rows, or whose run's rows, name a pull request and that was not read for. Asked
+    /// where those rows arrive.
+    pub(crate) fn want_row_pulls(&mut self, session_id: &str, cx: &mut Context<Self>) {
+        if self.pulls.has_rows(session_id) {
+            return;
+        }
+        let Some(pane) = self.pane(session_id) else { return };
+        let names = pane.transcript.read(cx).rows().is_some_and(names_pull) || names_pull(pane.subagents.read(cx).state().detail_rows());
+        if names {
+            let command = self.pulls.want_rows(session_id);
+            self.send_tree(command);
         }
     }
 
-    /// The tree was read: a session whose summary moved is read for again.
-    pub(crate) fn row_pulls_moved(&mut self) {
-        let tree = &self.tree;
-        let commands = self.pulls.rows_moved(|id| summary_in(&tree.rows(), id));
-        for command in commands {
+    /// The host says pull requests changed.
+    pub(crate) fn pulls_changed(&mut self) {
+        for command in self.pulls.rows_changed() {
             self.send_tree(Some(command));
         }
     }
-
-    fn pull_summary(&self, session_id: &str) -> Option<Summary> {
-        summary_in(&self.tree.rows(), session_id)
-    }
-}
-
-fn summary_in(rows: &[Row], session_id: &str) -> Option<Summary> {
-    rows.iter().find_map(|row| match &row.kind {
-        RowKind::Lead { session, .. } | RowKind::Member(session) | RowKind::Session(session) => {
-            (session.session_id == session_id).then_some((session.pull_count, session.pull_state))
-        }
-        _ => None,
-    })
 }
 
 /// Whether a list holds a row about a pull request.
@@ -95,20 +77,24 @@ fn names_pull(rows: &RowsState) -> bool {
     ids.filter_map(|id| rows.item(id)).any(|item| !item.spec.hidden && matches!(item.spec.detail, Some(Detail::CodeChange(_))))
 }
 
-/// Whether two addresses name the same page. GitHub reads an owner and a repository without regard to case.
-fn same_page(a: &Url, b: &Url) -> bool {
-    let path = |url: &Url| url.path().trim_end_matches('/').to_ascii_lowercase();
-    (a.scheme(), a.host_str(), a.port_or_known_default()) == (b.scheme(), b.host_str(), b.port_or_known_default())
-        && b.username().is_empty()
-        && b.query().is_none()
-        && b.fragment().is_none()
-        && path(a) == path(b)
+/// Whether `link` leads to the request whose address is `pull`: the same host, owner, repository and number. A query,
+/// a fragment or a tab of the request (`/files`) is still that request. GitHub reads an owner and a repository without
+/// regard to case.
+fn same_request(pull: &Url, link: &Url) -> bool {
+    let at = |url: &Url| {
+        let parts: Vec<String> = url.path_segments()?.take(4).map(str::to_ascii_lowercase).collect();
+        (parts.len() == 4).then_some(parts)
+    };
+    (pull.scheme(), pull.host_str(), pull.port_or_known_default()) == (link.scheme(), link.host_str(), link.port_or_known_default())
+        && link.username().is_empty()
+        && link.password().is_none()
+        && at(pull).is_some_and(|parts| at(link) == Some(parts))
 }
 
 /// The request `link` is the address of.
 fn pull_at<'a>(pulls: &'a [PullRequest], link: &str) -> Option<&'a PullRequest> {
     let link = Url::parse(link).ok()?;
-    pulls.iter().find(|pull| pull.url().and_then(|url| Url::parse(&url).ok()).is_some_and(|url| same_page(&url, &link)))
+    pulls.iter().find(|pull| pull.url().and_then(|url| Url::parse(&url).ok()).is_some_and(|url| same_request(&url, &link)))
 }
 
 impl Transcript {

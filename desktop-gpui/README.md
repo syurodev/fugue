@@ -849,8 +849,8 @@ images they are not kept across a restart. The sent message shows the same chips
   this way says "report sent as a message" and opens the run when pressed. A report that the locked vault did not let
   keep is a line that says so. Demo: `FUGUE_DEMO=1 FUGUE_DEMO_ROWS=1 FUGUE_DEMO_REPORTS=1`.
 - **A pull request row** (FUG-717) takes the icon and colour of the request's present state from the sidebar's table,
-  matched by address against the session's pull requests, which are read once for a shown session that has such a row
-  and again when the tree says they moved. Demo: `FUGUE_DEMO=1 FUGUE_DEMO_ROWS=1 FUGUE_DEMO_PULLS=1`.
+  matched by address (host, owner, name, number) against the session's pull requests, which are read once, with
+  `refresh`, for a shown session that has such a row, and again without it when the host says pull requests changed. Demo: `FUGUE_DEMO=1 FUGUE_DEMO_ROWS=1 FUGUE_DEMO_PULLS=1`.
 
 ## Layout of the code
 

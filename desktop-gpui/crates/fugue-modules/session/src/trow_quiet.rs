@@ -269,7 +269,7 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
         Some(RowDetail::Report(r)) => return Some(crate::trow_report::line(r, row, ctx, cx)),
         Some(RowDetail::Plan(p)) => return Some(crate::trow_plan::card(p, &row.item_id, cx)),
         Some(RowDetail::Notice(n)) => return Some(crate::trow_notice::banner(n, &row.item_id, ctx, cx)),
-        Some(RowDetail::CodeChange(c)) => return Some(crate::trow_pull::line(c, ctx, cx)),
+        Some(RowDetail::CodeChange(c)) => return Some(crate::trow_pull::line(&row.item_id, c, ctx, cx)),
         Some(RowDetail::TurnDiff(d)) => {
             let mut q = Quiet::new(Lucide::FileDiff, d.label.clone());
             if d.partial && !d.partial_label.is_empty() {

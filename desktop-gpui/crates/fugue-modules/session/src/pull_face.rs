@@ -23,7 +23,7 @@ pub(crate) fn word(state: PullState) -> &'static str {
 pub(crate) fn look(state: PullState, t: &Tokens) -> (Lucide, Hsla) {
     match state {
         PullState::Open => (Lucide::GitPullRequest, t.status_success),
-        PullState::Unknown => (Lucide::GitPullRequest, t.fg_subtle),
+        PullState::Unknown => (Lucide::CircleQuestionMark, t.fg_subtle),
         PullState::Draft => (Lucide::GitPullRequestDraft, t.fg_subtle),
         PullState::Merged => (Lucide::GitMerge, t.merged()),
         PullState::Closed => (Lucide::GitPullRequestClosed, t.status_danger),
