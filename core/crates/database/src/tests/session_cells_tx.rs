@@ -29,12 +29,13 @@ fn run_in(session_id: &str, sql: &str, page_rows: usize) -> RunInput {
 #[test]
 fn rule7_cell_store_fifo_eviction_and_drop_returns_budget() {
     let budget = CellBudget::new(MAX_SESSION_CELL_BYTES + 16 * 1024 * 1024);
-    let mut store = CellStore::new();
+    let mut store = CellStore::new(Arc::clone(&budget));
+    let quota = store.quota();
     let chunk = 16 * 1024 * 1024;
     for row in 0..5u64 {
-        assert!(budget.try_reserve(chunk));
+        assert!(store.reserve_bytes(chunk));
         let key = CellKey { query_id: "q".to_owned(), result_index: 0, row, column: 0 };
-        let rc = RetainedCell::new(DbValueKind::Text, vec![b'a'; 4], chunk as i64, true, chunk, Arc::clone(&budget));
+        let rc = RetainedCell::new(DbValueKind::Text, vec![b'a'; 4], chunk as i64, true, chunk, Arc::clone(&quota));
         store.insert(key, rc);
     }
     assert_eq!(store.bytes(), MAX_SESSION_CELL_BYTES);

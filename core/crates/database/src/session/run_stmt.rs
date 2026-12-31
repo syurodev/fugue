@@ -1,6 +1,7 @@
 //! Single-statement execution helpers for `session/run.rs` (portal and non-portal paths).
 
 use std::collections::VecDeque;
+use std::sync::PoisonError;
 
 use fugue_sqlclassify::Statement;
 use tokio_util::sync::CancellationToken;
@@ -8,7 +9,8 @@ use tokio_util::sync::CancellationToken;
 use crate::pg::query::{NextRow, PgRowReader, StatementError};
 use crate::session::actor::SessionActor;
 use crate::session::control::{drive_io, CancelPolicy, CancelTarget, DriveOutcome, RunControl};
-use crate::session::cursor::{read_cursor_page, store_row_cells, CursorPageOutcome, OpenCursor, STATEMENT_META_RESERVE};
+use crate::session::cursor::{read_cursor_page, CursorPageOutcome, OpenCursor, STATEMENT_META_RESERVE};
+use crate::session::cursor_batch::stage_row_cells;
 use crate::session::{QueryResult, MAX_PAGE_BYTES};
 
 #[allow(clippy::too_many_arguments)]
@@ -71,10 +73,11 @@ pub(super) async fn exec_portal(
     }
 
     // If start_portal fell back to NoData and completed immediately, finish without creating a cursor.
+    // When !keep_cols (Item 8), still execute and drain the described portal so the statement runs.
     if reader.done || !keep_cols {
         let mut r = reader;
         if !r.done {
-            let close_fut = r.close_portal(&mut actor.stream, &mut actor.state, password);
+            let drain_fut = r.execute_and_drain_portal(&mut actor.stream, &mut actor.state, password);
             if matches!(
                 drive_io(
                     &target,
@@ -83,7 +86,7 @@ pub(super) async fn exec_portal(
                     &mut actor.close_acks,
                     &mut actor.closing,
                     ctrl,
-                    close_fut,
+                    drain_fut,
                     false,
                     CancelPolicy::WireCancel,
                 )
@@ -114,6 +117,9 @@ pub(super) async fn exec_portal(
         held: VecDeque::new(),
         next_row_index: 0,
         last_used: actor.clock.now(),
+        seen_rows: 0,
+        seen_bytes: 0,
+        last_batch: 0,
     };
     let outcome =
         read_cursor_page(actor, &mut cur, ctrl, caller_cancel, password, page_rows, res, run_bytes, max_run_bytes, over_budget, false)
@@ -185,12 +191,12 @@ pub(super) async fn start_and_read(
 
     if !reader.done && keep_cols {
         let mut page_bytes = 0usize;
-        let cell_budget = Some(&actor.sessions.cell_budget);
+        let cell_store = Some(&actor.cells);
         while res.rows.len() < page_rows && page_bytes < MAX_PAGE_BYTES {
             let page_rem = MAX_PAGE_BYTES.saturating_sub(page_bytes);
             let run_rem = max_run_bytes.saturating_sub(*run_bytes);
             let row_budget = if res.rows.is_empty() { run_rem } else { page_rem.min(run_rem) };
-            let fut = reader.next_row(&mut actor.stream, &mut actor.state, password, Some(row_budget), cell_budget);
+            let fut = reader.next_row(&mut actor.stream, &mut actor.state, password, Some(row_budget), cell_store);
             match drive_io(
                 &target,
                 &mut actor.cmd_rx,
@@ -204,13 +210,13 @@ pub(super) async fn start_and_read(
             )
             .await
             {
-                DriveOutcome::Done(Ok(NextRow::Row(row))) => {
+                DriveOutcome::Done(Ok(NextRow::Row(mut row))) => {
                     let row_est = row.est_bytes();
                     page_bytes = page_bytes.saturating_add(row_est);
                     *run_bytes = run_bytes.saturating_add(row_est);
                     let row_idx = u64::try_from(res.rows.len()).unwrap_or(u64::MAX);
-                    let cells = store_row_cells(actor, query_id, index, row_idx, row);
-                    res.rows.push(cells);
+                    stage_row_cells(actor, query_id, index, row_idx, &mut row);
+                    res.rows.push(row.cells);
                 }
                 DriveOutcome::Done(Ok(NextRow::Oversized)) => {
                     if res.rows.is_empty() || run_rem <= page_rem {
@@ -220,10 +226,21 @@ pub(super) async fn start_and_read(
                     break;
                 }
                 DriveOutcome::Done(Ok(NextRow::Suspended | NextRow::End)) => break,
-                DriveOutcome::Done(Err(_)) => return Err((reader.error.take().unwrap_or_else(StatementError::unreachable), true)),
-                DriveOutcome::CanceledBeforeStart | DriveOutcome::TimedOut => return Err((StatementError::canceled(), true)),
+                DriveOutcome::Done(Err(_)) => {
+                    actor.cells.lock().unwrap_or_else(PoisonError::into_inner).clear_staging();
+                    return Err((reader.error.take().unwrap_or_else(StatementError::unreachable), true));
+                }
+                DriveOutcome::CanceledBeforeStart | DriveOutcome::TimedOut => {
+                    actor.cells.lock().unwrap_or_else(PoisonError::into_inner).clear_staging();
+                    return Err((StatementError::canceled(), true));
+                }
             }
         }
+        actor.cells.lock().unwrap_or_else(PoisonError::into_inner).commit_staging_before(
+            query_id,
+            index,
+            u64::try_from(res.rows.len()).unwrap_or(u64::MAX),
+        );
         if !reader.done && !res.cut {
             let fut = reader.next_row(&mut actor.stream, &mut actor.state, password, None, None);
             match drive_io(

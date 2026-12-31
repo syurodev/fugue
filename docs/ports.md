@@ -2160,11 +2160,28 @@ Part 3b (PostgreSQL result paging, full cells, and transactions: `FetchPage`, `F
   stall timeout). Closing a cursor sends `Close('P', "") + Sync` and reads to `ReadyForQuery` (no
   `CancelRequest`, no drain), committing implicit autocommit transactions while preserving `BEGIN`
   (`'T'`).
-- Held-row bound: each `Execute(n)` batch requests at most `safe_batch_rows(ncols) = clamp(16 MiB /
-  (ncols * 65560 + 16), 1, 64)` rows (at most 64 rows, or 1 row when a single row's worst-case
-  width exceeds half a page), holding unread extra rows in memory so a cursor never drops a row.
+- Held-row bound: each `Execute(n)` batch sizes `n` adaptively from the rows already seen: it
+  starts at 16 (`CURSOR_BATCH_INITIAL`), doubles each batch up to 512 (`CURSOR_BATCH_MAX_ROWS`), and
+  clamps to both `need` (`page_rows - fetched + 1`) and `remaining_page_bytes / max(avg_row_bytes, 16)`.
+  At most 512 rows can arrive in one batch (if row width jumps mid-result, a single batch can hold
+  up to `512 × row_size` before stopping; the server is never allowed to send more rows than `n` —
+  an over-send is treated as a protocol error and closes the session). Once one row does not fit on
+  the current page, that row and every subsequent row are held in order for the next page.
   The first row of a page is kept even above 16 MiB up to the 24 MiB response budget; a row larger
   than the response budget ends the result with `cut = true, has_more = false`.
+- Cursor close and errors: `close_portal` runs under a 5 s bound (`CURSOR_CLOSE_TIMEOUT`) and reacts
+  to `Close`, `CancelQuery`, and lease cancellation by dropping the socket; `pg::terminate_conn`
+  likewise caps its write at 2 s (`TERMINATE_TIMEOUT`). `read_cursor_page` inspects `reader.error`
+  **after** `close_portal` finishes so implicit-commit errors (such as deferred foreign-key
+  violations) are surfaced as `database.query_failed`. When `close_cursor` runs ahead of `Commit` or
+  `Rollback`, a close error fails that RPC with `database.query_failed` (no server text). When
+  `close_cursor` runs for a new `RunQuery` or an idle cursor expiry, no RPC owns the old cursor, so
+  after reaching `ReadyForQuery` the implicit-commit error text is dropped (a dead socket still
+  closes the session).
+- Notices and cancellation during paging: notices collected so far are returned on **every** page
+  (counted against the 24 MiB response budget, dropping excess notices with `cut = true`). If a
+  `CancelQuery` or close arrives between batches while rows may still remain (held or portal not
+  exhausted), the result carries `canceled` instead of looking complete.
 - Differences from the Go host:
   - Mutating statements (including `DELETE ... RETURNING`), `Unknown` statements, and non-last
     statements do **not** keep a cursor: they run to `ReadyForQuery` immediately so changes are
@@ -2183,10 +2200,12 @@ Part 3b (PostgreSQL result paging, full cells, and transactions: `FetchPage`, `F
   `false`. Unknown, closed, or replaced `query_id` returns `database.cursor_expired`.
 - `FetchCell` keeps every truncated cell of the latest run with incremental byte reservation
   (never allocating from declared server lengths): 16 MiB per cell, 64 MiB per session (FIFO
-  eviction), 256 MiB across all sessions. Undelivered/dropped/cut rows automatically return their
-  reserved budget via `Drop`. Cleared on an admitted `RunQuery` and when the session ends (including
-  vault lock). Answers while a statement runs. `data` holds raw bytes (`bytea` decoded), `length`
-  the full length, and `truncated` when `data` is shorter.
+  eviction enforced via a non-reentrant `SessionQuota` over the 256 MiB service budget, including
+  in-flight cells staged during the current page so newer rows evict older rows and one session
+  never exceeds 64 MiB), 256 MiB across all sessions. Undelivered/dropped/cut rows automatically
+  return their reserved budget via `Drop`. Cleared on an admitted `RunQuery` and when the session
+  ends (including vault lock). Answers while a statement runs. `data` holds raw bytes (`bytea`
+  decoded), `length` the full length, and `truncated` when `data` is shorter.
 - `TransactionState` reads an atomic snapshot of the last `ReadyForQuery` status (`open` for `T` or
   `E`, `failed` for `E`) and answers immediately with `running = true` while a statement runs.
   `Commit` and `Rollback` close any open cursor first, run via the extended protocol without

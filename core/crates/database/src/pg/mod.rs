@@ -78,7 +78,7 @@ async fn read_msg(stream: &mut DbStream, buf: &mut BytesMut, step: TestStep) -> 
 pub(crate) async fn terminate_conn(stream: &mut DbStream) {
     let mut buf = BytesMut::new();
     frontend::terminate(&mut buf);
-    let _ = write_buf(stream, &buf, TestStep::Query).await;
+    let _ = tokio::time::timeout(crate::session::TERMINATE_TIMEOUT, write_buf(stream, &buf, TestStep::Query)).await;
 }
 
 /// Sends a PostgreSQL `CancelRequest` on a dedicated connection (with the session's TLS mode and

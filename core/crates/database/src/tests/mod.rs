@@ -51,6 +51,7 @@ mod service;
 mod session_cells_tx;
 mod session_fixes;
 mod session_paging;
+mod session_paging_review;
 mod session_query;
 mod session_review_fixes;
 mod session_rules;

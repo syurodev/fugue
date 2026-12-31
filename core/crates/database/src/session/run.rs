@@ -18,7 +18,8 @@ use crate::pg::PgSessionState;
 use crate::service::Database;
 use crate::session::actor::SessionActor;
 use crate::session::control::RunControl;
-use crate::session::cursor::{clamp_page_rows, RESPONSE_FIXED_RESERVE};
+use crate::session::cursor::RESPONSE_FIXED_RESERVE;
+use crate::session::cursor_batch::clamp_page_rows;
 use crate::session::run_stmt::{exec_portal, start_and_read};
 use crate::session::{warning_required, QueryResult, RunOutput, MAX_RUN_RESPONSE_BYTES};
 

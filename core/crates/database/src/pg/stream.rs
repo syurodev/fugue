@@ -4,7 +4,7 @@
 //! chunks so a 16 MiB cell neither fails nor is buffered whole (Rule 10). Truncated cell bytes are
 //! retained incrementally against [`CellBudget`] without allocating from declared lengths (Rule 7).
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use fugue_platform::errcode::Code;
 use postgres_protocol::message::backend::Message;
@@ -13,7 +13,7 @@ use tokio_util::bytes::BytesMut;
 
 use crate::pg::value::{encode_cell, hex_nibble, text_value, DbValue, DbValueKind, BINARY_PREVIEW_BYTES, MAX_CELL_BYTES};
 use crate::pg::wire::{read_message_body, MAX_PG_MESSAGE_BYTES};
-use crate::session::cells::{CellBudget, RetainedCell, MAX_FETCH_CELL_BYTES};
+use crate::session::cells::{CellStore, RetainedCell, SessionQuota, MAX_FETCH_CELL_BYTES};
 use crate::testconn::TestStep;
 use crate::transport::{DbStream, WireErr};
 
@@ -53,11 +53,11 @@ pub(crate) async fn read_query_frame(
     col_oids: &[u32],
     buf: &mut BytesMut,
     max_row_bytes: Option<usize>,
-    cell_budget: Option<&Arc<CellBudget>>,
+    cell_store: Option<&Arc<Mutex<CellStore>>>,
 ) -> Result<QueryFrame, WireErr> {
     match stream {
-        DbStream::Plain(s) => read_query_frame_inner(s, col_oids, buf, max_row_bytes, cell_budget).await,
-        DbStream::Tls(s) => read_query_frame_inner(s.as_mut(), col_oids, buf, max_row_bytes, cell_budget).await,
+        DbStream::Plain(s) => read_query_frame_inner(s, col_oids, buf, max_row_bytes, cell_store).await,
+        DbStream::Tls(s) => read_query_frame_inner(s.as_mut(), col_oids, buf, max_row_bytes, cell_store).await,
     }
 }
 
@@ -66,7 +66,7 @@ async fn read_query_frame_inner<S: AsyncRead + Unpin>(
     col_oids: &[u32],
     buf: &mut BytesMut,
     max_row_bytes: Option<usize>,
-    cell_budget: Option<&Arc<CellBudget>>,
+    cell_store: Option<&Arc<Mutex<CellStore>>>,
 ) -> Result<QueryFrame, WireErr> {
     let mut header = [0u8; 5];
     stream.read_exact(&mut header).await.map_err(|_| bad_proto())?;
@@ -76,7 +76,7 @@ async fn read_query_frame_inner<S: AsyncRead + Unpin>(
     }
     let body_len = len - 4;
     match header[0] {
-        b'D' => stream_data_row(stream, body_len, col_oids, max_row_bytes, cell_budget).await.map(QueryFrame::DataRow),
+        b'D' => stream_data_row(stream, body_len, col_oids, max_row_bytes, cell_store).await.map(QueryFrame::DataRow),
         b'd' => {
             drain_bytes(stream, body_len).await?;
             Ok(QueryFrame::CopyData)
@@ -113,15 +113,17 @@ async fn drain_with_scratch<S: AsyncRead + Unpin>(stream: &mut S, mut remaining:
 }
 
 struct RetentionBuf {
-    budget: Arc<CellBudget>,
+    store: Arc<Mutex<CellStore>>,
+    quota: Arc<SessionQuota>,
     data: Vec<u8>,
     reserved: usize,
     active: bool,
 }
 
 impl RetentionBuf {
-    fn new(budget: &Arc<CellBudget>) -> Self {
-        Self { budget: Arc::clone(budget), data: Vec::new(), reserved: 0, active: true }
+    fn new(store: &Arc<Mutex<CellStore>>) -> Self {
+        let quota = store.lock().unwrap_or_else(PoisonError::into_inner).quota();
+        Self { store: Arc::clone(store), quota, data: Vec::new(), reserved: 0, active: true }
     }
 
     fn append(&mut self, bytes: &[u8]) {
@@ -133,7 +135,7 @@ impl RetentionBuf {
         if take == 0 {
             return;
         }
-        if self.budget.try_reserve(take) {
+        if self.store.lock().unwrap_or_else(PoisonError::into_inner).reserve_bytes(take) {
             self.reserved += take;
             self.data.extend_from_slice(&bytes[..take]);
         } else {
@@ -142,7 +144,7 @@ impl RetentionBuf {
     }
 
     fn abandon(&mut self) {
-        self.budget.release(self.reserved);
+        self.quota.release(self.reserved);
         self.reserved = 0;
         self.data = Vec::new();
         self.active = false;
@@ -156,14 +158,14 @@ impl RetentionBuf {
         let reserved = self.reserved;
         self.reserved = 0;
         let truncated = i64::try_from(data.len()).unwrap_or(i64::MAX) < length;
-        Some(RetainedCell::new(kind, data, length, truncated, reserved, Arc::clone(&self.budget)))
+        Some(RetainedCell::new(kind, data, length, truncated, reserved, Arc::clone(&self.quota)))
     }
 }
 
 impl Drop for RetentionBuf {
     fn drop(&mut self) {
         if self.reserved > 0 {
-            self.budget.release(self.reserved);
+            self.quota.release(self.reserved);
         }
     }
 }
@@ -173,7 +175,7 @@ async fn stream_data_row<S: AsyncRead + Unpin>(
     body_len: usize,
     col_oids: &[u32],
     max_row_bytes: Option<usize>,
-    cell_budget: Option<&Arc<CellBudget>>,
+    cell_store: Option<&Arc<Mutex<CellStore>>>,
 ) -> Result<Option<StreamedRow>, WireErr> {
     if body_len < 2 {
         return Err(bad_proto());
@@ -229,9 +231,9 @@ async fn stream_data_row<S: AsyncRead + Unpin>(
         }
         let oid = col_oids.get(idx).copied().unwrap_or(0);
         let (cell, full) = if oid == BYTEA_OID {
-            stream_bytea_cell(stream, cell_len, &mut scratch, cell_budget).await?
+            stream_bytea_cell(stream, cell_len, &mut scratch, cell_store).await?
         } else {
-            stream_text_cell(stream, oid, cell_len, &mut scratch, cell_budget).await?
+            stream_text_cell(stream, oid, cell_len, &mut scratch, cell_store).await?
         };
         retained_bytes = retained_bytes.saturating_add(cell.est_bytes());
         if retained_bytes > budget {
@@ -256,11 +258,11 @@ async fn stream_text_cell<S: AsyncRead + Unpin>(
     oid: u32,
     cell_len: usize,
     scratch: &mut [u8],
-    cell_budget: Option<&Arc<CellBudget>>,
+    cell_store: Option<&Arc<Mutex<CellStore>>>,
 ) -> Result<(DbValue, Option<RetainedCell>), WireErr> {
     let keep = cell_len.min(TEXT_PREFIX_CAP);
     let mut prefix = Vec::with_capacity(keep);
-    let mut rbuf = if cell_len > MAX_CELL_BYTES { cell_budget.map(RetentionBuf::new) } else { None };
+    let mut rbuf = if cell_len > MAX_CELL_BYTES { cell_store.map(RetentionBuf::new) } else { None };
     let mut remaining = cell_len;
     while remaining > 0 {
         let take = remaining.min(STREAM_CHUNK_BYTES);
@@ -278,8 +280,8 @@ async fn stream_text_cell<S: AsyncRead + Unpin>(
     let full = if val.truncated {
         match rbuf {
             Some(rb) => rb.finish(val.kind, val.length),
-            None => cell_budget.and_then(|b| {
-                let mut rb = RetentionBuf::new(b);
+            None => cell_store.and_then(|s| {
+                let mut rb = RetentionBuf::new(s);
                 rb.append(&prefix);
                 rb.finish(val.kind, val.length)
             }),
@@ -294,10 +296,10 @@ async fn stream_bytea_cell<S: AsyncRead + Unpin>(
     stream: &mut S,
     cell_len: usize,
     scratch: &mut [u8],
-    cell_budget: Option<&Arc<CellBudget>>,
+    cell_store: Option<&Arc<Mutex<CellStore>>>,
 ) -> Result<(DbValue, Option<RetainedCell>), WireErr> {
     if cell_len < 2 || !(cell_len - 2).is_multiple_of(2) {
-        return stream_text_cell(stream, 0, cell_len, scratch, cell_budget).await;
+        return stream_text_cell(stream, 0, cell_len, scratch, cell_store).await;
     }
     let mut lead = [0u8; 2];
     stream.read_exact(&mut lead).await.map_err(|_| bad_proto())?;
@@ -306,7 +308,7 @@ async fn stream_bytea_cell<S: AsyncRead + Unpin>(
     let mut raw_prefix = Vec::with_capacity(keep.min(128));
     raw_prefix.extend_from_slice(&lead);
     if lead != *b"\\x" {
-        let mut rbuf = if cell_len > MAX_CELL_BYTES { cell_budget.map(RetentionBuf::new) } else { None };
+        let mut rbuf = if cell_len > MAX_CELL_BYTES { cell_store.map(RetentionBuf::new) } else { None };
         if let Some(rb) = rbuf.as_mut() {
             rb.append(&lead);
         }
@@ -329,7 +331,7 @@ async fn stream_bytea_cell<S: AsyncRead + Unpin>(
 
     let decoded_len = remaining / 2;
     let mut preview = Vec::with_capacity(decoded_len.min(BINARY_PREVIEW_BYTES));
-    let mut rbuf = if decoded_len > BINARY_PREVIEW_BYTES { cell_budget.map(RetentionBuf::new) } else { None };
+    let mut rbuf = if decoded_len > BINARY_PREVIEW_BYTES { cell_store.map(RetentionBuf::new) } else { None };
     let mut decoded_chunk = if rbuf.is_some() { Vec::with_capacity(STREAM_CHUNK_BYTES / 2) } else { Vec::new() };
     let mut valid_hex = true;
     let mut pending_hi: Option<u8> = None;
@@ -380,8 +382,8 @@ async fn stream_bytea_cell<S: AsyncRead + Unpin>(
     } else {
         let val = text_value(DbValueKind::Other, &raw_prefix, cell_len);
         let full = if val.truncated {
-            cell_budget.and_then(|b| {
-                let mut rb = RetentionBuf::new(b);
+            cell_store.and_then(|s| {
+                let mut rb = RetentionBuf::new(s);
                 rb.append(&raw_prefix);
                 rb.finish(val.kind, val.length)
             })

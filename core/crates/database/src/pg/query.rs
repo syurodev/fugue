@@ -4,7 +4,7 @@
 //! exactly one Sync once replies show whether COPY began — never the simple Query message.
 
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use fugue_platform::errcode::Code;
 use postgres_protocol::message::backend::Message;
@@ -17,7 +17,7 @@ use crate::pg::value::ResultColumn;
 use crate::pg::wire::{parse_command_tag_rows_affected, parse_error_fields, parse_notice, parse_row_description};
 use crate::pg::PgSessionState;
 use crate::scrub::scrub;
-use crate::session::cells::CellBudget;
+use crate::session::cells::CellStore;
 use crate::testconn::TestStep;
 use crate::transport::{DbStream, WireErr};
 
@@ -284,13 +284,13 @@ impl PgRowReader {
         state: &mut PgSessionState,
         password: &[u8],
         max_row_bytes: Option<usize>,
-        cell_budget: Option<&Arc<CellBudget>>,
+        cell_store: Option<&Arc<Mutex<CellStore>>>,
     ) -> Result<NextRow, WireErr> {
         if self.done {
             return Ok(NextRow::End);
         }
         loop {
-            match read_query_frame(stream, &self.col_oids, &mut self.buf, max_row_bytes, cell_budget).await? {
+            match read_query_frame(stream, &self.col_oids, &mut self.buf, max_row_bytes, cell_store).await? {
                 QueryFrame::DataRow(Some(row)) => return Ok(NextRow::Row(row)),
                 QueryFrame::DataRow(None) => return Ok(NextRow::Oversized),
                 QueryFrame::CopyData => {

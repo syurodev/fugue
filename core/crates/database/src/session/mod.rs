@@ -8,6 +8,7 @@ mod api;
 pub(crate) mod cells;
 mod control;
 mod cursor;
+mod cursor_batch;
 mod run;
 mod run_stmt;
 mod tx;

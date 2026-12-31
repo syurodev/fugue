@@ -11,9 +11,9 @@ use crate::pool::{DedicatedSpec, Lease};
 use crate::ports::TunnelForward;
 use crate::service::Database;
 use crate::session::cells::CellStore;
-use crate::session::cursor::{close_cursor, OpenCursor};
+use crate::session::cursor::OpenCursor;
 use crate::session::run::{run_statements, ActiveRun};
-use crate::session::tx::{fetch_page_from_cursor, run_tx_verb};
+use crate::session::tx::{close_cursor, fetch_page_from_cursor, run_tx_verb};
 use crate::session::{session_not_found, SessionCmd, Sessions, TxAtomic, CURSOR_IDLE_TIMEOUT, SESSION_IDLE_POLL, SESSION_IDLE_TIMEOUT};
 use crate::transport::DbStream;
 
@@ -90,7 +90,7 @@ impl SessionActor {
                 let cur_deadline = cur.last_used + CURSOR_IDLE_TIMEOUT;
                 if now >= cur_deadline {
                     let pw = self.lease.handle().password().unwrap_or_default();
-                    close_cursor(&mut self, &pw).await;
+                    let _ = close_cursor(&mut self, &pw).await;
                     continue;
                 }
                 wait = wait.min(cur_deadline.duration_since(now).unwrap_or(Duration::ZERO));
@@ -108,7 +108,7 @@ impl SessionActor {
                             // Rule 4 & 7: close cursor (observing ParameterStatus) and clear cells
                             // BEFORE trust and warning checks.
                             let pw = self.lease.handle().password().unwrap_or_default();
-                            close_cursor(&mut self, &pw).await;
+                            let _ = close_cursor(&mut self, &pw).await;
                             self.cells.lock().unwrap_or_else(PoisonError::into_inner).clear();
                             if !self.socket_dead {
                                 let active = ActiveRun { conn: *conn, page_rows, acknowledged_warning, sql, caller_cancel, reply };

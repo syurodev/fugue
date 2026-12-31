@@ -111,5 +111,57 @@ pub(super) async fn run_paging_suite(f: &Fixture, s1: &str, s2: &str) {
     let after = f.db.transaction_state(s1, "").await.unwrap();
     assert!(!after.open && !after.failed);
 
-    f.db.run_query(run_in(s1, "DROP TABLE IF EXISTS fugue_fk_c; DROP TABLE IF EXISTS fugue_fk_p; DROP TABLE IF EXISTS fugue_pg_fn_log; DROP FUNCTION IF EXISTS fugue_pg_log(int); DROP TABLE IF EXISTS fugue_pg_tx", 0)).await.unwrap();
+    // 8. PR #780 item 1: deferred FK violation raised at implicit commit during cursor Close+Sync.
+    f.db.run_query(run_in(
+        s1,
+        "CREATE OR REPLACE FUNCTION fugue_ins_bad_fk() RETURNS int LANGUAGE plpgsql AS \
+         $$ BEGIN INSERT INTO fugue_fk_c VALUES (999); RETURN 999; END $$",
+        0,
+    ))
+    .await
+    .unwrap();
+    let bad_ins = f.db.run_query(run_in(s1, "SELECT fugue_ins_bad_fk()", 10)).await.unwrap();
+    let bad_err = bad_ins.results[0].error.as_ref().unwrap();
+    assert_eq!((bad_err.error_code, bad_err.sql_state.as_str()), (Code::DatabaseQueryFailed, "23503"));
+
+    // 9. PR #780 item 4: rows stay strictly ordered when crossing the 16 MiB page byte limit.
+    let ord_sql = "SELECT g, CASE WHEN g % 2 = 1 THEN repeat('x', 70000) ELSE 'y' END FROM generate_series(1, 700) g ORDER BY g";
+    let first = f.db.run_query(run_in(s1, ord_sql, 5000)).await.unwrap();
+    let mut got: Vec<i64> = first.results[0].rows.iter().map(|r| r[0].int_value).collect();
+    let mut more = first.results[0].has_more;
+    while more {
+        let next = f.db.fetch_page(s1, "", &first.query_id, 5000).await.unwrap();
+        got.extend(next.rows.iter().map(|r| r[0].int_value));
+        more = next.has_more;
+    }
+    assert_eq!(got, (1..=700i64).collect::<Vec<_>>());
+
+    // 10. PR #780 item 7: 20 × 5 MB cells (> 64 MiB session quota) keep newest rows readable.
+    let big_page = f.db.run_query(run_in(s1, "SELECT repeat('x', 5000000) FROM generate_series(1, 20)", 100)).await.unwrap();
+    assert_eq!(big_page.results[0].rows.len(), 20);
+    assert!(f.db.fetch_cell(s1, "", &big_page.query_id, 0, 19, 0).await.is_ok());
+    assert_eq!(f.db.fetch_cell(s1, "", &big_page.query_id, 0, 0, 0).await.unwrap_err().code(), Code::DatabaseCursorExpired);
+
+    // 11. PR #780 item 9: notices raised during page 1 of a multi-page cursor are returned on page 1.
+    f.db.run_query(run_in(
+        s1,
+        "CREATE OR REPLACE FUNCTION fugue_emit_notice(x int) RETURNS int LANGUAGE plpgsql AS \
+         $$ BEGIN IF x = 1 THEN RAISE NOTICE 'page1-notice'; END IF; RETURN x; END $$",
+        0,
+    ))
+    .await
+    .unwrap();
+    let nres = f.db.run_query(run_in(s1, "SELECT fugue_emit_notice(g) FROM generate_series(1, 10) g", 2)).await.unwrap();
+    assert!(nres.results[0].has_more);
+    assert!(nres.results[0].notices.iter().any(|n| n.contains("page1-notice")));
+
+    f.db.run_query(run_in(
+        s1,
+        "DROP FUNCTION IF EXISTS fugue_emit_notice(int); DROP FUNCTION IF EXISTS fugue_ins_bad_fk(); \
+         DROP TABLE IF EXISTS fugue_fk_c; DROP TABLE IF EXISTS fugue_fk_p; DROP TABLE IF EXISTS fugue_pg_fn_log; \
+         DROP FUNCTION IF EXISTS fugue_pg_log(int); DROP TABLE IF EXISTS fugue_pg_tx",
+        0,
+    ))
+    .await
+    .unwrap();
 }

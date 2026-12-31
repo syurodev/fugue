@@ -1,5 +1,5 @@
-//! Portal cursor lifecycle, `FetchPage`, retained cell registration, and `Commit`/`Rollback`
-//! execution inside the owning `SessionActor` task (FUG-672 part 3b, Rules 1–10).
+//! Portal cursor lifecycle and `FetchPage` reading inside the owning `SessionActor` task
+//! (FUG-672 part 3b, Rules 1–7, PR #780 items 1–9).
 
 use std::collections::VecDeque;
 use std::sync::PoisonError;
@@ -8,13 +8,12 @@ use std::time::SystemTime;
 use fugue_sqlclassify::Kind;
 use tokio_util::sync::CancellationToken;
 
-use crate::pg::query::{NextRow, PgRowReader, StatementError};
+use crate::pg::query::{PgRowReader, StatementError};
 use crate::pg::stream::StreamedRow;
-use crate::pg::value::MAX_CELL_BYTES;
 use crate::session::actor::SessionActor;
-use crate::session::cells::CellKey;
 use crate::session::control::{drive_io, CancelPolicy, CancelTarget, DriveOutcome, RunControl};
-use crate::session::types::{QueryResult, CURSOR_BATCH_MAX_ROWS, DEFAULT_PAGE_ROWS, MAX_PAGE_BYTES, MAX_PAGE_ROWS, MAX_RUN_RESPONSE_BYTES};
+use crate::session::cursor_batch::{adaptive_batch_rows, fetch_one_batch};
+use crate::session::types::{QueryResult, CURSOR_BATCH_MAX_ROWS, CURSOR_CLOSE_TIMEOUT, MAX_PAGE_BYTES, MAX_RUN_RESPONSE_BYTES};
 
 pub(super) const RESPONSE_FIXED_RESERVE: usize = 256 * 1024;
 pub(super) const STATEMENT_META_RESERVE: usize = 256;
@@ -31,6 +30,9 @@ pub(super) struct OpenCursor {
     pub(super) held: VecDeque<StreamedRow>,
     pub(super) next_row_index: u64,
     pub(super) last_used: SystemTime,
+    pub(super) seen_rows: u64,
+    pub(super) seen_bytes: u64,
+    pub(super) last_batch: usize,
 }
 
 impl OpenCursor {
@@ -54,56 +56,6 @@ impl OpenCursor {
     }
 }
 
-/// Bounds rows requested per `Execute(n)` batch so held rows stay within `MAX_PAGE_BYTES`
-/// (or 1 row when a single row's worst-case width exceeds half a page).
-pub(super) fn safe_batch_rows(ncols: usize) -> usize {
-    let max_row_est = ncols.max(1).saturating_mul(MAX_CELL_BYTES + 24).saturating_add(16);
-    (MAX_PAGE_BYTES / max_row_est).clamp(1, CURSOR_BATCH_MAX_ROWS)
-}
-
-pub(super) fn clamp_page_rows(page_rows: usize) -> usize {
-    if page_rows == 0 {
-        DEFAULT_PAGE_ROWS
-    } else {
-        page_rows.min(MAX_PAGE_ROWS)
-    }
-}
-
-/// Moves `row.retained` into `actor.cells` for a row being handed out in a page.
-pub(super) fn store_row_cells(
-    actor: &SessionActor,
-    query_id: &str,
-    result_index: u32,
-    row_idx: u64,
-    row: StreamedRow,
-) -> Vec<crate::pg::value::DbValue> {
-    if !row.retained.is_empty() {
-        let mut cells = actor.cells.lock().unwrap_or_else(PoisonError::into_inner);
-        for (col_idx, rc) in row.retained {
-            let key =
-                CellKey { query_id: query_id.to_owned(), result_index, row: row_idx, column: u32::try_from(col_idx).unwrap_or(u32::MAX) };
-            cells.insert(key, rc);
-        }
-    }
-    row.cells
-}
-
-/// Closes any open portal on the session using `Close('P', "") + Sync` (never `CancelRequest`).
-/// Drops any held rows (returning their `CellBudget`) and updates `tx_state` from `ReadyForQuery`.
-pub(super) async fn close_cursor(actor: &mut SessionActor, password: &[u8]) {
-    let Some(mut cur) = actor.cursor.take() else { return };
-    cur.held.clear();
-    if actor.socket_dead || cur.reader.done {
-        return;
-    }
-    if cur.reader.close_portal(&mut actor.stream, &mut actor.state, password).await.is_err() {
-        actor.closing = true;
-        actor.socket_dead = true;
-    } else {
-        actor.tx_state.update_status(actor.state.tx_status);
-    }
-}
-
 /// Outcome of reading one page from an [`OpenCursor`].
 pub(super) enum CursorPageOutcome {
     /// Page completed; `keep_cursor` says whether the cursor should remain open.
@@ -113,7 +65,7 @@ pub(super) enum CursorPageOutcome {
 }
 
 /// Reads one page from `cur`, draining every `Execute(n)` batch to `PortalSuspended` or completion
-/// so no unread rows remain on the socket (Rules 1, 3, 5, 6).
+/// so no unread rows remain on the socket (Rules 1, 3, 5, 6, PR #780 items 1–9).
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn read_cursor_page(
     actor: &mut SessionActor,
@@ -167,13 +119,20 @@ pub(super) async fn read_cursor_page(
         && !cur.reader.portal_exhausted
         && !cur.reader.done
     {
+        ctrl.poll_between_statements(actor);
+        if ctrl.canceled || actor.closing {
+            break;
+        }
         if in_tx && caller_cancel.is_cancelled() {
             requeue_front(&mut cur.held, page_buf);
             return Ok(CursorPageOutcome::PausedInTx);
         }
         let need = (page_rows - page_buf.len()).saturating_add(1);
-        let batch = need.min(safe_batch_rows(cur.reader.columns.len()));
+        let rem_bytes = MAX_PAGE_BYTES.saturating_sub(page_bytes).min(max_run_bytes.saturating_sub(*run_bytes));
+        let batch = adaptive_batch_rows(cur, need, rem_bytes);
+        cur.last_batch = batch;
         let batch_i32 = i32::try_from(batch).unwrap_or(CURSOR_BATCH_MAX_ROWS as i32);
+        let next_row_base = cur.next_row_index.saturating_add(page_buf.len() as u64);
         let batch_rows = fetch_one_batch(
             actor,
             &target,
@@ -182,34 +141,46 @@ pub(super) async fn read_cursor_page(
             password,
             policy,
             batch_i32,
+            next_row_base,
             page_buf.is_empty(),
             max_run_bytes.saturating_sub(*run_bytes),
             max_single_page,
         )
-        .await?;
-
-        let (rows, hit_oversized) = batch_rows;
+        .await;
+        let (rows, hit_oversized) = match batch_rows {
+            Ok(v) => v,
+            Err(e) => {
+                actor.cells.lock().unwrap_or_else(PoisonError::into_inner).clear_staging();
+                return Err(e);
+            }
+        };
         if in_tx && caller_cancel.is_cancelled() {
             requeue_front(&mut cur.held, rows);
             requeue_front(&mut cur.held, page_buf);
             return Ok(CursorPageOutcome::PausedInTx);
         }
+        let mut page_full = false;
         for row in rows {
             let est = row.est_bytes();
-            let run_rem = max_run_bytes.saturating_sub(*run_bytes);
-            let fits_page = page_buf.len() < page_rows
-                && if page_buf.is_empty() {
-                    est <= run_rem
-                } else {
-                    page_bytes < MAX_PAGE_BYTES && page_bytes.saturating_add(est) <= MAX_PAGE_BYTES && est <= run_rem
-                };
-            if fits_page {
-                page_bytes = page_bytes.saturating_add(est);
-                *run_bytes = run_bytes.saturating_add(est);
-                page_buf.push(row);
-            } else {
-                cur.held.push_back(row);
+            cur.seen_rows = cur.seen_rows.saturating_add(1);
+            cur.seen_bytes = cur.seen_bytes.saturating_add(est as u64);
+            if !page_full {
+                let run_rem = max_run_bytes.saturating_sub(*run_bytes);
+                let fits_page = page_buf.len() < page_rows
+                    && if page_buf.is_empty() {
+                        est <= run_rem
+                    } else {
+                        page_bytes < MAX_PAGE_BYTES && page_bytes.saturating_add(est) <= MAX_PAGE_BYTES && est <= run_rem
+                    };
+                if fits_page {
+                    page_bytes = page_bytes.saturating_add(est);
+                    *run_bytes = run_bytes.saturating_add(est);
+                    page_buf.push(row);
+                    continue;
+                }
+                page_full = true;
             }
+            cur.held.push_back(row);
         }
         if hit_oversized {
             oversized_stop = true;
@@ -231,46 +202,61 @@ pub(super) async fn read_cursor_page(
         && !ctrl.canceled
         && !actor.closing
     {
-        if in_tx && caller_cancel.is_cancelled() {
-            requeue_front(&mut cur.held, page_buf);
-            return Ok(CursorPageOutcome::PausedInTx);
-        }
-        let (rows, hit_oversized) =
-            fetch_one_batch(actor, &target, cur, ctrl, password, policy, 1, false, max_single_page, max_single_page).await?;
-        if in_tx && caller_cancel.is_cancelled() {
-            requeue_front(&mut cur.held, rows);
-            requeue_front(&mut cur.held, page_buf);
-            return Ok(CursorPageOutcome::PausedInTx);
-        }
-        if hit_oversized {
-            oversized_stop = true;
-            *over_budget = true;
-            res.cut = true;
-        } else {
-            for row in rows {
-                cur.held.push_back(row);
+        ctrl.poll_between_statements(actor);
+        if !ctrl.canceled && !actor.closing {
+            if in_tx && caller_cancel.is_cancelled() {
+                requeue_front(&mut cur.held, page_buf);
+                return Ok(CursorPageOutcome::PausedInTx);
+            }
+            let next_row_base = cur.next_row_index.saturating_add(page_buf.len() as u64);
+            let probe =
+                fetch_one_batch(actor, &target, cur, ctrl, password, policy, 1, next_row_base, false, max_single_page, max_single_page)
+                    .await;
+            let (rows, hit_oversized) = match probe {
+                Ok(v) => v,
+                Err(e) => {
+                    actor.cells.lock().unwrap_or_else(PoisonError::into_inner).clear_staging();
+                    return Err(e);
+                }
+            };
+            if in_tx && caller_cancel.is_cancelled() {
+                requeue_front(&mut cur.held, rows);
+                requeue_front(&mut cur.held, page_buf);
+                return Ok(CursorPageOutcome::PausedInTx);
+            }
+            if hit_oversized {
+                oversized_stop = true;
+                *over_budget = true;
+                res.cut = true;
+            } else {
+                for row in rows {
+                    cur.held.push_back(row);
+                }
             }
         }
     }
 
-    // 4. Hand out rows and register their retained cells.
+    // 4. Hand out rows and publish their staged cells.
     res.rows.reserve(page_buf.len());
     for row in page_buf {
-        let row_idx = cur.next_row_index;
         cur.next_row_index = cur.next_row_index.saturating_add(1);
-        let cells = store_row_cells(actor, &cur.query_id, cur.result_index, row_idx, row);
-        res.rows.push(cells);
+        res.rows.push(row.cells);
     }
-
-    if let Some(err) = cur.reader.error.take() {
-        res.error = Some(err);
-    }
-    res.has_more = !oversized_stop && res.error.is_none() && !ctrl.canceled && !actor.closing && !cur.held.is_empty();
+    let more_may_remain = !cur.held.is_empty() || !cur.reader.portal_exhausted;
+    res.has_more = !oversized_stop && cur.reader.error.is_none() && !ctrl.canceled && !actor.closing && !cur.held.is_empty();
     let keep_cursor = res.has_more;
+    {
+        let mut cells = actor.cells.lock().unwrap_or_else(PoisonError::into_inner);
+        cells.commit_staging_before(&cur.query_id, cur.result_index, cur.next_row_index);
+        if !keep_cursor {
+            cells.clear_staging();
+        }
+    }
     if !keep_cursor {
         cur.held.clear();
         if !actor.socket_dead && !cur.reader.done {
             let close_fut = cur.reader.close_portal(&mut actor.stream, &mut actor.state, password);
+            let bounded = tokio::time::timeout(CURSOR_CLOSE_TIMEOUT, close_fut);
             match drive_io(
                 &target,
                 &mut actor.cmd_rx,
@@ -278,18 +264,41 @@ pub(super) async fn read_cursor_page(
                 &mut actor.close_acks,
                 &mut actor.closing,
                 ctrl,
-                close_fut,
+                bounded,
                 false,
                 policy,
             )
             .await
             {
-                DriveOutcome::Done(Ok(())) => {}
-                DriveOutcome::Done(Err(_)) => return Err((cur.reader.error.take().unwrap_or_else(StatementError::unreachable), true)),
+                DriveOutcome::Done(Ok(Ok(()))) => {}
+                DriveOutcome::Done(Ok(Err(_)) | Err(_)) => {
+                    return Err((cur.reader.error.take().unwrap_or_else(StatementError::unreachable), true));
+                }
                 DriveOutcome::CanceledBeforeStart | DriveOutcome::TimedOut => return Err((StatementError::canceled(), true)),
             }
         }
-        res.notices = std::mem::take(&mut cur.reader.notices);
+    }
+    // Item 1: inspect reader.error AFTER close_portal so implicit-commit errors are never swallowed.
+    if let Some(err) = cur.reader.error.take() {
+        res.error = Some(err);
+    }
+    // Item 2: if canceled or closing while rows may still remain, surface canceled instead of partial completion.
+    if res.error.is_none() && (ctrl.canceled || actor.closing) && more_may_remain {
+        res.error = Some(StatementError::canceled());
+    }
+    if res.error.is_some() {
+        res.has_more = false;
+    }
+    // Item 9: return notices collected so far on every page, counted against the response budget.
+    for notice in std::mem::take(&mut cur.reader.notices) {
+        let nb = notice.len().saturating_add(16);
+        if *over_budget || run_bytes.saturating_add(nb) > max_run_bytes {
+            *over_budget = true;
+            res.cut = true;
+            break;
+        }
+        *run_bytes = run_bytes.saturating_add(nb);
+        res.notices.push(notice);
     }
     actor.tx_state.update_status(actor.state.tx_status);
     Ok(CursorPageOutcome::Ready { keep_cursor })
@@ -299,56 +308,4 @@ fn requeue_front(held: &mut VecDeque<StreamedRow>, rows: Vec<StreamedRow>) {
     for row in rows.into_iter().rev() {
         held.push_front(row);
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn fetch_one_batch(
-    actor: &mut SessionActor,
-    target: &CancelTarget,
-    cur: &mut OpenCursor,
-    ctrl: &mut RunControl<'_>,
-    password: &[u8],
-    policy: CancelPolicy,
-    batch_size: i32,
-    first_empty: bool,
-    first_budget: usize,
-    extra_budget: usize,
-) -> Result<(Vec<StreamedRow>, bool), (StatementError, bool)> {
-    let send_fut = cur.reader.send_execute_batch(&mut actor.stream, batch_size);
-    match drive_io(target, &mut actor.cmd_rx, &actor.lease, &mut actor.close_acks, &mut actor.closing, ctrl, send_fut, false, policy).await
-    {
-        DriveOutcome::Done(Ok(())) => {}
-        DriveOutcome::Done(Err(_)) => return Err((cur.reader.error.take().unwrap_or_else(StatementError::unreachable), true)),
-        DriveOutcome::CanceledBeforeStart | DriveOutcome::TimedOut => return Err((StatementError::canceled(), true)),
-    }
-
-    let mut rows = Vec::new();
-    let mut hit_oversized = false;
-    let cell_budget = Some(&actor.sessions.cell_budget);
-    loop {
-        let row_budget = if hit_oversized {
-            None
-        } else if first_empty && rows.is_empty() {
-            Some(first_budget)
-        } else {
-            Some(extra_budget)
-        };
-        let next_fut = cur.reader.next_batch_row(
-            &mut actor.stream,
-            &mut actor.state,
-            password,
-            row_budget,
-            if hit_oversized { None } else { cell_budget },
-        );
-        match drive_io(target, &mut actor.cmd_rx, &actor.lease, &mut actor.close_acks, &mut actor.closing, ctrl, next_fut, false, policy)
-            .await
-        {
-            DriveOutcome::Done(Ok(NextRow::Row(row))) => rows.push(row),
-            DriveOutcome::Done(Ok(NextRow::Oversized)) => hit_oversized = true,
-            DriveOutcome::Done(Ok(NextRow::Suspended | NextRow::End)) => break,
-            DriveOutcome::Done(Err(_)) => return Err((cur.reader.error.take().unwrap_or_else(StatementError::unreachable), true)),
-            DriveOutcome::CanceledBeforeStart | DriveOutcome::TimedOut => return Err((StatementError::canceled(), true)),
-        }
-    }
-    Ok((rows, hit_oversized))
 }

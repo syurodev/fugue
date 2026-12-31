@@ -58,7 +58,7 @@ impl Database {
 
         let session_id = self.new_id("create a session id")?;
         let (tx, rx) = mpsc::unbounded_channel();
-        let cells = Arc::new(Mutex::new(CellStore::new()));
+        let cells = Arc::new(Mutex::new(CellStore::new(Arc::clone(&self.sessions.cell_budget))));
         let tx_state = TxAtomic::new(state.tx_status);
         let handle = SessionHandle {
             conn_id: conn_id.to_owned(),

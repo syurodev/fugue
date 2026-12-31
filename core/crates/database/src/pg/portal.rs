@@ -6,7 +6,7 @@
 //! SSH 20 s stall timeout). Closing a cursor sends `Close('P', "") + Sync` and reads to
 //! `ReadyForQuery`, committing implicit autocommit transactions while preserving `BEGIN` (`'T'`).
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use fugue_platform::errcode::Code;
 use postgres_protocol::message::backend::Message;
@@ -19,7 +19,7 @@ use crate::pg::types::type_name;
 use crate::pg::value::ResultColumn;
 use crate::pg::wire::parse_row_description;
 use crate::pg::PgSessionState;
-use crate::session::cells::CellBudget;
+use crate::session::cells::CellStore;
 use crate::testconn::TestStep;
 use crate::transport::{DbStream, WireErr};
 
@@ -132,13 +132,13 @@ impl PgRowReader {
         state: &mut PgSessionState,
         password: &[u8],
         max_row_bytes: Option<usize>,
-        cell_budget: Option<&Arc<CellBudget>>,
+        cell_store: Option<&Arc<Mutex<CellStore>>>,
     ) -> Result<NextRow, WireErr> {
         if self.done || self.portal_exhausted {
             return Ok(NextRow::End);
         }
         loop {
-            match read_query_frame(stream, &self.col_oids, &mut self.buf, max_row_bytes, cell_budget).await? {
+            match read_query_frame(stream, &self.col_oids, &mut self.buf, max_row_bytes, cell_store).await? {
                 QueryFrame::DataRow(Some(row)) => return Ok(NextRow::Row(row)),
                 QueryFrame::DataRow(None) => return Ok(NextRow::Oversized),
                 QueryFrame::CopyData => {
@@ -181,6 +181,27 @@ impl PgRowReader {
                 },
             }
         }
+    }
+
+    /// Executes an already-described portal with `Execute(0) + Sync` and drains to `ReadyForQuery`
+    /// so statements whose metadata exceeded the response budget still execute (PR #780 item 8).
+    pub(crate) async fn execute_and_drain_portal(
+        &mut self,
+        stream: &mut DbStream,
+        state: &mut PgSessionState,
+        password: &[u8],
+    ) -> Result<(), WireErr> {
+        if self.done {
+            return Ok(());
+        }
+        let mut out = BytesMut::new();
+        frontend::execute("", 0, &mut out).map_err(|_| WireErr::new(TestStep::Query, Code::DatabaseUnreachable))?;
+        if !self.sync_sent {
+            self.sync_sent = true;
+            frontend::sync(&mut out);
+        }
+        stream.write_all_flush(&out).await.map_err(|_| WireErr::new(TestStep::Query, Code::DatabaseUnreachable))?;
+        self.drain_to_ready(stream, state, password).await
     }
 
     /// Closes the unnamed portal with `Close('P', "") + Sync` and reads until `ReadyForQuery`.

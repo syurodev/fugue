@@ -6,8 +6,71 @@ use std::time::Duration;
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio::sync::Notify;
 
-use super::fake_pg_ext::{ExtAction, ExtCol, ExtConfig, ExtObserved, ExtSsl};
+use super::fake_pg_ext::{ExtCol, ExtConfig, ExtObserved, ExtSsl};
 use super::fake_pg_ext_actions::{send_data_row, send_error, send_notice, send_row_desc, write_frame};
+
+#[derive(Clone)]
+pub(crate) enum ExtAction {
+    Rows {
+        cols: Vec<ExtCol>,
+        rows: Vec<Vec<Option<Vec<u8>>>>,
+        notices: Vec<(String, String)>,
+        tag: String,
+    },
+    Portal {
+        cols: Vec<ExtCol>,
+        rows: Vec<Vec<Option<Vec<u8>>>>,
+        notices: Vec<(String, String)>,
+        tag: String,
+        error_at_row: Option<(usize, String, String)>,
+        wait_cancel_at_row: Option<usize>,
+    },
+    HugeCell {
+        oid: u32,
+        prefix: Vec<u8>,
+        total_bytes: usize,
+        fill: u8,
+    },
+    ManyRows {
+        oid: u32,
+        count: usize,
+        cell_len: usize,
+        fill: u8,
+    },
+    SetParam {
+        name: String,
+        value: String,
+    },
+    CopyIn,
+    CopyInEarlyError,
+    CopyOut {
+        data_bytes: usize,
+    },
+    CopyBoth,
+    Error {
+        sqlstate: String,
+        message: String,
+        position: u32,
+    },
+    FatalErrorDrop {
+        sqlstate: String,
+        message: String,
+    },
+    WaitCancel,
+    WaitCancelThenOk,
+    HangForever,
+    DropSocket,
+    OversizedNotice,
+}
+
+#[derive(Default)]
+pub(crate) struct ExtFaults {
+    pub(crate) close_error: Option<(String, String)>,
+    pub(crate) hang_on_close: bool,
+    pub(crate) ignore_max_rows: bool,
+    pub(crate) notice_on_first_batch: Option<String>,
+    pub(crate) pause_before_execute: Option<(usize, Arc<Notify>, Arc<Notify>)>,
+}
 
 impl ExtConfig {
     pub(crate) fn new(handler: impl Fn(&str) -> ExtAction + Send + Sync + 'static) -> Self {
@@ -26,6 +89,7 @@ impl ExtConfig {
             startup_seen: None,
             release_startup: None,
             batch_pause_at: None,
+            faults: ExtFaults::default(),
         }
     }
 }
@@ -74,6 +138,7 @@ pub(super) async fn describe_action<S: AsyncWrite + Unpin>(s: &mut S, action: Ex
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn exec_portal_batch<S: AsyncWrite + Unpin>(
     s: &mut S,
     p: &mut PortalState,
@@ -82,8 +147,14 @@ pub(super) async fn exec_portal_batch<S: AsyncWrite + Unpin>(
     cn: &Arc<Notify>,
     tx_status: &mut u8,
     batch_pause_at: Option<&(usize, Arc<Notify>, Arc<Notify>)>,
+    faults: &ExtFaults,
 ) -> std::io::Result<bool> {
-    let limit = if max_rows <= 0 { usize::MAX } else { usize::try_from(max_rows).unwrap_or(usize::MAX) };
+    if p.cursor == 0 {
+        if let Some(msg) = &faults.notice_on_first_batch {
+            send_notice(s, "NOTICE", msg).await?;
+        }
+    }
+    let limit = if max_rows <= 0 || faults.ignore_max_rows { usize::MAX } else { usize::try_from(max_rows).unwrap_or(usize::MAX) };
     let mut sent = 0usize;
     while p.cursor < p.rows.len() && sent < limit {
         if let Some((pause_at, seen, release)) = batch_pause_at {

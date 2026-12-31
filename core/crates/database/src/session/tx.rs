@@ -1,4 +1,5 @@
-//! `FetchPage` entry point and `Commit` / `Rollback` execution inside the owning `SessionActor`.
+//! Cursor close (bounded & interruptible), `FetchPage` entry point, and `Commit` / `Rollback`
+//! execution inside the owning `SessionActor` (Rules 4–9, PR #780 items 1 & 3).
 
 use std::time::Duration;
 
@@ -8,10 +9,81 @@ use tokio_util::sync::CancellationToken;
 use crate::pg::query::PgRowReader;
 use crate::session::actor::SessionActor;
 use crate::session::control::{drive_io, CancelPolicy, CancelTarget, DriveOutcome, RunControl};
-use crate::session::cursor::{
-    clamp_page_rows, close_cursor, read_cursor_page, CursorPageOutcome, RESPONSE_FIXED_RESERVE, STATEMENT_META_RESERVE,
-};
-use crate::session::types::{cursor_expired, QueryResult, TxState, MAX_RUN_RESPONSE_BYTES};
+use crate::session::cursor::{read_cursor_page, CursorPageOutcome, RESPONSE_FIXED_RESERVE, STATEMENT_META_RESERVE};
+use crate::session::cursor_batch::clamp_page_rows;
+use crate::session::types::{cursor_expired, QueryResult, TxState, CURSOR_CLOSE_TIMEOUT, MAX_RUN_RESPONSE_BYTES};
+use crate::session::SessionCmd;
+
+/// Outcome of closing an open portal cursor outside `read_cursor_page`.
+pub(super) enum CloseCursorOutcome {
+    Ok,
+    ServerError,
+    Dead,
+}
+
+fn busy_err() -> Error {
+    Error::new(Code::DatabaseSessionBusy, "the session is running a statement")
+}
+
+/// Closes any open portal using `Close('P', "") + Sync` (never `CancelRequest`), reacting to
+/// `Close`, `CancelQuery`, lease cancellation, and `CURSOR_CLOSE_TIMEOUT` (PR #780 item 3).
+pub(super) async fn close_cursor(actor: &mut SessionActor, password: &[u8]) -> CloseCursorOutcome {
+    let Some(mut cur) = actor.cursor.take() else { return CloseCursorOutcome::Ok };
+    cur.held.clear();
+    if actor.socket_dead || cur.reader.done {
+        return CloseCursorOutcome::Ok;
+    }
+    let deadline = tokio::time::sleep(CURSOR_CLOSE_TIMEOUT);
+    tokio::pin!(deadline);
+    let close_res = {
+        let close_fut = cur.reader.close_portal(&mut actor.stream, &mut actor.state, password);
+        tokio::pin!(close_fut);
+        loop {
+            tokio::select! {
+                res = &mut close_fut => break Some(res),
+                cmd = actor.cmd_rx.recv() => match cmd {
+                    Some(SessionCmd::RunQuery { reply, .. }) => {
+                        let _ = reply.send(Err(busy_err()));
+                    }
+                    Some(SessionCmd::FetchPage { reply, .. }) => {
+                        let _ = reply.send(Err(busy_err()));
+                    }
+                    Some(SessionCmd::Commit { reply } | SessionCmd::Rollback { reply }) => {
+                        let _ = reply.send(Err(busy_err()));
+                    }
+                    Some(SessionCmd::CancelQuery { reply }) => {
+                        let _ = reply.send(Ok(true));
+                        break None;
+                    }
+                    Some(SessionCmd::Close { ack }) => {
+                        if let Some(ack) = ack {
+                            actor.close_acks.push(ack);
+                        }
+                        break None;
+                    }
+                    None => break None,
+                },
+                () = actor.lease.cancelled() => break None,
+                () = &mut deadline => break None,
+            }
+        }
+    };
+    match close_res {
+        Some(Ok(())) => {
+            actor.tx_state.update_status(actor.state.tx_status);
+            if cur.reader.error.is_some() {
+                CloseCursorOutcome::ServerError
+            } else {
+                CloseCursorOutcome::Ok
+            }
+        }
+        Some(Err(_)) | None => {
+            actor.closing = true;
+            actor.socket_dead = true;
+            CloseCursorOutcome::Dead
+        }
+    }
+}
 
 /// Runs `FetchPage` against the session's active cursor (no history entry, Rule 5).
 pub(super) async fn fetch_page_from_cursor(
@@ -81,7 +153,16 @@ pub(super) async fn fetch_page_from_cursor(
 /// Closes any open cursor and runs `COMMIT` or `ROLLBACK` without caller-drop cancellation (Rule 9).
 pub(super) async fn run_tx_verb(actor: &mut SessionActor, verb: &str) -> Result<TxState, Error> {
     let password = actor.lease.handle().password().unwrap_or_default();
-    close_cursor(actor, &password).await;
+    match close_cursor(actor, &password).await {
+        CloseCursorOutcome::Ok => {}
+        CloseCursorOutcome::ServerError => {
+            // Never include server text in RPC errors (Rule 9, PR #780 item 1).
+            return Err(Error::new(Code::DatabaseQueryFailed, "the transaction statement failed"));
+        }
+        CloseCursorOutcome::Dead => {
+            return Err(Error::new(Code::DatabaseUnreachable, "the database connection was lost"));
+        }
+    }
     if actor.socket_dead {
         return Err(Error::new(Code::DatabaseUnreachable, "the database connection was lost"));
     }

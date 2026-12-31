@@ -13,8 +13,9 @@ use tokio::task::JoinHandle;
 use tokio_rustls::TlsAcceptor;
 
 use super::fake_pg_ext_actions::{read_msg, run_action, send_param, write_frame};
+pub(crate) use super::fake_pg_ext_portal::ExtAction;
 use super::fake_pg_ext_portal::{
-    describe_action, exec_portal_batch, handle_tx_command, parse_bind_result_formats, DescribeOut, PortalState,
+    describe_action, exec_portal_batch, handle_tx_command, parse_bind_result_formats, DescribeOut, ExtFaults, PortalState,
 };
 
 pub(crate) const CANCEL_CODE: u32 = 80877102;
@@ -30,60 +31,6 @@ pub(crate) enum ExtSsl {
 pub(crate) struct ExtCol {
     pub(crate) name: String,
     pub(crate) oid: u32,
-}
-
-#[derive(Clone)]
-pub(crate) enum ExtAction {
-    Rows {
-        cols: Vec<ExtCol>,
-        rows: Vec<Vec<Option<Vec<u8>>>>,
-        notices: Vec<(String, String)>,
-        tag: String,
-    },
-    Portal {
-        cols: Vec<ExtCol>,
-        rows: Vec<Vec<Option<Vec<u8>>>>,
-        notices: Vec<(String, String)>,
-        tag: String,
-        error_at_row: Option<(usize, String, String)>,
-        wait_cancel_at_row: Option<usize>,
-    },
-    HugeCell {
-        oid: u32,
-        prefix: Vec<u8>,
-        total_bytes: usize,
-        fill: u8,
-    },
-    ManyRows {
-        oid: u32,
-        count: usize,
-        cell_len: usize,
-        fill: u8,
-    },
-    SetParam {
-        name: String,
-        value: String,
-    },
-    CopyIn,
-    CopyInEarlyError,
-    CopyOut {
-        data_bytes: usize,
-    },
-    CopyBoth,
-    Error {
-        sqlstate: String,
-        message: String,
-        position: u32,
-    },
-    FatalErrorDrop {
-        sqlstate: String,
-        message: String,
-    },
-    WaitCancel,
-    WaitCancelThenOk,
-    HangForever,
-    DropSocket,
-    OversizedNotice,
 }
 
 #[derive(Default)]
@@ -120,6 +67,7 @@ pub(crate) struct ExtConfig {
     pub(crate) startup_seen: Option<Arc<Notify>>,
     pub(crate) release_startup: Option<Arc<Notify>>,
     pub(crate) batch_pause_at: Option<(usize, Arc<Notify>, Arc<Notify>)>,
+    pub(crate) faults: ExtFaults,
 }
 
 pub(crate) struct FakePgExt {
@@ -279,6 +227,8 @@ async fn handle_startup_and_loop<S: AsyncRead + AsyncWrite + Unpin>(
     let mut portal: Option<PortalState> = None;
     let mut pending_action: Option<ExtAction> = None;
     let mut pending_nodata = false;
+    let mut saw_close_before_sync = false;
+    let mut exec_seq = 0usize;
     while let Ok((tag, body)) = read_msg(s).await {
         match tag {
             b'X' => {
@@ -335,12 +285,26 @@ async fn handle_startup_and_loop<S: AsyncRead + AsyncWrite + Unpin>(
             b'f' => obs.lock().unwrap().saw_copy_fail = true,
             b'C' => {
                 obs.lock().unwrap().close_count += 1;
+                if cfg.faults.hang_on_close {
+                    std::future::pending::<()>().await;
+                }
+                saw_close_before_sync = true;
                 portal = None;
                 pending_action = None;
                 pending_nodata = false;
                 write_frame(s, b'3', &[]).await?;
             }
             b'E' => {
+                exec_seq += 1;
+                if let Some((at, seen, rel)) = &cfg.faults.pause_before_execute {
+                    if exec_seq == *at {
+                        let w = rel.notified();
+                        tokio::pin!(w);
+                        w.as_mut().enable();
+                        seen.notify_waiters();
+                        w.await;
+                    }
+                }
                 let n = body.iter().position(|&b| b == 0).unwrap_or(body.len());
                 let max_rows = body.get(n + 1..n + 5).map(|b| i32::from_be_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0);
                 obs.lock().unwrap().execute_limits.push(max_rows);
@@ -355,7 +319,8 @@ async fn handle_startup_and_loop<S: AsyncRead + AsyncWrite + Unpin>(
                             notify.notify_waiters();
                         }
                     }
-                    let done = exec_portal_batch(s, p, max_rows, &obs, &cn, &mut tx_status, cfg.batch_pause_at.as_ref()).await?;
+                    let done =
+                        exec_portal_batch(s, p, max_rows, &obs, &cn, &mut tx_status, cfg.batch_pause_at.as_ref(), &cfg.faults).await?;
                     if done {
                         portal = None;
                     }
@@ -373,6 +338,12 @@ async fn handle_startup_and_loop<S: AsyncRead + AsyncWrite + Unpin>(
                 }
             }
             b'S' => {
+                if saw_close_before_sync {
+                    saw_close_before_sync = false;
+                    if let Some((ref st, ref msg)) = cfg.faults.close_error {
+                        super::fake_pg_ext_actions::send_error(s, st, msg, 0).await?;
+                    }
+                }
                 {
                     let mut g = obs.lock().unwrap();
                     g.sync_count += 1;
