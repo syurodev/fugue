@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 
 use fugue_hostlink::pb::transcript::TranscriptRowRecord;
+use fugue_hostlink::PullRequest;
 
 use gpui::prelude::*;
 use gpui::{px, Context, Entity, Task};
@@ -62,6 +63,8 @@ pub struct Transcript {
     pub(crate) hush: Hush,
     /// The step the scripted turn played last (FUG-643); `None` outside that demo.
     pub(crate) demo_step: Option<&'static str>,
+    /// The session's pull requests, for the rows that name one (FUG-717).
+    pub(crate) pulls: Vec<PullRequest>,
 }
 
 impl Transcript {
@@ -128,6 +131,7 @@ impl Transcript {
             rested: None,
             hush: Hush::default(),
             demo_step: None,
+            pulls: Vec::new(),
         }
     }
 

@@ -64,6 +64,7 @@ impl SessionStore {
         let union = self.shown.union();
         // The union is under the cap by construction, so the panes take it.
         if self.panes.show(&union, cx).is_ok() {
+            self.pulls.keep_rows(&union);
             // The host pins every shown session in its tree answers, so a slot keeps its title and workspace.
             let reads = self.tree.set_shown(&union);
             self.reads(reads, cx);

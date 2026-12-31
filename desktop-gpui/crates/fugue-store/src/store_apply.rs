@@ -131,10 +131,7 @@ impl SessionStore {
                 }
             }
             Update::Tree(TreeUpdate::Pulls { seq, session_id, result }) => {
-                for command in self.pulls.answered(seq, &session_id, result.map(|p| *p)) {
-                    self.send_tree(Some(command));
-                }
-                cx.notify();
+                self.pulls_answered(seq, &session_id, result.map(|p| *p), cx);
             }
             Update::Tree(TreeUpdate::Search { seq, workspace_id, result }) => {
                 if self.tree.on_search(seq, &workspace_id, result.map(|t| *t)) {
@@ -185,11 +182,18 @@ impl SessionStore {
                     TreeUpdate::Pulls { .. } | TreeUpdate::Search { .. } => Vec::new(),
                 };
                 self.reads(reads, cx);
+                self.row_pulls_moved();
                 self.select_first_if_none(cx);
                 self.limit_first_wait(cx);
             }
-            Update::Rows(update) => self.panes.rows(update, cx),
-            Update::Subagents(update) => self.panes.subagents(update, cx),
+            Update::Rows(update) => {
+                self.panes.rows(update, cx);
+                self.want_row_pulls(cx);
+            }
+            Update::Subagents(update) => {
+                self.panes.subagents(update, cx);
+                self.want_row_pulls(cx);
+            }
             Update::Controls(update) => self.panes.controls(update, cx),
             Update::Live { session_id, live } => self.panes.live_change(&session_id, live, cx),
             Update::Composer(update) => {

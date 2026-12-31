@@ -269,7 +269,7 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
         Some(RowDetail::Report(r)) => return Some(crate::trow_report::line(r, row, ctx, cx)),
         Some(RowDetail::Plan(p)) => return Some(crate::trow_plan::card(p, &row.item_id, cx)),
         Some(RowDetail::Notice(n)) => return Some(crate::trow_notice::banner(n, &row.item_id, ctx, cx)),
-        Some(RowDetail::CodeChange(c)) => return Some(code_change(c, ctx, cx)),
+        Some(RowDetail::CodeChange(c)) => return Some(crate::trow_pull::line(c, ctx, cx)),
         Some(RowDetail::TurnDiff(d)) => {
             let mut q = Quiet::new(Lucide::FileDiff, d.label.clone());
             if d.partial && !d.partial_label.is_empty() {
@@ -307,21 +307,6 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
         }
     };
     Some(draw(quiet, ctx, cx))
-}
-
-fn code_change(c: &fugue_store::TranscriptCodeChangeRow, ctx: &Ctx, cx: &App) -> AnyElement {
-    let mut q = Quiet::new(Lucide::GitPullRequest, c.text.clone());
-    let link = c.link.clone();
-    let openable = fugue_docview::is_public_https(&link);
-    if openable && !c.open_label.is_empty() {
-        q.trail(c.open_label.clone(), Tone::Quiet);
-    }
-    let row = draw(q, ctx, cx);
-    if !openable {
-        return row;
-    }
-    let id = SharedString::from(format!("code-change:{link}"));
-    pressable(div().id(ElementId::from(id)).child(row), ctx.open_public(link), cx).into_any_element()
 }
 
 fn turn_diff(

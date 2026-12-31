@@ -206,6 +206,9 @@ impl Transcript {
                 let (session_id, item_id) = (session_id.to_owned(), detail.item_id.clone());
                 this.apply_rows(RowsUpdate::Detail { session_id, item_id, full: false, result: Ok(Box::new(detail)) }, cx);
             }
+        } else if env_flag("FUGUE_DEMO_PULLS", false) {
+            this.seed(session_id, crate::demo_pulls::window(), cx);
+            this.set_pulls(crate::demo_pulls::pulls(), cx);
         } else if env_flag("FUGUE_DEMO_BACKGROUND", false) {
             this.seed(session_id, resumed_window(), cx);
         } else {

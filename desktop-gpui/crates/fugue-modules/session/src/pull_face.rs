@@ -19,8 +19,8 @@ pub(crate) fn word(state: PullState) -> &'static str {
     }
 }
 
-/// The icon and the colour of a state.
-fn look(state: PullState, t: &Tokens) -> (Lucide, Hsla) {
+/// The icon and the colour of a state: the sidebar's marks, its card and the transcript's row all draw these.
+pub(crate) fn look(state: PullState, t: &Tokens) -> (Lucide, Hsla) {
     match state {
         PullState::Open => (Lucide::GitPullRequest, t.status_success),
         PullState::Unknown => (Lucide::GitPullRequest, t.fg_subtle),
