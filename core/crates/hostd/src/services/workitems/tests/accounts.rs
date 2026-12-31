@@ -1,6 +1,9 @@
 //! A repository that only another account of `gh` sees (FUG-713), with a fake `gh` and made-up names.
 
+use std::sync::Arc;
 use std::time::Duration;
+
+use fugue_platform::clock::Clock;
 
 use super::pulls::{head, numbers, view, AUTH, CREATE, URL_7, VIEW_7};
 use super::{listed, refresh, Rig, WAIT};
@@ -20,6 +23,12 @@ pub(super) fn accounts(host: &str, others: &[&str]) -> String {
     let mut all = vec![account("first-user", "success", true)];
     all.extend(others.iter().map(|login| account(login, "success", false)));
     format!(r#"{{"hosts":{{"{host}":[{}]}}}}"#, all.join(","))
+}
+
+/// What the host gives its own runner: the vault, a clock and where accounts are kept.
+pub(super) fn knows_vault(gh: &Gh, rig: &Rig, clock: Arc<dyn Clock>) {
+    let core = &rig.host.core;
+    gh.unlocked_by(core.vault.clone(), clock, Arc::clone(&core.transcripts), Arc::clone(&core.logger));
 }
 
 impl Rig {
@@ -64,16 +73,16 @@ async fn a_request_only_the_second_account_sees_is_linked_and_that_account_is_re
         }
     };
     let seen = rig.calls().len();
-    assert_eq!(read(seen).await, [AUTH, VIEW_7, LIST, TOKEN, VIEW_7]);
+    assert_eq!(read(seen).await, [AUTH, TOKEN, VIEW_7]);
     clock.advance(Duration::from_secs(60));
     assert_eq!(read(rig.calls().len()).await, [TOKEN, VIEW_7]);
 
-    // A lock forgets it.
+    // A lock drops it from memory, and it is read from disk again.
     rig.host.core.vault.lock();
     rig.host.unlock(&rig.app).await;
     clock.advance(Duration::from_secs(60));
     let after = read(rig.calls().len()).await;
-    assert!(after.windows(3).any(|three| three == [VIEW_7, LIST, TOKEN]), "{after:?}");
+    assert!(after.ends_with(&[TOKEN.to_owned(), VIEW_7.to_owned()]) && !after.contains(&LIST.to_owned()), "{after:?}");
     rig.keeps_the_token();
     work.close(WAIT).await;
     rig.stop().await;
@@ -235,7 +244,7 @@ async fn an_enterprise_host_takes_the_token_as_its_own_variable() {
     let until = tokio::time::Instant::now() + Duration::from_secs(600);
     // No other account before the runner knows the vault.
     assert_eq!(gh.of_repository(&rig.repo, until).await.err(), Some(Failed::NoRepository));
-    gh.unlocked_by(rig.host.core.vault.clone(), std::sync::Arc::new(fugue_platform::clock::SystemClock));
+    knows_vault(&gh, &rig, std::sync::Arc::new(fugue_platform::clock::SystemClock));
     assert_eq!(gh.of_repository(&rig.repo, until).await.map(|prs| prs.len()), Ok(1));
     let env = std::fs::read_to_string(rig.repo.join(".fake-gh/env")).unwrap();
     assert!(env.contains(&format!("GH_ENTERPRISE_TOKEN={SECRET}")) && !env.lines().any(|line| line.starts_with("GH_TOKEN=")));
@@ -249,7 +258,7 @@ async fn a_lock_stops_the_token_of_a_read_nothing_else_takes_back() {
     let env = [("PATH".into(), rig.host.path("bin").into_os_string())];
     let limits = Limits { wait: WAIT, hard: WAIT, refresh: Duration::from_secs(600) };
     let gh = std::sync::Arc::new(Gh::new(&env, rig.host.core.accounts.processes().clone(), limits));
-    gh.unlocked_by(rig.host.core.vault.clone(), std::sync::Arc::new(fugue_platform::clock::SystemClock));
+    knows_vault(&gh, &rig, std::sync::Arc::new(fugue_platform::clock::SystemClock));
     rig.hold("auth-token");
     // The list of a root, which the work items ask for whether or not the vault stays open.
     let (listing, repo) = (std::sync::Arc::clone(&gh), rig.repo.clone());
