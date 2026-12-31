@@ -40,10 +40,10 @@ impl Transcript {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{AppContext as _, TestAppContext};
+    use gpui::{px, AppContext as _, ListOffset, TestAppContext};
 
     use super::*;
-    use crate::hold::scroll_to;
+    use crate::hold::{scroll_to, AppMove};
     use crate::row_motion::{Target, Top};
 
     #[gpui::test]
@@ -59,6 +59,40 @@ mod tests {
             rows.push(crate::demo_rows::row("sent", "user", ""));
             let view = view_of(t.scroller.read(cx));
             assert_eq!(t.anchor.on_rows(&rows, true, view), Target::Sent(rows.len() - 1));
+        });
+    }
+
+    #[gpui::test]
+    fn a_view_the_app_moved_for_a_new_width_still_takes_the_next_message(cx: &mut TestAppContext) {
+        let transcript = cx.new(|cx| Transcript::demo_host_rows("s", cx));
+        transcript.update(cx, |t, cx| {
+            let mut rows = t.rows().unwrap().rows().to_vec();
+            t.anchor.on_rows(&rows, true, view_of(t.scroller.read(cx)));
+            t.land_on(3, cx);
+            t.landed(cx);
+            // Another width: the same line is at another offset.
+            t.app_moves(AppMove::From, cx);
+            t.scroller.update(cx, |s, cx| s.scroll_to_offset(ListOffset { item_ix: 3, offset_in_item: px(40.0) }, cx));
+            t.app_moves(AppMove::To, cx);
+            rows.push(crate::demo_rows::row("next", "user", ""));
+            let view = view_of(t.scroller.read(cx));
+            assert_eq!(t.anchor.on_rows(&rows, true, view), Target::Sent(rows.len() - 1));
+        });
+    }
+
+    #[gpui::test]
+    fn a_view_the_reader_had_scrolled_is_not_taken_for_parked_by_a_new_width(cx: &mut TestAppContext) {
+        let transcript = cx.new(|cx| Transcript::demo_host_rows("s", cx));
+        transcript.update(cx, |t, cx| {
+            let mut rows = t.rows().unwrap().rows().to_vec();
+            t.anchor.on_rows(&rows, true, view_of(t.scroller.read(cx)));
+            t.scroller.update(cx, |s, cx| s.scroll_to_offset(ListOffset { item_ix: 2, offset_in_item: px(5.0) }, cx));
+            t.app_moves(AppMove::From, cx);
+            t.scroller.update(cx, |s, cx| s.scroll_to_offset(ListOffset { item_ix: 2, offset_in_item: px(40.0) }, cx));
+            t.app_moves(AppMove::To, cx);
+            rows.push(crate::demo_rows::row("next", "user", ""));
+            let view = view_of(t.scroller.read(cx));
+            assert_eq!(t.anchor.on_rows(&rows, true, view), Target::Stay);
         });
     }
 }

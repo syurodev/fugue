@@ -104,6 +104,8 @@ mod generator;
 mod grid_model;
 mod grid_types;
 mod hold;
+pub use hold::{near, AppMove};
+pub use row_motion::Top;
 mod image_cache;
 mod items;
 mod landing;

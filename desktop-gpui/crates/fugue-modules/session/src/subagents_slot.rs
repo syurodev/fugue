@@ -22,9 +22,13 @@ use crate::trow::{Ctx, HoldFn, OpenInboxFn};
 use crate::trow_subagent;
 use ui_kit::px;
 
+use body::run_body;
+
 const LIST_ROW_MIN_H: f32 = 48.0;
 const HEADER_GAP: f32 = 8.0;
 
+#[path = "subagents_body.rs"]
+mod body;
 #[path = "subagents_light.rs"]
 mod light;
 
@@ -38,6 +42,7 @@ pub struct SubagentsSlotView {
     lit: Lit,
     on_open_inbox: OpenInboxFn,
     on_open_file: fugue_docview::OpenFile,
+    keep: crate::keep_place::KeepPlace,
 }
 
 impl SubagentsSlotView {
@@ -60,6 +65,7 @@ impl SubagentsSlotView {
             lit: Lit::default(),
             on_open_inbox: Rc::new(on_open_inbox),
             on_open_file,
+            keep: Default::default(),
         }
     }
 
@@ -302,10 +308,16 @@ impl SubagentsSlotView {
             held.update(cx, |s, cx| s.hold_view(cx)).ok();
         });
         let row_hold = hold.clone();
+        let (keep, list) = (self.keep.clone(), scroll_state.clone());
+        let ended = self.store.downgrade();
+        let told = move |step, cx: &mut gpui::App| {
+            ended.update(cx, |s, cx| s.app_moves(step, cx)).ok();
+        };
+        let kept = scroll_state.clone();
         let lit = self.lit.clone();
         let scroller = MessageScroller::new("subagent-transcript", scroll_state, move |ix, _, cx| {
             let Ok(tr) = tr_weak.upgrade().ok_or(()) else { return div().into_any_element() };
-            sub_weak
+            let drawn = sub_weak
                 .read_with(cx, |sub, cx| {
                     let detail = sub.state().detail_rows();
                     let row = detail.rows().get(ix)?;
@@ -326,7 +338,8 @@ impl SubagentsSlotView {
                 })
                 .ok()
                 .flatten()
-                .unwrap_or_else(|| div().into_any_element())
+                .unwrap_or_else(|| div().into_any_element());
+            keep.row(ix, drawn, list.clone())
         })
         .with_list_style(gpui::StyleRefinement::default().pb(px(16.0)).px(px(GUTTER)))
         .with_row_style(gpui::StyleRefinement::default().pb(px(0.0)))
@@ -361,24 +374,11 @@ impl SubagentsSlotView {
             .child(header)
             .children(now)
             .children(load_more)
-            .child(
-                while_selecting(div().flex_1().min_h_0(), move |cx| hold(cx)).child(match state.detail_phase() {
-                    SubagentsPhase::Loading if row_count == 0 => {
-                        let id = SharedString::from(format!("subagent-wait:{}", run.id));
-                        waiting(id, "Loading the transcript\u{2026}", cx).into_any_element()
-                    }
-                    SubagentsPhase::Failed if row_count == 0 => div()
-                        .size_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(px(TEXT_SM))
-                        .text_color(t.fg_muted)
-                        .child("Could not load this subagent's transcript.")
-                        .into_any_element(),
-                    _ => scroller.into_any_element(),
-                }),
-            )
+            .child({
+                let column = while_selecting(div().relative().flex_1().min_h_0(), move |cx| hold(cx));
+                let body = run_body(state.detail_phase(), row_count, &run.id, scroller.into_any_element(), cx);
+                self.keep.around(column, &kept, false, told, body)
+            })
             .children(jump)
             .into_any_element()
     }

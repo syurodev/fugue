@@ -149,3 +149,73 @@ fn a_press_that_selects_nothing_does_not_hold(cx: &mut TestAppContext) {
     write(&transcript, 24, cx);
     assert!(following(&transcript, cx));
 }
+
+/// The window at `width`, as when a slot opens beside the transcript or is dragged.
+fn narrow(width: f32, cx: &mut VisualTestContext) {
+    cx.simulate_resize(gpui::size(screen_px(width), screen_px(420.0)));
+    draw(cx);
+}
+
+fn at_end(transcript: &Entity<Transcript>, cx: &mut VisualTestContext) -> bool {
+    transcript.read_with(cx, |t, cx| !t.scroller().read(cx).is_scrolled_up())
+}
+
+/// The list itself keeps following when its width changes: only a press, which stops the follow, could lose the end.
+#[gpui::test]
+fn a_following_view_still_follows_at_another_width(cx: &mut TestAppContext) {
+    let (transcript, cx) = open(cx, 420.0);
+    narrow(450.0, cx);
+    assert!(following(&transcript, cx));
+}
+
+#[gpui::test]
+fn a_press_that_narrows_a_transcript_at_its_end_leaves_it_there(cx: &mut TestAppContext) {
+    let (transcript, cx) = open(cx, 420.0);
+    let long = "A sentence of a long answer that wraps again in a narrow view. ".repeat(60);
+    transcript.update(cx, |t, cx| t.demo_write(LAST_REPLY, long, cx));
+    draw(cx);
+    // A link, as a file reference is: the view is held where it is.
+    transcript.update(cx, |t, cx| t.hold_view(cx));
+    draw(cx);
+    for width in [450.0, 700.0, 900.0] {
+        narrow(width, cx);
+        assert!(at_end(&transcript, cx), "left the end at {width}");
+    }
+}
+
+#[gpui::test]
+fn a_narrower_transcript_scrolled_up_keeps_its_place_in_a_long_message(cx: &mut TestAppContext) {
+    let (transcript, cx) = open(cx, 420.0);
+    let long = "A sentence of a long answer that wraps again in a narrow view. ".repeat(240);
+    transcript.update(cx, |t, cx| t.demo_write(LAST_REPLY, long, cx));
+    draw(cx);
+    narrow(900.0, cx);
+    // Some way up from the end, inside the long message.
+    to_end(&transcript, cx);
+    let (row, end) = top(&transcript, cx);
+    assert!(end > screen_px(400.0), "the message is not taller than the view: {row} {end:?}");
+    let middle = ListOffset { item_ix: row, offset_in_item: end - screen_px(200.0) };
+    let scroller = transcript.read_with(cx, |t, _| t.scroller().clone());
+    scroller.update(cx, |s, cx| assert!(s.scroll_to_offset(middle, cx)));
+    draw(cx);
+    assert!(!at_end(&transcript, cx));
+    narrow(450.0, cx);
+    let (ix, offset) = top(&transcript, cx);
+    // About twice as far down a row about twice as tall.
+    let (least, most) = (middle.offset_in_item * 1.3, middle.offset_in_item * 2.3);
+    assert!(ix == row && offset > least && offset < most, "not the same place: {ix} {offset:?} of {:?}", middle.offset_in_item);
+    assert!(!at_end(&transcript, cx), "the view went to the end");
+}
+
+#[gpui::test]
+fn a_line_pressed_with_the_mouse_is_not_taken_out_of_a_narrower_transcript(cx: &mut TestAppContext) {
+    let (transcript, cx) = open(cx, 700.0);
+    transcript.update(cx, |t, cx| t.demo_write(LAST_REPLY, "word ".repeat(2000), cx));
+    draw(cx);
+    to_end(&transcript, cx);
+    cx.simulate_click(gpui::point(screen_px(200.0), screen_px(60.0)), Modifiers::none());
+    draw(cx);
+    narrow(450.0, cx);
+    let scroller = transcript.read_with(cx, |t, _| t.scroller().clone());
+    assert!(scroller.read_with(cx, |s, _| s.is_scrolled_up()), "the press did not reach the keeper of the place");
+}
