@@ -59,3 +59,17 @@ async fn nothing_is_read_or_written_under_a_vault_that_has_locked() {
     assert!(fixture.vendor.forget_pull_account(&under, "github", "github.com", "second-user").await.is_err());
     fixture.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_login_forgotten_on_one_host_keeps_its_rows_of_another() {
+    let dir = TempDir::new();
+    let fixture = fixture(&dir).await;
+    let under = fixture.vault.snapshot();
+    let elsewhere = PullAccount { host: "git.example.test".to_owned(), ..row("acme", "", "second-user") };
+    for account in [row("acme", "", "second-user"), elsewhere.clone()] {
+        fixture.vendor.keep_pull_account(&under, "github", account).await.unwrap();
+    }
+    fixture.vendor.forget_pull_account(&under, "github", "github.com", "second-user").await.unwrap();
+    assert_eq!(fixture.vendor.pull_accounts(&under, "github").await.unwrap(), [elsewhere]);
+    fixture.shutdown().await;
+}

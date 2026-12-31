@@ -7,7 +7,7 @@
 //! vault is locked, or when the host's own environment names a token, which `gh` then uses.
 //!
 //! Who answered is remembered, in memory and on disk (`kept`), so that it is asked at once after
-//! a restart or an unlock too. That an account saw nothing is remembered in memory only.
+//! a restart or an unlock too. One that fails is no bar to the active one. That an account saw nothing is remembered in memory only.
 //!
 //! The `gh` with the token also has `GH_HOST` set to the host of that account: `gh` reads the host
 //! of a directory from its git remotes and would send `GH_TOKEN` to a `*.ghe.com` one too.
@@ -29,19 +29,16 @@ use std::time::{Duration, SystemTime};
 use fugue_platform::clock::Clock;
 use fugue_process::Env;
 use fugue_vault::{Snapshot, State, Vault};
-use serde::Deserialize;
 use tokio::time::Instant;
 use zeroize::Zeroizing;
 
 use super::kept::{key, Answered, Held};
+use super::status::{judge, others};
 use super::{failure, Failed, Gh, StillWanted};
 use crate::log::HostLogger;
 use crate::services::transcript::Transcripts;
 
 pub(super) const GITHUB: &str = "github.com";
-/// The most other accounts one command is tried with.
-const TRIED: usize = 4;
-const MAX_LOGIN_BYTES: usize = 39;
 /// How long no other account is tried for a repository none of them saw, longer each time.
 /// Short at its longest: an account that is added or given access is not told to the host.
 const WAITS: [Duration; 3] = [Duration::from_secs(30), Duration::from_secs(2 * 60), Duration::from_secs(5 * 60)];
@@ -97,62 +94,13 @@ impl Accounts {
     }
 }
 
-#[derive(Deserialize)]
-struct Auth {
-    hosts: HashMap<String, Vec<Account>>,
-}
-
-#[derive(Deserialize)]
-struct Account {
-    state: String,
-    /// Read for the status it names, and never printed.
-    #[serde(default)]
-    error: String,
-    #[serde(default)]
-    active: bool,
-    #[serde(default)]
-    login: String,
-}
-
-impl Account {
-    /// GitHub refused the credential, which is not the same as not having been asked.
-    fn refused(&self) -> bool {
-        self.state == "refresh_expired" || self.state == "error" && self.error.contains("HTTP 401")
-    }
-}
-
-/// Whether the active account of `host`, or of any host when none is named, is signed in, as
-/// `gh auth status --active --json=hosts` says: one bad account of another does not count. Signed
-/// out only when every credential asked about was refused, or there is none; an account `gh`
-/// could not check, offline for one, is an error. `None` for an output that is not that.
-fn judge(stdout: &[u8], host: Option<&str>) -> Option<Result<bool, Failed>> {
-    let auth: Auth = serde_json::from_slice(stdout).ok()?;
-    let used = auth.hosts.iter().filter(|(name, _)| host.is_none_or(|host| name.eq_ignore_ascii_case(host)));
-    let accounts: Vec<&Account> = used.flat_map(|(_, accounts)| accounts).collect();
-    if accounts.iter().any(|account| account.state == "success") {
-        Some(Ok(true))
-    } else if accounts.iter().all(|account| account.refused()) {
-        Some(Ok(false))
-    } else {
-        Some(Err(Failed::Unavailable))
-    }
-}
-
-/// Whether `login` can be an argument of `gh`: nothing else is taken from `gh` or from disk.
-pub(super) fn plain_login(login: &str) -> bool {
-    let plain = login.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b));
-    !login.is_empty() && !login.starts_with('-') && login.len() <= MAX_LOGIN_BYTES && plain
-}
-
-/// The other accounts of `host` that are signed in, in the order `gh` gives them, and whether `gh`
-/// could not check one, a slow network for one.
-fn others(stdout: &[u8], host: &str) -> (Vec<String>, bool) {
-    let Ok(auth) = serde_json::from_slice::<Auth>(stdout) else { return (Vec::new(), false) };
-    let of_host = auth.hosts.into_iter().filter(|(name, _)| name.eq_ignore_ascii_case(host));
-    let accounts: Vec<Account> = of_host.flat_map(|(_, accounts)| accounts).collect();
-    let unchecked = accounts.iter().any(|account| !account.active && account.state != "success" && !account.refused());
-    let usable = |account: &Account| plain_login(&account.login) && !account.active && account.state == "success";
-    (accounts.into_iter().filter(usable).map(|account| account.login).take(TRIED).collect(), unchecked)
+/// The command an ask is for, as each account is to run it.
+#[derive(Clone, Copy)]
+struct Command<'a> {
+    root: &'a Path,
+    args: &'a [OsString],
+    until: Instant,
+    wanted: StillWanted<'a>,
 }
 
 /// Whether `gh` sends a token of `GH_TOKEN` to `host`; another host takes `GH_ENTERPRISE_TOKEN`.
@@ -255,6 +203,7 @@ impl Gh {
         let Held { vault, clock, .. } = held;
         held.load(&under, &self.accounts.answered).await;
         let still = || wanted() && vault.snapshot() == under;
+        let command = Command { root, args, until, wanted: &still };
         // None saw it a moment ago: only the active one is asked, which may have been given access.
         let waits = self.accounts.waits(&of, &under, clock.now());
         let kept = self.accounts.answered().get(&key(&about)).filter(|(at, _)| *at == under).map(|(_, login)| login.clone());
@@ -263,17 +212,31 @@ impl Gh {
         // another host. One repository it cannot see does not make it forgotten for the others.
         let as_kept = || async {
             match &kept {
-                Some(login) => Some(self.with_account((held, &under), &about.0, login, root, args, until, &still).await)
+                Some(login) => Some(self.with_account((held, &under), &about.0, login, command).await)
                     .filter(|said| !matches!(said, Err(Failed::NoRepository | Failed::NotGitHub))),
                 None => None,
             }
         };
-        if !active_first {
-            if let Some(said) = as_kept().await {
-                return said;
+        // What the kept one could not say, and whether its row is wrong for the root it is of.
+        let (mut kept_failed, mut stale) = (None, false);
+        if let Some(login) = kept.as_ref().filter(|_| !active_first) {
+            match self.with_account((held, &under), &about.0, login, command).await {
+                said @ (Ok(_) | Err(Failed::NoRequest | Failed::TooLarge | Failed::Late | Failed::Withdrawn)) => return said,
+                // One repository says nothing of the others of an owner; a root has only the one.
+                Err(Failed::NoRepository) => stale = about.1.starts_with('/'),
+                Err(Failed::NotGitHub) => {}
+                // Restricted, short of a scope or suspended: the active one may still see it.
+                Err(other) => kept_failed = Some(other),
             }
         }
         let said = self.output(self.env.clone(), root, args, until, wanted).await;
+        if let Some(failed) = kept_failed.filter(|_| said == Err(Failed::NoRepository)) {
+            return Err(failed);
+        }
+        if (stale || kept_failed.is_some()) && matches!(said, Ok(_) | Err(Failed::NoRequest | Failed::TooLarge)) {
+            self.accounts.answered().remove(&key(&about));
+            held.drop_answer(&under, &about).await;
+        }
         if said != Err(Failed::NoRepository) {
             if said.is_ok() {
                 self.accounts.unseen().remove(&of);
@@ -298,7 +261,7 @@ impl Gh {
         let (logins, unchecked) = if old { (Vec::new(), false) } else { others(&listed.stdout, &about.0) };
         let mut failed = Failed::NoRepository;
         for login in logins.into_iter().filter(|login| Some(login) != kept.as_ref()) {
-            match self.with_account((held, &under), &about.0, &login, root, args, until, &still).await {
+            match self.with_account((held, &under), &about.0, &login, command).await {
                 // It got as far as the repository, or was not asked about it.
                 said @ (Ok(_) | Err(Failed::NoRequest | Failed::TooLarge)) => {
                     self.accounts.unseen().remove(&of);
@@ -326,16 +289,12 @@ impl Gh {
 
     /// One command as `login`. An account that is gone, or whose token GitHub refuses, is
     /// forgotten and sees nothing.
-    #[allow(clippy::too_many_arguments)]
     async fn with_account(
         &self,
         (held, under): (&Held, &Snapshot),
         host: &str,
         login: &str,
-        root: &Path,
-        args: &[OsString],
-        until: Instant,
-        wanted: StillWanted<'_>,
+        Command { root, args, until, wanted }: Command<'_>,
     ) -> Result<Vec<u8>, Failed> {
         let gone = || async {
             let other = host.to_ascii_lowercase();

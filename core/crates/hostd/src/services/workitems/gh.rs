@@ -31,6 +31,7 @@ mod accounts;
 mod kept;
 mod run;
 pub(super) mod session;
+mod status;
 
 use accounts::Accounts;
 use run::{Ran, Run, Turn};

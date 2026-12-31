@@ -72,7 +72,8 @@ async fn a_passing_failure_of_the_remembered_account_keeps_it() {
     look(&rig, &work).await;
     rig.forget("view-7.json");
     clock.advance(MINUTE);
-    assert_eq!(look(&rig, &work).await, [TOKEN, VIEW_7]);
+    // The active one is asked too, and cannot see it either.
+    assert_eq!(look(&rig, &work).await, [TOKEN, VIEW_7, VIEW_7]);
     assert_eq!(work.pulls.list("s-1", false).await.unwrap().reader_hint, "");
     rig.answers("view-7.json", &view("OPEN", "again"));
     clock.advance(MINUTE);

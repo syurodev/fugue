@@ -15,7 +15,8 @@ use fugue_platform::errcode::Code;
 use fugue_vault::{Snapshot, Vault};
 use fugue_vendorstore::PullAccount;
 
-use super::accounts::{plain_login, About};
+use super::accounts::About;
+use super::status::plain_login;
 use crate::config::LogLevel;
 use crate::log::HostLogger;
 use crate::services::transcript::Transcripts;
@@ -40,6 +41,13 @@ pub(super) fn key(about: &About) -> About {
     (about.0.to_ascii_lowercase(), about.1.clone())
 }
 
+fn row(about: &About, login: &str) -> PullAccount {
+    let (host, value) = key(about);
+    // An owner has no slash, and a root is an absolute path.
+    let (owner, root) = if value.starts_with('/') { (String::new(), value) } else { (value, String::new()) };
+    PullAccount { host, owner, root, login: login.to_owned() }
+}
+
 impl Held {
     pub(super) fn new(vault: Vault, clock: Arc<dyn Clock>, transcripts: Arc<Transcripts>, logger: Arc<HostLogger>) -> Self {
         Self { vault, clock, transcripts, logger, read: tokio::sync::Mutex::default() }
@@ -56,8 +64,11 @@ impl Held {
         if read.as_ref() == Some(under) {
             return;
         }
+        let ended = self.transcripts.records().pull_accounts(under, PROVIDER).await;
+        // Marked once the read has ended, failed or not: an ask that is dropped before, for its time
+        // limit, leaves the table to the next one.
         *read = Some(under.clone());
-        let rows = match self.transcripts.records().pull_accounts(under, PROVIDER).await {
+        let rows = match ended {
             Ok(rows) => rows,
             Err(err) => return self.warn("read", err.code()),
         };
@@ -72,12 +83,16 @@ impl Held {
     }
 
     pub(super) async fn keep(&self, under: &Snapshot, about: &About, login: &str) {
-        let (host, value) = key(about);
-        // An owner has no slash, and a root is an absolute path.
-        let (owner, root) = if value.starts_with('/') { (String::new(), value) } else { (value, String::new()) };
-        let account = PullAccount { host, owner, root, login: login.to_owned() };
+        let account = row(about, login);
         if let Err(err) = self.transcripts.records().keep_pull_account(under, PROVIDER, account).await {
             self.warn("write", err.code());
+        }
+    }
+
+    /// Takes away what is kept of one question.
+    pub(super) async fn drop_answer(&self, under: &Snapshot, about: &About) {
+        if let Err(err) = self.transcripts.records().drop_pull_answer(under, PROVIDER, row(about, "")).await {
+            self.warn("delete", err.code());
         }
     }
 

@@ -74,6 +74,22 @@ impl VendorStore {
         .await
     }
 
+    /// Takes away the row of what `asked` names; its login is not looked at.
+    pub async fn drop_pull_answer(&self, under: &Snapshot, provider: &'static str, asked: PullAccount) -> Result<(), Error> {
+        let under = under.clone();
+        self.run(move |conn, context| {
+            let failed = sql("drop the account of the pull requests");
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(&failed)?;
+            tx.execute(
+                "DELETE FROM vendor_pull_accounts WHERE provider=?1 AND host=?2 AND owner=?3 AND root=?4",
+                params![provider, asked.host, asked.owner, asked.root],
+            )
+            .map_err(&failed)?;
+            commit_under(context, &under, tx, "drop the account of the pull requests")
+        })
+        .await
+    }
+
     /// Takes away every row of `login` on `host`.
     pub async fn forget_pull_account(&self, under: &Snapshot, provider: &'static str, host: &str, login: &str) -> Result<(), Error> {
         let (under, host, login) = (under.clone(), host.to_owned(), login.to_owned());

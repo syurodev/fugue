@@ -3,14 +3,13 @@
 use std::fs;
 use std::path::Path;
 
-use fugue_storage::rusqlite::Connection;
 use fugue_vendorstore::PullAccount;
 
 use super::accounts::{accounts, LIST, SECRET, TOKEN};
 use super::accounts_review::{later, runner, NOTHING};
 use super::pulls::view;
 use super::Rig;
-use crate::services::workitems::gh::{Gh, ALWAYS};
+use crate::services::workitems::gh::{Failed, Gh, ALWAYS};
 
 const THIRD: &str = "auth token --hostname=github.com --user=third-user";
 
@@ -154,11 +153,81 @@ async fn another_account_that_answers_takes_the_row() {
 async fn a_table_that_cannot_be_read_or_written_leaves_the_search_as_it_was() {
     let rig = Rig::new().await;
     rig.private();
-    let db = Connection::open(rig.host.path("data/fugue.db")).unwrap();
-    db.execute_batch("DROP TABLE vendor_pull_accounts").unwrap();
+    let dropped = rig.host.core.store.call(|conn| {
+        conn.execute_batch("DROP TABLE vendor_pull_accounts").unwrap();
+        Ok(())
+    });
+    dropped.await.unwrap();
     assert_eq!(asked(&rig, &runner(&rig, &[])).await, ["repo view", LIST, TOKEN, "repo view"]);
     let log = rig.host.log();
     assert!(log.contains("pull request accounts: read") && log.contains("pull request accounts: write"), "{log}");
     assert!(!log.contains("second-user") && !log.contains("acme"), "{log}");
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn an_ask_that_is_dropped_while_the_table_is_read_leaves_it_to_the_next() {
+    let rig = Rig::new().await;
+    rig.private();
+    keeps(&rig, "", &rig.repo.to_string_lossy(), "second-user").await;
+    let gh = runner(&rig, &[]);
+    {
+        // The storage thread is held, so the read cannot end before the ask is dropped.
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let mut busy = std::pin::pin!(rig.host.core.store.call(move |_| {
+            let _ = held.recv();
+            Ok(())
+        }));
+        assert!(futures::poll!(busy.as_mut()).is_pending());
+        {
+            let mut ask = std::pin::pin!(gh.default_branch(&rig.repo, later(), ALWAYS));
+            assert!(futures::poll!(ask.as_mut()).is_pending());
+        }
+        drop(release);
+        busy.await.unwrap();
+    }
+    assert_eq!(asked(&rig, &gh).await, [TOKEN, "repo view"]);
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn a_kept_account_that_fails_gives_way_to_an_active_one_that_sees() {
+    let rig = Rig::new().await;
+    rig.private();
+    let gh = runner(&rig, &[]);
+    asked(&rig, &gh).await;
+    rig.answers("forbidden", "");
+
+    // The active one cannot see it either: the kept one's error stands, and its row.
+    let seen = rig.calls().len();
+    let failed = gh.default_branch(&rig.repo, later(), ALWAYS).await.err();
+    assert_eq!(failed, Some(Failed::Unavailable));
+    assert_eq!(rig.calls_since(seen), [TOKEN, "repo view", "repo view"]);
+    assert_eq!(kept(&rig).await, ["second-user"]);
+
+    rig.forget("private");
+    assert_eq!(asked(&rig, &gh).await, [TOKEN, "repo view", "repo view"]);
+    assert!(kept(&rig).await.is_empty());
+    assert_eq!(asked(&rig, &gh).await, ["repo view"]);
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn a_root_the_kept_account_lost_loses_its_row_and_an_owner_keeps_its_own() {
+    let rig = Rig::new().await;
+    rig.private();
+    rig.answers("view-7.json", &view("OPEN", "one"));
+    let gh = runner(&rig, &[]);
+    asked(&rig, &gh).await;
+    viewed(&rig, &gh).await;
+    rig.forget("private");
+    rig.answers("lost", "");
+
+    assert_eq!(asked(&rig, &gh).await, [TOKEN, "repo view", "repo view"]);
+    assert_eq!(asked(&rig, &gh).await, ["repo view"]);
+    for _ in 0..2 {
+        assert_eq!(viewed(&rig, &gh).await.first().map(String::as_str), Some(TOKEN));
+    }
+    assert_eq!(kept(&rig).await, ["second-user"]);
     rig.stop().await;
 }
