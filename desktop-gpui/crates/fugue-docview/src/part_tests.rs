@@ -27,7 +27,7 @@ impl Render for Host {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
         let states: Vec<_> =
-            self.texts.iter().enumerate().map(|(part, text)| part_state("answer".into(), part, text, window, cx)).collect();
+            self.texts.iter().enumerate().map(|(part, text)| part_state("answer".into(), part, false, text, window, cx)).collect();
         let views = states.iter().map(TextView::new);
         let column = div().children(views);
         *self.states.borrow_mut() = states;

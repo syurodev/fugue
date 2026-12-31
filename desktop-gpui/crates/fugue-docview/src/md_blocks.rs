@@ -19,7 +19,7 @@ use gpui_component::text::{TextView, TextViewState};
 
 use crate::code_copy::{self, CodeCopy};
 use crate::diagram_view;
-use crate::fences::closed;
+use crate::fences::{closed, ends_open, left_open};
 use crate::images::{self, ImageContext};
 use crate::judged::{self, Judged};
 use crate::links;
@@ -62,17 +62,22 @@ impl Split {
 
 /// The state of one part's view, our own at every length: the Kit parses a long text behind the screen, and a column
 /// must not take its height for the height of the text. Each part has its own, told apart by its place.
-fn part_state(id: ElementId, part: usize, source: &str, window: &mut Window, cx: &mut App) -> Entity<TextViewState> {
-    let key = ElementId::NamedChild(Arc::new(id), format!("text:{part}").into());
+fn part_state(id: ElementId, part: usize, cut: bool, source: &str, window: &mut Window, cx: &mut App) -> Entity<TextViewState> {
+    let name = if cut { format!("text:{part}:cut") } else { format!("text:{part}") };
+    let key = ElementId::NamedChild(Arc::new(id), name.into());
     let held = source.to_owned();
     let state = window.use_keyed_state(key, cx, move |_, cx| TextViewState::markdown(&held, cx));
     state.update(cx, |state, cx| state.set_text(source, cx));
     state
 }
 
-/// The one way a text of `MdBlocks` reaches a view.
-fn text_view(id: ElementId, part: usize, source: SharedString, window: &mut Window, cx: &mut App) -> TextView {
-    let state = part_state(id, part, &source, window, cx);
+/// The one way a text of `MdBlocks` reaches a view. `writing` says that the message may still grow.
+fn text_view(id: ElementId, part: usize, source: SharedString, writing: bool, window: &mut Window, cx: &mut App) -> TextView {
+    let noted = SharedString::from(format!("{id}:{part}"));
+    ui_kit::note_writing(noted, writing.then(|| (source.clone(), left_open as ui_kit::FenceOpen)));
+    // A view keeps the colours of a block: a message cut off inside a fence gets a new one, to colour what stayed plain.
+    let cut = !writing && ends_open(&source);
+    let state = part_state(id, part, cut, &source, window, cx);
     if state.read(cx).is_parsing() {
         ui_kit::mark_unread(cx);
     }
@@ -94,10 +99,12 @@ pub struct MdBlocks {
     doors: links::Doors,
     /// The parts of a piece of a document, made where it was read.
     ready: Option<Arc<[View]>>,
+    /// The text will not grow, though the host annotates none of it.
+    whole: bool,
 }
 
 pub fn markdown(id: impl Into<ElementId>, source: SharedString, spec: Option<Arc<TranscriptRowSpec>>, copy: CodeCopy) -> MdBlocks {
-    MdBlocks { id: id.into(), source, spec, images: None, copy, doors: links::Doors::default(), ready: None }
+    MdBlocks { id: id.into(), source, spec, images: None, copy, doors: links::Doors::default(), ready: None, whole: false }
 }
 
 impl MdBlocks {
@@ -105,6 +112,12 @@ impl MdBlocks {
     /// Every link is clickable and hands its destination to `follow`: a file's links are judged one at a time.
     pub fn following(mut self, piece: &Piece, follow: links::Follow) -> Self {
         (self.ready, self.doors.follow) = (Some(piece.drawn.clone()), Some(follow));
+        self
+    }
+
+    /// Says that the text is whole, for one that never gets a spec; `false` leaves that to the spec.
+    pub fn whole(mut self, whole: bool) -> Self {
+        self.whole = whole;
         self
     }
 
@@ -147,6 +160,8 @@ impl MdBlocks {
             linked.update(cx, |linked, cx| linked.refresh(&self.id, &self.source, spec, cx));
             self.source = linked.read(cx).text.clone();
         }
+        // The host annotates a message once it is whole; a piece of a document was read whole.
+        let writing = self.spec.is_none() && self.ready.is_none() && !self.whole;
         let mut source = self.source;
         let parts = match self.ready.as_deref() {
             Some([View::Prose(whole)]) => {
@@ -163,7 +178,8 @@ impl MdBlocks {
             }
         };
         let Some(parts) = parts else {
-            return prose(links::markdown(text_view(self.id, 0, source, window, cx), self.spec, self.copy, 0, self.doors));
+            let view = text_view(self.id, 0, source.clone(), writing, window, cx);
+            return prose(links::markdown(view, source, self.spec, self.copy, 0, self.doors));
         };
         let views = parts.into_iter().enumerate().map(|(ix, part)| {
             let id = self.id.clone();
@@ -173,7 +189,8 @@ impl MdBlocks {
                 {
                     let header = code_copy::header(&self.copy, format!("{ix}:0"), language, code.clone(), cx);
                     let shown = links::markdown(
-                        text_view(id.clone(), ix, source, window, cx),
+                        text_view(id.clone(), ix, source.clone(), writing, window, cx),
+                        source,
                         self.spec.clone(),
                         self.copy.clone(),
                         ix,
@@ -190,7 +207,8 @@ impl MdBlocks {
                     // The block's own header would scroll away with a long line, so it is drawn over the scroll area.
                     let header = code_copy::header(&self.copy, format!("{ix}:0"), language, code, cx);
                     let view = links::markdown(
-                        text_view(id.clone(), ix, source, window, cx),
+                        text_view(id.clone(), ix, source.clone(), writing, window, cx),
+                        source,
                         self.spec.clone(),
                         self.copy.clone(),
                         ix,
@@ -202,25 +220,17 @@ impl MdBlocks {
                     code_copy::card(cx)
                         .child(scroll)
                         // Held by both sides of the card, so the header is never wider than it.
-                        .child(div().absolute().top_2().left_2().right_2().flex().justify_end().child(header))
+                        .child(div().absolute().top(px(code_copy::HEADER_TOP)).left_2().right_2().flex().justify_end().child(header))
                         .into_any_element()
                 }
-                View::Prose(text) => prose(links::markdown(
-                    text_view(id, ix, text, window, cx),
-                    self.spec.clone(),
-                    self.copy.clone(),
-                    ix,
-                    self.doors.clone(),
-                )),
+                View::Prose(text) => {
+                    let view = text_view(id, ix, text.clone(), writing, window, cx);
+                    prose(links::markdown(view, text, self.spec.clone(), self.copy.clone(), ix, self.doors.clone()))
+                }
                 View::Alert { kind, title, body } => {
                     let body = (!body.trim().is_empty()).then(|| {
-                        prose(links::markdown(
-                            text_view(id, ix, body, window, cx),
-                            self.spec.clone(),
-                            self.copy.clone(),
-                            ix,
-                            self.doors.clone(),
-                        ))
+                        let view = text_view(id, ix, body.clone(), writing, window, cx);
+                        prose(links::markdown(view, body, self.spec.clone(), self.copy.clone(), ix, self.doors.clone()))
                     });
                     md_alert::callout(kind, title, body, cx)
                 }

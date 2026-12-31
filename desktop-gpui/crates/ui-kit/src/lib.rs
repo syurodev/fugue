@@ -18,8 +18,10 @@ mod code_file;
 mod code_folds;
 mod code_html;
 mod code_jump;
+mod code_language;
 mod code_layer;
 mod code_long;
+mod code_open;
 mod code_parse;
 mod code_remote;
 mod code_rows;
@@ -37,6 +39,7 @@ mod draw_end;
 mod fonts;
 mod glide;
 mod grammars;
+mod guess;
 mod h_scroll;
 mod languages;
 mod lightbox;
@@ -84,7 +87,10 @@ pub use brand::brand_mark;
 pub use clipboard::{clipboard_text, copy_text};
 pub use closable_tabs::{closable_tabs, ClosableTabs, TabEvent};
 pub use code_bars::{deleted_line, BarTone, CodeBar, MarkArea};
+pub use code_colors::set_code_painter;
+pub use code_language::{language_of, NO_GUESS};
 pub use code_layer::{BlockAt, MarkHandlers};
+pub use code_open::{note_writing, FenceOpen};
 pub use code_parse::answer_colour_request;
 pub use code_remote::{install_colour_process, stop_colouring, ColourAnswer, ColourJob, ColourProcess, ColourStop};
 pub use code_rows::Place;
@@ -95,8 +101,8 @@ pub use composer::{
 };
 pub use context_menu::{is_menu_key, ContextMenu};
 pub use controls::{
-    button, checkbox, icon_button, jump_to_latest, labeled_icon_button, over_rows, row_icon_button, search_input, select, swap_icon_button,
-    switch, text_input, textarea, ButtonKind, ControlSize, CONTROL_H, CONTROL_H_COMPACT,
+    button, checkbox, header_copy_button, icon_button, jump_to_latest, labeled_icon_button, over_rows, row_icon_button, search_input,
+    select, swap_icon_button, switch, text_input, textarea, toggle_icon_button, ButtonKind, ControlSize, CONTROL_H, CONTROL_H_COMPACT,
 };
 pub use dialog::{open_dialog, DialogSpec};
 pub use dialog_rules::{hidden as is_hidden_char, reorders as reorders_text, shown_file_name};

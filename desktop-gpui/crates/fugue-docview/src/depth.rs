@@ -8,6 +8,7 @@
 
 use markdown::mdast::Node;
 use markdown::ParseOptions;
+use ui_kit::NO_GUESS;
 
 use crate::html::{crowded, may_be_raw, TAGS};
 
@@ -229,7 +230,7 @@ pub(crate) fn written(source: &str) -> String {
 pub(crate) fn fenced(source: &str) -> String {
     let longest = source.split(|c| c != '`').map(str::len).max().unwrap_or(0);
     let fence = "`".repeat(longest.max(2) + 1);
-    format!("{fence}\n{source}\n{fence}")
+    format!("{fence}{NO_GUESS}\n{source}\n{fence}")
 }
 
 /// Takes a tree apart without calling itself, as a deep one would be dropped.

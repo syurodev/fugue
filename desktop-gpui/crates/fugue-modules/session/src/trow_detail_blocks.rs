@@ -3,19 +3,22 @@
 use gpui::prelude::*;
 use std::ops::Range;
 
-use gpui::{div, AnyElement, App, FontWeight, HighlightStyle, SharedString};
+use gpui::{div, AnyElement, App, Div, FontWeight, HighlightStyle, SharedString};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
+use gpui_kit_assets::IconName as Lucide;
 
+use fugue_docview::{confirmation, HEADER_H};
 use fugue_store::{DetailLabels, EntriesBody, FetchedBody, TerminalBody, TerminalSpan};
 use ui_kit::{
-    h_scroll, plain_text, pressable, scroll_y, Tokens, H_SCROLL_BAR_H, LINE_CAPTION, RADIUS_MD, RADIUS_SM, SCROLL_MAX_TEXT, TEXT_CAPTION,
-    TEXT_SM,
+    h_scroll, header_copy_button, plain_text, pressable, scroll_y, toggle_icon_button, Tokens, H_SCROLL_BAR_H, LINE_CAPTION, RADIUS_MD,
+    RADIUS_SM, SCROLL_MAX_TEXT, TEXT_CAPTION, TEXT_SM,
 };
 
 use crate::trow::Ctx;
 use ui_kit::px;
 
-/// Shared small card header with label, optional wrap toggle, and optional copy button.
+/// Shared small card header with label, optional wrap toggle, and optional copy button: as high as a code block's
+/// header, with the same icon buttons (FUG-716). Both say their name in a tooltip and to a screen reader.
 pub fn block_header(
     item_id: &str,
     label: &str,
@@ -26,48 +29,56 @@ pub fn block_header(
     cx: &App,
 ) -> AnyElement {
     let t = Tokens::of(cx);
-    let mut header = h_flex().h(px(28.0)).px_3().gap_2().items_center().border_b_1().border_color(t.border_subtle).child(
-        div()
-            .min_w_0()
-            .flex_1()
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .text_ellipsis()
-            .text_size(px(TEXT_CAPTION))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(t.fg_muted)
-            .child(SharedString::from(label.to_owned())),
-    );
+    let group = SharedString::from(format!("card-header:{item_id}"));
+    let title = div()
+        .min_w_0()
+        .flex_1()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_ellipsis()
+        .text_size(px(TEXT_CAPTION))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(t.fg_muted)
+        .child(SharedString::from(label.to_owned()));
+    let mut header = h_flex()
+        .group(group.clone())
+        .h(px(HEADER_H))
+        .pl_3()
+        .pr_1()
+        .gap_1()
+        .items_center()
+        .border_b_1()
+        .border_color(t.border_subtle)
+        .child(title);
+
+    let copy_key = SharedString::from(format!("detail-copy:{item_id}"));
+    let copy = copy_text.filter(|_| !labels.copy.is_empty()).map(|text| {
+        let copied = ctx.is_copied(&copy_key);
+        let name = if copied && !labels.copied.is_empty() { labels.copied.as_str() } else { labels.copy.as_str() };
+        (text, copied, SharedString::from(name.to_owned()))
+    });
+    // Ahead of the buttons, so that neither moves when it comes.
+    header = header.children(copy.as_ref().filter(|(_, copied, _)| *copied).map(|(_, _, name)| confirmation(&copy_key, name.clone(), cx)));
 
     if show_wrap && !labels.wrap.is_empty() {
         let wrapped = ctx.state.detail_cache().is_wrapped(item_id);
-        let btn = div()
-            .id(SharedString::from(format!("wrap:{item_id}")))
-            .px_2()
-            .py_0p5()
-            .text_size(px(TEXT_CAPTION))
-            .text_color(if wrapped { t.status_info } else { t.fg_muted })
-            .child(SharedString::from(labels.wrap.clone()));
-        header = header.child(pressable(btn, ctx.toggle_detail_wrap(item_id), cx));
+        let id = SharedString::from(format!("wrap:{item_id}"));
+        let toggle = ctx.toggle_detail_wrap(item_id);
+        let name = SharedString::from(labels.wrap.clone());
+        header = header.child(toggle_icon_button(id, Lucide::TextWrap, name, wrapped, cx, move |_, _, cx| toggle(cx)));
     }
 
-    if let Some(text) = copy_text {
-        let copy_key = format!("detail-copy:{item_id}");
-        let copied = ctx.is_copied(&copy_key);
-        let caption = if copied && !labels.copied.is_empty() { labels.copied.as_str() } else { labels.copy.as_str() };
-        if !caption.is_empty() {
-            let btn = div()
-                .id(SharedString::from(copy_key.clone()))
-                .px_2()
-                .py_0p5()
-                .text_size(px(TEXT_CAPTION))
-                .text_color(if copied { t.status_success } else { t.fg_muted })
-                .child(SharedString::from(caption.to_owned()));
-            header = header.child(pressable(btn, ctx.copy_text(&copy_key, text.to_owned()), cx));
-        }
+    if let Some((text, copied, name)) = copy {
+        let put = ctx.copy_text(&copy_key, text.to_owned());
+        header = header.child(header_copy_button(copy_key, copied, name, group, cx, move |_, _, cx| put(cx)));
     }
 
     header.into_any_element()
+}
+
+/// The card of a tool's output. Nothing is clipped here: the focus ring of the header's buttons reaches past its edge.
+pub(crate) fn tool_card(t: &Tokens) -> Div {
+    v_flex().w_full().min_w_0().rounded(px(RADIUS_MD)).border_1().border_color(t.border_subtle).bg(t.surface_base)
 }
 
 /// Plain monospace block with header, copy, optional wrap, and bounded height.
@@ -93,17 +104,7 @@ pub fn text_block(item_id: &str, label: &str, text: &str, labels: &DetailLabels,
             .child(div().min_w_full().pb(px(H_SCROLL_BAR_H)).child(inner));
         h_scroll(SharedString::from(format!("text-x:{item_id}")), scrolled).into_any_element()
     };
-    v_flex()
-        .w_full()
-        .min_w_0()
-        .overflow_hidden()
-        .rounded(px(RADIUS_MD))
-        .border_1()
-        .border_color(t.border_subtle)
-        .bg(t.surface_base)
-        .child(header)
-        .child(body)
-        .into_any_element()
+    tool_card(t).child(header).child(body).into_any_element()
 }
 
 /// Terminal command + output styled with validated ANSI foreground spans.
@@ -140,17 +141,7 @@ pub fn terminal(item_id: &str, title: &str, body: &TerminalBody, labels: &Detail
         h_scroll(SharedString::from(format!("term-x:{item_id}")), y).into_any_element()
     };
 
-    v_flex()
-        .w_full()
-        .min_w_0()
-        .overflow_hidden()
-        .rounded(px(RADIUS_MD))
-        .border_1()
-        .border_color(t.border_subtle)
-        .bg(t.surface_base)
-        .child(header)
-        .child(scrolled)
-        .into_any_element()
+    tool_card(t).child(header).child(scrolled).into_any_element()
 }
 
 /// Converts host `TerminalSpan` byte ranges into highlights with strict bounds and UTF-8 boundary checks.
@@ -242,6 +233,18 @@ pub fn fetched(item_id: &str, body: &FetchedBody, labels: &DetailLabels, ctx: &C
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[gpui::test]
+    fn the_card_clips_nothing(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            ui_kit::apply(gpui_component::ThemeMode::Dark, cx);
+            let mut card = tool_card(Tokens::of(cx));
+            assert_eq!(card.style().overflow.y, None);
+        });
+    }
+
     #[test]
     fn valid_and_invalid_utf8_span_checks_never_panic() {
         // UTF-8 multi-byte string: "hé" is 3 bytes (h=0..1, é=1..3).

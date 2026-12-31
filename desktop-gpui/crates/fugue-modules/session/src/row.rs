@@ -23,10 +23,12 @@ pub fn render(
         held.update(cx, |t, cx| t.hold_view(cx)).ok();
     });
     let copy = |id: u64| crate::md_bridge::code_copy(transcript, hold.clone(), format!("item-{id}").into(), "".into());
+    // The synthetic demo writes one reply at a time.
+    let whole = transcript.read_with(cx, |t, _| !t.is_growing(item.id)).unwrap_or(true);
     let body = match &item.kind {
         Kind::User(text) => row_user::render(item.id, text, cx).into_any_element(),
-        Kind::Assistant(text) => row_markdown::render(("assistant", item.id), text, copy(item.id), cx).into_any_element(),
-        Kind::Code(text) => row_markdown::render(("code", item.id), text, copy(item.id), cx).into_any_element(),
+        Kind::Assistant(text) => row_markdown::render(("assistant", item.id), text, copy(item.id), whole, cx).into_any_element(),
+        Kind::Code(text) => row_markdown::render(("code", item.id), text, copy(item.id), whole, cx).into_any_element(),
         Kind::Tool(tool) => row_tool::render(item.id, tool, expanded, on_toggle, cx).into_any_element(),
         Kind::Diff(diff) => row_diff::render(item.id, diff, cx).into_any_element(),
         Kind::Plain(text) => row_plain::render(item.id, text, cx).into_any_element(),

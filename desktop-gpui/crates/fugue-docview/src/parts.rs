@@ -7,10 +7,11 @@ use std::sync::Arc;
 
 use gpui::SharedString;
 use markdown::mdast::Node;
+use ui_kit::language_of;
 
 use crate::alerts::{self, Block};
 use crate::depth;
-use crate::fences::{content, split, Part};
+use crate::fences::{closed, content, split, Part};
 use crate::images::{self, ImageOrProse};
 
 /// One part of a text, ready to draw.
@@ -54,7 +55,10 @@ impl View {
 
 fn code(source: &str) -> View {
     let (language, code) = content(source);
-    View::Code { source: source.to_owned().into(), language: language.map(|l| l.to_owned().into()), code: code.into() }
+    // A bare fence is named once it is closed, so its header does not change while it streams (FUG-716).
+    let named = language.is_some() || closed(source);
+    let language = named.then(|| language_of(language.map(|l| l.to_owned().into()), &code)).flatten();
+    View::Code { source: source.to_owned().into(), language, code: code.into() }
 }
 
 fn views(source: &str) -> Vec<View> {

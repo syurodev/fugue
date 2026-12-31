@@ -13,11 +13,11 @@ use gpui_component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_component::searchable_list::{SearchableListDelegate, SearchableListItem};
 use gpui_component::select::{Select, SelectState};
 use gpui_component::switch::Switch;
-use gpui_component::{ActiveTheme as _, Icon, Sizable as _, Size};
+use gpui_component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, Size};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::px;
-use crate::rows::running_dot;
+use crate::rows::{running_dot, ACTION_REST_OPACITY};
 use crate::state_change::{presence, SwapIcon};
 use crate::theme::{Tokens, RADIUS_CONTROL, ROW_BUTTON};
 use crate::widgets::{lucide, ICON_MD, ICON_SM};
@@ -160,6 +160,42 @@ pub fn row_icon_button(
     button.accessibility_label(label.into()).icon(Icon::new(name).with_size(Size::Size(px(ICON_SM)))).on_click(on_click)
 }
 
+/// `row_icon_button` for a thing that is on or off: its name stays, the fill says it is on, and a screen reader is
+/// told which it is.
+pub fn toggle_icon_button(
+    id: impl Into<ElementId>,
+    name: Lucide,
+    label: impl Into<SharedString>,
+    on: bool,
+    cx: &App,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Button {
+    let label: SharedString = label.into();
+    row_icon_button(id, name, label.clone(), cx, on_click).tooltip(label).selected(on).toggled(on)
+}
+
+/// The copy button of the header over a code block or a tool's output (FUG-716): as small as a row's (`ROW_BUTTON`),
+/// dimmed at rest, full while `group` is hovered or it has the keyboard, and a check while `copied`. It says `label` in
+/// its tooltip and to a screen reader.
+pub fn header_copy_button(
+    id: impl Into<ElementId>,
+    copied: bool,
+    label: impl Into<SharedString>,
+    group: SharedString,
+    cx: &App,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Button {
+    let id: ElementId = id.into();
+    let label: SharedString = label.into();
+    let swap = ElementId::from(SharedString::from(format!("swap:{id}")));
+    let icon = SwapIcon { id: swap, from: Lucide::Copy, to: Lucide::Check, swapped: copied, size: ICON_SM };
+    let side = px(ROW_BUTTON);
+    let button = muted_ghost(Button::new(id), cx).w(side).h(side).rounded(px(RADIUS_CONTROL));
+    // With a child in it the Kit takes it for a button with words and pads it.
+    let button = button.accessibility_label(label.clone()).tooltip(label).on_click(on_click).px_0().child(icon);
+    button.opacity(if copied { 1.0 } else { ACTION_REST_OPACITY }).group_hover(group, |s| s.opacity(1.0)).focus_visible(|s| s.opacity(1.0))
+}
+
 /// `icon_button` that shows `from`, or `to` while `swapped`; the two cross-fade (FUG-637).
 pub fn swap_icon_button(
     id: impl Into<ElementId>,
@@ -255,3 +291,7 @@ where
 {
     Styled::text_size(Styled::rounded(Styled::h(Select::new(state), px(size.height())), px(RADIUS_CONTROL)), px(size.text_size()))
 }
+
+#[cfg(test)]
+#[path = "controls_toggle_tests.rs"]
+mod toggle_tests;

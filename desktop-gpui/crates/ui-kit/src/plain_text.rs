@@ -47,12 +47,10 @@ impl Cache {
         // The view keeps the colours it worked out for a block until the block or the highlighter changes. A new text is
         // a new block; new colours for the same text (another theme) need a new highlighter.
         let recolored = !changed && colors.highlights != highlights;
-        let painted = !highlights.is_empty();
         *colors = Colors { text, highlights };
         drop(colors);
-        if !painted {
-            self.highlighter = None;
-        } else if recolored || self.highlighter.is_none() {
+        // One with no colours too: without it the block is painted as code, by what the text looks like (FUG-716).
+        if recolored || self.highlighter.is_none() {
             self.highlighter = Some(highlighter(self.colors.clone()));
         }
     }
@@ -163,7 +161,41 @@ pub fn while_selecting<E: InteractiveElement>(element: E, on_select: impl Fn(&mu
 
 #[cfg(test)]
 mod tests {
-    use super::fenced;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    use gpui::{div, prelude::*, Context, TestAppContext, Window};
+    use gpui_base::text::{CodeBlock, TextViewDefaults};
+
+    use super::{fenced, plain_text};
+
+    struct Message;
+
+    impl gpui::Render for Message {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().child(plain_text("m", "git status"))
+        }
+    }
+
+    #[gpui::test]
+    fn text_shown_as_written_is_never_given_to_the_painter_of_code(cx: &mut TestAppContext) {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = asked.clone();
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            crate::apply(gpui_component::ThemeMode::Dark, cx);
+            TextViewDefaults::new()
+                .with_code_block_highlighter(move |_: &CodeBlock| {
+                    count.fetch_add(1, Ordering::Relaxed);
+                    Vec::new()
+                })
+                .install(cx);
+        });
+        let (_, cx) = cx.add_window_view(|_, _| Message);
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(asked.load(Ordering::Relaxed), 0);
+    }
 
     #[test]
     fn the_fence_is_longer_than_any_backtick_run_in_the_text() {

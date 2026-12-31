@@ -16,6 +16,7 @@ gpui-kit-assets.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+gpui-base.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 
 [lints]

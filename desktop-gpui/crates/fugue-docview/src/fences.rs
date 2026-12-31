@@ -82,6 +82,55 @@ pub fn closed(block: &str) -> bool {
     lines.next_back().is_some_and(|last| closes(last, fence))
 }
 
+/// Whether the code block that `block` is has its closing fence, for one in a list or a quote: `block` is the slice of
+/// the text the parser read it from, with the quote marks of its later lines. One with no fence (indented code) has none.
+pub fn closed_within(block: &str) -> bool {
+    closing(block).is_some_and(|(closes, mut lines)| lines.next_back().is_some_and(closes))
+}
+
+/// Whether `from_block` begins with a fence that no later line of it closes: it may go on past the block.
+pub fn left_open(from_block: &str) -> bool {
+    closing(from_block).is_some_and(|(closes, mut lines)| !lines.any(closes))
+}
+
+/// Whether `text` ends inside a fence, in a list or a quote too: each line is read without its quote marks, indent and
+/// list marker.
+pub fn ends_open(text: &str) -> bool {
+    let mut open: Option<(char, usize)> = None;
+    for line in text.lines() {
+        let line = line.trim_start_matches([' ', '\t', '>']);
+        match open {
+            Some((mark, len)) => {
+                let line = line.trim_end();
+                if line.len() >= len && line.chars().all(|c| c == mark) {
+                    open = None;
+                }
+            }
+            None => {
+                open = opener(unmarked(line));
+            }
+        }
+    }
+    open.is_some()
+}
+
+/// `line` without the list markers it begins with.
+fn unmarked(line: &str) -> &str {
+    line.trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, '-' | '*' | '+' | '.' | ')' | ' ' | '>'))
+}
+
+/// What tells a closing line of the fence on the first line of `block`, and the lines after that one.
+fn closing(block: &str) -> Option<(impl Fn(&str) -> bool, std::str::Lines<'_>)> {
+    let mut lines = block.lines();
+    let first = lines.next()?;
+    let fence = opener(unmarked(first.trim_start_matches([' ', '\t', '>'])))?;
+    let closes = move |line: &str| {
+        let line = line.trim_start_matches([' ', '\t', '>']).trim_end();
+        line.len() >= fence.1 && line.chars().all(|c| c == fence.0)
+    };
+    Some((closes, lines))
+}
+
 /// The parts of `source` in order; an unclosed fence runs to the end, as Markdown reads it.
 pub fn split(source: &str) -> Vec<Part<'_>> {
     let mut parts = Vec::new();
@@ -134,6 +183,26 @@ mod tests {
         assert!(closed("~~~~\na\n~~~~"));
         for open in ["```mermaid\n", "```mermaid", "```mermaid\ngraph TD\n", "```mermaid\ngraph TD\n``", "~~~~\n~~~\n"] {
             assert!(!closed(open), "{open:?}");
+        }
+    }
+
+    #[test]
+    fn a_fence_in_a_list_or_a_quote_is_closed_once_its_closing_line_is_there() {
+        for block in ["```\n   ls\n   ```", "```\n> ls\n> ```", "~~~~\n>> ls\n>> ~~~~~", "```\n```"] {
+            assert!(closed_within(block) && !left_open(&format!("{block}\nmore")), "{block:?}");
+        }
+        for block in ["```", "```\n   ls", "```\n> ls\n> ``", "~~~~\n  ~~~", "    ls\n    pwd", "```\n> ```x"] {
+            assert!(!closed_within(block) && left_open(block) == !block.starts_with("    "), "{block:?}");
+        }
+    }
+
+    #[test]
+    fn a_text_cut_off_inside_a_fence_ends_open() {
+        for text in ["```\nls", "1. a\n\n   ```\n   ls", "> ```\n> ls", "- ~~~\n  ls\n  ```"] {
+            assert!(ends_open(text), "{text:?}");
+        }
+        for text in ["", "no code", "```\nls\n```", "> ```\n> ls\n> ```", "1. ```\n   ls\n   ```\n2. b", "a `x` b"] {
+            assert!(!ends_open(text), "{text:?}");
         }
     }
 

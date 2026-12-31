@@ -9,6 +9,8 @@
 //! Lines that only continue a quote lazily (no `>`) end the alert, which the CommonMark reading would extend; that is a
 //! known difference, listed in the README.
 
+use ui_kit::NO_GUESS;
+
 /// The five alert kinds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -67,8 +69,8 @@ fn quoted(line: &str) -> Option<&str> {
     Some(rest.strip_prefix(' ').unwrap_or(rest))
 }
 
-/// A math fence made of the source between two `$$`: no info string (so no language header is drawn), and a fence longer
-/// than any run of backticks in the source, so the source cannot close it.
+/// A math fence made of the source between two `$$`: tagged as the app's own (so it is given no language), and a fence
+/// longer than any run of backticks in the source, so the source cannot close it.
 fn math(source: &str) -> Block {
     let (mut longest, mut run) = (0, 0);
     for c in source.chars() {
@@ -76,7 +78,7 @@ fn math(source: &str) -> Block {
         longest = longest.max(run);
     }
     let fence = "`".repeat((longest + 1).max(3));
-    Block::Math(format!("{fence}\n{}\n{fence}\n", source.trim_matches('\n')))
+    Block::Math(format!("{fence}{NO_GUESS}\n{}\n{fence}\n", source.trim_matches('\n')))
 }
 
 /// `$$ x $$` on one line: its source.
@@ -190,16 +192,16 @@ mod tests {
 
     #[test]
     fn display_math_shows_as_its_source_in_a_code_block() {
-        assert_eq!(split("$$\nx^2 + y^2\n$$\n"), vec![Block::Math("```\nx^2 + y^2\n```\n".into())]);
+        assert_eq!(split("$$\nx^2 + y^2\n$$\n"), vec![Block::Math("```as-written\nx^2 + y^2\n```\n".into())]);
         assert_eq!(
             split("a\n$$ e = mc^2 $$\nb\n"),
-            vec![Block::Prose("a\n".into()), Block::Math("```\ne = mc^2\n```\n".into()), Block::Prose("b\n".into()),]
+            vec![Block::Prose("a\n".into()), Block::Math("```as-written\ne = mc^2\n```\n".into()), Block::Prose("b\n".into()),]
         );
     }
 
     #[test]
     fn a_math_fence_is_longer_than_any_backtick_run_in_its_source() {
-        assert_eq!(split("$$\na ```` b\n$$\n"), vec![Block::Math("`````\na ```` b\n`````\n".into())]);
+        assert_eq!(split("$$\na ```` b\n$$\n"), vec![Block::Math("`````as-written\na ```` b\n`````\n".into())]);
     }
 
     #[test]
