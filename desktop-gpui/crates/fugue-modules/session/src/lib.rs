@@ -50,6 +50,7 @@ mod keep_place_motion_tests;
 mod keep_place_tests;
 mod md_bridge;
 mod popout;
+mod probed;
 mod pull_card;
 mod pull_face;
 mod pull_intent;

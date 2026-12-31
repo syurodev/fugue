@@ -206,3 +206,16 @@ fn a_narrower_transcript_scrolled_up_keeps_its_place_in_a_long_message(cx: &mut 
     assert!(ix == row && offset > least && offset < most, "not the same place: {ix} {offset:?} of {:?}", middle.offset_in_item);
     assert!(!at_end(&transcript, cx), "the view went to the end");
 }
+
+#[gpui::test]
+fn a_line_pressed_with_the_mouse_is_not_taken_out_of_a_narrower_transcript(cx: &mut TestAppContext) {
+    let (transcript, cx) = open(cx, 700.0);
+    transcript.update(cx, |t, cx| t.demo_write(LAST_REPLY, "word ".repeat(2000), cx));
+    draw(cx);
+    to_end(&transcript, cx);
+    cx.simulate_click(gpui::point(screen_px(200.0), screen_px(60.0)), Modifiers::none());
+    draw(cx);
+    narrow(450.0, cx);
+    let scroller = transcript.read_with(cx, |t, _| t.scroller().clone());
+    assert!(scroller.read_with(cx, |s, _| s.is_scrolled_up()), "the press did not reach the keeper of the place");
+}

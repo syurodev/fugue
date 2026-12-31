@@ -307,4 +307,14 @@ mod tests {
             assert!(store.claim_rows(answer(), cx).is_some());
         });
     }
+
+    #[gpui::test]
+    fn a_view_taken_back_to_its_end_is_held_no_more(cx: &mut TestAppContext) {
+        let store = gpui::AppContext::new(cx, |cx| SubagentsStore::demo("s".into(), cx));
+        store.update(cx, |s, cx| {
+            s.hold.keep(crate::row_motion::Top { item_ix: 0, offset: 0.0 });
+            s.app_moves(AppMove::End, cx);
+            assert!(!s.hold.is_held());
+        });
+    }
 }

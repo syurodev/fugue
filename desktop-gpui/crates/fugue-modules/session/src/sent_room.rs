@@ -8,6 +8,7 @@ use gpui::prelude::*;
 use gpui::{canvas, div, AnyElement, WeakEntity};
 use ui_kit::px;
 
+use crate::probed::probed;
 use crate::trow::CONTEXT_ABOVE;
 
 /// What stays free above the message and under the last row, whose room below is `under` design pixels.
@@ -42,7 +43,8 @@ pub(crate) fn row(drawn: AnyElement, key: String, place: RoomRow, under: f32, tr
             });
             told.ok();
         });
+        ui_kit::screen_px(0.0)
     };
-    let measured = div().relative().w_full().child(drawn).child(canvas(tell, |_, _, _, _| {}).absolute().top_0().left_0().size_full());
+    let measured = probed(div().w_full().child(drawn), tell);
     div().w_full().min_h(ui_kit::screen_px(min_height)).child(measured).into_any_element()
 }

@@ -5,15 +5,20 @@
 //! One keeper decides what a frame at another width keeps (`Seen::keeper`): the room under a just-sent message, then
 //! the last pressed point, then the end of a view that stood there, then the top of the view. A point is held as a share
 //! of its row's height. Nothing here asks for a frame while the width stays the same.
+//!
+//! A long row is laid out once a frame: the list is told to lay out from about the right place, and what the row then
+//! says is made good by moving it where it is drawn (`probed`), not by a second layout.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use fugue_store::AppMove;
+use fugue_store::{near, AppMove};
 use gpui::prelude::*;
 use gpui::{canvas, div, AnyElement, App, Bounds, Entity, EntityId, ListOffset, Pixels, Window};
 use gpui_component::message_scroller::MessageScrollerState;
 use ui_kit::{px, screen_px};
+
+use crate::probed::probed;
 
 /// A pressed point this near the top of a view at its end has as good as left it: about a line of text.
 const LINE: f32 = 24.0;
@@ -26,13 +31,16 @@ pub(crate) struct KeepPlace(Rc<RefCell<Seen>>);
 struct Seen {
     list: Option<EntityId>,
     width: f32,
+    height: f32,
+    /// How far up the rows of this frame are drawn from where the list laid them out.
+    up: f32,
     /// The view stood at its end.
     at_end: bool,
     top: Option<ListOffset>,
     count: usize,
     rows: Vec<Row>,
     press: Option<Press>,
-    wanted: Option<Wanted>,
+    wanted: Option<Put>,
     told: Option<Told>,
 }
 
@@ -62,26 +70,29 @@ struct Wanted {
     ix: usize,
     share: f32,
     below: f32,
-    /// Where the list is. It has no padding of its own: the Kit puts it on the rows.
-    top: f32,
-    height: f32,
     pressed: bool,
-    /// For a pressed point in a view that stood at its end: the height drawn under its row then.
-    under: Option<f32>,
 }
 
 /// Who decides a frame at another width.
 enum Keeper {
     /// The sent message (FUG-656): its own keeper has placed the view.
     Room,
-    /// A point of a row. For a pressed point in a view at its end, the end still wins if it shows the point.
+    /// A point of a row.
     Point(Wanted),
-    End,
+    /// The end. The pressed point wins over it if the end does not show it.
+    End(Option<Wanted>),
     Nothing,
 }
 
-fn same(a: ListOffset, b: ListOffset) -> bool {
-    a.item_ix == b.item_ix && f32::from(a.offset_in_item - b.offset_in_item).abs() < 1.0
+/// The row being put back, and the list it is in.
+#[derive(Clone, Copy)]
+struct Put {
+    wanted: Wanted,
+    /// The list has no padding of its own: the Kit puts it on the rows.
+    top: f32,
+    bottom: f32,
+    /// The view was told to show its end.
+    end: bool,
 }
 
 impl Seen {
@@ -91,13 +102,29 @@ impl Seen {
         let found = |wanted: Option<Wanted>| wanted.map_or(Keeper::Nothing, Keeper::Point);
         match moved {
             _ if room => Keeper::Room,
-            Some((now, count)) => found(self.moved_to(now, count, bounds)),
+            Some((now, count)) => found(self.moved_to(now, count)),
             None => match self.pressed_point(bounds) {
+                pressed if self.at_end => Keeper::End(pressed),
                 Some(wanted) => Keeper::Point(wanted),
-                None if self.at_end => Keeper::End,
                 None => found(self.top_point(bounds)),
             },
         }
+    }
+
+    /// Where to have the list lay out from for `wanted`: the row that was at the top, about where the view will be in it.
+    /// Text takes more height the narrower it is, which `ratio`, the old width over the new, stands for.
+    fn anchor(&self, wanted: Wanted, ratio: f32, bounds: Bounds<Pixels>) -> ListOffset {
+        let top = f32::from(bounds.top());
+        let row = |ix| self.rows.iter().find(|r| r.ix == ix && r.height > 0.0);
+        let first = self.rows.iter().find(|r| r.height > 0.0 && r.top <= top && top < r.top + r.height);
+        let Some(first) = first.or_else(|| row(wanted.ix)) else {
+            return ListOffset { item_ix: wanted.ix, offset_in_item: screen_px(0.0) };
+        };
+        let offset = match first.ix == wanted.ix {
+            true => wanted.share * first.height * ratio - wanted.below,
+            false => (top - first.top) * ratio,
+        };
+        ListOffset { item_ix: first.ix, offset_in_item: screen_px(offset.max(0.0)) }
     }
 
     /// Where the pressed point was drawn.
@@ -108,27 +135,25 @@ impl Seen {
     fn pressed_point(&self, bounds: Bounds<Pixels>) -> Option<Wanted> {
         let (top, height) = (f32::from(bounds.top()), f32::from(bounds.size.height));
         let press = self.press?;
-        let row = self.rows.iter().find(|r| r.ix == press.ix && r.height > 0.0)?;
-        let y = row.top + press.share * row.height;
+        let y = self.drawn_at(press)?;
         if y < top || y >= top + height {
             return None;
         }
         // A view that became lower has the point at its bottom.
         let below = (y - top).min((height - f32::from(px(LINE))).max(0.0));
-        let under = self.at_end.then_some(top + height - (row.top + row.height));
-        Some(Wanted { ix: press.ix, share: press.share, below, top, height, pressed: true, under })
+        Some(Wanted { ix: press.ix, share: press.share, below, pressed: true })
     }
 
     fn top_point(&self, bounds: Bounds<Pixels>) -> Option<Wanted> {
-        let (top, height) = (f32::from(bounds.top()), f32::from(bounds.size.height));
+        let top = f32::from(bounds.top());
         let row = self.rows.iter().find(|r| r.height > 0.0 && r.top <= top && top < r.top + r.height)?;
         let share = (top - row.top) / row.height;
-        Some(Wanted { ix: row.ix, share, below: 0.0, top, height, pressed: false, under: None })
+        Some(Wanted { ix: row.ix, share, below: 0.0, pressed: false })
     }
 
     /// The top of a list that moved since the last draw, by a scroll or by rows put in above: `now` says where the view
     /// is, and the last draw only how tall that row was.
-    fn moved_to(&self, now: ListOffset, count: usize, bounds: Bounds<Pixels>) -> Option<Wanted> {
+    fn moved_to(&self, now: ListOffset, count: usize) -> Option<Wanted> {
         let then = self.top?;
         // Rows put in above give the row at the top another number and leave its offset.
         let drawn_as = match count == self.count {
@@ -137,9 +162,23 @@ impl Seen {
             false => return None,
         };
         let row = self.rows.iter().find(|r| r.ix == drawn_as && r.height > 0.0)?;
-        let share = (f32::from(now.offset_in_item) / row.height).min(1.0);
-        let (top, height) = (f32::from(bounds.top()), f32::from(bounds.size.height));
-        Some(Wanted { ix: now.item_ix, share, below: 0.0, top, height, pressed: false, under: None })
+        let share = f32::from(now.offset_in_item) / row.height;
+        Some(Wanted { ix: now.item_ix, share, below: 0.0, pressed: false })
+    }
+
+    /// Rows put in or dropped in front give the pressed row another number; the view's top keeps its offset. A followed
+    /// reply moves the top on as well, by rows added at the other end.
+    fn follow_front(&mut self, now: ListOffset, count: usize, following: bool) {
+        if following {
+            return;
+        }
+        let by = count as isize - self.count as isize;
+        let Some(press) = self.press.as_mut() else { return };
+        let shifted = press.top.item_ix.checked_add_signed(by).zip(press.ix.checked_add_signed(by));
+        if let Some((top, ix)) = shifted.filter(|(top, _)| by != 0 && *top == now.item_ix && press.top.offset_in_item == now.offset_in_item)
+        {
+            (press.top.item_ix, press.ix) = (top, ix);
+        }
     }
 }
 
@@ -165,36 +204,54 @@ impl KeepPlace {
         let seen = self.0.clone();
         seen.borrow_mut().told = Some(Rc::new(told));
         let tell = move |bounds: Bounds<Pixels>, _: &mut Window, cx: &mut App| {
-            let width = f32::from(bounds.size.width);
-            let (keeper, told) = {
+            let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+            let (keeper, anchor, told) = {
                 let mut seen = seen.borrow_mut();
                 let list = Some(scroller.entity_id());
                 let state = scroller.read(cx);
                 let (now, count) = (state.logical_scroll_top(), state.item_count());
-                // The list lays out again at any other width, however little it differs.
-                let changed = seen.list == list && seen.width > 0.0 && seen.width != width;
-                let moved = !state.is_following_tail() && !seen.top.is_some_and(|then| same(then, now));
+                // The list lays out again at any other width, however little it differs. Another height moves only the
+                // end of the view off its place.
+                let changed = seen.list == list && seen.width > 0.0 && (seen.width != width || (seen.at_end && seen.height != height));
+                // A follow keeps the top at the end by itself: it moved the view only if the last draw was not there, as
+                // after a jump to the end.
+                let moved = match state.is_following_tail() {
+                    true => !seen.at_end,
+                    false => !seen.top.is_some_and(|then| near(then.into(), now.into())),
+                };
                 let keeper = match changed {
                     true => seen.keeper(room, moved.then_some((now, count)), bounds),
                     false => Keeper::Nothing,
                 };
-                (seen.list, seen.width) = (list, width);
-                seen.wanted = match keeper {
-                    Keeper::Point(wanted) => Some(wanted),
-                    _ => None,
+                let (wanted, end) = match keeper {
+                    Keeper::Point(wanted) => (Some(wanted), false),
+                    Keeper::End(wanted) => (wanted, true),
+                    Keeper::Room | Keeper::Nothing => (None, false),
                 };
+                let anchor = wanted.filter(|_| !end).map(|w| match moved {
+                    true => now,
+                    false => seen.anchor(w, seen.width / width, bounds),
+                });
+                let (top, bottom) = (f32::from(bounds.top()), f32::from(bounds.bottom()));
+                seen.wanted = wanted.map(|wanted| Put { wanted, top, bottom, end });
+                (seen.list, seen.width, seen.height, seen.up) = (list, width, height, 0.0);
                 seen.rows.clear();
-                (keeper, seen.told.clone())
+                (keeper, anchor, seen.told.clone())
             };
             let Some(told) = told else { return };
             match keeper {
                 // Before the list is laid out, so this frame already shows the end.
-                Keeper::End => told(AppMove::End, cx),
-                // Laid out from that row, so the row is measured and says where in it the point is now.
-                Keeper::Point(wanted) => {
+                Keeper::End(pressed) => {
+                    if pressed.is_some() {
+                        told(AppMove::From, cx);
+                    }
+                    told(AppMove::End, cx);
+                }
+                Keeper::Point(_) => {
                     told(AppMove::From, cx);
-                    let offset = ListOffset { item_ix: wanted.ix, offset_in_item: screen_px(0.0) };
-                    scroller.update(cx, |s, cx| s.scroll_to_offset(offset, cx));
+                    if let Some(anchor) = anchor {
+                        scroller.update(cx, |s, cx| s.scroll_to_offset(anchor, cx));
+                    }
                 }
                 Keeper::Room | Keeper::Nothing => {}
             }
@@ -207,49 +264,57 @@ impl KeepPlace {
         let seen = self.0.clone();
         let tell = move |bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
             let (top, height) = (f32::from(bounds.top()), f32::from(bounds.size.height));
-            let (wanted, told) = {
+            let (put, told, up) = {
                 let mut seen = seen.borrow_mut();
-                seen.rows.push(Row { ix, top, height });
-                let wanted = seen.wanted.take_if(|wanted| wanted.ix == ix);
+                let put = seen.wanted.take_if(|put| put.wanted.ix == ix);
                 // The press holds for the next step of a drag; `after` says where the view's top came to be.
-                if wanted.is_some_and(|w| w.pressed) {
+                if put.is_some_and(|put| put.wanted.pressed && !put.end) {
                     seen.top = None;
                 }
-                (wanted, seen.told.clone())
+                (put, seen.told.clone(), seen.up)
             };
-            let Some((wanted, told)) = wanted.zip(told) else { return };
-            let line = f32::from(px(LINE));
-            // The rows under this one are taken to keep their height: the end of a transcript is its last message.
-            let ends = wanted.under.is_some_and(|under| (1.0 - wanted.share) * height + under <= wanted.height - line);
-            // For the end, ask for less than there is under the point: the list stops at its end, and follows again.
-            let below = if ends { line } else { wanted.below };
-            let view_top = top + wanted.share * height - below;
-            let by = view_top - wanted.top;
-            if by.abs() >= 0.5 {
-                // The list takes a request only from outside its bounds, so one that moves down asks with a height.
-                let (from, to) = if by < 0.0 { (view_top, view_top) } else { (wanted.top, view_top + wanted.height) };
-                let corner = |y: f32| gpui::point(bounds.left(), screen_px(y));
-                window.request_autoscroll(Bounds::from_corners(corner(from), corner(to)));
-            }
-            let scroller = scroller.clone();
-            // After this layout, which holds the list.
-            cx.defer(move |cx| {
-                // A press stopped the follow and holds the place: the end lets both go.
-                if ends {
-                    return told(AppMove::End, cx);
-                }
-                scroller.update(cx, |s, cx| {
-                    // A list laid out at its end starts to follow again: stopped where it is, it does not move.
-                    if s.is_following_tail() {
-                        let offset = ListOffset { item_ix: ix, offset_in_item: screen_px((view_top - top).max(0.0)) };
-                        s.scroll_to_offset(offset, cx);
+            // How far up this row, and all after it, are drawn.
+            let mut up = up;
+            if let Some((put, told)) = put.zip(told) {
+                let Put { wanted, top: list_top, bottom, end } = put;
+                let point = top + wanted.share * height;
+                // How much of the row is then above the top of the view.
+                let offset = point - wanted.below - top;
+                let by = point - wanted.below - list_top;
+                let needed = match end {
+                    // The end shows the pressed point: the view stays there.
+                    true => point < list_top + f32::from(px(LINE)) && by < 0.0,
+                    false => by.abs() >= 0.5,
+                };
+                if needed {
+                    let first = top <= list_top + 0.5;
+                    // Moved rows leave no hole: the row reaches past both edges of the view. Down, at the end, rows only
+                    // leave the view.
+                    let covers = end || (offset >= -0.5 && top + height - by >= bottom - 0.5);
+                    if first && covers {
+                        up = if end { by.max(top - list_top) } else { by };
+                        seen.borrow_mut().up = up;
+                        let at = ListOffset { item_ix: ix, offset_in_item: screen_px((list_top + up - top).max(0.0)) };
+                        put_at(seen.clone(), scroller.clone(), Some(at), told, cx);
+                    } else if !end {
+                        // The list takes a request only from outside its bounds, so one that moves down asks with a
+                        // height.
+                        let view_top = point - wanted.below;
+                        let (from, to) = if by < 0.0 { (view_top, view_top) } else { (list_top, view_top + bottom - list_top) };
+                        let corner = |y: f32| gpui::point(bounds.left(), screen_px(y));
+                        window.request_autoscroll(Bounds::from_corners(corner(from), corner(to)));
+                        put_at(seen.clone(), scroller.clone(), None, told, cx);
                     }
-                });
-                told(AppMove::To, cx);
-            });
+                } else if !end {
+                    put_at(seen.clone(), scroller.clone(), None, told, cx);
+                }
+            }
+            let mut seen = seen.borrow_mut();
+            seen.rows.retain(|r| r.ix != ix);
+            seen.rows.push(Row { ix, top: top - up, height });
+            screen_px(up)
         };
-        let probe = canvas(tell, |_, _, _, _| {}).absolute().top_0().left_0().size_full();
-        div().relative().w_full().child(drawn).child(probe).into_any_element()
+        probed(div().w_full().child(drawn), tell).into_any_element()
     }
 
     /// Stands after the list: what this frame showed is what the next width starts from.
@@ -260,7 +325,18 @@ impl KeepPlace {
             let (at_end, top, count) = (!state.is_scrolled_up(), state.logical_scroll_top(), state.item_count());
             let following = state.is_following_tail();
             let mut seen = seen.borrow_mut();
+            seen.follow_front(top, count, following);
             (seen.at_end, seen.count) = (at_end, count);
+            // The row of a pressed point was not drawn: it left the view altogether. The next frame puts it back.
+            if let Some(put) = seen.wanted.take().filter(|put| put.wanted.pressed) {
+                seen.top = None;
+                let at = ListOffset { item_ix: put.wanted.ix, offset_in_item: screen_px(0.0) };
+                let scroller = scroller.clone();
+                cx.defer(move |cx| {
+                    scroller.update(cx, |s, cx| s.scroll_to_offset(at, cx));
+                });
+                return;
+            }
             // A press put back by a new width has no place yet and takes this one.
             let placed = seen.top.is_some();
             seen.press = seen.press.and_then(|press| {
@@ -268,12 +344,45 @@ impl KeepPlace {
                 let kept = !placed
                     || match following && press.at_end {
                         true => seen.drawn_at(press).is_some_and(|y| y >= f32::from(bounds.top())),
-                        false => same(press.top, top),
+                        false => near(press.top.into(), top.into()),
                     };
                 kept.then_some(Press { top, ..press })
             });
             seen.top = Some(top);
         };
         canvas(tell, |_, _, _, _| {}).absolute().top_0().left_0().size_full()
+    }
+}
+
+/// After this layout, which holds the list: takes the list `at` the place its rows were drawn at, if they were moved.
+fn put_at(seen: Rc<RefCell<Seen>>, scroller: Entity<MessageScrollerState>, at: Option<ListOffset>, told: Told, cx: &mut App) {
+    cx.defer(move |cx| {
+        if let Some(at) = at {
+            scroller.update(cx, |s, cx| s.scroll_to_offset(at, cx));
+            let state = scroller.read(cx);
+            let (top, at_end) = (state.logical_scroll_top(), !state.is_scrolled_up());
+            let mut seen = seen.borrow_mut();
+            (seen.top, seen.at_end) = (Some(top), at_end);
+            if let Some(press) = seen.press.as_mut() {
+                press.top = top;
+            }
+        }
+        told(AppMove::To, cx);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_followed_reply_of_rows_of_one_height_is_not_taken_for_a_page_put_in_front() {
+        let top = |item_ix| ListOffset { item_ix, offset_in_item: screen_px(5.0) };
+        let press = Press { ix: 3, share: 0.5, top: top(2), at_end: true };
+        let mut seen = Seen { count: 6, press: Some(press), ..Seen::default() };
+        seen.follow_front(top(3), 7, true);
+        assert_eq!(seen.press.map(|p| p.ix), Some(3));
+        seen.follow_front(top(3), 7, false);
+        assert_eq!(seen.press.map(|p| p.ix), Some(4));
     }
 }

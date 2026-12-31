@@ -60,7 +60,7 @@ impl Hold {
 }
 
 /// Whether two places are the same to the eye.
-pub(crate) fn near(a: Top, b: Top) -> bool {
+pub fn near(a: Top, b: Top) -> bool {
     a.item_ix == b.item_ix && (a.offset - b.offset).abs() < 1.0
 }
 
@@ -224,6 +224,17 @@ mod tests {
             scroll_to(place(120.0), &t.scroller, cx);
             t.app_moves(AppMove::To, cx);
             assert!(!t.hold.stands(place(120.0)));
+        });
+    }
+
+    #[gpui::test]
+    fn a_view_taken_back_to_its_end_is_held_no_more(cx: &mut gpui::TestAppContext) {
+        let transcript = gpui::AppContext::new(cx, |cx| Transcript::demo_host_rows("s", cx));
+        transcript.update(cx, |t, cx| {
+            t.hold.keep(Top { item_ix: 2, offset: 5.0 });
+            t.app_moves(AppMove::End, cx);
+            assert!(!t.hold.is_held());
+            assert!(t.scroller.read(cx).is_following_tail());
         });
     }
 }

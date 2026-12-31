@@ -23,10 +23,23 @@ const PAD: f32 = 12.0;
 type Drawn = Rc<RefCell<Vec<Option<Bounds<Pixels>>>>>;
 type Moves = Rc<RefCell<Vec<AppMove>>>;
 
+/// What a test turns besides the width, and what it reads of the rows.
+pub(crate) struct Knobs {
+    pub(crate) height: Cell<f32>,
+    /// The view does not start to follow by itself, as under a press.
+    pub(crate) held: Cell<bool>,
+    /// How many words the long message has.
+    pub(crate) words: Cell<usize>,
+    /// How often the long row was built.
+    pub(crate) renders: Cell<usize>,
+    /// Where each short row was last drawn.
+    pub(crate) tops: RefCell<[Option<f32>; 8]>,
+}
+
 pub(crate) struct Harness {
-    state: Entity<MessageScrollerState>,
+    pub(crate) state: Entity<MessageScrollerState>,
     keep: KeepPlace,
-    width: Rc<Cell<f32>>,
+    pub(crate) width: Rc<Cell<f32>>,
     drawn: Drawn,
     ended: Rc<Cell<usize>>,
     /// The number of the long message's row.
@@ -35,6 +48,7 @@ pub(crate) struct Harness {
     room: Rc<Cell<bool>>,
     /// What the list's store was told.
     moves: Moves,
+    knobs: Rc<Knobs>,
 }
 
 impl Render for Harness {
@@ -42,7 +56,7 @@ impl Render for Harness {
         let (keep, state, drawn) = (self.keep.clone(), self.state.clone(), self.drawn.clone());
         let (ending, ended, long, moves) = (state.clone(), self.ended.clone(), self.long.clone(), self.moves.clone());
         // The room's hold (`Transcript::keep_view`): a view at a sent message does not start to follow by itself.
-        if self.room.get() && state.read(cx).is_following_tail() {
+        if (self.room.get() || self.knobs.held.get()) && state.read(cx).is_following_tail() {
             let top = state.read(cx).logical_scroll_top();
             state.update(cx, |s, cx| s.scroll_to_offset(top, cx));
         }
@@ -55,12 +69,18 @@ impl Render for Harness {
         });
         let after = keep.after(state.clone());
         let (pressed, pressed_list, list) = (keep.clone(), state.clone(), state.clone());
+        let knobs = self.knobs.clone();
         let scroller = MessageScroller::new("kept", state, move |ix, _, _| {
             // Short rows, then the long message.
             let row = if ix != long.get() {
-                div().h(screen_px(100.0)).into_any_element()
+                let knobs = knobs.clone();
+                let tell = move |bounds: Bounds<Pixels>, _: &mut Window, _: &mut gpui::App| {
+                    knobs.tops.borrow_mut()[ix.min(7)] = Some(f32::from(bounds.top()));
+                };
+                div().h(screen_px(100.0)).child(canvas(tell, |_, _, _, _| {}).size_full()).into_any_element()
             } else {
-                let words = (0..WORDS).map(|word| {
+                knobs.renders.set(knobs.renders.get() + 1);
+                let words = (0..knobs.words.get()).map(|word| {
                     let drawn = drawn.clone();
                     let tell = move |bounds, _: &mut Window, _: &mut gpui::App| drawn.borrow_mut()[word] = Some(bounds);
                     div().w(screen_px(WORD.0)).h(screen_px(WORD.1)).child(canvas(tell, |_, _, _, _| {}).size_full())
@@ -76,7 +96,7 @@ impl Render for Harness {
         div()
             .relative()
             .w(screen_px(self.width.get()))
-            .h(screen_px(VIEW))
+            .h(screen_px(self.knobs.height.get()))
             .capture_any_mouse_down(move |event, _, cx| pressed.press(event.position.y, &pressed_list, cx))
             .child(before)
             .child(scroller)
@@ -92,6 +112,7 @@ pub(crate) struct Kept<'a> {
     pub(crate) long: Rc<Cell<usize>>,
     pub(crate) room: Rc<Cell<bool>>,
     pub(crate) moves: Moves,
+    pub(crate) knobs: Rc<Knobs>,
     pub(crate) cx: &'a mut VisualTestContext,
 }
 
@@ -100,6 +121,9 @@ pub(crate) struct Frame {
     pub(crate) words: Vec<Option<Bounds<Pixels>>>,
     pub(crate) at_end: bool,
     pub(crate) top: ListOffset,
+    /// How often the long row was built for this frame.
+    pub(crate) renders: usize,
+    pub(crate) tops: [Option<f32>; 8],
 }
 
 impl Frame {
@@ -120,6 +144,14 @@ pub(crate) fn open(cx: &mut TestAppContext) -> Kept<'_> {
     let moves = Moves::default();
     let told_moves = moves.clone();
     let (held, told, count) = (state.clone(), drawn.clone(), ended.clone());
+    let knobs = Rc::new(Knobs {
+        height: Cell::new(VIEW),
+        held: Cell::new(false),
+        words: Cell::new(WORDS),
+        renders: Cell::new(0),
+        tops: RefCell::default(),
+    });
+    let turned = knobs.clone();
     let (view, cx) = cx.add_window_view(move |_, _| Harness {
         state: held,
         keep: KeepPlace::default(),
@@ -129,9 +161,10 @@ pub(crate) fn open(cx: &mut TestAppContext) -> Kept<'_> {
         long: row,
         room: roomed,
         moves: told_moves,
+        knobs: turned,
     });
     cx.simulate_resize(gpui::size(screen_px(WIDE), screen_px(VIEW)));
-    let mut kept = Kept { view, state, drawn, ended, long, room, moves, cx };
+    let mut kept = Kept { view, state, drawn, ended, long, room, moves, knobs, cx };
     kept.draw();
     kept
 }
@@ -147,14 +180,25 @@ impl Kept<'_> {
 
     /// Takes the new width, says what its first frame showed, and lets the rest settle.
     pub(crate) fn width(&mut self, width: f32) -> Frame {
-        let (view, state, drawn) = (self.view.clone(), self.state.clone(), self.drawn.clone());
+        self.width_with(width, 0)
+    }
+
+    /// As `width`, with `rows` added to the list in the same frame.
+    pub(crate) fn width_with(&mut self, width: f32, rows: usize) -> Frame {
+        let (view, state, drawn, knobs) = (self.view.clone(), self.state.clone(), self.drawn.clone(), self.knobs.clone());
         let frame = self.cx.update(|window, cx| {
+            if rows > 0 {
+                state.update(cx, |s, cx| assert!(s.append(rows, cx)));
+            }
             view.read(cx).width.set(width);
             drawn.borrow_mut().iter_mut().for_each(|word| *word = None);
+            knobs.renders.set(0);
+            *knobs.tops.borrow_mut() = Default::default();
             window.refresh();
             window.draw(cx).clear(cx);
             let state = state.read(cx);
-            Frame { words: drawn.borrow().clone(), at_end: !state.is_scrolled_up(), top: state.logical_scroll_top() }
+            let (renders, tops) = (knobs.renders.get(), *knobs.tops.borrow());
+            Frame { words: drawn.borrow().clone(), at_end: !state.is_scrolled_up(), top: state.logical_scroll_top(), renders, tops }
         });
         self.draw();
         frame

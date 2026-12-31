@@ -36,6 +36,12 @@ pub struct Top {
     pub offset: f32,
 }
 
+impl From<gpui::ListOffset> for Top {
+    fn from(at: gpui::ListOffset) -> Self {
+        Self { item_ix: at.item_ix, offset: f32::from(at.offset_in_item) }
+    }
+}
+
 /// What the view reports.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
