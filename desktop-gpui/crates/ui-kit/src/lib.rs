@@ -10,6 +10,7 @@ mod banner;
 mod brand;
 mod clipboard;
 mod closable_tabs;
+mod code_asked;
 mod code_bars;
 mod code_bounds;
 mod code_colors;
@@ -68,6 +69,8 @@ mod tab_bar;
 mod tab_face;
 mod tab_model;
 mod tabs;
+#[cfg(any(test, feature = "test-support"))]
+mod test_hooks;
 mod text_lines;
 mod theme;
 mod timing;
@@ -86,6 +89,7 @@ pub use banner::{Banner, BannerTone};
 pub use brand::brand_mark;
 pub use clipboard::{clipboard_text, copy_text};
 pub use closable_tabs::{closable_tabs, ClosableTabs, TabEvent};
+pub use code_asked::code_highlights;
 pub use code_bars::{deleted_line, BarTone, CodeBar, MarkArea};
 pub use code_colors::set_code_painter;
 pub use code_language::{language_of, NO_GUESS};
@@ -143,6 +147,8 @@ pub use system_open::{open_approved, reveal, HostApproval, LocalPath, COPY_PATH,
 pub use tab_bar::MenuBuilder;
 pub use tab_model::{ClosableTab, TabHistory};
 pub use tabs::{SegmentedTabs, TabItem, ToolbarTabs, TOOLBAR_TAB_MIN_H};
+#[cfg(any(test, feature = "test-support"))]
+pub use test_hooks::{drawn_colours, spend_draw_budget};
 pub use text_lines::wrapped_lines;
 pub use theme::{
     apply, Level, Tokens, Tone, DIAGRAM_SERIES, DIAGRAM_TAG_TEXT, GAP_TIGHT, H_SCROLL_BAR_H, RADIUS_CARD, RADIUS_CONTROL, RADIUS_ISLAND,

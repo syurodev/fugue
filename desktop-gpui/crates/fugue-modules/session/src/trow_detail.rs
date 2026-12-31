@@ -36,6 +36,7 @@ pub fn render(item_id: &str, ctx: &Ctx, cx: &App) -> AnyElement {
 }
 
 fn loaded(item_id: &str, detail: &ItemDetail, ctx: &Ctx, cx: &App) -> AnyElement {
+    let spec = ctx.state.item(item_id).map(|item| &item.spec);
     let t = Tokens::of(cx);
     if detail.content_locked {
         return div()
@@ -71,7 +72,11 @@ fn loaded(item_id: &str, detail: &ItemDetail, ctx: &Ctx, cx: &App) -> AnyElement
             DetailBody::Table(table) => trow_detail_table::table(item_id, table, ctx, cx),
             DetailBody::Jira(jira) => trow_detail_table::jira(jira, cx),
             DetailBody::McpError(err) => trow_detail_table::mcp_error(item_id, err, ctx, cx),
-            DetailBody::Text(text) => trow_detail_blocks::text_block(item_id, &text.label, &text.text, &detail.labels, ctx, cx),
+            DetailBody::Text(text) => {
+                let (verb, path) = spec.map_or(("", ""), |spec| (spec.verb.as_str(), spec.path.as_str()));
+                let shown = trow_detail_blocks::read_text(item_id, verb, path, &detail.reason, &text.text, cx);
+                trow_detail_blocks::shown_block(item_id, &text.label, &text.text, shown, &detail.labels, ctx, cx)
+            }
         };
         out = out.child(el);
     }

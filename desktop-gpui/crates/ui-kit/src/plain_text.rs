@@ -74,6 +74,11 @@ impl PlainText {
         self.highlights = highlights;
         self
     }
+
+    /// The colours it was handed, for the tests of a caller.
+    pub fn highlighted(&self) -> &[(Range<usize>, HighlightStyle)] {
+        &self.highlights
+    }
 }
 
 /// The Markdown of one fenced block holding `text`: the fence is longer than any run of backticks inside. The block is
@@ -92,12 +97,15 @@ fn highlighter(colors: Arc<Mutex<Colors>>) -> Arc<Highlighter> {
     Arc::new(move |block| {
         let colors = colors.lock().unwrap_or_else(PoisonError::into_inner);
         let code = block.code();
-        // The ranges index the text; a parser that changed a byte (a NUL, say) gets plain text, not shifted colours.
-        if code.trim_end_matches('\n') != colors.text.trim_end_matches('\n') {
+        // The ranges index the text; a parser that changed a byte (a NUL, say) gets plain text, not shifted colours. It
+        // drops the last line end, both bytes of a CRLF one.
+        let ends = |text: &str| text.trim_end_matches(['\n', '\r']).len();
+        if code.get(..ends(&code)) != colors.text.get(..ends(&colors.text)) {
             return Vec::new();
         }
+        let clipped = colors.highlights.iter().map(|(range, style)| (range.start..range.end.min(code.len()), *style));
         let fits = |r: &Range<usize>| r.start < r.end && code.is_char_boundary(r.start) && code.is_char_boundary(r.end);
-        colors.highlights.iter().filter(|(range, _)| fits(range)).cloned().collect()
+        clipped.filter(|(range, _)| fits(range)).collect()
     })
 }
 
@@ -112,6 +120,8 @@ impl RenderOnce for PlainText {
         let rem = window.rem_size();
         let size = style.font_size.to_pixels(rem);
         let line = style.line_height_in_pixels(rem);
+        #[cfg(any(test, feature = "test-support"))]
+        crate::test_hooks::note_drawn(&self.id, &self.highlights);
         let block = frameless().p_0().font_family(style.font_family.clone()).text_size(size).line_height(line);
         let view_style = TextViewStyle::from_theme(&gpui_base::Theme::global(cx)).with_foreground(style.color).with_code_block(block);
 
@@ -162,12 +172,12 @@ pub fn while_selecting<E: InteractiveElement>(element: E, on_select: impl Fn(&mu
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
 
-    use gpui::{div, prelude::*, Context, TestAppContext, Window};
-    use gpui_base::text::{CodeBlock, TextViewDefaults};
+    use gpui::{div, prelude::*, Context, HighlightStyle, TestAppContext, Window};
+    use gpui_base::text::{CodeBlock, TextView, TextViewDefaults};
 
-    use super::{fenced, plain_text};
+    use super::{fenced, highlighter, plain_text, Colors, Highlights};
 
     struct Message;
 
@@ -195,6 +205,39 @@ mod tests {
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(asked.load(Ordering::Relaxed), 0);
+    }
+
+    struct Code(Arc<Mutex<Vec<Highlights>>>);
+
+    impl gpui::Render for Code {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let text = "a\r\nbb\r\n";
+            let highlights = [0..1, 3..5, 5..7].map(|range| (range, HighlightStyle::default())).to_vec();
+            let paint = highlighter(Arc::new(Mutex::new(Colors { text: text.into(), highlights })));
+            let seen = self.0.clone();
+            let view = TextView::markdown("code", fenced(text));
+            div().child(view.shared_code_block_highlighter(Arc::new(move |block: &CodeBlock| {
+                seen.lock().unwrap().push(paint(block));
+                Vec::new()
+            })))
+        }
+    }
+
+    /// The parser drops the last line end of a CRLF text, both bytes: the colours must stay.
+    #[gpui::test]
+    fn a_crlf_text_keeps_its_colours(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            crate::apply(gpui_component::ThemeMode::Dark, cx);
+        });
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let held = seen.clone();
+        let (_, cx) = cx.add_window_view(|_, _| Code(held));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let seen = seen.lock().unwrap();
+        let ranges: Vec<_> = seen.first().into_iter().flatten().map(|(range, _)| range.clone()).collect();
+        assert_eq!(ranges, [0..1, 3..5]);
     }
 
     #[test]

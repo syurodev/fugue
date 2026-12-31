@@ -1,6 +1,6 @@
-//! The host's rows of a session, said by a test: what the transcript draws as a turn goes on, with no link behind it.
+//! The host's rows of a session and the details of its items, said by a test: what the transcript draws as a turn goes on, with no link behind it.
 
-use fugue_hostlink::{Live, RowsWindow};
+use fugue_hostlink::{ItemDetail, Live, RowsUpdate, RowsWindow};
 use gpui::Context;
 
 use crate::rows_model::Read;
@@ -32,5 +32,11 @@ impl Transcript {
         };
         let step = live.rows.on_window(session_id, tag, Ok(Box::new(window)));
         self.finish(step, cx);
+    }
+
+    /// The host answered the read of an open item with `detail`.
+    pub fn report_detail(&mut self, session_id: &str, detail: ItemDetail, cx: &mut Context<Self>) {
+        let (session_id, item_id) = (session_id.to_owned(), detail.item_id.clone());
+        self.apply_rows(RowsUpdate::Detail { session_id, item_id, full: false, result: Ok(Box::new(detail)) }, cx);
     }
 }

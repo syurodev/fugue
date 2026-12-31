@@ -118,11 +118,11 @@ fn a_used_parser_colours_as_a_new_one_does() {
     let (first, next) = ("/* a comment left open", "fn a() {\n    let b = \"c\"; // d\n}\n");
     let theme = HighlightTheme::default_dark();
     let mut fresh = Painter::default();
-    let expected = fresh.parse("rust", next, &theme);
+    let expected = fresh.parse("rust", next, &theme).0;
     assert!(expected.iter().flatten().any(|(_, style)| style.color.is_some()));
     let mut used = Painter::default();
     used.parse("rust", first, &theme);
-    assert_eq!(used.parse("rust", next, &theme), expected);
+    assert_eq!(used.parse("rust", next, &theme).0, expected);
 }
 
 #[test]
@@ -286,4 +286,76 @@ fn a_bare_block_is_coloured_as_what_it_plainly_is_and_the_apps_own_fence_is_not(
 fn a_guessed_xml_block_is_read_by_the_grammar_of_that_name() {
     let tag = crate::language_of(None, "<?xml version=\"1.0\"?>\n<a/>").unwrap_or_default();
     assert_eq!(crate::languages::grammar_of_tag(&tag), Some("xml"));
+}
+
+/// "Show full output" hands a card the whole of a text it has colours for the start of.
+#[test]
+fn a_card_is_parsed_whole_where_a_growing_block_keeps_its_old_colours() {
+    let theme = HighlightTheme::default_dark();
+    let short = "let a = 1;\n".repeat(REPARSE_BYTES / 10);
+    let long = format!("{short}let b = 2;\n");
+    let mut painter = Painter::default();
+    painter.paint("rust", &short, &theme);
+    let past = |styles: &Highlights| styles.iter().any(|(range, style)| range.start >= short.len() && style.color.is_some());
+    assert!(!past(&painter.paint("rust", &long, &theme)));
+    assert!(painter.card("rust", &long, &theme).is_some_and(|styles| past(&styles)));
+}
+
+#[test]
+fn a_card_the_draw_had_no_time_for_is_coloured_at_a_later_one() {
+    let theme = HighlightTheme::default_dark();
+    let mut painter = Painter { spent: DRAW_BUDGET * 3, ..Painter::default() };
+    assert_eq!(painter.card("rust", "let a = 1;", &theme), None);
+    painter.spent = Duration::ZERO;
+    assert!(painter.card("rust", "let a = 1;", &theme).is_some_and(|styles| !styles.is_empty()));
+}
+
+#[test]
+fn a_card_that_is_never_parsed_in_time_is_tried_a_few_times_then_left_plain() {
+    let theme = HighlightTheme::default_dark();
+    let code = "let a = \"b\"; // c\n".repeat(4000);
+    let mut painter = Painter { parse_budget: Some(Duration::ZERO), ..Painter::default() };
+    let draw = |painter: &mut Painter| {
+        painter.spent = Duration::ZERO;
+        painter.card("rust", &code, &theme)
+    };
+    for _ in 1..CARD_PARSES {
+        assert_eq!(draw(&mut painter), None);
+    }
+    assert_eq!(draw(&mut painter), Some(Vec::new()));
+    // Nothing is parsed again, so nothing is spent.
+    assert_eq!(draw(&mut painter), Some(Vec::new()));
+    assert_eq!((painter.spent, painter.seen.len()), (Duration::ZERO, 1));
+}
+
+#[gpui::test]
+fn a_caller_is_answered_as_a_card_and_told_when_there_was_no_time(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        crate::theme::apply(ThemeMode::Dark, cx);
+        let short = "let a = 1;\n".repeat(REPARSE_BYTES / 10);
+        let long = format!("{short}let b = 2;\n");
+        let theme = cx.theme().highlight_theme.clone();
+        PAINTER.with(|painter| painter.borrow_mut().parse_budget = None);
+        colours("rust", &short, &theme);
+        PAINTER.with(|painter| painter.borrow_mut().spent = DRAW_BUDGET * 3);
+        assert_eq!(crate::code_highlights("rust", &long, cx), None);
+        PAINTER.with(|painter| painter.borrow_mut().spent = Duration::ZERO);
+        let styles = crate::code_highlights("rust", &long, cx).unwrap_or_default();
+        assert!(styles.iter().any(|(range, style)| range.start >= short.len() && style.color.is_some()));
+    });
+}
+
+/// A card has the limits of a block: a long run is left out of the parse, and a TypeScript text past its own stays plain.
+#[test]
+fn a_card_has_the_limits_of_a_block_and_its_colours_keep_their_places() {
+    PAINTER.with(|painter| painter.borrow_mut().parse_budget = None);
+    let theme = HighlightTheme::default_dark();
+    let large = "let a = 1;\n".repeat(1000);
+    assert_eq!(card_colours("typescript", &large, &theme), Some(Vec::new()));
+    let code = format!("let a = \"{}\"; // c\n", "A".repeat(20_000));
+    let comment = code.find("//").unwrap_or_default();
+    let styles = card_colours("rust", &code, &theme).unwrap_or_default();
+    // Where the comment is in the whole text, not where it was in what was parsed.
+    assert!(styles.iter().any(|(range, style)| range.start == comment && style.color.is_some()), "{styles:?}");
 }

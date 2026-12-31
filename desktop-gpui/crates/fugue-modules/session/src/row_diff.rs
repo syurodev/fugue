@@ -52,7 +52,7 @@ pub fn render(id: u64, diff: &Arc<Diff>, cx: &App) -> impl IntoElement {
         .iter()
         .map(|line| {
             let (tint, color, sign) = tint(line.op);
-            DiffRow { gutter: sign.into(), text: &line.text, color, bold: false, tint }
+            DiffRow { gutter: sign.into(), text: &line.text, color, bold: false, tint, spans: Vec::new() }
         })
         .collect();
     let lines = div().min_w_full().flex_none().font_family(mono).text_size(px(12.0)).line_height(px(16.0)).child(diff_text::lines(
