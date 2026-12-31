@@ -45,9 +45,10 @@ pub use pool::{Lease, POOL_IDLE_TIMEOUT};
 pub use ports::{Answer, Host, SshConfigs, TunnelForward};
 pub use service::{ConfigUser, Database, ParsedUrl, Parts};
 pub use session::{
-    is_session_unimplemented, warning_reasons_of, DbValue, DbValueKind, QueryResult, ResultColumn, RunInput, RunOutput, SessionInfo,
-    StatementError, WarningRequired, CANCEL_STOP_WAIT, DEFAULT_PAGE_ROWS, MAX_PAGE_BYTES, MAX_PAGE_ROWS, MAX_RUN_RESPONSE_BYTES,
-    MAX_SESSIONS_PER_CONNECTION, MAX_SQL_BYTES, MAX_STATEMENTS, SESSION_IDLE_TIMEOUT,
+    is_session_unimplemented, warning_reasons_of, CellData, DbValue, DbValueKind, QueryResult, ResultColumn, RunInput, RunOutput,
+    SessionInfo, StatementError, TxState, WarningRequired, CANCEL_STOP_WAIT, CURSOR_BATCH_MAX_ROWS, CURSOR_IDLE_TIMEOUT, DEFAULT_PAGE_ROWS,
+    MAX_FETCH_CELL_BYTES, MAX_PAGE_BYTES, MAX_PAGE_ROWS, MAX_RUN_RESPONSE_BYTES, MAX_SERVICE_CELL_BYTES, MAX_SESSIONS_PER_CONNECTION,
+    MAX_SESSION_CELL_BYTES, MAX_SQL_BYTES, MAX_STATEMENTS, SESSION_IDLE_TIMEOUT,
 };
 pub use testconn::{StepEvent, TestInput, TestResult, TestStep, TestStepStatus, CONNECT_TIMEOUT};
 pub use validate::validate_name;

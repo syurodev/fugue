@@ -2125,7 +2125,8 @@ Part 3a (PostgreSQL query sessions: `OpenSession`, `CloseSession`, `RunQuery`, `
 - `CancelRequest` goes on its own connection with the session's TLS mode and its own
   `TunnelForward`; the session waits (bounded by `CANCEL_TIMEOUT` = 5 s) for the server to close
   that connection before accepting another statement, and drops the session if the statement does not
-  end within 30 s of the cancel.
+  end within 30 s of the cancel. If the cancel connection never reaches EOF (timeout or error), the
+  session is closed so a late cancel cannot hit the next statement (any open transaction is lost).
 - Prod warning (`database.warning_required`) returns `ErrorDetail.warning_reasons` in fixed order
   (`write`, `ddl`, `unknown`, `no_where`, `untrusted`) before anything runs, and re-checks session
   trust before each statement inside the run.
@@ -2142,10 +2143,90 @@ Part 3a (PostgreSQL query sessions: `OpenSession`, `CloseSession`, `RunQuery`, `
     trigger answers the batched `Sync` and ignores `CopyFail`, desyncing the next statement), then
     sends `CopyFail` followed by a single `Sync`, and reports `database.query_failed` instead of
     `canceled` even when PostgreSQL replies with SQLSTATE `57014`.
-  - One `RunQuery` response is capped strictly under 24 MiB (trimming trailing rows and setting `cut`
-    if protobuf framing would push it over).
+  - One `RunQuery` response is capped strictly under 24 MiB (trimming trailing rows first, then
+    dropping columns and notices on later/over-budget statements with `cut = true`, keeping every
+    statement's outcome).
   - Limitation over SSH: on vault lock, SSH may close the underlying tunnel before the session's
     `CancelRequest` can open a new `TunnelForward` over it.
+
+Part 3b (PostgreSQL result paging, full cells, and transactions: `FetchPage`, `FetchCell`,
+`TransactionState`, `Commit`, `Rollback`):
+
+- A portal cursor is kept only for the **last** statement of a run when it returns rows, is
+  classified `Read`, and is not mutating (after `distrust()`), and more rows exist (`has_more =
+  true`, `cut = false`). It runs `Parse`, `Bind`, `Describe('P', "")`, `Flush`, then fetches batches
+  with `Execute(n) + Flush` (no `Sync`), draining each batch completely to `PortalSuspended` or
+  `CommandComplete` so no unread rows remain on the socket (avoiding the SSH forward's 20 s reader
+  stall timeout). Closing a cursor sends `Close('P', "") + Sync` and reads to `ReadyForQuery` (no
+  `CancelRequest`, no drain), committing implicit autocommit transactions while preserving `BEGIN`
+  (`'T'`).
+- Held-row bound: each `Execute(n)` batch sizes `n` adaptively from the rows already seen: it
+  starts at 16 (`CURSOR_BATCH_INITIAL`), doubles each batch up to 512 (`CURSOR_BATCH_MAX_ROWS`), and
+  clamps to both `need` (`page_rows - fetched + 1`) and `remaining_page_bytes / max(avg_row_bytes, 16)`.
+  At most 512 rows can arrive in one batch (if row width jumps mid-result, a single batch can hold
+  up to `512 × row_size` before stopping; the server is never allowed to send more rows than `n` —
+  an over-send is treated as a protocol error and closes the session). Once one row does not fit on
+  the current page, that row and every subsequent row are held in order for the next page.
+  The first row of a page is kept even above 16 MiB up to the 24 MiB response budget; a row larger
+  than the response budget ends the result with `cut = true, has_more = false`.
+- Cursor close and errors: `close_portal` runs under a 5 s bound (`CURSOR_CLOSE_TIMEOUT`). A close
+  that runs ahead of `RunQuery`, `Commit`, `Rollback` or an idle expiry drops the socket only on
+  that bound, `Close`, or lease cancellation. A `CancelQuery` during it never drops the socket or
+  sends a `CancelRequest`, so an open transaction survives: ahead of a `RunQuery` it answers `true`
+  and that run sends no statement (its first result is `canceled`), otherwise it answers `false`. While an
+  **idle-expiry** close is in flight nothing is running for the user, so `RunQuery`, `FetchPage`,
+  `Commit` and `Rollback` are not refused as busy: they are held and handled after the close, in
+  arrival order (`FetchPage` then answers `database.cursor_expired`). A `CancelQuery` then answers
+  `true` only if it cancels a held `RunQuery`. `Close` and lease cancellation end the wait at once
+  and held commands answer `database.session_not_found`.
+  `pg::terminate_conn` likewise caps its write at 2 s (`TERMINATE_TIMEOUT`). `read_cursor_page` inspects `reader.error`
+  **after** `close_portal` finishes so implicit-commit errors (such as deferred foreign-key
+  violations) are surfaced as `database.query_failed`. When `close_cursor` runs ahead of `Commit` or
+  `Rollback`, a close error fails that RPC with `database.query_failed` (no server text). When
+  `close_cursor` runs for a new `RunQuery` or an idle cursor expiry, no RPC owns the old cursor, so
+  after reaching `ReadyForQuery` the implicit-commit error text is dropped (a dead socket still
+  closes the session).
+- Notices and cancellation during paging: notices collected so far are returned on **every** page
+  (counted against the 24 MiB response budget, dropping excess notices with `cut = true`). If a
+  `CancelQuery` or close arrives between batches while rows may still remain (held or portal not
+  exhausted), the result carries `canceled` instead of looking complete.
+- Differences from the Go host:
+  - Mutating statements (including `DELETE ... RETURNING`), `Unknown` statements, and non-last
+    statements do **not** keep a cursor: they run to `ReadyForQuery` immediately so changes are
+    committed before the reply arrives. (Go keeps a cursor on `DELETE ... RETURNING`, which leaves
+    the change uncommitted until `Sync`.)
+  - An admitted `RunQuery` closes any open cursor **before** its trust and `warning_required` check
+    so a `ParameterStatus` change from the cursor's statement (e.g., `set_config`) is observed at
+    `ReadyForQuery`; therefore a run refused with `database.warning_required` has already closed
+    the previous cursor. Runs refused as busy, too large, or empty keep the cursor.
+  - A `FetchPage` whose caller drops inside a user transaction (`tx_status != 'I'`) sends **no**
+    `CancelRequest`: it consumes no held row if it left before the page began, otherwise stops at
+    the next batch boundary and holds what was read for the next `FetchPage`, keeping the cursor
+    open. A row already dropped as too large stays recorded, so the later page still ends with `cut =
+    true`. A `CancelQuery` or close still cancels. In autocommit it cancels like `RunQuery`.
+    Limitation: there is no acknowledgement of a reply, so a caller that drops after the last check,
+    just before the reply is sent, loses that page inside a transaction.
+- Idle cursors close after 5 minutes on the injected clock (never while fetching, and closing an
+  idle cursor does not extend the 30-minute session idle deadline). `FetchPage` extends session
+  idle, restarts the cursor's 5 minutes when it keeps the cursor (also when it pauses), and writes
+  no history entry. Suspended cursors are not "running": `CancelQuery` returns
+  `false`. Unknown, closed, or replaced `query_id` returns `database.cursor_expired`.
+- `FetchCell` keeps every truncated cell of the latest run with incremental byte reservation
+  (never allocating from declared server lengths): 16 MiB per cell, 64 MiB per session (FIFO
+  eviction enforced via a non-reentrant `SessionQuota` over the 256 MiB service budget, including
+  in-flight cells staged during the current page so newer rows evict older rows and one session
+  never exceeds 64 MiB), 256 MiB across all sessions. Undelivered/dropped/cut rows automatically
+  return their reserved budget via `Drop`. Cleared on an admitted `RunQuery` and when the session
+  ends (including vault lock). Answers while a statement runs. `data` holds raw bytes (`bytea`
+  decoded), `length` the full length, and `truncated` when `data` is shorter.
+- `TransactionState` reads an atomic snapshot of the last `ReadyForQuery` status (`open` for `T` or
+  `E`, `failed` for `E`) and answers immediately with `running = true` while a statement runs.
+  `Commit` and `Rollback` close any open cursor first, run via the extended protocol without
+  caller-drop cancellation, never retry, report `database.unreachable` (closing the session) on lost
+  connection, and report `database.query_failed` with no server text on server error. `COMMIT` of a
+  failed transaction rolls back without error and returns `open = false`. Closing the session,
+  30-minute idle, vault lock, save, or delete drops the connection without `Sync` so the server
+  rolls back any open transaction.
 
 Stricter than the Go host, or different:
 

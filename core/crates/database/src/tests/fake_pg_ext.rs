@@ -13,6 +13,10 @@ use tokio::task::JoinHandle;
 use tokio_rustls::TlsAcceptor;
 
 use super::fake_pg_ext_actions::{read_msg, run_action, send_param, write_frame};
+pub(crate) use super::fake_pg_ext_portal::ExtAction;
+use super::fake_pg_ext_portal::{
+    describe_action, exec_portal_batch, handle_tx_command, parse_bind_result_formats, DescribeOut, ExtFaults, PortalState,
+};
 
 pub(crate) const CANCEL_CODE: u32 = 80877102;
 pub(crate) const SSL_CODE: u32 = 80877103;
@@ -29,34 +33,22 @@ pub(crate) struct ExtCol {
     pub(crate) oid: u32,
 }
 
-#[derive(Clone)]
-pub(crate) enum ExtAction {
-    Rows { cols: Vec<ExtCol>, rows: Vec<Vec<Option<Vec<u8>>>>, notices: Vec<(String, String)>, tag: String },
-    HugeCell { oid: u32, prefix: Vec<u8>, total_bytes: usize, fill: u8 },
-    ManyRows { oid: u32, count: usize, cell_len: usize, fill: u8 },
-    SetParam { name: String, value: String },
-    CopyIn,
-    CopyInEarlyError,
-    CopyOut { data_bytes: usize },
-    CopyBoth,
-    Error { sqlstate: String, message: String, position: u32 },
-    FatalErrorDrop { sqlstate: String, message: String },
-    WaitCancel,
-    WaitCancelThenOk,
-    HangForever,
-    DropSocket,
-    OversizedNotice,
-}
-
 #[derive(Default)]
 pub(crate) struct ExtObserved {
     pub(crate) saw_simple_query: bool,
     pub(crate) queries: Vec<String>,
+    pub(crate) parsed: Vec<String>,
     pub(crate) result_formats: Vec<Vec<i16>>,
     pub(crate) cancels: Vec<(i32, i32)>,
     pub(crate) cancel_was_tls: Vec<bool>,
     pub(crate) saw_copy_fail: bool,
     pub(crate) saw_terminate: bool,
+    pub(crate) terminated_conns: Vec<usize>,
+    pub(crate) execute_limits: Vec<i32>,
+    pub(crate) close_count: usize,
+    pub(crate) sync_count: usize,
+    pub(crate) tx_statuses_at_sync: Vec<u8>,
+    pub(crate) saw_portal_suspended: bool,
 }
 
 type Handler = Arc<dyn Fn(&str) -> ExtAction + Send + Sync>;
@@ -71,28 +63,12 @@ pub(crate) struct ExtConfig {
     pub(crate) query_started: Option<Arc<Notify>>,
     pub(crate) cancel_seen: Option<Arc<Notify>>,
     pub(crate) cancel_closed: Option<Arc<AtomicBool>>,
+    pub(crate) terminate_seen: Option<Arc<Notify>>,
     pub(crate) hang_after_n_conns: Option<usize>,
     pub(crate) startup_seen: Option<Arc<Notify>>,
     pub(crate) release_startup: Option<Arc<Notify>>,
-}
-
-impl ExtConfig {
-    pub(crate) fn new(handler: impl Fn(&str) -> ExtAction + Send + Sync + 'static) -> Self {
-        Self {
-            ssl: ExtSsl::Plain,
-            md5_auth: None,
-            client_encoding: "UTF8".to_owned(),
-            standard_conforming_strings: "on".to_owned(),
-            cancel_hold: Duration::ZERO,
-            handler: Arc::new(handler),
-            query_started: None,
-            cancel_seen: None,
-            cancel_closed: None,
-            hang_after_n_conns: None,
-            startup_seen: None,
-            release_startup: None,
-        }
-    }
+    pub(crate) batch_pause_at: Option<(usize, Arc<Notify>, Arc<Notify>)>,
+    pub(crate) faults: ExtFaults,
 }
 
 pub(crate) struct FakePgExt {
@@ -249,10 +225,21 @@ async fn handle_startup_and_loop<S: AsyncRead + AsyncWrite + Unpin>(
 
     let mut cur_sql = String::new();
     let mut tx_status = b'I';
+    let mut portal: Option<PortalState> = None;
+    let mut pending_action: Option<ExtAction> = None;
+    let mut pending_nodata = false;
+    let mut saw_close_before_sync = false;
+    let mut exec_seq = 0usize;
     while let Ok((tag, body)) = read_msg(s).await {
         match tag {
             b'X' => {
-                obs.lock().unwrap().saw_terminate = true;
+                let mut g = obs.lock().unwrap();
+                g.saw_terminate = true;
+                g.terminated_conns.push(conn_idx);
+                drop(g);
+                if let Some(n) = &cfg.terminate_seen {
+                    n.notify_waiters();
+                }
                 break;
             }
             b'Q' => {
@@ -264,6 +251,10 @@ async fn handle_startup_and_loop<S: AsyncRead + AsyncWrite + Unpin>(
                 let after = &body[first_nul + 1..];
                 let q_nul = after.iter().position(|&b| b == 0).unwrap_or(after.len());
                 cur_sql = String::from_utf8_lossy(&after[..q_nul]).into_owned();
+                obs.lock().unwrap().parsed.push(cur_sql.clone());
+                portal = None;
+                pending_action = None;
+                pending_nodata = false;
                 write_frame(s, b'1', &[]).await?;
             }
             b'B' => {
@@ -273,50 +264,108 @@ async fn handle_startup_and_loop<S: AsyncRead + AsyncWrite + Unpin>(
                     rest = rest.get(n + 1..).unwrap_or(&[]);
                 }
                 obs.lock().unwrap().result_formats.push(parse_bind_result_formats(rest));
+                portal = None;
+                pending_action = None;
+                pending_nodata = false;
                 write_frame(s, b'2', &[]).await?;
             }
-            b'D' | b'H' => {}
-            b'f' => obs.lock().unwrap().saw_copy_fail = true,
-            b'E' => {
-                let sql = cur_sql.clone();
-                obs.lock().unwrap().queries.push(sql.clone());
-                if let Some(n) = &cfg.query_started {
-                    n.notify_waiters();
+            b'D' => {
+                let action = (cfg.handler)(&cur_sql);
+                match describe_action(s, action).await? {
+                    DescribeOut::Portal(p) => {
+                        portal = Some(p);
+                        pending_action = None;
+                        pending_nodata = false;
+                    }
+                    DescribeOut::Deferred(a) => {
+                        pending_action = Some(a);
+                        pending_nodata = true;
+                    }
                 }
-                run_action(s, (cfg.handler)(&sql), &obs, &cn, &mut tx_status).await?;
             }
-            b'S' => write_frame(s, b'Z', &[tx_status]).await?,
+            b'H' => {}
+            b'f' => obs.lock().unwrap().saw_copy_fail = true,
+            b'C' => {
+                obs.lock().unwrap().close_count += 1;
+                if cfg.faults.hang_on_close {
+                    std::future::pending::<()>().await;
+                }
+                let first_close = obs.lock().unwrap().close_count == 1;
+                if let Some((seen, rel)) = cfg.faults.pause_on_close.as_ref().filter(|_| first_close) {
+                    let w = rel.notified();
+                    tokio::pin!(w);
+                    w.as_mut().enable();
+                    seen.notify_waiters();
+                    w.await;
+                }
+                saw_close_before_sync = true;
+                portal = None;
+                pending_action = None;
+                pending_nodata = false;
+                write_frame(s, b'3', &[]).await?;
+            }
+            b'E' => {
+                exec_seq += 1;
+                if let Some((at, seen, rel)) = &cfg.faults.pause_before_execute {
+                    if exec_seq == *at {
+                        let w = rel.notified();
+                        tokio::pin!(w);
+                        w.as_mut().enable();
+                        seen.notify_waiters();
+                        w.await;
+                    }
+                }
+                let n = body.iter().position(|&b| b == 0).unwrap_or(body.len());
+                let max_rows = body.get(n + 1..n + 5).map(|b| i32::from_be_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0);
+                obs.lock().unwrap().execute_limits.push(max_rows);
+                if let Some(p) = portal.as_mut() {
+                    if p.cursor == 0 {
+                        obs.lock().unwrap().queries.push(cur_sql.clone());
+                        if let Some(notify) = &cfg.query_started {
+                            notify.notify_waiters();
+                        }
+                    } else if p.wait_cancel_at_row.is_some() {
+                        if let Some(notify) = &cfg.query_started {
+                            notify.notify_waiters();
+                        }
+                    }
+                    let done =
+                        exec_portal_batch(s, p, max_rows, &obs, &cn, &mut tx_status, cfg.batch_pause_at.as_ref(), &cfg.faults).await?;
+                    if done {
+                        portal = None;
+                    }
+                } else {
+                    let sql = cur_sql.clone();
+                    obs.lock().unwrap().queries.push(sql.clone());
+                    if let Some(notify) = &cfg.query_started {
+                        notify.notify_waiters();
+                    }
+                    let action = pending_action.take().unwrap_or_else(|| (cfg.handler)(&sql));
+                    let skip_nodata = std::mem::take(&mut pending_nodata);
+                    if !handle_tx_command(s, &sql, &action, &mut tx_status).await? {
+                        run_action(s, action, &obs, &cn, &mut tx_status, skip_nodata).await?;
+                    }
+                }
+            }
+            b'S' => {
+                if saw_close_before_sync {
+                    saw_close_before_sync = false;
+                    if let Some((ref st, ref msg)) = cfg.faults.close_error {
+                        super::fake_pg_ext_actions::send_error(s, st, msg, 0).await?;
+                    }
+                }
+                {
+                    let mut g = obs.lock().unwrap();
+                    g.sync_count += 1;
+                    g.tx_statuses_at_sync.push(tx_status);
+                }
+                portal = None;
+                pending_action = None;
+                pending_nodata = false;
+                write_frame(s, b'Z', &[tx_status]).await?;
+            }
             _ => {}
         }
     }
     Ok(())
-}
-
-fn parse_bind_result_formats(mut rest: &[u8]) -> Vec<i16> {
-    if rest.len() < 2 {
-        return Vec::new();
-    }
-    let nf = u16::from_be_bytes([rest[0], rest[1]]) as usize;
-    rest = rest.get(2 + nf * 2..).unwrap_or(&[]);
-    if rest.len() < 2 {
-        return Vec::new();
-    }
-    let np = u16::from_be_bytes([rest[0], rest[1]]) as usize;
-    rest = &rest[2..];
-    for _ in 0..np {
-        if rest.len() < 4 {
-            return Vec::new();
-        }
-        let plen = i32::from_be_bytes([rest[0], rest[1], rest[2], rest[3]]);
-        rest = &rest[4..];
-        if plen > 0 {
-            rest = rest.get(plen as usize..).unwrap_or(&[]);
-        }
-    }
-    if rest.len() < 2 {
-        return Vec::new();
-    }
-    let nr = u16::from_be_bytes([rest[0], rest[1]]) as usize;
-    rest = &rest[2..];
-    (0..nr).filter_map(|i| rest.get(i * 2..i * 2 + 2).map(|b| i16::from_be_bytes([b[0], b[1]]))).collect()
 }

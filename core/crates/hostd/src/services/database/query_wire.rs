@@ -1,6 +1,8 @@
-//! Wire conversions for `OpenSession`, `CloseSession`, `RunQuery`, and `CancelQuery`.
+//! Wire conversions for query session RPCs (`OpenSession` through `Rollback`).
 
-use fugue_database::{DbValue, DbValueKind, QueryResult, ResultColumn, RunOutput, StatementError, StatementKind, MAX_RUN_RESPONSE_BYTES};
+use fugue_database::{
+    CellData, DbValue, DbValueKind, QueryResult, ResultColumn, RunOutput, StatementError, StatementKind, TxState, MAX_RUN_RESPONSE_BYTES,
+};
 use fugue_proto::generated::fugue::database::v1 as pb;
 use fugue_rpc::encode_message;
 
@@ -130,4 +132,55 @@ pub(super) fn run_output(out: RunOutput) -> pb::RunQueryResponse {
         break;
     }
     resp
+}
+
+/// Converts a single `FetchPage` result and keeps its encoded size strictly under `24 MiB`.
+pub(super) fn fetch_page_output(result: QueryResult) -> pb::FetchPageResponse {
+    let res = db_result(result);
+    let mut est = 128usize;
+    for c in &res.columns {
+        est = est.saturating_add(c.name.len() + c.type_name.len() + 32);
+    }
+    for n in &res.notices {
+        est = est.saturating_add(n.len() + 16);
+    }
+    for row in &res.rows {
+        est = est.saturating_add(16);
+        for cell in &row.cells {
+            est = est.saturating_add(cell.text.len() + 48);
+        }
+    }
+    let mut resp = pb::FetchPageResponse { result: res.into(), ..Default::default() };
+    if est < MAX_RUN_RESPONSE_BYTES {
+        return resp;
+    }
+    while encode_message(&resp).len() >= MAX_RUN_RESPONSE_BYTES {
+        let r = resp.result.get_or_insert_default();
+        if r.rows.pop().is_some() {
+            r.cut = true;
+            continue;
+        }
+        if !r.columns.is_empty() || !r.notices.is_empty() {
+            r.columns.clear();
+            r.notices.clear();
+            r.cut = true;
+            continue;
+        }
+        break;
+    }
+    resp
+}
+
+pub(super) fn fetch_cell_output(cell: CellData) -> pb::FetchCellResponse {
+    pb::FetchCellResponse {
+        kind: value_kind(cell.kind).into(),
+        data: cell.data,
+        length: cell.length,
+        truncated: cell.truncated,
+        ..Default::default()
+    }
+}
+
+pub(super) fn tx_state(st: TxState) -> pb::DbTransactionState {
+    pb::DbTransactionState { open: st.open, failed: st.failed, running: st.running, ..Default::default() }
 }

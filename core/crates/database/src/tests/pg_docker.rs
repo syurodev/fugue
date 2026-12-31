@@ -138,6 +138,7 @@ async fn run_session_suite(f: &Fixture, conn_id: &str) {
     let alive = f.db.run_query(run_in(&s1.session_id, "SELECT 99")).await.unwrap();
     assert_eq!(alive.results[0].rows[0][0].int_value, 99);
 
+    super::pg_docker_paging::run_paging_suite(f, &s1.session_id, &s2.session_id).await;
     f.db.run_query(run_in(&s1.session_id, "DROP TABLE IF EXISTS fugue_sess_it")).await.unwrap();
     f.db.close_session(&s1.session_id, "").await.unwrap();
     f.db.close_session(&s2.session_id, "").await.unwrap();

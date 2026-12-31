@@ -1,6 +1,5 @@
 //! Targeted regression tests for PR #779 review findings 1, 2, 4, 5, and 6.
 
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -106,27 +105,38 @@ async fn finding2_cancel_during_succeeding_stmt1_marks_stmt2_canceled() {
 
 #[tokio::test]
 async fn finding4_dropping_database_without_close_terminates_session_actor() {
-    let pg = FakePgExt::start(ExtConfig::new(|_| ExtAction::Rows {
-        cols: Vec::new(),
-        rows: Vec::new(),
-        notices: Vec::new(),
-        tag: "SELECT 1".to_owned(),
-    }))
+    let terminated = Arc::new(Notify::new());
+    let pg = FakePgExt::start(ExtConfig {
+        terminate_seen: Some(Arc::clone(&terminated)),
+        ..ExtConfig::new(|_| ExtAction::Rows { cols: Vec::new(), rows: Vec::new(), notices: Vec::new(), tag: "SELECT 1".to_owned() })
+    })
     .await;
 
     let f = Fixture::new().await;
     let c = f.save(pg_draft("f4-drop", pg.addr.port()), "").await.unwrap();
     let _sess = f.db.open_session(&c.id, "", "").await.unwrap();
     let weak_db = Arc::downgrade(&f.db);
+    let wait_term = terminated.notified();
+    tokio::pin!(wait_term);
+    wait_term.as_mut().enable();
     drop(f);
     assert!(weak_db.upgrade().is_none(), "SessionActor must not keep Database alive");
-    for _ in 0..50 {
-        if pg.obs.lock().unwrap().saw_terminate {
-            break;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if pg.obs.lock().unwrap().terminated_conns.contains(&2) {
+                break;
+            }
+            wait_term.as_mut().await;
+            wait_term.set(terminated.notified());
+            wait_term.as_mut().enable();
+            if pg.obs.lock().unwrap().terminated_conns.contains(&2) {
+                break;
+            }
         }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert!(pg.obs.lock().unwrap().saw_terminate || pg.connects.load(Ordering::SeqCst) >= 2);
+    })
+    .await
+    .unwrap();
+    assert!(pg.obs.lock().unwrap().terminated_conns.contains(&2), "session connection (2) must receive Terminate");
 }
 
 #[tokio::test]
