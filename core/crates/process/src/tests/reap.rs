@@ -157,7 +157,9 @@ async fn a_stale_token_signals_nothing_and_a_matching_one_reaps_the_tree() {
     let outcome = reap(&stale, &ReapOptions::default()).await;
     assert!(!outcome.tree_confirmed_gone());
     assert!(owned.alive());
-    let outcome = reap(proc.identity(), &ReapOptions::default()).await;
+    // A loaded macOS runner took longer than the second a host waits.
+    let patient = ReapOptions { kill_wait: Duration::from_secs(20), ..ReapOptions::default() };
+    let outcome = reap(proc.identity(), &patient).await;
     assert_eq!(outcome.proof, unknown(Reason::GroupEmpty));
     assert!(outcome.tree_confirmed_gone());
     owned.gone().await;
