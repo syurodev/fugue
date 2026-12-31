@@ -76,10 +76,7 @@ impl AppFrame {
                 }
                 _ => Content::Module,
             },
-            SlotKind::Subagents => {
-                let views = self.subagents_session.as_deref().and_then(|id| self.session_views.get(id));
-                Content::Subagents(views.map(|views| views.subagents.clone()))
-            }
+            SlotKind::Subagents => Content::Subagents(self.run_slots.get(&slot.id).map(|held| held.view.clone())),
             _ => Content::Module,
         };
         Kept {

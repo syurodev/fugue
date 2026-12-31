@@ -3,7 +3,7 @@
 
 use fugue_hostlink::{Command, Handle, SubagentList, SubagentRowsPage, SubagentsCommand, SubagentsUpdate, Write};
 use gpui::prelude::*;
-use gpui::{px, Context, Entity};
+use gpui::{px, Context, Entity, WeakEntity};
 use gpui_component::message_scroller::MessageScrollerState;
 
 use crate::hold::{scroll_to, view_of, AppMove, Hold};
@@ -20,27 +20,47 @@ pub struct SubagentsStore {
     scroller: Entity<MessageScrollerState>,
     /// The place a press at the end of the list keeps (FUG-644).
     hold: Hold,
+    /// The slot stores that follow a run of this session (FUG-712); only the pane's own store has any.
+    followers: Vec<WeakEntity<SubagentsStore>>,
+    /// The pane's store a slot store takes the list from; `None` for that store itself.
+    source: Option<WeakEntity<SubagentsStore>>,
+    /// The workspace and root its local images are read in.
+    scope: (String, String),
+    /// What was sent, for a test to count.
+    #[cfg(any(test, feature = "test-support"))]
+    sent: Vec<SubagentsRead>,
 }
 
 impl SubagentsStore {
     pub fn live(host: Handle, session_id: String, cx: &mut Context<Self>) -> Self {
-        let scroller = cx.new(|cx| MessageScrollerState::new(0, cx).with_uniform_item_height(px(ESTIMATED_ROW)));
-        cx.observe(&scroller, |_, _, cx| cx.notify()).detach();
-        crate::zoomed::remeasure_on_zoom(&scroller, cx);
         let mut state = SubagentsState::default();
         let reads = state.select_session(Some(session_id));
-        let this = Self { host: Some(host), state, scroller, hold: Hold::default() };
+        let mut this = Self::of(Some(host), state, cx);
         this.send(reads);
         this
     }
 
     pub fn demo(session_id: String, cx: &mut Context<Self>) -> Self {
+        let mut state = SubagentsState::default();
+        state.seed(&session_id, crate::demo_subagents::list(), false, TaskControls::default());
+        Self::of(None, state, cx)
+    }
+
+    fn of(host: Option<Handle>, state: SubagentsState, cx: &mut Context<Self>) -> Self {
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx).with_uniform_item_height(px(ESTIMATED_ROW)));
         cx.observe(&scroller, |_, _, cx| cx.notify()).detach();
         crate::zoomed::remeasure_on_zoom(&scroller, cx);
-        let mut state = SubagentsState::default();
-        state.seed(&session_id, crate::demo_subagents::list(), false, TaskControls::default());
-        Self { host: None, state, scroller, hold: Hold::default() }
+        Self {
+            host,
+            state,
+            scroller,
+            hold: Hold::default(),
+            followers: Vec::new(),
+            source: None,
+            scope: Default::default(),
+            #[cfg(any(test, feature = "test-support"))]
+            sent: Vec::new(),
+        }
     }
 
     pub fn state(&self) -> &SubagentsState {
@@ -54,6 +74,7 @@ impl SubagentsStore {
     /// Seeds sample list/detail state (used by offscreen screenshots).
     pub fn seed(&mut self, session_id: &str, list: SubagentList, locked: bool, task_controls: TaskControls, cx: &mut Context<Self>) {
         self.state.seed(session_id, list, locked, task_controls);
+        self.hand_on_list(cx);
         cx.notify();
     }
 
@@ -69,9 +90,15 @@ impl SubagentsStore {
             self.send(reads);
             cx.notify();
         }
+        self.each_follower(cx, Self::on_transcript_event);
     }
 
     pub fn retry_list(&mut self, cx: &mut Context<Self>) {
+        // The list is the session's: a slot's store asks the one that reads it.
+        if let Some(source) = &self.source {
+            source.update(cx, Self::retry_list).ok();
+            return;
+        }
         let reads = self.state.refresh_list();
         self.send(reads);
         cx.notify();
@@ -116,6 +143,7 @@ impl SubagentsStore {
     }
 
     pub fn set_task_controls(&mut self, config: TaskControls, cx: &mut Context<Self>) {
+        self.each_follower(cx, |store, cx| store.set_task_controls(config.clone(), cx));
         if self.state.set_task_controls(config) {
             cx.notify();
         }
@@ -125,6 +153,7 @@ impl SubagentsStore {
         if self.state.on_task_control_written(op) {
             cx.notify();
         }
+        self.each_follower(cx, |store, cx| store.on_task_control_written(op, cx));
     }
 
     pub fn set_vault_locked(&mut self, locked: bool, cx: &mut Context<Self>) {
@@ -133,6 +162,7 @@ impl SubagentsStore {
             self.scroller.update(cx, |s, cx| s.reset(0, cx));
         }
         self.send(reads);
+        self.each_follower(cx, |store, cx| store.set_vault_locked(locked, cx));
         cx.notify();
     }
 
@@ -182,8 +212,15 @@ impl SubagentsStore {
             SubagentsUpdate::List { session_id, tag, result } => {
                 let reads = self.state.on_list(&session_id, tag, result);
                 self.send(reads);
+                self.hand_on_list(cx);
             }
             SubagentsUpdate::Rows { session_id, subagent_item_id, before_sequence, tag, result } => {
+                // A slot's read is answered to the session: it goes to the store that waits for that tag, and no other.
+                if let Some(follower) = self.follower_that(cx, |store| store.state.expects(tag)) {
+                    let update = SubagentsUpdate::Rows { session_id, subagent_item_id, before_sequence, tag, result };
+                    follower.update(cx, |store, cx| store.apply(update, cx));
+                    return;
+                }
                 let reading = self.reading(cx);
                 let (change, reads) = self.state.on_rows(&session_id, &subagent_item_id, before_sequence, tag, result);
                 self.sync_scroller(&change, reading, cx);
@@ -216,7 +253,9 @@ impl SubagentsStore {
         }
     }
 
-    fn send(&self, reads: Vec<SubagentsRead>) {
+    fn send(&mut self, reads: Vec<SubagentsRead>) {
+        #[cfg(any(test, feature = "test-support"))]
+        self.sent.extend(reads.iter().cloned());
         let Some(host) = &self.host else { return };
         for read in reads {
             let cmd = match read {
@@ -230,6 +269,9 @@ impl SubagentsStore {
         }
     }
 }
+
+#[path = "subagents_followers.rs"]
+mod followers;
 
 #[path = "subagents_row_actions.rs"]
 mod row_actions;

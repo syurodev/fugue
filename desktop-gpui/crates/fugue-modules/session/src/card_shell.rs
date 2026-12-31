@@ -59,6 +59,8 @@ pub(crate) struct CardShell {
     card_focus: FocusHandle,
     /// One per row on the card, so Up, Down and Tab can move between them.
     pub(crate) rows: Vec<FocusHandle>,
+    /// The row the keyboard is on, as of this render.
+    pub(crate) lit: Option<usize>,
     /// The row the list last scrolled to.
     scrolled_to: Option<usize>,
     pub(crate) scroll: ScrollHandle,
@@ -82,6 +84,11 @@ pub(crate) struct Paint<'a> {
 }
 
 impl CardShell {
+    #[cfg(test)]
+    pub(crate) fn anchor_focus(&self) -> &FocusHandle {
+        &self.anchor_focus
+    }
+
     pub(crate) fn new<T: CardHost>(anchor_focus: FocusHandle, window: &mut Window, cx: &mut Context<T>) -> Self {
         let card_focus = cx.focus_handle();
         // The keyboard going elsewhere (another slot, the palette) leaves no card floating behind it.
@@ -99,6 +106,7 @@ impl CardShell {
             anchor_focus,
             card_focus,
             rows: Vec::new(),
+            lit: None,
             scrolled_to: None,
             scroll: ScrollHandle::new(),
             anchor: Rc::default(),
@@ -183,8 +191,9 @@ impl CardShell {
         });
     }
 
-    fn focused_row(&self, window: &Window) -> Option<usize> {
-        self.rows.iter().position(|handle| handle.is_focused(window))
+    /// The row that has the keyboard, itself or on a button of it.
+    fn focused_row(&self, window: &Window, cx: &App) -> Option<usize> {
+        self.rows.iter().position(|handle| handle.contains_focused(window, cx))
     }
 
     fn on_key<T: CardHost>(this: &mut T, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<T>) {
@@ -193,7 +202,7 @@ impl CardShell {
             return;
         }
         let last = shell.rows.len() - 1;
-        let next = match (event.keystroke.key.as_str(), shell.focused_row(window)) {
+        let next = match (event.keystroke.key.as_str(), shell.focused_row(window, cx)) {
             ("down", Some(ix)) => (ix + 1).min(last),
             ("up", Some(ix)) => ix.saturating_sub(1),
             ("down" | "home", _) => 0,
@@ -214,7 +223,8 @@ impl CardShell {
         if let Some(handle) = self.focus_next.take() {
             window.focus(&handle, cx);
         }
-        let focused = self.focused_row(window);
+        let focused = self.focused_row(window, cx);
+        self.lit = focused;
         if let Some(ix) = focused.filter(|ix| self.scrolled_to != Some(*ix)) {
             self.scroll.scroll_to_item(ix);
         }

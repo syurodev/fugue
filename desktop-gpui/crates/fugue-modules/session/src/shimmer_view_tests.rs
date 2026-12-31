@@ -44,7 +44,7 @@ fn run_view(cx: &mut TestAppContext) -> (Entity<SubagentsStore>, Entity<Approval
         let approvals = cx.new(|_| ApprovalsStore::new(None));
         shown = Some((store.clone(), approvals.clone()));
         Root::new(
-            cx.new(|cx| SubagentsSlotView::new(store, transcript, approvals, |_, _| {}, std::sync::Arc::new(|_, _| {}), cx)),
+            cx.new(|cx| SubagentsSlotView::new(store, transcript, approvals, |_, _| {}, std::sync::Arc::new(|_, _| {}), |_, _, _| {}, cx)),
             window,
             cx,
         )

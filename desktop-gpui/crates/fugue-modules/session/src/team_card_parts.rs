@@ -112,6 +112,7 @@ impl TeamCard {
                     shimmer: member.state == RowState::Running,
                     face: Some(member.face.clone()),
                     mark: Some(mark(member.state, cx)),
+                    apart: false,
                 },
                 None => Line {
                     title: format!("Show {} more", team.rest.min(more)).into(),
@@ -120,6 +121,7 @@ impl TeamCard {
                     shimmer: false,
                     face: None,
                     mark: None,
+                    apart: false,
                 },
             })
             .collect();

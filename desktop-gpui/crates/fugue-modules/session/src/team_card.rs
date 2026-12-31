@@ -216,7 +216,7 @@ impl TeamCard {
     }
 
     /// A member's session, or the next page of members.
-    pub(crate) fn open_row(&mut self, ix: usize, cx: &mut Context<Self>) {
+    pub(crate) fn open_row(&mut self, ix: usize, _apart: bool, cx: &mut Context<Self>) {
         match self.ids.get(ix).cloned() {
             Some(id) => self.pick(&id, cx),
             None => {

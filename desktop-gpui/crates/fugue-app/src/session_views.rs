@@ -2,13 +2,12 @@
 //! holds, built when the pane appears and dropped with it, plus the one composer view of the new-session draft. The
 //! store owns the panes; this is only what draws them.
 
-use std::sync::Arc;
-
-use fugue_module_session::{Composer, OpenFile, SubagentCard, SubagentsSlotView, TeamCard, TranscriptEvent, TranscriptView};
+use fugue_module_session::{Composer, SubagentCard, TeamCard, TranscriptEvent, TranscriptView};
 use gpui::prelude::*;
 use gpui::{App, Context, Entity, EntityId, Subscription, Window};
 
 use crate::frame::AppFrame;
+use crate::subagent_slots::Ask;
 
 /// What draws one session pane.
 pub(crate) struct SessionViews {
@@ -16,7 +15,6 @@ pub(crate) struct SessionViews {
     pane: EntityId,
     pub(crate) transcript: Entity<TranscriptView>,
     pub(crate) composer: Entity<Composer>,
-    pub(crate) subagents: Entity<SubagentsSlotView>,
     _inbox: Subscription,
 }
 
@@ -58,35 +56,14 @@ impl AppFrame {
             }
             let Some(pane) = store.read(cx).pane(&id).cloned() else { continue };
             let transcript = cx.new(|cx| TranscriptView::new(pane.transcript.clone(), approvals.clone(), cx));
-            let (session, subagents_store) = (id.clone(), pane.subagents.clone());
+            let session = id.clone();
             let inbox = cx.subscribe(&transcript, move |this, _, event: &TranscriptEvent, cx| match event {
                 TranscriptEvent::OpenInbox(request_id) => this.open_inbox(Some(request_id.clone()), cx),
                 TranscriptEvent::OpenFile(file) => this.open_file(&session, file, cx),
-                TranscriptEvent::OpenSubagents(run) => {
-                    this.open_subagents(session.clone(), cx);
-                    subagents_store.update(cx, |store, cx| store.open_run(run.clone(), cx));
-                }
+                TranscriptEvent::OpenSubagents(run) => this.show_run(&session, Some(run), Ask::Plain, cx),
             });
             let pane_id = pane.transcript.entity_id();
             let composer = cx.new(|cx| Composer::new(pane.composer.clone(), Some(pane.transcript.clone()), window, cx));
-            let frame_weak = cx.entity().downgrade();
-            let file_frame = frame_weak.clone();
-            let session = id.clone();
-            let open_file: OpenFile = Arc::new(move |file, cx| {
-                file_frame.update(cx, |this, cx| this.open_file(&session, &file, cx)).ok();
-            });
-            let subagents = cx.new(|cx| {
-                SubagentsSlotView::new(
-                    pane.subagents.clone(),
-                    pane.transcript.clone(),
-                    approvals.clone(),
-                    move |request_id, cx| {
-                        frame_weak.update(cx, |this, cx| this.open_inbox(Some(request_id), cx)).ok();
-                    },
-                    open_file,
-                    cx,
-                )
-            });
             // Where the keyboard goes if a pill of the composer's row leaves while its card has it.
             let field = composer.read(cx).input_focus(cx);
             let fallback = field.clone();
@@ -106,8 +83,9 @@ impl AppFrame {
             let frame_weak = cx.entity().downgrade();
             let subagent_card = cx.new(|cx| {
                 let opened = session_id.clone();
-                let open_slot = move |cx: &mut App| {
-                    frame_weak.update(cx, |this, cx| this.open_subagents(opened.clone(), cx)).ok();
+                let open_slot = move |run: Option<String>, apart: bool, cx: &mut App| {
+                    let ask = if apart { Ask::Apart } else { Ask::Plain };
+                    frame_weak.update(cx, |this, cx| this.show_run(&opened, run.as_deref(), ask, cx)).ok();
                 };
                 SubagentCard::new(pane.subagents.clone(), sessions, session_id, open_slot, field, window, cx)
             });
@@ -117,7 +95,7 @@ impl AppFrame {
             if let Some((_, arrival)) = self.arrival.take_if(|(started, _)| *started == id) {
                 composer.update(cx, |composer, cx| composer.arrive(arrival, crate::slot_content::DRAFT_TITLE, cx));
             }
-            let views = SessionViews { pane: pane_id, transcript, composer, subagents, _inbox: inbox };
+            let views = SessionViews { pane: pane_id, transcript, composer, _inbox: inbox };
             self.session_views.insert(id, views);
         }
     }

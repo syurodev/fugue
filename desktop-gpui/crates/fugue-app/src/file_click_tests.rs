@@ -98,9 +98,11 @@ fn a_relative_path_is_read_below_the_root_the_session_works_in(cx: &mut TestAppC
 fn a_file_named_in_either_list_of_a_session_opens(cx: &mut TestAppContext) {
     let (frame, cx) = demo(cx);
     shown(&frame, cx, HERE);
+    frame.update(cx, |frame, cx| frame.show_run(HERE, Some("demo-sub-1"), crate::subagent_slots::Ask::Plain, cx));
+    cx.run_until_parked();
     let (transcript, subagents) = frame.read_with(cx, |frame, _| {
-        let views = &frame.session_views[HERE];
-        (views.transcript.clone(), views.subagents.clone())
+        let run = frame.run_slots.values().next().unwrap();
+        (frame.session_views[HERE].transcript.clone(), run.view.clone())
     });
     transcript.update(cx, |_, cx| cx.emit(TranscriptEvent::OpenFile(FileTarget::new("src/a.rs", 0, 0))));
     cx.run_until_parked();

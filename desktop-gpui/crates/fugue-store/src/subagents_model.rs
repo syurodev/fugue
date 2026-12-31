@@ -1,7 +1,7 @@
 //! Pure state model for the Subagents slot (FUG-555): run ordering, paging, live refresh,
 //! host wording, vault lock gating, and stop guards. Tested without a GPUI window.
 
-use fugue_hostlink::{ComposerCommand, RpcFailure, SubagentList, SubagentRowsPage, SubagentRun, SubagentWording, Write};
+use fugue_hostlink::{RpcFailure, SubagentList, SubagentRowsPage, SubagentRun, SubagentWording};
 
 use crate::rows_model::{Change, Read, RowsState};
 use crate::task_controls::TaskControls;
@@ -56,6 +56,12 @@ pub struct SubagentsState {
     vault_locked: bool,
     task_controls: TaskControls,
     stop_inflight: bool,
+    /// A slot's own state (FUG-712): it reads its run's rows and takes the list from the session's one.
+    follower: bool,
+    /// The last read of the run's end was sent when the run was over already.
+    asked_over: bool,
+    /// The rows of a run that is over have been read: it is not asked for again.
+    settled: bool,
     /// The row reads not yet answered: the session's transcript hears the same updates, and these are not for it.
     awaited: Vec<Read>,
 }
@@ -172,7 +178,7 @@ impl SubagentsState {
     /// Called on `transcript:<id>` events to refresh the list (and active detail view).
     pub fn on_transcript_event(&mut self) -> Vec<SubagentsRead> {
         let mut reads = self.refresh_list();
-        if self.selected_id.is_some() {
+        if self.selected_id.is_some() && !(self.settled && self.run_over()) {
             reads.extend(self.refresh_detail());
         }
         reads
@@ -213,6 +219,7 @@ impl SubagentsState {
         self.detail_phase = SubagentsPhase::Loading;
         self.detail_inflight = None;
         self.detail_dirty = false;
+        self.settled = false;
         self.detail_rows.clear_subagent(self.vault_locked);
         self.pump_detail(0)
     }
@@ -285,6 +292,7 @@ impl SubagentsState {
                     self.detail_wording = page.wording;
                 }
                 self.detail_phase = SubagentsPhase::Ready;
+                self.settled |= before_sequence == 0 && self.asked_over && !self.detail_dirty;
                 if self.vault_locked {
                     self.detail_rows.clear_subagent(true);
                     Change { reset: true, ..Change::default() }
@@ -330,6 +338,7 @@ impl SubagentsState {
         } else {
             self.detail_rows.set_locked(false);
         }
+        self.settled &= !unlocked;
         if unlocked {
             self.on_transcript_event()
         } else {
@@ -345,34 +354,10 @@ impl SubagentsState {
         true
     }
 
-    /// True only when vault is unlocked, session has capability, run is active, and `task_id` is non-empty.
-    pub fn can_stop_selected(&self) -> bool {
-        if self.locked() || !self.task_controls.enabled || self.stop_inflight {
-            return false;
-        }
-        let Some(run) = self.selected_run() else { return false };
-        run.is_active() && !run.task_id.is_empty()
-    }
-
-    pub fn request_stop_selected(&mut self, command_id: String) -> Option<ComposerCommand> {
-        if !self.can_stop_selected() {
-            return None;
-        }
-        let session_id = self.session.clone()?;
-        let task_id = self.selected_run()?.task_id.clone();
-        self.stop_inflight = true;
-        Some(ComposerCommand::StopTask { command_id, session_id, task_id })
-    }
-
-    pub fn on_task_control_written(&mut self, op: Write) -> bool {
-        if op == Write::StopTask && self.stop_inflight {
-            self.stop_inflight = false;
-            return true;
-        }
-        false
-    }
-
     fn pump_list(&mut self) -> Vec<SubagentsRead> {
+        if self.follower {
+            return Vec::new();
+        }
         let Some(session_id) = self.session.clone() else { return Vec::new() };
         let tag = fresh_tag();
         self.list_inflight = Some(tag);
@@ -384,10 +369,19 @@ impl SubagentsState {
             return Vec::new();
         };
         let tag = fresh_tag();
+        if before_sequence == 0 {
+            self.asked_over = self.run_over();
+        }
         self.detail_inflight = Some((tag, before_sequence));
         vec![SubagentsRead::Rows { session_id, subagent_item_id, before_sequence, tag }]
     }
 }
+
+#[path = "subagents_stop.rs"]
+mod stop;
+
+#[path = "subagents_follow_model.rs"]
+mod follow;
 
 #[path = "subagents_row_reads.rs"]
 mod row_reads;

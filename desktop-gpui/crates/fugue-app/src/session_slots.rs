@@ -53,9 +53,10 @@ impl AppFrame {
         // The slots' set of sessions, not their order: a swap, a drag or a preset that only reorders tells nothing.
         let mut shown = self.grid.shown_sessions();
         shown.sort();
-        if shown != self.shown_pushed {
+        let runs = self.run_sessions();
+        if shown != self.shown_pushed || runs != self.runs_pushed {
             let key = self.window_state.read(cx).key();
-            let taken = self.store.update(cx, |store, cx| store.show_sessions(key, &shown, cx));
+            let taken = self.store.update(cx, |store, cx| store.show_with_runs(key, &shown, &runs, cx));
             if taken.is_err() {
                 // The union of every window's sessions would pass the cap: the store changed nothing and shows the banner, and
                 // this window's grid goes back to the last one the store took, so no slot shows a session nobody follows.
@@ -65,7 +66,12 @@ impl AppFrame {
                 cx.notify();
                 return;
             }
-            self.shown_pushed = shown;
+            (self.shown_pushed, self.runs_pushed) = (shown, runs);
+        }
+        // Only now: a refused set puts the grid back, and the runs it holds with it.
+        self.prune_run_slots();
+        if self.give_way(cx) {
+            return self.sync_sessions(cx);
         }
         self.grid_accepted = self.grid.clone();
         let lit = self.grid.active_session().map(str::to_owned);
@@ -75,7 +81,7 @@ impl AppFrame {
 
     /// The host stopped listing these sessions: any slot of this window that shows one falls back to its placeholder.
     pub(crate) fn sessions_gone(&mut self, ids: &[String], cx: &mut Context<Self>) {
-        let mut cleared = false;
+        let mut cleared = self.forget_runs(ids);
         for id in ids {
             cleared |= self.grid.slot_showing(id).is_some();
             self.grid.forget_session(id);
@@ -202,17 +208,6 @@ impl AppFrame {
         let draft = self.window_state.read(cx).draft_composer().read(cx).state().draft();
         let workspace = draft.map(|d| SharedString::from(d.workspace_name.clone())).unwrap_or_default();
         Some(Arrival { from_bottom, workspace })
-    }
-
-    /// Opens the non-persisted `SlotKind::Subagents` slot for `session_id`, or focuses the existing one (FUG-555).
-    pub(crate) fn open_subagents(&mut self, session_id: String, cx: &mut Context<Self>) {
-        if self.gated(cx) {
-            return;
-        }
-        self.subagents_session = Some(session_id);
-        self.grid.open_beside_active(SlotKind::Subagents);
-        self.focus_request = true;
-        self.grid_changed(cx);
     }
 
     /// The rail's Sessions button: the active slot if it is a Session slot, else the first Session slot, else a Session

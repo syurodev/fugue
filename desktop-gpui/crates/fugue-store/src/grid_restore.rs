@@ -48,6 +48,33 @@ pub(crate) struct GridSnapshot {
     pub code: CodeState,
 }
 
+impl GridSnapshot {
+    /// The grid as if its Subagents slots were closed: no run is saved, and no hole is left where one was (FUG-712).
+    pub(crate) fn without_runs(&self) -> Self {
+        let mut kept = self.clone();
+        let (mut at, mut gone) = (0, Vec::new());
+        for column in &mut kept.columns {
+            column.rows.retain(|row| {
+                let run = row.kind == SlotKind::Subagents;
+                if run {
+                    gone.push(at);
+                }
+                at += 1;
+                !run
+            });
+        }
+        kept.columns.retain(|column| !column.rows.is_empty());
+        if kept.columns.is_empty() {
+            let row = RowSnapshot { weight: 1.0, kind: SlotKind::Empty, session: None, payload: None };
+            kept.columns.push(ColumnSnapshot { weight: 1.0, rows: vec![row] });
+        }
+        // The active slot, or the one before it in reading order.
+        let moved = |ix: usize| ix - gone.iter().filter(|left| **left <= ix).count().min(ix);
+        (kept.active, kept.maximized) = (moved(self.active), self.maximized.filter(|ix| !gone.contains(ix)).map(moved));
+        kept
+    }
+}
+
 impl GridModel {
     pub fn code(&self) -> &CodeState {
         &self.code

@@ -13,7 +13,20 @@ impl SessionStore {
     /// session of it has one pane (a transcript and a composer) however many windows show it. A set that would push the union
     /// over `MAX_FOLLOWED` is refused whole: nothing changes and `follow_refused` says so for that window.
     pub fn show_sessions(&mut self, window: WindowKey, ids: &[String], cx: &mut Context<Self>) -> Result<(), FollowRefused> {
-        let result = self.shown.set(window, ids);
+        let runs = self.shown.runs(window);
+        self.show_with_runs(window, ids, &runs, cx)
+    }
+
+    /// `show_sessions`, with the sessions the window needs only for subagent runs (FUG-712). Those are followed while there
+    /// is room and give way to any session a window shows, so they never cause a refusal.
+    pub fn show_with_runs(
+        &mut self,
+        window: WindowKey,
+        ids: &[String],
+        runs: &[String],
+        cx: &mut Context<Self>,
+    ) -> Result<(), FollowRefused> {
+        let result = self.shown.set(window, ids, runs);
         match &result {
             Err(refused) => {
                 self.refused.retain(|(by, _)| *by != window);

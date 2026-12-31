@@ -141,6 +141,7 @@ pub fn encode(grid: &GridModel, settings_pane: Option<&str>) -> Option<Vec<u8>> 
 /// The Code module's state holds itself inside its share of the limit (`code_tabs.rs`), so the document is built once;
 /// None only when it would not fit without that state, which the few short slots cannot reach.
 pub(crate) fn encode_snapshot(snapshot: &GridSnapshot, settings_pane: Option<&str>, sidebar_width: Option<f32>) -> Option<Vec<u8>> {
+    let snapshot = &snapshot.without_runs();
     let fits = |bytes: &Vec<u8>| bytes.len() <= MAX_LAYOUT_WRITE_BYTES;
     document(snapshot, &snapshot.code, settings_pane, sidebar_width)
         .filter(fits)
@@ -247,3 +248,7 @@ pub fn decode(bytes: &[u8]) -> Decoded {
 #[cfg(test)]
 #[path = "layout_doc_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "layout_runs_tests.rs"]
+mod runs_tests;

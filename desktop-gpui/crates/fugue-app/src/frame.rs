@@ -31,6 +31,7 @@ use crate::module_switch::Switch;
 use crate::modules::{has_view, Section};
 use crate::perf::{self, Perf};
 use crate::session_views::SessionViews;
+use crate::subagent_slots::RunSlot;
 use ui_kit::px;
 
 /// Where `open_with` puts a module.
@@ -99,12 +100,13 @@ pub struct AppFrame {
     pub(crate) draft_slot: Option<SlotId>,
     /// The set of sessions the store was last told to show.
     pub(crate) shown_pushed: Vec<String>,
+    pub(crate) runs_pushed: Vec<String>,
     /// Set once the first session was shown in the first Session slot.
     pub(crate) first_adopted: bool,
     /// The views of the session panes the store holds, by session id (`session_views.rs`).
     pub(crate) session_views: HashMap<String, SessionViews>,
-    /// The session whose subagents the non-persisted `SlotKind::Subagents` slot displays (FUG-555).
-    pub(crate) subagents_session: Option<String>,
+    /// The run each non-persisted `SlotKind::Subagents` slot shows (`subagent_slots.rs`).
+    pub(crate) run_slots: HashMap<SlotId, RunSlot>,
     /// The pane epoch and this window's shown sessions the views were last built for.
     pub(crate) panes_seen: Option<(u64, Vec<String>)>,
     /// The composer of the new-session draft: one per window.
@@ -223,10 +225,11 @@ impl AppFrame {
             pending_seen: 0,
             draft_slot: None,
             shown_pushed: Vec::new(),
+            runs_pushed: Vec::new(),
             // Only the main window opens on the first session; another one starts with an empty Session slot.
             first_adopted: !is_main_window(window_id),
             session_views: HashMap::new(),
-            subagents_session: None,
+            run_slots: HashMap::new(),
             panes_seen: None,
             draft_composer,
             arrival: None,

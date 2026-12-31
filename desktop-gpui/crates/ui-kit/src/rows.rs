@@ -2,7 +2,7 @@
 //! between rows, and the icon slot every quiet line starts with so that their leading edges align.
 
 use gpui::prelude::*;
-use gpui::{div, transparent_black, App, Div, FontFeatures, Hsla, Stateful};
+use gpui::{div, transparent_black, App, ClickEvent, Div, FontFeatures, Hsla, Stateful};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::px;
@@ -68,6 +68,11 @@ pub fn panel_pressable(el: Stateful<Div>, on_press: impl Fn(&mut App) + 'static,
 }
 
 fn washed(el: Stateful<Div>, wash: Hsla, on_press: impl Fn(&mut App) + 'static, cx: &App) -> Stateful<Div> {
+    washed_click(el, wash, move |_, cx| on_press(cx), cx)
+}
+
+/// `washed` for a row that looks at how it was pressed.
+pub(crate) fn washed_click(el: Stateful<Div>, wash: Hsla, on_click: impl Fn(&ClickEvent, &mut App) + 'static, cx: &App) -> Stateful<Div> {
     let t = Tokens::of(cx);
     el.cursor_pointer()
         .rounded(px(RADIUS_SM))
@@ -77,7 +82,7 @@ fn washed(el: Stateful<Div>, wash: Hsla, on_press: impl Fn(&mut App) + 'static, 
         .tab_index(0)
         .focus_visible(|s| s.bg(wash).border_color(t.row_cursor()))
         // GPUI clicks on the key's release for Enter and Space: the click is the one press.
-        .on_click(move |_, _, cx| on_press(cx))
+        .on_click(move |event, _, cx| on_click(event, cx))
         .on_key_down(keep_activation)
 }
 

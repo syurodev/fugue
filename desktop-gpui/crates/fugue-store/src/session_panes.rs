@@ -293,7 +293,7 @@ impl Panes {
                 let quiet = info.as_ref().map(Hush::of_turn).unwrap_or_default();
                 pane.transcript.update(cx, |t, cx| {
                     if let Some(info) = info {
-                        pane.subagents.update(cx, |s, _| s.set_image_scope(info.workspace_id.clone(), info.root_name.clone()));
+                        pane.subagents.update(cx, |s, cx| s.set_image_scope(info.workspace_id.clone(), info.root_name.clone(), cx));
                         t.set_image_scope(info.workspace_id, info.root_name);
                         let tc = crate::task_controls::TaskControls {
                             enabled: info.background_task_control,
@@ -343,6 +343,7 @@ impl Panes {
         self.drop_adopted_sends();
         for (_, pane) in self.distinct_panes() {
             pane.composer.update(cx, |c, cx| c.reconnected(cx));
+            pane.subagents.update(cx, |s, cx| s.reconnected(cx));
             pane.transcript.update(cx, |t, cx| {
                 t.reconnected_rows(cx);
                 t.reconnected_pictures(cx);

@@ -15,12 +15,15 @@ use crate::card_shell::{pill_focus, CardHost, CardShell, Paint, Pill, Room};
 use crate::subagent_card_parts::Card;
 use crate::subagents_header::{pill_content, Activity, Ring};
 
+/// Opens a Subagents slot: on this run, or on the list without one; `true` asks for a slot of its own (FUG-712).
+type OpenRun = Rc<dyn Fn(Option<String>, bool, &mut App)>;
+
 /// The pill and its card, for one session in one window.
 pub struct SubagentCard {
     pub(crate) store: Entity<SubagentsStore>,
     sessions: Entity<SessionStore>,
     session_id: String,
-    on_open_slot: Rc<dyn Fn(&mut App)>,
+    on_open_slot: OpenRun,
     pub(crate) shell: CardShell,
     was_locked: bool,
     /// The rows of the card as last drawn, so that a press knows which run it is on.
@@ -46,7 +49,7 @@ impl SubagentCard {
         store: Entity<SubagentsStore>,
         sessions: Entity<SessionStore>,
         session_id: String,
-        on_open_slot: impl Fn(&mut App) + 'static,
+        on_open_slot: impl Fn(Option<String>, bool, &mut App) + 'static,
         fallback: FocusHandle,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -99,12 +102,11 @@ impl SubagentCard {
             return;
         }
         self.shell.close(None, cx);
-        self.store.update(cx, |store, cx| store.back_to_list(cx));
-        (self.on_open_slot)(cx);
+        (self.on_open_slot)(None, false, cx);
     }
 
     /// A row: the slot, drilled into that run; the last line of a long list opens the list.
-    pub(crate) fn open_row(&mut self, ix: usize, cx: &mut Context<Self>) {
+    pub(crate) fn open_row(&mut self, ix: usize, apart: bool, cx: &mut Context<Self>) {
         let Some(run_id) = self.run_ids.get(ix).cloned() else {
             self.open_list(cx);
             return;
@@ -113,8 +115,7 @@ impl SubagentCard {
             return;
         }
         self.shell.close(None, cx);
-        self.store.update(cx, |store, cx| store.open_run(run_id, cx));
-        (self.on_open_slot)(cx);
+        (self.on_open_slot)(Some(run_id), apart, cx);
     }
 }
 

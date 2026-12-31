@@ -3,7 +3,7 @@ use crate::detail_model::DetailState;
 use crate::image_cache::ImageState;
 use crate::rows_model::Read;
 use fugue_hostlink::pb::transcript::{TranscriptMessageText, TranscriptRowItem, TranscriptRowRecord, TranscriptRowSpec};
-use fugue_hostlink::{ImagePayload, ItemDetail, RowsUpdate, SubagentNowBar, SubagentRun, SubagentWording};
+use fugue_hostlink::{ComposerCommand, ImagePayload, ItemDetail, RowsUpdate, SubagentNowBar, SubagentRun, SubagentWording, Write};
 
 fn sample_run(id: &str, phase: &str, task_id: &str, prompt: &str, output: &str) -> SubagentRun {
     SubagentRun {

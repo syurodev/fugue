@@ -7,7 +7,10 @@ use gpui::{div, point, AnyElement, App, Bounds, Context, Div, ElementId, FontWei
 use gpui_component::shimmer::ShimmerText;
 use gpui_kit_assets::IconName as Lucide;
 
-use ui_kit::{icon_button, panel_pressable, pill, px, ramp, screen_px, ButtonKind, ControlSize, Tokens, ICON_SM, TEXT_CAPTION, TEXT_SM};
+use ui_kit::{
+    icon_button, new_slot_button, panel_pressable, pill, pressable_apart, px, ramp, screen_px, ButtonKind, ControlSize, Tokens, ICON_SM,
+    TEXT_CAPTION, TEXT_SM,
+};
 
 use crate::card_shell::{CardHost, CardShell};
 use crate::subagents_header::{avatar, Face, Ring, PILL_H};
@@ -131,6 +134,8 @@ pub(crate) struct Line {
     pub(crate) shimmer: bool,
     pub(crate) face: Option<Face>,
     pub(crate) mark: Option<Div>,
+    /// Whether the row can be opened in a slot of its own (FUG-712).
+    pub(crate) apart: bool,
 }
 
 /// A card with its lines, header and footer, laid out at its final size.
@@ -141,7 +146,8 @@ pub(crate) struct Body<T> {
     /// How many of the anchor's avatars fly to the card. 0 draws them all from the start.
     pub(crate) flying: usize,
     pub(crate) on_title: fn(&mut T, &mut Context<T>),
-    pub(crate) on_row: fn(&mut T, usize, &mut Context<T>),
+    /// The row, and whether the press asked for a slot of its own.
+    pub(crate) on_row: fn(&mut T, usize, bool, &mut Context<T>),
 }
 
 /// The box of the state mark at the end of a row.
@@ -281,13 +287,20 @@ struct RowAt {
     flying: usize,
 }
 
-fn row<T: CardHost>(shell: &CardShell, line: Line, at: RowAt, on_row: fn(&mut T, usize, &mut Context<T>), cx: &mut Context<T>) -> Div {
+fn row<T: CardHost>(
+    shell: &CardShell,
+    line: Line,
+    at: RowAt,
+    on_row: fn(&mut T, usize, bool, &mut Context<T>),
+    cx: &mut Context<T>,
+) -> Div {
     let RowAt { ix, last, u, flying } = at;
     let start = 0.6 + 0.03 * ix.min(VISIBLE_ROWS - 1) as f32;
     let shown = ramp(u, start, start + 0.25);
     let slide = px(-SLIDE * (1.0 - shown));
     let t = Tokens::of(cx);
     let (fg, muted, danger) = (t.fg, t.fg_muted, t.status_danger);
+    let name = line.title.clone();
     let title = div().truncate().text_size(px(TEXT_SM)).font_weight(FontWeight::MEDIUM).text_color(fg).map(|el| {
         if line.shimmer {
             el.child(ShimmerText::new(line.title).id(("card-shimmer", ix)))
@@ -300,8 +313,18 @@ fn row<T: CardHost>(shell: &CardShell, line: Line, at: RowAt, on_row: fn(&mut T,
         .map(|detail| div().truncate().text_size(px(TEXT_CAPTION)).text_color(if line.danger { danger } else { muted }).child(detail));
     // In flight, the avatars the pill shows are drawn above the card, not here.
     let circle = line.face.filter(|_| u >= 1.0 || ix + 1 >= flying).map(|face| avatar(&face, px(ROW_AVATAR), 0.0, &Ring::none(), cx));
+    let group = SharedString::from(format!("card-row-{ix}"));
+    let apart = line.apart.then(|| {
+        let this = cx.weak_entity();
+        let open = move |cx: &mut App| {
+            this.update(cx, |this, cx| on_row(this, ix, true, cx)).ok();
+        };
+        new_slot_button(("card-new-slot", ix), (group.clone(), shell.lit == Some(ix)), &name, open, cx)
+            .debug_selector(move || format!("card-new-slot-{ix}"))
+    });
     let content = div()
         .id(ElementId::Integer(ix as u64))
+        .group(group)
         .track_focus(&shell.rows[ix])
         .absolute()
         .top_0()
@@ -314,12 +337,14 @@ fn row<T: CardHost>(shell: &CardShell, line: Line, at: RowAt, on_row: fn(&mut T,
         .gap_2()
         .child(div().absolute().left(px(AVATAR_X)).top(px((ROW_H - ROW_AVATAR) / 2.0 - 1.0)).children(circle))
         .child(div().flex_1().min_w_0().child(title).children(detail))
+        .children(apart)
         .children(line.mark);
     let this = cx.weak_entity();
-    let content = panel_pressable(
+    let content = pressable_apart(
         content,
-        move |cx| {
-            this.update(cx, |this, cx| on_row(this, ix, cx)).ok();
+        Tokens::of(cx).panel_hover,
+        move |apart, cx| {
+            this.update(cx, |this, cx| on_row(this, ix, apart, cx)).ok();
         },
         cx,
     );
