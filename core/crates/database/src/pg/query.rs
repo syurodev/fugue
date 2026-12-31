@@ -1,7 +1,7 @@
 //! Extended-protocol PostgreSQL query runner and resumable row reader.
 //!
-//! User SQL always runs one statement at a time with Parse, Bind, Describe, Execute, Sync and
-//! text-format results — never the simple Query message.
+//! User SQL always runs one statement at a time with Parse, Bind, Describe, Execute, Flush, then
+//! exactly one Sync once replies show whether COPY began — never the simple Query message.
 
 use std::fmt;
 
@@ -71,6 +71,7 @@ pub(crate) struct PgRowReader {
     pub(crate) error: Option<StatementError>,
     /// True once `ReadyForQuery` has been read (or a transport failure ended the stream).
     pub(crate) done: bool,
+    sync_sent: bool,
     copy_refused: bool,
     copy_out_active: bool,
     buf: BytesMut,
@@ -86,6 +87,7 @@ impl PgRowReader {
             has_rows_affected: false,
             error: None,
             done: false,
+            sync_sent: false,
             copy_refused: false,
             copy_out_active: false,
             buf: BytesMut::new(),
@@ -124,43 +126,62 @@ impl PgRowReader {
         }
     }
 
-    /// Sends Parse, Bind (text result format), Describe(Portal), Execute(0), Sync and reads
-    /// until rows may begin (`RowDescription` + `BindComplete` / `Execute`), or until
-    /// `ReadyForQuery` when the statement produces no row stream or fails.
-    pub(crate) async fn start(stream: &mut DbStream, state: &mut PgSessionState, sql: &str, password: &[u8]) -> Result<Self, WireErr> {
+    async fn send_sync_once(&mut self, stream: &mut DbStream) -> Result<(), WireErr> {
+        if self.sync_sent {
+            return Ok(());
+        }
+        self.sync_sent = true;
+        let mut out = BytesMut::new();
+        frontend::sync(&mut out);
+        stream.write_all_flush(&out).await.map_err(|_| WireErr::new(TestStep::Query, Code::DatabaseUnreachable))
+    }
+
+    /// Sends Parse, Bind (text result format), Describe(Portal), Execute(0), Flush and sends
+    /// exactly one Sync once the replies show whether COPY began. Returns any already-recorded
+    /// server `ErrorResponse` alongside a transport error so FATAL errors are preserved.
+    pub(crate) async fn start(
+        stream: &mut DbStream,
+        state: &mut PgSessionState,
+        sql: &str,
+        password: &[u8],
+    ) -> Result<Self, (Option<StatementError>, WireErr)> {
         let mut out = BytesMut::new();
         frontend::parse("", sql, std::iter::empty::<u32>(), &mut out)
-            .map_err(|_| WireErr::new(TestStep::Query, Code::DatabaseQueryFailed))?;
+            .map_err(|_| (None, WireErr::new(TestStep::Query, Code::DatabaseQueryFailed)))?;
         frontend::bind("", "", std::iter::empty::<i16>(), std::iter::empty::<&[u8]>(), |_, _| unreachable!(), [0i16], &mut out)
-            .map_err(|_| WireErr::new(TestStep::Query, Code::DatabaseQueryFailed))?;
-        frontend::describe(b'P', "", &mut out).map_err(|_| WireErr::new(TestStep::Query, Code::DatabaseQueryFailed))?;
-        frontend::execute("", 0, &mut out).map_err(|_| WireErr::new(TestStep::Query, Code::DatabaseQueryFailed))?;
-        frontend::sync(&mut out);
-        stream.write_all_flush(&out).await.map_err(|_| WireErr::new(TestStep::Query, Code::DatabaseUnreachable))?;
+            .map_err(|_| (None, WireErr::new(TestStep::Query, Code::DatabaseQueryFailed)))?;
+        frontend::describe(b'P', "", &mut out).map_err(|_| (None, WireErr::new(TestStep::Query, Code::DatabaseQueryFailed)))?;
+        frontend::execute("", 0, &mut out).map_err(|_| (None, WireErr::new(TestStep::Query, Code::DatabaseQueryFailed)))?;
+        // Never batch Sync with Execute: on an early COPY error (view/trigger), PostgreSQL answers
+        // a batched Sync and ignores CopyFail, desyncing the connection on a second Sync.
+        frontend::flush(&mut out);
+        stream.write_all_flush(&out).await.map_err(|_| (None, WireErr::new(TestStep::Query, Code::DatabaseUnreachable)))?;
 
         let mut reader = Self::new();
-        let mut saw_row_desc = false;
         while !reader.done {
-            match read_query_frame(stream, &reader.col_oids, &mut reader.buf).await? {
-                QueryFrame::DataRow(row) => {
-                    // Unexpected DataRow before RowDescription is a protocol error.
-                    let _ = row;
-                    return Err(WireErr::new(TestStep::Query, Code::DatabaseUnreachable));
+            let frame = match read_query_frame(stream, &reader.col_oids, &mut reader.buf).await {
+                Ok(frame) => frame,
+                Err(err) => return Err((reader.error.take(), err)),
+            };
+            match frame {
+                QueryFrame::DataRow(_) => {
+                    return Err((reader.error.take(), WireErr::new(TestStep::Query, Code::DatabaseUnreachable)));
                 }
                 QueryFrame::CopyData => {
                     if !reader.copy_out_active && !reader.copy_refused {
-                        return Err(WireErr::new(TestStep::Query, Code::DatabaseUnreachable));
+                        return Err((reader.error.take(), WireErr::new(TestStep::Query, Code::DatabaseUnreachable)));
                     }
                 }
                 QueryFrame::CopyBothResponse => {
-                    reader.refuse_copy_in(stream, "COPY BOTH is not supported").await?;
-                }
-                QueryFrame::Message(msg, raw) => {
-                    let stop = reader.handle_start_msg(stream, state, msg, &raw, password, &mut saw_row_desc).await?;
-                    if stop {
-                        break;
+                    if let Err(err) = reader.refuse_copy_in(stream, "COPY BOTH is not supported").await {
+                        return Err((reader.error.take(), err));
                     }
                 }
+                QueryFrame::Message(msg, raw) => match reader.handle_start_msg(stream, state, msg, &raw, password).await {
+                    Ok(true) => break,
+                    Ok(false) => {}
+                    Err(err) => return Err((reader.error.take(), err)),
+                },
             }
         }
         Ok(reader)
@@ -173,9 +194,10 @@ impl PgRowReader {
         }
         let mut out = BytesMut::new();
         frontend::copy_fail(msg, &mut out).map_err(|_| WireErr::new(TestStep::Query, Code::DatabaseUnreachable))?;
-        // PostgreSQL silently skips the batched Sync while in COPY-IN mode, so a fresh Sync is
-        // required after CopyFail before ReadyForQuery is emitted.
-        frontend::sync(&mut out);
+        if !self.sync_sent {
+            self.sync_sent = true;
+            frontend::sync(&mut out);
+        }
         stream.write_all_flush(&out).await.map_err(|_| WireErr::new(TestStep::Query, Code::DatabaseUnreachable))
     }
 
@@ -186,10 +208,13 @@ impl PgRowReader {
         msg: Message,
         raw: &[u8],
         password: &[u8],
-        saw_row_desc: &mut bool,
     ) -> Result<bool, WireErr> {
         match msg {
-            Message::ParseComplete | Message::BindComplete | Message::ParameterDescription(_) | Message::NotificationResponse(_) => {}
+            Message::ParseComplete
+            | Message::BindComplete
+            | Message::ParameterDescription(_)
+            | Message::NotificationResponse(_)
+            | Message::NoData => {}
             Message::ParameterStatus(ps) => {
                 if let (Ok(name), Ok(val)) = (ps.name(), ps.value()) {
                     state.apply_parameter_status(name, val);
@@ -201,14 +226,17 @@ impl PgRowReader {
                 self.col_oids = descs.iter().map(|d| d.type_oid).collect();
                 self.columns =
                     descs.into_iter().map(|d| ResultColumn { name: d.name, type_name: type_name(d.type_oid).into_owned() }).collect();
-                *saw_row_desc = true;
+                self.send_sync_once(stream).await?;
                 return Ok(true);
             }
-            Message::NoData | Message::EmptyQueryResponse => {}
+            Message::EmptyQueryResponse => {
+                self.send_sync_once(stream).await?;
+            }
             Message::CommandComplete(cc) => {
                 if let Ok(tag) = cc.tag() {
                     self.record_command_complete(tag);
                 }
+                self.send_sync_once(stream).await?;
             }
             Message::CopyInResponse(_) => {
                 self.refuse_copy_in(stream, "COPY FROM STDIN is not supported").await?;
@@ -218,15 +246,18 @@ impl PgRowReader {
                 if self.error.is_none() {
                     self.error = Some(StatementError::query_failed("COPY TO STDOUT is not supported"));
                 }
+                self.send_sync_once(stream).await?;
             }
             Message::CopyDone => {
                 self.copy_out_active = false;
             }
-            Message::ErrorResponse(_) => self.record_error(raw, password),
+            Message::ErrorResponse(_) => {
+                self.record_error(raw, password);
+                self.send_sync_once(stream).await?;
+            }
             Message::ReadyForQuery(rfq) => {
                 state.tx_status = rfq.status();
                 self.done = true;
-                let _ = *saw_row_desc;
             }
             _ => return Err(WireErr::new(TestStep::Query, Code::DatabaseUnreachable)),
         }

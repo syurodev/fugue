@@ -108,7 +108,7 @@ fn upper_bound_bytes(resp: &pb::RunQueryResponse) -> usize {
 }
 
 /// Converts a `RunOutput` to protobuf and guarantees the encoded response stays strictly under
-/// `24 MiB` (Rule 11), cutting trailing rows from the last result that has rows if needed.
+/// `24 MiB` (Rule 11), cutting trailing rows first, then columns and notices if needed.
 pub(super) fn run_output(out: RunOutput) -> pb::RunQueryResponse {
     let mut resp =
         pb::RunQueryResponse { query_id: out.query_id, results: out.results.into_iter().map(db_result).collect(), ..Default::default() };
@@ -116,11 +116,18 @@ pub(super) fn run_output(out: RunOutput) -> pb::RunQueryResponse {
         return resp;
     }
     while encode_message(&resp).len() >= MAX_RUN_RESPONSE_BYTES {
-        let Some(res) = resp.results.iter_mut().rev().find(|r| !r.rows.is_empty()) else {
-            break;
-        };
-        res.rows.pop();
-        res.cut = true;
+        if let Some(res) = resp.results.iter_mut().rev().find(|r| !r.rows.is_empty()) {
+            res.rows.pop();
+            res.cut = true;
+            continue;
+        }
+        if let Some(res) = resp.results.iter_mut().rev().find(|r| !r.columns.is_empty() || !r.notices.is_empty()) {
+            res.columns.clear();
+            res.notices.clear();
+            res.cut = true;
+            continue;
+        }
+        break;
     }
     resp
 }

@@ -47,6 +47,7 @@ mod review;
 mod secrets;
 mod service;
 mod session_query;
+mod session_review_fixes;
 mod session_rules;
 mod session_rules_more;
 mod ssh;

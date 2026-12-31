@@ -36,10 +36,13 @@ pub(crate) enum ExtAction {
     ManyRows { oid: u32, count: usize, cell_len: usize, fill: u8 },
     SetParam { name: String, value: String },
     CopyIn,
+    CopyInEarlyError,
     CopyOut { data_bytes: usize },
     CopyBoth,
     Error { sqlstate: String, message: String, position: u32 },
+    FatalErrorDrop { sqlstate: String, message: String },
     WaitCancel,
+    WaitCancelThenOk,
     HangForever,
     DropSocket,
     OversizedNotice,
@@ -267,7 +270,8 @@ async fn handle_startup_and_loop<S: AsyncRead + AsyncWrite + Unpin>(
                 obs.lock().unwrap().result_formats.push(parse_bind_result_formats(rest));
                 write_frame(s, b'2', &[]).await?;
             }
-            b'D' => {}
+            b'D' | b'H' => {}
+            b'f' => obs.lock().unwrap().saw_copy_fail = true,
             b'E' => {
                 let sql = cur_sql.clone();
                 obs.lock().unwrap().queries.push(sql.clone());

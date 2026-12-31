@@ -157,22 +157,24 @@ pub(super) async fn run_action<S: AsyncRead + AsyncWrite + Unpin>(
             write_frame(s, b'C', b"SET\0").await?;
         }
         ExtAction::CopyIn => {
+            write_frame(s, b'n', &[]).await?;
             write_frame(s, b'G', &[0u8, 0, 0]).await?;
-            // Mirror PostgreSQL's CopyGetData: skip batched Sync frames until CopyFail arrives.
-            loop {
-                let (tag, _) = read_msg(s).await?;
-                if tag == b'f' {
-                    obs.lock().unwrap().saw_copy_fail = true;
-                    break;
-                }
-                if tag != b'S' {
-                    break;
-                }
+            if read_msg(s).await?.0 == b'f' {
+                obs.lock().unwrap().saw_copy_fail = true;
             }
             send_error(s, "57014", "COPY from stdin failed", 0).await?;
             *tx_status = b'I';
         }
+        ExtAction::CopyInEarlyError => {
+            write_frame(s, b'n', &[]).await?;
+            write_frame(s, b'G', &[0u8, 0, 0]).await?;
+            // Model server erroring immediately without reading CopyFail: outer loop ignores b'f'
+            // and answers the single b'S' with ReadyForQuery.
+            send_error(s, "42809", "cannot copy to view", 0).await?;
+            *tx_status = b'I';
+        }
         ExtAction::CopyOut { data_bytes } => {
+            write_frame(s, b'n', &[]).await?;
             write_frame(s, b'H', &[0u8, 0, 0]).await?;
             let body_len = u32::try_from(4 + data_bytes).unwrap();
             let mut hdr = [0u8; 5];
@@ -191,16 +193,10 @@ pub(super) async fn run_action<S: AsyncRead + AsyncWrite + Unpin>(
             write_frame(s, b'C', b"COPY 1\0").await?;
         }
         ExtAction::CopyBoth => {
+            write_frame(s, b'n', &[]).await?;
             write_frame(s, b'W', &[0u8, 0, 0]).await?;
-            loop {
-                let (tag, _) = read_msg(s).await?;
-                if tag == b'f' {
-                    obs.lock().unwrap().saw_copy_fail = true;
-                    break;
-                }
-                if tag != b'S' {
-                    break;
-                }
+            if read_msg(s).await?.0 == b'f' {
+                obs.lock().unwrap().saw_copy_fail = true;
             }
             send_error(s, "57014", "COPY both failed", 0).await?;
         }
@@ -208,9 +204,26 @@ pub(super) async fn run_action<S: AsyncRead + AsyncWrite + Unpin>(
             write_frame(s, b'n', &[]).await?;
             send_error(s, &sqlstate, &message, position).await?;
         }
+        ExtAction::FatalErrorDrop { sqlstate, message } => {
+            write_frame(s, b'n', &[]).await?;
+            send_error(s, &sqlstate, &message, 0).await?;
+            // Clean FIN shutdown so loopback delivers ErrorResponse before EOF (as PG FATAL does).
+            let _ = s.shutdown().await;
+            return Err(std::io::Error::new(std::io::ErrorKind::ConnectionReset, "fatal drop"));
+        }
         ExtAction::WaitCancel => {
             cn.notified().await;
             send_error(s, "57014", "canceling statement due to user request", 0).await?;
+        }
+        ExtAction::WaitCancelThenOk => {
+            cn.notified().await;
+            send_row_desc(s, &[ExtCol { name: "r".to_owned(), oid: 25 }]).await?;
+            let mut row = Vec::with_capacity(8);
+            row.extend_from_slice(&1i16.to_be_bytes());
+            row.extend_from_slice(&2i32.to_be_bytes());
+            row.extend_from_slice(b"ok");
+            write_frame(s, b'D', &row).await?;
+            write_frame(s, b'C', b"SELECT 1\0").await?;
         }
         ExtAction::HangForever => std::future::pending::<()>().await,
         ExtAction::DropSocket => return Err(std::io::Error::new(std::io::ErrorKind::ConnectionReset, "dropped")),

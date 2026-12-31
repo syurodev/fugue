@@ -2107,8 +2107,11 @@ Part 3a (PostgreSQL query sessions: `OpenSession`, `CloseSession`, `RunQuery`, `
 - Startup captures `BackendKeyData`, `ParameterStatus` (`client_encoding`,
   `standard_conforming_strings`), and `ReadyForQuery` status. User SQL is split and classified by
   `fugue-sqlclassify` and executed one statement at a time with the extended protocol (`Parse`,
-  `Bind` with text result format, `Describe(Portal)`, `Execute`, `Sync`); simple `Query` is never
-  used for user SQL.
+  `Bind` with text result format, `Describe(Portal)`, `Execute`, `Flush`), sending exactly one `Sync`
+  once the replies show whether COPY began (`RowDescription`, `CommandComplete`,
+  `EmptyQueryResponse`, `CopyOutResponse`, or an early `ErrorResponse` sends `Sync`; `NoData` waits
+  for the next non-notice reply; `CopyInResponse` / `CopyBothResponse` sends `CopyFail` then
+  `Sync`). Simple `Query` is never used for user SQL.
 - First page only (`page_rows` 0 means 500, at most 5,000); remaining rows are drained and `cut` is
   set (`TODO(FUG-672)` marks the part 3b cursor seam on `PgRowReader`). History records one entry per
   statement that ran through `Database::record`.
@@ -2134,8 +2137,11 @@ Part 3a (PostgreSQL query sessions: `OpenSession`, `CloseSession`, `RunQuery`, `
   - Notices scrub the connection password and cut on a UTF-8 char boundary at 1 KiB without
     splitting the password marker (Go scrubs notices with `nil` password and byte-slices at 1 KiB).
   - `timetz` (1266) and `_timetz` (1270) are included in the built-in pgx type-name table.
-  - Refused `COPY FROM STDIN` / `COPY BOTH` sends `CopyFail` without an extra `Sync` and reports
-    `database.query_failed` instead of `canceled` even when PostgreSQL replies with SQLSTATE `57014`.
+  - Refused `COPY FROM STDIN` / `COPY BOTH` sends `Flush` after `Execute` (never batching `Sync`
+    with `Execute`, because an early error such as copying into a view or raising `BEFORE STATEMENT`
+    trigger answers the batched `Sync` and ignores `CopyFail`, desyncing the next statement), then
+    sends `CopyFail` followed by a single `Sync`, and reports `database.query_failed` instead of
+    `canceled` even when PostgreSQL replies with SQLSTATE `57014`.
   - One `RunQuery` response is capped strictly under 24 MiB (trimming trailing rows and setting `cut`
     if protobuf framing would push it over).
   - Limitation over SSH: on vault lock, SSH may close the underlying tunnel before the session's

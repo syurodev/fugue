@@ -54,12 +54,16 @@ impl Database {
         let session_id = self.new_id("create a session id")?;
         let (tx, rx) = mpsc::unbounded_channel();
         let handle = SessionHandle { conn_id: conn_id.to_owned(), workspace_id: workspace_id.to_owned(), tx };
+        // Hold a tracker token across commit_open and spawn so Database::close cannot return before
+        // the actor task exists.
+        let spawn_token = self.sessions.tasks.token();
         if !self.sessions.commit_open(reservation, session_id.clone(), handle) {
             return Err(locked_or_closed(&self.parts.vault, &epoch));
         }
 
-        let actor = SessionActor::new(Arc::clone(self), session_id.clone(), conn_id.to_owned(), stream, state, forward, lease, spec, rx);
+        let actor = SessionActor::new(self, session_id.clone(), conn_id.to_owned(), stream, state, forward, lease, spec, rx);
         self.sessions.tasks.spawn(actor.run());
+        drop(spawn_token);
         Ok(SessionInfo { session_id, connection_id: conn_id.to_owned() })
     }
 

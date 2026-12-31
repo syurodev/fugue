@@ -189,10 +189,7 @@ async fn stream_bytea_cell<S: AsyncRead + Unpin>(stream: &mut S, cell_len: usize
                 }
             }
         }
-        if !valid_hex && raw_prefix.len() < keep {
-            let add = (keep - raw_prefix.len()).min(take);
-            raw_prefix.extend_from_slice(&scratch[..add]);
-        } else if valid_hex && raw_prefix.len() < keep {
+        if raw_prefix.len() < keep {
             // Retain prefix only up to TEXT_PREFIX_CAP in case a later byte is invalid hex.
             let add = (keep - raw_prefix.len()).min(take);
             raw_prefix.extend_from_slice(&scratch[..add]);

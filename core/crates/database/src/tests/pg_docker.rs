@@ -73,14 +73,40 @@ async fn run_session_suite(f: &Fixture, conn_id: &str) {
     let seen = f.db.run_query(run_in(&s2.session_id, "SELECT count(*) FROM fugue_sess_it")).await.unwrap();
     assert_eq!(seen.results[0].rows[0][0].int_value, 1);
 
-    // 3. COPY FROM STDIN and COPY TO STDOUT refused, next statement still works.
-    for copy_sql in ["COPY fugue_sess_it FROM STDIN", "COPY fugue_sess_it TO STDOUT"] {
+    // 3. COPY FROM STDIN (table, view, raising BEFORE STATEMENT trigger) and COPY TO STDOUT refused,
+    // and the next two statements each receive their own row without desync.
+    f.db.run_query(run_in(
+        &s1.session_id,
+        "DROP VIEW IF EXISTS fugue_sess_view; \
+         CREATE VIEW fugue_sess_view AS SELECT v FROM fugue_sess_it; \
+         DROP TABLE IF EXISTS fugue_sess_trig; \
+         CREATE TABLE fugue_sess_trig (v int); \
+         CREATE OR REPLACE FUNCTION fugue_sess_boom() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'boom'; END $$; \
+         CREATE TRIGGER fugue_sess_bt BEFORE INSERT ON fugue_sess_trig FOR EACH STATEMENT EXECUTE FUNCTION fugue_sess_boom()",
+    ))
+    .await
+    .unwrap();
+    for copy_sql in [
+        "COPY fugue_sess_it FROM STDIN",
+        "COPY fugue_sess_view FROM STDIN",
+        "COPY fugue_sess_trig FROM STDIN",
+        "COPY fugue_sess_it TO STDOUT",
+    ] {
         let copy_res = f.db.run_query(run_in(&s1.session_id, copy_sql)).await.unwrap();
         assert_eq!(copy_res.results[0].error.as_ref().unwrap().error_code, Code::DatabaseQueryFailed, "{copy_sql}");
-        let after = f.db.run_query(run_in(&s1.session_id, "SELECT 1")).await.unwrap();
-        assert!(after.results[0].error.is_none());
-        assert_eq!(after.results[0].rows[0][0].int_value, 1);
+        let second = f.db.run_query(run_in(&s1.session_id, "SELECT 'second'")).await.unwrap();
+        assert!(second.results[0].error.is_none(), "after {copy_sql}");
+        assert_eq!(second.results[0].rows[0][0].text, "second", "after {copy_sql}");
+        let third = f.db.run_query(run_in(&s1.session_id, "SELECT 'third'")).await.unwrap();
+        assert!(third.results[0].error.is_none(), "after {copy_sql}");
+        assert_eq!(third.results[0].rows[0][0].text, "third", "after {copy_sql}");
     }
+    f.db.run_query(run_in(
+        &s1.session_id,
+        "DROP VIEW IF EXISTS fugue_sess_view; DROP TABLE IF EXISTS fugue_sess_trig; DROP FUNCTION IF EXISTS fugue_sess_boom()",
+    ))
+    .await
+    .unwrap();
 
     // 4. Cell over 1 MiB (text and bytea).
     let big_text = f.db.run_query(run_in(&s1.session_id, "SELECT repeat('é', 600000)")).await.unwrap();
