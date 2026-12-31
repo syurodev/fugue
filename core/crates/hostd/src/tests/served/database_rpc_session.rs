@@ -20,6 +20,7 @@ const CANCEL_CODE: u32 = 80877102;
 
 struct ExtPg {
     addr: SocketAddr,
+    query_started: Arc<Notify>,
     task: JoinHandle<()>,
 }
 
@@ -53,10 +54,13 @@ impl ExtPg {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let cancel_notify = Arc::new(Notify::new());
+        let query_started = Arc::new(Notify::new());
         let cn = Arc::clone(&cancel_notify);
+        let qs = Arc::clone(&query_started);
         let task = tokio::spawn(async move {
             while let Ok((mut s, _)) = listener.accept().await {
                 let cn = Arc::clone(&cn);
+                let qs = Arc::clone(&qs);
                 tokio::spawn(async move {
                     let mut hdr = [0u8; 8];
                     if s.read_exact(&mut hdr).await.is_err() {
@@ -106,7 +110,11 @@ impl ExtPg {
                             b'B' => write_frame(&mut s, b'2', &[]).await,
                             b'D' => {}
                             b'E' if sql.contains("SLEEP") => {
-                                cn.notified().await;
+                                let wait = cn.notified();
+                                tokio::pin!(wait);
+                                wait.as_mut().enable();
+                                qs.notify_waiters();
+                                wait.await;
                                 write_frame(&mut s, b'E', b"SERROR\0C57014\0Mquery canceled\0\0").await;
                             }
                             b'E' => {
@@ -128,7 +136,7 @@ impl ExtPg {
                 });
             }
         });
-        Self { addr, task }
+        Self { addr, query_started, task }
     }
 }
 
@@ -254,6 +262,9 @@ async fn session_open_run_warning_detail_cancel_close_and_app_only() {
     assert!(!idle_cancel.canceled);
 
     // CancelQuery stops a running query.
+    let started = pg.query_started.notified();
+    tokio::pin!(started);
+    started.as_mut().enable();
     let app_run = host.app().await;
     let sid_run = sid.clone();
     let running = tokio::spawn(async move {
@@ -266,7 +277,7 @@ async fn session_open_run_warning_detail_cancel_close_and_app_only() {
             )
             .await
     });
-    tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+    tokio::time::timeout(std::time::Duration::from_secs(5), started).await.unwrap();
     let canceled: pb::CancelQueryResponse = app
         .0
         .unary(

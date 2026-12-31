@@ -21,7 +21,8 @@ const BYTEA_OID: u32 = 17;
 
 pub(crate) enum QueryFrame {
     Message(Message, Vec<u8>),
-    DataRow(Vec<DbValue>),
+    /// `Some(cells)` when retained within `max_row_bytes`, `None` when drained/discarded.
+    DataRow(Option<Vec<DbValue>>),
     CopyData,
     CopyBothResponse,
 }
@@ -31,14 +32,25 @@ fn bad_proto() -> WireErr {
 }
 
 /// Reads one PostgreSQL frame during extended query execution.
-pub(crate) async fn read_query_frame(stream: &mut DbStream, col_oids: &[u32], buf: &mut BytesMut) -> Result<QueryFrame, WireErr> {
+/// When `max_row_bytes` is `None`, `DataRow` payloads are drained without allocating cell values.
+pub(crate) async fn read_query_frame(
+    stream: &mut DbStream,
+    col_oids: &[u32],
+    buf: &mut BytesMut,
+    max_row_bytes: Option<usize>,
+) -> Result<QueryFrame, WireErr> {
     match stream {
-        DbStream::Plain(s) => read_query_frame_inner(s, col_oids, buf).await,
-        DbStream::Tls(s) => read_query_frame_inner(s.as_mut(), col_oids, buf).await,
+        DbStream::Plain(s) => read_query_frame_inner(s, col_oids, buf, max_row_bytes).await,
+        DbStream::Tls(s) => read_query_frame_inner(s.as_mut(), col_oids, buf, max_row_bytes).await,
     }
 }
 
-async fn read_query_frame_inner<S: AsyncRead + Unpin>(stream: &mut S, col_oids: &[u32], buf: &mut BytesMut) -> Result<QueryFrame, WireErr> {
+async fn read_query_frame_inner<S: AsyncRead + Unpin>(
+    stream: &mut S,
+    col_oids: &[u32],
+    buf: &mut BytesMut,
+    max_row_bytes: Option<usize>,
+) -> Result<QueryFrame, WireErr> {
     let mut header = [0u8; 5];
     stream.read_exact(&mut header).await.map_err(|_| bad_proto())?;
     let len = u32::from_be_bytes([header[1], header[2], header[3], header[4]]) as usize;
@@ -47,7 +59,7 @@ async fn read_query_frame_inner<S: AsyncRead + Unpin>(stream: &mut S, col_oids: 
     }
     let body_len = len - 4;
     match header[0] {
-        b'D' => stream_data_row(stream, body_len, col_oids).await.map(QueryFrame::DataRow),
+        b'D' => stream_data_row(stream, body_len, col_oids, max_row_bytes).await.map(QueryFrame::DataRow),
         b'd' => {
             drain_bytes(stream, body_len).await?;
             Ok(QueryFrame::CopyData)
@@ -69,17 +81,26 @@ async fn read_query_frame_inner<S: AsyncRead + Unpin>(stream: &mut S, col_oids: 
     }
 }
 
-async fn drain_bytes<S: AsyncRead + Unpin>(stream: &mut S, mut remaining: usize) -> Result<(), WireErr> {
+async fn drain_bytes<S: AsyncRead + Unpin>(stream: &mut S, remaining: usize) -> Result<(), WireErr> {
     let mut scratch = vec![0u8; STREAM_CHUNK_BYTES];
+    drain_with_scratch(stream, remaining, &mut scratch).await
+}
+
+async fn drain_with_scratch<S: AsyncRead + Unpin>(stream: &mut S, mut remaining: usize, scratch: &mut [u8]) -> Result<(), WireErr> {
     while remaining > 0 {
-        let take = remaining.min(STREAM_CHUNK_BYTES);
+        let take = remaining.min(scratch.len());
         stream.read_exact(&mut scratch[..take]).await.map_err(|_| bad_proto())?;
         remaining -= take;
     }
     Ok(())
 }
 
-async fn stream_data_row<S: AsyncRead + Unpin>(stream: &mut S, body_len: usize, col_oids: &[u32]) -> Result<Vec<DbValue>, WireErr> {
+async fn stream_data_row<S: AsyncRead + Unpin>(
+    stream: &mut S,
+    body_len: usize,
+    col_oids: &[u32],
+    max_row_bytes: Option<usize>,
+) -> Result<Option<Vec<DbValue>>, WireErr> {
     if body_len < 2 {
         return Err(bad_proto());
     }
@@ -91,7 +112,13 @@ async fn stream_data_row<S: AsyncRead + Unpin>(stream: &mut S, body_len: usize, 
         return Err(bad_proto());
     }
     let col_count = usize::try_from(col_count_i16).map_err(|_| bad_proto())?;
-    let mut cells = Vec::with_capacity(col_count.min(256));
+    let mut retaining = max_row_bytes.is_some();
+    let budget = max_row_bytes.unwrap_or(0);
+    let mut retained_bytes = 16usize;
+    if retaining && retained_bytes > budget {
+        retaining = false;
+    }
+    let mut cells = if retaining { Vec::with_capacity(col_count.min(256)) } else { Vec::new() };
     // Heap buffer keeps the future state machine small across awaits.
     let mut scratch = vec![0u8; STREAM_CHUNK_BYTES];
 
@@ -104,7 +131,16 @@ async fn stream_data_row<S: AsyncRead + Unpin>(stream: &mut S, body_len: usize, 
         remaining -= 4;
         let cell_len_i32 = i32::from_be_bytes(len_buf);
         if cell_len_i32 == -1 {
-            cells.push(DbValue::null());
+            if retaining {
+                let cell = DbValue::null();
+                retained_bytes = retained_bytes.saturating_add(cell.est_bytes());
+                if retained_bytes > budget {
+                    retaining = false;
+                    cells.clear();
+                } else {
+                    cells.push(cell);
+                }
+            }
             continue;
         }
         if cell_len_i32 < -1 {
@@ -115,18 +151,28 @@ async fn stream_data_row<S: AsyncRead + Unpin>(stream: &mut S, body_len: usize, 
             return Err(bad_proto());
         }
         remaining -= cell_len;
+        if !retaining {
+            drain_with_scratch(stream, cell_len, &mut scratch).await?;
+            continue;
+        }
         let oid = col_oids.get(idx).copied().unwrap_or(0);
         let cell = if oid == BYTEA_OID {
             stream_bytea_cell(stream, cell_len, &mut scratch).await?
         } else {
             stream_text_cell(stream, oid, cell_len, &mut scratch).await?
         };
-        cells.push(cell);
+        retained_bytes = retained_bytes.saturating_add(cell.est_bytes());
+        if retained_bytes > budget {
+            retaining = false;
+            cells.clear();
+        } else {
+            cells.push(cell);
+        }
     }
     if remaining != 0 {
         return Err(bad_proto());
     }
-    Ok(cells)
+    Ok(retaining.then_some(cells))
 }
 
 async fn stream_text_cell<S: AsyncRead + Unpin>(stream: &mut S, oid: u32, cell_len: usize, scratch: &mut [u8]) -> Result<DbValue, WireErr> {

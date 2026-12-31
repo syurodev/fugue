@@ -69,6 +69,7 @@ pub(crate) struct ExtConfig {
     pub(crate) cancel_hold: Duration,
     pub(crate) handler: Handler,
     pub(crate) query_started: Option<Arc<Notify>>,
+    pub(crate) cancel_seen: Option<Arc<Notify>>,
     pub(crate) cancel_closed: Option<Arc<AtomicBool>>,
     pub(crate) hang_after_n_conns: Option<usize>,
     pub(crate) startup_seen: Option<Arc<Notify>>,
@@ -85,6 +86,7 @@ impl ExtConfig {
             cancel_hold: Duration::ZERO,
             handler: Arc::new(handler),
             query_started: None,
+            cancel_seen: None,
             cancel_closed: None,
             hang_after_n_conns: None,
             startup_seen: None,
@@ -195,6 +197,9 @@ async fn handle_startup_and_loop<S: AsyncRead + AsyncWrite + Unpin>(
             let mut g = obs.lock().unwrap();
             g.cancels.push((c_pid, c_key));
             g.cancel_was_tls.push(used_tls);
+        }
+        if let Some(n) = &cfg.cancel_seen {
+            n.notify_waiters();
         }
         cn.notify_waiters();
         if !cfg.cancel_hold.is_zero() {

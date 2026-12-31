@@ -39,6 +39,9 @@ impl Database {
         };
 
         let (db_conn, spec) = lease.handle().open_dedicated(&open_cancel).await?;
+        if !database.is_empty() && database != spec.conn.settings.database {
+            return Err(session_unimplemented("sessions on another database are not yet implemented"));
+        }
         let (stream, state, forward) = match db_conn.raw {
             RawConn::Postgres { stream, state } => (stream, state, db_conn.forward),
             RawConn::MySql { .. } => {
@@ -124,6 +127,8 @@ impl Database {
         if handle.tx.send(SessionCmd::CancelQuery { reply: reply_tx }).is_err() {
             return Err(session_not_found());
         }
+        #[cfg(test)]
+        self.sessions.cancel_enqueued.notify_waiters();
         reply_rx.await.map_err(|_| session_not_found())?
     }
 

@@ -127,8 +127,10 @@ async fn rule3_lost_connection_never_retries_and_closes_session() {
 #[tokio::test]
 async fn rule4_cancel_query_and_dropped_caller_stop_whole_run() {
     let started = Arc::new(Notify::new());
+    let cancel_seen = Arc::new(Notify::new());
     let pg = FakePgExt::start(ExtConfig {
         query_started: Some(Arc::clone(&started)),
+        cancel_seen: Some(Arc::clone(&cancel_seen)),
         ..ExtConfig::new(|sql| {
             if sql.starts_with("SLEEP") {
                 ExtAction::WaitCancel
@@ -158,9 +160,12 @@ async fn rule4_cancel_query_and_dropped_caller_stop_whole_run() {
     let (db_c, sid) = (Arc::clone(&f.db), sess.session_id.clone());
     let q = tokio::spawn(async move { db_c.run_query(run_in(&sid, "", "SLEEP; SELECT 3", false)).await });
     started.notified().await;
+    let wait_cancel = cancel_seen.notified();
+    tokio::pin!(wait_cancel);
+    wait_cancel.as_mut().enable();
     q.abort();
     let _ = q.await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    tokio::time::timeout(Duration::from_secs(5), wait_cancel).await.unwrap();
     assert_eq!(pg.cancels().len(), 2);
     assert_eq!(pg.queries().len(), 2);
     f.db.close().await;

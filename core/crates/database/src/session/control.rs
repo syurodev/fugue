@@ -3,6 +3,8 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Poll};
 
 use fugue_platform::errcode::{Code, Error};
 use tokio::sync::{mpsc, oneshot};
@@ -14,6 +16,26 @@ use crate::pg;
 use crate::pool::{DedicatedSpec, Lease};
 use crate::session::actor::SessionActor;
 use crate::session::{SessionCmd, CANCEL_STOP_WAIT};
+
+pub(super) enum StartOutcome<T> {
+    Done(T),
+    CanceledBeforeStart,
+    TimedOut,
+}
+
+struct StartedFut<'a, F> {
+    fut: Pin<&'a mut F>,
+    started: &'a AtomicBool,
+}
+
+impl<F: Future> Future for StartedFut<'_, F> {
+    type Output = F::Output;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        self.started.store(true, Ordering::Relaxed);
+        self.fut.as_mut().poll(cx)
+    }
+}
 
 pub(super) struct CancelTarget {
     spec: DedicatedSpec,
@@ -31,7 +53,7 @@ impl CancelTarget {
 pub(super) struct RunControl<'a> {
     caller_cancel: &'a CancellationToken,
     pub(super) canceled: bool,
-    pending_cancel: Option<JoinHandle<()>>,
+    pending_cancel: Option<JoinHandle<bool>>,
     cancel_deadline: Option<Pin<Box<Sleep>>>,
 }
 
@@ -49,9 +71,8 @@ impl<'a> RunControl<'a> {
         if target.has_key {
             let (ssh, conn, tls_cfg) = (target.spec.ssh.clone(), target.spec.conn.clone(), target.spec.tls_cfg.clone());
             let (pid, key) = (target.pid, target.key);
-            self.pending_cancel = Some(tokio::spawn(async move {
-                pg::send_cancel_request(ssh.as_deref(), &conn, tls_cfg, pid, key).await;
-            }));
+            self.pending_cancel =
+                Some(tokio::spawn(async move { pg::send_cancel_request(ssh.as_deref(), &conn, tls_cfg, pid, key).await }));
         }
     }
 
@@ -83,9 +104,98 @@ impl<'a> RunControl<'a> {
         }
     }
 
-    pub(super) async fn await_pending_cancel(&mut self) {
-        if let Some(handle) = self.pending_cancel.take() {
-            let _ = handle.await;
+    /// Waits for any in-flight cancel connection to close. Returns `true` when no cancel was sent
+    /// or the server closed the cancel connection (EOF); `false` if the cancel timed out or failed.
+    pub(super) async fn await_pending_cancel(&mut self) -> bool {
+        match self.pending_cancel.take() {
+            Some(handle) => handle.await.unwrap_or(false),
+            None => true,
+        }
+    }
+}
+
+/// Drives `PgRowReader::start` inside the session actor. If a cancel or close arrives before the
+/// future's first poll, returns [`StartOutcome::CanceledBeforeStart`] without sending any SQL.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn drive_start<F, T>(
+    target: &CancelTarget,
+    cmd_rx: &mut mpsc::UnboundedReceiver<SessionCmd>,
+    lease: &Lease,
+    close_acks: &mut Vec<oneshot::Sender<()>>,
+    closing: &mut bool,
+    ctrl: &mut RunControl<'_>,
+    fut: F,
+) -> StartOutcome<T>
+where
+    F: Future<Output = T>,
+{
+    let started = AtomicBool::new(false);
+    let mut cmd_closed = false;
+    let mut pinned = std::pin::pin!(fut);
+    loop {
+        let mut guard = StartedFut { fut: pinned.as_mut(), started: &started };
+        tokio::select! {
+            out = &mut guard, if !ctrl.canceled || started.load(Ordering::Relaxed) => return StartOutcome::Done(out),
+            cmd = cmd_rx.recv(), if !cmd_closed => {
+                let Some(cmd) = cmd else {
+                    cmd_closed = true;
+                    *closing = true;
+                    if !started.load(Ordering::Relaxed) {
+                        ctrl.canceled = true;
+                        return StartOutcome::CanceledBeforeStart;
+                    }
+                    ctrl.trigger_wire_cancel(target);
+                    continue;
+                };
+                match cmd {
+                    SessionCmd::RunQuery { reply, .. } => {
+                        let _ = reply.send(Err(Error::new(Code::DatabaseSessionBusy, "the session is running a statement")));
+                    }
+                    SessionCmd::CancelQuery { reply } => {
+                        let _ = reply.send(Ok(true));
+                        if !started.load(Ordering::Relaxed) {
+                            ctrl.canceled = true;
+                            return StartOutcome::CanceledBeforeStart;
+                        }
+                        ctrl.trigger_wire_cancel(target);
+                    }
+                    SessionCmd::Close { ack } => {
+                        if let Some(ack) = ack {
+                            close_acks.push(ack);
+                        }
+                        *closing = true;
+                        if !started.load(Ordering::Relaxed) {
+                            ctrl.canceled = true;
+                            return StartOutcome::CanceledBeforeStart;
+                        }
+                        ctrl.trigger_wire_cancel(target);
+                    }
+                }
+            }
+            () = ctrl.caller_cancel.cancelled(), if !ctrl.canceled => {
+                if !started.load(Ordering::Relaxed) {
+                    ctrl.canceled = true;
+                    return StartOutcome::CanceledBeforeStart;
+                }
+                ctrl.trigger_wire_cancel(target);
+            }
+            () = lease.cancelled(), if !*closing => {
+                *closing = true;
+                if !started.load(Ordering::Relaxed) {
+                    ctrl.canceled = true;
+                    return StartOutcome::CanceledBeforeStart;
+                }
+                ctrl.trigger_wire_cancel(target);
+            }
+            () = async {
+                match &mut ctrl.cancel_deadline {
+                    Some(sleep) => sleep.as_mut().await,
+                    None => std::future::pending::<()>().await,
+                }
+            } => {
+                *closing = true;
+                return StartOutcome::TimedOut;
+            }
         }
     }
 }
@@ -104,11 +214,12 @@ pub(super) async fn drive_io<F, T>(
 where
     F: Future<Output = T>,
 {
+    let mut cmd_closed = false;
     let mut pinned = std::pin::pin!(fut);
     loop {
         tokio::select! {
             out = &mut pinned => return Some(out),
-            cmd = cmd_rx.recv() => match cmd {
+            cmd = cmd_rx.recv(), if !cmd_closed => match cmd {
                 Some(SessionCmd::RunQuery { reply, .. }) => {
                     let _ = reply.send(Err(Error::new(Code::DatabaseSessionBusy, "the session is running a statement")));
                 }
@@ -124,6 +235,7 @@ where
                     ctrl.trigger_wire_cancel(target);
                 }
                 None => {
+                    cmd_closed = true;
                     *closing = true;
                     ctrl.trigger_wire_cancel(target);
                 }

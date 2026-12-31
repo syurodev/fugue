@@ -120,7 +120,18 @@ async fn run_session_suite(f: &Fixture, conn_id: &str) {
     // 5. Cancelled pg_sleep (and next statement still works).
     let (db_c, sid) = (Arc::clone(&f.db), s1.session_id.clone());
     let sleep = tokio::spawn(async move { db_c.run_query(run_in(&sid, "SELECT pg_sleep(30)")).await });
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    let poll_sql = "SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%pg_sleep%' AND state = 'active' AND pid <> pg_backend_pid()";
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let active = f.db.run_query(run_in(&s2.session_id, poll_sql)).await.unwrap();
+            if active.results[0].rows[0][0].int_value >= 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .unwrap();
     assert!(f.db.cancel_query(&s1.session_id, "").await.unwrap());
     let canceled = sleep.await.unwrap().unwrap();
     assert_eq!(canceled.results[0].error.as_ref().unwrap().error_code, Code::Canceled);

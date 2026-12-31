@@ -85,7 +85,7 @@ async fn extended_protocol_values_types_and_history() {
     let out = f.db.run_query(run_in(&sess.session_id, "", "SELECT 1; INSERT INTO t VALUES (1)")).await.unwrap();
     assert_eq!(out.results.len(), 2);
     assert!(!pg.obs.lock().unwrap().saw_simple_query, "simple query must never be used");
-    assert!(pg.obs.lock().unwrap().result_formats.iter().all(|f| f == &[0]));
+    assert_eq!(pg.obs.lock().unwrap().result_formats, vec![vec![0], vec![0]]);
 
     let r0 = &out.results[0];
     assert_eq!(r0.columns[8].type_name, "timetz");

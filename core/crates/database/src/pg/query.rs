@@ -60,6 +60,13 @@ impl StatementError {
     }
 }
 
+/// Result of reading one row from [`PgRowReader::next_row`].
+pub(crate) enum NextRow {
+    Row(Vec<DbValue>),
+    Oversized,
+    End,
+}
+
 /// Resumable reader for one extended-protocol PostgreSQL statement.
 /// Part 3b can stop between `next_row` calls and resume later as a cursor.
 pub(crate) struct PgRowReader {
@@ -159,7 +166,7 @@ impl PgRowReader {
 
         let mut reader = Self::new();
         while !reader.done {
-            let frame = match read_query_frame(stream, &reader.col_oids, &mut reader.buf).await {
+            let frame = match read_query_frame(stream, &reader.col_oids, &mut reader.buf, None).await {
                 Ok(frame) => frame,
                 Err(err) => return Err((reader.error.take(), err)),
             };
@@ -264,20 +271,23 @@ impl PgRowReader {
         Ok(false)
     }
 
-    /// Reads the next row, returning `Ok(None)` once `CommandComplete` / `ErrorResponse` /
-    /// `ReadyForQuery` ends the row stream. Wait-free between rows for future cursor paging.
+    /// Reads the next row, returning [`NextRow::End`] once `ReadyForQuery` ends the stream,
+    /// or [`NextRow::Oversized`] when the row exceeded `max_row_bytes` (or was drained with `None`).
+    /// Wait-free between rows for future cursor paging.
     pub(crate) async fn next_row(
         &mut self,
         stream: &mut DbStream,
         state: &mut PgSessionState,
         password: &[u8],
-    ) -> Result<Option<Vec<DbValue>>, WireErr> {
+        max_row_bytes: Option<usize>,
+    ) -> Result<NextRow, WireErr> {
         if self.done {
-            return Ok(None);
+            return Ok(NextRow::End);
         }
         loop {
-            match read_query_frame(stream, &self.col_oids, &mut self.buf).await? {
-                QueryFrame::DataRow(row) => return Ok(Some(row)),
+            match read_query_frame(stream, &self.col_oids, &mut self.buf, max_row_bytes).await? {
+                QueryFrame::DataRow(Some(row)) => return Ok(NextRow::Row(row)),
+                QueryFrame::DataRow(None) => return Ok(NextRow::Oversized),
                 QueryFrame::CopyData => {
                     if !self.copy_out_active && !self.copy_refused {
                         return Err(WireErr::new(TestStep::Query, Code::DatabaseUnreachable));
@@ -303,7 +313,7 @@ impl PgRowReader {
                     Message::ReadyForQuery(rfq) => {
                         state.tx_status = rfq.status();
                         self.done = true;
-                        return Ok(None);
+                        return Ok(NextRow::End);
                     }
                     _ => return Err(WireErr::new(TestStep::Query, Code::DatabaseUnreachable)),
                 },
@@ -319,7 +329,7 @@ impl PgRowReader {
         password: &[u8],
     ) -> Result<(), WireErr> {
         while !self.done {
-            let _ = self.next_row(stream, state, password).await?;
+            let _ = self.next_row(stream, state, password, None).await?;
         }
         Ok(())
     }

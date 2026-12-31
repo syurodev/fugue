@@ -82,19 +82,20 @@ pub(crate) async fn terminate_conn(stream: &mut DbStream) {
 
 /// Sends a PostgreSQL `CancelRequest` on a dedicated connection (with the session's TLS mode and
 /// its own `TunnelForward`) and waits up to [`CANCEL_TIMEOUT`] for the server to close it so a
-/// late cancel cannot hit the next statement (Rule 5).
+/// late cancel cannot hit the next statement (Rule 5). Returns `true` only when the server closed
+/// the cancel connection (EOF or TLS `UnexpectedEof` without `close_notify`).
 pub(crate) async fn send_cancel_request(
     ssh: Option<&dyn SshConfigs>,
     c: &Connection,
     tls_cfg: Option<Arc<ClientConfig>>,
     process_id: i32,
     secret_key: i32,
-) {
-    let _ = tokio::time::timeout(CANCEL_TIMEOUT, async move {
-        let Ok(forward) = open_tunnel(ssh, c, &c.scope.workspace_id, 1).await else { return };
-        let Ok(tcp) = dial_tcp(c, forward.as_ref()).await else { return };
+) -> bool {
+    let res = tokio::time::timeout(CANCEL_TIMEOUT, async move {
+        let Ok(forward) = open_tunnel(ssh, c, &c.scope.workspace_id, 1).await else { return false };
+        let Ok(tcp) = dial_tcp(c, forward.as_ref()).await else { return false };
         let mut stream = if let Some(cfg) = tls_cfg {
-            let Ok((upgraded, _)) = upgrade_tls(tcp, &c.settings.host, cfg).await else { return };
+            let Ok((upgraded, _)) = upgrade_tls(tcp, &c.settings.host, cfg).await else { return false };
             upgraded
         } else {
             DbStream::Plain(tcp)
@@ -102,24 +103,29 @@ pub(crate) async fn send_cancel_request(
         let mut buf = BytesMut::new();
         frontend::cancel_request(process_id, secret_key, &mut buf);
         if write_buf(&mut stream, &buf, TestStep::Query).await.is_err() {
-            return;
+            return false;
         }
         // Wait until the server closes the cancel connection (bounded by outer timeout).
         let mut drain = [0u8; 64];
-        loop {
+        let saw_eof = loop {
             let read = match &mut stream {
                 DbStream::Plain(s) => s.read(&mut drain).await,
                 DbStream::Tls(s) => s.read(&mut drain).await,
             };
             match read {
-                Ok(0) | Err(_) => break,
+                Ok(0) => break true,
+                // TLS servers often close TCP after CancelRequest without sending close_notify.
+                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break true,
+                Err(_) => break false,
                 Ok(_) => {}
             }
-        }
+        };
         drop(stream);
         drop(forward);
+        saw_eof
     })
     .await;
+    res.unwrap_or(false)
 }
 
 /// Sends PostgreSQL `SSLRequest` and upgrades `stream` to TLS. Never falls back to plaintext:

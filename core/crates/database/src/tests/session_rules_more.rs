@@ -194,10 +194,12 @@ async fn rule4_cancel_between_statements_stops_second_statement() {
     });
     let q = tokio::spawn(async move { db_c.run_query(run_in(&sid, "SELECT 1; SELECT 2")).await });
     reached_rx.await.unwrap();
+    let enqueued = f.db.sessions.cancel_enqueued.notified();
+    tokio::pin!(enqueued);
+    enqueued.as_mut().enable();
     let (db_cancel, sid_cancel) = (Arc::clone(&f.db), sess.session_id.clone());
     let cancel_task = tokio::spawn(async move { db_cancel.cancel_query(&sid_cancel, "").await });
-    // Let cancel_query enqueue SessionCmd::CancelQuery on the actor channel before unblocking.
-    tokio::time::sleep(Duration::from_millis(20)).await;
+    tokio::time::timeout(Duration::from_secs(5), enqueued).await.unwrap();
     let _ = resume_tx.send(());
     assert!(cancel_task.await.unwrap().unwrap());
     let out = q.await.unwrap().unwrap();

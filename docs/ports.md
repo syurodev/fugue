@@ -2132,8 +2132,8 @@ Part 3a (PostgreSQL query sessions: `OpenSession`, `CloseSession`, `RunQuery`, `
 - Differences from the Go host:
   - The socket is owned by a dedicated session actor task, so dropping a caller future sends
     `CancelRequest` without risking a half-read stream.
-  - `DataRow` and `CopyData` stream in 8 KiB chunks rather than buffering whole messages inside a
-    1 MiB limit.
+  - `DataRow` and `CopyData` stream in 8 KiB chunks rather than buffering whole messages inside the
+    Go host's 256 MiB `pgMaxMessageBytes` limit.
   - Notices scrub the connection password and cut on a UTF-8 char boundary at 1 KiB without
     splitting the password marker (Go scrubs notices with `nil` password and byte-slices at 1 KiB).
   - `timetz` (1266) and `_timetz` (1270) are included in the built-in pgx type-name table.

@@ -174,6 +174,7 @@ struct OpeningSlot {
 
 struct SessionsSync {
     closed: bool,
+    epoch: u64,
     next_open_id: u64,
     epoch_cancel: CancellationToken,
     by_id: HashMap<String, SessionHandle>,
@@ -188,11 +189,14 @@ pub(crate) struct Sessions {
     sync: Mutex<SessionsSync>,
     #[cfg(test)]
     between_stmt_hook: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    #[cfg(test)]
+    pub(crate) cancel_enqueued: tokio::sync::Notify,
 }
 
 pub(crate) struct OpenReservation {
     sessions: Arc<Sessions>,
     conn_id: String,
+    epoch: u64,
     open_id: u64,
     pub(crate) cancel: CancellationToken,
     _task_token: TaskTrackerToken,
@@ -203,8 +207,10 @@ impl Drop for OpenReservation {
     fn drop(&mut self) {
         if !self.committed {
             let mut sync = self.sessions.sync.lock().unwrap_or_else(PoisonError::into_inner);
-            remove_opening(&mut sync, &self.conn_id, self.open_id);
-            dec_per_conn(&mut sync, &self.conn_id);
+            if sync.epoch == self.epoch {
+                remove_opening(&mut sync, &self.conn_id, self.open_id);
+                dec_per_conn(&mut sync, &self.conn_id);
+            }
         }
     }
 }
@@ -218,6 +224,7 @@ impl Sessions {
             tasks: TaskTracker::new(),
             sync: Mutex::new(SessionsSync {
                 closed: false,
+                epoch: 1,
                 next_open_id: 1,
                 epoch_cancel,
                 by_id: HashMap::new(),
@@ -226,6 +233,8 @@ impl Sessions {
             }),
             #[cfg(test)]
             between_stmt_hook: Mutex::new(None),
+            #[cfg(test)]
+            cancel_enqueued: tokio::sync::Notify::new(),
         })
     }
 
@@ -239,7 +248,7 @@ impl Sessions {
         if count >= MAX_SESSIONS_PER_CONNECTION {
             return Err(Error::new(Code::DatabaseSessionLimit, "the connection has too many open sessions"));
         }
-        let open_id = sync.next_open_id;
+        let (epoch, open_id) = (sync.epoch, sync.next_open_id);
         sync.next_open_id = sync.next_open_id.wrapping_add(1);
         let cancel = sync.epoch_cancel.child_token();
         sync.per_conn.insert(conn_id.to_owned(), count + 1);
@@ -247,6 +256,7 @@ impl Sessions {
         Ok(OpenReservation {
             sessions: Arc::clone(self),
             conn_id: conn_id.to_owned(),
+            epoch,
             open_id,
             cancel,
             _task_token: self.tasks.token(),
@@ -257,9 +267,14 @@ impl Sessions {
     /// Registers a live session handle once its dedicated connection is open and verified.
     pub(crate) fn commit_open(&self, mut res: OpenReservation, session_id: String, handle: SessionHandle) -> bool {
         let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
-        remove_opening(&mut sync, &res.conn_id, res.open_id);
-        if sync.closed || res.cancel.is_cancelled() {
-            dec_per_conn(&mut sync, &res.conn_id);
+        let same_epoch = sync.epoch == res.epoch;
+        if same_epoch {
+            remove_opening(&mut sync, &res.conn_id, res.open_id);
+        }
+        if sync.closed || !same_epoch || res.cancel.is_cancelled() {
+            if same_epoch {
+                dec_per_conn(&mut sync, &res.conn_id);
+            }
             res.committed = true;
             return false;
         }
@@ -300,6 +315,7 @@ impl Sessions {
     /// Called synchronously from the vault lock guard (zero I/O, never blocks).
     pub(crate) fn on_vault_lock(&self) {
         let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
+        sync.epoch = sync.epoch.wrapping_add(1);
         sync.epoch_cancel.cancel();
         sync.epoch_cancel = self.root_cancel.child_token();
         for slots in sync.opening.values() {
@@ -315,34 +331,26 @@ impl Sessions {
         }
     }
 
+    fn drain_closed(&self) -> Vec<SessionHandle> {
+        let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
+        sync.closed = true;
+        sync.epoch = sync.epoch.wrapping_add(1);
+        sync.epoch_cancel.cancel();
+        sync.opening.clear();
+        sync.per_conn.clear();
+        sync.by_id.drain().map(|(_, h)| h).collect()
+    }
+
     /// Stops all sessions, waits for every session task (and any in-flight open) to exit.
     pub(crate) async fn stop(&self) {
-        let handles: Vec<SessionHandle> = {
-            let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
-            sync.closed = true;
-            sync.epoch_cancel.cancel();
-            sync.opening.clear();
-            sync.per_conn.clear();
-            sync.by_id.drain().map(|(_, h)| h).collect()
-        };
-        self.root_cancel.cancel();
-        for handle in handles {
-            let _ = handle.tx.send(SessionCmd::Close { ack: None });
-        }
+        self.abort();
         self.tasks.close();
         self.tasks.wait().await;
     }
 
     /// Synchronous cancellation for `Drop for Database`.
     pub(crate) fn abort(&self) {
-        let handles: Vec<SessionHandle> = {
-            let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
-            sync.closed = true;
-            sync.epoch_cancel.cancel();
-            sync.opening.clear();
-            sync.per_conn.clear();
-            sync.by_id.drain().map(|(_, h)| h).collect()
-        };
+        let handles = self.drain_closed();
         self.root_cancel.cancel();
         for handle in handles {
             let _ = handle.tx.send(SessionCmd::Close { ack: None });

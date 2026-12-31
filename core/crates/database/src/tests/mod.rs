@@ -46,6 +46,7 @@ mod pool_rules;
 mod review;
 mod secrets;
 mod service;
+mod session_fixes;
 mod session_query;
 mod session_review_fixes;
 mod session_rules;

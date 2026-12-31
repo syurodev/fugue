@@ -117,8 +117,10 @@ fn clamp_str_boundary(s: &str, limit: usize) -> &str {
 pub(crate) fn text_value(kind: DbValueKind, prefix: &[u8], full_len: usize) -> DbValue {
     let length = i64::try_from(full_len).unwrap_or(i64::MAX);
     if full_len <= MAX_CELL_BYTES && prefix.len() == full_len {
-        let text = String::from_utf8_lossy(prefix).into_owned();
-        return DbValue { kind, bool_value: false, int_value: 0, text, length, truncated: false };
+        let lossy = String::from_utf8_lossy(prefix);
+        let truncated = lossy.len() > MAX_CELL_BYTES;
+        let text = if truncated { clamp_str_boundary(&lossy, MAX_CELL_BYTES).to_owned() } else { lossy.into_owned() };
+        return DbValue { kind, bool_value: false, int_value: 0, text, length, truncated };
     }
     let cut = if prefix.len() > MAX_CELL_BYTES {
         clamp_utf8_boundary(prefix, MAX_CELL_BYTES)
