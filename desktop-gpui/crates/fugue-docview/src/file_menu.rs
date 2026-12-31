@@ -5,13 +5,27 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{canvas, Bounds, Global, Keystroke, MouseButton, Pixels, SharedString};
+use gpui::{canvas, AnyView, Bounds, Empty, Global, Keystroke, MouseButton, Pixels, Point, SharedString};
 use gpui::{App, Div, KeyDownEvent, KeyUpEvent, PlatformInput, Window};
+use gpui_component::tooltip::Tooltip;
 use ui_kit::is_menu_key;
 
 use fugue_store::TranscriptRowSpec;
 
 use crate::file_refs::{self, FileTarget, OpenFile};
+
+/// Where the last right press on a name was.
+struct PressedAt(Point<Pixels>);
+impl Global for PressedAt {}
+
+/// The tooltip of a name that has a menu. Empty while the pointer has not moved since the right press: a tooltip on
+/// its way would be drawn over the menu just opened.
+pub fn file_tip(tip: SharedString, window: &mut Window, cx: &mut App) -> AnyView {
+    if cx.try_global::<PressedAt>().is_some_and(|pressed| pressed.0 == window.mouse_position()) {
+        return cx.new(|_| Empty).into();
+    }
+    Tooltip::new(tip).build(window, cx)
+}
 
 /// The destination of the link under the pointer: the pointer is over one at most.
 #[derive(Default)]
@@ -64,6 +78,7 @@ pub(crate) fn area(el: Div, spec: std::sync::Arc<TranscriptRowSpec>, open: OpenF
 pub fn menu_on_press<E: InteractiveElement>(el: E, target: FileTarget, folder: bool, open: OpenFile) -> E {
     el.on_mouse_down(MouseButton::Right, move |event, _, cx| {
         cx.stop_propagation();
+        cx.set_global(PressedAt(event.position));
         open(target.clone().asking(event.position, folder), cx);
     })
 }

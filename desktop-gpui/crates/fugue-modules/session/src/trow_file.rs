@@ -1,10 +1,9 @@
 //! The file a Read, Edit or Write row names, as a link in its line (FUG-496). The path is the host's, from the call.
 
-use fugue_docview::{menu_on_key, FileTarget, OpenFile};
+use fugue_docview::{file_tip, menu_on_key, FileTarget, OpenFile};
 use fugue_store::TranscriptRowSpec;
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, ElementId, Role, SharedString};
-use gpui_component::tooltip::Tooltip;
 use ui_kit::pressable;
 
 /// The file of a row that reads or writes one that is still there.
@@ -40,7 +39,7 @@ pub(crate) fn link(item_id: &str, words: SharedString, target: FileTarget, open:
     ];
     let link = div().id(id).debug_selector(|| "file-link".into()).role(Role::Button).aria_label(label).max_w_full().min_w_0().flex().px_1();
     menu_on_key(pressable(link, press, cx), asked, false, menu)
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .tooltip(move |window, cx| file_tip(tip.clone(), window, cx))
         .children(shown.into_iter().flatten())
         .into_any_element()
 }

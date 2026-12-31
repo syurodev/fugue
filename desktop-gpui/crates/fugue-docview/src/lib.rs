@@ -34,7 +34,7 @@ mod pieces;
 pub use anchors::fragment;
 pub use answer::{answer, Answer, Answered};
 pub use code_copy::{CodeCopy, HoldFn};
-pub use file_menu::{menu_on_key, menu_on_press};
+pub use file_menu::{file_tip, menu_on_key, menu_on_press};
 pub use file_refs::{named_by, FileTarget, MenuAsk, OpenFile};
 pub use images::ImageContext;
 pub use linking::{forget_linked, linked_locks};

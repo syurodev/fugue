@@ -9,7 +9,7 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, WindowExt as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_docview::{menu_on_key, menu_on_press, FileTarget, OpenFile};
+use fugue_docview::{file_tip, menu_on_key, menu_on_press, FileTarget, OpenFile};
 use fugue_store::{image_shape, is_picture, ImageShape, ImageState, TranscriptMessageAttachment};
 use ui_kit::{
     copy_text, lucide, middle, path_icon, pressable, px, screen_px, shown_name, spinner, Tokens, CONTROL_H, ICON_MD, ICON_SM, LINE_CAPTION,
@@ -209,7 +209,7 @@ fn named(id: ElementId, file: &TranscriptMessageAttachment, open: &OpenFile, win
     menu_on_key(chip, target, folder, menu)
         .rounded(px(RADIUS_MD))
         .border_color(Tokens::of(cx).border_subtle)
-        .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+        .tooltip(move |w, cx| file_tip(tip.clone(), w, cx))
         .into_any_element()
 }
 
