@@ -16,7 +16,13 @@ mod diagram_view;
 mod diagram_viewer;
 mod fences;
 mod file_refs;
+#[cfg(test)]
+mod gate_draw_tests;
+#[cfg(test)]
+mod gate_tests;
+mod html;
 mod images;
+mod judged;
 mod linking;
 mod links;
 mod md_alert;

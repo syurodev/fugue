@@ -87,6 +87,37 @@ pub(crate) fn of(source: &str) -> Option<Vec<View>> {
     (!matches!(parts.as_slice(), [View::Prose(_)])).then_some(parts)
 }
 
+/// What a view may do with a part of a message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Verdict {
+    Drawn,
+    Refused,
+    /// Its answer is still to come.
+    Waiting,
+}
+
+/// The parts of the text of a message as they are drawn, each that `judge` does not pass as it is written, with why
+/// when it is refused; `None` when the text is drawn whole. `judge` is told the place of the part and its text.
+pub(crate) fn of_message(source: &SharedString, judge: &mut dyn FnMut(usize, &SharedString) -> Verdict) -> Option<Vec<View>> {
+    let mut parts = views(source);
+    let mut changed = false;
+    for (ix, part) in parts.iter_mut().enumerate() {
+        // A fenced block read alone is code to its end, unless a bare carriage return ends a line in it.
+        if matches!(part, View::Code { source, .. } if source.replace("\r\n", "").find('\r').is_none()) {
+            continue;
+        }
+        let Some(text) = part.text_mut() else { continue };
+        let shown = match judge(ix, text) {
+            Verdict::Drawn => continue,
+            Verdict::Refused => depth::written(text),
+            Verdict::Waiting => depth::fenced(text),
+        };
+        *text = shown.into();
+        changed = true;
+    }
+    (changed || !matches!(parts.as_slice(), [View::Prose(_)])).then_some(parts)
+}
+
 /// The definitions and footnotes `text` holds itself, by the view's own parser: one quoted in a code span is none.
 fn held(text: &str) -> HashSet<String> {
     let mut held = HashSet::new();
