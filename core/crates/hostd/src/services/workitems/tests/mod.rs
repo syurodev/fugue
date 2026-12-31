@@ -1,6 +1,7 @@
 //! Pull requests and the observer over a served host: a fake `gh`, a made-up repository and
 //! sessions the test writes. No network, no login and no real `gh`.
 
+mod accounts;
 mod again;
 mod later;
 mod lock;

@@ -52,6 +52,7 @@ impl Shared {
             }
             match self.gh.view(cwd, &call.repo, call.number, until, &open).await {
                 Ok(seen) if seen.created_at.is_some() => {
+                    changed |= self.seen_after_all(&record.id, &call.repo, call.number);
                     let created = made_during(seen.created_at, call).then(|| self.spelled(call, seen.repo.as_deref()));
                     if self.settle(record, call, created.clone(), under).await {
                         changed = true;
@@ -60,6 +61,7 @@ impl Shared {
                 }
                 Err(Failed::Late | Failed::Withdrawn) => break,
                 Err(Failed::NoRequest) => {
+                    changed |= self.seen_after_all(&record.id, &call.repo, call.number);
                     self.settle(record, call, None, under).await;
                 }
                 said => {
@@ -69,6 +71,9 @@ impl Shared {
                     let unresolved = failed == Failed::NoRepository;
                     let now = self.clock.now();
                     let old = time_of(&call.ended_at).and_then(|end| end.checked_add(UNRESOLVED_AGE)).is_some_and(|until| now > until);
+                    if unresolved {
+                        changed |= self.not_seen(&record.id, &call.repo, call.number, under);
+                    }
                     if let Err(err) = self.records().tried(under, &record.id, &call.repo, call.number, unresolved, old).await {
                         self.warn("note an ask", err.code());
                     }

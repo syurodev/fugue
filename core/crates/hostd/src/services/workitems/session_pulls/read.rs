@@ -14,7 +14,7 @@
 //! and no title is kept after a lock. A `gh` whose turn came just before a lock may still be
 //! starting: the launcher has no check before its fork.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -32,7 +32,7 @@ use crate::config::LogLevel;
 
 const SETTLED_TTL: Duration = Duration::from_secs(60 * 60);
 /// The most requests and branches that are remembered.
-const HELD: usize = 1024;
+pub(super) const HELD: usize = 1024;
 
 /// Why the branch rule did not run to its end.
 enum Stopped {
@@ -64,6 +64,8 @@ pub(super) struct Cache {
     known: HashMap<(String, i64), Known>,
     /// By session: when its branch was asked about, and whether that failed.
     branches: HashMap<String, (SystemTime, bool)>,
+    /// By session: the requests no account of `gh` could see.
+    pub(super) unseen: HashMap<String, HashSet<(String, i64)>>,
 }
 
 impl Cache {
@@ -74,6 +76,7 @@ impl Cache {
         }
         self.known.clear();
         self.branches.clear();
+        self.unseen.clear();
     }
 
     #[cfg(test)]
@@ -92,7 +95,7 @@ impl Cache {
 }
 
 /// The key of a request: GitHub takes a name in any case.
-fn at(repo: &str, number: i64) -> (String, i64) {
+pub(super) fn at(repo: &str, number: i64) -> (String, i64) {
     (repo.to_ascii_lowercase(), number)
 }
 
@@ -251,12 +254,16 @@ impl Shared {
                 break;
             }
             match self.gh.view(&cwd, &pull.repo, pull.number, until, &open).await {
-                Ok(seen) => changed |= self.keep(&pull.repo, pull.number, seen, &under).await,
+                Ok(seen) => {
+                    changed |= self.seen_after_all(session, &pull.repo, pull.number);
+                    changed |= self.keep(&pull.repo, pull.number, seen, &under).await;
+                }
                 // The rest is read at the next look.
                 Err(Failed::Late | Failed::Withdrawn) => break,
                 Err(failed) => {
                     self.gh_failed(failed);
                     self.failed_now(&pull.repo, pull.number, &under);
+                    changed |= failed == Failed::NoRepository && self.not_seen(session, &pull.repo, pull.number, &under);
                 }
             }
         }

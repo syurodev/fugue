@@ -3,7 +3,6 @@
 //!
 //! Callers: `session_pulls`.
 
-use std::ffi::OsString;
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -12,7 +11,8 @@ use tokio::time::Instant;
 
 use super::super::created::address;
 use super::super::pr::{time_of, valid_branch};
-use super::{failure, Failed, Gh, StillWanted};
+use super::accounts::{About, GITHUB};
+use super::{Failed, Gh, StillWanted};
 
 const MAX_TITLE_BYTES: usize = 1024;
 /// The most requests of one branch that are read.
@@ -81,12 +81,8 @@ fn seen(said: &mut Said) -> Option<Seen> {
 }
 
 impl Gh {
-    async fn answered(&self, root: &Path, args: &[OsString], until: Instant, wanted: StillWanted<'_>) -> Result<Vec<u8>, Failed> {
-        let ran = self.run(root, args, Some(until), wanted).await?;
-        match ran.code {
-            0 => Ok(ran.stdout),
-            _ => Err(failure(&ran.stderr)),
-        }
+    pub(super) fn about_root(&self, root: &Path) -> About {
+        (self.root_host().to_owned(), root.to_string_lossy().into_owned())
     }
 
     /// The request `number` of `repo` on github.com. What is named to `gh` is checked here too,
@@ -102,9 +98,11 @@ impl Gh {
         if address(&format!("https://github.com/{repo}/pull/{number}")).is_none() {
             return Err(Failed::Unavailable);
         }
+        let owner = repo.split('/').next().unwrap_or_default().to_ascii_lowercase();
+        let about: About = (GITHUB.to_owned(), owner);
         let repo = format!("--repo=github.com/{repo}").into();
         let args = ["pr".into(), "view".into(), number.to_string().into(), repo, VIEW_FIELDS.into()];
-        let stdout = self.answered(root, &args, until, wanted).await?;
+        let stdout = self.ask(about, root, &args, until, wanted).await?;
         serde_json::from_slice(&stdout).ok().and_then(|mut said| seen(&mut said)).ok_or(Failed::Malformed)
     }
 
@@ -122,7 +120,7 @@ impl Gh {
         let head = format!("--head={branch}").into();
         let limit = format!("--limit={HEADS}").into();
         let args = ["pr".into(), "list".into(), "--state=all".into(), head, limit, "--author=@me".into(), HEAD_FIELDS.into()];
-        let stdout = self.answered(root, &args, until, wanted).await?;
+        let stdout = self.ask(self.about_root(root), root, &args, until, wanted).await?;
         let listed: Vec<Said> = serde_json::from_slice(&stdout).map_err(|_| Failed::Malformed)?;
         let read = listed.into_iter().take(HEADS).filter_map(|mut said| {
             // With an author, `gh` searches, and a search does not promise the whole name.
@@ -148,7 +146,7 @@ impl Gh {
             default_branch_ref: Ref,
         }
         let args = ["repo".into(), "view".into(), "--json=defaultBranchRef".into()];
-        let stdout = self.answered(root, &args, until, wanted).await?;
+        let stdout = self.ask(self.about_root(root), root, &args, until, wanted).await?;
         let said: Said = serde_json::from_slice(&stdout).map_err(|_| Failed::Malformed)?;
         Ok(said.default_branch_ref.name)
     }

@@ -106,6 +106,7 @@ fn assemble(core: &Core, env: &[(OsString, OsString)], clock: Arc<dyn Clock>, li
         logger: Arc::clone(&core.logger),
     });
     let gh = Arc::new(gh::Gh::new(env, core.accounts.processes().clone(), limits));
+    gh.unlocked_by(core.vault.clone());
     let observer = Arc::new(observer::Observer::start(Arc::clone(&linker)));
     let signins = Arc::new(sign_in::SignIn::new(Arc::clone(&gh), Arc::clone(&clock)));
     let pulls =

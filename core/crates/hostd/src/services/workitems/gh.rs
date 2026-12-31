@@ -23,14 +23,15 @@ use std::time::Duration;
 
 use fugue_process::{filter_env, Env, Options, ProcessHost};
 use fugue_vendor_contract::resolve_binary;
-use serde::Deserialize;
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+mod accounts;
 mod run;
 pub(super) mod session;
 
+use accounts::Accounts;
 use run::{Ran, Run, Turn};
 
 use super::pr::{parse_list, valid_branch, PullRequest};
@@ -149,43 +150,6 @@ fn absolute_path(path: &std::ffi::OsStr) -> OsString {
     OsString::from_vec(kept.join(&b':'))
 }
 
-#[derive(Deserialize)]
-struct Auth {
-    hosts: HashMap<String, Vec<Account>>,
-}
-
-#[derive(Deserialize)]
-struct Account {
-    state: String,
-    /// Read for the status it names, and never printed.
-    #[serde(default)]
-    error: String,
-}
-
-impl Account {
-    /// GitHub refused the credential, which is not the same as not having been asked.
-    fn refused(&self) -> bool {
-        self.state == "refresh_expired" || self.state == "error" && self.error.contains("HTTP 401")
-    }
-}
-
-/// Whether the active account of `host`, or of any host when none is named, is signed in, as
-/// `gh auth status --active --json=hosts` says: one bad account of another does not count. Signed
-/// out only when every credential asked about was refused, or there is none; an account `gh`
-/// could not check, offline for one, is an error. `None` for an output that is not that.
-fn judge(stdout: &[u8], host: Option<&str>) -> Option<Result<bool, Failed>> {
-    let auth: Auth = serde_json::from_slice(stdout).ok()?;
-    let used = auth.hosts.iter().filter(|(name, _)| host.is_none_or(|host| name.eq_ignore_ascii_case(host)));
-    let accounts: Vec<&Account> = used.flat_map(|(_, accounts)| accounts).collect();
-    if accounts.iter().any(|account| account.state == "success") {
-        Some(Ok(true))
-    } else if accounts.iter().all(|account| account.refused()) {
-        Some(Ok(false))
-    } else {
-        Some(Err(Failed::Unavailable))
-    }
-}
-
 /// What a `gh` that ended with a failure in a repository means.
 fn failure(stderr: &[u8]) -> Failed {
     let said = String::from_utf8_lossy(stderr).to_lowercase();
@@ -199,7 +163,10 @@ fn failure(stderr: &[u8]) -> Failed {
         Failed::NotGitHub
     } else if said.contains("could not resolve to a pullrequest") {
         Failed::NoRequest
-    } else if said.contains("could not resolve to a repository") {
+    } else if ["could not resolve to a repository", "http 404: not found", "saml enforcement", "resource not accessible by"]
+        .iter()
+        .any(|reason| said.contains(reason))
+    {
         Failed::NoRepository
     } else {
         Failed::Unavailable
@@ -228,6 +195,7 @@ pub(super) struct Gh {
     /// By root: where in [`LIMITS`] its list last fitted, and how many listings more keep to it.
     narrowed: std::sync::Mutex<HashMap<PathBuf, (usize, u32)>>,
     runs: AtomicU64,
+    accounts: Accounts,
 }
 
 impl Gh {
@@ -245,10 +213,13 @@ impl Gh {
         let value = |wanted: &str| base.iter().find(|(name, _)| name == wanted).map(|(_, value)| value.clone());
         let binary = resolve_binary("gh", Path::new("gh"), &value("PATH").unwrap_or_default()).ok();
         let host = value("GH_HOST").and_then(|host| host.into_string().ok()).filter(|host| !host.is_empty());
+        let named = |names: [&str; 2]| names.iter().any(|name| value(name).is_some_and(|token| !token.is_empty()));
+        let own_token = (named(["GH_TOKEN", "GITHUB_TOKEN"]), named(["GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"]));
+        let accounts = Accounts::of_host(own_token);
         let env = filter_env(base, &ALLOWED, [], QUIET);
         let (turn, closed, cut) = (Turn::default(), CancellationToken::new(), processes.closing().child_token());
         let (narrowed, runs) = (Default::default(), AtomicU64::new(0));
-        Self { binary, env, host, processes, limits, turn, closed, cut, narrowed, runs }
+        Self { binary, env, host, processes, limits, turn, closed, cut, narrowed, runs, accounts }
     }
 
     pub(super) fn found(&self) -> bool {
@@ -275,20 +246,6 @@ impl Gh {
             // The process host bounds a kill, and the close does not return with the `gh` alive.
             drop(self.turn.lock.lock().await);
         }
-    }
-
-    /// `gh auth status`: whether it says it is signed in. A `gh` too old to say it in JSON is
-    /// judged by how it ends, which one bad account of any host decides.
-    pub(super) async fn signed_in(&self, root: &Path, wanted: StillWanted<'_>) -> Result<bool, Failed> {
-        let status = ["auth".into(), "status".into()];
-        let detailed = [status.as_slice(), &["--active".into(), "--json=hosts".into()]].concat();
-        let ran = self.run(root, &detailed, None, wanted).await?;
-        if ran.code == 0 {
-            if let Some(said) = judge(&ran.stdout, self.host.as_deref()) {
-                return said;
-            }
-        }
-        Ok(self.run(root, &status, None, wanted).await?.code == 0)
     }
 
     /// The latest pull requests of the repository at `root`. A list over the cap is asked again
@@ -355,24 +312,33 @@ impl Gh {
         let mut args: Vec<OsString> = vec!["pr".into(), "list".into(), "--state=all".into()];
         args.extend_from_slice(filter);
         args.push(FIELDS.into());
-        let ran = self.run(root, &args, Some(until), ALWAYS).await?;
-        if ran.code != 0 {
-            return Err(failure(&ran.stderr));
-        }
-        parse_list(&ran.stdout).ok_or(Failed::Malformed)
+        let stdout = self.ask(self.about_root(root), root, &args, until, ALWAYS).await?;
+        parse_list(&stdout).ok_or(Failed::Malformed)
     }
 
     /// One `gh`, after the one before it, and none whose turn comes after `until` or once `wanted`
     /// says no. The wait for
     /// both together is bounded; a `gh` that was started goes on without the caller.
     async fn run(&self, root: &Path, args: &[OsString], until: Option<Instant>, wanted: StillWanted<'_>) -> Result<Ran, Failed> {
+        self.run_in(self.env.clone(), root, args, until, wanted).await
+    }
+
+    /// [`Gh::run`] with `env` as the whole environment.
+    async fn run_in(
+        &self,
+        env: Env,
+        root: &Path,
+        args: &[OsString],
+        until: Option<Instant>,
+        wanted: StillWanted<'_>,
+    ) -> Result<Ran, Failed> {
         let binary = self.binary.clone().filter(|_| root.is_absolute()).ok_or(Failed::Unavailable)?;
         let mut argv = vec![binary.into_os_string()];
         argv.extend_from_slice(args);
         let options = Options {
             argv,
             cwd: Some(root.to_owned()),
-            env: self.env.clone(),
+            env,
             session_id: format!("gh-{}", self.runs.fetch_add(1, Ordering::Relaxed)),
             stdout_frame_limit: OUTPUT_LIMIT,
             ..Options::default()
