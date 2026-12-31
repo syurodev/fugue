@@ -120,6 +120,8 @@ impl RenderOnce for PlainText {
         let rem = window.rem_size();
         let size = style.font_size.to_pixels(rem);
         let line = style.line_height_in_pixels(rem);
+        #[cfg(any(test, feature = "test-support"))]
+        crate::test_hooks::note_drawn(&self.id, &self.highlights);
         let block = frameless().p_0().font_family(style.font_family.clone()).text_size(size).line_height(line);
         let view_style = TextViewStyle::from_theme(&gpui_base::Theme::global(cx)).with_foreground(style.color).with_code_block(block);
 

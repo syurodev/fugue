@@ -88,6 +88,8 @@ mod trow_actions;
 mod trow_attach;
 mod trow_bubble;
 mod trow_colours;
+#[cfg(test)]
+mod trow_colours_view_tests;
 mod trow_delivery;
 mod trow_detail;
 mod trow_detail_blocks;

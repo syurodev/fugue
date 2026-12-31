@@ -356,5 +356,6 @@ fn a_card_has_the_limits_of_a_block_and_its_colours_keep_their_places() {
     let code = format!("let a = \"{}\"; // c\n", "A".repeat(20_000));
     let comment = code.find("//").unwrap_or_default();
     let styles = card_colours("rust", &code, &theme).unwrap_or_default();
-    assert!(styles.iter().any(|(range, style)| range.contains(&comment) && style.color.is_some()));
+    // Where the comment is in the whole text, not where it was in what was parsed.
+    assert!(styles.iter().any(|(range, style)| range.start == comment && style.color.is_some()), "{styles:?}");
 }

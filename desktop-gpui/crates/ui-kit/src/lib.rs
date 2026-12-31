@@ -69,6 +69,8 @@ mod tab_bar;
 mod tab_face;
 mod tab_model;
 mod tabs;
+#[cfg(any(test, feature = "test-support"))]
+mod test_hooks;
 mod text_lines;
 mod theme;
 mod timing;
@@ -145,6 +147,8 @@ pub use system_open::{open_approved, reveal, HostApproval, LocalPath, COPY_PATH,
 pub use tab_bar::MenuBuilder;
 pub use tab_model::{ClosableTab, TabHistory};
 pub use tabs::{SegmentedTabs, TabItem, ToolbarTabs, TOOLBAR_TAB_MIN_H};
+#[cfg(any(test, feature = "test-support"))]
+pub use test_hooks::{drawn_colours, spend_draw_budget};
 pub use text_lines::wrapped_lines;
 pub use theme::{
     apply, Level, Tokens, Tone, DIAGRAM_SERIES, DIAGRAM_TAG_TEXT, GAP_TIGHT, H_SCROLL_BAR_H, RADIUS_CARD, RADIUS_CONTROL, RADIUS_ISLAND,

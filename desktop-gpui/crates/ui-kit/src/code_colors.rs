@@ -122,6 +122,12 @@ pub(crate) fn card_colours(grammar: &str, code: &str, theme: &HighlightTheme) ->
     Some(cut.spread(styles, 0..code.len()))
 }
 
+/// Leaves the current draw no time to parse in, for a test of a caller.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) fn spend_draw_budget() {
+    PAINTER.with(|painter| painter.borrow_mut().spent = 3 * DRAW_BUDGET);
+}
+
 impl Painter {
     fn card(&mut self, grammar: &str, code: &str, theme: &HighlightTheme) -> Option<Highlights> {
         let mut late = 0;
