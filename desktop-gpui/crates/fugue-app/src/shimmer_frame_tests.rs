@@ -34,7 +34,7 @@ fn open(reduced: bool, cx: &mut TestAppContext) -> (Entity<Transcript>, &mut Vis
     let transcript = shown.unwrap();
     let turn = LiveTurn { label: "Requesting\u{2026}".into(), tokens: String::new() };
     // A message was sent and nothing answers it yet: the host's words stand under it.
-    let sent = TranscriptRowRecord { key: "u".into(), r#type: "user".into(), ..Default::default() };
+    let sent = TranscriptRowRecord { key: "u".into(), r#type: "user".into(), current_turn: true, unanswered: true, ..Default::default() };
     transcript.update(cx, |t, cx| {
         t.report_rows(sample_data::ACTIVE_SESSION_ID, vec![sent], Vec::new(), cx);
         t.set_live_turn(Some(turn), cx);

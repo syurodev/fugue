@@ -2,8 +2,6 @@
 //! the words that wait for a turn's first row if they are drawn, else the lowest running row, else the last row while it
 //! waits for the next one, and none while what says "running" may be untrue.
 
-use std::collections::HashSet;
-
 use fugue_hostlink::SessionInfo;
 use gpui::Context;
 
@@ -75,10 +73,9 @@ impl Hush {
     }
 }
 
-/// Picks the shimmering place among `rows`. `words` says the words that wait for a first row are drawn under them.
-/// `before_turn` holds the rows there were when the running turn began; `goes_on` says the turn or the run these rows are
-/// of has not ended.
-pub fn pick(rows: &RowsState, words: bool, hush: Hush, before_turn: &HashSet<String>, goes_on: bool) -> Shimmer {
+/// Picks the shimmering place among `rows`. `words` says the words that wait for a first row are drawn under them;
+/// `goes_on` that the turn or the run these rows are of has been seen at work.
+pub fn pick(rows: &RowsState, words: bool, hush: Hush, goes_on: bool) -> Shimmer {
     if hush.any() || rows.locked() {
         return Shimmer::None;
     }
@@ -87,16 +84,17 @@ pub fn pick(rows: &RowsState, words: bool, hush: Hush, before_turn: &HashSet<Str
     }
     let list = rows.rows();
     // An older turn's row can still say "running", of a subagent left in the background: it is not this turn's work.
-    // A turn with a footer is over; a row that was there when this turn began and stands above its message is older too.
-    let over = list.iter().rposition(|row| !row.footer.is_empty());
-    let message = last_user_row(list);
-    let older = |at: usize, key: &str| over.is_some_and(|end| at <= end) || message.is_some_and(|m| at < m) && before_turn.contains(key);
-    let lowest = list.iter().enumerate().rev().find(|(at, row)| !older(*at, &row.key) && is_working_row(rows, row));
-    // Between two tools nothing says "running": the last row goes on until the next one comes. A run's `live` row draws
-    // nothing.
-    let last = || list.iter().enumerate().rev().find(|(_, row)| row.r#type != "live");
-    let waiting = || last().filter(|(at, row)| goes_on && !older(*at, &row.key) && draws_a_sweep(rows, row));
-    lowest.or_else(waiting).map_or(Shimmer::None, |(_, row)| Shimmer::Row(row.key.clone()))
+    // A run's rows carry no mark, and all are its own.
+    let marked = list.iter().any(|row| row.current_turn);
+    let mine = || list.iter().rev().filter(move |row| !marked || row.current_turn);
+    let lowest = mine().find(|row| is_working_row(rows, row));
+    // Between two tools nothing says "running": the last row that can sweep goes on until the next one comes. A message
+    // sent into the turn, a card or a notice does not end that; a run's `live` row draws nothing.
+    let passed = |row: &TranscriptRowRecord| {
+        row.preamble || matches!(row.r#type.as_str(), "user" | "live") || row.r#type == "other" && !draws_a_sweep(rows, row)
+    };
+    let waiting = || mine().find(|row| !passed(row)).filter(|row| goes_on && draws_a_sweep(rows, row));
+    lowest.or_else(waiting).map_or(Shimmer::None, |row| Shimmer::Row(row.key.clone()))
 }
 
 /// Whether the row's title is one a sweep crosses, done or not: a work group, a thought or a compaction. Never prose or
@@ -133,10 +131,13 @@ fn is_working_row(rows: &RowsState, row: &TranscriptRowRecord) -> bool {
 impl Transcript {
     /// What the host says about the turn: whether one runs and whether it waits for the user. Only a change redraws.
     pub fn set_turn(&mut self, awaiting_user: bool, idle: bool, cx: &mut Context<Self>) {
-        if (self.hush.awaiting_user, self.hush.idle) != (awaiting_user, idle) {
-            if self.hush.idle && !idle {
-                self.before_turn = self.rows().map(|rows| rows.rows().iter().map(|row| row.key.clone()).collect()).unwrap_or_default();
-            }
+        // Until the session is known to work, no row is taken for unfinished: the state may be on its way, or never come.
+        let seen_working = !idle;
+        if idle {
+            self.words.clear();
+        }
+        if (self.hush.awaiting_user, self.hush.idle, self.seen_working) != (awaiting_user, idle, seen_working) {
+            self.seen_working = seen_working;
             (self.hush.awaiting_user, self.hush.idle) = (awaiting_user, idle);
             cx.notify();
         }
@@ -146,7 +147,7 @@ impl Transcript {
     /// blink.
     pub(crate) fn take_words_place(&mut self) {
         let rows = self.live.as_ref().map_or(&[][..], |live| live.rows.rows());
-        let first = last_user_row(rows).and_then(|message| rows.get(message + 1));
+        let first = last_user_row(rows).and_then(|message| rows.iter().skip(message + 1).find(|row| !row.preamble));
         if let Some(row) = first.filter(|_| !self.hush.idle) {
             self.enter.settle(&row.key);
         }
@@ -163,7 +164,7 @@ impl Transcript {
     /// Where the transcript shimmers. `request_pending` says a request of this session waits for an answer.
     pub fn shimmer(&self, request_pending: bool) -> Shimmer {
         let words = self.gap_words().is_some();
-        self.rows().map_or(Shimmer::None, |rows| pick(rows, words, self.hush(request_pending), &self.before_turn, true))
+        self.rows().map_or(Shimmer::None, |rows| pick(rows, words, self.hush(request_pending), self.seen_working))
     }
 
     /// Where a subagent run of this session shimmers; a run with no step yet shows words in its `empty` row. A run goes
@@ -172,7 +173,7 @@ impl Transcript {
         let words = run.rows().iter().any(|row| row.r#type == "empty" && row.active);
         // The host ends a run that goes on in its `live` row.
         let goes_on = run.rows().iter().any(|row| row.r#type == "live");
-        pick(run, words, Hush { idle: false, ..self.hush(request_pending) }, &HashSet::new(), goes_on)
+        pick(run, words, Hush { idle: false, ..self.hush(request_pending) }, goes_on)
     }
 
     fn hush(&self, request_pending: bool) -> Hush {

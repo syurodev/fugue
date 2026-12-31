@@ -1845,12 +1845,16 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
   finished, a streaming and a redacted thought.
 - Live turn, anchoring and row entry (FUG-559; rules in `fugue-store/src/live_turn.rs` and `row_motion.rs`, drawn by `trow_live.rs`):
   - No activity line (FUG-711): nothing stands under the transcript. What runs says so on its own title, which shimmers
-    (FUG-706), and its static dot; subagents left running are the avatars at the composer. Right after a message is sent,
-    until the turn has a row, the host's `ComposerSession.activity_label` ("Requesting…", a vendor status) stands where
-    that row will come, as part of the sent message's row. A thought or a work group takes their place with no fade and no
-    jump; prose takes it with the larger gap of a message. They do not come back later in the turn. Only a row of the
-    running turn shimmers: not an older group whose subagent still runs. Between two tools, when no row says it runs, the
-    last row goes on shimmering if it is a work group, a thought or a compaction. A subagent run with no step yet shows the host's words the same way, and no dot ends a run.
+    (FUG-706), and its static dot; subagents left running are the avatars at the composer. While a sent message has no row
+    that answers it, the host's `ComposerSession.activity_label` ("Requesting…", a vendor status) stands where that row
+    will come, under hook runs, as part of the sent message's row. The host says so on the rows
+    (`TranscriptRowRecord.current_turn`, `preamble`, `unanswered`), so the client guesses no turn. The words stay when the
+    label goes, until a row is there or the turn ends, and come back if that row is hidden again (an empty thought). A
+    thought or a work group takes their place with no fade and no jump; prose takes it with the larger gap of a message.
+    Only a row of the running turn shimmers; a group of this turn with a background agent still running wins over the last
+    row, as it does run. Between two tools, when no row says it runs, the last row that can sweep (a work group, a thought,
+    a compaction) goes on until the next one comes, past a message sent into the turn, a card or a notice, and only once
+    the session was seen working. A subagent run with no step yet shows the host's words the same way, and no dot ends a run.
     `activity_thinking_tokens_label` shows only beside the title of a thought that ends the transcript. The host fields are
     unchanged; `background_agents_label` is not drawn, and the Rust host leaves it empty.
   - Anchoring: opening a session lands on the newest user message (the end when there is none), as Electron does; a message

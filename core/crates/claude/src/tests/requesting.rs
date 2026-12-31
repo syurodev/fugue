@@ -66,7 +66,7 @@ fn the_wait_ends_at_an_error_an_interrupt_a_result_and_an_approval() {
 }
 
 #[test]
-fn a_subagents_frames_and_the_replay_of_a_send_do_not_end_the_wait() {
+fn a_subagents_frames_and_requests_and_the_replay_of_a_send_do_not_end_the_wait() {
     let still = [
         json!({"type":"stream_event","uuid":"e-1","api_message_id":"m9","parent_tool_use_id":"toolu_9",
             "event":{"type":"message_start","index":0}}),
@@ -74,8 +74,22 @@ fn a_subagents_frames_and_the_replay_of_a_send_do_not_end_the_wait() {
             "content":[{"type":"text","text":"made up"}]}}),
         json!({"type":"user","uuid":"u-1","isReplay":true,"message":{"role":"user","content":[{"type":"text","text":"made up"}]}}),
         json!({"type":"stream_event","uuid":"e-2","api_message_id":"m1","event":{"type":"message_start","index":0}}),
+        json!({"type":"control_request","request_id":"req-1","request":{"subtype":"can_use_tool","tool_name":"Bash",
+            "tool_use_id":"toolu_1","agent_id":"agent-1","input":{"command":"ls"}}}),
     ];
     for frame in &still {
         assert_eq!(name_after(frame), None, "{frame}");
     }
+}
+
+/// Only `requesting` outlasts the start of the output: any other word ends at it.
+#[test]
+fn another_status_ends_at_the_first_output() {
+    let mut n = normalizer();
+    n.begin_turn("turn-1");
+    let said = feed(&mut n, &json!({"type":"system","subtype":"status","status":"made_up_status","uuid":"s-1"}));
+    assert_eq!(said.activity.map(|activity| activity.name).as_deref(), Some("made_up_status"));
+    let started =
+        feed(&mut n, &json!({"type":"stream_event","uuid":"e-1","api_message_id":"m1","event":{"type":"message_start","index":0}}));
+    assert_eq!(started.activity.map(|activity| activity.name).as_deref(), Some(""));
 }

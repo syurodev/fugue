@@ -116,7 +116,7 @@ fn a_pending_request_keeps_the_transcript_still(cx: &mut TestAppContext) {
     let (transcript, approvals) = shown.unwrap();
     let turn = LiveTurn { label: "Requesting\u{2026}".into(), tokens: String::new() };
     transcript.update(cx, |t, cx| {
-        t.report_rows(SESSION, vec![row("user")], Vec::new(), cx);
+        t.report_rows(SESSION, vec![TranscriptRowRecord { unanswered: true, ..row("user") }], Vec::new(), cx);
         t.set_live_turn(Some(turn), cx);
     });
     assert!(frames(cx) > 0, "the waiting words do not sweep");

@@ -62,3 +62,19 @@ async fn a_waiting_message_is_drawn_last_until_it_has_its_place() {
     assert_eq!(drawn(&placed)[1..], [("answer".to_owned(), answer, vec![]), ("sent".to_owned(), u64::try_from(at).unwrap(), vec![])]);
     host.stop().await;
 }
+
+/// Only a read that reaches the newest item says which message still waits for an answer (FUG-711).
+#[tokio::test]
+async fn the_rows_say_which_message_still_waits() {
+    let host = Host::start().await;
+    host.service.register_session("s").unwrap();
+    let at = host.turn().await;
+    let at = message(&host, at, "asked", "").await;
+    let marks =
+        |response: pb::TranscriptRowsResponse| response.rows.iter().map(|row| (row.current_turn, row.unanswered)).collect::<Vec<_>>();
+    assert_eq!(marks(host.service.rows(&rows_request()).await.unwrap()).last(), Some(&(true, true)));
+    let older = pb::TranscriptRowsRequest { before_sequence: at + 1, ..rows_request() };
+    host.item(at, "answer", Kind::AssistantMessage, r#"{"Text":"the story"}"#).await;
+    assert!(marks(host.service.rows(&older).await.unwrap()).iter().all(|mark| *mark == (false, false)));
+    host.stop().await;
+}

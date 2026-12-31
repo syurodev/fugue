@@ -1,6 +1,4 @@
-//! The row projection: stored items as the projection reads them, and its result on the wire.
-//! The port of `internal/hostapi/transcript_rows_handler.go` and `transcript_annotations.go`.
-//!
+//! The row projection, from stored items to the wire: the port of `transcript_rows_handler.go` and `transcript_annotations.go`.
 //! ADR 0010: the projection can rebuild a secret that the stored text wrote with JSON escapes, so
 //! every string it returns is masked again here. Ids and keys are not text.
 
@@ -106,6 +104,9 @@ pub(super) fn record(out: &Out<'_>, row: &Row) -> pb::TranscriptRowRecord {
         text: out.text(&row.text),
         label: out.text(&row.label),
         active: row.active,
+        current_turn: row.current_turn,
+        preamble: row.preamble,
+        unanswered: row.unanswered,
         ..Default::default()
     };
     if let Some(group) = &row.group {

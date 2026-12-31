@@ -15,6 +15,7 @@ mod report;
 mod resume;
 mod spec;
 mod tool;
+mod turn;
 
 pub use extras::{NoticeSummary, PlanStep, PlanSummary, RowChip};
 pub use footer::turn_that_runs;

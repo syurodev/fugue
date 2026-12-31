@@ -49,7 +49,7 @@ pub struct SessionInfo {
     pub model: String,
     pub workspace_id: String,
     pub permission_mode: String,
-    /// The host's wording of `activity` for the live line ("Requesting…"); empty when no turn runs.
+    /// The host's wording of `activity` ("Requesting…"); empty when no turn runs.
     pub activity_label: String,
     /// The host's wording of the running turn's thinking tokens ("1,234 thinking tokens"); empty while there are none.
     pub thinking_tokens_label: String,

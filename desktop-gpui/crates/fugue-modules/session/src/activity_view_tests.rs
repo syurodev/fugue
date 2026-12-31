@@ -43,8 +43,10 @@ fn place(selector: &'static str, cx: &mut VisualTestContext) -> Option<Bounds<Pi
     cx.debug_bounds(selector)
 }
 
+/// A row of the newest turn; a message is one nothing answers yet.
 fn row(key: &str, kind: &str) -> TranscriptRowRecord {
-    TranscriptRowRecord { key: key.into(), r#type: kind.into(), item_id: key.into(), ..Default::default() }
+    let unanswered = kind == "user";
+    TranscriptRowRecord { key: key.into(), r#type: kind.into(), item_id: key.into(), current_turn: true, unanswered, ..Default::default() }
 }
 
 fn work(key: &str) -> TranscriptRowRecord {
@@ -148,6 +150,39 @@ fn a_runs_thought_has_no_token_count_of_the_lead(cx: &mut TestAppContext) {
     assert!(transcript.read_with(cx, |t, _| t.thinking_tokens()).is_some(), "the lead holds a count");
     assert!(place("transcript-row:w", cx).is_some(), "the run's thought is drawn");
     assert_eq!(place("thought-tokens", cx), None);
+}
+
+/// A run's first step stands under its prompt and model lines: a thought there takes the words' gap too.
+#[gpui::test]
+fn a_runs_first_thought_takes_the_place_of_its_words(cx: &mut TestAppContext) {
+    setup(cx);
+    let mut shown = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let transcript = cx.new(|cx| Transcript::demo_host_rows(SESSION, cx));
+        let store = cx.new(|cx| SubagentsStore::demo(SESSION.into(), cx));
+        let approvals = cx.new(|_| ApprovalsStore::new(None));
+        shown = Some(store.clone());
+        let view = |cx: &mut gpui::Context<SubagentsSlotView>| {
+            SubagentsSlotView::new(store, transcript, approvals, |_, _| {}, std::sync::Arc::new(|_, _| {}), cx)
+        };
+        Root::new(cx.new(view), window, cx)
+    });
+    cx.simulate_resize(gpui::size(screen_px(700.0), screen_px(500.0)));
+    let store: Entity<SubagentsStore> = shown.unwrap_or_else(|| panic!("not drawn or not built"));
+    let prompt = TranscriptRowRecord { text: "Look".into(), ..run_row("p", "prompt") };
+    let empty = TranscriptRowRecord { active: true, ..run_row("e", "empty") };
+    store.update(cx, |store, cx| store.seed_detail("demo-sub-1", run_page(vec![prompt.clone(), empty]), cx));
+    let words = place("turn-words", cx).unwrap_or_else(|| panic!("no words for a run with no step"));
+    let mut page = run_page(vec![prompt, run_row("w", "reasoning")]);
+    page.items = thought();
+    store.update(cx, |store, cx| store.seed_detail("demo-sub-1", page, cx));
+    let first = place("transcript-row:w", cx).unwrap_or_else(|| panic!("not drawn or not built"));
+    assert_eq!((first.origin.y, first.size.height), (words.origin.y, words.size.height));
+}
+
+/// A row of a run, which the host marks with nothing.
+fn run_row(key: &str, kind: &str) -> TranscriptRowRecord {
+    TranscriptRowRecord { key: key.into(), r#type: kind.into(), item_id: key.into(), ..Default::default() }
 }
 
 fn run_page(rows: Vec<TranscriptRowRecord>) -> SubagentRowsPage {

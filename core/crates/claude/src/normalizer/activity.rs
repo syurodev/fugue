@@ -114,12 +114,8 @@ impl Normalizer {
     }
 }
 
-/// Whether the lead's transcript still waits for its row after this output frame: a subagent's frame, the replay of a
-/// send, or a part of the stream with no text of the lead in it. An error of the stream ends the wait.
+/// Whether the lead's transcript still waits for its row after this output frame: the replay of a send, or a part of the stream with no text of the lead in it. An error of the stream ends the wait.
 fn draws_no_row(frame: &Frame<'_>, partial: bool) -> bool {
-    if frame.body.str("parent_tool_use_id").is_ok_and(|parent| !parent.is_empty()) {
-        return true;
-    }
     match frame.env.kind.as_str() {
         "user" => frame.body.bool("isReplay").is_ok_and(|replay| replay),
         "stream_event" => !partial && !frame.body.obj("event").and_then(|event| event.str("type")).is_ok_and(|kind| kind == "error"),

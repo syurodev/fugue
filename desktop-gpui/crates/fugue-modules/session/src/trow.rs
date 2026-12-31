@@ -219,7 +219,10 @@ fn room_above(transcript: WeakEntity<Transcript>) -> impl IntoElement {
 /// Whether this row is the first under a message: it stands where the words that waited for it stood, so a thought
 /// takes their gap. Prose keeps the gap of a message, and steps down to it.
 fn answers_first(ctx: &Ctx) -> bool {
-    ctx.ix.checked_sub(1).and_then(|above| ctx.state.rows().get(above)).is_some_and(|above| above.r#type == "user")
+    let above = ctx.state.rows().get(..ctx.ix).unwrap_or_default();
+    // A run's first step stands under its prompt or its model line.
+    let above = above.iter().rev().find(|above| !above.preamble);
+    above.is_some_and(|above| matches!(above.r#type.as_str(), "user" | "prompt" | "model"))
 }
 
 pub fn render(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> AnyElement {

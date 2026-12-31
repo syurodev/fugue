@@ -284,7 +284,6 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
             let mut q = Quiet::new(Lucide::Wrench, spec.label.clone());
             q.detail = spec.object.clone();
             q.running = spec.running;
-            q.sweep = ctx.shimmer.row(&row.key);
             q.chips = crate::trow_plan::chips(&spec.chips, &row.item_id, cx);
             if !spec.result.is_empty() {
                 q.trail(spec.result.clone(), if spec.result_danger { Tone::Danger } else { Tone::Quiet });

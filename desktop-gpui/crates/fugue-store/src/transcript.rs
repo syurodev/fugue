@@ -4,6 +4,8 @@
 
 use std::collections::HashSet;
 
+use fugue_hostlink::pb::transcript::TranscriptRowRecord;
+
 use gpui::prelude::*;
 use gpui::{px, Context, Entity, Task};
 use gpui_component::message_scroller::MessageScrollerState;
@@ -49,8 +51,11 @@ pub struct Transcript {
     pub(crate) room: Option<std::rc::Rc<crate::room::Room>>,
     /// What the host says about the running turn.
     pub(crate) turn: Option<LiveTurn>,
-    /// The keys of the rows there were when the turn began: what is not among them answers it (FUG-711).
-    pub(crate) before_turn: HashSet<String>,
+    /// The host's last words about the running turn, kept until it ends: its label goes a moment before the row that
+    /// takes their place is here, and also when what it was said for is dropped again (FUG-711).
+    pub(crate) words: String,
+    /// The session was last told as working: false until it has said so.
+    pub(crate) seen_working: bool,
     /// What makes "running" untrue or idle, so nothing shimmers (FUG-706).
     pub(crate) hush: Hush,
     /// The step the scripted turn played last (FUG-643); `None` outside that demo.
@@ -116,7 +121,8 @@ impl Transcript {
             unscrolled: false,
             room: None,
             turn: None,
-            before_turn: HashSet::new(),
+            words: String::new(),
+            seen_working: false,
             hush: Hush::default(),
             demo_step: None,
         }
@@ -179,6 +185,9 @@ impl Transcript {
 
     /// The host's words about the running turn changed (`None`: no turn runs). Only a change redraws.
     pub fn set_live_turn(&mut self, turn: Option<LiveTurn>, cx: &mut Context<Self>) {
+        if let Some(label) = turn.as_ref().map(|turn| &turn.label).filter(|label| !label.is_empty()) {
+            self.words.clone_from(label);
+        }
         if self.turn != turn {
             self.turn = turn;
             cx.notify();
@@ -190,18 +199,13 @@ impl Transcript {
         self.turn.is_some()
     }
 
-    /// The host's words where the first row of the turn will come: a message is sent and nothing answers it yet. A
-    /// message sent later in the turn has rows of the turn above it, so the words do not come back.
-    ///
-    /// The session is not always seen idle between two turns: a message sent while the vendor's own turn runs goes from
-    /// working to working, and two reads of the session can be one turn apart. So a row with a footer, which only a turn
-    /// that is over has, is older than the message too, whatever was noted when the turn began.
+    /// The host's words where the first row of the turn will come: a message is sent and nothing answers it yet, as
+    /// the host marks it on the rows. Rows that came since the mark was read take it away again.
     pub fn gap_words(&self) -> Option<&str> {
-        let label = self.turn.as_ref().map(|turn| turn.label.as_str()).filter(|label| !label.is_empty())?;
         let rows = self.rows()?.rows();
-        rows.last().filter(|row| row.r#type == "user")?;
-        let answer = rows.iter().rev().find(|row| row.r#type != "user");
-        answer.is_none_or(|row| !row.footer.is_empty() || self.before_turn.contains(&row.key)).then_some(label)
+        let asked = rows.iter().rposition(|row| row.unanswered)?;
+        let waits = |row: &TranscriptRowRecord| row.preamble || row.r#type == "user" || !row.current_turn;
+        (!self.words.is_empty() && rows.iter().skip(asked + 1).all(waits)).then_some(self.words.as_str())
     }
 
     /// The running turn's thinking tokens, for the title of the thought that ends the transcript.
