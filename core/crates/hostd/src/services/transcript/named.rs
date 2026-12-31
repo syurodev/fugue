@@ -3,13 +3,13 @@
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_transcript::{folders_named, tool_file, Content, Kind};
-use fugue_vendorstore::StoredItem;
+use fugue_vendorstore::{refusal_of, Refusal, StoredItem};
 use fugue_workspace::files::{ends_with_parts, NAMED_FOLDERS, NAMED_TOUCHED};
 use tokio::time::Instant;
 
 use super::content;
 use super::read::hides_text;
-use super::{item_error, session_error, Transcripts};
+use super::{session_error, Transcripts};
 
 /// The items one read scans, and how far back the scan goes.
 const PAGE: usize = 500;
@@ -41,12 +41,19 @@ impl Transcripts {
         let row = self.store.snapshot(session).await.map_err(session_error)?;
         let mut names = Names { workspace_id: row.workspace_id, ..Names::default() };
         let Some(epoch) = self.read_epoch().await? else { return Ok(None) };
-        let stored = self.store.stored_item(session, item).await.map_err(item_error)?;
-        let kind = Kind::parse(&stored.kind);
-        if matches!(kind, Kind::UserMessage | Kind::AssistantMessage) {
-            if let Some(content) = self.opened(session, &stored).await? {
-                let view = content::item_view(content, kind, self.mask.as_ref());
-                names.folders = folders_named(&view.text, kind == Kind::UserMessage, NAMED_FOLDERS);
+        // A row of a subagent's own view is no item of the session: it names no folders, the other steps still do.
+        let stored = match self.store.stored_item(session, item).await {
+            Ok(stored) => Some(stored),
+            Err(error) if refusal_of(&error) == Some(Refusal::ItemNotFound) => None,
+            Err(error) => return Err(error),
+        };
+        if let Some(stored) = stored {
+            let kind = Kind::parse(&stored.kind);
+            if matches!(kind, Kind::UserMessage | Kind::AssistantMessage) {
+                if let Some(content) = self.opened(session, &stored).await? {
+                    let view = content::item_view(content, kind, self.mask.as_ref());
+                    names.folders = folders_named(&view.text, kind == Kind::UserMessage, NAMED_FOLDERS);
+                }
             }
         }
         let name = name.trim_start_matches("./");

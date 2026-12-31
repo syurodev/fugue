@@ -83,6 +83,11 @@ async fn a_named_file_is_found_by_what_the_session_says_of_it() {
     assert_eq!(found("changed.md").await, ["kept/changed/changed.md"]);
     assert_eq!(found("shell.md").await, ["kept/shell/shell.md"]);
     assert!(found("missing.md").await.is_empty());
+    // A row the session does not store, as in a subagent's view: the path as written still opens.
+    let mut unstored = ask("kept/read/read.md", &id);
+    unstored["named"]["itemId"] = json!("a-subagent-row");
+    let answer = accepted(&host, WORKSPACES, "FindWorkspaceFiles", &unstored).await;
+    assert_eq!(answer["files"][0]["path"], "kept/read/read.md");
 
     let call = async |request: Value| {
         let method = format!("{WORKSPACES}FindWorkspaceFiles");
