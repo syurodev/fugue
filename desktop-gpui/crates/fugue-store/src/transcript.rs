@@ -51,6 +51,8 @@ pub struct Transcript {
     pub(crate) room: Option<std::rc::Rc<crate::room::Room>>,
     /// What the host says about the running turn.
     pub(crate) turn: Option<LiveTurn>,
+    /// The starts and ends of turns so far.
+    turns: u64,
     /// The host's last words about the running turn, kept until it ends: its label goes a moment before the row that
     /// takes their place is here, and also when what it was said for is dropped again (FUG-711).
     pub(crate) words: String,
@@ -123,6 +125,7 @@ impl Transcript {
             unscrolled: false,
             room: None,
             turn: None,
+            turns: 0,
             words: String::new(),
             seen_working: false,
             rested: None,
@@ -191,10 +194,18 @@ impl Transcript {
         if let Some(label) = turn.as_ref().map(|turn| &turn.label).filter(|label| !label.is_empty()) {
             self.words.clone_from(label);
         }
+        if self.turn.is_some() != turn.is_some() {
+            self.turns += 1;
+        }
         if self.turn != turn {
             self.turn = turn;
             cx.notify();
         }
+    }
+
+    /// How often a turn has started or ended here: what was read of the files before is older than the last.
+    pub fn turn_changes(&self) -> u64 {
+        self.turns
     }
 
     /// Whether a turn runs, as far as the host has words for it.

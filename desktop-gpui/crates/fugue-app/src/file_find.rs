@@ -46,6 +46,8 @@ struct Place {
     shows: Option<String>,
     workspace: Option<String>,
     open: bool,
+    /// A lock in between ends the press, also when no frame drew it.
+    vault: (String, u64),
 }
 
 /// A late answer, for the press that asks for the same name again: the search would be as slow a second time.
@@ -54,8 +56,8 @@ pub(crate) struct Kept {
     item: String,
     path: String,
     place: Place,
-    /// A turn that starts or ends may change the files.
-    running: bool,
+    /// A turn that started or ended since may have changed the files.
+    turns: u64,
     time: Instant,
     files: Vec<FoundPath>,
     more: bool,
@@ -195,8 +197,8 @@ pub(crate) fn labels(files: &[FoundPath]) -> Vec<String> {
 }
 
 impl AppFrame {
-    fn turn_runs(&self, session: &str, cx: &Context<Self>) -> bool {
-        self.store.read(cx).pane(session).is_some_and(|pane| pane.transcript.read(cx).turn_runs())
+    fn turns(&self, session: &str, cx: &Context<Self>) -> u64 {
+        self.store.read(cx).pane(session).map_or(0, |pane| pane.transcript.read(cx).turn_changes())
     }
 
     /// The files of an answer that came too late for a menu, when `press` asks for them again.
@@ -204,7 +206,7 @@ impl AppFrame {
         let kept = self.finder.kept.as_ref()?;
         let same = kept.session == press.session && kept.item == press.item && kept.path == press.file.path;
         let fresh = press.time.saturating_duration_since(kept.time) < KEPT;
-        let unchanged = kept.place == press.place && kept.running == self.turn_runs(&press.session, cx);
+        let unchanged = kept.place == press.place && kept.turns == self.turns(&press.session, cx);
         (same && fresh && unchanged).then(|| (kept.files.clone(), kept.more))
     }
 
@@ -216,6 +218,7 @@ impl AppFrame {
             shows: self.grid.session_in(slot).map(str::to_owned),
             workspace: self.session_place(session, cx).map(|(workspace, _)| workspace),
             open: self.store.read(cx).pane(session).is_some(),
+            vault: self.store.read(cx).vault().read(cx).state().epoch(),
         }
     }
 
@@ -283,7 +286,7 @@ impl AppFrame {
                     item: press.item.clone(),
                     path: press.file.path.clone(),
                     place: press.place.clone(),
-                    running: self.turn_runs(&press.session, cx),
+                    turns: self.turns(&press.session, cx),
                     time: cx.background_executor().now(),
                     files: found.files.clone(),
                     more: found.truncated,

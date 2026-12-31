@@ -38,6 +38,8 @@ fn a_host_that_did_not_read_the_name_gives_only_files_that_end_with_it() {
     let found = named_found("repo", "./plan.md", ranked.clone());
     assert_eq!(found.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), ["a/docs/plan.md", "plan.md"]);
     assert!(!found.truncated, "the cap of the index is not a list that was cut");
+    assert!(found.confirm, "a namesake may be among what the index left out");
+    assert!(!named_found("repo", "plan.md", FindWorkspaceFilesResponse { truncated: false, ..ranked.clone() }).confirm);
     let read = FindWorkspaceFilesResponse { named: true, ..ranked };
     let found = named_found("repo", "plan.md", read);
     assert_eq!((found.files.len(), found.truncated), (4, true), "a host that read it is taken at its word");

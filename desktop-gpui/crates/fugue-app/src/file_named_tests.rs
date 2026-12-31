@@ -298,3 +298,42 @@ fn a_late_answer_is_for_its_own_name_only(cx: &mut TestAppContext) {
 fn a_late_answer_is_not_kept_for_a_session_that_moved(cx: &mut TestAppContext) {
     looked_for_again(cx, |frame, cx| sits(frame, cx, HERE, "ws-other", "desktop-gpui", "ready"));
 }
+
+#[gpui::test]
+fn a_late_answer_is_not_kept_over_a_whole_turn(cx: &mut TestAppContext) {
+    looked_for_again(cx, |frame, cx| {
+        frame.update(cx, |frame, cx| {
+            let transcript = frame.store.read(cx).pane(HERE).unwrap().transcript.clone();
+            transcript.update(cx, |transcript, cx| {
+                transcript.set_live_turn(Some(fugue_store::LiveTurn::default()), cx);
+                transcript.set_live_turn(None, cx);
+            });
+        });
+    });
+}
+
+/// The vault locks and unlocks between two frames: nothing draws the gate.
+fn locked_and_unlocked(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) {
+    frame.update(cx, |frame, cx| {
+        frame.store.update(cx, |store, cx| {
+            store.report_vault("locked", cx);
+            store.report_vault("unlocked", cx);
+        });
+    });
+}
+
+#[gpui::test]
+fn an_answer_from_before_a_lock_opens_nothing_after_the_unlock(cx: &mut TestAppContext) {
+    dropped(cx, locked_and_unlocked);
+}
+
+#[gpui::test]
+fn a_lock_screen_ends_the_search(cx: &mut TestAppContext) {
+    let (frame, cx) = named(cx);
+    ask(&frame, cx, "slow.md");
+    frame.update(cx, |frame, cx| frame.store.update(cx, |store, cx| store.gate_demo(cx)));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert_eq!(waiting(&frame, cx), None);
+}

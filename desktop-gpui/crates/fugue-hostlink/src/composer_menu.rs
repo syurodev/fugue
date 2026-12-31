@@ -192,10 +192,12 @@ fn named_found(root_name: &str, asked: &str, response: FindWorkspaceFilesRespons
     let ends = |path: &str| path.strip_suffix(name).is_some_and(|head| head.is_empty() || head.ends_with('/'));
     let files = response.files.into_iter().filter(|file| response.named || ends(&file.path));
     let mut files: Vec<FoundPath> = files.map(|file| FoundPath { root_name: file.root_name, path: file.path }).collect();
+    // What an older host's index left out may hold a namesake.
+    let unsure = !response.named && response.truncated && !files.is_empty();
     if !response.named && files.is_empty() {
         files.push(FoundPath { root_name: root_name.to_owned(), path: asked.to_owned() });
     }
-    Found { files, truncated: response.named && response.truncated, unfinished: response.unfinished, confirm: response.confirm }
+    Found { files, truncated: response.named && response.truncated, unfinished: response.unfinished, confirm: response.confirm || unsure }
 }
 
 #[cfg(test)]

@@ -44,4 +44,12 @@ mod tests {
         assert_eq!(folders_named(text, 1), ["some-service/docs/plans"]);
         assert!(folders_named("`/` `a*/` no folder", 16).is_empty());
     }
+
+    #[test]
+    fn no_link_or_repeat_takes_the_place_of_a_folder() {
+        let links: String = (0..80).map(|n| format!("[a](https://example.com/{n}) ")).collect();
+        assert_eq!(folders_named(&format!("{links}[plans](docs/plans/)"), 16), ["docs/plans"]);
+        let repeated = "`old/` ".repeat(200);
+        assert_eq!(folders_named(&format!("{repeated}`target/`"), 16), ["old", "target"]);
+    }
 }

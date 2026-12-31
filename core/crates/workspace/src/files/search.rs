@@ -259,7 +259,11 @@ struct Walker<'a> {
 impl Walker<'_> {
     /// Depth first in name order. A symlink is neither followed nor listed.
     fn dir(&mut self, dir: BorrowedFd<'_>, relative: &str, stack: &Stack, depth: usize) {
-        if depth > MAX_DEPTH || self.stop.load(Ordering::Relaxed) {
+        if self.stop.load(Ordering::Relaxed) {
+            return;
+        }
+        if depth > MAX_DEPTH {
+            self.list.truncated = true;
             return;
         }
         let mut names = Vec::new();

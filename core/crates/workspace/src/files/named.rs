@@ -8,6 +8,8 @@ use std::cmp::Reverse;
 use std::os::unix::fs::MetadataExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use unicode_normalization::UnicodeNormalization;
+
 use super::list::DIR_LIST_MAX;
 use super::local::LocalContent;
 use super::rank::{ends_with_parts, plain, Folders};
@@ -73,7 +75,9 @@ impl<'a> Found<'a> {
         if self.hits.cut || self.stop.load(Ordering::Relaxed) {
             return false;
         }
-        let Ok(found) = self.service.look_local_file(self.workspace, root, path) else { return false };
+        // A disk that compares names byte for byte may hold the other spelling of an accented letter.
+        let read = |path: &str| self.service.look_local_file(self.workspace, root, path).ok();
+        let Some(found) = read(path).or_else(|| spellings(path).iter().find_map(|path| read(path))) else { return false };
         if matches!(found.content, LocalContent::Directory) || found.root_name.is_empty() {
             return false;
         }
@@ -131,7 +135,7 @@ impl Workspaces {
                 break;
             }
             for root in &roots {
-                let (repositories, dropped) = self.repositories(workspace, root, expired);
+                let (repositories, dropped) = self.repositories(workspace, root, &|| expired() || stop.load(Ordering::Relaxed));
                 found.hits.unfinished |= dropped;
                 for repository in repositories {
                     for folder in folders().filter_map(plain) {
@@ -171,7 +175,8 @@ impl Workspaces {
         };
         let outside = |file: &FileMatch| rank(file).0 == 0;
         let repositories = OnceCell::new();
-        let repositories = || repositories.get_or_init(|| self.repositories(workspace, named.root, expired));
+        let gone = || expired() || stop.load(Ordering::Relaxed);
+        let repositories = || repositories.get_or_init(|| self.repositories(workspace, named.root, &gone));
 
         let mut paths: Vec<&String> = touched.iter().take(NAMED_TOUCHED).filter(|path| ends_with_parts(path, name)).collect();
         paths.sort_by_key(|path| Reverse(folders.rank(path, path)));
@@ -212,7 +217,7 @@ impl Workspaces {
             // The session may have worked in one of the repositories below a root, and that one may ignore it.
             for roots in roots_in_turn(workspace, named.root) {
                 for root in roots {
-                    let (repositories, dropped) = self.repositories(workspace, root, expired);
+                    let (repositories, dropped) = self.repositories(workspace, root, &gone);
                     found.hits.unfinished |= dropped;
                     for repository in repositories {
                         if found.late() {
@@ -231,8 +236,12 @@ impl Workspaces {
     }
 
     /// The folders right below `root` that are repositories of their own, and whether some were left out.
-    fn repositories(&self, workspace: &Workspace, root: &str, expired: &dyn Fn() -> bool) -> (Vec<String>, bool) {
-        let entries = self.list_dir(workspace, root, "").unwrap_or_default();
+    pub(crate) fn repositories(&self, workspace: &Workspace, root: &str, expired: &dyn Fn() -> bool) -> (Vec<String>, bool) {
+        let Ok(entries) = self.list_dir(workspace, root, "") else {
+            // A root that is there and was not listed may hold one; one that is missing holds none.
+            let there = workspace.roots.iter().any(|held| held.name == root && !crate::root::is_missing(held));
+            return (Vec::new(), there && !workspace.invalid_roots.contains_key(root));
+        };
         // The listing itself is cut at this many names.
         let dropped = entries.len() >= DIR_LIST_MAX;
         let mut repositories = Vec::new();
@@ -250,6 +259,12 @@ impl Workspaces {
         }
         (repositories, dropped)
     }
+}
+
+/// The composed and decomposed spellings of `path` that are not `path` itself.
+fn spellings(path: &str) -> Vec<String> {
+    let both = [path.nfc().collect::<String>(), path.nfd().collect()];
+    both.into_iter().filter(|other| other != path).collect()
 }
 
 /// The session's root, then the others.

@@ -33,10 +33,10 @@ impl SessionStore {
     /// The answer to a read of the vault status: `locked`, `unlocked`, `not_configured`, or a word the app does not
     /// know.
     pub fn report_vault(&mut self, state: &str, cx: &mut Context<Self>) {
-        // Each answer is newer than the last, or the store drops it.
+        // Each answer is newer than the last, or the store drops it; the host's revision rises with it.
         static SEQ: AtomicU64 = AtomicU64::new(1);
-        let status = VaultStatus { state: state.into(), ..Default::default() };
         let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let status = VaultStatus { state: state.into(), revision: seq, ..Default::default() };
         self.apply(Update::Vault(VaultUpdate::Status { seq, result: Ok(status) }), cx);
     }
 }

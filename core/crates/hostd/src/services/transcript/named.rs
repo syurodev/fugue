@@ -19,7 +19,7 @@ const PAGES: usize = 8;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Scan {
     Whole,
-    /// Older items than the scan goes back to are left.
+    /// Items are left unread: older than the scan goes back to, or with a content that cannot be read.
     Older,
     /// Its time ran out.
     Late,
@@ -80,12 +80,14 @@ impl Transcripts {
         let name = name.trim_start_matches("./");
         let mut touched = Vec::new();
         let mut before = 0;
+        let mut unread = false;
+        let scanned = |unread: bool| if unread { Scan::Older } else { Scan::Whole };
         for _ in 0..pages {
             if Instant::now() >= until {
                 return Ok((touched, Scan::Late));
             }
             let items = self.store.transcript(session, before, page).await.map_err(session_error)?;
-            let Some(oldest) = items.first() else { return Ok((touched, Scan::Whole)) };
+            let Some(oldest) = items.first() else { return Ok((touched, scanned(unread))) };
             before = oldest.sequence;
             let worked: Vec<&StoredItem> = items
                 .iter()
@@ -105,9 +107,13 @@ impl Transcripts {
                 }
                 let (now, later) = rest.split_at(opened.len());
                 for (item, plain) in now.iter().zip(opened) {
-                    // One that cannot be read is left out.
-                    let Ok(plain) = plain else { continue };
-                    let Ok(Some(content)) = content::decode(Kind::parse(&item.kind), plain.reveal()) else { continue };
+                    // One that cannot be read is left out, and the scan says it did not see all.
+                    let decoded = plain.ok().map(|plain| content::decode(Kind::parse(&item.kind), plain.reveal()));
+                    let Some(Ok(content)) = decoded else {
+                        unread = true;
+                        continue;
+                    };
+                    let Some(content) = content else { continue };
                     for path in worked_on(content) {
                         if ends_with_parts(&path, name) && !touched.contains(&path) {
                             touched.push(path);
@@ -121,6 +127,6 @@ impl Transcripts {
             }
         }
         let left = self.store.transcript(session, before, 1).await.map_err(session_error)?;
-        Ok((touched, if left.is_empty() { Scan::Whole } else { Scan::Older }))
+        Ok((touched, scanned(unread || !left.is_empty())))
     }
 }

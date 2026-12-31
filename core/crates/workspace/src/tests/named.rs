@@ -387,3 +387,6 @@ fn a_name_that_climbs_is_not_joined_to_a_folder() {
     case.folders = vec!["some-service/docs".to_owned()];
     assert!(case.find(&format!("../{NAME}")).is_empty());
 }
+
+#[path = "named_review.rs"]
+mod review;

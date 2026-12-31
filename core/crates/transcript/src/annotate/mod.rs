@@ -161,8 +161,17 @@ struct Collected {
 }
 
 impl Collected {
+    /// Each folder once, under a cap of their own: the caps on links and files do not drop one.
+    fn add_folder(&mut self, written: &str) {
+        let Some(folder) = folders::folder_of(written) else { return };
+        if self.folders.len() < MAX_FILE_REFS && !self.folders.iter().any(|kept| kept == folder) {
+            self.folders.push(folder.to_owned());
+        }
+    }
+
     fn add_link(&mut self, target: &str) {
         let target = target.trim();
+        self.add_folder(target);
         if target.is_empty() || self.seen_links.contains(target) {
             return;
         }
@@ -171,7 +180,6 @@ impl Collected {
             return;
         }
         self.seen_links.insert(target.to_string());
-        self.folders.extend(folders::folder_of(target).map(str::to_owned));
         let class = classify_link(target);
         if class.kind == Kind::Blocked {
             if let Some(file) = parse_link_file(target) {

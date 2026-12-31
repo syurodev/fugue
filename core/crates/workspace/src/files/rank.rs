@@ -83,7 +83,9 @@ impl Folders {
                 true => (whole.as_ref(), format!("{folder}/")),
                 false => (shown.as_str(), format!("/{folder}/")),
             };
-            let right = path.ends_with(&format!("{folder}{}", self.name));
+            let joined = format!("{folder}{}", self.name);
+            // An absolute folder is one place: the same parts further down another are not it.
+            let right = if *absolute { path == joined } else { path.ends_with(&joined) };
             let below = match absolute {
                 true => path.starts_with(&folder),
                 false => path.contains(&folder),
