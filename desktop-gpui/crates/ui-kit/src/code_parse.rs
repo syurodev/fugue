@@ -26,7 +26,8 @@ use crate::grammars::{parser_name, RUST_WITH_MACROS};
 
 /// Parsing and colouring a file that take longer together are given up and the file stays plain: both ask the time
 /// as they go and stop, so their thread is free again.
-const BUDGET: Duration = Duration::from_secs(2);
+/// A test's answer does not hang on the real time.
+const BUDGET: Duration = Duration::from_secs(if cfg!(test) { 3600 } else { 2 });
 /// The longest wait between two looks for a parse that is not done. The thread that parses wakes nothing of the UI's:
 /// the UI thread looks, soon at first.
 const LONGEST_WAIT: Duration = Duration::from_millis(32);

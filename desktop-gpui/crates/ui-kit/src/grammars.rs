@@ -15,8 +15,10 @@ const MARKDOWN_INLINE: &str = "((inline) @injection.content (#set! injection.lan
 pub(crate) const RUST_WITH_MACROS: &str = "rust_with_macros";
 const MAX_MACRO_BYTES: usize = 8 * 1024;
 
-/// The name `text_len` bytes of `grammar` are parsed under.
+/// The name `text_len` bytes of `grammar` are parsed under. Every parse asks here, so none can come before the grammars
+/// are registered: under a name not yet there a text is plain, which tests that run side by side met.
 pub(crate) fn parser_name(grammar: &str, text_len: usize) -> &str {
+    register_grammars();
     if grammar == "rust" && text_len <= MAX_MACRO_BYTES {
         RUST_WITH_MACROS
     } else {
