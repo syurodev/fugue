@@ -27,7 +27,10 @@ fn busy_err() -> Error {
 
 /// Closes any open portal using `Close('P', "") + Sync` (never `CancelRequest`), reacting to
 /// `Close`, lease cancellation, and `CURSOR_CLOSE_TIMEOUT` (PR #780 item 3).
-pub(super) async fn close_cursor(actor: &mut SessionActor, password: &[u8]) -> CloseCursorOutcome {
+///
+/// `run_cancel` is given when a new run waits behind this close: a `CancelQuery` then sets it, so
+/// that run does not start. The close itself is never cancelled.
+pub(super) async fn close_cursor(actor: &mut SessionActor, password: &[u8], mut run_cancel: Option<&mut bool>) -> CloseCursorOutcome {
     let Some(mut cur) = actor.cursor.take() else { return CloseCursorOutcome::Ok };
     cur.held.clear();
     if actor.socket_dead || cur.reader.done {
@@ -54,7 +57,10 @@ pub(super) async fn close_cursor(actor: &mut SessionActor, password: &[u8]) -> C
                     // Closing a cursor is not cancellable: dropping the socket here would lose an
                     // open transaction. The other arms still bound the wait.
                     Some(SessionCmd::CancelQuery { reply }) => {
-                        let _ = reply.send(Ok(false));
+                        if let Some(canceled) = run_cancel.as_deref_mut() {
+                            *canceled = true;
+                        }
+                        let _ = reply.send(Ok(run_cancel.is_some()));
                     }
                     Some(SessionCmd::Close { ack }) => {
                         if let Some(ack) = ack {
@@ -135,6 +141,7 @@ pub(super) async fn fetch_page_from_cursor(
         }
         Ok(CursorPageOutcome::PausedInTx) => {
             if !actor.closing {
+                cur.last_used = actor.clock.now();
                 actor.cursor = Some(cur);
             }
             Ok(res)
@@ -154,7 +161,7 @@ pub(super) async fn fetch_page_from_cursor(
 /// Closes any open cursor and runs `COMMIT` or `ROLLBACK` without caller-drop cancellation (Rule 9).
 pub(super) async fn run_tx_verb(actor: &mut SessionActor, verb: &str) -> Result<TxState, Error> {
     let password = actor.lease.handle().password().unwrap_or_default();
-    match close_cursor(actor, &password).await {
+    match close_cursor(actor, &password, None).await {
         CloseCursorOutcome::Ok => {}
         CloseCursorOutcome::ServerError => {
             // Never include server text in RPC errors (Rule 9, PR #780 item 1).

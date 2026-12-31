@@ -30,6 +30,8 @@ pub(super) struct ActiveRun {
     pub(super) page_rows: usize,
     pub(super) acknowledged_warning: bool,
     pub(super) sql: String,
+    /// A `CancelQuery` arrived while the run waited for the old cursor to close.
+    pub(super) canceled: bool,
     pub(super) caller_cancel: CancellationToken,
     pub(super) reply: oneshot::Sender<Result<RunOutput, Error>>,
 }
@@ -109,6 +111,7 @@ pub(super) async fn run_statements(actor: &mut SessionActor, db: &Arc<Database>,
     let mut over_budget = false;
     let mut results = Vec::with_capacity(stmts.len().min(16));
     let mut ctrl = RunControl::new(&active.caller_cancel);
+    ctrl.canceled = active.canceled;
 
     for idx in 0..stmts.len() {
         ctrl.poll_between_statements(actor, CancelPolicy::WireCancel);

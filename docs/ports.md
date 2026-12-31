@@ -2171,8 +2171,9 @@ Part 3b (PostgreSQL result paging, full cells, and transactions: `FetchPage`, `F
   than the response budget ends the result with `cut = true, has_more = false`.
 - Cursor close and errors: `close_portal` runs under a 5 s bound (`CURSOR_CLOSE_TIMEOUT`). A close
   that runs ahead of `RunQuery`, `Commit`, `Rollback` or an idle expiry drops the socket only on
-  that bound, `Close`, or lease cancellation. A `CancelQuery` during it answers `false` and drops
-  nothing, so an open transaction survives (and a `RunQuery` waiting behind that close still starts).
+  that bound, `Close`, or lease cancellation. A `CancelQuery` during it never drops the socket or
+  sends a `CancelRequest`, so an open transaction survives: ahead of a `RunQuery` it answers `true`
+  and that run sends no statement (its first result is `canceled`), otherwise it answers `false`.
   `pg::terminate_conn` likewise caps its write at 2 s (`TERMINATE_TIMEOUT`). `read_cursor_page` inspects `reader.error`
   **after** `close_portal` finishes so implicit-commit errors (such as deferred foreign-key
   violations) are surfaced as `database.query_failed`. When `close_cursor` runs ahead of `Commit` or
@@ -2202,7 +2203,8 @@ Part 3b (PostgreSQL result paging, full cells, and transactions: `FetchPage`, `F
     just before the reply is sent, loses that page inside a transaction.
 - Idle cursors close after 5 minutes on the injected clock (never while fetching, and closing an
   idle cursor does not extend the 30-minute session idle deadline). `FetchPage` extends session
-  idle and writes no history entry. Suspended cursors are not "running": `CancelQuery` returns
+  idle, restarts the cursor's 5 minutes when it keeps the cursor (also when it pauses), and writes
+  no history entry. Suspended cursors are not "running": `CancelQuery` returns
   `false`. Unknown, closed, or replaced `query_id` returns `database.cursor_expired`.
 - `FetchCell` keeps every truncated cell of the latest run with incremental byte reservation
   (never allocating from declared server lengths): 16 MiB per cell, 64 MiB per session (FIFO

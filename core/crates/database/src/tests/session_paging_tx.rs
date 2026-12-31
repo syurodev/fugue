@@ -12,7 +12,7 @@ use super::fake_pg_ext::{ExtAction, ExtCol, ExtConfig, FakePgExt};
 use super::fake_pg_ext_portal::ExtFaults;
 use super::{draft, Fixture};
 use crate::session::SessionCmd;
-use crate::{Auth, Draft, QueryResult, RunInput, RunOutput, SaveMode, SslChoice, SslMode};
+use crate::{Auth, Draft, QueryResult, RunInput, RunOutput, SaveMode, SslChoice, SslMode, CURSOR_IDLE_TIMEOUT};
 
 fn pg_draft(name: &str, port: u16) -> Draft {
     let mut d = draft(name);
@@ -209,4 +209,82 @@ async fn cancel_query_during_cursor_close_keeps_the_transaction() {
     assert!(pg.cancels().is_empty());
     assert!(f.db.transaction_state(&sid, "").await.is_ok());
     f.db.close().await;
+}
+
+#[tokio::test]
+async fn cancel_query_cancels_a_run_waiting_for_the_cursor_close() {
+    let paused = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let pg = FakePgExt::start(ExtConfig {
+        faults: ExtFaults { pause_on_close: Some((Arc::clone(&paused), Arc::clone(&release))), ..Default::default() },
+        ..ExtConfig::new(|sql| handler(sql, &seq_rows(10)))
+    })
+    .await;
+    let (f, sid, _) = open_tx_cursor("tx-run-cancel", &pg).await;
+
+    let wait_p = paused.notified();
+    tokio::pin!(wait_p);
+    wait_p.as_mut().enable();
+    let (db_c, s) = (Arc::clone(&f.db), sid.clone());
+    let run = tokio::spawn(async move { db_c.run_query(run_in(&s, "SELECT waiting", 2)).await });
+    tokio::time::timeout(Duration::from_secs(5), wait_p).await.unwrap();
+    assert!(f.db.cancel_query(&sid, "").await.unwrap());
+    assert!(f.db.cancel_query(&sid, "").await.unwrap(), "the run is still waiting");
+    release.notify_waiters();
+
+    let out = run.await.unwrap().unwrap();
+    assert_eq!(out.results.len(), 1);
+    assert_eq!(out.results[0].error.as_ref().unwrap().error_code, Code::Canceled);
+    assert!(!pg.obs.lock().unwrap().parsed.iter().any(|q| q.contains("waiting")), "no statement of a canceled run is sent");
+    assert_eq!(pg.obs.lock().unwrap().close_count, 1, "the old cursor is still closed");
+    assert!(pg.cancels().is_empty());
+    let tx = f.db.transaction_state(&sid, "").await.unwrap();
+    assert!(tx.open && !tx.failed);
+    let next = f.db.run_query(run_in(&sid, "SELECT again", 2)).await.unwrap();
+    assert!(next.results[0].error.is_none());
+    assert_eq!(ints(&next.results[0]), vec![1, 2]);
+    f.db.close().await;
+}
+
+#[tokio::test]
+async fn a_long_fetch_page_in_tx_restarts_the_cursor_idle_time() {
+    for caller_leaves in [true, false] {
+        let paused = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let pg = FakePgExt::start(ExtConfig {
+            batch_pause_at: Some((3, Arc::clone(&paused), Arc::clone(&release))),
+            ..ExtConfig::new(|sql| handler(sql, &seq_rows(100)))
+        })
+        .await;
+        let (f, sid, out) = open_tx_cursor("tx-idle", &pg).await;
+
+        let wait_p = paused.notified();
+        tokio::pin!(wait_p);
+        wait_p.as_mut().enable();
+        let (db_c, s, qid) = (Arc::clone(&f.db), sid.clone(), out.query_id.clone());
+        let fp = tokio::spawn(async move { db_c.fetch_page(&s, "", &qid, 2).await });
+        tokio::time::timeout(Duration::from_secs(5), wait_p).await.unwrap();
+        f.clock.advance(CURSOR_IDLE_TIMEOUT + Duration::from_secs(1));
+        let want = if caller_leaves {
+            fp.abort();
+            let _ = fp.await;
+            release.notify_waiters();
+            vec![3, 4]
+        } else {
+            release.notify_waiters();
+            assert_eq!(ints(&fp.await.unwrap().unwrap()), vec![3, 4]);
+            vec![5, 6]
+        };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while f.db.transaction_state(&sid, "").await.unwrap().running {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+
+        let next = f.db.fetch_page(&sid, "", &out.query_id, 2).await.unwrap();
+        assert_eq!(ints(&next), want, "caller_leaves={caller_leaves}");
+        f.db.close().await;
+    }
 }

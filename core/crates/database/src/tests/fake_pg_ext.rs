@@ -37,6 +37,7 @@ pub(crate) struct ExtCol {
 pub(crate) struct ExtObserved {
     pub(crate) saw_simple_query: bool,
     pub(crate) queries: Vec<String>,
+    pub(crate) parsed: Vec<String>,
     pub(crate) result_formats: Vec<Vec<i16>>,
     pub(crate) cancels: Vec<(i32, i32)>,
     pub(crate) cancel_was_tls: Vec<bool>,
@@ -250,6 +251,7 @@ async fn handle_startup_and_loop<S: AsyncRead + AsyncWrite + Unpin>(
                 let after = &body[first_nul + 1..];
                 let q_nul = after.iter().position(|&b| b == 0).unwrap_or(after.len());
                 cur_sql = String::from_utf8_lossy(&after[..q_nul]).into_owned();
+                obs.lock().unwrap().parsed.push(cur_sql.clone());
                 portal = None;
                 pending_action = None;
                 pending_nodata = false;
@@ -288,7 +290,8 @@ async fn handle_startup_and_loop<S: AsyncRead + AsyncWrite + Unpin>(
                 if cfg.faults.hang_on_close {
                     std::future::pending::<()>().await;
                 }
-                if let Some((seen, rel)) = &cfg.faults.pause_on_close {
+                let first_close = obs.lock().unwrap().close_count == 1;
+                if let Some((seen, rel)) = cfg.faults.pause_on_close.as_ref().filter(|_| first_close) {
                     let w = rel.notified();
                     tokio::pin!(w);
                     w.as_mut().enable();

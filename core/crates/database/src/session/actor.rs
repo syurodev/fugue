@@ -90,7 +90,7 @@ impl SessionActor {
                 let cur_deadline = cur.last_used + CURSOR_IDLE_TIMEOUT;
                 if now >= cur_deadline {
                     let pw = self.lease.handle().password().unwrap_or_default();
-                    let _ = close_cursor(&mut self, &pw).await;
+                    let _ = close_cursor(&mut self, &pw, None).await;
                     continue;
                 }
                 wait = wait.min(cur_deadline.duration_since(now).unwrap_or(Duration::ZERO));
@@ -108,10 +108,11 @@ impl SessionActor {
                             // Rule 4 & 7: close cursor (observing ParameterStatus) and clear cells
                             // BEFORE trust and warning checks.
                             let pw = self.lease.handle().password().unwrap_or_default();
-                            let _ = close_cursor(&mut self, &pw).await;
+                            let mut canceled = false;
+                            let _ = close_cursor(&mut self, &pw, Some(&mut canceled)).await;
                             self.cells.lock().unwrap_or_else(PoisonError::into_inner).clear();
                             if !self.socket_dead {
-                                let active = ActiveRun { conn: *conn, page_rows, acknowledged_warning, sql, caller_cancel, reply };
+                                let active = ActiveRun { conn: *conn, page_rows, acknowledged_warning, sql, canceled, caller_cancel, reply };
                                 run_statements(&mut self, &db, active).await;
                             } else {
                                 let _ = reply.send(Err(fugue_platform::errcode::Error::new(
