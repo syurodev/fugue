@@ -66,3 +66,16 @@ fn an_answer_with_more_names_than_allowed_is_refused() {
     assert!(of(MAX_NAMES));
     assert!(!of(MAX_NAMES + 1));
 }
+
+/// Looked at before anything is set aside for that many.
+#[test]
+fn a_count_of_more_than_the_answer_can_hold_is_refused() {
+    let count = |count: u32, left: usize| {
+        let mut bytes = count.to_le_bytes().to_vec();
+        bytes.resize(4 + left, 0);
+        take_count(&mut bytes.as_slice(), RUN_BYTES, usize::MAX)
+    };
+    assert_eq!(count(3, 3 * RUN_BYTES), Some(3));
+    assert_eq!(count(3, 3 * RUN_BYTES - 1), None);
+    assert_eq!(count(u32::MAX, 2 * RUN_BYTES), None);
+}

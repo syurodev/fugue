@@ -255,3 +255,20 @@ fn a_typescript_block_is_parsed_only_while_it_is_small() {
     }
     assert!(coloured("javascript", &code));
 }
+
+#[test]
+fn an_html_block_colours_its_style_and_script() {
+    let code = "<style>a { margin: 4px }</style>\n<script>const n = 1;</script>\n";
+    assert!(colour_of("html", code, "margin").is_some());
+    assert!(colour_of("html", code, "const").is_some());
+}
+
+#[test]
+fn an_xml_block_is_not_read_as_a_page() {
+    register_grammars();
+    let code = "<style name=\"A\">\n  <item name=\"c\">margin: 4px</item>\n</style>\n";
+    assert_eq!(colour_of("xml", code, "margin"), None);
+    assert!(colour_of("html", code, "margin").is_some());
+    // The tags XML shares with HTML keep their colours.
+    assert!(colour_of("xml", code, "style name").is_some());
+}

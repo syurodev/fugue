@@ -28,6 +28,10 @@ struct Editing<'a> {
 impl Editing<'_> {
     /// An editor of `text`, whose job waits.
     fn open<'a>(text: &str, cx: &'a mut TestAppContext) -> Editing<'a> {
+        Self::open_as("rust", text, cx)
+    }
+
+    fn open_as<'a>(grammar: &'static str, text: &str, cx: &'a mut TestAppContext) -> Editing<'a> {
         cx.update(|cx| {
             gpui_component::init(cx);
             crate::apply(gpui_component::ThemeMode::Dark, cx);
@@ -35,7 +39,7 @@ impl Editing<'_> {
         held::start();
         let (host, cx) = cx.add_window_view(|_, _| Host(None));
         let colours = host.update_in(cx, |host, window, cx| {
-            let text = CodeText::new("rust", text, 0, window, cx);
+            let text = CodeText::new(grammar, text, 0, window, cx);
             let colours = text.colours.clone();
             host.0 = Some(text);
             colours
@@ -80,6 +84,11 @@ impl Editing<'_> {
 
     fn runs(&self, length: usize) -> Vec<(Range<usize>, HighlightStyle)> {
         self.highlighter().styles(&(0..length), &*HighlightTheme::default_dark())
+    }
+
+    fn decorated(&mut self) -> Vec<Range<usize>> {
+        let long = self.colours.long.borrow().clone();
+        long.map_or_else(Vec::new, |long| self.cx.update(|_, cx| long.get_ranges(cx)))
     }
 
     fn coloured(&self, length: usize) -> bool {
@@ -218,4 +227,31 @@ fn a_file_says_why_it_is_plain_when_nothing_can_read_it(cx: &mut TestAppContext)
     editing.put(SECOND);
     editing.look();
     assert_eq!(editing.colours.why(), Some(Plain::Failed));
+}
+
+/// One set for the editor: it follows the text and the theme, and nothing is left of an older one.
+#[gpui::test]
+fn a_line_of_a_long_font_is_coloured_by_one_set_of_decorations(cx: &mut TestAppContext) {
+    let blob = "d09GMgABAAAAA/IoABAAAAAC+Nw8AAPHC//AAB".repeat(800);
+    let font = format!("a {{ src: url(data:x;base64,{blob}); margin: 4px }}\n");
+    let mut editing = Editing::open_as("css", &font, cx);
+    editing.read(held::take());
+    let first = editing.decorated();
+    assert!(first.iter().any(|range| range.start > font.len() - 20), "{first:?}");
+
+    let long = editing.colours.long.borrow().clone();
+    editing.cx.update(|_, cx| long.iter().for_each(|long| long.clear(cx)));
+    editing.cx.update(|_, cx| crate::apply(gpui_component::ThemeMode::Light, cx));
+    editing.frame();
+    assert_eq!(editing.decorated(), first);
+
+    // The same text set again: the Kit stretches the decorations of the replaced buffer over all of it.
+    editing.put(&font);
+    assert_eq!(editing.decorated(), first);
+    assert!(held::take().is_empty());
+
+    // Another text has none of them at once, before it is read.
+    editing.put("b { margin: 0 }\n");
+    assert!(editing.decorated().is_empty());
+    drop(held::take());
 }

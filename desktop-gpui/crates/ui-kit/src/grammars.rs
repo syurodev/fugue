@@ -5,7 +5,7 @@ use std::sync::Once;
 use gpui_component::highlighter::{GrammarConfig, LanguageRegistry};
 
 /// A grammar that would hand parts of its text to other grammars does not: the Kit colours those trees with no look at
-/// their shape, and one wide tree holds the UI thread for most of a second.
+/// their shape, and one wide tree holds the UI thread for most of a second. A page's parts are read by `code_html.rs`.
 const NO_INJECTIONS: [&str; 5] = ["html", "javascript", "rust", "tsx", "typescript"];
 /// Markdown keeps this one: emphasis, links and code spans are read by its inline grammar. A fence stays uncoloured.
 const MARKDOWN_INLINE: &str = "((inline) @injection.content (#set! injection.language \"markdown_inline\") (#set! injection.combined))";
@@ -47,6 +47,10 @@ pub(crate) fn register_grammars() {
                 config.injections = "".into();
                 config.injection_languages.clear();
             });
+        }
+        if let Some(mut xml) = registry.language("html") {
+            xml.name = "xml".into();
+            registry.register("xml", &xml);
         }
         change(registry, "markdown", |config| {
             config.injections = MARKDOWN_INLINE.into();

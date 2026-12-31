@@ -41,6 +41,14 @@ impl Spans {
         (&self.runs, &self.names)
     }
 
+    fn place(&mut self, name: SharedString) -> u16 {
+        let at = self.names.iter().position(|held| *held == name).unwrap_or_else(|| {
+            self.names.push(name);
+            self.names.len() - 1
+        });
+        u16::try_from(at).unwrap_or(u16::MAX)
+    }
+
     /// The strings and comments within `part`.
     pub(crate) fn quoted(&self, part: Range<usize>) -> Vec<(Range<usize>, SyntaxContext)> {
         let context = |run: &Run| {
@@ -54,6 +62,20 @@ impl Spans {
         };
         let first = self.runs.partition_point(|run| run.end as usize <= part.start);
         self.runs.iter().skip(first).take_while(|run| (run.start as usize) < part.end).filter_map(context).collect()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn of_every_other_byte(length: usize, name: &'static str) -> Spans {
+        let runs = (0..length as u32).step_by(2).map(|start| Run { start, end: start + 1, name: 0 }).collect();
+        Spans { runs, names: vec![name.into()] }
+    }
+
+    /// Puts in the runs of `inner`, which lie where these have none.
+    pub(crate) fn add(&mut self, inner: Spans) {
+        // One place for a name, however many parts have it: the answer of the child holds only so many.
+        let places: Vec<u16> = inner.names.into_iter().map(|name| self.place(name)).collect();
+        let at = inner.runs.first().map_or(0, |first| self.runs.partition_point(|run| run.start < first.start));
+        self.runs.splice(at..at, inner.runs.into_iter().filter_map(|run| Some(Run { name: *places.get(usize::from(run.name))?, ..run })));
     }
 
     /// Styles that cover `part`, with what `theme` says of each name now.

@@ -18,12 +18,11 @@ const fn grammar(
     Grammar { name, tags, extensions, files }
 }
 
-const GRAMMARS: [Grammar; 17] = [
+const GRAMMARS: [Grammar; 18] = [
     grammar("bash", &["bash", "sh", "shell", "zsh"], &["sh", "bash", "zsh"], &[".bashrc", ".bash_profile", ".profile", ".zshrc"]),
     grammar("css", &["css"], &["css"], &[]),
     grammar("go", &["go", "golang"], &["go"], &[]),
-    // XML is read as HTML: tags, attributes, values and comments come out right.
-    grammar("html", &["html", "htm", "xhtml", "xml", "svg", "xsd"], &["html", "htm", "xhtml", "xml", "svg", "xsd"], &[]),
+    grammar("html", &["html", "htm", "xhtml", "svg"], &["html", "htm", "xhtml", "svg"], &[]),
     grammar("java", &["java"], &["java"], &[]),
     grammar("javascript", &["javascript", "js", "jsx", "mjs", "cjs", "node"], &["js", "jsx", "mjs", "cjs"], &[]),
     grammar("json", &["json", "jsonc"], &["json", "jsonc"], &[".babelrc", ".eslintrc"]),
@@ -36,6 +35,9 @@ const GRAMMARS: [Grammar; 17] = [
     grammar("tsx", &["tsx"], &["tsx"], &[]),
     grammar("typescript", &["typescript", "ts", "mts", "cts"], &["ts", "mts", "cts"], &[]),
     grammar("yaml", &["yaml", "yml"], &["yaml", "yml"], &[]),
+    // XML is read by the HTML grammar (`grammars.rs`): tags, attributes, values and comments come out right. Not under
+    // the name of HTML, so that its `<style>` is not taken for that of a page (`code_html.rs`).
+    grammar("xml", &["xml", "xsd"], &["xml", "xsd"], &[]),
     grammar("text", &["text", "plain", "plaintext", "txt"], &["txt"], &[]),
 ];
 
