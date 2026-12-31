@@ -11,7 +11,8 @@ use gpui_base::text::{CodeBlock, TextViewDefaults};
 use gpui_component::highlighter::{HighlightTheme, SyntaxHighlighter};
 use gpui_component::{ActiveTheme as _, Rope};
 
-use crate::code_bounds::parsable;
+use crate::code_bounds::{allowed, MAX_BYTES};
+use crate::code_cut::cut;
 use crate::draw_end::DrawEnd;
 use crate::grammars::{parser_name, register_grammars};
 use crate::languages::grammar_of_tag;
@@ -20,7 +21,7 @@ use crate::languages::grammar_of_tag;
 const PARSE_BUDGET: Duration = Duration::from_millis(100);
 /// Colouring costs the square of the children of one node, and of the depth: a tree past either stays plain. A file
 /// of usual code is far under both.
-const MAX_CHILDREN: usize = 4096;
+pub(crate) const MAX_CHILDREN: usize = 4096;
 const MAX_DEPTH: u32 = 500;
 /// A block past this that only grew keeps the colours it has, and its new end stays plain: parsing it whole at every
 /// piece of a streamed answer would take most of each frame.
@@ -77,10 +78,12 @@ thread_local! {
 /// The styles of `code` read as `grammar`; none when it may not be parsed, is too slow to parse or of a shape too slow
 /// to colour. A block that was plain stays plain as it grows.
 fn colours(grammar: &str, code: &str, theme: &HighlightTheme) -> Highlights {
-    if !parsable(grammar, code) {
+    let cut = cut(code);
+    if allowed(grammar, &cut.text, MAX_BYTES).is_err() {
         return Vec::new();
     }
-    PAINTER.with(|painter| painter.borrow_mut().paint(grammar, code, theme))
+    let styles = PAINTER.with(|painter| painter.borrow_mut().paint(grammar, &cut.text, theme));
+    cut.spread(styles, 0..code.len())
 }
 
 impl Painter {
@@ -117,7 +120,7 @@ impl Painter {
         let parser = self.parsers.entry(name.to_owned()).or_insert_with(|| SyntaxHighlighter::new(name));
         let start = Instant::now();
         let parsed = parser.update(None, &Rope::from_str(code), self.parse_budget);
-        let styles = (parsed && plain_shape(parser)).then(|| parser.styles(&(0..code.len()), theme));
+        let styles = (parsed && plain_shape(parser, MAX_CHILDREN)).then(|| parser.styles(&(0..code.len()), theme));
         if self.parse_budget.is_some() {
             self.spent += start.elapsed();
         }
@@ -129,13 +132,13 @@ impl Painter {
     }
 }
 
-/// True if no node of the tree is too wide or too deep to colour.
-fn plain_shape(parser: &SyntaxHighlighter) -> bool {
+/// True if no node of the tree has more than `widest` children and none is too deep.
+pub(crate) fn plain_shape(parser: &SyntaxHighlighter, widest: usize) -> bool {
     let Some(tree) = parser.tree() else { return true };
     let mut cursor = tree.walk();
     let mut depth = 0;
     loop {
-        if cursor.node().child_count() as usize > MAX_CHILDREN || depth > MAX_DEPTH {
+        if cursor.node().child_count() as usize > widest || depth > MAX_DEPTH {
             return false;
         }
         if cursor.goto_first_child() {

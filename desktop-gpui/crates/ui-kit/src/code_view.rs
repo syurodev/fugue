@@ -5,18 +5,21 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{point, App, Context, Entity, FocusHandle, Focusable as _, IntoElement, Pixels, SharedString, Subscription, Window};
+use gpui::{div, point, App, Context, Entity, FocusHandle, Focusable as _, IntoElement, Pixels, SharedString, Subscription, Window};
 use gpui_component::input::{Editor, EditorState, LineDecorationCollection};
 use gpui_component::ActiveTheme as _;
 
-use crate::code_bounds::parsable;
+use crate::code_bounds::Plain;
 use crate::code_jump::{Glide, Jump, Mark, Rest};
 use crate::code_layer::Marked;
-use crate::grammars::{parser_name, register_grammars};
+use crate::code_parse::{highlighters, Why};
+use crate::grammars::register_grammars;
 use crate::languages::grammar_of_tag;
+use crate::{px, Tokens, TEXT_SM};
 
 /// The editor's row, in times its font size (the Kit's own, not exported).
 const LINE_HEIGHT: f32 = 1.5;
+const PLAIN_H: f32 = 28.0;
 
 /// The row height before the editor has been laid out, rounded to whole pixels as GPUI rounds a line height.
 fn guessed_row(cx: &App) -> Pixels {
@@ -39,8 +42,8 @@ pub struct CodeText {
     /// The changed-line marks of the text (`code_layer`).
     pub(crate) marked: Marked,
     pub(crate) tints: Option<LineDecorationCollection>,
-    /// The grammar of the file, for the texts that may be handed to it.
-    grammar: &'static str,
+    /// Why the file has no colours, when it has a grammar and none came of it.
+    why: Why,
     pub(crate) placing: Rc<Cell<Option<Placing>>>,
     band: Option<LineDecorationCollection>,
     strength: Rc<Cell<f32>>,
@@ -59,13 +62,15 @@ impl CodeText {
     pub fn new<V: 'static>(language: &str, text: &str, first_line: u32, window: &mut Window, cx: &mut Context<V>) -> Self {
         register_grammars();
         let grammar = grammar_of_tag(language).unwrap_or("text");
-        // Plain until a text has been asked about (`set`).
-        let state = cx.new(|cx| EditorState::new(window, cx).language("text").soft_wrap(false).searchable(true));
+        let state = cx.new(|cx| EditorState::new(window, cx).language(grammar).soft_wrap(false).searchable(true));
+        // The Kit's own highlighter parses on the UI thread, and is not to see any text: this one goes in before one.
+        let why = Why::default();
+        state.update(cx, |state, cx| state.set_highlighter_factory(highlighters(why.clone()), cx));
         let this = Self {
             state,
             marked: Marked::default(),
             tints: None,
-            grammar,
+            why,
             placing: Rc::default(),
             band: None,
             strength: Rc::new(Cell::new(1.0)),
@@ -82,18 +87,7 @@ impl CodeText {
     pub fn set(&self, text: &str, first_line: u32, window: &mut Window, cx: &mut App) {
         let text = SharedString::from(text.to_owned());
         let x = self.state.read(cx).scroll_offset().x;
-        // The editor is a way to the grammars too (`parsable`): one is taken off before a text it may not have comes, and
-        // put on only after the text it may.
-        let grammar = if parsable(self.grammar, &text) { parser_name(self.grammar, text.len()) } else { "text" };
-        let change = self.state.read(cx).language_name() != grammar;
-        // Whatever comes next, the one held is taken off first: it may not have the new text.
-        if change {
-            self.state.update(cx, |state, cx| state.set_highlighter("text", cx));
-        }
         self.state.update(cx, |state, cx| state.set_value(text, window, cx));
-        if change && grammar != "text" {
-            self.state.update(cx, |state, cx| state.set_highlighter(grammar, cx));
-        }
         let row = self.state.read(cx).line_height().unwrap_or_else(|| guessed_row(cx));
         let at = self.row_of_line(first_line);
         let top = point(x, -(row * at as f32));
@@ -169,9 +163,25 @@ impl CodeText {
         self.state.read(cx).focus_handle(cx)
     }
 
-    /// Fills its parent. `name` is what a screen reader says.
+    /// Fills its parent. `name` is what a screen reader says. A file left plain says why under its text.
     pub fn view(&self, name: impl Into<SharedString>) -> impl IntoElement {
-        Editor::new(&self.state).readonly(true).appearance(false).bordered(false).h(gpui::relative(1.0)).aria_label(name.into())
+        let editor =
+            Editor::new(&self.state).readonly(true).appearance(false).bordered(false).h(gpui::relative(1.0)).aria_label(name.into());
+        let why = self.why.get().map(PlainLine);
+        div().flex().flex_col().size_full().child(div().flex_1().min_h_0().child(editor)).children(why)
+    }
+}
+
+/// The quiet line under a file that has no colours, in the style of the Code slot's other lines.
+#[derive(IntoElement)]
+struct PlainLine(Plain);
+
+impl RenderOnce for PlainLine {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = Tokens::of(cx);
+        let line = div().debug_selector(|| "code-plain".into()).flex_none().flex().items_center().h(px(PLAIN_H)).px_2();
+        let line = line.border_t_1().border_color(t.border_subtle).text_size(px(TEXT_SM)).text_color(t.fg_muted);
+        line.child(div().truncate().child(self.0.said()))
     }
 }
 
@@ -193,40 +203,3 @@ fn settle(state: gpui::WeakEntity<EditorState>, placing: Rc<Cell<Option<Placing>
 #[cfg(test)]
 #[path = "code_view_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-mod grammar {
-    use gpui::{Empty, Render, TestAppContext};
-
-    use super::*;
-
-    struct Host;
-
-    impl Render for Host {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            Empty
-        }
-    }
-
-    #[gpui::test]
-    fn a_text_no_grammar_may_have_reaches_none(cx: &mut TestAppContext) {
-        cx.update(gpui_component::init);
-        let (host, cx) = cx.add_window_view(|_, _| Host);
-        let large = "let a = 1;\n".repeat(100 * 1024 / 11 + 1);
-        cx.update(|window, cx| {
-            host.update(cx, |_, cx| {
-                let grammar = |text: &CodeText, cx: &App| text.state.read(cx).language_name();
-                let dollars = "$".repeat(200);
-                assert_eq!(grammar(&CodeText::new("sql", &dollars, 0, window, cx), cx), "text");
-                assert_eq!(grammar(&CodeText::new("rust", &large, 0, window, cx), cx), "text");
-                assert_eq!(grammar(&CodeText::new("jsx", "let a;\n", 0, window, cx), cx), "javascript");
-                let query = CodeText::new("sql", "select 1;\n", 0, window, cx);
-                assert_eq!(grammar(&query, cx), "sql");
-                query.set(&dollars, 0, window, cx);
-                assert_eq!(grammar(&query, cx), "text");
-                query.set("select 2;\n", 0, window, cx);
-                assert_eq!(grammar(&query, cx), "sql");
-            });
-        });
-    }
-}

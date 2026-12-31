@@ -12,7 +12,7 @@ const MARKDOWN_INLINE: &str = "((inline) @injection.content (#set! injection.lan
 
 /// Rust alone keeps its injection, for small texts, under a second name: without it the calls inside `println!`, `vec!`
 /// and `assert!` are not coloured. A hostile text of this size takes about 100 ms, at twice it more.
-const RUST_WITH_MACROS: &str = "rust_with_macros";
+pub(crate) const RUST_WITH_MACROS: &str = "rust_with_macros";
 const MAX_MACRO_BYTES: usize = 8 * 1024;
 
 /// The name `text_len` bytes of `grammar` are parsed under.

@@ -83,6 +83,15 @@ than the view can draw, or takes over 3 s to read, is read in its source only (`
 view before that is known. While the slot holds a file it takes Cmd/Ctrl+W (close
 the tab), Ctrl+Tab and Ctrl+Shift+Tab.
 
+The colours of a file come from a parse beside the UI thread (`ui-kit/src/code_parse.rs`): the text is drawn plain at
+once, and the colours and folds come in when the parse is done, with no line moved. Two threads of 64 MiB of stack do it
+for the whole client. A newer text drops a parse that has not started. A grammar gets the file without the middles of the
+long runs of letters and digits in its long lines (`code_cut.rs`: fonts and images held as base64), up to 512 KiB of
+what is left. Parsing and colouring stop together after 2 s: both ask the time as they go. Markdown (up to 16 KiB) and a
+small Rust file with its macros are coloured by the Kit, which cannot be stopped, so their shape is bounded as a block's
+is. A draw looks up only the runs of the lines in view (`code_spans.rs`). A file that stays plain says why on a line
+under its text.
+
 The text of a message is drawn while it grows, so it is counted first (`depth.rs`), at every length. The counts only say
 "harmless" or "ask": more than 100 containers on a line or more than 4096 `[` are shown as written, too slow to read. A
 text is doubtful with more than 32 tags in one block, with a block that has a `[` and more than 1600 emphasis marks, or
