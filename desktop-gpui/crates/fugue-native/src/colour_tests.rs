@@ -238,3 +238,21 @@ fn a_read_that_ends_soon_is_not_ended_for_a_newer_text() {
     let answered = ask_until(&colourer, b"one".to_vec(), true, dropped);
     assert_eq!(answered.recv_timeout(AMPLE), Ok(Ok(b"one".to_vec())));
 }
+
+/// The vault's lock does not wait for a read to be old enough to end (`GRACE`).
+#[test]
+fn a_stop_ends_a_young_read_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("pids");
+    let script = format!("echo $$ >> '{}'; exec sleep 600", file.display());
+    let colourer = start(Program { grace: AMPLE * 10, ..program(&script, Duration::from_secs(600), 1 << 30, AMPLE * 10) });
+    let answered = ask_until(&colourer, b"one".to_vec(), true, Arc::new(AtomicBool::new(true)));
+    let started = Instant::now();
+    while pids(&file).is_empty() {
+        assert!(started.elapsed() < AMPLE);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    colourer.stop();
+    assert_eq!(answered.recv_timeout(AMPLE), Err(std::sync::mpsc::RecvTimeoutError::Disconnected));
+    assert!(pids(&file).first().is_some_and(|child| gone(*child)));
+}
