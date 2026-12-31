@@ -41,7 +41,7 @@ impl StreamConfig {
 
 /// The assistant reply currently being revealed.
 pub struct Growing {
-    id: u64,
+    pub(crate) id: u64,
     full: SharedString,
     ends: Vec<usize>,
     revealed: usize,
