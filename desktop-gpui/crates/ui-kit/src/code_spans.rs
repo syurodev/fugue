@@ -10,7 +10,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use gpui::{HighlightStyle, SharedString};
-use gpui_base::input::HighlightStyleResolver;
+use gpui_base::input::{HighlightStyleResolver, SyntaxContext};
 use gpui_component::highlighter::{HighlightTheme, LanguageRegistry, SyntaxHighlighter};
 use tree_sitter::{Query, QueryCursor, QueryCursorOptions, QueryCursorState, StreamingIterator as _, Tree};
 
@@ -18,13 +18,13 @@ use crate::code_bounds::Plain;
 
 /// A part of the text in one capture, by its place in `names`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Run {
-    start: u32,
-    end: u32,
-    name: u16,
+pub(crate) struct Run {
+    pub(crate) start: u32,
+    pub(crate) end: u32,
+    pub(crate) name: u16,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct Spans {
     /// In order, none over another.
     runs: Vec<Run>,
@@ -32,6 +32,30 @@ pub(crate) struct Spans {
 }
 
 impl Spans {
+    /// From runs in order, none over another, each of a name in `names` (`code_wire` looks).
+    pub(crate) fn of(runs: Vec<Run>, names: Vec<SharedString>) -> Self {
+        Self { runs, names }
+    }
+
+    pub(crate) fn parts(&self) -> (&[Run], &[SharedString]) {
+        (&self.runs, &self.names)
+    }
+
+    /// The strings and comments within `part`.
+    pub(crate) fn quoted(&self, part: Range<usize>) -> Vec<(Range<usize>, SyntaxContext)> {
+        let context = |run: &Run| {
+            let name = self.names.get(usize::from(run.name))?;
+            let context = match name.split('.').next()? {
+                "string" => SyntaxContext::String,
+                "comment" => SyntaxContext::Comment,
+                _ => return None,
+            };
+            Some(((run.start as usize).max(part.start)..(run.end as usize).min(part.end), context))
+        };
+        let first = self.runs.partition_point(|run| run.end as usize <= part.start);
+        self.runs.iter().skip(first).take_while(|run| (run.start as usize) < part.end).filter_map(context).collect()
+    }
+
     /// Styles that cover `part`, with what `theme` says of each name now.
     pub(crate) fn styles(&self, part: Range<usize>, theme: &dyn HighlightStyleResolver) -> Vec<(Range<usize>, HighlightStyle)> {
         let mut styles = Vec::new();
@@ -98,17 +122,17 @@ fn query(grammar: &str) -> Option<Rc<Query>> {
     })
 }
 
-/// A name no theme styles is left out, so that it does not hide the colour of what is around it.
-fn styled(theme: &HighlightTheme, name: &str) -> bool {
-    theme.style(name).is_some()
+/// A name neither theme styles is left out, so that it does not hide the colour of what is around it. The child does
+/// not know which of the two the app shows.
+fn styled(name: &str) -> bool {
+    HighlightTheme::default_dark().style(name).is_some() || HighlightTheme::default_light().style(name).is_some()
 }
 
 /// The colours of `tree`, the tree of `text` read as `grammar`, or `TooSlow` once `deadline` is past.
 pub(crate) fn coloured(grammar: &str, tree: &Tree, text: &str, deadline: Instant) -> Result<Spans, Plain> {
     let Some(query) = query(grammar) else { return Ok(Spans::default()) };
-    let theme = HighlightTheme::default_dark();
     let names: Vec<SharedString> = query.capture_names().iter().map(|name| (*name).to_owned().into()).collect();
-    let shown: Vec<bool> = names.iter().map(|name| styled(&theme, name)).collect();
+    let shown: Vec<bool> = names.iter().map(|name| styled(name)).collect();
     let (found, late) = captured(&query, tree, text, &shown, deadline);
     if late || Instant::now() >= deadline {
         return Err(Plain::TooSlow);
@@ -151,13 +175,12 @@ fn captured(query: &Query, tree: &Tree, text: &str, shown: &[bool], deadline: In
 
 /// Takes down the names the Kit asks for, and answers each with its place.
 struct Named {
-    theme: std::sync::Arc<HighlightTheme>,
     names: Mutex<Vec<SharedString>>,
 }
 
 impl HighlightStyleResolver for Named {
     fn style(&self, name: &str) -> Option<HighlightStyle> {
-        if !styled(&self.theme, name) {
+        if !styled(name) {
             return None;
         }
         let mut names = self.names.lock().unwrap_or_else(PoisonError::into_inner);
@@ -173,7 +196,7 @@ impl HighlightStyleResolver for Named {
 /// The colours of a text whose grammar hands parts to another, which only the Kit's highlighter does. It cannot be
 /// stopped: such a text is small (`MAX_MACRO_BYTES`, the Markdown limit) and of a shape that is quick to colour.
 pub(crate) fn coloured_by_the_kit(parser: &SyntaxHighlighter, length: usize) -> Spans {
-    let named = Named { theme: HighlightTheme::default_dark(), names: Mutex::default() };
+    let named = Named { names: Mutex::default() };
     let runs = parser
         .styles(&(0..length), &named)
         .into_iter()

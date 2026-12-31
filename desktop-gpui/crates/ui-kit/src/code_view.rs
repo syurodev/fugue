@@ -10,9 +10,9 @@ use gpui_component::input::{Editor, EditorState, LineDecorationCollection};
 use gpui_component::ActiveTheme as _;
 
 use crate::code_bounds::Plain;
+use crate::code_file::{highlighters, Colours};
 use crate::code_jump::{Glide, Jump, Mark, Rest};
 use crate::code_layer::Marked;
-use crate::code_parse::{highlighters, Why};
 use crate::grammars::register_grammars;
 use crate::languages::grammar_of_tag;
 use crate::{px, Tokens, TEXT_SM};
@@ -42,8 +42,8 @@ pub struct CodeText {
     /// The changed-line marks of the text (`code_layer`).
     pub(crate) marked: Marked,
     pub(crate) tints: Option<LineDecorationCollection>,
-    /// Why the file has no colours, when it has a grammar and none came of it.
-    why: Why,
+    /// What was read of the file, for its colours and why it has none.
+    pub(crate) colours: Rc<Colours>,
     pub(crate) placing: Rc<Cell<Option<Placing>>>,
     band: Option<LineDecorationCollection>,
     strength: Rc<Cell<f32>>,
@@ -64,13 +64,13 @@ impl CodeText {
         let grammar = grammar_of_tag(language).unwrap_or("text");
         let state = cx.new(|cx| EditorState::new(window, cx).language(grammar).soft_wrap(false).searchable(true));
         // The Kit's own highlighter parses on the UI thread, and is not to see any text: this one goes in before one.
-        let why = Why::default();
-        state.update(cx, |state, cx| state.set_highlighter_factory(highlighters(why.clone()), cx));
+        let colours = Rc::<Colours>::default();
+        state.update(cx, |state, cx| state.set_highlighter_factory(highlighters(colours.clone()), cx));
         let this = Self {
             state,
             marked: Marked::default(),
             tints: None,
-            why,
+            colours,
             placing: Rc::default(),
             band: None,
             strength: Rc::new(Cell::new(1.0)),
@@ -167,7 +167,7 @@ impl CodeText {
     pub fn view(&self, name: impl Into<SharedString>) -> impl IntoElement {
         let editor =
             Editor::new(&self.state).readonly(true).appearance(false).bordered(false).h(gpui::relative(1.0)).aria_label(name.into());
-        let why = self.why.get().map(PlainLine);
+        let why = self.colours.why().map(PlainLine);
         div().flex().flex_col().size_full().child(div().flex_1().min_h_0().child(editor)).children(why)
     }
 }

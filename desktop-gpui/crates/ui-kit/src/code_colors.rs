@@ -10,8 +10,9 @@ use gpui::{App, HighlightStyle};
 use gpui_base::text::{CodeBlock, TextViewDefaults};
 use gpui_component::highlighter::{HighlightTheme, SyntaxHighlighter};
 use gpui_component::{ActiveTheme as _, Rope};
+use tree_sitter::Tree;
 
-use crate::code_bounds::{allowed, MAX_BYTES};
+use crate::code_bounds::{allowed, block_limit};
 use crate::code_cut::cut;
 use crate::draw_end::DrawEnd;
 use crate::grammars::{parser_name, register_grammars};
@@ -79,7 +80,7 @@ thread_local! {
 /// to colour. A block that was plain stays plain as it grows.
 fn colours(grammar: &str, code: &str, theme: &HighlightTheme) -> Highlights {
     let cut = cut(code);
-    if allowed(grammar, &cut.text, MAX_BYTES).is_err() {
+    if allowed(grammar, &cut.text, block_limit(grammar)).is_err() {
         return Vec::new();
     }
     let styles = PAINTER.with(|painter| painter.borrow_mut().paint(grammar, &cut.text, theme));
@@ -133,8 +134,12 @@ impl Painter {
 }
 
 /// True if no node of the tree has more than `widest` children and none is too deep.
-pub(crate) fn plain_shape(parser: &SyntaxHighlighter, widest: usize) -> bool {
-    let Some(tree) = parser.tree() else { return true };
+fn plain_shape(parser: &SyntaxHighlighter, widest: usize) -> bool {
+    parser.tree().is_none_or(|tree| shaped(tree, widest))
+}
+
+/// The same of a tree.
+pub(crate) fn shaped(tree: &Tree, widest: usize) -> bool {
     let mut cursor = tree.walk();
     let mut depth = 0;
     loop {

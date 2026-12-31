@@ -2,7 +2,8 @@
 //! put back over the whole text. Fonts and images held as base64 make a small file too large to parse (FUG-714).
 //!
 //! Only letters, digits, `+`, `=`, `/`, `-` and `_` are left out, so no quote, bracket, space or line end ever goes,
-//! and each cut stands between two letters or digits. A `//` or `--` in a run stays: it may start a comment.
+//! and each cut stands between two letters or digits. The first `//` and the first `--` of a run stay: each may start a
+//! comment, and what follows one in the run is in it.
 
 use std::borrow::Cow;
 use std::ops::Range;

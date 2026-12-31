@@ -52,7 +52,8 @@ pub(crate) fn register_grammars() {
             config.injections = MARKDOWN_INLINE.into();
             config.injection_languages = vec!["markdown_inline".into()];
         });
-        // The Kit keeps the first capture of a node; these two queries are written for the last one.
+        // The Kit keeps the first capture of a node; these queries are written for the last one.
+        change(registry, "lua", |config| config.highlights = last(&config.highlights, "(identifier) @variable\n").into());
         change(registry, "java", |config| config.highlights = last(&config.highlights, "(identifier) @variable\n").into());
         change(registry, "sql", |config| config.highlights = sql(&config.highlights).into());
     });

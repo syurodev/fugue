@@ -244,3 +244,14 @@ fn a_drawn_block_is_coloured_here_with_the_grammars_registered_by_the_theme() {
     assert!(child.status.success(), "{}", String::from_utf8_lossy(&child.stderr));
     assert!(String::from_utf8_lossy(&child.stdout).contains("1 passed"));
 }
+
+/// `a<a,` takes the TypeScript grammar memory with the square of its length, on the UI thread here.
+#[test]
+fn a_typescript_block_is_parsed_only_while_it_is_small() {
+    let code = "const a: number = 1;\n".repeat(1000);
+    for grammar in ["typescript", "tsx"] {
+        assert!(coloured(grammar, &code[..8 * 1024]), "{grammar}");
+        assert!(!coloured(grammar, &code[..8 * 1024 + 1]), "{grammar}");
+    }
+    assert!(coloured("javascript", &code));
+}

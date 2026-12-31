@@ -1,12 +1,11 @@
 //! The fold places of a tree, as the Kit's own highlighter finds them: its function is not exported (gpui-component
-//! 1.2.0, `highlighter/input_adapter.rs`, Apache-2.0). Only a tree of a shape `plain_shape` took is walked.
+//! 1.2.0, `highlighter/input_adapter.rs`, Apache-2.0). Only a tree of a shape `shaped` took is walked.
 
 use gpui_base::input::FoldRange;
-use gpui_component::highlighter::SyntaxHighlighter;
+use tree_sitter::Tree;
 
-/// The folds of the named nodes of more than one row of `text`, which is what `parser` read: one a start row.
-pub(crate) fn folds(parser: &SyntaxHighlighter, text: &str) -> Vec<FoldRange> {
-    let Some(tree) = parser.tree() else { return Vec::new() };
+/// The folds of the named nodes of more than one row of `text`, whose tree is `tree`: one a start row.
+pub(crate) fn folds(tree: &Tree, text: &str) -> Vec<FoldRange> {
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let mut found = Vec::new();
     let mut cursor = tree.walk();

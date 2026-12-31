@@ -240,7 +240,7 @@ mod folds;
 #[gpui::test]
 fn a_file_without_colours_says_why_under_its_text(cx: &mut TestAppContext) {
     let (host, cx) = open(14.0, 0, cx);
-    let why = |host: &Entity<Host>, cx: &mut VisualTestContext| host.read_with(cx, |host, _| host.text.as_ref().unwrap().why.get());
+    let why = |host: &Entity<Host>, cx: &mut VisualTestContext| host.read_with(cx, |host, _| host.text.as_ref().unwrap().colours.why());
     assert_eq!(why(&host, cx), None);
     assert!(cx.debug_bounds("code-plain").is_none());
     let large = "let a = 1;\n".repeat(crate::code_bounds::MAX_FILE_BYTES / 11 + 1);
@@ -259,15 +259,18 @@ fn a_file_without_colours_says_why_under_its_text(cx: &mut TestAppContext) {
 /// The line comes in under the text: the view stays on its line.
 #[gpui::test]
 fn the_colours_and_the_line_that_says_why_move_no_line(cx: &mut TestAppContext) {
-    crate::code_worker::held::start();
+    crate::code_remote::held::start();
     let (host, cx) = open(14.0, 1500, cx);
     let before = top(&host, cx);
-    let jobs = crate::code_worker::held::take();
-    assert!(!jobs.is_empty());
+    let jobs = crate::code_remote::held::take();
+    assert_eq!(jobs.len(), 1);
     for job in jobs {
-        job();
+        let Some((_, answer)) = job() else { panic!("dropped") };
+        answer(Err(crate::code_remote::ColourStop::TooSlow));
     }
     cx.executor().advance_clock(std::time::Duration::from_millis(100));
     frame(cx);
+    frame(cx);
+    assert!(cx.debug_bounds("code-plain").is_some());
     assert_eq!(top(&host, cx), before);
 }

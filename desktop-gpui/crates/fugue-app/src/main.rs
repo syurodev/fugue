@@ -9,6 +9,7 @@
 #[cfg(test)]
 mod approval_motion_tests;
 mod code_slot;
+mod colour_child;
 mod composer_storage;
 #[cfg(test)]
 mod demo_turn_tests;
@@ -156,7 +157,11 @@ fn follow_background(background: Rc<RefCell<Option<Background>>>, cx: &mut App) 
 }
 
 fn main() -> std::process::ExitCode {
-    // A child that draws one diagram (FUG-701): before anything else, so that it opens nothing.
+    // A child that reads files to colour them (FUG-714): before anything else, so that it opens nothing.
+    if std::env::args().nth(1).as_deref() == Some(fugue_native::COLOUR_CHILD_ARGUMENT) {
+        return fugue_native::run_colour_child(ui_kit::answer_colour_request);
+    }
+    // A child that draws one diagram (FUG-701): the same.
     if std::env::args().nth(1).as_deref() == Some(fugue_native::DIAGRAM_CHILD_ARGUMENT) {
         return fugue_native::run_diagram_child(ui_kit::FONT_FILES);
     }
@@ -193,6 +198,7 @@ fn run() {
         gpui_component::init(cx);
         ui_kit::load_fonts(cx);
         diagram_draw::install(cx);
+        colour_child::install();
         theme::install(cx);
         reduce_motion::install(cx);
 
@@ -227,6 +233,7 @@ fn run() {
         if !demo {
             composer_storage::install(cx);
         }
+        colour_child::follow_vault(&store, cx);
         zoom::install(&store, cx);
         // Before the menu bar, so its New Window item shows the key.
         main_windows::install(launched, store, starter, demo, cx);
