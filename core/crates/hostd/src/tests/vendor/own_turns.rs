@@ -281,3 +281,18 @@ async fn an_own_turn_that_does_not_stop_ends_unknown_and_the_session_says_so() {
     assert!(!says_own_turn(&host, &session).await);
     host.stop().await;
 }
+
+/// The end snapshot keeps what the files held at the start of the turn, and a reader asks for that as soon as the
+/// turn is said to be over.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_own_turn_is_said_to_run_until_its_end_snapshot_is_taken() {
+    let (host, session) = in_an_own_turn().await;
+    host.snapshots.end_gate.hold();
+    over(&host, OWN);
+    host.snapshots.end_gate.entered.notified().await;
+    assert!(says_own_turn(&host, &session).await);
+    host.snapshots.end_gate.release();
+    ended(&host, &session, OWN).await;
+    assert!(!says_own_turn(&host, &session).await);
+    host.stop().await;
+}
