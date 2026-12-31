@@ -17,7 +17,7 @@ impl AppFrame {
             return;
         }
         // Any later press takes the place of a search that still looks.
-        self.finder.waiting = None;
+        (self.finder.waiting, self.finder.pressed) = (None, None);
         if let Some(ask) = file.menu.clone() {
             return self.file_menu(session, file, ask, cx);
         }

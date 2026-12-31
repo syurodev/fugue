@@ -41,6 +41,21 @@ pub(crate) fn hovered(url: Option<&SharedString>, cx: &mut App) {
     cx.set_global(Hovered(url.cloned()));
 }
 
+/// Set by a control of a message that is not a file's name, as the menu key passes it.
+#[derive(Default)]
+struct Elsewhere(bool);
+impl Global for Elsewhere {}
+
+/// Marks `el`, and what is in it, as no file's name: the menu key there presses nothing. Every control the blocks of a
+/// message draw is marked, for the key is given to whatever has the keyboard.
+pub(crate) fn not_a_name<E: InteractiveElement>(el: E) -> E {
+    el.on_key_down(|event, _, cx| {
+        if is_menu_key(event) {
+            cx.set_global(Elsewhere(true));
+        }
+    })
+}
+
 /// Whether the press of a link that runs now is the menu key's.
 pub(crate) fn keyed(cx: &App) -> bool {
     cx.try_global::<Keyed>().is_some_and(|keyed| keyed.0)
@@ -66,8 +81,9 @@ pub(crate) fn area(el: Div, spec: std::sync::Arc<TranscriptRowSpec>, open: OpenF
         cx.stop_propagation();
         open(target.asking(event.position, false), cx);
     })
+    .capture_key_down(|_, _, cx| cx.set_global(Elsewhere(false)))
     .on_key_down(|event, window, cx| {
-        if is_menu_key(event) {
+        if is_menu_key(event) && !cx.try_global::<Elsewhere>().is_some_and(|elsewhere| elsewhere.0) {
             cx.stop_propagation();
             window.defer(cx, press_focused);
         }

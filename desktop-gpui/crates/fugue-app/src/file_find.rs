@@ -23,7 +23,7 @@ use crate::frame::AppFrame;
 
 /// The characters of a folder a row of the menu has room for, and of a name a notice says.
 const LABEL: usize = 26;
-const SAID: usize = 120;
+pub(crate) const SAID: usize = 120;
 /// An answer later than this does not take the keyboard with a menu.
 const PROMPT: Duration = Duration::from_secs(1);
 /// How long a late answer is kept for the press that asks again.
@@ -46,7 +46,7 @@ impl Input {
 
 /// Where a file was pressed: an answer for another place is dropped.
 #[derive(Clone, PartialEq)]
-struct Place {
+pub(crate) struct Place {
     slot: SlotId,
     kind: Option<SlotKind>,
     shows: Option<String>,
@@ -103,6 +103,11 @@ pub(crate) struct Finder {
 }
 
 impl Finder {
+    /// How much the user has done in the window: an answer for before the last of it is dropped.
+    pub(crate) fn moves(&self) -> u64 {
+        self.input.moves.get()
+    }
+
     pub(crate) fn new(store: &Entity<SessionStore>, window: &Window, cx: &mut Context<AppFrame>) -> Self {
         let checks = cx.subscribe(store, |this, _, update: &CodeUpdate, cx| this.file_checked(update, cx));
         let input = Rc::<Input>::default();
@@ -155,7 +160,7 @@ impl Finder {
 }
 
 /// The last `keep` characters.
-fn tail(text: &str, keep: usize) -> &str {
+pub(crate) fn tail(text: &str, keep: usize) -> &str {
     text.char_indices().rev().nth(keep.saturating_sub(1)).map_or(text, |(at, _)| &text[at..])
 }
 
@@ -230,7 +235,7 @@ impl AppFrame {
         (same && fresh && unchanged).then(|| (kept.files.clone(), kept.more))
     }
 
-    fn place(&self, session: &str, cx: &Context<Self>) -> Place {
+    pub(crate) fn place(&self, session: &str, cx: &Context<Self>) -> Place {
         let slot = self.grid.active();
         Place {
             slot,

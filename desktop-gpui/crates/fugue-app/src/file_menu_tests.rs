@@ -5,7 +5,7 @@ use fugue_store::{CodeUpdate, FileBody, FileRead, RpcFailure};
 use gpui::{Modifiers, MouseButton, Pixels, Point};
 
 use super::*;
-use crate::file_menu::FileDo;
+use crate::file_menu::{FileDo, Hand};
 
 fn read(path: &str, may_open: bool) -> Result<Box<FileRead>, RpcFailure> {
     Ok(Box::new(FileRead {
@@ -13,7 +13,7 @@ fn read(path: &str, may_open: bool) -> Result<Box<FileRead>, RpcFailure> {
         language: String::new(),
         size: 1,
         resolved_path: path.to_owned(),
-        root_name: "desktop-gpui".to_owned(),
+        root_name: if path.starts_with("/work/repo") { "desktop-gpui".to_owned() } else { String::new() },
         several_roots: false,
         root_relative_path: path.strip_prefix("/work/repo/").unwrap_or_default().to_owned(),
         stamp: "s".to_owned(),
@@ -63,7 +63,7 @@ fn barred(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> Vec<String> {
     frame.read_with(cx, |frame, cx| frame.finder.menu.read(cx).barred().iter().map(|(id, _)| id.to_string()).collect())
 }
 
-fn handed(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> Vec<(FileDo, std::path::PathBuf)> {
+fn handed(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> Vec<(Hand, std::path::PathBuf)> {
     frame.read_with(cx, |frame, _| frame.finder.handed.clone())
 }
 
@@ -72,7 +72,7 @@ fn said(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> Vec<String> {
 }
 
 fn clipboard(cx: &mut VisualTestContext) -> Option<String> {
-    cx.read(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
+    cx.read(ui_kit::clipboard_text)
 }
 
 #[gpui::test]
@@ -91,7 +91,7 @@ fn asking_for_a_menu_opens_nothing_and_a_file_that_can_run_loses_the_default_app
     cx.run_until_parked();
     let press = question(&frame, cx, false).unwrap();
     answer(&frame, cx, press, read("/work/repo/scripts/run.sh", false));
-    assert_eq!(handed(&frame, cx), [(FileDo::Reveal, "/work/repo/scripts/run.sh".into())]);
+    assert_eq!(handed(&frame, cx), [(Hand::Show, "/work/repo/scripts/run.sh".into())]);
 }
 
 #[gpui::test]
@@ -108,7 +108,7 @@ fn the_press_asks_again_and_a_file_that_can_run_by_then_is_not_opened(cx: &mut T
     answer(&frame, cx, press.clone(), read("/work/repo/a.pdf", true));
     // The same answer twice opens once.
     answer(&frame, cx, press, read("/work/repo/a.pdf", true));
-    assert_eq!(handed(&frame, cx), [(FileDo::OpenApp, "/work/repo/a.pdf".into())]);
+    assert_eq!(handed(&frame, cx), [(Hand::Open, "/work/repo/a.pdf".into())]);
 }
 
 #[gpui::test]
@@ -254,6 +254,10 @@ fn the_menu_key_on_a_focused_name_opens_its_menu_and_opens_nothing(cx: &mut Test
     let (frame, cx) = named(cx);
     // Every tab stop of the window in turn: the menu key answers only on a file's name.
     let mut menus = 0;
+    // From a press in the transcript: that is where the keyboard is when a user tabs to a name.
+    let at = cx.debug_bounds("transcript-column").unwrap().bottom_left() + point(ui_kit::screen_px(2.0), ui_kit::screen_px(-2.0));
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
     for _ in 0..200 {
         cx.update(|window, cx| window.focus_next(cx));
         cx.run_until_parked();
@@ -269,3 +273,6 @@ fn the_menu_key_on_a_focused_name_opens_its_menu_and_opens_nothing(cx: &mut Test
     assert!(menus >= 2, "the name in an answer and the one on a tool line each have a menu: {menus}");
     assert!(tabs.is_empty() && said.is_empty(), "the menu key opened a file: {tabs:?} {said:?}");
 }
+
+#[path = "file_menu_safety_tests.rs"]
+mod safety;

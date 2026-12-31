@@ -19,7 +19,7 @@ pub fn hidden(c: char) -> bool {
 }
 
 /// `name` as it is shown and as it has to be typed.
-pub(crate) fn shown_name(name: &str) -> String {
+pub fn shown_name(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     for c in name.chars() {
         if hidden(c) {

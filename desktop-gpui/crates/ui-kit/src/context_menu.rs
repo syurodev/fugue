@@ -6,6 +6,7 @@
 //! Enter and Escape drive it; a press outside closes it and goes no further; the keyboard goes back where it was.
 //! Do not draw it inside a dialog's body.
 
+use crate::dialog_rules::shown_name;
 use std::rc::Rc;
 
 use gpui::prelude::*;
@@ -98,6 +99,15 @@ impl ContextMenu {
         self.open
     }
 
+    /// The words over the rows of the open menu, as they are drawn.
+    pub fn heading(&self) -> Option<SharedString> {
+        let shown = self.shown.as_ref().filter(|_| self.open)?;
+        shown.entries.iter().find_map(|entry| match entry {
+            MenuEntry::Heading(words) => Some(words.clone()),
+            _ => None,
+        })
+    }
+
     /// Opens at `at` (window coordinates). `on_pick` gets the id of the picked item, after the focus is back where it
     /// was. Does nothing while the window bars overlays or with no rows.
     pub fn open(
@@ -116,6 +126,12 @@ impl ContextMenu {
             (true, Some(shown)) => shown.back,
             _ => window.focused(cx),
         };
+        // A heading is a name from outside: nothing hidden in it may lay it over rows or turn it round.
+        let plain = |entry| match entry {
+            MenuEntry::Heading(words) => MenuEntry::Heading(shown_name(&words).into()),
+            other => other,
+        };
+        let entries: Vec<MenuEntry> = entries.into_iter().map(plain).collect();
         let pickable: Vec<bool> = entries.iter().map(MenuEntry::pickable).collect();
         // From the keyboard the first row is marked at once; a pointer marks its own.
         let cursor = window.last_input_was_keyboard().then(|| step(&pickable, None, Step::First)).flatten();
@@ -281,6 +297,7 @@ impl Render for ContextMenu {
                 MenuEntry::Heading(words) => div()
                     .h(px(entry.height()))
                     .flex_shrink_0()
+                    .overflow_hidden()
                     .flex()
                     .items_center()
                     .px(px(PANEL_INSET))

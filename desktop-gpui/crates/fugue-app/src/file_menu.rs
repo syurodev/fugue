@@ -8,10 +8,10 @@ use gpui::{Context, SharedString, Window};
 use gpui_component::notification::Notification;
 use gpui_component::WindowExt as _;
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{copy_text, open_approved, reveal, HostApproval, LocalPath, MenuEntry, MenuItem};
+use ui_kit::{copy_text, is_hidden_char, open_approved, reveal, written_out, HostApproval, LocalPath, MenuEntry, MenuItem};
 use ui_kit::{COPY_PATH, OPEN_WITH_DEFAULT, SHOW_IN_FILES};
 
-use crate::file_find::in_own_window;
+use crate::file_find::{in_own_window, tail, Place, SAID};
 use crate::frame::AppFrame;
 
 /// What a row of the menu does.
@@ -73,7 +73,12 @@ fn entries(file: &FileTarget, folder: bool) -> Vec<MenuEntry> {
 
 /// `path` below its workspace root, with its lines.
 fn relative(read: &FileRead, file: &FileTarget) -> Option<String> {
-    let below = Some(read.root_relative_path.as_str()).filter(|path| !path.is_empty())?;
+    // Empty under a root is the root itself; with no root the file is outside them all.
+    let below = match read.root_relative_path.as_str() {
+        "" if read.root_name.is_empty() => return None,
+        "" => ".",
+        below => below,
+    };
     let root = Some(read.root_name.as_str()).filter(|root| read.several_roots && !root.is_empty());
     let path = root.map_or_else(|| below.to_owned(), |root| format!("{root}/{below}"));
     Some(FileTarget { path, ..file.clone() }.label())
@@ -87,11 +92,42 @@ pub(crate) struct Asked {
     file: FileTarget,
     /// The row pressed; else the opening of the menu that asks.
     act: Result<FileDo, u64>,
+    /// What the user had done, and where the file was pressed: a press answered after they went on does nothing.
+    moves: u64,
+    place: Place,
+}
+
+/// How a file goes to the system.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Hand {
+    /// Opened by its default app, on the host's word.
+    Open,
+    /// Shown in its folder.
+    Show,
+}
+
+fn hand_of(act: FileDo) -> Hand {
+    match act {
+        FileDo::OpenApp => Hand::Open,
+        _ => Hand::Show,
+    }
 }
 
 /// What was handed to the system, which a test cannot do.
 #[cfg(test)]
-pub(crate) type Handed = (FileDo, std::path::PathBuf);
+pub(crate) type Handed = (Hand, std::path::PathBuf);
+
+/// Whether `text` may be put on the clipboard: a paste of a line break into a terminal runs what is before it.
+fn copyable(text: &str) -> bool {
+    !text.chars().any(is_hidden_char)
+}
+
+/// A name as a notice says it.
+fn said(name: &str) -> String {
+    let end = tail(name, SAID);
+    let cut = if end.len() < name.len() { "…" } else { "" };
+    format!("{cut}{}", written_out(end))
+}
 
 impl AppFrame {
     /// The menu of `file`, where it was asked for.
@@ -118,7 +154,8 @@ impl AppFrame {
     /// Asks the host what the file of the menu just opened is, to take out of use the rows it cannot have. Only a path
     /// that is read as it is written: a name alone would have to be searched for, and the press does that.
     fn look(&mut self, session: &str, file: &FileTarget, opening: u64, cx: &mut Context<Self>) {
-        if !file.path.contains('/') {
+        // A relative name of a message is searched for too: which file it is is not known yet.
+        if !file.path.contains('/') || (file.item.is_some() && !file.path.starts_with(['/', '~'])) {
             return;
         }
         self.ask_host(session, file.clone(), None, Err(opening), cx);
@@ -134,7 +171,8 @@ impl AppFrame {
         let owner = ComposerStore::menu_ticket();
         let ask = MarksAsk::default();
         self.store.read(cx).send_code([CodeCommand::Check { owner, at: at.clone(), stamp: String::new(), ask }]);
-        let asked = Asked { owner, at, session: session.to_owned(), file, act };
+        let (moves, place) = (self.finder.moves(), self.place(session, cx));
+        let asked = Asked { owner, at, session: session.to_owned(), file, act, moves, place };
         // The look of an opening never takes the place of a press that waits.
         match act {
             Ok(_) => self.finder.pressed = Some(asked),
@@ -180,6 +218,9 @@ impl AppFrame {
         if self.gated(cx) {
             return;
         }
+        if asked.act.is_ok() && (self.finder.moves() != asked.moves || self.place(&asked.session, cx) != asked.place) {
+            return;
+        }
         match asked.act {
             Ok(act) => self.answered(&asked, act, result, cx),
             Err(opening) => self.bar_rows(&asked, opening, result, cx),
@@ -189,16 +230,14 @@ impl AppFrame {
     /// Takes out of use, in the menu still open, the rows the file cannot have.
     fn bar_rows(&mut self, asked: &Asked, opening: u64, result: &Result<Box<FileRead>, RpcFailure>, cx: &mut Context<Self>) {
         let path = &asked.file.path;
-        // A relative name of a message that is not below the session's root may still be found by the search.
-        let written = path.starts_with(['/', '~']) || asked.file.item.is_none();
         let (rows, why): (&[FileDo], _) = match result {
             Ok(read) if matches!(read.body, FileBody::Directory) => (&[FileDo::Open, FileDo::OpenApp], FOLDER),
             Ok(read) if !read.may_open => (&[FileDo::OpenApp], CAN_RUN),
             // A whole path can still be copied as it is written.
-            Err(failure) if written && failure.code == "workspace.file_not_found" && path.starts_with('/') => {
+            Err(failure) if failure.code == "workspace.file_not_found" && path.starts_with('/') => {
                 (&[FileDo::Open, FileDo::OpenApp, FileDo::Reveal, FileDo::CopyRelative, FileDo::Add], GONE)
             }
-            Err(failure) if written && failure.code == "workspace.file_not_found" => (&FileDo::ALL, GONE),
+            Err(failure) if failure.code == "workspace.file_not_found" => (&FileDo::ALL, GONE),
             _ => return,
         };
         self.finder.menu.update(cx, |menu, cx| {
@@ -211,11 +250,14 @@ impl AppFrame {
     }
 
     fn answered(&mut self, asked: &Asked, act: FileDo, result: &Result<Box<FileRead>, RpcFailure>, cx: &mut Context<Self>) {
-        let (name, path) = (asked.file.label(), &asked.file.path);
+        let (name, path) = (said(&asked.file.label()), &asked.file.path);
         let read = match result {
             Ok(read) => read,
             Err(failure) if act == FileDo::CopyPath && failure.code == "workspace.file_not_found" && path.starts_with('/') => {
-                return self.copied(path.clone(), cx)
+                return match LocalPath::new(path) {
+                    Some(_) => self.copied(path.clone(), &name, cx),
+                    None => self.warn(format!("The path of {name} cannot be copied."), cx),
+                }
             }
             Err(failure) if failure.code == "workspace.file_not_found" => return self.warn(format!("{name} does not exist."), cx),
             Err(_) => return self.warn(format!("Could not read {name}"), cx),
@@ -225,32 +267,34 @@ impl AppFrame {
             FileDo::Open => {}
             FileDo::OpenApp if matches!(read.body, FileBody::Directory) => self.warn(format!("{name}: {FOLDER}"), cx),
             FileDo::OpenApp if !read.may_open => self.warn(format!("{name}: {CAN_RUN} Use {SHOW_IN_FILES}."), cx),
-            FileDo::OpenApp => self.hand(act, path, cx),
-            FileDo::Reveal => self.hand(act, path, cx),
-            FileDo::CopyPath => self.copied(read.resolved_path.clone(), cx),
+            FileDo::OpenApp | FileDo::Reveal => self.hand(hand_of(act), path, cx),
+            FileDo::CopyPath => self.copied(read.resolved_path.clone(), &name, cx),
             FileDo::CopyRelative => match relative(read, &asked.file) {
-                Some(path) => self.copied(path, cx),
+                Some(path) => self.copied(path, &name, cx),
                 None => self.warn(format!("{name} is outside the workspace's folders"), cx),
             },
             FileDo::Add => self.add_to_message(&asked.session, read.resolved_path.clone(), cx),
         }
     }
 
-    fn hand(&mut self, act: FileDo, path: LocalPath, cx: &mut Context<Self>) {
+    fn hand(&mut self, how: Hand, path: LocalPath, cx: &mut Context<Self>) {
         #[cfg(test)]
         {
-            self.finder.handed.push((act, path.as_path().to_owned()));
+            self.finder.handed.push((how, path.as_path().to_owned()));
             let _ = (cx, reveal as fn(&LocalPath, &gpui::App), open_approved as fn(HostApproval, &gpui::App));
         }
         #[cfg(not(test))]
-        match act {
+        match how {
             // The host said so for this very read.
-            FileDo::OpenApp => open_approved(HostApproval::host_said_open(path), cx),
-            _ => reveal(&path, cx),
+            Hand::Open => open_approved(HostApproval::host_said_open(path), cx),
+            Hand::Show => reveal(&path, cx),
         }
     }
 
-    fn copied(&mut self, text: String, cx: &mut Context<Self>) {
+    fn copied(&mut self, text: String, name: &str, cx: &mut Context<Self>) {
+        if !copyable(&text) {
+            return self.warn(format!("The path of {name} has hidden characters, so it is not copied."), cx);
+        }
         copy_text(text, cx);
         in_own_window(cx, |window, cx| window.push_notification(Notification::success("Path copied"), cx));
     }

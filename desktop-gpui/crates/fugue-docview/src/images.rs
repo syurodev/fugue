@@ -10,6 +10,7 @@
 //! - Blocked or failed images render the host's `fallback_label` and `fallback_tooltip` with no
 //!   raw error codes and no raw URL in the label.
 
+use crate::file_menu::not_a_name;
 use std::sync::Arc;
 
 use gpui::prelude::*;
@@ -216,7 +217,7 @@ fn click_to_load(id: ElementId, note: &TranscriptImageAnnotation, ctx: &ImageCon
         .child(label);
     let el = pressable(inner, on_press, cx).rounded(px(RADIUS_MD)).border_color(t.border_subtle).bg(t.fill_soft);
     let el = if tip.is_empty() { el } else { el.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)) };
-    div().flex().child(el).into_any_element()
+    not_a_name(div().flex()).child(el).into_any_element()
 }
 
 fn loading_box(label: SharedString, cx: &App) -> AnyElement {

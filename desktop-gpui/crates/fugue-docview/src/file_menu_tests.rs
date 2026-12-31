@@ -10,8 +10,11 @@ use crate::file_refs::{FileTarget, OpenFile};
 use crate::CodeCopy;
 
 const WORDS: &str = "See [the file](src/a.rs) and [the site](https://a.test).";
+const WITH_CODE: &str = "See [the file](src/a.rs).\n\n```sh\nls\n```";
 
-struct Message(OpenFile);
+type Copies = Arc<Mutex<usize>>;
+
+struct Message(OpenFile, &'static str, Copies);
 
 impl Render for Message {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -22,13 +25,16 @@ impl Render for Message {
         let spec = Arc::new(TranscriptRowSpec { annotations: Some(notes), ..Default::default() });
         let copy = CodeCopy {
             copied: Arc::new(|_, _| false),
-            copy: Arc::new(|_, _, _| {}),
+            copy: {
+                let copies = Arc::clone(&self.2);
+                Arc::new(move |_, _, _| *copies.lock().unwrap() += 1)
+            },
             group: "test".into(),
             owner: "test".into(),
             hold: Arc::new(|_| {}),
             copied_label: "".into(),
         };
-        crate::markdown("message", WORDS.into(), Some(spec), copy).with_files(Arc::clone(&self.0))
+        crate::markdown("message", self.1.into(), Some(spec), copy).with_files(Arc::clone(&self.0))
     }
 }
 
@@ -41,7 +47,7 @@ fn the_menu_key_asks_for_a_files_menu_and_opens_no_address(cx: &mut TestAppConte
     let asked: Arc<Mutex<Vec<FileTarget>>> = Arc::default();
     let seen = Arc::clone(&asked);
     let open: OpenFile = Arc::new(move |file, _| seen.lock().unwrap().push(file));
-    let (_, cx) = cx.add_window_view(|_, _| Message(open));
+    let (_, cx) = cx.add_window_view(|_, _| Message(open, WORDS, Copies::default()));
     cx.run_until_parked();
     for key in ["shift-f10", "enter"] {
         for _ in 0..2 {
@@ -63,4 +69,36 @@ fn the_menu_key_asks_for_a_files_menu_and_opens_no_address(cx: &mut TestAppConte
             assert_eq!((menus, opened.as_deref()), (vec![false], Some("https://a.test")));
         }
     }
+}
+
+#[gpui::test]
+fn the_menu_key_on_another_control_of_a_message_presses_nothing(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        ui_kit::apply(gpui_component::ThemeMode::Dark, cx);
+    });
+    let asked: Arc<Mutex<Vec<FileTarget>>> = Arc::default();
+    let seen = Arc::clone(&asked);
+    let open: OpenFile = Arc::new(move |file, _| seen.lock().unwrap().push(file));
+    let copies = Copies::default();
+    let held = Arc::clone(&copies);
+    let (_, cx) = cx.add_window_view(|_, _| Message(open, WITH_CODE, held));
+    cx.run_until_parked();
+    // The link and the code block's Copy button, each in turn.
+    for _ in 0..2 {
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("shift-f10");
+        cx.run_until_parked();
+    }
+    assert_eq!((asked.lock().unwrap().len(), *copies.lock().unwrap()), (1, 0));
+    // And the button is one of the two: Enter presses it.
+    for _ in 0..2 {
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("enter");
+        cx.simulate_event(KeyUpEvent { keystroke: Keystroke::parse("enter").unwrap() });
+        cx.run_until_parked();
+    }
+    assert_eq!(*copies.lock().unwrap(), 1);
 }
