@@ -64,6 +64,10 @@ pub(crate) fn overflowing() -> Vec<String> {
         format!("<div>{}</div>", "<span><li></li></span><span><dd></dd></span>".repeat(200)),
         // A code span until the line behind it makes a table of it.
         split_span(3000).concat(),
+        // A block that goes on over empty lines, behind a byte order mark and behind a label that ends where none would.
+        format!("\u{feff}<pre>{}", "\n\n<div>".repeat(2000)),
+        format!("[^a\\]:b]: <pre>{}", "\n\n    <div>".repeat(2000)),
+        format!("\u{feff}<pre>{}", "\n\n<span><li></li></span><span><dd></dd></span>".repeat(200)),
     ]
 }
 
@@ -111,7 +115,7 @@ fn worst_html() -> Vec<String> {
         texts.push(format!("a <{name}> {hidden}"));
     }
     // Raw text between tags of a line, inside the deepest marks and links that are passed.
-    let line = format!("{}<style>&lt;div&gt;</style>", "<q><b>".repeat(15));
+    let line = format!("{}<title>&lt;div&gt;</title>", "<q><b>".repeat(15));
     texts.push(format!("[{}](u)", nested(EMPHASIS / 2).replace('x', &line)));
     texts
 }

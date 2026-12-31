@@ -87,6 +87,18 @@ pub(crate) fn plain(text: &str) -> bool {
     })
 }
 
+/// Whether the view could be given `script` or `style` among other elements by `text`, wherever in it they stand: the
+/// only ones whose text it writes out as it is.
+pub(crate) fn may_be_raw(text: &str) -> bool {
+    let is = |rest: &str, name: &str| rest.get(..name.len()).is_some_and(|start| start.eq_ignore_ascii_case(name));
+    several(text) && named(text).any(|rest| is(rest, "script") || is(rest, "style"))
+}
+
+/// Whether more than one tag starts in `text`.
+fn several(text: &str) -> bool {
+    text.split('<').skip(1).filter(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic())).nth(1).is_some()
+}
+
 /// The tags that start in `html`, comments and attributes counted with them. Those that hold nothing are left out,
 /// unless the text holds `svg` or `math`, inside which they can.
 pub(crate) fn tags(html: &str) -> usize {
@@ -104,8 +116,7 @@ pub(crate) fn tags(html: &str) -> usize {
 /// a line of text does. A tag in a line of text is read alone, and the view joins pairs no deeper than it draws, so
 /// only a block has its tags counted.
 pub(crate) fn refused(html: &str, block: bool) -> bool {
-    let several = html.split('<').skip(1).filter(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic())).nth(1).is_some();
-    several && !plain(html) || block && tags(html) > TAGS
+    several(html) && !plain(html) || block && tags(html) > TAGS
 }
 
 /// Whether HTML in the tree is one the view may not be given.

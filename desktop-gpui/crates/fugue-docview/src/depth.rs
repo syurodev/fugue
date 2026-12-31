@@ -9,7 +9,7 @@
 use markdown::mdast::Node;
 use markdown::ParseOptions;
 
-use crate::html::{crowded, plain, TAGS};
+use crate::html::{crowded, may_be_raw, TAGS};
 
 // The caps come from a release build on a thread of 512 KiB, the smallest the Kit reads on (macOS; 2 MiB on Linux).
 // The first overflows there: 31 nested lists, 77 quotes, and in HTML 31 `ul`/`li` pairs, the lowest of the kinds
@@ -54,8 +54,9 @@ pub(crate) fn line_start(source: &str, at: usize) -> usize {
 }
 
 /// How many quotes and list items the start of `line` opens, as far as `CONTAINERS` matters.
-fn containers(line: &str) -> usize {
-    let mut rest = line.trim_start_matches([' ', '\t']);
+fn opened_by(line: &str) -> usize {
+    // The parser skips a byte order mark at the start of a text.
+    let mut rest = line.trim_start_matches([' ', '\t', '\u{feff}']);
     let mut opened = 0;
     while opened <= CONTAINERS {
         let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
@@ -67,8 +68,7 @@ fn containers(line: &str) -> usize {
                 1..=9 => rest.get(digits..).and_then(|rest| rest.strip_prefix(['.', ')'])),
                 _ => None,
             };
-            let footnote = || rest.strip_prefix("[^").and_then(|rest| rest.split_once("]:")).map(|(_, after)| after);
-            match marker.filter(|after| after.is_empty() || after.starts_with([' ', '\t'])).or_else(footnote) {
+            match marker.filter(|after| after.is_empty() || after.starts_with([' ', '\t'])) {
                 Some(after) => after,
                 None => break,
             }
@@ -79,43 +79,24 @@ fn containers(line: &str) -> usize {
     opened
 }
 
+/// The same, and on a line that may hold the label of a footnote each `]:` as one more, with what stands behind it: a
+/// label can hold anything, so where it ends is not read here.
+fn containers(line: &str) -> usize {
+    let ends = line.contains("[^").then(|| line.match_indices("]:").take(CONTAINERS + 1));
+    let behind = ends.into_iter().flatten().map(|(at, end)| 1 + opened_by(line.get(at + end.len()..).unwrap_or_default().trim_start()));
+    opened_by(line) + behind.sum::<usize>()
+}
+
 /// The most containers any line of `source` opens, as far as `CONTAINERS` matters.
 pub(crate) fn most_containers(source: &str) -> usize {
     lines(source).map(containers).max().unwrap_or(0)
 }
 
-/// What stands on `line` behind the marks of the containers it can be in: where a block of HTML starts.
-fn behind_marks(line: &str) -> &str {
-    let mut rest = line.trim_start_matches([' ', '\t']);
-    loop {
-        let footnote = rest.strip_prefix("[^").and_then(|rest| rest.split_once("]:")).map(|(_, after)| after);
-        let marks = |c: char| matches!(c, ' ' | '\t' | '>' | '-' | '*' | '+' | '.' | ')') || c.is_ascii_digit();
-        let after = footnote.unwrap_or(rest).trim_start_matches(marks);
-        if after == rest {
-            return rest;
-        }
-        rest = after;
-    }
-}
-
-/// Whether an HTML block that goes on over empty lines starts on `line`.
-fn long_html(line: &str) -> bool {
-    let Some(rest) = behind_marks(line).strip_prefix('<').map(str::as_bytes) else { return false };
-    let named = |name: &str| rest.get(..name.len()).is_some_and(|start| start.eq_ignore_ascii_case(name.as_bytes()));
-    ["pre", "script", "style", "textarea", "!", "?"].into_iter().any(named)
-}
-
-/// Whether a block of HTML can start at a `<` of `line`: only the marks of containers stand before it, or the label of a
-/// footnote, which can hold anything.
-fn may_open(line: &str) -> bool {
-    let marks = |c: char| matches!(c, ' ' | '\t' | '\u{feff}' | '>' | '-' | '*' | '+' | '.' | ')') || c.is_ascii_digit();
-    line.split_once('<').is_some_and(|(before, _)| line.contains("]:") || before.chars().all(marks))
-}
-
-/// Whether HTML of `source` could be one the view may not be given, which only reading it says: it has a tag that is not
-/// a plain one, in what may be a block of HTML or beside a comment or the like.
-fn doubtful_html(source: &str) -> bool {
-    !plain(source) && (source.contains("<!") || source.contains("<?") || lines(source).any(may_open))
+/// Whether a block of HTML that goes on over empty lines could start in `source`. Where a block starts is for the
+/// parser to say, so an opener counts wherever it stands.
+fn long_html(source: &str) -> bool {
+    let lower = source.to_ascii_lowercase();
+    ["<pre", "<script", "<style", "<textarea", "<!", "<?"].iter().any(|opener| lower.contains(opener))
 }
 
 /// What plain counts say about the text of a message: `Some(false)` it is not given to the view, `Some(true)` it is,
@@ -126,7 +107,7 @@ pub(crate) fn counted(source: &str) -> Option<bool> {
         return Some(false);
     }
     let (tagged, marked, emphasis) = crowding(source);
-    if tagged <= TAGS && !marked && !doubtful_html(source) {
+    if tagged <= TAGS && !marked && !may_be_raw(source) {
         return Some(true);
     }
     // So many containers on a line are deeper than the view draws as lists, and the parser is slow on them.
@@ -138,11 +119,12 @@ pub(crate) fn marks(text: &str) -> usize {
     text.bytes().filter(|byte| matches!(byte, b'*' | b'_' | b'~')).count()
 }
 
-/// The most tags of one block, all of them from where a long HTML block starts, whether a block has a `[` and more than
+/// The most tags of one block, all of those of a text where a long HTML block could start, whether a block has a `[` and more than
 /// `EMPHASIS` marks, and the most marks of one block. A block ends at an empty line only, which no run of text crosses:
 /// nothing here says what a bracket or a mark is to the parser.
 fn crowding(source: &str) -> (usize, bool, usize) {
-    let (mut long, mut tags, mut most, mut emphasis, mut bracket, mut marked, mut heaviest) = (false, 0, 0, 0, false, false, 0);
+    let long = long_html(source);
+    let (mut tags, mut most, mut emphasis, mut bracket, mut marked, mut heaviest) = (0, 0, 0, false, false, 0);
     // A CRLF is one end of a line here: read as two, it would end every block.
     for line in source.split('\n').flat_map(|line| line.strip_suffix('\r').unwrap_or(line).split('\r')) {
         if line.trim_matches([' ', '\t']).is_empty() {
@@ -151,7 +133,6 @@ fn crowding(source: &str) -> (usize, bool, usize) {
                 tags = 0;
             }
         }
-        long |= long_html(line);
         tags += line.split('<').skip(1).filter(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic())).count();
         most = most.max(tags);
         bracket |= line.contains('[');

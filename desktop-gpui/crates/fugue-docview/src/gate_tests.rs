@@ -176,9 +176,6 @@ fn html_that_is_not_plain_or_would_read_back_otherwise_is_written(cx: &mut TestA
         format!("Result:\n\n<div><math><style>{hidden}"),
         format!("<div><svg><script>{hidden}</script></svg>"),
         "<div><math><style><![CDATA[<div><div>]]></style></math></div>".into(),
-        "<div><iframe>x</iframe></div>".into(),
-        "<div><template><p>kept aside</p></template>".into(),
-        "<div>\nUse <your-name> here".into(),
         // Ends the minifier leaves out, which read back deeper than written: held by the count of tags.
         format!("<div>{}</div>", "<span><li></li></span><span><dd></dd></span>".repeat(200)),
         "<div><svg><style><![CDATA[<div><div>]]></style></svg></div>".into(),
@@ -189,6 +186,14 @@ fn html_that_is_not_plain_or_would_read_back_otherwise_is_written(cx: &mut TestA
     for text in hostile {
         assert_ne!(counted(&text), Some(true), "asked or refused: {:.40}", text);
         assert!(refused(&text, cx), "{:.40}", text);
+    }
+}
+
+/// Names that are not plain are refused by the read, which only a text with much else in it, or a document, is given.
+#[test]
+fn a_piece_of_several_tags_with_another_than_a_plain_element_is_not_drawn_from_a_document() {
+    for text in ["<div><iframe>x</iframe></div>", "<div><template><p>kept aside</p></template>", "<div>\nUse <your-name> here"] {
+        assert!(!depth::drawable(text), "{text}");
     }
 }
 
@@ -213,13 +218,27 @@ fn the_html_of_an_ordinary_answer_or_readme_is_drawn(cx: &mut TestAppContext) {
 }
 
 #[test]
-fn only_html_that_starts_a_line_joins_the_blocks_after_it() {
-    let tagged = "A `<br>` here.\n\n".repeat(40);
-    for harmless in ["List<?> and `<!-- a -->`", "of `<?xml`"] {
-        assert_eq!(counted(&format!("{harmless}\n\n{tagged}")), Some(true), "{harmless}");
+fn an_opener_of_a_long_block_counts_wherever_it_stands() {
+    let before = ["", "\u{feff}", " ", "   ", "\u{feff}  ", "> ", "\u{feff}> - ", "[^a]: ", "[^a\\]:b]: ", "\u{feff}[^a\\]:]: ", "words "];
+    let openers = ["<pre>", "<PRE>", "<script>", "<Style>", "<textarea>", "<!-- a", "<?x", "<!X", "<![CDATA["];
+    let bodies = ["\n\n<div>".repeat(40), "\n\n<span><li></li></span><span><dd></dd></span>".repeat(10)];
+    for text in before.iter().flat_map(|before| openers.map(|opener| format!("{before}{opener}"))) {
+        for body in &bodies {
+            assert_ne!(counted(&format!("{text}{body}")), Some(true), "{text:?}");
+        }
     }
-    for start in ["<!-- a", "  <?x", "> - <pre>", "1. <script", "[^a]: <style>"] {
-        assert_eq!(counted(&format!("{start}\n\n{tagged}")), None, "{start}");
+    // With few tags in the whole text it is harmless, whatever else it says.
+    let few = "List<?> and `<!-- a -->` of `<?xml` with a `Vec<T>` or an `Option<U>`.\n\n<br>\n";
+    assert_eq!(counted(few), Some(true));
+    // And generics are, at any number, one to a block.
+    assert_eq!(counted(&"A `Vec<T>` or a Vec<T> here.\n\n".repeat(200)), Some(true));
+}
+
+/// A byte order mark or an odd footnote label hides no container.
+#[test]
+fn containers_are_counted_behind_a_mark_and_a_label() {
+    for before in ["", "\u{feff}", "[^a]: ", "\u{feff}[^a\\]:b]: "] {
+        assert_eq!(counted(&format!("{before}{}x", "> ".repeat(200))), Some(false), "{before:?}");
     }
 }
 
