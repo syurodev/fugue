@@ -45,7 +45,6 @@ pub(crate) enum MyQuery {
     Normal { version: String },
     LongDeprecateEof { version: String },
     List { databases: Vec<Vec<u8>> },
-    DropBeforeReplyOnce { databases: Vec<Vec<u8>> },
     LocalInfile,
     Err { errno: u16, msg: String },
     Oversized,
@@ -119,16 +118,14 @@ impl FakeMySql {
         let addr = listener.local_addr().unwrap();
         let observed = Arc::new(Mutex::new(MyObserved::default()));
         let connects = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let drop_armed = Arc::new(std::sync::atomic::AtomicBool::new(matches!(cfg.query, MyQuery::DropBeforeReplyOnce { .. })));
         let done = Arc::new(Notify::new());
-        let (obs_clone, done_clone, c_cnt, armed) =
-            (Arc::clone(&observed), Arc::clone(&done), Arc::clone(&connects), Arc::clone(&drop_armed));
+        let (obs_clone, done_clone, c_cnt) = (Arc::clone(&observed), Arc::clone(&done), Arc::clone(&connects));
         let task = tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
                 c_cnt.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                let (c, o, d, armed) = (cfg.clone(), Arc::clone(&obs_clone), Arc::clone(&done_clone), Arc::clone(&armed));
+                let (c, o, d) = (cfg.clone(), Arc::clone(&obs_clone), Arc::clone(&done_clone));
                 tokio::spawn(async move {
-                    let _ = handle_conn(stream, c, o, armed).await;
+                    let _ = handle_conn(stream, c, o).await;
                     d.notify_waiters();
                 });
             }
@@ -282,12 +279,7 @@ fn extract_auth_slice(body: &[u8]) -> &[u8] {
     body.get(idx + 1..idx + 1 + len as usize).unwrap_or(&[])
 }
 
-async fn handle_conn(
-    stream: TcpStream,
-    cfg: FakeMyConfig,
-    obs: Arc<Mutex<MyObserved>>,
-    drop_armed: Arc<std::sync::atomic::AtomicBool>,
-) -> std::io::Result<()> {
+async fn handle_conn(stream: TcpStream, cfg: FakeMyConfig, obs: Arc<Mutex<MyObserved>>) -> std::io::Result<()> {
     let mut conn = Conn::Plain(stream);
     match &cfg.greeting {
         MyGreeting::Stall => {
@@ -322,5 +314,5 @@ async fn handle_conn(
     if !handle_auth(&mut conn, &cfg.auth, init_auth, &mut next_seq, &obs).await? {
         return Ok(());
     }
-    handle_queries(&mut conn, &cfg.query, cfg.deprecate_eof, &obs, &drop_armed).await
+    handle_queries(&mut conn, &cfg.query, cfg.deprecate_eof, &obs).await
 }

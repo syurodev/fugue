@@ -7,7 +7,6 @@ use rustls::ClientConfig;
 use tokio::net::TcpStream;
 use zeroize::Zeroizing;
 
-use crate::databases::ListErr;
 use crate::scrub::scrub;
 use crate::testconn::TestStep;
 use crate::transport::{upgrade_tls_stream, DbStream, WireErr};
@@ -56,26 +55,20 @@ impl PacketIo {
     /// Reads one MySQL packet. Rejects split packets (`0xFFFFFF`), payloads over
     /// [`MAX_MYSQL_PACKET_BYTES`] (checked before allocating), and mismatched sequence IDs.
     pub(crate) async fn read_packet(&mut self, step: TestStep) -> Result<Vec<u8>, WireErr> {
-        self.read_packet_tagged(step).await.map_err(ListErr::into_wire)
-    }
-
-    /// Reads the first packet of a query, reporting an I/O failure on the 4-byte header as
-    /// [`ListErr::BeforeReply`] so a dead reused connection can be retried once.
-    pub(crate) async fn read_packet_tagged(&mut self, step: TestStep) -> Result<Vec<u8>, ListErr> {
         let mut header = [0u8; 4];
-        self.stream.read_exact(&mut header).await.map_err(|_| ListErr::BeforeReply(WireErr::new(step, Code::DatabaseUnreachable)))?;
+        self.stream.read_exact(&mut header).await.map_err(|_| WireErr::new(step, Code::DatabaseUnreachable))?;
         let len = (header[0] as usize) | ((header[1] as usize) << 8) | ((header[2] as usize) << 16);
         let seq = header[3];
         if len == SPLIT_PACKET_LEN || len > MAX_MYSQL_PACKET_BYTES {
-            return Err(ListErr::AfterReply(WireErr::new(step, Code::DatabaseUnreachable)));
+            return Err(WireErr::new(step, Code::DatabaseUnreachable));
         }
         if seq != self.seq {
-            return Err(ListErr::AfterReply(WireErr::new(step, Code::DatabaseUnreachable)));
+            return Err(WireErr::new(step, Code::DatabaseUnreachable));
         }
         self.seq = self.seq.wrapping_add(1);
         let mut payload = vec![0u8; len];
         if len > 0 {
-            self.stream.read_exact(&mut payload).await.map_err(|_| ListErr::AfterReply(WireErr::new(step, Code::DatabaseUnreachable)))?;
+            self.stream.read_exact(&mut payload).await.map_err(|_| WireErr::new(step, Code::DatabaseUnreachable))?;
         }
         Ok(payload)
     }

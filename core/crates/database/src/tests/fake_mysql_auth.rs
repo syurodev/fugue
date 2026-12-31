@@ -146,7 +146,6 @@ pub(super) async fn handle_queries(
     query: &MyQuery,
     deprecate_eof: bool,
     obs: &Arc<Mutex<MyObserved>>,
-    drop_armed: &std::sync::atomic::AtomicBool,
 ) -> std::io::Result<()> {
     loop {
         let Ok((_, cmd)) = conn.read_pkt().await else { return Ok(()) };
@@ -163,10 +162,7 @@ pub(super) async fn handle_queries(
                     conn.write_pkt((i + 1) as u8, &p).await?;
                 }
             }
-            MyQuery::List { databases } | MyQuery::DropBeforeReplyOnce { databases } => {
-                if drop_armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                    return Ok(());
-                }
+            MyQuery::List { databases } => {
                 let mut seq = 1u8;
                 conn.write_pkt(seq, &[1]).await?;
                 seq = seq.wrapping_add(1);

@@ -1,8 +1,9 @@
 //! The single actor task that owns every pool entry and handles acquire, finish-open, release,
-//! idle expiry, close-connection, lock, and stop messages.
+//! idle expiry, close-connection, lock, and stop messages. Holds only `Weak` references to
+//! `Database`, `Pools`, and its own sender so dropping `Database` without `close()` frees it.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::SystemTime;
 
 use fugue_platform::clock::Clock;
@@ -61,15 +62,15 @@ struct PoolEntry {
 }
 
 pub(super) struct Actor {
-    db: Arc<Database>,
-    pools: Arc<Pools>,
-    tx: mpsc::UnboundedSender<ActorMsg>,
+    db: Weak<Database>,
+    pools: Weak<Pools>,
+    tx: mpsc::WeakUnboundedSender<ActorMsg>,
     entries: HashMap<String, PoolEntry>,
     seq: u64,
 }
 
 impl Actor {
-    pub(super) fn new(db: Arc<Database>, pools: Arc<Pools>, tx: mpsc::UnboundedSender<ActorMsg>) -> Self {
+    pub(super) fn new(db: Weak<Database>, pools: Weak<Pools>, tx: mpsc::WeakUnboundedSender<ActorMsg>) -> Self {
         Self { db, pools, tx, entries: HashMap::new(), seq: 0 }
     }
 
@@ -94,13 +95,7 @@ impl Actor {
                         self.close_entry(&id, locked());
                     }
                 }
-                ActorMsg::Stop => {
-                    let ids: Vec<String> = self.entries.keys().cloned().collect();
-                    for id in ids {
-                        self.close_entry(&id, Error::new(Code::Unavailable, "the database service is closed"));
-                    }
-                    break;
-                }
+                ActorMsg::Stop => break,
             }
         }
         let ids: Vec<String> = self.entries.keys().cloned().collect();
@@ -118,21 +113,25 @@ impl Actor {
         epoch_cancel: CancellationToken,
         reply: oneshot::Sender<Result<Lease, Error>>,
     ) {
-        let cur_gen = self.pools.lock_gen();
-        if lock_gen != cur_gen || self.db.parts.vault.with_unlocked(&epoch, || Ok(())).is_err() {
+        let (Some(db), Some(pools), Some(tx)) = (self.db.upgrade(), self.pools.upgrade(), self.tx.upgrade()) else {
+            let _ = reply.send(Err(Error::new(Code::Unavailable, "the database service is closed")));
+            return;
+        };
+        let cur_gen = pools.lock_gen();
+        if lock_gen != cur_gen || db.parts.vault.with_unlocked(&epoch, || Ok(())).is_err() {
             let _ = reply.send(Err(locked()));
             return;
         }
         // Rule 2: if a lock+unlock happened before this actor ran, evict the stale entry.
         let stale = self.entries.get(&conn_id).is_some_and(|e| {
-            e.lock_gen != cur_gen || e.cancel_open.is_cancelled() || self.db.parts.vault.with_unlocked(&e.epoch, || Ok(())).is_err()
+            e.lock_gen != cur_gen || e.cancel_open.is_cancelled() || db.parts.vault.with_unlocked(&e.epoch, || Ok(())).is_err()
         });
         if stale {
             self.close_entry(&conn_id, locked());
         }
         if let Some(entry) = self.entries.get_mut(&conn_id) {
             if let Some(handle) = entry.handle.as_ref().cloned() {
-                Self::grant(entry, &self.tx, conn_id, handle, reply);
+                Self::grant(entry, &tx, conn_id, handle, reply);
             } else {
                 entry.waiters.push(reply);
             }
@@ -152,7 +151,6 @@ impl Actor {
             stop_idle: None,
         };
         self.entries.insert(conn_id.clone(), entry);
-        let (db, tx, pools) = (Arc::clone(&self.db), self.tx.clone(), Arc::clone(&self.pools));
         let open_id = conn_id.clone();
         pools.tasks.spawn(async move {
             let result = handle::open_pool(db, open_id.clone(), workspace_id, gen, epoch.clone(), cur_gen, cancel_open).await;
@@ -173,8 +171,15 @@ impl Actor {
             }
             return;
         }
+        let (Some(db), Some(pools), Some(tx)) = (self.db.upgrade(), self.pools.upgrade(), self.tx.upgrade()) else {
+            if let Ok(h) = result {
+                h.close();
+            }
+            self.close_entry(conn_id, Error::new(Code::Unavailable, "the database service is closed"));
+            return;
+        };
         // Rule 2: never hand out a connection opened under an earlier unlock.
-        let unlocked = lock_gen == self.pools.lock_gen() && self.db.parts.vault.with_unlocked(epoch, || Ok(())).is_ok();
+        let unlocked = lock_gen == pools.lock_gen() && db.parts.vault.with_unlocked(epoch, || Ok(())).is_ok();
         let handle = match result {
             Ok(h) if unlocked && !h.is_cancelled() => h,
             Ok(h) => {
@@ -195,7 +200,7 @@ impl Actor {
         entry.handle = Some(Arc::clone(&handle));
         let waiters = std::mem::take(&mut entry.waiters);
         for w in waiters {
-            Self::grant(entry, &self.tx, conn_id.to_owned(), Arc::clone(&handle), w);
+            Self::grant(entry, &tx, conn_id.to_owned(), Arc::clone(&handle), w);
         }
         if entry.leases == 0 {
             self.start_idle(conn_id.to_owned(), gen);
@@ -234,6 +239,7 @@ impl Actor {
     }
 
     fn start_idle(&mut self, conn_id: String, gen: u64) {
+        let (Some(db), Some(pools)) = (self.db.upgrade(), self.pools.upgrade()) else { return };
         let Some(entry) = self.entries.get_mut(&conn_id) else { return };
         if entry.gen != gen || entry.leases > 0 {
             return;
@@ -243,9 +249,9 @@ impl Actor {
         }
         let stop = entry.cancel_open.child_token();
         entry.stop_idle = Some(stop.clone());
-        let deadline = self.db.parts.clock.now() + POOL_IDLE_TIMEOUT;
-        let (clock, tx) = (Arc::clone(&self.db.parts.clock), self.tx.clone());
-        self.pools.tasks.spawn(idle_timer(clock, deadline, stop, tx, conn_id, gen));
+        let deadline = db.parts.clock.now() + POOL_IDLE_TIMEOUT;
+        let (clock, tx) = (Arc::clone(&db.parts.clock), self.tx.clone());
+        pools.tasks.spawn(idle_timer(clock, deadline, stop, tx, conn_id, gen));
     }
 
     fn on_idle_expired(&mut self, conn_id: &str, gen: u64) {
@@ -264,7 +270,9 @@ impl Actor {
         if let Some(handle) = entry.handle {
             handle.close();
         }
-        self.pools.unregister_password(conn_id, entry.gen);
+        if let Some(pools) = self.pools.upgrade() {
+            pools.unregister_password(conn_id, entry.gen);
+        }
         for w in entry.waiters {
             let _ = w.send(Err(Error::new(waiter_err.code(), waiter_err.message())));
         }
@@ -275,14 +283,16 @@ async fn idle_timer(
     clock: Arc<dyn Clock>,
     deadline: SystemTime,
     stop: CancellationToken,
-    tx: mpsc::UnboundedSender<ActorMsg>,
+    tx: mpsc::WeakUnboundedSender<ActorMsg>,
     conn_id: String,
     gen: u64,
 ) {
     loop {
         let now = clock.now();
         if now >= deadline {
-            let _ = tx.send(ActorMsg::IdleExpired { conn_id, gen });
+            if let Some(tx) = tx.upgrade() {
+                let _ = tx.send(ActorMsg::IdleExpired { conn_id, gen });
+            }
             return;
         }
         let wait = deadline.duration_since(now).unwrap_or_default().min(IDLE_POLL);

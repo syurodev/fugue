@@ -2079,18 +2079,21 @@ Part 2c (connection pools and `ListDatabases`, PostgreSQL and MySQL/MariaDB):
 - Passwords held by an open pool stay visible to `held_secrets` (covering the gap after
   `take_provided` removes a `NEVER` password from `Memory`) and are zeroized when the pool closes or
   the vault locks.
-- Bounds: at most 4 live connections per pool; waiting for a slot and the whole `ListDatabases` call
-  are each bounded by `CONNECT_TIMEOUT` (15 s); at most 10,000 rows read (at the cap, the connection is
-  dropped instead of drained); names at most 256 bytes; 1 MiB message and packet limits stay.
+- Bounds: at most 4 live connections per pool; waiting for a slot and the listing once the pool is
+  open are each bounded by `CONNECT_TIMEOUT` (15 s), while opening the pool has its own per-step
+  bounds, matching Go; at most 10,000 rows read (at the cap, the connection is dropped instead of
+  drained); names at most 256 bytes; 1 MiB message and packet limits stay.
 - An unleased pool closes after 10 minutes on the injected `Clock`; a leased pool never closes for
   idle (DB-E28). `Database::close` stops the actor, closes every pool, and waits for all pool tasks.
 - Differences from the Go host:
   - `ListDatabases` drops any name that cleaning (control, format/bidi, or U+FFFD characters), UTF-8
     decoding, or cutting at 256 bytes would change, because the client cannot connect to an altered
     name; Go returns the cleaned or cut name.
-  - A reused connection that fails before any reply byte is dropped and the catalog listing runs once
-    on a fresh connection; a fresh connection's failure is returned directly with the module code and a
-    fixed sentence (no server text).
+  - Because `ListDatabases` is a catalog read, a reused connection that fails for any reason (except
+    the outer timeout — including server errors such as PostgreSQL `57P01` or MySQL `4031`) is
+    dropped and retried once on a fresh connection; a failure on a fresh connection (including the
+    one `open_pool` just dialed) is returned directly with the module code and a fixed sentence (no
+    server text).
   - A connection with `user_password` auth and no password available fails with
     `database.password_required`.
 

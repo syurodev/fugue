@@ -64,6 +64,15 @@ impl Lease {
         self.handle.cancelled().await;
     }
 
+    pub(crate) fn closed_err(&self) -> Error {
+        self.handle.closed_err()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_password(&self) -> bool {
+        self.handle.has_password()
+    }
+
     /// Releases the lease immediately (dropping it does the same).
     pub fn release(mut self) {
         if !self.released {
@@ -152,13 +161,19 @@ impl Pools {
         self.tasks.wait().await;
     }
 
-    /// Synchronous cancellation for `Drop for Database`.
+    /// Synchronous stop and cancellation for `Drop for Database`.
     pub(crate) fn abort(&self) {
-        let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
-        sync.closed = true;
-        sync.epoch_cancel.cancel();
-        sync.held_passwords.clear();
+        let tx = {
+            let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
+            sync.closed = true;
+            sync.epoch_cancel.cancel();
+            sync.held_passwords.clear();
+            sync.tx.take()
+        };
         self.root_cancel.cancel();
+        if let Some(tx) = tx {
+            let _ = tx.send(ActorMsg::Stop);
+        }
     }
 
     fn ensure_actor(self: &Arc<Self>, db: &Arc<Database>) -> Result<(mpsc::UnboundedSender<ActorMsg>, CancellationToken, u64), Error> {
@@ -175,7 +190,7 @@ impl Pools {
         }
         let (tx, rx) = mpsc::unbounded_channel();
         sync.tx = Some(tx.clone());
-        let actor = Actor::new(Arc::clone(db), Arc::clone(self), tx.clone());
+        let actor = Actor::new(Arc::downgrade(db), Arc::downgrade(self), tx.downgrade());
         self.tasks.spawn(actor.run(rx));
         Ok((tx, epoch_cancel, lock_gen))
     }

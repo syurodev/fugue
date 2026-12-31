@@ -165,8 +165,7 @@ async fn rule8_idle_pool_closes_after_10_minutes_unless_leased() {
 
 #[tokio::test]
 async fn missing_password_and_dead_reused_conn_retry_once() {
-    let pg =
-        FakePg::start(FakePgConfig { databases: vec![b"reconnected".to_vec()], drop_on_first_query: true, ..Default::default() }).await;
+    let pg = FakePg::start(FakePgConfig { databases: vec![b"reconnected".to_vec()], ..Default::default() }).await;
     let f = Fixture::new().await;
 
     // Missing password returns database.password_required.
@@ -176,28 +175,12 @@ async fn missing_password_and_dead_reused_conn_retry_once() {
     let c_nopw = f.save(no_pw, "").await.unwrap();
     assert_eq!(code(f.db.list_databases(&c_nopw.id, "").await), Code::DatabasePasswordRequired);
 
-    // PG: reused connection fails before reply -> retried once on fresh connection.
+    // PG: first call succeeds and returns the connection as reused; arm drop for the second call.
     let c_pg = f.save(pg_draft("retry-pg", pg.addr.port()), "").await.unwrap();
     assert_eq!(f.db.list_databases(&c_pg.id, "").await.unwrap(), vec!["reconnected"]);
-    assert_eq!(pg.connects.load(Ordering::SeqCst), 2);
-
-    // PG: fresh connection failure (not reused) must NOT retry.
     pg.drop_armed.store(true, Ordering::SeqCst);
-    let pg_fresh_fail = FakePg::start(FakePgConfig { drop_on_first_query: true, ..Default::default() }).await;
-    // Wait — first call on a new pool checks out the connection opened by open_pool (which IS marked reused: true!).
-    // So when drop_on_first_query stays armed on every query, retry runs ONCE (2 connects total, not infinite).
-    let c_pg2 = f.save(pg_draft("retry-once-pg", pg_fresh_fail.addr.port()), "").await.unwrap();
-    let _ = f.db.list_databases(&c_pg2.id, "").await.unwrap();
-    assert_eq!(pg_fresh_fail.connects.load(Ordering::SeqCst), 2);
-
-    // Note: in `rule8_idle_pool_closes_after_10_minutes_unless_leased` above, `idle_timer` is checked
-    // after `tokio::time::pause()`. Let's also check MySQL and PG error behavior when a fresh conn fails.
-    let my =
-        FakeMySql::start(FakeMyConfig { query: MyQuery::DropBeforeReplyOnce { databases: vec![b"shop".to_vec()] }, ..Default::default() })
-            .await;
-    let c_my = f.save(my_draft("retry-my", my.addr.port()), "").await.unwrap();
-    assert_eq!(f.db.list_databases(&c_my.id, "").await.unwrap(), vec!["shop"]);
-    assert_eq!(my.connects.load(Ordering::SeqCst), 2);
+    assert_eq!(f.db.list_databases(&c_pg.id, "").await.unwrap(), vec!["reconnected"]);
+    assert_eq!(pg.connects.load(Ordering::SeqCst), 2);
 }
 
 #[tokio::test]

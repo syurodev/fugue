@@ -1,4 +1,4 @@
-//! `Database::list_databases`, name filtering, and the `BeforeReply`/`AfterReply` error split.
+//! `Database::list_databases` and server database-name filtering.
 
 use std::sync::Arc;
 
@@ -21,21 +21,6 @@ pub const MAX_DATABASE_NAME_BYTES: usize = 256;
 pub(crate) const PG_LIST_DATABASES_SQL: &str = "SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY datname";
 pub(crate) const MYSQL_LIST_DATABASES_SQL: &str = "SELECT schema_name FROM information_schema.schemata ORDER BY schema_name";
 
-/// Distinguishes a failure before the server sent any reply byte (safe to retry once on a fresh
-/// connection for catalog reads) from any error after a reply started.
-pub(crate) enum ListErr {
-    BeforeReply(WireErr),
-    AfterReply(WireErr),
-}
-
-impl ListErr {
-    pub(crate) fn into_wire(self) -> WireErr {
-        match self {
-            Self::BeforeReply(w) | Self::AfterReply(w) => w,
-        }
-    }
-}
-
 /// Validates a database name returned by the server. Unlike the Go host (which cleans or cuts the
 /// name), any name that cleaning or cutting would change is dropped because it cannot be connected to.
 pub(crate) fn accept_database_name(raw: &[u8]) -> Option<String> {
@@ -50,9 +35,9 @@ fn list_error(code: Code) -> Error {
     Error::new(code, connect_message(code))
 }
 
-async fn run_list(checked: &mut CheckedOut, password: &[u8]) -> Result<(Vec<String>, bool), ListErr> {
+async fn run_list(checked: &mut CheckedOut, password: &[u8]) -> Result<(Vec<String>, bool), WireErr> {
     let Some(conn) = checked.conn_mut() else {
-        return Err(ListErr::BeforeReply(WireErr::new(crate::testconn::TestStep::Query, Code::DatabaseUnreachable)));
+        return Err(WireErr::new(crate::testconn::TestStep::Query, Code::DatabaseUnreachable));
     };
     match &mut conn.raw {
         RawConn::Postgres { stream } => pg::list_databases(stream, password).await,
@@ -63,7 +48,8 @@ async fn run_list(checked: &mut CheckedOut, password: &[u8]) -> Result<(Vec<Stri
 impl Database {
     /// Lists the databases the connection's user can connect to, through the connection's pool.
     /// Every call checks that the vault is unlocked and that `workspace_id` sees the connection.
-    /// A reused connection that fails before any reply is dropped and retried once on a fresh one.
+    /// Because this is a catalog read, any failure on a reused connection (except the outer timeout)
+    /// drops it and retries once on a fresh connection.
     pub async fn list_databases(self: &Arc<Self>, id: &str, workspace_id: &str) -> Result<Vec<String>, Error> {
         let lease = self.acquire(id, workspace_id).await?;
         let cancel = lease.cancelled();
@@ -71,8 +57,8 @@ impl Database {
         let work = async move {
             let mut checked = handle.checkout(false).await?;
             let reused = checked.reused();
-            let password = handle.password();
-            match run_list(&mut checked, password).await {
+            let password = handle.password()?;
+            match run_list(&mut checked, &password).await {
                 Ok((names, true)) => {
                     checked.return_to_pool();
                     Ok(names)
@@ -82,10 +68,10 @@ impl Database {
                     drop(checked);
                     Ok(names)
                 }
-                Err(ListErr::BeforeReply(_)) if reused => {
+                Err(_) if reused => {
                     drop(checked);
                     let mut fresh = handle.checkout(true).await?;
-                    match run_list(&mut fresh, password).await {
+                    match run_list(&mut fresh, &password).await {
                         Ok((names, true)) => {
                             fresh.return_to_pool();
                             Ok(names)
@@ -96,13 +82,13 @@ impl Database {
                         }
                         Err(err) => {
                             drop(fresh);
-                            Err(list_error(err.into_wire().code))
+                            Err(list_error(err.code))
                         }
                     }
                 }
                 Err(err) => {
                     drop(checked);
-                    Err(list_error(err.into_wire().code))
+                    Err(list_error(err.code))
                 }
             }
         };
@@ -113,7 +99,7 @@ impl Database {
                     Err(_) => Err(list_error(Code::DatabaseTimeout)),
                 }
             }
-            () = cancel => Err(crate::service::locked()),
+            () = cancel => Err(lease.closed_err()),
         }
     }
 }

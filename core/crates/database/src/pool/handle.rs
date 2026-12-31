@@ -22,10 +22,9 @@ use crate::testconn::CONNECT_TIMEOUT;
 /// Maximum live connections owned by a single pool.
 pub const MAX_POOL_CONNS: usize = 4;
 
-/// Immutable inputs captured when a pool opens; password is zeroized when the pool handle drops.
+/// Immutable non-secret inputs captured when a pool opens.
 struct PoolSpec {
     conn: Connection,
-    password: Zeroizing<Vec<u8>>,
     ssh: Option<Arc<dyn SshConfigs>>,
     home: PathBuf,
 }
@@ -33,6 +32,8 @@ struct PoolSpec {
 /// Live pool for a single connection record.
 pub(crate) struct PoolHandle {
     spec: PoolSpec,
+    /// Cleared and zeroized immediately by [`PoolHandle::close`], without waiting for leases.
+    password: Mutex<Option<Zeroizing<Vec<u8>>>>,
     vault: Vault,
     epoch: Snapshot,
     pools: Arc<Pools>,
@@ -40,12 +41,22 @@ pub(crate) struct PoolHandle {
     gen: u64,
     cancel: CancellationToken,
     sem: Arc<Semaphore>,
-    idle: Mutex<Vec<DbConn>>,
+    /// Idle connections paired with whether they have already served a command (`reused`).
+    idle: Mutex<Vec<(DbConn, bool)>>,
 }
 
 impl PoolHandle {
-    pub(crate) fn password(&self) -> &[u8] {
-        &self.spec.password
+    /// Returns a copy of the pool password, or the close/lock error if the pool has been closed.
+    pub(crate) fn password(&self) -> Result<Zeroizing<Vec<u8>>, Error> {
+        if self.cancel.is_cancelled() {
+            return Err(self.closed_err());
+        }
+        self.password.lock().unwrap_or_else(PoisonError::into_inner).clone().ok_or_else(|| self.closed_err())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_password(&self) -> bool {
+        self.password.lock().unwrap_or_else(PoisonError::into_inner).is_some()
     }
 
     pub(crate) fn is_cancelled(&self) -> bool {
@@ -56,41 +67,50 @@ impl PoolHandle {
         self.cancel.cancelled().await;
     }
 
-    /// Cancels all waiters/checkouts and drops every idle connection (releasing their tunnels).
+    pub(crate) fn closed_err(&self) -> Error {
+        closed_err(&self.vault, &self.epoch)
+    }
+
+    /// Cancels all waiters/checkouts, zeroizes the password immediately, and drops every idle
+    /// connection (releasing their tunnels).
     pub(crate) fn close(&self) {
         self.cancel.cancel();
-        let drained: Vec<DbConn> = self.idle.lock().unwrap_or_else(PoisonError::into_inner).drain(..).collect();
+        let _ = self.password.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let drained: Vec<(DbConn, bool)> = self.idle.lock().unwrap_or_else(PoisonError::into_inner).drain(..).collect();
         drop(drained);
         self.pools.unregister_password(&self.conn_id, self.gen);
     }
 
     /// Checks out a connection, waiting at most `CONNECT_TIMEOUT` for one of the 4 slots.
     /// When `force_fresh` is false, reuses an idle connection if available.
+    /// When `force_fresh` is true, drops idle connections before dialing so live sockets stay <= 4.
     pub(crate) async fn checkout(self: &Arc<Self>, force_fresh: bool) -> Result<CheckedOut, Error> {
         if self.cancel.is_cancelled() {
-            return Err(closed_err(&self.vault, &self.epoch));
+            return Err(self.closed_err());
         }
         self.vault.with_unlocked(&self.epoch, || Ok(())).map_err(|_| locked())?;
+        let password = self.password()?;
 
         let permit = tokio::select! {
             res = tokio::time::timeout(CONNECT_TIMEOUT, Arc::clone(&self.sem).acquire_owned()) => {
                 match res {
                     Ok(Ok(permit)) => permit,
-                    Ok(Err(_)) => return Err(closed_err(&self.vault, &self.epoch)),
+                    Ok(Err(_)) => return Err(self.closed_err()),
                     Err(_) => return Err(Error::new(Code::DatabaseTimeout, connect_message(Code::DatabaseTimeout))),
                 }
             }
-            () = self.cancel.cancelled() => return Err(closed_err(&self.vault, &self.epoch)),
+            () = self.cancel.cancelled() => return Err(self.closed_err()),
         };
 
-        if !force_fresh {
-            if let Some(conn) = self.idle.lock().unwrap_or_else(PoisonError::into_inner).pop() {
-                if self.cancel.is_cancelled() || self.vault.with_unlocked(&self.epoch, || Ok(())).is_err() {
-                    drop(conn);
-                    return Err(closed_err(&self.vault, &self.epoch));
-                }
-                return Ok(CheckedOut { pool: Arc::clone(self), conn: Some(conn), _permit: permit, reused: true });
+        if force_fresh {
+            let drained: Vec<(DbConn, bool)> = self.idle.lock().unwrap_or_else(PoisonError::into_inner).drain(..).collect();
+            drop(drained);
+        } else if let Some((conn, reused)) = self.idle.lock().unwrap_or_else(PoisonError::into_inner).pop() {
+            if self.cancel.is_cancelled() || self.vault.with_unlocked(&self.epoch, || Ok(())).is_err() {
+                drop(conn);
+                return Err(self.closed_err());
             }
+            return Ok(CheckedOut { pool: Arc::clone(self), conn: Some(conn), _permit: permit, reused });
         }
 
         let mut sink = |_| {};
@@ -99,19 +119,19 @@ impl PoolHandle {
             &self.spec.conn,
             // Rule 5: always forward in the connection's own scope, never the caller's.
             &self.spec.conn.scope.workspace_id,
-            &self.spec.password,
+            &password,
             &self.spec.home,
             FORWARD_ATTEMPTS,
             &mut sink,
         );
         let conn = tokio::select! {
             res = dial => res.map_err(|fail| Error::new(fail.code, connect_message(fail.code)))?,
-            () = self.cancel.cancelled() => return Err(closed_err(&self.vault, &self.epoch)),
+            () = self.cancel.cancelled() => return Err(self.closed_err()),
         };
 
         if self.cancel.is_cancelled() || self.vault.with_unlocked(&self.epoch, || Ok(())).is_err() {
             drop(conn);
-            return Err(closed_err(&self.vault, &self.epoch));
+            return Err(self.closed_err());
         }
         Ok(CheckedOut { pool: Arc::clone(self), conn: Some(conn), _permit: permit, reused: false })
     }
@@ -142,14 +162,14 @@ impl CheckedOut {
     }
 
     /// Returns the connection to the pool's idle list only if the pool is still open and the
-    /// vault has not locked since it opened.
+    /// vault has not locked since it opened. Returned connections are marked `reused = true`.
     pub(crate) fn return_to_pool(mut self) {
         let Some(conn) = self.conn.take() else { return };
         if self.pool.cancel.is_cancelled() || self.pool.vault.with_unlocked(&self.pool.epoch, || Ok(())).is_err() {
             drop(conn);
             return;
         }
-        self.pool.idle.lock().unwrap_or_else(PoisonError::into_inner).push(conn);
+        self.pool.idle.lock().unwrap_or_else(PoisonError::into_inner).push((conn, true));
     }
 }
 
@@ -267,7 +287,8 @@ async fn open_and_verify(
     let handle_cancel = cancel_open.child_token();
     let conn_id = c.id.clone();
     Ok(Arc::new(PoolHandle {
-        spec: PoolSpec { conn: c, password, ssh: db.parts.ssh.clone(), home: db.parts.home.clone() },
+        spec: PoolSpec { conn: c, ssh: db.parts.ssh.clone(), home: db.parts.home.clone() },
+        password: Mutex::new(Some(password)),
         vault: db.parts.vault.clone(),
         epoch: epoch.clone(),
         pools: Arc::clone(&db.pools),
@@ -275,6 +296,7 @@ async fn open_and_verify(
         gen,
         cancel: handle_cancel,
         sem: Arc::new(Semaphore::new(MAX_POOL_CONNS)),
-        idle: Mutex::new(vec![conn]),
+        // Initial connection just dialed by open_pool is NOT reused.
+        idle: Mutex::new(vec![(conn, false)]),
     }))
 }

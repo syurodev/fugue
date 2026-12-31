@@ -39,6 +39,7 @@ mod parity;
 mod pg_docker;
 mod pg_security;
 mod pool_bounds;
+mod pool_fixes;
 mod pool_rules;
 mod review;
 mod secrets;

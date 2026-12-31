@@ -14,6 +14,10 @@ use super::fake_pg::{FakePg, FakePgConfig};
 use super::{code, draft, draft_of, global, secret, workspace, Fixture, CANARY};
 use crate::{Answer, Auth, Draft, SaveInput, SaveMode, Scope, ScopeKind, SshConfigs, SslChoice, SslMode, TunnelForward};
 
+const CANARY_MOVED: &str = "canary-value-a71d";
+const CANARY_OLD: &str = "canary-value-b82e";
+const CANARY_NEXT: &str = "canary-value-c93f";
+
 struct CountingSsh {
     target: SocketAddr,
     scopes: Mutex<Vec<String>>,
@@ -190,14 +194,14 @@ async fn rule3_save_delete_detach_close_pool_and_open_save_race_fails() {
 
     // Detach (moving endpoint) closes the pool.
     let pg2 = FakePg::start(FakePgConfig {
-        auth: super::fake_pg::AuthBehavior::Md5 { user: "app".to_owned(), password: "new-secret-pw".to_owned() },
+        auth: super::fake_pg::AuthBehavior::Md5 { user: "app".to_owned(), password: CANARY_MOVED.to_owned() },
         databases: vec![b"db2".to_vec()],
         ..Default::default()
     })
     .await;
     let mut moved = draft_of(&c);
     moved.port = u32::from(pg2.addr.port());
-    let c = f.save(moved, "new-secret-pw").await.unwrap();
+    let c = f.save(moved, CANARY_MOVED).await.unwrap();
     assert_eq!(f.db.list_databases(&c.id, "").await.unwrap(), vec!["db2"]);
 
     // Delete closes the pool and removes the connection.
@@ -206,7 +210,7 @@ async fn rule3_save_delete_detach_close_pool_and_open_save_race_fails() {
 
     // Save racing open: hook updates the record and rotates the secret after open_pool read the old record.
     let pg3 = FakePg::start(FakePgConfig {
-        auth: super::fake_pg::AuthBehavior::Md5 { user: "app".to_owned(), password: "old-pw".to_owned() },
+        auth: super::fake_pg::AuthBehavior::Md5 { user: "app".to_owned(), password: CANARY_OLD.to_owned() },
         databases: vec![b"db3".to_vec()],
         ..Default::default()
     })
@@ -214,7 +218,7 @@ async fn rule3_save_delete_detach_close_pool_and_open_save_race_fails() {
     let mut d3 = pg_draft("open-race", pg3.addr.port());
     d3.auth = Some(Auth::UserPassword);
     d3.save_mode = Some(SaveMode::Forever);
-    let c3 = f.save(d3, "old-pw").await.unwrap();
+    let c3 = f.save(d3, CANARY_OLD).await.unwrap();
     let db_for_save = Arc::clone(&f.db);
     let c3_for_save = c3.clone();
     let saved_done = Arc::new(Notify::new());
@@ -226,7 +230,7 @@ async fn rule3_save_delete_detach_close_pool_and_open_save_race_fails() {
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
             rt.block_on(db_for_save.save(SaveInput {
                 draft: update,
-                secrets: crate::Secrets { password: secret("new-pw"), ..Default::default() },
+                secrets: crate::Secrets { password: secret(CANARY_NEXT), ..Default::default() },
                 ..Default::default()
             }))
             .unwrap();
@@ -237,16 +241,16 @@ async fn rule3_save_delete_detach_close_pool_and_open_save_race_fails() {
     let res = f.db.acquire(&c3.id, "").await;
     assert!(matches!(code(res), Code::FailedPrecondition | Code::Unavailable), "stale open racing a save must not publish");
     saved_done.notified().await;
-    // The next acquire sees the updated record and succeeds cleanly (using a fresh MD5 server with new-pw).
+    // The next acquire sees the updated record and succeeds cleanly (using a fresh MD5 server with CANARY_NEXT).
     let pg4 = FakePg::start(FakePgConfig {
-        auth: super::fake_pg::AuthBehavior::Md5 { user: "app".to_owned(), password: "new-pw".to_owned() },
+        auth: super::fake_pg::AuthBehavior::Md5 { user: "app".to_owned(), password: CANARY_NEXT.to_owned() },
         databases: vec![b"db4".to_vec()],
         ..Default::default()
     })
     .await;
     let mut to_pg4 = draft_of(&f.db.get(&c3.id, "").await.unwrap());
     to_pg4.port = u32::from(pg4.addr.port());
-    let c4 = f.save(to_pg4, "new-pw").await.unwrap();
+    let c4 = f.save(to_pg4, CANARY_NEXT).await.unwrap();
     let lease = f.db.acquire(&c4.id, "").await.unwrap();
     drop(lease);
 }

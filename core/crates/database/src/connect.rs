@@ -111,7 +111,7 @@ async fn open_tunnel(
                 }
             }
             Err(_) => {
-                last_code = Some(Code::DatabaseTimeout);
+                last_code = None;
                 break;
             }
         }
