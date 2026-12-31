@@ -60,6 +60,13 @@ impl SessionStore {
         }
     }
 
+    /// The vault opened.
+    pub(crate) fn pulls_unlocked(&mut self) {
+        for command in self.pulls.rows_unlocked() {
+            self.send_tree(Some(command));
+        }
+    }
+
     /// The host says pull requests changed.
     pub(crate) fn pulls_changed(&mut self) {
         for command in self.pulls.rows_changed() {

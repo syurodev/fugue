@@ -54,11 +54,19 @@ impl Events for ServerStream<SubscribeResponse> {
 pub struct Handler {
     pub on_message: Box<dyn Fn(SubscribeResponse) -> Flow + Send>,
     pub on_resync: Box<dyn Fn() + Send>,
+    /// Runs once a stream is open again after an earlier one: what was published in between and is not journaled
+    /// is lost.
+    pub on_reopen: Box<dyn Fn() + Send>,
 }
 
 impl Handler {
     pub fn new(on_message: impl Fn(SubscribeResponse) -> Flow + Send + 'static, on_resync: impl Fn() + Send + 'static) -> Self {
-        Self { on_message: Box::new(on_message), on_resync: Box::new(on_resync) }
+        Self { on_message: Box::new(on_message), on_resync: Box::new(on_resync), on_reopen: Box::new(|| {}) }
+    }
+
+    pub fn with_reopen(mut self, on_reopen: impl Fn() + Send + 'static) -> Self {
+        self.on_reopen = Box::new(on_reopen);
+        self
     }
 }
 
@@ -72,37 +80,43 @@ fn is_final(code: &str) -> bool {
 /// `lost` is called when the connection itself is gone.
 async fn follow<S: Source>(source: S, router: Router, topic: String, handler: Handler, lost: Arc<dyn Fn() + Send + Sync>) {
     let mut backoff = Backoff::default();
+    let mut opened = false;
     loop {
         match source.open(&topic, router.cursor(&topic).as_ref()).await {
-            Ok(mut events) => loop {
-                match events.next().await {
-                    Ok(Some(message)) => {
-                        let observed = router.observe(&topic, &message);
-                        match (handler.on_message)(message) {
-                            // Only a delivered snapshot or event shows the topic is healthy. A host that keeps
-                            // answering `resync_required` never resets the backoff.
-                            Flow::Continue if observed == Observed::Deliver => backoff.reset(),
-                            Flow::Continue if observed == Observed::Other => {}
-                            Flow::Continue => {
-                                (handler.on_resync)();
-                                break;
+            Ok(mut events) => {
+                if std::mem::replace(&mut opened, true) {
+                    (handler.on_reopen)();
+                }
+                loop {
+                    match events.next().await {
+                        Ok(Some(message)) => {
+                            let observed = router.observe(&topic, &message);
+                            match (handler.on_message)(message) {
+                                // Only a delivered snapshot or event shows the topic is healthy. A host that keeps
+                                // answering `resync_required` never resets the backoff.
+                                Flow::Continue if observed == Observed::Deliver => backoff.reset(),
+                                Flow::Continue if observed == Observed::Other => {}
+                                Flow::Continue => {
+                                    (handler.on_resync)();
+                                    break;
+                                }
+                                Flow::Resync => {
+                                    router.dropped(&topic);
+                                    (handler.on_resync)();
+                                    break;
+                                }
+                                Flow::Stop => return,
                             }
-                            Flow::Resync => {
-                                router.dropped(&topic);
-                                (handler.on_resync)();
-                                break;
-                            }
-                            Flow::Stop => return,
+                        }
+                        Err(LinkError::Refused(err)) if is_final(&err.code) => return,
+                        Ok(None) | Err(LinkError::Refused(_) | LinkError::Protocol(_)) => break,
+                        Err(_) => {
+                            lost();
+                            return;
                         }
                     }
-                    Err(LinkError::Refused(err)) if is_final(&err.code) => return,
-                    Ok(None) | Err(LinkError::Refused(_) | LinkError::Protocol(_)) => break,
-                    Err(_) => {
-                        lost();
-                        return;
-                    }
                 }
-            },
+            }
             Err(LinkError::Unavailable) => {
                 lost();
                 return;

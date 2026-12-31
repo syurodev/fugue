@@ -850,7 +850,11 @@ images they are not kept across a restart. The sent message shows the same chips
   keep is a line that says so. Demo: `FUGUE_DEMO=1 FUGUE_DEMO_ROWS=1 FUGUE_DEMO_REPORTS=1`.
 - **A pull request row** (FUG-717) takes the icon and colour of the request's present state from the sidebar's table,
   matched by address (host, owner, name, number) against the session's pull requests, which are read once, with
-  `refresh`, for a shown session that has such a row, and again without it when the host says pull requests changed. Demo: `FUGUE_DEMO=1 FUGUE_DEMO_ROWS=1 FUGUE_DEMO_PULLS=1`.
+  `refresh`, for a shown session that has such a row, and again without it when the host says pull requests changed,
+  when the sessions' topic opens again, and, if its answer had no states because the vault was locked, at the unlock.
+  The host reads them again after a call of the session that may move one (`gh pr merge`, `close`, `reopen`, `ready`)
+  and after its notice of a code change.
+  Demo: `FUGUE_DEMO=1 FUGUE_DEMO_ROWS=1 FUGUE_DEMO_PULLS=1`.
 
 ## Layout of the code
 

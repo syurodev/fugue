@@ -255,6 +255,7 @@ impl SessionStore {
                         }
                     }
                     crate::VaultPhase::Unlocked => {
+                        self.pulls_unlocked();
                         self.panes.set_vault_locked(false, cx);
                         self.live_drafts().iter().for_each(|d| d.update(cx, |c, cx| c.set_vault_locked(false, cx)));
                         if std::mem::take(&mut self.tree_behind_lock) {

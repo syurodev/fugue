@@ -15,17 +15,20 @@ use ui_kit::{lucide, pressable, px, Tokens, ICON_SM, LINE_QUIET, TEXT_SM};
 use crate::pull_face;
 use crate::trow::Ctx;
 
-/// Everything the row decides, apart from drawing it.
+/// Everything the row decides: `line` only draws it.
 struct Face {
     id: ElementId,
+    role: Role,
     icon: Lucide,
     tint: Hsla,
-    /// Where the words show the number, in the state's colour; only for a request the host told of.
-    number: Option<Range<usize>>,
+    /// The colour of the host's words.
+    words: Hsla,
+    /// The number where the words show it, in the state's colour; only for a request the host told of.
+    marks: Vec<(Range<usize>, HighlightStyle)>,
+    /// The colour of the mark of a link, when the row shows one.
+    link_mark: Option<Hsla>,
     /// The link a press opens: only an address that may be opened. It is checked again at the press.
     opens: Option<String>,
-    /// Whether the mark of a link shows.
-    leads: bool,
     /// `None` when there is nothing beyond the row's words.
     tooltip: Option<String>,
     /// The accessible name.
@@ -45,20 +48,27 @@ fn opens_on(link: &str) -> &'static str {
 fn face(item_id: &str, c: &TranscriptCodeChangeRow, pull: Option<&PullRequest>, t: &Tokens) -> Face {
     let openable = fugue_docview::is_public_https(&c.link);
     let (icon, tint) = pull_face::look(pull.map_or(PullState::Unknown, |pull| pull.state), t);
-    let state = pull.map(|pull| format!("State: {}", pull_face::word(pull.state).to_lowercase()));
+    let state = pull.map(|pull| match pull.state {
+        // Its word says "state" itself.
+        PullState::Unknown => pull_face::word(pull.state).to_owned(),
+        state => format!("State: {}", pull_face::word(state).to_lowercase()),
+    });
     let action = openable.then(|| opens_on(&c.link));
     let said: Vec<&str> = [state.as_deref(), action].into_iter().flatten().collect();
     let tooltip = (!said.is_empty()).then(|| said.join(". "));
     let name = tooltip.as_ref().map_or_else(|| c.text.clone(), |said| format!("{}. {said}", c.text));
+    let number = pull.and_then(|pull| number_in(&c.text, pull.number));
     Face {
         // By the row's own id: two rows can have one link, and a row can have none.
         id: ElementId::from(SharedString::from(format!("code-change:{item_id}"))),
+        role: if openable { Role::Button } else { Role::Label },
         icon,
         tint,
-        number: pull.and_then(|pull| number_in(&c.text, pull.number)),
-        opens: openable.then(|| c.link.clone()),
+        words: t.fg,
+        marks: number.map(|range| (range, HighlightStyle { color: Some(tint), ..Default::default() })).into_iter().collect(),
         // The host's label still decides it.
-        leads: openable && !c.open_label.is_empty(),
+        link_mark: (openable && !c.open_label.is_empty()).then_some(t.fg_muted),
+        opens: openable.then(|| c.link.clone()),
         tooltip,
         name,
     }
@@ -74,9 +84,7 @@ fn number_in(text: &str, number: u32) -> Option<Range<usize>> {
 }
 
 pub(crate) fn line(item_id: &str, c: &TranscriptCodeChangeRow, ctx: &Ctx, cx: &App) -> AnyElement {
-    let t = Tokens::of(cx);
-    let face = face(item_id, c, ctx.model.pull_at(&c.link), t);
-    let marks = face.number.map(|range| (range, HighlightStyle { color: Some(face.tint), ..Default::default() }));
+    let face = face(item_id, c, ctx.model.pull_at(&c.link), Tokens::of(cx));
     let row = h_flex()
         .w_full()
         .min_w_0()
@@ -100,15 +108,15 @@ pub(crate) fn line(item_id: &str, c: &TranscriptCodeChangeRow, ctx: &Ctx, cx: &A
                 .truncate()
                 .text_size(px(TEXT_SM))
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(t.fg)
-                .child(StyledText::new(SharedString::from(c.text.clone())).with_highlights(marks)),
+                .text_color(face.words)
+                .child(StyledText::new(SharedString::from(c.text.clone())).with_highlights(face.marks)),
         )
-        .when(face.leads, |el| el.child(lucide(Lucide::ExternalLink, ICON_SM, cx).text_color(t.fg_muted)));
+        .when_some(face.link_mark, |el, color| el.child(lucide(Lucide::ExternalLink, ICON_SM, cx).text_color(color)));
     let tip = face.tooltip.map(SharedString::from);
     let outer = div()
         .id(face.id)
         .w_full()
-        .role(if face.opens.is_some() { Role::Button } else { Role::Label })
+        .role(face.role)
         .aria_label(SharedString::from(face.name))
         .when_some(tip, |el, tip| el.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)))
         .child(row);
@@ -140,20 +148,26 @@ mod tests {
             let t = Tokens::of(cx);
             let known = face("a", &row(LINK, "Open"), Some(&merged()), t);
             assert!((known.icon, known.tint) == pull_face::look(PullState::Merged, t));
-            assert_eq!(known.number, Some(24..26));
+            let marks: Vec<_> = known.marks.iter().map(|(range, style)| (range.start, range.end, style.color)).collect();
+            assert_eq!(marks, [(24, 26, Some(known.tint))]);
+            assert_eq!((known.words, known.link_mark), (t.fg, Some(t.fg_muted)));
+            assert!(known.role == Role::Button);
             assert_eq!(known.tooltip.as_deref(), Some("State: merged. Opens on GitHub"));
             assert_eq!(known.name, "Opened pull request o/r #7. State: merged. Opens on GitHub");
             assert_eq!(known.opens.as_deref(), Some(LINK));
-            assert!(known.leads);
             let untold = face("a", &row(LINK, ""), None, t);
             assert!((untold.icon, untold.tint) == pull_face::look(PullState::Unknown, t));
             assert!(untold.icon != pull_face::look(PullState::Open, t).0, "not by colour alone");
-            assert!(untold.number.is_none() && !untold.leads);
+            assert!(untold.marks.is_empty() && untold.link_mark.is_none());
             assert_eq!(untold.tooltip.as_deref(), Some("Opens on GitHub"));
             let elsewhere = face("a", &row("https://gitlab.com/o/r/-/merge_requests/7", "Open"), None, t);
             assert_eq!(elsewhere.tooltip.as_deref(), Some("Opens in the browser"));
             let not_https = face("a", &row("http://github.com/o/r/pull/7", "Open"), None, t);
-            assert!(not_https.opens.is_none() && !not_https.leads && not_https.tooltip.is_none());
+            assert!(not_https.opens.is_none() && not_https.link_mark.is_none() && not_https.tooltip.is_none());
+            assert!(not_https.role == Role::Label);
+            let unread = PullRequest { state: PullState::Unknown, ..merged() };
+            let unread = face("a", &row(LINK, ""), Some(&unread), t);
+            assert_eq!(unread.tooltip.as_deref(), Some("State unknown. Opens on GitHub"));
             assert_eq!(not_https.name, "Opened pull request o/r #7");
             let second = face("b", &row(LINK, "Open"), None, t);
             assert!(untold.id != second.id, "two rows of one link");

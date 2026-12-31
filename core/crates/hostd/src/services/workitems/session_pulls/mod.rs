@@ -10,6 +10,7 @@
 //!
 //! Callers: `mod` and `rpc` of the work items.
 
+mod changes;
 mod decide;
 mod link;
 mod queue;
@@ -32,7 +33,7 @@ use fugue_vendorstore::VendorStore;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use super::created::{tail, CREATE, INPUT_BYTES, TOOLS};
+use super::created::{moves_state, tail, CREATE, INPUT_BYTES, TOOLS};
 use super::gh::Gh;
 use super::pr::Reader;
 use super::sign_in::SignIn;
@@ -231,6 +232,9 @@ impl SessionPulls {
     /// Runs on the path that stores a session's events: it only copies what may hold a new
     /// request and puts it in a bounded queue.
     pub(super) fn committed(&self, session: &str, item: &Item) {
+        if !session.is_empty() && moves_state(item) {
+            self.shared.changed(session);
+        }
         let (Kind::ToolCall, Some(Content::ToolCall(call)), Some(Metadata::ToolCall(meta))) = (item.kind, &item.content, &item.metadata)
         else {
             return;

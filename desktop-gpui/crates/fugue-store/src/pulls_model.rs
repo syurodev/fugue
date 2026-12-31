@@ -89,6 +89,21 @@ impl PullsState {
         self.rows.values_mut().filter_map(read_again).collect()
     }
 
+    /// The vault opened: a transcript answered while it was locked, with no states, is asked for again. One whose
+    /// call is on its way is asked again after it.
+    pub(crate) fn rows_unlocked(&mut self) -> Vec<TreeCommand> {
+        let mut commands = Vec::new();
+        for read in self.rows.values_mut() {
+            if read.in_flight {
+                read.dirty = true;
+            } else if read.answer.as_ref().is_some_and(|a| a.vault_locked) {
+                (read.answer, read.in_flight) = (None, true);
+                commands.push(TreeCommand::Pulls { session_id: read.session_id.clone(), refresh: true });
+            }
+        }
+        commands
+    }
+
     /// What is known for a session's transcript.
     pub(crate) fn rows_answer(&self, session_id: &str) -> Option<&SessionPulls> {
         self.rows.get(session_id).and_then(|read| read.answer.as_ref())
@@ -257,6 +272,20 @@ mod tests {
         state.answered(3, "a", Ok(SessionPulls { vault_locked: true, ..Default::default() }));
         assert!(!state.has_rows("a"));
         assert_eq!(refresh(state.want_rows("a")), Some(true));
+    }
+
+    #[test]
+    fn an_answer_made_while_locked_is_asked_for_again_at_the_unlock() {
+        let locked = || Ok(SessionPulls { vault_locked: true, ..Default::default() });
+        let mut state = PullsState::default();
+        state.want_rows("a");
+        state.answered(1, "a", Ok(answer(1)));
+        assert_eq!(refresh(state.rows_unlocked()), None, "it has its states");
+        state.rows_changed();
+        state.answered(2, "a", locked());
+        assert_eq!(refresh(state.rows_unlocked()), Some(true));
+        assert_eq!(refresh(state.rows_unlocked()), None);
+        assert_eq!(refresh(state.answered(3, "a", locked())), Some(false), "it was on its way at the unlock");
     }
 
     #[test]

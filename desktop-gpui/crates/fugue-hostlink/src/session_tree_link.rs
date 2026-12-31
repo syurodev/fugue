@@ -12,7 +12,7 @@ use super::client::HostClient;
 use super::pb::host::subscribe_response::Kind;
 use super::pb::host::SubscribeResponse;
 use super::session_tree::{TreeRequest, TreeUpdate};
-use super::subscriptions::{Flow, Handler, Subscriptions};
+use super::subscriptions::{Flow, Handler, Source, Subscriptions};
 use super::topics::{TOPIC_INTERACTION, TOPIC_VENDOR_SESSIONS, TOPIC_WORKSPACES};
 use super::worker::Updates;
 use super::Update;
@@ -49,9 +49,9 @@ fn next_seq() -> u64 {
 /// Follows the three topics. Each sends a snapshot first, which is a signal, so the first read needs no call of its
 /// own (the store coalesces the three snapshots into at most two rounds); a dropped message only needs the signal
 /// again. Only the `workspaces` topic says the workspace list may have moved.
-pub fn follow_topics(subs: &mut Subscriptions<HostClient>, updates: &Updates) {
+pub fn follow_topics<S: Source>(subs: &mut Subscriptions<S>, updates: &Updates) {
     for topic in [TOPIC_VENDOR_SESSIONS, TOPIC_INTERACTION, TOPIC_WORKSPACES] {
-        let (on_message, on_resync) = (updates.clone(), updates.clone());
+        let (on_message, on_resync, on_reopen) = (updates.clone(), updates.clone(), updates.clone());
         let workspaces = topic == TOPIC_WORKSPACES;
         // The `interaction` topic also moves the pending approvals (FUG-416): the store forwards the flag.
         let interaction = topic == TOPIC_INTERACTION;
@@ -68,13 +68,14 @@ pub fn follow_topics(subs: &mut Subscriptions<HostClient>, updates: &Updates) {
                         flow => flow,
                     }
                 },
-                move || {
-                    on_resync.send(Update::Tree(TreeUpdate::Signal { workspaces, interaction }));
-                    if sessions {
-                        on_resync.send(Update::Tree(TreeUpdate::PullsChanged));
-                    }
-                },
-            ),
+                move || on_resync.send(Update::Tree(TreeUpdate::Signal { workspaces, interaction })),
+            )
+            // Also after a resync: the event is not journaled, so one published meanwhile does not come again.
+            .with_reopen(move || {
+                if sessions {
+                    on_reopen.send(Update::Tree(TreeUpdate::PullsChanged));
+                }
+            }),
         );
     }
 }
@@ -122,13 +123,85 @@ pub fn refuse(updates: &Updates, command: TreeCommand) {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::VecDeque;
+    use std::sync::{Arc, Mutex, PoisonError};
+    use std::time::Duration;
+
     use super::*;
+    use crate::error::LinkError;
     use crate::pb::host::{HostEvent, SnapshotEvent, StreamEnd};
+    use crate::router::{Cursor, Router};
+    use crate::subscriptions::Events;
 
     #[test]
     fn each_read_takes_a_higher_number_than_the_one_before() {
         let (a, b, c) = (next_seq(), next_seq(), next_seq());
         assert!(a < b && b < c);
+    }
+
+    /// Gives the sessions' topic the streams of `scripts`, one per subscribe; every other topic stays quiet. A stream
+    /// whose script ran out stays open, unless it ends with `None`.
+    #[derive(Clone, Default)]
+    struct Fake(Arc<Mutex<VecDeque<Vec<Option<SubscribeResponse>>>>>);
+
+    struct Scripted(VecDeque<Option<SubscribeResponse>>);
+
+    impl Events for Scripted {
+        async fn next(&mut self) -> Result<Option<SubscribeResponse>, LinkError> {
+            match self.0.pop_front() {
+                Some(step) => Ok(step),
+                None => std::future::pending().await,
+            }
+        }
+    }
+
+    impl Source for Fake {
+        type Events = Scripted;
+
+        async fn open(&self, topic: &str, _: Option<&Cursor>) -> Result<Scripted, LinkError> {
+            let script = match topic == TOPIC_VENDOR_SESSIONS {
+                true => self.0.lock().unwrap_or_else(PoisonError::into_inner).pop_front(),
+                false => None,
+            };
+            Ok(Scripted(script.unwrap_or_default().into()))
+        }
+    }
+
+    /// What the store is told of pull requests and the signals, up to a quiet link.
+    async fn told(streams: Vec<Vec<Option<SubscribeResponse>>>) -> Vec<&'static str> {
+        let (queue, mut updates) = tokio::sync::mpsc::channel(32);
+        let fake = Fake(Arc::new(Mutex::new(streams.into())));
+        let mut subs = Subscriptions::new(fake, Router::default(), || {});
+        follow_topics(&mut subs, &Updates::new(queue));
+        let mut out = Vec::new();
+        while let Ok(Some(update)) = tokio::time::timeout(Duration::from_secs(60), updates.recv()).await {
+            match update {
+                Update::Tree(TreeUpdate::PullsChanged) => out.push("pulls"),
+                Update::Tree(TreeUpdate::Signal { .. }) => out.push("signal"),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_topic_passes_the_change_on_and_says_it_again_after_it_reopens() {
+        let snapshot = SubscribeResponse { kind: Some(Kind::Snapshot(SnapshotEvent { sequence: 1, ..Default::default() })) };
+        let changed = SubscribeResponse {
+            kind: Some(Kind::Event(HostEvent { sequence: 2, r#type: "vendor_session.pulls_changed".into(), payload: vec![] })),
+        };
+        let open = told(vec![vec![Some(snapshot.clone()), Some(changed.clone())]]).await;
+        assert_eq!(open, ["signal", "signal", "pulls"]);
+        let reopened = told(vec![vec![Some(snapshot), Some(changed), None], vec![]]).await;
+        assert_eq!(reopened, ["signal", "signal", "pulls", "pulls"]);
+    }
+
+    #[test]
+    fn a_change_that_does_not_fit_the_queue_has_the_topic_read_again() {
+        let (queue, _updates) = tokio::sync::mpsc::channel(1);
+        let updates = Updates::new(queue);
+        assert_eq!(updates.pulls_changed(), Flow::Continue);
+        assert_eq!(updates.pulls_changed(), Flow::Resync);
     }
 
     #[test]

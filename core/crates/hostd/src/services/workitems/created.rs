@@ -5,10 +5,16 @@
 //!
 //! Callers: `session_pulls` and `gh::session`.
 
+use fugue_transcript::{Content, Item, Kind, Metadata};
+
 /// The tools whose calls are read: Claude's shell and Codex's.
 pub(super) const TOOLS: [&str; 2] = ["Bash", "commandExecution"];
 /// The words a command holds when it may create a request.
 pub(super) const CREATE: &str = "gh pr create";
+/// The words a command holds when it may move the state of a request.
+const CHANGES: [&str; 4] = ["gh pr merge", "gh pr close", "gh pr reopen", "gh pr ready"];
+/// The code of the notice a vendor sends when a session's code change moved.
+const CHANGE_NOTICE: &str = "code_change_published";
 /// The most bytes of a command that are read.
 pub(super) const INPUT_BYTES: usize = 64 * 1024;
 /// The last bytes of an output that are read: `gh` prints the address at the end.
@@ -60,6 +66,22 @@ fn script(tool: &str, input: &str) -> Option<String> {
             words.get(shell + 1)?.as_str().map(str::to_owned)
         }
         _ => (tool == "commandExecution").then(|| input.to_owned()),
+    }
+}
+
+/// Whether the item says that the state of a request of its session may have moved: a finished call that names a
+/// command which moves it, or the vendor's notice of a code change. Which did is for GitHub to say.
+pub(super) fn moves_state(item: &Item) -> bool {
+    match (item.kind, &item.content, &item.metadata) {
+        (Kind::Notice, _, Some(Metadata::Notice(meta))) => meta.code == CHANGE_NOTICE,
+        (Kind::ToolCall, Some(Content::ToolCall(call)), Some(Metadata::ToolCall(meta))) => {
+            let tool = meta.tool_name.as_str();
+            // Looked at before the input is parsed: this is the path that stores events.
+            let may = call.input.contains("gh pr ") || call.input.contains("\\u");
+            let names = |script: String| CHANGES.iter().any(|words| script.contains(words));
+            meta.status == "succeeded" && TOOLS.contains(&tool) && may && script(tool, &call.input).is_some_and(names)
+        }
+        _ => false,
     }
 }
 
