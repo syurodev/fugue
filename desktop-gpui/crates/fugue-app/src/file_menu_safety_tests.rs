@@ -67,7 +67,9 @@ fn a_press_answered_after_the_user_went_on_does_nothing(cx: &mut TestAppContext)
     cx.run_until_parked();
     answer(&frame, cx, press, read("/work/repo/a.pdf", true));
     assert!(handed(&frame, cx).is_empty(), "after another session");
-    // Another file pressed.
+    // Another file pressed, with the Code slot already in front: nothing on the screen moves.
+    frame.update(cx, |frame, cx| frame.open_file(HERE, &FileTarget::new("/work/repo/first.md", 0, 0), cx));
+    cx.run_until_parked();
     pick(&frame, cx, "/work/repo/a.pdf", 0, FileDo::OpenApp);
     let press = question(&frame, cx, false).unwrap();
     frame.update(cx, |frame, cx| frame.open_file(HERE, &FileTarget::new("/work/repo/b.md", 0, 0), cx));
