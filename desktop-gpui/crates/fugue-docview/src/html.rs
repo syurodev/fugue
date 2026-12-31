@@ -87,11 +87,18 @@ pub(crate) fn plain(text: &str) -> bool {
     })
 }
 
-/// Whether the view could be given `script` or `style` among other elements by `text`, wherever in it they stand: the
-/// only ones whose text it writes out as it is.
+/// Elements whose text is read in a way of its own, by one parse or the other. None stands in ordinary prose.
+const RAW: [&str; 13] =
+    ["script", "style", "xmp", "iframe", "noembed", "noframes", "noscript", "plaintext", "textarea", "title", "svg", "math", "template"];
+
+/// Whether the view could be given one of `RAW` among other elements by `text`, wherever in it they stand: it writes
+/// the text of some out as it is, where it can come back as elements.
 pub(crate) fn may_be_raw(text: &str) -> bool {
-    let is = |rest: &str, name: &str| rest.get(..name.len()).is_some_and(|start| start.eq_ignore_ascii_case(name));
-    several(text) && named(text).any(|rest| is(rest, "script") || is(rest, "style"))
+    several(text)
+        && named(text).any(|rest| {
+            let name = rest.split([' ', '\t', '\n', '\r', '\x0c', '/', '>']).next().unwrap_or_default();
+            RAW.iter().any(|raw| name.eq_ignore_ascii_case(raw))
+        })
 }
 
 /// Whether more than one tag starts in `text`.

@@ -115,9 +115,17 @@ fn worst_html() -> Vec<String> {
         texts.push(format!("a <{name}> {hidden}"));
     }
     // Raw text between tags of a line, inside the deepest marks and links that are passed.
-    let line = format!("{}<title>&lt;div&gt;</title>", "<q><b>".repeat(15));
+    let line = format!("{}<T>&lt;div&gt;</T>", "<q><b>".repeat(15));
     texts.push(format!("[{}](u)", nested(EMPHASIS / 2).replace('x', &line)));
     texts
+}
+
+/// Lists nested by indentation alone, which no line says to the counts: at the deepest the view draws as lists, and as
+/// deep as 64 KiB go.
+fn indented() -> Vec<String> {
+    let list = |deep: usize| (0..deep).map(|at| format!("{}- a\n", "  ".repeat(at))).collect::<String>();
+    let most = (1..).take_while(|deep| list(*deep).len() <= 64 * 1024).last().unwrap_or(1);
+    [15, 31, 32, 33, most].map(list).into()
 }
 
 /// Texts the parser of the bare Kit holds for more than half a minute in a debug build.
@@ -185,7 +193,7 @@ fn draw_in_child(cx: &mut TestAppContext) {
     let parse_only = at.strip_prefix(PARSE);
     let Ok(at) = parse_only.unwrap_or(&at).parse::<usize>() else { return };
     let hostile = overflowing().len();
-    let Some(text) = overflowing().into_iter().chain(worst_passed()).chain(worst_html()).nth(at) else { return };
+    let Some(text) = overflowing().into_iter().chain(worst_passed()).chain(worst_html()).chain(indented()).nth(at) else { return };
     prepare(cx);
     // What the Kit does off the thread that draws.
     if parse_only.is_some() {
@@ -261,6 +269,15 @@ fn the_most_html_that_is_passed_is_parsed_and_drawn() {
     drawn_each(&texts, first, 8 << 20);
     for (at, text) in texts.iter().enumerate().filter(|(_, text)| text.starts_with('<')) {
         assert!(tags(text) <= TAGS, "{at}");
+        drawn_alone(format!("{PARSE}{}", first + at), Some(512 * 1024));
+    }
+}
+
+#[test]
+fn a_list_nested_by_indentation_is_parsed_and_drawn() {
+    let (texts, first) = (indented(), overflowing().len() + worst_passed().len() + worst_html().len());
+    drawn_each(&texts, first, 8 << 20);
+    for at in 0..texts.len() {
         drawn_alone(format!("{PARSE}{}", first + at), Some(512 * 1024));
     }
 }

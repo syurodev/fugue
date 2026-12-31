@@ -84,15 +84,15 @@ view before that is known. While the slot holds a file it takes Cmd/Ctrl+W (clos
 the tab), Ctrl+Tab and Ctrl+Shift+Tab.
 
 The text of a message is drawn while it grows, so it is counted first (`depth.rs`), at every length. The counts only say
-"harmless" or "ask": more than 100 containers on a line or more than 4096 `[` are shown as written, too slow to read; a
-text with more than 32 tags in one block, a block that has a `[` and more than 1600 emphasis marks, or `script` or
-`style` beside another tag is doubtful. Where a block of HTML starts is not guessed: with the opener of one that goes on
-over empty lines (`<pre`, `<script`, `<style`, `<textarea`, `<!`, `<?`) anywhere in a text, its tags are counted over
-the whole of it. A doubtful text is shown as written, with no word of why, until the
-message is whole; then it is read with the check of a document (`judged.rs`) by the reader that also finds the file
-links (`linking.rs`): a small text where it is drawn, a larger one on a thread of its own. No verdict is kept for a
-text that has grown: a later line can make a link of what was code. Over 64 KiB, with more than 15 containers on a
-line, or with more than 8000 marks in one block, a doubtful text is not read.
+"harmless" or "ask": more than 100 containers on a line or more than 4096 `[` are shown as written, too slow to read. A
+text is doubtful with more than 32 tags in one block, with a block that has a `[` and more than 1600 emphasis marks, or
+with `script`, `style`, `svg`, `math`, `title` or another element read in a way of its own beside another tag. Where a
+block of HTML starts is not guessed: with the opener of one that goes on over empty lines (`<pre`, `<script`, `<style`,
+`<textarea`, `<!`, `<?`) anywhere in a text, its tags are counted over the whole of it. A doubtful text is shown as
+written, with no word of why, until the message is whole; then it is read with the check of a document (`judged.rs`) by
+the reader that also finds the file links (`linking.rs`): a small text where it is drawn, a larger one on a thread of
+its own. No verdict is kept for a text that has grown: a later line can make a link of what was code. Over 64 KiB, with
+more than 15 containers on a line, or with more than 8000 marks in one block, a doubtful text is not read.
 
 The check reads the depth of the Markdown tree and the marks inside each image. Of HTML (`html.rs`) a block of more than
 32 tags is shown as written, and so is a piece of several tags with another than a plain element: the view writes the
