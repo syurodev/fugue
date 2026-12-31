@@ -131,6 +131,8 @@ pub(crate) struct Sessions {
     between_stmt_hook: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     #[cfg(test)]
     pub(crate) cancel_enqueued: tokio::sync::Notify,
+    #[cfg(test)]
+    pub(crate) cmd_held: tokio::sync::Notify,
 }
 
 pub(crate) struct OpenReservation {
@@ -176,6 +178,8 @@ impl Sessions {
             between_stmt_hook: Mutex::new(None),
             #[cfg(test)]
             cancel_enqueued: tokio::sync::Notify::new(),
+            #[cfg(test)]
+            cmd_held: tokio::sync::Notify::new(),
         })
     }
 

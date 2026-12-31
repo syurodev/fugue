@@ -50,6 +50,7 @@ mod secrets;
 mod service;
 mod session_cells_tx;
 mod session_fixes;
+mod session_idle_close;
 mod session_paging;
 mod session_paging_review;
 mod session_paging_tx;

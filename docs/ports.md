@@ -2173,7 +2173,12 @@ Part 3b (PostgreSQL result paging, full cells, and transactions: `FetchPage`, `F
   that runs ahead of `RunQuery`, `Commit`, `Rollback` or an idle expiry drops the socket only on
   that bound, `Close`, or lease cancellation. A `CancelQuery` during it never drops the socket or
   sends a `CancelRequest`, so an open transaction survives: ahead of a `RunQuery` it answers `true`
-  and that run sends no statement (its first result is `canceled`), otherwise it answers `false`.
+  and that run sends no statement (its first result is `canceled`), otherwise it answers `false`. While an
+  **idle-expiry** close is in flight nothing is running for the user, so `RunQuery`, `FetchPage`,
+  `Commit` and `Rollback` are not refused as busy: they are held and handled after the close, in
+  arrival order (`FetchPage` then answers `database.cursor_expired`). A `CancelQuery` then answers
+  `true` only if it cancels a held `RunQuery`. `Close` and lease cancellation end the wait at once
+  and held commands answer `database.session_not_found`.
   `pg::terminate_conn` likewise caps its write at 2 s (`TERMINATE_TIMEOUT`). `read_cursor_page` inspects `reader.error`
   **after** `close_portal` finishes so implicit-commit errors (such as deferred foreign-key
   violations) are surfaced as `database.query_failed`. When `close_cursor` runs ahead of `Commit` or

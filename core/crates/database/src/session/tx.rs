@@ -1,6 +1,7 @@
 //! Cursor close (bounded & interruptible), `FetchPage` entry point, and `Commit` / `Rollback`
 //! execution inside the owning `SessionActor` (Rules 4–9, PR #780 items 1 & 3).
 
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
@@ -25,12 +26,34 @@ fn busy_err() -> Error {
     Error::new(Code::DatabaseSessionBusy, "the session is running a statement")
 }
 
+/// What a cursor close runs ahead of, which decides how commands arriving during it are answered.
+pub(super) enum CloseFor<'a> {
+    /// Idle expiry: the user started nothing, so commands are held for the actor loop.
+    IdleExpiry,
+    /// An admitted `RunQuery`: a `CancelQuery` sets the flag so that run does not start.
+    Run(&'a mut bool),
+    /// An admitted `Commit` or `Rollback`.
+    TxEnd,
+}
+
+/// Cancels every held `RunQuery` before it starts; `false` when none is held.
+fn cancel_held_runs(held: &VecDeque<SessionCmd>) -> bool {
+    let mut any = false;
+    for cmd in held {
+        if let SessionCmd::RunQuery { caller_cancel, .. } = cmd {
+            // The run polls this token before its first statement, so nothing is sent.
+            caller_cancel.cancel();
+            any = true;
+        }
+    }
+    any
+}
+
 /// Closes any open portal using `Close('P', "") + Sync` (never `CancelRequest`), reacting to
 /// `Close`, lease cancellation, and `CURSOR_CLOSE_TIMEOUT` (PR #780 item 3).
 ///
-/// `run_cancel` is given when a new run waits behind this close: a `CancelQuery` then sets it, so
-/// that run does not start. The close itself is never cancelled.
-pub(super) async fn close_cursor(actor: &mut SessionActor, password: &[u8], mut run_cancel: Option<&mut bool>) -> CloseCursorOutcome {
+/// The close itself is never cancelled.
+pub(super) async fn close_cursor(actor: &mut SessionActor, password: &[u8], mut close_for: CloseFor<'_>) -> CloseCursorOutcome {
     let Some(mut cur) = actor.cursor.take() else { return CloseCursorOutcome::Ok };
     cur.held.clear();
     if actor.socket_dead || cur.reader.done {
@@ -45,6 +68,30 @@ pub(super) async fn close_cursor(actor: &mut SessionActor, password: &[u8], mut 
             tokio::select! {
                 res = &mut close_fut => break Some(res),
                 cmd = actor.cmd_rx.recv() => match cmd {
+                    Some(SessionCmd::Close { ack }) => {
+                        if let Some(ack) = ack {
+                            actor.close_acks.push(ack);
+                        }
+                        break None;
+                    }
+                    // Closing a cursor is not cancellable: dropping the socket here would lose an
+                    // open transaction. The other arms still bound the wait.
+                    Some(SessionCmd::CancelQuery { reply }) => {
+                        let canceled = match &mut close_for {
+                            CloseFor::IdleExpiry => cancel_held_runs(&actor.held),
+                            CloseFor::Run(canceled) => {
+                                **canceled = true;
+                                true
+                            }
+                            CloseFor::TxEnd => false,
+                        };
+                        let _ = reply.send(Ok(canceled));
+                    }
+                    Some(cmd) if matches!(close_for, CloseFor::IdleExpiry) => {
+                        actor.held.push_back(cmd);
+                        #[cfg(test)]
+                        actor.sessions.cmd_held.notify_one();
+                    }
                     Some(SessionCmd::RunQuery { reply, .. }) => {
                         let _ = reply.send(Err(busy_err()));
                     }
@@ -53,20 +100,6 @@ pub(super) async fn close_cursor(actor: &mut SessionActor, password: &[u8], mut 
                     }
                     Some(SessionCmd::Commit { reply } | SessionCmd::Rollback { reply }) => {
                         let _ = reply.send(Err(busy_err()));
-                    }
-                    // Closing a cursor is not cancellable: dropping the socket here would lose an
-                    // open transaction. The other arms still bound the wait.
-                    Some(SessionCmd::CancelQuery { reply }) => {
-                        if let Some(canceled) = run_cancel.as_deref_mut() {
-                            *canceled = true;
-                        }
-                        let _ = reply.send(Ok(run_cancel.is_some()));
-                    }
-                    Some(SessionCmd::Close { ack }) => {
-                        if let Some(ack) = ack {
-                            actor.close_acks.push(ack);
-                        }
-                        break None;
                     }
                     None => break None,
                 },
@@ -161,7 +194,7 @@ pub(super) async fn fetch_page_from_cursor(
 /// Closes any open cursor and runs `COMMIT` or `ROLLBACK` without caller-drop cancellation (Rule 9).
 pub(super) async fn run_tx_verb(actor: &mut SessionActor, verb: &str) -> Result<TxState, Error> {
     let password = actor.lease.handle().password().unwrap_or_default();
-    match close_cursor(actor, &password, None).await {
+    match close_cursor(actor, &password, CloseFor::TxEnd).await {
         CloseCursorOutcome::Ok => {}
         CloseCursorOutcome::ServerError => {
             // Never include server text in RPC errors (Rule 9, PR #780 item 1).

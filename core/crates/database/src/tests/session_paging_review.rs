@@ -123,14 +123,18 @@ async fn review3_hung_close_cursor_reacts_to_close_lock_and_deadline() {
     let out = f.db.run_query(run_in(&sess.session_id, "SELECT i", 2)).await.unwrap();
     assert!(out.results[0].has_more);
     // Idle cursor expires on injected clock, tries Close+Sync (which hangs), and must exit promptly.
-    tokio::time::sleep(Duration::from_millis(20)).await;
-    tokio::time::pause();
+    // The advance only hurries the actor's poll timer; the server seeing Close is what is awaited.
     f.clock.advance(CURSOR_IDLE_TIMEOUT + Duration::from_secs(1));
+    tokio::time::pause();
     tokio::time::advance(Duration::from_secs(15)).await;
-    for _ in 0..20 {
-        tokio::task::yield_now().await;
-    }
     tokio::time::resume();
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while pg.obs.lock().unwrap().close_count == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
     tokio::time::timeout(Duration::from_secs(2), f.db.close_session(&sess.session_id, "")).await.unwrap().unwrap();
     tokio::time::timeout(Duration::from_secs(2), f.db.close()).await.unwrap();
 }

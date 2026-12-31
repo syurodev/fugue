@@ -171,14 +171,9 @@ async fn rule4_idle_expiry_admitted_run_closes_before_warning_and_refused_run_ke
     // 5 min idle closes cursor on injected clock, without closing the 30 min session.
     let out2 = f.db.run_query(run_in(&sess.session_id, "SELECT i", 2)).await.unwrap();
     assert!(out2.results[0].has_more);
-    tokio::time::sleep(Duration::from_millis(20)).await;
-    tokio::time::pause();
     f.clock.advance(CURSOR_IDLE_TIMEOUT + Duration::from_secs(1));
-    tokio::time::advance(Duration::from_secs(15)).await;
-    for _ in 0..10 {
-        tokio::task::yield_now().await;
-    }
-    tokio::time::resume();
+    // Any command wakes the actor, which finds the cursor expired before it takes the next one.
+    assert!(!f.db.cancel_query(&sess.session_id, "").await.unwrap());
     assert_eq!(code(f.db.fetch_page(&sess.session_id, "", &out2.query_id, 2).await), Code::DatabaseCursorExpired);
     assert!(SESSION_IDLE_TIMEOUT > CURSOR_IDLE_TIMEOUT);
     // Session itself is still alive.
