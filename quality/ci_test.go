@@ -434,6 +434,7 @@ func TestGPUITasksKeepTheGateFlags(t *testing.T) {
 	for _, want := range []string{
 		"cargo fmt --check'",
 		"cargo clippy {{.CARGO_JOBS}} --locked --workspace --all-targets --features fugue-store/shots -- -D warnings'",
+		"cargo clippy {{.CARGO_JOBS}} --locked -p fugue-app -- -D warnings'",
 		"cargo test {{.CARGO_JOBS}} --locked --workspace --no-fail-fast'",
 		`go run ./cmd/fuguegate changes -files "$files"`,
 		`git diff -z --name-only --no-renames "$base"`,
