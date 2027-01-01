@@ -79,6 +79,10 @@ impl Reveal {
         if std::mem::take(&mut self.covered) {
             self.since = Some(now);
         }
+        // Shown whole, it has nothing left to fade when motion comes back.
+        if motion_off(window, cx) {
+            self.since = None;
+        }
         let alpha = self.since.map(|since| rising_alpha(now.duration_since(since), Duration::ZERO, fade_time(cx), window, cx));
         self.alpha = alpha.filter(|alpha| *alpha < 1.0);
     }
@@ -95,6 +99,8 @@ impl Reveal {
 #[derive(Default)]
 struct Wait {
     since: Option<Instant>,
+    /// It was shown without motion, and does not fade in after that.
+    whole: bool,
 }
 
 /// What a waiting view shows, after a short delay. It takes its room from the first frame and is unseen until then.
@@ -125,10 +131,14 @@ impl RenderOnce for Delayed {
             .detach();
             Wait::default()
         });
-        match wait.read(cx).since {
-            Some(since) => appear(self.content, since.elapsed(), Duration::ZERO, fade_time(cx), window, cx),
-            None => self.content.opacity(0.0),
+        let Some(since) = wait.read(cx).since else { return self.content.opacity(0.0) };
+        if motion_off(window, cx) {
+            wait.update(cx, |wait, _| wait.whole = true);
         }
+        if wait.read(cx).whole {
+            return self.content;
+        }
+        appear(self.content, since.elapsed(), Duration::ZERO, fade_time(cx), window, cx)
     }
 }
 
@@ -170,5 +180,55 @@ mod tests {
         assert_eq!(fade_alpha(ms(480), ms(300), ms(180)), 1.0);
         assert_eq!(fade_alpha(ms(5000), ms(300), ms(180)), 1.0);
         assert_eq!(fade_alpha(ms(1), ms(0), ms(0)), 1.0);
+    }
+
+    struct Covered(Reveal);
+
+    impl gpui::Render for Covered {
+        fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+            self.0.frame(window, cx);
+            self.0.content(div())
+        }
+    }
+
+    #[gpui::test]
+    fn a_surface_shown_whole_in_a_window_behind_stays_whole(cx: &mut gpui::TestAppContext) {
+        cx.update(gpui_component::init);
+        // The test platform opens a window behind.
+        let (view, cx) = cx.add_window_view(|_, _| Covered(Reveal::default()));
+        view.update(cx, |view, cx| {
+            view.0.cover();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.update(|window, _| window.activate_window());
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert_eq!(view.read_with(cx, |view, _| view.0.alpha), None);
+    }
+
+    struct Waits;
+
+    impl gpui::Render for Waits {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            delayed("wait", div())
+        }
+    }
+
+    #[gpui::test]
+    fn a_placeholder_shown_in_a_window_behind_does_not_fade_in_again(cx: &mut gpui::TestAppContext) {
+        cx.update(gpui_component::init);
+        let (_, cx) = cx.add_window_view(|_, _| Waits);
+        cx.run_until_parked();
+        cx.executor().advance_clock(PLACEHOLDER_DELAY);
+        cx.run_until_parked();
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.refresh();
+            window.simulate_next_frame(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.update(|window, cx| window.simulate_next_frame(cx)), 0);
     }
 }

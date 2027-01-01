@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, Context, SharedString, Task, Window};
+use gpui::{div, AnyElement, App, Context, ElementId, SharedString, Task, Window};
 use gpui_component::shimmer::ShimmerText;
 
 /// How long one sweep runs.
@@ -35,6 +35,13 @@ pub fn working_text(id: &'static str, text: impl Into<SharedString>, sweep: Opti
     }
 }
 
+/// How long the sweep `sweep` of `id` runs: by where its window stood when it was first drawn, until it ends. Its
+/// clock's timer cuts it off by that length, so a change of front on the way must not stretch or hurry it.
+fn held_length(id: &'static str, sweep: u64, window: &mut Window, cx: &mut App) -> Duration {
+    let key = ElementId::NamedInteger(format!("{id}-length").into(), sweep);
+    *window.use_keyed_state(key, cx, |window, _| sweep_length(!window.is_window_active())).read(cx)
+}
+
 #[derive(IntoElement)]
 struct Sweeping {
     id: &'static str,
@@ -43,8 +50,8 @@ struct Sweeping {
 }
 
 impl RenderOnce for Sweeping {
-    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
-        let length = sweep_length(!window.is_window_active());
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let length = held_length(self.id, self.sweep, window, cx);
         ShimmerText::new(self.text).id((self.id, self.sweep)).once(true).duration(length)
     }
 }

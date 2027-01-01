@@ -228,7 +228,7 @@ pub fn reasoning(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
 pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
     let spec = spec_of(row, ctx)?;
     let item_key = |kind: &str| Some(format!("{kind}:{}", row.item_id));
-    let quiet = match &spec.detail {
+    let mut quiet = match &spec.detail {
         Some(RowDetail::Hook(h)) => {
             let mut q = Quiet::new(Lucide::Webhook, first_text([h.title.as_str(), h.name.as_str()]));
             q.detail = h.event.clone();
@@ -317,6 +317,8 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
             q
         }
     };
+    // A failed row is open before anyone presses it, its chevron too.
+    quiet.open_default = ctx.state.item(&row.item_id).is_some_and(fugue_store::tool_default_open);
     Some(draw(quiet, ctx, cx))
 }
 
@@ -363,3 +365,7 @@ fn turn_diff(
     let list = list.map(|list| unfold(SharedString::from(format!("unfold:{key}")), open, list, press));
     v_flex().w_full().child(head).children(list).into_any_element()
 }
+
+#[cfg(test)]
+#[path = "trow_quiet_tests.rs"]
+mod tests;

@@ -205,3 +205,37 @@ fn what_grows_late_inside_an_open_block_pushes_the_rest_of_its_row_a_step_at_a_t
     }
     assert_eq!((line(cx), below(cx)), (200.0, 210.0));
 }
+
+#[test]
+fn what_was_shown_whole_stays_whole_until_it_is_opened_again() {
+    let (start, rise) = (Instant::now(), ms(180));
+    let press = Some((start, None));
+    let mut whole = None;
+    assert_eq!(shown_alpha(&mut whole, press, true, start, rise), 1.0);
+    assert_eq!(shown_alpha(&mut whole, press, false, start + ms(90), rise), 1.0, "it faded out again");
+    let again = start + ms(1000);
+    assert_eq!(shown_alpha(&mut whole, Some((again, None)), false, again, rise), 0.0);
+}
+
+#[gpui::test]
+fn what_was_closed_at_once_does_not_come_back_to_be_rolled_up(cx: &mut TestAppContext) {
+    let (host, cx) = open(false, cx);
+    cx.deactivate_window();
+    close(&host, cx);
+    assert_eq!(block(cx), None);
+    cx.update(|window, _| window.activate_window());
+    host.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    frame(20, cx);
+    assert_eq!(block(cx), None, "the closed block came back");
+    host.update(cx, |host, cx| {
+        host.open = true;
+        host.press = Some((Instant::now(), None));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    frame(20, cx);
+    frame(20, cx);
+    let height = block(cx).unwrap_or_default();
+    assert!(height < 100.0, "opened again it does not grow: {height}");
+}

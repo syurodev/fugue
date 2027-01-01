@@ -23,6 +23,27 @@ pub fn in_sight(open: bool, press: Option<Press>) -> bool {
     open || press.is_some_and(|(at, _)| at.elapsed() < LEAVING)
 }
 
+/// How opaque an open block is drawn. One shown whole, as a key or a window behind shows it, stays whole until the
+/// next press: it must not fade out and in again.
+fn shown_alpha(whole: &mut Option<Instant>, press: Option<Press>, still: bool, now: Instant, rise: Duration) -> f32 {
+    let at = press.map(|(at, _)| at);
+    if still {
+        *whole = at;
+    }
+    if *whole == at {
+        1.0
+    } else {
+        unfold_alpha(press, now, rise)
+    }
+}
+
+/// What is held of one block from one draw to the next.
+struct Held {
+    height: Height,
+    /// The press it was last shown whole for.
+    whole: Option<Instant>,
+}
+
 /// What a press opened.
 #[derive(IntoElement)]
 pub struct Unfold {
@@ -49,22 +70,22 @@ impl RenderOnce for Unfold {
         let (open, press, name) = (self.open, self.press, self.id.to_string());
         let now = cx.background_executor().now();
         let pressed = open && press.is_some_and(|(at, _)| at.elapsed() < OPENING);
-        let held = window.use_keyed_state(self.id, cx, |_, _| Height::new(now, pressed));
+        let held = window.use_keyed_state(self.id, cx, |_, _| Held { height: Height::new(now, pressed), whole: None });
         let at_once = instant(window, cx);
         // Closed: nothing is left to draw of one first met closed, as a row that a scroll brings back is.
-        if !open && (at_once || held.read(cx).natural().is_none()) {
+        if !open && (at_once || held.read(cx).height.natural().is_none()) {
+            // Closed at once: the height it was open at is forgotten, or a later draw would roll it up from there.
+            if at_once {
+                held.update(cx, |held, _| held.height = Height::new(now, true));
+            }
             return div();
         }
         let keyboard = still(window, cx);
         held.update(cx, |held, cx| {
-            let drawn = held.step(!open, at_once, now, window);
+            let drawn = held.height.step(!open, at_once, now, window);
             drawn.count(cx);
             let alpha = if open {
-                if keyboard {
-                    1.0
-                } else {
-                    unfold_alpha(press, Instant::now(), fade_time(cx))
-                }
+                shown_alpha(&mut held.whole, press, keyboard, Instant::now(), fade_time(cx))
             } else {
                 if drawn.height.unwrap_or_default() <= gpui::px(0.0) && !drawn.moving {
                     return div();
@@ -75,7 +96,7 @@ impl RenderOnce for Unfold {
             if open && alpha < 1.0 {
                 window.request_animation_frame();
             }
-            held.block(drawn, self.content, cx).debug_selector(move || name).min_w_0().opacity(alpha)
+            held.height.block(drawn, self.content, cx).debug_selector(move || name).min_w_0().opacity(alpha)
         })
     }
 }

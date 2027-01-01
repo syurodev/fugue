@@ -34,8 +34,8 @@ pub(crate) struct ToEnd {
 struct Run {
     way: WayBack,
     at: Instant,
-    /// Where the view was put by the last step, and how many rows there were then.
-    put: Option<(ListOffset, usize)>,
+    /// Where the view was put by the last step: the key of the row at its top, if that is a row, and the place.
+    put: Option<(Option<String>, ListOffset)>,
 }
 
 /// Where a way goes.
@@ -98,28 +98,39 @@ impl ToEnd {
             .size_full()
     }
 
-    /// One step, from what the last frame drew.
-    pub(crate) fn step(&mut self, scroller: &Entity<MessageScrollerState>, goal: Goal, now: Instant, cx: &mut App) -> Option<Step> {
+    /// One step, from what the last frame drew. `key_at` names the row at an index, so that the row at the top is still
+    /// known when rows come and go around it.
+    pub(crate) fn step(
+        &mut self,
+        scroller: &Entity<MessageScrollerState>,
+        goal: Goal,
+        key_at: impl Fn(usize, &App) -> Option<String>,
+        now: Instant,
+        cx: &mut App,
+    ) -> Option<Step> {
         let drawn = std::mem::take(&mut *self.rows.borrow_mut());
         let run = self.run.as_mut()?;
-        let (mut top, count) = scroller.read_with(cx, |s, _| (s.logical_scroll_top(), s.item_count()));
+        let (mut top, count, following) = scroller.read_with(cx, |s, _| (s.logical_scroll_top(), s.item_count(), s.is_following_tail()));
         if drawn.is_empty() {
             return Some(Step::Going);
         }
         let (view_top, view_bottom) = self.view.get();
         let (left, end) = way_left(&drawn, goal, count, (view_top, view_bottom));
-        if left.is_some_and(|left| left <= 0.5) {
-            self.run = None;
-            return Some(Step::There);
-        }
-        if let Some((put, rows)) = run.put {
-            // Rows that came in above move the place down the list with them.
-            let came = count.saturating_sub(rows);
-            let same = |ix: usize| top.item_ix == ix && (top.offset_in_item - put.offset_in_item).abs() < screen_px(1.0);
-            if !same(put.item_ix) && !same(put.item_ix + came) {
+        // Before the arrival: what was drawn is from before a scroll that came after it. A list that follows its end was
+        // not taken anywhere else.
+        if let Some((key, put)) = run.put.as_ref().filter(|_| !following) {
+            let row = match (key, key_at(top.item_ix, cx)) {
+                (Some(was), Some(is)) => *was == is,
+                _ => top.item_ix == put.item_ix,
+            };
+            if !row || (top.offset_in_item - put.offset_in_item).abs() >= screen_px(1.0) {
                 self.run = None;
                 return Some(Step::Left);
             }
+        }
+        if left.is_some_and(|left| left <= 0.5) {
+            self.run = None;
+            return Some(Step::There);
         }
         let time = now.saturating_duration_since(run.at).as_secs_f32().min(LONGEST_STEP);
         run.at = now;
@@ -130,7 +141,7 @@ impl ToEnd {
             top = down(&drawn, top, count, run.way.step(left, view, time));
         }
         scroller.update(cx, |scroller, cx| scroller.scroll_to_offset(top, cx));
-        run.put = Some((top, count));
+        run.put = Some((key_at(top.item_ix, cx), top));
         Some(Step::Going)
     }
 }
@@ -198,5 +209,50 @@ mod tests {
     fn nothing_is_known_of_a_message_whose_neighbours_are_not_drawn() {
         let drawn = [Row { ix: 2, top: 0.0, height: 100.0 }];
         assert_eq!(way_left(&drawn, MESSAGE, 6, VIEW), (None, 6));
+    }
+
+    /// One step over a list whose first row is far taller than the view, with `above` rows put in before the others.
+    fn stepped(
+        to_end: &mut ToEnd,
+        scroller: &Entity<MessageScrollerState>,
+        above: usize,
+        now: Instant,
+        cx: &mut gpui::TestAppContext,
+    ) -> Option<Step> {
+        to_end.rows.borrow_mut().push(Row { ix: above, top: 0.0, height: 2_000.0 });
+        let key_at = move |ix: usize, _: &App| Some(ix.checked_sub(above).map_or_else(|| format!("new{ix}"), |was| format!("r{was}")));
+        cx.update(|cx| to_end.step(scroller, Goal::End { under: 0.0 }, key_at, now, cx))
+    }
+
+    /// A slide of ten rows that has taken its first step.
+    fn on_the_way(cx: &mut gpui::TestAppContext) -> (ToEnd, Entity<MessageScrollerState>, ListOffset, Instant) {
+        let scroller = cx.new(|cx| MessageScrollerState::new(10, cx));
+        // At the start, so that a row that arrives does not take the list to its end by itself.
+        let start = ListOffset { item_ix: 0, offset_in_item: screen_px(0.0) };
+        scroller.update(cx, |scroller, cx| scroller.scroll_to_offset(start, cx));
+        let (mut to_end, now) = (ToEnd::default(), Instant::now());
+        to_end.view.set(VIEW);
+        to_end.start(now);
+        let next = now + std::time::Duration::from_millis(16);
+        assert!(matches!(stepped(&mut to_end, &scroller, 0, next, cx), Some(Step::Going)));
+        let put = scroller.read_with(cx, |s, _| s.logical_scroll_top());
+        (to_end, scroller, put, next + std::time::Duration::from_millis(16))
+    }
+
+    #[gpui::test]
+    fn rows_that_come_in_above_do_not_end_the_way(cx: &mut gpui::TestAppContext) {
+        let (mut to_end, scroller, _, next) = on_the_way(cx);
+        scroller.update(cx, |scroller, cx| scroller.splice(0..0, 3, cx));
+        assert!(matches!(stepped(&mut to_end, &scroller, 3, next, cx), Some(Step::Going)));
+    }
+
+    #[gpui::test]
+    fn a_reader_one_row_down_as_a_row_arrives_is_left_where_they_are(cx: &mut gpui::TestAppContext) {
+        let (mut to_end, scroller, put, next) = on_the_way(cx);
+        scroller.update(cx, |scroller, cx| {
+            scroller.append(1, cx);
+            scroller.scroll_to_offset(ListOffset { item_ix: put.item_ix + 1, ..put }, cx);
+        });
+        assert!(matches!(stepped(&mut to_end, &scroller, 0, next, cx), Some(Step::Left)));
     }
 }

@@ -56,9 +56,16 @@ impl RenderOnce for Arriving {
         let words = self.words;
         let held = window.use_keyed_state(self.id, cx, |_, _| Words::new(words.clone()));
         let now = cx.background_executor().now();
-        // Stepped without motion too, so words met then do not fade when motion comes back.
-        let alpha = held.update(cx, |held, _| held.step(&words, now, WORDS_ARRIVE));
-        let alpha = if motion_off(window, cx) { 1.0 } else { alpha };
+        let still = motion_off(window, cx);
+        let alpha = held.update(cx, |held, _| {
+            // Stepped without motion too, and done with: words shown whole do not fade when motion comes back.
+            let alpha = held.step(&words, now, WORDS_ARRIVE);
+            if still {
+                held.since = None;
+                return 1.0;
+            }
+            alpha
+        });
         if alpha < 1.0 {
             window.request_animation_frame();
         }

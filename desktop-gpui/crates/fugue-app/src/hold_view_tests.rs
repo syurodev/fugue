@@ -38,6 +38,8 @@ fn open(cx: &mut TestAppContext, height: f32) -> (Entity<Transcript>, &mut Visua
         shown = Some(transcript.clone());
         Root::new(cx.new(|cx| TranscriptView::new(transcript, approvals, cx)), window, cx)
     });
+    // The test platform opens a window behind, where nothing moves.
+    cx.update(|window, _| window.activate_window());
     cx.simulate_resize(gpui::size(screen_px(900.0), screen_px(height)));
     draw(cx);
     let transcript = shown.unwrap();
@@ -99,6 +101,11 @@ fn frame(millis: u64, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
+/// The height the opened thought is drawn at.
+fn thought_height(cx: &mut VisualTestContext) -> f32 {
+    cx.debug_bounds("unfold-under:thought:t1").map_or(0.0, |bounds| f32::from(bounds.size.height))
+}
+
 /// Frames for longer than anything slides.
 fn settle(cx: &mut VisualTestContext) {
     for _ in 0..40 {
@@ -130,14 +137,19 @@ fn the_pressed_line_stands_while_what_it_opens_and_closes_slides(cx: &mut TestAp
     let place = top(&transcript, cx);
     for pass in ["opening", "closing"] {
         press_thought(&transcript, cx);
+        let mut heights = Vec::new();
         for step in 0..30 {
             frame(20, cx);
+            heights.push(thought_height(cx));
             // Under a pixel is the same place, as the hold counts it: the view takes its end up again while the last
             // of a pixel is still to slide.
             let (item, offset) = top(&transcript, cx);
             let still = item == place.0 && (offset - place.1).abs() < screen_px(1.0);
             assert!(still, "{pass} moved the pressed line at step {step}: {item} {offset:?} from {place:?}");
         }
+        // Without this the check above would pass as well with the thought taken at once.
+        let tall = heights.iter().copied().fold(0.0, f32::max);
+        assert!(heights.iter().any(|h| *h > 1.0 && *h < tall - 1.0), "{pass} did not slide: {heights:?}");
     }
     assert!(following(&transcript, cx), "the end did not take the follow back");
     write(&transcript, 8, cx);

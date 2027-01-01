@@ -121,6 +121,20 @@ fn a_reader_who_scrolls_on_the_way_keeps_their_place(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_reader_who_scrolls_as_the_end_is_reached_keeps_their_place(cx: &mut TestAppContext) {
+    let (transcript, cx) = open(false, cx);
+    jump(&transcript, cx);
+    // The view is at its end; the step that finds it there is the next one.
+    places_to_the_end(&transcript, 90, cx);
+    scroll_to_row(&transcript, 0, cx);
+    for _ in 0..30 {
+        frame(cx);
+    }
+    assert_eq!(place(&transcript, cx), (0, 0.0));
+    assert!(!following(&transcript, cx));
+}
+
+#[gpui::test]
 fn what_is_written_on_the_way_is_reached_too(cx: &mut TestAppContext) {
     let (transcript, cx) = open(false, cx);
     jump(&transcript, cx);

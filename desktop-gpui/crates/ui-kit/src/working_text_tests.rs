@@ -67,3 +67,37 @@ fn a_sweep_behind_takes_twice_as_long_and_comes_as_often(cx: &mut TestAppContext
     wait(1600, cx);
     assert_eq!(behind(cx), Some(2));
 }
+
+struct Held {
+    sweep: u64,
+    length: Duration,
+}
+
+impl gpui::Render for Held {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.length = held_length("words", self.sweep, window, cx);
+        div()
+    }
+}
+
+#[gpui::test]
+fn a_sweep_keeps_the_length_it_started_with(cx: &mut gpui::TestAppContext) {
+    // The test platform opens a window behind: the first sweep looked at starts once it is in front.
+    let (view, cx) = cx.add_window_view(|_, _| Held { sweep: 0, length: Duration::ZERO });
+    let drawn = |cx: &mut gpui::VisualTestContext| {
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        view.read_with(cx, |view, _| view.length)
+    };
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    view.update(cx, |view, _| view.sweep = 1);
+    assert_eq!(drawn(cx), SWEEP);
+    cx.deactivate_window();
+    assert_eq!(drawn(cx), SWEEP, "the sweep that runs changed its length");
+    view.update(cx, |view, _| view.sweep = 2);
+    assert_eq!(drawn(cx), SWEEP_BEHIND);
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    assert_eq!(drawn(cx), SWEEP_BEHIND);
+}

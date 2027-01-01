@@ -204,6 +204,11 @@ impl RowEnter {
         }
     }
 
+    /// Ends every fade that is on its way.
+    pub fn settle_all(&mut self) {
+        self.arrivals.clear();
+    }
+
     /// Ends the fade of a row that has one.
     pub fn settle(&mut self, key: &str) {
         self.arrivals.remove(key);

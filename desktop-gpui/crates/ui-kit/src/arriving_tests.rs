@@ -95,3 +95,19 @@ fn reduced_motion_shows_new_words_at_once(cx: &mut TestAppContext) {
 fn a_window_behind_shows_new_words_at_once(cx: &mut TestAppContext) {
     assert_eq!(frames_around_a_change(false, true, cx), (0, 0, 0));
 }
+
+#[gpui::test]
+fn words_that_changed_while_the_window_was_behind_do_not_fade_when_it_comes_back(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let (host, cx) = cx.add_window_view(|_, _| Host { words: "Read a".into() });
+    cx.update(|window, _| window.activate_window());
+    frames(cx);
+    cx.deactivate_window();
+    host.update(cx, |host, cx| {
+        host.words = "Read b".into();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.update(|window, _| window.activate_window());
+    assert_eq!(frames(cx), 0, "words already shown faded in again");
+}

@@ -163,6 +163,14 @@ pub fn block(
     code_copy::card(cx).child(content).child(measure).into_any_element()
 }
 
+/// The height the picture is growing from. Shown without motion, it is at its height and has nothing left to grow.
+fn grows_from(block: &Entity<Block>, moving: bool, cx: &mut App) -> Option<f32> {
+    if !moving {
+        block.update(cx, |block, _| block.growing = None);
+    }
+    block.read(cx).growing
+}
+
 fn picture_or_wait(
     id: &SharedString,
     code: &SharedString,
@@ -172,13 +180,13 @@ fn picture_or_wait(
     moving: bool,
     cx: &mut App,
 ) -> AnyElement {
+    let growing = grows_from(state, moving, cx);
     let block = state.read(cx);
     let (picture, width, waited) = (block.picture.clone(), block.width, block.waited);
     // Motion only where it is near and something is coming: a skeleton that moves draws a frame at every refresh.
     let coming = block.place.near && block.answer == Drawing::Pending;
     let scrolled = block.scroll.clone();
     let step = block.step();
-    let growing = block.growing.filter(|_| moving);
     let (ring, soft) = (Tokens::of(cx).row_cursor(), cx.theme().skeleton);
     let drawn = picture.is_some() && width.is_some();
     // Not at its height while a picture is coming: a column keeps none of what stands in for it.

@@ -136,7 +136,9 @@ impl TranscriptView {
             Some(ix) => Goal::Row { ix, above: sent_room::margins(LIST_BOTTOM_PAD).above },
             None => Goal::End { under: LIST_BOTTOM_PAD },
         };
-        let step = self.to_end.step(&scroller, goal, now, cx);
+        let transcript = self.transcript.clone();
+        let key_at = move |ix: usize, cx: &gpui::App| transcript.read(cx).rows()?.rows().get(ix).map(|row| row.key.clone());
+        let step = self.to_end.step(&scroller, goal, key_at, now, cx);
         self.transcript.update(cx, |t, cx| match (step, message) {
             (Some(Step::There), Some(_)) => t.slide_over(true, cx),
             (Some(Step::There), None) => t.app_moves(AppMove::End, cx),

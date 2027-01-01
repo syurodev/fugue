@@ -152,6 +152,9 @@ impl Render for InboxSlotView {
             entries.sort_by_key(|e| e.request.request_id != *focus);
         }
         let still = ui_kit::motion_off(window, cx);
+        if still {
+            self.arrivals.hush();
+        }
         let cards: Vec<_> = entries
             .into_iter()
             .map(|e| {

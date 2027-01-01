@@ -202,3 +202,14 @@ fn a_picture_that_has_grown_is_laid_out_once_more(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.update(|cx| block.read(cx).growing.is_none()));
 }
+
+#[gpui::test]
+fn a_block_shown_without_motion_has_nothing_left_to_grow(cx: &mut TestAppContext) {
+    start(cx);
+    let Some(store) = cx.update(|cx| diagrams(cx)) else { panic!("nothing draws diagrams") };
+    let block = cx.update(|cx| cx.new(|cx| Block::new(&store, cx)));
+    block.update(cx, |block, _| block.growing = Some(80.0));
+    assert_eq!(cx.update(|cx| super::grows_from(&block, true, cx)), Some(80.0));
+    assert_eq!(cx.update(|cx| super::grows_from(&block, false, cx)), None);
+    assert_eq!(cx.update(|cx| super::grows_from(&block, true, cx)), None, "it grew after it was shown at its height");
+}

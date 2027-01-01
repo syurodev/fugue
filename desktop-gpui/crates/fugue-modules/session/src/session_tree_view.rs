@@ -244,6 +244,9 @@ impl SessionTreeView {
 impl Render for SessionTreeView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_list(cx);
+        if ui_kit::motion_off(window, cx) {
+            self.arrivals.hush();
+        }
         for row in self.store.read(cx).tree().rows().iter().filter(|row| matches!(row.kind, RowKind::Workspace { .. })) {
             if !self.new_buttons.contains_key(&row.key) {
                 self.new_buttons.insert(row.key.clone(), cx.focus_handle());
