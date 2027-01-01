@@ -34,6 +34,23 @@ mod code_wire;
 mod composer;
 mod context_menu;
 mod controls;
+mod data_grid;
+mod data_grid_api;
+mod data_grid_body;
+#[cfg(test)]
+mod data_grid_colour_tests;
+mod data_grid_header;
+mod data_grid_input;
+mod data_grid_keys;
+mod data_grid_layout;
+mod data_grid_model;
+mod data_grid_rows;
+mod data_grid_scroll;
+mod data_grid_select;
+mod data_grid_source;
+mod data_grid_states;
+mod data_grid_text;
+mod data_grid_widths;
 mod dialog;
 mod dialog_rules;
 mod dialog_view;
@@ -119,6 +136,10 @@ pub use controls::{
     row_icon_button, search_input, select, swap_icon_button, switch, text_input, textarea, toggle_icon_button, ButtonKind, ControlSize,
     CONTROL_H, CONTROL_H_COMPACT,
 };
+pub use data_grid::DataGrid;
+pub use data_grid_source::{
+    CellTone, ColumnHead, GridCell, GridEvent, GridRect, GridSelection, GridSource, GridStatus, SelectionKind, SortOrder,
+};
 pub use dialog::{open_dialog, DialogSpec};
 pub use dialog_rules::{hidden as is_hidden_char, reorders as reorders_text, shown_file_name};
 pub use dialogs::{pick_new_path, pick_paths, Dialog, PickKind, PickOptions};
@@ -162,12 +183,12 @@ pub use tab_bar::MenuBuilder;
 pub use tab_model::{ClosableTab, TabHistory};
 pub use tabs::{SegmentedTabs, TabItem, ToolbarTabs, TOOLBAR_TAB_MIN_H};
 #[cfg(any(test, feature = "test-support"))]
-pub use test_hooks::{drawn_colours, spend_draw_budget};
+pub use test_hooks::{column_width, drawn_colours, spend_draw_budget};
 pub use text_lines::wrapped_lines;
 pub use theme::{
-    apply, Level, Tokens, Tone, DIAGRAM_SERIES, DIAGRAM_TAG_TEXT, GAP_TIGHT, H_SCROLL_BAR_H, RADIUS_CARD, RADIUS_CONTROL, RADIUS_ISLAND,
-    RADIUS_MD, RADIUS_PANEL, RADIUS_ROW, RADIUS_SM, ROW_BUTTON, ROW_H, ROW_PAD, SCROLL_MAX_LIST, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_CAPTION,
-    TEXT_COUNT, TEXT_DISPLAY, TEXT_SM, TREE_STEP,
+    apply, CellColors, Level, Tokens, Tone, DIAGRAM_SERIES, DIAGRAM_TAG_TEXT, GAP_TIGHT, H_SCROLL_BAR_H, RADIUS_CARD, RADIUS_CONTROL,
+    RADIUS_ISLAND, RADIUS_MD, RADIUS_PANEL, RADIUS_ROW, RADIUS_SM, ROW_BUTTON, ROW_H, ROW_PAD, SCROLL_MAX_LIST, SCROLL_MAX_TEXT, TEXT_BODY,
+    TEXT_CAPTION, TEXT_COUNT, TEXT_DISPLAY, TEXT_SM, TREE_STEP,
 };
 pub use timing::{Follow, Opening, FRAME_BEHIND};
 pub use travel::{Travel, TravelAt};

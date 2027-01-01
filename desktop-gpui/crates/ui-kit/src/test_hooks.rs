@@ -6,6 +6,9 @@ use std::ops::Range;
 
 use gpui::{ElementId, HighlightStyle, Hsla};
 
+use crate::data_grid::DataGrid;
+use crate::data_grid_source::GridSource;
+
 thread_local! {
     /// By id of a `plain_text`: how many colours it had at its last draw.
     static DRAWN: RefCell<HashMap<String, usize>> = RefCell::default();
@@ -29,4 +32,9 @@ pub fn drawn_colours(id: &str) -> Option<usize> {
 /// Leaves the current draw no time to parse in.
 pub fn spend_draw_budget() {
     crate::code_colors::spend_draw_budget();
+}
+
+/// The width of a data grid's column, in design pixels.
+pub fn column_width<S: GridSource>(grid: &DataGrid<S>, col: usize) -> Option<f32> {
+    grid.model.widths().get(col).copied()
 }

@@ -13,6 +13,9 @@ mod approval_motion_tests;
 mod code_slot;
 mod colour_child;
 mod composer_storage;
+mod data_grid_demo;
+#[cfg(test)]
+mod data_grid_width_tests;
 mod database_slot;
 #[cfg(test)]
 mod demo_turn_tests;
@@ -209,6 +212,12 @@ fn run() {
         colour_child::install();
         theme::install(cx);
         reduce_motion::install(cx);
+        // The data grid's demo is one window of its own (FUG-453).
+        if let Some(scene) = demo.then(|| std::env::var("FUGUE_DEMO_GRID").ok()).flatten() {
+            data_grid_demo::open(scene, launched, cx);
+            cx.activate(true);
+            return;
+        }
 
         cx.bind_keys([KeyBinding::new(shortcuts::THEME.keys, ToggleTheme, None)]);
         // A session-only override; `theme.rs` says when it ends.
