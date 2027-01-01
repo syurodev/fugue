@@ -64,6 +64,8 @@ impl RenderOnce for FormField {
             let Some(run) = dismiss else { return line };
             let id = SharedString::from(format!("dismiss-{}", self.label));
             let close = row_icon_button(id, Lucide::X, "Dismiss", cx, move |_, window, cx| run(window, cx));
+            // The button is taller than the line: held in the line's height, it centres on the first one.
+            let close = h_flex().h(px(ERROR_LINE)).flex_shrink_0().items_center().child(close);
             h_flex().w_full().gap_1().items_start().child(line.flex_1()).child(close)
         });
         v_flex()

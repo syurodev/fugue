@@ -4,7 +4,7 @@ use fugue_store::DbAuth;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context};
 use gpui_component::{v_flex, Disableable as _};
-use ui_kit::{checkbox, field_row, select, switch, text_input, textarea, ControlSize, FormField, SettingRow};
+use ui_kit::{checkbox, field_row, form_textarea, select, switch, text_input, ControlSize, FormField, SettingRow};
 
 use super::general::control_id;
 use super::Form;
@@ -78,7 +78,7 @@ impl Form {
     }
 
     pub(super) fn comment_field(&self) -> AnyElement {
-        let area = textarea(&self.inputs.comment, ControlSize::Default).aria_label("Comment").disabled(self.draft.saving);
+        let area = form_textarea(&self.inputs.comment, ControlSize::Default).aria_label("Comment").disabled(self.draft.saving);
         self.at(Field::Comment, FormField::new("Comment", area).error(self.error(Field::Comment)))
     }
 

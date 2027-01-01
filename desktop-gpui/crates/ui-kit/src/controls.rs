@@ -280,13 +280,17 @@ pub fn search_input(state: &Entity<InputState>, size: ControlSize, cx: &App) -> 
     text_input(state, size).prefix(lucide(Lucide::Search, size.icon(), cx))
 }
 
+/// A multi-line field: the scale's text size, no fixed height (it grows with its rows).
+pub fn textarea(state: &Entity<TextareaState>, size: ControlSize) -> Textarea {
+    Styled::text_size(Textarea::new(state), px(size.text_size()))
+}
+
 /// The Kit's own side padding inside a multi-line field's text area, which a style cannot change.
 const TEXTAREA_INSET: f32 = 10.0;
 
-/// A multi-line field: the scale's text size, no fixed height (it grows with its rows). Its text starts where a
-/// one-line field's does.
-pub fn textarea(state: &Entity<TextareaState>, size: ControlSize) -> Textarea {
-    Styled::text_size(Styled::px(Textarea::new(state), px(size.padding_x() - TEXTAREA_INSET)), px(size.text_size()))
+/// `textarea` for a form, among one-line fields: its text starts where theirs does.
+pub fn form_textarea(state: &Entity<TextareaState>, size: ControlSize) -> Textarea {
+    Styled::px(textarea(state, size), px(size.padding_x() - TEXTAREA_INSET))
 }
 
 /// A drop-down of the given items.

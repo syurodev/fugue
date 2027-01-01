@@ -115,8 +115,9 @@ pub use composer::{
 };
 pub use context_menu::{is_menu_key, ContextMenu};
 pub use controls::{
-    button, checkbox, header_copy_button, icon_button, jump_to_latest, labeled_icon_button, over_rows, row_icon_button, search_input,
-    select, swap_icon_button, switch, text_input, textarea, toggle_icon_button, ButtonKind, ControlSize, CONTROL_H, CONTROL_H_COMPACT,
+    button, checkbox, form_textarea, header_copy_button, icon_button, jump_to_latest, labeled_icon_button, over_rows, row_icon_button,
+    search_input, select, swap_icon_button, switch, text_input, textarea, toggle_icon_button, ButtonKind, ControlSize, CONTROL_H,
+    CONTROL_H_COMPACT,
 };
 pub use dialog::{open_dialog, DialogSpec};
 pub use dialog_rules::{hidden as is_hidden_char, reorders as reorders_text, shown_file_name};
