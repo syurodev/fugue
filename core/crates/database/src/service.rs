@@ -15,6 +15,7 @@ use tokio_util::task::task_tracker::TaskTrackerToken;
 use tokio_util::task::TaskTracker;
 use zeroize::Zeroizing;
 
+use crate::catalog::cache::CatalogCache;
 use crate::memory::{Memory, Pending, Slot};
 use crate::model::{Auth, Connection, Draft, Listed, Listing, SaveMode, Secrets, Settings, SslChoice, MAX_SECRET_BYTES};
 use crate::pool::Pools;
@@ -71,6 +72,7 @@ pub struct Database {
     pub(crate) running_tests: Arc<RunningTests>,
     pub(crate) pools: Arc<Pools>,
     pub(crate) sessions: Arc<Sessions>,
+    pub(crate) catalog: Arc<CatalogCache>,
     purger: Purger,
     guard: LockGuardId,
     /// Runs once, between the admission of a write and its start.
@@ -88,13 +90,15 @@ impl Database {
         let running_tests = Arc::new(RunningTests::default());
         let pools = Pools::new();
         let sessions = Sessions::new();
-        let (guarded, cancelling, closing_pools, closing_sessions) =
-            (Arc::clone(&memory), Arc::clone(&running_tests), Arc::clone(&pools), Arc::clone(&sessions));
+        let catalog = Arc::new(CatalogCache::default());
+        let (guarded, cancelling, closing_pools, closing_sessions, closing_catalog) =
+            (Arc::clone(&memory), Arc::clone(&running_tests), Arc::clone(&pools), Arc::clone(&sessions), Arc::clone(&catalog));
         let guard = parts.vault.register_lock_guard(move |snapshot| {
             if snapshot.state != State::Unlocked {
                 guarded.clear();
                 cancelling.cancel_all();
                 closing_sessions.on_vault_lock();
+                closing_catalog.clear();
                 closing_pools.on_vault_lock();
             }
         });
@@ -107,6 +111,7 @@ impl Database {
             running_tests,
             pools,
             sessions,
+            catalog,
             purger,
             guard,
             #[cfg(test)]
@@ -121,6 +126,7 @@ impl Database {
     pub async fn close(&self) {
         self.running_tests.cancel_all();
         self.sessions.stop().await;
+        self.catalog.clear();
         self.pools.stop().await;
         self.tasks.close();
         self.tasks.wait().await;

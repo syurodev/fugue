@@ -21,6 +21,8 @@ use crate::{
     TunnelForward,
 };
 
+mod catalog_cache;
+mod catalog_clean;
 mod certs;
 mod certs_verify;
 mod epoch;
@@ -40,6 +42,7 @@ mod mysql_security;
 mod mysql_security_more;
 mod parity;
 mod pg_docker;
+mod pg_docker_catalog;
 mod pg_docker_paging;
 mod pg_security;
 mod pool_bounds;

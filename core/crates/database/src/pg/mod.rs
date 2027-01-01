@@ -2,6 +2,7 @@
 //! Covers SSLRequest, TLS upgrade, StartupMessage, SCRAM-SHA-256[-PLUS] / MD5 authentication,
 //! simple queries (`SELECT 1`, `SHOW server_version`), ErrorResponse and Terminate.
 
+pub(crate) mod params;
 pub(crate) mod portal;
 pub(crate) mod query;
 pub(crate) mod stream;
@@ -64,11 +65,11 @@ impl PgSessionState {
     }
 }
 
-async fn write_buf(stream: &mut DbStream, buf: &BytesMut, step: TestStep) -> Result<(), WireErr> {
+pub(crate) async fn write_buf(stream: &mut DbStream, buf: &BytesMut, step: TestStep) -> Result<(), WireErr> {
     stream.write_all_flush(buf).await.map_err(|_| WireErr::new(step, Code::DatabaseUnreachable))
 }
 
-async fn read_msg(stream: &mut DbStream, buf: &mut BytesMut, step: TestStep) -> Result<(Message, Vec<u8>), WireErr> {
+pub(crate) async fn read_msg(stream: &mut DbStream, buf: &mut BytesMut, step: TestStep) -> Result<(Message, Vec<u8>), WireErr> {
     match stream {
         DbStream::Plain(s) => read_message(s, buf, step).await,
         DbStream::Tls(s) => read_message(s.as_mut(), buf, step).await,

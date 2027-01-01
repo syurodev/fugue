@@ -82,7 +82,7 @@ async fn only_the_app_is_served() {
     let cli = host.client(hostpb::ClientKind::CLIENT_KIND_CLI).await;
     assert_eq!(refusal(call!(cli, "ListDatabases", pb::ListDatabasesRequest::default(), ListDatabasesResponse)).0, "permission_denied");
     // What a later part serves is not there.
-    let later = call!(app, "ListSchemas", pb::ListSchemasRequest::default(), ListSchemasResponse);
+    let later = call!(app, "TableDdl", pb::TableDdlRequest::default(), TableDdlResponse);
     assert_eq!(refusal(later).0, "unimplemented");
     host.stop().await;
 }
@@ -246,6 +246,8 @@ async fn every_field_of_a_connection_survives_the_wire() {
     host.stop().await;
 }
 
+#[path = "database_rpc_catalog.rs"]
+mod catalog;
 #[path = "database_rpc_list.rs"]
 mod list_databases;
 #[path = "database_rpc_mysql.rs"]
