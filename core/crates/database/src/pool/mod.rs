@@ -56,6 +56,10 @@ pub struct Lease {
 }
 
 impl Lease {
+    pub(crate) fn gen(&self) -> u64 {
+        self.gen
+    }
+
     pub(crate) fn handle(&self) -> Arc<PoolHandle> {
         Arc::clone(&self.handle)
     }

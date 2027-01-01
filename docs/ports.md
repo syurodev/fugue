@@ -2231,6 +2231,50 @@ Part 3b (PostgreSQL result paging, full cells, and transactions: `FetchPage`, `F
   30-minute idle, vault lock, save, or delete drops the connection without `Sync` so the server
   rolls back any open transaction.
 
+Part 4a (PostgreSQL schema introspection: `ListSchemas`, `ListObjects`, `DescribeTable`, `RefreshSchema`):
+
+- Served to the app client only via caller-agnostic methods on `Database` (`list_schemas`,
+  `list_objects`, `describe_table`, `refresh_schema`). MySQL connections and requests naming a
+  database other than the connection's own answer `unimplemented`.
+- Every catalog read runs inside a single `BEGIN READ ONLY` transaction with `SET LOCAL search_path
+  = pg_catalog`, `lock_timeout = '5s'`, and `statement_timeout = '30s'` (DBA-15, DBA-16), sent in
+  one constant simple query so setup takes one round trip. Every caller or server value is bound
+  through the extended protocol (`core/crates/database/src/pg/params.rs`). `SAVEPOINT`, query, and
+  `RELEASE SAVEPOINT` are pipelined in one write so a successful `DescribeTable` completes in 8
+  round trips on a single pooled connection and transaction; on SQLSTATE `42501`, the savepoint is
+  rolled back and released so partial reads continue.
+- A pooled connection returns to the pool only when the server is idle (`tx_status == 'I'`). On a
+  server-side refusal (such as `NotFound` or a timeout rolled back cleanly), the healthy connection
+  is rolled back and returned instead of dropped; only I/O or protocol errors drop it (with one
+  retry on a reused connection).
+- Foreign key queries skip child constraints whose `conparentid` belongs to the same `conrelid` so
+  keys to or from partitioned tables appear once; the incoming query also skips constraints whose
+  `conparentid` belongs to the same `confrelid` so partition clones do not flood `referenced_by`,
+  while the outgoing query keeps them so a partition of a referencing table still shows its own key
+  (DBA-17).
+- PostgreSQL 18 virtual generated columns (`attgenerated = 'v'`) report `generated = "virtual"`
+  with `has_default = false`.
+- Bounds: 2,000 schemas, 20,000 objects, 2,000 columns, 256 indexes or keys (per kind/direction),
+  64 key columns, 1 KiB names, 4 KiB comments/defaults/definitions, and an 8 MiB response byte cap
+  (`truncated` warning). Cache per `(connection, database, schema)`: 512 entries, 64 MiB total,
+  8 MiB per item, 1,024 tables per entry; invalidated by `RefreshSchema`, `Save`, `Delete`, vault
+  lock, new pool generation, and changed record revision, with per-connection epoch checks so
+  in-flight reads started before an invalidation never store.
+- Differences from the Go host:
+  - Overloaded functions and procedures are deduplicated per `(name, kind)` (`SELECT DISTINCT`
+    with `ORDER BY 1, 2`, plus cleaner deduplication).
+  - Responses are bounded at 8 MiB in estimated wire bytes (`truncated` warning) in addition to
+    item count caps.
+  - `ListSchemas` always populates `database_name` from `current_database()` for PostgreSQL (Go
+    skipped it when the connection saved a database name).
+  - Key, index, and foreign-key column lists exceeding 64 columns emit a `truncated` warning (SQL
+    reads `MAX_KEY_COLUMNS + 1`).
+  - `DescribeTable` executes all steps in one pooled connection and one `READ ONLY` transaction
+    with pipelined savepoints.
+  - Catalog reads pin `search_path = pg_catalog`, apply `lock_timeout = '5s'` and
+    `statement_timeout = '30s'`, and deduplicate partitioned-table foreign keys.
+  - Server error text, passwords, DSNs, and host names are omitted from errors, logs, and `Debug`.
+
 Stricter than the Go host, or different:
 
 - A save checks its SSH configuration synchronously inside its SQLite write transaction(s) (prepare, detach

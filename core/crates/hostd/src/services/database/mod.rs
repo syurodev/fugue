@@ -29,6 +29,7 @@ use crate::services::Core;
 use crate::state::{ClientKind, HostState};
 
 mod calls;
+mod catalog_calls;
 mod query_calls;
 mod query_wire;
 mod wire;
@@ -180,6 +181,7 @@ impl Routes<'_> {
 /// Adds the service to the router.
 pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter> {
     use calls as c;
+    use catalog_calls as cat;
     use query_calls as q;
     let routes = Routes { router, core }
         .add("ListConnections", std::convert::identity::<pb::ListConnectionsRequest>, c::list)?
@@ -190,6 +192,10 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter
         .add("ParseConnectionURL", c::take_url, c::parse_url)?
         .add("ProvidePassword", c::take_provided, c::provide_password)?
         .add("ListDatabases", std::convert::identity::<pb::ListDatabasesRequest>, c::list_databases)?
+        .add("ListSchemas", std::convert::identity::<pb::ListSchemasRequest>, cat::list_schemas)?
+        .add("ListObjects", std::convert::identity::<pb::ListObjectsRequest>, cat::list_objects)?
+        .add("DescribeTable", std::convert::identity::<pb::DescribeTableRequest>, cat::describe_table)?
+        .add("RefreshSchema", std::convert::identity::<pb::RefreshSchemaRequest>, cat::refresh_schema)?
         .add("ListHistory", std::convert::identity::<pb::ListHistoryRequest>, c::list_history)?
         .add("ClearHistory", std::convert::identity::<pb::ClearHistoryRequest>, c::clear_history)?
         .add("OpenSession", std::convert::identity::<pb::OpenSessionRequest>, q::open_session)?

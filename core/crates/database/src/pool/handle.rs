@@ -37,6 +37,7 @@ struct PoolSpec {
     conn: Connection,
     ssh: Option<Arc<dyn SshConfigs>>,
     home: PathBuf,
+    tls_cfg: Option<Arc<ClientConfig>>,
 }
 
 /// Live pool for a single connection record.
@@ -44,6 +45,7 @@ pub(crate) struct PoolHandle {
     spec: PoolSpec,
     /// Cleared and zeroized immediately by [`PoolHandle::close`], without waiting for leases.
     password: Mutex<Option<Zeroizing<Vec<u8>>>>,
+    current_database: Mutex<Option<String>>,
     vault: Vault,
     epoch: Snapshot,
     pools: Arc<Pools>,
@@ -56,6 +58,22 @@ pub(crate) struct PoolHandle {
 }
 
 impl PoolHandle {
+    pub(crate) fn conn(&self) -> &Connection {
+        &self.spec.conn
+    }
+
+    pub(crate) fn current_database(&self) -> Option<String> {
+        self.current_database.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    pub(crate) fn set_current_database(&self, name: String) {
+        *self.current_database.lock().unwrap_or_else(PoisonError::into_inner) = Some(name);
+    }
+
+    pub(crate) fn cancel_spec(&self) -> DedicatedSpec {
+        DedicatedSpec { conn: self.spec.conn.clone(), ssh: self.spec.ssh.clone(), tls_cfg: self.spec.tls_cfg.clone() }
+    }
+
     /// Returns a copy of the pool password, or the close/lock error if the pool has been closed.
     pub(crate) fn password(&self) -> Result<Zeroizing<Vec<u8>>, Error> {
         if self.cancel.is_cancelled() {
@@ -290,7 +308,7 @@ async fn open_and_verify(
     }
 
     let mut sink = |_| {};
-    let dial = connect_once(
+    let dial = connect_once_with_tls(
         db.parts.ssh.as_deref(),
         &c,
         // Rule 5: forward in the connection's own scope, never the caller's.
@@ -300,7 +318,7 @@ async fn open_and_verify(
         FORWARD_ATTEMPTS,
         &mut sink,
     );
-    let conn = tokio::select! {
+    let (conn, tls_cfg) = tokio::select! {
         res = dial => res.map_err(|fail| Error::new(fail.code, connect_message(fail.code)))?,
         () = cancel_open.cancelled() => return Err(closed_err(&db.parts.vault, epoch)),
     };
@@ -330,8 +348,9 @@ async fn open_and_verify(
     let handle_cancel = cancel_open.child_token();
     let conn_id = c.id.clone();
     Ok(Arc::new(PoolHandle {
-        spec: PoolSpec { conn: c, ssh: db.parts.ssh.clone(), home: db.parts.home.clone() },
+        spec: PoolSpec { conn: c, ssh: db.parts.ssh.clone(), home: db.parts.home.clone(), tls_cfg },
         password: Mutex::new(Some(password)),
+        current_database: Mutex::new(None),
         vault: db.parts.vault.clone(),
         epoch: epoch.clone(),
         pools: Arc::clone(&db.pools),

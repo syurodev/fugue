@@ -309,7 +309,7 @@ message DbColumn {
   bool nullable = 4;
   string default_expression = 5;
   bool has_default = 6;
-  // generated is empty, stored, identity_always or identity_default.
+  // generated is empty, stored, virtual, identity_always or identity_default.
   string generated = 7;
   string comment = 8;
   // sensitive is true when the connection marks the column sensitive.

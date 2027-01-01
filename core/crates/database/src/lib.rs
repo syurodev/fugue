@@ -9,6 +9,7 @@
 //! locked a list gives names only, every other call is refused and the secrets held in memory are
 //! dropped.
 
+mod catalog;
 mod connect;
 mod databases;
 mod history;
@@ -34,6 +35,12 @@ mod transport;
 mod url;
 mod validate;
 
+pub use catalog::{
+    is_catalog_unimplemented, Column, FkDirection, ForeignKey, Ident, Index, Key, Object, ObjectKind, ObjectList, SchemaInfo, SchemaList,
+    TableDescription, Warning, CATALOG_OUTER_TIMEOUT, MAX_CACHED_ITEM_BYTES, MAX_CACHED_TABLES, MAX_CATALOG_CACHE_BYTES,
+    MAX_CATALOG_CACHE_ENTRIES, MAX_CATALOG_COMMENT_BYTES, MAX_CATALOG_NAME_BYTES, MAX_CATALOG_RESPONSE_BYTES, MAX_KEY_COLUMNS, MAX_OBJECTS,
+    MAX_SCHEMAS, MAX_TABLE_COLUMNS, MAX_TABLE_INDEXES, WARN_NOT_VISIBLE, WARN_PERMISSION_DENIED, WARN_SKIPPED_NAME, WARN_TRUNCATED,
+};
 pub use databases::{MAX_DATABASE_NAMES, MAX_DATABASE_NAME_BYTES};
 pub use fugue_sqlclassify::Kind as StatementKind;
 pub use history::{HistoryEntry, Run, HISTORY_MAX_AGE, HISTORY_MAX_ENTRIES, HISTORY_PRUNE_EVERY, MAX_HISTORY_LIST, MAX_HISTORY_SQL_BYTES};

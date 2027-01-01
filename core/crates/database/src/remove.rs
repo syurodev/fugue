@@ -44,6 +44,7 @@ impl Database {
             .await?;
             this.memory.forget_connection(&id);
             this.sessions.close_conn(&id);
+            this.catalog.invalidate(&id, "", "", true);
             this.pools.close_conn(&id).await;
             match body {
                 Some(body) => {
