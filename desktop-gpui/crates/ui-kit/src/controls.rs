@@ -280,9 +280,13 @@ pub fn search_input(state: &Entity<InputState>, size: ControlSize, cx: &App) -> 
     text_input(state, size).prefix(lucide(Lucide::Search, size.icon(), cx))
 }
 
-/// A multi-line field: the scale's text size, no fixed height (it grows with its rows).
+/// The Kit's own side padding inside a multi-line field's text area, which a style cannot change.
+const TEXTAREA_INSET: f32 = 10.0;
+
+/// A multi-line field: the scale's text size, no fixed height (it grows with its rows). Its text starts where a
+/// one-line field's does.
 pub fn textarea(state: &Entity<TextareaState>, size: ControlSize) -> Textarea {
-    Styled::text_size(Textarea::new(state), px(size.text_size()))
+    Styled::text_size(Styled::px(Textarea::new(state), px(size.padding_x() - TEXTAREA_INSET)), px(size.text_size()))
 }
 
 /// A drop-down of the given items.
@@ -291,7 +295,8 @@ where
     D: SearchableListDelegate + 'static,
     <D::Item as SearchableListItem>::Value: PartialEq + Clone,
 {
-    Styled::text_size(Styled::rounded(Styled::h(Select::new(state), px(size.height())), px(RADIUS_CONTROL)), px(size.text_size()))
+    let select = Styled::px(Styled::h(Select::new(state), px(size.height())), px(size.padding_x()));
+    Styled::text_size(Styled::rounded(select, px(RADIUS_CONTROL)), px(size.text_size()))
 }
 
 #[cfg(test)]

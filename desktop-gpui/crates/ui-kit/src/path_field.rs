@@ -15,6 +15,7 @@ use gpui_kit_assets::IconName as Lucide;
 
 use crate::controls::{button, text_input, ButtonKind, ControlSize};
 use crate::dialogs::{pick_paths, Dialog, PickKind, PickOptions};
+use crate::form::field_error;
 use crate::px;
 use crate::theme::Tokens;
 use crate::widgets::{lucide, ICON_SM};
@@ -225,7 +226,7 @@ impl Render for PathField {
             .children(self.help.clone().map(|text| line(text, muted)))
             .children(warning)
             .children(self.notice.map(|text| line(text.into(), danger)))
-            .children(self.error.clone().map(|text| line(text, danger)))
+            .children(self.error.clone().map(|text| field_error(text, cx)))
     }
 }
 

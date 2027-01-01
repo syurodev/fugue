@@ -151,7 +151,7 @@ pub use rows::{
     COLUMN, COMPOSER_GAP, COMPOSER_MAX_W, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT, GUTTER, LINE_BODY, LINE_CAPTION, LINE_QUIET, LINE_SM,
 };
 pub use scale::{px, scale, screen_px, set_scale};
-pub use scroll::{centered_scroll, scroll_y, scrollbar_for};
+pub use scroll::{bring_into_view, centered_scroll, scroll_y, scrollbar_for};
 pub use section::{EmptyState, SectionCard, SettingRow};
 pub use state_change::{chevron_slot, presence, state_dot, Chevron, Press};
 pub use step_slider::{step_slider, Steps, STEP_SLIDER_H};
