@@ -127,35 +127,82 @@ fn cut_utf8(s: &str, limit: usize) -> &str {
     &s[..cut]
 }
 
+fn encoded_str_len(s: &str) -> usize {
+    serde_json::to_vec(s).map_or(s.len().saturating_add(2), |b| b.len())
+}
+
+fn cut_to_json_budget(s: &str, json_budget: usize) -> String {
+    if encoded_str_len(s) <= json_budget {
+        return s.to_owned();
+    }
+    if json_budget < 2 {
+        return String::new();
+    }
+    let inner_budget = json_budget - 2;
+    let mut used = 0usize;
+    let mut end = 0usize;
+    for (idx, ch) in s.char_indices() {
+        let mut buf = [0u8; 4];
+        let part = ch.encode_utf8(&mut buf);
+        let cost = encoded_str_len(part).saturating_sub(2);
+        if used.saturating_add(cost) > inner_budget {
+            break;
+        }
+        used += cost;
+        end = idx + ch.len_utf8();
+    }
+    s[..end].to_owned()
+}
+
 fn shrink_single_row(data: &mut ResultData, max_bytes: usize) -> bool {
     let Some(row) = data.rows.first() else { return false };
-    let mut kept = row.clone();
-    // Shrink largest non-redacted cells first until the whole JSON envelope fits.
-    loop {
-        data.rows[0] = kept.clone();
-        if encode_result_envelope(data).0.len() <= max_bytes {
-            return true;
-        }
-        let largest = kept
-            .iter()
-            .enumerate()
-            .filter_map(|(i, c)| {
-                let s = c.as_deref()?;
-                if s.is_empty() || s.starts_with('«') {
-                    None
-                } else {
-                    Some((i, s.len()))
-                }
-            })
-            .max_by_key(|&(_, len)| len);
-        let Some((idx, len)) = largest else {
-            return false;
-        };
-        let next = len / 2;
-        if let Some(Some(s)) = kept.get_mut(idx) {
-            *s = cut_utf8(s, next).to_owned();
+    let original = row.clone();
+    let shrinkable: Vec<usize> = original
+        .iter()
+        .enumerate()
+        .filter_map(|(i, c)| {
+            let s = c.as_deref()?;
+            (!s.is_empty() && !s.starts_with('«')).then_some(i)
+        })
+        .collect();
+    if shrinkable.is_empty() {
+        return false;
+    }
+    let mut min_row = original.clone();
+    for &i in &shrinkable {
+        min_row[i] = Some(String::new());
+    }
+    data.rows[0] = min_row;
+    let min_bytes = encode_result_envelope(data).0.len();
+    if min_bytes > max_bytes {
+        data.rows[0] = original;
+        return false;
+    }
+    // Each `""` placeholder already occupies 2 JSON bytes in `min_bytes`.
+    let extra_budget = max_bytes - min_bytes;
+    let mut items: Vec<(usize, usize)> = shrinkable
+        .iter()
+        .map(|&i| (i, encoded_str_len(original[i].as_deref().unwrap_or("")).saturating_sub(2)))
+        .collect();
+    items.sort_unstable_by_key(|&(_, len)| len);
+    let mut caps = vec![0usize; original.len()];
+    let mut remaining = extra_budget;
+    let mut left_count = items.len();
+    for (idx, len) in items {
+        let share = remaining / left_count;
+        let give = len.min(share);
+        caps[idx] = give;
+        remaining -= give;
+        left_count -= 1;
+    }
+    let mut fitted = original;
+    for &i in &shrinkable {
+        if let Some(Some(s)) = fitted.get_mut(i) {
+            *s = cut_to_json_budget(s, caps[i].saturating_add(2));
         }
     }
+    data.rows[0] = fitted;
+    encode_result_envelope(data).0.len() <= max_bytes
 }
 
 pub(crate) fn format_connections(conns: Vec<AgentConnection>, redact: &dyn Fn(&str) -> String) -> (String, Value) {

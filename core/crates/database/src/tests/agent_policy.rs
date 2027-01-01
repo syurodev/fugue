@@ -230,6 +230,19 @@ fn plan_json_walker_enforces_operator_allow_list() {
     let custom = r#"[{"Plan":{"Node Type":"Custom Scan","Custom Plan Provider":"ext"}}]"#;
     assert!(evaluate_plan_json(custom).unwrap().has_unnameable_scan);
 
+    let named_tuplestore = r#"[{"Plan":{"Node Type":"Named Tuplestore Scan","Relation Name":"new_rows"}}]"#;
+    assert!(evaluate_plan_json(named_tuplestore).unwrap().has_unnameable_scan);
+
+    // Part 0.2: WorkTable Scan and Table Function Scan count as disallowed only (not unnameable).
+    for node in [
+        r#"[{"Plan":{"Node Type":"WorkTable Scan","CTE Name":"r"}}]"#,
+        r#"[{"Plan":{"Node Type":"Table Function Scan","Function Name":"json_table"}}]"#,
+    ] {
+        let wc = evaluate_plan_json(node).unwrap();
+        assert!(wc.has_disallowed, "must mark disallowed: {node}");
+        assert!(!wc.has_unnameable_scan, "must not mark unnameable: {node}");
+    }
+
     assert!(evaluate_plan_json("not json").is_none());
     assert!(evaluate_plan_json("[{}]").is_none());
 }

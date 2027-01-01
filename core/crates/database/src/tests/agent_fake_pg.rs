@@ -11,7 +11,7 @@ use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
@@ -23,6 +23,10 @@ use crate::{Auth, ScopeKind, SslChoice, SslMode};
 
 #[path = "agent_fake_pg_cases.rs"]
 mod cases;
+#[path = "agent_fake_pg_wire.rs"]
+mod wire;
+
+use wire::{send_data_row, send_err, send_err_code, send_notice, send_param, send_row_desc, send_row_desc_src, write_frame};
 
 const CANCEL_CODE: u32 = 80877102;
 const WS: &str = "ws-agent-fake";
@@ -32,6 +36,7 @@ enum StallAt {
     None,
     Role,
     Begin,
+    Explain,
     Stmt,
 }
 
@@ -40,11 +45,14 @@ struct Obs {
     cancels: usize,
     closes: usize,
     simple_queries: Vec<String>,
+    jit_attempts: usize,
+    jit_rollbacks: usize,
 }
 
 struct FakeCfg {
     stall: StallAt,
     role_powerful: bool,
+    jit_unsupported: bool,
     stmt_err: Option<String>,
     stmt_notice: Option<String>,
     col_name: String,
@@ -52,6 +60,7 @@ struct FakeCfg {
     col_source: (u32, i16),
     explain_json: Option<String>,
     plan_rels_rows: Vec<Vec<Option<String>>>,
+    source_rows: Vec<Vec<Option<String>>>,
     rows: Vec<Vec<Option<String>>>,
     error_after_row: Option<usize>,
     started: Arc<Notify>,
@@ -64,6 +73,7 @@ impl Default for FakeCfg {
         Self {
             stall: StallAt::None,
             role_powerful: false,
+            jit_unsupported: false,
             stmt_err: None,
             stmt_notice: None,
             col_name: "secret_col".to_owned(),
@@ -71,6 +81,7 @@ impl Default for FakeCfg {
             col_source: (0, 0),
             explain_json: None,
             plan_rels_rows: Vec::new(),
+            source_rows: Vec::new(),
             rows: vec![vec![Some("v1".to_owned())]],
             error_after_row: None,
             started: Arc::new(Notify::new()),
@@ -90,82 +101,6 @@ impl Drop for FakeSrv {
     fn drop(&mut self) {
         self.task.abort();
     }
-}
-
-async fn write_frame(s: &mut TcpStream, tag: u8, body: &[u8]) -> std::io::Result<()> {
-    let len = i32::try_from(body.len() + 4).unwrap();
-    s.write_u8(tag).await?;
-    s.write_all(&len.to_be_bytes()).await?;
-    s.write_all(body).await?;
-    s.flush().await
-}
-
-async fn send_param(s: &mut TcpStream, k: &str, v: &str) -> std::io::Result<()> {
-    let mut b = Vec::new();
-    b.extend_from_slice(k.as_bytes());
-    b.push(0);
-    b.extend_from_slice(v.as_bytes());
-    b.push(0);
-    write_frame(s, b'S', &b).await
-}
-
-async fn send_row_desc_src(s: &mut TcpStream, cols: &[(&str, u32, i16, u32)]) -> std::io::Result<()> {
-    let mut b = Vec::new();
-    b.extend_from_slice(&i16::try_from(cols.len()).unwrap().to_be_bytes());
-    for &(name, table_oid, attr_num, type_oid) in cols {
-        b.extend_from_slice(name.as_bytes());
-        b.push(0);
-        b.extend_from_slice(&table_oid.to_be_bytes());
-        b.extend_from_slice(&attr_num.to_be_bytes());
-        b.extend_from_slice(&type_oid.to_be_bytes());
-        b.extend_from_slice(&(-1i16).to_be_bytes());
-        b.extend_from_slice(&(-1i32).to_be_bytes());
-        b.extend_from_slice(&0i16.to_be_bytes());
-    }
-    write_frame(s, b'T', &b).await
-}
-
-async fn send_row_desc(s: &mut TcpStream, name: &str) -> std::io::Result<()> {
-    send_row_desc_src(s, &[(name, 0, 0, 25)]).await
-}
-
-async fn send_data_row(s: &mut TcpStream, cells: &[Option<String>]) -> std::io::Result<()> {
-    let mut b = Vec::new();
-    b.extend_from_slice(&i16::try_from(cells.len()).unwrap().to_be_bytes());
-    for c in cells {
-        match c {
-            None => b.extend_from_slice(&(-1i32).to_be_bytes()),
-            Some(text) => {
-                b.extend_from_slice(&i32::try_from(text.len()).unwrap().to_be_bytes());
-                b.extend_from_slice(text.as_bytes());
-            }
-        }
-    }
-    write_frame(s, b'D', &b).await
-}
-
-async fn send_err(s: &mut TcpStream, msg: &str) -> std::io::Result<()> {
-    let mut b = Vec::new();
-    b.push(b'S');
-    b.extend_from_slice(b"ERROR\0");
-    b.push(b'C');
-    b.extend_from_slice(b"XX000\0");
-    b.push(b'M');
-    b.extend_from_slice(msg.as_bytes());
-    b.push(0);
-    b.push(0);
-    write_frame(s, b'E', &b).await
-}
-
-async fn send_notice(s: &mut TcpStream, msg: &str) -> std::io::Result<()> {
-    let mut b = Vec::new();
-    b.push(b'S');
-    b.extend_from_slice(b"NOTICE\0");
-    b.push(b'M');
-    b.extend_from_slice(msg.as_bytes());
-    b.push(0);
-    b.push(0);
-    write_frame(s, b'N', &b).await
 }
 
 async fn handle_fake(mut s: TcpStream, cfg: Arc<FakeCfg>, pid: i32) -> std::io::Result<()> {
@@ -195,6 +130,7 @@ async fn handle_fake(mut s: TcpStream, cfg: Arc<FakeCfg>, pid: i32) -> std::io::
     let mut cur_sql = String::new();
     let mut cursor = 0usize;
     let mut tx = b'I';
+    let mut skip_until_sync = false;
     while let Ok(tag) = s.read_u8().await {
         let mlen = s.read_i32().await? as usize;
         let mut body = vec![0u8; mlen.saturating_sub(4)];
@@ -206,11 +142,16 @@ async fn handle_fake(mut s: TcpStream, cfg: Arc<FakeCfg>, pid: i32) -> std::io::
             b'Q' => {
                 let q = String::from_utf8_lossy(body.split(|&b| b == 0).next().unwrap_or(&[])).into_owned();
                 cfg.obs.lock().unwrap().simple_queries.push(q.clone());
+                if q.contains("ROLLBACK TO SAVEPOINT fugue_cat") {
+                    cfg.obs.lock().unwrap().jit_rollbacks += 1;
+                }
                 if q.contains("statement_timeout") && cfg.stall == StallAt::Begin {
                     cfg.started.notify_waiters();
                     cfg.release.notified().await;
                 }
                 if q.starts_with("BEGIN") {
+                    tx = b'T';
+                } else if q.starts_with("ROLLBACK TO SAVEPOINT") {
                     tx = b'T';
                 } else if q.starts_with("ROLLBACK") || q.starts_with("COMMIT") {
                     tx = b'I';
@@ -218,7 +159,7 @@ async fn handle_fake(mut s: TcpStream, cfg: Arc<FakeCfg>, pid: i32) -> std::io::
                 write_frame(&mut s, b'C', b"BEGIN\0").await?;
                 write_frame(&mut s, b'Z', &[tx]).await?;
             }
-            b'P' => {
+            b'P' if !skip_until_sync => {
                 let first = body.iter().position(|&b| b == 0).unwrap_or(0);
                 let after = &body[first + 1..];
                 let q_end = after.iter().position(|&b| b == 0).unwrap_or(after.len());
@@ -226,8 +167,8 @@ async fn handle_fake(mut s: TcpStream, cfg: Arc<FakeCfg>, pid: i32) -> std::io::
                 cursor = 0;
                 write_frame(&mut s, b'1', &[]).await?;
             }
-            b'B' => write_frame(&mut s, b'2', &[]).await?,
-            b'D' => {
+            b'B' if !skip_until_sync => write_frame(&mut s, b'2', &[]).await?,
+            b'D' if !skip_until_sync => {
                 if cur_sql.contains("pg_has_role") {
                     send_row_desc(&mut s, "bool").await?;
                 } else if cur_sql.contains("EXPLAIN (VERBOSE, FORMAT JSON)") {
@@ -276,10 +217,21 @@ async fn handle_fake(mut s: TcpStream, cfg: Arc<FakeCfg>, pid: i32) -> std::io::
                 cfg.obs.lock().unwrap().closes += 1;
                 write_frame(&mut s, b'3', &[]).await?;
             }
-            b'E' => {
+            b'E' if !skip_until_sync => {
                 let nul = body.iter().position(|&b| b == 0).unwrap_or(body.len());
                 let max = body.get(nul + 1..nul + 5).map(|b| i32::from_be_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0) as usize;
-                if cur_sql.contains("pg_has_role") {
+                if cur_sql.contains("SET LOCAL jit = off") {
+                    cfg.obs.lock().unwrap().jit_attempts += 1;
+                    if cfg.jit_unsupported {
+                        send_err_code(&mut s, "42704", "unrecognized configuration parameter").await?;
+                        tx = b'E';
+                        skip_until_sync = true;
+                    } else {
+                        write_frame(&mut s, b'C', b"SET\0").await?;
+                    }
+                } else if cur_sql == "SAVEPOINT fugue_cat" || cur_sql == "RELEASE SAVEPOINT fugue_cat" {
+                    write_frame(&mut s, b'C', b"SAVEPOINT\0").await?;
+                } else if cur_sql.contains("pg_has_role") {
                     if cfg.stall == StallAt::Role {
                         cfg.started.notify_waiters();
                         cfg.release.notified().await;
@@ -288,6 +240,10 @@ async fn handle_fake(mut s: TcpStream, cfg: Arc<FakeCfg>, pid: i32) -> std::io::
                     send_data_row(&mut s, &[Some(v.to_owned())]).await?;
                     write_frame(&mut s, b'C', b"SELECT 1\0").await?;
                 } else if cur_sql.contains("EXPLAIN (VERBOSE, FORMAT JSON)") {
+                    if cfg.stall == StallAt::Explain {
+                        cfg.started.notify_waiters();
+                        cfg.release.notified().await;
+                    }
                     let plan = cfg.explain_json.as_deref().unwrap_or(r#"[{"Plan":{"Node Type":"Result"}}]"#);
                     send_data_row(&mut s, &[Some(plan.to_owned())]).await?;
                     write_frame(&mut s, b'C', b"EXPLAIN\0").await?;
@@ -297,7 +253,10 @@ async fn handle_fake(mut s: TcpStream, cfg: Arc<FakeCfg>, pid: i32) -> std::io::
                     }
                     write_frame(&mut s, b'C', b"SELECT 1\0").await?;
                 } else if cur_sql.contains("attrelid = req.rel") {
-                    write_frame(&mut s, b'C', b"SELECT 0\0").await?;
+                    for row in &cfg.source_rows {
+                        send_data_row(&mut s, row).await?;
+                    }
+                    write_frame(&mut s, b'C', format!("SELECT {}\0", cfg.source_rows.len()).as_bytes()).await?;
                 } else {
                     if cfg.stall == StallAt::Stmt {
                         cfg.started.notify_waiters();
@@ -332,7 +291,10 @@ async fn handle_fake(mut s: TcpStream, cfg: Arc<FakeCfg>, pid: i32) -> std::io::
                     }
                 }
             }
-            b'S' => write_frame(&mut s, b'Z', &[tx]).await?,
+            b'S' => {
+                skip_until_sync = false;
+                write_frame(&mut s, b'Z', &[tx]).await?;
+            }
             _ => {}
         }
     }

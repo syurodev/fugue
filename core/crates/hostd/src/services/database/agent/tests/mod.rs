@@ -281,4 +281,16 @@ fn whole_response_envelope_is_bounded_and_explains_wide_row() {
     let (ctext, cval) = format_result(many_cols, limit);
     assert!(ctext.len() <= limit, "{}", ctext.len());
     assert_eq!(cval["data"]["truncated"], true);
+
+    // Part 0.3: 1,000-column wide row fits in a single pass without dropping the row.
+    let wide_1k = AgentResult {
+        columns: (0..1000).map(|i| AgentColumn { name: format!("c{i}"), type_name: "t".to_owned() }).collect(),
+        rows: vec![vec![Some("v".repeat(100)); 1000]],
+        total_rows: 1,
+        ..AgentResult::default()
+    };
+    let (w1k_text, w1k_val) = format_result(wide_1k, limit);
+    assert!(w1k_text.len() <= limit, "1k wide row exceeded {limit}: {}", w1k_text.len());
+    assert_eq!(w1k_val["data"]["row_count"], 1, "expected 1 fitted row: {w1k_val}");
+    assert_eq!(w1k_val["data"]["truncated"], true);
 }

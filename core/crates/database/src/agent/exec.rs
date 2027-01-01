@@ -13,7 +13,7 @@ use fugue_platform::errcode::{Code, Error};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use super::policy::{refuse, AgentLimits, AGENT_CLOSE_TIMEOUT, REFUSE_LOCKED_OR_ENDED, REFUSE_UNTRUSTED};
+use super::policy::{refuse, AgentLimits, AGENT_CLOSE_TIMEOUT, REFUSE_CONN_CHANGED, REFUSE_LOCKED_OR_ENDED, REFUSE_UNTRUSTED};
 use super::read::{exec_simple_drain, read_portal_result, ReadCtx};
 use super::redact::AgentTextMask;
 use super::role::check_pg_role;
@@ -142,7 +142,7 @@ async fn run_agent_session(
     let lease = db.acquire(&req.conn.id, req.workspace_id).await?;
     tokio::select! {
         res = run_on_lease(&lease, req, active, stmt_sent) => res,
-        () = lease.cancelled() => Err(refuse(REFUSE_LOCKED_OR_ENDED)),
+        () = lease.cancelled() => Err(refuse(REFUSE_CONN_CHANGED)),
     }
 }
 
@@ -187,8 +187,11 @@ pub(crate) async fn exec_agent_pg(db: &Arc<Database>, req: AgentExecReq<'_>) -> 
                 };
                 db.record(&out.conn, Run { sql: req.sql, started_at, duration, rows, error_code: err_code, by_agent: true }).await;
             }
-            if out.lease_cancelled || epoch_cancel.is_cancelled() || req.cancel.is_cancelled() {
+            if epoch_cancel.is_cancelled() || req.cancel.is_cancelled() {
                 return Err(refuse(REFUSE_LOCKED_OR_ENDED));
+            }
+            if out.lease_cancelled {
+                return Err(refuse(REFUSE_CONN_CHANGED));
             }
             out.result.role_note = out.role_note;
             Ok(out.result)
@@ -198,6 +201,9 @@ pub(crate) async fn exec_agent_pg(db: &Arc<Database>, req: AgentExecReq<'_>) -> 
             if was_sent {
                 db.record(req.conn, Run { sql: req.sql, started_at, duration, rows: 0, error_code: err.code().as_str(), by_agent: true })
                     .await;
+            }
+            if err.message() == REFUSE_CONN_CHANGED && (epoch_cancel.is_cancelled() || req.cancel.is_cancelled()) {
+                return Err(refuse(REFUSE_LOCKED_OR_ENDED));
             }
             Err(err)
         }
