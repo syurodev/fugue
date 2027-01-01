@@ -46,7 +46,15 @@ fn db_value(v: DbValue) -> pb::DbValue {
 }
 
 fn result_column(c: ResultColumn) -> pb::DbResultColumn {
-    pb::DbResultColumn { name: c.name, type_name: c.type_name, ..Default::default() }
+    pb::DbResultColumn {
+        name: c.name,
+        type_name: c.type_name,
+        nullable: c.nullable,
+        source_schema: c.source_schema,
+        source_table: c.source_table,
+        source_column: c.source_column,
+        ..Default::default()
+    }
 }
 
 fn statement_error(e: StatementError) -> pb::DbStatementError {

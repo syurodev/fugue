@@ -2294,6 +2294,54 @@ Part 4a (PostgreSQL schema introspection: `ListSchemas`, `ListObjects`, `Describ
     `statement_timeout = '30s'`, and deduplicate partitioned-table foreign keys.
   - Server error text, passwords, DSNs, and host names are omitted from errors, logs, and `Debug`.
 
+Part 4b (PostgreSQL `TableDdl`, `CompletionSnapshot`, result column sources, and cache drop after DDL):
+
+- `TableDdl` (app client only, not cached) reads tables, views, and materialized views in one
+  hardened `READ ONLY` transaction with one running 256 KiB DDL budget across all definition reads
+  (never the 4 KiB comment cap). Partitioned tables, partitions, inherited tables, and foreign
+  tables return empty `ddl` with `ddl_unsupported`. Every identifier written by Fugue is quoted
+  from exact server bytes; any permission denial, truncation, skipped or invalid name, or total
+  above 256 KiB returns empty `ddl` with its warnings. `has_hidden_characters` is set when
+  non-whitespace control or bidi characters appear, kept verbatim in `ddl`.
+- `CompletionSnapshot` (app client only) accepts at most 64 requested schemas (or all shown and
+  usable schemas when empty), reporting hidden requested schemas as `not_visible`. All uncached
+  schemas are read in one `READ ONLY` transaction using bound `text[]` parameters (at most 8 round
+  trips even when `list_schemas` is cold). Enforces 20,000 columns and 2 MiB (including schema
+  headers) with `truncated`, omits unread schemas rather than emitting them empty, lists
+  zero-column tables, reports `skipped_name` without partial tables, and never caches any schema
+  from a batch that a cap cut.
+- Result column sources (`nullable`, `source_schema`, `source_table`, `source_column`) are filled
+  for both `RunQuery` and `FetchPage` from `RowDescription` OIDs via a pooled hardened `READ ONLY`
+  lookup (3 s budget, never on the user's session), filtering by bound `(table_oid, attnum)` pairs.
+  The host `ResultColumn` also carries `source_relkind`, `source_ancestors` (recursive `pg_inherits`
+  for partitions and inheritance), and `source_lookup_failed` (set for any sourced column that the
+  lookup failed to resolve, including tables created in the session's uncommitted transaction).
+  No lookup runs when no column has a table OID. `CancelQuery`, `Close`, and caller cancellation
+  stay live during the lookup.
+- Any finished statement classified `DDL`, or `Unknown` and mutating, drops the connection's whole
+  catalog cache regardless of outcome (including canceled). If that happened inside a transaction
+  (`tx_status != 'I'`), the cache is dropped again when the transaction ends via `Commit`,
+  `Rollback`, a typed `COMMIT` / `ROLLBACK` (including `AND CHAIN`), or session teardown.
+- Differences from the Go host:
+  - `TableDdl` writes view options (`security_invoker`, `security_barrier`, and other view
+    `reloptions`), `WITH [LOCAL|CASCADED] CHECK OPTION`, `UNLOGGED`, non-default column `COLLATE`,
+    identity sequence options, owned/serial sequences (`CREATE SEQUENCE` before the table and
+    `ALTER SEQUENCE ... OWNED BY` after it), and `ENABLE` / `FORCE ROW LEVEL SECURITY`. Policies,
+    triggers, grants, ownership, comments, and storage options are not written.
+  - `TableDdl` takes all table constraints (`p`, `u`, `c`, `x`, `f`) from `pg_get_constraintdef` so
+    `DEFERRABLE`, `MATCH`, and `NOT VALID` survive verbatim (Go reconstructs PK, unique, and FK
+    manually and omits those clauses).
+  - Stored and PostgreSQL 18 virtual generated columns keep their expressions, and `NOT NULL` is
+    preserved on generated columns.
+  - `CompletionSnapshot` batches all uncached schemas in one transaction with bound `text[]`
+    parameters (<= 8 round trips) and never caches schemas from a truncated batch.
+  - `ResultColumn` exposes `source_lookup_failed` so a failed or timed-out source lookup is
+    distinguished from a column with no table source. Outer-join column nullability stays as the
+    source column's nullability.
+  - A transaction that ran DDL drops the catalog cache a second time on commit, rollback, chained
+    commit/rollback, or session teardown so reads performed before commit cannot leave pre-DDL
+    state cached.
+
 Stricter than the Go host, or different:
 
 - A save checks its SSH configuration synchronously inside its SQLite write transaction(s) (prepare, detach

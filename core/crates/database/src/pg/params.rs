@@ -25,6 +25,13 @@ const SQLSTATE_QUERY_CANCELED: &str = "57014";
 /// One catalog query row: column values as raw bytes (`None` for SQL NULL).
 pub(crate) type RawRow = Vec<Option<Vec<u8>>>;
 
+/// Result of a byte-bounded catalog read. When `byte_truncated` is `true`, retention stopped at
+/// the byte limit while the stream continued draining to `ReadyForQuery`.
+pub(crate) struct BoundedRows {
+    pub(crate) rows: Vec<RawRow>,
+    pub(crate) byte_truncated: bool,
+}
+
 /// Typed catalog failure; never carries server text, host, user, DSN, or password.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PgCatalogErr {
@@ -179,8 +186,10 @@ impl<'a> PgTx<'a> {
         self.healthy
     }
 
-    async fn read_until_ready(&mut self, max_rows: usize) -> Result<Vec<RawRow>, PgCatalogErr> {
+    async fn read_until_ready_bounded(&mut self, max_rows: usize, max_bytes: Option<usize>) -> Result<BoundedRows, PgCatalogErr> {
         let mut rows = Vec::new();
+        let mut retained_bytes = 0usize;
+        let mut byte_truncated = false;
         let mut query_err: Option<PgCatalogErr> = None;
         loop {
             let (msg, raw) = match read_msg(self.stream, &mut self.buf, TestStep::Query).await {
@@ -192,9 +201,19 @@ impl<'a> PgTx<'a> {
             };
             match msg {
                 Message::DataRow(_) => {
-                    if query_err.is_none() && rows.len() < max_rows {
+                    if query_err.is_none() && !byte_truncated && rows.len() < max_rows {
                         match parse_data_row(&raw) {
-                            Ok(row) => rows.push(row),
+                            Ok(row) => {
+                                if let Some(limit) = max_bytes {
+                                    let row_bytes: usize = row.iter().flatten().map(Vec::len).sum();
+                                    if retained_bytes.saturating_add(row_bytes) > limit {
+                                        byte_truncated = true;
+                                        continue;
+                                    }
+                                    retained_bytes = retained_bytes.saturating_add(row_bytes);
+                                }
+                                rows.push(row);
+                            }
                             Err(err) => {
                                 self.healthy = false;
                                 return Err(err);
@@ -233,7 +252,7 @@ impl<'a> PgTx<'a> {
         if let Some(err) = query_err {
             return Err(err);
         }
-        Ok(rows)
+        Ok(BoundedRows { rows, byte_truncated })
     }
 
     async fn exec_simple(&mut self, sql: &str) -> Result<(), PgCatalogErr> {
@@ -243,7 +262,7 @@ impl<'a> PgTx<'a> {
             self.healthy = false;
             return Err(PgCatalogErr::Unreachable);
         }
-        let _ = self.read_until_ready(0).await?;
+        let _ = self.read_until_ready_bounded(0, None).await?;
         Ok(())
     }
 
@@ -257,7 +276,7 @@ impl<'a> PgTx<'a> {
             self.healthy = false;
             return Err(PgCatalogErr::Unreachable);
         }
-        self.read_until_ready(max_rows).await
+        Ok(self.read_until_ready_bounded(max_rows, None).await?.rows)
     }
 
     /// Pipelines `SAVEPOINT fugue_cat`, the parameterized query, and `RELEASE SAVEPOINT fugue_cat`
@@ -270,6 +289,28 @@ impl<'a> PgTx<'a> {
         params: &[&str],
         max_rows: usize,
     ) -> Result<Option<Vec<RawRow>>, PgCatalogErr> {
+        Ok(self.query_optional_inner(sql, params, max_rows, None).await?.map(|b| b.rows))
+    }
+
+    /// Like [`Self::query_optional`], stopping row retention once retained payload bytes would
+    /// exceed `max_bytes` while continuing to drain the stream to `ReadyForQuery`.
+    pub(crate) async fn query_optional_bounded(
+        &mut self,
+        sql: &str,
+        params: &[&str],
+        max_rows: usize,
+        max_bytes: usize,
+    ) -> Result<Option<BoundedRows>, PgCatalogErr> {
+        self.query_optional_inner(sql, params, max_rows, Some(max_bytes)).await
+    }
+
+    async fn query_optional_inner(
+        &mut self,
+        sql: &str,
+        params: &[&str],
+        max_rows: usize,
+        max_bytes: Option<usize>,
+    ) -> Result<Option<BoundedRows>, PgCatalogErr> {
         let mut out = BytesMut::new();
         push_ext_stmt(&mut out, "SAVEPOINT fugue_cat", &[])?;
         push_ext_stmt(&mut out, sql, params)?;
@@ -279,8 +320,8 @@ impl<'a> PgTx<'a> {
             self.healthy = false;
             return Err(PgCatalogErr::Unreachable);
         }
-        match self.read_until_ready(max_rows).await {
-            Ok(rows) => Ok(Some(rows)),
+        match self.read_until_ready_bounded(max_rows, max_bytes).await {
+            Ok(res) => Ok(Some(res)),
             Err(PgCatalogErr::PermissionDenied) => {
                 self.exec_simple(ROLLBACK_SAVEPOINT_SQL).await?;
                 Ok(None)

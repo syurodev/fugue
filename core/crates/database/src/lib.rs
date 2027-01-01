@@ -36,10 +36,12 @@ mod url;
 mod validate;
 
 pub use catalog::{
-    is_catalog_unimplemented, Column, FkDirection, ForeignKey, Ident, Index, Key, Object, ObjectKind, ObjectList, SchemaInfo, SchemaList,
-    TableDescription, Warning, CATALOG_OUTER_TIMEOUT, MAX_CACHED_ITEM_BYTES, MAX_CACHED_TABLES, MAX_CATALOG_CACHE_BYTES,
-    MAX_CATALOG_CACHE_ENTRIES, MAX_CATALOG_COMMENT_BYTES, MAX_CATALOG_NAME_BYTES, MAX_CATALOG_RESPONSE_BYTES, MAX_KEY_COLUMNS, MAX_OBJECTS,
-    MAX_SCHEMAS, MAX_TABLE_COLUMNS, MAX_TABLE_INDEXES, WARN_NOT_VISIBLE, WARN_PERMISSION_DENIED, WARN_SKIPPED_NAME, WARN_TRUNCATED,
+    is_catalog_unimplemented, Column, Completion, CompletionColumn, CompletionSchema, CompletionTable, Ddl, FkDirection, ForeignKey, Ident,
+    Index, Key, Object, ObjectKind, ObjectList, SchemaInfo, SchemaList, TableDescription, Warning, CATALOG_OUTER_TIMEOUT,
+    MAX_CACHED_ITEM_BYTES, MAX_CACHED_TABLES, MAX_CATALOG_CACHE_BYTES, MAX_CATALOG_CACHE_ENTRIES, MAX_CATALOG_COMMENT_BYTES,
+    MAX_CATALOG_NAME_BYTES, MAX_CATALOG_RESPONSE_BYTES, MAX_COMPLETION_BYTES, MAX_COMPLETION_COLUMNS, MAX_DDL_BYTES, MAX_KEY_COLUMNS,
+    MAX_OBJECTS, MAX_SCHEMAS, MAX_TABLE_COLUMNS, MAX_TABLE_INDEXES, WARN_DDL_UNSUPPORTED, WARN_NOT_VISIBLE, WARN_PERMISSION_DENIED,
+    WARN_SKIPPED_NAME, WARN_TRUNCATED,
 };
 pub use databases::{MAX_DATABASE_NAMES, MAX_DATABASE_NAME_BYTES};
 pub use fugue_sqlclassify::Kind as StatementKind;
@@ -48,6 +50,7 @@ pub use model::{
     prod_like, Auth, Connection, Draft, Engine, Listed, Listing, SaveInput, SaveMode, Scope, ScopeKind, Secrets, Settings, SslChoice,
     SslMode, Summary, MAX_CONNECTIONS, MAX_SECRET_BYTES, MAX_URL_BYTES,
 };
+pub use pg::value::SourceTable;
 pub use pool::{Lease, POOL_IDLE_TIMEOUT};
 pub use ports::{Answer, Host, SshConfigs, TunnelForward};
 pub use service::{ConfigUser, Database, ParsedUrl, Parts};

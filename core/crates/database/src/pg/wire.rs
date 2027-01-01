@@ -16,6 +16,8 @@ pub(crate) const MAX_PG_MESSAGE_BYTES: usize = 1024 * 1024;
 /// Parsed column metadata from a `RowDescription` message.
 pub(crate) struct PgFieldDesc {
     pub(crate) name: String,
+    pub(crate) table_oid: u32,
+    pub(crate) attr_num: i16,
     pub(crate) type_oid: u32,
 }
 
@@ -121,9 +123,11 @@ pub(crate) fn parse_row_description(body: &[u8]) -> Result<Vec<PgFieldDesc>, Wir
         if rest.len() < 18 {
             return Err(bad());
         }
+        let table_oid = u32::from_be_bytes([rest[0], rest[1], rest[2], rest[3]]);
+        let attr_num = i16::from_be_bytes([rest[4], rest[5]]);
         let type_oid = u32::from_be_bytes([rest[6], rest[7], rest[8], rest[9]]);
         rest = &rest[18..];
-        fields.push(PgFieldDesc { name, type_oid });
+        fields.push(PgFieldDesc { name, table_oid, attr_num, type_oid });
     }
     if !rest.is_empty() {
         return Err(bad());

@@ -6,12 +6,47 @@ use std::sync::PoisonError;
 use fugue_sqlclassify::Statement;
 use tokio_util::sync::CancellationToken;
 
+use crate::catalog::sources::{mark_lookup_failed, resolve_column_sources};
 use crate::pg::query::{NextRow, PgRowReader, StatementError};
 use crate::session::actor::SessionActor;
-use crate::session::control::{drive_io, CancelPolicy, CancelTarget, DriveOutcome, RunControl};
+use crate::session::control::{drive_abortable, drive_io, CancelPolicy, CancelTarget, DriveOutcome, RunControl};
 use crate::session::cursor::{read_cursor_page, CursorPageOutcome, OpenCursor, STATEMENT_META_RESERVE};
 use crate::session::cursor_batch::stage_row_cells;
 use crate::session::{QueryResult, MAX_PAGE_BYTES};
+
+/// Runs the pooled column-source lookup while keeping cancel/close live through `drive_abortable`.
+/// On interruption or an already-pending cancel/close, marks sourced columns as
+/// `source_lookup_failed` and returns `false` without altering the statement outcome.
+async fn resolve_sources_live(
+    actor: &mut SessionActor,
+    target: &CancelTarget,
+    ctrl: &mut RunControl<'_>,
+    reader: &mut PgRowReader,
+) -> bool {
+    if !reader.field_sources.iter().any(|&(oid, attr)| oid != 0 && attr > 0) {
+        return true;
+    }
+    if ctrl.canceled || actor.closing {
+        mark_lookup_failed(&mut reader.columns, &reader.field_sources);
+        return false;
+    }
+    let lease = &actor.lease;
+    let done = drive_abortable(
+        target,
+        &mut actor.cmd_rx,
+        lease,
+        &mut actor.close_acks,
+        &mut actor.closing,
+        ctrl,
+        resolve_column_sources(lease, &mut reader.columns, &reader.field_sources),
+    )
+    .await;
+    if done.is_some() {
+        return true;
+    }
+    mark_lookup_failed(&mut reader.columns, &reader.field_sources);
+    false
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn exec_portal(
@@ -29,7 +64,7 @@ pub(super) async fn exec_portal(
     over_budget: &mut bool,
 ) -> bool {
     let target = CancelTarget::from_actor(actor);
-    let reader = match drive_io(
+    let mut reader = match drive_io(
         &target,
         &mut actor.cmd_rx,
         &actor.lease,
@@ -61,7 +96,36 @@ pub(super) async fn exec_portal(
         }
     };
 
-    let col_bytes: usize = reader.columns.iter().map(|c| c.name.len() + c.type_name.len() + 16).sum();
+    if !resolve_sources_live(actor, &target, ctrl, &mut reader).await {
+        res.error = Some(StatementError::canceled());
+        if actor.closing {
+            actor.socket_dead = true;
+            return true;
+        }
+        if !reader.done {
+            let close_fut = reader.close_portal(&mut actor.stream, &mut actor.state, password);
+            if matches!(
+                drive_io(
+                    &target,
+                    &mut actor.cmd_rx,
+                    &actor.lease,
+                    &mut actor.close_acks,
+                    &mut actor.closing,
+                    ctrl,
+                    close_fut,
+                    false,
+                    CancelPolicy::WireCancel
+                )
+                .await,
+                DriveOutcome::Done(Err(_)) | DriveOutcome::TimedOut | DriveOutcome::CanceledBeforeStart
+            ) {
+                actor.closing = true;
+                actor.socket_dead = true;
+            }
+        }
+        return true;
+    }
+    let col_bytes: usize = reader.columns.iter().map(crate::pg::value::ResultColumn::est_bytes).sum();
     let keep_cols = !*over_budget && run_bytes.saturating_add(col_bytes.saturating_add(STATEMENT_META_RESERVE)) <= max_run_bytes;
     if keep_cols {
         *run_bytes = run_bytes.saturating_add(col_bytes.saturating_add(STATEMENT_META_RESERVE));
@@ -179,7 +243,10 @@ pub(super) async fn start_and_read(
         DriveOutcome::TimedOut => return Err((StatementError::canceled(), true)),
     };
 
-    let col_bytes: usize = reader.columns.iter().map(|c| c.name.len() + c.type_name.len() + 16).sum();
+    // Abandoning the source lookup never fabricates a statement error: keep reading the
+    // server's actual reply through `drive_io` so committed writes report their true outcome.
+    let _ = resolve_sources_live(actor, &target, ctrl, &mut reader).await;
+    let col_bytes: usize = reader.columns.iter().map(crate::pg::value::ResultColumn::est_bytes).sum();
     let keep_cols = !*over_budget && run_bytes.saturating_add(col_bytes.saturating_add(STATEMENT_META_RESERVE)) <= max_run_bytes;
     if keep_cols {
         *run_bytes = run_bytes.saturating_add(col_bytes.saturating_add(STATEMENT_META_RESERVE));

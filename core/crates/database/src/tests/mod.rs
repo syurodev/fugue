@@ -23,6 +23,8 @@ use crate::{
 
 mod catalog_cache;
 mod catalog_clean;
+mod catalog_completion;
+mod catalog_ddl;
 mod certs;
 mod certs_verify;
 mod epoch;
@@ -43,6 +45,8 @@ mod mysql_security_more;
 mod parity;
 mod pg_docker;
 mod pg_docker_catalog;
+mod pg_docker_ddl;
+mod pg_docker_ddl_extra;
 mod pg_docker_paging;
 mod pg_security;
 mod pool_bounds;
@@ -61,6 +65,8 @@ mod session_query;
 mod session_review_fixes;
 mod session_rules;
 mod session_rules_more;
+mod session_sources_ddl;
+mod session_sources_ddl_extra;
 mod ssh;
 
 /// The minimum-cost keyring of the Go host's tests, so that an unlock does not take long.

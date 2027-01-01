@@ -73,6 +73,7 @@ pub(crate) enum NextRow {
 /// Resumable reader for one extended-protocol PostgreSQL statement or portal cursor.
 pub(crate) struct PgRowReader {
     pub(crate) columns: Vec<ResultColumn>,
+    pub(crate) field_sources: Vec<(u32, i16)>,
     pub(super) col_oids: Vec<u32>,
     pub(crate) notices: Vec<String>,
     pub(crate) rows_affected: i64,
@@ -92,6 +93,7 @@ impl PgRowReader {
     pub(super) fn new() -> Self {
         Self {
             columns: Vec::new(),
+            field_sources: Vec::new(),
             col_oids: Vec::new(),
             notices: Vec::new(),
             rows_affected: 0,
@@ -236,8 +238,8 @@ impl PgRowReader {
             Message::RowDescription(_) => {
                 let descs = parse_row_description(raw)?;
                 self.col_oids = descs.iter().map(|d| d.type_oid).collect();
-                self.columns =
-                    descs.into_iter().map(|d| ResultColumn { name: d.name, type_name: type_name(d.type_oid).into_owned() }).collect();
+                self.field_sources = descs.iter().map(|d| (d.table_oid, d.attr_num)).collect();
+                self.columns = descs.into_iter().map(|d| ResultColumn::basic(d.name, type_name(d.type_oid).into_owned())).collect();
                 self.send_sync_once(stream).await?;
                 return Ok(true);
             }

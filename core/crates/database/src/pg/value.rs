@@ -77,16 +77,55 @@ impl DbValue {
     }
 }
 
-/// Column metadata of a result set. `Debug` omits server-supplied names (Rule 9).
+/// One ancestor relation of a result column (by partition or inheritance).
+/// `Debug` omits server-supplied names.
 #[derive(Clone, PartialEq, Eq)]
+pub struct SourceTable {
+    pub schema: String,
+    pub table: String,
+}
+
+impl fmt::Debug for SourceTable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SourceTable").field("schema_len", &self.schema.len()).field("table_len", &self.table.len()).finish()
+    }
+}
+
+/// Column metadata of a result set. `Debug` omits server-supplied names (Rule 9).
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct ResultColumn {
     pub name: String,
     pub type_name: String,
+    pub nullable: Option<bool>,
+    pub source_schema: String,
+    pub source_table: String,
+    pub source_column: String,
+    pub source_relkind: String,
+    pub source_ancestors: Vec<SourceTable>,
+    /// True when the column had a table OID but the source lookup failed or timed out.
+    pub source_lookup_failed: bool,
+}
+
+impl ResultColumn {
+    pub(crate) fn basic(name: String, type_name: String) -> Self {
+        Self { name, type_name, ..Self::default() }
+    }
+
+    pub(crate) fn est_bytes(&self) -> usize {
+        let anc: usize = self.source_ancestors.iter().map(|a| a.schema.len() + a.table.len() + 8).sum();
+        self.name.len() + self.type_name.len() + self.source_schema.len() + self.source_table.len() + self.source_column.len() + anc + 24
+    }
 }
 
 impl fmt::Debug for ResultColumn {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ResultColumn").field("name_len", &self.name.len()).field("type_name_len", &self.type_name.len()).finish()
+        f.debug_struct("ResultColumn")
+            .field("name_len", &self.name.len())
+            .field("type_name_len", &self.type_name.len())
+            .field("nullable", &self.nullable)
+            .field("ancestors_len", &self.source_ancestors.len())
+            .field("source_lookup_failed", &self.source_lookup_failed)
+            .finish_non_exhaustive()
     }
 }
 

@@ -261,8 +261,25 @@ async fn exec_one(
     (res, failed || ctrl.canceled || actor.closing)
 }
 
+fn ends_chained_tx(st: &Statement<'_>) -> bool {
+    if !matches!(st.verb.as_str(), "COMMIT" | "ROLLBACK" | "END" | "ABORT") {
+        return false;
+    }
+    let mut prev = "";
+    for word in st.text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
+        if word.is_empty() {
+            continue;
+        }
+        if word.eq_ignore_ascii_case("CHAIN") && !prev.eq_ignore_ascii_case("NO") {
+            return true;
+        }
+        prev = word;
+    }
+    false
+}
+
 async fn finish_record(
-    actor: &SessionActor,
+    actor: &mut SessionActor,
     db: &Arc<Database>,
     conn: &Connection,
     st: &Statement<'_>,
@@ -275,4 +292,17 @@ async fn finish_record(
     let error_code = res.error.as_ref().map(|e| e.error_code.as_str()).unwrap_or("");
     let entry = Run { sql: st.text, started_at, duration, rows, error_code, by_agent: false };
     db.record(conn, entry).await;
+    if st.kind == Kind::Ddl || (st.kind == Kind::Unknown && st.mutating()) {
+        db.invalidate_catalog(&conn.id);
+        if actor.state.tx_status != b'I' {
+            actor.ddl_in_tx = true;
+        }
+    }
+    if actor.ddl_in_tx && ends_chained_tx(st) {
+        db.invalidate_catalog(&conn.id);
+        if res.error.is_none() {
+            actor.ddl_in_tx = false;
+        }
+    }
+    actor.finish_ddl_tx();
 }

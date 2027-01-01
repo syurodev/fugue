@@ -196,6 +196,8 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter
         .add("ListObjects", std::convert::identity::<pb::ListObjectsRequest>, cat::list_objects)?
         .add("DescribeTable", std::convert::identity::<pb::DescribeTableRequest>, cat::describe_table)?
         .add("RefreshSchema", std::convert::identity::<pb::RefreshSchemaRequest>, cat::refresh_schema)?
+        .add("TableDdl", std::convert::identity::<pb::TableDdlRequest>, cat::table_ddl)?
+        .add("CompletionSnapshot", std::convert::identity::<pb::CompletionSnapshotRequest>, cat::completion_snapshot)?
         .add("ListHistory", std::convert::identity::<pb::ListHistoryRequest>, c::list_history)?
         .add("ClearHistory", std::convert::identity::<pb::ClearHistoryRequest>, c::clear_history)?
         .add("OpenSession", std::convert::identity::<pb::OpenSessionRequest>, q::open_session)?

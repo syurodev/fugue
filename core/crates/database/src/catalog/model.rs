@@ -292,3 +292,65 @@ impl fmt::Debug for TableDescription {
             .finish_non_exhaustive()
     }
 }
+
+/// One column in a completion snapshot. `Debug` omits server-supplied names and types.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CompletionColumn {
+    pub name: Ident,
+    pub col_type: String,
+}
+
+impl fmt::Debug for CompletionColumn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CompletionColumn").field("name", &self.name).field("type_len", &self.col_type.len()).finish()
+    }
+}
+
+/// One table or view in a completion snapshot.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CompletionTable {
+    pub name: Ident,
+    pub kind: ObjectKind,
+    pub columns: Vec<CompletionColumn>,
+}
+
+impl fmt::Debug for CompletionTable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CompletionTable")
+            .field("name", &self.name)
+            .field("kind", &self.kind)
+            .field("cols_len", &self.columns.len())
+            .finish()
+    }
+}
+
+/// One schema in a completion snapshot.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CompletionSchema {
+    pub name: Ident,
+    pub tables: Vec<CompletionTable>,
+}
+
+impl fmt::Debug for CompletionSchema {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CompletionSchema").field("name", &self.name).field("tables_len", &self.tables.len()).finish()
+    }
+}
+
+/// Result of `CompletionSnapshot`.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Completion {
+    pub schemas: Vec<CompletionSchema>,
+    pub truncated: bool,
+    pub warnings: Vec<Warning>,
+}
+
+impl fmt::Debug for Completion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Completion")
+            .field("schemas_len", &self.schemas.len())
+            .field("truncated", &self.truncated)
+            .field("warnings_len", &self.warnings.len())
+            .finish()
+    }
+}

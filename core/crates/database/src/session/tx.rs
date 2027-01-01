@@ -142,7 +142,7 @@ pub(super) async fn fetch_page_from_cursor(
     let in_tx = actor.state.tx_status != b'I';
     let mut ctrl = RunControl::new(&caller_cancel);
     let max_run_bytes = MAX_RUN_RESPONSE_BYTES.saturating_sub(RESPONSE_FIXED_RESERVE);
-    let mut run_bytes = cur.reader.columns.iter().map(|c| c.name.len() + c.type_name.len() + 16).sum::<usize>() + STATEMENT_META_RESERVE;
+    let mut run_bytes = cur.reader.columns.iter().map(crate::pg::value::ResultColumn::est_bytes).sum::<usize>() + STATEMENT_META_RESERVE;
     let mut over_budget = false;
 
     let outcome = read_cursor_page(
