@@ -56,19 +56,19 @@ fn fix_for(code: &str, record: &DbConnection) -> Fix {
     }
 }
 
-/// The warnings that name no entry of a list, as one row each.
-fn list_notes<'w>(warnings: impl Iterator<Item = &'w DbWarning>) -> Vec<(&'static str, &'static str)> {
-    let mut out: Vec<(&str, &str)> = Vec::new();
+/// The warnings that name no entry of a list, as one row for each code: what its key starts with and its words.
+fn list_notes<'w>(warnings: impl Iterator<Item = &'w DbWarning>) -> Vec<(String, &'static str)> {
+    let mut codes: Vec<DbWarningCode> = Vec::new();
     for warning in warnings {
-        let note = match warning.code {
-            DbWarningCode::Truncated => ("cut", CUT),
-            code => ("warning", database_warning_text(code)),
-        };
-        if !out.contains(&note) {
-            out.push(note);
+        if !codes.contains(&warning.code) {
+            codes.push(warning.code);
         }
     }
-    out
+    let note = |code| match code {
+        DbWarningCode::Truncated => ("cut".to_owned(), CUT),
+        code => (format!("warning:{code:?}"), database_warning_text(code)),
+    };
+    codes.into_iter().map(note).collect()
 }
 
 fn joined(notes: impl Iterator<Item = DbWarningCode>) -> Option<SharedString> {

@@ -379,3 +379,17 @@ fn ten_thousand_objects_are_one_row_each_and_none_while_their_folder_is_closed()
     state.fake_open(WS, &folder("app", "public", DbObjectKind::Table));
     assert_eq!(rows(&state, "").len(), 10_005);
 }
+
+#[test]
+fn two_warnings_of_one_list_are_two_rows_and_a_repeated_one_is_one() {
+    let warning = |code| DbWarning { code, schema: "public".into(), object: String::new() };
+    let codes = [DbWarningCode::PermissionDenied, DbWarningCode::NotVisible, DbWarningCode::PermissionDenied];
+    let mut state = one();
+    unfolded(&mut state, connection("c"), databases(&["app"]));
+    unfolded(&mut state, database("app"), schemas(vec![usable("public")], vec![]));
+    unfolded(&mut state, schema("app", "public"), objects(vec![], codes.into_iter().map(warning).collect()));
+    let keys: Vec<SharedString> = rows(&state, "").into_iter().map(|row| row.key).collect();
+    let told: Vec<&SharedString> = keys.iter().filter(|key| key.starts_with("warning:")).collect();
+    assert_eq!(told.len(), 2, "{keys:?}");
+    assert_ne!(told[0], told[1], "a row is drawn by its key");
+}
