@@ -14,7 +14,12 @@ mod rpc;
 mod run;
 mod shown;
 mod tokens;
+mod ui_request;
 mod ui_tools;
+#[cfg(test)]
+pub(crate) use group::Later;
+#[cfg(test)]
+pub(crate) use ui_tools::UiTools;
 mod views;
 
 pub(crate) use bridge::Bridge;

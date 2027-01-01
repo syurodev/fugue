@@ -5,10 +5,14 @@ use fugue_proto::generated::fugue::sessiontools::v1 as pb;
 use fugue_rpc::ErrorCode;
 use futures::future::BoxFuture;
 use futures::FutureExt;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+use tokio::sync::oneshot;
 
+use super::session_heavy::until;
 use super::session_tools::{spec, started, Served, PID};
 use super::*;
-use crate::services::sessiontools::{Outcome, SessionBinding, Tool, ToolGroup};
+use crate::services::sessiontools::{Later, Outcome, SessionBinding, Tool, ToolGroup, RUNNING};
 
 const NAME: &str = "fugue_test_echo";
 
@@ -29,7 +33,7 @@ impl ToolGroup for Echo {
 
     fn call<'a>(&'a self, caller: &'a SessionBinding, _tool: &'static str, arguments: Vec<u8>) -> BoxFuture<'a, Outcome> {
         let text = format!("{} {}", caller.session_id, String::from_utf8_lossy(&arguments));
-        async move { Outcome { text, is_error: false } }.boxed()
+        async move { Outcome { text, is_error: false, later: None, sent: None } }.boxed()
     }
 }
 
@@ -60,4 +64,112 @@ async fn a_group_is_listed_called_and_pre_approved_for_its_role_alone() {
             assert_eq!(too_large.unwrap_err().code(), ErrorCode::InvalidArgument);
         }
     }
+}
+
+/// Answers only once the test says so, by calling itself again. It counts the answers that left,
+/// and may hold that second call until the test lets it go.
+#[derive(Default)]
+struct Waits(Mutex<Option<oneshot::Receiver<()>>>, Arc<AtomicUsize>, Mutex<Option<oneshot::Receiver<()>>>);
+
+impl ToolGroup for Waits {
+    fn tools(&self) -> Vec<Tool> {
+        vec![Tool { name: NAME, description: "Waits".to_owned(), input_schema: r#"{"type":"object"}"# }]
+    }
+
+    fn available(&self, _role: &str) -> bool {
+        true
+    }
+
+    fn arguments_limit(&self, _tool: &str) -> usize {
+        8
+    }
+
+    fn call<'a>(&'a self, _caller: &'a SessionBinding, _tool: &'static str, arguments: Vec<u8>) -> BoxFuture<'a, Outcome> {
+        let later = (arguments == b"first").then(|| {
+            let released = self.0.lock().unwrap().take().unwrap();
+            Later { ready: async move { drop(released.await) }.boxed(), arguments: b"then".to_vec() }
+        });
+        let text = String::from_utf8_lossy(&arguments).into_owned();
+        let count = Arc::clone(&self.1);
+        let held = (arguments == b"then").then(|| self.2.lock().unwrap().take()).flatten();
+        let sent: Option<Box<dyn FnOnce() + Send>> = Some(Box::new(move || {
+            count.fetch_add(1, Ordering::SeqCst);
+        }));
+        async move {
+            if let Some(held) = held {
+                drop(held.await);
+            }
+            Outcome { text, is_error: false, later, sent }
+        }
+        .boxed()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_that_waits_holds_no_place_of_the_run_and_takes_its_wait_with_it() {
+    let host = Host::start().await;
+    let waits = Arc::new(Waits::default());
+    host.service.tokens().groups().add(Arc::clone(&waits) as Arc<dyn ToolGroup>);
+    let (_, token) = started(&host, "start-1", PID).await;
+    let served = Served::over(&host);
+    served.attach(1, &token, Some(PID)).await.unwrap();
+    let ctx = served.connection(1, Some(PID));
+    let binding = host.service.tokens().verify(&token).unwrap();
+    let limits = host.service.tokens().limits(&binding).unwrap();
+    let call = || pb::CallToolRequest { name: NAME.to_owned(), arguments: b"first".to_vec(), ..Default::default() };
+
+    // One that is dropped drops what it waited for.
+    let (release, released) = oneshot::channel();
+    *waits.0.lock().unwrap() = Some(released);
+    let mut dropped = Box::pin(served.tools.call_tool(ctx, call()));
+    tokio::select! {
+        _ = &mut dropped => panic!("answered before the wait was over"),
+        () = until("the place is given back", || waits.0.lock().unwrap().is_none() && limits.free() == RUNNING) => {}
+    }
+    assert!(!release.is_closed());
+    drop(dropped);
+    assert!(release.is_closed());
+    let sent = || waits.1.load(Ordering::SeqCst);
+    assert_eq!(sent(), 0);
+
+    let (release, released) = oneshot::channel();
+    *waits.0.lock().unwrap() = Some(released);
+    let mut waiting = Box::pin(served.tools.call_tool(ctx, call()));
+    tokio::select! {
+        _ = &mut waiting => panic!("answered before the wait was over"),
+        () = until("the place is given back", || waits.0.lock().unwrap().is_none() && limits.free() == RUNNING) => {}
+    }
+    release.send(()).unwrap();
+    assert_eq!(waiting.await.unwrap().text, "then");
+    // Only the answer that left, and it alone.
+    assert_eq!(sent(), 1);
+
+    // Dropped while the rest of it runs: the job goes on, and what it answers never leaves.
+    let (release, released) = oneshot::channel();
+    *waits.0.lock().unwrap() = Some(released);
+    let (go, held) = oneshot::channel();
+    *waits.2.lock().unwrap() = Some(held);
+    release.send(()).unwrap();
+    let mut cut = Box::pin(served.tools.call_tool(ctx, call()));
+    tokio::select! {
+        _ = &mut cut => panic!("answered while held"),
+        () = until("the rest runs", || waits.2.lock().unwrap().is_none() && limits.free() < RUNNING) => {}
+    }
+    drop(cut);
+    go.send(()).unwrap();
+    until("the job is over", || limits.free() == RUNNING).await;
+    assert_eq!(sent(), 1);
+
+    // The session lost its token while it waited: nothing more is done for it.
+    let (release, released) = oneshot::channel();
+    *waits.0.lock().unwrap() = Some(released);
+    let mut revoked = Box::pin(served.tools.call_tool(ctx, call()));
+    tokio::select! {
+        _ = &mut revoked => panic!("answered before the wait was over"),
+        () = until("the place is given back", || waits.0.lock().unwrap().is_none() && limits.free() == RUNNING) => {}
+    }
+    host.service.tokens().revoke_all();
+    release.send(()).unwrap();
+    assert!(revoked.await.is_err());
+    assert_eq!(sent(), 1);
 }

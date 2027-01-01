@@ -11,10 +11,11 @@ mod wire;
 
 use std::sync::Arc;
 
+use fugue_interaction::Outcome;
 use fugue_platform::clock::{Clock, SystemClock};
-use fugue_platform::ids::{OsRandom, UuidV7};
+use fugue_platform::ids::{IdGenerator, OsRandom, UuidV7};
 use fugue_secretstore::SecretService;
-use fugue_uiactions::{Results, Service, UiModule};
+use fugue_uiactions::{End, Results, Service, UiModule};
 use fugue_vault::State;
 
 use self::ports::HostPorts;
@@ -49,6 +50,18 @@ impl UiHost {
     }
 }
 
+/// How the owner's outcome ends a request that was not started.
+fn end_of(outcome: Outcome) -> Option<End> {
+    match outcome {
+        Outcome::Denied => Some(End::Declined),
+        Outcome::Expired => Some(End::Expired),
+        // A lock, a stop, the end of a session or of the host.
+        Outcome::Cancelled | Outcome::Unavailable => Some(End::Withdrawn),
+        // A start is the layer's own, and an action takes no other.
+        Outcome::Started | Outcome::AllowedOnce | Outcome::AllowedSession | Outcome::Answered => None,
+    }
+}
+
 /// The layer with no screen yet. Called once, at start.
 pub(crate) fn open(core: &Core, stored: &Arc<SecretService>) -> Arc<UiHost> {
     let watchers = Arc::new(Watchers::default());
@@ -70,8 +83,28 @@ pub(crate) fn open(core: &Core, stored: &Arc<SecretService>) -> Arc<UiHost> {
         watchers: Arc::clone(&watchers),
         logger: Arc::clone(&core.logger),
         tokens: Arc::downgrade(core.vendors.tokens()),
+        approvals: Arc::clone(&core.approvals),
+        ids: ids(),
     };
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
-    Arc::new(UiHost { service: Service::new(Arc::new(ports), clock, ids, results), watchers })
+    let ui = Arc::new(UiHost { service: Service::new(Arc::new(ports), clock, ids(), results), watchers });
+    // How an entry ended that the user did not start.
+    let heard = Arc::downgrade(&ui);
+    core.approvals.listen(Box::new(move |request_id, outcome| {
+        if let (Some(ui), Some(end)) = (heard.upgrade(), end_of(outcome)) {
+            ui.service.owner_ended(request_id, end);
+        }
+    }));
+    // After the guard of the entries, which withdraws what waits: then every text goes.
+    let held = Arc::downgrade(&ui);
+    core.vault.register_lock_guard(move |snapshot| {
+        if let Some(ui) = held.upgrade().filter(|_| snapshot.state != State::Unlocked) {
+            ui.service.lock();
+        }
+    });
+    ui
+}
+
+fn ids() -> Arc<dyn IdGenerator> {
+    Arc::new(UuidV7::new(Arc::new(SystemClock), Arc::new(OsRandom)))
 }

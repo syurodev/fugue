@@ -7,6 +7,7 @@
 //! Callers: `main` (also for the policy hook of the workspace service) and `services/vendor` (the
 //! relay seam).
 
+mod actions;
 mod answer;
 mod asked_spec;
 mod card;
@@ -35,6 +36,7 @@ use crate::config::LogLevel;
 use crate::events::{self, EventHub, DEFAULT_RING_CAP};
 use crate::log::HostLogger;
 
+pub(crate) use actions::Action;
 #[cfg(test)]
 pub(crate) use answer::{Given, Reply};
 pub(crate) use native::Answer;
@@ -100,6 +102,9 @@ pub(crate) struct Approvals {
     waiters: Arc<Waiters>,
     /// The cards of Fugue's own tools.
     native: native::NativeCards,
+    /// Who keeps the records of what the user is asked to do.
+    listener: actions::Listener,
+    stops: actions::Stops,
     answered: replay::Replay,
     /// Ends the expiry timer.
     stop: CancellationToken,
@@ -113,8 +118,17 @@ struct Ended<'a> {
 
 /// What the owner tells goes to the topic. It runs under the owner's lock: it only publishes,
 /// wakes and never calls the owner.
-fn publisher(hub: Arc<EventHub>, logger: Arc<HostLogger>, waiters: Arc<Waiters>, changed: Arc<Notify>) -> impl Fn(Event<'_>) + Send + Sync {
+fn publisher(
+    hub: Arc<EventHub>,
+    logger: Arc<HostLogger>,
+    waiters: Arc<Waiters>,
+    changed: Arc<Notify>,
+    listener: actions::Listener,
+) -> impl Fn(Event<'_>) + Send + Sync {
     move |event| {
+        if let (Event::Resolved(end), Some(listener)) = (&event, listener.get()) {
+            listener(end.request_id, end.outcome);
+        }
         let (kind, payload, ended) = match event {
             Event::Requested(ticket) => (REQUESTED, view::requested(ticket), None),
             Event::Resolved(end) => {
@@ -157,6 +171,7 @@ impl Approvals {
         let Ports { hub, logger, vault, secrets, values, redactor, clock, ids } = ports;
         let waiters = Arc::new(Waiters::default());
         let changed = Arc::new(Notify::new());
+        let listener = actions::Listener::default();
         let gate = vault.clone();
         let owner = Arc::new(Owner::new(Config {
             clock: Arc::clone(&clock),
@@ -165,7 +180,13 @@ impl Approvals {
             incarnation: hub.incarnation().to_owned(),
             tags: None,
             vault_unlocked: Box::new(move || gate.snapshot().state == VaultState::Unlocked),
-            events: Box::new(publisher(Arc::clone(&hub), Arc::clone(&logger), Arc::clone(&waiters), Arc::clone(&changed))),
+            events: Box::new(publisher(
+                Arc::clone(&hub),
+                Arc::clone(&logger),
+                Arc::clone(&waiters),
+                Arc::clone(&changed),
+                Arc::clone(&listener),
+            )),
         }));
         // Weak: the hub must not keep itself alive through the owner's events.
         let read = Arc::downgrade(&owner);
@@ -186,6 +207,8 @@ impl Approvals {
             clock,
             waiters,
             native: Default::default(),
+            listener,
+            stops: Default::default(),
             answered,
             stop,
         });

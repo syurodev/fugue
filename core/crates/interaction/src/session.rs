@@ -3,7 +3,7 @@
 
 use crate::owner::Owner;
 use crate::state::{Now, State};
-use crate::types::{Binding, Outcome, Ticket};
+use crate::types::{Binding, Kind, Outcome, Ticket};
 use crate::{MAX_CANCELLED_TURNS, MAX_GRANTS};
 
 /// The exact scope of a session grant. A change of any part asks again.
@@ -112,6 +112,16 @@ impl Owner {
     /// no longer to be delivered. The most recent [`MAX_CANCELLED_TURNS`] are known.
     pub fn turn_cancelled(&self, session_id: &str, turn_id: &str) -> bool {
         self.change(|state, _| state.cancelled_turns.iter().any(|(session, turn)| session == session_id && turn == turn_id))
+    }
+
+    /// The user stopped what the session was doing: the actions it still asks for are taken back.
+    /// An action belongs to no turn, so no end of a turn takes it; what was started goes on.
+    pub fn withdraw_actions(&self, session_id: &str) {
+        self.change(|state, now| {
+            revoke_matching(state, now, true, |ticket| {
+                ticket.request.kind == Kind::Action && ticket.request.binding.session_id == session_id
+            });
+        });
     }
 
     /// The vendor withdrew one of its requests.

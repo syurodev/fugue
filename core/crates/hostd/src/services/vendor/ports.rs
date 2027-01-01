@@ -111,6 +111,9 @@ pub(crate) trait RequestRelay: Send + Sync {
     fn cancel_turn(&self, session_id: &str, turn_id: &str);
     /// What waits of a turn is taken back; the turn may yet go on and ask again.
     fn withdraw_turn(&self, session_id: &str, turn_id: &str);
+    /// The user stopped what the session was doing: what it asks of the user outside a turn is
+    /// taken back.
+    fn user_stopped(&self, _session_id: &str) {}
     /// The session ended: nothing it asked waits any more.
     fn end_session(&self, session_id: &str);
     /// The host stops: every request ends and nothing new is asked.

@@ -38,6 +38,9 @@ const (
 	// UiActionsServiceMuteUISessionProcedure is the fully-qualified name of the UiActionsService's
 	// MuteUISession RPC.
 	UiActionsServiceMuteUISessionProcedure = "/fugue.uiactions.v1.UiActionsService/MuteUISession"
+	// UiActionsServiceGetRequestProcedure is the fully-qualified name of the UiActionsService's
+	// GetRequest RPC.
+	UiActionsServiceGetRequestProcedure = "/fugue.uiactions.v1.UiActionsService/GetRequest"
 )
 
 // UiActionsServiceClient is a client for the fugue.uiactions.v1.UiActionsService service.
@@ -47,6 +50,8 @@ type UiActionsServiceClient interface {
 	// window that is not watching, and nothing is sent again. Served by the Rust host only.
 	Watch(context.Context, *connect.Request[v1.WatchRequest]) (*connect.ServerStreamForClient[v1.WatchResponse], error)
 	MuteUISession(context.Context, *connect.Request[v1.MuteUISessionRequest]) (*connect.Response[v1.MuteUISessionResponse], error)
+	// Only a request that still waits is found.
+	GetRequest(context.Context, *connect.Request[v1.GetRequestRequest]) (*connect.Response[v1.GetRequestResponse], error)
 }
 
 // NewUiActionsServiceClient constructs a client for the fugue.uiactions.v1.UiActionsService
@@ -72,6 +77,12 @@ func NewUiActionsServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(uiActionsServiceMethods.ByName("MuteUISession")),
 			connect.WithClientOptions(opts...),
 		),
+		getRequest: connect.NewClient[v1.GetRequestRequest, v1.GetRequestResponse](
+			httpClient,
+			baseURL+UiActionsServiceGetRequestProcedure,
+			connect.WithSchema(uiActionsServiceMethods.ByName("GetRequest")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -79,6 +90,7 @@ func NewUiActionsServiceClient(httpClient connect.HTTPClient, baseURL string, op
 type uiActionsServiceClient struct {
 	watch         *connect.Client[v1.WatchRequest, v1.WatchResponse]
 	muteUISession *connect.Client[v1.MuteUISessionRequest, v1.MuteUISessionResponse]
+	getRequest    *connect.Client[v1.GetRequestRequest, v1.GetRequestResponse]
 }
 
 // Watch calls fugue.uiactions.v1.UiActionsService.Watch.
@@ -91,6 +103,11 @@ func (c *uiActionsServiceClient) MuteUISession(ctx context.Context, req *connect
 	return c.muteUISession.CallUnary(ctx, req)
 }
 
+// GetRequest calls fugue.uiactions.v1.UiActionsService.GetRequest.
+func (c *uiActionsServiceClient) GetRequest(ctx context.Context, req *connect.Request[v1.GetRequestRequest]) (*connect.Response[v1.GetRequestResponse], error) {
+	return c.getRequest.CallUnary(ctx, req)
+}
+
 // UiActionsServiceHandler is an implementation of the fugue.uiactions.v1.UiActionsService service.
 type UiActionsServiceHandler interface {
 	// Watch stays open and hands over each request as it comes. One request goes to one watcher,
@@ -98,6 +115,8 @@ type UiActionsServiceHandler interface {
 	// window that is not watching, and nothing is sent again. Served by the Rust host only.
 	Watch(context.Context, *connect.Request[v1.WatchRequest], *connect.ServerStream[v1.WatchResponse]) error
 	MuteUISession(context.Context, *connect.Request[v1.MuteUISessionRequest]) (*connect.Response[v1.MuteUISessionResponse], error)
+	// Only a request that still waits is found.
+	GetRequest(context.Context, *connect.Request[v1.GetRequestRequest]) (*connect.Response[v1.GetRequestResponse], error)
 }
 
 // NewUiActionsServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -119,12 +138,20 @@ func NewUiActionsServiceHandler(svc UiActionsServiceHandler, opts ...connect.Han
 		connect.WithSchema(uiActionsServiceMethods.ByName("MuteUISession")),
 		connect.WithHandlerOptions(opts...),
 	)
+	uiActionsServiceGetRequestHandler := connect.NewUnaryHandler(
+		UiActionsServiceGetRequestProcedure,
+		svc.GetRequest,
+		connect.WithSchema(uiActionsServiceMethods.ByName("GetRequest")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/fugue.uiactions.v1.UiActionsService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case UiActionsServiceWatchProcedure:
 			uiActionsServiceWatchHandler.ServeHTTP(w, r)
 		case UiActionsServiceMuteUISessionProcedure:
 			uiActionsServiceMuteUISessionHandler.ServeHTTP(w, r)
+		case UiActionsServiceGetRequestProcedure:
+			uiActionsServiceGetRequestHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -140,4 +167,8 @@ func (UnimplementedUiActionsServiceHandler) Watch(context.Context, *connect.Requ
 
 func (UnimplementedUiActionsServiceHandler) MuteUISession(context.Context, *connect.Request[v1.MuteUISessionRequest]) (*connect.Response[v1.MuteUISessionResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.uiactions.v1.UiActionsService.MuteUISession is not implemented"))
+}
+
+func (UnimplementedUiActionsServiceHandler) GetRequest(context.Context, *connect.Request[v1.GetRequestRequest]) (*connect.Response[v1.GetRequestResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.uiactions.v1.UiActionsService.GetRequest is not implemented"))
 }

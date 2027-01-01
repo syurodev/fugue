@@ -19,6 +19,7 @@ const OPEN: &str = "fugue_ui_open";
 const PREFILL: &str = "fugue_ui_prefill";
 /// What no answer may repeat.
 const SENT: &str = "the-value";
+const REQUEST: &str = "fugue_ui_request";
 
 struct Session {
     host: Host,
@@ -48,7 +49,7 @@ async fn only_a_session_the_user_opened_has_the_screen_tools() {
     let s = session().await;
     let groups = s.host.core.vendors.tokens().groups();
     let names: Vec<&str> = groups.tools("assistant").iter().map(|tool| tool.name).collect();
-    assert_eq!(names, [LIST, OPEN, PREFILL]);
+    assert_eq!(names, [LIST, OPEN, PREFILL, REQUEST]);
     for role in ["member", "team_manager", ""] {
         assert!(groups.tools(role).is_empty() && groups.find(role, OPEN).is_none(), "{role}");
     }
@@ -57,7 +58,7 @@ async fn only_a_session_the_user_opened_has_the_screen_tools() {
         assert!(tool.name == LIST || tool.description.contains("Never send a password"), "{}", tool.name);
     }
     let (group, _) = groups.find("assistant", PREFILL).unwrap();
-    assert_eq!([LIST, OPEN, PREFILL].map(|tool| group.arguments_limit(tool)), [32 << 10, 32 << 10, 256 << 10]);
+    assert_eq!([LIST, OPEN, PREFILL, REQUEST].map(|tool| group.arguments_limit(tool)), [32 << 10, 32 << 10, 256 << 10, 256 << 10]);
     s.host.stop().await;
 }
 

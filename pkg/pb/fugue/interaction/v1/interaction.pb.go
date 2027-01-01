@@ -295,9 +295,11 @@ type PendingRequest struct {
 	Incarnation string                 `protobuf:"bytes,2,opt,name=incarnation,proto3" json:"incarnation,omitempty"`
 	SessionId   string                 `protobuf:"bytes,3,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	Tool        string                 `protobuf:"bytes,4,opt,name=tool,proto3" json:"tool,omitempty"`
-	Kind        string                 `protobuf:"bytes,5,opt,name=kind,proto3" json:"kind,omitempty"`
-	Risk        string                 `protobuf:"bytes,6,opt,name=risk,proto3" json:"risk,omitempty"`
-	EnvTag      string                 `protobuf:"bytes,7,opt,name=env_tag,json=envTag,proto3" json:"env_tag,omitempty"`
+	// kind is "confirm", "select", "question" or "action" (something the user is
+	// asked to start on a screen of the app; an answer can only deny it).
+	Kind   string `protobuf:"bytes,5,opt,name=kind,proto3" json:"kind,omitempty"`
+	Risk   string `protobuf:"bytes,6,opt,name=risk,proto3" json:"risk,omitempty"`
+	EnvTag string `protobuf:"bytes,7,opt,name=env_tag,json=envTag,proto3" json:"env_tag,omitempty"`
 	// summary carries the content shown to the user: the tool summary for
 	// confirm or select requests, or the prompt for question and relayed requests.
 	Summary         string    `protobuf:"bytes,8,opt,name=summary,proto3" json:"summary,omitempty"`
@@ -512,12 +514,13 @@ type ApprovalCard struct {
 	// label are not escaped for right-to-left text.
 	HasHiddenCharacters bool `protobuf:"varint,10,opt,name=has_hidden_characters,json=hasHiddenCharacters,proto3" json:"has_hidden_characters,omitempty"`
 	HasRtlCharacters    bool `protobuf:"varint,11,opt,name=has_rtl_characters,json=hasRtlCharacters,proto3" json:"has_rtl_characters,omitempty"`
-	// kind is "confirm", "question", "select" or "team_proposal" (the tool
+	// kind is "confirm", "question", "select", "action" (the user starts it on a
+	// screen of the app; the card only declines) or "team_proposal" (the tool
 	// fugue_team_propose asking a question: it is not answered in the Inbox, so
 	// it carries no form, actions or cancel_action). Set on every card.
 	Kind string `protobuf:"bytes,12,opt,name=kind,proto3" json:"kind,omitempty"`
 	// heading is the card's kind line: "Approval required" (confirm), "Agent
-	// question", "Selection required" or "Team proposal".
+	// question", "Selection required", "Action requested" or "Team proposal".
 	Heading string `protobuf:"bytes,13,opt,name=heading,proto3" json:"heading,omitempty"`
 	// body is the text shown alongside the questions (a team proposal's plan),
 	// escaped like every other card text including right-to-left characters, at

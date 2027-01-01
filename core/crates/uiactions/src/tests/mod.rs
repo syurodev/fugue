@@ -1,8 +1,12 @@
 //! Fake ports and two fake modules of different shapes. Nothing here waits or reads a real clock.
 
 mod draft;
+mod join;
+mod modules;
 mod parity;
 mod registry;
+mod report;
+mod request;
 mod results;
 mod service;
 mod state;
@@ -19,9 +23,11 @@ use fugue_platform::errcode::{Code as ErrorCode, Error};
 use fugue_platform::ids::{OsRandom, Sequence};
 
 use crate::{
-    Answer, At, AuditEntry, Code, Delivery, Draft, Field, Found, Invalid, Kind, Load, Ports, Refusal, Results, Role, Saved, Screen,
-    Service, SessionInfo, Status, Target, TargetError, UiEvent, UiModule, Value,
+    Action, ActionAudit, Answer, Ask, At, AuditEntry, Code, Delivery, Draft, Effect, End, Field, FieldLife, Found, Invalid, Kind, Load,
+    Ports, Refusal, Results, Role, Saved, Screen, Service, SessionInfo, Status, Target, TargetError, UiEvent, UiModule, Value,
 };
+
+pub(super) use modules::{Example, Sample, LONG_FIELDS};
 
 /// Every fake future is ready at once, so no runtime is needed.
 pub(super) fn run<T>(future: impl Future<Output = T>) -> T {
@@ -58,8 +64,29 @@ pub(super) struct Host {
     pub(super) during: Mutex<Option<During>>,
     /// The run of a session that is not in its first: another, or `None` once it ended.
     pub(super) runs: Mutex<BTreeMap<String, Option<u64>>>,
+    /// The user's stops of a session.
+    pub(super) stopped: Mutex<u64>,
     /// Done when the run of a session is asked.
     pub(super) on_run: Mutex<Option<During>>,
+    /// Runs once, at the next text that is masked.
+    pub(super) masking: Mutex<Option<During>>,
+    /// Runs once, while the mode of a session is read.
+    pub(super) reading_mode: Mutex<Option<During>>,
+    /// The requests put before the user: label, body and effect, in order.
+    pub(super) asks: Mutex<Vec<(&'static str, String, Effect)>>,
+    /// The owner's word on each: `None` while it waits; `claimed` once started.
+    pub(super) endings: Mutex<BTreeMap<String, Option<End>>>,
+    pub(super) claimed: Mutex<Vec<String>>,
+    pub(super) planning: Mutex<bool>,
+    pub(super) steps: Mutex<Vec<ActionAudit>>,
+    /// The session of each of `asks`.
+    pub(super) asked_by: Mutex<Vec<String>>,
+    /// Runs once, when the owner has taken a request.
+    pub(super) on_ask: Mutex<Option<During>>,
+    /// Runs once, when the owner has taken a claim.
+    pub(super) claiming: Mutex<Option<During>>,
+    /// The sessions whose waiting action was taken back.
+    pub(super) retracted: Mutex<Vec<String>>,
 }
 
 impl Ports for Host {
@@ -105,6 +132,10 @@ impl Ports for Host {
         lock(&self.runs).get(session_id).copied().unwrap_or(Some(1))
     }
 
+    fn stops(&self, _session_id: &str) -> u64 {
+        *lock(&self.stopped)
+    }
+
     fn publish(&self, _workspace_id: &str, event: UiEvent, mark: Option<u64>) -> Delivery {
         let delivery = *lock(&self.delivery);
         lock(&self.marks).push(mark);
@@ -117,96 +148,74 @@ impl Ports for Host {
     fn audit(&self, entry: AuditEntry) {
         lock(&self.audit).push(entry);
     }
-}
 
-/// Items under a folder and an id, views, and reads that wait for a click under `far`.
-pub(super) struct Example;
-
-impl UiModule for Example {
-    fn id(&self) -> &'static str {
-        "example"
+    fn ask(&self, ask: Ask<'_>) -> Result<String, Error> {
+        let mut asks = lock(&self.asks);
+        let mut asked_by = lock(&self.asked_by);
+        // As the owner does: one action of a session waits.
+        let waits = |at: &usize| lock(&self.endings).get(&format!("ask-{}", at + 1)) == Some(&None);
+        let claimed = |at: &usize| lock(&self.claimed).contains(&format!("ask-{}", at + 1));
+        if (0..asks.len()).any(|at| asked_by[at] == ask.session_id && waits(&at) && !claimed(&at)) {
+            return Err(Error::new(ErrorCode::FailedPrecondition, "session already has an action that waits for the user"));
+        }
+        asked_by.push(ask.session_id.to_string());
+        asks.push((ask.label, ask.body, ask.effect));
+        let id = format!("ask-{}", asks.len());
+        // As the owner does: nothing waits behind a locked vault.
+        let ending = lock(&self.mark).is_none().then_some(End::Withdrawn);
+        lock(&self.endings).insert(id.clone(), ending);
+        drop((asks, asked_by));
+        let on_ask = lock(&self.on_ask).take();
+        if let Some(on_ask) = on_ask {
+            on_ask();
+        }
+        Ok(id)
     }
 
-    fn screens(&self) -> Vec<Screen> {
-        let editor = Screen::new("example.editor", "Example")
-            .target("folder", 1100)
-            .target("id", 1100)
-            .view("form")
-            .view("preview")
-            .field(Field::new("title", "Title", Kind::Text).max_bytes(100))
-            .field(Field::new("address", "Address", Kind::HostName))
-            .field(Field::new("count", "Count", Kind::Int { min: -5, max: 999_999 }))
-            .field(Field::new("mode", "Mode", Kind::Enum(&["alpha", "beta"])))
-            .field(Field::new("enabled", "Enabled", Kind::Bool))
-            .field(Field::new("file", "File", Kind::Path))
-            .field(Field::new("parent", "Parent", Kind::Ref))
-            .field(Field::new("notes", "Notes", Kind::Multiline { syntax: "text" }))
-            .user_only("passphrase")
-            .user_only("code");
-        vec![editor, Screen::new("example.locked", "Locked").needs_vault()]
+    fn claim(&self, request_id: &str) -> Result<(), Error> {
+        let claiming = lock(&self.claiming).take();
+        if let Some(claiming) = claiming {
+            claiming();
+        }
+        let mut claimed = lock(&self.claimed);
+        let waits = lock(&self.endings).get(request_id) == Some(&None);
+        if !waits || claimed.iter().any(|id| id == request_id) || lock(&self.mark).is_none() {
+            return Err(Error::new(ErrorCode::InteractionAlreadyAnswered, "ended"));
+        }
+        claimed.push(request_id.to_string());
+        Ok(())
     }
 
-    fn resolve<'a>(&'a self, at: At<'a>, target: &'a Target) -> Answer<'a, Result<Found, TargetError>> {
-        // The canonical form is lower case.
-        let folder = target.get("folder").unwrap_or_default().to_lowercase();
-        let id = target.get("id").unwrap_or_default().to_lowercase();
-        let answers = |target| Ok(Found { target, saved: Saved::new(), load: Load::Auto });
-        let found = match id.as_str() {
-            // A module that answers a target its screen does not have.
-            "empty" => answers(Target::default()),
-            "short" => answers(Target::default().with("id", "1")),
-            "bidi" => answers(item("a", "1\u{202e}")),
-            "broken" => Err(TargetError::Failed(Error::new(ErrorCode::Internal, "the read failed"))),
-            "1" | "2" if at.workspace == "w1" => Ok(Found {
-                target: Target::default().with("folder", &folder).with("id", &id),
-                saved: Saved::from([("title".to_string(), Value::Text("First".to_string()))]),
-                load: if folder == "far" { Load::OnClick } else { Load::Auto },
-            }),
-            _ => Err(TargetError::NotVisible),
+    fn retract(&self, session_id: &str) {
+        lock(&self.retracted).push(session_id.to_string());
+    }
+
+    fn ending(&self, request_id: &str) -> Option<End> {
+        lock(&self.endings).get(request_id).copied().flatten()
+    }
+
+    fn planning<'a>(&'a self, _session_id: &'a str) -> Answer<'a, Result<bool, Error>> {
+        let reading = lock(&self.reading_mode).take();
+        if let Some(reading) = reading {
+            reading();
+        }
+        Box::pin(ready(Ok(*lock(&self.planning))))
+    }
+
+    fn mask<'a>(&'a self, text: &'a str) -> Answer<'a, Result<String, Error>> {
+        let masking = lock(&self.masking).take();
+        if let Some(masking) = masking {
+            masking();
+        }
+        let masked = match *lock(&self.unready) {
+            true => Err(Error::new(ErrorCode::Unavailable, "not ready")),
+            false => Ok(lock(&self.known).iter().fold(text.to_string(), |text, value| text.replace(value.as_str(), "***"))),
         };
-        Box::pin(ready(found))
+        Box::pin(ready(masked))
     }
 
-    fn check<'a>(&'a self, _at: At<'a>, draft: &'a Draft, saved: &'a Saved) -> Answer<'a, Result<(), Invalid>> {
-        let title = draft.get("title").and_then(Value::as_text);
-        let parent = draft.get("parent").and_then(Value::as_text);
-        let checked = match title {
-            Some("boom") => Err(Invalid::Failed(Error::new(ErrorCode::Internal, "the check failed"))),
-            Some("whole") => Err(Invalid::Whole),
-            Some("bad") => Err(Invalid::Field("title")),
-            // Only an item that is saved may be kept as it is.
-            Some("same") if saved.is_empty() => Err(Invalid::Field("title")),
-            _ if parent.is_some_and(|parent| parent != "root") => Err(Invalid::Field("parent")),
-            _ => Ok(()),
-        };
-        Box::pin(ready(checked))
-    }
-}
-
-/// No items: a form with a list, a stored secret by name, and fields that decide where they go.
-pub(super) struct Sample;
-
-impl UiModule for Sample {
-    fn id(&self) -> &'static str {
-        "sample"
-    }
-
-    fn screens(&self) -> Vec<Screen> {
-        let entry = vec![
-            Field::new("label", "Label", Kind::Text).max_bytes(20),
-            Field::new("address", "Address", Kind::HostName).role(Role::Endpoint),
-            Field::new("port", "Port", Kind::Int { min: 1, max: 65535 }),
-            Field::new("token", "Stored token", Kind::SecretRef),
-        ];
-        let bundle = Screen::new("sample.bundle", "Bundle")
-            .field(Field::new("name", "Name", Kind::Text))
-            .field(Field::new("access_token", "Stored token", Kind::SecretRef).role(Role::Endpoint))
-            .field(Field::new("anchor", "Anchor", Kind::Text).role(Role::TrustAnchor))
-            .field(Field::new("entries", "Entries", Kind::List(entry)))
-            .field(Field::new("short", "Short", Kind::List(vec![Field::new("label", "Label", Kind::Text)])).max_bytes(10))
-            .view("summary");
-        // A screen with a target in a module that resolves none.
-        vec![bundle, Screen::new("sample.bare", "Bare").target("id", 16)]
+    fn audit_action(&self, entry: ActionAudit) {
+        lock(&self.steps).push(entry);
     }
 }
 
@@ -234,7 +243,19 @@ pub(super) fn fixture() -> Fixture {
         looked_up: Mutex::new(Vec::new()),
         during: Mutex::new(None),
         runs: Mutex::new(BTreeMap::new()),
+        stopped: Mutex::default(),
         on_run: Mutex::new(None),
+        masking: Mutex::new(None),
+        reading_mode: Mutex::new(None),
+        asks: Mutex::default(),
+        endings: Mutex::default(),
+        claimed: Mutex::default(),
+        planning: Mutex::new(false),
+        steps: Mutex::default(),
+        asked_by: Mutex::default(),
+        on_ask: Mutex::default(),
+        claiming: Mutex::default(),
+        retracted: Mutex::default(),
     });
     let clock = Arc::new(FakeClock::new(start()));
     let results = Arc::new(Results::new(Arc::new(OsRandom)));

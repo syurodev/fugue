@@ -287,3 +287,22 @@ fn a_card_of_a_subagent_names_it() {
     let hidden = named("list\u{202e}files");
     assert!(hidden.has_hidden_characters && !hidden.worker_label.contains('\u{202e}'), "{}", hidden.worker_label);
 }
+
+#[test]
+fn a_request_to_act_offers_no_approval_and_escapes_what_it_shows() {
+    let view = View {
+        kind: "action".to_string(),
+        tool: "fugue_ui_request".to_string(),
+        summary: "Send".to_string(),
+        body: "Send \u{202e}txt.exe".to_string(),
+        risk: "write".to_string(),
+        offered_outcomes: vec!["denied"],
+        ..View::default()
+    };
+    let card = build_card(&view);
+    assert_eq!((card.kind, card.heading, card.prompt.as_str()), ("action", "Action requested", "Send"));
+    assert!(card.has_hidden_characters && !card.body.contains('\u{202e}'), "{}", card.body);
+    let buttons: Vec<(&str, &str)> = card.actions.iter().map(|action| (action.label.as_str(), action.outcome)).collect();
+    assert_eq!(buttons, [("Decline", "denied")]);
+    assert_eq!((card.deny_note_max_bytes, card.preview.text.as_str()), (0, ""));
+}

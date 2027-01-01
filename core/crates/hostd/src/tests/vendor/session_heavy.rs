@@ -66,7 +66,7 @@ async fn soon<F: std::future::IntoFuture>(waited: F) -> F::Output {
 }
 
 /// Waits for `done`, which what was asked for brings about shortly.
-async fn until(what: &str, done: impl Fn() -> bool) {
+pub(super) async fn until(what: &str, done: impl Fn() -> bool) {
     let waited = tokio::time::timeout(Duration::from_secs(30), async {
         while !done() {
             tokio::task::yield_now().await;

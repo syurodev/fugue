@@ -257,6 +257,8 @@ impl Live {
 
     /// Stops the turn the user sees, at once and beside the actor.
     pub(super) fn interrupt(&self, relay: &dyn RequestRelay) -> Result<(), Failed> {
+        // Whatever the turn's state: a call that waited for the user may have gone before it.
+        relay.user_stopped(&self.session_id);
         let (turn, asks, own) = {
             let mut gate = self.gate();
             match self.running_in(&gate) {

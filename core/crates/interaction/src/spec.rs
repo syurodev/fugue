@@ -61,7 +61,16 @@ pub(crate) fn validate(spec: &Spec, tags: Option<&dyn TagPolicy>) -> Result<(), 
             }
             questions(spec)
         }
+        Kind::Action => action(spec),
     }
+}
+
+/// Words for the user alone: an action has nothing to choose and nothing an answer could grant.
+fn action(spec: &Spec) -> Result<(), Error> {
+    if !spec.offers.is_empty() || !spec.options.is_empty() || !spec.questions.is_empty() {
+        return Err(invalid("action interaction carries only a summary and a body"));
+    }
+    bounded(&spec.body, MAX_PROMPT_BYTES, "action body")
 }
 
 /// The parts have their own limits; together they have one too.
@@ -184,7 +193,7 @@ fn confirm(spec: &Spec, tags: Option<&dyn TagPolicy>) -> Result<(), Error> {
 
 /// A vendor's request: no rule of Fugue applies to it, so it offers no outcome of Fugue's.
 fn relayed(spec: &Spec) -> Result<(), Error> {
-    if spec.kind == Kind::Select {
+    if !matches!(spec.kind, Kind::Confirm | Kind::Question) {
         return Err(invalid("relayed requests are confirm or question interactions"));
     }
     if !spec.offers.is_empty() {

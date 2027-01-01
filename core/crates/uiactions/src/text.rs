@@ -2,6 +2,8 @@
 
 use unicode_general_category::{get_general_category, GeneralCategory};
 
+use crate::MAX_TEXT_BYTES;
+
 /// Whether a field name looks like a secret's: one of the words between its underscores is
 /// `passphrase`, `password`, `passwd`, `token`, `secret`, `keymaterial`, `apikey`, `privatekey`
 /// or `credential`, or two of them are `key material`, `api key` or `private key`.
@@ -46,4 +48,28 @@ pub(crate) fn is_clean(text: &str) -> bool {
                 GeneralCategory::Format | GeneralCategory::LineSeparator | GeneralCategory::ParagraphSeparator
             )
     })
+}
+
+/// Cuts `text` to at most `bytes`, between two characters.
+pub(crate) fn cut(text: &mut String, bytes: usize) {
+    if text.len() > bytes {
+        let end = (0..=bytes).rev().find(|at| text.is_char_boundary(*at)).unwrap_or_default();
+        text.truncate(end);
+    }
+}
+
+/// What is kept of a module's text until it is masked. A longer one is left out whole: a cut could
+/// split a secret, and the mask would miss what is left of it.
+pub(crate) fn kept(text: String) -> String {
+    match text.len() > MAX_TEXT_BYTES {
+        true => "(too long to keep)".to_string(),
+        false => text,
+    }
+}
+
+/// One line that shows as it is, of at most `bytes`.
+pub(crate) fn one_line(text: &str, bytes: usize) -> String {
+    let mut line: String = text.chars().filter(|c| is_clean(c.encode_utf8(&mut [0; 4]))).collect();
+    cut(&mut line, bytes);
+    line
 }

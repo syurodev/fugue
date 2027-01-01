@@ -1,4 +1,4 @@
-//! Purpose: the approval, selection and question requests of one host incarnation: what was
+//! Purpose: the approval, selection, question and action requests of one host incarnation: what was
 //! asked, who decided what, the session grants and the one-use receipts. The Rust port of
 //! `internal/interaction`, stricter than it
 //! (docs/adr/0015-core-interactions-stricter.md). Everything is in memory; a restart or a vault
@@ -76,6 +76,9 @@ pub const MAX_RISK_BYTES: usize = 32;
 pub const MAX_GRANT_LABEL_BYTES: usize = 256;
 /// Open requests of Fugue's own tools per session: the tools of a session run one at a time.
 pub const MAX_PENDING_NATIVE_PER_SESSION: usize = 1;
+/// Open [`Kind::Action`] requests per session. Counted apart from the cards of Fugue's tools, so
+/// that neither keeps the other from being asked.
+pub const MAX_PENDING_ACTIONS_PER_SESSION: usize = 1;
 /// Open vendor requests per session, so that one session cannot take every slot of the host.
 pub const MAX_PENDING_RELAYED_PER_SESSION: usize = 32;
 /// Open requests of every kind per host.

@@ -58,6 +58,7 @@ mod ssh_rpc;
 mod topics;
 mod transcript_log;
 mod ui;
+mod ui_request;
 mod ui_tools;
 mod vault_rpc;
 mod whole;
