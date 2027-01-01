@@ -3,14 +3,18 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use fugue_store::WINDOW_IDS;
+use fugue_store::{Split, WINDOW_IDS};
 use gpui::TestAppContext;
 
 use super::rig::*;
 use super::*;
+use crate::agent_slot::{CLOSE_SLOT, RESTORE_SLOT};
 use crate::sample_data;
 
 use SlotKind::{Accounts, Empty, Session};
+
+const UNSAVED: AskReason = AskReason { unsaved: true, saved_item: false };
+const SAVED_ITEM: AskReason = AskReason { unsaved: false, saved_item: true };
 
 #[gpui::test]
 fn the_watch_follows_the_workspace_of_the_session_the_person_is_on(cx: &mut TestAppContext) {
@@ -93,7 +97,7 @@ fn unsaved_work_is_not_touched_without_a_yes(cx: &mut TestAppContext) {
     rig.unsaved(true);
     rig.arrive(request("open", "ws-hostd"));
     assert!(rig.shown().is_empty(), "not even an open goes over unsaved edits");
-    assert_eq!((rig.kinds(), rig.asking()), (vec![Session, Accounts], vec![("open".to_owned(), AskReason::Unsaved)]));
+    assert_eq!((rig.kinds(), rig.asking()), (vec![Session, Accounts], vec![("open".to_owned(), UNSAVED)]));
     // Saved meanwhile: still a question, nothing appears on its own.
     rig.unsaved(false);
     rig.change(|frame, cx| frame.grid_changed(cx));
@@ -106,7 +110,7 @@ fn a_saved_item_the_session_did_not_open_is_asked_about_before_it_is_filled(cx: 
     let mut rig = open_window(&store, "main", cx);
     rig.on_session("sess-claude-host");
     rig.arrive(draft("saved", "ws-hostd", Some("7"), false));
-    assert_eq!((rig.shown(), rig.asking()), (Vec::new(), vec![("saved".to_owned(), AskReason::SavedItem)]));
+    assert_eq!((rig.shown(), rig.asking()), (Vec::new(), vec![("saved".to_owned(), SAVED_ITEM)]));
     rig.arrive(draft("own", "ws-hostd", Some("8"), true));
     // The user saves; then the next one may be filled.
     rig.unsaved(false);
@@ -139,7 +143,8 @@ fn the_first_of_two_that_wait_for_one_screen_is_filled_before_the_second_is_deci
     assert_eq!((rig.held(), rig.shown()), (2, Vec::new()));
     rig.change(|frame, cx| frame.toggle_maximize(frame.grid.active(), cx));
     assert_eq!(rig.shown(), ["one"]);
-    assert_eq!(rig.asking(), [("two".to_owned(), AskReason::Unsaved)], "the draft of the first is not saved");
+    let both = AskReason { unsaved: true, saved_item: true };
+    assert_eq!(rig.asking(), [("two".to_owned(), both)], "the draft of the first is not saved");
 }
 
 #[gpui::test]
@@ -154,7 +159,7 @@ fn with_no_room_nothing_is_replaced_and_the_request_gets_the_room_that_is_made(c
     rig.arrive(request("a", &watched));
     assert_eq!((rig.kinds(), rig.shown(), rig.held()), (full.clone(), Vec::new(), 1));
     rig.change(|frame, cx| frame.grid_changed(cx));
-    assert_eq!(rig.said(), [MAKE_ROOM], "said once, whatever changes meanwhile");
+    assert_eq!(rig.said(), [CLOSE_SLOT], "said once, whatever changes meanwhile");
     // The user makes room: the request is still there and goes to its screen.
     rig.change(|frame, cx| {
         let last = frame.grid.slots()[5].id;
@@ -177,7 +182,7 @@ fn a_maximized_slot_stays_and_a_request_nobody_made_room_for_runs_out(cx: &mut T
     });
     rig.arrive(AgentRequest { expires_at_ms: 1_500, ..request("a", "ws-hostd") });
     assert_eq!((rig.kinds(), rig.shown(), rig.held()), (vec![Session, Empty], Vec::new(), 1));
-    assert_eq!(rig.said(), [MAKE_ROOM]);
+    assert_eq!(rig.said(), [RESTORE_SLOT]);
     rig.cx.executor().advance_clock(Duration::from_secs(1));
     rig.cx.run_until_parked();
     assert_eq!(rig.held(), 0);
@@ -186,6 +191,60 @@ fn a_maximized_slot_stays_and_a_request_nobody_made_room_for_runs_out(cx: &mut T
         frame.grid_changed(cx);
     });
     assert!(rig.shown().is_empty(), "an expired request is never shown");
+}
+
+#[gpui::test]
+fn what_waits_without_room_is_said_once_and_again_only_a_minute_later(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let mut rig = open_window(&store, "main", cx);
+    rig.on_session("sess-claude-host");
+    rig.change(|frame, cx| {
+        let first = frame.grid.active();
+        frame.split_slot(first, Split::Right, cx);
+        frame.focus_slot(first, cx);
+        frame.toggle_maximize(first, cx);
+    });
+    let one = |id: &str, expires_at_ms| {
+        let target = BTreeMap::from([("id".to_owned(), id.to_owned())]);
+        AgentRequest { target, expires_at_ms, ..request(id, "ws-hostd") }
+    };
+    for n in 0..10 {
+        rig.arrive(one(&n.to_string(), 600_000));
+    }
+    assert_eq!((rig.held(), rig.said().len()), (10, 1));
+    // The time is set ahead, not waited out: a minute of the demo's own timers is long work.
+    let later = |rig: &mut Rig<'_>, now_ms| {
+        rig.requests.update(rig.cx, |requests, cx| requests.on_test_clock(now_ms, cx));
+        rig.change(|frame, cx| frame.grid_changed(cx));
+    };
+    // Nothing waits any more, and the next one comes within the minute: nothing is said.
+    rig.requests.update(rig.cx, |requests, cx| {
+        for n in 0..10 {
+            requests.take(&n.to_string(), cx);
+        }
+    });
+    rig.cx.run_until_parked();
+    assert_eq!(rig.held(), 0);
+    rig.arrive(one("soon", 600_000));
+    assert_eq!(rig.said().len(), 1);
+    // A minute after the first notice the one that still waits is told about.
+    later(&mut rig, 62_000);
+    assert_eq!(rig.said(), [RESTORE_SLOT, RESTORE_SLOT]);
+    // While it goes on waiting, no more.
+    later(&mut rig, 200_000);
+    rig.arrive(one("more", 600_000));
+    assert_eq!(rig.said().len(), 2);
+}
+
+#[gpui::test]
+fn a_full_grid_with_a_maximized_slot_still_needs_a_slot_closed(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let mut rig = open_window(&store, "main", cx);
+    rig.change(fill);
+    rig.change(|frame, cx| frame.toggle_maximize(frame.grid.active(), cx));
+    let watched = rig.workspace_shown();
+    rig.arrive(request("a", &watched));
+    assert_eq!(rig.said(), [CLOSE_SLOT]);
 }
 
 #[gpui::test]

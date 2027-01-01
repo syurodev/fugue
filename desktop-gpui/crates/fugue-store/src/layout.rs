@@ -142,21 +142,10 @@ impl LayoutStore {
         self.host.is_none() || self.sync.restore_settled()
     }
 
-    /// The store of a window whose stored layout the host has not answered yet, for the tests of the app.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn await_stored(&mut self, cx: &mut Context<Self>) {
-        (self.awaited, self.sync) = (true, LayoutSync::new());
-        self.sync.connected();
-        cx.notify();
-    }
-
-    /// The host's answer to that read: nothing is stored.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn report_nothing_stored(&mut self, cx: &mut Context<Self>) {
-        let nothing = Loaded { revision: 0, document: Vec::new(), higher_schema: false };
-        let generation = self.sync.generation();
-        self.sync.loaded(generation, Ok(nothing));
-        cx.notify();
+    /// True once the first read of the stored layout has answered or failed. A read that failed leaves the restore
+    /// unsettled, for as long as it keeps failing.
+    pub fn read_answered(&self) -> bool {
+        self.sync.read_answered()
     }
 
     /// True while a read stored layout waits for `take_restore`.
@@ -382,6 +371,10 @@ impl LayoutStore {
         }
     }
 }
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "layout_test_support.rs"]
+mod test_support;
 
 #[cfg(test)]
 #[path = "layout_tests.rs"]

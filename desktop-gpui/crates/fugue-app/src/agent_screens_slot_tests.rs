@@ -1,5 +1,8 @@
 //! Which slot a request gets on the real frame, the workspace it shows, and when nothing is opened or read.
 
+use std::collections::BTreeMap;
+
+use fugue_store::Split;
 use gpui::TestAppContext;
 
 use super::rig::*;
@@ -26,6 +29,7 @@ fn with_database_elsewhere<'a>(store: &Entity<fugue_store::SessionStore>, cx: &'
 fn database_of(rig: &mut Rig<'_>) -> String {
     rig.frame.read_with(rig.cx, |frame, cx| {
         let shown = frame.database.read(cx).workspace_id().to_owned();
+        assert_eq!(frame.database_tree.read(cx).workspace_id(), shown, "the tree beside the slot");
         assert_eq!(frame.layout.read(cx).saved_database_workspace(), Some(shown.as_str()));
         shown
     })
@@ -48,10 +52,45 @@ fn a_slot_with_unsaved_work_stays_in_its_workspace_until_a_yes(cx: &mut TestAppC
     let board = rig.board::<DATABASE>();
     board.update(rig.cx, |board, _| board.unsaved = true);
     rig.arrive(AgentRequest { screen: "example.database".into(), ..request("a", "ws-hostd") });
-    assert_eq!((database_of(&mut rig), rig.asking()), ("ws-desktop".to_owned(), vec![("a".to_owned(), AskReason::Unsaved)]));
+    assert_eq!(
+        (database_of(&mut rig), rig.asking()),
+        ("ws-desktop".to_owned(), vec![("a".to_owned(), AskReason { unsaved: true, saved_item: false })])
+    );
     rig.answer("a", true);
     assert_eq!(database_of(&mut rig), "ws-hostd");
     assert_eq!(board.read_with(rig.cx, |board, _| board.shown.clone()), ["a"]);
+}
+
+#[gpui::test]
+fn a_question_moves_nothing_so_a_no_leaves_the_slot_in_its_workspace(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let mut rig = with_database_elsewhere(&store, cx);
+    let board = rig.board::<DATABASE>();
+    // A draft for a saved item the session did not open, of the workspace the slot is not on.
+    let asked = |id: &str| AgentRequest { screen: "example.database".into(), ..draft(id, "ws-hostd", Some("7"), false) };
+    rig.arrive(asked("a"));
+    assert_eq!((database_of(&mut rig), rig.asking().len()), ("ws-desktop".to_owned(), 1));
+    rig.answer("a", false);
+    assert_eq!((database_of(&mut rig), rig.held()), ("ws-desktop".to_owned(), 0));
+    rig.arrive(asked("b"));
+    rig.answer("b", true);
+    assert_eq!(database_of(&mut rig), "ws-hostd");
+    assert_eq!(board.read_with(rig.cx, |board, _| board.shown.clone()), ["b"]);
+}
+
+#[gpui::test]
+fn a_slot_made_for_a_question_has_its_modules_own_opening(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let mut rig = open_window(&store, "main", cx);
+    rig.on_session("sess-claude-host");
+    let mut reads = rig.store.update(rig.cx, |store, cx| store.gate_demo_counting(cx));
+    rig.store.update(rig.cx, |store, cx| store.report_vault("unlocked", cx));
+    rig.cx.run_until_parked();
+    let _board = rig.board::<VAULT>();
+    reads.take();
+    rig.arrive(AgentRequest { screen: "example.vault".into(), ..draft("a", "ws-hostd", Some("7"), false) });
+    let vault = rig.frame.read_with(rig.cx, |frame, cx| frame.vault_slot.read(cx).workspace_id().map(str::to_owned));
+    assert_eq!((rig.asking().len(), vault.as_deref(), reads.take()), (1, Some("ws-hostd"), 1));
 }
 
 #[gpui::test]
@@ -123,7 +162,7 @@ fn a_maximized_grid_restored_in_time_gives_the_request_its_slot(cx: &mut TestApp
     assert!(rig.shown().is_empty());
     rig.change(|frame, cx| frame.toggle_maximize(frame.grid.active(), cx));
     assert_eq!((rig.kinds(), rig.shown()), (vec![Session, Accounts], vec!["a".to_owned()]));
-    assert_eq!(rig.said(), [MAKE_ROOM]);
+    assert_eq!(rig.said(), [crate::agent_slot::RESTORE_SLOT]);
 }
 
 #[gpui::test]
@@ -158,6 +197,33 @@ fn nothing_is_watched_while_the_saved_layout_is_still_to_come(cx: &mut TestAppCo
     // Nothing is stored: no grid change follows, and the watch starts all the same.
     rig.change(|frame, cx| frame.layout.clone().update(cx, |layout, cx| layout.report_nothing_stored(cx)));
     assert_eq!(rig.watched().as_deref(), Some("ws-hostd"));
+}
+
+#[gpui::test]
+fn a_layout_read_that_fails_holds_back_the_placing_and_not_the_watch(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let mut rig = with_database_elsewhere(&store, cx);
+    let board = rig.board::<DATABASE>();
+    rig.change(|frame, cx| frame.layout.clone().update(cx, |layout, cx| layout.await_stored(cx)));
+    assert_eq!(rig.watched(), None);
+    rig.change(|frame, cx| frame.layout.clone().update(cx, |layout, cx| layout.report_read_failed(cx)));
+    assert_eq!(rig.watched().as_deref(), Some("ws-hostd"), "a failed read keeps the window unwatched");
+    let settled = |rig: &mut Rig<'_>| rig.frame.read_with(rig.cx, |frame, cx| frame.layout.read(cx).restore_settled());
+
+    // A slot that is open already is used.
+    rig.arrive(AgentRequest { screen: "example.database".into(), ..request("a", "ws-hostd") });
+    assert_eq!(board.read_with(rig.cx, |board, _| board.shown.clone()), ["a"]);
+    // One that is not is not opened, although the grid has room: the change would give the stored layout up.
+    let other = BTreeMap::from([("id".to_owned(), "2".to_owned())]);
+    rig.arrive(AgentRequest { target: other, ..request("b", "ws-hostd") });
+    assert_eq!((rig.kinds(), rig.shown(), rig.held()), (vec![Session, Database], Vec::new(), 1));
+    assert_eq!(rig.said(), [crate::agent_slot::CLOSE_SLOT]);
+    assert!(!settled(&mut rig), "a request gave the stored layout up");
+
+    // The user's own press is a change they make.
+    rig.press(request("card", "ws-hostd"));
+    assert_eq!((rig.kinds(), rig.shown()), (vec![Session, Accounts, Database], vec!["b".to_owned(), "card".to_owned()]));
+    assert!(settled(&mut rig));
 }
 
 #[gpui::test]

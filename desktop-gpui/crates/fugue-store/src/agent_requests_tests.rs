@@ -1,6 +1,7 @@
 //! Newest wins, expiry and the bound.
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use fugue_hostlink::{AgentLoad, AgentRequest};
 
@@ -74,50 +75,52 @@ fn a_request_is_handed_out_once_and_the_count_is_bounded() {
 
 #[test]
 fn one_that_asks_keeps_its_reason_until_it_is_answered() {
+    let (unsaved, saved_item) = (AskReason { unsaved: true, saved_item: false }, AskReason { unsaved: false, saved_item: true });
     let mut held = AgentRequests::default();
     assert!(held.add(request("a", "one", "1", 100), false, 0));
     held.placed("a");
     assert!(!held.accept("a", 0), "nothing was asked");
-    assert!(held.ask("a", AskReason::SavedItem));
-    assert!(!held.ask("a", AskReason::Unsaved), "the first reason stands");
-    assert!(!held.ask("none", AskReason::Unsaved));
+    assert!(held.ask("a", saved_item));
+    assert!(!held.ask("a", unsaved), "the first question stands");
+    assert!(!held.ask("none", unsaved));
     let asking: Vec<AskReason> = held.asking().map(|(_, reason)| reason).collect();
-    assert_eq!((asking, held.waiting().count()), (vec![AskReason::SavedItem], 0));
+    assert_eq!((asking, held.waiting().count()), (vec![saved_item], 0));
     assert!(held.accept("a", 0));
     assert_eq!(held.asking().count(), 0);
-    let yes: Vec<Option<AskReason>> = held.waiting().map(|(_, yes, _)| yes).collect();
-    assert_eq!((yes, held.unplaced().count()), (vec![Some(AskReason::SavedItem)], 1), "a closed slot opens again");
-    assert!(held.ask("a", AskReason::Unsaved));
+    let agreed: Vec<AskReason> = held.waiting().map(|(_, agreed, _)| agreed).collect();
+    assert_eq!((agreed, held.unplaced().count()), (vec![saved_item], 1), "a closed slot opens again");
+    // A second yes adds to the first.
+    assert!(held.ask("a", unsaved));
+    assert!(held.accept("a", 0));
+    let agreed: Vec<AskReason> = held.waiting().map(|(_, agreed, _)| agreed).collect();
+    assert_eq!(agreed, [AskReason { unsaved: true, saved_item: true }]);
+    assert!(held.ask("a", unsaved));
     assert!(!held.accept("a", 100), "a yes that comes too late shows nothing");
 }
 
 #[test]
-fn a_request_is_told_about_once() {
+fn what_a_screen_was_given_is_kept_whole_one_for_each_until_it_is_forgotten() {
     let mut held = AgentRequests::default();
-    assert!(held.add(request("a", "one", "1", 100), true, 0));
-    assert_eq!(held.unplaced().map(|(_, pressed)| pressed).collect::<Vec<_>>(), [true]);
-    assert!(held.tell("a"));
-    assert!(!held.tell("a"));
-    assert!(!held.tell("none"));
-}
-
-#[test]
-fn what_a_screen_was_given_is_kept_one_for_each_until_it_is_forgotten() {
-    let mut held = AgentRequests::default();
-    let mine = |id: &str, screen: &str, session: &str| AgentRequest { session_id: session.into(), ..request(id, screen, "1", 100) };
-    held.record(&mine("a", "one", "s1"));
-    held.record(&mine("b", "one", "s2"));
-    held.record(&mine("c", "two", "s1"));
-    let of = |held: &AgentRequests, screen: &str| held.shown(screen).map(|shown| shown.request_id.clone());
-    assert_eq!((of(&held, "one"), of(&held, "two")), (Some("b".to_owned()), Some("c".to_owned())));
-    assert!(held.dismiss("one"));
-    assert!(!held.dismiss("one"));
-    held.record(&mine("d", "one", "s2"));
-    assert!(held.add(mine("e", "three", "s1"), false, 0));
+    let mine =
+        |id: &str, screen: &str, session: &str| Rc::new(AgentRequest { session_id: session.into(), ..request(id, screen, "1", 100) });
+    held.record(mine("a", "one", "s1"));
+    held.record(mine("b", "one", "s2"));
+    held.record(mine("c", "two", "s1"));
+    let has = |held: &AgentRequests, id: &str| held.shown(id).map(|shown| (shown.screen.clone(), shown.workspace_id.clone()));
+    assert_eq!(has(&held, "a"), None, "the next one of its screen replaced it");
+    assert_eq!(has(&held, "b"), Some(("one".to_owned(), "ws".to_owned())));
+    assert!(held.dismiss("b"));
+    assert!(!held.dismiss("b"));
+    held.record(mine("d", "one", "s2"));
+    assert!(held.add(request("e", "three", "1", 100), false, 0));
     assert!(held.forget_sessions(&["s1".to_owned()]));
-    assert_eq!((of(&held, "one"), of(&held, "two"), held.iter().count()), (Some("d".to_owned()), None, 0));
+    assert_eq!((has(&held, "d").is_some(), has(&held, "c")), (true, None));
+    held.record(mine("f", "two", "s2"));
+    assert!(held.keep_shown(&["f".to_owned()]));
+    assert!(!held.keep_shown(&["f".to_owned()]));
+    assert_eq!((has(&held, "d"), has(&held, "f").is_some()), (None, true));
     assert!(held.forget_all());
-    assert_eq!(of(&held, "one"), None);
+    assert_eq!(has(&held, "f"), None);
     assert!(!held.forget_all());
 }
 

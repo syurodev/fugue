@@ -2,10 +2,10 @@
 //! arrived and no screen has taken yet. Shared by every module; none is named here.
 //!
 //! The frame says what to watch (`watch`), looks for a slot for each new request (`unplaced`) and hands a request to
-//! its screen (`take`), which is then remembered for that screen (`shown`). A request the user is to be asked about
-//! first (`ask`) stays here for the view that asks (`asking`): that view answers with `accept` or `decline`, until the
-//! request runs out. Whether a question on screen stops the expiry is FUG-515's to decide. Nothing of a request is
-//! logged.
+//! its screen (`take`). The request then stays known (`shown`) while the screen's page holds it. One the user is to be
+//! asked about first (`ask`) stays here for the view that asks (`asking`): that view answers with `accept` or
+//! `decline`, until the request runs out. Whether a question on screen stops the expiry is FUG-515's to decide.
+//! Nothing of a request is logged.
 //!
 //! With two windows on one workspace the host sends a request to the one whose watch is newest, which need not be the
 //! one the user is in.
@@ -16,7 +16,7 @@ use std::time::Duration;
 use fugue_hostlink::{AgentCommand, AgentRequest, AgentUpdate, Command, Handle};
 use gpui::{App, Context, EventEmitter, Task};
 
-use crate::agent_requests::{AgentRequests, AskReason, ShownRequest};
+use crate::agent_requests::{AgentRequests, AskReason};
 use crate::shown_union::WindowKey;
 
 /// What the window tells its frame beside the change of what it holds.
@@ -187,7 +187,7 @@ impl AgentStore {
     }
 
     /// The requests that have had no slot yet, and whether the user asked for each (a card).
-    pub fn unplaced(&self) -> impl Iterator<Item = (&AgentRequest, bool)> {
+    pub fn unplaced(&self) -> impl Iterator<Item = (&Rc<AgentRequest>, bool)> {
         self.requests.unplaced()
     }
 
@@ -196,13 +196,9 @@ impl AgentStore {
         self.requests.placed(request_id);
     }
 
-    /// True once for each request: the time to say that there is no room for it.
-    pub fn tell(&mut self, request_id: &str) -> bool {
-        self.requests.tell(request_id)
-    }
-
-    /// The requests that wait for their screen to be on screen, with the yes each has and whether the user asked.
-    pub fn waiting(&self) -> impl Iterator<Item = (&AgentRequest, Option<AskReason>, bool)> {
+    /// The requests that wait for their screen to be on screen, with what the user has agreed to for each and whether
+    /// the user asked.
+    pub fn waiting(&self) -> impl Iterator<Item = (&Rc<AgentRequest>, AskReason, bool)> {
         self.requests.waiting()
     }
 
@@ -231,13 +227,13 @@ impl AgentStore {
     /// The user said no: the request goes, and the session stays quiet about this screen and target for a while.
     pub fn decline(&mut self, request_id: &str, cx: &mut Context<Self>) {
         if let Some(request) = self.take(request_id, cx) {
-            let AgentRequest { session_id, screen, target, .. } = request;
-            self.send(AgentCommand::Mute { session_id, screen, target });
+            let AgentRequest { session_id, screen, target, .. } = &*request;
+            self.send(AgentCommand::Mute { session_id: session_id.clone(), screen: screen.clone(), target: target.clone() });
         }
     }
 
     /// Hands a request over to its screen. `None` when it is gone.
-    pub fn take(&mut self, request_id: &str, cx: &mut Context<Self>) -> Option<AgentRequest> {
+    pub fn take(&mut self, request_id: &str, cx: &mut Context<Self>) -> Option<Rc<AgentRequest>> {
         let now = self.now_ms(cx);
         let taken = self.requests.take(request_id, now);
         if taken.is_some() {
@@ -248,19 +244,27 @@ impl AgentStore {
     }
 
     /// The screen of `request` is being given it.
-    pub fn record_shown(&mut self, request: &AgentRequest, cx: &mut Context<Self>) {
+    pub fn record_shown(&mut self, request: Rc<AgentRequest>, cx: &mut Context<Self>) {
         self.requests.record(request);
         cx.notify();
     }
 
-    /// What `screen` was last given, until it is dismissed, replaced, or the vault or its session is gone.
-    pub fn shown(&self, screen: &str) -> Option<&ShownRequest> {
-        self.requests.shown(screen)
+    /// The request a screen was given under `request_id`, until its page no longer holds it, it is dismissed or
+    /// replaced, or the vault or its session is gone.
+    pub fn shown(&self, request_id: &str) -> Option<&Rc<AgentRequest>> {
+        self.requests.shown(request_id)
     }
 
-    /// The user dismissed the banner of `screen`, or its form closed: what it was given is forgotten here.
-    pub fn dismiss(&mut self, screen: &str, cx: &mut Context<Self>) {
-        if self.requests.dismiss(screen) {
+    /// The user dismissed the banner of this request: it is forgotten here.
+    pub fn dismiss(&mut self, request_id: &str, cx: &mut Context<Self>) {
+        if self.requests.dismiss(request_id) {
+            cx.notify();
+        }
+    }
+
+    /// The pages hold only these requests: what else screens were given is forgotten.
+    pub fn keep_shown(&mut self, held: &[String], cx: &mut Context<Self>) {
+        if self.requests.keep_shown(held) {
             cx.notify();
         }
     }

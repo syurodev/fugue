@@ -1,6 +1,8 @@
 //! A module's screens that an agent can open (FUG-514). A module implements this for the view of its slot and adds one
 //! line to the app's table (`fugue-app/src/agent_screens.rs`, which says the whole of it).
 
+use std::rc::Rc;
+
 use fugue_hostlink::AgentRequest;
 use gpui::{App, Context, SharedString, Window};
 
@@ -14,15 +16,24 @@ pub trait AgentScreen: 'static + Sized {
     const SLOT: SlotKind;
 
     /// Opens `request.screen` with the request's target, view, load, draft or result id, in the workspace it names. The
-    /// slot is on screen already and shows that workspace. Take no keyboard focus, save and run nothing, and with
-    /// `AgentLoad::OnClick` read nothing until the user clicks. Every string of `request` is untrusted: plain text,
-    /// never logged.
-    fn show(&mut self, request: AgentRequest, window: &mut Window, cx: &mut Context<Self>);
+    /// slot is on screen already and shows that workspace. Take no keyboard focus, and save and run nothing. With
+    /// `AgentLoad::OnClick`, before the user clicks, read nothing that reaches another machine and do not open the
+    /// item; the module's own list may be read from the Fugue host. Every string of `request` is untrusted: plain
+    /// text, never logged.
+    fn show(&mut self, request: Rc<AgentRequest>, window: &mut Window, cx: &mut Context<Self>);
 
     /// True while showing `request` would write over, or hide, work that is not saved. Nothing is then moved or shown:
-    /// the request waits for a yes of the user. A draft an agent filled that the user has not saved counts as unsaved,
+    /// the request waits for a yes of the user. It is asked before the slot goes to the request's workspace, so judge
+    /// by the request, not by what is in view. A draft an agent filled that the user has not saved counts as unsaved,
     /// as the user's own edits do.
     fn holds_unsaved(&self, request: &AgentRequest, cx: &App) -> bool;
+
+    /// The id of the request whose page the view still holds, from `show` on until the page is saved, left or given
+    /// to something else (notify when that happens). The banner that says who asked is for this id only, and what no
+    /// view says here is forgotten. The default says none: no banner can then name who asked.
+    fn showing(&self, _cx: &App) -> Option<String> {
+        None
+    }
 
     /// The saved value of `field` of the item `request` names, as the screen would show it: the old side of a table of
     /// old and new values (FUG-515). `None` where there is none, or the module does not say. Never a secret value.

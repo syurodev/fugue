@@ -1,9 +1,10 @@
 //! What the tests of `agent_screens.rs` stand on: a made-up screen and a window with it on the real frame.
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::time::Instant;
 
-use fugue_store::{AgentField, AgentFieldKind, AgentFieldRole, AgentLoad, AgentStore, AgentValue, SessionStore, SlotId};
+use fugue_store::{AgentField, AgentFieldKind, AgentFieldRole, AgentLoad, AgentStore, AgentValue, SessionStore, SlotId, Split};
 use gpui::prelude::*;
 use gpui::{TestAppContext, VisualTestContext};
 use gpui_component::Root;
@@ -15,7 +16,9 @@ use crate::{grid_keys, sample_data};
 /// The made-up view, with two screens. It stands in the Accounts slot, which this version draws.
 #[derive(Default)]
 pub(super) struct Editor {
-    pub(super) shown: Vec<AgentRequest>,
+    pub(super) shown: Vec<Rc<AgentRequest>>,
+    /// The request whose page is up.
+    pub(super) page: Option<String>,
     pub(super) unsaved: bool,
     pub(super) locked: usize,
 }
@@ -24,14 +27,20 @@ impl AgentScreen for Editor {
     const IDS: &'static [&'static str] = &["example.editor", "example.list"];
     const SLOT: SlotKind = SlotKind::Accounts;
 
-    fn show(&mut self, request: AgentRequest, _: &mut Window, _: &mut Context<Self>) {
+    fn show(&mut self, request: Rc<AgentRequest>, _: &mut Window, cx: &mut Context<Self>) {
         // A draft that is filled is not saved until the user saves it.
         self.unsaved |= !request.draft.is_empty();
+        self.page = Some(request.request_id.clone());
         self.shown.push(request);
+        cx.notify();
     }
 
     fn holds_unsaved(&self, _: &AgentRequest, _: &App) -> bool {
         self.unsaved
+    }
+
+    fn showing(&self, _: &App) -> Option<String> {
+        self.page.clone()
     }
 
     fn saved(&self, request: &AgentRequest, field: &str, _: &App) -> Option<SharedString> {
@@ -42,6 +51,7 @@ impl AgentScreen for Editor {
     fn lock(&mut self, _: &mut Context<Self>) {
         self.locked += 1;
         self.unsaved = false;
+        self.page = None;
         self.shown.clear();
     }
 }
@@ -76,8 +86,8 @@ impl<const K: u8> AgentScreen for Board<K> {
         _ => SlotKind::Memory,
     };
 
-    fn show(&mut self, request: AgentRequest, _: &mut Window, _: &mut Context<Self>) {
-        self.shown.push(request.request_id);
+    fn show(&mut self, request: Rc<AgentRequest>, _: &mut Window, _: &mut Context<Self>) {
+        self.shown.push(request.request_id.clone());
     }
 
     fn holds_unsaved(&self, _: &AgentRequest, _: &App) -> bool {
@@ -110,7 +120,8 @@ pub(super) fn open_window<'a>(store: &Entity<SessionStore>, id: &'static str, cx
     let frame = frame.unwrap();
     let registered = screen(&editor);
     let requests = frame.update(cx, |frame, cx| {
-        frame.agent.screens = vec![registered];
+        frame.agent.screens.clear();
+        frame.add_screen(registered, cx);
         let requests = frame.window_state.read(cx).agent().clone();
         requests.update(cx, |requests, cx| requests.on_test_clock(1_000, cx));
         frame.sync_agent(cx);
@@ -229,17 +240,33 @@ impl Rig<'_> {
         let board = self.cx.new(|_| Board::<K>::default());
         let registered = screen(&board);
         self.change(|frame, cx| {
-            frame.agent.screens.push(registered);
+            frame.add_screen(registered, cx);
             frame.sync_agent(cx);
         });
         board
     }
 
-    pub(super) fn record(&mut self, screen: &str) -> Option<(String, String, usize)> {
-        self.requests.read_with(self.cx, |requests, _| {
-            let shown = requests.shown(screen)?;
-            Some((shown.request_id.clone(), shown.session_label.clone(), shown.fields.len()))
-        })
+    /// The request a banner in the slot of `kind` would be about.
+    pub(super) fn banner(&mut self, kind: SlotKind) -> Option<Rc<AgentRequest>> {
+        self.frame.read_with(self.cx, |frame, cx| frame.agent_shown(kind, cx))
+    }
+
+    pub(super) fn banner_id(&mut self, kind: SlotKind) -> Option<String> {
+        self.banner(kind).map(|request| request.request_id.clone())
+    }
+
+    /// True while the record of `id` is kept.
+    pub(super) fn kept(&mut self, id: &str) -> bool {
+        self.requests.read_with(self.cx, |requests, _| requests.shown(id).is_some())
+    }
+
+    /// The user saves, or leaves, the page the editor is on.
+    pub(super) fn leave_page(&mut self) {
+        self.editor.update(self.cx, |editor, cx| {
+            (editor.page, editor.unsaved) = (None, false);
+            cx.notify();
+        });
+        self.cx.run_until_parked();
     }
 
     pub(super) fn held(&mut self) -> usize {

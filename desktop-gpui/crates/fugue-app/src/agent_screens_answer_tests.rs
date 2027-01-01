@@ -9,6 +9,8 @@ use super::*;
 
 use SlotKind::{Accounts, Session};
 
+const UNSAVED: AskReason = AskReason { unsaved: true, saved_item: false };
+
 #[gpui::test]
 fn one_view_draws_two_screens_and_no_id_is_registered_twice(cx: &mut TestAppContext) {
     let store = demo(cx);
@@ -27,15 +29,56 @@ fn one_view_draws_two_screens_and_no_id_is_registered_twice(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn what_a_screen_was_given_is_kept_for_its_banner_until_it_is_dismissed(cx: &mut TestAppContext) {
+fn a_banner_has_the_whole_request_of_the_page_in_view_until_it_is_dismissed(cx: &mut TestAppContext) {
     let store = demo(cx);
     let mut rig = open_window(&store, "main", cx);
     rig.on_session("sess-claude-host");
-    assert_eq!(rig.record("example.editor"), None);
+    assert_eq!(rig.banner_id(Accounts), None);
+    rig.arrive(draft("a", "ws-hostd", Some("7"), true));
+    let shown = rig.banner(Accounts).unwrap();
+    assert_eq!((shown.request_id.as_str(), shown.session_label.as_str(), shown.draft.len()), ("a", "claude", 1));
+    // The form is filled and not saved, and the old value of its field is still to be had.
+    let old = rig.frame.read_with(rig.cx, |frame, cx| frame.agent_saved(&shown, "name", cx));
+    assert_eq!(old, Some("the saved name of 7".into()));
+    // A maximized slot hides the page; it does not give it up.
+    rig.change(|frame, cx| {
+        let other = frame.grid.active();
+        frame.toggle_maximize(other, cx);
+    });
+    assert_eq!(rig.banner_id(Accounts).as_deref(), Some("a"));
+    rig.requests.update(rig.cx, |requests, cx| requests.dismiss("a", cx));
+    assert_eq!(rig.banner_id(Accounts), None);
+}
+
+#[gpui::test]
+fn what_no_page_holds_any_more_is_forgotten(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let mut rig = open_window(&store, "main", cx);
+    rig.on_session("sess-claude-host");
     rig.arrive(draft("a", "ws-hostd", None, false));
-    assert_eq!(rig.record("example.editor"), Some(("a".to_owned(), "claude".to_owned(), 1)));
-    rig.requests.update(rig.cx, |requests, cx| requests.dismiss("example.editor", cx));
-    assert_eq!(rig.record("example.editor"), None);
+    // Saved: the values go with it.
+    rig.leave_page();
+    assert_eq!((rig.banner_id(Accounts), rig.kept("a")), (None, false));
+    // Another screen of the same view takes the page.
+    rig.arrive(request("b", "ws-hostd"));
+    rig.arrive(AgentRequest { screen: "example.list".into(), ..request("c", "ws-hostd") });
+    assert_eq!((rig.banner_id(Accounts).as_deref(), rig.kept("b")), (Some("c"), false));
+    // The slot closes.
+    rig.change(|frame, cx| {
+        let slot = frame.grid.slots().into_iter().find(|slot| slot.kind == Accounts).unwrap().id;
+        frame.close_slot(slot, cx);
+    });
+    assert!(!rig.kept("c"));
+}
+
+#[gpui::test]
+fn a_screen_that_says_no_page_keeps_no_record(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let mut rig = open_window(&store, "main", cx);
+    rig.on_session("sess-claude-host");
+    let _board = rig.board::<VAULT>();
+    rig.arrive(AgentRequest { screen: "example.vault".into(), ..draft("a", "ws-hostd", None, false) });
+    assert_eq!((rig.banner_id(SlotKind::Vault), rig.kept("a")), (None, false));
 }
 
 #[gpui::test]
@@ -54,7 +97,7 @@ fn a_yes_shows_it_as_any_other_and_a_no_drops_it(cx: &mut TestAppContext) {
     });
     rig.answer("yes", true);
     assert_eq!((rig.kinds(), rig.shown()), (vec![Session, Accounts], vec!["yes".to_owned()]));
-    assert_eq!(rig.record("example.editor").map(|record| record.0), Some("yes".to_owned()));
+    assert_eq!(rig.banner_id(Accounts), Some("yes".to_owned()));
 }
 
 #[gpui::test]
@@ -65,9 +108,21 @@ fn a_yes_to_a_saved_item_does_not_cover_edits_made_since(cx: &mut TestAppContext
     rig.arrive(draft("a", "ws-hostd", Some("7"), false));
     rig.unsaved(true);
     rig.answer("a", true);
-    assert_eq!((rig.shown(), rig.asking()), (Vec::new(), vec![("a".to_owned(), AskReason::Unsaved)]));
+    assert_eq!((rig.shown(), rig.asking()), (Vec::new(), vec![("a".to_owned(), UNSAVED)]));
     rig.answer("a", true);
     assert_eq!(rig.shown(), ["a"]);
+}
+
+#[gpui::test]
+fn one_question_names_both_reasons_and_one_yes_answers_both(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let mut rig = open_window(&store, "main", cx);
+    rig.on_session("sess-claude-host");
+    rig.unsaved(true);
+    rig.arrive(draft("a", "ws-hostd", Some("7"), false));
+    assert_eq!((rig.shown(), rig.asking()), (Vec::new(), vec![("a".to_owned(), AskReason { unsaved: true, saved_item: true })]));
+    rig.answer("a", true);
+    assert_eq!((rig.shown(), rig.asking()), (vec!["a".to_owned()], Vec::new()));
 }
 
 #[gpui::test]
@@ -97,7 +152,7 @@ fn a_lock_and_unlock_that_no_frame_drew_empties_the_screens(cx: &mut TestAppCont
     });
     rig.cx.run_until_parked();
     assert_eq!(rig.editor.read_with(rig.cx, |editor, _| (editor.locked, editor.shown.len())), (1, 0));
-    assert_eq!((rig.record("example.editor"), rig.held()), (None, 0));
+    assert_eq!((rig.banner_id(Accounts), rig.kept("a"), rig.held()), (None, false, 0));
 }
 
 #[gpui::test]
@@ -121,7 +176,7 @@ fn a_reconnect_with_the_vault_unchanged_empties_nothing_and_watches_once_the_vau
     rig.cx.run_until_parked();
     assert_eq!(rig.watched().as_deref(), Some("ws-hostd"));
     assert_eq!(rig.editor.read_with(rig.cx, |editor, _| (editor.locked, editor.shown.len())), (0, 1));
-    assert!(rig.record("example.editor").is_some());
+    assert_eq!(rig.banner_id(Accounts).as_deref(), Some("a"));
 }
 
 #[gpui::test]

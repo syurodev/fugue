@@ -38,7 +38,8 @@ impl AppFrame {
     }
 
     /// The step a module takes when its slot is opened, by a press or for an agent: the one list of them.
-    /// `workspace` is the one the slot is to show; `None` leaves that to the module. With `read` false nothing is read.
+    /// `workspace` is the one the slot is to show; `None` leaves that to the module. With `read` false nothing is read
+    /// that reaches another machine or opens an item; a module may still read its own list from the Fugue host.
     pub(crate) fn slot_opened(
         &mut self,
         kind: SlotKind,
@@ -52,6 +53,8 @@ impl AppFrame {
             SlotKind::Inbox if read => self.inbox.update(cx, |view, cx| view.opened(focus, cx)),
             SlotKind::Vault => self.vault_opened(workspace.as_deref(), read, cx),
             SlotKind::Code => {
+                // The line of the tab being left is kept before another takes its place.
+                self.sync_code(cx);
                 match workspace {
                     Some(id) => self.grid.code_mut().show(&id),
                     None => self.code_opened(cx),

@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use fugue_module_code::{tab_key, CodeAction};
-use fugue_store::{CodeCommand, CodeTab, SessionStore, SlotKind, TurnsEnded};
+use fugue_store::{CodeCommand, CodeTab, CodeUpdate, FileBody, FileRead, LinkState, SessionStore, SlotKind, TurnsEnded};
 use gpui::prelude::*;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use gpui_component::Root;
@@ -91,4 +91,59 @@ fn a_turn_that_ends_reads_the_file_in_view_again(cx: &mut TestAppContext) {
     assert!(sent().is_empty());
     ended("ws-fugue", cx);
     assert!(matches!(&sent()[..], [CodeCommand::Read { at, .. }] if at.path == "a.rs"));
+}
+
+#[gpui::test]
+fn the_line_of_the_tab_in_view_is_kept_when_the_slot_goes_to_another_workspace(cx: &mut TestAppContext) {
+    let (frame, cx) = code_slot(&[], cx);
+    let store = frame.read_with(cx, |frame, _| frame.store.clone());
+    let mut sent = store.update(cx, |store, cx| {
+        let sent = store.watch_code();
+        // With a link under it the slot draws its file only while that link is up.
+        store.report_link(LinkState::Connected { host_version: String::new() }, cx);
+        sent
+    });
+    frame.update(cx, |frame, cx| {
+        frame.grid.code_mut().open("ws-fugue", CodeTab { path: "a.rs".into(), ..CodeTab::default() });
+        frame.grid_changed(cx);
+    });
+    cx.run_until_parked();
+    let (owner, at) = sent()
+        .into_iter()
+        .find_map(|command| match command {
+            CodeCommand::Read { owner, at, .. } => Some((owner, at)),
+            _ => None,
+        })
+        .expect("the slot reads the file in view");
+    // The host's answer, so that the slot draws the file and knows the line the person is at.
+    let content: String = (0..200).map(|n| format!("// line {n}\n")).collect();
+    let read = FileRead {
+        size: content.len() as u64,
+        body: FileBody::Text { content: content.into(), total_lines: 200, truncated: false },
+        language: "rust".into(),
+        resolved_path: "a.rs".into(),
+        root_name: String::new(),
+        several_roots: false,
+        root_relative_path: String::new(),
+        stamp: "one".into(),
+        may_open: false,
+    };
+    let update = CodeUpdate::Read { owner, seq: 1_000, at, session: String::new(), result: Ok(Box::new(read)), marks: None };
+    store.update(cx, |_, cx| cx.emit(update));
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+    cx.run_until_parked();
+    let line = frame.read_with(cx, |frame, cx| frame.code.read(cx).position(frame.grid.code().jumps(), cx).map(|(_, line)| line));
+    let line = line.expect("the file is in view");
+    // What the tab was last told differs from where the person is now.
+    frame.update(cx, |frame, _| frame.grid.code_mut().set_scroll(line + 40));
+    frame.update(cx, |frame, cx| frame.slot_opened(SlotKind::Code, Some("ws-desktop".into()), None, true, cx));
+    cx.run_until_parked();
+    let kept = frame.update(cx, |frame, _| {
+        frame.grid.code_mut().show("ws-fugue");
+        frame.grid.code().active().map(|(_, tab)| tab.scroll)
+    });
+    assert_eq!(kept, Some(line));
 }

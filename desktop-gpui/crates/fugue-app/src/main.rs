@@ -7,6 +7,7 @@
 //! Callers: none, it is the binary `fugue-desktop-gpui`.
 
 mod agent_screens;
+mod agent_slot;
 #[cfg(test)]
 mod approval_motion_tests;
 mod code_slot;

@@ -222,7 +222,7 @@ pub use accounts_model::{
     QUOTA_STATUS_ALLOWED_WARNING, QUOTA_STATUS_REJECTED,
 };
 pub use age::{format_age, format_paused_chip, format_window_reset};
-pub use agent_requests::{AskReason, ShownRequest};
+pub use agent_requests::AskReason;
 pub use agent_screen::AgentScreen;
 pub use agent_store::{AgentEvent, AgentStore};
 pub use approvals::ApprovalsStore;

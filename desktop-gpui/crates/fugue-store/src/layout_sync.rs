@@ -102,6 +102,8 @@ pub(crate) struct LayoutSync {
     /// A delayed write retry was armed since the last change or connection, so a second transient failure arms none.
     write_retried: bool,
     restore: Restore,
+    /// The read that decides the restore has come back once, with a layout or with a failure.
+    answered: bool,
     /// A document the user has not changed away from yet: it is not written, so a refused restore does not replace the record.
     unwritten: Option<Vec<u8>>,
 }
@@ -126,6 +128,7 @@ impl LayoutSync {
             read_retried: false,
             write_retried: false,
             restore: Restore::Waiting,
+            answered: false,
             unwritten: None,
         }
     }
@@ -227,6 +230,11 @@ impl LayoutSync {
         self.restore == Restore::Done
     }
 
+    /// True once the first read has answered or failed, whether or not the restore is settled by it.
+    pub(crate) fn read_answered(&self) -> bool {
+        self.answered
+    }
+
     /// The number of the read in flight.
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn generation(&self) -> u64 {
@@ -251,6 +259,7 @@ impl LayoutSync {
 
     /// A command could not leave the app (no link thread): nothing is waiting for its answer, and nothing is sent in its place.
     pub(crate) fn send_failed(&mut self) {
+        self.answered |= self.reading == Reading::Initial;
         self.reading = Reading::No;
         if let Some(flight) = self.in_flight.take() {
             self.requeue(flight.document);
@@ -263,6 +272,7 @@ impl LayoutSync {
             return None;
         }
         let purpose = std::mem::replace(&mut self.reading, Reading::No);
+        self.answered |= purpose == Reading::Initial;
         let loaded = match result {
             Ok(loaded) => loaded,
             Err(failure) => {
