@@ -2,7 +2,7 @@
 //! (`shown_union.rs`) and keeps one pane per session, a window that would pass the app-wide cap is refused whole, and a session the
 //! host stops listing is announced to every window.
 
-use fugue_hostlink::FollowRefused;
+use fugue_hostlink::{FollowRefused, LinkState};
 use gpui::{Context, Entity};
 
 use crate::agent_store::AgentStore;
@@ -54,11 +54,15 @@ impl SessionStore {
     /// A window opened: its layout, draft composer and agent requests get the host's answers meant for them.
     pub(crate) fn register_window(
         &mut self,
+        cx: &mut Context<Self>,
         window: WindowKey,
         layout: &Entity<LayoutStore>,
         draft: &Entity<ComposerStore>,
         agent: &Entity<AgentStore>,
     ) {
+        // A window opened while the link is down asks for no watch either.
+        let online = matches!(self.link, LinkState::Connected { .. });
+        agent.update(cx, |agent, _| agent.set_online(online));
         self.layouts.push((window, layout.clone()));
         self.drafts.push((window, draft.clone()));
         self.agents.push((window, agent.clone()));
@@ -120,6 +124,7 @@ impl SessionStore {
             self.panes.forget_files(id, cx);
         }
         if !gone.is_empty() {
+            self.live_agents().iter().for_each(|agent| agent.update(cx, |agent, cx| agent.forget_sessions(&gone, cx)));
             cx.emit(SessionsGone { session_ids: gone });
         }
     }

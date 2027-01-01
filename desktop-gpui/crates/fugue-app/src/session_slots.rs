@@ -22,11 +22,18 @@ impl AppFrame {
             .map(|ws| (ws.id.clone(), ws.name.clone()))
     }
 
-    pub(crate) fn vault_opened(&mut self, cx: &mut Context<Self>) {
-        let workspace = self.vault_workspace(cx);
+    /// The Vault slot was opened: for `workspace`, else the one a new secret can be scoped to.
+    pub(crate) fn vault_opened(&mut self, workspace: Option<&str>, read: bool, cx: &mut Context<Self>) {
+        let named = workspace.and_then(|id| {
+            let workspaces = self.store.read(cx).tree().workspaces();
+            workspaces.iter().find(|ws| ws.id == id).map(|ws| (ws.id.clone(), ws.name.clone()))
+        });
+        let workspace = named.or_else(|| self.vault_workspace(cx));
         self.vault_slot.update(cx, |view, cx| {
             view.set_workspace(workspace, cx);
-            view.opened(cx);
+            if read {
+                view.opened(cx);
+            }
         });
     }
 

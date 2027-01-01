@@ -51,6 +51,13 @@ impl Updates {
         // A closed queue means the app is exiting.
     }
 
+    /// As `send`, but waits for room, so that what one task sends arrives in the order it sent it. Only for a task of
+    /// its own: the link's loop must not wait on the UI.
+    pub(crate) async fn send_in_order(&self, update: Update) {
+        // A closed queue means the app is exiting.
+        let _ = self.queue.send(update).await;
+    }
+
     /// A topic message for the accounts: dropped when the queue is full, and the topic is read again.
     pub(crate) fn accounts(&self, update: super::accounts::AccountsUpdate) -> Flow {
         match self.queue.try_send(Update::Accounts(update)) {
@@ -101,13 +108,13 @@ enum Internal {
 pub async fn run(commands: UnboundedReceiver<Command>, updates: Updates) {
     let router = Router::default();
     let shared = router.clone();
-    let watched = agent_link::Wanted::default();
-    let kept = watched.clone();
+    let noes = agent_link::Noes::default();
+    let kept = noes.clone();
     let host = async |commands: &mut UnboundedReceiver<Command>, updates: &Updates, followed: &mut Vec<String>| {
         let (client, handshake) = HostClient::connect().await?;
         emit(updates, LinkState::Connected { host_version: handshake.host_version });
         let came_up = now();
-        Ok((came_up, serve(&client, &shared, &watched, commands, updates, followed).await))
+        Ok((came_up, serve(&client, &shared, &noes, commands, updates, followed).await))
     };
     drive(host, router, kept, commands, updates).await;
 }
@@ -118,7 +125,7 @@ fn now() -> Instant {
 }
 
 /// One connection after another: `host` connects and serves until the connection ends, and says when it came up.
-async fn drive<H>(mut host: H, router: Router, watched: agent_link::Wanted, mut commands: UnboundedReceiver<Command>, updates: Updates)
+async fn drive<H>(mut host: H, router: Router, noes: agent_link::Noes, mut commands: UnboundedReceiver<Command>, updates: Updates)
 where
     H: AsyncFnMut(&mut UnboundedReceiver<Command>, &Updates, &mut Vec<String>) -> Result<(Instant, Exit), LinkError>,
 {
@@ -176,7 +183,7 @@ where
                     Some(Command::WorkspaceConfig(command)) => workspace_config_link::refuse(&updates, command),
                     Some(Command::Layout(command)) => layout_link::refuse(&updates, command),
                     Some(Command::Code(command)) => code_link::refuse(&updates, command),
-                    Some(Command::Agent(command)) => agent_link::offline(&watched, &updates, command),
+                    Some(Command::Agent(command)) => agent_link::offline(&noes, &updates, command),
                 },
             }
         }
@@ -200,7 +207,7 @@ fn state_of(err: &LinkError) -> LinkState {
 async fn serve(
     client: &HostClient,
     router: &Router,
-    watched: &agent_link::Wanted,
+    noes: &agent_link::Noes,
     commands: &mut UnboundedReceiver<Command>,
     updates: &Updates,
     followed: &mut Vec<String>,
@@ -215,7 +222,8 @@ async fn serve(
     code_link::follow_topics(&mut subs, updates);
     follow::resume(&mut subs, updates, followed);
     let lost = internal_tx.clone();
-    let mut watches = agent_link::Watches::new(client.clone(), updates.clone(), watched.clone(), move || drop(lost.send(Internal::Lost)));
+    let mut watches = agent_link::Watches::new(client.clone(), updates.clone(), move || drop(lost.send(Internal::Lost)));
+    agent_link::tell_kept(client, noes);
 
     loop {
         tokio::select! {
@@ -237,7 +245,7 @@ async fn serve(
                 Some(Command::WorkspaceConfig(command)) => workspace_config_link::dispatch(client, updates, command),
                 Some(Command::Layout(command)) => layout_link::dispatch(client, updates, command),
                 Some(Command::Code(command)) => code_link::dispatch(client, updates, command),
-                Some(Command::Agent(command)) => agent_link::dispatch(client, updates, &mut watches, command),
+                Some(Command::Agent(command)) => agent_link::dispatch(client, updates, &mut watches, noes, command),
             },
             message = internal_rx.recv() => match message {
                 Some(Internal::Lost) | None => return Exit::Lost,

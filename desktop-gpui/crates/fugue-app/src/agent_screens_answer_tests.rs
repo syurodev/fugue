@@ -1,0 +1,147 @@
+//! What is kept of a request that was shown, the answers to one that asked, and what a lock, a reconnect and a second
+//! window do.
+
+use fugue_store::{LinkState, WINDOW_IDS};
+use gpui::{AppContext as _, TestAppContext};
+
+use super::rig::*;
+use super::*;
+
+use SlotKind::{Accounts, Session};
+
+#[gpui::test]
+fn one_view_draws_two_screens_and_no_id_is_registered_twice(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let mut rig = open_window(&store, "main", cx);
+    rig.on_session("sess-claude-host");
+    rig.arrive(request("a", "ws-hostd"));
+    rig.arrive(AgentRequest { screen: "example.list".into(), ..request("b", "ws-hostd") });
+    assert_eq!((rig.kinds(), rig.shown()), (vec![Session, Accounts], vec!["a".to_owned(), "b".to_owned()]));
+    let screens = rig.editor.read_with(rig.cx, |editor, _| editor.shown.iter().map(|each| each.screen.clone()).collect::<Vec<_>>());
+    assert_eq!(screens, ["example.editor", "example.list"]);
+
+    let editor = rig.editor.clone();
+    assert_eq!(twice(&[screen(&editor), screen(&editor)]), Some("example.editor"));
+    let registered = rig.frame.read_with(rig.cx, |frame, _| twice(&table(frame)));
+    assert_eq!(registered, None, "two lines of the table register one id");
+}
+
+#[gpui::test]
+fn what_a_screen_was_given_is_kept_for_its_banner_until_it_is_dismissed(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let mut rig = open_window(&store, "main", cx);
+    rig.on_session("sess-claude-host");
+    assert_eq!(rig.record("example.editor"), None);
+    rig.arrive(draft("a", "ws-hostd", None, false));
+    assert_eq!(rig.record("example.editor"), Some(("a".to_owned(), "claude".to_owned(), 1)));
+    rig.requests.update(rig.cx, |requests, cx| requests.dismiss("example.editor", cx));
+    assert_eq!(rig.record("example.editor"), None);
+}
+
+#[gpui::test]
+fn a_yes_shows_it_as_any_other_and_a_no_drops_it(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let mut rig = open_window(&store, "main", cx);
+    rig.on_session("sess-claude-host");
+    rig.arrive(draft("yes", "ws-hostd", Some("7"), false));
+    rig.arrive(draft("no", "ws-hostd", Some("8"), false));
+    rig.answer("no", false);
+    assert_eq!((rig.held(), rig.shown()), (1, Vec::new()));
+    // Closed after the question: a yes opens it again.
+    rig.change(|frame, cx| {
+        let slot = frame.grid.slots().into_iter().find(|slot| slot.kind == Accounts).unwrap().id;
+        frame.close_slot(slot, cx);
+    });
+    rig.answer("yes", true);
+    assert_eq!((rig.kinds(), rig.shown()), (vec![Session, Accounts], vec!["yes".to_owned()]));
+    assert_eq!(rig.record("example.editor").map(|record| record.0), Some("yes".to_owned()));
+}
+
+#[gpui::test]
+fn a_yes_to_a_saved_item_does_not_cover_edits_made_since(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let mut rig = open_window(&store, "main", cx);
+    rig.on_session("sess-claude-host");
+    rig.arrive(draft("a", "ws-hostd", Some("7"), false));
+    rig.unsaved(true);
+    rig.answer("a", true);
+    assert_eq!((rig.shown(), rig.asking()), (Vec::new(), vec![("a".to_owned(), AskReason::Unsaved)]));
+    rig.answer("a", true);
+    assert_eq!(rig.shown(), ["a"]);
+}
+
+#[gpui::test]
+fn the_old_value_of_a_field_comes_from_the_module(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let rig = open_window(&store, "main", cx);
+    let request = draft("a", "ws-hostd", Some("7"), false);
+    let old = rig.frame.read_with(rig.cx, |frame, cx| (frame.agent_saved(&request, "name", cx), frame.agent_saved(&request, "port", cx)));
+    assert_eq!(old, (Some("the saved name of 7".into()), None));
+}
+
+#[gpui::test]
+fn a_lock_and_unlock_that_no_frame_drew_empties_the_screens(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let mut rig = open_window(&store, "main", cx);
+    rig.on_session("sess-claude-host");
+    rig.store.update(rig.cx, |store, cx| {
+        store.gate_demo(cx);
+        store.report_vault("unlocked", cx);
+    });
+    rig.cx.run_until_parked();
+    rig.arrive(request("a", "ws-hostd"));
+    assert_eq!(rig.shown(), ["a"]);
+    rig.store.update(rig.cx, |store, cx| {
+        store.report_vault("locked", cx);
+        store.report_vault("unlocked", cx);
+    });
+    rig.cx.run_until_parked();
+    assert_eq!(rig.editor.read_with(rig.cx, |editor, _| (editor.locked, editor.shown.len())), (1, 0));
+    assert_eq!((rig.record("example.editor"), rig.held()), (None, 0));
+}
+
+#[gpui::test]
+fn a_reconnect_with_the_vault_unchanged_empties_nothing_and_watches_once_the_vault_is_read(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let mut rig = open_window(&store, "main", cx);
+    rig.on_session("sess-claude-host");
+    rig.store.update(rig.cx, |store, cx| {
+        store.gate_demo(cx);
+        store.report_link(LinkState::Connected { host_version: String::new() }, cx);
+        store.report_vault("unlocked", cx);
+    });
+    rig.cx.run_until_parked();
+    rig.arrive(request("a", "ws-hostd"));
+    for link in [LinkState::Disconnected, LinkState::Connected { host_version: String::new() }] {
+        rig.store.update(rig.cx, |store, cx| store.report_link(link, cx));
+        rig.cx.run_until_parked();
+    }
+    assert_eq!(rig.watched(), None, "the vault of the new connection is not read yet");
+    rig.store.update(rig.cx, |store, cx| store.report_vault_again("unlocked", cx));
+    rig.cx.run_until_parked();
+    assert_eq!(rig.watched().as_deref(), Some("ws-hostd"));
+    assert_eq!(rig.editor.read_with(rig.cx, |editor, _| (editor.locked, editor.shown.len())), (0, 1));
+    assert!(rig.record("example.editor").is_some());
+}
+
+#[gpui::test]
+fn two_windows_on_one_workspace_show_only_what_each_was_given_and_none_is_raised(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let (first, first_requests, first_handle) = {
+        let mut rig = open_window(&store, "main", cx);
+        rig.on_session("sess-claude-host");
+        let handle = rig.cx.update(|window, _| window.window_handle());
+        (rig.frame.clone(), rig.requests.clone(), handle)
+    };
+    let mut other = open_window(&store, WINDOW_IDS[1], cx);
+    other.on_session("sess-claude-host");
+    assert_eq!(other.workspace_shown(), "ws-hostd");
+    assert_eq!(first_requests.read_with(other.cx, |requests, _| requests.watched().map(str::to_owned)), other.watched());
+    other.cx.update_window(first_handle, |_, window, _| window.activate_window()).unwrap();
+    other.cx.run_until_parked();
+    // The host picks one of the two; the other is told nothing.
+    other.arrive(request("b", "ws-hostd"));
+    assert_eq!((other.shown(), other.kinds()), (vec!["b".to_owned()], vec![Session, Accounts]));
+    assert_eq!(first.read_with(other.cx, |frame, _| frame.grid.slots().len()), 1);
+    assert!(!other.cx.update(|window, _| window.is_window_active()), "the window in the back was raised");
+}

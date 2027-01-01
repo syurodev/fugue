@@ -12,7 +12,7 @@ use super::*;
 use crate::frame::FrameInit;
 use crate::{grid_keys, sample_data};
 
-/// The made-up screen. It stands in the Accounts slot, which this version draws.
+/// The made-up view, with two screens. It stands in the Accounts slot, which this version draws.
 #[derive(Default)]
 pub(super) struct Editor {
     pub(super) shown: Vec<AgentRequest>,
@@ -21,19 +21,70 @@ pub(super) struct Editor {
 }
 
 impl AgentScreen for Editor {
-    const ID: &'static str = "example.editor";
+    const IDS: &'static [&'static str] = &["example.editor", "example.list"];
     const SLOT: SlotKind = SlotKind::Accounts;
 
     fn show(&mut self, request: AgentRequest, _: &mut Window, _: &mut Context<Self>) {
+        // A draft that is filled is not saved until the user saves it.
+        self.unsaved |= !request.draft.is_empty();
         self.shown.push(request);
     }
 
-    fn holds_unsaved(&self, _: &App) -> bool {
+    fn holds_unsaved(&self, _: &AgentRequest, _: &App) -> bool {
         self.unsaved
+    }
+
+    fn saved(&self, request: &AgentRequest, field: &str, _: &App) -> Option<SharedString> {
+        let item = request.target.get("id")?;
+        (field == "name").then(|| format!("the saved name of {item}").into())
     }
 
     fn lock(&mut self, _: &mut Context<Self>) {
         self.locked += 1;
+        self.unsaved = false;
+        self.shown.clear();
+    }
+}
+
+pub(super) const VAULT: u8 = 0;
+pub(super) const DATABASE: u8 = 1;
+pub(super) const CODE: u8 = 2;
+/// Two kinds no screen should have: one the grid refuses, and one this version does not draw.
+pub(super) const REFUSED: u8 = 3;
+pub(super) const UNDRAWN: u8 = 4;
+
+/// A made-up view in the slot of another kind.
+#[derive(Default)]
+pub(super) struct Board<const K: u8> {
+    pub(super) shown: Vec<String>,
+    pub(super) unsaved: bool,
+}
+
+impl<const K: u8> AgentScreen for Board<K> {
+    const IDS: &'static [&'static str] = match K {
+        VAULT => &["example.vault"],
+        DATABASE => &["example.database"],
+        CODE => &["example.code"],
+        REFUSED => &["example.refused"],
+        _ => &["example.undrawn"],
+    };
+    const SLOT: SlotKind = match K {
+        VAULT => SlotKind::Vault,
+        DATABASE => SlotKind::Database,
+        CODE => SlotKind::Code,
+        REFUSED => SlotKind::Empty,
+        _ => SlotKind::Memory,
+    };
+
+    fn show(&mut self, request: AgentRequest, _: &mut Window, _: &mut Context<Self>) {
+        self.shown.push(request.request_id);
+    }
+
+    fn holds_unsaved(&self, _: &AgentRequest, _: &App) -> bool {
+        self.unsaved
+    }
+
+    fn lock(&mut self, _: &mut Context<Self>) {
         self.shown.clear();
     }
 }
@@ -85,7 +136,7 @@ pub(super) fn request(id: &str, workspace: &str) -> AgentRequest {
         workspace_id: workspace.into(),
         session_id: "sess-claude-host".into(),
         session_label: "claude".into(),
-        screen: Editor::ID.into(),
+        screen: Editor::IDS[0].into(),
         title: "Open the draft".into(),
         target: BTreeMap::new(),
         view: None,
@@ -151,8 +202,44 @@ impl Rig<'_> {
         self.editor.read_with(self.cx, |editor, _| editor.shown.iter().map(|request| request.request_id.clone()).collect())
     }
 
-    pub(super) fn asking(&mut self) -> Vec<String> {
-        self.requests.read_with(self.cx, |requests, _| requests.asking().map(|request| request.request_id.clone()).collect())
+    pub(super) fn asking(&mut self) -> Vec<(String, AskReason)> {
+        self.requests
+            .read_with(self.cx, |requests, _| requests.asking().map(|(request, reason)| (request.request_id.clone(), reason)).collect())
+    }
+
+    /// The user's answer to the question about `id`.
+    pub(super) fn answer(&mut self, id: &str, yes: bool) {
+        self.requests.update(self.cx, |requests, cx| match yes {
+            true => {
+                assert!(requests.accept(id, cx), "nothing waits for a yes under this id");
+            }
+            false => requests.decline(id, cx),
+        });
+        self.cx.run_until_parked();
+    }
+
+    /// The answer to a card the user pressed.
+    pub(super) fn press(&mut self, request: AgentRequest) {
+        self.requests.update(self.cx, |requests, cx| requests.report_got(request, cx));
+        self.cx.run_until_parked();
+    }
+
+    /// Adds a made-up view of another kind beside the editor.
+    pub(super) fn board<const K: u8>(&mut self) -> Entity<Board<K>> {
+        let board = self.cx.new(|_| Board::<K>::default());
+        let registered = screen(&board);
+        self.change(|frame, cx| {
+            frame.agent.screens.push(registered);
+            frame.sync_agent(cx);
+        });
+        board
+    }
+
+    pub(super) fn record(&mut self, screen: &str) -> Option<(String, String, usize)> {
+        self.requests.read_with(self.cx, |requests, _| {
+            let shown = requests.shown(screen)?;
+            Some((shown.request_id.clone(), shown.session_label.clone(), shown.fields.len()))
+        })
     }
 
     pub(super) fn held(&mut self) -> usize {

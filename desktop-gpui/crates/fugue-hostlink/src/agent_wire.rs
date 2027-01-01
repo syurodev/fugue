@@ -178,7 +178,8 @@ pub(crate) fn check(event: pb::UiEvent, workspace_id: &str) -> Checked<AgentRequ
     if event.draft.len() > MAX_FIELDS {
         return Err("too many fields");
     }
-    let mut room = Room { plain: MAX_VALUES_BYTES, long: MAX_MULTILINE_BYTES };
+    // The host counts the long values before it normalises them, and normalising can double one (U+0958).
+    let mut room = Room { plain: MAX_VALUES_BYTES, long: 2 * MAX_MULTILINE_BYTES };
     let draft = event.draft.into_iter().map(|value| field(value, &mut room, false)).collect::<Checked<Vec<_>>>()?;
     let view = text(event.view, MAX_NAME_BYTES)?;
     let result_id = text(event.result_id, MAX_ID_BYTES)?;

@@ -37,6 +37,32 @@ impl AppFrame {
         self.sync_agent(cx);
     }
 
+    /// The step a module takes when its slot is opened, by a press or for an agent: the one list of them.
+    /// `workspace` is the one the slot is to show; `None` leaves that to the module. With `read` false nothing is read.
+    pub(crate) fn slot_opened(
+        &mut self,
+        kind: SlotKind,
+        workspace: Option<String>,
+        focus: Option<String>,
+        read: bool,
+        cx: &mut Context<Self>,
+    ) {
+        match kind {
+            SlotKind::Accounts if read => self.accounts.update(cx, |view, cx| view.opened(cx)),
+            SlotKind::Inbox if read => self.inbox.update(cx, |view, cx| view.opened(focus, cx)),
+            SlotKind::Vault => self.vault_opened(workspace.as_deref(), read, cx),
+            SlotKind::Code => {
+                match workspace {
+                    Some(id) => self.grid.code_mut().show(&id),
+                    None => self.code_opened(cx),
+                }
+                self.sync_code(cx);
+            }
+            SlotKind::Database => self.database_opened(workspace, read, cx),
+            _ => {}
+        }
+    }
+
     /// New, Edit or Duplicate from the sidebar: the slot comes forward, and opened if it is not there.
     pub(crate) fn tree_asked(&mut self, event: &TreeEvent, window: &mut Window, cx: &mut Context<Self>) {
         // The slot that opens for it moves in as it does from the rail.
@@ -64,7 +90,7 @@ impl AppFrame {
         if self.grid.open_kind(self.grid.active(), SlotKind::Database) == Opened::Refused {
             return false;
         }
-        self.database_opened(None, cx);
+        self.database_opened(None, true, cx);
         self.grid_changed(cx);
         true
     }
@@ -150,13 +176,15 @@ impl AppFrame {
         self.session_workspace(self.person_session()?, cx)
     }
 
-    /// Opened from the rail or the palette, `from` a workspace: the list is read again.
-    pub(crate) fn database_opened(&mut self, from: Option<String>, cx: &mut Context<Self>) {
+    /// Opened, `from` a workspace when one says which: the list is read again.
+    pub(crate) fn database_opened(&mut self, from: Option<String>, read: bool, cx: &mut Context<Self>) {
         if let Some(workspace) = from {
             self.grid.set_database_workspace(&workspace);
         }
         self.sync_database(cx);
-        self.database.update(cx, |slot, cx| slot.opened(cx));
+        if read {
+            self.database.update(cx, |slot, cx| slot.opened(cx));
+        }
     }
 }
 

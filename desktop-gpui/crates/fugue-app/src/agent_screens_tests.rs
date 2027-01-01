@@ -93,7 +93,7 @@ fn unsaved_work_is_not_touched_without_a_yes(cx: &mut TestAppContext) {
     rig.unsaved(true);
     rig.arrive(request("open", "ws-hostd"));
     assert!(rig.shown().is_empty(), "not even an open goes over unsaved edits");
-    assert_eq!((rig.kinds(), rig.asking()), (vec![Session, Accounts], vec!["open".to_owned()]));
+    assert_eq!((rig.kinds(), rig.asking()), (vec![Session, Accounts], vec![("open".to_owned(), AskReason::Unsaved)]));
     // Saved meanwhile: still a question, nothing appears on its own.
     rig.unsaved(false);
     rig.change(|frame, cx| frame.grid_changed(cx));
@@ -106,14 +106,15 @@ fn a_saved_item_the_session_did_not_open_is_asked_about_before_it_is_filled(cx: 
     let mut rig = open_window(&store, "main", cx);
     rig.on_session("sess-claude-host");
     rig.arrive(draft("saved", "ws-hostd", Some("7"), false));
-    assert_eq!((rig.shown(), rig.asking()), (Vec::new(), vec!["saved".to_owned()]));
+    assert_eq!((rig.shown(), rig.asking()), (Vec::new(), vec![("saved".to_owned(), AskReason::SavedItem)]));
     rig.arrive(draft("own", "ws-hostd", Some("8"), true));
+    // The user saves; then the next one may be filled.
+    rig.unsaved(false);
     rig.arrive(draft("new", "ws-hostd", None, false));
+    rig.unsaved(false);
     // An open fills nothing.
     rig.arrive(AgentRequest { target: BTreeMap::from([("id".to_owned(), "9".to_owned())]), ..request("look", "ws-hostd") });
     assert_eq!(rig.shown(), ["own", "new", "look"]);
-    // The first of two for one screen is filled before the second is decided.
-    rig.editor.update(rig.cx, |editor, _| editor.shown.clear());
     rig.change(|frame, cx| {
         let slot = frame.grid.slots().into_iter().find(|slot| slot.kind == Accounts).unwrap().id;
         frame.close_slot(slot, cx);
@@ -123,7 +124,26 @@ fn a_saved_item_the_session_did_not_open_is_asked_about_before_it_is_filled(cx: 
 }
 
 #[gpui::test]
-fn with_no_room_nothing_is_replaced_and_the_request_waits_for_its_slot(cx: &mut TestAppContext) {
+fn the_first_of_two_that_wait_for_one_screen_is_filled_before_the_second_is_decided(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let mut rig = open_window(&store, "main", cx);
+    rig.on_session("sess-claude-host");
+    rig.change(|frame, cx| {
+        let first = frame.grid.active();
+        frame.split_slot(first, Split::Right, cx);
+        frame.focus_slot(first, cx);
+        frame.toggle_maximize(first, cx);
+    });
+    rig.arrive(draft("one", "ws-hostd", None, false));
+    rig.arrive(AgentRequest { target: BTreeMap::from([("id".to_owned(), "2".to_owned())]), ..draft("two", "ws-hostd", None, false) });
+    assert_eq!((rig.held(), rig.shown()), (2, Vec::new()));
+    rig.change(|frame, cx| frame.toggle_maximize(frame.grid.active(), cx));
+    assert_eq!(rig.shown(), ["one"]);
+    assert_eq!(rig.asking(), [("two".to_owned(), AskReason::Unsaved)], "the draft of the first is not saved");
+}
+
+#[gpui::test]
+fn with_no_room_nothing_is_replaced_and_the_request_gets_the_room_that_is_made(cx: &mut TestAppContext) {
     let store = demo(cx);
     let mut rig = open_window(&store, "main", cx);
     rig.change(fill);
@@ -133,10 +153,12 @@ fn with_no_room_nothing_is_replaced_and_the_request_waits_for_its_slot(cx: &mut 
     let watched = rig.workspace_shown();
     rig.arrive(request("a", &watched));
     assert_eq!((rig.kinds(), rig.shown(), rig.held()), (full.clone(), Vec::new(), 1));
+    rig.change(|frame, cx| frame.grid_changed(cx));
+    assert_eq!(rig.said(), [MAKE_ROOM], "said once, whatever changes meanwhile");
     // The user makes room: the request is still there and goes to its screen.
     rig.change(|frame, cx| {
         let last = frame.grid.slots()[5].id;
-        frame.open_kind_in(last, Accounts, cx);
+        frame.close_slot(last, cx);
     });
     assert_eq!((rig.shown(), rig.held()), (vec!["a".to_owned()], 0));
 }
@@ -155,6 +177,7 @@ fn a_maximized_slot_stays_and_a_request_nobody_made_room_for_runs_out(cx: &mut T
     });
     rig.arrive(AgentRequest { expires_at_ms: 1_500, ..request("a", "ws-hostd") });
     assert_eq!((rig.kinds(), rig.shown(), rig.held()), (vec![Session, Empty], Vec::new(), 1));
+    assert_eq!(rig.said(), [MAKE_ROOM]);
     rig.cx.executor().advance_clock(Duration::from_secs(1));
     rig.cx.run_until_parked();
     assert_eq!(rig.held(), 0);

@@ -124,6 +124,8 @@ impl SessionStore {
                 }
                 let came_back = matches!(state, LinkState::Connected { .. }) && !matches!(self.link, LinkState::Connected { .. });
                 self.link = state;
+                let online = matches!(self.link, LinkState::Connected { .. });
+                self.live_agents().iter().for_each(|agent| agent.update(cx, |agent, _| agent.set_online(online)));
                 self.panes.set_offline(!matches!(self.link, LinkState::Connected { .. }), cx);
                 if !matches!(self.link, LinkState::Connected { .. }) {
                     self.database.update(cx, |d, cx| d.disconnected(cx));
@@ -292,8 +294,13 @@ impl SessionStore {
                     // Not read yet, unreadable or not set up: nothing says that anything opened.
                     _ => {}
                 }
+                // A lock keeps nothing of a request; a vault that is merely not read yet holds none either, and leaves
+                // what screens were given for the frame to judge.
                 if self.is_live() && self.vault_blocks(cx) {
-                    self.live_agents().iter().for_each(|agent| agent.update(cx, |agent, cx| agent.drop_all(cx)));
+                    let locked = self.vault.read(cx).state().phase == crate::VaultPhase::Locked;
+                    self.live_agents().iter().for_each(|agent| {
+                        agent.update(cx, |agent, cx| if locked { agent.vault_changed(cx) } else { agent.drop_held(cx) });
+                    });
                 }
                 // The vault opening is what lets the first session open.
                 self.select_first_if_none(cx);

@@ -33,7 +33,7 @@ async fn dialled(dials: Vec<Dial>) -> Vec<u64> {
             None => Ok((now(), Exit::Quit)),
         }
     };
-    let run = drive(host, Router::default(), agent_link::Wanted::default(), receiver, Updates::new(updates));
+    let run = drive(host, Router::default(), agent_link::Noes::default(), receiver, Updates::new(updates));
     let _ = tokio::time::timeout(Duration::from_secs(3600), run).await;
     at
 }

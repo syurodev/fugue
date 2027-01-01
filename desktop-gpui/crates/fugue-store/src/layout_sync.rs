@@ -222,6 +222,17 @@ impl LayoutSync {
         self.wanted.is_some()
     }
 
+    /// True once no restore is to come.
+    pub(crate) fn restore_settled(&self) -> bool {
+        self.restore == Restore::Done
+    }
+
+    /// The number of the read in flight.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
+    }
+
     /// True while a restore waits for the caller.
     pub(crate) fn restore_ready(&self) -> bool {
         matches!(self.restore, Restore::Ready(_))

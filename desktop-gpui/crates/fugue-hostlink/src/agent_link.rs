@@ -1,13 +1,15 @@
 //! The link's side of what an agent asks the app to show (FUG-514): one `Watch` stream per window, the read of one
 //! waiting request and the mute that says no.
 //!
-//! A window asks for the workspace it shows. The ask is kept while there is no connection, and each connection opens it
-//! again. The host gives an event to the newest watch of a workspace and keeps nothing for a window that comes later,
-//! so a replaced ask closes the old stream. A stream that ends is opened again with the pauses of the topics.
+//! A window asks for the workspace it shows. A watch lives as long as its connection: the next connection opens none
+//! by itself, because the app asks again once it has read the vault, and an event before that would be said as
+//! delivered and dropped. The host gives an event to the newest watch of a workspace and keeps nothing for a window
+//! that comes later, so a replaced ask closes the old stream. A stream that ends is opened again with the pauses of the
+//! topics. A no the host could not be told is kept for the next connection.
 //!
 //! Owner: hostlink. Callers: `worker.rs`; the store sends the commands.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -29,6 +31,10 @@ use super::Update;
 
 /// A stream that held this long was healthy: the next pause starts short again.
 const HEALTHY: Duration = Duration::from_secs(30);
+/// How long the host keeps a session quiet after a no, and so how long a no is worth telling.
+const MUTE_LASTS: Duration = Duration::from_secs(600);
+/// The most noes kept; past it the oldest goes.
+const MAX_NOES: usize = 32;
 
 /// `owner` is the window's token: every window hears every answer, and takes only its own.
 pub enum AgentCommand {
@@ -55,21 +61,92 @@ pub enum AgentUpdate {
     },
 }
 
-#[derive(Clone)]
 pub(crate) struct Ask {
     workspace_id: String,
     screens: Vec<String>,
 }
 
-/// What each window watches, kept across connections. Clones share it.
-#[derive(Clone, Default)]
-pub(crate) struct Wanted(Arc<Mutex<BTreeMap<u64, Ask>>>);
+struct No {
+    key: u64,
+    at: Instant,
+    request: MuteUiSessionRequest,
+}
 
-impl Wanted {
-    fn lock(&self) -> MutexGuard<'_, BTreeMap<u64, Ask>> {
-        // Each change is one insert or remove, so a panic elsewhere leaves nothing half done.
+#[derive(Default)]
+struct Held {
+    next: u64,
+    /// Oldest first.
+    noes: VecDeque<No>,
+}
+
+/// The noes the host has not answered, kept across connections. Clones share it.
+#[derive(Clone, Default)]
+pub(crate) struct Noes(Arc<Mutex<Held>>);
+
+impl Noes {
+    fn lock(&self) -> MutexGuard<'_, Held> {
+        // Each change is one push or remove, so a panic elsewhere leaves nothing half done.
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    fn add(&self, request: MuteUiSessionRequest) -> u64 {
+        let mut held = self.lock();
+        held.next += 1;
+        let key = held.next;
+        if held.noes.len() == MAX_NOES {
+            held.noes.pop_front();
+        }
+        held.noes.push_back(No { key, at: Instant::now(), request });
+        key
+    }
+
+    fn done(&self, key: u64) {
+        self.lock().noes.retain(|no| no.key != key);
+    }
+
+    /// Those still worth telling; the others are dropped.
+    fn due(&self) -> Vec<(u64, MuteUiSessionRequest)> {
+        let mut held = self.lock();
+        held.noes.retain(|no| no.at.elapsed() < MUTE_LASTS);
+        held.noes.iter().map(|no| (no.key, no.request.clone())).collect()
+    }
+}
+
+/// Who is told a no: the host, or a script in a test.
+pub(crate) trait MuteSink: Clone + Send + Sync + 'static {
+    fn mute(&self, request: MuteUiSessionRequest) -> impl Future<Output = Result<(), RpcFailure>> + Send;
+}
+
+impl MuteSink for HostClient {
+    async fn mute(&self, request: MuteUiSessionRequest) -> Result<(), RpcFailure> {
+        self.unary(&MUTE_UI_SESSION_RPC, &request).await.map(drop).map_err(RpcFailure::from)
+    }
+}
+
+fn tell<M: MuteSink>(host: M, noes: Noes, key: u64, request: MuteUiSessionRequest) {
+    tokio::spawn(async move {
+        match host.mute(request).await {
+            // The connection went, or said nothing: the next one tells it again.
+            Err(failure) if failure.code == "unavailable" || failure.code.is_empty() => {}
+            answered => {
+                noes.done(key);
+                if answered.is_err() {
+                    eprintln!("the host refused to mute a declined request");
+                }
+            }
+        }
+    });
+}
+
+/// A new connection tells what the last one could not.
+pub(crate) fn tell_kept<M: MuteSink>(host: &M, noes: &Noes) {
+    for (key, request) in noes.due() {
+        tell(host.clone(), noes.clone(), key, request);
+    }
+}
+
+fn no(session_id: String, screen: String, target: BTreeMap<String, String>) -> MuteUiSessionRequest {
+    MuteUiSessionRequest { session_id, screen, target: target.into_iter().collect() }
 }
 
 /// Where a watch comes from: the host, or a script in a test.
@@ -123,7 +200,8 @@ async fn watch<S: WatchSource>(source: S, owner: u64, ask: Ask, updates: Updates
                         Ok(Some(message)) => {
                             backoff.reset();
                             if let Some(request) = message.event.and_then(|event| checked(event, &ask.workspace_id)) {
-                                updates.send(Update::Agent(AgentUpdate::Request { owner, request }));
+                                // In the stream's order, so that the newest of two is the one that wins.
+                                updates.send_in_order(Update::Agent(AgentUpdate::Request { owner, request })).await;
                             }
                         }
                         Err(LinkError::Refused(err)) if is_final(&err.code) => return,
@@ -148,36 +226,23 @@ pub(crate) struct Watches<S: WatchSource> {
     source: S,
     updates: Updates,
     lost: Arc<dyn Fn() + Send + Sync>,
-    wanted: Wanted,
     tasks: HashMap<u64, JoinHandle<()>>,
 }
 
 impl<S: WatchSource> Watches<S> {
-    /// Opens every watch the windows asked for before this connection.
-    pub(crate) fn new(source: S, updates: Updates, wanted: Wanted, lost: impl Fn() + Send + Sync + 'static) -> Self {
-        let mut watches = Self { source, updates, lost: Arc::new(lost), wanted, tasks: HashMap::new() };
-        let kept: Vec<(u64, Ask)> = watches.wanted.lock().iter().map(|(owner, ask)| (*owner, ask.clone())).collect();
-        for (owner, ask) in kept {
-            watches.start(owner, ask);
-        }
-        watches
+    pub(crate) fn new(source: S, updates: Updates, lost: impl Fn() + Send + Sync + 'static) -> Self {
+        Self { source, updates, lost: Arc::new(lost), tasks: HashMap::new() }
     }
 
-    fn start(&mut self, owner: u64, ask: Ask) {
+    pub(crate) fn watch(&mut self, owner: u64, workspace_id: String, screens: Vec<String>) {
+        let ask = Ask { workspace_id, screens };
         let task = tokio::spawn(watch(self.source.clone(), owner, ask, self.updates.clone(), self.lost.clone()));
         if let Some(old) = self.tasks.insert(owner, task) {
             old.abort();
         }
     }
 
-    pub(crate) fn watch(&mut self, owner: u64, workspace_id: String, screens: Vec<String>) {
-        let ask = Ask { workspace_id, screens };
-        self.wanted.lock().insert(owner, ask.clone());
-        self.start(owner, ask);
-    }
-
     pub(crate) fn unwatch(&mut self, owner: u64) {
-        self.wanted.lock().remove(&owner);
         if let Some(old) = self.tasks.remove(&owner) {
             old.abort();
         }
@@ -198,7 +263,7 @@ async fn get(client: &HostClient, workspace_id: &str, request_id: String) -> Res
     response.event.and_then(|event| checked(event, workspace_id)).ok_or(RpcFailure { code: String::new() })
 }
 
-pub(crate) fn dispatch(client: &HostClient, updates: &Updates, watches: &mut Watches<HostClient>, command: AgentCommand) {
+pub(crate) fn dispatch(client: &HostClient, updates: &Updates, watches: &mut Watches<HostClient>, noes: &Noes, command: AgentCommand) {
     match command {
         AgentCommand::Watch { owner, workspace_id, screens } => watches.watch(owner, workspace_id, screens),
         AgentCommand::Unwatch { owner } => watches.unwatch(owner),
@@ -210,32 +275,24 @@ pub(crate) fn dispatch(client: &HostClient, updates: &Updates, watches: &mut Wat
             });
         }
         AgentCommand::Mute { session_id, screen, target } => {
-            let client = client.clone();
-            tokio::spawn(async move {
-                let request = MuteUiSessionRequest { session_id, screen, target: target.into_iter().collect() };
-                if client.unary(&MUTE_UI_SESSION_RPC, &request).await.is_err() {
-                    eprintln!("the host was not told to mute a declined request");
-                }
-            });
+            let request = no(session_id, screen, target);
+            let key = noes.add(request.clone());
+            tell(client.clone(), noes.clone(), key, request);
         }
     }
 }
 
-/// A command while there is no connection: a watch is kept for the next one, a read fails, and a mute has no one to
-/// tell.
-pub(crate) fn offline(wanted: &Wanted, updates: &Updates, command: AgentCommand) {
+/// A command while there is no connection: there is nothing to watch, a read fails, and a no is kept.
+pub(crate) fn offline(noes: &Noes, updates: &Updates, command: AgentCommand) {
     match command {
-        AgentCommand::Watch { owner, workspace_id, screens } => {
-            wanted.lock().insert(owner, Ask { workspace_id, screens });
-        }
-        AgentCommand::Unwatch { owner } => {
-            wanted.lock().remove(&owner);
-        }
+        AgentCommand::Watch { .. } | AgentCommand::Unwatch { .. } => {}
         AgentCommand::Get { owner, request_id, .. } => {
             let result = Err(RpcFailure { code: "unavailable".to_owned() });
             updates.send(Update::Agent(AgentUpdate::Got { owner, request_id, result }));
         }
-        AgentCommand::Mute { .. } => {}
+        AgentCommand::Mute { session_id, screen, target } => {
+            noes.add(no(session_id, screen, target));
+        }
     }
 }
 

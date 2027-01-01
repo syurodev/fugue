@@ -199,6 +199,8 @@ mod subagents_store;
 mod task_controls;
 #[cfg(feature = "test-support")]
 mod test_support;
+#[cfg(feature = "test-support")]
+pub use test_support::SecretReads;
 mod transcript;
 mod transcript_actions;
 mod transcript_prompts;
@@ -220,9 +222,9 @@ pub use accounts_model::{
     QUOTA_STATUS_ALLOWED_WARNING, QUOTA_STATUS_REJECTED,
 };
 pub use age::{format_age, format_paused_chip, format_window_reset};
+pub use agent_requests::{AskReason, ShownRequest};
 pub use agent_screen::AgentScreen;
 pub use agent_store::{AgentEvent, AgentStore};
-// What an agent asks to be shown, typed and checked by the link (FUG-514).
 pub use approvals::ApprovalsStore;
 pub use approvals_draft::{too_long, Draft as AnswerDraft, QuestionDraft, SecretMode};
 pub use approvals_model::{ApprovalsState, Entry as ApprovalEntry, Phase as ApprovalPhase, MOVE_GUARD};
@@ -258,6 +260,7 @@ pub use env::{
     env_flag, env_switch, full_load, perf_enabled, LOAD_DIFF_LINES, LOAD_DIFF_SESSION, LOAD_QUIET_HISTORY, LOAD_STREAMING_SESSION,
 };
 pub use failure::{classify_host_error, classify_link_error, Failure, FailureAction, FailureCode, Tone};
+// What an agent asks to be shown, typed and checked by the link (FUG-514).
 pub use fugue_hostlink::{AgentAction, AgentEffect, AgentField, AgentFieldKind, AgentFieldRole, AgentLoad, AgentRequest, AgentValue};
 pub use fugue_hostlink::{ChangeKind, CodeCommand, CodeUpdate, FileAt, FileBody, FileRead, LinkVerdict, MarksAsk, RpcFailure};
 pub use fugue_hostlink::{ContextCategory, ContextUsage, McpServer, McpState, MAX_CALLBACK_URL_BYTES};

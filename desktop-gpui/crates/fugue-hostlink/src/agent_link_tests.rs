@@ -83,11 +83,15 @@ struct Rig {
     lost: Arc<AtomicUsize>,
 }
 
-fn rig(fake: &Fake, wanted: &Wanted) -> Rig {
-    let (queue, seen) = channel(64);
+fn rig(fake: &Fake) -> Rig {
+    rig_with(fake, 64)
+}
+
+fn rig_with(fake: &Fake, room: usize) -> Rig {
+    let (queue, seen) = channel(room);
     let lost = Arc::new(AtomicUsize::new(0));
     let counted = lost.clone();
-    let watches = Watches::new(fake.clone(), Updates::new(queue), wanted.clone(), move || {
+    let watches = Watches::new(fake.clone(), Updates::new(queue), move || {
         counted.fetch_add(1, Ordering::SeqCst);
     });
     Rig { watches, seen, lost }
@@ -125,7 +129,7 @@ fn refused(code: &str) -> LinkError {
 async fn each_window_watches_its_workspace_and_takes_its_own_requests() {
     let bad = Ok(Some(WatchResponse { event: Some(pb::UiEvent::default()) }));
     let fake = Fake::default().script(vec![bad, message("one")]).script(vec![message("two")]);
-    let mut rig = rig(&fake, &Wanted::default());
+    let mut rig = rig(&fake);
     rig.watches.watch(7, "ws-a".into(), vec!["example.editor".into()]);
     assert_eq!(next(&mut rig.seen).await, (7, "one".into(), "ws-a".into()), "the bad one is dropped, the stream goes on");
     rig.watches.watch(8, "ws-b".into(), Vec::new());
@@ -137,7 +141,7 @@ async fn each_window_watches_its_workspace_and_takes_its_own_requests() {
 #[tokio::test(start_paused = true)]
 async fn a_new_ask_closes_the_old_stream_and_unwatch_closes_the_last() {
     let fake = Fake::default();
-    let mut rig = rig(&fake, &Wanted::default());
+    let mut rig = rig(&fake);
     rig.watches.watch(1, "ws-a".into(), Vec::new());
     later(1).await;
     rig.watches.watch(1, "ws-b".into(), Vec::new());
@@ -146,13 +150,12 @@ async fn a_new_ask_closes_the_old_stream_and_unwatch_closes_the_last() {
     rig.watches.unwatch(1);
     later(1).await;
     assert_eq!(fake.alive(), 0);
-    assert!(rig.watches.wanted.lock().is_empty());
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_stream_that_ends_is_opened_again_with_growing_pauses() {
     let fake = Fake::default().script(vec![Ok(None)]).script(vec![Ok(None)]).script(vec![Err(refused("unavailable"))]);
-    let mut rig = rig(&fake, &Wanted::default());
+    let mut rig = rig(&fake);
     rig.watches.watch(1, "ws-a".into(), Vec::new());
     later(60).await;
     assert_eq!(fake.times(), [0.0, 0.5, 1.5, 3.5]);
@@ -164,7 +167,7 @@ async fn a_refusal_that_cannot_change_ends_the_watch() {
     for code in ["permission_denied", "invalid_argument", "unimplemented"] {
         let fake = Fake::default();
         locked(&fake.open_errors).push_back(refused(code));
-        let mut rig = rig(&fake, &Wanted::default());
+        let mut rig = rig(&fake);
         rig.watches.watch(1, "ws-a".into(), Vec::new());
         later(60).await;
         assert_eq!(fake.workspaces().len(), 1, "{code}");
@@ -172,24 +175,22 @@ async fn a_refusal_that_cannot_change_ends_the_watch() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_lost_connection_is_reported_and_the_next_one_watches_again() {
-    let wanted = Wanted::default();
+async fn a_lost_connection_is_reported_and_the_next_one_watches_only_when_asked() {
     let fake = Fake::default().script(vec![Err(LinkError::Unavailable)]);
-    let mut first = rig(&fake, &wanted);
+    let mut first = rig(&fake);
     first.watches.watch(1, "ws-a".into(), vec!["example.editor".into()]);
     later(60).await;
     assert_eq!((fake.workspaces().len(), first.lost.load(Ordering::SeqCst)), (1, 1));
     drop(first);
-    // While there is no connection, the window moves on and another opens and closes.
     let (queue, _seen) = channel(8);
-    let updates = Updates::new(queue);
-    let ask = |owner, workspace: &str| AgentCommand::Watch { owner, workspace_id: workspace.into(), screens: Vec::new() };
-    offline(&wanted, &updates, ask(1, "ws-b"));
-    offline(&wanted, &updates, ask(2, "ws-c"));
-    offline(&wanted, &updates, AgentCommand::Unwatch { owner: 2 });
-    let second = rig(&fake, &wanted);
+    let (updates, noes) = (Updates::new(queue), Noes::default());
+    offline(&noes, &updates, AgentCommand::Watch { owner: 1, workspace_id: "ws-b".into(), screens: Vec::new() });
+    // The app has not read the vault yet: an event taken now would be said as delivered and dropped.
+    let mut second = rig(&fake);
+    later(60).await;
+    assert_eq!((fake.workspaces(), fake.alive()), (vec!["ws-a".to_owned()], 0));
+    second.watches.watch(1, "ws-b".into(), Vec::new());
     later(1).await;
-    assert_eq!(fake.workspaces(), ["ws-a", "ws-b"]);
     assert_eq!(fake.alive(), 1);
     drop(second);
     later(1).await;
@@ -197,10 +198,87 @@ async fn a_lost_connection_is_reported_and_the_next_one_watches_again() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn what_one_stream_says_arrives_in_its_order_when_the_app_is_slow() {
+    let fake = Fake::default().script(vec![message("one"), message("two"), message("three")]);
+    let mut rig = rig_with(&fake, 1);
+    rig.watches.watch(1, "ws-a".into(), Vec::new());
+    later(1).await;
+    for expected in ["one", "two", "three"] {
+        assert_eq!(next(&mut rig.seen).await.1, expected);
+    }
+}
+
+/// A host that is told noes: what it heard, and how it answers, one answer each.
+#[derive(Clone, Default)]
+struct Told {
+    heard: Arc<Mutex<Vec<String>>>,
+    answers: Arc<Mutex<VecDeque<Result<(), RpcFailure>>>>,
+}
+
+impl MuteSink for Told {
+    async fn mute(&self, request: MuteUiSessionRequest) -> Result<(), RpcFailure> {
+        locked(&self.heard).push(request.session_id);
+        locked(&self.answers).pop_front().unwrap_or(Ok(()))
+    }
+}
+
+impl Told {
+    fn answering(self, code: &str) -> Self {
+        locked(&self.answers).push_back(Err(RpcFailure { code: code.into() }));
+        self
+    }
+
+    fn take(&self) -> Vec<String> {
+        std::mem::take(&mut *locked(&self.heard))
+    }
+}
+
+fn no_of(session_id: &str) -> AgentCommand {
+    AgentCommand::Mute { session_id: session_id.into(), screen: "example.editor".into(), target: BTreeMap::new() }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_no_said_with_no_connection_is_told_to_the_next_one_while_it_lasts() {
+    let (queue, _seen) = channel(8);
+    let (updates, noes, host) = (Updates::new(queue), Noes::default(), Told::default().answering("unavailable"));
+    offline(&noes, &updates, no_of("old"));
+    later(540).await;
+    offline(&noes, &updates, no_of("new"));
+    later(90).await;
+    // Ten minutes after the first, only the second is worth telling; that call is lost, so it is kept.
+    tell_kept(&host, &noes);
+    later(1).await;
+    assert_eq!(host.take(), ["new"]);
+    tell_kept(&host, &noes);
+    later(1).await;
+    assert_eq!(host.take(), ["new"]);
+    // Heard: not told again.
+    tell_kept(&host, &noes);
+    later(1).await;
+    assert!(host.take().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_no_the_host_refuses_is_dropped_and_the_noes_are_bounded() {
+    let (queue, _seen) = channel(8);
+    let (updates, noes, host) = (Updates::new(queue), Noes::default(), Told::default().answering("invalid_argument"));
+    for n in 0..=MAX_NOES {
+        offline(&noes, &updates, no_of(&n.to_string()));
+    }
+    tell_kept(&host, &noes);
+    later(1).await;
+    let heard = host.take();
+    assert_eq!((heard.len(), heard.first().map(String::as_str)), (MAX_NOES, Some("1")), "the oldest made room");
+    tell_kept(&host, &noes);
+    later(1).await;
+    assert!(host.take().is_empty(), "a refusal is an answer too");
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_read_with_no_connection_is_answered_as_a_failure() {
     let (queue, mut seen) = channel(8);
     let get = AgentCommand::Get { owner: 3, workspace_id: "ws".into(), request_id: "req-9".into() };
-    offline(&Wanted::default(), &Updates::new(queue), get);
+    offline(&Noes::default(), &Updates::new(queue), get);
     let Ok(Update::Agent(AgentUpdate::Got { owner, request_id, result })) = seen.try_recv() else {
         panic!("no answer");
     };

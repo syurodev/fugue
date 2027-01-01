@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use fugue_hostlink::{AgentCommand, AgentLoad, AgentRequest, AgentUpdate, Command, Handle, RpcFailure, Update, VaultStatus, VaultUpdate};
+use fugue_hostlink::{
+    AgentCommand, AgentLoad, AgentRequest, AgentUpdate, Command, Handle, LinkState, RpcFailure, Update, VaultStatus, VaultUpdate,
+};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -35,10 +37,17 @@ fn vault(rig: &mut Rig, state: &str, cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
+fn link(rig: &Rig, connected: bool, cx: &mut TestAppContext) {
+    let state = if connected { LinkState::Connected { host_version: String::new() } } else { LinkState::Disconnected };
+    rig.store.update(cx, |store, cx| store.apply(Update::Link(state), cx));
+    cx.run_until_parked();
+}
+
 fn rig(cx: &mut TestAppContext) -> Rig {
     let (handle, sent) = Handle::watched();
     let store = cx.new(|cx| SessionStore::linked(handle, None, cx));
     let mut rig = Rig { store, sent, vault_seq: 0 };
+    link(&rig, true, cx);
     vault(&mut rig, "unlocked", cx);
     rig
 }
@@ -222,8 +231,64 @@ fn a_no_takes_the_request_and_mutes_its_screen_and_target(cx: &mut TestAppContex
     watch(&window, Some("ws-a"), cx);
     arrive(&rig, &window, request("a", "ws-a", 9_000), cx);
     asked(&mut rig);
-    let held_now = window.agent.read_with(cx, |agent, _| agent.held().next().cloned());
-    window.agent.update(cx, |agent, cx| held_now.iter().for_each(|request| agent.decline(request, cx)));
+    window.agent.update(cx, |agent, cx| agent.decline("a", cx));
     assert!(held(&window, cx).is_empty());
     assert_eq!(asked(&mut rig), [format!(r#"mute sess-1 {SCREEN} {{"id": "a"}}"#)]);
+}
+
+#[gpui::test]
+fn a_new_connection_is_asked_anew_and_takes_nothing_before_the_vault_is_read(cx: &mut TestAppContext) {
+    let mut rig = rig(cx);
+    let window = window(&rig, 0, cx);
+    watch(&window, Some("ws-a"), cx);
+    asked(&mut rig);
+    link(&rig, false, cx);
+    assert_eq!(window.agent.read_with(cx, |agent, _| agent.watched().map(str::to_owned)), None);
+    watch(&window, Some("ws-b"), cx);
+    assert!(asked(&mut rig).is_empty(), "there is no connection to watch over");
+    link(&rig, true, cx);
+    // The event of a watch that was opened too soon: the vault of this connection is not read yet.
+    arrive(&rig, &window, request("early", "ws-a", 9_000), cx);
+    assert!(held(&window, cx).is_empty());
+    vault(&mut rig, "unlocked", cx);
+    watch(&window, Some("ws-a"), cx);
+    assert_eq!(asked(&mut rig), [format!("watch {} ws-a {SCREEN}", window.owner)], "the same ask as before is sent again");
+}
+
+#[gpui::test]
+fn a_move_keeps_the_card_that_was_read_for_where_it_moves(cx: &mut TestAppContext) {
+    let mut rig = rig(cx);
+    let window = window(&rig, 0, cx);
+    watch(&window, Some("ws-a"), cx);
+    arrive(&rig, &window, request("pushed", "ws-a", 9_000), cx);
+    let got = |request: Box<AgentRequest>, rig: &Rig, cx: &mut TestAppContext| {
+        window.agent.update(cx, |agent, cx| agent.report_got(*request, cx));
+        cx.run_until_parked();
+        let _ = rig;
+    };
+    got(request("card", "ws-b", 9_000), &rig, cx);
+    watch(&window, Some("ws-b"), cx);
+    assert_eq!(held(&window, cx), ["card"]);
+    watch(&window, Some("ws-c"), cx);
+    assert!(held(&window, cx).is_empty());
+    asked(&mut rig);
+}
+
+#[gpui::test]
+fn what_a_screen_was_given_goes_with_the_lock_but_not_with_a_vault_that_is_only_unread(cx: &mut TestAppContext) {
+    let mut rig = rig(cx);
+    let window = window(&rig, 0, cx);
+    let shown = |window: &Window, cx: &mut TestAppContext| {
+        window.agent.read_with(cx, |agent, _| agent.shown(SCREEN).map(|shown| shown.session_label.clone()))
+    };
+    window.agent.update(cx, |agent, cx| agent.record_shown(&request("a", "ws-a", 9_000), cx));
+    link(&rig, false, cx);
+    link(&rig, true, cx);
+    // An answer that is not the status, before the status: the gate is closed, nothing says that it locked.
+    let secrets = Update::Vault(VaultUpdate::Secrets { seq: 1, result: Ok(Vec::new()) });
+    rig.store.update(cx, |store, cx| store.apply(secrets, cx));
+    cx.run_until_parked();
+    assert_eq!(shown(&window, cx).as_deref(), Some("claude"));
+    vault(&mut rig, "locked", cx);
+    assert_eq!(shown(&window, cx), None);
 }

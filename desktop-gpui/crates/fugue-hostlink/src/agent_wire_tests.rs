@@ -94,6 +94,16 @@ fn what_must_be_there_must_be_there() {
 }
 
 #[test]
+fn long_texts_the_host_took_and_then_normalised_are_not_dropped() {
+    // U+0958 is 3 bytes as an agent sends it and 6 as NFC writes it, which is what the host hands on. Two fields of
+    // 32 KiB each are within the host's 64 KiB, and arrive as 128 KiB.
+    let composed = "\u{915}\u{93c}".repeat((32 << 10) / 3);
+    let field = || value("m", pb::UiFieldKind::Multiline, &composed);
+    assert!(composed.len() * 2 > 64 << 10);
+    assert!(check(with_draft(vec![field(), field()]), "ws").is_ok());
+}
+
+#[test]
 fn counts_and_lengths_are_capped() {
     let text = |bytes: usize| value("t", pb::UiFieldKind::Text, &"x".repeat(bytes));
     let long = |bytes: usize| value("m", pb::UiFieldKind::Multiline, &"x".repeat(bytes));
@@ -101,7 +111,9 @@ fn counts_and_lengths_are_capped() {
     assert!(check(with_draft(vec![text((8 << 10) + 1)]), "ws").is_err());
     assert!(check(with_draft(vec![text(8 << 10), text(8 << 10), text(1)]), "ws").is_err(), "the values together");
     assert!(check(with_draft(vec![long(64 << 10)]), "ws").is_ok());
-    assert!(check(with_draft(vec![long(40 << 10), long(25 << 10)]), "ws").is_err(), "the long texts together");
+    assert!(check(with_draft(vec![long((64 << 10) + 1)]), "ws").is_err());
+    assert!(check(with_draft(vec![long(64 << 10), long(64 << 10)]), "ws").is_ok(), "twice the room: the host counts before NFC");
+    assert!(check(with_draft(vec![long(64 << 10), long(64 << 10), long(1)]), "ws").is_err(), "the long texts together");
     assert!(check(with_draft(vec![text(0); 32]), "ws").is_ok());
     assert!(check(with_draft(vec![text(0); 33]), "ws").is_err());
     let attribute = || value("key", pb::UiFieldKind::Text, "v");

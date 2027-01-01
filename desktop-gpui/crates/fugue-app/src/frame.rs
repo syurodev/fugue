@@ -317,14 +317,7 @@ impl AppFrame {
         if opened == Opened::Refused {
             return;
         }
-        match kind {
-            SlotKind::Accounts => self.accounts.update(cx, |view, cx| view.opened(cx)),
-            SlotKind::Vault => self.vault_opened(cx),
-            SlotKind::Inbox => self.inbox.update(cx, |view, cx| view.opened(focus, cx)),
-            SlotKind::Code => self.code_opened(cx),
-            SlotKind::Database => self.database_opened(from, cx),
-            _ => {}
-        }
+        self.slot_opened(kind, from, focus, true, cx);
         if take_focus {
             self.focus_request = true;
         }
