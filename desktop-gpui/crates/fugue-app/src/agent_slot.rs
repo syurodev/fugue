@@ -2,14 +2,20 @@
 //! for it without taking anything from the user, or none, which the user is told.
 
 use fugue_store::{Opened, SlotId, SlotKind, Split};
-use gpui::{Context, Window};
+use gpui::{Context, SharedString, Window};
 
 use crate::frame::AppFrame;
+use crate::slot_content::module_label;
 
 /// A slot is there or could be made, and a maximized one stands in the way.
 pub(crate) const RESTORE_SLOT: &str = "An agent wants to show something. Restore the slot to see it.";
 /// The grid has no room for another slot.
 pub(crate) const CLOSE_SLOT: &str = "An agent wants to show something. Close a slot to see it.";
+
+/// Only the user may open the slot yet, named `label` as the app names its module.
+pub(crate) fn open_words(label: &str) -> SharedString {
+    format!("An agent wants to show something. Open {label} to see it.").into()
+}
 /// How often at most the user is told.
 const ROOM_EVERY_MS: i64 = 60_000;
 
@@ -92,18 +98,22 @@ impl AppFrame {
     }
 
     /// What the user can do for a request of `kind` that has no slot on screen. Restoring is enough when its slot is
-    /// there or one could be made; else only closing one helps.
-    pub(crate) fn room_words(&self, kind: SlotKind, window: &Window, cx: &Context<Self>) -> &'static str {
-        let restoring = self.grid.maximized().is_some() && (self.grid.is_open(kind) || self.place_for_agent(window, cx).is_some());
-        if restoring {
-            RESTORE_SLOT
-        } else {
-            CLOSE_SLOT
+    /// there or one could be made. With room, and a stored layout still to be restored, no request may open the slot:
+    /// the user's own press does. Else only closing one helps.
+    pub(crate) fn room_words(&self, kind: SlotKind, window: &Window, cx: &Context<Self>) -> SharedString {
+        let (open, room) = (self.grid.is_open(kind), self.place_for_agent(window, cx).is_some());
+        if self.grid.maximized().is_some() && (open || room) {
+            return RESTORE_SLOT.into();
+        }
+        let unsettled = !self.layout.read(cx).restore_settled();
+        match module_label(kind).filter(|_| unsettled && room && !open) {
+            Some(label) => open_words(label),
+            None => CLOSE_SLOT.into(),
         }
     }
 
     /// `words` while something waits without room. Said once, and again only after nothing has waited.
-    pub(crate) fn say_room(&mut self, words: Option<&'static str>, cx: &mut Context<Self>) {
+    pub(crate) fn say_room(&mut self, words: Option<SharedString>, cx: &mut Context<Self>) {
         let Some(words) = words else {
             self.agent.room.told = false;
             return;

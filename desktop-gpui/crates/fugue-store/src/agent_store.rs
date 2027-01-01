@@ -13,11 +13,12 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use fugue_hostlink::{AgentCommand, AgentRequest, AgentUpdate, Command, Handle};
-use gpui::{App, Context, EventEmitter, Task};
+use fugue_hostlink::{AgentCommand, AgentRequest, AgentUpdate, Command, Handle, VaultEpoch};
+use gpui::{App, Context, Entity, EventEmitter, Task};
 
 use crate::agent_requests::{AgentRequests, AskReason};
 use crate::shown_union::WindowKey;
+use crate::vault::VaultStore;
 
 /// What the window tells its frame beside the change of what it holds.
 #[derive(Debug, PartialEq, Eq)]
@@ -30,10 +31,14 @@ pub enum AgentEvent {
 
 pub struct AgentStore {
     key: WindowKey,
+    /// Read for its epoch: what was asked for before a lock is not taken after it.
+    vault: Entity<VaultStore>,
     /// `None` in the demo.
     host: Option<Handle>,
     /// What the host was last asked to watch: the workspace and the screens.
     asked: Option<(String, Vec<String>)>,
+    /// The workspace the window shows, with a connection or without one.
+    in_view: Option<String>,
     /// False while there is no connection. A watch lives as long as its connection, so none is asked for then.
     online: bool,
     requests: AgentRequests,
@@ -46,9 +51,9 @@ pub struct AgentStore {
 impl EventEmitter<AgentEvent> for AgentStore {}
 
 impl AgentStore {
-    pub(crate) fn new(key: WindowKey, host: Option<Handle>) -> Self {
+    pub(crate) fn new(key: WindowKey, host: Option<Handle>, vault: Entity<VaultStore>) -> Self {
         let now = Rc::new(|_: &App| chrono::Utc::now().timestamp_millis());
-        Self { key, host, asked: None, online: true, requests: AgentRequests::default(), timer: None, now }
+        Self { key, vault, host, asked: None, in_view: None, online: true, requests: AgentRequests::default(), timer: None, now }
     }
 
     pub(crate) fn key(&self) -> WindowKey {
@@ -66,23 +71,30 @@ impl AgentStore {
     }
 
     /// The window shows `workspace` and can draw `screens`; `None` while it shows none, or nothing may be shown. The
-    /// host is told when that changed, and what is held for another workspace is dropped.
+    /// host is told when that changed, and what is held for another workspace is dropped once the window has moved.
     pub fn watch(&mut self, workspace: Option<&str>, screens: &[&str], cx: &mut Context<Self>) {
-        let workspace = workspace.filter(|_| self.online);
-        let next = workspace.map(|id| (id.to_owned(), screens.iter().map(|screen| (*screen).to_owned()).collect()));
-        if next == self.asked {
-            return;
-        }
-        self.asked = next.clone();
-        let owner = self.key.raw();
-        self.send(match next {
-            Some((workspace_id, screens)) => AgentCommand::Watch { owner, workspace_id, screens },
-            None => AgentCommand::Unwatch { owner },
-        });
+        // A move is to another workspace, or away from the one being watched. With no connection, or before the new
+        // one is asked, none being known is no move.
         let dropped = match workspace {
-            Some(id) => self.requests.keep_workspace(id),
-            None => self.requests.clear(),
+            Some(id) if self.in_view.as_deref() != Some(id) => {
+                self.in_view = Some(id.to_owned());
+                self.requests.keep_workspace(id)
+            }
+            None if self.asked.is_some() => {
+                self.in_view = None;
+                self.requests.clear()
+            }
+            _ => false,
         };
+        let next = workspace.filter(|_| self.online).map(|id| (id.to_owned(), screens.iter().map(|screen| (*screen).to_owned()).collect()));
+        if next != self.asked {
+            self.asked = next.clone();
+            let owner = self.key.raw();
+            self.send(match next {
+                Some((workspace_id, screens)) => AgentCommand::Watch { owner, workspace_id, screens },
+                None => AgentCommand::Unwatch { owner },
+            });
+        }
         if dropped {
             self.arm(cx);
             cx.notify();
@@ -104,6 +116,11 @@ impl AgentStore {
     /// The workspace the host watches for this window.
     pub fn watched(&self) -> Option<&str> {
         self.asked.as_ref().map(|(id, _)| id.as_str())
+    }
+
+    /// The workspace the window showed last, which a lost connection does not change.
+    pub fn in_view(&self) -> Option<&str> {
+        self.in_view.as_deref()
     }
 
     /// The vault stands in front of the app: every request held here is dropped.
@@ -139,6 +156,8 @@ impl AgentStore {
                 }
             }
             // The user asked for it, whatever the window shows.
+            // One read before a lock may be answered after the unlock: the lock dropped it.
+            AgentUpdate::Got { asked_in, .. } if asked_in != self.epoch(cx) => {}
             AgentUpdate::Got { request_id, result, .. } => match result {
                 Ok(request) => {
                     if !self.hold(*request, true, cx) {
@@ -277,9 +296,13 @@ impl AgentStore {
 
     /// Reads the request that waits under `request_id`, of a session of `workspace_id`: the card of an action. It then
     /// arrives as any request does; one that no longer waits is said with `AgentEvent::Gone`.
-    pub fn open_request(&mut self, request_id: &str, workspace_id: &str) {
+    pub fn open_request(&mut self, request_id: &str, workspace_id: &str, cx: &App) {
         let (owner, request_id, workspace_id) = (self.key.raw(), request_id.to_owned(), workspace_id.to_owned());
-        self.send(AgentCommand::Get { owner, workspace_id, request_id });
+        self.send(AgentCommand::Get { owner, workspace_id, request_id, asked_in: self.epoch(cx) });
+    }
+
+    fn epoch(&self, cx: &App) -> VaultEpoch {
+        self.vault.read(cx).state().epoch()
     }
 
     /// A request as the link hands it out, for the tests of the app.
@@ -291,15 +314,16 @@ impl AgentStore {
     /// The host's answer to `open_request`.
     #[cfg(any(test, feature = "test-support"))]
     pub fn report_got(&mut self, request: AgentRequest, cx: &mut Context<Self>) {
-        let request_id = request.request_id.clone();
-        self.apply(AgentUpdate::Got { owner: self.key.raw(), request_id, result: Ok(Box::new(request)) }, cx);
+        let (request_id, asked_in) = (request.request_id.clone(), self.epoch(cx));
+        self.apply(AgentUpdate::Got { owner: self.key.raw(), request_id, asked_in, result: Ok(Box::new(request)) }, cx);
     }
 
     /// The host's answer that nothing waits under this id.
     #[cfg(any(test, feature = "test-support"))]
     pub fn report_gone(&mut self, request_id: &str, cx: &mut Context<Self>) {
         let result = Err(fugue_hostlink::RpcFailure { code: "not_found".to_owned() });
-        self.apply(AgentUpdate::Got { owner: self.key.raw(), request_id: request_id.to_owned(), result }, cx);
+        let (request_id, asked_in) = (request_id.to_owned(), self.epoch(cx));
+        self.apply(AgentUpdate::Got { owner: self.key.raw(), request_id, asked_in, result }, cx);
     }
 
     /// Reads time from the test's own clock, so an expiry is reached by advancing it.

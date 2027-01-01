@@ -7,6 +7,7 @@ use tokio::sync::mpsc::{channel, Receiver};
 
 use super::*;
 use crate::error::HostError;
+use crate::pb::host::ErrorDetail;
 use crate::pb::uiactions as pb;
 
 type Step = Result<Option<WatchResponse>, LinkError>;
@@ -208,80 +209,152 @@ async fn what_one_stream_says_arrives_in_its_order_when_the_app_is_slow() {
     }
 }
 
-/// A host that is told noes: what it heard, and how it answers, one answer each.
+/// A host that is told noes: what it heard and when, and how it answers, one answer each.
 #[derive(Clone, Default)]
 struct Told {
-    heard: Arc<Mutex<Vec<String>>>,
-    answers: Arc<Mutex<VecDeque<Result<(), RpcFailure>>>>,
+    heard: Arc<Mutex<Vec<(String, Instant)>>>,
+    answers: Arc<Mutex<VecDeque<LinkError>>>,
 }
 
 impl MuteSink for Told {
-    async fn mute(&self, request: MuteUiSessionRequest) -> Result<(), RpcFailure> {
-        locked(&self.heard).push(request.session_id);
-        locked(&self.answers).pop_front().unwrap_or(Ok(()))
+    async fn mute(&self, request: MuteUiSessionRequest) -> Result<(), LinkError> {
+        locked(&self.heard).push((request.session_id, Instant::now()));
+        locked(&self.answers).pop_front().map_or(Ok(()), Err)
     }
 }
 
 impl Told {
-    fn answering(self, code: &str) -> Self {
-        locked(&self.answers).push_back(Err(RpcFailure { code: code.into() }));
+    fn answering(self, errors: impl IntoIterator<Item = LinkError>) -> Self {
+        locked(&self.answers).extend(errors);
         self
     }
 
     fn take(&self) -> Vec<String> {
-        std::mem::take(&mut *locked(&self.heard))
+        std::mem::take(&mut *locked(&self.heard)).into_iter().map(|(session, _)| session).collect()
     }
+}
+
+fn host_refused(code: &str, public: &str) -> LinkError {
+    let detail = (!public.is_empty()).then(|| ErrorDetail { code: public.into(), ..Default::default() });
+    LinkError::Refused(Box::new(HostError { code: code.into(), detail }))
 }
 
 fn no_of(session_id: &str) -> AgentCommand {
     AgentCommand::Mute { session_id: session_id.into(), screen: "example.editor".into(), target: BTreeMap::new() }
 }
 
+/// The loop of one connection, running until it is aborted, as a connection that ends drops it.
+fn connection(host: &Told, noes: &Noes) -> JoinHandle<Infallible> {
+    tokio::spawn(tell(host.clone(), noes.clone()))
+}
+
+fn updates() -> (Updates, Receiver<Update>) {
+    let (queue, seen) = channel(8);
+    (Updates::new(queue), seen)
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_no_said_with_no_connection_is_told_to_the_next_one_while_it_lasts() {
-    let (queue, _seen) = channel(8);
-    let (updates, noes, host) = (Updates::new(queue), Noes::default(), Told::default().answering("unavailable"));
+    let ((updates, _seen), noes, host) = (updates(), Noes::default(), Told::default());
     offline(&noes, &updates, no_of("old"));
     later(540).await;
     offline(&noes, &updates, no_of("new"));
     later(90).await;
-    // Ten minutes after the first, only the second is worth telling; that call is lost, so it is kept.
-    tell_kept(&host, &noes);
+    // Ten minutes after the first, only the second is worth telling.
+    let first = connection(&host, &noes);
     later(1).await;
     assert_eq!(host.take(), ["new"]);
-    tell_kept(&host, &noes);
-    later(1).await;
-    assert_eq!(host.take(), ["new"]);
-    // Heard: not told again.
-    tell_kept(&host, &noes);
+    // Heard: not told again, on this connection or the next.
+    later(120).await;
+    first.abort();
+    let second = connection(&host, &noes);
     later(1).await;
     assert!(host.take().is_empty());
+    second.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_no_that_fails_in_passing_is_tried_again_on_the_same_connection() {
+    let failures = [
+        LinkError::Unavailable,
+        host_refused("internal", ""),
+        host_refused("resource_exhausted", ""),
+        host_refused("aborted", ""),
+        // The public code of the detail does not decide: the host could not look just now.
+        host_refused("unavailable", "not_found"),
+    ];
+    let ((updates, _seen), noes, host) = (updates(), Noes::default(), Told::default().answering(failures));
+    let live = connection(&host, &noes);
+    offline(&noes, &updates, no_of("s"));
+    later(60).await;
+    let heard: Vec<Instant> = locked(&host.heard).iter().map(|(_, at)| *at).collect();
+    assert_eq!(heard.len(), 6, "five failures, then heard");
+    let pauses: Vec<u128> = heard.windows(2).map(|pair| (pair[1] - pair[0]).as_millis()).collect();
+    assert_eq!(pauses, [500, 1_000, 2_000, 4_000, 8_000]);
+    // Heard: nothing is left to try.
+    host.take();
+    later(600).await;
+    assert!(host.take().is_empty());
+    live.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_no_that_keeps_failing_is_given_up_when_the_host_would_have_forgotten_it() {
+    let failures = std::iter::repeat_with(|| LinkError::Unavailable).take(100);
+    let ((updates, _seen), noes, host) = (updates(), Noes::default(), Told::default().answering(failures));
+    let live = connection(&host, &noes);
+    offline(&noes, &updates, no_of("s"));
+    later(700).await;
+    assert!((20..40).contains(&host.take().len()), "bounded by the pauses");
+    later(700).await;
+    assert!(host.take().is_empty());
+    // Nothing waits now, and a new one is told at once.
+    locked(&host.answers).clear();
+    offline(&noes, &updates, no_of("next"));
+    later(1).await;
+    assert_eq!(host.take(), ["next"]);
+    live.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_no_does_not_wait_out_the_pause_of_an_old_one() {
+    let failures = std::iter::repeat_with(|| LinkError::Unavailable).take(100);
+    let ((updates, _seen), noes, host) = (updates(), Noes::default(), Told::default().answering(failures));
+    let live = connection(&host, &noes);
+    offline(&noes, &updates, no_of("old"));
+    // The pauses are at their longest by now, and the next try of the old one is more than a second away.
+    later(300).await;
+    host.take();
+    offline(&noes, &updates, no_of("new"));
+    later(1).await;
+    assert_eq!(host.take(), ["old", "new", "old", "new"], "at once, and then after the short pauses again");
+    live.abort();
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_no_the_host_refuses_is_dropped_and_the_noes_are_bounded() {
-    let (queue, _seen) = channel(8);
-    let (updates, noes, host) = (Updates::new(queue), Noes::default(), Told::default().answering("invalid_argument"));
+    let refusals = ["invalid_argument", "not_found", "permission_denied", "unimplemented"].map(|code| host_refused(code, ""));
+    let ((updates, _seen), noes) = (updates(), Noes::default());
+    let host = Told::default().answering(refusals);
     for n in 0..=MAX_NOES {
         offline(&noes, &updates, no_of(&n.to_string()));
     }
-    tell_kept(&host, &noes);
-    later(1).await;
+    let live = connection(&host, &noes);
+    later(600).await;
     let heard = host.take();
-    assert_eq!((heard.len(), heard.first().map(String::as_str)), (MAX_NOES, Some("1")), "the oldest made room");
-    tell_kept(&host, &noes);
-    later(1).await;
-    assert!(host.take().is_empty(), "a refusal is an answer too");
+    assert_eq!((heard.len(), heard.first().map(String::as_str)), (MAX_NOES, Some("1")), "the oldest made room, each was told once");
+    live.abort();
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_read_with_no_connection_is_answered_as_a_failure() {
     let (queue, mut seen) = channel(8);
-    let get = AgentCommand::Get { owner: 3, workspace_id: "ws".into(), request_id: "req-9".into() };
+    let asked_in = ("host-1".to_owned(), 4);
+    let get = AgentCommand::Get { owner: 3, workspace_id: "ws".into(), request_id: "req-9".into(), asked_in: asked_in.clone() };
     offline(&Noes::default(), &Updates::new(queue), get);
-    let Ok(Update::Agent(AgentUpdate::Got { owner, request_id, result })) = seen.try_recv() else {
+    let Ok(Update::Agent(AgentUpdate::Got { owner, request_id, asked_in: back, result })) = seen.try_recv() else {
         panic!("no answer");
     };
-    assert_eq!((owner, request_id.as_str()), (3, "req-9"));
+    assert_eq!((owner, request_id.as_str(), back), (3, "req-9", asked_in));
     assert_eq!(result.err().map(|failure| failure.code), Some("unavailable".to_owned()));
 }

@@ -223,11 +223,14 @@ async fn serve(
     follow::resume(&mut subs, updates, followed);
     let lost = internal_tx.clone();
     let mut watches = agent_link::Watches::new(client.clone(), updates.clone(), move || drop(lost.send(Internal::Lost)));
-    agent_link::tell_kept(client, noes);
+    // Polled here and not spawned, so that it stops with the connection.
+    let telling = agent_link::tell(client.clone(), noes.clone());
+    tokio::pin!(telling);
 
     loop {
         tokio::select! {
             () = client.closed() => return Exit::Lost,
+            never = &mut telling => match never {},
             command = commands.recv() => match command {
                 None => return Exit::Quit,
                 Some(Command::Retry) => {}

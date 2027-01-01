@@ -2278,7 +2278,7 @@ nothing by itself. This part serves every module.
 3. If the module must do something when its slot is opened, its line is in `slot_opened`, which a press uses too.
 
 With `load` on click, before the click nothing is read that reaches another machine and the item is not opened. A module
-may read its own list from the Fugue host.
+may read its own list from the Fugue host, and restore from it what the user already had open (a tab, for one).
 
 No module has a screen yet, so the table is empty.
 
@@ -2286,12 +2286,13 @@ No module has a screen yet, so the table is empty.
   `MuteUISession`. An event is checked on arrival (size, counts, lengths, known kinds) and a bad one is dropped whole.
   Values are plain text: never logged, never in `Debug`. A stream that ends is opened again with the topics' pauses. A
   new connection opens no watch by itself: the app asks once it has read the vault. A no the host could not be told is
-  sent on a later connection, for ten minutes.
+  tried again with the same pauses, on this connection and the next, for ten minutes. One that the Connect code says no
+  retry can fix is dropped.
 - **Store** (`fugue-store`, `agent_*.rs`): each window has an `AgentStore`. The latest request per screen and target
-  wins, one that ran out is dropped, a move to another workspace drops what was for the one left, and a vault lock drops
-  everything. The request a screen was given stays known, whole (`shown`), while the module's view reports it
-  (`showing`), with its slot open or closed. It also goes when the screen gets another, the vault changes or a session
-  that was in a slot is gone. A banner reads `AppFrame::agent_shown` when it draws and stores nothing; dismissing it
+  wins, one that ran out is dropped, a move to another workspace (also one made with no connection) drops what was for
+  the one left, and a vault lock drops everything, an answer still on its way to a card's read included. The request a
+  screen was given stays known, whole (`shown`), while the module's view reports it (`showing`), with its slot open or
+  closed. It also goes when the screen gets another, the vault changes or a session that was in a slot is gone. A banner reads `AppFrame::agent_shown` when it draws and stores nothing; dismissing it
   only marks the request (`dismissed`), since the page may still hold the form.
 - **Frame**: the window watches the workspace of the active slot's draft, else of the session the person is on or left
   last, else the one in view. The watch is open also with no screen, so that an agent is told "not supported" and not
@@ -2304,8 +2305,9 @@ No module has a screen yet, so the table is empty.
   workspace just before the request is shown, so a question that is answered no moves nothing.
 - **No room**: the window says once that something waits ("Restore the slot to see it" when restoring is enough, else
   "Close a slot to see it"), says it again only after nothing has waited and at most once a minute, and tries again at
-  each change of the grid until the request runs out (30 s). While the saved layout is still to be restored nothing is
-  said: there may be room.
+  each change of the grid until the request runs out (30 s). While the saved layout is still to be restored and there
+  is room, only the user's own press may open the slot, so it says which ("Open Accounts to see it"). Before the first
+  answer about that layout nothing is said.
 - **Two windows on one workspace**: the host sends a request to the window whose watch is newest, which need not be the
   one the user is in.
 - **A yes first**: unsaved work, or a draft for a saved item the session did not open itself, is never written over. The

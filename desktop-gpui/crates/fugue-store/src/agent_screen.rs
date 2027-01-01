@@ -18,8 +18,8 @@ pub trait AgentScreen: 'static + Sized {
     /// Opens `request.screen` with the request's target, view, load, draft or result id, in the workspace it names. The
     /// slot is on screen already and shows that workspace. Take no keyboard focus, and save and run nothing. With
     /// `AgentLoad::OnClick`, before the user clicks, read nothing that reaches another machine and do not open the
-    /// item; the module's own list may be read from the Fugue host. Every string of `request` is untrusted: plain
-    /// text, never logged.
+    /// item. The module's own list may be read from the Fugue host, and what the user already had open may be restored
+    /// from it. Every string of `request` is untrusted: plain text, never logged.
     fn show(&mut self, request: Rc<AgentRequest>, window: &mut Window, cx: &mut Context<Self>);
 
     /// True while showing `request` would write over, or hide, work that is not saved. Nothing is then moved or shown:

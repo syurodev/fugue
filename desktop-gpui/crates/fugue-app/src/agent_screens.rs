@@ -159,11 +159,11 @@ impl AppFrame {
     /// last, else the one in view.
     fn agent_workspace(&self, cx: &Context<Self>) -> Option<String> {
         let window = self.window_state.read(cx);
-        let watched = window.agent().read(cx).watched().map(str::to_owned);
+        let last = window.agent().read(cx).in_view().map(str::to_owned);
         let tree = self.store.read(cx).tree();
         // Before the host's first list, and while the link is down, nothing new is known.
         if !tree.listed() {
-            return watched;
+            return last;
         }
         let listed = |id: &str| !id.is_empty() && tree.workspaces().iter().any(|ws| ws.id == id);
         let draft = window.draft().filter(|id| self.draft_slot == Some(self.grid.active()) && listed(id));
@@ -172,9 +172,9 @@ impl AppFrame {
         }
         let session = self.person_session();
         let own = session.and_then(|session| self.session_workspace(session, cx));
-        // A session whose place is not known yet (one that just started) leaves the watch where it is.
-        let stays = session.is_some() && watched.as_deref().is_some_and(listed);
-        own.or_else(|| watched.filter(|_| stays)).or_else(|| self.vault_workspace(cx).map(|(id, _)| id))
+        // A session whose place is not known yet (one that just started) leaves the watch where it was.
+        let stays = session.is_some() && last.as_deref().is_some_and(listed);
+        own.or_else(|| last.filter(|_| stays)).or_else(|| self.vault_workspace(cx).map(|(id, _)| id))
     }
 
     /// The old value of `field` for the request, as its module says it.
@@ -211,7 +211,8 @@ impl AppFrame {
         let requests = self.window_state.read(cx).agent().clone();
         // Opening a slot changes the grid, which gives up a stored layout that is still to be restored: only the user
         // does that.
-        let settled = self.layout.read(cx).restore_settled();
+        let layout = self.layout.read(cx);
+        let (settled, answered) = (layout.restore_settled(), layout.read_answered());
         let unplaced: Vec<(Rc<AgentRequest>, bool)> =
             requests.read(cx).unplaced().map(|(request, pressed)| (request.clone(), pressed)).collect();
         // Slots made here, whose module has not had its opening step.
@@ -279,8 +280,8 @@ impl AppFrame {
             }
         }
         self.forget_unshown(cx);
-        // While the restore is unsettled there may be room that no request may use yet, so none is said to be missing.
-        if settled || without_room.is_none() {
+        // Until the first answer about the stored layout nothing is said: the restore may still bring the slot.
+        if settled || answered || without_room.is_none() {
             self.say_room(without_room, cx);
         }
     }

@@ -5,15 +5,18 @@
 //! by itself, because the app asks again once it has read the vault, and an event before that would be said as
 //! delivered and dropped. The host gives an event to the newest watch of a workspace and keeps nothing for a window
 //! that comes later, so a replaced ask closes the old stream. A stream that ends is opened again with the pauses of the
-//! topics. A no the host could not be told is kept for the next connection.
+//! topics. A no the host could not be told is tried again, on this connection and then on the next, for as long as the
+//! host would have kept it.
 //!
 //! Owner: hostlink. Callers: `worker.rs`; the store sends the commands.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::convert::Infallible;
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
@@ -36,14 +39,18 @@ const MUTE_LASTS: Duration = Duration::from_secs(600);
 /// The most noes kept; past it the oldest goes.
 const MAX_NOES: usize = 32;
 
+/// Which state of the vault the app was in: the host's incarnation and the revision of its status.
+pub type VaultEpoch = (String, u64);
+
 /// `owner` is the window's token: every window hears every answer, and takes only its own.
 pub enum AgentCommand {
     /// The window shows this workspace and can draw these screens. Replaces what it asked before.
     Watch { owner: u64, workspace_id: String, screens: Vec<String> },
     /// The window is gone, or shows nothing that can be asked for.
     Unwatch { owner: u64 },
-    /// The request that waits under this id, of a session of this workspace (a card of an action).
-    Get { owner: u64, workspace_id: String, request_id: String },
+    /// The request that waits under this id, of a session of this workspace (a card of an action). `asked_in` comes back
+    /// with the answer as it was given.
+    Get { owner: u64, workspace_id: String, request_id: String, asked_in: VaultEpoch },
     /// The user said no: this screen and target of this session stay quiet for a while.
     Mute { session_id: String, screen: String, target: BTreeMap<String, String> },
 }
@@ -57,6 +64,7 @@ pub enum AgentUpdate {
     Got {
         owner: u64,
         request_id: String,
+        asked_in: VaultEpoch,
         result: Result<Box<AgentRequest>, RpcFailure>,
     },
 }
@@ -81,15 +89,19 @@ struct Held {
 
 /// The noes the host has not answered, kept across connections. Clones share it.
 #[derive(Clone, Default)]
-pub(crate) struct Noes(Arc<Mutex<Held>>);
+pub(crate) struct Noes {
+    held: Arc<Mutex<Held>>,
+    /// Woken by each no added.
+    added: Arc<Notify>,
+}
 
 impl Noes {
     fn lock(&self) -> MutexGuard<'_, Held> {
         // Each change is one push or remove, so a panic elsewhere leaves nothing half done.
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn add(&self, request: MuteUiSessionRequest) -> u64 {
+    fn add(&self, request: MuteUiSessionRequest) {
         let mut held = self.lock();
         held.next += 1;
         let key = held.next;
@@ -97,51 +109,76 @@ impl Noes {
             held.noes.pop_front();
         }
         held.noes.push_back(No { key, at: Instant::now(), request });
-        key
+        self.added.notify_one();
     }
 
     fn done(&self, key: u64) {
         self.lock().noes.retain(|no| no.key != key);
     }
 
-    /// Those still worth telling; the others are dropped.
-    fn due(&self) -> Vec<(u64, MuteUiSessionRequest)> {
+    /// Those still worth telling, the others being dropped, and the number of the newest ever added.
+    fn due(&self) -> (u64, Vec<(u64, MuteUiSessionRequest)>) {
         let mut held = self.lock();
         held.noes.retain(|no| no.at.elapsed() < MUTE_LASTS);
-        held.noes.iter().map(|no| (no.key, no.request.clone())).collect()
+        (held.next, held.noes.iter().map(|no| (no.key, no.request.clone())).collect())
+    }
+
+    /// Returns once a no was added after the one numbered `seen`.
+    async fn added_after(&self, seen: u64) {
+        // A wake may be left over from a no that was read already; one added after this look leaves its own.
+        while self.lock().next <= seen {
+            self.added.notified().await;
+        }
     }
 }
 
 /// Who is told a no: the host, or a script in a test.
-pub(crate) trait MuteSink: Clone + Send + Sync + 'static {
-    fn mute(&self, request: MuteUiSessionRequest) -> impl Future<Output = Result<(), RpcFailure>> + Send;
+pub(crate) trait MuteSink: Send + Sync {
+    fn mute(&self, request: MuteUiSessionRequest) -> impl Future<Output = Result<(), LinkError>> + Send;
 }
 
 impl MuteSink for HostClient {
-    async fn mute(&self, request: MuteUiSessionRequest) -> Result<(), RpcFailure> {
-        self.unary(&MUTE_UI_SESSION_RPC, &request).await.map(drop).map_err(RpcFailure::from)
+    async fn mute(&self, request: MuteUiSessionRequest) -> Result<(), LinkError> {
+        self.unary(&MUTE_UI_SESSION_RPC, &request).await.map(drop)
     }
 }
 
-fn tell<M: MuteSink>(host: M, noes: Noes, key: u64, request: MuteUiSessionRequest) {
-    tokio::spawn(async move {
-        match host.mute(request).await {
-            // The connection went, or said nothing: the next one tells it again.
-            Err(failure) if failure.code == "unavailable" || failure.code.is_empty() => {}
-            answered => {
-                noes.done(key);
-                if answered.is_err() {
-                    eprintln!("the host refused to mute a declined request");
-                }
-            }
-        }
-    });
+/// The code of a failure that no retry can fix: judged by the Connect code, not by the public code in its detail.
+fn lost_cause(error: &LinkError) -> Option<&str> {
+    match error {
+        LinkError::Refused(host) if is_final(&host.code) => Some(&host.code),
+        LinkError::NotAllowed(_) | LinkError::RequestTooLarge(_) => Some("not sent"),
+        _ => None,
+    }
 }
 
-/// A new connection tells what the last one could not.
-pub(crate) fn tell_kept<M: MuteSink>(host: &M, noes: &Noes) {
-    for (key, request) in noes.due() {
-        tell(host.clone(), noes.clone(), key, request);
+/// Tells the noes of one connection, the kept ones first. One that failed in passing (no answer in time, a host that is
+/// busy or in trouble) is tried again after the watch's pauses, until it is heard or too old to matter. It never ends:
+/// it stops by being dropped with its connection, and while there is no no it only waits for one.
+pub(crate) async fn tell<M: MuteSink>(host: M, noes: Noes) -> Infallible {
+    let mut backoff = Backoff::default();
+    loop {
+        let mut again = false;
+        let (seen, due) = noes.due();
+        for (key, request) in due {
+            match host.mute(request).await {
+                Ok(()) => noes.done(key),
+                Err(error) => match lost_cause(&error) {
+                    Some(code) => {
+                        noes.done(key);
+                        eprintln!("the host refused to mute a declined request ({code})");
+                    }
+                    None => again = true,
+                },
+            }
+        }
+        if !again {
+            backoff.reset();
+        }
+        tokio::select! {
+            () = noes.added_after(seen) => backoff.reset(),
+            () = tokio::time::sleep(backoff.next_delay()), if again => {}
+        }
     }
 }
 
@@ -178,6 +215,10 @@ fn is_final(code: &str) -> bool {
     matches!(code, "permission_denied" | "invalid_argument" | "not_found" | "unimplemented")
 }
 
+fn ended_for_good(code: &str) {
+    eprintln!("the host ended the watch for an agent's requests ({code})");
+}
+
 /// The request as the window takes it. A bad event is dropped whole, and the line says why without a word of it.
 fn checked(event: super::pb::uiactions::UiEvent, workspace_id: &str) -> Option<Box<AgentRequest>> {
     match agent_wire::check(event, workspace_id) {
@@ -204,7 +245,7 @@ async fn watch<S: WatchSource>(source: S, owner: u64, ask: Ask, updates: Updates
                                 updates.send_in_order(Update::Agent(AgentUpdate::Request { owner, request })).await;
                             }
                         }
-                        Err(LinkError::Refused(err)) if is_final(&err.code) => return,
+                        Err(LinkError::Refused(err)) if is_final(&err.code) => return ended_for_good(&err.code),
                         Ok(None) | Err(LinkError::Refused(_) | LinkError::Protocol(_)) => break,
                         Err(_) => return lost(),
                     }
@@ -214,7 +255,7 @@ async fn watch<S: WatchSource>(source: S, owner: u64, ask: Ask, updates: Updates
                 }
             }
             Err(LinkError::Unavailable) => return lost(),
-            Err(LinkError::Refused(err)) if is_final(&err.code) => return,
+            Err(LinkError::Refused(err)) if is_final(&err.code) => return ended_for_good(&err.code),
             Err(_) => {}
         }
         tokio::time::sleep(backoff.next_delay()).await;
@@ -267,18 +308,15 @@ pub(crate) fn dispatch(client: &HostClient, updates: &Updates, watches: &mut Wat
     match command {
         AgentCommand::Watch { owner, workspace_id, screens } => watches.watch(owner, workspace_id, screens),
         AgentCommand::Unwatch { owner } => watches.unwatch(owner),
-        AgentCommand::Get { owner, workspace_id, request_id } => {
+        AgentCommand::Get { owner, workspace_id, request_id, asked_in } => {
             let (client, updates) = (client.clone(), updates.clone());
             tokio::spawn(async move {
                 let result = get(&client, &workspace_id, request_id.clone()).await;
-                updates.send(Update::Agent(AgentUpdate::Got { owner, request_id, result }));
+                updates.send(Update::Agent(AgentUpdate::Got { owner, request_id, asked_in, result }));
             });
         }
-        AgentCommand::Mute { session_id, screen, target } => {
-            let request = no(session_id, screen, target);
-            let key = noes.add(request.clone());
-            tell(client.clone(), noes.clone(), key, request);
-        }
+        // Told by the connection's `tell`.
+        AgentCommand::Mute { session_id, screen, target } => noes.add(no(session_id, screen, target)),
     }
 }
 
@@ -286,13 +324,11 @@ pub(crate) fn dispatch(client: &HostClient, updates: &Updates, watches: &mut Wat
 pub(crate) fn offline(noes: &Noes, updates: &Updates, command: AgentCommand) {
     match command {
         AgentCommand::Watch { .. } | AgentCommand::Unwatch { .. } => {}
-        AgentCommand::Get { owner, request_id, .. } => {
+        AgentCommand::Get { owner, request_id, asked_in, .. } => {
             let result = Err(RpcFailure { code: "unavailable".to_owned() });
-            updates.send(Update::Agent(AgentUpdate::Got { owner, request_id, result }));
+            updates.send(Update::Agent(AgentUpdate::Got { owner, request_id, asked_in, result }));
         }
-        AgentCommand::Mute { session_id, screen, target } => {
-            noes.add(no(session_id, screen, target));
-        }
+        AgentCommand::Mute { session_id, screen, target } => noes.add(no(session_id, screen, target)),
     }
 }
 

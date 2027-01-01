@@ -49,7 +49,8 @@ impl WindowState {
             layout.update(cx, |layout, cx| layout.connected(cx));
         }
         let key = WindowKey::new(cx.entity_id().as_u64());
-        let agent = cx.new(|_| AgentStore::new(key, host));
+        let vault = store.read(cx).vault().clone();
+        let agent = cx.new(|_| AgentStore::new(key, host, vault));
         store.update(cx, |store, cx| store.register_window(cx, key, &layout, &draft_composer, &agent));
         let on_draft = cx.subscribe(&draft_composer, |this, _, event: &ComposerEvent, cx| match event {
             ComposerEvent::Handoff(handoff) => {

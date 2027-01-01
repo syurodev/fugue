@@ -5,7 +5,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use fugue_hostlink::{
-    AgentCommand, AgentLoad, AgentRequest, AgentUpdate, Command, Handle, LinkState, RpcFailure, Update, VaultStatus, VaultUpdate,
+    AgentCommand, AgentLoad, AgentRequest, AgentUpdate, Command, Handle, LinkState, RpcFailure, Update, VaultEpoch, VaultStatus,
+    VaultUpdate,
 };
 use gpui::{AppContext as _, Entity, TestAppContext};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -36,6 +37,22 @@ fn vault(rig: &mut Rig, state: &str, cx: &mut TestAppContext) {
     let status = VaultStatus { state: state.into(), revision: seq, ..Default::default() };
     rig.store.update(cx, |store, cx| store.apply(Update::Vault(VaultUpdate::Status { seq, result: Ok(status) }), cx));
     cx.run_until_parked();
+}
+
+fn vault_epoch(rig: &Rig, cx: &mut TestAppContext) -> VaultEpoch {
+    rig.store.read_with(cx, |store, cx| store.vault().read(cx).state().epoch())
+}
+
+/// Opens the request as a card does, and gives back what the command carries.
+fn read_card(rig: &mut Rig, window: &Window, id: &str, cx: &mut TestAppContext) -> VaultEpoch {
+    window.agent.update(cx, |agent, cx| agent.open_request(id, "ws-a", cx));
+    let mut asked_in = None;
+    while let Ok(command) = rig.sent.try_recv() {
+        if let Command::Agent(AgentCommand::Get { asked_in: sent, .. }) = command {
+            asked_in = Some(sent);
+        }
+    }
+    asked_in.unwrap()
 }
 
 fn link(rig: &Rig, connected: bool, cx: &mut TestAppContext) {
@@ -69,7 +86,7 @@ fn asked(rig: &mut Rig) -> Vec<String> {
         asked.push(match command {
             AgentCommand::Watch { owner, workspace_id, screens } => format!("watch {owner} {workspace_id} {}", screens.join(",")),
             AgentCommand::Unwatch { owner } => format!("unwatch {owner}"),
-            AgentCommand::Get { owner, workspace_id, request_id } => format!("get {owner} {workspace_id} {request_id}"),
+            AgentCommand::Get { owner, workspace_id, request_id, .. } => format!("get {owner} {workspace_id} {request_id}"),
             AgentCommand::Mute { session_id, screen, target } => format!("mute {session_id} {screen} {target:?}"),
         });
     }
@@ -207,10 +224,12 @@ fn a_card_is_read_by_its_id_and_one_that_is_gone_is_said(cx: &mut TestAppContext
     });
     // The subscription is live only after this cycle.
     cx.run_until_parked();
-    window.agent.update(cx, |agent, _| agent.open_request("req-1", "ws-b"));
+    window.agent.update(cx, |agent, cx| agent.open_request("req-1", "ws-b", cx));
     assert_eq!(asked(&mut rig), [format!("get {} ws-b req-1", window.owner)]);
+    let asked_in = vault_epoch(&rig, cx);
     let answer = |result: Result<Box<AgentRequest>, RpcFailure>, cx: &mut TestAppContext| {
-        let update = Update::Agent(AgentUpdate::Got { owner: window.owner, request_id: "req-1".into(), result });
+        let asked_in = asked_in.clone();
+        let update = Update::Agent(AgentUpdate::Got { owner: window.owner, request_id: "req-1".into(), asked_in, result });
         rig.store.update(cx, |store, cx| store.apply(update, cx));
         cx.run_until_parked();
     };
@@ -292,4 +311,50 @@ fn what_a_screen_was_given_goes_with_the_lock_but_not_with_a_vault_that_is_only_
     assert_eq!(shown(&window, cx).as_deref(), Some("claude"));
     vault(&mut rig, "locked", cx);
     assert_eq!(shown(&window, cx), None);
+}
+
+#[gpui::test]
+fn a_card_read_before_a_lock_is_not_taken_after_the_unlock(cx: &mut TestAppContext) {
+    let mut rig = rig(cx);
+    let window = window(&rig, 0, cx);
+    watch(&window, Some("ws-a"), cx);
+    let said = cx.new(|_| Vec::new());
+    said.update(cx, |_, cx| {
+        cx.subscribe(&window.agent, |said: &mut Vec<String>, _, event: &AgentEvent, _| said.push(format!("{event:?}"))).detach();
+    });
+    cx.run_until_parked();
+    let got = |rig: &Rig, asked_in: VaultEpoch, result: Result<Box<AgentRequest>, RpcFailure>, cx: &mut TestAppContext| {
+        let update = Update::Agent(AgentUpdate::Got { owner: window.owner, request_id: "card".into(), asked_in, result });
+        rig.store.update(cx, |store, cx| store.apply(update, cx));
+        cx.run_until_parked();
+    };
+    let before = read_card(&mut rig, &window, "card", cx);
+    vault(&mut rig, "locked", cx);
+    vault(&mut rig, "unlocked", cx);
+    got(&rig, before.clone(), Ok(request("card", "ws-a", 9_000)), cx);
+    got(&rig, before, Err(RpcFailure { code: "unavailable".into() }), cx);
+    assert_eq!((held(&window, cx).len(), said.read_with(cx, |said, _| said.len())), (0, 0), "the lock dropped it");
+    // One read since the unlock is taken.
+    let since = read_card(&mut rig, &window, "card", cx);
+    got(&rig, since, Ok(request("card", "ws-a", 9_000)), cx);
+    assert_eq!(held(&window, cx), ["card"]);
+}
+
+#[gpui::test]
+fn a_move_with_no_connection_drops_what_was_for_the_workspace_left(cx: &mut TestAppContext) {
+    let rig = rig(cx);
+    let window = window(&rig, 0, cx);
+    watch(&window, Some("ws-a"), cx);
+    arrive(&rig, &window, request("a", "ws-a", 9_000), cx);
+    link(&rig, false, cx);
+    // Nothing known of where the window is, and the same place again: no move.
+    watch(&window, None, cx);
+    watch(&window, Some("ws-a"), cx);
+    assert_eq!(held(&window, cx), ["a"]);
+    link(&rig, true, cx);
+    watch(&window, None, cx);
+    assert_eq!(held(&window, cx), ["a"], "the new connection is not asked yet");
+    link(&rig, false, cx);
+    watch(&window, Some("ws-b"), cx);
+    assert!(held(&window, cx).is_empty());
 }

@@ -81,7 +81,7 @@ use tokio::sync::mpsc::{channel, unbounded_channel, Receiver, UnboundedSender};
 pub use accounts::{Account, AccountsUpdate, LoginCode, LoginProgress, QuotaWindow, RpcFailure};
 pub use accounts_link::AccountsCommand;
 pub use agent::{AgentAction, AgentEffect, AgentField, AgentFieldKind, AgentFieldRole, AgentLoad, AgentRequest, AgentValue};
-pub use agent_link::{AgentCommand, AgentUpdate};
+pub use agent_link::{AgentCommand, AgentUpdate, VaultEpoch};
 pub use approvals::{
     full_input_of, ltr, AnswerSpec, Card, CardAction, Emphasis, Pending, Preview, Request as ApprovalRequest, Risk, RiskTone,
 };

@@ -39,7 +39,8 @@ impl AppFrame {
 
     /// The step a module takes when its slot is opened, by a press or for an agent: the one list of them.
     /// `workspace` is the one the slot is to show; `None` leaves that to the module. With `read` false nothing is read
-    /// that reaches another machine or opens an item; a module may still read its own list from the Fugue host.
+    /// that reaches another machine or opens an item anew. A module may still read its own list from the Fugue host,
+    /// and restore from it what the user already had open: the Code slot reads the user's own active tab either way.
     pub(crate) fn slot_opened(
         &mut self,
         kind: SlotKind,
