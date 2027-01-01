@@ -49,6 +49,9 @@ fn run_view(cx: &mut TestAppContext) -> (Entity<SubagentsStore>, Entity<Approval
             cx,
         )
     });
+    // The test platform opens a window behind, where nothing moves.
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
     cx.simulate_resize(gpui::size(screen_px(700.0), screen_px(500.0)));
     let (store, approvals) = shown.unwrap();
     (store, approvals, cx)
@@ -112,6 +115,9 @@ fn a_pending_request_keeps_the_transcript_still(cx: &mut TestAppContext) {
         shown = Some((transcript.clone(), approvals.clone()));
         Root::new(cx.new(|cx| TranscriptView::new(transcript, approvals, cx)), window, cx)
     });
+    // The test platform opens a window behind, where nothing moves.
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
     cx.simulate_resize(gpui::size(screen_px(900.0), screen_px(700.0)));
     let (transcript, approvals) = shown.unwrap();
     let turn = LiveTurn { label: "Requesting\u{2026}".into(), tokens: String::new() };

@@ -55,6 +55,23 @@ fn a_group_nobody_uses_follows_the_host() {
 }
 
 #[test]
+fn what_the_host_closes_by_itself_is_marked_so_that_it_is_rolled_up() {
+    let mut s = ready();
+    host_says(&mut s, true);
+    let key = s.rows[GROUP].key.clone();
+    assert_eq!(s.pressed(&key), None);
+    // The next rows from the host have the group closed.
+    let step = s.on_live("s", Live::State);
+    let rows = vec![msg("u2", "user"), msg("a2", "assistant")];
+    let items = vec![item("u2", 5, 1), item("a2", 6, 1)];
+    let mut rows_then = vec![msg("u1", "user"), msg("a1", "assistant"), work("w1", &["w1", "w2"])];
+    rows_then.extend(rows);
+    s.on_window("s", tag(&step.reads), Ok(window(rows_then, items, 1, 6, 11)));
+    assert!(!group_open(&s));
+    assert!(s.pressed(&key).is_some(), "nothing says it closed just now");
+}
+
+#[test]
 fn a_line_the_reader_opened_is_still_seen_when_its_neighbours_fold() {
     let mut s = ready();
     let _ = s.toggle(&tool_toggle_key("w2"), false);

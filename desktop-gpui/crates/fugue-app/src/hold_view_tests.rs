@@ -1,6 +1,8 @@
 //! The reader's place at the end of a transcript (FUG-644): what a press opens, a selection or a link holds the view,
 //! and the end takes it back.
 
+use std::time::Duration;
+
 use fugue_module_session::TranscriptView;
 use fugue_store::{SessionStore, Transcript};
 use gpui::prelude::*;
@@ -36,6 +38,8 @@ fn open(cx: &mut TestAppContext, height: f32) -> (Entity<Transcript>, &mut Visua
         shown = Some(transcript.clone());
         Root::new(cx.new(|cx| TranscriptView::new(transcript, approvals, cx)), window, cx)
     });
+    // The test platform opens a window behind, where nothing moves.
+    cx.update(|window, _| window.activate_window());
     cx.simulate_resize(gpui::size(screen_px(900.0), screen_px(height)));
     draw(cx);
     let transcript = shown.unwrap();
@@ -78,6 +82,8 @@ fn a_row_opened_at_the_end_keeps_its_line_while_a_reply_is_written(cx: &mut Test
     let place = top(&transcript, cx);
     assert!(place.0 <= THOUGHT.1 && place != (0, screen_px(0.0)), "the thought is not in a view at the end: {place:?}");
     press_thought(&transcript, cx);
+    // What was opened grows over a moment: until it has, there is nothing yet to be away from the end by.
+    settle(cx);
     assert_eq!(top(&transcript, cx), place, "opening moved the pressed line");
     assert!(!following(&transcript, cx));
     write(&transcript, 8, cx);
@@ -88,17 +94,84 @@ fn a_row_opened_at_the_end_keeps_its_line_while_a_reply_is_written(cx: &mut Test
     assert_ne!(top(&transcript, cx), place);
 }
 
+/// One frame of a slide, `millis` after the one before.
+fn frame(millis: u64, cx: &mut VisualTestContext) {
+    cx.executor().advance_clock(Duration::from_millis(millis));
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    cx.run_until_parked();
+}
+
+/// The height the opened thought is drawn at.
+fn thought_height(cx: &mut VisualTestContext) -> f32 {
+    cx.debug_bounds("unfold-under:thought:t1").map_or(0.0, |bounds| f32::from(bounds.size.height))
+}
+
+/// Frames for longer than anything slides.
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..40 {
+        frame(20, cx);
+    }
+}
+
 #[gpui::test]
 fn closing_what_was_opened_leaves_the_line_and_follows_again(cx: &mut TestAppContext) {
     let (transcript, cx) = open(cx, 740.0);
     let place = top(&transcript, cx);
     press_thought(&transcript, cx);
     press_thought(&transcript, cx);
+    // What was closed is rolled up over a moment, and the view is at its end once it has.
+    settle(cx);
     assert_eq!(top(&transcript, cx), place);
     assert!(following(&transcript, cx), "the view is at its end with nothing open");
     write(&transcript, 8, cx);
+    settle(cx);
     assert!(following(&transcript, cx));
     assert_ne!(top(&transcript, cx), place);
+}
+
+#[gpui::test]
+fn the_pressed_line_stands_while_what_it_opens_and_closes_slides(cx: &mut TestAppContext) {
+    let (transcript, cx) = open(cx, 740.0);
+    // Old enough that its rows slide, as they are in a window that has been up a while.
+    settle(cx);
+    let place = top(&transcript, cx);
+    for pass in ["opening", "closing"] {
+        press_thought(&transcript, cx);
+        let mut heights = Vec::new();
+        for step in 0..30 {
+            frame(20, cx);
+            heights.push(thought_height(cx));
+            // Under a pixel is the same place, as the hold counts it: the view takes its end up again while the last
+            // of a pixel is still to slide.
+            let (item, offset) = top(&transcript, cx);
+            let still = item == place.0 && (offset - place.1).abs() < screen_px(1.0);
+            assert!(still, "{pass} moved the pressed line at step {step}: {item} {offset:?} from {place:?}");
+        }
+        // Without this the check above would pass as well with the thought taken at once.
+        let tall = heights.iter().copied().fold(0.0, f32::max);
+        assert!(heights.iter().any(|h| *h > 1.0 && *h < tall - 1.0), "{pass} did not slide: {heights:?}");
+    }
+    assert!(following(&transcript, cx), "the end did not take the follow back");
+    write(&transcript, 8, cx);
+    settle(cx);
+    assert!(following(&transcript, cx));
+    assert_ne!(top(&transcript, cx), place);
+}
+
+#[gpui::test]
+fn a_reply_written_while_a_row_is_still_opening_leaves_the_pressed_line(cx: &mut TestAppContext) {
+    let (transcript, cx) = open(cx, 740.0);
+    settle(cx);
+    let place = top(&transcript, cx);
+    press_thought(&transcript, cx);
+    for (step, lines) in [(0, 2), (1, 5), (2, 8)] {
+        write(&transcript, lines, cx);
+        frame(20, cx);
+        assert_eq!(top(&transcript, cx), place, "the reply moved the pressed line at step {step}");
+    }
+    settle(cx);
+    assert_eq!(top(&transcript, cx), place);
+    assert!(!following(&transcript, cx));
 }
 
 #[gpui::test]

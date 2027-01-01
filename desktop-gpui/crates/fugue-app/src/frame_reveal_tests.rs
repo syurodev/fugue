@@ -42,6 +42,9 @@ fn open<'a>(
         frame = Some(built.clone());
         Root::new(built, window, cx)
     });
+    // The test platform opens a window behind, where nothing moves.
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
     let frame = frame.unwrap();
     // No tree is ever read here, and a sidebar that waits for one spins for as long as it is drawn.
     frame.update(cx, |frame, cx| {
@@ -287,6 +290,8 @@ fn each_window_fades_for_the_gate_it_drew(cx: &mut TestAppContext) {
     let second_cx = &mut cx.clone();
     let (_, second) = open(&store, WINDOW_IDS[1], second_cx);
     assert_eq!(frames(second), 0, "a window that drew no gate faded");
+    // Only the window in front fades.
+    first.update(|window, _| window.activate_window());
     assert!(frames(first) > 0, "the window that drew the gate did not fade");
 }
 

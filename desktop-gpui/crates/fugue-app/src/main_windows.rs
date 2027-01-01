@@ -12,8 +12,8 @@ use std::time::Instant;
 use fugue_store::{is_main_window, lowest_free_window_id, SessionStore};
 use gpui::prelude::*;
 use gpui::{
-    actions, point, size, App, Bounds, Entity, Global, KeyBinding, TitlebarOptions, WeakEntity, WindowBounds, WindowDecorations, WindowId,
-    WindowOptions,
+    actions, point, size, App, Bounds, Entity, Global, KeyBinding, Pixels, TitlebarOptions, WeakEntity, WindowBounds, WindowDecorations,
+    WindowId, WindowOptions,
 };
 use gpui_component::{Root, TitleBar};
 
@@ -118,18 +118,7 @@ fn open(pool_id: &'static str, cx: &mut App) {
     if let (false, Some(origin)) = (is_main_window(pool_id), shift) {
         bounds.origin = point(origin.x + screen_px(CASCADE), origin.y + screen_px(CASCADE));
     }
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        // Not zoomed: at a large text size that minimum would be wider than many screens. The content scrolls instead.
-        window_min_size: Some(size(screen_px(960.0), screen_px(600.0))),
-        window_decorations: Some(WindowDecorations::Client),
-        // Centre the 12px macOS traffic lights inside the 36px title bar (TitleBar adds a 1px bottom border, leaving 35px).
-        titlebar: Some(TitlebarOptions {
-            traffic_light_position: Some(point(screen_px(12.0), screen_px(10.5))),
-            ..TitleBar::title_bar_options()
-        }),
-        ..TitleBar::window_options()
-    };
+    let options = window_options(bounds);
     let opened = window_identity::open(cx, options, move |window, cx| {
         window.set_window_title(menus::APP_NAME);
         let store = init.store.clone();
@@ -142,4 +131,35 @@ fn open(pool_id: &'static str, cx: &mut App) {
         cx.new(|cx| Root::new(frame, window, cx))
     });
     opened.detach_and_log_err(cx);
+}
+
+fn window_options(bounds: Bounds<Pixels>) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        // Not zoomed: at a large text size that minimum would be wider than many screens. The content scrolls instead.
+        window_min_size: Some(size(screen_px(960.0), screen_px(600.0))),
+        window_decorations: Some(WindowDecorations::Client),
+        inactive_frame_interval: Some(ui_kit::FRAME_BEHIND),
+        // Centre the 12px macOS traffic lights inside the 36px title bar (TitleBar adds a 1px bottom border, leaving 35px).
+        titlebar: Some(TitlebarOptions {
+            traffic_light_position: Some(point(screen_px(12.0), screen_px(10.5))),
+            ..TitleBar::title_bar_options()
+        }),
+        ..TitleBar::window_options()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A window nobody is typing in still shows that the agent works, and does not draw at 30 a second to do it.
+    #[gpui::test]
+    fn a_window_that_is_not_in_front_is_drawn_at_most_ten_times_a_second(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            let options = window_options(Bounds::centered(None, size(screen_px(1520.0), screen_px(980.0)), cx));
+            assert_eq!(options.inactive_frame_interval, Some(std::time::Duration::from_millis(100)));
+        });
+    }
 }

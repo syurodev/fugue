@@ -10,7 +10,7 @@ use gpui::{canvas, div, point, AnyElement, App, Bounds, Pixels, SharedString, We
 use ui_kit::px;
 
 use fugue_store::{Lit, RowsState, SubagentsStore, Transcript, TranscriptRowRecord};
-use ui_kit::{fade_in, COLUMN, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT};
+use ui_kit::{fade_in, grow, COLUMN, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT};
 
 use crate::{trow_message, trow_quiet, trow_work};
 
@@ -75,6 +75,8 @@ pub struct Ctx<'a> {
     pub hold: HoldFn,
     /// What of this list sweeps in this frame while the agent works (FUG-706).
     pub shimmer: &'a Lit,
+    /// Nothing moves: see `ui_kit::motion_off`.
+    pub still: bool,
 }
 
 impl Ctx<'_> {
@@ -245,13 +247,19 @@ pub fn render(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> AnyElement {
         .justify_center()
         .child(div().w_full().max_w(px(COLUMN)).child(body))
         .when(landing, |row| row.relative().child(room_above(ctx.this.clone())));
-    // A row that arrived live a moment ago fades in; with reduced motion, or once the fade is over, it is drawn as is.
-    match ctx.model.row_fade(&row.key, cx.reduce_motion()) {
+    // A row that arrived live a moment ago fades in; without motion, or once the fade is over, it is drawn as is.
+    let fade = ctx.model.row_fade(&row.key, ctx.still);
+    // Its height slides when it changes, and from nothing when it has just arrived. A message that was sent takes its
+    // place at once: the view is put by it.
+    let arriving = fade.is_some() && !landing && row.r#type != "user";
+    let content = match fade {
         // The same length on every frame: the animation keeps its start, so the wait and the rise are measured from it.
         Some(fade) => {
             let id = SharedString::from(format!("enter:{}", row.key));
             fade_in(drawn, id, Duration::from_millis(fade.total_ms()), move |t| fade.opacity(t))
         }
         None => drawn.into_any_element(),
-    }
+    };
+    // Outside the fade: the fade goes away when it is over, and what slides has to stay the same block then.
+    grow(SharedString::from(format!("grow:{}", row.key)), content).arriving(arriving).into_any_element()
 }

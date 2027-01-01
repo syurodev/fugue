@@ -5,6 +5,7 @@
 //! Callers: `fugue-module-session`, `fugue-module-accounts`, `fugue-module-vault`, `fugue-module-settings`, `fugue-app`.
 
 mod appear;
+mod arriving;
 mod attachment;
 mod banner;
 mod brand;
@@ -40,6 +41,7 @@ mod draw_end;
 mod fonts;
 mod glide;
 mod grammars;
+mod grow;
 mod guess;
 mod h_scroll;
 mod languages;
@@ -62,6 +64,7 @@ mod rows;
 mod scale;
 mod scroll;
 mod section;
+mod spring;
 mod state_change;
 mod step_slider;
 mod system_open;
@@ -75,13 +78,16 @@ mod text_lines;
 mod theme;
 mod timing;
 mod travel;
+mod unfold;
 mod virtual_list;
 mod virtual_list_row;
 mod virtual_list_sticky;
+mod way_back;
 mod widgets;
 mod working_text;
 
 pub use appear::{appear, delayed, fade_alpha, fade_time, waiting, waiting_rows, Delayed, Reveal};
+pub use arriving::{arriving, Arriving};
 pub use attachment::{
     attachment_chip, middle, path_icon, shown_name, size_label, ChipFace, ATTACHMENT_CHIP_W, ATTACHMENT_GAP, ATTACHMENT_STRIP_MAX_H,
 };
@@ -115,6 +121,7 @@ pub use fonts::{load_fonts, FONT_FILES};
 pub use glide::{glide, Glide};
 /// The Kit's slider state, which the owner of a `step_slider` keeps.
 pub use gpui_base::slider::{SliderEvent, SliderState};
+pub use grow::{given_up, grow, Grow};
 pub use h_scroll::{h_scroll, HScroll};
 pub use languages::{grammar_of_file, grammar_of_tag};
 pub use lightbox::{open_lightbox, Lightbox};
@@ -124,7 +131,7 @@ pub use measured_column::{column_body, mark_unread, measured_column, ColumnState
 pub use menu_model::{MenuEntry, MenuItem};
 pub use module_switch::{sliding_wash, Leaves, SlidingWash, Swap, SwapAt};
 pub use morph::{ease_in_out, morph_bounds, ramp, Flight, Morph};
-pub use motion::{activity_dots, after_layout, change_height, fade_in, flash, settle_fill, ACTIVITY_W, HEIGHT_TIME};
+pub use motion::{activity_dots, after_layout, change_height, fade_in, flash, motion_off, settle_fill, ACTIVITY_W, HEIGHT_TIME};
 pub use new_slot::{new_slot_button, pressable_apart};
 pub use overlays::{bar_overlays, dismiss_overlays};
 pub use panel::{
@@ -141,7 +148,7 @@ pub use rows::{
 pub use scale::{px, scale, screen_px, set_scale};
 pub use scroll::{centered_scroll, scroll_y, scrollbar_for};
 pub use section::{EmptyState, SectionCard, SettingRow};
-pub use state_change::{chevron_slot, presence, state_dot, unfold, Chevron, Press};
+pub use state_change::{chevron_slot, presence, state_dot, Chevron, Press};
 pub use step_slider::{step_slider, Steps, STEP_SLIDER_H};
 pub use system_open::{open_approved, reveal, HostApproval, LocalPath, COPY_PATH, OPEN_WITH_DEFAULT, SHOW_IN_FILES};
 pub use tab_bar::MenuBuilder;
@@ -155,9 +162,11 @@ pub use theme::{
     RADIUS_MD, RADIUS_PANEL, RADIUS_ROW, RADIUS_SM, ROW_BUTTON, ROW_H, ROW_PAD, SCROLL_MAX_LIST, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_CAPTION,
     TEXT_COUNT, TEXT_DISPLAY, TEXT_SM, TREE_STEP,
 };
-pub use timing::{Follow, Opening};
+pub use timing::{Follow, Opening, FRAME_BEHIND};
 pub use travel::{Travel, TravelAt};
+pub use unfold::{in_sight, unfold, Unfold};
 pub use virtual_list::{RenderRow, RowState, VirtualList};
+pub use way_back::{next_step, WayBack};
 pub use widgets::{
     button_glyph, gauge, island, lucide, no_click, panel_card, pill, pill_of, pill_with_icon, ring, spinner, ICON_MD, ICON_SM,
 };

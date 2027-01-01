@@ -5,6 +5,7 @@
 
 use super::*;
 use fugue_hostlink::pb::transcript::TranscriptGroupEntry;
+use std::collections::HashSet;
 
 /// The key of a fold's open state: its entry's key is only unique in its group.
 pub fn fold_key(group_key: &str, entry: &TranscriptGroupEntry) -> String {
@@ -39,6 +40,23 @@ impl RowsState {
         for ix in 0..self.rows.len() {
             self.keep_open_at(ix);
         }
+    }
+
+    /// `apply`, noting what the new rows close by themselves: it counts as pressed now, so that a view rolls it up
+    /// instead of cutting it away. Only the rows the host gives again can have changed.
+    pub(super) fn apply_marking_folds(&mut self, kind: Kind, window: RowsWindow) -> Change {
+        let given: HashSet<String> = window.rows.iter().map(|row| row.key.clone()).collect();
+        let was = self.open_among(&given);
+        let change = self.apply(kind, window);
+        let now = std::time::Instant::now();
+        for key in was.difference(&self.open_among(&given)) {
+            self.presses.press(key, now);
+        }
+        change
+    }
+
+    fn open_among(&self, rows: &HashSet<String>) -> HashSet<String> {
+        self.rows.iter().filter(|row| rows.contains(&row.key)).flat_map(|row| self.open_in(row)).collect()
     }
 
     /// The keys of what is open in a row and could be closed by the host.

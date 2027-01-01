@@ -26,6 +26,9 @@ fn split_beside_the_caret(cx: &mut TestAppContext) -> (Entity<AppFrame>, SlotId,
         frame = Some(built.clone());
         Root::new(built, window, cx)
     });
+    // The test platform opens a window behind, where nothing moves.
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
     let frame = frame.unwrap();
     cx.run_until_parked();
     let writing = frame.update(cx, |frame, cx| {

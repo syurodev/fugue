@@ -152,7 +152,8 @@ impl SubagentsSlotView {
         };
         let kept = scroll_state.clone();
         let lit = self.lit.clone();
-        let scroller = MessageScroller::new("subagent-transcript", scroll_state, move |ix, _, cx| {
+        let scroller = MessageScroller::new("subagent-transcript", scroll_state, move |ix, window, cx| {
+            let still = ui_kit::motion_off(window, cx);
             let Ok(tr) = tr_weak.upgrade().ok_or(()) else { return div().into_any_element() };
             let drawn = sub_weak
                 .read_with(cx, |sub, cx| {
@@ -170,6 +171,7 @@ impl SubagentsSlotView {
                         run: Some(&sub_weak),
                         hold: row_hold.clone(),
                         shimmer: &lit,
+                        still,
                     };
                     Some(trow_subagent::render(row, &row_wording, &ctx, cx))
                 })
@@ -224,7 +226,7 @@ impl SubagentsSlotView {
 
 impl Render for SubagentsSlotView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.light(cx);
+        self.light(window, cx);
         let state = self.store.read(cx).state();
         if state.locked() {
             return Self::render_locked();

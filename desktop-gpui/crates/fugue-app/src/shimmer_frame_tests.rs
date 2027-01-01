@@ -30,6 +30,9 @@ fn open(reduced: bool, cx: &mut TestAppContext) -> (Entity<Transcript>, &mut Vis
         shown = Some(transcript.clone());
         Root::new(cx.new(|cx| TranscriptView::new(transcript, approvals, cx)), window, cx)
     });
+    // The test platform opens a window behind, where nothing moves.
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
     cx.simulate_resize(gpui::size(screen_px(900.0), screen_px(700.0)));
     let transcript = shown.unwrap();
     let turn = LiveTurn { label: "Requesting\u{2026}".into(), tokens: String::new() };
@@ -125,6 +128,9 @@ fn a_run_with_no_step_sweeps_by_the_same_rhythm(cx: &mut TestAppContext) {
             cx,
         )
     });
+    // The test platform opens a window behind, where nothing moves.
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
     cx.simulate_resize(gpui::size(screen_px(700.0), screen_px(500.0)));
     let store = shown.unwrap();
     frames(cx);

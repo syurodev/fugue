@@ -30,6 +30,9 @@ fn open(reader: DemoReader, cx: &mut TestAppContext) -> (Entity<Transcript>, &mu
         shown = Some(transcript.clone());
         Root::new(cx.new(|cx| TranscriptView::new(transcript, approvals, cx)), window, cx)
     });
+    // The test platform opens a window behind, where nothing moves.
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
     cx.simulate_resize(gpui::size(screen_px(900.0), screen_px(HEIGHT)));
     cx.run_until_parked();
     (shown.unwrap(), cx)
@@ -43,6 +46,14 @@ fn drawn(transcript: &Entity<Transcript>, cx: &mut VisualTestContext) -> Vec<(St
         cx.debug_bounds(selector).map(|bounds| (key, f32::from(bounds.top()), f32::from(bounds.bottom())))
     };
     keys.into_iter().filter_map(|key| place(key, cx)).collect()
+}
+
+/// Lets `time` pass and draws the frame that was asked for, as a window does: what slides would otherwise stand half
+/// way until some later step draws it, and count as a move of that step.
+fn tick(time: Duration, cx: &mut VisualTestContext) {
+    cx.executor().advance_clock(time);
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    cx.run_until_parked();
 }
 
 /// What one step of the script did to the line being read.
@@ -60,8 +71,7 @@ fn play(reader: DemoReader, cx: &mut TestAppContext) -> (Vec<Moved>, usize) {
     let mut out: Vec<Moved> = Vec::new();
     let (mut before, mut after_last) = (drawn(&transcript, cx), 0);
     for _ in 0..MAX_TICKS {
-        cx.executor().advance_clock(TICK);
-        cx.run_until_parked();
+        tick(TICK, cx);
         let step = transcript.read_with(cx, |t, _| t.demo_step());
         let now = drawn(&transcript, cx);
         if let Some(step) = step {
@@ -138,4 +148,23 @@ fn a_pane_that_grows_to_the_oldest_row_reads_the_older_page(cx: &mut TestAppCont
     cx.executor().advance_clock(Duration::from_millis(600));
     cx.run_until_parked();
     assert!(len(cx) >= 24, "{}", len(cx));
+}
+
+/// The thought closes as the turn goes on: it is rolled up over a few frames, not cut away with its room left empty.
+#[gpui::test]
+fn a_thought_the_turn_closes_is_rolled_up(cx: &mut TestAppContext) {
+    let (_, cx) = open(DemoReader::Tail, cx);
+    let (mut shrank, mut last) = (0, 0.0);
+    for _ in 0..600 {
+        tick(Duration::from_millis(16), cx);
+        let now = cx.debug_bounds("unfold-under:thought:thought").map_or(0.0, |bounds| f32::from(bounds.size.height));
+        if now > 0.0 && now < last {
+            shrank += 1;
+        }
+        if last > 0.0 && now == 0.0 {
+            break;
+        }
+        last = now;
+    }
+    assert!(shrank >= 3, "the thought was cut away: it was drawn smaller {shrank} times");
 }

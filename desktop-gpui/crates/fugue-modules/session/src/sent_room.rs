@@ -16,6 +16,18 @@ pub(crate) fn margins(under: f32) -> Margins {
     Margins { above: f32::from(px(CONTEXT_ABOVE)), under: f32::from(px(under)) }
 }
 
+/// The margins with `by` more room under the rows: what a block rolled up in this frame leaves the rows that were drawn
+/// shorter than the room knows them. Room too tall for one frame is not seen; room too short moves the view.
+pub(crate) trait Roomier {
+    fn roomier(self, by: f32) -> Self;
+}
+
+impl Roomier for Margins {
+    fn roomier(self, by: f32) -> Self {
+        Self { above: self.above - by, ..self }
+    }
+}
+
 /// Tells the room where the list is. It stands before the list, so the list is laid out with what it said.
 pub(crate) fn port(room: Rc<Room>) -> impl IntoElement {
     let tell = move |bounds: gpui::Bounds<gpui::Pixels>, _: &mut gpui::Window, _: &mut gpui::App| {

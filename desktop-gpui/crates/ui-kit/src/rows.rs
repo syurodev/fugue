@@ -82,7 +82,12 @@ pub(crate) fn washed_click(el: Stateful<Div>, wash: Hsla, on_click: impl Fn(&Cli
         .tab_index(0)
         .focus_visible(|s| s.bg(wash).border_color(t.row_cursor()))
         // GPUI clicks on the key's release for Enter and Space: the click is the one press.
-        .on_click(move |event, _, cx| on_click(event, cx))
+        .on_click(move |event, _, cx| {
+            if matches!(event, ClickEvent::Keyboard(_)) {
+                crate::grow::keyboard_pressed(cx);
+            }
+            on_click(event, cx)
+        })
         .on_key_down(keep_activation)
 }
 

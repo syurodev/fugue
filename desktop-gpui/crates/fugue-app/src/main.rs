@@ -77,9 +77,13 @@ mod sidebar;
 mod sidebar_menu;
 mod slot;
 mod slot_content;
+#[cfg(test)]
+mod stream_fade_tests;
 mod subagent_slots;
 mod theme;
 mod title_bar;
+#[cfg(test)]
+mod to_end_tests;
 #[cfg(test)]
 mod window_border_tests;
 mod window_identity;

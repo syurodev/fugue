@@ -71,8 +71,17 @@ fn part_state(id: ElementId, part: usize, cut: bool, source: &str, window: &mut 
     state
 }
 
-/// The one way a text of `MdBlocks` reaches a view. `writing` says that the message may still grow.
-fn text_view(id: ElementId, part: usize, source: SharedString, writing: bool, window: &mut Window, cx: &mut App) -> TextView {
+/// The one way a text of `MdBlocks` reaches a view. `writing` says that the message may still grow,
+/// `streams` that words added to it fade in.
+fn text_view(
+    id: ElementId,
+    part: usize,
+    source: SharedString,
+    writing: bool,
+    streams: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> TextView {
     let noted = SharedString::from(format!("{id}:{part}"));
     ui_kit::note_writing(noted, writing.then(|| (source.clone(), left_open as ui_kit::FenceOpen)));
     // A view keeps the colours of a block: a message cut off inside a fence gets a new one, to colour what stayed plain.
@@ -81,7 +90,7 @@ fn text_view(id: ElementId, part: usize, source: SharedString, writing: bool, wi
     if state.read(cx).is_parsing() {
         ui_kit::mark_unread(cx);
     }
-    TextView::new(&state)
+    TextView::new(&state).stream_fade(streams && !ui_kit::motion_off(window, cx))
 }
 
 /// A text view drawn as it is, in a box that says a file's name may hold the keyboard there.
@@ -97,6 +106,8 @@ pub struct MdBlocks {
     images: Option<ImageContext>,
     copy: CodeCopy,
     doors: links::Doors,
+    /// Whether words added later fade in.
+    streams: bool,
     /// The parts of a piece of a document, made where it was read.
     ready: Option<Arc<[View]>>,
     /// The text will not grow, though the host annotates none of it.
@@ -104,7 +115,7 @@ pub struct MdBlocks {
 }
 
 pub fn markdown(id: impl Into<ElementId>, source: SharedString, spec: Option<Arc<TranscriptRowSpec>>, copy: CodeCopy) -> MdBlocks {
-    MdBlocks { id: id.into(), source, spec, images: None, copy, doors: links::Doors::default(), ready: None, whole: false }
+    MdBlocks { id: id.into(), source, spec, images: None, copy, doors: links::Doors::default(), streams: false, ready: None, whole: false }
 }
 
 impl MdBlocks {
@@ -118,6 +129,12 @@ impl MdBlocks {
     /// Says that the text is whole, for one that never gets a spec; `false` leaves that to the spec.
     pub fn whole(mut self, whole: bool) -> Self {
         self.whole = whole;
+        self
+    }
+
+    /// Words that a later draw adds at the end of this text fade in: for a reply that is being written.
+    pub fn streaming(mut self) -> Self {
+        self.streams = true;
         self
     }
 
@@ -162,7 +179,7 @@ impl MdBlocks {
         }
         // The host annotates a message once it is whole; a piece of a document was read whole.
         let writing = self.spec.is_none() && self.ready.is_none() && !self.whole;
-        let mut source = self.source;
+        let (mut source, streams) = (self.source, self.streams);
         let parts = match self.ready.as_deref() {
             Some([View::Prose(whole)]) => {
                 source = whole.clone();
@@ -178,7 +195,7 @@ impl MdBlocks {
             }
         };
         let Some(parts) = parts else {
-            let view = text_view(self.id, 0, source.clone(), writing, window, cx);
+            let view = text_view(self.id, 0, source.clone(), writing, streams, window, cx);
             return prose(links::markdown(view, source, self.spec, self.copy, 0, self.doors));
         };
         let views = parts.into_iter().enumerate().map(|(ix, part)| {
@@ -189,7 +206,7 @@ impl MdBlocks {
                 {
                     let header = code_copy::header(&self.copy, format!("{ix}:0"), language, code.clone(), cx);
                     let shown = links::markdown(
-                        text_view(id.clone(), ix, source.clone(), writing, window, cx),
+                        text_view(id.clone(), ix, source.clone(), writing, streams, window, cx),
                         source,
                         self.spec.clone(),
                         self.copy.clone(),
@@ -207,7 +224,7 @@ impl MdBlocks {
                     // The block's own header would scroll away with a long line, so it is drawn over the scroll area.
                     let header = code_copy::header(&self.copy, format!("{ix}:0"), language, code, cx);
                     let view = links::markdown(
-                        text_view(id.clone(), ix, source.clone(), writing, window, cx),
+                        text_view(id.clone(), ix, source.clone(), writing, streams, window, cx),
                         source,
                         self.spec.clone(),
                         self.copy.clone(),
@@ -224,12 +241,12 @@ impl MdBlocks {
                         .into_any_element()
                 }
                 View::Prose(text) => {
-                    let view = text_view(id, ix, text.clone(), writing, window, cx);
+                    let view = text_view(id, ix, text.clone(), writing, streams, window, cx);
                     prose(links::markdown(view, text, self.spec.clone(), self.copy.clone(), ix, self.doors.clone()))
                 }
                 View::Alert { kind, title, body } => {
                     let body = (!body.trim().is_empty()).then(|| {
-                        let view = text_view(id, ix, body.clone(), writing, window, cx);
+                        let view = text_view(id, ix, body.clone(), writing, streams, window, cx);
                         prose(links::markdown(view, body, self.spec.clone(), self.copy.clone(), ix, self.doors.clone()))
                     });
                     md_alert::callout(kind, title, body, cx)
@@ -253,3 +270,7 @@ impl MdBlocks {
 #[cfg(test)]
 #[path = "part_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "streaming_tests.rs"]
+mod streaming_tests;

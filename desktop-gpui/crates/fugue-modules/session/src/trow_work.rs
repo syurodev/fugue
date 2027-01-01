@@ -6,7 +6,7 @@ use gpui::{div, AnyElement, App, Div, ElementId, SharedString, Stateful};
 use gpui_component::{h_flex, v_flex};
 
 use fugue_store::{TranscriptGroupEntry, TranscriptRowRecord};
-use ui_kit::{chevron_slot, pill, pressable, running_dot, unfold, working_text, Press, Tokens, LINE_QUIET, TEXT_SM};
+use ui_kit::{arriving, chevron_slot, in_sight, pill, pressable, running_dot, unfold, working_text, Press, Tokens, LINE_QUIET, TEXT_SM};
 
 use crate::trow::Ctx;
 use crate::trow_line::{line, line_with_children};
@@ -23,7 +23,7 @@ fn trigger(
 ) -> Stateful<Div> {
     let t = Tokens::of(cx);
     let id = id.into();
-    let words = working_text("work-sweep", title, sweep);
+    let said = arriving((id.clone(), "words"), title.clone(), working_text("work-sweep", title, sweep));
     let head = h_flex().id(id).min_h(px(LINE_QUIET)).px_1().gap_2().items_center().child(chevron_slot(open, press)).child(
         div()
             .min_w_0()
@@ -33,7 +33,7 @@ fn trigger(
             .text_size(px(TEXT_SM))
             .font_weight(gpui::FontWeight::MEDIUM)
             .text_color(if running { t.fg } else { t.fg_muted })
-            .child(words),
+            .child(said),
     );
     pressable(head, on_toggle, cx).children(running.then(|| running_dot(cx)))
 }
@@ -52,10 +52,11 @@ fn fold(group_key: &str, entry: &TranscriptGroupEntry, ctx: &Ctx, cx: &App) -> A
         cx,
     );
     let t = Tokens::of(cx);
-    let members = open.then(|| {
+    let members = in_sight(open, press).then(|| {
         v_flex().ml_3().pl_2().border_l_1().border_color(t.border_subtle).children(entry.item_ids.iter().filter_map(|id| line(id, ctx, cx)))
     });
-    v_flex().child(head).children(members.map(|members| unfold(members, press))).into_any_element()
+    let members = members.map(|members| unfold(SharedString::from(format!("unfold:{key}")), open, members, press));
+    v_flex().child(head).children(members).into_any_element()
 }
 
 pub fn group(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
@@ -74,7 +75,7 @@ pub fn group(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
     if group.failed > 0 && !group.failed_label.is_empty() {
         head = head.child(pill(group.failed_label.clone(), t.tone_danger.bg, t.tone_danger.fg, cx));
     }
-    let entries = open.then(|| {
+    let entries = in_sight(open, press).then(|| {
         let lines = group.entries.iter().filter_map(|entry| {
             if entry.summary {
                 Some(fold(&row.key, entry, ctx, cx))
@@ -84,5 +85,6 @@ pub fn group(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
         });
         v_flex().ml_3().pl_2().border_l_1().border_color(t.border_subtle).children(lines)
     });
-    Some(v_flex().w_full().child(head).children(entries.map(|entries| unfold(entries, press))).into_any_element())
+    let entries = entries.map(|entries| unfold(SharedString::from(format!("unfold:{}", row.key)), open, entries, press));
+    Some(v_flex().w_full().child(head).children(entries).into_any_element())
 }

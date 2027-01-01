@@ -40,6 +40,11 @@ impl Arrivals {
         self.enter.settle(key);
     }
 
+    /// What arrived was shown whole, without motion: it does not fade when motion comes back.
+    pub fn hush(&mut self) {
+        self.enter.settle_all();
+    }
+
     /// The list is gone: what it holds next is taken as it stands.
     pub fn reset(&mut self) {
         *self = Self::default();
@@ -127,6 +132,11 @@ impl TreeArrivals {
         self.arrivals.enter_fade(identity, now).is_some()
     }
 
+    /// See `Arrivals::hush`.
+    pub fn hush(&mut self) {
+        self.arrivals.hush();
+    }
+
     /// The fade of the row of this identity, if it arrived a moment ago.
     pub fn fade(&self, identity: &str, reduced_motion: bool) -> Option<Fade> {
         self.arrivals.fade(identity, reduced_motion)
@@ -144,4 +154,19 @@ fn identities(node: &TreeNode, open: &mut Vec<String>, closed: &mut Vec<String>)
         into.push(session.session_id.clone());
     }
     node.children.iter().for_each(|child| identities(child, open, closed));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_shown_whole_does_not_fade_afterwards() {
+        let mut arrivals = Arrivals::default();
+        arrivals.observe(&[], &[]);
+        arrivals.observe(&["one"], &[]);
+        assert!(arrivals.fade("one", false).is_some());
+        arrivals.hush();
+        assert!(arrivals.fade("one", false).is_none());
+    }
 }

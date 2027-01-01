@@ -44,6 +44,7 @@ pub struct Transcript {
     pub(crate) enter: RowEnter,
     /// The place a press at the end of the list keeps (FUG-644).
     pub(crate) hold: Hold,
+    pub(crate) back: crate::landing::Back,
     /// The key of the row the view was sent to and that has not been drawn there yet (FUG-645).
     pub(crate) landing: Option<String>,
     /// The view the app is moving stood where the app had left it.
@@ -124,6 +125,7 @@ impl Transcript {
             anchor: Anchor::default(),
             enter: RowEnter::default(),
             hold: Hold::default(),
+            back: Default::default(),
             landing: None,
             unscrolled: false,
             room: None,

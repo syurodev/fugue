@@ -1,6 +1,7 @@
 //! When the user last pressed each thing that opens, by its key (FUG-637). Kept beside the open state, not in an
 //! element, because a virtual list drops an element's state when the row scrolls away. A view plays a motion only for
-//! a key pressed a moment ago, so what the host opens by itself, or a list shown again, is drawn as it ends up.
+//! a key pressed a moment ago, so what the host opens by itself, or a list shown again, is drawn as it ends up. What
+//! the host closes by itself counts as pressed too, so that it is seen to leave (`rows_keep.rs`).
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
