@@ -195,9 +195,14 @@ async fn read_ddl_sections(tx: &mut PgTx<'_>, q: &DdlQuery<'_>, budget: &mut Ddl
 
 async fn read_view_def(tx: &mut PgTx<'_>, q: &DdlQuery<'_>, budget: &mut DdlBudget, raw: &mut RawDdl) -> Result<(), PgCatalogErr> {
     let cap = budget.text_cap();
-    match tx.query_optional(PG_DDL_VIEW_DEF_SQL, &[q.oid, &cap], 1).await? {
-        Some(rows) => {
-            let body = rows.first().map(|r| col_bytes(r, 0)).unwrap_or_default();
+    match tx.query_optional_bounded(PG_DDL_VIEW_DEF_SQL, &[q.oid, &cap], 1, budget.left()).await? {
+        Some(res) => {
+            if res.byte_truncated {
+                budget.mark_over();
+                raw.warnings.push(ddl_warn(WARN_TRUNCATED, q.schema, q.table));
+                return Ok(());
+            }
+            let body = res.rows.first().map(|r| col_bytes(r, 0)).unwrap_or_default();
             if budget.take(body.len()) {
                 raw.view_def = body;
             } else {
@@ -211,12 +216,17 @@ async fn read_view_def(tx: &mut PgTx<'_>, q: &DdlQuery<'_>, budget: &mut DdlBudg
 
 async fn read_table_parts(tx: &mut PgTx<'_>, q: &DdlQuery<'_>, budget: &mut DdlBudget, raw: &mut RawDdl) -> Result<(), PgCatalogErr> {
     let cap = budget.text_cap();
-    match tx.query_optional(PG_DDL_COLUMNS_SQL, &[q.oid, q.col_cap, &cap], MAX_TABLE_COLUMNS + 1).await? {
-        Some(rows) => {
-            if rows.len() > MAX_TABLE_COLUMNS {
+    match tx.query_optional_bounded(PG_DDL_COLUMNS_SQL, &[q.oid, q.col_cap, &cap], MAX_TABLE_COLUMNS + 1, budget.left()).await? {
+        Some(res) => {
+            if res.byte_truncated {
+                budget.mark_over();
+                raw.warnings.push(ddl_warn(WARN_TRUNCATED, q.schema, q.table));
+                return Ok(());
+            }
+            if res.rows.len() > MAX_TABLE_COLUMNS {
                 raw.warnings.push(ddl_warn(WARN_TRUNCATED, q.schema, q.table));
             }
-            for r in rows.into_iter().take(MAX_TABLE_COLUMNS) {
+            for r in res.rows.into_iter().take(MAX_TABLE_COLUMNS) {
                 let col = parse_column_row(&r);
                 if !budget.take(col.byte_len()) {
                     raw.warnings.push(ddl_warn(WARN_TRUNCATED, q.schema, q.table));
@@ -231,12 +241,17 @@ async fn read_table_parts(tx: &mut PgTx<'_>, q: &DdlQuery<'_>, budget: &mut DdlB
         return Ok(());
     }
     let cap = budget.text_cap();
-    match tx.query_optional(PG_DDL_CONSTRAINTS_SQL, &[q.oid, q.idx_cap, &cap], MAX_TABLE_INDEXES + 1).await? {
-        Some(rows) => {
-            if rows.len() > MAX_TABLE_INDEXES {
+    match tx.query_optional_bounded(PG_DDL_CONSTRAINTS_SQL, &[q.oid, q.idx_cap, &cap], MAX_TABLE_INDEXES + 1, budget.left()).await? {
+        Some(res) => {
+            if res.byte_truncated {
+                budget.mark_over();
+                raw.warnings.push(ddl_warn(WARN_TRUNCATED, q.schema, q.table));
+                return Ok(());
+            }
+            if res.rows.len() > MAX_TABLE_INDEXES {
                 raw.warnings.push(ddl_warn(WARN_TRUNCATED, q.schema, q.table));
             }
-            for r in rows.into_iter().take(MAX_TABLE_INDEXES) {
+            for r in res.rows.into_iter().take(MAX_TABLE_INDEXES) {
                 let name = col_bytes(&r, 0);
                 let def = col_bytes(&r, 1);
                 if !budget.take(name.len() + def.len()) {
@@ -251,12 +266,17 @@ async fn read_table_parts(tx: &mut PgTx<'_>, q: &DdlQuery<'_>, budget: &mut DdlB
     if budget.is_over() {
         return Ok(());
     }
-    match tx.query_optional(PG_DDL_OWNED_SEQS_SQL, &[q.oid, q.idx_cap], MAX_TABLE_INDEXES + 1).await? {
-        Some(rows) => {
-            if rows.len() > MAX_TABLE_INDEXES {
+    match tx.query_optional_bounded(PG_DDL_OWNED_SEQS_SQL, &[q.oid, q.idx_cap], MAX_TABLE_INDEXES + 1, budget.left()).await? {
+        Some(res) => {
+            if res.byte_truncated {
+                budget.mark_over();
+                raw.warnings.push(ddl_warn(WARN_TRUNCATED, q.schema, q.table));
+                return Ok(());
+            }
+            if res.rows.len() > MAX_TABLE_INDEXES {
                 raw.warnings.push(ddl_warn(WARN_TRUNCATED, q.schema, q.table));
             }
-            for r in rows.into_iter().take(MAX_TABLE_INDEXES) {
+            for r in res.rows.into_iter().take(MAX_TABLE_INDEXES) {
                 let (seq, usable) = parse_owned_seq_row(&r);
                 if !usable {
                     raw.warnings.push(ddl_warn(WARN_PERMISSION_DENIED, q.schema, q.table));
@@ -276,12 +296,17 @@ async fn read_table_parts(tx: &mut PgTx<'_>, q: &DdlQuery<'_>, budget: &mut DdlB
 
 async fn read_indexes(tx: &mut PgTx<'_>, q: &DdlQuery<'_>, budget: &mut DdlBudget, raw: &mut RawDdl) -> Result<(), PgCatalogErr> {
     let cap = budget.text_cap();
-    match tx.query_optional(PG_DDL_INDEXES_SQL, &[q.oid, q.idx_cap, &cap], MAX_TABLE_INDEXES + 1).await? {
-        Some(rows) => {
-            if rows.len() > MAX_TABLE_INDEXES {
+    match tx.query_optional_bounded(PG_DDL_INDEXES_SQL, &[q.oid, q.idx_cap, &cap], MAX_TABLE_INDEXES + 1, budget.left()).await? {
+        Some(res) => {
+            if res.byte_truncated {
+                budget.mark_over();
+                raw.warnings.push(ddl_warn(WARN_TRUNCATED, q.schema, q.table));
+                return Ok(());
+            }
+            if res.rows.len() > MAX_TABLE_INDEXES {
                 raw.warnings.push(ddl_warn(WARN_TRUNCATED, q.schema, q.table));
             }
-            for r in rows.into_iter().take(MAX_TABLE_INDEXES) {
+            for r in res.rows.into_iter().take(MAX_TABLE_INDEXES) {
                 let ix = col_bytes(&r, 0);
                 if !budget.take(ix.len()) {
                     raw.warnings.push(ddl_warn(WARN_TRUNCATED, q.schema, q.table));

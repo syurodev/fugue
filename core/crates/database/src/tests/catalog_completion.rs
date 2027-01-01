@@ -241,6 +241,7 @@ async fn completion_batch_round_trips_caps_and_cache_rules() {
     assert!(cut.truncated);
     assert_eq!(cut.schemas.len(), 1, "unread schemas s01/s02 must be omitted, not emitted empty");
     assert_eq!(cut.schemas[0].name.name, "s00");
+    assert!(cut.warnings.iter().any(|w| w.code == WARN_TRUNCATED && w.schema == "s00"));
     assert!(cut.warnings.iter().any(|w| w.code == WARN_TRUNCATED && w.schema == "s02"));
     assert!(cut.warnings.iter().any(|w| w.code == WARN_TRUNCATED && w.schema == "s01"));
     for t in &cut.schemas[0].tables {

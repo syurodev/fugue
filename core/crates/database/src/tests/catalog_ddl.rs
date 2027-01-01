@@ -189,3 +189,94 @@ fn any_warning_or_overflow_withholds_all_ddl_text() {
     assert!(cut_view.text.is_empty());
     assert!(cut_view.warnings.iter().any(|w| w.code == WARN_TRUNCATED));
 }
+
+#[tokio::test]
+async fn query_optional_bounded_stops_retaining_and_drains_cleanly() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+
+    use crate::pg::params::PgTx;
+    use crate::pg::PgSessionState;
+    use crate::transport::DbStream;
+
+    async fn wf(s: &mut TcpStream, tag: u8, body: &[u8]) {
+        let len = u32::try_from(body.len() + 4).unwrap();
+        let mut hdr = [0u8; 5];
+        hdr[0] = tag;
+        hdr[1..].copy_from_slice(&len.to_be_bytes());
+        s.write_all(&hdr).await.unwrap();
+        s.write_all(body).await.unwrap();
+        s.flush().await.unwrap();
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (mut s, _) = listener.accept().await.unwrap();
+        let mut sqls = Vec::new();
+        let mut hdr = [0u8; 5];
+        while s.read_exact(&mut hdr).await.is_ok() {
+            let len = u32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
+            let mut body = vec![0u8; len.saturating_sub(4)];
+            if !body.is_empty() {
+                s.read_exact(&mut body).await.unwrap();
+            }
+            match hdr[0] {
+                b'Q' => {
+                    let sql = std::str::from_utf8(&body).unwrap_or("");
+                    let tx = if sql.starts_with("COMMIT") { b'I' } else { b'T' };
+                    wf(&mut s, b'C', b"OK\0").await;
+                    wf(&mut s, b'Z', &[tx]).await;
+                }
+                b'P' => {
+                    let end = body.iter().position(|&b| b == 0).unwrap_or(0);
+                    let rest = &body[end + 1..];
+                    let send = rest.iter().position(|&b| b == 0).unwrap_or(rest.len());
+                    sqls.push(String::from_utf8_lossy(&rest[..send]).into_owned());
+                }
+                b'S' => {
+                    for sql in sqls.drain(..) {
+                        wf(&mut s, b'1', &[]).await;
+                        wf(&mut s, b'2', &[]).await;
+                        if sql == "STREAM_BIG" {
+                            let payload = vec![b'x'; 10 * 1024];
+                            for _ in 0..50 {
+                                let mut row = Vec::with_capacity(6 + payload.len());
+                                row.extend_from_slice(&1i16.to_be_bytes());
+                                row.extend_from_slice(&i32::try_from(payload.len()).unwrap().to_be_bytes());
+                                row.extend_from_slice(&payload);
+                                wf(&mut s, b'D', &row).await;
+                            }
+                        } else if sql == "PING" {
+                            let mut row = Vec::with_capacity(8);
+                            row.extend_from_slice(&1i16.to_be_bytes());
+                            row.extend_from_slice(&2i32.to_be_bytes());
+                            row.extend_from_slice(b"ok");
+                            wf(&mut s, b'D', &row).await;
+                        }
+                        wf(&mut s, b'C', b"SELECT\0").await;
+                    }
+                    wf(&mut s, b'Z', b"T").await;
+                }
+                _ => {}
+            }
+        }
+    });
+
+    let tcp = TcpStream::connect(addr).await.unwrap();
+    let mut stream = DbStream::Plain(tcp);
+    let mut state = PgSessionState::default();
+    let mut tx = PgTx::begin_read_only(&mut stream, &mut state).await.unwrap();
+    let max_bytes = 64 * 1024;
+    let res = tx.query_optional_bounded("STREAM_BIG", &[], 100, max_bytes).await.unwrap().unwrap();
+    assert!(res.byte_truncated, "500 KiB stream must trip 64 KiB budget");
+    let retained: usize = res.rows.iter().flat_map(|r| r.iter().flatten()).map(Vec::len).sum();
+    assert!(res.rows.len() <= 7, "retained {} rows (expected <= 6)", res.rows.len());
+    assert!(retained <= max_bytes, "retained {retained} bytes > {max_bytes}");
+    assert!(tx.is_healthy());
+    // Stream must be cleanly synchronized at ReadyForQuery for the next statement.
+    let ping = tx.query_params("PING", &[], 1).await.unwrap();
+    assert_eq!(ping[0][0].as_deref(), Some(b"ok".as_slice()));
+    assert!(tx.commit().await.unwrap());
+    server.abort();
+}

@@ -131,6 +131,83 @@ fn busy_err() -> Error {
     Error::new(Code::DatabaseSessionBusy, "the session is running a statement")
 }
 
+fn handle_running_cmd(
+    cmd: Option<SessionCmd>,
+    cmd_closed: &mut bool,
+    close_acks: &mut Vec<oneshot::Sender<()>>,
+    closing: &mut bool,
+) -> bool {
+    match cmd {
+        Some(SessionCmd::RunQuery { reply, .. }) => {
+            let _ = reply.send(Err(busy_err()));
+            false
+        }
+        Some(SessionCmd::FetchPage { reply, .. }) => {
+            let _ = reply.send(Err(busy_err()));
+            false
+        }
+        Some(SessionCmd::Commit { reply } | SessionCmd::Rollback { reply }) => {
+            let _ = reply.send(Err(busy_err()));
+            false
+        }
+        Some(SessionCmd::CancelQuery { reply }) => {
+            let _ = reply.send(Ok(true));
+            true
+        }
+        Some(SessionCmd::Close { ack }) => {
+            if let Some(ack) = ack {
+                close_acks.push(ack);
+            }
+            *closing = true;
+            true
+        }
+        None => {
+            *cmd_closed = true;
+            *closing = true;
+            true
+        }
+    }
+}
+
+/// Runs a side future (such as the pooled column-source lookup) while keeping cancel, close,
+/// busy-reject, and lease cancellation live. On interruption, sends the session's wire cancel
+/// and returns `None` immediately without changing the statement's outcome.
+pub(super) async fn drive_abortable<F, T>(
+    target: &CancelTarget,
+    cmd_rx: &mut mpsc::UnboundedReceiver<SessionCmd>,
+    lease: &Lease,
+    close_acks: &mut Vec<oneshot::Sender<()>>,
+    closing: &mut bool,
+    ctrl: &mut RunControl<'_>,
+    fut: F,
+) -> Option<T>
+where
+    F: Future<Output = T>,
+{
+    let mut cmd_closed = false;
+    let mut pinned = std::pin::pin!(fut);
+    loop {
+        tokio::select! {
+            out = &mut pinned => return Some(out),
+            cmd = cmd_rx.recv(), if !cmd_closed => {
+                if handle_running_cmd(cmd, &mut cmd_closed, close_acks, closing) {
+                    ctrl.trigger_wire_cancel(target);
+                    return None;
+                }
+            }
+            () = ctrl.caller_cancel.cancelled(), if !ctrl.canceled => {
+                ctrl.trigger_wire_cancel(target);
+                return None;
+            }
+            () = lease.cancelled(), if !*closing => {
+                *closing = true;
+                ctrl.trigger_wire_cancel(target);
+                return None;
+            }
+        }
+    }
+}
+
 /// Drives one protocol future to completion inside the session actor while reacting to cancel,
 /// close, lease cancellation, busy calls, and the 30s post-cancel stop deadline.
 /// When `abort_before_poll` is `true`, a cancel/close arriving before the future's first poll
@@ -169,39 +246,11 @@ where
             out = &mut guard, if !abort_before_poll || !ctrl.canceled || started.load(Ordering::Relaxed) => {
                 return DriveOutcome::Done(out);
             }
-            cmd = cmd_rx.recv(), if !cmd_closed => match cmd {
-                Some(SessionCmd::RunQuery { reply, .. }) => {
-                    let _ = reply.send(Err(busy_err()));
+            cmd = cmd_rx.recv(), if !cmd_closed => {
+                if handle_running_cmd(cmd, &mut cmd_closed, close_acks, closing) && cancel_or_abort(ctrl) {
+                    return DriveOutcome::CanceledBeforeStart;
                 }
-                Some(SessionCmd::FetchPage { reply, .. }) => {
-                    let _ = reply.send(Err(busy_err()));
-                }
-                Some(SessionCmd::Commit { reply } | SessionCmd::Rollback { reply }) => {
-                    let _ = reply.send(Err(busy_err()));
-                }
-                Some(SessionCmd::CancelQuery { reply }) => {
-                    let _ = reply.send(Ok(true));
-                    if cancel_or_abort(ctrl) {
-                        return DriveOutcome::CanceledBeforeStart;
-                    }
-                }
-                Some(SessionCmd::Close { ack }) => {
-                    if let Some(ack) = ack {
-                        close_acks.push(ack);
-                    }
-                    *closing = true;
-                    if cancel_or_abort(ctrl) {
-                        return DriveOutcome::CanceledBeforeStart;
-                    }
-                }
-                None => {
-                    cmd_closed = true;
-                    *closing = true;
-                    if cancel_or_abort(ctrl) {
-                        return DriveOutcome::CanceledBeforeStart;
-                    }
-                }
-            },
+            }
             () = ctrl.caller_cancel.cancelled(), if watch_caller && !ctrl.canceled => {
                 if cancel_or_abort(ctrl) {
                     return DriveOutcome::CanceledBeforeStart;

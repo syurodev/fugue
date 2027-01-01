@@ -168,6 +168,7 @@ async fn pg_docker_ddl_suite() {
     test_ddl_tx_cache_drop(&f, &saved.id, &s.session_id).await;
     super::pg_docker_ddl_extra::test_ddl_fidelity_and_catalog_compare(&f, &saved.id, &s.session_id).await;
     super::pg_docker_ddl_extra::test_sources_wide_and_uncommitted(&f, &saved.id, &s.session_id).await;
+    super::pg_docker_ddl_extra::test_cancel_during_blocked_source_lookup(&f, &saved.id, &s.session_id).await;
 
     // Missing table returns NotFound.
     assert_eq!(f.db.table_ddl(&saved.id, "", "", "fugue_ddl_a", "nope").await.unwrap_err().code(), Code::NotFound);

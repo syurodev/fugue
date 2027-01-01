@@ -96,6 +96,14 @@ impl DdlBudget {
         self.over
     }
 
+    pub(crate) fn left(&self) -> usize {
+        self.left
+    }
+
+    pub(crate) fn mark_over(&mut self) {
+        self.over = true;
+    }
+
     pub(crate) fn text_cap(&self) -> String {
         self.left.saturating_add(1).to_string()
     }

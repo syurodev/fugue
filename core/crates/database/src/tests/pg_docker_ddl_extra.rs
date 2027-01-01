@@ -143,3 +143,74 @@ pub(super) async fn test_sources_wide_and_uncommitted(f: &Fixture, conn_id: &str
     assert!(after.objects.iter().any(|o| o.name.name == "tx_chain"), "COMMIT AND CHAIN must drop cache");
     let _ = f.db.rollback(sid, "").await.unwrap();
 }
+
+async fn wait_for_blocked_inherits_lock(f: &Fixture, obs_sid: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let rows = query_row_text(
+            f,
+            obs_sid,
+            "SELECT count(*)::text FROM pg_catalog.pg_locks \
+             WHERE relation = 'pg_catalog.pg_inherits'::regclass AND NOT granted",
+        )
+        .await;
+        if rows[0] != "0" {
+            return;
+        }
+        assert!(std::time::Instant::now() < deadline, "timed out waiting for pooled lookup to block on pg_inherits");
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
+pub(super) async fn test_cancel_during_blocked_source_lookup(f: &Fixture, conn_id: &str, sid: &str) {
+    exec_ok(
+        f,
+        sid,
+        "CREATE TABLE fugue_ddl_a.upd_t (id int PRIMARY KEY, v int NOT NULL); \
+         INSERT INTO fugue_ddl_a.upd_t VALUES (1, 0);",
+    )
+    .await;
+    let s_lock = f.db.open_session(conn_id, "", "").await.unwrap();
+    let s_obs = f.db.open_session(conn_id, "", "").await.unwrap();
+
+    // Case 1: autocommit UPDATE ... RETURNING finishes on server while source lookup is blocked.
+    exec_ok(f, &s_lock.session_id, "BEGIN; LOCK TABLE pg_catalog.pg_inherits IN ACCESS EXCLUSIVE MODE;").await;
+    let db1 = std::sync::Arc::clone(&f.db);
+    let sid1 = sid.to_owned();
+    let t1 =
+        tokio::spawn(async move { db1.run_query(run_in(&sid1, "UPDATE fugue_ddl_a.upd_t SET v = 1 WHERE id = 1 RETURNING v", 10)).await });
+    wait_for_blocked_inherits_lock(f, &s_obs.session_id).await;
+    assert!(f.db.cancel_query(sid, "").await.unwrap());
+    let out1 = tokio::time::timeout(std::time::Duration::from_secs(3), t1).await.unwrap().unwrap().unwrap();
+    let _ = f.db.rollback(&s_lock.session_id, "").await.unwrap();
+    let stored1 = query_row_text(f, &s_obs.session_id, "SELECT v::text FROM fugue_ddl_a.upd_t WHERE id = 1").await;
+    assert_eq!(stored1[0], "1");
+    let r1 = &out1.results[0];
+    assert!(r1.error.is_none(), "committed autocommit UPDATE must not report canceled: {:?}", r1.error);
+    assert_eq!(r1.rows_affected, 1);
+    assert_eq!(r1.rows[0][0].int_value, stored1[0].parse::<i64>().unwrap());
+    assert!(r1.columns[0].source_lookup_failed);
+
+    // Case 2: UPDATE ... RETURNING inside a transaction that is then committed.
+    exec_ok(f, sid, "BEGIN;").await;
+    exec_ok(f, &s_lock.session_id, "BEGIN; LOCK TABLE pg_catalog.pg_inherits IN ACCESS EXCLUSIVE MODE;").await;
+    let db2 = std::sync::Arc::clone(&f.db);
+    let sid2 = sid.to_owned();
+    let t2 =
+        tokio::spawn(async move { db2.run_query(run_in(&sid2, "UPDATE fugue_ddl_a.upd_t SET v = 2 WHERE id = 1 RETURNING v", 10)).await });
+    wait_for_blocked_inherits_lock(f, &s_obs.session_id).await;
+    assert!(f.db.cancel_query(sid, "").await.unwrap());
+    let out2 = tokio::time::timeout(std::time::Duration::from_secs(3), t2).await.unwrap().unwrap().unwrap();
+    let _ = f.db.rollback(&s_lock.session_id, "").await.unwrap();
+    let _ = f.db.commit(sid, "").await.unwrap();
+    let stored2 = query_row_text(f, &s_obs.session_id, "SELECT v::text FROM fugue_ddl_a.upd_t WHERE id = 1").await;
+    assert_eq!(stored2[0], "2");
+    let r2 = &out2.results[0];
+    assert!(r2.error.is_none(), "in-tx UPDATE must not report canceled: {:?}", r2.error);
+    assert_eq!(r2.rows_affected, 1);
+    assert_eq!(r2.rows[0][0].int_value, stored2[0].parse::<i64>().unwrap());
+    assert!(r2.columns[0].source_lookup_failed);
+
+    f.db.close_session(&s_lock.session_id, "").await.unwrap();
+    f.db.close_session(&s_obs.session_id, "").await.unwrap();
+}

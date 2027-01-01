@@ -155,6 +155,10 @@ pub(crate) async fn read_columns_batch(tx: &mut PgTx<'_>, schemas: &[String]) ->
                     if is_after || empty_at_cutoff {
                         by_schema.remove(*s);
                         unread_schemas.insert((*s).to_owned());
+                    } else if s.as_bytes() == os.as_slice() {
+                        if let Some(entry) = by_schema.get_mut(*s) {
+                            entry.warnings.push(warn_schema(WARN_TRUNCATED, s));
+                        }
                     }
                 }
             }
@@ -325,7 +329,9 @@ impl Database {
         }
         if batch_truncated && !out.truncated {
             out.truncated = true;
-            out.warnings.push(Warning { code: WARN_TRUNCATED.to_owned(), schema: String::new(), object: String::new() });
+            if !out.warnings.iter().any(|w| w.code == WARN_TRUNCATED) {
+                out.warnings.push(Warning { code: WARN_TRUNCATED.to_owned(), schema: String::new(), object: String::new() });
+            }
         }
         Ok(out)
     }

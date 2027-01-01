@@ -105,6 +105,12 @@ impl FakeExtraPg {
                         return;
                     }
                     let len = u32::from_be_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]) as usize;
+                    let code = u32::from_be_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]);
+                    if len == 16 && code == 8087_7102 {
+                        let mut rest = [0u8; 8];
+                        let _ = s.read_exact(&mut rest).await;
+                        return;
+                    }
                     if len > 8 {
                         let mut rest = vec![0u8; len - 8];
                         let _ = s.read_exact(&mut rest).await;

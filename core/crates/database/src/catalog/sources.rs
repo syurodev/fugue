@@ -98,7 +98,7 @@ fn collect_pairs(field_sources: &[(u32, i16)]) -> (Vec<u32>, Vec<i16>) {
     (oids, nums)
 }
 
-fn mark_lookup_failed(columns: &mut [ResultColumn], field_sources: &[(u32, i16)]) {
+pub(crate) fn mark_lookup_failed(columns: &mut [ResultColumn], field_sources: &[(u32, i16)]) {
     for (col, &(table_oid, attr_num)) in columns.iter_mut().zip(field_sources) {
         if table_oid != 0 && attr_num > 0 {
             col.source_lookup_failed = true;
