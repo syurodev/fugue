@@ -135,6 +135,10 @@ impl<'a> Catalog<'a> {
         }
         let key = node_key(node);
         match read.map(|read| read.status()) {
+            // The host cannot list this at all: nothing the person does changes that, so no button says it would.
+            Some(DbStatus::Failed(failure)) if failure.code == "unimplemented" => {
+                self.push(format!("failed:{key}"), depth, Kind::Note(failure.message.into()));
+            }
             Some(DbStatus::Failed(failure)) => {
                 let fix = fix_for(&failure.code, record);
                 let failed = Failed { node: Some(node.clone()), message: failure.message.into(), code: failure.code.clone(), fix };

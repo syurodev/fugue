@@ -5,6 +5,7 @@ use gpui::{Context, Pixels, Point, SharedString, Window};
 use ui_kit::copy_text;
 
 use super::row::{Fix, Kind, Row};
+use super::target::node_key;
 use super::{menu, password, DatabaseTree, TreeEvent};
 use crate::delete::ask_delete;
 
@@ -41,6 +42,10 @@ impl DatabaseTree {
         let Some(node) = failed.node else {
             return self.store.update(cx, |store, cx| store.read_list(&workspace, cx));
         };
+        if failed.fix != Fix::Edit {
+            // The failed row goes while the node is read again: the keyboard stays on the node, not on what follows it.
+            self.select(node_key(&node), Some(node.id().to_owned()), cx);
+        }
         match failed.fix {
             Fix::Retry => self.store.update(cx, |store, cx| store.open(&workspace, &node, cx)),
             Fix::Edit => cx.emit(TreeEvent::Edit(node.id().to_owned())),

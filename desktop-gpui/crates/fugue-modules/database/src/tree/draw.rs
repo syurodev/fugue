@@ -16,6 +16,14 @@ use crate::chip::env_chip;
 use crate::engines::engine;
 
 const DOT: f32 = 8.0;
+const ONE_LINE: f32 = 20.0;
+/// The widest the label of a row is: less than elsewhere, so that a long one of the user's own leaves the name its room.
+const ROW_CHIP: f32 = 64.0;
+const CHIP_MIN: f32 = 32.0;
+/// A label this short (dev, uat, stg, prod) says where a press goes and is never cut; a longer one gives way.
+const SHORT_LABEL: usize = 5;
+/// What a name keeps in a narrow sidebar: the label and the words beside it are cut first.
+const NAME_MIN: f32 = 56.0;
 
 /// One line: an icon, a name that is cut where there is no room, and what stands after it.
 fn line() -> gpui::Div {
@@ -37,7 +45,7 @@ fn mark(id: &'static str, name: Lucide, words: SharedString, cx: &App) -> AnyEle
 /// The name, cut with an ellipsis and whole in its tooltip.
 fn named(shown: SharedString, tooltip: SharedString, ink: gpui::Hsla) -> impl IntoElement {
     let cut = div().min_w_0().truncate().text_size(px(TEXT_BODY)).text_color(ink).child(shown);
-    div().id("name").flex_1().min_w_0().child(cut).tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+    div().id("name").flex_1().min_w(px(NAME_MIN)).child(cut).tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
 }
 
 fn busy_mark(busy: bool, cx: &App) -> Option<AnyElement> {
@@ -63,19 +71,28 @@ fn connection(c: &Connection, marked: bool, tree: &WeakEntity<DatabaseTree>, sta
             tree.update(cx, |tree, cx| tree.open_menu(&opened_from, at, window, cx)).ok();
         })
         .tab_stop(state.cursor);
-    let more = div().flex_shrink_0().opacity(if state.cursor { 1.0 } else { 0.0 }).group_hover(key.clone(), |s| s.opacity(1.0)).child(more);
+    let more = div().opacity(if state.cursor { 1.0 } else { 0.0 }).group_hover(key.clone(), |s| s.opacity(1.0)).child(more);
+    // At rest the button's place says what is going on with the connection, so neither takes room from the name.
+    let rest = busy_mark(c.busy, cx).or_else(|| marked.then(|| mark("form-open", Lucide::Pencil, "Open in the form".into(), cx)));
+    let rest = rest.map(|rest| {
+        let held = div().absolute().inset_0().flex().items_center().justify_center().when(state.cursor, |held| held.invisible());
+        held.group_hover(key.clone(), |s| s.invisible()).child(rest)
+    });
+    let trailing = div().relative().flex_shrink_0().children(rest).child(more.debug_selector({
+        let key = key.clone();
+        move || format!("db-more-{key}")
+    }));
     let engine_mark = known.map_or(Lucide::Database, |engine| engine.icon);
     line()
         .child(div().flex_shrink_0().size(px(DOT)).child(color_dot(&c.color, DOT)))
         .child(icon(engine_mark, cx))
         .child(named(c.name.shown.clone(), tooltip, t.fg))
-        .children(marked.then(|| mark("form-open", Lucide::Pencil, "Open in the form".into(), cx)))
-        .children(busy_mark(c.busy, cx))
         .when(!c.env.is_empty(), |line| {
             let chip = env_chip(SharedString::from(format!("env:{key}")), &c.env, cx);
-            line.child(div().flex_shrink_0().child(chip))
+            let held = div().min_w(px(CHIP_MIN)).max_w(px(ROW_CHIP)).child(chip);
+            line.child(held.when(c.env.chars().count() <= SHORT_LABEL, |held| held.flex_shrink_0()))
         })
-        .child(more.debug_selector(move || format!("db-more-{key}")))
+        .child(trailing)
         .into_any_element()
 }
 
@@ -83,17 +100,27 @@ fn node(n: &Node, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let schema = matches!(n.node, fugue_store::DbNodeKey::Schema { .. });
     let shown = n.name.shown.clone();
-    line()
-        .child(icon(if schema { Lucide::Folder } else { Lucide::Database }, cx))
-        .child(named(shown.clone(), shown, if n.blocked { t.fg_muted } else { t.fg }))
+    let line = line().child(icon(if schema { Lucide::Folder } else { Lucide::Database }, cx));
+    if n.blocked {
+        // The server's note, where it sent one, is what the lock tells: said once.
+        let why = n.note.clone().unwrap_or_else(|| "This user may not use this schema.".into());
+        return line.child(unusable(shown, cx)).child(mark("blocked", Lucide::Lock, why, cx)).into_any_element();
+    }
+    line.child(named(shown.clone(), shown, t.fg))
         .children(n.note.clone().map(|note| mark("note", Lucide::TriangleAlert, note, cx)))
-        .when(n.blocked, |line| {
-            let words = div().flex_shrink_0().text_size(px(TEXT_SM)).text_color(t.fg_muted).child("No access");
-            let lock = mark("blocked", Lucide::Lock, "This user may not use this schema.".into(), cx);
-            line.child(lock).child(words)
-        })
         .children(busy_mark(n.busy, cx))
         .into_any_element()
+}
+
+/// The name of what may not be used, and "No access" after it. Where there is no room for both, the words wrap out
+/// of sight whole, so that the name is not cut for them and they are never half a word; the lock still says it.
+fn unusable(shown: SharedString, cx: &App) -> impl IntoElement {
+    let muted = Tokens::of(cx).fg_muted;
+    let tooltip = shown.clone();
+    let name = div().id("name").flex_grow(1.0).max_w_full().min_w_0().truncate().text_size(px(TEXT_BODY)).text_color(muted);
+    let name = name.child(shown).tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx));
+    let words = div().flex_shrink_0().text_size(px(TEXT_SM)).text_color(muted).child("No access");
+    h_flex().flex_1().min_w_0().h(px(ONE_LINE)).flex_wrap().items_center().gap_x_1p5().overflow_hidden().child(name).child(words)
 }
 
 /// A read that failed: why, and the one thing that may put it right.
@@ -155,5 +182,6 @@ pub(crate) fn row(drawn: &Drawn, tree: &WeakEntity<DatabaseTree>, state: &RowSta
     let Some(row) = drawn.row(&state.row.key) else { return div().into_any_element() };
     let key = row.key.clone();
     let inside = content(row, drawn.marked.as_deref(), tree, state, cx);
-    div().w_full().min_w_0().child(inside).debug_selector(move || format!("db-row-{key}")).into_any_element()
+    // The room on the right is the scrollbar's, which lies over the rows.
+    div().w_full().min_w_0().pr_1p5().child(inside).debug_selector(move || format!("db-row-{key}")).into_any_element()
 }

@@ -372,15 +372,19 @@ fn the_menu_of_a_connection_is_reached_without_a_right_click(cx: &mut TestAppCon
 fn a_connection_that_saves_no_password_asks_for_it_and_hands_it_to_the_store(cx: &mut TestAppContext) {
     let (frame, cx) = seeded(cx);
     let never = DbConnection { save_mode: DbSaveMode::Never, ..conn("c1", "alpha") };
-    lists(&frame, HOSTD, vec![never], cx);
+    lists(&frame, HOSTD, vec![never, conn("c2", "beta")], cx);
     press(cx, "rail-database");
     click(cx, ALPHA);
+    // The selection is elsewhere when the failure comes.
+    click(cx, BETA);
     let database = store(&frame, cx);
     let key = DbNodeKey::Connection { id: "c1".into() };
     database.update(cx, |store, cx| store.fake(|state| state.fake_node(HOSTD, &key, Err("database.password_required")), cx));
     cx.run_until_parked();
     click(cx, "db-fix-failed:c:2:c1");
     assert!(asked(cx));
+    // The failed row will go: the keyboard is left on the node it belongs to, not on what follows it.
+    assert_eq!(selected(&frame, cx).as_deref(), Some("c1"));
     cx.simulate_input("made-up");
     cx.run_until_parked();
     click(cx, "dialog-action");

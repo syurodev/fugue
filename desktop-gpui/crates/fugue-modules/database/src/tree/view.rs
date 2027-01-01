@@ -21,7 +21,8 @@ impl DatabaseTree {
             Blank::NoConnections => {
                 let withheld = self.store.read(cx).state().is_withheld(&self.workspace.0);
                 let said = words("No connections yet.");
-                let new = button("database-tree-new", "New Connection", ButtonKind::Primary, ControlSize::Compact)
+                // Not the prominent one: the slot beside has that.
+                let new = button("database-tree-new", "New Connection", ButtonKind::Secondary, ControlSize::Compact)
                     .disabled(withheld)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(TreeEvent::New)));
                 column.child(said).child(new).into_any_element()

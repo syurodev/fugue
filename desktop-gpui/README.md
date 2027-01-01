@@ -86,7 +86,8 @@ Show Connections while the sidebar does not show them).
   (`open`/`close`/`is_open`), and nothing is read before its node is open: showing the sidebar reads the saved list and
   connects to no server. An object is only selected until FUG-453.
 - **States** are rows under the node they belong to: loading, failed (Retry, Enter Password… or Edit…, by what would put
-  it right), nothing in it, a cut list, a permission note, a schema that may not be used, the locked vault (names only,
+  it right; none where the host cannot list it at all, as for MySQL today), nothing in it, a cut list, a permission
+  note, a schema that may not be used, the locked vault (names only,
   nothing unfolds). A password that is not saved is asked for in a dialog and handed to the store (`provide_password`).
 - **Filter.** By name, over what is loaded, the window's own. Parents of a match are drawn open for the time of the
   filter (with no chevron) and what is open is not changed.

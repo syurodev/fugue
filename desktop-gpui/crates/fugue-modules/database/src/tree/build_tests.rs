@@ -194,6 +194,14 @@ fn what_puts_a_failure_right_follows_how_the_password_is_saved() {
 }
 
 #[test]
+fn what_the_host_cannot_list_is_said_with_nothing_to_press() {
+    let mut state = one();
+    state.fake_open(WS, &connection("c"));
+    state.fake_node(WS, &connection("c"), Err("unimplemented"));
+    assert_eq!(said(&state, "")[2..], ["  note Fugue cannot show this yet."]);
+}
+
+#[test]
 fn an_empty_list_and_its_warnings_are_rows_of_their_node() {
     let mut state = one();
     unfolded(&mut state, connection("c"), databases(&["app"]));
