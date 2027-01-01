@@ -15,7 +15,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fugue_hostlink::{DatabaseCommand, DatabaseUpdate, DbConnection, DbListing, DbNodeContent, DbNodeRead, DbSshChoice, RpcFailure};
+use fugue_hostlink::{DatabaseCommand, DatabaseUpdate, DbConnection, DbNodeContent, DbNodeRead, DbSshChoice, RpcFailure};
 
 use crate::database::DatabaseEvent;
 use crate::database_actions::{DbTestRun, DbWrite};
@@ -47,7 +47,7 @@ pub(crate) struct DbWorkspace {
 impl DbWorkspace {
     /// Everything read behind the vault goes. The listed connections keep their names; one asked for by id only
     /// goes altogether.
-    fn drop_details(&mut self) {
+    pub(crate) fn drop_details(&mut self) {
         self.withheld = self.list.status != DbStatus::NotRead;
         self.nodes.clear();
         self.open.clear();
@@ -75,7 +75,7 @@ pub struct DatabaseState {
 }
 
 /// What the host lists while the vault is locked.
-fn names_only(c: &DbConnection) -> DbConnection {
+pub(crate) fn names_only(c: &DbConnection) -> DbConnection {
     DbConnection { id: c.id.clone(), name: c.name.clone(), scope: c.scope, workspace_id: c.workspace_id.clone(), ..Default::default() }
 }
 
@@ -128,38 +128,6 @@ impl DatabaseState {
         self.workspaces.get(workspace_id)?.connections.get(id)
     }
 
-    /// Reads the list of a workspace, unless it is being read.
-    pub(crate) fn read_list(&mut self, workspace_id: &str) {
-        self.asked(workspace_id);
-        if !self.workspace(workspace_id).list.is_loading() {
-            self.reread_list(workspace_id);
-        }
-    }
-
-    /// A new read even while one runs: the one that runs started before what made this one needed.
-    fn reread_list(&mut self, workspace_id: &str) {
-        let ticket = self.next_ticket();
-        self.workspace(workspace_id).list.begin(ticket);
-        self.commands.push(DatabaseCommand::List { ticket, workspace_id: workspace_id.to_owned() });
-    }
-
-    /// A list on its way may have been answered in full before the lock: its new ticket makes that answer moot.
-    fn reread_loading_lists(&mut self) {
-        let loading: Vec<String> = self.workspaces.iter().filter(|(_, w)| w.list.is_loading()).map(|(id, _)| id.clone()).collect();
-        for workspace_id in loading {
-            self.reread_list(&workspace_id);
-        }
-    }
-
-    /// Reads again every list that was asked for.
-    pub(crate) fn reread_lists(&mut self) {
-        let asked: Vec<String> =
-            self.workspaces.iter().filter(|(_, w)| w.list.status != DbStatus::NotRead).map(|(id, _)| id.clone()).collect();
-        for workspace_id in asked {
-            self.reread_list(&workspace_id);
-        }
-    }
-
     pub(crate) fn read_connection(&mut self, workspace_id: &str, id: &str) {
         if self.locked {
             return;
@@ -173,9 +141,18 @@ impl DatabaseState {
         self.commands.push(DatabaseCommand::Get { ticket, workspace_id: workspace_id.to_owned(), id: id.to_owned() });
     }
 
+    /// The record of a connection with its details, or nothing while only its name is known.
+    pub fn detailed(&self, workspace_id: &str, id: &str) -> Option<&DbConnection> {
+        self.connection(workspace_id, id).and_then(DbRead::value).filter(|c| has_details(c))
+    }
+
     /// Takes a record the host gave. One that differs from what was known makes the tree under it read again.
     pub(crate) fn learn(&mut self, workspace_id: &str, connection: DbConnection) {
-        let locked = self.locked;
+        self.learn_as(workspace_id, connection, self.locked);
+    }
+
+    /// `learn`, keeping only the names when `locked`.
+    pub(crate) fn learn_as(&mut self, workspace_id: &str, connection: DbConnection, locked: bool) {
         let connection = if locked { names_only(&connection) } else { connection };
         let id = connection.id.clone();
         let slot = self.workspace(workspace_id).connections.entry(id.clone()).or_default();
@@ -218,49 +195,6 @@ impl DatabaseState {
         }
     }
 
-    fn listed(&mut self, ticket: u64, result: Result<DbListing, RpcFailure>) -> bool {
-        let Some(workspace_id) = self.workspaces.iter().find(|(_, w)| w.list.takes(ticket)).map(|(id, _)| id.clone()) else {
-            return false;
-        };
-        let listing = match result {
-            Ok(listing) => listing,
-            Err(e) => {
-                self.workspace(&workspace_id).list.fail(failure(&e.code, DbOp::Read));
-                return true;
-            }
-        };
-        let again = self.workspace(&workspace_id).list.again;
-        let ids: Vec<String> = listing.connections.iter().map(|c| c.id.clone()).collect();
-        let before = self.workspace(&workspace_id).list.value.take().unwrap_or_default();
-        for gone in before.iter().filter(|id| !ids.contains(id)) {
-            self.forget(&workspace_id, gone);
-        }
-        let locked = self.locked;
-        let workspace = self.workspace(&workspace_id);
-        workspace.list.set(ids);
-        workspace.withheld = listing.details_withheld || locked;
-        if listing.details_withheld {
-            // The host is locked, whether the vault's own news is here yet or not: every workspace's details go.
-            self.drop_details();
-            self.reread_loading_lists();
-        }
-        for connection in listing.connections {
-            // A read of this one alone that began after the list's is newer than what the list holds.
-            if self.connection(&workspace_id, &connection.id).is_some_and(|slot| slot.begun > ticket) {
-                continue;
-            }
-            // A record of the locked host holds names only, whatever its absent fields decode to.
-            let connection = if listing.details_withheld { names_only(&connection) } else { connection };
-            self.learn(&workspace_id, connection);
-        }
-        // The vault was said to be open while this was read: the answer may be from before.
-        if listing.details_withheld && again {
-            self.reread_list(&workspace_id);
-            self.events.push(DatabaseEvent::Available);
-        }
-        true
-    }
-
     fn got(&mut self, ticket: u64, result: Result<Box<DbConnection>, RpcFailure>) -> bool {
         let found = self.workspaces.iter().find_map(|(workspace_id, w)| {
             let (id, _) = w.connections.iter().find(|(_, slot)| slot.takes(ticket))?;
@@ -285,48 +219,6 @@ impl DatabaseState {
             node.fail(failed);
         }
         true
-    }
-
-    /// The vault locked or opened. False when that changes nothing. "Open", told again, also reads the lists
-    /// that still hold names only: the app may never have heard of the lock, or the read after it failed. A
-    /// list that is being read is not asked twice; it is marked, and read once more if it comes back withheld.
-    pub(crate) fn set_vault_locked(&mut self, locked: bool) -> bool {
-        if self.locked != locked {
-            self.locked = locked;
-            if locked {
-                self.drop_details();
-            } else {
-                self.events.push(DatabaseEvent::Available);
-            }
-            self.reread_lists();
-            return true;
-        }
-        if locked {
-            return false;
-        }
-        let mut stale = Vec::new();
-        for (id, workspace) in &mut self.workspaces {
-            if workspace.list.is_loading() {
-                workspace.list.again = true;
-            } else if workspace.withheld {
-                stale.push(id.clone());
-            }
-        }
-        if stale.is_empty() {
-            return false;
-        }
-        for workspace_id in stale {
-            self.reread_list(&workspace_id);
-        }
-        self.events.push(DatabaseEvent::Available);
-        true
-    }
-
-    fn drop_details(&mut self) {
-        self.workspaces.values_mut().for_each(DbWorkspace::drop_details);
-        self.refreshes.clear();
-        self.test = None;
-        self.end_parsing("locked");
     }
 
     fn is_waiting(&self) -> bool {

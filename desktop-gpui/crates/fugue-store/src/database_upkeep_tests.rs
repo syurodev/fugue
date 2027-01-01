@@ -1,6 +1,6 @@
 //! What a pasted password leaves behind, when the views are told to ask again, and what is kept and for how long.
 
-use fugue_hostlink::{DbAuth, DbSave, DbSaveMode, DbScope, DbSecrets, SecretText};
+use fugue_hostlink::{DbAuth, DbListing, DbSave, DbSaveMode, DbScope, DbSecrets, SecretText};
 
 use super::*;
 use crate::database::DatabaseEvent;
@@ -294,4 +294,39 @@ fn withheld_answers_ask_only_for_what_is_on_its_way_and_the_unlock_gets_every_de
             assert_eq!(state.connection(workspace_id, workspace_id).unwrap().value().unwrap().host, "db.internal");
         }
     }
+}
+
+#[test]
+fn a_withheld_list_told_again_asks_again_for_every_list_it_emptied() {
+    let mut state = DatabaseState::default();
+    listed(&mut state, W1, vec![conn("a")]);
+    state.read_list(W2);
+    let second = only_ticket(&mut state);
+    assert!(!state.set_vault_locked(false), "nothing is withheld yet");
+    answer_withheld(&mut state, second);
+    let again = asked_lists(sent(&mut state));
+    let mut asked: Vec<&str> = again.iter().map(|(workspace_id, _)| workspace_id.as_str()).collect();
+    asked.sort_unstable();
+    assert_eq!(asked, [W1, W2], "the loaded one lost its details too");
+    for (workspace_id, ticket) in again {
+        answer_list(&mut state, ticket, vec![conn("a")]);
+        assert!(state.detailed(&workspace_id, "a").is_some(), "{workspace_id}");
+    }
+}
+
+#[test]
+fn a_save_answered_after_a_withheld_list_brings_no_details_back() {
+    let mut state = DatabaseState::default();
+    listed(&mut state, W1, vec![conn("a")]);
+    state.open(W1, &schema_key("a"));
+    let save = state.save(W1, DbSave { connection: conn("a"), ..DbSave::default() }).unwrap();
+    sent(&mut state);
+    state.read_list(W1);
+    let list = only_ticket(&mut state);
+    let names = DbConnection { id: "a".to_owned(), name: "name-a".to_owned(), scope: DbScope::Global, ..DbConnection::default() };
+    state.apply(DatabaseUpdate::Listed { ticket: list, result: Ok(DbListing { connections: vec![names], details_withheld: true }) });
+    // Answered by the host before it locked, and told here after.
+    state.apply(DatabaseUpdate::Written { ticket: save, result: Ok(Some(Box::new(conn("a")))) });
+    assert!(state.detailed(W1, "a").is_none());
+    assert_eq!(state.connection(W1, "a").unwrap().value().unwrap().host, "");
 }
