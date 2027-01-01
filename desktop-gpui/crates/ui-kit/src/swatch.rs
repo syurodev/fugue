@@ -77,16 +77,17 @@ impl SwatchPicker {
         let (ring, canvas, line) = (t.fg, t.canvas_bg, t.border_subtle);
         let face = match swatch_color(&stored) {
             Some(color) => {
-                let face = div().size(px(DOT)).rounded_full().bg(color).flex().items_center().justify_center();
+                let face = div().size(px(DOT)).flex_shrink_0().rounded_full().bg(color).flex().items_center().justify_center();
                 face.when(chosen, |face| face.child(div().size(px(DOT * 0.375)).rounded_full().bg(canvas)))
             }
-            None => div().size(px(DOT)).flex().items_center().justify_center().child(lucide(Lucide::Ban, ICON_SM, cx)),
+            None => div().size(px(DOT)).flex_shrink_0().flex().items_center().justify_center().child(lucide(Lucide::Ban, ICON_SM, cx)),
         };
         let (on_pick, value) = (self.on_pick.clone(), stored);
         Button::new(ElementId::from(SharedString::from(format!("{}-{at}", self.id))))
             .ghost()
             .w(px(SWATCH))
             .h(px(SWATCH))
+            .p_0()
             .rounded_full()
             .border_2()
             .border_color(if chosen { ring } else { line.opacity(0.0) })
