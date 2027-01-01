@@ -34,6 +34,7 @@ impl AppFrame {
     pub(crate) fn sync_modules(&mut self, cx: &mut Context<Self>) {
         self.sync_code(cx);
         self.sync_database(cx);
+        self.sync_agent(cx);
     }
 
     /// New, Edit or Duplicate from the sidebar: the slot comes forward, and opened if it is not there.
@@ -123,13 +124,13 @@ impl AppFrame {
     }
 
     /// The session that says where the person is: the active slot's, else the one focused last, shown or left.
-    fn person_session(&self) -> Option<&str> {
+    pub(crate) fn person_session(&self) -> Option<&str> {
         self.grid.active_session().or_else(|| self.grid.recent_session())
     }
 
     /// A session's workspace, when it is one the host lists. The open pane knows it while the sidebar's filter
     /// hides the session; the sidebar is asked too, as a pane may name one that is not listed (the demo's do).
-    fn session_workspace(&self, session: &str, cx: &Context<Self>) -> Option<String> {
+    pub(crate) fn session_workspace(&self, session: &str, cx: &Context<Self>) -> Option<String> {
         let tree = self.store.read(cx).tree();
         let listed = |id: &String| !id.is_empty() && tree.workspaces().iter().any(|ws| ws.id == *id);
         let placed = self.session_place(session, cx).map(|(workspace, _)| workspace).filter(listed);

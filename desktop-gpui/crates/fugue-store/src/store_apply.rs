@@ -4,7 +4,8 @@
 use std::time::Duration;
 
 use fugue_hostlink::{
-    CodeCommand, CodeUpdate, Command, ComposerUpdate, LayoutUpdate, LinkState, RowsUpdate, SubagentsUpdate, TreeCommand, TreeUpdate, Update,
+    AgentUpdate, CodeCommand, CodeUpdate, Command, ComposerUpdate, LayoutUpdate, LinkState, RowsUpdate, SubagentsUpdate, TreeCommand,
+    TreeUpdate, Update,
 };
 use gpui::{Context, EventEmitter, Task};
 use tokio::sync::mpsc::Receiver;
@@ -241,6 +242,14 @@ impl SessionStore {
             Update::FollowRefused(refused) => self.link_refused = Some(refused),
             // Each window's Code slot takes what is its own.
             Update::Code(update) => cx.emit(update),
+            // Each window takes its own. Nothing arrives behind the vault.
+            Update::Agent(update) => {
+                let (AgentUpdate::Request { owner, .. } | AgentUpdate::Got { owner, .. }) = &update;
+                let owner = self.live_agents().into_iter().find(|agent| agent.read(cx).key().raw() == *owner);
+                if let Some(agent) = owner.filter(|_| !(self.is_live() && self.vault_blocks(cx))) {
+                    agent.update(cx, |agent, cx| agent.apply(update, cx));
+                }
+            }
             Update::Approvals(update) => self.approvals.update(cx, |a, cx| a.apply(update, cx)),
             Update::Preferences(update) => {
                 self.preferences.update(cx, |p, cx| p.apply(update, cx));
@@ -282,6 +291,9 @@ impl SessionStore {
                     }
                     // Not read yet, unreadable or not set up: nothing says that anything opened.
                     _ => {}
+                }
+                if self.is_live() && self.vault_blocks(cx) {
+                    self.live_agents().iter().for_each(|agent| agent.update(cx, |agent, cx| agent.drop_all(cx)));
                 }
                 // The vault opening is what lets the first session open.
                 self.select_first_if_none(cx);

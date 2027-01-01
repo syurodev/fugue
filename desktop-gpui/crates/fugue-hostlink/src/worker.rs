@@ -19,8 +19,8 @@ use super::recovery::Recovery;
 use super::router::Router;
 use super::subscriptions::{Flow, Subscriptions};
 use super::{
-    accounts_link, approvals_link, code_link, composer_link, controls_link, database_link, follow, layout_link, preferences_link,
-    rows_link, session_tree_link, subagents_link, vault_link, workspace_config_link,
+    accounts_link, agent_link, approvals_link, code_link, composer_link, controls_link, database_link, follow, layout_link,
+    preferences_link, rows_link, session_tree_link, subagents_link, vault_link, workspace_config_link,
 };
 use super::{Command, Update};
 
@@ -101,13 +101,15 @@ enum Internal {
 pub async fn run(commands: UnboundedReceiver<Command>, updates: Updates) {
     let router = Router::default();
     let shared = router.clone();
+    let watched = agent_link::Wanted::default();
+    let kept = watched.clone();
     let host = async |commands: &mut UnboundedReceiver<Command>, updates: &Updates, followed: &mut Vec<String>| {
         let (client, handshake) = HostClient::connect().await?;
         emit(updates, LinkState::Connected { host_version: handshake.host_version });
         let came_up = now();
-        Ok((came_up, serve(&client, &shared, commands, updates, followed).await))
+        Ok((came_up, serve(&client, &shared, &watched, commands, updates, followed).await))
     };
-    drive(host, router, commands, updates).await;
+    drive(host, router, kept, commands, updates).await;
 }
 
 /// The runtime's clock, which a test can move.
@@ -116,7 +118,7 @@ fn now() -> Instant {
 }
 
 /// One connection after another: `host` connects and serves until the connection ends, and says when it came up.
-async fn drive<H>(mut host: H, router: Router, mut commands: UnboundedReceiver<Command>, updates: Updates)
+async fn drive<H>(mut host: H, router: Router, watched: agent_link::Wanted, mut commands: UnboundedReceiver<Command>, updates: Updates)
 where
     H: AsyncFnMut(&mut UnboundedReceiver<Command>, &Updates, &mut Vec<String>) -> Result<(Instant, Exit), LinkError>,
 {
@@ -174,6 +176,7 @@ where
                     Some(Command::WorkspaceConfig(command)) => workspace_config_link::refuse(&updates, command),
                     Some(Command::Layout(command)) => layout_link::refuse(&updates, command),
                     Some(Command::Code(command)) => code_link::refuse(&updates, command),
+                    Some(Command::Agent(command)) => agent_link::offline(&watched, &updates, command),
                 },
             }
         }
@@ -197,6 +200,7 @@ fn state_of(err: &LinkError) -> LinkState {
 async fn serve(
     client: &HostClient,
     router: &Router,
+    watched: &agent_link::Wanted,
     commands: &mut UnboundedReceiver<Command>,
     updates: &Updates,
     followed: &mut Vec<String>,
@@ -210,6 +214,8 @@ async fn serve(
     session_tree_link::follow_topics(&mut subs, updates);
     code_link::follow_topics(&mut subs, updates);
     follow::resume(&mut subs, updates, followed);
+    let lost = internal_tx.clone();
+    let mut watches = agent_link::Watches::new(client.clone(), updates.clone(), watched.clone(), move || drop(lost.send(Internal::Lost)));
 
     loop {
         tokio::select! {
@@ -231,6 +237,7 @@ async fn serve(
                 Some(Command::WorkspaceConfig(command)) => workspace_config_link::dispatch(client, updates, command),
                 Some(Command::Layout(command)) => layout_link::dispatch(client, updates, command),
                 Some(Command::Code(command)) => code_link::dispatch(client, updates, command),
+                Some(Command::Agent(command)) => agent_link::dispatch(client, updates, &mut watches, command),
             },
             message = internal_rx.recv() => match message {
                 Some(Internal::Lost) | None => return Exit::Lost,

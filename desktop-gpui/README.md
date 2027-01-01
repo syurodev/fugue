@@ -2261,3 +2261,31 @@ a temporary demo window that is not committed (no screen uses the field yet):
 
 ![path field, dark](shots/path-field-dark.png)
 ![path field, light](shots/path-field-light.png)
+
+## What an agent asks the app to show (FUG-514)
+
+An agent's session can ask the app to open a screen, fill a form or offer an action. The app saves, deletes and runs
+nothing by itself. This part serves every module.
+
+**To let an agent open a module's screen**: implement `fugue_store::AgentScreen` for the view of the module's slot (the
+screen's id in the host's registry, the slot kind, `show`, `holds_unsaved`, `lock`) and add one line to `table` in
+`fugue-app/src/agent_screens.rs`. No module has a screen yet, so the table is empty.
+
+- **Link** (`fugue-hostlink`, `agent*.rs`): one `UiActionsService.Watch` stream per window, `GetRequest` and
+  `MuteUISession`. An event is checked on arrival (size, counts, lengths, known kinds) and a bad one is dropped whole.
+  Values are plain text: never logged, never in `Debug`. A stream that ends is opened again with the topics' pauses,
+  and a new connection opens every watch again.
+- **Store** (`fugue-store`, `agent_*.rs`): each window has an `AgentStore`. The latest request per screen and target
+  wins, one that ran out is dropped, a change of workspace or a vault lock drops everything, and closing the window
+  ends its watch.
+- **Frame**: the window watches the workspace of the active slot's draft, else of the session the person is on or left
+  last, else the one in view. The watch is open also with no screen, so that an agent is told "not supported" and not
+  "no window". Behind the vault gate nothing is watched.
+- **Slot**: a request opens its slot in an Empty slot, else to the right of or under the active one. The active slot and
+  the keyboard stay where they are, nothing is closed or replaced, a hidden sidebar stays hidden and no window is
+  raised. With no Empty slot and the active one at the grid's limits, or with a slot maximized, the request waits until
+  its slot is opened or it runs out (30 s).
+- **A yes first**: unsaved edits, or a draft for a saved item the session did not open itself, are never written over.
+  The request then stays in `AgentStore::asking` for the view that asks (FUG-515); `decline` mutes it.
+- **Action cards**: this client draws an action entry read only, so `AgentStore::open_request` (by `GetRequest`) is not
+  wired to a card yet. A request that no longer waits is said as gone.

@@ -3,8 +3,11 @@
 //! host stops listing is announced to every window.
 
 use fugue_hostlink::FollowRefused;
-use gpui::Context;
+use gpui::{Context, Entity};
 
+use crate::agent_store::AgentStore;
+use crate::composer::ComposerStore;
+use crate::layout::LayoutStore;
 use crate::shown_union::WindowKey;
 use crate::store::{SessionStore, SessionsGone};
 
@@ -48,6 +51,31 @@ impl SessionStore {
         }
     }
 
+    /// A window opened: its layout, draft composer and agent requests get the host's answers meant for them.
+    pub(crate) fn register_window(
+        &mut self,
+        window: WindowKey,
+        layout: &Entity<LayoutStore>,
+        draft: &Entity<ComposerStore>,
+        agent: &Entity<AgentStore>,
+    ) {
+        self.layouts.push((window, layout.clone()));
+        self.drafts.push((window, draft.clone()));
+        self.agents.push((window, agent.clone()));
+    }
+
+    pub(crate) fn live_agents(&self) -> Vec<Entity<AgentStore>> {
+        self.agents.iter().map(|(_, agent)| agent.clone()).collect()
+    }
+
+    pub(crate) fn live_layouts(&self) -> Vec<Entity<LayoutStore>> {
+        self.layouts.iter().map(|(_, layout)| layout.clone()).collect()
+    }
+
+    pub(crate) fn live_drafts(&self) -> Vec<Entity<ComposerStore>> {
+        self.drafts.iter().map(|(_, draft)| draft.clone()).collect()
+    }
+
     /// A window is gone: what only it showed is not followed any more.
     pub(crate) fn release_window(&mut self, window: WindowKey, cx: &mut Context<Self>) {
         self.shown.release(window);
@@ -55,6 +83,11 @@ impl SessionStore {
         self.refused.retain(|(by, _)| *by != window);
         self.layouts.retain(|(by, _)| *by != window);
         self.drafts.retain(|(by, _)| *by != window);
+        // The window's watch ends with it.
+        for (_, agent) in self.agents.iter().filter(|(by, _)| *by == window) {
+            agent.update(cx, |agent, cx| agent.watch(None, &[], cx));
+        }
+        self.agents.retain(|(by, _)| *by != window);
         self.follow_union(cx);
         cx.notify();
     }

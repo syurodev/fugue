@@ -11,6 +11,7 @@ use gpui::{Context, Entity, EventEmitter, Task};
 use tokio::sync::mpsc::Receiver;
 
 use crate::accounts::AccountsStore;
+use crate::agent_store::AgentStore;
 use crate::approvals::ApprovalsStore;
 use crate::composer::ComposerStore;
 use crate::composer_model::Handoff;
@@ -77,6 +78,8 @@ pub struct SessionStore {
     /// is released, so a window that takes the same id later is the only one that gets that record's answers.
     pub(crate) layouts: Vec<(WindowKey, Entity<LayoutStore>)>,
     pub(crate) drafts: Vec<(WindowKey, Entity<ComposerStore>)>,
+    /// What an agent asks each open window to show (FUG-514).
+    pub(crate) agents: Vec<(WindowKey, Entity<AgentStore>)>,
     /// Set once the first session was highlighted for the app to open on, so it happens once per app.
     pub(crate) first_selected: bool,
     /// The Accounts module's store. The bridge below hands it the updates that are about accounts.
@@ -116,6 +119,7 @@ impl SessionStore {
             link_refused: None,
             layouts: Vec::new(),
             drafts: Vec::new(),
+            agents: Vec::new(),
             first_selected: false,
             approvals: cx.new(|_| ApprovalsStore::new(None)),
             tree,
@@ -165,6 +169,7 @@ impl SessionStore {
             link_refused: None,
             layouts: Vec::new(),
             drafts: Vec::new(),
+            agents: Vec::new(),
             first_selected: false,
             approvals,
             tree: TreeState::default(),
@@ -198,20 +203,6 @@ impl SessionStore {
     pub fn settings_layout(&self, cx: &gpui::App) -> Option<Entity<LayoutStore>> {
         let open = self.layouts.iter().map(|(_, layout)| layout);
         open.min_by_key(|layout| crate::window_pool::pool_index(layout.read(cx).window_id()).unwrap_or(usize::MAX)).cloned()
-    }
-
-    /// A window opened: its layout and draft composer get the host's answers meant for them.
-    pub(crate) fn register_window(&mut self, window: WindowKey, layout: &Entity<LayoutStore>, draft: &Entity<ComposerStore>) {
-        self.layouts.push((window, layout.clone()));
-        self.drafts.push((window, draft.clone()));
-    }
-
-    pub(crate) fn live_layouts(&self) -> Vec<Entity<LayoutStore>> {
-        self.layouts.iter().map(|(_, layout)| layout.clone()).collect()
-    }
-
-    pub(crate) fn live_drafts(&self) -> Vec<Entity<ComposerStore>> {
-        self.drafts.iter().map(|(_, draft)| draft.clone()).collect()
     }
 
     /// A draft's first send failed after its session started: the session's composer takes over, now or when its pane exists.

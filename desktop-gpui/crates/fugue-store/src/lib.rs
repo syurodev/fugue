@@ -10,6 +10,9 @@ mod accounts;
 mod accounts_errors;
 mod accounts_model;
 mod age;
+mod agent_requests;
+mod agent_screen;
+mod agent_store;
 mod approvals;
 mod approvals_draft;
 mod approvals_model;
@@ -217,6 +220,9 @@ pub use accounts_model::{
     QUOTA_STATUS_ALLOWED_WARNING, QUOTA_STATUS_REJECTED,
 };
 pub use age::{format_age, format_paused_chip, format_window_reset};
+pub use agent_screen::AgentScreen;
+pub use agent_store::{AgentEvent, AgentStore};
+// What an agent asks to be shown, typed and checked by the link (FUG-514).
 pub use approvals::ApprovalsStore;
 pub use approvals_draft::{too_long, Draft as AnswerDraft, QuestionDraft, SecretMode};
 pub use approvals_model::{ApprovalsState, Entry as ApprovalEntry, Phase as ApprovalPhase, MOVE_GUARD};
@@ -252,6 +258,7 @@ pub use env::{
     env_flag, env_switch, full_load, perf_enabled, LOAD_DIFF_LINES, LOAD_DIFF_SESSION, LOAD_QUIET_HISTORY, LOAD_STREAMING_SESSION,
 };
 pub use failure::{classify_host_error, classify_link_error, Failure, FailureAction, FailureCode, Tone};
+pub use fugue_hostlink::{AgentAction, AgentEffect, AgentField, AgentFieldKind, AgentFieldRole, AgentLoad, AgentRequest, AgentValue};
 pub use fugue_hostlink::{ChangeKind, CodeCommand, CodeUpdate, FileAt, FileBody, FileRead, LinkVerdict, MarksAsk, RpcFailure};
 pub use fugue_hostlink::{ContextCategory, ContextUsage, McpServer, McpState, MAX_CALLBACK_URL_BYTES};
 pub use grid_model::GridModel;

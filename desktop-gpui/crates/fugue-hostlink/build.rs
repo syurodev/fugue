@@ -80,6 +80,11 @@ const SENSITIVE: &[&str] = &[
     ".fugue.workspace.v1.LineMarks",
     ".fugue.workspace.v1.LineChange",
     ".fugue.workspace.v1.OpenFile",
+    // What an agent asks the app to show: its values, its target and what it tells (FUG-514).
+    ".fugue.uiactions.v1.UiEvent",
+    ".fugue.uiactions.v1.UiValue",
+    ".fugue.uiactions.v1.UiAction",
+    ".fugue.uiactions.v1.MuteUISessionRequest",
 ];
 
 /// Every message of these files is SQL text, a result or an export grant.

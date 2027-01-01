@@ -99,6 +99,8 @@ pub struct AppFrame {
     /// The connections in the sidebar's Database section.
     pub(crate) database_tree: Entity<fugue_module_database::DatabaseTree>,
     pub(crate) finder: crate::file_find::Finder,
+    /// The screens an agent can open (`agent_screens.rs`).
+    pub(crate) agent: crate::agent_screens::AgentScreens,
     /// The pending count the rail last drew.
     pending_seen: usize,
     pub(crate) tree: Entity<SessionTreeView>,
@@ -210,6 +212,7 @@ impl AppFrame {
         let mut frame = Self {
             filter,
             finder: crate::file_find::Finder::new(&store, window, cx),
+            agent: Default::default(),
             store,
             window_state,
             starter,
@@ -281,6 +284,7 @@ impl AppFrame {
         frame.adopt_first_session(cx);
         frame.sync_sessions(cx);
         frame.sync_session_views(window, cx);
+        frame.watch_agent(window, cx);
         frame
     }
 
