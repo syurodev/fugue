@@ -19,8 +19,9 @@ pub(crate) const AGENT_SOURCE_TIMEOUT: Duration = Duration::from_secs(3);
 /// Maximum ancestors or descendants returned per column before failing closed.
 pub(crate) const MAX_AGENT_LINEAGE: usize = 256;
 
-/// Resolves `(rel, attnum)` metadata along with bounded partition/inheritance ancestors and
-/// descendants using two single-argument `pg_catalog.unnest(...) WITH ORDINALITY` joins.
+/// Resolves `(rel, attnum)` metadata along with bounded partition/inheritance ancestors
+/// (including ancestors of descendants) and descendants using two single-argument
+/// `pg_catalog.unnest(...) WITH ORDINALITY` joins.
 pub(crate) const PG_AGENT_SOURCES_SQL: &str = "\
 WITH RECURSIVE req(rel, num) AS ( \
   SELECT r.rel, n.num \
@@ -34,16 +35,24 @@ WITH RECURSIVE req(rel, num) AS ( \
   SELECT inhparent, inhrelid FROM pg_catalog.pg_inherits WHERE inhparent = ANY($1::oid[]) \
   UNION \
   SELECT d.rel, i.inhrelid FROM desc_rel d JOIN pg_catalog.pg_inherits i ON i.inhparent = d.child \
+), desc_anc(rel, parent) AS ( \
+  SELECT d.rel, i.inhparent FROM desc_rel d JOIN pg_catalog.pg_inherits i ON i.inhrelid = d.child \
+  UNION \
+  SELECT da.rel, i.inhparent FROM desc_anc da JOIN pg_catalog.pg_inherits i ON i.inhrelid = da.parent \
+), all_anc(rel, parent) AS ( \
+  SELECT rel, parent FROM anc \
+  UNION \
+  SELECT rel, parent FROM desc_anc WHERE parent <> rel \
 ) \
 SELECT a.attrelid::bigint, a.attnum::int, n.nspname::text, c.relname::text, a.attname::text, c.relkind::text, \
-COALESCE((SELECT pg_catalog.array_agg(s.nsp) FROM (SELECT n2.nspname::text AS nsp FROM anc \
-  JOIN pg_catalog.pg_class c2 ON c2.oid = anc.parent \
+COALESCE((SELECT pg_catalog.array_agg(s.nsp) FROM (SELECT n2.nspname::text AS nsp FROM all_anc \
+  JOIN pg_catalog.pg_class c2 ON c2.oid = all_anc.parent \
   JOIN pg_catalog.pg_namespace n2 ON n2.oid = c2.relnamespace \
-  WHERE anc.rel = a.attrelid ORDER BY c2.oid LIMIT $3::int) s), '{}'::text[])::text, \
-COALESCE((SELECT pg_catalog.array_agg(s.rel) FROM (SELECT c2.relname::text AS rel FROM anc \
-  JOIN pg_catalog.pg_class c2 ON c2.oid = anc.parent \
-  WHERE anc.rel = a.attrelid ORDER BY c2.oid LIMIT $3::int) s), '{}'::text[])::text, \
-(SELECT pg_catalog.count(*) > $3::int FROM anc WHERE anc.rel = a.attrelid), \
+  WHERE all_anc.rel = a.attrelid ORDER BY c2.oid LIMIT $3::int) s), '{}'::text[])::text, \
+COALESCE((SELECT pg_catalog.array_agg(s.rel) FROM (SELECT c2.relname::text AS rel FROM all_anc \
+  JOIN pg_catalog.pg_class c2 ON c2.oid = all_anc.parent \
+  WHERE all_anc.rel = a.attrelid ORDER BY c2.oid LIMIT $3::int) s), '{}'::text[])::text, \
+(SELECT pg_catalog.count(*) > $3::int FROM all_anc WHERE all_anc.rel = a.attrelid), \
 COALESCE((SELECT pg_catalog.array_agg(s.nsp) FROM (SELECT n2.nspname::text AS nsp FROM desc_rel \
   JOIN pg_catalog.pg_class c2 ON c2.oid = desc_rel.child \
   JOIN pg_catalog.pg_namespace n2 ON n2.oid = c2.relnamespace \
@@ -68,6 +77,8 @@ pub(crate) struct AgentColumnSource {
     pub(crate) descendants: Vec<SourceTable>,
     /// True when the lookup failed, timed out, returned no row, or hit the lineage bound.
     pub(crate) failed: bool,
+    /// True specifically when ancestor/descendant lineage exceeded [`MAX_AGENT_LINEAGE`].
+    pub(crate) lineage_overflow: bool,
 }
 
 fn format_array<T: ToString>(items: &[T]) -> String {
@@ -126,7 +137,7 @@ fn parse_source_row(r: &RawRow) -> Result<((u32, i16), AgentColumnSource), PgCat
     let anc_over = col_str(r, 8) == "t";
     let desc_over = col_str(r, 11) == "t";
     if anc_over || desc_over {
-        return Ok(((rel, num), AgentColumnSource { failed: true, ..AgentColumnSource::default() }));
+        return Ok(((rel, num), AgentColumnSource { failed: true, lineage_overflow: true, ..AgentColumnSource::default() }));
     }
     let ancestors = parse_tables(r.get(6).and_then(Option::as_deref), r.get(7).and_then(Option::as_deref))?;
     let descendants = parse_tables(r.get(9).and_then(Option::as_deref), r.get(10).and_then(Option::as_deref))?;
@@ -140,6 +151,7 @@ fn parse_source_row(r: &RawRow) -> Result<((u32, i16), AgentColumnSource), PgCat
             ancestors,
             descendants,
             failed: false,
+            lineage_overflow: false,
         },
     ))
 }

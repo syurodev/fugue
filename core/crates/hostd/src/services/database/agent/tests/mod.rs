@@ -1,13 +1,14 @@
 //! Table-driven tests directly on `DbAgentTools` (DBA-E08, no MCP bridge) and DBA-E04
-//! schema/secret/audit-log checks.
+//! schema/secret/audit-log checks, plus whole-answer bounding and wide-row handling.
 
 use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Weak};
 use std::time::{Duration, UNIX_EPOCH};
 
 use fugue_database::{
-    AgentLimits, Auth, Database, Draft, Engine, Host, Parts, SaveInput, SaveMode, ScopeKind, Secrets, Settings, SslChoice, SslMode,
+    AgentColumn, AgentError, AgentLimits, AgentResult, Auth, Database, Draft, Engine, Host, Parts, SaveInput, SaveMode, ScopeKind, Secrets,
+    Settings, SslChoice, SslMode,
 };
 use fugue_platform::clock::{Clock, FakeClock, SystemClock};
 use fugue_platform::errcode::{Code, Error};
@@ -19,10 +20,13 @@ use fugue_vault::{KeyringStore, Vault};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use super::{AgentCaller, AuditSink, DbAgentTools, DB_CONNECTIONS_TOOL, DB_EXPLAIN_TOOL, DB_QUERY_TOOL};
+use super::agent_format::format_result;
+use super::{AgentCaller, DbAgentTools, DB_CONNECTIONS_TOOL, DB_EXPLAIN_TOOL, DB_QUERY_TOOL};
+use crate::config::LogLevel;
+use crate::log::HostLogger;
 use crate::services::transcript::Protected;
 
-const KEYRING: &str = include_str!("../../../../../../../internal/vault/testdata/keyring-cheap.json");
+const KEYRING: &str = include_str!("../../../../../../../../internal/vault/testdata/keyring-cheap.json");
 const PW_CANARY: &str = "super-secret-db-password-z9q1";
 
 struct CheapKeyring;
@@ -46,23 +50,12 @@ impl Host for NoHost {
     fn warn(&self, _: &'static str, _: Code) {}
 }
 
-#[derive(Default)]
-struct CaptureAudit(Mutex<Vec<String>>);
-impl AuditSink for CaptureAudit {
-    fn record(&self, session_id: &str, tool: &str, result_code: &str, duration_ms: u64) {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(format!("session_id={session_id} tool={tool} result={result_code} duration_ms={duration_ms}"));
-    }
-}
-
 struct Rig {
     dir: PathBuf,
     vault: Vault,
     clock: Arc<FakeClock>,
     db: Arc<Database>,
-    audit: Arc<CaptureAudit>,
+    logger: Arc<HostLogger>,
     tools: DbAgentTools,
 }
 
@@ -92,9 +85,9 @@ async fn rig(name: &str) -> Rig {
         host: Arc::new(NoHost),
         home: PathBuf::new(),
     });
-    let audit = Arc::new(CaptureAudit::default());
-    let tools = DbAgentTools::with_audit(Arc::clone(&db), vault.clone(), mask, clock.clone(), audit.clone(), AgentLimits::default());
-    Rig { dir, vault, clock, db, audit, tools }
+    let logger = Arc::new(HostLogger::open(&dir, 0, LogLevel::Info).unwrap());
+    let tools = DbAgentTools::new(Arc::clone(&db), vault.clone(), mask, clock.clone(), Arc::clone(&logger));
+    Rig { dir, vault, clock, db, logger, tools }
 }
 
 fn save_draft(name: &str, scope: ScopeKind, ws: &str) -> Draft {
@@ -124,15 +117,11 @@ fn caller(session_id: &str, ws: &str, team: &str) -> AgentCaller {
 }
 
 #[test]
-fn descriptors_have_no_secret_fields_and_declare_read_contract() {
+fn descriptors_have_no_secret_fields() {
     let descs = DbAgentTools::descriptors();
     assert_eq!(descs.len(), 3);
     for d in descs {
-        assert_eq!((d.risk, d.confirm, d.group), ("read", "never", "db"));
-        assert!(d.version >= 1 && d.result_limit_bytes == 32 * 1024 && d.timeout_secs == 30);
         let input: Value = serde_json::from_str(d.input_schema).unwrap();
-        let output: Value = serde_json::from_str(d.output_schema).unwrap();
-        assert_eq!(output["type"], "object");
         let lower = input.to_string().to_ascii_lowercase();
         for forbidden in ["password", "secret", "token", "dsn", "key_path"] {
             assert!(!lower.contains(forbidden), "{} schema must not have {forbidden}", d.name);
@@ -141,7 +130,7 @@ fn descriptors_have_no_secret_fields_and_declare_read_contract() {
 }
 
 #[tokio::test]
-async fn prepare_visibility_connections_redaction_and_audit_lines() {
+async fn prepare_visibility_connections_redaction_and_real_audit_log() {
     let r = rig("vis").await;
     let c_w1 =
         r.db.save(SaveInput {
@@ -197,10 +186,15 @@ async fn prepare_visibility_connections_redaction_and_audit_lines() {
     let locked = r.tools.call(&caller("s1", "w1", ""), DB_CONNECTIONS_TOOL, b"{}", CancellationToken::new()).await;
     assert!(locked.is_error);
 
-    // Audit log lines never contain SQL, password, or server text.
-    let logs = r.audit.0.lock().unwrap_or_else(PoisonError::into_inner);
-    assert_eq!(logs.len(), 4);
-    for line in logs.iter() {
+    // Real HostLogger file holds 4 audit lines and never SQL, password, or server text.
+    let content = std::fs::read_to_string(r.logger.path()).unwrap();
+    let lines: Vec<&str> = content.lines().filter(|l| l.contains("audit=database_agent")).collect();
+    assert_eq!(lines.len(), 4, "{content}");
+    for line in lines {
+        assert!(
+            line.contains("session_id=s1") && line.contains("tool=") && line.contains("result=") && line.contains("duration_ms="),
+            "{line}"
+        );
         assert!(!line.contains(PW_CANARY) && !line.contains("SELECT") && !line.contains("DELETE"), "{line}");
     }
     let _ = r.clock.now();
@@ -233,4 +227,36 @@ async fn rate_limit_counts_all_tools_shares_team_and_resets_with_clock() {
     r.clock.advance(Duration::from_secs(61));
     let after = r.tools.call(&worker, DB_CONNECTIONS_TOOL, b"{}", CancellationToken::new()).await;
     assert!(!after.is_error);
+}
+
+#[test]
+fn whole_response_envelope_is_bounded_and_explains_wide_row() {
+    let limit = AgentLimits::default().bytes;
+    let cols: Vec<AgentColumn> =
+        (0..120).map(|i| AgentColumn { name: format!("col_{i}_{}", "n".repeat(400)), type_name: "text".to_owned() }).collect();
+    let notices: Vec<String> = (0..20).map(|_| "z".repeat(900)).collect();
+    let big = AgentResult { columns: cols, rows: vec![vec![Some("a".repeat(200)); 120]], notices, total_rows: 1, ..AgentResult::default() };
+    let (text, val) = format_result(big, limit);
+    assert!(text.len() <= limit, "envelope exceeded {limit}: {}", text.len());
+    assert_eq!(val["data"]["truncated"], true);
+
+    // Single wide row shrinks cells to fit instead of returning zero rows with no reason.
+    let wide = AgentResult {
+        columns: vec![AgentColumn { name: "body".to_owned(), type_name: "text".to_owned() }],
+        rows: vec![vec![Some("x".repeat(40_000))]],
+        total_rows: 1,
+        ..AgentResult::default()
+    };
+    let (wtext, wval) = format_result(wide, limit);
+    assert!(wtext.len() <= limit, "wide row envelope exceeded {limit}: {}", wtext.len());
+    assert_eq!(wval["data"]["truncated"], true);
+    assert_eq!(wval["data"]["row_count"], 1);
+
+    // Even a large error message is bounded within the envelope.
+    let err = AgentResult {
+        error: Some(AgentError { code: Code::DatabaseQueryFailed, sql_state: "XX000".to_owned(), message: "e".repeat(40_000) }),
+        ..AgentResult::default()
+    };
+    let (etext, _) = format_result(err, limit);
+    assert!(etext.len() <= limit, "error envelope exceeded {limit}: {}", etext.len());
 }

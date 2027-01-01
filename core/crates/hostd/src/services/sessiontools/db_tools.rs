@@ -2,8 +2,9 @@
 //! `fugue_db_query`, `fugue_db_explain`). Contains no policy, masking, or audit logic of its own:
 //! everything delegates to [`DbAgentTools`].
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
+use fugue_platform::errcode::Code;
 use futures::future::BoxFuture;
 use futures::FutureExt;
 use tokio_util::sync::CancellationToken;
@@ -19,12 +20,21 @@ const SESSION_ENDED_ERROR: &str =
 pub(crate) struct DbTools {
     tools: Arc<DbAgentTools>,
     transcripts: Arc<Transcripts>,
-    tokens: Arc<SessionTokens>,
+    /// Weak to break the `SessionTokens -> ToolGroups -> DbTools -> SessionTokens` reference cycle.
+    tokens: Weak<SessionTokens>,
 }
 
 impl DbTools {
-    pub(crate) fn new(tools: Arc<DbAgentTools>, transcripts: Arc<Transcripts>, tokens: Arc<SessionTokens>) -> Self {
+    pub(crate) fn new(tools: Arc<DbAgentTools>, transcripts: Arc<Transcripts>, tokens: Weak<SessionTokens>) -> Self {
         Self { tools, transcripts, tokens }
+    }
+
+    async fn caller_for(&self, caller: &SessionBinding) -> AgentCaller {
+        let (workspace_id, team_id) = match self.transcripts.records().snapshot(&caller.session_id).await {
+            Ok(rec) => (rec.workspace_id, rec.team_id),
+            Err(_) => (String::new(), String::new()),
+        };
+        AgentCaller { session_id: caller.session_id.clone(), workspace_id, team_id }
     }
 }
 
@@ -44,26 +54,38 @@ impl ToolGroup for DbTools {
         max_args_bytes()
     }
 
-    fn call<'a>(&'a self, caller: &'a SessionBinding, tool: &'static str, arguments: Vec<u8>) -> BoxFuture<'a, Outcome> {
+    fn on_refused<'a>(&'a self, caller: &'a SessionBinding, tool: &'static str, code: Code) -> BoxFuture<'a, ()> {
         async move {
-            let (workspace_id, team_id) = match self.transcripts.records().snapshot(&caller.session_id).await {
-                Ok(rec) => (rec.workspace_id, rec.team_id),
-                Err(_) => (String::new(), String::new()),
+            let agent_caller = self.caller_for(caller).await;
+            self.tools.record_refusal(&agent_caller, tool, code);
+        }
+        .boxed()
+    }
+
+    fn call<'a>(
+        &'a self,
+        caller: &'a SessionBinding,
+        tool: &'static str,
+        arguments: Vec<u8>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Outcome> {
+        async move {
+            let Some(tokens) = self.tokens.upgrade() else {
+                return Outcome { text: SESSION_ENDED_ERROR.to_owned(), is_error: true, later: None, sent: None };
             };
-            let agent_caller = AgentCaller { session_id: caller.session_id.clone(), workspace_id, team_id };
-            let cancel = CancellationToken::new();
-            let watcher = self.tokens.revocation(caller).map(|mut rev| {
-                let tok = cancel.clone();
-                tokio::spawn(async move {
-                    let _ = rev.changed().await;
-                    tok.cancel();
-                })
+            let Some(mut rev) = tokens.revocation(caller) else {
+                return Outcome { text: SESSION_ENDED_ERROR.to_owned(), is_error: true, later: None, sent: None };
+            };
+            let agent_caller = self.caller_for(caller).await;
+            let _drop_cancel = cancel.clone().drop_guard();
+            let tok = cancel.clone();
+            let watcher = tokio::spawn(async move {
+                let _ = rev.changed().await;
+                tok.cancel();
             });
             let res = self.tools.call(&agent_caller, tool, &arguments, cancel).await;
-            if let Some(handle) = watcher {
-                handle.abort();
-            }
-            if !self.tokens.live(caller) {
+            watcher.abort();
+            if !tokens.live(caller) {
                 return Outcome { text: SESSION_ENDED_ERROR.to_owned(), is_error: true, later: None, sent: None };
             }
             let text = if res.content.is_empty() { res.structured.to_string() } else { res.content };

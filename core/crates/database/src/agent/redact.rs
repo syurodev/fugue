@@ -13,6 +13,33 @@ use crate::pg::value::{DbValue, DbValueKind};
 pub type AgentTextMask = Arc<dyn Fn(&str) -> String + Send + Sync>;
 
 const HASH_PLACEHOLDER: &str = "[secret:credential-hash]";
+const LINEAGE_OVERFLOW_NOTE: &str = "some columns were redacted because the table has more than 256 inheritance or partition relatives";
+
+pub(crate) fn lineage_overflow_note() -> &'static str {
+    LINEAGE_OVERFLOW_NOTE
+}
+
+/// Returns whether a stored sensitive-column pattern has exactly three non-empty dot-separated
+/// parts with no surrounding whitespace.
+pub(crate) fn agent_pattern_valid(pat: &str) -> bool {
+    if pat != pat.trim() {
+        return false;
+    }
+    let mut segs = pat.split('.');
+    match (segs.next(), segs.next(), segs.next(), segs.next()) {
+        (Some(s), Some(t), Some(c), None) => !s.is_empty() && !t.is_empty() && !c.is_empty(),
+        _ => false,
+    }
+}
+
+/// Matches a column against `patterns` for the agent path, failing closed: if any pattern is
+/// malformed, every column is treated as sensitive.
+pub(crate) fn agent_column_sensitive(patterns: &[String], schema: &str, table: &str, column: &str) -> bool {
+    if patterns.iter().any(|p| !agent_pattern_valid(p)) {
+        return true;
+    }
+    column_sensitive(patterns, false, schema, table, column)
+}
 
 fn is_word_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
@@ -89,13 +116,15 @@ fn match_identified_clause(bytes: &[u8], start: usize) -> Option<usize> {
         return None;
     }
     i += 1;
-    while i < bytes.len() && bytes[i] != b'\'' {
-        i += 1;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' if i + 1 < bytes.len() => i += 2,
+            b'\'' if bytes.get(i + 1) == Some(&b'\'') => i += 2,
+            b'\'' => return Some(i + 1),
+            _ => i += 1,
+        }
     }
-    if bytes.get(i) != Some(&b'\'') {
-        return None;
-    }
-    Some(i + 1)
+    None
 }
 
 fn match_hash_at(bytes: &[u8], i: usize) -> Option<usize> {
@@ -218,17 +247,70 @@ pub(crate) fn sensitive_mask(conn: &Connection, sources: &[AgentColumnSource], e
             if src.failed || src.column.is_empty() || (src.relkind != "r" && src.relkind != "p") || !is_user_schema(&src.schema) {
                 return true;
             }
-            if column_sensitive(patterns, false, &src.schema, &src.table, &src.column) {
+            if agent_column_sensitive(patterns, &src.schema, &src.table, &src.column) {
                 return true;
             }
             for t in src.ancestors.iter().chain(&src.descendants) {
-                if column_sensitive(patterns, false, &t.schema, &t.table, &src.column) {
+                if agent_column_sensitive(patterns, &t.schema, &t.table, &src.column) {
                     return true;
                 }
             }
             false
         })
         .collect()
+}
+
+pub(crate) fn json_cost(s: &str) -> usize {
+    serde_json::to_string(s).map_or_else(|_| s.len().saturating_mul(6), |j| j.len())
+}
+
+/// Shrinks non-redacted cells of a single wide row so it fits within `remaining` JSON bytes.
+/// Returns `None` if even minimal empty/redacted cells cannot fit.
+pub(crate) fn fit_first_row(row: &[Option<String>], masks: &[bool], remaining: usize) -> Option<(Vec<Option<String>>, usize)> {
+    let min_cost = row.iter().enumerate().fold(2usize, |acc, (i, c)| {
+        let cell_min = if masks.get(i).copied().unwrap_or(false) {
+            c.as_deref().map_or(4, json_cost)
+        } else if c.is_none() {
+            4
+        } else {
+            2 // ""
+        };
+        acc.saturating_add(1 + cell_min)
+    });
+    if min_cost > remaining {
+        return None;
+    }
+    let flex_count = row.iter().enumerate().filter(|(i, c)| !masks.get(*i).copied().unwrap_or(false) && c.is_some()).count();
+    let per_cell = remaining.saturating_sub(min_cost).checked_div(flex_count).unwrap_or(0);
+    let mut out = Vec::with_capacity(row.len());
+    let mut cost = 2usize;
+    for (i, cell) in row.iter().enumerate() {
+        let kept = if masks.get(i).copied().unwrap_or(false) {
+            cell.clone()
+        } else if let Some(s) = cell {
+            let max_raw = if json_cost(s) <= per_cell.saturating_add(2) {
+                s.len()
+            } else {
+                // Worst-case JSON escaping is 6 bytes per ASCII control char; divide conservatively.
+                (per_cell / 6).max(if per_cell >= 6 { 1 } else { 0 })
+            };
+            let (cut, _) = cut_utf8(s, max_raw);
+            let mut val = cut;
+            while !val.is_empty() && json_cost(val) > per_cell.saturating_add(2) {
+                let next = val.len().saturating_sub(1);
+                val = cut_utf8(val, next).0;
+            }
+            Some(val.to_owned())
+        } else {
+            None
+        };
+        cost = cost.saturating_add(1 + kept.as_deref().map_or(4, json_cost));
+        out.push(kept);
+    }
+    if cost > remaining {
+        return None;
+    }
+    Some((out, cost))
 }
 
 pub(crate) fn cell_raw_text(v: &DbValue) -> String {

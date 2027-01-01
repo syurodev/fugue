@@ -6,7 +6,11 @@ use std::sync::Arc;
 use fugue_platform::errcode::Code;
 
 use super::draft;
-use crate::agent::{cut_masked_cell, mask_credential_hashes, sensitive_mask, AgentColumnSource, AgentTextMask, AGENT_MAX_SQL_BYTES};
+use crate::agent::{
+    agent_pattern_valid, cut_masked_cell, evaluate_plan_json, mask_credential_hashes, sensitive_mask, AgentColumnSource, AgentTextMask,
+    AGENT_MAX_SQL_BYTES,
+};
+use crate::validate::normalize;
 use crate::{Database, Engine, SourceTable};
 
 fn pg_conn(sensitive: Vec<&str>) -> crate::Connection {
@@ -96,10 +100,13 @@ fn credential_hash_and_mask_before_cell_cut() {
     let scram = "SCRAM-SHA-256$4096:salt==$stored:server";
     let oracle_like = "$A$005$abcdefghijklmnop";
     let identified = "IDENTIFIED BY PASSWORD 'supersecret'";
+    let identified_doubled = "IDENTIFIED BY 'ab''cd'";
+    let identified_escaped = r"IDENTIFIED BY 'ab\'cd'";
 
-    for sample in [mysql_hash, md5_hash, scram, oracle_like, identified] {
+    for sample in [mysql_hash, md5_hash, scram, oracle_like, identified, identified_doubled, identified_escaped] {
         let out = mask_credential_hashes(&format!("val={sample} end"));
         assert!(!out.contains(sample), "leaked {sample} in {out}");
+        assert!(!out.contains("cd'"), "leaked tail of escaped literal in {out}");
         assert!(out.contains("[secret:credential-hash]"), "{out}");
     }
 
@@ -125,6 +132,7 @@ fn sensitive_mask_fail_closed_lineage_rules() {
         ancestors: Vec::new(),
         descendants: Vec::new(),
         failed: false,
+        lineage_overflow: false,
     };
 
     // No sensitive pattern -> nothing masked.
@@ -152,4 +160,55 @@ fn sensitive_mask_fail_closed_lineage_rules() {
         vec![true, true, true, true, false, true, true]
     );
     assert_eq!(sensitive_mask(&conn, &[clean], true), vec![true]);
+
+    // Item 5: malformed patterns mask every column on the agent path.
+    for bad in ["users.email", "email", "a.b.c.d", " public.users.email", "public.users.email ", "public..email"] {
+        assert!(!agent_pattern_valid(bad), "pattern should be invalid: {bad:?}");
+        let bad_conn = pg_conn(vec![bad]);
+        let safe = src("public", "other", "id", "r");
+        assert_eq!(sensitive_mask(&bad_conn, &[safe], false), vec![true], "bad pattern must fail closed: {bad:?}");
+    }
+
+    // Save trims leading/trailing whitespace and rejects whitespace-only entries.
+    let mut trimmed = draft("trim-test");
+    trimmed.settings.sensitive_columns = vec![" public.users.email ".to_owned()];
+    assert_eq!(normalize(&trimmed).unwrap().settings.sensitive_columns, vec!["public.users.email".to_owned()]);
+    let mut ws_only = draft("ws-only");
+    ws_only.settings.sensitive_columns = vec!["   ".to_owned()];
+    assert!(normalize(&ws_only).is_err());
+}
+
+#[test]
+fn plan_json_walker_enforces_operator_allow_list() {
+    let single = r#"[{"Plan":{"Node Type":"Seq Scan","Schema":"public","Relation Name":"users"}}]"#;
+    let c = evaluate_plan_json(single).unwrap();
+    assert_eq!(c.scans, vec![("public".to_owned(), "users".to_owned())]);
+    assert!(!c.has_disallowed && !c.has_duplicate_scan);
+
+    let self_join = r#"[{"Plan":{"Node Type":"Nested Loop","Plans":[
+        {"Node Type":"Seq Scan","Schema":"public","Relation Name":"users"},
+        {"Node Type":"Seq Scan","Schema":"public","Relation Name":"users"}
+    ]}}]"#;
+    let sj = evaluate_plan_json(self_join).unwrap();
+    assert!(sj.has_disallowed && sj.has_duplicate_scan);
+
+    let init_plan = r#"[{"Plan":{"Node Type":"Limit","Plans":[
+        {"Node Type":"Seq Scan","Schema":"public","Relation Name":"users"},
+        {"Node Type":"Aggregate","Parent Relationship":"InitPlan","Subplan Name":"InitPlan 1",
+         "Plans":[{"Node Type":"Seq Scan","Schema":"public","Relation Name":"users"}]}
+    ]}}]"#;
+    assert!(evaluate_plan_json(init_plan).unwrap().has_disallowed);
+
+    let fn_scan = r#"[{"Plan":{"Node Type":"Function Scan","Function Name":"generate_series"}}]"#;
+    assert!(evaluate_plan_json(fn_scan).unwrap().has_disallowed);
+
+    let partitioned = r#"[{"Plan":{"Node Type":"Append","Plans":[
+        {"Node Type":"Seq Scan","Schema":"public","Relation Name":"leaf_a"},
+        {"Node Type":"Seq Scan","Schema":"public","Relation Name":"leaf_b"}
+    ]}}]"#;
+    let p = evaluate_plan_json(partitioned).unwrap();
+    assert!(!p.has_disallowed && !p.has_duplicate_scan && p.scans.len() == 2);
+
+    assert!(evaluate_plan_json("not json").is_none());
+    assert!(evaluate_plan_json("[{}]").is_none());
 }

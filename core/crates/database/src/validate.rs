@@ -163,6 +163,9 @@ pub(crate) fn normalize(draft: &Draft) -> Result<Connection, Error> {
     }
     validate_text("comment", &settings.comment, MAX_COMMENT_CHARS, true)?;
     validate_list("schema filter", &settings.schema_filter, MAX_FILTER_ENTRIES)?;
+    for entry in &mut settings.sensitive_columns {
+        *entry = entry.trim().to_owned();
+    }
     validate_list("sensitive columns", &settings.sensitive_columns, MAX_SENSITIVE_ENTRIES)?;
     let scope = validate_scope(draft.scope_kind, &draft.workspace_id)?;
     let ssl_mode = match draft.ssl_mode {

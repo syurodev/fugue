@@ -2364,11 +2364,27 @@ Agent database read tools (FUG-731, part A):
     calls) is keyed by `team_id` when present, else `session_id`, with bounded memory (sweeps at
     1,024 keys, hard cap 4,096 keys).
   - The agent role check runs in its own short `BEGIN READ ONLY; SET LOCAL search_path = pg_catalog`
-    transaction so the agent statement's `search_path` is untouched (DBA-15).
-  - A vault lock or session end cancels the active statement with `CancelRequest` and withholds
-    anything read before it.
-  - TODO(FUG-731): `fugue_db_schema`, `fugue_db_test`, `fugue_db_history`, write tools, approval
-    cards, and the shared result store are in follow-up PRs.
+    transaction so the agent statement's `search_path` is untouched (DBA-15), checking both
+    `current_user` and `session_user` for direct superuser, superuser role membership, and the
+    four privileged server roles.
+  - When a connection has sensitive patterns, the host runs `EXPLAIN (VERBOSE, FORMAT JSON)` in a
+    savepoint inside the same `READ ONLY` transaction before executing a query (never returned).
+    If any scanned relation or its inheritance/partition family (including ancestors of
+    descendants) holds a sensitive column, values are shown only when the plan reads that single
+    relation family through allow-listed operators; joins, duplicate scans, subplans, unknown
+    nodes, failed/unparseable plans, or malformed stored patterns redact every column. This does
+    not cover a server function that reads sensitive data internally.
+  - `Save` trims sensitive-column pattern entries; the agent path treats any pattern without
+    three non-empty dot-separated parts (or surrounding whitespace) as matching every column.
+  - The whole serialized JSON response (including columns, types, notices, and envelope) is
+    bounded to 32 KiB; when the row or byte cap stops reading, the host drops the single-use
+    connection and sends `CancelRequest` instead of draining.
+  - A vault lock or session end cancels the active call (across acquire, role check, `BEGIN`, and
+    execution) with `CancelRequest` and withholds anything read before it.
+  - `TODO(FUG-731)`: `fugue_db_schema`, `fugue_db_test`, `fugue_db_history`, write tools, approval
+    cards, the shared result store, and the remaining DBA-01 descriptor metadata fields
+    (`version`, `output_schema`, `risk`, `confirm`, `group`, `result_limit_bytes`, `timeout_secs`)
+    are in follow-up PRs.
 
 Stricter than the Go host, or different:
 

@@ -11,13 +11,22 @@ use crate::pg::params::PgTx;
 use crate::pg::PgSessionState;
 use crate::transport::DbStream;
 
-/// Checks whether `current_user` is a superuser or member of server-file, program, or signal roles.
+/// Checks whether `current_user` or `session_user` is a superuser, a member of any superuser role,
+/// or a member of server-file, program, or signal roles.
 pub(crate) const PG_AGENT_ROLE_SQL: &str = "\
 SELECT COALESCE((SELECT r.rolsuper FROM pg_catalog.pg_roles r WHERE r.rolname = current_user), false) \
+OR COALESCE((SELECT r.rolsuper FROM pg_catalog.pg_roles r WHERE r.rolname = session_user), false) \
+OR EXISTS (SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolsuper \
+  AND (pg_catalog.pg_has_role(current_user, r.oid, 'MEMBER') \
+       OR pg_catalog.pg_has_role(session_user, r.oid, 'MEMBER'))) \
 OR pg_catalog.pg_has_role(current_user, 'pg_read_server_files', 'MEMBER') \
 OR pg_catalog.pg_has_role(current_user, 'pg_write_server_files', 'MEMBER') \
 OR pg_catalog.pg_has_role(current_user, 'pg_execute_server_program', 'MEMBER') \
-OR pg_catalog.pg_has_role(current_user, 'pg_signal_backend', 'MEMBER')";
+OR pg_catalog.pg_has_role(current_user, 'pg_signal_backend', 'MEMBER') \
+OR pg_catalog.pg_has_role(session_user, 'pg_read_server_files', 'MEMBER') \
+OR pg_catalog.pg_has_role(session_user, 'pg_write_server_files', 'MEMBER') \
+OR pg_catalog.pg_has_role(session_user, 'pg_execute_server_program', 'MEMBER') \
+OR pg_catalog.pg_has_role(session_user, 'pg_signal_backend', 'MEMBER')";
 
 const REFUSE_ROLE: &str = "the connection's database role is too powerful for an agent on a label other than dev \
 (a superuser, or able to read or write server files, run programs or signal sessions); use a read-only role";

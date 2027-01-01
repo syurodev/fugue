@@ -107,16 +107,21 @@ fn cut_at(text: &str, limit: usize) -> usize {
 
 /// Cleans untrusted server error text: strips hidden/control/bidi chars, masks every occurrence of
 /// `password`, then caps at 2 KiB without splitting a UTF-8 character or a password marker.
-pub(crate) fn scrub(text: &str, password: &[u8]) -> String {
+/// Also returns whether the cleaned text exceeded the 2 KiB cap.
+pub(crate) fn scrub_checked(text: &str, password: &[u8]) -> (String, bool) {
     let cleaned = strip_hidden(text);
     let pw_lossy = String::from_utf8_lossy(password);
     let pw_clean = strip_hidden(&pw_lossy);
     let masked = mask_password(&cleaned, &pw_clean);
     if masked.len() <= MAX_SERVER_MESSAGE_BYTES {
-        return masked;
+        return (masked, false);
     }
     let cut = cut_at(&masked, MAX_SERVER_MESSAGE_BYTES);
-    masked[..cut].to_owned()
+    (masked[..cut].to_owned(), true)
+}
+
+pub(crate) fn scrub(text: &str, password: &[u8]) -> String {
+    scrub_checked(text, password).0
 }
 
 /// Cleans a server version string and caps it at 256 bytes.
@@ -139,14 +144,15 @@ pub(crate) fn clean_name(name: &str) -> String {
 
 /// Cleans an untrusted server notice: strips hidden/control/bidi chars, masks `password`,
 /// and caps at 1 KiB on a UTF-8 char boundary without splitting a password marker.
-pub(crate) fn clean_notice(text: &str, password: &[u8]) -> String {
+/// Also returns whether the cleaned notice exceeded the 1 KiB cap.
+pub(crate) fn clean_notice_checked(text: &str, password: &[u8]) -> (String, bool) {
     let cleaned = strip_hidden(text);
     let pw_lossy = String::from_utf8_lossy(password);
     let pw_clean = strip_hidden(&pw_lossy);
     let masked = mask_password(&cleaned, &pw_clean);
     if masked.len() <= MAX_NOTICE_BYTES {
-        return masked;
+        return (masked, false);
     }
     let cut = cut_at(&masked, MAX_NOTICE_BYTES);
-    masked[..cut].to_owned()
+    (masked[..cut].to_owned(), true)
 }

@@ -181,7 +181,11 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, slots: &Arc<HeavySlots
         Arc::new(SystemClock),
         Arc::clone(&core.logger),
     ));
-    core.vendors.tokens().groups().add(Arc::new(DbTools::new(db_agent, Arc::clone(&core.transcripts), Arc::clone(core.vendors.tokens()))));
+    core.vendors.tokens().groups().add(Arc::new(DbTools::new(
+        db_agent,
+        Arc::clone(&core.transcripts),
+        Arc::downgrade(core.vendors.tokens()),
+    )));
     let tools = Arc::new(SessionTools::new(Ports {
         state: Arc::clone(&core.state),
         vault: core.vault.clone(),

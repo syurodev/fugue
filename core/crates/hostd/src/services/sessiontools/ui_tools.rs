@@ -12,6 +12,7 @@ use fugue_uiactions::{
 use futures::future::BoxFuture;
 use futures::FutureExt;
 use serde_json::{json, Map, Value as Json};
+use tokio_util::sync::CancellationToken;
 
 use super::group::{Outcome, Tool, ToolGroup};
 use super::tokens::SessionBinding;
@@ -88,7 +89,13 @@ impl ToolGroup for UiTools {
         }
     }
 
-    fn call<'a>(&'a self, caller: &'a SessionBinding, tool: &'static str, arguments: Vec<u8>) -> BoxFuture<'a, Outcome> {
+    fn call<'a>(
+        &'a self,
+        caller: &'a SessionBinding,
+        tool: &'static str,
+        arguments: Vec<u8>,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Outcome> {
         async move {
             match tool {
                 LIST => self.list(&arguments),

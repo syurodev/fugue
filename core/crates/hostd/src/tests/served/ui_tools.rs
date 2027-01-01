@@ -39,7 +39,7 @@ impl Session {
     /// The answer and whether it is an error.
     async fn call(&self, tool: &str, arguments: &str) -> (Json, bool) {
         let (group, name) = self.host.core.vendors.tokens().groups().find("assistant", tool).unwrap();
-        let outcome = group.call(&self.binding, name, arguments.as_bytes().to_vec()).await;
+        let outcome = group.call(&self.binding, name, arguments.as_bytes().to_vec(), tokio_util::sync::CancellationToken::new()).await;
         (serde_json::from_str(&outcome.text).unwrap(), outcome.is_error)
     }
 }

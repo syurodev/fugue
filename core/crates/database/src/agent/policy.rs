@@ -93,9 +93,15 @@ fn check_read_stmt(sql: &str, engine: Engine) -> Result<Statement<'_>, Error> {
     Ok(st)
 }
 
+/// Applies layers 1–3 for `fugue_db_query` and returns `(sql, is_show)`.
+pub(crate) fn check_read_with_kind(sql: &str, engine: Engine) -> Result<(String, bool), Error> {
+    let st = check_read_stmt(sql, engine)?;
+    Ok((st.text.to_owned(), st.verb == "SHOW"))
+}
+
 /// Applies layers 1–3 for `fugue_db_query` and returns the statement text to run.
 pub(crate) fn check_read(sql: &str, engine: Engine) -> Result<String, Error> {
-    Ok(check_read_stmt(sql, engine)?.text.to_owned())
+    Ok(check_read_with_kind(sql, engine)?.0)
 }
 
 /// Applies layers 1–3 for `fugue_db_explain`, rejects parenthesized or non-explainable verbs,

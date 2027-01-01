@@ -21,6 +21,7 @@ use crate::{
     TunnelForward,
 };
 
+mod agent_fake_pg;
 mod agent_policy;
 mod catalog_cache;
 mod catalog_clean;

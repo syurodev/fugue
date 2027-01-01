@@ -8,6 +8,7 @@ use fugue_platform::errcode::Code;
 use fugue_proto::generated::fugue::sessiontools::v1 as pb;
 use fugue_rpc::{CallContext, RpcResult};
 use futures::future::BoxFuture;
+use tokio_util::sync::CancellationToken;
 
 use super::memory::answer;
 use super::rpc::{denied, ended, SessionTools};
@@ -47,7 +48,17 @@ pub(crate) trait ToolGroup: Send + Sync {
     fn available(&self, role: &str) -> bool;
     /// The most bytes the arguments of `tool` may be.
     fn arguments_limit(&self, tool: &str) -> usize;
-    fn call<'a>(&'a self, caller: &'a SessionBinding, tool: &'static str, arguments: Vec<u8>) -> BoxFuture<'a, Outcome>;
+    fn call<'a>(
+        &'a self,
+        caller: &'a SessionBinding,
+        tool: &'static str,
+        arguments: Vec<u8>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Outcome>;
+    /// Called when `call_group` refuses a call before invoking [`Self::call`].
+    fn on_refused<'a>(&'a self, _caller: &'a SessionBinding, _tool: &'static str, _code: Code) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
 }
 
 #[derive(Default)]
@@ -93,22 +104,41 @@ impl SessionTools {
         arguments: Vec<u8>,
     ) -> RpcResult<pb::CallToolResponse> {
         if arguments.len() > group.arguments_limit(tool) {
+            group.on_refused(&binding, tool, Code::InvalidArgument).await;
             return Err(denied(Code::InvalidArgument, "the tool arguments are too large"));
         }
-        let limits = self.vendors.tokens().limits(&binding).ok_or_else(ended)?;
-        let slot = limits.slot().await?;
+        let Some(limits) = self.vendors.tokens().limits(&binding) else {
+            group.on_refused(&binding, tool, Code::PermissionDenied).await;
+            return Err(ended());
+        };
+        let slot = match limits.slot().await {
+            Ok(slot) => slot,
+            Err(err) => {
+                group.on_refused(&binding, tool, Code::Unavailable).await;
+                return Err(err);
+            }
+        };
         // It may have waited for its turn.
-        self.tool_caller(ctx)?;
-        let (work, caller) = (Arc::clone(&group), binding.clone());
-        let mut outcome = held(&slot, async move { work.call(&caller, tool, arguments).await }).await?;
+        if let Err(err) = self.tool_caller(ctx) {
+            group.on_refused(&binding, tool, Code::PermissionDenied).await;
+            return Err(err);
+        }
+        let cancel = CancellationToken::new();
+        let _drop_cancel = cancel.clone().drop_guard();
+        let (work, caller, tok) = (Arc::clone(&group), binding.clone(), cancel.clone());
+        let mut outcome = held(&slot, async move { work.call(&caller, tool, arguments, tok).await }).await?;
         drop(slot);
         if let Some(later) = outcome.later.take() {
             later.ready.await;
             // The session may have ended meanwhile.
-            self.tool_caller(ctx)?;
+            if let Err(err) = self.tool_caller(ctx) {
+                group.on_refused(&binding, tool, Code::PermissionDenied).await;
+                return Err(err);
+            }
             // As after a card: never refused for want of room in the queue.
             let slot = limits.slot_after_card().await?;
-            outcome = held(&slot, async move { group.call(&binding, tool, later.arguments).await }).await?;
+            let tok = cancel.clone();
+            outcome = held(&slot, async move { group.call(&binding, tool, later.arguments, tok).await }).await?;
         }
         if let Some(sent) = outcome.sent {
             sent();

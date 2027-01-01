@@ -8,6 +8,7 @@ use futures::FutureExt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
 
 use super::session_heavy::until;
 use super::session_tools::{spec, started, Served, PID};
@@ -31,7 +32,13 @@ impl ToolGroup for Echo {
         8
     }
 
-    fn call<'a>(&'a self, caller: &'a SessionBinding, _tool: &'static str, arguments: Vec<u8>) -> BoxFuture<'a, Outcome> {
+    fn call<'a>(
+        &'a self,
+        caller: &'a SessionBinding,
+        _tool: &'static str,
+        arguments: Vec<u8>,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Outcome> {
         let text = format!("{} {}", caller.session_id, String::from_utf8_lossy(&arguments));
         async move { Outcome { text, is_error: false, later: None, sent: None } }.boxed()
     }
@@ -84,7 +91,13 @@ impl ToolGroup for Waits {
         8
     }
 
-    fn call<'a>(&'a self, _caller: &'a SessionBinding, _tool: &'static str, arguments: Vec<u8>) -> BoxFuture<'a, Outcome> {
+    fn call<'a>(
+        &'a self,
+        _caller: &'a SessionBinding,
+        _tool: &'static str,
+        arguments: Vec<u8>,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Outcome> {
         let later = (arguments == b"first").then(|| {
             let released = self.0.lock().unwrap().take().unwrap();
             Later { ready: async move { drop(released.await) }.boxed(), arguments: b"then".to_vec() }

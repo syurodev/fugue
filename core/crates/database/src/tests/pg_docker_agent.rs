@@ -12,8 +12,11 @@ use fugue_platform::errcode::Code;
 use tokio_util::sync::CancellationToken;
 
 use super::{draft, Fixture};
-use crate::agent::{AgentCall, AgentLimits, AgentTextMask, PG_AGENT_ROLE_SQL, PG_AGENT_SOURCES_SQL};
+use crate::agent::{AgentCall, AgentLimits, AgentTextMask, PG_AGENT_PLAN_RELS_SQL, PG_AGENT_ROLE_SQL};
 use crate::{Auth, RunInput, ScopeKind, SslChoice, SslMode};
+
+#[path = "pg_docker_agent_plan.rs"]
+mod plan_tests;
 
 const WS: &str = "ws-agent-pg";
 
@@ -87,7 +90,18 @@ async fn test_role_and_sql_constants(f: &Fixture, port: u16, pw: &str, admin_sid
         .await
         .unwrap();
     assert!(role_out.results[0].error.is_none(), "PG_AGENT_ROLE_SQL failed: {:?}", role_out.results[0].error);
-    assert!(PG_AGENT_SOURCES_SQL.contains("desc_rel"));
+    let plan_sql_check =
+        f.db.run_query(RunInput {
+            session_id: admin_sid.to_owned(),
+            workspace_id: WS.to_owned(),
+            sql: format!("PREPARE _fugue_plan_check AS {PG_AGENT_PLAN_RELS_SQL}"),
+            page_rows: 1,
+            acknowledged_warning: false,
+        })
+        .await
+        .unwrap();
+    assert!(plan_sql_check.results[0].error.is_none(), "PG_AGENT_PLAN_RELS_SQL failed: {:?}", plan_sql_check.results[0].error);
+    exec_ok(f, admin_sid, "DEALLOCATE _fugue_plan_check").await;
 
     // Superuser on dev -> allowed with role_note; on uat/prod/custom -> refused.
     for (label, expect_ok) in [("dev", true), ("uat", false), ("prod", false), ("custom", false)] {
@@ -113,8 +127,8 @@ async fn test_role_and_sql_constants(f: &Fixture, port: u16, pw: &str, admin_sid
     assert!(hist.iter().any(|h| h.source == "agent"), "history must record by_agent = true");
 }
 
-async fn test_read_only_and_explain(f: &Fixture, port: u16) {
-    let c = f.save(pg_draft("ro-test", port, "postgres", "dev", vec!["fugue_ag.users.secret"]), "testpw").await.unwrap();
+async fn test_read_only_and_explain(f: &Fixture, port: u16, pw: &str) {
+    let c = f.save(pg_draft("ro-test", port, "postgres", "dev", vec!["fugue_ag.users.secret"]), pw).await.unwrap();
     // Classifier refuses write.
     assert_eq!(
         f.db.agent_query(call_of(&c, "INSERT INTO fugue_ag.users VALUES (9, 'x', 'y')", AgentLimits::default())).await.unwrap_err().code(),
@@ -263,12 +277,18 @@ async fn pg_docker_agent_suite() {
 
     setup_schema(&f, &s.session_id).await;
     test_role_and_sql_constants(&f, port, &pw, &s.session_id).await;
-    test_read_only_and_explain(&f, port).await;
+    test_read_only_and_explain(&f, port, &pw).await;
     test_masking_lineage_and_error_withholding(&f, port, &pw).await;
     test_caps_portal_stop_and_timeout(&f, port, &pw, &s.session_id).await;
     test_unreadable_role_and_failed_lookup(&f, port, &pw, &admin.id, &s.session_id).await;
+    plan_tests::run_plan_and_review_tests(&f, port, &pw, &s.session_id).await;
 
-    exec_ok(&f, &s.session_id, "DROP SCHEMA IF EXISTS fugue_ag CASCADE; DROP ROLE IF EXISTS fugue_modest;").await;
+    exec_ok(
+        &f,
+        &s.session_id,
+        "DROP SCHEMA IF EXISTS fugue_ag CASCADE; DROP ROLE IF EXISTS fugue_modest; DROP ROLE IF EXISTS fugue_su_member;",
+    )
+    .await;
     f.db.close_session(&s.session_id, WS).await.unwrap();
     f.db.close().await;
 }

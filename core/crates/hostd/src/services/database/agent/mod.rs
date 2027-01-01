@@ -184,7 +184,7 @@ impl DbAgentTools {
                     cancel,
                 };
                 match self.db.agent_query(call).await {
-                    Ok(res) => result_from_agent(res),
+                    Ok(res) => result_from_agent(res, self.limits.bytes),
                     Err(e) => refusal_result(refusal_of(e)),
                 }
             }
@@ -198,7 +198,7 @@ impl DbAgentTools {
                     cancel,
                 };
                 match self.db.agent_explain(call).await {
-                    Ok(res) => result_from_agent(res),
+                    Ok(res) => result_from_agent(res, self.limits.bytes),
                     Err(e) => refusal_result(refusal_of(e)),
                 }
             }
@@ -207,6 +207,13 @@ impl DbAgentTools {
             return err_result(Code::FailedPrecondition, "the vault locked before the result could be returned", None);
         }
         outcome
+    }
+
+    /// Charges the rate limit and records one audit line when a call is refused before reaching
+    /// `DbAgentTools::call` (for example oversized arguments or run-queue refusal in `call_group`).
+    pub(crate) fn record_refusal(&self, caller: &AgentCaller, tool: &str, code: Code) {
+        let _ = self.limiter.allow(caller.limit_key());
+        self.audit.record(&caller.session_id, tool, code.as_str(), 0);
     }
 
     /// Full tool entry point: rate limit (including malformed/refused calls), prepare, execute,
@@ -228,9 +235,9 @@ impl DbAgentTools {
     }
 }
 
-fn result_from_agent(res: fugue_database::AgentResult) -> AgentToolResult {
+fn result_from_agent(res: fugue_database::AgentResult, max_bytes: usize) -> AgentToolResult {
     let code = res.error.as_ref().map_or("ok", |e| e.code.as_str());
-    let (content, structured) = format_result(res);
+    let (content, structured) = format_result(res, max_bytes);
     AgentToolResult { content, structured, is_error: false, result_code: code }
 }
 

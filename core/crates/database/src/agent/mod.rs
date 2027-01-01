@@ -3,7 +3,9 @@
 //! session-tool adapter and a future native harness share them identically.
 
 mod exec;
+mod plan;
 mod policy;
+mod read;
 mod redact;
 mod role;
 mod sources;
@@ -15,18 +17,20 @@ use fugue_platform::errcode::{Code, Error};
 use tokio_util::sync::CancellationToken;
 
 use exec::{exec_agent_pg, AgentExecReq};
-use policy::{check_explain, check_read, refuse, REFUSE_CONN_VISIBLE};
+#[cfg(test)]
+pub(crate) use plan::{evaluate_plan_json, PG_AGENT_PLAN_RELS_SQL};
+use policy::{check_explain, check_read, check_read_with_kind, refuse, REFUSE_CONN_VISIBLE};
 pub use policy::{
     AgentLimits, AGENT_HOST_GRACE, AGENT_MAX_BYTES, AGENT_MAX_CELL_BYTES, AGENT_MAX_CONCURRENT, AGENT_MAX_ROWS, AGENT_MAX_SQL_BYTES,
     AGENT_STATEMENT_TIMEOUT,
 };
 pub use redact::AgentTextMask;
 #[cfg(test)]
-pub(crate) use redact::{cut_masked_cell, mask_credential_hashes, sensitive_mask};
+pub(crate) use redact::{agent_pattern_valid, cut_masked_cell, mask_credential_hashes, sensitive_mask};
 #[cfg(test)]
 pub(crate) use role::PG_AGENT_ROLE_SQL;
 #[cfg(test)]
-pub(crate) use sources::{AgentColumnSource, PG_AGENT_SOURCES_SQL};
+pub(crate) use sources::AgentColumnSource;
 
 use crate::model::{Connection, Engine, Listed, Listing, ScopeKind};
 use crate::service::Database;
@@ -80,6 +84,7 @@ pub struct AgentResult {
     pub has_rows_affected: bool,
     pub notices: Vec<String>,
     pub role_note: Option<String>,
+    pub note: Option<String>,
     pub error: Option<AgentError>,
 }
 
@@ -171,12 +176,13 @@ impl Database {
 
     /// Runs an already-prepared read statement on a fresh dedicated connection.
     pub async fn agent_query(self: &Arc<Self>, call: AgentCall<'_>) -> Result<AgentResult, Error> {
-        let sql = check_read(call.sql, call.conn.engine)?;
+        let (sql, is_show) = check_read_with_kind(call.sql, call.conn.engine)?;
         let req = AgentExecReq {
             conn: call.conn,
             workspace_id: call.workspace_id,
             sql: &sql,
             explain: false,
+            is_show,
             limits: call.limits,
             mask: call.mask,
             cancel: call.cancel,
@@ -192,6 +198,7 @@ impl Database {
             workspace_id: call.workspace_id,
             sql: &sql,
             explain: true,
+            is_show: false,
             limits: call.limits,
             mask: call.mask,
             cancel: call.cancel,
@@ -208,6 +215,7 @@ impl Database {
             workspace_id: call.workspace_id,
             sql: call.sql,
             explain: false,
+            is_show: false,
             limits: call.limits,
             mask: call.mask,
             cancel: call.cancel,
