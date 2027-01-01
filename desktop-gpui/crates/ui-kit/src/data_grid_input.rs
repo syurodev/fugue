@@ -6,7 +6,8 @@ use gpui::{Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, 
 
 use crate::data_grid::DataGrid;
 use crate::data_grid_layout::{auto_step, Hit};
-use crate::data_grid_select::{Mode, Pos, Selection};
+use crate::data_grid_select::{Pos, Selection};
+use crate::data_grid_source::SelectionKind;
 use crate::data_grid_source::{GridEvent, GridSource};
 use crate::scale;
 
@@ -14,11 +15,13 @@ use crate::scale;
 const AUTO_EVERY: Duration = Duration::from_millis(16);
 /// After so many steps with no frame painted (half a second), the grid is not on show any more.
 const LOST_STEPS: u32 = 30;
+/// How long after a press no column grows: a second press of a double press finds what the first did.
+const DOUBLE_PRESS: Duration = Duration::from_millis(500);
 
 /// A press that is still held.
 pub(crate) enum Drag {
     /// A range of cells, rows or columns; `at` is the pointer in window coordinates.
-    Select { mode: Mode, at: Point<Pixels>, scrolling: Option<Task<()>> },
+    Select { mode: SelectionKind, at: Point<Pixels>, scrolling: Option<Task<()>> },
     /// A column's edge, taken at `from_x` when it was `from_width` design pixels wide.
     Resize { col: usize, from_x: Pixels, from_width: f32 },
     /// A sort mark or the corner: nothing follows the pointer, but no column moves while it is held.
@@ -36,14 +39,16 @@ impl<S: GridSource> DataGrid<S> {
         self.geometry.hit(model.offsets(), model.numeric(), scale(), self.scroll.at(), model.rows(), self.local(at))
     }
 
+    /// The user's own selection, which also ends one still asked for.
     pub(crate) fn change(&mut self, selection: Option<Selection>, cx: &mut Context<Self>) {
+        self.select_next = None;
         if self.model.select(selection) {
             cx.emit(GridEvent::Selected(self.model.rect()));
         }
         cx.notify();
     }
 
-    fn press(&mut self, mode: Mode, pos: Pos, extend: bool, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    fn press(&mut self, mode: SelectionKind, pos: Pos, extend: bool, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.change(Some(Selection::press(self.model.selection(), mode, pos, extend)), cx);
         self.begin_drag(Drag::Select { mode, at, scrolling: None }, window, cx);
     }
@@ -79,13 +84,13 @@ impl<S: GridSource> DataGrid<S> {
         let at = event.position;
         match hit {
             Hit::Cell(row, col) => {
-                self.press(Mode::Cells, Pos { row, col }, extend, at, window, cx);
+                self.press(SelectionKind::Cells, Pos { row, col }, extend, at, window, cx);
                 if event.click_count == 2 {
                     cx.emit(GridEvent::Activate { row, col });
                 }
             }
-            Hit::RowNumber(row) => self.press(Mode::Rows, Pos { row, col: first.col }, extend, at, window, cx),
-            Hit::Header(col) => self.press(Mode::Cols, Pos { row: first.row, col }, extend, at, window, cx),
+            Hit::RowNumber(row) => self.press(SelectionKind::Rows, Pos { row, col: first.col }, extend, at, window, cx),
+            Hit::Header(col) => self.press(SelectionKind::Columns, Pos { row: first.row, col }, extend, at, window, cx),
             Hit::Edge(col) if event.click_count == 2 => self.fit(col, cx),
             Hit::Edge(col) => {
                 let from_width = self.model.widths().get(col).copied().unwrap_or_default();
@@ -106,11 +111,11 @@ impl<S: GridSource> DataGrid<S> {
         let cols = self.model.cols();
         let rect = self.model.rect();
         let (row, col, mode, inside) = match hit {
-            Hit::Cell(row, col) => (row, col, Mode::Cells, rect.is_some_and(|r| r.rows.contains(&row) && r.cols.contains(&col))),
+            Hit::Cell(row, col) => (row, col, SelectionKind::Cells, rect.is_some_and(|r| r.rows.contains(&row) && r.cols.contains(&col))),
             // A row is inside a selection that has all of it, wherever the view stands sideways.
             Hit::RowNumber(row) => {
                 let col = self.first_in_view().col.min(cols.saturating_sub(1));
-                (row, col, Mode::Rows, rect.is_some_and(|r| r.rows.contains(&row) && r.cols == (0..cols)))
+                (row, col, SelectionKind::Rows, rect.is_some_and(|r| r.rows.contains(&row) && r.cols == (0..cols)))
             }
             _ => return,
         };
@@ -150,9 +155,9 @@ impl<S: GridSource> DataGrid<S> {
         let (row, col) = self.geometry.nearest(self.model.offsets(), scale(), self.scroll.at(), self.model.rows(), x, y);
         let Some(mut selection) = self.model.selection() else { return };
         let to = match mode {
-            Mode::Rows => Pos { row, col: selection.focus.col },
-            Mode::Cols => Pos { row: selection.focus.row, col },
-            Mode::Cells | Mode::All => Pos { row, col },
+            SelectionKind::Rows => Pos { row, col: selection.focus.col },
+            SelectionKind::Columns => Pos { row: selection.focus.row, col },
+            SelectionKind::Cells | SelectionKind::All => Pos { row, col },
         };
         if to != selection.focus {
             selection.focus = to;
@@ -165,12 +170,12 @@ impl<S: GridSource> DataGrid<S> {
         let Some(Drag::Select { mode, at, .. }) = &self.drag else { return (0.0, 0.0) };
         let (x, y) = self.local(*at);
         let (past_x, past_y) = self.geometry.past(x, y);
-        let x = if *mode == Mode::Rows { 0.0 } else { auto_step(past_x) };
-        let y = if *mode == Mode::Cols { 0.0 } else { auto_step(past_y) };
+        let x = if *mode == SelectionKind::Rows { 0.0 } else { auto_step(past_x) };
+        let y = if *mode == SelectionKind::Columns { 0.0 } else { auto_step(past_y) };
         (x, y)
     }
 
-    fn scroll_with_drag(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn scroll_with_drag(&mut self, cx: &mut Context<Self>) {
         let moves = self.drag_step() != (0.0, 0.0);
         let mut seen = self.painted.get();
         let Some(Drag::Select { scrolling, .. }) = &mut self.drag else { return };
@@ -208,6 +213,10 @@ impl<S: GridSource> DataGrid<S> {
             cx.notify();
             return true;
         }
+        // Rows have come that no frame has laid out yet: go on once it has.
+        if self.model.rows() != self.laid_rows {
+            return true;
+        }
         if let Some(Drag::Select { scrolling, .. }) = &mut self.drag {
             *scrolling = None;
         }
@@ -219,11 +228,22 @@ impl<S: GridSource> DataGrid<S> {
             return;
         }
         self.drag_watch = None;
-        // Rows that came while the pointer was held may want wider columns.
-        if self.model.unsampled() {
-            self.sync(cx);
-        }
+        self.settle(cx);
         cx.notify();
+    }
+
+    /// Holds the columns still for a double press, then lets rows that came meanwhile widen them.
+    fn settle(&mut self, cx: &mut Context<Self>) {
+        self.settling = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(DOUBLE_PRESS).await;
+            this.update(cx, |grid, cx| {
+                grid.settling = None;
+                if grid.model.unsampled() {
+                    grid.sync(cx);
+                }
+            })
+            .ok();
+        }));
     }
 
     pub(crate) fn wheel(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {

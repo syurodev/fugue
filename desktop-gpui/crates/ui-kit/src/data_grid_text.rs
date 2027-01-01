@@ -24,15 +24,17 @@ pub(crate) fn shown(text: &str, tone: CellTone) -> (Cow<'_, str>, bool) {
     };
     let text = &text[..end];
     let mut run = Run::default();
-    if text.chars().all(|c| run.take(c) == Written::Itself) {
+    let mut chars = text.chars().peekable();
+    if std::iter::from_fn(|| chars.next().map(|c| run.take(c, chars.peek().copied()))).all(|written| written == Written::Itself) {
         return (Cow::Borrowed(text), cut);
     }
     let mut out = String::with_capacity(text.len() + 16);
     let (mut run, mut room, mut prev) = (Run::default(), SHOWN_MAX, None);
-    for c in text.chars() {
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
         let mut one = [0; 4];
         let code;
-        let written = match run.take(c) {
+        let written = match run.take(c, chars.peek().copied()) {
             // A Windows line end is one break.
             _ if c == '\n' && prev == Some('\r') => "",
             Written::Itself => c.encode_utf8(&mut one),
@@ -76,8 +78,9 @@ enum Written {
     Code,
 }
 
-/// What stood before a character, as far as it matters. The joiners, selectors and tags that build an emoji or join
-/// letters of other scripts are written as they are only where they build something: anywhere else they hide text.
+/// What stood before a character, as far as it matters. The joiners, selectors and tags that build an emoji, join
+/// letters of other scripts or pick a character's form are written as they are only where they do that: anywhere else
+/// they hide text.
 #[derive(Clone, Copy, Default)]
 struct Run {
     prev: Prev,
@@ -88,9 +91,14 @@ enum Prev {
     /// The start, or a character that is written as a code or a mark.
     #[default]
     Nothing,
-    /// A visible character: plain ASCII or not.
+    /// A visible character of plain ASCII, or the space.
     Ascii(char),
+    /// A visible character that is not ASCII and none of the below.
     Other,
+    /// A Chinese character, which an ideographic selector gives one of its forms.
+    Han,
+    /// A Mongolian letter, which its own selectors give one of its forms.
+    Mongolian,
     /// The black flag, which tags turn into the flag of a region.
     Flag,
     Selector {
@@ -101,15 +109,26 @@ enum Prev {
     Tag(u8),
 }
 
+/// A visible letter of a script that is not ASCII.
+fn foreign_letter(c: char) -> bool {
+    !c.is_ascii() && c.is_alphabetic() && !hidden(c) && !reorders(c)
+}
+
 impl Run {
-    fn take(&mut self, c: char) -> Written {
-        let (written, next) = self.judge(c);
-        self.prev = next;
+    /// How `c` is written, `next` being the character after it.
+    fn take(&mut self, c: char, next: Option<char>) -> Written {
+        let (written, prev) = self.judge(c, next);
+        self.prev = prev;
         written
     }
 
-    fn judge(&self, c: char) -> (Written, Prev) {
-        let other = matches!(self.prev, Prev::Other | Prev::Flag);
+    fn judge(&self, c: char, next: Option<char>) -> (Written, Prev) {
+        let other = matches!(self.prev, Prev::Other | Prev::Han | Prev::Mongolian | Prev::Flag);
+        // One that picks a form: written where `after` stood just before, and then no more.
+        let form = |after: bool| match after {
+            true => (Written::Itself, Prev::Selector { emoji: false }),
+            false => (Written::Code, Prev::Nothing),
+        };
         match c {
             ' ' => (Written::Itself, Prev::Ascii(c)),
             '\r' | '\n' | '\u{000B}' | '\u{000C}' | '\u{0085}' | '\u{2028}' | '\u{2029}' => (Written::Break, Prev::Nothing),
@@ -118,6 +137,10 @@ impl Run {
             // The spaces of French and of Japanese text, which are ordinary there.
             '\u{202F}' | '\u{3000}' => (Written::Itself, Prev::Nothing),
             '\u{200C}' | '\u{200D}' if other || self.prev == (Prev::Selector { emoji: true }) => (Written::Itself, Prev::Joiner),
+            // An ASCII word taking the ending of another script: the non-joiner stands between the two.
+            '\u{200C}' if matches!(self.prev, Prev::Ascii(p) if p != ' ') && next.is_some_and(foreign_letter) => {
+                (Written::Itself, Prev::Joiner)
+            }
             '\u{FE00}'..='\u{FE0F}' => {
                 // A digit with the emoji selector is a key cap.
                 let key_cap = c == '\u{FE0F}' && matches!(self.prev, Prev::Ascii('0'..='9' | '#' | '*'));
@@ -127,6 +150,8 @@ impl Run {
                     (Written::Code, Prev::Nothing)
                 }
             }
+            '\u{E0100}'..='\u{E01EF}' => form(self.prev == Prev::Han),
+            '\u{180B}'..='\u{180D}' | '\u{180F}' => form(self.prev == Prev::Mongolian),
             '\u{E0020}'..='\u{E007F}' => {
                 let had = match self.prev {
                     Prev::Flag => Some(0),
@@ -142,6 +167,10 @@ impl Run {
             '\u{1F3F4}' => (Written::Itself, Prev::Flag),
             c if reorders(c) || hidden(c) => (Written::Code, Prev::Nothing),
             c if c.is_ascii() => (Written::Itself, Prev::Ascii(c)),
+            '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}' | '\u{20000}'..='\u{3FFFF}' => {
+                (Written::Itself, Prev::Han)
+            }
+            '\u{1820}'..='\u{1878}' | '\u{1880}'..='\u{18AA}' => (Written::Itself, Prev::Mongolian),
             _ => (Written::Itself, Prev::Other),
         }
     }

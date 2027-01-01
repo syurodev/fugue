@@ -12,6 +12,8 @@ mod code_slot;
 mod colour_child;
 mod composer_storage;
 mod data_grid_demo;
+#[cfg(test)]
+mod data_grid_width_tests;
 mod database_slot;
 #[cfg(test)]
 mod demo_turn_tests;

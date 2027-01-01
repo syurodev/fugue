@@ -41,7 +41,7 @@ fn the_cursor_is_shown_clear_of_the_scrollbars(cx: &mut TestAppContext) {
     bench.click(at, Modifiers::default());
     bench.keys(&format!("{CMD}-end"));
     let (g, (left, width), y) = (bench.geometry(), bench.column(99), bench.row_y(49_999));
-    assert!(left + width <= g.width - 12.0, "clear of the bar at the right: {left} {width} {g:?}");
+    assert!(left + width <= g.width - 16.0, "clear of the bar at the right: {left} {width} {g:?}");
     assert!(y + g.row_h / 2.0 <= g.height - g.foot_h, "clear of the bar below: {y} {g:?}");
 }
 

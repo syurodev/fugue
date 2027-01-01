@@ -137,7 +137,9 @@ pub use controls::{
     CONTROL_H, CONTROL_H_COMPACT,
 };
 pub use data_grid::DataGrid;
-pub use data_grid_source::{CellTone, ColumnHead, GridCell, GridEvent, GridRect, GridSource, GridStatus, SortOrder};
+pub use data_grid_source::{
+    CellTone, ColumnHead, GridCell, GridEvent, GridRect, GridSelection, GridSource, GridStatus, SelectionKind, SortOrder,
+};
 pub use dialog::{open_dialog, DialogSpec};
 pub use dialog_rules::{hidden as is_hidden_char, reorders as reorders_text, shown_file_name};
 pub use dialogs::{pick_new_path, pick_paths, Dialog, PickKind, PickOptions};
@@ -181,7 +183,7 @@ pub use tab_bar::MenuBuilder;
 pub use tab_model::{ClosableTab, TabHistory};
 pub use tabs::{SegmentedTabs, TabItem, ToolbarTabs, TOOLBAR_TAB_MIN_H};
 #[cfg(any(test, feature = "test-support"))]
-pub use test_hooks::{drawn_colours, spend_draw_budget};
+pub use test_hooks::{column_width, drawn_colours, spend_draw_budget};
 pub use text_lines::wrapped_lines;
 pub use theme::{
     apply, CellColors, Level, Tokens, Tone, DIAGRAM_SERIES, DIAGRAM_TAG_TEXT, GAP_TIGHT, H_SCROLL_BAR_H, RADIUS_CARD, RADIUS_CONTROL,

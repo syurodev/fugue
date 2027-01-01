@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use crate::data_grid_layout::{clamp_width, offsets, COL_AUTO, SAMPLE_ROWS};
 use crate::data_grid_select::Selection;
-use crate::data_grid_source::GridRect;
+use crate::data_grid_source::{GridRect, GridSelection};
 
 /// How many rows before the last one the next page is asked for.
 pub(crate) const NEAR_END: usize = 50;
@@ -78,6 +78,18 @@ impl GridModel {
 
     pub fn rect(&self) -> Option<GridRect> {
         self.selection.and_then(|s| s.rect(self.rows, self.cols()))
+    }
+
+    /// Takes a module's selection. What is selected already stays as it is, keyboard and all. Returns whether the
+    /// selected cells changed.
+    pub fn apply(&mut self, asked: Option<&GridSelection>) -> bool {
+        let (rows, cols) = (self.rows, self.cols());
+        let to = asked.and_then(|asked| Selection::of(asked, rows, cols));
+        let same = |now: Selection, new: Selection| now.mode == new.mode && now.rect(rows, cols) == new.rect(rows, cols);
+        if matches!((self.selection, to), (Some(now), Some(new)) if same(now, new)) {
+            return false;
+        }
+        self.select(to)
     }
 
     /// Returns whether the selected cells changed.

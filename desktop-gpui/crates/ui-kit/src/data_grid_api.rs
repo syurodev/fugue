@@ -1,27 +1,45 @@
 //! What a module may do to the data grid besides giving it rows: read, set and show the selection, fit a column.
 
 use gpui::Context;
+use gpui_component::scroll::Scrollbar;
 
 use crate::data_grid::DataGrid;
 use crate::data_grid_layout::{reveal, visible_rows, COL_MAX, SAMPLE_ROWS};
-use crate::data_grid_select::{Mode, Pos, Selection};
-use crate::data_grid_source::{GridRect, GridSource};
+use crate::data_grid_select::Pos;
+use crate::data_grid_source::{GridEvent, GridSelection, GridSource, SelectionKind};
 use crate::data_grid_widths::Measure;
-use crate::{px, scale};
+use crate::scale;
 
-/// The room left past the last row and column for the scrollbar that lies over them, in design pixels.
-pub(crate) const BAR_ROOM: f32 = 12.0;
+/// The room a scrollbar takes: past the last row and column, in screen pixels. The Kit's bar does not zoom.
+pub(crate) fn bar_room() -> f32 {
+    Scrollbar::width().as_f32()
+}
 
 impl<S: GridSource> DataGrid<S> {
-    pub fn selected(&self) -> Option<GridRect> {
-        self.model.rect()
+    /// The selection; one just set is given back as it was asked for, until it is taken.
+    pub fn selected(&self) -> Option<GridSelection> {
+        if let Some(asked) = &self.select_next {
+            return asked.clone();
+        }
+        let rect = self.model.rect()?;
+        Some(GridSelection { kind: self.model.selection()?.mode, rect })
     }
 
-    /// Selects `rect`, kept inside the rows and columns there are: all of both is everything, all columns is rows, all
-    /// rows is columns. `None`, an empty rectangle or one past the end clears. `GridEvent::Selected` tells of a change.
-    pub fn set_selection(&mut self, rect: Option<GridRect>, cx: &mut Context<Self>) {
-        let to = rect.and_then(|rect| Selection::of(&rect, self.model.rows(), self.model.cols()));
-        self.change(to, cx);
+    /// Selects, or with `None` clears. It is taken once the grid has seen the source as it is now, with the next frame
+    /// or the source's next notice, so that rows added or replaced in the same breath are there to be selected. What
+    /// does not fit the rows and columns is cut to them; with no cell left it clears. `GridEvent::Selected` tells of a
+    /// change.
+    pub fn set_selection(&mut self, selection: Option<GridSelection>, cx: &mut Context<Self>) {
+        self.select_next = Some(selection);
+        cx.notify();
+    }
+
+    /// Takes what `set_selection` asked for, and tells of a change in the selected cells, `changed` or its own.
+    pub(crate) fn take_selection(&mut self, changed: bool, cx: &mut Context<Self>) {
+        let applied = self.select_next.take().is_some_and(|asked| self.model.apply(asked.as_ref()));
+        if changed || applied {
+            cx.emit(GridEvent::Selected(self.model.rect()));
+        }
     }
 
     /// Scrolls the least that shows a row, a column or both, as the next frame is laid out.
@@ -31,7 +49,8 @@ impl<S: GridSource> DataGrid<S> {
     }
 
     /// Makes a column as wide as its header, its first rows and those in view need, as a double press on its edge
-    /// does. The width is then the user's: new results of the same columns keep it.
+    /// does. The width is then the user's: new results of the same columns keep it. It reads the source, so it may not
+    /// be called inside an update of the source.
     pub fn fit(&mut self, col: usize, cx: &mut Context<Self>) {
         self.fit_columns(col..col.saturating_add(1), cx);
     }
@@ -64,7 +83,7 @@ impl<S: GridSource> DataGrid<S> {
         }
         let col = col.map(|col| col.min(self.model.cols().saturating_sub(1)));
         if let Some(&[start, end]) = col.and_then(|col| self.model.offsets().get(col..col + 2)) {
-            let view = view_w - if self.bar_beside { f32::from(px(BAR_ROOM)) } else { 0.0 };
+            let view = view_w - if self.bar_beside { bar_room() } else { 0.0 };
             let (start, width) = (f64::from(start * scale()), f64::from((end - start) * scale()));
             x = reveal(f64::from(x), f64::from(view), start, width) as f32;
         }
@@ -75,8 +94,8 @@ impl<S: GridSource> DataGrid<S> {
     pub(crate) fn reveal_cursor(&mut self) {
         let Some(selection) = self.model.selection() else { return };
         let Pos { row, col } = selection.focus;
-        let row = (selection.mode != Mode::Cols).then_some(row);
-        let col = (selection.mode != Mode::Rows).then_some(col);
+        let row = (selection.mode != SelectionKind::Columns).then_some(row);
+        let col = (selection.mode != SelectionKind::Rows).then_some(col);
         self.bring(row, col);
     }
 }

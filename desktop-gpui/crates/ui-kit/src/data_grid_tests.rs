@@ -24,12 +24,14 @@ struct Page {
     status: GridStatus,
     /// This column is one of numbers.
     numeric: Option<usize>,
+    /// The rows past the tenth hold longer values.
+    wide: bool,
     asked: Rc<RefCell<Vec<(usize, usize)>>>,
 }
 
 impl Default for Page {
     fn default() -> Self {
-        Self { generation: 0, rows: 50_000, cols: 100, status: GridStatus::Ready, numeric: None, asked: Rc::default() }
+        Self { generation: 0, rows: 50_000, cols: 100, status: GridStatus::Ready, numeric: None, wide: false, asked: Rc::default() }
     }
 }
 
@@ -57,6 +59,7 @@ impl GridSource for Page {
             (0, 1) => GridCell::new("", CellTone::Null),
             (0, 2) => GridCell::new("a\nb", CellTone::Normal),
             (0, 3) => GridCell::new("NULL", CellTone::Normal),
+            _ if self.wide && row >= 10 => GridCell::new(format!("a longer value {row}:{col}"), CellTone::Normal),
             _ => GridCell::new(format!("{row}:{col}"), CellTone::Normal),
         }
     }
@@ -240,7 +243,7 @@ impl Bench<'_> {
     }
 
     fn rect(&mut self) -> Option<(std::ops::Range<usize>, std::ops::Range<usize>)> {
-        self.grid.read_with(self.cx, |grid, _| grid.selected().map(|r| (r.rows, r.cols)))
+        self.grid.read_with(self.cx, |grid, _| grid.selected().map(|s| (s.rect.rows, s.rect.cols)))
     }
 }
 
@@ -254,3 +257,5 @@ mod frame;
 mod keys;
 #[path = "data_grid_pointer_tests.rs"]
 mod pointer;
+#[path = "data_grid_select_api_tests.rs"]
+mod select_api;

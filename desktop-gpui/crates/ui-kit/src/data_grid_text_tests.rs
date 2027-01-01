@@ -70,6 +70,45 @@ fn nothing_hides_behind_a_letter_that_is_not_ascii() {
 }
 
 #[test]
+fn a_non_joiner_may_end_an_ascii_word_before_another_script() {
+    for real in ["PDF\u{200C}\u{0647}\u{0627}", "3\u{200C}\u{062A}\u{0627}"] {
+        assert_eq!(written(real), real);
+    }
+    // Before ASCII, a space, another joiner, an unseen letter or nothing, and after a space, it only hides.
+    for (bad, want) in [
+        ("ab\u{200C}c", "ab<U+200C>c"),
+        ("a\u{200C} b", "a<U+200C> b"),
+        ("a\u{200C}", "a<U+200C>"),
+        ("a\u{200C}\u{200C}\u{0628}", "a<U+200C><U+200C>\u{0628}"),
+        ("a\u{200C}\u{3164}", "a<U+200C><U+3164>"),
+        (" \u{200C}\u{0628}", " <U+200C>\u{0628}"),
+        ("a\u{200D}\u{0628}", "a<U+200D>\u{0628}"),
+    ] {
+        assert_eq!(written(bad), want);
+    }
+}
+
+#[test]
+fn a_selector_that_picks_a_form_stands_once_after_its_own_script() {
+    for real in ["葛\u{E0100}城", "邉\u{E01EF}", "辻\u{FE00}", "\u{1820}\u{180B}\u{1828}\u{180D}", "\u{1880}\u{180F}"] {
+        assert_eq!(written(real), real);
+    }
+    for (bad, want) in [
+        ("葛\u{E0100}\u{E0101}", "葛\u{E0100}<U+E0101>"),
+        ("a\u{E0100}", "a<U+E0100>"),
+        ("ế\u{E0100}", "ế<U+E0100>"),
+        ("葛\u{E01F0}", "葛<U+E01F0>"),
+        ("\u{1820}\u{180B}\u{180B}", "\u{1820}\u{180B}<U+180B>"),
+        ("a\u{180B}", "a<U+180B>"),
+        ("葛\u{180C}", "葛<U+180C>"),
+        ("\u{1820}\u{180E}", "\u{1820}<U+180E>"),
+        ("\u{1820}\u{180B}\u{200D}", "\u{1820}\u{180B}<U+200D>"),
+    ] {
+        assert_eq!(written(bad), want);
+    }
+}
+
+#[test]
 fn a_space_of_another_width_is_marked_not_coded() {
     assert_eq!(written("1\u{00A0}000\u{2009}m\u{2003}x"), "1\u{2423}000\u{2423}m\u{2423}x");
 }

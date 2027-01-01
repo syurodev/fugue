@@ -1,7 +1,8 @@
 //! `FUGUE_DEMO=1 FUGUE_DEMO_GRID=<scene>` (FUG-453): one window with the data grid of `ui-kit` over 50,000 made-up
 //! rows of 100 columns, and nothing else of the app. Scenes: `rows`, `more`, `loading`, `empty`, `failed`, `narrow`,
-//! `long` (values of 10,000 characters and of 300 control characters), and `list`, the virtual list over the same rows,
-//! to compare frame times with. `FUGUE_PERF=1` prints them and how long the grid took to open, and
+//! `long` (values of 10,000 characters and of 300 control characters), `cjk` (a different Chinese value in every cell,
+//! almost as wide as a column may open), `ids` (numbers of 19 digits), `reload` and `stale` (rows on show while they are
+//! loaded again, or after that failed), and `list`, the virtual list over the same rows, to compare frame times with. `FUGUE_PERF=1` prints them and how long the grid took to open, and
 //! `FUGUE_DEMO_SCALE=1.5` draws at that text size.
 //!
 //! Purpose: the place the grid is seen and measured.
@@ -75,6 +76,19 @@ fn value(row: usize, col: usize) -> (String, CellTone, bool) {
     }
 }
 
+/// The `cjk` scene: 28 Chinese characters that no other cell has.
+fn chinese(row: usize, col: usize) -> String {
+    (0..28).filter_map(|i| char::from_u32(0x4E00 + ((row * 2_801 + col * 97 + i * 13) % 6_000) as u32)).collect()
+}
+
+/// The `ids` scene: where a number stands, one of 19 digits.
+fn long_ids(row: usize, col: usize) -> String {
+    match value(row, col).1 {
+        CellTone::Number => (9_223_372_036_854_000_000_u64 + (row * 100 + col) as u64).to_string(),
+        _ => value(row, col).0,
+    }
+}
+
 /// The values of the `long` scene, each far longer than a cell writes.
 fn long_values() -> [String; 4] {
     ["many words in one value ".repeat(420), "\u{1}".repeat(300), "line\n".repeat(2_000), "kết quả 🚀 👨‍👩‍👧 東京 ".repeat(500)]
@@ -96,6 +110,10 @@ struct Page {
 
 impl Page {
     fn new(rows: usize, status: GridStatus) -> Self {
+        Self::of(rows, status, |row, col| value(row, col).0)
+    }
+
+    fn of(rows: usize, status: GridStatus, text: impl Fn(usize, usize) -> String) -> Self {
         let names = (0..COLS)
             .map(|col| match col / KINDS.len() {
                 0 => KINDS[col % KINDS.len()].0.to_owned(),
@@ -106,7 +124,7 @@ impl Page {
         page.ends.reserve(rows * COLS);
         for row in 0..rows {
             for col in 0..COLS {
-                page.text.push_str(&value(row, col).0);
+                page.text.push_str(&text(row, col));
                 page.ends.push(u32::try_from(page.text.len()).unwrap_or(u32::MAX));
             }
         }
@@ -189,6 +207,10 @@ impl Demo {
             "failed" => Page::new(0, GridStatus::Failed("The server closed the connection.".into())),
             "more" => Page::new(40, GridStatus::LoadingMore),
             "long" => Page { long: Some(long_values()), ..Page::new(ROWS, GridStatus::Ready) },
+            "cjk" => Page::of(200, GridStatus::Ready, chinese),
+            "ids" => Page::of(200, GridStatus::Ready, long_ids),
+            "reload" => Page::new(200, GridStatus::Loading),
+            "stale" => Page::new(200, GridStatus::Failed("The server closed the connection.".into())),
             _ => Page::new(ROWS, GridStatus::Ready),
         });
         let again = page.clone();

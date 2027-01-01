@@ -82,8 +82,19 @@ fn each_state_is_said(cx: &mut TestAppContext) {
     assert_eq!(labels(&mut bench, "Status"), ["Loading more rows"]);
     bench.change(|page| page.status = GridStatus::Loading);
     assert_eq!(labels(&mut bench, "Status"), ["Loading rows"], "a load with rows on show has its line");
-    bench.change(|page| page.status = GridStatus::Failed("The next page did not come".into()));
+    bench.change(|page| page.status = GridStatus::Failed("The server did not answer".into()));
+    assert_eq!(labels(&mut bench, "Alert"), ["The server did not answer"]);
+    bench.change(|page| page.status = GridStatus::FailedMore("The next page did not come".into()));
     assert_eq!(labels(&mut bench, "Alert"), ["The next page did not come"]);
+    // A message is written as a cell is, and no longer.
+    bench.change(|page| page.status = GridStatus::FailedMore(format!("a\nb\u{202E}{}", "x".repeat(400)).into()));
+    let said = labels(&mut bench, "Alert").remove(0);
+    assert!(said.starts_with("a\u{21B5}b<U+202E>xxx") && said.ends_with("x\u{2026}") && said.chars().count() < 320, "{said}");
+    bench.change(|page| {
+        page.rows = 0;
+        page.status = GridStatus::Failed("two\nlines".into());
+    });
+    assert_eq!(labels(&mut bench, "Alert"), ["Could not load rows: two\u{21B5}lines"]);
 }
 
 #[gpui::test]

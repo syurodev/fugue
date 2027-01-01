@@ -9,7 +9,8 @@ use gpui_kit_assets::IconName as Lucide;
 
 use crate::data_grid::DataGrid;
 use crate::data_grid_layout::Geometry;
-use crate::data_grid_select::{Mode, Selection};
+use crate::data_grid_select::Selection;
+use crate::data_grid_source::SelectionKind;
 use crate::data_grid_source::{CellTone, GridRect, GridSource};
 use crate::data_grid_text::{shown, spoken, word};
 use crate::data_grid_widths::{CELL_PAD, PILL_PAD};
@@ -93,8 +94,8 @@ impl<S: GridSource> Frame<'_, S> {
     pub fn row(&self, row: usize) -> AnyElement {
         let t = Tokens::of(self.cx);
         let selected = self.rect.as_ref().is_some_and(|r| r.rows.contains(&row));
-        let whole = selected && self.selection.is_some_and(|s| matches!(s.mode, Mode::Rows | Mode::All));
-        let on_number = self.focused && self.selection.is_some_and(|s| s.mode == Mode::Rows && s.focus.row == row);
+        let whole = selected && self.selection.is_some_and(|s| matches!(s.mode, SelectionKind::Rows | SelectionKind::All));
+        let on_number = self.focused && self.selection.is_some_and(|s| s.mode == SelectionKind::Rows && s.focus.row == row);
         let number = self
             .frozen("number")
             .role(Role::RowHeader)
@@ -129,7 +130,9 @@ impl<S: GridSource> Frame<'_, S> {
         let cut = cut_here || cell.cut;
         let selected = self.rect.as_ref().is_some_and(|r| r.rows.contains(&row) && r.cols.contains(&col));
         let cursor = self.focused
-            && self.selection.is_some_and(|s| matches!(s.mode, Mode::Cells | Mode::All) && s.focus.row == row && s.focus.col == col);
+            && self
+                .selection
+                .is_some_and(|s| matches!(s.mode, SelectionKind::Cells | SelectionKind::All) && s.focus.row == row && s.focus.col == col);
         let color = match cell.tone {
             CellTone::Normal => t.cell.normal,
             CellTone::Null => t.cell.null,

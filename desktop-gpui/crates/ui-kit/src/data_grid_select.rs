@@ -1,6 +1,6 @@
 //! What is selected in the data grid, and how presses and keys change it. Pure.
 
-use crate::data_grid_source::GridRect;
+use crate::data_grid_source::{GridRect, GridSelection, SelectionKind};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Pos {
@@ -8,18 +8,10 @@ pub(crate) struct Pos {
     pub col: usize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Mode {
-    Cells,
-    Rows,
-    Cols,
-    All,
-}
-
-/// From `anchor` to `focus`. The focus is where the keyboard stands; in `Rows` that is its row, in `Cols` its column.
+/// From `anchor` to `focus`. The focus is where the keyboard stands; in `Rows` that is its row, in `Columns` its column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Selection {
-    pub mode: Mode,
+    pub mode: SelectionKind,
     pub anchor: Pos,
     pub focus: Pos,
 }
@@ -45,12 +37,12 @@ pub(crate) enum Move {
 
 impl Selection {
     pub fn cell(pos: Pos) -> Self {
-        Self { mode: Mode::Cells, anchor: pos, focus: pos }
+        Self { mode: SelectionKind::Cells, anchor: pos, focus: pos }
     }
 
     /// A press on a cell (`Cells`), a row number (`Rows`) or a column header (`Cols`). With `extend` (Shift) the
     /// range runs from the old anchor.
-    pub fn press(prev: Option<Self>, mode: Mode, pos: Pos, extend: bool) -> Self {
+    pub fn press(prev: Option<Self>, mode: SelectionKind, pos: Pos, extend: bool) -> Self {
         match prev {
             Some(prev) if extend => Self { mode, anchor: prev.anchor, focus: pos },
             _ => Self { mode, anchor: pos, focus: pos },
@@ -60,22 +52,32 @@ impl Selection {
     /// Everything. The keyboard stays where it was, or goes to `start` (the first cell in view).
     pub fn all(prev: Option<Self>, start: Pos) -> Self {
         let at = prev.map_or(start, |s| s.focus);
-        Self { mode: Mode::All, anchor: at, focus: at }
+        Self { mode: SelectionKind::All, anchor: at, focus: at }
     }
 
-    /// What covers `rect` in a grid of `rows` by `cols`: whole rows, whole columns, or a range of cells.
-    pub fn of(rect: &GridRect, rows: usize, cols: usize) -> Option<Self> {
-        if rect.rows.is_empty() || rect.cols.is_empty() || rect.rows.start >= rows || rect.cols.start >= cols {
+    /// What a module asked for, in a grid of `rows` by `cols`: of its rectangle, whole rows take the rows, whole
+    /// columns the columns, everything neither. `None` when that holds no cell.
+    pub fn of(asked: &GridSelection, rows: usize, cols: usize) -> Option<Self> {
+        let GridSelection { kind, rect } = asked;
+        let span =
+            |range: &std::ops::Range<usize>, n: usize| (!range.is_empty() && range.start < n).then(|| (range.start, range.end.min(n) - 1));
+        if rows == 0 || cols == 0 {
             return None;
         }
-        let mode = match (rect.cols.start == 0 && rect.cols.end >= cols, rect.rows.start == 0 && rect.rows.end >= rows) {
-            (true, true) => Mode::All,
-            (true, false) => Mode::Rows,
-            (false, true) => Mode::Cols,
-            (false, false) => Mode::Cells,
-        };
-        let anchor = Pos { row: rect.rows.start, col: rect.cols.start };
-        Self { mode, anchor, focus: Pos { row: rect.rows.end - 1, col: rect.cols.end - 1 } }.clamped(rows, cols)
+        let whole = |n: usize| Some((0, n - 1));
+        let down = match kind {
+            SelectionKind::Cells | SelectionKind::Rows => span(&rect.rows, rows),
+            SelectionKind::Columns | SelectionKind::All => whole(rows),
+        }?;
+        let across = match kind {
+            SelectionKind::Cells | SelectionKind::Columns => span(&rect.cols, cols),
+            SelectionKind::Rows | SelectionKind::All => whole(cols),
+        }?;
+        // The keyboard stands at the far end of what was named, and at the start of what was not.
+        let far = |named: bool, (first, last): (usize, usize)| if named { last } else { first };
+        let row = far(matches!(kind, SelectionKind::Cells | SelectionKind::Rows), down);
+        let col = far(matches!(kind, SelectionKind::Cells | SelectionKind::Columns), across);
+        Some(Self { mode: *kind, anchor: Pos { row: down.0, col: across.0 }, focus: Pos { row, col } })
     }
 
     /// The cells covered in a grid of `rows` by `cols`; none when it has no cell.
@@ -87,10 +89,10 @@ impl Selection {
         let across = || span(self.anchor.col, self.focus.col, cols);
         let down = || span(self.anchor.row, self.focus.row, rows);
         Some(match self.mode {
-            Mode::Cells => GridRect { rows: down(), cols: across() },
-            Mode::Rows => GridRect { rows: down(), cols: 0..cols },
-            Mode::Cols => GridRect { rows: 0..rows, cols: across() },
-            Mode::All => GridRect { rows: 0..rows, cols: 0..cols },
+            SelectionKind::Cells => GridRect { rows: down(), cols: across() },
+            SelectionKind::Rows => GridRect { rows: down(), cols: 0..cols },
+            SelectionKind::Columns => GridRect { rows: 0..rows, cols: across() },
+            SelectionKind::All => GridRect { rows: 0..rows, cols: 0..cols },
         })
     }
 
@@ -136,10 +138,10 @@ impl Selection {
             return Some(Self::cell(to));
         }
         match prev.mode {
-            Mode::Rows => to.col = prev.focus.col,
-            Mode::Cols => to.row = prev.focus.row,
-            Mode::Cells => {}
-            Mode::All => return Some(Self { mode: Mode::Cells, anchor: prev.focus, focus: to }),
+            SelectionKind::Rows => to.col = prev.focus.col,
+            SelectionKind::Columns => to.row = prev.focus.row,
+            SelectionKind::Cells => {}
+            SelectionKind::All => return Some(Self { mode: SelectionKind::Cells, anchor: prev.focus, focus: to }),
         }
         Some(Self { focus: to, ..prev })
     }

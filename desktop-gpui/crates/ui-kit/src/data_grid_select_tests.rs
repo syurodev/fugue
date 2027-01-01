@@ -1,5 +1,5 @@
 use super::*;
-use crate::data_grid_source::GridRect;
+use crate::data_grid_source::{GridRect, GridSelection};
 
 const ROWS: usize = 100;
 const COLS: usize = 10;
@@ -19,22 +19,22 @@ fn moved(from: Selection, by: Move, extend: bool) -> Selection {
 
 #[test]
 fn a_press_takes_one_cell_and_shift_runs_from_the_old_anchor() {
-    let first = Selection::press(None, Mode::Cells, at(5, 4), true);
+    let first = Selection::press(None, SelectionKind::Cells, at(5, 4), true);
     assert_eq!(rect(first), (5..6, 4..5), "nothing to extend from");
-    let back = Selection::press(Some(first), Mode::Cells, at(2, 7), true);
+    let back = Selection::press(Some(first), SelectionKind::Cells, at(2, 7), true);
     assert_eq!(rect(back), (2..6, 4..8));
-    let anew = Selection::press(Some(back), Mode::Cells, at(9, 1), false);
+    let anew = Selection::press(Some(back), SelectionKind::Cells, at(9, 1), false);
     assert_eq!(rect(anew), (9..10, 1..2));
 }
 
 #[test]
 fn a_row_number_takes_the_row_and_a_header_the_column() {
-    let row = Selection::press(None, Mode::Rows, at(3, 2), false);
+    let row = Selection::press(None, SelectionKind::Rows, at(3, 2), false);
     assert_eq!(rect(row), (3..4, 0..COLS));
-    assert_eq!(rect(Selection::press(Some(row), Mode::Rows, at(6, 0), true)), (3..7, 0..COLS));
-    let col = Selection::press(None, Mode::Cols, at(0, 2), false);
+    assert_eq!(rect(Selection::press(Some(row), SelectionKind::Rows, at(6, 0), true)), (3..7, 0..COLS));
+    let col = Selection::press(None, SelectionKind::Columns, at(0, 2), false);
     assert_eq!(rect(col), (0..ROWS, 2..3));
-    assert_eq!(rect(Selection::press(Some(col), Mode::Cols, at(0, 1), true)), (0..ROWS, 1..3));
+    assert_eq!(rect(Selection::press(Some(col), SelectionKind::Columns, at(0, 1), true)), (0..ROWS, 1..3));
     assert_eq!(rect(Selection::all(Some(col), at(7, 7))), (0..ROWS, 0..COLS));
     assert_eq!(Selection::all(Some(col), at(7, 7)).focus, col.focus, "the keyboard stays where it was");
     let first = Selection::all(None, at(30, 2));
@@ -43,7 +43,7 @@ fn a_row_number_takes_the_row_and_a_header_the_column() {
 
 #[test]
 fn an_empty_grid_has_nothing_to_cover_and_a_smaller_one_keeps_what_fits() {
-    let s = Selection::press(None, Mode::Cells, at(50, 8), false);
+    let s = Selection::press(None, SelectionKind::Cells, at(50, 8), false);
     assert_eq!(s.rect(0, COLS), None);
     assert_eq!(s.rect(ROWS, 0), None);
     assert_eq!(s.clamped(10, 3).unwrap().focus, at(9, 2));
@@ -90,10 +90,10 @@ fn the_first_key_takes_the_first_cell_in_view() {
 
 #[test]
 fn shift_grows_rows_only_down_and_columns_only_sideways() {
-    let row = Selection::press(None, Mode::Rows, at(4, 0), false);
+    let row = Selection::press(None, SelectionKind::Rows, at(4, 0), false);
     assert_eq!(rect(moved(row, Move::Down, true)), (4..6, 0..COLS));
     assert_eq!(rect(moved(row, Move::Right, true)), (4..5, 0..COLS));
-    let col = Selection::press(None, Mode::Cols, at(0, 4), false);
+    let col = Selection::press(None, SelectionKind::Columns, at(0, 4), false);
     assert_eq!(rect(moved(col, Move::Right, true)), (0..ROWS, 4..6));
     assert_eq!(rect(moved(col, Move::Down, true)), (0..ROWS, 4..5));
     // Without Shift a key leaves the row for one cell.
@@ -107,12 +107,21 @@ fn shift_after_select_all_starts_a_range_at_the_cursor() {
 }
 
 #[test]
-fn a_rectangle_from_a_module_is_read_as_the_selection_it_covers() {
-    let of = |rows: std::ops::Range<usize>, cols: std::ops::Range<usize>| Selection::of(&GridRect { rows, cols }, ROWS, COLS);
-    assert_eq!(of(2..5, 1..3).map(|s| (s.mode, s.anchor, s.focus)), Some((Mode::Cells, at(2, 1), at(4, 2))));
-    assert_eq!(of(2..5, 0..COLS).map(|s| s.mode), Some(Mode::Rows));
-    assert_eq!(of(0..ROWS, 1..3).map(|s| s.mode), Some(Mode::Cols));
-    assert_eq!(of(0..usize::MAX, 0..usize::MAX).map(|s| s.mode), Some(Mode::All));
-    assert_eq!(of(90..200, 8..20).map(rect), Some((90..ROWS, 8..COLS)), "kept inside");
-    assert_eq!((of(3..3, 0..1), of(ROWS..ROWS + 1, 0..1), of(0..1, COLS..COLS + 1)), (None, None, None));
+fn what_a_module_asks_for_is_taken_by_its_kind_and_kept_inside() {
+    let of = |kind, rows: std::ops::Range<usize>, cols: std::ops::Range<usize>| {
+        Selection::of(&GridSelection { kind, rect: GridRect { rows, cols } }, ROWS, COLS)
+    };
+    let read = |s: Option<Selection>| s.map(|s| (s.mode, rect(s)));
+    assert_eq!(of(SelectionKind::Cells, 2..5, 1..3).map(|s| (s.anchor, s.focus)), Some((at(2, 1), at(4, 2))));
+    assert_eq!(read(of(SelectionKind::Cells, 90..200, 8..20)), Some((SelectionKind::Cells, (90..ROWS, 8..COLS))));
+    // Whole rows and columns, whatever the other half of the rectangle says.
+    assert_eq!(read(of(SelectionKind::Rows, 2..3, 0..0)), Some((SelectionKind::Rows, (2..3, 0..COLS))));
+    assert_eq!(read(of(SelectionKind::Columns, 0..0, 1..2)), Some((SelectionKind::Columns, (0..ROWS, 1..2))));
+    assert_eq!(read(of(SelectionKind::All, 0..0, 0..0)), Some((SelectionKind::All, (0..ROWS, 0..COLS))));
+    // The keyboard stands on a row of the rows taken and a column of the columns taken.
+    assert_eq!(of(SelectionKind::Rows, 2..5, 0..9).map(|s| s.focus), Some(at(4, 0)));
+    assert_eq!(of(SelectionKind::Columns, 0..9, 2..5).map(|s| s.focus), Some(at(0, 4)));
+    assert_eq!(of(SelectionKind::Cells, 3..3, 0..1), None);
+    assert_eq!(of(SelectionKind::Rows, ROWS..ROWS + 1, 0..1), None);
+    assert_eq!(of(SelectionKind::Columns, 0..1, COLS..COLS + 1), None);
 }

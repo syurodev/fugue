@@ -2,7 +2,6 @@
 //! far rows, what a module asks of the view.
 
 use super::*;
-use crate::GridRect;
 
 #[gpui::test]
 fn only_the_cells_in_view_are_asked_for(cx: &mut TestAppContext) {
@@ -122,20 +121,69 @@ fn rows_and_columns_gone_without_a_word_are_not_asked_for(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn a_module_sets_clears_and_shows_a_selection(cx: &mut TestAppContext) {
-    let mut bench = open(cx, Page::default());
-    bench.took();
-    let rect = GridRect { rows: 40_000..40_001, cols: 60..62 };
-    bench.grid.update(bench.cx, |grid, cx| {
-        grid.set_selection(Some(rect.clone()), cx);
-        grid.reveal(Some(40_000), Some(61), cx);
+fn columns_that_grow_before_the_view_leave_it_in_place(cx: &mut TestAppContext) {
+    let mut bench = open(cx, Page { rows: 10, ..Page::default() });
+    bench.wheel(700.0, 0.0);
+    let scroll = bench.scroll().0;
+    let first = bench.grid.read_with(bench.cx, |grid, _| grid.model.offsets().partition_point(|at| *at <= scroll) - 1);
+    assert!(first > 2);
+    let (left, width) = bench.column(first);
+    bench.change(|page| {
+        page.rows = 40;
+        page.wide = true;
     });
+    assert!(bench.scroll().0 > scroll, "the columns before it grew");
+    let (now, grown) = bench.column(first);
+    assert!((now - left).abs() < 0.01 && grown > width, "{left} {now} {width} {grown}");
+}
+
+#[gpui::test]
+fn no_column_grows_between_the_two_presses_of_a_double_press(cx: &mut TestAppContext) {
+    let mut bench = open(cx, Page { rows: 10, ..Page::default() });
+    let width = bench.column(0).1;
+    let (left, _) = bench.column(0);
+    let edge = bench.point(left + width, 10.0);
+    bench.click(edge, Modifiers::default());
+    bench.change(|page| {
+        page.rows = 40;
+        page.wide = true;
+    });
+    assert_eq!(bench.column(0).1, width, "the edge is where it was pressed");
+    bench.cx.executor().advance_clock(Duration::from_millis(600));
     bench.frame();
-    assert_eq!(bench.rect(), Some((40_000..40_001, 60..62)));
-    assert_eq!(bench.took(), [GridEvent::Selected(Some(rect))]);
-    let (g, (left, width), y) = (bench.geometry(), bench.column(61), bench.row_y(40_000));
-    assert!(left >= g.number_w && left + width <= g.width && y > g.header_h && y < g.height, "{left} {y}");
-    bench.grid.update(bench.cx, |grid, cx| grid.set_selection(None, cx));
+    assert!(bench.column(0).1 > width);
+}
+
+#[gpui::test]
+fn a_line_about_the_rows_on_show_stays_in_view(cx: &mut TestAppContext) {
+    let mut bench = open(cx, Page::default());
+    let all = bench.geometry().view().1;
+    for status in [GridStatus::Loading, GridStatus::Failed("no".into())] {
+        bench.change(|page| page.status = status.clone());
+        assert_eq!(bench.geometry().view().1, all - crate::screen_px(40.0).as_f32(), "{status:?} takes its line from the view");
+    }
+    let retry = bench.cx.debug_bounds("retry").unwrap();
+    let g = bench.geometry();
+    let bottom = bench.point(0.0, g.height).y;
+    assert!(retry.origin.y < bottom && retry.origin.y > bench.point(0.0, g.height - g.foot_h).y - retry.size.height);
+    // A press on it is the control's, not a cell's; the last row above it is reached.
+    bench.click(retry.center(), Modifiers::default());
     assert_eq!(bench.rect(), None);
-    assert_eq!(bench.took(), [GridEvent::Selected(None)]);
+    bench.wheel(0.0, 1e12);
+    let last = bench.cell(49_999, 0);
+    bench.click(last, Modifiers::default());
+    assert_eq!(bench.rect(), Some((49_999..50_000, 0..1)));
+    // A further page is told of after the last row, and takes nothing from the view.
+    bench.change(|page| page.status = GridStatus::FailedMore("no".into()));
+    assert_eq!(bench.geometry().view().1, all);
+}
+
+#[gpui::test]
+fn the_last_pixels_of_the_last_row_are_the_rows(cx: &mut TestAppContext) {
+    let mut bench = open(cx, Page::default());
+    let g = bench.geometry();
+    let low = bench.point(g.number_w + 20.0, g.height - g.foot_h - 2.0);
+    bench.click(low, Modifiers::default());
+    let row = ((g.height - g.foot_h - 2.0 - g.header_h) / g.row_h) as usize;
+    assert_eq!(bench.rect(), Some((row..row + 1, 0..1)), "the sideways bar does not reach up to it");
 }

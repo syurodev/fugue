@@ -4,7 +4,8 @@ use gpui::{Context, KeyDownEvent, Window};
 
 use crate::context_menu::is_menu_key;
 use crate::data_grid::DataGrid;
-use crate::data_grid_select::{Mode, Move, Pos, Selection};
+use crate::data_grid_select::{Move, Pos, Selection};
+use crate::data_grid_source::SelectionKind;
 use crate::data_grid_source::{GridEvent, GridSource};
 use crate::{scale, screen_px};
 
@@ -55,8 +56,8 @@ impl<S: GridSource> DataGrid<S> {
             }
             ("enter", false) => return self.enter(cx),
             // The spreadsheet keys that take the whole column or row.
-            ("space", _) if mods.control && !extend => return self.whole(Mode::Cols, cx),
-            ("space", false) if extend => return self.whole(Mode::Rows, cx),
+            ("space", _) if mods.control && !extend => return self.whole(SelectionKind::Columns, cx),
+            ("space", false) if extend => return self.whole(SelectionKind::Rows, cx),
             _ => return,
         };
         cx.stop_propagation();
@@ -70,7 +71,9 @@ impl<S: GridSource> DataGrid<S> {
 
     /// While columns are selected: Alt+Left and Alt+Right narrow and widen them, Alt+Enter fits them.
     fn column_key(&mut self, key: &str, cx: &mut Context<Self>) {
-        let (Some(Selection { mode: Mode::Cols, .. }), Some(rect)) = (self.model.selection(), self.model.rect()) else { return };
+        let (Some(Selection { mode: SelectionKind::Columns, .. }), Some(rect)) = (self.model.selection(), self.model.rect()) else {
+            return;
+        };
         let step = match key {
             "left" => -WIDTH_STEP,
             "right" => WIDTH_STEP,
@@ -107,13 +110,13 @@ impl<S: GridSource> DataGrid<S> {
         cx.stop_propagation();
         let Pos { row, col } = selection.focus;
         match selection.mode {
-            Mode::Cols => cx.emit(GridEvent::Sort { col }),
+            SelectionKind::Columns => cx.emit(GridEvent::Sort { col }),
             _ if self.model.rect().is_some() => cx.emit(GridEvent::Activate { row, col }),
             _ => {}
         }
     }
 
-    fn whole(&mut self, mode: Mode, cx: &mut Context<Self>) {
+    fn whole(&mut self, mode: SelectionKind, cx: &mut Context<Self>) {
         let Some(selection) = self.model.selection() else { return };
         cx.stop_propagation();
         self.change(Some(Selection { mode, anchor: selection.focus, focus: selection.focus }), cx);

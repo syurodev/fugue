@@ -1,6 +1,7 @@
 //! How wide a column is to be read: its header and some of its values, as they are drawn. A character the font has is
-//! counted by its advance; a text with one it lacks (an emoji, Chinese) is shaped, fallback fonts and joiners and all.
-//! A value is read no further than the widest a column can be.
+//! counted by its advance; a text with one it lacks (an emoji, Chinese) is shaped, fallback fonts and joiners and all,
+//! but only the few of a column that promise to be the widest: shaping is the slow part. A value is read no further
+//! than the widest a column can be.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -25,6 +26,49 @@ const PILL_BORDERS: f32 = 2.0;
 const SLACK: f32 = 3.0;
 /// The least a character the font lacks is taken to be, in ems: how much of a text is worth shaping.
 const LACKED_LEAST: f32 = 0.5;
+/// What one is guessed to be, in ems, before any was shaped: a Chinese character's width.
+const LACKED_GUESS: f32 = 1.0;
+/// The most values of one column that are shaped to learn how wide it is.
+const SHAPED_MAX: usize = 3;
+
+/// How a text is drawn.
+#[derive(Clone, Copy)]
+enum Style {
+    /// A cell's text.
+    Plain,
+    /// A number's, whose digits all take one width.
+    Tabular,
+    /// A header's name.
+    Name,
+}
+
+/// A value with characters the font lacks, until it is shaped.
+struct Guess {
+    text: String,
+    style: Style,
+    /// The guessed width of the text, and the room its marks take beside it.
+    width: f32,
+    marks: f32,
+}
+
+/// The widest of `widest` and of what is `guessed`: the few that promise to be the widest are shaped, and the rest
+/// are taken to fall short of their guesses as much as those did at most. Nothing more is shaped past `cap`.
+fn settle(mut widest: f32, mut guessed: Vec<Guess>, cap: f32, mut shape: impl FnMut(&Guess) -> f32) -> f32 {
+    guessed.sort_by(|a, b| (b.width + b.marks).total_cmp(&(a.width + a.marks)));
+    let mut ratio = 0.0_f32;
+    for (n, guess) in guessed.iter().enumerate() {
+        if widest > cap {
+            break;
+        }
+        if n == SHAPED_MAX {
+            return widest.max(guess.width * ratio + guess.marks);
+        }
+        let width = shape(guess);
+        ratio = ratio.max(width / guess.width.max(f32::EPSILON));
+        widest = widest.max(width + guess.marks);
+    }
+    widest
+}
 
 struct Face {
     font: Font,
@@ -36,9 +80,10 @@ struct Face {
 pub(crate) struct Measure {
     text: Arc<TextSystem>,
     shaper: WindowTextSystem,
-    /// The cells' face, and the names' in the header.
-    regular: Face,
-    medium: Face,
+    /// The faces of `Style`, in its order.
+    faces: [Face; 3],
+    /// The width of a tabular digit in ems: the font's advance table does not know of font features, so it is shaped.
+    digit: f32,
 }
 
 impl Measure {
@@ -50,35 +95,21 @@ impl Measure {
             let id = text.resolve_font(&font);
             Face { font, id, advances: HashMap::new() }
         };
-        let regular = face(FontWeight::NORMAL, tabular_figures());
-        let medium = face(FontWeight::MEDIUM, Default::default());
-        Self { shaper: WindowTextSystem::new(text.clone()), text, regular, medium }
+        let faces = [
+            face(FontWeight::NORMAL, Default::default()),
+            face(FontWeight::NORMAL, tabular_figures()),
+            face(FontWeight::MEDIUM, Default::default()),
+        ];
+        let mut measure = Self { shaper: WindowTextSystem::new(text.clone()), text, faces, digit: 0.0 };
+        measure.digit = measure.shape("0", 100.0, Style::Tabular) / 100.0;
+        measure
     }
 
-    /// The width of `s` at `size`, or some width past `cap` once it is known to be wider. Digits all take the width of
-    /// a zero, as the grid's tabular figures do.
-    fn of(&mut self, s: &str, size: f32, medium: bool, cap: f32) -> f32 {
-        let face = if medium { &mut self.medium } else { &mut self.regular };
-        let (text, id) = (&self.text, face.id);
-        let (mut em, mut lacked) = (0.0_f32, false);
-        let mut end = s.len();
-        for (at, c) in s.char_indices() {
-            let c = if c.is_ascii_digit() && !medium { '0' } else { c };
-            let advance = *face.advances.entry(c).or_insert_with(|| text.advance(id, gpui::px(1.0), c).ok().map(|a| a.width.as_f32()));
-            lacked |= advance.is_none();
-            em += advance.unwrap_or(LACKED_LEAST);
-            if em * size > cap {
-                end = at + c.len_utf8();
-                break;
-            }
-        }
-        if !lacked {
-            return em * size;
-        }
-        let line = SharedString::from(s[..end].to_owned());
+    fn shape(&self, s: &str, size: f32, style: Style) -> f32 {
+        let line = SharedString::from(s.to_owned());
         let run = TextRun {
             len: line.len(),
-            font: face.font.clone(),
+            font: self.faces[style as usize].font.clone(),
             color: transparent_black(),
             background_color: None,
             underline: None,
@@ -87,26 +118,111 @@ impl Measure {
         self.shaper.shape_line(line, gpui::px(size), &[run], None).width.as_f32()
     }
 
+    /// The width of `s` at `size` by its characters' advances, or some width past `cap` once it is known to be wider.
+    /// With it, how much of `s` is to be shaped when the font lacks some of them and the width is a guess.
+    fn read(&mut self, s: &str, size: f32, style: Style, cap: f32) -> (f32, Option<usize>) {
+        let face = &mut self.faces[style as usize];
+        let (text, id) = (&self.text, face.id);
+        let (mut em, mut lacked) = (0.0_f32, 0_u16);
+        let mut end = s.len();
+        for (at, c) in s.char_indices() {
+            if matches!(style, Style::Tabular) && c.is_ascii_digit() {
+                em += self.digit;
+            } else {
+                let advance = *face.advances.entry(c).or_insert_with(|| text.advance(id, gpui::px(1.0), c).ok().map(|a| a.width.as_f32()));
+                lacked += u16::from(advance.is_none());
+                em += advance.unwrap_or(0.0);
+            }
+            if (em + f32::from(lacked) * LACKED_LEAST) * size > cap {
+                end = at + c.len_utf8();
+                break;
+            }
+        }
+        ((em + f32::from(lacked) * LACKED_GUESS) * size, (lacked > 0).then_some(end))
+    }
+
     /// What column `col` needs for its header and its values in `rows`, as far as `cap`.
     pub fn column<S: GridSource + ?Sized>(&mut self, source: &S, col: usize, rows: impl Iterator<Item = usize>, cap: f32) -> f32 {
         let head = source.column(col);
-        let name = shown(head.name, CellTone::Normal).0;
-        let detail = head.detail.map_or(0.0, |detail| self.of(&shown(detail, CellTone::Normal).0, TEXT_CAPTION, false, cap));
-        let mut widest = self.of(&name, TEXT_SM, true, cap).max(detail) + SORT_W - CELL_PAD;
+        let mut header = |text: &str, size, style| {
+            let text = shown(text, CellTone::Normal).0;
+            match self.read(&text, size, style, cap) {
+                (_, Some(end)) => self.shape(&text[..end], size, style),
+                (width, None) => width,
+            }
+        };
+        let detail = head.detail.map_or(0.0, |detail| header(detail, TEXT_CAPTION, Style::Plain));
+        let mut widest = header(head.name, TEXT_SM, Style::Name).max(detail) + SORT_W - CELL_PAD;
+        let mut guessed = Vec::new();
         for row in rows {
             if widest > cap {
                 break;
             }
             let cell = source.cell(row, col);
             let (written, cut) = shown(&cell.text, cell.tone);
-            let marks = f32::from(u8::from(cut || cell.cut)) + f32::from(u8::from(cell.tone == CellTone::Error));
-            let width = if cell.text.is_empty() && word(cell.tone).is_some() {
-                self.of(&written, TEXT_CAPTION, false, cap) + 2.0 * PILL_PAD + PILL_BORDERS
+            let mut marks = f32::from(u8::from(cut || cell.cut)) + f32::from(u8::from(cell.tone == CellTone::Error));
+            marks *= MARK_W;
+            let pill = cell.text.is_empty() && word(cell.tone).is_some();
+            let (size, style) = if pill {
+                marks += 2.0 * PILL_PAD + PILL_BORDERS;
+                (TEXT_CAPTION, Style::Plain)
+            } else if head.numeric || cell.tone == CellTone::Number {
+                (TEXT_SM, Style::Tabular)
             } else {
-                self.of(&written, TEXT_SM, false, cap)
+                (TEXT_SM, Style::Plain)
             };
-            widest = widest.max(width + marks * MARK_W);
+            match self.read(&written, size, style, cap) {
+                (width, Some(end)) => guessed.push(Guess { text: written[..end].to_owned(), style, width, marks }),
+                (width, None) => widest = widest.max(width + marks),
+            }
         }
+        // A pill has no character the font lacks, so every guess is of the cells' size.
+        let widest = settle(widest, guessed, cap, |guess| self.shape(&guess.text, TEXT_SM, guess.style));
         widest + 2.0 * CELL_PAD + SLACK
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn guess(width: f32) -> Guess {
+        Guess { text: String::new(), style: Style::Plain, width, marks: 1.0 }
+    }
+
+    #[test]
+    fn only_the_widest_guesses_are_shaped_and_the_rest_follow_them() {
+        let mut shaped = Vec::new();
+        let guesses = [10.0, 50.0, 30.0, 40.0, 20.0].map(guess).into_iter().collect();
+        // Each is half as wide again as guessed, but the widest one.
+        let widest = settle(5.0, guesses, 1_000.0, |g| {
+            shaped.push(g.width);
+            if g.width == 50.0 {
+                25.0
+            } else {
+                g.width * 1.5
+            }
+        });
+        assert_eq!(shaped, [50.0, 40.0, 30.0]);
+        assert_eq!(widest, 61.0, "the widest shaped one, with its mark");
+        // The one after the last shaped is taken to grow as the others did at most.
+        let guesses = [100.0, 99.0, 98.0, 97.0].map(guess).into_iter().collect();
+        let widest = settle(5.0, guesses, 1_000.0, |g| if g.width == 98.0 { 196.0 } else { g.width });
+        assert_eq!(widest, 197.0);
+        let guesses = [100.0, 99.0, 98.0, 97.0].map(guess).into_iter().collect();
+        let widest = settle(5.0, guesses, 1_000.0, |g| g.width * 2.0);
+        assert_eq!(widest, 201.0);
+    }
+
+    #[test]
+    fn nothing_is_shaped_once_the_column_is_past_its_cap() {
+        let mut shaped = 0;
+        let count = |_: &Guess| {
+            shaped += 1;
+            500.0
+        };
+        assert_eq!(settle(5.0, [50.0, 40.0].map(guess).into_iter().collect(), 360.0, count), 501.0);
+        assert_eq!(shaped, 1);
+        assert_eq!(settle(400.0, vec![guess(50.0)], 360.0, |_| unreachable!("past the cap already")), 400.0);
     }
 }

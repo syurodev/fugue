@@ -22,6 +22,9 @@
 //!
 //! Besides the events, a module may `set_selection`, `reveal` and `fit` (`data_grid_api.rs`).
 //!
+//! Its size is its parent's. One made exactly as tall as its header and rows must add the strip under the rows, where
+//! the sideways scrollbar lies (the bar's width), and the line that stays in view while rows on show load or failed.
+//!
 //! Owner: the Kit layer (FUG-453). Callers: none yet but the demo.
 
 use std::cell::Cell;
@@ -30,27 +33,25 @@ use std::rc::Rc;
 use gpui::prelude::*;
 use gpui::{
     div, point, size, transparent_black, AnyElement, App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton,
-    Pixels, Point, Role, SharedString, Subscription, Window,
+    Pixels, Point, Role, SharedString, Subscription, Task, Window,
 };
 use gpui_component::input::{Copy, SelectAll};
 use gpui_component::scroll::Scrollbar;
 
-use crate::data_grid_api::BAR_ROOM;
+use crate::data_grid_api::bar_room;
 use crate::data_grid_body::{GridBody, Part};
 use crate::data_grid_input::Drag;
 use crate::data_grid_layout::{visible_cols, visible_rows, Geometry, COL_AUTO};
 use crate::data_grid_model::{GridModel, Shape};
 use crate::data_grid_rows::Frame;
 use crate::data_grid_scroll::GridScroll;
-use crate::data_grid_source::{GridEvent, GridSource, GridStatus};
+use crate::data_grid_source::{GridEvent, GridSelection, GridSource, GridStatus};
 use crate::data_grid_widths::Measure;
 use crate::theme::{Tokens, GRID_HEADER_H, GRID_HEADER_TYPED_H, GRID_NUMBER_W, GRID_ROW_H, RADIUS_ISLAND, TEXT_SM};
 use crate::{px, scale, screen_px};
 
-/// The height of the line after the last row that says a page is coming or did not come.
+/// The height of the line that says rows are coming or did not come.
 const FOOTER_H: f32 = 40.0;
-/// The strip under the rows (see `Geometry::foot_h`).
-const FOOT_H: f32 = 12.0;
 /// The width of a digit of a row number.
 const DIGIT_W: f32 = 8.0;
 
@@ -69,6 +70,12 @@ pub struct DataGrid<S: GridSource> {
     pub(crate) bar_beside: bool,
     /// What `reveal` asked for, shown by the next frame.
     pub(crate) reveal_next: Option<(Option<usize>, Option<usize>)>,
+    /// A selection a module set, taken once the source is seen as it is.
+    pub(crate) select_next: Option<Option<GridSelection>>,
+    /// The rows of the last frame laid out.
+    pub(crate) laid_rows: usize,
+    /// Runs while columns are held still after a press.
+    pub(crate) settling: Option<Task<()>>,
     /// Frames painted, so that a drag knows the grid is still on show.
     pub(crate) painted: Cell<u64>,
     pub(crate) focus: FocusHandle,
@@ -106,6 +113,9 @@ impl<S: GridSource> DataGrid<S> {
             laid_scale: None,
             bar_beside: false,
             reveal_next: None,
+            select_next: None,
+            laid_rows: 0,
+            settling: None,
             painted: Cell::new(0),
             focus: cx.focus_handle().tab_stop(true),
             drag: None,
@@ -146,17 +156,23 @@ impl<S: GridSource> DataGrid<S> {
             rows: source.rows(),
             names: heads.iter().map(|head| head.name.to_owned()).collect(),
             numeric: heads.iter().map(|head| head.numeric).collect(),
-            failed: matches!(source.status(), GridStatus::Failed(_)),
-            held: self.drag.is_some(),
+            failed: matches!(source.status(), GridStatus::Failed(_) | GridStatus::FailedMore(_)),
+            held: self.drag.is_some() || self.settling.is_some(),
         };
+        // The first column in view and where it starts, to keep it there when the ones before it grow.
+        let (x, scale_now) = (self.scroll.at().0, scale());
+        let first = self.model.offsets().partition_point(|start| start * scale_now <= x).saturating_sub(1);
+        let start = self.model.offsets().get(first).copied();
         let synced = self.model.sync(shape, |col, rows| measure.column(source, col, rows, COL_AUTO));
         if synced.replaced {
             self.scroll.to(0.0, 0.0);
             (self.drag, self.drag_watch) = (None, None);
+        } else if let (Some(before), Some(&after)) = (start, self.model.offsets().get(first)) {
+            self.scroll.shift((after - before) * scale_now);
         }
-        if synced.reselected {
-            cx.emit(GridEvent::Selected(self.model.rect()));
-        }
+        self.take_selection(synced.reselected, cx);
+        // A drag held past the edge goes on into rows that have just come.
+        self.scroll_with_drag(cx);
         cx.notify();
     }
 
@@ -180,29 +196,34 @@ impl<S: GridSource> DataGrid<S> {
         let cols = self.model.cols().min(source.columns());
         let status = source.status();
         let digits = rows.max(1).ilog10() + 1;
+        // A further page is told of after the last row; the rows on show being loaded, or that failing, stays in view.
+        let pinned = rows > 0 && matches!(status, GridStatus::Loading | GridStatus::Failed(_));
+        let after = rows > 0 && matches!(status, GridStatus::LoadingMore | GridStatus::FailedMore(_));
+        let line_h = f32::from(px(FOOTER_H));
+        let footer_h = if after { line_h } else { 0.0 };
         let geometry = Geometry {
             width: bounds.size.width.as_f32(),
             height: bounds.size.height.as_f32(),
             header_h: self.header_h(),
             row_h: f32::from(px(GRID_ROW_H)),
             number_w: if cols == 0 { 0.0 } else { f32::from(px(GRID_NUMBER_W.max(DIGIT_W * (digits + 2) as f32))) },
-            foot_h: if cols == 0 { 0.0 } else { f32::from(px(FOOT_H)) },
+            // Under the rows: the line that stays, and the strip where the sideways bar lies.
+            foot_h: if cols == 0 { 0.0 } else { bar_room() + if pinned { line_h } else { 0.0 } },
         };
-        (self.geometry, self.origin) = (geometry, bounds.origin);
-        let footer = rows > 0 && !matches!(status, GridStatus::Ready);
-        let footer_h = if footer { f32::from(px(FOOTER_H)) } else { 0.0 };
+        (self.geometry, self.origin, self.laid_rows) = (geometry, bounds.origin, rows);
 
         let (view_w, view_h) = geometry.view();
         let wide = self.model.offsets().get(cols).copied().unwrap_or_default() * scale;
         let tall = rows as f64 * f64::from(geometry.row_h) + f64::from(footer_h);
         self.bar_beside = tall > f64::from(view_h);
         // Past the last column, room for the bar that lies over the right edge.
-        let width = wide + if self.bar_beside { f32::from(px(BAR_ROOM)) } else { 0.0 };
+        let width = wide + if self.bar_beside { bar_room() } else { 0.0 };
         let cells = Bounds::new(
             bounds.origin + point(screen_px(geometry.number_w), screen_px(geometry.header_h)),
             size(screen_px(view_w), screen_px(view_h + geometry.foot_h)),
         );
         self.scroll.lay_out(cells, width, tall + f64::from(geometry.foot_h));
+        self.take_selection(false, cx);
         if let Some((row, col)) = self.reveal_next.take() {
             self.bring(row, col);
         }
@@ -241,9 +262,12 @@ impl<S: GridSource> DataGrid<S> {
         for row in seen {
             parts.push(Part { element: frame.row(row), origin: top(row), size: row_size, clip: below });
         }
-        if footer && top(rows).y < below.bottom() {
-            let size = size(bounds.size.width, screen_px(footer_h));
-            parts.push(Part { element: self.footer(&status, window, cx), origin: top(rows), size, clip: below });
+        let line = size(bounds.size.width, screen_px(line_h));
+        if pinned {
+            let origin = point(bounds.origin.x, below.bottom());
+            parts.push(Part { element: self.footer(&status, true, window, cx), origin, size: line, clip: bounds });
+        } else if after && top(rows).y < below.bottom() {
+            parts.push(Part { element: self.footer(&status, false, window, cx), origin: top(rows), size: line, clip: below });
         }
         parts
     }

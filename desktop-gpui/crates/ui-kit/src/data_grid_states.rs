@@ -6,7 +6,8 @@ use gpui::{div, AnyElement, App, Role, SharedString, Window};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::data_grid::DataGrid;
-use crate::data_grid_source::{GridSource, GridStatus};
+use crate::data_grid_source::{CellTone, GridSource, GridStatus};
+use crate::data_grid_text::shown;
 use crate::section::EmptyState;
 use crate::theme::Tokens;
 use crate::widgets::{lucide, spinner, ICON_SM};
@@ -16,20 +17,33 @@ const LOADING: &str = "Loading rows";
 const LOADING_MORE: &str = "Loading more rows";
 const FAILED: &str = "Could not load rows";
 
+/// A module's message, written as a cell's text is: on one line, nothing unseen, no longer.
+fn said(message: &str) -> SharedString {
+    let (written, cut) = shown(message, CellTone::Normal);
+    if cut {
+        format!("{written}\u{2026}").into()
+    } else {
+        written.into_owned().into()
+    }
+}
+
 impl<S: GridSource> DataGrid<S> {
-    /// The line after the last row: a page is coming, or did not come.
-    pub(crate) fn footer(&self, status: &GridStatus, window: &mut Window, cx: &mut App) -> AnyElement {
-        let retry = matches!(status, GridStatus::Failed(_)).then(|| self.retry.as_ref().map(|slot| slot(window, cx))).flatten();
+    /// The line after the last row, or the one that stays in view (`pinned`): rows are coming, or did not come.
+    pub(crate) fn footer(&self, status: &GridStatus, pinned: bool, window: &mut Window, cx: &mut App) -> AnyElement {
+        let failed = matches!(status, GridStatus::Failed(_) | GridStatus::FailedMore(_));
+        let retry = failed.then(|| self.retry.as_ref().map(|slot| slot(window, cx))).flatten();
         let t = Tokens::of(cx);
         let line = div().id("footer").size_full().flex().items_center().justify_center().gap_2().text_color(t.fg_muted);
+        let line = line.when(pinned, |el| el.border_t_1().border_color(t.border_subtle));
         let waiting = |words: &'static str, line: gpui::Stateful<gpui::Div>| {
             line.role(Role::Status).aria_label(words).child(spinner(ICON_SM, t.fg_muted)).child(words)
         };
         match status {
-            GridStatus::Failed(message) => {
+            GridStatus::Failed(message) | GridStatus::FailedMore(message) => {
+                let message = said(message);
                 let icon = lucide(Lucide::CircleAlert, ICON_SM, cx).text_color(t.status_danger);
                 let text = div().min_w_0().truncate().child(message.clone());
-                line.role(Role::Alert).aria_label(message.clone()).child(icon).child(text).children(retry)
+                line.role(Role::Alert).aria_label(message).child(icon).child(text).children(retry)
             }
             GridStatus::Loading => waiting(LOADING, line),
             _ => waiting(LOADING_MORE, line),
@@ -47,7 +61,8 @@ impl<S: GridSource> DataGrid<S> {
             GridStatus::Loading | GridStatus::LoadingMore => {
                 (Role::Status, SharedString::from(LOADING), waiting_rows("grid-loading", LOADING, cx).into_any_element())
             }
-            GridStatus::Failed(message) => {
+            GridStatus::Failed(message) | GridStatus::FailedMore(message) => {
+                let message = said(&message);
                 let retry = self.retry.as_ref().map(|slot| slot(window, cx));
                 let label = format!("{FAILED}: {message}").into();
                 let failed = EmptyState::new(Lucide::CircleAlert, FAILED).description(message);

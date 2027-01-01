@@ -126,3 +126,15 @@ fn a_drag_with_nothing_further_to_scroll_to_stops_its_timer_until_a_move(cx: &mu
     bench.cx.simulate_mouse_move(further, MouseButton::Left, Modifiers::default());
     assert!(ticking(&mut bench));
 }
+
+#[gpui::test]
+fn a_drag_held_below_goes_on_into_a_page_that_arrives(cx: &mut TestAppContext) {
+    let mut bench = open(cx, Page { rows: 30, ..Page::default() });
+    held(&mut bench);
+    bench.wait(30);
+    let end = bench.scroll().1;
+    bench.change(|page| page.rows = 200);
+    bench.wait(5);
+    let rows = bench.rect().unwrap().0;
+    assert!(bench.scroll().1 > end && rows.end > 30, "{end} {:?} {rows:?}", bench.scroll());
+}

@@ -6,7 +6,7 @@ use gpui_kit_assets::IconName as Lucide;
 
 use crate::data_grid_layout::{EDGE_GRAB, SORT_W};
 use crate::data_grid_rows::Frame;
-use crate::data_grid_select::Mode;
+use crate::data_grid_source::SelectionKind;
 use crate::data_grid_source::{CellTone, ColumnHead, GridEvent, GridSource, SortOrder};
 use crate::data_grid_text::shown;
 use crate::data_grid_widths::CELL_PAD;
@@ -58,8 +58,8 @@ impl<S: GridSource> Frame<'_, S> {
         let t = Tokens::of(self.cx);
         let head = self.source.column(col);
         let selected = self.rect.as_ref().is_some_and(|r| r.cols.contains(&col))
-            && self.selection.is_some_and(|s| matches!(s.mode, Mode::Cols | Mode::All));
-        let cursor = self.focused && self.selection.is_some_and(|s| s.mode == Mode::Cols && s.focus.col == col);
+            && self.selection.is_some_and(|s| matches!(s.mode, SelectionKind::Columns | SelectionKind::All));
+        let cursor = self.focused && self.selection.is_some_and(|s| s.mode == SelectionKind::Columns && s.focus.col == col);
         let numeric = head.numeric;
         let name: SharedString = shown(head.name, CellTone::Normal).0.into_owned().into();
         let detail: Option<SharedString> = head.detail.map(|d| shown(d, CellTone::Normal).0.into_owned().into());

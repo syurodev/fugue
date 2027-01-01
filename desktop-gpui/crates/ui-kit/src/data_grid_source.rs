@@ -71,13 +71,32 @@ impl<'a> GridCell<'a> {
 pub enum GridStatus {
     #[default]
     Ready,
-    /// The first page is on its way.
+    /// The first page is on its way, or the rows on show are being loaded again: then a line in view says so.
     Loading,
     /// A further page is on its way; a line after the last row says so.
     LoadingMore,
-    /// The load failed, with a message the module may show (no content of the user's data in it). The retry control
-    /// is the module's: see `DataGrid::retry_slot`.
+    /// The load failed, with a message the module may show (no content of the user's data in it). Over rows on show
+    /// the message stays in view. The retry control is the module's: see `DataGrid::retry_slot`.
     Failed(SharedString),
+    /// A further page did not come: the message is a line after the last row.
+    FailedMore(SharedString),
+}
+
+/// What a selection takes: a range of cells, whole rows, whole columns, or everything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectionKind {
+    Cells,
+    Rows,
+    Columns,
+    All,
+}
+
+/// A selection as a module reads and sets it. Of `rect`, `Rows` means the rows, `Columns` the columns and `All`
+/// nothing: they cover the whole of the other direction, and go on covering it as rows arrive.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GridSelection {
+    pub kind: SelectionKind,
+    pub rect: GridRect,
 }
 
 /// A rectangle of cells, by row and column positions.

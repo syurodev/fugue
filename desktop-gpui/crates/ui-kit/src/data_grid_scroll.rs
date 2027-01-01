@@ -53,6 +53,11 @@ impl GridScroll {
         self.to(at.0 + x, at.1 + f64::from(y))
     }
 
+    /// Moves sideways by what was added before the view. The next `lay_out` keeps it inside the new content.
+    pub fn shift(&self, x: f32) {
+        self.0.borrow_mut().x += x;
+    }
+
     /// Every pixel grew or shrank by `ratio` (the interface's text size), so what is in view stays in view. The next
     /// `lay_out` keeps it inside the new content.
     pub fn rescale(&self, ratio: f32) {
@@ -86,7 +91,12 @@ impl ScrollbarHandle for GridScroll {
             state.x = -offset.x.as_f32();
         }
         if offset.y != now.y {
-            state.y = f64::from(-offset.y.as_f32());
+            // The bar works out its far end in `f32`, which can stop a few pixels short of it: that is the end.
+            let view = state.viewport.size.height.as_f32();
+            let far = state.height as f32 - view;
+            let slack = far.abs() * f32::EPSILON * 4.0;
+            let end = state.height - f64::from(view);
+            state.y = if -offset.y.as_f32() >= far - slack { end } else { f64::from(-offset.y.as_f32()) };
         }
         state.clamp();
     }
@@ -94,5 +104,25 @@ impl ScrollbarHandle for GridScroll {
     fn content_size(&self) -> Size<Pixels> {
         let state = self.0.borrow();
         gpui::size(gpui::px(state.width), gpui::px(state.height as f32))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_far_end_of_a_very_long_grid_is_reached_by_the_bar() {
+        let scroll = GridScroll::default();
+        let viewport = Bounds::new(Point::default(), gpui::size(gpui::px(400.0), gpui::px(361.0)));
+        let height = 56_000_013.0_f64;
+        scroll.lay_out(viewport, 400.0, height);
+        // As the Kit's bar has it at the end of its track.
+        let far = scroll.content_size().height - viewport.size.height;
+        scroll.set_offset(point(gpui::px(0.0), -far));
+        assert_eq!(scroll.at().1, height - 361.0);
+        // Anywhere else the place is the bar's.
+        scroll.set_offset(point(gpui::px(0.0), -gpui::px(1_000.0)));
+        assert_eq!(scroll.at().1, 1_000.0);
     }
 }

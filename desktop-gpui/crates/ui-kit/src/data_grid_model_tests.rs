@@ -1,6 +1,7 @@
 use super::*;
 use crate::data_grid_layout::{COL_AUTO, COL_MAX};
-use crate::data_grid_select::{Mode, Pos};
+use crate::data_grid_select::Pos;
+use crate::data_grid_source::SelectionKind;
 
 fn shape(generation: u64, rows: usize, cols: usize) -> Shape {
     let names = (0..cols).map(|i| format!("c{i}")).collect();
@@ -99,7 +100,7 @@ fn a_width_is_clamped_and_moves_what_is_after_it() {
 #[test]
 fn rows_that_go_take_the_selection_with_them() {
     let mut model = synced(100);
-    model.select(Some(Selection { mode: Mode::Cells, anchor: Pos { row: 5, col: 0 }, focus: Pos { row: 80, col: 2 } }));
+    model.select(Some(Selection { mode: SelectionKind::Cells, anchor: Pos { row: 5, col: 0 }, focus: Pos { row: 80, col: 2 } }));
     let got = model.sync(shape(1, 10, 3), |_, _| 100.0);
     assert_eq!(got, Synced { replaced: false, reselected: true });
     assert_eq!(model.rect().unwrap().rows, 5..10);
