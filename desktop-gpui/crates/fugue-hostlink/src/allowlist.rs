@@ -106,6 +106,18 @@ pub const LIST_LANGUAGE_SERVERS: &str = "/fugue.lang.v1.LangService/ListLanguage
 pub const SET_LANGUAGE_CONSENT: &str = "/fugue.lang.v1.LangService/SetLanguageConsent";
 pub const SYNC_DOCUMENT: &str = "/fugue.lang.v1.LangService/SyncDocument";
 pub const GO_TO_DEFINITION: &str = "/fugue.lang.v1.LangService/GoToDefinition";
+pub const LIST_CONNECTIONS: &str = "/fugue.database.v1.DatabaseService/ListConnections";
+pub const GET_CONNECTION: &str = "/fugue.database.v1.DatabaseService/GetConnection";
+pub const SAVE_CONNECTION: &str = "/fugue.database.v1.DatabaseService/SaveConnection";
+pub const DELETE_CONNECTION: &str = "/fugue.database.v1.DatabaseService/DeleteConnection";
+pub const DUPLICATE_CONNECTION: &str = "/fugue.database.v1.DatabaseService/DuplicateConnection";
+pub const PARSE_CONNECTION_URL: &str = "/fugue.database.v1.DatabaseService/ParseConnectionURL";
+pub const TEST_CONNECTION: &str = "/fugue.database.v1.DatabaseService/TestConnection";
+pub const PROVIDE_PASSWORD: &str = "/fugue.database.v1.DatabaseService/ProvidePassword";
+pub const LIST_DATABASES: &str = "/fugue.database.v1.DatabaseService/ListDatabases";
+pub const LIST_SCHEMAS: &str = "/fugue.database.v1.DatabaseService/ListSchemas";
+pub const LIST_OBJECTS: &str = "/fugue.database.v1.DatabaseService/ListObjects";
+pub const REFRESH_SCHEMA: &str = "/fugue.database.v1.DatabaseService/RefreshSchema";
 
 /// A method the app may call: its exact path, how it is called and the request size it may carry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -255,6 +267,23 @@ pub const ROWS: &[Row] = &[
     row(SET_LANGUAGE_CONSENT, CallKind::Unary, 4 * 1024),
     row(GO_TO_DEFINITION, CallKind::Unary, 8 * 1024),
     row(SYNC_DOCUMENT, CallKind::Unary, 1024 * 1024 + 64 * 1024),
+    // Database connections, their test and their tree (FUG-528). A connection at the host's limits is mostly its two
+    // lists (256 sensitive columns and 64 schema filters of 512 bytes), with three 4 KiB paths and two 4 KiB secrets: under
+    // 192 KiB, which Save and Test get. A URL is at most 8 KiB, and ProvidePassword holds the two secrets. The rest
+    // carry ids (a workspace id is at most 128 bytes). The three catalog rows also carry names the server gave: a
+    // database of up to 256 bytes and a schema of up to 1 KiB, so each of them gets 2 KiB.
+    row(LIST_CONNECTIONS, CallKind::Unary, 256),
+    row(GET_CONNECTION, CallKind::Unary, 512),
+    row(SAVE_CONNECTION, CallKind::Unary, 192 * 1024),
+    row(DELETE_CONNECTION, CallKind::Unary, 512),
+    row(DUPLICATE_CONNECTION, CallKind::Unary, 512),
+    row(PARSE_CONNECTION_URL, CallKind::Unary, 8 * 1024 + 64),
+    row(TEST_CONNECTION, CallKind::ServerStream, 192 * 1024),
+    row(PROVIDE_PASSWORD, CallKind::Unary, 9 * 1024),
+    row(LIST_DATABASES, CallKind::Unary, 512),
+    row(LIST_SCHEMAS, CallKind::Unary, 2048),
+    row(LIST_OBJECTS, CallKind::Unary, 2048),
+    row(REFRESH_SCHEMA, CallKind::Unary, 2048),
 ];
 
 /// Passes only an exact path with the call kind it is listed under and a request within its cap. Runs

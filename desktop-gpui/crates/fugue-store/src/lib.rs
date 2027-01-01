@@ -1,4 +1,4 @@
-//! The GPUI models of the Fugue client: the sidebar's session tree, the transcript's live state, the accounts, the vault, the settings (preferences and workspace configuration),
+//! The GPUI models of the Fugue client: the sidebar's session tree, the transcript's live state, the accounts, the vault, the database connections, the settings (preferences and workspace configuration),
 //! the host-to-UI bridge and the mapping of host errors to failures.
 //!
 //! Purpose: hold what the views show and turn hostlink updates into model changes. It is the only layer
@@ -77,6 +77,14 @@ mod controls_model;
 #[cfg(test)]
 mod controls_model_tests;
 mod controls_store;
+mod database;
+mod database_actions;
+mod database_errors;
+mod database_model;
+mod database_read;
+#[cfg(test)]
+mod database_test_support;
+mod database_tree;
 mod demo_attachments;
 mod demo_composer;
 mod demo_controls;
@@ -107,6 +115,15 @@ mod generator;
 mod grid_model;
 mod grid_types;
 mod hold;
+pub use database::{DatabaseEvent, DatabaseStore};
+pub use database_actions::{DbTestRun, DbWrite};
+pub use database_errors::{database_step_failure, database_warning_text, DbFailure, DbOp};
+pub use database_model::DatabaseState;
+pub use database_read::{DbNodeKey, DbRead, DbStatus};
+pub use fugue_hostlink::{
+    DbAuth, DbConnection, DbEngine, DbIdent, DbNodeContent, DbObject, DbObjectKind, DbParsedUrl, DbSave, DbSaveMode, DbSchema, DbScope,
+    DbSecrets, DbSslMode, DbStep, DbStepStatus, DbTestResult, DbTestStep, DbWarning, DbWarningCode,
+};
 pub use hold::{near, AppMove};
 pub use row_motion::Top;
 mod image_cache;

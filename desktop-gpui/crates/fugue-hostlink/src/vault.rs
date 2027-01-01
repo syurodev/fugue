@@ -108,6 +108,11 @@ impl SecretText {
     pub(crate) fn into_bytes(mut self) -> Vec<u8> {
         std::mem::take(&mut *self.0).into_bytes()
     }
+
+    /// The same for a request that carries the text as text (a database URL).
+    pub(crate) fn into_string(mut self) -> String {
+        std::mem::take(&mut *self.0)
+    }
 }
 
 impl std::fmt::Debug for SecretText {

@@ -19,8 +19,8 @@ use super::recovery::Recovery;
 use super::router::Router;
 use super::subscriptions::{Flow, Subscriptions};
 use super::{
-    accounts_link, approvals_link, code_link, composer_link, controls_link, follow, layout_link, preferences_link, rows_link,
-    session_tree_link, subagents_link, vault_link, workspace_config_link,
+    accounts_link, approvals_link, code_link, composer_link, controls_link, database_link, follow, layout_link, preferences_link,
+    rows_link, session_tree_link, subagents_link, vault_link, workspace_config_link,
 };
 use super::{Command, Update};
 
@@ -165,6 +165,7 @@ where
                     Some(Command::Subagents(command)) => subagents_link::refuse(&updates, command),
                     Some(Command::Accounts(command)) => accounts_link::refuse(&updates, command),
                     Some(Command::Vault(command)) => vault_link::refuse(&updates, command),
+                    Some(Command::Database(command)) => database_link::refuse(&updates, command),
                     Some(Command::SessionTree(command)) => session_tree_link::refuse(&updates, command),
                     Some(Command::Composer(command)) => composer_link::refuse(&updates, command),
                     Some(Command::Controls(command)) => controls_link::refuse(&updates, command),
@@ -221,6 +222,7 @@ async fn serve(
                 Some(Command::Subagents(command)) => subagents_link::dispatch(client, updates, command),
                 Some(Command::Accounts(command)) => accounts_link::dispatch(client, updates, command),
                 Some(Command::Vault(command)) => vault_link::dispatch(client, updates, command),
+                Some(Command::Database(command)) => database_link::dispatch(client, updates, command),
                 Some(Command::SessionTree(command)) => session_tree_link::dispatch(client, updates, command),
                 Some(Command::Composer(command)) => composer_link::dispatch(client, updates, command),
                 Some(Command::Controls(command)) => controls_link::dispatch(client, updates, command),
