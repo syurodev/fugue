@@ -14,7 +14,7 @@ use tokio::task::JoinHandle;
 use super::{draft, Fixture};
 use crate::catalog::cache::CatalogKey;
 use crate::catalog::completion::{format_pg_text_array, MAX_COMPLETION_BYTES, MAX_COMPLETION_COLUMNS};
-use crate::catalog::model::{WARN_NOT_VISIBLE, WARN_TRUNCATED};
+use crate::catalog::model::{WARN_NOT_VISIBLE, WARN_SKIPPED_NAME, WARN_TRUNCATED};
 use crate::model::MAX_FILTER_ENTRIES;
 use crate::{Auth, SslChoice, SslMode};
 
@@ -29,6 +29,7 @@ struct FakeCompPg {
     round_trips: Arc<AtomicUsize>,
     truncate_batch: Arc<AtomicBool>,
     big_bytes: Arc<AtomicBool>,
+    edge_mode: Arc<AtomicBool>,
     task: JoinHandle<()>,
 }
 
@@ -48,12 +49,17 @@ async fn write_frame(s: &mut tokio::net::TcpStream, tag: u8, body: &[u8]) {
     let _ = s.flush().await;
 }
 
-async fn write_row(s: &mut tokio::net::TcpStream, cols: &[&[u8]]) {
+async fn write_row(s: &mut tokio::net::TcpStream, cols: &[Option<&[u8]>]) {
     let mut body = Vec::new();
     body.extend_from_slice(&i16::try_from(cols.len()).unwrap().to_be_bytes());
     for col in cols {
-        body.extend_from_slice(&i32::try_from(col.len()).unwrap().to_be_bytes());
-        body.extend_from_slice(col);
+        match col {
+            Some(bytes) => {
+                body.extend_from_slice(&i32::try_from(bytes.len()).unwrap().to_be_bytes());
+                body.extend_from_slice(bytes);
+            }
+            None => body.extend_from_slice(&(-1i32).to_be_bytes()),
+        }
     }
     write_frame(s, b'D', &body).await;
 }
@@ -81,10 +87,11 @@ impl FakeCompPg {
         let round_trips = Arc::new(AtomicUsize::new(0));
         let truncate_batch = Arc::new(AtomicBool::new(false));
         let big_bytes = Arc::new(AtomicBool::new(false));
-        let (rt2, tb2, bb2) = (Arc::clone(&round_trips), Arc::clone(&truncate_batch), Arc::clone(&big_bytes));
+        let edge_mode = Arc::new(AtomicBool::new(false));
+        let (rt2, tb2, bb2, em2) = (Arc::clone(&round_trips), Arc::clone(&truncate_batch), Arc::clone(&big_bytes), Arc::clone(&edge_mode));
         let task = tokio::spawn(async move {
             while let Ok((mut s, _)) = listener.accept().await {
-                let (rt, tb, bb) = (Arc::clone(&rt2), Arc::clone(&tb2), Arc::clone(&bb2));
+                let (rt, tb, bb, em) = (Arc::clone(&rt2), Arc::clone(&tb2), Arc::clone(&bb2), Arc::clone(&em2));
                 tokio::spawn(async move {
                     let mut hdr = [0u8; 8];
                     if s.read_exact(&mut hdr).await.is_err() {
@@ -124,27 +131,58 @@ impl FakeCompPg {
                                     write_frame(&mut s, b'2', &[]).await;
                                     if sql.contains("nspname = ANY($1::text[])") && sql.contains("has_schema_privilege") {
                                         for i in 0..20 {
-                                            write_row(&mut s, &[format!("s{i:02}").as_bytes(), b"t"]).await;
+                                            let n = format!("s{i:02}");
+                                            write_row(&mut s, &[Some(n.as_bytes()), Some(b"t")]).await;
                                         }
                                     } else if sql.contains("ORDER BY n.nspname, c.relname, a.attnum") {
-                                        if tb.load(Ordering::SeqCst) {
+                                        if em.load(Ordering::SeqCst) {
+                                            // Zero-column table + table with invalid column name.
+                                            write_row(&mut s, &[Some(b"s00"), Some(b"empty_tbl"), Some(b"r"), None, None]).await;
+                                            write_row(
+                                                &mut s,
+                                                &[Some(b"s00"), Some(b"bad_tbl"), Some(b"r"), Some(b"good_col"), Some(b"text")],
+                                            )
+                                            .await;
+                                            write_row(
+                                                &mut s,
+                                                &[Some(b"s00"), Some(b"bad_tbl"), Some(b"r"), Some(&[0xFF, 0xFE][..]), Some(b"text")],
+                                            )
+                                            .await;
+                                        } else if tb.load(Ordering::SeqCst) {
                                             for i in 0..=MAX_COMPLETION_COLUMNS {
                                                 let tbl = format!("t_{:04}", i / 3);
                                                 let col = format!("c_{i}");
-                                                write_row(&mut s, &[b"s00", tbl.as_bytes(), b"r", col.as_bytes(), b"text"]).await;
+                                                write_row(
+                                                    &mut s,
+                                                    &[Some(b"s00"), Some(tbl.as_bytes()), Some(b"r"), Some(col.as_bytes()), Some(b"text")],
+                                                )
+                                                .await;
                                             }
                                         } else if bb.load(Ordering::SeqCst) {
                                             let big_type = "x".repeat(3500);
                                             for i in 0..700 {
                                                 let tbl = format!("bt_{:03}", i / 2);
                                                 let col = format!("c_{i}");
-                                                write_row(&mut s, &[b"s00", tbl.as_bytes(), b"r", col.as_bytes(), big_type.as_bytes()])
-                                                    .await;
+                                                write_row(
+                                                    &mut s,
+                                                    &[
+                                                        Some(b"s00"),
+                                                        Some(tbl.as_bytes()),
+                                                        Some(b"r"),
+                                                        Some(col.as_bytes()),
+                                                        Some(big_type.as_bytes()),
+                                                    ],
+                                                )
+                                                .await;
                                             }
                                         } else {
                                             for i in 0..20 {
-                                                write_row(&mut s, &[format!("s{i:02}").as_bytes(), b"items", b"r", b"id", b"integer"])
-                                                    .await;
+                                                let n = format!("s{i:02}");
+                                                write_row(
+                                                    &mut s,
+                                                    &[Some(n.as_bytes()), Some(b"items"), Some(b"r"), Some(b"id"), Some(b"integer")],
+                                                )
+                                                .await;
                                             }
                                         }
                                     }
@@ -158,7 +196,7 @@ impl FakeCompPg {
                 });
             }
         });
-        Self { addr, round_trips, truncate_batch, big_bytes, task }
+        Self { addr, round_trips, truncate_batch, big_bytes, edge_mode, task }
     }
 }
 
@@ -196,12 +234,15 @@ async fn completion_batch_round_trips_caps_and_cache_rules() {
     assert!(!snap.truncated);
     assert!(snap.warnings.iter().any(|w| w.code == WARN_NOT_VISIBLE && w.schema == "hidden"));
 
-    // Truncated batch (> 20,000 columns): truncated=true, no partial table, and NOT cached.
+    // Truncated batch (> 20,000 columns) asked out of order: unread schemas omitted, not empty.
     f.db.refresh_schema(&saved.id, "", "", "").await.unwrap();
     pg.truncate_batch.store(true, Ordering::SeqCst);
-    let cut = f.db.completion_snapshot(&saved.id, "", "", &["s00".to_owned()]).await.unwrap();
+    let cut = f.db.completion_snapshot(&saved.id, "", "", &["s02".to_owned(), "s00".to_owned(), "s01".to_owned()]).await.unwrap();
     assert!(cut.truncated);
-    assert!(cut.warnings.iter().any(|w| w.code == WARN_TRUNCATED));
+    assert_eq!(cut.schemas.len(), 1, "unread schemas s01/s02 must be omitted, not emitted empty");
+    assert_eq!(cut.schemas[0].name.name, "s00");
+    assert!(cut.warnings.iter().any(|w| w.code == WARN_TRUNCATED && w.schema == "s02"));
+    assert!(cut.warnings.iter().any(|w| w.code == WARN_TRUNCATED && w.schema == "s01"));
     for t in &cut.schemas[0].tables {
         assert_eq!(t.columns.len(), 3, "no table may appear with partial columns");
     }
@@ -212,12 +253,22 @@ async fn completion_batch_round_trips_caps_and_cache_rules() {
         .read(&key, 1, saved.updated_at.duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64, |e| e.columns.clone())
         .is_none());
 
-    // 2 MiB byte cap: stops with truncated=true and never emits a partial table.
+    // Zero-column tables listed; table with bad column name skipped with skipped_name (never partial).
     pg.truncate_batch.store(false, Ordering::SeqCst);
+    pg.edge_mode.store(true, Ordering::SeqCst);
+    let edges = f.db.completion_snapshot(&saved.id, "", "", &["s00".to_owned()]).await.unwrap();
+    assert!(edges.schemas[0].tables.iter().any(|t| t.name.name == "empty_tbl" && t.columns.is_empty()));
+    assert!(!edges.schemas[0].tables.iter().any(|t| t.name.name == "bad_tbl"));
+    assert!(edges.warnings.iter().any(|w| w.code == WARN_SKIPPED_NAME && w.object == "bad_tbl"));
+
+    // 2 MiB byte cap: stops with truncated=true and never emits a partial table or empty overflow schema.
+    f.db.refresh_schema(&saved.id, "", "", "").await.unwrap();
+    pg.edge_mode.store(false, Ordering::SeqCst);
     pg.big_bytes.store(true, Ordering::SeqCst);
-    let bytes_cut = f.db.completion_snapshot(&saved.id, "", "", &["s00".to_owned()]).await.unwrap();
+    let bytes_cut = f.db.completion_snapshot(&saved.id, "", "", &["s00".to_owned(), "s01".to_owned()]).await.unwrap();
     assert!(bytes_cut.truncated);
     assert!(bytes_cut.warnings.iter().any(|w| w.code == WARN_TRUNCATED));
+    assert_eq!(bytes_cut.schemas.len(), 1);
     for t in &bytes_cut.schemas[0].tables {
         assert_eq!(t.columns.len(), 2, "byte cap must not emit partial table");
     }

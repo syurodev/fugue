@@ -115,10 +115,14 @@ impl TinyCatPg {
                                         if sql.contains("col_description") {
                                             write_row(&mut s, &[b"id", b"integer", b"f", b"", b"f", b"pk", b"1", b"", b""]).await;
                                         } else {
-                                            write_row(&mut s, &[b"id", b"integer", b"f", b"", b"f", b"", b""]).await;
+                                            write_row(
+                                                &mut s,
+                                                &[b"id", b"integer", b"f", b"", b"f", b"", b"", b"", b"", b"", b"", b"", b"", b"", b"f"],
+                                            )
+                                            .await;
                                         }
                                     } else if sql.contains("c.oid::bigint, c.relkind::text, pg_catalog.has_schema_privilege") {
-                                        write_row(&mut s, &[b"10", b"r", b"t"]).await;
+                                        write_row(&mut s, &[b"10", b"r", b"t", b"p", b"f", b"f", b"f", b"f", b"{}"]).await;
                                     }
                                     write_frame(&mut s, b'C', b"SELECT\0").await;
                                 }

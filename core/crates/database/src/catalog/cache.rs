@@ -15,7 +15,8 @@ use super::model::{
 pub(crate) struct ColumnRef {
     pub(crate) table: Vec<u8>,
     pub(crate) kind: ObjectKind,
-    pub(crate) column: Vec<u8>,
+    /// `None` represents a table or view with zero columns.
+    pub(crate) column: Option<Vec<u8>>,
     pub(crate) col_type: String,
 }
 

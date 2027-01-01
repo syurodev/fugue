@@ -5,14 +5,15 @@
 //! a schema whose read was cut by a cap, and never emits a table with part of its columns.
 
 use std::collections::{HashMap, HashSet};
-use std::fmt;
 use std::sync::Arc;
 
 use fugue_platform::errcode::{Code, Error};
 
 use super::cache::{CachedColumns, ColumnRef};
+pub use super::model::{Completion, CompletionColumn, CompletionSchema, CompletionTable};
 use super::model::{
-    Ident, ObjectKind, Warning, MAX_CACHED_ITEM_BYTES, MAX_CATALOG_COMMENT_BYTES, WARN_NOT_VISIBLE, WARN_PERMISSION_DENIED, WARN_TRUNCATED,
+    ObjectKind, Warning, MAX_CACHED_ITEM_BYTES, MAX_CATALOG_COMMENT_BYTES, WARN_NOT_VISIBLE, WARN_PERMISSION_DENIED, WARN_SKIPPED_NAME,
+    WARN_TRUNCATED,
 };
 use super::text::{catalog_ident, catalog_text, check_names, display_name};
 use super::{CatalogOp, CatalogVal};
@@ -35,72 +36,9 @@ pub(crate) const PG_COLUMNS_BATCH_SQL: &str = "\
 SELECT n.nspname::text, c.relname::text, c.relkind::text, a.attname::text, \
 pg_catalog.left(pg_catalog.format_type(a.atttypid, a.atttypmod), $3::int) \
 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
-JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid \
+LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped \
 WHERE n.nspname = ANY($1::text[]) AND c.relkind IN ('r', 'p', 'v', 'm', 'f') \
-AND a.attnum > 0 AND NOT a.attisdropped \
-ORDER BY n.nspname, c.relname, a.attnum LIMIT $2::bigint";
-
-/// One column in a completion snapshot. `Debug` omits server-supplied names and types.
-#[derive(Clone, PartialEq, Eq)]
-pub struct CompletionColumn {
-    pub name: Ident,
-    pub col_type: String,
-}
-
-impl fmt::Debug for CompletionColumn {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("CompletionColumn").field("name", &self.name).field("type_len", &self.col_type.len()).finish()
-    }
-}
-
-/// One table or view in a completion snapshot.
-#[derive(Clone, PartialEq, Eq)]
-pub struct CompletionTable {
-    pub name: Ident,
-    pub kind: ObjectKind,
-    pub columns: Vec<CompletionColumn>,
-}
-
-impl fmt::Debug for CompletionTable {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("CompletionTable")
-            .field("name", &self.name)
-            .field("kind", &self.kind)
-            .field("cols_len", &self.columns.len())
-            .finish()
-    }
-}
-
-/// One schema in a completion snapshot.
-#[derive(Clone, PartialEq, Eq)]
-pub struct CompletionSchema {
-    pub name: Ident,
-    pub tables: Vec<CompletionTable>,
-}
-
-impl fmt::Debug for CompletionSchema {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("CompletionSchema").field("name", &self.name).field("tables_len", &self.tables.len()).finish()
-    }
-}
-
-/// Result of `CompletionSnapshot`.
-#[derive(Clone, Default, PartialEq, Eq)]
-pub struct Completion {
-    pub schemas: Vec<CompletionSchema>,
-    pub truncated: bool,
-    pub warnings: Vec<Warning>,
-}
-
-impl fmt::Debug for Completion {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Completion")
-            .field("schemas_len", &self.schemas.len())
-            .field("truncated", &self.truncated)
-            .field("warnings_len", &self.warnings.len())
-            .finish()
-    }
-}
+ORDER BY n.nspname, c.relname, a.attnum NULLS FIRST LIMIT $2::bigint";
 
 /// Formats string slices as a PostgreSQL text-array literal with every element double-quoted and
 /// `\` / `"` escaped. Always sent as a bound `$1::text[]` parameter, never interpolated SQL.
@@ -125,11 +63,16 @@ pub(crate) fn format_pg_text_array(items: &[&str]) -> String {
 
 pub(crate) struct RawBatchColumns {
     pub(crate) by_schema: HashMap<String, CachedColumns>,
+    pub(crate) unread_schemas: HashSet<String>,
     pub(crate) truncated: bool,
 }
 
 fn col_bytes(row: &RawRow, idx: usize) -> Vec<u8> {
     row.get(idx).and_then(Clone::clone).unwrap_or_default()
+}
+
+fn col_opt_bytes(row: &RawRow, idx: usize) -> Option<Vec<u8>> {
+    row.get(idx).and_then(Clone::clone)
 }
 
 fn col_str(row: &RawRow, idx: usize) -> &str {
@@ -146,9 +89,13 @@ fn rel_kind(code: &str) -> ObjectKind {
 }
 
 fn column_set_size(set: &CachedColumns) -> usize {
-    let refs: usize = set.refs.iter().map(|r| r.table.len() + r.column.len() + r.col_type.len() + 64).sum();
+    let refs: usize = set.refs.iter().map(|r| r.table.len() + r.column.as_ref().map_or(0, Vec::len) + r.col_type.len() + 64).sum();
     let warns: usize = set.warnings.iter().map(|w| w.code.len() + w.schema.len() + w.object.len() + 64).sum();
     refs + warns
+}
+
+fn warn_schema(code: &str, schema: &str) -> Warning {
+    Warning { code: code.to_owned(), schema: display_name(schema), object: String::new() }
 }
 
 /// Fetches usability and columns for all `schemas` in a single `READ ONLY` transaction (2 queries).
@@ -167,21 +114,20 @@ pub(crate) async fn read_columns_batch(tx: &mut PgTx<'_>, schemas: &[String]) ->
     for s in schemas {
         let entry = by_schema.entry(s.clone()).or_default();
         match usable_map.get(s.as_str()).copied() {
-            None => entry.warnings.push(Warning { code: WARN_NOT_VISIBLE.to_owned(), schema: display_name(s), object: String::new() }),
-            Some(false) => {
-                entry.warnings.push(Warning { code: WARN_PERMISSION_DENIED.to_owned(), schema: display_name(s), object: String::new() });
-            }
+            None => entry.warnings.push(warn_schema(WARN_NOT_VISIBLE, s)),
+            Some(false) => entry.warnings.push(warn_schema(WARN_PERMISSION_DENIED, s)),
             Some(true) => readable.push(s.as_str()),
         }
     }
 
     if readable.is_empty() {
-        return Ok(RawBatchColumns { by_schema, truncated: false });
+        return Ok(RawBatchColumns { by_schema, unread_schemas: HashSet::new(), truncated: false });
     }
     let read_arr = format_pg_text_array(&readable);
     let limit = (MAX_COMPLETION_COLUMNS + 1).to_string();
     let type_cap = (MAX_CATALOG_COMMENT_BYTES + 1).to_string();
     let mut truncated = false;
+    let mut unread_schemas = HashSet::new();
     match tx.query_optional(PG_COLUMNS_BATCH_SQL, &[&read_arr, &limit, &type_cap], MAX_COMPLETION_COLUMNS + 1).await? {
         Some(rows) => {
             if rows.len() > MAX_COMPLETION_COLUMNS {
@@ -195,25 +141,33 @@ pub(crate) async fn read_columns_batch(tx: &mut PgTx<'_>, schemas: &[String]) ->
                     continue;
                 }
                 let sname = String::from_utf8_lossy(&sbytes).into_owned();
-                let (col_type, _) = catalog_text(&col_bytes(&r, 4), MAX_CATALOG_COMMENT_BYTES);
+                let column = col_opt_bytes(&r, 3);
+                let col_type = if column.is_some() { catalog_text(&col_bytes(&r, 4), MAX_CATALOG_COMMENT_BYTES).0 } else { String::new() };
                 if let Some(entry) = by_schema.get_mut(&sname) {
-                    entry.refs.push(ColumnRef { table: tbytes, kind: rel_kind(col_str(&r, 2)), column: col_bytes(&r, 3), col_type });
+                    entry.refs.push(ColumnRef { table: tbytes, kind: rel_kind(col_str(&r, 2)), column, col_type });
+                }
+            }
+            if let Some((os, _)) = overflow_key {
+                // `pg_namespace.nspname` has type `name` (C collation = raw byte order).
+                for s in &readable {
+                    let is_after = s.as_bytes() > os.as_slice();
+                    let empty_at_cutoff = s.as_bytes() == os.as_slice() && by_schema.get(*s).is_some_and(|e| e.refs.is_empty());
+                    if is_after || empty_at_cutoff {
+                        by_schema.remove(*s);
+                        unread_schemas.insert((*s).to_owned());
+                    }
                 }
             }
         }
         None => {
             for s in readable {
                 if let Some(entry) = by_schema.get_mut(s) {
-                    entry.warnings.push(Warning {
-                        code: WARN_PERMISSION_DENIED.to_owned(),
-                        schema: display_name(s),
-                        object: String::new(),
-                    });
+                    entry.warnings.push(warn_schema(WARN_PERMISSION_DENIED, s));
                 }
             }
         }
     }
-    Ok(RawBatchColumns { by_schema, truncated })
+    Ok(RawBatchColumns { by_schema, unread_schemas, truncated })
 }
 
 struct SnapshotBudget {
@@ -223,9 +177,17 @@ struct SnapshotBudget {
 
 impl SnapshotBudget {
     fn add_schema(&mut self, out: &mut Completion, schema: &str, refs: &[ColumnRef]) -> bool {
-        let Some(sch_id) = catalog_ident(schema.as_bytes()) else { return true };
+        let Some(sch_id) = catalog_ident(schema.as_bytes()) else {
+            out.warnings.push(warn_schema(WARN_SKIPPED_NAME, schema));
+            return true;
+        };
+        let hdr_bytes = sch_id.name.len() + sch_id.display.len() + ROW_OVERHEAD;
+        if self.bytes.saturating_add(hdr_bytes) > MAX_COMPLETION_BYTES {
+            return false;
+        }
+        let sch_display = sch_id.display.clone();
+        self.bytes = self.bytes.saturating_add(hdr_bytes);
         let mut cs = CompletionSchema { name: sch_id, tables: Vec::new() };
-        self.bytes = self.bytes.saturating_add(cs.name.name.len() + cs.name.display.len() + ROW_OVERHEAD);
         let mut complete = true;
         let mut i = 0;
         while i < refs.len() && complete {
@@ -233,7 +195,7 @@ impl SnapshotBudget {
             while j < refs.len() && refs[j].table == refs[i].table {
                 j += 1;
             }
-            match self.build_table(&refs[i..j]) {
+            match self.build_table(&sch_display, &refs[i..j], &mut out.warnings) {
                 Ok(Some(t)) => cs.tables.push(t),
                 Ok(None) => {}
                 Err(()) => complete = false,
@@ -244,13 +206,20 @@ impl SnapshotBudget {
         complete
     }
 
-    fn build_table(&mut self, refs: &[ColumnRef]) -> Result<Option<CompletionTable>, ()> {
-        let Some(tname) = catalog_ident(&refs[0].table) else { return Ok(None) };
+    fn build_table(&mut self, sch_display: &str, refs: &[ColumnRef], warnings: &mut Vec<Warning>) -> Result<Option<CompletionTable>, ()> {
+        let Some(tname) = catalog_ident(&refs[0].table) else {
+            warnings.push(Warning { code: WARN_SKIPPED_NAME.to_owned(), schema: sch_display.to_owned(), object: String::new() });
+            return Ok(None);
+        };
         let mut cols = 0usize;
         let mut bytes = tname.name.len() + tname.display.len() + ROW_OVERHEAD;
         let mut out_cols = Vec::with_capacity(refs.len());
         for r in refs {
-            let Some(cname) = catalog_ident(&r.column) else { continue };
+            let Some(col_raw) = &r.column else { continue };
+            let Some(cname) = catalog_ident(col_raw) else {
+                warnings.push(Warning { code: WARN_SKIPPED_NAME.to_owned(), schema: sch_display.to_owned(), object: tname.display });
+                return Ok(None);
+            };
             bytes = bytes.saturating_add(cname.name.len() + cname.display.len() + r.col_type.len() + ROW_OVERHEAD);
             cols += 1;
             out_cols.push(CompletionColumn { name: cname, col_type: r.col_type.clone() });
@@ -288,7 +257,7 @@ impl Database {
                     continue;
                 }
                 if cc.require_schema(&effective_db, s).is_err() {
-                    warnings.push(Warning { code: WARN_NOT_VISIBLE.to_owned(), schema: display_name(s), object: String::new() });
+                    warnings.push(warn_schema(WARN_NOT_VISIBLE, s));
                     continue;
                 }
                 out.push(s.clone());
@@ -312,11 +281,13 @@ impl Database {
         }
 
         let mut batch_truncated = false;
+        let mut unread_schemas = HashSet::new();
         if !missing.is_empty() {
             let CatalogVal::Columns(batch) = super::run_pg_tx(&cc.handle, &cc.lease, CatalogOp::ColumnsBatch(&missing)).await? else {
                 return Err(super::catalog_error(Code::Internal, "unexpected catalog response"));
             };
             batch_truncated = batch.truncated;
+            unread_schemas = batch.unread_schemas;
             for (s, set) in batch.by_schema {
                 let size = column_set_size(&set);
                 let arc = Arc::new(set);
@@ -339,11 +310,16 @@ impl Database {
         let mut out = Completion { schemas: Vec::new(), truncated: false, warnings };
         let mut budget = SnapshotBudget { columns: 0, bytes: 0 };
         for s in &chosen {
+            if unread_schemas.contains(s) {
+                out.truncated = true;
+                out.warnings.push(warn_schema(WARN_TRUNCATED, s));
+                continue;
+            }
             let Some(set) = cached.get(s) else { continue };
             out.warnings.extend(set.warnings.iter().cloned());
             if !budget.add_schema(&mut out, s, &set.refs) {
                 out.truncated = true;
-                out.warnings.push(Warning { code: WARN_TRUNCATED.to_owned(), schema: display_name(s), object: String::new() });
+                out.warnings.push(warn_schema(WARN_TRUNCATED, s));
                 break;
             }
         }

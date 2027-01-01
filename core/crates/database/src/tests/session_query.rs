@@ -180,7 +180,7 @@ async fn rule9_errors_names_notices_cleaned_and_debug_safe() {
                 let notices: Vec<(String, String)> =
                     (0..25).map(|i| ("NOTICE".to_owned(), format!("n{i} {} \u{202e}{}", CANARY, "z".repeat(1500)))).collect();
                 ExtAction::Rows {
-                    cols: vec![col("a\u{0007}\u{202e}b", 25)],
+                    cols: vec![col("col_canary\u{0007}\u{202e}_xyz", 25)],
                     rows: vec![vec![Some(b"secret-row-val".to_vec())]],
                     notices,
                     tag: "SELECT 1".to_owned(),
@@ -212,8 +212,8 @@ async fn rule9_errors_names_notices_cleaned_and_debug_safe() {
     assert_eq!(canceled.results[0].error.as_ref().unwrap().error_code, Code::Canceled);
 
     let ok = f.db.run_query(run_in(&sess.session_id, "", "SELECT 1")).await.unwrap();
-    assert_eq!(ok.results[0].columns[0].name, "ab");
-    assert!(!format!("{:?}", ok.results[0].columns[0]).contains("ab"));
+    assert_eq!(ok.results[0].columns[0].name, "col_canary_xyz");
+    assert!(!format!("{:?}", ok.results[0].columns[0]).contains("col_canary_xyz"));
     assert!(!format!("{:?}", ok.results[0].rows[0][0]).contains("secret-row-val"));
     assert_eq!(ok.results[0].notices.len(), 20);
     for n in &ok.results[0].notices {

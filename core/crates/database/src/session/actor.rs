@@ -198,6 +198,12 @@ impl SessionActor {
         }
 
         // Rule 10: drop any cursor/held rows without Sync so an open transaction rolls back.
+        if self.ddl_in_tx {
+            self.ddl_in_tx = false;
+            if let Some(db) = self.db.upgrade() {
+                db.invalidate_catalog(&self.conn_id);
+            }
+        }
         drop(self.cursor.take());
         self.cells.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.sessions.finish_session(&self.session_id, &self.conn_id);

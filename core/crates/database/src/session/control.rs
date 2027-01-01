@@ -58,7 +58,7 @@ pub(super) enum CancelPolicy {
 }
 
 pub(super) struct RunControl<'a> {
-    caller_cancel: &'a CancellationToken,
+    pub(super) caller_cancel: &'a CancellationToken,
     pub(super) canceled: bool,
     pending_cancel: Option<JoinHandle<bool>>,
     cancel_deadline: Option<Pin<Box<Sleep>>>,
@@ -69,7 +69,7 @@ impl<'a> RunControl<'a> {
         Self { caller_cancel, canceled: false, pending_cancel: None, cancel_deadline: None }
     }
 
-    fn trigger_wire_cancel(&mut self, target: &CancelTarget) {
+    pub(super) fn trigger_wire_cancel(&mut self, target: &CancelTarget) {
         if self.canceled {
             return;
         }

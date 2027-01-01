@@ -5,6 +5,8 @@ pub(crate) mod cache;
 pub(crate) mod clean;
 pub(crate) mod completion;
 pub(crate) mod ddl;
+pub(crate) mod ddl_build;
+pub(crate) mod ddl_sql;
 pub(crate) mod model;
 pub(crate) mod pg_sql;
 pub(crate) mod postgres;

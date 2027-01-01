@@ -3,6 +3,7 @@
 use std::collections::VecDeque;
 use std::sync::PoisonError;
 
+use fugue_platform::errcode::{Code, Error};
 use fugue_sqlclassify::Statement;
 use tokio_util::sync::CancellationToken;
 
@@ -12,7 +13,55 @@ use crate::session::actor::SessionActor;
 use crate::session::control::{drive_io, CancelPolicy, CancelTarget, DriveOutcome, RunControl};
 use crate::session::cursor::{read_cursor_page, CursorPageOutcome, OpenCursor, STATEMENT_META_RESERVE};
 use crate::session::cursor_batch::stage_row_cells;
-use crate::session::{QueryResult, MAX_PAGE_BYTES};
+use crate::session::{QueryResult, SessionCmd, MAX_PAGE_BYTES};
+
+fn busy_err() -> Error {
+    Error::new(Code::DatabaseSessionBusy, "the session is running a statement")
+}
+
+async fn resolve_sources_live(actor: &mut SessionActor, ctrl: &mut RunControl<'_>, reader: &mut PgRowReader) -> bool {
+    let has_sources = reader.field_sources.iter().any(|&(oid, attr)| oid != 0 && attr > 0);
+    if !has_sources {
+        return true;
+    }
+    if ctrl.canceled || actor.closing {
+        return false;
+    }
+    let lease = &actor.lease;
+    let mut pinned = std::pin::pin!(resolve_column_sources(lease, &mut reader.columns, &reader.field_sources));
+    loop {
+        tokio::select! {
+            () = &mut pinned => return true,
+            cmd = actor.cmd_rx.recv() => match cmd {
+                Some(SessionCmd::RunQuery { reply, .. }) => { let _ = reply.send(Err(busy_err())); }
+                Some(SessionCmd::FetchPage { reply, .. }) => { let _ = reply.send(Err(busy_err())); }
+                Some(SessionCmd::Commit { reply } | SessionCmd::Rollback { reply }) => { let _ = reply.send(Err(busy_err())); }
+                Some(SessionCmd::CancelQuery { reply }) => {
+                    let _ = reply.send(Ok(true));
+                    ctrl.canceled = true;
+                    return false;
+                }
+                Some(SessionCmd::Close { ack }) => {
+                    if let Some(ack) = ack { actor.close_acks.push(ack); }
+                    actor.closing = true;
+                    ctrl.canceled = true;
+                    return false;
+                }
+                None => {
+                    actor.closing = true;
+                    ctrl.canceled = true;
+                    return false;
+                }
+            },
+            () = ctrl.caller_cancel.cancelled(), if !ctrl.canceled => { ctrl.canceled = true; return false; }
+            () = lease.cancelled(), if !actor.closing => {
+                actor.closing = true;
+                ctrl.canceled = true;
+                return false;
+            }
+        }
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn exec_portal(
@@ -62,8 +111,34 @@ pub(super) async fn exec_portal(
         }
     };
 
-    if !reader.field_sources.is_empty() {
-        resolve_column_sources(&actor.lease, &mut reader.columns, &reader.field_sources).await;
+    if !resolve_sources_live(actor, ctrl, &mut reader).await {
+        res.error = Some(StatementError::canceled());
+        if actor.closing {
+            actor.socket_dead = true;
+            return true;
+        }
+        if !reader.done {
+            let close_fut = reader.close_portal(&mut actor.stream, &mut actor.state, password);
+            if matches!(
+                drive_io(
+                    &target,
+                    &mut actor.cmd_rx,
+                    &actor.lease,
+                    &mut actor.close_acks,
+                    &mut actor.closing,
+                    ctrl,
+                    close_fut,
+                    false,
+                    CancelPolicy::WireCancel
+                )
+                .await,
+                DriveOutcome::Done(Err(_)) | DriveOutcome::TimedOut | DriveOutcome::CanceledBeforeStart
+            ) {
+                actor.closing = true;
+                actor.socket_dead = true;
+            }
+        }
+        return true;
     }
     let col_bytes: usize = reader.columns.iter().map(crate::pg::value::ResultColumn::est_bytes).sum();
     let keep_cols = !*over_budget && run_bytes.saturating_add(col_bytes.saturating_add(STATEMENT_META_RESERVE)) <= max_run_bytes;
@@ -183,8 +258,30 @@ pub(super) async fn start_and_read(
         DriveOutcome::TimedOut => return Err((StatementError::canceled(), true)),
     };
 
-    if !reader.field_sources.is_empty() {
-        resolve_column_sources(&actor.lease, &mut reader.columns, &reader.field_sources).await;
+    if !resolve_sources_live(actor, ctrl, &mut reader).await {
+        ctrl.trigger_wire_cancel(&target);
+        let mut dead = actor.closing;
+        if !dead && !reader.done {
+            let fut = reader.drain_to_ready(&mut actor.stream, &mut actor.state, password);
+            if matches!(
+                drive_io(
+                    &target,
+                    &mut actor.cmd_rx,
+                    &actor.lease,
+                    &mut actor.close_acks,
+                    &mut actor.closing,
+                    ctrl,
+                    fut,
+                    false,
+                    CancelPolicy::WireCancel
+                )
+                .await,
+                DriveOutcome::Done(Err(_)) | DriveOutcome::TimedOut | DriveOutcome::CanceledBeforeStart
+            ) {
+                dead = true;
+            }
+        }
+        return Err((StatementError::canceled(), dead || actor.closing));
     }
     let col_bytes: usize = reader.columns.iter().map(crate::pg::value::ResultColumn::est_bytes).sum();
     let keep_cols = !*over_budget && run_bytes.saturating_add(col_bytes.saturating_add(STATEMENT_META_RESERVE)) <= max_run_bytes;
