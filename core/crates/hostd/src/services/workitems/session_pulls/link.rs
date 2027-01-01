@@ -135,10 +135,13 @@ impl Shared {
             Err(err) => self.warn("find the newest session", err.code()),
         }
         loop {
-            if self.vault.snapshot().state == State::Unlocked {
+            let seen = self.vault.snapshot();
+            if seen.state == State::Unlocked {
                 self.look_through().await;
                 self.decide_noted().await;
             }
+            #[cfg(test)]
+            self.waiting.passed.store(seen.revision, Ordering::Release);
             if !changes.changed().await {
                 return;
             }
