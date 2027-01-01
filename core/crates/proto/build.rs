@@ -33,6 +33,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "fugue/database/v1/database.proto",
         "fugue/database/v1/query.proto",
         "fugue/ssh/v1/ssh.proto",
+        "fugue/uiactions/v1/uiactions.proto",
     ];
 
     for rel in &proto_files {

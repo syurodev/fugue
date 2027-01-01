@@ -4,6 +4,8 @@
 //!
 //! Every change rebuilds the redactor before it is acknowledged.
 
+mod ui;
+
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -149,6 +151,8 @@ pub(crate) fn open(
     hub.register_durable(TOPIC, Arc::new(Topic(Arc::clone(&service))))?;
     Ok(service)
 }
+
+pub(crate) use ui::ui_module;
 
 pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter> {
     let (list_core, list) = (Arc::clone(core), Arc::clone(&core.secrets));

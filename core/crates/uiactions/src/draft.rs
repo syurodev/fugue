@@ -1,109 +1,146 @@
-//! The values of a draft: what a field may take, cleaned and normalised.
+//! Every value of a prefill: names first, then sizes, then each value, then the module's rules.
+//! One bad field refuses the whole draft.
 
-use unicode_general_category::{get_general_category, GeneralCategory};
-use unicode_normalization::UnicodeNormalization;
+use std::collections::HashSet;
 
-use crate::registry::{Field, FieldType};
+use crate::module::{At, Invalid, UiModule};
+use crate::ports::{Filled, Ports};
+use crate::reply::{refused, refused_field, Code, Refusal};
+use crate::rules::{clean, typed};
+use crate::screen::{Field, Kind, Screen};
+use crate::text::is_secret_name;
+use crate::value::{Draft, Entry, Saved, Value};
+use crate::{MAX_DRAFT_BYTES, MAX_DRAFT_FIELDS, MAX_ENTRIES, MAX_MULTILINE_BYTES};
 
-/// One value as the agent sent it. A number keeps its spelling.
-#[derive(Clone, PartialEq, Eq)]
-pub enum DraftValue {
-    Text(String),
-    Number(String),
-    Bool(bool),
-    /// Null, a list or an object: no field takes one.
-    Other,
+/// The draft as the app gets it, in the order of the screen's fields.
+pub(crate) async fn checked(
+    ports: &dyn Ports,
+    module: &dyn UiModule,
+    at: At<'_>,
+    screen: &Screen,
+    draft: &Draft,
+    saved: &Saved,
+) -> Result<Vec<Filled>, Refusal> {
+    if draft.len() > MAX_DRAFT_FIELDS {
+        return Err(refused(Code::TooLarge));
+    }
+    for name in draft.keys() {
+        // A field the user alone fills has a registered name, which the refusal may give.
+        field_of(&screen.fields, &screen.user_only, name).map_err(|code| {
+            let user_only = screen.user_only.iter().find(|only| **only == name.as_str());
+            refused_field(code, user_only.copied().unwrap_or_default())
+        })?;
+    }
+    within_size(screen, draft)?;
+    let mut cleaned = Draft::new();
+    // The stored names already seen: each is looked up once for a draft.
+    let mut seen = HashSet::new();
+    for field in &screen.fields {
+        let Some(raw) = draft.get(field.name) else { continue };
+        let value = match &field.kind {
+            Kind::List(attributes) => list(ports, at, field, attributes, raw, &mut seen).await?,
+            _ => single(ports, at, field, field.name, raw, &mut seen).await?,
+        };
+        cleaned.insert(field.name.to_string(), value);
+    }
+    if !cleaned.is_empty() {
+        module.check(at, &cleaned, saved).await.map_err(|invalid| match invalid {
+            Invalid::Field(name) => refused_field(Code::InvalidValue, name),
+            Invalid::Whole => refused(Code::InvalidValue),
+            Invalid::Failed(error) => Refusal::Failed(error),
+        })?;
+    }
+    let filled = |field: &Field| cleaned.get(field.name).map(|value| Filled { field: field.clone(), value: value.clone() });
+    Ok(screen.fields.iter().filter_map(filled).collect())
 }
 
-impl DraftValue {
-    /// What the value counts against the draft's size.
-    pub(crate) fn size(&self) -> usize {
-        match self {
-            Self::Text(text) | Self::Number(text) => text.len(),
-            Self::Bool(_) => "false".len(),
-            Self::Other => 0,
+/// The field of this name, or why an agent may not fill it.
+fn field_of<'a>(fields: &'a [Field], user_only: &[&str], name: &str) -> Result<&'a Field, Code> {
+    match fields.iter().find(|field| field.name == name) {
+        Some(field) if field.kind == Kind::SecretRef => Ok(field),
+        // Asked again here, so a registration that slipped through opens no way for a secret.
+        _ if is_secret_name(name) => Err(Code::SecretField),
+        Some(field) => Ok(field),
+        None if user_only.contains(&name) => Err(Code::UserOnlyField),
+        None => Err(Code::UnknownField),
+    }
+}
+
+/// Multiline fields have a room of their own.
+fn within_size(screen: &Screen, draft: &Draft) -> Result<(), Refusal> {
+    let (mut long, mut rest) = (0, 0);
+    for (name, value) in draft {
+        let multiline = screen.fields.iter().any(|field| field.name == name.as_str() && matches!(field.kind, Kind::Multiline { .. }));
+        match multiline {
+            true => long += value.size(),
+            false => rest += value.size(),
         }
     }
-}
-
-/// Whether a field name looks like a secret's: one of the words between its underscores is
-/// `passphrase`, `password`, `passwd`, `token`, `secret`, `keymaterial`, `apikey`, `privatekey`
-/// or `credential`, or two of them are `key material`, `api key` or `private key`.
-pub fn is_secret_name(name: &str) -> bool {
-    let lowered = name.to_lowercase();
-    let words: Vec<&str> = lowered.split('_').collect();
-    let single = |word: &&str| {
-        matches!(
-            *word,
-            "passphrase"
-                | "password"
-                | "passwd"
-                | "token"
-                | "secret"
-                | "keymaterial"
-                | "apikey"
-                | "privatekey"
-                | "credential"
-                | "credentials"
-        )
-    };
-    words.iter().any(single) || words.windows(2).any(|pair| matches!(pair, ["key", "material"] | ["api" | "private", "key"]))
-}
-
-/// Characters that show nothing although their category says they are letters, marks or symbols.
-/// U+FE0F is left: emoji hold it.
-fn is_invisible(c: char) -> bool {
-    matches!(c, '\u{34F}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}' | '\u{2800}' | '\u{3164}' | '\u{FFA0}')
-        || matches!(c, '\u{180B}'..='\u{180F}' | '\u{FE00}'..='\u{FE0E}' | '\u{E0000}'..='\u{E0FFF}')
-        || matches!(c, '\u{1D159}' | '\u{16FE4}')
-}
-
-/// Whether the desktop can show the text as it is: no control, format (which holds every
-/// bidirectional control), line or paragraph separator or invisible character. Combining marks
-/// and jamo are ordinary input.
-pub(crate) fn is_clean(text: &str) -> bool {
-    text.chars().all(|c| {
-        !c.is_control()
-            && !is_invisible(c)
-            && !matches!(
-                get_general_category(c),
-                GeneralCategory::Format | GeneralCategory::LineSeparator | GeneralCategory::ParagraphSeparator
-            )
-    })
-}
-
-/// The value as normalised text and as sent, or `None` when the field does not take it. A host
-/// name must be ASCII as sent: normalisation would turn a look-alike into a letter and so change
-/// the host the agent named.
-pub(crate) fn normalize(field: &Field, raw: &DraftValue) -> Option<(String, String)> {
-    let sent = match raw {
-        DraftValue::Text(text) => text.clone(),
-        DraftValue::Number(text) if field.kind == FieldType::Int => text.clone(),
-        DraftValue::Bool(value) if field.kind == FieldType::Bool => value.to_string(),
-        _ => return None,
-    };
-    if !is_clean(&sent) || (field.kind == FieldType::Text && field.host && !sent.is_ascii()) {
-        return None;
-    }
-    let composed: String = sent.nfc().collect();
-    is_clean(&composed).then_some((composed, sent))
-}
-
-/// The field's rule for its type.
-pub(crate) fn type_allows(field: &Field, value: &str) -> bool {
-    match field.kind {
-        FieldType::Int => int_allows(field, value),
-        FieldType::Enum => field.values.iter().any(|allowed| allowed == value),
-        FieldType::Bool => value == "true" || value == "false",
-        FieldType::Text => !field.host || value.is_ascii(),
-        FieldType::Path | FieldType::Ref => !value.is_empty(),
+    match long > MAX_MULTILINE_BYTES || rest > MAX_DRAFT_BYTES {
+        true => Err(refused(Code::TooLarge)),
+        false => Ok(()),
     }
 }
 
-/// Decimal digits only: no sign, space or exponent.
-fn int_allows(field: &Field, value: &str) -> bool {
-    if value.is_empty() || value.len() > 9 || !value.bytes().all(|b| b.is_ascii_digit()) {
-        return false;
+/// One value that is not a list. `shown` is the registered name a refusal gives.
+async fn single(
+    ports: &dyn Ports,
+    at: At<'_>,
+    field: &Field,
+    shown: &str,
+    raw: &Value,
+    seen: &mut HashSet<String>,
+) -> Result<Value, Refusal> {
+    let invalid = || refused_field(Code::InvalidValue, shown);
+    let (text, sent) = clean(field, raw).ok_or_else(invalid)?;
+    // As sent and as normalised, so that normalisation hides no secret.
+    for form in [Some(&text), (sent != text).then_some(&sent)].into_iter().flatten() {
+        if ports.holds_secret(form).await.map_err(Refusal::Failed)? {
+            return Err(refused_field(Code::SecretField, shown));
+        }
     }
-    value.parse::<u32>().is_ok_and(|number| number >= field.min && (field.max == 0 || number <= field.max))
+    if text.len() > field.max_bytes {
+        return Err(refused_field(Code::TooLarge, shown));
+    }
+    let value = typed(&field.kind, &text).ok_or_else(invalid)?;
+    if field.kind == Kind::SecretRef && !seen.contains(&text) {
+        if !ports.secret_visible(at.workspace, &text).await.map_err(Refusal::Failed)? {
+            return Err(invalid());
+        }
+        seen.insert(text);
+    }
+    Ok(value)
+}
+
+async fn list(
+    ports: &dyn Ports,
+    at: At<'_>,
+    field: &Field,
+    attributes: &[Field],
+    raw: &Value,
+    seen: &mut HashSet<String>,
+) -> Result<Value, Refusal> {
+    let Value::List(entries) = raw else { return Err(refused_field(Code::InvalidValue, field.name)) };
+    if entries.len() > MAX_ENTRIES {
+        return Err(refused_field(Code::TooLarge, field.name));
+    }
+    let mut cleaned = Vec::with_capacity(entries.len());
+    for entry in entries {
+        // The refusal names the list: an unknown attribute's name is the agent's own text.
+        for name in entry.keys() {
+            field_of(attributes, &[], name).map_err(|code| refused_field(code, field.name))?;
+        }
+        let mut kept = Entry::new();
+        for attribute in attributes {
+            let Some(raw) = entry.get(attribute.name) else { continue };
+            let shown = format!("{}.{}", field.name, attribute.name);
+            kept.insert(attribute.name.to_string(), single(ports, at, attribute, &shown, raw, seen).await?);
+        }
+        cleaned.push(kept);
+    }
+    let cleaned = Value::List(cleaned);
+    if cleaned.size() > field.max_bytes {
+        return Err(refused_field(Code::TooLarge, field.name));
+    }
+    Ok(cleaned)
 }

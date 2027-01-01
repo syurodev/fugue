@@ -2,19 +2,119 @@ syntax = "proto3";
 
 package fugue.uiactions.v1;
 
-// MuteUISessionRequest silences one screen for one agent session for ten
-// minutes (agent-ui UIA-19). The app calls it when the user declines to replace
-// a form with the agent's draft.
+import "google/protobuf/timestamp.proto";
+
+// The app's side of "an agent opens a screen and fills a form, the user does the rest". An agent
+// uses the fugue_ui_* tools of its session, never this service. The rules are at the head of
+// core/crates/uiactions/src/lib.rs.
+
+// WatchRequest is sent by the app for a window that shows a workspace.
+message WatchRequest {
+  // The workspace the window shows. Required.
+  string workspace_id = 1;
+  // The ids of the screens it can draw, such as "example.editor". A request for another screen
+  // is answered to the agent as not supported.
+  repeated string screens = 2;
+}
+
+// WatchResponse carries one request of an agent.
+message WatchResponse {
+  UiEvent event = 1;
+}
+
+// UiLoad says whether the screen may read its data as soon as it opens.
+enum UiLoad {
+  UI_LOAD_UNSPECIFIED = 0;
+  UI_LOAD_AUTO = 1;
+  // Read nothing until the user clicks.
+  UI_LOAD_ON_CLICK = 2;
+}
+
+// UiFieldKind says which control shows a value.
+enum UiFieldKind {
+  UI_FIELD_KIND_UNSPECIFIED = 0;
+  UI_FIELD_KIND_TEXT = 1;
+  UI_FIELD_KIND_HOST_NAME = 2;
+  UI_FIELD_KIND_INT = 3;
+  UI_FIELD_KIND_ENUM = 4;
+  UI_FIELD_KIND_BOOL = 5;
+  UI_FIELD_KIND_PATH = 6;
+  UI_FIELD_KIND_REF = 7;
+  UI_FIELD_KIND_MULTILINE = 8;
+  UI_FIELD_KIND_LIST = 9;
+  // The name of a stored secret, never its value.
+  UI_FIELD_KIND_SECRET_REF = 10;
+}
+
+// UiFieldRole says what a field decides, so that the app guards a stored secret.
+enum UiFieldRole {
+  // Nothing about a stored secret.
+  UI_FIELD_ROLE_UNSPECIFIED = 0;
+  // Where a stored secret is sent, or as whom.
+  UI_FIELD_ROLE_ENDPOINT = 1;
+  // What is trusted there.
+  UI_FIELD_ROLE_TRUST_ANCHOR = 2;
+}
+
+// UiValue is one field an agent filled, with what the app needs to show it, so that the app keeps
+// no copy of the host's registry. The value is untrusted.
+message UiValue {
+  string name = 1;
+  string label = 2;
+  UiFieldKind kind = 3;
+  UiFieldRole role = 4;
+  // How to colour a multiline value; empty for none.
+  string syntax = 5;
+  // The value as text, for every kind but a list: a number in decimal, true or false.
+  string value = 6;
+  // The entries of a list.
+  repeated UiEntry entries = 7;
+}
+
+// UiEntry is one entry of a list.
+message UiEntry {
+  repeated UiValue values = 1;
+}
+
+// UiEvent asks the app to show a screen. The app saves, deletes and runs nothing by itself.
+message UiEvent {
+  string request_id = 1;
+  string session_id = 2;
+  // Made by the host: who asks, to show to the user.
+  string session_label = 3;
+  string screen = 4;
+  string title = 5;
+  // Which item, by the screen's keys; empty for a new form or a screen without items.
+  map<string, string> target = 6;
+  // The view of the item; empty for the usual one.
+  string view = 7;
+  UiLoad load = 8;
+  // This session opened this screen and target itself. When false the app asks the user before
+  // it fills a saved item.
+  bool opened_by_session = 9;
+  // The app drops the event after this time.
+  google.protobuf.Timestamp expires_at = 10;
+  // Empty for an open.
+  repeated UiValue draft = 11;
+}
+
+// MuteUISessionRequest silences one screen and target of one agent session for ten minutes
+// (UIA-19). The app calls it when the user declines the agent's draft, with the session, screen
+// and target of the event.
 message MuteUISessionRequest {
   string session_id = 1;
   string screen = 2;
+  map<string, string> target = 3;
 }
 
 message MuteUISessionResponse {}
 
-// UiActionsService is the app's side of "the agent drives the app". The agent
-// itself uses the fugue_ui_* tools of the session principal, not this service.
-// Only the app client may call it; the session principal is refused.
+// UiActionsService is for the app client alone: a session principal and every other client are
+// refused.
 service UiActionsService {
+  // Watch stays open and hands over each request as it comes. One request goes to one watcher,
+  // the newest of its workspace, so that a screen never opens twice. Nothing is kept for a
+  // window that is not watching, and nothing is sent again. Served by the Rust host only.
+  rpc Watch(WatchRequest) returns (stream WatchResponse);
   rpc MuteUISession(MuteUISessionRequest) returns (MuteUISessionResponse);
 }

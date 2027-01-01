@@ -12,6 +12,7 @@ use fugue_platform::redact::Secret;
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 
+use super::group::ToolGroups;
 use super::run::RunLimits;
 
 const TOKEN_BYTES: usize = 32;
@@ -55,6 +56,9 @@ struct State {
 pub(crate) struct SessionTokens {
     random: Arc<dyn Random>,
     state: Mutex<State>,
+    /// The tools that never ask. A start names them as pre-approved, so they are kept where the
+    /// start gets its token.
+    groups: ToolGroups,
 }
 
 /// The right of one run to its token, held by the start and then by the running session. A
@@ -100,11 +104,15 @@ fn same(a: &Hash, b: &Hash) -> bool {
 
 impl SessionTokens {
     pub(crate) fn new(random: Arc<dyn Random>) -> Arc<Self> {
-        Arc::new(Self { random, state: Mutex::default() })
+        Arc::new(Self { random, state: Mutex::default(), groups: ToolGroups::default() })
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn groups(&self) -> &ToolGroups {
+        &self.groups
     }
 
     /// The token of a new run of `session_id`. After [`Self::revoke_all`] it never works.

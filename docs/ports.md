@@ -1235,6 +1235,25 @@ Differences from the Go host:
   ends them, and no request of the CLI that takes them back is used here. A mode change ends the `acceptEdits` grant;
   for the rest the user closes the session and resumes it, which starts a new process.
 
+## The agent UI layer: `internal/uiactions` and `internal/app/uiactions_*.go` reworked (FUG-727)
+
+`core/crates/uiactions` is no longer the port above: a module implements `UiModule`, and the rules are at the head of its
+`lib.rs`. `testdata/parity.json` still holds what Go made of names and values. What differs from the Go host:
+
+- A target is named keys, not an item id. The host refuses `target_not_visible` (Go: `item_not_visible`), has
+  `invalid_target`, `unknown_view`, `user_only_field` and `unknown_module`, and no longer guesses from the screen opened
+  last.
+- The app watches `UiActionsService.Watch` and gets typed fields; the Go host does not serve it. A window that cannot
+  draw a screen is answered `not_supported`. An event with a draft says `on_click`.
+- A mute and "opened by this session" are per screen and target.
+- A field name that looks like a secret's is allowed for a stored secret's name alone.
+- `ssh.config` takes no scope or save mode the Go screen refused, and its rules are those of a save.
+- The screen tools go to a session the user opened (role `assistant`). The Rust host has no lead session yet.
+- Arguments over the size limit of a tool are refused before they are read, and are not counted against the rate
+  limit: nothing was parsed, and the RPC limit bounds them.
+- A registration that breaks a rule stops the host. The Go host left the module out. Every host test starts the
+  host with the real registrations, so such a module does not reach a release.
+
 ## `internal/snapshot` and the turn diff of `internal/app` to `core/crates/snapshot` (FUG-622)
 
 The originals are `internal/snapshot` and, in `internal/app`, `vendor_turn_diff.go`, `vendor_turn_scan.go`,

@@ -12,11 +12,12 @@ use super::*;
 
 /// The methods for the desktop app alone, by service, with the words another client is refused
 /// in. `*`: every method of the service.
-const APP_ONLY: [(&str, &str, &str); 10] = [
+const APP_ONLY: [(&str, &str, &str); 11] = [
     ("fugue.appstate.v1.AppStateService", "*", APP_STATE),
     ("fugue.database.v1.DatabaseService", "*", "only the app client may manage database connections"),
     ("fugue.interaction.v1.InteractionService", "*", "only the desktop app may list and answer interaction requests"),
     ("fugue.ssh.v1.SshConfigService", "*", "only the app client may manage SSH configurations"),
+    ("fugue.uiactions.v1.UiActionsService", "*", "only the app client may use the screen requests"),
     ("fugue.memory.v1.MemoryService", "ApplyImport PreviewImport", APP_STATE),
     // A put is refused too, after its request is read: `secrets_rpc` holds that with a whole one.
     ("fugue.secrets.v1.SecretService", "DeleteSecret ListSecrets", "only the app client may access the secret store"),

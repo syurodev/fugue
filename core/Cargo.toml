@@ -71,6 +71,7 @@ fugue-memory = { path = "crates/memory" }
 fugue-sqlclassify = { path = "crates/sqlclassify" }
 fugue-environments = { path = "crates/environments" }
 fugue-database = { path = "crates/database" }
+fugue-uiactions = { path = "crates/uiactions" }
 
 # The line diff of the changed-line marks (`crates/hostd`), the version `desktop-gpui` locks,
 # without its text helpers.
