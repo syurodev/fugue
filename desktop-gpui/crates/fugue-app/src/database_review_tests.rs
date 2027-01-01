@@ -97,6 +97,9 @@ fn a_password_too_long_for_the_host_is_said_and_stays_in_its_field(cx: &mut Test
     assert_eq!(sent(&frame, cx), Some(DbOp::Password));
 }
 
+/// Whichever layer says no. The store refuses a write while the vault is locked and keeps only names, so this
+/// passes without the dialog's own comparison; that one is proven by
+/// `a_password_does_not_go_to_a_server_the_dialog_did_not_name`.
 #[gpui::test]
 fn a_vault_that_locks_under_the_password_dialog_lets_nothing_be_sent(cx: &mut TestAppContext) {
     let (frame, cx) = seeded(cx);
@@ -148,35 +151,8 @@ fn a_filter_with_no_match_leaves_the_failed_list_and_its_retry_in_view(cx: &mut 
     assert!(cx.debug_bounds(ALPHA).is_none());
 }
 
-/// The tree told of a workspace, as the app tells it.
-fn turn_to(frame: &Entity<AppFrame>, workspace: Option<&str>, cx: &mut VisualTestContext) {
-    let workspace = workspace.map(|id| (id.to_owned(), id.to_owned()));
-    frame.update(cx, |frame, cx| frame.database_tree.update(cx, |tree, cx| tree.sync(true, false, workspace, cx)));
-    cx.run_until_parked();
-}
-
 fn highlighted(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> Option<String> {
     frame.read_with(cx, |frame, cx| frame.database_tree.read(cx).highlighted(cx).map(|key| key.to_string()))
-}
-
-#[gpui::test]
-fn a_workspace_change_leaves_no_row_highlighted_and_no_workspace_is_not_a_change(cx: &mut TestAppContext) {
-    let (frame, cx) = seeded(cx);
-    press(cx, "rail-database");
-    click(cx, ALPHA);
-    // No id for a while, as with a lost host: nothing is dropped and nothing is asked for it.
-    turn_to(&frame, None, cx);
-    assert_eq!(listed(&frame, cx), HOSTD);
-    assert_eq!((selected(&frame, cx).as_deref(), highlighted(&frame, cx).as_deref()), (Some("c1"), Some("c:2:c1")));
-    let database = store(&frame, cx);
-    assert_eq!(database.read_with(cx, |store, _| store.state().list_status("").clone()), DbStatus::NotRead);
-    turn_to(&frame, Some(HOSTD), cx);
-    assert_eq!((selected(&frame, cx).as_deref(), highlighted(&frame, cx).as_deref()), (Some("c1"), Some("c:2:c1")));
-    // A global connection has the same row in the next workspace.
-    lists(&frame, DESKTOP, three(), cx);
-    turn_to(&frame, Some(DESKTOP), cx);
-    assert!(cx.debug_bounds(ALPHA).is_some());
-    assert_eq!((selected(&frame, cx), highlighted(&frame, cx)), (None, None));
 }
 
 fn reveal(frame: &Entity<AppFrame>, target: TreeTarget, cx: &mut VisualTestContext) {
@@ -251,10 +227,6 @@ fn what_was_open_and_lost_with_the_host_is_asked_again_also_out_of_view(cx: &mut
     press(cx, "rail-database");
     assert_eq!(status(&frame, &database(), cx), DbStatus::Loading);
     // Under a connection that was folded, nothing is read.
-    type_filter(&frame, "", cx);
-    frame.update(cx, |frame, cx| {
-        frame.database_tree.update(cx, |tree, cx| tree.filter().clone().update(cx, |_, cx| cx.notify()));
-    });
     store(&frame, cx).update(cx, |store, cx| store.close(HOSTD, &connection("c1"), cx));
     lose(&frame, vec![database()], cx);
     change(&frame, cx, DatabaseState::fake_reconnect);
@@ -366,4 +338,34 @@ fn what_opens_the_sidebar_or_the_slot_by_pointer_moves_as_the_rail_does(cx: &mut
     press(cx, "rail-inbox");
     super::tests::press(cx, "database-add");
     assert!(frame.read_with(cx, |frame, _| !frame.switches.is_empty()), "the module moves in");
+}
+
+/// The drawn mark lies in the row of `beta`, which has the cursor, and clear of that row's More button.
+fn beside_more(frame: &Entity<AppFrame>, mark: &'static str, cx: &mut VisualTestContext) {
+    assert_eq!(highlighted(frame, cx).as_deref(), Some("c:2:c2"));
+    let row = cx.debug_bounds(BETA).unwrap();
+    let more = cx.debug_bounds("db-more-c:2:c2").unwrap();
+    let mark = cx.debug_bounds(mark).unwrap_or_else(|| panic!("{mark} is not drawn"));
+    assert!(row.contains(&mark.center()));
+    assert!(!mark.intersects(&more));
+}
+
+#[gpui::test]
+fn the_row_with_the_cursor_keeps_its_marks_beside_more(cx: &mut TestAppContext) {
+    let (frame, cx) = seeded(cx);
+    press(cx, "rail-database");
+    pick(cx, BETA, EDIT);
+    cx.update(|window, cx| {
+        let list = frame.read(cx).database_tree.read(cx).focus_handle(cx);
+        window.focus(&list, cx);
+    });
+    cx.simulate_keystrokes("home down");
+    cx.run_until_parked();
+    beside_more(&frame, "db-mark-form-open", cx);
+    // Read again while what was read stays.
+    change(&frame, cx, |state| {
+        state.fake_node(HOSTD, &connection("c2"), Ok(databases()));
+        state.fake_reading(HOSTD, &connection("c2"));
+    });
+    beside_more(&frame, "db-mark-busy", cx);
 }

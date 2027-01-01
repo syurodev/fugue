@@ -273,3 +273,16 @@ fn an_entry_of_a_closing_card_opens_nothing(cx: &mut TestAppContext) {
     cx.simulate_click(first_entry(), gpui::Modifiers::default());
     assert!(cx.opened_url().is_some());
 }
+
+#[gpui::test]
+fn the_card_is_taken_down_as_the_section_leaves_sessions(cx: &mut TestAppContext) {
+    let (frame, store, cx) = framed(cx);
+    hover_first_row(cx);
+    settle(cx);
+    assert!(carded(&frame, &store, cx).is_some());
+    // No time passes after the press: the pointer that left the row would close the card only later.
+    let database = cx.debug_bounds("rail-database").unwrap().center();
+    cx.simulate_click(database, gpui::Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(carded(&frame, &store, cx), None);
+}
