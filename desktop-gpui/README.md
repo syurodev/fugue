@@ -1077,6 +1077,37 @@ and settles as they are drawn; no multiple selection, drag or rename; the list i
 rows, so call it when the data changes, not each frame. The sidebar's session tree still has its own list
 (`session_tree_view.rs`); moving it would replace its key diff, list sync, key handling and row chrome (`tree_row.rs`).
 
+## Data grid (FUG-453)
+
+`ui_kit::DataGrid` is the one grid for tabular data: SQL results and table data first, later the ArgoCD service table
+and the API key-value tables. It names no module. A module keeps its rows in an entity that implements `GridSource`
+(sizes, column heads, one cell at a time as borrowed text with a tone and a cut mark, a status) and keeps one
+`DataGrid` over it; the head comment of `ui-kit/src/data_grid.rs` has the ten lines of it.
+
+- Rows and columns are both virtual: a frame asks the source only for the cells in view. `FUGUE_DEMO=1
+  FUGUE_DEMO_GRID=rows` shows 50,000 by 100 (`fugue-app/src/data_grid_demo.rs`; also `more`, `loading`, `empty`,
+  `failed`, `narrow`, and `list`, the virtual list over the same rows).
+- The header and the column of row numbers stay. Column widths start from the header and the first 50 rows (64 to
+  640 px), are dragged at the header's edge and fitted by a double press. Appended rows keep widths, place and
+  selection. A new `generation()` starts over; widths the user set stay if the column names are the same.
+- Selection: a cell, a range by drag or Shift, rows by their numbers, columns by their headers (the sort mark is a
+  separate target), all by the corner or Ctrl/Cmd+A. A drag past the edge scrolls.
+- The grid tells (`GridEvent`) and does nothing itself: activate, copy (a rectangle; the module writes the text),
+  menu, near the end (once per number of rows), sort, selection changed.
+- A cell is one line of untrusted text: line breaks, tabs, control and bidi characters are written out
+  (`data_grid_text.rs`), at most 300 characters are shaped, NULL and empty are words, an error has its icon. Tones are
+  the roles of `Tokens::cell`.
+- States: loading the first page, loading more (a line after the last row), empty, failed (with the module's retry
+  control from `retry_slot`).
+- A screen reader gets a grid with rows, row and column headers and cells, the counts of the whole result, and the
+  focused cell as the active descendant. Nothing moves on scroll, resize or selection.
+
+Why not the Kit's `DataTable`: it selects one column at a time, has no Ctrl/Cmd jumps, keeps the selection inside its
+own state, writes the clipboard itself and cannot copy a row or column selection, and opens a `PopupMenu`. The grid
+draws with its own element, which learns its size and builds the rows and cells in view in one pass.
+
+Not in it: cell editing, filters, paging buttons, export, a cell viewer.
+
 ## Text size (FUG-572)
 
 `Ctrl/Cmd` with `+` (or `=`), `-` and `0` zoom in, zoom out and go back to 100 percent; the macOS View menu and the
