@@ -23,7 +23,8 @@ fn saved_note(cx: &gpui::App) -> AnyElement {
 }
 
 impl Form {
-    pub(super) fn header(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// `narrow` leaves the environment out, so that the name can be read; the form below says it.
+    pub(super) fn header(&self, narrow: bool, cx: &mut Context<Self>) -> AnyElement {
         let saved = self.draft.saved();
         let title = if saved { shown_file_name(&self.base.name) } else { "New Connection".to_owned() };
         let label = self.base.env_label.clone();
@@ -43,7 +44,7 @@ impl Form {
             .gap_2()
             .items_center()
             .child(div().min_w_0().truncate().text_size(px(TEXT_BODY)).font_weight(FontWeight::MEDIUM).text_color(fg).child(title))
-            .when(!label.is_empty(), |row| row.child(div().flex_shrink_0().child(env_chip(&label, cx))));
+            .when(!label.is_empty() && !narrow, |row| row.child(div().flex_shrink_0().child(env_chip(&label, cx))));
         let busy = self.saving.is_some();
         // Beside the button and in the name's room, so nothing moves when it comes or goes.
         let done = self.saved_note.then(|| saved_note(cx));

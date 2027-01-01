@@ -96,7 +96,7 @@ impl Inputs {
         let (name, url) = (line("", false), line("postgres://user:password@host:5432/database", true));
         let (host, port, user) = (line("db.example.internal", false), line("5432", false), line("", false));
         let (password, key_password) = (line("", true), line("", true));
-        let (database, custom_label) = (line("The server's default", false), line("e.g. perf-lab", false));
+        let (database, custom_label) = (line("", false), line("e.g. perf-lab", false));
         let pattern = line("schema, database.schema or tmp_*", false);
         let mut area = |placeholder: &'static str, rows: usize| {
             cx.new(|cx| TextareaState::new(window, cx).auto_grow(rows, rows + 4).placeholder(placeholder))

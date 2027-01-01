@@ -1,7 +1,7 @@
 //! The start screen: the connections of the workspace, Global ones first, each a row of a virtual list that
 //! opens its form. What the rows show is worked out when the store or the workspace changes, not for each frame.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -11,8 +11,8 @@ use gpui::{div, AnyElement, App, Context, Entity, FontWeight, SharedString, Subs
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{
-    button, color_dot, px, shown_file_name, waiting_rows, Banner, BannerTone, ButtonKind, ControlSize, EmptyState, ListEvent, ListRow,
-    RowState, Tokens, VirtualList, TEXT_BODY, TEXT_SM,
+    button, color_dot, px, scale, shown_file_name, waiting_rows, watch_width, Banner, BannerTone, ButtonKind, ControlSize, EmptyState,
+    ListEvent, ListRow, RowState, Tokens, VirtualList, TEXT_BODY, TEXT_SM,
 };
 
 use crate::chip::env_chip;
@@ -27,6 +27,8 @@ const DOT: f32 = 10.0;
 /// The columns at the end of a row, so that engines and labels each stand under one another.
 const ENGINE_W: f32 = 84.0;
 const LABEL_W: f32 = 88.0;
+/// Under this width the engine is left out, so that the names can be read.
+const NARROW_W: f32 = 420.0;
 
 /// What one row of the list says.
 #[derive(PartialEq)]
@@ -42,9 +44,11 @@ pub(crate) struct StartList {
     lines: Lines,
     /// The keys in the order of the rows.
     order: Vec<SharedString>,
+    /// The slot is too narrow for every column.
+    narrow: Rc<Cell<bool>>,
 }
 
-fn draw(lines: &Lines, state: &RowState, cx: &App) -> AnyElement {
+fn draw(lines: &Lines, narrow: bool, state: &RowState, cx: &App) -> AnyElement {
     let lines = lines.borrow();
     let t = Tokens::of(cx);
     let (fg, muted) = (t.fg, t.fg_muted);
@@ -67,12 +71,11 @@ fn draw(lines: &Lines, state: &RowState, cx: &App) -> AnyElement {
                 .items_center()
                 .child(div().flex_shrink_0().size(px(DOT)).child(color_dot(color, DOT)))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(TEXT_BODY)).text_color(ink).child(name.clone()))
-                .child(column(ENGINE_W).text_size(px(TEXT_SM)).text_color(muted).children(*engine))
+                .children((!narrow).then(|| column(ENGINE_W).text_size(px(TEXT_SM)).text_color(muted).children(*engine)))
                 .child(
                     h_flex()
-                        .w(px(LABEL_W))
+                        .when(!narrow, |cell| cell.w(px(LABEL_W)))
                         .flex_shrink_0()
-                        .min_w_0()
                         .overflow_hidden()
                         .when(!label.is_empty(), |cell| cell.child(env_chip(label, cx))),
                 )
@@ -115,15 +118,28 @@ fn lines_of(state: &DatabaseState, workspace: &(String, SharedString)) -> Vec<(S
 impl StartList {
     pub fn new(window: &mut Window, cx: &mut Context<DatabaseSlot>) -> (Self, Subscription) {
         let lines = Lines::default();
-        let drawn = lines.clone();
-        let list = cx.new(|cx| VirtualList::new(move |state, _, cx| draw(&drawn, state, cx), window, cx));
+        let narrow = Rc::new(Cell::new(false));
+        let (drawn, tight) = (lines.clone(), narrow.clone());
+        let list = cx.new(|cx| VirtualList::new(move |state, _, cx| draw(&drawn, tight.get(), state, cx), window, cx));
         let opened = cx.subscribe_in(&list, window, |this, _, event: &ListEvent, window, cx| {
             if let ListEvent::Activate { key, .. } = event {
                 this.activate(key, window, cx);
             }
         });
-        (Self { list, lines, order: Vec::new() }, opened)
+        (Self { list, lines, order: Vec::new(), narrow }, opened)
     }
+}
+
+/// Keeps the rows to what the slot has room for.
+fn keep_narrow(list: Entity<VirtualList>, narrow: Rc<Cell<bool>>) -> impl IntoElement {
+    watch_width(move |width, cx| {
+        let tight = width.as_f32() / scale() < NARROW_W;
+        let changed = narrow.replace(tight) != tight;
+        if changed {
+            list.update(cx, |_, cx| cx.notify());
+        }
+        changed
+    })
 }
 
 impl DatabaseSlot {
@@ -176,6 +192,7 @@ impl DatabaseSlot {
         let status = state.list_status(workspace).clone();
         let Some(start) = &self.start_list else { return div().into_any_element() };
         let (empty, list) = (start.order.is_empty(), start.list.clone());
+        let width = keep_narrow(list.clone(), start.narrow.clone());
 
         let mut top = v_flex().w_full().flex_shrink_0().gap_1();
         if withheld {
@@ -206,6 +223,6 @@ impl DatabaseSlot {
                 _ => column,
             }
         };
-        div().flex_1().min_h_0().size_full().child(column).into_any_element()
+        div().relative().flex_1().min_h_0().size_full().child(width).child(column).into_any_element()
     }
 }

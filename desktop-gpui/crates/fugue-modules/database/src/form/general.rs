@@ -105,9 +105,12 @@ impl Form {
                 .disabled(loading || self.draft.saving)
         });
         let control = h_flex().w_full().gap_2().items_center().child(div().flex_1().min_w_0().child(input)).children(list);
-        let help = if listed { "Type a name, or choose one the saved connection's server lists." } else { "" };
+        let help = match listed {
+            true => "Leave empty for the server's default, or choose one the saved connection's server lists.",
+            false => "Leave empty for the server's default.",
+        };
         let field = FormField::new("Database", control).error(self.error(Field::Database).or(failed));
-        self.at(Field::Database, if help.is_empty() { field } else { field.help(help) })
+        self.at(Field::Database, field.help(help))
     }
 
     /// Reads the databases, or opens the menu of those already read.
@@ -132,7 +135,7 @@ impl Form {
             .map(|(ix, ident)| {
                 let item = MenuItem::new(ix.to_string(), shown_file_name(&ident.name));
                 // The one the form names now is marked.
-                MenuEntry::Item(if ident.name == current { item.icon(Lucide::Check).hint("Current") } else { item })
+                MenuEntry::Item(if ident.name == current { item.icon(Lucide::Check) } else { item })
             })
             .collect();
         if entries.is_empty() {

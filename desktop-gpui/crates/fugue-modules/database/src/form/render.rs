@@ -59,7 +59,7 @@ impl Form {
             }
         });
         let pick = cx.listener(|this, tab: &Tab, _, cx| this.show_tab(*tab, cx));
-        h_flex().w_full().px_3().child(SegmentedTabs::new("database-tabs", items, self.tab, pick)).into_any_element()
+        h_flex().w_full().px_3().pb_2().child(SegmentedTabs::new("database-tabs", items, self.tab, pick)).into_any_element()
     }
 
     /// What is said over every tab: what became of the record, how the last action failed and what the settings
@@ -84,7 +84,7 @@ impl Render for Form {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let stacked = self.width > 0.0 && self.width < STACK_BELOW;
         self.sync_paths(cx);
-        let header = self.header(cx);
+        let header = self.header(stacked, cx);
         let tabs = self.tabs(cx);
         let notices = self.notices(cx);
         let tab = match self.tab {
@@ -94,7 +94,7 @@ impl Render for Form {
             Tab::Advanced => self.advanced(),
         };
         let line = Tokens::of(cx).border_subtle;
-        let column = v_flex().w_full().max_w(px(FORM_MAX_W)).mx_auto().gap_3().px_3().pt_3().pb_4();
+        let column = v_flex().w_full().max_w(px(FORM_MAX_W)).mx_auto().gap_3().px_3().pt_1().pb_4();
         let column = column.children(notices).child(tab).children(self.test_panel(cx));
         let body = div().id("database-form-body").size_full().overflow_y_scroll().track_scroll(&self.scroll).child(column);
         v_flex()
