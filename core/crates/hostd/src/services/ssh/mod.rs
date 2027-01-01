@@ -18,6 +18,7 @@ mod running;
 mod save;
 mod store;
 mod tunnel;
+mod ui;
 
 #[cfg(test)]
 #[path = "tests/mod.rs"]
@@ -48,6 +49,7 @@ use crate::config::LogLevel;
 use crate::events::{Event, EventHub};
 use crate::log::HostLogger;
 pub(crate) use rpc::routes;
+pub(crate) use ui::ui_module;
 
 const TOPIC: &str = "ssh";
 

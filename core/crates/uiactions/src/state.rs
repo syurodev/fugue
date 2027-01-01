@@ -1,22 +1,37 @@
-//! What the service remembers: the two rate windows, the mutes and the item each session last
-//! opened on a screen. Ended sessions are swept when a map grows.
+//! What the service remembers: the two rate windows, the mutes, and what each session opened.
+//! What has run out is swept when a map grows.
 
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, SystemTime};
 
-use crate::{MUTE_DURATION, OPENED_MEMORY, RATE_WINDOW, SESSION_LIMIT, WORKSPACE_LIMIT};
+use crate::value::Target;
+use crate::{MUTE_DURATION, OPENED_WINDOW, RATE_WINDOW, SESSION_LIMIT, WORKSPACE_LIMIT};
 
 /// Past this size a map is swept of what has expired.
 const SWEEP_ABOVE: usize = 256;
 
-type Pair = (String, String);
+/// One screen and target of one session.
+#[derive(PartialEq, Eq, Hash)]
+pub(crate) struct Shown {
+    session: String,
+    screen: &'static str,
+    target: Target,
+}
+
+impl Shown {
+    pub(crate) fn new(session: &str, screen: &'static str, target: Target) -> Self {
+        Self { session: session.to_string(), screen, target }
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct State {
     sessions: HashMap<String, VecDeque<SystemTime>>,
     workspaces: HashMap<String, VecDeque<SystemTime>>,
-    mutes: HashMap<Pair, SystemTime>,
-    opened: HashMap<Pair, (String, SystemTime)>,
+    /// Until when.
+    mutes: HashMap<Shown, SystemTime>,
+    /// When.
+    opened: HashMap<Shown, SystemTime>,
 }
 
 fn age(now: SystemTime, since: SystemTime) -> Duration {
@@ -55,32 +70,31 @@ impl State {
         Ok(())
     }
 
-    pub(crate) fn mute(&mut self, now: SystemTime, session: &str, screen: &str) {
-        self.mutes.insert((session.to_string(), screen.to_string()), now + MUTE_DURATION);
+    /// The entries of each map.
+    #[cfg(test)]
+    pub(crate) fn sizes(&self) -> [usize; 4] {
+        [self.sessions.len(), self.workspaces.len(), self.mutes.len(), self.opened.len()]
+    }
+
+    pub(crate) fn mute(&mut self, now: SystemTime, shown: Shown) {
+        self.mutes.insert(shown, now + MUTE_DURATION);
         if self.mutes.len() > SWEEP_ABOVE {
             self.mutes.retain(|_, until| *until > now);
         }
     }
 
-    pub(crate) fn muted(&self, now: SystemTime, session: &str, screen: &str) -> bool {
-        self.mutes.get(&(session.to_string(), screen.to_string())).is_some_and(|until| *until > now)
+    pub(crate) fn muted(&self, now: SystemTime, shown: &Shown) -> bool {
+        self.mutes.get(shown).is_some_and(|until| *until > now)
     }
 
-    /// The item of this session's last open of the screen; an empty one forgets it.
-    pub(crate) fn remember(&mut self, now: SystemTime, session: &str, screen: &str, item: &str) {
-        let key = (session.to_string(), screen.to_string());
-        if item.is_empty() {
-            self.opened.remove(&key);
-            return;
-        }
-        self.opened.insert(key, (item.to_string(), now));
+    pub(crate) fn remember(&mut self, now: SystemTime, shown: Shown) {
+        self.opened.insert(shown, now);
         if self.opened.len() > SWEEP_ABOVE {
-            self.opened.retain(|_, (_, at)| age(now, *at) < OPENED_MEMORY);
+            self.opened.retain(|_, at| age(now, *at) < OPENED_WINDOW);
         }
     }
 
-    pub(crate) fn last_opened(&self, now: SystemTime, session: &str, screen: &str) -> String {
-        let opened = self.opened.get(&(session.to_string(), screen.to_string()));
-        opened.filter(|(_, at)| age(now, *at) < OPENED_MEMORY).map(|(item, _)| item.clone()).unwrap_or_default()
+    pub(crate) fn opened(&self, now: SystemTime, shown: &Shown) -> bool {
+        self.opened.get(shown).is_some_and(|at| age(now, *at) < OPENED_WINDOW)
     }
 }

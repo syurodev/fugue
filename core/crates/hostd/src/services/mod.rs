@@ -28,6 +28,7 @@ pub(crate) mod sessiontools;
 pub(crate) mod snapshots;
 pub(crate) mod ssh;
 pub(crate) mod transcript;
+pub(crate) mod ui;
 pub(crate) mod vault;
 pub(crate) mod vendor;
 pub(crate) mod workitems;
@@ -46,6 +47,10 @@ pub(crate) fn router(
     env: &[(OsString, OsString)],
 ) -> Result<(RpcRouter, Arc<workitems::WorkItemHost>), String> {
     let router = RpcRouter::new().with_default_message_limit(crate::REQUEST_MAX_BYTES);
+    // The screens an agent may open: one line for each module.
+    let ui = core.ui.get_or_init(|| ui::open(core, &core.secrets));
+    ui.register(ssh::ui_module(&core.ssh))?;
+    ui.register(secrets::ui_module())?;
     let heavy = heavy::HeavySlots::of(core);
     let router = host::routes(router, core, &heavy);
     let router = vault::routes(router, core);
@@ -59,8 +64,9 @@ pub(crate) fn router(
     let router = database::routes(router, core).map_err(|e| format!("route the database connections: {e}"))?;
     let router = memory::routes(router, core).map_err(|e| format!("route the workspace memory: {e}"))?;
     let (router, work_items) = workitems::mount(router, core, env)?;
-    let router = sessiontools::routes(router, core, &heavy).map_err(|e| format!("route the session tools: {e}"))?;
+    let router = sessiontools::routes(router, core, &heavy, ui).map_err(|e| format!("route the session tools: {e}"))?;
     let router = ssh::routes(router, core, &core.ssh);
+    let router = ui::routes(router, core, ui).map_err(|e| format!("route the screen requests: {e}"))?;
     Ok((router, work_items))
 }
 
@@ -81,6 +87,8 @@ pub(crate) struct Core {
     pub(crate) memory: Arc<memory::MemoryHost>,
     pub(crate) database: Arc<fugue_database::Database>,
     pub(crate) ssh: Arc<ssh::SshConfigs>,
+    /// Made by [`router`], which registers the screens.
+    pub(crate) ui: std::sync::OnceLock<Arc<ui::UiHost>>,
     /// The work item creates under way: each goes on without its caller.
     pub(crate) work_items: TaskTracker,
 }

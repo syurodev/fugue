@@ -1,152 +1,70 @@
-//! The screens, registered by their modules at host start. A module registers all of its screens
-//! or none.
+//! The screens, registered by their modules at host start. A module registers whole or not at all.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use fugue_platform::errcode::{Code, Error};
 
-use crate::draft::is_secret_name;
-use crate::{Snapshot, DEFAULT_FIELD_BYTES, MAX_DRAFT_BYTES, MAX_DRAFT_FIELDS};
+use crate::module::UiModule;
+use crate::screen::{Field, Kind, Screen};
+use crate::text::is_secret_name;
+use crate::{DEFAULT_FIELD_BYTES, MAX_ATTRIBUTES, MAX_DRAFT_BYTES, MAX_DRAFT_FIELDS, MAX_MULTILINE_BYTES, MAX_TARGET_BYTES};
 
-/// The kind of value a field takes. There is no secret kind.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FieldType {
-    Text,
-    Int,
-    Enum,
-    Bool,
-    Path,
-    Ref,
-}
-
-impl FieldType {
-    /// The wire value.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Text => "text",
-            Self::Int => "int",
-            Self::Enum => "enum",
-            Self::Bool => "bool",
-            Self::Path => "path",
-            Self::Ref => "ref",
-        }
-    }
-}
-
-/// Why an item could not be read. An item that does not exist and one that another workspace
-/// holds are the same answer.
-#[derive(Debug)]
-pub enum ItemError {
-    NotVisible,
-    Failed(Error),
-}
-
-/// Why a reference did not resolve. Not found, not visible and ambiguous are the same answer.
-#[derive(Debug)]
-pub enum ResolveError {
-    NotResolved,
-    Failed(Error),
-}
-
-type Validate = dyn Fn(&str) -> bool + Send + Sync;
-type Resolve = dyn Fn(&str, &str) -> Result<(), ResolveError> + Send + Sync;
-type Item = dyn Fn(&str, &str) -> Result<Snapshot, ItemError> + Send + Sync;
-/// `Err` names the field that does not fit, or nothing.
-type DraftCheck = dyn Fn(&BTreeMap<String, String>, &Snapshot) -> Result<(), Option<String>> + Send + Sync;
-
-/// One field an agent may prefill. `validate` is the module's own save rule and reads nothing;
-/// `resolve`, for a reference, is a read in the workspace.
+/// One module and its screens.
 #[derive(Clone)]
-pub struct Field {
-    pub name: String,
-    pub kind: FieldType,
-    /// The most bytes of the value; 0 means [`DEFAULT_FIELD_BYTES`].
-    pub max_bytes: usize,
-    /// The accepted values of an enum, matched exactly.
-    pub values: Vec<String>,
-    /// A text field that holds a host name: ASCII or punycode only.
-    pub host: bool,
-    /// The bounds of an int; both 0 means any.
-    pub min: u32,
-    pub max: u32,
-    pub validate: Option<Arc<Validate>>,
-    /// Takes the workspace and the value.
-    pub resolve: Option<Arc<Resolve>>,
+pub struct ModuleScreens {
+    pub module: &'static str,
+    pub screens: Vec<Arc<Screen>>,
 }
 
-impl Field {
-    /// A field with no rule beyond its type.
-    pub fn new(name: &str, kind: FieldType) -> Self {
-        Self { name: name.to_string(), kind, max_bytes: 0, values: Vec::new(), host: false, min: 0, max: 0, validate: None, resolve: None }
-    }
-}
+type Registered = (Arc<dyn UiModule>, ModuleScreens);
 
-/// One screen an agent may open. Its calls may block.
-#[derive(Clone)]
-pub struct Screen {
-    /// `module.screen`.
-    pub id: String,
-    pub title: String,
-    pub module: String,
-    /// What the screen can open on; empty when nothing.
-    pub item_kind: String,
-    pub fields: Vec<Field>,
-    /// The screen checks nothing while the vault is locked.
-    pub needs_vault: bool,
-    /// Reads the saved item of a workspace; required with an `item_kind`.
-    pub item: Option<Arc<Item>>,
-    /// Checks fields against each other and against the saved item.
-    pub draft_check: Option<Arc<DraftCheck>>,
-}
-
-impl Screen {
-    /// A screen of `module` with no item and no field.
-    pub fn new(module: &str, name: &str, title: &str) -> Self {
-        Self {
-            id: format!("{module}.{name}"),
-            title: title.to_string(),
-            module: module.to_string(),
-            item_kind: String::new(),
-            fields: Vec::new(),
-            needs_vault: false,
-            item: None,
-            draft_check: None,
-        }
-    }
-}
-
-/// The screens by id.
 #[derive(Default)]
 pub struct Registry {
-    screens: RwLock<BTreeMap<String, Arc<Screen>>>,
+    modules: RwLock<BTreeMap<&'static str, Registered>>,
 }
 
 impl Registry {
-    /// Registers every screen of one module, or none when one breaks a rule.
-    pub fn register_module(&self, module: &str, screens: Vec<Screen>) -> Result<(), Error> {
-        let prepared = screens.into_iter().map(|screen| prepare(module, screen)).collect::<Result<Vec<_>, _>>()?;
-        let mut registered = self.screens.write().unwrap_or_else(PoisonError::into_inner);
-        let mut ids = HashSet::new();
-        if let Some(twice) = prepared.iter().find(|screen| registered.contains_key(&screen.id) || !ids.insert(&screen.id)) {
-            return Err(invalid(&format!("duplicate screen id {}", twice.id)));
+    /// Takes every screen of the module, or none when one breaks a rule.
+    pub fn register(&self, module: Arc<dyn UiModule>) -> Result<(), Error> {
+        let id = module.id();
+        if !is_id_part(id) {
+            return Err(invalid(format!("the module id {id} is not lower snake case")));
         }
-        registered.extend(prepared.into_iter().map(|screen| (screen.id.clone(), Arc::new(screen))));
+        let mut seen = HashSet::new();
+        let mut screens = Vec::new();
+        for screen in module.screens() {
+            let screen = prepare(id, screen)?;
+            if !seen.insert(screen.id) {
+                return Err(invalid(format!("the screen {} is declared twice", screen.id)));
+            }
+            screens.push(Arc::new(screen));
+        }
+        let mut modules = self.modules.write().unwrap_or_else(PoisonError::into_inner);
+        if modules.contains_key(id) {
+            return Err(invalid(format!("the module {id} is registered twice")));
+        }
+        modules.insert(id, (module, ModuleScreens { module: id, screens }));
         Ok(())
     }
 
-    /// The screen with exactly this id.
-    pub fn lookup(&self, id: &str) -> Option<Arc<Screen>> {
-        self.screens.read().unwrap_or_else(PoisonError::into_inner).get(id).cloned()
+    /// Every module with its screens, by module id.
+    pub fn modules(&self) -> Vec<ModuleScreens> {
+        let modules = self.modules.read().unwrap_or_else(PoisonError::into_inner);
+        modules.values().map(|(_, screens)| screens.clone()).collect()
     }
 
-    /// The screens sorted by id.
-    pub fn screens(&self) -> Vec<Arc<Screen>> {
-        self.screens.read().unwrap_or_else(PoisonError::into_inner).values().cloned().collect()
+    /// The screen with exactly this id, and its module.
+    pub(crate) fn screen(&self, id: &str) -> Option<(Arc<dyn UiModule>, Arc<Screen>)> {
+        let (owner, _) = id.split_once('.')?;
+        let modules = self.modules.read().unwrap_or_else(PoisonError::into_inner);
+        let (module, registered) = modules.get(owner)?;
+        let screen = registered.screens.iter().find(|screen| screen.id == id)?;
+        Some((Arc::clone(module), Arc::clone(screen)))
     }
 }
 
-fn invalid(detail: &str) -> Error {
+fn invalid(detail: String) -> Error {
     Error::new(Code::Internal, format!("the screen registration is not valid: {detail}"))
 }
 
@@ -154,48 +72,78 @@ fn is_id_part(part: &str) -> bool {
     !part.is_empty() && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
+fn is_one_line(text: &str) -> bool {
+    !text.trim().is_empty() && !text.contains(['\r', '\n'])
+}
+
+/// Whether the names are lower snake case and no two are the same.
+fn are_ids<'a>(mut names: impl Iterator<Item = &'a str>) -> bool {
+    let mut seen = HashSet::new();
+    names.all(|name| is_id_part(name) && seen.insert(name))
+}
+
 /// Checks one screen and fills in its defaults.
 fn prepare(module: &str, mut screen: Screen) -> Result<Screen, Error> {
-    let id = screen.id.clone();
-    if !is_id_part(module) || screen.module != module {
-        return Err(invalid(&format!("screen {id} is not owned by module {module}")));
-    }
+    let id = screen.id;
+    let refuse = |why: &str| Err(invalid(format!("screen {id}: {why}")));
     if !id.split_once('.').is_some_and(|(owner, name)| owner == module && is_id_part(name)) {
-        return Err(invalid(&format!("screen id {id} must be module.screen")));
+        return refuse("the id must be module.screen, of this module");
     }
-    if screen.title.trim().is_empty() || screen.title.contains(['\r', '\n']) {
-        return Err(invalid(&format!("screen {id} needs a one line title")));
+    if !is_one_line(screen.title) {
+        return refuse("the title must be one line");
     }
-    if !screen.item_kind.is_empty() && screen.item.is_none() {
-        return Err(invalid(&format!("screen {id} has an item kind and no item lookup")));
+    if !are_ids(screen.target.iter().map(|key| key.name)) || !are_ids(screen.views.iter().copied()) {
+        return refuse("target keys and views must be lower snake case and differ");
+    }
+    if screen.target.iter().any(|key| key.max_bytes == 0 || key.max_bytes > MAX_TARGET_BYTES) {
+        return refuse("a target key has an invalid max_bytes");
     }
     if screen.fields.len() > MAX_DRAFT_FIELDS {
-        return Err(invalid(&format!("screen {id} has too many fields")));
+        return refuse("too many fields");
     }
-    let mut seen = HashSet::new();
+    // A field the user alone fills is no field of the agent.
+    let names = screen.fields.iter().map(|field| field.name).chain(screen.user_only.iter().copied());
+    if !are_ids(names) {
+        return refuse("fields and user_only names must be lower snake case and differ");
+    }
     for field in &mut screen.fields {
-        let name = field.name.clone();
-        if !is_id_part(&name) {
-            return Err(invalid(&format!("screen {id} has a field name that is not lower snake case")));
-        }
-        if is_secret_name(&name) {
-            return Err(invalid(&format!("screen {id} registers the secret-looking field {name}")));
-        }
-        if field.kind == FieldType::Enum && field.values.is_empty() {
-            return Err(invalid(&format!("field {name} of {id} has no values")));
-        }
-        if field.kind == FieldType::Ref && field.resolve.is_none() {
-            return Err(invalid(&format!("ref field {name} of {id} has no resolver")));
-        }
-        if field.max_bytes > MAX_DRAFT_BYTES {
-            return Err(invalid(&format!("field {name} of {id} has an invalid max_bytes")));
-        }
-        if field.max_bytes == 0 {
-            field.max_bytes = DEFAULT_FIELD_BYTES;
-        }
-        if !seen.insert(name.clone()) {
-            return Err(invalid(&format!("screen {id} repeats field {name}")));
+        if let Err(why) = prepare_field(field, false) {
+            return refuse(&format!("field {}: {why}", field.name));
         }
     }
     Ok(screen)
+}
+
+/// The same for a field, and for the attributes of a list.
+fn prepare_field(field: &mut Field, in_list: bool) -> Result<(), &'static str> {
+    if is_secret_name(field.name) && field.kind != Kind::SecretRef {
+        return Err("only a stored secret's name may be in a field named like a secret");
+    }
+    if !is_one_line(field.label) {
+        return Err("the label must be one line");
+    }
+    let (mut default, mut most) = (DEFAULT_FIELD_BYTES, MAX_DRAFT_BYTES);
+    match &mut field.kind {
+        Kind::Enum([]) => return Err("an enum needs values"),
+        Kind::Int { min, max } if *min > *max => return Err("min is above max"),
+        Kind::Multiline { .. } | Kind::List(_) if in_list => return Err("a list holds no list and no multiline"),
+        Kind::Multiline { .. } => (default, most) = (MAX_MULTILINE_BYTES, MAX_MULTILINE_BYTES),
+        Kind::List(attributes) => {
+            default = MAX_DRAFT_BYTES;
+            if attributes.is_empty() || attributes.len() > MAX_ATTRIBUTES || !are_ids(attributes.iter().map(|a| a.name)) {
+                return Err("a list needs one to eight attributes with names that differ");
+            }
+            for attribute in attributes {
+                prepare_field(attribute, true)?;
+            }
+        }
+        _ => {}
+    }
+    if field.max_bytes > most {
+        return Err("max_bytes is past what a draft holds");
+    }
+    if field.max_bytes == 0 {
+        field.max_bytes = default;
+    }
+    Ok(())
 }

@@ -1,50 +1,207 @@
-//! Purpose: the screens an agent may open and prefill, and the checks every such request passes
-//! before a window sees it. The Rust port of `internal/uiactions`. An agent only prefills: the
-//! user saves, no field may hold a secret, and there is no path from here to a save.
-//! Owner: interaction (FUG-623).
-//! Callers: the host services that serve the agent's screen tools and the app's mute.
+//! Purpose: the layer through which an agent opens a screen of the app and fills a form. The user
+//! does the rest: reads, types what only they may type, and saves. It serves every module.
+//! Owner: Fugue core maintainers (FUG-727).
+//! Callers: `fugue-hostd`: the agent's screen tools (`services/sessiontools/ui_tools.rs`), the
+//! app's RPCs and the ports (`services/ui/`), and each module's `ui.rs`.
 //!
-//! Nothing here is stored beyond the process: a restart forgets the registry, the limits, the
-//! mutes and what was opened. A refusal names a registered field at most and never repeats a value.
+//! # One request
+//!
+//! agent tool -> [`Service::open`] or [`Service::prefill`] -> checks -> one [`UiEvent`] -> the
+//! newest app window of the session's workspace -> the user.
+//!
+//! The checks run in this order and the first refusal wins: rate limit, screen and view, vault,
+//! target ([`UiModule::resolve`]), mute, field names, sizes, each value (known secret, then the
+//! rule of its [`Kind`]), the module's [`UiModule::check`], the mute again (the user may have said
+//! no meanwhile), delivery.
+//!
+//! # Rules that may never break
+//!
+//! - Nothing here saves, deletes or runs anything: the user is the last to confirm.
+//! - No field takes a secret value: an agent's text is kept and shown in places a secret must not
+//!   reach.
+//! - One bad field refuses the whole draft: a half filled form misleads the user.
+//! - A refusal and the audit hold registered names only, never a value: both are read by others.
+//! - With the vault locked no value passes and nothing waits: no value can be checked for a secret.
+//! - "Not there" and "not visible here" are one refusal: else an agent learns what other
+//!   workspaces hold.
+//! - A request names its target, or means a new form. The host never guesses.
+//! - Every value is untrusted: the app shows it as text and marks it as the agent's.
+//! - The layer names no module and no technology. A module brings its words in its registration.
+//!
+//! Nothing is stored beyond the process.
+//!
+//! # To add a module
+//!
+//! 1. Write `core/crates/hostd/src/services/<module>/ui.rs`: a type that implements [`UiModule`].
+//!    The module id is lower snake case; a screen id is `module.screen`.
+//! 2. `screens`: one [`Screen`] each. List every field an agent may fill, with its [`Kind`]. Give
+//!    it [`Role::Endpoint`] when it decides where a stored secret is sent or as whom, and
+//!    [`Role::TrustAnchor`] when it decides what is trusted. A stored secret is chosen by name with
+//!    [`Kind::SecretRef`], an `Endpoint` too: it changes as whom. Name in `user_only` what only
+//!    the user fills. Say `needs_vault` when `resolve` reads protected data. A `view` is a part of
+//!    an item the app can show first: an open that gives one names the item too. The app gets it,
+//!    `resolve` and `check` are not told, and a prefill names none. A screen that reads far away when it opens needs a `target`, so that
+//!    `resolve` can answer [`Load::OnClick`].
+//! 3. `resolve`, if the screen has `target` keys: look the item up in [`At::workspace`] and answer
+//!    [`Found`]: its saved values, [`Load`] and its canonical target, which has the screen's keys
+//!    by the rules of a sent one. Any other target fails the request.
+//! 4. `check`, if the kinds are not enough: call the validators your save uses, never a copy of
+//!    them, and look up [`Kind::Ref`] fields here. A value arrives as [`Value::Int`] for `Int`,
+//!    [`Value::Bool`] for `Bool`, [`Value::List`] for `List` and [`Value::Text`] for every other
+//!    kind. For a bad entry of a list answer [`Invalid::Field`] with the list's name.
+//! 5. Register in `services/mod.rs`, one line: `ui.register(<module>::ui_module(..))?;`. A module
+//!    that breaks a registration rule registers nothing, and the host does not start.
+//! 6. In the app, write the adapter that puts the values of an event into your form, and add the
+//!    screen ids to what `Watch` sends.
+//! 7. Test your screen: an unknown field, a value your save refuses, a target of another
+//!    workspace. Put it in `hostd/src/services/<module>/tests/ui.rs`, as registered modules do.
+//!
+//! You change nothing else: not this crate, the tools or the proto. If you have to, the layer is
+//! missing something: change its design first.
+//!
+//! # What the app does
+//!
+//! - `UiActionsService.Watch` with the workspace it shows and the screen ids it can draw; an event
+//!   past its expiry is dropped.
+//! - It takes no keyboard focus, and shows whose request it is, with a Dismiss.
+//! - It marks each field the agent filled until the user edits it, and shows invisible characters.
+//! - It asks before it fills a form with unsaved edits, or a saved item with
+//!   `opened_by_session` false. On "no" it calls `MuteUISession` with the event's screen and target.
+//! - When a field with a role differs from the saved value it says so, and on save drops the
+//!   stored secret unless the user types a new one.
+//! - With `load` `on_click` it reads nothing until the user clicks.
+//!
+//! # Limits
+//!
+//! The constants below. A module chooses `max_bytes` per field and per target key.
+//!
+//! # Example
+//!
+//! ```
+//! use std::sync::Arc;
+//! use std::task::{Context, Poll, Waker};
+//!
+//! use fugue_uiactions::{
+//!     Answer, At, Draft, Field, Found, Invalid, Kind, Load, Registry, Role, Saved, Screen, Target, TargetError, UiModule, Value,
+//! };
+//!
+//! struct Example;
+//!
+//! impl Example {
+//!     /// Your own store: what is saved under this name, if the workspace sees it.
+//!     fn title_of(&self, workspace: &str, folder: &str, id: &str) -> Option<String> {
+//!         (workspace == "w1" && folder == "a" && id == "7").then(|| "First".to_string())
+//!     }
+//! }
+//!
+//! impl UiModule for Example {
+//!     fn id(&self) -> &'static str {
+//!         "example"
+//!     }
+//!
+//!     fn screens(&self) -> Vec<Screen> {
+//!         let step = vec![Field::new("command", "Command", Kind::Text)];
+//!         let editor = Screen::new("example.editor", "Example")
+//!             .target("folder", 64)
+//!             .target("id", 64)
+//!             .view("history")
+//!             .field(Field::new("title", "Title", Kind::Text).max_bytes(100))
+//!             .field(Field::new("address", "Address", Kind::HostName).role(Role::Endpoint))
+//!             .field(Field::new("retries", "Retries", Kind::Int { min: 0, max: 5 }))
+//!             .field(Field::new("key", "Stored key", Kind::SecretRef).role(Role::Endpoint))
+//!             .field(Field::new("steps", "Steps", Kind::List(step)))
+//!             .user_only("passphrase");
+//!         vec![editor, Screen::new("example.list", "Examples")]
+//!     }
+//!
+//!     fn resolve<'a>(&'a self, at: At<'a>, target: &'a Target) -> Answer<'a, Result<Found, TargetError>> {
+//!         Box::pin(async move {
+//!             let key = |name| target.get(name).unwrap_or_default();
+//!             let title = self.title_of(at.workspace, key("folder"), key("id")).ok_or(TargetError::NotVisible)?;
+//!             let saved = Saved::from([("title".to_string(), Value::Text(title))]);
+//!             Ok(Found { target: target.clone(), saved, load: Load::Auto })
+//!         })
+//!     }
+//!
+//!     fn check<'a>(&'a self, _at: At<'a>, draft: &'a Draft, _saved: &'a Saved) -> Answer<'a, Result<(), Invalid>> {
+//!         Box::pin(async move {
+//!             match draft.get("title").and_then(Value::as_text) {
+//!                 Some(title) if title.starts_with('-') => Err(Invalid::Field("title")),
+//!                 _ => Ok(()),
+//!             }
+//!         })
+//!     }
+//! }
+//!
+//! // For this example alone: every answer here is ready at once.
+//! fn now<T>(mut answer: Answer<'_, T>) -> T {
+//!     let Poll::Ready(value) = answer.as_mut().poll(&mut Context::from_waker(Waker::noop())) else { panic!("not ready") };
+//!     value
+//! }
+//!
+//! let registry = Registry::default();
+//! registry.register(Arc::new(Example))?;
+//! assert_eq!(registry.modules()[0].screens.len(), 2);
+//!
+//! let at = At { screen: "example.editor", workspace: "w1" };
+//! let target = Target::default().with("folder", "a").with("id", "7");
+//! assert!(now(Example.resolve(at, &target)).is_ok_and(|found| found.target == target));
+//! let draft = Draft::from([("title".to_string(), Value::Text("-x".to_string()))]);
+//! assert!(matches!(now(Example.check(at, &draft, &Saved::new())), Err(Invalid::Field("title"))));
+//! # Ok::<(), fugue_platform::errcode::Error>(())
+//! ```
 
 mod draft;
+mod module;
+mod ports;
 mod registry;
-mod report;
+mod reply;
+mod rules;
+mod screen;
 mod service;
 mod state;
+mod text;
+mod value;
 
-pub use draft::{is_secret_name, DraftValue};
-pub use registry::{Field, FieldType, ItemError, Registry, ResolveError, Screen};
-pub use report::{AuditEntry, Code, FieldView, Kind, Ports, Refusal, Reply, Request, ScreenView, SessionInfo, Status};
+pub use module::{Answer, At, Found, Invalid, Load, TargetError, UiModule};
+pub use ports::{AuditEntry, Delivery, Filled, Ports, SessionInfo, UiEvent, Verb};
+pub use registry::{ModuleScreens, Registry};
+pub use reply::{Code, Refusal, Status};
+pub use screen::{Field, Kind, Role, Screen, TargetKey};
 pub use service::Service;
+pub use value::{Draft, Entry, Saved, Target, Value};
 
-use std::collections::BTreeMap;
 use std::time::Duration;
 
-/// The saved item a module reads before a draft is checked: field name to saved value. It holds
-/// no secret.
-pub type Snapshot = BTreeMap<String, String>;
-
-/// The requests a session may make in one [`RATE_WINDOW`].
+/// The opens and prefills a session may make in one [`RATE_WINDOW`].
 pub const SESSION_LIMIT: usize = 10;
 /// And a workspace.
 pub const WORKSPACE_LIMIT: usize = 20;
-/// The sliding window of both limits.
+/// The sliding window of both.
 pub const RATE_WINDOW: Duration = Duration::from_secs(60);
-/// How long a declined draft silences a screen for a session.
+/// How long a declined draft silences a screen and target for a session.
 pub const MUTE_DURATION: Duration = Duration::from_secs(10 * 60);
-/// How long the item a session opened is remembered for a later prefill of that screen.
-pub const OPENED_MEMORY: Duration = Duration::from_secs(10 * 60);
-/// How long a published request stays valid.
+/// How long a session's open of a screen and target counts as its own.
+pub const OPENED_WINDOW: Duration = Duration::from_secs(10 * 60);
+/// How long a published event stays valid.
 pub const REQUEST_TTL: Duration = Duration::from_secs(30);
-/// The values of one draft, in all.
+/// The values of one draft, without its multiline fields.
 pub const MAX_DRAFT_BYTES: usize = 8 << 10;
-/// The fields of one draft.
+/// The multiline fields of one draft, together.
+pub const MAX_MULTILINE_BYTES: usize = 64 << 10;
+/// The fields of one screen, and of one draft.
 pub const MAX_DRAFT_FIELDS: usize = 32;
-/// The size of a value of a field that declares none.
+/// The entries of a list field.
+pub const MAX_ENTRIES: usize = 100;
+/// The attributes of an entry.
+pub const MAX_ATTRIBUTES: usize = 8;
+/// `max_bytes` of a field that declares none; a multiline one has [`MAX_MULTILINE_BYTES`] and a
+/// list [`MAX_DRAFT_BYTES`].
 pub const DEFAULT_FIELD_BYTES: usize = 1 << 10;
-/// The longest item id.
-pub const MAX_ITEM_ID_BYTES: usize = 256;
+/// The values of one target, together.
+pub const MAX_TARGET_BYTES: usize = 2 << 10;
+/// One answer of the screen listing.
+pub const MAX_LIST_BYTES: usize = 32 << 10;
 /// The longest session label, in characters.
 const MAX_LABEL_CHARS: usize = 40;
 

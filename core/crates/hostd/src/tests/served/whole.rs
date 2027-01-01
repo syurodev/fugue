@@ -24,7 +24,7 @@ async fn exactly(reader: &mut (impl AsyncRead + Unpin), length: usize) -> Vec<u8
 }
 
 /// The status line and the headers, with the empty line that ends them, as they came.
-async fn head(reader: &mut (impl AsyncRead + Unpin)) -> String {
+pub(super) async fn head(reader: &mut (impl AsyncRead + Unpin)) -> String {
     let mut head = Vec::new();
     while !head.ends_with(b"\r\n\r\n") {
         head.push(byte(reader).await);
@@ -76,7 +76,12 @@ pub(super) async fn first_message(reader: &mut (impl AsyncRead + Unpin)) -> Stri
     if let Some(length) = length_of(&head) {
         return head + &String::from_utf8_lossy(&exactly(reader, length).await);
     }
-    // A flag byte, the length of the message and the message, however the chunks cut it.
+    message(reader).await
+}
+
+/// The next message of a stream whose head is read: a flag byte, the length of the message and
+/// the message, however the chunks cut it. Bytes past it in its last chunk are lost.
+pub(super) async fn message(reader: &mut (impl AsyncRead + Unpin)) -> String {
     let mut body: Vec<u8> = Vec::new();
     loop {
         if let [_, a, b, c, d, rest @ ..] = body.as_slice() {

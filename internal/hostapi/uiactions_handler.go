@@ -2,6 +2,7 @@ package hostapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"connectrpc.com/connect"
@@ -27,6 +28,13 @@ func uiactionsServiceRoute(backend app.Backend) (string, http.Handler) {
 
 type uiactionsServiceProvider interface {
 	UIActionsService() (*app.UIActionsService, error)
+}
+
+var errWatchRustOnly = errors.New("screen requests are delivered by the Rust host only")
+
+// Watch is served by the Rust host only.
+func (h *uiactionsHandler) Watch(context.Context, *connect.Request[uiactionsv1.WatchRequest], *connect.ServerStream[uiactionsv1.WatchResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errWatchRustOnly)
 }
 
 // MuteUISession creates the mute. The principal is checked before the request

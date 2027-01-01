@@ -15,6 +15,7 @@ pub(super) mod refusing;
 mod secrets;
 pub(in crate::services) mod server;
 mod tunnel;
+mod ui;
 
 use std::borrow::Cow;
 use std::fs;

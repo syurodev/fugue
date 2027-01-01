@@ -1,0 +1,93 @@
+//! Tools of a session that never ask the user. A group brings its definitions, the role it is
+//! for, its argument limit and what a call does. `ListTools`, `CallTool` and the pre-approved
+//! names of a start go over the one list of groups.
+
+use std::sync::{Arc, PoisonError, RwLock};
+
+use fugue_platform::errcode::Code;
+use fugue_proto::generated::fugue::sessiontools::v1 as pb;
+use fugue_rpc::{CallContext, RpcResult};
+use futures::future::BoxFuture;
+
+use super::memory::answer;
+use super::rpc::{denied, ended, SessionTools};
+use super::run::held;
+use super::tokens::SessionBinding;
+
+/// One tool as an agent is told about it.
+pub(crate) struct Tool {
+    pub(crate) name: &'static str,
+    pub(crate) description: String,
+    /// A JSON schema.
+    pub(crate) input_schema: &'static str,
+}
+
+/// What a call answers.
+pub(crate) struct Outcome {
+    pub(crate) text: String,
+    pub(crate) is_error: bool,
+}
+
+/// A group is pre-approved as a whole, so none of its tools may save, delete or run anything.
+pub(crate) trait ToolGroup: Send + Sync {
+    fn tools(&self) -> Vec<Tool>;
+    /// Whether a session of this role has the tools. The role is the host's, from the token.
+    fn available(&self, role: &str) -> bool;
+    /// The most bytes the arguments of `tool` may be.
+    fn arguments_limit(&self, tool: &str) -> usize;
+    fn call<'a>(&'a self, caller: &'a SessionBinding, tool: &'static str, arguments: Vec<u8>) -> BoxFuture<'a, Outcome>;
+}
+
+#[derive(Default)]
+pub(crate) struct ToolGroups(RwLock<Vec<Arc<dyn ToolGroup>>>);
+
+impl ToolGroups {
+    pub(crate) fn add(&self, group: Arc<dyn ToolGroup>) {
+        self.0.write().unwrap_or_else(PoisonError::into_inner).push(group);
+    }
+
+    fn of(&self, role: &str) -> Vec<Arc<dyn ToolGroup>> {
+        let groups = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        groups.iter().filter(|group| group.available(role)).cloned().collect()
+    }
+
+    /// The tools a session of this role has.
+    pub(crate) fn tools(&self, role: &str) -> Vec<Tool> {
+        self.of(role).iter().flat_map(|group| group.tools()).collect()
+    }
+
+    /// The group that serves `name` to this role, with the name as the group declares it.
+    pub(crate) fn find(&self, role: &str, name: &str) -> Option<(Arc<dyn ToolGroup>, &'static str)> {
+        self.of(role).into_iter().find_map(|group| {
+            let declared = group.tools().into_iter().find(|tool| tool.name == name)?.name;
+            Some((group, declared))
+        })
+    }
+}
+
+pub(super) fn wire(tool: Tool) -> pb::Tool {
+    let input_schema = tool.input_schema.as_bytes().to_vec();
+    pb::Tool { name: tool.name.to_owned(), description: tool.description, input_schema, ..Default::default() }
+}
+
+impl SessionTools {
+    /// One call of a group's tool, in a place of the run like every other call.
+    pub(super) async fn call_group(
+        &self,
+        ctx: CallContext,
+        binding: SessionBinding,
+        group: Arc<dyn ToolGroup>,
+        tool: &'static str,
+        arguments: Vec<u8>,
+    ) -> RpcResult<pb::CallToolResponse> {
+        if arguments.len() > group.arguments_limit(tool) {
+            return Err(denied(Code::InvalidArgument, "the tool arguments are too large"));
+        }
+        let limits = self.vendors.tokens().limits(&binding).ok_or_else(ended)?;
+        let slot = limits.slot().await?;
+        // It may have waited for its turn.
+        self.tool_caller(ctx)?;
+        let outcome = held(&slot, async move { group.call(&binding, tool, arguments).await }).await?;
+        Ok(answer(outcome.text, outcome.is_error))
+    }
+}

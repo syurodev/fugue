@@ -9,6 +9,7 @@ package uiactionsv1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -21,20 +22,575 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// MuteUISessionRequest silences one screen for one agent session for ten
-// minutes (agent-ui UIA-19). The app calls it when the user declines to replace
-// a form with the agent's draft.
+// UiLoad says whether the screen may read its data as soon as it opens.
+type UiLoad int32
+
+const (
+	UiLoad_UI_LOAD_UNSPECIFIED UiLoad = 0
+	UiLoad_UI_LOAD_AUTO        UiLoad = 1
+	// Read nothing until the user clicks.
+	UiLoad_UI_LOAD_ON_CLICK UiLoad = 2
+)
+
+// Enum value maps for UiLoad.
+var (
+	UiLoad_name = map[int32]string{
+		0: "UI_LOAD_UNSPECIFIED",
+		1: "UI_LOAD_AUTO",
+		2: "UI_LOAD_ON_CLICK",
+	}
+	UiLoad_value = map[string]int32{
+		"UI_LOAD_UNSPECIFIED": 0,
+		"UI_LOAD_AUTO":        1,
+		"UI_LOAD_ON_CLICK":    2,
+	}
+)
+
+func (x UiLoad) Enum() *UiLoad {
+	p := new(UiLoad)
+	*p = x
+	return p
+}
+
+func (x UiLoad) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (UiLoad) Descriptor() protoreflect.EnumDescriptor {
+	return file_fugue_uiactions_v1_uiactions_proto_enumTypes[0].Descriptor()
+}
+
+func (UiLoad) Type() protoreflect.EnumType {
+	return &file_fugue_uiactions_v1_uiactions_proto_enumTypes[0]
+}
+
+func (x UiLoad) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use UiLoad.Descriptor instead.
+func (UiLoad) EnumDescriptor() ([]byte, []int) {
+	return file_fugue_uiactions_v1_uiactions_proto_rawDescGZIP(), []int{0}
+}
+
+// UiFieldKind says which control shows a value.
+type UiFieldKind int32
+
+const (
+	UiFieldKind_UI_FIELD_KIND_UNSPECIFIED UiFieldKind = 0
+	UiFieldKind_UI_FIELD_KIND_TEXT        UiFieldKind = 1
+	UiFieldKind_UI_FIELD_KIND_HOST_NAME   UiFieldKind = 2
+	UiFieldKind_UI_FIELD_KIND_INT         UiFieldKind = 3
+	UiFieldKind_UI_FIELD_KIND_ENUM        UiFieldKind = 4
+	UiFieldKind_UI_FIELD_KIND_BOOL        UiFieldKind = 5
+	UiFieldKind_UI_FIELD_KIND_PATH        UiFieldKind = 6
+	UiFieldKind_UI_FIELD_KIND_REF         UiFieldKind = 7
+	UiFieldKind_UI_FIELD_KIND_MULTILINE   UiFieldKind = 8
+	UiFieldKind_UI_FIELD_KIND_LIST        UiFieldKind = 9
+	// The name of a stored secret, never its value.
+	UiFieldKind_UI_FIELD_KIND_SECRET_REF UiFieldKind = 10
+)
+
+// Enum value maps for UiFieldKind.
+var (
+	UiFieldKind_name = map[int32]string{
+		0:  "UI_FIELD_KIND_UNSPECIFIED",
+		1:  "UI_FIELD_KIND_TEXT",
+		2:  "UI_FIELD_KIND_HOST_NAME",
+		3:  "UI_FIELD_KIND_INT",
+		4:  "UI_FIELD_KIND_ENUM",
+		5:  "UI_FIELD_KIND_BOOL",
+		6:  "UI_FIELD_KIND_PATH",
+		7:  "UI_FIELD_KIND_REF",
+		8:  "UI_FIELD_KIND_MULTILINE",
+		9:  "UI_FIELD_KIND_LIST",
+		10: "UI_FIELD_KIND_SECRET_REF",
+	}
+	UiFieldKind_value = map[string]int32{
+		"UI_FIELD_KIND_UNSPECIFIED": 0,
+		"UI_FIELD_KIND_TEXT":        1,
+		"UI_FIELD_KIND_HOST_NAME":   2,
+		"UI_FIELD_KIND_INT":         3,
+		"UI_FIELD_KIND_ENUM":        4,
+		"UI_FIELD_KIND_BOOL":        5,
+		"UI_FIELD_KIND_PATH":        6,
+		"UI_FIELD_KIND_REF":         7,
+		"UI_FIELD_KIND_MULTILINE":   8,
+		"UI_FIELD_KIND_LIST":        9,
+		"UI_FIELD_KIND_SECRET_REF":  10,
+	}
+)
+
+func (x UiFieldKind) Enum() *UiFieldKind {
+	p := new(UiFieldKind)
+	*p = x
+	return p
+}
+
+func (x UiFieldKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (UiFieldKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_fugue_uiactions_v1_uiactions_proto_enumTypes[1].Descriptor()
+}
+
+func (UiFieldKind) Type() protoreflect.EnumType {
+	return &file_fugue_uiactions_v1_uiactions_proto_enumTypes[1]
+}
+
+func (x UiFieldKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use UiFieldKind.Descriptor instead.
+func (UiFieldKind) EnumDescriptor() ([]byte, []int) {
+	return file_fugue_uiactions_v1_uiactions_proto_rawDescGZIP(), []int{1}
+}
+
+// UiFieldRole says what a field decides, so that the app guards a stored secret.
+type UiFieldRole int32
+
+const (
+	// Nothing about a stored secret.
+	UiFieldRole_UI_FIELD_ROLE_UNSPECIFIED UiFieldRole = 0
+	// Where a stored secret is sent, or as whom.
+	UiFieldRole_UI_FIELD_ROLE_ENDPOINT UiFieldRole = 1
+	// What is trusted there.
+	UiFieldRole_UI_FIELD_ROLE_TRUST_ANCHOR UiFieldRole = 2
+)
+
+// Enum value maps for UiFieldRole.
+var (
+	UiFieldRole_name = map[int32]string{
+		0: "UI_FIELD_ROLE_UNSPECIFIED",
+		1: "UI_FIELD_ROLE_ENDPOINT",
+		2: "UI_FIELD_ROLE_TRUST_ANCHOR",
+	}
+	UiFieldRole_value = map[string]int32{
+		"UI_FIELD_ROLE_UNSPECIFIED":  0,
+		"UI_FIELD_ROLE_ENDPOINT":     1,
+		"UI_FIELD_ROLE_TRUST_ANCHOR": 2,
+	}
+)
+
+func (x UiFieldRole) Enum() *UiFieldRole {
+	p := new(UiFieldRole)
+	*p = x
+	return p
+}
+
+func (x UiFieldRole) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (UiFieldRole) Descriptor() protoreflect.EnumDescriptor {
+	return file_fugue_uiactions_v1_uiactions_proto_enumTypes[2].Descriptor()
+}
+
+func (UiFieldRole) Type() protoreflect.EnumType {
+	return &file_fugue_uiactions_v1_uiactions_proto_enumTypes[2]
+}
+
+func (x UiFieldRole) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use UiFieldRole.Descriptor instead.
+func (UiFieldRole) EnumDescriptor() ([]byte, []int) {
+	return file_fugue_uiactions_v1_uiactions_proto_rawDescGZIP(), []int{2}
+}
+
+// WatchRequest is sent by the app for a window that shows a workspace.
+type WatchRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The workspace the window shows. Required.
+	WorkspaceId string `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	// The ids of the screens it can draw, such as "example.editor". A request for another screen
+	// is answered to the agent as not supported.
+	Screens       []string `protobuf:"bytes,2,rep,name=screens,proto3" json:"screens,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchRequest) Reset() {
+	*x = WatchRequest{}
+	mi := &file_fugue_uiactions_v1_uiactions_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchRequest) ProtoMessage() {}
+
+func (x *WatchRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_uiactions_v1_uiactions_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchRequest.ProtoReflect.Descriptor instead.
+func (*WatchRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_uiactions_v1_uiactions_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *WatchRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *WatchRequest) GetScreens() []string {
+	if x != nil {
+		return x.Screens
+	}
+	return nil
+}
+
+// WatchResponse carries one request of an agent.
+type WatchResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Event         *UiEvent               `protobuf:"bytes,1,opt,name=event,proto3" json:"event,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchResponse) Reset() {
+	*x = WatchResponse{}
+	mi := &file_fugue_uiactions_v1_uiactions_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchResponse) ProtoMessage() {}
+
+func (x *WatchResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_uiactions_v1_uiactions_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchResponse.ProtoReflect.Descriptor instead.
+func (*WatchResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_uiactions_v1_uiactions_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *WatchResponse) GetEvent() *UiEvent {
+	if x != nil {
+		return x.Event
+	}
+	return nil
+}
+
+// UiValue is one field an agent filled, with what the app needs to show it, so that the app keeps
+// no copy of the host's registry. The value is untrusted.
+type UiValue struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Label string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	Kind  UiFieldKind            `protobuf:"varint,3,opt,name=kind,proto3,enum=fugue.uiactions.v1.UiFieldKind" json:"kind,omitempty"`
+	Role  UiFieldRole            `protobuf:"varint,4,opt,name=role,proto3,enum=fugue.uiactions.v1.UiFieldRole" json:"role,omitempty"`
+	// How to colour a multiline value; empty for none.
+	Syntax string `protobuf:"bytes,5,opt,name=syntax,proto3" json:"syntax,omitempty"`
+	// The value as text, for every kind but a list: a number in decimal, true or false.
+	Value string `protobuf:"bytes,6,opt,name=value,proto3" json:"value,omitempty"`
+	// The entries of a list.
+	Entries       []*UiEntry `protobuf:"bytes,7,rep,name=entries,proto3" json:"entries,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UiValue) Reset() {
+	*x = UiValue{}
+	mi := &file_fugue_uiactions_v1_uiactions_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UiValue) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UiValue) ProtoMessage() {}
+
+func (x *UiValue) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_uiactions_v1_uiactions_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UiValue.ProtoReflect.Descriptor instead.
+func (*UiValue) Descriptor() ([]byte, []int) {
+	return file_fugue_uiactions_v1_uiactions_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *UiValue) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *UiValue) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *UiValue) GetKind() UiFieldKind {
+	if x != nil {
+		return x.Kind
+	}
+	return UiFieldKind_UI_FIELD_KIND_UNSPECIFIED
+}
+
+func (x *UiValue) GetRole() UiFieldRole {
+	if x != nil {
+		return x.Role
+	}
+	return UiFieldRole_UI_FIELD_ROLE_UNSPECIFIED
+}
+
+func (x *UiValue) GetSyntax() string {
+	if x != nil {
+		return x.Syntax
+	}
+	return ""
+}
+
+func (x *UiValue) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *UiValue) GetEntries() []*UiEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+// UiEntry is one entry of a list.
+type UiEntry struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Values        []*UiValue             `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UiEntry) Reset() {
+	*x = UiEntry{}
+	mi := &file_fugue_uiactions_v1_uiactions_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UiEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UiEntry) ProtoMessage() {}
+
+func (x *UiEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_uiactions_v1_uiactions_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UiEntry.ProtoReflect.Descriptor instead.
+func (*UiEntry) Descriptor() ([]byte, []int) {
+	return file_fugue_uiactions_v1_uiactions_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *UiEntry) GetValues() []*UiValue {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+// UiEvent asks the app to show a screen. The app saves, deletes and runs nothing by itself.
+type UiEvent struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	RequestId string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	SessionId string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	// Made by the host: who asks, to show to the user.
+	SessionLabel string `protobuf:"bytes,3,opt,name=session_label,json=sessionLabel,proto3" json:"session_label,omitempty"`
+	Screen       string `protobuf:"bytes,4,opt,name=screen,proto3" json:"screen,omitempty"`
+	Title        string `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
+	// Which item, by the screen's keys; empty for a new form or a screen without items.
+	Target map[string]string `protobuf:"bytes,6,rep,name=target,proto3" json:"target,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// The view of the item; empty for the usual one.
+	View string `protobuf:"bytes,7,opt,name=view,proto3" json:"view,omitempty"`
+	Load UiLoad `protobuf:"varint,8,opt,name=load,proto3,enum=fugue.uiactions.v1.UiLoad" json:"load,omitempty"`
+	// This session opened this screen and target itself. When false the app asks the user before
+	// it fills a saved item.
+	OpenedBySession bool `protobuf:"varint,9,opt,name=opened_by_session,json=openedBySession,proto3" json:"opened_by_session,omitempty"`
+	// The app drops the event after this time.
+	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	// Empty for an open.
+	Draft         []*UiValue `protobuf:"bytes,11,rep,name=draft,proto3" json:"draft,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UiEvent) Reset() {
+	*x = UiEvent{}
+	mi := &file_fugue_uiactions_v1_uiactions_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UiEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UiEvent) ProtoMessage() {}
+
+func (x *UiEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_uiactions_v1_uiactions_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UiEvent.ProtoReflect.Descriptor instead.
+func (*UiEvent) Descriptor() ([]byte, []int) {
+	return file_fugue_uiactions_v1_uiactions_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *UiEvent) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *UiEvent) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *UiEvent) GetSessionLabel() string {
+	if x != nil {
+		return x.SessionLabel
+	}
+	return ""
+}
+
+func (x *UiEvent) GetScreen() string {
+	if x != nil {
+		return x.Screen
+	}
+	return ""
+}
+
+func (x *UiEvent) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *UiEvent) GetTarget() map[string]string {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+func (x *UiEvent) GetView() string {
+	if x != nil {
+		return x.View
+	}
+	return ""
+}
+
+func (x *UiEvent) GetLoad() UiLoad {
+	if x != nil {
+		return x.Load
+	}
+	return UiLoad_UI_LOAD_UNSPECIFIED
+}
+
+func (x *UiEvent) GetOpenedBySession() bool {
+	if x != nil {
+		return x.OpenedBySession
+	}
+	return false
+}
+
+func (x *UiEvent) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+func (x *UiEvent) GetDraft() []*UiValue {
+	if x != nil {
+		return x.Draft
+	}
+	return nil
+}
+
+// MuteUISessionRequest silences one screen and target of one agent session for ten minutes
+// (UIA-19). The app calls it when the user declines the agent's draft, with the session, screen
+// and target of the event.
 type MuteUISessionRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	Screen        string                 `protobuf:"bytes,2,opt,name=screen,proto3" json:"screen,omitempty"`
+	Target        map[string]string      `protobuf:"bytes,3,rep,name=target,proto3" json:"target,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MuteUISessionRequest) Reset() {
 	*x = MuteUISessionRequest{}
-	mi := &file_fugue_uiactions_v1_uiactions_proto_msgTypes[0]
+	mi := &file_fugue_uiactions_v1_uiactions_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -46,7 +602,7 @@ func (x *MuteUISessionRequest) String() string {
 func (*MuteUISessionRequest) ProtoMessage() {}
 
 func (x *MuteUISessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_uiactions_v1_uiactions_proto_msgTypes[0]
+	mi := &file_fugue_uiactions_v1_uiactions_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -59,7 +615,7 @@ func (x *MuteUISessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MuteUISessionRequest.ProtoReflect.Descriptor instead.
 func (*MuteUISessionRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_uiactions_v1_uiactions_proto_rawDescGZIP(), []int{0}
+	return file_fugue_uiactions_v1_uiactions_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *MuteUISessionRequest) GetSessionId() string {
@@ -76,6 +632,13 @@ func (x *MuteUISessionRequest) GetScreen() string {
 	return ""
 }
 
+func (x *MuteUISessionRequest) GetTarget() map[string]string {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
 type MuteUISessionResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -84,7 +647,7 @@ type MuteUISessionResponse struct {
 
 func (x *MuteUISessionResponse) Reset() {
 	*x = MuteUISessionResponse{}
-	mi := &file_fugue_uiactions_v1_uiactions_proto_msgTypes[1]
+	mi := &file_fugue_uiactions_v1_uiactions_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -96,7 +659,7 @@ func (x *MuteUISessionResponse) String() string {
 func (*MuteUISessionResponse) ProtoMessage() {}
 
 func (x *MuteUISessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_uiactions_v1_uiactions_proto_msgTypes[1]
+	mi := &file_fugue_uiactions_v1_uiactions_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -109,20 +672,80 @@ func (x *MuteUISessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MuteUISessionResponse.ProtoReflect.Descriptor instead.
 func (*MuteUISessionResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_uiactions_v1_uiactions_proto_rawDescGZIP(), []int{1}
+	return file_fugue_uiactions_v1_uiactions_proto_rawDescGZIP(), []int{6}
 }
 
 var File_fugue_uiactions_v1_uiactions_proto protoreflect.FileDescriptor
 
 const file_fugue_uiactions_v1_uiactions_proto_rawDesc = "" +
 	"\n" +
-	"\"fugue/uiactions/v1/uiactions.proto\x12\x12fugue.uiactions.v1\"M\n" +
+	"\"fugue/uiactions/v1/uiactions.proto\x12\x12fugue.uiactions.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"K\n" +
+	"\fWatchRequest\x12!\n" +
+	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x18\n" +
+	"\ascreens\x18\x02 \x03(\tR\ascreens\"B\n" +
+	"\rWatchResponse\x121\n" +
+	"\x05event\x18\x01 \x01(\v2\x1b.fugue.uiactions.v1.UiEventR\x05event\"\x82\x02\n" +
+	"\aUiValue\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x123\n" +
+	"\x04kind\x18\x03 \x01(\x0e2\x1f.fugue.uiactions.v1.UiFieldKindR\x04kind\x123\n" +
+	"\x04role\x18\x04 \x01(\x0e2\x1f.fugue.uiactions.v1.UiFieldRoleR\x04role\x12\x16\n" +
+	"\x06syntax\x18\x05 \x01(\tR\x06syntax\x12\x14\n" +
+	"\x05value\x18\x06 \x01(\tR\x05value\x125\n" +
+	"\aentries\x18\a \x03(\v2\x1b.fugue.uiactions.v1.UiEntryR\aentries\">\n" +
+	"\aUiEntry\x123\n" +
+	"\x06values\x18\x01 \x03(\v2\x1b.fugue.uiactions.v1.UiValueR\x06values\"\xf4\x03\n" +
+	"\aUiEvent\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x12#\n" +
+	"\rsession_label\x18\x03 \x01(\tR\fsessionLabel\x12\x16\n" +
+	"\x06screen\x18\x04 \x01(\tR\x06screen\x12\x14\n" +
+	"\x05title\x18\x05 \x01(\tR\x05title\x12?\n" +
+	"\x06target\x18\x06 \x03(\v2'.fugue.uiactions.v1.UiEvent.TargetEntryR\x06target\x12\x12\n" +
+	"\x04view\x18\a \x01(\tR\x04view\x12.\n" +
+	"\x04load\x18\b \x01(\x0e2\x1a.fugue.uiactions.v1.UiLoadR\x04load\x12*\n" +
+	"\x11opened_by_session\x18\t \x01(\bR\x0fopenedBySession\x129\n" +
+	"\n" +
+	"expires_at\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x121\n" +
+	"\x05draft\x18\v \x03(\v2\x1b.fugue.uiactions.v1.UiValueR\x05draft\x1a9\n" +
+	"\vTargetEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd6\x01\n" +
 	"\x14MuteUISessionRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x16\n" +
-	"\x06screen\x18\x02 \x01(\tR\x06screen\"\x17\n" +
-	"\x15MuteUISessionResponse2x\n" +
-	"\x10UiActionsService\x12d\n" +
+	"\x06screen\x18\x02 \x01(\tR\x06screen\x12L\n" +
+	"\x06target\x18\x03 \x03(\v24.fugue.uiactions.v1.MuteUISessionRequest.TargetEntryR\x06target\x1a9\n" +
+	"\vTargetEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x17\n" +
+	"\x15MuteUISessionResponse*I\n" +
+	"\x06UiLoad\x12\x17\n" +
+	"\x13UI_LOAD_UNSPECIFIED\x10\x00\x12\x10\n" +
+	"\fUI_LOAD_AUTO\x10\x01\x12\x14\n" +
+	"\x10UI_LOAD_ON_CLICK\x10\x02*\xaa\x02\n" +
+	"\vUiFieldKind\x12\x1d\n" +
+	"\x19UI_FIELD_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
+	"\x12UI_FIELD_KIND_TEXT\x10\x01\x12\x1b\n" +
+	"\x17UI_FIELD_KIND_HOST_NAME\x10\x02\x12\x15\n" +
+	"\x11UI_FIELD_KIND_INT\x10\x03\x12\x16\n" +
+	"\x12UI_FIELD_KIND_ENUM\x10\x04\x12\x16\n" +
+	"\x12UI_FIELD_KIND_BOOL\x10\x05\x12\x16\n" +
+	"\x12UI_FIELD_KIND_PATH\x10\x06\x12\x15\n" +
+	"\x11UI_FIELD_KIND_REF\x10\a\x12\x1b\n" +
+	"\x17UI_FIELD_KIND_MULTILINE\x10\b\x12\x16\n" +
+	"\x12UI_FIELD_KIND_LIST\x10\t\x12\x1c\n" +
+	"\x18UI_FIELD_KIND_SECRET_REF\x10\n" +
+	"*h\n" +
+	"\vUiFieldRole\x12\x1d\n" +
+	"\x19UI_FIELD_ROLE_UNSPECIFIED\x10\x00\x12\x1a\n" +
+	"\x16UI_FIELD_ROLE_ENDPOINT\x10\x01\x12\x1e\n" +
+	"\x1aUI_FIELD_ROLE_TRUST_ANCHOR\x10\x022\xc8\x01\n" +
+	"\x10UiActionsService\x12N\n" +
+	"\x05Watch\x12 .fugue.uiactions.v1.WatchRequest\x1a!.fugue.uiactions.v1.WatchResponse0\x01\x12d\n" +
 	"\rMuteUISession\x12(.fugue.uiactions.v1.MuteUISessionRequest\x1a).fugue.uiactions.v1.MuteUISessionResponseB\xd3\x01\n" +
 	"\x16com.fugue.uiactions.v1B\x0eUiactionsProtoP\x01Z?github.com/syurodev/fugue/pkg/pb/fugue/uiactions/v1;uiactionsv1\xa2\x02\x03FUX\xaa\x02\x12Fugue.Uiactions.V1\xca\x02\x12Fugue\\Uiactions\\V1\xe2\x02\x1eFugue\\Uiactions\\V1\\GPBMetadata\xea\x02\x14Fugue::Uiactions::V1b\x06proto3"
 
@@ -138,19 +761,43 @@ func file_fugue_uiactions_v1_uiactions_proto_rawDescGZIP() []byte {
 	return file_fugue_uiactions_v1_uiactions_proto_rawDescData
 }
 
-var file_fugue_uiactions_v1_uiactions_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_fugue_uiactions_v1_uiactions_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_fugue_uiactions_v1_uiactions_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_fugue_uiactions_v1_uiactions_proto_goTypes = []any{
-	(*MuteUISessionRequest)(nil),  // 0: fugue.uiactions.v1.MuteUISessionRequest
-	(*MuteUISessionResponse)(nil), // 1: fugue.uiactions.v1.MuteUISessionResponse
+	(UiLoad)(0),                   // 0: fugue.uiactions.v1.UiLoad
+	(UiFieldKind)(0),              // 1: fugue.uiactions.v1.UiFieldKind
+	(UiFieldRole)(0),              // 2: fugue.uiactions.v1.UiFieldRole
+	(*WatchRequest)(nil),          // 3: fugue.uiactions.v1.WatchRequest
+	(*WatchResponse)(nil),         // 4: fugue.uiactions.v1.WatchResponse
+	(*UiValue)(nil),               // 5: fugue.uiactions.v1.UiValue
+	(*UiEntry)(nil),               // 6: fugue.uiactions.v1.UiEntry
+	(*UiEvent)(nil),               // 7: fugue.uiactions.v1.UiEvent
+	(*MuteUISessionRequest)(nil),  // 8: fugue.uiactions.v1.MuteUISessionRequest
+	(*MuteUISessionResponse)(nil), // 9: fugue.uiactions.v1.MuteUISessionResponse
+	nil,                           // 10: fugue.uiactions.v1.UiEvent.TargetEntry
+	nil,                           // 11: fugue.uiactions.v1.MuteUISessionRequest.TargetEntry
+	(*timestamppb.Timestamp)(nil), // 12: google.protobuf.Timestamp
 }
 var file_fugue_uiactions_v1_uiactions_proto_depIdxs = []int32{
-	0, // 0: fugue.uiactions.v1.UiActionsService.MuteUISession:input_type -> fugue.uiactions.v1.MuteUISessionRequest
-	1, // 1: fugue.uiactions.v1.UiActionsService.MuteUISession:output_type -> fugue.uiactions.v1.MuteUISessionResponse
-	1, // [1:2] is the sub-list for method output_type
-	0, // [0:1] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	7,  // 0: fugue.uiactions.v1.WatchResponse.event:type_name -> fugue.uiactions.v1.UiEvent
+	1,  // 1: fugue.uiactions.v1.UiValue.kind:type_name -> fugue.uiactions.v1.UiFieldKind
+	2,  // 2: fugue.uiactions.v1.UiValue.role:type_name -> fugue.uiactions.v1.UiFieldRole
+	6,  // 3: fugue.uiactions.v1.UiValue.entries:type_name -> fugue.uiactions.v1.UiEntry
+	5,  // 4: fugue.uiactions.v1.UiEntry.values:type_name -> fugue.uiactions.v1.UiValue
+	10, // 5: fugue.uiactions.v1.UiEvent.target:type_name -> fugue.uiactions.v1.UiEvent.TargetEntry
+	0,  // 6: fugue.uiactions.v1.UiEvent.load:type_name -> fugue.uiactions.v1.UiLoad
+	12, // 7: fugue.uiactions.v1.UiEvent.expires_at:type_name -> google.protobuf.Timestamp
+	5,  // 8: fugue.uiactions.v1.UiEvent.draft:type_name -> fugue.uiactions.v1.UiValue
+	11, // 9: fugue.uiactions.v1.MuteUISessionRequest.target:type_name -> fugue.uiactions.v1.MuteUISessionRequest.TargetEntry
+	3,  // 10: fugue.uiactions.v1.UiActionsService.Watch:input_type -> fugue.uiactions.v1.WatchRequest
+	8,  // 11: fugue.uiactions.v1.UiActionsService.MuteUISession:input_type -> fugue.uiactions.v1.MuteUISessionRequest
+	4,  // 12: fugue.uiactions.v1.UiActionsService.Watch:output_type -> fugue.uiactions.v1.WatchResponse
+	9,  // 13: fugue.uiactions.v1.UiActionsService.MuteUISession:output_type -> fugue.uiactions.v1.MuteUISessionResponse
+	12, // [12:14] is the sub-list for method output_type
+	10, // [10:12] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_fugue_uiactions_v1_uiactions_proto_init() }
@@ -163,13 +810,14 @@ func file_fugue_uiactions_v1_uiactions_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fugue_uiactions_v1_uiactions_proto_rawDesc), len(file_fugue_uiactions_v1_uiactions_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   2,
+			NumEnums:      3,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_fugue_uiactions_v1_uiactions_proto_goTypes,
 		DependencyIndexes: file_fugue_uiactions_v1_uiactions_proto_depIdxs,
+		EnumInfos:         file_fugue_uiactions_v1_uiactions_proto_enumTypes,
 		MessageInfos:      file_fugue_uiactions_v1_uiactions_proto_msgTypes,
 	}.Build()
 	File_fugue_uiactions_v1_uiactions_proto = out.File

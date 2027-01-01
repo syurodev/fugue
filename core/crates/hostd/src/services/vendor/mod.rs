@@ -91,6 +91,7 @@ pub(crate) use ports::{AnswerGate, Asking, Decided, RequestRelay, TurnSnapshots}
 pub(crate) use ports::{NoSnapshots, RefuseAll};
 pub(crate) use rpc::routes;
 pub(crate) use sent::FOLDER_TYPE;
+pub(crate) use start::ROLE as USER_SESSION_ROLE;
 pub(crate) use tree::{pull_state_wire, PendingRequests};
 pub(crate) use view::go_json;
 
